@@ -1,10 +1,11 @@
 #pragma once
 
+// [bof3:endings] Source: SCENA08..SCENA19 (emi/scenario/scena08..19/00 :: MyriaEndingChoice, NewGamePlusCarryover)
 #include <bof3/story/data/scenario_program.hpp>
 
 #include <vector>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
 // Retail Adult scenario overlay IDs (SCENA08..SCENA19).
 inline constexpr u32 kScenarioIdAdultTimeskip = 8u;
@@ -123,4 +124,4 @@ void RegisterAdultScenarios(ProgramRegistry<ScenarioProgram>& registry);
 [[nodiscard]] ScenarioProgram MakeScena18Program() noexcept;
 [[nodiscard]] ScenarioProgram MakeScena19Program() noexcept;
 
-} // namespace bof3::overlays
+} // namespace bof3::story

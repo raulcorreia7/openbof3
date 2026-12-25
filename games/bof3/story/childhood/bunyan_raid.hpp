@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:yrall_woods.bunyan] Source: SCENA01 (emi/scenario/scena01/00 :: Scene_BunyanPlateBegin)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::bunyan_raid {
+namespace bof3::story::bunyan_raid {
 
 inline constexpr u8 kSubEarlyEnd = 3u;
 inline constexpr u8 kSubFadeStart = 10u;
@@ -234,4 +235,4 @@ inline void StepBunyanRaid(Host& h, const RaidOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::bunyan_raid
+} // namespace bof3::story::bunyan_raid

@@ -9,16 +9,16 @@
 
 namespace bof3::save {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::i32;
-using ::core::usize;
 using ::core::byte;
 using ::core::ByteSpan;
+using ::core::Expected;
+using ::core::i32;
 using ::core::MutByteSpan;
 using ::core::Str;
 using ::core::StrView;
-using ::core::Expected;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 
 inline constexpr usize kPs1MemCardSize = 128u * 1024u;
 inline constexpr usize kPs1MemCardFrameSize = 128u;

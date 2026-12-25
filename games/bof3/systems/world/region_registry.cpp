@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <format>
 
-namespace bof3::worldmap {
+namespace bof3::world {
 namespace {
 
 constexpr std::array<RegionalWorldSpec, kRegionalMapCount> kRegionalWorlds{{
@@ -158,4 +158,4 @@ bool IsWorldMapArea(u16 area_id) noexcept {
     return FindRegionalWorldByArea(area_id) != nullptr;
 }
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

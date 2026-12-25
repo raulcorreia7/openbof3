@@ -7,10 +7,10 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
+using ::core::u8;
 using ::core::usize;
 inline constexpr usize kEncounterEnemySlots = 8;
 inline constexpr usize kEnemyActionParamBytes = 7;
@@ -66,4 +66,4 @@ struct EncounterBlock {
 EncounterBlock ParseEncounters(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeEncounters(const EncounterBlock& block);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

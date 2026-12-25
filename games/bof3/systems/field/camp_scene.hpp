@@ -4,11 +4,11 @@
 // Builds 3D geometry from decoded retail EMI FieldMap quads & AreaModels, places interactive Master dolls
 // for all unlocked/apprenticed Masters, and enforces interior weather gating.
 
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/party.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <bof3/assets/schema/content.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -17,14 +17,14 @@
 
 namespace bof3::menu {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
 using ::core::f32;
 using ::core::f64;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec3;
 inline constexpr usize kMaxMasterDolls = 17u;
 inline constexpr u64 kDefaultMasterDollTexBaseId = 0xB0F3'0002'0000ULL;
@@ -88,7 +88,7 @@ public:
     static constexpr f32 kDefaultHalfDepth = 3.8f;
 
     void Enter(u32 source_area, const FieldMap* camp_emi_map, const entt::registry& reg,
-               const systems::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters = {},
+               const party::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters = {},
                entt::dispatcher* bus = nullptr);
     void Leave() noexcept { m_active = false; }
 
@@ -103,12 +103,12 @@ public:
     void SetLeaderPosition(Vec3 pos) noexcept;
 
     [[nodiscard]] CampOutcome Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::registry& reg,
-                                   const systems::PartyRoster& roster);
+                                   const party::PartyRoster& roster);
 
     void BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex = 1u) const;
 
 private:
-    void RebuildStations(const systems::PartyRoster& roster);
+    void RebuildStations(const party::PartyRoster& roster);
     void BuildEmiCampGeometry(CampRenderBatch& batch) const;
     [[nodiscard]] const CampStation* NearestStation() const noexcept;
 

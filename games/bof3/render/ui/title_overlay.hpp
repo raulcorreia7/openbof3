@@ -1,26 +1,26 @@
 #pragma once
 
-#include <bof3/render/ui/fmv_stage.hpp>
-#include <bof3/systems/save/memory_card.hpp>
 #include <bof3/assets/schema/ui_art.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
+#include <bof3/render/ui/fmv_stage.hpp>
 #include <bof3/render/ui/portrait_atlas.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
+#include <bof3/systems/save/memory_card.hpp>
 #include <engine/core/io/vfs.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
-namespace bof3::overlays::title {
+namespace bof3::ui::title {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
 using ::core::f32;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
 
 enum class TitleStage : u8 {
     LogoFmv = 0,
@@ -74,7 +74,7 @@ public:
     static constexpr u32 kNameGridCols = 12u;
     static constexpr u32 kConfigRowCount = 7u;
 
-    void Reset(Str initial_hero_name = "Ryu", const io::Vfs* vfs = nullptr, media::SPUSynth* audio_sink = nullptr,
+    void Reset(Str initial_hero_name = "Ryu", const io::Vfs* vfs = nullptr, audio::SPUSynth* audio_sink = nullptr,
                StrView opening_str_path = {});
 
     [[nodiscard]] TitleOutcome Tick(u32 repeated, u32 pressed, Str& hero_name, TitleConfigOptions& options);
@@ -129,7 +129,7 @@ private:
                         const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h) const;
 
     const io::Vfs* m_vfs = nullptr;
-    media::SPUSynth* m_audio_sink = nullptr;
+    audio::SPUSynth* m_audio_sink = nullptr;
     Str m_opening_str_path{};
     FmvStage m_fmv{};
     save::MemoryCardBrowser m_cards{};
@@ -152,4 +152,4 @@ private:
     u32 m_config_row = 0u;
 };
 
-} // namespace bof3::overlays::title
+} // namespace bof3::ui::title

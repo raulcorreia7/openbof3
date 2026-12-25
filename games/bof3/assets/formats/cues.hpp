@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u8;
 struct Cue {
@@ -21,4 +21,4 @@ struct CueTable {
 CueTable ParseCues(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeCues(const CueTable& table);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

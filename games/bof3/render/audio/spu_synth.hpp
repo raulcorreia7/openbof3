@@ -1,5 +1,8 @@
 #pragma once
 
+// [bof3:spu-synth] Source: PS1 SPU 44.1 kHz ADPCM synthesizer, unbounded SampleBank,
+// dedicated Reverb delay buffer, and pre-reserved dynamic voice pool.
+
 #include <bof3/assets/codecs/xa.hpp>
 #include <bof3/render/audio/reverb_presets.hpp>
 #include <engine/core/audio_synth.h>
@@ -7,11 +10,12 @@
 #include <engine/core/scalars.hpp>
 
 #include <array>
+#include <atomic>
 #include <memory>
 #include <span>
 #include <vector>
 
-namespace bof3::media {
+namespace bof3::audio {
 
 using ::core::byte;
 using ::core::ByteSpan;
@@ -74,6 +78,25 @@ struct SepProgramBank {
     std::array<SepProgram, kSepMaxPrograms> programs{};
 };
 
+// Growable ADPCM sample bank initialized to 512 KiB for PS1 address compatibility,
+// expanding automatically for uploads beyond 512 KiB or via AddSample().
+class SampleBank {
+public:
+    SampleBank();
+
+    void Reset() noexcept;
+    void Upload(u32 byte_addr, ByteSpan data);
+    [[nodiscard]] u32 AddSample(ByteSpan adpcm_bytes);
+    void ReadBlock(u32 byte_addr, u8 out[kAdpcmBlockBytes]) const noexcept;
+
+    [[nodiscard]] ByteSpan Bytes() const noexcept;
+    [[nodiscard]] usize Size() const noexcept { return m_bytes.size(); }
+
+private:
+    std::vector<u8> m_bytes;
+    u32 m_next_append_addr = static_cast<u32>(kSpuRamBytes);
+};
+
 // Bit-exact PS1 SPU ADPCM 16-byte block decoder (filter > 4 -> 0, shift > 12 -> 9).
 void DecodeAdpcmBlock(const u8 block[kAdpcmBlockBytes], i16& prev1, i16& prev2, i16 out[kAdpcmBlockSamples]) noexcept;
 
@@ -98,10 +121,11 @@ struct SpuHardwareSnapshot {
     std::array<u16, kReverbRegisterCount> reverb_regs{};
 };
 
-// Streaming 44.1 kHz 24-voice C++23 PS1 SPU synthesizer with:
+// Streaming 44.1 kHz unbounded C++23 PS1 SPU synthesizer with:
+// - Growable SampleBank (>512 KiB ADPCM uploads) + pre-reserved dynamic voice pool (>24 voices)
 // - Bit-exact ADPCM + 4-point Gaussian interpolation + 4-stage ADSR
 // - Live SEP tick sequencer + streaming XA ADPCM sector ring buffer
-// - Per-voice 24-bit EON wet/dry reverb routing
+// - Per-voice wet/dry reverb routing into dedicated Reverb delay buffer
 // - 0-LSB scalar chunked 22.05 kHz IIR reverb + vectorized half-band FIR
 // - Opt-in lazy-allocated 8x8 Hadamard FDN + Dark Velvet Noise StudioHd reverb
 class SPUSynth {
@@ -113,14 +137,22 @@ public:
     SPUSynth& operator=(const SPUSynth&) = delete;
 
     void Reset() noexcept;
-    void UploadRam(u32 byte_addr, ByteSpan data) noexcept;
+    void UploadRam(u32 byte_addr, ByteSpan data);
+    [[nodiscard]] u32 AddSample(ByteSpan adpcm_bytes);
     [[nodiscard]] ByteSpan Ram() const noexcept;
+    [[nodiscard]] SampleBank& Samples() noexcept { return m_sample_bank; }
+    [[nodiscard]] const SampleBank& Samples() const noexcept { return m_sample_bank; }
 
-    // 24-voice hardware controls.
+    // Dynamic voice pool (default 24 hardware voices; pre-reserve outside RT thread for 0 RT allocs).
+    void ReserveVoices(usize count);
+    [[nodiscard]] usize VoiceCount() const noexcept { return m_voices.size(); }
+
+    // Voice controls.
     void KeyOn(u32 voice, const VoiceParams& params) noexcept;
     void KeyOff(u32 voice) noexcept;
     void SetVoiceVolume(u32 voice, i16 vol_left, i16 vol_right) noexcept;
     void SetVoicePitch(u32 voice, u16 pitch) noexcept;
+    void SetVoiceReverb(u32 voice, bool enabled) noexcept;
     [[nodiscard]] bool IsVoiceActive(u32 voice) const noexcept;
     [[nodiscard]] i32 VoiceEnvelopeLevel(u32 voice) const noexcept;
 
@@ -133,6 +165,8 @@ public:
     void SetReverbRegisters(const ReverbRegisterSet& regs) noexcept;
     void SetReverbMasterEnable(bool enabled) noexcept;
     void SetReverbQuality(ReverbQuality quality);
+    void ReserveReverbDelaySamples(usize sample_count);
+    [[nodiscard]] usize ReverbDelaySamples() const noexcept { return m_rev.delay_buf.size(); }
     [[nodiscard]] ReverbQuality CurrentReverbQuality() const noexcept { return m_reverb_quality; }
     [[nodiscard]] bool HasStudioHdAllocated() const noexcept { return m_studio_hd != nullptr; }
 
@@ -193,6 +227,15 @@ private:
         std::array<std::array<i16, kReverbInputRingSize>, 2> in_half_r{};
         std::array<std::array<i16, kReverbOutputRingSize * 2u>, 2> out_ring{};
         std::array<u32, 2> out_ticks{};
+        std::vector<i16> delay_buf;
+
+        void ClearState() noexcept {
+            in_half_l = {};
+            in_half_r = {};
+            out_ring = {};
+            out_ticks = {};
+            std::ranges::fill(delay_buf, static_cast<i16>(0));
+        }
     };
 
     struct SequencerState {
@@ -222,7 +265,7 @@ private:
         std::array<i16, kXaPcmRingFrames * 2u> pcm_ring{};
         usize pcm_read = 0u;
         usize pcm_count = 0u;
-        codecs::xa::PredictorState predictor{};
+        assets::codecs::xa::PredictorState predictor{};
         f64 resample_pos = 0.0;
         f64 resample_step = 1.0;
         i16 prev_l = 0;
@@ -235,6 +278,29 @@ private:
     };
 
     struct StudioHdReverbState;
+    struct StudioHdDeleter {
+        void operator()(StudioHdReverbState* ptr) const noexcept;
+    };
+
+    class RtSpinLock {
+    public:
+        explicit RtSpinLock(std::atomic_flag& flag) noexcept : m_flag(flag) {
+            while (m_flag.test_and_set(std::memory_order_acquire)) {
+            }
+        }
+        ~RtSpinLock() noexcept { m_flag.clear(std::memory_order_release); }
+        RtSpinLock(const RtSpinLock&) = delete;
+        RtSpinLock& operator=(const RtSpinLock&) = delete;
+
+    private:
+        std::atomic_flag& m_flag;
+    };
+
+    void ResetUnlocked() noexcept;
+    void KeyOnUnlocked(u32 voice, const VoiceParams& params) noexcept;
+    void KeyOffUnlocked(u32 voice) noexcept;
+    void SetVoiceReverbUnlocked(u32 voice, bool enabled) noexcept;
+    void SetReverbRegistersUnlocked(const ReverbRegisterSet& regs) noexcept;
 
     void DecodeVoiceSample(Voice& v) noexcept;
     [[nodiscard]] i16 StepVoiceSample(Voice& v) noexcept;
@@ -257,14 +323,16 @@ private:
     static void SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
                                     u32 sample_rate) noexcept;
 
-    std::array<u8, kSpuRamBytes> m_ram{};
-    std::array<Voice, kSpuVoiceCount> m_voices{};
+    SampleBank m_sample_bank{};
+    std::vector<Voice> m_voices;
+    std::vector<u8> m_voice_eon;
     SpuHardwareSnapshot m_hw{};
     ReverbRuntime m_rev{};
     SequencerState m_seq{};
     XaStreamState m_xa{};
     ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
-    std::unique_ptr<StudioHdReverbState> m_studio_hd;
+    std::unique_ptr<StudioHdReverbState, StudioHdDeleter> m_studio_hd;
+    mutable std::atomic_flag m_rt_lock = ATOMIC_FLAG_INIT;
     // Host sample-rate linear resampler state for AudioSynthNode callback.
     f64 m_cb_resample_pos = 0.0;
     i16 m_cb_prev_l = 0;
@@ -274,4 +342,4 @@ private:
     bool m_cb_seeded = false;
 };
 
-} // namespace bof3::media
+} // namespace bof3::audio

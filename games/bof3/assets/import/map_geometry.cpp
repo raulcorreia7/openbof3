@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 namespace {
 
@@ -34,8 +34,8 @@ void ApplyDescriptorBlend(MapQuad& quad, u32 desc) noexcept {
 
 // SLUS +0xc1ce4 builds fences on the north or west edge, raising both
 // endpoints together if the adjacent edge stands higher at either end.
-void Fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell, u32 kind, ByteSpan executable,
-           std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
+void Fence(const bof3::assets::formats::MapLayout& map, const bof3::assets::formats::MapCell& cell, u32 kind,
+           ByteSpan executable, std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
     const u32 part = kind % kFenceDescriptorCount;
     const bool west = (part & 1u) != 0;
     if (cell.x >= map.width || cell.y >= map.height || (west ? cell.x : cell.y) == 0) return;
@@ -62,7 +62,7 @@ void Fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell
     descriptors.push_back(texture);
 }
 
-void EmitTileWalls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vector<MapQuad>& faces) {
+void EmitTileWalls(const bof3::assets::formats::MapLayout& map, u32 x, u32 z, std::vector<MapQuad>& faces) {
     const usize index = usize{z} * map.width + x;
     const auto& tile = map.tiles[index];
     if (tile.grid == 0u) return;
@@ -102,7 +102,7 @@ void EmitTileWalls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vector
     }
 }
 
-void EmitCellFaces(const bof3::retail::MapCell& cell, const bof3::retail::MapCommand& command,
+void EmitCellFaces(const bof3::assets::formats::MapCell& cell, const bof3::assets::formats::MapCommand& command,
                    std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
     const auto& words = command.operands;
     for (usize i = 0; i + kFaceDescOffset < words.size(); i += kFaceWordStride) {
@@ -129,7 +129,7 @@ void EmitCellFaces(const bof3::retail::MapCell& cell, const bof3::retail::MapCom
 // consumes descriptors in floor, south, east order, advancing only for faces
 // that exist. Adjacent grid slots can share descriptors, so their spacing
 // cannot be used to count walls.
-std::vector<MapQuad> DecodeMapGeometry(const bof3::retail::MapLayout& map, ByteSpan executable,
+std::vector<MapQuad> DecodeMapGeometry(const bof3::assets::formats::MapLayout& map, ByteSpan executable,
                                        std::vector<u32>& descriptors) {
     std::vector<MapQuad> faces;
     for (u32 z = 0; z < map.height; ++z) {
@@ -152,4 +152,4 @@ std::vector<MapQuad> DecodeMapGeometry(const bof3::retail::MapLayout& map, ByteS
     return faces;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

@@ -4,7 +4,7 @@
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/world/world_map_controller.hpp>
 
-namespace bof3::worldmap {
+namespace bof3::world {
 
 struct WorldMapRenderStats {
     field::AreaPresentStats terrain_stats{};
@@ -14,7 +14,7 @@ struct WorldMapRenderStats {
 };
 
 [[nodiscard]] WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::AreaPresenter& presenter,
-                                                 overlays::PsxPrimEmitter& emitter,
+                                                 story::PsxPrimEmitter& emitter,
                                                  const field::AreaPresentOptions& options = {});
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

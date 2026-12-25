@@ -22,15 +22,15 @@
 
 namespace bof3::ui {
 
-using ::core::u32;
-using ::core::u64;
 using ::core::f32;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
-using ::core::Vec2;
+using ::core::u32;
+using ::core::u64;
+using ::core::usize;
 using ::core::UVec2;
+using ::core::Vec2;
 
 // Retail 320x240 menu layout geometry constants (matching PS1 retail coordinates).
 inline constexpr f32 kRetailMenuHeaderX = 20.0f;
@@ -73,7 +73,7 @@ struct UiDrawBatch {
     bool Submit(const openbof::HostServiceTable* services) const noexcept;
 };
 
-class RetailUiPresenter {
+class UICanvas {
 public:
     static constexpr u64 kTextureIdBase = 0xB0F3'0100'0000ULL;
     static constexpr u64 kDynamicTextureIdBase = 0xB0F3'0200'0000ULL;
@@ -172,4 +172,5 @@ private:
     u32 m_uploaded_count = 0u;
 };
 
+using RetailUiPresenter = UICanvas;
 } // namespace bof3::ui

@@ -11,7 +11,7 @@
 
 #include <entt/entity/registry.hpp>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 constexpr usize kInlineRosterCapacity = 8u;
 constexpr usize kInlineGeneCapacity = 8u;
@@ -59,7 +59,7 @@ struct MasterSpec {
     ::core::SmallVector<MasterLesson, kInlineMasterCapacity> lessons;
 };
 
-struct MasterApprenticeship {
+struct MasterStatLink {
     ::core::StrID current_master{};
     i64 levels_under_master = 0;
     ::core::SmallVector<::core::StrID, kInlineMasterCapacity> learned_skills;
@@ -99,7 +99,7 @@ void RevertDragonForm(entt::registry& reg, entt::entity actor);
 
 // Master apprenticeship helpers (patches BaseAttributes and grants milestone skills).
 void EnrollMaster(entt::registry& reg, entt::entity actor, ::core::StrID master_id);
-::core::SmallVector<::core::StrID, kInlineLessonGrantCapacity> AdvanceMasterLevel(entt::registry& reg, entt::entity actor,
-                                                                              const MasterSpec& master);
+::core::SmallVector<::core::StrID, kInlineLessonGrantCapacity>
+AdvanceMasterLevel(entt::registry& reg, entt::entity actor, const MasterSpec& master);
 
-} // namespace bof3::systems
+} // namespace bof3::party

@@ -3,7 +3,7 @@
 #include <array>
 #include <utility>
 
-namespace bof3::importer::ui_assets {
+namespace bof3::assets::import::ui_assets {
 namespace {
 
 using bof3::UIArt;
@@ -162,4 +162,4 @@ void DecodeMenuChrome(std::vector<RenderImage>& art, const EmiArchive& start, co
     }
 }
 
-} // namespace bof3::importer::ui_assets
+} // namespace bof3::assets::import::ui_assets

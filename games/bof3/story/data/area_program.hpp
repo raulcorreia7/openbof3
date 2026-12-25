@@ -1,20 +1,21 @@
 #pragma once
 
+// [bof3:area.program] Source: AREA000..AREA200 (emi/area/ :: AreaProgram, AreaCameraRail)
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/story/data/program_registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <vector>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
 using ::core::i16;
 using ::core::i32;
-using ::core::usize;
 using ::core::StrView;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 inline constexpr u32 kAct1AreaMinId = 0u;
 inline constexpr u32 kAct1AreaMaxId = 35u;
 inline constexpr usize kAct1AreaCount = 36u;
@@ -74,4 +75,4 @@ void AreaSharedEmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y);
 // Registers all 36 Act 1 area handlers (area000..area035) in ProgramRegistry<AreaProgram>.
 void RegisterAct1AreaPrograms(ProgramRegistry<AreaProgram>& registry);
 
-} // namespace bof3::overlays
+} // namespace bof3::story

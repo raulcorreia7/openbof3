@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <thread>
 #include <vector>
 
-using namespace bof3::media;
+using namespace bof3::audio;
 using namespace core;
 
 namespace {
@@ -118,7 +120,7 @@ std::array<u8, kStrSectorBytes> MakeSyntheticStrVideoSector(u32 frame_num, u16 w
 
 } // namespace
 
-TEST_CASE("bof3::media DecodeAdpcmBlock enforces bit-exact filter>4->0 and shift>12->9 clamping") {
+TEST_CASE("bof3::audio DecodeAdpcmBlock enforces bit-exact filter>4->0 and shift>12->9 clamping") {
     // Filter 7 (>4) must behave identically to filter 0; shift 15 (>12) must behave identically to shift 9.
     auto invalid_hdr_block = MakePulseAdpcmBlock(0x7Fu, 0u);
     auto clamped_hdr_block = MakePulseAdpcmBlock(0x09u, 0u);
@@ -147,7 +149,7 @@ TEST_CASE("bof3::media DecodeAdpcmBlock enforces bit-exact filter>4->0 and shift
     CHECK(any_nonzero);
 }
 
-TEST_CASE("bof3::media ReverbFirDot20Simd has 0-LSB parity with ReverbFirDot20Scalar") {
+TEST_CASE("bof3::audio ReverbFirDot20Simd has 0-LSB parity with ReverbFirDot20Scalar") {
     std::array<i16, kReverbFirTapCount> vec{};
     for (usize i = 0u; i < kReverbFirTapCount; ++i) {
         vec[i] = static_cast<i16>((static_cast<i32>(i) * 1973 - 15000) * ((i & 1u) != 0u ? -1 : 1));
@@ -161,7 +163,7 @@ TEST_CASE("bof3::media ReverbFirDot20Simd has 0-LSB parity with ReverbFirDot20Sc
     CHECK(ReverbFirDot20Simd(vec.data()) == ReverbFirDot20Scalar(vec.data()));
 }
 
-TEST_CASE("bof3::media SPUSynth hardware reverb achieves 0-LSB parity across all 10 PS1 presets") {
+TEST_CASE("bof3::audio SPUSynth hardware reverb achieves 0-LSB parity across all 10 PS1 presets") {
     std::vector<i16> in_l(kTestReverbFrames, 0);
     std::vector<i16> in_r(kTestReverbFrames, 0);
     for (usize i = 0u; i < kTestReverbFrames; ++i) {
@@ -199,7 +201,7 @@ TEST_CASE("bof3::media SPUSynth hardware reverb achieves 0-LSB parity across all
     }
 }
 
-TEST_CASE("bof3::media SPUSynth EON 24-bit wet/dry routing and lazy StudioHd FDN reverb") {
+TEST_CASE("bof3::audio SPUSynth EON 24-bit wet/dry routing and lazy StudioHd FDN reverb") {
     const auto block = MakePulseAdpcmBlock(0x11u, 0x06u); // loop start + repeat
     auto measure_tail_energy = [&](u32 eon_mask, ReverbQuality quality) -> i64 {
         SPUSynth spu;
@@ -244,7 +246,7 @@ TEST_CASE("bof3::media SPUSynth EON 24-bit wet/dry routing and lazy StudioHd FDN
     CHECK(wet_hd_tail > 0);
 }
 
-TEST_CASE("bof3::media SPUSynth live SEP sequencer, XA ring buffer, and AudioSynthNode callback") {
+TEST_CASE("bof3::audio SPUSynth live SEP sequencer, XA ring buffer, and AudioSynthNode callback") {
     SPUSynth spu;
     const auto block = MakePulseAdpcmBlock(0x12u, 0x06u);
     spu.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{block}));
@@ -279,7 +281,7 @@ TEST_CASE("bof3::media SPUSynth live SEP sequencer, XA ring buffer, and AudioSyn
     CHECK(spu.QueuedXaSectors() == 0u);
 }
 
-TEST_CASE("bof3::media StrStreamPlayer streams MDEC frames and demuxes XA sectors incrementally") {
+TEST_CASE("bof3::audio StrStreamPlayer streams MDEC frames and demuxes XA sectors incrementally") {
     const auto v1 = MakeSyntheticStrVideoSector(1u, 32u, 32u);
     const auto a1 = MakeSyntheticXaAudioSector();
     const auto v2 = MakeSyntheticStrVideoSector(2u, 32u, 32u);
@@ -329,4 +331,119 @@ TEST_CASE("bof3::media StrStreamPlayer streams MDEC frames and demuxes XA sector
     CHECK_FALSE(vfs_player.DecodeNextFrame());
     CHECK(vfs_player.DecodedFrameCount() == 2u);
     CHECK(vfs_synth.QueuedXaSectors() == 2u);
+}
+
+TEST_CASE("bof3::audio SPUSynth supports >512 KiB SampleBank uploads and >24 dynamic voices") {
+    SPUSynth spu;
+    CHECK(spu.Ram().size() == kSpuRamBytes);
+    CHECK(spu.VoiceCount() == kSpuVoiceCount);
+
+    // Upload a looping ADPCM block beyond 512 KiB via AddSample and direct UploadRam.
+    const auto block = MakePulseAdpcmBlock(0x11u, 0x06u);
+    const u32 added_addr = spu.AddSample(std::as_bytes(std::span<const u8>{block}));
+    CHECK(added_addr >= kSpuRamBytes);
+    CHECK(spu.Ram().size() > kSpuRamBytes);
+
+    constexpr u32 kHighAddr = static_cast<u32>(kSpuRamBytes) + 0x4000u;
+    spu.UploadRam(kHighAddr, std::as_bytes(std::span<const u8>{block}));
+    CHECK(spu.Ram().size() >= kHighAddr + kAdpcmBlockBytes);
+
+    // Grow voice pool beyond 24 voices (pre-reserved outside RT render).
+    constexpr u32 kExtendedVoice = 36u;
+    spu.ReserveVoices(48u);
+    CHECK(spu.VoiceCount() == 48u);
+
+    spu.SetMainVolume(kFullVol, kFullVol);
+    spu.SetReverbVolume(kFullVol, kFullVol);
+    spu.SetReverbPreset(ReverbPreset::Hall);
+    spu.SetReverbMasterEnable(true);
+    spu.SetVoiceReverb(kExtendedVoice, true);
+
+    VoiceParams vp{};
+    vp.start_addr = kHighAddr;
+    vp.loop_addr = kHighAddr;
+    vp.pitch = 0x1000u;
+    vp.vol_left = kFullVol;
+    vp.vol_right = kFullVol;
+    vp.adsr1 = kFastAttackAdsr1;
+    vp.adsr2 = kFastReleaseAdsr2;
+    spu.KeyOn(kExtendedVoice, vp);
+    CHECK(spu.IsVoiceActive(kExtendedVoice));
+
+    std::vector<i16> pcm(kTestRenderFrames * 2u, 0);
+    spu.RenderStereoI16(pcm.data(), static_cast<u32>(kTestRenderFrames));
+    const bool any_audible = std::ranges::any_of(pcm, [](i16 s) { return s != 0; });
+    CHECK(any_audible);
+
+    // Dedicated reverb delay buffer must leave SampleBank bytes untouched.
+    const auto ram = spu.Ram();
+    CHECK(std::memcmp(ram.data() + kHighAddr, block.data(), block.size()) == 0);
+}
+
+TEST_CASE("bof3::audio STRMovie implements core::IMovieSource cleanly") {
+    const auto v1 = MakeSyntheticStrVideoSector(1u, 32u, 32u);
+    const auto a1 = MakeSyntheticXaAudioSector();
+    const auto v2 = MakeSyntheticStrVideoSector(2u, 32u, 32u);
+
+    std::vector<byte> owned;
+    owned.reserve(kStrSectorBytes * 3u);
+    const auto append_sec = [&](const std::array<u8, kStrSectorBytes>& s) {
+        const auto bytes = std::as_bytes(std::span<const u8, kStrSectorBytes>{s});
+        owned.insert(owned.end(), bytes.begin(), bytes.end());
+    };
+    append_sec(v1);
+    append_sec(a1);
+    append_sec(v2);
+
+    SPUSynth synth;
+    std::unique_ptr<::core::IMovieSource> movie = std::make_unique<STRMovie>(std::move(owned), &synth);
+    CHECK(movie->Codec() == ::core::MovieCodec::AdapterStream);
+    CHECK(movie->Framerate() == doctest::Approx(15.0));
+    CHECK(movie->AudioChannels() == 2u);
+    CHECK_FALSE(movie->HasEnded());
+
+    std::vector<byte> rgba;
+    CHECK(movie->DecodeNextFrameRgba(rgba));
+    CHECK(movie->Width() == 32u);
+    CHECK(movie->Height() == 32u);
+    CHECK(rgba.size() == 32u * 32u * 4u);
+
+    CHECK(movie->DecodeNextFrameRgba(rgba));
+    CHECK(synth.QueuedXaSectors() == 1u);
+
+    CHECK_FALSE(movie->DecodeNextFrameRgba(rgba));
+    CHECK(movie->HasEnded());
+}
+
+TEST_CASE("bof3::audio SPUSynth concurrent main-thread mutations and RT SynthRenderCallback are TSan/ASan clean") {
+    SPUSynth spu;
+    const auto block = MakePulseAdpcmBlock(0x11u, 0x06u);
+    const AudioSynthNode node = spu.AsSynthNode();
+
+    std::atomic<bool> stop{false};
+    std::thread rt_thread([&]() {
+        std::array<f32, 512> buf{};
+        while (!stop.load(std::memory_order_relaxed)) {
+            node.render_fn(node.userdata, buf.data(), 256u, 2u, kSpuSampleRateHz);
+        }
+    });
+
+    for (u32 iter = 0u; iter < 32u; ++iter) {
+        const u32 addr = spu.AddSample(std::as_bytes(std::span<const u8>{block}));
+        spu.ReserveVoices(24u + iter);
+        VoiceParams vp{};
+        vp.start_addr = addr;
+        vp.loop_addr = addr;
+        vp.adsr1 = kFastAttackAdsr1;
+        vp.adsr2 = kFastReleaseAdsr2;
+        spu.KeyOn(iter, vp);
+        spu.SetVoiceReverb(iter, (iter & 1u) != 0u);
+        if ((iter & 7u) == 0u) spu.SetReverbPreset(ReverbPreset::Hall);
+        spu.KeyOff(iter);
+    }
+
+    stop.store(true, std::memory_order_relaxed);
+    rt_thread.join();
+    CHECK(spu.VoiceCount() >= 48u);
+    CHECK(spu.Ram().size() > kSpuRamBytes);
 }

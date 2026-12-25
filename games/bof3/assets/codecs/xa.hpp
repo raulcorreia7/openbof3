@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-namespace bof3::codecs::xa {
+namespace bof3::assets::codecs::xa {
 
 inline constexpr ::core::usize kSectorBytes = 2336u;
 inline constexpr ::core::usize kSubheaderBytes = 8u;
@@ -54,7 +54,7 @@ struct PredictorState {
 // For stereo sectors, out_pcm receives 2016 interleaved L/R frames (4032 i16 samples).
 // For mono sectors, out_pcm receives 4032 mono i16 samples.
 // Returns the total number of i16 samples written (kMaxSectorSamples). Zero heap allocations.
-[[nodiscard]] std::expected<::core::usize, std::string_view> DecodeSector(::core::ByteSpan sector, PredictorState& state,
-                                                                        std::span<::core::i16> out_pcm) noexcept;
+[[nodiscard]] std::expected<::core::usize, std::string_view>
+DecodeSector(::core::ByteSpan sector, PredictorState& state, std::span<::core::i16> out_pcm) noexcept;
 
-} // namespace bof3::codecs::xa
+} // namespace bof3::assets::codecs::xa

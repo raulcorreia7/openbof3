@@ -7,7 +7,7 @@
 #include <doctest/doctest.h>
 
 using namespace corpus;
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using std::byte;
 
 TEST_CASE("bof3_retail_animation") {

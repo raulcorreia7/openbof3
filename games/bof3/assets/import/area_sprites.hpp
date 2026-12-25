@@ -6,12 +6,12 @@
 
 #include "catalog.hpp"
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 inline constexpr usize kMaxScriptedActors = 8;
 
-std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::retail::EmiArchive& archive, ByteSpan executable,
-                                                        usize index);
+std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::assets::formats::EmiArchive& archive,
+                                                        ByteSpan executable, usize index);
 void LoadBattleParty(const CatalogSource& disc, GameContent& content);
 void LoadEnemyArt(const CatalogSource& disc, GameContent& content);
 
@@ -24,7 +24,7 @@ struct SpriteLayer {
 
 class AreaSprites {
 public:
-    explicit AreaSprites(const bof3::retail::EmiArchive& archive);
+    explicit AreaSprites(const bof3::assets::formats::EmiArchive& archive);
     [[nodiscard]] BattleClip Animation(u16 actor_id, usize slot) const;
     [[nodiscard]] BattleClip LayeredAnimation(Span<const SpriteLayer> layers) const;
     [[nodiscard]] bool Available(u16 actor_id, usize slot) const;
@@ -32,10 +32,10 @@ public:
 
 private:
     template <class Draw> auto FromArea(u16 actor_id, usize slot, const Draw& draw) const;
-    bof3::retail::ActorTable m_table;
-    bof3::retail::ScriptTable m_scripts;
-    bof3::retail::TextureData m_texture;
-    bof3::retail::PaletteData m_colors;
+    bof3::assets::formats::ActorTable m_table;
+    bof3::assets::formats::ScriptTable m_scripts;
+    bof3::assets::formats::TextureData m_texture;
+    bof3::assets::formats::PaletteData m_colors;
 };
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

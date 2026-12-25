@@ -1,8 +1,10 @@
+// [bof3:boss.registry] Source: BOSS001..BOSS055 (emi/boss/boss001..055 :: kAllBossPrograms, BOSS001, BOSS002, BOSS013,
+// BOSS024, BOSS031, BOSS034, BOSS055)
 #include <bof3/story/data/boss_program.hpp>
 
 #include <array>
 
-namespace bof3::overlays::boss {
+namespace bof3::story::boss {
 namespace {
 
 constexpr u16 kRecCharred = 0x5Fu;
@@ -637,4 +639,4 @@ void RegisterAllBossPrograms(ProgramRegistry<BossOverlayProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays::boss
+} // namespace bof3::story::boss

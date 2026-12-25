@@ -1,7 +1,7 @@
-#include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/encounters.hpp>
 #include <bof3/assets/formats/texture.hpp>
+#include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
 
 #include "catalog.hpp"
@@ -15,16 +15,16 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::importer {
-std::vector<MapQuad> DecodeMapGeometry(const bof3::retail::MapLayout& map, ByteSpan executable,
+namespace bof3::assets::import {
+std::vector<MapQuad> DecodeMapGeometry(const bof3::assets::formats::MapLayout& map, ByteSpan executable,
                                        std::vector<u32>& descriptors);
-} // namespace bof3::importer
+} // namespace bof3::assets::import
 
 namespace {
 
-using namespace bof3::importer;
-using namespace bof3::importer::field_bake;
-using namespace bof3::retail;
+using namespace bof3::assets::import;
+using namespace bof3::assets::import::field_bake;
+using namespace bof3::assets::formats;
 using bof3::FieldMap;
 
 constexpr u32 kFieldTextureType = 3u;
@@ -213,7 +213,7 @@ bool DecodeLazyAreaThunk(void* ctx, u32 index, FieldMap* out, Str* error) {
 
 } // namespace
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc) {
     return FieldCatalog(disc);
 }
@@ -251,10 +251,10 @@ void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, c
     content.load_area_fn = &DecodeLazyAreaThunk;
     content.area_source = std::move(state);
 }
-} // namespace bof3::importer
+} // namespace bof3::assets::import
 
 extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, core::Str* error) {
-    return bof3::importer::LoadCatalog(source, areas, error, FieldCatalog);
+    return bof3::assets::import::LoadCatalog(source, areas, error, FieldCatalog);
 }
 
 extern "C" bool engine_load_area(const char* source, core::u32 area_index, bof3::FieldMap* out, core::Str* error) {

@@ -1,4 +1,3 @@
-#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/formats/abilities.hpp>
 #include <bof3/assets/formats/actors.hpp>
 #include <bof3/assets/formats/area.hpp>
@@ -14,6 +13,7 @@
 #include <bof3/assets/formats/texture.hpp>
 #include <bof3/assets/formats/vab.hpp>
 #include <bof3/assets/formats/xa.hpp>
+#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <content/localization/text.hpp>
 #include <engine/core/utf8.hpp>
@@ -23,7 +23,7 @@
 #include <future>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 void SpuSynthRender(void* userdata, f32* out_interleaved, u32 frames, u32 channels, u32 sample_rate) {
     auto* st = static_cast<SpuSynthState*>(userdata);
@@ -64,7 +64,7 @@ template <auto... Decoders> void RegisterFormat(core::FormatRegistry& registry, 
 } // namespace
 
 void RegisterRetailFormatAdapters(core::FormatRegistry& registry) {
-    using namespace bof3::retail;
+    using namespace bof3::assets::formats;
     constexpr auto kAbilities = [](ByteSpan bytes) { return ParseAbilities(bytes); };
     constexpr auto kShops = [](ByteSpan bytes) { return ParseShops(bytes); };
     constexpr auto kText = [](ByteSpan bytes) {
@@ -117,13 +117,13 @@ Expected<CookedAreaSummary, Str> StreamAndCookAreaAsync(const DiscSource& disc, 
     CookedAreaSummary summary{};
     summary.emi_path = Str(emi_path);
     try {
-        const auto archive = bof3::retail::ParseEmi(*raw_emi);
+        const auto archive = bof3::assets::formats::ParseEmi(*raw_emi);
         summary.emi_entry_count = archive.entries.size();
         constexpr usize kMinAreaEntryBytes = 64u;
         for (const auto& entry : archive.entries) {
             if (entry.payload.size() < kMinAreaEntryBytes) continue;
             try {
-                const auto map = bof3::retail::ParseArea(entry.payload);
+                const auto map = bof3::assets::formats::ParseArea(entry.payload);
                 const auto& layout = map.Layout();
                 summary.map_width = layout.width;
                 summary.map_height = layout.height;
@@ -159,4 +159,4 @@ AudioSynthNode MakeSpuSynthNode(SpuSynthState* state) noexcept {
     return node;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

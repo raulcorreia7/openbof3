@@ -1,10 +1,12 @@
+#include <bof3/story/data/source_catalog.hpp>
+
 #include "scene_host.hpp"
 
 #include <charconv>
 #include <cstring>
 #include <format>
 
-namespace bof3::shell {
+namespace bof3::scene {
 namespace {
 
 [[nodiscard]] bool WriteBufferReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
@@ -101,7 +103,7 @@ bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* o
     }
     if (verb == "enter_fairy_village") {
         const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
-        host.EnterFairyVillage(static_cast<minigames::CommuZone>(zone % minigames::kCommuOverlayCount));
+        host.EnterFairyVillage(static_cast<field::CommuZone>(zone % field::kCommuOverlayCount));
         return WriteBufferReply("ok: FairyVillage", out_reply, capacity, out_size);
     }
     return false;
@@ -150,6 +152,10 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         const auto* storage = m_world.Registry().storage<entt::entity>();
         const usize count = storage != nullptr ? storage->free_list() : 0u;
         json = std::format(R"({{"count":{}}})", count);
+    } else if (domain_name == "trace") {
+        const auto refs = bof3::AllSourceRefs();
+        json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),
+                           refs.empty() ? StrView{} : refs.front().id, refs.empty() ? StrView{} : refs.back().id);
     } else {
         return false;
     }
@@ -163,9 +169,21 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
 
     if (verb == "help") {
         return WriteBufferReply(
-            "commands: help status open_menu enter_battle enter_world_map enter_fishing enter_fairy_village warp "
+            "commands: help status trace open_menu enter_battle enter_world_map enter_fishing enter_fairy_village warp "
             "precision",
             out_reply, capacity, out_size);
+    }
+    if (verb == "trace") {
+        const StrView query = NextToken(rest);
+        const auto hits = bof3::SearchSourceRefs(query);
+        if (hits.empty()) return WriteBufferReply("trace: no match", out_reply, capacity, out_size);
+        Str reply{};
+        for (usize i = 0u; i < hits.size() && i < 8u; ++i) {
+            if (i > 0u) reply.push_back('\n');
+            reply += std::format("[bof3:{}] {} ({} :: {}) -> {}", hits[i].id, hits[i].old_module, hits[i].disc_path,
+                                 hits[i].old_symbol, hits[i].source_file);
+        }
+        return WriteBufferReply(reply, out_reply, capacity, out_size);
     }
     if (verb == "status") {
         const Str msg = std::format("mode={} ticks={} area={} precision={}", ActiveModeName(), m_tick_count,
@@ -187,4 +205,4 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
     return ExecSceneTransitionCmd(*this, verb, rest, out_reply, capacity, out_size);
 }
 
-} // namespace bof3::shell
+} // namespace bof3::scene

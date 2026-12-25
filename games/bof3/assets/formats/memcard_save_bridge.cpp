@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 struct ClassicSlotMeta {
@@ -124,4 +124,4 @@ std::expected<std::vector<std::byte>, std::string> ExportArchiveToMemcard(const 
     return card;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

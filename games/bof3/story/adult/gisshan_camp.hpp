@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:adult_mine.gisshan] Source: SCENA07 / SCENA08 (emi/scenario/scena08/00 :: Scene_CheckAdultArrive)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::gisshan_camp {
+namespace bof3::story::gisshan_camp {
 
 inline constexpr usize kVolcanoSpawnCount = 12u;
 
@@ -190,4 +191,4 @@ inline void StepUrkanCamp(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::gisshan_camp
+} // namespace bof3::story::gisshan_camp

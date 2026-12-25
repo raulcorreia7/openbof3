@@ -1,7 +1,10 @@
 #pragma once
 
+// [bof3:str-movie] Source: PS1 STR MDEC+XA streaming player and core::IMovieSource adapter.
+
 #include <bof3/assets/codecs/str.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/io/source.hpp>
 #include <engine/core/scalars.hpp>
 
@@ -10,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::media {
+namespace bof3::audio {
 
 using ::core::ByteSpan;
 using ::core::i16;
@@ -20,14 +23,14 @@ using ::core::u32;
 using ::core::u8;
 using ::core::usize;
 
-inline constexpr usize kStrSectorBytes = codecs::str::kSectorBytes;
-inline constexpr usize kStrRawSectorBytes = codecs::str::kRawSectorBytes;
-inline constexpr usize kStrRawHeaderBytes = codecs::str::kRawHeaderBytes;
-inline constexpr usize kStrIsoSectorBytes = codecs::str::kIsoSectorBytes;
-inline constexpr usize kStrChunkPayloadBytes = codecs::str::kChunkPayloadBytes;
-inline constexpr usize kStrVideoHeaderBytes = codecs::str::kVideoHeaderBytes;
-inline constexpr u32 kStrSectorMagic = codecs::str::kSectorMagic;
-inline constexpr u16 kStrFrameMagic = codecs::str::kFrameMagic;
+inline constexpr usize kStrSectorBytes = assets::codecs::str::kSectorBytes;
+inline constexpr usize kStrRawSectorBytes = assets::codecs::str::kRawSectorBytes;
+inline constexpr usize kStrRawHeaderBytes = assets::codecs::str::kRawHeaderBytes;
+inline constexpr usize kStrIsoSectorBytes = assets::codecs::str::kIsoSectorBytes;
+inline constexpr usize kStrChunkPayloadBytes = assets::codecs::str::kChunkPayloadBytes;
+inline constexpr usize kStrVideoHeaderBytes = assets::codecs::str::kVideoHeaderBytes;
+inline constexpr u32 kStrSectorMagic = assets::codecs::str::kSectorMagic;
+inline constexpr u16 kStrFrameMagic = assets::codecs::str::kFrameMagic;
 
 struct StrVideoFrame {
     u32 frame_number = 0u;
@@ -42,11 +45,11 @@ struct StrVideoFrame {
 // Returns false on EOF or read error.
 using SectorReadFn = std::function<bool(std::span<u8, kStrSectorBytes> out_sector)>;
 
-// Decodes a single PS1 MDEC v2/v3 frame bitstream into RGBA8 pixels using bof3::codecs::mdec.
+// Decodes a single PS1 MDEC v2/v3 frame bitstream into RGBA8 pixels using bof3::assets::codecs::mdec.
 [[nodiscard]] bool DecodeMdecFrameRgba(std::span<const u8> bitstream, u16 width, u16 height, u16 qscale,
                                        std::vector<u8>& out_rgba);
 
-// Streaming STR MDEC+XA player backed by bof3::codecs::str::StreamDemuxer and bof3::codecs::mdec:
+// Streaming STR MDEC+XA player backed by bof3::assets::codecs::str::StreamDemuxer and bof3::assets::codecs::mdec:
 // reads sectors incrementally from an io::ByteSource (VFS), a ByteSpan memory view, or a custom
 // SectorReadFn without loading the whole movie into RAM, demuxes interleaved XA audio sectors
 // directly into an optional SPUSynth sink, and decodes one MDEC video frame at a time.
@@ -79,10 +82,11 @@ public:
     [[nodiscard]] usize PeakBitstreamBytes() const noexcept { return m_demuxer.PeakBitstreamBytes(); }
 
 private:
-    static void ForwardAudioSector(void* userdata, const codecs::xa::Header& header, ByteSpan sector_2336) noexcept;
-    [[nodiscard]] bool DecodeAssembledFrame(const codecs::str::VideoFrameView& view);
+    static void ForwardAudioSector(void* userdata, const assets::codecs::xa::Header& header,
+                                   ByteSpan sector_2336) noexcept;
+    [[nodiscard]] bool DecodeAssembledFrame(const assets::codecs::str::VideoFrameView& view);
 
-    codecs::str::StreamDemuxer m_demuxer;
+    assets::codecs::str::StreamDemuxer m_demuxer;
     std::optional<io::MemorySource> m_memory_source;
     SectorReadFn m_reader;
     SPUSynth* m_audio_sink = nullptr;
@@ -91,4 +95,32 @@ private:
     bool m_eof = true;
 };
 
-} // namespace bof3::media
+// Engine core::IMovieSource implementation backed by StrStreamPlayer (MDEC video + XA audio).
+class STRMovie final : public ::core::IMovieSource {
+public:
+    static constexpr f64 kDefaultStrFramerate = 15.0;
+
+    explicit STRMovie(std::vector<byte> owned_bytes, SPUSynth* audio_sink = nullptr,
+                      f64 framerate = kDefaultStrFramerate);
+    explicit STRMovie(const io::ByteSource& source, SPUSynth* audio_sink = nullptr,
+                      f64 framerate = kDefaultStrFramerate);
+    explicit STRMovie(SectorReadFn reader, SPUSynth* audio_sink = nullptr, f64 framerate = kDefaultStrFramerate);
+
+    [[nodiscard]] ::core::MovieCodec Codec() const noexcept override { return ::core::MovieCodec::AdapterStream; }
+    [[nodiscard]] u32 Width() const noexcept override { return m_player.CurrentFrame().width; }
+    [[nodiscard]] u32 Height() const noexcept override { return m_player.CurrentFrame().height; }
+    [[nodiscard]] f64 Framerate() const noexcept override { return m_framerate; }
+    [[nodiscard]] u32 AudioSampleRate() const noexcept override { return assets::codecs::xa::kFullSampleRateHz; }
+    [[nodiscard]] u32 AudioChannels() const noexcept override { return 2u; }
+    [[nodiscard]] bool HasEnded() const noexcept override { return m_player.HasEnded(); }
+    [[nodiscard]] bool DecodeNextFrameRgba(std::vector<byte>& out_rgba) override;
+
+    [[nodiscard]] const StrStreamPlayer& Player() const noexcept { return m_player; }
+
+private:
+    std::vector<byte> m_owned_bytes;
+    StrStreamPlayer m_player;
+    f64 m_framerate = kDefaultStrFramerate;
+};
+
+} // namespace bof3::audio

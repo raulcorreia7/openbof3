@@ -3,7 +3,7 @@
 #include <bof3/assets/formats/xa.hpp>
 #include <engine/core/scalars.hpp>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u16;
 using ::core::u32;
@@ -31,4 +31,4 @@ private:
 Movie ParseStr(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeStr(const Movie& movie);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

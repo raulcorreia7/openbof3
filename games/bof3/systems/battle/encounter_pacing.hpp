@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/battle/encounter_layout.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/encounter_layout.hpp>
 
 #include <algorithm>
 #include <limits>

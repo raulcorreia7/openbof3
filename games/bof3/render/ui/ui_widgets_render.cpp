@@ -125,7 +125,7 @@ void RenderCampRow(const CampRenderCtx& ctx, usize idx, StrView text, bool selec
 
 void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, entt::entity member) {
     if (bindings.registry == nullptr || member == entt::null) return;
-    const auto attrs = systems::ComputeResolvedAttributes(*bindings.registry, member);
+    const auto attrs = party::ComputeResolvedAttributes(*bindings.registry, member);
     RenderCampRow(ctx, 0u, std::format("LV  {}", attrs.level), false);
     RenderCampRow(ctx, 1u, std::format("PWR {}", attrs.power), false);
     RenderCampRow(ctx, 2u, std::format("DEF {}", attrs.defense), false);
@@ -166,8 +166,8 @@ void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings
     for (usize i = 0u; i < cards; ++i) {
         const entt::entity ent = bindings.roster->active_members[i];
         const f32 cy = kPartyCardY + static_cast<f32>(i) * kPartyCardStepY;
-        ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, {kPartyCardX, cy, kRetailCharWindowW, kRetailCharWindowH},
-                                 kDefaultWindowLayer);
+        ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas,
+                                 {kPartyCardX, cy, kRetailCharWindowW, kRetailCharWindowH}, kDefaultWindowLayer);
 
         u32 char_id = static_cast<u32>(i);
         StrView name = "Ryu";
@@ -179,8 +179,8 @@ void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings
         (void)ctx.presenter.DrawPortrait(ctx.out, ctx.canvas, expr, kPartyCardX + 2.0f, cy + 2.0f, kPartyPortraitH,
                                          ctx.tick, kDefaultWindowLayer + 2u);
 
-        const auto attrs = systems::ComputeResolvedAttributes(*bindings.registry, ent);
-        const auto* vit = bindings.registry->try_get<systems::Vitals>(ent);
+        const auto attrs = party::ComputeResolvedAttributes(*bindings.registry, ent);
+        const auto* vit = bindings.registry->try_get<party::Vitals>(ent);
         const i64 hp = vit != nullptr ? vit->hp : attrs.max_hp;
         const i64 ap = vit != nullptr ? vit->ap : attrs.max_ap;
         const f32 hp_ratio = attrs.max_hp > 0 ? static_cast<f32>(hp) / static_cast<f32>(attrs.max_hp) : 0.0f;
@@ -204,8 +204,9 @@ void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings
     }
 }
 
-void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, menu::CampMenuTab tab, usize row,
-                       menu::EquipSlot equip_slot, battle::FormationId formation, entt::entity active_member) {
+void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, menu::CampMenuTab tab,
+                       usize row, menu::EquipSlot equip_slot, battle::FormationId formation,
+                       entt::entity active_member) {
     constexpr usize kMaxVisibleRows = 9u;
     switch (tab) {
     case menu::CampMenuTab::Item:
@@ -558,20 +559,22 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
     presenter.DrawTabs(out, skin, c, tabs_rect, tab_titles, static_cast<usize>(camp_menu.ActiveTab()),
                        kDefaultTabsLayer, viewport_w, viewport_h);
 
-    presenter.DrawWindow(out, skin, c, {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
+    presenter.DrawWindow(out, skin, c,
+                         {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
                          kDefaultWindowLayer);
     const i64 zenny = bindings.inventory != nullptr ? bindings.inventory->currency : 0;
     (void)presenter.DrawText(out, c, kRetailZennyWindowX + kTextPadX, kRetailZennyWindowY + kTextPadY, kFontPx,
                              std::format("{} Z", zenny), pal.accent, kDefaultTextLayer, viewport_w, viewport_h);
 
-    presenter.DrawWindow(out, skin, c, {kPlayTimeX, kRetailZennyWindowY, kRetailPlayTimeWindowW, kRetailPlayTimeWindowH},
+    presenter.DrawWindow(out, skin, c,
+                         {kPlayTimeX, kRetailZennyWindowY, kRetailPlayTimeWindowW, kRetailPlayTimeWindowH},
                          kDefaultWindowLayer);
     const u32 hrs = play_seconds / kSecondsPerHour;
     const u32 mins = (play_seconds % kSecondsPerHour) / kSecondsPerMinute;
     const u32 secs = play_seconds % kSecondsPerMinute;
     (void)presenter.DrawText(out, c, kPlayTimeX + kTextPadX, kRetailZennyWindowY + kTextPadY, kFontPx,
-                             std::format("{:02}:{:02}:{:02}", hrs, mins, secs), pal.text, kDefaultTextLayer,
-                             viewport_w, viewport_h);
+                             std::format("{:02}:{:02}:{:02}", hrs, mins, secs), pal.text, kDefaultTextLayer, viewport_w,
+                             viewport_h);
 
     presenter.DrawWindow(out, skin, c, {kContentX, kContentY, kRetailInventoryWindowW, kRetailInventoryWindowH},
                          kDefaultWindowLayer);
@@ -588,7 +591,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
 }
 
 void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presenter, UiDrawBatch& out,
-               const systems::PartyRoster& roster, const systems::Inventory& inventory, WindowSkin skin, u32 tick,
+               const party::PartyRoster& roster, const party::Inventory& inventory, WindowSkin skin, u32 tick,
                u32 viewport_w, u32 viewport_h) {
     if (!inn.IsOpen()) return;
 
@@ -613,11 +616,12 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
     const SkinPalette pal = LookupSkinPalette(skin);
 
     presenter.DrawHeaderBar(out, skin, c, "Inn", kDefaultWindowLayer, viewport_w, viewport_h);
-    presenter.DrawWindow(out, skin, c, {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
+    presenter.DrawWindow(out, skin, c,
+                         {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
                          kDefaultWindowLayer);
-    (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyTextPadX, kRetailZennyWindowY + kZennyTextPadY, kFontPx,
-                             std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer, viewport_w,
-                             viewport_h);
+    (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyTextPadX, kRetailZennyWindowY + kZennyTextPadY,
+                             kFontPx, std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer,
+                             viewport_w, viewport_h);
 
     constexpr ChromeRect kBodyRect{20.0f, 168.0f, 280.0f, 56.0f};
     presenter.DrawWindow(out, skin, c, kBodyRect, kDefaultWindowLayer);
@@ -650,7 +654,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
 }
 
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
-                const GameContent& content, const systems::Inventory& inventory, WindowSkin skin, u32 tick,
+                const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
                 u32 viewport_w, u32 viewport_h) {
     if (!shop.IsOpen()) return;
 
@@ -679,7 +683,8 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
     }
     presenter.DrawHeaderBar(out, skin, c, header_title, kDefaultWindowLayer, viewport_w, viewport_h);
 
-    presenter.DrawWindow(out, skin, c, {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
+    presenter.DrawWindow(out, skin, c,
+                         {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
                          kDefaultWindowLayer);
     (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyPadX, kRetailZennyWindowY + kZennyPadY, kFontPx,
                              std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer, viewport_w,

@@ -1,10 +1,11 @@
+// [bof3:spu-synth] Source: PS1 SPU voice engine, SampleBank, and stereo mixer.
 #include <bof3/render/audio/spu_synth.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 
-namespace bof3::media {
+namespace bof3::audio {
 namespace {
 
 constexpr i32 kI16Min = -32768;
@@ -73,11 +74,56 @@ constexpr i32 kAdsrRateScale4 = 4;
 
 } // namespace
 
-void SPUSynth::Reset() noexcept {
-    m_ram.fill(0u);
-    m_voices = {};
+SampleBank::SampleBank() : m_bytes(kSpuRamBytes, 0u) {}
+
+void SampleBank::Reset() noexcept {
+    std::ranges::fill(m_bytes, static_cast<u8>(0u));
+    m_next_append_addr = static_cast<u32>(kSpuRamBytes);
+}
+
+void SampleBank::Upload(u32 byte_addr, ByteSpan data) {
+    if (data.empty()) return;
+    constexpr u64 kMaxBankBytes = u64{256} * 1024u * 1024u;
+    const u64 end = static_cast<u64>(byte_addr) + static_cast<u64>(data.size());
+    if (end > kMaxBankBytes) return;
+    if (end > m_bytes.size()) {
+        const u64 aligned_end = (end + kAdpcmBlockBytes - 1u) & ~(static_cast<u64>(kAdpcmBlockBytes) - 1u);
+        m_bytes.resize(static_cast<usize>(aligned_end), 0u);
+    }
+    std::memcpy(m_bytes.data() + byte_addr, data.data(), data.size());
+    if (end > m_next_append_addr) {
+        const u64 aligned_next = (end + kAdpcmBlockBytes - 1u) & ~(static_cast<u64>(kAdpcmBlockBytes) - 1u);
+        m_next_append_addr = static_cast<u32>(aligned_next);
+    }
+}
+
+u32 SampleBank::AddSample(ByteSpan adpcm_bytes) {
+    const u32 addr = m_next_append_addr;
+    if (!adpcm_bytes.empty()) {
+        Upload(addr, adpcm_bytes);
+    }
+    return addr;
+}
+
+void SampleBank::ReadBlock(u32 byte_addr, u8 out[kAdpcmBlockBytes]) const noexcept {
+    std::memset(out, 0, kAdpcmBlockBytes);
+    const u64 sz = m_bytes.size();
+    const u64 start = static_cast<u64>(byte_addr);
+    if (start >= sz) return;
+    const u64 avail = std::min<u64>(static_cast<u64>(kAdpcmBlockBytes), sz - start);
+    std::memcpy(out, m_bytes.data() + static_cast<usize>(start), static_cast<usize>(avail));
+}
+
+ByteSpan SampleBank::Bytes() const noexcept {
+    return std::as_bytes(std::span<const u8>{m_bytes});
+}
+
+void SPUSynth::ResetUnlocked() noexcept {
+    m_sample_bank.Reset();
+    for (auto& v : m_voices) v = Voice{};
+    std::ranges::fill(m_voice_eon, static_cast<u8>(0u));
     m_hw = SpuHardwareSnapshot{};
-    m_rev = ReverbRuntime{};
+    m_rev.ClearState();
     m_seq.playing = false;
     m_seq.cursor = 0u;
     m_seq.pending_delta_ticks = 0u;
@@ -94,26 +140,41 @@ void SPUSynth::Reset() noexcept {
     ResetStudioHd();
 }
 
-void SPUSynth::UploadRam(u32 byte_addr, ByteSpan data) noexcept {
-    if (data.empty()) return;
-    u32 pos = byte_addr & kSpuRamMask;
-    for (byte b : data) {
-        m_ram[pos] = static_cast<u8>(b);
-        pos = (pos + 1u) & kSpuRamMask;
-    }
+void SPUSynth::Reset() noexcept {
+    RtSpinLock lock{m_rt_lock};
+    ResetUnlocked();
+}
+
+void SPUSynth::UploadRam(u32 byte_addr, ByteSpan data) {
+    RtSpinLock lock{m_rt_lock};
+    m_sample_bank.Upload(byte_addr, data);
+}
+
+u32 SPUSynth::AddSample(ByteSpan adpcm_bytes) {
+    RtSpinLock lock{m_rt_lock};
+    return m_sample_bank.AddSample(adpcm_bytes);
 }
 
 ByteSpan SPUSynth::Ram() const noexcept {
-    return std::as_bytes(std::span<const u8>{m_ram});
+    return m_sample_bank.Bytes();
 }
 
-void SPUSynth::KeyOn(u32 voice, const VoiceParams& params) noexcept {
-    if (voice >= kSpuVoiceCount) return;
+void SPUSynth::ReserveVoices(usize count) {
+    RtSpinLock lock{m_rt_lock};
+    const usize target = std::max(count, kSpuVoiceCount);
+    if (target > m_voices.size()) {
+        m_voices.resize(target);
+        m_voice_eon.resize(target, 0u);
+    }
+}
+
+void SPUSynth::KeyOnUnlocked(u32 voice, const VoiceParams& params) noexcept {
+    if (voice >= m_voices.size()) return;
     Voice& v = m_voices[voice];
     v = Voice{};
     v.active = true;
-    v.cur_addr = params.start_addr & kSpuRamMask;
-    v.loop_addr = params.loop_addr & kSpuRamMask;
+    v.cur_addr = params.start_addr;
+    v.loop_addr = params.loop_addr;
     v.pitch = params.pitch;
     v.vol_left = params.vol_left;
     v.vol_right = params.vol_right;
@@ -127,56 +188,98 @@ void SPUSynth::KeyOn(u32 voice, const VoiceParams& params) noexcept {
     for (u32 i = 0u; i < kGaussWinSize; ++i) DecodeVoiceSample(v);
 }
 
-void SPUSynth::KeyOff(u32 voice) noexcept {
-    if (voice >= kSpuVoiceCount) return;
+void SPUSynth::KeyOn(u32 voice, const VoiceParams& params) noexcept {
+    RtSpinLock lock{m_rt_lock};
+    KeyOnUnlocked(voice, params);
+}
+
+void SPUSynth::KeyOffUnlocked(u32 voice) noexcept {
+    if (voice >= m_voices.size()) return;
     m_voices[voice].key_off = true;
 }
 
+void SPUSynth::KeyOff(u32 voice) noexcept {
+    RtSpinLock lock{m_rt_lock};
+    KeyOffUnlocked(voice);
+}
+
 void SPUSynth::SetVoiceVolume(u32 voice, i16 vol_left, i16 vol_right) noexcept {
-    if (voice >= kSpuVoiceCount) return;
+    RtSpinLock lock{m_rt_lock};
+    if (voice >= m_voices.size()) return;
     m_voices[voice].vol_left = vol_left;
     m_voices[voice].vol_right = vol_right;
 }
 
 void SPUSynth::SetVoicePitch(u32 voice, u16 pitch) noexcept {
-    if (voice >= kSpuVoiceCount) return;
+    RtSpinLock lock{m_rt_lock};
+    if (voice >= m_voices.size()) return;
     m_voices[voice].pitch = pitch;
 }
 
+void SPUSynth::SetVoiceReverbUnlocked(u32 voice, bool enabled) noexcept {
+    if (voice >= m_voice_eon.size()) return;
+    m_voice_eon[voice] = enabled ? 1u : 0u;
+    if (voice < kSpuVoiceCount) {
+        if (enabled) {
+            m_hw.eon_mask |= (1u << voice);
+        } else {
+            m_hw.eon_mask &= ~(1u << voice);
+        }
+    }
+}
+
+void SPUSynth::SetVoiceReverb(u32 voice, bool enabled) noexcept {
+    RtSpinLock lock{m_rt_lock};
+    SetVoiceReverbUnlocked(voice, enabled);
+}
+
 bool SPUSynth::IsVoiceActive(u32 voice) const noexcept {
-    return voice < kSpuVoiceCount && m_voices[voice].active;
+    return voice < m_voices.size() && m_voices[voice].active;
 }
 
 i32 SPUSynth::VoiceEnvelopeLevel(u32 voice) const noexcept {
-    return voice < kSpuVoiceCount ? m_voices[voice].env_vol : 0;
+    return voice < m_voices.size() ? m_voices[voice].env_vol : 0;
 }
 
 void SPUSynth::SetMainVolume(i16 left, i16 right) noexcept {
+    RtSpinLock lock{m_rt_lock};
     m_hw.main_vol_l = left;
     m_hw.main_vol_r = right;
 }
 
 void SPUSynth::SetReverbVolume(i16 left, i16 right) noexcept {
+    RtSpinLock lock{m_rt_lock};
     m_hw.rev_vol_l = left;
     m_hw.rev_vol_r = right;
 }
 
 void SPUSynth::SetEonMask(u32 mask_24bit) noexcept {
+    RtSpinLock lock{m_rt_lock};
     m_hw.eon_mask = mask_24bit & kEonMask24;
+    const usize n = std::min(kSpuVoiceCount, m_voice_eon.size());
+    for (usize i = 0u; i < n; ++i) {
+        m_voice_eon[i] = ((m_hw.eon_mask & (1u << i)) != 0u) ? 1u : 0u;
+    }
 }
 
 void SPUSynth::SetReverbPreset(ReverbPreset preset) noexcept {
     SetReverbRegisters(GetReverbPreset(preset));
 }
 
-void SPUSynth::SetReverbRegisters(const ReverbRegisterSet& regs) noexcept {
+void SPUSynth::SetReverbRegistersUnlocked(const ReverbRegisterSet& regs) noexcept {
     m_hw.reverb_work_addr = regs.work_addr;
     m_hw.reverb_regs = regs.regs;
     m_hw.reverb_cursor = (static_cast<u32>(regs.work_addr) << kAddrShift) & kSpuRamMask;
-    m_rev = ReverbRuntime{};
+    m_rev.ClearState();
+}
+
+void SPUSynth::SetReverbRegisters(const ReverbRegisterSet& regs) noexcept {
+    RtSpinLock lock{m_rt_lock};
+    SetReverbRegistersUnlocked(regs);
 }
 
 void SPUSynth::SetReverbMasterEnable(bool enabled) noexcept {
+    RtSpinLock lock{m_rt_lock};
     m_hw.reverb_master_enable = enabled;
 }
 
@@ -188,17 +291,12 @@ void SPUSynth::DecodeVoiceSample(Voice& v) noexcept {
     }
     if (v.needs_decode) {
         std::array<u8, kAdpcmBlockBytes> block{};
-        if (v.cur_addr <= kSpuRamBytes - kAdpcmBlockBytes) {
-            std::memcpy(block.data(), &m_ram[v.cur_addr], kAdpcmBlockBytes);
-        } else {
-            for (usize i = 0u; i < kAdpcmBlockBytes; ++i) {
-                block[i] = m_ram[(v.cur_addr + static_cast<u32>(i)) & kSpuRamMask];
-            }
-        }
+        m_sample_bank.ReadBlock(v.cur_addr, block.data());
         v.block_flags = block[1];
         DecodeAdpcmBlock(block.data(), v.hist1, v.hist2, v.samples.data());
         if ((v.block_flags & kAdpcmFlagLoopStart) != 0u) v.loop_addr = v.cur_addr;
-        v.cur_addr = (v.cur_addr + static_cast<u32>(kAdpcmBlockBytes)) & kSpuRamMask;
+        const usize bank_sz = std::max<usize>(m_sample_bank.Size(), kAdpcmBlockBytes);
+        v.cur_addr = static_cast<u32>((static_cast<usize>(v.cur_addr) + kAdpcmBlockBytes) % bank_sz);
         v.needs_decode = false;
     }
     v.gauss_win[v.gauss_pos] = v.samples[v.sample_idx++];
@@ -316,7 +414,8 @@ void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
             i32 r_in_l = 0;
             i32 r_in_r = 0;
 
-            for (u32 v = 0u; v < kSpuVoiceCount; ++v) {
+            const usize voice_count = m_voices.size();
+            for (usize v = 0u; v < voice_count; ++v) {
                 if (!m_voices[v].active) continue;
                 i16 sample = StepVoiceSample(m_voices[v]);
                 const i32 env = StepVoiceEnvelope(m_voices[v]);
@@ -325,7 +424,7 @@ void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
                 const i32 vr = (static_cast<i32>(sample) * static_cast<i32>(m_voices[v].vol_right)) >> kVolShift14;
                 sum_l += vl;
                 sum_r += vr;
-                if ((m_hw.eon_mask & (1u << v)) != 0u) {
+                if (m_voice_eon[v] != 0u) {
                     r_in_l += vl;
                     r_in_r += vr;
                 }
@@ -380,6 +479,17 @@ void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 fra
                                    u32 sample_rate) noexcept {
     auto* self = static_cast<SPUSynth*>(userdata);
     if (self == nullptr || out_interleaved == nullptr || frames == 0u || channels != 2u) return;
+
+    // Non-blocking try-acquire: never block the RT audio thread; output silence if main thread is resizing.
+    if (self->m_rt_lock.test_and_set(std::memory_order_acquire)) {
+        std::fill_n(out_interleaved, static_cast<usize>(frames) * channels, 0.0f);
+        return;
+    }
+    struct RtUnlock {
+        std::atomic_flag& flag;
+        ~RtUnlock() noexcept { flag.clear(std::memory_order_release); }
+    } unlock{self->m_rt_lock};
+
     if (sample_rate == kSpuSampleRateHz || sample_rate == 0u) {
         self->RenderStereoF32(out_interleaved, frames);
         return;
@@ -420,4 +530,4 @@ AudioSynthNode SPUSynth::AsSynthNode() noexcept {
     };
 }
 
-} // namespace bof3::media
+} // namespace bof3::audio

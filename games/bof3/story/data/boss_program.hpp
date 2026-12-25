@@ -1,26 +1,27 @@
 #pragma once
 
+// [bof3:boss.program] Source: BOSS001..BOSS055 (emi/boss/ :: BossOverlayProgram, Boss001OnEvent)
 // Complete 35/35 retail boss overlay registry and shared multi-part/phase/hook runtime
 // (boss001..boss055 verified against bof3-decomp/src/overlays/boss/bossNNN/).
 // Includes multi-part boss bodies (Nue, Balio & Sunder, Stallion, Garr, Mikba, Elder,
 // Dragon Lord, Chimera, Teepo, Myria) and boss034 Berserk Rei Weretiger hook.
 
-#include <bof3/story/data/program_registry.hpp>
-#include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/story/data/program_registry.hpp>
+#include <bof3/systems/battle/boss_rules.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>
 
-namespace bof3::overlays::boss {
+namespace bof3::story::boss {
 
-using ::core::u8;
+using ::core::f64;
+using ::core::i32;
+using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
-using ::core::i32;
-using ::core::f64;
+using ::core::u8;
 using ::core::usize;
-using ::core::StrView;
 inline constexpr usize kBossOverlayCount = 35u;
 inline constexpr usize kMaxBossParts = 4u;
 
@@ -144,4 +145,4 @@ void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
 // Registers all 35 retail boss overlays (boss001..boss055) in ProgramRegistry.
 void RegisterAllBossPrograms(ProgramRegistry<BossOverlayProgram>& registry);
 
-} // namespace bof3::overlays::boss
+} // namespace bof3::story::boss

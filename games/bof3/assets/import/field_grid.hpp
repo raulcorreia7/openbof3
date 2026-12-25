@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <span>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 using core::byte;
 using core::u8;
@@ -31,4 +31,4 @@ inline constexpr byte kLowNibbleMask{0x0F};
     return (original[cells / kCellsPerByte] & kLowNibbleMask) == (candidate[cells / kCellsPerByte] & kLowNibbleMask);
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

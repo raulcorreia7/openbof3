@@ -103,12 +103,12 @@ void ShopController::RebuildBuyListings(const GameContent& content) {
     }
 }
 
-void ShopController::RebuildSellListings(const GameContent& content, const systems::Inventory& inventory) {
+void ShopController::RebuildSellListings(const GameContent& content, const party::Inventory& inventory) {
     m_listings.clear();
     for (const Item& item : content.items) {
         if (!MatchesTab(item, m_tab)) continue;
         const core::StrID stack_id = ItemStackId(item.category, item.id);
-        if (systems::StackCount(inventory, stack_id) <= 0) continue;
+        if (party::StackCount(inventory, stack_id) <= 0) continue;
         m_listings.push_back(ShopListing{
             .item_id = item.id,
             .category = item.category,
@@ -119,7 +119,7 @@ void ShopController::RebuildSellListings(const GameContent& content, const syste
     }
 }
 
-bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory) {
     if (quantity == 0u) return false;
     const Item* item = FindCatalogItem(content, item_id);
     if (item == nullptr) return false;
@@ -130,17 +130,17 @@ bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& conte
     }
     inventory.currency -= total_cost;
     const core::StrID stack_id = ItemStackId(item->category, item->id);
-    (void)systems::AddStack(inventory, stack_id, static_cast<i64>(quantity));
+    (void)party::AddStack(inventory, stack_id, static_cast<i64>(quantity));
     m_status = std::format("Bought {} x{} for {} Z.", item->name, quantity, total_cost);
     return true;
 }
 
-bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory) {
     if (quantity == 0u) return false;
     const Item* item = FindCatalogItem(content, item_id);
     if (item == nullptr) return false;
     const core::StrID stack_id = ItemStackId(item->category, item->id);
-    if (!systems::RemoveStack(inventory, stack_id, static_cast<i64>(quantity))) {
+    if (!party::RemoveStack(inventory, stack_id, static_cast<i64>(quantity))) {
         m_status = "Not enough items to sell.";
         return false;
     }
@@ -151,7 +151,7 @@ bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& cont
 }
 
 void ShopController::TickRoot(u32 repeated, u32 pressed, const GameContent& content,
-                              const systems::Inventory& inventory) {
+                              const party::Inventory& inventory) {
     if ((repeated & openbof::kInputUp) != 0u) m_root_row = (m_root_row + kRootMenuRows - 1u) % kRootMenuRows;
     if ((repeated & openbof::kInputDown) != 0u) m_root_row = (m_root_row + 1u) % kRootMenuRows;
     if ((pressed & openbof::kInputCancel) != 0u) {
@@ -176,7 +176,7 @@ void ShopController::TickRoot(u32 repeated, u32 pressed, const GameContent& cont
 }
 
 void ShopController::TickList(u32 repeated, u32 pressed, const GameContent& content,
-                              const systems::Inventory& inventory) {
+                              const party::Inventory& inventory) {
     if ((pressed & openbof::kInputCancel) != 0u) {
         m_mode = ShopMode::Root;
         return;
@@ -226,7 +226,7 @@ void ShopController::TickQuantity(u32 repeated, u32 pressed) {
     }
 }
 
-void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
+void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
     (void)repeated;
     if ((pressed & (openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight)) != 0u) {
         m_confirm_yes = !m_confirm_yes;
@@ -250,7 +250,7 @@ void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& c
     }
 }
 
-void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
+void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
     switch (m_mode) {
     case ShopMode::Closed:
         break;
@@ -270,8 +270,6 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
     }
 }
 
-namespace {
-
-} // namespace
+namespace {} // namespace
 
 } // namespace bof3::menu

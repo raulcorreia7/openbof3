@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:adult_wyndia.factory] Source: SCENA09 (emi/scenario/scena09/00 :: Scene_Scenario9TestStepTrigger)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::momo_tower {
+namespace bof3::story::momo_tower {
 
 inline constexpr u32 kMsgFactoryA = 75u;
 inline constexpr u32 kMsgFactoryB = 76u;
@@ -218,4 +219,4 @@ inline void StepPlantCamp(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::momo_tower
+} // namespace bof3::story::momo_tower

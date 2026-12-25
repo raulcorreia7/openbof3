@@ -12,7 +12,7 @@
 #include <vector>
 
 using namespace bof3;
-using namespace bof3::overlays::title;
+using namespace bof3::ui::title;
 using namespace core;
 
 namespace {
@@ -31,13 +31,13 @@ void WriteLe32(u8* dst, u32 v) noexcept {
 
 std::vector<byte> MakeSyntheticStrMovie(u32 frames, u16 width, u16 height) {
     std::vector<byte> out;
-    out.reserve(usize{frames} * media::kStrSectorBytes);
+    out.reserve(usize{frames} * audio::kStrSectorBytes);
     const usize mb_cols = (static_cast<usize>(width) + 15u) / 16u;
     const usize mb_rows = (static_cast<usize>(height) + 15u) / 16u;
     const usize total_blocks = mb_cols * mb_rows * 6u;
 
     for (u32 f = 1u; f <= frames; ++f) {
-        std::array<u8, media::kStrSectorBytes> sec{};
+        std::array<u8, audio::kStrSectorBytes> sec{};
         sec[0] = 1u;
         sec[1] = 1u;
         sec[2] = 0x02u; // video
@@ -45,14 +45,14 @@ std::vector<byte> MakeSyntheticStrMovie(u32 frames, u16 width, u16 height) {
         std::memcpy(sec.data() + 4u, sec.data(), 4u);
 
         u8* data = sec.data() + 8u;
-        WriteLe32(data + 0u, media::kStrSectorMagic);
+        WriteLe32(data + 0u, audio::kStrSectorMagic);
         WriteLe16(data + 4u, 0u);
         WriteLe16(data + 6u, 1u);
         WriteLe32(data + 8u, f);
         WriteLe16(data + 16u, width);
         WriteLe16(data + 18u, height);
         WriteLe16(data + 20u, 1u);
-        WriteLe16(data + 22u, media::kStrFrameMagic);
+        WriteLe16(data + 22u, audio::kStrFrameMagic);
         WriteLe16(data + 26u, 2u);
 
         std::vector<u16> words;
@@ -74,9 +74,9 @@ std::vector<byte> MakeSyntheticStrMovie(u32 frames, u16 width, u16 height) {
 
         const u32 payload_bytes = static_cast<u32>(8u + words.size() * 2u);
         WriteLe32(data + 12u, payload_bytes);
-        u8* bs = data + media::kStrVideoHeaderBytes;
+        u8* bs = data + audio::kStrVideoHeaderBytes;
         WriteLe16(bs + 0u, static_cast<u16>(words.size()));
-        WriteLe16(bs + 2u, media::kStrFrameMagic);
+        WriteLe16(bs + 2u, audio::kStrFrameMagic);
         WriteLe16(bs + 4u, 1u);
         WriteLe16(bs + 6u, 2u);
         for (usize w = 0u; w < words.size(); ++w) {
@@ -182,7 +182,7 @@ TEST_CASE("bof3_title streams real LOGO/CAPCOM30.STR from BOF3_DISC (.cue) and B
     const auto verify_mount = [](const std::shared_ptr<const io::Mount>& mount) {
         io::Vfs vfs{};
         vfs.Add(mount);
-        media::SPUSynth spu{};
+        audio::SPUSynth spu{};
         FmvStage fmv{};
         fmv.SetTicksPerVideoFrame(1u);
         REQUIRE(fmv.OpenFromVfs(vfs, kCapcomLogoStrPath, &spu));

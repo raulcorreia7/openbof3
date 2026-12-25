@@ -3,13 +3,13 @@
 // Full 7-tab retail BOF3 Camp Menu (namespace bof3::menu):
 // Item, 6-slot Equip, field Magic (Warp/Escape/Cure), Status, Formation, Skill, Config.
 
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_contracts.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/party/stats.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <bof3/assets/schema/content.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>
@@ -18,12 +18,12 @@
 
 namespace bof3::menu {
 
-using ::core::u8;
-using ::core::u32;
 using ::core::i64;
-using ::core::usize;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 inline constexpr usize kRetailEquipSlotCount = 6u;
 
 enum class CampMenuTab : u8 {
@@ -96,8 +96,8 @@ struct CampMenuConfig {
 
 struct CampMenuBindings {
     entt::registry* registry = nullptr;
-    systems::PartyRoster* roster = nullptr;
-    systems::Inventory* inventory = nullptr;
+    party::PartyRoster* roster = nullptr;
+    party::Inventory* inventory = nullptr;
     const GameContent* content = nullptr;
     CampMenuConfig* config = nullptr;
     bool in_dungeon = false;
@@ -144,9 +144,9 @@ public:
     [[nodiscard]] static EquipStatDelta PreviewEquipDelta(const entt::registry& reg, entt::entity member,
                                                           const Item& candidate, EquipSlot slot,
                                                           const GameContent* content) noexcept;
-    static bool EquipItem(entt::registry& reg, entt::entity member, systems::Inventory& inventory, const Item& item,
+    static bool EquipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, const Item& item,
                           EquipSlot slot, u32 char_bit);
-    static bool UnequipItem(entt::registry& reg, entt::entity member, systems::Inventory& inventory, EquipSlot slot);
+    static bool UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot);
 
     // Field Magic: Cure (HP/status recovery), Warp (fast travel), Escape (exit dungeon).
     [[nodiscard]] FieldMagicRequest CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power,
@@ -154,7 +154,7 @@ public:
                                                    CampMenuBindings& bindings);
 
     // Skill Note transfer (consumes 1 Skill Ink unless free_skill_notes is true).
-    static bool TransferSkillNote(entt::registry& reg, systems::Inventory& inventory, entt::entity donor,
+    static bool TransferSkillNote(entt::registry& reg, party::Inventory& inventory, entt::entity donor,
                                   entt::entity recipient, u32 skill_id, bool free_skill_notes = false);
 
 private:

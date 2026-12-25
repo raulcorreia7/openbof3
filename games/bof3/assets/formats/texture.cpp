@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -177,4 +177,4 @@ wire::Buffer EncodePalette(const PaletteData& palette) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

@@ -1,19 +1,19 @@
-#include <bof3/systems/core/area_cache.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
+#include <bof3/systems/core/area_cache.hpp>
 
 namespace bof3::core {
 
 const FieldMap* AreaCache::Find(u32 area_index) const noexcept {
-    const auto it = m_loaded.find(area_index);
-    return it != m_loaded.end() ? &it->second : nullptr;
+    return m_loaded.find(area_index);
 }
 
 const FieldMap* AreaCache::GetOrLoad(const GameContent& content, u32 area_index, Str* error) {
-    if (const auto* found = Find(area_index)) return found;
+    if (auto* found = m_loaded.find(area_index)) return found;
     FieldMap area;
     if (!content.LoadArea(area_index, area, error)) return nullptr;
-    auto [it, _] = m_loaded.emplace(area_index, std::move(area));
-    return &it->second;
+    const usize byte_cost = area.atlas.size() + area.geometry.size() * sizeof(MapQuad);
+    if (!m_loaded.Put(area_index, std::move(area), byte_cost)) return nullptr;
+    return m_loaded.find(area_index);
 }
 
 void AreaCache::PrefetchNeighbors(const GameContent& content, u32 area_index, usize max_neighbors) {

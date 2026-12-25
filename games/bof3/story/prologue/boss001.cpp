@@ -1,15 +1,17 @@
+// [bof3:boss.gary_mogu] Source: BOSS001 (emi/boss/boss001/13 :: Boss001_OnBattleEvent, Boss001_StepGaryCollapse,
+// Boss001_StepMoguCollapse)
 #include "boss001.hpp"
 
-namespace bof3::overlays::boss {
+namespace bof3::story::boss {
 
-void Boss001Overlay::Reset(Boss001EncounterState& state) noexcept {
-    state = Boss001EncounterState{};
+void GaryMoguBoss::Reset(GaryMoguEncounterState& state) noexcept {
+    state = GaryMoguEncounterState{};
     state.gary.active_scripts = kBossGaryScripts;
     state.mogu.active_scripts = kBossMoguScripts;
 }
 
-void Boss001Overlay::OnBattleEvent(Boss001EncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
-                                   bool reprisal_pending, u8 target_selector) noexcept {
+void GaryMoguBoss::OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
+                                 bool reprisal_pending, u8 target_selector) noexcept {
     switch (mode) {
     case BossEventMode::ActionStart:
         if (active_battler == 0u && ability_id == kBoss001AbilityWhelpBreath) {
@@ -40,8 +42,8 @@ void Boss001Overlay::OnBattleEvent(Boss001EncounterState& state, BossEventMode m
     }
 }
 
-void Boss001Overlay::StepGaryCollapse(Boss001EncounterState& state, i32 sampled_height,
-                                      bmagic::PsxPrimEmitter* emitter) {
+void GaryMoguBoss::StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_height,
+                                    spells::PsxPrimEmitter* emitter) {
     if (state.gary.collapse_step == 0u) {
         if (emitter != nullptr) {
             emitter->EmitAreaCellSetPalette(kBoss001CharCellGary, kBoss001CharPalette);
@@ -67,7 +69,7 @@ void Boss001Overlay::StepGaryCollapse(Boss001EncounterState& state, i32 sampled_
     }
 }
 
-void Boss001Overlay::StepMoguCollapse(Boss001EncounterState& state, i32 sampled_height) noexcept {
+void GaryMoguBoss::StepMoguCollapse(GaryMoguEncounterState& state, i32 sampled_height) noexcept {
     if (state.mogu.collapse_step == 0u) {
         state.work_timer = kBoss001MoguCharTimer;
         state.mogu.collapse_step = 1u;
@@ -88,24 +90,24 @@ void Boss001Overlay::StepMoguCollapse(Boss001EncounterState& state, i32 sampled_
     }
 }
 
-Boss001EndingResult Boss001Overlay::ChooseBattleEnding(const Boss001EncounterState& state, u8 current_step,
-                                                       u8 current_sub_step, bool defeat) noexcept {
+GaryMoguEndingResult GaryMoguBoss::ChooseBattleEnding(const GaryMoguEncounterState& state, u8 current_step,
+                                                      u8 current_sub_step, bool defeat) noexcept {
     (void)state;
     if (defeat) {
-        return Boss001EndingResult{
+        return GaryMoguEndingResult{
             .scenario_step = kBoss001DefeatScenarioStep,
             .scenario_sub_step = kBoss001DefeatScenarioSubStep,
             .end_to_area = true,
         };
     }
-    return Boss001EndingResult{
+    return GaryMoguEndingResult{
         .scenario_step = current_step,
         .scenario_sub_step = static_cast<u8>(current_sub_step + 1u),
         .end_to_area = true,
     };
 }
 
-void Boss001Overlay::EndBattleRestoreCharredActors(Boss001EncounterState& state) noexcept {
+void GaryMoguBoss::EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept {
     state.gary.visible_in_area = true;
     state.gary.scene_record = kBoss001CharSceneRecord;
     state.gary.mirror = false;
@@ -119,4 +121,4 @@ void Boss001Overlay::EndBattleRestoreCharredActors(Boss001EncounterState& state)
     state.mogu.charred = true;
 }
 
-} // namespace bof3::overlays::boss
+} // namespace bof3::story::boss

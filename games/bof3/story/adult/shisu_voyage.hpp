@@ -1,8 +1,10 @@
 #pragma once
 
+// [bof3:black_ship] Source: SCENA11 / SCENA12 (emi/scenario/scena12/00 :: Scene_Scenario12TestStepTrigger,
+// Scene_CheckBoostConsole)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::shisu_voyage {
+namespace bof3::story::shisu_voyage {
 
 inline constexpr u32 kMsgBoatA = 6u;
 inline constexpr u32 kMsgBoatB = 7u;
@@ -312,4 +314,4 @@ inline void StepBoatArrival(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::shisu_voyage
+} // namespace bof3::story::shisu_voyage

@@ -7,7 +7,7 @@
 #include <array>
 #include <cstring>
 
-namespace bof3::importer::disc {
+namespace bof3::assets::import::disc {
 
 SectorLayout StreamLayout(const io::ByteSource& source) {
     constexpr usize kSyncBytes = 12;
@@ -99,4 +99,4 @@ Expected<std::vector<DiscFileEntry>, Str> ImageFiles(const Image& image) {
     std::ranges::sort(index.files, {}, &DiscFileEntry::path);
     return std::move(index.files);
 }
-} // namespace bof3::importer::disc
+} // namespace bof3::assets::import::disc

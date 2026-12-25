@@ -1,10 +1,9 @@
-#include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/script.hpp>
-#include <bof3/assets/schema/types.hpp>
-
+#include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/import/field_animation.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -18,7 +17,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 using Bytes = std::vector<byte>;
 using Step = std::pair<u8, u8>;
@@ -247,13 +246,13 @@ TEST_CASE("Field animation accepts all 200 USA area script tables unchanged") {
         CAPTURE(path);
         const auto raw = disc.ReadFile(path);
         REQUIRE_MESSAGE(raw.has_value(), (raw ? "" : raw.error().c_str()));
-        const auto archive = bof3::retail::ParseEmi(*raw);
+        const auto archive = bof3::assets::formats::ParseEmi(*raw);
         usize found = 0;
         for (const auto& entry : archive.entries) {
-            if (entry.file_type != 0 || entry.ram_ptr != bof3::retail::kUsaAddresses.area_script) continue;
+            if (entry.file_type != 0 || entry.ram_ptr != bof3::assets::formats::kUsaAddresses.area_script) continue;
             ++found;
             CHECK(ValidFieldAnimation(entry.payload, entry.payload));
-            const auto script = bof3::retail::ParseScript(entry.payload);
+            const auto script = bof3::assets::formats::ParseScript(entry.payload);
             for (const auto& part : script.Sections()) {
                 for (const auto& record : part.records) {
                     ++records;

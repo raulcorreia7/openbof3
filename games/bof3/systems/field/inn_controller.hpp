@@ -3,11 +3,11 @@
 // Interactive retail InnController (namespace bof3::menu):
 // Prompt -> Resting -> Result state machine with Zenny check, full HP/AP/ailment recovery, and InnRested event.
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -15,9 +15,9 @@
 
 namespace bof3::menu {
 
-using ::core::u8;
-using ::core::u32;
 using ::core::Str;
+using ::core::u32;
+using ::core::u8;
 inline constexpr u32 kDefaultInnBaseCost = 40u;
 
 enum class InnMode : u8 {
@@ -53,11 +53,11 @@ public:
     [[nodiscard]] u32 LastCostPaid() const noexcept { return m_last_cost_paid; }
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
 
-    [[nodiscard]] static u32 CalculateCost(const InnOffer& offer, const systems::PartyRoster& roster) noexcept;
-    static void RestoreAllMembers(entt::registry& reg, const systems::PartyRoster& roster);
+    [[nodiscard]] static u32 CalculateCost(const InnOffer& offer, const party::PartyRoster& roster) noexcept;
+    static void RestoreAllMembers(entt::registry& reg, const party::PartyRoster& roster);
 
-    [[nodiscard]] InnOutcome Tick(u32 pressed, entt::registry& reg, const systems::PartyRoster& roster,
-                                  systems::Inventory& inventory, entt::dispatcher* bus = nullptr);
+    [[nodiscard]] InnOutcome Tick(u32 pressed, entt::registry& reg, const party::PartyRoster& roster,
+                                  party::Inventory& inventory, entt::dispatcher* bus = nullptr);
 
     [[nodiscard]] const InnOffer& Offer() const noexcept { return m_offer; }
 

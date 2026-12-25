@@ -1,10 +1,12 @@
 #pragma once
 
+// [bof3:scena.childhood_internal] Source: SCENA02..SCENA07 (emi/scenario/scena02..07/00 :: ChildhoodBeatDef,
+// ChildhoodScenarioTable)
 #include <bof3/story/childhood/scena_childhood.hpp>
 
 #include <array>
 
-namespace bof3::overlays::detail {
+namespace bof3::story::internal {
 
 inline constexpr u32 kNoBattle = 0u;
 inline constexpr u32 kNoWarp = 0xFFFFFFFFu;
@@ -51,4 +53,4 @@ void DispatchChildhoodTable(ScenarioHost& host, const ChildhoodScenarioTable& ta
 [[nodiscard]] i32 ProbeChildhoodTable(ScenarioHost& host, const ChildhoodScenarioTable& table, u16 x, u16 y);
 void FrameChildhoodTable(ScenarioHost& host, const ChildhoodScenarioTable& table);
 
-} // namespace bof3::overlays::detail
+} // namespace bof3::story::internal

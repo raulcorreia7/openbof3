@@ -11,7 +11,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace bof3::importer::emi_internal {
+namespace bof3::assets::import::emi_internal {
 namespace {
 
 constexpr core::u16 kMinSceneTexPage = 7u;
@@ -21,7 +21,7 @@ constexpr core::u8 kMinSceneTexMode = 1u;
 constexpr core::u8 kMaxSceneTexMode = 4u;
 
 // A same-size replacement can still remove a message addressed by the live script.
-void CheckSlots(const bof3::retail::MessageTable& before, const bof3::retail::MessageTable& after) {
+void CheckSlots(const bof3::assets::formats::MessageTable& before, const bof3::assets::formats::MessageTable& after) {
     for (usize i = 0; i < before.slots.size(); ++i) {
         if (before.slots[i] && (i >= after.slots.size() || !after.slots[i])) {
             throw std::invalid_argument("missing original message slot " + std::to_string(i));
@@ -29,23 +29,25 @@ void CheckSlots(const bof3::retail::MessageTable& before, const bof3::retail::Me
     }
 }
 
-bool SameActorTexture(const bof3::retail::ActorDefinition& a, const bof3::retail::ActorDefinition& b) noexcept {
+bool SameActorTexture(const bof3::assets::formats::ActorDefinition& a,
+                      const bof3::assets::formats::ActorDefinition& b) noexcept {
     return a.clut_select == b.clut_select && a.texture_page == b.texture_page && a.texture_v == b.texture_v &&
            a.texture_mode == b.texture_mode;
 }
 
-bool IsValidActorTexture(const bof3::retail::ActorTable& before, const bof3::retail::ActorDefinition& b) noexcept {
+bool IsValidActorTexture(const bof3::assets::formats::ActorTable& before,
+                         const bof3::assets::formats::ActorDefinition& b) noexcept {
     const bool valid_page =
         b.texture_page >= kMinSceneTexPage && b.texture_page <= kMaxSceneTexPage && (b.texture_page % 2u) != 0u;
     const bool valid_v = (b.texture_v % kSceneTexVAlign) == 0u;
     const bool valid_mode = b.texture_mode >= kMinSceneTexMode && b.texture_mode <= kMaxSceneTexMode;
     return valid_page && valid_v && valid_mode &&
-           std::ranges::contains(before.actors, b.clut_select, &bof3::retail::ActorDefinition::clut_select);
+           std::ranges::contains(before.actors, b.clut_select, &bof3::assets::formats::ActorDefinition::clut_select);
 }
 
 void CheckSceneLinks(std::span<const std::byte> original, std::span<const std::byte> candidate) {
-    const auto before = bof3::retail::ParseActors(original);
-    const auto after = bof3::retail::ParseActors(candidate);
+    const auto before = bof3::assets::formats::ParseActors(original);
+    const auto after = bof3::assets::formats::ParseActors(candidate);
     if (before.actors.size() != after.actors.size()) throw std::invalid_argument("changed actor count");
     for (usize i = 0; i < before.actors.size(); ++i) {
         const auto& a = before.actors[i];
@@ -80,13 +82,13 @@ VirtualEmiErrorCode MapVfsError(VfsError error) {
     return VirtualEmiErrorCode::IoFailed;
 }
 
-bool AreaAnimation(const bof3::retail::EmiEntry& entry) noexcept {
-    return entry.file_type == 0u && entry.ram_ptr == bof3::retail::kUsaAddresses.area_script;
+bool AreaAnimation(const bof3::assets::formats::EmiEntry& entry) noexcept {
+    return entry.file_type == 0u && entry.ram_ptr == bof3::assets::formats::kUsaAddresses.area_script;
 }
 
-void ValidatePayload(const bof3::retail::Format& format, const bof3::retail::EmiEntry& entry,
+void ValidatePayload(const bof3::assets::formats::Format& format, const bof3::assets::formats::EmiEntry& entry,
                      std::span<const std::byte> bytes, EmiLayout layout) {
-    using namespace bof3::retail;
+    using namespace bof3::assets::formats;
     if (layout == EmiLayout::Fixed && format.id == "area-message") {
         CheckSlots(ParseMessages(entry.payload), ParseMessages(bytes));
     } else if (layout == EmiLayout::Fixed && format.id == "resources") {
@@ -120,7 +122,7 @@ FieldArchive InspectField(const EmiArchive& archive, std::string_view path) {
     FieldArchiveEntries entries{};
     if (!CanonicalFieldEntries(archive, field.area, entries)) return field;
     try {
-        const auto map = bof3::retail::ParseArea(entries.map->payload);
+        const auto map = bof3::assets::formats::ParseArea(entries.map->payload);
         field.width = map.Layout().width;
         field.height = map.Layout().height;
         if (field.width && field.height) field.entries = entries;
@@ -187,4 +189,4 @@ std::expected<void, VirtualEmiError> RebuildSetup(const FieldArchive& field, con
     return {};
 }
 
-} // namespace bof3::importer::emi_internal
+} // namespace bof3::assets::import::emi_internal

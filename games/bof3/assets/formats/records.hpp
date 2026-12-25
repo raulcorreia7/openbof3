@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u8;
 using ::core::usize;
@@ -58,4 +58,4 @@ struct ShopPayload {
 ShopTable ParseShops(std::span<const std::byte> game_payload, ShopProfile profile = kUsaShops);
 void EncodeShops(const ShopTable& shops, std::span<std::byte> game_payload);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

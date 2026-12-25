@@ -11,7 +11,7 @@
 #include <sstream>
 #include <vector>
 
-namespace bof3::importer::disc {
+namespace bof3::assets::import::disc {
 namespace fs = std::filesystem;
 using core::PathFromUtf8;
 using core::PathToUtf8;
@@ -234,4 +234,4 @@ Expected<Location, Str> Locate(StrView path, StrView boot_exe) {
     return std::unexpected("cannot open disc source: " + Str(path));
 }
 
-} // namespace bof3::importer::disc
+} // namespace bof3::assets::import::disc

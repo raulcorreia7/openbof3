@@ -1,8 +1,8 @@
 #include <bof3/story/childhood/area_childhood.hpp>
-#include <bof3/story/data/area_program.hpp>
 #include <bof3/story/childhood/scena_childhood.hpp>
-#include <bof3/story/data/scenario_program.hpp>
+#include <bof3/story/data/area_program.hpp>
 #include <bof3/story/data/program_registry.hpp>
+#include <bof3/story/data/scenario_program.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::overlays;
+using namespace bof3::story;
 
 constexpr usize kNameBufLen = 16u;
 constexpr usize kAct1ScenarioCount = 2u;

@@ -5,10 +5,10 @@
 #include <array>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::ShopCategory;
+using bof3::assets::formats::ShopCategory;
 
 constexpr u32 kElemFire = 1u << 0;
 constexpr u32 kElemFrost = 1u << 1;
@@ -139,4 +139,4 @@ void ApplyRetailEquipmentModifiers(Item& item) {
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

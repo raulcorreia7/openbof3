@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/field/actor_anim_once.hpp>
 #include <bof3/systems/field/actor_toss.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 namespace bof3 {
 

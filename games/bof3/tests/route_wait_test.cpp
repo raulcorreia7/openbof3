@@ -1,5 +1,5 @@
-#include <bof3/systems/field/route_wait.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/route_wait.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

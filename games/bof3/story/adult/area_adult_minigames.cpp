@@ -1,9 +1,10 @@
+// [bof3:area.adult_minigames] Source: SHISU / AREA170 (emi/etc/shisu/00 :: Shisu_ScoreDish, DesertNav)
 #include "area_adult_internal.hpp"
 
 #include <algorithm>
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u8 kShisuHorseradishBit = 1u << 0u;
@@ -70,7 +71,7 @@ void EmitStarQuad(PsxPrimEmitter* emitter, const DesertStarPoint& pt) {
 
 } // namespace
 
-namespace detail {
+namespace internal {
 
 void EmitDesertCompassOverlay(const DesertNavState& nav, PsxPrimEmitter* emitter) {
     const DesertStarCompass compass = ComputeDesertCompass(nav);
@@ -79,7 +80,7 @@ void EmitDesertCompassOverlay(const DesertNavState& nav, PsxPrimEmitter* emitter
     EmitStarQuad(emitter, compass.fake_star);
 }
 
-} // namespace detail
+} // namespace internal
 
 void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) noexcept {
     switch (ingredient) {
@@ -227,4 +228,4 @@ void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance
     }
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

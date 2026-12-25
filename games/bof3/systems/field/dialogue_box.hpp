@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/events.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/events.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -10,15 +10,15 @@
 
 namespace bof3::dialogue {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::i32;
 using ::core::f32;
 using ::core::f64;
-using ::core::usize;
+using ::core::i32;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 inline constexpr usize kDefaultMaxCharsPerLine = 38u;
 inline constexpr usize kDefaultMaxLinesPerPage = 3u;
 

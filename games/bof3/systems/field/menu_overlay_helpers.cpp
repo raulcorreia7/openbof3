@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace bof3::minigames {
+namespace bof3::field {
 
 using namespace ::core;
 namespace {
@@ -117,12 +117,12 @@ MasterStatusView MasterMenuController::InspectMember(const entt::registry& reg, 
 
 namespace {
 
-bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, systems::Inventory* inventory,
+bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, party::Inventory* inventory,
                               u32* out_formation_flags) {
     switch (kind) {
     case party::MasterSpecialRewardKind::GrantCupidsLyre:
         if (inventory != nullptr) {
-            (void)systems::AddStack(
+            (void)party::AddStack(
                 *inventory, menu::ShopController::ItemStackId(kAccessoryShopCategory, party::kCupidsLyreAccessoryId),
                 1);
         }
@@ -144,7 +144,7 @@ bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, systems::Inve
 
 } // namespace
 
-bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity member, systems::Inventory* inventory,
+bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity member, party::Inventory* inventory,
                                               u32* out_formation_flags) const {
     if (!m_open || m_roster == nullptr || !reg.valid(member)) return false;
     auto* app = reg.try_get<party::MasterApprenticeship>(member);
@@ -167,13 +167,13 @@ void SkillInkMenuController::Open(bool free_skill_ink) noexcept {
     m_open = true;
 }
 
-bool SkillInkMenuController::TransferSkill(entt::registry& reg, systems::Inventory& inventory, entt::entity donor,
+bool SkillInkMenuController::TransferSkill(entt::registry& reg, party::Inventory& inventory, entt::entity donor,
                                            entt::entity recipient, u32 skill_id) const {
     if (!m_open) return false;
     return menu::CampMenu::TransferSkillNote(reg, inventory, donor, recipient, skill_id, m_free_skill_ink);
 }
 
-bool SkillInkMenuController::SwapPartySlots(systems::PartyRoster& roster, usize slot_a, usize slot_b) const {
+bool SkillInkMenuController::SwapPartySlots(party::PartyRoster& roster, usize slot_a, usize slot_b) const {
     if (!m_open) return false;
     if (slot_a >= roster.active_members.size() || slot_b >= roster.active_members.size() || slot_a == slot_b) {
         return false;
@@ -240,4 +240,4 @@ u32 SubmenuOverlayController::FinalizeShisuDish() {
     return score;
 }
 
-} // namespace bof3::minigames
+} // namespace bof3::field

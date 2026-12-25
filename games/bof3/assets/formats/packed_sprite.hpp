@@ -3,10 +3,10 @@
 #include <bof3/assets/formats/sprite.hpp>
 #include <engine/core/scalars.hpp>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
+using ::core::u8;
 struct SpriteRun {
     u8 control;
     u16 size;
@@ -30,4 +30,4 @@ private:
 PackedSprite ParsePackedSprite(std::span<const std::byte> input);
 std::vector<std::byte> EncodePackedSprite(const PackedSprite& sprite);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

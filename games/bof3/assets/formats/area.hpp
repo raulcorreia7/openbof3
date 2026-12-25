@@ -7,12 +7,12 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
+using ::core::i8;
 using ::core::u16;
 using ::core::u32;
-using ::core::i8;
+using ::core::u8;
 using ::core::usize;
 inline constexpr usize kMapTileCornerCount = 4;
 inline constexpr usize kMapQuadCornerCount = 4;
@@ -93,4 +93,4 @@ private:
 AreaMap ParseArea(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeArea(const AreaMap& area);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

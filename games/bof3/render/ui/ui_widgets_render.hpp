@@ -27,11 +27,11 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
                     core::u32 viewport_w = 640u, core::u32 viewport_h = 480u);
 
 void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presenter, UiDrawBatch& out,
-               const systems::PartyRoster& roster, const systems::Inventory& inventory, WindowSkin skin, core::u32 tick,
+               const party::PartyRoster& roster, const party::Inventory& inventory, WindowSkin skin, core::u32 tick,
                core::u32 viewport_w = 640u, core::u32 viewport_h = 480u);
 
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
-                const GameContent& content, const systems::Inventory& inventory, WindowSkin skin, core::u32 tick,
+                const GameContent& content, const party::Inventory& inventory, WindowSkin skin, core::u32 tick,
                 core::u32 viewport_w = 640u, core::u32 viewport_h = 480u);
 
 } // namespace bof3::ui

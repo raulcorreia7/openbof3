@@ -11,7 +11,7 @@
 
 namespace {
 
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 TEST_CASE("retail_tables_parity_test: test_ps1_memory_card_synthetic_import") {
     Ps1MemoryCardImport expected{};

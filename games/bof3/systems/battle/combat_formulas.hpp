@@ -1,18 +1,18 @@
 #pragma once
 
-#include <bof3/systems/battle/damage_numbers_policy.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_damage.hpp>
 #include <bof3/systems/battle/battle_flow.hpp>
 #include <bof3/systems/battle/battle_rewards.hpp>
 #include <bof3/systems/battle/battle_selection.hpp>
 #include <bof3/systems/battle/battle_turn_vitals.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
-#include <bof3/systems/party/progression_rules.hpp>
+#include <bof3/systems/battle/damage_numbers_policy.hpp>
 #include <bof3/systems/battle/round_end.hpp>
 #include <bof3/systems/battle/status_fade.hpp>
 #include <bof3/systems/battle/turn_order.hpp>
 #include <bof3/systems/battle/turn_queue.hpp>
-#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/party/progression_rules.hpp>
 #include <bof3/systems/party/vitals.hpp>
 
 #include <algorithm>

@@ -9,14 +9,14 @@
 
 namespace bof3 {
 
-using ::core::u8;
+using ::core::f32;
+using ::core::i32;
+using ::core::StrID;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i32;
-using ::core::f32;
+using ::core::u8;
 using ::core::usize;
-using ::core::StrID;
 using ::core::Vec2;
 using ::core::Vec3;
 using ::core::Vec4;

@@ -6,10 +6,10 @@
 // The live value belongs to the world's EnTT registry context; this header is a
 // plain value type with no engine or host dependency.
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/party/inventory_rules.hpp>
 #include <bof3/systems/party/roster.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/party/vitals.hpp>
 
 #include <algorithm>
@@ -21,7 +21,7 @@ namespace bof3 {
 
 using StableID = u64;
 
-namespace detail {
+namespace internal {
 
 [[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) noexcept {
     if (ids.size() < 2) return true;
@@ -54,7 +54,7 @@ namespace detail {
            lhs.experience == rhs.experience;
 }
 
-} // namespace detail
+} // namespace internal
 
 struct PartyEquipment {
     StableID weapon{};
@@ -86,7 +86,7 @@ struct PartyInventory {
         for (usize i = 0; i < ids.size(); ++i) {
             if (!ids[i] || !quantities[i]) return false;
         }
-        return detail::UniqueIds(ids);
+        return internal::UniqueIds(ids);
     }
 
     [[nodiscard]] InventoryRules::Result Add(const InventoryRules& rules, StableID item, Quantity amount,
@@ -178,7 +178,7 @@ struct PartyMember {
     }
 
     bool operator==(const PartyMember& other) const {
-        return id == other.id && equipment == other.equipment && detail::SameStats(stats, other.stats) &&
+        return id == other.id && equipment == other.equipment && internal::SameStats(stats, other.stats) &&
                vitals == other.vitals;
     }
 };
@@ -234,7 +234,7 @@ struct PartyState {
     template <class Select, class Move> [[nodiscard]] bool RemoveMember(StableID id, Select select, Move move) {
         const auto active = field_order.size();
         if (!active || active != battle_order.size() || find(id) == nullptr) return false;
-        const auto empty = detail::VacantId(field_order, battle_order);
+        const auto empty = internal::VacantId(field_order, battle_order);
         PartyRoster::Orders<StableID> orders{field_order, battle_order, active, empty};
         if (!orders.Remove(id, select, move)) return false;
         field_order.pop_back();
@@ -260,13 +260,13 @@ private:
             if (!member.Valid()) return false;
             ids.push_back(member.id);
         }
-        return detail::UniqueIds(ids);
+        return internal::UniqueIds(ids);
     }
 
     [[nodiscard]] bool OrdersValid() const {
         if (field_order.size() != battle_order.size()) return false;
-        if (!detail::UniqueIds(field_order) || !detail::UniqueIds(battle_order)) return false;
-        if (!detail::SameIds(field_order, battle_order)) return false;
+        if (!internal::UniqueIds(field_order) || !internal::UniqueIds(battle_order)) return false;
+        if (!internal::SameIds(field_order, battle_order)) return false;
         return AllOwned(field_order) && AllOwned(battle_order);
     }
 

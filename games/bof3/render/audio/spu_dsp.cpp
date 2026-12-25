@@ -13,7 +13,7 @@
   #include <arm_neon.h>
 #endif
 
-namespace bof3::media {
+namespace bof3::audio {
 
 namespace {
 
@@ -88,9 +88,9 @@ alignas(64) constexpr auto kGauss = BuildGaussTable();
 } // namespace
 
 void DecodeAdpcmBlock(const u8 block[kAdpcmBlockBytes], i16& prev1, i16& prev2, i16 out[kAdpcmBlockSamples]) noexcept {
-    codecs::adpcm::PredictorState state{prev1, prev2};
-    codecs::adpcm::DecodeBlock(std::as_bytes(std::span<const u8, kAdpcmBlockBytes>{block, kAdpcmBlockBytes}), state,
-                               std::span<i16, kAdpcmBlockSamples>{out, kAdpcmBlockSamples});
+    assets::codecs::adpcm::PredictorState state{prev1, prev2};
+    assets::codecs::adpcm::DecodeBlock(std::as_bytes(std::span<const u8, kAdpcmBlockBytes>{block, kAdpcmBlockBytes}),
+                                       state, std::span<i16, kAdpcmBlockSamples>{out, kAdpcmBlockSamples});
     prev1 = state.prev1;
     prev2 = state.prev2;
 }
@@ -151,4 +151,4 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
 #endif
 }
 
-} // namespace bof3::media
+} // namespace bof3::audio

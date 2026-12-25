@@ -1,5 +1,6 @@
 #pragma once
 
+// [bof3:story.registry] Source: SLUS_004.22 (emi/ :: ProgramRegistry)
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -8,13 +9,13 @@
 #include <utility>
 #include <vector>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
-using ::core::u32;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u32;
+using ::core::usize;
 // Deterministic, dense-map registry for ported retail overlay programs (plchar, scenario, area, battle, boss, bmagic).
 template <typename ProgramT> class ProgramRegistry {
 public:
@@ -78,4 +79,4 @@ private:
     ankerl::unordered_dense::map<Str, usize, StringHash, std::equal_to<>> m_by_name{};
 };
 
-} // namespace bof3::overlays
+} // namespace bof3::story

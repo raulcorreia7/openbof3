@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u16;
 using ::core::u32;
@@ -56,4 +56,4 @@ void RelocateEmiEntry(EmiArchive& archive, usize index, u32 ram_ptr);
 std::vector<std::byte> RebuildEmi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
                                   std::span<const EmiRelocation> relocations = {});
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

@@ -1,8 +1,9 @@
+// [bof3:area.dauna_mine_whelp] Source: AREA000..AREA029 / AREA024 (emi/area/area024/00 :: AREA_ID_DAUNA_MINE_WHELP)
 #include <bof3/story/data/area_program.hpp>
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u32 Flag(AreaFeatureFlags f) noexcept {
@@ -175,4 +176,4 @@ void RegisterAct1AreaPrograms(ProgramRegistry<AreaProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

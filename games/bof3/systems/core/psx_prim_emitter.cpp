@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr f32 kAlphaNormScale = 1.0f / 255.0f;
@@ -265,4 +265,4 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vert
            prev.semi_transparent == prim.semi_transparent;
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

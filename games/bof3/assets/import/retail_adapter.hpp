@@ -16,20 +16,22 @@
 #include <memory>
 #include <vector>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
+using ::core::Expected;
+using ::core::f32;
+using ::core::Str;
+using ::core::StrID;
+using ::core::StrView;
 using ::core::u32;
 using ::core::u64;
-using ::core::f32;
 using ::core::usize;
-using ::core::Str;
-using ::core::StrView;
-using ::core::StrID;
-using ::core::Expected;
 inline constexpr StrID kFormatBof3Emi = ::core::literals::operator""_id("bof3.emi", sizeof("bof3.emi") - 1u);
-inline constexpr StrID kFormatBof3AreaMap = ::core::literals::operator""_id("bof3.area_map", sizeof("bof3.area_map") - 1u);
+inline constexpr StrID kFormatBof3AreaMap =
+    ::core::literals::operator""_id("bof3.area_map", sizeof("bof3.area_map") - 1u);
 inline constexpr StrID kFormatBof3Cells = ::core::literals::operator""_id("bof3.cells", sizeof("bof3.cells") - 1u);
-inline constexpr StrID kFormatBof3Texture = ::core::literals::operator""_id("bof3.texture", sizeof("bof3.texture") - 1u);
+inline constexpr StrID kFormatBof3Texture =
+    ::core::literals::operator""_id("bof3.texture", sizeof("bof3.texture") - 1u);
 inline constexpr StrID kFormatBof3Sprite = ::core::literals::operator""_id("bof3.sprite", sizeof("bof3.sprite") - 1u);
 inline constexpr StrID kFormatBof3Table = ::core::literals::operator""_id("bof3.table", sizeof("bof3.table") - 1u);
 inline constexpr StrID kFormatBof3Text = ::core::literals::operator""_id("bof3.text", sizeof("bof3.text") - 1u);
@@ -70,7 +72,7 @@ void RegisterRetailFormatAdapters(core::FormatRegistry& registry);
 // Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
 extern "C" bool engine_load_audio(const char* source, std::vector<core::AudioClip>* clips, Str* error);
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import
 
 extern "C" bool engine_load_content(const char* source, sim::ContentPackage* package, core::Str* error);
 

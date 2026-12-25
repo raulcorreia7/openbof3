@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 namespace {
 
@@ -117,4 +117,4 @@ Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory
     return std::nullopt;
 }
 
-} // namespace bof3::systems
+} // namespace bof3::party

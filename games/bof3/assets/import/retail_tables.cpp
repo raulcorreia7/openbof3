@@ -11,11 +11,11 @@
 #include <string>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::kUsaShops;
-using bof3::retail::ShopCategory;
+using bof3::assets::formats::kUsaShops;
+using bof3::assets::formats::ShopCategory;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -96,7 +96,7 @@ std::vector<Item> ParseItems(ByteSpan payload) {
 }
 
 void LowerShops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
-    const auto shops = bof3::retail::ParseShops(payload);
+    const auto shops = bof3::assets::formats::ParseShops(payload);
     for (const auto& shop : shops.GetRows()) {
         PrototypeRecord rec{};
         rec.category = "shop";
@@ -143,8 +143,9 @@ void LowerItems(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
 
 std::vector<Ability> ParseSpellbook(const CatalogSource& disc, ByteSpan payload) {
     const auto first = ReadArchive(disc, "bin/etc/first.emi");
-    const auto resources = bof3::retail::ParseResources(Entry(first, bof3::retail::kUsaAddresses.resources));
-    const auto table = bof3::retail::ParseAbilities(payload);
+    const auto resources =
+        bof3::assets::formats::ParseResources(Entry(first, bof3::assets::formats::kUsaAddresses.resources));
+    const auto table = bof3::assets::formats::ParseAbilities(payload);
     std::vector<Ability> abilities;
     abilities.reserve(table.rows.size());
     for (const auto& row : table.rows) {
@@ -183,12 +184,12 @@ void LowerAbilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& db
 
 std::vector<Ability> LoadAbilities(const CatalogSource& disc) {
     const auto game = ReadArchive(disc, "bin/etc/game.emi");
-    return ParseSpellbook(disc, Entry(game, bof3::retail::kUsaAddresses.game));
+    return ParseSpellbook(disc, Entry(game, bof3::assets::formats::kUsaAddresses.game));
 }
 
 std::vector<Item> LoadItems(const CatalogSource& disc) {
     const auto game = ReadArchive(disc, "bin/etc/game.emi");
-    auto result = ParseItems(Entry(game, bof3::retail::kUsaAddresses.game));
+    auto result = ParseItems(Entry(game, bof3::assets::formats::kUsaAddresses.game));
     DescribeItems(disc, result);
     return result;
 }
@@ -205,7 +206,7 @@ Expected<RetailTableCounts, Str> LowerRetailTablesToPrototypes(const DiscSource&
     RetailTableCounts counts{};
     try {
         const auto game = ReadArchive(disc, "bin/etc/game.emi");
-        const auto payload = Entry(game, bof3::retail::kUsaAddresses.game);
+        const auto payload = Entry(game, bof3::assets::formats::kUsaAddresses.game);
         LowerItems(payload, out_db, counts);
         LowerShops(payload, out_db, counts);
         LowerAbilities(disc, payload, out_db, counts);
@@ -220,4 +221,4 @@ Expected<RetailTableCounts, Str> LowerRetailTablesToPrototypes(const DiscSource&
     return counts;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

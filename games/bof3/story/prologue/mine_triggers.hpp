@@ -1,5 +1,6 @@
 #pragma once
 
+// [bof3:dauna_mine.triggers] Source: SCENA00 (emi/scenario/scena00/00 :: Scene_TestStepTrigger)
 #include <bof3/assets/schema/types.hpp>
 
 #include <array>

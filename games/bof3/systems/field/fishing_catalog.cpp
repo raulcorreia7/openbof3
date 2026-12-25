@@ -1,5 +1,5 @@
-#include <bof3/systems/field/shop_controller.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
+#include <bof3/systems/field/shop_controller.hpp>
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <numbers>
 #include <string>
 
-namespace bof3::minigames {
+namespace bof3::field {
 namespace {
 
 constexpr usize kFishLureSlots = 6u;
@@ -289,7 +289,7 @@ void FishingController::SpawnFishForSpot(u32 spot_index) {
     }
 }
 
-bool FishingController::PurchaseManilloTrade(u32 trade_id, systems::Inventory* inventory, bool use_coins) {
+bool FishingController::PurchaseManilloTrade(u32 trade_id, party::Inventory* inventory, bool use_coins) {
     const auto* trade = FindTrade(trade_id);
     if (trade == nullptr) return false;
 
@@ -306,7 +306,7 @@ bool FishingController::PurchaseManilloTrade(u32 trade_id, systems::Inventory* i
     }
 
     if (inventory != nullptr) {
-        (void)systems::AddStack(*inventory, menu::ShopController::ItemStackId(trade->category, trade->item_id), 1);
+        (void)party::AddStack(*inventory, menu::ShopController::ItemStackId(trade->category, trade->item_id), 1);
     }
     ++m_trades_completed;
     return true;
@@ -331,11 +331,11 @@ u32 FishingController::BagCount(u32 fish_id) const noexcept {
     return it != m_fish_bag.end() ? it->second : 0u;
 }
 
-FishingRenderStats FishingController::Render(overlays::PsxPrimEmitter& emitter, u64 atlas_texture_id) const {
+FishingRenderStats FishingController::Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id) const {
     FishingRenderStats stats{};
     emitter.BeginFrame();
 
-    const std::array<overlays::PsxVertex, 4> water{{
+    const std::array<story::PsxVertex, 4> water{{
         {.position = {-kWaterHalfW, 0.0f, -kWaterHalfD},
          .uv = {0.0f, 0.0f},
          .r = kWaterTopR,
@@ -368,7 +368,7 @@ FishingRenderStats FishingController::Render(overlays::PsxPrimEmitter& emitter, 
             const f32 t1 = static_cast<f32>(s + 1u) / static_cast<f32>(kArcSegments);
             const f32 y0 = kArcPeakHeight * kArcParabolaScale * t0 * (1.0f - t0);
             const f32 y1 = kArcPeakHeight * kArcParabolaScale * t1 * (1.0f - t1);
-            const std::array<overlays::PsxVertex, 4> seg{{
+            const std::array<story::PsxVertex, 4> seg{{
                 {.position = {t0 * reach * std::cos(rad), y0, t0 * reach * std::sin(rad)}, .uv = {0.0f, 0.0f}},
                 {.position = {t1 * reach * std::cos(rad), y1, t1 * reach * std::sin(rad)}, .uv = {1.0f, 0.0f}},
                 {.position = {t0 * reach * std::cos(rad), y0 + kArcThickness, t0 * reach * std::sin(rad)},
@@ -408,4 +408,4 @@ FishingRenderStats FishingController::Render(overlays::PsxPrimEmitter& emitter, 
     return stats;
 }
 
-} // namespace bof3::minigames
+} // namespace bof3::field

@@ -23,7 +23,7 @@ constexpr u32 kMaxPlumeMarginCols = 8u;
 
 } // namespace
 
-AreaPresenter::AreaPresenter(u64 sideband_seed) noexcept : m_sideband_hub(sideband_seed) {}
+FieldRenderer::FieldRenderer(u64 sideband_seed) noexcept : m_sideband_hub(sideband_seed) {}
 
 i32 AreaPresenter::SampleSidebandPlumeJitter(u32 cell_x, u32 cell_y, u32 layer, u64 frame_count,
                                              bool in_extended_margin) noexcept {
@@ -37,8 +37,8 @@ i32 AreaPresenter::SampleSidebandPlumeJitter(u32 cell_x, u32 cell_y, u32 layer, 
     return static_cast<i32>(sideband.NextU64() & kPlumeJitterMask);
 }
 
-AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera& camera,
-                                        overlays::PsxPrimEmitter& emitter, const AreaPresentOptions& options) {
+AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera& camera, story::PsxPrimEmitter& emitter,
+                                        const AreaPresentOptions& options) {
     AreaPresentStats stats{};
     emitter.BeginFrame();
 
@@ -49,14 +49,14 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
     for (u32 z = 0u; z < height; ++z) {
         for (u32 x = 0u; x < width; ++x) {
             const usize idx = static_cast<usize>(z) * width + x;
-            std::array<f32, overlays::kPsxQuadVertexCount> corners{0.0f, 0.0f, 0.0f, 0.0f};
+            std::array<f32, story::kPsxQuadVertexCount> corners{0.0f, 0.0f, 0.0f, 0.0f};
             if (idx < area.corner_heights.size()) {
                 corners = area.corner_heights[idx];
             }
 
-            u8 r = overlays::kPsxGouraudNeutral;
-            u8 g = overlays::kPsxGouraudNeutral;
-            u8 b = overlays::kPsxGouraudNeutral;
+            u8 r = story::kPsxGouraudNeutral;
+            u8 g = story::kPsxGouraudNeutral;
+            u8 b = story::kPsxGouraudNeutral;
             if (emitter.CellGetPalette(static_cast<u16>(x), static_cast<u16>(z)).has_value()) {
                 r = kCharredGouraudR;
                 g = kCharredGouraudG;
@@ -66,7 +66,7 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
 
             const f32 fx = static_cast<f32>(x) * kDefaultTileSize;
             const f32 fz = static_cast<f32>(z) * kDefaultTileSize;
-            const std::array<overlays::PsxVertex, 4> quad{{
+            const std::array<story::PsxVertex, 4> quad{{
                 {.position = {fx, corners[0], fz}, .uv = {0.0f, 0.0f}, .r = r, .g = g, .b = b},
                 {.position = {fx + kDefaultTileSize, corners[1], fz}, .uv = {1.0f, 0.0f}, .r = r, .g = g, .b = b},
                 {.position = {fx, corners[2], fz + kDefaultTileSize}, .uv = {0.0f, 1.0f}, .r = r, .g = g, .b = b},
@@ -79,7 +79,7 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
 
             const i32 ot_z = kBaseTerrainOtZ + static_cast<i32>(std::floor((fz - cam_target.z) + (fx - cam_target.x)));
             emitter.EmitPolyFt4(quad, options.atlas_texture_id, ot_z, kTerrainLayer, false,
-                                overlays::PsxAbrMode::HalfAlpha, false);
+                                story::PsxAbrMode::HalfAlpha, false);
             ++stats.terrain_quads;
         }
     }
@@ -95,9 +95,8 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
             cam_target.z,
         };
         emitter.EmitSprt(origin, Vec2{kPlumeSize, kPlumeSize}, Vec2{0.0f, 0.0f}, Vec2{1.0f, 1.0f},
-                         options.atlas_texture_id, kPlumeOtZ, kPlumeLayer, overlays::kPsxGouraudNeutral,
-                         overlays::kPsxGouraudNeutral, overlays::kPsxGouraudNeutral, true,
-                         overlays::PsxAbrMode::Additive, true);
+                         options.atlas_texture_id, kPlumeOtZ, kPlumeLayer, story::kPsxGouraudNeutral,
+                         story::kPsxGouraudNeutral, story::kPsxGouraudNeutral, true, story::PsxAbrMode::Additive, true);
         ++stats.plume_particles;
     }
 

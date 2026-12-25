@@ -2,7 +2,7 @@
 
 #include <array>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace memcard_detail;
@@ -140,4 +140,4 @@ void DeleteMemcardSave(std::span<std::byte> card, u32 first_slot) {
     }
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

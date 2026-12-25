@@ -1,8 +1,9 @@
+// [bof3:area.adult] Source: AREA105..AREA200 (emi/area/area105..200/00 :: Area_AdultPrograms)
 #include "area_adult_internal.hpp"
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u32 Flag(AreaFeatureFlags f) noexcept {
@@ -180,7 +181,7 @@ void AdultOnTick(AreaScriptContext& ctx) {
         nav.cell_x = ctx.player_cell_x != 0 ? ctx.player_cell_x : kDesertOverlayStartX;
         nav.cell_y = ctx.player_cell_y != 0 ? ctx.player_cell_y : kDesertOverlayStartY;
         nav.camera_yaw = ctx.camera_yaw;
-        detail::EmitDesertCompassOverlay(nav, ctx.prim_emitter);
+        internal::EmitDesertCompassOverlay(nav, ctx.prim_emitter);
     } else if (ctx.area_id == kAreaIdMyriaStationRoom) {
         ctx.triggered_events.push_back(kEventMyriaPulseTick);
     }
@@ -232,4 +233,4 @@ void RegisterAdultAreas(ProgramRegistry<AreaProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

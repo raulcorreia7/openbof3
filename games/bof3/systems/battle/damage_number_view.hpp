@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/battle/damage_number_motion.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/damage_number_motion.hpp>
 
 namespace bof3::damage_numbers {
 

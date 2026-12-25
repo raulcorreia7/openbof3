@@ -4,13 +4,13 @@
 
 #include "world.hpp"
 
-#include <new>
+#include <optional>
 #include <string_view>
 
 namespace {
 
 struct InstanceSlot {
-    sandbox::SandboxWorld* world{nullptr};
+    std::optional<sandbox::SandboxWorld> world{};
 };
 
 InstanceSlot* ResolveSlot(const openbof::HostServiceTable* services) noexcept {
@@ -22,62 +22,58 @@ InstanceSlot* ResolveSlot(const openbof::HostServiceTable* services) noexcept {
 bool ModuleLoad(const openbof::HostServiceTable* services, bool is_reload) {
     InstanceSlot* slot = ResolveSlot(services);
     if (slot == nullptr) return false;
-    if (slot->world == nullptr) {
-        slot->world = new (std::nothrow) sandbox::SandboxWorld();
-        if (slot->world == nullptr) return false;
-    }
+    if (!slot->world.has_value()) slot->world.emplace();
     return slot->world->Load(services, is_reload);
 }
 
 void ModuleQuiesce(const openbof::HostServiceTable* services, bool is_reload) {
-    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world != nullptr) {
+    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world.has_value()) {
         slot->world->Quiesce(services, is_reload);
     }
 }
 
 void ModuleUnload(const openbof::HostServiceTable* services, bool is_reload) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return;
+    if (slot == nullptr || !slot->world.has_value()) return;
     slot->world->Unload(services, is_reload);
-    delete slot->world;
-    slot->world = nullptr;
+    slot->world.reset();
 }
 
 void ModuleTick(const openbof::HostServiceTable* services, core::f64 dt) {
-    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world != nullptr) {
+    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world.has_value()) {
         slot->world->Tick(services, dt);
     }
 }
 
 void ModuleRenderExtract(const openbof::HostServiceTable* services, core::f64 alpha) {
-    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world != nullptr) {
+    if (InstanceSlot* slot = ResolveSlot(services); slot != nullptr && slot->world.has_value()) {
         slot->world->RenderExtract(services, alpha);
     }
 }
 
 bool ModuleSerialize(const openbof::HostServiceTable* services, const openbof::StateWriter* writer) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return false;
+    if (slot == nullptr || !slot->world.has_value()) return false;
     return slot->world->Serialize(writer);
 }
 
 bool ModuleDeserialize(const openbof::HostServiceTable* services, const openbof::StateView* state) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return false;
+    if (slot == nullptr || !slot->world.has_value()) return false;
     return slot->world->Deserialize(state);
 }
 
 bool ModuleReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths,
                       core::usize mod_count) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return false;
+    if (slot == nullptr || !slot->world.has_value()) return false;
     return slot->world->ReloadMods(services, mod_paths, mod_count);
 }
 
 bool ModuleQueryDomainJson(const openbof::HostServiceTable* services, openbof::StrView domain_name, char* out_json,
                            core::usize capacity, core::usize* out_size) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return false;
+    if (slot == nullptr || !slot->world.has_value()) return false;
     const std::string_view domain{domain_name.utf8 != nullptr ? domain_name.utf8 : "", domain_name.size};
     return slot->world->QueryDomainJson(domain, out_json, capacity, out_size);
 }
@@ -85,7 +81,7 @@ bool ModuleQueryDomainJson(const openbof::HostServiceTable* services, openbof::S
 bool ModuleExecDevCommand(const openbof::HostServiceTable* services, openbof::StrView command_line, char* out_reply,
                           core::usize capacity, core::usize* out_size) {
     InstanceSlot* slot = ResolveSlot(services);
-    if (slot == nullptr || slot->world == nullptr) return false;
+    if (slot == nullptr || !slot->world.has_value()) return false;
     const std::string_view cmd{command_line.utf8 != nullptr ? command_line.utf8 : "", command_line.size};
     return slot->world->ExecDevCommand(cmd, out_reply, capacity, out_size);
 }

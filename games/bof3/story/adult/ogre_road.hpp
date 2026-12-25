@@ -1,8 +1,10 @@
 #pragma once
 
+// [bof3:adult_mine.ogre_road] Source: SCENA08 / BOSS034 (emi/scenario/scena08/00 :: Scene_CheckAdultArrive,
+// Boss034_Mikba)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::ogre_road {
+namespace bof3::story::ogre_road {
 
 inline constexpr u8 kSubOgreCue4 = 3u;
 inline constexpr u8 kSubOgreBattlePrep = 4u;
@@ -130,4 +132,4 @@ inline void StepOgreRoad(Host& h, const OgreOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::ogre_road
+} // namespace bof3::story::ogre_road

@@ -2,7 +2,7 @@
 
 #include <bof3/systems/battle/examine_command.hpp>
 
-namespace bof3::domain::battle::attack_command {
+namespace bof3::core::battle::attack_command {
 
 inline constexpr u16 kPadUp = 0x1000u;
 inline constexpr u16 kPadDown = 0x4000u;
@@ -93,4 +93,4 @@ inline void Cancel(Host& h) noexcept {
     h.set_ui_mode(h.user, 0u);
 }
 
-} // namespace bof3::domain::battle::attack_command
+} // namespace bof3::core::battle::attack_command

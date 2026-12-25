@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace bof3::importer::sound {
+namespace bof3::assets::import::sound {
 namespace {
 
 constexpr f32 kMidiPanCenter = 64.0f;
@@ -178,7 +178,7 @@ void SeqReverb::Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept 
 
 namespace {
 
-Voice BuildNoteVoice(const Sample& sample, const VabTone& tone, const bof3::retail::VabProgram& program,
+Voice BuildNoteVoice(const Sample& sample, const VabTone& tone, const bof3::assets::formats::VabProgram& program,
                      Channel controls, u8 channel, u8 key, u8 velocity) noexcept {
     const f32 semitones = static_cast<f32>(key - tone.center) + static_cast<f32>(tone.shift) / kToneShiftDivisor;
     const f32 pitch = (kSpuRate / static_cast<f32>(kRate)) * std::exp2(semitones / kSemitonesPerOctave);
@@ -305,4 +305,4 @@ bool MixVoice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpa
     return true;
 }
 
-} // namespace bof3::importer::sound
+} // namespace bof3::assets::import::sound

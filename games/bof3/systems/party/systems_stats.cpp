@@ -5,7 +5,7 @@
 #include <cmath>
 #include <limits>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 namespace {
 
@@ -290,4 +290,4 @@ usize ResolveDirtyStats(entt::registry& reg) {
     return recomputed;
 }
 
-} // namespace bof3::systems
+} // namespace bof3::party

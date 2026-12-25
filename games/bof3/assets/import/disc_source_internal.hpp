@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace bof3::importer::disc_src {
+namespace bof3::assets::import::disc_src {
 
 namespace fs = std::filesystem;
 using io::ByteSource;
@@ -43,4 +43,4 @@ struct Index {
 bool IsStream(StrView name);
 Expected<Index, Str> IndexFiles(const disc::Location& location);
 
-} // namespace bof3::importer::disc_src
+} // namespace bof3::assets::import::disc_src

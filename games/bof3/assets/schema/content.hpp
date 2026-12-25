@@ -4,25 +4,29 @@
 #include <bof3/assets/schema/field_story.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
 #include <bof3/assets/schema/world_map_content.hpp>
-#include <engine/sim/luau_host.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
+namespace sim {
+class PrototypeDb;
+} // namespace sim
+
 namespace bof3 {
-using ::core::u8;
+using ::core::byte;
+using ::core::f32;
+using ::core::i32;
+using ::core::Opt;
+using ::core::Str;
+using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i32;
-using ::core::f32;
+using ::core::u8;
 using ::core::usize;
-using ::core::byte;
-using ::core::Str;
-using ::core::StrView;
-using ::core::Opt;
 using ::core::Vec2;
 using ::core::Vec4;
 using sim::RenderImage;
@@ -201,7 +205,7 @@ using AreaDecodeFn = bool (*)(void* ctx, u32 index, FieldMap* out, Str* error);
 struct GameContent {
     static constexpr u64 kSchema = 0x424f463300000009ULL;
     std::vector<Str> system_messages;
-    sim::PrototypeDb catalog;
+    std::shared_ptr<sim::PrototypeDb> catalog_ptr;
     WorldMapContent world_map;
     std::vector<RenderImage> sprites, enemies, art;
     std::vector<BattleAnimation> party_animations, enemy_animations;
@@ -220,6 +224,9 @@ struct GameContent {
     std::vector<Str> battle_packages;
     std::vector<u32> battle_media_ids{};
     std::vector<u32> xa_media_ids{};
+
+    [[nodiscard]] sim::PrototypeDb& Catalog();
+    [[nodiscard]] const sim::PrototypeDb* CatalogPtr() const noexcept { return catalog_ptr.get(); }
 
     [[nodiscard]] bool LoadArea(u32 index, FieldMap& out, Str* error = nullptr) const {
         if (index < areas.size() && !areas[index].area_id.empty()) {
@@ -254,4 +261,7 @@ inline const GameContent& GetGameContent(const sim::HostBridge& host) {
     static const GameContent empty{};
     return empty;
 }
+
+using Content = GameContent;
+
 } // namespace bof3

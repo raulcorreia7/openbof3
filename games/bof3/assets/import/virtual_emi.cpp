@@ -7,7 +7,7 @@
 #include <charconv>
 #include <exception>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using emi_internal::AreaAnimation;
@@ -43,7 +43,7 @@ struct OverlayPolicy {
     const FieldArchive& field;
 
     [[nodiscard]] std::expected<void, VirtualEmiError> CheckAllowed(const std::string& path, usize slot,
-                                                                    const bof3::retail::EmiEntry& original,
+                                                                    const bof3::assets::formats::EmiEntry& original,
                                                                     EmiSlotKind kind, bool setup, bool grid,
                                                                     bool animation) const {
         if (!custom && AreaAnimation(original) && !animation) {
@@ -61,8 +61,8 @@ struct OverlayPolicy {
     }
 
     [[nodiscard]] std::expected<void, VirtualEmiError>
-    CheckContent(const std::string& path, const bof3::retail::EmiEntry& original, const bof3::retail::Format* format,
-                 const Payload& bytes, bool grid, bool animation) const {
+    CheckContent(const std::string& path, const bof3::assets::formats::EmiEntry& original,
+                 const bof3::assets::formats::Format* format, const Payload& bytes, bool grid, bool animation) const {
         if (animation) {
             if (!ValidFieldAnimation(original.payload, bytes)) {
                 return Fail(VirtualEmiErrorCode::InvalidOverlay,
@@ -85,7 +85,8 @@ struct OverlayPolicy {
     }
 
     [[nodiscard]] std::expected<Payload, VirtualEmiError> Resolve(const io::Vfs& files, const std::string& path,
-                                                                  usize slot, const bof3::retail::EmiEntry& original,
+                                                                  usize slot,
+                                                                  const bof3::assets::formats::EmiEntry& original,
                                                                   u64 total_bytes) const {
         const auto [kind, format] =
             custom ? EmiSlotClassification{(*custom)(slot, original)} : ClassifyEmiSlot(original);
@@ -163,15 +164,15 @@ struct OverlayPolicy {
     }
 
     for (auto& overlay : pending) {
-        bof3::retail::ReplaceEmiPayload(base, overlay.slot, overlay.payload);
+        bof3::assets::formats::ReplaceEmiPayload(base, overlay.slot, overlay.payload);
     }
     return VirtualEmiResolution{std::move(base), total_bytes};
 }
 
 } // namespace
 
-EmiSlotClassification ClassifyEmiSlot(const bof3::retail::EmiEntry& entry) {
-    const auto* format = bof3::retail::ClassifyEntry({entry.payload, entry.file_type, entry.ram_ptr});
+EmiSlotClassification ClassifyEmiSlot(const bof3::assets::formats::EmiEntry& entry) {
+    const auto* format = bof3::assets::formats::ClassifyEntry({entry.payload, entry.file_type, entry.ram_ptr});
     if (!format || format->id == "code" || format->id == "area-aux" || format->id == "reserve") return {};
     return {format->family.ends_with("table") ? EmiSlotKind::Table : EmiSlotKind::Data, format};
 }
@@ -192,4 +193,4 @@ std::expected<VirtualEmiResolution, VirtualEmiError> ResolvePolicyVirtualEmi(Emi
     return Compose(std::move(base), files, archive_path, nullptr, options);
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

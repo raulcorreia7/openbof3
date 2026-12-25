@@ -9,7 +9,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::minigames;
+using namespace bof3::field;
 
 sim::PrototypeDb MakeUnitMinigamesCatalog() {
     sim::PrototypeDb db{};
@@ -123,19 +123,19 @@ TEST_CASE("area030 FishingController covers cast, tech meter, bite, reel, record
     CHECK(fish.FisherRank() >= 1u);
 
     // Wired Manillo shop: fish barter + coin purchase
-    systems::Inventory inv{};
+    party::Inventory inv{};
     fish.OpenManilloShop();
     CHECK(fish.PurchaseManilloTrade(0u, &inv, false));
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(0u, 101u)) == 1);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(0u, 101u)) == 1);
     CHECK(fish.BagCount(56u) == 0u);
 
     fish.AddCoins(20u);
     CHECK(fish.PurchaseManilloTrade(0u, &inv, true));
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(0u, 101u)) == 2);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(0u, 101u)) == 2);
     CHECK(fish.TradesCompleted() == 2u);
 
     // Render emission
-    overlays::PsxPrimEmitter emitter{};
+    story::PsxPrimEmitter emitter{};
     const auto rstats = fish.Render(emitter);
     CHECK(rstats.water_quads == 1u);
     CHECK(rstats.sprites_emitted >= 4u);
@@ -177,17 +177,17 @@ TEST_CASE("commu00..05 FairyVillageController covers jobs, shops, copy shop, cas
     CHECK_FALSE(village.ShopStock(1u).empty());
 
     // Copy shop
-    systems::Inventory inv{};
+    party::Inventory inv{};
     REQUIRE(village.SubmitCopyOrder(2u, 15u, 200u, 2u));
     village.StepTicks(2u, &inv);
     const auto order = village.CollectCopyOrder(2u, &inv);
     REQUIRE(order.has_value());
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(0u, 15u)) == 2);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(0u, 15u)) == 2);
 
     // Casino Numbers & Slots
     const auto num = village.PlayNumbersGame(3u, 42u, 0u, &inv, 42u);
     CHECK(num.won);
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(0u, 88u)) == 1);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(0u, 88u)) == 1);
 
     const auto spin = village.SpinSlots(3u, 10u);
     CHECK(spin.bet == 10u);
@@ -203,7 +203,7 @@ TEST_CASE("commu00..05 FairyVillageController covers jobs, shops, copy shop, cas
     village.RecordBattles(10u);
     const auto gift = village.ClaimFortuneGift(7u, &inv);
     REQUIRE(gift.has_value());
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(0u, 77u)) == 1);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(0u, 77u)) == 1);
 
     // Explorer Expedition
     REQUIRE(village.LaunchExpedition(0u, ExpeditionTier::Daytrip, 2u));
@@ -212,7 +212,7 @@ TEST_CASE("commu00..05 FairyVillageController covers jobs, shops, copy shop, cas
     CHECK(village.ActiveExpeditions()[0].completed);
 
     // Render emission
-    overlays::PsxPrimEmitter emitter{};
+    story::PsxPrimEmitter emitter{};
     const auto stats = village.Render(emitter);
     CHECK(stats.room_quads == village.RoomCount());
     CHECK(stats.fairy_sprites == village.FairyCount());
@@ -244,21 +244,21 @@ TEST_CASE("overlays/menu/ helpers cover Gene Splicing, Master Apprenticeship, Sk
     app.levels_under_master = party::kSpecialMasterRewardLevels;
     const auto status = master_menu.InspectMember(reg, ryu);
     CHECK(status.special_reward_ready);
-    systems::Inventory inv{};
+    party::Inventory inv{};
     CHECK(master_menu.ClaimSpecialReward(reg, ryu, &inv));
-    CHECK(systems::StackCount(inv, menu::ShopController::ItemStackId(3u, party::kCupidsLyreAccessoryId)) == 1);
+    CHECK(party::StackCount(inv, menu::ShopController::ItemStackId(3u, party::kCupidsLyreAccessoryId)) == 1);
 
     // 3. Skill Ink & Party Swap
     const auto nina = reg.create();
     auto& ryu_notes = reg.emplace<menu::SkillNoteBook>(ryu);
     ryu_notes.AddSkill(55u);
     using namespace ::core::literals;
-    (void)systems::AddStack(inv, "item.skill_ink"_id, 1);
+    (void)party::AddStack(inv, "item.skill_ink"_id, 1);
 
     SkillInkMenuController ink_menu{};
     ink_menu.Open(false);
     CHECK(ink_menu.TransferSkill(reg, inv, ryu, nina, 55u));
-    CHECK(systems::StackCount(inv, "item.skill_ink"_id) == 0);
+    CHECK(party::StackCount(inv, "item.skill_ink"_id) == 0);
     CHECK(reg.get<menu::SkillNoteBook>(nina).HasSkill(55u));
 
     // 4. Save / Shisu / Bate submenus

@@ -1,21 +1,20 @@
-#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/formats/abilities.hpp>
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/messages.hpp>
 #include <bof3/assets/formats/packed_sprite.hpp>
 #include <bof3/assets/formats/sprite.hpp>
-#include <bof3/systems/battle/boss_rules.hpp>
+#include <bof3/assets/import/area_sprites.hpp>
+#include <bof3/assets/import/catalog.hpp>
+#include <bof3/assets/import/retail_adapter.hpp>
+#include <bof3/assets/import/streams.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/boss_rules.hpp>
 #include <content/localization/text.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/sim/host_bridge.hpp>
-
-#include <bof3/assets/import/area_sprites.hpp>
-#include <bof3/assets/import/catalog.hpp>
-#include <bof3/assets/import/streams.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +29,7 @@
 
 namespace {
 
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 TEST_CASE("media_overlays_parity_test: test_spu_synth_node_zero_xrun") {
     const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.25f)};
@@ -234,7 +233,7 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
                 continue;
             }
             try {
-                const auto emi = bof3::retail::ParseEmi(*raw);
+                const auto emi = bof3::assets::formats::ParseEmi(*raw);
                 usize words = 0;
                 for (const auto& entry : emi.entries) {
                     if (entry.payload.size() < sizeof(u32)) continue;
@@ -267,7 +266,7 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
         CAPTURE(path);
         const auto raw = disc.ReadFile(path);
         REQUIRE_MESSAGE(raw.has_value(), (raw ? "" : raw.error()));
-        const auto emi = bof3::retail::ParseEmi(*raw);
+        const auto emi = bof3::assets::formats::ParseEmi(*raw);
         REQUIRE_FALSE(emi.entries.empty());
         return emi.entries.size();
     };
@@ -434,27 +433,32 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     CHECK_FALSE(registry.Decode(kFormatBof3Text, truncated_text).has_value());
 
     const auto drg_emi = ReadArchive(disc, "bin/bplchar/drg00_00.emi");
-    const auto raw_sprite = registry.Decode(kFormatBof3Sprite, Entry(drg_emi, bof3::retail::kUsaAddresses.sprites[0]));
+    const auto raw_sprite =
+        registry.Decode(kFormatBof3Sprite, Entry(drg_emi, bof3::assets::formats::kUsaAddresses.sprites[0]));
     REQUIRE(raw_sprite.has_value());
-    CHECK(std::static_pointer_cast<const bof3::retail::SpriteData>(raw_sprite->custom)->Sections().size() == 1u);
+    CHECK(std::static_pointer_cast<const bof3::assets::formats::SpriteData>(raw_sprite->custom)->Sections().size() ==
+          1u);
 
     const auto bpl_emi = ReadArchive(disc, "bin/bplchar/bpld012.emi");
     const auto packed_sprite =
-        registry.Decode(kFormatBof3Sprite, Entry(bpl_emi, bof3::retail::kUsaAddresses.sprite_magic, 1));
+        registry.Decode(kFormatBof3Sprite, Entry(bpl_emi, bof3::assets::formats::kUsaAddresses.sprite_magic, 1));
     REQUIRE(packed_sprite.has_value());
-    CHECK(
-        std::static_pointer_cast<const bof3::retail::PackedSprite>(packed_sprite->custom)->Sprite().Sections().size() ==
-        3u);
+    CHECK(std::static_pointer_cast<const bof3::assets::formats::PackedSprite>(packed_sprite->custom)
+              ->Sprite()
+              .Sections()
+              .size() == 3u);
 
     const auto game_emi = ReadArchive(disc, "bin/etc/game.emi");
-    const auto table_res = registry.Decode(kFormatBof3Table, Entry(game_emi, bof3::retail::kUsaAddresses.game));
+    const auto table_res =
+        registry.Decode(kFormatBof3Table, Entry(game_emi, bof3::assets::formats::kUsaAddresses.game));
     REQUIRE(table_res.has_value());
-    CHECK(std::static_pointer_cast<const bof3::retail::AbilityTable>(table_res->custom)->rows.size() == 228u);
+    CHECK(std::static_pointer_cast<const bof3::assets::formats::AbilityTable>(table_res->custom)->rows.size() == 228u);
 
     const auto area_emi = ReadArchive(disc, "bin/world00/area000.emi");
-    const auto msg_res = registry.Decode(kFormatBof3Text, Entry(area_emi, bof3::retail::kUsaAddresses.messages));
+    const auto msg_res =
+        registry.Decode(kFormatBof3Text, Entry(area_emi, bof3::assets::formats::kUsaAddresses.messages));
     REQUIRE(msg_res.has_value());
-    CHECK_FALSE(std::static_pointer_cast<const bof3::retail::MessageTable>(msg_res->custom)->messages.empty());
+    CHECK_FALSE(std::static_pointer_cast<const bof3::assets::formats::MessageTable>(msg_res->custom)->messages.empty());
 
     const std::vector<byte> sample_name{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}};
     const auto text_res = registry.Decode(kFormatBof3Text, sample_name);

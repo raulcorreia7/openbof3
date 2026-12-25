@@ -4,26 +4,26 @@
 // (fish, rod, lure, manillo, fishing_spot). Covers rod/lure physics, depth/tension/bite/tech
 // meter, species catalog, size records, Fisher Rank, and wired Manillo coin/barter shop.
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
+#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/inventory.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <vector>
 
-namespace bof3::minigames {
+namespace bof3::field {
 
-using ::core::u8;
+using ::core::f32;
+using ::core::Span;
 using ::core::u32;
 using ::core::u64;
-using ::core::f32;
+using ::core::u8;
 using ::core::usize;
-using ::core::Span;
 inline constexpr u32 kFirstLureId = 28u;
 inline constexpr u32 kFirstRodId = 46u;
 inline constexpr u32 kFirstFishId = 56u;
@@ -149,11 +149,11 @@ public:
     void OpenManilloShop() noexcept { m_phase = FishingPhase::ManilloShop; }
     void CloseManilloShop() noexcept;
     void DismissCatchCard() noexcept;
-    bool PurchaseManilloTrade(u32 trade_id, systems::Inventory* inventory, bool use_coins = false);
+    bool PurchaseManilloTrade(u32 trade_id, party::Inventory* inventory, bool use_coins = false);
     void AddCoins(u32 coins) noexcept { m_coins += coins; }
     void GrantFish(u32 fish_id, u32 quantity) noexcept { m_fish_bag[fish_id] += quantity; }
 
-    FishingRenderStats Render(overlays::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xA0300001ULL) const;
+    FishingRenderStats Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xA0300001ULL) const;
 
     [[nodiscard]] FishingPhase Phase() const noexcept { return m_phase; }
     [[nodiscard]] u32 ActiveSpot() const noexcept { return m_active_spot; }
@@ -237,4 +237,4 @@ private:
     CatchRecord m_last_catch{};
 };
 
-} // namespace bof3::minigames
+} // namespace bof3::field

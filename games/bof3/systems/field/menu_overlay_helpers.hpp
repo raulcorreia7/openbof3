@@ -13,9 +13,6 @@
 #include <bof3/systems/field/shop_controller.hpp>
 #include <bof3/systems/party/dragon.hpp>
 #include <bof3/systems/party/masters.hpp>
-#include <bof3/systems/party/inventory.hpp>
-#include <bof3/systems/party/party.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <openbof/contract.hpp>
 
@@ -23,15 +20,15 @@
 #include <entt/entity/registry.hpp>
 #include <vector>
 
-namespace bof3::minigames {
+namespace bof3::field {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::usize;
+using ::core::Expected;
+using ::core::Opt;
 using ::core::Span;
 using ::core::Str;
-using ::core::Opt;
-using ::core::Expected;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 // 1. Gene Splicing Menu Helper (interactive 3-slot gene selection + live preview)
 class GeneSpliceMenuController {
 public:
@@ -79,7 +76,7 @@ public:
     bool EnrollMember(entt::registry& reg, entt::entity member) const;
     bool QuitMaster(entt::registry& reg, entt::entity member) const;
     [[nodiscard]] MasterStatusView InspectMember(const entt::registry& reg, entt::entity member) const;
-    bool ClaimSpecialReward(entt::registry& reg, entt::entity member, systems::Inventory* inventory,
+    bool ClaimSpecialReward(entt::registry& reg, entt::entity member, party::Inventory* inventory,
                             u32* out_formation_flags = nullptr) const;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
@@ -97,9 +94,9 @@ public:
     void Open(bool free_skill_ink = false) noexcept;
     void Close() noexcept { m_open = false; }
 
-    bool TransferSkill(entt::registry& reg, systems::Inventory& inventory, entt::entity donor, entt::entity recipient,
+    bool TransferSkill(entt::registry& reg, party::Inventory& inventory, entt::entity donor, entt::entity recipient,
                        u32 skill_id) const;
-    bool SwapPartySlots(systems::PartyRoster& roster, usize slot_a, usize slot_b) const;
+    bool SwapPartySlots(party::PartyRoster& roster, usize slot_a, usize slot_b) const;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
     [[nodiscard]] bool FreeSkillInk() const noexcept { return m_free_skill_ink; }
@@ -165,4 +162,4 @@ private:
     menu::EquipSlot m_bate_slot = menu::EquipSlot::Weapon;
 };
 
-} // namespace bof3::minigames
+} // namespace bof3::field

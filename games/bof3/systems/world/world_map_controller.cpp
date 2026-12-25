@@ -8,7 +8,7 @@
 #include <cmath>
 #include <format>
 
-namespace bof3::worldmap {
+namespace bof3::world {
 namespace {
 
 constexpr f32 kWalkSpeed = 6.5f;
@@ -413,4 +413,4 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
     return DispatchControl(action, nearest, input, events);
 }
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

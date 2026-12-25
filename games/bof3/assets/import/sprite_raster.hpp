@@ -9,13 +9,13 @@
 #include <stdexcept>
 #include <vector>
 
-namespace bof3::importer::sprites {
+namespace bof3::assets::import::sprites {
 
 using bof3::BattleClip;
-using bof3::retail::SpriteAnimation;
-using bof3::retail::SpriteCell;
-using bof3::retail::SpriteSection;
-using bof3::retail::SpriteSheet;
+using bof3::assets::formats::SpriteAnimation;
+using bof3::assets::formats::SpriteCell;
+using bof3::assets::formats::SpriteSection;
+using bof3::assets::formats::SpriteSheet;
 using sim::RenderImage;
 
 constexpr u32 kSpriteCellBaseSize = 8u;
@@ -132,9 +132,9 @@ inline auto FromSheet(const SpriteSection& section, usize record, bool reverse, 
     const usize resolved_palette = palette_index < section.palettes.size() ? palette_index : 0u;
     const auto& palette = section.palettes.at(resolved_palette);
     const bool decodable = sheet.storage == 1u || sheet.storage == 2u;
-    const auto pixels = decodable ? bof3::retail::DecodeSpriteSheet(sheet) : std::vector<u8>{};
+    const auto pixels = decodable ? bof3::assets::formats::DecodeSpriteSheet(sheet) : std::vector<u8>{};
     const auto resident_pixels =
-        resident && resident->storage == 1u ? bof3::retail::DecodeSpriteSheet(*resident) : std::vector<u8>{};
+        resident && resident->storage == 1u ? bof3::assets::formats::DecodeSpriteSheet(*resident) : std::vector<u8>{};
     return draw(clip, (action.mirror != 0u) != reverse, [&](u32 x, u32 y) {
         if (resident && y >= sheet.height) {
             if (resident->storage != 1u) throw std::runtime_error("invalid party image cell");
@@ -162,4 +162,4 @@ inline BattleClip Movement(const SpriteSection& section, usize record, bool reve
         palette_index);
 }
 
-} // namespace bof3::importer::sprites
+} // namespace bof3::assets::import::sprites

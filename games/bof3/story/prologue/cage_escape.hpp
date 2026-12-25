@@ -1,5 +1,6 @@
 #pragma once
 
+// [bof3:dauna_mine.cage_escape] Source: SCENA00 (emi/scenario/scena00/00 :: Scene_RunCageEscape)
 #include <bof3/assets/schema/types.hpp>
 
 namespace bof3 {

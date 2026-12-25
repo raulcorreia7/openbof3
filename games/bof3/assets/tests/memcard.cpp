@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 TEST_CASE("bof3_retail_memcard") {
     auto card = MakeBlankMemcard();

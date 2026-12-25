@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace bof3::retail::memcard_detail {
+namespace bof3::assets::formats::memcard_detail {
 
 inline constexpr u32 kBlockStateMask = 0xF0U;
 inline constexpr u32 kBlockStateInUseMask = 0x50U;
@@ -108,4 +108,4 @@ inline bool IsSlotFreeOrDeleted(std::span<const std::byte> card, u32 slot) {
     return (info.state & kBlockStateMask) == kMemcardStateFree;
 }
 
-} // namespace bof3::retail::memcard_detail
+} // namespace bof3::assets::formats::memcard_detail

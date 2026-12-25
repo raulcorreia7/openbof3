@@ -1,5 +1,5 @@
-#include <bof3/systems/battle/battle_rewards.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_rewards.hpp>
 
 #include <algorithm>
 #include <array>

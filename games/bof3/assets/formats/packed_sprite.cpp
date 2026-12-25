@@ -5,7 +5,7 @@
 
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -103,4 +103,4 @@ wire::Buffer EncodePackedSprite(const PackedSprite& sprite) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

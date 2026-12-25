@@ -11,7 +11,7 @@
 
 #include <entt/entity/registry.hpp>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 constexpr i64 kDefaultLevel = 1;
 constexpr i64 kDefaultBaseMaxHp = 100;
@@ -136,4 +136,4 @@ void DetachModifiersBySource(entt::registry& reg, entt::entity owner, ::core::St
 // and returns the number of entities recomputed.
 usize ResolveDirtyStats(entt::registry& reg);
 
-} // namespace bof3::systems
+} // namespace bof3::party

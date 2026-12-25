@@ -7,7 +7,7 @@
 #include <bit>
 #include <vector>
 
-namespace bof3::detail {
+namespace bof3::internal {
 
 using ::core::AppendLe;
 using ::core::ByteReader;
@@ -249,4 +249,4 @@ bool ReadClip(ByteReader& r, BattleClip& clip);
 void WriteEnemy(std::vector<byte>& out, const Enemy& e);
 bool ReadEnemy(ByteReader& r, Enemy& e);
 
-} // namespace bof3::detail
+} // namespace bof3::internal

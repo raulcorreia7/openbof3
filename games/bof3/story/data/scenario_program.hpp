@@ -1,19 +1,20 @@
 #pragma once
 
+// [bof3:scena.program] Source: SCENA00..SCENA19 (emi/scenario/ :: ScenarioProgram, ScenarioHost)
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/story/data/program_registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
-using ::core::u8;
+using ::core::i32;
+using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
-using ::core::i32;
+using ::core::u8;
 using ::core::usize;
-using ::core::StrView;
 inline constexpr u32 kScenarioIdDaunaMine = 0u;
 inline constexpr u32 kScenarioIdCedarWoods = 1u;
 inline constexpr usize kScenarioScriptVarCount = 4u;
@@ -94,4 +95,4 @@ void RegisterAct1ScenarioPrograms(ProgramRegistry<ScenarioProgram>& registry);
 [[nodiscard]] ScenarioProgram MakeScena00Program() noexcept;
 [[nodiscard]] ScenarioProgram MakeScena01Program() noexcept;
 
-} // namespace bof3::overlays
+} // namespace bof3::story

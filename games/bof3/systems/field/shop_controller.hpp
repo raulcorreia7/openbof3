@@ -3,12 +3,12 @@
 // Interactive retail ShopController (namespace bof3::menu):
 // Root -> Buy/Sell -> Quantity -> Confirm state machine reading real GameContent::stores & items.
 
-#include <bof3/systems/field/camp_menu.hpp>
-#include <bof3/systems/core/events.hpp>
-#include <bof3/systems/party/shop_prices.hpp>
-#include <bof3/systems/party/inventory.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/events.hpp>
+#include <bof3/systems/field/camp_menu.hpp>
+#include <bof3/systems/party/inventory.hpp>
+#include <bof3/systems/party/shop_prices.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -17,12 +17,12 @@
 
 namespace bof3::menu {
 
-using ::core::u8;
-using ::core::u32;
 using ::core::i64;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 enum class ShopTab : u8 {
     All = 0,
     Weapons = 1,
@@ -71,24 +71,24 @@ public:
     [[nodiscard]] Span<const ShopListing> Listings() const noexcept { return m_listings; }
 
     void SetTab(ShopTab tab, const GameContent& content);
-    void Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory);
+    void Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory);
 
     [[nodiscard]] bool IsBuying() const noexcept { return m_side == ShopSide::Buy; }
     [[nodiscard]] usize RootRow() const noexcept { return m_root_row; }
     [[nodiscard]] bool ConfirmYes() const noexcept { return m_confirm_yes; }
 
-    [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
-    [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
+    [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory);
+    [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory);
 
     [[nodiscard]] static ::core::StrID ItemStackId(u32 category, u32 item_id);
 
 private:
     void RebuildBuyListings(const GameContent& content);
-    void RebuildSellListings(const GameContent& content, const systems::Inventory& inventory);
-    void TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory);
-    void TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory);
+    void RebuildSellListings(const GameContent& content, const party::Inventory& inventory);
+    void TickRoot(u32 repeated, u32 pressed, const GameContent& content, const party::Inventory& inventory);
+    void TickList(u32 repeated, u32 pressed, const GameContent& content, const party::Inventory& inventory);
     void TickQuantity(u32 repeated, u32 pressed);
-    void TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory);
+    void TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory);
 
     ShopMode m_mode = ShopMode::Closed;
     ShopTab m_tab = ShopTab::All;

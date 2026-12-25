@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:mcneil_manor.fights] Source: SCENA02 / BOSS012 (emi/scenario/scena02/00 :: Boss012_Amalgam)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::manor_fights {
+namespace bof3::story::manor_fights {
 
 inline constexpr u8 kSubFightStep3 = 3u;
 inline constexpr u8 kSubFightStep4 = 4u;
@@ -253,4 +254,4 @@ inline void StepUpperFight(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::manor_fights
+} // namespace bof3::story::manor_fights

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/save/save_record.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/save/save_record.hpp>
 
 namespace bof3 {
 

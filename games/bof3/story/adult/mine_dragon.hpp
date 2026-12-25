@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:adult_mine.dragon] Source: SCENA08 (emi/scenario/scena08/00 :: Scene_CheckAdultStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::mine_dragon {
+namespace bof3::story::mine_dragon {
 
 inline constexpr u32 kMsgMineDragon = 18u;
 
@@ -232,4 +233,4 @@ inline void StepMineDragon(Host& h, const MineDragonOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::mine_dragon
+} // namespace bof3::story::mine_dragon

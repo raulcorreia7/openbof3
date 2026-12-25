@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using actors::Big;
@@ -341,8 +341,8 @@ ByteSpan FieldHeader(ByteSpan module, ByteSpan executable, usize index) {
 
 } // namespace
 
-std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::retail::EmiArchive& archive, ByteSpan executable,
-                                                        usize index) {
+std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::assets::formats::EmiArchive& archive,
+                                                        ByteSpan executable, usize index) {
     std::array<Opt<u16>, kMaxScriptedActors> result{};
     const auto module = Entry(archive, kOverlayBase);
     Opt<u32> duel_position;
@@ -362,8 +362,9 @@ std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::retail::EmiA
     return result;
 }
 
-void DecodeFieldActors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index,
-                       const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette, FieldMap& area) {
+void DecodeFieldActors(const bof3::assets::formats::EmiArchive& archive, ByteSpan executable, usize index,
+                       const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,
+                       FieldMap& area) {
     const auto module = Entry(archive, kOverlayBase);
     const usize hdr_off = HeaderOffset(executable, index);
     const auto header = Region(module, hdr_off, kFieldHeaderBytes);
@@ -398,4 +399,4 @@ void ConnectFieldEntrances(std::vector<FieldMap>& areas) {
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

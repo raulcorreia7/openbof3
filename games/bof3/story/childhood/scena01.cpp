@@ -1,6 +1,8 @@
+// [bof3:yrall_woods] Source: SCENA01 (emi/scenario/scena01/00 :: Scene_StartPositionEvent, Scene_CheckWoodsCell,
+// Scene_BunyanPlateBegin)
 #include <bof3/story/data/scenario_program.hpp>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 // Retail Act 1 Cedar Woods / Bunyan / McNeil area IDs (SCENA01).
@@ -190,7 +192,7 @@ void Scena01Frame(ScenarioHost& host) {
     }
 }
 
-struct Scena01ProbeTrigger {
+struct YrallWoodsProbeTrigger {
     u32 area_id;
     u32 alt_area_id;
     u32 cleared_flag;
@@ -200,7 +202,7 @@ struct Scena01ProbeTrigger {
     i32 result;
 };
 
-constexpr std::array<Scena01ProbeTrigger, 4> kScena01Triggers{{
+constexpr std::array<YrallWoodsProbeTrigger, 4> kYrallWoodsTriggers{{
     {kAreaCedarWoodsHouse, kAreaCedarWoodsHouse, 0u, kCabinRestTriggerX, kCabinRestTriggerY, kStepCabinRest, 0},
     {kAreaCedarWoodsTrail, kAreaCedarWoodsTrail, kFlagCedarAmbushCleared, kAmbushTriggerX, kAmbushTriggerY,
      kStepCedarAmbush, 1},
@@ -210,7 +212,7 @@ constexpr std::array<Scena01ProbeTrigger, 4> kScena01Triggers{{
 }};
 
 i32 Scena01ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    for (const auto& trig : kScena01Triggers) {
+    for (const auto& trig : kYrallWoodsTriggers) {
         const bool area_match = (host.state.area_id == trig.area_id || host.state.area_id == trig.alt_area_id);
         if (!area_match || x != trig.x || y != trig.y) {
             continue;
@@ -246,4 +248,4 @@ void RegisterAct1ScenarioPrograms(ProgramRegistry<ScenarioProgram>& registry) {
     registry.Register(s1.scenario_id, s1.name, s1);
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

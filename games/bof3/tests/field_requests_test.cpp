@@ -1,5 +1,5 @@
-#include <bof3/systems/field/field_requests.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/field_requests.hpp>
 
 #include <doctest/doctest.h>
 #include <initializer_list>

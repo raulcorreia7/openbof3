@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr usize kMaxAbilityCount = 256;
@@ -47,4 +47,4 @@ wire::Buffer EncodeAbilities(const AbilityTable& table) {
     return bytes;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

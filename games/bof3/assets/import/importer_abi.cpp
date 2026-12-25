@@ -15,10 +15,10 @@
 extern "C" bool engine_load_content_with_mods(const char* source, core::Span<const core::Str> paths,
                                               sim::ContentPackage* package, core::Str* error);
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str> mods, const char* output_pk4,
                                  core::Str* error);
-} // namespace bof3::importer
+} // namespace bof3::assets::import
 
 namespace {
 
@@ -36,7 +36,8 @@ struct ContentHolder {
 };
 
 void ReleaseContentHolder(void* raw) noexcept {
-    delete static_cast<ContentHolder*>(raw);
+    std::unique_ptr<ContentHolder> owned{static_cast<ContentHolder*>(raw)};
+    owned.reset();
 }
 
 struct AudioCatalogHandle {
@@ -197,7 +198,7 @@ bool bof3_importer_cook_pk4(const char* source_path, const char* const* mod_path
             if (mod_paths && mod_paths[i]) mods.emplace_back(mod_paths[i]);
         }
         Str err;
-        if (!bof3::importer::engine_cook_pack(source_path, mods, output_pk4_path, &err)) {
+        if (!bof3::assets::import::engine_cook_pack(source_path, mods, output_pk4_path, &err)) {
             WriteError(error_buf, error_capacity, err.empty() ? StrView{"pack cooking failed"} : StrView{err});
             return false;
         }
@@ -264,7 +265,8 @@ bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, usize error
 }
 
 void bof3_importer_close(Bof3ImporterHandle* handle) {
-    delete handle;
+    std::unique_ptr<Bof3ImporterHandle> owned{handle};
+    owned.reset();
 }
 
 /* Game-agnostic pure C11 adapter entry points consumed by engine/hosts/client via dlsym. */
@@ -320,7 +322,7 @@ void* engine_adapter_open_audio(const char* source_path, usize* out_clip_count, 
     try {
         auto handle = std::make_unique<AudioCatalogHandle>();
         Str err;
-        if (!bof3::importer::engine_load_audio(source_path, &handle->clips, &err)) {
+        if (!bof3::assets::import::engine_load_audio(source_path, &handle->clips, &err)) {
             WriteError(error_buf, error_capacity, err.empty() ? StrView{"audio decode failed"} : StrView{err});
             return nullptr;
         }
@@ -349,7 +351,8 @@ bool engine_adapter_get_audio_clip(void* audio_handle, usize index, u32* out_sam
 }
 
 void engine_adapter_close_audio(void* audio_handle) {
-    delete static_cast<AudioCatalogHandle*>(audio_handle);
+    std::unique_ptr<AudioCatalogHandle> owned{static_cast<AudioCatalogHandle*>(audio_handle)};
+    owned.reset();
 }
 
 void* engine_adapter_open_media(const char* source_path, usize* out_name_count, u32* out_movie_id, char* error_buf,
@@ -448,14 +451,14 @@ bool engine_adapter_media_track_frame(void* track_ptr, usize frame_index, u32* o
 }
 
 void engine_adapter_release_media_track(void* track_ptr) {
-    delete static_cast<MediaTrackHandle*>(track_ptr);
+    std::unique_ptr<MediaTrackHandle> owned{static_cast<MediaTrackHandle*>(track_ptr)};
+    owned.reset();
 }
 
 void engine_adapter_close_media(void* catalog) {
-    if (!catalog) return;
-    auto* wrapper = static_cast<MediaCatalogWrapper*>(catalog);
+    std::unique_ptr<MediaCatalogWrapper> wrapper{static_cast<MediaCatalogWrapper*>(catalog)};
+    if (!wrapper) return;
     if (wrapper->raw_catalog) engine_close_media(wrapper->raw_catalog);
-    delete wrapper;
 }
 // NOLINTEND(readability-identifier-naming)
 

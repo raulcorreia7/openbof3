@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -145,4 +145,4 @@ wire::Buffer EncodeEncounters(const EncounterBlock& block) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

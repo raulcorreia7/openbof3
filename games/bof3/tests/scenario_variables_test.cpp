@@ -1,6 +1,6 @@
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/scenario_state.hpp>
 #include <bof3/systems/core/scenario_variables.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

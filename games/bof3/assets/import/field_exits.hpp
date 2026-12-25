@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 using core::byte;
 using core::u8;
@@ -15,4 +15,4 @@ using core::usize;
 [[nodiscard]] bool ApplyExitChanges(std::span<byte> original, std::span<const byte> candidate, usize setup_start,
                                     usize area_load, u8 width, u8 height) noexcept;
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

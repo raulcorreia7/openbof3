@@ -8,8 +8,8 @@
 
 namespace bof3 {
 
-using ::core::u32;
 using ::core::f32;
+using ::core::u32;
 struct BattleStep {
     u32 end_tick;
     u32 frame;

@@ -2,7 +2,7 @@
 
 #include "wire.hpp"
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr usize kResourceHeaderBytes = 8;
@@ -30,4 +30,4 @@ wire::Buffer EncodeResources(const ResourceTable& table) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

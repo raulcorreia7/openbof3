@@ -4,7 +4,7 @@
 #include <array>
 #include <cstring>
 
-namespace bof3::codecs::xa {
+namespace bof3::assets::codecs::xa {
 namespace {
 
 using core::i16;
@@ -119,4 +119,4 @@ std::expected<usize, std::string_view> DecodeSector(core::ByteSpan sector, Predi
     return write_pos;
 }
 
-} // namespace bof3::codecs::xa
+} // namespace bof3::assets::codecs::xa

@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u8;
 using ::core::usize;
@@ -30,4 +30,4 @@ AbilityTable ParseAbilities(std::span<const std::byte> payload, usize offset = k
                             usize count = kUsaAbilitiesCount);
 std::vector<std::byte> EncodeAbilities(const AbilityTable& table);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

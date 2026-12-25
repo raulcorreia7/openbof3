@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:mcneil_manor.rooftop] Source: SCENA02 / BOSS013 (emi/scenario/scena02/00 :: Boss013_BalioSunder)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::rooftop_confrontation {
+namespace bof3::story::rooftop_confrontation {
 
 inline constexpr u32 kMsgEscape = 19u;
 
@@ -261,4 +262,4 @@ inline void StepRooftopConfrontation(Host& h, const RooftopOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::rooftop_confrontation
+} // namespace bof3::story::rooftop_confrontation

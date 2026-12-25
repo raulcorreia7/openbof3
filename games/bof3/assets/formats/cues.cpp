@@ -5,7 +5,7 @@
 
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr u32 kBankCapacity = 31;
@@ -64,4 +64,4 @@ wire::Buffer EncodeCues(const CueTable& table) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

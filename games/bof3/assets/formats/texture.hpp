@@ -8,11 +8,11 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 // Coordinates and width are in VRAM words. Pixels retain their original bit packing.
 struct WordGrid {
     u16 x, y, width, height;
@@ -48,4 +48,4 @@ std::vector<std::byte> EncodeTexture(const TextureData& texture);
 PaletteData ParsePalette(u32 address, std::span<const std::byte> payload, PaletteArena arena = kUsaAddresses.palettes);
 std::vector<std::byte> EncodePalette(const PaletteData& palette);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

@@ -11,14 +11,14 @@
 #include <array>
 #include <vector>
 
-namespace bof3::importer::sound {
+namespace bof3::assets::import::sound {
 
-using bof3::retail::AdpcmFrame;
-using bof3::retail::Cue;
-using bof3::retail::EmiArchive;
-using bof3::retail::Sequence;
-using bof3::retail::VabHeader;
-using bof3::retail::VabTone;
+using bof3::assets::formats::AdpcmFrame;
+using bof3::assets::formats::Cue;
+using bof3::assets::formats::EmiArchive;
+using bof3::assets::formats::Sequence;
+using bof3::assets::formats::VabHeader;
+using bof3::assets::formats::VabTone;
 using core::AudioClip;
 
 constexpr u32 kRate = 48000u;
@@ -106,4 +106,4 @@ AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index);
 AudioClip RenderEffect(const Sample& sample);
 AudioClip RenderCue(const Bank& bank, const Cue& cue);
 
-} // namespace bof3::importer::sound
+} // namespace bof3::assets::import::sound

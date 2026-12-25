@@ -4,7 +4,7 @@
 #include <engine/core/io/vfs.hpp>
 #include <engine/core/scalars.hpp>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u16;
 using ::core::u32;
@@ -16,4 +16,4 @@ std::expected<std::vector<std::byte>, io::VfsError> ReadAsset(const io::Vfs& fil
 std::expected<std::any, io::VfsError> DecodeAsset(const io::Vfs& files, std::string_view path, usize limit,
                                                   const Format& format, u16 type = 0, u32 address = 0);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

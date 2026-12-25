@@ -147,8 +147,8 @@ TEST_CASE("bof3_save MemoryCardBrowser supports all 15 blocks across Port 1 and 
     CHECK(browser.SelectedSlot() == 15u);
 }
 
-TEST_CASE("bof3_save WorldSnapshot hot-reload serialization captures complete world state") {
-    WorldSnapshot src{};
+TEST_CASE("bof3_save SaveGame hot-reload serialization captures complete world state with DynamicBitset") {
+    SaveGame src{};
     src.game_mode = 6u;   // Battle
     src.return_mode = 5u; // Field
     src.hero_name = "Ryu";
@@ -161,11 +161,13 @@ TEST_CASE("bof3_save WorldSnapshot hot-reload serialization captures complete wo
     src.flags.event_flags[5] = 0x3Cu;
     src.flags.chest_flags[2] = 0x0Fu;
     src.flags.found_genes = 0x00001234u;
-    src.flags.extended_flags = {0x1111ull, 0x2222ull};
+    src.flags.SetExtendedFlag(7u, true);
+    src.flags.SetExtendedFlag(128u, true);
+    src.flags.SetExtendedFlag(513u, true);
     src.progression.chapter = 1u;
     src.progression.battle_count = 17u;
     src.progression.fairy_count = 6;
-    src.party.push_back(SnapshotPartyMember{
+    src.party.push_back(PartyMember{
         .character_id = 0u,
         .name = "Ryu",
         .joined = true,
@@ -209,16 +211,117 @@ TEST_CASE("bof3_save WorldSnapshot hot-reload serialization captures complete wo
     src.vm.vm_pc = 0x0048u;
     src.vm.vm_call_stack = {0x0010u, 0x0024u};
 
-    const auto bytes = SerializeWorldSnapshot(src);
-    const auto restored = DeserializeWorldSnapshot(bytes);
+    const auto bytes = SerializeSaveGame(src);
+    const auto restored = DeserializeSaveGame(bytes);
     REQUIRE(restored.has_value());
     CHECK(*restored == src);
+    CHECK(restored->flags.TestExtendedFlag(7u));
+    CHECK(restored->flags.TestExtendedFlag(128u));
+    CHECK(restored->flags.TestExtendedFlag(513u));
+    CHECK_FALSE(restored->flags.TestExtendedFlag(127u));
 
     // Corruption detection.
     auto corrupted = bytes;
     corrupted.back() ^= byte{0xFFu};
-    CHECK(DeserializeWorldSnapshot(corrupted).error() == SnapshotError::ChecksumMismatch);
+    CHECK(DeserializeSaveGame(corrupted).error() == SaveError::ChecksumMismatch);
 
     // Truncation detection.
-    CHECK(DeserializeWorldSnapshot(ByteSpan{bytes.data(), 8u}).error() == SnapshotError::Truncated);
+    CHECK(DeserializeSaveGame(ByteSpan{bytes.data(), 8u}).error() == SaveError::Truncated);
+}
+
+TEST_CASE(
+    "bof3_save ArchiveFormat dogfoods io::MemorySaveSlotStore + zstd OBSV, ToJSON/FromJSON, and magic-sniffing Load") {
+    SaveGame src{};
+    src.hero_name = "Ryu";
+    src.play_clock = {.hours = 7u, .minutes = 15u, .seconds = 42u, .thirtieths = 5u};
+    src.config = {.message_speed = 1, .window_style = 2u, .window_clut = 1u, .autorun = true, .widescreen = true};
+    src.flags.found_genes = 0x000000FFu;
+    src.flags.SetExtendedFlag(42u, true);
+    src.flags.SetExtendedFlag(256u, true);
+    src.progression.battle_count = 33u;
+    src.progression.fairy_count = 4;
+    src.inventory.zenny = 9876;
+    src.inventory.stacks.push_back({.item_id = 2u, .category = 0u, .quantity = 5});
+    src.field.area_id = 24u;
+    src.field.area_slug = "area024";
+    src.field.player_x_fixed = 0x00120000;
+    src.field.player_y_fixed = 0x00088000;
+    src.party.push_back(PartyMember{
+        .character_id = 0u,
+        .name = "Ryu",
+        .joined = true,
+        .active = true,
+        .is_leader = true,
+        .level = 14u,
+        .exp = 9999u,
+        .hp = 120,
+        .max_hp = 140,
+        .ap = 30,
+        .max_ap = 45,
+        .power = 28,
+        .defense = 20,
+        .agility = 18,
+        .intelligence = 15,
+        .willpower = 12,
+        .equip_slots = {1u, 2u, 3u, 4u, 5u, 6u},
+    });
+
+    // 1. ArchiveFormat via io::MemorySaveSlotStore.
+    io::MemorySaveSlotStore store{"player1"};
+    REQUIRE(ArchiveFormat::SaveToSlot(store, "slot_main", src, "Cedar Woods").has_value());
+    const auto loaded_from_store = ArchiveFormat::LoadFromSlot(store, "slot_main");
+    REQUIRE(loaded_from_store.has_value());
+    CHECK(*loaded_from_store == src);
+
+    // 2. ToJSON / FromJSON round-trip.
+    const Str json_str = ToJSON(src);
+    CHECK(json_str.find("\"hero_name\":\"Ryu\"") != Str::npos);
+    const auto from_json = FromJSON(json_str);
+    REQUIRE(from_json.has_value());
+    CHECK(*from_json == src);
+
+    // 3. Magic-sniffing save::Load(ByteSpan) across all 5 formats.
+    const auto obsv_bytes = Save(src, Format::Archive);
+    REQUIRE(obsv_bytes.has_value());
+    CHECK(obsv_bytes->size() >= 4u);
+    CHECK((*obsv_bytes)[0] == byte{'O'});
+    CHECK((*obsv_bytes)[1] == byte{'B'});
+    CHECK((*obsv_bytes)[2] == byte{'S'});
+    CHECK((*obsv_bytes)[3] == byte{'V'});
+    const auto loaded_obsv = Load(*obsv_bytes);
+    REQUIRE(loaded_obsv.has_value());
+    CHECK(*loaded_obsv == src);
+
+    const auto obws_bytes = Save(src, Format::Binary);
+    REQUIRE(obws_bytes.has_value());
+    const auto loaded_obws = Load(*obws_bytes);
+    REQUIRE(loaded_obws.has_value());
+    CHECK(*loaded_obws == src);
+
+    const auto json_bytes = Save(src, Format::Json);
+    REQUIRE(json_bytes.has_value());
+    const auto loaded_json = Load(*json_bytes);
+    REQUIRE(loaded_json.has_value());
+    CHECK(*loaded_json == src);
+
+    // 4. Isolated MemoryCardFormat: .mcr ("MC") and raw 0x10B0 block round-trip + magic-sniffing Load.
+    const auto mcr_bytes = MemoryCardFormat::ExportMemoryCard(src, 1u, "BREATH OF FIRE III");
+    REQUIRE(mcr_bytes.has_value());
+    CHECK(mcr_bytes->size() == kPs1MemCardSize);
+    const auto loaded_mcr = Load(*mcr_bytes);
+    REQUIRE(loaded_mcr.has_value());
+    CHECK(loaded_mcr->hero_name == "Ryu");
+    CHECK(loaded_mcr->inventory.zenny == 9876);
+    CHECK(loaded_mcr->field.area_id == 24u);
+    CHECK(loaded_mcr->field.area_slug == "area024");
+    REQUIRE_FALSE(loaded_mcr->party.empty());
+    CHECK(loaded_mcr->party[0].level == 14u);
+
+    const auto raw_ps1 = Save(src, Format::RawPs1Block);
+    REQUIRE(raw_ps1.has_value());
+    CHECK(raw_ps1->size() == kRetailSaveBlockSize);
+    const auto loaded_raw = Load(*raw_ps1);
+    REQUIRE(loaded_raw.has_value());
+    CHECK(loaded_raw->inventory.zenny == 9876);
+    CHECK(loaded_raw->field.area_id == 24u);
 }

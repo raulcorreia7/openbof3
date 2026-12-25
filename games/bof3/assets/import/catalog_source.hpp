@@ -1,10 +1,10 @@
 #pragma once
 
-#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/formats/emi.hpp>
+#include <bof3/assets/import/retail_adapter.hpp>
 #include <engine/core/io/vfs.hpp>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 // Borrowed for one import. Sector numbers belong to the edition's file index,
 // not to the storage that supplied its bytes. Mods can replace known data slots
@@ -19,7 +19,7 @@ public:
 
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFile(StrView path) const;
     [[nodiscard]] std::vector<DiscFileEntry> ListFiles(StrView suffix) const;
-    [[nodiscard]] bof3::retail::EmiArchive Archive(StrView path) const;
+    [[nodiscard]] bof3::assets::formats::EmiArchive Archive(StrView path) const;
 
 private:
     const DiscSource* m_reader{};
@@ -28,8 +28,8 @@ private:
     const io::Vfs* m_overlays{};
 };
 
-inline bof3::retail::EmiArchive ReadArchive(const CatalogSource& source, StrView path) {
+inline bof3::assets::formats::EmiArchive ReadArchive(const CatalogSource& source, StrView path) {
     return source.Archive(path);
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

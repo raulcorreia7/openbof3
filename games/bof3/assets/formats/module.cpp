@@ -2,7 +2,7 @@
 
 #include "wire.hpp"
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr usize kModuleHeaderBytes = 4;
@@ -22,4 +22,4 @@ wire::Buffer EncodeModule(const ModuleImage& image) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

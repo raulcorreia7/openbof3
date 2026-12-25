@@ -9,17 +9,17 @@
 #include <array>
 #include <vector>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
-using ::core::u8;
+using ::core::f32;
+using ::core::i32;
+using ::core::Opt;
+using ::core::Span;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i32;
-using ::core::f32;
+using ::core::u8;
 using ::core::usize;
-using ::core::Span;
-using ::core::Opt;
 using ::core::Vec2;
 using ::core::Vec3;
 inline constexpr usize kPsxPaletteFadeSlots = 16u;
@@ -156,4 +156,4 @@ private:
     ankerl::unordered_dense::map<u32, u16> m_cell_palettes{};
 };
 
-} // namespace bof3::overlays
+} // namespace bof3::story

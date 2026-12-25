@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:mcneil_manor.roof] Source: SCENA02 (emi/scenario/scena02/00 :: Scene_CheckManorStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::manor_infiltration {
+namespace bof3::story::manor_infiltration {
 
 inline constexpr u8 kSubRoofScrollEnd = 6u;
 inline constexpr u8 kSubRoofFinish = 7u;
@@ -157,4 +158,4 @@ inline void StepManorRoof(Host& h, const RoofOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::manor_infiltration
+} // namespace bof3::story::manor_infiltration

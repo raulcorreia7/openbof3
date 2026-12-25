@@ -5,30 +5,30 @@
 // Covers fairy population/job assignment, hunting, clearing, building/shops, copy shop,
 // music jukebox, art gallery, casino slots & numbers game, and explorer expeditions.
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
+#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/inventory.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>
 #include <vector>
 
-namespace bof3::minigames {
+namespace bof3::field {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
-using ::core::i64;
 using ::core::f32;
-using ::core::usize;
+using ::core::i64;
+using ::core::Opt;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
-using ::core::Opt;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 inline constexpr usize kCommuOverlayCount = 6u; // commu00..commu05
 inline constexpr u32 kRetailFairyCap = 60u;
 
@@ -159,7 +159,7 @@ public:
     u32 GrowPopulation(u32 count, StrView prefix = "Fairy");
     bool AssignJob(u32 fairy_id, FairyJob job, u32 room_index = 0u, sim::EventBus* events = nullptr);
     bool BuildRoom(u32 room_index, VillageRoomKind kind);
-    void StepTicks(u32 ticks, systems::Inventory* inventory = nullptr);
+    void StepTicks(u32 ticks, party::Inventory* inventory = nullptr);
     void RecordBattles(u32 count) noexcept { m_total_battles += count; }
 
     // Shops & Inn (commu01)
@@ -168,12 +168,12 @@ public:
 
     // Copy Shop & Expeditions (commu03)
     bool SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks = 4u);
-    Opt<VillageCopyOrder> CollectCopyOrder(u32 room_index, systems::Inventory* inventory = nullptr);
+    Opt<VillageCopyOrder> CollectCopyOrder(u32 room_index, party::Inventory* inventory = nullptr);
     bool LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks = 3u);
 
     // Casino Numbers, Casino Slots, Music Jukebox, Art Gallery (commu02)
     CasinoNumbersOutcome PlayNumbersGame(u32 room_index, u32 guess, u32 difficulty = 0u,
-                                         systems::Inventory* inventory = nullptr, Opt<u32> target_override = {});
+                                         party::Inventory* inventory = nullptr, Opt<u32> target_override = {});
     CasinoSlotsOutcome SpinSlots(u32 room_index, u32 bet_coins);
     bool SelectJukeboxTrack(u32 room_index, u32 track_id);
     bool UnlockArtwork(u32 room_index, u32 art_id);
@@ -181,9 +181,9 @@ public:
 
     // Scholar & Fortune Gift (commu04)
     [[nodiscard]] Str ConsultScholar(u32 room_index) const;
-    Opt<VillageReward> ClaimFortuneGift(u32 room_index, systems::Inventory* inventory = nullptr);
+    Opt<VillageReward> ClaimFortuneGift(u32 room_index, party::Inventory* inventory = nullptr);
 
-    FairyVillageRenderStats Render(overlays::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xFA170001ULL) const;
+    FairyVillageRenderStats Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xFA170001ULL) const;
 
     [[nodiscard]] usize FairyCount() const noexcept { return m_roster.size(); }
     [[nodiscard]] usize RoomCount() const noexcept { return m_rooms.size(); }
@@ -204,7 +204,7 @@ public:
 
 private:
     void InitDefaultRooms();
-    void ResolveExpedition(VillageExpedition& exp, systems::Inventory* inventory);
+    void ResolveExpedition(VillageExpedition& exp, party::Inventory* inventory);
 
     bof3::core::GameRand m_rng{kDefaultSeed};
     CommuZone m_active_zone = CommuZone::VillageHub;
@@ -230,4 +230,4 @@ private:
     u32 m_jukebox_track = 0u;
 };
 
-} // namespace bof3::minigames
+} // namespace bof3::field

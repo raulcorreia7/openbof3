@@ -1,5 +1,5 @@
-#include <bof3/systems/save/memory_card.hpp>
 #include <bof3/render/scene/scene_host.hpp>
+#include <bof3/systems/save/memory_card.hpp>
 
 #include <chrono>
 #include <doctest/doctest.h>
@@ -10,7 +10,7 @@ namespace {
 
 using namespace core;
 using namespace bof3;
-using namespace bof3::shell;
+using namespace bof3::scene;
 
 TEST_CASE("bof3_shell: std::variant scene host transitions across all 7 scenes cleanly") {
     ShellHost host{};
@@ -73,11 +73,11 @@ TEST_CASE("bof3_shell: mid-battle F5 hot-reload round-trip completes in <50 ms w
     REQUIRE(battle->enemies.size() == 2u);
 
     // Mutate mid-battle state: Gary damaged to 37 HP, Mogu damaged to 52 HP, Ryu at 28 HP / 6 AP.
-    host.Registry().get<systems::Vitals>(battle->enemies[0]).hp = 37;
-    host.Registry().get<systems::Vitals>(battle->enemies[1]).hp = 52;
+    host.Registry().get<party::Vitals>(battle->enemies[0]).hp = 37;
+    host.Registry().get<party::Vitals>(battle->enemies[1]).hp = 52;
     const entt::entity ryu = host.Roster().active_members[0];
-    host.Registry().get<systems::Vitals>(ryu).hp = 28;
-    host.Registry().get<systems::Vitals>(ryu).ap = 6;
+    host.Registry().get<party::Vitals>(ryu).hp = 28;
+    host.Registry().get<party::Vitals>(ryu).ap = 6;
 
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<byte> blob{};
@@ -99,12 +99,12 @@ TEST_CASE("bof3_shell: mid-battle F5 hot-reload round-trip completes in <50 ms w
     REQUIRE(reloaded_battle != nullptr);
     REQUIRE(reloaded_battle->enemies.size() == 2u);
     CHECK(reloaded_battle->encounter_id == 1u);
-    CHECK(reloaded.Registry().get<systems::Vitals>(reloaded_battle->enemies[0]).hp == 37);
-    CHECK(reloaded.Registry().get<systems::Vitals>(reloaded_battle->enemies[1]).hp == 52);
+    CHECK(reloaded.Registry().get<party::Vitals>(reloaded_battle->enemies[0]).hp == 37);
+    CHECK(reloaded.Registry().get<party::Vitals>(reloaded_battle->enemies[1]).hp == 52);
 
     const entt::entity reloaded_ryu = reloaded.Roster().active_members[0];
-    CHECK(reloaded.Registry().get<systems::Vitals>(reloaded_ryu).hp == 28);
-    CHECK(reloaded.Registry().get<systems::Vitals>(reloaded_ryu).ap == 6);
+    CHECK(reloaded.Registry().get<party::Vitals>(reloaded_ryu).hp == 28);
+    CHECK(reloaded.Registry().get<party::Vitals>(reloaded_ryu).ap == 6);
 }
 
 TEST_CASE("bof3_shell: Act 1 E2E flow (Title -> Dauna Mine -> boss001 -> Camp/Inn -> 0x10B0 .mcr save)") {
@@ -120,8 +120,8 @@ TEST_CASE("bof3_shell: Act 1 E2E flow (Title -> Dauna Mine -> boss001 -> Camp/In
     host.EnterBattle(1u, foes, true);
     auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
     REQUIRE(battle != nullptr);
-    CHECK(battle->boss001.ryu_dragon_form);
-    overlays::boss::Boss001Overlay::StepGaryCollapse(battle->boss001, 10, &battle->prim_emitter);
+    CHECK(battle->gary_mogu.ryu_dragon_form);
+    story::boss::GaryMoguBoss::StepGaryCollapse(battle->gary_mogu, 10, &battle->prim_emitter);
     REQUIRE(battle->prim_emitter.Size() == 1u);
     CHECK(battle->prim_emitter.Commands()[0].cell_index == 99u);
     CHECK(battle->prim_emitter.Commands()[0].palette_index == 20u);
@@ -142,12 +142,12 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     // Verify all 9 overlay families are natively registered in ShellHost.
     CHECK(host.Scenarios().Count() == 20u);
     CHECK(host.Areas().Count() == 201u);
-    CHECK(host.BMagic().Count() == overlays::bmagic::kBMagicOverlayCount);
-    CHECK(host.Bosses().Count() == overlays::boss::kBossOverlayCount);
+    CHECK(host.BMagic().Count() == story::spells::kBMagicOverlayCount);
+    CHECK(host.Bosses().Count() == story::boss::kBossOverlayCount);
 
     // 1. Childhood + Adult scenario chain (SCENA00..SCENA19)
-    overlays::ScenarioHost shost{};
-    overlays::PsxPrimEmitter emitter{};
+    story::ScenarioHost shost{};
+    story::PsxPrimEmitter emitter{};
     shost.prim_emitter = &emitter;
     for (u32 sid = 0u; sid < 20u; ++sid) {
         const auto* prog = host.Scenarios().Find(sid);
@@ -161,7 +161,7 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     for (const u32 aid : {0u, 24u, 30u, 45u, 115u, 130u, 143u, 174u, 189u, 199u, 200u}) {
         const auto* area_prog = host.Areas().Find(aid);
         REQUIRE(area_prog != nullptr);
-        overlays::AreaScriptContext actx{};
+        story::AreaScriptContext actx{};
         actx.area_id = aid;
         actx.prim_emitter = &emitter;
         if (area_prog->on_enter != nullptr) area_prog->on_enter(actx);
@@ -173,7 +173,7 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     for (const u32 bid : {1u, 13u, 34u, 55u}) {
         const auto* bprog = host.Bosses().Find(bid);
         REQUIRE(bprog != nullptr);
-        overlays::boss::BossOverlayContext bctx{};
+        story::boss::BossOverlayContext bctx{};
         bctx.boss_id = bid;
         bctx.prim_emitter = &emitter;
         if (bprog->on_init != nullptr) bprog->on_init(*bprog, bctx);
@@ -182,8 +182,8 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
 
     const auto* first_magic = host.BMagic().Find(1u);
     REQUIRE(first_magic != nullptr);
-    overlays::bmagic::BMagicContext mctx{};
-    overlays::bmagic::BMagicBegin(mctx, *first_magic, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
+    story::spells::BMagicContext mctx{};
+    story::spells::BMagicBegin(mctx, *first_magic, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
     if (first_magic->on_tick != nullptr) {
         (void)first_magic->on_tick(*first_magic, mctx);
     }
@@ -202,7 +202,7 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     REQUIRE(host.EnterFishing(0u));
     CHECK(host.ActiveSceneKind() == SceneKind::Fishing);
 
-    host.EnterFairyVillage(minigames::CommuZone::CasinoAndArts);
+    host.EnterFairyVillage(field::CommuZone::CasinoAndArts);
     CHECK(host.ActiveSceneKind() == SceneKind::FairyVillage);
 }
 
@@ -330,13 +330,13 @@ TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetr
             mock.input.pressed_mask = (i == 0u) ? pressed : 0u;
             mock.input.width = 1280u;
             mock.input.height = 720u;
-            host.Tick(&svc, 1.0 / 60.0);
+            host.Tick(&svc, 1.0 / 30.0);
         }
         host.RenderExtract(&svc, 1.0);
     };
 
     step_input(0u, 1u);
-    CHECK(mock.ticks == 1u);
+    CHECK(mock.ticks >= 1u);
     CHECK(mock.title_state == 1u);
     CHECK(mock.last_mode == "Title");
 
@@ -421,7 +421,7 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
     {
         fixtures::AllocationCounter title_counter;
         for (int frame = 0; frame < 120; ++frame) {
-            host.Tick(&svc, 1.0 / 60.0);
+            host.Tick(&svc, 1.0 / 30.0);
             host.RenderExtract(&svc, 1.0);
         }
         const u64 title_allocs = title_counter.Finish();
@@ -438,7 +438,7 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
     {
         fixtures::AllocationCounter field_counter;
         for (int frame = 0; frame < 120; ++frame) {
-            host.Tick(&svc, 1.0 / 60.0);
+            host.Tick(&svc, 1.0 / 30.0);
             host.RenderExtract(&svc, 1.0);
         }
         const u64 steady_state_allocs = field_counter.Finish();
@@ -463,7 +463,7 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
     {
         fixtures::AllocationCounter battle_counter;
         for (int frame = 0; frame < 120; ++frame) {
-            host.Tick(&svc, 1.0 / 60.0);
+            host.Tick(&svc, 1.0 / 30.0);
             host.RenderExtract(&svc, 1.0);
         }
         const u64 battle_allocs = battle_counter.Finish();
@@ -471,6 +471,104 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
     }
 
     CHECK(mock.hud_calls >= 360u);
+}
+
+TEST_CASE("bof3_shell: GameClock 30Hz accumulator advances 1 step per two 60Hz or four 120Hz frames without dropping "
+          "odd-frame edges") {
+    struct StepMockHost {
+        openbof::GameInput input{};
+    };
+    StepMockHost mock{};
+    openbof::HostServiceTable svc{};
+    svc.host = &mock;
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<StepMockHost*>(h)->input;
+        return true;
+    };
+
+    ShellHost host{};
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
+    const u64 start_ticks = host.TickCount();
+    const u8 start_thirtieths = host.Clock().play_clock.thirtieths;
+
+    // Odd-frame pressed edge (kInputMenu) on frame 0 at 60 Hz (0 steps yet), released on frame 1 (1 step -> menu
+    // opens!).
+    mock.input.pressed_mask = openbof::kInputMenu;
+    host.Tick(&svc, 1.0 / 60.0);
+    CHECK(host.TickCount() == start_ticks);
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+
+    mock.input.pressed_mask = 0u;
+    host.Tick(&svc, 1.0 / 60.0);
+    CHECK(host.TickCount() == start_ticks + 1u);
+    CHECK(host.Clock().play_clock.thirtieths == static_cast<u8>((start_thirtieths + 1u) % 30u));
+    CHECK(host.ActiveSceneKind() == SceneKind::Menu);
+
+    // Return from Menu preserves ReturnLocation (area + position).
+    mock.input.pressed_mask = openbof::kInputCancel;
+    host.Tick(&svc, 1.0 / 60.0);
+    mock.input.pressed_mask = 0u;
+    host.Tick(&svc, 1.0 / 60.0);
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+
+    // Four 120 Hz frames advance gameplay by exact 1 discrete 30 Hz step.
+    const u64 before_120 = host.TickCount();
+    for (int f = 0; f < 4; ++f) {
+        host.Tick(&svc, 1.0 / 120.0);
+    }
+    CHECK(host.TickCount() == before_120 + 1u);
+}
+
+TEST_CASE("bof3_shell: ReturnLocation preserved across Battle, Menu, Camp, Inn, and interactive Battle flow resolves "
+          "victory") {
+    struct BattleMockHost {
+        openbof::GameInput input{};
+    };
+    BattleMockHost mock{};
+    openbof::HostServiceTable svc{};
+    svc.host = &mock;
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<BattleMockHost*>(h)->input;
+        return true;
+    };
+
+    ShellHost host{};
+    host.EnterField(42u, "area042", Vec3{7.5f, 0.0f, 9.25f});
+    Enemy slime{};
+    slime.id = 9u;
+    slime.name = "Slime";
+    slime.hp = 1;
+    slime.pwr = 1;
+    slime.def = 0;
+    slime.agl = 1;
+    slime.xp = 15;
+    slime.money = 25;
+    const std::array<Enemy, 1> foes{slime};
+    host.EnterBattle(0u, foes, false);
+    REQUIRE(host.ActiveSceneKind() == SceneKind::Battle);
+    CHECK(host.SavedReturnLocation().valid);
+    CHECK(host.SavedReturnLocation().area_id == 42u);
+
+    // Confirm Attack -> Confirm Target -> Execute -> Victory -> Confirm back to Field!
+    for (int i = 0; i < 40 && host.ActiveSceneKind() == SceneKind::Battle; ++i) {
+        mock.input.pressed_mask = (i % 2 == 0) ? openbof::kInputConfirm : 0u;
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+    const auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->area_id == 42u);
+}
+
+TEST_CASE("bof3_shell: live trace domain query and dev command hit SourceCatalog") {
+    ShellHost host{};
+    std::array<char, 512> buf{};
+    usize out_size = 0u;
+    REQUIRE(host.QueryDomainJson("trace", buf.data(), buf.size(), &out_size));
+    CHECK(StrView{buf.data(), out_size}.find("\"count\":") != StrView::npos);
+
+    REQUIRE(host.ExecDevCommand("trace SCENA00", buf.data(), buf.size(), &out_size));
+    CHECK(StrView{buf.data(), out_size}.find("SCENA00") != StrView::npos);
 }
 
 } // namespace

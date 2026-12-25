@@ -11,13 +11,13 @@
 
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 struct Enemy;
 }
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
-[[nodiscard]] Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle);
+[[nodiscard]] Enemy DecodeEnemy(const bof3::assets::formats::Enemy& enemy, ByteSpan battle);
 
 struct RetailTableCounts {
     usize items = 0;
@@ -52,4 +52,4 @@ struct Ps1MemoryCardImport {
 [[nodiscard]] std::vector<byte> EncodeSyntheticPs1McBlock(const Ps1MemoryCardImport& data);
 [[nodiscard]] Expected<Ps1MemoryCardImport, Str> ImportPs1MemoryCardBlock(ByteSpan raw_block);
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

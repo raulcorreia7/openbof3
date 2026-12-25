@@ -1,12 +1,15 @@
+// [bof3:spu-reverb] Source: PS1 SPU 22.05 kHz hardware reverb with dedicated growable i16 delay buffer.
 #include <bof3/render/audio/spu_synth.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <memory>
 
-namespace bof3::media {
+namespace bof3::audio {
 
 namespace {
 
@@ -89,27 +92,14 @@ constexpr usize kRevVRIn = 31u;
     return base + static_cast<u32>(wrapped);
 }
 
-[[nodiscard]] i16 ReadRamS16(const u8* ram, u32 addr) noexcept {
-    const u16 lo = ram[addr];
-    const u16 hi = ram[(addr + 1u) & kSpuRamMask];
-    return static_cast<i16>(lo | static_cast<u16>(hi << kByteShift));
+[[nodiscard]] i16 ReadDelayS16(const std::vector<i16>& buf, u32 byte_addr) noexcept {
+    const usize idx = static_cast<usize>(byte_addr >> 1u);
+    return idx < buf.size() ? buf[idx] : static_cast<i16>(0);
 }
 
-void WriteRamS16(u8* ram, u32 addr, i32 value) noexcept {
-    const auto clamped = static_cast<u16>(Clamp16(value));
-    ram[addr] = static_cast<u8>(clamped & kByteMask);
-    ram[(addr + 1u) & kSpuRamMask] = static_cast<u8>(clamped >> kByteShift);
-}
-
-[[nodiscard]] i16 ReadPtrS16(const u8* ptr) noexcept {
-    i16 val = 0;
-    std::memcpy(&val, ptr, sizeof(val));
-    return val;
-}
-
-void WritePtrS16(u8* ptr, i32 value) noexcept {
-    const i16 clamped = Clamp16(value);
-    std::memcpy(ptr, &clamped, sizeof(clamped));
+void WriteDelayS16(std::vector<i16>& buf, u32 byte_addr, i32 value) noexcept {
+    const usize idx = static_cast<usize>(byte_addr >> 1u);
+    if (idx < buf.size()) buf[idx] = Clamp16(value);
 }
 
 void WriteInputHalfMirror(std::array<std::array<i16, kReverbInputRingSize>, 2>& halves, u32 parity, u32 half_idx,
@@ -144,29 +134,29 @@ template <i32 (*FirFn)(const i16*) noexcept>
 }
 
 struct ReverbTapPtrs {
-    u8* m_same = nullptr;
-    u8* m_same_prev = nullptr;
-    u8* d_same = nullptr;
-    u8* m_diff = nullptr;
-    u8* m_diff_prev = nullptr;
-    u8* d_diff = nullptr;
-    std::array<u8*, kCombCount> m_comb{};
-    u8* d_apf1 = nullptr;
-    u8* m_apf1 = nullptr;
-    u8* d_apf2 = nullptr;
-    u8* m_apf2 = nullptr;
+    i16* m_same = nullptr;
+    i16* m_same_prev = nullptr;
+    i16* d_same = nullptr;
+    i16* m_diff = nullptr;
+    i16* m_diff_prev = nullptr;
+    i16* d_diff = nullptr;
+    std::array<i16*, kCombCount> m_comb{};
+    i16* d_apf1 = nullptr;
+    i16* m_apf1 = nullptr;
+    i16* d_apf2 = nullptr;
+    i16* m_apf2 = nullptr;
 };
 
-[[nodiscard]] u8* ComputeTapPtr(u8* ram_base, u32 cursor, u32 base, u32 span, u16 raw_offset, i32 extra_bytes,
-                                u32& safe_pairs) noexcept {
+[[nodiscard]] i16* ComputeTapPtr(i16* delay_base, u32 cursor, u32 base, u32 span, u16 raw_offset, i32 extra_bytes,
+                                 u32& safe_pairs) noexcept {
     const u32 addr = ReverbAddress(cursor, base, raw_offset, extra_bytes);
     const u32 rel = addr - base;
     const u32 rem_pairs = (span - rel) >> 1u;
     safe_pairs = std::min(safe_pairs, rem_pairs);
-    return ram_base + rel;
+    return delay_base + (rel >> 1u);
 }
 
-void PrepareChannelPtrs(u8* ram_base, u32 cursor, u32 base, u32 span, u32 ch,
+void PrepareChannelPtrs(i16* delay_base, u32 cursor, u32 base, u32 span, u32 ch,
                         const std::array<u16, kReverbRegisterCount>& r, ReverbTapPtrs& p, u32& safe_pairs) noexcept {
     const u16 same = (ch == 0u) ? r[kRevMLSame] : r[kRevMRSame];
     const u16 diff = (ch == 0u) ? r[kRevMLDiff] : r[kRevMRDiff];
@@ -175,28 +165,28 @@ void PrepareChannelPtrs(u8* ram_base, u32 cursor, u32 base, u32 span, u32 ch,
     const u16 apf1 = (ch == 0u) ? r[kRevMLApf1] : r[kRevMRApf1];
     const u16 apf2 = (ch == 0u) ? r[kRevMLApf2] : r[kRevMRApf2];
 
-    p.m_same = ComputeTapPtr(ram_base, cursor, base, span, same, 0, safe_pairs);
-    p.m_same_prev = ComputeTapPtr(ram_base, cursor, base, span, same, -2, safe_pairs);
-    p.d_same = ComputeTapPtr(ram_base, cursor, base, span, d_same, 0, safe_pairs);
-    p.m_diff = ComputeTapPtr(ram_base, cursor, base, span, diff, 0, safe_pairs);
-    p.m_diff_prev = ComputeTapPtr(ram_base, cursor, base, span, diff, -2, safe_pairs);
-    p.d_diff = ComputeTapPtr(ram_base, cursor, base, span, d_diff, 0, safe_pairs);
+    p.m_same = ComputeTapPtr(delay_base, cursor, base, span, same, 0, safe_pairs);
+    p.m_same_prev = ComputeTapPtr(delay_base, cursor, base, span, same, -2, safe_pairs);
+    p.d_same = ComputeTapPtr(delay_base, cursor, base, span, d_same, 0, safe_pairs);
+    p.m_diff = ComputeTapPtr(delay_base, cursor, base, span, diff, 0, safe_pairs);
+    p.m_diff_prev = ComputeTapPtr(delay_base, cursor, base, span, diff, -2, safe_pairs);
+    p.d_diff = ComputeTapPtr(delay_base, cursor, base, span, d_diff, 0, safe_pairs);
     p.m_comb[0] =
-        ComputeTapPtr(ram_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb1] : r[kRevMRComb1], 0, safe_pairs);
+        ComputeTapPtr(delay_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb1] : r[kRevMRComb1], 0, safe_pairs);
     p.m_comb[1] =
-        ComputeTapPtr(ram_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb2] : r[kRevMRComb2], 0, safe_pairs);
+        ComputeTapPtr(delay_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb2] : r[kRevMRComb2], 0, safe_pairs);
     p.m_comb[2] =
-        ComputeTapPtr(ram_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb3] : r[kRevMRComb3], 0, safe_pairs);
+        ComputeTapPtr(delay_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb3] : r[kRevMRComb3], 0, safe_pairs);
     p.m_comb[kCombLastIdx] =
-        ComputeTapPtr(ram_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb4] : r[kRevMRComb4], 0, safe_pairs);
-    p.d_apf1 = ComputeTapPtr(ram_base, cursor, base, span, static_cast<u16>(apf1 - r[kRevDApf1]), 0, safe_pairs);
-    p.m_apf1 = ComputeTapPtr(ram_base, cursor, base, span, apf1, 0, safe_pairs);
-    p.d_apf2 = ComputeTapPtr(ram_base, cursor, base, span, static_cast<u16>(apf2 - r[kRevDApf2]), 0, safe_pairs);
-    p.m_apf2 = ComputeTapPtr(ram_base, cursor, base, span, apf2, 0, safe_pairs);
+        ComputeTapPtr(delay_base, cursor, base, span, (ch == 0u) ? r[kRevMLComb4] : r[kRevMRComb4], 0, safe_pairs);
+    p.d_apf1 = ComputeTapPtr(delay_base, cursor, base, span, static_cast<u16>(apf1 - r[kRevDApf1]), 0, safe_pairs);
+    p.m_apf1 = ComputeTapPtr(delay_base, cursor, base, span, apf1, 0, safe_pairs);
+    p.d_apf2 = ComputeTapPtr(delay_base, cursor, base, span, static_cast<u16>(apf2 - r[kRevDApf2]), 0, safe_pairs);
+    p.m_apf2 = ComputeTapPtr(delay_base, cursor, base, span, apf2, 0, safe_pairs);
 }
 
 [[nodiscard]] i16 StepNetworkPtrs(const ReverbTapPtrs& p, const std::array<u16, kReverbRegisterCount>& r, u32 ch,
-                                  i32 in_sample, usize byte_off, bool write_enabled) noexcept {
+                                  i32 in_sample, usize sample_off, bool write_enabled) noexcept {
     const i32 vin = Rmul(in_sample, SpuS16((ch == 0u) ? r[kRevVLIn] : r[kRevVRIn]));
     const i32 vwall = SpuS16(r[kRevVWall]);
     const i32 iir = SpuS16(r[kRevVIir]);
@@ -205,23 +195,23 @@ void PrepareChannelPtrs(u8* ram_base, u32 cursor, u32 base, u32 span, u32 ch,
     const i32 vapf2 = SpuS16(r[kRevVApf2]);
 
     if (write_enabled) {
-        const i32 a = Clamp16((vin + Rmul(ReadPtrS16(p.d_same + byte_off), vwall)) >> 1);
-        WritePtrS16(p.m_same + byte_off, (Rmul(a, iir) + Rmul(ReadPtrS16(p.m_same_prev + byte_off), iir_prev)) >> 1);
-        const i32 b = Clamp16((vin + Rmul(ReadPtrS16(p.d_diff + byte_off), vwall)) >> 1);
-        WritePtrS16(p.m_diff + byte_off, (Rmul(b, iir) + Rmul(ReadPtrS16(p.m_diff_prev + byte_off), iir_prev)) >> 1);
+        const i32 a = Clamp16((vin + Rmul(p.d_same[sample_off], vwall)) >> 1);
+        p.m_same[sample_off] = Clamp16((Rmul(a, iir) + Rmul(p.m_same_prev[sample_off], iir_prev)) >> 1);
+        const i32 b = Clamp16((vin + Rmul(p.d_diff[sample_off], vwall)) >> 1);
+        p.m_diff[sample_off] = Clamp16((Rmul(b, iir) + Rmul(p.m_diff_prev[sample_off], iir_prev)) >> 1);
     }
 
-    const i32 fa = ReadPtrS16(p.d_apf1 + byte_off);
-    const i32 comb_sum = Rmul(ReadPtrS16(p.m_comb[0] + byte_off), SpuS16(r[kRevVComb1])) +
-                         Rmul(ReadPtrS16(p.m_comb[1] + byte_off), SpuS16(r[kRevVComb2])) +
-                         Rmul(ReadPtrS16(p.m_comb[2] + byte_off), SpuS16(r[kRevVComb3])) +
-                         Rmul(ReadPtrS16(p.m_comb[kCombLastIdx] + byte_off), SpuS16(r[kRevVComb4]));
+    const i32 fa = p.d_apf1[sample_off];
+    const i32 comb_sum = Rmul(p.m_comb[0][sample_off], SpuS16(r[kRevVComb1])) +
+                         Rmul(p.m_comb[1][sample_off], SpuS16(r[kRevVComb2])) +
+                         Rmul(p.m_comb[2][sample_off], SpuS16(r[kRevVComb3])) +
+                         Rmul(p.m_comb[kCombLastIdx][sample_off], SpuS16(r[kRevVComb4]));
     const i32 ma = Clamp16((comb_sum + Rmul(fa, -vapf1)) >> 1);
-    if (write_enabled) WritePtrS16(p.m_apf1 + byte_off, ma);
+    if (write_enabled) p.m_apf1[sample_off] = static_cast<i16>(ma);
 
-    const i32 fb = ReadPtrS16(p.d_apf2 + byte_off);
+    const i32 fb = p.d_apf2[sample_off];
     const i32 mb = Clamp16((2 * fa + Rmul(ma, vapf1) + Rmul(fb, -vapf2)) >> 1);
-    if (write_enabled) WritePtrS16(p.m_apf2 + byte_off, mb);
+    if (write_enabled) p.m_apf2[sample_off] = static_cast<i16>(mb);
     return Clamp16((2 * fb + Rmul(mb, vapf2)) >> 1);
 }
 
@@ -346,16 +336,35 @@ struct SPUSynth::StudioHdReverbState {
     }
 };
 
-SPUSynth::SPUSynth() {
-    Reset();
+void SPUSynth::StudioHdDeleter::operator()(StudioHdReverbState* ptr) const noexcept {
+    if (ptr == nullptr) return;
+    std::destroy_at(ptr);
+    core::HeapFree(ptr);
+}
+
+SPUSynth::SPUSynth() : m_voices(kSpuVoiceCount), m_voice_eon(kSpuVoiceCount, 0u) {
+    m_rev.delay_buf.assign(kSpuRamBytes / 2u, static_cast<i16>(0));
+    ResetUnlocked();
 }
 
 SPUSynth::~SPUSynth() = default;
 
+void SPUSynth::ReserveReverbDelaySamples(usize sample_count) {
+    RtSpinLock lock{m_rt_lock};
+    const usize target = std::max(sample_count, kSpuRamBytes / 2u);
+    if (target > m_rev.delay_buf.size()) {
+        m_rev.delay_buf.resize(target, static_cast<i16>(0));
+    }
+}
+
 void SPUSynth::SetReverbQuality(ReverbQuality quality) {
+    RtSpinLock lock{m_rt_lock};
     m_reverb_quality = quality;
     if (quality == ReverbQuality::StudioHd && !m_studio_hd) {
-        m_studio_hd = std::make_unique<StudioHdReverbState>();
+        void* raw = core::HeapAlloc(sizeof(StudioHdReverbState), alignof(StudioHdReverbState));
+        if (raw != nullptr) {
+            m_studio_hd.reset(std::construct_at(static_cast<StudioHdReverbState*>(raw)));
+        }
     }
 }
 
@@ -374,11 +383,11 @@ i16 SPUSynth::StepReverbNetworkScalar(u32 ch, i32 input) noexcept {
     const u16 apf2 = (ch == 0u) ? r[kRevMLApf2] : r[kRevMRApf2];
 
     const auto rd = [&](u16 off, i32 extra) noexcept -> i32 {
-        return ReadRamS16(m_ram.data(), ReverbAddress(m_hw.reverb_cursor, base, off, extra));
+        return ReadDelayS16(m_rev.delay_buf, ReverbAddress(m_hw.reverb_cursor, base, off, extra));
     };
     const auto wr = [&](u16 off, i32 val) noexcept {
         if (m_hw.reverb_master_enable) {
-            WriteRamS16(m_ram.data(), ReverbAddress(m_hw.reverb_cursor, base, off, 0), val);
+            WriteDelayS16(m_rev.delay_buf, ReverbAddress(m_hw.reverb_cursor, base, off, 0), val);
         }
     };
 
@@ -437,8 +446,9 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
 
     u32 safe_pairs = std::min(pairs, (span - (m_hw.reverb_cursor - base)) >> 1u);
     std::array<ReverbTapPtrs, 2> ptrs{};
-    PrepareChannelPtrs(m_ram.data() + base, m_hw.reverb_cursor, base, span, 0u, m_hw.reverb_regs, ptrs[0], safe_pairs);
-    PrepareChannelPtrs(m_ram.data() + base, m_hw.reverb_cursor, base, span, 1u, m_hw.reverb_regs, ptrs[1], safe_pairs);
+    i16* const delay_base = m_rev.delay_buf.data() + (base >> 1u);
+    PrepareChannelPtrs(delay_base, m_hw.reverb_cursor, base, span, 0u, m_hw.reverb_regs, ptrs[0], safe_pairs);
+    PrepareChannelPtrs(delay_base, m_hw.reverb_cursor, base, span, 1u, m_hw.reverb_regs, ptrs[1], safe_pairs);
     if (safe_pairs == 0u) return 0u;
 
     u32 n = m_hw.ticks;
@@ -450,7 +460,7 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
         WriteInputHalfMirror(m_rev.in_half_l, 0u, h0, in_l[i0]);
         WriteInputHalfMirror(m_rev.in_half_r, 0u, h0, in_r[i0]);
         const i32 ds0 = DownsampleFromHalf<&ReverbFirDot20Simd>(m_rev.in_half_l, n - kReverbDownDelay);
-        const i16 rev0 = StepNetworkPtrs(ptrs[0], m_hw.reverb_regs, 0u, ds0, i0, m_hw.reverb_master_enable);
+        const i16 rev0 = StepNetworkPtrs(ptrs[0], m_hw.reverb_regs, 0u, ds0, p, m_hw.reverb_master_enable);
         WriteOutputRingMirror(m_rev.out_ring[0].data(), (m_rev.out_ticks[0]++) & kReverbOutMask, rev0);
         out_l[i0] = UpsampleFromRing<&ReverbFirDot20Simd>(m_rev.out_ring[0].data(), m_rev.out_ticks[0], false);
         out_r[i0] = UpsampleFromRing<&ReverbFirDot20Simd>(m_rev.out_ring[1].data(), m_rev.out_ticks[1], true);
@@ -459,7 +469,7 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
         WriteInputHalfMirror(m_rev.in_half_l, 1u, h0, in_l[i1]);
         WriteInputHalfMirror(m_rev.in_half_r, 1u, h0, in_r[i1]);
         const i32 ds1 = DownsampleFromHalf<&ReverbFirDot20Simd>(m_rev.in_half_r, n - kReverbDownDelay);
-        const i16 rev1 = StepNetworkPtrs(ptrs[1], m_hw.reverb_regs, 1u, ds1, i0, m_hw.reverb_master_enable);
+        const i16 rev1 = StepNetworkPtrs(ptrs[1], m_hw.reverb_regs, 1u, ds1, p, m_hw.reverb_master_enable);
         WriteOutputRingMirror(m_rev.out_ring[1].data(), (m_rev.out_ticks[1]++) & kReverbOutMask, rev1);
         out_l[i1] = UpsampleFromRing<&ReverbFirDot20Simd>(m_rev.out_ring[0].data(), m_rev.out_ticks[0], true);
         out_r[i1] = UpsampleFromRing<&ReverbFirDot20Simd>(m_rev.out_ring[1].data(), m_rev.out_ticks[1], false);
@@ -518,4 +528,4 @@ void SPUSynth::ProcessReverbStudioHd(const i16* in_l, const i16* in_r, i32* out_
     m_hw.ticks += frames;
 }
 
-} // namespace bof3::media
+} // namespace bof3::audio

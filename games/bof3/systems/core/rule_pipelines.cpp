@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace bof3::modding {
+namespace bof3::core {
 
 void RegisterArenaRulePipelines(sim::RulePipelineRegistry& registry) {
     for (const StrView name : kAllRulePipelines) {
@@ -81,4 +81,4 @@ RuleEvalResult EvaluateLuauRule(const sim::RulePipelineRegistry* registry, StrID
     };
 }
 
-} // namespace bof3::modding
+} // namespace bof3::core

@@ -4,7 +4,7 @@
 
 #include <array>
 
-namespace bof3::media {
+namespace bof3::audio {
 
 using core::u16;
 using core::u32;
@@ -41,4 +41,4 @@ struct ReverbRegisterSet {
 // Returns the exact PS1 hardware reverb register preset table entry.
 [[nodiscard]] const ReverbRegisterSet& GetReverbPreset(ReverbPreset preset) noexcept;
 
-} // namespace bof3::media
+} // namespace bof3::audio

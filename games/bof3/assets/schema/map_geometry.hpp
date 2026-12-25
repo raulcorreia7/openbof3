@@ -12,13 +12,13 @@
 #include <vector>
 
 namespace bof3 {
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
 using ::core::f32;
 using ::core::f64;
-using ::core::usize;
 using ::core::Span;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec2;
 using ::core::Vec3;
 // Typed walkmesh & terrain flags decoded at disc import.
@@ -138,7 +138,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
     return flags;
 }
 
-namespace detail {
+namespace internal {
 
 [[nodiscard]] constexpr TerrainContact
 MapContact(u32 width, u32 height, Span<const std::array<f32, kQuadCornerCount>> corners, Vec2 pos) noexcept {
@@ -154,18 +154,18 @@ MapContact(u32 width, u32 height, Span<const std::array<f32, kQuadCornerCount>> 
     });
 }
 
-} // namespace detail
+} // namespace internal
 
 [[nodiscard]] constexpr f32 SampleTerrainHeight(u32 width, u32 height,
                                                 Span<const std::array<f32, kQuadCornerCount>> corner_heights,
                                                 Vec2 pos) noexcept {
-    return detail::MapContact(width, height, corner_heights, pos).Height();
+    return internal::MapContact(width, height, corner_heights, pos).Height();
 }
 
 [[nodiscard]] constexpr TerrainStepSample
 SampleTerrainStep(u32 width, u32 height, Span<const std::array<f32, kQuadCornerCount>> corner_heights, Vec2 pos,
                   u8 facing_mode) noexcept {
-    return detail::MapContact(width, height, corner_heights, pos).Step(facing_mode);
+    return internal::MapContact(width, height, corner_heights, pos).Step(facing_mode);
 }
 
 // Coordinates in field units, y up. Corners follow atlas order TL, TR, BL, BR.

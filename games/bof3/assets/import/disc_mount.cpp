@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 class DiscMount final : public io::Mount {
@@ -53,4 +53,4 @@ MakeDiscMount(const std::shared_ptr<const DiscSource>& reader) {
     return std::make_shared<const DiscMount>(*reader, std::move(*names), std::move(entries));
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:steel_beach.dolphin] Source: SCENA10 / COMMU00 (emi/scenario/scena10/00 :: Scene_Scenario10TestArriveTrigger)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::fairy_dolphin {
+namespace bof3::story::fairy_dolphin {
 
 inline constexpr u8 kSubDolphinWaitFade = 3u;
 inline constexpr u8 kSubDolphinWaitXa = 4u;
@@ -76,4 +77,4 @@ inline void StepFairyDolphin(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::fairy_dolphin
+} // namespace bof3::story::fairy_dolphin

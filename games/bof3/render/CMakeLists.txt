@@ -78,6 +78,8 @@ target_link_libraries(bof3_ui
 add_library(bof3_shell STATIC
 	scene/area_presenter.cpp
 	scene/scene_host.cpp
+	scene/session.cpp
+	scene/shell_battle.cpp
 	scene/shell_content.cpp
 	scene/shell_dev.cpp
 	scene/shell_render.cpp
@@ -94,7 +96,7 @@ target_sources(bof3_shell PUBLIC
 	BASE_DIRS "${_games_root}"
 	FILES
 		scene/area_presenter.hpp
-		scene/scene_host.hpp
+		scene/session.hpp
 		scene/world_map_render.hpp
 )
 target_link_libraries(bof3_shell

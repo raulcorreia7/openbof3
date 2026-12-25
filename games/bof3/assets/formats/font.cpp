@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 namespace {
 
@@ -77,4 +77,4 @@ std::vector<std::byte> EncodeFont(const FontSheet& sheet) {
     return EncodeTexture({FontSheet::kUpload, std::move(grid)});
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

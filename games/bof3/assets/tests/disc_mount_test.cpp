@@ -1,9 +1,8 @@
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/import/retail_adapter.hpp>
+#include <bof3/assets/import/streams.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/utf8.hpp>
-
-#include <bof3/assets/import/streams.hpp>
 
 #include <algorithm>
 #include <array>
@@ -25,10 +24,10 @@
 namespace {
 namespace fs = std::filesystem;
 using namespace bof3;
-using bof3::importer::DiscCueReader;
-using bof3::importer::DiscSource;
-using bof3::importer::MakeDiscMount;
-using bof3::importer::Sectors;
+using bof3::assets::import::DiscCueReader;
+using bof3::assets::import::DiscSource;
+using bof3::assets::import::MakeDiscMount;
+using bof3::assets::import::Sectors;
 using io::VfsError;
 
 void WriteFile(const fs::path& path, std::string_view bytes) {

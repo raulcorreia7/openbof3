@@ -1,5 +1,5 @@
-#include <bof3/systems/field/shop_controller.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
+#include <bof3/systems/field/shop_controller.hpp>
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 #include <format>
 #include <string>
 
-namespace bof3::minigames {
+namespace bof3::field {
 namespace {
 
 constexpr u32 kInitialRoomSlots = 12u;
@@ -303,7 +303,7 @@ bool FairyVillageController::BuildRoom(u32 room_index, VillageRoomKind kind) {
     return true;
 }
 
-void FairyVillageController::ResolveExpedition(VillageExpedition& exp, systems::Inventory* inventory) {
+void FairyVillageController::ResolveExpedition(VillageExpedition& exp, party::Inventory* inventory) {
     exp.completed = true;
     const auto* fairy = FindFairy(exp.fairy_id);
     const u32 stat_bonus = fairy != nullptr ? (static_cast<u32>(fairy->strength) + fairy->intelligence) * kExpStatWeight
@@ -323,13 +323,13 @@ void FairyVillageController::ResolveExpedition(VillageExpedition& exp, systems::
             exp.reward = {1u + static_cast<u32>(exp.tier), 0u};
         }
         if (inventory != nullptr && exp.reward.item_id > 0u) {
-            (void)systems::AddStack(*inventory,
-                                    menu::ShopController::ItemStackId(exp.reward.category, exp.reward.item_id), 1);
+            (void)party::AddStack(*inventory,
+                                  menu::ShopController::ItemStackId(exp.reward.category, exp.reward.item_id), 1);
         }
     }
 }
 
-void FairyVillageController::StepTicks(u32 ticks, systems::Inventory* inventory) {
+void FairyVillageController::StepTicks(u32 ticks, party::Inventory* inventory) {
     for (u32 t = 0u; t < ticks; ++t) {
         for (auto& f : m_roster) {
             StepFairyJobTick(f, m_food_stock, m_uncleared_lots, m_build_progress, m_culture);
@@ -387,14 +387,14 @@ bool FairyVillageController::SubmitCopyOrder(u32 room_index, u32 item_id, u32 it
     return true;
 }
 
-Opt<VillageCopyOrder> FairyVillageController::CollectCopyOrder(u32 room_index, systems::Inventory* inventory) {
+Opt<VillageCopyOrder> FairyVillageController::CollectCopyOrder(u32 room_index, party::Inventory* inventory) {
     for (auto it = m_copy_orders.begin(); it != m_copy_orders.end(); ++it) {
         if (it->room_index == room_index && it->ready) {
             const VillageCopyOrder order = *it;
             m_copy_orders.erase(it);
             if (inventory != nullptr) {
-                (void)systems::AddStack(*inventory, menu::ShopController::ItemStackId(0u, order.item_id),
-                                        static_cast<i64>(order.copies));
+                (void)party::AddStack(*inventory, menu::ShopController::ItemStackId(0u, order.item_id),
+                                      static_cast<i64>(order.copies));
             }
             return order;
         }
@@ -416,7 +416,7 @@ bool FairyVillageController::LaunchExpedition(u32 fairy_id, ExpeditionTier tier,
 }
 
 CasinoNumbersOutcome FairyVillageController::PlayNumbersGame(u32 room_index, u32 guess, u32 difficulty,
-                                                             systems::Inventory* inventory, Opt<u32> target_override) {
+                                                             party::Inventory* inventory, Opt<u32> target_override) {
     const auto* room = FindRoom(room_index);
     if (room == nullptr || !room->built || room->kind != VillageRoomKind::Casino) return {};
     const u32 target = target_override.value_or(m_rng.Range(0u, kNumbersMaxTarget));
@@ -426,7 +426,7 @@ CasinoNumbersOutcome FairyVillageController::PlayNumbersGame(u32 room_index, u32
         const usize idx = std::min<usize>(difficulty * kNumbersDifficultyStride, m_numbers_prizes.size() - 1u);
         prize = m_numbers_prizes[idx];
         if (inventory != nullptr && prize.item_id > 0u) {
-            (void)systems::AddStack(*inventory, menu::ShopController::ItemStackId(prize.category, prize.item_id), 1);
+            (void)party::AddStack(*inventory, menu::ShopController::ItemStackId(prize.category, prize.item_id), 1);
         }
     }
     return {.won = won, .guess = guess, .target = target, .prize = prize};
@@ -479,15 +479,15 @@ Str FairyVillageController::ConsultScholar(u32 room_index) const {
     return std::format("Culture {} / Population {} / Battles {}", m_culture, m_roster.size(), m_total_battles);
 }
 
-Opt<VillageReward> FairyVillageController::ClaimFortuneGift(u32 room_index, systems::Inventory* inventory) {
+Opt<VillageReward> FairyVillageController::ClaimFortuneGift(u32 room_index, party::Inventory* inventory) {
     const auto* room = FindRoom(room_index);
     if (room == nullptr || !room->built || room->kind != VillageRoomKind::FortuneGift) return std::nullopt;
     for (auto& g : m_gifts) {
         if (!g.claimed && m_total_battles >= g.threshold_battles) {
             g.claimed = true;
             if (inventory != nullptr && g.reward.item_id > 0u) {
-                (void)systems::AddStack(*inventory,
-                                        menu::ShopController::ItemStackId(g.reward.category, g.reward.item_id), 1);
+                (void)party::AddStack(*inventory,
+                                      menu::ShopController::ItemStackId(g.reward.category, g.reward.item_id), 1);
             }
             return g.reward;
         }
@@ -495,7 +495,7 @@ Opt<VillageReward> FairyVillageController::ClaimFortuneGift(u32 room_index, syst
     return std::nullopt;
 }
 
-FairyVillageRenderStats FairyVillageController::Render(overlays::PsxPrimEmitter& emitter, u64 atlas_texture_id) const {
+FairyVillageRenderStats FairyVillageController::Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id) const {
     FairyVillageRenderStats stats{};
     emitter.BeginFrame();
 
@@ -507,7 +507,7 @@ FairyVillageRenderStats FairyVillageController::Render(overlays::PsxPrimEmitter&
         const u8 r = room.built ? kBuiltR : kEmptyR;
         const u8 g = room.built ? kBuiltG : kEmptyG;
         const u8 b = room.built ? kBuiltB : kEmptyB;
-        const std::array<overlays::PsxVertex, 4> quad{{
+        const std::array<story::PsxVertex, 4> quad{{
             {.position = {x, 0.0f, z}, .uv = {0.0f, 0.0f}, .r = r, .g = g, .b = b},
             {.position = {x + kRoomQuadSize, 0.0f, z}, .uv = {1.0f, 0.0f}, .r = r, .g = g, .b = b},
             {.position = {x, 0.0f, z + kRoomQuadSize}, .uv = {0.0f, 1.0f}, .r = r, .g = g, .b = b},
@@ -533,4 +533,4 @@ FairyVillageRenderStats FairyVillageController::Render(overlays::PsxPrimEmitter&
     return stats;
 }
 
-} // namespace bof3::minigames
+} // namespace bof3::field

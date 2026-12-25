@@ -10,7 +10,7 @@
 #include <limits>
 #include <utility>
 
-namespace bof3::importer::disc_src {
+namespace bof3::assets::import::disc_src {
 namespace {
 
 using core::PathToUtf8;
@@ -168,4 +168,4 @@ Expected<Index, Str> IndexFiles(const disc::Location& location) {
     return index;
 }
 
-} // namespace bof3::importer::disc_src
+} // namespace bof3::assets::import::disc_src

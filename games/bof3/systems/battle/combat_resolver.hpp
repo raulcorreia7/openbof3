@@ -4,35 +4,30 @@
 // physical/magic (with target magic defense)/status/offensive-vs-heal item/Examine/Escape,
 // DivideExperienceAmongSurvivors, and Zenny + item drop deposition into Inventory.
 
+#include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/battle/battle_contracts.hpp>
-#include <bof3/systems/battle/battle_damage.hpp>
-#include <bof3/systems/battle/battle_rewards.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/core/components.hpp>
-#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/rpg_formulas.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/stats.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <bof3/assets/schema/content.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 
-#include <array>
 #include <entt/entity/registry.hpp>
 #include <utility>
 #include <vector>
 
 namespace bof3::battle {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
 using ::core::i64;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 inline constexpr u32 kItemFlagOffensive = 1u << 0;
 inline constexpr u32 kItemFlagHealAp = 1u << 1;
 inline constexpr u32 kItemFlagRevive = 1u << 2;
@@ -137,7 +132,7 @@ public:
     [[nodiscard]] static ItemEffectKind ClassifyBattleItem(const Item& item) noexcept;
     [[nodiscard]] static i64 DivideExperienceAmongSurvivors(i64 total_xp, usize survivor_count) noexcept;
 
-    [[nodiscard]] i64 RollPhysicalDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
+    [[nodiscard]] i64 RollPhysicalDamage(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                          u32 party_defense, u16 target_status, bool charging, bool guarding,
                                          FormationId formation, bool target_is_ally, const CombatFlags& atk_flags,
                                          const CombatFlags& def_flags, const CombatOptions& opts,
@@ -166,7 +161,7 @@ public:
 
     static ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
                                      const CommandChoice& choice, FormationId formation, const CombatOptions& opts,
-                                     sim::DeterministicRng& rng, systems::Inventory* inventory = nullptr,
+                                     sim::DeterministicRng& rng, party::Inventory* inventory = nullptr,
                                      sim::EventBus* bus = nullptr);
 
     [[nodiscard]] static EscapeOutcome AttemptEscape(const entt::registry& reg, Span<const entt::entity> allies,
@@ -181,13 +176,13 @@ public:
                                 const CommandChoice& choice, Span<const entt::entity> allies,
                                 Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
                                 bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                systems::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr) const;
+                                party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr) const;
 
     // Divides EXP among surviving non-excluded party members (ceiling split),
     // deposits Zenny into inventory->currency, and deposits all rolled item drops into inventory.
     RewardSummary AwardVictory(entt::registry& reg, Span<const Enemy> defeated_enemies,
                                Span<const entt::entity> party_entities, const CombatOptions& opts,
-                               sim::DeterministicRng& rng, systems::Inventory* inventory = nullptr,
+                               sim::DeterministicRng& rng, party::Inventory* inventory = nullptr,
                                sim::EventBus* bus = nullptr) const;
 
     [[nodiscard]] static i64 ApplyPoisonTick(entt::registry& reg, entt::entity actor,

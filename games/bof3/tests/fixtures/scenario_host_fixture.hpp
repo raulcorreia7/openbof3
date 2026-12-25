@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/runtime.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/runtime.hpp>
 
 #include <vector>
 
@@ -9,14 +9,14 @@ namespace bof3::test_fixtures {
 
 // Shared fake host for domain scenario unit tests across Acts 1 through 3.
 struct ScenarioHostFixture {
-    domain::scenario::Cursor cursor{};
-    domain::scenario::ScriptVars vars{};
+    story::Cursor cursor{};
+    story::ScriptVars vars{};
     u16 flags{};
     u8 request{};
     u8 busy{};
     u8 draw_flags{};
     u8 party_sz{3u};
-    u8 lead_id{domain::scenario::kCharRyuYoung};
+    u8 lead_id{story::kCharRyuYoung};
     u8 emi_idx{1u};
     u8 bgm{};
     u16 msg_flags{};
@@ -41,7 +41,7 @@ struct ScenarioHostFixture {
 
     static ScenarioHostFixture* Self(void* u) noexcept { return static_cast<ScenarioHostFixture*>(u); }
 
-    [[nodiscard]] domain::scenario::Host AsHost() noexcept {
+    [[nodiscard]] story::Host AsHost() noexcept {
         return {
             .user = this,
             .cursor = &cursor,
@@ -73,7 +73,7 @@ struct ScenarioHostFixture {
             .xa_idle = [](void* u) -> u8 { return Self(u)->xa_done; },
             .rebuild_party = [](void*) {},
             .find_free_spawned = [](void* u) -> u8 { return Self(u)->free_slot; },
-            .spawn_camera_actor = [](void* u, u8, const domain::scenario::SpawnCameraSpec&) { Self(u)->spawns++; },
+            .spawn_camera_actor = [](void* u, u8, const story::SpawnCameraSpec&) { Self(u)->spawns++; },
             .set_area_draw_flags = [](void* u, u8 f) { Self(u)->draw_flags = f; },
             .window_busy = [](void* u) -> u8 { return Self(u)->busy; },
             .game_request = [](void* u) -> u8 { return Self(u)->request; },

@@ -9,13 +9,13 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::importer::field_bake {
+namespace bof3::assets::import::field_bake {
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 struct PaletteCycleRule {
-    u16 gate = detail::kGateAlwaysPrimary;
+    u16 gate = internal::kGateAlwaysPrimary;
     u32 period = 0u;
     u32 dst_row = 0u;
     u32 dst_sub = 0u;
@@ -38,12 +38,12 @@ void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
         animation.gate_kind = (gate & 1u) != 0u ? bof3::TileAnimGate::Always : bof3::TileAnimGate::Disabled;
         return;
     }
-    if (cls < detail::kGateDisabledMin) {
+    if (cls < internal::kGateDisabledMin) {
         animation.gate_kind = bof3::TileAnimGate::LocalFlag;
-        animation.gate_bank = ((gate >> detail::kGateBankShift) & detail::kGateBankMask) +
-                              ((gate & (detail::kPaletteRowColors - 1u)) >> detail::kGateLowBankShift);
-        animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & detail::kGateFlagMask);
-        animation.gate_negated = (gate & detail::kGateNegatedBit) != 0u;
+        animation.gate_bank = ((gate >> internal::kGateBankShift) & internal::kGateBankMask) +
+                              ((gate & (internal::kPaletteRowColors - 1u)) >> internal::kGateLowBankShift);
+        animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & internal::kGateFlagMask);
+        animation.gate_negated = (gate & internal::kGateNegatedBit) != 0u;
         return;
     }
     animation.gate_bank = 0u;
@@ -80,7 +80,7 @@ void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
 }
 
 bool IsUnconditionalGate(u16 gate) noexcept {
-    return gate == detail::kGateAlwaysPrimary || gate == detail::kGateAlwaysAlt;
+    return gate == internal::kGateAlwaysPrimary || gate == internal::kGateAlwaysAlt;
 }
 
 void PushAtlasSlot(std::vector<AtlasSlot>& slots, AtlasSlot slot) {
@@ -95,14 +95,14 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
                            const MapCommand& command, std::vector<AtlasSlot>& slots, bof3::FieldMap& area) {
     const auto& words = command.operands;
     const u32 period = (command.head & 255u) + 1u;
-    if (words.size() < detail::kMinVramCopyWords || words.size() % 2u == 0u ||
-        (words[words.size() - 2u] >> detail::kCutoffShiftBits) + 1u != period) {
+    if (words.size() < internal::kMinVramCopyWords || words.size() % 2u == 0u ||
+        (words[words.size() - 2u] >> internal::kCutoffShiftBits) + 1u != period) {
         throw std::runtime_error("invalid field animation sequence");
     }
     const auto gate = static_cast<u16>(words[0]);
     std::vector<TextureCopy> copies;
     for (usize i = 1u; i < words.size(); i += 2u) {
-        if (i > 1u && (words[i] >> detail::kCutoffShiftBits) <= (words[i - 2u] >> detail::kCutoffShiftBits)) {
+        if (i > 1u && (words[i] >> internal::kCutoffShiftBits) <= (words[i - 2u] >> internal::kCutoffShiftBits)) {
             throw std::runtime_error("unordered field animation cutoffs");
         }
         copies.push_back(MakeTextureCopy(texture.image, words[i], words[i + 1u]));
@@ -117,8 +117,8 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
         for (usize i = 0u; i < copies.size(); ++i) {
             const auto& copy = copies[i];
             const u64 key = (u64{desc} << 32u) | (copy.source_y * texture.image.width + copy.source_x);
-            const u32 cutoff = words[1u + 2u * i] >> detail::kCutoffShiftBits;
-            if (i == 0u && gate == detail::kGateAlwaysPrimary) {
+            const u32 cutoff = words[1u + 2u * i] >> internal::kCutoffShiftBits;
+            if (i == 0u && gate == internal::kGateAlwaysPrimary) {
                 slots[slot].copy = copy;
                 sources.try_emplace(key, slot);
                 animation.frames.emplace_back(cutoff, slot);
@@ -137,7 +137,7 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
 void DecodeVramCopyAnimations(const MapLayout& map, const FieldTexture& texture, const std::vector<u32>& descriptors,
                               std::vector<AtlasSlot>& slots, bof3::FieldMap& area) {
     for (const auto& command : map.lists[1]) {
-        if (command.opcode == detail::kOpcodeVramCopy) {
+        if (command.opcode == internal::kOpcodeVramCopy) {
             AppendVramCopyCommand(map, texture, descriptors, command, slots, area);
         }
     }
@@ -159,11 +159,11 @@ Opt<PaletteCycleRule> ParsePaletteRule(const MapCommand& command, u32 pal_rows) 
         const u32 ss = (w >> 12u) & 15u;
         const u32 raw_dr = (w >> 4u) & 255u;
         const u32 ds = w & 15u;
-        if (cutoff == 0u || cutoff > period || raw_sr < detail::kVramPaletteRowBase ||
-            raw_dr < detail::kVramPaletteRowBase)
+        if (cutoff == 0u || cutoff > period || raw_sr < internal::kVramPaletteRowBase ||
+            raw_dr < internal::kVramPaletteRowBase)
             return std::nullopt;
-        const u32 sr = raw_sr - detail::kVramPaletteRowBase;
-        const u32 dr = raw_dr - detail::kVramPaletteRowBase;
+        const u32 sr = raw_sr - internal::kVramPaletteRowBase;
+        const u32 dr = raw_dr - internal::kVramPaletteRowBase;
         if (sr >= pal_rows || dr >= pal_rows) return std::nullopt;
         if (!frames.empty() && cutoff - 1u <= frames.back().first) return std::nullopt;
         frames.emplace_back(cutoff - 1u, PaletteCopy{dr, ds, sr, ss});
@@ -176,7 +176,7 @@ Opt<PaletteCycleRule> ParsePaletteRule(const MapCommand& command, u32 pal_rows) 
 std::vector<PaletteCycleRule> ParsePaletteCycleRules(const MapLayout& map, u32 pal_rows) {
     std::vector<PaletteCycleRule> pal_rules;
     for (const auto& command : map.lists[1]) {
-        if (command.opcode != detail::kOpcodePaletteCycle) continue;
+        if (command.opcode != internal::kOpcodePaletteCycle) continue;
         if (auto rule = ParsePaletteRule(command, pal_rows)) {
             pal_rules.push_back(std::move(*rule));
         }
@@ -185,10 +185,10 @@ std::vector<PaletteCycleRule> ParsePaletteCycleRules(const MapLayout& map, u32 p
 }
 
 u64 ClutStripHash(const FieldTexture& texture, u32 row, u32 sub) noexcept {
-    const usize base = usize{row} * detail::kPaletteRowColors + usize{sub} * detail::kPaletteStripColors;
-    if (base + detail::kPaletteStripColors > texture.palette.size()) return 0u;
+    const usize base = usize{row} * internal::kPaletteRowColors + usize{sub} * internal::kPaletteStripColors;
+    if (base + internal::kPaletteStripColors > texture.palette.size()) return 0u;
     return core::Fnv1a64(ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base),
-                                  detail::kPaletteStripColors * sizeof(u16)});
+                                  internal::kPaletteStripColors * sizeof(u16)});
 }
 
 PaletteCopy EvalPaletteRule(const PaletteCycleRule& rule, u32 phase) noexcept {
@@ -215,7 +215,7 @@ u64 HashSlotCopies(const FieldTexture& texture, u32 desc, const TextureCopy& cop
     key = core::Fnv1a64MixU64(key, u64{copy.source_y} * texture.image.width + copy.source_x);
     key = core::Fnv1a64MixU64(key, copies.size());
     for (const auto& pc : copies) {
-        key = core::Fnv1a64MixU64(key, (u64{pc.dst_row} << detail::kRowHashShiftBits) | pc.dst_sub);
+        key = core::Fnv1a64MixU64(key, (u64{pc.dst_row} << internal::kRowHashShiftBits) | pc.dst_sub);
         key = core::Fnv1a64MixU64(key, ClutStripHash(texture, pc.src_row, pc.src_sub));
     }
     return key;
@@ -226,7 +226,7 @@ u32 ComputeCombinedPeriod(Span<const PaletteCycleRule> rules, Span<const usize> 
     for (const usize r : matched) {
         if (rules[r].gate != gate) continue;
         const u64 next = std::lcm<u64>(combined_period, rules[r].period);
-        combined_period = static_cast<u32>(std::min<u64>(next, detail::kMaxCombinedPeriod));
+        combined_period = static_cast<u32>(std::min<u64>(next, internal::kMaxCombinedPeriod));
     }
     return combined_period;
 }
@@ -328,4 +328,4 @@ std::vector<AtlasSlot> BuildAnimatedSlots(const MapLayout& map, const FieldTextu
     return slots;
 }
 
-} // namespace bof3::importer::field_bake
+} // namespace bof3::assets::import::field_bake

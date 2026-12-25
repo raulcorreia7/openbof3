@@ -14,7 +14,7 @@
 #include <mutex>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 namespace fs = std::filesystem;
@@ -249,4 +249,4 @@ void DiscSource::ClearCache() const {
     m_state->file_lru.clear();
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

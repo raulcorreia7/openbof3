@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:scena.childhood] Source: SCENA02..SCENA07 (emi/scenario/scena02..07/00 :: RegisterChildhoodScenarioPrograms)
 #include <bof3/story/data/scenario_program.hpp>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
 inline constexpr u32 kScenarioIdMcNeilManor = 2u;
 inline constexpr u32 kScenarioIdWyndia = 3u;
@@ -63,4 +64,4 @@ void RegisterChildhoodScenarios(ProgramRegistry<ScenarioProgram>& registry);
 [[nodiscard]] ScenarioProgram MakeScena06Program() noexcept;
 [[nodiscard]] ScenarioProgram MakeScena07Program() noexcept;
 
-} // namespace bof3::overlays
+} // namespace bof3::story

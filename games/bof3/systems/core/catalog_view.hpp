@@ -10,16 +10,16 @@
 
 namespace bof3::core {
 
-using ::core::u32;
+using ::core::f64;
 using ::core::i32;
 using ::core::i64;
-using ::core::f64;
 using ::core::Span;
 using ::core::StrView;
+using ::core::u32;
 class CatalogView {
 public:
     CatalogView() noexcept = default;
-    explicit CatalogView(const GameContent& content) noexcept : m_content(&content), m_catalog(&content.catalog) {}
+    explicit CatalogView(const GameContent& content) noexcept : m_content(&content), m_catalog(content.CatalogPtr()) {}
     explicit CatalogView(const sim::PrototypeDb& catalog) noexcept : m_catalog(&catalog) {}
 
     [[nodiscard]] bool HasContent() const noexcept { return m_content != nullptr; }

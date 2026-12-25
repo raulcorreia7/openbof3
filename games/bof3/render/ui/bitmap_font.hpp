@@ -9,12 +9,12 @@
 
 namespace bof3::ui {
 
-using ::core::u8;
-using ::core::u32;
 using ::core::f32;
+using ::core::Opt;
 using ::core::Span;
 using ::core::StrView;
-using ::core::Opt;
+using ::core::u32;
+using ::core::u8;
 using ::core::Vec4;
 
 inline constexpr u32 kFontAtlasColumns = 31u;

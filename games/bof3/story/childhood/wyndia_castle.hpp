@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:wyndia.castle] Source: SCENA03 (emi/scenario/scena03/00 :: Scene_CheckWyndiaStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::wyndia_castle {
+namespace bof3::story::wyndia_castle {
 
 inline constexpr u8 kSubCastleWarpBalcony = 3u;
 inline constexpr u8 kSubCastleWaitTimer = 4u;
@@ -84,4 +85,4 @@ inline void StepWyndiaCastle(Host& h, const CastleOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::wyndia_castle
+} // namespace bof3::story::wyndia_castle

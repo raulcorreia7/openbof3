@@ -1,8 +1,9 @@
+// [bof3:area.childhood] Source: AREA030..AREA104 (emi/area/area030..104/00 :: Area_ChildhoodPrograms)
 #include <bof3/story/childhood/area_childhood.hpp>
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u32 Flag(AreaFeatureFlags f) noexcept {
@@ -251,4 +252,4 @@ void RegisterChildhoodAreas(ProgramRegistry<AreaProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

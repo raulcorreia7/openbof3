@@ -1,5 +1,5 @@
-#include <bof3/assets/import/virtual_emi.hpp>
 #include <bof3/assets/formats/emi.hpp>
+#include <bof3/assets/import/virtual_emi.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/io/vfs.hpp>
 
@@ -19,9 +19,9 @@
 
 namespace {
 
-using namespace bof3::importer;
-using bof3::retail::EmiArchive;
-using bof3::retail::EmiEntry;
+using namespace bof3::assets::import;
+using bof3::assets::formats::EmiArchive;
+using bof3::assets::formats::EmiEntry;
 using io::ByteSource;
 using io::DirEntry;
 using io::EntryInfo;
@@ -50,10 +50,10 @@ EmiArchive MakeArchive() {
     archive.version = 0x76543210;
     archive.magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
                      std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
-    archive.header_padding.assign(bof3::retail::kEmiSectorSize - bof3::retail::kEmiHeaderSize -
-                                      3 * bof3::retail::kEmiTocEntrySize,
+    archive.header_padding.assign(bof3::assets::formats::kEmiSectorSize - bof3::assets::formats::kEmiHeaderSize -
+                                      3 * bof3::assets::formats::kEmiTocEntrySize,
                                   std::byte{0xd7});
-    archive.trailing_padding.assign(bof3::retail::kEmiSectorSize, std::byte{0xa5});
+    archive.trailing_padding.assign(bof3::assets::formats::kEmiSectorSize, std::byte{0xa5});
 
     EmiEntry table;
     table.ram_ptr = 0x80100100;
@@ -61,7 +61,7 @@ EmiArchive MakeArchive() {
     table.file_type = 2;
     table.table_unknown = 0xa100;
     table.payload = ToBytes("table");
-    table.padding.assign(bof3::retail::kEmiSectorSize - table.payload.size(), std::byte{0x31});
+    table.padding.assign(bof3::assets::formats::kEmiSectorSize - table.payload.size(), std::byte{0x31});
 
     EmiEntry code;
     code.ram_ptr = 0x80100200;
@@ -70,7 +70,7 @@ EmiArchive MakeArchive() {
     code.table_unknown = 0xa101;
     code.payload = {std::byte{0x27}, std::byte{0xbd}, std::byte{0xff}, std::byte{0xe8},
                     std::byte{0xaf}, std::byte{0xbf}, std::byte{0x00}, std::byte{0x1c}};
-    code.padding.assign(bof3::retail::kEmiSectorSize - code.payload.size(), std::byte{0x32});
+    code.padding.assign(bof3::assets::formats::kEmiSectorSize - code.payload.size(), std::byte{0x32});
 
     EmiEntry data;
     data.ram_ptr = 0x80100300;
@@ -78,10 +78,10 @@ EmiArchive MakeArchive() {
     data.file_type = 0;
     data.table_unknown = 0xa102;
     data.payload = ToBytes("data");
-    data.padding.assign(bof3::retail::kEmiSectorSize - data.payload.size(), std::byte{0x33});
+    data.padding.assign(bof3::assets::formats::kEmiSectorSize - data.payload.size(), std::byte{0x33});
 
     archive.entries = {std::move(table), std::move(code), std::move(data)};
-    return bof3::retail::ParseEmi(bof3::retail::EncodeEmi(archive));
+    return bof3::assets::formats::ParseEmi(bof3::assets::formats::EncodeEmi(archive));
 }
 
 std::shared_ptr<const Mount> MemoryMount(std::vector<NamedBytes> files) {
@@ -251,7 +251,7 @@ TEST_CASE("virtual_emi: missing overlay directory leaves archive unchanged") {
 TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot") {
     const auto original = MakeArchive();
     auto archive = MakeArchive();
-    const auto original_bytes = bof3::retail::EncodeEmi(original);
+    const auto original_bytes = bof3::assets::formats::EncodeEmi(original);
 
     const auto files = MakeVfs({{"EMI/BIN/AREA001.EMI/0.BIN", ToBytes("new!!")}});
     const auto result = ResolveVirtualEmi(archive, files, "BIN\\Area001.emi", ClassifyByType());
@@ -273,12 +273,12 @@ TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot"
     CHECK(result->version == original.version);
     CHECK(result->magic == original.magic);
 
-    const auto result_bytes = bof3::retail::EncodeEmi(*result);
+    const auto result_bytes = bof3::assets::formats::EncodeEmi(*result);
     const auto payload_at = static_cast<usize>(original.entries[0].offset);
     for (usize i = 0; i < original_bytes.size(); ++i) {
         const bool is_target_payload = i >= payload_at && i < payload_at + expected_payload.size();
         const bool is_target_first_word =
-            i >= bof3::retail::kEmiHeaderSize + 8 && i < bof3::retail::kEmiHeaderSize + 12;
+            i >= bof3::assets::formats::kEmiHeaderSize + 8 && i < bof3::assets::formats::kEmiHeaderSize + 12;
         if (!is_target_payload && !is_target_first_word) {
             REQUIRE(result_bytes[i] == original_bytes[i]);
         }
@@ -291,7 +291,7 @@ TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot"
 TEST_CASE("virtual_emi: resized overlay leaves original code and unknown fields untouched") {
     const auto original = MakeArchive();
     auto archive = MakeArchive();
-    std::vector<std::byte> wide(bof3::retail::kEmiSectorSize + 2, std::byte{0x44});
+    std::vector<std::byte> wide(bof3::assets::formats::kEmiSectorSize + 2, std::byte{0x44});
     const auto files =
         MakeVfs({{"emi/bin/area001.emi/0.bin", wide}, {"emi/bin/area001.emi/2.bin", ToBytes("resized-data")}});
     const auto result = ResolveVirtualEmi(archive, files, kArchivePath, ClassifyByType());
@@ -316,9 +316,9 @@ TEST_CASE("virtual_emi: resized overlay leaves original code and unknown fields 
     CHECK(result->header_padding == original.header_padding);
     CHECK(result->trailing_padding == original.trailing_padding);
 
-    const auto reparsed = bof3::retail::ParseEmi(bof3::retail::EncodeEmi(*result));
+    const auto reparsed = bof3::assets::formats::ParseEmi(bof3::assets::formats::EncodeEmi(*result));
     CHECK(reparsed.entries[0].payload == wide);
-    CHECK(reparsed.entries[1].offset == 3 * bof3::retail::kEmiSectorSize);
+    CHECK(reparsed.entries[1].offset == 3 * bof3::assets::formats::kEmiSectorSize);
     CHECK(reparsed.entries[1].payload == original.entries[1].payload);
     CHECK(reparsed.entries[1].first_word == original.entries[1].first_word);
     CHECK(reparsed.entries[1].file_type == original.entries[1].file_type);
@@ -334,7 +334,7 @@ TEST_CASE("virtual_emi: overlay for opaque code slot is refused atomically") {
         MakeVfs({{"emi/bin/area001.emi/0.bin", ToBytes("valid")}, {"emi/bin/area001.emi/1.bin", ToBytes("code!")}});
     const auto result = ResolveVirtualEmi(archive, files, kArchivePath, ClassifyByType());
     CheckError(result, VirtualEmiErrorCode::NotReplaceable);
-    CHECK(bof3::retail::EncodeEmi(archive) == bof3::retail::EncodeEmi(original));
+    CHECK(bof3::assets::formats::EncodeEmi(archive) == bof3::assets::formats::EncodeEmi(original));
     CheckArchiveEqual(archive, original);
 }
 

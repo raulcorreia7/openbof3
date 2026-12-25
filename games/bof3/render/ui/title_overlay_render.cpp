@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace bof3::overlays::title {
+namespace bof3::ui::title {
 namespace {
 
 [[nodiscard]] u32 BindArt(sim::RenderFrameOutput& frame, const sim::RenderImage& img) {
@@ -234,4 +234,4 @@ void TitleOverlay::Render(sim::RenderFrameOutput& frame, ui::ChromeDrawBuffer& c
     }
 }
 
-} // namespace bof3::overlays::title
+} // namespace bof3::ui::title

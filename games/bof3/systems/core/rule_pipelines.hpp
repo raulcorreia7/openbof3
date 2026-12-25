@@ -12,7 +12,7 @@
 #include <array>
 #include <entt/entity/entity.hpp>
 
-namespace bof3::modding {
+namespace bof3::core {
 
 using ::core::f64;
 using ::core::FrameArena;
@@ -100,4 +100,4 @@ void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 [[nodiscard]] RuleEvalResult EvaluateLuauRule(const sim::RulePipelineRegistry* registry, StrID pipeline, f64 base_value,
                                               StrView tag = {}, Span<const std::pair<StrView, f64>> params = {});
 
-} // namespace bof3::modding
+} // namespace bof3::core

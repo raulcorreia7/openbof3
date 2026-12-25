@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace bof3::shell {
+namespace bof3::scene {
 namespace {
 
 constexpr f32 kFixedScale = 65536.0f;
@@ -35,11 +35,11 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
         pm.character_id = id->character_id;
         pm.age_stage = id->age_stage;
     }
-    if (const auto* v = reg.try_get<systems::Vitals>(e)) {
+    if (const auto* v = reg.try_get<party::Vitals>(e)) {
         pm.hp = v->hp;
         pm.ap = v->ap;
     }
-    if (const auto* r = reg.try_get<systems::ResolvedAttributes>(e)) {
+    if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
         pm.level = static_cast<u32>(std::max<i64>(1, r->level));
         pm.max_hp = r->max_hp;
         pm.max_ap = r->max_ap;
@@ -69,12 +69,12 @@ void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle,
             se.enemy_id = static_cast<u16>(battle.enemy_defs[i].id);
             se.name = battle.enemy_defs[i].name;
         }
-        if (const auto* v = reg.try_get<systems::Vitals>(ee)) {
+        if (const auto* v = reg.try_get<party::Vitals>(ee)) {
             se.hp = v->hp;
             se.ap = v->ap;
             se.alive = v->Alive();
         }
-        if (const auto* r = reg.try_get<systems::ResolvedAttributes>(ee)) {
+        if (const auto* r = reg.try_get<party::ResolvedAttributes>(ee)) {
             se.max_hp = r->max_hp;
             se.max_ap = r->max_ap;
         }
@@ -82,7 +82,7 @@ void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle,
     }
 }
 
-void RestorePartyMember(entt::registry& reg, systems::PartyRoster& roster, const save::SnapshotPartyMember& pm,
+void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, const save::SnapshotPartyMember& pm,
                         usize slot) {
     const entt::entity e = reg.create();
     CharacterIdentity ident{};
@@ -94,8 +94,8 @@ void RestorePartyMember(entt::registry& reg, systems::PartyRoster& roster, const
     comb.is_ally = true;
     comb.slot = static_cast<u8>(slot);
     reg.emplace<Combatant>(e, comb);
-    reg.emplace<systems::Vitals>(e, systems::Vitals{.hp = pm.hp, .ap = pm.ap});
-    systems::ResolvedAttributes attrs{};
+    reg.emplace<party::Vitals>(e, party::Vitals{.hp = pm.hp, .ap = pm.ap});
+    party::ResolvedAttributes attrs{};
     attrs.max_hp = pm.max_hp;
     attrs.max_ap = pm.max_ap;
     attrs.power = pm.power;
@@ -104,11 +104,11 @@ void RestorePartyMember(entt::registry& reg, systems::PartyRoster& roster, const
     attrs.intelligence = pm.intelligence;
     attrs.level = static_cast<i64>(pm.level);
     attrs.accuracy = kDefaultAccuracyPct;
-    reg.emplace<systems::ResolvedAttributes>(e, attrs);
+    reg.emplace<party::ResolvedAttributes>(e, attrs);
     bof3::party::CharacterProgression prog{};
     prog.total_exp = static_cast<i64>(pm.exp);
     reg.emplace<bof3::party::CharacterProgression>(e, prog);
-    (void)systems::AddPartyMember(roster, e, pm.active);
+    (void)party::AddPartyMember(roster, e, pm.active);
     if (pm.is_leader) roster.leader = e;
 }
 
@@ -133,7 +133,7 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
         .sideband_seed = 0u,
         .rng_mode = static_cast<u8>(m_game_rand.Policy()),
     };
-    snap.flags.extended_flags.assign(m_flags.Words().begin(), m_flags.Words().end());
+    snap.flags.extended_flags = m_flags.Bits();
     snap.progression.chapter = m_chapter;
     snap.inventory.zenny = m_inventory.currency;
 
@@ -170,7 +170,10 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     };
     m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(snap.rng.rng_mode));
     m_game_rand.Reseed(snap.rng.retail_seed);
-    m_flags.LoadWords(snap.flags.extended_flags);
+    m_flags.ClearAll();
+    for (const usize bit : snap.flags.extended_flags) {
+        m_flags.Set(static_cast<u32>(bit));
+    }
     m_inventory.currency = snap.inventory.zenny;
 
     auto& reg = m_world.Registry();
@@ -196,7 +199,7 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
         if (auto* b = std::get_if<BattleScene>(&m_scene)) {
             b->scheduler.SetPhase(static_cast<battle::RoundPhase>(snap.battle.phase));
             for (usize i = 0u; i < b->enemies.size() && i < snap.battle.enemies.size(); ++i) {
-                if (auto* v = reg.try_get<systems::Vitals>(b->enemies[i])) {
+                if (auto* v = reg.try_get<party::Vitals>(b->enemies[i])) {
                     v->hp = snap.battle.enemies[i].hp;
                     v->ap = snap.battle.enemies[i].ap;
                 }
@@ -231,4 +234,4 @@ bool ShellHost::Deserialize(ByteSpan bytes) {
     return RestoreSnapshot(*parsed);
 }
 
-} // namespace bof3::shell
+} // namespace bof3::scene

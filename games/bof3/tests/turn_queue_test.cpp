@@ -1,5 +1,5 @@
-#include <bof3/systems/battle/turn_queue.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/turn_queue.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

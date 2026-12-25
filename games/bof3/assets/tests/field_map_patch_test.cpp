@@ -1,8 +1,7 @@
 #include <bof3/assets/formats/area.hpp>
+#include <bof3/assets/import/field_map_patch.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/scalars.hpp>
-
-#include <bof3/assets/import/field_map_patch.hpp>
 
 #include <array>
 #include <cstddef>
@@ -13,7 +12,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 using Bytes = std::vector<byte>;
 
@@ -187,11 +186,12 @@ bool Accepts(const Bytes& original, const Bytes& candidate) {
 
 TEST_CASE("Field map fixture round-trips through the sdk/content decoder") {
     const auto fixture = MakeFixture();
-    CHECK(bof3::retail::EncodeArea(bof3::retail::ParseArea(fixture.bytes)) == fixture.bytes);
+    CHECK(bof3::assets::formats::EncodeArea(bof3::assets::formats::ParseArea(fixture.bytes)) == fixture.bytes);
     MapFixtureInput input;
     input.heights = false;
     const auto without_heights = MakeFixture(input);
-    CHECK(bof3::retail::EncodeArea(bof3::retail::ParseArea(without_heights.bytes)) == without_heights.bytes);
+    CHECK(bof3::assets::formats::EncodeArea(bof3::assets::formats::ParseArea(without_heights.bytes)) ==
+          without_heights.bytes);
 }
 
 TEST_CASE("Field map accepts Studio overlay edits") {

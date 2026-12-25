@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <optional>
 
-namespace bof3::codecs::mdec {
+namespace bof3::assets::codecs::mdec {
 namespace {
 
 using core::byte;
@@ -388,4 +388,4 @@ std::expected<void, std::string_view> DecodeFrameRgb24(ByteSpan bitstream, u16 w
     return DecodeImpl<kRgbChannels>(bitstream, width, height, out_rgb);
 }
 
-} // namespace bof3::codecs::mdec
+} // namespace bof3::assets::codecs::mdec

@@ -2,25 +2,25 @@
 
 namespace bof3::core {
 
-bool FlagBank::Test(u32 bit) const noexcept {
-    const usize word = bit >> kWordShift;
-    if (word >= m_words.size()) return false;
-    return (m_words[word] & (u64{1} << (bit & kBitMask))) != 0u;
+bool Flags::Test(u32 bit) const noexcept {
+    return m_bits.Test(bit);
 }
 
-void FlagBank::Set(u32 bit) {
+void Flags::Set(u32 bit) {
+    if (bit >= m_bits.size()) m_bits.resize(static_cast<usize>(bit) + 1u, false);
+    m_bits.Set(bit, true);
     const usize word = bit >> kWordShift;
     if (word >= m_words.size()) m_words.resize(word + 1u, 0u);
     m_words[word] |= u64{1} << (bit & kBitMask);
 }
 
-void FlagBank::Clear(u32 bit) noexcept {
+void Flags::Clear(u32 bit) noexcept {
+    if (bit < m_bits.size()) m_bits.Reset(bit);
     const usize word = bit >> kWordShift;
-    if (word >= m_words.size()) return;
-    m_words[word] &= ~(u64{1} << (bit & kBitMask));
+    if (word < m_words.size()) m_words[word] &= ~(u64{1} << (bit & kBitMask));
 }
 
-void FlagBank::SetValue(u32 bit, bool on) {
+void Flags::SetValue(u32 bit, bool on) {
     if (on) {
         Set(bit);
     } else {
@@ -28,31 +28,42 @@ void FlagBank::SetValue(u32 bit, bool on) {
     }
 }
 
-void FlagBank::ClearAll() noexcept {
+void Flags::ClearAll() noexcept {
+    m_bits.clear();
     m_words.clear();
     m_vars.clear();
 }
 
-i32 FlagBank::Var(usize index) const noexcept {
+i32 Flags::Var(usize index) const noexcept {
     return index < m_vars.size() ? m_vars[index] : 0;
 }
 
-void FlagBank::SetVar(usize index, i32 value) {
+void Flags::SetVar(usize index, i32 value) {
     if (index >= m_vars.size()) m_vars.resize(index + 1u, 0);
     m_vars[index] = value;
 }
 
-i32 FlagBank::IncVar(usize index, i32 delta) {
+i32 Flags::IncVar(usize index, i32 delta) {
     if (index >= m_vars.size()) m_vars.resize(index + 1u, 0);
     m_vars[index] += delta;
     return m_vars[index];
 }
 
-void FlagBank::LoadWords(Span<const u64> words) {
+void Flags::LoadWords(Span<const u64> words) {
     m_words.assign(words.begin(), words.end());
+    m_bits.clear();
+    m_bits.resize(words.size() * 64u, false);
+    for (usize w = 0u; w < words.size(); ++w) {
+        u64 v = words[w];
+        while (v != 0u) {
+            const u32 tz = static_cast<u32>(std::countr_zero(v));
+            m_bits.Set(w * 64u + tz, true);
+            v &= v - 1u;
+        }
+    }
 }
 
-void FlagBank::LoadVars(Span<const i32> vars) {
+void Flags::LoadVars(Span<const i32> vars) {
     m_vars.assign(vars.begin(), vars.end());
 }
 

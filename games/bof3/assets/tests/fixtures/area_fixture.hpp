@@ -2,28 +2,27 @@
 
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
-#include <bof3/assets/schema/types.hpp>
-
 #include <bof3/assets/import/field_placement.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <cstddef>
 #include <initializer_list>
 #include <span>
 #include <vector>
 
-namespace bof3::importer::test_fixture {
+namespace bof3::assets::import::test_fixture {
 
-using ::core::u8;
+using ::bof3::assets::formats::EmiArchive;
+using ::bof3::assets::formats::EmiEntry;
+using ::bof3::assets::formats::EncodeEmi;
+using ::bof3::assets::formats::kEmiHeaderSize;
+using ::bof3::assets::formats::kEmiSectorSize;
+using ::bof3::assets::formats::kEmiTocEntrySize;
+using ::bof3::assets::formats::kUsaAddresses;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
-using ::bof3::retail::EmiArchive;
-using ::bof3::retail::EmiEntry;
-using ::bof3::retail::EncodeEmi;
-using ::bof3::retail::kEmiHeaderSize;
-using ::bof3::retail::kEmiSectorSize;
-using ::bof3::retail::kEmiTocEntrySize;
-using ::bof3::retail::kUsaAddresses;
 
 inline constexpr u32 kAreaIndex = 1;
 inline constexpr u32 kProgram = 0x801F2C00u;
@@ -214,4 +213,4 @@ inline void AttachFieldExits(AreaFixture& fixture) {
     fixture.archive = MakeFieldArchive(fixture);
 }
 
-} // namespace bof3::importer::test_fixture
+} // namespace bof3::assets::import::test_fixture

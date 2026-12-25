@@ -1,3 +1,4 @@
+// [bof3:spu-sequencer] Source: PS1 SEP live MIDI sequencer and XA ADPCM ring consumer.
 #include <bof3/render/audio/spu_synth.hpp>
 
 #include <algorithm>
@@ -5,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace bof3::media {
+namespace bof3::audio {
 namespace {
 
 constexpr u32 kPitchMax = 0x3FFFu;
@@ -52,6 +53,7 @@ constexpr u32 kByteShift16 = 16u;
 
 void SPUSynth::LoadSepTrack(ByteSpan score_bytes, u16 ticks_per_quarter, u32 us_per_quarter,
                             const SepProgramBank& bank) {
+    RtSpinLock lock{m_rt_lock};
     m_seq.score.resize(score_bytes.size());
     if (!score_bytes.empty()) std::memcpy(m_seq.score.data(), score_bytes.data(), score_bytes.size());
     m_seq.bank = bank;
@@ -70,6 +72,7 @@ void SPUSynth::LoadSepTrack(ByteSpan score_bytes, u16 ticks_per_quarter, u32 us_
 }
 
 void SPUSynth::StartSequencer(bool loop) noexcept {
+    RtSpinLock lock{m_rt_lock};
     if (m_seq.score.empty()) return;
     m_seq.cursor = 0u;
     m_seq.tick_accum = 0.0;
@@ -80,6 +83,7 @@ void SPUSynth::StartSequencer(bool loop) noexcept {
 }
 
 void SPUSynth::StopSequencer() noexcept {
+    RtSpinLock lock{m_rt_lock};
     m_seq.playing = false;
 }
 
@@ -111,7 +115,8 @@ void SPUSynth::ExecuteSeqMetaEvent() noexcept {
 void SPUSynth::TriggerSeqNoteOn(u8 ch, u8 note, u8 velocity) noexcept {
     const auto& prog = m_seq.bank.programs[m_seq.chan_program[ch] % kSepMaxPrograms];
     if (!prog.valid) return;
-    const u32 v_idx = static_cast<u32>(ch) % static_cast<u32>(kSpuVoiceCount);
+    const u32 voice_pool = static_cast<u32>(std::max<usize>(m_voices.size(), 1u));
+    const u32 v_idx = static_cast<u32>(ch) % voice_pool;
     const f64 semitones = static_cast<f64>(static_cast<i32>(note) - static_cast<i32>(prog.base_note));
     const f64 pitch_f = kBasePitchUnit * std::pow(2.0, semitones / kSemitonesPerOctave);
     const i32 vol_scale =
@@ -133,13 +138,9 @@ void SPUSynth::TriggerSeqNoteOn(u8 ch, u8 note, u8 velocity) noexcept {
     vp.vol_right = vr;
     vp.adsr1 = prog.adsr1;
     vp.adsr2 = prog.adsr2;
-    KeyOn(v_idx, vp);
+    KeyOnUnlocked(v_idx, vp);
     m_seq.voice_for_note[ch] = static_cast<i8>(v_idx);
-    if (m_seq.chan_reverb[ch] || prog.reverb) {
-        m_hw.eon_mask |= (1u << v_idx);
-    } else {
-        m_hw.eon_mask &= ~(1u << v_idx);
-    }
+    SetVoiceReverbUnlocked(v_idx, m_seq.chan_reverb[ch] || prog.reverb);
 }
 
 void SPUSynth::ExecuteSeqChannelMsg(u8 cmd, u8 ch, u8 d1, u8 d2) noexcept {
@@ -148,7 +149,7 @@ void SPUSynth::ExecuteSeqChannelMsg(u8 cmd, u8 ch, u8 d1, u8 d2) noexcept {
         if (d1 == kCcPan) m_seq.chan_pan[ch] = d2;
         if (d1 == kCcReverb) m_seq.chan_reverb[ch] = d2 > 0u;
     } else if (cmd == kMidiNoteOff || (cmd == kMidiNoteOn && d2 == 0u)) {
-        if (m_seq.voice_for_note[ch] >= 0) KeyOff(static_cast<u32>(m_seq.voice_for_note[ch]));
+        if (m_seq.voice_for_note[ch] >= 0) KeyOffUnlocked(static_cast<u32>(m_seq.voice_for_note[ch]));
     } else if (cmd == kMidiNoteOn) {
         TriggerSeqNoteOn(ch, d1, d2);
     }
@@ -222,7 +223,7 @@ void SPUSynth::ClearXaStream() noexcept {
     m_xa.pcm_count = 0u;
     m_xa.predictor = {};
     m_xa.resample_pos = 0.0;
-    m_xa.resample_step = static_cast<f64>(codecs::xa::kFullSampleRateHz) / static_cast<f64>(kSpuSampleRateHz);
+    m_xa.resample_step = static_cast<f64>(assets::codecs::xa::kFullSampleRateHz) / static_cast<f64>(kSpuSampleRateHz);
     m_xa.seeded = false;
 }
 
@@ -237,13 +238,13 @@ usize SPUSynth::QueuedXaSectors() const noexcept {
 
 void SPUSynth::DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept {
     const ByteSpan raw = std::as_bytes(std::span<const u8, kXaSectorBytes>{pkt.bytes});
-    const auto header = codecs::xa::ParseHeader(raw);
+    const auto header = assets::codecs::xa::ParseHeader(raw);
     if (!header || !header->IsAudio() || header->Is8Bit()) return;
 
     m_xa.resample_step = static_cast<f64>(header->SampleRateHz()) / static_cast<f64>(kSpuSampleRateHz);
 
-    std::array<i16, codecs::xa::kMaxSectorSamples> decoded{};
-    const auto count = codecs::xa::DecodeSector(raw, m_xa.predictor, decoded);
+    std::array<i16, assets::codecs::xa::kMaxSectorSamples> decoded{};
+    const auto count = assets::codecs::xa::DecodeSector(raw, m_xa.predictor, decoded);
     if (!count) return;
 
     if (header->IsStereo()) {
@@ -265,7 +266,7 @@ void SPUSynth::DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept {
 }
 
 void SPUSynth::PumpXaSectorsRt() noexcept {
-    constexpr usize kMinFreeForSector = codecs::xa::kMaxSectorSamples;
+    constexpr usize kMinFreeForSector = assets::codecs::xa::kMaxSectorSamples;
     XaSectorPacket pkt{};
     while (kXaPcmRingFrames - m_xa.pcm_count >= kMinFreeForSector && m_xa.sector_ring.Pop(pkt)) {
         DecodeXaSectorRt(pkt);
@@ -314,4 +315,4 @@ void SPUSynth::PullXaSampleRt(i32& out_l, i32& out_r) noexcept {
     m_xa.resample_pos += m_xa.resample_step;
 }
 
-} // namespace bof3::media
+} // namespace bof3::audio

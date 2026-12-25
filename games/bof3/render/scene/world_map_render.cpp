@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-namespace bof3::worldmap {
+namespace bof3::world {
 namespace {
 
 using namespace ::core;
@@ -50,7 +50,7 @@ constexpr u8 kQuestionB = 80u;
 } // namespace
 
 WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::AreaPresenter& presenter,
-                                   overlays::PsxPrimEmitter& emitter, const field::AreaPresentOptions& options) {
+                                   story::PsxPrimEmitter& emitter, const field::AreaPresentOptions& options) {
     WorldMapRenderStats stats{};
     const Vec3 pos = controller.LeaderPosition();
     field::FieldCamera camera{};
@@ -115,4 +115,4 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
     return stats;
 }
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

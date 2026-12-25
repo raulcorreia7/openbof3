@@ -11,14 +11,14 @@
 #include <array>
 #include <vector>
 
-namespace bof3::worldmap {
+namespace bof3::world {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u16;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec2;
 inline constexpr usize kWorldFolderCount = 5u; // world00..world04
 inline constexpr usize kRegionalMapCount = 11u;
@@ -51,4 +51,4 @@ struct RegionalWorldSpec {
 [[nodiscard]] Str ResolveRegionalEmiPath(u16 area_id);
 [[nodiscard]] bool IsWorldMapArea(u16 area_id) noexcept;
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

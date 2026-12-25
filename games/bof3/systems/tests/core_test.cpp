@@ -5,6 +5,7 @@
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/core/tick_cadence.hpp>
+#include <engine/sim/luau_host.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -169,7 +170,7 @@ TEST_CASE("CatalogView queries growth, masters, dragon genes, and items from Gam
     growth_row.id = "ryu_2";
     growth_row.numbers["exp"] = 35.0;
     growth_row.numbers["hp"] = 12.0;
-    content.catalog.Upsert(growth_row);
+    content.Catalog().Upsert(growth_row);
 
     content.items.push_back(
         Item{.name = "Broad Sword", .id = 10u, .category = 1u, .price = 200, .pwr = 14, .def = 0, .agl = 0});

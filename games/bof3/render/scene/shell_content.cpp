@@ -5,7 +5,7 @@
 
 #include <utility>
 
-namespace bof3::shell {
+namespace bof3::scene {
 namespace {
 
 constexpr usize kMaxCookedChunkBytes = 64u * 1024u * 1024u;
@@ -76,7 +76,7 @@ bool LoadCookedAreaFromVfsThunk(void* ctx, u32 index, FieldMap* out, Str* error)
 }
 
 void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_count, u32 channels, u32 sample_rate) {
-    auto* synth = static_cast<media::SPUSynth*>(user_data);
+    auto* synth = static_cast<audio::SPUSynth*>(user_data);
     if (synth == nullptr || out_interleaved == nullptr || frame_count == 0u) return;
     const AudioSynthNode node = synth->AsSynthNode();
     if (node.render_fn != nullptr) {
@@ -160,15 +160,12 @@ void ShellHost::AttachContentFromServices(const openbof::HostServiceTable* servi
 
 void ShellHost::InitializeModdingAndAudio(const openbof::HostServiceTable* services) {
     if (!m_rules_registered) {
-        bof3::modding::RegisterLuauRulePipelines(m_world.Rules());
+        bof3::core::RegisterLuauRulePipelines(m_world.Rules());
         m_rules_registered = true;
-    }
-    if (m_spu_synth == nullptr) {
-        m_spu_synth = std::make_unique<media::SPUSynth>();
     }
     if (!m_spu_attached && openbof::SupportsAudio(services)) {
         const openbof::HostServices host_svc{services};
-        m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, m_spu_synth.get());
+        m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_spu_synth);
     }
 }
 
@@ -233,7 +230,7 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     field.controller.LoadArea(*m_current_area, final_spawn, sp.direction);
 
     if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_enter != nullptr) {
-        overlays::AreaScriptContext actx{};
+        story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
         actx.prim_emitter = &m_render.emitter;
         area_prog->on_enter(actx);
@@ -242,4 +239,4 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});
 }
 
-} // namespace bof3::shell
+} // namespace bof3::scene

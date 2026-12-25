@@ -4,8 +4,8 @@
 
 namespace bof3 {
 
-using ::core::u16;
 using ::core::f32;
+using ::core::u16;
 // Ordering of decoded retail UI artwork shared between the retail importer and the game module.
 enum class UIArt : u16 {
     Mural = 0,

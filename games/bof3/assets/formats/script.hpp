@@ -5,7 +5,7 @@
 
 #include <optional>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u16;
 struct ScriptSection {
@@ -26,4 +26,4 @@ private:
 ScriptTable ParseScript(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeScript(const ScriptTable& scripts);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

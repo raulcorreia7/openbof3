@@ -5,10 +5,10 @@
 #include <ankerl/unordered_dense.h>
 #include <limits>
 
-namespace bof3::importer::field_bake {
+namespace bof3::assets::import::field_bake {
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 struct DescriptorInterner {
     const MapLayout& layout;
@@ -174,4 +174,4 @@ void DecodeCellPatches(const MapLayout& layout, std::vector<u32>& descriptors, b
     }
 }
 
-} // namespace bof3::importer::field_bake
+} // namespace bof3::assets::import::field_bake

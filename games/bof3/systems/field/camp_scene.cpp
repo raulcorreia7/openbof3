@@ -75,7 +75,7 @@ constexpr f32 kNoNearest = 1.0e9f;
 } // namespace
 
 void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const entt::registry& reg,
-                      const systems::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters,
+                      const party::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters,
                       entt::dispatcher* bus) {
     (void)reg;
     m_active = true;
@@ -102,7 +102,7 @@ void CampScene::SetLeaderPosition(Vec3 pos) noexcept {
     m_leader_pos.z = std::clamp(pos.z, -kDefaultHalfDepth + kWallMarginBackZ, kDefaultHalfDepth - kWallMarginFrontZ);
 }
 
-void CampScene::RebuildStations(const systems::PartyRoster& roster) {
+void CampScene::RebuildStations(const party::PartyRoster& roster) {
     m_stations.clear();
     m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityRadius, entt::null, 0u, 0u});
     m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityRadius, entt::null, 1u, 0u});
@@ -145,7 +145,7 @@ const CampStation* CampScene::NearestStation() const noexcept {
 }
 
 CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::registry& reg,
-                            const systems::PartyRoster& roster) {
+                            const party::PartyRoster& roster) {
     if (!m_active) return {};
     m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
 

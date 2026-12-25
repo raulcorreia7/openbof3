@@ -1,9 +1,9 @@
 #pragma once
 
-#include <bof3/systems/field/field_forage.hpp>
-#include <bof3/systems/party/personal_actions.hpp>
-#include <bof3/systems/field/rock_collision.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/field_forage.hpp>
+#include <bof3/systems/field/rock_collision.hpp>
+#include <bof3/systems/party/personal_actions.hpp>
 #include <engine/core/math.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <engine/sim/world.hpp>
@@ -12,11 +12,11 @@
 
 namespace bof3::field {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::i32;
 using ::core::f32;
+using ::core::i32;
 using ::core::Span;
+using ::core::u32;
+using ::core::u8;
 using ::core::Vec2;
 using ::core::Vec3;
 enum class PersonalEntityKind : u8 {

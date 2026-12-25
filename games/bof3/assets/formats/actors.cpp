@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr u32 kMaxActorCount = 255;
@@ -48,4 +48,4 @@ wire::Buffer EncodeActors(const ActorTable& table) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

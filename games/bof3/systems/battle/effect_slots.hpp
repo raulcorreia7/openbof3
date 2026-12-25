@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace bof3::domain::battle::effect_slots {
+namespace bof3::core::battle::effect_slots {
 
 inline constexpr usize kEffectSlotCount = 48u;
 inline constexpr u8 kSlotNone = 0xFFu;
@@ -67,4 +67,4 @@ inline void UpdateSlots(std::span<const EffectSlot> slots, DispatchFn dispatch, 
     }
 }
 
-} // namespace bof3::domain::battle::effect_slots
+} // namespace bof3::core::battle::effect_slots

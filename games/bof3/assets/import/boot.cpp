@@ -2,7 +2,7 @@
 
 #include "streams.hpp"
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using core::ReadLe;
@@ -77,4 +77,4 @@ extern "C" void engine_opening_policy(u32* frame_limit, u32* skip_mask) {
     if (skip_mask) *skip_mask = sim::HostInputMenu;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

@@ -4,6 +4,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/platform/source_mount.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/sim/luau_host.hpp>
 
 #include "area_sprites.hpp"
 #include "catalog.hpp"
@@ -19,7 +20,7 @@
 #include <stdexcept>
 #include <zlib.h>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 struct ResolvedMediaIds {
     std::vector<u32> score_media_ids;
@@ -152,10 +153,7 @@ std::vector<byte> RawDeflate(ByteSpan raw) {
     if (deflateInit2(&stream, kDeflateLevel, Z_DEFLATED, -MAX_WBITS, kDeflateMemLevel, Z_DEFAULT_STRATEGY) != Z_OK) {
         throw std::runtime_error("zlib deflateInit2 failed");
     }
-    struct Guard {
-        z_stream& zs;
-        ~Guard() { deflateEnd(&zs); }
-    } guard{stream};
+    std::unique_ptr<z_stream, decltype(&deflateEnd)> zs_owner{&stream, &deflateEnd};
 
     const uLong bound = deflateBound(&stream, static_cast<uLong>(raw.size()));
     std::vector<byte> out(static_cast<usize>(bound));
@@ -417,7 +415,7 @@ GameContent LoadFullContent(const DiscSource& raw_disc, const CatalogSource& dis
     content.art = LoadArtCatalog(disc);
     content.abilities = LoadAbilities(disc);
     content.stores = LoadStores(disc);
-    LowerPartyCatalog(disc, content.catalog);
+    LowerPartyCatalog(disc, content.Catalog());
     LoadBattleParty(disc, content);
     LoadEnemyArt(disc, content);
     content.enemy_catalog = BuildEnemyCatalog(content.areas);
@@ -458,7 +456,8 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
         AppendAudioEntries(source, entries);
         AppendCookedContentEntries(content, entries);
         std::ranges::sort(entries, {}, &CookedZipItem::path);
-        const Str manifest_json = BuildCookManifestJson(entries, content.catalog);
+        static const sim::PrototypeDb kEmpty{};
+        const Str manifest_json = BuildCookManifestJson(entries, content.CatalogPtr() ? *content.CatalogPtr() : kEmpty);
         entries.push_back(MakeZipItem(Str{kManifestPath}, "manifest", StringBytes(manifest_json)));
         WriteDeterministicZipAtomic(entries, std::filesystem::path(output_pk4));
         return true;
@@ -468,4 +467,4 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

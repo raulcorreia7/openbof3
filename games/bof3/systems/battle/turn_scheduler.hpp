@@ -4,10 +4,10 @@
 // Defaults to Original PS1 LCG RNG with [-7, +8] enemy agility jitter,
 // retail party priority multipliers, EX turn qualification, and preemptive/ambush rules.
 
-#include <bof3/systems/battle/combat_formulas.hpp>
-#include <bof3/systems/core/components.hpp>
-#include <bof3/systems/battle/turn_order.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/combat_formulas.hpp>
+#include <bof3/systems/battle/turn_order.hpp>
+#include <bof3/systems/core/components.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 
@@ -16,14 +16,14 @@
 
 namespace bof3::battle {
 
-using ::core::u8;
+using ::core::i64;
+using ::core::i8;
+using ::core::Opt;
+using ::core::Span;
 using ::core::u16;
 using ::core::u32;
-using ::core::i8;
-using ::core::i64;
+using ::core::u8;
 using ::core::usize;
-using ::core::Span;
-using ::core::Opt;
 enum class RoundPhase : u8 {
     Intro = 0,
     CommandSelect = 1,

@@ -1,4 +1,6 @@
+// [bof3:save-memcard] Source: PS1 128 KiB .mcr memory-card I/O and isolated MemoryCardFormat bridge.
 #include <bof3/systems/save/memory_card.hpp>
+#include <bof3/systems/save/world_snapshot.hpp>
 #include <engine/core/bytes.hpp>
 
 #include <algorithm>
@@ -276,6 +278,310 @@ void MemoryCardBrowser::RefreshPort(MemoryCardPort port) {
     if (inspected) {
         m_slots[PortIdx(port)] = std::move(*inspected);
     }
+}
+
+namespace {
+
+constexpr usize kRetailCharCount = 8u;
+constexpr usize kRetailNameLen = 5u;
+constexpr usize kRetailEquipSlots = 6u;
+constexpr usize kRetailInvCats = 4u;
+constexpr usize kRetailInvSlotsPerCat = 128u;
+
+[[nodiscard]] Str DecodeRetailName(const u8 raw[kRetailNameLen]) {
+    Str out;
+    for (usize i = 0u; i < kRetailNameLen && raw[i] != 0u; ++i) {
+        out.push_back(static_cast<char>(raw[i]));
+    }
+    return out;
+}
+
+void EncodeRetailName(StrView name, u8 dst[kRetailNameLen]) noexcept {
+    std::memset(dst, 0, kRetailNameLen);
+    const usize n = std::min(kRetailNameLen, name.size());
+    std::memcpy(dst, name.data(), n);
+}
+
+void ImportRetailParty(const RetailSaveData& sd, SaveGame& game) {
+    game.party.clear();
+    for (usize i = 0u; i < kRetailCharCount; ++i) {
+        const auto& rc = sd.characters[i];
+        const bool present = rc.level > 0u || rc.name[0] != 0u || rc.hp > 0u;
+        if (!present) continue;
+        PartyMember pm{};
+        pm.character_id = rc.character_id;
+        pm.name = DecodeRetailName(rc.name);
+        pm.joined = true;
+        pm.active = (i < 3u);
+        pm.is_leader = (i == 0u);
+        pm.level = rc.level;
+        pm.exp = rc.exp;
+        pm.hp = rc.hp;
+        pm.max_hp = std::max<i64>(rc.stats.max_hp, 1);
+        pm.ap = rc.ap;
+        pm.max_ap = std::max<i64>(rc.stats.max_ap, 1);
+        pm.power = rc.stats.power;
+        pm.defense = rc.stats.defense;
+        pm.agility = rc.stats.agility;
+        pm.intelligence = rc.stats.intelligence;
+        pm.willpower = rc.willpower;
+        pm.status_mask = rc.status;
+        pm.fatigue = rc.fatigue;
+        pm.master_id = rc.master_id;
+        pm.master_level = rc.master_level;
+        pm.equip_slots = {rc.equip.weapon, rc.equip.shield,         rc.equip.helmet,
+                          rc.equip.armor,  rc.equip.accessories[0], rc.equip.accessories[1]};
+        game.party.push_back(std::move(pm));
+    }
+}
+
+void ImportRetailInventory(const RetailSaveData& sd, Inventory& inv) {
+    inv.zenny = sd.zenny;
+    inv.stacks.clear();
+    for (usize cat = 0u; cat < kRetailInvCats; ++cat) {
+        for (usize slot = 0u; slot < kRetailInvSlotsPerCat; ++slot) {
+            const u8 id = sd.inventory_ids[cat][slot];
+            const u8 qty = sd.inventory_counts[cat][slot];
+            if (id != 0u && qty != 0u) {
+                inv.stacks.push_back(ItemStack{.item_id = id, .category = static_cast<u8>(cat), .quantity = qty});
+            }
+        }
+    }
+    inv.vital_items.clear();
+    for (const u8 v : sd.vital_item_ids) {
+        if (v != 0u) inv.vital_items.push_back(v);
+    }
+    inv.ability_stock.clear();
+    for (const u8 a : sd.ability_stock) {
+        if (a != 0u) inv.ability_stock.push_back(a);
+    }
+}
+
+[[nodiscard]] SaveGame FromRetailSaveData(const RetailSaveData& sd, const Opt<Obs2Extension>& obs2) {
+    SaveGame game{};
+    game.hero_name = DecodeRetailName(sd.characters[0].name);
+    if (game.hero_name.empty()) game.hero_name = "Ryu";
+    game.play_clock = {.hours = sd.play_clock.hours,
+                       .minutes = sd.play_clock.minutes,
+                       .seconds = sd.play_clock.seconds,
+                       .thirtieths = sd.play_clock.thirtieths};
+    game.config.message_speed = sd.message_speed;
+    game.config.window_style = sd.window_style;
+    game.config.window_clut = sd.window_clut;
+    game.config.mono_sound = sd.snd_mono != 0u;
+    game.config.autorun = sd.auto_run != 0u;
+
+    std::memcpy(game.flags.scenario_rows.data(), sd.scene_flag_rows, sizeof(sd.scene_flag_rows));
+    std::memcpy(game.flags.event_flags.data(), sd.scene_event_flags, sizeof(sd.scene_event_flags));
+    std::memcpy(game.flags.chest_flags.data(), sd.chest_flags, sizeof(sd.chest_flags));
+    std::memcpy(game.flags.search_spot_flags.data(), sd.search_spot_flags, sizeof(sd.search_spot_flags));
+    std::memcpy(game.flags.encountered_enemies.data(), sd.encountered_enemies, sizeof(sd.encountered_enemies));
+    std::memcpy(game.flags.identified_enemies.data(), sd.identified_enemies, sizeof(sd.identified_enemies));
+    std::memcpy(game.flags.learned_abilities.data(), sd.learned_abilities, sizeof(sd.learned_abilities));
+    game.flags.found_genes = sd.found_genes;
+    game.flags.masters_met.assign(std::begin(sd.masters_met), std::end(sd.masters_met));
+    game.flags.masters_apprenticed.assign(std::begin(sd.masters_apprenticed), std::end(sd.masters_apprenticed));
+
+    game.progression.battle_count = sd.battle_count;
+    game.progression.total_zenny_earned = sd.total_zenny_earned;
+    game.progression.chests_opened = sd.chests_opened;
+    game.progression.search_spots_found = sd.search_spots_found;
+    game.progression.fishing_sessions = sd.fishing_sessions;
+    game.progression.fishing_rank = sd.fishing_rank;
+    game.progression.master_battle_streak = sd.master_battle_streak;
+    game.progression.fairy_count = sd.fairy_count;
+    game.progression.fairy_culture = sd.fairy_culture;
+    game.progression.fairy_job_progress = sd.fairy_job_progress;
+    game.progression.desert = {.clock = sd.desert.clock, .days = sd.desert.days, .reserve = sd.desert.reserve};
+
+    game.field.area_id = sd.area_id;
+    game.field.player_x_fixed = static_cast<i32>(sd.entry_x);
+    game.field.player_y_fixed = static_cast<i32>(sd.entry_y);
+    game.field.player_facing = sd.entry_facing;
+    game.field.return_area_id = sd.return_point.area_id;
+    game.field.return_x_fixed = static_cast<i32>(sd.return_point.x);
+    game.field.return_y_fixed = static_cast<i32>(sd.return_point.y);
+    game.field.return_pending = sd.return_point.pending;
+
+    game.vm.scene_step = sd.scene_step;
+    game.vm.scene_event_timer = sd.scene_event_timer;
+    for (usize i = 0u; i < 4u; ++i) game.vm.script_vars[i] = sd.script_vars[i];
+
+    ImportRetailParty(sd, game);
+    ImportRetailInventory(sd, game.inventory);
+
+    if (obs2) {
+        if (!obs2->area_slug.empty()) game.field.area_slug = obs2->area_slug;
+        if (!obs2->hero_full_name.empty()) game.hero_name = obs2->hero_full_name;
+        game.rng.sideband_seed = obs2->sideband_rng_seed;
+    }
+    return game;
+}
+
+void ExportRetailParty(const SaveGame& game, RetailSaveData& sd) noexcept {
+    const usize count = std::min(kRetailCharCount, game.party.size());
+    for (usize i = 0u; i < count; ++i) {
+        const auto& pm = game.party[i];
+        auto& rc = sd.characters[i];
+        EncodeRetailName(pm.name, rc.name);
+        rc.character_id = static_cast<u8>(pm.character_id);
+        rc.level = static_cast<u8>(std::min<u32>(pm.level, 99u));
+        rc.exp = static_cast<u32>(pm.exp);
+        rc.hp = static_cast<u16>(std::clamp<i64>(pm.hp, 0, 0xFFFF));
+        rc.stats.max_hp = static_cast<u16>(std::clamp<i64>(pm.max_hp, 1, 0xFFFF));
+        rc.ap = static_cast<u16>(std::clamp<i64>(pm.ap, 0, 0xFFFF));
+        rc.stats.max_ap = static_cast<u16>(std::clamp<i64>(pm.max_ap, 1, 0xFFFF));
+        rc.stats.power = static_cast<u16>(std::clamp<i64>(pm.power, 0, 0xFFFF));
+        rc.stats.defense = static_cast<u16>(std::clamp<i64>(pm.defense, 0, 0xFFFF));
+        rc.stats.agility = static_cast<u16>(std::clamp<i64>(pm.agility, 0, 0xFFFF));
+        rc.stats.intelligence = static_cast<u16>(std::clamp<i64>(pm.intelligence, 0, 0xFFFF));
+        rc.willpower = static_cast<u8>(std::clamp<i64>(pm.willpower, 0, 255));
+        rc.status = static_cast<u16>(pm.status_mask & 0xFFFFu);
+        rc.fatigue = static_cast<u8>(std::clamp<i32>(pm.fatigue, 0, 255));
+        rc.master_id = pm.master_id;
+        rc.master_level = pm.master_level;
+        if (pm.equip_slots.size() >= kRetailEquipSlots) {
+            rc.equip.weapon = static_cast<u8>(pm.equip_slots[0]);
+            rc.equip.shield = static_cast<u8>(pm.equip_slots[1]);
+            rc.equip.helmet = static_cast<u8>(pm.equip_slots[2]);
+            rc.equip.armor = static_cast<u8>(pm.equip_slots[3]);
+            rc.equip.accessories[0] = static_cast<u8>(pm.equip_slots[4]);
+            rc.equip.accessories[1] = static_cast<u8>(pm.equip_slots[5]);
+        }
+    }
+    if (count == 0u) EncodeRetailName(game.hero_name, sd.characters[0].name);
+}
+
+void ExportRetailInventory(const Inventory& inv, RetailSaveData& sd) noexcept {
+    sd.zenny = static_cast<u32>(std::clamp<i64>(inv.zenny, 0, 0xFFFFFFFF));
+    std::array<usize, kRetailInvCats> next_slot{};
+    for (const auto& st : inv.stacks) {
+        if (st.category >= kRetailInvCats || st.quantity <= 0) continue;
+        usize& slot = next_slot[st.category];
+        if (slot >= kRetailInvSlotsPerCat) continue;
+        sd.inventory_ids[st.category][slot] = static_cast<u8>(st.item_id & 0xFFu);
+        sd.inventory_counts[st.category][slot] = static_cast<u8>(std::min<i32>(st.quantity, 99));
+        ++slot;
+    }
+    const usize vcount = std::min(inv.vital_items.size(), sizeof(sd.vital_item_ids));
+    for (usize i = 0u; i < vcount; ++i) sd.vital_item_ids[i] = static_cast<u8>(inv.vital_items[i] & 0xFFu);
+    const usize acount = std::min(inv.ability_stock.size(), sizeof(sd.ability_stock));
+    for (usize i = 0u; i < acount; ++i) sd.ability_stock[i] = static_cast<u8>(inv.ability_stock[i] & 0xFFu);
+}
+
+[[nodiscard]] RetailSaveData ToRetailSaveData(const SaveGame& game) noexcept {
+    RetailSaveData sd{};
+    sd.play_clock = {.hours = game.play_clock.hours,
+                     .minutes = game.play_clock.minutes,
+                     .seconds = game.play_clock.seconds,
+                     .thirtieths = game.play_clock.thirtieths};
+    sd.message_speed = game.config.message_speed;
+    sd.window_style = game.config.window_style;
+    sd.window_clut = game.config.window_clut;
+    sd.snd_mono = game.config.mono_sound ? 1u : 0u;
+    sd.auto_run = game.config.autorun ? 1u : 0u;
+
+    std::memcpy(sd.scene_flag_rows, game.flags.scenario_rows.data(), sizeof(sd.scene_flag_rows));
+    std::memcpy(sd.scene_event_flags, game.flags.event_flags.data(), sizeof(sd.scene_event_flags));
+    std::memcpy(sd.chest_flags, game.flags.chest_flags.data(), sizeof(sd.chest_flags));
+    std::memcpy(sd.search_spot_flags, game.flags.search_spot_flags.data(), sizeof(sd.search_spot_flags));
+    std::memcpy(sd.encountered_enemies, game.flags.encountered_enemies.data(), sizeof(sd.encountered_enemies));
+    std::memcpy(sd.identified_enemies, game.flags.identified_enemies.data(), sizeof(sd.identified_enemies));
+    std::memcpy(sd.learned_abilities, game.flags.learned_abilities.data(), sizeof(sd.learned_abilities));
+    sd.found_genes = game.flags.found_genes;
+    for (usize i = 0u; i < std::min<usize>(3u, game.flags.masters_met.size()); ++i) {
+        sd.masters_met[i] = game.flags.masters_met[i];
+    }
+    for (usize i = 0u; i < std::min<usize>(3u, game.flags.masters_apprenticed.size()); ++i) {
+        sd.masters_apprenticed[i] = game.flags.masters_apprenticed[i];
+    }
+
+    sd.battle_count = game.progression.battle_count;
+    sd.total_zenny_earned = game.progression.total_zenny_earned;
+    sd.chests_opened = game.progression.chests_opened;
+    sd.search_spots_found = game.progression.search_spots_found;
+    sd.fishing_sessions = game.progression.fishing_sessions;
+    sd.fishing_rank = game.progression.fishing_rank;
+    sd.master_battle_streak = game.progression.master_battle_streak;
+    sd.fairy_count = game.progression.fairy_count;
+    sd.fairy_culture = game.progression.fairy_culture;
+    sd.fairy_job_progress = game.progression.fairy_job_progress;
+    sd.desert = {.clock = game.progression.desert.clock,
+                 .days = game.progression.desert.days,
+                 .reserve = game.progression.desert.reserve};
+
+    sd.area_id = game.field.area_id;
+    sd.entry_x = static_cast<u32>(game.field.player_x_fixed);
+    sd.entry_y = static_cast<u32>(game.field.player_y_fixed);
+    sd.entry_facing = game.field.player_facing;
+    sd.return_point.area_id = game.field.return_area_id;
+    sd.return_point.x = static_cast<u32>(game.field.return_x_fixed);
+    sd.return_point.y = static_cast<u32>(game.field.return_y_fixed);
+    sd.return_point.pending = game.field.return_pending;
+
+    sd.scene_step = game.vm.scene_step;
+    sd.scene_event_timer = game.vm.scene_event_timer;
+    for (usize i = 0u; i < 4u; ++i) sd.script_vars[i] = static_cast<u8>(game.vm.script_vars[i] & 0xFF);
+
+    ExportRetailParty(game, sd);
+    ExportRetailInventory(game.inventory, sd);
+    FinalizeRetailSaveData(sd);
+    return sd;
+}
+
+} // namespace
+
+Expected<SaveGame, SaveError> MemoryCardFormat::ImportMemoryCard(ByteSpan mcr_bytes, u32 slot_1_based) {
+    if (mcr_bytes.size() != kPs1MemCardSize || !ValidateMemoryCard(mcr_bytes)) {
+        return std::unexpected(SaveError::InvalidMagic);
+    }
+    if (slot_1_based != 0u) {
+        const auto decoded = ReadRetailSaveFromCard(mcr_bytes, slot_1_based);
+        if (!decoded) return std::unexpected(SaveError::SlotNotFound);
+        return FromRetailSaveData(decoded->data, decoded->obs2);
+    }
+    for (u32 slot = 1u; slot <= kPs1MemCardSlotCount; ++slot) {
+        const auto decoded = ReadRetailSaveFromCard(mcr_bytes, slot);
+        if (decoded) return FromRetailSaveData(decoded->data, decoded->obs2);
+    }
+    return std::unexpected(SaveError::SlotNotFound);
+}
+
+Expected<std::vector<byte>, SaveError> MemoryCardFormat::ExportMemoryCard(const SaveGame& game, u32 slot_1_based,
+                                                                          StrView title) {
+    auto card = MakeBlankMemoryCard();
+    const RetailSaveData sd = ToRetailSaveData(game);
+    Obs2Extension obs2{};
+    obs2.version = kObs2Version;
+    obs2.sideband_rng_seed = static_cast<u32>(game.rng.sideband_seed & 0xFFFFFFFFu);
+    obs2.area_slug = game.field.area_slug;
+    obs2.hero_full_name = game.hero_name;
+
+    const auto written = WriteRetailSaveToCard(card, slot_1_based, sd, title, &obs2);
+    if (!written) return std::unexpected(SaveError::Malformed);
+    return card;
+}
+
+Expected<SaveGame, SaveError> MemoryCardFormat::ImportPs1Block(ByteSpan block_bytes) {
+    if (block_bytes.size() == kRetailSaveBlockSize) {
+        RetailSaveData sd{};
+        std::memcpy(&sd, block_bytes.data(), kRetailSaveBlockSize);
+        if (!VerifyRetailSaveChecksum(sd)) return std::unexpected(SaveError::ChecksumMismatch);
+        return FromRetailSaveData(sd, std::nullopt);
+    }
+    const auto decoded = DecodePs1SaveBlock(block_bytes);
+    if (!decoded) {
+        return std::unexpected(decoded.error() == RetailSaveError::ChecksumMismatch ? SaveError::ChecksumMismatch
+                                                                                    : SaveError::Malformed);
+    }
+    return FromRetailSaveData(decoded->data, decoded->obs2);
+}
+
+Expected<std::vector<byte>, SaveError> MemoryCardFormat::ExportRawPs1Block(const SaveGame& game) {
+    const RetailSaveData sd = ToRetailSaveData(game);
+    std::vector<byte> out(kRetailSaveBlockSize);
+    std::memcpy(out.data(), &sd, kRetailSaveBlockSize);
+    return out;
 }
 
 } // namespace bof3::save

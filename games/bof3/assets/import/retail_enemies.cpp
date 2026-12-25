@@ -9,10 +9,10 @@
 #include <string>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::kUsaShops;
+using bof3::assets::formats::kUsaShops;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -25,7 +25,7 @@ constexpr u8 kBossMarkerByte = 255u;
 constexpr usize kSpecialIdOffset = 3u;
 constexpr usize kActionPatternOffset = 3u;
 
-Loot EnemyLoot(bof3::retail::EnemyItem item) {
+Loot EnemyLoot(bof3::assets::formats::EnemyItem item) {
     const auto& sizes = kUsaShops.category_sizes;
     if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > kMaxDropRate) {
         throw std::runtime_error("invalid enemy item");
@@ -74,11 +74,12 @@ void LowerEnemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTable
 
 void LowerEncounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCounts& counts) {
     const auto battle_archive = ReadArchive(disc, "bin/battle/battle.emi");
-    const auto battle = Entry(battle_archive, bof3::retail::kUsaAddresses.modules[0]);
+    const auto battle = Entry(battle_archive, bof3::assets::formats::kUsaAddresses.modules[0]);
     for (const auto& file : disc.ListFiles(".emi")) {
         if (!file.path.contains("/area")) continue;
         const auto archive = ReadArchive(disc, file.path);
-        const auto block = bof3::retail::ParseEncounters(Entry(archive, bof3::retail::kUsaAddresses.encounters));
+        const auto block =
+            bof3::assets::formats::ParseEncounters(Entry(archive, bof3::assets::formats::kUsaAddresses.encounters));
         ++counts.emi_archives_scanned;
         for (const auto& encounter : block.encounters) {
             if (!encounter.rate) continue;
@@ -95,10 +96,10 @@ void LowerEncounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCoun
     }
 }
 
-Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
+Enemy DecodeEnemy(const bof3::assets::formats::Enemy& enemy, ByteSpan battle) {
     // The enemy decision routine selects a random two-bit pair from the pattern byte.
     const auto pattern = [&](u8 index) {
-        constexpr usize kTableOffset = kEnemyPatternTableAddr - bof3::retail::kUsaAddresses.modules[0];
+        constexpr usize kTableOffset = kEnemyPatternTableAddr - bof3::assets::formats::kUsaAddresses.modules[0];
         if (index >= kEnemyPatternCount || kTableOffset + index >= battle.size()) {
             throw std::runtime_error("invalid enemy decision pattern");
         }
@@ -153,4 +154,4 @@ Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
     return unit;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

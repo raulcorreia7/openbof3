@@ -2,7 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 
-namespace bof3::domain::battle::command_grid_icon {
+namespace bof3::core::battle::command_grid_icon {
 
 inline constexpr u8 kSlotNone = 0xFFu;
 inline constexpr u8 kDefaultSheetPage = 0x1Eu;
@@ -65,4 +65,4 @@ inline void StartIcon(Host& h) noexcept {
     h.write_self(h.user, s);
 }
 
-} // namespace bof3::domain::battle::command_grid_icon
+} // namespace bof3::core::battle::command_grid_icon

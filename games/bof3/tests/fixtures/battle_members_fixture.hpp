@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_members.hpp>
 #include <bof3/systems/field/party_gather.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <vector>
 

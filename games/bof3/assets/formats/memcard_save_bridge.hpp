@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 inline constexpr u32 kMemCardClassicSectionSchema = 1U;
 inline constexpr std::string_view kMemCardClassicSectionNamespace = "ps1.memcard.slot";
@@ -26,4 +26,4 @@ ImportMemcardToArchive(std::span<const std::byte> card, std::string_view profile
 // Fails explicitly if any slot exceeds 122880 bytes or total required blocks exceed 15.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> ExportArchiveToMemcard(const io::SaveArchive& archive);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

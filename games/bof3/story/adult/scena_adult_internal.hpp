@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:scena.adult_internal] Source: SCENA08..SCENA19 (emi/scenario/scena08..19/00 :: EffectQuadSpec)
 #include <bof3/story/adult/scena_adult.hpp>
 
-namespace bof3::overlays::detail {
+namespace bof3::story::internal {
 
 inline constexpr u32 kPartyPresetAdultCore = 8u;
 inline constexpr u32 kPartyPresetYoungRyuTeepoRei = 1u;
@@ -86,4 +87,4 @@ template <void (*Dispatch)(ScenarioHost&, u8)> void AdultFrame(ScenarioHost& hos
     if (host.state.step != 0u) Dispatch(host, host.state.step);
 }
 
-} // namespace bof3::overlays::detail
+} // namespace bof3::story::internal

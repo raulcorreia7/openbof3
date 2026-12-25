@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:wyndia.lower] Source: SCENA03 (emi/scenario/scena03/00 :: Scene_CheckWyndiaCell)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::wyndia_lower {
+namespace bof3::story::wyndia_lower {
 
 inline constexpr u32 kMsgWyndiaLower = 32u;
 
@@ -107,4 +108,4 @@ inline void StepWyndiaLower(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::wyndia_lower
+} // namespace bof3::story::wyndia_lower

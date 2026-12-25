@@ -7,7 +7,7 @@
 #include <span>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -73,4 +73,4 @@ Buffer EncodeSep(const SequencePackage& package) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

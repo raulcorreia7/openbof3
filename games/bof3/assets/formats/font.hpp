@@ -7,10 +7,10 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
 struct FontSheet {
     static constexpr u32 kUpload = 0x1e000200;
@@ -29,4 +29,4 @@ GlyphCell LookupGlyphCell(Face face, u8 code);
 FontSheet ParseFont(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeFont(const FontSheet& sheet);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

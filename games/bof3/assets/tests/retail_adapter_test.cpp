@@ -1,16 +1,15 @@
-#include <bof3/assets/import/importer_abi.h>
-#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/packed_sprite.hpp>
 #include <bof3/assets/formats/registry.hpp>
 #include <bof3/assets/formats/str.hpp>
+#include <bof3/assets/import/importer_abi.h>
+#include <bof3/assets/import/retail_adapter.hpp>
+#include <bof3/assets/import/streams.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/prototype_keys.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/core/platform/files.hpp>
-
-#include <bof3/assets/import/streams.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -25,7 +24,7 @@
 
 namespace {
 
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 TEST_CASE("retail_adapter_test: test_adapter_registration_and_spu_hook") {
     core::FormatRegistry registry;
@@ -101,7 +100,7 @@ TEST_CASE("retail_adapter_test: test_async_retail_disc_streaming") {
 using Counts = std::map<StrView, usize>;
 
 Counts AuditArchive(const std::vector<byte>& bytes) {
-    using namespace bof3::retail;
+    using namespace bof3::assets::formats;
     auto archive = ParseEmi(bytes);
     Counts counts;
     for (auto& entry : archive.entries) {
@@ -117,7 +116,7 @@ Counts AuditArchive(const std::vector<byte>& bytes) {
 }
 
 Counts AuditStream(const DiscCueReader& disc, const DiscFileEntry& file) {
-    using namespace bof3::retail;
+    using namespace bof3::assets::formats;
     REQUIRE(file.size % 2048 == 0);
     Counts counts;
     std::vector<byte> movie;
@@ -340,18 +339,18 @@ void CheckSyntheticIsoAndExtractedDisc(const std::filesystem::path& tmp_dir) {
 void CheckMalformedRetailPayloads() {
     // Truncated / malformed EMI archives and corrupt LZ77 payloads must throw without fabricating data.
     const std::vector<byte> empty_bytes{};
-    CHECK_THROWS(bof3::retail::ParseEmi(empty_bytes));
+    CHECK_THROWS(bof3::assets::formats::ParseEmi(empty_bytes));
     const std::vector<byte> bad_magic(64, byte{0xAB});
-    CHECK_THROWS(bof3::retail::ParseEmi(bad_magic));
+    CHECK_THROWS(bof3::assets::formats::ParseEmi(bad_magic));
     std::vector<byte> truncated_emi(2048, byte{0});
     // Valid-looking count=999 exceeding 2048-byte header capacity.
     truncated_emi[0] = byte{0xE7};
     truncated_emi[1] = byte{0x03};
-    CHECK_THROWS(bof3::retail::ParseEmi(truncated_emi));
+    CHECK_THROWS(bof3::assets::formats::ParseEmi(truncated_emi));
     // Truncated packed sprite and malformed area payloads must throw without fabricating data.
     const std::vector<byte> bad_packed{byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x80}};
-    CHECK_THROWS(bof3::retail::ParsePackedSprite(bad_packed));
-    CHECK_THROWS(bof3::retail::ParseArea(bad_magic));
+    CHECK_THROWS(bof3::assets::formats::ParsePackedSprite(bad_packed));
+    CHECK_THROWS(bof3::assets::formats::ParseArea(bad_magic));
 }
 
 StrView ClassifyConsumerFamily(StrView path) {
@@ -425,7 +424,7 @@ void CheckConsumerFamilies(DiscCueReader& disc) {
         CAPTURE(path);
         const auto bytes = disc.ReadFile(path);
         REQUIRE(bytes.has_value());
-        CHECK_FALSE(bof3::retail::ParseEmi(*bytes).entries.empty());
+        CHECK_FALSE(bof3::assets::formats::ParseEmi(*bytes).entries.empty());
     }
 }
 

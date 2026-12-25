@@ -7,15 +7,15 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace bof3::importer::sound {
+namespace bof3::assets::import::sound {
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
-constexpr usize kAdpcmSamplesPerBlock = codecs::adpcm::kBlockSamples;
-constexpr u8 kAdpcmFlagLoopEnd = codecs::adpcm::kFlagLoopEnd;
-constexpr u8 kAdpcmFlagRepeat = codecs::adpcm::kFlagRepeat;
-constexpr u8 kAdpcmFlagLoopStart = codecs::adpcm::kFlagLoopStart;
+constexpr usize kAdpcmSamplesPerBlock = assets::codecs::adpcm::kBlockSamples;
+constexpr u8 kAdpcmFlagLoopEnd = assets::codecs::adpcm::kFlagLoopEnd;
+constexpr u8 kAdpcmFlagRepeat = assets::codecs::adpcm::kFlagRepeat;
+constexpr u8 kAdpcmFlagLoopStart = assets::codecs::adpcm::kFlagLoopStart;
 constexpr f32 kPcmNorm = 32768.0f;
 constexpr u32 kVabProgramBlockBytes = 0x200u;
 constexpr u32 kVabToneBytes = 0x20u;
@@ -29,15 +29,15 @@ constexpr u16 kEmiTypeSep = 10u;
 Sample DecodeSample(Span<AdpcmFrame> blocks) {
     Sample out;
     out.pcm.reserve(blocks.size() * kAdpcmSamplesPerBlock);
-    codecs::adpcm::PredictorState state{};
-    std::array<byte, codecs::adpcm::kBlockBytes> raw_block{};
+    assets::codecs::adpcm::PredictorState state{};
+    std::array<byte, assets::codecs::adpcm::kBlockBytes> raw_block{};
     std::array<i16, kAdpcmSamplesPerBlock> decoded{};
     for (const auto& block : blocks) {
         if ((block.flags & kAdpcmFlagLoopStart) != 0) out.loop = out.pcm.size();
         raw_block[0] = static_cast<byte>(block.filter_shift);
         raw_block[1] = static_cast<byte>(block.flags);
         std::memcpy(raw_block.data() + 2u, block.nibbles.data(), block.nibbles.size());
-        codecs::adpcm::DecodeBlock(raw_block, state, decoded);
+        assets::codecs::adpcm::DecodeBlock(raw_block, state, decoded);
         for (const i16 sample : decoded) out.pcm.push_back(static_cast<f32>(sample) / kPcmNorm);
         if ((block.flags & kAdpcmFlagLoopEnd) == 0) continue;
         out.repeats = (block.flags & kAdpcmFlagRepeat) != 0;
@@ -136,4 +136,4 @@ void IndexArchive(const DiscSource& disc, StrView path, std::vector<Track>& trac
     }
 }
 
-} // namespace bof3::importer::sound
+} // namespace bof3::assets::import::sound

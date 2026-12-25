@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace bof3::overlays::title {
+namespace bof3::ui::title {
 namespace {
 
 constexpr f32 kMuralStartScroll = 200.0f;
@@ -70,7 +70,7 @@ void AdjustConfigOption(u32 row, i32 dir, TitleConfigOptions& options) noexcept 
 
 } // namespace
 
-void TitleOverlay::Reset(Str initial_hero_name, const io::Vfs* vfs, media::SPUSynth* audio_sink,
+void TitleOverlay::Reset(Str initial_hero_name, const io::Vfs* vfs, audio::SPUSynth* audio_sink,
                          StrView opening_str_path) {
     m_vfs = vfs;
     m_audio_sink = audio_sink;
@@ -322,4 +322,4 @@ TitleOutcome TitleOverlay::Tick(u32 repeated, u32 pressed, Str& hero_name, Title
     return {TitleFlowResult::Active, m_stage, m_cards.ActivePort(), m_cards.SelectedSlot(), false};
 }
 
-} // namespace bof3::overlays::title
+} // namespace bof3::ui::title

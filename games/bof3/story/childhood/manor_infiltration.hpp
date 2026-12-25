@@ -1,11 +1,12 @@
 #pragma once
 
+// [bof3:mcneil_manor.infiltration] Source: SCENA02 (emi/scenario/scena02/00 :: Scene_CheckManorStep)
 #include <bof3/story/childhood/manor_roof.hpp>
 #include <bof3/systems/core/runtime.hpp>
 
 #include <array>
 
-namespace bof3::domain::scenario::manor_infiltration {
+namespace bof3::story::manor_infiltration {
 
 inline constexpr u32 kMsgCourtyardRetreat = 48u;
 inline constexpr u32 kMsgGuardCapture = 22u;
@@ -254,4 +255,4 @@ inline void StepGuardCapture(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::manor_infiltration
+} // namespace bof3::story::manor_infiltration

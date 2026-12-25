@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:area.adult] Source: AREA105..AREA200 (emi/area/area105..200/00 :: ShisuCookingState, DesertNavState)
 #include <bof3/story/data/area_program.hpp>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
 inline constexpr u32 kAdultAreaMinId = 116u;
 inline constexpr u32 kAdultAreaMaxId = 200u;
@@ -118,4 +119,4 @@ void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance
 // Registers all 85 Adult area handlers (area116..area200) in ProgramRegistry<AreaProgram>.
 void RegisterAdultAreas(ProgramRegistry<AreaProgram>& registry);
 
-} // namespace bof3::overlays
+} // namespace bof3::story

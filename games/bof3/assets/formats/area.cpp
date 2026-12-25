@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -230,4 +230,4 @@ wire::Buffer EncodeArea(const AreaMap& area) {
     return result;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

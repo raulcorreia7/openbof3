@@ -6,10 +6,10 @@
 #include <array>
 #include <stdexcept>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using sim::RenderImage;
 using sprites::FrameBounds;
 using sprites::kSpriteLoopDelayBit;
@@ -122,4 +122,4 @@ BattleClip AreaSprites::LayeredAnimation(Span<const SpriteLayer> layers) const {
     return result;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

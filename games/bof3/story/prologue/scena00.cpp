@@ -1,6 +1,7 @@
+// [bof3:dauna_mine] Source: SCENA00 / AREA024 (emi/scenario/scena00/00 :: Scene_TestStepTrigger, Scene_RunCageEscape)
 #include <bof3/story/data/scenario_program.hpp>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 // Retail Act 1 Dauna Mine area IDs (SCENA00).
@@ -234,7 +235,7 @@ void Scena00Frame(ScenarioHost& host) {
     }
 }
 
-struct Scena00ProbeTrigger {
+struct DaunaMineProbeTrigger {
     u32 area_id;
     u32 cleared_flag;
     u16 x;
@@ -243,7 +244,7 @@ struct Scena00ProbeTrigger {
     i32 result;
 };
 
-constexpr std::array<Scena00ProbeTrigger, 4> kScena00Triggers{{
+constexpr std::array<DaunaMineProbeTrigger, 4> kDaunaMineTriggers{{
     {kAreaDaunaMineEntrance, 0u, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepMineIntro, 0},
     {kAreaDaunaMineWhelp, kFlagGaryMoguDefeated, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepWhelpAwaken, 1},
     {kAreaDaunaMineWorker, kFlagMineEscaped, kWhelpExitTriggerX, kWhelpExitTriggerY, kStepWorkerEscape, 2},
@@ -252,7 +253,7 @@ constexpr std::array<Scena00ProbeTrigger, 4> kScena00Triggers{{
 }};
 
 i32 Scena00ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    for (const auto& trig : kScena00Triggers) {
+    for (const auto& trig : kDaunaMineTriggers) {
         if (host.state.area_id != trig.area_id || x != trig.x || y != trig.y) {
             continue;
         }
@@ -280,4 +281,4 @@ ScenarioProgram MakeScena00Program() noexcept {
     };
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

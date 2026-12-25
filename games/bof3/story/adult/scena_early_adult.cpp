@@ -1,8 +1,10 @@
+// [bof3:adult_mine] Source: SCENA08..SCENA12 (emi/scenario/scena08..12/00 :: Scene_CheckAdultStep,
+// Scene_Scenario9..12TestStepTrigger)
 #include "scena_adult_internal.hpp"
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u32 kAreaMcNeilFarm = 1u;
@@ -68,7 +70,7 @@ constexpr u32 kPartyPresetGarrFlashback = 9u;
 
 // --- SCENA08: Adult Timeskip, Dauna Mine Zombie Dragon, Ogre Road, Garr's Temple ---
 void Scena08Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdAdultTimeskip, kBgmAdultMine, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdAdultTimeskip, kBgmAdultMine, internal::kPartyPresetAdultCore);
 }
 
 void Scena08Dispatch(ScenarioHost& host, u8 step) {
@@ -76,32 +78,32 @@ void Scena08Dispatch(ScenarioHost& host, u8 step) {
     switch (step) {
     case 1u:
         if (st.sub_step == 0u) {
-            detail::EmitAdultSparkTri(host.prim_emitter, detail::kEmblemPosX, detail::kEmblemPosY,
-                                      detail::kTopBarHeightPx);
-            detail::EmitBattle(host, kAreaDaunaMineAdult, kEncounterZombieDragon);
+            internal::EmitAdultSparkTri(host.prim_emitter, internal::kEmblemPosX, internal::kEmblemPosY,
+                                        internal::kTopBarHeightPx);
+            internal::EmitBattle(host, kAreaDaunaMineAdult, kEncounterZombieDragon);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagAdultZombieDragonCleared, true);
-            detail::FinishStep(st);
+            internal::FinishStep(st);
         }
         break;
     case 2u:
         if (st.sub_step == 0u) {
-            detail::EmitMsg(host, kAreaOgreRoad, 1u);
+            internal::EmitMsg(host, kAreaOgreRoad, 1u);
             st.sub_step = 1u;
         } else if (!st.message_busy) {
             host.SetFlag(kFlagAdultReiReunited, true);
-            detail::FinishStep(st);
+            internal::FinishStep(st);
         }
         break;
-    case detail::kStepThree:
+    case internal::kStepThree:
         if (st.sub_step == 0u) {
-            detail::EmitAdultEffectQuad(host.prim_emitter, {0.0f, 0.0f, detail::kScreenWidthPx, detail::kTopBarHeightPx,
-                                                            kPsxGouraudNeutral, kPsxGouraudNeutral,
-                                                            detail::kBrightColor, PsxAbrMode::Additive});
+            internal::EmitAdultEffectQuad(
+                host.prim_emitter, {0.0f, 0.0f, internal::kScreenWidthPx, internal::kTopBarHeightPx, kPsxGouraudNeutral,
+                                    kPsxGouraudNeutral, internal::kBrightColor, PsxAbrMode::Additive});
             host.SetFlag(kFlagAdultGarrTempleCleared, true);
-            detail::EmitAdvance(host, kScenarioIdHiddenFactory);
-            detail::FinishStep(st);
+            internal::EmitAdvance(host, kScenarioIdHiddenFactory);
+            internal::FinishStep(st);
         }
         break;
     default:
@@ -117,17 +119,17 @@ void Scena08Frame(ScenarioHost& host) {
 i32 Scena08Probe(ScenarioHost& host, u16 x, u16 y) {
     if ((host.state.area_id == kAreaMcNeilFarm || host.state.area_id == kAreaDaunaMineAdult) &&
         !host.TestFlag(kFlagAdultZombieDragonCleared) && x == kScena08FarmX && y == kScena08FarmY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if (host.state.area_id == kAreaOgreRoad && !host.TestFlag(kFlagAdultReiReunited) && x == kScena08OgreX &&
         y == kScena08OgreY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     if (host.state.area_id == kAreaGarrTemple && !host.TestFlag(kFlagAdultGarrTempleCleared) && x == kScena08TempleX &&
         y == kScena08TempleY) {
-        detail::ActivateStep(host.state, detail::kStepThree);
+        internal::ActivateStep(host.state, internal::kStepThree);
         return 2;
     }
     return -1;
@@ -135,25 +137,25 @@ i32 Scena08Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA09: Hidden Factory, Huge Slug, Yggdrasil ---
 void Scena09Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdHiddenFactory, kBgmFactory, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdHiddenFactory, kBgmFactory, internal::kPartyPresetAdultCore);
 }
 
 void Scena09Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
         if (st.sub_step == 0u) {
-            detail::EmitAdultSparkTri(host.prim_emitter, detail::kEmblemPosX, detail::kEmblemPosY,
-                                      detail::kCreditsGlyphSize);
-            detail::EmitBattle(host, kAreaHiddenFactorySlug, kEncounterHugeSlug);
+            internal::EmitAdultSparkTri(host.prim_emitter, internal::kEmblemPosX, internal::kEmblemPosY,
+                                        internal::kCreditsGlyphSize);
+            internal::EmitBattle(host, kAreaHiddenFactorySlug, kEncounterHugeSlug);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagHiddenFactoryCleared, true);
-            detail::FinishStep(st);
+            internal::FinishStep(st);
         }
     } else if (step == 2u) {
         host.SetFlag(kFlagYggdrasilCommuneDone, true);
-        detail::EmitAdvance(host, kScenarioIdSeaAndGuild);
-        detail::FinishStep(st);
+        internal::EmitAdvance(host, kScenarioIdSeaAndGuild);
+        internal::FinishStep(st);
     }
 }
 
@@ -165,12 +167,12 @@ void Scena09Frame(ScenarioHost& host) {
 i32 Scena09Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaHiddenFactorySlug && !host.TestFlag(kFlagHiddenFactoryCleared) &&
         x == kScena09FactoryX && y == kScena09FactoryY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if (host.state.area_id == kAreaYggdrasilWyndia && !host.TestFlag(kFlagYggdrasilCommuneDone) &&
         x == kScena09YggdrasilX && y == kScena09YggdrasilY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     return -1;
@@ -178,27 +180,27 @@ i32 Scena09Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA10: Cliff Gaist, Ship Parts Board, Garr Flashback, Machine Guild Dock ---
 void Scena10Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdSeaAndGuild, kBgmGuildDock, kPartyPresetGarrFlashback);
+    internal::InitAdultScenarioBase(host, kScenarioIdSeaAndGuild, kBgmGuildDock, kPartyPresetGarrFlashback);
 }
 
 void Scena10Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
         if (st.sub_step == 0u) {
-            detail::EmitBattle(host, kAreaCliffGaist, kEncounterGaist);
+            internal::EmitBattle(host, kAreaCliffGaist, kEncounterGaist);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagGaistDefeated, true);
-            detail::FinishStep(st);
+            internal::FinishStep(st);
         }
     } else if (step == 2u) {
         if (st.script_vars[0] >= kScena10PartsRequired) {
             host.SetFlag(kFlagShipPartsComplete, true);
             host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-            detail::EmitWarp(host, kAreaMachineGuildDock, kScena10PartsX, kScena10PartsY);
-            detail::EmitAdvance(host, kScenarioIdShisuVoyage);
+            internal::EmitWarp(host, kAreaMachineGuildDock, kScena10PartsX, kScena10PartsY);
+            internal::EmitAdvance(host, kScenarioIdShisuVoyage);
         } else {
-            detail::EmitMsg(host, kAreaSteelGrave, 1u);
+            internal::EmitMsg(host, kAreaSteelGrave, 1u);
         }
         st.script_active = false;
         st.step = 0u;
@@ -213,12 +215,12 @@ void Scena10Frame(ScenarioHost& host) {
 i32 Scena10Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaCliffGaist && !host.TestFlag(kFlagGaistDefeated) && x == kScena10GaistX &&
         y == kScena10GaistY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if ((host.state.area_id == kAreaSteelGrave || host.state.area_id == kAreaMachineGuildDock) &&
         !host.TestFlag(kFlagShipPartsComplete) && x == kScena10PartsX && y == kScena10PartsY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     return -1;
@@ -226,20 +228,20 @@ i32 Scena10Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA11: Mariner Voyage, Shisu Cooking / Herb Mini-Arc, Parch, Zig Boat ---
 void Scena11Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdShisuVoyage, kBgmSeaVoyage, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdShisuVoyage, kBgmSeaVoyage, internal::kPartyPresetAdultCore);
 }
 
 void Scena11Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
         host.SetFlag(kFlagShisuDishServed, true);
-        detail::EmitMsg(host, kAreaParchShisu, 1u);
+        internal::EmitMsg(host, kAreaParchShisu, 1u);
         st.script_active = false;
         st.step = 0u;
     } else if (step == 2u) {
         host.SetFlag(kFlagZigBoatCrossed, true);
-        detail::EmitWarp(host, kAreaBlackShipBoost, kScena12BoostX, kScena12BoostY);
-        detail::EmitAdvance(host, kScenarioIdBlackShip);
+        internal::EmitWarp(host, kAreaBlackShipBoost, kScena12BoostX, kScena12BoostY);
+        internal::EmitAdvance(host, kScenarioIdBlackShip);
         st.script_active = false;
         st.step = 0u;
     }
@@ -253,12 +255,12 @@ void Scena11Frame(ScenarioHost& host) {
 i32 Scena11Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaParchShisu && !host.TestFlag(kFlagShisuDishServed) && x == kScena11ShisuX &&
         y == kScena11ShisuY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if (host.state.area_id == kAreaZigBoat && !host.TestFlag(kFlagZigBoatCrossed) && x == kScena11BoatX &&
         y == kScena11BoatY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     return -1;
@@ -266,15 +268,15 @@ i32 Scena11Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA12: Black Ship Boost Counter & Ammonite Boss ---
 void Scena12Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdBlackShip, kBgmBlackShip, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdBlackShip, kBgmBlackShip, internal::kPartyPresetAdultCore);
 }
 
 void Scena12Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
-        detail::EmitAdultEffectQuad(host.prim_emitter, {0.0f, detail::kEmblemPosY, detail::kScreenWidthPx,
-                                                        detail::kCreditsGlyphSize, detail::kBrightColor,
-                                                        kPsxGouraudNeutral, detail::kDimColor, PsxAbrMode::Additive});
+        internal::EmitAdultEffectQuad(
+            host.prim_emitter, {0.0f, internal::kEmblemPosY, internal::kScreenWidthPx, internal::kCreditsGlyphSize,
+                                internal::kBrightColor, kPsxGouraudNeutral, internal::kDimColor, PsxAbrMode::Additive});
         ++st.script_vars[0];
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kSeBoostPulse});
         if (st.script_vars[0] >= kBoostTargetTicks) {
@@ -284,12 +286,12 @@ void Scena12Dispatch(ScenarioHost& host, u8 step) {
         }
     } else if (step == 2u) {
         if (st.sub_step == 0u) {
-            detail::EmitBattle(host, kAreaBlackShipAmmonite, kEncounterAmmonite);
+            internal::EmitBattle(host, kAreaBlackShipAmmonite, kEncounterAmmonite);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagAmmoniteDefeated, true);
-            detail::EmitAdvance(host, kScenarioIdDragnier);
-            detail::FinishStep(st);
+            internal::EmitAdvance(host, kScenarioIdDragnier);
+            internal::FinishStep(st);
         }
     }
 }
@@ -302,12 +304,12 @@ void Scena12Frame(ScenarioHost& host) {
 i32 Scena12Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaBlackShipBoost && !host.TestFlag(kFlagBlackShipBoostCleared) &&
         x == kScena12BoostX && y == kScena12BoostY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if (host.state.area_id == kAreaBlackShipAmmonite && !host.TestFlag(kFlagAmmoniteDefeated) &&
         x == kScena12AmmoniteX && y == kScena12AmmoniteY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     return -1;
@@ -315,27 +317,27 @@ i32 Scena12Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA13: Container Yard, Kombinat, Dragnier Surface & Elder ---
 void Scena13Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdDragnier, kBgmDragnier, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdDragnier, kBgmDragnier, internal::kPartyPresetAdultCore);
 }
 
 void Scena13Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
         host.SetFlag(kFlagContainerYardCleared, true);
-        detail::EmitWarp(host, kAreaDragnierSurface, kScena13ElderX, kScena13ElderY);
+        internal::EmitWarp(host, kAreaDragnierSurface, kScena13ElderX, kScena13ElderY);
         st.script_active = false;
         st.step = 0u;
     } else if (step == 2u) {
         if (st.sub_step == 0u) {
-            detail::EmitAdultEffectQuad(host.prim_emitter,
-                                        {0.0f, 0.0f, detail::kScreenWidthPx, detail::kEmblemPosY, detail::kDimColor,
-                                         detail::kDimColor, detail::kDimColor, PsxAbrMode::HalfAlpha});
-            detail::EmitBattle(host, kAreaDragnierElder, kEncounterElder);
+            internal::EmitAdultEffectQuad(
+                host.prim_emitter, {0.0f, 0.0f, internal::kScreenWidthPx, internal::kEmblemPosY, internal::kDimColor,
+                                    internal::kDimColor, internal::kDimColor, PsxAbrMode::HalfAlpha});
+            internal::EmitBattle(host, kAreaDragnierElder, kEncounterElder);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagDragnierElderDefeated, true);
-            detail::EmitAdvance(host, kScenarioIdDesertCaerXhan);
-            detail::FinishStep(st);
+            internal::EmitAdvance(host, kScenarioIdDesertCaerXhan);
+            internal::FinishStep(st);
         }
     }
 }
@@ -348,12 +350,12 @@ void Scena13Frame(ScenarioHost& host) {
 i32 Scena13Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaContainerYard && !host.TestFlag(kFlagContainerYardCleared) &&
         x == kScena13ContainerX && y == kScena13ContainerY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if ((host.state.area_id == kAreaDragnierSurface || host.state.area_id == kAreaDragnierElder) &&
         !host.TestFlag(kFlagDragnierElderDefeated) && x == kScena13ElderX && y == kScena13ElderY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     return -1;
@@ -361,7 +363,7 @@ i32 Scena13Probe(ScenarioHost& host, u16 x, u16 y) {
 
 } // namespace
 
-namespace detail {
+namespace internal {
 
 void InitAdultScenarioBase(ScenarioHost& host, u32 scenario_id, u32 bgm_id, u32 party_preset) {
     host.state.scenario_id = static_cast<u8>(scenario_id);
@@ -395,7 +397,7 @@ void EmitAdultSparkTri(PsxPrimEmitter* emitter, f32 cx, f32 cy, f32 radius) {
     emitter->EmitPolyG3(tri, kEffectOtZMid, kEffectLayerFront, true, PsxAbrMode::Additive, true);
 }
 
-} // namespace detail
+} // namespace internal
 
 ScenarioProgram MakeScena08Program() noexcept {
     return {kScenarioIdAdultTimeskip, "scena08", Scena08Init, Scena08Frame, Scena08Probe, Scena08Dispatch};
@@ -416,4 +418,4 @@ ScenarioProgram MakeScena13Program() noexcept {
     return {kScenarioIdDragnier, "scena13", Scena13Init, Scena13Frame, Scena13Probe, Scena13Dispatch};
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

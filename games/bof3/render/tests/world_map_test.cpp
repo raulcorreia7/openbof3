@@ -1,6 +1,6 @@
 #include <bof3/assets/import/retail_adapter.hpp>
-#include <bof3/systems/world/region_registry.hpp>
 #include <bof3/render/scene/world_map_render.hpp>
+#include <bof3/systems/world/region_registry.hpp>
 #include <bof3/systems/world/world_map_controller.hpp>
 
 // clang-format off
@@ -13,7 +13,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::worldmap;
+using namespace bof3::world;
 
 FieldMap MakeTestRegionalMap(u32 width, u32 height) {
     FieldMap map{};
@@ -116,8 +116,8 @@ TEST_CASE("WorldMapController handles FieldMap traversal, ? encounters, camp, se
 
     // Render uses AreaPresenter + PsxPrimEmitter from FieldMap (zero synthetic sin*cos)
     field::AreaPresenter presenter{};
-    overlays::PsxPrimEmitter emitter{};
-    const auto stats = worldmap::RenderWorldMap(wm, presenter, emitter);
+    story::PsxPrimEmitter emitter{};
+    const auto stats = world::RenderWorldMap(wm, presenter, emitter);
     CHECK(stats.terrain_stats.terrain_quads == 32u * 32u);
     CHECK(stats.pin_sprites == wm.Nodes().size());
     CHECK(stats.route_dot_sprites > 0u);
@@ -153,7 +153,7 @@ TEST_CASE("Real-disc all 5 regional worlds (world00..04) load FieldMap geometry 
 
     std::array<bool, kWorldFolderCount> worlds_verified{};
     field::AreaPresenter presenter{};
-    overlays::PsxPrimEmitter emitter{};
+    story::PsxPrimEmitter emitter{};
 
     for (const auto& spec : AllRegionalWorlds()) {
         CAPTURE(spec.area_id);
@@ -167,7 +167,7 @@ TEST_CASE("Real-disc all 5 regional worlds (world00..04) load FieldMap geometry 
 
         WorldMapController wm{};
         REQUIRE(wm.EnterRegion(spec.area_id, &area, &content->world_map));
-        const auto render_stats = worldmap::RenderWorldMap(wm, presenter, emitter);
+        const auto render_stats = world::RenderWorldMap(wm, presenter, emitter);
         CHECK(render_stats.terrain_stats.terrain_quads == static_cast<usize>(area.width) * area.height);
         worlds_verified[spec.world_index] = true;
     }

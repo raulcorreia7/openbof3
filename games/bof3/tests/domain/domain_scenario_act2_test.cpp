@@ -1,9 +1,9 @@
-#include <bof3/story/childhood/arena_entry.hpp>
-#include <bof3/story/childhood/emitai_match.hpp>
 #include <bof3/story/adult/fairy_dolphin.hpp>
-#include <bof3/story/childhood/garr_match.hpp>
 #include <bof3/story/adult/gisshan_camp.hpp>
 #include <bof3/story/adult/shisu_voyage.hpp>
+#include <bof3/story/childhood/arena_entry.hpp>
+#include <bof3/story/childhood/emitai_match.hpp>
+#include <bof3/story/childhood/garr_match.hpp>
 #include <bof3/story/childhood/wyndia_castle.hpp>
 
 #include "../fixtures/scenario_host_fixture.hpp"
@@ -13,7 +13,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::domain::scenario;
+using namespace bof3::story;
 
 using Act2Fake = bof3::test_fixtures::ScenarioHostFixture;
 

@@ -7,8 +7,8 @@
 
 namespace {
 
-using namespace bof3::importer;
-using namespace bof3::retail;
+using namespace bof3::assets::import;
+using namespace bof3::assets::formats;
 using bof3::BattleAnimation;
 using bof3::BattleClip;
 using sim::RenderImage;
@@ -286,11 +286,11 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
 
 } // namespace
 
-void bof3::importer::LoadBattleParty(const CatalogSource& disc, GameContent& content) {
+void bof3::assets::import::LoadBattleParty(const CatalogSource& disc, GameContent& content) {
     content.sprites = PartySprites(disc, &content.party_animations);
 }
 
 extern "C" bool engine_load_sprites(const char* source, std::vector<sim::RenderImage>* sprites, core::Str* error) {
-    return bof3::importer::LoadCatalog(source, sprites, error,
-                                       [](const CatalogSource& disc) { return PartySprites(disc, nullptr); });
+    return bof3::assets::import::LoadCatalog(source, sprites, error,
+                                             [](const CatalogSource& disc) { return PartySprites(disc, nullptr); });
 }

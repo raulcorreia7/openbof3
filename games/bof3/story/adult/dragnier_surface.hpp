@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:dragnier.surface] Source: SCENA13 (emi/scenario/scena13/00 :: Scene_Scenario13TestStepTrigger)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::dragnier_surface {
+namespace bof3::story::dragnier_surface {
 
 inline constexpr u32 kMsgDragnierA = 20u;
 inline constexpr u32 kMsgDragnierB = 38u;
@@ -330,4 +331,4 @@ inline void StepDragnierSurface(Host& h, const DragnierOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::dragnier_surface
+} // namespace bof3::story::dragnier_surface

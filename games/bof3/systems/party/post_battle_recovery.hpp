@@ -9,7 +9,7 @@
 
 #include <entt/entity/registry.hpp>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 inline constexpr u32 kStatusNone = 0u;
 inline constexpr u32 kStatusKo = 1u << 0u;
@@ -102,4 +102,4 @@ inline usize ApplyPostBattleRecovery(entt::registry& reg, const PartyRoster& ros
     return recovered;
 }
 
-} // namespace bof3::systems
+} // namespace bof3::party

@@ -5,18 +5,18 @@
 namespace bof3::script {
 namespace {
 
-constexpr u8 kControlIf = static_cast<u8>(domain::scenario::SetupControl::If);
-constexpr u8 kControlIfNot = static_cast<u8>(domain::scenario::SetupControl::IfNot);
-constexpr u8 kControlIfChain = static_cast<u8>(domain::scenario::SetupControl::IfChain);
-constexpr u8 kControlChainEnd = static_cast<u8>(domain::scenario::SetupControl::ChainEnd);
-constexpr u8 kControlChainElseIf = static_cast<u8>(domain::scenario::SetupControl::ChainElseIf);
-constexpr u8 kControlChainElse = static_cast<u8>(domain::scenario::SetupControl::ChainElse);
-constexpr u8 kControlChainBranchEnd = static_cast<u8>(domain::scenario::SetupControl::ChainBranchEnd);
-constexpr u8 kControlSetScenarioIdByte = static_cast<u8>(domain::scenario::SetupControl::SetScenarioIdByte);
-constexpr u8 kControlSetScenarioId = static_cast<u8>(domain::scenario::SetupControl::SetScenarioID);
-constexpr u8 kControlBlockElse = static_cast<u8>(domain::scenario::SetupControl::BlockElse);
-constexpr u8 kControlBlockEnd = static_cast<u8>(domain::scenario::SetupControl::BlockEnd);
-constexpr u8 kControlStreamEnd = static_cast<u8>(domain::scenario::SetupControl::StreamEnd);
+constexpr u8 kControlIf = static_cast<u8>(story::SetupControl::If);
+constexpr u8 kControlIfNot = static_cast<u8>(story::SetupControl::IfNot);
+constexpr u8 kControlIfChain = static_cast<u8>(story::SetupControl::IfChain);
+constexpr u8 kControlChainEnd = static_cast<u8>(story::SetupControl::ChainEnd);
+constexpr u8 kControlChainElseIf = static_cast<u8>(story::SetupControl::ChainElseIf);
+constexpr u8 kControlChainElse = static_cast<u8>(story::SetupControl::ChainElse);
+constexpr u8 kControlChainBranchEnd = static_cast<u8>(story::SetupControl::ChainBranchEnd);
+constexpr u8 kControlSetScenarioIdByte = static_cast<u8>(story::SetupControl::SetScenarioIdByte);
+constexpr u8 kControlSetScenarioId = static_cast<u8>(story::SetupControl::SetScenarioID);
+constexpr u8 kControlBlockElse = static_cast<u8>(story::SetupControl::BlockElse);
+constexpr u8 kControlBlockEnd = static_cast<u8>(story::SetupControl::BlockEnd);
+constexpr u8 kControlStreamEnd = static_cast<u8>(story::SetupControl::StreamEnd);
 constexpr u8 kTestIndexMask = 0x1Fu;
 constexpr u8 kVarIndexShift = 2u;
 constexpr u8 kVarIndexMask = 0x03u;

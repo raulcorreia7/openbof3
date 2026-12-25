@@ -6,7 +6,7 @@
 #include <expected>
 #include <memory>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 // Read-only io::mount over an already-opened DiscSource. The source's file list is
 // indexed once at construction; file contents are read through the source on open(), never through
@@ -14,4 +14,4 @@ namespace bof3::importer {
 [[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
 MakeDiscMount(const std::shared_ptr<const DiscSource>& reader);
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

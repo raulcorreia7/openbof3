@@ -1,11 +1,10 @@
-#include <bof3/assets/import/retail_adapter.hpp>
-#include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/formats/area.hpp>
-#include <bof3/assets/schema/content.hpp>
-#include <engine/sim/host_bridge.hpp>
-
 #include <bof3/assets/import/area_sprites.hpp>
 #include <bof3/assets/import/catalog.hpp>
+#include <bof3/assets/import/retail_adapter.hpp>
+#include <bof3/assets/import/retail_tables.hpp>
+#include <bof3/assets/schema/content.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
 #include <array>
@@ -16,7 +15,7 @@
 
 namespace {
 
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 using bof3::FieldMap;
 
 TEST_CASE("Field catalog preserves the previous scene on load failure") {
@@ -499,9 +498,10 @@ TEST_CASE("engine_load_content boots lazily and decodes area024 on demand") {
     const auto& content = *static_cast<const bof3::GameContent*>(pkg.data.get());
     CHECK(content.areas.empty());
     CHECK(content.area_manifest.size() == 200u);
-    CHECK(content.catalog.find("character", "ryu") != nullptr);
-    CHECK(content.catalog.find("growth", "ryu_1") != nullptr);
-    CHECK(content.catalog.find("fairy", "0") != nullptr);
+    REQUIRE(content.CatalogPtr() != nullptr);
+    CHECK(content.CatalogPtr()->find("character", "ryu") != nullptr);
+    CHECK(content.CatalogPtr()->find("growth", "ryu_1") != nullptr);
+    CHECK(content.CatalogPtr()->find("fairy", "0") != nullptr);
     bof3::FieldMap dauna;
     REQUIRE_MESSAGE(content.LoadArea(24u, dauna, &error), error.c_str());
     CHECK(dauna.area_id == "area024");

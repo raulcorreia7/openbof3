@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 Expected<std::vector<byte>, Str> CatalogSource::ReadFile(StrView path) const {
     if (m_reader) return m_reader->ReadFile(path);
@@ -28,10 +28,10 @@ std::vector<DiscFileEntry> CatalogSource::ListFiles(StrView suffix) const {
     return files;
 }
 
-bof3::retail::EmiArchive CatalogSource::Archive(StrView path) const {
+bof3::assets::formats::EmiArchive CatalogSource::Archive(StrView path) const {
     auto raw = ReadFile(path);
     if (!raw) throw std::runtime_error(raw.error());
-    auto base = bof3::retail::ParseEmi(*raw);
+    auto base = bof3::assets::formats::ParseEmi(*raw);
     if (!m_overlays) return base;
 
     std::vector<byte> executable;
@@ -47,4 +47,4 @@ bof3::retail::EmiArchive CatalogSource::Archive(StrView path) const {
     return std::move(resolved->archive);
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

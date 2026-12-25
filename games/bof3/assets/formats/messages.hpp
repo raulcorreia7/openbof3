@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::usize;
 struct MessageTable {
@@ -18,4 +18,4 @@ struct MessageTable {
 MessageTable ParseMessages(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeMessages(const MessageTable& table);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

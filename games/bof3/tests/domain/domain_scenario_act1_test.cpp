@@ -15,7 +15,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::domain::scenario;
+using namespace bof3::story;
 
 using FakeScenario = bof3::test_fixtures::ScenarioHostFixture;
 

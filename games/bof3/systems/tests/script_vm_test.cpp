@@ -58,7 +58,7 @@ TEST_CASE("SetupStreamVM evaluates all 21 retail tests and runs If/IfNot/IfChain
 }
 
 TEST_CASE("ActorScriptVM executes flow, walk, stage, sound, appearance, wait, control, and motion ops") {
-    bof3::overlays::PsxPrimEmitter emitter;
+    bof3::story::PsxPrimEmitter emitter;
     ActorScriptHost host{};
     host.prim_emitter = &emitter;
     ActorScriptState st{};

@@ -1,13 +1,13 @@
+#include <bof3/render/ui/ui_widgets_render.hpp>
+
 #include "scene_host.hpp"
 #include "world_map_render.hpp"
-
-#include <bof3/render/ui/ui_widgets_render.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 
-namespace bof3::shell {
+namespace bof3::scene {
 namespace {
 
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
@@ -137,6 +137,109 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
     }
 }
 
+namespace {
+
+void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameContent& content,
+                         const entt::registry& reg, const BattleScene& battle, ShellRenderScratch& scratch) {
+    const bool attacking = (battle.phase == BattlePhase::Execute && battle.action_ticks > 0u);
+    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        const bool alive = (i < battle.enemies.size() && reg.valid(battle.enemies[i]) &&
+                            reg.try_get<party::Vitals>(battle.enemies[i]) != nullptr &&
+                            reg.get<party::Vitals>(battle.enemies[i]).hp > 0);
+        const u32 sprite_id = battle.enemy_defs[i].sprite_id;
+        const sim::RenderImage* img = nullptr;
+        if (sprite_id < content.enemy_animations.size()) {
+            const auto& clip =
+                attacking ? content.enemy_animations[sprite_id].attack : content.enemy_animations[sprite_id].idle;
+            img = clip.Sample(battle.anim_tick);
+        }
+        if (img == nullptr && sprite_id < content.enemies.size()) img = &content.enemies[sprite_id];
+        if (img == nullptr) continue;
+        const u64 tid = kEnemyTexBaseId + sprite_id;
+        UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *img);
+        const openbof::ColorRGBA tint = alive ? kWhiteColor : openbof::ColorRGBA{1.0f, 0.4f, 0.4f, 0.35f};
+        scratch.sprites.push_back(
+            openbof::SpriteDraw{{kBattleEnemyOrigin + static_cast<f32>(i) * 2.0f, 0.0f, kBattleEnemyOrigin},
+                                {kBattleEnemySpriteSize, kBattleEnemySpriteSize},
+                                {0.5f, 0.0f},
+                                {0.0f, 0.0f},
+                                {1.0f, 1.0f},
+                                tint,
+                                tid,
+                                0u,
+                                kSpriteLayer,
+                                openbof::kBlendAlpha,
+                                true,
+                                false,
+                                true,
+                                false,
+                                false});
+    }
+}
+
+void AppendBattlePartySprites(const openbof::HostServiceTable* services, const GameContent& content,
+                              const party::PartyRoster& roster, const BattleScene& battle,
+                              ShellRenderScratch& scratch) {
+    constexpr u64 kBattlePartyTexBase = 0x710000ULL;
+    constexpr f32 kBattlePartyOriginZ = 14.5f;
+    const bool attacking = (battle.phase == BattlePhase::Execute && battle.action_ticks > 0u);
+    for (usize i = 0u; i < roster.active_members.size() && i < kBattleMaxPartyCards; ++i) {
+        const sim::RenderImage* pimg = nullptr;
+        if (i < content.party_animations.size()) {
+            const auto& clip = attacking ? content.party_animations[i].attack : content.party_animations[i].idle;
+            pimg = clip.Sample(battle.anim_tick);
+        }
+        if (pimg == nullptr && i < content.sprites.size()) pimg = &content.sprites[i];
+        if (pimg == nullptr) continue;
+        const u64 ptid = kBattlePartyTexBase + i;
+        UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *pimg);
+        scratch.sprites.push_back(
+            openbof::SpriteDraw{{kBattleEnemyOrigin + static_cast<f32>(i) * 1.8f, 0.0f, kBattlePartyOriginZ},
+                                {1.2f, 1.5f},
+                                {0.5f, 0.0f},
+                                {0.0f, 0.0f},
+                                {1.0f, 1.0f},
+                                kWhiteColor,
+                                ptid,
+                                0u,
+                                kSpriteLayer,
+                                openbof::kBlendAlpha,
+                                true,
+                                false,
+                                true,
+                                false,
+                                false});
+    }
+}
+
+usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster& roster, usize active_actor_index,
+                            std::array<battle::BattlePartyCardView, kBattleMaxPartyCards>& cards) noexcept {
+    usize card_count = 0u;
+    for (const entt::entity e : roster.active_members) {
+        if (card_count >= cards.size() || !reg.valid(e)) continue;
+        const usize slot = card_count;
+        auto& c = cards[card_count++];
+        if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
+            c.name = id->name.data();
+            c.actor_id = id->character_id % kPortraitActorMod;
+        } else {
+            c.name = "Ryu";
+        }
+        if (const auto* v = reg.try_get<party::Vitals>(e)) {
+            c.hp = v->hp;
+            c.ap = v->ap;
+        }
+        if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
+            c.max_hp = std::max<i64>(1, r->max_hp);
+            c.max_ap = std::max<i64>(1, r->max_ap);
+        }
+        c.active_turn = (slot == active_actor_index);
+    }
+    return card_count;
+}
+
+} // namespace
+
 void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const {
     if (m_current_area != nullptr) {
         field::FieldCamera battle_cam{};
@@ -144,29 +247,8 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
     }
     if (openbof::SupportsRender(services) && m_content != nullptr) {
-        for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
-            const u32 sprite_id = battle.enemy_defs[i].sprite_id;
-            if (sprite_id < m_content->enemies.size()) {
-                const u64 tid = kEnemyTexBaseId + sprite_id;
-                UploadEnemyImageCached(services, m_render.uploaded_stamps, tid, m_content->enemies[sprite_id]);
-                m_render.sprites.push_back(
-                    openbof::SpriteDraw{{kBattleEnemyOrigin + static_cast<f32>(i) * 2.0f, 0.0f, kBattleEnemyOrigin},
-                                        {kBattleEnemySpriteSize, kBattleEnemySpriteSize},
-                                        {0.5f, 0.0f},
-                                        {0.0f, 0.0f},
-                                        {1.0f, 1.0f},
-                                        kWhiteColor,
-                                        tid,
-                                        0u,
-                                        kSpriteLayer,
-                                        openbof::kBlendAlpha,
-                                        true,
-                                        false,
-                                        true,
-                                        false,
-                                        false});
-            }
-        }
+        AppendBattleEnemies(services, *m_content, m_world.Registry(), battle, m_render);
+        AppendBattlePartySprites(services, *m_content, m_roster, battle, m_render);
     }
 
     m_render.ui_batch.Clear();
@@ -176,28 +258,19 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
                           tick, m_viewport_w, m_viewport_h);
 
     std::array<battle::BattlePartyCardView, kBattleMaxPartyCards> cards{};
-    usize card_count = 0u;
-    const auto& reg = m_world.Registry();
-    for (const entt::entity e : m_roster.active_members) {
-        if (card_count >= cards.size() || !reg.valid(e)) continue;
-        auto& c = cards[card_count++];
-        if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
-            c.name = id->name.data();
-            c.actor_id = id->character_id % kPortraitActorMod;
-        } else {
-            c.name = "Ryu";
-        }
-        if (const auto* v = reg.try_get<systems::Vitals>(e)) {
-            c.hp = v->hp;
-            c.ap = v->ap;
-        }
-        if (const auto* r = reg.try_get<systems::ResolvedAttributes>(e)) {
-            c.max_hp = std::max<i64>(1, r->max_hp);
-            c.max_ap = std::max<i64>(1, r->max_ap);
-        }
-        c.active_turn = (card_count == 1u);
-    }
-    const battle::BattleHudView hud_view{.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count}};
+    const usize card_count = BuildBattlePartyCards(m_world.Registry(), m_roster, battle.active_actor_index, cards);
+    std::array<battle::BattleDamagePopup, 16u> popup_views{};
+    const usize popup_count = std::min(battle.popups.size(), popup_views.size());
+    for (usize i = 0u; i < popup_count; ++i) popup_views[i] = battle.popups[i].popup;
+
+    battle::BattleHudView hud_view{};
+    hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count};
+    hud_view.popups = Span<const battle::BattleDamagePopup>{popup_views.data(), popup_count};
+    hud_view.banner = battle.banner;
+    hud_view.submenu.open = battle.submenu_open;
+    hud_view.submenu.title = battle.submenu_title;
+    hud_view.submenu.entries = battle.submenu_entries;
+    hud_view.submenu.selected_index = battle.submenu_cursor;
     ui::RenderBattleHud(m_ui_presenter, m_render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
 
     m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(), m_render.ui_batch.sprites.end());
@@ -238,8 +311,8 @@ void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const
 
 void ShellHost::RenderWorldMapScene(const openbof::HostServiceTable* services, const WorldMapScene& wm) const {
     const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
-    (void)worldmap::RenderWorldMap(wm.controller, m_area_presenter, m_render.emitter,
-                                   {.frame_count = m_tick_count, .aspect_ratio = aspect, .allow_widescreen = true});
+    (void)world::RenderWorldMap(wm.controller, m_area_presenter, m_render.emitter,
+                                {.frame_count = m_tick_count, .aspect_ratio = aspect, .allow_widescreen = true});
     if (openbof::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         const auto draws = m_area_presenter.LastMeshDraws();
         (void)services->render->draw_meshes(services->host, draws.data(), draws.size());
@@ -276,14 +349,14 @@ void ShellHost::RenderMenuScene(const openbof::HostServiceTable* services, const
     menu::CampMenuConfig cfg = menu_scene.config;
     const menu::CampMenuBindings bindings{
         .registry = const_cast<entt::registry*>(&m_world.Registry()),
-        .roster = const_cast<systems::PartyRoster*>(&m_roster),
-        .inventory = const_cast<systems::Inventory*>(&m_inventory),
+        .roster = const_cast<party::PartyRoster*>(&m_roster),
+        .inventory = const_cast<party::Inventory*>(&m_inventory),
         .content = m_content,
         .config = &cfg,
         .in_dungeon = menu_scene.in_dungeon,
     };
-    ui::RenderCampMenu(menu_scene.camp_menu, m_ui_presenter, m_render.ui_batch, bindings, static_cast<u32>(m_tick_count),
-                       static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
+    ui::RenderCampMenu(menu_scene.camp_menu, m_ui_presenter, m_render.ui_batch, bindings,
+                       static_cast<u32>(m_tick_count), static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
     (void)m_render.ui_batch.Submit(services);
 }
 
@@ -405,4 +478,4 @@ void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*a
     EmitFrameHud(services);
 }
 
-} // namespace bof3::shell
+} // namespace bof3::scene

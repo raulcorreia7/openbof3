@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:area.parch_shisu] Source: SHISU (emi/etc/shisu/00 :: Shisu_GetToppingSize, Shisu_ScoreDish)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::parch_shisu {
+namespace bof3::story::parch_shisu {
 
 inline constexpr u32 kMsgParchOutro = 64u;
 
@@ -271,4 +272,4 @@ inline void StepParchShisu(Host& h, const ParchOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::parch_shisu
+} // namespace bof3::story::parch_shisu

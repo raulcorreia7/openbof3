@@ -267,22 +267,22 @@ void HydrateMilestones(MasterRecord& master, const sim::PrototypeRecord& rec) {
 [[nodiscard]] u32 EvalLevelThreshold(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, u32 base_threshold,
                                      MasterId master_id, entt::entity member) {
     if (rules == nullptr || arena == nullptr) return base_threshold;
-    const std::array<modding::ArenaRuleParam, 1u> params{{
+    const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
     }};
-    const auto res = modding::EvaluateArenaRule(*rules, *arena, "master.level_threshold"_id,
-                                                static_cast<::core::f64>(base_threshold), {}, params, member);
+    const auto res = core::EvaluateArenaRule(*rules, *arena, "master.level_threshold"_id,
+                                             static_cast<::core::f64>(base_threshold), {}, params, member);
     return res.value <= 0.0 ? 0u : static_cast<u32>(std::llround(res.value));
 }
 
 [[nodiscard]] i32 EvalStatDelta(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 base_delta,
                                 StrID stat_tag, MasterId master_id, entt::entity member) {
     if (rules == nullptr || arena == nullptr) return base_delta;
-    const std::array<modding::ArenaRuleParam, 1u> params{{
+    const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
     }};
-    const auto res = modding::EvaluateArenaRule(*rules, *arena, "master.stat_delta"_id,
-                                                static_cast<::core::f64>(base_delta), stat_tag, params, member);
+    const auto res = core::EvaluateArenaRule(*rules, *arena, "master.stat_delta"_id,
+                                             static_cast<::core::f64>(base_delta), stat_tag, params, member);
     return static_cast<i32>(std::llround(res.value));
 }
 

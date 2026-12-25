@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:mcneil_manor.approach] Source: SCENA02 (emi/scenario/scena02/00 :: Scene_CheckManorStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::mcneil_approach {
+namespace bof3::story::mcneil_approach {
 
 inline constexpr u32 kMsgMcneil = 54u;
 
@@ -197,4 +198,4 @@ inline void StepMcneil(Host& h, const McneilOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::mcneil_approach
+} // namespace bof3::story::mcneil_approach

@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using core::AudioClip;
@@ -26,7 +26,7 @@ constexpr u32 kSectorsPerCueUnit = 8u;
 constexpr u32 kCueTailTrimSectors = 150u;
 constexpr u32 kCdDoubleSpeedSectorsPerSec = 150u;
 constexpr u64 kMovieRgbaBudgetBytes = 256u * 1024u * 1024u;
-constexpr usize kRgbaChannels = codecs::mdec::kRgbaChannels;
+constexpr usize kRgbaChannels = assets::codecs::mdec::kRgbaChannels;
 constexpr usize kXaChannelCount = 256u;
 constexpr f32 kPcmNorm = 32768.0f;
 
@@ -62,14 +62,14 @@ u32 GeneDuration(const DiscSource& disc, const DiscFileEntry& file) {
 
 // Resamples decoded 16-bit XA PCM from 18.9/37.8 kHz into a 48 kHz float32 AudioClip.
 struct XaClipResampler {
-    codecs::xa::PredictorState predictor{};
+    assets::codecs::xa::PredictorState predictor{};
     AudioClip clip{};
     u32 phase = 0u;
     Vec2 previous{};
 
-    void AppendSector(const codecs::xa::Header& header, ByteSpan sector_2336) {
-        std::array<i16, codecs::xa::kMaxSectorSamples> pcm{};
-        const auto count = codecs::xa::DecodeSector(sector_2336, predictor, pcm);
+    void AppendSector(const assets::codecs::xa::Header& header, ByteSpan sector_2336) {
+        std::array<i16, assets::codecs::xa::kMaxSectorSamples> pcm{};
+        const auto count = assets::codecs::xa::DecodeSector(sector_2336, predictor, pcm);
         if (!count) throw std::runtime_error(std::string(count.error()));
 
         const u32 rate = header.SampleRateHz();
@@ -98,7 +98,7 @@ void IndexStreams(const DiscSource& disc, std::vector<Track>& tracks) {
         std::array<bool, kXaChannelCount> channels{};
         bool video = false;
         Sectors(disc, file, [&](ByteSpan raw) {
-            const auto header = codecs::xa::ParseHeader(raw);
+            const auto header = assets::codecs::xa::ParseHeader(raw);
             if (!header) return;
             if (header->IsVideo()) video = true;
             if (header->IsAudio()) channels[header->channel] = true;
@@ -120,12 +120,12 @@ void DecodeMovieStream(const DiscSource& disc, StrView path, u32 channel_index, 
     auto stream = disc.OpenStream(path);
     if (!stream) throw std::runtime_error(stream.error());
 
-    codecs::str::StreamDemuxer demux;
+    assets::codecs::str::StreamDemuxer demux;
     demux.Reset(**stream);
 
-    codecs::str::VideoFrameView view{};
+    assets::codecs::str::VideoFrameView view{};
     u64 total_pixels = 0u;
-    while (demux.NextFrame(view, [&](const codecs::xa::Header& hdr, ByteSpan sec) {
+    while (demux.NextFrame(view, [&](const assets::codecs::xa::Header& hdr, ByteSpan sec) {
         if (hdr.channel == channel_index) resampler.AppendSector(hdr, sec);
     })) {
         const u64 frame_pixels = u64{view.header.width} * view.header.height;
@@ -138,7 +138,7 @@ void DecodeMovieStream(const DiscSource& disc, StrView path, u32 channel_index, 
         image.height = view.header.height;
         image.rgba.resize(static_cast<usize>(frame_pixels * kRgbaChannels));
         const auto decoded =
-            codecs::mdec::DecodeFrame(view.bitstream, view.header.width, view.header.height, image.rgba);
+            assets::codecs::mdec::DecodeFrame(view.bitstream, view.header.width, view.header.height, image.rgba);
         if (!decoded) throw std::runtime_error(std::string(decoded.error()));
         frames.push_back(std::move(image));
     }
@@ -164,7 +164,7 @@ AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<R
         DecodeMovieStream(disc, file->path, track.index, resampler, frames, fps);
     } else {
         Sectors(disc, *file, [&](ByteSpan raw) {
-            const auto header = codecs::xa::ParseHeader(raw);
+            const auto header = assets::codecs::xa::ParseHeader(raw);
             if (!header) throw std::runtime_error(std::string(header.error()));
             if (header->channel == track.index && header->IsAudio()) resampler.AppendSector(*header, raw);
         });
@@ -179,4 +179,4 @@ AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<R
     return std::move(resampler.clip);
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

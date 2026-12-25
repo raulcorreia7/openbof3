@@ -7,9 +7,9 @@
 #include <algorithm>
 #include <format>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
-using bof3::retail::kUsaAddresses;
+using bof3::assets::formats::kUsaAddresses;
 
 template <class T> T Read(ByteSpan bytes, usize at) {
     auto value = core::ReadLe<T>(bytes, at);
@@ -72,4 +72,4 @@ void LoadWorldMap(const CatalogSource& disc, WorldMapContent& map) {
     map.regions.clear();
     for (const auto& layout : kRegions) map.regions.push_back(Region(disc, *executable, layout));
 }
-} // namespace bof3::importer
+} // namespace bof3::assets::import

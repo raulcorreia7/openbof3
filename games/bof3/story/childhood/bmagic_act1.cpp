@@ -1,10 +1,11 @@
+// [bof3:bmagic.childhood] Source: BMAGIC (emi/bmagic/magic001..021 :: magic001..magic021, magic020_WhelpBreath)
 #include "bmagic_act1.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
-namespace bof3::overlays::bmagic {
+namespace bof3::story::spells {
 namespace {
 
 constexpr f32 kPi = std::numbers::pi_v<f32>;
@@ -158,19 +159,19 @@ void EmitSpellPrimitives(BMagicExecutionState& state, const BMagicSpellDesc& des
 
 } // namespace
 
-std::optional<BMagicSpellDesc> Act1BMagicRegistry::Find(u16 magic_id) noexcept {
+std::optional<BMagicSpellDesc> ChildhoodSpells::Find(u16 magic_id) noexcept {
     for (const BMagicSpellDesc& desc : kAct1Spells) {
         if (desc.magic_id == magic_id) return desc;
     }
     return std::nullopt;
 }
 
-std::span<const BMagicSpellDesc> Act1BMagicRegistry::AllAct1Spells() noexcept {
+std::span<const BMagicSpellDesc> ChildhoodSpells::AllSpells() noexcept {
     return kAct1Spells;
 }
 
-void Act1BMagicRegistry::Begin(BMagicExecutionState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
-                               i16 target_y) noexcept {
+void ChildhoodSpells::Begin(BMagicExecutionState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
+                            i16 target_y) noexcept {
     state = BMagicExecutionState{};
     state.magic_id = magic_id;
     state.origin_x = origin_x;
@@ -180,7 +181,7 @@ void Act1BMagicRegistry::Begin(BMagicExecutionState& state, u16 magic_id, i16 or
     state.fade_count = BMagicRules::kPaletteFadeFrames;
 }
 
-bool Act1BMagicRegistry::StepTick(BMagicExecutionState& state, PsxPrimEmitter& emitter) {
+bool ChildhoodSpells::StepTick(BMagicExecutionState& state, PsxPrimEmitter& emitter) {
     if (state.finished) return false;
     const std::optional<BMagicSpellDesc> desc_opt = Find(state.magic_id);
     const BMagicSpellDesc desc =
@@ -206,4 +207,4 @@ bool Act1BMagicRegistry::StepTick(BMagicExecutionState& state, PsxPrimEmitter& e
     return impact_now;
 }
 
-} // namespace bof3::overlays::bmagic
+} // namespace bof3::story::spells

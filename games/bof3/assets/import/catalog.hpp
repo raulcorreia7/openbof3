@@ -1,8 +1,8 @@
 #pragma once
-#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/messages.hpp>
 #include <bof3/assets/formats/texture.hpp>
+#include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/content.hpp>
 #include <content/localization/text.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -11,15 +11,15 @@
 
 #include <stdexcept>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 void LoadSystemMessages(const CatalogSource& disc, GameContent& content);
-std::vector<Str> DecodeFieldMessages(const bof3::retail::EmiArchive& archive,
+std::vector<Str> DecodeFieldMessages(const bof3::assets::formats::EmiArchive& archive,
                                      std::vector<std::vector<Str>>* choices = nullptr);
 void LoadScores(const CatalogSource& disc, GameContent& content);
 void DecodeMusicZones(ByteSpan data, usize area, FieldMap& out);
-void DecodeFieldActors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index,
-                       const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
+void DecodeFieldActors(const bof3::assets::formats::EmiArchive& archive, ByteSpan executable, usize index,
+                       const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,
                        bof3::FieldMap& area);
 void ConnectFieldEntrances(std::vector<bof3::FieldMap>& areas);
 
@@ -54,14 +54,14 @@ template <class T, class Decode> bool LoadCatalog(const char* source, T* out, St
     }
 }
 
-inline ByteSpan FindEntry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) noexcept {
+inline ByteSpan FindEntry(const bof3::assets::formats::EmiArchive& archive, u32 address, u16 type = 0) noexcept {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
     return {};
 }
 
-inline ByteSpan Entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) {
+inline ByteSpan Entry(const bof3::assets::formats::EmiArchive& archive, u32 address, u16 type = 0) {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
@@ -94,7 +94,7 @@ inline Str CatalogName(ByteSpan bytes) {
     return name;
 }
 
-Str CatalogDescription(const bof3::retail::MessageTable& table, usize slot);
+Str CatalogDescription(const bof3::assets::formats::MessageTable& table, usize slot);
 void DescribeItems(const CatalogSource& disc, std::vector<bof3::Item>& items);
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

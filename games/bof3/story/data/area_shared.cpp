@@ -1,6 +1,7 @@
+// [bof3:area.shared] Source: AREA000..AREA200 (emi/area/ :: AreaSharedTick)
 #include <bof3/story/data/area_program.hpp>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr i16 kCameraStep = 22;
@@ -58,4 +59,4 @@ u8 AreaSharedDefaultScript(AreaScriptContext& ctx, u8 script_index) {
     return ctx.result_facing;
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

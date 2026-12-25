@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace bof3::minigames {
+namespace bof3::field {
 namespace {
 
 constexpr f32 kCastOscSpeed = 1.15f;
@@ -403,4 +403,4 @@ void FishingController::DismissCatchCard() noexcept {
     if (m_phase == FishingPhase::CatchCard) m_phase = FishingPhase::CastRadar;
 }
 
-} // namespace bof3::minigames
+} // namespace bof3::field

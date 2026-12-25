@@ -5,7 +5,7 @@
 namespace bof3 {
 
 using namespace ::core;
-namespace detail {
+namespace internal {
 
 void WriteRenderImage(std::vector<byte>& out, const sim::RenderImage& img) {
     WriteF32(out, img.x);
@@ -53,7 +53,7 @@ bool ReadClip(ByteReader& r, BattleClip& clip) {
     return true;
 }
 
-} // namespace detail
+} // namespace internal
 
 namespace {
 
@@ -65,10 +65,10 @@ bool IsPopulated(const BattleAnimation& anim) noexcept {
 
 std::vector<byte> EncodeRenderImageTable(Span<const sim::RenderImage> images, bool sparse) {
     std::vector<byte> out;
-    detail::WriteBool(out, sparse);
+    internal::WriteBool(out, sparse);
     AppendLe<u32>(out, static_cast<u32>(images.size()));
     if (!sparse) {
-        for (const sim::RenderImage& img : images) detail::WriteRenderImage(out, img);
+        for (const sim::RenderImage& img : images) internal::WriteRenderImage(out, img);
         return out;
     }
     u32 populated = 0u;
@@ -80,7 +80,7 @@ std::vector<byte> EncodeRenderImageTable(Span<const sim::RenderImage> images, bo
         const sim::RenderImage& img = images[i];
         if (img.rgba.empty() && img.view.empty() && img.width == 0u) continue;
         AppendLe<u32>(out, i);
-        detail::WriteRenderImage(out, img);
+        internal::WriteRenderImage(out, img);
     }
     return out;
 }
@@ -89,21 +89,21 @@ Expected<std::vector<sim::RenderImage>, Str> DecodeRenderImageTable(ByteSpan byt
     ByteReader r(bytes);
     bool sparse = false;
     u32 total = 0u;
-    if (!detail::ReadBool(r, sparse) || !detail::ReadCount<u32>(r, total)) {
+    if (!internal::ReadBool(r, sparse) || !internal::ReadCount<u32>(r, total)) {
         return std::unexpected(Str{"corrupt image table header"});
     }
     std::vector<sim::RenderImage> out(total);
     if (!sparse) {
         for (sim::RenderImage& img : out) {
-            if (!detail::ReadRenderImage(r, img)) return std::unexpected(Str{"corrupt dense image"});
+            if (!internal::ReadRenderImage(r, img)) return std::unexpected(Str{"corrupt dense image"});
         }
         return out;
     }
     u32 populated = 0u;
-    if (!detail::ReadCount<u32>(r, populated)) return std::unexpected(Str{"corrupt sparse image count"});
+    if (!internal::ReadCount<u32>(r, populated)) return std::unexpected(Str{"corrupt sparse image count"});
     for (u32 i = 0u; i < populated; ++i) {
         u32 slot = 0u;
-        if (!detail::ReadU32(r, slot) || slot >= total || !detail::ReadRenderImage(r, out[slot])) {
+        if (!internal::ReadU32(r, slot) || slot >= total || !internal::ReadRenderImage(r, out[slot])) {
             return std::unexpected(Str{"corrupt sparse image entry"});
         }
     }
@@ -126,8 +126,8 @@ std::vector<std::vector<byte>> EncodeBattleAnimationShards(Span<const BattleAnim
         for (usize j = 0u; j < count; ++j) {
             const u32 slot = populated[offset + j];
             AppendLe<u32>(buf, slot);
-            detail::WriteClip(buf, anims[slot].idle);
-            detail::WriteClip(buf, anims[slot].attack);
+            internal::WriteClip(buf, anims[slot].idle);
+            internal::WriteClip(buf, anims[slot].attack);
         }
         shards.push_back(std::move(buf));
     }
@@ -138,14 +138,14 @@ Expected<void, Str> DecodeBattleAnimationShard(ByteSpan bytes, std::vector<Battl
     ByteReader r(bytes);
     u32 total = 0u;
     u32 count = 0u;
-    if (!detail::ReadCount<u32>(r, total) || !detail::ReadCount<u32>(r, count)) {
+    if (!internal::ReadCount<u32>(r, total) || !internal::ReadCount<u32>(r, count)) {
         return std::unexpected(Str{"corrupt animation shard"});
     }
     if (out.size() < total) out.resize(total);
     for (u32 i = 0u; i < count; ++i) {
         u32 slot = 0u;
-        if (!detail::ReadU32(r, slot) || slot >= total || !detail::ReadClip(r, out[slot].idle) ||
-            !detail::ReadClip(r, out[slot].attack)) {
+        if (!internal::ReadU32(r, slot) || slot >= total || !internal::ReadClip(r, out[slot].idle) ||
+            !internal::ReadClip(r, out[slot].attack)) {
             return std::unexpected(Str{"corrupt animation entry"});
         }
     }

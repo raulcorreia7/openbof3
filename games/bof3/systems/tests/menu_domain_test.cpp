@@ -18,32 +18,32 @@ entt::entity CreateMember(entt::registry& reg, const char* name, i64 hp, i64 max
         id.name[i] = name[i];
     }
     reg.emplace<CharacterIdentity>(e, id);
-    reg.emplace<systems::BaseAttributes>(e, systems::BaseAttributes{
-                                                .max_hp = max_hp,
-                                                .max_ap = max_ap,
-                                                .power = 15,
-                                                .defense = 10,
-                                                .agility = 12,
-                                                .intelligence = 14,
-                                            });
-    reg.emplace<systems::ResolvedAttributes>(e, systems::ResolvedAttributes{
-                                                    .max_hp = max_hp,
-                                                    .max_ap = max_ap,
-                                                    .power = 15,
-                                                    .defense = 10,
-                                                    .agility = 12,
-                                                    .intelligence = 14,
-                                                });
-    reg.emplace<systems::Vitals>(e, systems::Vitals{.hp = hp, .ap = ap});
+    reg.emplace<party::BaseAttributes>(e, party::BaseAttributes{
+                                              .max_hp = max_hp,
+                                              .max_ap = max_ap,
+                                              .power = 15,
+                                              .defense = 10,
+                                              .agility = 12,
+                                              .intelligence = 14,
+                                          });
+    reg.emplace<party::ResolvedAttributes>(e, party::ResolvedAttributes{
+                                                  .max_hp = max_hp,
+                                                  .max_ap = max_ap,
+                                                  .power = 15,
+                                                  .defense = 10,
+                                                  .agility = 12,
+                                                  .intelligence = 14,
+                                              });
+    reg.emplace<party::Vitals>(e, party::Vitals{.hp = hp, .ap = ap});
     return e;
 }
 
 TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic Cure/Warp/Escape") {
     entt::registry reg{};
     const entt::entity ryu = CreateMember(reg, "Ryu", 30, 100, 20, 30);
-    systems::PartyRoster roster{};
-    systems::AddPartyMember(roster, ryu, true);
-    systems::Inventory inv{};
+    party::PartyRoster roster{};
+    party::AddPartyMember(roster, ryu, true);
+    party::Inventory inv{};
     CampMenuConfig cfg{};
 
     CampMenuBindings bindings{
@@ -72,7 +72,7 @@ TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic
         eq.def = 3;
         CHECK(CampMenu::EquipItem(reg, ryu, inv, eq, all_slots[i], 1u));
     }
-    const auto* gear = reg.try_get<systems::EquippedGear>(ryu);
+    const auto* gear = reg.try_get<party::EquippedGear>(ryu);
     REQUIRE(gear != nullptr);
     CHECK(gear->slots.size() == kRetailEquipSlotCount);
 
@@ -80,8 +80,8 @@ TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic
     const FieldMagicRequest cure = menu.CastFieldMagic(FieldMagicKind::Cure, 3u, 45, ryu, ryu, bindings);
     CHECK(cure.kind == FieldMagicKind::Cure);
     CHECK(cure.amount_healed == 45);
-    CHECK(reg.get<systems::Vitals>(ryu).hp == 75);
-    CHECK(reg.get<systems::Vitals>(ryu).ap == 17);
+    CHECK(reg.get<party::Vitals>(ryu).hp == 75);
+    CHECK(reg.get<party::Vitals>(ryu).ap == 17);
 
     // Field Magic: Escape succeeds inside dungeon.
     menu.SelectTab(CampMenuTab::Magic);
@@ -95,9 +95,9 @@ TEST_CASE("bof3_menu: Interactive InnController quotes cost, deducts Zenny, and 
     entt::registry reg{};
     const entt::entity ryu = CreateMember(reg, "Ryu", 12, 100, 4, 30);
     reg.emplace<StatusAilments>(ryu, StatusAilments{.mask = 0x10u});
-    systems::PartyRoster roster{};
-    systems::AddPartyMember(roster, ryu, true);
-    systems::Inventory inv{};
+    party::PartyRoster roster{};
+    party::AddPartyMember(roster, ryu, true);
+    party::Inventory inv{};
     inv.currency = 100;
 
     InnController inn{};
@@ -108,8 +108,8 @@ TEST_CASE("bof3_menu: Interactive InnController quotes cost, deducts Zenny, and 
     const InnOutcome res = inn.Tick(openbof::kInputConfirm, reg, roster, inv);
     CHECK(res == InnOutcome::Rested);
     CHECK(inv.currency == 60);
-    CHECK(reg.get<systems::Vitals>(ryu).hp == 100);
-    CHECK(reg.get<systems::Vitals>(ryu).ap == 30);
+    CHECK(reg.get<party::Vitals>(ryu).hp == 100);
+    CHECK(reg.get<party::Vitals>(ryu).ap == 30);
     CHECK(reg.get<StatusAilments>(ryu).mask == 0u);
 }
 
@@ -126,7 +126,7 @@ TEST_CASE("bof3_menu: Interactive ShopController buys and sells using GameConten
     store.slots.emplace_back(0u, 1u);
     content.stores.push_back(store);
 
-    systems::Inventory inv{};
+    party::Inventory inv{};
     inv.currency = 100;
 
     ShopController shop{};
@@ -136,10 +136,10 @@ TEST_CASE("bof3_menu: Interactive ShopController buys and sells using GameConten
 
     CHECK(shop.BuyItem(1u, 3u, content, inv));
     CHECK(inv.currency == 70);
-    CHECK(systems::StackCount(inv, ShopController::ItemStackId(0u, 1u)) == 3);
+    CHECK(party::StackCount(inv, ShopController::ItemStackId(0u, 1u)) == 3);
 
     CHECK(shop.SellItem(1u, 1u, content, inv));
-    CHECK(systems::StackCount(inv, ShopController::ItemStackId(0u, 1u)) == 2);
+    CHECK(party::StackCount(inv, ShopController::ItemStackId(0u, 1u)) == 2);
     CHECK(inv.currency > 70);
 }
 
@@ -147,9 +147,9 @@ TEST_CASE("bof3_menu: EMI 3D CampScene builds EMI geometry and places Master dol
     entt::registry reg{};
     const entt::entity ryu = CreateMember(reg, "Ryu", 80, 100, 20, 30);
     const entt::entity rei = CreateMember(reg, "Rei", 70, 90, 15, 25);
-    systems::PartyRoster roster{};
-    systems::AddPartyMember(roster, ryu, true);
-    systems::AddPartyMember(roster, rei, true);
+    party::PartyRoster roster{};
+    party::AddPartyMember(roster, ryu, true);
+    party::AddPartyMember(roster, rei, true);
 
     FieldMap emi_camp{};
     MapQuad floor_quad{};

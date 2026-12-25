@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:arena.entry] Source: SCENA05 (emi/scenario/scena05/00 :: Scene_CheckContestStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::arena_entry {
+namespace bof3::story::arena_entry {
 
 inline constexpr u32 kMsgSwapAlt = 31u;
 inline constexpr u32 kMsgSwapMain = 32u;
@@ -185,4 +186,4 @@ inline void StepSwapArenaPartner(Host& h) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::arena_entry
+} // namespace bof3::story::arena_entry

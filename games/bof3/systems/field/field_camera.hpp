@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/precision.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/precision.hpp>
 #include <engine/core/math.hpp>
 #include <openbof/contract.hpp>
 
@@ -10,12 +10,12 @@
 
 namespace bof3::field {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
-using ::core::i16;
 using ::core::f32;
 using ::core::f64;
+using ::core::i16;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
 using ::core::Vec2;
 using ::core::Vec3;
 // Retail PS1 constants from decomp include/sys/scene.h and game_clock.c.

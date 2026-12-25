@@ -11,11 +11,11 @@
 #include <string>
 #include <string_view>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 struct Format;
 }
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 using core::u32;
 using core::u64;
@@ -30,7 +30,7 @@ enum class EmiSlotKind : u8 {
     OpaqueCode,
 };
 
-using EmiSlotClassifier = std::function<EmiSlotKind(usize slot, const bof3::retail::EmiEntry& entry)>;
+using EmiSlotClassifier = std::function<EmiSlotKind(usize slot, const bof3::assets::formats::EmiEntry& entry)>;
 
 // Rebuild lets a replacement change payload length and reflows later slots. Fixed requires every
 // replacement to keep its original payload length so offsets and archive size stay unchanged.
@@ -70,10 +70,10 @@ struct VirtualEmiError {
 // decoder. A validated area archive can expose its grid and actor operands as typed data.
 struct EmiSlotClassification {
     EmiSlotKind kind = EmiSlotKind::OpaqueCode;
-    const bof3::retail::Format* format = nullptr;
+    const bof3::assets::formats::Format* format = nullptr;
 };
 
-[[nodiscard]] EmiSlotClassification ClassifyEmiSlot(const bof3::retail::EmiEntry& entry);
+[[nodiscard]] EmiSlotClassification ClassifyEmiSlot(const bof3::assets::formats::EmiEntry& entry);
 
 // Applies sparse data-mount overlays at emi/<normalized archive_path>/<decimal slot>.bin from
 // the read-only VFS to an already parsed EMI archive. Overlays may resize a payload and update
@@ -82,19 +82,19 @@ struct EmiSlotClassification {
 // and untouched slots stay unchanged. Overlays for OpaqueCode slots are refused, overlay bytes
 // are never executed, and failure returns no partial result. Passing an lvalue copies it before
 // any edit, while std::move avoids that copy.
-[[nodiscard]] std::expected<bof3::retail::EmiArchive, VirtualEmiError>
-ResolveVirtualEmi(bof3::retail::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
+[[nodiscard]] std::expected<bof3::assets::formats::EmiArchive, VirtualEmiError>
+ResolveVirtualEmi(bof3::assets::formats::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
                   const EmiSlotClassifier& classify, const VirtualEmiOptions& options = {});
 
 struct VirtualEmiResolution {
-    bof3::retail::EmiArchive archive;
+    bof3::assets::formats::EmiArchive archive;
     u64 overlay_bytes = 0;
 };
 
 // Runs the shared slot policy over the archive, validates each replaced payload with the format
 // and original header shape selected before replacement, and reports the overlay bytes read.
 [[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
-ResolvePolicyVirtualEmi(bof3::retail::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
+ResolvePolicyVirtualEmi(bof3::assets::formats::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
                         const VirtualEmiOptions& options = {});
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

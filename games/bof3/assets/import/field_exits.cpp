@@ -10,7 +10,7 @@
 #include <limits>
 #include <optional>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using core::LoadLe;
@@ -34,7 +34,7 @@ constexpr byte kMaxFacings{8};
 constexpr u32 kHalfCellAlignMask = 127u;
 constexpr u32 kHalfCellUnits = 128u;
 constexpr u32 kCellUnits = 256u;
-constexpr u32 kProgram = bof3::retail::kUsaAddresses.modules[6];
+constexpr u32 kProgram = bof3::assets::formats::kUsaAddresses.modules[6];
 // The load record encodes the last row index in one byte.
 constexpr usize kMaxExitRows = std::numeric_limits<u8>::max() + 1u;
 
@@ -157,4 +157,4 @@ bool ApplyExitChanges(std::span<byte> original, Bytes candidate, usize setup_sta
     return true;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

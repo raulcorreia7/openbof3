@@ -1,15 +1,16 @@
+// [bof3:batl.overlays] Source: BATL (emi/battle/batl_ini..batl_end :: BatlIni, BatlSub, BatlEnd)
 #include "batl_overlays.hpp"
 
 #include <algorithm>
 
-namespace bof3::overlays::battle {
+namespace bof3::story::battle {
 namespace {
 constexpr i64 kDefaultBattlerAgility = 10;
 
 [[nodiscard]] bool AnyLiving(const entt::registry& reg, Span<const entt::entity> team) noexcept {
     return std::ranges::any_of(team, [&reg](entt::entity e) {
         if (e == entt::null || !reg.valid(e)) return false;
-        const auto* v = reg.try_get<systems::Vitals>(e);
+        const auto* v = reg.try_get<party::Vitals>(e);
         return v != nullptr && v->Alive();
     });
 }
@@ -109,8 +110,8 @@ void BatlSubOverlay::BeginRound(const entt::registry& reg, Span<const entt::enti
     auto append_team = [&](Span<const entt::entity> team, bool is_ally) {
         for (const entt::entity e : team) {
             if (e == entt::null || !reg.valid(e)) continue;
-            const auto* v = reg.try_get<systems::Vitals>(e);
-            const auto* r = reg.try_get<systems::ResolvedAttributes>(e);
+            const auto* v = reg.try_get<party::Vitals>(e);
+            const auto* r = reg.try_get<party::ResolvedAttributes>(e);
             const auto* st = reg.try_get<StatusAilments>(e);
             const CommandChoice ch = FindCommittedChoice(committed, e, is_ally ? enemies : allies);
             inputs.push_back(bof3::battle::RoundCombatantInput{
@@ -138,7 +139,7 @@ BatlSubOutcome BatlSubOverlay::StepTurn(const BatlSubStepContext& ctx) {
     }
 
     BatlSubOutcome out{};
-    const auto* v = ctx.reg.try_get<systems::Vitals>(turn->actor);
+    const auto* v = ctx.reg.try_get<party::Vitals>(turn->actor);
     if (v != nullptr && !v->Alive()) {
         out.phase = ctx.scheduler.Phase();
         return out;
@@ -163,7 +164,7 @@ BatlSubOutcome BatlSubOverlay::StepTurn(entt::registry& reg, const GameContent* 
                                         bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
                                         const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
                                         const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                        systems::Inventory* inventory, sim::EventBus* bus) {
+                                        party::Inventory* inventory, sim::EventBus* bus) {
     return StepTurn(BatlSubStepContext{
         .reg = reg,
         .content = content,
@@ -186,7 +187,7 @@ BatlEndState BatlEndOverlay::BeginVictory(entt::registry& reg, Span<const Enemy>
                                           Span<const entt::entity> party_entities,
                                           const bof3::battle::CombatOptions& opts,
                                           const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                          systems::Inventory* inventory, sim::EventBus* bus) {
+                                          party::Inventory* inventory, sim::EventBus* bus) {
     BatlEndState state{};
     state.step = BatlEndStep::ExpSplit;
     state.rewards = resolver.AwardVictory(reg, defeated_enemies, party_entities, opts, rng, inventory, bus);
@@ -213,4 +214,4 @@ bool BatlEndOverlay::AdvanceStep(BatlEndState& state, bool confirm_pressed) noex
     return false;
 }
 
-} // namespace bof3::overlays::battle
+} // namespace bof3::story::battle

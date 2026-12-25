@@ -247,9 +247,9 @@ bool ActorScriptVM::ExecAppearance(Span<const u8> code, u8 op, ActorScriptState&
         return true;
     case kOpAppFreeFade:
         host.RecordModule(ActorScriptModule::AppearancePalette);
-        if (host.prim_emitter != nullptr && state.palette_fade_slot != overlays::PsxPrimEmitter::kInvalidFadeSlot) {
+        if (host.prim_emitter != nullptr && state.palette_fade_slot != story::PsxPrimEmitter::kInvalidFadeSlot) {
             host.prim_emitter->FreePaletteFade(state.palette_fade_slot);
-            state.palette_fade_slot = overlays::PsxPrimEmitter::kInvalidFadeSlot;
+            state.palette_fade_slot = story::PsxPrimEmitter::kInvalidFadeSlot;
         }
         state.pc = static_cast<u16>(pc + 1u);
         return true;

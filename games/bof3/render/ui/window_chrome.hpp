@@ -11,14 +11,14 @@
 
 namespace bof3::ui {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
 using ::core::f32;
-using ::core::usize;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 
 inline constexpr u8 kWindowPaletteCount = 4u;
 inline constexpr u8 kWindowModeCount = 2u;

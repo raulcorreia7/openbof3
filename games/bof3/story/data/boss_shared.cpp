@@ -1,3 +1,4 @@
+// [bof3:boss.shared] Source: BOSS001..BOSS055 (emi/boss/ :: BossSharedInit, Boss001OnEvent, BossSharedOnTick)
 #include <bof3/story/data/boss_program.hpp>
 
 #include <algorithm>
@@ -5,7 +6,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace bof3::overlays::boss {
+namespace bof3::story::boss {
 namespace {
 
 constexpr f32 kPi = std::numbers::pi_v<f32>;
@@ -329,4 +330,4 @@ void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     BossSharedOnTick(program, ctx);
 }
 
-} // namespace bof3::overlays::boss
+} // namespace bof3::story::boss

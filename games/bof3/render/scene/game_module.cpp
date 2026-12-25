@@ -1,16 +1,18 @@
-#include <bof3/render/scene/scene_host.hpp>
+#include <bof3/render/scene/session.hpp>
 #include <openbof/contract.hpp>
 #include <openbof/sdk/game_api.h>
 
-#include <new>
+#include <optional>
 #include <vector>
 
 namespace {
 
-using namespace core;
+using namespace ::core;
+
+inline constexpr u32 kSessionStateSchemaVersion = 2u;
 
 struct ShellInstanceSlot {
-    bof3::shell::ShellHost* host = nullptr;
+    std::optional<bof3::Session> session{};
 };
 
 ShellInstanceSlot* Slot(const openbof::HostServiceTable* services) noexcept {
@@ -22,82 +24,78 @@ ShellInstanceSlot* Slot(const openbof::HostServiceTable* services) noexcept {
 bool ModuleLoad(const openbof::HostServiceTable* services, bool is_reload) {
     ShellInstanceSlot* slot = Slot(services);
     if (slot == nullptr) return false;
-    if (slot->host == nullptr) {
-        slot->host = new (std::nothrow) bof3::shell::ShellHost();
-        if (slot->host == nullptr) return false;
-    }
-    return slot->host->Load(services, is_reload);
+    if (!slot->session.has_value()) slot->session.emplace();
+    return slot->session->Load(services, is_reload);
 }
 
 void ModuleQuiesce(const openbof::HostServiceTable* services, bool is_reload) {
-    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->host != nullptr) {
-        slot->host->Quiesce(services, is_reload);
+    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->session.has_value()) {
+        slot->session->Quiesce(services, is_reload);
     }
 }
 
 void ModuleUnload(const openbof::HostServiceTable* services, bool is_reload) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr) return;
-    slot->host->Unload(services, is_reload);
-    delete slot->host;
-    slot->host = nullptr;
+    if (slot == nullptr || !slot->session.has_value()) return;
+    slot->session->Unload(services, is_reload);
+    slot->session.reset();
 }
 
 void ModuleTick(const openbof::HostServiceTable* services, f64 dt) {
-    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->host != nullptr) {
-        slot->host->Tick(services, dt);
+    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->session.has_value()) {
+        slot->session->Tick(services, dt);
     }
 }
 
 void ModuleRenderExtract(const openbof::HostServiceTable* services, f64 alpha) {
-    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->host != nullptr) {
-        slot->host->RenderExtract(services, alpha);
+    if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->session.has_value()) {
+        slot->session->RenderExtract(services, alpha);
     }
 }
 
 bool ModuleSerialize(const openbof::HostServiceTable* services, const openbof::StateWriter* writer) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr || writer == nullptr || writer->write == nullptr) return false;
+    if (slot == nullptr || !slot->session.has_value() || writer == nullptr || writer->write == nullptr) return false;
     std::vector<byte> bytes{};
-    const usize size = slot->host->Serialize(bytes);
-    return writer->write(writer->ctx, bof3::shell::kShellStateSchemaVersion, bytes.data(), size);
+    const usize size = slot->session->Serialize(bytes);
+    return writer->write(writer->ctx, kSessionStateSchemaVersion, bytes.data(), size);
 }
 
 bool ModuleDeserialize(const openbof::HostServiceTable* services, const openbof::StateView* state) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr || state == nullptr ||
-        state->schema_version != bof3::shell::kShellStateSchemaVersion) {
+    if (slot == nullptr || !slot->session.has_value() || state == nullptr ||
+        state->schema_version != kSessionStateSchemaVersion) {
         return false;
     }
-    return slot->host->Deserialize(ByteSpan{reinterpret_cast<const byte*>(state->data), state->size});
+    return slot->session->Deserialize(ByteSpan{reinterpret_cast<const byte*>(state->data), state->size});
 }
 
 bool ModuleReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths, usize mod_count) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr) return false;
-    return slot->host->ReloadMods(services, mod_paths, mod_count);
+    if (slot == nullptr || !slot->session.has_value()) return false;
+    return slot->session->ReloadMods(services, mod_paths, mod_count);
 }
 
 bool ModuleQueryDomainJson(const openbof::HostServiceTable* services, openbof::StrView domain_name, char* out_json,
                            usize capacity, usize* out_size) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr) return false;
+    if (slot == nullptr || !slot->session.has_value()) return false;
     const StrView domain = domain_name.utf8 != nullptr ? StrView{domain_name.utf8, domain_name.size} : StrView{};
-    return slot->host->QueryDomainJson(domain, out_json, capacity, out_size);
+    return slot->session->QueryDomainJSON(domain, out_json, capacity, out_size);
 }
 
 bool ModuleExecDevCommand(const openbof::HostServiceTable* services, openbof::StrView command_line, char* out_reply,
                           usize capacity, usize* out_size) {
     ShellInstanceSlot* slot = Slot(services);
-    if (slot == nullptr || slot->host == nullptr) return false;
+    if (slot == nullptr || !slot->session.has_value()) return false;
     const StrView cmd = command_line.utf8 != nullptr ? StrView{command_line.utf8, command_line.size} : StrView{};
-    return slot->host->ExecDevCommand(cmd, out_reply, capacity, out_size);
+    return slot->session->ExecDevCommand(cmd, out_reply, capacity, out_size);
 }
 
 const openbof::GameModuleContract kShellModuleApi{
     openbof::kContractABIVersion,
     static_cast<u32>(sizeof(openbof::GameModuleContract)),
-    bof3::shell::kShellStateSchemaVersion,
+    kSessionStateSchemaVersion,
     openbof::kModuleFlagHotReloadable | openbof::kModuleFlagStateHandover | openbof::kModuleFlagRenderExtract,
     "bof3",
     "0.5.0",

@@ -6,10 +6,10 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
+using ::core::u8;
 using ::core::usize;
 struct ActorDefinition {
     u16 id, clut_select;
@@ -24,4 +24,4 @@ struct ActorTable {
 ActorTable ParseActors(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeActors(const ActorTable& table);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

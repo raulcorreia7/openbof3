@@ -2,7 +2,7 @@
 
 #include <cctype>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace memcard_detail;
@@ -122,4 +122,4 @@ void WriteMemcardSlot(std::span<std::byte> card, u32 slot, std::string_view file
     }
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

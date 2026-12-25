@@ -1,9 +1,10 @@
 #pragma once
 
+// [bof3:caer_xhan.lift] Source: SCENA14 (emi/scenario/scena14/00 :: Scene_Scenario14TestStepTrigger)
 #include <bof3/story/adult/desert_oasis.hpp>
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::desert_lift {
+namespace bof3::story::desert_lift {
 
 inline constexpr u32 kMsgLiftStart = 1u;
 inline constexpr u32 kMsgLiftEnd = 2u;
@@ -226,4 +227,4 @@ inline void StepCaerXhanLift(Host& h, const LiftOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::desert_lift
+} // namespace bof3::story::desert_lift

@@ -19,7 +19,7 @@ constexpr const char* kConfiguredGoldenDirEnv = "OPENBOF_GOLDEN_DIR";
 
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 const char* GoldenDir() noexcept {
     if (const char* preferred = std::getenv("OPENBOF_GOLDEN_DIR"); preferred && *preferred) {

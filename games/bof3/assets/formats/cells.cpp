@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr u8 kCellNibbleMask = 0x0Fu;
@@ -32,4 +32,4 @@ std::vector<std::byte> EncodeCells(const CellGrid& grid) {
     return bytes;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

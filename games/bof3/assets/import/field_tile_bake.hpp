@@ -7,7 +7,7 @@
 #include <array>
 #include <vector>
 
-namespace bof3::importer::field_bake {
+namespace bof3::assets::import::field_bake {
 
 inline constexpr u32 kFieldUpload = 0x0a081000u;
 inline constexpr u32 kFieldPalette = 0x80033e00u;
@@ -15,7 +15,7 @@ inline constexpr u32 kTileSize = 16u;
 inline constexpr u32 kAtlasColumns = 32u;
 inline constexpr usize kQuadCornerCount = 4u;
 
-namespace detail {
+namespace internal {
 inline constexpr u16 kGateAlwaysPrimary = 0x4001u;
 inline constexpr u16 kGateAlwaysAlt = 0xfc01u;
 inline constexpr u16 kGateDisabledMin = 0x4000u;
@@ -33,9 +33,9 @@ inline constexpr u32 kPaletteStripColors = 16u;
 inline constexpr u32 kPaletteRowColors = 256u;
 inline constexpr u64 kMaxCombinedPeriod = 1024u;
 inline constexpr u64 kRowHashShiftBits = 4u;
-} // namespace detail
+} // namespace internal
 
-using TextureQuad = std::array<bof3::retail::MapUv, kQuadCornerCount>;
+using TextureQuad = std::array<bof3::assets::formats::MapUv, kQuadCornerCount>;
 
 // Texture pages span 128 words. SLUS +0xc2830 uses horizontal positions
 // measured in eight-bit texels and vertical positions measured in rows.
@@ -47,7 +47,7 @@ struct TextureCopy {
     u32 source_x = 0u;
     u32 source_y = 0u;
 
-    [[nodiscard]] bool Touches(const bof3::retail::MapLayout& map, u32 descriptor) const;
+    [[nodiscard]] bool Touches(const bof3::assets::formats::MapLayout& map, u32 descriptor) const;
 };
 
 struct PaletteCopy {
@@ -64,24 +64,27 @@ struct AtlasSlot {
 };
 
 struct FieldTexture {
-    bof3::retail::WordGrid image;
+    bof3::assets::formats::WordGrid image;
     std::vector<u16> palette;
 
-    [[nodiscard]] u32 SampleIndex(u32 bank, bof3::retail::MapUv uv, bool indexed4, const TextureCopy& copy) const;
-    [[nodiscard]] u16 Sample(u32 bank, u32 clut, bof3::retail::MapUv uv, bool indexed4, const TextureCopy& copy,
-                             Span<const PaletteCopy> pal_copies) const;
-    [[nodiscard]] bool UsesPaletteStrip(const bof3::retail::MapLayout& map, u32 desc, const TextureCopy& copy,
+    [[nodiscard]] u32 SampleIndex(u32 bank, bof3::assets::formats::MapUv uv, bool indexed4,
+                                  const TextureCopy& copy) const;
+    [[nodiscard]] u16 Sample(u32 bank, u32 clut, bof3::assets::formats::MapUv uv, bool indexed4,
+                             const TextureCopy& copy, Span<const PaletteCopy> pal_copies) const;
+    [[nodiscard]] bool UsesPaletteStrip(const bof3::assets::formats::MapLayout& map, u32 desc, const TextureCopy& copy,
                                         u32 dst_row, u32 dst_sub) const;
 };
 
-[[nodiscard]] TextureQuad TileUv(const bof3::retail::MapBank& bank, u32 descriptor);
-[[nodiscard]] bof3::retail::MapUv Texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y);
-[[nodiscard]] TextureCopy MakeTextureCopy(const bof3::retail::WordGrid& image, u32 target, u32 source);
-[[nodiscard]] bool DescriptorValid(const bof3::retail::MapLayout& map, u32 desc) noexcept;
-[[nodiscard]] u32 BakeTile(const bof3::retail::MapLayout& map, const FieldTexture& texture, bof3::FieldMap& area,
-                           usize slot, const AtlasSlot& source);
-[[nodiscard]] std::vector<AtlasSlot> BuildAnimatedSlots(const bof3::retail::MapLayout& map, const FieldTexture& texture,
+[[nodiscard]] TextureQuad TileUv(const bof3::assets::formats::MapBank& bank, u32 descriptor);
+[[nodiscard]] bof3::assets::formats::MapUv Texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y);
+[[nodiscard]] TextureCopy MakeTextureCopy(const bof3::assets::formats::WordGrid& image, u32 target, u32 source);
+[[nodiscard]] bool DescriptorValid(const bof3::assets::formats::MapLayout& map, u32 desc) noexcept;
+[[nodiscard]] u32 BakeTile(const bof3::assets::formats::MapLayout& map, const FieldTexture& texture,
+                           bof3::FieldMap& area, usize slot, const AtlasSlot& source);
+[[nodiscard]] std::vector<AtlasSlot> BuildAnimatedSlots(const bof3::assets::formats::MapLayout& map,
+                                                        const FieldTexture& texture,
                                                         const std::vector<u32>& descriptors, bof3::FieldMap& area);
-void DecodeCellPatches(const bof3::retail::MapLayout& layout, std::vector<u32>& descriptors, bof3::FieldMap& area);
+void DecodeCellPatches(const bof3::assets::formats::MapLayout& layout, std::vector<u32>& descriptors,
+                       bof3::FieldMap& area);
 
-} // namespace bof3::importer::field_bake
+} // namespace bof3::assets::import::field_bake

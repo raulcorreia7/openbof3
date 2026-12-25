@@ -1,9 +1,9 @@
 #pragma once
 
-#include <bof3/systems/field/field_camera.hpp>
-#include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
+#include <bof3/systems/field/field_camera.hpp>
 #include <engine/core/rng.hpp>
 #include <openbof/contract.hpp>
 
@@ -11,12 +11,12 @@
 
 namespace bof3::field {
 
+using ::core::f32;
+using ::core::i32;
+using ::core::Span;
 using ::core::u32;
 using ::core::u64;
-using ::core::i32;
-using ::core::f32;
 using ::core::usize;
-using ::core::Span;
 struct AreaPresentOptions {
     u64 frame_count = 0u;
     f32 aspect_ratio = 4.0f / 3.0f; // 4:3 .. 32:9 widescreen support
@@ -33,18 +33,18 @@ struct AreaPresentStats {
 
 // GTE AreaPresenter built on PsxPrimEmitter with a dedicated sideband RNGHub stream
 // for widescreen VIEWPORT_PLUME_JITTER so 4:3..32:9 simulation RNG stays identical to retail Classic.
-class AreaPresenter {
+class FieldRenderer {
 public:
     static constexpr u32 kPlumeJitterMask = 3u;
     static constexpr f32 kRetailAspect43 = 4.0f / 3.0f;
 
-    explicit AreaPresenter(u64 sideband_seed = 0xB0F30001ULL) noexcept;
+    explicit FieldRenderer(u64 sideband_seed = 0xB0F30001ULL) noexcept;
 
     void ReseedSideband(u64 seed) noexcept { m_sideband_hub.Reseed(seed); }
 
     // Draws retail area tiles + widescreen margin plumes via PsxPrimEmitter.
     // Never touches the caller's simulation RNG stream.
-    AreaPresentStats Present(const FieldMap& area, const FieldCamera& camera, overlays::PsxPrimEmitter& emitter,
+    AreaPresentStats Present(const FieldMap& area, const FieldCamera& camera, story::PsxPrimEmitter& emitter,
                              const AreaPresentOptions& options = {});
 
     // Sideband VIEWPORT_PLUME_JITTER roll: isolated from simulation RNG across 4:3..32:9 viewports.
@@ -62,4 +62,5 @@ private:
     std::vector<openbof::MeshDraw> m_draws{};
 };
 
+using AreaPresenter = FieldRenderer;
 } // namespace bof3::field

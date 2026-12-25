@@ -123,10 +123,10 @@ EquipStatDelta CampMenu::PreviewEquipDelta(const entt::registry& reg, entt::enti
         .eligible = true,
     };
     if (member == entt::null || !reg.valid(member)) return delta;
-    if (const auto* gear = reg.try_get<systems::EquippedGear>(member)) {
+    if (const auto* gear = reg.try_get<party::EquippedGear>(member)) {
         const entt::entity cur = gear->find(EquipSlotId(slot));
         if (cur != entt::null && reg.valid(cur)) {
-            if (const auto* u = reg.try_get<systems::UniqueItem>(cur)) {
+            if (const auto* u = reg.try_get<party::UniqueItem>(cur)) {
                 if (const Item* old_item = FindItemByProto(content, u->prototype_id)) {
                     delta.power -= old_item->pwr;
                     delta.defense -= old_item->def;
@@ -139,51 +139,51 @@ EquipStatDelta CampMenu::PreviewEquipDelta(const entt::registry& reg, entt::enti
     return delta;
 }
 
-bool CampMenu::EquipItem(entt::registry& reg, entt::entity member, systems::Inventory& inventory, const Item& item,
+bool CampMenu::EquipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, const Item& item,
                          EquipSlot slot, u32 char_bit) {
     if (member == entt::null || !reg.valid(member)) return false;
     if (!IsItemEligible(item, char_bit)) return false;
 
     const core::StrID slot_id = EquipSlotId(slot);
-    (void)systems::UnequipSlot(reg, member, inventory, slot_id);
+    (void)party::UnequipSlot(reg, member, inventory, slot_id);
 
-    const entt::entity item_ent = systems::CreateUniqueItem(reg, inventory,
-                                                            systems::UniqueItem{
-                                                                .prototype_id = core::StrID(item.name),
-                                                                .display_name = item.name,
-                                                                .item_level = 1,
-                                                            });
-    const auto add_mod = [&](systems::StatKind stat, i32 val) {
+    const entt::entity item_ent = party::CreateUniqueItem(reg, inventory,
+                                                          party::UniqueItem{
+                                                              .prototype_id = core::StrID(item.name),
+                                                              .display_name = item.name,
+                                                              .item_level = 1,
+                                                          });
+    const auto add_mod = [&](party::StatKind stat, i32 val) {
         if (val != 0) {
-            systems::AttachModifier(reg, item_ent,
-                                    systems::StatModifier{
-                                        .source_id = slot_id,
-                                        .stat = stat,
-                                        .op = systems::ModifierOp::Flat,
-                                        .value = static_cast<f64>(val),
-                                    });
+            party::AttachModifier(reg, item_ent,
+                                  party::StatModifier{
+                                      .source_id = slot_id,
+                                      .stat = stat,
+                                      .op = party::ModifierOp::Flat,
+                                      .value = static_cast<f64>(val),
+                                  });
         }
     };
-    add_mod(systems::StatKind::Power, item.pwr);
-    add_mod(systems::StatKind::Defense, item.def);
-    add_mod(systems::StatKind::Agility, item.agl);
-    add_mod(systems::StatKind::Intelligence, item.intl);
+    add_mod(party::StatKind::Power, item.pwr);
+    add_mod(party::StatKind::Defense, item.def);
+    add_mod(party::StatKind::Agility, item.agl);
+    add_mod(party::StatKind::Intelligence, item.intl);
 
-    return systems::EquipUniqueItem(reg, member, inventory, slot_id, item_ent);
+    return party::EquipUniqueItem(reg, member, inventory, slot_id, item_ent);
 }
 
-bool CampMenu::UnequipItem(entt::registry& reg, entt::entity member, systems::Inventory& inventory, EquipSlot slot) {
+bool CampMenu::UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot) {
     if (member == entt::null || !reg.valid(member)) return false;
-    return systems::UnequipSlot(reg, member, inventory, EquipSlotId(slot)).has_value();
+    return party::UnequipSlot(reg, member, inventory, EquipSlotId(slot)).has_value();
 }
 
 namespace {
 
 i64 ApplyFieldCure(entt::registry& reg, entt::entity target, i64 heal_power) noexcept {
     if (target == entt::null || !reg.valid(target)) return 0;
-    auto* tv = reg.try_get<systems::Vitals>(target);
+    auto* tv = reg.try_get<party::Vitals>(target);
     if (tv == nullptr) return 0;
-    const auto* stats = reg.try_get<systems::ResolvedAttributes>(target);
+    const auto* stats = reg.try_get<party::ResolvedAttributes>(target);
     const i64 max_hp = stats != nullptr ? stats->max_hp : tv->hp + heal_power;
     const i64 before = tv->hp;
     tv->hp = std::min(max_hp, tv->hp + std::max<i64>(1, heal_power));
@@ -196,7 +196,7 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
                                            entt::entity target, CampMenuBindings& bindings) {
     FieldMagicRequest req{};
     if (bindings.registry == nullptr || caster == entt::null || !bindings.registry->valid(caster)) return req;
-    auto* caster_vitals = bindings.registry->try_get<systems::Vitals>(caster);
+    auto* caster_vitals = bindings.registry->try_get<party::Vitals>(caster);
     if (caster_vitals != nullptr && std::cmp_less(caster_vitals->ap, ap_cost)) {
         m_status = "Not enough AP.";
         return req;
@@ -224,7 +224,7 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
     return req;
 }
 
-bool CampMenu::TransferSkillNote(entt::registry& reg, systems::Inventory& inventory, entt::entity donor,
+bool CampMenu::TransferSkillNote(entt::registry& reg, party::Inventory& inventory, entt::entity donor,
                                  entt::entity recipient, u32 skill_id, bool free_skill_notes) {
     if (donor == entt::null || recipient == entt::null || donor == recipient) return false;
     if (!reg.valid(donor) || !reg.valid(recipient)) return false;
@@ -234,7 +234,7 @@ bool CampMenu::TransferSkillNote(entt::registry& reg, systems::Inventory& invent
     if (dest_book.HasSkill(skill_id)) return false;
 
     if (!free_skill_notes) {
-        if (!systems::RemoveStack(inventory, kSkillInkKey, 1)) return false;
+        if (!party::RemoveStack(inventory, kSkillInkKey, 1)) return false;
     }
     return dest_book.AddSkill(skill_id);
 }
@@ -254,9 +254,9 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
         const entt::entity member = ActiveMember(bindings);
         if (member != entt::null && bindings.registry != nullptr && bindings.registry->valid(member)) {
             const core::StrID item_id = bindings.inventory->stacks[m_row].item_id;
-            if (systems::RemoveStack(*bindings.inventory, item_id, 1)) {
-                if (auto* v = bindings.registry->try_get<systems::Vitals>(member)) {
-                    const auto* r = bindings.registry->try_get<systems::ResolvedAttributes>(member);
+            if (party::RemoveStack(*bindings.inventory, item_id, 1)) {
+                if (auto* v = bindings.registry->try_get<party::Vitals>(member)) {
+                    const auto* r = bindings.registry->try_get<party::ResolvedAttributes>(member);
                     const i64 max_hp = r != nullptr ? r->max_hp : v->hp + kDefaultItemHeal;
                     v->hp = std::min(max_hp, v->hp + kDefaultItemHeal);
                 }
@@ -356,7 +356,7 @@ void CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings)
 
 namespace {
 
-void StepStatusMemberCursor(u32 repeated, const systems::PartyRoster* roster, usize& member_index) noexcept {
+void StepStatusMemberCursor(u32 repeated, const party::PartyRoster* roster, usize& member_index) noexcept {
     if (roster == nullptr || roster->active_members.empty()) return;
     const usize n = roster->active_members.size();
     if ((repeated & openbof::kInputUp) != 0u) member_index = (member_index + n - 1u) % n;

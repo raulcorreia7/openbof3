@@ -6,7 +6,7 @@
 #include <format>
 #include <utility>
 
-namespace bof3::overlays::title::detail {
+namespace bof3::ui::title::detail {
 
 inline constexpr u32 kCommandRowStart = 3u;
 inline constexpr u32 kCommandRowBack = 4u;
@@ -158,4 +158,4 @@ inline constexpr std::array<StrView, 2> kPortTabs{"Port 1 (1-15)", "Port 2 (1-15
     }};
 }
 
-} // namespace bof3::overlays::title::detail
+} // namespace bof3::ui::title::detail

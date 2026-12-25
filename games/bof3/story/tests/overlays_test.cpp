@@ -1,7 +1,7 @@
 #include <bof3/story/data/area_program.hpp>
 #include <bof3/story/data/plchar_program.hpp>
-#include <bof3/story/data/scenario_program.hpp>
 #include <bof3/story/data/program_registry.hpp>
+#include <bof3/story/data/scenario_program.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <doctest/doctest.h>
@@ -9,7 +9,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::overlays;
+using namespace bof3::story;
 
 TEST_CASE("ProgramRegistry registers, looks up by id and name, and rejects duplicates") {
     ProgramRegistry<u32> reg;

@@ -5,7 +5,7 @@
 #include <array>
 #include <cstdint>
 
-namespace bof3::domain::scenario {
+namespace bof3::story {
 
 // Portable fixed-point coordinate helpers (16.16 tile coordinates).
 inline constexpr i32 kCoordShift = 16;
@@ -234,4 +234,4 @@ inline void ShowWarningStep(Host& h, u32 msg_id, i8 next_step) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario
+} // namespace bof3::story

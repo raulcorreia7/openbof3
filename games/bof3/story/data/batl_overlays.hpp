@@ -1,23 +1,24 @@
 #pragma once
 
+// [bof3:batl.overlays] Source: BATL (emi/battle/batl_ini..batl_end :: BatlIniOverlay, BatlSubOverlay, BatlEndOverlay)
 // Act 1 retail battle flow overlays: batl_ini, batl_sub, batl_end.
 
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
-#include <bof3/systems/battle/combat_formulas.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <entt/entity/registry.hpp>
 #include <vector>
 
-namespace bof3::overlays::battle {
+namespace bof3::story::battle {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
 using ::core::i64;
 using ::core::Span;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
 // batl_ini: battle encounter initialization (archive selection, entry camera, formation setup).
 struct BatlIniRequest {
     i64 field_height = 0;
@@ -68,7 +69,7 @@ struct BatlSubStepContext {
     bof3::battle::TurnScheduler& scheduler;
     const bof3::battle::CombatResolver& resolver;
     sim::DeterministicRng& rng;
-    systems::Inventory* inventory = nullptr;
+    party::Inventory* inventory = nullptr;
     sim::EventBus* bus = nullptr;
 };
 
@@ -87,7 +88,7 @@ public:
              bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
              const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
              const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-             systems::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
+             party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
 };
 
 // batl_end: retail victory screen state machine (EXP split -> level-up -> Zenny + drops -> exit to area).
@@ -109,9 +110,9 @@ public:
     [[nodiscard]] static BatlEndState
     BeginVictory(entt::registry& reg, Span<const Enemy> defeated_enemies, Span<const entt::entity> party_entities,
                  const bof3::battle::CombatOptions& opts, const bof3::battle::CombatResolver& resolver,
-                 sim::DeterministicRng& rng, systems::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
+                 sim::DeterministicRng& rng, party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
 
     static bool AdvanceStep(BatlEndState& state, bool confirm_pressed) noexcept;
 };
 
-} // namespace bof3::overlays::battle
+} // namespace bof3::story::battle

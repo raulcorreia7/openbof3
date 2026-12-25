@@ -7,8 +7,8 @@
 
 namespace {
 
-using namespace bof3::importer;
-using namespace bof3::importer::ui_assets;
+using namespace bof3::assets::import;
+using namespace bof3::assets::import::ui_assets;
 using bof3::UIArt;
 using sim::RenderImage;
 
@@ -262,12 +262,12 @@ std::vector<RenderImage> LoadArt(const CatalogSource& disc) {
 
 } // namespace
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 std::vector<sim::RenderImage> LoadArtCatalog(const CatalogSource& disc) {
     return LoadArt(disc);
 }
-} // namespace bof3::importer
+} // namespace bof3::assets::import
 
 extern "C" bool engine_load_art(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
-    return bof3::importer::LoadCatalog(source, out, error, LoadArt);
+    return bof3::assets::import::LoadCatalog(source, out, error, LoadArt);
 }

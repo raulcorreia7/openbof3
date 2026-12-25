@@ -1,7 +1,11 @@
 #pragma once
 
-#include <bof3/systems/save/ps1_save_data.hpp>
+// [bof3:save-game] Source: Abstracted BOF3 SaveGame domain model, OBWS binary snapshot,
+// JSON serializer, zstd-compressed OBSV ArchiveFormat, and isolated MemoryCardFormat boundary.
+
+#include <engine/core/io/save_archive.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/dynamic_bitset.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -10,48 +14,60 @@
 
 namespace bof3::save {
 
-using ::core::u8;
+using ::core::byte;
+using ::core::ByteSpan;
+using ::core::DynamicBitset;
+using ::core::Expected;
+using ::core::f32;
+using ::core::i32;
+using ::core::i64;
+using ::core::i8;
+using ::core::Str;
+using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i8;
-using ::core::i32;
-using ::core::i64;
-using ::core::f32;
-using ::core::byte;
-using ::core::ByteSpan;
-using ::core::Str;
-using ::core::Expected;
-using core::StrView;
+using ::core::u8;
+using ::core::usize;
 
 inline constexpr u32 kWorldSnapshotMagic = 0x5357424Fu; // "OBWS"
-inline constexpr u32 kWorldSnapshotVersion = 2u;
+inline constexpr u32 kWorldSnapshotVersion = 3u;
 
-enum class SnapshotError : u8 {
+enum class Format : u8 {
+    Binary = 0,
+    Archive,
+    Json,
+    MemoryCard,
+    RawPs1Block,
+};
+
+enum class SaveError : u8 {
     None = 0,
     InvalidMagic,
     UnsupportedVersion,
     Truncated,
     ChecksumMismatch,
     Malformed,
+    CompressionError,
+    SlotNotFound,
 };
 
-struct SnapshotPlayClock {
+struct PlayClock {
     u8 hours = 0u;
     u8 minutes = 0u;
     u8 seconds = 0u;
     u8 thirtieths = 0u;
-    bool operator==(const SnapshotPlayClock&) const noexcept = default;
+    bool operator==(const PlayClock&) const noexcept = default;
 };
 
-struct SnapshotGameRand {
+struct GameRand {
     u32 retail_seed = 1u;   // Canonical PS1 LCG: seed = seed * 0x41C64E6D + 0x3039
     u64 sideband_seed = 0u; // Widescreen/visual sideband stream
     u8 rng_mode = 0u;       // 0 = Retail/Classic
-    bool operator==(const SnapshotGameRand&) const noexcept = default;
+    bool operator==(const GameRand&) const noexcept = default;
 };
 
-struct SnapshotFlagBank {
+struct FlagBank {
     std::array<std::array<u8, 8>, 20> scenario_rows{};
     std::array<u8, 40> event_flags{};
     std::array<u8, 32> chest_flags{};
@@ -62,11 +78,21 @@ struct SnapshotFlagBank {
     u32 found_genes = 0u;
     std::vector<u8> masters_met{};
     std::vector<u8> masters_apprenticed{};
-    std::vector<u64> extended_flags{};
-    bool operator==(const SnapshotFlagBank&) const noexcept = default;
+    DynamicBitset extended_flags{};
+
+    void SetExtendedFlag(usize bit, bool value = true) {
+        if (bit >= extended_flags.size()) {
+            extended_flags.resize(bit + 1u, false);
+        }
+        extended_flags.Set(bit, value);
+    }
+
+    [[nodiscard]] bool TestExtendedFlag(usize bit) const noexcept { return extended_flags.Test(bit); }
+
+    bool operator==(const FlagBank&) const noexcept = default;
 };
 
-struct SnapshotPartyMember {
+struct PartyMember {
     u32 character_id = 0u;
     Str name{};
     u8 age_stage = 0u;
@@ -94,25 +120,25 @@ struct SnapshotPartyMember {
     std::vector<u16> spliced_genes{};
     bool dragon_transformed = false;
     u16 dragon_form_id = 0u;
-    bool operator==(const SnapshotPartyMember&) const noexcept = default;
+    bool operator==(const PartyMember&) const noexcept = default;
 };
 
-struct SnapshotItemStack {
+struct ItemStack {
     u16 item_id = 0u;
     u8 category = 0u;
     i32 quantity = 0;
-    bool operator==(const SnapshotItemStack&) const noexcept = default;
+    bool operator==(const ItemStack&) const noexcept = default;
 };
 
-struct SnapshotInventory {
+struct Inventory {
     i64 zenny = 0;
-    std::vector<SnapshotItemStack> stacks{};
+    std::vector<ItemStack> stacks{};
     std::vector<u16> vital_items{};
     std::vector<u16> ability_stock{};
-    bool operator==(const SnapshotInventory&) const noexcept = default;
+    bool operator==(const Inventory&) const noexcept = default;
 };
 
-struct SnapshotFieldActor {
+struct FieldActor {
     u16 actor_id = 0u;
     i32 x_fixed = 0; // 16.16 fixed-point
     i32 y_fixed = 0;
@@ -121,10 +147,10 @@ struct SnapshotFieldActor {
     u8 anim_id = 0u;
     u8 state = 0u;
     bool visible = true;
-    bool operator==(const SnapshotFieldActor&) const noexcept = default;
+    bool operator==(const FieldActor&) const noexcept = default;
 };
 
-struct SnapshotFieldState {
+struct FieldState {
     u16 area_id = 0u;
     Str area_slug{};
     i32 player_x_fixed = 0;
@@ -139,11 +165,11 @@ struct SnapshotFieldState {
     i32 return_x_fixed = 0;
     i32 return_y_fixed = 0;
     u8 return_pending = 0u;
-    std::vector<SnapshotFieldActor> actors{};
-    bool operator==(const SnapshotFieldState&) const noexcept = default;
+    std::vector<FieldActor> actors{};
+    bool operator==(const FieldState&) const noexcept = default;
 };
 
-struct SnapshotBattleEnemy {
+struct BattleEnemy {
     u16 enemy_id = 0u;
     Str name{};
     i64 hp = 0;
@@ -153,10 +179,10 @@ struct SnapshotBattleEnemy {
     u32 status_mask = 0u;
     u8 ai_phase = 0u;
     bool alive = true;
-    bool operator==(const SnapshotBattleEnemy&) const noexcept = default;
+    bool operator==(const BattleEnemy&) const noexcept = default;
 };
 
-struct SnapshotBattleState {
+struct BattleState {
     bool in_battle = false;
     u16 encounter_id = 0u;
     u32 turn_number = 0u;
@@ -168,11 +194,11 @@ struct SnapshotBattleState {
     u64 pending_zenny = 0u;
     std::vector<u16> pending_drops{};
     std::vector<u8> turn_queue{};
-    std::vector<SnapshotBattleEnemy> enemies{};
-    bool operator==(const SnapshotBattleState&) const noexcept = default;
+    std::vector<BattleEnemy> enemies{};
+    bool operator==(const BattleState&) const noexcept = default;
 };
 
-struct SnapshotScriptVmState {
+struct ScriptVmState {
     u16 scenario_id = 0u;
     u8 scene_step = 0u;
     u8 scene_substep = 0u;
@@ -183,10 +209,17 @@ struct SnapshotScriptVmState {
     std::vector<u32> vm_call_stack{};
     u32 active_dialogue_id = 0u;
     u32 active_dialogue_cursor = 0u;
-    bool operator==(const SnapshotScriptVmState&) const noexcept = default;
+    bool operator==(const ScriptVmState&) const noexcept = default;
 };
 
-struct SnapshotProgression {
+struct DesertCrossing {
+    u16 clock = 0u;
+    u8 days = 0u;
+    u8 reserve = 0u;
+    bool operator==(const DesertCrossing&) const noexcept = default;
+};
+
+struct Progression {
     u32 chapter = 0u;
     u32 battle_count = 0u;
     u32 total_zenny_earned = 0u;
@@ -198,11 +231,11 @@ struct SnapshotProgression {
     i8 fairy_count = 0;
     u8 fairy_culture = 0u;
     u8 fairy_job_progress = 0u;
-    RetailDesertCrossing desert{};
-    bool operator==(const SnapshotProgression&) const noexcept = default;
+    DesertCrossing desert{};
+    bool operator==(const Progression&) const noexcept = default;
 };
 
-struct SnapshotConfig {
+struct Config {
     i8 message_speed = 1;
     u8 window_style = 0u;
     u8 window_clut = 0u;
@@ -211,30 +244,85 @@ struct SnapshotConfig {
     u8 controller_preset = 0u;
     bool widescreen = false;
     u8 ui_backend = 0u; // 0 = retail, 1 = rml
-    bool operator==(const SnapshotConfig&) const noexcept = default;
+    bool operator==(const Config&) const noexcept = default;
 };
 
-// Complete hot-reload WorldSnapshot replacing the 7-field Game::Serialize stub.
-struct WorldSnapshot {
+// Complete engine-agnostic SaveGame domain model (zero PS1 wire-struct dependencies).
+struct SaveGame {
     u8 game_mode = 0u;
     u8 return_mode = 0u;
     Str hero_name{"Ryu"};
     u64 tick_count = 0u;
     u64 save_count = 0u;
-    SnapshotPlayClock play_clock{};
-    SnapshotGameRand rng{};
-    SnapshotConfig config{};
-    SnapshotFlagBank flags{};
-    SnapshotProgression progression{};
-    std::vector<SnapshotPartyMember> party{};
-    SnapshotInventory inventory{};
-    SnapshotFieldState field{};
-    SnapshotBattleState battle{};
-    SnapshotScriptVmState vm{};
-    bool operator==(const WorldSnapshot&) const noexcept = default;
+    PlayClock play_clock{};
+    GameRand rng{};
+    Config config{};
+    FlagBank flags{};
+    Progression progression{};
+    std::vector<PartyMember> party{};
+    Inventory inventory{};
+    FieldState field{};
+    BattleState battle{};
+    ScriptVmState vm{};
+    bool operator==(const SaveGame&) const noexcept = default;
 };
 
-[[nodiscard]] std::vector<byte> SerializeWorldSnapshot(const WorldSnapshot& snap);
-[[nodiscard]] Expected<WorldSnapshot, SnapshotError> DeserializeWorldSnapshot(ByteSpan bytes);
+// Fast binary hot-reload serialization ("OBWS" format).
+[[nodiscard]] std::vector<byte> SerializeSaveGame(const SaveGame& game);
+[[nodiscard]] Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes);
+
+// Human-readable JSON round-trip.
+[[nodiscard]] Str ToJSON(const SaveGame& game);
+[[nodiscard]] Expected<SaveGame, SaveError> FromJSON(StrView json_text);
+
+// Portable zstd-compressed OBSV archive format dogfooding io::ISaveSlotStore + io::SaveArchive.
+struct ArchiveFormat {
+    static constexpr StrView kDefaultSlotId = "slot01";
+    static constexpr StrView kDefaultTitle = "Breath of Fire III";
+
+    [[nodiscard]] static Expected<void, SaveError> SaveToSlot(io::ISaveSlotStore& store, StrView slot_id,
+                                                              const SaveGame& game, StrView title = kDefaultTitle);
+    [[nodiscard]] static Expected<SaveGame, SaveError> LoadFromSlot(const io::ISaveSlotStore& store, StrView slot_id);
+    [[nodiscard]] static Expected<std::vector<byte>, SaveError>
+    Encode(const SaveGame& game, StrView slot_id = kDefaultSlotId, StrView title = kDefaultTitle);
+    [[nodiscard]] static Expected<SaveGame, SaveError> Decode(ByteSpan archive_bytes, StrView slot_id = {});
+};
+
+// Isolated PS1 Memory Card / 0x10B0 compatibility boundary (implemented exclusively in memory_card.cpp).
+struct MemoryCardFormat {
+    [[nodiscard]] static Expected<SaveGame, SaveError> ImportMemoryCard(ByteSpan mcr_bytes, u32 slot_1_based = 0u);
+    [[nodiscard]] static Expected<std::vector<byte>, SaveError>
+    ExportMemoryCard(const SaveGame& game, u32 slot_1_based = 1u, StrView title = "BREATH OF FIRE III");
+    [[nodiscard]] static Expected<SaveGame, SaveError> ImportPs1Block(ByteSpan block_bytes);
+    [[nodiscard]] static Expected<std::vector<byte>, SaveError> ExportRawPs1Block(const SaveGame& game);
+};
+
+// Abstracted save/load entry points with magic-sniffing (OBSV / OBWS / JSON '{' / .mcr 'MC' / PS1 'SC' / raw 0x10B0).
+[[nodiscard]] Expected<std::vector<byte>, SaveError> Save(const SaveGame& game, Format format = Format::Archive);
+[[nodiscard]] Expected<SaveGame, SaveError> Load(ByteSpan bytes);
+
+// Deprecated aliases retained during Wave 9.5 scene transition.
+using SnapshotError = SaveError;
+using WorldSnapshot = SaveGame;
+using SnapshotPlayClock = PlayClock;
+using SnapshotGameRand = GameRand;
+using SnapshotFlagBank = FlagBank;
+using SnapshotPartyMember = PartyMember;
+using SnapshotItemStack = ItemStack;
+using SnapshotInventory = Inventory;
+using SnapshotFieldActor = FieldActor;
+using SnapshotFieldState = FieldState;
+using SnapshotBattleEnemy = BattleEnemy;
+using SnapshotBattleState = BattleState;
+using SnapshotScriptVmState = ScriptVmState;
+using SnapshotProgression = Progression;
+using SnapshotConfig = Config;
+
+[[nodiscard]] inline std::vector<byte> SerializeWorldSnapshot(const SaveGame& snap) {
+    return SerializeSaveGame(snap);
+}
+[[nodiscard]] inline Expected<SaveGame, SaveError> DeserializeWorldSnapshot(ByteSpan bytes) {
+    return DeserializeSaveGame(bytes);
+}
 
 } // namespace bof3::save

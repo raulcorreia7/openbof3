@@ -7,16 +7,16 @@
 #include <filesystem>
 #include <memory>
 
-namespace bof3::importer::disc {
+namespace bof3::assets::import::disc {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
-using ::core::usize;
+using ::core::Expected;
+using ::core::Opt;
 using ::core::Str;
 using ::core::StrView;
-using ::core::Opt;
-using ::core::Expected;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 inline constexpr usize kSectorBytes = 2048;
 inline constexpr u32 kRawSectorStride = 2352;
 inline constexpr u32 kRawXaDataOffset = 24;
@@ -54,4 +54,4 @@ struct Location {
 [[nodiscard]] Str Lowercase(StrView text);
 [[nodiscard]] Expected<Location, Str> Locate(StrView path, StrView boot_exe);
 
-} // namespace bof3::importer::disc
+} // namespace bof3::assets::import::disc

@@ -7,10 +7,10 @@
 #include <tuple>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::ParseCues;
+using bof3::assets::formats::ParseCues;
 using core::AudioClip;
 using sound::Bank;
 using sound::IndexArchive;
@@ -105,7 +105,8 @@ extern "C" void* engine_open_media(const char* source, std::vector<Str>* names, 
 }
 
 extern "C" void engine_close_media(void* catalog) {
-    delete static_cast<MediaCatalog*>(catalog);
+    std::unique_ptr<MediaCatalog> owned{static_cast<MediaCatalog*>(catalog)};
+    owned.reset();
 }
 
 extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip, std::vector<sim::RenderImage>* frames,
@@ -141,7 +142,7 @@ void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<Trac
     const auto archive = ReadArchive(disc, path);
     for (const auto& file : archive.entries) {
         if (file.file_type != kEmiTypeSep) continue;
-        const auto package = bof3::retail::ParseSep(file.payload);
+        const auto package = bof3::assets::formats::ParseSep(file.payload);
         for (u32 i = 0u; i < package.sequences.size(); ++i) {
             if (sound::HasNotes(package.sequences[i])) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Music});
         }
@@ -181,4 +182,4 @@ ResolvedMediaIds ResolveMediaCatalogIds(const DiscSource& disc, Span<const Str> 
     return out;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

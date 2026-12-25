@@ -1,5 +1,7 @@
 #include "combat_resolver.hpp"
 
+#include <bof3/systems/core/events.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -78,38 +80,38 @@ constexpr std::array<FormationLayout3D, kFormationCount> kFormations{{
     return ElementDamagePercent(ranks, elements);
 }
 
-void AttachPercentStatMod(entt::registry& reg, entt::entity e, core::StrID source, systems::StatKind stat, f64 pct) {
+void AttachPercentStatMod(entt::registry& reg, entt::entity e, core::StrID source, party::StatKind stat, f64 pct) {
     if (e == entt::null || !reg.valid(e) || pct == 0.0) return;
-    systems::AttachModifier(
+    party::AttachModifier(
         reg, e,
-        systems::StatModifier{.source_id = source, .stat = stat, .op = systems::ModifierOp::PercentAdd, .value = pct});
+        party::StatModifier{.source_id = source, .stat = stat, .op = party::ModifierOp::PercentAdd, .value = pct});
 }
 
 void ApplyChainFormation(entt::registry& reg, Span<const entt::entity> party_slots, const FormationLayout3D& spec,
                          core::StrID source) {
     if (party_slots.empty()) return;
-    const auto* lead = reg.try_get<systems::BaseAttributes>(party_slots[0]);
+    const auto* lead = reg.try_get<party::BaseAttributes>(party_slots[0]);
     const f64 lead_agi = lead != nullptr ? static_cast<f64>(lead->agility) : static_cast<f64>(kDefaultAgility);
     for (const entt::entity e : party_slots) {
-        AttachPercentStatMod(reg, e, source, systems::StatKind::Defense, spec.party_def_pct);
-        systems::AttachModifier(reg, e,
-                                systems::StatModifier{.source_id = source,
-                                                      .stat = systems::StatKind::Agility,
-                                                      .op = systems::ModifierOp::Override,
-                                                      .value = lead_agi});
+        AttachPercentStatMod(reg, e, source, party::StatKind::Defense, spec.party_def_pct);
+        party::AttachModifier(reg, e,
+                              party::StatModifier{.source_id = source,
+                                                  .stat = party::StatKind::Agility,
+                                                  .op = party::ModifierOp::Override,
+                                                  .value = lead_agi});
     }
 }
 
 void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slots, const FormationLayout3D& spec,
                          core::StrID source) {
     if (!party_slots.empty()) {
-        AttachPercentStatMod(reg, party_slots[0], source, systems::StatKind::Intelligence, spec.front_int_pct);
+        AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Intelligence, spec.front_int_pct);
     }
     if (party_slots.size() >= 2u) {
-        AttachPercentStatMod(reg, party_slots[1], source, systems::StatKind::Intelligence, spec.front_int_pct);
+        AttachPercentStatMod(reg, party_slots[1], source, party::StatKind::Intelligence, spec.front_int_pct);
     }
     if (party_slots.size() >= kMaxPartySlots) {
-        AttachPercentStatMod(reg, party_slots[2], source, systems::StatKind::Intelligence, spec.slot2_int_pct);
+        AttachPercentStatMod(reg, party_slots[2], source, party::StatKind::Intelligence, spec.slot2_int_pct);
     }
 }
 
@@ -118,9 +120,9 @@ void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slo
     i64 count = 0;
     for (const entt::entity e : team) {
         if (e == entt::null || !reg.valid(e)) continue;
-        const auto* v = reg.try_get<systems::Vitals>(e);
+        const auto* v = reg.try_get<party::Vitals>(e);
         if (v == nullptr || !v->Alive()) continue;
-        const auto* r = reg.try_get<systems::ResolvedAttributes>(e);
+        const auto* r = reg.try_get<party::ResolvedAttributes>(e);
         sum += r != nullptr ? r->agility : kDefaultAgility;
         ++count;
     }
@@ -130,8 +132,8 @@ void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slo
 [[nodiscard]] bool TeamLowHp(const entt::registry& reg, Span<const entt::entity> team) noexcept {
     return std::ranges::any_of(team, [&reg](entt::entity e) {
         if (e == entt::null || !reg.valid(e)) return false;
-        const auto* v = reg.try_get<systems::Vitals>(e);
-        const auto* r = reg.try_get<systems::ResolvedAttributes>(e);
+        const auto* v = reg.try_get<party::Vitals>(e);
+        const auto* r = reg.try_get<party::ResolvedAttributes>(e);
         return v != nullptr && r != nullptr && v->Alive() && v->hp * kLowHpThresholdDiv <= r->max_hp;
     });
 }
@@ -153,21 +155,21 @@ void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt:
     const FormationLayout3D& spec = FormationSpec(id);
     const core::StrID source = "bof3.formation"_id;
     for (const entt::entity e : party_slots) {
-        if (e != entt::null && reg.valid(e)) systems::DetachModifiersBySource(reg, e, source);
+        if (e != entt::null && reg.valid(e)) party::DetachModifiersBySource(reg, e, source);
     }
     if (id == FormationId::Attack && !party_slots.empty()) {
-        AttachPercentStatMod(reg, party_slots[0], source, systems::StatKind::Power, spec.slot0_pwr_pct);
-        AttachPercentStatMod(reg, party_slots[0], source, systems::StatKind::Defense, spec.slot0_def_pct);
+        AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Power, spec.slot0_pwr_pct);
+        AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Defense, spec.slot0_def_pct);
     } else if (id == FormationId::Defense) {
         for (const entt::entity e : party_slots) {
-            AttachPercentStatMod(reg, e, source, systems::StatKind::Agility, spec.party_agl_pct);
+            AttachPercentStatMod(reg, e, source, party::StatKind::Agility, spec.party_agl_pct);
         }
     } else if (id == FormationId::Chain) {
         ApplyChainFormation(reg, party_slots, spec, source);
     } else if (id == FormationId::Magic) {
         ApplyMagicFormation(reg, party_slots, spec, source);
     }
-    (void)systems::ResolveDirtyStats(reg);
+    (void)party::ResolveDirtyStats(reg);
 }
 
 ItemEffectKind CombatResolver::ClassifyBattleItem(const Item& item) noexcept {
@@ -222,8 +224,8 @@ void CombatResolver::ApplyDamageAndEvents(entt::registry& reg, entt::entity atta
     const bool healed = signed_delta < 0;
     const i64 mag = signed_delta < 0 ? -signed_delta : signed_delta;
     if (!missed) {
-        if (auto* vitals = reg.try_get<systems::Vitals>(defender)) {
-            const auto* stats = reg.try_get<systems::ResolvedAttributes>(defender);
+        if (auto* vitals = reg.try_get<party::Vitals>(defender)) {
+            const auto* stats = reg.try_get<party::ResolvedAttributes>(defender);
             const i64 max_hp = stats != nullptr ? stats->max_hp : vitals->hp;
             if (healed) {
                 vitals->hp = std::min(max_hp, vitals->hp + mag);
@@ -250,7 +252,7 @@ void CombatResolver::ApplyDamageAndEvents(entt::registry& reg, entt::entity atta
     }
 }
 
-i64 CombatResolver::RollPhysicalDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
+i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                        u32 party_defense, u16 target_status, bool charging, bool guarding,
                                        FormationId formation, bool target_is_ally, const CombatFlags& atk_flags,
                                        const CombatFlags& def_flags, const CombatOptions& opts,
@@ -393,11 +395,11 @@ ExamineReport CombatResolver::BuildExamineReport(const entt::registry& reg, cons
         r.drop = enemy_def->drop;
         r.steal = enemy_def->steal;
     }
-    if (const auto* v = reg.try_get<systems::Vitals>(target)) {
+    if (const auto* v = reg.try_get<party::Vitals>(target)) {
         r.hp = v->hp;
         r.ap = v->ap;
     }
-    if (const auto* stats = reg.try_get<systems::ResolvedAttributes>(target)) {
+    if (const auto* stats = reg.try_get<party::ResolvedAttributes>(target)) {
         r.max_hp = stats->max_hp;
         r.max_ap = stats->max_ap;
         if (r.level <= 1) r.level = stats->level;
@@ -408,7 +410,7 @@ ExamineReport CombatResolver::BuildExamineReport(const entt::registry& reg, cons
 
 i64 CombatResolver::ApplyPoisonTick(entt::registry& reg, entt::entity actor, sim::EventBus* bus) noexcept {
     if (actor == entt::null || !reg.valid(actor)) return 0;
-    auto* vitals = reg.try_get<systems::Vitals>(actor);
+    auto* vitals = reg.try_get<party::Vitals>(actor);
     if (vitals == nullptr || !vitals->Alive()) return 0;
     const i64 dmg = std::max<i64>(1, BattlePoisonDamage(vitals->hp));
     vitals->hp = std::max<i64>(0, vitals->hp - dmg);

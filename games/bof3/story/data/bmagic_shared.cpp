@@ -1,3 +1,4 @@
+// [bof3:bmagic.shared] Source: BMAGIC (emi/bmagic/ :: BMagicSharedStepTick, BMagicStepWhelpBreath)
 #include <bof3/story/data/bmagic_program.hpp>
 
 #include <algorithm>
@@ -5,7 +6,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace bof3::overlays::bmagic {
+namespace bof3::story::spells {
 namespace {
 
 constexpr f32 kPi = std::numbers::pi_v<f32>;
@@ -519,4 +520,4 @@ BMagicStepResult BMagicStepBossSignature(const BMagicProgram& program, BMagicCon
     return result;
 }
 
-} // namespace bof3::overlays::bmagic
+} // namespace bof3::story::spells

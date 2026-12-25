@@ -9,7 +9,7 @@
 #include <span>
 
 using namespace openbof::l10n;
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using namespace corpus;
 using std::byte;
 

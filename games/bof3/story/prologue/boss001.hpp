@@ -1,22 +1,23 @@
 #pragma once
 
-// Retail boss001 overlay (Gary & Mogu Dauna Mine prologue encounter).
-// Ported 1:1 from bof3-decomp/src/overlays/boss/boss001/13/boss001_13.c:
+// [bof3:boss.gary_mogu] Source: BOSS001 (emi/boss/boss001/13 :: Boss001_OnBattleEvent, Boss001_StepGaryCollapse,
+// Boss001_StepMoguCollapse) Retail boss001 overlay (Gary & Mogu Dauna Mine prologue encounter). Ported 1:1 from
+// bof3-decomp/src/overlays/boss/boss001/13/boss001_13.c:
 // - Whelp Breath scripted trigger & HP=1 drop
 // - Area_CellSetPalette(99, 20) & Area_CellSetPalette(100, 20) floor charring
 // - Gary & Mogu charred body drop + scene record 0x5F restoration on Battle_EndBattle.
 
-#include <bof3/story/data/bmagic_prim_emitter.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/story/data/bmagic_prim_emitter.hpp>
 
 #include <array>
 
-namespace bof3::overlays::boss {
+namespace bof3::story::boss {
 
-using ::core::u8;
+using ::core::i32;
 using ::core::u16;
 using ::core::u32;
-using ::core::i32;
+using ::core::u8;
 inline constexpr u16 kBoss001AbilityWhelpBreath = 0x51u;
 inline constexpr u16 kBoss001CharSceneRecord = 0x5Fu;
 inline constexpr u16 kBoss001CharCellGary = 99u;
@@ -50,7 +51,7 @@ enum class BossEventMode : u8 {
     BattleReset = 6,
 };
 
-struct Boss001ActorState {
+struct GaryMoguActorState {
     u8 collapse_step = 0u;
     i32 pos_y_fixed = 0;
     i32 pos_z_int = 0;
@@ -62,7 +63,7 @@ struct Boss001ActorState {
     std::array<u8, 12> active_scripts{};
 };
 
-struct Boss001EncounterState {
+struct GaryMoguEncounterState {
     u16 work_timer = 0u;
     u32 boss_flags = 0u;
     u8 battle_result = 0u;
@@ -72,36 +73,40 @@ struct Boss001EncounterState {
     i32 gary_max_hp = 100;
     i32 mogu_hp = 100;
     i32 mogu_max_hp = 100;
-    Boss001ActorState gary{};
-    Boss001ActorState mogu{};
+    GaryMoguActorState gary{};
+    GaryMoguActorState mogu{};
 };
 
-struct Boss001EndingResult {
+struct GaryMoguEndingResult {
     u8 scenario_step = 0u;
     u8 scenario_sub_step = 0u;
     bool end_to_area = true;
 };
 
-class Boss001Overlay {
+class GaryMoguBoss {
 public:
-    static void Reset(Boss001EncounterState& state) noexcept;
+    static void Reset(GaryMoguEncounterState& state) noexcept;
 
-    static void OnBattleEvent(Boss001EncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
+    static void OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
                               bool reprisal_pending, u8 target_selector) noexcept;
 
     // Steps Gary's charred collapse: step 0 emits Area_CellSetPalette(99, 20);
     // step 1 drops charred body when work_timer == 0 & emits Area_CellSetPalette(100, 20).
-    static void StepGaryCollapse(Boss001EncounterState& state, i32 sampled_height,
-                                 bmagic::PsxPrimEmitter* emitter = nullptr);
+    static void StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_height,
+                                 spells::PsxPrimEmitter* emitter = nullptr);
 
     // Steps Mogu's charred collapse: step 0 arms work_timer = 0x3C;
     // step 1 decrements timer and drops charred body on zero.
-    static void StepMoguCollapse(Boss001EncounterState& state, i32 sampled_height) noexcept;
+    static void StepMoguCollapse(GaryMoguEncounterState& state, i32 sampled_height) noexcept;
 
-    [[nodiscard]] static Boss001EndingResult ChooseBattleEnding(const Boss001EncounterState& state, u8 current_step,
-                                                                u8 current_sub_step, bool defeat) noexcept;
+    [[nodiscard]] static GaryMoguEndingResult ChooseBattleEnding(const GaryMoguEncounterState& state, u8 current_step,
+                                                                 u8 current_sub_step, bool defeat) noexcept;
 
-    static void EndBattleRestoreCharredActors(Boss001EncounterState& state) noexcept;
+    static void EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept;
 };
 
-} // namespace bof3::overlays::boss
+// Temporary compatibility aliases for render/scene callers (remove once render/scene migrates).
+using Boss001EncounterState = GaryMoguEncounterState;
+using Boss001Overlay = GaryMoguBoss;
+
+} // namespace bof3::story::boss

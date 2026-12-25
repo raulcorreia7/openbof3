@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace bof3::domain::scenario {
+namespace bof3::story {
 
 // Control opcodes for the area setup script stream.
 enum class SetupControl : u8 {
@@ -155,4 +155,4 @@ inline u8* RunSetupChainBody(u8* cursor, SetupCallback run_branch, SetupCallback
     }
 }
 
-} // namespace bof3::domain::scenario
+} // namespace bof3::story

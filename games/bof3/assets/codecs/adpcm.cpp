@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <array>
 
-namespace bof3::codecs::adpcm {
+namespace bof3::assets::codecs::adpcm {
 namespace {
 
 using core::i16;
@@ -73,4 +73,4 @@ void DecodeBlock(core::ByteSpan block_16b, PredictorState& state, std::span<i16,
     state.prev2 = static_cast<i16>(p2);
 }
 
-} // namespace bof3::codecs::adpcm
+} // namespace bof3::assets::codecs::adpcm

@@ -1,5 +1,5 @@
-#include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/boss_rules.hpp>
 
 #include <doctest/doctest.h>
 

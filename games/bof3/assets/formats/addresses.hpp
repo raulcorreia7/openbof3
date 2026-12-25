@@ -4,7 +4,7 @@
 
 #include <array>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u32;
 using ::core::usize;
@@ -43,4 +43,4 @@ inline constexpr EntryAddresses kUsaAddresses{
     .palettes = {0x80033800, 0x80036e00, 0x80037800},
 };
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

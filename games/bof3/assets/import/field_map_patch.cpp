@@ -8,10 +8,10 @@
 #include <exception>
 #include <span>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::MapLayout;
+using bof3::assets::formats::MapLayout;
 using core::u32;
 using core::u8;
 using core::usize;
@@ -85,12 +85,12 @@ bool ValidParsed(const MapLayout& original, const MapLayout& candidate) noexcept
 
 bool ValidFieldMap(std::span<const byte> original, std::span<const byte> candidate) noexcept {
     try {
-        const auto before = bof3::retail::ParseArea(original);
-        const auto after = bof3::retail::ParseArea(candidate);
+        const auto before = bof3::assets::formats::ParseArea(original);
+        const auto after = bof3::assets::formats::ParseArea(candidate);
         return ValidParsed(before.Layout(), after.Layout());
     } catch (const std::exception&) {
         return false;
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

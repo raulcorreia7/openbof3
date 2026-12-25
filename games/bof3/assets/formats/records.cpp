@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr usize kShopSize = 23;
@@ -69,4 +69,4 @@ void EncodeShops(const ShopTable& shops, std::span<std::byte> game_payload) {
     }
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

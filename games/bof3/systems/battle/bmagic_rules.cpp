@@ -1,5 +1,5 @@
-#include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/bmagic_rules.hpp>
 
 namespace bof3 {
 

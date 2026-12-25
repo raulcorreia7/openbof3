@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -67,4 +67,4 @@ Buffer EncodeMessages(const MessageTable& table) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

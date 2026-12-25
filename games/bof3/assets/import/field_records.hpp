@@ -4,7 +4,7 @@
 
 #include <array>
 
-namespace bof3::importer::field {
+namespace bof3::assets::import::field {
 
 using core::u32;
 using core::u8;
@@ -41,4 +41,4 @@ inline constexpr std::array<Record, 15> kActorRecords = {{
 // Branch tests, switch labels and delimiters are immutable.
 inline constexpr std::array<u8, 16> kControlSizes = {3, 3, 0, 0, 2, 1, 2, 1, 1, 2, 1, 0, 0, 1, 1, 1};
 
-} // namespace bof3::importer::field
+} // namespace bof3::assets::import::field

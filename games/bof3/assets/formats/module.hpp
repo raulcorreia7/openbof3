@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u32;
 struct ModuleImage {
@@ -17,4 +17,4 @@ struct ModuleImage {
 ModuleImage ParseModule(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeModule(const ModuleImage& image);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

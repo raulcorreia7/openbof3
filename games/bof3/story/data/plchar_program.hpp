@@ -1,17 +1,18 @@
 #pragma once
 
+// [bof3:plchar.program] Source: PLCHAR (emi/plchar/00 :: PlCharProgram)
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/story/data/program_registry.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 
+using ::core::Opt;
+using ::core::StrView;
 using ::core::u32;
 using ::core::usize;
-using ::core::StrView;
-using ::core::Opt;
 inline constexpr usize kPlCharMemberCount = 3u;
 inline constexpr usize kPlCharProgramCount = 19u;
 
@@ -52,4 +53,4 @@ void RegisterAllPlCharPrograms(ProgramRegistry<PlCharProgram>& registry);
 [[nodiscard]] Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
                                            std::array<CharacterForm, kPlCharMemberCount> members) noexcept;
 
-} // namespace bof3::overlays
+} // namespace bof3::story

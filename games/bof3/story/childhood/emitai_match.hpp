@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:arena.emitai] Source: SCENA05 / BOSS021 (emi/scenario/scena05/00 :: Boss021_Emitai)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::emitai_match {
+namespace bof3::story::emitai_match {
 
 inline constexpr u32 kMsgEmitaiAlt = 34u;
 inline constexpr u32 kMsgEmitaiMain = 32u;
@@ -285,4 +286,4 @@ inline void StepEmitaiFight(Host& h, const EmitaiOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::emitai_match
+} // namespace bof3::story::emitai_match

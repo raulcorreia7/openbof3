@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:mcneil_manor.courtyard] Source: SCENA02 (emi/scenario/scena02/00 :: Scene_CheckManorStep)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::manor_courtyard {
+namespace bof3::story::manor_courtyard {
 
 inline constexpr u32 kMsgApproach = 10u;
 inline constexpr u32 kMsgBoundary = 62u;
@@ -196,4 +197,4 @@ inline void ShowBoundaryWarning(Host& h) noexcept {
     ShowWarningStep(h, kMsgBoundary, 0);
 }
 
-} // namespace bof3::domain::scenario::manor_courtyard
+} // namespace bof3::story::manor_courtyard

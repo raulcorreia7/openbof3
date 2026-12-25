@@ -15,7 +15,7 @@
 #include <exception>
 #include <span>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 using core::LoadBe;
@@ -24,7 +24,7 @@ using core::u16;
 using core::u64;
 
 constexpr u32 kAreaLoads = 0x8017F974u;
-constexpr u32 kProgram = bof3::retail::kUsaAddresses.modules[6];
+constexpr u32 kProgram = bof3::assets::formats::kUsaAddresses.modules[6];
 constexpr usize kSectorSize = 2048u;
 constexpr u8 kEnd = 0xFFu;
 constexpr u8 kBranch = 0xF0u;
@@ -42,14 +42,14 @@ u8 Octet(std::span<const byte> data, usize at) noexcept {
     return std::to_integer<u8>(data[at]);
 }
 
-using Scenes = std::span<const bof3::retail::ActorDefinition>;
+using Scenes = std::span<const bof3::assets::formats::ActorDefinition>;
 
 bool CompatibleScene(Scenes scenes, std::span<const byte> before, std::span<const byte> after) noexcept {
     const auto source = LoadBe<u16>(before.data() + 1);
     const auto target = LoadBe<u16>(after.data() + 1);
     if (source == target) return true;
-    const auto from = std::ranges::find(scenes, source, &bof3::retail::ActorDefinition::id);
-    const auto to = std::ranges::find(scenes, target, &bof3::retail::ActorDefinition::id);
+    const auto from = std::ranges::find(scenes, source, &bof3::assets::formats::ActorDefinition::id);
+    const auto to = std::ranges::find(scenes, target, &bof3::assets::formats::ActorDefinition::id);
     return from != scenes.end() && to != scenes.end() && from->script_section == to->script_section;
 }
 
@@ -182,7 +182,7 @@ void ApplyModule(std::span<byte> original, std::span<const byte> candidate, Setu
     }
 }
 
-bool MatchesAddress(const bof3::retail::EmiEntry& entry, u32 address) noexcept {
+bool MatchesAddress(const bof3::assets::formats::EmiEntry& entry, u32 address) noexcept {
     return entry.file_type == 0 && entry.ram_ptr == address;
 }
 
@@ -215,11 +215,12 @@ bool CanonicalFieldArea(std::string_view normalized_path, u32& area) noexcept {
     return true;
 }
 
-bool CanonicalFieldEntries(const bof3::retail::EmiArchive& archive, u32 area, FieldArchiveEntries& entries) noexcept {
+bool CanonicalFieldEntries(const bof3::assets::formats::EmiArchive& archive, u32 area,
+                           FieldArchiveEntries& entries) noexcept {
     if (area >= field::kAreaCount) return false;
     FieldArchiveEntries found;
     usize matches = 0;
-    const auto take = [&](usize at, bool match, const bof3::retail::EmiEntry*& slot, usize& index) -> bool {
+    const auto take = [&](usize at, bool match, const bof3::assets::formats::EmiEntry*& slot, usize& index) -> bool {
         if (!match) return true;
         if (slot) return false;
         slot = &archive.entries[at];
@@ -229,9 +230,11 @@ bool CanonicalFieldEntries(const bof3::retail::EmiArchive& archive, u32 area, Fi
     };
     for (usize at = 0; at < archive.entries.size(); ++at) {
         const auto& entry = archive.entries[at];
-        if (!take(at, MatchesAddress(entry, bof3::retail::kUsaAddresses.map), found.map, found.map_index) ||
-            !take(at, MatchesAddress(entry, bof3::retail::kUsaAddresses.cells), found.cells, found.cells_index) ||
-            !take(at, MatchesAddress(entry, bof3::retail::kUsaAddresses.actors), found.scenes, found.scenes_index) ||
+        if (!take(at, MatchesAddress(entry, bof3::assets::formats::kUsaAddresses.map), found.map, found.map_index) ||
+            !take(at, MatchesAddress(entry, bof3::assets::formats::kUsaAddresses.cells), found.cells,
+                  found.cells_index) ||
+            !take(at, MatchesAddress(entry, bof3::assets::formats::kUsaAddresses.actors), found.scenes,
+                  found.scenes_index) ||
             !take(at, MatchesAddress(entry, kProgram), found.module, found.module_index)) {
             return false;
         }
@@ -251,7 +254,7 @@ bool ApplyFieldPlacement(const FieldPlacement& field, std::span<byte> original,
     Setup setup{};
     if (!SetupRegion(field, std::span<const byte>(original), setup)) return false;
     try {
-        const auto scenes = bof3::retail::ParseActors(field.scenes);
+        const auto scenes = bof3::assets::formats::ParseActors(field.scenes);
         if (!ValidateModule(field, scenes.actors, original, candidate, setup)) return false;
     } catch (const std::exception&) {
         return false;
@@ -261,4 +264,4 @@ bool ApplyFieldPlacement(const FieldPlacement& field, std::span<byte> original,
     return true;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

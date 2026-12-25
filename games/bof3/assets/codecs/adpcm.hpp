@@ -4,7 +4,7 @@
 
 #include <span>
 
-namespace bof3::codecs::adpcm {
+namespace bof3::assets::codecs::adpcm {
 
 inline constexpr core::usize kBlockBytes = 16u;
 inline constexpr core::usize kBlockSamples = 28u;
@@ -21,4 +21,4 @@ struct PredictorState {
 // Zero heap allocations; writes exactly 28 signed 16-bit PCM samples into out_pcm.
 void DecodeBlock(core::ByteSpan block_16b, PredictorState& state, std::span<core::i16, kBlockSamples> out_pcm) noexcept;
 
-} // namespace bof3::codecs::adpcm
+} // namespace bof3::assets::codecs::adpcm

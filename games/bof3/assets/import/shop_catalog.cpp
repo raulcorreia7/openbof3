@@ -9,11 +9,11 @@
 #include <charconv>
 #include <utility>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 using bof3::Item;
 using bof3::Shop;
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 namespace {
 
@@ -250,4 +250,4 @@ std::vector<Shop> LoadStores(const CatalogSource& disc) {
 extern "C" bool engine_load_stores(const char* source, std::vector<Shop>* out, Str* error) {
     return LoadCatalog(source, out, error, Stores);
 }
-} // namespace bof3::importer
+} // namespace bof3::assets::import

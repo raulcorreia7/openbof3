@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -105,4 +105,4 @@ Buffer EncodeStr(const Movie& movie) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

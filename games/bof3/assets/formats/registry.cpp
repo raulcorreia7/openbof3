@@ -28,7 +28,7 @@
 #include <array>
 #include <string>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr usize kXaSectorBytes = 2336u;
@@ -198,4 +198,4 @@ const Format& FindFormat(std::string_view id, std::string_view revision, u32 ver
     throw std::invalid_argument("unsupported format or revision " + std::string(id));
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

@@ -2,7 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 
-namespace bof3::domain::battle::examine_command {
+namespace bof3::core::battle::examine_command {
 
 inline constexpr u32 kSoundCursorMove = 0x101u;
 inline constexpr u32 kSoundConfirm = 0x104u;
@@ -93,4 +93,4 @@ inline void Cancel(Host& h) noexcept {
     h.set_ui_step(h.user, 0u);
 }
 
-} // namespace bof3::domain::battle::examine_command
+} // namespace bof3::core::battle::examine_command

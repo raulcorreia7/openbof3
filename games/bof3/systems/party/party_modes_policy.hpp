@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/party/field_modes.hpp>
 #include <bof3/systems/party/leader_switch.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 

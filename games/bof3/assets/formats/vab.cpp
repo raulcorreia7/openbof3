@@ -7,7 +7,7 @@
 #include <cstring>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -204,4 +204,4 @@ void ValidateBank(const VabHeader& header, const VabBody& body) {
     Validate(body);
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

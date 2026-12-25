@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <engine/core/math.hpp>
 
 #include <array>
@@ -9,14 +9,14 @@
 
 namespace bof3::script {
 
-using ::core::u8;
+using ::core::i32;
+using ::core::Opt;
+using ::core::Span;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i32;
+using ::core::u8;
 using ::core::usize;
-using ::core::Span;
-using ::core::Opt;
 using ::core::Vec2;
 using ::core::Vec3;
 inline constexpr usize kActorScriptVarCount = 4u;
@@ -62,7 +62,7 @@ struct ActorScriptState {
     u8 active_script = 0u;
     u8 actor_mode = 0u;
     u8 scenario_state = 0u;
-    i32 palette_fade_slot = overlays::PsxPrimEmitter::kInvalidFadeSlot;
+    i32 palette_fade_slot = story::PsxPrimEmitter::kInvalidFadeSlot;
     Vec3 position{0.0f};
     Vec3 velocity{0.0f};
     Vec2 scale{1.0f, 1.0f};
@@ -112,7 +112,7 @@ struct ActorScriptHost {
     bool spawned_alive = false;
     bool party_slot_moving = false;
     bool scroll_locked = false;
-    overlays::PsxPrimEmitter* prim_emitter = nullptr;
+    story::PsxPrimEmitter* prim_emitter = nullptr;
     std::vector<ActorScriptEvent> events{};
     std::array<u32, kActorScriptModuleCount> module_hits{};
 

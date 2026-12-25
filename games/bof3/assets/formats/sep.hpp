@@ -6,11 +6,11 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 struct Sequence {
     u16 id, ticks_per_quarter;
     u32 microseconds_per_quarter;
@@ -25,4 +25,4 @@ struct SequencePackage {
 SequencePackage ParseSep(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeSep(const SequencePackage& package);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

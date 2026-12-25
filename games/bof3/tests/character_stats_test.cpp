@@ -1,5 +1,5 @@
-#include <bof3/systems/party/character_stats.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/party/character_stats.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>

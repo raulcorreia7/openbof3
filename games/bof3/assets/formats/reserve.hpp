@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::usize;
 struct Reserve {
@@ -17,4 +17,4 @@ bool IsReserve(std::span<const std::byte> bytes);
 Reserve ParseReserve(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeReserve(Reserve reserve);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

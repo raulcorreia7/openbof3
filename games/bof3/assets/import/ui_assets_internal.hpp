@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <vector>
 
-namespace bof3::importer::ui_assets {
+namespace bof3::assets::import::ui_assets {
 
-using bof3::retail::EmiArchive;
-using bof3::retail::WordGrid;
+using bof3::assets::formats::EmiArchive;
+using bof3::assets::formats::WordGrid;
 using sim::RenderImage;
 
 inline constexpr u32 kUiTextureFileType = 3u;
@@ -21,11 +21,11 @@ inline constexpr u32 kBpp4 = 4u;
 inline constexpr u32 kBpp8 = 8u;
 
 inline WordGrid Texture(const EmiArchive& archive, u32 upload) {
-    return bof3::retail::ParseTexture(upload, Entry(archive, upload, kUiTextureFileType)).image;
+    return bof3::assets::formats::ParseTexture(upload, Entry(archive, upload, kUiTextureFileType)).image;
 }
 
 inline std::vector<u16> Palette(const EmiArchive& archive, u32 address) {
-    return bof3::retail::ParsePalette(address, Entry(archive, address)).colors;
+    return bof3::assets::formats::ParsePalette(address, Entry(archive, address)).colors;
 }
 
 struct Sheet {
@@ -66,4 +66,4 @@ inline RenderImage Region(Sheet sheet, u32 clut, u32 left, u32 top, u32 width, u
 void DecodeMenuChrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font,
                       Span<u16> text_colors, Span<u16> frame_colors, Span<u16> face_colors);
 
-} // namespace bof3::importer::ui_assets
+} // namespace bof3::assets::import::ui_assets

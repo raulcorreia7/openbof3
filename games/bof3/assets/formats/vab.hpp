@@ -7,11 +7,11 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
 inline constexpr usize kVabProgramAttributeBytes = 11;
 inline constexpr usize kVabToneModulationBytes = 8;
@@ -57,4 +57,4 @@ std::vector<std::byte> EncodeVabHeader(const VabHeader& header);
 std::vector<std::byte> EncodeVabBody(const VabBody& body);
 void ValidateBank(const VabHeader& header, const VabBody& body);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

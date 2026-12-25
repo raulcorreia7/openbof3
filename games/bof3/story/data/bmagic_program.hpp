@@ -1,23 +1,24 @@
 #pragma once
 
+// [bof3:bmagic.program] Source: BMAGIC (emi/bmagic/magic001..155 :: BMagicProgram)
 // Complete 124/124 retail bmagic spell overlay registry and shared PSX GTE/GPU
 // primitive execution helpers (magic001..magic226).
 // Uses ProgramRegistry<BMagicProgram> and shared PsxPrimEmitter (POLY_G3/G4/FT4/SPRT,
 // ABR 0..3, STP, 2x Gouraud, GFX_PaletteAllocFade, and camera pitch shake).
 
-#include <bof3/story/data/program_registry.hpp>
-#include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/story/data/program_registry.hpp>
+#include <bof3/systems/battle/bmagic_rules.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
 
-namespace bof3::overlays::bmagic {
+namespace bof3::story::spells {
 
-using ::core::u8;
-using ::core::u16;
 using ::core::i16;
 using ::core::i32;
-using ::core::usize;
 using ::core::StrView;
+using ::core::u16;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec3;
 inline constexpr usize kBMagicOverlayCount = 124u;
 inline constexpr i16 kBMagicDefaultCameraPitch = -682; // retail -DEG(60)
@@ -57,13 +58,13 @@ struct BMagicContext {
     Vec3 target{2.0f, 0.0f, 0.0f};
     u8 dragon_form = kDragonFormWhelp;
     i16 camera_pitch = kBMagicDefaultCameraPitch;
-    i32 active_fade_slot = ::bof3::overlays::PsxPrimEmitter::kInvalidFadeSlot;
+    i32 active_fade_slot = ::bof3::story::PsxPrimEmitter::kInvalidFadeSlot;
     bool impact_fired = false;
     bool finished = false;
     WhelpBreath::Stream whelp_stream{};
     u8 fade_count = BMagicRules::kPaletteFadeFrames;
     u8 fade_mode = 0u;
-    ::bof3::overlays::PsxPrimEmitter* prim_emitter = nullptr;
+    ::bof3::story::PsxPrimEmitter* prim_emitter = nullptr;
 };
 
 struct BMagicStepResult {
@@ -92,7 +93,7 @@ struct BMagicProgram {
 
 // Initializes execution state for a bmagic overlay program.
 void BMagicBegin(BMagicContext& ctx, const BMagicProgram& program, Vec3 origin, Vec3 target,
-                 ::bof3::overlays::PsxPrimEmitter* emitter) noexcept;
+                 ::bof3::story::PsxPrimEmitter* emitter) noexcept;
 
 // Deduplicated shared tick handlers for retail bmagic families.
 [[nodiscard]] BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContext& ctx);
@@ -103,4 +104,4 @@ void BMagicBegin(BMagicContext& ctx, const BMagicProgram& program, Vec3 origin, 
 // Registers all 124 retail bmagic spell overlays (magic001..magic226) in ProgramRegistry.
 void RegisterAllBMagicPrograms(ProgramRegistry<BMagicProgram>& registry);
 
-} // namespace bof3::overlays::bmagic
+} // namespace bof3::story::spells

@@ -47,6 +47,7 @@ target_sources(bof3_scenario PUBLIC
 		data/plchar_program.hpp
 		data/program_registry.hpp
 		data/scenario_program.hpp
+		data/source_catalog.hpp
 )
 target_link_libraries(bof3_scenario
 	PUBLIC

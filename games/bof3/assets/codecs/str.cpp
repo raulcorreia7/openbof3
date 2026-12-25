@@ -4,7 +4,7 @@
 #include <array>
 #include <cstring>
 
-namespace bof3::codecs::str {
+namespace bof3::assets::codecs::str {
 namespace {
 
 using core::byte;
@@ -203,4 +203,4 @@ std::expected<bool, std::string_view> StreamDemuxer::DecodeNextFrame(FrameHeader
     return true;
 }
 
-} // namespace bof3::codecs::str
+} // namespace bof3::assets::codecs::str

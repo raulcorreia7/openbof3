@@ -405,7 +405,7 @@ constexpr std::array<DragonSpliceSeed, kDragonSpliceCount> kRetailSplices{{
     f64 effective_tenths = static_cast<f64>(tenths);
     if (rules != nullptr && arena != nullptr) {
         const auto res =
-            modding::EvaluateArenaRule(*rules, *arena, "dragon.stat_mult"_id, effective_tenths, stat_tag, {}, actor);
+            core::EvaluateArenaRule(*rules, *arena, "dragon.stat_mult"_id, effective_tenths, stat_tag, {}, actor);
         effective_tenths = res.value;
     }
     const i64 scaled = static_cast<i64>(std::llround((static_cast<f64>(base) * effective_tenths) / kTenthsDivisor));
@@ -665,7 +665,7 @@ DragonUpkeepResult DragonCatalog::StepUpkeep(entt::registry& reg, entt::entity a
     i64 cost = static_cast<i64>(state->ap_per_turn);
     if (rules != nullptr && arena != nullptr) {
         const auto res =
-            modding::EvaluateArenaRule(*rules, *arena, "dragon.ap_drain"_id, static_cast<f64>(cost), {}, {}, actor);
+            core::EvaluateArenaRule(*rules, *arena, "dragon.ap_drain"_id, static_cast<f64>(cost), {}, {}, actor);
         cost = std::max<i64>(0, static_cast<i64>(std::llround(res.value)));
     }
 

@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace bof3::importer::actors {
+namespace bof3::assets::import::actors {
 namespace {
 
 using bof3::FieldMap;
@@ -129,4 +129,4 @@ void DecodeInteractions(FieldMap& area, ByteSpan module, ByteSpan header) {
     }
 }
 
-} // namespace bof3::importer::actors
+} // namespace bof3::assets::import::actors

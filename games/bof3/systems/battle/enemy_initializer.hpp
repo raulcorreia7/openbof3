@@ -2,7 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 
-namespace bof3::domain::battle::enemy_initializer {
+namespace bof3::core::battle::enemy_initializer {
 
 inline constexpr u8 kActorFlagInUse = 0x01u;
 inline constexpr u8 kSpecialBossFlags = 0x21u;
@@ -91,4 +91,4 @@ inline void InitEnemy(Host& h, u8 enemy_slot, u16 enemy_index, i32 x, i32 y) noe
     h.increment_enemy_count(h.user);
 }
 
-} // namespace bof3::domain::battle::enemy_initializer
+} // namespace bof3::core::battle::enemy_initializer

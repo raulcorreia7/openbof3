@@ -1,7 +1,7 @@
 #pragma once
 
-// Retail PS1 tick cadence: 30 Hz (VSync(2)) for gameplay ticks, 60 Hz (VSync(0)) strictly
-// for STR movie playback and screen fade transitions.
+// Retail PS1 fixed-timestep GameClock ("Fix Your Timestep!"):
+// 30 Hz (VSync(2)) for gameplay ticks, 60 Hz (VSync(0)) strictly for STR movies and screen fades.
 
 #include <engine/core/scalars.hpp>
 
@@ -34,10 +34,10 @@ struct TickStepBatch {
     TickMode mode = TickMode::Gameplay30Hz;
 };
 
-class TickCadence {
+class GameClock {
 public:
-    explicit constexpr TickCadence(TickMode mode = TickMode::Gameplay30Hz,
-                                   u32 max_steps_per_frame = kDefaultMaxStepsPerFrame) noexcept
+    explicit constexpr GameClock(TickMode mode = TickMode::Gameplay30Hz,
+                                 u32 max_steps_per_frame = kDefaultMaxStepsPerFrame) noexcept
         : m_mode(mode), m_max_steps(max_steps_per_frame > 0u ? max_steps_per_frame : 1u) {}
 
     constexpr void SetMode(TickMode mode) noexcept { m_mode = mode; }
@@ -56,9 +56,11 @@ public:
     }
 
     [[nodiscard]] constexpr u64 TotalTicks() const noexcept { return m_total_ticks; }
+    [[nodiscard]] constexpr f64 Alpha() const noexcept { return m_alpha; }
 
     constexpr void Reset() noexcept {
         m_accumulator = 0.0;
+        m_alpha = 0.0;
         m_total_ticks = 0u;
     }
 
@@ -75,10 +77,11 @@ public:
             ++steps;
             ++m_total_ticks;
         }
+        m_alpha = std::clamp(m_accumulator / step_dt, 0.0, 1.0);
         return TickStepBatch{
             .steps = steps,
             .fixed_dt = step_dt,
-            .alpha = std::clamp(m_accumulator / step_dt, 0.0, 1.0),
+            .alpha = m_alpha,
             .mode = m_mode,
         };
     }
@@ -87,7 +90,10 @@ private:
     TickMode m_mode = TickMode::Gameplay30Hz;
     u32 m_max_steps = kDefaultMaxStepsPerFrame;
     f64 m_accumulator = 0.0;
+    f64 m_alpha = 0.0;
     u64 m_total_ticks = 0u;
 };
+
+using TickCadence = GameClock;
 
 } // namespace bof3::core

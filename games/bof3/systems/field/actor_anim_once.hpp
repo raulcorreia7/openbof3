@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/field/actor_toss.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/actor_toss.hpp>
 
 namespace bof3::actor_effects {
 

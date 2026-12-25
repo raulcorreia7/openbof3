@@ -1,8 +1,10 @@
+// [bof3:myria_station] Source: SCENA13..SCENA19 (emi/scenario/scena13..19/00 :: Scene_Scenario13..19TestStepTrigger,
+// Scene_TestReturnPoint)
 #include "scena_adult_internal.hpp"
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr u32 kAreaDaunaMineEntrance = 23u;
@@ -63,21 +65,21 @@ constexpr i32 kProbeIndexThird = 3;
 
 // --- SCENA14: Oasis, Desert of Death, Manmo, Caer Xhan Lift ---
 void Scena14Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdDesertCaerXhan, kBgmDesert, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdDesertCaerXhan, kBgmDesert, internal::kPartyPresetAdultCore);
 }
 
 void Scena14Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
-        detail::EmitWarp(host, kAreaDesertMap, kScena14OasisX, kScena14OasisY);
+        internal::EmitWarp(host, kAreaDesertMap, kScena14OasisX, kScena14OasisY);
         st.script_active = false;
         st.step = 0u;
     } else if (step == 2u) {
-        detail::StepBattleFlag(host, kAreaDesertManmo, kEncounterManmo, kFlagDesertCrossed);
-    } else if (step == detail::kStepThree) {
+        internal::StepBattleFlag(host, kAreaDesertManmo, kEncounterManmo, kFlagDesertCrossed);
+    } else if (step == internal::kStepThree) {
         host.SetFlag(kFlagCaerXhanLiftCleared, true);
-        detail::EmitWarp(host, kAreaMyriaWorkers, kScena15ChimeraX, kScena15ChimeraY);
-        detail::EmitAdvance(host, kScenarioIdMyriaStation);
+        internal::EmitWarp(host, kAreaMyriaWorkers, kScena15ChimeraX, kScena15ChimeraY);
+        internal::EmitAdvance(host, kScenarioIdMyriaStation);
         st.script_active = false;
         st.step = 0u;
     }
@@ -85,17 +87,17 @@ void Scena14Dispatch(ScenarioHost& host, u8 step) {
 
 i32 Scena14Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaOasis && x == kScena14OasisX && y == kScena14OasisY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if ((host.state.area_id == kAreaDesertMap || host.state.area_id == kAreaDesertManmo) &&
         !host.TestFlag(kFlagDesertCrossed) && x == kScena14ManmoX && y == kScena14ManmoY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     if ((host.state.area_id == kAreaCaerXhanLift || host.state.area_id == kAreaCaerXhanLiftRide) &&
         !host.TestFlag(kFlagCaerXhanLiftCleared) && x == kScena14LiftX && y == kScena14LiftY) {
-        detail::ActivateStep(host.state, detail::kStepThree);
+        internal::ActivateStep(host.state, internal::kStepThree);
         return 2;
     }
     return -1;
@@ -103,7 +105,7 @@ i32 Scena14Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA15: Myria Station, Chimera, Teepo, Myria Choice ---
 void Scena15Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdMyriaStation, kBgmMyriaStation, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdMyriaStation, kBgmMyriaStation, internal::kPartyPresetAdultCore);
 }
 
 void RunScena15MyriaChoice(ScenarioHost& host) {
@@ -113,23 +115,23 @@ void RunScena15MyriaChoice(ScenarioHost& host) {
         if (host.prim_emitter != nullptr) {
             (void)host.prim_emitter->AllocPaletteFade(kGrayscaleFadeOwnerId, kGrayscaleShade, kGrayscaleShade,
                                                       kGrayscaleShade, 1u);
-            detail::EmitAdultEffectQuad(host.prim_emitter,
-                                        {0.0f, 0.0f, detail::kScreenWidthPx, detail::kScreenWidthPx, detail::kDimColor,
-                                         detail::kDimColor, detail::kDimColor, PsxAbrMode::HalfAlpha});
+            internal::EmitAdultEffectQuad(
+                host.prim_emitter, {0.0f, 0.0f, internal::kScreenWidthPx, internal::kScreenWidthPx, internal::kDimColor,
+                                    internal::kDimColor, internal::kDimColor, PsxAbrMode::HalfAlpha});
         }
         host.SetFlag(kFlagEndingBadAccepted, true);
-        detail::EmitMsg(host, kAreaMyriaRoom, 2u);
+        internal::EmitMsg(host, kAreaMyriaRoom, 2u);
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-        detail::FinishStep(st);
+        internal::FinishStep(st);
         return;
     }
     if (choice == MyriaEndingChoice::Refuse) {
         if (st.sub_step == 0u) {
-            detail::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
+            internal::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
             host.SetFlag(kFlagMyriaFinalDefeated, true);
-            st.step = detail::kStepFour;
+            st.step = internal::kStepFour;
             st.sub_step = 0u;
         }
     }
@@ -139,24 +141,24 @@ void Scena15Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     switch (step) {
     case 1u:
-        detail::StepBattleFlag(host, kAreaMyriaChimera, kEncounterChimera, kFlagMyriaChimeraDefeated);
+        internal::StepBattleFlag(host, kAreaMyriaChimera, kEncounterChimera, kFlagMyriaChimeraDefeated);
         break;
     case 2u:
-        detail::StepBattleFlag(host, kAreaEdenTeepo, kEncounterTeepoDragonLord, kFlagMyriaTeepoDefeated);
+        internal::StepBattleFlag(host, kAreaEdenTeepo, kEncounterTeepoDragonLord, kFlagMyriaTeepoDefeated);
         break;
-    case detail::kStepThree:
+    case internal::kStepThree:
         RunScena15MyriaChoice(host);
         break;
-    case detail::kStepFour:
+    case internal::kStepFour:
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kSeCollapseShake});
         ++st.sub_step;
         if (st.sub_step >= kCollapsePulseCount) {
             host.SetFlag(kFlagMyriaEscapeComplete, true);
             host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-            detail::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
-            detail::EmitAdvance(host, kScenarioIdEndingCredits);
-            detail::FinishStep(st);
+            internal::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
+            internal::EmitAdvance(host, kScenarioIdEndingCredits);
+            internal::FinishStep(st);
         }
         break;
     default:
@@ -167,17 +169,17 @@ void Scena15Dispatch(ScenarioHost& host, u8 step) {
 i32 Scena15Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaMyriaChimera && !host.TestFlag(kFlagMyriaChimeraDefeated) && x == kScena15ChimeraX &&
         y == kScena15ChimeraY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     if ((host.state.area_id == kAreaEdenTeepo || host.state.area_id == kAreaMyriaAfterSamples) &&
         !host.TestFlag(kFlagMyriaTeepoDefeated) && x == kScena15TeepoX && y == kScena15TeepoY) {
-        detail::ActivateStep(host.state, 2u);
+        internal::ActivateStep(host.state, 2u);
         return 1;
     }
     if (host.state.area_id == kAreaMyriaRoom && !host.TestFlag(kFlagMyriaEscapeComplete) && x == kScena15MyriaX &&
         y == kScena15MyriaY) {
-        detail::ActivateStep(host.state, detail::kStepThree);
+        internal::ActivateStep(host.state, internal::kStepThree);
         return 2;
     }
     return -1;
@@ -185,8 +187,8 @@ i32 Scena15Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA16: Adult Transition / Palette Restore & Mine/Title Re-entry Setup ---
 void Scena16Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdAdultTransition, kBgmTitleSetup,
-                                  detail::kPartyPresetYoungRyuTeepoRei);
+    internal::InitAdultScenarioBase(host, kScenarioIdAdultTransition, kBgmTitleSetup,
+                                    internal::kPartyPresetYoungRyuTeepoRei);
     if (host.prim_emitter != nullptr) {
         (void)host.prim_emitter->AllocPaletteFade(kPaletteRestoreOwnerId, 0, 0, 0, 0u);
     }
@@ -196,14 +198,14 @@ void Scena16Dispatch(ScenarioHost& host, u8 step) {
     if (step != 1u) return;
     if (host.prim_emitter != nullptr) host.prim_emitter->FreePaletteFadeByOwner(kPaletteRestoreOwnerId);
     host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeIn});
-    detail::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
+    internal::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
     host.state.script_active = false;
     host.state.step = 0u;
 }
 
 i32 Scena16Probe(ScenarioHost& host, u16 x, u16 y) {
     if (x == kScena16SetupX && y == kScena16SetupY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     return -1;
@@ -211,20 +213,21 @@ i32 Scena16Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA17: Good Ending Flyover, Staff Roll Credits, Clear Save ---
 void Scena17Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdEndingCredits, kEndingBgmId, detail::kPartyPresetAdultCore);
+    internal::InitAdultScenarioBase(host, kScenarioIdEndingCredits, kEndingBgmId, internal::kPartyPresetAdultCore);
     host.state.step = 1u;
     host.state.timer = kEndingFlyoverTicks;
     host.state.script_vars[0] = static_cast<u8>(kEndingDefaultCreditLines);
     host.state.script_active = true;
-    detail::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
+    internal::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
 }
 
 void Scena17Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     switch (step) {
     case 1u:
-        detail::EmitAdultEffectQuad(host.prim_emitter, {0.0f, 0.0f, detail::kScreenWidthPx, detail::kTopBarHeightPx, 0u,
-                                                        0u, 0u, PsxAbrMode::HalfAlpha});
+        internal::EmitAdultEffectQuad(
+            host.prim_emitter,
+            {0.0f, 0.0f, internal::kScreenWidthPx, internal::kTopBarHeightPx, 0u, 0u, 0u, PsxAbrMode::HalfAlpha});
         if (st.timer > 0u) {
             --st.timer;
             return;
@@ -236,31 +239,31 @@ void Scena17Dispatch(ScenarioHost& host, u8 step) {
     case 2u:
         if (host.prim_emitter != nullptr) {
             host.prim_emitter->EmitSprt(
-                {detail::kCreditsOriginX, static_cast<f32>(st.sub_step) * detail::kCreditsGlyphSize, 0.0f},
-                {detail::kCreditsGlyphSize, detail::kCreditsGlyphSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                kCreditsFontTextureId, detail::kEffectOtZFront, detail::kEffectLayerUi);
+                {internal::kCreditsOriginX, static_cast<f32>(st.sub_step) * internal::kCreditsGlyphSize, 0.0f},
+                {internal::kCreditsGlyphSize, internal::kCreditsGlyphSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                kCreditsFontTextureId, internal::kEffectOtZFront, internal::kEffectLayerUi);
         }
         if (++st.sub_step >= st.script_vars[0]) {
             host.SetFlag(kFlagCreditsRollComplete, true);
-            st.step = detail::kStepThree;
+            st.step = internal::kStepThree;
             st.sub_step = 0u;
         }
         break;
-    case detail::kStepThree:
+    case internal::kStepThree:
         if (host.prim_emitter != nullptr) {
-            host.prim_emitter->EmitSprt({detail::kEmblemPosX, detail::kEmblemPosY, 0.0f},
-                                        {detail::kEmblemSize, detail::kEmblemSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                        kEndingEmblemTextureId, detail::kEffectOtZFront, detail::kEffectLayerUi);
+            host.prim_emitter->EmitSprt({internal::kEmblemPosX, internal::kEmblemPosY, 0.0f},
+                                        {internal::kEmblemSize, internal::kEmblemSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                                        kEndingEmblemTextureId, internal::kEffectOtZFront, internal::kEffectLayerUi);
         }
         host.SetFlag(kFlagClearSaveComplete, true);
         for (u32 f = kClearSaveResetFlagFirst; f < kClearSaveResetFlagEnd; ++f) host.SetFlag(f, false);
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kClearSaveBgmId});
-        detail::EmitWarp(host, kClearSaveSpawnArea, kClearSaveSpawnX, kClearSaveSpawnY);
-        st.step = detail::kStepFour;
+        internal::EmitWarp(host, kClearSaveSpawnArea, kClearSaveSpawnX, kClearSaveSpawnY);
+        st.step = internal::kStepFour;
         break;
-    case detail::kStepFour:
-        detail::EmitAdvance(host, kScenarioIdNewGamePlus);
-        detail::FinishStep(st);
+    case internal::kStepFour:
+        internal::EmitAdvance(host, kScenarioIdNewGamePlus);
+        internal::FinishStep(st);
         break;
     default:
         break;
@@ -269,7 +272,7 @@ void Scena17Dispatch(ScenarioHost& host, u8 step) {
 
 i32 Scena17Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaEndGameSave && x == kScena17SaveX && y == kScena17SaveY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     return -1;
@@ -277,15 +280,15 @@ i32 Scena17Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA18: Post-Game Mode & Rematch Dispatch ---
 void Scena18Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdPostGameRematch, kClearSaveBgmId,
-                                  detail::kPartyPresetYoungRyuTeepoRei);
+    internal::InitAdultScenarioBase(host, kScenarioIdPostGameRematch, kClearSaveBgmId,
+                                    internal::kPartyPresetYoungRyuTeepoRei);
 }
 
 void Scena18Dispatch(ScenarioHost& host, u8 step) {
     auto& st = host.state;
     if (step == 1u) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = detail::kPartyPresetAdultCore});
-        detail::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
+        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = internal::kPartyPresetAdultCore});
+        internal::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
         st.step = 2u;
     } else if (step == 2u && !st.battle_busy) {
         host.SetFlag(kFlagMyriaFinalDefeated, true);
@@ -296,7 +299,7 @@ void Scena18Dispatch(ScenarioHost& host, u8 step) {
 
 i32 Scena18Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kAreaMyriaRoom && x == kScena18RematchX && y == kScena18RematchY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return 0;
     }
     return -1;
@@ -304,7 +307,8 @@ i32 Scena18Probe(ScenarioHost& host, u16 x, u16 y) {
 
 // --- SCENA19: NewGame+ Launch & Retail PADR1 Actor Spawn Dispatch ---
 void Scena19Init(ScenarioHost& host) {
-    detail::InitAdultScenarioBase(host, kScenarioIdNewGamePlus, kClearSaveBgmId, detail::kPartyPresetYoungRyuTeepoRei);
+    internal::InitAdultScenarioBase(host, kScenarioIdNewGamePlus, kClearSaveBgmId,
+                                    internal::kPartyPresetYoungRyuTeepoRei);
 }
 
 void Scena19Dispatch(ScenarioHost& host, u8 step) {
@@ -313,15 +317,15 @@ void Scena19Dispatch(ScenarioHost& host, u8 step) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kDebugActorSpawnType});
     }
     host.SetFlag(kFlagNewGamePlusArmed, true);
-    detail::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
-    detail::EmitAdvance(host, kScenarioIdDaunaMine);
+    internal::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
+    internal::EmitAdvance(host, kScenarioIdDaunaMine);
     host.state.script_active = false;
     host.state.step = 0u;
 }
 
 i32 Scena19Probe(ScenarioHost& host, u16 x, u16 y) {
     if (host.state.area_id == kClearSaveSpawnArea && x == kScena19NgPlusX && y == kScena19NgPlusY) {
-        detail::ActivateStep(host.state, 1u);
+        internal::ActivateStep(host.state, 1u);
         return kProbeIndexThird;
     }
     return -1;
@@ -336,9 +340,10 @@ bool StepEndingCredits(EndingCreditsState& credits, PsxPrimEmitter* emitter) {
         for (u32 row = 0u; row < kCreditsVisibleRows; ++row) {
             if (credits.line_index + row < credits.total_lines) {
                 const f32 y = static_cast<f32>(row * kCreditsLineHeightPx) - static_cast<f32>(credits.scroll_px);
-                emitter->EmitSprt({detail::kCreditsOriginX, y, 0.0f},
-                                  {detail::kCreditsGlyphSize, detail::kCreditsGlyphSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                  kCreditsFontTextureId, detail::kEffectOtZFront, detail::kEffectLayerUi);
+                emitter->EmitSprt({internal::kCreditsOriginX, y, 0.0f},
+                                  {internal::kCreditsGlyphSize, internal::kCreditsGlyphSize}, {0.0f, 0.0f},
+                                  {1.0f, 1.0f}, kCreditsFontTextureId, internal::kEffectOtZFront,
+                                  internal::kEffectLayerUi);
             }
         }
     }
@@ -369,7 +374,7 @@ NewGamePlusResult BuildNewGamePlusCarryover(ScenarioHost& host, const NewGamePlu
     host.SetFlag(kFlagClearSaveComplete, true);
     host.SetFlag(kFlagNewGamePlusArmed, true);
 
-    constexpr std::array<u32, detail::kStepFive + detail::kStepMax> kStoryResetFlags{{
+    constexpr std::array<u32, internal::kStepFive + internal::kStepMax> kStoryResetFlags{{
         kFlagAdultZombieDragonCleared,
         kFlagAdultReiReunited,
         kFlagAdultGarrTempleCleared,
@@ -388,33 +393,45 @@ NewGamePlusResult BuildNewGamePlusCarryover(ScenarioHost& host, const NewGamePlu
         host.SetFlag(f, false);
         result.cleared_flags.push_back(f);
     }
-    detail::EmitWarp(host, result.start_area_id, kScena16SetupX, kScena16SetupY);
-    detail::EmitAdvance(host, result.start_scenario_id);
+    internal::EmitWarp(host, result.start_area_id, kScena16SetupX, kScena16SetupY);
+    internal::EmitAdvance(host, result.start_scenario_id);
     return result;
 }
 
 ScenarioProgram MakeScena14Program() noexcept {
-    return {kScenarioIdDesertCaerXhan,           "scena14",    Scena14Init,
-            detail::AdultFrame<Scena14Dispatch>, Scena14Probe, Scena14Dispatch};
+    return {kScenarioIdDesertCaerXhan,
+            "scena14",
+            Scena14Init,
+            internal::AdultFrame<Scena14Dispatch>,
+            Scena14Probe,
+            Scena14Dispatch};
 }
 ScenarioProgram MakeScena15Program() noexcept {
-    return {kScenarioIdMyriaStation, "scena15", Scena15Init, detail::AdultFrame<Scena15Dispatch>, Scena15Probe,
+    return {kScenarioIdMyriaStation, "scena15", Scena15Init, internal::AdultFrame<Scena15Dispatch>, Scena15Probe,
             Scena15Dispatch};
 }
 ScenarioProgram MakeScena16Program() noexcept {
-    return {kScenarioIdAdultTransition,          "scena16",    Scena16Init,
-            detail::AdultFrame<Scena16Dispatch>, Scena16Probe, Scena16Dispatch};
+    return {kScenarioIdAdultTransition,
+            "scena16",
+            Scena16Init,
+            internal::AdultFrame<Scena16Dispatch>,
+            Scena16Probe,
+            Scena16Dispatch};
 }
 ScenarioProgram MakeScena17Program() noexcept {
-    return {kScenarioIdEndingCredits, "scena17", Scena17Init, detail::AdultFrame<Scena17Dispatch>, Scena17Probe,
+    return {kScenarioIdEndingCredits, "scena17", Scena17Init, internal::AdultFrame<Scena17Dispatch>, Scena17Probe,
             Scena17Dispatch};
 }
 ScenarioProgram MakeScena18Program() noexcept {
-    return {kScenarioIdPostGameRematch,          "scena18",    Scena18Init,
-            detail::AdultFrame<Scena18Dispatch>, Scena18Probe, Scena18Dispatch};
+    return {kScenarioIdPostGameRematch,
+            "scena18",
+            Scena18Init,
+            internal::AdultFrame<Scena18Dispatch>,
+            Scena18Probe,
+            Scena18Dispatch};
 }
 ScenarioProgram MakeScena19Program() noexcept {
-    return {kScenarioIdNewGamePlus, "scena19",      Scena19Init, detail::AdultFrame<Scena19Dispatch>,
+    return {kScenarioIdNewGamePlus, "scena19",      Scena19Init, internal::AdultFrame<Scena19Dispatch>,
             Scena19Probe,           Scena19Dispatch};
 }
 
@@ -436,4 +453,4 @@ void RegisterAdultScenarios(ProgramRegistry<ScenarioProgram>& registry) {
     for (const auto& prog : programs) registry.Register(prog.scenario_id, prog.name, prog);
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

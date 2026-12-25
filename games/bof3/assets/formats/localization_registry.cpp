@@ -2,7 +2,7 @@
 #include <bof3/assets/formats/localization_registry.hpp>
 #include <content/localization/text.hpp>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr u32 kVramUploadEntryType = 3u;
@@ -19,7 +19,7 @@ template <openbof::l10n::TextEncoding mode> auto Field(std::string_view id) {
 
 std::span<const Format> LocalizationFormats() {
     static const auto catalog = [] {
-        auto base = bof3::retail::Formats();
+        auto base = bof3::assets::formats::Formats();
         std::vector<Format> result(base.begin(), base.end());
         result.push_back(Field<openbof::l10n::TextEncoding::Name>("name"));
         result.push_back(Field<openbof::l10n::TextEncoding::Message>("message"));
@@ -30,4 +30,4 @@ std::span<const Format> LocalizationFormats() {
     return catalog;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

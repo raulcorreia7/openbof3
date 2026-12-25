@@ -8,7 +8,7 @@
 
 #include <entt/entity/registry.hpp>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 constexpr i64 kUnboundStackCap = 0;
 constexpr i64 kDefaultItemLevel = 1;
@@ -64,4 +64,4 @@ bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& invento
 // Unequips slot_id, detaches its stat modifiers, and returns the item entity to inventory.
 Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory& inventory, ::core::StrID slot_id);
 
-} // namespace bof3::systems
+} // namespace bof3::party

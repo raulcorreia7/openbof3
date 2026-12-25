@@ -9,7 +9,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::overlays;
+using namespace bof3::story;
 
 constexpr u32 kSampleZenny = 45000u;
 constexpr u32 kSampleGeneMask = 0x3FFFFu;

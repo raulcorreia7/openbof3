@@ -2,7 +2,7 @@
 
 #include <array>
 
-namespace bof3::media {
+namespace bof3::audio {
 
 namespace {
 
@@ -67,4 +67,4 @@ const ReverbRegisterSet& GetReverbPreset(ReverbPreset preset) noexcept {
     return idx < kReverbPresetCount ? kReverbPresets[idx] : kReverbPresets[0];
 }
 
-} // namespace bof3::media
+} // namespace bof3::audio

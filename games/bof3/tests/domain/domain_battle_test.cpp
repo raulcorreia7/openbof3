@@ -12,7 +12,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::domain::battle;
+using namespace bof3::core::battle;
 
 struct CmdFake {
     u8 ui_step{};

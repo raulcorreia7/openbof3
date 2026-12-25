@@ -4,7 +4,7 @@
 #include <cctype>
 #include <cstring>
 
-namespace bof3::overlays::title {
+namespace bof3::ui::title {
 namespace {
 
 constexpr u32 kSkipInputMask = sim::HostInputConfirm | sim::HostInputMenu;
@@ -28,7 +28,7 @@ constexpr usize kRgbaBytes = 4u;
 
 } // namespace
 
-bool FmvStage::OpenFromVfs(const io::Vfs& vfs, StrView vfs_path, media::SPUSynth* audio_sink) {
+bool FmvStage::OpenFromVfs(const io::Vfs& vfs, StrView vfs_path, audio::SPUSynth* audio_sink) {
     Close();
     auto src = vfs.Open(vfs_path);
     if (!src) {
@@ -44,7 +44,7 @@ bool FmvStage::OpenFromVfs(const io::Vfs& vfs, StrView vfs_path, media::SPUSynth
     return OpenSource(std::move(*src), audio_sink);
 }
 
-bool FmvStage::OpenSource(std::unique_ptr<io::ByteSource> source, media::SPUSynth* audio_sink) {
+bool FmvStage::OpenSource(std::unique_ptr<io::ByteSource> source, audio::SPUSynth* audio_sink) {
     Close();
     if (!source || source->size() == 0u) {
         m_status = FmvStatus::Unavailable;
@@ -101,4 +101,4 @@ void FmvStage::Render(sim::RenderFrameOutput& frame, f32 aspect_ratio, u32 layer
         {c.origin_x, c.origin_y, c.width, c.height, vf.width, vf.height, {}, layer, std::move(pixels)});
 }
 
-} // namespace bof3::overlays::title
+} // namespace bof3::ui::title

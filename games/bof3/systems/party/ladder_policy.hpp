@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/party/ladder_climb.hpp>
 #include <bof3/systems/party/ladder_transit.hpp>
-#include <bof3/assets/schema/types.hpp>
 
 namespace bof3 {
 

@@ -6,10 +6,10 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::i8;
+using ::core::u8;
 struct SpriteStep {
     u8 delay, target; // delay >= 128 selects a step instead of a frame
 };
@@ -35,4 +35,4 @@ struct AnimationStream {
 AnimationStream ParseAnimation(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeAnimation(const AnimationStream& stream);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

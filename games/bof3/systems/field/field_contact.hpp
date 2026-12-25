@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/field/field_path.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/field_path.hpp>
 
 namespace bof3 {
 

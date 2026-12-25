@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:caer_xhan.oasis] Source: SCENA14 (emi/scenario/scena14/00 :: Scene_Scenario14TestArriveTrigger)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::desert_lift {
+namespace bof3::story::desert_lift {
 
 inline constexpr u32 kMsgOasis = 21u;
 
@@ -161,4 +162,4 @@ inline void StepOasis(Host& h, const OasisOps& ops) noexcept {
     }
 }
 
-} // namespace bof3::domain::scenario::desert_lift
+} // namespace bof3::story::desert_lift

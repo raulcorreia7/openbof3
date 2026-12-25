@@ -7,9 +7,9 @@
 #include <bit>
 #include <stdexcept>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
-namespace detail {
+namespace internal {
 
 struct RouteDecoderState {
     Vec2 pos{};
@@ -116,7 +116,7 @@ inline Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan he
     if (family == 1u || family > kMaxRouteFamily || row[kActorSpeedByteOffset] == byte{}) return std::nullopt;
     const auto directory = LoadLe<u32>(header.data() + 16u);
     if (!directory) return std::nullopt;
-    constexpr u32 kBase = bof3::retail::kUsaAddresses.modules[6];
+    constexpr u32 kBase = bof3::assets::formats::kUsaAddresses.modules[6];
     const usize entry =
         static_cast<usize>(directory - kBase) + kRouteDirectoryEntryBytes * std::to_integer<usize>(row[16]);
     if (entry + kRouteDirectoryEntryBytes > module.size()) return std::nullopt;
@@ -125,38 +125,38 @@ inline Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan he
     return program;
 }
 
-} // namespace detail
+} // namespace internal
 
 // GAME + 0xbc08 indexes the area movement program directory with actor byte 16.
 // Lowers self-contained patrol, pacing, and one-shot routes; scripts with branches or scene calls stay deferred.
 inline void DecodeRoute(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
-    const auto program = detail::ResolveRouteProgram(row, module, header);
+    const auto program = internal::ResolveRouteProgram(row, module, header);
     if (!program) return;
 
     // GAME + 0x163a8 reads the USA executable's speed and direction tables.
     // 16 movement ticks per half tile, doubled for the two foreshortened diagonals.
     constexpr usize kSpeedsOffset = 0xebbd4u;
     constexpr usize kDirectionsOffset = 0xebac0u;
-    const usize speed_index = kSpeedsOffset + std::to_integer<usize>(row[detail::kActorSpeedByteOffset]);
+    const usize speed_index = kSpeedsOffset + std::to_integer<usize>(row[internal::kActorSpeedByteOffset]);
     if (speed_index >= executable.size()) throw std::runtime_error("truncated NPC speed table");
     const auto speed = std::to_integer<u32>(executable[speed_index]);
     if (!speed) return;
 
-    detail::RouteDecoderState state{};
+    internal::RouteDecoderState state{};
     state.pos = npc.position;
     const auto stream = module.subspan(*program);
     for (usize pc = 0; pc < stream.size();) {
         const auto op = std::to_integer<u32>(stream[pc]);
         // GAME + 0x13b3c rewinds the program counter (0x0b); 0xff/0xe5 hold the terminal pose.
-        if (op == detail::kRouteOpLoop || op == detail::kRouteOpEnd || op == detail::kRouteOpHold) {
-            detail::CommitRoute(npc, speed, op == detail::kRouteOpLoop, state);
+        if (op == internal::kRouteOpLoop || op == internal::kRouteOpEnd || op == internal::kRouteOpHold) {
+            internal::CommitRoute(npc, speed, op == internal::kRouteOpLoop, state);
             return;
         }
-        if (detail::StepRouteNonMove(stream, pc, op, state)) continue;
-        if (op < detail::kRouteOpMoveMin || op >= detail::kRouteOpWaitMin) return;
+        if (internal::StepRouteNonMove(stream, pc, op, state)) continue;
+        if (op < internal::kRouteOpMoveMin || op >= internal::kRouteOpWaitMin) return;
         ++pc;
-        detail::StepRouteMove(executable, kDirectionsOffset, op, state);
+        internal::StepRouteMove(executable, kDirectionsOffset, op, state);
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

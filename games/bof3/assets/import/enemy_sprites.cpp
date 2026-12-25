@@ -9,8 +9,8 @@
 
 namespace {
 
-using namespace bof3::importer;
-using namespace bof3::retail;
+using namespace bof3::assets::import;
+using namespace bof3::assets::formats;
 using sim::RenderImage;
 
 using SpawnActors = std::array<Opt<u16>, kMaxScriptedActors>;
@@ -161,11 +161,11 @@ std::vector<RenderImage> EnemySprites(const CatalogSource& disc, bof3::GameConte
 
 } // namespace
 
-void bof3::importer::LoadEnemyArt(const CatalogSource& disc, GameContent& content) {
+void bof3::assets::import::LoadEnemyArt(const CatalogSource& disc, GameContent& content) {
     content.enemies = EnemySprites(disc, &content);
 }
 
 extern "C" bool engine_load_enemies(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
-    return bof3::importer::LoadCatalog(source, out, error,
-                                       [](const CatalogSource& disc) { return EnemySprites(disc, nullptr); });
+    return bof3::assets::import::LoadCatalog(source, out, error,
+                                             [](const CatalogSource& disc) { return EnemySprites(disc, nullptr); });
 }

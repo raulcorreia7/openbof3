@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u8;
 using ::core::usize;
@@ -20,4 +20,4 @@ struct CellGrid {
 CellGrid ParseCells(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeCells(const CellGrid& grid);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

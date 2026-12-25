@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using namespace corpus;
 
 namespace {

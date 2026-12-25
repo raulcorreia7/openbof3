@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 // SLUS_004.22 offsets include its EXE header. GAME + 0xac90 resolves a tile to
@@ -130,4 +130,4 @@ void LoadScores(const CatalogSource& disc, GameContent& content) {
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

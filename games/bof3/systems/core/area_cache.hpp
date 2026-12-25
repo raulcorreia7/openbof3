@@ -1,24 +1,24 @@
 #pragma once
 
-// Retail-setup AreaCache: caches decoded FieldMaps by area index and resolves spawns
-// directly from retail entrance/setup placements with zero spiral-search approximation.
+// Retail-setup AreaCache: caches decoded FieldMaps by area index in a bounded core::BoundedLRUCache
+// and resolves spawns directly from retail entrance/setup placements with zero spiral-search approximation.
 
-#include <bof3/systems/core/precision.hpp>
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/core/precision.hpp>
+#include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
-
 namespace bof3::core {
 
-using ::core::u8;
-using ::core::u32;
 using ::core::f32;
-using ::core::usize;
-using ::core::Str;
 using ::core::Opt;
+using ::core::Str;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec2;
+
 struct AreaSpawnPoint {
     Vec2 xz{0.0f, 0.0f};
     f32 height = 0.0f;
@@ -30,6 +30,11 @@ struct AreaSpawnPoint {
 class AreaCache {
 public:
     static constexpr usize kDefaultPrefetchNeighbors = 2u;
+    static constexpr usize kDefaultMaxAreas = 32u;
+    static constexpr usize kDefaultMaxBytes = usize{128} * 1024u * 1024u;
+
+    explicit AreaCache(usize max_areas = kDefaultMaxAreas, usize max_bytes = kDefaultMaxBytes)
+        : m_loaded(max_areas, max_bytes) {}
 
     [[nodiscard]] const FieldMap* Find(u32 area_index) const noexcept;
     [[nodiscard]] const FieldMap* GetOrLoad(const GameContent& content, u32 area_index, Str* error = nullptr);
@@ -44,7 +49,7 @@ public:
                                                            PrecisionPolicy precision = {}) noexcept;
 
 private:
-    ankerl::unordered_dense::map<u32, FieldMap> m_loaded;
+    mutable ::core::BoundedLRUCache<u32, FieldMap> m_loaded;
 };
 
 } // namespace bof3::core

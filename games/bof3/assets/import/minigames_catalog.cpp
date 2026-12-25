@@ -6,9 +6,9 @@
 
 #include <array>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
-using bof3::retail::kUsaAddresses;
+using bof3::assets::formats::kUsaAddresses;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -111,7 +111,7 @@ void VillageMenu(ByteSpan menu, PrototypeDb& db) {
 
 void Text(const CatalogSource& disc, PrototypeDb& db, StrView path, StrView category, Span<const u32> slots) {
     const auto area = ReadArchive(disc, path);
-    const auto table = bof3::retail::ParseMessages(Entry(area, kUsaAddresses.messages));
+    const auto table = bof3::assets::formats::ParseMessages(Entry(area, kUsaAddresses.messages));
     for (const auto i : slots) {
         PrototypeRecord rec;
         rec.category = category;
@@ -134,4 +134,4 @@ void LowerMinigamesCatalog(const CatalogSource& disc, PrototypeDb& db) {
     Text(disc, db, "bin/world03/area130.emi", "shisu_text", kShisuTextSlots);
     Text(disc, db, "bin/world04/area189.emi", "desert_text", kDesertTextSlots);
 }
-} // namespace bof3::importer
+} // namespace bof3::assets::import

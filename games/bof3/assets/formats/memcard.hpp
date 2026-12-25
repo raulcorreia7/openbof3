@@ -8,13 +8,13 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
+using ::core::byte;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
-using ::core::byte;
 inline constexpr usize kMemcardSize = 128U * 1024U;
 inline constexpr usize kMemcardFrameSize = 128U;
 inline constexpr usize kMemcardBlockSize = 8192U;
@@ -102,4 +102,4 @@ u32 WriteMemcardSave(std::span<std::byte> card, std::string_view filename, std::
 // Frees every block in the save chain starting at a 1-based head slot [1..15].
 void DeleteMemcardSave(std::span<std::byte> card, u32 first_slot);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

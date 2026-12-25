@@ -8,11 +8,11 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
+using ::core::byte;
 using ::core::u8;
 using ::core::usize;
-using ::core::byte;
 inline constexpr usize kXaRawHeaderBytes = 16u;
 inline constexpr usize kXaSectorSizeBytes = 2336u;
 inline constexpr usize kXaRawSectorSizeBytes = 2352u;
@@ -28,4 +28,4 @@ struct XaSector {
 XaSector ParseXa(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeXa(const XaSector& sector);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

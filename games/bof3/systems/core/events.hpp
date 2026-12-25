@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/components.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/components.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
@@ -10,13 +10,13 @@
 
 namespace bof3 {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
 using ::core::i32;
 using ::core::i64;
-using ::core::usize;
 using ::core::Str;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec2;
 enum class GameMode : u8 {
     Logo = 0,

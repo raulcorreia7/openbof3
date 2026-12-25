@@ -10,10 +10,10 @@
 #include <bit>
 #include <cctype>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
-using bof3::retail::kUsaAddresses;
-using bof3::retail::MessageTable;
+using bof3::assets::formats::kUsaAddresses;
+using bof3::assets::formats::MessageTable;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -253,14 +253,14 @@ void DecodeGenes(ByteSpan battle, const MessageTable& text, const MessageTable& 
 
 void LowerPartyCatalog(const CatalogSource& disc, PrototypeDb& db) {
     const auto resources = ReadArchive(disc, "bin/etc/afldkwa.emi");
-    const auto text = bof3::retail::ParseResources(Entry(resources, kUsaAddresses.resources));
+    const auto text = bof3::assets::formats::ParseResources(Entry(resources, kUsaAddresses.resources));
     const auto menu = ReadArchive(disc, "bin/etc/sisyou.emi");
     const auto status = ReadArchive(disc, "bin/etc/status.emi");
     DecodeMasters(Entry(menu, kUsaAddresses.modules[kStatusMenuModule]), text.first, db);
     const auto game = ReadArchive(disc, "bin/etc/game.emi");
     DecodeCharacters(Entry(status, kUsaAddresses.modules[kStatusMenuModule]), Entry(game, kUsaAddresses.game), db);
     const auto battle = ReadArchive(disc, "bin/battle/battle.emi");
-    const auto labels = bof3::retail::ParseResources(Entry(battle, kUsaAddresses.resources));
+    const auto labels = bof3::assets::formats::ParseResources(Entry(battle, kUsaAddresses.resources));
     DecodeGenes(Entry(battle, kUsaAddresses.modules[0]), text.second, labels.first, db);
     LowerFishingCatalog(disc, db);
     LowerMinigamesCatalog(disc, db);
@@ -274,4 +274,4 @@ extern "C" bool engine_load_party(const char* source, PrototypeDb* out, Str* err
     });
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

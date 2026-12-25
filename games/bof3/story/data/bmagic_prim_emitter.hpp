@@ -1,5 +1,6 @@
 #pragma once
 
+// [bof3:bmagic.prim_emitter] Source: BMAGIC (emi/bmagic/ :: PsxPrimEmitter, Area_CellSetPalette)
 // Shared PSX GTE/GPU primitive emitter contract for battle/boss/bmagic overlays.
 // Covers POLY_G3, POLY_G4, POLY_FT4, SPRT, GFX_PaletteAllocFade, Area_CellSetPalette,
 // ABR 0..3 semi-transparency, STP, and 2x Gouraud modulation.
@@ -10,12 +11,12 @@
 #include <span>
 #include <vector>
 
-namespace bof3::overlays::bmagic {
+namespace bof3::story::spells {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::i8;
 using ::core::i16;
+using ::core::i8;
+using ::core::u16;
+using ::core::u8;
 using ::core::usize;
 enum class AbrMode : u8 {
     Average = 0,     // 0.5*B + 0.5*F
@@ -137,4 +138,4 @@ private:
     std::vector<PsxPrimCommand> m_commands{};
 };
 
-} // namespace bof3::overlays::bmagic
+} // namespace bof3::story::spells

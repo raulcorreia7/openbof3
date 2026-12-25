@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace bof3::systems {
+namespace bof3::party {
 
 namespace {
 
@@ -168,7 +168,7 @@ void RevertDragonForm(entt::registry& reg, entt::entity actor) {
 
 void EnrollMaster(entt::registry& reg, entt::entity actor, core::StrID master_id) {
     if (actor == entt::null || !reg.valid(actor)) return;
-    auto& apprenticeship = reg.get_or_emplace<MasterApprenticeship>(actor);
+    auto& apprenticeship = reg.get_or_emplace<MasterStatLink>(actor);
     apprenticeship.current_master = master_id;
     apprenticeship.levels_under_master = 0;
 }
@@ -180,7 +180,7 @@ core::SmallVector<core::StrID, kInlineLessonGrantCapacity> AdvanceMasterLevel(en
         return unlocked_now;
     }
 
-    auto& apprenticeship = reg.get_or_emplace<MasterApprenticeship>(actor);
+    auto& apprenticeship = reg.get_or_emplace<MasterStatLink>(actor);
     if (apprenticeship.current_master != master.master_id) {
         return unlocked_now;
     }
@@ -210,4 +210,4 @@ core::SmallVector<core::StrID, kInlineLessonGrantCapacity> AdvanceMasterLevel(en
     return unlocked_now;
 }
 
-} // namespace bof3::systems
+} // namespace bof3::party

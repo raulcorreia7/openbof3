@@ -1,9 +1,9 @@
 #pragma once
 
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/ability_rules.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/party/shop_prices.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
@@ -13,14 +13,14 @@
 
 namespace bof3 {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
-using ::core::i8;
 using ::core::i16;
 using ::core::i32;
-using ::core::usize;
+using ::core::i8;
 using ::core::StrView;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 
 // Accessory record indices that discount ability AP costs.
 inline constexpr u32 kAccessoryShamansRing = 25u;
@@ -83,7 +83,7 @@ inline constexpr usize kSlotBehemothAlt = 61u;
 inline constexpr usize kSlotWarriorAlt = 62u;
 inline constexpr usize kSlotHybrid89Alt = 63u;
 
-namespace detail {
+namespace internal {
 
 struct DragonSpriteEntry {
     StrView key{};
@@ -148,7 +148,7 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
     {"hybrid_9_alt", kSlotHybrid89Alt},
 });
 
-} // namespace detail
+} // namespace internal
 
 // Character progression and AP rings.
 
@@ -200,7 +200,7 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
 
 [[nodiscard]] constexpr i8 DragonAffinityBonus(i8 affinity) noexcept {
     const i32 idx = std::clamp<i32>(static_cast<i32>(affinity) + kAffinityIndexOffset, 0, kMaxAffinityIndex);
-    return detail::kDragonAffinityBonuses[static_cast<usize>(idx)];
+    return internal::kDragonAffinityBonuses[static_cast<usize>(idx)];
 }
 
 [[nodiscard]] constexpr i16 ElementDamagePercent(const std::array<u8, kElementRankCount>& ranks,
@@ -209,7 +209,7 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
     for (usize i = 0; i < kPrimaryElementCount; ++i) {
         if ((element_mask & (1u << i)) != 0u) {
             const u8 rank = ranks[i] < kResistRateCount ? ranks[i] : kDefaultElementRank;
-            total += detail::kElementDamageRates[rank];
+            total += internal::kElementDamageRates[rank];
         }
     }
     return static_cast<i16>(total);
@@ -220,16 +220,16 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
     if ((element_mask & (kElementPsionic | kElementStatus | kElementDeath)) == 0u) return -1;
     i32 value = 0;
     if ((element_mask & kElementPsionic) != 0u) {
-        value = detail::kStatusHitRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
-                                                                                    : kDefaultElementRank];
+        value = internal::kStatusHitRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
+                                                                                      : kDefaultElementRank];
     }
     if ((element_mask & kElementStatus) != 0u) {
-        value = detail::kStatusHitRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
-                                                                                   : kDefaultElementRank];
+        value = internal::kStatusHitRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
+                                                                                     : kDefaultElementRank];
     }
     if ((element_mask & kElementDeath) != 0u) {
-        value = detail::kStatusHitRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
-                                                                                  : kDefaultElementRank];
+        value = internal::kStatusHitRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
+                                                                                    : kDefaultElementRank];
     }
     return static_cast<i16>(value);
 }
@@ -238,23 +238,23 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
                                                        u16 element_mask) noexcept {
     i32 value = 0;
     if ((element_mask & kElementPsionic) != 0u) {
-        value = detail::kElementDamageRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
-                                                                                        : kDefaultElementRank];
+        value = internal::kElementDamageRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
+                                                                                          : kDefaultElementRank];
     }
     if ((element_mask & kElementStatus) != 0u) {
-        value = detail::kElementDamageRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
-                                                                                       : kDefaultElementRank];
+        value = internal::kElementDamageRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
+                                                                                         : kDefaultElementRank];
     }
     if ((element_mask & kElementDeath) != 0u) {
-        value = detail::kElementDamageRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
-                                                                                      : kDefaultElementRank];
+        value = internal::kElementDamageRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
+                                                                                        : kDefaultElementRank];
     }
     return static_cast<i16>(value);
 }
 
 [[nodiscard]] constexpr i16 HolyHitPercent(const std::array<u8, kElementRankCount>& ranks, u16 rule_mask) noexcept {
     if ((rule_mask & kElementHoly) == 0u) return 0;
-    return detail::kHolyHitRates[ranks[kRankIndexHoly] < kResistRateCount ? ranks[kRankIndexHoly] : kDefaultHolyRank];
+    return internal::kHolyHitRates[ranks[kRankIndexHoly] < kResistRateCount ? ranks[kRankIndexHoly] : kDefaultHolyRank];
 }
 
 // Returns negative amount to heal and positive amount to harm undead.
@@ -263,13 +263,13 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
     const i32 scale = static_cast<i32>(rate * kHealScaleFactor);
     i32 amount = static_cast<i32>((static_cast<u32>(power) * static_cast<u32>(scale)) / kHealScaleFactor);
     const u8 idx = holy_rank < kResistRateCount ? holy_rank : kDefaultHolyRank;
-    amount = (amount * detail::kHealRates[idx]) / kHealRateDivisor;
+    amount = (amount * internal::kHealRates[idx]) / kHealRateDivisor;
     return static_cast<i16>(-amount);
 }
 
 [[nodiscard]] constexpr usize DragonSpriteSlot(StrView form_id, StrView splice_id) noexcept {
     const StrView key = !splice_id.empty() ? splice_id : form_id;
-    for (const auto& entry : detail::kDragonSpriteTable) {
+    for (const auto& entry : internal::kDragonSpriteTable) {
         if (key == entry.key) return entry.slot;
     }
     if (key.starts_with("frost_")) return kSlotDragonAlt;

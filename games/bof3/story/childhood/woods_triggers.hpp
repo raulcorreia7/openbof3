@@ -1,7 +1,9 @@
 #pragma once
 
-#include <bof3/systems/core/trigger_axis.hpp>
+// [bof3:yrall_woods.triggers] Source: SCENA01 (emi/scenario/scena01/00 :: Scene_StartPositionEvent,
+// Scene_CheckWoodsCell, Scene_BunyanPlateBegin)
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/trigger_axis.hpp>
 
 #include <array>
 #include <span>

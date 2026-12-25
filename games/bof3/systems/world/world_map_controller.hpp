@@ -4,14 +4,14 @@
 // Operates strictly on real FieldMap geometry/walkability/corner_heights and WorldMapContent
 // regional overlays loaded from disc (zero synthetic sin*cos terrain slab).
 
-#include <bof3/systems/field/field_camera.hpp>
-#include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/core/events.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/world/world_map_controls.hpp>
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/assets/schema/world_map_content.hpp>
+#include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
+#include <bof3/systems/field/field_camera.hpp>
 #include <bof3/systems/world/region_registry.hpp>
+#include <bof3/systems/world/world_map_controls.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
@@ -21,16 +21,16 @@ namespace bof3::core {
 class GameRand;
 }
 
-namespace bof3::worldmap {
+namespace bof3::world {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
 using ::core::f32;
 using ::core::f64;
+using ::core::Opt;
 using ::core::Span;
 using ::core::Str;
-using ::core::Opt;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
 using ::core::Vec2;
 using ::core::Vec3;
 enum class WorldMapAction : u8 {
@@ -157,4 +157,4 @@ private:
     QuestionMarkEncounter m_question_mark{};
 };
 
-} // namespace bof3::worldmap
+} // namespace bof3::world

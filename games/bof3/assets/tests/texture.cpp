@@ -6,7 +6,7 @@
 
 #include <doctest/doctest.h>
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using namespace corpus;
 using std::byte;
 
@@ -59,7 +59,7 @@ void Retail(const Disc& bin) {
     const auto& palette = FindFormat("clut");
     core::u32 textures = 0;
     core::u32 palettes = 0;
-    Archives(bin, [&](bof3::retail::EmiArchive& archive) {
+    Archives(bin, [&](bof3::assets::formats::EmiArchive& archive) {
         auto before = textures + palettes;
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};

@@ -6,9 +6,9 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::importer::field_bake {
+namespace bof3::assets::import::field_bake {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 constexpr u32 kDescriptorQuadFlag = 0x800u;
 constexpr u32 kDescriptorQuadMask = 0x7ffu;
@@ -180,4 +180,4 @@ u32 BakeTile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap& 
            ((sum[2] / count) << kBlueShiftBits);
 }
 
-} // namespace bof3::importer::field_bake
+} // namespace bof3::assets::import::field_bake

@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 constexpr std::array<std::byte, kEmiMagicSize> kEmiMagic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'},
@@ -213,4 +213,4 @@ std::vector<std::byte> RebuildEmi(std::span<const std::byte> original, std::span
     return EncodeEmi(archive);
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -83,4 +83,4 @@ wire::Buffer EncodeScript(const ScriptTable& scripts) {
     return out;
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

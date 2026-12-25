@@ -8,11 +8,11 @@
 #include <span>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
-using ::core::u8;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
 struct SpriteSheet {
     u16 width_words, height;
@@ -52,4 +52,4 @@ std::vector<std::byte> EncodeSprite(const SpriteData& sprite);
 // Palette-index pixels in scanline order for storage variants 1 and 2.
 std::vector<u8> DecodeSpriteSheet(const SpriteSheet& sheet);
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

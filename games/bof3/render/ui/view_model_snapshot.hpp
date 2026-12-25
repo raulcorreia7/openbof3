@@ -10,14 +10,14 @@
 
 namespace bof3::ui {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
 using ::core::i64;
-using ::core::usize;
+using ::core::Opt;
 using ::core::Span;
 using ::core::StrView;
-using ::core::Opt;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 
 // Minimal zero-allocation sink implemented by retail or RML backends to receive ViewModel bindings.
 class UIModelSink {

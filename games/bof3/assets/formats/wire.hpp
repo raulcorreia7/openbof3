@@ -7,13 +7,13 @@
 #include <stdexcept>
 #include <vector>
 
-namespace bof3::retail::wire {
+namespace bof3::assets::formats::wire {
 
-using ::core::u8;
+using ::core::byte;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
-using ::core::byte;
 using Bytes = std::span<const std::byte>;
 using Buffer = std::vector<std::byte>;
 
@@ -49,4 +49,4 @@ inline void Put32(Buffer& out, u32 word) {
     Put16(out, static_cast<u16>(word >> kBitsPerHalfword));
 }
 
-} // namespace bof3::retail::wire
+} // namespace bof3::assets::formats::wire

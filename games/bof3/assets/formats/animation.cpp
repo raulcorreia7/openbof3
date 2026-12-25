@@ -5,7 +5,7 @@
 
 #include <utility>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 namespace {
 
 using namespace wire;
@@ -93,4 +93,4 @@ wire::Buffer EncodeAnimation(const AnimationStream& stream) {
     return wire::WriteClip(stream.clip, wire::ClipSource::Sprite);
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

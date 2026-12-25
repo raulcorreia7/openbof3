@@ -1,19 +1,19 @@
 #pragma once
 
-#include <bof3/systems/core/precision.hpp>
-#include <bof3/systems/field/field_camera.hpp>
-#include <bof3/systems/field/personal_action_entity.hpp>
-#include <bof3/systems/field/cell_walk.hpp>
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
+#include <bof3/systems/core/precision.hpp>
+#include <bof3/systems/field/cell_walk.hpp>
+#include <bof3/systems/field/field_camera.hpp>
 #include <bof3/systems/field/field_forage.hpp>
-#include <bof3/systems/party/leader_switch.hpp>
 #include <bof3/systems/field/party_gather.hpp>
 #include <bof3/systems/field/party_jump.hpp>
 #include <bof3/systems/field/party_walk.hpp>
+#include <bof3/systems/field/personal_action_entity.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/field/walk_step.hpp>
-#include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/party/leader_switch.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <engine/sim/world.hpp>
 
@@ -22,14 +22,14 @@
 
 namespace bof3::field {
 
-using ::core::u8;
-using ::core::u32;
-using ::core::u64;
-using ::core::i32;
 using ::core::f32;
 using ::core::f64;
-using ::core::usize;
+using ::core::i32;
 using ::core::Span;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 using ::core::Vec2;
 using ::core::Vec3;
 inline constexpr usize kMaxFieldPartySlots = 3u;
@@ -121,6 +121,7 @@ public:
     [[nodiscard]] const BattleSwirlTransition& Swirl() const noexcept { return m_swirl; }
     [[nodiscard]] const sim::DeterministicRng& SimRng() const noexcept { return m_sim_rng; }
     [[nodiscard]] sim::DeterministicRng& SimRng() noexcept { return m_sim_rng; }
+    void SetLeaderFacing(u8 facing) noexcept { m_party[0].facing = facing & 7u; }
     [[nodiscard]] const PartyMemberRuntime& Leader() const noexcept { return m_party[0]; }
     [[nodiscard]] Span<const PartyMemberRuntime> Party() const noexcept { return {m_party.data(), m_party_count}; }
     [[nodiscard]] u32 StepCount() const noexcept { return m_encounter_progress.steps; }

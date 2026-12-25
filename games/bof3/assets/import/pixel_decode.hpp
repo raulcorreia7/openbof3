@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
 // Decoded RGBA8 pixel from a 15-bit BGR555+STP palette color under tile lighting
 // and semi-transparency mode (ABR: 0 half-blend, 1 additive, 2 subtractive, 3 quarter-additive).
@@ -45,4 +45,4 @@ struct DecodedPixel {
     return {r, g, b, static_cast<u8>(kMaxByte)};
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

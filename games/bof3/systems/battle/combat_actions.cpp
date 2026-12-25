@@ -1,3 +1,5 @@
+#include <bof3/systems/core/events.hpp>
+
 #include "combat_resolver.hpp"
 
 #include <algorithm>
@@ -43,7 +45,7 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     i64 count = 0;
     for (const entt::entity e : allies) {
         if (e == entt::null || !reg.valid(e)) continue;
-        const auto* r = reg.try_get<systems::ResolvedAttributes>(e);
+        const auto* r = reg.try_get<party::ResolvedAttributes>(e);
         if (r == nullptr) continue;
         total += r->defense;
         ++count;
@@ -61,8 +63,8 @@ void ApplyHealOrReviveEffect(entt::registry& reg, entt::entity actor, entt::enti
                              bool is_revive, const CombatOptions& opts, sim::EventBus* bus, ActionOutcome& out) {
     const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
     if (is_revive && !reverse) {
-        if (auto* v = reg.try_get<systems::Vitals>(target); v != nullptr && !v->Alive()) {
-            const auto* r = reg.try_get<systems::ResolvedAttributes>(target);
+        if (auto* v = reg.try_get<party::Vitals>(target); v != nullptr && !v->Alive()) {
+            const auto* r = reg.try_get<party::ResolvedAttributes>(target);
             v->hp = std::min(r != nullptr ? r->max_hp : magnitude, magnitude);
         }
     }
@@ -80,8 +82,8 @@ void ApplyHealOrReviveEffect(entt::registry& reg, entt::entity actor, entt::enti
 void ResolveOffensiveItemEffect(entt::registry& reg, entt::entity actor, entt::entity target, i64 magnitude, u16 elems,
                                 FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng,
                                 sim::EventBus* bus, ActionOutcome& out) {
-    const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
-    const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
+    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
+    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
     const auto* def_comb = reg.try_get<Combatant>(target);
     const auto* def_flags = reg.try_get<CombatFlags>(target);
     const auto* aff = reg.try_get<ElementalAffinity>(target);
@@ -103,9 +105,9 @@ void ResolveOffensiveItemEffect(entt::registry& reg, entt::entity actor, entt::e
 }
 
 void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity target, const Ability& ability,
-                        const systems::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
+                        const party::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
                         sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out) {
-    const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
+    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
     if (def == nullptr) return;
     const auto* def_comb = reg.try_get<Combatant>(target);
     const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
@@ -149,8 +151,8 @@ void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity ta
 struct AttackContext {
     entt::entity actor = entt::null;
     entt::entity target = entt::null;
-    const systems::ResolvedAttributes* atk = nullptr;
-    const systems::ResolvedAttributes* def = nullptr;
+    const party::ResolvedAttributes* atk = nullptr;
+    const party::ResolvedAttributes* def = nullptr;
     const Combatant* def_comb = nullptr;
     CombatFlags atk_flags{};
     CombatFlags def_flags{};
@@ -181,15 +183,15 @@ void TryResolveCounter(const CombatResolver& resolver, entt::registry& reg, cons
     out.countered = true;
 }
 
-bool ConsumeBattleItem(systems::Inventory* inventory, const Item* item) {
+bool ConsumeBattleItem(party::Inventory* inventory, const Item* item) {
     if (inventory == nullptr || item == nullptr) return false;
     const core::StrID stack_id = MakeDropStackId(item->category, item->id);
-    return systems::StackCount(*inventory, stack_id) > 0 && systems::RemoveStack(*inventory, stack_id, 1);
+    return party::StackCount(*inventory, stack_id) > 0 && party::RemoveStack(*inventory, stack_id, 1);
 }
 
 void ApplyHealApItem(entt::registry& reg, entt::entity target, i64 magnitude, ActionOutcome& out) noexcept {
-    if (auto* v = reg.try_get<systems::Vitals>(target)) {
-        const auto* r = reg.try_get<systems::ResolvedAttributes>(target);
+    if (auto* v = reg.try_get<party::Vitals>(target)) {
+        const auto* r = reg.try_get<party::ResolvedAttributes>(target);
         const i64 max_ap = r != nullptr ? r->max_ap : v->ap + magnitude;
         v->ap = std::min(max_ap, v->ap + magnitude);
     }
@@ -200,7 +202,7 @@ void ApplyHealApItem(entt::registry& reg, entt::entity target, i64 magnitude, Ac
 }
 
 AttackContext BuildAttackContext(entt::registry& reg, entt::entity actor, entt::entity target,
-                                 const systems::ResolvedAttributes* atk, const systems::ResolvedAttributes* def,
+                                 const party::ResolvedAttributes* atk, const party::ResolvedAttributes* def,
                                  Span<const entt::entity> allies) noexcept {
     auto* atk_flags_ptr = reg.try_get<CombatFlags>(actor);
     const auto* def_comb = reg.try_get<Combatant>(target);
@@ -232,8 +234,8 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
                                             sim::EventBus* bus) const {
     ActionOutcome out{.executed = true};
     if (target == entt::null || !reg.valid(target)) return out;
-    const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
-    const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
+    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
+    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
     if (atk == nullptr || def == nullptr) return out;
 
     const AttackContext ctx = BuildAttackContext(reg, actor, target, atk, def, allies);
@@ -274,14 +276,14 @@ ActionOutcome CombatResolver::ResolveMagic(entt::registry& reg, const GameConten
         ability.id = choice.action_id;
         ability.power = kFallbackAbilityPower;
     }
-    if (auto* vitals = reg.try_get<systems::Vitals>(actor)) {
+    if (auto* vitals = reg.try_get<party::Vitals>(actor)) {
         const auto cost = static_cast<i64>(ability.cost);
         if (vitals->ap < cost) return out;
         vitals->ap -= cost;
     }
     if (bus != nullptr) bus->Emit<SpellCast>(SpellCast{.caster = actor, .spell_id = ability.id});
 
-    const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
+    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
     if (atk == nullptr) return out;
     const bool is_ally = reg.all_of<Combatant>(actor) && reg.get<Combatant>(actor).is_ally;
     const Span<const entt::entity> side_targets = is_ally ? enemies : allies;
@@ -297,8 +299,7 @@ ActionOutcome CombatResolver::ResolveMagic(entt::registry& reg, const GameConten
 
 ActionOutcome CombatResolver::ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
                                           const CommandChoice& choice, FormationId formation, const CombatOptions& opts,
-                                          sim::DeterministicRng& rng, systems::Inventory* inventory,
-                                          sim::EventBus* bus) {
+                                          sim::DeterministicRng& rng, party::Inventory* inventory, sim::EventBus* bus) {
     ActionOutcome out{.executed = true};
     const entt::entity target = choice.target != entt::null ? choice.target : actor;
     if (target == entt::null || !reg.valid(target)) return out;
@@ -334,7 +335,7 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
                                             const CommandChoice& choice, Span<const entt::entity> allies,
                                             Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
                                             bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                            systems::Inventory* inventory, sim::EventBus* bus) const {
+                                            party::Inventory* inventory, sim::EventBus* bus) const {
     if (actor == entt::null || !reg.valid(actor)) return {};
     if (bus != nullptr) bus->Emit<ActionExecuted>(ActionExecuted{.actor = actor, .action_id = choice.action_id});
     if (auto* comb = reg.try_get<Combatant>(actor)) {
@@ -371,7 +372,7 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
 
 RewardSummary CombatResolver::AwardVictory(entt::registry& reg, Span<const Enemy> defeated_enemies,
                                            Span<const entt::entity> party_entities, const CombatOptions& opts,
-                                           sim::DeterministicRng& rng, systems::Inventory* inventory,
+                                           sim::DeterministicRng& rng, party::Inventory* inventory,
                                            sim::EventBus* bus) const {
     RewardSummary out{};
     for (const Enemy& e : defeated_enemies) {
@@ -388,7 +389,7 @@ RewardSummary CombatResolver::AwardVictory(entt::registry& reg, Span<const Enemy
     survivors.reserve(party_entities.size());
     for (const entt::entity member : party_entities) {
         if (member == entt::null || !reg.valid(member)) continue;
-        const auto* vitals = reg.try_get<systems::Vitals>(member);
+        const auto* vitals = reg.try_get<party::Vitals>(member);
         const bool blocked = vitals != nullptr && !vitals->Alive();
         if (m_reward_rules.exp_recipient({.blocked = blocked, .action_flags = 0u})) survivors.push_back(member);
     }
@@ -407,7 +408,7 @@ RewardSummary CombatResolver::AwardVictory(entt::registry& reg, Span<const Enemy
         out.zenny_deposited = true;
         for (const auto& [item_id, category] : out.drops) {
             const core::StrID stack_id = MakeDropStackId(category, item_id);
-            if (systems::AddStack(*inventory, stack_id, 1) > 0) ++out.drops_deposited;
+            if (party::AddStack(*inventory, stack_id, 1) > 0) ++out.drops_deposited;
         }
     }
     return out;

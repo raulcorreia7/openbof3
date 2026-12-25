@@ -21,7 +21,7 @@ void InnController::Close() noexcept {
     m_mode = InnMode::Closed;
 }
 
-u32 InnController::CalculateCost(const InnOffer& offer, const systems::PartyRoster& roster) noexcept {
+u32 InnController::CalculateCost(const InnOffer& offer, const party::PartyRoster& roster) noexcept {
     const u32 members = static_cast<u32>(roster.ActiveCount());
     if (offer.charge_per_member && offer.per_member_cost > 0u) {
         return offer.per_member_cost * (members > 0u ? members : 1u);
@@ -29,23 +29,23 @@ u32 InnController::CalculateCost(const InnOffer& offer, const systems::PartyRost
     return offer.base_cost;
 }
 
-void InnController::RestoreAllMembers(entt::registry& reg, const systems::PartyRoster& roster) {
+void InnController::RestoreAllMembers(entt::registry& reg, const party::PartyRoster& roster) {
     auto restore = [&](entt::entity e) {
         if (e == entt::null || !reg.valid(e)) return;
-        const auto* stats = reg.try_get<systems::ResolvedAttributes>(e);
-        if (auto* v = reg.try_get<systems::Vitals>(e); v != nullptr && stats != nullptr) {
+        const auto* stats = reg.try_get<party::ResolvedAttributes>(e);
+        if (auto* v = reg.try_get<party::Vitals>(e); v != nullptr && stats != nullptr) {
             v->hp = stats->max_hp;
             v->ap = stats->max_ap;
         }
         if (auto* st = reg.try_get<StatusAilments>(e)) st->mask = 0u;
-        if (auto* cond = reg.try_get<systems::PartyCondition>(e)) cond->fatigue = 0;
+        if (auto* cond = reg.try_get<party::PartyCondition>(e)) cond->fatigue = 0;
     };
     for (const entt::entity e : roster.active_members) restore(e);
     for (const entt::entity e : roster.reserve_members) restore(e);
 }
 
-InnOutcome InnController::Tick(u32 pressed, entt::registry& reg, const systems::PartyRoster& roster,
-                               systems::Inventory& inventory, entt::dispatcher* bus) {
+InnOutcome InnController::Tick(u32 pressed, entt::registry& reg, const party::PartyRoster& roster,
+                               party::Inventory& inventory, entt::dispatcher* bus) {
     if (m_mode == InnMode::Closed) return InnOutcome::None;
 
     if (m_mode == InnMode::Prompt) {

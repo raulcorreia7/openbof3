@@ -5,11 +5,11 @@
 #include <algorithm>
 #include <exception>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
-using bof3::retail::ScriptSection;
-using bof3::retail::SpriteAnimation;
+using bof3::assets::formats::ScriptSection;
+using bof3::assets::formats::SpriteAnimation;
 
 constexpr u16 kMaxStepDelay = 128u;
 constexpr usize kMaxAnimationBytes = 65536u;
@@ -45,12 +45,12 @@ bool ValidFieldAnimation(std::span<const byte> original, std::span<const byte> c
     if (original.size() != candidate.size() || original.empty() || original.size() > kMaxAnimationBytes) return false;
     try {
         // The decoder enforces canonical offsets. Preserving aliases and every record size fixes the directories.
-        const auto before = bof3::retail::ParseScript(original);
-        const auto after = bof3::retail::ParseScript(candidate);
+        const auto before = bof3::assets::formats::ParseScript(original);
+        const auto after = bof3::assets::formats::ParseScript(candidate);
         return std::ranges::equal(before.Sections(), after.Sections(), ValidSection);
     } catch (const std::exception&) {
         return false;
     }
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

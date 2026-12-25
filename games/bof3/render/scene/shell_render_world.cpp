@@ -7,7 +7,7 @@
 #include <cmath>
 #include <numeric>
 
-namespace bof3::shell {
+namespace bof3::scene {
 namespace {
 
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
@@ -224,7 +224,46 @@ void UploadAreaTextures(const openbof::HostServiceTable* services, const GameCon
     }
 }
 
-void BuildFieldTerrain(const FieldMap& area, u32 area_index, ShellRenderScratch& scratch) {
+void ApplyTileAnimations(const FieldMap& area, const FieldStory& story, u32 anim_tick,
+                         std::vector<u32>& slot_remap) noexcept {
+    const usize total_slots = slot_remap.size();
+    for (const auto& anim : area.animations) {
+        if (anim.slot >= total_slots || anim.period == 0u || anim.frames.empty()) continue;
+        if (anim.gate_kind == TileAnimGate::Disabled) continue;
+        if (anim.gate_kind == TileAnimGate::LocalFlag) {
+            const bool matched = story.Test(anim.gate_flag, area.initial_chapter, 0u);
+            if (matched == anim.gate_negated) continue;
+        }
+        const u32 phase = anim_tick % anim.period;
+        for (const auto& [end_step, target_slot] : anim.frames) {
+            if (phase <= end_step && target_slot < total_slots) {
+                slot_remap[anim.slot] = target_slot;
+                break;
+            }
+        }
+    }
+}
+
+void ApplyActiveCellPatches(const FieldMap& area, const FieldStory& story, std::vector<u16>& grid,
+                            std::vector<std::array<f32, kQuadCornerCount>>& heights) {
+    grid.assign(area.grid.begin(), area.grid.end());
+    heights.assign(area.corner_heights.begin(), area.corner_heights.end());
+    for (const auto& patch : area.cell_patches) {
+        if (patch.x >= area.width || patch.y >= area.height) continue;
+        const usize idx = usize{patch.y} * area.width + patch.x;
+        const bool active = story.Test(patch.gate, area.initial_chapter, 0u);
+        if (active) {
+            if (idx < grid.size()) grid[idx] = patch.grid;
+            if (patch.has_corners && idx < heights.size()) heights[idx] = patch.corners;
+        } else if (patch.has_false_branch) {
+            if (idx < grid.size()) grid[idx] = patch.false_grid;
+            if (patch.false_has_corners && idx < heights.size()) heights[idx] = patch.false_corners;
+        }
+    }
+}
+
+void BuildFieldTerrain(const FieldMap& area, u32 area_index, const FieldStory& story, u32 anim_tick,
+                       ShellRenderScratch& scratch) {
     const u32 cols = area.atlas_width / kTilePixels;
     const u32 rows = area.atlas_height / kTilePixels;
     const u32 total_slots = cols * rows;
@@ -236,12 +275,22 @@ void BuildFieldTerrain(const FieldMap& area, u32 area_index, ShellRenderScratch&
     const u64 atlas_id = kAtlasTexBaseId + area_index;
     scratch.slot_remap.resize(total_slots);
     std::ranges::iota(scratch.slot_remap, 0u);
+    ApplyTileAnimations(area, story, anim_tick, scratch.slot_remap);
+
+    const std::vector<u16>* active_grid = &area.grid;
+    const std::vector<std::array<f32, kQuadCornerCount>>* active_heights = &area.corner_heights;
+    if (!area.cell_patches.empty()) {
+        ApplyActiveCellPatches(area, story, scratch.patched_grid, scratch.patched_heights);
+        active_grid = &scratch.patched_grid;
+        active_heights = &scratch.patched_heights;
+    }
+
     for (u32 z = 0u; z < area.height; ++z) {
         for (u32 x = 0u; x < area.width; ++x) {
             const usize idx = usize{z} * area.width + x;
-            const u32 raw_slot = area.grid[idx];
+            const u32 raw_slot = (*active_grid)[idx];
             if (raw_slot == 0u) continue;
-            const auto& h = area.corner_heights[idx];
+            const auto& h = (*active_heights)[idx];
             const f32 fx = static_cast<f32>(x);
             const f32 fz = static_cast<f32>(z);
             const std::array<Vec3, kQuadCornerCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
@@ -295,43 +344,101 @@ void BuildFieldModels(const FieldMap& area, u32 area_index, const FieldStory& st
     }
 }
 
-void BuildFieldSprites(const GameContent* content, const FieldMap& area, u32 area_index, const FieldStory& story,
-                       const FieldScene* field_scene, bool hide_field_actors, ShellRenderScratch& scratch) {
-    if (hide_field_actors) return;
-    if (field_scene != nullptr) {
-        const auto party = field_scene->controller.Party();
-        for (usize i = 0u; i < party.size(); ++i) {
-            if (!party[i].active) continue;
-            const u64 tex_id = (content != nullptr && !content->sprites.empty())
-                                   ? (kSpriteTexBaseId + (i % content->sprites.size()))
-                                   : 0u;
-            const Vec3 pos = party[i].position;
-            const f32 y = area.corner_heights.empty()
-                              ? pos.y
-                              : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights,
-                                                                    {pos.x, pos.z}));
-            scratch.sprites.push_back(openbof::SpriteDraw{{pos.x, y, pos.z},
-                                                          {1.0f, kPartySpriteHeight},
-                                                          {0.5f, 0.0f},
-                                                          {0.0f, 0.0f},
-                                                          {1.0f, 1.0f},
-                                                          kWhiteColor,
-                                                          tex_id,
-                                                          0u,
-                                                          kSpriteLayer,
-                                                          openbof::kBlendAlpha,
-                                                          true,
-                                                          false,
-                                                          true,
-                                                          false,
-                                                          false});
+void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
+                       const FieldScene& field_scene, u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
+    constexpr u64 kPartyAnimTexBase = 0x700000ULL;
+    const auto party = field_scene.controller.Party();
+    const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
+    for (usize i = 0u; i < party.size(); ++i) {
+        if (!party[i].active) continue;
+        u64 tex_id = 0u;
+        if (content != nullptr && i < content->party_animations.size()) {
+            const sim::RenderImage* frame = content->party_animations[i].idle.Sample(anim_tick);
+            if (frame != nullptr && ValidImage(*frame)) {
+                tex_id = kPartyAnimTexBase + i;
+                UploadImageCached(services, scratch.uploaded_stamps, tex_id, *frame);
+            }
+        }
+        if (tex_id == 0u && content != nullptr && !content->sprites.empty()) {
+            const usize frame_step = (party[i].mode != 0u) ? ((anim_tick / 6u) % 4u) : 0u;
+            const usize dir_idx = static_cast<usize>(party[i].facing & kFacingMask);
+            tex_id = kSpriteTexBaseId + ((i * 8u + dir_idx + frame_step) % content->sprites.size());
+        }
+        Vec3 pos = party[i].position;
+        if (i == 0u) {
+            pos = Vec3{
+                field_scene.prev_leader_pos.x +
+                    (field_scene.curr_leader_pos.x - field_scene.prev_leader_pos.x) * clamped_alpha,
+                field_scene.prev_leader_pos.y +
+                    (field_scene.curr_leader_pos.y - field_scene.prev_leader_pos.y) * clamped_alpha,
+                field_scene.prev_leader_pos.z +
+                    (field_scene.curr_leader_pos.z - field_scene.prev_leader_pos.z) * clamped_alpha,
+            };
+        }
+        const f32 y =
+            area.corner_heights.empty()
+                ? pos.y
+                : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z}));
+        const bool flip_x = ((party[i].facing & kFacingMask) >= 5u);
+        scratch.sprites.push_back(openbof::SpriteDraw{{pos.x, y, pos.z},
+                                                      {1.0f, kPartySpriteHeight},
+                                                      {0.5f, 0.0f},
+                                                      {0.0f, 0.0f},
+                                                      {1.0f, 1.0f},
+                                                      kWhiteColor,
+                                                      tex_id,
+                                                      0u,
+                                                      kSpriteLayer,
+                                                      openbof::kBlendAlpha,
+                                                      true,
+                                                      flip_x,
+                                                      true,
+                                                      false,
+                                                      false});
+    }
+}
+
+void ResolvePlacementPose(const Placement& p, const FieldScene* field_scene, Vec2& out_pos, bool& out_flip) noexcept {
+    out_pos = p.position;
+    out_flip = p.facing_left;
+    if (field_scene == nullptr) return;
+    for (const auto& st : field_scene->npc_states) {
+        if (st.placement_id == p.id) {
+            out_pos = st.position;
+            out_flip = st.facing_left;
+            return;
         }
     }
+}
+
+void BuildPlacementSprites(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+                           const FieldStory& story, const bof3::core::FlagBank& flags, const FieldScene* field_scene,
+                           u32 anim_tick, ShellRenderScratch& scratch) {
+    constexpr u32 kChestFlagBase = 512u;
+    constexpr u64 kDynamicPlacementTexBase = 0x600000ULL;
     for (const auto& p : area.placements) {
-        if (p.model_index.has_value() || !ValidImage(p.image) || !p.Active(story, area)) continue;
-        const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, p.position);
-        const u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
-        scratch.sprites.push_back(openbof::SpriteDraw{{p.position.x, y, p.position.y},
+        if (p.model_index.has_value() || !p.Active(story, area)) continue;
+        Vec2 ppos{};
+        bool pflip = true;
+        ResolvePlacementPose(p, field_scene, ppos, pflip);
+
+        const sim::RenderImage* active_img = &p.image;
+        u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
+        if (p.kind == PlacementKind::Chest && flags.Test(kChestFlagBase + (u32{area_index} * 32u + (p.id & 31u))) &&
+            ValidImage(p.opened)) {
+            active_img = &p.opened;
+            tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
+            UploadImageCached(services, scratch.uploaded_stamps, tid, *active_img);
+        } else if (p.motion.Duration() > 0u) {
+            if (const sim::RenderImage* frame = p.motion.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+                active_img = frame;
+                tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
+                UploadImageCached(services, scratch.uploaded_stamps, tid, *active_img);
+            }
+        }
+        if (!ValidImage(*active_img)) continue;
+        const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
+        scratch.sprites.push_back(openbof::SpriteDraw{{ppos.x, y, ppos.y},
                                                       {1.0f, kPlacementSpriteHeight},
                                                       {0.5f, 0.0f},
                                                       {0.0f, 0.0f},
@@ -342,11 +449,22 @@ void BuildFieldSprites(const GameContent* content, const FieldMap& area, u32 are
                                                       kSpriteLayer,
                                                       openbof::kBlendAlpha,
                                                       true,
-                                                      p.facing_left,
+                                                      pflip,
                                                       true,
                                                       false,
                                                       false});
     }
+}
+
+void BuildFieldSprites(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
+                       u32 area_index, const FieldStory& story, const bof3::core::FlagBank& flags,
+                       const FieldScene* field_scene, bool hide_field_actors, u32 anim_tick, f32 alpha,
+                       ShellRenderScratch& scratch) {
+    if (hide_field_actors) return;
+    if (field_scene != nullptr) {
+        BuildPartySprites(services, content, area, *field_scene, anim_tick, alpha, scratch);
+    }
+    BuildPlacementSprites(services, area, area_index, story, flags, field_scene, anim_tick, scratch);
 }
 
 } // namespace
@@ -390,10 +508,13 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
     m_render.last_geometry_count = 0u;
     m_render.last_model_count = 0u;
 
+    const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
+    const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
     UploadAreaTextures(services, m_content, area, area_index, m_render.uploaded_stamps);
-    BuildFieldTerrain(area, area_index, m_render);
+    BuildFieldTerrain(area, area_index, m_story, anim_tick, m_render);
     BuildFieldModels(area, area_index, m_story, m_render);
-    BuildFieldSprites(m_content, area, area_index, m_story, field_scene, hide_field_actors, m_render);
+    BuildFieldSprites(services, m_content, area, area_index, m_story, m_flags, field_scene, hide_field_actors,
+                      anim_tick, interp_alpha, m_render);
 
     if (m_render.active_batch_count == 0u && area.width > 0u && area.height > 0u) {
         const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
@@ -442,4 +563,4 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
     }
 }
 
-} // namespace bof3::shell
+} // namespace bof3::scene

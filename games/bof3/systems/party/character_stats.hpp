@@ -76,7 +76,7 @@ private:
     }
 };
 
-namespace detail {
+namespace internal {
 
 [[nodiscard]] constexpr i64 RoomFor(i64 current, i64 limit) noexcept {
     if (limit > 0) return current >= limit ? 0 : limit - current;
@@ -89,7 +89,7 @@ namespace detail {
     return applied;
 }
 
-} // namespace detail
+} // namespace internal
 
 [[nodiscard]] constexpr i64 SaturatingAdd(i64 lhs, i64 rhs) noexcept {
     constexpr auto kMaximum = std::numeric_limits<i64>::max();
@@ -124,7 +124,7 @@ namespace detail {
     if (!stats.Valid() || !caps.Valid() || amount <= 0) return 0;
 
     auto next = caps.Apply(stats);
-    const auto applied = std::min(amount, detail::RoomFor(next.experience, caps.experience));
+    const auto applied = std::min(amount, internal::RoomFor(next.experience, caps.experience));
     next.experience += applied;
     stats = next;
     return applied;
@@ -138,12 +138,12 @@ namespace detail {
 
     auto next = caps.Apply(stats);
     const StatGain applied{
-        .hp = detail::AddGain(next.hp, gain.hp, caps.hp),
-        .ap = detail::AddGain(next.ap, gain.ap, caps.ap),
-        .strength = detail::AddGain(next.strength, gain.strength, caps.strength),
-        .defense = detail::AddGain(next.defense, gain.defense, caps.defense),
-        .agility = detail::AddGain(next.agility, gain.agility, caps.agility),
-        .intelligence = detail::AddGain(next.intelligence, gain.intelligence, caps.intelligence),
+        .hp = internal::AddGain(next.hp, gain.hp, caps.hp),
+        .ap = internal::AddGain(next.ap, gain.ap, caps.ap),
+        .strength = internal::AddGain(next.strength, gain.strength, caps.strength),
+        .defense = internal::AddGain(next.defense, gain.defense, caps.defense),
+        .agility = internal::AddGain(next.agility, gain.agility, caps.agility),
+        .intelligence = internal::AddGain(next.intelligence, gain.intelligence, caps.intelligence),
     };
     stats = next;
     return applied;

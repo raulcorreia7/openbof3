@@ -13,15 +13,15 @@
 
 namespace bof3::core {
 
-using ::core::u8;
-using ::core::u16;
-using ::core::u32;
-using ::core::i32;
-using ::core::i64;
 using ::core::f32;
 using ::core::f64;
-using ::core::StrView;
+using ::core::i32;
+using ::core::i64;
 using ::core::Opt;
+using ::core::StrView;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
 using ::core::Vec2;
 using ::core::Vec3;
 enum class QuantizationMode : u8 {

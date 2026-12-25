@@ -1,8 +1,7 @@
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
-#include <bof3/assets/schema/types.hpp>
-
 #include <bof3/assets/import/field_placement.hpp>
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/assets/tests/fixtures/area_fixture.hpp>
 
 #include <array>
@@ -17,9 +16,9 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::importer;
-using namespace bof3::retail;
-using namespace bof3::importer::test_fixture;
+using namespace bof3::assets::import;
+using namespace bof3::assets::formats;
+using namespace bof3::assets::import::test_fixture;
 
 using Bytes = std::vector<byte>;
 

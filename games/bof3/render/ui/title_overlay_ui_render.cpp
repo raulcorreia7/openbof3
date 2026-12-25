@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace bof3::overlays::title {
+namespace bof3::ui::title {
 namespace {
 
 [[nodiscard]] openbof::ColorRGBA ToRgba(Vec4 v) noexcept {
@@ -203,4 +203,4 @@ void TitleOverlay::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatc
     }
 }
 
-} // namespace bof3::overlays::title
+} // namespace bof3::ui::title

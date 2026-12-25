@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using ::core::u16;
 using ::core::u32;
@@ -52,4 +52,4 @@ const Format* ClassifyEntry(Input input);
 const Format& FindFormat(std::string_view id, std::string_view revision = "usa", u32 version = 1,
                          std::span<const Format> catalog = Formats());
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

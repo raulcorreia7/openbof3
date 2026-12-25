@@ -1,12 +1,11 @@
-#include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/emi.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <engine/core/bytes.hpp>
-
+#include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/import/field_exits.hpp>
 #include <bof3/assets/import/field_placement.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <engine/core/bytes.hpp>
 
 #include <algorithm>
 #include <array>
@@ -23,8 +22,8 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::importer;
-using namespace bof3::retail;
+using namespace bof3::assets::import;
+using namespace bof3::assets::formats;
 
 using core::LoadLe;
 using core::ReadLe;

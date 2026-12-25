@@ -8,7 +8,7 @@
 #include <cmath>
 #include <utility>
 
-namespace bof3::importer::actors {
+namespace bof3::assets::import::actors {
 namespace {
 
 constexpr u32 kPanelBlockBase = 0x80117000u; // PSX_ARENA_MAP_BUNDLE + 0x13000
@@ -133,7 +133,7 @@ void AppendPanelQuad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span<c
     raw_quads.push_back(rq);
 }
 
-sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::retail::WordGrid& stage_texture,
+sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::assets::formats::WordGrid& stage_texture,
                                   Span<const u16> stage_palette) {
     const u32 w = b.max_u - b.min_u + 1u;
     const u32 h = b.max_v - b.min_v + 1u;
@@ -167,8 +167,8 @@ sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::retail::WordGr
 } // namespace
 
 // Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block).
-void DecodeAreaModels(const bof3::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
-                      const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
+void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
+                      const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,
                       bof3::FieldMap& area) {
     const usize def_rows_off = OffsetOf(header, kDefRowsHeaderOffset);
     if (def_rows_off == 0u || def_rows_off + kDefRowBytes > module.size()) return;
@@ -219,4 +219,4 @@ void DecodeAreaModels(const bof3::retail::EmiArchive& archive, ByteSpan module, 
     }
 }
 
-} // namespace bof3::importer::actors
+} // namespace bof3::assets::import::actors

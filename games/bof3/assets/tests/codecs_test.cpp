@@ -14,10 +14,10 @@
 namespace {
 
 using namespace core;
-namespace adpcm = bof3::codecs::adpcm;
-namespace mdec = bof3::codecs::mdec;
-namespace str = bof3::codecs::str;
-namespace xa = bof3::codecs::xa;
+namespace adpcm = bof3::assets::codecs::adpcm;
+namespace mdec = bof3::assets::codecs::mdec;
+namespace str = bof3::assets::codecs::str;
+namespace xa = bof3::assets::codecs::xa;
 
 void PutLe16(std::vector<byte>& dst, usize off, u16 v) {
     dst[off] = static_cast<byte>(v & 0xFFu);
@@ -109,7 +109,7 @@ std::vector<byte> MakeStrVideoSector2336(u32 frame_num, u16 width, u16 height, B
 
 } // namespace
 
-TEST_CASE("bof3::codecs::adpcm DecodeBlock enforces bit-exact filter and shift clamping") {
+TEST_CASE("bof3::assets::codecs::adpcm DecodeBlock enforces bit-exact filter and shift clamping") {
     std::array<byte, adpcm::kBlockBytes> invalid_hdr{};
     invalid_hdr[0] = byte{0x7F}; // filter 7 -> 0, shift 15 -> 9
     for (usize i = 0u; i < 14u; ++i) invalid_hdr[2u + i] = (i & 1u) == 0u ? byte{0x77} : byte{0x99};
@@ -130,7 +130,7 @@ TEST_CASE("bof3::codecs::adpcm DecodeBlock enforces bit-exact filter and shift c
     CHECK(std::ranges::any_of(out_a, [](i16 v) { return v != 0; }));
 }
 
-TEST_CASE("bof3::codecs::xa ParseHeader and DecodeSector decode stereo and mono 4-bit XA") {
+TEST_CASE("bof3::assets::codecs::xa ParseHeader and DecodeSector decode stereo and mono 4-bit XA") {
     const auto stereo_sec = MakeXaAudioSector(2u, xa::kCodingStereoFlag);
     const auto hdr = xa::ParseHeader(stereo_sec);
     REQUIRE(hdr.has_value());
@@ -153,7 +153,7 @@ TEST_CASE("bof3::codecs::xa ParseHeader and DecodeSector decode stereo and mono 
     CHECK_FALSE(xa::DecodeSector(bad_sec, state, pcm).has_value());
 }
 
-TEST_CASE("bof3::codecs::mdec DecodeFrame decodes bit-accurate MDEC v2 RGBA8") {
+TEST_CASE("bof3::assets::codecs::mdec DecodeFrame decodes bit-accurate MDEC v2 RGBA8") {
     const auto bs = MakeValidMdecV2Bitstream(32u, 16u, 1u, 64u);
     std::vector<byte> rgba(32u * 16u * mdec::kRgbaChannels, byte{0});
     const auto res = mdec::DecodeFrame(bs, 32u, 16u, rgba);
@@ -168,7 +168,7 @@ TEST_CASE("bof3::codecs::mdec DecodeFrame decodes bit-accurate MDEC v2 RGBA8") {
     CHECK_FALSE(mdec::DecodeFrame(bs, 32u, 16u, std::span{rgba}.first(16u)).has_value());
 }
 
-TEST_CASE("bof3::codecs::str StreamDemuxer handles 2336, 2352, and 2048 ByteSource framing") {
+TEST_CASE("bof3::assets::codecs::str StreamDemuxer handles 2336, 2352, and 2048 ByteSource framing") {
     const auto bs = MakeValidMdecV2Bitstream(16u, 16u, 1u, 48u);
     const auto v1 = MakeStrVideoSector2336(1u, 16u, 16u, bs);
     const auto a1 = MakeXaAudioSector(1u, xa::kCodingStereoFlag);

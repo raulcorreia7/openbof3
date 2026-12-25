@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/field/field_actor.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/field_actor.hpp>
 #include <bof3/systems/field/walk_step.hpp>
 
 namespace bof3 {

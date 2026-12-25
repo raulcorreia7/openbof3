@@ -1,8 +1,9 @@
+// [bof3:plchar.programs] Source: PLCHAR (emi/plchar/00 :: EMI_PartyLoad, PlCharPrograms)
 #include <bof3/story/data/plchar_program.hpp>
 
 #include <array>
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 constexpr std::array<PlCharProgram, kPlCharProgramCount> kRetailPlCharPrograms{{
@@ -45,4 +46,4 @@ Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
     return std::nullopt;
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

@@ -5,7 +5,7 @@
 #include <array>
 #include <cstring>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 constexpr usize kPs1McBlockBytes = 8192u;
@@ -88,4 +88,4 @@ Expected<Ps1MemoryCardImport, Str> ImportPs1MemoryCardBlock(ByteSpan raw_block) 
     return out;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

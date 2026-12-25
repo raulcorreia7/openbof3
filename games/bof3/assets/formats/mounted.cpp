@@ -1,6 +1,6 @@
 #include <bof3/assets/formats/mounted.hpp>
 
-namespace bof3::retail {
+namespace bof3::assets::formats {
 
 using io::Vfs;
 using io::VfsError;
@@ -23,4 +23,4 @@ std::expected<std::any, VfsError> DecodeAsset(const Vfs& files, std::string_view
     return format.decode({*bytes, type, address});
 }
 
-} // namespace bof3::retail
+} // namespace bof3::assets::formats

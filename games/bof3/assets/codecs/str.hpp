@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::codecs::str {
+namespace bof3::assets::codecs::str {
 
 inline constexpr ::core::usize kSectorBytes = xa::kSectorBytes;
 inline constexpr ::core::usize kRawSectorBytes = 2352u;
@@ -112,4 +112,4 @@ private:
     bool m_eof = true;
 };
 
-} // namespace bof3::codecs::str
+} // namespace bof3::assets::codecs::str

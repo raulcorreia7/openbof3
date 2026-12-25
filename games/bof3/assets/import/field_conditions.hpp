@@ -6,13 +6,13 @@
 #include <stdexcept>
 #include <vector>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 
+using ::core::ByteSpan;
+using ::core::Opt;
 using ::core::u16;
 using ::core::u32;
 using ::core::usize;
-using ::core::ByteSpan;
-using ::core::Opt;
 // GAME + 0xe73c uses the same branch instructions for spawns and dialogue.
 // Lower both to conjunctive guards so the game can change state without the adapter.
 struct SpawnState {
@@ -99,4 +99,4 @@ struct SpawnState {
     }
 };
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

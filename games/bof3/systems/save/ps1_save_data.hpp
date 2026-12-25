@@ -9,18 +9,18 @@
 
 namespace bof3::save {
 
-using ::core::u8;
+using ::core::byte;
+using ::core::ByteSpan;
+using ::core::Expected;
+using ::core::i8;
+using ::core::Opt;
+using ::core::Str;
+using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
 using ::core::u64;
-using ::core::i8;
+using ::core::u8;
 using ::core::usize;
-using ::core::byte;
-using ::core::ByteSpan;
-using ::core::Str;
-using ::core::StrView;
-using ::core::Opt;
-using ::core::Expected;
 
 inline constexpr usize kRetailSaveBlockSize = 0x10B0u; // 4,272 bytes
 inline constexpr usize kRetailSaveHeaderSize = 0x200u; // PS1 "SC" + title + CLUT + 3 icons

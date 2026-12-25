@@ -1,8 +1,9 @@
+// [bof3:bmagic.registry] Source: BMAGIC (emi/bmagic/magic001..155 :: kAllBMagicPrograms)
 #include <bof3/story/data/bmagic_program.hpp>
 
 #include <array>
 
-namespace bof3::overlays::bmagic {
+namespace bof3::story::spells {
 namespace {
 
 constexpr u16 kTicksShort = 24u;
@@ -297,4 +298,4 @@ void RegisterAllBMagicPrograms(ProgramRegistry<BMagicProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays::bmagic
+} // namespace bof3::story::spells

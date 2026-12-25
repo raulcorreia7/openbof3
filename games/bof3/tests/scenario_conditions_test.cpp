@@ -1,5 +1,5 @@
-#include <bof3/systems/core/scenario_conditions.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/scenario_conditions.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

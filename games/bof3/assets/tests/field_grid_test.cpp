@@ -1,6 +1,5 @@
-#include <bof3/assets/schema/types.hpp>
-
 #include <bof3/assets/import/field_grid.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 #include <cstddef>
@@ -11,7 +10,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::importer;
+using namespace bof3::assets::import;
 
 using Grid = std::array<byte, 5000>;
 

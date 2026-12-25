@@ -31,18 +31,18 @@ constexpr i32 kMinPost99HpGain = 4;
                                i64 value, i64 floor_val) {
     const i64 floored = std::max(floor_val, value);
     if (rules == nullptr || arena == nullptr) return floored;
-    const auto res = modding::EvaluateArenaRule(*rules, *arena, pipeline, static_cast<f64>(floored));
+    const auto res = core::EvaluateArenaRule(*rules, *arena, pipeline, static_cast<f64>(floored));
     return std::max(floor_val, static_cast<i64>(std::llround(res.value)));
 }
 
 [[nodiscard]] i32 EvalStatGain(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 gain,
                                ::core::StrID stat_tag, i64 next_level, entt::entity member) {
     if (rules == nullptr || arena == nullptr) return gain;
-    const std::array<modding::ArenaRuleParam, 1u> params{{
+    const std::array<core::ArenaRuleParam, 1u> params{{
         {"level"_id, static_cast<f64>(next_level)},
     }};
-    const auto res = modding::EvaluateArenaRule(*rules, *arena, "character.stat"_id, static_cast<f64>(gain), stat_tag,
-                                                params, member);
+    const auto res =
+        core::EvaluateArenaRule(*rules, *arena, "character.stat"_id, static_cast<f64>(gain), stat_tag, params, member);
     return static_cast<i32>(std::llround(res.value));
 }
 

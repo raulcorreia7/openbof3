@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/core/setup_script.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/setup_script.hpp>
 #include <engine/core/types.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -10,11 +10,11 @@
 
 namespace bof3::script {
 
-using ::core::u8;
+using ::core::Span;
 using ::core::u16;
 using ::core::u32;
+using ::core::u8;
 using ::core::usize;
-using ::core::Span;
 inline constexpr usize kSetupTestCount = 17u;
 inline constexpr usize kSetupVarOpCount = 4u;
 inline constexpr usize kTotalSetupTests = kSetupTestCount + kSetupVarOpCount; // 21 retail tests/var-ops

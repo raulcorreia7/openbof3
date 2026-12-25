@@ -13,9 +13,9 @@ TEST_CASE("Regional overlays connect world map captions, guides and destinations
     const char* source = std::getenv("BOF3_DISC");
     if (!source || !*source) return;
     GameContent content;
-    importer::DiscCueReader disc;
+    assets::import::DiscCueReader disc;
     REQUIRE(disc.Open(source));
-    importer::LoadWorldMap(disc, content.world_map);
+    assets::import::LoadWorldMap(disc, content.world_map);
     const auto& regions = content.world_map.regions;
     REQUIRE(regions.size() == 11);
     usize captions = 0;

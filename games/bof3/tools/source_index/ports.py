@@ -6,22 +6,22 @@ PORTS = [
     (
         SCENE,
         "Scene_TestStepTrigger",
-        "rules/mine_triggers.hpp",
+        "story/prologue/mine_triggers.hpp",
         "tests/field_triggers_test.cpp",
         "Mine movement triggers",
     ),
     (
         GAME,
         "g_GameShopStock",
-        "importer/shop_catalog.cpp",
-        "importer/tests/retail_tables_parity_test.cpp",
+        "assets/import/shop_catalog.cpp",
+        "assets/tests/retail_tables_parity_test.cpp",
         "Shop catalog import",
     ),
     (
         EXE,
         "g_AreaMapBundle",
-        "importer/field_catalog.cpp",
-        "importer/tests/areas_enumerating_parity_test.cpp",
+        "assets/import/field_catalog.cpp",
+        "assets/tests/areas_enumerating_parity_test.cpp",
         "Terrain import",
     ),
 ]
@@ -34,12 +34,12 @@ def record_ports(image, implementation, test, behaviors):
 
 WOODS = "emi/scenario/scena01/00"
 SPELLS = "emi/battle/battle/15"
-FIELD_TEST = "importer/tests/areas_enumerating_parity_test.cpp"
+FIELD_TEST = "assets/tests/areas_enumerating_parity_test.cpp"
 
 record_ports(
     "emi/etc/game/01",
-    "overlays/title/title_overlay.cpp",
-    "overlays/tests/title_test.cpp",
+    "render/ui/title_overlay.cpp",
+    "render/tests/title_test.cpp",
     {
         "Title_UpdateStartButton": "Start gate and same-dispatch skip or selection",
         "Title_WaitFade": "Mural completion and initial banner timer",
@@ -53,8 +53,8 @@ record_ports(
 )
 record_ports(
     "emi/etc/start/08",
-    "rules/title_choice.hpp",
-    "overlays/tests/title_test.cpp",
+    "systems/field/title_choice.hpp",
+    "render/tests/title_test.cpp",
     {
         "Menu_CampChoiceScanCards": "Selection and notice after both card reads",
         "Menu_CampChoiceSetupSlide": "Initialize choice slide",
@@ -65,15 +65,15 @@ record_ports(
 )
 record_ports(
     "emi/etc/start/08",
-    "overlays/title/title_overlay.cpp",
-    "overlays/tests/title_test.cpp",
+    "render/ui/title_overlay.cpp",
+    "render/tests/title_test.cpp",
     {
         "Menu_NameEntryPick": "Grid navigation, draft edits, sounds and name confirmation",
     },
 )
 record_ports(
     WOODS,
-    "rules/woods_triggers.hpp",
+    "story/childhood/woods_triggers.hpp",
     "tests/field_triggers_test.cpp",
     {
         "Scene_StartPositionEvent": "All seven SCENA01 area position guards",
@@ -83,7 +83,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "rules/walk_cells.hpp",
+    "assets/schema/walk_cells.hpp",
     "tests/area_collision_test.cpp",
     {
         "Party_GetWalkType": "Split-layer 0x20/0x21 player walkability rule",
@@ -91,7 +91,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "importer/field_actors.cpp",
+    "assets/import/field_actors.cpp",
     FIELD_TEST,
     {
         "Area_RunSetupRecords": "Spawn stream record lengths and conditional branches",
@@ -101,8 +101,8 @@ record_ports(
 
 record_ports(
     "emi/etc/shop/00",
-    "rules/shop_prices.hpp",
-    "menu/tests/menu_domain_test.cpp",
+    "systems/party/shop_prices.hpp",
+    "systems/tests/menu_domain_test.cpp",
     {
         "Shop_GetSellPrice": "Standard resale and antique item range",
         "Shop_ApplyPercent": "Integer purchase price at 70, 80 and 100 percent",
@@ -111,8 +111,8 @@ record_ports(
 
 record_ports(
     EXE,
-    "importer/boot.cpp",
-    "importer/tests/media_overlays_parity_test.cpp",
+    "assets/import/boot.cpp",
+    "assets/tests/media_overlays_parity_test.cpp",
     {
         "g_LogoExePath": "Read the ISO path from the boot executable text segment",
         "SYS_LoadExe": "Use the PS-X EXE load address and declared text size for file mapping",
@@ -122,7 +122,7 @@ record_ports(
 
 record_ports(
     GAME,
-    "rules/walk_cells.hpp",
+    "assets/schema/walk_cells.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_CellIsBlocked": "Static collision for all 256 map cell codes",
@@ -130,7 +130,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "rules/terrain.hpp",
+    "assets/schema/terrain.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_HeightSample": "Four-corner heightfield and per-cell height offset sampling on the half-cell lattice",
@@ -141,7 +141,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "rules/terrain.hpp",
+    "assets/schema/terrain.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_IsStepTooHighAt": "Height step threshold (> 0x40 on step flag)",
@@ -149,15 +149,15 @@ record_ports(
 )
 record_ports(
     SPELLS,
-    "party/dragon.cpp",
-    "party/tests/party_test.cpp",
+    "systems/party/dragon.cpp",
+    "systems/tests/party_test.cpp",
     {
         "Battle_CalcHeal": "Healing and undead holy-damage scaling table",
     },
 )
 record_ports(
     EXE,
-    "rules/progression.hpp",
+    "systems/party/progression.hpp",
     "tests/progression_test.cpp",
     {
         "Char_AddResistance": "Bounded resistance rank delta (cap 6, floor 0, zero sets 7 absorb)",
@@ -167,7 +167,7 @@ record_ports(
 )
 record_ports(
     "emi/etc/shop/00",
-    "rules/progression.hpp",
+    "systems/party/progression.hpp",
     "tests/progression_test.cpp",
     {
         "Char_GetExpForLevel": "Cumulative EXP threshold table lookup up to level 99",
@@ -175,8 +175,8 @@ record_ports(
 )
 record_ports(
     EXE,
-    "importer/party_catalog.cpp",
-    "importer/tests/retail_tables_parity_test.cpp",
+    "assets/import/party_catalog.cpp",
+    "assets/tests/retail_tables_parity_test.cpp",
     {
         "EMI_PartyFindArchive": "19-row party trio archive selector table",
         "EMI_ArchiveLoadFamily": "EMI family table lookup and archive dispatch (plchar/plp/bpld/bplu)",
@@ -186,15 +186,15 @@ record_ports(
 )
 record_ports(
     EXE,
-    "importer/streams.hpp",
-    "importer/tests/retail_adapter_test.cpp",
+    "assets/import/streams.hpp",
+    "assets/tests/retail_adapter_test.cpp",
     {
         "EMI_ReadToc": "EMI archive TOC parsing, 887-file disc inventory, scan-only consumer mapping, and negative error handling",
     },
 )
 record_ports(
     EXE,
-    "rules/frame_dispatch.hpp",
+    "systems/core/frame_dispatch.hpp",
     "tests/frame_dispatch_test.cpp",
     {
         "INPUT_GetRepeatedButtons": "Edge fire, 12-frame hold delay, 3-frame repeat cadence, chord overlap and release",
@@ -202,8 +202,8 @@ record_ports(
 )
 record_ports(
     EXE,
-    "field/area_presenter.cpp",
-    "field/tests/field_controller_test.cpp",
+    "render/scene/area_presenter.cpp",
+    "render/tests/field_controller_test.cpp",
     {
         "Area_PaletteCycle": "0x80 animated CLUT palette strip cycling",
         "Area_PaletteApplyTint": "12-plane 5-bit channel palette tint shifting and clamping",
@@ -211,8 +211,8 @@ record_ports(
 )
 record_ports(
     "emi/world00/area030/04",
-    "minigames/fishing_controller.cpp",
-    "minigames/tests/minigames_test.cpp",
+    "systems/field/fishing_controller.cpp",
+    "systems/tests/minigames_test.cpp",
     {
         "Fishing_CatchScore": "Length-to-limit tenths scaling",
         "Fishing_TotalScore": "32-species 16-bit total score sum",
@@ -220,15 +220,15 @@ record_ports(
 )
 record_ports(
     "emi/etc/commu00/00",
-    "minigames/fairy_village_controller.cpp",
-    "minigames/tests/minigames_test.cpp",
+    "systems/field/fairy_village_controller.cpp",
+    "systems/tests/minigames_test.cpp",
     {
         "Fairy_UpdateFoodStock": "5-battle interval hunter food yield minus 2 per fairy clamped 0..99",
     },
 )
 record_ports(
     "emi/etc/shisu/00",
-    "rules/scenario/parch_shisu.hpp",
+    "story/adult/parch_shisu.hpp",
     "tests/domain/domain_scenario_act2_test.cpp",
     {
         "Shisu_GetToppingSize": "Mackerel length thresholds 9..16",
@@ -237,16 +237,16 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena02/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_early.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckManorStep": "All SCENA02 McNeil Manor, Courtyard, Roof and Bunyan step guards",
     },
 )
 record_ports(
     "emi/scenario/scena03/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_early.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckWyndiaStep": "All six SCENA03 Wyndia/Basement/Genmel/Myrneg/Eygnock/Boumore step guards",
         "Scene_CheckWyndiaArrive": "Mt. Boumore 2nd arrive guard",
@@ -255,8 +255,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena04/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_early.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckTowerStep": "Momo's Tower 1F facing/position step guards",
         "Scene_DispatchByPosition": "Momo's Tower Top rocket launch cell probe",
@@ -265,8 +265,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena05/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_late.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckContestStep": "Plant, Dump, Maekyss Gorge, Cafe and Contest Outer step guards",
         "Scene_CheckContestCell": "Dump lever and gate cell probes",
@@ -276,8 +276,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena06/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_late.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckRhapalaStep": "Wyndia Castle, Rhapala, Maekyss Gorge, Lighthouse and Dock step guards",
         "Scene_CheckRhapalaCell": "Lighthouse Flame Chrysm, Generator and Beacon cell probes",
@@ -288,8 +288,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena07/00",
-    "overlays/scenario/scena_childhood.cpp",
-    "overlays/tests/overlays_test.cpp",
+    "story/childhood/scena_childhood_late.cpp",
+    "story/tests/overlays_test.cpp",
     {
         "Scene_CheckAngelStep": "Urkan Tapa, Angel Tower, Garr Fight, Tidal Caves and Dolphin step guards",
         "Scene_BeginGisshanFight": "Mt. Zublo Gisshan arrive trigger (AREA103)",
@@ -297,8 +297,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena08/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_early_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_CheckAdultStep": "Dauna Mine Adult and Mt. Levett step guards",
         "Scene_CheckAdultArrive": "Dauna Mine, Cedar Woods House, Manor, Ogre Road and Mikba Checkpoint arrive guards",
@@ -306,16 +306,16 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena09/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_early_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario9TestStepTrigger": "Wyndia, Rhapala, Plant, Durandal, Hidden Factory and Angel Tower door step guards",
     },
 )
 record_ports(
     "emi/scenario/scena10/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_early_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario10TestStepTrigger": "Steel Beach, Angel Tower, Cliff Gaist and Machine Guild Dock step guards",
         "Scene_Scenario10TestArriveTrigger": "Junk Town, Tidal Caves, Cliff Gaist and Guild Dock arrive guards",
@@ -323,16 +323,16 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena11/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_early_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario11TestArriveTrigger": "Steel Beach Map facing-aware sea arrive guard",
     },
 )
 record_ports(
     "emi/scenario/scena12/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_early_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario12TestStepTrigger": "Black Ship Ammonite, Boat, Boost Counter and Ship Deck step guards",
         "Scene_Scenario12TestArriveTrigger": "Steel Beach Map revisit arrive guard",
@@ -343,8 +343,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena13/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario13TestStepTrigger": "Freighter, Portal, Steel Grave, Dragnier Surface, Elder Fight, Colony and Kombinat step guards",
         "Scene_Scenario13TestArriveTrigger": "Dragnier Surface exit and Colony Outside arrive guards",
@@ -352,8 +352,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena14/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario14TestStepTrigger": "Caer Xhan Lift and Desert Camp 0xA6 sand-pit step guards",
         "Scene_Scenario14TestArriveTrigger": "Ryu Dream First/Last, Caer Xhan Lift, Eden Teepo and Desert Camp arrive guards",
@@ -361,8 +361,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena15/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario15TestStepTrigger": "Myria Station After Samples and Myria Room character-swap step guards",
         "Scene_Scenario15TestArriveTrigger": "Myria Room visions and party-reunion Teepo/Myria arrive guards",
@@ -370,7 +370,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "rules/scenario_conditions.hpp",
+    "systems/core/scenario_conditions.hpp",
     "tests/scenario_conditions_test.cpp",
     {
         "Game_IsScenarioAtMost": "Scenario upper-bound progress predicate",
@@ -383,7 +383,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "rules/scenario_variables.hpp",
+    "systems/core/scenario_variables.hpp",
     "tests/scenario_variables_test.cpp",
     {
         "Game_ScriptVarSet": "Masked 2-bit script variable selector write (0x0C >> 2)",
@@ -393,8 +393,8 @@ record_ports(
 )
 record_ports(
     GAME,
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_TestReturnPoint": "Non-Adult-Camp return-point trigger (cell 0xA1, y > 0x107fff, event 119)",
         "Scene_StepToggleLock": "Toggle-lock timer countdown clearing event flag 28 on expiry",
@@ -402,8 +402,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena16/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_TestStepNone": "SCENA16 Title Intro no-op step trigger",
         "Scene_TestArriveNone": "SCENA16 Title Intro no-op arrive trigger",
@@ -411,8 +411,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena17/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario17TestStepTrigger": "SCENA17 Epilogue/Credits/Clear Save no-op step trigger",
         "Scene_Scenario17TestArriveTrigger": "SCENA17 Epilogue/Credits/Clear Save no-op arrive trigger",
@@ -420,8 +420,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena18/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario18TestStepTrigger": "SCENA18 no-op step trigger",
         "Scene_Scenario18TestArriveTrigger": "SCENA18 no-op arrive trigger",
@@ -429,8 +429,8 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena19/00",
-    "overlays/scenario/scena_adult.cpp",
-    "overlays/tests/adult_test.cpp",
+    "story/adult/scena_late_adult.cpp",
+    "story/tests/adult_test.cpp",
     {
         "Scene_Scenario19TestStepTrigger": "SCENA19 no-op step trigger",
         "Scene_Scenario19TestArriveTrigger": "SCENA19 no-op arrive trigger",

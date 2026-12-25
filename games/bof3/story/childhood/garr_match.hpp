@@ -1,8 +1,9 @@
 #pragma once
 
+// [bof3:arena.garr] Source: SCENA05 / BOSS022 (emi/scenario/scena05/00 :: Boss022_ContestGarr)
 #include <bof3/systems/core/runtime.hpp>
 
-namespace bof3::domain::scenario::garr_match {
+namespace bof3::story::garr_match {
 
 inline constexpr u32 kMsgGarrPrompt = 132u;
 
@@ -238,4 +239,4 @@ inline void ShowGarrPrompt(Host& h) noexcept {
     ShowWarningStep(h, kMsgGarrPrompt, 0);
 }
 
-} // namespace bof3::domain::scenario::garr_match
+} // namespace bof3::story::garr_match

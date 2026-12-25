@@ -9,13 +9,13 @@
 
 namespace bof3::ui {
 
-using ::core::u8;
+using ::core::ByteSpan;
+using ::core::f32;
+using ::core::Span;
 using ::core::u16;
 using ::core::u32;
-using ::core::f32;
+using ::core::u8;
 using ::core::usize;
-using ::core::ByteSpan;
-using ::core::Span;
 using ::core::Vec4;
 enum class FacialMood : u8 {
     Neutral = 0,

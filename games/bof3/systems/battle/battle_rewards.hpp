@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/systems/party/character_stats.hpp>
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/party/character_stats.hpp>
 
 #include <algorithm>
 #include <cstddef>

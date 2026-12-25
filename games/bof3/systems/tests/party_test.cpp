@@ -5,6 +5,7 @@
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/progression.hpp>
+#include <engine/sim/luau_host.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -179,7 +180,7 @@ TEST_CASE("GrowthService reads CatalogView 7x99 tables and updates unified Chara
             rec.numbers["agl"] = 1.0;
             rec.numbers["intel"] = 1.0;
             if (lvl == 3) rec.numbers["skill_0"] = 55.0;
-            content.catalog.Upsert(rec);
+            content.Catalog().Upsert(rec);
         }
     }
 
@@ -207,10 +208,10 @@ TEST_CASE("GrowthService reads CatalogView 7x99 tables and updates unified Chara
     // Verify 99-level cap is respected when vanilla_caps RulePipeline is active.
     sim::RulePipelineRegistry rules;
     ::core::FrameArena arena;
-    modding::RegisterArenaRulePipelines(rules);
-    rules.GetOrCreate<modding::ArenaRuleContext>("bof3.stat_clamp_level"_id)
+    core::RegisterArenaRulePipelines(rules);
+    rules.GetOrCreate<core::ArenaRuleContext>("bof3.stat_clamp_level"_id)
         .AddRule("cap99"_id, sim::RuleStage::After, 100,
-                 [](modding::ArenaRuleContext& ctx, bool&) { ctx.value = std::min(ctx.value, 99.0); });
+                 [](core::ArenaRuleContext& ctx, bool&) { ctx.value = std::min(ctx.value, 99.0); });
 
     const auto capped = growth.GrantExp(reg, view, ryu, "ryu", 1'000'000, &rules, &arena);
     CHECK(capped.new_level == 99);
@@ -223,13 +224,13 @@ TEST_CASE("DragonCatalog hydrates from CatalogView and resolves all 18 genes and
     inf_rec.id = "infinity";
     inf_rec.strings["name"] = "Infinity";
     inf_rec.numbers["ap_cost"] = 40.0;
-    content.catalog.Upsert(inf_rec);
+    content.Catalog().Upsert(inf_rec);
 
     sim::PrototypeRecord kaiser_rec{};
     kaiser_rec.category = "dragon_splice";
     kaiser_rec.id = "kaiser_controlled";
     kaiser_rec.strings["name"] = "Kaiser";
-    content.catalog.Upsert(kaiser_rec);
+    content.Catalog().Upsert(kaiser_rec);
 
     const core::CatalogView view{content};
     const DragonCatalog dragons{view};

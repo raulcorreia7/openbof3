@@ -155,18 +155,20 @@ def _verify_interactive_sessions(
     executable: Path, disc: str, profile: Path, run_dir: Path
 ) -> None:
     # Session 1: 1280x720 widescreen with real disc Capcom STR intro.
+    # Gameplay runs on a 30 Hz fixed GameClock while the offscreen host ticks at 60 Hz,
+    # so each discrete gameplay button press spans 2 host frames (proving odd-frame edge latching).
     s1_cmds = [
         "none 2",
         "menu 1",
         f"none 24 {run_dir / '01-title-mural.png'}",
-        f"menu 1 {run_dir / '02-title-logo.png'}",
-        "menu 1",
+        f"menu 2 {run_dir / '02-title-logo.png'}",
+        "menu 2",
         f"none 24 {run_dir / '03-start-menu.png'}",
-        f"confirm 1 {run_dir / '04-name-entry.png'}",
-        f"menu 1 {run_dir / '05-config.png'}",
-        "menu 1",
+        f"confirm 2 {run_dir / '04-name-entry.png'}",
+        f"menu 2 {run_dir / '05-config.png'}",
+        "menu 2",
         f"none 20 {run_dir / '06-dauna-widescreen.png'}",
-        f"next 1 {run_dir / '08-dauna-rot90.png'}",
+        f"next 2 {run_dir / '08-dauna-rot90.png'}",
         f"left 60 {run_dir / '09-dauna-pan.png'}",
     ]
     s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds)
@@ -200,12 +202,12 @@ def _verify_interactive_sessions(
 
     # Session 2: 640x480 4:3 capture of Dauna Mine opening frame for differential parity vs bof3-enhanced.
     s2_cmds = [
-        "menu 1",
-        "menu 1",
+        "menu 2",
+        "menu 2",
         "none 24",
-        "confirm 1",
-        "menu 1",
-        "menu 1",
+        "confirm 2",
+        "menu 2",
+        "menu 2",
         f"none 20 {run_dir / '07-dauna-4x3.png'}",
     ]
     s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds)

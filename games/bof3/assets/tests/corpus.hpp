@@ -37,7 +37,7 @@ struct Disc {
     }
 
     std::vector<std::byte> Read(const std::string& path) const {
-        auto bytes = bof3::retail::ReadAsset(files, prefix + path, 64 * 1024 * 1024);
+        auto bytes = bof3::assets::formats::ReadAsset(files, prefix + path, 64 * 1024 * 1024);
         if (!bytes) throw std::runtime_error("cannot read " + path);
         return std::move(*bytes);
     }
@@ -63,7 +63,7 @@ template <class Visit> void VisitArchives(const Disc& bin, Visit visit) {
     for (const auto& path : paths) {
         auto bytes = bin.Read(path);
         try {
-            auto archive = bof3::retail::ParseEmi(bytes);
+            auto archive = bof3::assets::formats::ParseEmi(bytes);
             count += archive.entries.size();
             visit(bytes, archive);
         } catch (const std::exception& e) {
@@ -74,8 +74,8 @@ template <class Visit> void VisitArchives(const Disc& bin, Visit visit) {
 }
 
 template <class Check> void Archives(const Disc& bin, Check check) {
-    VisitArchives(bin, [&](const auto& bytes, bof3::retail::EmiArchive& archive) {
-        if (check(archive)) Require(bof3::retail::EncodeEmi(archive) == bytes, "archive bytes changed");
+    VisitArchives(bin, [&](const auto& bytes, bof3::assets::formats::EmiArchive& archive) {
+        if (check(archive)) Require(bof3::assets::formats::EncodeEmi(archive) == bytes, "archive bytes changed");
     });
 }
 

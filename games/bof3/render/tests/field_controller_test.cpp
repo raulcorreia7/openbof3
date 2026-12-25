@@ -1,8 +1,8 @@
+#include <bof3/assets/import/disc_source.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
 #include <bof3/systems/field/field_camera.hpp>
 #include <bof3/systems/field/field_controller.hpp>
 #include <bof3/systems/field/personal_action_entity.hpp>
-#include <bof3/assets/import/disc_source.hpp>
 
 #include <cstdlib>
 #include <doctest/doctest.h>
@@ -140,8 +140,8 @@ TEST_CASE("FieldCamera uses retail AREA_CAMERA_STEP = 22 and AreaPresenter isola
 
     AreaPresenter pres_43{0xB0F30001ULL};
     AreaPresenter pres_329{0xB0F30001ULL};
-    overlays::PsxPrimEmitter em_43;
-    overlays::PsxPrimEmitter em_329;
+    story::PsxPrimEmitter em_43;
+    story::PsxPrimEmitter em_329;
     em_43.CellSetPalette(2u, 2u, 20u);
     em_329.CellSetPalette(2u, 2u, 20u);
 
@@ -163,7 +163,7 @@ TEST_CASE("Real-disc Act 1 EMI availability on BOF3_DISC (.cue) and BOF3_DISC_DI
         if (raw == nullptr || raw[0] == '\0') {
             return;
         }
-        bof3::importer::DiscSource src;
+        bof3::assets::import::DiscSource src;
         const auto opened = src.Open(raw);
         REQUIRE_MESSAGE(opened.has_value(), opened.error());
         CHECK(src.IsOpen());

@@ -8,9 +8,9 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::overlays;
-using namespace bof3::overlays::bmagic;
-using namespace bof3::overlays::boss;
+using namespace bof3::story;
+using namespace bof3::story::spells;
+using namespace bof3::story::boss;
 
 constexpr std::array<u32, kBossOverlayCount> kExpectedBossIds{{
     1u,  2u,  4u,  7u,  8u,  12u, 13u, 14u, 15u, 17u, 18u, 21u, 22u, 23u, 24u, 25u, 28u, 29u,

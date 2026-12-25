@@ -1,6 +1,8 @@
+// [bof3:angel_tower] Source: SCENA05..SCENA07 (emi/scenario/scena05..07/00 :: Scene_CheckContestStep,
+// Scene_CheckRhapalaStep, Scene_CheckAngelStep)
 #include "scena_childhood_internal.hpp"
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 // Retail Childhood Late area IDs (SCENA05..07).
@@ -40,7 +42,7 @@ constexpr u32 kPartyPresetWithGarr = 5u;
 constexpr u16 kFxBeaconPaletteId = 0x1Cu;
 constexpr u16 kFxSealPaletteId = 0x20u;
 
-constexpr detail::ChildhoodScenarioTable kScena05Table{
+constexpr internal::ChildhoodScenarioTable kScena05Table{
     .scenario_id = kScenarioIdContest,
     .bgm_id = kBgmContest,
     .beats = {{
@@ -98,7 +100,7 @@ constexpr detail::ChildhoodScenarioTable kScena05Table{
     }},
 };
 
-constexpr detail::ChildhoodScenarioTable kScena06Table{
+constexpr internal::ChildhoodScenarioTable kScena06Table{
     .scenario_id = kScenarioIdRhapala,
     .bgm_id = kBgmRhapala,
     .beats = {{
@@ -149,7 +151,7 @@ constexpr detail::ChildhoodScenarioTable kScena06Table{
     }},
 };
 
-constexpr detail::ChildhoodScenarioTable kScena07Table{
+constexpr internal::ChildhoodScenarioTable kScena07Table{
     .scenario_id = kScenarioIdAngelTower,
     .bgm_id = kBgmAngelTower,
     .beats = {{
@@ -198,7 +200,7 @@ constexpr detail::ChildhoodScenarioTable kScena07Table{
             .warp_area = kAreaDaunaMineGarr,
             .warp_x = 144u,
             .warp_y = 85u,
-            .party_preset = detail::kPartyPresetRyuSolo,
+            .party_preset = internal::kPartyPresetRyuSolo,
             .xa_id = kXaTimeskip,
             .advance_scenario = kScenarioIdAdultMine,
             .shake_camera = true,
@@ -208,42 +210,42 @@ constexpr detail::ChildhoodScenarioTable kScena07Table{
 };
 
 void Scena05Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena05Table);
+    internal::InitChildhoodTable(host, kScena05Table);
 }
 void Scena05Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena05Table);
+    internal::FrameChildhoodTable(host, kScena05Table);
 }
 i32 Scena05Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena05Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena05Table, x, y);
 }
 void Scena05Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena05Table, step);
+    internal::DispatchChildhoodTable(host, kScena05Table, step);
 }
 
 void Scena06Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena06Table);
+    internal::InitChildhoodTable(host, kScena06Table);
 }
 void Scena06Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena06Table);
+    internal::FrameChildhoodTable(host, kScena06Table);
 }
 i32 Scena06Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena06Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena06Table, x, y);
 }
 void Scena06Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena06Table, step);
+    internal::DispatchChildhoodTable(host, kScena06Table, step);
 }
 
 void Scena07Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena07Table);
+    internal::InitChildhoodTable(host, kScena07Table);
 }
 void Scena07Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena07Table);
+    internal::FrameChildhoodTable(host, kScena07Table);
 }
 i32 Scena07Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena07Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena07Table, x, y);
 }
 void Scena07Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena07Table, step);
+    internal::DispatchChildhoodTable(host, kScena07Table, step);
 }
 
 } // namespace
@@ -295,4 +297,4 @@ void RegisterChildhoodScenarios(ProgramRegistry<ScenarioProgram>& registry) {
     }
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

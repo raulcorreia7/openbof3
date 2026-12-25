@@ -11,17 +11,17 @@
 #include <memory>
 #include <vector>
 
-namespace bof3::importer {
-using ::core::u32;
-using ::core::u64;
-using ::core::usize;
+namespace bof3::assets::import {
 using ::core::byte;
+using ::core::Expected;
 using ::core::MutByteSpan;
+using ::core::Opt;
 using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
-using ::core::Opt;
-using ::core::Expected;
+using ::core::u32;
+using ::core::u64;
+using ::core::usize;
 
 struct DiscFileEntry {
     Str path;     // normalized lowercase path, e.g. "bin/area001.emi"
@@ -77,4 +77,4 @@ private:
 // Compatibility alias for existing retail adapter callers.
 using DiscCueReader = DiscSource;
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

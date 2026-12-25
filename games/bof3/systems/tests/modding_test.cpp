@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace bof3::modding {
+namespace bof3::core {
 namespace {
 
 using ::core::literals::operator""_id;
@@ -133,4 +133,4 @@ TEST_CASE("packs/enhanced_modern applies evicted -10% scaling, WorldTier, 2RN, p
 }
 
 } // namespace
-} // namespace bof3::modding
+} // namespace bof3::core

@@ -9,12 +9,12 @@
 #include <vector>
 
 namespace bof3 {
-using ::core::u16;
-using ::core::u32;
 using ::core::i32;
 using ::core::i64;
-using ::core::usize;
 using ::core::Opt;
+using ::core::u16;
+using ::core::u32;
+using ::core::usize;
 struct FieldStory {
     static constexpr usize kScriptVarCount = 4u;
     static constexpr u32 kLocalFlagBit = 0x8000u;

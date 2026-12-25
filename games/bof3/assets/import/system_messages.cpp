@@ -7,7 +7,7 @@
 #include <array>
 #include <variant>
 
-namespace bof3::importer {
+namespace bof3::assets::import {
 namespace {
 
 struct DecodedFieldMessage {
@@ -162,7 +162,8 @@ Str SystemMessage(usize slot, ByteSpan bytes) {
 void LoadSystemMessages(const CatalogSource& disc, GameContent& content) {
     // GAME + 0xc038 tests bit 13 and +0xc05c indexes the first bank with the low 12 bits.
     const auto first = ReadArchive(disc, "bin/etc/first.emi");
-    const auto resources = bof3::retail::ParseResources(Entry(first, bof3::retail::kUsaAddresses.resources));
+    const auto resources =
+        bof3::assets::formats::ParseResources(Entry(first, bof3::assets::formats::kUsaAddresses.resources));
     const auto& table = resources.first;
     std::vector<Str> messages(table.slots.size());
     for (usize i = 0; i < table.slots.size(); ++i) {
@@ -171,8 +172,10 @@ void LoadSystemMessages(const CatalogSource& disc, GameContent& content) {
     content.system_messages = std::move(messages);
 }
 
-std::vector<Str> DecodeFieldMessages(const bof3::retail::EmiArchive& archive, std::vector<std::vector<Str>>* choices) {
-    const auto table = bof3::retail::ParseMessages(Entry(archive, bof3::retail::kUsaAddresses.messages));
+std::vector<Str> DecodeFieldMessages(const bof3::assets::formats::EmiArchive& archive,
+                                     std::vector<std::vector<Str>>* choices) {
+    const auto table =
+        bof3::assets::formats::ParseMessages(Entry(archive, bof3::assets::formats::kUsaAddresses.messages));
     std::vector<DecodedFieldMessage> decoded;
     decoded.reserve(table.messages.size());
     for (const auto& bytes : table.messages) decoded.push_back(DecodeFieldMessage(bytes));
@@ -187,4 +190,4 @@ std::vector<Str> DecodeFieldMessages(const bof3::retail::EmiArchive& archive, st
     return messages;
 }
 
-} // namespace bof3::importer
+} // namespace bof3::assets::import

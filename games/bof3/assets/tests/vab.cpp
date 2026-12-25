@@ -8,7 +8,7 @@
 #include <doctest/doctest.h>
 #include <set>
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 using namespace corpus;
 using std::byte;
 

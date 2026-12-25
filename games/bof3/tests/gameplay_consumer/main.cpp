@@ -1,12 +1,12 @@
+#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_party.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
-#include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/field/dialogue.hpp>
+#include <bof3/systems/field/dialogue_menu.hpp>
+#include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/party/party_state.hpp>
 #include <bof3/systems/party/roster.hpp>
-#include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/field/dialogue_menu.hpp>
 #include <bof3/systems/party/vitals.hpp>
 
 #include <array>

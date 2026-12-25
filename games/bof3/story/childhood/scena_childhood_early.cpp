@@ -1,6 +1,8 @@
+// [bof3:mcneil_manor] Source: SCENA02..SCENA04 (emi/scenario/scena02..04/00 :: Scene_CheckManorStep,
+// Scene_CheckWyndiaStep, Scene_CheckTowerStep)
 #include "scena_childhood_internal.hpp"
 
-namespace bof3::overlays {
+namespace bof3::story {
 namespace {
 
 // Retail Childhood Early area IDs (SCENA02..04).
@@ -45,7 +47,7 @@ constexpr u16 kFxFirePaletteId = 0x0Cu;
 constexpr u16 kFxPedestalPaletteId = 0x14u;
 constexpr u16 kFxTrapPaletteId = 0x18u;
 
-constexpr detail::ChildhoodScenarioTable kScena02Table{
+constexpr internal::ChildhoodScenarioTable kScena02Table{
     .scenario_id = kScenarioIdMcNeilManor,
     .bgm_id = kBgmMcNeilManor,
     .beats = {{
@@ -87,7 +89,7 @@ constexpr detail::ChildhoodScenarioTable kScena02Table{
             .warp_area = kAreaCedarWoodsBunyan,
             .warp_x = 79u,
             .warp_y = 26u,
-            .party_preset = detail::kPartyPresetRyuSolo,
+            .party_preset = internal::kPartyPresetRyuSolo,
             .palette_id = kFxFirePaletteId,
             .shake_camera = true,
         },
@@ -108,7 +110,7 @@ constexpr detail::ChildhoodScenarioTable kScena02Table{
     }},
 };
 
-constexpr detail::ChildhoodScenarioTable kScena03Table{
+constexpr internal::ChildhoodScenarioTable kScena03Table{
     .scenario_id = kScenarioIdWyndia,
     .bgm_id = kBgmWyndia,
     .beats = {{
@@ -165,7 +167,7 @@ constexpr detail::ChildhoodScenarioTable kScena03Table{
     }},
 };
 
-constexpr detail::ChildhoodScenarioTable kScena04Table{
+constexpr internal::ChildhoodScenarioTable kScena04Table{
     .scenario_id = kScenarioIdMomoTower,
     .bgm_id = kBgmMomoTower,
     .beats = {{
@@ -224,8 +226,8 @@ constexpr detail::ChildhoodScenarioTable kScena04Table{
     }},
 };
 
-void StartBeatEffects(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) {
-    if (beat.palette_id != detail::kNoPalette) {
+void StartBeatEffects(ScenarioHost& host, const internal::ChildhoodBeatDef& beat) {
+    if (beat.palette_id != internal::kNoPalette) {
         if (host.prim_emitter != nullptr) {
             host.prim_emitter->CellSetPalette(beat.trigger_x, beat.trigger_y, static_cast<u16>(beat.palette_id));
         }
@@ -239,17 +241,17 @@ void StartBeatEffects(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) 
     if (beat.shake_camera) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
     }
-    if (beat.se_id != detail::kNoSe) {
+    if (beat.se_id != internal::kNoSe) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = beat.se_id});
     }
-    if (beat.message_id != detail::kNoMessage) {
+    if (beat.message_id != internal::kNoMessage) {
         host.Emit(ScenarioAction{
             .kind = ScenarioAction::Kind::RequestMessage,
             .area_id = beat.trigger_area,
             .param_a = beat.message_id,
         });
     }
-    if (beat.battle_id != detail::kNoBattle) {
+    if (beat.battle_id != internal::kNoBattle) {
         host.Emit(ScenarioAction{
             .kind = ScenarioAction::Kind::StartBattle,
             .area_id = beat.trigger_area,
@@ -258,21 +260,21 @@ void StartBeatEffects(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) 
     }
 }
 
-void CompleteBeat(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) {
+void CompleteBeat(ScenarioHost& host, const internal::ChildhoodBeatDef& beat) {
     host.SetFlag(beat.completion_flag, true);
     if (beat.secondary_flag != 0u) {
         host.SetFlag(beat.secondary_flag, true);
     }
-    if (beat.party_preset != detail::kNoPartyPreset) {
+    if (beat.party_preset != internal::kNoPartyPreset) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = beat.party_preset});
     }
     if (beat.fade_out) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
     }
-    if (beat.xa_id != detail::kNoXa) {
+    if (beat.xa_id != internal::kNoXa) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::StartXa, .param_a = beat.xa_id});
     }
-    if (beat.warp_area != detail::kNoWarp) {
+    if (beat.warp_area != internal::kNoWarp) {
         host.Emit(ScenarioAction{
             .kind = ScenarioAction::Kind::WarpArea,
             .area_id = beat.warp_area,
@@ -280,7 +282,7 @@ void CompleteBeat(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) {
             .param_b = beat.warp_y,
         });
     }
-    if (beat.advance_scenario != detail::kNoAdvance) {
+    if (beat.advance_scenario != internal::kNoAdvance) {
         host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::AdvanceScenario, .param_a = beat.advance_scenario});
     }
     host.state.script_active = false;
@@ -289,47 +291,47 @@ void CompleteBeat(ScenarioHost& host, const detail::ChildhoodBeatDef& beat) {
 }
 
 void Scena02Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena02Table);
+    internal::InitChildhoodTable(host, kScena02Table);
 }
 void Scena02Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena02Table);
+    internal::FrameChildhoodTable(host, kScena02Table);
 }
 i32 Scena02Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena02Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena02Table, x, y);
 }
 void Scena02Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena02Table, step);
+    internal::DispatchChildhoodTable(host, kScena02Table, step);
 }
 
 void Scena03Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena03Table);
+    internal::InitChildhoodTable(host, kScena03Table);
 }
 void Scena03Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena03Table);
+    internal::FrameChildhoodTable(host, kScena03Table);
 }
 i32 Scena03Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena03Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena03Table, x, y);
 }
 void Scena03Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena03Table, step);
+    internal::DispatchChildhoodTable(host, kScena03Table, step);
 }
 
 void Scena04Init(ScenarioHost& host) {
-    detail::InitChildhoodTable(host, kScena04Table);
+    internal::InitChildhoodTable(host, kScena04Table);
 }
 void Scena04Frame(ScenarioHost& host) {
-    detail::FrameChildhoodTable(host, kScena04Table);
+    internal::FrameChildhoodTable(host, kScena04Table);
 }
 i32 Scena04Probe(ScenarioHost& host, u16 x, u16 y) {
-    return detail::ProbeChildhoodTable(host, kScena04Table, x, y);
+    return internal::ProbeChildhoodTable(host, kScena04Table, x, y);
 }
 void Scena04Dispatch(ScenarioHost& host, u8 step) {
-    detail::DispatchChildhoodTable(host, kScena04Table, step);
+    internal::DispatchChildhoodTable(host, kScena04Table, step);
 }
 
 } // namespace
 
-namespace detail {
+namespace internal {
 
 void InitChildhoodTable(ScenarioHost& host, const ChildhoodScenarioTable& table) {
     host.state.scenario_id = static_cast<u8>(table.scenario_id);
@@ -384,7 +386,7 @@ void FrameChildhoodTable(ScenarioHost& host, const ChildhoodScenarioTable& table
     }
 }
 
-} // namespace detail
+} // namespace internal
 
 ScenarioProgram MakeScena02Program() noexcept {
     return ScenarioProgram{
@@ -419,4 +421,4 @@ ScenarioProgram MakeScena04Program() noexcept {
     };
 }
 
-} // namespace bof3::overlays
+} // namespace bof3::story

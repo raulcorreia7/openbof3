@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace bof3::importer::sound {
+namespace bof3::assets::import::sound {
 
 enum class AdsrStage : u8 { Attack = 0u, Decay, Sustain, Release, Done };
 
@@ -28,7 +28,7 @@ bool MixVoiceAdsr(Voice& voice, AdsrState& adsr, MutSpan<f32> output, const Chan
 
 namespace {
 
-using namespace bof3::retail;
+using namespace bof3::assets::formats;
 
 constexpr u16 kEmiTypeSep = 10u;
 constexpr usize kMidiChannelCount = 16u;
@@ -276,4 +276,4 @@ AudioClip RenderCue(const Bank& bank, const Cue& cue) {
     return clip;
 }
 
-} // namespace bof3::importer::sound
+} // namespace bof3::assets::import::sound
