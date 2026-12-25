@@ -64,6 +64,10 @@ void FmvStage::Close() noexcept {
     m_status = FmvStatus::Idle;
     m_tick_accum = 0u;
     m_has_frame = false;
+    m_cached_frame_count = std::numeric_limits<u32>::max();
+    m_cached_width = 0u;
+    m_cached_height = 0u;
+    m_cached_size = 0u;
 }
 
 FmvStatus FmvStage::Tick(u32 pressed) noexcept {
@@ -95,10 +99,20 @@ void FmvStage::Render(sim::RenderFrameOutput& frame, f32 aspect_ratio, u32 layer
     }
 
     const ViewportCanvas c = MakeViewportCanvas(aspect_ratio);
-    std::vector<byte> pixels(vf.rgba.size());
-    std::memcpy(pixels.data(), vf.rgba.data(), vf.rgba.size());
-    frame.images.push_back(
-        {c.origin_x, c.origin_y, c.width, c.height, vf.width, vf.height, {}, layer, std::move(pixels)});
+    const u32 decoded = m_player.DecodedFrameCount();
+    if (m_cached_frame_count != decoded || m_cached_width != vf.width || m_cached_height != vf.height ||
+        m_cached_size != vf.rgba.size()) {
+        m_scratch_slot ^= 1u;
+        auto& pixels = m_frame_scratch[m_scratch_slot];
+        pixels.resize(vf.rgba.size());
+        std::memcpy(pixels.data(), vf.rgba.data(), vf.rgba.size());
+        m_cached_frame_count = decoded;
+        m_cached_width = vf.width;
+        m_cached_height = vf.height;
+        m_cached_size = vf.rgba.size();
+    }
+    const core::ByteSpan view{m_frame_scratch[m_scratch_slot]};
+    frame.images.push_back({c.origin_x, c.origin_y, c.width, c.height, vf.width, vf.height, {}, layer, view});
 }
 
 } // namespace bof3::ui::title

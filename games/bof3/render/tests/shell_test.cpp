@@ -1645,4 +1645,48 @@ TEST_CASE("bof3_shell: placement_index, placement_to_npc_state, patrol/script in
     CHECK(mock.sprites[3].position.x == doctest::Approx(6.3f).epsilon(0.02f));
 }
 
+TEST_CASE("bof3_shell: MatchInventoryStackItem preserves first-match parity and refreshes on content swap") {
+    using namespace ::core::literals;
+    CHECK(MatchInventoryStackItem(nullptr, "item.0.1"_id) == nullptr);
+
+    GameContent content_a{};
+    Item first{};
+    first.id = 1u;
+    first.category = 0u;
+    first.name = "Healing Herb";
+    Item dup{};
+    dup.id = 2u;
+    dup.category = 0u;
+    dup.name = "Healing Herb";
+    Item collide_name{};
+    collide_name.id = 3u;
+    collide_name.category = 0u;
+    collide_name.name = "item.0.2";
+    content_a.items = {first, dup, collide_name};
+
+    CHECK(MatchInventoryStackItem(&content_a, "item.0.1"_id) == &content_a.items[0]);
+    CHECK(MatchInventoryStackItem(&content_a, "Healing Herb"_id) == &content_a.items[0]);
+    CHECK(MatchInventoryStackItem(&content_a, "item.0.2"_id) == &content_a.items[1]);
+    CHECK(MatchInventoryStackItem(&content_a, "missing"_id) == nullptr);
+
+    GameContent content_b{};
+    Item b0{};
+    b0.id = 1u;
+    b0.category = 0u;
+    b0.name = "Antidote";
+    Item b1{};
+    b1.id = 2u;
+    b1.category = 0u;
+    b1.name = "Eye Drops";
+    Item b2{};
+    b2.id = 3u;
+    b2.category = 0u;
+    b2.name = "Panacea";
+    content_b.items = {b0, b1, b2};
+
+    CHECK(MatchInventoryStackItem(&content_b, "Antidote"_id) == &content_b.items[0]);
+    CHECK(MatchInventoryStackItem(&content_b, "item.0.3"_id) == &content_b.items[2]);
+    CHECK(MatchInventoryStackItem(&content_b, "Healing Herb"_id) == nullptr);
+}
+
 } // namespace

@@ -243,7 +243,16 @@ void ShellHost::RenderTitleScene(const openbof::HostServiceTable* services, cons
     m_render.ui_batch.Clear();
     u64 ryu_tex_id = 0u;
     if (m_content != nullptr && !m_content->sprites.empty() && openbof::SupportsRender(services)) {
-        ryu_tex_id = ui::RetailUiPresenter::UploadDynamic(services, 0u, m_content->sprites.front());
+        constexpr u64 kTitleRyuTexId = ui::RetailUiPresenter::kDynamicTextureIdBase;
+        const auto& sprite = m_content->sprites.front();
+        if (sprite.width > 0u && sprite.height > 0u &&
+            sprite.rgba.size() == usize{sprite.width} * usize{sprite.height} * kRgbaBytesPerPixel) {
+            UploadRawCached(services, m_render.uploaded_stamps, kTitleRyuTexId, sprite.width, sprite.height,
+                            ByteSpan{sprite.rgba});
+            if (m_render.uploaded_stamps.contains(kTitleRyuTexId)) {
+                ryu_tex_id = kTitleRyuTexId;
+            }
+        }
     }
     u64 fmv_tex_id = 0u;
     const auto& fmv_frame = title.overlay.Fmv().CurrentFrame();

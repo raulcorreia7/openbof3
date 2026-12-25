@@ -7,6 +7,7 @@
 #include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
+#include <deque>
 #include <vector>
 
 namespace bof3::ui {
@@ -71,7 +72,7 @@ struct ChromeDrawBuffer {
     std::vector<openbof::Quad2D> quads;
     std::vector<openbof::Label2D> labels;
     std::vector<openbof::SpriteDraw> sprites;
-    std::vector<Str> label_storage;
+    std::deque<Str> label_storage;
     openbof::ColorRGBA clear_color = kDefaultClearColor;
 
     void Clear() noexcept;
