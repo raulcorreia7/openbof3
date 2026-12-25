@@ -91,7 +91,10 @@ class ArchitectureTests(unittest.TestCase):
             ),
             "benchmarks/measure.cc": ("std::int64_t ticks;", "no-raw-scalars"),
             "games/bof3/party_age.hpp": ("unsigned age;", "gameplay-scalars"),
-            "games/bof3/src/field/encounters.cpp": ("int hits;", "gameplay-scalars"),
+            "games/bof3/systems/field/encounters.cpp": (
+                "int hits;",
+                "gameplay-scalars",
+            ),
             "engine/core/clock.hpp": (
                 "std::uint64_t ticks;",
                 "no-raw-scalars",
@@ -153,10 +156,10 @@ class ArchitectureTests(unittest.TestCase):
             "engine/modding/host/package_host.hpp": (
                 "void load(const std::filesystem::path& path);"
             ),
-            "engine/client/dev/platform.cpp": "SDL_Window *window;",
+            "engine/platform/sdl/window.cpp": "SDL_Window *window;",
             "engine/rhi/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
             "engine/core/dynlib_posix.cpp": "auto load = &dlopen;",
-            "engine/core/platform/adapter.cpp": "std::ifstream input;",
+            "engine/core/fs/adapter.cpp": "std::ifstream input;",
             "games/sample/simulation.hpp": 'const char *name = "SDL_GPU";',
             "engine/core/scalars.hpp": "using u32 = std::uint32_t;",
             "engine/core/audio_synth.h": "uint32_t frames;",

@@ -59,7 +59,9 @@ flowchart LR
     engine_platform --> engine_archive
     engine_platform --> engine_paths
     engine_platform_host --> engine_core
+    engine_primitives --> engine_raii
     engine_primitives --> engine_scalars
+    engine_raii
     engine_rhi --> engine_core
     engine_rhi_null --> engine_rhi_null_objects
     engine_rhi_null_objects --> engine_core
@@ -112,64 +114,35 @@ flowchart LR
 ```mermaid
 flowchart LR
     bof3_battle --> bof3_party
-    bof3_battle --> bof3_ui
     bof3_codecs --> engine_io
     bof3_codecs --> engine_primitives
     bof3_core --> bof3_schema
     bof3_core --> engine_core
-    bof3_core --> engine_sim
-    bof3_dialogue --> bof3_ui
-    bof3_field --> bof3_core
-    bof3_field --> bof3_overlays_shared
+    bof3_field --> bof3_battle
+    bof3_field --> bof3_save
     bof3_game --> bof3_shell
     bof3_gameplay --> engine_scalars
     bof3_media --> bof3_codecs
     bof3_media --> engine_core
-    bof3_menu --> bof3_party
-    bof3_menu --> bof3_ui
-    bof3_minigames --> bof3_menu
-    bof3_minigames --> bof3_overlays_shared
-    bof3_minigames --> bof3_save
-    bof3_modding --> bof3_core
-    bof3_overlays_area --> bof3_overlays_shared
-    bof3_overlays_bmagic --> bof3_overlays_shared
-    bof3_overlays_boss --> bof3_overlays_shared
-    bof3_overlays_plchar --> bof3_overlays_shared
-    bof3_overlays_scenario --> bof3_overlays_shared
-    bof3_overlays_shared --> bof3_gameplay
-    bof3_overlays_shared --> engine_core
-    bof3_overlays_shared --> engine_math
-    bof3_overlays_shared --> openbof_sdk_api
-    bof3_party --> bof3_modding
+    bof3_party --> bof3_core
     bof3_save --> engine_core
+    bof3_scenario --> bof3_field
     bof3_schema --> bof3_gameplay
     bof3_schema --> openbof_sdk_api
-    bof3_script --> bof3_overlays_shared
-    bof3_shell --> bof3_battle
-    bof3_shell --> bof3_dialogue
-    bof3_shell --> bof3_minigames
-    bof3_shell --> bof3_overlays_area
-    bof3_shell --> bof3_overlays_bmagic
-    bof3_shell --> bof3_overlays_boss
-    bof3_shell --> bof3_overlays_plchar
-    bof3_shell --> bof3_overlays_scenario
+    bof3_script --> bof3_core
+    bof3_shell --> bof3_scenario
     bof3_shell --> bof3_script
-    bof3_shell --> bof3_title
+    bof3_shell --> bof3_ui
     bof3_shell --> bof3_worldmap
     bof3_shell --> engine_platform
-    bof3_title --> bof3_media
-    bof3_title --> bof3_save
-    bof3_title --> bof3_ui
-    bof3_ui --> bof3_schema
-    bof3_ui --> engine_core
+    bof3_ui --> bof3_field
+    bof3_ui --> bof3_media
     bof3_worldmap --> bof3_field
     engine_core(["engine_core"])
     engine_io(["engine_io"])
-    engine_math(["engine_math"])
     engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
-    engine_sim(["engine_sim"])
     openbof_sdk_api(["openbof_sdk_api"])
 ```
 
@@ -258,7 +231,7 @@ The last column describes acceptance criteria. Keep a plain value type for a sin
 
 - The simulation thread controls the registry, input, script VM and the order in which effects become visible. Give independent systems separate [random streams](../../engine/core/random/rng.hpp). Capture each stream with its owning state. Preserve the provider's original draw order while matching a migrated rule.
 - The [job system](../../engine/core/jobs/jobs.hpp) can steal work. Workers may read immutable inputs and produce owned outputs. When order affects a tick, commit results in request order at the phase boundary. A completed job cannot use a retired module's function pointer.
-- In the BOF3 module, audio synthesis and music cues run inside [SpuSynth](../../games/bof3/media/spu_synth.hpp) and push completed samples and commands across the flat `EngineAudio` sub-table. [Media](../../hosts/client/media.cpp) buffers these for the device. Keep register writes and snapshot capture on the simulation side. A second worker may prepare immutable samples. It must never borrow a live guest pointer.
+- In the BOF3 module, audio synthesis and music cues run inside [SpuSynth](../../games/bof3/render/audio/spu_synth.hpp) and push completed samples and commands across the flat `EngineAudio` sub-table. [Media](../../hosts/client/media.cpp) buffers these for the device. Keep register writes and snapshot capture on the simulation side. A second worker may prepare immutable samples. It must never borrow a live guest pointer.
 - Quiesce work, stop callbacks and release their inputs before destroying an owner. Unload the game before destroying its world and release provider-owned content before closing its adapter. Campaign code replacement stays disabled while suspended provider code can resume. F6 data reload has a different lifetime from native module replacement.
 
 ### What informed these choices
@@ -299,7 +272,7 @@ These are medians from 41 alternating runs of both versions on one Linux CPU wit
 `engine_scalars` is a header-only CMake target. Include
 [`engine/base/scalars.hpp`](../../engine/core/scalars.hpp)
 in independent C++ code. The engine exports the same types through `core`.
-Game code includes [`bof3/rules/types.hpp`](../../games/bof3/rules/types.hpp) and can use
+Game code includes [`bof3/rules/types.hpp`](../../games/bof3/assets/schema/types.hpp) and can use
 `i32`, `u64`, `f32`, `f64`, `usize` and `isize` in the `bof3` namespace. The installed
 Gameplay package ships both headers. The C module interface keeps its C integer and size types.
 
@@ -410,18 +383,18 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 [`games/bof3/CMakeLists.txt`](../../games/bof3/CMakeLists.txt) builds a single flat `GameModuleApi` shared library (`game.so`, see [`client.md`](client.md)):
 
-- **BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/shell/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/shell/scene_host.cpp)):** Owns a single `SimWorld` with domain state, all native `GameMode` subsystems (opening flow, field simulation, 3D battle, dragon system, 17 masters, spell timelines, menus, camp, world map, fishing, fairy village, story chapters `SCENA00` to `SCENA19`, save system, and audio), and optional external mod/DLC scripting via [`RulePipelines`](../../games/bof3/modding/rule_pipelines.hpp).
+- **BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp)):** Owns a single `SimWorld` with domain state, all native `GameMode` subsystems (opening flow, field simulation, 3D battle, dragon system, 17 masters, spell timelines, menus, camp, world map, fishing, fairy village, story chapters `SCENA00` to `SCENA19`, save system, and audio), and optional external mod/DLC scripting via [`RulePipelines`](../../games/bof3/systems/core/rule_pipelines.hpp).
 
-| Subsystem           | Core Files                                                                                                                                                                                                                                                             | Responsibility                                                                                                                     |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Module Entry        | [`game_module.cpp`](../../games/bof3/shell/game_module.cpp), [`scene_host.cpp`](../../games/bof3/shell/scene_host.cpp), [`shell_content.cpp`](../../games/bof3/shell/shell_content.cpp), [`shell_render.cpp`](../../games/bof3/shell/shell_render.cpp)                 | Flat `GameModuleContract` entry point, single-world `SceneHost`, decomposed mode step/render, and hot-reload serialization.        |
-| `modding`           | [`rule_pipelines.hpp`](../../games/bof3/modding/rule_pipelines.hpp), [`rule_pipelines.cpp`](../../games/bof3/modding/rule_pipelines.cpp)                                                                                                                               | Optional external mod/DLC Stage 1/2 VFS Luau runtime, 16 live zero-alloc formula pipelines, and event bridge.                      |
-| `core` & `dialogue` | [`flag_bank.hpp`](../../games/bof3/core/flag_bank.hpp), [`dialogue_box.hpp`](../../games/bof3/dialogue/dialogue_box.hpp)                                                                                                                                               | Uncapped `FlagBank` and retail dialogue box playback.                                                                              |
-| `title` & `menu`    | [`title_overlay.hpp`](../../games/bof3/overlays/title/title_overlay.hpp), [`camp_menu.hpp`](../../games/bof3/menu/camp_menu.hpp), [`inn_controller.hpp`](../../games/bof3/menu/inn_controller.hpp), [`shop_controller.hpp`](../../games/bof3/menu/shop_controller.hpp) | Title mural/logo, Start menu, Name Entry, Config window, and full camp/inn/shop menus.                                             |
-| `field`             | [`area_presenter.hpp`](../../games/bof3/field/area_presenter.hpp), [`field_controller.hpp`](../../games/bof3/field/field_controller.hpp)                                                                                                                               | 1:1 retail `FieldCamera` long-lens orbital camera with Hor+ widescreen, walkmesh, triggers, and party trails.                      |
-| `ui`                | [`retail_ui_presenter.hpp`](../../games/bof3/ui/retail_ui_presenter.hpp), [`window_chrome.hpp`](../../games/bof3/ui/window_chrome.hpp), [`view_model_snapshot.hpp`](../../games/bof3/ui/view_model_snapshot.hpp), [`ui_art.hpp`](../../games/bof3/schema/ui_art.hpp)   | Retail 320x240 9-slice frames, tapestry backdrops, portraits, icons, and view-model snapshots.                                     |
-| Gameplay Domains    | `games/bof3/{battle,core,dialogue,field,media,menu,minigames,modding,overlays,party,rules,save,script,shell,ui,worldmap}/`                                                                                                                                             | Portable C++23 gameplay modules covering `SCENA00` to `SCENA19`, round-based 3D battle, Dragon genes, Masters, Fishing, and Fairy. |
-| Importer            | `games/bof3/importer/`                                                                                                                                                                                                                                                 | Isolated retail disc, EMI, and memory-card importer library (`bof3_importer`).                                                     |
+| Subsystem           | Core Files                                                                                                                                                                                                                                                                                       | Responsibility                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Module Entry        | [`game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp), [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp), [`shell_render.cpp`](../../games/bof3/render/scene/shell_render.cpp)               | Flat `GameModuleContract` entry point, single-world `SceneHost`, decomposed mode step/render, and hot-reload serialization.        |
+| `modding`           | [`rule_pipelines.hpp`](../../games/bof3/systems/core/rule_pipelines.hpp), [`rule_pipelines.cpp`](../../games/bof3/systems/core/rule_pipelines.cpp)                                                                                                                                               | Optional external mod/DLC Stage 1/2 VFS Luau runtime, 16 live zero-alloc formula pipelines, and event bridge.                      |
+| `core` & `dialogue` | [`flag_bank.hpp`](../../games/bof3/systems/core/flag_bank.hpp), [`dialogue_box.hpp`](../../games/bof3/systems/field/dialogue_box.hpp)                                                                                                                                                            | Uncapped `FlagBank` and retail dialogue box playback.                                                                              |
+| `title` & `menu`    | [`title_overlay.hpp`](../../games/bof3/render/ui/title_overlay.hpp), [`camp_menu.hpp`](../../games/bof3/systems/field/camp_menu.hpp), [`inn_controller.hpp`](../../games/bof3/systems/field/inn_controller.hpp), [`shop_controller.hpp`](../../games/bof3/systems/field/shop_controller.hpp)     | Title mural/logo, Start menu, Name Entry, Config window, and full camp/inn/shop menus.                                             |
+| `field`             | [`area_presenter.hpp`](../../games/bof3/render/scene/area_presenter.hpp), [`field_controller.hpp`](../../games/bof3/systems/field/field_controller.hpp)                                                                                                                                          | 1:1 retail `FieldCamera` long-lens orbital camera with Hor+ widescreen, walkmesh, triggers, and party trails.                      |
+| `ui`                | [`retail_ui_presenter.hpp`](../../games/bof3/render/ui/retail_ui_presenter.hpp), [`window_chrome.hpp`](../../games/bof3/render/ui/window_chrome.hpp), [`view_model_snapshot.hpp`](../../games/bof3/render/ui/view_model_snapshot.hpp), [`ui_art.hpp`](../../games/bof3/assets/schema/ui_art.hpp) | Retail 320x240 9-slice frames, tapestry backdrops, portraits, icons, and view-model snapshots.                                     |
+| Gameplay Domains    | `games/bof3/{battle,core,dialogue,field,media,menu,minigames,modding,overlays,party,rules,save,script,shell,ui,worldmap}/`                                                                                                                                                                       | Portable C++23 gameplay modules covering `SCENA00` to `SCENA19`, round-based 3D battle, Dragon genes, Masters, Fishing, and Fairy. |
+| Importer            | `games/bof3/importer/`                                                                                                                                                                                                                                                                           | Isolated retail disc, EMI, and memory-card importer library (`bof3_importer`).                                                     |
 
 ## Build and review checks
 

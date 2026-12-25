@@ -1,7 +1,5 @@
 #pragma once
 
-#include <bof3/assets/schema/content.hpp>
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/field/cell_walk.hpp>
@@ -12,13 +10,19 @@
 #include <bof3/systems/field/party_walk.hpp>
 #include <bof3/systems/field/personal_action_entity.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
-#include <bof3/systems/field/walk_step.hpp>
 #include <bof3/systems/party/leader_switch.hpp>
 #include <engine/sim/rng_modes.hpp>
-#include <engine/sim/world.hpp>
 
 #include <array>
 #include <vector>
+
+namespace sim {
+class SimWorld;
+} // namespace sim
+
+namespace bof3 {
+struct FieldMap;
+} // namespace bof3
 
 namespace bof3::field {
 

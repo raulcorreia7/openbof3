@@ -235,7 +235,7 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         RenderCampStatusTab(ctx, bindings, active_member);
         break;
     case menu::CampMenuTab::Formation: {
-        constexpr std::array<StrView, 6> kFormNames{"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"};
+        constexpr auto kFormNames = std::to_array<StrView>({"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"});
         for (usize i = 0u; i < kFormNames.size(); ++i) {
             RenderCampRow(ctx, i, kFormNames[i], static_cast<usize>(formation) == i);
         }
@@ -549,12 +549,15 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
 
     presenter.DrawBackdrop(out, skin, c, kDefaultBackdropLayer);
 
-    const std::array<StrView, 7> tab_titles{
-        menu::CampMenu::TabName(menu::CampMenuTab::Item),      menu::CampMenu::TabName(menu::CampMenuTab::Equip),
-        menu::CampMenu::TabName(menu::CampMenuTab::Magic),     menu::CampMenu::TabName(menu::CampMenuTab::Status),
-        menu::CampMenu::TabName(menu::CampMenuTab::Formation), menu::CampMenu::TabName(menu::CampMenuTab::Skill),
+    const auto tab_titles = std::to_array<StrView>({
+        menu::CampMenu::TabName(menu::CampMenuTab::Item),
+        menu::CampMenu::TabName(menu::CampMenuTab::Equip),
+        menu::CampMenu::TabName(menu::CampMenuTab::Magic),
+        menu::CampMenu::TabName(menu::CampMenuTab::Status),
+        menu::CampMenu::TabName(menu::CampMenuTab::Formation),
+        menu::CampMenu::TabName(menu::CampMenuTab::Skill),
         menu::CampMenu::TabName(menu::CampMenuTab::Config),
-    };
+    });
     const ChromeRect tabs_rect{kRetailMenuHeaderX, kRetailMenuHeaderY, kRetailMenuHeaderW, kRetailMenuHeaderH};
     presenter.DrawTabs(out, skin, c, tabs_rect, tab_titles, static_cast<usize>(camp_menu.ActiveTab()),
                        kDefaultTabsLayer, viewport_w, viewport_h);

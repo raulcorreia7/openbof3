@@ -27,7 +27,7 @@ ROOT = BOF3_DIR.parent.parent
 JSON_PATH = ROOT / "docs" / "rewrite_leaves.json"
 
 sys.path.insert(0, str(TOOLS_DIR))
-from source_index.ports import PORTS  # noqa: E402
+from source_index.ports import PORTS
 
 SOURCE_ANCHOR_RE = re.compile(r"Source:\s*(.+)$")
 AREA_NUM_RE = re.compile(r"area(\d{3})", re.IGNORECASE)

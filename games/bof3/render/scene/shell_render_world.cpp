@@ -1,6 +1,6 @@
 #include <bof3/assets/schema/map_geometry.hpp>
 
-#include "scene_host.hpp"
+#include "scene_host_internal.hpp"
 
 #include <algorithm>
 #include <array>

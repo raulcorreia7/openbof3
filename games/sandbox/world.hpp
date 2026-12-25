@@ -50,13 +50,13 @@ struct EntityState {
     core::u32 points{0u};
 };
 
-struct SnapshotEntity {
+struct SavedEntity {
     Transform2D transform{};
     Velocity2D velocity{};
     EntityState state{};
 };
 
-struct SnapshotRecord {
+struct SavedRecord {
     core::u32 magic{kSnapshotMagic};
     core::u32 schema_version{kStateSchemaVersion};
     core::u64 checksum{0u};
@@ -73,9 +73,9 @@ struct SnapshotRecord {
     core::u8 drone_count{0u};
     core::u8 orb_count{0u};
     core::u8 reserved{0u};
-    SnapshotEntity player{};
-    std::array<SnapshotEntity, kMaxDrones> drones{};
-    std::array<SnapshotEntity, kMaxOrbs> orbs{};
+    SavedEntity player{};
+    std::array<SavedEntity, kMaxDrones> drones{};
+    std::array<SavedEntity, kMaxOrbs> orbs{};
 };
 
 class SandboxWorld {
@@ -104,7 +104,7 @@ public:
 private:
     void StepFixed(const openbof::GameInput& input) noexcept;
     core::f32 NextUnitFloat() noexcept;
-    entt::entity SpawnEntity(const SnapshotEntity& data);
+    entt::entity SpawnEntity(const SavedEntity& data);
 
     entt::registry m_registry{};
     entt::entity m_player{entt::null};

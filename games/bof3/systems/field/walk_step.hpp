@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/assets/schema/walk_cells.hpp>
 
 #include <limits>
 
@@ -8,8 +9,8 @@ namespace bof3 {
 
 // One walk attempt. The terrain probe can turn the actor before the target is projected.
 struct WalkStep {
-    enum class Facing : u8 { NorthWest, North, NorthEast, East, SouthEast, South, SouthWest, West, None };
-    enum class Terrain : u8 { Wall, Open, Exit, Step, Ladder, Passage, Jump, Climb };
+    using Facing = WalkFacing;
+    using Terrain = WalkTerrain;
     enum class Action : u8 { Walk, Blocked, Ladder, Passage, Exit, Jump, Climb, Interrupted };
     enum class Entry : u8 { None, Immediate, Walking, Ladder, Passage };
     enum class Hit : u8 { Clear, Blocked, Interrupted };

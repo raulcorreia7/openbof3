@@ -1,10 +1,6 @@
 #include <bof3/render/scene/session.hpp>
-#include <engine/core/memory/arena.hpp>
 
-#include "scene_host.hpp"
-
-#include <memory>
-#include <new>
+#include "scene_host_internal.hpp"
 
 namespace bof3 {
 
@@ -12,22 +8,7 @@ struct Session::Impl {
     scene::ShellHost host{};
 };
 
-void Session::ImplDeleter::operator()(Impl* ptr) const noexcept {
-    if (ptr == nullptr) return;
-    std::destroy_at(ptr);
-    ::core::HeapFree(ptr);
-}
-
-Session::Session() {
-    void* raw = ::core::HeapAlloc(sizeof(Impl), alignof(Impl));
-    if (raw == nullptr) throw std::bad_alloc{};
-    try {
-        m_impl.reset(std::construct_at(static_cast<Impl*>(raw)));
-    } catch (...) {
-        ::core::HeapFree(raw);
-        throw;
-    }
-}
+Session::Session() : m_impl(::core::memory::MakeHeapBox<Impl>()) {}
 Session::~Session() = default;
 Session::Session(Session&&) noexcept = default;
 Session& Session::operator=(Session&&) noexcept = default;

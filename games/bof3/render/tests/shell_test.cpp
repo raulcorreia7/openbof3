@@ -1,4 +1,4 @@
-#include <bof3/render/scene/scene_host.hpp>
+#include <bof3/render/scene/scene_host_internal.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 
 #include <chrono>

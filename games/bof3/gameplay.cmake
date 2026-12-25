@@ -68,7 +68,9 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/field_contact.hpp
 		systems/field/field_forage.hpp
 		systems/field/field_actor.hpp
+		systems/field/field_actor_rules.hpp
 		systems/field/field_controls.hpp
+		systems/field/field_walk_rules.hpp
 		systems/field/walk_step.hpp
 		systems/field/walk_steering.hpp
 		systems/field/walk_dispatch.hpp

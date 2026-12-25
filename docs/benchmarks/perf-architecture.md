@@ -34,7 +34,7 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
 - **Bounded O(1) LRU + predictive prefetch + off-thread Wuffs PNG decode**:
   - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/core/memory/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
   - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
-  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/importer/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
+  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/assets/import/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
 - **Static area VB caching + VRAM/0x80-CLUT deduplication + coalesced SDL_GPU staging**:
   - `rhi::Device::BeginUploadBatch()` / `EndUploadBatch()` ([rhi.hpp](../../engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
   - `engine/client/render/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication, compiling GLSL to SPIR-V through `shaderc` (`engine::slang`).

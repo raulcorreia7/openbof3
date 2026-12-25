@@ -909,7 +909,7 @@ void ReadMetaAndInventoryJson(const Value& root, SaveGame& game) {
 
 [[nodiscard]] bool LooksLikeJson(ByteSpan bytes) noexcept {
     for (const byte b : bytes) {
-        const unsigned char ch = static_cast<unsigned char>(b);
+        const u8 ch = static_cast<u8>(b);
         if (std::isspace(ch) != 0) continue;
         return ch == '{';
     }

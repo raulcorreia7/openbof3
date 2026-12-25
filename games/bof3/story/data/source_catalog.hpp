@@ -311,7 +311,9 @@ inline constexpr std::array<SourceRef, 92> kSourceCatalog{{
     return out;
 }
 
-namespace story {
+} // namespace bof3
+
+namespace bof3::story {
 using ::bof3::AllSourceRefs;
 using ::bof3::FindSourceByID;
 using ::bof3::FindSourceByModule;
@@ -319,6 +321,4 @@ using ::bof3::FindSourceByOldSymbol;
 using ::bof3::FindSourceByRetailIndex;
 using ::bof3::SearchSourceRefs;
 using ::bof3::SourceRef;
-} // namespace story
-
-} // namespace bof3
+} // namespace bof3::story

@@ -7,6 +7,16 @@
 
 #include <vector>
 
+namespace core {
+class FormatRegistry;
+} // namespace core
+
+namespace bof3::assets {
+
+void RegisterFormats(core::FormatRegistry& registry);
+
+} // namespace bof3::assets
+
 namespace bof3::assets::import {
 
 using ::core::byte;

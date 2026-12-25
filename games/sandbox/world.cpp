@@ -153,7 +153,7 @@ void SandboxWorld::Unload(const openbof::HostServiceTable*, bool) {
     m_orb_count = 0u;
 }
 
-entt::entity SandboxWorld::SpawnEntity(const SnapshotEntity& data) {
+entt::entity SandboxWorld::SpawnEntity(const SavedEntity& data) {
     const entt::entity entity = m_registry.create();
     m_registry.emplace<Transform2D>(entity, data.transform);
     m_registry.emplace<Velocity2D>(entity, data.velocity);
@@ -174,7 +174,7 @@ void SandboxWorld::Reset() {
     m_rng_state = kDefaultRngSeed;
     m_paused = false;
 
-    const SnapshotEntity player_init{
+    const SavedEntity player_init{
         Transform2D{0.5f, 0.5f, kPlayerRadius},
         Velocity2D{0.0f, 0.0f},
         EntityState{EntityRole::Player, 1u, 0u, 0u},
@@ -185,7 +185,7 @@ void SandboxWorld::Reset() {
     for (core::u32 i = 0u; i < m_drone_count; ++i) {
         const core::f32 phase = static_cast<core::f32>(i + 1u) / static_cast<core::f32>(m_drone_count + 1u);
         const core::f32 dir = (i % 2u == 0u) ? 1.0f : -1.0f;
-        const SnapshotEntity drone_init{
+        const SavedEntity drone_init{
             Transform2D{kDroneOriginX + kDroneSpanX * phase, kDroneOriginY + kDroneSpanY * (1.0f - phase),
                         kDroneRadius},
             Velocity2D{kDefaultDroneSpeed * dir, kDefaultDroneSpeed * (kDroneSpeedYScale * -dir)},
@@ -198,7 +198,7 @@ void SandboxWorld::Reset() {
     for (core::u32 i = 0u; i < m_orb_count; ++i) {
         const core::f32 ox = kSpawnMargin + (1.0f - 2.0f * kSpawnMargin) * NextUnitFloat();
         const core::f32 oy = kSpawnMargin + (1.0f - 2.0f * kSpawnMargin) * NextUnitFloat();
-        const SnapshotEntity orb_init{
+        const SavedEntity orb_init{
             Transform2D{ox, oy, kOrbRadius},
             Velocity2D{0.0f, 0.0f},
             EntityState{EntityRole::Orb, 1u, 0u, kOrbBasePoints},

@@ -172,10 +172,15 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("runtime dependency in engine/modding/(data|package|host)" "-i"
 		"${_inc_re}((engine/(sim|rhi|client)|hosts|entt|luau)/|(lua|luacode|luaconf|lualib)[.]h[>\"])"
 		engine/modding/data engine/modding/package engine/modding/host)
+	_rg_check("DAG violation in games/bof3/assets/" "-i;-g;!**/tests/**"
+		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/assets)
 	_rg_check("DAG violation in games/bof3/systems/" "-i;-g;!**/tests/**"
-		"${_inc_re}(games/bof3/(story|render|data|importer|assets/import)|bof3/importer)/" games/bof3/systems)
+		"${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/" games/bof3/systems)
 	_rg_check("DAG violation in games/bof3/story/" "-i;-g;!**/tests/**"
-		"${_inc_re}games/bof3/render/" games/bof3/story)
+		"${_inc_re}(games/)?bof3/render/" games/bof3/story)
+	_rg_check("memcard include outside assets/formats/ or MemoryCardFormat"
+		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*"
+		"${_inc_re}(games/)?bof3/assets/formats/memcard" games/bof3)
 
 	# 5. Zero FFmpeg tokens
 	_rg_check("forbidden FFmpeg token" "-i" "${_ffmpeg_re}" engine hosts sdk games)
@@ -323,13 +328,25 @@ else()
 			math(EXPR violations "${violations} + 1")
 		endif()
 
-		if(path MATCHES "^games/bof3/systems/" AND NOT path MATCHES "/tests/"
-				AND text MATCHES "${_inc_re}(games/bof3/(story|render|data|importer|assets/import)|bof3/importer)/")
+		if(path MATCHES "^games/bof3/assets/" AND NOT path MATCHES "/tests/"
+				AND text MATCHES "${_inc_re}(games/)?bof3/(systems|story|render)/")
 			message(STATUS "layer-hygiene: DAG violation '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if(path MATCHES "^games/bof3/story/" AND NOT path MATCHES "/tests/" AND text MATCHES "${_inc_re}games/bof3/render/")
+		if(path MATCHES "^games/bof3/systems/" AND NOT path MATCHES "/tests/"
+				AND text MATCHES "${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/")
 			message(STATUS "layer-hygiene: DAG violation '${CMAKE_MATCH_0}' in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(path MATCHES "^games/bof3/story/" AND NOT path MATCHES "/tests/" AND text MATCHES "${_inc_re}(games/)?bof3/render/")
+			message(STATUS "layer-hygiene: DAG violation '${CMAKE_MATCH_0}' in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(path MATCHES "^games/bof3/" AND NOT path MATCHES "/tests/"
+				AND NOT path MATCHES "^games/bof3/assets/formats/"
+				AND NOT path MATCHES "^games/bof3/systems/save/memory_card"
+				AND text MATCHES "${_inc_re}(games/)?bof3/assets/formats/memcard")
+			message(STATUS "layer-hygiene: memcard include '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 

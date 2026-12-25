@@ -13,7 +13,7 @@ constexpr usize kRgbaBytes = 4u;
 [[nodiscard]] core::Str ToLowerAscii(StrView s) {
     core::Str out(s);
     for (char& ch : out) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
     }
     return out;
 }
@@ -21,7 +21,7 @@ constexpr usize kRgbaBytes = 4u;
 [[nodiscard]] core::Str ToUpperAscii(StrView s) {
     core::Str out(s);
     for (char& ch : out) {
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        ch = static_cast<char>(std::toupper(static_cast<u8>(ch)));
     }
     return out;
 }

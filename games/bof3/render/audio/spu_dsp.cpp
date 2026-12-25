@@ -121,8 +121,8 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
 #if defined(BOF3_MEDIA_SSE2)
     constexpr usize kVecHalf = 8u;
     constexpr usize kVecTail = 16u;
-    constexpr int kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
-    constexpr int kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    constexpr i32 kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr i32 kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
     const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples));
     const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples + kVecHalf));
     const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));

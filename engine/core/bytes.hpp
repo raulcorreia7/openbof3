@@ -104,9 +104,9 @@ template <std::unsigned_integral T, byte_like B, core::usize E>
 }
 
 template <std::unsigned_integral T, byte_like B> void AppendLe(std::vector<B>& out, T value) {
-    std::array<B, sizeof(T)> bytes{};
-    StoreLe(bytes.data(), value);
-    out.insert(out.end(), bytes.begin(), bytes.end());
+    const core::usize offset = out.size();
+    out.resize(offset + sizeof(T));
+    StoreLe(out.data() + offset, value);
 }
 
 // Sequential bounded reader. A failed read leaves the position unchanged.

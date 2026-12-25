@@ -3,6 +3,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/platform/source_mount.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -153,7 +154,7 @@ std::vector<byte> RawDeflate(ByteSpan raw) {
     if (deflateInit2(&stream, kDeflateLevel, Z_DEFLATED, -MAX_WBITS, kDeflateMemLevel, Z_DEFAULT_STRATEGY) != Z_OK) {
         throw std::runtime_error("zlib deflateInit2 failed");
     }
-    std::unique_ptr<z_stream, decltype(&deflateEnd)> zs_owner{&stream, &deflateEnd};
+    const auto zs_guard = core::raii::MakeScopeExit([&stream]() noexcept { deflateEnd(&stream); });
 
     const uLong bound = deflateBound(&stream, static_cast<uLong>(raw.size()));
     std::vector<byte> out(static_cast<usize>(bound));

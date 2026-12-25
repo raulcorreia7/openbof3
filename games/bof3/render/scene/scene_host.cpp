@@ -1,6 +1,6 @@
-#include "scene_host.hpp"
-
 #include <bof3/systems/core/precision.hpp>
+
+#include "scene_host_internal.hpp"
 
 #include <algorithm>
 #include <array>

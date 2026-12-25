@@ -6,10 +6,10 @@
 
 namespace bof3::audio {
 
-using core::u16;
-using core::u32;
-using core::u8;
-using core::usize;
+using ::core::u16;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
 
 inline constexpr usize kReverbRegisterCount = 32u;
 inline constexpr usize kReverbPresetCount = 10u;

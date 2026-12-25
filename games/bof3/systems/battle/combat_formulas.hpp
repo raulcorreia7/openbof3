@@ -1,6 +1,5 @@
 #pragma once
 
-#include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_damage.hpp>
 #include <bof3/systems/battle/battle_flow.hpp>
 #include <bof3/systems/battle/battle_rewards.hpp>
@@ -15,11 +14,8 @@
 #include <bof3/systems/party/progression_rules.hpp>
 #include <bof3/systems/party/vitals.hpp>
 
-#include <algorithm>
-#include <array>
 #include <numeric>
 #include <optional>
-#include <span>
 
 namespace bof3 {
 

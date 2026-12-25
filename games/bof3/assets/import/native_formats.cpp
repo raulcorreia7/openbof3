@@ -1,15 +1,12 @@
 // [bof3:native-formats] Source: Native C++23 JSON/TOML/PNG/WAV importers and exporters.
 #include <bof3/assets/import/native_formats.hpp>
 #include <engine/core/bytes.hpp>
-#include <engine/core/format_adapters.hpp>
-#include <engine/core/io/json.hpp>
-#include <engine/core/io/toml.hpp>
+#include <engine/core/format/format.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <format>
-#include <zlib.h>
 
 namespace bof3::assets::import {
 namespace {
@@ -17,21 +14,10 @@ namespace {
 using core::AppendLe;
 using core::LoadLe;
 
-void AppendBe32(std::vector<byte>& out, u32 v) {
-    out.push_back(byte{static_cast<u8>((v >> 24u) & 0xFFu)});
-    out.push_back(byte{static_cast<u8>((v >> 16u) & 0xFFu)});
-    out.push_back(byte{static_cast<u8>((v >> 8u) & 0xFFu)});
-    out.push_back(byte{static_cast<u8>(v & 0xFFu)});
-}
-
 constexpr usize kWavHeaderBytes = 44u;
 constexpr u16 kWavAudioFormatPcm = 1u;
 constexpr u16 kWavBitsPerSample = 16u;
 constexpr u32 kWavFmtChunkBytes = 16u;
-constexpr usize kPngHeaderChunkLen = 13u;
-constexpr u8 kPngBitDepth8 = 8u;
-constexpr u8 kPngColorRgba = 6u;
-constexpr usize kPngRgbaStride = 4u;
 
 constexpr std::array<u8, 8> kPngSignature = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
 
@@ -41,27 +27,6 @@ constexpr std::array<u8, 8> kPngSignature = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 
 
 void AppendTag(std::vector<byte>& out, const char tag[4]) {
     for (usize i = 0u; i < 4u; ++i) out.push_back(byte{static_cast<u8>(tag[i])});
-}
-
-void AppendPngChunk(std::vector<byte>& out, const char type[4], ByteSpan payload) {
-    AppendBe32(out, static_cast<u32>(payload.size()));
-    const usize crc_start = out.size();
-    AppendTag(out, type);
-    out.insert(out.end(), payload.begin(), payload.end());
-    const auto crc = static_cast<u32>(::crc32(0uL, reinterpret_cast<const Bytef*>(out.data() + crc_start),
-                                              static_cast<uInt>(out.size() - crc_start)));
-    AppendBe32(out, crc);
-}
-
-[[nodiscard]] Expected<std::vector<byte>, NativeFormatError> CompressZlib(ByteSpan raw) {
-    uLongf dst_len = ::compressBound(static_cast<uLong>(raw.size()));
-    std::vector<byte> compressed(static_cast<usize>(dst_len));
-    const int rc =
-        ::compress2(reinterpret_cast<Bytef*>(compressed.data()), &dst_len, reinterpret_cast<const Bytef*>(raw.data()),
-                    static_cast<uLong>(raw.size()), Z_DEFAULT_COMPRESSION);
-    if (rc != Z_OK) return std::unexpected(NativeFormatError::InvalidInput);
-    compressed.resize(static_cast<usize>(dst_len));
-    return compressed;
 }
 
 void FlattenTomlTable(const core::toml::Table& table, StrView prefix, std::vector<ContentEntry>& out) {
@@ -197,41 +162,9 @@ Expected<WavPcm16, NativeFormatError> ImportWAV(ByteSpan wav_bytes) {
 }
 
 Expected<std::vector<byte>, NativeFormatError> ExportPNG(const PngImageRgba8& image) {
-    const u64 expected_bytes = static_cast<u64>(image.width) * static_cast<u64>(image.height) * kPngRgbaStride;
-    if (image.width == 0u || image.height == 0u || static_cast<u64>(image.rgba8.size()) != expected_bytes) {
-        return std::unexpected(NativeFormatError::InvalidInput);
-    }
-
-    std::vector<byte> ihdr;
-    ihdr.reserve(kPngHeaderChunkLen);
-    AppendBe32(ihdr, image.width);
-    AppendBe32(ihdr, image.height);
-    ihdr.push_back(byte{kPngBitDepth8});
-    ihdr.push_back(byte{kPngColorRgba});
-    ihdr.push_back(byte{0u}); // deflate
-    ihdr.push_back(byte{0u}); // standard filter
-    ihdr.push_back(byte{0u}); // non-interlaced
-
-    const usize row_bytes = static_cast<usize>(image.width) * kPngRgbaStride;
-    std::vector<byte> scanlines;
-    scanlines.reserve(static_cast<usize>(image.height) * (row_bytes + 1u));
-    for (u32 y = 0u; y < image.height; ++y) {
-        scanlines.push_back(byte{0u}); // filter type 0 (None)
-        const usize src_off = static_cast<usize>(y) * row_bytes;
-        scanlines.insert(scanlines.end(), image.rgba8.begin() + static_cast<std::ptrdiff_t>(src_off),
-                         image.rgba8.begin() + static_cast<std::ptrdiff_t>(src_off + row_bytes));
-    }
-
-    const auto idat = CompressZlib(ByteSpan{scanlines});
-    if (!idat) return std::unexpected(idat.error());
-
-    std::vector<byte> out;
-    out.reserve(kPngSignature.size() + idat->size() + 64u);
-    for (const u8 b : kPngSignature) out.push_back(byte{b});
-    AppendPngChunk(out, "IHDR", ByteSpan{ihdr});
-    AppendPngChunk(out, "IDAT", ByteSpan{*idat});
-    AppendPngChunk(out, "IEND", ByteSpan{});
-    return out;
+    auto encoded = core::format::EncodePNG(image.width, image.height, ByteSpan{image.rgba8});
+    if (!encoded) return std::unexpected(NativeFormatError::InvalidInput);
+    return std::move(*encoded);
 }
 
 Expected<PngImageRgba8, NativeFormatError> ImportPNG(ByteSpan png_bytes) {
@@ -300,3 +233,24 @@ Str ExportConfigTOML(const ConfigTable& cfg) {
 }
 
 } // namespace bof3::assets::import
+
+namespace bof3::assets {
+
+void RegisterFormats(core::FormatRegistry& registry) {
+    using core::literals::operator""_id;
+    core::format::RegisterStandard(registry);
+    registry.RegisterAdapter("bof3.wav"_id,
+                             [](core::ByteSpan raw) -> core::Expected<core::AssetPayload, core::AssetError> {
+                                 auto wav = import::ImportWAV(raw);
+                                 if (!wav) return std::unexpected(core::AssetError::DecodeFailed);
+                                 core::AssetPayload payload;
+                                 payload.format = "bof3.wav"_id;
+                                 payload.bytes.resize(wav->samples.size() * sizeof(core::i16));
+                                 if (!payload.bytes.empty()) {
+                                     std::memcpy(payload.bytes.data(), wav->samples.data(), payload.bytes.size());
+                                 }
+                                 return payload;
+                             });
+}
+
+} // namespace bof3::assets

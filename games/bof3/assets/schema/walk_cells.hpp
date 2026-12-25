@@ -1,11 +1,13 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/field/walk_step.hpp>
 
 #include <span>
 
 namespace bof3 {
+
+enum class WalkFacing : u8 { NorthWest, North, NorthEast, East, SouthEast, South, SouthWest, West, None };
+enum class WalkTerrain : u8 { Wall, Open, Exit, Step, Ladder, Passage, Jump, Climb };
 
 // Samples have already passed the individual height and facing tests.
 // A footprint combines the results without probing the terrain again.
@@ -29,7 +31,7 @@ struct WalkCells {
         Surface surface{};
         u32 variant{};
         Cell approach{};
-        WalkStep::Facing facing{};
+        WalkFacing facing{};
         bool follower{}, world_map{}, gate_open{};
     };
     struct Plan {
@@ -42,8 +44,8 @@ struct WalkCells {
 
     // Six ladder selectors specify an exact heading. The shared approach
     // accepts both positive axes.
-    [[nodiscard]] static constexpr bool AcceptsLadder(u32 selector, WalkStep::Facing facing) noexcept {
-        using Facing = WalkStep::Facing;
+    [[nodiscard]] static constexpr bool AcceptsLadder(u32 selector, WalkFacing facing) noexcept {
+        using Facing = WalkFacing;
         if (selector <= static_cast<u32>(Facing::South)) return selector == static_cast<u32>(facing);
         return selector == kSharedLadderSelector && (facing == Facing::East || facing == Facing::South);
     }
@@ -148,8 +150,8 @@ struct WalkCells {
     }
 
     decltype(&Classify) evaluate{Classify};
-    WalkStep::Terrain (*action)(u32) noexcept = [](u32 variant) noexcept {
-        using Terrain = WalkStep::Terrain;
+    WalkTerrain (*action)(u32) noexcept = [](u32 variant) noexcept {
+        using Terrain = WalkTerrain;
         if (variant == Door || variant == Return) return Terrain::Exit;
         return variant == Passage ? Terrain::Passage : Terrain::Ladder;
     };

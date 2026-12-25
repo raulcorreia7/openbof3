@@ -438,7 +438,8 @@ CasinoSlotsOutcome FairyVillageController::SpinSlots(u32 room_index, u32 bet_coi
     if (bet_coins == 0u || m_casino_coins < bet_coins) return {};
     m_casino_coins -= bet_coins;
 
-    const std::array<u8, 3> reels{
+    constexpr usize kSlotReelCount = 3u;
+    const std::array<u8, kSlotReelCount> reels{
         static_cast<u8>(m_rng.Range(0u, kSlotSymbolCount - 1u)),
         static_cast<u8>(m_rng.Range(0u, kSlotSymbolCount - 1u)),
         static_cast<u8>(m_rng.Range(0u, kSlotSymbolCount - 1u)),

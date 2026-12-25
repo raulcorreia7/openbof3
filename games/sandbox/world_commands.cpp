@@ -31,24 +31,24 @@ core::u64 HashBytes(const void* data, core::usize size, core::u64 seed = kFnvOff
     return h;
 }
 
-core::u64 ComputeSnapshotChecksum(const SnapshotRecord& record) noexcept {
+core::u64 ComputeSnapshotChecksum(const SavedRecord& record) noexcept {
     const auto* base = reinterpret_cast<const core::u8*>(&record);
-    const core::usize payload_offset = offsetof(SnapshotRecord, tick);
-    return HashBytes(base + payload_offset, sizeof(SnapshotRecord) - payload_offset);
+    const core::usize payload_offset = offsetof(SavedRecord, tick);
+    return HashBytes(base + payload_offset, sizeof(SavedRecord) - payload_offset);
 }
 
 bool IsFiniteInRange(core::f32 value, core::f32 lo, core::f32 hi) noexcept {
     return std::isfinite(value) && value >= lo && value <= hi;
 }
 
-bool ValidateEntity(const SnapshotEntity& entity) noexcept {
+bool ValidateEntity(const SavedEntity& entity) noexcept {
     return IsFiniteInRange(entity.transform.x, 0.0f, 1.0f) && IsFiniteInRange(entity.transform.y, 0.0f, 1.0f) &&
            IsFiniteInRange(entity.transform.radius, kMinEntityRadius, kMaxEntityRadius) &&
            IsFiniteInRange(entity.velocity.vx, -kMaxEntitySpeed, kMaxEntitySpeed) &&
            IsFiniteInRange(entity.velocity.vy, -kMaxEntitySpeed, kMaxEntitySpeed);
 }
 
-bool ValidateSnapshotRecord(const SnapshotRecord& record) noexcept {
+bool ValidateSavedRecord(const SavedRecord& record) noexcept {
     if (record.magic != kSnapshotMagic || record.schema_version != kStateSchemaVersion ||
         record.checksum != ComputeSnapshotChecksum(record)) {
         return false;
@@ -146,7 +146,7 @@ std::string_view RoleName(EntityRole role) noexcept {
 bool SandboxWorld::Serialize(const openbof::StateWriter* writer) const {
     if (writer == nullptr || writer->write == nullptr || !m_registry.valid(m_player)) return false;
 
-    SnapshotRecord record{};
+    SavedRecord record{};
     record.magic = kSnapshotMagic;
     record.schema_version = kStateSchemaVersion;
     record.tick = m_tick;
@@ -162,14 +162,14 @@ bool SandboxWorld::Serialize(const openbof::StateWriter* writer) const {
     record.drone_count = static_cast<core::u8>(m_drone_count);
     record.orb_count = static_cast<core::u8>(m_orb_count);
 
-    record.player = SnapshotEntity{
+    record.player = SavedEntity{
         m_registry.get<Transform2D>(m_player),
         m_registry.get<Velocity2D>(m_player),
         m_registry.get<EntityState>(m_player),
     };
     for (core::u32 i = 0u; i < m_drone_count; ++i) {
         const entt::entity e = m_drones[i];
-        record.drones[i] = SnapshotEntity{
+        record.drones[i] = SavedEntity{
             m_registry.get<Transform2D>(e),
             m_registry.get<Velocity2D>(e),
             m_registry.get<EntityState>(e),
@@ -177,7 +177,7 @@ bool SandboxWorld::Serialize(const openbof::StateWriter* writer) const {
     }
     for (core::u32 i = 0u; i < m_orb_count; ++i) {
         const entt::entity e = m_orbs[i];
-        record.orbs[i] = SnapshotEntity{
+        record.orbs[i] = SavedEntity{
             m_registry.get<Transform2D>(e),
             m_registry.get<Velocity2D>(e),
             m_registry.get<EntityState>(e),
@@ -189,13 +189,13 @@ bool SandboxWorld::Serialize(const openbof::StateWriter* writer) const {
 
 bool SandboxWorld::Deserialize(const openbof::StateView* state) {
     if (state == nullptr || state->data == nullptr || state->schema_version != kStateSchemaVersion ||
-        state->size != sizeof(SnapshotRecord)) {
+        state->size != sizeof(SavedRecord)) {
         return false;
     }
 
-    SnapshotRecord record{};
+    SavedRecord record{};
     std::memcpy(&record, state->data, sizeof(record));
-    if (!ValidateSnapshotRecord(record)) return false;
+    if (!ValidateSavedRecord(record)) return false;
 
     m_registry.clear();
     m_drones.fill(entt::null);

@@ -112,7 +112,7 @@ find_package(OpenBOFGameplay CONFIG REQUIRED)
 target_link_libraries(my_game PRIVATE OpenBOF::Gameplay)
 ```
 
-Use [CharacterStats](../../games/bof3/rules/character_stats.hpp) for 64-bit growth and optional caps. For large encounters, set `turns.sort_ranks = bof3::TurnOrder::initiative_order` on a `bof3::TurnOrder` instance. This sorts by descending score and then ascending slot in O(n log n) comparisons. The default preserves the campaign's swap order for ties. Rebuild consumers when changing C++ headers or toolchain ABI.
+Use [CharacterStats](../../games/bof3/systems/party/character_stats.hpp) for 64-bit growth and optional caps. For large encounters, set `turns.sort_ranks = bof3::TurnOrder::initiative_order` on a `bof3::TurnOrder` instance. This sorts by descending score and then ascending slot in O(n log n) comparisons. The default preserves the campaign's swap order for ties. Rebuild consumers when changing C++ headers or toolchain ABI.
 
 ## Portable consumers
 

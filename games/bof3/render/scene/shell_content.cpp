@@ -1,7 +1,7 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/ui_art.hpp>
 
-#include "scene_host.hpp"
+#include "scene_host_internal.hpp"
 
 #include <utility>
 

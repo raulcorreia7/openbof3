@@ -83,7 +83,7 @@ Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../ga
 
 ## Recolour the title palette
 
-With `BOF3_DISC` set, generate the [sample pack](../../games/bof3/tools/title_palette.py) from your own USA disc. Choose a new output directory. The tool checks the original archive digest and leaves the extracted files alone.
+With `BOF3_DISC` set, generate the [sample pack](../../games/bof3/render/ui/title_overlay.cpp) from your own USA disc. Choose a new output directory. The tool checks the original archive digest and leaves the extracted files alone.
 
 ```sh
 make extract
@@ -162,35 +162,35 @@ For a CHD, put [MAME’s `chdman`](https://docs.mamedev.org/tools/chdman.html#ex
 
 Use `make extract` with the original disc selected to obtain a verified tree. The [extractor](../../games/bof3/tools/disc_source.py) reads the same pinned manifest as the campaign, verifies the source and all extracted files, and publishes a complete directory under `build/disc/usa`. A rerun verifies the existing directory and stops on a mismatch. The Downloads copy, converted PC assets and player saves stay untouched. An ISO containing only 2,048-byte sectors cannot preserve the original XA audio and movie streams.
 
-The [shared locator](../../games/bof3/importer/disc_location.cpp) checks sector layout and resolves CUE track names. The campaign keeps its original catalog and timing checks. The [native reader](../../games/bof3/importer/disc_source.cpp) serves positional reads through the VFS and keeps an image open across path replacements. It restores the missing sector numbers from the [executable file table](../../games/bof3/importer/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
+The [shared locator](../../games/bof3/assets/import/disc_location.cpp) checks sector layout and resolves CUE track names. The campaign keeps its original catalog and timing checks. The [native reader](../../games/bof3/assets/import/disc_source.cpp) serves positional reads through the VFS and keeps an image open across path replacements. It restores the missing sector numbers from the [executable file table](../../games/bof3/assets/import/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
 
 Strict paired playback accepts the CUE or a folder with one CUE. It verifies both track hashes and runs the unmodified image explicitly. The standalone simulation host accepts packs. An external core handles its own disc formats.
 
 ## Runtime boundaries
 
-The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
+The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/shell/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/shell/scene_host.cpp). Use distinct save profiles when running two worlds. The [shell test suite](../../games/bof3/shell/tests/shell_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_triggers_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/scene_host.cpp). Use distinct save profiles when running two worlds. The [shell test suite](../../games/bof3/render/tests/shell_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_triggers_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/importer/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
 
 ```sh
 build/linux-dev-gpu/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.pk4
 python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/shell/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/schema/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev-gpu/bin/openbof --pack build/bof3_campaign.pk4
 build/linux-dev-gpu/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev-gpu/lib/game.so --ticks 60
 ```
 
-Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/ui/screens).
+Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/render/ui).
 
 ### HDR and companion brightmap status
 

@@ -4,11 +4,11 @@
 // All scene variants, render scratch buffers, SPUSynth, AreaCache, and EnTT registry live inside
 // Session::Impl in TU-private .cpp files (constructed once at load; 0 steady-state allocs).
 
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <openbof/contract.hpp>
 
-#include <memory>
 #include <vector>
 
 namespace bof3 {
@@ -43,10 +43,7 @@ public:
 
 private:
     struct Impl;
-    struct ImplDeleter {
-        void operator()(Impl* ptr) const noexcept;
-    };
-    std::unique_ptr<Impl, ImplDeleter> m_impl;
+    ::core::memory::HeapBox<Impl> m_impl;
 };
 
 } // namespace bof3

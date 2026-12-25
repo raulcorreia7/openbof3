@@ -1,4 +1,5 @@
 #include <bof3/assets/import/native_formats.hpp>
+#include <engine/core/format/format.hpp>
 
 #include <doctest/doctest.h>
 
@@ -83,4 +84,20 @@ reverb = "hall"
     REQUIRE(reimported.has_value());
     CHECK(reimported->Find("language") == Opt<StrView>{"en"});
     CHECK(reimported->Find("profile") == Opt<StrView>{"default"});
+}
+
+TEST_CASE("bof3::assets::RegisterFormats registers standard engine and BOF3 WAV codecs") {
+    using core::literals::operator""_id;
+    core::format::Registry registry;
+    bof3::assets::RegisterFormats(registry);
+    CHECK(registry.HasAdapter(core::kFormatImage));
+    CHECK(registry.HasAdapter("bof3.wav"_id));
+
+    WavPcm16 src{.sample_rate = 22050u, .channels = 1u, .samples = {100, -200, 300, -400}};
+    const auto encoded = ExportWAV(src);
+    REQUIRE(encoded.has_value());
+    const auto decoded = registry.Decode("bof3.wav"_id, ByteSpan{*encoded});
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->format == "bof3.wav"_id);
+    CHECK(decoded->bytes.size() == src.samples.size() * sizeof(i16));
 }

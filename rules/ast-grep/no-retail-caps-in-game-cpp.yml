@@ -7,6 +7,7 @@ files:
   - "games/bof3/{systems,story,render}/**/*.{hpp,cpp}"
 ignores:
   - "games/bof3/assets/{formats,import}/**"
+  - "games/bof3/render/audio/spu_dsp.cpp"
   - "games/bof3/retail/**"
   - "games/bof3/importer/**"
   - "games/bof3/**/tests/**"

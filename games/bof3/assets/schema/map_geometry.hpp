@@ -105,7 +105,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
 
 [[nodiscard]] constexpr bool CellCodeLadderAcceptsFacing(u8 code, u8 facing) noexcept {
     if ((code & kCellCodeTypeMask) != kCellCodeLadder) return false;
-    return WalkCells::AcceptsLadder(code & kCellCodeVariantMask, static_cast<WalkStep::Facing>(facing));
+    return WalkCells::AcceptsLadder(code & kCellCodeVariantMask, static_cast<WalkFacing>(facing));
 }
 
 [[nodiscard]] constexpr CellFlags DecodeCellCodeFlags(u8 code) noexcept {

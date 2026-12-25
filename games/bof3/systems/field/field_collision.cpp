@@ -1,5 +1,7 @@
+#include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/field/field_controller.hpp>
 #include <engine/sim/physics.hpp>
+#include <engine/sim/world.hpp>
 
 #include <algorithm>
 #include <array>
