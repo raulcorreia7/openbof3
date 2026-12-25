@@ -150,7 +150,9 @@ Client::SessionState::~SessionState() = default;
 
 Client::Client(const Options& opts) : m_sim(opts, m_core) {}
 
-Client::~Client() = default;
+Client::~Client() {
+    m_present.media.Shutdown();
+}
 
 void Client::OpenPcmCapture(const Str& pcm_out, bool has_stream) {
     if (pcm_out.empty()) return;
@@ -417,6 +419,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    m_present.media.Shutdown();
     ReclaimOverlays();
     m_services.nextgen.SetRumbleCallback({});
     if (m_core.vfs_dev_overlay.Active()) (void)m_core.vfs_dev_overlay.Detach(m_core.dev_vfs);

@@ -49,6 +49,7 @@ public:
     [[nodiscard]] bool PlayingMovie() const;
     [[nodiscard]] bool ShouldSkip(const sim::InputSnapshot& input) const;
     void SkipMovie();
+    void Shutdown() noexcept;
 
 private:
     void SyncFrameAudioAssets(sim::RenderFrameOutput& frame);

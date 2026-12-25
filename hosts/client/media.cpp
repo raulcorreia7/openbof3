@@ -434,4 +434,12 @@ void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
     }
 }
 
+void Media::Shutdown() noexcept {
+    if (m_audio) {
+        (void)m_audio->DetachSynthNode();
+        m_audio.reset();
+    }
+    m_attached_synth_name.clear();
+}
+
 } // namespace client
