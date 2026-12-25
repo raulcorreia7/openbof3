@@ -49,6 +49,7 @@ struct PendingUpload {
     u32 width = 0;
     u32 height = 0;
     bool cycle_dst = false;
+    u32 pixels_per_row = 0;
 };
 
 struct PipelineRecord {
@@ -155,6 +156,8 @@ struct Device::Impl {
     // Persistent reusable staging buffer + coalesced batch upload queue (direct mapped, single CPU copy).
     static constexpr u32 kMinStagingBytes = 256u * 1024u;
     static constexpr u32 kMaxRetainedStagingBytes = 16u * 1024u * 1024u;
+    static constexpr u64 kTransferBufferOffsetAlign = 512u;
+    static constexpr u64 kTextureRowPitchAlign = 256u;
 
     SDL_GPUTransferBuffer* staging_buf = nullptr;
     u32 staging_cap = 0;
@@ -170,7 +173,10 @@ struct Device::Impl {
 
     bool EnsureStagingCapacity(u32 needed);
     bool EnsureReadbackCapacity(u32 needed);
+    bool ReserveStagingRange(u64 byte_len, u32& out_offset);
     bool AppendStagingBytes(ByteSpan data, u32& out_offset);
+    bool AppendStagingTexture(ByteSpan bytes, u32 width, u32 height, u32 bytes_per_pixel, u32& out_offset,
+                              u32& out_pixels_per_row);
     void InvalidatePendingUploadContent() noexcept;
     void DiscardPendingUploads() noexcept;
     void EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const detail::PendingUpload& op);

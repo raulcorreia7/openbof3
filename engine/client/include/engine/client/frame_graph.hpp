@@ -1,13 +1,19 @@
 #pragma once
 
 // Declarative FrameGraph DAG (lifetime aliasing, barrier derivation, dead-pass culling)
-// and baseline HD-2D render pipeline (3D terrain + depth-sorted billboards + AgX HDR tone-mapping).
+// backed by FrameArena/VirtualArena + core::FnView for zero per-frame heap allocations,
+// and baseline HD-2D render pipeline (3D terrain + depth-sorted billboards + HDR tone-mapping).
 
+#include <engine/base/arena.hpp>
+#include <engine/base/fn_view.hpp>
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/rhi/rhi.hpp>
 
-#include <functional>
+#include <concepts>
+#include <initializer_list>
+#include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -15,6 +21,7 @@ namespace client {
 
 using namespace core;
 using core::Str;
+using core::StrView;
 
 struct FGResourceHandle {
     u32 index = ~0u;
@@ -29,15 +36,21 @@ enum class FGAccess : u8 {
     ReadWrite,
 };
 
+struct FGResourceAccess {
+    FGResourceHandle resource{};
+    FGAccess access = FGAccess::Read;
+};
+using FGExecuteFn = core::FnView<void(rhi::Device&, rhi::CommandListHandle)>;
+
 struct FGPassDesc {
-    Str name;
-    std::vector<std::pair<FGResourceHandle, FGAccess>> accesses;
+    StrView name;
+    Span<const FGResourceAccess> accesses{};
     bool side_effect = false;
-    std::function<void(rhi::Device&, rhi::CommandListHandle)> execute;
+    FGExecuteFn execute{};
 };
 
 struct FGCompileResult {
-    std::vector<u32> execution_order;
+    Span<const u32> execution_order{};
     u32 culled_passes = 0;
     u32 derived_barriers = 0;
     u32 aliased_resources = 0;
@@ -51,10 +64,33 @@ struct FGCompileResult {
 
 class FrameGraph {
 public:
-    FrameGraph() = default;
+    static constexpr usize kDefaultOwnedArenaReserve = usize{4} * kBytesPerMiB;
+    static constexpr usize kDefaultOwnedArenaCommit = usize{64} * kBytesPerKiB;
+
+    explicit FrameGraph(core::VirtualArena* arena = nullptr) noexcept
+        : m_bound_arena(arena),
+          m_owned_arena(core::VirtualArenaConfig{kDefaultOwnedArenaReserve, kDefaultOwnedArenaCommit}) {}
+
+    void BindArena(core::VirtualArena* arena) noexcept { m_bound_arena = arena; }
+    void BindFrameArena(core::FrameArena& arena) noexcept { m_bound_arena = &arena.Current(); }
+    [[nodiscard]] core::VirtualArena& ActiveArena() noexcept {
+        return m_bound_arena != nullptr ? *m_bound_arena : m_owned_arena;
+    }
+
+    template <class F>
+        requires(std::is_trivially_destructible_v<std::decay_t<F>> &&
+                 std::invocable<std::decay_t<F>&, rhi::Device&, rhi::CommandListHandle>)
+    [[nodiscard]] FGExecuteFn AllocCallback(F&& fn) noexcept {
+        using FnT = std::decay_t<F>;
+        FnT* slot = ActiveArena().AllocNoZero<FnT>(1u);
+        if (slot == nullptr) return {};
+        std::construct_at(slot, std::forward<F>(fn));
+        return FGExecuteFn{*slot};
+    }
 
     [[nodiscard]] FGResourceHandle CreateTexture(const rhi::TextureDesc& desc);
-    void AddPass(FGPassDesc pass);
+    void AddPass(const FGPassDesc& pass);
+    void AddPass(StrView name, std::initializer_list<FGResourceAccess> accesses, bool side_effect, FGExecuteFn execute);
 
     [[nodiscard]] FGCompileResult Compile();
     [[nodiscard]] rhi::FrameStats Execute(rhi::Device& device);
@@ -78,8 +114,11 @@ private:
         rhi::ResourceState after = rhi::ResourceState::Common;
     };
 
+    core::VirtualArena* m_bound_arena = nullptr;
+    core::VirtualArena m_owned_arena;
     std::vector<ResourceNode> m_resources;
     std::vector<FGPassDesc> m_passes;
+    std::vector<u32> m_execution_order;
     FGCompileResult m_compiled{};
     std::vector<PassBarrier> m_barriers;
     std::vector<rhi::TextureHandle> m_physical_textures;
@@ -115,9 +154,12 @@ struct Hd2dSceneSubmission {
 };
 
 enum class TonemapOperator : u8 {
-    AgX = 0,
-    ACES,
-    None,
+    Bypass = 0,
+    KhronosPbrNeutral = 1,
+    AgX = 2,
+    Aces20 = 3,
+    None = Bypass,
+    ACES = Aces20,
 };
 
 struct TonemapParams {
@@ -128,17 +170,33 @@ struct TonemapParams {
     bool hdr_output = false;
 };
 
+struct SwapchainHdrNegotiation {
+    rhi::SwapchainComposition composition = rhi::SwapchainComposition::SDR;
+    rhi::TextureFormat format = rhi::TextureFormat::RGBA8Unorm;
+    bool hdr_extended_linear = false;
+};
+
+// Khronos PBR Neutral tone-mapping curve (hue-preserving highlight compression in [0, 1]).
+[[nodiscard]] Vec3 KhronosPbrNeutralTonemap(Vec3 hdr_rgb) noexcept;
+
 // AgX HDR tone-mapping curve (smooth desaturation & highlight roll-off in [0, 1]).
 [[nodiscard]] Vec3 AgxTonemap(Vec3 hdr_rgb) noexcept;
 
-// Fitted ACES filmic tone-mapping curve (monotonic, non-finite safe, [0, 1] SDR output).
+// Fitted ACES 2.0 filmic tone-mapping curve (monotonic, non-finite safe, [0, 1] SDR output).
+[[nodiscard]] Vec3 Aces20Tonemap(Vec3 hdr_rgb) noexcept;
 [[nodiscard]] Vec3 AcesTonemap(Vec3 hdr_rgb) noexcept;
 
 // Applies exposure and the selected tone-mapping operator.
 // Handles non-finite/negative inputs safely and scales HDR extended-linear headroom when hdr_output is true.
 [[nodiscard]] Vec3 ApplyTonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept;
 
-// Builds the baseline HD-2D FrameGraph (3D terrain -> depth-sorted billboards -> AgX HDR -> offscreen capture).
+// Negotiates SDL_GPU HDR extended-linear swapchain composition when supported by the window,
+// falling back cleanly to SDR.
+[[nodiscard]] SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* sdl_window,
+                                                            bool prefer_hdr = true,
+                                                            rhi::PresentMode present = rhi::PresentMode::VSync);
+
+// Builds the baseline HD-2D FrameGraph (3D terrain -> depth-sorted billboards -> HDR tonemap -> offscreen capture).
 void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene);
 
 } // namespace client

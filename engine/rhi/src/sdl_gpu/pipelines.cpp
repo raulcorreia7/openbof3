@@ -81,6 +81,7 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) no
     FnvMixU64(h, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
                      (desc.enable_depth_write ? kDepthWriteBit : 0u) |
                      (static_cast<u64>(desc.depth_format) << kDepthFormatShift));
+    FnvMixU64(h, desc.instance_stride);
     return h;
 }
 
@@ -134,11 +135,22 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
         return PipelineHandle{};
     }
 
-    SDL_GPUVertexBufferDescription vb_desc{};
-    vb_desc.slot = 0u;
-    vb_desc.pitch = desc.vertex_stride;
-    vb_desc.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-    vb_desc.instance_step_rate = 0u;
+    std::array<SDL_GPUVertexBufferDescription, 2> vb_descs{};
+    Uint32 vb_count = 0u;
+    if (desc.vertex_stride > 0u) {
+        vb_descs[vb_count].slot = 0u;
+        vb_descs[vb_count].pitch = desc.vertex_stride;
+        vb_descs[vb_count].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+        vb_descs[vb_count].instance_step_rate = 0u;
+        ++vb_count;
+    }
+    if (desc.instance_stride > 0u) {
+        vb_descs[vb_count].slot = 1u;
+        vb_descs[vb_count].pitch = desc.instance_stride;
+        vb_descs[vb_count].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+        vb_descs[vb_count].instance_step_rate = 0u;
+        ++vb_count;
+    }
 
     std::vector<SDL_GPUVertexAttribute> attrs;
     attrs.reserve(desc.vertex_attributes.size());
@@ -155,9 +167,9 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
     pipe_info.vertex_shader = vs;
     pipe_info.fragment_shader = fs;
-    if (desc.vertex_stride > 0u && !attrs.empty()) {
-        pipe_info.vertex_input_state.vertex_buffer_descriptions = &vb_desc;
-        pipe_info.vertex_input_state.num_vertex_buffers = 1u;
+    if (vb_count > 0u && !attrs.empty()) {
+        pipe_info.vertex_input_state.vertex_buffer_descriptions = vb_descs.data();
+        pipe_info.vertex_input_state.num_vertex_buffers = vb_count;
         pipe_info.vertex_input_state.vertex_attributes = attrs.data();
         pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attrs.size());
     }

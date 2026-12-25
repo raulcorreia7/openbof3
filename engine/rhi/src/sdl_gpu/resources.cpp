@@ -198,13 +198,23 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
     }
 
     u32 off = 0u;
-    if (!m_impl->AppendStagingBytes(bytes, off)) return false;
+    u32 pixels_per_row = rec->desc.width;
+    if (!m_impl->AppendStagingTexture(bytes, rec->desc.width, rec->desc.height, bytes_per_pixel, off, pixels_per_row)) {
+        return false;
+    }
     rec->content_hash = hash;
     rec->content_size = expected;
     rec->has_content = true;
 
-    m_impl->pending_uploads.push_back(PendingUpload{
-        true, {}, h, off, static_cast<u32>(expected), rec->desc.width, rec->desc.height, rec->desc.mip_levels == 1u});
+    m_impl->pending_uploads.push_back(PendingUpload{true,
+                                                    {},
+                                                    h,
+                                                    off,
+                                                    static_cast<u32>(expected),
+                                                    rec->desc.width,
+                                                    rec->desc.height,
+                                                    rec->desc.mip_levels == 1u,
+                                                    pixels_per_row});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();
 }

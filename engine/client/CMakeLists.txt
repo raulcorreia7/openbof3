@@ -92,6 +92,7 @@ target_sources(engine_client PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/client/client.hpp
 		include/engine/client/frame_graph.hpp
 		include/engine/client/brightmap.hpp
 		include/engine/client/interpolation.hpp
@@ -160,19 +161,56 @@ if(ENGINE_OPUSFILE_FOUND AND ENGINE_OPUS_ADAPTER)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBOPUS=1)
 endif()
 if(TARGET engine::slang)
-	target_sources(engine_client PRIVATE
-		src/render/advanced_render.cpp
-		src/render/advanced_render_gi.cpp
-		src/render/advanced_render_pipeline.cpp
+	target_link_libraries(engine_client PUBLIC engine::slang)
+	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
+endif()
+
+option(OPENBOF_ENABLE_NEXTGEN_FX "Enable optional next-gen FX leaf library (advanced_render, vsm, fluid_sim, cloth_sim, gi_volumetrics, lightmaps, shadow_atlas, sky_light)" OFF)
+if(OPENBOF_ENABLE_NEXTGEN_FX)
+	add_library(engine_client_fx STATIC
+		src/render/shadow_atlas.cpp
+		src/render/gi_volumetrics.cpp
+		src/render/vsm.cpp
+		src/render/sky_light.cpp
+		src/render/lightmaps.cpp
+		src/render/fluid_sim.cpp
+		src/anim/cloth_sim.cpp
 	)
-	target_sources(engine_client PUBLIC
+	add_library(engine::client_fx ALIAS engine_client_fx)
+	target_compile_features(engine_client_fx PUBLIC cxx_std_23)
+	target_sources(engine_client_fx PUBLIC
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
-			include/engine/client/advanced_render.hpp
+			include/engine/client/shadow_atlas.hpp
+			include/engine/client/gi_volumetrics.hpp
+			include/engine/client/vsm.hpp
+			include/engine/client/sky_light.hpp
+			include/engine/client/lightmaps.hpp
+			include/engine/client/fluid_sim.hpp
+			include/engine/client/cloth_sim.hpp
 	)
-	target_link_libraries(engine_client PUBLIC engine::slang)
-	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
+	target_link_libraries(engine_client_fx
+		PUBLIC
+			engine::client
+		PRIVATE
+			engine::warnings
+	)
+	target_compile_definitions(engine_client_fx PUBLIC ENGINE_HAS_NEXTGEN_FX=1)
+	if(TARGET engine::slang)
+		target_sources(engine_client_fx PRIVATE
+			src/render/advanced_render.cpp
+			src/render/advanced_render_gi.cpp
+			src/render/advanced_render_pipeline.cpp
+		)
+		target_sources(engine_client_fx PUBLIC
+			FILE_SET HEADERS
+			BASE_DIRS include
+			FILES
+				include/engine/client/advanced_render.hpp
+		)
+		target_link_libraries(engine_client_fx PUBLIC engine::slang)
+	endif()
 endif()
 if(ENGINE_SDL3_FOUND)
 	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_SDL3)
@@ -225,7 +263,6 @@ if(BUILD_TESTING)
 	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		target_sources(engine_client_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
-		list(APPEND client_test_names advanced_render)
 	endif()
 	foreach(name IN LISTS client_test_names)
 		target_sources(engine_client_tests PRIVATE tests/${name}_test.cpp)
@@ -253,9 +290,27 @@ if(BUILD_TESTING)
 	target_link_libraries(engine_client_alloc_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
 	add_test(NAME engine_client_alloc_tests COMMAND engine_client_alloc_tests)
 	set_tests_properties(engine_client_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	if(OPENBOF_ENABLE_NEXTGEN_FX)
+		add_executable(engine_client_fx_tests
+			tests/shadow_atlas_test.cpp
+			tests/gi_volumetrics_test.cpp
+			tests/vsm_test.cpp
+			tests/sky_light_test.cpp
+			tests/lightmaps_test.cpp
+			tests/fluid_sim_test.cpp
+			tests/cloth_sim_test.cpp
+			${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
+		)
+		if(TARGET engine::slang)
+			target_sources(engine_client_fx_tests PRIVATE tests/advanced_render_test.cpp)
+		endif()
+		target_link_libraries(engine_client_fx_tests PRIVATE engine::client_fx engine::test_main engine::warnings)
+		add_test(NAME engine_client_fx_tests COMMAND engine_client_fx_tests)
+		set_tests_properties(engine_client_fx_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	endif()
 endif()
 include(cmake/lighting_gi.cmake)
-include(cmake/vsm_sky_lm.cmake)
 include(cmake/batching.cmake)
 include(cmake/vfx_fluids.cmake)
 include(cmake/anim_cloth_face.cmake)

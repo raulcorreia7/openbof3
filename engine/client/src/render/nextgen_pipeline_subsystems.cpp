@@ -4,12 +4,14 @@ namespace client {
 
 namespace {
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 [[nodiscard]] LightingQuality EffectiveQualityForTier(rhi::FeatureTier tier, LightingQuality desired) noexcept {
     if (tier == rhi::FeatureTier::Basic) return LightingQuality::Off;
     if (tier == rhi::FeatureTier::Standard) return std::min(desired, LightingQuality::Medium);
     if (tier == rhi::FeatureTier::High) return std::min(desired, LightingQuality::High);
     return desired;
 }
+#endif
 
 template <class T> void SyncSlot(std::unique_ptr<T>& slot, bool want, auto&& init_fn) {
     if (want) {
@@ -22,6 +24,7 @@ template <class T> void SyncSlot(std::unique_ptr<T>& slot, bool want, auto&& ini
     }
 }
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 [[nodiscard]] usize ShallowWaterBytes(const ShallowWaterSim& sim) noexcept {
     constexpr usize kScalarPlanes = 4u;
     const usize cells = static_cast<usize>(sim.Width()) * static_cast<usize>(sim.Height());
@@ -33,6 +36,7 @@ template <class T> void SyncSlot(std::unique_ptr<T>& slot, bool want, auto&& ini
     const usize cells = static_cast<usize>(sim.Width()) * static_cast<usize>(sim.Height());
     return sizeof(SmokeFireSim) + cells * (sizeof(f32) * kScalarPlanes + sizeof(Vec3));
 }
+#endif
 
 } // namespace
 
@@ -66,29 +70,32 @@ void NextGenPipeline::DisableSubsystem(NextGenSubsystem subsystem) noexcept {
     if ((m_subsystem_mask & bit) == 0u) return;
     m_subsystem_mask &= ~bit;
     ResetIfDisabled(m_batcher, m_subsystem_mask, NextGenSubsystem::DrawBatcher);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     ResetIfDisabled(m_shadow_atlas, m_subsystem_mask, NextGenSubsystem::ShadowAtlas);
     ResetIfDisabled(m_vsm, m_subsystem_mask, NextGenSubsystem::VirtualShadowMap);
     ResetIfDisabled(m_sky_probe, m_subsystem_mask, NextGenSubsystem::SkyLight);
     ResetIfDisabled(m_lightmap, m_subsystem_mask, NextGenSubsystem::Lightmaps);
-    ResetIfDisabled(m_gpu_particles, m_subsystem_mask, NextGenSubsystem::GpuParticles);
     ResetIfDisabled(m_water, m_subsystem_mask, NextGenSubsystem::ShallowWater);
     ResetIfDisabled(m_smoke_fire, m_subsystem_mask, NextGenSubsystem::SmokeFire);
-    ResetIfDisabled(m_anim_graph, m_subsystem_mask, NextGenSubsystem::AnimGraph);
     ResetIfDisabled(m_cloth, m_subsystem_mask, NextGenSubsystem::Cloth);
-    ResetIfDisabled(m_facial, m_subsystem_mask, NextGenSubsystem::Facial);
-    ResetIfDisabled(m_camera_shake, m_subsystem_mask, NextGenSubsystem::CameraShake);
-    if (!IsSubsystemEnabled(NextGenSubsystem::MaterialMaps)) m_materials = {};
     if (!IsSubsystemEnabled(NextGenSubsystem::LightingGi)) m_gi_outputs = {};
     if (!m_sky_probe) {
         m_last_sky_intensity = -1.0f;
         m_last_sky_hour = -1.0f;
     }
+#endif
+    ResetIfDisabled(m_gpu_particles, m_subsystem_mask, NextGenSubsystem::GpuParticles);
+    ResetIfDisabled(m_anim_graph, m_subsystem_mask, NextGenSubsystem::AnimGraph);
+    ResetIfDisabled(m_facial, m_subsystem_mask, NextGenSubsystem::Facial);
+    ResetIfDisabled(m_camera_shake, m_subsystem_mask, NextGenSubsystem::CameraShake);
+    if (!IsSubsystemEnabled(NextGenSubsystem::MaterialMaps)) m_materials = {};
 }
 
 void NextGenPipeline::ApplySubsystemMask() {
     SyncSlot(m_batcher, IsSubsystemEnabled(NextGenSubsystem::DrawBatcher),
              [this](DrawBatcher& b) { b.Reserve(m_config.draw_packet_capacity); });
     if (!IsSubsystemEnabled(NextGenSubsystem::MaterialMaps)) m_materials = {};
+#ifdef ENGINE_HAS_NEXTGEN_FX
     SyncSlot(m_shadow_atlas,
              IsSubsystemEnabled(NextGenSubsystem::ShadowAtlas) && m_shadow_backend == ShadowBackendKind::ShadowAtlas,
              [this](ShadowAtlas& s) {
@@ -106,10 +113,6 @@ void NextGenPipeline::ApplySubsystemMask() {
     });
     if (!IsSubsystemEnabled(NextGenSubsystem::Lightmaps)) m_lightmap.reset();
     if (!IsSubsystemEnabled(NextGenSubsystem::LightingGi)) m_gi_outputs = {};
-    SyncSlot(m_gpu_particles, IsSubsystemEnabled(NextGenSubsystem::GpuParticles), [this](GpuParticleSystem& p) {
-        p.Reserve(m_config.gpu_particle_capacity);
-        p.SetPreset(MakeSparkEmitterPreset());
-    });
     SyncSlot(m_water,
              IsSubsystemEnabled(NextGenSubsystem::ShallowWater) && m_config.water_grid_width > 0u &&
                  m_config.water_grid_height > 0u,
@@ -118,28 +121,35 @@ void NextGenPipeline::ApplySubsystemMask() {
              IsSubsystemEnabled(NextGenSubsystem::SmokeFire) && m_config.smoke_grid_width > 0u &&
                  m_config.smoke_grid_height > 0u,
              [this](SmokeFireSim& s) { s.Resize(m_config.smoke_grid_width, m_config.smoke_grid_height); });
+    SyncSlot(m_cloth, IsSubsystemEnabled(NextGenSubsystem::Cloth), [](ClothSolver&) {});
+#endif
+    SyncSlot(m_gpu_particles, IsSubsystemEnabled(NextGenSubsystem::GpuParticles), [this](GpuParticleSystem& p) {
+        p.Reserve(m_config.gpu_particle_capacity);
+        p.SetPreset(MakeSparkEmitterPreset());
+    });
     SyncSlot(m_camera_shake, IsSubsystemEnabled(NextGenSubsystem::CameraShake),
              [this](CameraShake& c) { c.SetScreenShakeScale(m_config.accessibility.screen_shake_scale); });
     SyncSlot(m_anim_graph, IsSubsystemEnabled(NextGenSubsystem::AnimGraph), [](AnimGraph&) {});
-    SyncSlot(m_cloth, IsSubsystemEnabled(NextGenSubsystem::Cloth), [](ClothSolver&) {});
     SyncSlot(m_facial, IsSubsystemEnabled(NextGenSubsystem::Facial), [](FacialRig&) {});
 }
 
 usize NextGenPipeline::ActiveSubsystemBytes() const noexcept {
     usize total = 0u;
     if (m_batcher) total += sizeof(DrawBatcher) + m_batcher->Capacity() * sizeof(DrawPacket);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     if (m_shadow_atlas) total += sizeof(ShadowAtlas);
     if (m_vsm) total += sizeof(VirtualShadowMap);
     if (m_sky_probe) total += sizeof(SkyLightProbe);
     if (m_lightmap) total += sizeof(LightmapSet);
+    if (m_water) total += ShallowWaterBytes(*m_water);
+    if (m_smoke_fire) total += SmokeFireBytes(*m_smoke_fire);
+    if (m_cloth) total += sizeof(ClothSolver) + m_cloth->ParticleCount() * sizeof(Vec3) * 2u;
+#endif
     if (m_gpu_particles) {
         total += sizeof(GpuParticleSystem) + m_gpu_particles->Capacity() * sizeof(GpuParticle) * 2u;
     }
-    if (m_water) total += ShallowWaterBytes(*m_water);
-    if (m_smoke_fire) total += SmokeFireBytes(*m_smoke_fire);
     if (m_camera_shake) total += sizeof(CameraShake);
     if (m_anim_graph) total += sizeof(AnimGraph);
-    if (m_cloth) total += sizeof(ClothSolver) + m_cloth->ParticleCount() * sizeof(Vec3) * 2u;
     if (m_facial) total += sizeof(FacialRig);
     return total;
 }
@@ -149,6 +159,7 @@ DrawBatcher& NextGenPipeline::Batcher() {
     return *m_batcher;
 }
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 ShadowAtlas& NextGenPipeline::Shadows() {
     if (!m_shadow_atlas) m_shadow_atlas = std::make_unique<ShadowAtlas>();
     m_subsystem_mask |= SubsystemBit(NextGenSubsystem::ShadowAtlas);
@@ -162,11 +173,6 @@ VirtualShadowMap& NextGenPipeline::Vsm() {
     }
     m_subsystem_mask |= SubsystemBit(NextGenSubsystem::VirtualShadowMap);
     return *m_vsm;
-}
-
-GpuParticleSystem& NextGenPipeline::GpuParticles() {
-    EnableSubsystem(NextGenSubsystem::GpuParticles);
-    return *m_gpu_particles;
 }
 
 ShallowWaterSim& NextGenPipeline::Water() {
@@ -191,6 +197,17 @@ SmokeFireSim& NextGenPipeline::SmokeFire() {
     return *m_smoke_fire;
 }
 
+ClothSolver& NextGenPipeline::Cloth() {
+    EnableSubsystem(NextGenSubsystem::Cloth);
+    return *m_cloth;
+}
+#endif
+
+GpuParticleSystem& NextGenPipeline::GpuParticles() {
+    EnableSubsystem(NextGenSubsystem::GpuParticles);
+    return *m_gpu_particles;
+}
+
 CameraShake& NextGenPipeline::Shake() {
     EnableSubsystem(NextGenSubsystem::CameraShake);
     return *m_camera_shake;
@@ -199,11 +216,6 @@ CameraShake& NextGenPipeline::Shake() {
 AnimGraph& NextGenPipeline::Animation() {
     EnableSubsystem(NextGenSubsystem::AnimGraph);
     return *m_anim_graph;
-}
-
-ClothSolver& NextGenPipeline::Cloth() {
-    EnableSubsystem(NextGenSubsystem::Cloth);
-    return *m_cloth;
 }
 
 FacialRig& NextGenPipeline::Facial() {

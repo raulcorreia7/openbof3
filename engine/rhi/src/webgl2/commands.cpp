@@ -14,6 +14,56 @@ constexpr u64 kVertexUniformTag = 0x7655u;
 constexpr u64 kFragmentUniformTag = 0x6655u;
 constexpr u64 kScissorTag = 0x5C15u;
 
+[[nodiscard]] GLint VertexFormatComponents(VertexFormat fmt) noexcept {
+    switch (fmt) {
+    case VertexFormat::Float2:
+        return 2;
+    case VertexFormat::Float3:
+        return 3;
+    case VertexFormat::Float4:
+        return 4;
+    }
+    return 2;
+}
+
+void ApplyGlBlendState(bool enable_blend, BlendState blend_state) noexcept {
+    if (!enable_blend) {
+        glDisable(GL_BLEND);
+        return;
+    }
+    glEnable(GL_BLEND);
+    switch (blend_state) {
+    case BlendState::Alpha:
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        break;
+    case BlendState::Additive:
+    case BlendState::QuarterAdditive:
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+        break;
+    case BlendState::Subtractive:
+        glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
+        break;
+    }
+}
+
+void BindGlVertexAttributesForSlot(const detail::PipelineRecord& pso, GLuint gl_buf, u32 slot, u32 offset) noexcept {
+    const u32 stride = slot == 0u ? pso.vertex_stride : pso.instance_stride;
+    if (gl_buf == 0u || stride == 0u) return;
+    glBindBuffer(GL_ARRAY_BUFFER, gl_buf);
+    for (const VertexAttributeDesc& attr : pso.vertex_attributes) {
+        if (attr.buffer_slot != slot) continue;
+        glEnableVertexAttribArray(attr.location);
+        const auto byte_off = static_cast<uptr>(offset) + static_cast<uptr>(attr.offset);
+        glVertexAttribPointer(attr.location, VertexFormatComponents(attr.format), GL_FLOAT, GL_FALSE,
+                              static_cast<GLsizei>(stride), reinterpret_cast<const void*>(byte_off));
+        const GLuint divisor = (attr.instanced || slot > 0u) ? 1u : 0u;
+        glVertexAttribDivisor(attr.location, divisor);
+    }
+}
+
 bool push_uniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
                   ByteSpan data) noexcept {
     if (cl == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) return false;
@@ -49,6 +99,8 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     cl->bound_pipeline = {};
     cl->bound_vb = {};
     cl->bound_vb_offset = 0u;
+    cl->bound_instance_vb = {};
+    cl->bound_instance_vb_offset = 0u;
     cl->bound_ib = {};
     cl->bound_ib_offset = 0u;
     ++cl->stats.pass_count;
@@ -103,18 +155,43 @@ void Device::CmdBindPipeline(CommandListHandle cmd, PipelineHandle pso) {
     if (const auto* rec =
             m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{pso.index, pso.generation})) {
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
+        if (m_impl->has_gl) {
+            ApplyGlBlendState(rec->enable_blend, rec->blend_state);
+        }
     }
 }
 
 void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    (void)detail::ValidateBindVertexBuffer(cl, m_impl->buffers, buf, slot, offset);
+    const auto* rec = detail::ValidateBindVertexBuffer(cl, m_impl->buffers, buf, slot, offset);
+    if (rec == nullptr) {
+        if (cl != nullptr && slot == 1u) {
+            cl->bound_instance_vb = {};
+            cl->bound_instance_vb_offset = 0u;
+        }
+        return;
+    }
+    if (slot == 1u) {
+        cl->bound_instance_vb = buf;
+        cl->bound_instance_vb_offset = offset;
+    }
+    if (m_impl->has_gl) {
+        if (const auto* pso = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{
+                cl->bound_pipeline.index, cl->bound_pipeline.generation})) {
+            BindGlVertexAttributesForSlot(*pso, rec->gl_id, slot, offset);
+        }
+    }
 }
 
 bool Device::CmdBindIndexBuffer(CommandListHandle cmd, BufferHandle buf, IndexFormat format, u32 offset) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    return detail::ValidateBindIndexBuffer(cl, m_impl->buffers, buf, format, offset,
-                                           [](const detail::BufferRecord&) noexcept { return true; }) != nullptr;
+    const auto* rec = detail::ValidateBindIndexBuffer(cl, m_impl->buffers, buf, format, offset,
+                                                      [](const detail::BufferRecord&) noexcept { return true; });
+    if (rec == nullptr) return false;
+    if (m_impl->has_gl && rec->gl_id != 0u) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, rec->gl_id);
+    }
+    return true;
 }
 
 bool Device::CmdPushVertexUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
@@ -147,15 +224,30 @@ void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count
     if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
     FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+    if (m_impl->has_gl) {
+        glDrawArraysInstanced(GL_TRIANGLES, 0, static_cast<GLsizei>(vertex_count),
+                              static_cast<GLsizei>(instance_count));
+    }
 }
 
 bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
                             i32 vertex_offset) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const bool has_gl = m_impl->has_gl;
     return detail::ValidateAndRecordIndexedDraw(
         cl, m_impl->pipelines, m_impl->buffers, index_count, instance_count, first_index, vertex_offset,
-        [](const detail::PipelineRecord&, const detail::BufferRecord&, const detail::BufferRecord&,
-           const detail::IndexedRange&) noexcept { return true; });
+        [has_gl, cl, index_count, instance_count,
+         first_index](const detail::PipelineRecord&, const detail::BufferRecord&, const detail::BufferRecord& ib,
+                      const detail::IndexedRange&) noexcept {
+            if (has_gl) {
+                const GLenum gl_type = cl->bound_ib_format == IndexFormat::Uint16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+                const auto byte_off =
+                    static_cast<uptr>(cl->bound_ib_offset) + static_cast<uptr>(first_index) * ib.desc.stride;
+                glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(index_count), gl_type,
+                                        reinterpret_cast<const void*>(byte_off), static_cast<GLsizei>(instance_count));
+            }
+            return true;
+        });
 }
 
 bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc) {

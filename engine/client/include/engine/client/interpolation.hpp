@@ -1,8 +1,11 @@
 #pragma once
 
-// 120/144/240+ fps presentation interpolation from fixed-step 30/60 Hz simulation ticks,
-// with zero warp-smear instant snap on Teleported camera/entity cuts.
+// 60..360+ Hz presentation interpolation from fixed-step 30/60 Hz simulation ticks,
+// with zero-allocation FrameArena MutSpan snapshots, true SE(3) spherical orbit-arc
+// quaternion SLERP around camera target, instant snap on Teleported/cut_epoch cuts,
+// and discrete sprite cel flips.
 
+#include <engine/base/arena.hpp>
 #include <engine/base/math.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -13,7 +16,6 @@
 #include <cmath>
 #include <entt/entity/registry.hpp>
 #include <utility>
-#include <vector>
 
 namespace client {
 
@@ -57,6 +59,8 @@ struct InterpolatedTransform {
     Vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
+using PresentedTransformEntry = std::pair<entt::entity, InterpolatedTransform>;
+
 // Captures current Transform into PrevTransform before running a fixed simulation step.
 void CapturePrevTransforms(entt::registry& registry);
 
@@ -65,24 +69,51 @@ void CapturePrevTransforms(entt::registry& registry);
 [[nodiscard]] InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const sim::Transform& curr,
                                                          bool teleported, f32 alpha) noexcept;
 
-// Produces interpolated presentation transforms for all entities with Transform.
-// Clears Teleported tags after snapshotting when `clear_teleported` is true.
-void PresentInterpolated(entt::registry& registry, f64 alpha,
-                         std::vector<std::pair<entt::entity, InterpolatedTransform>>& out,
-                         bool clear_teleported = true);
+// Produces interpolated presentation transforms into a FrameArena/VirtualArena-allocated MutSpan
+// (zero std::vector heap churn). Clears Teleported tags after snapshotting when `clear_teleported` is true.
+[[nodiscard]] MutSpan<PresentedTransformEntry>
+PresentInterpolated(entt::registry& registry, f64 alpha, core::VirtualArena& arena, bool clear_teleported = true);
+
+// Overload writing into a caller-provided MutSpan, returning the written prefix subspan.
+[[nodiscard]] MutSpan<PresentedTransformEntry> PresentInterpolated(entt::registry& registry, f64 alpha,
+                                                                   MutSpan<PresentedTransformEntry> out,
+                                                                   bool clear_teleported = true);
 
 // Camera pose for decoupled high-Hz presentation interpolation.
+// When `use_orbit_se3` is true, InterpolateCamera performs true SE(3) spherical orbit-arc
+// quaternion SLERP around `target` (preserving constant orbit radius with zero chord shrinkage).
+// Any change in `cut_epoch` snaps immediately to `curr`.
 struct CameraState {
     Vec3 position{0.0f, 0.0f, 0.0f};
     f32 yaw_rad = 0.0f;
     f32 pitch_rad = 0.0f;
     f32 distance = 1.0f;
     Vec3 pan_offset{0.0f, 0.0f, 0.0f};
+    Vec3 target{0.0f, 0.0f, 0.0f};
+    Quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+    u32 cut_epoch = 0u;
+    bool use_orbit_se3 = false;
 };
 
-// Shortest-arc angular + linear camera interpolation; snaps immediately when teleported.
+// Shortest-arc angular + SE(3) spherical orbit-arc camera interpolation;
+// snaps immediately when `teleported` is true or `prev.cut_epoch != curr.cut_epoch`.
 [[nodiscard]] CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, bool teleported,
                                             f32 alpha) noexcept;
+
+// Sprite presentation pose with smooth spatial interpolation and discrete cel flips.
+struct SpriteCelState {
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec2 scale{1.0f, 1.0f};
+    u32 cel_index = 0u;
+    bool flip_x = false;
+    bool flip_y = false;
+    u32 cut_epoch = 0u;
+};
+
+// Interpolates sprite position/scale smoothly while flipping cel_index and flip flags discretely.
+// Snaps immediately on `teleported` or `prev.cut_epoch != curr.cut_epoch`.
+[[nodiscard]] SpriteCelState InterpolateSpriteCel(const SpriteCelState& prev, const SpriteCelState& curr,
+                                                  bool teleported, f32 alpha) noexcept;
 
 inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
 inline constexpr f32 kDefaultGuardBandMargin = 0.1f;

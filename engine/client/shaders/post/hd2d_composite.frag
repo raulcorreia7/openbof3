@@ -9,7 +9,25 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
-float aces_channel(float x) {
+vec3 khronos_pbr_neutral(vec3 color) {
+    const float start_compression = 0.8 - 0.04;
+    const float desaturation = 0.15;
+    vec3 c = max(color, vec3(0.0));
+    float x = min(c.r, min(c.g, c.b));
+    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
+    c = max(c - vec3(offset), vec3(0.0));
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak < start_compression) {
+        return clamp(c, vec3(0.0), vec3(1.0));
+    }
+    float d = 1.0 - start_compression;
+    float new_peak = 1.0 - d * d / (peak + d - start_compression);
+    c *= new_peak / peak;
+    float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+    return clamp(mix(c, vec3(new_peak), g), vec3(0.0), vec3(1.0));
+}
+
+float aces20_channel(float x) {
     float num = x * (2.51 * x + 0.03);
     float den = x * (2.43 * x + 0.59) + 0.14;
     return clamp(num / den, 0.0, 1.0);
@@ -31,10 +49,12 @@ void main() {
 
     int op = int(u_post.tonemap.w + 0.5);
     vec3 mapped = clamp(hdr, vec3(0.0), vec3(1.0));
-    if (op == 2) {
+    if (op == 1) {
+        mapped = khronos_pbr_neutral(hdr);
+    } else if (op == 2) {
         mapped = agx_rolloff(hdr);
     } else if (op == 3) {
-        mapped = vec3(aces_channel(hdr.r), aces_channel(hdr.g), aces_channel(hdr.b));
+        mapped = vec3(aces20_channel(hdr.r), aces20_channel(hdr.g), aces20_channel(hdr.b));
     }
 
     vec3 centered = (mapped - vec3(0.5)) * u_post.tonemap.y + vec3(0.5);

@@ -35,6 +35,7 @@ struct VertexAttributeDesc {
     u32 buffer_slot = 0;
     VertexFormat format = VertexFormat::Float2;
     u32 offset = 0;
+    bool instanced = false;
 };
 
 struct GraphicsPipelineDesc {
@@ -55,6 +56,7 @@ struct GraphicsPipelineDesc {
     bool enable_depth_write = false;
     bool has_depth_target = false;
     TextureFormat depth_format = TextureFormat::D32Float;
+    u32 instance_stride = 0;
 };
 
 struct SamplerDesc {

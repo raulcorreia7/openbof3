@@ -1,7 +1,7 @@
 #include <engine/client/brightmap.hpp>
 #include <engine/client/frame_graph.hpp>
 
-#ifdef ENGINE_HAS_SLANG
+#if defined(ENGINE_HAS_SLANG) && defined(ENGINE_HAS_NEXTGEN_FX)
   #include <engine/client/advanced_render.hpp>
 #endif
 
@@ -161,7 +161,7 @@ TEST_CASE("brightmap: extract_emissive_tint weights by alpha and luminance and a
     CHECK(emissive_color.z == doctest::Approx(0.0f));
     CHECK(emissive_intensity == doctest::Approx(0.2126f * 2.0f));
 
-#ifdef ENGINE_HAS_SLANG
+#if defined(ENGINE_HAS_SLANG) && defined(ENGINE_HAS_NEXTGEN_FX)
     Hd2dSpriteMaterial mat{};
     ApplyBrightmapEmissive(mat, red_only, 1.5f);
     CHECK(mat.emissive_color.x == doctest::Approx(1.0f));
@@ -175,11 +175,16 @@ TEST_CASE("tonemap: agx, aces, and apply_tonemap monotonicity, clamp, non-finite
 
     // Non-finite and negative inputs never produce NaN, Inf, or negative values.
     for (const Vec3 bad : {Vec3{-1.0f, -5.0f, 0.0f}, Vec3{kNan, kInf, -kInf}}) {
+        CHECK(FiniteInUnitRange(KhronosPbrNeutralTonemap(bad)));
         CHECK(FiniteInUnitRange(AgxTonemap(bad)));
-        CHECK(FiniteInUnitRange(AcesTonemap(bad)));
+        CHECK(FiniteInUnitRange(Aces20Tonemap(bad)));
+        CHECK(
+            FiniteInUnitRange(ApplyTonemap(bad, TonemapParams{TonemapOperator::Bypass, 1.0f, 203.0f, 1000.0f, false})));
+        CHECK(FiniteInUnitRange(
+            ApplyTonemap(bad, TonemapParams{TonemapOperator::KhronosPbrNeutral, 1.0f, 203.0f, 1000.0f, false})));
         CHECK(FiniteInUnitRange(ApplyTonemap(bad, TonemapParams{TonemapOperator::AgX, 1.0f, 203.0f, 1000.0f, false})));
-        CHECK(FiniteInUnitRange(ApplyTonemap(bad, TonemapParams{TonemapOperator::ACES, 1.0f, 203.0f, 1000.0f, false})));
-        CHECK(FiniteInUnitRange(ApplyTonemap(bad, TonemapParams{TonemapOperator::None, 1.0f, 203.0f, 1000.0f, false})));
+        CHECK(
+            FiniteInUnitRange(ApplyTonemap(bad, TonemapParams{TonemapOperator::Aces20, 1.0f, 203.0f, 1000.0f, false})));
         const Vec3 hdr_out = ApplyTonemap(bad, TonemapParams{TonemapOperator::AgX, 1.0f, 203.0f, 1000.0f, true});
         CHECK(std::isfinite(hdr_out.x));
         CHECK(std::isfinite(hdr_out.y));
@@ -189,37 +194,54 @@ TEST_CASE("tonemap: agx, aces, and apply_tonemap monotonicity, clamp, non-finite
         CHECK(hdr_out.z >= 0.0f);
     }
 
-    // Monotonicity on neutral ramp for both AgX and ACES.
+    // Monotonicity on neutral ramp for KhronosPbrNeutral, AgX, and ACES 2.0.
+    f32 prev_pbr = -1.0f;
     f32 prev_agx = -1.0f;
     f32 prev_aces = -1.0f;
     for (const f32 v : {0.0f, 0.05f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 16.0f, 100.0f}) {
+        const Vec3 p = KhronosPbrNeutralTonemap(Vec3{v});
         const Vec3 a = AgxTonemap(Vec3{v});
-        const Vec3 c = AcesTonemap(Vec3{v});
+        const Vec3 c = Aces20Tonemap(Vec3{v});
+        CHECK(FiniteInUnitRange(p));
         CHECK(FiniteInUnitRange(a));
         CHECK(FiniteInUnitRange(c));
+        CHECK(p.x >= prev_pbr);
         CHECK(a.x >= prev_agx);
         CHECK(c.x >= prev_aces);
+        prev_pbr = p.x;
         prev_agx = a.x;
         prev_aces = c.x;
     }
 
-    // Exposure scaling and SDR clamp for None operator.
-    const Vec3 none_sdr =
-        ApplyTonemap(Vec3{0.5f, 2.0f, 0.25f}, TonemapParams{TonemapOperator::None, 2.0f, 203.0f, 1000.0f, false});
-    CHECK(none_sdr.x == doctest::Approx(1.0f));
-    CHECK(none_sdr.y == doctest::Approx(1.0f));
-    CHECK(none_sdr.z == doctest::Approx(0.5f));
+    // Exposure scaling and SDR clamp for Bypass operator.
+    const Vec3 bypass_sdr =
+        ApplyTonemap(Vec3{0.5f, 2.0f, 0.25f}, TonemapParams{TonemapOperator::Bypass, 2.0f, 203.0f, 1000.0f, false});
+    CHECK(bypass_sdr.x == doctest::Approx(1.0f));
+    CHECK(bypass_sdr.y == doctest::Approx(1.0f));
+    CHECK(bypass_sdr.z == doctest::Approx(0.5f));
 
     // HDR extended-linear headroom scales above 1.0 up to max_luminance_nits / paper_white_nits.
     const f32 expected_peak = 1000.0f / 200.0f;
+    const Vec3 hdr_pbr =
+        ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::KhronosPbrNeutral, 1.0f, 200.0f, 1000.0f, true});
     const Vec3 hdr_agx = ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::AgX, 1.0f, 200.0f, 1000.0f, true});
-    const Vec3 hdr_aces = ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::ACES, 1.0f, 200.0f, 1000.0f, true});
-    const Vec3 hdr_none = ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::None, 1.0f, 200.0f, 1000.0f, true});
+    const Vec3 hdr_aces =
+        ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::Aces20, 1.0f, 200.0f, 1000.0f, true});
+    const Vec3 hdr_bypass =
+        ApplyTonemap(Vec3{100.0f}, TonemapParams{TonemapOperator::Bypass, 1.0f, 200.0f, 1000.0f, true});
+    CHECK(hdr_pbr.x > 1.0f);
+    CHECK(hdr_pbr.x <= expected_peak);
     CHECK(hdr_agx.x > 1.0f);
     CHECK(hdr_agx.x <= expected_peak);
     CHECK(hdr_aces.x > 1.0f);
     CHECK(hdr_aces.x <= expected_peak);
-    CHECK(hdr_none.x == doctest::Approx(expected_peak));
+    CHECK(hdr_bypass.x == doctest::Approx(expected_peak));
+
+    // HDR swapchain negotiation falls back cleanly to SDR on null window.
+    rhi::Device dev;
+    const SwapchainHdrNegotiation neg = NegotiateSwapchainHdr(dev, nullptr, true);
+    CHECK(neg.composition == rhi::SwapchainComposition::SDR);
+    CHECK_FALSE(neg.hdr_extended_linear);
 }
 
 } // namespace
