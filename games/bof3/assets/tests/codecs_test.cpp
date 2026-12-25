@@ -130,6 +130,50 @@ TEST_CASE("bof3::assets::codecs::adpcm DecodeBlock enforces bit-exact filter and
     CHECK(std::ranges::any_of(out_a, [](i16 v) { return v != 0; }));
 }
 
+TEST_CASE("bof3::assets::codecs::adpcm DecodeBlock matches reference math across all filters and shifts") {
+    constexpr std::array<i32, 5> kPos = {0, 60, 115, 98, 122};
+    constexpr std::array<i32, 5> kNeg = {0, 0, -52, -55, -60};
+
+    std::array<byte, adpcm::kBlockBytes> blk{};
+    for (usize i = 0u; i < 14u; ++i) {
+        blk[2u + i] = static_cast<byte>(((i * 5u + 3u) << 4u) | ((i * 7u + 1u) & 0x0Fu));
+    }
+
+    for (u8 filter = 0u; filter <= 4u; ++filter) {
+        for (u8 shift = 0u; shift <= 12u; ++shift) {
+            blk[0] = static_cast<byte>((filter << 4u) | shift);
+            adpcm::PredictorState got_state{12000, -14000};
+            std::array<i16, adpcm::kBlockSamples> got{};
+            adpcm::DecodeBlock(blk, got_state, got);
+
+            i32 p1 = 12000;
+            i32 p2 = -14000;
+            std::array<i16, adpcm::kBlockSamples> ref{};
+            for (usize i = 0u; i < 14u; ++i) {
+                const u8 pk = std::to_integer<u8>(blk[2u + i]);
+                const u16 lo = static_cast<u16>(pk & 0x0Fu);
+                const i32 s0 = std::clamp((static_cast<i32>(static_cast<i16>(lo << 12u)) >> shift) +
+                                              ((p1 * kPos[filter]) >> 6) + ((p2 * kNeg[filter]) >> 6),
+                                          -32768, 32767);
+                ref[i * 2u] = static_cast<i16>(s0);
+                p2 = p1;
+                p1 = s0;
+
+                const u16 hi = static_cast<u16>(pk >> 4u);
+                const i32 s1 = std::clamp((static_cast<i32>(static_cast<i16>(hi << 12u)) >> shift) +
+                                              ((p1 * kPos[filter]) >> 6) + ((p2 * kNeg[filter]) >> 6),
+                                          -32768, 32767);
+                ref[i * 2u + 1u] = static_cast<i16>(s1);
+                p2 = p1;
+                p1 = s1;
+            }
+            CHECK(got == ref);
+            CHECK(got_state.prev1 == static_cast<i16>(p1));
+            CHECK(got_state.prev2 == static_cast<i16>(p2));
+        }
+    }
+}
+
 TEST_CASE("bof3::assets::codecs::xa ParseHeader and DecodeSector decode stereo and mono 4-bit XA") {
     const auto stereo_sec = MakeXaAudioSector(2u, xa::kCodingStereoFlag);
     const auto hdr = xa::ParseHeader(stereo_sec);

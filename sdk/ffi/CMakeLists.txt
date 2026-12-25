@@ -96,6 +96,7 @@ if(TARGET engine_client)
 			engine::sim
 			engine::core
 			engine::primitives
+			ankerl::unordered_dense
 			PkgConfig::SIMDJSON
 		PRIVATE_DEFS OPENBOF_EDITOR_HOST_BUILD=1
 	)

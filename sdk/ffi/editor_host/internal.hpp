@@ -11,6 +11,7 @@
 #include <engine/sim/snapshot.hpp>
 #include <openbof/editor_host.h>
 
+#include <ankerl/unordered_dense.h>
 #include <map>
 #include <set>
 
@@ -87,6 +88,8 @@ struct openbof_editor_host {
     sim::SchemaDesc transform_schema;
     std::vector<std::unique_ptr<io::IFileWatcher>> watchers;
     std::vector<openbof::detail::editor::DrawItem> draw_items;
+    std::vector<core::f32> zbuf;
+    ankerl::unordered_dense::map<core::u64, core::usize> texture_index;
     sim::WorldSnapshotBinary edit_snapshot{};
     bool has_edit_snapshot = false;
     core::u32 edit_module_schema = 0u;

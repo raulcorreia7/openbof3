@@ -139,6 +139,44 @@ TEST_CASE("ui_markdown_test: layout_cache_hit_and_invalidation") {
     CHECK(cache.RebuildCount() == 4u);
 }
 
+TEST_CASE("ui_markdown_test: layout_cache_lru_multi_doc_and_eviction") {
+    UIMarkdownLayoutCache cache;
+    const Str doc_a = "# Alpha\n\nFirst cached markdown body.\n";
+    const Str doc_b = "# Beta\n\nSecond cached markdown body.\n";
+
+    // Alternating between two documents must reuse both entries without thrashing.
+    for (int i = 0; i < 16; ++i) {
+        const Str& doc = (i & 1) == 0 ? doc_a : doc_b;
+        const MarkdownLayout& layout = cache.GetOrBuild(doc, 320.0f);
+        CHECK(!layout.labels.empty());
+    }
+    CHECK(cache.RebuildCount() == 2u);
+    CHECK(cache.IsValid());
+
+    // Fill remaining slots up to capacity while keeping doc_a/doc_b fresher than slot 2..31,
+    // then touch one more unique document to evict the least-recently-used entry (doc_a).
+    std::vector<Str> extra_docs;
+    for (usize i = 2u; i < UIMarkdownLayoutCache::kCapacity; ++i) {
+        extra_docs.push_back("# Doc " + std::to_string(i) + "\n\nEntry.\n");
+        (void)cache.GetOrBuild(extra_docs.back(), 320.0f);
+    }
+    CHECK(cache.RebuildCount() == UIMarkdownLayoutCache::kCapacity);
+
+    // Refresh doc_b so doc_a becomes the least-recently-used entry.
+    (void)cache.GetOrBuild(doc_b, 320.0f);
+    CHECK(cache.RebuildCount() == UIMarkdownLayoutCache::kCapacity);
+
+    const Str overflow_doc = "# Overflow\n\nTriggers eviction.\n";
+    (void)cache.GetOrBuild(overflow_doc, 320.0f);
+    CHECK(cache.RebuildCount() == UIMarkdownLayoutCache::kCapacity + 1u);
+
+    // doc_b remains cached; doc_a was evicted and must rebuild.
+    (void)cache.GetOrBuild(doc_b, 320.0f);
+    CHECK(cache.RebuildCount() == UIMarkdownLayoutCache::kCapacity + 1u);
+    (void)cache.GetOrBuild(doc_a, 320.0f);
+    CHECK(cache.RebuildCount() == UIMarkdownLayoutCache::kCapacity + 2u);
+}
+
 TEST_CASE("ui_markdown_test: render_to_frame_and_draw_list_scroll_clipping") {
     constexpr StrView kMd = "# Top\n\n```txt\nline1\nline2\n```\n\n---\n\n~~crossed~~\n";
     UIMarkdownLayoutCache cache;
