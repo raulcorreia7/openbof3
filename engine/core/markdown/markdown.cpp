@@ -257,7 +257,9 @@ Expected<MarkdownDocument, AssetError> ParseMarkdown(ByteSpan utf8, const Markdo
     return std::move(state.doc);
 }
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 
 Expected<AssetPayload, AssetError> DecodeMarkdown(StrID format, ByteSpan raw, const MarkdownOptions& options) {
     auto parsed = ParseMarkdown(raw, options);
@@ -268,6 +270,6 @@ Expected<AssetPayload, AssetError> DecodeMarkdown(StrID format, ByteSpan raw, co
     return out;
 }
 
-} // namespace detail
+} // namespace core::detail
 
-} // namespace core
+namespace core {} // namespace core

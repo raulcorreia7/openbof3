@@ -12,7 +12,9 @@ using sim::RenderFrameOutput;
 using sim::RenderLabel;
 using sim::RenderQuad2D;
 
-namespace detail {
+} // namespace client
+
+namespace client::detail {
 
 namespace {
 
@@ -117,7 +119,9 @@ void BuildModMenuDrawList(std::vector<RenderQuad2D>& quads, std::vector<RenderLa
     DrawRows(surface, m, page, rows_top, rows_avail);
 }
 
-} // namespace detail
+} // namespace client::detail
+
+namespace client {
 
 void DrawModMenu(RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
                  u32 physical_height) {

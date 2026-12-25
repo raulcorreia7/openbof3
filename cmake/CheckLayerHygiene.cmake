@@ -282,6 +282,18 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
+	# 5a. Namespace hygiene: zero global `namespace detail/math/anim/story {` and zero legacy `bof3::*` namespaces
+	if(NOT path MATCHES "(^|/)tests/")
+		if(raw_text MATCHES "(^|\n)namespace[ \t]+(detail|math|anim|story)[ \t]*\\{")
+			message(STATUS "layer-hygiene: forbidden global namespace '${CMAKE_MATCH_2}' in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(raw_text MATCHES "(^|\n)namespace[ \t]+bof3::(retail|importer|overlays|shell|media|domain|minigames|worldmap)([ \t]*\\{|::)")
+			message(STATUS "layer-hygiene: forbidden legacy namespace 'bof3::${CMAKE_MATCH_2}' in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+	endif()
+
 	# 5b. Header hygiene: zero `using namespace` in .hpp/.h, zero umbrella includes in internal headers, and <= 15 #includes in non-umbrella headers
 	if(path MATCHES "[.](hpp|h)$" AND NOT path MATCHES "(^|/)tests/")
 		if(raw_text MATCHES "(^|\n)[ \t]*using[ \t]+namespace[ \t]+")

@@ -171,7 +171,9 @@ int EventsTrigger(lua_State* state) {
 
 } // namespace
 
-namespace detail {
+} // namespace sim
+
+namespace sim::detail {
 
 Host& RegistrationHost(lua_State* state, cstr api) {
     auto& host = *GetHost(state);
@@ -226,7 +228,9 @@ int RegistrationResult(lua_State* state, bool ok, int ref) {
     return 1;
 }
 
-} // namespace detail
+} // namespace sim::detail
+
+namespace sim {
 
 void LuauHost::Impl::ConnectEvents() {
     if (event_bridge.Active()) return;

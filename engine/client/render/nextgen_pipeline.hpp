@@ -18,10 +18,10 @@ namespace io {
 class Vfs;
 } // namespace io
 
-namespace anim {
+namespace sim::anim {
 struct PoseBuffer;
 struct SkeletonDesc;
-} // namespace anim
+} // namespace sim::anim
 
 namespace client {
 
@@ -149,7 +149,7 @@ struct NextGenFrameInputs {
     core::f32 screen_shake_scale = 1.0f;
     core::u32 active_light_count = kDefaultActiveLightCount, haptic_device_id = kDefaultHapticDeviceId;
     const SceneDepthSurface* particle_depth = nullptr;
-    const anim::SkeletonDesc* anim_skeleton = nullptr;
+    const sim::anim::SkeletonDesc* anim_skeleton = nullptr;
     core::StrID active_visual_asset{}, active_cloth_socket{};
     bool update_feedback = true;
 };
@@ -265,7 +265,7 @@ public:
     [[nodiscard]] FacialRig& Facial();
     [[nodiscard]] VisualRegistry& Visuals() noexcept;
     [[nodiscard]] FeedbackWorld& Feedback() noexcept;
-    [[nodiscard]] const anim::PoseBuffer& CurrentPose() const noexcept;
+    [[nodiscard]] const sim::anim::PoseBuffer& CurrentPose() const noexcept;
 
 private:
     struct Impl;

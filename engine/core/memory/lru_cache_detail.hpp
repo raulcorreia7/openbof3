@@ -19,7 +19,9 @@ struct LRUCacheStats {
     u64 evictions = 0;
 };
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 
 inline constexpr u32 kLRUInvalid = std::numeric_limits<u32>::max();
 inline constexpr usize kLRUMinTableCapacity = 16u;
@@ -140,6 +142,6 @@ template <class Slot> void LruUnlink(std::vector<Slot>& slots, u32& head, u32& t
     slots[idx].next = kLRUInvalid;
 }
 
-} // namespace detail
+} // namespace core::detail
 
-} // namespace core
+namespace core {} // namespace core

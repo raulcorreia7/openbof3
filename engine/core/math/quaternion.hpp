@@ -22,7 +22,7 @@ using Quat = glm::quat;
 inline constexpr usize kQuatExpectedBytes = 16u;
 static_assert(sizeof(Quat) == kQuatExpectedBytes && std::is_trivially_copyable_v<Quat>);
 
-namespace math {
+namespace core::math {
 
 [[nodiscard]] constexpr f32 Dot(const Quat& a, const Quat& b) noexcept {
     return glm::dot(a, b);
@@ -129,7 +129,7 @@ namespace math {
     return Normalize(Quat{1.0f + d, c.x, c.y, c.z});
 }
 
-} // namespace math
+} // namespace core::math
 
 namespace core {
 

@@ -11,6 +11,7 @@ openbof_library(engine_platform_host
 		watch/file_watcher.cpp
 	HEADERS
 		platform.hpp
+		memory/memory.hpp
 		sdl/window.hpp
 		sdl/input_controller.hpp
 		sdl/audio_device.hpp

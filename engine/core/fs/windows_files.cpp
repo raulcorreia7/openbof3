@@ -96,7 +96,9 @@ std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> open_file(const dir
     return std::make_unique<file_source>(std::move(*file));
 }
 
-namespace detail {
+} // namespace platform::backend
+
+namespace platform::backend::detail {
 
 std::expected<void, DWORD> replace_file_native(const std::wstring& target, const std::wstring& temporary,
                                                std::span<const std::byte> bytes) {
@@ -126,7 +128,9 @@ std::expected<opened_file, io::VfsError> open_path_file(const std::filesystem::p
     return open_regular_at_path(*native);
 }
 
-} // namespace detail
+} // namespace platform::backend::detail
+
+namespace platform::backend {
 
 std::string temporary_name(std::string_view name, u64 instance, u64 sequence) {
     const std::wstring suffix = temporary_suffix(instance, sequence);

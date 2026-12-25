@@ -247,7 +247,9 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 
     InvokeWrapChain(state, dt);
 }
 
-namespace detail {
+} // namespace sim
+
+namespace sim::detail {
 
 SystemFn MakeSystem(Host& host, int ref) {
     return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](entt::registry&, f64 dt) {
@@ -294,6 +296,6 @@ void RegisterLuauSystems(lua_State* state, Host* host) {
                  });
 }
 
-} // namespace detail
+} // namespace sim::detail
 
-} // namespace sim
+namespace sim {} // namespace sim

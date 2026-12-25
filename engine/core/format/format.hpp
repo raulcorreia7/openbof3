@@ -1,7 +1,7 @@
 #pragma once
 
 // Unified namespace core::format exposing the format registry and standard media/data codecs.
-// Zero `using namespace` directives; clean symbol aliases only.
+// Zero `using namespace` directives; clean per-symbol aliases only.
 
 #include <engine/core/asset_store.hpp>
 #include <engine/core/format_adapters.hpp>
@@ -24,7 +24,9 @@ inline void RegisterStandard(core::AssetSystem& store) {
     core::RegisterStandardFormatAdapters(store);
 }
 
-namespace image {
+} // namespace core::format
+
+namespace core::format::image {
 
 using core::AsyncTextureCacheStats;
 using core::AsyncTextureDecoder;
@@ -51,9 +53,9 @@ using core::kRgbaChannels;
     return core::Ktx2DecoderBackendName();
 }
 
-} // namespace image
+} // namespace core::format::image
 
-namespace gltf {
+namespace core::format::gltf {
 
 using core::DecodedGLTFTextures;
 using core::DecodedModelSummary;
@@ -69,9 +71,9 @@ using core::GLTFRead;
     return core::MeshDecoderBackendName();
 }
 
-} // namespace gltf
+} // namespace core::format::gltf
 
-namespace video {
+namespace core::format::video {
 
 using core::IMovieSource;
 using core::MovieCodec;
@@ -95,9 +97,9 @@ OpenWebmAv1Movie(std::vector<core::byte> owned_bytes) {
     return core::OpenWebmAv1Movie(std::move(owned_bytes));
 }
 
-} // namespace video
+} // namespace core::format::video
 
-namespace json {
+namespace core::format::json {
 
 using core::json::AppendEscaped;
 using core::json::Escape;
@@ -107,9 +109,9 @@ using core::json::ParseText;
 using core::json::Value;
 using core::json::Writer;
 
-} // namespace json
+} // namespace core::format::json
 
-namespace toml {
+namespace core::format::toml {
 
 using core::toml::Array;
 using core::toml::ParseText;
@@ -117,15 +119,15 @@ using core::toml::Serialize;
 using core::toml::Table;
 using core::toml::Value;
 
-} // namespace toml
+} // namespace core::format::toml
 
-namespace csv {
+namespace core::format::csv {
 
 using core::DecodedCSV;
 
-} // namespace csv
+} // namespace core::format::csv
 
-namespace markdown {
+namespace core::format::markdown {
 
 using core::MarkdownDocument;
 using core::MarkdownFlavor;
@@ -138,9 +140,9 @@ using core::MarkdownOptions;
     return core::ParseMarkdown(utf8, options);
 }
 
-} // namespace markdown
+} // namespace core::format::markdown
 
-namespace zstd {
+namespace core::format::zstd {
 
 using io::kDefaultZstdCompressionLevel;
 using io::kDefaultZstdMaxOutputBytes;
@@ -156,6 +158,4 @@ Decompress(core::ByteSpan input, core::usize max_output_bytes = kDefaultZstdMaxO
     return io::ZstdDecompress(input, max_output_bytes);
 }
 
-} // namespace zstd
-
-} // namespace core::format
+} // namespace core::format::zstd

@@ -83,7 +83,9 @@ struct ArenaMark {
     u64 generation = 0;
 };
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 
 [[nodiscard]] inline byte* AlignedBlock(byte* base, usize capacity, usize offset, usize size,
                                         usize alignment) noexcept {
@@ -233,7 +235,9 @@ struct ArenaCursor {
     return true;
 }
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 // Minimal zero-vtable arena contract shared by BasicArena compositions and ArenaRef.
 template <class T>

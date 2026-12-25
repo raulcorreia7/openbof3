@@ -1,42 +1,44 @@
-#include "arena_vm.hpp"
+#include "vm.hpp"
 
 #include <cstdlib>
 #include <cstring>
 
-namespace core::detail {
+namespace platform::memory {
 
-void* AlignedAllocate(usize size, usize align) noexcept {
+void* Alloc(core::usize size, core::usize align) noexcept {
     void* ptr = nullptr;
     return ::posix_memalign(&ptr, align, size) == 0 ? ptr : nullptr;
 }
 
-void AlignedFree(void* ptr) noexcept {
+void Free(void* ptr) noexcept {
     std::free(ptr);
 }
 
-constexpr usize kWebAsmPageBytes = 65536u;
+void Purge() noexcept {}
 
-usize VmPageSize() noexcept {
+constexpr core::usize kWebAsmPageBytes = 65536u;
+
+core::usize PageSize() noexcept {
     return kWebAsmPageBytes;
 }
 
-void* VmReserve(usize size) noexcept {
+void* ReservePages(core::usize size) noexcept {
     if (size == 0) return nullptr;
     return std::calloc(1, size);
 }
 
-bool VmCommit(void* ptr, usize size) noexcept {
+bool CommitPages(void* ptr, core::usize size) noexcept {
     return ptr != nullptr && size > 0;
 }
 
-bool VmDecommit(void* ptr, usize size) noexcept {
+bool DecommitPages(void* ptr, core::usize size) noexcept {
     if (ptr == nullptr || size == 0) return false;
     std::memset(ptr, 0, size);
     return true;
 }
 
-void VmRelease(void* ptr, usize /*size*/) noexcept {
+void ReleasePages(void* ptr, core::usize /*size*/) noexcept {
     std::free(ptr);
 }
 
-} // namespace core::detail
+} // namespace platform::memory

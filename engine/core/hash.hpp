@@ -62,7 +62,9 @@ template <std::integral T, core::usize E>
     return hash;
 }
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 
 inline constexpr core::usize kCrc32TableSize = 256u;
 inline constexpr core::u32 kCrc32ReflectedPoly = 0xEDB88320u;
@@ -82,7 +84,9 @@ inline constexpr core::u32 kCrc32ByteMask = 0xFFu;
 
 inline constexpr std::array<core::u32, kCrc32TableSize> kCrc32Table = MakeCrc32Table();
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 // IEEE 802.3 CRC-32 (ZIP / PNG / PK4 standard, zero external zlib dependency).
 template <byte_like B, core::usize E>

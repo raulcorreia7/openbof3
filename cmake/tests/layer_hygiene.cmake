@@ -87,8 +87,8 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/io/vfs_text.cpp"
 	"#include <engine/core/io/vfs_text.hpp>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/format/image.cpp"
 	"#include <engine/core/format_adapters.hpp>\n")
-openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/retail/item.hpp"
-	"namespace bof3::retail { struct Item; }\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/assets/formats/item.hpp"
+	"namespace bof3::assets::formats { struct Item; }\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/dialogue/dialogue_state.cpp"
 	"#include <bof3/dialogue.hpp>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/battle/battle_members.hpp"
@@ -113,6 +113,8 @@ openbof_forbidden_fixture(misplaced_test "engine/modding/pack/data_test.cpp" "in
 openbof_forbidden_fixture(misplaced_tool_test "tools/cook/test_data.py" "import unittest\n")
 openbof_forbidden_fixture(embedded_test "engine/sim/solver.cpp" "TEST_CASE(\"test\") {}\n")
 openbof_forbidden_fixture(test_header "engine/core/io.cpp" "#include \"../tests/io.hpp\"\n")
+openbof_forbidden_fixture(global_detail "engine/core/bad.hpp" "namespace detail { int x; }\n")
+openbof_forbidden_fixture(legacy_retail_ns "games/bof3/bad.hpp" "namespace bof3::retail { int x; }\n")
 openbof_forbidden_fixture(sdl_in_sim "engine/sim/display.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(filesystem_in_sim "engine/sim/paths.cpp" "#include <filesystem>\n")
 openbof_forbidden_fixture(fstream_in_sim "engine/sim/loader.cpp" "#include <fstream>\n")

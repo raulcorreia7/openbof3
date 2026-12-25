@@ -157,7 +157,7 @@ struct Frustum {
     }
 };
 
-namespace math::detail {
+namespace core::math::detail {
 
 [[nodiscard]] inline bool IsFiniteVec3(Vec3 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -176,7 +176,7 @@ namespace math::detail {
     return t_min <= t_max;
 }
 
-} // namespace math::detail
+} // namespace core::math::detail
 
 // Returns nearest non-negative ray parameter t hitting `box`, or nullopt on miss/invalid ray.
 [[nodiscard]] inline std::optional<f32> IntersectRayAabb(const Ray& ray, const Bounds& box) noexcept {

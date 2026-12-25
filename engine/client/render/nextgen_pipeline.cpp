@@ -49,7 +49,7 @@ FrameGraph& NextGenPipeline::Graph() noexcept {
 const FrameGraph& NextGenPipeline::Graph() const noexcept {
     return m_impl->frame_graph;
 }
-const anim::PoseBuffer& NextGenPipeline::CurrentPose() const noexcept {
+const sim::anim::PoseBuffer& NextGenPipeline::CurrentPose() const noexcept {
     return m_impl->pose;
 }
 

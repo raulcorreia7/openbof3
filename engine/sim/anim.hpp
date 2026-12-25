@@ -8,7 +8,7 @@
 
 #include <vector>
 
-namespace anim {
+namespace sim::anim {
 
 using core::cstr;
 using core::f32;
@@ -59,4 +59,6 @@ void BlendPoses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer&
 void ComputeModelMatrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
                           std::vector<Mat4>& out_model_matrices);
 
-} // namespace anim
+} // namespace sim::anim
+
+namespace anim = sim::anim;

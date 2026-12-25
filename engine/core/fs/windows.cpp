@@ -159,7 +159,9 @@ std::expected<void, VfsError> visit_entry(const directory_node& node, const WIN3
 
 } // namespace
 
-namespace detail {
+} // namespace platform::backend
+
+namespace platform::backend::detail {
 
 std::expected<std::wstring, io::VfsError> host_path(const std::filesystem::path& path) {
     std::wstring native = path.native();
@@ -216,7 +218,9 @@ std::expected<opened_file, io::VfsError> open_regular_at_path(const std::wstring
     return opened_file{std::move(opened), status->size};
 }
 
-} // namespace detail
+} // namespace platform::backend::detail
+
+namespace platform::backend {
 
 std::expected<directory_handle, io::VfsError> open_root(const std::filesystem::path& path, root_access access) {
     if (access == root_access::write) {

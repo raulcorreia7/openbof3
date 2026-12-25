@@ -1,6 +1,6 @@
 #pragma once
 
-// Shallow umbrella header for sim public APIs.
+// Shallow umbrella header for sim public APIs and 1:1 subsystem namespaces.
 
 #include <engine/sim/anim.hpp>
 #include <engine/sim/components.hpp>
@@ -27,3 +27,48 @@
 #include <engine/sim/scheduler.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
+
+namespace sim::world {
+using sim::Name;
+using sim::Parent;
+using sim::PrefabRef;
+using sim::PrevTransform;
+using sim::SimWorld;
+using sim::Teleported;
+using sim::Transform;
+using sim::WorldTransform;
+} // namespace sim::world
+
+namespace sim::physics {
+using sim::Aabb;
+using sim::CharacterBody;
+using sim::Heightfield;
+using sim::NavMesh;
+using sim::NavMeshConfig;
+using sim::PhysicsWorld;
+using sim::RigidBodyDesc;
+} // namespace sim::physics
+
+namespace sim::script {
+using sim::LuauHost;
+using sim::LuauQuotas;
+using sim::ModScriptSet;
+using sim::PrototypeRecord;
+} // namespace sim::script
+
+namespace sim::snapshot {
+using sim::AsyncSnapshotSaver;
+using sim::LoadWorldBinary;
+using sim::RewindBuffer;
+using sim::SaveWorldBinary;
+using sim::WorldSnapshotBinary;
+} // namespace sim::snapshot
+
+namespace sim::module {
+using sim::GameHost;
+using sim::HostBridge;
+using sim::InputSnapshot;
+using sim::LateInputLatch;
+using sim::ModOptions;
+using sim::RenderFrameOutput;
+} // namespace sim::module

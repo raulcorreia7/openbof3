@@ -10,9 +10,9 @@
 #include <thread>
 #include <vector>
 
-namespace core {
+namespace core {} // namespace core
 
-namespace detail {
+namespace core::detail {
 
 [[nodiscard]] u32& TlsThreadIndex() noexcept;
 
@@ -33,7 +33,9 @@ struct PinnedQueue {
     std::deque<PinnedTask*> tasks;
 };
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 struct JobSystem::Impl {
     u32 num_workers = 1;

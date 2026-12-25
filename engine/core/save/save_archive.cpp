@@ -34,7 +34,9 @@ bool RemoveSectionImpl(std::vector<SaveSection>& sections, std::string_view ns, 
 
 } // namespace
 
-namespace detail {
+} // namespace io
+
+namespace io::detail {
 
 Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSlotRecord>& slots) {
     std::unordered_set<std::string_view> seen;
@@ -46,7 +48,9 @@ Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSl
     return {};
 }
 
-} // namespace detail
+} // namespace io::detail
+
+namespace io {
 
 const SaveSection* SaveSlotRecord::FindSection(std::string_view ns, SectionKind kind) const noexcept {
     return FindSectionImpl(sections, ns, kind);

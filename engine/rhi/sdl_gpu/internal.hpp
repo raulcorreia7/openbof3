@@ -12,9 +12,9 @@
 #include <cstddef>
 #include <vector>
 
-namespace rhi {
+namespace rhi {} // namespace rhi
 
-namespace detail {
+namespace rhi::detail {
 
 constexpr u32 kSdlMaxFragmentSamplers = 16u;
 constexpr u32 kSdlMaxUniformSlots = 4u;
@@ -123,7 +123,9 @@ inline void DestroyTrackedResource(SDL_GPUDevice* gpu, core::PoolArena<RecordT>&
     (void)pool.destroy(raw);
 }
 
-} // namespace detail
+} // namespace rhi::detail
+
+namespace rhi {
 
 struct Device::Impl {
     SDL_GPUDevice* gpu = nullptr;

@@ -34,7 +34,9 @@ void HashStr(SHA256Hasher& hasher, StrView text) {
 
 } // namespace
 
-namespace detail {
+} // namespace sim
+
+namespace sim::detail {
 
 std::vector<ReplaySettingEntry> CanonicalizeSettings(Span<ReplaySettingEntry> settings) {
     std::vector<ReplaySettingEntry> sorted(settings.begin(), settings.end());
@@ -56,7 +58,9 @@ bool EventsAreMonotonic(Span<ReplayEvent> events) noexcept {
     return true;
 }
 
-} // namespace detail
+} // namespace sim::detail
+
+namespace sim {
 
 Str ReplaySessionHeader::ComputeModStackSha256() const {
     SHA256Hasher hasher{};

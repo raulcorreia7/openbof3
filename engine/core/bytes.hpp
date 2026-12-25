@@ -18,7 +18,9 @@ template <class B>
 concept byte_like = std::same_as<std::remove_cv_t<B>, std::byte> || std::same_as<std::remove_cv_t<B>, unsigned char> ||
                     std::same_as<std::remove_cv_t<B>, char>;
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 template <byte_like B> [[nodiscard]] constexpr core::u8 Octet(B byte) noexcept {
     return static_cast<core::u8>(static_cast<unsigned char>(byte));
 }
@@ -44,7 +46,9 @@ template <std::unsigned_integral T, bool big_endian, byte_like B> constexpr void
 [[nodiscard]] constexpr bool Fits(core::usize size, core::usize offset, core::usize count) noexcept {
     return offset <= size && count <= size - offset;
 }
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 // Unchecked forms: the caller has already proven that sizeof(T) bytes are readable.
 template <std::unsigned_integral T, byte_like B> [[nodiscard]] constexpr T LoadLe(const B* bytes) noexcept {

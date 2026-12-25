@@ -27,7 +27,7 @@ inline constexpr usize kMat4ExpectedBytes = 64u;
 static_assert(sizeof(Mat3) == kMat3ExpectedBytes && std::is_trivially_copyable_v<Mat3>);
 static_assert(sizeof(Mat4) == kMat4ExpectedBytes && std::is_trivially_copyable_v<Mat4>);
 
-namespace math {
+namespace core::math {
 
 [[nodiscard]] constexpr Vec3 Mul(const Mat3& m, const Vec3& v) noexcept {
     return m * v;
@@ -166,7 +166,7 @@ namespace math {
     return Vec3{r.x, r.y, r.z};
 }
 
-} // namespace math
+} // namespace core::math
 
 namespace core {
 

@@ -9,9 +9,9 @@
 #include <type_traits>
 #include <utility>
 
-namespace core {
+namespace core {} // namespace core
 
-namespace detail {
+namespace core::detail {
 
 struct ArenaRefOps {
     void* (*alloc_bytes)(void*, usize, usize) noexcept;
@@ -44,7 +44,9 @@ inline constexpr ArenaRefOps kArenaRefOps{
     [](const void* ctx, const void* ptr) noexcept -> bool { return static_cast<const Arena*>(ctx)->Owns(ptr); },
 };
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 // Cheap non-owning type-erased arena handle for runtime substitution through std::pmr bridges.
 class ArenaRef {

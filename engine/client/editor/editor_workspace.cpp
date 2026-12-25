@@ -40,13 +40,17 @@ constexpr usize kP95Denominator = 100u;
 
 } // namespace
 
-namespace detail {
+} // namespace client
+
+namespace client::detail {
 
 bool PointInRect(Vec2 pt, f32 x, f32 y, f32 w, f32 h) noexcept {
     return pt.x >= x && pt.x <= (x + w) && pt.y >= y && pt.y <= (y + h);
 }
 
-} // namespace detail
+} // namespace client::detail
+
+namespace client {
 
 StrView EditorPlayModeName(EditorPlayMode mode) noexcept {
     switch (mode) {

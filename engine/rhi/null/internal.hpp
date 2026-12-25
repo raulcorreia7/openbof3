@@ -8,9 +8,9 @@
 #include <ankerl/unordered_dense.h>
 #include <vector>
 
-namespace rhi {
+namespace rhi {} // namespace rhi
 
-namespace detail {
+namespace rhi::detail {
 
 inline constexpr u32 kNullMaxFragmentSamplers = 8u;
 inline constexpr u32 kNullMaxUniformSlots = 4u;
@@ -59,7 +59,9 @@ struct CommandListRecord {
     FrameStats stats{};
 };
 
-} // namespace detail
+} // namespace rhi::detail
+
+namespace rhi {
 
 struct Device::Impl {
     core::PoolArena<detail::BufferRecord> buffers;

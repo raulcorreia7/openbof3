@@ -9,7 +9,7 @@
 #include <concepts>
 #include <numbers>
 
-namespace math {
+namespace core::math {
 
 inline constexpr f32 kPi = std::numbers::pi_v<f32>;
 inline constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
@@ -128,7 +128,7 @@ template <std::floating_point T> [[nodiscard]] inline T Fma(T a, T b, T c) noexc
     return std::fma(a, b, c);
 }
 
-} // namespace math
+} // namespace core::math
 
 namespace core {
 
@@ -137,3 +137,5 @@ using math::NearlyEqual;
 using math::NearZero;
 
 } // namespace core
+
+namespace math = core::math;

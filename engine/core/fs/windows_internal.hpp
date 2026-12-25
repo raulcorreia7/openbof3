@@ -63,7 +63,9 @@ struct opened_file {
 [[nodiscard]] io::vfs_error error_of(unsigned long error) noexcept;
 [[nodiscard]] std::wstring temporary_path(std::wstring_view path, core::u64 instance, core::u64 sequence);
 
-namespace detail {
+} // namespace platform::backend
+
+namespace platform::backend::detail {
 
 [[nodiscard]] std::expected<std::wstring, io::vfs_error> host_path(const std::filesystem::path& path);
 [[nodiscard]] std::wstring join_path(const std::wstring& base, std::wstring_view name);
@@ -75,6 +77,6 @@ namespace detail {
                                                              std::span<const std::byte> bytes);
 [[nodiscard]] std::expected<opened_file, io::vfs_error> open_path_file(const std::filesystem::path& path);
 
-} // namespace detail
+} // namespace platform::backend::detail
 
-} // namespace platform::backend
+namespace platform::backend {} // namespace platform::backend

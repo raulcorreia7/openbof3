@@ -4,7 +4,7 @@
 #include <cmath>
 #include <utility>
 
-namespace anim {
+namespace sim::anim {
 
 namespace {
 
@@ -91,4 +91,4 @@ void ComputeModelMatrices(const SkeletonDesc& skeleton, const PoseBuffer& local_
     }
 }
 
-} // namespace anim
+} // namespace sim::anim

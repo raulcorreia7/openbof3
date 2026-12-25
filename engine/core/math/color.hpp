@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-namespace math::detail {
+namespace core::math::detail {
 
 inline constexpr u32 kByteMask = 0xFFu;
 inline constexpr u32 kShiftByte1 = 8u;
@@ -75,7 +75,7 @@ inline constexpr f32 kLmsToRgbBS = 1.7076147010f;
     return static_cast<u8>(std::lround(math::Saturate(v) * kByteScale));
 }
 
-} // namespace math::detail
+} // namespace core::math::detail
 
 struct Color {
     u8 r = 0u;

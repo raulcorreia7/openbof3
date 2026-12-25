@@ -42,7 +42,7 @@ using I16Vec2 = glm::i16vec2;
 using I16Vec3 = glm::i16vec3;
 using I64Vec2 = glm::i64vec2;
 
-namespace math::detail {
+namespace core::math::detail {
 inline constexpr glm::length_t kVec3Dim = 3;
 inline constexpr usize kI16Vec2Bytes = 4u;
 inline constexpr usize kI16Vec3Bytes = 6u;
@@ -51,7 +51,7 @@ inline constexpr usize kVec3Bytes = 12u;
 inline constexpr usize kVec4Bytes = 16u;
 inline constexpr usize kDVec3Bytes = 24u;
 inline constexpr usize kDVec4Bytes = 32u;
-} // namespace math::detail
+} // namespace core::math::detail
 
 static_assert(sizeof(Vec2) == math::detail::kVec2Bytes && sizeof(Vec3) == math::detail::kVec3Bytes &&
               sizeof(Vec4) == math::detail::kVec4Bytes);
@@ -72,7 +72,7 @@ static_assert(std::is_trivially_copyable_v<Vec2> && std::is_trivially_copyable_v
               std::is_trivially_copyable_v<I16Vec2> && std::is_trivially_copyable_v<I16Vec3> &&
               std::is_trivially_copyable_v<I64Vec2>);
 
-namespace math {
+namespace core::math {
 
 template <glm::length_t L, typename T, glm::qualifier Q>
 [[nodiscard]] constexpr T Dot(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
@@ -182,7 +182,7 @@ template <glm::length_t L, std::floating_point T, glm::qualifier Q>
     return glm::fma(a, b, c);
 }
 
-} // namespace math
+} // namespace core::math
 
 namespace core {
 

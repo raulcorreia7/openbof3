@@ -172,7 +172,9 @@ Expected<AssetPayload, AssetError> DecodeGltfImage(const cgltf_data& data, const
 
 } // namespace
 
-namespace detail {
+} // namespace core
+
+namespace core::detail {
 
 Expected<AssetPayload, AssetError> DecodeGltf(ByteSpan raw) {
     auto data = ParseGltf(raw);
@@ -188,7 +190,9 @@ Expected<AssetPayload, AssetError> DecodeGltf(ByteSpan raw) {
     return out;
 }
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 Expected<DecodedGLTFTextures, AssetError> DecodeGltfTextures(ByteSpan raw, const GLTFRead& read) {
     const auto data = ParseGltf(raw);

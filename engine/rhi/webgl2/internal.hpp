@@ -10,9 +10,9 @@
 #include <emscripten/html5.h>
 #include <vector>
 
-namespace rhi {
+namespace rhi {} // namespace rhi
 
-namespace detail {
+namespace rhi::detail {
 
 inline constexpr u32 kWebGL2MaxFragmentSamplers = 8u;
 inline constexpr u32 kWebGL2MaxUniformSlots = 4u;
@@ -69,7 +69,9 @@ struct CommandListRecord {
     FrameStats stats{};
 };
 
-} // namespace detail
+} // namespace rhi::detail
+
+namespace rhi {
 
 struct Device::Impl {
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gl_ctx = 0;

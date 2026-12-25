@@ -16,16 +16,18 @@
 #include <utility>
 #include <vector>
 
-namespace core {
+namespace core {} // namespace core
 
-namespace detail {
+namespace core::detail {
 inline constexpr u64 kSplitMixIncrement = 0x9E3779B97F4A7C15ULL;
 inline constexpr u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
 inline constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
 inline constexpr u32 kSplitMixShift1 = 30u;
 inline constexpr u32 kSplitMixShift2 = 27u;
 inline constexpr u32 kSplitMixShift3 = 31u;
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 class SplitMix64 {
 public:

@@ -68,7 +68,9 @@ void MergeTomlTableInto(toml::table& dst, const toml::table& src) {
 
 } // namespace
 
-namespace detail {
+} // namespace openbof
+
+namespace openbof::detail {
 
 Expected<io::Version, PackError> ParseSemver(StrView text, StrView field_name) {
     if (text.empty()) {
@@ -150,7 +152,9 @@ Expected<std::vector<io::Dependency>, PackError> ParseDependencies(const toml::t
     return std::unexpected(PackError{"'dependencies' must be a table or array of tables"});
 }
 
-} // namespace detail
+} // namespace openbof::detail
+
+namespace openbof {
 
 Expected<Str, PackError> DeepMergeTomlLayers(Span<const StrView> toml_layers) {
     toml::table merged;

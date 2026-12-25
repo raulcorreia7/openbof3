@@ -1,15 +1,17 @@
 #include "jobs_internal.hpp"
 
-namespace core {
+namespace core {} // namespace core
 
-namespace detail {
+namespace core::detail {
 
 u32& TlsThreadIndex() noexcept {
     thread_local u32 index = 0;
     return index;
 }
 
-} // namespace detail
+} // namespace core::detail
+
+namespace core {
 
 JobSystem::Impl::Impl(u32 requested_workers) {
     if (requested_workers == 0) {

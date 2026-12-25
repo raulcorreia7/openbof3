@@ -9,9 +9,9 @@
 #include <cmath>
 #include <cstdio>
 
-namespace client {
+namespace client {} // namespace client
 
-namespace detail {
+namespace client::detail {
 
 Str FormatBytes(usize bytes) {
     constexpr usize kFormatBufferBytes = 64u;
@@ -29,7 +29,9 @@ Str FormatBytes(usize bytes) {
     return Str{buf};
 }
 
-} // namespace detail
+} // namespace client::detail
+
+namespace client {
 
 namespace {
 

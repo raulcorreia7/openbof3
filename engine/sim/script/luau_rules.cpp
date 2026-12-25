@@ -220,7 +220,9 @@ int RulesExecute(lua_State* state) {
 
 } // namespace
 
-namespace detail {
+} // namespace sim
+
+namespace sim::detail {
 
 void RegisterLuauRules(lua_State* state, Host* host) {
     PushLibTable(state, host, "rules",
@@ -231,6 +233,6 @@ void RegisterLuauRules(lua_State* state, Host* host) {
                   {"tag", &RulesTag}});
 }
 
-} // namespace detail
+} // namespace sim::detail
 
-} // namespace sim
+namespace sim {} // namespace sim
