@@ -4,11 +4,11 @@
 // Builds 3D geometry from decoded retail EMI FieldMap quads & AreaModels, places interactive Master dolls
 // for all unlocked/apprenticed Masters, and enforces interior weather gating.
 
-#include <bof3/components.hpp>
-#include <bof3/events.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/systems/party.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/systems/party.hpp>
-#include <bof3/types.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>

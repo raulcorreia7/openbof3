@@ -1,5 +1,5 @@
-#include <bof3/status_fade.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/status_fade.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 #include <utility>

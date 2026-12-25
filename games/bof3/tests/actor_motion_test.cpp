@@ -1,5 +1,5 @@
-#include <bof3/actor_motion.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/actor_motion.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 

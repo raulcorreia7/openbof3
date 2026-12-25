@@ -3,7 +3,7 @@
 #include <bof3/retail/cues.hpp>
 #include <bof3/retail/sep.hpp>
 #include <bof3/retail/vab.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include "catalog.hpp"
 #include "streams.hpp"

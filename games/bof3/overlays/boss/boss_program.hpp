@@ -5,10 +5,10 @@
 // Includes multi-part boss bodies (Nue, Balio & Sunder, Stallion, Garr, Mikba, Elder,
 // Dragon Lord, Chimera, Teepo, Myria) and boss034 Berserk Rei Weretiger hook.
 
-#include <bof3/boss_rules.hpp>
 #include <bof3/overlays/shared/program_registry.hpp>
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/boss_rules.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 

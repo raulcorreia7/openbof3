@@ -1,4 +1,4 @@
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include "../field_grid.hpp"
 

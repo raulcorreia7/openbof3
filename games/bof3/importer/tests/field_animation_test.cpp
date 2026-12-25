@@ -2,7 +2,7 @@
 #include <bof3/retail/addresses.hpp>
 #include <bof3/retail/emi.hpp>
 #include <bof3/retail/script.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include "../field_animation.hpp"
 

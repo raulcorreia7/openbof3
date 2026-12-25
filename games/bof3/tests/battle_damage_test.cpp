@@ -1,5 +1,5 @@
-#include <bof3/battle_damage.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/battle_damage.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

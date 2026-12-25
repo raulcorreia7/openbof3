@@ -7,7 +7,7 @@
 // - Gary & Mogu charred body drop + scene record 0x5F restoration on Battle_EndBattle.
 
 #include <bof3/overlays/bmagic/bmagic_prim_emitter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 

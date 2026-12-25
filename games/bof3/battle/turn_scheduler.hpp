@@ -4,10 +4,10 @@
 // Defaults to Original PS1 LCG RNG with [-7, +8] enemy agility jitter,
 // retail party priority multipliers, EX turn qualification, and preemptive/ambush rules.
 
-#include <bof3/combat_formulas.hpp>
-#include <bof3/components.hpp>
-#include <bof3/turn_order.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/combat_formulas.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/turn_order.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 

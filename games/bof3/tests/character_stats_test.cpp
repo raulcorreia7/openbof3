@@ -1,5 +1,5 @@
-#include <bof3/character_stats.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/character_stats.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>

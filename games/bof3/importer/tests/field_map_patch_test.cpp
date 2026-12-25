@@ -1,5 +1,5 @@
 #include <bof3/retail/area.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/scalars.hpp>
 
 #include "../field_map_patch.hpp"

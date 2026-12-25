@@ -227,6 +227,58 @@ void FishingController::Reset(u32 seed) {
     m_active_fish.clear();
 }
 
+namespace {
+
+void HydrateManilloAndSpots(const bof3::core::CatalogView& catalog, std::vector<ManilloTradeDef>& trades,
+                            std::vector<FishingSpotDef>& spots) {
+    const auto* db = catalog.Prototypes();
+    if (db == nullptr) return;
+    for (const auto& id : db->Ids("manillo")) {
+        const auto* rec = db->find("manillo", id);
+        if (rec == nullptr) continue;
+        ManilloTradeDef trade{};
+        trade.id = ParseU32(rec->id, 0u);
+        trade.item_id = bof3::core::CatalogView::ReadU32(*rec, "item", 0u);
+        trade.category = bof3::core::CatalogView::ReadU32(*rec, "category", 0u);
+        trade.coin_cost =
+            bof3::core::CatalogView::ReadU32(*rec, "coins", kDefaultCoinBase + trade.id * kDefaultCoinPerTrade);
+        for (const auto& [k, v] : rec->numbers) {
+            if (k.starts_with("fish_") && v > 0.0) {
+                const u32 fish_id = ParseU32(StrView{k}.substr(kFishPrefixLen), 0u);
+                if (fish_id >= kFirstFishId) {
+                    trade.fish_cost.push_back({fish_id, static_cast<u32>(std::llround(v))});
+                }
+            }
+        }
+        std::ranges::sort(trade.fish_cost, {}, &ManilloCostEntry::fish_id);
+        trades.push_back(std::move(trade));
+    }
+    for (const auto& id : db->Ids("fishing_spot")) {
+        const auto* rec = db->find("fishing_spot", id);
+        if (rec == nullptr) continue;
+        FishingSpotDef spot{};
+        spot.index = ParseU32(rec->id, 0u);
+        for (const auto& [k, v] : rec->numbers) {
+            if (k.starts_with("fish_") && v > 0.0) {
+                const u32 fish_id = ParseU32(StrView{k}.substr(kFishPrefixLen), 0u);
+                if (fish_id >= kFirstFishId) {
+                    spot.stock.emplace_back(fish_id, static_cast<u32>(std::llround(v)));
+                }
+            }
+        }
+        std::ranges::sort(spot.stock, {}, [](const auto& p) { return p.first; });
+        for (usize i = 0u; i < kSpotTradeSlots; ++i) {
+            const Str key = "trade_" + std::to_string(i);
+            if (rec->numbers.contains(key)) {
+                spot.trade_ids.push_back(bof3::core::CatalogView::ReadU32(*rec, key, 0u));
+            }
+        }
+        spots.push_back(std::move(spot));
+    }
+}
+
+} // namespace
+
 void FishingController::HydrateFromCatalog(const bof3::core::CatalogView& catalog) {
     m_species.clear();
     m_rods.clear();
@@ -270,48 +322,7 @@ void FishingController::HydrateFromCatalog(const bof3::core::CatalogView& catalo
         lure.sink_rate = kLureSinkBase + kLureSinkStep * static_cast<f32>(lure.family % kLureFamilyCount);
         m_lures.push_back(lure);
     }
-    for (const auto& id : db->Ids("manillo")) {
-        const auto* rec = db->find("manillo", id);
-        if (rec == nullptr) continue;
-        ManilloTradeDef trade{};
-        trade.id = ParseU32(rec->id, 0u);
-        trade.item_id = bof3::core::CatalogView::ReadU32(*rec, "item", 0u);
-        trade.category = bof3::core::CatalogView::ReadU32(*rec, "category", 0u);
-        trade.coin_cost =
-            bof3::core::CatalogView::ReadU32(*rec, "coins", kDefaultCoinBase + trade.id * kDefaultCoinPerTrade);
-        for (const auto& [k, v] : rec->numbers) {
-            if (k.starts_with("fish_") && v > 0.0) {
-                const u32 fish_id = ParseU32(StrView{k}.substr(kFishPrefixLen), 0u);
-                if (fish_id >= kFirstFishId) {
-                    trade.fish_cost.push_back({fish_id, static_cast<u32>(std::llround(v))});
-                }
-            }
-        }
-        std::ranges::sort(trade.fish_cost, {}, &ManilloCostEntry::fish_id);
-        m_trades.push_back(std::move(trade));
-    }
-    for (const auto& id : db->Ids("fishing_spot")) {
-        const auto* rec = db->find("fishing_spot", id);
-        if (rec == nullptr) continue;
-        FishingSpotDef spot{};
-        spot.index = ParseU32(rec->id, 0u);
-        for (const auto& [k, v] : rec->numbers) {
-            if (k.starts_with("fish_") && v > 0.0) {
-                const u32 fish_id = ParseU32(StrView{k}.substr(kFishPrefixLen), 0u);
-                if (fish_id >= kFirstFishId) {
-                    spot.stock.emplace_back(fish_id, static_cast<u32>(std::llround(v)));
-                }
-            }
-        }
-        std::ranges::sort(spot.stock, {}, [](const auto& p) { return p.first; });
-        for (usize i = 0u; i < kSpotTradeSlots; ++i) {
-            const Str key = "trade_" + std::to_string(i);
-            if (rec->numbers.contains(key)) {
-                spot.trade_ids.push_back(bof3::core::CatalogView::ReadU32(*rec, key, 0u));
-            }
-        }
-        m_spots.push_back(std::move(spot));
-    }
+    HydrateManilloAndSpots(catalog, m_trades, m_spots);
 
     std::ranges::sort(m_species, {}, &FishSpeciesDef::id);
     std::ranges::sort(m_rods, {}, &RodDef::id);

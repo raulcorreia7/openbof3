@@ -6,6 +6,9 @@ add_library(bof3_party STATIC
 	growth_table.cpp
 	masters.cpp
 	progression.cpp
+	systems_inventory.cpp
+	systems_party.cpp
+	systems_stats.cpp
 )
 add_library(bof3::party ALIAS bof3_party)
 target_compile_features(bof3_party PUBLIC cxx_std_23)
@@ -18,6 +21,10 @@ target_sources(bof3_party PUBLIC
 		growth_table.hpp
 		masters.hpp
 		progression.hpp
+		../rules/systems/inventory.hpp
+		../rules/systems/party.hpp
+		../rules/systems/post_battle_recovery.hpp
+		../rules/systems/stats.hpp
 )
 target_link_libraries(bof3_party
 	PUBLIC

@@ -13,10 +13,10 @@
 #include <bof3/menu/shop_controller.hpp>
 #include <bof3/party/dragon.hpp>
 #include <bof3/party/masters.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/systems/party.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/save/memory_card.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/systems/party.hpp>
-#include <bof3/types.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>

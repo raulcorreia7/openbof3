@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/domain/scenario/runtime.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/scenario/runtime.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <vector>
 

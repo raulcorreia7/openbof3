@@ -88,7 +88,7 @@ function(openbof_check_dependency_graph)
 	set(layer_sdk openbof_sdk_modding_host openbof_sdk_api openbof_sdk_client openbof_sdk_modding openbof_sdk)
 	set(layer_gameplay bof3_gameplay)
 	set(layer_schema bof3_schema bof3_codecs)
-	set(layer_game bof3_slice bof3_story bof3_shell bof3_game sandbox_game
+	set(layer_game bof3_shell bof3_game sandbox_game
 		bof3_core bof3_modding bof3_field bof3_battle bof3_menu bof3_party bof3_inventory bof3_scenario bof3_dialogue
 		bof3_script bof3_overlays_shared bof3_overlays_plchar bof3_overlays_scenario bof3_overlays_area
 		bof3_overlays_bmagic bof3_overlays_boss

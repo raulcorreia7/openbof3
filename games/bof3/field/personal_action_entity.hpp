@@ -1,9 +1,9 @@
 #pragma once
 
-#include <bof3/field_forage.hpp>
-#include <bof3/personal_actions.hpp>
-#include <bof3/rock_collision.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/field_forage.hpp>
+#include <bof3/rules/personal_actions.hpp>
+#include <bof3/rules/rock_collision.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <engine/sim/world.hpp>

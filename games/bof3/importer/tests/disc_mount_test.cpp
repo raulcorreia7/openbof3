@@ -1,6 +1,6 @@
 #include <bof3/importer/disc_mount.hpp>
 #include <bof3/importer/retail_adapter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/utf8.hpp>
 
 #include "../streams.hpp"

@@ -2,7 +2,7 @@
 
 // Minimal public battle contract types (zero filesystem/fstream/cstdio includes).
 
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 

@@ -1,7 +1,7 @@
 #include "inn_controller.hpp"
 
-#include <bof3/systems/post_battle_recovery.hpp>
-#include <bof3/systems/stats.hpp>
+#include <bof3/rules/systems/post_battle_recovery.hpp>
+#include <bof3/rules/systems/stats.hpp>
 
 #include <format>
 #include <utility>

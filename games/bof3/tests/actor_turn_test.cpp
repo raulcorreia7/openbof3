@@ -1,5 +1,5 @@
-#include <bof3/actor_turn.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/actor_turn.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 

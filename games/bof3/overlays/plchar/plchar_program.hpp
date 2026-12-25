@@ -1,8 +1,8 @@
 #pragma once
 
 #include <bof3/overlays/shared/program_registry.hpp>
-#include <bof3/personal_actions.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/personal_actions.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 

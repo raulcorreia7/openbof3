@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bof3/dialogue.hpp>
+#include <bof3/rules/dialogue.hpp>
 
 #include <map>
 #include <span>

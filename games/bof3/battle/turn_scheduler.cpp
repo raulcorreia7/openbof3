@@ -1,6 +1,6 @@
 #include "turn_scheduler.hpp"
 
-#include <bof3/events.hpp>
+#include <bof3/rules/events.hpp>
 
 #include <algorithm>
 #include <array>

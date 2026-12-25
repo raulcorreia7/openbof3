@@ -1,5 +1,5 @@
-#include <bof3/block_motion.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/block_motion.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

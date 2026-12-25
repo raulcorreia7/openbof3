@@ -2,8 +2,8 @@
 
 #include <bof3/field/field_camera.hpp>
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/types.hpp>
 #include <engine/core/rng.hpp>
 #include <openbof/contract.hpp>
 

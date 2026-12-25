@@ -1,5 +1,5 @@
-#include <bof3/dialogue.hpp>
-#include <bof3/scenario_state.hpp>
+#include <bof3/rules/dialogue.hpp>
+#include <bof3/rules/scenario_state.hpp>
 
 #include "fixtures/dialogue_fixture.hpp"
 

@@ -8,7 +8,7 @@ else()
 	set(BUILD_TESTING OFF)
 	add_subdirectory("../../../.." openbof EXCLUDE_FROM_ALL)
 endif()
-if(TARGET bof3_game OR TARGET bof3_importer OR TARGET bof3_slice)
+if(TARGET bof3_game OR TARGET bof3_importer)
 	message(FATAL_ERROR "Gameplay-only builds must leave the campaign and importer disabled")
 endif()
 
