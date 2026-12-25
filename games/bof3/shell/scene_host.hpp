@@ -40,8 +40,13 @@
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
+#include <memory>
 #include <variant>
 #include <vector>
+
+namespace bof3 {
+class Game;
+}
 
 namespace bof3::shell {
 
@@ -114,12 +119,17 @@ enum class SceneKind : u8 {
 class ShellHost {
 public:
     ShellHost();
+    ~ShellHost();
+    ShellHost(const ShellHost&) = delete;
+    ShellHost& operator=(const ShellHost&) = delete;
+    ShellHost(ShellHost&&) = delete;
+    ShellHost& operator=(ShellHost&&) = delete;
 
     bool Load(const openbof::HostServiceTable* services, bool is_reload);
-    static void Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept;
-    static void Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept;
+    void Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept;
+    void Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept;
     void Tick(const openbof::HostServiceTable* services, f64 dt);
-    static void RenderExtract(const openbof::HostServiceTable* services, f64 alpha) noexcept;
+    void RenderExtract(const openbof::HostServiceTable* services, f64 alpha) const;
 
     // Complete WorldSnapshot hot-reload serialization (<50 ms mid-battle F5 round-trip).
     [[nodiscard]] usize Serialize(std::vector<byte>& out_bytes) const;
@@ -182,6 +192,7 @@ private:
     u32 m_chapter = 0u;
     u32 m_prev_buttons = 0u;
     const GameContent* m_content = nullptr;
+    std::unique_ptr<bof3::Game> m_client_runtime{};
 
     SceneVariant m_scene{std::in_place_type<TitleScene>};
 };

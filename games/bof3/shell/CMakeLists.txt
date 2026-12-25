@@ -28,6 +28,7 @@ target_link_libraries(bof3_shell
 		bof3::overlays_plchar
 		bof3::overlays_scenario
 		bof3::overlays_area
+		bof3::slice
 		openbof::sdk_api
 	PRIVATE
 		engine::platform
