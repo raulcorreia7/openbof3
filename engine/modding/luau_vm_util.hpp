@@ -19,7 +19,11 @@
 
 namespace modding::detail {
 
-using namespace core;
+using core::Expected;
+using core::Opt;
+using core::Str;
+using core::StrView;
+using core::usize;
 
 struct SandboxVm : sim::luau_sandbox::QuotaState {
     lua_State* l = nullptr;

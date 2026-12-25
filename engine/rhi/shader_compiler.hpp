@@ -15,10 +15,14 @@
 
 namespace rhi {
 
-using namespace core;
+using core::byte;
+using core::Expected;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
 
 enum class ShaderTarget : u8 {
     NullIR = 0,

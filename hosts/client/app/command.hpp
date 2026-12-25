@@ -6,8 +6,8 @@
 
 namespace client {
 
-using namespace core;
 using core::Str;
+using core::u32;
 
 struct Command {
     sim::InputSnapshot input;

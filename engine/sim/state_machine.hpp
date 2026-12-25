@@ -14,7 +14,15 @@
 
 namespace sim {
 
-using namespace core;
+using core::Expected;
+using core::f32;
+using core::i32;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrID;
+using core::u16;
+using core::usize;
 
 inline constexpr u16 kInvalidStateIndex = 0xFFFFu;
 inline constexpr usize kMaxHfsmDepth = 16u;

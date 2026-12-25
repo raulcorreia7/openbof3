@@ -10,7 +10,8 @@
 
 namespace openbof::l10n {
 
-using namespace core;
+using core::byte;
+using core::u8;
 
 enum class TextEncoding : u8 { Message, Name };
 

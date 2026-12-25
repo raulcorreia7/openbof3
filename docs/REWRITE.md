@@ -3,7 +3,7 @@
 **Unit / Retail-Decoder Parity: 974 / 974 leaves (50 / 50 families)**
 **Interactive Playable Runtime: 974 / 974 leaves (50 / 50 families)**
 
-The [delivery plan](plans/full-transparent-port.md#delivery-backlog) separates the playable campaign from the work left to run it independently. Each row below counts behaviors. The rows vary in size and effort.
+The [architecture contract](architecture/subsystems.md) separates the playable campaign from the engine runtime layers. Each row below counts behaviors. The rows vary in size and effort.
 
 <!-- coverage -->
 

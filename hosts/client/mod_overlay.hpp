@@ -11,9 +11,10 @@
 
 namespace client {
 
-using namespace core;
+using core::Opt;
 using core::Str;
 using core::StrView;
+using core::u32;
 
 class ModOverlay {
 public:

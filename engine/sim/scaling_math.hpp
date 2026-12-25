@@ -7,7 +7,11 @@
 
 namespace sim {
 
-using namespace core;
+using core::f64;
+using core::i32;
+using core::i64;
+using core::u32;
+using core::u8;
 
 enum class ScaleCurve : u8 {
     Classic = 0,

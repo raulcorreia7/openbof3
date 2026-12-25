@@ -17,9 +17,15 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::i32;
+using core::JobSystem;
+using core::Opt;
 using core::Str;
 using core::StrView;
+using core::u64;
+using core::usize;
 
 class SimWorld;
 

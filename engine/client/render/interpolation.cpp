@@ -303,30 +303,4 @@ StepResult FixedTimestepClock::Advance(f64 elapsed_seconds) noexcept {
     return StepResult{ticks, Alpha()};
 }
 
-void LateLatchInput::Publish(u32 held_mask, u32 pressed_mask, f32 move_x, f32 move_y) noexcept {
-    m_held.store(held_mask, std::memory_order_release);
-    m_move_x.store(move_x, std::memory_order_release);
-    m_move_y.store(move_y, std::memory_order_release);
-    if (pressed_mask != 0u) {
-        m_pressed_accum.fetch_or(pressed_mask, std::memory_order_acq_rel);
-    }
-}
-
-sim::InputSnapshot LateLatchInput::Latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept {
-    if (!enabled) return deterministic_fallback;
-    sim::InputSnapshot snap{};
-    snap.held_mask = m_held.load(std::memory_order_acquire);
-    snap.pressed_mask = m_pressed_accum.exchange(0u, std::memory_order_acq_rel);
-    snap.move_x = m_move_x.load(std::memory_order_acquire);
-    snap.move_y = m_move_y.load(std::memory_order_acquire);
-    return snap;
-}
-
-void LateLatchInput::clear() noexcept {
-    m_held.store(0u, std::memory_order_release);
-    m_pressed_accum.store(0u, std::memory_order_release);
-    m_move_x.store(0.0f, std::memory_order_release);
-    m_move_y.store(0.0f, std::memory_order_release);
-}
-
 } // namespace client

@@ -22,9 +22,19 @@ class AudioOutputDevice;
 
 namespace client {
 
-using namespace core;
+using core::AudioClip;
+using core::ByteSpan;
+using core::Expected;
+using core::f32;
+using core::f64;
+using core::Opt;
 using core::SPSCRingBuffer;
 using core::Str;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec3;
 
 inline constexpr u32 kDefaultAudioSampleRateHz = 48000u;
 inline constexpr u32 kDefaultAudioChannels = 2u;

@@ -13,7 +13,14 @@
 
 namespace openbof {
 
-using namespace core;
+using core::Expected;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::u8;
+using core::usize;
 
 enum class PackKind : u8 {
     Base = 0,

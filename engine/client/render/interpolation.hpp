@@ -19,7 +19,15 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::f64;
+using core::FrameArena;
+using core::MutSpan;
+using core::Quat;
+using core::u32;
+using core::Vec2;
+using core::Vec3;
+using core::VirtualArena;
 
 // Keep simulation time independent of presentation cost. Bound catch-up after a stall.
 class FrameSchedule {
@@ -173,17 +181,6 @@ private:
 
 // Lock-free late-latch input buffer: captures freshest platform input right before tick/present
 // when enabled; cleanly bypassed in deterministic/vanilla modes.
-class LateLatchInput {
-public:
-    void Publish(u32 held_mask, u32 pressed_mask, f32 move_x = 0.0f, f32 move_y = 0.0f) noexcept;
-    [[nodiscard]] sim::InputSnapshot Latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept;
-    void clear() noexcept;
-
-private:
-    std::atomic<u32> m_held{0u};
-    std::atomic<u32> m_pressed_accum{0u};
-    std::atomic<f32> m_move_x{0.0f};
-    std::atomic<f32> m_move_y{0.0f};
-};
+using LateLatchInput = sim::LateInputLatch;
 
 } // namespace client

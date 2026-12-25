@@ -8,7 +8,10 @@
 
 namespace test_contract {
 
-using namespace core;
+using core::i32;
+using core::i64;
+using core::u32;
+using core::u64;
 
 inline constexpr u32 kStateMagic = 0x4F424633u;
 inline constexpr u32 kUnitCount = 64u;

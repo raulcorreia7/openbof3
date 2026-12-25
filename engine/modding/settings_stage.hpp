@@ -16,7 +16,15 @@
 
 namespace modding {
 
-using namespace core;
+using core::Expected;
+using core::f64;
+using core::i64;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u8;
+using core::usize;
 
 enum class SettingScope : u8 {
     Startup = 0,

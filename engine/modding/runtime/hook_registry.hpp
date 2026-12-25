@@ -3,6 +3,7 @@
 // Declarative, typed, priority-ordered HookRegistry with error isolation, RAII guards,
 // and seamless C++ <-> Luau RulePipeline interoperability.
 
+#include <engine/core/raii/value_guard.hpp>
 #include <openbof/modding/hook_channel.hpp>
 #include <openbof/modding/hook_types.hpp>
 #include <openbof/modding/string_map.hpp>
@@ -104,11 +105,7 @@ public:
         auto* ch = static_cast<detail::TypedHookChannel<Ctx>*>(it->second.get());
         DispatchReport report;
         {
-            struct DepthGuard {
-                usize& depth;
-                explicit DepthGuard(usize& d) noexcept : depth(d) { ++depth; }
-                ~DepthGuard() { --depth; }
-            } guard{m_dispatch_depth};
+            core::raii::ScopedCounter depth_guard{m_dispatch_depth};
             report = ch->Dispatch(hook_name, ctx, m_fault_limit, m_error_sink);
         }
         if (m_dispatch_depth == 0 && m_pending_clear) {

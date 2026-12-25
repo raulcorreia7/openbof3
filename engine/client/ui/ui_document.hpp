@@ -17,10 +17,19 @@
 
 namespace client {
 
-using namespace core;
+using core::Expected;
+using core::f32;
+using core::f64;
+using core::i64;
+using core::Opt;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec4;
 
 inline constexpr i64 kUIDocumentSchemaVersion = 1;
 inline constexpr usize kMaxUITreeDepth = 32u;

@@ -9,7 +9,9 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::u32;
+using core::Vec3;
 
 inline constexpr f32 kDefaultTraumaDecayPerSec = 1.6f;
 inline constexpr f32 kDefaultShakeNoiseFreqHz = 18.0f;

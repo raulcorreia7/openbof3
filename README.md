@@ -47,7 +47,7 @@ To change one disc asset, try the [title palette mod](docs/architecture/client.m
 
 For a loose-file copy, run `make extract` once (CHD input requires `chdman` on `PATH`) and then `make run DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
 
-Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
+Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [rewrite dashboard](docs/REWRITE.md) and [architecture guide](docs/architecture/subsystems.md) record the verified campaign routes and runtime contracts.
 
 To try a [Studio field export](docs/architecture/modding-and-assets.md#import-studio-field-edits) with that extraction, run `make studio-pack STUDIO="/path/to/export.pk4"` and `make run DISC=build/disc/usa ARGS="--mod build/packs/studio"`.
 

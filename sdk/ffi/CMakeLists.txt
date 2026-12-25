@@ -4,22 +4,18 @@ set(_ffi_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ffi.h" "${_ffi_staged_inc}/openbof/ffi.h" COPYONLY)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/editor_host.h" "${_ffi_staged_inc}/openbof/editor_host.h" COPYONLY)
 
-add_library(openbof_ffi SHARED
-	abi.cpp
-	memcard.cpp
-	emi.cpp
-	tim.cpp
-	vab.cpp
-)
-add_library(openbof::ffi ALIAS openbof_ffi)
-
-target_compile_features(openbof_ffi PRIVATE cxx_std_23)
-target_compile_definitions(openbof_ffi PRIVATE OPENBOF_FFI_BUILD=1)
-target_sources(openbof_ffi PUBLIC
-	FILE_SET HEADERS
-	BASE_DIRS "${_ffi_staged_inc}"
-	FILES
-		"${_ffi_staged_inc}/openbof/ffi.h"
+openbof_library(openbof_ffi
+	TYPE SHARED
+	ALIAS openbof::ffi
+	HEADER_BASE "${_ffi_staged_inc}"
+	SOURCES
+		abi.cpp
+		memcard.cpp
+		emi.cpp
+		tim.cpp
+		vab.cpp
+	HEADERS "${_ffi_staged_inc}/openbof/ffi.h"
+	PRIVATE_DEFS OPENBOF_FFI_BUILD=1
 )
 if(TARGET bof3::retail)
 	target_link_libraries(openbof_ffi PRIVATE bof3::retail)
@@ -32,12 +28,6 @@ set_target_properties(openbof_ffi PROPERTIES
 	VISIBILITY_INLINES_HIDDEN ON
 	LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-)
-target_compile_options(openbof_ffi PRIVATE
-	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
-	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
-	"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>"
-	"$<$<COMPILE_LANG_AND_ID:C,GNU>:-fno-gnu-unique>"
 )
 target_link_options(openbof_ffi PRIVATE
 	$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
@@ -69,47 +59,45 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openbof_ffi.pc"
 )
 
 if(BUILD_TESTING)
-	add_executable(sdk_ffi_c_test tests/ffi_c_test.c)
+	openbof_test(sdk_ffi_c_test
+		SOURCES tests/ffi_c_test.c
+		LIBS openbof::ffi
+		NO_TEST_MAIN
+		NO_WARNINGS
+	)
 	set_target_properties(sdk_ffi_c_test PROPERTIES
 		C_STANDARD 11
 		C_STANDARD_REQUIRED ON
 		C_EXTENSIONS OFF
 	)
-	target_link_libraries(sdk_ffi_c_test PRIVATE openbof::ffi)
 	target_compile_options(sdk_ffi_c_test PRIVATE
 		$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
 		$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
 	)
-	add_test(NAME sdk_ffi_c_test COMMAND sdk_ffi_c_test)
 endif()
 
 if(TARGET engine_client)
-	add_library(openbof_editor_host SHARED
-		editor_host/lifecycle.cpp
-		editor_host/session.cpp
-		editor_host/raster.cpp
-		editor_host/entity_json.cpp
-		editor_host/console.cpp
-		editor_host/live_edit.cpp
-		editor_host/runtime_control.cpp
-		editor_host/state_domains.cpp
-	)
-	add_library(openbof::editor_host ALIAS openbof_editor_host)
-
-	target_compile_features(openbof_editor_host PRIVATE cxx_std_23)
-	target_compile_definitions(openbof_editor_host PRIVATE OPENBOF_EDITOR_HOST_BUILD=1)
-	target_sources(openbof_editor_host PUBLIC
-		FILE_SET HEADERS
-		BASE_DIRS "${_ffi_staged_inc}"
-		FILES
-			"${_ffi_staged_inc}/openbof/editor_host.h"
-	)
-	target_link_libraries(openbof_editor_host PRIVATE
-		engine::client
-		engine::sim
-		engine::core
-		engine::primitives
-		PkgConfig::SIMDJSON
+	openbof_library(openbof_editor_host
+		TYPE SHARED
+		ALIAS openbof::editor_host
+		HEADER_BASE "${_ffi_staged_inc}"
+		SOURCES
+			editor_host/lifecycle.cpp
+			editor_host/session.cpp
+			editor_host/raster.cpp
+			editor_host/entity_json.cpp
+			editor_host/console.cpp
+			editor_host/live_edit.cpp
+			editor_host/runtime_control.cpp
+			editor_host/state_domains.cpp
+		HEADERS "${_ffi_staged_inc}/openbof/editor_host.h"
+		PRIVATE_LIBS
+			engine::client
+			engine::sim
+			engine::core
+			engine::primitives
+			PkgConfig::SIMDJSON
+		PRIVATE_DEFS OPENBOF_EDITOR_HOST_BUILD=1
 	)
 
 	set_target_properties(openbof_editor_host PROPERTIES
@@ -120,12 +108,6 @@ if(TARGET engine_client)
 		INSTALL_RPATH "$ORIGIN"
 		LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-	)
-	target_compile_options(openbof_editor_host PRIVATE
-		$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
-		$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
-		"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>"
-		"$<$<COMPILE_LANG_AND_ID:C,GNU>:-fno-gnu-unique>"
 	)
 	target_link_options(openbof_editor_host PRIVATE
 		$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
@@ -154,36 +136,36 @@ if(TARGET engine_client)
 	)
 
 	if(BUILD_TESTING)
-		add_library(test_editor_module SHARED tests/editor_test_module.cpp)
-		target_compile_features(test_editor_module PRIVATE cxx_std_23)
-		target_link_libraries(test_editor_module PRIVATE engine::game_abi engine::scalars engine::warnings)
-		target_compile_options(test_editor_module PRIVATE
-			"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>"
-			-fvisibility=hidden -fvisibility-inlines-hidden
+		openbof_library(test_editor_module
+			TYPE SHARED
+			SOURCES tests/editor_test_module.cpp
+			PRIVATE_LIBS engine::game_abi engine::scalars
 		)
+		target_compile_options(test_editor_module PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
 		set_target_properties(test_editor_module PROPERTIES
 			LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 			RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 		)
 
-		add_executable(sdk_editor_host_c_test tests/editor_host_c_test.c)
+		openbof_test(sdk_editor_host_c_test
+			SOURCES tests/editor_host_c_test.c
+			LIBS openbof::editor_host
+			DEFS OPENBOF_EDITOR_TEST_MODULE_PATH="$<TARGET_FILE:test_editor_module>"
+			NO_TEST_MAIN
+			NO_WARNINGS
+		)
 		set_target_properties(sdk_editor_host_c_test PROPERTIES
 			C_STANDARD 11
 			C_STANDARD_REQUIRED ON
 			C_EXTENSIONS OFF
 		)
-		target_link_libraries(sdk_editor_host_c_test PRIVATE openbof::editor_host)
 		if(UNIX)
 			target_link_libraries(sdk_editor_host_c_test PRIVATE m)
 		endif()
-		target_compile_definitions(sdk_editor_host_c_test PRIVATE
-			OPENBOF_EDITOR_TEST_MODULE_PATH="$<TARGET_FILE:test_editor_module>"
-		)
 		target_compile_options(sdk_editor_host_c_test PRIVATE
 			$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
 			$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
 		)
 		add_dependencies(sdk_editor_host_c_test test_editor_module)
-		add_test(NAME sdk_editor_host_c_test COMMAND sdk_editor_host_c_test)
 	endif()
 endif()

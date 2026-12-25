@@ -13,25 +13,30 @@
 //   - atomic ReloadMod with rollback on syntax/runtime failure
 
 #include <engine/core/rng.hpp>
-#include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/save_schema.hpp>
-#include <engine/sim/world.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <memory>
 #include <modding/pack_planner.hpp>
 #include <modding/prototype_store.hpp>
 #include <modding/settings_stage.hpp>
-#include <utility>
 #include <variant>
 #include <vector>
 
 namespace modding {
 
-using namespace core;
+using core::Expected;
+using core::f64;
+using core::FrameArena;
+using core::i64;
+using core::Opt;
+using core::RNGHub;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u64;
+using core::usize;
 
 using EventValue = std::variant<bool, i64, f64, Str>;
 

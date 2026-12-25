@@ -16,11 +16,19 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::cstr;
+using core::MutByteSpan;
+using core::Quat;
 using core::Str;
 using core::StrID;
 using core::StrView;
 using core::TextID;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec3;
 
 enum class FieldKind : u8 {
     Bool = 0,

@@ -8,7 +8,12 @@
 
 namespace sim {
 
-using namespace core;
+using core::f64;
+using core::i32;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::Xoshiro256PlusPlus;
 
 enum class RngMode : u8 {
     Original = 0,

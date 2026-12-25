@@ -15,10 +15,19 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::i32;
+using core::Opt;
+using core::Span;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::Vec2;
+using core::Vec4;
+using core::VirtualArena;
 
 enum class FlexDirection : u8 {
     Row = 0,

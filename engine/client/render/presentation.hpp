@@ -4,7 +4,7 @@
 
 namespace client {
 
-using namespace core;
+using core::u8;
 
 // Final screen presentation filter; sprite and UI batches keep their own sampling.
 enum class PresentationFilter : u8 {

@@ -139,7 +139,7 @@ Use a separate build directory per toolchain. A cross toolchain may restrict pac
 | WebAssembly | Emscripten and Node run the I/O consumer, video tests, installed gameplay consumer and benchmarks. | Browser devices and host integration |
 | Android ARM64, API 24 | NDK r30 cross-compiles both module exports, gameplay, video and the video test executable. | Device execution and application packaging |
 
-The native Linux, Windows under Wine and WebAssembly runs produced identical checksums for 20 gameplay and 11 video workloads. These tests cover the independent libraries. Campaign compatibility requires its own [route evidence](../../docs/plans/full-transparent-port.md#delivery-backlog).
+The native Linux, Windows under Wine and WebAssembly runs produced identical checksums for 20 gameplay and 11 video workloads. These tests cover the independent libraries. Campaign compatibility is tracked in [`REWRITE.md`](../../docs/REWRITE.md).
 
 For a WebAssembly check, use the test harnesses' own link options. An application enabling fourfold textures must allow enough heap for the cache. Applications choose their own memory growth policy.
 

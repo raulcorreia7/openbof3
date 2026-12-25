@@ -17,7 +17,7 @@
 
 namespace core {
 
-using namespace core::literals;
+using core::literals::operator""_id;
 
 enum class AssetState : u8 {
     Pending = 0,

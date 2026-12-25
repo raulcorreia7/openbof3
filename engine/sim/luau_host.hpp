@@ -10,10 +10,7 @@
 #include <engine/sim/world.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <array>
-#include <cstring>
 #include <functional>
-#include <initializer_list>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -26,10 +23,18 @@ class Vfs;
 
 namespace sim {
 
-using namespace core;
+using core::Expected;
+using core::f64;
+using core::FrameArena;
+using core::i32;
+using core::Opt;
+using core::Span;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u64;
+using core::usize;
+using core::VirtualArena;
 
 inline constexpr usize kDefaultLuauMaxMemoryBytes = usize{64} * 1024 * 1024;
 inline constexpr u64 kDefaultLuauMaxInterruptTicks = 200'000;

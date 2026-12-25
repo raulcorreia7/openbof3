@@ -11,7 +11,15 @@
 
 namespace client {
 
-using namespace core;
+using core::cstr;
+using core::DynLib;
+using core::f64;
+using core::i16;
+using core::Span;
+using core::Str;
+using core::u32;
+using core::u64;
+using core::Vec3;
 
 class Media {
 public:

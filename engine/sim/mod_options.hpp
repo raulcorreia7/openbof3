@@ -12,7 +12,14 @@
 
 namespace sim {
 
-using namespace core;
+using core::Expected;
+using core::i32;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u64;
+using core::u8;
+using core::usize;
 
 class LuauHost;
 

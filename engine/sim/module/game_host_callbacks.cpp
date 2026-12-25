@@ -1,3 +1,5 @@
+#include <engine/core/log.hpp>
+#include <engine/core/rng.hpp>
 #include <engine/sim/game_host.hpp>
 
 #include <cstring>

@@ -24,7 +24,7 @@ void EventQueue::Compact() noexcept {
 void EventQueue::Flush() {
     RequireIdle();
     if (!m_pending) return;
-    DispatchGuard guard{*this};
+    auto guard = EnterDispatch();
     const usize count = m_channels.size();
     for (auto& [type, channel] : m_channels) channel->BeginDispatch();
 

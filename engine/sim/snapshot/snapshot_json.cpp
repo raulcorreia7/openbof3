@@ -7,6 +7,8 @@
 
 namespace sim {
 
+using namespace core;
+
 namespace {
 
 constexpr u32 kBitsPerHexNibble = 4u;

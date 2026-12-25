@@ -49,4 +49,30 @@ TEST_CASE("clock: test_invalid_elapsed") {
     REQUIRE_MESSAGE(clock.Remainder() == 2ns, "invalid elapsed time changed the remainder");
 }
 
+TEST_CASE("clock: FrameClock clamps spiral-of-death deltas and stays monotonic") {
+    const auto t0 = core::FrameClock::Clock::now();
+    core::FrameClock frame_clock(t0);
+    CHECK(frame_clock.MaxFrameDt() == doctest::Approx(0.25));
+
+    // Normal 60Hz frame
+    const core::f64 dt1 = frame_clock.Tick(t0 + 16ms);
+    CHECK(dt1 == doctest::Approx(0.016));
+    CHECK(frame_clock.FrameCount() == 1u);
+
+    // Spiral-of-death spike (2 seconds) clamped to 0.25s
+    const core::f64 dt2 = frame_clock.Tick(t0 + 2016ms);
+    CHECK(dt2 == doctest::Approx(0.25));
+    CHECK(frame_clock.LastDt() == doctest::Approx(0.25));
+    CHECK(frame_clock.TotalSeconds() == doctest::Approx(0.266));
+
+    // Non-monotonic / backward timestamp produces 0.0
+    const core::f64 dt3 = frame_clock.Tick(t0 + 1000ms);
+    CHECK(dt3 == doctest::Approx(0.0));
+
+    // Reset clears last_dt and advances baseline
+    frame_clock.Reset(t0 + 5000ms);
+    CHECK(frame_clock.LastDt() == doctest::Approx(0.0));
+    CHECK(frame_clock.Tick(t0 + 5010ms) == doctest::Approx(0.010));
+}
+
 } // namespace

@@ -141,6 +141,7 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
         TickGame(cmd.input, decision.step_dt, fast, extract);
     }
     cmd.input.pressed_mask = 0;
+    cmd.input.repeated_mask = 0;
     // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
     if (bridge.request_quit || !extract) return;
     if (!present) {
@@ -209,6 +210,7 @@ void Client::Step(Command cmd) {
     constexpr u32 kHostKeys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot;
     cmd.input.held_mask &= ~kHostKeys;
     cmd.input.pressed_mask &= ~kHostKeys;
+    cmd.input.repeated_mask &= ~kHostKeys;
     if (m_session.paused && !single) {
         PresentFrameWithOverlay(cmd, true, snapshot, "paused frame presentation failed");
         return;

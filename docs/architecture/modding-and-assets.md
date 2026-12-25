@@ -20,13 +20,13 @@ flowchart LR
 
 ### Pack order
 
-The [planner](../../engine/core/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
+The [planner](../../engine/core/vfs/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
-`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/core/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
+`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/core/vfs/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/core/io/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/platform/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/core/zip/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/zip_file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
@@ -79,7 +79,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
 3. `systems.register` returns false for a native or foreign system ID. A mod can register its own system again in the same phase to change priority or behavior. `systems.disable`, `enable` and `replace` affect only that mod’s layer. Removing the mod reveals the next layer or base system.
-4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()` (host overlay wiring tracked in [`full-transparent-port.md`](../plans/full-transparent-port.md)).
+4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()`.
 
 ### SDK Hook & Trigger Registries (`sdk/modding`)
 
@@ -240,4 +240,4 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
 2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
-3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/core/io/async_vfs.hpp)) and full pack provenance.
+3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.

@@ -12,7 +12,11 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::Span;
+using core::u32;
+using core::usize;
+using core::Vec3;
 
 inline constexpr f32 kDefaultShallowWaveSpeed = 4.0f;
 inline constexpr f32 kDefaultShallowDamping = 0.992f;

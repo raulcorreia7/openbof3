@@ -170,9 +170,6 @@ struct MarkdownDocument {
 
 namespace core {
 
-using namespace core;
-using core::AssetError;
-
 // 100% permissive royalty-free movie codec hierarchy.
 enum class MovieCodec : u8 {
     Av1Webm = 0,

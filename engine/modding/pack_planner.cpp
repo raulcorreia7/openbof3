@@ -12,6 +12,8 @@
 
 namespace modding {
 
+using namespace core;
+
 namespace {
 
 constexpr usize kSha256HexLen = 64u;

@@ -14,9 +14,15 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::Opt;
+using core::Span;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
 
 inline constexpr std::array<u8, 4> kReplayMagic = {'O', 'B', 'R', 'P'};
 inline constexpr u32 kReplayFormatVersion = 1u;

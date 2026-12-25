@@ -15,7 +15,15 @@
 
 namespace modding {
 
-using namespace core;
+using core::Expected;
+using core::i32;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::u8;
+using core::usize;
 
 struct SemVer {
     u32 major = 0;

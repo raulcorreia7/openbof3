@@ -9,7 +9,12 @@
 
 namespace headless {
 
-using namespace core;
+using core::FormatRegistry;
+using core::Opt;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::usize;
 
 inline constexpr u32 kDefaultHeadlessTicks = 120;
 

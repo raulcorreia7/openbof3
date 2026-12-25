@@ -1,3 +1,4 @@
+#include <engine/core/clock.hpp>
 #include <engine/core/log.hpp>
 #include <engine/core/platform/files.hpp>
 #include <engine/core/utf8.hpp>
@@ -7,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -65,6 +67,18 @@ void FilterDevOverlayKeys(const DevOverlay& dev_overlay, bool& dev_mod_reload_pe
     return changed;
 }
 
+struct LiveAnalogSample {
+    Vec2 move{};
+    Vec2 look{};
+    f32 trigger_l = 0.0f;
+    f32 trigger_r = 0.0f;
+};
+
+[[nodiscard]] LiveAnalogSample SampleLiveAnalog(const SDLWindowPlatform& window, bool blocked) noexcept {
+    if (blocked) return {};
+    return {window.AnalogMove(), window.LookAxes(), window.LeftTrigger(), window.RightTrigger()};
+}
+
 } // namespace
 
 void Client::ApplyResetBindings() {
@@ -120,10 +134,11 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
     if (rebinding || !window.HasFocus()) m_sim.late_input.clear();
     suppressed &= window.InputMask();
     if (rebinding) suppressed |= window.InputMask() | window.PressedMask();
-    const bool console_capturing = options.dev_mode && m_overlays.dev_overlay.ConsoleOpen();
-    const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.AnalogMove();
+    const bool block_analog = rebinding || (options.dev_mode && m_overlays.dev_overlay.ConsoleOpen());
+    const LiveAnalogSample analog = SampleLiveAnalog(window, block_analog);
     u32 live_held = window.InputMask() & ~suppressed;
     u32 live_pressed = window.PressedMask() & ~suppressed;
+    u32 live_repeated = block_analog ? 0u : (window.RepeatedMask() & ~suppressed);
     UpdateEditorInput(
         m_overlays.editor_workspace, window, options.vanilla, m_sim.bridge.frame, m_sim.world, m_sim.host,
         [this] { return BuildEditorActions(); }, suppressed, live_held, live_pressed);
@@ -138,11 +153,12 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
         SyncDevConsoleInput();
         FilterDevOverlayKeys(m_overlays.dev_overlay, m_session.dev_mod_reload_pending, live_held, live_pressed);
     }
-    if (mod_live_reload || options.dev_mode) {
-        if (PollModWatchers(m_overlays.mod_watchers)) live_pressed |= InputKeyReload;
+    if ((mod_live_reload || options.dev_mode) && PollModWatchers(m_overlays.mod_watchers)) {
+        live_pressed |= InputKeyReload;
     }
-    // Keep short taps until a simulation tick consumes them, including high refresh frames.
-    m_sim.late_input.Publish(live_held, live_pressed, stick.x, stick.y);
+    // Keep short taps and repeat pulses until a simulation tick consumes them, including high refresh frames.
+    m_sim.late_input.Publish(live_held, live_pressed, analog.move.x, analog.move.y, live_repeated, analog.look.x,
+                             analog.look.y, analog.trigger_l, analog.trigger_r);
 }
 
 void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
@@ -168,7 +184,8 @@ bool Client::StepOffscreenCommand(Str& line) {
     if (!std::getline(std::cin, line)) return false;
     Step(ParseCommand(line));
     ApplyResetBindings();
-    if (m_session.pcm.is_open() && !m_session.pcm.flush()) throw std::runtime_error("PCM capture flush failed");
+    if (m_session.pcm && m_session.pcm->is_open() && !m_session.pcm->flush())
+        throw std::runtime_error("PCM capture flush failed");
     PrintFrame();
     return true;
 }
@@ -207,15 +224,17 @@ void Client::Run() {
                           : period;
     FixedTimestepClock fixed_clock(m_session.tick_seconds, FrameSchedule::kCatchUpLimit);
     FrameSchedule present_schedule(Clock::now(), present_period);
-    auto last_present = Clock::now();
+    core::FrameClock frame_clock(Clock::now());
     Str line;
     u32 suppressed = 0u;
     while (!bridge.request_quit && !m_present.window.ShouldClose()) {
-        m_present.window.PollEvents();
         if (options.offscreen) {
+            m_present.window.PollEvents();
             if (!StepOffscreenCommand(line)) break;
             continue;
         }
+        f64 frame_dt = frame_clock.Tick(Clock::now());
+        m_present.window.PollEvents(frame_dt);
         ApplyResetBindings();
         HandleRebinding();
         PollLiveInput(effective_perf.mod_live_reload, suppressed);
@@ -227,15 +246,12 @@ void Client::Run() {
             schedule = FrameSchedule(after_wait + period, period);
             present_schedule = FrameSchedule(after_wait + present_period, present_period);
             fixed_clock.Reset();
-            last_present = after_wait;
+            frame_clock.Reset(after_wait);
             continue;
         }
         bridge.width = size.x;
         bridge.height = size.y;
-        const auto now = Clock::now();
-        f64 elapsed = std::chrono::duration<f64>(now - last_present).count();
-        if (decoupled_present) last_present = now;
-        StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, elapsed);
+        StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
     }
 }
 

@@ -1,76 +1,51 @@
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 if(OPENBOF_BUILD_CLIENT AND ENABLE_SLANG)
-	add_library(engine_slang STATIC
-		shader_compiler.cpp
-	)
-	add_library(engine::slang ALIAS engine_slang)
-	target_compile_features(engine_slang PUBLIC cxx_std_23)
-	target_sources(engine_slang PUBLIC
-		FILE_SET HEADERS
-		BASE_DIRS "${_engine_root}"
-		FILES
-			shader_compiler.hpp
-	)
-	target_link_libraries(engine_slang
-		PUBLIC
-			engine::core
-		PRIVATE
-			engine::warnings
-			PkgConfig::ENGINE_SHADERC
+	openbof_library(engine_slang
+		ALIAS engine::slang
+		HEADER_BASE "${_engine_root}"
+		SOURCES shader_compiler.cpp
+		HEADERS shader_compiler.hpp
+		PUBLIC_LIBS engine::core
+		PRIVATE_LIBS PkgConfig::ENGINE_SHADERC
 	)
 endif()
 
 # Both null-backend archives share one compilation of null/*.cpp.
-add_library(engine_rhi_null_objects OBJECT
-	null/device.cpp
-	null/resources.cpp
-	null/pipelines.cpp
-	null/commands.cpp
-)
-target_compile_features(engine_rhi_null_objects PUBLIC cxx_std_23)
-target_include_directories(engine_rhi_null_objects PRIVATE "${_engine_root}")
-if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-	target_compile_options(engine_rhi_null_objects PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-endif()
-target_link_libraries(engine_rhi_null_objects
-	PRIVATE
+openbof_library(engine_rhi_null_objects
+	TYPE OBJECT
+	SOURCES
+		null/device.cpp
+		null/resources.cpp
+		null/pipelines.cpp
+		null/commands.cpp
+	PRIVATE_LIBS
 		engine::core
 		engine::primitives
 		ankerl::unordered_dense
-		engine::warnings
+)
+target_include_directories(engine_rhi_null_objects PRIVATE "${_engine_root}")
+
+set(_rhi_headers rhi.hpp types.hpp descriptors.hpp)
+
+openbof_library(engine_rhi_null
+	ALIAS engine::rhi_null
+	HEADER_BASE "${_engine_root}"
+	SOURCES $<TARGET_OBJECTS:engine_rhi_null_objects>
+	HEADERS ${_rhi_headers}
+	PUBLIC_LIBS engine::core
+	PRIVATE_LIBS engine::primitives ankerl::unordered_dense
 )
 
-function(engine_configure_rhi_archive target)
-	target_compile_features(${target} PUBLIC cxx_std_23)
-	target_sources(${target} PUBLIC
-		FILE_SET HEADERS
-		BASE_DIRS "${_engine_root}"
-		FILES
-			rhi.hpp
-			types.hpp
-			descriptors.hpp
-	)
-	target_link_libraries(${target}
-		PUBLIC
-			engine::core
-		PRIVATE
-			engine::warnings
-			engine::primitives
-			ankerl::unordered_dense
-	)
-endfunction()
-
-add_library(engine_rhi_null STATIC $<TARGET_OBJECTS:engine_rhi_null_objects>)
-add_library(engine::rhi_null ALIAS engine_rhi_null)
-engine_configure_rhi_archive(engine_rhi_null)
-
-add_library(engine_rhi STATIC)
-add_library(engine::rhi ALIAS engine_rhi)
-engine_configure_rhi_archive(engine_rhi)
+openbof_library(engine_rhi
+	ALIAS engine::rhi
+	HEADER_BASE "${_engine_root}"
+	HEADERS ${_rhi_headers}
+	PUBLIC_LIBS engine::core
+	PRIVATE_LIBS engine::primitives ankerl::unordered_dense
+)
 
 if(ENGINE_RHI_BACKEND STREQUAL "null")
-	# Keep engine_rhi buildable with its own archive while compiling null objects once.
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
 elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
@@ -99,13 +74,17 @@ else()
 endif()
 
 if(BUILD_TESTING)
-	add_executable(engine_rhi_nextgen_tests tests/rhi_nextgen_test.cpp)
-	target_link_libraries(engine_rhi_nextgen_tests PRIVATE engine::rhi engine::core engine::test_main engine::warnings)
-	add_test(NAME engine_rhi_${ENGINE_RHI_BACKEND}_nextgen COMMAND engine_rhi_nextgen_tests)
+	openbof_test(engine_rhi_nextgen_tests
+		TEST_NAME engine_rhi_${ENGINE_RHI_BACKEND}_nextgen
+		SOURCES tests/rhi_nextgen_test.cpp
+		LIBS engine::rhi engine::core
+	)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::slang AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
-	add_executable(engine_rhi_gpu_tests tests/gpu_render_test.cpp)
-	target_link_libraries(engine_rhi_gpu_tests PRIVATE engine::rhi engine::slang engine::test_main engine::warnings)
-	add_test(NAME engine_rhi_${ENGINE_RHI_BACKEND}_render COMMAND engine_rhi_gpu_tests)
+	openbof_test(engine_rhi_gpu_tests
+		TEST_NAME engine_rhi_${ENGINE_RHI_BACKEND}_render
+		SOURCES tests/gpu_render_test.cpp
+		LIBS engine::rhi engine::slang
+	)
 endif()

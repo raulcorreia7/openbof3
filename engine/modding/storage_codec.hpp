@@ -11,7 +11,10 @@
 
 namespace modding::detail {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::Expected;
+using core::Str;
 
 [[nodiscard]] Expected<std::vector<byte>, Str> EncodeLuaTable(lua_State* l, int idx);
 [[nodiscard]] Expected<void, Str> DecodeLuaTable(lua_State* l, ByteSpan data);

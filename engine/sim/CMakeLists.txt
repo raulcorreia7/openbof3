@@ -5,7 +5,8 @@ set(_engine_sim_lib_type SHARED)
 if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
 	set(_engine_sim_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
 endif()
-add_library(engine_sim ${_engine_sim_lib_type}
+
+set(_engine_sim_sources
 	world/world.cpp
 	world/hierarchy.cpp
 	world/relations.cpp
@@ -63,12 +64,18 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	ai_tickets_pools.cpp
 	ai_tickets_bridge.cpp
 )
-add_library(engine::sim ALIAS engine_sim)
-target_compile_features(engine_sim PUBLIC cxx_std_23)
-target_sources(engine_sim PUBLIC
-	FILE_SET HEADERS
-	BASE_DIRS "${_engine_root}"
-	FILES
+if(EMSCRIPTEN)
+	list(APPEND _engine_sim_sources snapshot/rewind_codec_emscripten.cpp)
+else()
+	list(APPEND _engine_sim_sources snapshot/rewind_codec_lz4.cpp)
+endif()
+
+openbof_library(engine_sim
+	TYPE ${_engine_sim_lib_type}
+	ALIAS engine::sim
+	HEADER_BASE "${_engine_root}"
+	SOURCES ${_engine_sim_sources}
+	HEADERS
 		sim.hpp
 		components.hpp
 		world.hpp
@@ -103,31 +110,12 @@ target_sources(engine_sim PUBLIC
 		behavior_tree.hpp
 		state_machine.hpp
 		ai_tickets.hpp
-)
-if(NOT EMSCRIPTEN)
-	target_compile_definitions(engine_sim
-		PRIVATE
-			ENTT_API_EXPORT
-		INTERFACE
-			ENTT_API_IMPORT
-	)
-endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-	target_compile_options(engine_sim PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-endif()
-if(EMSCRIPTEN)
-	target_sources(engine_sim PRIVATE snapshot/rewind_codec_emscripten.cpp)
-else()
-	target_sources(engine_sim PRIVATE snapshot/rewind_codec_lz4.cpp)
-endif()
-target_link_libraries(engine_sim
-	PUBLIC
+	PUBLIC_LIBS
 		engine::core
 		EnTT::EnTT
 		ankerl::unordered_dense
 		engine::game_abi
-	PRIVATE
-		engine::warnings
+	PRIVATE_LIBS
 		engine::primitives
 		engine::io
 		Threads::Threads
@@ -136,6 +124,9 @@ target_link_libraries(engine_sim
 		Luau::Ast
 		PkgConfig::SIMDJSON
 )
+if(NOT EMSCRIPTEN)
+	target_compile_definitions(engine_sim PRIVATE ENTT_API_EXPORT INTERFACE ENTT_API_IMPORT)
+endif()
 if(EMSCRIPTEN)
 	target_link_libraries(engine_sim PRIVATE ZLIB::ZLIB)
 else()
@@ -167,33 +158,34 @@ if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_T
 endif()
 
 if(BUILD_TESTING)
-	add_executable(engine_sim_tests
-		tests/ecs_churn.cpp
-		tests/hierarchy_relations_prefab.cpp
-		tests/reflection_snapshot.cpp
-		tests/events_scheduler.cpp
-		tests/luau_mod_test.cpp
-		tests/luau_extensibility_test.cpp
-		tests/mod_options_test.cpp
-		tests/mod_profile_test.cpp
-		tests/luau_fields_test.cpp
-		tests/rule_pipeline_test.cpp
-		tests/scaling_math_test.cpp
-		tests/system_layers_test.cpp
-		tests/luau_system_override_test.cpp
-		tests/physics_test.cpp
-		tests/spatial_hash_test.cpp
-		tests/nav_anim_test.cpp
-		tests/replay_test.cpp
-		tests/save_schema_test.cpp
-		tests/entt_modern_test.cpp
-		tests/behavior_tree_test.cpp
-		tests/state_machine_test.cpp
-		tests/ai_tickets_test.cpp
-		tests/engine_contract_test.cpp
-		tests/module_hot_reload_test.cpp
+	openbof_test(engine_sim_tests
+		SOURCES
+			tests/ecs_churn.cpp
+			tests/hierarchy_relations_prefab.cpp
+			tests/reflection_snapshot.cpp
+			tests/events_scheduler.cpp
+			tests/luau_mod_test.cpp
+			tests/luau_extensibility_test.cpp
+			tests/mod_options_test.cpp
+			tests/mod_profile_test.cpp
+			tests/luau_fields_test.cpp
+			tests/rule_pipeline_test.cpp
+			tests/scaling_math_test.cpp
+			tests/system_layers_test.cpp
+			tests/luau_system_override_test.cpp
+			tests/physics_test.cpp
+			tests/spatial_hash_test.cpp
+			tests/nav_anim_test.cpp
+			tests/replay_test.cpp
+			tests/save_schema_test.cpp
+			tests/entt_modern_test.cpp
+			tests/behavior_tree_test.cpp
+			tests/state_machine_test.cpp
+			tests/ai_tickets_test.cpp
+			tests/engine_contract_test.cpp
+			tests/module_hot_reload_test.cpp
+		LIBS engine::sim
 	)
-	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_sim_tests PRIVATE
 			<entt/entity/registry.hpp>
@@ -213,36 +205,28 @@ if(BUILD_TESTING)
 	if(ENGINE_RECAST_FOUND)
 		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
 	endif()
-	add_test(NAME engine_sim_tests COMMAND engine_sim_tests)
-	set_tests_properties(engine_sim_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	# Single shared operator-new allocation counter binary for BT, HFSM, and AI tickets.
-	add_executable(engine_sim_alloc_tests
-		tests/behavior_tree_test.cpp
-		tests/state_machine_test.cpp
-		tests/ai_tickets_test.cpp
-		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
+	openbof_test(engine_sim_alloc_tests
+		SOURCES
+			tests/behavior_tree_test.cpp
+			tests/state_machine_test.cpp
+			tests/ai_tickets_test.cpp
+			${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
+		LIBS engine::sim
+		DEFS
+			OPENBOF_BT_COUNT_ALLOCS=1
+			OPENBOF_HFSM_COUNT_ALLOCS=1
+			OPENBOF_AI_TICKETS_COUNT_ALLOCS=1
 	)
-	target_link_libraries(engine_sim_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
-	target_compile_definitions(engine_sim_alloc_tests PRIVATE
-		OPENBOF_BT_COUNT_ALLOCS=1
-		OPENBOF_HFSM_COUNT_ALLOCS=1
-		OPENBOF_AI_TICKETS_COUNT_ALLOCS=1
-	)
-	add_test(NAME engine_sim_alloc_tests COMMAND engine_sim_alloc_tests)
-	set_tests_properties(engine_sim_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
-	add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
-	target_link_libraries(test_module_v1 PRIVATE engine::game_abi engine::scalars EnTT::EnTT engine::warnings)
-	add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
-	target_link_libraries(test_module_v2 PRIVATE engine::game_abi engine::scalars EnTT::EnTT engine::warnings)
-	add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
-	target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi engine::scalars engine::warnings)
+	openbof_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars EnTT::EnTT)
+	openbof_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars EnTT::EnTT)
+	openbof_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-		target_compile_options(test_module_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
-		target_compile_options(test_module_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
-		target_compile_options(test_module_bad_abi PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+		foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)
+			target_compile_options(${_mod} PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)
+		endforeach()
 	endif()
 
 	target_compile_definitions(engine_sim_tests PRIVATE

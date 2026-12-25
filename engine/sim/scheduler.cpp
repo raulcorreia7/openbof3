@@ -1,3 +1,4 @@
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/sim/scheduler.hpp>
 
 #include <algorithm>
@@ -196,10 +197,7 @@ void PhaseScheduler::FinishTick() noexcept {
 
 void PhaseScheduler::Tick(entt::registry& registry, f64 dt, EventQueue* events) {
     if (m_ticking) throw std::logic_error("Cannot run a nested simulation tick");
-    struct Guard {
-        PhaseScheduler& scheduler;
-        ~Guard() { scheduler.FinishTick(); }
-    } guard{*this};
+    auto guard = core::raii::MakeScopeExit([this] { FinishTick(); });
     m_ticking = true;
     for (usize p = 0; p < kPhaseCount; ++p) {
         auto& list = m_phases[p];

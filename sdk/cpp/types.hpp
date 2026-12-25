@@ -8,15 +8,12 @@
 
 namespace openbof {
 
-using namespace core;
-
 using core::ArenaStr;
 using core::HashStr64;
 using core::SmallStr;
 using core::Str;
 using core::StrID;
 using core::StringInterner;
-using core::StrView;
 using core::TextID;
 using core::ZStrView;
 

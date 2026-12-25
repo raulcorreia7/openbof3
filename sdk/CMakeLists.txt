@@ -56,38 +56,37 @@ foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp menu_edit.hpp
 	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/openbof/sdk/${_h}" COPYONLY)
 endforeach()
 
-add_library(openbof_sdk_api INTERFACE)
-add_library(openbof::sdk_api ALIAS openbof_sdk_api)
-target_compile_features(openbof_sdk_api INTERFACE cxx_std_23)
-target_sources(openbof_sdk_api INTERFACE
-	FILE_SET HEADERS
-	BASE_DIRS "${_sdk_staged_inc}"
-	FILES
+openbof_library(openbof_sdk_api
+	TYPE INTERFACE
+	ALIAS openbof::sdk_api
+	HEADER_BASE "${_sdk_staged_inc}"
+	HEADERS
 		"${_sdk_staged_inc}/openbof/sdk/types.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/ecs.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/game_api.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/host_bridge.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/menu_edit.hpp"
+	PUBLIC_LIBS OpenBOF::GameSDK engine::sim engine::core engine::primitives
 )
-target_link_libraries(openbof_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core engine::primitives)
 
 if(TARGET engine_client)
-	add_library(openbof_sdk_client INTERFACE)
-	add_library(openbof::sdk_client ALIAS openbof_sdk_client)
-	target_sources(openbof_sdk_client INTERFACE
-		FILE_SET HEADERS
-		BASE_DIRS "${_sdk_staged_inc}"
-		FILES
+	openbof_library(openbof_sdk_client
+		TYPE INTERFACE
+		ALIAS openbof::sdk_client
+		HEADER_BASE "${_sdk_staged_inc}"
+		HEADERS
 			"${_sdk_staged_inc}/openbof/sdk/render.hpp"
 			"${_sdk_staged_inc}/openbof/sdk/ui.hpp"
+		PUBLIC_LIBS openbof::sdk_api engine::client
 	)
-	target_link_libraries(openbof_sdk_client INTERFACE openbof::sdk_api engine::client)
 endif()
 
 if(OPENBOF_BUILD_CONTENT)
 	add_subdirectory(content)
 endif()
 
-add_library(openbof_sdk INTERFACE)
-add_library(openbof::sdk ALIAS openbof_sdk)
-target_link_libraries(openbof_sdk INTERFACE openbof::sdk_api)
+openbof_library(openbof_sdk
+	TYPE INTERFACE
+	ALIAS openbof::sdk
+	PUBLIC_LIBS openbof::sdk_api
+)

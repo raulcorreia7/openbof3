@@ -7,9 +7,7 @@
 //   Stage 2 (Control): Run control.luau per mod in isolated sandbox with mod saves, wiring HookRegistry &
 //                      TriggerRegistry, and supporting safe Stage 2 live control hot-reload.
 
-#include <engine/core/io/vfs.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <engine/sim/world.hpp>
 #include <openbof/modding/hook_registry.hpp>
 #include <openbof/modding/package_host.hpp>
 #include <openbof/modding/prototype_registry.hpp>
@@ -19,7 +17,6 @@
 
 #include <ankerl/unordered_dense.h>
 #include <memory>
-#include <utility>
 #include <vector>
 
 namespace openbof::modding {

@@ -197,8 +197,8 @@ Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rm
 Currently implemented in code:
 
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
-- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
-- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/advanced_render.hpp).
+- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
+- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/core` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/render/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/fx/advanced_render.hpp).
 - Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
@@ -226,7 +226,7 @@ The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from inter
 
 ## In-engine editor workspace
 
-Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
+Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/editor/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
 
 - **Top transport toolbar:** Play-In-Editor controls (`Play`, `Pause`, `Stop`, `Step`, time scale `0.25x` to `4.0x`) backed by `SimWorld` plus `GameHost::SaveModuleState` / `RestoreModuleState` rollback snapshots, gizmo toggles, and live module/mod/asset/shader reload triggers.
 - **Left hierarchy dock:** Active scene/location, live entity list, camera/mesh/sprite telemetry, and click selection.

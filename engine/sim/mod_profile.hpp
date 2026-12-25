@@ -13,7 +13,14 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::i32;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u32;
 
 inline constexpr u32 kModStateFormatMagic = 0x53444F4Du; // "MODS" little-endian bytes
 inline constexpr u32 kModStateFormatVersion = 1u;

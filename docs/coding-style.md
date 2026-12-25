@@ -85,7 +85,7 @@ Isolate platform, vendor, and optional-backend switches inside dedicated adapter
 
 ## EnTT 4.0 modeling and usage
 
-The repository vendors EnTT 4.0.0 under `third_party/entt/` with `ENTT_ID_TYPE=std::uint64_t` (`cmake/entt.cmake`). Follow these rules when writing ECS code:
+The repository vendors EnTT 4.0.0 under `third_party/entt/` with `ENTT_ID_TYPE=std::uint64_t` (`cmake/Vendors.cmake`). Follow these rules when writing ECS code:
 
 - **Views vs groups:** default to `registry.view<...>()` for normal queries. Reserve owning `registry.group<...>()` for measured, dense hot loops that own their component layout without conflicting with other groups (for example the 100k `Transform` + `Velocity` benchmark in `benchmarks/ecs.cpp`).
 - **Explicit driving storage:** when iteration order matters or a specific pool is smaller/sorted, call `view.use<T>()` instead of relying on pool-size heuristics (for example `propagate_transforms` in `engine/sim/src/world/hierarchy.cpp` sorts `Parent` by ascending depth and drives `view<const Parent, const Transform>()` with `use<const Parent>()`).

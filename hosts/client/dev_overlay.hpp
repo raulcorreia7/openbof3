@@ -4,24 +4,38 @@
 
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
-#include <engine/client/platform.hpp>
-#include <engine/client/renderer.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/game_host.hpp>
-#include <engine/sim/host_bridge.hpp>
-#include <engine/sim/world.hpp>
 
 #include <functional>
 #include <memory>
 #include <vector>
 
+namespace core {
+class AssetSystem;
+} // namespace core
+namespace io {
+class IFileWatcher;
+} // namespace io
+namespace sim {
+class GameHost;
+class SimWorld;
+struct InputSnapshot;
+struct RenderFrameOutput;
+} // namespace sim
+
 namespace client {
 
-using namespace core;
+class Renderer;
+
+using core::AssetSystem;
+using core::f64;
+using core::i64;
+using core::Span;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::usize;
 
 struct DevOverlayContext {
     sim::SimWorld* world = nullptr;

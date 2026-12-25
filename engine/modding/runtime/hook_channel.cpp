@@ -5,16 +5,6 @@
 
 namespace openbof::modding::detail {
 
-HookChannelBase::DispatchGuard::DispatchGuard(HookChannelBase& ch) noexcept : channel(ch) {
-    ++channel.dispatch_depth;
-}
-
-HookChannelBase::DispatchGuard::~DispatchGuard() {
-    if (--channel.dispatch_depth == 0 && channel.needs_compaction) {
-        channel.Compact();
-    }
-}
-
 void HookChannelBase::Compact() {
     std::erase_if(entries, [](const std::unique_ptr<HookEntryBase>& slot) { return slot == nullptr || !slot->alive; });
     needs_compaction = false;

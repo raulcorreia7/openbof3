@@ -7,7 +7,7 @@
 
 namespace openbof::content {
 
-using namespace core;
+using core::u8;
 
 enum class Feature : u8 { Forecast, Lighting };
 

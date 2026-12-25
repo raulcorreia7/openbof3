@@ -7,7 +7,9 @@
 
 namespace client {
 
-using namespace core;
+using core::Expected;
+using core::Opt;
+using core::Span;
 using core::StrView;
 
 class ModPreferences {

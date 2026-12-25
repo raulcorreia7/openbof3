@@ -4,23 +4,15 @@
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/core/asset_store.hpp>
-#include <engine/core/io/async_vfs.hpp>
-#include <engine/core/jobs.hpp>
 #include <engine/core/rng.hpp>
-#include <engine/core/scalars.hpp>
 #include <engine/sim/game_host.hpp>
-#include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/snapshot.hpp>
-#include <engine/sim/world.hpp>
 #include <openbof/editor_host.h>
 
 #include <map>
-#include <memory>
 #include <set>
-#include <string>
-#include <vector>
 
 namespace openbof::detail::editor {
 

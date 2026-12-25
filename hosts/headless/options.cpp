@@ -14,6 +14,8 @@ namespace headless {
 
 namespace {
 
+using namespace core;
+
 bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out_value) noexcept {
     if (StrView(argv[index]) != flag || index + 1 >= argc) return false;
     out_value = argv[++index];

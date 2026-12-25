@@ -5,13 +5,7 @@
 // (zero EnTT/STL across DLL boundary, versioned serialized state handover, flat POD
 // event bridge, 5-tier arena/TLSF, and structured logging).
 
-#include <engine/core/asset_store.hpp>
 #include <engine/core/dynlib.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/log.hpp>
-#include <engine/core/memory/arena.hpp>
-#include <engine/core/memory/memory_context.hpp>
-#include <engine/core/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/world.hpp>
@@ -20,6 +14,13 @@
 #include <memory>
 #include <type_traits>
 #include <vector>
+
+namespace core {
+class AssetSystem;
+class JobSystem;
+class RNGHub;
+class StringInterner;
+} // namespace core
 
 namespace sim {
 

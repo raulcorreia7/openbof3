@@ -12,9 +12,14 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::Span;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
 
 inline constexpr usize kMaxNotifications = 16u;
 inline constexpr usize kNotificationTitleCap = 64u;

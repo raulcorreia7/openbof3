@@ -3,7 +3,7 @@
 // Umbrella header for core client presentation, FrameGraph, interpolation, and post-FX APIs.
 
 #include <engine/client/audio/audio.hpp>
-#include <engine/client/dev/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 #include <engine/client/render/brightmap.hpp>
 #include <engine/client/render/display_layout.hpp>
 #include <engine/client/render/error_assets.hpp>

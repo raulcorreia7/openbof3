@@ -10,9 +10,14 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::Opt;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::Vec3;
 
 inline constexpr usize kDefaultBrightmapMaxBytes = usize{16} * 1024u * 1024u;
 

@@ -12,9 +12,11 @@
 
 namespace client {
 
-using namespace core;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::usize;
 
 // Host layers 0-60 are reserved for campaign imagery and native menus. The mod drawer
 // starts above them so its scrim, shapes, and labels stay visible over either.

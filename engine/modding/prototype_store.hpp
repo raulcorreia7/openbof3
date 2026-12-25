@@ -18,7 +18,19 @@
 
 namespace modding {
 
-using namespace core;
+using core::Expected;
+using core::f64;
+using core::i64;
+using core::kBytesPerMiB;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u16;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::VirtualArena;
 
 struct PrototypeHandle {
     static constexpr u16 kInvalidCategory = 0xFFFFu;

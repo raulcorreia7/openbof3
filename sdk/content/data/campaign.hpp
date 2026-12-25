@@ -9,7 +9,9 @@
 
 namespace openbof::content {
 
-using namespace core;
+using core::i32;
+using core::u32;
+using core::usize;
 struct Chapter {
     std::string place, intro, foe, choice_a, choice_b, outro;
     i32 hp, power, price;

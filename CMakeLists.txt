@@ -35,14 +35,7 @@ else()
 	set(OPENBOF_RUNTIME_LIB_TYPE SHARED)
 endif()
 
-add_library(engine_warnings INTERFACE)
-add_library(engine::warnings ALIAS engine_warnings)
-target_compile_options(engine_warnings INTERFACE
-	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
-	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
-	$<$<CXX_COMPILER_ID:MSVC>:/W4>
-	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:MSVC>>:/WX>
-)
+include(cmake/Targets.cmake)
 
 if(NOT OPENBOF_BUILD_CLIENT AND (OPENBOF_BUILD_BOF3 OR ENABLE_BENCHMARKS OR (NOT ENGINE_RHI_BACKEND STREQUAL "null" AND NOT ENGINE_RHI_BACKEND STREQUAL "webgl2")))
 	message(FATAL_ERROR "The campaign, benchmarks and desktop GPU backends require OPENBOF_BUILD_CLIENT.")
@@ -55,24 +48,7 @@ if(NOT PROJECT_IS_TOP_LEVEL AND NOT DEFINED BUILD_TESTING)
 endif()
 include(CTest)
 include(cmake/SystemPackages.cmake)
-include(cmake/entt.cmake)
-include(cmake/tomlplusplus.cmake)
-include(cmake/luau.cmake)
-include(cmake/unordered_dense.cmake)
-if(ENABLE_BENCHMARKS)
-	include(cmake/nanobench.cmake)
-endif()
-include(cmake/wuffs.cmake)
-include(cmake/stb.cmake)
-include(cmake/cgltf.cmake)
-include(cmake/md4c.cmake)
-include(cmake/box3d.cmake)
-include(cmake/recast.cmake)
-include(cmake/allocators.cmake)
-set(ENGINE_ALLOCATOR "${OPENBOF3_ALLOCATOR}")
-if(BUILD_TESTING)
-	include(cmake/doctest.cmake)
-endif()
+include(cmake/Vendors.cmake)
 
 # The full runtime loads directory and archive packs. Embedded users of
 # engine::io can choose either adapter independently.

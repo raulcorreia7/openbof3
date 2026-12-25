@@ -16,7 +16,16 @@
 
 namespace client {
 
-using namespace core;
+using core::byte;
+using core::f32;
+using core::Span;
+using core::StrID;
+using core::u32;
+using core::usize;
+using core::Vec2;
+using core::Vec3;
+using core::Vec4;
+using core::Xoshiro256PlusPlus;
 
 inline constexpr usize kMaxCurveKeys = 4u;
 inline constexpr usize kMaxEmitterBursts = 8u;

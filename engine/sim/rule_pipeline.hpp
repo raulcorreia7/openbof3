@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/strings.hpp>
 
 #include <algorithm>
@@ -12,8 +13,10 @@
 #include <vector>
 
 namespace sim {
-using namespace core;
+using core::i32;
 using core::StrID;
+using core::u8;
+using core::usize;
 
 enum class RuleStage : u8 {
     Before = 0,
@@ -90,16 +93,13 @@ public:
             m_dirty = false;
         }
 
-        struct DispatchGuard {
-            RulePipeline& pipeline;
-            ~DispatchGuard() {
-                if (--pipeline.m_dispatch_depth == 0 && pipeline.m_retired != 0) {
-                    std::erase_if(pipeline.m_rules, [](const Entry& entry) { return !entry.active; });
-                    pipeline.m_retired = 0;
-                }
-            }
-        } guard{*this};
         ++m_dispatch_depth;
+        auto guard = core::raii::MakeScopeExit([this] {
+            if (--m_dispatch_depth == 0 && m_retired != 0) {
+                std::erase_if(m_rules, [](const Entry& entry) { return !entry.active; });
+                m_retired = 0;
+            }
+        });
 
         bool cancelled = false;
         for (const Entry& entry : m_rules) {

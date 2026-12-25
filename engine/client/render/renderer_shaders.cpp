@@ -11,6 +11,8 @@
 
 namespace client::detail {
 
+using namespace rhi;
+
 namespace {
 
 bool CompileStage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,

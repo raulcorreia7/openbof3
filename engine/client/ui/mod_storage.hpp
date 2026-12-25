@@ -18,8 +18,9 @@ class WritableDirectory;
 
 namespace client {
 
-using namespace core;
 using core::Str;
+using core::u64;
+using core::u8;
 
 enum class ModProfileError : u8 {
     InvalidPath,

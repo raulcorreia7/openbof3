@@ -10,9 +10,13 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::f64;
+using core::Opt;
 using core::Str;
 using core::StrView;
+using core::u64;
+using core::usize;
 
 // Built-in cross-subsystem lifecycle events dispatched on EventBus.
 struct FrameBeginEvent {

@@ -15,9 +15,10 @@
 
 namespace client {
 
-using namespace core;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::UVec2;
 
 struct Options {
     PresentationFilter filter = PresentationFilter::Nearest;

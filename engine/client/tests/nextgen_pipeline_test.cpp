@@ -1,4 +1,10 @@
+#include <engine/client/anim_graph.hpp>
+#include <engine/client/draw_batcher.hpp>
+#include <engine/client/facial_anim.hpp>
+#include <engine/client/feedback_world.hpp>
+#include <engine/client/material_maps.hpp>
 #include <engine/client/nextgen_pipeline.hpp>
+#include <engine/client/skeletal_rig.hpp>
 
 #include <cmath>
 #include <doctest/doctest.h>

@@ -8,7 +8,13 @@
 
 namespace client {
 
-using namespace core;
+using core::i32;
+using core::Mat4;
+using core::Span;
+using core::u32;
+using core::u64;
+using core::usize;
+using core::Vec4;
 
 struct DrawPacketKey {
     u64 pipeline_id = 0;

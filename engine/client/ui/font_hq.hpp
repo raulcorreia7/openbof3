@@ -10,7 +10,13 @@
 
 namespace client {
 
-using namespace core;
+using core::ByteSpan;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
 
 struct GlyphImageRgba {
     u32 width = 0u;

@@ -11,7 +11,12 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::i32;
+using core::kDefaultViewportHeight;
+using core::kDefaultViewportWidth;
+using core::u8;
+using core::usize;
 
 inline constexpr f32 kStandard4x3Aspect = 4.0f / 3.0f;
 inline constexpr f32 kWide16x10Aspect = 16.0f / 10.0f;

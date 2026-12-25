@@ -1,3 +1,4 @@
+#include <engine/core/rng.hpp>
 #include <engine/sim/game_host.hpp>
 
 #include "test_module_shared.hpp"

@@ -14,9 +14,15 @@
 
 namespace client {
 
-using namespace core;
+using core::Expected;
+using core::f32;
 using core::Str;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec4;
 
 inline constexpr usize kMaxMarkdownBytes = usize{1} * 1024u * 1024u;
 inline constexpr usize kMaxMarkdownBlocks = 8192u;

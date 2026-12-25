@@ -9,6 +9,8 @@
 
 namespace client {
 
+using namespace core;
+
 namespace {
 
 void MixSteadyChunkRt(f32* out_interleaved, const f32* clip_pcm, u32 channels, u32 clip_ch, usize frame_cursor,

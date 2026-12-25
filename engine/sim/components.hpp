@@ -9,9 +9,12 @@
 
 namespace sim {
 
-using namespace core;
+using core::Mat4;
+using core::Quat;
 using core::StrID;
 using core::TextID;
+using core::u32;
+using core::Vec3;
 
 struct Transform {
     Vec3 position{0.0f, 0.0f, 0.0f};

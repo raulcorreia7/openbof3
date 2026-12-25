@@ -1,4 +1,4 @@
-# OpenBOF3 Performance Architecture & 5-Iteration Redesign
+# OpenBOF performance architecture and benchmarks
 
 Measured on Linux x86_64 (GCC 16.2.1, `RelWithDebInfo`, `AVX3_ZEN4`) via `./build/linux-release/bin/openbof3_benchmarks` (`ankerl::nanobench`).
 
@@ -22,26 +22,26 @@ Profiling and static inspection across `engine/`, `sdk/`, and `games/bof3/` iden
 | **4**     | Dual-budget memory/VRAM reduction (`BoundedLruCache`, persistent staging ring, CLUT dedup) | Caps RAM/VRAM strictly (16 MiB LRU, single persistent `SDL_GPUTransferBuffer`, CLUT strip content hashing, cached static area VBs). | Adopted  |
 | **5**     | Full verification & boundary audit (ASan/UBSan, SDL_GPU, interface header sets, zero-leak) | Zero third-party header leakage in new public headers; zero `libSDL3`/`bof3_importer`/FFmpeg in `game.so`; 100% CTest.              | Final    |
 
-## 3. Architectural Components & Deterministic Safety
+## 3. Architectural components and deterministic safety
 
 All non-vanilla fluidity and background optimizations are gated behind `core::RuntimePerfConfig` ([perf_config.hpp](../../engine/core/perf_config.hpp)) and **forced OFF** whenever `deterministic_mode` (`--offscreen`, tests) or `vanilla_mode` (`--vanilla`) is active:
 
 - **Zero-alloc steady-state hot paths**:
-  - `client::ArenaUIDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/ui.hpp)): **0 heap allocs/frame**.
+  - `client::ArenaUIDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/ui/ui.hpp)): **0 heap allocs/frame**.
   - Transparent `StrView` hashing in `openbof::modding::HookRegistry` ([hook_registry.hpp](../../engine/modding/runtime/hook_registry.hpp)): **0 heap allocs per hook dispatch**.
   - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
-- **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs PNG Decode**:
+  - Select `OPENBOF3_ALLOCATOR=system` or `mimalloc` in [`cmake/Vendors.cmake`](../../cmake/Vendors.cmake) (always use `system` under sanitizers).
+- **Bounded O(1) LRU + predictive prefetch + off-thread Wuffs PNG decode**:
   - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/core/memory/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
   - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
   - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/importer/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
-- **Static Area VB Caching + VRAM/0x80-CLUT Deduplication + Coalesced SDL_GPU Staging**:
-  - `rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
-  - `engine/hosts/client/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication.
-  - `games/bof3/importer/src/field_catalog.cpp`: `0x80` CLUT strip content-hash deduplication collapses identical 16-color palette frames into shared atlas slots.
-- **High-Hz Fluidity, Late-Latch Input, Async Zstd Saves & `/mods/` Live-Reload**:
-  - `FixedTimestepClock`, `interpolate_camera()`, and lock-free `LateLatchInput` ([interpolation.hpp](../../engine/client/interpolation.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
-  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR` saves and synchronous in deterministic mode.
-  - Client `make_polling_file_watcher()` ([platform.hpp](../../engine/client/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
+- **Static area VB caching + VRAM/0x80-CLUT deduplication + coalesced SDL_GPU staging**:
+  - `rhi::Device::BeginUploadBatch()` / `EndUploadBatch()` ([rhi.hpp](../../engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
+  - `engine/client/render/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication, compiling GLSL to SPIR-V through `shaderc` (`engine::slang`).
+- **High-Hz fluidity, late-latch input, async Zstd saves, and `/mods/` live-reload**:
+  - `core::FrameClock` (monotonic wall-clock clamped at 0.25s), `FixedTimestepClock`, `InterpolateCamera()`, and lock-free `sim::LateInputLatch` ([interpolation.hpp](../../engine/client/render/interpolation.hpp), [host_bridge.hpp](../../engine/sim/host_bridge.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
+  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)) and `io::VFSSaveStore` ([vfs_save_store.hpp](../../engine/core/save/vfs_save_store.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
+  - Client `MakePollingFileWatcher()` ([platform.hpp](../../engine/client/editor/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)
 

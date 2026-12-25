@@ -12,6 +12,8 @@
 
 namespace client {
 
+using namespace core;
+
 namespace {
 
 constexpr f32 kReverbWetMax = 0.35f;

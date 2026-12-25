@@ -10,7 +10,9 @@
 
 namespace sim {
 
-using namespace core;
+using core::i32;
+using core::Str;
+using core::u8;
 
 struct LuauError {
     Str message;

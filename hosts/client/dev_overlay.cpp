@@ -1,6 +1,12 @@
 #include "dev_overlay.hpp"
 
+#include <engine/client/platform.hpp>
+#include <engine/client/renderer.hpp>
+#include <engine/core/asset_store.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
+#include <engine/sim/world.hpp>
 
 #include <filesystem>
 #include <utility>

@@ -188,3 +188,66 @@ TEST_CASE("platform::HeadlessWindowHost initializes and shuts down cleanly") {
     host.Shutdown();
     CHECK(host.ShouldClose());
 }
+
+TEST_CASE("platform::InputController ResetDefaults provides universal PC + gamepad bindings and 60Hz repeat") {
+    platform::InputController input;
+
+    // Verify default 60Hz menu repeat cadence (15/60 = 0.25s initial delay, 4/60 = 0.0666667s repeat interval).
+    CHECK(platform::kDefaultRepeatDelaySec == doctest::Approx(15.0 / 60.0));
+    CHECK(platform::kDefaultRepeatIntervalSec == doctest::Approx(4.0 / 60.0));
+
+    // Keyboard bindings: J (13) -> confirm, LShift (225) -> cancel, C (6) -> action, R (21) -> leader,
+    // PageUp (75) -> rotate_left, PageDown (78) -> rotate_right, V (25) -> aux_north, N (17) -> select.
+    input.BeginFrame();
+    input.SetKeyState(13u, true, false);
+    input.SetKeyState(225u, true, false);
+    input.SetKeyState(6u, true, false);
+    input.SetKeyState(21u, true, false);
+    input.SetKeyState(75u, true, false);
+    input.SetKeyState(78u, true, false);
+    input.SetKeyState(25u, true, false);
+    input.SetKeyState(17u, true, false);
+    input.EndFrame(1.0 / 60.0);
+
+    CHECK(input.IsPressed("confirm"_id));
+    CHECK(input.IsPressed("cancel"_id));
+    CHECK(input.IsPressed("action"_id));
+    CHECK(input.IsPressed("leader"_id));
+    CHECK(input.IsPressed("rotate_left"_id));
+    CHECK(input.IsPressed("rotate_right"_id));
+    CHECK(input.IsPressed("aux_north"_id));
+    CHECK(input.IsPressed("select"_id));
+
+    // Gamepad bindings: WEST (2) -> action AND aux_west, BACK (4) -> select AND leader, triggers -> leader.
+    input.ClearAllInputs();
+    input.BeginFrame();
+    input.SetGamepadButtonState(2u, true);
+    input.SetGamepadButtonState(4u, true);
+    input.SetAnalogAxes(Vec2{0.0f, 0.0f}, Vec2{0.8f, -0.5f}, 0.0f, 0.9f);
+    input.EndFrame(1.0 / 60.0);
+
+    CHECK(input.IsDown("action"_id));
+    CHECK(input.IsDown("aux_west"_id));
+    CHECK(input.IsDown("select"_id));
+    CHECK(input.IsDown("leader"_id));
+    CHECK(input.IsDown("right_trigger"_id));
+    CHECK(input.LookX() > 0.0f);
+    CHECK(input.LookY() < 0.0f);
+    CHECK(input.RightTrigger() == doctest::Approx(0.9f));
+
+    // Verify 60Hz repeat fires after 15 frames + 4 frames.
+    input.ClearAllInputs();
+    input.BeginFrame();
+    input.SetKeyState(82u, true, false); // Up arrow
+    input.EndFrame(1.0 / 60.0);
+    CHECK(input.IsPressed("up"_id));
+    CHECK_FALSE(input.IsRepeated("up"_id));
+
+    int repeat_count = 0;
+    for (int f = 0; f < 20; ++f) {
+        input.BeginFrame();
+        input.EndFrame(1.0 / 60.0);
+        if (input.IsRepeated("up"_id)) ++repeat_count;
+    }
+    CHECK(repeat_count >= 1);
+}

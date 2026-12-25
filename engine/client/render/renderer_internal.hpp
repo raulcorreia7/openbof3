@@ -22,9 +22,34 @@ class ShaderCache;
 
 namespace client::detail {
 
-using namespace core;
-using namespace rhi;
-using namespace core::literals;
+using core::byte;
+using core::cstr;
+using core::FrameArena;
+using core::JobSystem;
+using core::Opt;
+using core::Rect;
+using core::Span;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::UVec2;
+using core::Vec2;
+using core::Vec3;
+using core::Vec4;
+using rhi::BlendState;
+using rhi::BufferHandle;
+using rhi::CommandListHandle;
+using rhi::Device;
+using rhi::PipelineHandle;
+using rhi::SamplerHandle;
+using rhi::ShaderCache;
+using rhi::TextureFormat;
+using rhi::TextureHandle;
+using rhi::Viewport;
+using core::literals::operator""_id;
 
 inline constexpr u32 kFontSize = 36;
 inline constexpr usize kTriangleVertexCount = 3u;

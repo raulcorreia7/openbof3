@@ -1,21 +1,31 @@
 id: natural-naming
 language: Cpp
 severity: error
-message: "Use natural domain names without Engine/Bof3/OpenBof prefixes."
+message: "Use natural domain names without Engine/Bof3/OpenBof/Act*/Scena*/Boss*/Commu*/Snapshot prefixes or Presenter/SaveCodec/DataCatalog suffixes."
 files:
-  - "engine/{base,sim,rhi,slang,client,hosts}/**/*.{hpp,cpp}"
+  - "engine/**/*.{hpp,cpp}"
+  - "hosts/**/*.{hpp,cpp}"
   - "sdk/**/*.{hpp,cpp}"
   - "games/**/*.{hpp,cpp}"
 ignores:
   - "third_party/**"
   - "games/**/content/retail/**"
+  - "games/bof3/assets/formats/**"
 rule:
   any:
     - kind: class_specifier
       has:
         field: name
-        regex: "^(Engine|Bof3|OpenBof)[A-Z]"
+        regex: "^(Engine|Bof3|OpenBof|Act[0-9]|Scena[0-9]|Boss[0-9]|Commu[0-9]|Snapshot)[A-Z]"
     - kind: struct_specifier
       has:
         field: name
-        regex: "^(Engine|Bof3|OpenBof)[A-Z]"
+        regex: "^(Engine|Bof3|OpenBof|Act[0-9]|Scena[0-9]|Boss[0-9]|Commu[0-9]|Snapshot)[A-Z]"
+    - kind: class_specifier
+      has:
+        field: name
+        regex: "(Presenter|SaveCodec|DataCatalog)$"
+    - kind: struct_specifier
+      has:
+        field: name
+        regex: "(Presenter|SaveCodec|DataCatalog)$"

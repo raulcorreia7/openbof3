@@ -15,7 +15,15 @@
 
 namespace sim {
 
-using namespace core;
+using core::cstr;
+using core::f32;
+using core::Opt;
+using core::Span;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec3;
 
 struct Aabb {
     Vec3 min{0.0f, 0.0f, 0.0f};

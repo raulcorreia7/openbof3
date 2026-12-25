@@ -14,7 +14,11 @@
 
 namespace openbof::modding {
 
-using namespace core;
+using core::Expected;
+using core::Opt;
+using core::Str;
+using core::u8;
+using core::usize;
 
 enum class ModLoaderStage : u8 {
     Idle = 0,

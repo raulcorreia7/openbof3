@@ -9,7 +9,11 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::f64;
+using core::StrView;
+using core::u32;
+using core::u8;
 
 enum class PostFxPresetId : u8 {
     None = 0,

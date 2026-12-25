@@ -80,7 +80,7 @@ Slots `25`, `26` and `2A` in hexadecimal all point to `801F2C04`. The selection 
 | 0x29     | 075  | 12      |
 | 0x2a     | 054  | 10      |
 
-In the retail sequence, Event 44 grants Trance after the first message closes, displays `20FA` with the name from `4172 + 14`, and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The full actor-script VM and gene discovery scenes are covered by the migration plan ([`full-transparent-port.md`](../plans/full-transparent-port.md)).
+In the retail sequence, Event 44 grants Trance after the first message closes, displays `20FA` with the name from `4172 + 14`, and starts [XA cue 9](media.md). Control resumes once the dialogue has closed and 228 ticks have elapsed. The full actor-script VM and gene discovery scenes are tracked in [`REWRITE.md`](../REWRITE.md).
 
 ## Interpret the results
 

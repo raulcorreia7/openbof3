@@ -18,10 +18,19 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::Handle;
+using core::i32;
+using core::Span;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
+using core::Vec2;
+using core::Vec4;
 
 inline constexpr usize kUIInputTextCap = 64u;
 

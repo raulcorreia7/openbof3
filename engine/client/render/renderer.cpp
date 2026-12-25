@@ -10,6 +10,8 @@
 
 namespace client {
 
+using namespace rhi;
+
 using namespace detail;
 
 namespace {

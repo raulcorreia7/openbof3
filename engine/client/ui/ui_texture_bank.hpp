@@ -13,10 +13,18 @@
 
 namespace client {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::Expected;
+using core::f32;
+using core::Opt;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::Vec4;
 
 struct UIUVRect {
     f32 u0 = 0.0f;

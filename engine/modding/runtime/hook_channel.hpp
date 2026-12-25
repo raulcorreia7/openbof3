@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/raii/scope_exit.hpp>
 #include <openbof/modding/hook_types.hpp>
 
 #include <exception>
@@ -58,11 +59,14 @@ struct HookChannelBase {
     static void RecordFailure(StrView hook_name, HookEntryBase& entry, StrView msg, u32 fault_limit,
                               const HookErrorSink& error_sink, DispatchReport& report);
 
-    struct DispatchGuard {
-        HookChannelBase& channel;
-        explicit DispatchGuard(HookChannelBase& ch) noexcept;
-        ~DispatchGuard();
-    };
+    auto EnterDispatch() noexcept {
+        ++dispatch_depth;
+        return core::raii::MakeScopeExit([this] {
+            if (--dispatch_depth == 0 && needs_compaction) {
+                Compact();
+            }
+        });
+    }
 };
 
 template <class Ctx> struct TypedHookChannel final : HookChannelBase {
@@ -98,7 +102,7 @@ template <class Ctx> struct TypedHookChannel final : HookChannelBase {
 
     DispatchReport Dispatch(StrView hook_name, Ctx& ctx, u32 fault_limit, const HookErrorSink& error_sink) {
         PrepareDispatch();
-        DispatchGuard guard{*this};
+        auto guard = EnterDispatch();
 
         DispatchReport report{};
         const usize snapshot = entries.size();

@@ -20,9 +20,17 @@
 
 namespace client {
 
-using namespace core;
+using core::Expected;
+using core::f32;
+using core::i32;
+using core::Span;
 using core::Str;
 using core::StrID;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::Vec3;
+using core::Vec4;
 
 inline constexpr f32 kDefaultSpriteRoughness = 0.65f;
 inline constexpr f32 kDefaultPointLightRadius = 8.0f;

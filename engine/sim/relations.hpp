@@ -12,8 +12,10 @@
 
 namespace sim {
 
-using namespace core;
 using core::StrID;
+using core::u32;
+using core::u64;
+using core::usize;
 
 class RelationStore {
 public:

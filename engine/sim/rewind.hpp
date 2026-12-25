@@ -11,7 +11,12 @@
 
 namespace sim {
 
-using namespace core;
+using core::byte;
+using core::ByteSpan;
+using core::f64;
+using core::u32;
+using core::u64;
+using core::usize;
 
 inline constexpr usize kDefaultRewindMaxBytes = 8u * 1024u * 1024u;
 

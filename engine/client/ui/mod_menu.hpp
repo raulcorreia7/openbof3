@@ -12,9 +12,12 @@
 
 namespace client {
 
-using namespace core;
+using core::i32;
+using core::Opt;
 using core::Str;
 using core::StrView;
+using core::u64;
+using core::usize;
 using sim::LuauError;
 using sim::LuauOptionKind;
 

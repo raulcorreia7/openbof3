@@ -50,9 +50,9 @@ set(retail_include "#[ \t]*include[ \t]*[<\"]?(bof3/)?(content/)?retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]([.]+/)*")
 set(systems_forbidden_include "${include_prefix}(games/bof3/(data|importer)|bof3/importer)/")
 set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
-set(no_host_io "^(engine/(core/(bytes|checked|hash|record|scalars|strings|types)[.]hpp$|core/io/|sim/([^/]+[.]hpp$|(world|physics|module|script|snapshot)/|[^/]+[.]cpp$)|modding/pack/)|sdk/abi/|games/[^/]+/[^/]+[.]hpp$)")
+set(no_host_io "^(engine/(core/(bytes|checked|hash|record|scalars|strings|types)[.]hpp$|core/(io|vfs|save|raii)/|sim/([^/]+[.]hpp$|(world|physics|module|script|snapshot)/|[^/]+[.]cpp$)|modding/pack/)|sdk/abi/|games/[^/]+/[^/]+[.]hpp$)")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
-set(portable "^(engine/(core/(io/|math/|memory/|format/|[^/]+[.](hpp|cpp)$)|sim/([^/]+[.](hpp|cpp)$|(world|physics|module|script|snapshot)/)|modding/(pack/|data/|package/|host/|runtime/|[^/]+[.](hpp|cpp)$))|hosts/headless/|sdk/abi/|games/[^/]+/(src/|domain/|systems/|battle/|[^/]+[.]hpp$))")
+set(portable "^(engine/(core/(io/|vfs/|save/|raii/|math/|memory/|format/|json/|toml/|image/|gltf/|video/|markdown/|zstd/|jobs/|log/|random/|[^/]+[.](hpp|cpp)$)|sim/([^/]+[.](hpp|cpp)$|(world|physics|module|script|snapshot)/)|modding/(pack/|data/|package/|host/|runtime/|[^/]+[.](hpp|cpp)$))|hosts/headless/|sdk/abi/|games/[^/]+/(src/|domain/|systems/|battle/|[^/]+[.]hpp$))")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
@@ -171,8 +171,8 @@ foreach(file IN LISTS files)
 	endif()
 
 	# 2. SDL includes only under engine/client/, engine/platform/, or engine/rhi/sdl_gpu/; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
-	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(render|audio|ui|dev|fx|tests)/"
-			AND NOT path MATCHES "^engine/platform/[^/]+[.]cpp$"
+	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(render|audio|ui|dev|editor|fx|tests)/"
+			AND NOT path MATCHES "^engine/platform/(sdl/)?[^/]+[.]cpp$"
 			AND NOT path MATCHES "^engine/rhi/sdl_gpu/")
 		message(STATUS "layer-hygiene: SDL include outside engine/client/, engine/platform/, or engine/rhi/sdl_gpu/ in ${path}")
 		math(EXPR violations "${violations} + 1")
@@ -182,15 +182,15 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 3. No POSIX file I/O bypasses inside engine/core/ (outside platform/, tests/, and arena_vm_*)
-	if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/(platform/|tests/|memory/arena_vm_)")
+	# 3. No POSIX file I/O bypasses inside engine/core/ (outside fs/, iso/, platform/, tests/, and arena_vm_*)
+	if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/(fs/|iso/|platform/|tests/|memory/arena_vm_|dynlib_)")
 		if(text MATCHES "${posix_io_include}")
 			message(STATUS "layer-hygiene: forbidden POSIX I/O header '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 	endif()
 
-	if(path MATCHES "${portable}" AND NOT path MATCHES "^engine/core/(platform/|memory/arena_vm_(posix|win32)[.]cpp$|dynlib_(posix|win32)[.]cpp$)"
+	if(path MATCHES "${portable}" AND NOT path MATCHES "^engine/core/(fs/|iso/|platform/|memory/arena_vm_(posix|win32)[.]cpp$|dynlib_(posix|win32)[.]cpp$)"
 			AND text MATCHES "${include_prefix}${platform_header}")
 		message(STATUS "layer-hygiene: platform include '${CMAKE_MATCH_0}' in portable module ${path}")
 		math(EXPR violations "${violations} + 1")
@@ -280,6 +280,34 @@ foreach(file IN LISTS files)
 	if(text MATCHES "${ffmpeg_pattern}")
 		message(STATUS "layer-hygiene: forbidden FFmpeg token '${CMAKE_MATCH_0}' in ${path}")
 		math(EXPR violations "${violations} + 1")
+	endif()
+
+	# 5b. Header hygiene: zero `using namespace` in .hpp/.h, zero umbrella includes in internal headers, and <= 15 #includes in non-umbrella headers
+	if(path MATCHES "[.](hpp|h)$" AND NOT path MATCHES "(^|/)tests/")
+		if(raw_text MATCHES "(^|\n)[ \t]*using[ \t]+namespace[ \t]+")
+			message(STATUS "layer-hygiene: forbidden 'using namespace' in header ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(NOT path STREQUAL "engine/core/core.hpp"
+				AND text MATCHES "#[ \t]*include[ \t]*[<\"]engine/(core/(base|core)|sim/sim|client/client)[.]hpp[>\"]")
+			message(STATUS "layer-hygiene: umbrella include '${CMAKE_MATCH_0}' in header ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		get_filename_component(hdr_name "${path}" NAME)
+		set(is_umbrella FALSE)
+		if(hdr_name MATCHES "^(base|core|sim|client|platform|modding|rhi|raii|format|math|vfs)[.]hpp$"
+				OR hdr_name MATCHES "_internal[.]hpp$"
+				OR hdr_name STREQUAL "internal.hpp")
+			set(is_umbrella TRUE)
+		endif()
+		if(NOT is_umbrella)
+			string(REGEX MATCHALL "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"]" hdr_includes "${raw_text}")
+			list(LENGTH hdr_includes hdr_inc_count)
+			if(hdr_inc_count GREATER 15)
+				message(STATUS "layer-hygiene: header exceeds 15 #includes (${hdr_inc_count}) in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+		endif()
 	endif()
 endforeach()
 

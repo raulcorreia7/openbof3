@@ -10,7 +10,12 @@
 
 namespace sim {
 
-using namespace core;
+using core::cstr;
+using core::f32;
+using core::Opt;
+using core::Span;
+using core::u32;
+using core::Vec3;
 
 inline constexpr f32 kDefaultNavCellSize = 0.3f;
 inline constexpr f32 kDefaultNavCellHeight = 0.2f;

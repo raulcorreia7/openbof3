@@ -1,4 +1,5 @@
 #include <engine/core/log.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 
 #include "luau_callbacks_internal.hpp"
 
@@ -242,10 +243,7 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 
         chain.emplace_back(entry.mod_id, entry.fn_ref);
     }
     auto state = std::make_shared<WrapChainState>(WrapChainState{this, &reg, &base, std::move(chain), 0, dt, true});
-    struct ActiveGuard {
-        std::shared_ptr<WrapChainState> st;
-        ~ActiveGuard() { st->active = false; }
-    } guard{state};
+    auto guard = core::raii::MakeScopeExit([&state] { state->active = false; });
     InvokeWrapChain(state, dt);
 }
 

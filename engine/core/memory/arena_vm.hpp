@@ -4,7 +4,7 @@
 
 namespace core::detail {
 
-using namespace core;
+using core::usize;
 
 [[nodiscard]] void* AlignedAllocate(usize size, usize align) noexcept;
 void AlignedFree(void* ptr) noexcept;

@@ -15,7 +15,21 @@
 
 namespace sim {
 
-using namespace core;
+using core::Expected;
+using core::f32;
+using core::f64;
+using core::i64;
+using core::MutSpan;
+using core::Opt;
+using core::Span;
+using core::Str;
+using core::StrID;
+using core::StrView;
+using core::u16;
+using core::u32;
+using core::u8;
+using core::usize;
+using core::Vec3;
 
 inline constexpr u16 kInvalidBtCallback = 0xFFFFu;
 inline constexpr u32 kInvalidBtNode = 0xFFFF'FFFFu;

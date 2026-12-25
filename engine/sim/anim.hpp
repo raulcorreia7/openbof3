@@ -10,8 +10,14 @@
 
 namespace anim {
 
-using namespace core;
+using core::cstr;
+using core::f32;
+using core::i32;
+using core::Mat4;
+using core::Quat;
 using core::Str;
+using core::u32;
+using core::Vec3;
 
 struct JointTransform {
     Vec3 translation{0.0f, 0.0f, 0.0f};

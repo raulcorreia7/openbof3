@@ -11,8 +11,12 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::f64;
 using core::StrID;
+using core::u32;
+using core::u8;
+using core::usize;
 
 inline constexpr usize kMaxFeedbackCues = 32u;
 inline constexpr usize kMaxFeedbackDevices = 8u;

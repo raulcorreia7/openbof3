@@ -38,7 +38,7 @@ struct WebRuntime {
     std::string status_json;
 };
 
-WebRuntime* g_runtime = nullptr;
+std::unique_ptr<WebRuntime> g_runtime;
 
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
@@ -82,17 +82,14 @@ void step_once(WebRuntime& rt) {
 extern "C" {
 
 int openbof_web_init(core::u32 width, core::u32 height) {
-    if (g_runtime != nullptr) {
-        delete g_runtime;
-        g_runtime = nullptr;
-    }
+    g_runtime.reset();
     auto rt = std::make_unique<WebRuntime>();
     rt->width = width > 0u ? width : core::kDefaultViewportWidth;
     rt->height = height > 0u ? height : core::kDefaultViewportHeight;
     rt->idbfs_mounted = web::MountIdbfsSaves();
     rt->device = std::make_unique<rhi::Device>();
     rt->clear_pso = rt->device->CreatePipeline(rhi::PipelineDesc{core::StrID{"web.clear"}, 0x57454232ULL, "web_clear"});
-    g_runtime = rt.release();
+    g_runtime = std::move(rt);
     return 1;
 }
 
@@ -195,8 +192,7 @@ const char* openbof_web_status_json() {
 
 void openbof_web_shutdown() {
     web::StopMainLoop();
-    delete g_runtime;
-    g_runtime = nullptr;
+    g_runtime.reset();
 }
 
 } // extern "C"

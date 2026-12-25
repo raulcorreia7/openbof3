@@ -5,10 +5,15 @@
 
 namespace rhi {
 
-using namespace core;
+using core::f32;
+using core::Handle;
+using core::i32;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
+using core::u64;
+using core::u8;
 
 struct BufferTag {};
 struct TextureTag {};

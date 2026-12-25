@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/math.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -15,7 +16,10 @@
 
 namespace sim {
 
-using namespace core;
+using core::isize;
+using core::u32;
+using core::u64;
+using core::usize;
 
 class EventBus;
 class EventSubscription;
@@ -54,7 +58,10 @@ public:
 
     template <class Event, class... Args> void Trigger(Args&&... args) {
         if (auto* ch = FindChannel<Event>()) {
-            DispatchGuard guard{*this};
+            ++m_depth;
+            auto guard = core::raii::MakeScopeExit([this] {
+                if (--m_depth == 0 && m_retired) Compact();
+            });
             ch->Invoke(Event(std::forward<Args>(args)...));
         }
     }
@@ -62,7 +69,10 @@ public:
     template <class Event> void FlushType() {
         RequireIdle();
         if (auto* ch = FindChannel<Event>()) {
-            DispatchGuard guard{*this};
+            ++m_depth;
+            auto guard = core::raii::MakeScopeExit([this] {
+                if (--m_depth == 0 && m_retired) Compact();
+            });
             ch->BeginDispatch();
             ch->Deliver();
         }
@@ -73,15 +83,12 @@ public:
     void clear();
 
 private:
-    struct DispatchGuard {
-        EventQueue& queue;
-        explicit DispatchGuard(EventQueue& owner) noexcept : queue(owner) { ++queue.m_depth; }
-        ~DispatchGuard() {
-            if (--queue.m_depth == 0 && queue.m_retired) queue.Compact();
-        }
-        DispatchGuard(const DispatchGuard&) = delete;
-        DispatchGuard& operator=(const DispatchGuard&) = delete;
-    };
+    auto EnterDispatch() noexcept {
+        ++m_depth;
+        return core::raii::MakeScopeExit([this] {
+            if (--m_depth == 0 && m_retired) Compact();
+        });
+    }
 
     struct Key {
         const void* candidate{};

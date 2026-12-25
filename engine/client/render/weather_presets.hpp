@@ -10,7 +10,11 @@
 
 namespace client {
 
-using namespace core;
+using core::f32;
+using core::StrView;
+using core::u8;
+using core::Vec3;
+using core::Xoshiro256PlusPlus;
 
 enum class WeatherKind : u8 {
     Clear = 0,

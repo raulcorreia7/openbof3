@@ -14,8 +14,15 @@
 
 namespace sim {
 
-using namespace core;
+using core::f64;
+using core::i32;
+using core::JobSystem;
+using core::Opt;
 using core::StrID;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
 
 enum class SimPhase : u8 {
     PreSim = 0,

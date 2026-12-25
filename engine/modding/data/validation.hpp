@@ -7,7 +7,8 @@
 
 namespace openbof::modding {
 
-using namespace core;
+using core::Str;
+using core::u8;
 
 enum class ValidationSeverity : u8 {
     Error = 0,

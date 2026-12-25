@@ -10,8 +10,12 @@
 
 namespace client {
 
-using namespace core;
+using core::Handle;
+using core::i32;
+using core::Opt;
 using core::Str;
+using core::u8;
+using core::usize;
 using sim::InputSnapshot;
 using sim::LuauError;
 

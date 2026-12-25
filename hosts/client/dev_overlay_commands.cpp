@@ -1,3 +1,10 @@
+#include <engine/client/platform.hpp>
+#include <engine/client/renderer.hpp>
+#include <engine/core/asset_store.hpp>
+#include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
+#include <engine/sim/world.hpp>
+
 #include "dev_overlay.hpp"
 
 #include <string>
