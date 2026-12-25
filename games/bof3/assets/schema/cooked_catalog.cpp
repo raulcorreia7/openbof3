@@ -320,8 +320,8 @@ sim::PrototypeDb& GameContent::Catalog() {
 std::vector<byte> EncodeCookedCatalog(const GameContent& content) {
     std::vector<byte> out;
     internal::WriteStrVec(out, content.system_messages);
-    static const sim::PrototypeDb kEmptyDb{};
-    WritePrototypeDb(out, content.CatalogPtr() != nullptr ? *content.CatalogPtr() : kEmptyDb);
+    static const sim::PrototypeDb empty_db{};
+    WritePrototypeDb(out, content.CatalogPtr() != nullptr ? *content.CatalogPtr() : empty_db);
     WriteWorldMap(out, content.world_map);
     AppendLe<u32>(out, static_cast<u32>(content.abilities.size()));
     for (const Ability& ab : content.abilities) WriteAbility(out, ab);

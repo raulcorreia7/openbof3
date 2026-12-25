@@ -12,21 +12,24 @@ namespace bof3::assets::import {
 namespace {
 
 using core::AppendLe;
-using core::LoadLe;
 
 constexpr usize kWavHeaderBytes = 44u;
+constexpr usize kWavTagBytes = 4u;
+constexpr usize kWavChunkHeaderBytes = 8u;
+constexpr u32 kWavRiffOverheadBytes = 36u;
+constexpr u32 kWavMaxRiffSize = 0xFFFFFFFFu;
 constexpr u16 kWavAudioFormatPcm = 1u;
 constexpr u16 kWavBitsPerSample = 16u;
 constexpr u32 kWavFmtChunkBytes = 16u;
 
 constexpr std::array<u8, 8> kPngSignature = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
 
-[[nodiscard]] bool TagEquals(ByteSpan tag_bytes, const char tag[4]) noexcept {
-    return tag_bytes.size() == 4u && std::memcmp(tag_bytes.data(), tag, 4u) == 0;
+[[nodiscard]] bool TagEquals(ByteSpan tag_bytes, const char tag[kWavTagBytes]) noexcept {
+    return tag_bytes.size() == kWavTagBytes && std::memcmp(tag_bytes.data(), tag, kWavTagBytes) == 0;
 }
 
-void AppendTag(std::vector<byte>& out, const char tag[4]) {
-    for (usize i = 0u; i < 4u; ++i) out.push_back(byte{static_cast<u8>(tag[i])});
+void AppendTag(std::vector<byte>& out, const char tag[kWavTagBytes]) {
+    for (usize i = 0u; i < kWavTagBytes; ++i) out.push_back(byte{static_cast<u8>(tag[i])});
 }
 
 void FlattenTomlTable(const core::toml::Table& table, StrView prefix, std::vector<ContentEntry>& out) {
@@ -60,7 +63,7 @@ Expected<std::vector<byte>, NativeFormatError> ExportWAV(const WavPcm16& wav) {
         return std::unexpected(NativeFormatError::InvalidInput);
     }
     const u64 data_bytes_64 = static_cast<u64>(wav.samples.size()) * sizeof(i16);
-    if (data_bytes_64 > static_cast<u64>(0xFFFFFFFFu - 36u)) {
+    if (data_bytes_64 > static_cast<u64>(kWavMaxRiffSize - kWavRiffOverheadBytes)) {
         return std::unexpected(NativeFormatError::InvalidInput);
     }
     const u32 data_bytes = static_cast<u32>(data_bytes_64);
@@ -70,7 +73,7 @@ Expected<std::vector<byte>, NativeFormatError> ExportWAV(const WavPcm16& wav) {
     std::vector<byte> out;
     out.reserve(kWavHeaderBytes + data_bytes);
     AppendTag(out, "RIFF");
-    AppendLe<u32>(out, static_cast<u32>(36u + data_bytes));
+    AppendLe<u32>(out, static_cast<u32>(kWavRiffOverheadBytes + data_bytes));
     AppendTag(out, "WAVE");
     AppendTag(out, "fmt ");
     AppendLe<u32>(out, kWavFmtChunkBytes);
@@ -147,7 +150,7 @@ Expected<WavPcm16, NativeFormatError> ImportWAV(ByteSpan wav_bytes) {
     WavPcm16 out{};
     bool has_fmt = false;
     bool has_data = false;
-    while (reader.Remaining() >= 8u) {
+    while (reader.Remaining() >= kWavChunkHeaderBytes) {
         const auto chunk_id = reader.Take(4u);
         const auto chunk_size = reader.Le<u32>();
         const auto payload = (chunk_id && chunk_size) ? reader.Take(*chunk_size) : std::nullopt;

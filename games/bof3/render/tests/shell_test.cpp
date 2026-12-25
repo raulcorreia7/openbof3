@@ -613,7 +613,7 @@ TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, sa
     area.corner_heights.assign(24u * 24u, {0.0f, 0.0f, 0.0f, 0.0f});
     area.cell_flags.assign(24u * 24u, CellFlags::None);
     area.setup_lists.push_back({0x10u, 0x01u, 0x00u}); // 1 setup record + terminator
-    area.messages.push_back("Would you like to Record your adventure?");
+    area.messages.emplace_back("Would you like to Record your adventure?");
     area.message_choices.push_back({"Yes", "No"});
 
     Placement item_chest{};

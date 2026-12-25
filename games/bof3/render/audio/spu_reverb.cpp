@@ -93,12 +93,12 @@ constexpr usize kRevVRIn = 31u;
 }
 
 [[nodiscard]] i16 ReadDelayS16(const std::vector<i16>& buf, u32 byte_addr) noexcept {
-    const usize idx = static_cast<usize>(byte_addr >> 1u);
+    const auto idx = static_cast<usize>(byte_addr >> 1u);
     return idx < buf.size() ? buf[idx] : static_cast<i16>(0);
 }
 
 void WriteDelayS16(std::vector<i16>& buf, u32 byte_addr, i32 value) noexcept {
-    const usize idx = static_cast<usize>(byte_addr >> 1u);
+    const auto idx = static_cast<usize>(byte_addr >> 1u);
     if (idx < buf.size()) buf[idx] = Clamp16(value);
 }
 

@@ -107,10 +107,13 @@ TEST_CASE("spsc_ring: two threads preserve order and visibility") {
     while (next_expected < kTotal) {
         if (!ring.Pop(out)) {
             if (producer_done.load(std::memory_order_acquire)) {
-                break;
+                if (!ring.Pop(out)) {
+                    break;
+                }
+            } else {
+                std::this_thread::yield();
+                continue;
             }
-            std::this_thread::yield();
-            continue;
         }
         if (out.sequence != next_expected || out.checksum != (next_expected ^ 0xA5A5A5A5u)) {
             order_ok = false;

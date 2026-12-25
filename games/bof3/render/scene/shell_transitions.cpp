@@ -154,18 +154,24 @@ void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec
 }
 
 void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
+    constexpr u32 kSfxBasePitch = 0x0C00u;
+    constexpr u32 kSfxPitchStep = 0x0120u;
+    constexpr i16 kSfxMonoVol = 0x2000;
+    constexpr i16 kSfxStereoVol = 0x2400;
+    constexpr u16 kSfxDefaultAdsr1 = 0x00FFu;
+    constexpr u32 kSfxVoiceChannelCount = 8u;
     ++m_sfx_cue_count;
     m_last_sfx_cue = cue_id;
     HydrateDefaultSpuBank();
     audio::VoiceParams vp{};
     vp.start_addr = 0u;
     vp.loop_addr = 0u;
-    vp.pitch = static_cast<u16>(0x0C00u + (u32{cue_id} * 0x0120u));
-    vp.vol_left = m_mono_sound ? 0x2000 : 0x2400;
-    vp.vol_right = m_mono_sound ? 0x2000 : 0x2400;
-    vp.adsr1 = 0x00FFu;
+    vp.pitch = static_cast<u16>(kSfxBasePitch + (u32{cue_id} * kSfxPitchStep));
+    vp.vol_left = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.vol_right = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.adsr1 = kSfxDefaultAdsr1;
     vp.adsr2 = 0x0000u;
-    m_spu_synth.KeyOn(static_cast<u32>(cue_id % 8u), vp);
+    m_spu_synth.KeyOn(static_cast<u32>(cue_id) % kSfxVoiceChannelCount, vp);
 }
 
 void ShellHost::PlayBattleMusic() noexcept {
@@ -221,11 +227,12 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.scripted = scripted;
     battle.formation = m_battle_formation;
     battle.enemy_defs.assign(enemies.begin(), enemies.end());
-    battle.popups.reserve(16u);
-    battle.submenu_entries.reserve(16u);
-    battle.submenu_ids.reserve(16u);
-    battle.submenu_ap_costs.reserve(16u);
-    battle.submenu_stack_ids.reserve(16u);
+    constexpr usize kInitialBattleReserve = 16u;
+    battle.popups.reserve(kInitialBattleReserve);
+    battle.submenu_entries.reserve(kInitialBattleReserve);
+    battle.submenu_ids.reserve(kInitialBattleReserve);
+    battle.submenu_ap_costs.reserve(kInitialBattleReserve);
+    battle.submenu_stack_ids.reserve(kInitialBattleReserve);
 
     auto& reg = m_world.Registry();
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {

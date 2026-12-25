@@ -20,6 +20,14 @@ constexpr f32 kWarpTriggerDistSq = 0.64f;    // 0.8 tile portal overlap radius
 constexpr f32 kFadeRatePerSec = 3.0f;        // 20 frames @ 60 Hz fade half-cycle
 constexpr u32 kChestFlagBase = 512u;
 constexpr u32 kGeneFlagBase = 1024u;
+constexpr u32 kGeneSlotMask = 31u;
+constexpr u32 kByteMask = 0xFFu;
+constexpr u32 kMinInnCost = 10u;
+constexpr u8 kFacingLeftDirMin = 5u;
+constexpr f32 kPatrolArrivalEpsilon = 1e-4f;
+constexpr usize kInitialScenarioActions = 16u;
+constexpr usize kInitialScenarioFlags = 64u;
+constexpr usize kInitialActorScriptEvents = 16u;
 constexpr u8 kSfxChest = 7u;
 constexpr u8 kSfxLeaderAction = 8u;
 constexpr u8 kSfxPortal = 9u;
@@ -282,13 +290,17 @@ void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
         foes.push_back(area->units.front());
         return foes;
     }
+    constexpr i32 kFallbackBossHp = 90;
+    constexpr i32 kFallbackBossPwr = 14;
+    constexpr i32 kFallbackBossDef = 6;
+    constexpr i32 kFallbackBossAgl = 11;
     Enemy boss{};
     boss.id = std::max<u32>(1u, encounter_id);
     boss.name = "Boss";
-    boss.hp = 90;
-    boss.pwr = 14;
-    boss.def = 6;
-    boss.agl = 11;
+    boss.hp = kFallbackBossHp;
+    boss.pwr = kFallbackBossPwr;
+    boss.def = kFallbackBossDef;
+    boss.agl = kFallbackBossAgl;
     boss.boss = true;
     foes.push_back(std::move(boss));
     return foes;
@@ -341,20 +353,28 @@ void AppendPartyMemberEntity(entt::registry& reg, party::PartyRoster& roster, u3
     std::memcpy(ident.name.data(), name.data(), n);
     reg.emplace<CharacterIdentity>(e, ident);
     reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u32>(roster.ActiveCount()), .is_ally = true});
+    constexpr i64 kDefaultMemberHp = 45;
+    constexpr i64 kDefaultMemberAp = 12;
+    constexpr i64 kDefaultMemberPwr = 12;
+    constexpr i64 kDefaultMemberDef = 9;
+    constexpr i64 kDefaultMemberAgl = 10;
+    constexpr i64 kDefaultMemberInt = 9;
+    constexpr f64 kDefaultMemberAccuracy = 100.0;
+    constexpr usize kMaxActivePartySize = 3u;
     party::ResolvedAttributes attrs{};
-    attrs.max_hp = 45;
-    attrs.max_ap = 12;
-    attrs.power = 12;
-    attrs.defense = 9;
-    attrs.agility = 10;
-    attrs.intelligence = 9;
+    attrs.max_hp = kDefaultMemberHp;
+    attrs.max_ap = kDefaultMemberAp;
+    attrs.power = kDefaultMemberPwr;
+    attrs.defense = kDefaultMemberDef;
+    attrs.agility = kDefaultMemberAgl;
+    attrs.intelligence = kDefaultMemberInt;
     attrs.level = 1;
-    attrs.accuracy = 100.0;
+    attrs.accuracy = kDefaultMemberAccuracy;
     reg.emplace<party::ResolvedAttributes>(e, attrs);
     reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
     reg.emplace<bof3::party::CharacterProgression>(e);
     reg.emplace<bof3::party::EquipmentLoadout>(e);
-    (void)party::AddPartyMember(roster, e, roster.ActiveCount() < 3u);
+    (void)party::AddPartyMember(roster, e, roster.ActiveCount() < kMaxActivePartySize);
 }
 
 void StepNpcFacingForInteract(FieldScene& field, u32 placement_id, f32 leader_x) noexcept {
@@ -412,9 +432,9 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
 
 ShellHost::ShellHost() {
     m_render.PreReserve();
-    m_scenario_host.actions.reserve(16u);
-    m_scenario_host.flags.reserve(64u);
-    m_actor_script_host.events.reserve(16u);
+    m_scenario_host.actions.reserve(kInitialScenarioActions);
+    m_scenario_host.flags.reserve(kInitialScenarioFlags);
+    m_actor_script_host.events.reserve(kInitialActorScriptEvents);
     for (auto& card : m_memcards) {
         card = save::MakeBlankMemoryCard();
     }
@@ -489,6 +509,7 @@ bool ShellHost::SetPrecisionFromName(StrView name) noexcept {
     return true;
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 void ShellHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixed_dt) {
     if (field.npc_states.empty()) return;
     const f32 dt_f = static_cast<f32>(fixed_dt);
@@ -504,7 +525,7 @@ void ShellHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
         const f32 dz = target.y - st.position.y;
         const f32 dist = std::sqrt(dx * dx + dz * dz);
         const f32 step = p->speed * dt_f;
-        if (dist <= step || dist < 1e-4f) {
+        if (dist <= step || dist < kPatrolArrivalEpsilon) {
             st.position = target;
             st.pause_timer = p->pause_seconds;
             AdvanceWaypointIndex(st, *p);
@@ -526,12 +547,12 @@ void ShellHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
         const Placement* p = FindPlacement(area, st.placement_id);
         if (p == nullptr || p->script_program.empty() || st.script_state.ended) continue;
         m_actor_script_host.events.clear();
-        (void)field.actor_vm.Step(p->script_program, st.script_state, m_actor_script_host);
+        (void)script::ActorScriptVM::Step(p->script_program, st.script_state, m_actor_script_host);
         st.position = Vec2{st.script_state.position.x, st.script_state.position.z};
-        st.facing_left = (st.script_state.direction >= 5u);
+        st.facing_left = (st.script_state.direction >= kFacingLeftDirMin);
         for (const auto& ev : m_actor_script_host.events) {
             if (ev.kind == script::ActorScriptEvent::Kind::PlaySe) {
-                PlaySfxCue(static_cast<u8>(ev.param_a & 0xFFu));
+                PlaySfxCue(static_cast<u8>(ev.param_a & kByteMask));
             } else if (ev.kind == script::ActorScriptEvent::Kind::WarpArea) {
                 const u16 dst = static_cast<u16>(ev.param_a);
                 BeginFieldWarpFade(dst, std::format("area{:03d}", dst), ev.target_pos, false);
@@ -543,8 +564,8 @@ void ShellHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
 
 void ShellHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept {
     auto& st = m_scenario_state;
-    st.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
-    st.step = static_cast<u8>(m_scene_step & 0xFFu);
+    st.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
+    st.step = static_cast<u8>(m_scene_step & kByteMask);
     st.area_id = field != nullptr ? field->area_id : m_current_area_index;
     st.party_size = static_cast<u32>(m_roster.ActiveCount());
     st.pressed_mask = pressed_mask;
@@ -615,7 +636,7 @@ bool ShellHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         }
         return false;
     case story::ScenarioAction::Kind::PlaySe:
-        PlaySfxCue(static_cast<u8>(act.param_a & 0xFFu));
+        PlaySfxCue(static_cast<u8>(act.param_a & kByteMask));
         return false;
     case story::ScenarioAction::Kind::SetFlag:
         if (act.param_b != 0u)
@@ -652,7 +673,7 @@ void ShellHost::RunScenarioInit(u32 scenario_id) {
     m_scene_step = 0u;
     m_story.scene = m_scene_number;
     m_story.step = 0u;
-    m_scenario_state.scenario_id = static_cast<u8>(scenario_id & 0xFFu);
+    m_scenario_state.scenario_id = static_cast<u8>(scenario_id & kByteMask);
     m_scenario_state.step = 0u;
     m_scenario_state.sub_step = 0u;
     auto* field = std::get_if<FieldScene>(&m_scene);
@@ -693,11 +714,11 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
         return true;
     }
     if (best->kind == PlacementKind::Inn) {
-        EnterInn(menu::InnOffer{.base_cost = std::max<u32>(10u, best->value)});
+        EnterInn(menu::InnOffer{.base_cost = std::max<u32>(kMinInnCost, best->value)});
         return true;
     }
     if (best->kind == PlacementKind::Gene) {
-        m_flags.Set(kGeneFlagBase + (best->value & 31u));
+        m_flags.Set(kGeneFlagBase + (best->value & kGeneSlotMask));
         PlaySfxCue(kSfxChest);
         OpenSimpleDialogue(field, m_hero_name, "Discovered a Dragon Gene!");
         return true;
@@ -798,9 +819,9 @@ void ShellHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, 
         (void)SaveToSlot(std::clamp<u32>(param, 1u, static_cast<u32>(save::kPs1MemCardSlotCount)));
         OpenSimpleDialogue(field, m_hero_name, "Recorded your adventure.");
     } else if (action == FieldDialogueAction::InnConfirm && choice == 0) {
-        EnterInn(menu::InnOffer{.base_cost = std::max<u32>(10u, param)});
+        EnterInn(menu::InnOffer{.base_cost = std::max<u32>(kMinInnCost, param)});
     } else if (action == FieldDialogueAction::StoryChoice && choice >= 0) {
-        m_scenario_state.script_vars[0] = static_cast<u8>(choice & 0xFF);
+        m_scenario_state.script_vars[0] = static_cast<u8>(static_cast<u32>(choice) & kByteMask);
     }
 }
 

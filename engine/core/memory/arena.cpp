@@ -47,7 +47,7 @@ Arena::Arena(usize reserve_bytes, usize commit_granularity, cstr debug_name, Mem
 
 Arena::Arena(MutByteSpan buffer) noexcept
     : m_base(buffer.data()), m_reserved(buffer.size()), m_committed(buffer.size()), m_commit_granularity(0u),
-      m_debug_name("buffer"), m_tag(MemTag::General), m_owns_vm(false) {
+      m_debug_name("buffer") {
     AsanPoisonRegion(m_base, m_reserved);
 }
 
@@ -233,7 +233,7 @@ ArenaTemp Scratch(Span<const Arena* const> conflicts) noexcept {
         Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_0", MemTag::Scratch},
         Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_1", MemTag::Scratch},
     };
-    const bool conflict0 = std::ranges::contains(conflicts, &tls_scratch[0]);
+    const bool conflict0 = std::ranges::contains(conflicts, tls_scratch.data());
     return ArenaTemp{conflict0 ? tls_scratch[1] : tls_scratch[0]};
 }
 

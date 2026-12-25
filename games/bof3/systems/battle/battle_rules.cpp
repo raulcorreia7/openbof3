@@ -58,22 +58,26 @@ namespace core::battle {
 
 namespace examine_command {
 
+constexpr i32 kEnemyTargetMin = 3;
+constexpr u32 kEnemyTargetStart = 3u;
+constexpr u8 kExamineUiStepCancel = 3u;
+
 void StepEnemyTarget(Host& h, u16 trigger) noexcept {
     const i32 upper = static_cast<i32>(h.enemy_count(h.user)) + 2;
     if ((trigger & kPadRight) != 0u) {
         const i32 next = static_cast<i32>(static_cast<i8>(h.current_target(h.user))) + 1;
-        h.set_target(h.user, h.target_next(h.user, h.wrap_target(h.user, upper, 3, next)));
+        h.set_target(h.user, h.target_next(h.user, h.wrap_target(h.user, upper, kEnemyTargetMin, next)));
         h.play_se(h.user, kSoundCursorMove);
     }
     if ((trigger & kPadLeft) != 0u) {
         const i32 prev = static_cast<i32>(static_cast<i8>(h.current_target(h.user))) - 1;
-        h.set_target(h.user, h.target_prev(h.user, h.wrap_target(h.user, upper, 3, prev)));
+        h.set_target(h.user, h.target_prev(h.user, h.wrap_target(h.user, upper, kEnemyTargetMin, prev)));
         h.play_se(h.user, kSoundCursorMove);
     }
 }
 
 void StartTarget(Host& h) noexcept {
-    h.set_target(h.user, h.target_next(h.user, 3u));
+    h.set_target(h.user, h.target_next(h.user, kEnemyTargetStart));
     h.set_action_name(h.user, 2, 0);
     h.set_selection_latch(h.user, 1u);
     h.reset_repeat(h.user);
@@ -83,7 +87,7 @@ void StartTarget(Host& h) noexcept {
 void SelectTarget(Host& h) noexcept {
     const u16 held = h.pressed_buttons(h.user);
     if ((held & h.cancel_mask(h.user)) != 0u) {
-        h.set_ui_step(h.user, 3u);
+        h.set_ui_step(h.user, kExamineUiStepCancel);
         return;
     }
     if ((held & h.confirm_mask(h.user)) != 0u) {
@@ -116,13 +120,16 @@ void Cancel(Host& h) noexcept {
 
 namespace attack_command {
 
+constexpr u8 kAttackUiModeConfirm = 3u;
+constexpr u8 kAttackUiModeCancel = 4u;
+
 void ShowName(Host& h) noexcept {
     h.set_action_name(h.user, 0, 0);
     h.set_ui_step(h.user, static_cast<u8>(h.ui_step(h.user) + 1u));
 }
 
 void StartTarget(Host& h) noexcept {
-    h.set_target(h.user, h.target_next(h.user, 3u));
+    h.set_target(h.user, h.target_next(h.user, examine_command::kEnemyTargetStart));
     const u8 mode = h.ui_mode(h.user);
     h.set_selection_latch(h.user, 1u);
     h.reset_repeat(h.user);
@@ -132,11 +139,11 @@ void StartTarget(Host& h) noexcept {
 void SelectEnemyTarget(Host& h) noexcept {
     const u16 held = h.pressed_buttons(h.user);
     if ((held & h.cancel_mask(h.user)) != 0u) {
-        h.set_ui_mode(h.user, 4u);
+        h.set_ui_mode(h.user, kAttackUiModeCancel);
         return;
     }
     if ((held & h.confirm_mask(h.user)) != 0u) {
-        h.set_ui_mode(h.user, 3u);
+        h.set_ui_mode(h.user, kAttackUiModeConfirm);
         return;
     }
     const u16 trigger = h.repeated_buttons(h.user, static_cast<u16>(held & examine_command::kPadDirectional));
@@ -152,16 +159,16 @@ void SelectEnemyTarget(Host& h) noexcept {
 void SelectPartyTarget(Host& h) noexcept {
     const u16 held = h.pressed_buttons(h.user);
     if ((held & h.cancel_mask(h.user)) != 0u) {
-        h.set_ui_mode(h.user, 4u);
+        h.set_ui_mode(h.user, kAttackUiModeCancel);
         return;
     }
     if ((held & h.confirm_mask(h.user)) != 0u) {
-        h.set_ui_mode(h.user, 3u);
+        h.set_ui_mode(h.user, kAttackUiModeConfirm);
         return;
     }
     const u16 trigger = h.repeated_buttons(h.user, static_cast<u16>(held & examine_command::kPadDirectional));
     if ((trigger & (kPadUp | kPadDown)) != 0u) {
-        h.set_target(h.user, h.target_next(h.user, 3u));
+        h.set_target(h.user, h.target_next(h.user, examine_command::kEnemyTargetStart));
         h.set_ui_mode(h.user, static_cast<u8>(h.ui_mode(h.user) - 1u));
         h.play_se(h.user, examine_command::kSoundCursorMove);
         return;

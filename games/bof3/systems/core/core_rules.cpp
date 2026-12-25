@@ -73,30 +73,43 @@ void RunAreaLoadingFrame(const AreaFrameSteps& steps) {
 } // namespace bof3::frame
 
 namespace bof3::story {
+namespace {
+
+constexpr u32 kByteShiftBits = 3u;
+constexpr u32 kBitOffsetMask = 7u;
+constexpr u32 kByteMask = 0xFFu;
+constexpr usize kSetupOpcodeGroupCount = 16u;
+constexpr u32 kSetupOpcodeGroupShift = 4u;
+constexpr i32 kSetupIfHeaderBytes = 3;
+
+} // namespace
 
 u32 SetFlagBit(void* bits, u32 bit_index) noexcept {
-    const u32 masked = bit_index & 0xFFu;
+    const u32 masked = bit_index & kByteMask;
     auto* bytes = static_cast<u8*>(bits);
-    bytes[masked >> 3u] = static_cast<u8>(bytes[masked >> 3u] | static_cast<u8>(1u << (masked & 7u)));
+    bytes[masked >> kByteShiftBits] =
+        static_cast<u8>(bytes[masked >> kByteShiftBits] | static_cast<u8>(1u << (masked & kBitOffsetMask)));
     return masked;
 }
 
 u32 ClearFlagBit(void* bits, u32 bit_index) noexcept {
-    const u32 masked = bit_index & 0xFFu;
+    const u32 masked = bit_index & kByteMask;
     auto* bytes = static_cast<u8*>(bits);
-    bytes[masked >> 3u] = static_cast<u8>(bytes[masked >> 3u] & static_cast<u8>(~(1u << (masked & 7u))));
+    bytes[masked >> kByteShiftBits] =
+        static_cast<u8>(bytes[masked >> kByteShiftBits] & static_cast<u8>(~(1u << (masked & kBitOffsetMask))));
     return masked;
 }
 
 i32 TestFlagBit(const void* bits, i32 bit_index) noexcept {
-    const u32 masked = static_cast<u32>(bit_index) & 0xFFu;
+    const u32 masked = static_cast<u32>(bit_index) & kByteMask;
     const auto* bytes = static_cast<const u8*>(bits);
-    return static_cast<i32>((static_cast<u32>(bytes[masked >> 3u]) >> (masked & 7u)) & 1u);
+    return static_cast<i32>((static_cast<u32>(bytes[masked >> kByteShiftBits]) >> (masked & kBitOffsetMask)) & 1u);
 }
 
 void ToggleFlagBit(void* bits, u8 bit_index) noexcept {
     auto* bytes = static_cast<u8*>(bits);
-    bytes[bit_index >> 3u] = static_cast<u8>(bytes[bit_index >> 3u] ^ static_cast<u8>(1u << (bit_index & 7u)));
+    bytes[bit_index >> kByteShiftBits] =
+        static_cast<u8>(bytes[bit_index >> kByteShiftBits] ^ static_cast<u8>(1u << (bit_index & kBitOffsetMask)));
 }
 
 void CopyBytesForward(u8* dest, const u8* src, i32 count) noexcept {
@@ -136,14 +149,14 @@ i32 CountCommandGlyphs(const u8* command_stream) noexcept {
             cursor += 1;
             index += 1u;
         }
-        if ((index & 0xFFu) >= kTextNameMaxLength) {
+        if ((index & kByteMask) >= kTextNameMaxLength) {
             break;
         }
     }
-    return static_cast<i32>(count & 0xFFu);
+    return static_cast<i32>(count & kByteMask);
 }
 
-u8* SkipSetupBranch(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
+u8* SkipSetupBranch(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
     switch (static_cast<SetupControl>(script[0])) {
     case SetupControl::If:
     case SetupControl::IfNot:
@@ -159,8 +172,8 @@ u8* SkipSetupBranch(u8* script, std::span<const u8, 16> opcode_lengths) noexcept
     }
 }
 
-u8* SkipSetupIf(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
-    u8* cursor = script + 3;
+u8* SkipSetupIf(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
+    u8* cursor = script + kSetupIfHeaderBytes;
     u8 opcode = *cursor;
     while (opcode != static_cast<u8>(SetupControl::BlockEnd)) {
         if (opcode >= static_cast<u8>(SetupControl::If)) {
@@ -171,14 +184,14 @@ u8* SkipSetupIf(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
                 ++cursor;
             }
         } else {
-            cursor += opcode_lengths[opcode >> 4u];
+            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
         }
         opcode = *cursor;
     }
     return cursor + 1;
 }
 
-u8* SkipSetupIfChain(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
+u8* SkipSetupIfChain(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
     u8* cursor = script + 2;
     while (true) {
         const u8 opcode = *cursor;
@@ -204,12 +217,12 @@ u8* SkipSetupIfChain(u8* script, std::span<const u8, 16> opcode_lengths) noexcep
                 break;
             }
         } else {
-            cursor += opcode_lengths[opcode >> 4u];
+            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
         }
     }
 }
 
-u8* SkipSetupChainBody(u8* cursor, std::span<const u8, 16> opcode_lengths) noexcept {
+u8* SkipSetupChainBody(u8* cursor, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
     while (true) {
         const u8 opcode = *cursor;
         if (opcode >= static_cast<u8>(SetupControl::If)) {
@@ -232,7 +245,7 @@ u8* SkipSetupChainBody(u8* cursor, std::span<const u8, 16> opcode_lengths) noexc
                 break;
             }
         } else {
-            cursor += opcode_lengths[opcode >> 4u];
+            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
         }
     }
 }

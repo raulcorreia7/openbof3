@@ -347,17 +347,18 @@ void BuildFieldModels(const FieldMap& area, u32 area_index, const FieldStory& st
 void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
                        const FieldScene& field_scene, u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
     constexpr u64 kPartyAnimTexBase = 0x700000ULL;
+    constexpr usize kFacingOctantCount = 8u;
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     const i32 cam_oct = static_cast<i32>(std::lround(field_scene.controller.Camera().YawRadians() / kFacingOctantRad));
     for (usize i = 0u; i < party.size(); ++i) {
         if (!party[i].active) continue;
-        const usize rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
+        const auto rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
         u64 tex_id = 0u;
         if (content != nullptr && !content->sprites.empty()) {
             const u32 rate = (party[i].mode >= 2u) ? 4u : 6u;
             const usize frame_step = (party[i].mode != 0u) ? ((anim_tick / rate) % 4u) : 0u;
-            tex_id = kSpriteTexBaseId + ((i * 8u + rel_oct + frame_step) % content->sprites.size());
+            tex_id = kSpriteTexBaseId + ((i * kFacingOctantCount + rel_oct + frame_step) % content->sprites.size());
         } else if (content != nullptr && i < content->party_animations.size()) {
             const sim::RenderImage* frame = content->party_animations[i].idle.Sample(anim_tick);
             if (frame != nullptr && ValidImage(*frame)) {
@@ -415,6 +416,8 @@ void BuildPlacementSprites(const openbof::HostServiceTable* services, const Fiel
                            const FieldStory& story, const bof3::core::FlagBank& flags, const FieldScene* field_scene,
                            u32 anim_tick, ShellRenderScratch& scratch) {
     constexpr u32 kChestFlagBase = 512u;
+    constexpr u32 kChestFlagsPerArea = 32u;
+    constexpr u32 kChestSlotMask = 31u;
     constexpr u64 kDynamicPlacementTexBase = 0x600000ULL;
     for (const auto& p : area.placements) {
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
@@ -424,7 +427,8 @@ void BuildPlacementSprites(const openbof::HostServiceTable* services, const Fiel
 
         const sim::RenderImage* active_img = &p.image;
         u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
-        if (p.kind == PlacementKind::Chest && flags.Test(kChestFlagBase + (u32{area_index} * 32u + (p.id & 31u))) &&
+        if (p.kind == PlacementKind::Chest &&
+            flags.Test(kChestFlagBase + (area_index * kChestFlagsPerArea + (p.id & kChestSlotMask))) &&
             ValidImage(p.opened)) {
             active_img = &p.opened;
             tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;

@@ -125,22 +125,28 @@ void RenderCampRow(const CampRenderCtx& ctx, usize idx, StrView text, bool selec
 
 void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, entt::entity member) {
     if (bindings.registry == nullptr || member == entt::null) return;
+    constexpr usize kRowAgility = 3u;
+    constexpr usize kRowIntelligence = 4u;
+    constexpr usize kRowLuck = 5u;
     const auto attrs = party::ComputeResolvedAttributes(*bindings.registry, member);
     RenderCampRow(ctx, 0u, std::format("LV  {}", attrs.level), false);
     RenderCampRow(ctx, 1u, std::format("PWR {}", attrs.power), false);
     RenderCampRow(ctx, 2u, std::format("DEF {}", attrs.defense), false);
-    RenderCampRow(ctx, 3u, std::format("AGL {}", attrs.agility), false);
-    RenderCampRow(ctx, 4u, std::format("INT {}", attrs.intelligence), false);
-    RenderCampRow(ctx, 5u, std::format("LCK {}", attrs.luck), false);
+    RenderCampRow(ctx, kRowAgility, std::format("AGL {}", attrs.agility), false);
+    RenderCampRow(ctx, kRowIntelligence, std::format("INT {}", attrs.intelligence), false);
+    RenderCampRow(ctx, kRowLuck, std::format("LCK {}", attrs.luck), false);
 }
 
 void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* cfg, usize selected_row) {
     if (cfg == nullptr) return;
+    constexpr usize kRowCursorMemory = 3u;
+    constexpr usize kRowVibration = 4u;
     RenderCampRow(ctx, 0u, std::format("Window {}", WindowPaletteName(cfg->window_skin)), selected_row == 0u);
     RenderCampRow(ctx, 1u, std::format("Msg Spd {}", cfg->message_speed), selected_row == 1u);
     RenderCampRow(ctx, 2u, cfg->stereo ? "Sound Stereo" : "Sound Mono", selected_row == 2u);
-    RenderCampRow(ctx, 3u, cfg->cursor_memory ? "Cursor Mem On" : "Cursor Mem Off", selected_row == 3u);
-    RenderCampRow(ctx, 4u, cfg->vibration ? "Vibrate On" : "Vibrate Off", selected_row == 4u);
+    RenderCampRow(ctx, kRowCursorMemory, cfg->cursor_memory ? "Cursor Mem On" : "Cursor Mem Off",
+                  selected_row == kRowCursorMemory);
+    RenderCampRow(ctx, kRowVibration, cfg->vibration ? "Vibrate On" : "Vibrate Off", selected_row == kRowVibration);
 }
 
 void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, usize selected_member) {

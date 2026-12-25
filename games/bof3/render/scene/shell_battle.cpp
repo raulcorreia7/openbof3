@@ -3,12 +3,20 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace bof3::scene {
 namespace {
 
 constexpr u32 kBattleActionDurationTicks = 12u;
 constexpr u32 kPopupLifetimeTicks = 24u;
+constexpr usize kMaxBattlePopups = 16u;
+constexpr usize kPopupColumnMod = 4u;
+constexpr usize kMaxBattleEnemies = 8u;
+constexpr usize kMaxBattleParty = 4u;
+constexpr usize kMaxRoundTurnSteps = 16u;
+constexpr Vec3 kDefaultSpellOrigin{10.0f, 0.5f, 14.5f};
+constexpr Vec3 kDefaultSpellTarget{10.0f, 0.5f, 10.0f};
 constexpr f32 kPopupBaseY = 96.0f;
 constexpr f32 kPopupPartyY = 156.0f;
 constexpr f32 kPopupBaseX = 148.0f;
@@ -23,11 +31,11 @@ constexpr u8 kSfxSpell = 5u;
 constexpr u8 kSfxVictory = 6u;
 
 [[nodiscard]] bool AllDead(const entt::registry& reg, Span<const entt::entity> entities) noexcept {
-    for (const entt::entity e : entities) {
-        if (!reg.valid(e)) continue;
-        if (const auto* v = reg.try_get<party::Vitals>(e); v != nullptr && v->hp > 0) return false;
-    }
-    return true;
+    return std::ranges::all_of(entities, [&](entt::entity e) noexcept {
+        if (!reg.valid(e)) return true;
+        const auto* v = reg.try_get<party::Vitals>(e);
+        return v == nullptr || v->hp <= 0;
+    });
 }
 
 void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
@@ -45,9 +53,10 @@ void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
 
 void PushPopup(std::vector<BattlePopupAnim>& popups, usize slot, i64 amount, bool heal, bool crit, bool miss,
                bool is_party = false) {
-    if (popups.size() >= 16u) popups.erase(popups.begin());
+    if (popups.size() >= kMaxBattlePopups) popups.erase(popups.begin());
     BattlePopupAnim anim{};
-    anim.popup.logical_x = (is_party ? kPopupPartyBaseX : kPopupBaseX) + static_cast<f32>(slot % 4u) * kPopupStepX;
+    anim.popup.logical_x =
+        (is_party ? kPopupPartyBaseX : kPopupBaseX) + static_cast<f32>(slot % kPopupColumnMod) * kPopupStepX;
     anim.popup.logical_y = is_party ? kPopupPartyY : kPopupBaseY;
     anim.popup.amount = amount;
     anim.popup.heal = heal;
@@ -74,7 +83,7 @@ void StepBossProgram(ShellHost& host, BattleScene& battle) {
     const auto& party = host.Roster().active_members;
     if (battle.active_actor_index >= party.size()) return true;
     const auto* v = host.Registry().try_get<party::Vitals>(party[battle.active_actor_index]);
-    return v == nullptr || v->ap >= static_cast<i64>(cost);
+    return v == nullptr || std::cmp_greater_equal(v->ap, cost);
 }
 
 void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 pressed) {
@@ -130,7 +139,7 @@ void PopulateItemSubmenu(const ShellHost& host, BattleScene& battle) {
             battle.submenu_entries.push_back(it->name);
             battle.submenu_ids.push_back(it->id);
         } else {
-            battle.submenu_entries.push_back("Item");
+            battle.submenu_entries.emplace_back("Item");
             battle.submenu_ids.push_back(static_cast<u32>(i + 1u));
         }
         battle.submenu_ap_costs.push_back(0u);
@@ -153,7 +162,7 @@ void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
         }
     }
     if (battle.submenu_entries.empty()) {
-        battle.submenu_entries.push_back("Flare");
+        battle.submenu_entries.emplace_back("Flare");
         battle.submenu_ids.push_back(1u);
         battle.submenu_ap_costs.push_back(2u);
     }
@@ -211,7 +220,7 @@ void TriggerRoundActionEffects(ShellHost& host, BattleScene& battle) {
             const u32 spell_id = std::max<u32>(1u, ch.action_id);
             if (const auto* prog = host.BMagic().Find(spell_id); prog != nullptr && prog->on_tick != nullptr) {
                 battle.active_bmagic_prog = prog;
-                story::spells::BMagicBegin(battle.bmagic_ctx, *prog, Vec3{10.0f, 0.5f, 14.5f}, Vec3{10.0f, 0.5f, 10.0f},
+                story::spells::BMagicBegin(battle.bmagic_ctx, *prog, kDefaultSpellOrigin, kDefaultSpellTarget,
                                            &battle.vfx_emitter);
             } else {
                 battle.active_bmagic_prog = nullptr;
@@ -270,20 +279,20 @@ void ExecuteBattleRound(ShellHost& host, BattleScene& battle) {
     const battle::TurnOrderOptions order_opts{};
     battle::CombatOptions combat_opts{};
 
-    std::array<i64, 8u> prev_enemy_hp{};
+    std::array<i64, kMaxBattleEnemies> prev_enemy_hp{};
     for (usize i = 0u; i < battle.enemies.size() && i < prev_enemy_hp.size(); ++i) {
         if (const auto* v = reg.try_get<party::Vitals>(battle.enemies[i])) prev_enemy_hp[i] = v->hp;
     }
-    std::array<i64, 4u> prev_party_hp{};
+    std::array<i64, kMaxBattleParty> prev_party_hp{};
     for (usize i = 0u; i < party.size() && i < prev_party_hp.size(); ++i) {
         if (const auto* v = reg.try_get<party::Vitals>(party[i])) prev_party_hp[i] = v->hp;
     }
 
-    (void)story::battle::BatlSubOverlay::BeginRound(reg, party, battle.enemies, battle.committed, order_opts,
-                                                    battle.scheduler, host.BattleRng());
+    story::battle::BatlSubOverlay::BeginRound(reg, party, battle.enemies, battle.committed, order_opts,
+                                              battle.scheduler, host.BattleRng());
     TriggerRoundActionEffects(host, battle);
 
-    for (usize step = 0u; step < 16u; ++step) {
+    for (usize step = 0u; step < kMaxRoundTurnSteps; ++step) {
         const auto turn = story::battle::BatlSubOverlay::StepTurn(
             reg, host.Content(), party, battle.enemies, battle.committed, battle.formation, battle.escape_attempts,
             battle.scripted, combat_opts, battle.scheduler, battle.resolver, host.BattleRng(), &host.Inventory(),

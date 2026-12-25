@@ -15,12 +15,13 @@ constexpr f32 kRightStickDeadzone = 0.25f;
 constexpr f32 kRightStickThreshold = 0.35f;
 constexpr f64 kRepeatDelaySec = 15.0 / 60.0;
 constexpr f64 kRepeatIntervalSec = 4.0 / 60.0;
+constexpr u32 kInputMaskBits = 32u;
 
-[[nodiscard]] u32 UpdateBitRepeats(u32 held, u32 prev_held, f64 dt_sec, std::array<f64, 32u>& hold_time,
-                                   std::array<f64, 32u>& repeat_accum) noexcept {
+[[nodiscard]] u32 UpdateBitRepeats(u32 held, u32 prev_held, f64 dt_sec, std::array<f64, kInputMaskBits>& hold_time,
+                                   std::array<f64, kInputMaskBits>& repeat_accum) noexcept {
     const f64 dt = (std::isfinite(dt_sec) && dt_sec > 0.0) ? dt_sec : 0.0;
     u32 repeated = InputKeyNone;
-    for (u32 bit = 0u; bit < 32u; ++bit) {
+    for (u32 bit = 0u; bit < kInputMaskBits; ++bit) {
         const u32 mask = u32{1u} << bit;
         if ((held & mask) == 0u) {
             hold_time[bit] = 0.0;

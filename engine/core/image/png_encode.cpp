@@ -15,24 +15,30 @@ constexpr std::array<byte, 8> kPngSignature{
     byte{0x89u}, byte{0x50u}, byte{0x4Eu}, byte{0x47u}, byte{0x0Du}, byte{0x0Au}, byte{0x1Au}, byte{0x0Au},
 };
 constexpr usize kIhdrPayloadBytes = 13u;
+constexpr usize kBe32Bytes = 4u;
+constexpr usize kPngChunkTypeBytes = 4u;
+constexpr usize kPngChunkOverheadBytes = 64u;
+constexpr usize kIhdrHeightOffset = 4u;
+constexpr usize kIhdrBitDepthOffset = 8u;
+constexpr usize kIhdrColorTypeOffset = 9u;
 constexpr u8 kPngBitDepth8 = 8u;
 constexpr u8 kPngColorTypeRgba = 6u;
 constexpr int kPngZlibLevel = 6;
 
 void AppendBe32(std::vector<byte>& out, u32 value) {
-    std::array<byte, 4> buf{};
+    std::array<byte, kBe32Bytes> buf{};
     detail::Store<u32, true>(buf.data(), value);
     out.insert(out.end(), buf.begin(), buf.end());
 }
 
-void AppendChunk(std::vector<byte>& out, const char type[4], ByteSpan payload) {
+void AppendChunk(std::vector<byte>& out, const char type[kPngChunkTypeBytes], ByteSpan payload) {
     AppendBe32(out, static_cast<u32>(payload.size()));
     const usize type_offset = out.size();
-    for (usize i = 0u; i < 4u; ++i) out.push_back(static_cast<byte>(type[i]));
+    for (usize i = 0u; i < kPngChunkTypeBytes; ++i) out.push_back(static_cast<byte>(type[i]));
     out.insert(out.end(), payload.begin(), payload.end());
     uLong crc = ::crc32(0uL, Z_NULL, 0u);
-    crc =
-        ::crc32(crc, reinterpret_cast<const Bytef*>(out.data() + type_offset), static_cast<uInt>(4u + payload.size()));
+    crc = ::crc32(crc, reinterpret_cast<const Bytef*>(out.data() + type_offset),
+                  static_cast<uInt>(kPngChunkTypeBytes + payload.size()));
     AppendBe32(out, static_cast<u32>(crc));
 }
 
@@ -71,14 +77,14 @@ Expected<std::vector<byte>, Str> EncodePNG(u32 width, u32 height, ByteSpan rgba8
     compressed.resize(static_cast<usize>(comp_len));
 
     std::vector<byte> png;
-    png.reserve(kPngSignature.size() + 64u + compressed.size());
+    png.reserve(kPngSignature.size() + kPngChunkOverheadBytes + compressed.size());
     png.insert(png.end(), kPngSignature.begin(), kPngSignature.end());
 
     std::array<byte, kIhdrPayloadBytes> ihdr{};
     detail::Store<u32, true>(ihdr.data() + 0u, width);
-    detail::Store<u32, true>(ihdr.data() + 4u, height);
-    ihdr[8] = byte{kPngBitDepth8};
-    ihdr[9] = byte{kPngColorTypeRgba};
+    detail::Store<u32, true>(ihdr.data() + kIhdrHeightOffset, height);
+    ihdr[kIhdrBitDepthOffset] = byte{kPngBitDepth8};
+    ihdr[kIhdrColorTypeOffset] = byte{kPngColorTypeRgba};
     AppendChunk(png, "IHDR", ByteSpan{ihdr});
     AppendChunk(png, "IDAT", ByteSpan{compressed});
     AppendChunk(png, "IEND", ByteSpan{});

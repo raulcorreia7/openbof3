@@ -187,8 +187,9 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         const StrView query = NextToken(rest);
         const auto hits = bof3::SearchSourceRefs(query);
         if (hits.empty()) return WriteBufferReply("trace: no match", out_reply, capacity, out_size);
+        constexpr usize kMaxTraceHits = 8u;
         Str reply{};
-        for (usize i = 0u; i < hits.size() && i < 8u; ++i) {
+        for (usize i = 0u; i < hits.size() && i < kMaxTraceHits; ++i) {
             if (i > 0u) reply.push_back('\n');
             reply += std::format("[bof3:{}] {} ({} :: {}) -> {}", hits[i].id, hits[i].old_module, hits[i].disc_path,
                                  hits[i].old_symbol, hits[i].source_file);

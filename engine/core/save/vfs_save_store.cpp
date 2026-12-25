@@ -56,7 +56,9 @@ inline constexpr std::array<core::byte, 4> kCompressedMagic = {
 VFSSaveStore::VFSSaveStore(std::shared_ptr<WritableMount> mount, VFSSaveStoreOptions options)
     : m_mount(std::move(mount)), m_options(std::move(options)) {
     m_archive.profile_id = m_options.profile_id;
-    (void)Reload();
+    if (!Reload().has_value()) {
+        m_archive.profile_id = m_options.profile_id;
+    }
 }
 
 core::Expected<void, SaveArchiveError> VFSSaveStore::Reload() {

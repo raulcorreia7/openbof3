@@ -10,6 +10,12 @@
 #include <bof3/story/adult/parch_shisu.hpp>
 #include <bof3/story/adult/shisu_voyage.hpp>
 
+namespace bof3::story {
+namespace {
+constexpr usize kVarSlot3 = 3u;
+} // namespace
+} // namespace bof3::story
+
 namespace bof3::story::desert_lift {
 
 void StepCaerXhanLiftRide(Host& h, const LiftOps& ops) noexcept {
@@ -75,7 +81,7 @@ void StepCaerXhanLiftEnd(Host& h, const LiftOps& ops) noexcept {
         }
         break;
     case kSubLiftEndWarp:
-        h.vars->bytes[3] = kVar3WarpCue;
+        h.vars->bytes[kVarSlot3] = kVar3WarpCue;
         h.area_change(h.user, static_cast<i32>(kAreaMyriaStationWorkers), TileCoord(kStationTileX),
                       TileCoord(kStationTileY), kStationEntryFlags);
         h.set_entry_mode(h.user, kSlotNone);
@@ -92,8 +98,8 @@ void StepCaerXhanLiftEnd(Host& h, const LiftOps& ops) noexcept {
         }
         break;
     case kSubLiftEndFinish:
-        if (h.vars->bytes[3] == kVar3FinishCue && ops.emi_ready(h.user) != 0u) {
-            h.vars->bytes[3] = static_cast<u8>(h.vars->bytes[3] + 1u);
+        if (h.vars->bytes[kVarSlot3] == kVar3FinishCue && ops.emi_ready(h.user) != 0u) {
+            h.vars->bytes[kVarSlot3] = static_cast<u8>(h.vars->bytes[kVarSlot3] + 1u);
             h.set_flag(h.user, kFlagLiftDone);
             ReturnToStart(h);
         }
@@ -140,7 +146,7 @@ void StepCaerXhanLift(Host& h, const LiftOps& ops) noexcept {
         h.cursor->sub_step = kSubLiftWaitFadeCue;
         break;
     case kSubLiftWaitFadeCue:
-        if (h.vars->bytes[3] == kVar3FadeCue) {
+        if (h.vars->bytes[kVarSlot3] == kVar3FadeCue) {
             h.set_ui_mode(h.user, kUiFadeOut);
             h.cursor->sub_step = kSubLiftPromptMsg;
         }
@@ -1390,7 +1396,7 @@ void StepParchShisu(Host& h, const ParchOps& ops) noexcept {
         }
         h.vars->bytes[0] = 0u;
         h.set_flag(h.user, kFlagParchIntro);
-        if (h.vars->bytes[3] == 1u) {
+        if (h.vars->bytes[kVarSlot3] == 1u) {
             h.cursor->sub_step = kSubParchFailShow;
             h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchCoordY,
                           kAreaEntryLoad | kFacingRight);

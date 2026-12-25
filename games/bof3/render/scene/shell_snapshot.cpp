@@ -142,8 +142,9 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     snap.config.mono_sound = m_mono_sound;
     snap.config.autorun = m_autorun;
     snap.config.controller_preset = m_controller_preset;
+    constexpr u32 kByteMask = 0xFFu;
     snap.vm.scenario_id = static_cast<u16>(m_scene_number);
-    snap.vm.scene_step = static_cast<u8>(m_scene_step & 0xFFu);
+    snap.vm.scene_step = static_cast<u8>(m_scene_step & kByteMask);
     snap.vm.scene_substep = m_scenario_state.sub_step;
     for (usize i = 0u; i < snap.vm.script_vars.size() && i < m_scenario_state.script_vars.size(); ++i) {
         snap.vm.script_vars[i] = m_scenario_state.script_vars[i];
@@ -209,11 +210,12 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_scene_step = snap.vm.scene_step;
     m_story.scene = m_scene_number;
     m_story.step = m_scene_step;
-    m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
-    m_scenario_state.step = static_cast<u8>(m_scene_step & 0xFFu);
+    constexpr u32 kByteMask = 0xFFu;
+    m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
+    m_scenario_state.step = static_cast<u8>(m_scene_step & kByteMask);
     m_scenario_state.sub_step = snap.vm.scene_substep;
     for (usize i = 0u; i < m_scenario_state.script_vars.size() && i < snap.vm.script_vars.size(); ++i) {
-        m_scenario_state.script_vars[i] = static_cast<u8>(snap.vm.script_vars[i] & 0xFF);
+        m_scenario_state.script_vars[i] = static_cast<u8>(static_cast<u32>(snap.vm.script_vars[i]) & kByteMask);
     }
     m_play_clock.play_clock = bof3::core::PlayClock::Time{
         .hours = snap.play_clock.hours,
@@ -307,7 +309,7 @@ bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
     ++m_save_count;
     const save::SaveGame game = BuildSaveGame();
-    const usize idx = static_cast<usize>(slot_1_based - 1u);
+    const auto idx = static_cast<usize>(slot_1_based - 1u);
     if (port == save::MemoryCardPort::Port1) {
         m_save_slots[idx] = game;
     }
@@ -323,7 +325,9 @@ bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
         obs2.version = save::kObs2Version;
         obs2.area_slug = game.field.area_slug;
         obs2.hero_full_name = game.hero_name;
-        (void)save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
+        const auto written =
+            save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
+        (void)written;
     }
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
         title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);
@@ -333,7 +337,7 @@ bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
 
 bool ShellHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
-    const usize idx = static_cast<usize>(slot_1_based - 1u);
+    const auto idx = static_cast<usize>(slot_1_based - 1u);
     if (port == save::MemoryCardPort::Port1 && m_save_slots[idx].has_value()) {
         return ApplySaveGame(*m_save_slots[idx]);
     }

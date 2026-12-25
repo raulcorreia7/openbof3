@@ -226,6 +226,9 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
                               ShellRenderScratch& scratch) {
     constexpr u64 kBattlePartyTexBase = 0x710000ULL;
     constexpr f32 kBattlePartyOriginZ = 14.5f;
+    constexpr f32 kBattlePartySpacingX = 1.8f;
+    constexpr f32 kBattlePartySpriteW = 1.2f;
+    constexpr f32 kBattlePartySpriteH = 1.5f;
     const bool attacking = (battle.phase == BattlePhase::Execute && battle.action_ticks > 0u);
     for (usize i = 0u; i < roster.active_members.size() && i < kBattleMaxPartyCards; ++i) {
         const sim::RenderImage* pimg = nullptr;
@@ -237,22 +240,22 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
         if (pimg == nullptr) continue;
         const u64 ptid = kBattlePartyTexBase + i;
         UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *pimg);
-        scratch.sprites.push_back(
-            openbof::SpriteDraw{{kBattleEnemyOrigin + static_cast<f32>(i) * 1.8f, 0.0f, kBattlePartyOriginZ},
-                                {1.2f, 1.5f},
-                                {0.5f, 0.0f},
-                                {0.0f, 0.0f},
-                                {1.0f, 1.0f},
-                                kWhiteColor,
-                                ptid,
-                                0u,
-                                kSpriteLayer,
-                                openbof::kBlendAlpha,
-                                true,
-                                false,
-                                true,
-                                false,
-                                false});
+        scratch.sprites.push_back(openbof::SpriteDraw{
+            {kBattleEnemyOrigin + static_cast<f32>(i) * kBattlePartySpacingX, 0.0f, kBattlePartyOriginZ},
+            {kBattlePartySpriteW, kBattlePartySpriteH},
+            {0.5f, 0.0f},
+            {0.0f, 0.0f},
+            {1.0f, 1.0f},
+            kWhiteColor,
+            ptid,
+            0u,
+            kSpriteLayer,
+            openbof::kBlendAlpha,
+            true,
+            false,
+            true,
+            false,
+            false});
     }
 }
 
@@ -306,7 +309,8 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
 
     std::array<battle::BattlePartyCardView, kBattleMaxPartyCards> cards{};
     const usize card_count = BuildBattlePartyCards(m_world.Registry(), m_roster, battle.active_actor_index, cards);
-    std::array<battle::BattleDamagePopup, 16u> popup_views{};
+    constexpr usize kMaxBattlePopups = 16u;
+    std::array<battle::BattleDamagePopup, kMaxBattlePopups> popup_views{};
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());
     for (usize i = 0u; i < popup_count; ++i) popup_views[i] = battle.popups[i].popup;
 

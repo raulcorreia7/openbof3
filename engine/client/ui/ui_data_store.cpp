@@ -161,7 +161,7 @@ struct UIDataStore::Impl {
         UIDataObserver fn;
     };
 
-    void NotifyObservers(StrView key, const UIDataValue& value) {
+    void NotifyObservers(StrView key, const UIDataValue& value) const {
         if (observers.empty()) return;
         const auto snapshot = observers;
         for (const ObserverEntry& entry : snapshot) {

@@ -13,6 +13,12 @@
 #include <bof3/story/childhood/wyndia_castle.hpp>
 #include <bof3/story/childhood/wyndia_lower.hpp>
 
+namespace bof3::story {
+namespace {
+constexpr usize kVarSlot3 = 3u;
+} // namespace
+} // namespace bof3::story
+
 namespace bof3::story::arena_entry {
 
 void StepPromptArenaEntry(Host& h) noexcept {
@@ -219,7 +225,7 @@ void StepRaidEarly(Host& h, const RaidOps& ops) noexcept {
         h.set_flag(h.user, kFlagRaidEarly);
         h.cursor->sub_step = 2u;
         h.setup_party(h.user, 2);
-        h.vars->bytes[3] = 0u;
+        h.vars->bytes[kVarSlot3] = 0u;
         break;
     case 2u:
         if (h.vars->bytes[0] == kVarEarlyStop) {
@@ -244,7 +250,7 @@ void StepRaidEarly(Host& h, const RaidOps& ops) noexcept {
 void StepRaidAction(Host& h, const RaidOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case kSubActionInput:
-        if ((h.vars->bytes[3] & kVarActionMask) != 0u) {
+        if ((h.vars->bytes[kVarSlot3] & kVarActionMask) != 0u) {
             h.cursor->sub_step = kSubActionBranch;
             ops.clear_member_flag(h.user, 0u, kMemberFlagBusy);
         } else if (h.vars->bytes[1] != 2u && ops.pad_pressed(h.user) == kPadRUp) {
@@ -342,14 +348,33 @@ void StepBunyanRaid(Host& h, const RaidOps& ops) noexcept {
 
 namespace bof3::story::cedar_woods_house {
 
+namespace {
+constexpr u8 kVarShopOpen = 0xC8u;
+constexpr u8 kVarShopClose = 0xC9u;
+constexpr u8 kVarCutsceneStart = 0x64u;
+constexpr u8 kVarCutsceneSkip = 0x65u;
+constexpr u8 kSubShopWait = 3u;
+constexpr u8 kSubShopAltPrompt = 7u;
+constexpr u8 kSubShopAltWait = 8u;
+constexpr u8 kSubCutsceneFade = 0x14u;
+constexpr u8 kSubCutsceneXaStart = 0x15u;
+constexpr u8 kSubCutsceneXaWait = 0x16u;
+constexpr u8 kSubCutsceneWarp = 0x17u;
+constexpr u8 kSubCutsceneEnd = 0x18u;
+constexpr i32 kSeqFadeRate = 4;
+constexpr i32 kSeqFadeTicks = 0x1E;
+constexpr u8 kVar2CutsceneWarp = 5u;
+constexpr i32 kBgmCedarWoodsHouse = 7;
+} // namespace
+
 void HandleShopPrompt(Host& h, const ShopOps& ops) noexcept {
     if (h.game_request(h.user) == kRequestMessage) {
         return;
     }
-    if (h.vars->bytes[0] == 0xC8u) {
+    if (h.vars->bytes[0] == kVarShopOpen) {
         ops.open_shop(h.user);
-        h.cursor->sub_step = 3u;
-    } else if (h.vars->bytes[0] == 0xC9u) {
+        h.cursor->sub_step = kSubShopWait;
+    } else if (h.vars->bytes[0] == kVarShopClose) {
         FinishScriptAndReset(h, true);
     }
 }
@@ -357,41 +382,41 @@ void HandleShopPrompt(Host& h, const ShopOps& ops) noexcept {
 void StepCedarWoodsCutscene(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
-        if (h.vars->bytes[0] == 0x64u) {
+        if (h.vars->bytes[0] == kVarCutsceneStart) {
             h.vars->bytes[0] = 0u;
             h.set_ui_mode(h.user, kUiLongFadeOut);
-            h.cursor->sub_step = 0x14u;
+            h.cursor->sub_step = kSubCutsceneFade;
         }
-        if (h.vars->bytes[0] == 0x65u) {
+        if (h.vars->bytes[0] == kVarCutsceneSkip) {
             FinishScriptAndReset(h, true);
         }
         break;
-    case 0x14u:
+    case kSubCutsceneFade:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
             h.rebuild_party(h.user);
-            h.cursor->sub_step = 0x15u;
-            h.seq_fade_out(h.user, 0, 0, 4, 0x1E);
+            h.cursor->sub_step = kSubCutsceneXaStart;
+            h.seq_fade_out(h.user, 0, 0, kSeqFadeRate, kSeqFadeTicks);
         }
         break;
-    case 0x15u:
+    case kSubCutsceneXaStart:
         h.xa_start(h.user, 0, 1);
-        h.cursor->sub_step = 0x16u;
+        h.cursor->sub_step = kSubCutsceneXaWait;
         break;
-    case 0x16u:
+    case kSubCutsceneXaWait:
         if (h.xa_idle(h.user) != 0u) {
-            h.cursor->sub_step = 0x17u;
+            h.cursor->sub_step = kSubCutsceneWarp;
         }
         break;
-    case 0x17u: {
-        h.vars->bytes[2] = 5u;
-        h.cursor->sub_step = 0x18u;
+    case kSubCutsceneWarp: {
+        h.vars->bytes[2] = kVar2CutsceneWarp;
+        h.cursor->sub_step = kSubCutsceneEnd;
         const bool three = h.party_size(h.user) == 3u;
         const i32 x = three ? TileCoord(0x51) : TileCoord(0x50);
         const i32 y = three ? TileCoord(8) : TileCoord(5);
         const i32 entry = kAreaEntryLoad | (three ? kFacingDown : kFacingDownLeft);
         h.area_change(h.user, static_cast<i32>(kAreaCedarWoodsHouse), x, y, entry);
-        h.bgm_play(h.user, 7, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
+        h.bgm_play(h.user, kBgmCedarWoodsHouse, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
         break;
     }
     default:
@@ -402,17 +427,17 @@ void StepCedarWoodsCutscene(Host& h) noexcept {
 void StepCedarWoodsHouse(Host& h, const ShopOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 1u:
-    case 0x18u:
+    case kSubCutsceneEnd:
         if (h.vars->bytes[0] == 1u) {
             FinishScriptAndReset(h, false);
         }
         break;
     case 2u:
-    case 7u:
+    case kSubShopAltPrompt:
         HandleShopPrompt(h, ops);
         break;
-    case 3u:
-    case 8u:
+    case kSubShopWait:
+    case kSubShopAltWait:
         if (h.game_request(h.user) == kRequestIdle) {
             FinishScriptAndReset(h, true);
         }
@@ -1382,12 +1407,12 @@ void StepManorRoofTurn(Host& h, const RoofOps& ops) noexcept {
     case kSubRoofTurnRight:
         if (h.vars->bytes[0] == kVarRoofCue17 && ops.camera_turn_z(h.user, kRoofTurnTargetRight, 2) == 0) {
             h.cursor->sub_step = kSubRoofTurnPause;
-            h.vars->bytes[3] = 0u;
+            h.vars->bytes[kVarSlot3] = 0u;
         }
         break;
     case kSubRoofTurnPause:
-        if (++h.vars->bytes[3] == kRoofTurnPauseTicks) {
-            h.vars->bytes[3] = 0u;
+        if (++h.vars->bytes[kVarSlot3] == kRoofTurnPauseTicks) {
+            h.vars->bytes[kVarSlot3] = 0u;
             h.vars->bytes[0] = kVarRoofCue18;
             h.cursor->sub_step = kSubRoofTurnLeft;
         }
@@ -1505,7 +1530,7 @@ void FinishBranch(Host& h, u32 flag_bit, bool clear_var0, bool clear_var3) noexc
     h.vars->bytes[1] = 0u;
     h.vars->bytes[2] = 0u;
     if (clear_var3) {
-        h.vars->bytes[3] = 0u;
+        h.vars->bytes[kVarSlot3] = 0u;
     }
     h.clear_script(h.user);
     ReturnToStart(h);
@@ -1525,9 +1550,9 @@ void StepMcneilOpening(Host& h, const McneilOps& ops) noexcept {
     case 1u:
         h.set_area_draw_flags(h.user, kAreaDrawAll);
         ops.step_camera_offset_z(h.user, kCamStepOffsetZ, 0, false);
-        if (++h.vars->bytes[3] == kCamPanTicks) {
+        if (++h.vars->bytes[kVarSlot3] == kCamPanTicks) {
             ops.step_camera_offset_z(h.user, 0, 0, true);
-            h.vars->bytes[3] = 0u;
+            h.vars->bytes[kVarSlot3] = 0u;
             h.vars->bytes[1] = 0u;
             h.cursor->sub_step = 2u;
         }
@@ -1575,9 +1600,9 @@ void StepConfirmBranch(Host& h, bool clear_var0, bool clear_var3_on_19) noexcept
     if ((h.message_flags(h.user) & kFrontendConfirm) == 0u) {
         return;
     }
-    if (h.vars->bytes[3] == kVar3ConfirmA) {
+    if (h.vars->bytes[kVarSlot3] == kVar3ConfirmA) {
         FinishBranch(h, kFlagMcneilBranchA, clear_var0, true);
-    } else if (h.vars->bytes[3] == kVar3ConfirmB) {
+    } else if (h.vars->bytes[kVarSlot3] == kVar3ConfirmB) {
         FinishBranch(h, kFlagMcneilBranchB, clear_var0, clear_var3_on_19);
     }
 }
@@ -1629,9 +1654,9 @@ void StepMcneilBranches(Host& h, const McneilOps& ops) noexcept {
         }
         break;
     case kSubMcneilBranch:
-        if (h.vars->bytes[3] == kVar3ConfirmA) {
+        if (h.vars->bytes[kVarSlot3] == kVar3ConfirmA) {
             FinishBranch(h, kFlagMcneilBranchA, false, true);
-        } else if (h.vars->bytes[3] == kVar3ConfirmB) {
+        } else if (h.vars->bytes[kVarSlot3] == kVar3ConfirmB) {
             FinishBranch(h, kFlagMcneilBranchB, false, true);
         }
         break;
@@ -1707,7 +1732,7 @@ void StepEscapeSequence(Host& h) noexcept {
         if (h.vars->bytes[0] == kVarEscapeCue0B) {
             h.clear_script(h.user);
             h.vars->bytes[2] = kVar2EscapeEnd;
-            h.vars->bytes[3] = 0u;
+            h.vars->bytes[kVarSlot3] = 0u;
             h.cursor->sub_step = 0u;
             h.cursor->step = kStepPostEscape;
         }
@@ -1804,7 +1829,7 @@ void StepRooftopOpening(Host& h, const RooftopOps& ops) noexcept {
             h.cursor->timer = 0u;
             h.cursor->sub_step = 1u;
             h.vars->bytes[0] = 1u;
-            h.vars->bytes[3] = 0u;
+            h.vars->bytes[kVarSlot3] = 0u;
             ops.init_voice23(h.user);
             h.setup_party(h.user, kRoofPresetStart);
             h.start_scroll(h.user, 0);

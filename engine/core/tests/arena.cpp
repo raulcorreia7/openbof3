@@ -184,7 +184,7 @@ TEST_CASE("arena: move construction and move assignment transfer ownership") {
     const usize pos = a.Pos();
 
     Arena b = std::move(a);
-    CHECK(a.capacity() == 0u);
+    CHECK(a.capacity() == 0u); // NOLINT(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     CHECK(b.Pos() == pos);
     CHECK(b.Owns(p));
     CHECK(p[0] == 12345u);

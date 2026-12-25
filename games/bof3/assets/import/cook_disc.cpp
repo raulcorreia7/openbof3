@@ -457,8 +457,8 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
         AppendAudioEntries(source, entries);
         AppendCookedContentEntries(content, entries);
         std::ranges::sort(entries, {}, &CookedZipItem::path);
-        static const sim::PrototypeDb kEmpty{};
-        const Str manifest_json = BuildCookManifestJson(entries, content.CatalogPtr() ? *content.CatalogPtr() : kEmpty);
+        static const sim::PrototypeDb empty{};
+        const Str manifest_json = BuildCookManifestJson(entries, content.CatalogPtr() ? *content.CatalogPtr() : empty);
         entries.push_back(MakeZipItem(Str{kManifestPath}, "manifest", StringBytes(manifest_json)));
         WriteDeterministicZipAtomic(entries, std::filesystem::path(output_pk4));
         return true;

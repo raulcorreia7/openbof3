@@ -50,14 +50,15 @@ i32 Flags::IncVar(usize index, i32 delta) {
 }
 
 void Flags::LoadWords(Span<const u64> words) {
+    constexpr usize kBitsPerWord = 64u;
     m_words.assign(words.begin(), words.end());
     m_bits.clear();
-    m_bits.resize(words.size() * 64u, false);
+    m_bits.resize(words.size() * kBitsPerWord, false);
     for (usize w = 0u; w < words.size(); ++w) {
         u64 v = words[w];
         while (v != 0u) {
             const u32 tz = static_cast<u32>(std::countr_zero(v));
-            m_bits.Set(w * 64u + tz, true);
+            m_bits.Set(w * kBitsPerWord + tz, true);
             v &= v - 1u;
         }
     }

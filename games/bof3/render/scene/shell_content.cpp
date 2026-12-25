@@ -243,9 +243,10 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
 
     field.setup_records_executed = 0u;
     if (!m_current_area->setup_lists.empty()) {
+        constexpr u32 kByteMask = 0xFFu;
         script::SetupStreamState setup_state{};
-        setup_state.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
-        setup_state.scenario_state = static_cast<u8>(m_scene_step & 0xFFu);
+        setup_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
+        setup_state.scenario_state = static_cast<u8>(m_scene_step & kByteMask);
         setup_state.area_id = field.area_id;
         setup_state.script_vars = m_scenario_state.script_vars;
         for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
