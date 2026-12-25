@@ -1,6 +1,6 @@
 #include "party/party_field.hpp"
 
-#include <bof3/map_geometry.hpp>
+#include <bof3/schema/map_geometry.hpp>
 #include <bof3/systems/post_battle_recovery.hpp>
 #include <bof3/systems/stats.hpp>
 

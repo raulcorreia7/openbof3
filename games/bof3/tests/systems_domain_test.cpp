@@ -5,8 +5,8 @@
 #include <bof3/systems/post_battle_recovery.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/platform/directory_mount.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/platform/directory_mount.hpp>
 
 #include <doctest/doctest.h>
 #include <memory>

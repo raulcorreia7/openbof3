@@ -1,7 +1,7 @@
-#include <bof3/content/retail/emi.hpp>
 #include <bof3/importer/virtual_emi.hpp>
+#include <bof3/retail/emi.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include <cstddef>
 #include <cstdint>

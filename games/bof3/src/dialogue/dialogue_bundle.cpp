@@ -1,6 +1,6 @@
 #include "dialogue_bundle.hpp"
 
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include "dialogue_data.hpp"
 

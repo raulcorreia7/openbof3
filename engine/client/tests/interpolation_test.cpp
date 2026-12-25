@@ -1,7 +1,7 @@
-#include <engine/base/arena.hpp>
-#include <engine/base/clock.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/ui.hpp>
+#include <engine/core/clock.hpp>
+#include <engine/core/memory/arena.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 

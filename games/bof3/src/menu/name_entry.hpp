@@ -1,8 +1,8 @@
 #pragma once
 
-#include <bof3/ui_art.hpp>
-#include <engine/base/math.hpp>
-#include <engine/base/strings.hpp>
+#include <bof3/schema/ui_art.hpp>
+#include <engine/core/math.hpp>
+#include <engine/core/strings.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {

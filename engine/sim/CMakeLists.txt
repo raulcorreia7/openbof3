@@ -1,105 +1,106 @@
 find_package(Threads REQUIRED)
+set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 set(_engine_sim_lib_type SHARED)
 if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
 	set(_engine_sim_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
 endif()
 add_library(engine_sim ${_engine_sim_lib_type}
-	src/world/world.cpp
-	src/world/hierarchy.cpp
-	src/world/relations.cpp
-	src/world/reflection.cpp
-	src/world/reflection_json.cpp
-	src/world/reflection_json_read.cpp
-	src/world/dynamic_pod_storage.cpp
-	src/world/prefab.cpp
-	src/events/events.cpp
-	src/rules/scheduler.cpp
-	src/rules/scaling_math.cpp
-	src/rules/rng_modes.cpp
-	src/snapshot/snapshot.cpp
-	src/snapshot/snapshot_binary.cpp
-	src/snapshot/snapshot_json.cpp
-	src/snapshot/snapshot_async.cpp
-	src/snapshot/rewind.cpp
-	src/snapshot/replay.cpp
-	src/snapshot/replay_codec.cpp
-	src/snapshot/save_schema.cpp
-	src/snapshot/save_schema_codec.cpp
-	src/module/mod_options.cpp
-	src/module/mod_options_validation.cpp
-	src/module/mod_profile.cpp
-	src/module/game_host.cpp
-	src/module/game_host_callbacks.cpp
-	src/module/game_host_loading.cpp
-	src/module/game_host_reload.cpp
-	src/module/game_host_play.cpp
-	src/module/game_host_services.cpp
-	src/script/luau_host.cpp
-	src/script/luau_prototypes.cpp
-	src/script/luau_ecs_bridge.cpp
-	src/script/luau_fields.cpp
-	src/script/luau_mod_bridge.cpp
-	src/script/luau_callbacks.cpp
-	src/script/luau_rules.cpp
-	src/script/luau_systems.cpp
-	src/script/luau_activation.cpp
-	src/script/luau_saves.cpp
-	src/script/luau_reload.cpp
-	src/script/luau_dts_emitter.cpp
-	src/physics/physics.cpp
-	src/physics/physics_bodies.cpp
-	src/physics/physics_character.cpp
-	src/physics/spatial_hash.cpp
-	src/physics/nav.cpp
-	src/physics/nav_build.cpp
-	src/anim/anim.cpp
-	src/ai/behavior_tree.cpp
-	src/ai/behavior_tree_loader.cpp
-	src/ai/state_machine.cpp
-	src/ai/ai_tickets.cpp
-	src/ai/ai_tickets_pools.cpp
-	src/ai/ai_tickets_bridge.cpp
+	world/world.cpp
+	world/hierarchy.cpp
+	world/relations.cpp
+	world/reflection.cpp
+	world/reflection_json.cpp
+	world/reflection_json_read.cpp
+	world/dynamic_pod_storage.cpp
+	world/prefab.cpp
+	events.cpp
+	scheduler.cpp
+	scaling_math.cpp
+	rng_modes.cpp
+	snapshot/snapshot.cpp
+	snapshot/snapshot_binary.cpp
+	snapshot/snapshot_json.cpp
+	snapshot/snapshot_async.cpp
+	snapshot/rewind.cpp
+	snapshot/replay.cpp
+	snapshot/replay_codec.cpp
+	snapshot/save_schema.cpp
+	snapshot/save_schema_codec.cpp
+	module/mod_options.cpp
+	module/mod_options_validation.cpp
+	module/mod_profile.cpp
+	module/game_host.cpp
+	module/game_host_callbacks.cpp
+	module/game_host_loading.cpp
+	module/game_host_reload.cpp
+	module/game_host_play.cpp
+	module/game_host_services.cpp
+	script/luau_host.cpp
+	script/luau_prototypes.cpp
+	script/luau_ecs_bridge.cpp
+	script/luau_fields.cpp
+	script/luau_mod_bridge.cpp
+	script/luau_callbacks.cpp
+	script/luau_rules.cpp
+	script/luau_systems.cpp
+	script/luau_activation.cpp
+	script/luau_saves.cpp
+	script/luau_reload.cpp
+	script/luau_dts_emitter.cpp
+	physics/physics.cpp
+	physics/physics_bodies.cpp
+	physics/physics_character.cpp
+	physics/spatial_hash.cpp
+	physics/nav.cpp
+	physics/nav_build.cpp
+	anim.cpp
+	behavior_tree.cpp
+	behavior_tree_loader.cpp
+	state_machine.cpp
+	ai_tickets.cpp
+	ai_tickets_pools.cpp
+	ai_tickets_bridge.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
 target_sources(engine_sim PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${_engine_root}"
 	FILES
-		include/engine/sim.hpp
-		include/engine/sim/components.hpp
-		include/engine/sim/world.hpp
-		include/engine/sim/hierarchy.hpp
-		include/engine/sim/reactive.hpp
-		include/engine/sim/relations.hpp
-		include/engine/sim/reflection.hpp
-		include/engine/sim/prefab.hpp
-		include/engine/sim/connection_group.hpp
-		include/engine/sim/event_queue.hpp
-		include/engine/sim/rule_pipeline.hpp
-		include/engine/sim/events.hpp
-		include/engine/sim/event_bus.hpp
-		include/engine/sim/scheduler.hpp
-		include/engine/sim/scaling_math.hpp
-		include/engine/sim/rng_modes.hpp
-		include/engine/sim/snapshot.hpp
-		include/engine/sim/mod_data.hpp
-		include/engine/sim/mod_options.hpp
-		include/engine/sim/mod_profile.hpp
-		include/engine/sim/game_host.hpp
-		include/engine/sim/host_bridge.hpp
-		include/engine/sim/luau_host.hpp
-		include/engine/sim/physics.hpp
-		include/engine/sim/spatial_hash.hpp
-		include/engine/sim/nav.hpp
-		include/engine/sim/anim.hpp
-		include/engine/sim/rewind.hpp
-		include/engine/sim/replay.hpp
-		include/engine/sim/save_schema.hpp
-		include/engine/sim/behavior_tree.hpp
-		include/engine/sim/state_machine.hpp
-		include/engine/sim/ai_tickets.hpp
+		sim.hpp
+		components.hpp
+		world.hpp
+		hierarchy.hpp
+		reactive.hpp
+		relations.hpp
+		reflection.hpp
+		prefab.hpp
+		connection_group.hpp
+		event_queue.hpp
+		rule_pipeline.hpp
+		events.hpp
+		event_bus.hpp
+		scheduler.hpp
+		scaling_math.hpp
+		rng_modes.hpp
+		snapshot.hpp
+		mod_data.hpp
+		mod_options.hpp
+		mod_profile.hpp
+		game_host.hpp
+		host_bridge.hpp
+		luau_host.hpp
+		physics.hpp
+		spatial_hash.hpp
+		nav.hpp
+		anim.hpp
+		rewind.hpp
+		replay.hpp
+		save_schema.hpp
+		behavior_tree.hpp
+		state_machine.hpp
+		ai_tickets.hpp
 )
 if(NOT EMSCRIPTEN)
 	target_compile_definitions(engine_sim
@@ -113,13 +114,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Cla
 	target_compile_options(engine_sim PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 if(EMSCRIPTEN)
-	target_sources(engine_sim PRIVATE src/snapshot/rewind_codec_emscripten.cpp)
+	target_sources(engine_sim PRIVATE snapshot/rewind_codec_emscripten.cpp)
 else()
-	target_sources(engine_sim PRIVATE src/snapshot/rewind_codec_lz4.cpp)
+	target_sources(engine_sim PRIVATE snapshot/rewind_codec_lz4.cpp)
 endif()
 target_link_libraries(engine_sim
 	PUBLIC
-		engine::base
+		engine::core
 		EnTT::EnTT
 		ankerl::unordered_dense
 		engine::game_abi
@@ -192,7 +193,6 @@ if(BUILD_TESTING)
 	)
 	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		# Shared library uses -fPIC + ENTT_API_EXPORT; executable uses -fPIE + ENTT_API_IMPORT.
 		target_precompile_headers(engine_sim_tests PRIVATE
 			<entt/entity/registry.hpp>
 			<entt/entity/entity.hpp>

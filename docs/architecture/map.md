@@ -4,7 +4,7 @@ The retail importer reads the map from the AREA archive at 0x80104000 and builds
 
 ## Static collision
 
-The [field adapter](../../games/bof3/importer/src/field_catalog.cpp) preserves each cell byte alongside its collision result. `Area_CellIsBlocked` uses only the upper nibble. Values 1 through 5, A, B and F block the cell. Thresholds, ledges and hazard floors are passable in this test. Directional steps, jumping, climbing, height restrictions and damage checks need their own logic.
+The [field adapter](../../games/bof3/importer/field_catalog.cpp) preserves each cell byte alongside its collision result. `Area_CellIsBlocked` uses only the upper nibble. Values 1 through 5, A, B and F block the cell. Thresholds, ledges and hazard floors are passable in this test. Directional steps, jumping, climbing, height restrictions and damage checks need their own logic.
 
 The USA disc contains 1,263,531 tiles. Of these, 275,084 have code zero and another 7,351 pass the original byte classification. AREA103 includes 215 cells with code 0x81. The `compatibility test` checks all 256 inputs against the pinned C function when the reference is enabled.
 

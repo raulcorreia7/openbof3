@@ -5,11 +5,11 @@
 // interactive submenus, impact-synchronized SpellTimeline VFX cues, BossAi reactions/endings,
 // and EncounterLayout placement.
 
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/math.hpp>
+#include <engine/core/math.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <openbof/contract.hpp>

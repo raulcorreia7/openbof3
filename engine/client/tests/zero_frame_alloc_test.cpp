@@ -1,4 +1,3 @@
-#include <engine/base/arena.hpp>
 #include <engine/client/error_assets.hpp>
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/hd2d_post.hpp>
@@ -8,6 +7,7 @@
 #include <engine/client/ui_document.hpp>
 #include <engine/client/ui_markdown.hpp>
 #include <engine/client/ui_texture_bank.hpp>
+#include <engine/core/memory/arena.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 

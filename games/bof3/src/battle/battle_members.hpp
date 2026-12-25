@@ -2,7 +2,7 @@
 
 #include <bof3/battle_members.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/strings.hpp>
+#include <engine/core/strings.hpp>
 #include <openbof/sdk/ecs.hpp>
 
 #include <cstddef>

@@ -1,9 +1,12 @@
 id: cross-layer-namespaces-games
 language: Cpp
 severity: error
-message: "games/*/{include,src}/** must not reference presentation namespaces (client::, rhi::, or slang::)."
+message: "games/** must not reference presentation namespaces (client::, rhi::, or slang::)."
 files:
-  - "games/*/{include,src}/**/*.{hpp,cpp,cc,inl}"
+  - "games/*/*.{hpp,cpp,cc,inl}"
+  - "games/*/{src,domain,systems,battle,ui,schema,media}/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "games/**/tests/**"
 rule:
   all:
     - any:
@@ -14,9 +17,11 @@ rule:
 id: cross-layer-namespaces-engine
 language: Cpp
 severity: error
-message: "engine/{base,sim}/** must not reference openbof:: or bof3::."
+message: "engine/{core,sim}/** must not reference openbof:: or bof3::."
 files:
-  - "engine/{base,sim}/**/*.{hpp,cpp,cc,inl}"
+  - "engine/{core,sim}/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "engine/{core,sim}/tests/**"
 rule:
   all:
     - any:
@@ -27,9 +32,12 @@ rule:
 id: cross-layer-namespaces-sdk
 language: Cpp
 severity: error
-message: "sdk/{abi,include,pack,modding,content}/** must not reference bof3::."
+message: "sdk/{abi,content}/** and engine/modding/** must not reference bof3::."
 files:
-  - "sdk/{abi,include,pack,modding,content}/**/*.{hpp,cpp,cc,inl}"
+  - "sdk/{abi,content}/**/*.{hpp,cpp,cc,inl}"
+  - "engine/modding/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "**/tests/**"
 rule:
   all:
     - any:

@@ -7,8 +7,8 @@
 #include <bof3/battle_damage.hpp>
 #include <bof3/battle_rewards.hpp>
 #include <bof3/components.hpp>
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>

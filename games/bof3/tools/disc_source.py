@@ -150,8 +150,30 @@ def _extract_dir(
     return count
 
 
+def _strip_iso_version(name: str) -> str:
+    return name.split(";", 1)[0].lower()
+
+
+def _is_extracted_disc_dir(source: Path) -> bool:
+    if not source.is_dir():
+        return False
+    names = {_strip_iso_version(p.name) for p in source.iterdir()}
+    return "system.cnf" in names and "slus_004.22" in names
+
+
 def extract(source: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
+    if _is_extracted_disc_dir(source):
+        if output.exists():
+            print(f"Preserving existing extracted directory {output}")
+            return
+        with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+            tree = Path(temp) / "disc"
+            shutil.copytree(source, tree)
+            file_count = sum(1 for p in tree.rglob("*") if p.is_file())
+            tree.rename(output)
+        print(f"Copied {file_count} extracted files into {output}")
+        return
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp)
         if source.is_file() and source.suffix.lower() == ".chd":

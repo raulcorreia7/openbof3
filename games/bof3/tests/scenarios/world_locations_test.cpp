@@ -2,8 +2,8 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
-#include <engine/base/containers/dynamic_bitset.hpp>
-#include <engine/base/sha256.hpp>
+#include <engine/core/memory/dynamic_bitset.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/sim/save_schema.hpp>
 
 #include <cstring>

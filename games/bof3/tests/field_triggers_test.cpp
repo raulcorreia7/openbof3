@@ -1,5 +1,5 @@
-#include <bof3/field_story.hpp>
 #include <bof3/field_triggers.hpp>
+#include <bof3/schema/field_story.hpp>
 #include <bof3/trigger_axis.hpp>
 #include <bof3/types.hpp>
 

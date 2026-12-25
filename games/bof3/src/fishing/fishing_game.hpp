@@ -4,8 +4,8 @@
 // Strictly engine::client-free; emits FishHooked/FishCaught events and flat openbof::RenderServiceTable batches.
 
 #include <bof3/audio_cues.hpp>
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>

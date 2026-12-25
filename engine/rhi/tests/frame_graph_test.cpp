@@ -1,7 +1,7 @@
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/slang/shader_compiler.hpp>
+#include <engine/rhi/shader_compiler.hpp>
 
 #include <cmath>
 #include <doctest/doctest.h>

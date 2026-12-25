@@ -162,44 +162,44 @@ For a CHD, put [MAME’s `chdman`](https://docs.mamedev.org/tools/chdman.html#ex
 
 Use `make extract` with the original disc selected to obtain a verified tree. The [extractor](../../games/bof3/tools/disc_source.py) reads the same pinned manifest as the campaign, verifies the source and all extracted files, and publishes a complete directory under `build/disc/usa`. A rerun verifies the existing directory and stops on a mismatch. The Downloads copy, converted PC assets and player saves stay untouched. An ISO containing only 2,048-byte sectors cannot preserve the original XA audio and movie streams.
 
-The [shared locator](../../games/bof3/importer/src/disc_location.cpp) checks sector layout and resolves CUE track names. The campaign keeps its original catalog and timing checks. The [native reader](../../games/bof3/importer/src/disc_source.cpp) serves positional reads through the VFS and keeps an image open across path replacements. It restores the missing sector numbers from the [executable file table](../../games/bof3/importer/src/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
+The [shared locator](../../games/bof3/importer/disc_location.cpp) checks sector layout and resolves CUE track names. The campaign keeps its original catalog and timing checks. The [native reader](../../games/bof3/importer/disc_source.cpp) serves positional reads through the VFS and keeps an image open across path replacements. It restores the missing sector numbers from the [executable file table](../../games/bof3/importer/disc_layout.hpp). Sort the subfiles by uppercase ISO name, then append the two boot records. Lowercase sorting puts `BMAG_XA` before `BMAGIC`, which shifts the slots. The music, movie and XA lookups need these sectors even for loose files.
 
 Strict paired playback accepts the CUE or a folder with one CUE. It verifies both track hashes and runs the unmodified image explicitly. The standalone simulation host accepts packs. An external core handles its own disc formats.
 
 ## Runtime boundaries
 
-The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/domains/schema/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
+The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/importer/src/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/importer/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
 
 ```sh
 build/linux-dev-gpu/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.pk4
 python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/domains/schema/include/bof3/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev-gpu/bin/openbof --pack build/bof3_campaign.pk4
 build/linux-dev-gpu/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev-gpu/lib/game.so --ticks 60
 ```
 
-Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/src/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/ui/screens).
+Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/ui/screens).
 
 ### HDR and companion brightmap status
 
 Currently implemented in code:
 
-- `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/src/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/src/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
-- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
-- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/include/engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp).
-- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer/draw.cpp`](../../engine/hosts/client/renderer/draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
+- `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
+- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
+- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/advanced_render.hpp).
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer/draw.cpp`](../../hosts/client/renderer/draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 
@@ -226,7 +226,7 @@ The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from inter
 
 ## In-engine editor workspace
 
-Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/include/engine/client/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
+Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
 
 - **Top transport toolbar:** Play-In-Editor controls (`Play`, `Pause`, `Stop`, `Step`, time scale `0.25x` to `4.0x`) backed by `SimWorld` plus `GameHost::SaveModuleState` / `RestoreModuleState` rollback snapshots, gizmo toggles, and live module/mod/asset/shader reload triggers.
 - **Left hierarchy dock:** Active scene/location, live entity list, camera/mesh/sprite telemetry, and click selection.

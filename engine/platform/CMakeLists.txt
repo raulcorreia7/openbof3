@@ -1,24 +1,24 @@
 add_library(engine_platform_host STATIC
-	src/window.cpp
-	src/input_controller.cpp
-	src/audio_device.cpp
-	src/file_watcher.cpp
+	window.cpp
+	input_controller.cpp
+	audio_device.cpp
+	file_watcher.cpp
 )
 add_library(engine::platform_host ALIAS engine_platform_host)
 target_compile_features(engine_platform_host PUBLIC cxx_std_23)
 target_sources(engine_platform_host PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/.."
 	FILES
-		include/platform/platform.hpp
-		include/platform/window.hpp
-		include/platform/input_controller.hpp
-		include/platform/audio_device.hpp
-		include/platform/file_watcher.hpp
+		platform.hpp
+		window.hpp
+		input_controller.hpp
+		audio_device.hpp
+		file_watcher.hpp
 )
 target_link_libraries(engine_platform_host
 	PUBLIC
-		engine::base
+		engine::core
 		ankerl::unordered_dense
 	PRIVATE
 		engine::warnings

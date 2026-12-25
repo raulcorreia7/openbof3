@@ -4,7 +4,7 @@
  * Zero EnTT types, zero STL containers, zero C++ ABI coupling across the DLL seam.
  */
 
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 
 namespace test_contract {
 

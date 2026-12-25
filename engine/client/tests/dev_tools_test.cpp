@@ -1,7 +1,7 @@
-#include <engine/base/log.hpp>
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/core/log.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/world.hpp>
 

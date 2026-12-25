@@ -1,8 +1,8 @@
 #include "save/save_system.hpp"
 
 #include <bof3/systems/post_battle_recovery.hpp>
-#include <engine/base/bytes.hpp>
-#include <engine/base/io/async_vfs.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/io/async_vfs.hpp>
 
 #include <algorithm>
 #include <bit>

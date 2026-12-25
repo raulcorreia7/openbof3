@@ -1,0 +1,55 @@
+#pragma once
+
+// Public OpenBOF3 SDK rendering, FrameGraph, shader, HD-2D submission, and interpolation surface.
+
+#include <engine/client/frame_graph.hpp>
+#include <engine/client/interpolation.hpp>
+#include <engine/rhi/rhi.hpp>
+#if defined(ENGINE_HAS_SLANG)
+  #include <engine/rhi/shader_compiler.hpp>
+#endif
+#include <openbof/sdk/ecs.hpp>
+
+namespace openbof {
+
+using client::AgxTonemap;
+using client::BuildHd2dPipeline;
+using client::CapturePrevTransforms;
+using client::FGAccess;
+using client::FGCompileResult;
+using client::FGPassDesc;
+using client::FGResourceHandle;
+using client::FrameGraph;
+using client::Hd2dSceneSubmission;
+using client::InterpolatedTransform;
+using client::InterpolateTransform;
+using client::MeshInstance;
+using client::PresentInterpolated;
+using client::SpriteInstance;
+
+using rhi::Barrier;
+using rhi::BufferDesc;
+using rhi::BufferHandle;
+using rhi::CommandListHandle;
+using rhi::Device;
+using rhi::FrameStats;
+using rhi::PipelineDesc;
+using rhi::PipelineHandle;
+using rhi::PsoCacheEntry;
+using rhi::RenderPassDesc;
+using rhi::ResourceState;
+using rhi::RHIBackendKind;
+using rhi::SamplerDesc;
+using rhi::SamplerHandle;
+using rhi::TextureDesc;
+using rhi::TextureFormat;
+using rhi::TextureHandle;
+
+#if defined(ENGINE_HAS_SLANG)
+using rhi::CompiledShader;
+using rhi::ShaderCache;
+using rhi::ShaderCompileRequest;
+using rhi::ShaderTarget;
+#endif
+
+} // namespace openbof

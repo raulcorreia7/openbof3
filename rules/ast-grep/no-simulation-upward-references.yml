@@ -3,11 +3,10 @@ language: Cpp
 severity: error
 message: "Pass typed input, time and host callbacks into the simulation. Keep presentation and storage outside it."
 files:
-  - "engine/{base,sim}/include/**"
-  - "engine/{base,sim}/src/**"
+  - "engine/{core,sim}/**"
 ignores:
-  - "engine/base/include/engine/base/platform/**"
-  - "engine/base/src/platform/**"
+  - "engine/{core,sim}/tests/**"
+  - "engine/core/platform/**"
 rule:
   any:
     - all:

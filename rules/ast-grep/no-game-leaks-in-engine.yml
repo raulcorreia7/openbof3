@@ -5,7 +5,7 @@ message: "Engine code must stay game-agnostic: remove game, console, SDK, and ch
 files:
   - "engine/**"
 ignores:
-  - "engine/**/tests/base/poison/**"
+  - "engine/**/tests/fixtures/poison/**"
 rule:
   any:
     - all:

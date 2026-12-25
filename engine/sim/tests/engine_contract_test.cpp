@@ -1,4 +1,4 @@
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/io/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>

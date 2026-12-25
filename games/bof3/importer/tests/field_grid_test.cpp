@@ -1,6 +1,6 @@
 #include <bof3/types.hpp>
 
-#include "../src/field_grid.hpp"
+#include "../field_grid.hpp"
 
 #include <array>
 #include <cstddef>

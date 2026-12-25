@@ -1,4 +1,4 @@
-#include <engine/base/strings.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/sim/anim.hpp>
 #include <engine/sim/nav.hpp>
 

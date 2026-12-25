@@ -1,7 +1,7 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/roster.hpp>
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 
 #include "trial.hpp"
 

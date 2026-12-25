@@ -1,56 +1,58 @@
+set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
 # EMI composition has no host, client, or disc dependency.
 add_library(bof3_emi STATIC
-	src/virtual_emi.cpp
-	src/virtual_emi_validate.cpp
-	src/field_placement.cpp
-	src/field_exits.cpp
-	src/field_map_patch.cpp
-	src/field_animation.cpp
+	virtual_emi.cpp
+	virtual_emi_validate.cpp
+	field_placement.cpp
+	field_exits.cpp
+	field_map_patch.cpp
+	field_animation.cpp
 )
 add_library(bof3::emi ALIAS bof3_emi)
-target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS include FILES include/bof3/importer/virtual_emi.hpp)
+target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS "${_games_root}" FILES virtual_emi.hpp)
 target_link_libraries(bof3_emi PUBLIC engine::io bof3::retail PRIVATE bof3::gameplay engine::warnings)
 
 add_library(bof3_importer SHARED
-	src/importer_abi.cpp
-	src/retail_adapter.cpp
-	src/disc_source.cpp
-	src/disc_source_index.cpp
-	src/disc_location.cpp
-	src/disc_index.cpp
-	src/disc_mount.cpp
-	src/catalog_source.cpp
-	src/boot.cpp
-	src/content.cpp
-	src/cook_disc.cpp
-	src/system_messages.cpp
-	src/field_catalog.cpp
-	src/field_tile_bake.cpp
-	src/field_tile_animations.cpp
-	src/field_cell_patches.cpp
-	src/map_geometry.cpp
-	src/field_music.cpp
-	src/field_actors.cpp
-	src/field_portals.cpp
-	src/field_area_models.cpp
-	src/enemy_sprites.cpp
-	src/ui_assets.cpp
-	src/ui_menu_chrome.cpp
-	src/world_map.cpp
-	src/party_catalog.cpp
-	src/shop_catalog.cpp
-	src/minigames_catalog.cpp
-	src/streams.cpp
-	src/field_sprites.cpp
-	src/party_sprites.cpp
-	src/sound.cpp
-	src/sound_bank.cpp
-	src/sound_mix.cpp
-	src/sound_synth.cpp
-	src/retail_tables.cpp
-	src/retail_equipment_modifiers.cpp
-	src/retail_enemies.cpp
-	src/ps1_mc_block.cpp
+	importer_abi.cpp
+	retail_adapter.cpp
+	disc_source.cpp
+	disc_source_index.cpp
+	disc_location.cpp
+	disc_index.cpp
+	disc_mount.cpp
+	catalog_source.cpp
+	boot.cpp
+	content.cpp
+	cook_disc.cpp
+	system_messages.cpp
+	field_catalog.cpp
+	field_tile_bake.cpp
+	field_tile_animations.cpp
+	field_cell_patches.cpp
+	map_geometry.cpp
+	field_music.cpp
+	field_actors.cpp
+	field_portals.cpp
+	field_area_models.cpp
+	enemy_sprites.cpp
+	ui_assets.cpp
+	ui_menu_chrome.cpp
+	world_map.cpp
+	party_catalog.cpp
+	shop_catalog.cpp
+	minigames_catalog.cpp
+	streams.cpp
+	field_sprites.cpp
+	party_sprites.cpp
+	sound.cpp
+	sound_bank.cpp
+	sound_mix.cpp
+	sound_synth.cpp
+	retail_tables.cpp
+	retail_equipment_modifiers.cpp
+	retail_enemies.cpp
+	ps1_mc_block.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
 set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
@@ -61,20 +63,20 @@ endif()
 target_compile_features(bof3_importer PUBLIC cxx_std_23)
 target_sources(bof3_importer PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${_games_root}"
 	FILES
-		include/bof3/importer/importer_abi.h
-		include/bof3/importer/retail_adapter.hpp
-		include/bof3/importer/retail_tables.hpp
-		include/bof3/importer/disc_mount.hpp
-		include/bof3/importer/disc_source.hpp
+		importer_abi.h
+		retail_adapter.hpp
+		retail_tables.hpp
+		disc_mount.hpp
+		disc_source.hpp
 )
 if(NOT TARGET ZLIB::ZLIB)
 	find_package(ZLIB 1.2.9 REQUIRED)
 endif()
 target_link_libraries(bof3_importer
 	PUBLIC
-		engine::base
+		engine::core
 		bof3::schema
 	PRIVATE
 		bof3::emi

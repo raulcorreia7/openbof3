@@ -1,0 +1,259 @@
+#include <engine/core/asset_store.hpp>
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/io/async_vfs.hpp>
+#include <engine/core/jobs.hpp>
+#include <engine/core/rng.hpp>
+#include <engine/core/strings.hpp>
+#include <engine/rhi/rhi.hpp>
+#include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
+#include <engine/sim/luau_host.hpp>
+#include <engine/sim/physics.hpp>
+#include <engine/sim/world.hpp>
+
+#include "options.hpp"
+
+#include <array>
+#include <atomic>
+#include <cstdlib>
+#include <iostream>
+#include <new>
+#include <utility>
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+namespace {
+thread_local bool g_count_steady_allocs = false;
+std::atomic<core::u64> g_steady_alloc_count{0};
+} // namespace
+
+  #if defined(__GNUC__) || defined(__clang__)
+    #define HEADLESS_NOINLINE __attribute__((noinline))
+  #else
+    #define HEADLESS_NOINLINE
+  #endif
+
+HEADLESS_NOINLINE void* operator new(core::usize size) {
+    if (g_count_steady_allocs) {
+        g_steady_alloc_count.fetch_add(1, std::memory_order_relaxed);
+    }
+    void* p = std::malloc(size == 0 ? 1 : size);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+HEADLESS_NOINLINE void operator delete(void* ptr) noexcept {
+    std::free(ptr);
+}
+HEADLESS_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
+    std::free(ptr);
+}
+#endif
+
+namespace {
+
+using namespace core;
+using headless::HostOptions;
+using headless::MountedPack;
+
+constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
+constexpr u64 kDummyPipelineHash = 0x1234ULL;
+constexpr u32 kSmokeHeightfieldDim = 16;
+constexpr f32 kSmokeBodySpawnXZ = 4.0f;
+constexpr u32 kSmokeDrawVertexCount = 3;
+constexpr i32 kPackMountPriority = 100;
+constexpr int kExitFormatCheckFailed = 3;
+constexpr int kExitModLoadFailed = 4;
+constexpr int kExitGameLoadFailed = 5;
+constexpr int kExitZeroAllocFailed = 6;
+
+u32 ConfigureGameWorld(sim::SimWorld& world, bool enable_physics) {
+    if (!enable_physics) return 0;
+    auto& physics = world.Registry().ctx().emplace<sim::PhysicsWorld>();
+    sim::Heightfield hf{};
+    hf.width = kSmokeHeightfieldDim;
+    hf.depth = kSmokeHeightfieldDim;
+    hf.heights.assign(static_cast<usize>(kSmokeHeightfieldDim) * kSmokeHeightfieldDim, 0.0f);
+    physics.SetHeightfield(std::move(hf));
+    sim::CharacterBody body{};
+    body.position = Vec3{kSmokeBodySpawnXZ, 1.0f, kSmokeBodySpawnXZ};
+    return physics.CreateCharacter(body);
+}
+
+sim::PhysicsWorld* FindPhysics(sim::SimWorld& world, bool enable_physics) noexcept {
+    return enable_physics ? world.Registry().ctx().find<sim::PhysicsWorld>() : nullptr;
+}
+
+u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
+                const HostOptions& opts) {
+    constexpr f64 kDt = 1.0 / 60.0;
+    [[maybe_unused]] constexpr u32 kWarmupTicks = 10;
+
+    for (u32 tick = 0; tick < opts.ticks; ++tick) {
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+        if (opts.verify_zero_alloc && tick == kWarmupTicks) {
+            g_steady_alloc_count.store(0, std::memory_order_relaxed);
+            g_count_steady_allocs = true;
+        }
+#endif
+        world.BeginFrame(kDt);
+        game_host.Tick(kDt);
+        if (auto* physics = FindPhysics(world, opts.physics)) {
+            physics->Step(static_cast<f32>(kDt));
+        }
+
+        const auto cmd = rhi_device.BeginCommandList();
+        rhi::RenderPassDesc pass{};
+        pass.debug_name = "headless_main";
+        rhi_device.CmdBeginPass(cmd, pass);
+        rhi_device.CmdBindPipeline(cmd, pso);
+        rhi_device.CmdDraw(cmd, kSmokeDrawVertexCount, 1);
+        rhi_device.CmdEndPass(cmd);
+        (void)rhi_device.Submit(cmd);
+
+        world.EndFrame();
+    }
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_count_steady_allocs = false;
+    return g_steady_alloc_count.load(std::memory_order_relaxed);
+#else
+    return 0;
+#endif
+}
+
+void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const sim::LuauHost& luau,
+                    const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
+    const auto* final_body = physics ? physics->Character(body_id) : nullptr;
+    std::cout << "headless_telemetry"
+              << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " ticks=" << opts.ticks
+              << " prototypes=" << luau.Prototypes().TotalCount()
+              << " physics_hash=" << (physics ? physics->StateHash() : 0u)
+              << " body_y=" << (final_body ? final_body->position.y : 0.0f)
+              << " rhi_backend=" << static_cast<u32>(rhi::Device::Backend()) << " steady_state_allocs=" << steady_allocs
+              << '\n';
+}
+
+bool HeadlessVfsStat(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st) {
+        if (out_exists) *out_exists = false;
+        return true;
+    }
+    if (out_size) *out_size = st->size;
+    if (out_dir) *out_dir = st->directory;
+    if (out_exists) *out_exists = true;
+    return true;
+}
+
+bool HeadlessVfsRead(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (!vfs || !path || !out_size) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st || st->directory) return false;
+    *out_size = static_cast<usize>(st->size);
+    if (st->size > capacity || (st->size > 0u && !out)) return false;
+    if (st->size == 0u) return true;
+    const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
+    if (!read) return false;
+    *out_size = *read;
+    return true;
+}
+
+bool HeadlessVfsPrefetch(void* ctx, cstr path) {
+    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
+    return true;
+}
+
+void BindHeadlessVfs(sim::HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
+    bridge.vfs_provider.context = &vfs;
+    bridge.vfs_provider.stat_file = HeadlessVfsStat;
+    bridge.vfs_provider.read_file = HeadlessVfsRead;
+    bridge.vfs_provider.prefetch_file = HeadlessVfsPrefetch;
+}
+
+int RunHeadlessHost(const HostOptions& opts) {
+    const auto packed = headless::MountPackDirs(opts.pack_dir);
+    if (!packed) return 2;
+
+    core::JobSystem jobs(2);
+    io::AsyncVFS vfs(jobs);
+    vfs.AddMount(packed->mount, kPackMountPriority, packed->pack_id);
+
+    core::AssetSystem assets(vfs);
+    core::FormatRegistry adapters;
+    core::RegisterStandardFormatAdapters(adapters);
+    core::RegisterStandardFormatAdapters(assets);
+
+    if (opts.verify_formats && !headless::VerifyStandardFormats(adapters)) {
+        std::cerr << "headless: standard format adapter verification failed\n";
+        return kExitFormatCheckFailed;
+    }
+
+    core::RNGHub rng(kDefaultRngSeed);
+    sim::SimWorld world;
+    const u32 body_id = ConfigureGameWorld(world, opts.physics);
+
+    constexpr sim::LuauQuotas kQuotas{};
+    sim::LuauHost luau(world, kQuotas);
+    std::array<sim::ModScriptSet, 1> ordered_mods{};
+    auto& mod_scripts = ordered_mods.front();
+    if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts))
+        return kExitModLoadFailed;
+    if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
+        std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
+        return kExitModLoadFailed;
+    }
+    luau.Prototypes().Freeze();
+
+    // Register the game's base systems before any control script installs overrides.
+    sim::GameHost game_host(world, &jobs, &assets, &core::GlobalInterner(), &rng);
+    if (!opts.game_lib.empty()) {
+        auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
+        bridge.width = bridge.height = 0;
+        BindHeadlessVfs(bridge, vfs);
+        if (!game_host.LoadDynamic(opts.game_lib)) {
+            std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
+            return kExitGameLoadFailed;
+        }
+    }
+
+    if (!mod_scripts.control_luau.empty()) {
+        if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
+            std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
+            return kExitModLoadFailed;
+        }
+    }
+
+    rhi::Device rhi_device;
+    const auto pso =
+        rhi_device.CreatePipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
+
+    const u64 steady_allocs = RunTickLoop(world, game_host, rhi_device, pso, opts);
+
+    if (game_host.IsLoaded()) {
+        game_host.Unload();
+    }
+
+    PrintTelemetry(*packed, opts, luau, FindPhysics(world, opts.physics), body_id, steady_allocs);
+
+    if (opts.verify_zero_alloc && steady_allocs != 0) {
+        std::cerr << "headless: ZeroFrameAllocations FAILED (steady_state_allocs=" << steady_allocs << ")\n";
+        return kExitZeroAllocFailed;
+    }
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    HostOptions opts{};
+    if (const auto exit_code = headless::ParseHostOptions(argc, argv, opts)) {
+        return *exit_code;
+    }
+    return RunHeadlessHost(opts);
+}

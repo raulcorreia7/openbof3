@@ -1,0 +1,99 @@
+#pragma once
+
+// Pure, zero-allocation multi-device widescreen, safe-area, and HiDPI layout solver.
+
+#include <engine/client/interpolation.hpp>
+#include <engine/core/constants.hpp>
+#include <engine/core/scalars.hpp>
+
+#include <array>
+#include <numbers>
+
+namespace client {
+
+using namespace core;
+
+inline constexpr f32 kStandard4x3Aspect = 4.0f / 3.0f;
+inline constexpr f32 kWide16x10Aspect = 16.0f / 10.0f;
+inline constexpr f32 kMobileWideAspect = 18.0f / 9.0f;
+inline constexpr f32 kUltrawide21x9Aspect = 21.0f / 9.0f;
+inline constexpr f32 kSuperUltrawide32x9Aspect = 32.0f / 9.0f;
+inline constexpr f32 kWidescreenDeadzone = 1.025f;
+inline constexpr f32 kDefaultDisplayBaseVfovRad = std::numbers::pi_v<f32> / 3.0f;
+inline constexpr f32 kMaxVertPlusVfovRad = 2.0f * std::numbers::pi_v<f32> / 3.0f;
+inline constexpr f32 kMaxHorPlusHfovRad = 5.0f * std::numbers::pi_v<f32> / 6.0f;
+inline constexpr usize kSafeInsetCount = 4u;
+
+enum class AspectClass : u8 {
+    Portrait,
+    Square,
+    Standard4x3,
+    Wide16x10,
+    Wide16x9,
+    MobileWide,
+    Ultrawide21x9,
+    SuperUltrawide32x9,
+};
+
+struct DisplayRectPx {
+    i32 x = 0;
+    i32 y = 0;
+    i32 w = 0;
+    i32 h = 0;
+
+    [[nodiscard]] constexpr bool operator==(const DisplayRectPx&) const noexcept = default;
+    [[nodiscard]] constexpr bool IsEmpty() const noexcept { return w <= 0 || h <= 0; }
+};
+
+struct DisplayInput {
+    i32 drawable_width = static_cast<i32>(kDefaultViewportWidth);
+    i32 drawable_height = static_cast<i32>(kDefaultViewportHeight);
+    i32 logical_width = static_cast<i32>(kDefaultViewportWidth);
+    i32 logical_height = static_cast<i32>(kDefaultViewportHeight);
+    DisplayRectPx safe_area_logical{};
+    f32 display_scale = 1.0f;
+    f32 pixel_aspect_ratio = 1.0f;
+    f32 reference_aspect = kBaseAspectRatio;
+    f32 max_hud_aspect = kUltrawide21x9Aspect;
+    f32 base_vertical_fov_rad = kDefaultDisplayBaseVfovRad;
+};
+
+struct WidescreenLayout {
+    DisplayRectPx drawable_rect{};
+    DisplayRectPx safe_drawable_rect{};
+    DisplayRectPx hud_safe_rect{};
+    f32 physical_aspect = kBaseAspectRatio;
+    f32 usable_aspect = kBaseAspectRatio;
+    f32 ui_scale = 1.0f;
+    // Density-independent safe-area insets ordered [top, right, bottom, left].
+    std::array<f32, kSafeInsetCount> safe_insets_dp{};
+    AspectClass aspect_class = AspectClass::Wide16x9;
+    ViewportProjection projection{};
+
+    [[nodiscard]] constexpr bool IsPortrait() const noexcept { return aspect_class == AspectClass::Portrait; }
+    [[nodiscard]] constexpr bool IsWidescreen() const noexcept {
+        switch (aspect_class) {
+        case AspectClass::Wide16x10:
+        case AspectClass::Wide16x9:
+        case AspectClass::MobileWide:
+        case AspectClass::Ultrawide21x9:
+        case AspectClass::SuperUltrawide32x9:
+            return true;
+        case AspectClass::Portrait:
+        case AspectClass::Square:
+        case AspectClass::Standard4x3:
+            return false;
+        }
+        return false;
+    }
+    [[nodiscard]] constexpr bool IsUltrawide() const noexcept {
+        return aspect_class == AspectClass::Ultrawide21x9 || aspect_class == AspectClass::SuperUltrawide32x9;
+    }
+    [[nodiscard]] constexpr bool IsSuperUltrawide() const noexcept {
+        return aspect_class == AspectClass::SuperUltrawide32x9;
+    }
+};
+
+[[nodiscard]] WidescreenLayout DetectWidescreenLayout(const DisplayInput& input) noexcept;
+
+} // namespace client

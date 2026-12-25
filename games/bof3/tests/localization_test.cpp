@@ -1,6 +1,6 @@
 #include <bof3/systems/localization.hpp>
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/platform/directory_mount.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/platform/directory_mount.hpp>
 
 #include <cstddef>
 #include <doctest/doctest.h>

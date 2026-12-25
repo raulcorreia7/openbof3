@@ -20,16 +20,16 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIsNotNone(scanner, "ast-grep is required for architecture tests")
         # A rule parse failure or an unrelated diagnostic must not satisfy a rejection.
         rejected = {
-            "engine/base/src/value.cpp": ("std::any x;", "no-std-any"),
-            "engine/sim/src/world.cpp": (
+            "engine/core/value.cpp": ("std::any x;", "no-std-any"),
+            "engine/sim/world/world.cpp": (
                 "std::unordered_map<int,int> m;",
                 "hot-path-dense-maps",
             ),
-            "sdk/abi/include/example/abi.h": (
+            "sdk/abi/abi.h": (
                 "struct GameApiV1 {};",
                 "no-version-suffix-api",
             ),
-            "games/bof3/include/party.hpp": (
+            "games/bof3/party.hpp": (
                 "std::array<i32, 3> party;",
                 "no-retail-caps-in-game-cpp",
             ),
@@ -37,51 +37,51 @@ class ArchitectureTests(unittest.TestCase):
                 "auto load = &dlopen;",
                 "no-platform-calls",
             ),
-            "engine/sim/src/display.cpp": (
+            "engine/sim/display.cpp": (
                 "auto ticks = &SDL_GetTicks;",
                 "no-sdl-symbols",
             ),
-            "engine/client/include/client/system.hpp": (
+            "engine/client/system.hpp": (
                 "SDL_Window *w;",
                 "no-sdl-symbols",
             ),
-            "engine/hosts/headless/src/context.cpp": (
+            "hosts/headless/context.cpp": (
                 "SDL_GPUDevice *d;",
                 "no-sdl-symbols",
             ),
-            "engine/sim/src/stream.inc": (
+            "engine/sim/stream.inc": (
                 "std::ifstream input;",
                 "no-direct-file-process-calls",
             ),
-            "engine/sim/src/loader.cpp": (
+            "engine/sim/loader.cpp": (
                 'void f(){ std::filesystem::exists("x"); }',
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/loader/mod_loader.cpp": (
+            "engine/modding/runtime/mod_loader.cpp": (
                 "std::filesystem::path p;",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/portable/package/package.cpp": (
+            "engine/modding/package/package.cpp": (
                 "#include <fstream>",
                 "no-direct-file-process-calls",
             ),
-            "sdk/modding/src/host/package_host.cpp": (
+            "engine/modding/host/package_host.cpp": (
                 "void f(){ std::system(cmd); }",
                 "no-process-spawn",
             ),
-            "engine/sim/src/state.cpp": (
+            "engine/sim/state.cpp": (
                 "auto t = std::chrono::steady_clock::now();",
                 "no-nondeterministic-time-random",
             ),
-            "engine/base/include/base/sound.hpp": (
+            "engine/core/sound.hpp": (
                 "namespace sound = client;",
                 "no-simulation-upward-references",
             ),
-            "engine/client/src/audio/audio.cpp": (
+            "engine/client/audio/audio.cpp": (
                 "void SoundWorld::render_audio_frames() noexcept { auto* p=new int; }",
                 "no-rt-audio-heap-blocking",
             ),
-            "sdk/modding/src/runtime/test.c": (
+            "engine/modding/runtime/test.c": (
                 "void f(){ SDL_GetTicks(); }",
                 "no-sdl-symbols",
             ),
@@ -90,25 +90,25 @@ class ArchitectureTests(unittest.TestCase):
                 "no-raw-scalars",
             ),
             "benchmarks/measure.cc": ("std::int64_t ticks;", "no-raw-scalars"),
-            "games/bof3/include/bof3/party.hpp": ("unsigned age;", "gameplay-scalars"),
+            "games/bof3/party_age.hpp": ("unsigned age;", "gameplay-scalars"),
             "games/bof3/src/field/encounters.cpp": ("int hits;", "gameplay-scalars"),
-            "engine/base/include/engine/base/clock.hpp": (
+            "engine/core/clock.hpp": (
                 "std::uint64_t ticks;",
                 "no-raw-scalars",
             ),
-            "games/bof3/content/retail/include/bof3/content/retail/abilities.hpp": (
+            "games/bof3/retail/abilities.hpp": (
                 "std::uint8_t value;",
                 "no-raw-scalars",
             ),
-            "engine/base/src/leak.cpp": (
+            "engine/core/leak.cpp": (
                 'const char *hero = "Ryu";',
                 "no-game-leaks-in-engine",
             ),
-            "engine/sim/include/bof3_leak.hpp": (
+            "engine/sim/bof3_leak.hpp": (
                 "struct PsxHeader {};",
                 "no-game-leaks-in-engine",
             ),
-            "games/bof3/importer/include/bof3/importer/battle.hpp": (
+            "games/bof3/importer/battle.hpp": (
                 "uint16_t value;",
                 "no-raw-scalars",
             ),
@@ -120,15 +120,15 @@ class ArchitectureTests(unittest.TestCase):
                 "EngineCamera cam{};",
                 "no-engine-prefix-in-cpp",
             ),
-            "engine/sim/src/bad_prefix.cpp": (
+            "engine/sim/bad_prefix.cpp": (
                 "class EngineCache {};",
                 "natural-naming",
             ),
-            "engine/base/include/engine/base/bad_ns.hpp": (
+            "engine/core/bad_ns.hpp": (
                 "namespace color_detail {}",
                 "canonical-namespaces",
             ),
-            "sdk/abi/include/contract/bad_inc.hpp": (
+            "sdk/abi/bad_inc.hpp": (
                 "#include <vector>",
                 "strict-layer-includes-abi",
             ),
@@ -140,39 +140,37 @@ class ArchitectureTests(unittest.TestCase):
                 "client::Device* dev = nullptr;",
                 "cross-layer-namespaces-games",
             ),
-            "engine/sim/src/bad_ns_ref.cpp": (
+            "engine/sim/bad_ns_ref.cpp": (
                 "openbof::HostServices s{};",
                 "cross-layer-namespaces-engine",
             ),
-            "sdk/modding/src/bad_ns_ref.cpp": (
+            "sdk/abi/bad_ns_ref.cpp": (
                 "bof3::Game* g = nullptr;",
                 "cross-layer-namespaces-sdk",
             ),
         }
         accepted = {
-            "sdk/modding/include/openbof/modding/package_host.hpp": (
+            "engine/modding/host/package_host.hpp": (
                 "void load(const std::filesystem::path& path);"
             ),
-            "engine/client/src/platform/platform.cpp": "SDL_Window *window;",
-            "engine/rhi/src/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
-            "engine/base/src/dynlib_posix.cpp": "auto load = &dlopen;",
-            "engine/base/src/platform/adapter.cpp": "std::ifstream input;",
-            "games/sample/include/simulation.hpp": 'const char *name = "SDL_GPU";',
-            "engine/base/include/engine/base/scalars.hpp": (
-                "using u32 = std::uint32_t;"
-            ),
-            "engine/base/include/engine/base/audio_synth.h": "uint32_t frames;",
-            "sdk/abi/include/openbof/sdk/game_api.h": "uint32_t abi_version;",
+            "engine/client/dev/platform.cpp": "SDL_Window *window;",
+            "engine/rhi/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
+            "engine/core/dynlib_posix.cpp": "auto load = &dlopen;",
+            "engine/core/platform/adapter.cpp": "std::ifstream input;",
+            "games/sample/simulation.hpp": 'const char *name = "SDL_GPU";',
+            "engine/core/scalars.hpp": "using u32 = std::uint32_t;",
+            "engine/core/audio_synth.h": "uint32_t frames;",
+            "sdk/abi/game_api.h": "uint32_t abi_version;",
             "third_party/example/raw.cpp": "std::uint32_t value;",
-            "engine/sample/src/note.cpp": (
+            "engine/sample/note.cpp": (
                 '// std::uint32_t unchanged\nconst char *note = "std::int64_t size_t";'
             ),
             "games/sample/src/alias.cpp": "u32 value = 0;",
-            "engine/base/src/hero.cpp": 'const char *hero = "Hero";',
-            "sdk/abi/include/contract/ok.hpp": "#include <engine/sim/game_api_abi.h>",
+            "engine/core/hero.cpp": 'const char *hero = "Hero";',
+            "sdk/abi/ok.hpp": "#include <engine/sim/game_api_abi.h>",
             "games/bof3/src/ok_contract.cpp": "openbof::CameraView cam{};",
-            "engine/sim/src/ok_abi.cpp": "contract::CameraView cam{};",
-            "engine/sim/src/ok_coord.cpp": "class FooCoordinator {};",
+            "engine/sim/ok_abi.cpp": "contract::CameraView cam{};",
+            "engine/sim/ok_coord.cpp": "class FooCoordinator {};",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

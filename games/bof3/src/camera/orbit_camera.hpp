@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/types.hpp>
-#include <engine/base/math.hpp>
+#include <engine/core/math.hpp>
 #include <openbof/contract.hpp>
 
 namespace bof3 {

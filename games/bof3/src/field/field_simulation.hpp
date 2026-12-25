@@ -1,8 +1,8 @@
 #pragma once
 
-#include <bof3/content.hpp>
 #include <bof3/encounter_pacing.hpp>
 #include <bof3/mine_triggers.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world.hpp>
 

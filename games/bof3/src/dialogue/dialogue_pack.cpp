@@ -2,7 +2,7 @@
 
 #include <bof3/dialogue.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include "dialogue_data.hpp"
 

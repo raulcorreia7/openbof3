@@ -1,5 +1,5 @@
-#include <engine/base/arena.hpp>
 #include <engine/client/ui_markdown.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include <algorithm>
 #include <doctest/doctest.h>

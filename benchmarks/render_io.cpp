@@ -1,9 +1,9 @@
-#include <engine/base/arena.hpp>
-#include <engine/base/hash.hpp>
-#include <engine/base/jobs.hpp>
-#include <engine/base/lru_cache.hpp>
-#include <engine/base/strings.hpp>
 #include <engine/client/ui.hpp>
+#include <engine/core/hash.hpp>
+#include <engine/core/jobs.hpp>
+#include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/lru_cache.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>

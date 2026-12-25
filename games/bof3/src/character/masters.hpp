@@ -5,8 +5,8 @@
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/containers/small_vector.hpp>
-#include <engine/base/strings.hpp>
+#include <engine/core/memory/small_vector.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include <array>

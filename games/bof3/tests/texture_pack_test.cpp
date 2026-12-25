@@ -1,6 +1,6 @@
 #include <bof3/types.hpp>
-#include <engine/base/hash.hpp>
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/hash.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include "ui/texture_pack.hpp"
 

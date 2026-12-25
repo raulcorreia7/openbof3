@@ -1,6 +1,6 @@
-#include <bof3/content.hpp>
 #include <bof3/importer/retail_adapter.hpp>
-#include <bof3/ui_art.hpp>
+#include <bof3/schema/content.hpp>
+#include <bof3/schema/ui_art.hpp>
 
 #include "../../src/ui/canvas.hpp"
 

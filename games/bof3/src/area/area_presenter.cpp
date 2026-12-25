@@ -1,6 +1,6 @@
 #include "area/area_presenter.hpp"
 
-#include <bof3/map_geometry.hpp>
+#include <bof3/schema/map_geometry.hpp>
 
 #include "field/field_simulation.hpp"
 

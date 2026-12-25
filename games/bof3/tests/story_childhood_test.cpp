@@ -1,8 +1,8 @@
 #include <bof3/events.hpp>
-#include <bof3/field_story.hpp>
+#include <bof3/schema/field_story.hpp>
 #include <engine/sim/event_bus.hpp>
 
-#include "story/childhood/childhood_chapters.hpp"
+#include "story/childhood_chapters.hpp"
 
 #include <doctest/doctest.h>
 

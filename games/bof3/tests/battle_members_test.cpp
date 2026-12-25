@@ -1,7 +1,7 @@
 #include <bof3/battle_members.hpp>
 #include <bof3/battle_party.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/rng.hpp>
+#include <engine/core/rng.hpp>
 
 #include "battle/battle_members.hpp"
 #include "fixtures/battle_members_fixture.hpp"

@@ -3,8 +3,10 @@ language: Cpp
 severity: error
 message: "Do not bake V1/V2 version suffixes into engine or SDK struct names; carry abi_version + struct_size fields inside the struct."
 files:
-  - "engine/**/include/**"
-  - "sdk/**/include/**"
+  - "engine/**/*.{h,hpp}"
+  - "sdk/**/*.{h,hpp}"
+ignores:
+  - "**/tests/**"
 rule:
   kind: struct_specifier
   has:

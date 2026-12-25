@@ -4,14 +4,14 @@ severity: error
 message: "Keep SDL types, flags and function pointers inside the client implementation or GPU backend."
 files:
   - "engine/**"
+  - "hosts/headless/**"
   - "sdk/**"
   - "games/**"
 ignores:
-  - "engine/client/src/**"
-  - "engine/client/tests/**"
-  - "engine/platform/src/**"
+  - "engine/client/{render,audio,ui,dev,fx,tests}/**"
+  - "engine/platform/*.cpp"
   - "engine/platform/tests/**"
-  - "engine/rhi/src/sdl_gpu/**"
+  - "engine/rhi/sdl_gpu/**"
 rule:
   any:
     - all:

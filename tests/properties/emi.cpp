@@ -1,5 +1,5 @@
-#include <bof3/content/retail/emi.hpp>
-#include <engine/base/scalars.hpp>
+#include <bof3/retail/emi.hpp>
+#include <engine/core/scalars.hpp>
 
 #include "trial.hpp"
 

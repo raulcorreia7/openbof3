@@ -1,7 +1,7 @@
 #include <bof3/party_state.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/bytes.hpp>
-#include <engine/base/hash.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 
 #include "save/party_save.hpp"
 

@@ -1,6 +1,6 @@
-#include <engine/base/paths/utf8.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/core/utf8.hpp>
 
 #include <chrono>
 #include <doctest/doctest.h>

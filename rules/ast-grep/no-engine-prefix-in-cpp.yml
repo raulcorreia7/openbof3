@@ -3,11 +3,10 @@ language: Cpp
 severity: error
 message: "Use unprefixed contract::* (inside engine/) or openbof::* (inside sdk/ and games/) contract types and constants from <contract/game_module.hpp> / <openbof/contract.hpp> instead of C11 Engine*/ENGINE_* names."
 files:
-  - "{engine,sdk,games}/**/*.{hpp,cpp,inl}"
+  - "{engine,hosts,sdk,games}/**/*.{hpp,cpp,inl}"
 ignores:
-  - "sdk/abi/include/**"
-  - "sdk/include/openbof/sdk/game_api.hpp"
-  - "games/**/content/retail/**"
+  - "sdk/abi/**"
+  - "games/**/retail/**"
   - "engine/sim/tests/engine_contract_test.cpp"
   - "engine/sim/tests/test_module_*.cpp"
   - "engine/sim/tests/test_game_*.cpp"

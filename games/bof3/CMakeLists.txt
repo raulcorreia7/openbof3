@@ -9,8 +9,8 @@ if(NOT OPENBOF_BUILD_BOF3)
 	return()
 endif()
 
-add_subdirectory(domains/schema)
-add_subdirectory(domains/media)
+add_subdirectory(schema)
+add_subdirectory(media)
 
 add_library(bof3_story STATIC
 	src/story/flags.cpp
@@ -32,13 +32,13 @@ add_library(bof3_story STATIC
 )
 add_library(bof3::story ALIAS bof3_story)
 target_compile_features(bof3_story PUBLIC cxx_std_23)
-target_include_directories(bof3_story PUBLIC include PRIVATE src)
+target_include_directories(bof3_story PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.." PRIVATE src)
 target_link_libraries(bof3_story
 	PUBLIC
 		bof3::gameplay
 		bof3::schema
 	PRIVATE
-		engine::base
+		engine::core
 		engine::io
 		openbof::sdk_api
 		engine::warnings
@@ -72,29 +72,29 @@ add_library(bof3_slice STATIC
 	src/area/area_presenter.cpp
 	src/story/scene_runner.cpp
 	src/story/act1_scenes.cpp
-	src/story/childhood/chapter_types.cpp
-	src/story/childhood/scena02_manor.cpp
-	src/story/childhood/scena03_wyndia.cpp
-	src/story/childhood/scena04_momo_tower.cpp
-	src/story/childhood/scena05_contest.cpp
-	src/story/childhood/scena06_rhapala.cpp
-	src/story/childhood/scena07_angel_tower.cpp
-	src/story/childhood/childhood_chapters.cpp
-	src/story/early_adult/scena08_adult_mine.cpp
-	src/story/early_adult/scena09_ogre_road.cpp
-	src/story/early_adult/scena10_thieves_tomb.cpp
-	src/story/early_adult/scena11_shisu.cpp
-	src/story/early_adult/scena12_sea_of_trees.cpp
-	src/story/early_adult/scena13_outer_sea.cpp
-	src/story/early_adult/early_adult_chapters.cpp
-	src/story/late_adult/late_adult_types.cpp
-	src/story/late_adult/scena14_factory.cpp
-	src/story/late_adult/scena15_dragnier.cpp
-	src/story/late_adult/scena16_desert.cpp
-	src/story/late_adult/scena17_caer_xhan.cpp
-	src/story/late_adult/scena18_myria_station.cpp
-	src/story/late_adult/scena19_finale.cpp
-	src/story/late_adult/late_adult_chapters.cpp
+	src/story/chapter_types.cpp
+	src/story/scena02_manor.cpp
+	src/story/scena03_wyndia.cpp
+	src/story/scena04_momo_tower.cpp
+	src/story/scena05_contest.cpp
+	src/story/scena06_rhapala.cpp
+	src/story/scena07_angel_tower.cpp
+	src/story/childhood_chapters.cpp
+	src/story/scena08_adult_mine.cpp
+	src/story/scena09_ogre_road.cpp
+	src/story/scena10_thieves_tomb.cpp
+	src/story/scena11_shisu.cpp
+	src/story/scena12_sea_of_trees.cpp
+	src/story/scena13_outer_sea.cpp
+	src/story/early_adult_chapters.cpp
+	src/story/late_adult_types.cpp
+	src/story/scena14_factory.cpp
+	src/story/scena15_dragnier.cpp
+	src/story/scena16_desert.cpp
+	src/story/scena17_caer_xhan.cpp
+	src/story/scena18_myria_station.cpp
+	src/story/scena19_finale.cpp
+	src/story/late_adult_chapters.cpp
 	src/character/character_growth.cpp
 	src/character/masters.cpp
 	src/dragon/dragon_system.cpp
@@ -138,38 +138,38 @@ target_compile_features(bof3_slice PUBLIC cxx_std_23)
 target_include_directories(bof3_slice PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/.."
 	FILES
-		include/bof3/audio_cues.hpp
-		include/bof3/battle/battle_contracts.hpp
-		include/bof3/components.hpp
-		include/bof3/events.hpp
-		include/bof3/field_triggers.hpp
-		include/bof3/woods_triggers.hpp
-		include/bof3/domain/scene/cedar_ambush.hpp
-		include/bof3/domain/scene/cedar_arrival_wake.hpp
-		include/bof3/domain/scene/cedar_scene.hpp
-		include/bof3/domain/scene/cedar_types.hpp
-		include/bof3/rpg_formulas.hpp
-		include/bof3/mine_triggers.hpp
-		include/bof3/cage_escape.hpp
-		include/bof3/domain/scene/whelp_awakening.hpp
-		include/bof3/domain/scene/whelp_escape_train.hpp
-		include/bof3/domain/scene/whelp_scene.hpp
-		include/bof3/domain/scene/whelp_types.hpp
-		include/bof3/world.hpp
-		include/bof3/systems/stats.hpp
-		include/bof3/systems/party.hpp
-		include/bof3/systems/inventory.hpp
-		include/bof3/systems/battle.hpp
-		include/bof3/systems/battle_turn_regen.hpp
-		include/bof3/systems/enemy_encounter_tier.hpp
-		include/bof3/systems/enemy_scaling.hpp
-		include/bof3/systems/localization.hpp
-		include/bof3/systems/post_battle_recovery.hpp
-		include/bof3/systems/world_tier.hpp
-		include/bof3/systems/ui_contracts.hpp
-		include/bof3/systems/area_registry.hpp
+		audio_cues.hpp
+		battle/battle_contracts.hpp
+		components.hpp
+		events.hpp
+		field_triggers.hpp
+		woods_triggers.hpp
+		domain/scene/cedar_ambush.hpp
+		domain/scene/cedar_arrival_wake.hpp
+		domain/scene/cedar_scene.hpp
+		domain/scene/cedar_types.hpp
+		rpg_formulas.hpp
+		mine_triggers.hpp
+		cage_escape.hpp
+		domain/scene/whelp_awakening.hpp
+		domain/scene/whelp_escape_train.hpp
+		domain/scene/whelp_scene.hpp
+		domain/scene/whelp_types.hpp
+		world.hpp
+		systems/stats.hpp
+		systems/party.hpp
+		systems/inventory.hpp
+		systems/battle.hpp
+		systems/battle_turn_regen.hpp
+		systems/enemy_encounter_tier.hpp
+		systems/enemy_scaling.hpp
+		systems/localization.hpp
+		systems/post_battle_recovery.hpp
+		systems/world_tier.hpp
+		systems/ui_contracts.hpp
+		systems/area_registry.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
@@ -184,10 +184,10 @@ target_link_libraries(bof3_slice
 
 add_library(bof3_game SHARED src/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
-target_include_directories(bof3_game PRIVATE include src)
+target_include_directories(bof3_game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." src)
 target_link_libraries(bof3_game PRIVATE bof3::slice openbof::sdk_api engine::platform engine::warnings)
 
-add_subdirectory(content/retail)
+add_subdirectory(retail)
 add_subdirectory(importer)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
@@ -204,7 +204,7 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_replay COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/tests/test_verify_parity.py")
 
 	add_executable(bof3_runtime_tests)
-	target_include_directories(bof3_runtime_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests/include")
+	target_include_directories(bof3_runtime_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests")
 	target_include_directories(bof3_runtime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_runtime_tests
 		PRIVATE
@@ -301,12 +301,12 @@ if(BUILD_TESTING AND TARGET openbof::sdk_client)
 	target_compile_features(bof3_ui_screens_test PUBLIC cxx_std_23)
 	target_sources(bof3_ui_screens_test PUBLIC
 		FILE_SET HEADERS
-		BASE_DIRS include
+		BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/.."
 		FILES
-			include/bof3/dialogue_facial_bridge.hpp
-			include/bof3/ui/ui_view_model.hpp
-			include/bof3/ui/ui_system.hpp
-			include/bof3/ui/ui_screen_validator.hpp
+			dialogue_facial_bridge.hpp
+			ui/ui_view_model.hpp
+			ui/ui_system.hpp
+			ui/ui_screen_validator.hpp
 	)
 	target_link_libraries(bof3_ui_screens_test
 		PUBLIC

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/ui_art.hpp>
-#include <engine/base/math.hpp>
+#include <bof3/schema/ui_art.hpp>
+#include <engine/core/math.hpp>
 
 namespace bof3 {
 using namespace core;

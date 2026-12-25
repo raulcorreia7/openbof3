@@ -1,6 +1,6 @@
 #include "dialogue_session.hpp"
 
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include "ui/canvas.hpp"
 

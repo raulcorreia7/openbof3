@@ -45,19 +45,19 @@ OpenBOF applies flat, idTech-inspired domain engineering documented in [`../codi
 
 ## Extensible registry and bus contracts
 
-| Contract                | Current home / status                                                              | Purpose                                                                                                                                                               |
-| ----------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FormatAdapterRegistry` | [`format_adapters.hpp`](../../engine/base/include/engine/base/format_adapters.hpp) | Maps `StrID` format tags to pluggable asset decoders so `AssetStore` stays codec-agnostic.                                                                            |
-| `EventBus`              | [`event_bus.hpp`](../../engine/sim/include/engine/sim/event_bus.hpp)               | Typed, decoupled publish/subscribe messaging across simulation systems, client listeners, and mod hooks.                                                              |
-| `VisualRegistry`        | Client presentation contract (extending `UITextureBank`/materials)                 | Binds logical asset IDs to sprites, PBR material stacks, shaders, and HD-2D presentation overrides without changing simulation data.                                  |
-| `SubsystemRegistry`     | Runtime slot contract (exposed live via `editor_host` C11 ABI)                     | Enumerates and selects swappable backends (`renderer`, `audio`, `ui`, `input`, `physics`) via `openbof_editor_list_subsystems` and `openbof_editor_select_subsystem`. |
-| `IUIBackend`            | UI backend contract (decoupled from `UIDocument`/`UIViewState`)                    | Separates declarative UI layouts and reactive data stores from the concrete rendering and input toolkit.                                                              |
+| Contract                | Current home / status                                              | Purpose                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FormatAdapterRegistry` | [`format_adapters.hpp`](../../engine/core/format_adapters.hpp)     | Maps `StrID` format tags to pluggable asset decoders so `AssetStore` stays codec-agnostic.                                                                            |
+| `EventBus`              | [`event_bus.hpp`](../../engine/sim/event_bus.hpp)                  | Typed, decoupled publish/subscribe messaging across simulation systems, client listeners, and mod hooks.                                                              |
+| `VisualRegistry`        | Client presentation contract (extending `UITextureBank`/materials) | Binds logical asset IDs to sprites, PBR material stacks, shaders, and HD-2D presentation overrides without changing simulation data.                                  |
+| `SubsystemRegistry`     | Runtime slot contract (exposed live via `editor_host` C11 ABI)     | Enumerates and selects swappable backends (`renderer`, `audio`, `ui`, `input`, `physics`) via `openbof_editor_list_subsystems` and `openbof_editor_select_subsystem`. |
+| `IUIBackend`            | UI backend contract (decoupled from `UIDocument`/`UIViewState`)    | Separates declarative UI layouts and reactive data stores from the concrete rendering and input toolkit.                                                              |
 
 ## Packaging, live dev overlay, and save contract
 
 - **`.pk4` v2 packs:** content-addressed mod archives with `pack.toml` manifests, SHA-256 payload digests, deterministic layer priority, and no arbitrary entry-count ceilings. See [`modding-and-assets.md`](modding-and-assets.md) for pack ordering and overrides.
 - **`dev/` overlay:** unpacked filesystem layer mounted at highest priority during development so edits reload immediately without repacking. External editors can invalidate a single logical asset path or `*` via `openbof_editor_reload_asset`, or trigger channel reloads via `openbof_editor_hot_reload`.
-- **Save schema v2:** versioned, checksummed archive format implemented around [`save_archive.hpp`](../../engine/base/include/engine/base/io/save_archive.hpp) with explicit namespaced sections (`SaveSection`) so mods store persistent data alongside core state without corrupting unknown blocks. Retail PS1 Memory Card import/export stays isolated inside the compatibility/FFI layer.
+- **Save schema v2:** versioned, checksummed archive format implemented around [`save_archive.hpp`](../../engine/core/io/save_archive.hpp) with explicit namespaced sections (`SaveSection`) so mods store persistent data alongside core state without corrupting unknown blocks. Retail PS1 Memory Card import/export stays isolated inside the compatibility/FFI layer.
 
 ## Ship-of-Theseus modding contracts
 
@@ -70,7 +70,7 @@ Every layer supports replacing one piece at a time (a single texture, a table fi
 
 ### Bidirectional Studio live-edit seam
 
-External editors attach to `libopenbof_editor_host` through the C11 ABI declared in [`sdk/ffi/include/openbof/editor_host.h`](../../sdk/ffi/include/openbof/editor_host.h). Five additive functions extend ABI v1 without changing existing struct layouts or function signatures:
+External editors attach to `libopenbof_editor_host` through the C11 ABI declared in [`sdk/ffi/include/openbof/editor_host.h`](../../sdk/ffi/editor_host.h). Five additive functions extend ABI v1 without changing existing struct layouts or function signatures:
 
 - `openbof_editor_set_component_json`: patch a single named component (`Transform` or reflected dynamic component) on a live entity.
 - `openbof_editor_reload_asset`: invalidate and schedule reload of one logical asset path (or `*` for all resident assets).

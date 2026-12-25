@@ -1,16 +1,16 @@
-#include <bof3/content/retail/area.hpp>
-#include <bof3/content/retail/emi.hpp>
-#include <bof3/content/retail/packed_sprite.hpp>
-#include <bof3/content/retail/registry.hpp>
-#include <bof3/content/retail/str.hpp>
-#include <bof3/cooked_content.hpp>
 #include <bof3/importer/importer_abi.h>
 #include <bof3/importer/retail_adapter.hpp>
-#include <bof3/prototype_keys.hpp>
-#include <engine/base/platform/files.hpp>
+#include <bof3/retail/area.hpp>
+#include <bof3/retail/emi.hpp>
+#include <bof3/retail/packed_sprite.hpp>
+#include <bof3/retail/registry.hpp>
+#include <bof3/retail/str.hpp>
+#include <bof3/schema/cooked_content.hpp>
+#include <bof3/schema/prototype_keys.hpp>
 #include <engine/client/audio.hpp>
+#include <engine/core/platform/files.hpp>
 
-#include "../src/streams.hpp"
+#include "../streams.hpp"
 
 #include <algorithm>
 #include <cstdlib>

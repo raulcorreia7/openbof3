@@ -1,11 +1,11 @@
-#include <bof3/content.hpp>
-#include <bof3/content/retail/area.hpp>
 #include <bof3/importer/retail_adapter.hpp>
 #include <bof3/importer/retail_tables.hpp>
+#include <bof3/retail/area.hpp>
+#include <bof3/schema/content.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-#include "../src/area_sprites.hpp"
-#include "../src/catalog.hpp"
+#include "../area_sprites.hpp"
+#include "../catalog.hpp"
 
 #include <algorithm>
 #include <array>
