@@ -396,4 +396,214 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     return CampMenuResult::Active;
 }
 
+void CampMenu::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const CampMenuBindings& bindings,
+                      u32 tick, u32 play_seconds, u32 viewport_w, u32 viewport_h) const {
+    if (!m_open) return;
+
+    constexpr u8 kOrnateSkinOffset = 4u;
+    constexpr f32 kFontPx = 10.0f;
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kCursorPx = 9.0f;
+    constexpr f32 kContentX = 20.0f;
+    constexpr f32 kContentY = 62.0f;
+    constexpr f32 kRowTextOffsetX = 22.0f;
+    constexpr f32 kTextPadX = 6.0f;
+    constexpr f32 kTextPadY = 3.0f;
+    constexpr f32 kPartyCardX = 175.0f;
+    constexpr f32 kPartyCardY = 62.0f;
+    constexpr f32 kPartyCardStepY = 52.0f;
+    constexpr f32 kPartyPortraitH = 44.0f;
+    constexpr f32 kPartyTextOffsetX = 42.0f;
+    constexpr f32 kPartyNameOffsetY = 4.0f;
+    constexpr f32 kPartyHpOffsetY = 16.0f;
+    constexpr f32 kPartyHpBarOffsetY = 25.0f;
+    constexpr f32 kPartyApOffsetY = 31.0f;
+    constexpr f32 kPartyApBarOffsetY = 40.0f;
+    constexpr f32 kPartyGaugeW = 76.0f;
+    constexpr f32 kPartyGaugeH = 4.0f;
+    constexpr f32 kPlayTimeX = 215.0f;
+    constexpr f32 kRowStartY = 70.0f;
+    constexpr f32 kRowStepY = 14.0f;
+    constexpr usize kMaxVisibleRows = 9u;
+    constexpr usize kMaxVisiblePartyCards = 3u;
+    constexpr usize kStatusRowDef = 2u;
+    constexpr usize kStatusRowAgl = 3u;
+    constexpr usize kStatusRowInt = 4u;
+    constexpr usize kStatusRowLck = 5u;
+    constexpr usize kConfigRowCursor = 3u;
+    constexpr usize kConfigRowVibrate = 4u;
+    constexpr u32 kSecondsPerHour = 3600u;
+    constexpr u32 kSecondsPerMinute = 60u;
+    constexpr ui::ChromeRect kStatusBarRect{20.0f, 220.0f, 280.0f, 16.0f};
+    constexpr f32 kStatusBarTextX = 28.0f;
+    constexpr f32 kStatusBarTextY = 223.0f;
+    constexpr openbof::ColorRGBA kHpColor{0.25f, 0.85f, 0.42f, 1.0f};
+    constexpr openbof::ColorRGBA kApColor{0.32f, 0.62f, 0.96f, 1.0f};
+
+    const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    const u8 style = bindings.config != nullptr ? bindings.config->window_skin : 0u;
+    const ui::WindowSkin skin = ui::SkinFromIndex(static_cast<u8>((style % kMaxWindowSkins) + kOrnateSkinOffset), 0u);
+    const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
+
+    // Full retail tapestry backdrop + 7-tab top header bar (Item, Equip, Magic, Status, Formation, Skill, Config).
+    presenter.DrawBackdrop(out, skin, c, ui::kDefaultBackdropLayer);
+
+    const std::array<StrView, 7> tab_titles{
+        TabName(CampMenuTab::Item),   TabName(CampMenuTab::Equip),     TabName(CampMenuTab::Magic),
+        TabName(CampMenuTab::Status), TabName(CampMenuTab::Formation), TabName(CampMenuTab::Skill),
+        TabName(CampMenuTab::Config),
+    };
+    const ui::ChromeRect tabs_rect{ui::kRetailMenuHeaderX, ui::kRetailMenuHeaderY, ui::kRetailMenuHeaderW,
+                                   ui::kRetailMenuHeaderH};
+    presenter.DrawTabs(out, skin, c, tabs_rect, tab_titles, static_cast<usize>(m_tab), ui::kDefaultTabsLayer,
+                       viewport_w, viewport_h);
+
+    // Retail Zenny (98, 40, 101, 16) and PlayTime (215, 40, 85, 16) windows.
+    presenter.DrawWindow(
+        out, skin, c,
+        {ui::kRetailZennyWindowX, ui::kRetailZennyWindowY, ui::kRetailZennyWindowW, ui::kRetailZennyWindowH},
+        ui::kDefaultWindowLayer);
+    const i64 zenny = bindings.inventory != nullptr ? bindings.inventory->currency : 0;
+    (void)presenter.DrawText(out, c, ui::kRetailZennyWindowX + kTextPadX, ui::kRetailZennyWindowY + kTextPadY, kFontPx,
+                             std::format("{} Z", zenny), pal.accent, ui::kDefaultTextLayer, viewport_w, viewport_h);
+
+    presenter.DrawWindow(out, skin, c,
+                         {kPlayTimeX, ui::kRetailZennyWindowY, ui::kRetailPlayTimeWindowW, ui::kRetailPlayTimeWindowH},
+                         ui::kDefaultWindowLayer);
+    const u32 hrs = play_seconds / kSecondsPerHour;
+    const u32 mins = (play_seconds % kSecondsPerHour) / kSecondsPerMinute;
+    const u32 secs = play_seconds % kSecondsPerMinute;
+    (void)presenter.DrawText(out, c, kPlayTimeX + kTextPadX, ui::kRetailZennyWindowY + kTextPadY, kFontPx,
+                             std::format("{:02}:{:02}:{:02}", hrs, mins, secs), pal.text, ui::kDefaultTextLayer,
+                             viewport_w, viewport_h);
+
+    // Left content window (20, 62, 153, 154) matching retail MENU_INVENTORY_WINDOW_WIDTH x HEIGHT.
+    presenter.DrawWindow(out, skin, c, {kContentX, kContentY, ui::kRetailInventoryWindowW, ui::kRetailInventoryWindowH},
+                         ui::kDefaultWindowLayer);
+
+    const auto draw_row = [&](usize idx, StrView text, bool selected) {
+        if (idx >= kMaxVisibleRows) return;
+        const f32 ry = kRowStartY + static_cast<f32>(idx) * kRowStepY;
+        if (selected) {
+            presenter.DrawHandCursor(out, c, kContentX + 2.0f, ry + 1.0f, kCursorPx, tick, ui::kDefaultCursorLayer);
+        }
+        (void)presenter.DrawText(out, c, kContentX + kRowTextOffsetX, ry, kFontPx, text,
+                                 selected ? pal.accent : pal.text, ui::kDefaultTextLayer, viewport_w, viewport_h);
+    };
+
+    switch (m_tab) {
+    case CampMenuTab::Item:
+        if (bindings.inventory != nullptr && !bindings.inventory->stacks.empty()) {
+            const usize count = std::min(bindings.inventory->stacks.size(), kMaxVisibleRows);
+            for (usize i = 0u; i < count; ++i) {
+                const auto& st = bindings.inventory->stacks[i];
+                draw_row(i, std::format("Item {} x{}", i + 1u, st.quantity), i == m_row);
+            }
+        } else {
+            draw_row(0u, "No Items", false);
+        }
+        break;
+    case CampMenuTab::Equip:
+        for (usize i = 0u; i < kRetailEquipSlotCount; ++i) {
+            const auto slot = static_cast<EquipSlot>(i);
+            draw_row(i, EquipSlotName(slot), slot == m_equip_slot);
+        }
+        break;
+    case CampMenuTab::Magic:
+        draw_row(0u, "Cure (3 AP)", m_row == 0u);
+        draw_row(1u, "Warp (8 AP)", m_row == 1u);
+        draw_row(2u, "Escape (4 AP)", m_row == 2u);
+        break;
+    case CampMenuTab::Status:
+        if (bindings.registry != nullptr) {
+            const entt::entity member = ActiveMember(bindings);
+            if (member != entt::null) {
+                const auto attrs = systems::ComputeResolvedAttributes(*bindings.registry, member);
+                draw_row(0u, std::format("LV  {}", attrs.level), false);
+                draw_row(1u, std::format("PWR {}", attrs.power), false);
+                draw_row(kStatusRowDef, std::format("DEF {}", attrs.defense), false);
+                draw_row(kStatusRowAgl, std::format("AGL {}", attrs.agility), false);
+                draw_row(kStatusRowInt, std::format("INT {}", attrs.intelligence), false);
+                draw_row(kStatusRowLck, std::format("LCK {}", attrs.luck), false);
+            }
+        }
+        break;
+    case CampMenuTab::Formation: {
+        constexpr std::array<StrView, 6> kFormNames{"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"};
+        for (usize i = 0u; i < kFormNames.size(); ++i) {
+            draw_row(i, kFormNames[i], static_cast<usize>(m_formation) == i);
+        }
+        break;
+    }
+    case CampMenuTab::Skill:
+        draw_row(0u, "Skill Notes", m_row == 0u);
+        break;
+    case CampMenuTab::Config:
+        if (bindings.config != nullptr) {
+            draw_row(0u, std::format("Window {}", ui::WindowPaletteName(bindings.config->window_skin)), m_row == 0u);
+            draw_row(1u, std::format("Msg Spd {}", bindings.config->message_speed), m_row == 1u);
+            draw_row(2u, bindings.config->stereo ? "Sound Stereo" : "Sound Mono", m_row == 2u);
+            draw_row(kConfigRowCursor, bindings.config->cursor_memory ? "Cursor Mem On" : "Cursor Mem Off",
+                     m_row == kConfigRowCursor);
+            draw_row(kConfigRowVibrate, bindings.config->vibration ? "Vibrate On" : "Vibrate Off",
+                     m_row == kConfigRowVibrate);
+        }
+        break;
+    case CampMenuTab::Count:
+        break;
+    }
+
+    // Right party cards (175, 62 + i*52, 125, 48) matching retail MENU_CHARACTER_WINDOW_WIDTH x HEIGHT.
+    if (bindings.registry != nullptr && bindings.roster != nullptr) {
+        const usize cards = std::min<usize>(bindings.roster->active_members.size(), kMaxVisiblePartyCards);
+        for (usize i = 0u; i < cards; ++i) {
+            const entt::entity ent = bindings.roster->active_members[i];
+            const f32 cy = kPartyCardY + static_cast<f32>(i) * kPartyCardStepY;
+            presenter.DrawWindow(out, skin, c, {kPartyCardX, cy, ui::kRetailCharWindowW, ui::kRetailCharWindowH},
+                                 ui::kDefaultWindowLayer);
+
+            u32 char_id = static_cast<u32>(i);
+            StrView name = "Ryu";
+            if (const auto* id = bindings.registry->try_get<CharacterIdentity>(ent)) {
+                char_id = id->character_id;
+                if (id->name[0] != '\0') name = StrView{id->name.data()};
+            }
+            const ui::PortraitExpressionState expr{
+                .actor = static_cast<ui::PortraitActor>(char_id % ui::kPortraitActorCount),
+            };
+            (void)presenter.DrawPortrait(out, c, expr, kPartyCardX + 2.0f, cy + 2.0f, kPartyPortraitH, tick,
+                                         ui::kDefaultWindowLayer + 2u);
+
+            const auto attrs = systems::ComputeResolvedAttributes(*bindings.registry, ent);
+            const auto* vit = bindings.registry->try_get<systems::Vitals>(ent);
+            const i64 hp = vit != nullptr ? vit->hp : attrs.max_hp;
+            const i64 ap = vit != nullptr ? vit->ap : attrs.max_ap;
+            const f32 hp_ratio = attrs.max_hp > 0 ? static_cast<f32>(hp) / static_cast<f32>(attrs.max_hp) : 0.0f;
+            const f32 ap_ratio = attrs.max_ap > 0 ? static_cast<f32>(ap) / static_cast<f32>(attrs.max_ap) : 0.0f;
+
+            const bool is_sel = (i == m_member_index);
+            const f32 tx = kPartyCardX + kPartyTextOffsetX;
+            (void)presenter.DrawText(out, c, tx, cy + kPartyNameOffsetY, kSmallFontPx,
+                                     std::format("{} LV{}", name, attrs.level), is_sel ? pal.accent : pal.text,
+                                     ui::kDefaultTextLayer, viewport_w, viewport_h);
+            (void)presenter.DrawText(out, c, tx, cy + kPartyHpOffsetY, kSmallFontPx,
+                                     std::format("HP {}/{}", hp, attrs.max_hp), pal.text, ui::kDefaultTextLayer,
+                                     viewport_w, viewport_h);
+            ui::RetailUiPresenter::DrawGauge(out, c, {tx, cy + kPartyHpBarOffsetY, kPartyGaugeW, kPartyGaugeH},
+                                             hp_ratio, kHpColor, ui::kDefaultGaugeLayer);
+            (void)presenter.DrawText(out, c, tx, cy + kPartyApOffsetY, kSmallFontPx,
+                                     std::format("AP {}/{}", ap, attrs.max_ap), pal.text, ui::kDefaultTextLayer,
+                                     viewport_w, viewport_h);
+            ui::RetailUiPresenter::DrawGauge(out, c, {tx, cy + kPartyApBarOffsetY, kPartyGaugeW, kPartyGaugeH},
+                                             ap_ratio, kApColor, ui::kDefaultGaugeLayer);
+        }
+    }
+
+    if (!m_status.empty()) {
+        presenter.DrawWindow(out, skin, c, kStatusBarRect, ui::kDefaultWindowLayer + 2u);
+        (void)presenter.DrawText(out, c, kStatusBarTextX, kStatusBarTextY, kSmallFontPx, m_status, pal.accent,
+                                 ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    }
+}
+
 } // namespace bof3::menu

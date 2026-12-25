@@ -1,5 +1,6 @@
 #include <bof3/ui/bitmap_font.hpp>
 #include <bof3/ui/portrait_atlas.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <bof3/ui/view_model_snapshot.hpp>
 #include <bof3/ui/window_chrome.hpp>
 #include <engine/core/io/vfs.hpp>
@@ -10,8 +11,12 @@
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(__linux__)
+  #include <dlfcn.h>
+#endif
 
 using namespace bof3;
 using namespace bof3::ui;
@@ -45,6 +50,10 @@ std::vector<sim::RenderImage> MakeSyntheticUIArt() {
     for (u32 i = 0u; i < kPortraitActorCount; ++i) {
         art[std::to_underlying(UIArt::Portraits) + i] =
             MakeSolidImage(kPortraitWidthPx, kPortraitHeightPx, static_cast<u8>(80u + i * 20u), 140u, 200u);
+    }
+    for (u32 i = 0u; i < RetailUiPresenter::kCommandIconCount; ++i) {
+        art[std::to_underlying(UIArt::Commands) + i] =
+            MakeSolidImage(24u, 24u, static_cast<u8>(120u + i * 8u), 180u, 220u);
     }
 
     // Build synthetic 248x72 Latin atlas where 'i' has 2px opaque width and 'W' has 7px opaque width.
@@ -243,4 +252,171 @@ TEST_CASE("bof3_ui real-disc VFS opens FIRST.EMI from BOF3_DISC or BOF3_DISC_DIR
             check_mount(*m);
         }
     }
+}
+
+namespace {
+
+struct MockRenderHost {
+    std::unordered_map<u64, UVec2> uploaded_textures{};
+    std::vector<openbof::SpriteDraw> submitted_sprites{};
+    std::vector<openbof::Quad2D> submitted_quads{};
+    std::vector<Str> submitted_labels{};
+    openbof::RenderServiceTable render_tbl{};
+    openbof::HostServiceTable services{};
+
+    static bool CbUploadTexture(void* host, const openbof::TextureUpload* tex) noexcept {
+        if (host == nullptr || tex == nullptr || tex->id == 0u || tex->width == 0u || tex->height == 0u ||
+            tex->rgba8 == nullptr) {
+            return false;
+        }
+        auto* self = static_cast<MockRenderHost*>(host);
+        self->uploaded_textures[tex->id] = {tex->width, tex->height};
+        return true;
+    }
+
+    static bool CbDrawSprites(void* host, const openbof::SpriteDraw* sprites, usize count) noexcept {
+        if (host == nullptr || (count > 0u && sprites == nullptr)) return false;
+        auto* self = static_cast<MockRenderHost*>(host);
+        for (usize i = 0u; i < count; ++i) {
+            self->submitted_sprites.push_back(sprites[i]);
+        }
+        return true;
+    }
+
+    static bool CbDraw2D(void* host, const openbof::DrawList2D* list) noexcept {
+        if (host == nullptr || list == nullptr) return false;
+        auto* self = static_cast<MockRenderHost*>(host);
+        for (usize i = 0u; i < list->quad_count; ++i) {
+            self->submitted_quads.push_back(list->quads[i]);
+        }
+        return true;
+    }
+
+    static void* CbInstanceStorage(void*, usize, usize) noexcept { return nullptr; }
+    static bool CbReadInput(void*, openbof::GameInput*) noexcept { return false; }
+
+    MockRenderHost() {
+        render_tbl.abi_version = openbof::kContractABIVersion;
+        render_tbl.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+        render_tbl.upload_texture = &CbUploadTexture;
+        render_tbl.draw_sprites = &CbDrawSprites;
+
+        services.abi_version = openbof::kContractABIVersion;
+        services.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+        services.capability_flags = openbof::kServiceCapRender | openbof::kServiceCapDraw2D |
+                                    openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput;
+        services.host = this;
+        services.instance_storage = &CbInstanceStorage;
+        services.read_input = &CbReadInput;
+        services.draw_2d = &CbDraw2D;
+        services.render = &render_tbl;
+    }
+};
+
+} // namespace
+
+TEST_CASE("bof3_ui RetailUiPresenter uploads UIArt textures and emits textured windows with zero untextured boxes") {
+    const auto art = MakeSyntheticUIArt();
+    MockRenderHost host{};
+    RetailUiPresenter presenter{};
+
+    REQUIRE(presenter.Upload(&host.services, art));
+    CHECK(presenter.IsUploaded());
+    CHECK(presenter.HasRetailChrome());
+    CHECK(presenter.HasFontAtlas());
+    CHECK(presenter.UploadedCount() >= 35u);
+    CHECK(presenter.TextureId(UIArt::Window) != 0u);
+    CHECK(presenter.TextureId(UIArt::Latin) != 0u);
+    CHECK(presenter.TextureId(UIArt::Cursor) != 0u);
+    CHECK(presenter.PortraitTextureId(PortraitActor::Ryu) != 0u);
+    CHECK(presenter.CommandIconTextureId(0u) != 0u);
+
+    UiDrawBatch batch{};
+    const ViewportCanvas canvas = RetailUiPresenter::MakeCanvas(640u, 480u);
+    const WindowSkin skin = SkinFromIndex(4u, 1u);
+
+    presenter.DrawBackdrop(batch, skin, canvas);
+    presenter.DrawWindow(batch, skin, canvas, {20.0f, 168.0f, 280.0f, 56.0f});
+    const u32 glyphs = presenter.DrawText(batch, canvas, 70.0f, 174.0f, 11.0f, "Ryu 00:12:34");
+    presenter.DrawHandCursor(batch, canvas, 24.0f, 174.0f, 10.0f, 6u);
+    presenter.DrawPageCursor(batch, canvas, 284.0f, 210.0f, 10.0f, 4u);
+    CHECK(presenter.DrawPortrait(batch, canvas, PortraitExpressionState{.actor = PortraitActor::Ryu}, 24.0f, 172.0f,
+                                 48.0f, 0u));
+    CHECK(presenter.DrawCommandIcon(batch, 0u, canvas, {148.0f, 100.0f, 24.0f, 24.0f}));
+
+    CHECK(glyphs > 0u);
+    CHECK(batch.quads.empty());  // Zero untextured gray rectangles for retail windows!
+    CHECK(batch.labels.empty()); // All text emitted via uploaded Latin bitmap font!
+    REQUIRE(!batch.sprites.empty());
+    for (const auto& sp : batch.sprites) {
+        CHECK(sp.texture_id != 0u);
+        CHECK_FALSE(sp.world_space);
+        CHECK(host.uploaded_textures.contains(sp.texture_id));
+    }
+
+    CHECK(batch.Submit(&host.services));
+    CHECK(host.submitted_sprites.size() == batch.sprites.size());
+
+    presenter.Unload(&host.services);
+    CHECK_FALSE(presenter.IsUploaded());
+    CHECK(presenter.TextureId(UIArt::Window) == 0u);
+}
+
+TEST_CASE("bof3_ui RetailUiPresenter uploads real retail PS1 disc UIArt when BOF3_DISC_DIR is present") {
+#if defined(__linux__)
+    const char* disc_src = std::getenv("BOF3_DISC_DIR");
+    if (disc_src == nullptr || disc_src[0] == '\0' || !std::filesystem::exists(disc_src)) {
+        disc_src = std::getenv("BOF3_DISC");
+    }
+    if (disc_src == nullptr || disc_src[0] == '\0' || !std::filesystem::exists(disc_src)) {
+        return;
+    }
+
+    const std::array<std::filesystem::path, 4> candidates{
+        std::filesystem::current_path() / "lib/bof3_importer.so",
+        std::filesystem::current_path() / "../../../lib/bof3_importer.so",
+        std::filesystem::current_path() / "games/bof3/importer/bof3_importer.so",
+        std::filesystem::current_path() / "build/linux-dev/lib/bof3_importer.so",
+    };
+    void* lib = nullptr;
+    for (const auto& p : candidates) {
+        if (std::filesystem::exists(p)) {
+            lib = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
+            if (lib != nullptr) break;
+        }
+    }
+    if (lib == nullptr) return;
+
+    using LoadArtFn = bool (*)(const char*, std::vector<sim::RenderImage>*, Str*);
+    auto* load_art = reinterpret_cast<LoadArtFn>(dlsym(lib, "engine_load_art"));
+    if (load_art != nullptr) {
+        std::vector<sim::RenderImage> retail_art{};
+        Str err{};
+        REQUIRE(load_art(disc_src, &retail_art, &err));
+        REQUIRE(retail_art.size() >= std::to_underlying(UIArt::Count));
+
+        MockRenderHost host{};
+        RetailUiPresenter presenter{};
+        REQUIRE(presenter.Upload(&host.services, retail_art));
+        CHECK(presenter.HasRetailChrome());
+        CHECK(presenter.HasFontAtlas());
+        CHECK(presenter.FontMetrics().calibrated_from_atlas);
+        for (u32 i = 0u; i < kPortraitActorCount; ++i) {
+            CHECK(presenter.PortraitTextureId(static_cast<PortraitActor>(i)) != 0u);
+        }
+        for (usize i = 0u; i < RetailUiPresenter::kCommandIconCount; ++i) {
+            CHECK(presenter.CommandIconTextureId(i) != 0u);
+        }
+
+        UiDrawBatch batch{};
+        const ViewportCanvas canvas = RetailUiPresenter::MakeCanvas(640u, 480u);
+        presenter.DrawWindow(batch, SkinFromIndex(4u, 0u), canvas, {20.0f, 168.0f, 280.0f, 56.0f});
+        CHECK(batch.quads.empty());
+        CHECK(!batch.sprites.empty());
+        for (const auto& sp : batch.sprites) {
+            CHECK(sp.texture_id != 0u);
+        }
+    }
+    dlclose(lib);
+#endif
 }

@@ -1,7 +1,10 @@
 #include "command_ring.hpp"
 
+#include "battle_contracts.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace bof3::battle {
 namespace {
@@ -335,6 +338,177 @@ RingResult CommandRing::HandleInput(const RingInput& input) noexcept {
         return HandleTargetInput(input);
     }
     return {};
+}
+
+void CommandRing::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, f32 center_lx, f32 center_ly,
+                         ui::WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) const {
+    constexpr f32 kRingRadiusPx = 28.0f;
+    constexpr f32 kBaseIconPx = 24.0f;
+    constexpr f32 kTargetCursorOffsetX = 24.0f;
+    constexpr f32 kTargetCursorOffsetY = 6.0f;
+    constexpr f32 kTargetCursorPx = 12.0f;
+    constexpr f32 kPillW = 76.0f;
+    constexpr f32 kPillH = 16.0f;
+    constexpr f32 kPillGapY = 16.0f;
+    constexpr f32 kPillPadX = 8.0f;
+    constexpr f32 kPillPadY = 3.0f;
+    constexpr f32 kFontPx = 9.0f;
+
+    const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
+
+    if (m_layer == RingLayer::TargetSelect) {
+        presenter.DrawHandCursor(out, c, center_lx - kTargetCursorOffsetX, center_ly - kTargetCursorOffsetY,
+                                 kTargetCursorPx, tick, ui::kDefaultCursorLayer);
+        return;
+    }
+
+    const bool tactical = (m_layer == RingLayer::Tactical);
+    const usize count = tactical ? kTacticalRingSlotCount : kPrimaryRingSlotCount;
+    const usize active_idx = tactical ? static_cast<usize>(m_tactical) : static_cast<usize>(m_primary);
+    const f32 step_rad = math::kTwoPi / static_cast<f32>(count);
+    const f32 bob = std::sin(m_pulse_phase) * kSelectedBobPx;
+
+    for (usize i = 0u; i < count; ++i) {
+        const bool selected = (i == active_idx);
+        const f32 angle = (static_cast<f32>(i) * step_rad) - m_current_angle_rad - kQuarterTurnRad;
+        const f32 scale = selected ? kSelectedScale : 1.0f;
+        const f32 sz = kBaseIconPx * scale;
+        const f32 px = center_lx + std::cos(angle) * kRingRadiusPx - sz * 0.5f;
+        const f32 py = center_ly + std::sin(angle) * kRingRadiusPx + (selected ? -bob : 0.0f) - sz * 0.5f;
+
+        usize icon_idx = i;
+        if (tactical) {
+            icon_idx = kTacticalCellStart + i;
+        } else if (i == static_cast<usize>(PrimaryRingSlot::DefendOrObserve) && m_observe_mode) {
+            icon_idx = kObserveCellIndex;
+        }
+        const openbof::ColorRGBA tint =
+            selected ? openbof::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f}
+                     : openbof::ColorRGBA{kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha};
+        const u32 layer = selected ? (ui::kDefaultCursorLayer + 1u) : ui::kDefaultCursorLayer;
+        (void)presenter.DrawCommandIcon(out, icon_idx, c, {px, py, sz, sz}, tint, layer);
+    }
+
+    const f32 pill_x = center_lx - kPillW * 0.5f;
+    const f32 pill_y = center_ly + kRingRadiusPx + kPillGapY;
+    presenter.DrawWindow(out, skin, c, {pill_x, pill_y, kPillW, kPillH}, ui::kDefaultWindowLayer);
+    (void)presenter.DrawText(out, c, pill_x + kPillPadX, pill_y + kPillPadY, kFontPx, ActiveLabel(), pal.accent,
+                             ui::kDefaultTextLayer, viewport_w, viewport_h);
+}
+
+void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const BattleHudView& hud,
+                     ui::WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
+    constexpr f32 kCardY = 186.0f;
+    constexpr f32 kCardW = 94.0f;
+    constexpr f32 kCardH = 46.0f;
+    constexpr f32 kCardGap = 6.0f;
+    constexpr f32 kCardStartX = 13.0f;
+    constexpr f32 kCardPortraitOffsetY = 4.0f;
+    constexpr f32 kCardPortraitH = 36.0f;
+    constexpr f32 kCardTextOffsetX = 34.0f;
+    constexpr f32 kCardNameOffsetY = 4.0f;
+    constexpr f32 kCardHpOffsetY = 15.0f;
+    constexpr f32 kCardHpBarOffsetY = 24.0f;
+    constexpr f32 kCardApOffsetY = 30.0f;
+    constexpr f32 kCardApBarOffsetY = 39.0f;
+    constexpr f32 kCardGaugeW = 54.0f;
+    constexpr f32 kCardGaugeH = 4.0f;
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kEntryFontPx = 9.0f;
+    constexpr f32 kPopupFontPx = 11.0f;
+    constexpr f32 kSubmenuX = 20.0f;
+    constexpr f32 kSubmenuY = 92.0f;
+    constexpr f32 kSubmenuW = 148.0f;
+    constexpr f32 kSubmenuBaseH = 20.0f;
+    constexpr f32 kSubmenuTitlePadX = 8.0f;
+    constexpr f32 kSubmenuTitlePadY = 4.0f;
+    constexpr f32 kSubmenuRowStartY = 16.0f;
+    constexpr f32 kSubmenuRowH = 14.0f;
+    constexpr f32 kSubmenuTextOffsetX = 22.0f;
+    constexpr usize kMaxSubmenuRows = 6u;
+    constexpr u32 kPopupLayerOffset = 3u;
+    constexpr openbof::ColorRGBA kHpColor{0.25f, 0.85f, 0.42f, 1.0f};
+    constexpr openbof::ColorRGBA kApColor{0.32f, 0.62f, 0.96f, 1.0f};
+    constexpr openbof::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
+    constexpr openbof::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
+    constexpr openbof::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
+
+    const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
+
+    if (!hud.banner.empty()) {
+        presenter.DrawHeaderBar(out, skin, c, hud.banner, ui::kDefaultWindowLayer, viewport_w, viewport_h);
+    }
+
+    // Bottom party status cards (up to 3 active members).
+    const usize count = std::min<usize>(hud.party.size(), kMaxPartySlots);
+    for (usize i = 0u; i < count; ++i) {
+        const auto& card = hud.party[i];
+        const f32 cx = kCardStartX + static_cast<f32>(i) * (kCardW + kCardGap);
+        presenter.DrawWindow(out, skin, c, {cx, kCardY, kCardW, kCardH}, ui::kDefaultWindowLayer);
+
+        const ui::PortraitExpressionState expr{.actor = card.actor};
+        (void)presenter.DrawPortrait(out, c, expr, cx + 2.0f, kCardY + kCardPortraitOffsetY, kCardPortraitH, tick,
+                                     ui::kDefaultWindowLayer + 2u);
+
+        const f32 tx = cx + kCardTextOffsetX;
+        const openbof::ColorRGBA name_col = card.active_turn ? pal.accent : pal.text;
+        (void)presenter.DrawText(out, c, tx, kCardY + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, tx, kCardY + kCardHpOffsetY, kSmallFontPx, std::format("HP {}", card.hp),
+                                 pal.text, ui::kDefaultTextLayer, viewport_w, viewport_h);
+        const f32 hp_ratio = card.max_hp > 0 ? static_cast<f32>(card.hp) / static_cast<f32>(card.max_hp) : 0.0f;
+        ui::RetailUiPresenter::DrawGauge(out, c, {tx, kCardY + kCardHpBarOffsetY, kCardGaugeW, kCardGaugeH}, hp_ratio,
+                                         kHpColor, ui::kDefaultGaugeLayer);
+
+        (void)presenter.DrawText(out, c, tx, kCardY + kCardApOffsetY, kSmallFontPx, std::format("AP {}", card.ap),
+                                 pal.text, ui::kDefaultTextLayer, viewport_w, viewport_h);
+        const f32 ap_ratio = card.max_ap > 0 ? static_cast<f32>(card.ap) / static_cast<f32>(card.max_ap) : 0.0f;
+        ui::RetailUiPresenter::DrawGauge(out, c, {tx, kCardY + kCardApBarOffsetY, kCardGaugeW, kCardGaugeH}, ap_ratio,
+                                         kApColor, ui::kDefaultGaugeLayer);
+    }
+
+    // Active battle submenu (Ability / Item / Formation / Equip).
+    if (hud.submenu.open) {
+        const usize visible = std::min(hud.submenu.entries.size(), kMaxSubmenuRows);
+        const f32 h = kSubmenuBaseH + static_cast<f32>(std::max<usize>(1u, visible)) * kSubmenuRowH;
+        presenter.DrawWindow(out, skin, c, {kSubmenuX, kSubmenuY, kSubmenuW, h}, ui::kDefaultWindowLayer + 2u);
+        if (!hud.submenu.title.empty()) {
+            (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTitlePadX, kSubmenuY + kSubmenuTitlePadY, kSmallFontPx,
+                                     hud.submenu.title, pal.accent, ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        }
+        const usize scroll =
+            hud.submenu.selected_index >= kMaxSubmenuRows ? (hud.submenu.selected_index - kMaxSubmenuRows + 1u) : 0u;
+        const usize end = std::min(hud.submenu.entries.size(), scroll + kMaxSubmenuRows);
+        for (usize i = scroll; i < end; ++i) {
+            const f32 ry = kSubmenuY + kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowH;
+            const bool sel = (i == hud.submenu.selected_index);
+            if (sel) {
+                presenter.DrawHandCursor(out, c, kSubmenuX + 2.0f, ry + 1.0f, kEntryFontPx, tick,
+                                         ui::kDefaultCursorLayer + 2u);
+            }
+            (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, hud.submenu.entries[i],
+                                     sel ? pal.accent : pal.text, ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        }
+    }
+
+    // Floating damage/heal popups in proportional bitmap font.
+    for (const auto& pop : hud.popups) {
+        Str text;
+        openbof::ColorRGBA col = kDmgColor;
+        if (pop.miss) {
+            text = "MISS";
+        } else if (pop.heal) {
+            text = std::format("+{}", pop.amount);
+            col = kHealColor;
+        } else {
+            text = std::format("{}", pop.amount);
+            if (pop.critical) col = kCritColor;
+        }
+        (void)presenter.DrawText(out, c, pop.logical_x, pop.logical_y, kPopupFontPx, text, col,
+                                 ui::kDefaultCursorLayer + kPopupLayerOffset, viewport_w, viewport_h);
+    }
 }
 
 } // namespace bof3::battle

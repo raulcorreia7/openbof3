@@ -4,6 +4,7 @@
 
 #include <bof3/components.hpp>
 #include <bof3/types.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <openbof/contract.hpp>
@@ -108,6 +109,11 @@ public:
     void BuildIconDraws(f32 center_x, f32 center_y, const CommandRingAtlas& atlas,
                         std::vector<CommandRingIconDraw>& out_draws, u32 layer = 20u) const;
 
+    // Renders the rotating textured CommandRing using GPU-uploaded retail UIArt::Commands icons
+    // and a textured 9-slice label pill in 320x240 logical coordinates.
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, f32 center_lx, f32 center_ly,
+                ui::WindowSkin skin, u32 tick, u32 viewport_w = 640u, u32 viewport_h = 480u) const;
+
     [[nodiscard]] RingLayer Layer() const noexcept { return m_layer; }
     [[nodiscard]] PrimaryRingSlot PrimarySlot() const noexcept { return m_primary; }
     [[nodiscard]] TacticalRingSlot TacticalSlot() const noexcept { return m_tactical; }
@@ -146,5 +152,44 @@ private:
     f32 m_target_angle_rad = 0.0f;
     f32 m_pulse_phase = 0.0f;
 };
+
+struct BattlePartyCardView {
+    StrView name{};
+    ui::PortraitActor actor = ui::PortraitActor::Ryu;
+    i64 hp = 0;
+    i64 max_hp = 1;
+    i64 ap = 0;
+    i64 max_ap = 1;
+    bool active_turn = false;
+    bool guarding = false;
+};
+
+struct BattleSubmenuView {
+    StrView title{};
+    Span<const StrView> entries{};
+    usize selected_index = 0u;
+    bool open = false;
+};
+
+struct BattleDamagePopup {
+    f32 logical_x = 160.0f;
+    f32 logical_y = 96.0f;
+    i64 amount = 0;
+    bool heal = false;
+    bool critical = false;
+    bool miss = false;
+};
+
+struct BattleHudView {
+    Span<const BattlePartyCardView> party{};
+    BattleSubmenuView submenu{};
+    Span<const BattleDamagePopup> popups{};
+    StrView banner{};
+};
+
+// Renders retail battle party status cards, active battle submenu, banner, and damage popups
+// using GPU-uploaded UIArt 9-slice windows, 4bpp portraits, proportional bitmap font, and glove cursor.
+void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const BattleHudView& hud,
+                     ui::WindowSkin skin, u32 tick, u32 viewport_w = 640u, u32 viewport_h = 480u);
 
 } // namespace bof3::battle

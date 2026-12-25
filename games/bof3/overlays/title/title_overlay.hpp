@@ -5,6 +5,7 @@
 #include <bof3/schema/ui_art.hpp>
 #include <bof3/ui/bitmap_font.hpp>
 #include <bof3/ui/portrait_atlas.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <bof3/ui/window_chrome.hpp>
 #include <engine/core/io/vfs.hpp>
 #include <engine/core/scalars.hpp>
@@ -78,6 +79,10 @@ public:
                 const ui::BitmapFontMetrics& font_metrics, f32 aspect_ratio, const TitleConfigOptions& options,
                 u32 viewport_w = 640u, u32 viewport_h = 480u) const;
 
+    // GPU-uploaded RetailUiPresenter render path (zero untextured gray rectangles).
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const TitleConfigOptions& options,
+                u32 viewport_w = 640u, u32 viewport_h = 480u, u64 ryu_sprite_tex_id = 0u, u64 fmv_tex_id = 0u) const;
+
     [[nodiscard]] TitleStage Stage() const noexcept { return m_stage; }
     [[nodiscard]] TitleAnimPhase AnimPhase() const noexcept { return m_anim_phase; }
     [[nodiscard]] u32 StartSelection() const noexcept { return m_start_selection; }
@@ -107,6 +112,17 @@ private:
     void RenderConfig(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
                       const ui::BitmapFontMetrics& font_metrics, f32 aspect_ratio, const TitleConfigOptions& options,
                       u32 viewport_w, u32 viewport_h) const;
+
+    void RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                             const ViewportCanvas& c) const;
+    void RenderStartMenuUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c) const;
+    void RenderLoadBrowserUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
+                             const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h) const;
+    void RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
+                           const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h,
+                           u64 ryu_sprite_tex_id) const;
+    void RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
+                        const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h) const;
 
     const io::Vfs* m_vfs = nullptr;
     media::SPUSynth* m_audio_sink = nullptr;

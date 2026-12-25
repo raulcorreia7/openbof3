@@ -10,6 +10,7 @@
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/types.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>
@@ -127,6 +128,11 @@ public:
     void SetFormation(battle::FormationId formation) noexcept { m_formation = formation; }
 
     [[nodiscard]] CampMenuResult Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings);
+
+    // Renders the authentic retail 7-tab Camp Menu (Item, Equip, Magic, Status, Formation, Skill, Config),
+    // party status cards with 4bpp portraits, Zenny/PlayTime windows, proportional font, and white-glove cursor.
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const CampMenuBindings& bindings,
+                u32 tick, u32 play_seconds = 0u, u32 viewport_w = 640u, u32 viewport_h = 480u) const;
 
     // 6-slot retail equipment operations (Weapon, Shield, Helm, Armor, Acc1, Acc2).
     [[nodiscard]] static core::StrID EquipSlotId(EquipSlot slot) noexcept;

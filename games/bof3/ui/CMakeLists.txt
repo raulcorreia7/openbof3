@@ -3,6 +3,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_ui STATIC
 	bitmap_font.cpp
 	portrait_atlas.cpp
+	retail_ui_presenter.cpp
 	view_model_snapshot.cpp
 	window_chrome.cpp
 )
@@ -14,6 +15,7 @@ target_sources(bof3_ui PUBLIC
 	FILES
 		bitmap_font.hpp
 		portrait_atlas.hpp
+		retail_ui_presenter.hpp
 		view_model_snapshot.hpp
 		window_chrome.hpp
 )

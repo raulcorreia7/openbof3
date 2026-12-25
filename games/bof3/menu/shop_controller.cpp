@@ -270,4 +270,125 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
     }
 }
 
+void ShopController::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const GameContent& content,
+                            const systems::Inventory& inventory, ui::WindowSkin skin, u32 tick, u32 viewport_w,
+                            u32 viewport_h) const {
+    if (!IsOpen()) return;
+
+    constexpr f32 kFontPx = 10.0f;
+    constexpr f32 kCursorPx = 9.0f;
+    constexpr f32 kRowStepY = 14.0f;
+    constexpr f32 kZennyPadX = 6.0f;
+    constexpr f32 kZennyPadY = 3.0f;
+    constexpr f32 kListCursorX = 22.0f;
+    constexpr f32 kListTextX = 42.0f;
+    constexpr f32 kListPriceX = 152.0f;
+    constexpr f32 kRootStartY = 72.0f;
+    constexpr f32 kListStartY = 70.0f;
+    constexpr f32 kQtyTextX = 220.0f;
+    constexpr f32 kQtyLabelY = 70.0f;
+    constexpr f32 kQtyTotalY = 88.0f;
+    constexpr f32 kConfirmCursorX = 218.0f;
+    constexpr f32 kConfirmYesCursorY = 133.0f;
+    constexpr f32 kConfirmNoCursorY = 147.0f;
+    constexpr f32 kConfirmTextX = 238.0f;
+    constexpr f32 kConfirmYesTextY = 132.0f;
+    constexpr f32 kConfirmNoTextY = 146.0f;
+    constexpr u32 kConfirmLayerOffset = 3u;
+    constexpr ui::ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
+    constexpr f32 kStatusTextX = 28.0f;
+    constexpr f32 kStatusTextY = 208.0f;
+    constexpr usize kMaxVisibleListings = 8u;
+    const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
+
+    StrView header_title = "Sell";
+    if (m_mode == ShopMode::Root) {
+        header_title = "Welcome!";
+    } else if (m_side == ShopSide::Buy) {
+        header_title = "Buy";
+    }
+    presenter.DrawHeaderBar(out, skin, c, header_title, ui::kDefaultWindowLayer, viewport_w, viewport_h);
+
+    presenter.DrawWindow(
+        out, skin, c,
+        {ui::kRetailZennyWindowX, ui::kRetailZennyWindowY, ui::kRetailZennyWindowW, ui::kRetailZennyWindowH},
+        ui::kDefaultWindowLayer);
+    (void)presenter.DrawText(out, c, ui::kRetailZennyWindowX + kZennyPadX, ui::kRetailZennyWindowY + kZennyPadY,
+                             kFontPx, std::format("{} Z", inventory.currency), pal.accent, ui::kDefaultTextLayer,
+                             viewport_w, viewport_h);
+
+    if (m_mode == ShopMode::Root) {
+        constexpr ui::ChromeRect kRootRect{20.0f, 64.0f, 110.0f, 58.0f};
+        constexpr std::array<StrView, kRootMenuRows> kRootLabels{"Buy", "Sell", "Leave"};
+        presenter.DrawWindow(out, skin, c, kRootRect, ui::kDefaultWindowLayer);
+        for (usize i = 0u; i < kRootMenuRows; ++i) {
+            const f32 ry = kRootStartY + static_cast<f32>(i) * kRowStepY;
+            const bool sel = (i == m_root_row);
+            if (sel) {
+                presenter.DrawHandCursor(out, c, kListCursorX, ry + 1.0f, kCursorPx, tick, ui::kDefaultCursorLayer);
+            }
+            (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, kRootLabels[i], sel ? pal.accent : pal.text,
+                                     ui::kDefaultTextLayer, viewport_w, viewport_h);
+        }
+        return;
+    }
+
+    // Main listing window (20, 62, 188, 134).
+    constexpr ui::ChromeRect kListRect{20.0f, 62.0f, 188.0f, 134.0f};
+    presenter.DrawWindow(out, skin, c, kListRect, ui::kDefaultWindowLayer);
+
+    const usize scroll = m_row >= kMaxVisibleListings ? (m_row - kMaxVisibleListings + 1u) : 0u;
+    const usize end = std::min(m_listings.size(), scroll + kMaxVisibleListings);
+    for (usize i = scroll; i < end; ++i) {
+        const auto& entry = m_listings[i];
+        const f32 ry = kListStartY + static_cast<f32>(i - scroll) * kRowStepY;
+        const bool sel = (i == m_row);
+        if (sel) {
+            presenter.DrawHandCursor(out, c, kListCursorX, ry + 1.0f, kCursorPx, tick, ui::kDefaultCursorLayer);
+        }
+        StrView item_name = "Item";
+        for (const auto& item : content.items) {
+            if (item.id == entry.item_id) {
+                item_name = item.name;
+                break;
+            }
+        }
+        (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, item_name, sel ? pal.accent : pal.text,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kListPriceX, ry, kFontPx, std::format("{}Z", entry.unit_price), pal.text,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+    }
+
+    if (m_mode == ShopMode::Quantity || m_mode == ShopMode::Confirm) {
+        constexpr ui::ChromeRect kQtyRect{214.0f, 62.0f, 86.0f, 56.0f};
+        presenter.DrawWindow(out, skin, c, kQtyRect, ui::kDefaultWindowLayer + 2u);
+        const i64 unit_price = m_row < m_listings.size() ? m_listings[m_row].unit_price : 0;
+        (void)presenter.DrawText(out, c, kQtyTextX, kQtyLabelY, kFontPx, std::format("Qty {}", m_quantity), pal.accent,
+                                 ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kQtyTextX, kQtyTotalY, kFontPx,
+                                 std::format("{} Z", unit_price * static_cast<i64>(m_quantity)), pal.text,
+                                 ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    }
+
+    if (m_mode == ShopMode::Confirm) {
+        constexpr ui::ChromeRect kConfirmRect{214.0f, 126.0f, 86.0f, 40.0f};
+        presenter.DrawWindow(out, skin, c, kConfirmRect, ui::kDefaultWindowLayer + kConfirmLayerOffset);
+        presenter.DrawHandCursor(out, c, kConfirmCursorX, m_confirm_yes ? kConfirmYesCursorY : kConfirmNoCursorY,
+                                 kCursorPx, tick, ui::kDefaultCursorLayer + kConfirmLayerOffset);
+        (void)presenter.DrawText(out, c, kConfirmTextX, kConfirmYesTextY, kFontPx, "Yes",
+                                 m_confirm_yes ? pal.accent : pal.text, ui::kDefaultTextLayer + kConfirmLayerOffset,
+                                 viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kConfirmTextX, kConfirmNoTextY, kFontPx, "No",
+                                 !m_confirm_yes ? pal.accent : pal.text, ui::kDefaultTextLayer + kConfirmLayerOffset,
+                                 viewport_w, viewport_h);
+    }
+
+    if (!m_status.empty()) {
+        presenter.DrawWindow(out, skin, c, kStatusRect, ui::kDefaultWindowLayer + 1u);
+        (void)presenter.DrawText(out, c, kStatusTextX, kStatusTextY, kFontPx, m_status, pal.accent,
+                                 ui::kDefaultTextLayer + 1u, viewport_w, viewport_h);
+    }
+}
+
 } // namespace bof3::menu

@@ -706,4 +706,239 @@ void TitleOverlay::Render(sim::RenderFrameOutput& frame, ui::ChromeDrawBuffer& c
     }
 }
 
+void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                       const ViewportCanvas& c) const {
+    out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+    if (m_mural_alpha > kMinAlpha) {
+        (void)presenter.DrawArtSprite(out, UIArt::Mural, 0u, c,
+                                      {kMuralBaseX - m_mural_scroll, kMuralY, kMuralW, kMuralH},
+                                      {m_mural_alpha, m_mural_alpha, m_mural_alpha, 1.0f}, kLayerMural);
+    }
+    if (m_secondary_alpha > kMinAlpha) {
+        const openbof::ColorRGBA sec{m_secondary_alpha, m_secondary_alpha, m_secondary_alpha, 1.0f};
+        (void)presenter.DrawArtSprite(out, UIArt::Numeral, 0u, c, {kNumeralX, kNumeralY, kNumeralW, kNumeralH}, sec,
+                                      kLayerNumeral);
+        (void)presenter.DrawArtSprite(out, UIArt::Copyright, 0u, c,
+                                      {kCopyrightX, kCopyrightY1, kCopyrightW1, kCopyrightH}, sec, kLayerOverlay);
+        (void)presenter.DrawArtSprite(out, UIArt::CopyrightLine2, 0u, c,
+                                      {kCopyrightX, kCopyrightY2, kCopyrightW2, kCopyrightH}, sec, kLayerOverlay);
+    }
+    if (m_primary_alpha > kMinAlpha) {
+        const openbof::ColorRGBA pri{m_primary_alpha, m_primary_alpha, m_primary_alpha, 1.0f};
+        (void)presenter.DrawArtSprite(out, UIArt::Wordmark, 0u, c, {kWordmarkX, kWordmarkY, kWordmarkW, kWordmarkH},
+                                      pri, kLayerWordmark);
+        (void)presenter.DrawArtSprite(out, UIArt::Trademark, 0u, c,
+                                      {kTrademarkX, kTrademarkY, kTrademarkW, kTrademarkH}, pri, kLayerOverlay);
+    }
+    if (m_anim_phase == TitleAnimPhase::WaitStart && (m_tick & kBlinkMask) == 0u) {
+        (void)presenter.DrawArtSprite(out, UIArt::PressStart, 0u, c,
+                                      {kPressStartX, kPressStartY, kPressStartW, kPressStartH},
+                                      {1.0f, 1.0f, 1.0f, 1.0f}, kLayerPrompt);
+    }
+    if (m_fade_alpha > kMinAlpha) {
+        out.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, m_fade_alpha}, kLayerFade);
+    }
+}
+
+void TitleOverlay::RenderStartMenuUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                     const ViewportCanvas& c) const {
+    out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+    const openbof::ColorRGBA dim{kDimAlpha, kDimAlpha, kDimAlpha, 1.0f};
+    (void)presenter.DrawArtSprite(out, UIArt::Numeral, 0u, c, {kNumeralX, kNumeralY, kNumeralW, kNumeralH}, dim,
+                                  kLayerNumeral);
+    (void)presenter.DrawArtSprite(out, UIArt::Wordmark, 0u, c, {kWordmarkX, kWordmarkY, kWordmarkW, kWordmarkH}, dim,
+                                  kLayerWordmark);
+
+    const openbof::ColorRGBA active{1.0f, 1.0f, 1.0f, 1.0f};
+    const openbof::ColorRGBA idle{kIdleOptionAlpha, kIdleOptionAlpha, kIdleOptionAlpha, 1.0f};
+    (void)presenter.DrawArtSprite(out, UIArt::NewGame, 0u, c, {kNewGameX, kNewGameY, kNewGameW, kOptionH},
+                                  m_start_selection == 0u ? active : idle, kLayerStartOption);
+    (void)presenter.DrawArtSprite(out, UIArt::LoadGame, 0u, c, {kLoadGameX, kLoadGameY, kLoadGameW, kOptionH},
+                                  m_start_selection == 1u ? active : idle, kLayerStartOption);
+
+    const f32 cy = (m_start_selection == 0u ? kNewGameY : kLoadGameY) + kStartCursorOffsetY;
+    presenter.DrawHandCursor(out, c, kStartCursorX, cy, kFontPx, m_tick, kLayerStartCursor);
+}
+
+void TitleOverlay::RenderLoadBrowserUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                       const ViewportCanvas& c, const TitleConfigOptions& options, u32 viewport_w,
+                                       u32 viewport_h) const {
+    RenderStartMenuUi(presenter, out, c);
+    const ui::WindowSkin skin =
+        ui::SkinFromIndex(static_cast<u8>(options.window_style + kOrnateSkinOffset), options.window_clut);
+    const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
+
+    presenter.DrawWindow(out, skin, c, kBrowserWindowRect, kLayerBrowserWindow);
+    const std::array<StrView, 2> port_tabs{"Port 1 (1-15)", "Port 2 (1-15)"};
+    const usize active_port = m_cards.ActivePort() == save::MemoryCardPort::Port2 ? 1u : 0u;
+    presenter.DrawTabs(out, skin, c, kBrowserTabsRect, port_tabs, active_port, kLayerStartCursor, viewport_w,
+                       viewport_h);
+
+    const auto& slots = m_cards.ActiveSlots();
+    const auto sel = static_cast<usize>(m_cards.SelectedSlot() - 1u);
+    const usize scroll = sel >= kVisibleBrowserSlots ? (sel - kVisibleBrowserSlots + 1u) : 0u;
+    const usize end = std::min(slots.size(), scroll + kVisibleBrowserSlots);
+    for (usize i = scroll; i < end; ++i) {
+        const auto& s = slots[i];
+        const f32 y = kBrowserRowStartY + static_cast<f32>(i - scroll) * kBrowserRowStepY;
+        const bool is_sel = (i == sel);
+        if (is_sel) {
+            presenter.DrawHandCursor(out, c, kBrowserCursorX, y, kSlotFontPx, m_tick, kLayerCursor);
+        }
+        Str line;
+        if (s.corrupt) {
+            line = std::format("{:02}  CORRUPT", s.slot);
+        } else if (!s.occupied) {
+            line = std::format("{:02}  --- Empty ---", s.slot);
+        } else {
+            const auto& sum = s.summary;
+            line = std::format("{:02}  {} Lv{} {:02}:{:02}:{:02}", s.slot, FormatRetailName(sum.name), sum.level,
+                               sum.play_clock.hours, sum.play_clock.minutes, sum.play_clock.seconds);
+        }
+        (void)presenter.DrawText(out, c, kBrowserTextX, y, kSlotFontPx, line, is_sel ? pal.accent : pal.text,
+                                 kLayerText, viewport_w, viewport_h);
+    }
+}
+
+void TitleOverlay::RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                     const ViewportCanvas& c, const TitleConfigOptions& options, u32 viewport_w,
+                                     u32 viewport_h, u64 ryu_sprite_tex_id) const {
+    const ui::WindowSkin skin =
+        ui::SkinFromIndex(static_cast<u8>(options.window_style + kOrnateSkinOffset), options.window_clut);
+    presenter.DrawBackdrop(out, skin, c, kLayerMural);
+
+    const openbof::ColorRGBA white{1.0f, 1.0f, 1.0f, 1.0f};
+    const openbof::ColorRGBA header_col{kNameHeaderColor.x, kNameHeaderColor.y, kNameHeaderColor.z, kNameHeaderColor.w};
+    const openbof::ColorRGBA edit_col{kEditCmdColor.x, kEditCmdColor.y, kEditCmdColor.z, kEditCmdColor.w};
+    const openbof::ColorRGBA exit_col{kExitCmdColor.x, kExitCmdColor.y, kExitCmdColor.z, kExitCmdColor.w};
+
+    presenter.DrawWindow(out, skin, c, kNameBannerRect, kLayerWindow);
+    (void)presenter.DrawText(out, c, kNameBannerTextX, kNameBannerTextY, kFontPx, "Default name: Ryu", white,
+                             kLayerText, viewport_w, viewport_h);
+
+    presenter.DrawWindow(out, skin, c, kNameFieldRect, kLayerWindow);
+    const ui::PortraitExpressionState ryu_expr{.actor = ui::PortraitActor::Ryu};
+    (void)presenter.DrawPortrait(out, c, ryu_expr, kNamePortraitX, kNamePortraitY, kNamePortraitH, m_tick,
+                                 kLayerPortrait);
+    if (ryu_sprite_tex_id != 0u) {
+        constexpr f32 kRyuSpriteX = 252.0f;
+        constexpr f32 kRyuSpriteY = 44.0f;
+        constexpr f32 kRyuSpriteW = 28.0f;
+        constexpr f32 kRyuSpriteH = 42.0f;
+        constexpr u32 kSpinHalfPeriod = 16u;
+        const bool flip_x = ((m_tick / kSpinHalfPeriod) & 1u) != 0u;
+        (void)ui::RetailUiPresenter::DrawTextureSprite(out, ryu_sprite_tex_id, c,
+                                                       {kRyuSpriteX, kRyuSpriteY, kRyuSpriteW, kRyuSpriteH}, white,
+                                                       kLayerPortrait, {0.0f, 0.0f}, {1.0f, 1.0f}, flip_x);
+    }
+    (void)presenter.DrawText(out, c, kNameLabelX, kNameHeaderY, kSlotFontPx, "NAME", header_col, kLayerText, viewport_w,
+                             viewport_h);
+    (void)presenter.DrawText(out, c, kNameLabelX, kNameValueY, kFontPx, m_name_draft, white, kLayerText, viewport_w,
+                             viewport_h);
+
+    presenter.DrawWindow(out, skin, c, kNameGridRect, kLayerWindow);
+    for (u32 r = 0u; r < kNameGridRows; ++r) {
+        const f32 cy = kNameGridOriginY + static_cast<f32>(r) * kNameGridRowH;
+        for (u32 col = 0u; col < kNameGridCols; ++col) {
+            const f32 cx = NameGridX(col);
+            if (r >= kCommandRowStart && col == kCommandColStart) {
+                const openbof::ColorRGBA col_tint = r <= kCommandRowBack ? edit_col : exit_col;
+                (void)presenter.DrawText(out, c, cx, cy, kFontPx, kNameCommands[r - kCommandRowStart], col_tint,
+                                         kLayerText, viewport_w, viewport_h);
+                continue;
+            }
+            if (r >= kCommandRowStart && col == kCommandColMax) continue;
+            const char ch = kNameGrid[r][col];
+            if (ch != ' ') {
+                const Str glyph(1u, ch);
+                (void)presenter.DrawText(out, c, cx, cy, kFontPx, glyph, white, kLayerText, viewport_w, viewport_h);
+            }
+        }
+    }
+    presenter.DrawHandCursor(out, c, NameGridX(m_name_col) - kNameGridCellW,
+                             kNameGridOriginY + static_cast<f32>(m_name_row) * kNameGridRowH + kStartCursorOffsetY,
+                             kFontPx, m_tick, kLayerCursor);
+}
+
+void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
+                                  const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h) const {
+    const ui::WindowSkin skin =
+        ui::SkinFromIndex(static_cast<u8>(options.window_style + kOrnateSkinOffset), options.window_clut);
+    presenter.DrawBackdrop(out, skin, c, kLayerMural);
+    presenter.DrawWindow(out, skin, c, kConfigWindowRect, kLayerWindow);
+
+    const openbof::ColorRGBA title_col{kConfigTitleColor.x, kConfigTitleColor.y, kConfigTitleColor.z,
+                                       kConfigTitleColor.w};
+    const openbof::ColorRGBA sel_lbl{kConfigSelLabelColor.x, kConfigSelLabelColor.y, kConfigSelLabelColor.z,
+                                     kConfigSelLabelColor.w};
+    const openbof::ColorRGBA idle_lbl{kConfigIdleLabelColor.x, kConfigIdleLabelColor.y, kConfigIdleLabelColor.z,
+                                      kConfigIdleLabelColor.w};
+    const openbof::ColorRGBA sel_val{kConfigSelValueColor.x, kConfigSelValueColor.y, kConfigSelValueColor.z,
+                                     kConfigSelValueColor.w};
+    const openbof::ColorRGBA idle_val{kConfigIdleValueColor.x, kConfigIdleValueColor.y, kConfigIdleValueColor.z,
+                                      kConfigIdleValueColor.w};
+
+    (void)presenter.DrawText(out, c, kConfigTitleX, kConfigTitleY, kFontPx, "Config", title_col, kLayerText, viewport_w,
+                             viewport_h);
+
+    const std::array<std::pair<StrView, StrView>, kConfigOptionCount> rows{{
+        {"Msg Speed", kMsgSpeedLabels[options.message_speed % static_cast<u32>(kMsgSpeedCount)]},
+        {"Window Clr", kWindowColorLabels[options.window_style % static_cast<u32>(kWindowStyleCount)]},
+        {"Background", kBackdropLabels[options.window_clut % static_cast<u32>(kBackdropCount)]},
+        {"Sound", options.mono_sound ? "Mono" : "Stereo"},
+        {"Autorun", options.autorun ? "On" : "Off"},
+        {"Controller", options.controller_preset == 0u ? "Type A" : "Type B"},
+    }};
+
+    for (u32 i = 0u; i < kConfigOptionCount; ++i) {
+        const f32 y = kConfigRowStartY + static_cast<f32>(i) * kConfigRowStepY;
+        const bool sel = (m_config_row == i);
+        (void)presenter.DrawText(out, c, kConfigLabelX, y, kFontPx, rows[i].first, sel ? sel_lbl : idle_lbl, kLayerText,
+                                 viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kConfigValueX, y, kFontPx, rows[i].second, sel ? sel_val : idle_val,
+                                 kLayerText, viewport_w, viewport_h);
+    }
+
+    const bool start_sel = (m_config_row == kConfigRowCount - 1u);
+    (void)presenter.DrawText(out, c, kConfigStartX, kConfigStartY, kFontPx, "Start", start_sel ? sel_lbl : idle_lbl,
+                             kLayerText, viewport_w, viewport_h);
+    const f32 cx = start_sel ? kConfigCursorStartX : kConfigCursorRowX;
+    const f32 cy =
+        start_sel ? kConfigCursorStartY
+                  : (kConfigRowStartY + static_cast<f32>(m_config_row) * kConfigRowStepY + kConfigCursorRowOffsetY);
+    presenter.DrawHandCursor(out, c, cx, cy, kFontPx, m_tick, kLayerCursor);
+}
+
+void TitleOverlay::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                          const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h, u64 ryu_sprite_tex_id,
+                          u64 fmv_tex_id) const {
+    const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    switch (m_stage) {
+    case TitleStage::LogoFmv:
+    case TitleStage::OpeningFmv:
+        out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+        if (fmv_tex_id != 0u) {
+            (void)ui::RetailUiPresenter::DrawTextureSprite(out, fmv_tex_id, c,
+                                                           {0.0f, 0.0f, kVirtualCanvasWidthPx, kVirtualCanvasHeightPx},
+                                                           {1.0f, 1.0f, 1.0f, 1.0f}, kLayerMural);
+        }
+        break;
+    case TitleStage::TitleScreen:
+        RenderTitleScreenUi(presenter, out, c);
+        break;
+    case TitleStage::StartMenu:
+        RenderStartMenuUi(presenter, out, c);
+        break;
+    case TitleStage::LoadBrowser:
+        RenderLoadBrowserUi(presenter, out, c, options, viewport_w, viewport_h);
+        break;
+    case TitleStage::NameEntry:
+        RenderNameEntryUi(presenter, out, c, options, viewport_w, viewport_h, ryu_sprite_tex_id);
+        break;
+    case TitleStage::Config:
+        RenderConfigUi(presenter, out, c, options, viewport_w, viewport_h);
+        break;
+    }
+}
+
 } // namespace bof3::overlays::title

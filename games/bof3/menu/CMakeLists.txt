@@ -21,6 +21,7 @@ target_link_libraries(bof3_menu
 	PUBLIC
 		bof3::gameplay
 		bof3::schema
+		bof3::ui
 		openbof::sdk_api
 	PRIVATE
 		bof3::slice
