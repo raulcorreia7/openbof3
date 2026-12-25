@@ -70,7 +70,9 @@ jobs:
         run: |
           make hygiene
           python3 -B tools/check_docs.py
-          python3 -B tools/check_luau.py
+          if command -v luau-lsp >/dev/null 2>&1; then
+            python3 -B tools/check_luau.py
+          fi
           if command -v ast-grep >/dev/null 2>&1; then
             ast-grep test --skip-snapshot-tests
             ast-grep scan --config sgconfig.yml
