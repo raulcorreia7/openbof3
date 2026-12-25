@@ -4,7 +4,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
-PRESET ?= linux-debug
+PRESET ?= linux-dev
 GAME_PRESET ?= linux-game
 RELEASE_PRESET ?= linux-release
 HEADLESS_PRESET ?= linux-headless
@@ -14,11 +14,16 @@ HEADLESS_BUILD_DIR = build/$(HEADLESS_PRESET)
 BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
 ifeq ($(origin JOBS),undefined)
-JOBS := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+_HOST_CPUS := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+JOBS := $(if $(BOF3_MAX_JOBS),$(shell [ "$(BOF3_MAX_JOBS)" -lt "$(_HOST_CPUS)" ] 2>/dev/null && echo "$(BOF3_MAX_JOBS)" || echo "$(_HOST_CPUS)"),$(_HOST_CPUS))
 endif
+LOAD_LIMIT ?= $(or $(BOF3_LOAD_LIMIT),$(JOBS))
 # Nested CMake builds inherit the requested parallelism as well.
 export CMAKE_BUILD_PARALLEL_LEVEL ?= $(JOBS)
 CHECK ?= 0
+CHANGED ?= 0
+DIFF_BASE ?= origin/main
+TIDY_JOBS ?=
 DISC ?=
 BOF3_DISC ?=
 ARGS ?=
@@ -44,7 +49,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game headless tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -77,10 +82,10 @@ build/%/build.ninja: CMakePresets.json $(if $(strip $(CMAKE_ARGS)),FORCE)
 FORCE:
 
 dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev preset.
-	cmake --build --preset linux-dev -j $(JOBS)
+	cmake --build --preset linux-dev -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 build: $(BUILD_DIR)/build.ninja ## Build the playable game client, module, and importer for PRESET.
-	cmake --build --preset $(PRESET) --target openbof_client bof3_game bof3_importer -j $(JOBS)
+	cmake --build --preset $(PRESET) --target openbof_client bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
@@ -89,31 +94,34 @@ game: ## Build the optimized native game client, module, and importer (GAME_PRES
 	$(MAKE) build PRESET=$(GAME_PRESET)
 
 headless: $(HEADLESS_BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules (HEADLESS_PRESET).
-	cmake --build --preset $(HEADLESS_PRESET) --target openbof_headless bof3_game bof3_importer -j $(JOBS)
+	cmake --build --preset $(HEADLESS_PRESET) --target openbof_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+
+headers: build/linux-debug/build.ninja ## Verify interface header sets using linux-debug.
+	cmake --build --preset linux-debug --target all_verify_interface_header_sets -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
-	cmake --build --preset $(PRESET) -j $(JOBS)
+	cmake --build --preset $(PRESET) -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
-	cmake --build --preset linux-sdk --target openbof_headless -j $(JOBS)
+	cmake --build --preset linux-sdk --target openbof_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
 	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
 
 ffi: dev ## Build and test the coarse C11 openbof_ffi library.
-	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS)
+	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS) -- -l $(LOAD_LIMIT)
 	$(HEADLESS_ENV) ctest --preset linux-dev -R '^sdk_ffi_c_test$$' --output-on-failure
 
 ffi-sdk: dev ## Install the coarse C11 openbof_ffi SDK package into build/ffi-sdk.
-	cmake --build --preset linux-dev --target openbof_ffi -j $(JOBS)
+	cmake --build --preset linux-dev --target openbof_ffi -j $(JOBS) -- -l $(LOAD_LIMIT)
 	cmake --install build/linux-dev --component FFI --prefix "$(CURDIR)/build/ffi-sdk"
 
 gameplay: ## Check, install, consume and benchmark the standalone rules library.
 	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON -DBUILD_TESTING=ON
-	cmake --build build/gameplay --target gameplay_check gameplay_bench -j $(JOBS)
-	ctest --test-dir build/gameplay --output-on-failure -j $(JOBS)
+	cmake --build build/gameplay --target gameplay_check gameplay_bench -j $(JOBS) -- -l $(LOAD_LIMIT)
+	ctest --test-dir build/gameplay --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 	cmake --install build/gameplay --component Gameplay --prefix "$(CURDIR)/build/gameplay/sdk"
 	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk"
-	cmake --build build/gameplay/consumer -j $(JOBS)
-	ctest --test-dir build/gameplay/consumer --output-on-failure -j $(JOBS)
+	cmake --build build/gameplay/consumer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	ctest --test-dir build/gameplay/consumer --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 	build/gameplay/gameplay_bench
 
 bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
@@ -160,23 +168,23 @@ run-headless: headless ## Launch the headless simulation host (pass ARGS).
 	./$(HEADLESS_BUILD_DIR)/bin/openbof_headless $(ARGS)
 
 test: tests ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
-	$(HEADLESS_ENV) SDL_VIDEO_DRIVER=offscreen SDL_VIDEODRIVER=offscreen ctest --preset $(PRESET) -j $(JOBS) --output-on-failure
+	$(HEADLESS_ENV) SDL_VIDEO_DRIVER=offscreen SDL_VIDEODRIVER=offscreen ctest --preset $(PRESET) -j $(JOBS) --test-load $(LOAD_LIMIT) --output-on-failure
 
 asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
-	cmake --build --preset linux-asan -j $(JOBS)
-	$(HEADLESS_ENV) ctest --preset linux-asan -j $(JOBS)
+	cmake --build --preset linux-asan -j $(JOBS) -- -l $(LOAD_LIMIT)
+	$(HEADLESS_ENV) ctest --preset linux-asan -j $(JOBS) --test-load $(LOAD_LIMIT)
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test suite with TSan (headless isolated).
-	cmake --build --preset linux-tsan -j $(JOBS)
-	$(HEADLESS_ENV) ctest --preset linux-tsan -j $(JOBS)
+	cmake --build --preset linux-tsan -j $(JOBS) -- -l $(LOAD_LIMIT)
+	$(HEADLESS_ENV) ctest --preset linux-tsan -j $(JOBS) --test-load $(LOAD_LIMIT)
 
 fuzz: build/linux-asan/build.ninja ## Run reproducible property tests with optional DOMAIN, SEED and TRIALS.
-	cmake --build --preset linux-asan --target property_tests -j $(JOBS)
+	cmake --build --preset linux-asan --target property_tests -j $(JOBS) -- -l $(LOAD_LIMIT)
 	$(HEADLESS_ENV) $(SANITIZER_ENV) build/linux-asan/tests/property_tests --trials "$$TRIALS" --seed "$$SEED" $${DOMAIN:+--domain "$$DOMAIN"}
 
 bench: ## Measure release hot paths.
 	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
-	cmake --build build/bench --target openbof_benchmarks -j $(JOBS)
+	cmake --build build/bench --target openbof_benchmarks -j $(JOBS) -- -l $(LOAD_LIMIT)
 	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
 
 GLIBC_MAX_VERSION ?= 2.41
@@ -213,8 +221,8 @@ hygiene: ## Run static layer-hygiene verification (fast, no build).
 format: ## Format C/C++, Markdown/TOML/JSON, Python, and Luau; CHECK=1 only verifies.
 	cmake -DCHECK=$(if $(filter 1 true yes,$(CHECK)),1,0) -P $(CURDIR)/cmake/Format.cmake
 
-lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
-	cmake -DBUILD_DIR=$(BUILD_DIR) -DJOBS=$(JOBS) -P $(CURDIR)/cmake/Lint.cmake
+lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy (CHANGED=1 for diff-only).
+	cmake -DBUILD_DIR=$(BUILD_DIR) -DJOBS=$(JOBS) -DCHANGED_ONLY=$(CHANGED) -DDIFF_BASE=$(DIFF_BASE) $(if $(TIDY_JOBS),-DTIDY_JOBS=$(TIDY_JOBS)) -P $(CURDIR)/cmake/Lint.cmake
 
 check-fast: hygiene ## Run fast static checks without a full build (hygiene, format, ruff, ast-grep, docs, luau).
 	$(MAKE) format CHECK=1

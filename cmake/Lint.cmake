@@ -1,7 +1,7 @@
 # Cross-platform static analysis driver (ruff, ast-grep, docs, Luau, clang-tidy).
 # Usage:
 #   cmake -DSELF_TEST=1 -P cmake/Lint.cmake
-#   cmake -DBUILD_DIR=build/linux-debug [-DJOBS=N] [-DROOT=<dir>] -P cmake/Lint.cmake
+#   cmake -DBUILD_DIR=build/linux-debug [-DJOBS=N] [-DTIDY_JOBS=N] [-DCHANGED_ONLY=1] [-DDIFF_BASE=origin/main] [-DROOT=<dir>] -P cmake/Lint.cmake
 
 if(NOT DEFINED ROOT)
 	get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -23,6 +23,28 @@ if(NOT DEFINED SELF_TEST)
 endif()
 if(NOT DEFINED FAST_SCAN)
 	set(FAST_SCAN 0)
+endif()
+if(NOT DEFINED CHANGED_ONLY)
+	set(CHANGED_ONLY 0)
+endif()
+if(NOT DEFINED DIFF_BASE OR "${DIFF_BASE}" STREQUAL "")
+	set(DIFF_BASE "origin/main")
+endif()
+if(NOT DEFINED TIDY_JOBS OR TIDY_JOBS LESS 1)
+	cmake_host_system_information(RESULT _lint_ram_mib QUERY TOTAL_PHYSICAL_MEMORY)
+	set(TIDY_JOBS "${JOBS}")
+	if(TIDY_JOBS GREATER 8)
+		set(TIDY_JOBS 8)
+	endif()
+	if(_lint_ram_mib GREATER 0)
+		math(EXPR _lint_ram_cap "${_lint_ram_mib} / 3072")
+		if(_lint_ram_cap LESS 1)
+			set(_lint_ram_cap 1)
+		endif()
+		if(_lint_ram_cap LESS TIDY_JOBS)
+			set(TIDY_JOBS "${_lint_ram_cap}")
+		endif()
+	endif()
 endif()
 
 function(_lint_resolve env_var fallback_names out_cmd)
@@ -204,6 +226,60 @@ _lint_escape_regex("${ROOT}" _root_re)
 set(_source_filter "^${_root_re}/(engine|hosts|sdk|games|benchmarks|tests)/")
 set(_test_filter "^${_root_re}/((engine|hosts|sdk|games)/(.+/)?tests/|tests/)")
 
+string(TOLOWER "${CHANGED_ONLY}" _changed_lower)
+set(_changed_mode OFF)
+set(_changed_prod_tus)
+set(_changed_test_tus)
+if(_changed_lower MATCHES "^(1|on|true|yes)$")
+	set(_changed_mode ON)
+	find_program(_git_bin NAMES git)
+	if(NOT _git_bin)
+		message(FATAL_ERROR "lint: CHANGED_ONLY requires git on PATH")
+	endif()
+	set(_raw_changed "")
+	foreach(_git_args IN ITEMS
+		"diff;--name-only;--diff-filter=ACMR;${DIFF_BASE}"
+		"diff;--name-only;--diff-filter=ACMR"
+		"ls-files;--others;--exclude-standard"
+	)
+		execute_process(
+			COMMAND "${_git_bin}" ${_git_args}
+			WORKING_DIRECTORY "${ROOT}"
+			OUTPUT_VARIABLE _part
+			ERROR_QUIET
+			RESULT_VARIABLE _grc
+		)
+		if(_grc EQUAL 0 AND NOT "${_part}" STREQUAL "")
+			string(APPEND _raw_changed "${_part}\n")
+		endif()
+	endforeach()
+	string(REPLACE "\r\n" "\n" _raw_changed "${_raw_changed}")
+	string(REPLACE "\n" ";" _changed_list "${_raw_changed}")
+	list(REMOVE_DUPLICATES _changed_list)
+	foreach(_rel IN LISTS _changed_list)
+		if(_rel MATCHES "^(engine|hosts|sdk|games|benchmarks|tests)/.+\\.(c|cc|cpp|cxx)$")
+			set(_abs "${ROOT}/${_rel}")
+			if(EXISTS "${_abs}")
+				if(_abs MATCHES "${_test_filter}")
+					list(APPEND _changed_test_tus "${_abs}")
+				else()
+					list(APPEND _changed_prod_tus "${_abs}")
+				endif()
+			endif()
+		endif()
+	endforeach()
+	list(LENGTH _changed_prod_tus _cp_n)
+	list(LENGTH _changed_test_tus _ct_n)
+	if(_cp_n EQUAL 0 AND _ct_n EQUAL 0)
+		message(STATUS "lint: CHANGED_ONLY=1 (base=${DIFF_BASE}): 0 changed C/C++ TUs; skipping clang-tidy")
+		if(NOT _failed EQUAL 0)
+			message(FATAL_ERROR "lint: one or more static checks failed")
+		endif()
+		return()
+	endif()
+	message(STATUS "lint: CHANGED_ONLY=1 (base=${DIFF_BASE}): ${_cp_n} prod, ${_ct_n} test TUs (TIDY_JOBS=${TIDY_JOBS})")
+endif()
+
 find_program(_run_ct_bin NAMES run-clang-tidy)
 if(_run_ct_bin)
 	# Production TUs run with strict magic-number enforcement; test TUs inherit tests/.clang-tidy.
@@ -211,20 +287,35 @@ if(_run_ct_bin)
 		if(_tier STREQUAL "prod")
 			set(_tier_cfg "${ROOT}/.clang-tidy")
 			set(_tier_re "^${_root_re}/(?!.*/tests/|tests/)(engine|hosts|sdk|games|benchmarks)/")
+			set(_tier_files ${_changed_prod_tus})
 		else()
 			set(_tier_cfg "${ROOT}/tests/.clang-tidy")
 			set(_tier_re "${_test_filter}")
+			set(_tier_files ${_changed_test_tus})
 		endif()
-		message(STATUS "lint: running run-clang-tidy (${_tier}) -j ${JOBS} with ${_ct_bin}")
+		if(_changed_mode)
+			list(LENGTH _tier_files _tf_n)
+			if(_tf_n EQUAL 0)
+				continue()
+			endif()
+			set(_tier_patterns)
+			foreach(_tf IN LISTS _tier_files)
+				_lint_escape_regex("${_tf}" _tf_re)
+				list(APPEND _tier_patterns "^${_tf_re}$")
+			endforeach()
+		else()
+			set(_tier_patterns "${_tier_re}")
+		endif()
+		message(STATUS "lint: running run-clang-tidy (${_tier}) -j ${TIDY_JOBS} with ${_ct_bin}")
 		execute_process(
 			COMMAND "${_run_ct_bin}"
 				-clang-tidy-binary "${_ct_bin}"
 				-p "${_db_dir}"
-				-j "${JOBS}"
+				-j "${TIDY_JOBS}"
 				-quiet
 				-hide-progress
 				"-config-file=${_tier_cfg}"
-				"${_tier_re}"
+				${_tier_patterns}
 			WORKING_DIRECTORY "${ROOT}"
 			RESULT_VARIABLE _rc
 		)
@@ -235,24 +326,33 @@ if(_run_ct_bin)
 	endforeach()
 else()
 	message(STATUS "lint: run-clang-tidy not found; falling back to direct clang-tidy invocation")
-	string(JSON _entry_count LENGTH "${_db_text}")
-	set(_tus)
-	if(_entry_count GREATER 0)
-		math(EXPR _last "${_entry_count} - 1")
-		foreach(_idx RANGE 0 ${_last})
-			string(JSON _file GET "${_db_text}" ${_idx} file)
-			file(TO_CMAKE_PATH "${_file}" _file_norm)
-			if(_file_norm MATCHES "${_source_filter}")
-				list(APPEND _tus "${_file_norm}")
-			endif()
-		endforeach()
+	if(_changed_mode)
+		set(_tus ${_changed_prod_tus} ${_changed_test_tus})
+	else()
+		string(JSON _entry_count LENGTH "${_db_text}")
+		set(_tus)
+		if(_entry_count GREATER 0)
+			math(EXPR _last "${_entry_count} - 1")
+			foreach(_idx RANGE 0 ${_last})
+				string(JSON _file GET "${_db_text}" ${_idx} file)
+				file(TO_CMAKE_PATH "${_file}" _file_norm)
+				if(_file_norm MATCHES "${_source_filter}")
+					list(APPEND _tus "${_file_norm}")
+				endif()
+			endforeach()
+		endif()
 	endif()
 	list(REMOVE_DUPLICATES _tus)
 	list(SORT _tus)
 	set(_tu_failed 0)
 	foreach(_tu IN LISTS _tus)
+		if(_tu MATCHES "${_test_filter}")
+			set(_tu_cfg "${ROOT}/tests/.clang-tidy")
+		else()
+			set(_tu_cfg "${ROOT}/.clang-tidy")
+		endif()
 		execute_process(
-			COMMAND ${_ct_cmd} "--config-file=${ROOT}/.clang-tidy" "-p=${_db_dir}" --quiet "${_tu}"
+			COMMAND ${_ct_cmd} "--config-file=${_tu_cfg}" "-p=${_db_dir}" --quiet "${_tu}"
 			WORKING_DIRECTORY "${ROOT}"
 			RESULT_VARIABLE _rc
 		)
