@@ -44,6 +44,7 @@ public:
     [[nodiscard]] std::vector<DiscFileEntry> ListFiles(StrView suffix_filter = {}) const;
     [[nodiscard]] Opt<DiscFileEntry> FindFile(StrView normalized_path) const;
     [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, Str> OpenFile(StrView path) const;
+    [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, Str> OpenStream(StrView path) const;
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFile(StrView normalized_path) const;
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFilePrefix(StrView normalized_path, usize max_bytes) const;
     [[nodiscard]] Opt<std::filesystem::path> HostPath(StrView normalized_path) const;

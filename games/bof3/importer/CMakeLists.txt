@@ -79,6 +79,7 @@ target_link_libraries(bof3_importer
 		engine::core
 		bof3::schema
 	PRIVATE
+		bof3::codecs
 		bof3::emi
 		engine::platform
 		engine::paths

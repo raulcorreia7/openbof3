@@ -1,7 +1,9 @@
+#include <bof3/codecs/adpcm.hpp>
 #include <bof3/media/spu_synth.hpp>
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 #if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
   #define BOF3_MEDIA_SSE2 1
@@ -17,15 +19,6 @@ namespace {
 
 constexpr i32 kI16Min = -32768;
 constexpr i32 kI16Max = 32767;
-constexpr usize kAdpcmDataBytes = 14u;
-constexpr u8 kNibbleMask = 0x0Fu;
-constexpr u32 kNibbleBits = 4u;
-constexpr u32 kAdpcmNibbleShift = 12u;
-constexpr i32 kMaxAdpcmShift = 12;
-constexpr i32 kReservedAdpcmShift = 9;
-constexpr i32 kMaxAdpcmFilter = 4;
-constexpr i32 kAdpcmPredictorShift = 6;
-
 constexpr usize kGaussEntries = 256u;
 constexpr usize kGaussRawSize = 512u;
 constexpr usize kGaussTaps = 4u;
@@ -34,9 +27,6 @@ constexpr usize kGaussHalfMask = 0xFFu;
 constexpr usize kGaussFullMask = 0x1FFu;
 constexpr usize kGaussHalfOffset = 0x100u;
 constexpr i32 kGaussFractionShift = 15;
-
-constexpr std::array<i32, 5> kAdpcmPos = {0, 60, 115, 98, 122};
-constexpr std::array<i32, 5> kAdpcmNeg = {0, 0, -52, -55, -60};
 
 alignas(64) constexpr std::array<i16, kReverbFirTapCount> kReverbFirTaps20 = {
     -2, 4, -20, 70, -206, 532, -1232, 2664, -5920, 20492, 20492, -5920, 2664, -1232, 532, -206, 70, -20, 4, -2,
@@ -98,37 +88,11 @@ alignas(64) constexpr auto kGauss = BuildGaussTable();
 } // namespace
 
 void DecodeAdpcmBlock(const u8 block[kAdpcmBlockBytes], i16& prev1, i16& prev2, i16 out[kAdpcmBlockSamples]) noexcept {
-    i32 shift = static_cast<i32>(block[0] & kNibbleMask);
-    if (shift > kMaxAdpcmShift) shift = kReservedAdpcmShift;
-    i32 filter = static_cast<i32>((block[0] >> kNibbleBits) & kNibbleMask);
-    if (filter > kMaxAdpcmFilter) filter = 0;
-
-    const i32 f0 = kAdpcmPos[static_cast<usize>(filter)];
-    const i32 f1 = kAdpcmNeg[static_cast<usize>(filter)];
-    i32 p1 = prev1;
-    i32 p2 = prev2;
-
-    for (usize i = 0u; i < kAdpcmDataBytes; ++i) {
-        const u8 packed = block[2u + i];
-        const auto lo = static_cast<u16>(packed & kNibbleMask);
-        const i32 scaled0 = static_cast<i32>(static_cast<i16>(lo << kAdpcmNibbleShift)) >> shift;
-        const i32 pred0 = ((p1 * f0) >> kAdpcmPredictorShift) + ((p2 * f1) >> kAdpcmPredictorShift);
-        const i16 s0 = Clamp16(scaled0 + pred0);
-        out[i * 2u] = s0;
-        p2 = p1;
-        p1 = s0;
-
-        const auto hi = static_cast<u16>(packed >> kNibbleBits);
-        const i32 scaled1 = static_cast<i32>(static_cast<i16>(hi << kAdpcmNibbleShift)) >> shift;
-        const i32 pred1 = ((p1 * f0) >> kAdpcmPredictorShift) + ((p2 * f1) >> kAdpcmPredictorShift);
-        const i16 s1 = Clamp16(scaled1 + pred1);
-        out[i * 2u + 1u] = s1;
-        p2 = p1;
-        p1 = s1;
-    }
-
-    prev1 = static_cast<i16>(p1);
-    prev2 = static_cast<i16>(p2);
+    codecs::adpcm::PredictorState state{prev1, prev2};
+    codecs::adpcm::DecodeBlock(std::as_bytes(std::span<const u8, kAdpcmBlockBytes>{block, kAdpcmBlockBytes}), state,
+                               std::span<i16, kAdpcmBlockSamples>{out, kAdpcmBlockSamples});
+    prev1 = state.prev1;
+    prev2 = state.prev2;
 }
 
 i16 GaussInterpolate(u32 frac_index, i16 s0, i16 s1, i16 s2, i16 s3) noexcept {

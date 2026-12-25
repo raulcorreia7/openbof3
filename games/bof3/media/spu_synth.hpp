@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/codecs/xa.hpp>
 #include <bof3/media/reverb_presets.hpp>
 #include <engine/core/audio_synth.h>
 #include <engine/core/memory/spsc_ring.hpp>
@@ -221,8 +222,7 @@ private:
         std::array<i16, kXaPcmRingFrames * 2u> pcm_ring{};
         usize pcm_read = 0u;
         usize pcm_count = 0u;
-        std::array<i32, 2> hist1{};
-        std::array<i32, 2> hist2{};
+        codecs::xa::PredictorState predictor{};
         f64 resample_pos = 0.0;
         f64 resample_step = 1.0;
         i16 prev_l = 0;
@@ -248,8 +248,6 @@ private:
     void TriggerSeqNoteOn(u8 ch, u8 note, u8 velocity) noexcept;
     void PumpXaSectorsRt() noexcept;
     void DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept;
-    void DecodeXaUnit4BitRt(const u8* grp, usize unit, bool stereo, std::array<i16, kAdpcmBlockSamples>& out) noexcept;
-    void PushXaFramesRt(const std::array<std::array<i16, kAdpcmBlockSamples>, 2>& decoded, bool stereo) noexcept;
     void PullXaSampleRt(i32& out_l, i32& out_r) noexcept;
     void ProcessReverbStudioHd(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames) noexcept;
     void ResetStudioHd() noexcept;

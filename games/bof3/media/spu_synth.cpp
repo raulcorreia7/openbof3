@@ -37,25 +37,6 @@ constexpr u32 kEonMask24 = 0x00FFFFFFu;
 constexpr f32 kInvInt16F = 1.0f / 32768.0f;
 constexpr usize kRenderChunkFrames = 256u;
 
-// XA ADPCM constants.
-constexpr usize kXaSubheaderBytes = 8u;
-constexpr usize kXaSoundGroups = 18u;
-constexpr usize kXaGroupBytes = 128u;
-constexpr usize kXaUnitsPerGroup4Bit = 8u;
-constexpr usize kXaSamplesPerUnit = 28u;
-constexpr u8 kXaAudioFlag = 0x04u;
-constexpr u8 kXaCodingStereoBit = 0x01u;
-constexpr u8 kXaCodingHalfRateBit = 0x04u;
-constexpr u8 kXaCoding8BitBit = 0x10u;
-constexpr f64 kXaRateFullHz = 37800.0;
-constexpr f64 kXaRateHalfHz = 18900.0;
-constexpr std::array<i32, 4> kXaPos = {0, 60, 115, 98};
-constexpr std::array<i32, 4> kXaNeg = {0, 0, -52, -55};
-constexpr i32 kXaRoundBias = 32;
-constexpr i32 kXaShiftBits = 6;
-constexpr i32 kXaMaxShift = 12;
-constexpr i32 kXaReservedShift = 9;
-
 // SEP MIDI sequencer constants.
 constexpr u8 kMidiNoteOff = 0x80u;
 constexpr u8 kMidiNoteOn = 0x90u;
@@ -93,13 +74,6 @@ constexpr u16 kAdsrRelRateMask = 0x1Fu;
 constexpr u16 kAdsrRate7Mask = 0x7Fu;
 constexpr u16 kAdsrNibbleMask = 0x0Fu;
 constexpr i32 kAdsrRateScale4 = 4;
-constexpr u8 kXaNibbleMask = 0x0Fu;
-constexpr u8 kXaFilterMask = 0x03u;
-constexpr u32 kXaNibbleShift = 4u;
-constexpr u32 kXaSampleScaleShift = 12u;
-constexpr usize kXaHeaderOffset = 4u;
-constexpr usize kXaDataOffset = 16u;
-constexpr usize kXaRowStride = 4u;
 
 [[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
     return static_cast<i16>(std::clamp(value, kI16Min, kI16Max));
@@ -532,10 +506,9 @@ void SPUSynth::ClearXaStream() noexcept {
     }
     m_xa.pcm_read = 0u;
     m_xa.pcm_count = 0u;
-    m_xa.hist1.fill(0);
-    m_xa.hist2.fill(0);
+    m_xa.predictor = {};
     m_xa.resample_pos = 0.0;
-    m_xa.resample_step = kXaRateFullHz / static_cast<f64>(kSpuSampleRateHz);
+    m_xa.resample_step = static_cast<f64>(codecs::xa::kFullSampleRateHz) / static_cast<f64>(kSpuSampleRateHz);
     m_xa.seeded = false;
 }
 
@@ -548,78 +521,37 @@ usize SPUSynth::QueuedXaSectors() const noexcept {
     return m_xa.sector_ring.size();
 }
 
-void SPUSynth::DecodeXaUnit4BitRt(const u8* grp, usize unit, bool stereo,
-                                  std::array<i16, kAdpcmBlockSamples>& out) noexcept {
-    const u8 hdr = grp[kXaHeaderOffset + unit];
-    i32 shift = static_cast<i32>(hdr & kXaNibbleMask);
-    if (shift > kXaMaxShift) shift = kXaReservedShift;
-    const auto filter = static_cast<usize>((hdr >> kXaNibbleShift) & kXaFilterMask);
-    const i32 f0 = kXaPos[filter];
-    const i32 f1 = kXaNeg[filter];
-    const usize ch = stereo ? (unit & 1u) : 0u;
-    i32 p1 = m_xa.hist1[ch];
-    i32 p2 = m_xa.hist2[ch];
-    const usize byte_col = unit >> 1u;
-    const bool high_nibble = (unit & 1u) != 0u;
+void SPUSynth::DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept {
+    const ByteSpan raw = std::as_bytes(std::span<const u8, kXaSectorBytes>{pkt.bytes});
+    const auto header = codecs::xa::ParseHeader(raw);
+    if (!header || !header->IsAudio() || header->Is8Bit()) return;
 
-    for (usize s = 0u; s < kXaSamplesPerUnit; ++s) {
-        const u8 packed = grp[kXaDataOffset + s * kXaRowStride + byte_col];
-        const u16 nib =
-            high_nibble ? static_cast<u16>(packed >> kXaNibbleShift) : static_cast<u16>(packed & kXaNibbleMask);
-        const i32 scaled = static_cast<i32>(static_cast<i16>(nib << kXaSampleScaleShift)) >> shift;
-        const i32 pred = (p1 * f0 + p2 * f1 + kXaRoundBias) >> kXaShiftBits;
-        const i16 val = Clamp16(scaled + pred);
-        out[s] = val;
-        p2 = p1;
-        p1 = val;
-    }
-    m_xa.hist1[ch] = p1;
-    m_xa.hist2[ch] = p2;
-}
+    m_xa.resample_step = static_cast<f64>(header->SampleRateHz()) / static_cast<f64>(kSpuSampleRateHz);
 
-void SPUSynth::PushXaFramesRt(const std::array<std::array<i16, kAdpcmBlockSamples>, 2>& decoded, bool stereo) noexcept {
-    if (stereo) {
-        for (usize s = 0u; s < kXaSamplesPerUnit && m_xa.pcm_count < kXaPcmRingFrames; ++s) {
+    std::array<i16, codecs::xa::kMaxSectorSamples> decoded{};
+    const auto count = codecs::xa::DecodeSector(raw, m_xa.predictor, decoded);
+    if (!count) return;
+
+    if (header->IsStereo()) {
+        const usize frames = *count / 2u;
+        for (usize f = 0u; f < frames && m_xa.pcm_count < kXaPcmRingFrames; ++f) {
             const usize w = (m_xa.pcm_read + m_xa.pcm_count) & (kXaPcmRingFrames - 1u);
-            m_xa.pcm_ring[w * 2u] = decoded[0][s];
-            m_xa.pcm_ring[w * 2u + 1u] = decoded[1][s];
+            m_xa.pcm_ring[w * 2u] = decoded[f * 2u];
+            m_xa.pcm_ring[w * 2u + 1u] = decoded[f * 2u + 1u];
             ++m_xa.pcm_count;
         }
         return;
     }
-    for (usize u = 0u; u < 2u; ++u) {
-        for (usize s = 0u; s < kXaSamplesPerUnit && m_xa.pcm_count < kXaPcmRingFrames; ++s) {
-            const usize w = (m_xa.pcm_read + m_xa.pcm_count) & (kXaPcmRingFrames - 1u);
-            m_xa.pcm_ring[w * 2u] = decoded[u][s];
-            m_xa.pcm_ring[w * 2u + 1u] = decoded[u][s];
-            ++m_xa.pcm_count;
-        }
-    }
-}
-
-void SPUSynth::DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept {
-    const u8 submode = pkt.bytes[2];
-    const u8 coding = pkt.bytes[kMetaTempoBytes];
-    if ((submode & kXaAudioFlag) == 0u || (coding & kXaCoding8BitBit) != 0u) return;
-
-    const bool stereo = (coding & kXaCodingStereoBit) != 0u;
-    const bool half_rate = (coding & kXaCodingHalfRateBit) != 0u;
-    m_xa.resample_step = (half_rate ? kXaRateHalfHz : kXaRateFullHz) / static_cast<f64>(kSpuSampleRateHz);
-
-    const u8* payload = pkt.bytes.data() + kXaSubheaderBytes;
-    for (usize g = 0u; g < kXaSoundGroups; ++g) {
-        const u8* grp = payload + g * kXaGroupBytes;
-        for (usize pair = 0u; pair < kXaUnitsPerGroup4Bit; pair += 2u) {
-            std::array<std::array<i16, kXaSamplesPerUnit>, 2> decoded{};
-            DecodeXaUnit4BitRt(grp, pair, stereo, decoded[0]);
-            DecodeXaUnit4BitRt(grp, pair + 1u, stereo, decoded[1]);
-            PushXaFramesRt(decoded, stereo);
-        }
+    for (usize s = 0u; s < *count && m_xa.pcm_count < kXaPcmRingFrames; ++s) {
+        const usize w = (m_xa.pcm_read + m_xa.pcm_count) & (kXaPcmRingFrames - 1u);
+        m_xa.pcm_ring[w * 2u] = decoded[s];
+        m_xa.pcm_ring[w * 2u + 1u] = decoded[s];
+        ++m_xa.pcm_count;
     }
 }
 
 void SPUSynth::PumpXaSectorsRt() noexcept {
-    constexpr usize kMinFreeForSector = kXaSoundGroups * kXaSamplesPerUnit * 8u;
+    constexpr usize kMinFreeForSector = codecs::xa::kMaxSectorSamples;
     XaSectorPacket pkt{};
     while (kXaPcmRingFrames - m_xa.pcm_count >= kMinFreeForSector && m_xa.sector_ring.Pop(pkt)) {
         DecodeXaSectorRt(pkt);
