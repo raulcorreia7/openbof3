@@ -129,13 +129,17 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         if (m_current_area != nullptr && !m_current_area->units.empty()) {
             foes.push_back(m_current_area->units.front());
         } else {
+            constexpr i32 kFallbackEnemyHp = 85;
+            constexpr i32 kFallbackEnemyPwr = 14;
+            constexpr i32 kFallbackEnemyDef = 6;
+            constexpr i32 kFallbackEnemyAgl = 11;
             Enemy e{};
             e.id = 1u;
             e.name = "Gary";
-            e.hp = 85;
-            e.pwr = 14;
-            e.def = 6;
-            e.agl = 11;
+            e.hp = kFallbackEnemyHp;
+            e.pwr = kFallbackEnemyPwr;
+            e.def = kFallbackEnemyDef;
+            e.agl = kFallbackEnemyAgl;
             foes.push_back(std::move(e));
         }
         EnterBattle(enc, foes, enc == 1u);

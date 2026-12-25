@@ -56,8 +56,16 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
         const f32 s = std::sin(yaw);
         const f32 rx = static_cast<f32>(dx) * c + static_cast<f32>(dy) * s;
         const f32 rz = -static_cast<f32>(dx) * s + static_cast<f32>(dy) * c;
-        fi.move_x = rx > kAxisThreshold ? 1 : (rx < -kAxisThreshold ? -1 : 0);
-        fi.move_y = rz > kAxisThreshold ? 1 : (rz < -kAxisThreshold ? -1 : 0);
+        if (rx > kAxisThreshold) {
+            fi.move_x = 1;
+        } else if (rx < -kAxisThreshold) {
+            fi.move_x = -1;
+        }
+        if (rz > kAxisThreshold) {
+            fi.move_y = 1;
+        } else if (rz < -kAxisThreshold) {
+            fi.move_y = -1;
+        }
         if (precision.IsModernContinuous()) {
             fi.analog_x = rx;
             fi.analog_y = rz;
@@ -335,8 +343,10 @@ bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
                               u16 return_from_area) {
     WorldMapScene wm{};
     wm.world_area_id = world_area_id;
-    const WorldMapContent* resolved_content =
-        content != nullptr ? content : (m_content ? &m_content->world_map : nullptr);
+    const WorldMapContent* resolved_content = content;
+    if (resolved_content == nullptr && m_content != nullptr) {
+        resolved_content = &m_content->world_map;
+    }
     const FieldMap* resolved_map = field_map;
     if (resolved_map == nullptr && m_content != nullptr) {
         resolved_map = m_area_cache.GetOrLoad(*m_content, world_area_id);
@@ -352,8 +362,10 @@ bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
 bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
     FishingScene fishing{};
     fishing.spot_index = spot_index;
-    const bof3::core::CatalogView* resolved =
-        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
     if (resolved != nullptr) {
         fishing.controller.HydrateFromCatalog(*resolved);
     }
@@ -368,8 +380,10 @@ bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* cata
 void ShellHost::EnterFairyVillage(minigames::CommuZone zone, const bof3::core::CatalogView* catalog) {
     FairyVillageScene village{};
     village.zone = zone;
-    const bof3::core::CatalogView* resolved =
-        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
     if (resolved != nullptr) {
         village.controller.HydrateFromCatalog(*resolved);
     }
@@ -391,8 +405,9 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     if ((pressed & openbof::kInputConfirm) != 0u && !area.messages.empty()) {
         const Vec3 lp = field.controller.Leader().position;
+        constexpr f32 kMaxInteractDistSq = 1e9f;
         usize best_msg = 0u;
-        f32 best_dist_sq = 1e9f;
+        f32 best_dist_sq = kMaxInteractDistSq;
         for (const auto& p : area.placements) {
             if (!p.message_index.has_value() || *p.message_index >= area.messages.size()) continue;
             const f32 dx = p.position.x - lp.x;

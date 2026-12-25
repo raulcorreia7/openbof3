@@ -39,6 +39,18 @@ constexpr f32 kModelAmbient = 0.55f;
 constexpr f32 kModelDiffuse = 0.45f;
 constexpr openbof::ColorRGBA kBattleClearColor{0.04f, 0.05f, 0.10f, 1.0f};
 constexpr openbof::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr u8 kAbrQuarterAdditive = 3u;
+constexpr u32 kQuadIndexLast = 3u;
+constexpr f32 kPartySpriteHeight = 1.5f;
+constexpr f32 kPlacementSpriteHeight = 1.4f;
+constexpr f32 kBattleCamCenter = 12.0f;
+constexpr f32 kBattleEnemyOrigin = 10.0f;
+constexpr f32 kBattleEnemySpriteSize = 1.6f;
+constexpr f32 kBattleRingCenterX = 64.0f;
+constexpr f32 kBattleRingCenterY = 182.0f;
+constexpr usize kBattleMaxPartyCards = 3u;
+constexpr u32 kPortraitActorMod = 7u;
+constexpr i32 kDefaultCameraYawDeg = 45;
 
 constexpr std::array<f32, 8> kFacingAnglesRad{{
     3.0f * kFacingOctantRad,
@@ -63,7 +75,7 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
         return openbof::kBlendAdditive;
     case 2u:
         return openbof::kBlendSubtractive;
-    case 3u:
+    case kAbrQuarterAdditive:
         return openbof::kBlendQuarterAdditive;
     default:
         return openbof::kBlendAlpha;
@@ -140,7 +152,7 @@ void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indic
     indices.push_back(base + 2u);
     indices.push_back(base + 0u);
     indices.push_back(base + 2u);
-    indices.push_back(base + 3u);
+    indices.push_back(base + kQuadIndexLast);
 }
 
 ShellMeshBatch& AcquireBatch(std::vector<ShellMeshBatch>& batches, u64 texture_id, u32 layer, u8 blend,
@@ -312,7 +324,7 @@ void BuildFieldSprites(const GameContent* content, const FieldMap& area, u32 are
                               : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights,
                                                                     {pos.x, pos.z}));
             scratch.sprites.push_back(openbof::SpriteDraw{{pos.x, y, pos.z},
-                                                          {1.0f, 1.5f},
+                                                          {1.0f, kPartySpriteHeight},
                                                           {0.5f, 0.0f},
                                                           {0.0f, 0.0f},
                                                           {1.0f, 1.0f},
@@ -333,7 +345,7 @@ void BuildFieldSprites(const GameContent* content, const FieldMap& area, u32 are
         const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, p.position);
         const u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
         scratch.sprites.push_back(openbof::SpriteDraw{{p.position.x, y, p.position.y},
-                                                      {1.0f, 1.4f},
+                                                      {1.0f, kPlacementSpriteHeight},
                                                       {0.5f, 0.0f},
                                                       {0.0f, 0.0f},
                                                       {1.0f, 1.0f},
@@ -453,7 +465,7 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
 void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const {
     if (m_current_area != nullptr) {
         field::FieldCamera battle_cam{};
-        battle_cam.Reset(Vec3{12.0f, 0.0f, 12.0f});
+        battle_cam.Reset(Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter});
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
     }
     if (openbof::SupportsRender(services) && m_content != nullptr) {
@@ -462,21 +474,22 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
             if (sprite_id < m_content->enemies.size()) {
                 const u64 tid = kEnemyTexBaseId + sprite_id;
                 UploadImageCached(services, m_render.uploaded_stamps, tid, m_content->enemies[sprite_id]);
-                m_render.sprites.push_back(openbof::SpriteDraw{{10.0f + static_cast<f32>(i) * 2.0f, 0.0f, 10.0f},
-                                                               {1.6f, 1.6f},
-                                                               {0.5f, 0.0f},
-                                                               {0.0f, 0.0f},
-                                                               {1.0f, 1.0f},
-                                                               kWhiteColor,
-                                                               tid,
-                                                               0u,
-                                                               kSpriteLayer,
-                                                               openbof::kBlendAlpha,
-                                                               true,
-                                                               false,
-                                                               true,
-                                                               false,
-                                                               false});
+                m_render.sprites.push_back(
+                    openbof::SpriteDraw{{kBattleEnemyOrigin + static_cast<f32>(i) * 2.0f, 0.0f, kBattleEnemyOrigin},
+                                        {kBattleEnemySpriteSize, kBattleEnemySpriteSize},
+                                        {0.5f, 0.0f},
+                                        {0.0f, 0.0f},
+                                        {1.0f, 1.0f},
+                                        kWhiteColor,
+                                        tid,
+                                        0u,
+                                        kSpriteLayer,
+                                        openbof::kBlendAlpha,
+                                        true,
+                                        false,
+                                        true,
+                                        false,
+                                        false});
             }
         }
     }
@@ -484,9 +497,10 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     m_render.ui_batch.Clear();
     const ui::WindowSkin skin = ActiveWindowSkin();
     const u32 tick = static_cast<u32>(m_tick_count);
-    battle.ring.Render(m_ui_presenter, m_render.ui_batch, 64.0f, 182.0f, skin, tick, m_viewport_w, m_viewport_h);
+    battle.ring.Render(m_ui_presenter, m_render.ui_batch, kBattleRingCenterX, kBattleRingCenterY, skin, tick,
+                       m_viewport_w, m_viewport_h);
 
-    std::array<battle::BattlePartyCardView, 3u> cards{};
+    std::array<battle::BattlePartyCardView, kBattleMaxPartyCards> cards{};
     usize card_count = 0u;
     const auto& reg = m_world.Registry();
     for (const entt::entity e : m_roster.active_members) {
@@ -494,7 +508,7 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
         auto& c = cards[card_count++];
         if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
             c.name = id->name.data();
-            c.actor = static_cast<ui::PortraitActor>(id->character_id % 7u);
+            c.actor = static_cast<ui::PortraitActor>(id->character_id % kPortraitActorMod);
         } else {
             c.name = "Ryu";
         }
@@ -621,7 +635,7 @@ void ShellHost::RenderShopScene(const openbof::HostServiceTable* services, const
 void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
     if (!openbof::SupportsFrameHUD(services)) return;
     u32 title_state = 0u;
-    i32 yaw_int = 45;
+    i32 yaw_int = kDefaultCameraYawDeg;
     Vec3 pos{0.0f};
     const char* location = "";
 
@@ -644,7 +658,7 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
     usize model_count = m_render.last_model_count;
     if (std::holds_alternative<FieldScene>(m_scene) && m_current_area != nullptr) {
         geometry_count = std::max<usize>(geometry_count, m_current_area->geometry.size());
-        model_count = std::max<usize>(model_count, std::max<usize>(1u, m_current_area->models.size()));
+        model_count = std::max<usize>({model_count, usize{1u}, m_current_area->models.size()});
     }
 
     const openbof::HudCounter counters[] = {

@@ -523,9 +523,13 @@ void TryResolveCounter(const CombatResolver& resolver, entt::registry& reg, entt
     if (!rng.RollPercent(chance, target_is_ally)) return;
     bool ccrit = false;
     const auto* atk_st = reg.try_get<StatusAilments>(actor);
-    const i64 cdmg =
-        resolver.RollPhysicalDamage(def, atk, party_def, static_cast<u16>(atk_st != nullptr ? atk_st->mask : 0u), false,
-                                    false, formation, !target_is_ally, def_flags, atk_flags, opts, rng, ccrit);
+    const systems::ResolvedAttributes& counter_attacker = def;
+    const systems::ResolvedAttributes& counter_defender = atk;
+    const CombatFlags& counter_attacker_flags = def_flags;
+    const CombatFlags& counter_defender_flags = atk_flags;
+    const i64 cdmg = resolver.RollPhysicalDamage(
+        counter_attacker, counter_defender, party_def, static_cast<u16>(atk_st != nullptr ? atk_st->mask : 0u), false,
+        false, formation, !target_is_ally, counter_attacker_flags, counter_defender_flags, opts, rng, ccrit);
     bool afainted = false;
     CombatResolver::ApplyDamageAndEvents(reg, target, actor, cdmg, ccrit, false, bus, afainted);
     out.countered = true;
