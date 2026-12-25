@@ -1,9 +1,11 @@
+#include <engine/client/audio.hpp>
 #include <engine/client/error_assets.hpp>
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/hd2d_post.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/pixel_aa.hpp>
 #include <engine/client/sprite_shadow.hpp>
+#include <engine/client/ui_backend.hpp>
 #include <engine/client/ui_document.hpp>
 #include <engine/client/ui_markdown.hpp>
 #include <engine/client/ui_texture_bank.hpp>
@@ -217,6 +219,81 @@ TEST_CASE("zero_frame_alloc_test: error_assets and hd2d client modules incur zer
     CHECK(pass_total == 120u * 6u);
     CHECK(errors.SuppressedCount() == 119u);
     REQUIRE_MESSAGE(steady_allocs == 0u, "steady-state ErrorAssets/HD-2D helper loop allocated on heap!");
+}
+
+TEST_CASE("zero_frame_alloc_test: FDN StudioHd reverb and RmlUi DataModelHandle theme hot-swap incur zero allocs") {
+    // 1. 8x8 Hadamard FDN StudioHd reverb: zero RT-thread allocations across 120 blocks + live mode toggling.
+    AudioClip impulse{};
+    impulse.sample_rate = 48000u;
+    impulse.channels = 1u;
+    impulse.pcm_interleaved.assign(128u, 0.8f);
+
+    SoundWorld sound{48000u, 2u, 32u, 512u};
+    CHECK(sound.GetReverbMode() == ReverbMode::Bypass);
+    sound.SetReverbMode(ReverbMode::StudioHd);
+    CHECK(sound.GetReverbMode() == ReverbMode::StudioHd);
+    REQUIRE(sound.PlayClip(&impulse, Vec3{0.0f}, 1.0f, false));
+    std::vector<f32> audio_buf(256u * 2u, 0.0f);
+    // Warm up one block.
+    sound.RenderAudioFrames(audio_buf.data(), 256u, 2u);
+
+    fixtures::AllocationCounter audio_counter;
+    f32 fdn_energy = 0.0f;
+    for (u32 b = 0u; b < 120u; ++b) {
+        if (b == 80u) sound.SetReverbMode(ReverbMode::Bypass);
+        sound.RenderAudioFrames(audio_buf.data(), 256u, 2u);
+        for (const f32 s : audio_buf) fdn_energy += std::abs(s);
+    }
+    const u64 audio_allocs = audio_counter.Finish();
+    CHECK(fdn_energy > 1.0f);
+    REQUIRE_MESSAGE(audio_allocs == 0u, "FDN StudioHd reverb performed heap allocations!");
+
+    // 2. RmlUi 6 DataModelHandle live theme-pack hot-swap: zero heap churn across 120 frames.
+    RmlUiBackend rml;
+    REQUIRE(rml.ThemeModelHandle().Valid());
+    constexpr StrView kThemeRml =
+        "<rml><body><panel style=\"width:320px;height:80px;background-color:#203040\">HUD</panel></body></rml>";
+    REQUIRE(rml.MountDocument("theme.hud"_id, kThemeRml));
+    (void)rml.PushNotification(
+        NotificationRequest{.severity = NotificationSeverity::Info, .title = "Theme", .ttl_sec = 60.0f});
+
+    FrameArena ui_arena{usize{1} * 1024u * 1024u, usize{64} * 1024u};
+    // Warm up both FrameArena pages and initial document tree build.
+    for (int w = 0; w < 2; ++w) {
+        ui_arena.swap(false);
+        ArenaUIDrawList draw_list(ui_arena.Current(), 64u);
+        (void)rml.Render(UIRenderTarget{1280.0f, 720.0f, 1.0f, &draw_list});
+    }
+
+    const UIThemeSpec theme_a{
+        .id = "dawn"_id,
+        .surface_rgba = Vec4{0.10f, 0.12f, 0.18f, 0.92f},
+        .accent_rgba = Vec4{0.92f, 0.62f, 0.20f, 1.0f},
+        .text_rgba = Vec4{0.98f, 0.97f, 0.94f, 1.0f},
+        .scale = 1.0f,
+    };
+    const UIThemeSpec theme_b{
+        .id = "dusk"_id,
+        .surface_rgba = Vec4{0.06f, 0.08f, 0.14f, 0.95f},
+        .accent_rgba = Vec4{0.30f, 0.75f, 0.95f, 1.0f},
+        .text_rgba = Vec4{0.92f, 0.96f, 1.0f, 1.0f},
+        .scale = 1.25f,
+    };
+
+    const u64 dirty_before = rml.ThemeDirtyCount();
+    fixtures::AllocationCounter ui_counter;
+    usize quads_total = 0u;
+    for (u32 f = 0u; f < 120u; ++f) {
+        ui_arena.swap(false);
+        ArenaUIDrawList draw_list(ui_arena.Current(), 64u);
+        REQUIRE(rml.HotSwapThemePack((f & 1u) == 0u ? theme_a : theme_b));
+        quads_total += rml.Render(UIRenderTarget{1280.0f, 720.0f, 1.0f, &draw_list});
+    }
+    const u64 ui_allocs = ui_counter.Finish();
+    CHECK(quads_total > 0u);
+    CHECK(rml.ThemeDirtyCount() == dirty_before + 120u);
+    CHECK(rml.ThemeBindings().theme_id == "dusk"_id);
+    REQUIRE_MESSAGE(ui_allocs == 0u, "RmlUi DataModelHandle live theme hot-swap allocated on heap!");
 }
 
 } // namespace

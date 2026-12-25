@@ -25,6 +25,45 @@ constexpr usize kReverbDelayR = 677u;
 // while removing the denormal compare from the inner recurrence critical path.
 constexpr usize kReverbDenormSubChunk = 32u;
 
+// 8x8 Hadamard FDN StudioHd reverb constants (8 mutually prime tap lengths at 48 kHz).
+constexpr usize kFdnLines = 8u;
+constexpr std::array<usize, kFdnLines> kFdnDelays{557u, 677u, 811u, 967u, 1129u, 1307u, 1499u, 1721u};
+constexpr f32 kFdnWetMax = 0.32f;
+constexpr f32 kFdnFeedback = 0.78f;
+constexpr f32 kFdnDamp = 0.28f;
+constexpr f32 kFdnOneMinusDamp = 1.0f - kFdnDamp;
+constexpr f32 kFdnHadamardScale = 0.35355339059f; // 1 / sqrt(8)
+constexpr f32 kFdnOutputScale = 0.25f;
+constexpr f32 kFdnInputScale = 0.25f;
+
+// Normalized orthogonal 8x8 Fast Walsh-Hadamard Transform: y = (1/sqrt(8)) * H_8 * x.
+void Hadamard8InPlace(std::array<f32, kFdnLines>& v) noexcept {
+    constexpr usize kHalfLines = kFdnLines / 2u;
+    // Stage 1: stride 1
+    for (usize i = 0u; i < kFdnLines; i += 2u) {
+        const f32 a = v[i];
+        const f32 b = v[i + 1u];
+        v[i] = a + b;
+        v[i + 1u] = a - b;
+    }
+    // Stage 2: stride 2
+    for (usize i = 0u; i < kFdnLines; i += kHalfLines) {
+        for (usize j = 0u; j < 2u; ++j) {
+            const f32 a = v[i + j];
+            const f32 b = v[i + j + 2u];
+            v[i + j] = a + b;
+            v[i + j + 2u] = a - b;
+        }
+    }
+    // Stage 3: stride 4
+    for (usize j = 0u; j < kHalfLines; ++j) {
+        const f32 a = v[j];
+        const f32 b = v[j + kHalfLines];
+        v[j] = (a + b) * kFdnHadamardScale;
+        v[j + kHalfLines] = (a - b) * kFdnHadamardScale;
+    }
+}
+
 f32 StepWetRt(f32 wet, f32 wet_target, f32 wet_step) noexcept {
     if (wet < wet_target) return std::min(wet_target, wet + wet_step);
     if (wet > wet_target) return std::max(wet_target, wet - wet_step);
@@ -113,7 +152,92 @@ void MixReverbGenericChunkRt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRIC
 
 } // namespace
 
+void SoundWorld::ApplyFdnReverbRt(f32* out_interleaved, u32 frames, u32 channels, bool active_request) noexcept {
+    if (!m_fdn_reverb) return;
+    FdnReverbState& st = *m_fdn_reverb;
+    if (!active_request && !st.active) return;
+    if (active_request) st.active = true;
+
+    constexpr usize kMask = FdnReverbState::kDelayFrames - 1u;
+    static_assert((FdnReverbState::kDelayFrames & kMask) == 0u);
+
+    const f32 ramp_frames = std::max(1.0f, static_cast<f32>(m_sample_rate) * 0.01f);
+    const f32 wet_step = kFdnWetMax / ramp_frames;
+    const f32 wet_target = active_request ? kFdnWetMax : 0.0f;
+    const f32 dry_feed = active_request ? kFdnInputScale : 0.0f;
+
+    usize cursor = st.cursor;
+    f32 wet = st.wet;
+    std::array<f32, kFdnLines> tap{};
+
+    for (u32 f = 0u; f < frames; ++f) {
+        wet = StepWetRt(wet, wet_target, wet_step);
+        const usize off = static_cast<usize>(f) * channels;
+        const f32 in_l = out_interleaved[off];
+        const f32 in_r = channels >= 2u ? out_interleaved[off + 1u] : in_l;
+
+        f32 wet_l = 0.0f;
+        f32 wet_r = 0.0f;
+        for (usize k = 0u; k < kFdnLines; ++k) {
+            const usize ridx = (cursor + FdnReverbState::kDelayFrames - kFdnDelays[k]) & kMask;
+            const f32 d = st.lines[k][ridx];
+            st.lp[k] = d * kFdnOneMinusDamp + st.lp[k] * kFdnDamp;
+            tap[k] = st.lp[k];
+            if ((k & 1u) == 0u) {
+                wet_l += d;
+            } else {
+                wet_r += d;
+            }
+        }
+
+        Hadamard8InPlace(tap);
+
+        const f32 inj_l = in_l * dry_feed;
+        const f32 inj_r = in_r * dry_feed;
+        for (usize k = 0u; k < kFdnLines; ++k) {
+            const f32 sign = (k & 2u) == 0u ? 1.0f : -1.0f;
+            const f32 inj = ((k & 1u) == 0u ? inj_l : inj_r) * sign;
+            st.lines[k][cursor] = inj + tap[k] * kFdnFeedback;
+        }
+
+        if ((f & (kReverbDenormSubChunk - 1u)) == (kReverbDenormSubChunk - 1u)) {
+            for (usize k = 0u; k < kFdnLines; ++k) {
+                st.lp[k] = FlushReverbDenormRt(st.lp[k]);
+            }
+        }
+
+        if (channels == 2u) {
+            out_interleaved[off] = in_l + wet_l * kFdnOutputScale * wet;
+            out_interleaved[off + 1u] = in_r + wet_r * kFdnOutputScale * wet;
+        } else {
+            const f32 wet_mono = 0.5f * (wet_l + wet_r) * kFdnOutputScale * wet;
+            for (u32 c = 0u; c < channels; ++c) out_interleaved[off + c] += wet_mono;
+        }
+
+        cursor = (cursor + 1u) & kMask;
+    }
+
+    st.cursor = cursor;
+    st.wet = wet;
+
+    if (!active_request && wet <= 0.0f) {
+        for (auto& line : st.lines) line.fill(0.0f);
+        st.lp.fill(0.0f);
+        st.cursor = 0u;
+        st.wet = 0.0f;
+        st.active = false;
+    }
+}
+
 void SoundWorld::ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+    // Opt-in 8x8 Hadamard FDN StudioHd reverb; default Bypass keeps hardware-parity comb path untouched.
+    const ReverbMode mode = m_reverb_mode.load(std::memory_order_acquire);
+    const bool want_fdn = (mode == ReverbMode::StudioHd);
+    if (want_fdn || (m_fdn_reverb && m_fdn_reverb->active)) {
+        ApplyFdnReverbRt(out_interleaved, frames, channels, want_fdn);
+        if (want_fdn) return;
+    }
+
     // Stereo damped feedback comb delay lines with mutually prime taps (~11.6 ms L, ~14.1 ms R at 48 kHz).
     constexpr usize kMask = kReverbDelayFrames - 1u;
     static_assert((kReverbDelayFrames & kMask) == 0u && kReverbDelayL < kReverbDelayFrames &&

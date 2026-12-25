@@ -202,7 +202,16 @@ struct AliasTelemetry {
 
 FGResourceHandle FrameGraph::CreateTexture(const rhi::TextureDesc& desc) {
     const u32 idx = static_cast<u32>(m_resources.size());
-    m_resources.push_back(ResourceNode{desc, ~0u, 0u, ~0u, rhi::ResourceState::Undefined});
+    m_resources.push_back(ResourceNode{desc, ~0u, 0u, ~0u, rhi::ResourceState::Undefined, rhi::ResourceState::Undefined,
+                                       rhi::TextureHandle{}});
+    m_is_compiled = false;
+    return FGResourceHandle{idx};
+}
+
+FGResourceHandle FrameGraph::ImportTexture(rhi::TextureHandle external, const rhi::TextureDesc& desc,
+                                           rhi::ResourceState initial_state) {
+    const u32 idx = static_cast<u32>(m_resources.size());
+    m_resources.push_back(ResourceNode{desc, ~0u, 0u, ~0u, initial_state, initial_state, external});
     m_is_compiled = false;
     return FGResourceHandle{idx};
 }
@@ -252,7 +261,7 @@ FGCompileResult FrameGraph::Compile() {
         r.first_pass = ~0u;
         r.last_pass = 0;
         r.physical_slot = ~0u;
-        r.tracked_state = rhi::ResourceState::Undefined;
+        r.tracked_state = r.initial_state;
     }
 
     for (u32 order_idx = 0u; order_idx < static_cast<u32>(m_execution_order.size()); ++order_idx) {
@@ -276,8 +285,8 @@ FGCompileResult FrameGraph::Compile() {
     MutSpan<LifetimeInterval> intervals =
         num_res > 0u ? scratch.AllocSpanNoZero<LifetimeInterval>(num_res) : MutSpan<LifetimeInterval>{};
     for (u32 r = 0u; r < num_res; ++r) {
-        intervals[r] = LifetimeInterval{MakeTextureKey(m_resources[r].desc), m_resources[r].first_pass,
-                                        m_resources[r].last_pass, ~0u};
+        const u32 first = m_resources[r].imported_texture.Valid() ? ~0u : m_resources[r].first_pass;
+        intervals[r] = LifetimeInterval{MakeTextureKey(m_resources[r].desc), first, m_resources[r].last_pass, ~0u};
     }
     const AliasTelemetry telemetry = AssignPhysicalSlots(scratch, intervals);
     m_compiled.total_passes = static_cast<u32>(m_passes.size());
@@ -346,6 +355,7 @@ rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
 
 rhi::TextureHandle FrameGraph::PhysicalTexture(FGResourceHandle h) const noexcept {
     if (!h.Valid() || h.index >= m_resources.size()) return {};
+    if (m_resources[h.index].imported_texture.Valid()) return m_resources[h.index].imported_texture;
     const u32 slot = m_resources[h.index].physical_slot;
     if (slot == ~0u || slot >= m_physical_textures.size()) return {};
     return m_physical_textures[slot];

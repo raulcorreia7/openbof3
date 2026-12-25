@@ -73,6 +73,38 @@ private:
     RmlRenderBridge* m_bridge = nullptr;
     ArenaUIDrawList* m_active_draw_list = nullptr;
 };
+
+// RmlUi 6 DataModelHandle binder for live zero-churn theme-pack hot-swapping.
+class RmlThemeDataModelBinder {
+public:
+    bool Bind(Rml::Context& context, RmlThemeBindings& bindings) {
+        Rml::DataModelConstructor ctor = context.CreateDataModel("theme");
+        if (!ctor) return false;
+        ctor.Bind("surface_r", &bindings.surface_rgba.x);
+        ctor.Bind("surface_g", &bindings.surface_rgba.y);
+        ctor.Bind("surface_b", &bindings.surface_rgba.z);
+        ctor.Bind("surface_a", &bindings.surface_rgba.w);
+        ctor.Bind("accent_r", &bindings.accent_rgba.x);
+        ctor.Bind("accent_g", &bindings.accent_rgba.y);
+        ctor.Bind("accent_b", &bindings.accent_rgba.z);
+        ctor.Bind("accent_a", &bindings.accent_rgba.w);
+        ctor.Bind("text_r", &bindings.text_rgba.x);
+        ctor.Bind("text_g", &bindings.text_rgba.y);
+        ctor.Bind("text_b", &bindings.text_rgba.z);
+        ctor.Bind("text_a", &bindings.text_rgba.w);
+        ctor.Bind("scale", &bindings.scale);
+        ctor.Bind("generation", &bindings.generation);
+        m_handle = ctor.GetModelHandle();
+        return static_cast<bool>(m_handle);
+    }
+
+    void NotifyDirty() noexcept {
+        if (m_handle) m_handle.DirtyAllVariables();
+    }
+
+private:
+    Rml::DataModelHandle m_handle{};
+};
 #endif
 
 } // namespace
@@ -168,6 +200,10 @@ usize RmlRenderBridge::LiveCount() const noexcept {
     return live;
 }
 
+RmlUiBackend::RmlUiBackend() noexcept
+    : m_theme_bindings{m_theme.id, m_theme.surface_rgba, m_theme.accent_rgba, m_theme.text_rgba, m_theme.scale, 0u},
+      m_theme_model_handle{1u, 1u} {}
+
 RmlUiBackend::DocumentSlot* RmlUiBackend::FindDocument(StrID id) noexcept {
     for (DocumentSlot& slot : m_documents) {
         if (slot.id == id) {
@@ -178,15 +214,7 @@ RmlUiBackend::DocumentSlot* RmlUiBackend::FindDocument(StrID id) noexcept {
 }
 
 void RmlUiBackend::RebuildDocument(DocumentSlot& slot, f32 viewport_w, f32 viewport_h) {
-    slot.cached_tree = BuildUiTree(slot.doc, m_store, viewport_w / m_theme.scale, viewport_h / m_theme.scale);
-    if (m_theme.scale != 1.0f) {
-        for (UIBoundElement& el : slot.cached_tree.elements) {
-            el.rect.x *= m_theme.scale;
-            el.rect.y *= m_theme.scale;
-            el.rect.w *= m_theme.scale;
-            el.rect.h *= m_theme.scale;
-        }
-    }
+    slot.cached_tree = BuildUiTree(slot.doc, m_store, viewport_w, viewport_h);
     slot.dirty = false;
 }
 
@@ -227,12 +255,22 @@ bool RmlUiBackend::UnmountDocument(StrID id) {
     return true;
 }
 
-void RmlUiBackend::SetTheme(const UIThemeSpec& theme) {
+bool RmlUiBackend::HotSwapThemePack(const UIThemeSpec& theme) noexcept {
+    if (!m_theme_model_handle.Valid()) return false;
     m_theme = theme;
     m_theme.scale = std::isfinite(theme.scale) && theme.scale > 0.0f ? theme.scale : 1.0f;
-    for (DocumentSlot& slot : m_documents) {
-        slot.dirty = true;
-    }
+    m_theme_bindings.theme_id = m_theme.id;
+    m_theme_bindings.surface_rgba = m_theme.surface_rgba;
+    m_theme_bindings.accent_rgba = m_theme.accent_rgba;
+    m_theme_bindings.text_rgba = m_theme.text_rgba;
+    m_theme_bindings.scale = m_theme.scale;
+    ++m_theme_bindings.generation;
+    ++m_theme_dirty_count;
+    return true;
+}
+
+void RmlUiBackend::SetTheme(const UIThemeSpec& theme) {
+    (void)HotSwapThemePack(theme);
 }
 
 void RmlUiBackend::BindModel(StrView key, UIDataValue value) {

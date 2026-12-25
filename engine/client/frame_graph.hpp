@@ -89,6 +89,8 @@ public:
     }
 
     [[nodiscard]] FGResourceHandle CreateTexture(const rhi::TextureDesc& desc);
+    [[nodiscard]] FGResourceHandle ImportTexture(rhi::TextureHandle external, const rhi::TextureDesc& desc,
+                                                 rhi::ResourceState initial_state = rhi::ResourceState::Common);
     void AddPass(const FGPassDesc& pass);
     void AddPass(StrView name, std::initializer_list<FGResourceAccess> accesses, bool side_effect, FGExecuteFn execute);
 
@@ -104,7 +106,9 @@ private:
         u32 first_pass = ~0u;
         u32 last_pass = 0;
         u32 physical_slot = ~0u;
+        rhi::ResourceState initial_state = rhi::ResourceState::Undefined;
         rhi::ResourceState tracked_state = rhi::ResourceState::Undefined;
+        rhi::TextureHandle imported_texture{};
     };
 
     struct PassBarrier {

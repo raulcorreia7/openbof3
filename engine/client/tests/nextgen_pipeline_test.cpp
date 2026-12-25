@@ -97,7 +97,7 @@ TEST_CASE("nextgen_pipeline: sampler anisotropy and tier-gated shadow selection"
         pipeline.Configure(cfg);
         CHECK(pipeline.ActiveTier() == tc.tier);
         CHECK(pipeline.ActiveShadowBackend() == tc.expected_shadow);
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
         CHECK(pipeline.GiOutputs().gi_enabled == tc.expect_gi);
         const bool expect_vsm = tc.expected_shadow == ShadowBackendKind::VirtualShadowMap;
         const bool expect_atlas = tc.expected_shadow == ShadowBackendKind::ShadowAtlas;
@@ -128,7 +128,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     CHECK(pipeline.ActiveMaterials().emissive.is_fallback);
     CHECK(pipeline.ActiveMaterials().orm.is_fallback);
     CHECK(pipeline.ActiveMaterials().roughness.is_fallback);
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     LightmapDesc lm_desc{};
     lm_desc.id = "town_square";
     lm_desc.width = 1u;
@@ -161,7 +161,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     CHECK(report.batch_stats.submitted_packets == 3u);
     CHECK(report.batch_stats.batch_count == 2u);
     CHECK(report.batch_stats.merged_packet_count == 1u);
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     const Vec3 foggy_night_irr = pipeline.EvaluateIndirectIrradiance(Vec2{0.5f, 0.5f}, Vec3{0.0f, 1.0f, 0.0f});
     CHECK(math::Length(clear_noon_irr - foggy_night_irr) > 0.01f);
     // Switch to windy rain and confirm weather wind moves the free cloth tail.
@@ -210,7 +210,7 @@ TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial
     pipeline.Animation().AddState(std::move(walk_state));
     REQUIRE(pipeline.Animation().SetInitialState("walk"_id));
     pipeline.Animation().Prepare(skel);
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     pipeline.Cloth().InitChain(3u, Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, -0.2f, 0.0f});
     pipeline.Cloth().AddPin(0u, "cape_pin"_id);
 #endif
@@ -239,7 +239,7 @@ TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial
     CHECK(rumble_calls > 0u);
     CHECK(peak_rumble > 0.0f);
     CHECK(pipeline.LastReport().live_gpu_particles > 0u);
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     CHECK(pipeline.LastReport().peak_fire_luminance > 0.0f);
     CHECK(pipeline.LastReport().peak_water_height > 0.0f);
     CHECK(pipeline.LastReport().cloth_socket_anchored);
@@ -276,7 +276,7 @@ TEST_CASE("nextgen_pipeline: pay-only-for-what-you-use subsystem lifecycle") {
     CHECK(pipeline.ActiveSubsystemBytes() == 0u);
     CHECK(pipeline.LastReport().graph_stats.total_passes == 0u);
     CHECK((!pipeline.TryBatcher() && !pipeline.TryFacial()));
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     CHECK((!pipeline.TryVsm() && !pipeline.TryWater() && !pipeline.TrySmokeFire() && !pipeline.TryCloth()));
 #endif
     NextGenFrameInputs inputs{};

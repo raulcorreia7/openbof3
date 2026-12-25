@@ -33,10 +33,16 @@ inline constexpr u32 kDefaultAudioBlockFrames = 2048u;
 inline constexpr usize kAudioCommandRingCapacity = 1024u;
 inline constexpr usize kVoiceMeterSlots = 24u;
 
+enum class ReverbMode : u8 {
+    Bypass = 0,   // Default hardware-parity mode (existing SetReverbEnabled comb toggle untouched)
+    StudioHd = 1, // Opt-in 8x8 Hadamard Feedback Delay Network (FDN) studio reverb
+};
+
 struct AudioMeterSnapshot {
     std::array<f32, kVoiceMeterSlots> voice_levels{};
     u32 active_voices = 0u;
     bool reverb_enabled = false;
+    ReverbMode reverb_mode = ReverbMode::Bypass;
 };
 
 struct VoiceHandle {
@@ -82,6 +88,9 @@ public:
     // Toggles the pre-allocated stereo feedback comb reverb send with a click-free wet ramp.
     void SetReverbEnabled(bool enabled) noexcept;
     [[nodiscard]] bool ReverbEnabled() const noexcept { return m_reverb_enabled.load(std::memory_order_acquire); }
+    // Selects between default Bypass (hardware-parity comb toggle) and opt-in 8x8 Hadamard FDN StudioHd reverb.
+    void SetReverbMode(ReverbMode mode) noexcept;
+    [[nodiscard]] ReverbMode GetReverbMode() const noexcept { return m_reverb_mode.load(std::memory_order_acquire); }
     [[nodiscard]] bool SetListener(Vec3 position, Vec3 right_axis) noexcept;
     [[nodiscard]] bool AttachSynthNode(const AudioSynthNode& node) noexcept;
     [[nodiscard]] bool DetachSynthNode() noexcept;
@@ -108,6 +117,7 @@ public:
         }
         snap.active_voices = m_active_voice_count.load(std::memory_order_relaxed);
         snap.reverb_enabled = m_reverb_enabled.load(std::memory_order_relaxed);
+        snap.reverb_mode = m_reverb_mode.load(std::memory_order_relaxed);
         return snap;
     }
 
@@ -168,9 +178,12 @@ private:
         bool active = false;
     };
 
+    struct FdnReverbState;
+
     [[nodiscard]] VoiceHandle AllocateVoiceHandle() noexcept;
     void DrainCommandsRt() noexcept;
     void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    void ApplyFdnReverbRt(f32* out_interleaved, u32 frames, u32 channels, bool active_request) noexcept;
 
     SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> m_cmd_ring{};
     std::atomic<u32> m_next_voice_id{1};
@@ -181,12 +194,14 @@ private:
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
     std::atomic<bool> m_reverb_enabled{false};
+    std::atomic<ReverbMode> m_reverb_mode{ReverbMode::Bypass};
     std::array<std::atomic<f32>, kVoiceMeterSlots> m_voice_levels{};
     std::atomic<u32> m_active_voice_count{0u};
     std::unique_ptr<platform::AudioOutputDevice> m_output_device;
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
     ReverbCombState m_reverb{};
+    std::unique_ptr<FdnReverbState> m_fdn_reverb;
     AudioSynthNode m_active_synth{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;

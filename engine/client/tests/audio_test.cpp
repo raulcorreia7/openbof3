@@ -526,6 +526,52 @@ TEST_CASE("audio_test: gain_only_ramp_matches_per_sample_constant_power_pan") {
     CHECK(max_diff < 1e-5f);
 }
 
+TEST_CASE("audio_test: fdn_studio_hd_reverb_decorrelated_tail_and_bypass_parity") {
+    constexpr u32 kSampleRate = 48000u;
+    AudioClip impulse{};
+    impulse.sample_rate = kSampleRate;
+    impulse.channels = 1u;
+    impulse.pcm_interleaved.assign(64u, 0.9f);
+
+    SoundWorld eng{kSampleRate, 2u, 16u, 512u};
+    CHECK(eng.GetReverbMode() == ReverbMode::Bypass);
+    CHECK(eng.MeterSnapshot().reverb_mode == ReverbMode::Bypass);
+
+    eng.SetReverbMode(ReverbMode::StudioHd);
+    CHECK(eng.GetReverbMode() == ReverbMode::StudioHd);
+    CHECK(eng.MeterSnapshot().reverb_mode == ReverbMode::StudioHd);
+    REQUIRE(eng.PlayClip(&impulse, Vec3{0.0f}, 1.0f, false));
+
+    std::vector<f32> dry(64u * 2u, 0.0f);
+    std::vector<f32> tail(4096u * 2u, 0.0f);
+    eng.RenderAudioFrames(dry.data(), 64u, 2u);
+    eng.RenderAudioFrames(tail.data(), 4096u, 2u);
+
+    f32 peak_l = 0.0f;
+    f32 peak_r = 0.0f;
+    f32 stereo_diff = 0.0f;
+    for (usize i = 0u; i < tail.size(); i += 2u) {
+        CHECK(std::isfinite(tail[i]));
+        CHECK(std::isfinite(tail[i + 1u]));
+        peak_l = std::max(peak_l, std::abs(tail[i]));
+        peak_r = std::max(peak_r, std::abs(tail[i + 1u]));
+        stereo_diff = std::max(stereo_diff, std::abs(tail[i] - tail[i + 1u]));
+    }
+    CHECK(peak_l > 0.01f);
+    CHECK(peak_r > 0.01f);
+    CHECK(peak_l < 2.0f);
+    CHECK(peak_r < 2.0f);
+    CHECK(stereo_diff > 0.005f);
+
+    // Switching back to Bypass ramps smoothly to zero without clicks and silences the FDN tail.
+    eng.SetReverbMode(ReverbMode::Bypass);
+    eng.RenderAudioFrames(tail.data(), 1024u, 2u);
+    eng.RenderAudioFrames(tail.data(), 1024u, 2u);
+    f32 post_bypass_peak = 0.0f;
+    for (usize i = 0u; i < 1024u * 2u; ++i) post_bypass_peak = std::max(post_bypass_peak, std::abs(tail[i]));
+    CHECK(post_bypass_peak < 1e-6f);
+}
+
 TEST_CASE("audio_test: mix_add_stereo_simd_scalar_parity_and_safety") {
     constexpr usize kFrameCounts[] = {0u, 1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 17u, 31u, 32u, 33u, 256u, 1025u, 4096u};
     struct GainPair {

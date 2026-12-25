@@ -212,6 +212,7 @@ if(OPENBOF_ENABLE_NEXTGEN_FX)
 	add_library(engine_client_fx STATIC
 		fx/shadow_atlas.cpp
 		fx/gi_volumetrics.cpp
+		fx/nextgen_fx_graph.cpp
 		fx/vsm.cpp
 		fx/sky_light.cpp
 		fx/lightmaps.cpp
@@ -226,6 +227,7 @@ if(OPENBOF_ENABLE_NEXTGEN_FX)
 		FILES
 			shadow_atlas.hpp
 			gi_volumetrics.hpp
+			nextgen_fx_graph.hpp
 			vsm.hpp
 			sky_light.hpp
 			lightmaps.hpp
@@ -336,6 +338,10 @@ if(BUILD_TESTING)
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
 	target_link_libraries(engine_client_alloc_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
+	if(OPENBOF_ENABLE_NEXTGEN_FX)
+		target_sources(engine_client_alloc_tests PRIVATE tests/nextgen_fx_graph_test.cpp)
+		target_link_libraries(engine_client_alloc_tests PRIVATE engine::client_fx)
+	endif()
 	add_test(NAME engine_client_alloc_tests COMMAND engine_client_alloc_tests)
 	set_tests_properties(engine_client_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
