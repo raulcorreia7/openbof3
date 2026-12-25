@@ -92,10 +92,10 @@ constexpr std::array<DomainDefault, 12> kDefaultDomains{{
 void RecordPatchedKeys(openbof_editor_host& host, StrView domain, StrView patch_json) {
     const simdjson::padded_string patch_pad{patch_json};
     simdjson::dom::parser parser;
-    simdjson::dom::element el;
-    if (parser.parse(patch_pad).get(el) != simdjson::SUCCESS || !el.is_object()) return;
+    simdjson::dom::object obj;
+    if (parser.parse(patch_pad).get_object().get(obj) != simdjson::SUCCESS) return;
     auto& keys = host.patched_domain_keys[std::string{domain}];
-    for (auto entry : el.get_object().value()) {
+    for (auto entry : obj) {
         if (entry.value.is_null()) {
             keys.erase(std::string{entry.key});
         } else {
@@ -171,12 +171,12 @@ void ApplyDomainPatchToBridge(openbof_editor_host& host, StrView domain, StrView
     if (domain != "camera" && domain != "atmosphere") return;
     const simdjson::padded_string patch_pad{patch_json};
     simdjson::dom::parser parser;
-    simdjson::dom::element el;
-    if (parser.parse(patch_pad).get(el) != simdjson::SUCCESS || !el.is_object()) return;
+    simdjson::dom::object obj;
+    if (parser.parse(patch_pad).get_object().get(obj) != simdjson::SUCCESS) return;
     if (domain == "camera") {
-        ApplyCameraPatch(host.bridge.frame.camera, el.get_object().value());
+        ApplyCameraPatch(host.bridge.frame.camera, obj);
     } else {
-        ApplyAtmospherePatch(host.bridge.frame.environment, el.get_object().value());
+        ApplyAtmospherePatch(host.bridge.frame.environment, obj);
     }
 }
 
@@ -273,15 +273,15 @@ openbof_editor_status_t MergeJsonObjectPatch(StrView base_json, StrView patch_js
     const simdjson::padded_string patch_pad{patch_json};
     simdjson::dom::parser base_parser;
     simdjson::dom::parser patch_parser;
-    simdjson::dom::element base_el;
-    simdjson::dom::element patch_el;
-    if (base_parser.parse(base_pad).get(base_el) != simdjson::SUCCESS || !base_el.is_object()) {
+    simdjson::dom::object base_obj;
+    simdjson::dom::object patch_obj;
+    if (base_parser.parse(base_pad).get_object().get(base_obj) != simdjson::SUCCESS) {
         return OPENBOF_EDITOR_STATUS_INTERNAL_ERROR;
     }
-    if (patch_parser.parse(patch_pad).get(patch_el) != simdjson::SUCCESS || !patch_el.is_object()) {
+    if (patch_parser.parse(patch_pad).get_object().get(patch_obj) != simdjson::SUCCESS) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
-    return MergeObjects(base_el.get_object().value(), patch_el.get_object().value(), out_merged);
+    return MergeObjects(base_obj, patch_obj, out_merged);
 }
 
 } // namespace openbof::detail::editor

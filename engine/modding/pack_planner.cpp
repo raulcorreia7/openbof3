@@ -266,12 +266,12 @@ struct GraphNode {
 [[nodiscard]] Expected<void, Str> VerifyCookEntriesObject(const io::Mount& mount, simdjson::dom::object obj) {
     for (const auto field : obj) {
         StrView sha;
-        if (field.value.is_string()) {
-            sha = field.value.get_string().value();
-        } else if (field.value.is_object()) {
-            if (field.value["sha256"].get_string().get(sha) != simdjson::SUCCESS) continue;
-        } else {
-            return std::unexpected(Str{"invalid cook_manifest.json v2 entry"});
+        if (field.value.get_string().get(sha) != simdjson::SUCCESS) {
+            if (field.value.is_object()) {
+                if (field.value["sha256"].get_string().get(sha) != simdjson::SUCCESS) continue;
+            } else {
+                return std::unexpected(Str{"invalid cook_manifest.json v2 entry"});
+            }
         }
         if (auto ok = VerifyOneCookEntry(mount, field.key, sha); !ok) return ok;
     }
@@ -515,8 +515,12 @@ Expected<void, Str> PackPlanner::VerifyCookManifestV2(const io::Mount& mount, St
     }
     simdjson::dom::element entries;
     if (root["entries"].get(entries) == simdjson::NO_SUCH_FIELD) return {};
-    if (entries.is_object()) return VerifyCookEntriesObject(mount, entries.get_object().value());
-    if (entries.is_array()) return VerifyCookEntriesArray(mount, entries.get_array().value());
+    if (simdjson::dom::object obj; entries.get_object().get(obj) == simdjson::SUCCESS) {
+        return VerifyCookEntriesObject(mount, obj);
+    }
+    if (simdjson::dom::array arr; entries.get_array().get(arr) == simdjson::SUCCESS) {
+        return VerifyCookEntriesArray(mount, arr);
+    }
     return std::unexpected(Str{"cook_manifest.json entries must be object or array"});
 }
 
