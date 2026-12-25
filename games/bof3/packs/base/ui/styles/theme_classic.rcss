@@ -1,0 +1,31 @@
+/* 1:1 classic crystal-blue beveled palette (theme id: bof3.classic). */
+body.theme-classic {
+    --color-bg-backdrop: #081230dd;
+    --color-surface: #14368cff;
+    --color-surface-alt: #1f4bb3ff;
+    --color-border-outer: #e6eefcff;
+    --color-border-inner: #6e92e6ff;
+    --color-text: #ffffffff;
+    --color-text-muted: #c9dbffff;
+    --color-accent: #ffe680ff;
+    --color-focus: #fff2a8ff;
+
+    --color-cta-bg: #ffe680ff;
+    --color-cta-text: #081230ff;
+    --color-cta-border: #fff2a8ff;
+    --color-card-bg: #1f4bb3ff;
+    --color-card-border: #6e92e6ff;
+    --color-card-text: #ffffffff;
+    --color-meta-bg: #14368cff;
+    --color-meta-text: #c9dbffff;
+
+    --color-hp: #5ee68aff;
+    --color-hp-low: #ff6b6bff;
+    --color-ap: #73c8ffff;
+    --color-boss: #e05270ff;
+    --color-boss-phase: #ffbb55ff;
+
+    --radius-sm: 2dp;
+    --radius-md: 4dp;
+    --border-bevel: 3dp;
+}

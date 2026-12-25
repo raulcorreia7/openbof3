@@ -1,0 +1,36 @@
+<rml>
+<head>
+    <title>Shop Menu</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/item_row.rml" />
+    <link type="text/template" href="../components/confirm_modal.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="shop-menu" class="ui-panel">
+        <div class="ui-panel-header">{{shop.title}}</div>
+        <div class="ui-actions-row">
+            <button id="shop-tab-buy" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-sell" nav-right="shop-tab-sell">Buy</button>
+            <button id="shop-tab-sell" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-buy" nav-right="shop-tab-buy">Sell</button>
+            <span class="ui-badge">Currency: {{field.currency}}</span>
+        </div>
+        <div id="shop-items">
+            <button data-for="item : shop.items" class="ui-item-row ui-touch-target" nav-up="shop-tab-buy" nav-down="shop-confirm" nav-left="auto" nav-right="auto">
+                <span>{{item.name}}</span>
+                <span class="ui-muted">Owned: {{item.count}}</span>
+                <span class="ui-badge">{{item.price}}</span>
+            </button>
+        </div>
+        <div id="shop-confirm" class="ui-confirm-modal" data-if="shop.confirm_open">
+            <div class="ui-panel-header">Confirm Transaction</div>
+            <div class="ui-actions-row">
+                <button id="shop-confirm-yes" class="ui-touch-target ui-cta-focal" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-no" nav-right="shop-confirm-no">Confirm</button>
+                <button id="shop-confirm-no" class="ui-touch-target" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-yes" nav-right="shop-confirm-yes">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

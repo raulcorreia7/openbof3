@@ -1,0 +1,240 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Legacy session releases (`session-33`, `session-35`, `sdk-play-1`) predate this changelog; future
+releases use SemVer prerelease tags and sections here.
+
+## [Unreleased]
+
+## [0.2.4] - 2026-12-23
+
+### Fixed
+
+- **Game**
+  - Replaced the temporary `std::vector` copy inside `bof3::detail::UniqueIds` with a zero-allocation
+    `noexcept` pairwise scan in `games/bof3/include/bof3/party_state.hpp`, avoiding a GCC 15
+    `-O3` `-Werror=free-nonheap-object` failure on Ubuntu 26.04 release builds.
+
+## [0.2.3] - 2026-12-23
+
+### Fixed
+
+- **Engine**
+  - Guarded `simdjson::dom::element_type::BIGINT` behind a dependent C++23 `requires` check in
+    `engine/base/src/io/json_parse.cpp` so builds succeed cleanly on both older `simdjson`
+    releases (such as Ubuntu 26.04 `libsimdjson-dev`) and `simdjson` 5.x.
+
+## [0.2.2] - 2026-12-23
+
+### Added
+
+- **CI**
+  - Added automated Linux x64 release packaging workflow (`.github/workflows/release.yml`) on
+    `ubuntu-26.04` for version tags (`v*`) and `workflow_dispatch`, validating `CMakeLists.txt` and
+    `CHANGELOG.md`, running `tools/package_linux.py --game`, verifying `SHA256SUMS.txt`, and
+    creating a draft GitHub Release with extracted notes.
+
+### Changed
+
+- **Game**
+  - Updated the five overlapping scaling formula profiles (`Classic` through `Overdrive`) and
+    `kDefaultPartyEdgePct = 10` in `games/bof3/include/bof3/systems/enemy_encounter_tier.hpp` with
+    recalibrated curve tuning, updating the matching expectations in
+    `games/bof3/tests/enemy_scaling_test.cpp`.
+
+## [0.2.1] - 2026-12-23
+
+### Fixed
+
+- **Game**
+  - Synced enemy scaling parity constants in `games/bof3/include/bof3/systems/enemy_scaling.hpp`
+    (`kEnemyHpCap = 32767`, `kEnemyApCap = 32767`, `kOpposedAnchor = 120.0`,
+    `kMaxTriageUrgencyPct = 15`, `kDefaultBreathHpSoftCap = 1200`,
+    `kOverdriveBoostBonusPct = 20.0`, and `kMaxDifficultyRewardPct = 124`).
+
+### Changed
+
+- **Engine**
+  - Removed private workspace links and internal sibling path references from `README.md`,
+    `docs/README.md`, and `docs/AGENTS.md`.
+  - Replaced prose em and en dashes with ASCII punctuation and cleaned documentation under `docs/`.
+
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- **Game**
+  - Added five selectable enemy scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`, and
+    `Overdrive`), an optional non-stacking heroic boost toggle (`HeroicBoostActive`), boss scaling
+    modes (`Native` default, `LevelMatched`, and `TieredBosses`), and encounter pack-size scaling
+    (`Off` default, `Subtle`, `Balanced`, `Swarm`, and `Adaptive`, random normal encounters only).
+  - Verified all 56 retail encounter classifications and expanded `EnemyId` overrides across
+    `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss` tiers (with `ScriptedEvent`
+    encounters taking precedence over `enemy_type`), plus `EnemyFamily` matching (`None`, `Dragon`,
+    `Demon`).
+  - Added `HitChanceMode`, `EvalReviveHitChancePct` (`100%` in Modern/Lucky/scaling, `75%` retail
+    default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
+    allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-30`
+    normal / `-22` boss with `0.70` boss factor).
+  - Synced full-spectrum `ScalingFormulaProfile` fields across all five curves (`player_growth_pct`,
+    `enemy_stat_mult` with damped Defense, `enemy_reward_mult`, `item_effect_mult`,
+    `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
+    `status_hit_bias_pct`, `stat_leverage_mult`, `regen_mult`, and `percent_hp_bonus_pct`),
+    `ScalePlayerLevelUpGain`, `ItemUseSource`, and party `PercentHp` scaling.
+  - Synced restrained Modern/Lucky RNG bonuses (`Hit +2/+4`, `Evade +2/+4`, `Status +4/+7`,
+    `SpellCrit +2/+4`, `LuckyExtraEdge +2`) and `EvalDynamicDifficultyCoupling` (`growth +4%`,
+    `heal/item +24%`, `buff +12%`, `regen +20%` caps at positive Dragon Trials).
+  - Added `PartyChangeMode` (`Off`, `AnywhereJoined`, `AnywhereAll`), `CanSwapPartyMember`, and
+    `SwapPartyMemberAnywhere` with optional VFS sprite and palette reload probing.
+  - Finalized orthogonal scaling defaults (`#189`): `boss_pressure_mul`
+    (`1.00/1.00/1.00/1.04/1.06`), `enemy_stat_mult` (`1.00/1.00/1.00/1.03/1.05`), Tiered-only boss
+    trial bonuses (`+0.012` HP / `+0.006` core), `Adaptive` pack scaling as the sole pack-size knob,
+    pack-only `EvalEncounterDifficultyPct` (`+6%` per extra pack, `124%` cap), and
+    `ResolvePartyAvgLevelForWorldTier` threading across stat, ability, heal, and reward requests.
+  - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
+    cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in
+    `BattleController`.
+- **Engine**
+  - Added VFS-backed `version = 1` TOML localization loading (`[strings]`, `[game.*]`, `[master]`,
+    and `[area]` with layer precedence), Unifont `.hex` bitmap font loading, TTF/OTF fallback
+    metadata, and atomic VFS hot-reload (`ComputeVFSFingerprint`, `LoadFromVFS`, `PollVFSReload`).
+  - Added `LocalizationCatalog::LoadLanguagePackFromVFS` (mirroring the `languages.pk4` layout
+    under `assets/localizations/<code>.toml`, `assets/localizations/<code>/*.toml`, and optional
+    `.hex` bitmap fonts), ten typed semantic lookup helpers (`ResolveItem` through `ResolveArea`),
+    session-scoped `LocalizationCatalog` auto-loading and `DialoguePreview` fallback wiring, and
+    the default English pack (`games/bof3/packs/languages/en.toml` and `en/game_data.toml`).
+  - Added seven additive C11 functions to the editor host ABI (`sdk/ffi/include/openbof/editor_host.h`)
+    while leaving all 21 ABI v1 functions and struct layouts unchanged: `openbof_editor_exec_script`,
+    `openbof_editor_spawn_entity`, `openbof_editor_destroy_entity`, `openbof_editor_load_scene`,
+    `openbof_editor_get_state_json`, `openbof_editor_set_state_json`, and
+    `openbof_editor_set_time_scale` (`[0.0, 16.0]`), covering 12 runtime state domains (`party`,
+    `battle`, `inventory`, `scaling`, `atmosphere`, `flags`, `dialogue`, `shop`, `encounters`,
+    `camera`, `audio`, and `locale`).
+
+### Changed
+
+- **Engine**
+  - Consolidated fragmented doctest executables (`34 -> 18` in `linux-dev`) and CTest fan-out
+    (`213 -> 32`) into cohesive per-module suite executables while preserving all `979` doctest test
+    cases: merged 11 client allocation tests into `engine_client_alloc_tests`, 3 sim allocation
+    tests into `engine_sim_alloc_tests` using the shared `fixtures::AllocationCounter`, folded
+    `base_io_tests` into `engine_base_tests`, folded `audio_test.cpp` into `engine_client_tests`,
+    and merged `sdk_modding_data_tests` and `sdk_modding_package_tests` into `sdk_modding_tests`.
+  - Updated `Makefile` targets (`test-rpi3`, `test-steamdeck`, `tsan`) to invoke consolidated suite
+    binaries with `--source-file` filters.
+  - Standardized VFS method casing on `LocalizationCatalog` (`ComputeVFSFingerprint`,
+    `LoadFromVFS`, `LoadLanguagePackFromVFS`, `PollVFSReload`).
+- **Game**
+  - Removed 8 unreferenced duplicate exponent aliases (`kBoss*Exponent` in `world_tier.hpp` and
+    `kEnemyIntExponent` in `enemy_scaling.hpp`).
+
+### Fixed
+
+- **Game**
+  - Fixed Dragon form AP upkeep so it subtracts AP once without unsigned underflow and runs strictly
+    before turn-end AP regeneration; AP regen is skipped when a party member is mid-revert.
+  - Replaced zero-padding fallback reinforcement placement with strict grid breathing room and
+    isometric camera-ray visual separation, scanning unused retail formation slots before spiraling
+    and falling back to smaller or different normal area companions (skipping rather than overlapping).
+  - Recalibrated enemy scaling with piecewise effective growth levels (`EvalEffectiveGrowthLevel`),
+    lowered tier exponents (`Normal` HP `1.08` through `SuperBoss` HP `1.20`), gentler Dragon Trials
+    with separate `def_mul`, post-99 logarithmic progression, Tiered-only boss trial bonuses
+    (`+0.012` HP, `+0.006` core per tier), and `1.03` non-stacking heroic boost pressure.
+  - Capped enemy opposed-stat modifiers at `100%` for physical/hybrid attacks and `112%` for
+    magic/dragon/drain while keeping downward mitigation intact.
+  - Unified physical hit, 2RN above-50% smoothing, and evasion formulas (`EvalTrueHitAboveHalf`,
+    `EvalPhysicalHitChancePct`, `EvalPhysicalEvadeChancePct`) and fixed `ModernRules::CheckHit` so
+    player evasion is never halved (adding `IBattleRules::CheckHitWithAttacker`).
+  - Unified `EvalAnchoredLevelRatio` across all five curves on `EvalEffectiveGrowthLevel` and kept
+    area transition loading (`loading_ticks = 0`) and camp rendering neutral by default.
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- **For Players**
+  - Added the 17-mode `bof3::GameMode` runtime loop (`Title`, `StartMenu`, `ContinueLoad`,
+    `NameEntry`, `Config`, `AreaLoading`, `Field`, `Dialogue`, `FieldMenu`, `BattleTransition`,
+    `Battle`, `BattleVictory`, `WorldMap`, `Camp`, `Shop`, `Inn`, `GameOver`) with Save v2
+    round-trip and `ReloadHeader` v5 hot-reload persistence (`#181`, `#185`).
+  - Added opt-in battle turn HP/AP regeneration (`kTurnRegenBaseBp = 200u`,
+    `kTurnRegenApBaseBp = 225u`), boss core target protection (`IsBossCoreBlocked`), side-channel
+    spell critical hits (`EvalSpellCritChancePct` and 1.5x `ApplySpellCritDamage`), Examine learn
+    pity sync, battle damage FX queueing, and retail formation and reinforcement spacing
+    (`s_EncounterEnemyOffsets`, `s_EncounterSpawnOffsets`, `scroll_dir` rotation, two-pass reach
+    clearance, no force-spawn) (`#182`).
+  - Added field locomotion, uncapped `FieldPartyChain` breadcrumb trails, ladder climb and 5-step
+    leader switch modes, opt-in field step HP/AP regeneration (`25u/800u` HP, `20u/550u` AP), the
+    `MovieController` state machine (`Idle`, `Playing`, `Skipped`, `Completed`, `Unavailable`) with
+    graceful startup and new-game fallback when no disc movie is mounted, and unbounded area ID
+    transitions (`#183`, `#185`).
+  - Added dialogue session handling with facial rig hooks, a `Classic`/`Modern` UI bridge with a
+    disabled zero-cost path, and typed audio cues (`BattleStart`, `BattleVictory`, `DoorWarp`,
+    `AreaLoaded`, `MovieSkip`, `GameOver`) with no SDL3 linkage (`#184`, `#185`).
+  - Added multi-device widescreen detection (`client::DetectWidescreenLayout`) with exact rational
+    safe-area mapping, PAR support, a deadzone above `4:3`, centered `21:9` `hud_safe_rect`, hybrid
+    Hor+/Vert+ FOV projection, and live HiDPI, safe-area, and orientation tracking (`#178`).
+  - Added empirical SDL 3.4 Vulkan four-profile feature ladder negotiation, GPU capability tiers,
+    five-level lighting and AO with four-level experimental FX, six-tab overlay alignment, and the
+    playable WebAssembly folder picker (`#161`, `#162`).
+- **For Developers**
+  - Added the shared git-cliff configuration and changelog baseline.
+  - Added the 29 next-gen engine systems (`#164` through `#170`): normal, roughness, emissive, and
+    ORM material maps; `DirectionalLight`; `ShadowAtlas`; Virtual Shadow Maps; five-level Radiance
+    Cascades GI; volumetric scattering; L2 SH Sky Light with occlusion; lightmaps; depth of field;
+    screen-space FX; `FrameGraph` dead-pass culling and aliasing; `DrawBatcher`; linear sampler
+    anisotropy clamping; async compute seam; GPU particles; shallow-water and Eulerian fluid
+    simulations; HDR smoke and fire simulation; trauma-squared camera shake; ADSR haptics;
+    zero-alloc `BehaviorTree` and `Blackboard`; hierarchical state machines (HFSM); skeletal glTF
+    2.0 and Rig2D loading with two-bone IK and `AnimGraph`; XPBD cloth; facial animation; and UI
+    visual hierarchy, optical alignment, and WCAG AA validation.
+  - Added the zero-alloc combat and action ticket coordinator (`sim::TicketCoordinator`) with typed
+    extensible pools, AI Director intensity pacing, starvation fairness, deterministic tie-breaking,
+    preemption, and `BehaviorTree`/`Blackboard` integration (`#171`), wired into `games/bof3/`
+    alongside `bof3::DialogueFacialBridge` and `UIScreenValidator` with `--safe-inset-*` sync
+    (`#174`).
+  - Added the pay-only-for-what-you-use `client::NextGenPipeline` coordinator with lazy
+    `std::unique_ptr` ownership, bitmask gating, single-branch early-outs, and zero steady-state
+    allocations (`#173`).
+  - Added `engine/base/constants.hpp` with shared named `constexpr` constants and unit tests for all
+    11 functions in `games/bof3/include/bof3/rpg_formulas.hpp` (`#175`, `#176`).
+
+### Changed
+
+- **For Players**
+  - Lowered all 10 enemy and boss combat scaling exponents by 10% in `enemy_scaling.hpp` and
+    `world_tier.hpp` (regular `1.17 / 0.95 / 0.97 / 0.58 / 0.81`, boss
+    `1.30 / 1.04 / 1.04 / 0.65 / 0.90`; EXP `2.00` and Zenny `1.60` unchanged) (`#181`).
+- **For Developers**
+  - Completed cleanroom cutoff and codebase polish (`#163`, `#172`, `#176`, `#177`): standardized on
+    PascalCase naming (`#157`), eliminated magic numbers across engine and SDK (`#159`, `#160`),
+    grouped scattered mutable globals into state structs (`#175`), refactored `rpg_formulas.hpp`
+    with named constants and a lookup table (`#176`), split `skeletal_rig.cpp` below 300 lines
+    (`#177`), cleared `lizard -w` warnings, kept production files below 300 lines (excluding the
+    frozen C11 ABI header), and cleared `TODO`/`FIXME`/`STUB`/`HACK`/`XXX` markers.
+  - Stabilized sanitizer and debug wall-clock test budgets in `advanced_render_test.cpp` and
+    `luau_mod_test.cpp` (`#177`, `#178`).
+  - Replaced redundant boolean fields on `client::WidescreenLayout` with `constexpr` query methods
+    derived solely from `AspectClass` (`#180`).
+  - Verified unit and decoder coverage across all game subsystems pending interactive `BOF3_DISC`
+    verification (`#181`, `#185`).
+  - Updated active architecture and modding docs to drop stale sandbox references and match
+    PascalCase naming (`#172`, `#177`).
+
+### Removed
+
+- **For Developers**
+  - Removed `games/bof3/include/bof3/domain/scenario/chapter_stub.hpp` and the hardcoded Dauna Mine
+    Chrysm crystal placement hack in favor of data-driven area placements (`#181`).
+  - Removed legacy PS1/LP64 byte-offset headers and transition-only tests (`#163`, `#176`).
+  - Removed remaining `games/sandbox/` and `mods/dev-gym/` remnants and dead `unlock_sandbox_kit`
+    fields while keeping Luau VM `luaL_sandbox` security (`#172`).
+
+[0.1.0]: https://github.com/raulcorreia7/openbof3/releases/tag/v0.1.0
+[0.2.0]: https://github.com/raulcorreia7/openbof3/compare/v0.1.0...v0.2.0
+[0.2.1]: https://github.com/raulcorreia7/openbof3/compare/v0.2.0...v0.2.1
+[unreleased]: https://github.com/raulcorreia7/openbof3/compare/v0.2.1...HEAD

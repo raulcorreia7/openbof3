@@ -1,0 +1,372 @@
+#include <engine/core/bytes.hpp>
+#include <engine/core/fs/files.hpp>
+#include <engine/core/types.hpp>
+#include <engine/core/zip/zip_file_mount.hpp>
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <doctest/doctest.h>
+#include <fixtures/temporary_directory.hpp>
+#include <fstream>
+#include <latch>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+#include <zlib.h>
+
+namespace {
+namespace fs = std::filesystem;
+using namespace core;
+using io::VfsError;
+
+struct File {
+    std::string name;
+    std::string data;
+    bool stored = false;
+};
+
+void Push16(std::vector<u8>& out, u16 v) {
+    out.push_back(static_cast<u8>(v & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+}
+
+void Push32(std::vector<u8>& out, u32 v) {
+    out.push_back(static_cast<u8>(v & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+    out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+}
+
+std::vector<u8> RawDeflate(const std::string& input) {
+    z_stream zs{};
+    deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
+    std::vector<u8> out(deflateBound(&zs, static_cast<uLong>(input.size())) + 16u);
+    zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(input.data()));
+    zs.avail_in = static_cast<uInt>(input.size());
+    zs.next_out = out.data();
+    zs.avail_out = static_cast<uInt>(out.size());
+    deflate(&zs, Z_FINISH);
+    out.resize(zs.total_out);
+    deflateEnd(&zs);
+    return out;
+}
+
+void MakeZip(const fs::path& path, const std::vector<File>& files) {
+    std::vector<u8> out;
+    std::vector<u8> cd;
+    for (const auto& f : files) {
+        const auto local_off = static_cast<u32>(out.size());
+        const auto crc = static_cast<u32>(
+            ::crc32(0u, reinterpret_cast<const Bytef*>(f.data.data()), static_cast<uInt>(f.data.size())));
+        std::vector<u8> payload;
+        u16 method = 0u;
+        if (f.stored || f.data.empty()) {
+            payload.assign(f.data.begin(), f.data.end());
+            method = 0u;
+        } else {
+            payload = RawDeflate(f.data);
+            method = 8u;
+        }
+        const auto comp_sz = static_cast<u32>(payload.size());
+        const auto uncomp_sz = static_cast<u32>(f.data.size());
+        const auto name_len = static_cast<u16>(f.name.size());
+
+        Push32(out, 0x04034B50u);
+        Push16(out, 20u);
+        Push16(out, 0x0800u);
+        Push16(out, method);
+        Push16(out, 0u);
+        Push16(out, 0x0021u);
+        Push32(out, crc);
+        Push32(out, comp_sz);
+        Push32(out, uncomp_sz);
+        Push16(out, name_len);
+        Push16(out, 0u);
+        out.insert(out.end(), f.name.begin(), f.name.end());
+        out.insert(out.end(), payload.begin(), payload.end());
+
+        Push32(cd, 0x02014B50u);
+        Push16(cd, 20u);
+        Push16(cd, 20u);
+        Push16(cd, 0x0800u);
+        Push16(cd, method);
+        Push16(cd, 0u);
+        Push16(cd, 0x0021u);
+        Push32(cd, crc);
+        Push32(cd, comp_sz);
+        Push32(cd, uncomp_sz);
+        Push16(cd, name_len);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push32(cd, 0u);
+        Push32(cd, local_off);
+        cd.insert(cd.end(), f.name.begin(), f.name.end());
+    }
+    const auto cd_off = static_cast<u32>(out.size());
+    const auto cd_sz = static_cast<u32>(cd.size());
+    out.insert(out.end(), cd.begin(), cd.end());
+    Push32(out, 0x06054B50u);
+    Push16(out, 0u);
+    Push16(out, 0u);
+    Push16(out, static_cast<u16>(files.size()));
+    Push16(out, static_cast<u16>(files.size()));
+    Push32(out, cd_sz);
+    Push32(out, cd_off);
+    Push16(out, 0u);
+
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+}
+
+std::string Disk(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+void Put(const fs::path& path, std::string_view bytes) {
+    std::ofstream(path, std::ios::binary) << bytes;
+}
+
+u64 PackedSize(const fs::path& path) {
+    const auto bytes = Disk(path);
+    return core::ReadLe<u32>(std::span(bytes), 18).value_or(0);
+}
+
+// Sets the "encrypted" flag on every header, as a PKWARE-encrypted entry carries it.
+void MarkEncrypted(const fs::path& path) {
+    auto bytes = Disk(path);
+    for (const auto& [signature, flags] :
+         {std::pair{std::string_view("PK\3\4", 4), 6}, {std::string_view("PK\1\2", 4), 8}})
+        for (auto at = bytes.find(signature); at != std::string::npos; at = bytes.find(signature, at + 1))
+            bytes[at + static_cast<usize>(flags)] |= 1;
+    Put(path, bytes);
+}
+
+std::string ReadAll(const io::Vfs& table, std::string_view path) {
+    auto source = table.Open(path);
+    if (!source) return "<error>";
+    std::string out(static_cast<usize>((*source)->size()), '\0');
+    const auto count = (*source)->ReadAt(0, std::as_writable_bytes(std::span(out)));
+    return count && *count == out.size() ? out : "<short>";
+}
+
+void TestReadsAndOverlay(const fs::path& root) {
+    MakeZip(root / "base.pk4",
+            {{"BIN/FIELD.DAT", "base-field"}, {"bin/world.dat", std::string(5000, 'w')}, {"docs/", ""}});
+    MakeZip(root / "mod.zip", {{"bin/field.dat", "mod-field"}});
+    auto base = platform::MakeZipMount(root / "base.pk4");
+    auto mod = platform::MakeZipMount(root / "mod.zip");
+    CHECK((base.has_value() && mod.has_value()));
+    if (!base || !mod) return;
+
+    io::Vfs table;
+    table.Add(*base);
+    table.Add(*mod);
+    CHECK(ReadAll(table, "Bin/Field.DAT;1") == "mod-field");
+    CHECK(table.Stat("bin/world.dat")->size == 5000);
+    std::array<std::byte, 8> out{};
+    CHECK((table.ReadRange("bin/world.dat", 4996, out) == 4u && out[0] == std::byte{'w'}));
+    const auto listed = table.List("bin");
+    const std::vector<io::DirEntry> wanted{{"field.dat", false}, {"world.dat", false}};
+    CHECK((listed && *listed == wanted));
+}
+
+void TestRejectedArchives(const fs::path& root) {
+    Put(root / "noise.zip", "this is not a zip archive at all");
+    CHECK(platform::MakeZipMount(root / "noise.zip") == std::unexpected(VfsError::Corrupt));
+    MakeZip(root / "whole.zip", {{"a", "aaaa"}, {"b", "bbbb"}});
+    const auto whole = Disk(root / "whole.zip");
+    Put(root / "cut.zip", std::string_view(whole).substr(0, whole.size() - 10));
+    CHECK(platform::MakeZipMount(root / "cut.zip") == std::unexpected(VfsError::Corrupt));
+    CHECK(platform::MakeZipMount(root / "missing.zip") == std::unexpected(VfsError::NotFound));
+#if !defined(_WIN32)
+    fs::permissions(root / "whole.zip", fs::perms::none);
+    if (::geteuid() != 0) CHECK(platform::MakeZipMount(root / "whole.zip") == std::unexpected(VfsError::Denied));
+    fs::permissions(root / "whole.zip", fs::perms::owner_read);
+#endif
+
+    MakeZip(root / "escape.zip", {{"../evil", "x"}});
+    CHECK(platform::MakeZipMount(root / "escape.zip") == std::unexpected(VfsError::InvalidPath));
+    MakeZip(root / "twice.zip", {{"a.txt", "1"}, {"A.TXT", "2"}});
+    CHECK(platform::MakeZipMount(root / "twice.zip") == std::unexpected(VfsError::Ambiguous));
+
+    MakeZip(root / "big.zip", {{"big", std::string(100, 'x'), true}});
+    CHECK(platform::MakeZipMount(root / "big.zip", {.max_file_size = 99}) == std::unexpected(VfsError::TooLarge));
+    CHECK(platform::MakeZipMount(root / "big.zip", {.max_total_size = 99}) == std::unexpected(VfsError::TooLarge));
+    MakeZip(root / "bomb.zip", {{"zeros", std::string(1 << 20, '\0')}});
+    CHECK(platform::MakeZipMount(root / "bomb.zip", {.max_ratio = 100}) == std::unexpected(VfsError::TooLarge));
+    CHECK(platform::MakeZipMount(root / "bomb.zip", {.max_ratio = 2000}).has_value());
+    // 21 bytes packed below 21 but above 10.5: a ratio between 1 and 2 fails at 1 and passes at 2.
+    MakeZip(root / "dense.zip", {{"d", "123456789012345678901"}});
+    const auto packed = PackedSize(root / "dense.zip");
+    CHECK((packed < 21 && packed * 2 > 21));
+    CHECK(platform::MakeZipMount(root / "dense.zip", {.max_ratio = 1}) == std::unexpected(VfsError::TooLarge));
+    CHECK(platform::MakeZipMount(root / "dense.zip", {.max_ratio = 2}).has_value());
+    CHECK(platform::MakeZipMount(root / "big.zip", {.max_ratio = 1}).has_value()); // stored: exactly 1
+
+    MakeZip(root / "locked.zip", {{"secret", std::string(64, 'h')}}); // deflated, so sizes may differ
+    MarkEncrypted(root / "locked.zip");
+    CHECK(platform::MakeZipMount(root / "locked.zip") == std::unexpected(VfsError::Denied));
+}
+
+void TestDamagedEntry(const fs::path& root) {
+    MakeZip(root / "crc.zip", {{"data", "PAYLOAD-PAYLOAD", true}});
+    auto bytes = Disk(root / "crc.zip");
+    bytes[bytes.find("PAYLOAD-PAYLOAD")] = 'X';
+    Put(root / "crc.zip", bytes);
+    auto mount = platform::MakeZipMount(root / "crc.zip");
+    CHECK(mount.has_value());
+    if (mount) CHECK((*mount)->Open("data") == std::unexpected(VfsError::Corrupt));
+}
+
+void TestIndependentMounts(const fs::path& root) {
+    const auto path = root / "hot.pk4";
+    std::string first(100000, '\0');
+    // Keep the compressed stream long enough to cross several input blocks.
+    u32 state = 0x1234abcd;
+    for (auto& ch : first) {
+        state = state * 1664525u + 1013904223u;
+        ch = static_cast<char>(state >> 24);
+    }
+    const std::string second(100000, 'b');
+    MakeZip(path, {{"entry", first}});
+    REQUIRE(PackedSize(path) > 32768);
+    io::Vfs old_world;
+    io::Vfs new_world;
+    auto old_archive = platform::MakeZipMount(path);
+    auto duplicate = platform::MakeZipMount(path);
+    REQUIRE(old_archive);
+    REQUIRE(duplicate);
+    const auto original = old_world.Add(std::move(*old_archive));
+    const auto other = new_world.Add(std::move(*duplicate));
+    CHECK(ReadAll(new_world, "entry") == first);
+    REQUIRE(new_world.Remove(other));
+    CHECK(ReadAll(old_world, "entry") == first);
+
+    MakeZip(root / "update", {{"entry", second}});
+    platform::ReplaceFile(path, Disk(root / "update"));
+    auto updated = platform::MakeZipMount(path);
+    REQUIRE(updated);
+    new_world.Add(std::move(*updated));
+    std::latch ready{4};
+    std::array<bool, 4> matched{};
+    {
+        std::vector<std::jthread> workers;
+        workers.reserve(matched.size());
+        for (auto& result : matched) {
+            workers.emplace_back([&] {
+                ready.arrive_and_wait();
+                result = ReadAll(old_world, "entry") == first && ReadAll(new_world, "entry") == second;
+            });
+        }
+    }
+    for (bool result : matched) CHECK(result);
+    REQUIRE(old_world.Remove(original));
+    CHECK(ReadAll(new_world, "entry") == second);
+}
+
+void TestLinkEntries(const fs::path& root) {
+    const auto path = root / "links.pk4";
+    MakeZip(path, {{"link", "msg"}, {"msg", "text"}});
+    auto bytes = Disk(path);
+    const auto first = bytes.find("PK\1\2");
+    REQUIRE(first != std::string::npos);
+    const auto second = bytes.find("PK\1\2", first + 1);
+    REQUIRE(second != std::string::npos);
+    bytes[first + 5] = 3;
+    bytes[second + 5] = 3;
+    core::StoreLe(bytes.data() + first + 40, u16{0120777});
+    core::StoreLe(bytes.data() + second + 40, u16{0600});
+    Put(path, bytes);
+    auto mounted = platform::MakeZipMount(path);
+    REQUIRE(mounted);
+    io::Vfs files;
+    files.Add(std::move(*mounted));
+    CHECK(files.Stat("link") == std::unexpected(VfsError::NotFound));
+    CHECK(ReadAll(files, "msg") == "text");
+}
+
+void TestStreamingAndZip64(const fs::path& root) {
+    MakeZip(root / "plain", {{"msg", "text", true}});
+    const auto plain = Disk(root / "plain");
+    const auto directory = plain.find("PK\1\2");
+    REQUIRE(directory != std::string::npos);
+    const auto read = [](const std::string& bytes) {
+        auto source = std::make_shared<io::MemorySource>(std::as_bytes(std::span(bytes)));
+        auto mount = io::MakeZipMount(source);
+        REQUIRE(mount);
+        io::Vfs files;
+        files.Add(std::move(*mount));
+        CHECK(ReadAll(files, "msg") == "text");
+    };
+
+    // A non-seeking writer records CRC and sizes after the content.
+    auto streamed = plain;
+    streamed[6] |= 8;
+    streamed[directory + 8] |= 8;
+    streamed.insert(directory, "PK\7\10" + plain.substr(14, 12));
+    streamed.replace(14, 12, 12, '\0');
+    core::StoreLe(streamed.data() + streamed.size() - 6, static_cast<u32>(directory + 16));
+    read(streamed);
+
+    // A force_zip64 writer can use a wide local header and a classic directory.
+    auto local = plain;
+    local[4] = 45;
+    local[directory + 6] = 45;
+    local.replace(18, 8, 8, '\xff');
+    local[28] = 20;
+    const auto extra = 30 + std::string_view("msg").size();
+    local.insert(extra, 20, '\0');
+    local[extra] = 1;
+    local[extra + 2] = 16;
+    core::StoreLe(local.data() + extra + 4, u64{4});
+    core::StoreLe(local.data() + extra + 12, u64{4});
+    core::StoreLe(local.data() + local.size() - 6, static_cast<u32>(directory + 20));
+    read(local);
+
+    // Encode all offsets, counts and sizes in the optional 64-bit records.
+    auto wide = plain.substr(0, plain.size() - 22);
+    const auto append = [&](u64 value) {
+        wide.append(8, '\0');
+        core::StoreLe(wide.data() + wide.size() - 8, value);
+    };
+    wide.replace(directory + 20, 8, 8, '\xff');
+    wide.replace(directory + 42, 4, 4, '\xff');
+    wide[directory + 30] = 28;
+    wide.append("\1\0\30\0", 4);
+    append(4);
+    append(4);
+    append(0);
+    const auto end = wide.size();
+    wide += "PK\6\6";
+    append(44);
+    wide.append("\55\0\55\0", 4);
+    append(0);
+    append(1);
+    append(1);
+    append(end - directory);
+    append(directory);
+    wide.append("PK\6\7\0\0\0\0", 8);
+    append(end);
+    wide.append("\1\0\0\0", 4);
+    wide.append("PK\5\6\0\0\0\0", 8);
+    wide.append(12, '\xff');
+    wide.append(2, '\0');
+    read(wide);
+}
+} // namespace
+
+TEST_CASE("foundation_host_zip_mount") {
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.Path();
+    TestReadsAndOverlay(root);
+    TestRejectedArchives(root);
+    TestDamagedEntry(root);
+    TestIndependentMounts(root);
+    TestLinkEntries(root);
+    TestStreamingAndZip64(root);
+}

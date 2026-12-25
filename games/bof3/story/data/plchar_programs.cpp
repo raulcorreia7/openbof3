@@ -1,0 +1,49 @@
+// [bof3:plchar.programs] Clean-room player character group catalog (PLCHAR).
+#include <bof3/story/data/plchar_program.hpp>
+
+#include <array>
+
+namespace bof3::story {
+namespace {
+
+constexpr std::array<PlCharProgram, kPlCharProgramCount> kRetailPlCharPrograms{{
+    {0x012u, "plp012", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Garr}},
+    {0x015u, "plp015", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Momo}},
+    {0x016u, "plp016", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Peco}},
+    {0x025u, "plp025", {CharacterForm::RyuChild, CharacterForm::Garr, CharacterForm::Momo}},
+    {0x026u, "plp026", {CharacterForm::RyuChild, CharacterForm::Garr, CharacterForm::Peco}},
+    {0x034u, "plp034", {CharacterForm::RyuChild, CharacterForm::Teepo, CharacterForm::Rei}},
+    {0x056u, "plp056", {CharacterForm::RyuChild, CharacterForm::Momo, CharacterForm::Peco}},
+    {0x247u, "plp247", {CharacterForm::Garr, CharacterForm::Rei, CharacterForm::RyuAdult}},
+    {0x257u, "plp257", {CharacterForm::Garr, CharacterForm::Momo, CharacterForm::RyuAdult}},
+    {0x267u, "plp267", {CharacterForm::Garr, CharacterForm::Peco, CharacterForm::RyuAdult}},
+    {0x278u, "plp278", {CharacterForm::Garr, CharacterForm::RyuAdult, CharacterForm::NinaAdult}},
+    {0x27Au, "plp27a", {CharacterForm::Garr, CharacterForm::RyuAdult, CharacterForm::None}},
+    {0x349u, "plp349", {CharacterForm::Teepo, CharacterForm::Rei, CharacterForm::Whelp}},
+    {0x457u, "plp457", {CharacterForm::Rei, CharacterForm::Momo, CharacterForm::RyuAdult}},
+    {0x467u, "plp467", {CharacterForm::Rei, CharacterForm::Peco, CharacterForm::RyuAdult}},
+    {0x478u, "plp478", {CharacterForm::Rei, CharacterForm::RyuAdult, CharacterForm::NinaAdult}},
+    {0x567u, "plp567", {CharacterForm::Momo, CharacterForm::Peco, CharacterForm::RyuAdult}},
+    {0x578u, "plp578", {CharacterForm::Momo, CharacterForm::RyuAdult, CharacterForm::NinaAdult}},
+    {0x678u, "plp678", {CharacterForm::Peco, CharacterForm::RyuAdult, CharacterForm::NinaAdult}},
+}};
+
+} // namespace
+
+void RegisterAllPlCharPrograms(ProgramRegistry<PlCharProgram>& registry) {
+    for (const auto& prog : kRetailPlCharPrograms) {
+        registry.Register(prog.id, prog.name, prog);
+    }
+}
+
+Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
+                             std::array<CharacterForm, kPlCharMemberCount> members) noexcept {
+    for (const auto& entry : registry.Entries()) {
+        if (entry.program.members == members) {
+            return entry.id;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace bof3::story

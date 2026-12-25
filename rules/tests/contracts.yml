@@ -1,0 +1,215 @@
+id: no-sdl-symbols
+valid:
+  - 'const char *name = "SDL_GPU";'
+  - 'struct Device { void *window; };'
+invalid:
+  - 'struct SDL_Window;'
+  - 'SDL_AudioStream *stream;'
+  - 'auto tick = &SDL_GetTicks;'
+  - 'void f() { ::SDL_GetTicks(); }'
+  - '#define PLATFORM_NOW SDL_GetTicks'
+---
+id: no-simulation-upward-references
+valid:
+  - 'core::Str name;'
+  - 'namespace files = io;'
+invalid:
+  - 'client::Device *device;'
+  - 'namespace host = platform;'
+  - 'namespace rhi { struct Device; }'
+  - 'using rhi::ShaderCache;'
+---
+id: no-direct-file-process-calls
+valid:
+  - 'auto bytes = files.read(path);'
+  - 'simulation.system(step);'
+invalid:
+  - '#include <fstream>'
+  - 'void f() { std::filesystem::exists("x"); }'
+  - 'namespace fs = std::filesystem;'
+  - 'void f() { fopen(path, "r"); }'
+---
+id: no-process-spawn
+valid:
+  - 'simulation.system(step);'
+  - 'void f() { files.open(path); }'
+invalid:
+  - 'void f() { std::system(command); }'
+  - 'void f() { ::posix_spawnp(pid, path, actions, attr, argv, env); }'
+  - 'void f() { CreateProcessW(path, command); }'
+---
+id: no-nondeterministic-time-random
+valid:
+  - 'std::chrono::nanoseconds elapsed;'
+  - 'auto hit = stream.next();'
+  - 'auto t = time();'
+invalid:
+  - 'auto t = std::chrono::steady_clock::now();'
+  - 'auto t = time(nullptr);'
+  - 'auto hit = ::rand();'
+  - 'std::random_device device;'
+---
+id: no-rt-audio-heap-blocking
+valid:
+  - 'void render() noexcept { float scratch[64]; }'
+  - 'void SoundWorld::OpenSdlStream() { buffers.resize(256); }'
+invalid:
+  - 'void render() noexcept { auto* sample = new float; }'
+  - 'void f() { mixer.mutex.lock(); }'
+  - 'void f() { samples.push_back(1); }'
+  - 'void f() { jobs.wait(); }'
+---
+id: no-platform-calls
+valid:
+  - 'auto result = library.open(path);'
+invalid:
+  - 'void f() { dlopen(path, mode); }'
+  - 'auto load = &::LoadLibraryW;'
+---
+id: no-std-any
+valid:
+  - 'std::variant<int, float> value;'
+invalid:
+  - 'std::any value;'
+---
+id: no-version-suffix-api
+valid:
+  - 'struct EngineApi { unsigned abi_version; };'
+invalid:
+  - 'struct EngineApiV1 { int field; };'
+---
+id: hot-path-dense-maps
+valid:
+  - 'ankerl::unordered_dense::map<int, int> values;'
+invalid:
+  - 'std::unordered_map<int, int> values;'
+---
+id: no-retail-caps-in-game-cpp
+valid:
+  - 'std::span<int> party;'
+invalid:
+  - 'std::array<int, 3> party;'
+  - 'int cap = 999;'
+---
+id: no-raw-scalars
+valid:
+  - 'u32 value = 0;'
+  - 'std::array<u64, 4> values;'
+  - '// std::uint32_t legacy comment'
+  - 'const char *label = "std::int64_t size_t";'
+  - 'usize count = 0;'
+invalid:
+  - 'std::uint32_t value;'
+  - 'std::int64_t total;'
+  - 'std::size_t count;'
+  - 'uint32_t value;'
+  - 'int16_t value;'
+  - 'size_t count;'
+  - 'uintptr_t address;'
+  - 'ptrdiff_t delta;'
+  - 'void f(std::uint8_t x);'
+  - 'auto n = sizeof(std::uint16_t);'
+---
+id: gameplay-scalars
+valid:
+  - 'i32 hits;'
+  - 'const char *name = "unsigned int";'
+  - 'f64 scale;'
+invalid:
+  - 'double scale;'
+  - 'unsigned hits;'
+  - 'short bonus;'
+  - 'float position;'
+  - 'int level;'
+  - 'unsigned char key;'
+---
+id: no-game-leaks-in-engine
+valid:
+  - 'const char *name = "Hero";'
+  - 'struct FrameHeader { int count; };'
+invalid:
+  - 'const char *name = "Ryu";'
+  - 'int bof3_state = 0;'
+  - 'struct PsxHeader { int id; };'
+  - 'void psyq_call();'
+---
+id: no-engine-prefix-in-cpp
+valid:
+  - 'openbof::CameraView cam = orbit.ToCameraView(true);'
+  - 'const contract::HostServiceTable* services = nullptr;'
+  - 'u32 mask = openbof::kInputConfirm;'
+invalid:
+  - 'EngineCamera cam = orbit.ToEngineCamera(true);'
+  - 'const EngineServices* services = nullptr;'
+  - 'u32 mask = ENGINE_INPUT_CONFIRM;'
+  - 'u8 blend = ENGINE_BLEND_ALPHA;'
+---
+id: natural-naming
+valid:
+  - 'class TicketArbiter {};'
+  - 'struct DialogueMenu {};'
+  - 'class TicketCoordinator {};'
+  - 'struct AudioManager {};'
+invalid:
+  - 'class Bof3Field {};'
+  - 'struct EngineCache {};'
+  - 'struct OpenBofState {};'
+---
+id: canonical-namespaces
+valid:
+  - 'namespace math::detail {}'
+  - 'namespace bof3::domain::scenario {}'
+invalid:
+  - 'namespace color_detail {}'
+  - 'namespace bof3::sys {}'
+  - 'namespace k = detail::damage;'
+---
+id: strict-layer-includes-abi
+valid:
+  - '#include <engine/sim/game_api_abi.h>'
+  - '#include <cstdint>'
+invalid:
+  - '#include <engine/core/strings.hpp>'
+  - '#include <vector>'
+  - '#include <entt/entity/registry.hpp>'
+---
+id: strict-layer-includes-games
+valid:
+  - '#include <openbof/contract.hpp>'
+invalid:
+  - '#include <engine/client/platform.hpp>'
+  - '#include <engine/sim/game_api_abi.h>'
+---
+id: strict-layer-includes-core
+valid:
+  - '#include <engine/core/scalars.hpp>'
+invalid:
+  - '#include <engine/sim/world.hpp>'
+  - '#include <openbof/contract.hpp>'
+---
+id: strict-layer-includes-sim
+valid:
+  - '#include <contract/game_module.hpp>'
+invalid:
+  - '#include <engine/client/ui.hpp>'
+  - '#include <bof3/types.hpp>'
+---
+id: cross-layer-namespaces-games
+valid:
+  - 'openbof::CameraView cam{};'
+invalid:
+  - 'client::Device* dev = nullptr;'
+  - 'rhi::TextureHandle h{};'
+---
+id: cross-layer-namespaces-engine
+valid:
+  - 'contract::CameraView cam{};'
+invalid:
+  - 'openbof::HostServices s{};'
+  - 'bof3::Game g{};'
+---
+id: cross-layer-namespaces-sdk
+valid:
+  - 'openbof::modding::Registry r{};'
+invalid:
+  - 'bof3::Game g{};'

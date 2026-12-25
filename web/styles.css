@@ -1,0 +1,164 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #0d111a;
+  color: #e6ecf5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 1.25rem;
+}
+
+.shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: grid;
+  gap: 1rem;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.subtitle {
+  margin: 0.2rem 0 0;
+  color: #93a4bd;
+  font-size: 0.9rem;
+}
+
+.badge {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: #233046;
+  color: #cfe0ff;
+}
+
+.viewport-card {
+  position: relative;
+  border: 1px solid #263248;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #070a10;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0b101b;
+}
+
+.source-url-row {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-top: 1px solid #1e283b;
+  background: #0f1522;
+}
+
+.source-url-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #354969;
+  border-radius: 6px;
+  background: #080c13;
+  color: #e6ecf5;
+  font-size: 0.86rem;
+}
+
+.dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid #1e283b;
+  background: #121826;
+}
+
+.dropzone.dragging {
+  background: #1d2c47;
+}
+
+.progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid #1e283b;
+  background: #0f1522;
+  font-size: 0.82rem;
+  color: #a9bedb;
+}
+
+#progress-bar {
+  flex: 1;
+  height: 0.55rem;
+  accent-color: #5b9dff;
+}
+
+.file-btn,
+button {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #354969;
+  border-radius: 6px;
+  background: #1d2a40;
+  color: #e6ecf5;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.file-btn input {
+  display: none;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.hud {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #263248;
+  border-radius: 8px;
+  background: #121826;
+  font-size: 0.88rem;
+}
+
+.log {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  min-height: 4rem;
+  max-height: 10rem;
+  overflow: auto;
+  border: 1px solid #263248;
+  border-radius: 8px;
+  background: #080c13;
+  color: #9cb2cf;
+  font-size: 0.8rem;
+}

@@ -1,0 +1,31 @@
+/* HD translucent obsidian and gold modern layout (theme id: bof3.modern). */
+body.theme-modern {
+    --color-bg-backdrop: #07090fcc;
+    --color-surface: #111521e0;
+    --color-surface-alt: #1b2234ea;
+    --color-border-outer: #d4af37ff;
+    --color-border-inner: #39445eff;
+    --color-text: #f5f7fbff;
+    --color-text-muted: #a6b2caff;
+    --color-accent: #ecc968ff;
+    --color-focus: #ffe58fff;
+
+    --color-cta-bg: #ecc968ff;
+    --color-cta-text: #0b0e17ff;
+    --color-cta-border: #ffe58fff;
+    --color-card-bg: #1b2234ea;
+    --color-card-border: #39445eff;
+    --color-card-text: #f5f7fbff;
+    --color-meta-bg: #111521e0;
+    --color-meta-text: #a6b2caff;
+
+    --color-hp: #38d37eff;
+    --color-hp-low: #f05a5aff;
+    --color-ap: #4ea5ffff;
+    --color-boss: #d93f66ff;
+    --color-boss-phase: #ff9f43ff;
+
+    --radius-sm: 6dp;
+    --radius-md: 12dp;
+    --border-bevel: 2dp;
+}

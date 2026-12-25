@@ -1,0 +1,12 @@
+id: no-std-any
+language: Cpp
+severity: error
+message: "Use a typed component or a variant for runtime state."
+files:
+  - "engine/**"
+  - "sdk/**"
+  - "games/**"
+ignores:
+  - "games/bof3/assets/formats/**"
+rule:
+  pattern: std::any

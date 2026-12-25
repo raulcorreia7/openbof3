@@ -1,0 +1,16 @@
+id: gameplay-scalars
+language: Cpp
+severity: error
+message: "Give gameplay values an explicit portable width from <bof3/types.hpp>."
+files:
+  - "games/bof3/*.hpp"
+  - "games/bof3/{assets,systems,story,render}/**/*.{hpp,cpp}"
+ignores:
+  - "games/bof3/assets/{formats,import}/**"
+  - "games/bof3/**/tests/**"
+rule:
+  all:
+    - any:
+        - kind: primitive_type
+        - kind: sized_type_specifier
+    - regex: '^(int|float|double|unsigned|unsigned int|unsigned short|unsigned char|signed char|short)$'

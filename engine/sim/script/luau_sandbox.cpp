@@ -1,0 +1,178 @@
+#include <engine/core/vfs/vfs.hpp>
+#include <engine/sim/luau_sandbox.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <lua.h>
+#include <luacode.h>
+#include <lualib.h>
+
+namespace sim::luau_sandbox {
+
+void* QuotaAlloc(void* ud, void* ptr, usize osize, usize nsize) noexcept {
+    auto* quota = static_cast<QuotaState*>(ud);
+    if (nsize == 0) {
+        if (ptr != nullptr) {
+            quota->bytes_allocated = quota->bytes_allocated >= osize ? (quota->bytes_allocated - osize) : 0u;
+            std::free(ptr);
+        }
+        return nullptr;
+    }
+
+    const usize old_bytes = ptr != nullptr ? osize : 0u;
+    if (nsize > old_bytes) {
+        const usize delta = nsize - old_bytes;
+        if (delta > quota->quotas.max_memory_bytes || quota->bytes_allocated > quota->quotas.max_memory_bytes - delta) {
+            return nullptr;
+        }
+    }
+
+    void* mem = std::realloc(ptr, nsize);
+    if (mem == nullptr) return nullptr;
+
+    if (nsize >= old_bytes) {
+        quota->bytes_allocated += (nsize - old_bytes);
+    } else {
+        const usize shrink = old_bytes - nsize;
+        quota->bytes_allocated = quota->bytes_allocated >= shrink ? (quota->bytes_allocated - shrink) : 0u;
+    }
+    return mem;
+}
+
+void InterruptCallback(lua_State* l, int gc) {
+    if (gc >= 0) return;
+    auto* quota = static_cast<QuotaState*>(lua_getthreaddata(l));
+    if (quota == nullptr || !quota->interrupt_armed) return;
+    if (++quota->interrupt_ticks > quota->quotas.max_interrupt_ticks) {
+        luaL_error(l, "luau instruction quota exceeded");
+    }
+}
+
+lua_State* CreateSandboxedState(QuotaState& quota, int (*require_fn)(lua_State*), void* require_ud) {
+    lua_State* l = lua_newstate(&QuotaAlloc, &quota);
+    if (l == nullptr) return nullptr;
+    lua_setthreaddata(l, &quota);
+    lua_callbacks(l)->interrupt = &InterruptCallback;
+
+    luaL_openlibs(l);
+    for (const char* blocked : {"os", "io", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"}) {
+        lua_pushnil(l);
+        lua_setglobal(l, blocked);
+    }
+
+    if (require_fn != nullptr) {
+        lua_pushlightuserdata(l, require_ud);
+        lua_pushcclosure(l, require_fn, "require", 1);
+        lua_setglobal(l, "require");
+    }
+    return l;
+}
+
+bool IsUnsafeRequirePath(StrView path) noexcept {
+    return path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':') ||
+           path.contains('\0');
+}
+
+Str NormalizeRequirePath(StrView raw) {
+    Str out;
+    out.reserve(raw.size());
+    for (const char ch : raw) {
+        out.push_back((ch == '.' || ch == '\\') ? '/' : ch);
+    }
+    constexpr StrView kLuauSuffix = "/luau";
+    if (out.ends_with(kLuauSuffix)) {
+        out.resize(out.size() - kLuauSuffix.size());
+    }
+    return out;
+}
+
+Opt<Str> LoadRequireSource(const io::Mount& mount, StrView normalized, usize max_bytes) {
+    const Str direct = Str(normalized) + ".luau";
+    if (auto src = io::ReadText(mount, direct, max_bytes)) return std::move(*src);
+    const Str scripts_path = "scripts/" + direct;
+    if (auto src = io::ReadText(mount, scripts_path, max_bytes)) return std::move(*src);
+    return std::nullopt;
+}
+
+bool PushLuaErrorMessage(lua_State* l, StrView message) {
+    luaL_where(l, 1);
+    lua_pushlstring(l, message.data(), message.size());
+    lua_concat(l, 2);
+    return false;
+}
+
+Expected<void, Str> CompileAndLoadChunk(lua_State* l, StrView chunk_name, StrView source, usize max_script_bytes) {
+    if (l == nullptr) return std::unexpected(Str{"Luau VM not initialized"});
+    if (source.size() > max_script_bytes) {
+        return std::unexpected(Str(chunk_name) + ": script too large");
+    }
+    lua_CompileOptions opts{};
+    opts.optimizationLevel = 2;
+    opts.debugLevel = 1;
+
+    usize bytecode_size = 0;
+    char* bytecode = luau_compile(source.data(), source.size(), &opts, &bytecode_size);
+    if (bytecode == nullptr) {
+        return std::unexpected(Str{"luau_compile returned null"});
+    }
+
+    const Str cname = "@" + Str(chunk_name);
+    const int load_rc = luau_load(l, cname.c_str(), bytecode, bytecode_size, 0);
+    std::free(bytecode);
+
+    if (load_rc != 0) {
+        const char* err = lua_tostring(l, -1);
+        Str out{err != nullptr ? Str(err) : Str("luau load error")};
+        lua_pop(l, 1);
+        return std::unexpected(std::move(out));
+    }
+    return {};
+}
+
+bool ExecuteSafeRequire(lua_State* l, const SafeRequireContext& ctx, StrView path) {
+    if (IsUnsafeRequirePath(path)) {
+        return PushLuaErrorMessage(l, "sandbox: blocked unsafe require path");
+    }
+    if (ctx.mod_id.empty() || ctx.mount == nullptr || ctx.require_cache == nullptr || ctx.require_stack == nullptr ||
+        ctx.get_or_create_env == nullptr || ctx.invoke == nullptr) {
+        return PushLuaErrorMessage(l, "sandbox: module not found");
+    }
+
+    const Str key = NormalizeRequirePath(path);
+    if (const auto cached = ctx.require_cache->find(key); cached != ctx.require_cache->end()) {
+        lua_getref(l, cached->second);
+        return true;
+    }
+    if (std::ranges::find(*ctx.require_stack, key) != ctx.require_stack->end()) {
+        return PushLuaErrorMessage(l, "sandbox: require cycle detected");
+    }
+    auto source = LoadRequireSource(*ctx.mount, key, ctx.max_script_bytes);
+    if (!source) {
+        return PushLuaErrorMessage(l, "sandbox: module not found");
+    }
+
+    const Str chunk_name = Str(ctx.mod_id) + "/" + key + ".luau";
+    auto loaded = CompileAndLoadChunk(l, chunk_name, *source, ctx.max_script_bytes);
+    if (!loaded) {
+        return PushLuaErrorMessage(l, loaded.error());
+    }
+
+    const int env_ref = ctx.get_or_create_env(ctx.user, ctx.mod_id);
+    lua_getref(l, env_ref);
+    lua_setfenv(l, -2);
+    ctx.require_stack->push_back(key);
+    const int rc = ctx.invoke(ctx.user, ctx.mod_id, 0, 1);
+    ctx.require_stack->pop_back();
+    if (rc != 0) {
+        return false;
+    }
+    if (lua_isnil(l, -1)) {
+        lua_pop(l, 1);
+        lua_pushboolean(l, 1);
+    }
+    const int ref = lua_ref(l, -1);
+    ctx.require_cache->insert_or_assign(key, ref);
+    return true;
+}
+
+} // namespace sim::luau_sandbox

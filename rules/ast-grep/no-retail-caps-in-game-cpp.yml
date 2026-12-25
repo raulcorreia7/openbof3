@@ -1,0 +1,19 @@
+id: no-retail-caps-in-game-cpp
+language: Cpp
+severity: error
+message: "Do not hardcode PS1 retail party/gear ceilings (std::array<..., 3|6|7> or 999 / 9999999) in games/bof3/; classic caps live strictly in opt-in vanilla_caps.luau."
+files:
+  - "games/bof3/*.hpp"
+  - "games/bof3/{systems,story,render}/**/*.{hpp,cpp}"
+ignores:
+  - "games/bof3/assets/{formats,import}/**"
+  - "games/bof3/render/audio/spu_dsp.cpp"
+  - "games/bof3/importer/**"
+  - "games/bof3/**/tests/**"
+rule:
+  any:
+    - pattern: std::array<$T, 3>
+    - pattern: std::array<$T, 6>
+    - pattern: std::array<$T, 7>
+    - kind: number_literal
+      regex: "^(999|9999999)$"

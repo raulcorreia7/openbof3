@@ -1,0 +1,35 @@
+<rml>
+<head>
+    <title>Title Screen</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="title-screen" class="ui-panel">
+        <div class="ui-panel-header">{{title.heading}}</div>
+        <div class="ui-actions-row">
+            <button id="title-new-game" class="ui-touch-target ui-cta-focal" nav-up="title-theme-toggle" nav-down="title-continue" nav-left="title-settings" nav-right="title-continue">New Game</button>
+            <button id="title-continue" class="ui-touch-target" nav-up="title-theme-toggle" nav-down="title-saves" nav-left="title-new-game" nav-right="title-settings">Continue</button>
+            <button id="title-settings" class="ui-touch-target" nav-up="title-theme-toggle" nav-down="title-saves" nav-left="title-continue" nav-right="title-new-game">Settings and Mods</button>
+            <button id="title-theme-toggle" class="ui-touch-target" nav-up="title-saves" nav-down="title-new-game" nav-left="title-settings" nav-right="title-new-game">Theme: {{theme.label}}</button>
+        </div>
+        <div id="title-saves" class="ui-roster-grid">
+            <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="title-continue" nav-down="title-theme-toggle" nav-left="auto" nav-right="auto">
+                <span>Slot {{slot.index}}: {{slot.label}}</span>
+                <span class="ui-muted">{{slot.area_name}}</span>
+                <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
+            </button>
+        </div>
+    </div>
+    <div id="title-toasts" class="ui-toast-stack">
+        <div data-for="toast : notifications" class="ui-toast">
+            <div class="ui-badge">{{toast.severity}}</div>
+            <div>{{toast.title}}</div>
+        </div>
+    </div>
+</body>
+</rml>

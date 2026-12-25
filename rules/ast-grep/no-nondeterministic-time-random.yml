@@ -1,0 +1,43 @@
+id: no-nondeterministic-time-random
+language: Cpp
+severity: error
+message: "Use the simulation clock and a per-domain RNG stream. Neither wall time nor process randomness can be replayed."
+files:
+  - "engine/{core,sim,modding}/**"
+  - "sdk/abi/**"
+  - "games/**"
+ignores:
+  - "**/tests/**"
+  - "games/*/benchmarks/**"
+  - "games/*/importer/**"
+  - "games/*/assets/import/**"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/clock.{hpp,cpp}"
+  - "engine/core/crash_report.cpp"
+  - "engine/core/log/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: qualified_identifier
+            - kind: nested_namespace_specifier
+        - regex: '^(::)?std::(random_device|chrono::(system|steady|high_resolution|utc|file)_clock)(::|$)'
+        - not:
+            inside:
+              stopBy: end
+              kind: function_definition
+              has:
+                field: declarator
+                regex: '^AsyncSnapshotSaver::Submit\('
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^(::)?(std::)?(clock|timespec_get|gettimeofday|clock_gettime|localtime|localtime_r|gmtime|gmtime_r|strftime|mktime|difftime|timegm|timelocal|rand|srand|random|srandom|rand_r|getrandom|arc4random|arc4random_uniform|drand48|erand48|lrand48|nrand48)$'
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: '^(::)?(std::)?time$'
+        - has:
+            field: arguments
+            regex: '^\([^)]'

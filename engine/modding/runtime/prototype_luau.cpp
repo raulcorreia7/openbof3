@@ -1,0 +1,112 @@
+#include <engine/sim/luau_host.hpp>
+#include <openbof/modding/prototype_luau.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <ranges>
+#include <utility>
+
+namespace openbof::modding {
+
+namespace {
+
+PrototypeFieldType FieldType(const PrototypeSchema* schema, StrView name) {
+    if (!schema) return PrototypeFieldType::Any;
+    const auto it = std::ranges::find(schema->fields, name, &FieldRule::name);
+    return it == schema->fields.end() ? PrototypeFieldType::Any : it->type;
+}
+
+PrototypeValue FromNumber(f64 value, PrototypeFieldType type) {
+    // The highest signed integer rounds up to 2^63 as a double.
+    constexpr f64 kLower = static_cast<f64>(std::numeric_limits<i64>::min());
+    if (type == PrototypeFieldType::Int && value >= kLower && value < -kLower && std::trunc(value) == value)
+        return static_cast<i64>(value);
+    return value;
+}
+
+PrototypeValue FromString(const Str& value, PrototypeFieldType type) {
+    if (type != PrototypeFieldType::StringList) return value;
+    std::vector<Str> fields;
+    for (auto part : value | std::views::split(',')) {
+        if (!part.empty()) fields.emplace_back(part.begin(), part.end());
+    }
+    return fields;
+}
+
+Prototype ProjectRecord(const sim::PrototypeRecord& record, const PrototypeSchema* schema, const Prototype* existing,
+                        StrView default_mod_id) {
+    Prototype row;
+    row.category = record.category;
+    row.id = record.id;
+    row.source_mod = record.writers.empty() ? Str(default_mod_id) : record.writers.front();
+    if (record.writers.size() > 1) row.override_history.assign(record.writers.begin() + 1, record.writers.end());
+
+    // Untouched TOML values keep their integer precision and list boundaries.
+    const bool patched = existing && !record.replacement;
+    if (patched) row.fields = existing->fields;
+    const auto edited = [&](const Str& name) { return !patched || record.edits.contains(name); };
+    for (const auto& [key, value] : record.numbers)
+        if (edited(key)) row.Set(key, FromNumber(value, FieldType(schema, key)));
+    for (const auto& [key, value] : record.strings)
+        if (edited(key)) row.Set(key, FromString(value, FieldType(schema, key)));
+    for (const auto& [key, value] : record.flags)
+        if (edited(key)) row.Set(key, value);
+    return row;
+}
+
+} // namespace
+
+Expected<usize, std::vector<ValidationIssue>> ImportFromLuauDb(PrototypeRegistry& registry, const sim::PrototypeDb& db,
+                                                               StrView default_mod_id, bool synchronize) {
+    PrototypeBatch batch;
+    for (const auto& category : db.Categories()) {
+        const auto* schema = registry.FindSchema(category);
+        for (const auto& id : db.Ids(category)) {
+            const auto& record = *db.find(category, id);
+            const auto* existing = synchronize ? registry.find(category, id) : nullptr;
+            if (existing && record.writers.empty()) continue;
+            batch.definitions.push_back(ProjectRecord(record, schema, existing, default_mod_id));
+        }
+    }
+
+    auto applied = registry.Apply(std::move(batch));
+    if (!applied || !synchronize) return applied;
+    for (const auto& category : registry.Categories()) {
+        for (const auto& id : registry.Ids(category)) {
+            if (db.find(category, id)) continue;
+            if (auto removed = registry.RemovePrototype(category, id); !removed)
+                return std::unexpected(std::vector<ValidationIssue>{std::move(removed.error())});
+        }
+    }
+    return applied;
+}
+
+void ExportToLuauDb(const PrototypeRegistry& registry, sim::PrototypeDb& db) {
+    registry.ForEach([&](const Prototype& proto) {
+        sim::PrototypeRecord rec{};
+        rec.category = proto.category;
+        rec.id = proto.id;
+        for (const auto& [k, val] : proto.fields) {
+            if (const auto* iv = std::get_if<i64>(&val)) {
+                rec.numbers.insert_or_assign(k, static_cast<f64>(*iv));
+            } else if (const auto* fv = std::get_if<f64>(&val)) {
+                rec.numbers.insert_or_assign(k, *fv);
+            } else if (const auto* bv = std::get_if<bool>(&val)) {
+                rec.flags.insert_or_assign(k, *bv);
+            } else if (const auto* sv = std::get_if<Str>(&val)) {
+                rec.strings.insert_or_assign(k, *sv);
+            } else if (const auto* lv = std::get_if<std::vector<Str>>(&val)) {
+                Str joined;
+                for (usize i = 0; i < lv->size(); ++i) {
+                    if (i > 0) joined.push_back(',');
+                    joined += (*lv)[i];
+                }
+                rec.strings.insert_or_assign(k, std::move(joined));
+            }
+        }
+        db.Upsert(std::move(rec));
+    });
+}
+
+} // namespace openbof::modding

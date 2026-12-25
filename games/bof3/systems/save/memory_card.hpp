@@ -1,0 +1,120 @@
+#pragma once
+
+#include <bof3/systems/save/ps1_save_data.hpp>
+#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
+
+#include <array>
+#include <vector>
+
+namespace bof3::save {
+
+using ::core::byte;
+using ::core::ByteSpan;
+using ::core::Expected;
+using ::core::i32;
+using ::core::MutByteSpan;
+using ::core::Str;
+using ::core::StrView;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
+
+inline constexpr usize kPs1MemCardSize = 128u * 1024u;
+inline constexpr usize kPs1MemCardFrameSize = 128u;
+inline constexpr usize kPs1MemCardSlotCount = 15u;
+inline constexpr usize kPs1MemCardPortCount = 2u;
+
+// Default USA Breath of Fire III PS1 memory-card product code prefix.
+inline constexpr StrView kDefaultRetailProductPrefix = "BASCUS-94228BOF3";
+
+enum class MemoryCardPort : u8 {
+    Port1 = 0,
+    Port2 = 1,
+};
+
+enum class MemoryCardError : u8 {
+    None = 0,
+    InvalidCardSize,
+    CorruptHeader,
+    InvalidSlot,
+    SlotEmpty,
+    NoSpace,
+    CorruptChain,
+    InvalidSaveData,
+};
+
+struct MemoryCardSlotInfo {
+    MemoryCardPort port = MemoryCardPort::Port1;
+    u32 slot = 1u; // 1..15
+    bool occupied = false;
+    bool corrupt = false;
+    bool is_bof3_save = false;
+    bool has_obs2 = false;
+    Str filename{};
+    u32 size_bytes = 0u;
+    RetailSaveSlotSummary summary{};
+};
+
+// Creates a freshly formatted 128 KiB PS1 .mcr memory card image with valid XOR checksums.
+[[nodiscard]] std::vector<byte> MakeBlankMemoryCard();
+
+// Validates a 128 KiB PS1 .mcr memory card header and directory XOR checksums.
+[[nodiscard]] bool ValidateMemoryCard(ByteSpan card) noexcept;
+
+// Builds the retail BOF3 PS1 filename for slot 1..15 (e.g. "BASCUS-94228BOF300" .. "BASCUS-94228BOF314").
+[[nodiscard]] Str FormatRetailSlotFilename(u32 slot_1_based, StrView prefix = kDefaultRetailProductPrefix);
+
+// Writes a byte-exact RetailSaveData (+ optional OBS2 extension) into a specific slot (1..15) of a PS1 .mcr image.
+[[nodiscard]] Expected<u32, MemoryCardError>
+WriteRetailSaveToCard(MutByteSpan card, u32 slot_1_based, const RetailSaveData& data,
+                      StrView title = "BREATH OF FIRE III", const Obs2Extension* obs2 = nullptr,
+                      StrView product_prefix = kDefaultRetailProductPrefix);
+
+// Reads and verifies a RetailSaveData (+ optional OBS2 extension) from slot 1..15 of a PS1 .mcr image.
+[[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> ReadRetailSaveFromCard(ByteSpan card, u32 slot_1_based);
+
+// Deletes slot 1..15 from a PS1 .mcr image (marks directory frame free and updates XOR checksum).
+[[nodiscard]] Expected<void, MemoryCardError> DeleteCardSlot(MutByteSpan card, u32 slot_1_based);
+
+// Scans all 15 blocks of a PS1 .mcr image on the given port.
+[[nodiscard]] Expected<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, MemoryCardError>
+InspectMemoryCard(ByteSpan card, MemoryCardPort port = MemoryCardPort::Port1);
+
+// Interactive memory-card browser supporting Port 1 and Port 2 tabs across all 15 blocks each (30 total slots).
+class MemoryCardBrowser {
+public:
+    MemoryCardBrowser();
+
+    void LoadCard(MemoryCardPort port, std::vector<byte> card_bytes);
+    void FormatCard(MemoryCardPort port);
+    [[nodiscard]] ByteSpan CardBytes(MemoryCardPort port) const noexcept;
+    [[nodiscard]] MutByteSpan MutableCardBytes(MemoryCardPort port) noexcept;
+
+    void SelectPort(MemoryCardPort port) noexcept;
+    void TogglePort() noexcept;
+    [[nodiscard]] MemoryCardPort ActivePort() const noexcept { return m_active_port; }
+
+    void SelectSlot(u32 slot_1_based) noexcept;
+    void MoveCursor(i32 delta) noexcept;
+    [[nodiscard]] u32 SelectedSlot() const noexcept { return m_selected_slot; } // 1..15
+
+    [[nodiscard]] const std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>& ActiveSlots() const noexcept;
+    [[nodiscard]] const MemoryCardSlotInfo& SelectedSlotInfo() const noexcept;
+
+    [[nodiscard]] Expected<u32, MemoryCardError> SaveToSelected(const RetailSaveData& data,
+                                                                StrView title = "BREATH OF FIRE III",
+                                                                const Obs2Extension* obs2 = nullptr);
+    [[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> LoadFromSelected() const;
+    [[nodiscard]] Expected<void, MemoryCardError> DeleteSelected();
+
+private:
+    void RefreshPort(MemoryCardPort port);
+
+    std::array<std::vector<byte>, kPs1MemCardPortCount> m_cards{};
+    std::array<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, kPs1MemCardPortCount> m_slots{};
+    MemoryCardPort m_active_port = MemoryCardPort::Port1;
+    u32 m_selected_slot = 1u;
+};
+
+} // namespace bof3::save

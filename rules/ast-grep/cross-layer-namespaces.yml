@@ -1,0 +1,46 @@
+id: cross-layer-namespaces-games
+language: Cpp
+severity: error
+message: "games/** must not reference presentation namespaces (client::, rhi::, or slang::)."
+files:
+  - "games/*/*.{hpp,cpp,cc,inl}"
+  - "games/*/{src,domain,systems,battle,ui,schema,media}/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "games/**/tests/**"
+rule:
+  all:
+    - any:
+        - kind: qualified_identifier
+        - kind: nested_namespace_specifier
+    - regex: '^(::)?(client|rhi|slang)::'
+---
+id: cross-layer-namespaces-engine
+language: Cpp
+severity: error
+message: "engine/{core,sim}/** must not reference openbof:: or bof3::."
+files:
+  - "engine/{core,sim}/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "engine/{core,sim}/tests/**"
+rule:
+  all:
+    - any:
+        - kind: qualified_identifier
+        - kind: nested_namespace_specifier
+    - regex: '^(::)?(openbof|bof3)::'
+---
+id: cross-layer-namespaces-sdk
+language: Cpp
+severity: error
+message: "sdk/{abi,content}/** and engine/modding/** must not reference bof3::."
+files:
+  - "sdk/{abi,content}/**/*.{hpp,cpp,cc,inl}"
+  - "engine/modding/**/*.{hpp,cpp,cc,inl}"
+ignores:
+  - "**/tests/**"
+rule:
+  all:
+    - any:
+        - kind: qualified_identifier
+        - kind: nested_namespace_specifier
+    - regex: '^(::)?bof3::'

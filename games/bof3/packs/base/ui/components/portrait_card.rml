@@ -1,0 +1,25 @@
+<rml>
+<head>
+    <title>Portrait Card Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <button id="component-portrait-card" class="ui-portrait-card ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
+        <div class="ui-portrait-frame">
+            <span>{{member.portrait_tag}}</span>
+        </div>
+        <div class="ui-stat-bar">
+            <span>{{member.name}} (Lv.{{member.level}})</span>
+            <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}}</span>
+            <div class="ui-stat-bar-track">
+                <div class="ui-stat-bar-fill-hp" data-style-width="member.hp_percent + '%'"></div>
+            </div>
+            <span class="ui-muted">AP {{member.ap}} / {{member.max_ap}}</span>
+            <div class="ui-stat-bar-track">
+                <div class="ui-stat-bar-fill-ap" data-style-width="member.ap_percent + '%'"></div>
+            </div>
+        </div>
+    </button>
+</body>
+</rml>

@@ -1,0 +1,79 @@
+#pragma once
+
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/field/field_forage.hpp>
+#include <bof3/systems/field/rock_collision.hpp>
+#include <bof3/systems/party/personal_actions.hpp>
+#include <engine/core/math.hpp>
+#include <engine/sim/rng_modes.hpp>
+#include <engine/sim/world.hpp>
+
+#include <vector>
+
+namespace bof3::field {
+
+using ::core::f32;
+using ::core::i32;
+using ::core::Span;
+using ::core::u32;
+using ::core::u8;
+using ::core::Vec2;
+using ::core::Vec3;
+enum class PersonalEntityKind : u8 {
+    None = 0,
+    RyuSlash,
+    ReiLockpick,
+    TeepoKick,
+    NinaWing,
+    MomoCannon,
+    PecoHeadbutt,
+    GarrPush,
+};
+
+struct PersonalActionEntity {
+    entt::entity entity = entt::null;
+    PersonalEntityKind kind = PersonalEntityKind::None;
+    CharacterForm form = CharacterForm::None;
+    Vec3 position{0.0f};
+    Vec3 velocity{0.0f};
+    f32 radius = 0.5f;
+    u8 facing = 5u;
+    u32 remaining_ticks = 0u;
+    FieldForage::State forage_state{};
+    bool active = false;
+    bool hit_triggered = false;
+};
+
+struct PersonalActionHitResult {
+    PersonalEntityKind kind = PersonalEntityKind::None;
+    bool hit_target = false;
+    bool unlocked_chest = false;
+    bool pushed_rock = false;
+    bool forage_berries = false;
+    bool forage_caterpillar = false;
+    u32 bonus_coins = 0u;
+    Vec2 hit_cell{0.0f};
+};
+
+// Manages physical personal-action entities (Ryu slash, Rei lockpick, Teepo kick, Nina/Momo/Peco/Garr actions)
+// wired through FieldForage, RockCollision, and PersonalActionRules.
+class PersonalActionManager {
+public:
+    PersonalActionEntity* Spawn(sim::SimWorld& world, CharacterForm form, Vec3 leader_pos, u8 facing);
+
+    std::vector<PersonalActionHitResult> Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
+                                              const RockCollision& rock_rules, const FieldForage& forage_rules,
+                                              bool target_locked, i32 target_cell_code);
+
+    void Clear(sim::SimWorld& world);
+
+    [[nodiscard]] Span<const PersonalActionEntity> ActiveEntities() const noexcept { return m_entities; }
+    [[nodiscard]] bool HasActive() const noexcept { return !m_entities.empty(); }
+
+    [[nodiscard]] static PersonalEntityKind KindForForm(CharacterForm form) noexcept;
+
+private:
+    std::vector<PersonalActionEntity> m_entities{};
+};
+
+} // namespace bof3::field

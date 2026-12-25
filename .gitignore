@@ -1,0 +1,9 @@
+build/
+.cache/
+.ruff_cache/
+*.swp
+*.swo
+*~
+
+__pycache__/
+*.pyc

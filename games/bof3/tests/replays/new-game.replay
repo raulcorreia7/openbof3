@@ -1,0 +1,31 @@
+# bof3-replay-v1 vanilla=true fast_cd=false text=1 rollback=false desert=false no_encounters=false exp=1 zenny=1 drops=1 rng=original skip_logo=false
+# version = 1
+# serial = "SLUS-00422"
+# track_sha256 = ["94835d58c8b19c39b551039010ee9669861f1421958002b2f6927bb2d50f2f55", "ce5509fad13f6210656c9d29fb536b47abe5f824467177652c91b5c500470c77"]
+# tick_rate = [53693175, 897619]
+# soak_seed = 0
+# dimensions = [1280, 960]
+# audio_rate = 44100
+# ticks = 3100
+# pcm_sha256 = "1b5a7643a7984a0dce4424530cdf630353fe91b0b1e585c1e468331d0a156eb7"
+# start = "blank"
+# residency = [
+#   [1, "+exe/slus_004_22"],
+#   [631, "+emi/etc/game/00"],
+#   [633, "+emi/etc/game/01"],
+#   [2719, "-emi/etc/game/01"],
+#   [2741, "+emi/etc/start/08"],
+#   [2742, "+emi/etc/start/09"],
+# ]
+
+# shot 883 title emi/etc/game/01
+# shot 1901 title_menu emi/etc/game/01
+# shot 2501 title_new_game emi/etc/game/01
+# shot 3100 name_entry emi/etc/start/09
+
+at 1601 hold start for 12
+at 2001 hold cross for 12
+at 2601 hold start for 12
+at 2800 hold cross for 12
+at 3000 hold cross for 8
+at 3080 hold cross for 8

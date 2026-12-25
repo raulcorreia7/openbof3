@@ -1,0 +1,77 @@
+#pragma once
+
+#include <engine/client/audio.hpp>
+#include <engine/core/dynlib.hpp>
+#include <engine/core/memory/heap_box.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/sim/host_bridge.hpp>
+
+#include <map>
+#include <vector>
+
+namespace client {
+
+using core::cstr;
+using core::DynLib;
+using core::f64;
+using core::i16;
+using core::Span;
+using core::Str;
+using core::u32;
+using core::u64;
+using core::Vec3;
+
+class Media {
+public:
+    Media();
+    ~Media();
+    Media(const Media&) = delete;
+    Media& operator=(const Media&) = delete;
+
+    [[nodiscard]] bool Open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
+                            std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0,
+                            const io::AsyncVFS* vfs = nullptr);
+    // A host-owned opening precedes the first game tick. Catalog previews run in the game.
+    [[nodiscard]] bool PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
+    enum class Playback { Live, Offscreen };
+    void Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode);
+    void ApplyFrameAudio(sim::RenderFrameOutput& frame);
+    void BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept;
+    void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
+    [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {
+        return m_audio ? m_audio->MeterSnapshot() : AudioMeterSnapshot{};
+    }
+    [[nodiscard]] u64 RenderedFrames() const { return m_audio ? m_audio->RenderedFrames() : 0u; }
+    [[nodiscard]] u64 AudibleFrames() const { return m_audio ? m_audio->AudibleFrames() : 0u; }
+    [[nodiscard]] u64 XrunCount() const { return m_audio ? m_audio->XrunCount() : 0u; }
+    [[nodiscard]] u64 MovieFrames() const { return m_movie_frames; }
+    [[nodiscard]] u32 ActiveSelection() const;
+    [[nodiscard]] bool PlayingMovie() const;
+    [[nodiscard]] bool ShouldSkip(const sim::InputSnapshot& input) const;
+    void SkipMovie();
+    void Shutdown() noexcept;
+
+private:
+    void SyncFrameAudioAssets(sim::RenderFrameOutput& frame);
+    void PlayVoiceCommand(const sim::AudioCommand& cmd, const Vec3& listener_pos);
+    void ApplyVoiceParams(const sim::AudioCommand& cmd);
+    void ApplyAudioCommand(const sim::AudioCommand& cmd, sim::RenderFrameOutput& frame);
+    bool PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
+    bool m_opening = false;
+    struct Playlist;
+    struct Movie;
+    struct VideoStreams;
+    struct Impl;
+    core::memory::HeapBox<Impl> m_impl;
+    core::memory::HeapBox<Movie> m_movie;
+    u64 m_movie_frames = 0;
+    u32 m_opening_skip_mask = 0;
+    std::vector<core::AudioClip> m_clips;
+    std::map<u64, core::AudioClip> m_bank_clips;
+    std::map<u64, VoiceHandle> m_voice_handles;
+    Str m_attached_synth_name;
+    // Close the callback stream before freeing the immutable clips and movie queue.
+    core::memory::HeapBox<client::SoundWorld> m_audio;
+};
+
+} // namespace client

@@ -1,0 +1,25 @@
+id: no-sdl-symbols
+language: Cpp
+severity: error
+message: "Keep SDL types, flags and function pointers inside the client implementation or GPU backend."
+files:
+  - "engine/**"
+  - "hosts/headless/**"
+  - "sdk/**"
+  - "games/**"
+ignores:
+  - "engine/client/{render,audio,ui,editor,fx,tests}/**"
+  - "engine/platform/sdl/**"
+  - "engine/platform/tests/**"
+  - "engine/rhi/sdl_gpu/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: type_identifier
+            - kind: identifier
+            - kind: namespace_identifier
+            - kind: field_identifier
+        - regex: '^SDL_'
+    - kind: preproc_arg
+      regex: '\bSDL_'

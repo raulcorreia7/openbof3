@@ -1,0 +1,25 @@
+id: no-simulation-upward-references
+language: Cpp
+severity: error
+message: "Pass typed input, time and host callbacks into the simulation. Keep presentation and storage outside it."
+files:
+  - "engine/{core,sim}/**"
+ignores:
+  - "engine/{core,sim}/tests/**"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/memory/{vm.hpp,arena.cpp,arena_vm.hpp,arena_vm_*.cpp}"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: qualified_identifier
+            - kind: nested_namespace_specifier
+            - kind: preproc_arg
+        - regex: '\b(client|rhi|slang|platform)\s*::'
+    - all:
+        - kind: namespace_identifier
+        - inside:
+            any:
+              - kind: namespace_definition
+              - kind: namespace_alias_definition
+        - regex: '^(client|rhi|slang|platform)$'

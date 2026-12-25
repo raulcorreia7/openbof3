@@ -1,0 +1,23 @@
+<rml>
+<head>
+    <title>Dialogue Overlay</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/dialogue_box.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="dialogue-overlay" class="ui-dialogue-box">
+        <div class="ui-panel-header">{{dialogue.speaker}}</div>
+        <p>{{dialogue.body}}</p>
+        <div id="dialogue-choices" class="ui-actions-row">
+            <button data-for="choice : dialogue.choices" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">{{choice}}</button>
+        </div>
+        <div class="ui-actions-row">
+            <button id="dialogue-next" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">Continue</button>
+        </div>
+    </div>
+</body>
+</rml>

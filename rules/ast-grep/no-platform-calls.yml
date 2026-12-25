@@ -1,0 +1,21 @@
+id: no-platform-calls
+language: Cpp
+severity: error
+message: "Move native window, memory, process and module calls behind a platform adapter."
+files:
+  - "engine/{core,sim}/**"
+  - "hosts/headless/**"
+  - "sdk/**"
+  - "games/**"
+ignores:
+  - "engine/**/tests/**"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/dynlib_*.cpp"
+  - "engine/core/memory/arena_vm_*.cpp"
+  - "sdk/**/tests/**"
+  - "games/**/importer/**"
+  - "games/**/assets/{formats,import}/**"
+  - "games/**/tests/**"
+rule:
+  kind: identifier
+  regex: '^(LoadLibrary(Ex)?[AW]?|GetProcAddress|FreeLibrary|CreateFile[AW]?|VirtualAlloc|VirtualFree|dlopen|dlsym|dlclose|mmap|munmap|fork|execve|CreateProcess[AW]?)$'

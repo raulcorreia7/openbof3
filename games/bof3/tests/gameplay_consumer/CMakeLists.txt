@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.25)
+project(GameplayConsumer LANGUAGES CXX)
+
+if(USE_INSTALLED_GAMEPLAY)
+	find_package(OpenBOFGameplay CONFIG REQUIRED)
+else()
+	set(OPENBOF_BUILD_GAMEPLAY ON)
+	set(BUILD_TESTING OFF)
+	add_subdirectory("../../../.." openbof EXCLUDE_FROM_ALL)
+endif()
+if(TARGET bof3_game OR TARGET bof3_importer)
+	message(FATAL_ERROR "Gameplay-only builds must leave the campaign and importer disabled")
+endif()
+
+add_executable(conversion main.cpp)
+target_link_libraries(conversion PRIVATE OpenBOF::Gameplay)
+enable_testing()
+add_test(NAME gameplay_consumer COMMAND conversion)

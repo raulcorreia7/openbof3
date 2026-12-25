@@ -1,0 +1,121 @@
+#include <engine/rhi/rhi.hpp>
+
+#include <doctest/doctest.h>
+
+namespace {
+
+using namespace rhi;
+
+TEST_CASE("rhi_nextgen: sampler anisotropy clamps cleanly against device capabilities") {
+    Device device;
+    const DeviceCapabilities caps = Device::Capabilities();
+
+    const SamplerHandle disabled = device.CreateSampler(SamplerDesc{true, false, false, 8.0f});
+    REQUIRE(device.Valid(disabled));
+    const Opt<SamplerDesc> disabled_desc = device.GetSamplerDesc(disabled);
+    REQUIRE(disabled_desc.has_value());
+    CHECK_FALSE(disabled_desc->enable_anisotropy);
+    CHECK(disabled_desc->max_anisotropy == doctest::Approx(1.0f));
+
+    const SamplerHandle high = device.CreateSampler(SamplerDesc{true, true, true, 64.0f});
+    REQUIRE(device.Valid(high));
+    const Opt<SamplerDesc> high_desc = device.GetSamplerDesc(high);
+    REQUIRE(high_desc.has_value());
+
+    const SamplerHandle low = device.CreateSampler(SamplerDesc{true, false, true, 0.25f});
+    REQUIRE(device.Valid(low));
+    const Opt<SamplerDesc> low_desc = device.GetSamplerDesc(low);
+    REQUIRE(low_desc.has_value());
+
+    if (caps.supports_anisotropy) {
+        CHECK(high_desc->enable_anisotropy);
+        CHECK(high_desc->max_anisotropy == doctest::Approx(16.0f));
+        CHECK(low_desc->enable_anisotropy);
+        CHECK(low_desc->max_anisotropy == doctest::Approx(1.0f));
+    } else {
+        CHECK_FALSE(high_desc->enable_anisotropy);
+        CHECK(high_desc->max_anisotropy == doctest::Approx(1.0f));
+        CHECK_FALSE(low_desc->enable_anisotropy);
+        CHECK(low_desc->max_anisotropy == doctest::Approx(1.0f));
+    }
+
+    device.DestroySampler(low);
+    device.DestroySampler(high);
+    device.DestroySampler(disabled);
+    CHECK_FALSE(device.GetSamplerDesc(disabled).has_value());
+}
+
+TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async queue fence stats") {
+    Device device;
+    const DeviceCapabilities caps = Device::Capabilities();
+    CHECK_FALSE(caps.supports_async_compute);
+    CHECK(device.CompletedAsyncFence() == 0u);
+
+    const PipelineHandle compute_pso = device.CreatePipeline(PipelineDesc{StrID{"compute_test"}, 0xC001u, "compute"});
+    REQUIRE(device.Valid(compute_pso));
+
+    const BufferHandle indirect_buf =
+        device.CreateBuffer(BufferDesc{sizeof(IndirectDispatchCommand) * 2u, 4u, "indirect", BufferUsage::Indirect});
+    const BufferHandle vertex_buf = device.CreateBuffer(BufferDesc{32u, 16u, "vb", BufferUsage::Vertex});
+    REQUIRE(device.Valid(indirect_buf));
+    REQUIRE(device.Valid(vertex_buf));
+
+    const CommandListHandle cmd = device.BeginCommandList(QueueKind::Graphics);
+    // Indirect dispatch outside a compute pass must fail.
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
+
+    ComputePassDesc async_pass{};
+    async_pass.debug_name = "async_cull";
+    async_pass.queue = QueueKind::AsyncCompute;
+    REQUIRE(device.CmdBeginComputePass(cmd, async_pass));
+
+    // Must bind a compute pipeline before indirect dispatch.
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
+    device.CmdBindComputePipeline(cmd, compute_pso);
+
+    // Reject wrong usage, unaligned offset, and out-of-bounds offset.
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, vertex_buf, 0u));
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 2u));
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, sizeof(IndirectDispatchCommand) + 4u));
+
+    device.CmdDispatch(cmd, 4u, 2u, 1u);
+    CHECK(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
+    device.CmdEndComputePass(cmd);
+
+    // Transitioning into a graphics pass after async compute increments sync counter.
+    device.CmdBeginPass(cmd, RenderPassDesc{"gfx_after_async"});
+    device.CmdEndPass(cmd);
+
+    const FrameStats stats = device.Submit(cmd);
+    CHECK(stats.compute_pass_count == 1u);
+    CHECK(stats.dispatch_calls == 2u);
+    CHECK(stats.indirect_dispatch_calls == 1u);
+    CHECK(stats.async_compute_dispatches == 2u);
+    CHECK(stats.async_queue_syncs == 1u);
+    CHECK(stats.async_fence_value == 1u);
+    CHECK(stats.pass_count == 1u);
+    CHECK(device.CompletedAsyncFence() == 1u);
+
+    // A dedicated async compute command list also advances the monotonic fence on submit.
+    const CommandListHandle async_cmd = device.BeginCommandList(QueueKind::AsyncCompute);
+    ComputePassDesc second_async{};
+    second_async.debug_name = "async_particles";
+    second_async.queue = QueueKind::AsyncCompute;
+    REQUIRE(device.CmdBeginComputePass(async_cmd, second_async));
+    device.CmdBindComputePipeline(async_cmd, compute_pso);
+    device.CmdDispatch(async_cmd, 8u, 1u, 1u);
+    device.CmdEndComputePass(async_cmd);
+    const FrameStats async_stats = device.Submit(async_cmd);
+
+    CHECK(async_stats.compute_pass_count == 1u);
+    CHECK(async_stats.async_compute_dispatches == 1u);
+    CHECK(async_stats.async_queue_syncs == 1u);
+    CHECK(async_stats.async_fence_value == 2u);
+    CHECK(device.CompletedAsyncFence() == 2u);
+
+    device.DestroyBuffer(vertex_buf);
+    device.DestroyBuffer(indirect_buf);
+    device.DestroyPipeline(compute_pso);
+}
+
+} // namespace

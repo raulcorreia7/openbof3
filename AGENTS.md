@@ -1,0 +1,122 @@
+# OpenBOF3 agent guide
+
+Authoritative guide for OpenBOF, an independent, clean-room C++23 engine and Breath of Fire III
+reimplementation that loads assets at runtime from the user's legally obtained retail PlayStation
+disc image or extracted disc folder (zero copyrighted assets, zero original game code, zero direct
+code porting). For coding style, naming, and interface rules, see
+[`docs/coding-style.md`](docs/coding-style.md). For branch, worktree, and modder workspace rules,
+see [`docs/AGENTS.md`](docs/AGENTS.md). For fast LLM/agent orientation, see [`llms.txt`](llms.txt).
+
+## Architecture and layer DAG
+
+```text
+engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
+```
+
+- Thin hosts live in `engine/hosts/client/` (`openbof_client`, output `openbof`) and
+  `engine/hosts/headless/` (`openbof_headless`).
+- `games/bof3/importer/` builds the optional retail disc importer shared library (`bof3_importer`,
+  output `bof3_importer.{dll,so,dylib}`).
+- `engine/` and `sdk/include/` are 100% game-agnostic and PSX-free (enforced by
+  `cmake/CheckLayerHygiene.cmake`).
+- Public C++23 SDK headers live under `sdk/include/openbof/sdk/` (`openbof::sdk`), modding headers
+  under `sdk/modding/include/openbof/modding/` (`openbof::sdk::modding`), and the C11 ABI header
+  under `sdk/abi/include/openbof/sdk/game_api.h`.
+- Rust is allowed at the application/consumer layer (CLIs, editors, tools); everything below the
+  application layer is C++ exposing a C ABI (for cross-language/FFI/plugin consumers) or C++ ABI
+  (for native C++ consumers). Do not add Rust dependencies to `engine/` or `sdk/`.
+
+## Shared library isolation
+
+- `game.so` (plus its non-Apple Unix compatibility symlink `libbof3_game.so`) and
+  `openbof_headless` must have zero linkage to and zero headers from `libSDL3`,
+  `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
+  game targets with `-fno-gnu-unique` on non-Apple Unix).
+- All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/importer/`,
+  `sdk/ffi/src/`, and `tools/cook/openbof_cook.py`. `bof3/content/retail/` includes are gated by
+  `cmake/CheckLayerHygiene.cmake`.
+- Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
+  `CMakePresets.json`, or `cmake/`.
+
+## C++23, EnTT, Luau, and runtime discipline
+
+Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RHI, `simdjson`,
+`spdlog`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
+
+- Use `<engine/base/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
+  imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64`, and related aliases. Preserve C
+  types in C headers and the external SDK ABI.
+- **Comments and docstrings:** Explain what a system, symbol, or invariant does in domain terms
+  (and why where non-obvious).
+- **ABI versioning:** Never use `V1`/`V2` suffixes on ABI structs; version with `abi_version` and
+  `struct_size` (`rules/ast-grep/no-version-suffix-api.yml`).
+- **Containers and JSON:** Use `ankerl::unordered_dense` on hot paths and `simdjson` for JSON
+  parsing; never use `std::any` or node-based `std::unordered_map` on hot paths.
+- **No hardcoded retail caps:** Keep C++ uncapped (party size, stats, level, gear slots, stacks,
+  Zenny). Classic PS1 caps live exclusively in opt-in `games/bof3/packs/vanilla_caps/`.
+- **Deterministic RNG:** Use `Xoshiro256PlusPlus` and `RNGHub::split_stream`.
+- **Virtual arenas:** Use `acquire_scratch()`, `FrameArena`, `AreaArena`, `SlotPool<T>`, and
+  `TLSFPool`; avoid per-frame heap churn.
+- **Frame pacing:** Use OS-blocking frame pacing (no busy-wait spin loops).
+- **Permissive license stack:** Wuffs `v0.4` for standard images (guarded `stb_image` fallback for
+  exotic formats), `dav1d` + `libopus` for WebM (AV1+Opus), built-in STR/MDEC decoder for disc
+  video, zero FFmpeg, zero GPL/LGPL codecs.
+- **UI:** Native C++ Dear ImGui for debug/inspector overlays; never add `cimgui`. Use RmlUi for
+  replaceable player-facing documents.
+
+## Modding and assets
+
+- **Two-stage loading:** `data.luau` -> `data-updates.luau` -> `data-final-fixes.luau` ->
+  prototype freeze -> `control.luau`.
+- **Strict Luau (`tools/check_luau.py`):** Put `--!strict` on line 1 of every `.luau` file; use
+  explicit named `type` / `export type` aliases with zero anonymous inline table types, untyped
+  parameters/returns, or `any` escapes. Keep `sdk/luau/openbof3.d.luau` and
+  `engine/sim/src/script/luau_dts_emitter.cpp` in sync.
+- **Zero synthetic placeholders:** Render and play real retail disc assets (via `BOF3_DISC`) or
+  mod-provided cooked assets only.
+- **Semantic domain names:** Prove each subsystem on the Act 1 vertical slice
+  (`Boot -> Dauna Mine SCENA00 -> Battle -> World Map -> Cedar Woods SCENA01`) before horizontal
+  expansion.
+
+## Build, test, format, and lint
+
+- **Presets (`CMakePresets.json`):** `linux-sdk`, `linux-dev`, `linux-debug`, `linux-headless`,
+  `linux-release`, `linux-asan`, `linux-tsan`, `linux-game` (plus `macos-*`, `windows-*`, `wasm-*`).
+- **Toolchain PATH:** Prepend `PATH="$HOME/.local/share/mise/shims:$PATH"` so `cmake/Format.cmake` and
+  `cmake/Lint.cmake` resolve the pinned `clang-format` and `clang-tidy` versions.
+- **Explicit disc env vars (no auto-discovery):** set `BOF3_DISC` to the USA `.cue` sheet (for
+  `boot_test`, `retail_boot_and_dauna.py`, `bof3_client_retail_boot`) and `BOF3_DISC_DIR` to the extracted
+  disc root containing `BIN/` (for `sdk_content_disc`).
+- **Headless env isolation:** `CMakePresets.json` and `Makefile` set `SDL_AUDIO_DRIVER=dummy`,
+  `SDL_AUDIODRIVER=dummy`, `SDL_VIDEO_DRIVER=offscreen`, `SDL_VIDEODRIVER=offscreen`, clear
+  `DISPLAY`/`WAYLAND_DISPLAY`, and set `PULSE_SERVER`/`PIPEWIRE_REMOTE` to `/dev/null`.
+- **Test layout:** Keep tests under each module's `tests/` tree, shared game fixtures in
+  `games/bof3/tests/fixtures/`, cross-module properties in `tests/properties/`, and benchmarks in
+  `benchmarks/`. Keep tests lean and behavioral.
+
+## Mandatory verification gate
+
+Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
+
+1. `make format CHECK=1`
+2. `make hygiene`, `python3 tools/check_docs.py`, `python3 tools/check_luau.py`,
+   `python3 tools/check_vendor.py`, `dprint check`
+3. `make lint PRESET=linux-debug`
+4. `cmake --build --preset linux-debug --target all_verify_interface_header_sets`
+5. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make test PRESET=linux-debug`
+6. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make test PRESET=linux-headless`
+7. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make asan`
+8. Shared-library isolation checks (each must exit 0 with zero matches):
+   ```sh
+   ! ldd build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless \
+     | grep -E 'libSDL3|bof3_importer\.so|libav'
+   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless build/linux-debug/lib/bof3_importer.so \
+     | grep -E '^[0-9a-fA-F]+ u '
+   ```
+9. `make ffi-sdk` and `make game`.
+
+## Workspace, branches, and engineering rules
+
+- Work in your own topic branch and Git worktree; never edit a shared `main` checkout directly.
+- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and tests
+  deterministic. Leave every touched file cleaner than you found it.

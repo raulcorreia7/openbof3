@@ -1,0 +1,31 @@
+id: no-direct-file-process-calls
+language: Cpp
+severity: error
+message: "Use a mounted byte source in portable code. Host adapters own file operations."
+files:
+  - "engine/{core,sim,modding}/**"
+  - "sdk/abi/**"
+  - "games/**"
+ignores:
+  - "**/tests/**"
+  - "games/*/importer/**"
+  - "games/*/retail/**"
+  - "games/*/assets/{formats,import}/**"
+  - "engine/core/utf8.hpp"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/crash_report.cpp"
+  - "engine/core/log/**"
+  - "engine/core/dynlib_*.cpp"
+  - "engine/modding/host/**"
+rule:
+  any:
+    - kind: preproc_include
+      regex: '#\s*include\s*[<"](filesystem|fstream)[>"]'
+    - kind: qualified_identifier
+      regex: '^(::)?std::(filesystem|fstream|ifstream|ofstream|basic_ifstream|basic_ofstream|basic_fstream|filebuf|basic_filebuf)(::|$)'
+    - kind: nested_namespace_specifier
+      regex: '^(::)?std::(filesystem|fstream)(::|$)'
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^(::)?(std::)?(fopen|freopen|tmpfile)$'

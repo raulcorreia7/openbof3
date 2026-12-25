@@ -1,0 +1,42 @@
+# Copy this file to sources.toml next to index.html to configure dynamic web loading.
+# Zero copyrighted URLs or retail game data belong in this repository.
+schema = 1
+
+[disc]
+# Optional self-hosted user disc source:
+# - .7z or .zip containing .bin/.cue (or extracted files)
+# - .cue URL (sibling .bin tracks are fetched automatically)
+# - manifest.json listing files from an extracted folder
+# url = "https://example.invalid/user-disc.7z"
+# url = "https://example.invalid/disc/game.cue"
+# manifest = "https://example.invalid/extracted-disc/manifest.json"
+# Query params are also supported: ?source=<url>, ?disc=<url>, ?sources=<sources.toml-url>
+format = "auto" # "auto" | "7z" | "zip" | "cue" | "iso" | "bfs" | "folder" | "manifest"
+entry_cue = ""
+extractor_wasm_url = ""
+# sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+cache = "indexeddb" # "indexeddb" | "opfs" | "cache-api" | "none"
+
+# Optional mod packs (.pk4 / .zip) loaded from user-controlled URLs.
+# [[mods]]
+# id = "example-pack"
+# url = "https://example.invalid/mods/example-pack.pk4"
+# sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+# enabled = true
+
+# Optional mod catalogs (catalog.toml).
+# [[catalogs]]
+# id = "example-catalog"
+# url = "https://example.invalid/mods/catalog.toml"
+# sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[saves]
+backend = "idbfs" # "idbfs" | "memfs"
+formats = ["mcr", "mcd", "srm", "modern"]
+
+[runtime]
+renderer = "webgl2" # "webgl2" | "webgpu" | "null"
+threads = 1
+dev_mode = false
+vanilla = false
+locale = "en"

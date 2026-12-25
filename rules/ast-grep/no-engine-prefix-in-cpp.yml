@@ -1,0 +1,20 @@
+id: no-engine-prefix-in-cpp
+language: Cpp
+severity: error
+message: "Use unprefixed contract::* (inside engine/) or openbof::* (inside sdk/ and games/) contract types and constants from <contract/game_module.hpp> / <openbof/contract.hpp> instead of C11 Engine*/ENGINE_* names."
+files:
+  - "{engine,hosts,sdk,games}/**/*.{hpp,cpp,inl}"
+ignores:
+  - "sdk/abi/**"
+  - "games/**/retail/**"
+  - "engine/sim/tests/engine_contract_test.cpp"
+  - "engine/sim/tests/test_module_*.cpp"
+  - "engine/sim/tests/test_game_*.cpp"
+  - "third_party/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: type_identifier
+            - kind: identifier
+        - regex: '^(Engine(Services|Camera|Sprite|Mesh|Vertex|Texture|Quad|Triangle2D|Label2D|DrawList|FrameHud|Color|Vec2|Vec3|Quat|Environment|Sound|UIValue|UIValueKind|Rumble|FileInfo|Render|Audio|VFS|UI|Counter|GameInput|Point2D|StateView|StateWriter|StateWriteFn|MemoryTelemetry|EventSubHandle|PodEventFn|SimSystemFn|Tonemap|Reverb|Blend|GameModuleGetApiFn)|ENGINE_(INPUT|BLEND|TONEMAP|REVERB|UI|SERVICE_CAP|CONTRACT_ABI|GAME_MODULE_FLAG)_[A-Z0-9_]+|ToEngineCamera)$'

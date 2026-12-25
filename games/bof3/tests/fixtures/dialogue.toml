@@ -1,0 +1,76 @@
+# Original standalone dialogue fixture for the dialogue TOML schema v1.
+version = 1
+id = "orchard_gate"
+initial = "arrival"
+
+[[nodes]]
+id = "arrival"
+kind = "line"
+speaker = "mira"
+text = "orchard.arrival"
+next = "ask"
+
+[[nodes]]
+id = "ask"
+kind = "choice"
+prompt = "orchard.ask"
+
+[[nodes.choices]]
+id = "share"
+text = "orchard.choice.share"
+next = "ledger"
+effects = [
+  { flag = "shared_apple", op = "set" },
+  { variable = "trust", op = "add", value = 1 },
+]
+
+[[nodes.choices]]
+id = "keep"
+text = "orchard.choice.keep"
+next = "ledger"
+effects = [
+  { flag = "kept_apple", op = "set" },
+  { variable = "trust", op = "subtract", value = 1 },
+]
+
+[[nodes.choices]]
+id = "leave"
+text = "orchard.choice.leave"
+next = "farewell"
+conditions = [{ flag = "dismissed", value = false }]
+
+[[nodes]]
+id = "ledger"
+kind = "branch"
+
+[[nodes.edges]]
+target = "trusted"
+conditions = [
+  { variable = "trust", compare = "greater_equal", value = 1 },
+  { chapter = 1, compare = "greater_equal" },
+]
+effects = [
+  { flag = "orchard_blessed", op = "set" },
+  { chapter = 2 },
+]
+
+[[nodes.edges]]
+target = "farewell"
+
+[[nodes]]
+id = "trusted"
+kind = "line"
+speaker = "mira"
+text = "orchard.trusted"
+next = "done"
+
+[[nodes]]
+id = "farewell"
+kind = "line"
+text = "orchard.farewell"
+next = "done"
+
+[[nodes]]
+id = "done"
+kind = "end"
+ending = "orchard.ending"

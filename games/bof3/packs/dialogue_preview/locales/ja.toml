@@ -1,0 +1,11 @@
+[camp]
+guide = "ミラ"
+arrival = "焚き火の灯りが闇に揺れる。\n旅の話をしよう。"
+ask = "どうする？"
+blessing = "炭火はその名を覚えている。"
+farewell = "気をつけて。"
+ending = "夜が静まる。"
+
+[camp.choice]
+share = "火を分け合う"
+leave = "静かに去る"

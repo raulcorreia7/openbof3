@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenBOF Web Runner</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <h1>OpenBOF Web Runner</h1>
+          <p class="subtitle">Bring your own sources.toml, mod pack, or disc archive. Zero game data is bundled.</p>
+        </div>
+        <span id="badge" class="badge">Loading WASM</span>
+      </header>
+
+      <section class="viewport-card">
+        <canvas id="canvas" width="1280" height="720"></canvas>
+        <form id="url-form" class="source-url-row">
+          <input
+            id="source-url"
+            type="url"
+            placeholder="https://example.invalid/disc.7z, .cue, manifest.json, .pk4, or sources.toml"
+            aria-label="Source URL"
+          />
+          <button id="btn-load-url" type="submit">Load URL</button>
+        </form>
+        <div id="dropzone" class="dropzone">
+          <label class="file-btn">
+            Select Files
+            <input id="file-input" type="file" multiple accept=".7z,.pk4,.zip,.toml,.cue,.bin,.iso,.img,.bfs,.json" />
+          </label>
+          <label class="file-btn">
+            Select Folder
+            <input id="folder-input" type="file" webkitdirectory directory multiple />
+          </label>
+          <span id="drop-hint">or drop .7z / .zip / .bin+.cue / extracted folder here (local browser MEMFS)</span>
+        </div>
+        <div id="progress-wrap" class="progress-wrap" hidden>
+          <progress id="progress-bar" max="100" value="0"></progress>
+          <span id="progress-label">Idle</span>
+        </div>
+      </section>
+
+      <section class="controls">
+        <button id="btn-run" disabled>Start</button>
+        <button id="btn-step" disabled>Step 1 Tick</button>
+        <label class="file-btn">
+          Import Save
+          <input id="save-input" type="file" multiple accept=".mcr,.mcd,.srm,.sav,.json" />
+        </label>
+        <button id="btn-sync" disabled>Sync Saves</button>
+        <button id="btn-export" disabled>Export Saves</button>
+      </section>
+
+      <section class="hud" aria-label="Runtime status">
+        <div><strong>Backend:</strong> <span id="stat-backend">-</span></div>
+        <div><strong>Ticks:</strong> <span id="stat-ticks">0</span></div>
+        <div><strong>Packs:</strong> <span id="stat-packs">0</span></div>
+        <div><strong>Rewind:</strong> <span id="stat-rewind">0</span></div>
+        <div><strong>Storage:</strong> <span id="stat-storage">MEMFS</span></div>
+        <div><strong>Input:</strong> <span id="stat-input">0x0</span></div>
+        <div><strong>Locale:</strong> <span id="stat-locale">en</span></div>
+        <div><strong>Mode:</strong> <span id="stat-mode">standard</span></div>
+      </section>
+
+      <pre id="log" class="log"></pre>
+    </main>
+    <script src="openbof_web.js"></script>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

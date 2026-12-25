@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@OPENBOF_EDITOR_HOST_PC_PREFIX_REL@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: openbof_editor_host
+Description: Strict C11 ABI for embedding the OpenBOF editor host runtime
+Version: @OPENBOF_EDITOR_HOST_VERSION@
+Libs: -L${libdir} -lopenbof_editor_host
+Cflags: -I${includedir}

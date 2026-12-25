@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  exportSaveFiles,
+  fetchWithProgressAndCache,
+  importSaveFile,
+  parseAndValidateSourcesToml,
+  parseSourceQueryParams,
+  sha256Hex,
+} from "../sources_loader.mjs";
+
+const examplePath = new URL("../sources.toml.example", import.meta.url);
+
+test("sources.toml.example passes strict schema == 1 validation", () => {
+  const text = fs.readFileSync(examplePath, "utf8");
+  const cfg = parseAndValidateSourcesToml(text);
+  assert.equal(cfg.schema, 1);
+  assert.equal(cfg.disc.cache, "indexeddb");
+  assert.deepEqual(cfg.saves, { backend: "idbfs", formats: ["mcr", "mcd", "srm", "modern"] });
+  assert.deepEqual(cfg.runtime, {
+    renderer: "webgl2",
+    threads: 1,
+    dev_mode: false,
+    vanilla: false,
+    locale: "en",
+  });
+});
+
+test("rejects missing schema, wrong schema version, and string schema", () => {
+  assert.throws(() => parseAndValidateSourcesToml("[runtime]\nrenderer = \"webgl2\"\n"), /schema/);
+  assert.throws(() => parseAndValidateSourcesToml("schema = 2\n"), /schema/);
+  assert.throws(() => parseAndValidateSourcesToml("schema = \"1\"\n"), /schema/);
+});
+
+test("validates full disc, mods, catalogs, saves, and runtime sections", () => {
+  const validHash = "a".repeat(64);
+  const cfg = parseAndValidateSourcesToml(`
+schema = 1
+[disc]
+url = "https://example.invalid/disc.7z"
+manifest = "https://example.invalid/manifest.json"
+format = "7z"
+entry_cue = "Sub/Game.cue"
+extractor_wasm_url = "https://example.invalid/7zz.js"
+sha256 = "${validHash}"
+cache = "opfs"
+
+[[mods]]
+id = "hd-ui"
+url = "./mods/hd-ui.pk4"
+sha256 = "${validHash}"
+enabled = true
+
+[[catalogs]]
+id = "community"
+url = "https://example.invalid/catalog.toml"
+sha256 = "${validHash}"
+
+[saves]
+backend = "memfs"
+formats = ["mcr", "modern"]
+
+[runtime]
+renderer = "webgpu"
+threads = 4
+dev_mode = true
+vanilla = true
+locale = "ja"
+`);
+  assert.equal(cfg.disc.cache, "opfs");
+  assert.equal(cfg.disc.format, "7z");
+  assert.equal(cfg.disc.entry_cue, "Sub/Game.cue");
+  assert.equal(cfg.disc.extractor_wasm_url, "https://example.invalid/7zz.js");
+  assert.equal(cfg.mods.length, 1);
+  assert.equal(cfg.catalogs.length, 1);
+  assert.equal(cfg.runtime.threads, 4);
+  assert.equal(cfg.runtime.locale, "ja");
+});
+
+test("rejects bad sha256, forbidden URL schemes, invalid enums, and missing mod id", () => {
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[disc]\nsha256 = "NOTHEX"\n`),
+    /64 lowercase hex/,
+  );
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[disc]\nurl = "javascript:alert(1)"\n`),
+    /disallowed scheme/,
+  );
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[runtime]\nrenderer = "vulkan"\n`),
+    /renderer/,
+  );
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[saves]\nbackend = "disk"\n`),
+    /saves\.backend/,
+  );
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[saves]\nformats = ["exe"]\n`),
+    /unsupported format/,
+  );
+  assert.throws(
+    () => parseAndValidateSourcesToml(`schema = 1\n[[mods]]\nurl = "https://example.invalid/a.pk4"\n`),
+    /mods\[0\]\.id/,
+  );
+});
+
+test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad sha256", async () => {
+  const payload = new TextEncoder().encode("synthetic-pack-bytes-123456");
+  const expected = await sha256Hex(payload);
+
+  const store = new Map();
+  const cachesMock = {
+    async open() {
+      return {
+        async match(k) {
+          return store.has(k) ? new Response(store.get(k)) : undefined;
+        },
+        async put(k, res) {
+          store.set(k, new Uint8Array(await res.arrayBuffer()));
+        },
+        async delete(k) {
+          store.delete(k);
+        },
+      };
+    },
+  };
+
+  let calls = 0;
+  const fetchMock = async () => {
+    calls += 1;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(payload.slice(0, 10));
+        controller.enqueue(payload.slice(10));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { "content-length": String(payload.byteLength) },
+    });
+  };
+
+  const progress = [];
+  const first = await fetchWithProgressAndCache({
+    url: "https://example.invalid/test.pk4",
+    expectedSha256: expected,
+    cacheMode: "cache-api",
+    fetchImpl: fetchMock,
+    cachesImpl: cachesMock,
+    onProgress: (loaded, total, cached) => progress.push([loaded, total, cached]),
+  });
+  assert.equal(first.fromCache, false);
+  assert.equal(calls, 1);
+  assert.deepEqual(progress, [
+    [10, payload.byteLength, false],
+    [payload.byteLength, payload.byteLength, false],
+  ]);
+
+  const second = await fetchWithProgressAndCache({
+    url: "https://example.invalid/test.pk4",
+    expectedSha256: expected,
+    cacheMode: "cache-api",
+    fetchImpl: fetchMock,
+    cachesImpl: cachesMock,
+  });
+  assert.equal(second.fromCache, true);
+  assert.equal(calls, 1);
+
+  await assert.rejects(
+    () =>
+      fetchWithProgressAndCache({
+        url: "https://example.invalid/corrupt.pk4",
+        expectedSha256: "0".repeat(64),
+        cacheMode: "none",
+        fetchImpl: fetchMock,
+        cachesImpl: cachesMock,
+      }),
+    /SHA-256 mismatch/,
+  );
+});
+
+test("save import and export support .mcr, .mcd, .srm, and modern saves", () => {
+  const files = new Map();
+  const dirs = new Set();
+  const fsMock = {
+    analyzePath(p) {
+      return { exists: dirs.has(p) || files.has(p) };
+    },
+    mkdir(p) {
+      dirs.add(p);
+    },
+    writeFile(p, bytes) {
+      files.set(p, bytes);
+    },
+    readFile(p) {
+      return files.get(p);
+    },
+    readdir(p) {
+      const prefix = `${p}/`;
+      return [
+        ".",
+        "..",
+        ...Array.from(files.keys())
+          .filter((k) => k.startsWith(prefix))
+          .map((k) => k.slice(prefix.length)),
+      ];
+    },
+  };
+
+  importSaveFile(fsMock, "card1.mcr", new Uint8Array([1, 2, 3]));
+  importSaveFile(fsMock, "slot2.mcd", new Uint8Array([4, 5]));
+  importSaveFile(fsMock, "retro.srm", new Uint8Array([6]));
+  importSaveFile(fsMock, "modern.json", new Uint8Array([123, 125]));
+  assert.throws(() => importSaveFile(fsMock, "bad.exe", new Uint8Array([0])), /Unsupported save/);
+
+  const exported = exportSaveFiles(fsMock);
+  assert.deepEqual(Object.keys(exported).sort(), ["card1.mcr", "modern.json", "retro.srm", "slot2.mcd"]);
+  assert.deepEqual(exported["card1.mcr"], [1, 2, 3]);
+});
+
+test("supports folder format and validates source query parameters", () => {
+  const cfg = parseAndValidateSourcesToml('schema = 1\n[disc]\nformat = "folder"\n');
+  assert.equal(cfg.disc.format, "folder");
+
+  assert.deepEqual(parseSourceQueryParams("?source=https://example.invalid/disc.7z"), {
+    sourcesUrl: null,
+    sourceUrl: "https://example.invalid/disc.7z",
+  });
+  assert.deepEqual(parseSourceQueryParams("?disc=./user/game.cue&sources=./sources.toml"), {
+    sourcesUrl: "./sources.toml",
+    sourceUrl: "./user/game.cue",
+  });
+  assert.throws(() => parseSourceQueryParams("?source=javascript:alert(1)"), /disallowed scheme/);
+  assert.throws(() => parseSourceQueryParams("?sources=file:///etc/passwd"), /disallowed scheme/);
+});

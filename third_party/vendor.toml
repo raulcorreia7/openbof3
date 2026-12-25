@@ -1,0 +1,132 @@
+# Offline-first vendored dependency manifest for OpenBOF3.
+# All entries are checked into third_party/ and never downloaded at configure time.
+# For multi-file packages, reproduce tree_sha256 inside path with
+# git ls-files -z | xargs -0 sha256sum | sha256sum
+
+[entt]
+version = "v4.0.0"
+tag = "v4.0.0"
+commit = "85c6bba014049b5de8fad49d25424df2f1f6a8c1"
+archive_url = "https://codeload.github.com/skypjack/entt/tar.gz/85c6bba014049b5de8fad49d25424df2f1f6a8c1"
+archive_sha256 = "1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00"
+tree_sha256 = "88690101ae42dc1cb32a2fbb9fea485bc2b302f54fb27ecc9395c7d70d2535ed"
+license = "MIT"
+notice = "docs/notices/entt.txt"
+path = "third_party/entt"
+override_var = "OPENBOF3_ENTT_SOURCE_DIR"
+
+[tomlplusplus]
+version = "3.5.1"
+tag = "v3.5.1"
+commit = "efd80e03356af65c7d4e61c56ffb326b34f8d0f4"
+archive_url = "https://codeload.github.com/marzer/tomlplusplus/tar.gz/v3.5.1"
+archive_sha256 = "4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b"
+tree_sha256 = "a787f19eba5d93e1086a6465ef0ad2db3c2b85dddde14e671d335fe90fcd8232"
+license = "MIT"
+notice = "docs/notices/tomlplusplus.txt"
+path = "third_party/tomlplusplus"
+override_var = "OPENBOF3_TOMLPLUSPLUS_SOURCE_DIR"
+
+[luau]
+version = "0.750"
+tag = "0.750"
+archive_url = "https://codeload.github.com/luau-lang/luau/tar.gz/0.750"
+archive_sha256 = "a9606cd79527923a1c9fb05678e81bee8fa4b3acc7e15085b965ebfbec2bf99c"
+tree_sha256 = "b564d6ecbf7de10e7bd176ec0bde6a5e6809d137cb9d6fef9242d8b83a4dcd6f"
+license = "MIT"
+notice = "docs/notices/luau.txt"
+path = "third_party/luau"
+override_var = "OPENBOF3_LUAU_SOURCE_DIR"
+
+[unordered_dense]
+version = "v5.4.0"
+tag = "v5.4.0"
+commit = "6d8ee70d02c1aed774c0070129ced6e71dfaccbd"
+archive_url = "https://codeload.github.com/martinus/unordered_dense/tar.gz/v5.4.0"
+archive_sha256 = "76748ef4b3386fa6df5afc3433984bcc37582de7bced8ffbf5f6de04252efb98"
+tree_sha256 = "f202f647e85c8de5644ce27079e185d932f7d08240ffef767b93e29f45e3614e"
+license = "MIT"
+notice = "docs/notices/unordered_dense.txt"
+path = "third_party/unordered_dense"
+override_var = "OPENBOF3_UNORDERED_DENSE_SOURCE_DIR"
+
+[nanobench]
+version = "v4.3.11"
+tag = "v4.3.11"
+commit = "a5a50c2b33ee"
+sha256 = "7d20cc0daed3f56341ccd9b5c4b1b25b2f064d76638a5ba0304a5795a32cc1b6"
+license = "MIT"
+notice = "docs/notices/nanobench.txt"
+path = "third_party/nanobench"
+override_var = "OPENBOF3_NANOBENCH_SOURCE_DIR"
+
+[stb]
+version = "stb_image 2.30"
+sha256 = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
+license = "MIT OR Unlicense"
+notice = "docs/notices/stb.txt"
+path = "third_party/stb"
+override_var = "OPENBOF3_STB_SOURCE_DIR"
+
+[cgltf]
+version = "v1.15"
+tag = "v1.15"
+commit = "360db1a95480"
+sha256 = "e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec"
+license = "MIT"
+notice = "docs/notices/cgltf.txt"
+path = "third_party/cgltf"
+override_var = "OPENBOF3_CGLTF_SOURCE_DIR"
+
+[md4c]
+version = "0.5.3"
+tag = "release-0.5.3"
+commit = "472c417005c2c71b8617de4f7b8d6b30411d78f4"
+archive_url = "https://codeload.github.com/mity/md4c/tar.gz/refs/tags/release-0.5.3"
+archive_sha256 = "353c346f376b87c954a13f3415ede2d51264cc61dc5abcd38ff1d2aa0d059b9e"
+tree_sha256 = "34a610a4d3b5ddb6e1e490a89a724222e06b7f1e20f9600e62cad96662179956"
+license = "MIT"
+notice = "docs/notices/md4c.txt"
+path = "third_party/md4c"
+override_var = "OPENBOF3_MD4C_SOURCE_DIR"
+
+[mimalloc]
+version = "v3.7.2"
+tag = "v3.7.2"
+commit = "d152301e379fd5040408a9a1f60b4b0db9811ab4"
+archive_url = "https://codeload.github.com/microsoft/mimalloc/tar.gz/v3.7.2"
+archive_sha256 = "17dc88504eeb6afd06608fb3ee9ded73e1b482a8a606fbccf195a0fd3200b7eb"
+tree_sha256 = "80e614f066787141582310158bfcb80d5b5a2f8272794d5d9a5bd990fd3a89e8"
+license = "MIT"
+notice = "docs/notices/mimalloc.txt"
+path = "third_party/mimalloc"
+override_var = "OPENBOF3_MIMALLOC_SOURCE_DIR"
+
+[box3d]
+version = "0.1.0"
+commit = "acf14675405ef8071bdbfbf054b4d7ebb5a5bd1a"
+tree_sha256 = "296756157ee30963d9b53aa1eab85f2db755ad8f4f262c79447bcd60fdae008a"
+license = "MIT"
+notice = "docs/notices/box3d.txt"
+path = "third_party/box3d"
+override_var = "BOX3D_SOURCE_DIR"
+
+[wuffs]
+version = "0.4"
+sha256 = "5b2475dcc2488cace29dc9e62d94b509c2176b8a5e0529387c8c4d369784ad6b"
+license = "Apache-2.0 OR MIT"
+notice = "docs/notices/wuffs.txt"
+path = "third_party/wuffs"
+override_var = "WUFFS_SOURCE_DIR"
+
+[doctest]
+version = "v2.5.3"
+tag = "v2.5.3"
+commit = "2d0a9359a60c51affe2a9bebb1be1dca47868151"
+file = "doctest/doctest.h"
+sha256 = "cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421"
+tree_sha256 = "faa76b6e42024370bb05669fe65305a0a9576c84c949666d9a47b460a92c8cdb"
+license = "MIT"
+notice = "docs/notices/doctest.txt"
+path = "third_party/doctest"
+override_var = "OPENBOF3_DOCTEST_SOURCE_DIR"

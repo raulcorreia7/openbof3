@@ -1,0 +1,4 @@
+# Override command.quit independently of bof3.menu_labels so load order decides the final label.
+[[menu_label]]
+id = "command.quit"
+text = "Done"

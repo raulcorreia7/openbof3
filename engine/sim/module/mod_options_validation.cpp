@@ -1,0 +1,141 @@
+#include "mod_options_validation.hpp"
+
+#include <engine/sim/luau_host.hpp>
+
+#include <limits>
+#include <utility>
+
+namespace sim::detail {
+
+namespace {
+
+Expected<void, LuauError> ValidateToggleSchema(const ModOptionRow& row) {
+    const LuauOption& option = row.option;
+    if (option.minimum != 0 || option.maximum != 1) {
+        return std::unexpected(OptionError(row, "toggle range must be 0..1"));
+    }
+    if (!ValidOptionValue(option, option.initial)) {
+        return std::unexpected(OptionError(row, "toggle default must be 0 or 1"));
+    }
+    return {};
+}
+
+Expected<void, LuauError> ValidateChoiceSchema(const ModOptionRow& row) {
+    const LuauOption& option = row.option;
+    if (option.choices.empty()) return std::unexpected(OptionError(row, "choice list must not be empty"));
+    if (option.choices.size() > static_cast<usize>(std::numeric_limits<i32>::max())) {
+        return std::unexpected(OptionError(row, "too many choices"));
+    }
+    if (option.minimum != 1 || std::cmp_not_equal(option.maximum, option.choices.size()) || option.step != 1) {
+        return std::unexpected(OptionError(row, "choice range or step is invalid"));
+    }
+    ankerl::unordered_dense::set<Str> seen;
+    for (const Str& choice : option.choices) {
+        if (choice.empty()) return std::unexpected(OptionError(row, "choice text must not be empty"));
+        if (!seen.insert(choice).second) return std::unexpected(OptionError(row, "duplicate choice text"));
+    }
+    if (!ValidOptionValue(option, option.initial)) {
+        return std::unexpected(OptionError(row, "choice default is out of range"));
+    }
+    return {};
+}
+
+Expected<void, LuauError> ValidateNumericSchema(const ModOptionRow& row) {
+    const LuauOption& option = row.option;
+    if (option.step <= 0) return std::unexpected(OptionError(row, "step must be positive"));
+    if (option.minimum > option.maximum) return std::unexpected(OptionError(row, "minimum exceeds maximum"));
+    if (!ValidOptionValue(option, option.initial)) {
+        return std::unexpected(OptionError(row, "default is out of range or off step"));
+    }
+    return {};
+}
+
+i32 ResolvedValue(const RestoredMap& restored, const ModOptionRow& row) {
+    const auto mod = restored.find(row.mod_id);
+    if (mod == restored.end()) return row.option.initial;
+
+    const auto option = mod->second.find(row.option.id);
+    if (option == mod->second.end() || !ValidOptionValue(row.option, option->second)) {
+        return row.option.initial;
+    }
+    return option->second;
+}
+
+} // namespace
+
+bool ValidOptionValue(const LuauOption& option, i32 value) {
+    switch (option.kind) {
+    case LuauOptionKind::Toggle:
+        return value == 0 || value == 1;
+    case LuauOptionKind::Choice:
+        return !option.choices.empty() && value >= 1 && std::cmp_less_equal(value, option.choices.size());
+    case LuauOptionKind::Integer:
+    case LuauOptionKind::Slider: {
+        if (option.step <= 0 || value < option.minimum || value > option.maximum) return false;
+        const i64 offset = i64{value} - i64{option.minimum};
+        return offset % i64{option.step} == 0;
+    }
+    default:
+        return false;
+    }
+}
+
+LuauError OptionError(const ModOptionRow& row, StrView message) {
+    return LuauError{Str("Mod option ") + row.mod_id + "." + row.option.id + ": " + Str(message)};
+}
+
+Expected<void, LuauError> ValidateOptionSchema(const ModOptionRow& row) {
+    if (row.option.id.empty()) return std::unexpected(LuauError{"Mod option has empty id"});
+
+    switch (row.option.kind) {
+    case LuauOptionKind::Toggle:
+        return ValidateToggleSchema(row);
+    case LuauOptionKind::Choice:
+        return ValidateChoiceSchema(row);
+    case LuauOptionKind::Integer:
+    case LuauOptionKind::Slider:
+        return ValidateNumericSchema(row);
+    case LuauOptionKind::Action:
+    case LuauOptionKind::Submenu:
+    case LuauOptionKind::Section:
+        return {};
+    }
+    return {};
+}
+
+Expected<void, LuauError> ValidatePackIds(Span<const Str> pack_ids) {
+    ankerl::unordered_dense::set<Str> seen_packs;
+    for (const Str& pack_id : pack_ids) {
+        if (!seen_packs.insert(pack_id).second) {
+            return std::unexpected(LuauError{Str("Duplicate pack id: ") + pack_id});
+        }
+    }
+    return {};
+}
+
+Expected<void, LuauError> CollectRestored(Span<const ModSetting> restored, RestoredMap& values) {
+    for (const ModSetting& setting : restored) {
+        if (!values[setting.mod_id].emplace(setting.id, setting.value).second) {
+            return std::unexpected(
+                LuauError{Str("Duplicate restored setting for ") + setting.mod_id + "." + setting.id});
+        }
+    }
+    return {};
+}
+
+Expected<void, LuauError> ActivateEditable(LuauHost& host, MutSpan<ModOptionRow> rows, const RestoredMap& restored) {
+    for (ModOptionRow& row : rows) {
+        if (!row.option.Editable()) continue;
+
+        const i32 target = ResolvedValue(restored, row);
+        auto activated = host.ActivateOption(row.mod_id, row.option.id, target);
+        if (!activated) {
+            return std::unexpected(LuauError{Str("Mod option ") + row.mod_id + "." + row.option.id +
+                                             " activation failed: " + activated.error().message});
+        }
+        row.value = target;
+    }
+    return {};
+}
+
+} // namespace sim::detail

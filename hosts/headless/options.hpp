@@ -1,0 +1,44 @@
+#pragma once
+
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/strings.hpp>
+#include <engine/core/vfs/vfs.hpp>
+#include <engine/sim/luau_host.hpp>
+
+#include <memory>
+
+namespace headless {
+
+using core::FormatRegistry;
+using core::Opt;
+using core::Str;
+using core::StrView;
+using core::u32;
+using core::usize;
+
+inline constexpr u32 kDefaultHeadlessTicks = 120;
+
+struct HostOptions {
+    Str pack_dir;
+    Str disc_source;
+    Str game_lib;
+    Str precision = "retail";
+    u32 ticks = kDefaultHeadlessTicks;
+    bool verify_zero_alloc = false;
+    bool verify_formats = false;
+    bool physics = false;
+};
+
+struct MountedPack {
+    std::shared_ptr<const io::Mount> mount;
+    Str pack_id;
+    Str pack_kind;
+};
+
+[[nodiscard]] Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts);
+[[nodiscard]] Opt<MountedPack> MountPackDirs(StrView pack_dir);
+[[nodiscard]] bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,
+                                  sim::ModScriptSet& mod_scripts);
+[[nodiscard]] bool VerifyStandardFormats(core::FormatRegistry& registry);
+
+} // namespace headless

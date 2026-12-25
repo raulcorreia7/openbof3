@@ -1,0 +1,9 @@
+[pack]
+id = "bof3.escape_rule"
+version = "1.0.0"
+requires_sdk = "1.0.0"
+type = "mod"
+title = "Escape rule"
+
+[dependencies]
+"bof3.base" = "0.1.0"

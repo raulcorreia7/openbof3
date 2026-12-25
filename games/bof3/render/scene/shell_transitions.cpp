@@ -1,0 +1,507 @@
+#include "scene_host_internal.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+namespace bof3::scene {
+namespace {
+
+constexpr i64 kDefaultRyuHp = 40;
+constexpr i64 kDefaultRyuAp = 10;
+constexpr i64 kDefaultRyuPower = 12;
+constexpr i64 kDefaultRyuDefense = 8;
+constexpr i64 kDefaultRyuAgility = 10;
+constexpr i64 kDefaultRyuIntel = 8;
+constexpr u32 kInitialZenny = 100u;
+constexpr f64 kDefaultAccuracyPct = 100.0;
+constexpr f64 kDefaultEnemyAccuracyPct = 95.0;
+constexpr f64 kDefaultCritPct = 6.0;
+
+void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
+    id.name.fill('\0');
+    const usize n = std::min<usize>(name.size(), CharacterIdentity::kNameCapacity - 1u);
+    std::memcpy(id.name.data(), name.data(), n);
+}
+
+void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
+    field.npc_states.clear();
+    field.npc_states.reserve(area.placements.size());
+    for (const auto& p : area.placements) {
+        if (p.waypoints.size() >= 2u || p.paces || p.kind == PlacementKind::Actor || !p.script_program.empty()) {
+            NpcRuntimeState st{
+                .placement_id = p.id,
+                .prev_position = p.position,
+                .position = p.position,
+                .waypoint_index = p.waypoints.size() >= 2u ? 1u : 0u,
+                .pause_timer = 0.0f,
+                .facing_left = p.facing_left,
+                .reverse = false,
+                .script_state = {},
+            };
+            st.script_state.actor_id = p.id;
+            st.script_state.position = Vec3{p.position.x, 0.0f, p.position.y};
+            st.script_state.direction = p.direction;
+            st.script_state.script_active = !p.script_program.empty();
+            field.npc_states.push_back(st);
+        }
+    }
+}
+
+void SyncFieldPartyPositions(FieldScene& field, bool init_both) noexcept {
+    const auto party = field.controller.Party();
+    for (usize i = 0u; i < field::kMaxFieldPartySlots; ++i) {
+        const Vec3 p = i < party.size() ? party[i].position : Vec3{0.0f};
+        field.curr_party_pos[i] = p;
+        if (init_both) field.prev_party_pos[i] = p;
+    }
+}
+
+} // namespace
+
+void ShellHost::RegisterAllOverlays() {
+    story::RegisterAct1ScenarioPrograms(m_scenarios);
+    story::RegisterChildhoodScenarios(m_scenarios);
+    story::RegisterAdultScenarios(m_scenarios);
+
+    story::RegisterAct1AreaPrograms(m_areas);
+    story::RegisterChildhoodAreas(m_areas);
+    story::RegisterAdultAreas(m_areas);
+
+    story::spells::RegisterAllBMagicPrograms(m_bmagic);
+    story::boss::RegisterAllBossPrograms(m_bosses);
+    story::RegisterAllPlCharPrograms(m_plchars);
+}
+
+void ShellHost::EnsureDefaultParty() {
+    if (m_roster.ActiveCount() > 0u) return;
+    auto& reg = m_world.Registry();
+    const entt::entity ryu = reg.create();
+    CharacterIdentity ident{};
+    ident.character_id = 0u;
+    WriteMemberName(ident, m_hero_name);
+    reg.emplace<CharacterIdentity>(ryu, ident);
+    Combatant comb{};
+    comb.is_ally = true;
+    comb.slot = 0u;
+    reg.emplace<Combatant>(ryu, comb);
+
+    party::BaseAttributes base{};
+    base.max_hp = kDefaultRyuHp;
+    base.max_ap = kDefaultRyuAp;
+    base.power = kDefaultRyuPower;
+    base.defense = kDefaultRyuDefense;
+    base.agility = kDefaultRyuAgility;
+    base.intelligence = kDefaultRyuIntel;
+    base.level = 1;
+    if (const auto* row = m_catalog_view.FindGrowthRow("ryu", 1); row != nullptr) {
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "hp", 0); v > 0) base.max_hp = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "ap", 0); v > 0) base.max_ap = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "pwr", 0); v > 0) base.power = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "def", 0); v > 0) base.defense = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "agl", 0); v > 0) base.agility = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "int", 0); v > 0) base.intelligence = v;
+    }
+    reg.emplace<party::BaseAttributes>(ryu, base);
+    party::ResolvedAttributes resolved{};
+    resolved.max_hp = base.max_hp;
+    resolved.max_ap = base.max_ap;
+    resolved.power = base.power;
+    resolved.defense = base.defense;
+    resolved.agility = base.agility;
+    resolved.intelligence = base.intelligence;
+    resolved.level = base.level;
+    resolved.accuracy = kDefaultAccuracyPct;
+    resolved.evasion = 0.0;
+    resolved.crit_rate = kDefaultCritPct;
+    reg.emplace<party::ResolvedAttributes>(ryu, resolved);
+    reg.emplace<party::Vitals>(ryu, party::Vitals{.hp = base.max_hp, .ap = base.max_ap});
+    reg.emplace<bof3::party::CharacterProgression>(ryu);
+    reg.emplace<bof3::party::EquipmentLoadout>(ryu);
+    (void)party::AddPartyMember(m_roster, ryu, true);
+    m_inventory.currency = kInitialZenny;
+}
+
+void ShellHost::CaptureReturnLocation() noexcept {
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        m_return_location.area_id = field->area_id;
+        m_return_location.area_slug = field->area_slug;
+        m_return_location.position = field->controller.Leader().position;
+        m_return_location.facing = field->controller.Leader().facing;
+        m_return_location.valid = true;
+    }
+}
+
+void ShellHost::ReturnToField() {
+    if (m_return_location.valid) {
+        EnterField(m_return_location.area_id, m_return_location.area_slug, m_return_location.position);
+        if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+            field->controller.SetLeaderFacing(m_return_location.facing);
+        }
+    } else {
+        EnterField(kDaunaMineAreaId, "area024");
+    }
+}
+
+void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec3> target_pos, bool to_world_map) {
+    m_fade.active = true;
+    m_fade.fading_out = true;
+    m_fade.fade_only = false;
+    m_fade.alpha = 0.0f;
+    m_fade.target_area = target_area;
+    m_fade.target_slug = Str{target_slug};
+    m_fade.target_pos = target_pos;
+    m_fade.to_world_map = to_world_map;
+    m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
+}
+
+void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
+    constexpr u32 kSfxBasePitch = 0x0C00u;
+    constexpr u32 kSfxPitchStep = 0x0120u;
+    constexpr i16 kSfxMonoVol = 0x2000;
+    constexpr i16 kSfxStereoVol = 0x2400;
+    constexpr u16 kSfxDefaultAdsr1 = 0x00FFu;
+    constexpr u32 kSfxVoiceChannelCount = 8u;
+    ++m_sfx_cue_count;
+    m_last_sfx_cue = cue_id;
+    HydrateDefaultSpuBank();
+    audio::VoiceParams vp{};
+    vp.start_addr = 0u;
+    vp.loop_addr = 0u;
+    vp.pitch = static_cast<u16>(kSfxBasePitch + (u32{cue_id} * kSfxPitchStep));
+    vp.vol_left = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.vol_right = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.adsr1 = kSfxDefaultAdsr1;
+    vp.adsr2 = 0x0000u;
+    m_spu_synth.KeyOn(static_cast<u32>(cue_id) % kSfxVoiceChannelCount, vp);
+
+    if (openbof::SupportsAudio(m_services) && m_services->audio->play_sound != nullptr) {
+        const openbof::SoundCue snd{
+            .sound_id = static_cast<u64>(cue_id),
+            .gain = 0.85f,
+            .pitch = 1.0f,
+            .pan = 0.0f,
+            .position = {0.0f, 0.0f, 0.0f},
+            .spatial = false,
+        };
+        (void)m_services->audio->play_sound(m_services->host, &snd);
+    }
+}
+
+void ShellHost::SyncAudioMix() noexcept {
+    if (!openbof::SupportsAudio(m_services) || m_services->audio->set_volume == nullptr) return;
+    (void)m_services->audio->set_volume(m_services->host, 1.0f, 1.0f, 1.0f, m_mono_sound);
+}
+
+void ShellHost::PlayTitleMusic() noexcept {
+    if (m_content == nullptr || m_content->score_media_ids.empty()) return;
+    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    const u32 track = m_content->score_media_ids.front();
+    if (track == 0u || track == m_active_music_track) return;
+    (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
+    m_active_music_track = track;
+}
+
+void ShellHost::PlayBattleMusic() noexcept {
+    if (m_content == nullptr || m_content->battle_media_ids.empty()) return;
+    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    const u32 track = m_content->battle_media_ids.front();
+    if (track == 0u || track == m_active_music_track) return;
+    (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
+    m_active_music_track = track;
+}
+
+void ShellHost::PlayVictoryMusic() noexcept {
+    if (m_content == nullptr || m_content->battle_media_ids.size() < 2u) return;
+    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    const u32 track = m_content->battle_media_ids[1];
+    if (track == 0u || track == m_active_music_track) return;
+    (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
+    m_active_music_track = track;
+}
+
+void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
+    constexpr u32 kAdultScenarioThreshold = 8u;
+    constexpr usize kSlotRyu = 0u;
+    constexpr usize kSlotNina = 1u;
+    constexpr usize kSlotRei = 2u;
+    constexpr usize kSlotTeepo = 3u;
+    constexpr usize kSlotMomo = 4u;
+    constexpr usize kSlotPeco = 5u;
+    constexpr usize kSlotGarr = 6u;
+    const bool adult_era = (m_active_scenario_id >= kAdultScenarioThreshold);
+    const bool whelp_solo = (m_active_scenario_id == story::kScenarioIdDaunaMine && m_roster.ActiveCount() <= 1u &&
+                             field.area_id == kDaunaMineAreaId);
+    std::array<CharacterForm, field::kMaxFieldPartySlots> forms{};
+    usize count = 0u;
+    for (const entt::entity e : m_roster.active_members) {
+        if (count >= field::kMaxFieldPartySlots) break;
+        const usize slot = ResolvePartySpriteSlot(m_world.Registry(), e);
+        CharacterForm form = CharacterForm::RyuChild;
+        switch (slot) {
+        case kSlotRyu:
+            if (whelp_solo) {
+                form = CharacterForm::Whelp;
+            } else {
+                form = adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild;
+            }
+            break;
+        case kSlotNina:
+            form = adult_era ? CharacterForm::NinaAdult : CharacterForm::NinaChild;
+            break;
+        case kSlotRei:
+            form = CharacterForm::Rei;
+            break;
+        case kSlotTeepo:
+            form = CharacterForm::Teepo;
+            break;
+        case kSlotMomo:
+            form = CharacterForm::Momo;
+            break;
+        case kSlotPeco:
+            form = CharacterForm::Peco;
+            break;
+        case kSlotGarr:
+            form = CharacterForm::Garr;
+            break;
+        default:
+            form = CharacterForm::RyuChild;
+            break;
+        }
+        forms[count++] = form;
+    }
+    if (count == 0u) {
+        forms[count++] = whelp_solo ? CharacterForm::Whelp : CharacterForm::RyuChild;
+    }
+    field.controller.SetParty(Span<const CharacterForm>{forms.data(), count});
+}
+
+void ShellHost::EnterTitle(const io::Vfs* vfs) {
+    m_memory.ResetScene(true);
+    auto& title = m_scene.emplace<TitleScene>();
+    title.overlay.Reset(m_hero_name, vfs, &m_spu_synth);
+    title.config.window_style = m_window_style;
+    title.config.window_clut = m_window_clut;
+    title.config.message_speed = m_message_speed;
+    title.config.mono_sound = m_mono_sound;
+    title.config.autorun = m_autorun;
+    title.config.controller_preset = m_controller_preset;
+    for (usize p = 0u; p < save::kPs1MemCardPortCount; ++p) {
+        if (m_memcards[p].size() == save::kPs1MemCardSize) {
+            const auto port = p == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
+            title.overlay.MemoryCards().LoadCard(port, m_memcards[p]);
+        }
+    }
+    PlayTitleMusic();
+    m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
+}
+
+void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_spawn) {
+    m_memory.ResetScene(true);
+    FieldScene field{};
+    field.area_id = area_id;
+    field.area_slug = Str(area_slug);
+    LoadFieldAreaData(field, explicit_spawn);
+    SyncFieldPartyForms(field);
+    const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
+    PopulateNpcStates(field, area);
+    SyncFieldPartyPositions(field, true);
+    if (const MusicZone* mz = area.Zone({field.curr_party_pos[0].x, field.curr_party_pos[0].z}); mz != nullptr) {
+        field.active_music_zone_track = mz->Track(m_story, m_chapter);
+    }
+    m_scene = std::move(field);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool scripted) {
+    CaptureReturnLocation();
+    m_memory.ResetScene(true);
+    EnsureDefaultParty();
+    BattleScene battle{};
+    battle.encounter_id = encounter_id;
+    battle.scripted = scripted;
+    battle.formation = m_battle_formation;
+    battle.enemy_defs.assign(enemies.begin(), enemies.end());
+    constexpr usize kInitialBattleReserve = 16u;
+    battle.popups.reserve(kInitialBattleReserve);
+    battle.submenu_entries.reserve(kInitialBattleReserve);
+    battle.submenu_ids.reserve(kInitialBattleReserve);
+    battle.submenu_ap_costs.reserve(kInitialBattleReserve);
+    battle.submenu_stack_ids.reserve(kInitialBattleReserve);
+
+    auto& reg = m_world.Registry();
+    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        const Enemy& def = battle.enemy_defs[i];
+        const entt::entity e = reg.create();
+        Combatant comb{};
+        comb.is_ally = false;
+        comb.slot = static_cast<u8>(i);
+        comb.enemy_id = def.id;
+        reg.emplace<Combatant>(e, comb);
+        reg.emplace<party::Vitals>(e, party::Vitals{.hp = std::max<i64>(1, def.hp), .ap = def.ap});
+        party::ResolvedAttributes attrs{};
+        attrs.max_hp = std::max<i64>(1, def.hp);
+        attrs.max_ap = static_cast<i64>(def.ap);
+        attrs.power = def.pwr;
+        attrs.defense = def.def;
+        attrs.agility = def.agl;
+        attrs.intelligence = static_cast<i64>(def.intellect);
+        attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
+        attrs.accuracy = kDefaultEnemyAccuracyPct;
+        reg.emplace<party::ResolvedAttributes>(e, attrs);
+        battle.enemies.push_back(e);
+    }
+
+    story::battle::BatlIniRequest ini_req{};
+    ini_req.scripted = scripted;
+    ini_req.formation = battle.formation;
+    ini_req.rng_seed = m_game_rand.RawSeed();
+    (void)story::battle::BatlIniOverlay::Initialize(reg, m_roster.active_members, ini_req, battle.scheduler,
+                                                    m_battle_rng);
+    battle.ring.Reset();
+    battle.ring.SetTargetPool(battle.enemies);
+    if (encounter_id == 1u) {
+        story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
+                                                 false, 0u);
+    }
+    battle.boss_ctx = {};
+    battle.boss_ctx.boss_id = encounter_id;
+    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
+    if (const auto* bprog = m_bosses.Find(encounter_id); bprog != nullptr && bprog->on_init != nullptr) {
+        bprog->on_init(*bprog, battle.boss_ctx);
+        if (!battle.enemies.empty()) {
+            const usize count =
+                std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
+            for (usize i = 0u; i < count; ++i) {
+                const entt::entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+                if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
+                    battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, r->max_hp));
+                }
+                if (const auto* v = reg.try_get<party::Vitals>(e)) {
+                    battle.boss_ctx.parts[i].hp = static_cast<i32>(std::max<i64>(0, v->hp));
+                    battle.boss_ctx.parts[i].alive = v->hp > 0;
+                }
+            }
+        }
+    }
+
+    PlayBattleMusic();
+    m_scene = std::move(battle);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept {
+    m_window_style = cfg.window_skin;
+    m_message_speed = cfg.message_speed;
+    m_mono_sound = !cfg.stereo;
+    m_battle_formation = formation;
+    SyncAudioMix();
+}
+
+void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
+                          Span<const menu::MasterDollEntry> unlocked_masters) {
+    CaptureReturnLocation();
+    m_memory.ResetScene(true);
+    const FieldMap* resolved_camp_map = camp_map;
+    if (resolved_camp_map == nullptr && m_content != nullptr) {
+        resolved_camp_map = m_area_cache.GetOrLoad(*m_content, return_area_id);
+    }
+    if (resolved_camp_map == nullptr) {
+        resolved_camp_map = m_current_area;
+    }
+    CampSceneState camp{};
+    camp.return_area_id = return_area_id;
+    camp.scene.Enter(return_area_id, resolved_camp_map, m_world.Registry(), m_roster, unlocked_masters);
+    m_scene = std::move(camp);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
+    CaptureReturnLocation();
+    MenuScene menu_scene{};
+    menu_scene.in_dungeon = in_dungeon;
+    menu_scene.config.window_skin = m_window_style;
+    menu_scene.config.message_speed = m_message_speed;
+    menu_scene.config.stereo = !m_mono_sound;
+    menu_scene.camp_menu.SetFormation(m_battle_formation);
+    menu_scene.camp_menu.Open(tab);
+    m_scene = std::move(menu_scene);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::EnterInn(const menu::InnOffer& offer) {
+    CaptureReturnLocation();
+    InnScene inn{};
+    inn.controller.Open(offer);
+    m_scene = std::move(inn);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
+    CaptureReturnLocation();
+    ShopScene shop{};
+    shop.controller.Open(store_index, content, cfg);
+    m_scene = std::move(shop);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
+                              u16 return_from_area) {
+    CaptureReturnLocation();
+    m_memory.ResetScene(true);
+    WorldMapScene wm{};
+    wm.world_area_id = world_area_id;
+    const WorldMapContent* resolved_content = content;
+    if (resolved_content == nullptr && m_content != nullptr) {
+        resolved_content = &m_content->world_map;
+    }
+    const FieldMap* resolved_map = field_map;
+    if (resolved_map == nullptr && m_content != nullptr) {
+        resolved_map = m_area_cache.GetOrLoad(*m_content, world_area_id);
+    }
+    if (!wm.controller.EnterRegion(world_area_id, resolved_map, resolved_content, return_from_area, &m_bus)) {
+        return false;
+    }
+    m_scene = std::move(wm);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+    return true;
+}
+
+bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
+    CaptureReturnLocation();
+    m_memory.ResetScene(true);
+    FishingScene fishing{};
+    fishing.spot_index = spot_index;
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
+    if (resolved != nullptr) {
+        fishing.controller.HydrateFromCatalog(*resolved);
+    }
+    if (!fishing.controller.EnterSpot(spot_index)) {
+        return false;
+    }
+    m_scene = std::move(fishing);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+    return true;
+}
+
+void ShellHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::CatalogView* catalog) {
+    CaptureReturnLocation();
+    m_memory.ResetScene(true);
+    FairyVillageScene village{};
+    village.zone = zone;
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
+    if (resolved != nullptr) {
+        village.controller.HydrateFromCatalog(*resolved);
+    }
+    village.controller.SetActiveZone(zone);
+    m_scene = std::move(village);
+    m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+} // namespace bof3::scene

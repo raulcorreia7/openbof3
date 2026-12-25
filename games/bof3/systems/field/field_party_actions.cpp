@@ -1,0 +1,180 @@
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/field/field_controller.hpp>
+#include <engine/sim/world.hpp>
+
+#include <array>
+#include <cmath>
+#include <utility>
+
+namespace bof3::field {
+namespace {
+
+constexpr u8 kFacingMask = 7u;
+constexpr u32 kSpinSwitchFrames = 4u;
+constexpr u32 kSwitchCameraSpeed = 2u;
+constexpr i32 kSwitchMaxStepHeight = 64;
+constexpr f32 kCellFractionPerTickBase = 1.0f / 16.0f;
+
+constexpr std::array<Vec2, 8> kFacingDirVec{{
+    {-1.0f, -1.0f},
+    {0.0f, -1.0f},
+    {1.0f, -1.0f},
+    {1.0f, 0.0f},
+    {1.0f, 1.0f},
+    {0.0f, 1.0f},
+    {-1.0f, 1.0f},
+    {-1.0f, 0.0f},
+}};
+
+[[nodiscard]] bool InAreaBounds(const FieldMap& area, i32 cx, i32 cz) noexcept {
+    return cx >= 0 && cz >= 0 && std::cmp_less(cx, area.width) && std::cmp_less(cz, area.height);
+}
+
+thread_local const FieldMap* g_tls_act_area = nullptr;
+thread_local FieldController* g_tls_act_ctrl = nullptr;
+
+} // namespace
+
+void FieldController::StepLeaderSwitch() {
+    if (!m_switch_active) return;
+    if (m_switch_step == party_modes::SwitchStep::Gather) {
+        for (usize i = 1u; i < m_party_count; ++i) {
+            m_party[i].mode = party_modes::kSwitchMemberMode;
+        }
+        m_switch_step = party_modes::SwitchStep::SpinDarken;
+        m_switch_timer = 0u;
+    } else if (m_switch_step == party_modes::SwitchStep::SpinDarken) {
+        ++m_switch_timer;
+        if (m_switch_timer >= kSpinSwitchFrames) {
+            m_switch_step = party_modes::SwitchStep::PlaceMembers;
+        }
+    } else if (m_switch_step == party_modes::SwitchStep::PlaceMembers) {
+        if (m_party_count >= 2u) {
+            const auto old_leader = m_party[0];
+            for (usize i = 0u; i + 1u < m_party_count; ++i) {
+                m_party[i] = m_party[i + 1u];
+            }
+            m_party[m_party_count - 1u] = old_leader;
+            m_party[0].position = old_leader.position;
+            m_party[0].facing = old_leader.facing;
+            m_camera.SnapCut(m_party[0].position);
+        }
+        m_switch_timer = kSpinSwitchFrames;
+        m_switch_step = party_modes::SwitchStep::SpinRestore;
+    } else if (m_switch_step == party_modes::SwitchStep::SpinRestore) {
+        if (m_switch_timer > 0u) --m_switch_timer;
+        if (m_switch_timer == 0u) {
+            for (usize i = 0u; i < m_party_count; ++i) {
+                m_party[i].mode = 0u;
+                m_party[i].tint = 0;
+            }
+            m_switch_step = party_modes::SwitchStep::End;
+            m_switch_active = false;
+        }
+    }
+    (void)kSwitchCameraSpeed;
+    (void)kSwitchMaxStepHeight;
+}
+
+void FieldController::StepJump(const FieldMap& area) {
+    if (!m_jump_active) return;
+    g_tls_act_ctrl = this;
+    g_tls_act_area = &area;
+
+    const PartyJump::Effects fx{
+        .begin =
+            [](u32) {
+                if (g_tls_act_ctrl != nullptr) g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Launch;
+            },
+        .animation = []() -> i32 { return 1; },
+        .approach = []() -> PartyJump::Approach {
+            if (g_tls_act_ctrl == nullptr) return {0.0, 0.0, 1u, 1u};
+            const Vec2 d = kFacingDirVec[g_tls_act_ctrl->m_party[0].facing & kFacingMask];
+            return {static_cast<f64>(d.x), static_cast<f64>(d.y), 2u, 1u};
+        },
+        .launch =
+            [](PartyJump::Flight f) {
+                if (g_tls_act_ctrl == nullptr) return;
+                g_tls_act_ctrl->m_jump_vz = static_cast<i32>(f.rise);
+                g_tls_act_ctrl->m_jump_remaining = f.ticks;
+                g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Travel;
+            },
+        .travel =
+            [](bool drop, u32 rem) {
+                if (g_tls_act_ctrl == nullptr) return;
+                const Vec2 d = kFacingDirVec[g_tls_act_ctrl->m_party[0].facing & kFacingMask];
+                g_tls_act_ctrl->m_party[0].position.x += d.x * kCellFractionPerTickBase;
+                g_tls_act_ctrl->m_party[0].position.z += d.y * kCellFractionPerTickBase;
+                g_tls_act_ctrl->m_jump_remaining = rem;
+                if (drop) g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Fall;
+            },
+        .fall =
+            []() {
+                if (g_tls_act_ctrl == nullptr) return;
+                g_tls_act_ctrl->m_jump_vz += g_tls_act_ctrl->m_party_jump.rules.gravity;
+                g_tls_act_ctrl->m_party[0].height_fixed += g_tls_act_ctrl->m_jump_vz;
+            },
+        .height = []() -> PartyJump::Height {
+            if (g_tls_act_ctrl == nullptr || g_tls_act_area == nullptr) return {0, 0, 0};
+            const auto& pos = g_tls_act_ctrl->m_party[0].position;
+            const i32 floor = FieldController::SampleCellHeightFixed(
+                *g_tls_act_area, static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.z)));
+            return {g_tls_act_ctrl->m_party[0].height_fixed, floor, g_tls_act_ctrl->m_jump_vz};
+        },
+        .land =
+            [](i32 floor, bool) {
+                if (g_tls_act_ctrl == nullptr) return;
+                g_tls_act_ctrl->m_party[0].height_fixed = floor;
+                g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Land;
+            },
+        .animate = [](bool) {},
+        .walk = []() -> i32 { return 0; },
+        .release =
+            []() {
+                if (g_tls_act_ctrl != nullptr) g_tls_act_ctrl->m_jump_active = false;
+            },
+    };
+    m_party_jump.update(m_party_jump.rules, m_jump_phase, m_jump_remaining, fx);
+}
+
+void FieldController::StepGather() {
+    if (!m_party_gather.active) return;
+    const PartyGather::State s{
+        .count = static_cast<u32>(m_party_count),
+        .leader = {static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.z)},
+        .forward = true,
+        .skipped = false,
+        .previous_skipped = false,
+        .previous_ready = true,
+        .leader_ready = true,
+    };
+    const auto plan = m_party_gather.Advance(s);
+    if (plan.action != PartyGather::Action::Wait) {
+        m_party_gather.slot = plan.next;
+        for (usize i = 1u; i < m_party_count; ++i) {
+            m_party[i].position = m_party[0].position;
+            m_party[i].facing = m_party[0].facing;
+        }
+        if (plan.complete) m_party_gather.Stop();
+    }
+}
+
+std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::SimWorld& world, const FieldMap& area,
+                                                                         const FieldInput& input) {
+    if (input.personal_action && !m_personal_actions.HasActive()) {
+        m_personal_actions.Spawn(world, m_party[0].form, m_party[0].position, m_party[0].facing);
+    }
+    const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
+    const i32 ahead_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir_ahead.x));
+    const i32 ahead_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir_ahead.y));
+    i32 ahead_code = 0;
+    if (InAreaBounds(area, ahead_cx, ahead_cz)) {
+        const usize idx = static_cast<usize>(ahead_cz) * area.width + static_cast<usize>(ahead_cx);
+        if (idx < area.cell_codes.size()) {
+            ahead_code = static_cast<i32>(area.cell_codes[idx]);
+        }
+    }
+    return m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, true, ahead_code);
+}
+
+} // namespace bof3::field
