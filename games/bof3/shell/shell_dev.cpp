@@ -32,6 +32,81 @@ namespace {
     return val;
 }
 
+bool ExecOpenDialogue(ShellHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    if (field == nullptr) {
+        host.EnterField(kDaunaMineAreaId, "area024");
+        field = std::get_if<FieldScene>(&host.ActiveScene());
+    }
+    if (field != nullptr) {
+        dialogue::RetailMessageRequest req{};
+        req.area_index = field->area_id;
+        req.message_index = ParseU32(NextToken(rest)).value_or(0u);
+        req.speaker = "Ryu";
+        req.portrait_id = 0;
+        const FieldMap* area = host.CurrentArea();
+        if (area != nullptr && req.message_index < area->messages.size() &&
+            !area->messages[req.message_index].empty()) {
+            req.raw_text = area->messages[req.message_index];
+        } else {
+            req.raw_text = "Look at that chrysm ore! Let's check it out!";
+        }
+        field->dialogue_box.Open(req, {.hero_name = host.HeroName()});
+    }
+    return WriteBufferReply("ok: Dialogue", out_reply, capacity, out_size);
+}
+
+bool ExecEnterBattle(ShellHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
+    const u16 enc = static_cast<u16>(ParseU32(NextToken(rest)).value_or(1u));
+    std::vector<Enemy> foes{};
+    const FieldMap* area = host.CurrentArea();
+    if (area != nullptr && !area->units.empty()) {
+        foes.push_back(area->units.front());
+    } else {
+        constexpr i32 kFallbackEnemyHp = 85;
+        constexpr i32 kFallbackEnemyPwr = 14;
+        constexpr i32 kFallbackEnemyDef = 6;
+        constexpr i32 kFallbackEnemyAgl = 11;
+        Enemy e{};
+        e.id = 1u;
+        e.name = "Gary";
+        e.hp = kFallbackEnemyHp;
+        e.pwr = kFallbackEnemyPwr;
+        e.def = kFallbackEnemyDef;
+        e.agl = kFallbackEnemyAgl;
+        foes.push_back(std::move(e));
+    }
+    host.EnterBattle(enc, foes, enc == 1u);
+    return WriteBufferReply("ok: Battle", out_reply, capacity, out_size);
+}
+
+bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
+                            usize* out_size) {
+    if (verb == "open_menu") {
+        host.EnterMenu(menu::CampMenuTab::Item, true);
+        return WriteBufferReply("ok: Menu", out_reply, capacity, out_size);
+    }
+    if (verb == "open_dialogue") return ExecOpenDialogue(host, rest, out_reply, capacity, out_size);
+    if (verb == "enter_battle") return ExecEnterBattle(host, rest, out_reply, capacity, out_size);
+    if (verb == "enter_world_map") {
+        const u16 warea = static_cast<u16>(ParseU32(NextToken(rest)).value_or(16u));
+        return WriteBufferReply(host.EnterWorldMap(warea, nullptr, nullptr) ? "ok: WorldMap"
+                                                                            : "err: world map unavailable",
+                                out_reply, capacity, out_size);
+    }
+    if (verb == "enter_fishing") {
+        const u32 spot = ParseU32(NextToken(rest)).value_or(0u);
+        return WriteBufferReply(host.EnterFishing(spot) ? "ok: Fishing" : "err: fishing spot unavailable", out_reply,
+                                capacity, out_size);
+    }
+    if (verb == "enter_fairy_village") {
+        const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
+        host.EnterFairyVillage(static_cast<minigames::CommuZone>(zone % minigames::kCommuOverlayCount));
+        return WriteBufferReply("ok: FairyVillage", out_reply, capacity, out_size);
+    }
+    return false;
+}
+
 } // namespace
 
 bool ShellHost::ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* /*mod_paths*/,
@@ -97,73 +172,6 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
                                     m_current_area_index, m_precision.IsModernContinuous() ? "modern" : "retail");
         return WriteBufferReply(msg, out_reply, capacity, out_size);
     }
-    if (verb == "open_menu") {
-        EnterMenu(menu::CampMenuTab::Item, true);
-        return WriteBufferReply("ok: Menu", out_reply, capacity, out_size);
-    }
-    if (verb == "open_dialogue") {
-        auto* field = std::get_if<FieldScene>(&m_scene);
-        if (field == nullptr) {
-            EnterField(kDaunaMineAreaId, "area024");
-            field = std::get_if<FieldScene>(&m_scene);
-        }
-        if (field != nullptr) {
-            dialogue::RetailMessageRequest req{};
-            req.area_index = field->area_id;
-            req.message_index = ParseU32(NextToken(rest)).value_or(0u);
-            req.speaker = "Ryu";
-            req.portrait_id = 0;
-            if (m_current_area != nullptr && req.message_index < m_current_area->messages.size() &&
-                !m_current_area->messages[req.message_index].empty()) {
-                req.raw_text = m_current_area->messages[req.message_index];
-            } else {
-                req.raw_text = "Look at that chrysm ore! Let's check it out!";
-            }
-            field->dialogue_box.Open(req, {.hero_name = m_hero_name});
-        }
-        return WriteBufferReply("ok: Dialogue", out_reply, capacity, out_size);
-    }
-    if (verb == "enter_battle") {
-        const u16 enc = static_cast<u16>(ParseU32(NextToken(rest)).value_or(1u));
-        std::vector<Enemy> foes{};
-        if (m_current_area != nullptr && !m_current_area->units.empty()) {
-            foes.push_back(m_current_area->units.front());
-        } else {
-            constexpr i32 kFallbackEnemyHp = 85;
-            constexpr i32 kFallbackEnemyPwr = 14;
-            constexpr i32 kFallbackEnemyDef = 6;
-            constexpr i32 kFallbackEnemyAgl = 11;
-            Enemy e{};
-            e.id = 1u;
-            e.name = "Gary";
-            e.hp = kFallbackEnemyHp;
-            e.pwr = kFallbackEnemyPwr;
-            e.def = kFallbackEnemyDef;
-            e.agl = kFallbackEnemyAgl;
-            foes.push_back(std::move(e));
-        }
-        EnterBattle(enc, foes, enc == 1u);
-        return WriteBufferReply("ok: Battle", out_reply, capacity, out_size);
-    }
-    if (verb == "enter_world_map") {
-        const u16 warea = static_cast<u16>(ParseU32(NextToken(rest)).value_or(16u));
-        if (!EnterWorldMap(warea, nullptr, nullptr)) {
-            return WriteBufferReply("err: world map unavailable", out_reply, capacity, out_size);
-        }
-        return WriteBufferReply("ok: WorldMap", out_reply, capacity, out_size);
-    }
-    if (verb == "enter_fishing") {
-        const u32 spot = ParseU32(NextToken(rest)).value_or(0u);
-        if (!EnterFishing(spot)) {
-            return WriteBufferReply("err: fishing spot unavailable", out_reply, capacity, out_size);
-        }
-        return WriteBufferReply("ok: Fishing", out_reply, capacity, out_size);
-    }
-    if (verb == "enter_fairy_village") {
-        const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
-        EnterFairyVillage(static_cast<minigames::CommuZone>(zone % minigames::kCommuOverlayCount));
-        return WriteBufferReply("ok: FairyVillage", out_reply, capacity, out_size);
-    }
     if (verb == "warp") {
         const auto area_opt = ParseU32(NextToken(rest));
         if (!area_opt.has_value()) return false;
@@ -176,7 +184,7 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         if (!SetPrecisionFromName(mode)) return false;
         return WriteBufferReply("ok: precision=" + Str{mode}, out_reply, capacity, out_size);
     }
-    return false;
+    return ExecSceneTransitionCmd(*this, verb, rest, out_reply, capacity, out_size);
 }
 
 } // namespace bof3::shell

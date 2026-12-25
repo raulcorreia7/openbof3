@@ -2,6 +2,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_script STATIC
 	setup_stream_vm.cpp
+	actor_script_ops.cpp
 	actor_script_vm.cpp
 )
 add_library(bof3::script ALIAS bof3_script)

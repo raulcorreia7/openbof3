@@ -397,6 +397,34 @@ void CommandRing::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch
                              ui::kDefaultTextLayer, viewport_w, viewport_h);
 }
 
+namespace {
+
+void RenderBattlePopups(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
+                        const BattleHudView& hud, u32 viewport_w, u32 viewport_h) {
+    constexpr f32 kPopupFontPx = 11.0f;
+    constexpr u32 kPopupLayerOffset = 3u;
+    constexpr openbof::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
+    constexpr openbof::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
+    constexpr openbof::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
+    for (const auto& pop : hud.popups) {
+        Str text;
+        openbof::ColorRGBA col = kDmgColor;
+        if (pop.miss) {
+            text = "MISS";
+        } else if (pop.heal) {
+            text = std::format("+{}", pop.amount);
+            col = kHealColor;
+        } else {
+            text = std::format("{}", pop.amount);
+            if (pop.critical) col = kCritColor;
+        }
+        (void)presenter.DrawText(out, c, pop.logical_x, pop.logical_y, kPopupFontPx, text, col,
+                                 ui::kDefaultCursorLayer + kPopupLayerOffset, viewport_w, viewport_h);
+    }
+}
+
+} // namespace
+
 void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const BattleHudView& hud,
                      ui::WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
     constexpr f32 kCardY = 186.0f;
@@ -416,7 +444,6 @@ void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& ou
     constexpr f32 kCardGaugeH = 4.0f;
     constexpr f32 kSmallFontPx = 8.0f;
     constexpr f32 kEntryFontPx = 9.0f;
-    constexpr f32 kPopupFontPx = 11.0f;
     constexpr f32 kSubmenuX = 20.0f;
     constexpr f32 kSubmenuY = 92.0f;
     constexpr f32 kSubmenuW = 148.0f;
@@ -427,12 +454,8 @@ void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& ou
     constexpr f32 kSubmenuRowH = 14.0f;
     constexpr f32 kSubmenuTextOffsetX = 22.0f;
     constexpr usize kMaxSubmenuRows = 6u;
-    constexpr u32 kPopupLayerOffset = 3u;
     constexpr openbof::ColorRGBA kHpColor{0.25f, 0.85f, 0.42f, 1.0f};
     constexpr openbof::ColorRGBA kApColor{0.32f, 0.62f, 0.96f, 1.0f};
-    constexpr openbof::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
-    constexpr openbof::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
-    constexpr openbof::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
 
     const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
@@ -441,7 +464,6 @@ void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& ou
         presenter.DrawHeaderBar(out, skin, c, hud.banner, ui::kDefaultWindowLayer, viewport_w, viewport_h);
     }
 
-    // Bottom party status cards (up to 3 active members).
     const usize count = std::min<usize>(hud.party.size(), kMaxPartySlots);
     for (usize i = 0u; i < count; ++i) {
         const auto& card = hud.party[i];
@@ -469,7 +491,6 @@ void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& ou
                                          kApColor, ui::kDefaultGaugeLayer);
     }
 
-    // Active battle submenu (Ability / Item / Formation / Equip).
     if (hud.submenu.open) {
         const usize visible = std::min(hud.submenu.entries.size(), kMaxSubmenuRows);
         const f32 h = kSubmenuBaseH + static_cast<f32>(std::max<usize>(1u, visible)) * kSubmenuRowH;
@@ -493,22 +514,7 @@ void RenderBattleHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& ou
         }
     }
 
-    // Floating damage/heal popups in proportional bitmap font.
-    for (const auto& pop : hud.popups) {
-        Str text;
-        openbof::ColorRGBA col = kDmgColor;
-        if (pop.miss) {
-            text = "MISS";
-        } else if (pop.heal) {
-            text = std::format("+{}", pop.amount);
-            col = kHealColor;
-        } else {
-            text = std::format("{}", pop.amount);
-            if (pop.critical) col = kCritColor;
-        }
-        (void)presenter.DrawText(out, c, pop.logical_x, pop.logical_y, kPopupFontPx, text, col,
-                                 ui::kDefaultCursorLayer + kPopupLayerOffset, viewport_w, viewport_h);
-    }
+    RenderBattlePopups(presenter, out, c, hud, viewport_w, viewport_h);
 }
 
 } // namespace bof3::battle

@@ -305,21 +305,25 @@ void PutBattle(std::vector<byte>& out, const SnapshotBattleState& b) {
     }
 }
 
+[[nodiscard]] bool GetBattleEnemy(ByteReader& r, SnapshotBattleEnemy& e) {
+    return GetU16(r, e.enemy_id) && GetStr(r, e.name) && GetI64(r, e.hp) && GetI64(r, e.max_hp) && GetI64(r, e.ap) &&
+           GetI64(r, e.max_ap) && GetU32(r, e.status_mask) && GetU8(r, e.ai_phase) && GetBool(r, e.alive);
+}
+
+[[nodiscard]] bool GetBattleHeader(ByteReader& r, SnapshotBattleState& b) {
+    return GetBool(r, b.in_battle) && GetU16(r, b.encounter_id) && GetU32(r, b.turn_number) && GetU8(r, b.phase) &&
+           GetU8(r, b.active_actor_index) && GetU8(r, b.command_cursor) && GetU8(r, b.target_cursor);
+}
+
 [[nodiscard]] bool GetBattle(ByteReader& r, SnapshotBattleState& b) {
-    if (!GetBool(r, b.in_battle) || !GetU16(r, b.encounter_id) || !GetU32(r, b.turn_number)) return false;
-    if (!GetU8(r, b.phase) || !GetU8(r, b.active_actor_index) || !GetU8(r, b.command_cursor) ||
-        !GetU8(r, b.target_cursor)) {
-        return false;
-    }
+    if (!GetBattleHeader(r, b)) return false;
     if (!GetU64(r, b.pending_exp) || !GetU64(r, b.pending_zenny)) return false;
     if (!GetVec(r, b.pending_drops) || !GetVec(r, b.turn_queue)) return false;
     u32 count = 0u;
     if (!GetU32(r, count) || count > r.Remaining()) return false;
     b.enemies.resize(count);
     for (auto& e : b.enemies) {
-        if (!GetU16(r, e.enemy_id) || !GetStr(r, e.name)) return false;
-        if (!GetI64(r, e.hp) || !GetI64(r, e.max_hp) || !GetI64(r, e.ap) || !GetI64(r, e.max_ap)) return false;
-        if (!GetU32(r, e.status_mask) || !GetU8(r, e.ai_phase) || !GetBool(r, e.alive)) return false;
+        if (!GetBattleEnemy(r, e)) return false;
     }
     return true;
 }
@@ -426,6 +430,18 @@ std::vector<byte> SerializeWorldSnapshot(const WorldSnapshot& snap) {
 
 namespace {
 
+[[nodiscard]] bool GetConfigAndFlags(ByteReader& r, WorldSnapshot& snap) {
+    u8 msg_spd = 0u;
+    if (!GetU8(r, msg_spd) || !GetU8(r, snap.config.window_style) || !GetU8(r, snap.config.window_clut) ||
+        !GetBool(r, snap.config.mono_sound) || !GetBool(r, snap.config.autorun) ||
+        !GetU8(r, snap.config.controller_preset) || !GetBool(r, snap.config.widescreen) ||
+        !GetU8(r, snap.config.ui_backend)) {
+        return false;
+    }
+    snap.config.message_speed = static_cast<i8>(msg_spd);
+    return GetFlagBank(r, snap.flags);
+}
+
 [[nodiscard]] bool GetMetaAndConfig(ByteReader& r, WorldSnapshot& snap) {
     if (!GetU8(r, snap.game_mode) || !GetU8(r, snap.return_mode) || !GetStr(r, snap.hero_name) ||
         !GetU64(r, snap.tick_count) || !GetU64(r, snap.save_count)) {
@@ -438,15 +454,7 @@ namespace {
     if (!GetU32(r, snap.rng.retail_seed) || !GetU64(r, snap.rng.sideband_seed) || !GetU8(r, snap.rng.rng_mode)) {
         return false;
     }
-    u8 msg_spd = 0u;
-    if (!GetU8(r, msg_spd) || !GetU8(r, snap.config.window_style) || !GetU8(r, snap.config.window_clut) ||
-        !GetBool(r, snap.config.mono_sound) || !GetBool(r, snap.config.autorun) ||
-        !GetU8(r, snap.config.controller_preset) || !GetBool(r, snap.config.widescreen) ||
-        !GetU8(r, snap.config.ui_backend)) {
-        return false;
-    }
-    snap.config.message_speed = static_cast<i8>(msg_spd);
-    return GetFlagBank(r, snap.flags);
+    return GetConfigAndFlags(r, snap);
 }
 
 [[nodiscard]] bool GetProgression(ByteReader& r, SnapshotProgression& prog) {

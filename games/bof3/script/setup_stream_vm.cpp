@@ -38,30 +38,10 @@ SetupStreamVM::SetupStreamVM() noexcept {
     m_opcode_lengths.back() = 1u;
 }
 
-bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
+namespace {
+
+[[nodiscard]] bool EvaluateExtendedTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
     switch (test_id) {
-    case SetupTestId::IsScenarioEqual:
-        return state.scenario_id == arg;
-    case SetupTestId::IsAreaEqual:
-        return (state.area_id & kAreaLowByteMask) == arg;
-    case SetupTestId::TestSceneFlag:
-        return MapTest(state.scene_flags, arg);
-    case SetupTestId::IsScriptVar0Equal:
-        return state.script_vars[0] == arg;
-    case SetupTestId::IsScriptVar1Equal:
-        return state.script_vars[1] == arg;
-    case SetupTestId::IsScriptVar2Equal:
-        return state.script_vars[2] == arg;
-    case SetupTestId::IsScriptVar3Equal:
-        return state.script_vars[kScriptVarSlot3] == arg;
-    case SetupTestId::IsScenarioStateEqual:
-        return state.scenario_state == arg;
-    case SetupTestId::IsCellTypeEqual:
-        return state.cell_type == arg;
-    case SetupTestId::TestScenarioFlag:
-        return MapTest(state.scenario_flags, arg);
-    case SetupTestId::ReservedSlot10:
-        return false;
     case SetupTestId::IsLeaderEqual:
         return state.leader_id == arg;
     case SetupTestId::TestEventFlag:
@@ -88,10 +68,38 @@ bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& 
         ++state.script_vars[slot];
         return true;
     }
-    case SetupTestId::TestNever:
+    default:
         return false;
     }
-    return false;
+}
+
+} // namespace
+
+bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
+    switch (test_id) {
+    case SetupTestId::IsScenarioEqual:
+        return state.scenario_id == arg;
+    case SetupTestId::IsAreaEqual:
+        return (state.area_id & kAreaLowByteMask) == arg;
+    case SetupTestId::TestSceneFlag:
+        return MapTest(state.scene_flags, arg);
+    case SetupTestId::IsScriptVar0Equal:
+        return state.script_vars[0] == arg;
+    case SetupTestId::IsScriptVar1Equal:
+        return state.script_vars[1] == arg;
+    case SetupTestId::IsScriptVar2Equal:
+        return state.script_vars[2] == arg;
+    case SetupTestId::IsScriptVar3Equal:
+        return state.script_vars[kScriptVarSlot3] == arg;
+    case SetupTestId::IsScenarioStateEqual:
+        return state.scenario_state == arg;
+    case SetupTestId::IsCellTypeEqual:
+        return state.cell_type == arg;
+    case SetupTestId::TestScenarioFlag:
+        return MapTest(state.scenario_flags, arg);
+    default:
+        return EvaluateExtendedTest(test_id, arg, state);
+    }
 }
 
 bool SetupStreamVM::EvaluateRawTest(u8 test_code, u8 arg, SetupStreamState& state) noexcept {
@@ -135,50 +143,54 @@ namespace {
 
 } // namespace
 
+usize SetupStreamVM::SkipIfBody(Span<const u8> stream, usize pc) const noexcept {
+    usize cursor = std::min(stream.size(), pc + kIfHeaderBytes);
+    u32 depth = 1u;
+    while (cursor < stream.size() && depth > 0u) {
+        const u8 cur = stream[cursor];
+        if (IsNestedBranchOp(cur)) {
+            cursor = SkipBranch(stream, cursor);
+        } else if (cur == kControlBlockEnd) {
+            --depth;
+            ++cursor;
+        } else if (cur == kControlBlockElse || cur == kControlSetScenarioId) {
+            ++cursor;
+        } else if (cur == kControlSetScenarioIdByte) {
+            cursor = std::min(stream.size(), cursor + 2u);
+        } else if (cur == kControlStreamEnd) {
+            return cursor;
+        } else {
+            cursor = SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
+usize SetupStreamVM::SkipChainBody(Span<const u8> stream, usize pc) const noexcept {
+    usize cursor = std::min(stream.size(), pc + 2u);
+    while (cursor < stream.size()) {
+        const u8 cur = stream[cursor];
+        if (cur == kControlChainEnd) return cursor + 1u;
+        if (cur == kControlChainElseIf || cur == kControlSetScenarioIdByte) {
+            cursor = std::min(stream.size(), cursor + 2u);
+        } else if (cur == kControlChainElse || cur == kControlChainBranchEnd || cur == kControlSetScenarioId) {
+            ++cursor;
+        } else if (IsNestedBranchOp(cur)) {
+            cursor = SkipBranch(stream, cursor);
+        } else if (cur == kControlStreamEnd) {
+            return cursor;
+        } else {
+            cursor = SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
 usize SetupStreamVM::SkipBranch(Span<const u8> stream, usize pc) const noexcept {
     if (pc >= stream.size()) return stream.size();
     const u8 op = stream[pc];
-    if (op == kControlIf || op == kControlIfNot) {
-        usize cursor = std::min(stream.size(), pc + kIfHeaderBytes);
-        u32 depth = 1u;
-        while (cursor < stream.size() && depth > 0u) {
-            const u8 cur = stream[cursor];
-            if (IsNestedBranchOp(cur)) {
-                cursor = SkipBranch(stream, cursor);
-            } else if (cur == kControlBlockEnd) {
-                --depth;
-                ++cursor;
-            } else if (cur == kControlBlockElse || cur == kControlSetScenarioId) {
-                ++cursor;
-            } else if (cur == kControlSetScenarioIdByte) {
-                cursor = std::min(stream.size(), cursor + 2u);
-            } else if (cur == kControlStreamEnd) {
-                return cursor;
-            } else {
-                cursor = SkipRecord(stream, cursor);
-            }
-        }
-        return cursor;
-    }
-    if (op == kControlIfChain) {
-        usize cursor = std::min(stream.size(), pc + 2u);
-        while (cursor < stream.size()) {
-            const u8 cur = stream[cursor];
-            if (cur == kControlChainEnd) return cursor + 1u;
-            if (cur == kControlChainElseIf || cur == kControlSetScenarioIdByte) {
-                cursor = std::min(stream.size(), cursor + 2u);
-            } else if (cur == kControlChainElse || cur == kControlChainBranchEnd || cur == kControlSetScenarioId) {
-                ++cursor;
-            } else if (IsNestedBranchOp(cur)) {
-                cursor = SkipBranch(stream, cursor);
-            } else if (cur == kControlStreamEnd) {
-                return cursor;
-            } else {
-                cursor = SkipRecord(stream, cursor);
-            }
-        }
-        return cursor;
-    }
+    if (op == kControlIf || op == kControlIfNot) return SkipIfBody(stream, pc);
+    if (op == kControlIfChain) return SkipChainBody(stream, pc);
     return std::min(stream.size(), pc + (op == kControlSetScenarioIdByte ? 2u : 1u));
 }
 

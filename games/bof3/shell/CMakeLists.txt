@@ -5,6 +5,9 @@ add_library(bof3_shell STATIC
 	shell_content.cpp
 	shell_dev.cpp
 	shell_render.cpp
+	shell_render_world.cpp
+	shell_snapshot.cpp
+	shell_transitions.cpp
 )
 add_library(bof3::shell ALIAS bof3_shell)
 target_compile_features(bof3_shell PUBLIC cxx_std_23)
@@ -48,7 +51,9 @@ endif()
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_shell_tests
 		tests/shell_test.cpp
+		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
+	target_include_directories(bof3_shell_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 	target_link_libraries(bof3_shell_tests
 		PRIVATE
 			bof3::shell

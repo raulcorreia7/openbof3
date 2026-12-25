@@ -42,12 +42,22 @@ bool CharacterProgression::RemoveEnemySkill(u32 skill_id) noexcept {
     return true;
 }
 
+namespace {
+
+[[nodiscard]] bool CanTransferPair(const entt::registry& reg, entt::entity from_member,
+                                   entt::entity to_member) noexcept {
+    return from_member != entt::null && to_member != entt::null && from_member != to_member && reg.valid(from_member) &&
+           reg.valid(to_member);
+}
+
+} // namespace
+
 SkillNoteTransferResult TransferSkillNote(entt::registry& reg, entt::entity from_member, entt::entity to_member,
                                           u32 skill_id, u32& skill_ink_count, bool free_transfer) {
     SkillNoteTransferResult out{.remaining_ink = skill_ink_count};
-    if (skill_id == 0u || (!free_transfer && skill_ink_count == 0u)) return out;
-    if (from_member == entt::null || to_member == entt::null || from_member == to_member) return out;
-    if (!reg.valid(from_member) || !reg.valid(to_member)) return out;
+    if (skill_id == 0u || (!free_transfer && skill_ink_count == 0u) || !CanTransferPair(reg, from_member, to_member)) {
+        return out;
+    }
 
     auto* src = reg.try_get<CharacterProgression>(from_member);
     if (src == nullptr || !src->HasAnySkill(skill_id)) return out;

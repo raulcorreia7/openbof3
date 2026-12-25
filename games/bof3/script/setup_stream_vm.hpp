@@ -87,6 +87,8 @@ private:
                      SetupStreamResult& out) const;
     usize RunIfChain(Span<const u8> stream, usize pc, SetupStreamState& state, SetupStreamResult& out) const;
     usize SkipBranch(Span<const u8> stream, usize pc) const noexcept;
+    usize SkipIfBody(Span<const u8> stream, usize pc) const noexcept;
+    usize SkipChainBody(Span<const u8> stream, usize pc) const noexcept;
     usize SkipRecord(Span<const u8> stream, usize pc) const noexcept;
     usize EmitRecord(Span<const u8> stream, usize pc, SetupStreamResult& out) const;
 

@@ -498,24 +498,30 @@ u16 DragonCatalog::ComputeGeneApCost(Span<const GeneId> genes) const noexcept {
     return static_cast<u16>(total);
 }
 
-Opt<DragonSpliceId> DragonCatalog::MatchPartyFusion(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
-                                                    u8& out_palette) noexcept {
-    if (living_other_char_ids.size() < 2u) return {};
-    const bool plus = genes.size() >= 2u && !HasGene(genes, GeneId::Failure);
-    const bool has_nina =
-        HasChar(living_other_char_ids, kCharNinaYoung) || HasChar(living_other_char_ids, kCharNinaAdult);
-    const bool has_garr = HasChar(living_other_char_ids, kCharGarr);
-    const bool has_rei = HasChar(living_other_char_ids, kCharRei);
-    const bool has_momo = HasChar(living_other_char_ids, kCharMomo);
-    const bool has_peco = HasChar(living_other_char_ids, kCharPeco);
+namespace {
 
-    out_palette = plus ? 1u : 0u;
+[[nodiscard]] DragonSpliceId SelectFusionSplice(bool has_nina, bool has_garr, bool has_rei, bool has_momo,
+                                                bool has_peco, bool plus) noexcept {
     if (has_garr && has_momo) return plus ? DragonSpliceId::FusionGarrMomoPlus : DragonSpliceId::FusionGarrMomo;
     if (has_peco) return plus ? DragonSpliceId::FusionPecoB : DragonSpliceId::FusionPecoA;
     if (has_nina && has_garr) return plus ? DragonSpliceId::FusionNinaGarrPlus : DragonSpliceId::FusionNinaGarr;
     if (has_rei) return plus ? DragonSpliceId::FusionReiPlus : DragonSpliceId::FusionRei;
     if (has_momo) return plus ? DragonSpliceId::FusionMomoPlus : DragonSpliceId::FusionMomo;
     return DragonSpliceId::Hybrid;
+}
+
+} // namespace
+
+Opt<DragonSpliceId> DragonCatalog::MatchPartyFusion(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
+                                                    u8& out_palette) noexcept {
+    if (living_other_char_ids.size() < 2u) return {};
+    const bool plus = genes.size() >= 2u && !HasGene(genes, GeneId::Failure);
+    const bool has_nina =
+        HasChar(living_other_char_ids, kCharNinaYoung) || HasChar(living_other_char_ids, kCharNinaAdult);
+    out_palette = plus ? 1u : 0u;
+    return SelectFusionSplice(has_nina, HasChar(living_other_char_ids, kCharGarr),
+                              HasChar(living_other_char_ids, kCharRei), HasChar(living_other_char_ids, kCharMomo),
+                              HasChar(living_other_char_ids, kCharPeco), plus);
 }
 
 Opt<DragonSpliceId> DragonCatalog::MatchRecipe(Span<const GeneId> genes, Span<const u8> living_other_char_ids,

@@ -115,6 +115,73 @@ void FairyVillageController::Reset(u32 seed) {
     InitDefaultRooms();
 }
 
+namespace {
+
+void HydrateFairiesAndExpeditions(const sim::PrototypeDb& db, std::vector<FairyRecord>& roster,
+                                  std::vector<std::vector<VillageReward>>& expedition_tables) {
+    std::vector<std::pair<u32, std::vector<VillageReward>>> exp_rows;
+    for (const auto& id : db.Ids("fairy")) {
+        const auto* rec = db.find("fairy", id);
+        if (rec == nullptr) continue;
+        FairyRecord f{};
+        f.id = ParseU32(rec->id, static_cast<u32>(roster.size()));
+        f.name = Str{bof3::core::CatalogView::ReadStr(*rec, "name", "Fairy")};
+        f.hunting = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "hunting", 1u)));
+        f.strength = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "strength", 1u)));
+        f.business = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "business", 1u)));
+        f.intelligence = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "intelligence", 1u)));
+        roster.push_back(std::move(f));
+    }
+    for (const auto& id : db.Ids("expedition")) {
+        const auto* rec = db.find("expedition", id);
+        if (rec == nullptr) continue;
+        const u32 tier = ParseU32(rec->id, 0u);
+        std::vector<VillageReward> loot;
+        for (usize s = 0u; s < kExpeditionLootSlots; ++s) {
+            const u32 item = bof3::core::CatalogView::ReadU32(*rec, "item_" + std::to_string(s), 0u);
+            const u32 cat = bof3::core::CatalogView::ReadU32(*rec, "category_" + std::to_string(s), 0u);
+            if (item > 0u) loot.push_back({item, cat});
+        }
+        exp_rows.emplace_back(tier, std::move(loot));
+    }
+    std::ranges::sort(roster, {}, &FairyRecord::id);
+    std::ranges::sort(exp_rows, {}, [](const auto& p) { return p.first; });
+    for (auto& [tier, loot] : exp_rows) expedition_tables.push_back(std::move(loot));
+}
+
+void StepFairyJobTick(FairyRecord& f, u32& food_stock, u32& uncleared_lots, u32& build_progress,
+                      u32& culture) noexcept {
+    switch (f.job) {
+    case FairyJob::Hunt:
+        food_stock += std::max<u32>(1u, f.hunting);
+        f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
+        break;
+    case FairyJob::Clear:
+        if (uncleared_lots > 0u) {
+            uncleared_lots -= std::min<u32>(uncleared_lots, std::max<u32>(1u, f.strength));
+        }
+        f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
+        break;
+    case FairyJob::Build:
+        build_progress += std::max<u32>(1u, f.strength);
+        if (build_progress >= kBuildCultureStep) {
+            build_progress -= kBuildCultureStep;
+            ++culture;
+        }
+        f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
+        break;
+    case FairyJob::RoomWork:
+        culture += (f.business + f.intelligence) / kRoomWorkDiv;
+        f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
+        break;
+    case FairyJob::Idle:
+        f.energy = std::min(1.0f, f.energy + kIdleRecover);
+        break;
+    }
+}
+
+} // namespace
+
 void FairyVillageController::HydrateFromCatalog(const bof3::core::CatalogView& catalog) {
     m_roster.clear();
     m_expedition_tables.clear();
@@ -126,34 +193,10 @@ void FairyVillageController::HydrateFromCatalog(const bof3::core::CatalogView& c
     const auto* db = catalog.Prototypes();
     if (db == nullptr) return;
 
-    std::vector<std::pair<u32, std::vector<VillageReward>>> exp_rows;
+    HydrateFairiesAndExpeditions(*db, m_roster, m_expedition_tables);
+
     std::vector<std::pair<u32, VillageReward>> prize_rows;
     std::vector<std::pair<u32, Str>> menu_rows;
-
-    for (const auto& id : db->Ids("fairy")) {
-        const auto* rec = db->find("fairy", id);
-        if (rec == nullptr) continue;
-        FairyRecord f{};
-        f.id = ParseU32(rec->id, static_cast<u32>(m_roster.size()));
-        f.name = Str{bof3::core::CatalogView::ReadStr(*rec, "name", "Fairy")};
-        f.hunting = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "hunting", 1u)));
-        f.strength = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "strength", 1u)));
-        f.business = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "business", 1u)));
-        f.intelligence = static_cast<u8>(std::max(1u, bof3::core::CatalogView::ReadU32(*rec, "intelligence", 1u)));
-        m_roster.push_back(std::move(f));
-    }
-    for (const auto& id : db->Ids("expedition")) {
-        const auto* rec = db->find("expedition", id);
-        if (rec == nullptr) continue;
-        const u32 tier = ParseU32(rec->id, 0u);
-        std::vector<VillageReward> loot;
-        for (usize s = 0u; s < kExpeditionLootSlots; ++s) {
-            const u32 item = bof3::core::CatalogView::ReadU32(*rec, "item_" + std::to_string(s), 0u);
-            const u32 cat = bof3::core::CatalogView::ReadU32(*rec, "category_" + std::to_string(s), 0u);
-            if (item > 0u) loot.push_back({item, cat});
-        }
-        exp_rows.emplace_back(tier, std::move(loot));
-    }
     for (const auto& id : db->Ids("village_gift")) {
         const auto* rec = db->find("village_gift", id);
         if (rec == nullptr) continue;
@@ -185,9 +228,6 @@ void FairyVillageController::HydrateFromCatalog(const bof3::core::CatalogView& c
         m_village_texts.emplace_back(bof3::core::CatalogView::ReadStr(*rec, "text", ""));
     }
 
-    std::ranges::sort(m_roster, {}, &FairyRecord::id);
-    std::ranges::sort(exp_rows, {}, [](const auto& p) { return p.first; });
-    for (auto& [tier, loot] : exp_rows) m_expedition_tables.push_back(std::move(loot));
     std::ranges::sort(m_gifts, {}, &VillageMilestoneGift::id);
     std::ranges::sort(prize_rows, {}, [](const auto& p) { return p.first; });
     for (auto& [idx, prize] : prize_rows) m_numbers_prizes.push_back(prize);
@@ -292,34 +332,7 @@ void FairyVillageController::ResolveExpedition(VillageExpedition& exp, systems::
 void FairyVillageController::StepTicks(u32 ticks, systems::Inventory* inventory) {
     for (u32 t = 0u; t < ticks; ++t) {
         for (auto& f : m_roster) {
-            switch (f.job) {
-            case FairyJob::Hunt:
-                m_food_stock += std::max<u32>(1u, f.hunting);
-                f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
-                break;
-            case FairyJob::Clear:
-                if (m_uncleared_lots > 0u) {
-                    const u32 cleared = std::min<u32>(m_uncleared_lots, std::max<u32>(1u, f.strength));
-                    m_uncleared_lots -= cleared;
-                }
-                f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
-                break;
-            case FairyJob::Build:
-                m_build_progress += std::max<u32>(1u, f.strength);
-                if (m_build_progress >= kBuildCultureStep) {
-                    m_build_progress -= kBuildCultureStep;
-                    ++m_culture;
-                }
-                f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
-                break;
-            case FairyJob::RoomWork:
-                m_culture += (f.business + f.intelligence) / kRoomWorkDiv;
-                f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
-                break;
-            case FairyJob::Idle:
-                f.energy = std::min(1.0f, f.energy + kIdleRecover);
-                break;
-            }
+            StepFairyJobTick(f, m_food_stock, m_uncleared_lots, m_build_progress, m_culture);
         }
         for (auto& order : m_copy_orders) {
             if (!order.ready && order.ticks_remaining > 0u) {

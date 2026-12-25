@@ -177,6 +177,21 @@ bool CampMenu::UnequipItem(entt::registry& reg, entt::entity member, systems::In
     return systems::UnequipSlot(reg, member, inventory, EquipSlotId(slot)).has_value();
 }
 
+namespace {
+
+i64 ApplyFieldCure(entt::registry& reg, entt::entity target, i64 heal_power) noexcept {
+    if (target == entt::null || !reg.valid(target)) return 0;
+    auto* tv = reg.try_get<systems::Vitals>(target);
+    if (tv == nullptr) return 0;
+    const auto* stats = reg.try_get<systems::ResolvedAttributes>(target);
+    const i64 max_hp = stats != nullptr ? stats->max_hp : tv->hp + heal_power;
+    const i64 before = tv->hp;
+    tv->hp = std::min(max_hp, tv->hp + std::max<i64>(1, heal_power));
+    return tv->hp - before;
+}
+
+} // namespace
+
 FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power, entt::entity caster,
                                            entt::entity target, CampMenuBindings& bindings) {
     FieldMagicRequest req{};
@@ -186,7 +201,6 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
         m_status = "Not enough AP.";
         return req;
     }
-
     if (kind == FieldMagicKind::Escape && !bindings.in_dungeon) {
         m_status = "Escape only works inside dungeons.";
         return req;
@@ -197,14 +211,8 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
     req.caster = caster;
     req.target = target != entt::null ? target : caster;
 
-    if (kind == FieldMagicKind::Cure && req.target != entt::null && bindings.registry->valid(req.target)) {
-        if (auto* tv = bindings.registry->try_get<systems::Vitals>(req.target)) {
-            const auto* stats = bindings.registry->try_get<systems::ResolvedAttributes>(req.target);
-            const i64 max_hp = stats != nullptr ? stats->max_hp : tv->hp + heal_power;
-            const i64 before = tv->hp;
-            tv->hp = std::min(max_hp, tv->hp + std::max<i64>(1, heal_power));
-            req.amount_healed = tv->hp - before;
-        }
+    if (kind == FieldMagicKind::Cure) {
+        req.amount_healed = ApplyFieldCure(*bindings.registry, req.target, heal_power);
         m_status = std::format("Restored {} HP.", req.amount_healed);
     } else if (kind == FieldMagicKind::Warp) {
         m_status = "Warping to destination.";
@@ -346,6 +354,17 @@ void CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings)
     }
 }
 
+namespace {
+
+void StepStatusMemberCursor(u32 repeated, const systems::PartyRoster* roster, usize& member_index) noexcept {
+    if (roster == nullptr || roster->active_members.empty()) return;
+    const usize n = roster->active_members.size();
+    if ((repeated & openbof::kInputUp) != 0u) member_index = (member_index + n - 1u) % n;
+    if ((repeated & openbof::kInputDown) != 0u) member_index = (member_index + 1u) % n;
+}
+
+} // namespace
+
 CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (!m_open) return CampMenuResult::Closed;
     if ((pressed & openbof::kInputCancel) != 0u) {
@@ -354,13 +373,9 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     }
 
     constexpr auto kTabCount = static_cast<usize>(CampMenuTab::Count);
-    if ((pressed & openbof::kInputLeft) != 0u) {
-        m_tab = static_cast<CampMenuTab>((static_cast<usize>(m_tab) + kTabCount - 1u) % kTabCount);
-        m_row = 0u;
-        return CampMenuResult::Active;
-    }
-    if ((pressed & openbof::kInputRight) != 0u) {
-        m_tab = static_cast<CampMenuTab>((static_cast<usize>(m_tab) + 1u) % kTabCount);
+    if ((pressed & (openbof::kInputLeft | openbof::kInputRight)) != 0u) {
+        const usize delta = (pressed & openbof::kInputLeft) != 0u ? (kTabCount - 1u) : 1u;
+        m_tab = static_cast<CampMenuTab>((static_cast<usize>(m_tab) + delta) % kTabCount);
         m_row = 0u;
         return CampMenuResult::Active;
     }
@@ -375,11 +390,7 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     case CampMenuTab::Magic:
         return TickMagic(repeated, pressed, bindings);
     case CampMenuTab::Status:
-        if (bindings.roster != nullptr && !bindings.roster->active_members.empty()) {
-            const usize n = bindings.roster->active_members.size();
-            if ((repeated & openbof::kInputUp) != 0u) m_member_index = (m_member_index + n - 1u) % n;
-            if ((repeated & openbof::kInputDown) != 0u) m_member_index = (m_member_index + 1u) % n;
-        }
+        StepStatusMemberCursor(repeated, bindings.roster, m_member_index);
         break;
     case CampMenuTab::Formation:
         TickFormation(repeated, pressed, bindings);
@@ -520,6 +531,53 @@ void RenderCampPartyCards(const CampRenderCtx& ctx, const CampMenuBindings& bind
     }
 }
 
+void RenderCampTabBody(const CampRenderCtx& ctx, const CampMenuBindings& bindings, CampMenuTab tab, usize row,
+                       EquipSlot equip_slot, battle::FormationId formation, entt::entity active_member) {
+    constexpr usize kMaxVisibleRows = 9u;
+    switch (tab) {
+    case CampMenuTab::Item:
+        if (bindings.inventory != nullptr && !bindings.inventory->stacks.empty()) {
+            const usize count = std::min(bindings.inventory->stacks.size(), kMaxVisibleRows);
+            for (usize i = 0u; i < count; ++i) {
+                const auto& st = bindings.inventory->stacks[i];
+                RenderCampRow(ctx, i, std::format("Item {} x{}", i + 1u, st.quantity), i == row);
+            }
+        } else {
+            RenderCampRow(ctx, 0u, "No Items", false);
+        }
+        break;
+    case CampMenuTab::Equip:
+        for (usize i = 0u; i < kRetailEquipSlotCount; ++i) {
+            const auto slot = static_cast<EquipSlot>(i);
+            RenderCampRow(ctx, i, CampMenu::EquipSlotName(slot), slot == equip_slot);
+        }
+        break;
+    case CampMenuTab::Magic:
+        RenderCampRow(ctx, 0u, "Cure (3 AP)", row == 0u);
+        RenderCampRow(ctx, 1u, "Warp (8 AP)", row == 1u);
+        RenderCampRow(ctx, 2u, "Escape (4 AP)", row == 2u);
+        break;
+    case CampMenuTab::Status:
+        RenderCampStatusTab(ctx, bindings, active_member);
+        break;
+    case CampMenuTab::Formation: {
+        constexpr std::array<StrView, 6> kFormNames{"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"};
+        for (usize i = 0u; i < kFormNames.size(); ++i) {
+            RenderCampRow(ctx, i, kFormNames[i], static_cast<usize>(formation) == i);
+        }
+        break;
+    }
+    case CampMenuTab::Skill:
+        RenderCampRow(ctx, 0u, "Skill Notes", row == 0u);
+        break;
+    case CampMenuTab::Config:
+        RenderCampConfigTab(ctx, bindings.config, row);
+        break;
+    case CampMenuTab::Count:
+        break;
+    }
+}
+
 } // namespace
 
 void CampMenu::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const CampMenuBindings& bindings,
@@ -534,7 +592,6 @@ void CampMenu::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& o
     constexpr f32 kTextPadX = 6.0f;
     constexpr f32 kTextPadY = 3.0f;
     constexpr f32 kPlayTimeX = 215.0f;
-    constexpr usize kMaxVisibleRows = 9u;
     constexpr u32 kSecondsPerHour = 3600u;
     constexpr u32 kSecondsPerMinute = 60u;
     constexpr ui::ChromeRect kStatusBarRect{20.0f, 220.0f, 280.0f, 16.0f};
@@ -580,49 +637,7 @@ void CampMenu::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& o
     presenter.DrawWindow(out, skin, c, {kContentX, kContentY, ui::kRetailInventoryWindowW, ui::kRetailInventoryWindowH},
                          ui::kDefaultWindowLayer);
 
-    switch (m_tab) {
-    case CampMenuTab::Item:
-        if (bindings.inventory != nullptr && !bindings.inventory->stacks.empty()) {
-            const usize count = std::min(bindings.inventory->stacks.size(), kMaxVisibleRows);
-            for (usize i = 0u; i < count; ++i) {
-                const auto& st = bindings.inventory->stacks[i];
-                RenderCampRow(ctx, i, std::format("Item {} x{}", i + 1u, st.quantity), i == m_row);
-            }
-        } else {
-            RenderCampRow(ctx, 0u, "No Items", false);
-        }
-        break;
-    case CampMenuTab::Equip:
-        for (usize i = 0u; i < kRetailEquipSlotCount; ++i) {
-            const auto slot = static_cast<EquipSlot>(i);
-            RenderCampRow(ctx, i, EquipSlotName(slot), slot == m_equip_slot);
-        }
-        break;
-    case CampMenuTab::Magic:
-        RenderCampRow(ctx, 0u, "Cure (3 AP)", m_row == 0u);
-        RenderCampRow(ctx, 1u, "Warp (8 AP)", m_row == 1u);
-        RenderCampRow(ctx, 2u, "Escape (4 AP)", m_row == 2u);
-        break;
-    case CampMenuTab::Status:
-        RenderCampStatusTab(ctx, bindings, ActiveMember(bindings));
-        break;
-    case CampMenuTab::Formation: {
-        constexpr std::array<StrView, 6> kFormNames{"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"};
-        for (usize i = 0u; i < kFormNames.size(); ++i) {
-            RenderCampRow(ctx, i, kFormNames[i], static_cast<usize>(m_formation) == i);
-        }
-        break;
-    }
-    case CampMenuTab::Skill:
-        RenderCampRow(ctx, 0u, "Skill Notes", m_row == 0u);
-        break;
-    case CampMenuTab::Config:
-        RenderCampConfigTab(ctx, bindings.config, m_row);
-        break;
-    case CampMenuTab::Count:
-        break;
-    }
-
+    RenderCampTabBody(ctx, bindings, m_tab, m_row, m_equip_slot, m_formation, ActiveMember(bindings));
     RenderCampPartyCards(ctx, bindings, m_member_index);
 
     if (!m_status.empty()) {

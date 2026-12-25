@@ -98,12 +98,29 @@ f32 WorldMapController::SampleFieldHeight(Vec2 pos) const noexcept {
     return kQuadAverageScale * (c[0] + c[1] + c[2] + c[kCornerLastIndex]);
 }
 
+namespace {
+
+[[nodiscard]] bool WithinWorldBounds(const FieldMap* map, Vec2 pos) noexcept {
+    const f32 max_x = (map != nullptr && map->width > 0u) ? static_cast<f32>(map->width) : kDefaultMapBound;
+    const f32 max_z = (map != nullptr && map->height > 0u) ? static_cast<f32>(map->height) : kDefaultMapBound;
+    return pos.x >= 0.0f && pos.y >= 0.0f && pos.x < max_x && pos.y < max_z;
+}
+
+[[nodiscard]] WorldMapStepResult DispatchEnterNode(const WorldLocationNode* nearest, sim::EventBus* events) {
+    if (nearest == nullptr) return {};
+    if (nearest->is_fairy_village) return {WorldMapAction::EnterFairyVillage, nearest->area_id, 0u, 0u, false};
+    if (nearest->fishing_spot > 0u) {
+        return {WorldMapAction::EnterFishingSpot, nearest->area_id, nearest->fishing_spot, 0u, false};
+    }
+    if (nearest->is_sea_port) return {WorldMapAction::CrossOuterSea, nearest->area_id, 0u, 0u, false};
+    if (events != nullptr) events->Emit<PortalEntered>(nearest->area_id, Vec2{0.0f, 0.0f}, false);
+    return {WorldMapAction::EnterLocation, nearest->area_id, 0u, 0u, false};
+}
+
+} // namespace
+
 bool WorldMapController::IsTilePassable(Vec2 pos, WorldVehicle vehicle) const noexcept {
-    const f32 max_x =
-        (m_field_map != nullptr && m_field_map->width > 0u) ? static_cast<f32>(m_field_map->width) : kDefaultMapBound;
-    const f32 max_z =
-        (m_field_map != nullptr && m_field_map->height > 0u) ? static_cast<f32>(m_field_map->height) : kDefaultMapBound;
-    if (pos.x < 0.0f || pos.y < 0.0f || pos.x >= max_x || pos.y >= max_z) return false;
+    if (!WithinWorldBounds(m_field_map, pos)) return false;
     if (vehicle == WorldVehicle::Air) return true;
     if (m_field_map == nullptr || m_field_map->width == 0u || m_field_map->height == 0u ||
         m_field_map->cell_flags.empty()) {
@@ -113,12 +130,10 @@ bool WorldMapController::IsTilePassable(Vec2 pos, WorldVehicle vehicle) const no
     const u32 tz = std::min(m_field_map->height - 1u, static_cast<u32>(std::floor(pos.y)));
     const usize idx = static_cast<usize>(tz) * m_field_map->width + tx;
     if (idx >= m_field_map->cell_flags.size()) return true;
-    const auto flags = m_field_map->cell_flags[idx];
-    const bool blocked = HasFlag(flags, CellFlags::Blocked);
+    const bool blocked = HasFlag(m_field_map->cell_flags[idx], CellFlags::Blocked);
     if (vehicle == WorldVehicle::Ship || vehicle == WorldVehicle::BlackShip) {
-        // Sea crossings allow ship travel over water/open sea cells.
-        if (m_spec != nullptr && m_spec->is_sea_crossing) return true;
-        return !blocked || SampleFieldHeight(pos) <= kShipWaterHeightMax;
+        return (m_spec != nullptr && m_spec->is_sea_crossing) || !blocked ||
+               SampleFieldHeight(pos) <= kShipWaterHeightMax;
     }
     return !blocked;
 }
@@ -318,12 +333,35 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
     return std::nullopt;
 }
 
+namespace {
+
+[[nodiscard]] WorldMapStepResult DispatchCampControl(const WorldMapControls& controls, const RegionalWorldSpec* spec,
+                                                     WorldVehicle vehicle, u16 world_area_id,
+                                                     const WorldMapInput& input, sim::EventBus* events) {
+    const bool is_desert = (spec != nullptr && spec->is_desert);
+    const bool locked = input.camp_locked || (spec != nullptr && !spec->allows_camp);
+    const auto camp_kind = controls.camp(WorldMapControls::Camping{
+        .locked = locked,
+        .unavailable_form = (vehicle == WorldVehicle::Ship || vehicle == WorldVehicle::BlackShip),
+        .desert = is_desert,
+        .event = input.desert_event_active,
+    });
+    if (camp_kind == WorldMapControls::Camp::Blocked) return {};
+    if (events != nullptr) events->Emit<CampEntered>(world_area_id);
+    const bool desert_camp =
+        camp_kind == WorldMapControls::Camp::Desert || camp_kind == WorldMapControls::Camp::DesertEvent;
+    return {desert_camp ? WorldMapAction::EnterDesertCamp : WorldMapAction::EnterCamp, world_area_id, 0u, 0u,
+            camp_kind == WorldMapControls::Camp::DesertEvent};
+}
+
+} // namespace
+
 WorldMapStepResult WorldMapController::DispatchControl(WorldMapControls::Action action,
                                                        const WorldLocationNode* nearest, const WorldMapInput& input,
                                                        sim::EventBus* events) {
     switch (action) {
     case WorldMapControls::Action::Spot:
-    case WorldMapControls::Action::Enter: {
+    case WorldMapControls::Action::Enter:
         if (m_question_mark.active && (input.pressed_mask & openbof::kInputConfirm) != 0u) {
             const u32 slot = m_question_mark.encounter_slot;
             m_question_mark.active = false;
@@ -331,38 +369,9 @@ WorldMapStepResult WorldMapController::DispatchControl(WorldMapControls::Action 
             if (events != nullptr) events->Emit<BattleStarted>(m_world_area_id, slot, false, false, false);
             return {WorldMapAction::StartQuestionEncounter, m_world_area_id, 0u, slot, false};
         }
-        if (nearest == nullptr) return {};
-        if (nearest->is_fairy_village) {
-            return {WorldMapAction::EnterFairyVillage, nearest->area_id, 0u, 0u, false};
-        }
-        if (nearest->fishing_spot > 0u) {
-            return {WorldMapAction::EnterFishingSpot, nearest->area_id, nearest->fishing_spot, 0u, false};
-        }
-        if (nearest->is_sea_port) {
-            return {WorldMapAction::CrossOuterSea, nearest->area_id, 0u, 0u, false};
-        }
-        if (events != nullptr) {
-            events->Emit<PortalEntered>(nearest->area_id, Vec2{0.0f, 0.0f}, false);
-        }
-        return {WorldMapAction::EnterLocation, nearest->area_id, 0u, 0u, false};
-    }
-    case WorldMapControls::Action::Camp: {
-        const bool is_desert = (m_spec != nullptr && m_spec->is_desert);
-        const bool locked = input.camp_locked || (m_spec != nullptr && !m_spec->allows_camp);
-        const auto camp_kind = m_controls.camp(WorldMapControls::Camping{
-            .locked = locked,
-            .unavailable_form = (m_vehicle == WorldVehicle::Ship || m_vehicle == WorldVehicle::BlackShip),
-            .desert = is_desert,
-            .event = input.desert_event_active,
-        });
-        if (camp_kind == WorldMapControls::Camp::Blocked) return {};
-        if (events != nullptr) events->Emit<CampEntered>(m_world_area_id);
-        if (camp_kind == WorldMapControls::Camp::Desert || camp_kind == WorldMapControls::Camp::DesertEvent) {
-            return {WorldMapAction::EnterDesertCamp, m_world_area_id, 0u, 0u,
-                    camp_kind == WorldMapControls::Camp::DesertEvent};
-        }
-        return {WorldMapAction::EnterCamp, m_world_area_id, 0u, 0u, false};
-    }
+        return DispatchEnterNode(nearest, events);
+    case WorldMapControls::Action::Camp:
+        return DispatchCampControl(m_controls, m_spec, m_vehicle, m_world_area_id, input, events);
     case WorldMapControls::Action::Guide:
         m_guide_open = !m_guide_open;
         return {WorldMapAction::ToggleGuide, m_world_area_id, 0u, 0u, false};

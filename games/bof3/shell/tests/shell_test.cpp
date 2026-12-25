@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <doctest/doctest.h>
+#include <fixtures/allocation_counter.hpp>
 #include <vector>
 
 namespace {
@@ -360,6 +361,116 @@ TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetr
     const usize yaw_before = mock.camera_yaw;
     step_input(openbof::kInputNext, 1u);
     CHECK(mock.camera_yaw == (yaw_before + 90u) % 360u);
+}
+
+TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero heap allocations") {
+    struct NoAllocMockHost {
+        openbof::GameInput input{};
+        u64 draw_2d_calls = 0u;
+        u64 draw_mesh_calls = 0u;
+        u64 draw_sprite_calls = 0u;
+        u64 hud_calls = 0u;
+    } mock{};
+    mock.input.width = 1280u;
+    mock.input.height = 720u;
+
+    openbof::RenderServiceTable render{};
+    render.abi_version = openbof::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize) -> bool {
+        ++static_cast<NoAllocMockHost*>(h)->draw_mesh_calls;
+        return true;
+    };
+    render.draw_sprites = [](void* h, const openbof::SpriteDraw*, usize) -> bool {
+        ++static_cast<NoAllocMockHost*>(h)->draw_sprite_calls;
+        return true;
+    };
+
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
+                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapRender;
+    svc.host = &mock;
+    svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<NoAllocMockHost*>(h)->input;
+        return true;
+    };
+    svc.draw_2d = [](void* h, const openbof::DrawList2D*) -> bool {
+        ++static_cast<NoAllocMockHost*>(h)->draw_2d_calls;
+        return true;
+    };
+    svc.submit_hud = [](void* h, const openbof::FrameHUD*) -> bool {
+        ++static_cast<NoAllocMockHost*>(h)->hud_calls;
+        return true;
+    };
+    svc.render = &render;
+
+    ShellHost host{};
+    REQUIRE(host.Load(&svc, false));
+
+    // 1. Title scene: 120 steady-state frames.
+    for (int w = 0; w < 4; ++w) {
+        host.Tick(&svc, 1.0 / 60.0);
+        host.RenderExtract(&svc, 1.0);
+    }
+    {
+        fixtures::AllocationCounter title_counter;
+        for (int frame = 0; frame < 120; ++frame) {
+            host.Tick(&svc, 1.0 / 60.0);
+            host.RenderExtract(&svc, 1.0);
+        }
+        const u64 title_allocs = title_counter.Finish();
+        REQUIRE_MESSAGE(title_allocs == 0u, "Title steady-state Tick+RenderExtract performed heap allocations");
+    }
+
+    // 2. Field scene (with active movement): 120 steady-state frames.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
+    mock.input.move_x = 0.5f;
+    for (int w = 0; w < 4; ++w) {
+        host.Tick(&svc, 1.0 / 60.0);
+        host.RenderExtract(&svc, 1.0);
+    }
+    {
+        fixtures::AllocationCounter field_counter;
+        for (int frame = 0; frame < 120; ++frame) {
+            host.Tick(&svc, 1.0 / 60.0);
+            host.RenderExtract(&svc, 1.0);
+        }
+        const u64 steady_state_allocs = field_counter.Finish();
+        REQUIRE_MESSAGE(steady_state_allocs == 0u, "Field steady-state Tick+RenderExtract performed heap allocations");
+    }
+
+    // 3. Battle scene: 120 steady-state frames.
+    mock.input.move_x = 0.0f;
+    Enemy gary{};
+    gary.id = 1u;
+    gary.name = "Gary";
+    gary.hp = 85;
+    gary.pwr = 14;
+    gary.def = 6;
+    gary.agl = 11;
+    const std::array<Enemy, 1> foes{gary};
+    host.EnterBattle(1u, foes, true);
+    for (int w = 0; w < 4; ++w) {
+        host.Tick(&svc, 1.0 / 60.0);
+        host.RenderExtract(&svc, 1.0);
+    }
+    {
+        fixtures::AllocationCounter battle_counter;
+        for (int frame = 0; frame < 120; ++frame) {
+            host.Tick(&svc, 1.0 / 60.0);
+            host.RenderExtract(&svc, 1.0);
+        }
+        const u64 battle_allocs = battle_counter.Finish();
+        REQUIRE_MESSAGE(battle_allocs == 0u, "Battle steady-state Tick+RenderExtract performed heap allocations");
+    }
+
+    CHECK(mock.hud_calls >= 360u);
 }
 
 } // namespace

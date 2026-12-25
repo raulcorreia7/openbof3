@@ -122,15 +122,23 @@ PortraitMood DialogueBox::InferMood(StrView text, StrView speaker) noexcept {
 }
 
 SpeechViseme DialogueBox::ClassifyViseme(char32_t cp) noexcept {
-    if (cp == U' ' || cp == U'\n' || cp == U'.' || cp == U',' || cp == U'!' || cp == U'?') {
-        return SpeechViseme::Silence;
-    }
+    constexpr std::u32string_view kSilenceChars = U" \n.,!?";
+    if (kSilenceChars.find(cp) != std::u32string_view::npos) return SpeechViseme::Silence;
     const char32_t lower = (cp >= U'A' && cp <= U'Z') ? static_cast<char32_t>(cp + (U'a' - U'A')) : cp;
-    if (lower == U'a') return SpeechViseme::Open;
-    if (lower == U'e' || lower == U'i') return SpeechViseme::Wide;
-    if (lower == U'o' || lower == U'u') return SpeechViseme::Round;
-    if (lower == U'm' || lower == U'b' || lower == U'p') return SpeechViseme::Closed;
-    return SpeechViseme::Open;
+    switch (lower) {
+    case U'e':
+    case U'i':
+        return SpeechViseme::Wide;
+    case U'o':
+    case U'u':
+        return SpeechViseme::Round;
+    case U'm':
+    case U'b':
+    case U'p':
+        return SpeechViseme::Closed;
+    default:
+        return SpeechViseme::Open;
+    }
 }
 
 DialogueBox::ParsedMeta DialogueBox::ParseTags(StrView expanded, i32 default_portrait,
@@ -284,6 +292,87 @@ void StepChoiceCursor(u32 repeated_mask, usize choice_count, usize& cursor) noex
     if ((repeated_mask & DialogueBox::kInputDown) != 0u) cursor = (cursor + 1u) % choice_count;
 }
 
+void StepTypingChars(const DialoguePage& page, f64 dt_sec, u8 speed, usize page_chars, f64& char_accum, usize& revealed,
+                     usize& next_pause_idx, u32& pause_remaining, SpeechViseme& last_viseme, BoxState& state,
+                     FacialCue& cue) {
+    char_accum += std::max(0.0, dt_sec) * static_cast<f64>(DialogueBox::SpeedCharsPerSecond(speed));
+    while (char_accum >= 1.0 && revealed < page_chars) {
+        char_accum -= 1.0;
+        ++revealed;
+        ApplyRevealedChar(page.lines, revealed - 1u, last_viseme, cue);
+        if (next_pause_idx < page.pause_positions.size() && revealed == page.pause_positions[next_pause_idx]) {
+            pause_remaining = page.pause_ticks[next_pause_idx];
+            ++next_pause_idx;
+            state = BoxState::Paused;
+            return;
+        }
+    }
+    if (revealed >= page_chars) state = BoxState::WaitPage;
+}
+
+[[nodiscard]] ui::Viseme MapUiViseme(SpeechViseme v) noexcept {
+    switch (v) {
+    case SpeechViseme::Open:
+        return ui::Viseme::OpenA;
+    case SpeechViseme::Wide:
+        return ui::Viseme::MidE;
+    case SpeechViseme::Round:
+        return ui::Viseme::RoundU;
+    case SpeechViseme::Closed:
+        return ui::Viseme::ClosedM;
+    case SpeechViseme::Silence:
+        return ui::Viseme::Silence;
+    }
+    return ui::Viseme::Silence;
+}
+
+void RenderDialogueChoices(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
+                           const ViewportCanvas& c, const ui::SkinPalette& pal, Span<const Str> choices,
+                           usize choice_cursor, f32 box_y, u32 tick, u32 viewport_w, u32 viewport_h) {
+    constexpr f32 kChoiceX = 184.0f;
+    constexpr f32 kChoiceW = 116.0f;
+    constexpr f32 kChoicePadY = 6.0f;
+    constexpr f32 kChoiceRowH = 14.0f;
+    constexpr f32 kChoiceGapAboveBox = 6.0f;
+    constexpr f32 kChoiceCursorX = 188.0f;
+    constexpr f32 kChoiceTextX = 208.0f;
+    constexpr f32 kChoiceCursorPx = 10.0f;
+    constexpr f32 kFontPx = 11.0f;
+    constexpr u32 kChoiceWindowLayerOffset = 3u;
+    constexpr u32 kChoiceContentLayerOffset = 4u;
+
+    const f32 choice_h = kChoicePadY * 2.0f + static_cast<f32>(choices.size()) * kChoiceRowH;
+    const f32 choice_y = box_y - kChoiceGapAboveBox - choice_h;
+    presenter.DrawWindow(out, skin, c, {kChoiceX, choice_y, kChoiceW, choice_h},
+                         ui::kDefaultWindowLayer + kChoiceWindowLayerOffset);
+    for (usize i = 0u; i < choices.size(); ++i) {
+        const f32 ry = choice_y + kChoicePadY + static_cast<f32>(i) * kChoiceRowH;
+        const bool sel = (i == choice_cursor);
+        if (sel) {
+            presenter.DrawHandCursor(out, c, kChoiceCursorX, ry + 1.0f, kChoiceCursorPx, tick,
+                                     ui::kDefaultCursorLayer + kChoiceContentLayerOffset);
+        }
+        (void)presenter.DrawText(out, c, kChoiceTextX, ry, kFontPx, choices[i], sel ? pal.accent : pal.text,
+                                 ui::kDefaultTextLayer + kChoiceContentLayerOffset, viewport_w, viewport_h);
+    }
+}
+
+void AdvanceTypingOrPaused(const DialoguePage& page, bool confirm, f64 dt_sec, u8 speed, usize page_chars,
+                           f64& char_accum, usize& revealed, usize& next_pause_idx, u32& pause_remaining,
+                           SpeechViseme& last_viseme, BoxState& state, FacialCue& cue) {
+    if (confirm) {
+        revealed = page_chars;
+        pause_remaining = 0u;
+        state = BoxState::WaitPage;
+    } else if (state == BoxState::Paused) {
+        if (pause_remaining > 0u) --pause_remaining;
+        if (pause_remaining == 0u) state = BoxState::Typing;
+    } else {
+        StepTypingChars(page, dt_sec, speed, page_chars, char_accum, revealed, next_pause_idx, pause_remaining,
+                        last_viseme, state, cue);
+    }
+}
+
 } // namespace
 
 FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, entt::dispatcher* bus) {
@@ -302,31 +391,12 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, ent
     const bool cancel = (pressed_mask & kInputCancel) != 0u;
 
     if (m_state == BoxState::Typing || m_state == BoxState::Paused) {
-        if (confirm) {
-            m_revealed = m_page_chars;
-            m_pause_remaining = 0u;
-            m_state = BoxState::WaitPage;
-        } else if (m_state == BoxState::Paused) {
-            if (m_pause_remaining > 0u) --m_pause_remaining;
-            if (m_pause_remaining == 0u) m_state = BoxState::Typing;
-        } else {
-            const auto& page = m_pages[m_page_index];
-            m_char_accum += std::max(0.0, dt_sec) * static_cast<f64>(SpeedCharsPerSecond(m_config.message_speed));
-            while (m_char_accum >= 1.0 && m_revealed < m_page_chars) {
-                m_char_accum -= 1.0;
-                ++m_revealed;
-                ApplyRevealedChar(page.lines, m_revealed - 1u, m_last_viseme, cue);
-                if (m_next_pause_idx < page.pause_positions.size() &&
-                    m_revealed == page.pause_positions[m_next_pause_idx]) {
-                    m_pause_remaining = page.pause_ticks[m_next_pause_idx];
-                    ++m_next_pause_idx;
-                    m_state = BoxState::Paused;
-                    break;
-                }
-            }
-            if (m_revealed >= m_page_chars && m_state != BoxState::Paused) m_state = BoxState::WaitPage;
-        }
-    } else if (m_state == BoxState::WaitPage && confirm) {
+        AdvanceTypingOrPaused(m_pages[m_page_index], confirm, dt_sec, m_config.message_speed, m_page_chars,
+                              m_char_accum, m_revealed, m_next_pause_idx, m_pause_remaining, m_last_viseme, m_state,
+                              cue);
+        return cue;
+    }
+    if (m_state == BoxState::WaitPage && confirm) {
         if (m_page_index + 1u < m_pages.size()) {
             EnterPage(m_page_index + 1u);
         } else if (!m_choices.empty()) {
@@ -334,15 +404,15 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, ent
         } else {
             FinishDialogue(0, bus);
         }
-    } else if (m_state == BoxState::Choosing) {
-        StepChoiceCursor(repeated_mask, m_choices.size(), m_choice_cursor);
-        if (confirm) {
-            FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
-        } else if (cancel && m_allow_cancel) {
-            FinishDialogue(-1, bus);
-        }
+        return cue;
     }
-
+    if (m_state == BoxState::Choosing) {
+        StepChoiceCursor(repeated_mask, m_choices.size(), m_choice_cursor);
+        if (confirm)
+            FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
+        else if (cancel && m_allow_cancel)
+            FinishDialogue(-1, bus);
+    }
     return cue;
 }
 
@@ -383,17 +453,7 @@ void DialogueBox::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch
     constexpr f32 kPageCursorPx = 10.0f;
     constexpr u32 kBlinkPeriodTicks = 180u;
     constexpr u32 kBlinkStartTick = 174u;
-    constexpr f32 kChoiceX = 184.0f;
-    constexpr f32 kChoiceW = 116.0f;
-    constexpr f32 kChoicePadY = 6.0f;
-    constexpr f32 kChoiceRowH = 14.0f;
-    constexpr f32 kChoiceGapAboveBox = 6.0f;
-    constexpr f32 kChoiceCursorX = 188.0f;
-    constexpr f32 kChoiceTextX = 208.0f;
-    constexpr f32 kChoiceCursorPx = 10.0f;
     constexpr u32 kMaxVisibleLines = 3u;
-    constexpr u32 kChoiceWindowLayerOffset = 3u;
-    constexpr u32 kChoiceContentLayerOffset = 4u;
 
     const ViewportCanvas c = ui::RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
@@ -402,29 +462,10 @@ void DialogueBox::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch
     bool has_portrait = false;
     if (m_portrait_id >= 0) {
         const auto actor = static_cast<ui::PortraitActor>(static_cast<u32>(m_portrait_id) % ui::kPortraitActorCount);
-        ui::Viseme viseme = ui::Viseme::Silence;
-        switch (m_last_viseme) {
-        case SpeechViseme::Open:
-            viseme = ui::Viseme::OpenA;
-            break;
-        case SpeechViseme::Wide:
-            viseme = ui::Viseme::MidE;
-            break;
-        case SpeechViseme::Round:
-            viseme = ui::Viseme::RoundU;
-            break;
-        case SpeechViseme::Closed:
-            viseme = ui::Viseme::ClosedM;
-            break;
-        case SpeechViseme::Silence:
-        default:
-            viseme = ui::Viseme::Silence;
-            break;
-        }
         const ui::PortraitExpressionState expr{
             .actor = actor,
             .mood = static_cast<ui::FacialMood>(static_cast<u8>(m_mood)),
-            .viseme = m_state == BoxState::Typing ? viseme : ui::Viseme::Silence,
+            .viseme = m_state == BoxState::Typing ? MapUiViseme(m_last_viseme) : ui::Viseme::Silence,
             .blinking = (tick % kBlinkPeriodTicks) >= kBlinkStartTick,
             .flip_horizontal = false,
         };
@@ -458,22 +499,9 @@ void DialogueBox::Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch
     if (m_state == BoxState::WaitPage) {
         presenter.DrawPageCursor(out, c, kPageCursorX, kPageCursorY, kPageCursorPx, tick, ui::kDefaultCursorLayer);
     }
-
     if (m_state == BoxState::Choosing && !m_choices.empty()) {
-        const f32 choice_h = kChoicePadY * 2.0f + static_cast<f32>(m_choices.size()) * kChoiceRowH;
-        const f32 choice_y = kBoxRect.y - kChoiceGapAboveBox - choice_h;
-        presenter.DrawWindow(out, skin, c, {kChoiceX, choice_y, kChoiceW, choice_h},
-                             ui::kDefaultWindowLayer + kChoiceWindowLayerOffset);
-        for (usize i = 0u; i < m_choices.size(); ++i) {
-            const f32 ry = choice_y + kChoicePadY + static_cast<f32>(i) * kChoiceRowH;
-            const bool sel = (i == m_choice_cursor);
-            if (sel) {
-                presenter.DrawHandCursor(out, c, kChoiceCursorX, ry + 1.0f, kChoiceCursorPx, tick,
-                                         ui::kDefaultCursorLayer + kChoiceContentLayerOffset);
-            }
-            (void)presenter.DrawText(out, c, kChoiceTextX, ry, kFontPx, m_choices[i], sel ? pal.accent : pal.text,
-                                     ui::kDefaultTextLayer + kChoiceContentLayerOffset, viewport_w, viewport_h);
-        }
+        RenderDialogueChoices(presenter, out, skin, c, pal, m_choices, m_choice_cursor, kBoxRect.y, tick, viewport_w,
+                              viewport_h);
     }
 }
 

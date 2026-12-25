@@ -108,6 +108,47 @@ PersonalActionEntity* PersonalActionManager::Spawn(sim::SimWorld& world, Charact
     return &m_entities.back();
 }
 
+namespace {
+
+PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim::DeterministicRng& rng,
+                                            const RockCollision& rock_rules, const FieldForage& forage_rules,
+                                            bool target_locked, i32 target_cell_code) {
+    PersonalActionHitResult hit{};
+    hit.kind = ent.kind;
+    hit.hit_cell = Vec2{ent.position.x, ent.position.z};
+
+    if (ent.kind == PersonalEntityKind::ReiLockpick && target_locked) {
+        hit.hit_target = true;
+        hit.unlocked_chest = true;
+    } else if (ent.kind == PersonalEntityKind::RyuSlash || ent.kind == PersonalEntityKind::TeepoKick ||
+               ent.kind == PersonalEntityKind::PecoHeadbutt) {
+        FieldForage::Sweep(static_cast<f64>(ent.position.x), static_cast<f64>(ent.position.z),
+                           [&](f64 cx, f64 cy) -> bool {
+                               const auto cell_kind = PersonalActionRules::ClassifyKickCell(target_cell_code);
+                               if (cell_kind == PersonalActionRules::KickCellKind::None) return false;
+                               hit.hit_target = true;
+                               hit.hit_cell = Vec2{static_cast<f32>(cx), static_cast<f32>(cy)};
+                               if (cell_kind == PersonalActionRules::KickCellKind::BerryTree) {
+                                   const u32 roll = static_cast<u32>(rng.Range(0u, kBerryRollMax));
+                                   const auto berry = PersonalActionRules::KickBerryOutcome(roll);
+                                   hit.forage_berries = berry == PersonalActionRules::BerryOutcome::Berries;
+                                   hit.forage_caterpillar = berry == PersonalActionRules::BerryOutcome::Caterpillar;
+                               }
+                               const u32 coin_roll = static_cast<u32>(rng.Range(0u, kCoinRollMax));
+                               hit.bonus_coins = forage_rules.coins(coin_roll);
+                               return true;
+                           });
+    } else if (ent.kind == PersonalEntityKind::GarrPush) {
+        hit.hit_target = true;
+        hit.pushed_rock = rock_rules.Valid();
+    } else if (ent.kind == PersonalEntityKind::MomoCannon || ent.kind == PersonalEntityKind::NinaWing) {
+        hit.hit_target = rock_rules.Valid();
+    }
+    return hit;
+}
+
+} // namespace
+
 std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
                                                                  const RockCollision& rock_rules,
                                                                  const FieldForage& forage_rules, bool target_locked,
@@ -116,66 +157,23 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& 
     auto& reg = world.Registry();
 
     for (auto& ent : m_entities) {
-        if (!ent.active) {
-            continue;
-        }
+        if (!ent.active) continue;
         ent.position += ent.velocity;
 
         const auto forage_act = forage_rules.advance(ent.forage_state);
         if (forage_act == FieldForage::Action::Probe && !ent.hit_triggered) {
             ent.hit_triggered = true;
-            PersonalActionHitResult hit{};
-            hit.kind = ent.kind;
-            hit.hit_cell = Vec2{ent.position.x, ent.position.z};
-
-            if (ent.kind == PersonalEntityKind::ReiLockpick && target_locked) {
-                hit.hit_target = true;
-                hit.unlocked_chest = true;
-            } else if (ent.kind == PersonalEntityKind::RyuSlash || ent.kind == PersonalEntityKind::TeepoKick ||
-                       ent.kind == PersonalEntityKind::PecoHeadbutt) {
-                FieldForage::Sweep(
-                    static_cast<f64>(ent.position.x), static_cast<f64>(ent.position.z), [&](f64 cx, f64 cy) -> bool {
-                        const auto cell_kind = PersonalActionRules::ClassifyKickCell(target_cell_code);
-                        if (cell_kind == PersonalActionRules::KickCellKind::None) {
-                            return false;
-                        }
-                        hit.hit_target = true;
-                        hit.hit_cell = Vec2{static_cast<f32>(cx), static_cast<f32>(cy)};
-                        if (cell_kind == PersonalActionRules::KickCellKind::BerryTree) {
-                            const u32 roll = static_cast<u32>(rng.Range(0u, kBerryRollMax));
-                            const auto berry = PersonalActionRules::KickBerryOutcome(roll);
-                            hit.forage_berries = berry == PersonalActionRules::BerryOutcome::Berries;
-                            hit.forage_caterpillar = berry == PersonalActionRules::BerryOutcome::Caterpillar;
-                        }
-                        const u32 coin_roll = static_cast<u32>(rng.Range(0u, kCoinRollMax));
-                        hit.bonus_coins = forage_rules.coins(coin_roll);
-                        return true;
-                    });
-            } else if (ent.kind == PersonalEntityKind::GarrPush) {
-                hit.hit_target = true;
-                hit.pushed_rock = rock_rules.Valid();
-            } else if (ent.kind == PersonalEntityKind::MomoCannon || ent.kind == PersonalEntityKind::NinaWing) {
-                hit.hit_target = rock_rules.Valid();
-            }
-
-            if (hit.hit_target) {
-                results.push_back(hit);
-            }
+            const auto hit = ProbePersonalAction(ent, rng, rock_rules, forage_rules, target_locked, target_cell_code);
+            if (hit.hit_target) results.push_back(hit);
             ent.forage_state.phase = FieldForage::Phase::Recover;
             ent.forage_state.result = hit.hit_target ? 1u : 0u;
         }
 
-        if (ent.forage_state.remaining > 0u) {
-            --ent.forage_state.remaining;
-        }
-        if (ent.remaining_ticks > 0u) {
-            --ent.remaining_ticks;
-        }
+        if (ent.forage_state.remaining > 0u) --ent.forage_state.remaining;
+        if (ent.remaining_ticks > 0u) --ent.remaining_ticks;
         if (ent.remaining_ticks == 0u) {
             ent.active = false;
-            if (reg.valid(ent.entity)) {
-                reg.destroy(ent.entity);
-            }
+            if (reg.valid(ent.entity)) reg.destroy(ent.entity);
         }
     }
 
