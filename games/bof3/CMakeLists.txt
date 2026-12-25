@@ -12,6 +12,10 @@ endif()
 add_subdirectory(codecs)
 add_subdirectory(schema)
 add_subdirectory(media)
+add_subdirectory(overlays)
+add_subdirectory(script)
+add_subdirectory(dialogue)
+add_subdirectory(field)
 
 add_library(bof3_story STATIC
 	src/story/flags.cpp
