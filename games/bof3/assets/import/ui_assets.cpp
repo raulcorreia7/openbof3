@@ -248,7 +248,7 @@ std::vector<RenderImage> LoadArt(const CatalogSource& disc) {
     };
     constexpr std::array<Face, 7> kParty{{{3u, 11u}, {9u, 15u}, {5u, 13u}, {4u, 12u}, {1u, 1u}, {8u, 14u}, {2u, 10u}}};
     usize face = std::to_underlying(UIArt::Portraits);
-    for (const auto [slot, clut] : kParty) {
+    for (const auto& [slot, clut] : kParty) {
         art[face++] = Region({faces, face_colors, kBpp4}, clut, slot % kFaceCols * kFaceW, slot / kFaceCols * kFaceH,
                              kFaceW, kFaceH);
     }

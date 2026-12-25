@@ -262,7 +262,7 @@ TEST_CASE("platform::MakeIsoMount handles 2048/2336/2352 strides, CUE sheets, Fo
         {"MEDIA/CLIP.STR", stream_payload, true},
     };
 
-    for (const auto [fmt, filename] : std::array<std::pair<SectorFormat, const char*>, 3>{{
+    for (const auto& [fmt, filename] : std::array<std::pair<SectorFormat, const char*>, 3>{{
              {SectorFormat::Iso2048, "disc_2048.iso"},
              {SectorFormat::Mode22336, "disc_2336.bin"},
              {SectorFormat::Mode22352, "disc_2352.bin"},
