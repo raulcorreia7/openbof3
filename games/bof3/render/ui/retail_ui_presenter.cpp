@@ -80,6 +80,23 @@ constexpr openbof::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
     };
 }
 
+void DrawClassicWindowFrame(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect r,
+                            u32 border_layer) {
+    constexpr f32 kLinePx = 1.0f;
+    const SkinPalette pal = LookupSkinPalette(skin);
+    // Outer 1px shadow outline.
+    out.PushQuad(ToNorm(canvas, {r.x - kLinePx, r.y - kLinePx, r.w + 2.0f * kLinePx, kLinePx}), pal.shadow,
+                 border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x - kLinePx, r.y + r.h, r.w + 2.0f * kLinePx, kLinePx}), pal.shadow, border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x - kLinePx, r.y, kLinePx, r.h}), pal.shadow, border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x + r.w, r.y, kLinePx, r.h}), pal.shadow, border_layer);
+    // Inner 1px crisp beveled highlight (top/left) and bevel shade (bottom/right).
+    out.PushQuad(ToNorm(canvas, {r.x, r.y, r.w, kLinePx}), pal.highlight, border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x, r.y, kLinePx, r.h}), pal.highlight, border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x, r.y + r.h - kLinePx, r.w, kLinePx}), pal.inner_edge, border_layer);
+    out.PushQuad(ToNorm(canvas, {r.x + r.w - kLinePx, r.y, kLinePx, r.h}), pal.inner_edge, border_layer);
+}
+
 } // namespace
 
 void UiDrawBatch::Clear() noexcept {
@@ -314,6 +331,11 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
                                                 {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer, {u0, v0}, {u1, v1}, false));
             }
         }
+    }
+
+    if (skin.mode == WindowFrameMode::Classic) {
+        DrawClassicWindowFrame(out, skin, canvas, logical_rect, layer + 1u);
+        return;
     }
 
     if (!tex.HasAllSlices()) return;

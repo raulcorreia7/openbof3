@@ -262,7 +262,7 @@ void main() { THIS_IS_NOT_VALID_GLSL
     REQUIRE(renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs,
                           shader_cache_dir.string().c_str()));
     const usize initial_pso_count = count_pso(shader_cache_dir);
-    CHECK(initial_pso_count == 14u);
+    CHECK(initial_pso_count == 23u);
 
     // Reopening with the same parallel job system and disk cache reuses all cached .pso entries.
     {

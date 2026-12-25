@@ -90,20 +90,28 @@ constexpr std::array<Vec2, 8> kFacingDirs{{
                                                 const field::FieldCamera& camera, bof3::core::PrecisionPolicy precision,
                                                 bool autorun) noexcept {
     field::FieldInput fi{};
-    const f32 ax = ResolveAxis(held, openbof::kInputLeft, openbof::kInputRight, move_x);
-    const f32 ay = ResolveAxis(held, openbof::kInputUp, openbof::kInputDown, move_y);
+    fi.camera.view_held = (held & openbof::kInputAuxNorth) != 0u;
+    if (fi.camera.view_held) {
+        fi.camera.up = (held & openbof::kInputUp) != 0u;
+        fi.camera.down = (held & openbof::kInputDown) != 0u;
+        fi.camera.left = (held & openbof::kInputLeft) != 0u;
+        fi.camera.right = (held & openbof::kInputRight) != 0u;
+    } else {
+        const f32 ax = ResolveAxis(held, openbof::kInputLeft, openbof::kInputRight, move_x);
+        const f32 ay = ResolveAxis(held, openbof::kInputUp, openbof::kInputDown, move_y);
 
-    if (ax != 0.0f || ay != 0.0f) {
-        const f32 yaw = camera.YawRadians();
-        const f32 c = std::cos(yaw);
-        const f32 s = std::sin(yaw);
-        const f32 rx = ax * c + ay * s;
-        const f32 rz = -ax * s + ay * c;
-        fi.move_x = QuantizeAxis(rx);
-        fi.move_y = QuantizeAxis(rz);
-        if (precision.IsModernContinuous()) {
-            fi.analog_x = rx;
-            fi.analog_y = rz;
+        if (ax != 0.0f || ay != 0.0f) {
+            const f32 yaw = camera.YawRadians();
+            const f32 c = std::cos(yaw);
+            const f32 s = std::sin(yaw);
+            const f32 rx = ax * c + ay * s;
+            const f32 rz = -ax * s + ay * c;
+            fi.move_x = QuantizeAxis(rx);
+            fi.move_y = QuantizeAxis(rz);
+            if (precision.IsModernContinuous()) {
+                fi.analog_x = rx;
+                fi.analog_y = rz;
+            }
         }
     }
 
@@ -114,7 +122,6 @@ constexpr std::array<Vec2, 8> kFacingDirs{{
     fi.switch_leader = (pressed & openbof::kInputLeader) != 0u;
     fi.camera.snap_right_90 = (pressed & openbof::kInputNext) != 0u;
     fi.camera.snap_left_90 = (pressed & openbof::kInputPrevious) != 0u;
-    fi.camera.view_held = (held & openbof::kInputAuxNorth) != 0u;
     fi.camera.analog_yaw = look_x;
     fi.camera.analog_pitch = look_y;
     return fi;

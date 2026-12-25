@@ -18,6 +18,18 @@ constexpr f64 kTwoPiF64 = 2.0 * std::numbers::pi_v<f64>;
 constexpr f64 kContinuousEaseAlpha = 0.2;
 constexpr f64 kAnalogDeadzone = 1e-4;
 constexpr f32 kMinSwirlZoom = 0.25f;
+constexpr f32 kHalfPiF32 = math::kPi * 0.5f;
+constexpr f64 kHalfPiF64 = std::numbers::pi_v<f64> * 0.5;
+
+// Convert PS1 pitch (measured from straight-down: 0 = top-down, -1024 = horizontal,
+// rest -682 = -60 deg) into Y-up orbital elevation angle (-30.06 deg at rest -> classic 2:1 isometric).
+[[nodiscard]] f32 OrbitalElevationPitch(f32 psx_pitch_rad) noexcept {
+    return -(kHalfPiF32 + psx_pitch_rad);
+}
+
+[[nodiscard]] f64 OrbitalElevationPitchF64(f64 psx_pitch_rad) noexcept {
+    return -(kHalfPiF64 + psx_pitch_rad);
+}
 
 [[nodiscard]] f64 WrapAngleRad(f64 angle) noexcept {
     f64 wrapped = std::fmod(angle, kTwoPiF64);
@@ -318,12 +330,12 @@ void FieldCamera::Tick(const CameraInput& input, Vec3 focus_target) noexcept {
 }
 
 Vec3 FieldCamera::EyePosition() const noexcept {
-    const f32 pitch = PitchRadians();
+    const f32 elev = OrbitalElevationPitch(PitchRadians());
     const f32 yaw = YawRadians();
-    const f32 horiz = std::cos(pitch) * m_distance;
+    const f32 horiz = std::cos(elev) * m_distance;
     return Vec3{
         m_target.x + std::sin(yaw) * horiz,
-        m_target.y - std::sin(pitch) * m_distance,
+        m_target.y - std::sin(elev) * m_distance,
         m_target.z + std::cos(yaw) * horiz,
     };
 }
@@ -331,12 +343,13 @@ Vec3 FieldCamera::EyePosition() const noexcept {
 DVec3 FieldCamera::EyePositionPrecise() const noexcept {
     const f64 pitch =
         m_precision.IsModernContinuous() ? m_pitch_rad : static_cast<f64>(m_pitch_psx) * kPsxAngleToRadF64;
+    const f64 elev = OrbitalElevationPitchF64(pitch);
     const f64 yaw = m_precision.IsModernContinuous() ? m_yaw_rad : static_cast<f64>(m_yaw_psx) * kPsxAngleToRadF64;
     const f64 dist = static_cast<f64>(m_distance);
-    const f64 horiz = std::cos(pitch) * dist;
+    const f64 horiz = std::cos(elev) * dist;
     return DVec3{
         m_target_precise.x + std::sin(yaw) * horiz,
-        m_target_precise.y - std::sin(pitch) * dist,
+        m_target_precise.y - std::sin(elev) * dist,
         m_target_precise.z + std::cos(yaw) * horiz,
     };
 }
@@ -346,7 +359,7 @@ openbof::CameraView FieldCamera::ToCameraView(bool allow_widescreen,
     const f32 swirl_spin = swirl != nullptr ? swirl->SpinRadians() : 0.0f;
     const f32 swirl_zoom = swirl != nullptr ? swirl->ZoomScale() : 1.0f;
     const f32 yaw = YawRadians() + swirl_spin;
-    const f32 pitch = PitchRadians();
+    const f32 pitch = OrbitalElevationPitch(PitchRadians());
     const f32 dist = m_distance / std::max(swirl_zoom, kMinSwirlZoom);
 
     openbof::CameraView view{};

@@ -122,16 +122,21 @@ TEST_CASE("FieldCamera uses retail AREA_CAMERA_STEP = 22 and AreaPresenter isola
     cam.Reset({5.0f, 0.0f, 5.0f});
     CHECK(cam.PitchPsx() == kAreaCameraRestPitch);
     CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+    const f32 expected_iso_elev = -(math::kPi * 0.5f + static_cast<f32>(kAreaCameraRestPitch) * kPsxAngleToRad);
+    CHECK(cam.ToCameraView().angles.x == doctest::Approx(expected_iso_elev));
 
     CameraInput orbit{};
     orbit.view_held = true;
     orbit.right = true;
+    orbit.up = true;
     cam.Tick(orbit, {5.0f, 0.0f, 5.0f});
     CHECK(cam.YawPsx() == kAreaCameraRestYaw + kAreaCameraStep);
+    CHECK(cam.ToCameraView().angles.x < expected_iso_elev);
 
     // Release view button -> eases back by AREA_CAMERA_STEP = 22.
     cam.Tick({}, {5.0f, 0.0f, 5.0f});
     CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+    CHECK(cam.PitchPsx() == kAreaCameraRestPitch);
 
     // Verify simulation RNG stays 100% identical across 4:3, 16:9, and 32:9 viewports.
     const FieldMap area = MakeTestArea(8u, 8u);
