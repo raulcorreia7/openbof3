@@ -1,0 +1,61 @@
+#pragma once
+
+#include <bof3/field/field_camera.hpp>
+#include <bof3/overlays/shared/psx_prim_emitter.hpp>
+#include <bof3/schema/content.hpp>
+#include <bof3/types.hpp>
+#include <engine/core/rng.hpp>
+#include <openbof/contract.hpp>
+
+#include <vector>
+
+namespace bof3::field {
+
+using namespace core;
+
+struct AreaPresentOptions {
+    u64 frame_count = 0u;
+    f32 aspect_ratio = 4.0f / 3.0f; // 4:3 .. 32:9 widescreen support
+    bool allow_widescreen = true;
+    u64 atlas_texture_id = 0x100000ULL;
+};
+
+struct AreaPresentStats {
+    usize terrain_quads = 0u;
+    usize plume_particles = 0u;
+    usize draw_calls = 0u;
+    usize palette_overrides_applied = 0u;
+};
+
+// GTE AreaPresenter built on PsxPrimEmitter with a dedicated sideband RNGHub stream
+// for widescreen VIEWPORT_PLUME_JITTER so 4:3..32:9 simulation RNG stays identical to retail Classic.
+class AreaPresenter {
+public:
+    static constexpr u32 kPlumeJitterMask = 3u;
+    static constexpr f32 kRetailAspect43 = 4.0f / 3.0f;
+
+    explicit AreaPresenter(u64 sideband_seed = 0xB0F30001ULL) noexcept;
+
+    void ReseedSideband(u64 seed) noexcept { m_sideband_hub.Reseed(seed); }
+
+    // Draws retail area tiles + widescreen margin plumes via PsxPrimEmitter.
+    // Never touches the caller's simulation RNG stream.
+    AreaPresentStats Present(const FieldMap& area, const FieldCamera& camera, overlays::PsxPrimEmitter& emitter,
+                             const AreaPresentOptions& options = {});
+
+    // Sideband VIEWPORT_PLUME_JITTER roll: isolated from simulation RNG across 4:3..32:9 viewports.
+    [[nodiscard]] i32 SampleSidebandPlumeJitter(u32 cell_x, u32 cell_y, u32 layer, u64 frame_count,
+                                                bool in_extended_margin) noexcept;
+
+    [[nodiscard]] Span<const openbof::MeshDraw> LastMeshDraws() const noexcept { return m_draws; }
+    [[nodiscard]] Span<const openbof::MeshVertex> LastVertices() const noexcept { return m_vertices; }
+    [[nodiscard]] Span<const u32> LastIndices() const noexcept { return m_indices; }
+
+private:
+    core::RNGHub m_sideband_hub;
+    std::vector<openbof::MeshVertex> m_vertices{};
+    std::vector<u32> m_indices{};
+    std::vector<openbof::MeshDraw> m_draws{};
+};
+
+} // namespace bof3::field

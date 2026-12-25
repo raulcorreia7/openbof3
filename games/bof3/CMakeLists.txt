@@ -17,7 +17,11 @@ add_subdirectory(modding)
 add_subdirectory(party)
 add_subdirectory(ui)
 add_subdirectory(save)
+add_subdirectory(overlays)
 add_subdirectory(overlays/title)
+add_subdirectory(script)
+add_subdirectory(dialogue)
+add_subdirectory(field)
 
 add_library(bof3_story STATIC
 	src/story/flags.cpp
