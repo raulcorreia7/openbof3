@@ -291,6 +291,14 @@ bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputF
     return nullptr;
 }
 
+[[nodiscard]] const Placement* ResolvePlacement(const FieldMap& area, const NpcRuntimeState& st) noexcept {
+    if (st.placement_index < area.placements.size()) {
+        const auto& cand = area.placements[st.placement_index];
+        if (cand.id == st.placement_id) return &cand;
+    }
+    return FindPlacement(area, st.placement_id);
+}
+
 void AdvanceWaypointIndex(NpcRuntimeState& st, const Placement& p) noexcept {
     if (p.route_loops) {
         st.waypoint_index = (st.waypoint_index + 1u) % p.waypoints.size();
@@ -604,10 +612,12 @@ bool ShellHost::SetPrecisionFromName(StrView name) noexcept {
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 void ShellHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixed_dt) {
-    if (field.npc_states.empty()) return;
+    if (field.patrol_npc_indices.empty()) return;
     const f32 dt_f = static_cast<f32>(fixed_dt);
-    for (auto& st : field.npc_states) {
-        const Placement* p = FindPlacement(area, st.placement_id);
+    for (const u32 npc_idx : field.patrol_npc_indices) {
+        if (npc_idx >= field.npc_states.size()) continue;
+        auto& st = field.npc_states[npc_idx];
+        const Placement* p = ResolvePlacement(area, st);
         if (p == nullptr || p->waypoints.size() < 2u || p->speed <= 0.0f) continue;
         if (st.pause_timer > 0.0f) {
             st.pause_timer = std::max(0.0f, st.pause_timer - dt_f);
@@ -631,14 +641,17 @@ void ShellHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
 }
 
 void ShellHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
-    if (field.npc_states.empty()) return;
+    if (field.script_npc_indices.empty()) return;
     m_actor_script_host.party_position = field.controller.Leader().position;
     m_actor_script_host.leader_facing = field.controller.Leader().facing;
     m_actor_script_host.message_busy = field.dialogue_box.Active();
     m_actor_script_host.prim_emitter = &m_render.emitter;
-    for (auto& st : field.npc_states) {
-        const Placement* p = FindPlacement(area, st.placement_id);
-        if (p == nullptr || p->script_program.empty() || st.script_state.ended) continue;
+    for (const u32 npc_idx : field.script_npc_indices) {
+        if (npc_idx >= field.npc_states.size()) continue;
+        auto& st = field.npc_states[npc_idx];
+        if (st.script_state.ended) continue;
+        const Placement* p = ResolvePlacement(area, st);
+        if (p == nullptr || p->script_program.empty()) continue;
         m_actor_script_host.events.clear();
         (void)script::ActorScriptVM::Step(p->script_program, st.script_state, m_actor_script_host);
         st.position = Vec2{st.script_state.position.x, st.script_state.position.z};

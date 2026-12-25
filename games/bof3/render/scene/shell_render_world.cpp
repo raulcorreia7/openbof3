@@ -452,22 +452,34 @@ void BuildPartySprites(const openbof::HostServiceTable* services, const GameCont
     }
 }
 
-void ResolvePlacementPose(const Placement& p, const FieldScene* field_scene, f32 alpha, Vec2& out_pos,
-                          bool& out_flip) noexcept {
+[[nodiscard]] const NpcRuntimeState* FindNpcStateForPlacement(const FieldScene& field_scene, const Placement& p,
+                                                              usize placement_index) noexcept {
+    if (placement_index < field_scene.placement_to_npc_state.size()) {
+        const u32 npc_idx = field_scene.placement_to_npc_state[placement_index];
+        if (npc_idx == NpcRuntimeState::kInvalidPlacementIndex) return nullptr;
+        if (npc_idx < field_scene.npc_states.size() && field_scene.npc_states[npc_idx].placement_id == p.id) {
+            return &field_scene.npc_states[npc_idx];
+        }
+    }
+    for (const auto& st : field_scene.npc_states) {
+        if (st.placement_id == p.id) return &st;
+    }
+    return nullptr;
+}
+
+void ResolvePlacementPose(const Placement& p, usize placement_index, const FieldScene* field_scene, f32 alpha,
+                          Vec2& out_pos, bool& out_flip) noexcept {
     out_pos = p.position;
     out_flip = p.facing_left;
     if (field_scene == nullptr) return;
+    const NpcRuntimeState* st = FindNpcStateForPlacement(*field_scene, p, placement_index);
+    if (st == nullptr) return;
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
-    for (const auto& st : field_scene->npc_states) {
-        if (st.placement_id == p.id) {
-            out_pos = Vec2{
-                st.prev_position.x + (st.position.x - st.prev_position.x) * clamped_alpha,
-                st.prev_position.y + (st.position.y - st.prev_position.y) * clamped_alpha,
-            };
-            out_flip = st.facing_left;
-            return;
-        }
-    }
+    out_pos = Vec2{
+        st->prev_position.x + (st->position.x - st->prev_position.x) * clamped_alpha,
+        st->prev_position.y + (st->position.y - st->prev_position.y) * clamped_alpha,
+    };
+    out_flip = st->facing_left;
 }
 
 void BuildPlacementSprites(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
@@ -477,11 +489,12 @@ void BuildPlacementSprites(const openbof::HostServiceTable* services, const Fiel
     constexpr u32 kChestFlagsPerArea = 32u;
     constexpr u32 kChestSlotMask = 31u;
     constexpr u64 kDynamicPlacementTexBase = 0x600000ULL;
-    for (const auto& p : area.placements) {
+    for (usize idx = 0u; idx < area.placements.size(); ++idx) {
+        const auto& p = area.placements[idx];
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
         Vec2 ppos{};
         bool pflip = true;
-        ResolvePlacementPose(p, field_scene, alpha, ppos, pflip);
+        ResolvePlacementPose(p, idx, field_scene, alpha, ppos, pflip);
 
         const sim::RenderImage* active_img = &p.image;
         u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;

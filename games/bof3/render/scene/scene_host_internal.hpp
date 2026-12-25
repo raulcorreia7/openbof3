@@ -60,6 +60,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <entt/entity/registry.hpp>
+#include <limits>
 #include <memory>
 #include <variant>
 #include <vector>
@@ -154,7 +155,9 @@ struct InputRepeater {
 };
 
 struct NpcRuntimeState {
+    static constexpr u32 kInvalidPlacementIndex = std::numeric_limits<u32>::max();
     u32 placement_id = 0u;
+    u32 placement_index = kInvalidPlacementIndex;
     Vec2 prev_position{0.0f, 0.0f};
     Vec2 position{0.0f, 0.0f};
     usize waypoint_index = 0u;
@@ -179,6 +182,9 @@ struct FieldScene {
     script::SetupStreamVM setup_vm{};
     script::ActorScriptVM actor_vm{};
     std::vector<NpcRuntimeState> npc_states{};
+    std::vector<u32> placement_to_npc_state{};
+    std::vector<u32> patrol_npc_indices{};
+    std::vector<u32> script_npc_indices{};
     std::array<Vec3, field::kMaxFieldPartySlots> prev_party_pos{};
     std::array<Vec3, field::kMaxFieldPartySlots> curr_party_pos{};
     std::array<u8, field::kMaxFieldPartySlots> party_move_mode{};
