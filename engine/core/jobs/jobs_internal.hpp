@@ -23,7 +23,13 @@ struct WorkChunk {
     AsyncTaskFn detached_fn{};
 };
 
-struct WorkerQueue {
+#if defined(__APPLE__) && defined(__aarch64__)
+inline constexpr usize kJobCacheLineBytes = 128u;
+#else
+inline constexpr usize kJobCacheLineBytes = 64u;
+#endif
+
+struct alignas(kJobCacheLineBytes) WorkerQueue {
     std::mutex mutex;
     std::deque<WorkChunk> chunks;
 };

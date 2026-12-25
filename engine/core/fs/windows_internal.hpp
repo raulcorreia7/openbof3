@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/platform/files.hpp>
+#include <engine/core/fs/files.hpp>
 #include <engine/core/utf8.hpp>
 
 #include "backend.hpp"
@@ -60,22 +60,22 @@ struct opened_file {
     core::u64 size;
 };
 
-[[nodiscard]] io::vfs_error error_of(unsigned long error) noexcept;
+[[nodiscard]] io::VfsError error_of(unsigned long error) noexcept;
 [[nodiscard]] std::wstring temporary_path(std::wstring_view path, core::u64 instance, core::u64 sequence);
 
 } // namespace platform::backend
 
 namespace platform::backend::detail {
 
-[[nodiscard]] std::expected<std::wstring, io::vfs_error> host_path(const std::filesystem::path& path);
+[[nodiscard]] std::expected<std::wstring, io::VfsError> host_path(const std::filesystem::path& path);
 [[nodiscard]] std::wstring join_path(const std::wstring& base, std::wstring_view name);
-[[nodiscard]] std::expected<std::wstring, io::vfs_error> component_name(std::string_view text);
-[[nodiscard]] std::expected<entry_status, io::vfs_error> status_of_handle(HANDLE file);
-[[nodiscard]] std::expected<entry_status, io::vfs_error> status_at_path(const std::wstring& path);
-[[nodiscard]] std::expected<opened_file, io::vfs_error> open_regular_at_path(const std::wstring& path);
+[[nodiscard]] std::expected<std::wstring, io::VfsError> component_name(std::string_view text);
+[[nodiscard]] std::expected<EntryStatus, io::VfsError> status_of_handle(HANDLE file);
+[[nodiscard]] std::expected<EntryStatus, io::VfsError> status_at_path(const std::wstring& path);
+[[nodiscard]] std::expected<opened_file, io::VfsError> open_regular_at_path(const std::wstring& path);
 [[nodiscard]] std::expected<void, DWORD> replace_file_native(const std::wstring& target, const std::wstring& temporary,
                                                              std::span<const std::byte> bytes);
-[[nodiscard]] std::expected<opened_file, io::vfs_error> open_path_file(const std::filesystem::path& path);
+[[nodiscard]] std::expected<opened_file, io::VfsError> open_path_file(const std::filesystem::path& path);
 
 } // namespace platform::backend::detail
 

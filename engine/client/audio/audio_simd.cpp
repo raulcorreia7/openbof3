@@ -4,15 +4,32 @@
   #include <SDL3/SDL_cpuinfo.h>
 #endif
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
   #include <immintrin.h>
   #define ENGINE_AUDIO_SIMD_X86_ATTR 1
 #else
   #define ENGINE_AUDIO_SIMD_X86_ATTR 0
 #endif
 
-#if defined(__ARM_NEON)
+#if defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+  #include <emmintrin.h>
+  #define ENGINE_AUDIO_SIMD_MSVC_SSE2 1
+#else
+  #define ENGINE_AUDIO_SIMD_MSVC_SSE2 0
+#endif
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(_M_ARM64)
   #include <arm_neon.h>
+  #define ENGINE_AUDIO_SIMD_NEON 1
+#else
+  #define ENGINE_AUDIO_SIMD_NEON 0
+#endif
+
+#if defined(__wasm_simd128__)
+  #include <wasm_simd128.h>
+  #define ENGINE_AUDIO_SIMD_WASM 1
+#else
+  #define ENGINE_AUDIO_SIMD_WASM 0
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -70,12 +87,26 @@ __attribute__((target("avx2"))) void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, 
     }
     MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
+#elif ENGINE_AUDIO_SIMD_MSVC_SSE2
+void MixAddStereoSse2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
+                      f32 gain_r) noexcept {
+    const __m128 gains = _mm_set_ps(gain_r, gain_l, gain_r, gain_l);
+    usize f = 0;
+    for (; f + 2u <= frame_count; f += 2u) {
+        const usize idx = f * 2u;
+        const __m128 s = _mm_loadu_ps(src + idx);
+        const __m128 d = _mm_loadu_ps(dst + idx);
+        _mm_storeu_ps(dst + idx, _mm_add_ps(d, _mm_mul_ps(s, gains)));
+    }
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+}
 #endif
 
-#if defined(__ARM_NEON)
-void mix_add_stereo_neon(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
-                         f32 gain_r) noexcept {
-    const float32x4_t gains = {gain_l, gain_r, gain_l, gain_r};
+#if ENGINE_AUDIO_SIMD_NEON
+void MixAddStereoNeon(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
+                      f32 gain_r) noexcept {
+    const f32 gain_arr[4] = {gain_l, gain_r, gain_l, gain_r};
+    const float32x4_t gains = vld1q_f32(gain_arr);
     usize f = 0;
     for (; f + 2u <= frame_count; f += 2u) {
         const usize idx = f * 2u;
@@ -83,28 +114,43 @@ void mix_add_stereo_neon(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT sr
         const float32x4_t d = vld1q_f32(dst + idx);
         vst1q_f32(dst + idx, vmlaq_f32(d, s, gains));
     }
-    mix_add_stereo_scalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+}
+#endif
+
+#if ENGINE_AUDIO_SIMD_WASM
+void MixAddStereoWasmSimd(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
+                          f32 gain_r) noexcept {
+    const v128_t gains = wasm_f32x4_make(gain_l, gain_r, gain_l, gain_r);
+    usize f = 0;
+    for (; f + 2u <= frame_count; f += 2u) {
+        const usize idx = f * 2u;
+        const v128_t s = wasm_v128_load(src + idx);
+        const v128_t d = wasm_v128_load(dst + idx);
+        wasm_v128_store(dst + idx, wasm_f32x4_add(d, wasm_f32x4_mul(s, gains)));
+    }
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
 #endif
 
 MixerDispatch SelectMixer() noexcept {
 #if defined(ENGINE_HAS_SDL3)
   #if ENGINE_AUDIO_SIMD_X86_ATTR
-    if (SDL_HasAVX2()) {
-        return {&MixAddStereoAvx2, "SDL3/AVX2"};
-    }
-    if (SDL_HasSSE2()) {
-        return {&MixAddStereoSse2, "SDL3/SSE2"};
-    }
-  #elif defined(__ARM_NEON)
-    if (SDL_HasNEON()) {
-        return {&mix_add_stereo_neon, "SDL3/NEON"};
-    }
+    if (SDL_HasAVX2()) return {&MixAddStereoAvx2, "SDL3/AVX2"};
+    if (SDL_HasSSE2()) return {&MixAddStereoSse2, "SDL3/SSE2"};
+  #elif ENGINE_AUDIO_SIMD_MSVC_SSE2
+    if (SDL_HasSSE2()) return {&MixAddStereoSse2, "SDL3/SSE2"};
+  #elif ENGINE_AUDIO_SIMD_NEON
+    if (SDL_HasNEON()) return {&MixAddStereoNeon, "SDL3/NEON"};
   #endif
 #elif ENGINE_AUDIO_SIMD_X86_ATTR && defined(__SSE2__)
-    return {&mix_add_stereo_sse2, "SSE2"};
-#elif defined(__ARM_NEON)
-    return {&mix_add_stereo_neon, "NEON"};
+    return {&MixAddStereoSse2, "SSE2"};
+#elif ENGINE_AUDIO_SIMD_MSVC_SSE2
+    return {&MixAddStereoSse2, "SSE2"};
+#elif ENGINE_AUDIO_SIMD_NEON
+    return {&MixAddStereoNeon, "NEON"};
+#elif ENGINE_AUDIO_SIMD_WASM
+    return {&MixAddStereoWasmSimd, "WASM/SIMD128"};
 #endif
     return {&MixAddStereoScalar, "Portable"};
 }

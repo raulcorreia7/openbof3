@@ -20,6 +20,7 @@ void Free(void* ptr) noexcept {
 void Purge() noexcept {}
 
 constexpr core::usize kDefaultWinPageBytes = 4096u;
+constexpr core::usize kDefaultWinAllocGranularity = 65536u;
 
 core::usize PageSize() noexcept {
     SYSTEM_INFO info{};
@@ -29,7 +30,13 @@ core::usize PageSize() noexcept {
 
 void* ReservePages(core::usize size) noexcept {
     if (size == 0) return nullptr;
-    return ::VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
+    SYSTEM_INFO info{};
+    ::GetSystemInfo(&info);
+    const core::usize gran = info.dwAllocationGranularity > 0 ? static_cast<core::usize>(info.dwAllocationGranularity)
+                                                              : kDefaultWinAllocGranularity;
+    const core::usize rem = size % gran;
+    const core::usize aligned = rem == 0u ? size : (size + (gran - rem));
+    return ::VirtualAlloc(nullptr, aligned, MEM_RESERVE, PAGE_NOACCESS);
 }
 
 bool CommitPages(void* ptr, core::usize size) noexcept {

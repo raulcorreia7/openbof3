@@ -1,172 +1,67 @@
 #include <engine/core/io/toml.hpp>
 
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <cmath>
+#include <sstream>
+#include <toml++/toml.hpp>
 
 namespace core::toml {
 
 namespace {
 
-inline constexpr u8 kControlLimit = 0x20u;
-inline constexpr u8 kDelByte = 0x7Fu;
-inline constexpr u8 kNibbleShift = 4u;
-inline constexpr u8 kNibbleMask = 0x0Fu;
-inline constexpr usize kNumBufSize = 64u;
-inline constexpr usize kDefaultReserveBytes = 256u;
-inline constexpr StrView kHexDigits = "0123456789abcdef";
+::toml::table ToTomlTable(const Table& table);
+::toml::array ToTomlArray(const Array& arr);
 
-void AppendEscapedTomlString(Str& out, StrView text) {
-    out.push_back('"');
-    for (const char c : text) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\b':
-            out += "\\b";
-            break;
-        case '\f':
-            out += "\\f";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default: {
-            const u8 u = static_cast<u8>(c);
-            if (u < kControlLimit || u == kDelByte) {
-                out += "\\u00";
-                out.push_back(kHexDigits[(u >> kNibbleShift) & kNibbleMask]);
-                out.push_back(kHexDigits[u & kNibbleMask]);
-            } else {
-                out.push_back(c);
-            }
-            break;
-        }
-        }
-    }
-    out.push_back('"');
-}
-
-[[nodiscard]] bool IsBareKey(StrView key) noexcept {
-    if (key.empty()) return false;
-    return std::ranges::all_of(key, [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-    });
-}
-
-void AppendKey(Str& out, StrView key) {
-    if (IsBareKey(key)) {
-        out.append(key);
-    } else {
-        AppendEscapedTomlString(out, key);
-    }
-}
-
-void AppendFloat(Str& out, f64 v) {
-    if (std::isnan(v)) {
-        out += "nan";
-        return;
-    }
-    if (std::isinf(v)) {
-        out += v < 0.0 ? "-inf" : "inf";
-        return;
-    }
-    std::array<char, kNumBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec != std::errc{}) {
-        out += "0.0";
-        return;
-    }
-    const StrView written{tmp.data(), static_cast<usize>(ptr - tmp.data())};
-    out.append(written);
-    if (written.find('.') == StrView::npos && written.find('e') == StrView::npos &&
-        written.find('E') == StrView::npos) {
-        out += ".0";
-    }
-}
-
-void AppendInlineValue(Str& out, const Value& val);
-
-void AppendInlineTable(Str& out, const Table& table) {
-    out += "{ ";
-    for (usize i = 0u; i < table.entries.size(); ++i) {
-        if (i > 0u) out += ", ";
-        AppendKey(out, table.entries[i].first);
-        out += " = ";
-        AppendInlineValue(out, table.entries[i].second);
-    }
-    out += " }";
-}
-
-void AppendInlineValue(Str& out, const Value& val) {
+void InsertValue(::toml::table& dst, StrView key, const Value& val) {
     if (const auto* b = std::get_if<bool>(&val.data)) {
-        out += *b ? "true" : "false";
+        dst.insert_or_assign(key, *b);
     } else if (const auto* i = std::get_if<i64>(&val.data)) {
-        std::array<char, kNumBufSize> tmp{};
-        const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), *i);
-        if (ec == std::errc{}) out.append(tmp.data(), ptr);
+        dst.insert_or_assign(key, *i);
     } else if (const auto* f = std::get_if<f64>(&val.data)) {
-        AppendFloat(out, *f);
+        dst.insert_or_assign(key, *f);
     } else if (const auto* s = std::get_if<Str>(&val.data)) {
-        AppendEscapedTomlString(out, *s);
+        dst.insert_or_assign(key, *s);
     } else if (const auto* arr = std::get_if<Array>(&val.data)) {
-        out.push_back('[');
-        for (usize idx = 0u; idx < arr->size(); ++idx) {
-            if (idx > 0u) out += ", ";
-            AppendInlineValue(out, (*arr)[idx]);
-        }
-        out.push_back(']');
+        dst.insert_or_assign(key, ToTomlArray(*arr));
     } else if (const auto* tbl = std::get_if<Table>(&val.data)) {
-        AppendInlineTable(out, *tbl);
+        dst.insert_or_assign(key, ToTomlTable(*tbl));
     }
 }
 
-void AppendTableSections(Str& out, const Table& table, StrView prefix) {
-    bool wrote_scalar = false;
-    for (const auto& [k, v] : table.entries) {
-        if (v.IsTable()) continue;
-        AppendKey(out, k);
-        out += " = ";
-        AppendInlineValue(out, v);
-        out.push_back('\n');
-        wrote_scalar = true;
-    }
-
-    for (const auto& [k, v] : table.entries) {
-        const Table* sub = v.AsTable();
-        if (sub == nullptr) continue;
-        if (wrote_scalar || !out.empty()) out.push_back('\n');
-        Str header;
-        if (!prefix.empty()) {
-            header.append(prefix);
-            header.push_back('.');
+::toml::array ToTomlArray(const Array& arr) {
+    ::toml::array out;
+    for (const Value& elem : arr) {
+        if (const auto* b = std::get_if<bool>(&elem.data)) {
+            out.push_back(*b);
+        } else if (const auto* i = std::get_if<i64>(&elem.data)) {
+            out.push_back(*i);
+        } else if (const auto* f = std::get_if<f64>(&elem.data)) {
+            out.push_back(*f);
+        } else if (const auto* s = std::get_if<Str>(&elem.data)) {
+            out.push_back(*s);
+        } else if (const auto* sub_arr = std::get_if<Array>(&elem.data)) {
+            out.push_back(ToTomlArray(*sub_arr));
+        } else if (const auto* sub_tbl = std::get_if<Table>(&elem.data)) {
+            out.push_back(ToTomlTable(*sub_tbl));
         }
-        AppendKey(header, k);
-        out.push_back('[');
-        out.append(header);
-        out += "]\n";
-        AppendTableSections(out, *sub, header);
-        wrote_scalar = true;
     }
+    return out;
+}
+
+::toml::table ToTomlTable(const Table& table) {
+    ::toml::table out;
+    for (const auto& [k, v] : table.entries) {
+        InsertValue(out, k, v);
+    }
+    return out;
 }
 
 } // namespace
 
 Str Serialize(const Table& table) {
-    Str out;
-    out.reserve(kDefaultReserveBytes);
-    AppendTableSections(out, table, StrView{});
+    const ::toml::table root = ToTomlTable(table);
+    std::ostringstream oss;
+    oss << ::toml::toml_formatter{root};
+    Str out = oss.str();
+    if (!out.empty() && out.back() != '\n') out.push_back('\n');
     return out;
 }
 

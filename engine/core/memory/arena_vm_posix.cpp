@@ -36,8 +36,8 @@ bool CommitPages(void* ptr, core::usize size) noexcept {
 
 bool DecommitPages(void* ptr, core::usize size) noexcept {
     if (ptr == nullptr || size == 0) return false;
-    (void)::madvise(ptr, size, MADV_DONTNEED);
-    return ::mprotect(ptr, size, PROT_NONE) == 0;
+    // Atomic MAP_FIXED anonymous PROT_NONE remap releases physical pages portably across Linux/macOS/BSD/iOS/Android.
+    return ::mmap(ptr, size, PROT_NONE, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != MAP_FAILED;
 }
 
 void ReleasePages(void* ptr, core::usize size) noexcept {

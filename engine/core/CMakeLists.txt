@@ -222,6 +222,9 @@ endif()
 
 if(BASE_BUILD_RUNTIME)
 	find_package(Threads REQUIRED)
+	if(NOT TARGET ZLIB::ZLIB)
+		find_package(ZLIB 1.2.9 REQUIRED)
+	endif()
 
 	set(_engine_core_lib_type SHARED)
 	if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
@@ -249,6 +252,7 @@ if(BASE_BUILD_RUNTIME)
 		format/sha256.cpp
 		image/image.cpp
 		image/ktx2.cpp
+		image/png_encode.cpp
 		gltf/gltf.cpp
 		gltf/gltf_uri.cpp
 		markdown/markdown.cpp
@@ -333,6 +337,7 @@ if(BASE_BUILD_RUNTIME)
 			ankerl::unordered_dense
 		PRIVATE_LIBS
 			engine::paths
+			ZLIB::ZLIB
 			cgltf::cgltf
 			md4c::md4c
 			wuffs::wuffs

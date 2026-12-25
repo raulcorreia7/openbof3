@@ -19,6 +19,12 @@ JobTraceHooks g_trace_hooks{};
 void JobSystem::AddTaskSet(TaskSet* task) {
     if (task == nullptr || task->set_size == 0) return;
 
+    if (m_impl->num_workers == 0u) {
+        task->m_remaining_chunks.store(0u, std::memory_order_release);
+        task->ExecuteRange(0u, task->set_size, detail::TlsThreadIndex());
+        return;
+    }
+
     const u32 min_r = task->min_range == 0 ? 1u : task->min_range;
     const u32 total_threads_count = TotalThreads();
     const u32 max_chunks = std::max(1u, total_threads_count * 4u);
@@ -56,6 +62,10 @@ void JobSystem::AddTaskSet(TaskSet* task) {
 
 void JobSystem::SubmitAsync(AsyncTaskFn fn) {
     if (!fn) return;
+    if (m_impl->num_workers == 0u) {
+        fn(detail::TlsThreadIndex());
+        return;
+    }
     const u32 target_q = m_impl->next_push_queue.fetch_add(1, std::memory_order_relaxed) % m_impl->num_workers;
     detail::WorkerQueue& q = *m_impl->queues[target_q];
     {

@@ -7,8 +7,8 @@
 namespace core::memory {
 
 struct MemoryContextConfig {
-    static constexpr usize kDefaultFrameReserveBytes = usize{8} * kBytesPerMiB;
-    static constexpr usize kDefaultSceneReserveBytes = usize{16} * kBytesPerMiB;
+    static constexpr usize kDefaultFrameReserveBytes = kDefaultFrameReservePerBuffer;
+    static constexpr usize kDefaultSceneReserveBytes = kDefaultAreaReserveBytes;
     static constexpr usize kDefaultCommitGranularity = kDefaultVirtualCommitGranularity;
 
     usize frame_reserve_bytes = kDefaultFrameReserveBytes;

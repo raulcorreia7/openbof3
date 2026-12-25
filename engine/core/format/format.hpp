@@ -24,6 +24,8 @@ inline void RegisterStandard(core::AssetSystem& store) {
     core::RegisterStandardFormatAdapters(store);
 }
 
+using core::EncodePNG;
+
 } // namespace core::format
 
 namespace core::format::image {
@@ -39,6 +41,9 @@ using core::kDefaultMaxImageDimension;
 using core::kDefaultMaxImagePixels;
 using core::kDefaultMaxImageWorkbufBytes;
 using core::kRgbaChannels;
+
+using core::DecodeImage;
+using core::EncodePNG;
 
 [[nodiscard]] inline core::Expected<DecodedImage, core::AssetError> Decode(core::ByteSpan raw,
                                                                            const ImageDecodeLimits& limits = {}) {

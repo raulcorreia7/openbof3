@@ -78,7 +78,11 @@ public:
 
 private:
     static constexpr usize kMask = Capacity - 1u;
+#if defined(__APPLE__) && defined(__aarch64__)
+    static constexpr usize kCacheLineBytes = 128u;
+#else
     static constexpr usize kCacheLineBytes = 64u;
+#endif
 
     alignas(kCacheLineBytes) std::atomic<usize> m_write{0};
     alignas(kCacheLineBytes) std::atomic<usize> m_read{0};

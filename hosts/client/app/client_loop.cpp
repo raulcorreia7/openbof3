@@ -209,23 +209,35 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
     }
 }
 
+namespace {
+
+[[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf,
+                                         const SDLWindowPlatform& window) noexcept {
+    if (!perf.high_hz_interpolation) return perf.present_hz;
+    if (perf.present_hz != 0u) return perf.present_hz;
+    return static_cast<u32>(std::clamp(std::lround(window.DisplayRefreshHz()), 60L, 360L));
+}
+
+} // namespace
+
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
     const auto period = std::chrono::nanoseconds{std::llround(1e9 * m_session.tick_seconds)};
     FrameSchedule schedule(Clock::now(), period);
     const auto effective_perf = bridge.perf.Effective();
+    const u32 target_present_hz = ResolveTargetPresentHz(effective_perf, m_present.window);
     const bool decoupled_present =
-        !options.offscreen && effective_perf.high_hz_interpolation && effective_perf.present_hz > 60u;
+        !options.offscreen && effective_perf.high_hz_interpolation && target_present_hz > 60u;
     if (!decoupled_present && m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
     const auto present_period =
-        decoupled_present ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}
-                          : period;
+        decoupled_present ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(target_present_hz))} : period;
     FixedTimestepClock fixed_clock(m_session.tick_seconds, FrameSchedule::kCatchUpLimit);
     FrameSchedule present_schedule(Clock::now(), present_period);
     core::FrameClock frame_clock(Clock::now());
     Str line;
     u32 suppressed = 0u;
+    const bool allow_bg_throttle = !options.offscreen && !options.capture_only;
     while (!bridge.request_quit && !m_present.window.ShouldClose()) {
         if (options.offscreen) {
             m_present.window.PollEvents();
@@ -251,6 +263,10 @@ void Client::Run() {
         bridge.width = size.x;
         bridge.height = size.y;
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
+        if (allow_bg_throttle && !m_present.window.HasFocus()) {
+            // Throttle background presentation to 30 Hz on unfocused windows to save battery.
+            m_present.window.WaitEventTimeoutMs(33);
+        }
     }
 }
 

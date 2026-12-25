@@ -1,11 +1,11 @@
 #include <engine/core/constants.hpp>
-#include <engine/core/io/json.hpp>
-#include <engine/core/io/vfs.hpp>
+#include <engine/core/fs/directory_mount.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/memory/heap_box.hpp>
-#include <engine/core/platform/directory_mount.hpp>
-#include <engine/core/platform/zip_mount.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/zip/zip_file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/snapshot.hpp>
@@ -39,7 +39,7 @@ struct WebRuntime {
     std::string status_json;
 };
 
-core::HeapBox<WebRuntime> g_runtime;
+core::memory::HeapBox<WebRuntime> g_runtime;
 
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
@@ -89,7 +89,8 @@ int openbof_web_init(core::u32 width, core::u32 height) {
     rt->height = height > 0u ? height : core::kDefaultViewportHeight;
     rt->idbfs_mounted = web::MountIdbfsSaves();
     rt->device = std::make_unique<rhi::Device>();
-    rt->clear_pso = rt->device->CreatePipeline(rhi::PipelineDesc{core::StrID{"web.clear"}, 0x57454232ULL, "web_clear"});
+    using core::operator""_id;
+    rt->clear_pso = rt->device->CreatePipeline(rhi::PipelineDesc{"web.clear"_id, 0x57454232ULL, "web_clear"});
     g_runtime = std::move(rt);
     return 1;
 }

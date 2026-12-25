@@ -1,9 +1,11 @@
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/raii/unique_resource.hpp>
 #include <engine/core/utf8.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <platform/input_controller.hpp>
 #include <platform/window.hpp>
@@ -267,31 +269,38 @@ void HandleInputSdlEvent(const SDL_Event& ev, void* window, UVec2 size, bool has
 }
 #endif
 
+bool WriteBytesFile(cstr path, core::ByteSpan bytes) {
+    const auto fs_path = PathFromUtf8(path);
+    if (fs_path.empty()) return false;
+    std::error_code ec;
+    if (const auto parent = fs_path.parent_path(); !parent.empty()) std::filesystem::create_directories(parent, ec);
+    std::ofstream out(fs_path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return out.good();
+}
+
 } // namespace
 
 bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
-#if defined(ENGINE_HAS_SDL3)
-  #if SDL_VERSION_ATLEAST(3, 4, 0)
-    if (path == nullptr || width == 0u || height == 0u ||
-        width > static_cast<u32>(std::numeric_limits<int>::max()) / kRgbaBytesPerPixel ||
-        height > static_cast<u32>(std::numeric_limits<int>::max()) ||
+    if (path == nullptr || path[0] == '\0' || width == 0u || height == 0u ||
         static_cast<u64>(width) * height * kRgbaBytesPerPixel != pixels.size()) {
         return false;
     }
-    auto surface = core::raii::MakeUniqueResourceChecked(
-        SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGBA32, pixels.data(),
-                              static_cast<int>(width * kRgbaBytesPerPixel)),
-        static_cast<SDL_Surface*>(nullptr), [](SDL_Surface* s) noexcept { SDL_DestroySurface(s); });
-    if (!surface) return false;
-    return SDL_SavePNG(surface.Get(), path);
+#if defined(ENGINE_HAS_SDL3)
+  #if SDL_VERSION_ATLEAST(3, 4, 0)
+    if (width <= static_cast<u32>(std::numeric_limits<int>::max()) / kRgbaBytesPerPixel &&
+        height <= static_cast<u32>(std::numeric_limits<int>::max())) {
+        auto surface = core::raii::MakeUniqueResourceChecked(
+            SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGBA32,
+                                  pixels.data(), static_cast<int>(width * kRgbaBytesPerPixel)),
+            static_cast<SDL_Surface*>(nullptr), [](SDL_Surface* s) noexcept { SDL_DestroySurface(s); });
+        if (surface && SDL_SavePNG(surface.Get(), path)) return true;
+    }
   #endif
 #endif
-    (void)path;
-    (void)width;
-    (void)height;
-    (void)pixels;
-    (void)kRgbaBytesPerPixel;
-    return false;
+    const auto encoded = core::EncodePNG(width, height, core::ByteSpan{pixels});
+    return encoded && WriteBytesFile(path, core::ByteSpan{*encoded});
 }
 
 u64 QuerySystemRamMb() noexcept {
@@ -498,6 +507,29 @@ void SdlWindowHost::Shutdown() {
 bool SdlWindowHost::IsKeyDown(u32 scancode) const noexcept {
     if (scancode >= m_key_down.size()) return false;
     return m_key_down[scancode] != 0u;
+}
+
+bool SdlWindowHost::HasFocus() const noexcept {
+#if defined(ENGINE_HAS_SDL3)
+    if (m_window != nullptr) {
+        return (SDL_GetWindowFlags(static_cast<SDL_Window*>(m_window)) & SDL_WINDOW_INPUT_FOCUS) != 0u;
+    }
+#endif
+    return m_has_focus;
+}
+
+f32 SdlWindowHost::DisplayRefreshHz() const noexcept {
+    constexpr f32 kDefaultRefreshHz = 60.0f;
+#if defined(ENGINE_HAS_SDL3)
+    if (m_window != nullptr) {
+        const SDL_DisplayID display_id = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(m_window));
+        if (display_id != 0u) {
+            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
+            if (mode != nullptr && mode->refresh_rate > 0.0f) return mode->refresh_rate;
+        }
+    }
+#endif
+    return kDefaultRefreshHz;
 }
 
 } // namespace platform

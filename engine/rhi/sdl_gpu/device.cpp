@@ -3,8 +3,10 @@
 
 #include "internal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <memory>
 
 namespace rhi {
@@ -29,14 +31,16 @@ struct NegotiatedVulkanState {
     std::atomic<bool> depth_clamping{false};
     std::atomic<bool> clip_distance{false};
     std::atomic<bool> indirect_draw_first_instance{false};
+    std::atomic<bool> constrained{false};
 
-    void Store(const VulkanDeviceProfile& profile) noexcept {
+    void Store(const VulkanDeviceProfile& profile, bool is_constrained) noexcept {
         api_major.store(profile.api_major, std::memory_order_relaxed);
         api_minor.store(profile.api_minor, std::memory_order_relaxed);
         anisotropy.store(profile.anisotropy, std::memory_order_relaxed);
         depth_clamping.store(profile.depth_clamping, std::memory_order_relaxed);
         clip_distance.store(profile.clip_distance, std::memory_order_relaxed);
         indirect_draw_first_instance.store(profile.indirect_draw_first_instance, std::memory_order_relaxed);
+        constrained.store(is_constrained, std::memory_order_relaxed);
     }
 
     void ApplyTo(DeviceCapabilities& caps) const noexcept {
@@ -46,6 +50,7 @@ struct NegotiatedVulkanState {
         caps.supports_depth_clamping = depth_clamping.load(std::memory_order_relaxed);
         caps.supports_clip_distance = clip_distance.load(std::memory_order_relaxed);
         caps.supports_indirect_draw_first_instance = indirect_draw_first_instance.load(std::memory_order_relaxed);
+        caps.is_constrained_backend = constrained.load(std::memory_order_relaxed);
     }
 };
 
@@ -79,6 +84,13 @@ SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
     return gpu;
 }
 
+[[nodiscard]] bool IsSoftwareDriver(StrView driver_name) noexcept {
+    Str lower(driver_name);
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.find("llvmpipe") != Str::npos || lower.find("lavapipe") != Str::npos ||
+           lower.find("swrast") != Str::npos || lower.find("swiftshader") != Str::npos;
+}
+
 } // namespace
 
 Device::Device() : m_impl(std::make_unique<Impl>()) {
@@ -91,24 +103,31 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
             break;
         }
     }
+    // Fall back to SDL3 default backend selection (Metal / D3D12 / SDL_GPU_DRIVER) when Vulkan is unavailable.
+    if (m_impl->gpu == nullptr) {
+        m_impl->gpu = SDL_CreateGPUDevice(
+            SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
+    }
     m_impl->vulkan_api_major = negotiated.api_major;
     m_impl->vulkan_api_minor = negotiated.api_minor;
     m_impl->anisotropy_supported = negotiated.anisotropy;
     m_impl->depth_clamping_supported = negotiated.depth_clamping;
     m_impl->clip_distance_supported = negotiated.clip_distance;
     m_impl->indirect_draw_first_instance_supported = negotiated.indirect_draw_first_instance;
-    g_negotiated_vulkan.Store(negotiated);
+    bool constrained = false;
     if (m_impl->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
-        SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
-                    "SDL_GPU driver=%s api=%u.%u aniso=%d depth_clamp=%d clip_dist=%d indirect_fi=%d",
+        const bool vk10_no_aniso = negotiated.api_major == 1u && negotiated.api_minor == 0u && !negotiated.anisotropy;
+        constrained = vk10_no_aniso || IsSoftwareDriver(m_impl->driver);
+        SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "SDL_GPU driver=%s api=%u.%u aniso=%d constrained=%d",
                     m_impl->driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
-                    negotiated.depth_clamping ? 1 : 0, negotiated.clip_distance ? 1 : 0,
-                    negotiated.indirect_draw_first_instance ? 1 : 0);
+                    constrained ? 1 : 0);
     } else {
         m_impl->driver = Str("unavailable");
+        constrained = true;
     }
+    g_negotiated_vulkan.Store(negotiated, constrained);
 }
 
 Device::~Device() {

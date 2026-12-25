@@ -30,10 +30,25 @@
 
 namespace core::memory {
 
-inline constexpr usize kDefaultVirtualReserve =
-    sizeof(void*) == 4 ? (usize{32} * kBytesPerMiB) : (usize{256} * kBytesPerMiB);
+#if defined(__EMSCRIPTEN__)
+inline constexpr usize kDefaultVirtualReserve = usize{4} * kBytesPerMiB;
 inline constexpr usize kDefaultVirtualCommitGranularity = usize{64} * kBytesPerKiB;
-inline constexpr usize kDefaultAreaReserveBytes = usize{64} * kBytesPerMiB;
+inline constexpr usize kDefaultAreaReserveBytes = usize{4} * kBytesPerMiB;
+inline constexpr usize kDefaultScratchReserveBytes = usize{2} * kBytesPerMiB;
+inline constexpr usize kDefaultFrameReservePerBuffer = usize{1} * kBytesPerMiB;
+#elif INTPTR_MAX == INT32_MAX
+inline constexpr usize kDefaultVirtualReserve = usize{16} * kBytesPerMiB;
+inline constexpr usize kDefaultVirtualCommitGranularity = usize{32} * kBytesPerKiB;
+inline constexpr usize kDefaultAreaReserveBytes = usize{8} * kBytesPerMiB;
+inline constexpr usize kDefaultScratchReserveBytes = usize{8} * kBytesPerMiB;
+inline constexpr usize kDefaultFrameReservePerBuffer = usize{4} * kBytesPerMiB;
+#else
+inline constexpr usize kDefaultVirtualReserve = usize{64} * kBytesPerMiB;
+inline constexpr usize kDefaultVirtualCommitGranularity = usize{64} * kBytesPerKiB;
+inline constexpr usize kDefaultAreaReserveBytes = usize{32} * kBytesPerMiB;
+inline constexpr usize kDefaultScratchReserveBytes = usize{32} * kBytesPerMiB;
+inline constexpr usize kDefaultFrameReservePerBuffer = usize{16} * kBytesPerMiB;
+#endif
 
 enum class MemTag : u8 {
     General = 0,
@@ -296,7 +311,7 @@ using ScratchGuard = ArenaTemp;
 // Ping-pong frame allocator: swapping retains the previous frame until the next swap.
 class FrameArena {
 public:
-    static constexpr usize kDefaultReservePerBuffer = usize{32} * kBytesPerMiB;
+    static constexpr usize kDefaultReservePerBuffer = kDefaultFrameReservePerBuffer;
     static constexpr usize kDefaultCommitGranularity = kDefaultVirtualCommitGranularity;
 
     explicit FrameArena(usize reserve_per_buffer = kDefaultReservePerBuffer,

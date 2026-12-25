@@ -17,7 +17,7 @@ namespace client {
 
 struct ClientCoreServices {
     core::memory::MemoryContext memory{};
-    core::JobSystem jobs{2u};
+    core::JobSystem jobs{0u};
     io::AsyncVFS vfs{jobs};
     core::AssetSystem assets{vfs};
     core::RNGHub rng{0xB0F3'0001ULL};
