@@ -108,7 +108,7 @@ struct GameContext {
     std::shared_ptr<GameContent> cooked_content{};
     const openbof::HostServiceTable* services = nullptr;
     SessionState session{};
-    AreaCache areas{};
+    bof3::AreaCache areas{};
     FrameInput input{};
     systems::PartyRoster party{};
     systems::Inventory inventory{};
