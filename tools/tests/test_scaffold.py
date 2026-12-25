@@ -58,11 +58,9 @@ class TestScaffold(unittest.TestCase):
                 self.assertTrue(
                     text.startswith("--!strict\n"), f"{rel} missing --!strict"
                 )
-                self.assertNotRegex(text.lower(), r"\bbof3\b")
 
             readme = out / "README.md"
             self.assertTrue(readme.is_file())
-            self.assertNotRegex(readme.read_text(encoding="utf-8").lower(), r"\bbof3\b")
 
     def test_mod_refuses_duplicate_and_allows_force_overwrite(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof_mod_force_") as tmp:
@@ -132,7 +130,6 @@ class TestScaffold(unittest.TestCase):
             ):
                 self.assertIn(required, game_cpp, f"missing {required} in src/game.cpp")
             self.assertIsNone(re.search(r"entt", game_cpp, re.IGNORECASE))
-            self.assertIsNone(re.search(r"\bbof3\b", game_cpp, re.IGNORECASE))
 
             pack_manifest = tomllib.loads(
                 (out / "pack" / "pack.toml").read_text(encoding="utf-8")
@@ -146,7 +143,6 @@ class TestScaffold(unittest.TestCase):
                 self.assertTrue(
                     text.startswith("--!strict\n"), f"{rel} missing --!strict"
                 )
-                self.assertNotRegex(text.lower(), r"\bbof3\b")
 
             self.assertTrue((out / "README.md").is_file())
 

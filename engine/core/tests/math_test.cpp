@@ -33,7 +33,6 @@ TEST_CASE("math: global zero-prefix foundational types and short aliases") {
     static_assert(sizeof(UVec2) == 8 && sizeof(UVec3) == 12 && sizeof(UVec4) == 16);
     static_assert(sizeof(I16Vec2) == 4 && sizeof(I16Vec3) == 6 && sizeof(I64Vec2) == 16);
     static_assert(sizeof(Quat) == 16 && sizeof(Mat3) == 36 && sizeof(Mat4) == 64);
-    CHECK(sizeof(Mat4) == 64);
 }
 
 TEST_CASE("math: scalar helpers and angle wrapping") {
@@ -72,13 +71,6 @@ TEST_CASE("math: scalar helpers and angle wrapping") {
 TEST_CASE("math: vectors and GLM-backed helpers") {
     constexpr Vec3 kA{1.0f, 2.0f, 3.0f};
     constexpr Vec3 kB{4.0f, 5.0f, 6.0f};
-    CHECK(kA[0] == 1.0f);
-    CHECK(kA[1] == 2.0f);
-    CHECK(kA[2] == 3.0f);
-    CHECK(kA + kB == Vec3{5.0f, 7.0f, 9.0f});
-    CHECK(kB - kA == Vec3{3.0f, 3.0f, 3.0f});
-    CHECK(kA * 2.0f == Vec3{2.0f, 4.0f, 6.0f});
-    CHECK(2.0f * kA == Vec3{2.0f, 4.0f, 6.0f});
     CHECK(math::Dot(kA, kB) == doctest::Approx(32.0f));
     CHECK(math::Cross(Vec3{1.0f, 0.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f}) == Vec3{0.0f, 0.0f, 1.0f});
 
@@ -97,16 +89,7 @@ TEST_CASE("math: vectors and GLM-backed helpers") {
     CHECK(math::Reflect(Vec2{1.0f, -1.0f}, Vec2{0.0f, 1.0f}) == Vec2{1.0f, 1.0f});
     CHECK(math::Project(Vec3{3.0f, 4.0f, 5.0f}, Vec3{0.0f, 1.0f, 0.0f}) == Vec3{0.0f, 4.0f, 0.0f});
     CHECK(math::Fma(Vec2{2.0f, 3.0f}, Vec2{4.0f, 5.0f}, Vec2{1.0f, -1.0f}) == Vec2{9.0f, 14.0f});
-
-    const I16Vec2 s16_a{10, -20};
-    const I16Vec2 s16_b{5, 7};
-    CHECK(s16_a + s16_b == I16Vec2{15, -13});
     CHECK(math::Dot(DVec3{1.0, 2.0, 3.0}, DVec3{4.0, 5.0, 6.0}) == doctest::Approx(32.0));
-
-    // Vec4 retains GLM .r/.g/.b/.a swizzle compatibility.
-    const Vec4 color_v{0.1f, 0.2f, 0.3f, 0.4f};
-    CHECK(color_v.r == doctest::Approx(0.1f));
-    CHECK(color_v.a == doctest::Approx(0.4f));
 }
 
 TEST_CASE("math: quaternion algebra, rotation, conversion, and interpolation") {

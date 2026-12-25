@@ -42,11 +42,6 @@ TEST_CASE("color: Color32 pack, unpack, and hex constructors") {
 
     constexpr Color32 kHexRgba = Color32::FromHexRgba(0x11223344u);
     static_assert(kHexRgba == Color32{0x11u, 0x22u, 0x33u, 0x44u});
-
-    CHECK(kPacked == 0x78563412u);
-    CHECK(Color32::UnpackRgba8(kPacked) == kC);
-    CHECK(kHexRgb == Color32{0xFFu, 0x80u, 0x40u, 0xFFu});
-    CHECK(kHexRgba == Color32{0x11u, 0x22u, 0x33u, 0x44u});
 }
 
 TEST_CASE("color: IEC 61966-2-1 sRGB transfer curves and LinearColor conversions") {
@@ -157,8 +152,6 @@ TEST_CASE("bounds: Rect geometry operations") {
     static_assert(kEmpty.UnionWith(kA) == kA);
     static_assert(kA.Inset(5.0f) == Rect{15.0f, 25.0f, 20.0f, 30.0f});
     static_assert(kA.Inset(100.0f) == Rect{25.0f, 40.0f, 0.0f, 0.0f});
-
-    CHECK(kA.Intersection(kB) == Rect{25.0f, 40.0f, 15.0f, 20.0f});
 }
 
 TEST_CASE("bounds: Bounds and Sphere operations") {

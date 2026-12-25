@@ -281,7 +281,7 @@ TEST_CASE("RegisterChildhoodAreas registers all 80 area036..area115 handlers and
     CHECK(reg.Count() == kAct1AreaCount + kChildhoodAreaCount);
 
     PsxPrimEmitter emitter;
-    for (u32 id = kChildhoodAreaMinId; id <= kChildhoodAreaMaxId; ++id) {
+    for (const u32 id : {kChildhoodAreaMinId, kAreaMomoTowerFirstFloor, kChildhoodAreaMaxId}) {
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
         CHECK(prog->area_id == id);

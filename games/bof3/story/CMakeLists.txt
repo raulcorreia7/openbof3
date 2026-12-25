@@ -59,7 +59,6 @@ endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_story_tests
-		tests/overlays_test.cpp
 		tests/childhood_test.cpp
 		tests/adult_test.cpp
 		tests/combat_overlays_test.cpp

@@ -114,15 +114,20 @@ ffi-sdk: dev ## Install the coarse C11 openbof_ffi SDK package into build/ffi-sd
 	cmake --build --preset linux-dev --target openbof_ffi -j $(JOBS) -- -l $(LOAD_LIMIT)
 	cmake --install build/linux-dev --component FFI --prefix "$(CURDIR)/build/ffi-sdk"
 
-gameplay: ## Check, install, consume and benchmark the standalone rules library.
-	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON -DBUILD_TESTING=ON
-	cmake --build build/gameplay --target gameplay_check gameplay_bench -j $(JOBS) -- -l $(LOAD_LIMIT)
+BENCH ?= 1
+
+gameplay: ## Check, install, consume and benchmark the standalone rules library (set BENCH=0 to skip benchmark).
+	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release \
+		-DOPENBOF_GAMEPLAY_BENCHMARK=$(if $(filter 0 false no,$(BENCH)),OFF,ON) -DBUILD_TESTING=ON \
+		$(if $(shell command -v ccache 2>/dev/null),-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache,)
+	cmake --build build/gameplay --target gameplay_check $(if $(filter 0 false no,$(BENCH)),,gameplay_bench) -j $(JOBS) -- -l $(LOAD_LIMIT)
 	ctest --test-dir build/gameplay --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 	cmake --install build/gameplay --component Gameplay --prefix "$(CURDIR)/build/gameplay/sdk"
-	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk"
+	cmake -S games/bof3/tests/gameplay_consumer -B build/gameplay/consumer -G Ninja -DUSE_INSTALLED_GAMEPLAY=ON -DCMAKE_PREFIX_PATH="$(CURDIR)/build/gameplay/sdk" \
+		$(if $(shell command -v ccache 2>/dev/null),-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache,)
 	cmake --build build/gameplay/consumer -j $(JOBS) -- -l $(LOAD_LIMIT)
 	ctest --test-dir build/gameplay/consumer --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
-	build/gameplay/gameplay_bench
+	$(if $(filter 0 false no,$(BENCH)),,build/gameplay/gameplay_bench)
 
 bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
 	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --game --jobs $(JOBS)

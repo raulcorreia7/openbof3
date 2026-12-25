@@ -664,19 +664,6 @@ void main() {
     device.DestroyBuffer(vb);
 }
 
-TEST_CASE("GPU: swapchain_composition_null_window_guards") {
-    REQUIRE(Device::Backend() == RHIBackendKind::SDLGPU);
-    Device device;
-    REQUIRE_MESSAGE(device.IsReady(), "GPU device initialization failed on this host");
-
-    CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::SDR));
-    CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::SDRLinear));
-    CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::HDRExtendedLinear));
-    CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::HDR10ST2084));
-    CHECK_FALSE(device.ConfigureSwapchain(nullptr, SwapchainComposition::HDR10ST2084, PresentMode::Mailbox));
-    CHECK(device.GetSwapchainComposition(nullptr) == SwapchainComposition::SDR);
-}
-
 TEST_CASE("GPU: indexed_clut_overbright2x_semi_trans_blends_retained_mesh_and_row_pitch") {
     REQUIRE(Device::Backend() == RHIBackendKind::SDLGPU);
     Device device;

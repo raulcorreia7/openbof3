@@ -68,17 +68,29 @@ NegotiatedVulkanState g_negotiated_vulkan{};
 SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
     const SDL_PropertiesID props = SDL_CreateProperties();
     if (props == 0) return nullptr;
-    SDL_GPUVulkanOptions vk_opts{};
-    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
+#if defined(SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER)
+    SDL_GPUVulkanOptions vk_opts{};
+    vk_opts.vulkan_api_version = MakeVulkanApiVersion(profile.api_major, profile.api_minor);
     SDL_SetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &vk_opts);
+#else
+    (void)profile;
+#endif
+#if defined(SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN)
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, profile.anisotropy);
+#endif
+#if defined(SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN)
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, profile.depth_clamping);
+#endif
+#if defined(SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN)
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, profile.clip_distance);
+#endif
+#if defined(SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN)
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN,
                            profile.indirect_draw_first_instance);
+#endif
     SDL_GPUDevice* gpu = SDL_CreateGPUDeviceWithProperties(props);
     SDL_DestroyProperties(props);
     return gpu;

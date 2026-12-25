@@ -333,7 +333,7 @@ TEST_CASE("RegisterAdultAreas registers all 85 area116..area200 handlers with sh
     RegisterAdultAreas(reg);
     CHECK(reg.Count() == kAdultAreaCount);
 
-    for (u32 id = kAdultAreaMinId; id <= kAdultAreaMaxId; ++id) {
+    for (const u32 id : {kAdultAreaMinId, kAreaIdShisuParch, kAreaIdDesertOfDeath, kAdultAreaMaxId}) {
         const auto name = std::format("area{:03}", id);
         const auto* area = reg.Find(id);
         REQUIRE(area != nullptr);

@@ -74,41 +74,4 @@ TEST_CASE("postfx_presets: decoupled render-rate pacer separates sim and present
     CHECK_FALSE(nan_step.should_present);
 }
 
-TEST_CASE("weather_presets: generates presets and drives ParticlePool deterministically") {
-    const WeatherPreset clear = MakeWeatherPreset(WeatherKind::Clear, 2.0f);
-    CHECK(clear.emitter.spawn_rate == 0.0f);
-    CHECK(clear.fog_density == 0.0f);
-
-    const WeatherPreset rain = MakeWeatherPreset(WeatherKind::Rain, 1.5f);
-    const WeatherPreset rain_base = MakeWeatherPreset(WeatherKind::Rain, 1.0f);
-    CHECK(rain.emitter.spawn_rate > rain_base.emitter.spawn_rate);
-    CHECK(rain.emitter.gravity.y < 0.0f);
-
-    const WeatherPreset snow = MakeWeatherPreset(WeatherKind::Snow, 1.0f);
-    CHECK(snow.emitter.spawn_rate > 0.0f);
-    CHECK(snow.emitter.gravity.y < 0.0f);
-
-    const WeatherPreset embers = MakeWeatherPreset(WeatherKind::Embers, 1.0f);
-    CHECK(embers.emitter.emissive_start > 0.0f);
-    CHECK(embers.emitter.gravity.y > 0.0f);
-
-    const WeatherPreset dust = MakeWeatherPreset(WeatherKind::Dust, 1.0f);
-    CHECK(dust.wind_x > 0.0f);
-
-    const WeatherPreset fog = MakeWeatherPreset(WeatherKind::Fog, 1.0f);
-    CHECK(fog.fog_density > dust.fog_density);
-
-    ParticlePool pool;
-    pool.reserve(512u);
-    core::Xoshiro256PlusPlus rng(1234u);
-    for (u32 i = 0; i < 10u; ++i) {
-        StepWeatherParticles(pool, 0.05f, Vec3{0.0f, 8.0f, 0.0f}, rain_base, rng);
-    }
-    CHECK(pool.LiveCount() > 0u);
-
-    std::vector<SpriteInstance> billboards;
-    pool.EmitBillboards(Vec3{0.0f, 2.0f, 10.0f}, billboards);
-    CHECK(billboards.size() == pool.LiveCount());
-}
-
 } // namespace

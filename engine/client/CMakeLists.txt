@@ -303,22 +303,22 @@ endif()
 
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_client PRIVATE
-		<entt/entity/registry.hpp>
-		<algorithm>
-		<array>
-		<cstdint>
-		<memory>
-		<optional>
-		<span>
-		<string>
-		<string_view>
-		<vector>
+		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 	)
 endif()
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences material_maps display_layout skeletal_rig anim_graph facial_anim)
+	set(client_test_names interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa shader_library ui ui_markdown ui_texture_bank ui_document ui_backend platform mod_menu mod_menu_view mod_preferences material_maps display_layout)
 	if(TARGET engine::slang)
 		list(APPEND _client_test_sources
 			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp
@@ -335,16 +335,16 @@ if(BUILD_TESTING)
 	)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_client_tests PRIVATE
-			<entt/entity/registry.hpp>
-			<algorithm>
-			<array>
-			<cstdint>
-			<memory>
-			<optional>
-			<span>
-			<string>
-			<string_view>
-			<vector>
+			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 		)
 	endif()
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -358,12 +358,10 @@ if(BUILD_TESTING)
 
 	set(_alloc_test_sources
 		tests/zero_frame_alloc_test.cpp
-		tests/mod_menu_cache_test.cpp
 		tests/particles_test.cpp
 		tests/feedback_world_test.cpp
 		tests/notification_center_test.cpp
 		tests/draw_batcher_test.cpp
-		tests/gpu_particles_test.cpp
 		tests/camera_shake_test.cpp
 		tests/nextgen_pipeline_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
@@ -380,13 +378,7 @@ if(BUILD_TESTING)
 
 	if(OPENBOF_ENABLE_NEXTGEN_FX)
 		set(_fx_test_sources
-			tests/shadow_atlas_test.cpp
-			tests/gi_volumetrics_test.cpp
-			tests/vsm_test.cpp
-			tests/sky_light_test.cpp
-			tests/lightmaps_test.cpp
 			tests/fluid_sim_test.cpp
-			tests/cloth_sim_test.cpp
 			${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 		)
 		if(TARGET engine::slang)

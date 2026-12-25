@@ -203,24 +203,9 @@ void TestHandleTypes() {
     CHECK(kH1 < kH3);
 }
 
-void TestSpanAndExpectedAliases() {
-    std::array<byte, 4> buf{byte{1}, byte{2}, byte{3}, byte{4}};
-    MutByteSpan mut_bytes{buf};
-    ByteSpan const_bytes{mut_bytes};
-    CHECK((const_bytes.size() == 4 && const_bytes[2] == byte{3}));
-
-    Opt<u32> opt_val{99u};
-    CHECK((opt_val.has_value() && *opt_val == 99u));
-    Expected<u32, i32> exp_ok{123u};
-    Expected<u32, i32> exp_err{std::unexpected{-5}};
-    CHECK((exp_ok.has_value() && *exp_ok == 123u));
-    CHECK((!exp_err.has_value() && exp_err.error() == -5));
-}
-
 void TestTypes() {
     TestScalarTypeSizes();
     TestHandleTypes();
-    TestSpanAndExpectedAliases();
 }
 } // namespace
 

@@ -179,7 +179,11 @@ template <glm::length_t L, std::floating_point T, glm::qualifier Q>
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
 [[nodiscard]] inline glm::vec<L, T, Q> Fma(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b,
                                            const glm::vec<L, T, Q>& c) noexcept {
-    return glm::fma(a, b, c);
+    glm::vec<L, T, Q> out{};
+    for (glm::length_t i = 0; i < L; ++i) {
+        out[i] = std::fma(a[i], b[i], c[i]);
+    }
+    return out;
 }
 
 } // namespace core::math
