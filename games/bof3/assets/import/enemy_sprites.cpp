@@ -1,9 +1,11 @@
 #include <bof3/assets/formats/encounters.hpp>
+#include <bof3/assets/import/retail_tables.hpp>
 #include <engine/core/bytes.hpp>
 
 #include "area_sprites.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <map>
 
@@ -112,9 +114,15 @@ void RegisterEnemyEntry(const CatalogSource& disc, const AreaSprites& sprites, c
     }
 }
 
+struct EnemyCatalogCollector {
+    ByteSpan battle;
+    ankerl::unordered_dense::set<u32> seen;
+    std::vector<bof3::Enemy> catalog;
+};
+
 void LoadAreaEnemySprites(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, usize area,
-                          std::map<u16, u16>& identities, std::vector<RenderImage>& result,
-                          bof3::GameContent* content) {
+                          std::map<u16, u16>& identities, std::vector<RenderImage>& result, bof3::GameContent* content,
+                          EnemyCatalogCollector* collector) {
     const auto archive = ReadArchive(disc, file.path);
     const auto block = ParseEncounters(Entry(archive, kUsaAddresses.encounters));
     const auto spawns = ScriptedActors(archive, executable, area);
@@ -122,6 +130,9 @@ void LoadAreaEnemySprites(const CatalogSource& disc, const DiscFileEntry& file, 
     for (usize local = 0; local < block.enemies.size(); ++local) {
         const auto& enemy = block.enemies[local];
         if (!enemy.hp) continue;
+        if (collector && collector->seen.insert(enemy.id).second) {
+            collector->catalog.push_back(DecodeEnemy(enemy, collector->battle));
+        }
         auto actor = enemy.id == kDragonLordEnemyId ? Opt<u16>{DragonLord(archive)} : ActorId(block, local, spawns);
         if (!actor) continue;
         const auto [it, first] = identities.emplace(enemy.id, *actor);
@@ -133,13 +144,20 @@ void LoadAreaEnemySprites(const CatalogSource& disc, const DiscFileEntry& file, 
     }
 }
 
-std::vector<RenderImage> EnemySprites(const CatalogSource& disc, bof3::GameContent* content) {
+std::vector<RenderImage> EnemySprites(const CatalogSource& disc, bof3::GameContent* content,
+                                      std::vector<bof3::Enemy>* out_catalog) {
     std::vector<RenderImage> result;
     auto files = disc.ListFiles(".emi");
     std::erase_if(files, [](const auto& file) { return !file.path.contains("/area"); });
     std::ranges::sort(files, {}, &DiscFileEntry::path);
     const auto executable = disc.ReadFile("slus_004.22");
     if (!executable) throw std::runtime_error(executable.error());
+    Opt<EmiArchive> battle_archive;
+    Opt<EnemyCatalogCollector> collector;
+    if (out_catalog) {
+        battle_archive.emplace(ReadArchive(disc, "bin/battle/battle.emi"));
+        collector.emplace(EnemyCatalogCollector{Entry(*battle_archive, kUsaAddresses.modules[0]), {}, {}});
+    }
     if (content) {
         usize capacity = 0;
         for (const auto& map : content->areas) {
@@ -150,22 +168,28 @@ std::vector<RenderImage> EnemySprites(const CatalogSource& disc, bof3::GameConte
     std::map<u16, u16> identities;
     for (usize area = 0; area < files.size(); ++area) {
         try {
-            LoadAreaEnemySprites(disc, files[area], *executable, area, identities, result, content);
+            LoadAreaEnemySprites(disc, files[area], *executable, area, identities, result, content,
+                                 collector ? &*collector : nullptr);
         } catch (const std::exception& e) {
             throw std::runtime_error(files[area].path + ": " + e.what());
         }
     }
     if (result.empty()) throw std::runtime_error("missing enemy catalog");
+    if (out_catalog && collector) {
+        std::ranges::sort(collector->catalog, {}, &bof3::Enemy::id);
+        *out_catalog = std::move(collector->catalog);
+    }
     return result;
 }
 
 } // namespace
 
-void bof3::assets::import::LoadEnemyArt(const CatalogSource& disc, GameContent& content) {
-    content.enemies = EnemySprites(disc, &content);
+void bof3::assets::import::LoadEnemyArt(const CatalogSource& disc, GameContent& content,
+                                        std::vector<Enemy>* out_catalog) {
+    content.enemies = EnemySprites(disc, &content, out_catalog);
 }
 
 extern "C" bool engine_load_enemies(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
-    return bof3::assets::import::LoadCatalog(source, out, error,
-                                             [](const CatalogSource& disc) { return EnemySprites(disc, nullptr); });
+    return bof3::assets::import::LoadCatalog(
+        source, out, error, [](const CatalogSource& disc) { return EnemySprites(disc, nullptr, nullptr); });
 }

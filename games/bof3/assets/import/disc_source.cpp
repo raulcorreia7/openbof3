@@ -88,9 +88,26 @@ Expected<void, Str> DiscSource::Open(StrView source_path) {
         return std::unexpected("extracted disc folder requires SYSTEM.CNF and SLUS_004.22");
     }
     try {
-        auto index = disc_src::IndexFiles(*location);
-        if (!index) return std::unexpected(index.error());
         const auto& image = location->image;
+        std::shared_ptr<const io::Mount> iso_mount;
+        Expected<disc_src::Index, Str> index = std::unexpected(Str{});
+        if (image) {
+            std::vector<platform::IsoFileRecord> iso_records;
+            if (auto mounted = platform::MakeIsoMount(image->source, &iso_records)) {
+                iso_mount = std::move(*mounted);
+                std::vector<DiscFileEntry> image_entries;
+                image_entries.reserve(iso_records.size());
+                for (auto& rec : iso_records) {
+                    image_entries.push_back(DiscFileEntry{std::move(rec.path), rec.lba, rec.size});
+                }
+                index = disc_src::IndexFiles(*location, std::move(image_entries));
+            } else {
+                index = disc_src::IndexFiles(*location);
+            }
+        } else {
+            index = disc_src::IndexFiles(*location);
+        }
+        if (!index) return std::unexpected(index.error());
         if (image && !image->layout.HasXa()) {
             ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
                                "disc image lacks raw XA sector headers: " + PathToUtf8(image->path));
@@ -102,9 +119,7 @@ Expected<void, Str> DiscSource::Open(StrView source_path) {
         if (image) {
             next->image = image->source;
             next->layout = image->layout;
-            if (auto iso_mount = platform::MakeIsoMount(image->source)) {
-                next->vfs.Add(std::move(*iso_mount), 0);
-            }
+            if (iso_mount) next->vfs.Add(std::move(iso_mount), 0);
         }
         if (location->tree != disc::Tree::None) {
             if (auto dir_mount = platform::MakeSourceMount(location->folder)) {

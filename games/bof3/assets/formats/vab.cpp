@@ -84,10 +84,20 @@ usize Validate(const VabHeader& header) {
     return size;
 }
 
+void CheckAdpcmFrameHeader(u8 filter_shift, u8 flags) {
+    Check((filter_shift >> kVabFilterShiftBits) <= kVabMaxAdpcmFilter &&
+          (filter_shift & kVabFilterShiftMask) <= kVabMaxAdpcmShift && flags <= kVabMaxAdpcmFlags);
+}
+
 void Validate(const VabBody& body) {
-    for (const auto& frame : body.frames)
-        Check((frame.filter_shift >> kVabFilterShiftBits) <= kVabMaxAdpcmFilter &&
-              (frame.filter_shift & kVabFilterShiftMask) <= kVabMaxAdpcmShift && frame.flags <= kVabMaxAdpcmFlags);
+    for (const auto& frame : body.frames) CheckAdpcmFrameHeader(frame.filter_shift, frame.flags);
+}
+
+void ValidateBodyBytesImpl(Bytes bytes) {
+    Check(bytes.size() % kVabAdpcmFrameBytes == 0);
+    for (usize offset = 0; offset < bytes.size(); offset += kVabAdpcmFrameBytes) {
+        CheckAdpcmFrameHeader(Octet(bytes, offset), Octet(bytes, offset + 1u));
+    }
 }
 
 template <usize N> std::array<std::byte, N> Field(Bytes bytes, usize offset) {
@@ -185,12 +195,10 @@ Buffer EncodeVabHeader(const VabHeader& header) {
 
 VabBody ParseVabBody(Bytes bytes) {
     static_assert(sizeof(AdpcmFrame) == kVabAdpcmFrameBytes);
-    Check(bytes.size() % kVabAdpcmFrameBytes == 0);
+    ValidateBodyBytesImpl(bytes);
     std::vector<AdpcmFrame> frames(bytes.size() / kVabAdpcmFrameBytes);
     if (!bytes.empty()) std::memcpy(frames.data(), bytes.data(), bytes.size());
-    VabBody body{std::move(frames)};
-    Validate(body);
-    return body;
+    return VabBody{std::move(frames)};
 }
 
 Buffer EncodeVabBody(const VabBody& body) {
@@ -199,9 +207,18 @@ Buffer EncodeVabBody(const VabBody& body) {
     return {bytes.begin(), bytes.end()};
 }
 
+void ValidateVabBodyBytes(Bytes bytes) {
+    ValidateBodyBytesImpl(bytes);
+}
+
 void ValidateBank(const VabHeader& header, const VabBody& body) {
     Check(Validate(header) == body.frames.size() * sizeof(AdpcmFrame));
     Validate(body);
+}
+
+void ValidateBank(const VabHeader& header, Bytes body_bytes) {
+    Check(Validate(header) == body_bytes.size());
+    ValidateBodyBytesImpl(body_bytes);
 }
 
 } // namespace bof3::assets::formats

@@ -15,7 +15,8 @@ public:
         : m_files(&files), m_index(index), m_overlays(overlays) {}
 
     // Existing single-catalog callers can borrow the reader and its warm cache.
-    CatalogSource(const DiscSource& reader) : m_reader(&reader) {}
+    CatalogSource(const DiscSource& reader, const io::Vfs* overlays = nullptr)
+        : m_reader(&reader), m_overlays(overlays) {}
 
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFile(StrView path) const;
     [[nodiscard]] std::vector<DiscFileEntry> ListFiles(StrView suffix) const;

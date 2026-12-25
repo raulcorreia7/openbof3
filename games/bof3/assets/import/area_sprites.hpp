@@ -13,7 +13,7 @@ inline constexpr usize kMaxScriptedActors = 8;
 std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::assets::formats::EmiArchive& archive,
                                                         ByteSpan executable, usize index);
 void LoadBattleParty(const CatalogSource& disc, GameContent& content);
-void LoadEnemyArt(const CatalogSource& disc, GameContent& content);
+void LoadEnemyArt(const CatalogSource& disc, GameContent& content, std::vector<Enemy>* out_catalog = nullptr);
 
 struct SpriteLayer {
     u16 actor;

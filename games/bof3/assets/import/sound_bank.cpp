@@ -13,6 +13,7 @@ namespace {
 using namespace bof3::assets::formats;
 
 constexpr usize kAdpcmSamplesPerBlock = assets::codecs::adpcm::kBlockSamples;
+constexpr usize kVabAdpcmFrameBytes = assets::codecs::adpcm::kBlockBytes;
 constexpr u8 kAdpcmFlagLoopEnd = assets::codecs::adpcm::kFlagLoopEnd;
 constexpr u8 kAdpcmFlagRepeat = assets::codecs::adpcm::kFlagRepeat;
 constexpr u8 kAdpcmFlagLoopStart = assets::codecs::adpcm::kFlagLoopStart;
@@ -26,44 +27,60 @@ constexpr u16 kEmiTypeSep = 10u;
 
 // SPU ADPCM blocks hold 28 little-nibble-first samples and one predictor pair.
 // https://psx-spx.consoledev.net/soundprocessingunitspu/
-Sample DecodeSample(Span<AdpcmFrame> blocks) {
+Sample DecodeSampleRaw(ByteSpan blocks) {
     Sample out;
-    out.pcm.reserve(blocks.size() * kAdpcmSamplesPerBlock);
+    out.pcm.reserve((blocks.size() / kVabAdpcmFrameBytes) * kAdpcmSamplesPerBlock);
     assets::codecs::adpcm::PredictorState state{};
-    std::array<byte, assets::codecs::adpcm::kBlockBytes> raw_block{};
     std::array<i16, kAdpcmSamplesPerBlock> decoded{};
-    for (const auto& block : blocks) {
-        if ((block.flags & kAdpcmFlagLoopStart) != 0) out.loop = out.pcm.size();
-        raw_block[0] = static_cast<byte>(block.filter_shift);
-        raw_block[1] = static_cast<byte>(block.flags);
-        std::memcpy(raw_block.data() + 2u, block.nibbles.data(), block.nibbles.size());
-        assets::codecs::adpcm::DecodeBlock(raw_block, state, decoded);
+    for (usize offset = 0u; offset + kVabAdpcmFrameBytes <= blocks.size(); offset += kVabAdpcmFrameBytes) {
+        const ByteSpan block = blocks.subspan(offset, kVabAdpcmFrameBytes);
+        const u8 flags = std::to_integer<u8>(block[1u]);
+        if ((flags & kAdpcmFlagLoopStart) != 0u) out.loop = out.pcm.size();
+        assets::codecs::adpcm::DecodeBlock(block, state, decoded);
         for (const i16 sample : decoded) out.pcm.push_back(static_cast<f32>(sample) / kPcmNorm);
-        if ((block.flags & kAdpcmFlagLoopEnd) == 0) continue;
-        out.repeats = (block.flags & kAdpcmFlagRepeat) != 0;
+        if ((flags & kAdpcmFlagLoopEnd) == 0u) continue;
+        out.repeats = (flags & kAdpcmFlagRepeat) != 0u;
         break;
     }
     return out;
 }
 
 // Empty slots and silent padding blocks are not sound cues.
-bool HasSignal(Span<AdpcmFrame> blocks) {
-    for (const auto& block : blocks) {
-        if (std::ranges::any_of(block.nibbles, [](byte b) { return b != byte{}; })) return true;
-        if ((block.flags & kAdpcmFlagLoopEnd) != 0) break;
+bool HasSignalRaw(ByteSpan blocks) noexcept {
+    for (usize offset = 0u; offset + kVabAdpcmFrameBytes <= blocks.size(); offset += kVabAdpcmFrameBytes) {
+        const auto nibbles = blocks.subspan(offset + 2u, kVabAdpcmNibbleBytes);
+        if (std::ranges::any_of(nibbles, [](byte b) { return b != byte{}; })) return true;
+        if ((std::to_integer<u8>(blocks[offset + 1u]) & kAdpcmFlagLoopEnd) != 0u) break;
     }
     return false;
 }
 
-void IndexSamples(const EmiArchive& archive, const EmiEntry& file, StrView path, std::vector<Track>& tracks) {
-    const auto header = ParseVabHeader(file.payload);
-    const auto body = ParseVabBody(Entry(archive, file.ram_ptr, kEmiTypeVabBody));
-    ValidateBank(header, body);
-    auto blocks = Span<AdpcmFrame>(body.frames);
+void ReadEntryRange(io::ByteSource& source, const EmiEntry& entry, std::vector<byte>& buf) {
+    buf.resize(entry.size);
+    if (entry.size > 0u && !io::ReadExact(source, entry.offset, buf)) {
+        throw std::runtime_error("short EMI entry read");
+    }
+}
+
+const EmiEntry& FindTocEntry(const EmiArchive& toc, u32 address, u16 type) {
+    for (const auto& entry : toc.entries) {
+        if (entry.file_type == type && entry.ram_ptr == address) return entry;
+    }
+    throw std::runtime_error("missing catalog archive entry");
+}
+
+void IndexSamples(io::ByteSource& source, const EmiArchive& toc, const EmiEntry& file, StrView path,
+                  std::vector<byte>& header_buf, std::vector<byte>& body_buf, std::vector<Track>& tracks) {
+    const auto& body_entry = FindTocEntry(toc, file.ram_ptr, kEmiTypeVabBody);
+    ReadEntryRange(source, file, header_buf);
+    const auto header = ParseVabHeader(header_buf);
+    ReadEntryRange(source, body_entry, body_buf);
+    ValidateBank(header, ByteSpan{body_buf});
+    ByteSpan blocks = body_buf;
     for (u32 i = 1; i <= header.sample_count; ++i) {
-        const usize count = header.sample_sizes[i] / 2u;
-        if (HasSignal(blocks.first(count))) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Sample});
-        blocks = blocks.subspan(count);
+        const usize byte_count = static_cast<usize>(header.sample_sizes[i] / 2u) * kVabAdpcmFrameBytes;
+        if (HasSignalRaw(blocks.first(byte_count))) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Sample});
+        blocks = blocks.subspan(byte_count);
     }
 }
 
@@ -86,15 +103,15 @@ void ValidateProgramTones(const VabHeader& header, usize program_index, usize bl
 
 Bank::Bank(const EmiArchive& archive, u32 address)
     : header(ParseVabHeader(Entry(archive, address, kEmiTypeVabHeader))) {
-    const auto body = ParseVabBody(Entry(archive, address, kEmiTypeVabBody));
+    const ByteSpan body = Entry(archive, address, kEmiTypeVabBody);
     ValidateBank(header, body);
-    auto blocks = Span<AdpcmFrame>(body.frames);
+    ByteSpan blocks = body;
     samples.resize(static_cast<usize>(header.sample_count) + 1u);
     for (usize i = 1; i < samples.size(); ++i) {
-        const usize count = header.sample_sizes[i] / 2u;
-        if (count > blocks.size()) throw std::runtime_error("VAB sample block exceeds body bounds");
-        samples[i] = DecodeSample(blocks.first(count));
-        blocks = blocks.subspan(count);
+        const usize byte_count = static_cast<usize>(header.sample_sizes[i] / 2u) * kVabAdpcmFrameBytes;
+        if (byte_count > blocks.size()) throw std::runtime_error("VAB sample block exceeds body bounds");
+        samples[i] = DecodeSampleRaw(blocks.first(byte_count));
+        blocks = blocks.subspan(byte_count);
     }
 
     const usize total_tone_bytes = header.blocks.size() * kVabProgramBlockBytes;
@@ -123,15 +140,25 @@ Span<const VabTone> Bank::ProgramTones(usize program_index) const noexcept {
 }
 
 void IndexArchive(const DiscSource& disc, StrView path, std::vector<Track>& tracks) {
-    const auto archive = ReadArchive(disc, path);
-    for (const auto& file : archive.entries) {
-        if (file.file_type == kEmiTypeSep) {
-            const auto package = ParseSep(file.payload);
+    auto file = disc.OpenFile(path);
+    if (!file) throw std::runtime_error(file.error());
+    const u64 file_size = (*file)->size();
+    if (file_size < kEmiSectorSize) throw std::runtime_error("invalid EMI archive: file is shorter than the header");
+    std::array<byte, kEmiSectorSize> toc_sector{};
+    if (!io::ReadExact(**file, 0u, toc_sector)) throw std::runtime_error("short disc file read: " + Str(path));
+    const auto toc = ParseEmiToc(toc_sector, file_size);
+    std::vector<byte> header_buf;
+    std::vector<byte> body_buf;
+    std::vector<byte> sep_buf;
+    for (const auto& entry : toc.entries) {
+        if (entry.file_type == kEmiTypeSep) {
+            ReadEntryRange(**file, entry, sep_buf);
+            const auto package = ParseSep(sep_buf);
             for (u32 i = 0; i < package.sequences.size(); ++i) {
-                if (HasNotes(package.sequences[i])) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Music});
+                if (HasNotes(package.sequences[i])) tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
             }
-        } else if (file.file_type == kEmiTypeVabHeader) {
-            IndexSamples(archive, file, path, tracks);
+        } else if (entry.file_type == kEmiTypeVabHeader) {
+            IndexSamples(**file, toc, entry, path, header_buf, body_buf, tracks);
         }
     }
 }

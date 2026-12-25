@@ -47,6 +47,7 @@ struct EmiRelocation {
     u32 ram_ptr;
 };
 
+EmiArchive ParseEmiToc(std::span<const std::byte> header_sector, u64 file_size);
 EmiArchive ParseEmi(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeEmi(const EmiArchive& archive);
 

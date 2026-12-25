@@ -5,6 +5,8 @@
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/zip_file_mount.hpp>
 
+#include "catalog.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -125,6 +127,7 @@ struct bof3_importer_handle {
     Str source_path;
     sim::ContentPackage package;
     std::vector<byte> last_chunk;
+    std::shared_ptr<const std::vector<byte>> active_chunk;
 };
 
 extern "C" {
@@ -167,8 +170,24 @@ bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path
     }
     try {
         const auto& content = *static_cast<const bof3::GameContent*>(handle->package.data.get());
+        const StrView path_view{chunk_path};
+        u32 area_idx = 0u;
+        if (ParseAreaChunkIndex(path_view, area_idx) && content.area_source_ctx != nullptr) {
+            std::shared_ptr<const std::vector<byte>> encoded;
+            Str err;
+            if (!bof3::assets::import::LoadLazyAreaEncoded(content, area_idx, encoded, &err)) {
+                WriteError(error_buf, error_capacity, err.empty() ? StrView{"failed to decode area"} : StrView{err});
+                return false;
+            }
+            handle->active_chunk = std::move(encoded);
+            out_view->data =
+                handle->active_chunk->empty() ? nullptr : reinterpret_cast<const u8*>(handle->active_chunk->data());
+            out_view->size = handle->active_chunk->size();
+            return true;
+        }
+        handle->active_chunk.reset();
         Str err;
-        if (!EncodeRequestedChunk(content, StrView{chunk_path}, handle->last_chunk, err)) {
+        if (!EncodeRequestedChunk(content, path_view, handle->last_chunk, err)) {
             WriteError(error_buf, error_capacity, err);
             return false;
         }
