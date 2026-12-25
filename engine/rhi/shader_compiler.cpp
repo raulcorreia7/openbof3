@@ -182,6 +182,10 @@ ShaderCache::~ShaderCache() = default;
 ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
 ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
 
+StrView ShaderCache::CacheDir() const noexcept {
+    return m_impl ? StrView{m_impl->cache_dir} : StrView{};
+}
+
 u64 ShaderCache::CompileCount() const noexcept {
     return m_impl ? m_impl->compile_count : 0u;
 }

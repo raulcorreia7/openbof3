@@ -76,9 +76,11 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     }};
     std::array<ShaderStageResult, stages.size()> results{};
     if (jobs != nullptr) {
-        // Each worker chunk uses a private ShaderCache so shaderc::Compiler state is never shared across threads.
+        const Str cache_dir{cache.CacheDir()};
+        // Each worker chunk uses a private ShaderCache backed by the shared disk cache directory
+        // so shaderc::Compiler state is never shared across threads.
         jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
-            rhi::ShaderCache worker_cache;
+            rhi::ShaderCache worker_cache(cache_dir);
             for (u32 i = start; i < end; ++i) {
                 (void)CompileStageResult(worker_cache, stages[i], shader_override_dir, results[i]);
             }

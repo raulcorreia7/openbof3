@@ -336,6 +336,7 @@ void main() {
 
     // Disk .pso cache hit across fresh ShaderCache instance
     rhi::ShaderCache cold_reopen(*cache_dir);
+    CHECK(cold_reopen.CacheDir() == *cache_dir);
     const auto t_hit0 = std::chrono::steady_clock::now();
     const auto vs_hit = cold_reopen.CompileOrLoad(vs_req);
     const auto fs_hit = cold_reopen.CompileOrLoad(fs_req);
@@ -345,8 +346,25 @@ void main() {
     REQUIRE(fs_hit.has_value());
     CHECK(vs_hit->from_cache);
     CHECK(fs_hit->from_cache);
+    CHECK(cold_reopen.CompileCount() == 0u);
+    CHECK(cold_reopen.CacheHitCount() == 2u);
     CHECK(vs_hit->ir_blob == vs_res->ir_blob);
     CHECK(fs_hit->ir_blob == fs_res->ir_blob);
+
+    // Changing shader source misses the disk cache and compiles fresh SPIR-V
+    rhi::ShaderCompileRequest fs_mod_req = fs_req;
+    fs_mod_req.source_code = R"(#version 450
+layout(location = 0) in vec4 in_color;
+layout(location = 0) out vec4 frag_color;
+void main() {
+    frag_color = vec4(in_color.rgb * 0.5, in_color.a);
+}
+)";
+    const auto fs_mod = cold_reopen.CompileOrLoad(fs_mod_req);
+    REQUIRE(fs_mod.has_value());
+    CHECK(!fs_mod->from_cache);
+    CHECK(fs_mod->content_hash != fs_res->content_hash);
+    CHECK(cold_reopen.CompileCount() == 1u);
 
     // Invalid GLSL returns diagnostics
     const rhi::ShaderCompileRequest bad_req{

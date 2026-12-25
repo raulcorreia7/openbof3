@@ -154,7 +154,7 @@ ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_
 }
 
 bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
-                    core::JobSystem* jobs) {
+                    core::JobSystem* jobs, cstr shader_cache_dir) {
     if (m_impl || Device::Backend() != RHIBackendKind::SDLGPU) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
@@ -163,6 +163,9 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     state->window = window;
     state->filter = filter;
     state->shader_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : Str{};
+    if (shader_cache_dir != nullptr && *shader_cache_dir != '\0') {
+        state->shader_cache = rhi::ShaderCache{Str{shader_cache_dir}};
+    }
     state->jobs = jobs;
     state->caps = Device::Capabilities();
     const auto shaders =
