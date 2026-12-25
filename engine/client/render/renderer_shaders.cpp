@@ -56,9 +56,10 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
                                               StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
     const SceneShaderSources src = BuildSceneShaderSources(filter);
-    constexpr usize kStageCount = 14u;
+    constexpr usize kStageCount = 15u;
     const std::array<ShaderStageSpec, kStageCount> stages{{
         {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
+        {"scene_world.vs"_id, "scene_world.vert", src.world_vertex, rhi::ShaderStage::Vertex},
         {"scene.fs"_id, "scene.frag", src.frag_normal, rhi::ShaderStage::Fragment},
         {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, rhi::ShaderStage::Fragment},
         {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, rhi::ShaderStage::Fragment},
@@ -100,21 +101,23 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
         }
     }
     constexpr usize kStageVertex = 0u;
-    constexpr usize kStageNormal = 1u;
-    constexpr usize kStageCutout = 2u;
-    constexpr usize kStageFlash = 3u;
-    constexpr usize kStageFlashCutout = 4u;
-    constexpr usize kStagePresent = 5u;
-    constexpr usize kStageHdNormal = 6u;
-    constexpr usize kStageHdCutout = 7u;
-    constexpr usize kStageHdFlash = 8u;
-    constexpr usize kStageHdFlashCutout = 9u;
-    constexpr usize kStageFullscreenVert = 10u;
-    constexpr usize kStageBloomExtract = 11u;
-    constexpr usize kStageBloomBlur = 12u;
-    constexpr usize kStageComposite = 13u;
+    constexpr usize kStageWorldVertex = 1u;
+    constexpr usize kStageNormal = 2u;
+    constexpr usize kStageCutout = 3u;
+    constexpr usize kStageFlash = 4u;
+    constexpr usize kStageFlashCutout = 5u;
+    constexpr usize kStagePresent = 6u;
+    constexpr usize kStageHdNormal = 7u;
+    constexpr usize kStageHdCutout = 8u;
+    constexpr usize kStageHdFlash = 9u;
+    constexpr usize kStageHdFlashCutout = 10u;
+    constexpr usize kStageFullscreenVert = 11u;
+    constexpr usize kStageBloomExtract = 12u;
+    constexpr usize kStageBloomBlur = 13u;
+    constexpr usize kStageComposite = 14u;
     CompiledSceneShaders out{};
     out.vertex = std::move(results[kStageVertex].blob);
+    out.world_vertex = std::move(results[kStageWorldVertex].blob);
     out.frag_normal = std::move(results[kStageNormal].blob);
     out.frag_cutout = std::move(results[kStageCutout].blob);
     out.frag_flash = std::move(results[kStageFlash].blob);
@@ -221,6 +224,41 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.has_depth_target = true;
     desc.depth_format = TextureFormat::D32Float;
     desc.debug_name = "scene_hd";
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
+                                   BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
+                                   bool hdr) {
+    const std::array<VertexAttributeDesc, 3> attributes{{
+        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
+        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
+        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
+    }};
+    GraphicsPipelineDesc desc{};
+    desc.vertex_spirv = shaders.vertex;
+    if (hdr) {
+        desc.fragment_spirv = solid_flash ? (depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash)
+                                          : (depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal);
+        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_uniform_buffers = 1u;
+        desc.debug_name = "scene_world_hd";
+    } else {
+        desc.fragment_spirv = solid_flash ? (depth_write ? shaders.frag_flash_cutout : shaders.frag_flash)
+                                          : (depth_write ? shaders.frag_cutout : shaders.frag_normal);
+        desc.num_fragment_samplers = 1u;
+        desc.debug_name = "scene_world";
+    }
+    desc.num_vertex_uniform_buffers = 1u;
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = attributes;
+    desc.color_format = format;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = TextureFormat::D32Float;
     return device.CreateGraphicsPipeline(desc);
 }
 

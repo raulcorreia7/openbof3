@@ -176,7 +176,9 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
     SyncViewportForFrame();
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
     DrawOverlays();
-    if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr)) {
+    m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
+    if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr,
+                                 &m_sim.bridge)) {
         throw std::runtime_error("GPU draw failed");
     }
 }

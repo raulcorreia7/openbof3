@@ -151,13 +151,19 @@ void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indic
 }
 
 ShellMeshBatch& AcquireBatch(ShellRenderScratch& scratch, u64 texture_id, u32 layer, u8 blend, bool depth_write) {
-    for (usize i = 0u; i < scratch.active_batch_count; ++i) {
-        auto& batch = scratch.batches[i];
-        if (batch.texture_id == texture_id && batch.layer == layer && batch.blend == blend &&
-            batch.depth_write == depth_write) {
-            return batch;
+    if (scratch.last_batch_idx < scratch.active_batch_count) {
+        auto& cached = scratch.batches[scratch.last_batch_idx];
+        if (cached.texture_id == texture_id && cached.layer == layer && cached.blend == blend &&
+            cached.depth_write == depth_write) {
+            return cached;
         }
     }
+    const ShellBatchKey key{texture_id, layer, blend, depth_write};
+    if (const auto it = scratch.batch_lookup.find(key); it != scratch.batch_lookup.end()) {
+        scratch.last_batch_idx = it->second;
+        return scratch.batches[it->second];
+    }
+    usize idx = scratch.active_batch_count;
     if (scratch.active_batch_count < scratch.batches.size()) {
         auto& batch = scratch.batches[scratch.active_batch_count++];
         batch.texture_id = texture_id;
@@ -166,11 +172,14 @@ ShellMeshBatch& AcquireBatch(ShellRenderScratch& scratch, u64 texture_id, u32 la
         batch.depth_write = depth_write;
         batch.vertices.clear();
         batch.indices.clear();
-        return batch;
+    } else {
+        scratch.batches.push_back(ShellMeshBatch{texture_id, layer, blend, depth_write, {}, {}});
+        idx = scratch.batches.size() - 1u;
+        scratch.active_batch_count = scratch.batches.size();
     }
-    scratch.batches.push_back(ShellMeshBatch{texture_id, layer, blend, depth_write, {}, {}});
-    scratch.active_batch_count = scratch.batches.size();
-    return scratch.batches.back();
+    scratch.batch_lookup.emplace(key, idx);
+    scratch.last_batch_idx = idx;
+    return scratch.batches[idx];
 }
 
 void EmitTerrainQuad(const FieldMap& area, ShellRenderScratch& scratch, u64 atlas_tex_id, u32 cols, u32 rows,
@@ -592,6 +601,7 @@ void ShellRenderScratch::PreReserve() {
     labels.reserve(kInitialScratchLabels);
     sprites.reserve(kInitialScratchQuads);
     batches.reserve(kInitialScratchBatches);
+    batch_lookup.reserve(kInitialScratchBatches);
     meshes.reserve(kInitialScratchBatches);
     slot_remap.reserve(kInitialScratchSlots);
     patched_grid.reserve(kInitialScratchSlots);
@@ -613,7 +623,242 @@ void ShellRenderScratch::ResetBatches() noexcept {
         batches[i].indices.clear();
     }
     active_batch_count = 0u;
+    last_batch_idx = 0u;
+    batch_lookup.clear();
 }
+
+void ShellRenderScratch::ReleaseRetainedMeshes(const openbof::HostServiceTable* services) noexcept {
+    if (services != nullptr && services->host == retained.services_host && openbof::SupportsRender(services) &&
+        services->render->destroy_mesh != nullptr) {
+        for (const u64 handle : retained.mesh_handles) {
+            if (handle != 0u) services->render->destroy_mesh(services->host, handle);
+        }
+    }
+    retained.mesh_handles.clear();
+    retained.draws.clear();
+    retained.is_animated_slot.clear();
+    retained.animated_cell_indices.clear();
+    retained.animated_geom_indices.clear();
+    retained.patched_grid.clear();
+    retained.patched_heights.clear();
+    retained.services_host = nullptr;
+    retained.area_ptr = nullptr;
+    retained.area_index = std::numeric_limits<u32>::max();
+    retained.patch_sig = 0u;
+    retained.model_sig = 0u;
+    retained.static_geometry_count = 0u;
+    retained.static_model_count = 0u;
+    retained.valid = false;
+}
+
+namespace {
+
+constexpr std::array<f32, 16> kIdentityTransform{{
+    1.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    1.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    1.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    0.0f,
+    1.0f,
+}};
+
+[[nodiscard]] bool CanUseRetainedMeshes(const openbof::HostServiceTable* services) noexcept {
+    return services->render->create_mesh != nullptr && services->render->destroy_mesh != nullptr &&
+           services->render->draw_retained_meshes != nullptr;
+}
+
+[[nodiscard]] u64 ComputePatchSignature(const FieldMap& area, const FieldStory& story) noexcept {
+    u64 hash = kFnvOffsetBasis;
+    for (const auto& patch : area.cell_patches) {
+        hash ^= story.Test(patch.gate, area.initial_chapter, 0u) ? 1ULL : 0ULL;
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+[[nodiscard]] u64 ComputeModelSignature(const FieldMap& area, const FieldStory& story) noexcept {
+    u64 hash = kFnvOffsetBasis;
+    for (const auto& p : area.placements) {
+        if (!p.model_index.has_value()) continue;
+        hash ^= u64{p.id} ^ (p.Active(story, area) ? (1ULL << 32u) : 0ULL);
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+void BuildAnimatedSlotMask(const FieldMap& area, u32 total_slots, std::vector<u8>& mask) {
+    mask.assign(total_slots, 0u);
+    for (const auto& anim : area.animations) {
+        if (anim.slot >= total_slots || anim.period == 0u || anim.frames.empty()) continue;
+        if (anim.gate_kind == TileAnimGate::Disabled) continue;
+        mask[anim.slot] = 1u;
+    }
+}
+
+void EmitTerrainCell(const FieldMap& area, ShellRenderScratch& scratch, u64 atlas_id, u32 cols, u32 rows,
+                     u32 total_slots, const std::vector<u16>& grid,
+                     const std::vector<std::array<f32, kQuadCornerCount>>& heights, usize idx) {
+    const u32 raw_slot = grid[idx];
+    if (raw_slot == 0u) return;
+    const u32 x = static_cast<u32>(idx % area.width);
+    const u32 z = static_cast<u32>(idx / area.width);
+    const auto& h = heights[idx];
+    const f32 fx = static_cast<f32>(x);
+    const f32 fz = static_cast<f32>(z);
+    const std::array<Vec3, kQuadCornerCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
+                                                   Vec3{fx, h[2], fz + 1.0f}, Vec3{fx + 1.0f, h[3], fz + 1.0f}};
+    EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, verts, raw_slot, false, 0u);
+}
+
+bool UploadStaticBatches(const openbof::HostServiceTable* services, ShellRenderScratch& scratch) {
+    auto& cache = scratch.retained;
+    for (usize i = 0u; i < scratch.active_batch_count; ++i) {
+        const auto& batch = scratch.batches[i];
+        if (batch.vertices.empty() || batch.indices.empty()) continue;
+        const openbof::MeshDraw mesh{batch.vertices.data(),
+                                     batch.vertices.size(),
+                                     batch.indices.data(),
+                                     batch.indices.size(),
+                                     batch.texture_id,
+                                     0u,
+                                     batch.layer,
+                                     batch.blend,
+                                     true,
+                                     batch.depth_write,
+                                     false,
+                                     false};
+        const u64 handle = services->render->create_mesh(services->host, &mesh);
+        if (handle == 0u) {
+            scratch.ReleaseRetainedMeshes(services);
+            return false;
+        }
+        cache.mesh_handles.push_back(handle);
+        openbof::RetainedMeshDraw draw{};
+        draw.mesh_handle = handle;
+        std::ranges::copy(kIdentityTransform, draw.transform);
+        draw.layer = batch.layer;
+        draw.flash = false;
+        cache.draws.push_back(draw);
+    }
+    return true;
+}
+
+bool BuildRetainedFieldCache(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+                             const FieldStory& story, u64 patch_sig, u64 model_sig, ShellRenderScratch& scratch) {
+    scratch.ReleaseRetainedMeshes(services);
+    scratch.ResetBatches();
+    scratch.last_geometry_count = 0u;
+    scratch.last_model_count = 0u;
+
+    auto& cache = scratch.retained;
+    cache.services_host = services->host;
+    cache.area_ptr = &area;
+    cache.area_index = area_index;
+    cache.patch_sig = patch_sig;
+    cache.model_sig = model_sig;
+
+    const u32 cols = area.atlas_width / kTilePixels;
+    const u32 rows = area.atlas_height / kTilePixels;
+    const u32 total_slots = cols * rows;
+    const usize cell_count = usize{area.width} * usize{area.height};
+    if (total_slots > 0u && cell_count > 0u && area.grid.size() >= cell_count &&
+        area.corner_heights.size() >= cell_count) {
+        const u64 atlas_id = kAtlasTexBaseId;
+        scratch.slot_remap.resize(total_slots);
+        std::ranges::iota(scratch.slot_remap, 0u);
+        BuildAnimatedSlotMask(area, total_slots, cache.is_animated_slot);
+
+        const std::vector<u16>* active_grid = &area.grid;
+        const std::vector<std::array<f32, kQuadCornerCount>>* active_heights = &area.corner_heights;
+        if (!area.cell_patches.empty()) {
+            ApplyActiveCellPatches(area, story, cache.patched_grid, cache.patched_heights);
+            active_grid = &cache.patched_grid;
+            active_heights = &cache.patched_heights;
+        }
+        for (usize idx = 0u; idx < cell_count; ++idx) {
+            const u32 raw_slot = (*active_grid)[idx];
+            if (raw_slot == 0u) continue;
+            if (raw_slot < cache.is_animated_slot.size() && cache.is_animated_slot[raw_slot] != 0u) {
+                cache.animated_cell_indices.push_back(static_cast<u32>(idx));
+                continue;
+            }
+            EmitTerrainCell(area, scratch, atlas_id, cols, rows, total_slots, *active_grid, *active_heights, idx);
+        }
+        for (usize gi = 0u; gi < area.geometry.size(); ++gi) {
+            const auto& q = area.geometry[gi];
+            if (q.texture < cache.is_animated_slot.size() && cache.is_animated_slot[q.texture] != 0u) {
+                cache.animated_geom_indices.push_back(static_cast<u32>(gi));
+                continue;
+            }
+            EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, q.vertices, q.texture, q.semi_transparent,
+                            q.abr);
+        }
+    }
+
+    BuildFieldModels(area, story, scratch);
+    cache.static_geometry_count = scratch.last_geometry_count;
+    cache.static_model_count = scratch.last_model_count;
+    if (!UploadStaticBatches(services, scratch)) return false;
+    cache.valid = true;
+    scratch.ResetBatches();
+    return true;
+}
+
+void BuildAnimatedFieldTerrain(const FieldMap& area, const FieldStory& story, u32 anim_tick,
+                               ShellRenderScratch& scratch) {
+    const auto& cache = scratch.retained;
+    if (cache.animated_cell_indices.empty() && cache.animated_geom_indices.empty()) return;
+    const u32 cols = area.atlas_width / kTilePixels;
+    const u32 rows = area.atlas_height / kTilePixels;
+    const u32 total_slots = cols * rows;
+    if (total_slots == 0u) return;
+    const u64 atlas_id = kAtlasTexBaseId;
+    scratch.slot_remap.resize(total_slots);
+    std::ranges::iota(scratch.slot_remap, 0u);
+    ApplyTileAnimations(area, story, anim_tick, scratch.slot_remap);
+
+    const auto& active_grid = cache.patched_grid.empty() ? area.grid : cache.patched_grid;
+    const auto& active_heights = cache.patched_heights.empty() ? area.corner_heights : cache.patched_heights;
+    for (const u32 idx : cache.animated_cell_indices) {
+        EmitTerrainCell(area, scratch, atlas_id, cols, rows, total_slots, active_grid, active_heights, idx);
+    }
+    for (const u32 gi : cache.animated_geom_indices) {
+        const auto& q = area.geometry[gi];
+        EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, q.vertices, q.texture, q.semi_transparent,
+                        q.abr);
+    }
+}
+
+bool TryDrawRetainedField(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+                          const FieldStory& story, u32 anim_tick, ShellRenderScratch& scratch) {
+    if (!CanUseRetainedMeshes(services)) return false;
+    const u64 patch_sig = ComputePatchSignature(area, story);
+    const u64 model_sig = ComputeModelSignature(area, story);
+    const auto& cache = scratch.retained;
+    const bool stale = !cache.valid || cache.services_host != services->host || cache.area_ptr != &area ||
+                       cache.area_index != area_index || cache.patch_sig != patch_sig || cache.model_sig != model_sig;
+    if (stale && !BuildRetainedFieldCache(services, area, area_index, story, patch_sig, model_sig, scratch)) {
+        return false;
+    }
+    scratch.last_geometry_count = scratch.retained.static_geometry_count;
+    scratch.last_model_count = scratch.retained.static_model_count;
+    BuildAnimatedFieldTerrain(area, story, anim_tick, scratch);
+    (void)services->render->draw_retained_meshes(services->host, scratch.retained.draws.data(),
+                                                 scratch.retained.draws.size());
+    return true;
+}
+
+} // namespace
 
 void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                         const field::FieldCamera& camera, const FieldScene* field_scene,
@@ -627,12 +872,17 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
     const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
     const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
     UploadAreaTextures(services, m_content, area, area_index, m_render.uploaded_stamps);
-    BuildFieldTerrain(area, m_story, anim_tick, m_render);
-    BuildFieldModels(area, m_story, m_render);
+
+    const bool used_retained = TryDrawRetainedField(services, area, area_index, m_story, anim_tick, m_render);
+    if (!used_retained) {
+        BuildFieldTerrain(area, m_story, anim_tick, m_render);
+        BuildFieldModels(area, m_story, m_render);
+    }
     BuildFieldSprites(services, m_content, m_world.Registry(), m_roster, area, area_index, m_story, m_flags,
                       field_scene, hide_field_actors, anim_tick, interp_alpha, m_render);
 
-    if (m_render.active_batch_count == 0u && area.width > 0u && area.height > 0u) {
+    const bool has_retained_meshes = used_retained && !m_render.retained.mesh_handles.empty();
+    if (!has_retained_meshes && m_render.active_batch_count == 0u && area.width > 0u && area.height > 0u) {
         const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
         const auto stats =
             m_area_presenter.Present(area, camera, m_render.emitter,

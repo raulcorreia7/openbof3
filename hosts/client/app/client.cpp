@@ -328,6 +328,7 @@ void Client::Open() {
                                  shader_cache_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
     m_present.renderer.SetDisplayConfig(options.display);
+    bridge.track_retired_meshes = true;
     SyncViewportForFrame();
     NextGenConfig ng_cfg{};
     ng_cfg.caps = m_present.renderer.Caps();
@@ -411,7 +412,7 @@ void Client::Screenshot() const try {
         if (!capture.Open(nullptr, options.font.empty() ? nullptr : options.font.c_str(), options.filter))
             throw std::runtime_error("scene PNG write failed");
         capture.SetDisplayConfig(options.display);
-        if (!capture.Draw(frame, m_session.window_size.x, m_session.window_size.y, path.c_str()))
+        if (!capture.Draw(frame, m_session.window_size.x, m_session.window_size.y, path.c_str(), &bridge))
             throw std::runtime_error("scene PNG write failed");
     }
     std::cerr << "Screenshot saved to " << path << '\n';

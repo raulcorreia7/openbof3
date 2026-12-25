@@ -34,6 +34,7 @@ TEST_CASE("shader_library embeds all built-in shader modules") {
     CHECK(EmbeddedShaderCount() >= 14u);
     CHECK(FindEmbeddedShader("common/scene_header.glsl").has_value());
     CHECK(FindEmbeddedShader("scene/scene.vert").has_value());
+    CHECK(FindEmbeddedShader("scene/scene_world.vert").has_value());
     CHECK(FindEmbeddedShader("post/present_crt.frag").has_value());
     CHECK(FindEmbeddedShader("ui/ui_overlay.frag").has_value());
     CHECK_FALSE(FindEmbeddedShader("missing/nope.frag").has_value());

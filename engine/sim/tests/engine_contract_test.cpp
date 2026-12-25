@@ -1109,6 +1109,18 @@ TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
     CHECK(bridge.frame.backdrop_captures[0] == 777u);
     v11_view.Render().DestroyMesh(mesh_handle);
     CHECK(bridge.retained_meshes.empty());
+    CHECK(bridge.retired_mesh_ids.empty());
+
+    bridge.track_retired_meshes = true;
+    const u64 tracked_handle = v11_view.Render().CreateMesh(v11_mesh);
+    REQUIRE(tracked_handle != 0u);
+    CHECK(bridge.retained_meshes.contains(tracked_handle));
+    v11_view.Render().DestroyMesh(tracked_handle);
+    CHECK_FALSE(bridge.retained_meshes.contains(tracked_handle));
+    REQUIRE(bridge.retired_mesh_ids.size() == 1u);
+    CHECK(bridge.retired_mesh_ids[0] == tracked_handle);
+    bridge.retired_mesh_ids.clear();
+    bridge.track_retired_meshes = false;
 
     // 4. v1.1 Audio & Video & Input.
     const EngineVec3 voice_pos{1.0f, 2.0f, 3.0f};

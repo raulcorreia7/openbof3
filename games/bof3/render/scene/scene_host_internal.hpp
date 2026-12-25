@@ -335,6 +335,25 @@ enum class SceneKind : u8 {
     FairyVillage = 9,
 };
 
+struct ShellBatchKey {
+    u64 texture_id = 0u;
+    u32 layer = 1u;
+    u8 blend = openbof::kBlendAlpha;
+    bool depth_write = true;
+
+    [[nodiscard]] bool operator==(const ShellBatchKey&) const noexcept = default;
+};
+
+struct ShellBatchKeyHash {
+    [[nodiscard]] usize operator()(const ShellBatchKey& k) const noexcept {
+        constexpr u64 kMix = 0x9e3779b97f4a7c15ULL;
+        u64 h = ankerl::unordered_dense::hash<u64>{}(k.texture_id);
+        const u64 packed = (u64{k.layer} << 16u) | (u64{k.blend} << 8u) | (k.depth_write ? 1u : 0u);
+        h ^= packed + kMix + (h << 6u) + (h >> 2u);
+        return static_cast<usize>(h);
+    }
+};
+
 struct ShellMeshBatch {
     u64 texture_id = 0u;
     u32 layer = 1u;
@@ -342,6 +361,24 @@ struct ShellMeshBatch {
     bool depth_write = true;
     std::vector<openbof::MeshVertex> vertices{};
     std::vector<u32> indices{};
+};
+
+struct RetainedFieldCache {
+    const void* services_host = nullptr;
+    const FieldMap* area_ptr = nullptr;
+    u32 area_index = std::numeric_limits<u32>::max();
+    u64 patch_sig = 0u;
+    u64 model_sig = 0u;
+    std::vector<u8> is_animated_slot{};
+    std::vector<u32> animated_cell_indices{};
+    std::vector<u32> animated_geom_indices{};
+    std::vector<u16> patched_grid{};
+    std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
+    std::vector<u64> mesh_handles{};
+    std::vector<openbof::RetainedMeshDraw> draws{};
+    usize static_geometry_count = 0u;
+    usize static_model_count = 0u;
+    bool valid = false;
 };
 
 struct ShellRenderScratch {
@@ -352,11 +389,14 @@ struct ShellRenderScratch {
     std::vector<openbof::Label2D> labels{};
     std::vector<openbof::SpriteDraw> sprites{};
     std::vector<ShellMeshBatch> batches{};
+    ankerl::unordered_dense::map<ShellBatchKey, usize, ShellBatchKeyHash> batch_lookup{};
+    usize last_batch_idx = 0u;
     usize active_batch_count = 0u;
     std::vector<openbof::MeshDraw> meshes{};
     std::vector<u32> slot_remap{};
     std::vector<u16> patched_grid{};
     std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
+    RetainedFieldCache retained{};
     menu::CampRenderBatch camp_batch{};
     story::PsxPrimEmitter emitter{};
     std::vector<openbof::MeshVertex> emitter_verts{};
@@ -368,6 +408,7 @@ struct ShellRenderScratch {
 
     void PreReserve();
     void ResetBatches() noexcept;
+    void ReleaseRetainedMeshes(const openbof::HostServiceTable* services) noexcept;
 };
 
 class ShellHost {

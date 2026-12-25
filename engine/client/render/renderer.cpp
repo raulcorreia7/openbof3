@@ -21,6 +21,8 @@ constexpr usize kScenePipelineCount = 24u;
 struct PipelineSet {
     std::array<PipelineHandle, kScenePipelineCount> pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> hd_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> world_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> world_hd_pipelines{};
     PipelineHandle present_pipeline{};
     PipelineHandle present_target_pipeline{};
     PipelineHandle bloom_extract_pso{};
@@ -38,11 +40,21 @@ void DestroyHandle(Device& device, PipelineHandle& pso) noexcept {
 void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.hd_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.world_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.world_hd_pipelines) DestroyHandle(device, pso);
     DestroyHandle(device, set.present_pipeline);
     DestroyHandle(device, set.present_target_pipeline);
     DestroyHandle(device, set.bloom_extract_pso);
     DestroyHandle(device, set.bloom_blur_pso);
     DestroyHandle(device, set.composite_pso);
+}
+
+[[nodiscard]] WorldShaderBlobs ExtractWorldShaders(const CompiledSceneShaders& shaders) {
+    return WorldShaderBlobs{
+        shaders.world_vertex,   shaders.frag_normal,       shaders.frag_cutout,
+        shaders.frag_flash,     shaders.frag_flash_cutout, shaders.frag_hd_normal,
+        shaders.frag_hd_cutout, shaders.frag_hd_flash,     shaders.frag_hd_flash_cutout,
+    };
 }
 
 bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt, PipelineSet& out) {
@@ -98,7 +110,8 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
 [[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& post,
                                    const rhi::DeviceCapabilities& caps) noexcept {
     if (!caps.supports_hdr_float) return false;
-    const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty();
+    const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty() ||
+                           !frame.retained_mesh_draws.empty();
     if (!has_world) return false;
     return frame.environment.hd_lighting || frame.environment.tonemap != 0u || post.bloom.enabled ||
            post.vignette.enabled;
@@ -107,9 +120,11 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
 } // namespace
 
 Renderer::Impl::~Impl() {
-    PipelineSet set{pipelines,         hd_pipelines,   present_pipeline, present_target_pipeline,
-                    bloom_extract_pso, bloom_blur_pso, composite_pso};
+    PipelineSet set{pipelines,          hd_pipelines,     world_pipelines,
+                    world_hd_pipelines, present_pipeline, present_target_pipeline,
+                    bloom_extract_pso,  bloom_blur_pso,   composite_pso};
     DestroyPipelineSet(device, set);
+    DestroyRetainedMeshBuffers();
     for (auto& [id, slot] : world_textures) {
         (void)id;
         if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
@@ -182,6 +197,9 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     }
     state->pipelines = set.pipelines;
     state->hd_pipelines = set.hd_pipelines;
+    state->world_pipelines = {};
+    state->world_hd_pipelines = {};
+    state->world_shaders = ExtractWorldShaders(*shaders);
     state->present_pipeline = set.present_pipeline;
     state->present_target_pipeline = set.present_target_pipeline;
     state->bloom_extract_pso = set.bloom_extract_pso;
@@ -215,12 +233,15 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
         state.last_shader_error = "pipeline creation failed";
         return false;
     }
-    PipelineSet old{
-        state.pipelines,         state.hd_pipelines,   state.present_pipeline, state.present_target_pipeline,
-        state.bloom_extract_pso, state.bloom_blur_pso, state.composite_pso};
+    PipelineSet old{state.pipelines,          state.hd_pipelines,     state.world_pipelines,
+                    state.world_hd_pipelines, state.present_pipeline, state.present_target_pipeline,
+                    state.bloom_extract_pso,  state.bloom_blur_pso,   state.composite_pso};
     DestroyPipelineSet(state.device, old);
     state.pipelines = next.pipelines;
     state.hd_pipelines = next.hd_pipelines;
+    state.world_pipelines = {};
+    state.world_hd_pipelines = {};
+    state.world_shaders = ExtractWorldShaders(*shaders);
     state.present_pipeline = next.present_pipeline;
     state.present_target_pipeline = next.present_target_pipeline;
     state.bloom_extract_pso = next.bloom_extract_pso;
@@ -249,7 +270,8 @@ bool Renderer::AnisotropyEnabled() const noexcept {
     return m_impl && m_impl->anisotropy_enabled;
 }
 
-bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path) {
+bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path,
+                    const sim::HostBridge* retained_bridge) {
     ENGINE_PROFILE_ZONE_NAMED("renderer_draw");
     if (!m_impl || width == 0 || height == 0 || (m_impl->window != nullptr && png_path != nullptr)) return false;
     auto& state = *m_impl;
@@ -257,7 +279,7 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     state.hd_post_active =
         ShouldRunHdPost(frame, state.post_config, state.caps) && state.device.Valid(state.composite_pso);
     const ViewportPlan plan = ResolveViewport(width, height, !frame.camera.active || frame.camera.allow_widescreen);
-    if (!state.Prepare(frame, plan.render_extent)) return false;
+    if (!state.Prepare(frame, plan.render_extent, retained_bridge)) return false;
     auto& device = state.device;
     if (state.window == nullptr) {
         if (!state.offscreen.resize(device, {width, height}, true)) return false;
@@ -273,6 +295,14 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
         return acquired;
     }
     return state.Render(cmd, target, {width, height}, plan, frame.clear_color);
+}
+
+void Renderer::DrainRetiredMeshes(sim::HostBridge& bridge) noexcept {
+    if (m_impl) {
+        m_impl->DrainRetiredMeshes(bridge);
+    } else {
+        bridge.retired_mesh_ids.clear();
+    }
 }
 
 } // namespace client

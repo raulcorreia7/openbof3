@@ -1830,4 +1830,134 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
     CHECK(host.ActiveSceneKind() == SceneKind::Battle);
 }
 
+TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on warp/unload, and fall back cleanly") {
+    struct RetainedMockHost {
+        openbof::GameInput input{};
+        u64 next_handle = 1u;
+        u64 create_calls = 0u;
+        u64 destroy_calls = 0u;
+        u64 retained_draw_calls = 0u;
+        usize last_retained_draw_count = 0u;
+        u64 fallback_draw_calls = 0u;
+        usize last_fallback_mesh_count = 0u;
+        bool fail_create = false;
+        std::vector<u64> live_handles{};
+    } mock{};
+    mock.input.width = 640u;
+    mock.input.height = 480u;
+
+    openbof::RenderServiceTable render{};
+    render.abi_version = openbof::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
+    render.draw_sprites = [](void*, const openbof::SpriteDraw*, usize) -> bool { return true; };
+
+    GameContent content{};
+    auto make_area = [](StrView slug, u16 slot) {
+        FieldMap area{};
+        area.area_id = slug;
+        area.width = 2u;
+        area.height = 2u;
+        area.atlas_width = 32u;
+        area.atlas_height = 32u;
+        area.atlas.assign(32u * 32u * 4u, byte{255});
+        area.grid = {slot, slot, slot, 0u};
+        area.corner_heights.resize(4u, {0.0f, 0.0f, 0.0f, 0.0f});
+        area.placements.clear();
+        return area;
+    };
+    const FieldMap area_a = make_area("area001", 1u);
+    const FieldMap area_b = make_area("area002", 2u);
+    content.areas = {area_a, area_b};
+
+    openbof::VFSServiceTable vfs{};
+    vfs.abi_version = openbof::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    struct HostCtx {
+        RetainedMockHost* mock = nullptr;
+        const GameContent* content = nullptr;
+    } hctx{&mock, &content};
+    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+        auto& m = *static_cast<HostCtx*>(h)->mock;
+        ++m.fallback_draw_calls;
+        m.last_fallback_mesh_count = count;
+        return true;
+    };
+    render.create_mesh = [](void* h, const openbof::MeshDraw*) -> u64 {
+        auto& m = *static_cast<HostCtx*>(h)->mock;
+        ++m.create_calls;
+        if (m.fail_create) return 0u;
+        const u64 id = m.next_handle++;
+        m.live_handles.push_back(id);
+        return id;
+    };
+    render.destroy_mesh = [](void* h, u64 handle) {
+        auto& m = *static_cast<HostCtx*>(h)->mock;
+        ++m.destroy_calls;
+        std::erase(m.live_handles, handle);
+    };
+    render.draw_retained_meshes = [](void* h, const openbof::RetainedMeshDraw*, usize count) -> bool {
+        auto& m = *static_cast<HostCtx*>(h)->mock;
+        if (count > 0u) ++m.retained_draw_calls;
+        m.last_retained_draw_count = count;
+        return true;
+    };
+    vfs.get_content = [](void* h, u64* out_schema, const void** out_data) -> bool {
+        *out_schema = GameContent::kSchema;
+        *out_data = static_cast<HostCtx*>(h)->content;
+        return true;
+    };
+
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
+                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapRender |
+                           openbof::kServiceCapVFS;
+    svc.host = &hctx;
+    svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<HostCtx*>(h)->mock->input;
+        return true;
+    };
+    svc.draw_2d = [](void*, const openbof::DrawList2D*) -> bool { return true; };
+    svc.submit_hud = [](void*, const openbof::FrameHUD*) -> bool { return true; };
+    svc.render = &render;
+    svc.vfs = &vfs;
+
+    ShellHost host;
+    REQUIRE(host.Load(&svc, false));
+    host.EnterField(0u, "area001");
+    for (int i = 0; i < 6; ++i) {
+        host.RenderExtract(&svc, 1.0);
+    }
+    CHECK(mock.create_calls == 1u);
+    CHECK(mock.live_handles.size() == 1u);
+    CHECK(mock.retained_draw_calls == 6u);
+    CHECK(mock.last_fallback_mesh_count == 0u);
+
+    // Warping to another area destroys the old handle and creates a new one.
+    host.EnterField(1u, "area002");
+    host.RenderExtract(&svc, 1.0);
+    CHECK(mock.create_calls == 2u);
+    CHECK(mock.destroy_calls == 1u);
+    CHECK(mock.live_handles.size() == 1u);
+
+    // Unload releases all retained handles.
+    host.Unload(&svc, false);
+    CHECK(mock.destroy_calls == 2u);
+    CHECK(mock.live_handles.empty());
+
+    // Failure in create_mesh falls back cleanly to draw_meshes.
+    mock.fail_create = true;
+    REQUIRE(host.Load(&svc, false));
+    host.EnterField(0u, "area001");
+    host.RenderExtract(&svc, 1.0);
+    CHECK(mock.live_handles.empty());
+    CHECK(mock.last_fallback_mesh_count == 1u);
+    host.Unload(&svc, false);
+}
+
 } // namespace
