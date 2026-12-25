@@ -45,6 +45,7 @@ public:
     [[nodiscard]] u64 AudibleFrames() const { return m_audio ? m_audio->AudibleFrames() : 0u; }
     [[nodiscard]] u64 XrunCount() const { return m_audio ? m_audio->XrunCount() : 0u; }
     [[nodiscard]] u64 MovieFrames() const { return m_movie_frames; }
+    [[nodiscard]] core::usize LastTriggerCount() const noexcept { return m_last_trigger_count; }
     [[nodiscard]] u32 ActiveSelection() const;
     [[nodiscard]] bool PlayingMovie() const;
     [[nodiscard]] bool ShouldSkip(const sim::InputSnapshot& input) const;
@@ -65,6 +66,7 @@ private:
     core::memory::HeapBox<Impl> m_impl;
     core::memory::HeapBox<Movie> m_movie;
     u64 m_movie_frames = 0;
+    core::usize m_last_trigger_count = 0u;
     u32 m_opening_skip_mask = 0;
     std::vector<core::AudioClip> m_clips;
     std::map<u64, core::AudioClip> m_bank_clips;
