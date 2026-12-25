@@ -3,21 +3,26 @@
 // Persistent sandboxed Luau 0.750 scripting host, zero-alloc ECS/reflection bridge,
 // Factorio two-stage mod loader (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
 
+#include <engine/base/arena.hpp>
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/world.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <array>
+#include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <utility>
 #include <variant>
 #include <vector>
 
 namespace io {
+class Mount;
 class Vfs;
-}
+} // namespace io
 
 namespace sim {
 
@@ -78,11 +83,151 @@ private:
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> m_categories;
 };
 
-// Shared C++/Luau rule context for RulePipeline<LuauRuleContext>.
+// Zero-alloc inline/FrameArena-backed tag for LuauRuleContext.
+class RuleTag {
+public:
+    static constexpr usize kInlineCapacity = 64u;
+
+    RuleTag() noexcept = default;
+    RuleTag(const char* text) noexcept { assign(text ? StrView{text} : StrView{}); }
+    RuleTag(StrView text) noexcept { assign(text); }
+    RuleTag(const Str& text) noexcept { assign(StrView{text}); }
+
+    void BindArena(core::VirtualArena* arena) noexcept { m_arena = arena; }
+
+    void assign(StrView text) noexcept {
+        m_ext = nullptr;
+        m_len = 0;
+        if (text.empty()) return;
+        if (text.size() <= kInlineCapacity) {
+            std::memcpy(m_inline.data(), text.data(), text.size());
+            m_len = text.size();
+            return;
+        }
+        if (m_arena != nullptr) {
+            if (auto* dst = m_arena->AllocNoZero<char>(text.size())) {
+                std::memcpy(dst, text.data(), text.size());
+                m_ext = dst;
+                m_len = text.size();
+                return;
+            }
+        }
+        std::memcpy(m_inline.data(), text.data(), kInlineCapacity);
+        m_len = kInlineCapacity;
+    }
+
+    [[nodiscard]] const char* data() const noexcept { return m_ext != nullptr ? m_ext : m_inline.data(); }
+    [[nodiscard]] usize size() const noexcept { return m_len; }
+    [[nodiscard]] bool empty() const noexcept { return m_len == 0u; }
+    [[nodiscard]] StrView View() const noexcept { return StrView{data(), m_len}; }
+    operator StrView() const noexcept { return View(); }
+
+private:
+    std::array<char, kInlineCapacity> m_inline{};
+    const char* m_ext = nullptr;
+    usize m_len = 0;
+    core::VirtualArena* m_arena = nullptr;
+};
+
+// Zero-alloc inline/FrameArena-backed key/value parameter list for LuauRuleContext.
+class RuleParamList {
+public:
+    static constexpr usize kInlineEntries = 16u;
+    static constexpr usize kInlineKeyBytes = 384u;
+
+    struct Entry {
+        StrView first;
+        f64 second = 0.0;
+    };
+
+    RuleParamList() noexcept = default;
+    RuleParamList(std::initializer_list<std::pair<StrView, f64>> init) noexcept {
+        for (const auto& [k, v] : init) {
+            insert_or_assign(k, v);
+        }
+    }
+
+    RuleParamList(const RuleParamList&) = delete;
+    RuleParamList& operator=(const RuleParamList&) = delete;
+    RuleParamList(RuleParamList&&) = delete;
+    RuleParamList& operator=(RuleParamList&&) = delete;
+
+    void BindArena(core::VirtualArena* arena) noexcept { m_arena = arena; }
+    void reserve(usize /*capacity*/) noexcept {}
+    void clear() noexcept {
+        m_count = 0;
+        m_key_used = 0;
+    }
+
+    void insert_or_assign(StrView key, f64 value) noexcept {
+        for (usize i = 0; i < m_count; ++i) {
+            if (Data()[i].first == key) {
+                Data()[i].second = value;
+                return;
+            }
+        }
+        const StrView stored_key = StoreKey(key);
+        if (m_count < m_capacity) {
+            Data()[m_count++] = Entry{stored_key, value};
+            return;
+        }
+        if (m_arena == nullptr) return;
+        const usize next_cap = m_capacity * 2u;
+        auto* next = m_arena->AllocNoZero<Entry>(next_cap);
+        if (next == nullptr) return;
+        std::memcpy(next, Data(), m_count * sizeof(Entry));
+        m_spill = next;
+        m_capacity = next_cap;
+        m_spill[m_count++] = Entry{stored_key, value};
+    }
+
+    [[nodiscard]] const Entry* Find(StrView key) const noexcept {
+        for (usize i = 0; i < m_count; ++i) {
+            if (Data()[i].first == key) return &Data()[i];
+        }
+        return nullptr;
+    }
+
+    [[nodiscard]] usize size() const noexcept { return m_count; }
+    [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
+    [[nodiscard]] const Entry* begin() const noexcept { return Data(); }
+    [[nodiscard]] const Entry* end() const noexcept { return Data() + m_count; }
+
+private:
+    [[nodiscard]] Entry* Data() noexcept { return m_spill != nullptr ? m_spill : m_inline.data(); }
+    [[nodiscard]] const Entry* Data() const noexcept { return m_spill != nullptr ? m_spill : m_inline.data(); }
+
+    [[nodiscard]] StrView StoreKey(StrView key) noexcept {
+        if (key.empty()) return {};
+        if (m_key_used + key.size() <= kInlineKeyBytes) {
+            char* dst = m_key_buf.data() + m_key_used;
+            std::memcpy(dst, key.data(), key.size());
+            m_key_used += key.size();
+            return StrView{dst, key.size()};
+        }
+        if (m_arena != nullptr) {
+            if (auto* dst = m_arena->AllocNoZero<char>(key.size())) {
+                std::memcpy(dst, key.data(), key.size());
+                return StrView{dst, key.size()};
+            }
+        }
+        return key;
+    }
+
+    std::array<Entry, kInlineEntries> m_inline{};
+    std::array<char, kInlineKeyBytes> m_key_buf{};
+    Entry* m_spill = nullptr;
+    core::VirtualArena* m_arena = nullptr;
+    usize m_count = 0;
+    usize m_capacity = kInlineEntries;
+    usize m_key_used = 0;
+};
+
+// Shared C++/Luau rule context for RulePipeline<LuauRuleContext> (zero heap allocations).
 struct LuauRuleContext {
     f64 value = 0.0;
-    Str tag;
-    ankerl::unordered_dense::map<Str, f64> params;
+    RuleTag tag{};
+    RuleParamList params{};
 };
 
 // Generic named event for EventQueue <-> Luau bridge.
@@ -117,6 +262,9 @@ public:
 
     // Exposes a sandboxed host function inside every mod environment under table_name.fn_name.
     void RegisterHostFunction(StrView table_name, StrView fn_name, LuauHostFn fn);
+
+    // Associates a read-only VFS mount with a mod_id for cycle-checked intra-pack require().
+    void SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount);
 
     // Observes events emitted or triggered by scripts via events.emit / events.trigger.
     void SetScriptEventHook(ScriptEventHook hook);

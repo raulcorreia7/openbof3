@@ -1,3 +1,4 @@
+#include <engine/base/io/vfs.hpp>
 #include <engine/base/log.hpp>
 
 #include "luau_callbacks_internal.hpp"
@@ -54,14 +55,86 @@ void LuauInterruptCb(lua_State* l, int gc) {
     }
 }
 
+bool IsUnsafeRequirePath(StrView path) noexcept {
+    return path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':') ||
+           path.contains('\0');
+}
+
+Str NormalizeRequireKey(StrView raw) {
+    Str out;
+    out.reserve(raw.size());
+    for (char ch : raw) {
+        if (ch == '.' || ch == '\\') {
+            out.push_back('/');
+        } else {
+            out.push_back(ch);
+        }
+    }
+    constexpr StrView kLuauSuffix = "/luau";
+    if (out.ends_with(kLuauSuffix)) {
+        out.resize(out.size() - kLuauSuffix.size());
+    }
+    return out;
+}
+
+Opt<Str> ReadRequireSource(const io::Mount& mount, StrView normalized, usize max_bytes) {
+    const Str direct = Str(normalized) + ".luau";
+    if (auto src = io::ReadText(mount, direct, max_bytes)) return std::move(*src);
+    const Str scripts_path = "scripts/" + direct;
+    if (auto src = io::ReadText(mount, scripts_path, max_bytes)) return std::move(*src);
+    return std::nullopt;
+}
+
 int LuauSafeRequire(lua_State* l) {
+    auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(l, lua_upvalueindex(1)));
     usize len = 0;
     const char* raw = luaL_checklstring(l, 1, &len);
     const StrView path{raw, len};
-    if (path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':')) {
+    if (IsUnsafeRequirePath(path)) {
         luaL_error(l, "sandbox: blocked unsafe require path");
     }
-    luaL_error(l, "sandbox: module not found");
+    if (host == nullptr || host->current_mod_id.empty()) {
+        luaL_error(l, "sandbox: module not found");
+    }
+    const auto mount_it = host->mod_mounts.find(host->current_mod_id);
+    if (mount_it == host->mod_mounts.end() || !mount_it->second) {
+        luaL_error(l, "sandbox: module not found");
+    }
+    const Str key = NormalizeRequireKey(path);
+    auto& rt = host->EnsureModRuntime(host->current_mod_id);
+    if (const auto cached = rt.require_cache.find(key); cached != rt.require_cache.end()) {
+        lua_getref(l, cached->second);
+        return 1;
+    }
+    if (std::ranges::find(rt.require_stack, key) != rt.require_stack.end()) {
+        luaL_error(l, "sandbox: require cycle detected");
+    }
+    auto source = ReadRequireSource(*mount_it->second, key, host->quotas.max_script_bytes);
+    if (!source) {
+        luaL_error(l, "sandbox: module not found");
+    }
+    const Str chunk_name = Str(host->current_mod_id) + "/" + key + ".luau";
+    auto loaded = host->CompileAndLoadChunk(chunk_name, *source);
+    if (!loaded) {
+        const Str err = loaded.error().message;
+        luaL_error(l, "%s", err.c_str());
+    }
+    const int env_ref = host->GetOrCreateModEnv(host->current_mod_id);
+    lua_getref(l, env_ref);
+    lua_setfenv(l, -2);
+    rt.require_stack.push_back(key);
+    const int rc = host->Invoke(host->current_mod_id, 0, 1);
+    rt.require_stack.pop_back();
+    if (rc != 0) {
+        lua_error(l);
+    }
+    if (lua_isnil(l, -1)) {
+        lua_pop(l, 1);
+        lua_pushboolean(l, 1);
+    }
+    const int ref = lua_ref(l, -1);
+    rt.require_cache.insert_or_assign(key, ref);
+    return 1;
 }
 
 Expected<void, LuauError> CheckScriptSize(StrView label, StrView source, usize max_bytes) {
@@ -165,8 +238,9 @@ LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
         lua_setglobal(l, blocked);
     }
 
-    // Install capability-gated safe require that rejects path traversal.
-    lua_pushcfunction(l, &LuauSafeRequire, "require");
+    // Install capability-gated safe require that resolves intra-pack VFS modules and rejects traversal/cycles.
+    lua_pushlightuserdata(l, this);
+    lua_pushcclosure(l, &LuauSafeRequire, "require", 1);
     lua_setglobal(l, "require");
 
     RegisterLuauEcsBridge(l, this);
@@ -369,6 +443,9 @@ void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
     for (const auto& rule : rt.registered_rules) lua_unref(l, rule.fn_ref);
     for (const auto& event : rt.registered_events) lua_unref(l, event.second);
     for (const auto& option : rt.option_callbacks) lua_unref(l, option.second);
+    for (const auto& mod_ref : rt.require_cache) lua_unref(l, mod_ref.second);
+    rt.require_cache.clear();
+    rt.require_stack.clear();
     rt.env_ref = lua_unref(l, rt.env_ref);
 }
 
@@ -441,6 +518,15 @@ void LuauHost::RegisterHostFunction(StrView table_name, StrView fn_name, LuauHos
         m_impl->host_functions[tkey][fkey] = std::move(fn);
     }
     m_impl->InstallHostFunction(table_name, fn_name);
+}
+
+void LuauHost::SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount) {
+    if (mod_id.empty()) return;
+    if (!mount) {
+        m_impl->mod_mounts.erase(Str(mod_id));
+        return;
+    }
+    m_impl->mod_mounts.insert_or_assign(Str(mod_id), std::move(mount));
 }
 
 Opt<LuauError> LuauHost::TakeRuleError() {

@@ -134,6 +134,9 @@ public:
         return Unregister(hook_name, identity.mod_id, identity.id);
     }
     usize UnregisterMod(StrView mod_id);
+    [[nodiscard]] u64 CurrentToken() const noexcept { return m_next_token; }
+    usize UnregisterModBefore(StrView mod_id, u64 max_token);
+    usize UnregisterModAfter(StrView mod_id, u64 min_token);
     bool SetEnabled(StrView hook_name, StrView handler_id, bool enabled);
     bool SetEnabled(StrView hook_name, StrView mod_id, StrView handler_id, bool enabled);
     bool SetEnabled(StrView hook_name, const HookDescriptor& identity, bool enabled) {

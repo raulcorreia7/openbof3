@@ -143,10 +143,12 @@ void LuauHost::Reset() {
     const LuauQuotas quotas = m_impl->quotas;
     auto saved_host_fns = std::move(m_impl->host_functions);
     auto saved_event_hook = std::move(m_impl->script_event_hook);
+    auto saved_mod_mounts = std::move(m_impl->mod_mounts);
     m_impl.reset();
     m_impl = std::make_unique<Impl>(*world, quotas);
     m_impl->host_functions = std::move(saved_host_fns);
     m_impl->script_event_hook = std::move(saved_event_hook);
+    m_impl->mod_mounts = std::move(saved_mod_mounts);
 }
 
 Expected<void, LuauError> LuauHost::EvalModChunk(StrView mod_id, StrView chunk_name, StrView source) {

@@ -108,7 +108,7 @@ Expected<void, Str> HookRegistry::BridgeLuauRulePipeline(StrView hook_name, sim:
                                }
                                const bool completed = rules.GetOrCreate<sim::LuauRuleContext>(pipe_id).Execute(lctx);
                                payload.value = lctx.value;
-                               payload.tag = std::move(lctx.tag);
+                               payload.tag = Str(lctx.tag.View());
                                for (const auto& [k, v] : lctx.params) {
                                    payload.fields.insert_or_assign(k, PrototypeValue{v});
                                }
@@ -139,6 +139,44 @@ usize HookRegistry::UnregisterMod(StrView mod_id) {
     usize removed = 0;
     for (auto& [_, ch] : m_channels) {
         removed += ch->RemoveMod(mod_id);
+    }
+    return removed;
+}
+
+usize HookRegistry::UnregisterModBefore(StrView mod_id, u64 max_token) {
+    if (m_dispatch_depth != 0) return 0;
+    usize removed = 0;
+    for (auto& [_, ch] : m_channels) {
+        usize ch_removed = 0;
+        for (auto& entry : ch->entries) {
+            if (entry != nullptr && entry->alive && entry->desc.mod_id == mod_id && entry->token <= max_token) {
+                entry->alive = false;
+                ++ch_removed;
+            }
+        }
+        if (ch_removed != 0) {
+            ch->Compact();
+            removed += ch_removed;
+        }
+    }
+    return removed;
+}
+
+usize HookRegistry::UnregisterModAfter(StrView mod_id, u64 min_token) {
+    if (m_dispatch_depth != 0) return 0;
+    usize removed = 0;
+    for (auto& [_, ch] : m_channels) {
+        usize ch_removed = 0;
+        for (auto& entry : ch->entries) {
+            if (entry != nullptr && entry->alive && entry->desc.mod_id == mod_id && entry->token > min_token) {
+                entry->alive = false;
+                ++ch_removed;
+            }
+        }
+        if (ch_removed != 0) {
+            ch->Compact();
+            removed += ch_removed;
+        }
     }
     return removed;
 }

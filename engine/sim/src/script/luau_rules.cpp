@@ -156,8 +156,7 @@ int RulesRemove(lua_State* state) {
     return 1;
 }
 
-bool ReadRuleParams(lua_State* state, int index, std::vector<std::pair<Str, f64>>& out) {
-    out.clear();
+bool ReadRuleParams(lua_State* state, int index, LuauRuleContext& ctx) {
     lua_pushnil(state);
     while (lua_next(state, index) != 0) {
         if (lua_type(state, -2) != LUA_TSTRING || lua_type(state, -1) != LUA_TNUMBER) {
@@ -171,7 +170,7 @@ bool ReadRuleParams(lua_State* state, int index, std::vector<std::pair<Str, f64>
             lua_pop(state, 2);
             return false;
         }
-        out.emplace_back(Str{kraw, klen}, num);
+        ctx.params.insert_or_assign(StrView{kraw, klen}, num);
         lua_pop(state, 1);
     }
     return true;
@@ -191,30 +190,28 @@ int RulesExecute(lua_State* state) {
         const char* traw = lua_tolstring(state, kTagArgIdx, &tlen);
         tag = StrView{traw, tlen};
     }
-    host.pending_rule_params.clear();
-    if (!lua_isnoneornil(state, kParamsArgIdx)) {
-        luaL_checktype(state, kParamsArgIdx, LUA_TTABLE);
-        if (!ReadRuleParams(state, kParamsArgIdx, host.pending_rule_params)) {
-            host.pending_rule_params.clear();
-            luaL_error(state, "rules.execute params must map non-empty strings to finite numbers");
-        }
-    }
     const StrID pipe_id{pipeline};
     auto& registry = host.world.Rules();
     if (!registry.Accepts<LuauRuleContext>(pipe_id)) {
-        host.pending_rule_params.clear();
         luaL_error(state, "rules.execute pipeline context type mismatch");
     }
     auto& pipe = registry.GetOrCreate<LuauRuleContext>(pipe_id);
     if (pipe.Dispatching()) {
-        host.pending_rule_params.clear();
         luaL_error(state, "rules.execute cannot re-enter a dispatching pipeline");
     }
-    LuauRuleContext ctx{initial_value, Str(tag), {}};
-    for (auto& [k, v] : host.pending_rule_params) {
-        ctx.params.insert_or_assign(std::move(k), v);
+    auto& frame = host.world.FrameArena().Current();
+    core::ArenaScope scope{frame};
+    LuauRuleContext ctx{};
+    ctx.value = initial_value;
+    ctx.tag.BindArena(&frame);
+    ctx.params.BindArena(&frame);
+    ctx.tag.assign(tag);
+    if (!lua_isnoneornil(state, kParamsArgIdx)) {
+        luaL_checktype(state, kParamsArgIdx, LUA_TTABLE);
+        if (!ReadRuleParams(state, kParamsArgIdx, ctx)) {
+            luaL_error(state, "rules.execute params must map non-empty strings to finite numbers");
+        }
     }
-    host.pending_rule_params.clear();
     const bool completed = pipe.Execute(ctx);
     lua_pushnumber(state, ctx.value);
     lua_pushboolean(state, completed ? 0 : 1);
