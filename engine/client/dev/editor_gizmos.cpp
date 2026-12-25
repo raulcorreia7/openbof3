@@ -32,6 +32,17 @@ constexpr Vec4 kGridAxisZColor{0.34f, 0.62f, 0.96f, 0.78f};
 constexpr Vec4 kAxisYColor{0.34f, 0.90f, 0.46f, 0.92f};
 constexpr Vec4 kBoundsColor{0.98f, 0.80f, 0.26f, 0.90f};
 constexpr Vec4 kReticleColor{0.32f, 0.92f, 0.96f, 0.90f};
+constexpr Vec4 kWalkableColor{0.24f, 0.88f, 0.48f, 0.78f};
+constexpr Vec4 kSlopeCellColor{0.96f, 0.72f, 0.22f, 0.82f};
+constexpr Vec4 kBlockedCellColor{0.94f, 0.30f, 0.30f, 0.82f};
+constexpr Vec4 kTriggerVolumeColor{0.88f, 0.34f, 0.96f, 0.88f};
+constexpr usize kMaxWalkmeshWireTris = 192u;
+constexpr usize kMaxTriggerBoxes = 8u;
+constexpr usize kTriVerts = 3u;
+constexpr f32 kWalkableNormalY = 0.7f;
+constexpr f32 kSlopeNormalY = 0.3f;
+constexpr f32 kTriggerHalfExtent = 0.85f;
+constexpr f32 kTriggerHeight = 1.6f;
 
 struct GizmoCameraBasis {
     Vec3 target{0.0f};
@@ -245,15 +256,114 @@ void EmitCameraReticle(sim::RenderFrameOutput& frame, const GizmoCameraBasis& ca
     EmitLine3D(frame, cam, {t.x, t.y, t.z + kReticleRadius}, {t.x - kReticleRadius, t.y, t.z}, kReticleColor);
 }
 
+void EmitWalkmeshWireframe(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam) {
+    usize emitted = 0u;
+    for (const auto& mesh : frame.world_meshes) {
+        if (emitted >= kMaxWalkmeshWireTris) break;
+        const auto emit_tri_edges = [&](const sim::SceneVertex& a, const sim::SceneVertex& b,
+                                        const sim::SceneVertex& c) {
+            const f32 ny = std::abs(a.normal.y + b.normal.y + c.normal.y) / 3.0f;
+            Vec4 col = kBlockedCellColor;
+            if (ny >= kWalkableNormalY) {
+                col = kWalkableColor;
+            } else if (ny >= kSlopeNormalY) {
+                col = kSlopeCellColor;
+            }
+            EmitLine3D(frame, cam, a.position, b.position, col);
+            EmitLine3D(frame, cam, b.position, c.position, col);
+            EmitLine3D(frame, cam, c.position, a.position, col);
+            ++emitted;
+        };
+        if (!mesh.indices.empty()) {
+            for (usize i = 0u; i + 2u < mesh.indices.size() && emitted < kMaxWalkmeshWireTris; i += kTriVerts) {
+                const u32 i0 = mesh.indices[i];
+                const u32 i1 = mesh.indices[i + 1u];
+                const u32 i2 = mesh.indices[i + 2u];
+                if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
+                    emit_tri_edges(mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2]);
+                }
+            }
+        } else {
+            for (usize i = 0u; i + 2u < mesh.vertices.size() && emitted < kMaxWalkmeshWireTris; i += kTriVerts) {
+                emit_tri_edges(mesh.vertices[i], mesh.vertices[i + 1u], mesh.vertices[i + 2u]);
+            }
+        }
+    }
+    if (emitted == 0u) {
+        // Fallback cell-flag walkmesh tiles around camera target when no explicit mesh geometry is present.
+        const f32 bx = std::floor(cam.target.x);
+        const f32 bz = std::floor(cam.target.z);
+        const f32 y = cam.target.y + 0.02f;
+        for (i32 dz = -2; dz <= 2; ++dz) {
+            for (i32 dx = -2; dx <= 2; ++dx) {
+                const f32 x0 = bx + static_cast<f32>(dx);
+                const f32 z0 = bz + static_cast<f32>(dz);
+                const Vec4 col = (dx == -2 || dx == 2 || dz == -2 || dz == 2) ? kSlopeCellColor : kWalkableColor;
+                EmitLine3D(frame, cam, {x0, y, z0}, {x0 + 1.0f, y, z0}, col);
+                EmitLine3D(frame, cam, {x0 + 1.0f, y, z0}, {x0 + 1.0f, y, z0 + 1.0f}, col);
+                EmitLine3D(frame, cam, {x0 + 1.0f, y, z0 + 1.0f}, {x0, y, z0 + 1.0f}, col);
+                EmitLine3D(frame, cam, {x0, y, z0 + 1.0f}, {x0, y, z0}, col);
+            }
+        }
+    }
+}
+
+void EmitTriggerBox(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam, Vec3 center) {
+    const Vec3 lo{center.x - kTriggerHalfExtent, center.y, center.z - kTriggerHalfExtent};
+    const Vec3 hi{center.x + kTriggerHalfExtent, center.y + kTriggerHeight, center.z + kTriggerHalfExtent};
+    const std::array<Vec3, 8u> c{{
+        {lo.x, lo.y, lo.z},
+        {hi.x, lo.y, lo.z},
+        {hi.x, lo.y, hi.z},
+        {lo.x, lo.y, hi.z},
+        {lo.x, hi.y, lo.z},
+        {hi.x, hi.y, lo.z},
+        {hi.x, hi.y, hi.z},
+        {lo.x, hi.y, hi.z},
+    }};
+    constexpr std::array<std::pair<usize, usize>, 12u> kEdges{{
+        {0u, 1u},
+        {1u, 2u},
+        {2u, 3u},
+        {3u, 0u},
+        {4u, 5u},
+        {5u, 6u},
+        {6u, 7u},
+        {7u, 4u},
+        {0u, 4u},
+        {1u, 5u},
+        {2u, 6u},
+        {3u, 7u},
+    }};
+    for (const auto& [a, b] : kEdges) {
+        EmitLine3D(frame, cam, c[a], c[b], kTriggerVolumeColor);
+    }
+}
+
+void EmitTriggerVolumes(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam) {
+    const usize count = std::min(frame.world_sprites.size(), kMaxTriggerBoxes);
+    for (usize i = 0u; i < count; ++i) {
+        EmitTriggerBox(frame, cam, frame.world_sprites[i].position);
+    }
+    if (count == 0u) {
+        EmitTriggerBox(frame, cam, cam.target);
+    }
+}
+
 } // namespace
 
 void DrawEditorGizmos(sim::RenderFrameOutput& frame, const EditorGizmoFlags& flags, u32 selected_entity,
                       const sim::SimWorld* world, u32 width, u32 height) {
     if (!frame.camera.active) return;
-    if (!flags.show_grid && !flags.show_bounds && !flags.show_camera_reticle) return;
+    if (!flags.show_grid && !flags.show_bounds && !flags.show_camera_reticle && !flags.show_walkmesh &&
+        !flags.show_triggers) {
+        return;
+    }
 
     const GizmoCameraBasis cam = BuildGizmoBasis(frame.camera, width, height);
     if (flags.show_grid) EmitGrid(frame, cam);
+    if (flags.show_walkmesh) EmitWalkmeshWireframe(frame, cam);
+    if (flags.show_triggers) EmitTriggerVolumes(frame, cam);
     if (flags.show_bounds) {
         Vec3 anchor = frame.position;
         f32 half_extent = kBoxHalfExtent;

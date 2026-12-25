@@ -3,11 +3,11 @@
 #include <engine/core/platform/directory_mount.hpp>
 #include <engine/core/platform/zip_mount.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/modding/pack_planner.hpp>
 
 #include <charconv>
 #include <filesystem>
 #include <iostream>
-#include <toml++/toml.hpp>
 #include <utility>
 
 namespace headless {
@@ -22,7 +22,8 @@ bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out
 
 void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
-              << " --pack <dir> [--game <lib.so>] [--ticks N] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
+              << " --pack <dir> [--disc|--source <path>] [--game <lib.so>] [--ticks N] [--physics] "
+                 "[--verify-zero-alloc] [--verify-formats]\n";
 }
 
 bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
@@ -41,32 +42,39 @@ bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
     return false;
 }
 
+Str PackKindName(modding::PackKind kind) {
+    switch (kind) {
+    case modding::PackKind::Base:
+        return "base";
+    case modding::PackKind::Dlc:
+        return "dlc";
+    case modding::PackKind::Mod:
+        return "mod";
+    case modding::PackKind::TotalConversion:
+        return "total_conversion";
+    }
+    return "mod";
+}
+
 bool ParsePackManifest(const io::Mount& mount, StrView pack_dir, Str& pack_id, Str& pack_kind) {
-    try {
-        constexpr usize kMaxManifestBytes = 16u << 20;
-        const auto manifest = io::ReadText(mount, "pack.toml", kMaxManifestBytes);
-        if (!manifest && manifest.error() != io::VfsError::NotFound) {
-            std::cerr << "headless: failed to read pack.toml: " << io::VfsErrorName(manifest.error()) << '\n';
-            return false;
-        }
-        if (!manifest || manifest->empty()) {
-            std::cerr << "headless: missing or empty pack.toml in " << pack_dir << '\n';
-            return false;
-        }
-        toml::table root = toml::parse(*manifest);
-        const toml::table* sec = root["pack"].as_table();
-        if (!sec) sec = &root;
-        pack_id = Str((*sec)["id"].value_or(StrView{}));
-        pack_kind = Str((*sec)["type"].value_or((*sec)["kind"].value_or(StrView{})));
-        if (pack_id.empty() || pack_kind.empty()) {
-            std::cerr << "headless: pack.toml missing id or type/kind\n";
-            return false;
-        }
-        return true;
-    } catch (const toml::parse_error& err) {
-        std::cerr << "headless: failed to parse pack.toml: " << err.description() << '\n';
+    constexpr usize kMaxManifestBytes = 16u << 20;
+    const auto manifest = io::ReadText(mount, "pack.toml", kMaxManifestBytes);
+    if (!manifest && manifest.error() != io::VfsError::NotFound) {
+        std::cerr << "headless: failed to read pack.toml: " << io::VfsErrorName(manifest.error()) << '\n';
         return false;
     }
+    if (!manifest || manifest->empty()) {
+        std::cerr << "headless: missing or empty pack.toml in " << pack_dir << '\n';
+        return false;
+    }
+    const auto parsed = modding::PackPlanner::ParseManifestToml(*manifest);
+    if (!parsed) {
+        std::cerr << "headless: failed to parse pack.toml: " << parsed.error() << '\n';
+        return false;
+    }
+    pack_id = parsed->id;
+    pack_kind = PackKindName(parsed->kind);
+    return !pack_id.empty();
 }
 
 } // namespace
@@ -77,6 +85,8 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
         StrView value{};
         if (MatchValueArg(argc, argv, i, "--pack", value)) {
             opts.pack_dir = Str(value);
+        } else if (MatchValueArg(argc, argv, i, "--disc", value) || MatchValueArg(argc, argv, i, "--source", value)) {
+            opts.disc_source = Str(value);
         } else if (MatchValueArg(argc, argv, i, "--game", value)) {
             opts.game_lib = Str(value);
         } else if (MatchValueArg(argc, argv, i, "--ticks", value)) {
@@ -119,17 +129,13 @@ Opt<MountedPack> MountPackDirs(StrView pack_dir) {
 bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,
                     sim::ModScriptSet& mod_scripts) {
     mod_scripts.mod_id = pack_id;
-    for (const auto& [path, destination] : {std::pair{"data.luau", &mod_scripts.data_luau},
-                                            std::pair{"data-updates.luau", &mod_scripts.data_updates_luau},
-                                            std::pair{"data-final-fixes.luau", &mod_scripts.data_final_fixes_luau},
-                                            std::pair{"control.luau", &mod_scripts.control_luau}}) {
-        auto script = io::ReadText(mount, path, max_script_bytes);
-        if (!script) {
-            if (script.error() == io::VfsError::NotFound) continue;
-            std::cerr << "headless: failed to read " << path << ": " << io::VfsErrorName(script.error()) << '\n';
-            return false;
+    for (const auto& [stem, destination] :
+         {std::pair{"data", &mod_scripts.data_luau}, std::pair{"data-updates", &mod_scripts.data_updates_luau},
+          std::pair{"data-final-fixes", &mod_scripts.data_final_fixes_luau},
+          std::pair{"control", &mod_scripts.control_luau}}) {
+        if (auto script = modding::PackPlanner::FindPackScript(mount, stem, max_script_bytes)) {
+            *destination = std::move(*script);
         }
-        *destination = std::move(*script);
     }
     return true;
 }

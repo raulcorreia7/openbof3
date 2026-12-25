@@ -1,7 +1,7 @@
 #include <engine/client/nextgen_pipeline.hpp>
 #include <engine/core/profile.hpp>
 
-#include "renderer/impl.hpp"
+#include "renderer_impl.hpp"
 
 #include <array>
 #include <iostream>

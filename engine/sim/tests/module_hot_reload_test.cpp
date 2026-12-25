@@ -266,7 +266,11 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     // Same-path recovery: valid rev2 replaces the file and migrates state, retiring rev1's shadow.
     std::filesystem::copy_file(TEST_MODULE_V2_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
     REQUIRE(!ec);
+    const auto reload_start = std::chrono::steady_clock::now();
     REQUIRE(host.ReloadDynamic(live_path.string()));
+    const f64 reload_ms =
+        std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - reload_start).count();
+    CHECK_MESSAGE(reload_ms < 50.0, "F5 hot-reload exceeded 50 ms budget: " << reload_ms << " ms");
     CHECK(host.ActiveGameId() == "contract.module.rev2");
     CHECK(host.ReloadGeneration() == gen + 1u);
     CHECK_FALSE(GameHost::IsLibraryMapped(rev1_shadow));

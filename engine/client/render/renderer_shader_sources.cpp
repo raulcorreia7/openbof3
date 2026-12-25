@@ -1,4 +1,4 @@
-#include "shader_sources.hpp"
+#include "renderer_shader_sources.hpp"
 
 #include <engine/client/shader_library.hpp>
 

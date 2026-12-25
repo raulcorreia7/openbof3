@@ -347,7 +347,7 @@ static int TestSyntheticVabDecode(void) {
     vb[16] = 0x0F;
     vb[18] = 0xF7;
     vb[31] = 0x70;
-    /* Sample 2 block 1: filter 6 (acts as 0 per psx-formats), shift 0, nibble 7 -> 28672 with no pred. */
+    /* Sample 2 block 1: filter 6 (acts as 0 per ADPCM spec), shift 0, nibble 7 -> 28672 with no pred. */
     vb[32] = 0x60;
     vb[33] = 0x01;
     vb[34] = 0x07;

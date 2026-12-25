@@ -54,8 +54,10 @@ bool TryParseModeFlag(StrView arg, Options& opts) {
     } else if (arg == "--standalone") {
         opts.standalone = true;
     } else if (arg == "--fluid") {
+        constexpr u32 kBasePresentHz = 60u;
+        constexpr u32 kFluidPresentHz = 120u;
         opts.fluid = true;
-        if (opts.present_hz == 60u) opts.present_hz = 120u;
+        if (opts.present_hz == kBasePresentHz) opts.present_hz = kFluidPresentHz;
     } else if (arg == "--vanilla" || arg == "--deterministic") {
         opts.vanilla = true;
         opts.fluid = false;
@@ -114,9 +116,12 @@ u32 ParseFastForward(StrView speed) {
 }
 
 u32 ParsePresentHz(const char* value, bool& fluid) {
+    constexpr long kMinPresentHz = 30;
+    constexpr long kMaxPresentHz = 1000;
+    constexpr long kBasePresentHz = 60;
     const long hz = std::strtol(value, nullptr, 10);
-    if (hz < 30 || hz > 1000) throw std::invalid_argument("expected --present-hz in [30, 1000]");
-    fluid = hz > 60;
+    if (hz < kMinPresentHz || hz > kMaxPresentHz) throw std::invalid_argument("expected --present-hz in [30, 1000]");
+    fluid = hz > kBasePresentHz;
     return static_cast<u32>(hz);
 }
 
@@ -127,11 +132,12 @@ Str ValidateLogLevel(StrView lvl) {
 }
 
 UVec2 ParseSize(const char* value) {
+    constexpr u32 kRgbaBytesPerPixel = 4u;
     UVec2 size{};
     std::istringstream dims{value};
     char separator = 0;
     if (!(dims >> size.x >> separator >> size.y) || separator != 'x' || !dims.eof() || !size.x || !size.y ||
-        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / 4) {
+        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
         throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }
     return size;
@@ -167,6 +173,8 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
         opts.packs.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--cook-pack") {
         opts.cook_pack = RequireNonEmpty(value, arg);
+    } else if (arg == "--compare-golden") {
+        opts.compare_golden = RequireNonEmpty(value, arg);
     } else if (arg == "--ui-backend") {
         const Str val = RequireNonEmpty(value, arg);
         if (val != "overlay" && val != "rml") {

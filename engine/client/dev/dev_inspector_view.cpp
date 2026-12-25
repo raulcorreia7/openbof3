@@ -59,6 +59,18 @@ void DevInspector::AppendSummaryLines(const DevInspectorSnapshot& snapshot, std:
     lines.push_back(FormatMemorySummary(snapshot));
     lines.push_back(FormatEntitiesSummary(snapshot, kSummaryEntityLimit));
     lines.push_back(FormatReloadSummary(snapshot));
+    char aux_buf[kLineFormatBufferBytes]{};
+    std::snprintf(aux_buf, sizeof(aux_buf), "audio=%u/24 rev=%s fg_passes=%u vm_ops=%llu flags=%u",
+                  snapshot.audio_meter.active_voices, snapshot.audio_meter.reverb_enabled ? "ON" : "OFF",
+                  snapshot.frame_graph_pass_count, static_cast<unsigned long long>(snapshot.vm_opcode_count),
+                  snapshot.watched_flag_count);
+    lines.emplace_back(aux_buf);
+    if (snapshot.golden_diff_active) {
+        char diff_buf[kLineFormatBufferBytes]{};
+        std::snprintf(diff_buf, sizeof(diff_buf), "golden_diff PSNR=%.1fdB diff=%.2f%%", snapshot.golden_psnr_db,
+                      snapshot.golden_diff_pct);
+        lines.emplace_back(diff_buf);
+    }
 }
 
 void DevInspector::AppendFrameLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const {

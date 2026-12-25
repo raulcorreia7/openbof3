@@ -70,6 +70,8 @@ StrView EditorBottomTabName(EditorBottomTab tab) noexcept {
         return "project";
     case EditorBottomTab::Profiler:
         return "profiler";
+    case EditorBottomTab::VmFlags:
+        return "vm";
     }
     return "console";
 }
@@ -78,6 +80,7 @@ Opt<EditorBottomTab> ParseEditorBottomTab(StrView name) noexcept {
     if (Iequals(name, "console") || Iequals(name, "luau")) return EditorBottomTab::Console;
     if (Iequals(name, "project") || Iequals(name, "prototypes")) return EditorBottomTab::Project;
     if (Iequals(name, "profiler") || Iequals(name, "memory")) return EditorBottomTab::Profiler;
+    if (Iequals(name, "vm") || Iequals(name, "flags") || Iequals(name, "vmflags")) return EditorBottomTab::VmFlags;
     return std::nullopt;
 }
 
@@ -105,6 +108,69 @@ void EditorWorkspace::SetAllGizmos(bool enabled) noexcept {
     m_gizmos.show_grid = enabled;
     m_gizmos.show_bounds = enabled;
     m_gizmos.show_camera_reticle = enabled;
+    m_gizmos.show_walkmesh = enabled;
+    m_gizmos.show_triggers = enabled;
+}
+
+GoldenDiffStats EditorWorkspace::ComputeGoldenPixelDiff(ByteSpan actual_rgba, ByteSpan golden_rgba, u32 width,
+                                                        u32 height, std::vector<byte>* out_diff_rgba) {
+    constexpr usize kRgbaStride = 4u;
+    constexpr usize kRgbChannels = 3u;
+    constexpr usize kAlphaOffset = 3u;
+    constexpr u32 kHeatGain = 4u;
+    constexpr u32 kByteMax = 255u;
+    constexpr u8 kMatchGreen = 48u;
+    constexpr u8 kMatchBlue = 64u;
+    constexpr u8 kDiffAlpha = 220u;
+    constexpr f64 kMinMse = 1e-9;
+    constexpr f64 kPsnrScale = 10.0;
+    constexpr f64 kMaxChannelF = 255.0;
+    constexpr f64 kPerfectPsnrDb = 99.9;
+    constexpr f64 kPercentScale = 100.0;
+
+    GoldenDiffStats stats{};
+    const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
+    const usize byte_count = pixel_count * kRgbaStride;
+    if (pixel_count == 0u || actual_rgba.size() < byte_count || golden_rgba.size() < byte_count) {
+        return stats;
+    }
+    stats.active = true;
+    if (out_diff_rgba != nullptr) {
+        out_diff_rgba->resize(byte_count);
+    }
+    f64 sum_abs = 0.0;
+    f64 sum_sq = 0.0;
+    usize diff_pixels = 0u;
+    u32 max_diff = 0u;
+    for (usize i = 0u; i < pixel_count; ++i) {
+        const usize base = i * kRgbaStride;
+        u32 px_max = 0u;
+        for (usize c = 0u; c < kRgbChannels; ++c) {
+            const i32 a = static_cast<i32>(static_cast<u8>(actual_rgba[base + c]));
+            const i32 g = static_cast<i32>(static_cast<u8>(golden_rgba[base + c]));
+            const u32 d = static_cast<u32>(std::abs(a - g));
+            sum_abs += static_cast<f64>(d);
+            sum_sq += static_cast<f64>(d) * static_cast<f64>(d);
+            px_max = std::max(px_max, d);
+        }
+        if (px_max > 0u) ++diff_pixels;
+        max_diff = std::max(max_diff, px_max);
+        if (out_diff_rgba != nullptr) {
+            const u8 heat = static_cast<u8>(std::min<u32>(kByteMax, px_max * kHeatGain));
+            (*out_diff_rgba)[base] = static_cast<byte>(heat);
+            (*out_diff_rgba)[base + 1u] = static_cast<byte>(px_max == 0u ? kMatchGreen : 0u);
+            (*out_diff_rgba)[base + 2u] =
+                static_cast<byte>(px_max == 0u ? kMatchBlue : static_cast<u8>(kByteMax - heat));
+            (*out_diff_rgba)[base + kAlphaOffset] = static_cast<byte>(kDiffAlpha);
+        }
+    }
+    const f64 channels = static_cast<f64>(pixel_count) * static_cast<f64>(kRgbChannels);
+    stats.mae = sum_abs / channels;
+    const f64 mse = sum_sq / channels;
+    stats.psnr_db = mse > kMinMse ? (kPsnrScale * std::log10((kMaxChannelF * kMaxChannelF) / mse)) : kPerfectPsnrDb;
+    stats.diff_pct = (static_cast<f64>(diff_pixels) * kPercentScale) / static_cast<f64>(pixel_count);
+    stats.max_channel_diff = max_diff;
+    return stats;
 }
 
 void EditorWorkspace::SetFreeCamEnabled(bool enabled, const sim::RenderFrameOutput* seed_frame) noexcept {
@@ -264,6 +330,15 @@ bool EditorWorkspace::DispatchToggleAction(EditorActionId action, const sim::Ren
     case EditorActionId::ToggleCameraReticle:
         m_gizmos.show_camera_reticle = !m_gizmos.show_camera_reticle;
         return true;
+    case EditorActionId::ToggleWalkmesh:
+        m_gizmos.show_walkmesh = !m_gizmos.show_walkmesh;
+        return true;
+    case EditorActionId::ToggleTriggers:
+        m_gizmos.show_triggers = !m_gizmos.show_triggers;
+        return true;
+    case EditorActionId::ToggleGoldenDiff:
+        m_golden_diff_overlay = !m_golden_diff_overlay;
+        return true;
     case EditorActionId::ToggleFreeCam:
         SetFreeCamEnabled(!m_free_cam.enabled, &frame);
         return true;
@@ -275,6 +350,9 @@ bool EditorWorkspace::DispatchToggleAction(EditorActionId action, const sim::Ren
         return true;
     case EditorActionId::SelectTabProfiler:
         m_bottom_tab = EditorBottomTab::Profiler;
+        return true;
+    case EditorActionId::SelectTabVmFlags:
+        m_bottom_tab = EditorBottomTab::VmFlags;
         return true;
     default:
         return false;

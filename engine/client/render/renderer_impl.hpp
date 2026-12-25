@@ -3,7 +3,7 @@
 #include <engine/client/hd2d_post.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
-#include "internal.hpp"
+#include "renderer_internal.hpp"
 
 #include <array>
 #include <vector>

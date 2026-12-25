@@ -8,14 +8,6 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/client_loop.cpp
 	app/command.cpp
 	app/options.cpp
-	renderer.cpp
-	renderer/draw.cpp
-	renderer/glyph_atlas.cpp
-	renderer/scene.cpp
-	renderer/shaders.cpp
-	renderer/shader_sources.cpp
-	renderer/texture.cpp
-	renderer/world_scene.cpp
 	media.cpp
 	media/movie.cpp
 	media/playlist.cpp
@@ -23,7 +15,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	dev_overlay.cpp
 	dev_overlay_commands.cpp
 )
-target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE engine::platform engine::paths engine::client engine::warnings)
+target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE engine::platform engine::paths engine::client engine::modding engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
@@ -34,14 +26,6 @@ if(BUILD_TESTING)
 		dev_overlay_commands.cpp
 		app/options.cpp
 		app/command.cpp
-		renderer.cpp
-		renderer/draw.cpp
-		renderer/glyph_atlas.cpp
-		renderer/scene.cpp
-		renderer/shaders.cpp
-		renderer/shader_sources.cpp
-		renderer/texture.cpp
-		renderer/world_scene.cpp
 	)
 	target_compile_definitions(engine_hosts_client_tests PRIVATE
 		DEFAULT_GAME_PATH=""
@@ -52,7 +36,6 @@ if(BUILD_TESTING)
 	target_sources(engine_hosts_client_tests PRIVATE
 		tests/mod_overlay_test.cpp
 		tests/dev_overlay_test.cpp
-		tests/scene_quads_test.cpp
 	)
 	add_test(NAME engine_hosts_client_tests COMMAND engine_hosts_client_tests)
 	set_tests_properties(engine_hosts_client_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

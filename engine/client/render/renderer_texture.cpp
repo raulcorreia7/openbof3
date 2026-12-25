@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include "renderer_internal.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <limits>
@@ -20,10 +20,11 @@ bool Texture::resize(Device& device, UVec2 extent, bool target) {
 }
 
 bool Texture::Upload(Device& device, const sim::RenderImage& image) {
+    constexpr u32 kRgbaBytesPerPixel = 4u;
     const auto data = image.view.empty() ? ByteSpan{image.rgba} : image.view;
     if (image.width == 0 || image.height == 0 ||
-        static_cast<u64>(image.width) * image.height > std::numeric_limits<u32>::max() / 4 ||
-        image.width * image.height * 4 != data.size())
+        static_cast<u64>(image.width) * image.height > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel ||
+        image.width * image.height * kRgbaBytesPerPixel != data.size())
         return false;
     if (!resize(device, {image.width, image.height}, false)) return false;
     // Fast path: immutable host-owned asset with stable address.

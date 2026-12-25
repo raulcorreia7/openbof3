@@ -1,9 +1,8 @@
 #pragma once
 
+#include <engine/client/presentation.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-
-#include "../presentation.hpp"
 
 #include <vector>
 
@@ -25,7 +24,7 @@ struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, shader_dir, cook_pack,
-                                                  ui_backend = "overlay";
+                                                  compare_golden, ui_backend = "overlay";
     std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> asset_dirs;

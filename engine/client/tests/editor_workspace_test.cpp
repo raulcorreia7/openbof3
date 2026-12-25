@@ -250,4 +250,85 @@ TEST_CASE("editor_workspace: gizmo lines clip to viewport and empty SimWorld sel
     ws.Reclaim(frame);
 }
 
+TEST_CASE("editor_workspace: walkmesh/trigger wireframes, 24-voice meter, FrameGraph, VM/Flags, and A/B golden diff") {
+    EditorWorkspace ws;
+    ws.SetOpen(true);
+    ws.SetGoldenDiffOverlay(true);
+
+    RenderFrameOutput frame{};
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 10.0f;
+    frame.camera.focal_length = 1.6f;
+
+    SceneMesh mesh{};
+    mesh.vertices = {
+        {{-2.0f, 0.0f, -2.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{2.0f, 0.0f, -2.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{0.0f, 0.0f, 2.0f}, {0.5f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+    };
+    frame.world_meshes.push_back(mesh);
+
+    const std::array<FrameGraphPassTiming, 2u> passes{{
+        {"WorldMeshes", 3.2, 12u},
+        {"HdPostFX", 1.8, 3u},
+    }};
+    const std::array<VmOpcodeWatch, 1u> ops{{{"VM_TICK_FRAME", 0x0010u, 42u}}};
+    const std::array<FlagWatchEntry, 1u> flags{{{"story.intro_done", 1, true}}};
+
+    EditorSnapshot snap{};
+    snap.audio_meter.active_voices = 6u;
+    snap.audio_meter.reverb_enabled = true;
+    snap.audio_meter.voice_levels[0] = 0.75f;
+    snap.frame_graph_passes = passes;
+    snap.vm_opcodes = ops;
+    snap.flag_watches = flags;
+    snap.golden_diff = {true, "golden.png", 1.25, 38.4, 2.5, 14u, 0.5f};
+
+    ws.RecordFrame(16.6, 1u, frame);
+    ws.SetBottomTab(EditorBottomTab::Profiler);
+    ws.Draw(frame, snap, 1280u, 720u);
+    CHECK_FALSE(frame.triangles.empty());
+    bool saw_voice_meter = false;
+    bool saw_fg_pass = false;
+    bool saw_golden_badge = false;
+    for (const auto& lbl : frame.labels) {
+        if (lbl.text.contains("24-Voice Meter: 6/24")) saw_voice_meter = true;
+        if (lbl.text.contains("FrameGraph Passes")) saw_fg_pass = true;
+        if (lbl.text.contains("A/B Golden")) saw_golden_badge = true;
+    }
+    CHECK(saw_voice_meter);
+    CHECK(saw_fg_pass);
+    CHECK(saw_golden_badge);
+    ws.Reclaim(frame);
+
+    ws.SetBottomTab(EditorBottomTab::VmFlags);
+    ws.Draw(frame, snap, 1280u, 720u);
+    bool saw_vm_op = false;
+    bool saw_flag = false;
+    for (const auto& lbl : frame.labels) {
+        if (lbl.text.contains("VM_TICK_FRAME")) saw_vm_op = true;
+        if (lbl.text.contains("story.intro_done")) saw_flag = true;
+    }
+    CHECK(saw_vm_op);
+    CHECK(saw_flag);
+    ws.Reclaim(frame);
+
+    // Golden pixel-diff computation verification.
+    std::vector<byte> img_a(4u * 4u * 4u, byte{100});
+    std::vector<byte> img_b = img_a;
+    const GoldenDiffStats same = EditorWorkspace::ComputeGoldenPixelDiff(img_a, img_b, 4u, 4u);
+    CHECK(same.active);
+    CHECK(same.diff_pct == doctest::Approx(0.0));
+    CHECK(same.max_channel_diff == 0u);
+
+    img_b[0] = byte{120};
+    std::vector<byte> diff_rgba;
+    const GoldenDiffStats changed = EditorWorkspace::ComputeGoldenPixelDiff(img_a, img_b, 4u, 4u, &diff_rgba);
+    CHECK(changed.active);
+    CHECK(changed.max_channel_diff == 20u);
+    CHECK(changed.diff_pct > 0.0);
+    CHECK(diff_rgba.size() == img_a.size());
+}
+
 } // namespace

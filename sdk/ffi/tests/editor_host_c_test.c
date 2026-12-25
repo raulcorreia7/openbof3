@@ -264,6 +264,13 @@ static int TestDynamicModuleRenderInputAndReload(void) {
     /* Verify live camera/atmosphere patches apply and are not clobbered by EDIT ticks. */
     char dom_buf[512];
     size_t dom_written = 0U;
+    /* Verify GameModuleApi::query_domain_json and exec_dev_command cross-DSO routing. */
+    CHECK_CLEANUP(openbof_editor_get_state_json(host, "party", dom_buf, sizeof(dom_buf), &dom_written) ==
+                  OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(strstr(dom_buf, "ModuleHero") != NULL);
+    CHECK_CLEANUP(openbof_editor_exec_command(host, "ping", dom_buf, sizeof(dom_buf), &dom_written) ==
+                  OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(strcmp(dom_buf, "pong_from_module") == 0);
     CHECK_CLEANUP(
         openbof_editor_set_state_json(host, "camera", "{\"target\":[4,5,6],\"yaw_deg\":45.0,\"distance\":18.5}") ==
         OPENBOF_EDITOR_STATUS_OK);
@@ -411,11 +418,11 @@ static int TestFullRuntimeControlAbi(void) {
     uint64_t parent_id = 0U;
     uint64_t child_id = 0U;
     CHECK(openbof_editor_spawn_entity(host, "{bad", &parent_id) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
-    CHECK(openbof_editor_spawn_entity(host, "{\"name\":\"Ryu\",\"components\":{\"Transform\":{\"position\":[2,3,4]}}}",
+    CHECK(openbof_editor_spawn_entity(host, "{\"name\":\"Hero\",\"components\":{\"Transform\":{\"position\":[2,3,4]}}}",
                                       &parent_id) == OPENBOF_EDITOR_STATUS_OK);
     char ent_spec[128];
     /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling) */
-    (void)snprintf(ent_spec, sizeof(ent_spec), "{\"name\":\"Nina\",\"parent\":%llu}", (unsigned long long)parent_id);
+    (void)snprintf(ent_spec, sizeof(ent_spec), "{\"name\":\"Ally\",\"parent\":%llu}", (unsigned long long)parent_id);
     CHECK(openbof_editor_spawn_entity(host, ent_spec, &child_id) == OPENBOF_EDITOR_STATUS_OK);
     CHECK(child_id != parent_id);
     CHECK(openbof_editor_destroy_entity(host, child_id) == OPENBOF_EDITOR_STATUS_OK);

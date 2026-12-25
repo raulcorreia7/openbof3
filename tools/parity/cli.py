@@ -21,11 +21,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--openbof-bin", type=Path, default=Path("build/linux-sdl-gpu/bin/openbof")
     )
+    repo_parent = Path(__file__).resolve().parents[3]
+    default_classic = repo_parent / "classic/build/linux-x64/bin/bof3-classic"
     parser.add_argument(
         "--enhanced-bin",
         type=Path,
-        default=Path(__file__).resolve().parents[3]
-        / "enhanced/build/linux-x64/bof3-enhanced",
+        default=repo_parent / "enhanced/build/linux-x64/bin/bof3-enhanced",
+    )
+    parser.add_argument(
+        "--classic-bin",
+        type=Path,
+        default=default_classic if default_classic.exists() else None,
+        help="Optional read-only Classic reference binary.",
     )
     parser.add_argument("--openbof-script", type=Path)
     parser.add_argument("--openbof-adapter", type=Path)

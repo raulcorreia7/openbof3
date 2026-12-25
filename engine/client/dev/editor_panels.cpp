@@ -17,12 +17,12 @@ constexpr usize kBufBytes = 128u;
 constexpr f32 kBtnY = 0.007f;
 constexpr f32 kBtnH = 0.034f;
 constexpr f32 kBtnGap = 0.004f;
-constexpr f32 kBadgeW = 0.060f;
-constexpr f32 kTransportBtnW = 0.052f;
-constexpr f32 kScaleBtnW = 0.050f;
-constexpr f32 kGizmoBtnW = 0.056f;
-constexpr f32 kReloadBtnW = 0.058f;
-constexpr f32 kFpsReadoutX = 0.855f;
+constexpr f32 kBadgeW = 0.052f;
+constexpr f32 kTransportBtnW = 0.044f;
+constexpr f32 kScaleBtnW = 0.042f;
+constexpr f32 kGizmoBtnW = 0.044f;
+constexpr f32 kReloadBtnW = 0.052f;
+constexpr f32 kFpsReadoutX = 0.878f;
 constexpr f32 kSectionGapY = 0.008f;
 constexpr f32 kEnvRowH = 0.025f;
 constexpr f32 kEnvRowStep = 0.029f;
@@ -137,12 +137,16 @@ void DrawTopToolbar(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
     PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "Grid",
                      gz.show_grid ? kEditorBgButtonActive : kEditorBgButton, EditorActionId::ToggleGrid);
     x += kGizmoBtnW + kBtnGap;
-    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "Bounds",
-                     gz.show_bounds ? kEditorBgButtonActive : kEditorBgButton, EditorActionId::ToggleBounds);
+    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "Walk",
+                     gz.show_walkmesh ? kEditorBgButtonActive : kEditorBgButton, EditorActionId::ToggleWalkmesh);
     x += kGizmoBtnW + kBtnGap;
-    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "Cam",
-                     gz.show_camera_reticle ? kEditorBgButtonActive : kEditorBgButton,
-                     EditorActionId::ToggleCameraReticle);
+    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "Trig",
+                     gz.show_triggers ? kEditorBgButtonActive : kEditorBgButton, EditorActionId::ToggleTriggers);
+    x += kGizmoBtnW + kBtnGap;
+    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW, kBtnH, "A/B",
+                     (ctx.workspace.GoldenDiffOverlay() || ctx.snapshot.golden_diff.active) ? kEditorBgButtonActive
+                                                                                            : kEditorBgButton,
+                     EditorActionId::ToggleGoldenDiff);
     x += kGizmoBtnW + kBtnGap;
     PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW + kFreeCamBtnExtraW, kBtnH, "FreeCam",
                      ctx.workspace.FreeCam().enabled ? kEditorBgButtonActive : kEditorBgButton,
@@ -289,6 +293,23 @@ void DrawViewportFrame(sim::RenderFrameOutput& frame, const EditorPanelContext& 
                   ctx.workspace.FreeCam().enabled ? "FreeCam (RMB orbit, wheel zoom)" : "GameCam");
     PushLabel(frame, kViewportX + kTextPadX, kToolbarH + kHeaderTextYOff, kHeaderTextH, Str{hdr_buf},
               kEditorTextPrimary, kEditorLabelLayer);
+
+    if (ctx.workspace.GoldenDiffOverlay() || ctx.snapshot.golden_diff.active) {
+        const auto& gd = ctx.snapshot.golden_diff;
+        const f32 split_x = kViewportX + kViewportW * std::clamp(gd.split_x, 0.1f, 0.9f);
+        PushQuad(frame, split_x - kDockBorderT, kViewportBodyY, kDockBorderT * 2.0f, kViewportBodyH, kEditorTextWarn,
+                 kEditorAccentLayer);
+        constexpr f32 kDiffBadgeW = 0.36f;
+        constexpr f32 kDiffBadgeH = 0.032f;
+        const f32 bx = kRightDockX - kDiffBadgeW - kTextPadX;
+        const f32 by = kViewportBodyY + kTextPadX;
+        PushQuad(frame, bx, by, kDiffBadgeW, kDiffBadgeH, kEditorBgHeader, kEditorPanelLayer);
+        char diff_buf[kBufBytes]{};
+        std::snprintf(diff_buf, sizeof(diff_buf), "A/B Golden | PSNR %.1fdB MAE %.2f Diff %.1f%% Max %u", gd.psnr_db,
+                      gd.mae, gd.diff_pct, gd.max_channel_diff);
+        PushLabel(frame, bx + kTextPadX, by + kHeaderTextYOff, kHeaderTextH, Str{diff_buf}, kEditorTextWarn,
+                  kEditorLabelLayer);
+    }
 }
 
 void DrawInspectorSceneActor(sim::RenderFrameOutput& frame, u32 actor_idx, f32 x, f32& y) {
@@ -493,30 +514,116 @@ void DrawProfilerTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ct
                   static_cast<unsigned long long>(ctx.stats.world_sprites));
     PushLabel(frame, kTextPadX, body_y + kSectionGapY, kTextRowH, Str{stat_buf}, kEditorTextPrimary, kEditorLabelLayer);
 
-    PushQuad(frame, kBarPlotX, kBarPlotY, kBarPlotW, kBarPlotH, kBarTrackColor, kEditorPanelLayer);
+    // 1. Frame time history (left third).
+    constexpr f32 kPlotW = 0.30f;
+    PushQuad(frame, kBarPlotX, kBarPlotY, kPlotW, kBarPlotH, kBarTrackColor, kEditorPanelLayer);
     const usize count = ctx.stats.sample_count;
-    const f32 slot_w = kBarPlotW / static_cast<f32>(EditorWorkspace::kFrameHistoryCapacity);
+    const f32 slot_w = kPlotW / static_cast<f32>(EditorWorkspace::kFrameHistoryCapacity);
     const f32 bar_w = std::max(0.001f, slot_w * 0.8f);
     for (usize i = 0u; i < count; ++i) {
         const f64 ms = ctx.workspace.FrameHistorySampleMs(i);
         const f32 h_frac = std::clamp(static_cast<f32>(ms / kBarMaxMs), 0.02f, 1.0f);
         const f32 bh = kBarPlotH * h_frac;
-        const Vec4 col = FrameBarColor(ms);
-        PushQuad(frame, kBarPlotX + static_cast<f32>(i) * slot_w, kBarPlotY + kBarPlotH - bh, bar_w, bh, col,
-                 kEditorAccentLayer);
+        PushQuad(frame, kBarPlotX + static_cast<f32>(i) * slot_w, kBarPlotY + kBarPlotH - bh, bar_w, bh,
+                 FrameBarColor(ms), kEditorAccentLayer);
     }
 
-    if (!ctx.snapshot.world) return;
-    const core::MemoryTelemetry mem = ctx.snapshot.world->Memory().Telemetry();
-    f32 my = body_y + kSectionGapY + kTextRowStep;
-    DrawMemBar(frame, my, "Frame Arena " + FormatBytes(mem.frame_used) + "/" + FormatBytes(mem.frame_committed),
-               mem.frame_used, mem.frame_committed);
-    my += kTextRowStep + kMemBarH + kMemRowGapY;
-    DrawMemBar(frame, my, "Scene Arena " + FormatBytes(mem.scene_used) + "/" + FormatBytes(mem.scene_committed),
-               mem.scene_used, mem.scene_committed);
-    my += kTextRowStep + kMemBarH + kMemRowGapY;
-    DrawMemBar(frame, my, "TLSF Pool " + FormatBytes(mem.tlsf_used) + "/" + FormatBytes(mem.tlsf_capacity),
-               mem.tlsf_used, mem.tlsf_capacity);
+    // 2. 24-Voice Audio Meter (center-left).
+    constexpr f32 kMeterX = 0.33f;
+    constexpr f32 kMeterW = 0.25f;
+    constexpr f32 kMeterPadX = 0.001f;
+    constexpr f32 kMeterHighLvl = 0.8f;
+    constexpr f32 kMeterMidLvl = 0.45f;
+    const auto& am = ctx.snapshot.audio_meter;
+    char aud_buf[kBufBytes]{};
+    std::snprintf(aud_buf, sizeof(aud_buf), "24-Voice Meter: %u/24 active | Reverb:%s", am.active_voices,
+                  am.reverb_enabled ? "ON" : "OFF");
+    PushLabel(frame, kMeterX, kBarPlotY - kTextRowStep, kTextRowH, Str{aud_buf}, kEditorAccent, kEditorLabelLayer);
+    PushQuad(frame, kMeterX, kBarPlotY, kMeterW, kBarPlotH, kBarTrackColor, kEditorPanelLayer);
+    const f32 ch_step = kMeterW / static_cast<f32>(kVoiceMeterSlots);
+    const f32 ch_w = std::max(0.002f, ch_step * 0.72f);
+    for (usize ch = 0u; ch < kVoiceMeterSlots; ++ch) {
+        const f32 lvl = std::clamp(am.voice_levels[ch], 0.0f, 1.0f);
+        const f32 bh = std::max(0.004f, kBarPlotH * lvl);
+        Vec4 col = kBarGoodColor;
+        if (lvl > kMeterHighLvl) {
+            col = kBarBadColor;
+        } else if (lvl > kMeterMidLvl) {
+            col = kBarWarnColor;
+        }
+        PushQuad(frame, kMeterX + static_cast<f32>(ch) * ch_step + kMeterPadX, kBarPlotY + kBarPlotH - bh, ch_w, bh,
+                 col, kEditorAccentLayer);
+    }
+
+    // 3. FrameGraph pass timings + memory arenas (right panel).
+    f32 ry = body_y + kSectionGapY + kTextRowStep;
+    if (!ctx.snapshot.frame_graph_passes.empty()) {
+        constexpr f32 kFgBarOffX = 0.24f;
+        constexpr f32 kFgBarOffY = 0.004f;
+        constexpr f32 kFgBarMaxW = 0.12f;
+        constexpr f32 kFgBarH = 0.012f;
+        PushLabel(frame, kMemPanelX, ry, kTextRowH, "FrameGraph Passes", kEditorAccent, kEditorLabelLayer);
+        ry += kTextRowStep;
+        const usize pass_n = std::min<usize>(ctx.snapshot.frame_graph_passes.size(), 4u);
+        for (usize i = 0u; i < pass_n; ++i) {
+            const auto& p = ctx.snapshot.frame_graph_passes[i];
+            char pb[kBufBytes]{};
+            std::snprintf(pb, sizeof(pb), "%-14.*s %5.2fms (%u dc)", static_cast<int>(p.name.size()), p.name.data(),
+                          p.duration_ms, p.draw_calls);
+            PushLabel(frame, kMemPanelX, ry, kTextRowH, Str{pb}, kEditorTextMuted, kEditorLabelLayer);
+            const f32 frac = std::clamp(static_cast<f32>(p.duration_ms / kBarWarnMs), 0.02f, 1.0f);
+            PushQuad(frame, kMemPanelX + kFgBarOffX, ry + kFgBarOffY, kFgBarMaxW * frac, kFgBarH,
+                     FrameBarColor(p.duration_ms), kEditorAccentLayer);
+            ry += kTextRowStep;
+        }
+    } else if (ctx.snapshot.world) {
+        const core::MemoryTelemetry mem = ctx.snapshot.world->Memory().Telemetry();
+        DrawMemBar(frame, ry, "Frame Arena " + FormatBytes(mem.frame_used) + "/" + FormatBytes(mem.frame_committed),
+                   mem.frame_used, mem.frame_committed);
+        ry += kTextRowStep + kMemBarH + kMemRowGapY;
+        DrawMemBar(frame, ry, "Scene Arena " + FormatBytes(mem.scene_used) + "/" + FormatBytes(mem.scene_committed),
+                   mem.scene_used, mem.scene_committed);
+        ry += kTextRowStep + kMemBarH + kMemRowGapY;
+        DrawMemBar(frame, ry, "TLSF Pool " + FormatBytes(mem.tlsf_used) + "/" + FormatBytes(mem.tlsf_capacity),
+                   mem.tlsf_used, mem.tlsf_capacity);
+    }
+}
+
+void DrawVmFlagsTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx, f32 body_y) {
+    f32 y_left = body_y + kSectionGapY;
+    PushLabel(frame, kTextPadX, y_left, kTextRowH, "Live VM Opcode Watch", kEditorAccent, kEditorLabelLayer);
+    y_left += kTextRowStep;
+    const usize op_n = std::min<usize>(ctx.snapshot.vm_opcodes.size(), 6u);
+    for (usize i = 0u; i < op_n; ++i) {
+        const auto& op = ctx.snapshot.vm_opcodes[i];
+        char buf[kBufBytes]{};
+        std::snprintf(buf, sizeof(buf), "0x%04llX  %-18.*s  x%llu", static_cast<unsigned long long>(op.pc),
+                      static_cast<int>(op.opcode.size()), op.opcode.data(),
+                      static_cast<unsigned long long>(op.exec_count));
+        PushLabel(frame, kTextPadX, y_left, kTextRowH, Str{buf}, kEditorTextPrimary, kEditorLabelLayer);
+        y_left += kTextRowStep;
+    }
+    if (op_n == 0u) {
+        PushLabel(frame, kTextPadX, y_left, kTextRowH, "(no active VM opcodes)", kEditorTextMuted, kEditorLabelLayer);
+    }
+
+    constexpr f32 kFlagColX = 0.50f;
+    f32 y_right = body_y + kSectionGapY;
+    PushLabel(frame, kFlagColX, y_right, kTextRowH, "FlagBank Watch", kEditorAccent, kEditorLabelLayer);
+    y_right += kTextRowStep;
+    const usize fl_n = std::min<usize>(ctx.snapshot.flag_watches.size(), 6u);
+    for (usize i = 0u; i < fl_n; ++i) {
+        const auto& fl = ctx.snapshot.flag_watches[i];
+        char buf[kBufBytes]{};
+        std::snprintf(buf, sizeof(buf), "%-24.*s = %lld%s", static_cast<int>(fl.name.size()), fl.name.data(),
+                      static_cast<long long>(fl.value), fl.dirty ? "  [DIRTY]" : "");
+        PushLabel(frame, kFlagColX, y_right, kTextRowH, Str{buf}, fl.dirty ? kEditorTextWarn : kEditorTextPrimary,
+                  kEditorLabelLayer);
+        y_right += kTextRowStep;
+    }
+    if (fl_n == 0u) {
+        PushLabel(frame, kFlagColX, y_right, kTextRowH, "(no watched flags)", kEditorTextMuted, kEditorLabelLayer);
+    }
 }
 
 void DrawBottomDock(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx, std::vector<EditorHitRect>& hits) {
@@ -537,9 +644,13 @@ void DrawBottomDock(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
                      EditorActionId::SelectTabProject);
     tx += kTabBtnW + kTabBtnProjectExtraW + kTabGap;
     PushEditorButton(frame, hits, tx, kBottomDockY + kTabBtnPadY, kTabBtnW + kTabBtnProfilerExtraW,
-                     kTabBarH - kTabBtnInsetH, "Profiler & Memory",
+                     kTabBarH - kTabBtnInsetH, "Profiler & Audio/FG",
                      tab == EditorBottomTab::Profiler ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::SelectTabProfiler);
+    tx += kTabBtnW + kTabBtnProfilerExtraW + kTabGap;
+    PushEditorButton(frame, hits, tx, kBottomDockY + kTabBtnPadY, kTabBtnW, kTabBarH - kTabBtnInsetH, "VM & FlagBank",
+                     tab == EditorBottomTab::VmFlags ? kEditorBgButtonActive : kEditorBgButton,
+                     EditorActionId::SelectTabVmFlags);
 
     const f32 body_y = kBottomDockY + kTabBarH;
     switch (tab) {
@@ -551,6 +662,9 @@ void DrawBottomDock(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
         break;
     case EditorBottomTab::Profiler:
         DrawProfilerTab(frame, ctx, body_y);
+        break;
+    case EditorBottomTab::VmFlags:
+        DrawVmFlagsTab(frame, ctx, body_y);
         break;
     }
 }

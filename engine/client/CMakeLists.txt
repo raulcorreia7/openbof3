@@ -118,6 +118,7 @@ target_sources(engine_client PUBLIC
 		visual_registry.hpp
 		error_assets.hpp
 		pixel_aa.hpp
+		presentation.hpp
 		hd2d_post.hpp
 		sprite_shadow.hpp
 		shader_library.hpp
@@ -186,6 +187,22 @@ if(ENGINE_OPUSFILE_FOUND AND ENGINE_OPUS_ADAPTER)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBOPUS=1)
 endif()
 if(TARGET engine::slang)
+	target_sources(engine_client PRIVATE
+		render/renderer.cpp
+		render/renderer_draw.cpp
+		render/renderer_glyph_atlas.cpp
+		render/renderer_scene.cpp
+		render/renderer_shaders.cpp
+		render/renderer_shader_sources.cpp
+		render/renderer_texture.cpp
+		render/renderer_world_scene.cpp
+	)
+	target_sources(engine_client PUBLIC
+		FILE_SET HEADERS
+		BASE_DIRS "${_engine_root}"
+		FILES
+			renderer.hpp
+	)
 	target_link_libraries(engine_client PUBLIC engine::slang)
 	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
 endif()
@@ -286,7 +303,10 @@ if(BUILD_TESTING)
 	endif()
 	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences material_maps display_layout skeletal_rig anim_graph facial_anim)
 	if(TARGET engine::slang)
-		target_sources(engine_client_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
+		target_sources(engine_client_tests PRIVATE
+			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp
+			tests/scene_quads_test.cpp
+		)
 	endif()
 	foreach(name IN LISTS client_test_names)
 		target_sources(engine_client_tests PRIVATE tests/${name}_test.cpp)

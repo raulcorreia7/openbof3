@@ -1,4 +1,4 @@
-#include "impl.hpp"
+#include "renderer_impl.hpp"
 
 #include <algorithm>
 #include <array>
@@ -74,10 +74,13 @@ struct Hd2dCompositeUniforms {
 };
 
 [[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
+    constexpr f32 kTonemapLinear = 1.0f;
+    constexpr f32 kTonemapAgx = 2.0f;
+    constexpr f32 kTonemapAces = 3.0f;
     if (env_tonemap != 0u) return static_cast<f32>(env_tonemap);
-    if (post_mode == Hd2dTonemapMode::Agx) return 2.0f;
-    if (post_mode == Hd2dTonemapMode::Aces) return 3.0f;
-    return 1.0f;
+    if (post_mode == Hd2dTonemapMode::Agx) return kTonemapAgx;
+    if (post_mode == Hd2dTonemapMode::Aces) return kTonemapAces;
+    return kTonemapLinear;
 }
 
 } // namespace

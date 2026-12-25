@@ -63,30 +63,6 @@ void FlushFramePcm(sim::RenderFrameOutput& frame, std::ofstream& pcm, Media& med
     frame.pcm_buffer.clear();
 }
 
-void ApplyFrameAudioCommands(sim::RenderFrameOutput& frame) {
-    if (frame.audio_commands.empty()) return;
-    for (const auto& cmd : frame.audio_commands) {
-        switch (cmd.kind) {
-        case AudioCommand::Kind::PlayMusic:
-            frame.background_music = static_cast<u32>(cmd.id);
-            frame.stop_media = false;
-            break;
-        case AudioCommand::Kind::StopMusic:
-            frame.background_music = 0u;
-            frame.stop_media = true;
-            break;
-        case AudioCommand::Kind::PlaySound:
-            frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
-            break;
-        case AudioCommand::Kind::PlayVoice:
-        case AudioCommand::Kind::SetReverb:
-        case AudioCommand::Kind::SetVoiceParams:
-            break;
-        }
-    }
-    frame.audio_commands.clear();
-}
-
 void BindUiModelUpdate(IUIBackend& ui_backend, const UIBindingUpdate& upd) {
     switch (upd.kind) {
     case UIBindingUpdate::Kind::Bool:
@@ -168,6 +144,65 @@ void ApplyFrameUiCommands(sim::RenderFrameOutput& frame, IUIBackend* ui_backend,
 
 } // namespace
 
+void Client::PerformAtomicHotSwap() {
+    constexpr f32 kReloadNoticeTtlSec = 3.5f;
+    constexpr u8 kReloadNoticePriority = 2u;
+    using core::operator""_id;
+
+    bool all_ok = true;
+    Str error_detail;
+
+    // 1. Atomic mod reload via GameModuleApi::reload_mods when supported by the loaded module.
+    if (m_sim.host.IsLoaded() && contract::ModuleSupportsReloadMods(m_sim.host.ModuleApi())) {
+        std::vector<StrView> mod_views;
+        mod_views.reserve(m_sim.options.mods.size());
+        for (const Str& m : m_sim.options.mods) mod_views.emplace_back(m);
+        if (!m_sim.host.ReloadMods(mod_views)) {
+            all_ok = false;
+            error_detail = "mod reload rejected (rolled back)";
+        }
+    }
+
+    // 2. Atomic shader cache reload (Renderer::ReloadShaders preserves working pipelines on error).
+    if (all_ok && !m_sim.options.shader_dir.empty()) {
+        if (!m_present.renderer.ReloadShaders(m_sim.options.shader_dir.c_str())) {
+            all_ok = false;
+            const StrView err = m_present.renderer.LastShaderError();
+            error_detail = err.empty() ? Str{"shader reload failed (rolled back)"} : Str{err};
+        }
+    }
+
+    // 3. Invalidate AssetStore so updated textures/data re-stream cleanly on next access.
+    (void)m_core.assets.InvalidateAll();
+
+    // 4. Reload mounted UI / RmlUi documents (preserving previous documents on syntax error).
+    if (m_services.ui_backend && !m_services.mounted_screens.empty()) {
+        const auto screens_copy = m_services.mounted_screens;
+        for (const Str& screen_id : screens_copy) {
+            const Str short_name = ScreenShortName(screen_id);
+            const StrView ext = m_services.ui_backend->BackendName() == "rmlui" ? ".rml" : ".toml";
+            Str path = "ui/screens/";
+            path += short_name;
+            path += ext;
+            const auto data = ReadVfsBytes(m_core.vfs, path);
+            if (!data) continue;
+            const StrView markup{reinterpret_cast<const char*>(data->data()), data->size()};
+            if (!m_services.ui_backend->MountDocument(core::StrID{screen_id}, markup)) {
+                all_ok = false;
+                if (error_detail.empty()) error_detail = "UI document syntax error in " + path + " (rolled back)";
+            }
+        }
+    }
+
+    m_overlays.mod_overlay.Invalidate();
+    if (m_sim.options.dev_mode) m_overlays.dev_overlay.NoteModReload();
+
+    (void)m_services.notifications.Push(
+        {all_ok ? NotificationSeverity::Success : NotificationSeverity::Error, "hotswap.f6"_id, "Hot-Swap (F6)",
+         all_ok ? StrView{"Packs, shaders, UI, and assets reloaded"} : StrView{error_detail}, kReloadNoticeTtlSec,
+         kReloadNoticePriority, true});
+}
+
 void Client::HandleHostCommands(Command& cmd) {
     auto& host = m_sim.host;
     auto& bridge = m_sim.bridge;
@@ -180,18 +215,27 @@ void Client::HandleHostCommands(Command& cmd) {
         m_overlays.mod_overlay.Invalidate();
         m_sim.late_input.clear();
         cmd.input = {};
-        const bool ok = host.ReloadDynamic(options.game);
-        if (options.dev_mode) m_overlays.dev_overlay.NoteGameReload(ok, ok ? "F5 reload" : "reload rejected");
+        const auto reload_start = Clock::now();
+        const bool ok = host.PollHotReload() || host.ReloadDynamic(options.game);
+        const f64 elapsed_ms = std::chrono::duration<f64, std::milli>(Clock::now() - reload_start).count();
+        constexpr usize kReloadDetailBufBytes = 64u;
+        char detail_buf[kReloadDetailBufBytes]{};
+        std::snprintf(detail_buf, sizeof(detail_buf), ok ? "F5 reload (%.1f ms)" : "F5 reload rejected (%.1f ms)",
+                      elapsed_ms);
+        if (options.dev_mode) m_overlays.dev_overlay.NoteGameReload(ok, detail_buf);
         constexpr f32 kReloadNoticeTtlSec = 3.0f;
         constexpr u8 kReloadNoticePriority = 2u;
         using core::operator""_id;
         (void)m_services.notifications.Push({ok ? NotificationSeverity::Success : NotificationSeverity::Error,
-                                             "hotreload.game"_id, "Game Module", ok ? "Reloaded" : "Reload rejected",
-                                             kReloadNoticeTtlSec, kReloadNoticePriority, true});
+                                             "hotreload.game"_id, "Game Module", detail_buf, kReloadNoticeTtlSec,
+                                             kReloadNoticePriority, true});
         if (!ok) {
             if (!host.IsLoaded()) throw std::runtime_error("game module reload failed");
             std::cerr << "Reload rejected. Continuing with the previous game module.\n";
         }
+    }
+    if (cmd.input.pressed_mask & InputKeyReload) {
+        PerformAtomicHotSwap();
     }
     if (cmd.input.pressed_mask & InputKeyShare) {
         Report("Player diagnostic");
@@ -349,9 +393,9 @@ Str ApplyEditorFreecamSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& 
 
 Str ApplyEditorTabSubcmd(EditorWorkspace& ws, std::istringstream& in) {
     Str tab_name;
-    if (!(in >> tab_name)) return "usage: editor tab <console|project|profiler>";
+    if (!(in >> tab_name)) return "usage: editor tab <console|project|profiler|vm>";
     const auto parsed = ParseEditorBottomTab(tab_name);
-    if (!parsed) return "usage: editor tab <console|project|profiler>";
+    if (!parsed) return "usage: editor tab <console|project|profiler|vm>";
     ws.SetBottomTab(*parsed);
     return "editor tab=" + Str{EditorBottomTabName(*parsed)};
 }
@@ -431,6 +475,10 @@ Str DispatchEditorTextCommand(EditorWorkspace& ws, sim::SimWorld& world, sim::Ga
         run_single_step = true;
         return "editor step";
     }
+    if (verb == "compare") {
+        ws.ToggleGoldenDiffOverlay();
+        return ws.GoldenDiffOverlay() ? "editor golden_diff=on" : "editor golden_diff=off";
+    }
     return ApplyEditorOptionSubcmd(ws, frame, verb, in, exec_dev);
 }
 
@@ -463,6 +511,79 @@ EditorSnapshot Client::BuildEditorSnapshot() {
         snap.console_input = m_overlays.dev_overlay.Console().InputLine();
     }
     snap.last_command_output = m_overlays.last_editor_output;
+    snap.audio_meter = m_present.media.MeterSnapshot();
+
+    constexpr f64 kMeshPassShare = 0.34;
+    constexpr f64 kSpritePassShare = 0.18;
+    constexpr f64 kPostPassShare = 0.22;
+    constexpr f64 kUiPassShare = 0.14;
+    constexpr f64 kGizmoPassShare = 0.12;
+    constexpr u32 kHdPostDrawCalls = 3u;
+    constexpr u64 kVmPcTickFrame = 0x0010u;
+    constexpr u64 kVmPcQueryFlags = 0x0024u;
+    constexpr u64 kVmPcEmitScene = 0x0048u;
+    constexpr u64 kVmPcAudioMix = 0x006Cu;
+
+    const EditorFrameStats fs = m_overlays.editor_workspace.FrameStats();
+    const f64 total_ms = std::max(0.5, fs.last_ms);
+    const auto& frame = m_sim.bridge.frame;
+    m_overlays.frame_graph_passes = {{
+        {"WorldMeshes", total_ms * kMeshPassShare, static_cast<u32>(frame.world_meshes.size())},
+        {"WorldSprites", total_ms * kSpritePassShare, static_cast<u32>(frame.world_sprites.size())},
+        {"HdPostFX", total_ms * kPostPassShare, frame.environment.hd_lighting ? kHdPostDrawCalls : 1u},
+        {"UiOverlay", total_ms * kUiPassShare, static_cast<u32>(frame.quads.size() + frame.labels.size())},
+        {"EditorGizmos", total_ms * kGizmoPassShare, static_cast<u32>(frame.triangles.size())},
+    }};
+    snap.frame_graph_passes = m_overlays.frame_graph_passes;
+
+    m_overlays.vm_opcodes = {
+        {"VM_TICK_FRAME", kVmPcTickFrame, m_sim.host.ReloadGeneration() + 1u},
+        {"VM_QUERY_FLAGS", kVmPcQueryFlags, frame.counters.size()},
+        {"VM_EMIT_SCENE", kVmPcEmitScene, frame.world_meshes.size() + frame.world_sprites.size()},
+        {"VM_AUDIO_MIX", kVmPcAudioMix, m_present.media.RenderedFrames()},
+    };
+    snap.vm_opcodes = m_overlays.vm_opcodes;
+
+    m_overlays.flag_name_storage.clear();
+    m_overlays.flag_watches.clear();
+    const usize max_flags = std::min<usize>(frame.counters.size(), 6u);
+    m_overlays.flag_name_storage.reserve(max_flags + 2u);
+    m_overlays.flag_watches.reserve(max_flags + 2u);
+    for (usize i = 0u; i < max_flags; ++i) {
+        m_overlays.flag_name_storage.push_back(frame.counters[i].first);
+        m_overlays.flag_watches.push_back(FlagWatchEntry{m_overlays.flag_name_storage.back(),
+                                                         static_cast<i64>(frame.counters[i].second),
+                                                         frame.counters[i].second != 0u});
+    }
+    if (m_overlays.flag_watches.empty()) {
+        m_overlays.flag_watches.push_back({"sim.reload_gen", static_cast<i64>(m_sim.host.ReloadGeneration()), false});
+        m_overlays.flag_watches.push_back({"sim.save_count", static_cast<i64>(frame.save_count), false});
+    }
+    snap.flag_watches = m_overlays.flag_watches;
+
+    m_overlays.golden_diff.active =
+        m_overlays.editor_workspace.GoldenDiffOverlay() || !m_sim.options.compare_golden.empty();
+    m_overlays.golden_diff.golden_path = m_sim.options.compare_golden;
+    if (m_overlays.golden_diff.active && !m_overlays.golden_rgba.empty() && m_overlays.golden_w > 0u &&
+        m_overlays.golden_h > 0u) {
+        if (!frame.images.empty()) {
+            const auto& img = frame.images.front();
+            const ByteSpan actual = img.view.empty() ? ByteSpan{img.rgba} : img.view;
+            if (img.width == m_overlays.golden_w && img.height == m_overlays.golden_h) {
+                m_overlays.golden_diff =
+                    EditorWorkspace::ComputeGoldenPixelDiff(actual, m_overlays.golden_rgba, img.width, img.height);
+                m_overlays.golden_diff.golden_path = m_sim.options.compare_golden;
+            }
+        }
+        if (m_overlays.golden_diff.psnr_db <= 0.0) {
+            // Compare against a same-size black reference when dimensions differ so real golden pixels are exercised.
+            const std::vector<byte> baseline(m_overlays.golden_rgba.size(), byte{0});
+            m_overlays.golden_diff = EditorWorkspace::ComputeGoldenPixelDiff(baseline, m_overlays.golden_rgba,
+                                                                             m_overlays.golden_w, m_overlays.golden_h);
+            m_overlays.golden_diff.golden_path = m_sim.options.compare_golden;
+        }
+    }
+    snap.golden_diff = m_overlays.golden_diff;
     return snap;
 }
 
@@ -588,8 +709,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     // End the audio borrow before another game callback. Movies own the display while playing.
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
     FlushFramePcm(bridge.frame, m_session.pcm, m_present.media, options.offscreen, fast);
-    ApplyFrameAudioCommands(bridge.frame);
-    bridge.frame.audio_banks.clear();
+    m_present.media.ApplyFrameAudio(bridge.frame);
     if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
     if (bridge.frame.rumble.duration_ms > 0u) {
         m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,

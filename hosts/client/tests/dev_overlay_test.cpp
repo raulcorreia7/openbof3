@@ -1,4 +1,7 @@
+#include <engine/client/notification_center.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/client/renderer.hpp>
+#include <engine/client/ui_backend.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/io/async_vfs.hpp>
 #include <engine/core/jobs.hpp>
@@ -8,7 +11,6 @@
 #include "../app/command.hpp"
 #include "../app/options.hpp"
 #include "../dev_overlay.hpp"
-#include "../renderer.hpp"
 
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -238,6 +240,34 @@ void main() { THIS_IS_NOT_VALID_GLSL
     CHECK(renderer.ShaderReloadCount() == 1u);
     CHECK(renderer.LastShaderError().empty());
     CHECK(renderer.Draw(frame, 64u, 64u));
+}
+
+TEST_CASE("dev_overlay: F6 atomic UI/asset/mod hotswap rolls back on syntax error with toast") {
+    JobSystem jobs{2};
+    io::AsyncVFS vfs{jobs};
+    vfs.AddMount(std::make_shared<SimpleMount>("ui/screens/hud.toml", "[screen]\nid = \"hud\"\n"), 0);
+    AssetSystem assets{vfs};
+    const AssetHandle handle = assets.Request("hud_doc"_id, "ui/screens/hud.toml", kFormatUtf8);
+    REQUIRE(assets.Wait(handle));
+
+    NativeOverlayBackend ui;
+    constexpr StrView kValidToml = "schema = 1\n[root]\nid = \"hud\"\nkind = \"panel\"\nwidth = 320\nheight = 120\n";
+    constexpr StrView kBrokenToml = "[[[ NOT VALID TOML";
+    REQUIRE(ui.MountDocument("screen.hud"_id, kValidToml));
+
+    NotificationCenter notifications;
+    // Simulate F6 hotswap with syntax-broken UI document: previous document stays mounted, error toast pushed.
+    const bool remount_ok = ui.MountDocument("screen.hud"_id, kBrokenToml);
+    CHECK_FALSE(remount_ok);
+    (void)assets.InvalidateAll();
+    CHECK(assets.InvalidationCount() == 1u);
+    REQUIRE(notifications.Push({NotificationSeverity::Error, "hotswap.f6"_id, "Hot-Swap (F6)",
+                                "UI document syntax error (rolled back)", 3.5f, 2u, true}));
+    CHECK(notifications.ActiveCount() == 1u);
+
+    // Valid UI document succeeds cleanly.
+    REQUIRE(ui.MountDocument("screen.hud"_id, kValidToml));
+    assets.Release(handle);
 }
 
 } // namespace

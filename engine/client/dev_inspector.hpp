@@ -2,6 +2,7 @@
 
 // Game-agnostic developer telemetry inspector rendered into RenderFrameOutput overlays.
 
+#include <engine/client/audio.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
@@ -65,6 +66,13 @@ struct DevInspectorSnapshot {
     StrView last_shader_error{};
     bool paused = false;
     u32 selected_entity = 0u;
+    AudioMeterSnapshot audio_meter{};
+    u32 frame_graph_pass_count = 0u;
+    u64 vm_opcode_count = 0u;
+    u32 watched_flag_count = 0u;
+    bool golden_diff_active = false;
+    f64 golden_psnr_db = 0.0;
+    f64 golden_diff_pct = 0.0;
 };
 
 [[nodiscard]] StrView DevInspectorTabName(DevInspectorTab tab) noexcept;

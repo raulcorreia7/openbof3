@@ -157,8 +157,11 @@ def run_checks(
         or args.enhanced_shots is not None
         or args.enhanced_frames is not None
     ):
+        ref_bin = args.enhanced_bin
+        if (not ref_bin.exists()) and getattr(args, "classic_bin", None) is not None:
+            ref_bin = args.classic_bin
         summary["enhanced"] = run_enhanced(
-            args.enhanced_bin,
+            ref_bin,
             args.disc,
             args.out / "enhanced",
             args.enhanced_route,
