@@ -236,7 +236,9 @@ if(BASE_BUILD_RUNTIME)
 		crash_report.cpp
 		crash_sanitize.cpp
 		achievements.cpp
+		menu_edit.cpp
 		memory/arena.cpp
+		memory/dynamic_bitset.cpp
 		memory/memory_context.cpp
 		random/rng.cpp
 		random/rng_block.cpp

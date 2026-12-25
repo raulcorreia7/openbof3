@@ -8,7 +8,7 @@
 #include <engine/core/types.hpp>
 #include <engine/sim/anim.hpp>
 
-#include <ankerl/unordered_dense.h>
+#include <utility>
 #include <vector>
 
 namespace client {
@@ -110,7 +110,7 @@ private:
 
     std::vector<StateRuntime> m_states;
     std::vector<AnimTransition> m_transitions;
-    ankerl::unordered_dense::map<StrID, f32> m_params;
+    std::vector<std::pair<StrID, f32>> m_params;
 
     usize m_active_index = 0u;
     usize m_prev_index = 0u;

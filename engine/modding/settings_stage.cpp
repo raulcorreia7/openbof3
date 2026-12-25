@@ -1,6 +1,7 @@
 #include "luau_vm_util.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <modding/settings_stage.hpp>
 
@@ -160,32 +161,61 @@ int SettingsDataExtend(lua_State* l) {
 
 } // namespace
 
-FrozenSettings::ScopeBucket& FrozenSettings::Bucket(SettingScope scope) noexcept {
-    switch (scope) {
-    case SettingScope::Startup:
-        return m_startup;
-    case SettingScope::RuntimeGlobal:
-        return m_runtime_global;
-    case SettingScope::RuntimePerUser:
-        return m_runtime_per_user;
+struct FrozenSettings::Impl {
+    struct ScopeBucket {
+        ankerl::unordered_dense::map<Str, SettingDef> defs;
+        ankerl::unordered_dense::map<Str, SettingValue> values;
+    };
+
+    [[nodiscard]] ScopeBucket& Bucket(SettingScope scope) noexcept {
+        switch (scope) {
+        case SettingScope::Startup:
+            return startup;
+        case SettingScope::RuntimeGlobal:
+            return runtime_global;
+        case SettingScope::RuntimePerUser:
+            return runtime_per_user;
+        }
+        return startup;
     }
-    return m_startup;
+
+    [[nodiscard]] const ScopeBucket& Bucket(SettingScope scope) const noexcept {
+        switch (scope) {
+        case SettingScope::Startup:
+            return startup;
+        case SettingScope::RuntimeGlobal:
+            return runtime_global;
+        case SettingScope::RuntimePerUser:
+            return runtime_per_user;
+        }
+        return startup;
+    }
+
+    ScopeBucket startup;
+    ScopeBucket runtime_global;
+    ScopeBucket runtime_per_user;
+};
+
+FrozenSettings::FrozenSettings() : m_impl(core::MakeHeapBox<Impl>()) {}
+FrozenSettings::~FrozenSettings() = default;
+FrozenSettings::FrozenSettings(const FrozenSettings& other) : m_impl(core::MakeHeapBox<Impl>(*other.m_impl)) {}
+
+FrozenSettings& FrozenSettings::operator=(const FrozenSettings& other) {
+    if (this != &other) {
+        if (!m_impl) {
+            m_impl = core::MakeHeapBox<Impl>(*other.m_impl);
+        } else {
+            *m_impl = *other.m_impl;
+        }
+    }
+    return *this;
 }
 
-const FrozenSettings::ScopeBucket& FrozenSettings::Bucket(SettingScope scope) const noexcept {
-    switch (scope) {
-    case SettingScope::Startup:
-        return m_startup;
-    case SettingScope::RuntimeGlobal:
-        return m_runtime_global;
-    case SettingScope::RuntimePerUser:
-        return m_runtime_per_user;
-    }
-    return m_startup;
-}
+FrozenSettings::FrozenSettings(FrozenSettings&&) noexcept = default;
+FrozenSettings& FrozenSettings::operator=(FrozenSettings&&) noexcept = default;
 
 void FrozenSettings::Define(SettingDef def) {
-    auto& bucket = Bucket(def.scope);
+    auto& bucket = m_impl->Bucket(def.scope);
     const Str key = def.name;
     const SettingValue val = def.default_value;
     bucket.defs.insert_or_assign(key, std::move(def));
@@ -193,7 +223,7 @@ void FrozenSettings::Define(SettingDef def) {
 }
 
 Expected<void, Str> FrozenSettings::SetOverride(SettingScope scope, StrView name, SettingValue value) {
-    auto& bucket = Bucket(scope);
+    auto& bucket = m_impl->Bucket(scope);
     const Str key(name);
     const auto it = bucket.defs.find(key);
     if (it == bucket.defs.end()) return std::unexpected(Str{"unknown setting '"} + key + "'");
@@ -203,28 +233,34 @@ Expected<void, Str> FrozenSettings::SetOverride(SettingScope scope, StrView name
 }
 
 const SettingDef* FrozenSettings::FindDef(SettingScope scope, StrView name) const noexcept {
-    const auto& bucket = Bucket(scope);
+    const auto& bucket = m_impl->Bucket(scope);
     const auto it = bucket.defs.find(Str(name));
     return it != bucket.defs.end() ? &it->second : nullptr;
 }
 
 const SettingValue* FrozenSettings::Find(SettingScope scope, StrView name) const noexcept {
-    const auto& bucket = Bucket(scope);
+    const auto& bucket = m_impl->Bucket(scope);
     const auto it = bucket.values.find(Str(name));
     return it != bucket.values.end() ? &it->second : nullptr;
 }
 
-const ankerl::unordered_dense::map<Str, SettingValue>& FrozenSettings::Values(SettingScope scope) const noexcept {
-    return Bucket(scope).values;
+std::vector<SettingEntry> FrozenSettings::Values(SettingScope scope) const {
+    const auto& bucket = m_impl->Bucket(scope);
+    std::vector<SettingEntry> out;
+    out.reserve(bucket.values.size());
+    for (const auto& [name, val] : bucket.values) {
+        out.emplace_back(name, val);
+    }
+    return out;
 }
 
 usize FrozenSettings::TotalCount() const noexcept {
-    return m_startup.values.size() + m_runtime_global.values.size() + m_runtime_per_user.values.size();
+    return m_impl->startup.values.size() + m_impl->runtime_global.values.size() +
+           m_impl->runtime_per_user.values.size();
 }
 
 Expected<FrozenSettings, Str> SettingsStage::Run(Span<const MountedPackInfo> ordered_packs,
-                                                 const ankerl::unordered_dense::map<Str, SettingValue>& user_overrides,
-                                                 sim::LuauQuotas quotas) {
+                                                 Span<const SettingEntry> user_overrides, sim::LuauQuotas quotas) {
     FrozenSettings result;
     detail::SandboxVm vm(quotas);
     if (vm.l == nullptr) return std::unexpected(Str{"failed to create settings Luau VM"});

@@ -207,9 +207,10 @@ data.raw.weapon["blade"].stats.durability = 250
         {patch_man, patch_mount, {}, kPrioPatch},
     };
 
-    ankerl::unordered_dense::map<Str, SettingValue> overrides;
-    overrides.insert_or_assign("base-scale", i64{kScaleOverride});
-    overrides.insert_or_assign("theme", Str{"light"});
+    std::vector<SettingEntry> overrides{
+        {"base-scale", i64{kScaleOverride}},
+        {"theme", Str{"light"}},
+    };
     auto settings = SettingsStage::Run(packs, overrides);
     REQUIRE(settings.has_value());
     CHECK(std::get<i64>(*settings->Find(SettingScope::Startup, "base-scale")) == kScaleOverride);

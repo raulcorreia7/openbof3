@@ -2,6 +2,7 @@
 #include <engine/core/rng.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <bit>
 #include <utility>
 
@@ -171,9 +172,17 @@ Opt<Xoshiro256PlusPlus> Xoshiro256PlusPlus::FromBytes(ByteSpan bytes) noexcept {
 
 // --- RNGHub ---
 
-RNGHub::RNGHub(u64 master_seed) : m_master_seed(master_seed) {
+struct RNGHub::Impl {
+    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> streams;
+};
+
+RNGHub::RNGHub(u64 master_seed) : m_master_seed(master_seed), m_impl(MakeHeapBox<Impl>()) {
     Reseed(master_seed);
 }
+
+RNGHub::~RNGHub() = default;
+RNGHub::RNGHub(RNGHub&&) noexcept = default;
+RNGHub& RNGHub::operator=(RNGHub&&) noexcept = default;
 
 u64 RNGHub::DeriveStreamSeed(u64 master_seed, StrID id) noexcept {
     SplitMix64 sm{master_seed ^ (id.hash * detail::kSplitMixIncrement)};
@@ -184,17 +193,17 @@ u64 RNGHub::DeriveStreamSeed(u64 master_seed, StrID id) noexcept {
 
 void RNGHub::Reseed(u64 master_seed) {
     m_master_seed = master_seed;
-    m_streams.clear();
+    m_impl->streams.clear();
     for (const StrID id :
          {kStreamBattle, kStreamEncounter, kStreamDrops, kStreamAi, kStreamMinigame, kStreamFxCosmetic}) {
-        m_streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
+        m_impl->streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
     }
 }
 
 Xoshiro256PlusPlus& RNGHub::Stream(StrID id) {
-    auto it = m_streams.find(id);
-    if (it != m_streams.end()) return it->second;
-    auto [inserted, _] = m_streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
+    auto it = m_impl->streams.find(id);
+    if (it != m_impl->streams.end()) return it->second;
+    auto [inserted, _] = m_impl->streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
     return inserted->second;
 }
 
@@ -208,8 +217,8 @@ Xoshiro256PlusPlus RNGHub::SplitStream(StrID domain_id) const noexcept {
 
 std::vector<RNGHub::StreamEntry> RNGHub::SerializeStreams() const {
     std::vector<StreamEntry> out;
-    out.reserve(m_streams.size());
-    for (const auto& [id, rng] : m_streams) {
+    out.reserve(m_impl->streams.size());
+    for (const auto& [id, rng] : m_impl->streams) {
         out.emplace_back(id, rng.SerializeState());
     }
     std::ranges::sort(out, [](const StreamEntry& a, const StreamEntry& b) { return a.first.hash < b.first.hash; });
@@ -224,7 +233,7 @@ bool RNGHub::DeserializeStreams(u64 master_seed, Span<const StreamEntry> entries
         next.insert_or_assign(id, *parsed);
     }
     m_master_seed = master_seed;
-    m_streams = std::move(next);
+    m_impl->streams = std::move(next);
     return true;
 }
 

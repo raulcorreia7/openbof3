@@ -8,14 +8,11 @@
 #include <engine/core/io/vfs.hpp>
 #include <engine/core/jobs.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <atomic>
-#include <condition_variable>
 #include <functional>
 #include <memory>
-#include <mutex>
-#include <shared_mutex>
 #include <vector>
 
 namespace io {
@@ -111,25 +108,8 @@ public:
     void WaitAll();
 
 private:
-    void FinishJob() noexcept;
-
-    struct MountRecord {
-        io::Vfs::mount_id id{};
-        i32 priority = 0;
-        u64 seq = 0;
-        Str pack_id;
-        std::shared_ptr<const io::Mount> provider;
-    };
-
-    JobSystem& m_jobs;
-    mutable std::shared_mutex m_vfs_mtx;
-    io::Vfs m_vfs;
-    std::vector<MountRecord> m_mounts;
-    u64 m_next_seq = 1;
-
-    mutable std::mutex m_flight_mtx;
-    std::condition_variable m_flight_cv;
-    u64 m_in_flight = 0;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace io

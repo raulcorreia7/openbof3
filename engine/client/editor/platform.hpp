@@ -91,9 +91,7 @@ public:
     [[nodiscard]] virtual bool ShouldClose() const noexcept = 0;
     [[nodiscard]] virtual UVec2 FramebufferSize() const noexcept = 0;
     [[nodiscard]] virtual DisplayInput CurrentDisplayInput() const noexcept = 0;
-    [[nodiscard]] virtual WidescreenLayout CurrentDisplayLayout() const noexcept {
-        return DetectWidescreenLayout(CurrentDisplayInput());
-    }
+    [[nodiscard]] virtual WidescreenLayout CurrentDisplayLayout() const noexcept;
     virtual void Shutdown() = 0;
 };
 
@@ -117,7 +115,7 @@ private:
 // Rebindable keyboard-scancode & gamepad-button map (100% platform-header-free; persisted in input.toml).
 class InputActionMap {
 public:
-    InputActionMap() { ResetDefaults(); }
+    InputActionMap();
 
     void ResetDefaults();
     // Replaces the primary keyboard binding for `action_bit` while keeping secondary aliases unless they collide.
@@ -188,13 +186,11 @@ public:
     void SetTextInputEnabled(bool enabled) noexcept { m_host.SetTextInputEnabled(enabled); }
     [[nodiscard]] bool TextInputEnabled() const noexcept { return m_host.TextInputEnabled(); }
     // Drains accumulated UTF-8 text input received during poll_events().
-    [[nodiscard]] Str TakeTextInput() { return m_host.TakeTextInput(); }
+    [[nodiscard]] Str TakeTextInput();
     // Drains scancodes pressed during poll_events() (includes key repeats while text input is enabled).
-    [[nodiscard]] std::vector<u32> DrainPressedScancodes() { return m_host.DrainPressedScancodes(); }
+    [[nodiscard]] std::vector<u32> DrainPressedScancodes();
     // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).
-    void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
-        m_host.Rumble(low_frequency, high_frequency, duration_ms);
-    }
+    void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
     [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_host.CurrentMouseState(); }
     [[nodiscard]] bool ConsumeEditorTogglePressed() noexcept;
 

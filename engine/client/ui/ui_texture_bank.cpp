@@ -1,6 +1,7 @@
 #include <engine/client/ui_texture_bank.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <utility>
 
@@ -25,30 +26,54 @@ namespace {
 
 } // namespace
 
-u32 UITextureBank::AllocateSlotIndex() {
-    if (!m_free_list.empty()) {
-        const u32 idx = m_free_list.back();
-        m_free_list.pop_back();
+struct UITextureBank::Impl {
+    struct Slot {
+        UISpriteSpec spec{};
+        StrID name_id{};
+        u32 generation = 1u;
+        bool alive = false;
+    };
+
+    [[nodiscard]] u32 AllocateSlotIndex() {
+        if (!free_list.empty()) {
+            const u32 idx = free_list.back();
+            free_list.pop_back();
+            return idx;
+        }
+        const u32 idx = static_cast<u32>(slots.size());
+        slots.emplace_back();
         return idx;
     }
-    const u32 idx = static_cast<u32>(m_slots.size());
-    m_slots.emplace_back();
-    return idx;
-}
 
-Expected<UITextureHandle, UITextureError> UITextureBank::InsertSpec(UISpriteSpec spec) {
-    const StrID key{spec.name};
-    if (m_name_index.contains(key)) return std::unexpected(UITextureError::DuplicateName);
+    [[nodiscard]] Expected<UITextureHandle, UITextureError> InsertSpec(UISpriteSpec spec) {
+        const StrID key{spec.name};
+        if (name_index.contains(key)) return std::unexpected(UITextureError::DuplicateName);
 
-    const u32 idx = AllocateSlotIndex();
-    Slot& slot = m_slots[idx];
-    if (slot.generation == 0u) slot.generation = 1u;
-    slot.spec = std::move(spec);
-    slot.name_id = key;
-    slot.alive = true;
-    m_name_index.emplace(key, idx);
-    ++m_live_count;
-    return UITextureHandle{.index = idx, .generation = slot.generation};
+        const u32 idx = AllocateSlotIndex();
+        Slot& slot = slots[idx];
+        if (slot.generation == 0u) slot.generation = 1u;
+        slot.spec = std::move(spec);
+        slot.name_id = key;
+        slot.alive = true;
+        name_index.emplace(key, idx);
+        ++live_count;
+        return UITextureHandle{.index = idx, .generation = slot.generation};
+    }
+
+    std::vector<Slot> slots;
+    std::vector<u32> free_list;
+    ankerl::unordered_dense::map<StrID, u32> name_index;
+    usize live_count = 0u;
+    u32 next_texture_slot = 1u;
+};
+
+UITextureBank::UITextureBank() : m_impl(core::MakeHeapBox<Impl>()) {}
+UITextureBank::~UITextureBank() = default;
+UITextureBank::UITextureBank(UITextureBank&&) noexcept = default;
+UITextureBank& UITextureBank::operator=(UITextureBank&&) noexcept = default;
+
+usize UITextureBank::LiveCount() const noexcept {
+    return m_impl ? m_impl->live_count : 0u;
 }
 
 Expected<UITextureHandle, UITextureError> UITextureBank::RegisterRgba(StrView name, u32 width, u32 height,
@@ -60,21 +85,21 @@ Expected<UITextureHandle, UITextureError> UITextureBank::RegisterRgba(StrView na
 
     UISpriteSpec spec{};
     spec.name = Str{name};
-    spec.texture_slot = m_next_texture_slot++;
+    spec.texture_slot = m_impl->next_texture_slot++;
     spec.width = width;
     spec.height = height;
     spec.uv = uv;
     spec.has_nine_slice = nine_slice.has_value();
     if (nine_slice.has_value()) spec.nine_slice = *nine_slice;
     spec.rgba8.assign(rgba8.begin(), rgba8.end());
-    return InsertSpec(std::move(spec));
+    return m_impl->InsertSpec(std::move(spec));
 }
 
 Expected<UITextureHandle, UITextureError> UITextureBank::RegisterSlot(StrView name, u32 texture_slot, u32 width,
                                                                       u32 height, UIUVRect uv,
                                                                       Opt<UINineSliceBorders> nine_slice) {
     if (auto ok = ValidateCommon(name, width, height, uv, nine_slice); !ok) return std::unexpected(ok.error());
-    if (texture_slot >= m_next_texture_slot) m_next_texture_slot = texture_slot + 1u;
+    if (texture_slot >= m_impl->next_texture_slot) m_impl->next_texture_slot = texture_slot + 1u;
 
     UISpriteSpec spec{};
     spec.name = Str{name};
@@ -84,20 +109,20 @@ Expected<UITextureHandle, UITextureError> UITextureBank::RegisterSlot(StrView na
     spec.uv = uv;
     spec.has_nine_slice = nine_slice.has_value();
     if (nine_slice.has_value()) spec.nine_slice = *nine_slice;
-    return InsertSpec(std::move(spec));
+    return m_impl->InsertSpec(std::move(spec));
 }
 
 bool UITextureBank::Unregister(UITextureHandle handle) {
     if (!IsAlive(handle)) return false;
-    Slot& slot = m_slots[handle.index];
-    m_name_index.erase(slot.name_id);
+    Impl::Slot& slot = m_impl->slots[handle.index];
+    m_impl->name_index.erase(slot.name_id);
     slot.alive = false;
     slot.spec = UISpriteSpec{};
     slot.name_id = StrID{};
     ++slot.generation;
     if (slot.generation == 0u) slot.generation = 1u;
-    m_free_list.push_back(handle.index);
-    --m_live_count;
+    m_impl->free_list.push_back(handle.index);
+    --m_impl->live_count;
     return true;
 }
 
@@ -107,37 +132,37 @@ bool UITextureBank::UnregisterByName(StrView name) {
 }
 
 void UITextureBank::clear() noexcept {
-    m_name_index.clear();
-    m_free_list.clear();
-    for (u32 i = 0u; i < static_cast<u32>(m_slots.size()); ++i) {
-        Slot& slot = m_slots[i];
+    m_impl->name_index.clear();
+    m_impl->free_list.clear();
+    for (u32 i = 0u; i < static_cast<u32>(m_impl->slots.size()); ++i) {
+        Impl::Slot& slot = m_impl->slots[i];
         slot.alive = false;
         slot.spec = UISpriteSpec{};
         slot.name_id = StrID{};
         ++slot.generation;
         if (slot.generation == 0u) slot.generation = 1u;
-        m_free_list.push_back(i);
+        m_impl->free_list.push_back(i);
     }
-    m_live_count = 0u;
+    m_impl->live_count = 0u;
 }
 
 bool UITextureBank::IsAlive(UITextureHandle handle) const noexcept {
-    if (!handle.IsValid() || handle.index >= m_slots.size()) return false;
-    const Slot& slot = m_slots[handle.index];
+    if (!handle.IsValid() || handle.index >= m_impl->slots.size()) return false;
+    const Impl::Slot& slot = m_impl->slots[handle.index];
     return slot.alive && slot.generation == handle.generation;
 }
 
 UITextureHandle UITextureBank::find(StrView name) const noexcept {
     if (name.empty()) return {};
-    const auto it = m_name_index.find(StrID{name});
-    if (it == m_name_index.end()) return {};
+    const auto it = m_impl->name_index.find(StrID{name});
+    if (it == m_impl->name_index.end()) return {};
     const u32 idx = it->second;
-    if (idx >= m_slots.size() || !m_slots[idx].alive) return {};
-    return UITextureHandle{.index = idx, .generation = m_slots[idx].generation};
+    if (idx >= m_impl->slots.size() || !m_impl->slots[idx].alive) return {};
+    return UITextureHandle{.index = idx, .generation = m_impl->slots[idx].generation};
 }
 
 const UISpriteSpec* UITextureBank::get(UITextureHandle handle) const noexcept {
-    return IsAlive(handle) ? &m_slots[handle.index].spec : nullptr;
+    return IsAlive(handle) ? &m_impl->slots[handle.index].spec : nullptr;
 }
 
 const UISpriteSpec* UITextureBank::GetByName(StrView name) const noexcept {

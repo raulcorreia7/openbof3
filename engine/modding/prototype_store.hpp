@@ -3,15 +3,13 @@
 // Stage 1.1-1.3 Nested data.raw[category][id] VM and VirtualArena-backed PrototypeStore
 // with O(1) PrototypeHandle{u16 category, u32 index}, per-field provenance, and schema validation.
 
-#include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/luau_host.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <compare>
-#include <memory>
 #include <modding/pack_planner.hpp>
 #include <modding/settings_stage.hpp>
 #include <vector>
@@ -30,7 +28,6 @@ using core::u16;
 using core::u32;
 using core::u8;
 using core::usize;
-using core::VirtualArena;
 
 struct PrototypeHandle {
     static constexpr u16 kInvalidCategory = 0xFFFFu;
@@ -138,41 +135,40 @@ public:
     static constexpr usize kDefaultArenaReserveBytes = usize{64} * kBytesPerMiB;
 
     explicit PrototypeStore(usize arena_reserve_bytes = kDefaultArenaReserveBytes);
-    ~PrototypeStore() = default;
+    ~PrototypeStore();
 
     PrototypeStore(const PrototypeStore&) = delete;
     PrototypeStore& operator=(const PrototypeStore&) = delete;
-    PrototypeStore(PrototypeStore&&) noexcept = default;
-    PrototypeStore& operator=(PrototypeStore&&) noexcept = default;
+    PrototypeStore(PrototypeStore&&) noexcept;
+    PrototypeStore& operator=(PrototypeStore&&) noexcept;
 
     [[nodiscard]] const FrozenPrototype* Get(PrototypeHandle handle) const noexcept;
     [[nodiscard]] PrototypeHandle Find(StrView category, StrView id) const noexcept;
     [[nodiscard]] const FrozenPrototype* FindProto(StrView category, StrView id) const noexcept;
 
-    [[nodiscard]] u16 CategoryCount() const noexcept { return static_cast<u16>(m_categories.size()); }
+    [[nodiscard]] u16 CategoryCount() const noexcept;
     [[nodiscard]] StrView CategoryName(u16 category_idx) const noexcept;
     [[nodiscard]] Span<const FrozenPrototype> CategoryPrototypes(u16 category_idx) const noexcept;
     [[nodiscard]] usize Count(StrView category) const noexcept;
-    [[nodiscard]] usize TotalCount() const noexcept { return m_total_count; }
-    [[nodiscard]] usize ArenaBytesUsed() const noexcept { return m_arena ? m_arena->Used() : 0u; }
+    [[nodiscard]] usize TotalCount() const noexcept;
+    [[nodiscard]] usize ArenaBytesUsed() const noexcept;
 
 private:
     friend class DataStage;
 
-    struct CategorySlice {
-        StrView name;
-        Span<const FrozenPrototype> protos;
-        ankerl::unordered_dense::map<StrView, u32> id_to_index;
-    };
-
-    std::unique_ptr<core::VirtualArena> m_arena;
-    std::vector<CategorySlice> m_categories;
-    ankerl::unordered_dense::map<StrView, u16> m_category_index;
-    usize m_total_count = 0;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 class DataStage {
 public:
+    DataStage();
+    ~DataStage();
+    DataStage(const DataStage&) = delete;
+    DataStage& operator=(const DataStage&) = delete;
+    DataStage(DataStage&&) noexcept;
+    DataStage& operator=(DataStage&&) noexcept;
+
     void RegisterSchema(PrototypeSchema schema);
 
     // Runs data.luau -> data-updates.luau -> data-final-fixes.luau in pack order against a nested
@@ -182,7 +178,8 @@ public:
     Run(Span<const MountedPackInfo> ordered_packs, const FrozenSettings& settings = {}, sim::LuauQuotas quotas = {});
 
 private:
-    ankerl::unordered_dense::map<Str, PrototypeSchema> m_schemas;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace modding

@@ -5,9 +5,9 @@
 
 #include <engine/client/ui.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <vector>
 
@@ -86,7 +86,12 @@ struct UISpriteSpec {
 // handles safely return nullptr after unregister() or clear(), even across slot reuse.
 class UITextureBank {
 public:
-    UITextureBank() = default;
+    UITextureBank();
+    ~UITextureBank();
+    UITextureBank(const UITextureBank&) = delete;
+    UITextureBank& operator=(const UITextureBank&) = delete;
+    UITextureBank(UITextureBank&&) noexcept;
+    UITextureBank& operator=(UITextureBank&&) noexcept;
 
     [[nodiscard]] Expected<UITextureHandle, UITextureError>
     RegisterRgba(StrView name, u32 width, u32 height, ByteSpan rgba8, UIUVRect uv = {},
@@ -104,24 +109,11 @@ public:
     [[nodiscard]] UITextureHandle find(StrView name) const noexcept;
     [[nodiscard]] const UISpriteSpec* get(UITextureHandle handle) const noexcept;
     [[nodiscard]] const UISpriteSpec* GetByName(StrView name) const noexcept;
-    [[nodiscard]] usize LiveCount() const noexcept { return m_live_count; }
+    [[nodiscard]] usize LiveCount() const noexcept;
 
 private:
-    struct Slot {
-        UISpriteSpec spec{};
-        StrID name_id{};
-        u32 generation = 1u;
-        bool alive = false;
-    };
-
-    [[nodiscard]] Expected<UITextureHandle, UITextureError> InsertSpec(UISpriteSpec spec);
-    [[nodiscard]] u32 AllocateSlotIndex();
-
-    std::vector<Slot> m_slots;
-    std::vector<u32> m_free_list;
-    ankerl::unordered_dense::map<StrID, u32> m_name_index;
-    usize m_live_count = 0u;
-    u32 m_next_texture_slot = 1u;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 // Emits 1 quad for plain sprites or up to 9 UV-subdivided quads for 9-slice sprites.

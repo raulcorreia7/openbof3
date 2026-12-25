@@ -4,9 +4,96 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <memory>
 
 namespace sim {
+
+RuleTag::RuleTag(const char* text) noexcept {
+    assign(text ? StrView{text} : StrView{});
+}
+
+RuleTag::RuleTag(StrView text) noexcept {
+    assign(text);
+}
+
+RuleTag::RuleTag(const Str& text) noexcept {
+    assign(StrView{text});
+}
+
+void RuleTag::assign(StrView text) noexcept {
+    m_ext = nullptr;
+    m_len = 0;
+    if (text.empty()) return;
+    if (text.size() <= kInlineCapacity) {
+        std::memcpy(m_inline.data(), text.data(), text.size());
+        m_len = text.size();
+        return;
+    }
+    if (m_arena != nullptr) {
+        if (auto* dst = m_arena->AllocNoZero<char>(text.size())) {
+            std::memcpy(dst, text.data(), text.size());
+            m_ext = dst;
+            m_len = text.size();
+            return;
+        }
+    }
+    std::memcpy(m_inline.data(), text.data(), kInlineCapacity);
+    m_len = kInlineCapacity;
+}
+
+RuleParamList::RuleParamList(std::initializer_list<std::pair<StrView, f64>> init) noexcept {
+    for (const auto& [k, v] : init) {
+        insert_or_assign(k, v);
+    }
+}
+
+void RuleParamList::insert_or_assign(StrView key, f64 value) noexcept {
+    for (usize i = 0; i < m_count; ++i) {
+        if (Data()[i].first == key) {
+            Data()[i].second = value;
+            return;
+        }
+    }
+    const StrView stored_key = StoreKey(key);
+    if (m_count < m_capacity) {
+        Data()[m_count++] = Entry{stored_key, value};
+        return;
+    }
+    if (m_arena == nullptr) return;
+    const usize next_cap = m_capacity * 2u;
+    auto* next = m_arena->AllocNoZero<Entry>(next_cap);
+    if (next == nullptr) return;
+    std::memcpy(next, Data(), m_count * sizeof(Entry));
+    m_spill = next;
+    m_capacity = next_cap;
+    m_spill[m_count++] = Entry{stored_key, value};
+}
+
+const RuleParamList::Entry* RuleParamList::Find(StrView key) const noexcept {
+    for (usize i = 0; i < m_count; ++i) {
+        if (Data()[i].first == key) return &Data()[i];
+    }
+    return nullptr;
+}
+
+StrView RuleParamList::StoreKey(StrView key) noexcept {
+    if (key.empty()) return {};
+    if (m_key_used + key.size() <= kInlineKeyBytes) {
+        char* dst = m_key_buf.data() + m_key_used;
+        std::memcpy(dst, key.data(), key.size());
+        m_key_used += key.size();
+        return StrView{dst, key.size()};
+    }
+    if (m_arena != nullptr) {
+        if (auto* dst = m_arena->AllocNoZero<char>(key.size())) {
+            std::memcpy(dst, key.data(), key.size());
+            return StrView{dst, key.size()};
+        }
+    }
+    return key;
+}
+
 namespace {
 
 using Host = LuauHost::Impl;

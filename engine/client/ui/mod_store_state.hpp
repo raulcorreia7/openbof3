@@ -3,10 +3,9 @@
 // Explicit CatalogSync and PackLifecycle state machines with validated transitions
 // and SHA-256 verification tracking. Zero dependency on platform/network I/O.
 
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-
-#include <ankerl/unordered_dense.h>
 
 namespace client {
 
@@ -77,7 +76,12 @@ struct PackStateRecord {
 
 class ModStoreState {
 public:
-    ModStoreState() = default;
+    ModStoreState();
+    ~ModStoreState();
+    ModStoreState(const ModStoreState&) = delete;
+    ModStoreState& operator=(const ModStoreState&) = delete;
+    ModStoreState(ModStoreState&&) noexcept;
+    ModStoreState& operator=(ModStoreState&&) noexcept;
 
     [[nodiscard]] CatalogSyncMachine& Catalog() noexcept { return m_catalog; }
     [[nodiscard]] const CatalogSyncMachine& Catalog() const noexcept { return m_catalog; }
@@ -102,11 +106,12 @@ public:
     [[nodiscard]] u64 Revision() const noexcept { return m_revision; }
 
 private:
+    struct Impl;
     [[nodiscard]] PackStateRecord* FindMut(StrView pack_id) noexcept;
     void BumpRecord(PackStateRecord& rec) noexcept;
 
     CatalogSyncMachine m_catalog{};
-    ankerl::unordered_dense::map<Str, PackStateRecord> m_packs;
+    core::HeapBox<Impl> m_impl;
     u64 m_revision = 0u;
 };
 

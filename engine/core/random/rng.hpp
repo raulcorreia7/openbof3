@@ -9,9 +9,9 @@
 //   - RNGHub              : named deterministic stream isolator derived from a master seed
 
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <array>
 #include <utility>
 #include <vector>
@@ -158,6 +158,12 @@ public:
     static inline constexpr StrID kStreamFxCosmetic = "fx_cosmetic"_id;
 
     explicit RNGHub(u64 master_seed = 0);
+    ~RNGHub();
+
+    RNGHub(const RNGHub&) = delete;
+    RNGHub& operator=(const RNGHub&) = delete;
+    RNGHub(RNGHub&&) noexcept;
+    RNGHub& operator=(RNGHub&&) noexcept;
 
     void Reseed(u64 master_seed);
     [[nodiscard]] u64 MasterSeed() const noexcept { return m_master_seed; }
@@ -180,8 +186,9 @@ public:
     [[nodiscard]] bool DeserializeStreams(u64 master_seed, Span<const StreamEntry> entries);
 
 private:
+    struct Impl;
     u64 m_master_seed = 0;
-    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> m_streams;
+    HeapBox<Impl> m_impl;
 };
 
 } // namespace core

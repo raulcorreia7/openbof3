@@ -439,14 +439,58 @@ void FileWatcher::Stop() {
     m_impl->Stop();
 }
 
-PollFileWatcher::PollFileWatcher() noexcept : PollFileWatcher(0u, PathMode::Full) {}
+struct PollFileWatcher::Impl {
+    struct FileStamp {
+        i64 mtime_ticks = 0;
+        u64 size = 0;
+    };
 
-PollFileWatcher::PollFileWatcher(u64 debounce_ms, PathMode path_mode) noexcept
-    : m_debounce_ns(SaturatingDebounceNs(debounce_ms)), m_path_mode(path_mode) {}
+    using Snapshot = ankerl::unordered_dense::map<Str, FileStamp>;
+    struct WatchedRoot {
+        Str root;
+        Str key;
+        Snapshot snapshot;
+        Snapshot scratch;
+    };
 
-u64 PollFileWatcher::NowNs() noexcept {
-    return platform::NowNs();
+    static bool ScanSnapshot(StrView root, Snapshot& out) {
+        namespace fs = std::filesystem;
+        out.clear();
+
+        const fs::path root_path = PathFromUtf8(root);
+        if (root_path.empty()) return false;
+        std::error_code ec;
+        const bool is_dir = fs::is_directory(root_path, ec);
+        if (ec) return false;
+        if (!is_dir) return true;
+
+        Str relative;
+        i64 ticks = 0;
+        u64 fsize = 0;
+        for (fs::recursive_directory_iterator it(root_path, fs::directory_options::skip_permission_denied, ec), end;
+             it != end; it.increment(ec)) {
+            if (ec) return false;
+            if (ReadRegularEntryStamp(*it, root_path, relative, ticks, fsize)) {
+                out.insert_or_assign(relative, FileStamp{ticks, fsize});
+            }
+        }
+        return !ec;
+    }
+
+    u64 debounce_ns = 0u;
+    u64 last_poll_ns = 0u;
+    PathMode path_mode = PathMode::Full;
+    std::vector<WatchedRoot> roots;
+};
+
+PollFileWatcher::PollFileWatcher() : PollFileWatcher(0u, PathMode::Full) {}
+
+PollFileWatcher::PollFileWatcher(u64 debounce_ms, PathMode path_mode) : m_impl(core::MakeHeapBox<Impl>()) {
+    m_impl->debounce_ns = SaturatingDebounceNs(debounce_ms);
+    m_impl->path_mode = path_mode;
 }
+
+PollFileWatcher::~PollFileWatcher() = default;
 
 bool PollFileWatcher::WatchDirectory(StrView directory) {
     namespace fs = std::filesystem;
@@ -459,32 +503,32 @@ bool PollFileWatcher::WatchDirectory(StrView directory) {
 
     std::error_code canon_ec;
     const fs::path canonical = fs::weakly_canonical(root, canon_ec);
-    WatchedRoot entry;
+    Impl::WatchedRoot entry;
     entry.root = PathToUtf8(root);
     entry.key = GenericPathToUtf8(canon_ec ? root.lexically_normal() : canonical);
-    ScanSnapshot(entry.root, entry.snapshot);
+    Impl::ScanSnapshot(entry.root, entry.snapshot);
 
-    const auto existing = std::ranges::find(m_roots, entry.key, &WatchedRoot::key);
-    if (existing != m_roots.end()) {
+    const auto existing = std::ranges::find(m_impl->roots, entry.key, &Impl::WatchedRoot::key);
+    if (existing != m_impl->roots.end()) {
         *existing = std::move(entry);
     } else {
-        m_roots.push_back(std::move(entry));
+        m_impl->roots.push_back(std::move(entry));
     }
-    m_last_poll_ns = NowNs();
+    m_impl->last_poll_ns = NowNs();
     return true;
 }
 
 std::vector<io::FileChangeEvent> PollFileWatcher::PollChanges() {
     std::vector<io::FileChangeEvent> events;
-    if (m_roots.empty()) return events;
+    if (m_impl->roots.empty()) return events;
 
     const u64 now = NowNs();
-    if (WithinDebounceWindow(m_debounce_ns, m_last_poll_ns, now)) return events;
-    m_last_poll_ns = now;
+    if (WithinDebounceWindow(m_impl->debounce_ns, m_impl->last_poll_ns, now)) return events;
+    m_impl->last_poll_ns = now;
 
-    for (auto& root : m_roots) {
-        if (!ScanSnapshot(root.root, root.scratch)) continue;
-        CollectRootDiff(root.root, root.snapshot, root.scratch, now, m_path_mode, events);
+    for (auto& root : m_impl->roots) {
+        if (!Impl::ScanSnapshot(root.root, root.scratch)) continue;
+        CollectRootDiff(root.root, root.snapshot, root.scratch, now, m_impl->path_mode, events);
         root.snapshot.swap(root.scratch);
     }
 
@@ -493,32 +537,8 @@ std::vector<io::FileChangeEvent> PollFileWatcher::PollChanges() {
 }
 
 void PollFileWatcher::Stop() {
-    m_roots.clear();
-    m_last_poll_ns = 0u;
-}
-
-bool PollFileWatcher::ScanSnapshot(StrView root, Snapshot& out) {
-    namespace fs = std::filesystem;
-    out.clear();
-
-    const fs::path root_path = PathFromUtf8(root);
-    if (root_path.empty()) return false;
-    std::error_code ec;
-    const bool is_dir = fs::is_directory(root_path, ec);
-    if (ec) return false;
-    if (!is_dir) return true;
-
-    Str relative;
-    i64 ticks = 0;
-    u64 fsize = 0;
-    for (fs::recursive_directory_iterator it(root_path, fs::directory_options::skip_permission_denied, ec), end;
-         it != end; it.increment(ec)) {
-        if (ec) return false;
-        if (ReadRegularEntryStamp(*it, root_path, relative, ticks, fsize)) {
-            out.insert_or_assign(relative, FileStamp{ticks, fsize});
-        }
-    }
-    return !ec;
+    m_impl->roots.clear();
+    m_impl->last_poll_ns = 0u;
 }
 
 std::unique_ptr<io::IFileWatcher> MakeNativeFileWatcher(u64 debounce_ms) {

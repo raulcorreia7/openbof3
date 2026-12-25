@@ -178,19 +178,22 @@ void InputController::ResetDefaults() {
 
 bool InputController::RegisterAction(StrID id, StrView name, u32 bit_index) {
     if (!id) return false;
-    if (m_action_index.contains(id.hash)) return true;
+    const auto it = std::ranges::lower_bound(m_action_index, id.hash, {}, &std::pair<u64, usize>::first);
+    if (it != m_action_index.end() && it->first == id.hash) return true;
     const usize idx = m_actions.size();
     InputActionRecord rec{};
     rec.id = id;
     rec.name = Str{name};
     rec.bit_index = bit_index;
     m_actions.push_back(std::move(rec));
-    m_action_index.emplace(id.hash, idx);
+    m_action_index.emplace(it, id.hash, idx);
     return true;
 }
 
 bool InputController::HasAction(StrID id) const noexcept {
-    return id && m_action_index.contains(id.hash);
+    if (!id) return false;
+    const auto it = std::ranges::lower_bound(m_action_index, id.hash, {}, &std::pair<u64, usize>::first);
+    return it != m_action_index.end() && it->first == id.hash;
 }
 
 StrID InputController::ActionIdByName(StrView name) const noexcept {
@@ -372,14 +375,14 @@ void InputController::EndFrame(f64 dt_sec) noexcept {
 
 InputActionRecord* InputController::FindAction(StrID id) noexcept {
     if (!id) return nullptr;
-    const auto it = m_action_index.find(id.hash);
-    return it == m_action_index.end() ? nullptr : &m_actions[it->second];
+    const auto it = std::ranges::lower_bound(m_action_index, id.hash, {}, &std::pair<u64, usize>::first);
+    return (it != m_action_index.end() && it->first == id.hash) ? &m_actions[it->second] : nullptr;
 }
 
 const InputActionRecord* InputController::FindAction(StrID id) const noexcept {
     if (!id) return nullptr;
-    const auto it = m_action_index.find(id.hash);
-    return it == m_action_index.end() ? nullptr : &m_actions[it->second];
+    const auto it = std::ranges::lower_bound(m_action_index, id.hash, {}, &std::pair<u64, usize>::first);
+    return (it != m_action_index.end() && it->first == id.hash) ? &m_actions[it->second] : nullptr;
 }
 
 bool InputController::IsDown(StrID action) const noexcept {

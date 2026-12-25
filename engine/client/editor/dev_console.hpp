@@ -5,12 +5,11 @@
 
 #include <engine/core/log.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-#include <array>
 #include <functional>
-#include <mutex>
 #include <vector>
 
 namespace client {
@@ -76,7 +75,7 @@ public:
     void AppendLine(StrView text, core::LogLevel level = core::LogLevel::Info, StrView channel = "console");
     void ClearLogs();
     void SetLogFilterText(StrView filter);
-    [[nodiscard]] StrView LogFilterText() const noexcept { return m_log_filter; }
+    [[nodiscard]] StrView LogFilterText() const noexcept;
     [[nodiscard]] std::vector<DevConsoleLogEntry> SnapshotLogs(usize max_lines = kMaxLogLines) const;
     [[nodiscard]] usize LogCount() const;
 
@@ -90,18 +89,14 @@ private:
         DevCommandHandler handler;
     };
 
+    struct LogRing;
+
     static void LogSinkCallback(const core::LogRecord& record, void* user_data);
     void PushLogEntry(u64 seq, core::LogLevel level, StrView channel, StrView message);
-    [[nodiscard]] bool MatchesFilterLocked(const DevConsoleLogEntry& entry) const noexcept;
     [[nodiscard]] Str FormatHelp() const;
     void PushHistory(const Str& command);
 
-    mutable std::mutex m_log_mtx;
-    std::array<DevConsoleLogEntry, kMaxLogLines> m_logs{};
-    usize m_log_head = 0u;
-    usize m_log_count = 0u;
-    u64 m_local_sequence = 0u;
-    Str m_log_filter;
+    core::HeapBox<LogRing> m_log_ring;
 
     std::vector<CommandEntry> m_commands;
     std::vector<Str> m_history;

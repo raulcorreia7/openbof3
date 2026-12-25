@@ -7,10 +7,9 @@
 
 #include <engine/core/io/async_vfs.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
-#include <memory>
 #include <vector>
 
 namespace rhi {
@@ -73,18 +72,12 @@ public:
     void InvalidatePath(StrView source_path);
     void ClearMemoryCache();
 
-    [[nodiscard]] u64 CompileCount() const noexcept { return m_compile_count; }
-    [[nodiscard]] u64 CacheHitCount() const noexcept { return m_cache_hit_count; }
+    [[nodiscard]] u64 CompileCount() const noexcept;
+    [[nodiscard]] u64 CacheHitCount() const noexcept;
 
 private:
-    struct CompilerState;
-    Str m_cache_dir;
-    io::IFileWatcher* m_watcher = nullptr;
-    std::unique_ptr<CompilerState> m_compiler;
-    ankerl::unordered_dense::map<u64, CompiledShader> m_memory_cache;
-    ankerl::unordered_dense::map<Str, std::vector<u64>> m_hashes_by_path;
-    u64 m_compile_count = 0;
-    u64 m_cache_hit_count = 0;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace rhi

@@ -42,13 +42,6 @@ f64 ResolveTickSeconds(const PlaybackStream* stream, f64 fallback) {
     return 1.0 / stream->tick_rate;
 }
 
-void OpenPcmCapture(const Str& pcm_out, bool has_stream, std::ofstream& pcm) {
-    if (pcm_out.empty()) return;
-    if (!has_stream) throw std::invalid_argument("this game does not supply continuous PCM");
-    pcm.open(PathFromUtf8(pcm_out), std::ios::binary | std::ios::noreplace);
-    if (!pcm) throw std::runtime_error("cannot create new PCM capture");
-}
-
 bool VfsStatFile(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
     auto* vfs = static_cast<io::AsyncVFS*>(ctx);
     if (!vfs || !path) return false;
@@ -148,9 +141,41 @@ void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority
 
 } // namespace
 
+struct Client::PcmCapture {
+    std::ofstream stream{};
+};
+
+Client::SessionState::SessionState() = default;
+Client::SessionState::~SessionState() = default;
+
 Client::Client(const Options& opts) : m_sim(opts, m_core) {}
 
 Client::~Client() = default;
+
+void Client::OpenPcmCapture(const Str& pcm_out, bool has_stream) {
+    if (pcm_out.empty()) return;
+    if (!has_stream) throw std::invalid_argument("this game does not supply continuous PCM");
+    if (!m_session.pcm) m_session.pcm = core::MakeHeapBox<PcmCapture>();
+    m_session.pcm->stream.open(PathFromUtf8(pcm_out), std::ios::binary | std::ios::noreplace);
+    if (!m_session.pcm->stream) throw std::runtime_error("cannot create new PCM capture");
+}
+
+bool Client::IsPcmCaptureOpen() const noexcept {
+    return m_session.pcm && m_session.pcm->stream.is_open();
+}
+
+void Client::WritePcmCapture(Span<const i16> samples) {
+    if (!IsPcmCaptureOpen()) return;
+    if (!samples.empty()) {
+        m_session.pcm->stream.write(reinterpret_cast<const char*>(samples.data()),
+                                    static_cast<std::streamsize>(samples.size_bytes()));
+    }
+    if (!m_session.pcm->stream) throw std::runtime_error("PCM capture write failed");
+}
+
+void Client::FlushPcmCapture() {
+    if (IsPcmCaptureOpen() && !m_session.pcm->stream.flush()) throw std::runtime_error("PCM capture flush failed");
+}
 
 void Client::ConfigureCleanroomServices() {
     using core::operator""_id;
@@ -261,7 +286,7 @@ void Client::OpenStreamAndMedia() {
     const bool pack_mode = !options.packs.empty() && options.disc.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
-    OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract(), m_session.pcm);
+    OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
     if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs))

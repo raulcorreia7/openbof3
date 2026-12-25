@@ -15,8 +15,8 @@
 #include <openbof/sdk/pack.hpp>
 #include <openbof/sdk/types.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace openbof::modding {
@@ -89,7 +89,7 @@ private:
     ModLoaderStage m_stage = ModLoaderStage::Idle;
     PackPlan m_plan{};
     std::vector<ModPackage> m_ordered_packages;
-    ankerl::unordered_dense::map<Str, Str> m_merged_locales;
+    std::vector<std::pair<Str, Str>> m_merged_locales;
 };
 
 } // namespace openbof::modding

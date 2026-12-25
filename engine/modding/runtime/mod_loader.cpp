@@ -1,6 +1,8 @@
 #include <openbof/modding/mod_loader.hpp>
 #include <openbof/modding/prototype_luau.hpp>
 
+#include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <utility>
 
 namespace openbof::modding {
@@ -147,7 +149,10 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::RunStage1Data() {
     m_prototypes = std::move(staged);
     data.Prototypes().Freeze();
     m_luau.Prototypes() = std::move(data.Prototypes());
-    m_merged_locales = std::move(locales);
+    m_merged_locales.clear();
+    m_merged_locales.reserve(locales.size());
+    for (auto& [k, v] : locales) m_merged_locales.emplace_back(k, std::move(v));
+    std::ranges::sort(m_merged_locales, {}, &std::pair<Str, Str>::first);
     m_stage = ModLoaderStage::Stage1Frozen;
     return report;
 }
@@ -225,8 +230,8 @@ void TwoStageModLoader::Reset() {
 }
 
 Opt<StrView> TwoStageModLoader::MergedLocale(StrView locale_key) const noexcept {
-    const auto it = m_merged_locales.find(Str(locale_key));
-    if (it == m_merged_locales.end()) return std::nullopt;
+    const auto it = std::ranges::lower_bound(m_merged_locales, locale_key, {}, &std::pair<Str, Str>::first);
+    if (it == m_merged_locales.end() || it->first != locale_key) return std::nullopt;
     return StrView{it->second};
 }
 

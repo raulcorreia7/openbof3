@@ -1,13 +1,19 @@
+#include <engine/core/memory/arena.hpp>
+
 #include "luau_vm_util.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <modding/prototype_store.hpp>
 #include <utility>
 
 namespace modding {
+
+using core::VirtualArena;
 
 namespace {
 
@@ -605,21 +611,44 @@ StrView FrozenPrototype::WriterOf(StrView field) const noexcept {
     return source_mod;
 }
 
-PrototypeStore::PrototypeStore(usize arena_reserve_bytes)
-    : m_arena(std::make_unique<core::VirtualArena>(core::VirtualArenaConfig{
-          arena_reserve_bytes, core::kDefaultVirtualCommitGranularity, "PrototypeStore", core::MemTag::General})) {}
+struct PrototypeStore::Impl {
+    struct CategorySlice {
+        StrView name;
+        Span<const FrozenPrototype> protos;
+        ankerl::unordered_dense::map<StrView, u32> id_to_index;
+    };
+
+    explicit Impl(usize arena_reserve_bytes)
+        : arena(std::make_unique<core::VirtualArena>(core::VirtualArenaConfig{
+              arena_reserve_bytes, core::kDefaultVirtualCommitGranularity, "PrototypeStore", core::MemTag::General})) {}
+
+    std::unique_ptr<core::VirtualArena> arena;
+    std::vector<CategorySlice> categories;
+    ankerl::unordered_dense::map<StrView, u16> category_index;
+    usize total_count = 0;
+};
+
+struct DataStage::Impl {
+    ankerl::unordered_dense::map<Str, PrototypeSchema> schemas;
+};
+
+PrototypeStore::PrototypeStore(usize arena_reserve_bytes) : m_impl(core::MakeHeapBox<Impl>(arena_reserve_bytes)) {}
+PrototypeStore::~PrototypeStore() = default;
+PrototypeStore::PrototypeStore(PrototypeStore&&) noexcept = default;
+PrototypeStore& PrototypeStore::operator=(PrototypeStore&&) noexcept = default;
 
 const FrozenPrototype* PrototypeStore::Get(PrototypeHandle handle) const noexcept {
-    if (!handle.Valid() || handle.category >= m_categories.size()) return nullptr;
-    const auto& slice = m_categories[handle.category];
+    if (!handle.Valid() || !m_impl || handle.category >= m_impl->categories.size()) return nullptr;
+    const auto& slice = m_impl->categories[handle.category];
     if (handle.index >= slice.protos.size()) return nullptr;
     return &slice.protos[handle.index];
 }
 
 PrototypeHandle PrototypeStore::Find(StrView category, StrView id) const noexcept {
-    const auto cit = m_category_index.find(category);
-    if (cit == m_category_index.end()) return {};
-    const auto& slice = m_categories[cit->second];
+    if (!m_impl) return {};
+    const auto cit = m_impl->category_index.find(category);
+    if (cit == m_impl->category_index.end()) return {};
+    const auto& slice = m_impl->categories[cit->second];
     const auto iit = slice.id_to_index.find(id);
     if (iit == slice.id_to_index.end()) return {};
     return PrototypeHandle{cit->second, iit->second};
@@ -629,22 +658,41 @@ const FrozenPrototype* PrototypeStore::FindProto(StrView category, StrView id) c
     return Get(Find(category, id));
 }
 
+u16 PrototypeStore::CategoryCount() const noexcept {
+    return m_impl ? static_cast<u16>(m_impl->categories.size()) : u16{0u};
+}
+
 StrView PrototypeStore::CategoryName(u16 category_idx) const noexcept {
-    return category_idx < m_categories.size() ? m_categories[category_idx].name : StrView{};
+    return (m_impl && category_idx < m_impl->categories.size()) ? m_impl->categories[category_idx].name : StrView{};
 }
 
 Span<const FrozenPrototype> PrototypeStore::CategoryPrototypes(u16 category_idx) const noexcept {
-    return category_idx < m_categories.size() ? m_categories[category_idx].protos : Span<const FrozenPrototype>{};
+    return (m_impl && category_idx < m_impl->categories.size()) ? m_impl->categories[category_idx].protos
+                                                                : Span<const FrozenPrototype>{};
 }
 
 usize PrototypeStore::Count(StrView category) const noexcept {
-    const auto cit = m_category_index.find(category);
-    return cit != m_category_index.end() ? m_categories[cit->second].protos.size() : 0u;
+    if (!m_impl) return 0u;
+    const auto cit = m_impl->category_index.find(category);
+    return cit != m_impl->category_index.end() ? m_impl->categories[cit->second].protos.size() : 0u;
 }
+
+usize PrototypeStore::TotalCount() const noexcept {
+    return m_impl ? m_impl->total_count : 0u;
+}
+
+usize PrototypeStore::ArenaBytesUsed() const noexcept {
+    return (m_impl && m_impl->arena) ? m_impl->arena->Used() : 0u;
+}
+
+DataStage::DataStage() : m_impl(core::MakeHeapBox<Impl>()) {}
+DataStage::~DataStage() = default;
+DataStage::DataStage(DataStage&&) noexcept = default;
+DataStage& DataStage::operator=(DataStage&&) noexcept = default;
 
 void DataStage::RegisterSchema(PrototypeSchema schema) {
     const Str key = schema.category;
-    m_schemas.insert_or_assign(key, std::move(schema));
+    m_impl->schemas.insert_or_assign(key, std::move(schema));
 }
 
 Expected<PrototypeStore, std::vector<ValidationIssue>>
@@ -675,17 +723,17 @@ DataStage::Run(Span<const MountedPackInfo> ordered_packs, const FrozenSettings& 
     }
 
     std::vector<ValidationIssue> issues;
-    ValidateAllPrototypes(tracked, m_schemas, issues);
+    ValidateAllPrototypes(tracked, m_impl->schemas, issues);
     if (!issues.empty()) return std::unexpected(std::move(issues));
 
     PrototypeStore store;
-    auto& arena = *store.m_arena;
+    auto& arena = *store.m_impl->arena;
     std::vector<Str> sorted_cats;
     sorted_cats.reserve(tracked.size());
     for (const auto& [cat, _] : tracked) sorted_cats.push_back(cat);
     std::ranges::sort(sorted_cats);
 
-    store.m_categories.reserve(sorted_cats.size());
+    store.m_impl->categories.reserve(sorted_cats.size());
     for (u16 cat_idx = 0; cat_idx < static_cast<u16>(sorted_cats.size()); ++cat_idx) {
         const Str& cat_name = sorted_cats[cat_idx];
         const auto& bucket = tracked.at(cat_name);
@@ -696,7 +744,7 @@ DataStage::Run(Span<const MountedPackInfo> ordered_packs, const FrozenSettings& 
 
         const StrView frozen_cat = ArenaDupString(arena, cat_name);
         auto protos = arena.AllocSpan<FrozenPrototype>(sorted_ids.size());
-        PrototypeStore::CategorySlice slice{};
+        PrototypeStore::Impl::CategorySlice slice{};
         slice.name = frozen_cat;
         slice.id_to_index.reserve(sorted_ids.size());
         for (u32 idx = 0; idx < static_cast<u32>(sorted_ids.size()); ++idx) {
@@ -704,9 +752,9 @@ DataStage::Run(Span<const MountedPackInfo> ordered_packs, const FrozenSettings& 
             slice.id_to_index.insert_or_assign(protos[idx].id, idx);
         }
         slice.protos = Span<const FrozenPrototype>{protos.data(), protos.size()};
-        store.m_category_index.insert_or_assign(frozen_cat, cat_idx);
-        store.m_total_count += sorted_ids.size();
-        store.m_categories.push_back(std::move(slice));
+        store.m_impl->category_index.insert_or_assign(frozen_cat, cat_idx);
+        store.m_impl->total_count += sorted_ids.size();
+        store.m_impl->categories.push_back(std::move(slice));
     }
     return store;
 }

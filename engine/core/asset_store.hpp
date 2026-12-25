@@ -4,15 +4,11 @@
 
 #include <engine/core/io/async_vfs.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
-#include <atomic>
-#include <condition_variable>
 #include <functional>
 #include <memory>
-#include <mutex>
-#include <shared_mutex>
 #include <vector>
 
 namespace core {
@@ -53,14 +49,18 @@ inline constexpr StrID kFormatUtf8 = "utf8"_id;
 class FormatRegistry {
 public:
     FormatRegistry();
+    ~FormatRegistry();
+
+    FormatRegistry(const FormatRegistry&) = delete;
+    FormatRegistry& operator=(const FormatRegistry&) = delete;
 
     void RegisterAdapter(StrID format, FormatDecodeFn fn);
     [[nodiscard]] bool HasAdapter(StrID format) const;
     [[nodiscard]] Expected<AssetPayload, AssetError> Decode(StrID format, ByteSpan raw_bytes) const;
 
 private:
-    mutable std::shared_mutex m_mtx;
-    ankerl::unordered_dense::map<StrID, FormatDecodeFn> m_adapters;
+    struct Impl;
+    HeapBox<Impl> m_impl;
 };
 
 // Uncapped async residency cache: deduplicates concurrent requests, tracks ref-counts,
@@ -107,36 +107,8 @@ public:
     [[nodiscard]] u64 InvalidationCount() const noexcept;
 
 private:
-    struct Entry {
-        u32 generation = 1;
-        bool occupied = false;
-        StrID asset_id{};
-        Str vfs_path;
-        StrID format{};
-        u32 ref_count = 0;
-        u64 load_epoch = 0;
-        AssetState state = AssetState::Pending;
-        AssetError error = AssetError::None;
-        std::shared_ptr<const AssetPayload> payload;
-    };
-
-    void DispatchLoadLocked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrID format);
-    void InvalidateSlotLocked(u32 slot_index);
-    [[nodiscard]] static constexpr u32 NextGeneration(u32 gen) noexcept {
-        return gen == std::numeric_limits<u32>::max() ? 1u : gen + 1u;
-    }
-
-    io::AsyncVFS& m_vfs;
-    FormatRegistry m_adapters;
-
-    mutable std::mutex m_mtx;
-    mutable std::condition_variable m_cv;
-    std::vector<Entry> m_slots;
-    std::vector<u32> m_free_list;
-    ankerl::unordered_dense::map<StrID, u32> m_by_id;
-    u64 m_in_flight = 0;
-    std::atomic<u64> m_dispatch_count{0};
-    std::atomic<u64> m_invalidation_count{0};
+    struct Impl;
+    HeapBox<Impl> m_impl;
 };
 
 } // namespace core

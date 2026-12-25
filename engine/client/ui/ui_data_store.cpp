@@ -1,6 +1,7 @@
 #include <engine/client/ui_document.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -140,37 +141,82 @@ template <class T> [[nodiscard]] Opt<T> GetTyped(const UIDataStore& store, StrVi
 
 } // namespace
 
+struct UIDataStore::Impl {
+    struct TransparentStrHash {
+        using is_transparent = void;
+        [[nodiscard]] usize operator()(StrView s) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(s); }
+        [[nodiscard]] usize operator()(const Str& s) const noexcept {
+            return ankerl::unordered_dense::hash<StrView>{}(s);
+        }
+    };
+
+    struct TransparentStrEqual {
+        using is_transparent = void;
+        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
+    };
+
+    struct ObserverEntry {
+        u64 id = 0u;
+        Str key;
+        UIDataObserver fn;
+    };
+
+    void NotifyObservers(StrView key, const UIDataValue& value) {
+        if (observers.empty()) return;
+        const auto snapshot = observers;
+        for (const ObserverEntry& entry : snapshot) {
+            if (entry.fn && (entry.key.empty() || entry.key == key)) {
+                entry.fn(key, value);
+            }
+        }
+    }
+
+    ankerl::unordered_dense::map<Str, UIDataValue, TransparentStrHash, TransparentStrEqual> values;
+    std::vector<ObserverEntry> observers;
+    u64 next_observer_id = 1u;
+    u64 revision = 0u;
+};
+
+UIDataStore::UIDataStore() : m_impl(core::MakeHeapBox<Impl>()) {}
+UIDataStore::~UIDataStore() = default;
+UIDataStore::UIDataStore(UIDataStore&&) noexcept = default;
+UIDataStore& UIDataStore::operator=(UIDataStore&&) noexcept = default;
+
+u64 UIDataStore::Revision() const noexcept {
+    return m_impl ? m_impl->revision : 0u;
+}
+
 bool UIDataStore::Set(StrView key, UIDataValue value) {
     if (key.empty()) return false;
-    auto it = m_values.find(key);
-    if (it != m_values.end() && it->second == value) return false;
-    if (it != m_values.end()) {
+    auto it = m_impl->values.find(key);
+    if (it != m_impl->values.end() && it->second == value) return false;
+    if (it != m_impl->values.end()) {
         it->second = std::move(value);
-        ++m_revision;
-        NotifyObservers(key, it->second);
+        ++m_impl->revision;
+        m_impl->NotifyObservers(key, it->second);
         return true;
     }
-    auto [inserted, ok] = m_values.emplace(Str{key}, std::move(value));
+    auto [inserted, ok] = m_impl->values.emplace(Str{key}, std::move(value));
     (void)ok;
-    ++m_revision;
-    NotifyObservers(key, inserted->second);
+    ++m_impl->revision;
+    m_impl->NotifyObservers(key, inserted->second);
     return true;
 }
 
 bool UIDataStore::erase(StrView key) {
     if (key.empty()) return false;
-    const auto it = m_values.find(key);
-    if (it == m_values.end()) return false;
-    m_values.erase(it);
-    ++m_revision;
+    const auto it = m_impl->values.find(key);
+    if (it == m_impl->values.end()) return false;
+    m_impl->values.erase(it);
+    ++m_impl->revision;
     const UIDataValue empty{};
-    NotifyObservers(key, empty);
+    m_impl->NotifyObservers(key, empty);
     return true;
 }
 
 const UIDataValue* UIDataStore::get(StrView key) const noexcept {
-    const auto it = m_values.find(key);
-    return it == m_values.end() ? nullptr : &it->second;
+    const auto it = m_impl->values.find(key);
+    return it == m_impl->values.end() ? nullptr : &it->second;
 }
 
 Opt<bool> UIDataStore::GetBool(StrView key) const noexcept {
@@ -194,27 +240,18 @@ Opt<StrView> UIDataStore::GetString(StrView key) const noexcept {
 
 UIObserverHandle UIDataStore::Subscribe(StrView key, UIDataObserver observer) {
     if (!observer) return {};
-    const u64 id = m_next_observer_id++;
-    m_observers.push_back(ObserverEntry{.id = id, .key = Str{key}, .fn = std::move(observer)});
+    const u64 id = m_impl->next_observer_id++;
+    m_impl->observers.push_back(Impl::ObserverEntry{.id = id, .key = Str{key}, .fn = std::move(observer)});
     return UIObserverHandle{.id = id};
 }
 
 bool UIDataStore::Unsubscribe(UIObserverHandle handle) {
     if (!handle.IsValid()) return false;
-    const auto it = std::ranges::find_if(m_observers, [handle](const ObserverEntry& e) { return e.id == handle.id; });
-    if (it == m_observers.end()) return false;
-    m_observers.erase(it);
+    const auto it =
+        std::ranges::find_if(m_impl->observers, [handle](const Impl::ObserverEntry& e) { return e.id == handle.id; });
+    if (it == m_impl->observers.end()) return false;
+    m_impl->observers.erase(it);
     return true;
-}
-
-void UIDataStore::NotifyObservers(StrView key, const UIDataValue& value) {
-    if (m_observers.empty()) return;
-    const auto snapshot = m_observers;
-    for (const ObserverEntry& entry : snapshot) {
-        if (entry.fn && (entry.key.empty() || entry.key == key)) {
-            entry.fn(key, value);
-        }
-    }
 }
 
 Str UIDataStore::FormatValue(const UIDataValue& value) {

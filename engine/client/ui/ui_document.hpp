@@ -8,9 +8,9 @@
 #include <engine/client/ui_markdown.hpp>
 #include <engine/client/ui_texture_bank.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <functional>
 #include <variant>
 #include <vector>
@@ -47,7 +47,12 @@ struct UIObserverHandle {
 
 class UIDataStore {
 public:
-    UIDataStore() = default;
+    UIDataStore();
+    ~UIDataStore();
+    UIDataStore(const UIDataStore&) = delete;
+    UIDataStore& operator=(const UIDataStore&) = delete;
+    UIDataStore(UIDataStore&&) noexcept;
+    UIDataStore& operator=(UIDataStore&&) noexcept;
 
     // Updates key; bumps revision and notifies observers only when value changes.
     bool Set(StrView key, UIDataValue value);
@@ -63,7 +68,7 @@ public:
     [[nodiscard]] UIObserverHandle Subscribe(StrView key, UIDataObserver observer);
     bool Unsubscribe(UIObserverHandle handle);
 
-    [[nodiscard]] u64 Revision() const noexcept { return m_revision; }
+    [[nodiscard]] u64 Revision() const noexcept;
     [[nodiscard]] static Str FormatValue(const UIDataValue& value);
 
     // Resolves ${key}, ${key|fallback}, and $${escaped} placeholders.
@@ -74,31 +79,8 @@ public:
     [[nodiscard]] bool EvaluateCondition(StrView expr) const;
 
 private:
-    struct TransparentStrHash {
-        using is_transparent = void;
-        [[nodiscard]] usize operator()(StrView s) const noexcept { return ankerl::unordered_dense::hash<StrView>{}(s); }
-        [[nodiscard]] usize operator()(const Str& s) const noexcept {
-            return ankerl::unordered_dense::hash<StrView>{}(s);
-        }
-    };
-
-    struct TransparentStrEqual {
-        using is_transparent = void;
-        [[nodiscard]] bool operator()(StrView a, StrView b) const noexcept { return a == b; }
-    };
-
-    struct ObserverEntry {
-        u64 id = 0u;
-        Str key;
-        UIDataObserver fn;
-    };
-
-    void NotifyObservers(StrView key, const UIDataValue& value);
-
-    ankerl::unordered_dense::map<Str, UIDataValue, TransparentStrHash, TransparentStrEqual> m_values;
-    std::vector<ObserverEntry> m_observers;
-    u64 m_next_observer_id = 1u;
-    u64 m_revision = 0u;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 // --- Explicit UI View State FSM ---

@@ -3,6 +3,7 @@
 #include <engine/client/editor_workspace.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/renderer.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
 
 #include "../dev_overlay.hpp"
@@ -13,7 +14,6 @@
 #include "options.hpp"
 
 #include <chrono>
-#include <fstream>
 
 namespace client {
 
@@ -37,6 +37,10 @@ private:
     void ConfigureCleanroomServices();
     void OpenRuntimeModule();
     void OpenStreamAndMedia();
+    void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
+    [[nodiscard]] bool IsPcmCaptureOpen() const noexcept;
+    void WritePcmCapture(core::Span<const core::i16> samples);
+    void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
     void ReloadHotSwapMods(bool& all_ok, core::Str& error_detail);
     void ReloadHotSwapShaders(bool& all_ok, core::Str& error_detail);
@@ -106,8 +110,13 @@ private:
         std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers{};
     };
 
+    struct PcmCapture;
+
     struct SessionState {
-        std::ofstream pcm{};
+        SessionState();
+        ~SessionState();
+
+        core::HeapBox<PcmCapture> pcm{};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;
         core::u32 pending_dev_steps = 0;

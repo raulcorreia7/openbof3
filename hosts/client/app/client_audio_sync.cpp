@@ -1,7 +1,6 @@
 #include "client.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <stdexcept>
 
 namespace client {
@@ -11,13 +10,7 @@ using namespace sim;
 
 namespace {
 
-void FlushFramePcm(sim::RenderFrameOutput& frame, std::ofstream& pcm, Media& media, bool offscreen, bool fast) {
-    if (frame.pcm_buffer.empty() || frame.pcm_sample_rate == 0u) return;
-    if (pcm.is_open()) {
-        const Span<const i16> samples{frame.pcm_buffer};
-        pcm.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(samples.size_bytes()));
-        if (!pcm) throw std::runtime_error("PCM capture write failed");
-    }
+void SubmitFramePcm(sim::RenderFrameOutput& frame, Media& media, bool offscreen, bool fast) {
     if (!fast) {
         const auto mode = offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
         media.Submit(frame.pcm_buffer, frame, mode);
@@ -169,12 +162,8 @@ void Client::ProcessPlaybackStream(bool fast) {
     auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
     if (!stream) return;
     if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-    if (m_session.pcm.is_open()) {
-        const auto samples = stream->stereo;
-        if (!samples.empty())
-            m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                static_cast<std::streamsize>(samples.size_bytes()));
-        if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
+    if (IsPcmCaptureOpen()) {
+        WritePcmCapture(stream->stereo);
         m_sim.bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
     }
     // Record every source sample above. Do not queue accelerated PCM at normal device speed.
@@ -196,7 +185,10 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     ProcessPlaybackStream(fast);
     // End the audio borrow before another game callback. Movies own the display while playing.
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
-    FlushFramePcm(bridge.frame, m_session.pcm, m_present.media, options.offscreen, fast);
+    if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
+        WritePcmCapture(bridge.frame.pcm_buffer);
+        SubmitFramePcm(bridge.frame, m_present.media, options.offscreen, fast);
+    }
     m_present.media.ApplyFrameAudio(bridge.frame);
     if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
     if (bridge.frame.rumble.duration_ms > 0u) {

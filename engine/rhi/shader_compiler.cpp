@@ -1,11 +1,13 @@
 #include <engine/core/hash.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <shaderc/shaderc.hpp>
 
 namespace rhi {
@@ -158,20 +160,35 @@ void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& 
 
 } // namespace
 
-struct ShaderCache::CompilerState {
-    shaderc::Compiler compiler;
+struct ShaderCache::Impl {
+    Str cache_dir;
+    io::IFileWatcher* watcher = nullptr;
+    std::unique_ptr<shaderc::Compiler> compiler;
+    ankerl::unordered_dense::map<u64, CompiledShader> memory_cache;
+    ankerl::unordered_dense::map<Str, std::vector<u64>> hashes_by_path;
+    u64 compile_count = 0;
+    u64 cache_hit_count = 0;
 };
 
-ShaderCache::ShaderCache(Str cache_dir) : m_cache_dir(std::move(cache_dir)) {
-    if (!m_cache_dir.empty()) {
+ShaderCache::ShaderCache(Str cache_dir) : m_impl(core::MakeHeapBox<Impl>()) {
+    m_impl->cache_dir = std::move(cache_dir);
+    if (!m_impl->cache_dir.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(m_cache_dir, ec);
+        std::filesystem::create_directories(m_impl->cache_dir, ec);
     }
 }
 
 ShaderCache::~ShaderCache() = default;
 ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
 ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
+
+u64 ShaderCache::CompileCount() const noexcept {
+    return m_impl ? m_impl->compile_count : 0u;
+}
+
+u64 ShaderCache::CacheHitCount() const noexcept {
+    return m_impl ? m_impl->cache_hit_count : 0u;
+}
 
 u64 ShaderCache::ComputeContentHash(const ShaderCompileRequest& req) noexcept {
     unsigned int spv_version = 0;
@@ -203,20 +220,20 @@ Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequ
     const u64 hash = ComputeContentHash(req);
 
     // 1. In-memory cache hit
-    if (const auto it = m_memory_cache.find(hash); it != m_memory_cache.end()) {
-        ++m_cache_hit_count;
+    if (const auto it = m_impl->memory_cache.find(hash); it != m_impl->memory_cache.end()) {
+        ++m_impl->cache_hit_count;
         CompiledShader out = it->second;
         out.from_cache = true;
         return out;
     }
 
     // 2. Disk cache hit (zero compile hitch across cold process restarts!)
-    if (auto disk_blob = ReadDiskCache(m_cache_dir, hash)) {
-        ++m_cache_hit_count;
+    if (auto disk_blob = ReadDiskCache(m_impl->cache_dir, hash)) {
+        ++m_impl->cache_hit_count;
         CompiledShader out{req.shader_id, hash, req.target, std::move(*disk_blob), true};
-        m_memory_cache.emplace(hash, out);
+        m_impl->memory_cache.emplace(hash, out);
         if (!req.source_path.empty()) {
-            m_hashes_by_path[req.source_path].push_back(hash);
+            m_impl->hashes_by_path[req.source_path].push_back(hash);
         }
         return out;
     }
@@ -224,10 +241,10 @@ Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequ
     // 3. Cache miss -> compile requested target and persist atomically to disk cache
     std::vector<byte> blob;
     if (req.target == ShaderTarget::SpirV) {
-        if (!m_compiler) {
-            m_compiler = std::make_unique<CompilerState>();
+        if (!m_impl->compiler) {
+            m_impl->compiler = std::make_unique<shaderc::Compiler>();
         }
-        auto compiled = CompileGlslToSpirv(m_compiler->compiler, req);
+        auto compiled = CompileGlslToSpirv(*m_impl->compiler, req);
         if (!compiled.has_value()) {
             return std::unexpected(compiled.error());
         }
@@ -235,25 +252,25 @@ Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequ
     } else {
         blob = BuildDeterministicIrBlob(req, hash);
     }
-    ++m_compile_count;
+    ++m_impl->compile_count;
 
-    WriteDiskCacheAtomic(m_cache_dir, hash, blob);
+    WriteDiskCacheAtomic(m_impl->cache_dir, hash, blob);
 
     CompiledShader out{req.shader_id, hash, req.target, std::move(blob), false};
-    m_memory_cache.emplace(hash, out);
+    m_impl->memory_cache.emplace(hash, out);
     if (!req.source_path.empty()) {
-        m_hashes_by_path[req.source_path].push_back(hash);
+        m_impl->hashes_by_path[req.source_path].push_back(hash);
     }
     return out;
 }
 
 void ShaderCache::AttachWatcher(io::IFileWatcher* watcher) noexcept {
-    m_watcher = watcher;
+    m_impl->watcher = watcher;
 }
 
 u32 ShaderCache::PollHotReloads() {
-    if (m_watcher == nullptr) return 0;
-    const auto events = m_watcher->PollChanges();
+    if (m_impl->watcher == nullptr) return 0;
+    const auto events = m_impl->watcher->PollChanges();
     u32 invalidated = 0;
     for (const auto& ev : events) {
         InvalidatePath(ev.path);
@@ -263,20 +280,20 @@ u32 ShaderCache::PollHotReloads() {
 }
 
 void ShaderCache::InvalidatePath(StrView source_path) {
-    const auto it = m_hashes_by_path.find(Str(source_path));
-    if (it == m_hashes_by_path.end()) return;
+    const auto it = m_impl->hashes_by_path.find(Str(source_path));
+    if (it == m_impl->hashes_by_path.end()) return;
     for (const u64 h : it->second) {
-        m_memory_cache.erase(h);
-        if (!m_cache_dir.empty()) {
+        m_impl->memory_cache.erase(h);
+        if (!m_impl->cache_dir.empty()) {
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::path(m_cache_dir) / (HashToHex(h) + ".pso"), ec);
+            std::filesystem::remove(std::filesystem::path(m_impl->cache_dir) / (HashToHex(h) + ".pso"), ec);
         }
     }
-    m_hashes_by_path.erase(it);
+    m_impl->hashes_by_path.erase(it);
 }
 
 void ShaderCache::ClearMemoryCache() {
-    m_memory_cache.clear();
+    m_impl->memory_cache.clear();
 }
 
 } // namespace rhi

@@ -1,7 +1,9 @@
 #include <engine/client/dev_console.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <mutex>
 #include <utility>
 
 namespace client {
@@ -33,7 +35,22 @@ namespace {
 
 } // namespace
 
-DevConsole::DevConsole() {
+struct DevConsole::LogRing {
+    [[nodiscard]] bool MatchesFilterLocked(const DevConsoleLogEntry& entry) const noexcept {
+        if (log_filter.empty()) return true;
+        return ContainsIcase(entry.channel, log_filter) || ContainsIcase(entry.message, log_filter) ||
+               ContainsIcase(core::LogLevelName(entry.level).View(), log_filter);
+    }
+
+    mutable std::mutex mtx;
+    std::array<DevConsoleLogEntry, kMaxLogLines> logs{};
+    usize head = 0u;
+    usize count = 0u;
+    u64 local_sequence = 0u;
+    Str log_filter;
+};
+
+DevConsole::DevConsole() : m_log_ring(core::MakeHeapBox<LogRing>()) {
     RegisterCommand("help", "List available console commands", [this](StrView) { return FormatHelp(); });
     RegisterCommand("clear", "Clear console log buffer", [this](StrView) {
         ClearLogs();
@@ -76,11 +93,11 @@ void DevConsole::DetachLogSink() noexcept {
 }
 
 void DevConsole::PushLogEntry(u64 seq, core::LogLevel level, StrView channel, StrView message) {
-    std::scoped_lock lock(m_log_mtx);
-    const u64 final_seq = seq == 0u ? ++m_local_sequence : seq;
-    m_logs[m_log_head] = DevConsoleLogEntry{final_seq, level, Str(channel), Str(message)};
-    m_log_head = (m_log_head + 1u) % kMaxLogLines;
-    if (m_log_count < kMaxLogLines) ++m_log_count;
+    std::scoped_lock lock(m_log_ring->mtx);
+    const u64 final_seq = seq == 0u ? ++m_log_ring->local_sequence : seq;
+    m_log_ring->logs[m_log_ring->head] = DevConsoleLogEntry{final_seq, level, Str(channel), Str(message)};
+    m_log_ring->head = (m_log_ring->head + 1u) % kMaxLogLines;
+    if (m_log_ring->count < kMaxLogLines) ++m_log_ring->count;
 }
 
 void DevConsole::AppendLine(StrView text, core::LogLevel level, StrView channel) {
@@ -88,38 +105,36 @@ void DevConsole::AppendLine(StrView text, core::LogLevel level, StrView channel)
 }
 
 void DevConsole::ClearLogs() {
-    std::scoped_lock lock(m_log_mtx);
-    m_log_head = 0u;
-    m_log_count = 0u;
+    std::scoped_lock lock(m_log_ring->mtx);
+    m_log_ring->head = 0u;
+    m_log_ring->count = 0u;
 }
 
 void DevConsole::SetLogFilterText(StrView filter) {
-    std::scoped_lock lock(m_log_mtx);
-    m_log_filter.assign(filter.data(), filter.size());
+    std::scoped_lock lock(m_log_ring->mtx);
+    m_log_ring->log_filter.assign(filter.data(), filter.size());
 }
 
-bool DevConsole::MatchesFilterLocked(const DevConsoleLogEntry& entry) const noexcept {
-    if (m_log_filter.empty()) return true;
-    return ContainsIcase(entry.channel, m_log_filter) || ContainsIcase(entry.message, m_log_filter) ||
-           ContainsIcase(core::LogLevelName(entry.level).View(), m_log_filter);
+StrView DevConsole::LogFilterText() const noexcept {
+    return m_log_ring->log_filter;
 }
 
 std::vector<DevConsoleLogEntry> DevConsole::SnapshotLogs(usize max_lines) const {
-    std::scoped_lock lock(m_log_mtx);
+    std::scoped_lock lock(m_log_ring->mtx);
     std::vector<DevConsoleLogEntry> out;
-    const usize cap = std::min(max_lines, m_log_count);
+    const usize cap = std::min(max_lines, m_log_ring->count);
     out.reserve(cap);
-    for (usize i = 0u; i < m_log_count && out.size() < cap; ++i) {
-        const usize idx = (m_log_head + kMaxLogLines - 1u - i) % kMaxLogLines;
-        if (MatchesFilterLocked(m_logs[idx])) out.push_back(m_logs[idx]);
+    for (usize i = 0u; i < m_log_ring->count && out.size() < cap; ++i) {
+        const usize idx = (m_log_ring->head + kMaxLogLines - 1u - i) % kMaxLogLines;
+        if (m_log_ring->MatchesFilterLocked(m_log_ring->logs[idx])) out.push_back(m_log_ring->logs[idx]);
     }
     std::ranges::reverse(out);
     return out;
 }
 
 usize DevConsole::LogCount() const {
-    std::scoped_lock lock(m_log_mtx);
-    return m_log_count;
+    std::scoped_lock lock(m_log_ring->mtx);
+    return m_log_ring->count;
 }
 
 Str DevConsole::Submit() {

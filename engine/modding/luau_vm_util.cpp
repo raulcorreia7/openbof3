@@ -38,7 +38,7 @@ int SafeRequire(lua_State* l) {
     return 1;
 }
 
-void PushScopeMap(lua_State* l, const ankerl::unordered_dense::map<Str, SettingValue>& values) {
+void PushScopeMap(lua_State* l, Span<const SettingEntry> values) {
     lua_createtable(l, 0, static_cast<int>(values.size()));
     for (const auto& [name, val] : values) {
         lua_createtable(l, 0, 1);

@@ -192,11 +192,13 @@ if(_rg_bin AND count GREATER 64)
 		"^namespace[ \t]+bof3::(retail|importer|overlays|shell|media|domain|minigames|worldmap)([ \t]*\\{|::)"
 		engine hosts sdk games)
 
-	# 7. Header hygiene: zero `using namespace`, zero internal umbrella includes, <= 15 #includes
+	# 7. Header hygiene: zero `using namespace`, zero internal umbrella includes, zero heavy STL I/O/CV includes, <= 15 #includes
 	_rg_check("forbidden 'using namespace' in header" "-g;!*.c;-g;!*.cpp;-g;!*.inl;-g;!**/tests/**"
 		"^[ \t]*using[ \t]+namespace[ \t]+" engine hosts sdk games)
 	_rg_check("umbrella include in header" "-i;-g;!*.c;-g;!*.cpp;-g;!*.inl;-g;!**/tests/**;-g;!engine/core/core.hpp"
 		"#[ \t]*include[ \t]*[<\"]engine/(core/(base|core)|sim/sim|client/client)[.]hpp[>\"]" engine hosts sdk games)
+	_rg_check("heavy STL include in public header" "-g;!*.c;-g;!*.cpp;-g;!*.inl;-g;!**/tests/**;-g;!*_internal.hpp;-g;!internal.hpp"
+		"#[ \t]*include[ \t]*<(fstream|iostream|sstream|condition_variable)>" engine hosts sdk games)
 
 	set(_hdr_dirs)
 	foreach(_d IN ITEMS engine hosts sdk games)
@@ -377,6 +379,11 @@ else()
 				math(EXPR violations "${violations} + 1")
 			endif()
 			get_filename_component(hdr_name "${path}" NAME)
+			if(NOT hdr_name MATCHES "_internal[.]hpp$" AND NOT hdr_name STREQUAL "internal.hpp"
+					AND raw_text MATCHES "#[ \t]*include[ \t]*<(fstream|iostream|sstream|condition_variable)>")
+				message(STATUS "layer-hygiene: heavy STL include '${CMAKE_MATCH_0}' in public header ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
 			if(NOT hdr_name MATCHES "^(base|core|sim|client|platform|modding|rhi|raii|format|math|vfs)[.]hpp$"
 					AND NOT hdr_name MATCHES "_internal[.]hpp$" AND NOT hdr_name STREQUAL "internal.hpp")
 				string(REGEX MATCHALL "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"]" hdr_includes "${raw_text}")

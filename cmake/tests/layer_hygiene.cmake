@@ -83,6 +83,7 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/story/act1.cpp" "#incl
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/math/vector.hpp" "#pragma once\n#include <glm/vec3.hpp>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/packs/mod_a/scripts/deep/init.luau" "-- exempted pack subtree\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/tests/fixtures/poison/SDL3/SDL.h" "// exempted fixture subtree\n")
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/jobs/jobs_internal.hpp" "#pragma once\n#include <condition_variable>\n")
 openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(adapter_sim "engine/modding/host/package_host.cpp" "#include <engine/sim/world.hpp>\n")
@@ -96,6 +97,9 @@ openbof_forbidden_fixture(global_detail "engine/core/bad.hpp" "namespace detail 
 openbof_forbidden_fixture(legacy_retail_ns "games/bof3/bad.hpp" "namespace bof3::retail { int x; }\n")
 openbof_forbidden_fixture(using_ns_in_header "engine/core/bad.hpp" "using namespace std;\n")
 openbof_forbidden_fixture(umbrella_in_header "engine/sim/bad.hpp" "#include <engine/core/base.hpp>\n")
+openbof_forbidden_fixture(fstream_in_public_header "hosts/client/bad.hpp" "#pragma once\n#include <fstream>\n")
+openbof_forbidden_fixture(cv_in_public_header "engine/core/bad.hpp" "#pragma once\n#include <condition_variable>\n")
+openbof_forbidden_fixture(sstream_in_public_header "engine/client/bad.hpp" "#pragma once\n#include <sstream>\n")
 openbof_forbidden_fixture(sdl_in_sim "engine/sim/display.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(filesystem_in_sim "engine/sim/paths.cpp" "#include <filesystem>\n")
 openbof_forbidden_fixture(fstream_in_sim "engine/sim/loader.cpp" "#include <fstream>\n")

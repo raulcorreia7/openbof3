@@ -7,7 +7,6 @@
 #include <engine/core/math.hpp>
 #include <engine/core/scalars.hpp>
 
-#include <algorithm>
 #include <vector>
 
 namespace client {
@@ -49,24 +48,8 @@ class ShallowWaterSim {
 public:
     ShallowWaterSim() = default;
 
-    void Resize(u32 width, u32 height, f32 cell_size = 1.0f) {
-        m_width = width;
-        m_height = height;
-        m_cell_size = std::max(cell_size, kMinFluidCellSize);
-        const usize n = static_cast<usize>(width) * static_cast<usize>(height);
-        m_prev.assign(n, 0.0f);
-        m_curr.assign(n, 0.0f);
-        m_next.assign(n, 0.0f);
-        m_normals.assign(n, Vec3{0.0f, 1.0f, 0.0f});
-        m_foam.assign(n, 0.0f);
-    }
-    void Clear() noexcept {
-        std::ranges::fill(m_prev, 0.0f);
-        std::ranges::fill(m_curr, 0.0f);
-        std::ranges::fill(m_next, 0.0f);
-        std::ranges::fill(m_normals, Vec3{0.0f, 1.0f, 0.0f});
-        std::ranges::fill(m_foam, 0.0f);
-    }
+    void Resize(u32 width, u32 height, f32 cell_size = 1.0f);
+    void Clear() noexcept;
 
     void AddImpulse(u32 cx, u32 cy, f32 strength, u32 radius = 1u) noexcept;
     void Step(f32 dt, f32 wave_speed = kDefaultShallowWaveSpeed, f32 damping = kDefaultShallowDamping) noexcept;
@@ -83,16 +66,8 @@ public:
     [[nodiscard]] f32 FoamAt(u32 x, u32 y) const noexcept {
         return (x < m_width && y < m_height) ? m_foam[static_cast<usize>(y) * m_width + x] : 0.0f;
     }
-    [[nodiscard]] f32 TotalVolume() const noexcept {
-        f32 s = 0.0f;
-        for (f32 h : m_curr) s += h;
-        return s;
-    }
-    [[nodiscard]] f32 PeakAbsHeight() const noexcept {
-        f32 p = 0.0f;
-        for (f32 h : m_curr) p = std::max(p, std::abs(h));
-        return p;
-    }
+    [[nodiscard]] f32 TotalVolume() const noexcept;
+    [[nodiscard]] f32 PeakAbsHeight() const noexcept;
 
     [[nodiscard]] Span<const f32> Heights() const noexcept { return m_curr; }
     [[nodiscard]] Span<const Vec3> Normals() const noexcept { return m_normals; }
@@ -117,29 +92,11 @@ class EulerianFluidSim {
 public:
     EulerianFluidSim() = default;
 
-    void Resize(u32 width, u32 height) {
-        m_width = width;
-        m_height = height;
-        const usize n = static_cast<usize>(width) * static_cast<usize>(height);
-        for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_dens, &m_dens_prev, &m_div, &m_pressure})
-            v->assign(n, 0.0f);
-    }
-    void Clear() noexcept {
-        for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_dens, &m_dens_prev, &m_div, &m_pressure}) {
-            std::ranges::fill(*v, 0.0f);
-        }
-    }
+    void Resize(u32 width, u32 height);
+    void Clear() noexcept;
 
-    void AddForce(u32 x, u32 y, f32 fx, f32 fy) noexcept {
-        if (x < m_width && y < m_height) {
-            const usize i = static_cast<usize>(y) * m_width + x;
-            m_u[i] += fx;
-            m_v[i] += fy;
-        }
-    }
-    void AddDensity(u32 x, u32 y, f32 amount) noexcept {
-        if (x < m_width && y < m_height) m_dens[static_cast<usize>(y) * m_width + x] += amount;
-    }
+    void AddForce(u32 x, u32 y, f32 fx, f32 fy) noexcept;
+    void AddDensity(u32 x, u32 y, f32 amount) noexcept;
     void Step(f32 dt, u32 jacobi_iters = kDefaultFluidJacobiIters, f32 viscosity = kDefaultFluidViscosity,
               f32 diffusion = kDefaultFluidDiffusion) noexcept;
 
@@ -154,23 +111,8 @@ public:
     [[nodiscard]] f32 Density(u32 x, u32 y) const noexcept {
         return (x < m_width && y < m_height) ? m_dens[static_cast<usize>(y) * m_width + x] : 0.0f;
     }
-    [[nodiscard]] f32 TotalDensity() const noexcept {
-        f32 s = 0.0f;
-        for (f32 d : m_dens) s += d;
-        return s;
-    }
-    [[nodiscard]] f32 MaxAbsDivergence() const noexcept {
-        constexpr u32 kMinDivergenceGridDim = 3u;
-        if (m_width < kMinDivergenceGridDim || m_height < kMinDivergenceGridDim) return 0.0f;
-        f32 max_div = 0.0f;
-        for (u32 y = 1u; y + 1u < m_height; ++y)
-            for (u32 x = 1u; x + 1u < m_width; ++x) {
-                const usize i = static_cast<usize>(y) * m_width + x;
-                max_div = std::max(
-                    max_div, std::abs(0.5f * ((m_u[i + 1u] - m_u[i - 1u]) + (m_v[i + m_width] - m_v[i - m_width]))));
-            }
-        return max_div;
-    }
+    [[nodiscard]] f32 TotalDensity() const noexcept;
+    [[nodiscard]] f32 MaxAbsDivergence() const noexcept;
 
 private:
     u32 m_width = 0u;
@@ -205,30 +147,10 @@ class SmokeFireSim {
 public:
     SmokeFireSim() = default;
 
-    void Resize(u32 width, u32 height) {
-        m_width = width;
-        m_height = height;
-        const usize n = static_cast<usize>(width) * static_cast<usize>(height);
-        for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_fuel, &m_fuel_prev, &m_soot, &m_soot_prev, &m_curl, &m_div,
-                        &m_pressure})
-            v->assign(n, 0.0f);
-        m_temp.assign(n, kDefaultAmbientTempKelvin);
-        m_temp_prev.assign(n, kDefaultAmbientTempKelvin);
-        m_hdr_emission.assign(n, Vec3{0.0f});
-    }
-    void Clear() noexcept {
-        for (auto* v : {&m_u, &m_v, &m_fuel, &m_soot, &m_curl}) std::ranges::fill(*v, 0.0f);
-        std::ranges::fill(m_temp, kDefaultAmbientTempKelvin);
-        std::ranges::fill(m_hdr_emission, Vec3{0.0f});
-    }
+    void Resize(u32 width, u32 height);
+    void Clear() noexcept;
 
-    void InjectSource(u32 x, u32 y, f32 fuel, f32 temp_k, f32 soot = 0.0f) noexcept {
-        if (x >= m_width || y >= m_height) return;
-        const usize i = static_cast<usize>(y) * m_width + x;
-        m_fuel[i] += std::max(0.0f, fuel);
-        m_temp[i] = std::max(m_temp[i], temp_k);
-        m_soot[i] += std::max(0.0f, soot);
-    }
+    void InjectSource(u32 x, u32 y, f32 fuel, f32 temp_k, f32 soot = 0.0f) noexcept;
     void Step(f32 dt, const SmokeFireParams& params = {}) noexcept;
 
     [[nodiscard]] u32 Width() const noexcept { return m_width; }
@@ -252,27 +174,14 @@ public:
         return (x < m_width && y < m_height) ? m_hdr_emission[static_cast<usize>(y) * m_width + x] : Vec3{0.0f};
     }
     [[nodiscard]] Span<const Vec3> HdrEmissionBuffer() const noexcept { return m_hdr_emission; }
-    [[nodiscard]] f32 PeakEmissionLuminance() const noexcept {
-        f32 peak = 0.0f;
-        for (const Vec3& c : m_hdr_emission)
-            peak = std::max(peak, kLumaWeightR * c.x + kLumaWeightG * c.y + kLumaWeightB * c.z);
-        return peak;
-    }
+    [[nodiscard]] f32 PeakEmissionLuminance() const noexcept;
     [[nodiscard]] f32 MeanTemperatureYWeighted() const noexcept;
-    [[nodiscard]] f32 TotalSoot() const noexcept {
-        f32 s = 0.0f;
-        for (f32 v : m_soot) s += v;
-        return s;
-    }
+    [[nodiscard]] f32 TotalSoot() const noexcept;
 
 private:
     void ApplyCombustionAndBuoyancy(f32 dt, const SmokeFireParams& params) noexcept;
     void ApplyVorticityConfinement(f32 dt, f32 eps) noexcept;
-    void UpdateBlackbodyEmission(const SmokeFireParams& params) noexcept {
-        for (usize i = 0u; i < m_hdr_emission.size(); ++i) {
-            m_hdr_emission[i] = BlackbodyKelvinToLinearRgb(m_temp[i], params.emission_gain);
-        }
-    }
+    void UpdateBlackbodyEmission(const SmokeFireParams& params) noexcept;
 
     u32 m_width = 0u;
     u32 m_height = 0u;

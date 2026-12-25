@@ -4,7 +4,6 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <utility>
 #include <vector>
 
@@ -123,7 +122,7 @@ private:
     void UpdateEdgesAndMasks(f64 clamped_dt) noexcept;
 
     std::vector<InputActionRecord> m_actions;
-    ankerl::unordered_dense::map<u64, usize> m_action_index;
+    std::vector<std::pair<u64, usize>> m_action_index;
     std::vector<std::pair<u32, StrID>> m_key_bindings;
     std::vector<std::pair<u32, StrID>> m_gamepad_bindings;
     std::vector<u8> m_key_down;

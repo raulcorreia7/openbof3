@@ -1,11 +1,19 @@
 #include <engine/core/asset_store.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <cstring>
+#include <mutex>
+#include <shared_mutex>
 #include <utility>
 
 namespace core {
 
-FormatRegistry::FormatRegistry() {
+struct FormatRegistry::Impl {
+    mutable std::shared_mutex mtx;
+    ankerl::unordered_dense::map<StrID, FormatDecodeFn> adapters;
+};
+
+FormatRegistry::FormatRegistry() : m_impl(MakeHeapBox<Impl>()) {
     RegisterAdapter(kFormatRaw, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
         AssetPayload out{};
         out.format = kFormatRaw;
@@ -36,22 +44,24 @@ FormatRegistry::FormatRegistry() {
     });
 }
 
+FormatRegistry::~FormatRegistry() = default;
+
 void FormatRegistry::RegisterAdapter(StrID format, FormatDecodeFn fn) {
-    std::unique_lock lock(m_mtx);
-    m_adapters.insert_or_assign(format, std::move(fn));
+    std::unique_lock lock(m_impl->mtx);
+    m_impl->adapters.insert_or_assign(format, std::move(fn));
 }
 
 bool FormatRegistry::HasAdapter(StrID format) const {
-    std::shared_lock lock(m_mtx);
-    return m_adapters.contains(format);
+    std::shared_lock lock(m_impl->mtx);
+    return m_impl->adapters.contains(format);
 }
 
 Expected<AssetPayload, AssetError> FormatRegistry::Decode(StrID format, ByteSpan raw_bytes) const {
     FormatDecodeFn fn;
     {
-        std::shared_lock lock(m_mtx);
-        const auto it = m_adapters.find(format);
-        if (it == m_adapters.end() || !it->second) {
+        std::shared_lock lock(m_impl->mtx);
+        const auto it = m_impl->adapters.find(format);
+        if (it == m_impl->adapters.end() || !it->second) {
             return std::unexpected(AssetError::UnknownFormat);
         }
         fn = it->second;

@@ -100,6 +100,14 @@ Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
     return platform::ResolveDefaultModulePath(compiled, argv0);
 }
 
+WidescreenLayout IWindowPlatform::CurrentDisplayLayout() const noexcept {
+    return DetectWidescreenLayout(CurrentDisplayInput());
+}
+
+InputActionMap::InputActionMap() {
+    ResetDefaults();
+}
+
 bool HeadlessPlatform::Initialize(const WindowDesc& desc) {
     if (!m_host.Initialize(desc)) return false;
     m_display_input = DisplayInputFromMetrics(m_host.CurrentDisplayMetrics());
@@ -147,6 +155,18 @@ void SDLWindowPlatform::PollEvents() {
 void SDLWindowPlatform::PollEvents(f64 dt_sec) {
     m_host.PollEvents();
     SyncStateFromHost(dt_sec);
+}
+
+Str SDLWindowPlatform::TakeTextInput() {
+    return m_host.TakeTextInput();
+}
+
+std::vector<u32> SDLWindowPlatform::DrainPressedScancodes() {
+    return m_host.DrainPressedScancodes();
+}
+
+void SDLWindowPlatform::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
+    m_host.Rumble(low_frequency, high_frequency, duration_ms);
 }
 
 bool SDLWindowPlatform::ConsumeEditorTogglePressed() noexcept {

@@ -5,6 +5,7 @@
 
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/world.hpp>
@@ -71,6 +72,13 @@ struct PrototypeRecord {
 // Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
 class PrototypeDb {
 public:
+    PrototypeDb();
+    ~PrototypeDb();
+    PrototypeDb(const PrototypeDb&);
+    PrototypeDb& operator=(const PrototypeDb&);
+    PrototypeDb(PrototypeDb&&) noexcept;
+    PrototypeDb& operator=(PrototypeDb&&) noexcept;
+
     void Upsert(PrototypeRecord record, StrView writer = {});
     bool Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
     bool Remove(StrView category, StrView id);
@@ -79,13 +87,13 @@ public:
     [[nodiscard]] std::vector<Str> Categories() const;
     [[nodiscard]] std::vector<Str> Ids(StrView category) const;
     [[nodiscard]] usize TotalCount() const noexcept;
-    void Freeze() noexcept { m_frozen = true; }
-    [[nodiscard]] bool Frozen() const noexcept { return m_frozen; }
+    void Freeze() noexcept;
+    [[nodiscard]] bool Frozen() const noexcept;
     void clear();
 
 private:
-    bool m_frozen{};
-    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> m_categories;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 // Zero-alloc inline/FrameArena-backed tag for LuauRuleContext.
@@ -94,32 +102,13 @@ public:
     static constexpr usize kInlineCapacity = 64u;
 
     RuleTag() noexcept = default;
-    RuleTag(const char* text) noexcept { assign(text ? StrView{text} : StrView{}); }
-    RuleTag(StrView text) noexcept { assign(text); }
-    RuleTag(const Str& text) noexcept { assign(StrView{text}); }
+    RuleTag(const char* text) noexcept;
+    RuleTag(StrView text) noexcept;
+    RuleTag(const Str& text) noexcept;
 
     void BindArena(core::VirtualArena* arena) noexcept { m_arena = arena; }
 
-    void assign(StrView text) noexcept {
-        m_ext = nullptr;
-        m_len = 0;
-        if (text.empty()) return;
-        if (text.size() <= kInlineCapacity) {
-            std::memcpy(m_inline.data(), text.data(), text.size());
-            m_len = text.size();
-            return;
-        }
-        if (m_arena != nullptr) {
-            if (auto* dst = m_arena->AllocNoZero<char>(text.size())) {
-                std::memcpy(dst, text.data(), text.size());
-                m_ext = dst;
-                m_len = text.size();
-                return;
-            }
-        }
-        std::memcpy(m_inline.data(), text.data(), kInlineCapacity);
-        m_len = kInlineCapacity;
-    }
+    void assign(StrView text) noexcept;
 
     [[nodiscard]] const char* data() const noexcept { return m_ext != nullptr ? m_ext : m_inline.data(); }
     [[nodiscard]] usize size() const noexcept { return m_len; }
@@ -146,11 +135,7 @@ public:
     };
 
     RuleParamList() noexcept = default;
-    RuleParamList(std::initializer_list<std::pair<StrView, f64>> init) noexcept {
-        for (const auto& [k, v] : init) {
-            insert_or_assign(k, v);
-        }
-    }
+    RuleParamList(std::initializer_list<std::pair<StrView, f64>> init) noexcept;
 
     RuleParamList(const RuleParamList&) = delete;
     RuleParamList& operator=(const RuleParamList&) = delete;
@@ -164,34 +149,8 @@ public:
         m_key_used = 0;
     }
 
-    void insert_or_assign(StrView key, f64 value) noexcept {
-        for (usize i = 0; i < m_count; ++i) {
-            if (Data()[i].first == key) {
-                Data()[i].second = value;
-                return;
-            }
-        }
-        const StrView stored_key = StoreKey(key);
-        if (m_count < m_capacity) {
-            Data()[m_count++] = Entry{stored_key, value};
-            return;
-        }
-        if (m_arena == nullptr) return;
-        const usize next_cap = m_capacity * 2u;
-        auto* next = m_arena->AllocNoZero<Entry>(next_cap);
-        if (next == nullptr) return;
-        std::memcpy(next, Data(), m_count * sizeof(Entry));
-        m_spill = next;
-        m_capacity = next_cap;
-        m_spill[m_count++] = Entry{stored_key, value};
-    }
-
-    [[nodiscard]] const Entry* Find(StrView key) const noexcept {
-        for (usize i = 0; i < m_count; ++i) {
-            if (Data()[i].first == key) return &Data()[i];
-        }
-        return nullptr;
-    }
+    void insert_or_assign(StrView key, f64 value) noexcept;
+    [[nodiscard]] const Entry* Find(StrView key) const noexcept;
 
     [[nodiscard]] usize size() const noexcept { return m_count; }
     [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
@@ -201,23 +160,7 @@ public:
 private:
     [[nodiscard]] Entry* Data() noexcept { return m_spill != nullptr ? m_spill : m_inline.data(); }
     [[nodiscard]] const Entry* Data() const noexcept { return m_spill != nullptr ? m_spill : m_inline.data(); }
-
-    [[nodiscard]] StrView StoreKey(StrView key) noexcept {
-        if (key.empty()) return {};
-        if (m_key_used + key.size() <= kInlineKeyBytes) {
-            char* dst = m_key_buf.data() + m_key_used;
-            std::memcpy(dst, key.data(), key.size());
-            m_key_used += key.size();
-            return StrView{dst, key.size()};
-        }
-        if (m_arena != nullptr) {
-            if (auto* dst = m_arena->AllocNoZero<char>(key.size())) {
-                std::memcpy(dst, key.data(), key.size());
-                return StrView{dst, key.size()};
-            }
-        }
-        return key;
-    }
+    [[nodiscard]] StrView StoreKey(StrView key) noexcept;
 
     std::array<Entry, kInlineEntries> m_inline{};
     std::array<char, kInlineKeyBytes> m_key_buf{};

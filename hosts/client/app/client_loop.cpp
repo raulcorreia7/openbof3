@@ -184,7 +184,7 @@ bool Client::StepOffscreenCommand(Str& line) {
     if (!std::getline(std::cin, line)) return false;
     Step(ParseCommand(line));
     ApplyResetBindings();
-    if (m_session.pcm.is_open() && !m_session.pcm.flush()) throw std::runtime_error("PCM capture flush failed");
+    FlushPcmCapture();
     PrintFrame();
     return true;
 }

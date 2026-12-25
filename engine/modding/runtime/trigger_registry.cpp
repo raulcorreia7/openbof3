@@ -1,14 +1,25 @@
 #include <openbof/modding/trigger_registry.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <utility>
 
 namespace openbof::modding {
 
+struct TriggerRegistry::TriggerIndex {
+    using TriggerKey = std::pair<Str, Str>;
+    ankerl::unordered_dense::map<TriggerKey, Str> trigger_to_event;
+};
+
+TriggerRegistry::TriggerRegistry() : m_index(core::MakeHeapBox<TriggerIndex>()) {}
+TriggerRegistry::~TriggerRegistry() = default;
+TriggerRegistry::TriggerRegistry(TriggerRegistry&&) noexcept = default;
+TriggerRegistry& TriggerRegistry::operator=(TriggerRegistry&&) noexcept = default;
+
 TriggerRegistry::Entry* TriggerRegistry::FindLiveEntry(StrView mod_id, StrView trigger_id) {
-    const TriggerKey key{Str(mod_id), Str(trigger_id)};
-    const auto indexed = m_trigger_to_event.find(key);
-    if (indexed == m_trigger_to_event.end()) return nullptr;
+    const TriggerIndex::TriggerKey key{Str(mod_id), Str(trigger_id)};
+    const auto indexed = m_index->trigger_to_event.find(key);
+    if (indexed == m_index->trigger_to_event.end()) return nullptr;
 
     for (Entry& entry : m_pending_entries) {
         if (entry.alive && entry.spec.mod_id == mod_id && entry.spec.id == trigger_id) {
@@ -39,14 +50,14 @@ TriggerRegistry::Entry* TriggerRegistry::FindAliveById(StrView trigger_id) {
 }
 
 void TriggerRegistry::IndexEntry(const TriggerSpec& spec) {
-    m_trigger_to_event.insert_or_assign(TriggerKey{spec.mod_id, spec.id}, spec.event_name);
+    m_index->trigger_to_event.insert_or_assign(TriggerIndex::TriggerKey{spec.mod_id, spec.id}, spec.event_name);
     IdLookup& lookup = m_id_lookup[spec.id];
     if (lookup.count == 0) lookup.mod_id = spec.mod_id;
     ++lookup.count;
 }
 
 void TriggerRegistry::UnindexEntry(const TriggerSpec& spec) {
-    m_trigger_to_event.erase(TriggerKey{spec.mod_id, spec.id});
+    m_index->trigger_to_event.erase(TriggerIndex::TriggerKey{spec.mod_id, spec.id});
     const auto lookup = m_id_lookup.find(spec.id);
     if (lookup == m_id_lookup.end()) return;
 
@@ -87,9 +98,9 @@ Expected<void, Str> TriggerRegistry::RegisterTrigger(TriggerSpec spec, TriggerCo
 }
 
 bool TriggerRegistry::UnregisterScoped(StrView mod_id, StrView trigger_id) {
-    const TriggerKey key{Str(mod_id), Str(trigger_id)};
-    const auto indexed = m_trigger_to_event.find(key);
-    if (indexed == m_trigger_to_event.end()) return false;
+    const TriggerIndex::TriggerKey key{Str(mod_id), Str(trigger_id)};
+    const auto indexed = m_index->trigger_to_event.find(key);
+    if (indexed == m_index->trigger_to_event.end()) return false;
     const Str event_name = indexed->second;
 
     bool found_pending = false;
@@ -111,7 +122,7 @@ bool TriggerRegistry::UnregisterScoped(StrView mod_id, StrView trigger_id) {
 
     const auto bucket = m_buckets.find(event_name);
     if (bucket == m_buckets.end()) {
-        m_trigger_to_event.erase(key);
+        m_index->trigger_to_event.erase(key);
         return false;
     }
 
@@ -130,7 +141,7 @@ bool TriggerRegistry::UnregisterScoped(StrView mod_id, StrView trigger_id) {
         return true;
     }
 
-    m_trigger_to_event.erase(key);
+    m_index->trigger_to_event.erase(key);
     return false;
 }
 
@@ -255,7 +266,7 @@ bool TriggerRegistry::Reset(StrView trigger_id) {
 }
 
 usize TriggerRegistry::Count() const noexcept {
-    return m_trigger_to_event.size();
+    return m_index ? m_index->trigger_to_event.size() : 0u;
 }
 
 usize TriggerRegistry::CountForEvent(StrView event_name) const noexcept {
@@ -278,7 +289,7 @@ void TriggerRegistry::clear() {
             for (Entry& entry : bucket.entries) entry.alive = false;
         }
         for (Entry& entry : m_pending_entries) entry.alive = false;
-        m_trigger_to_event.clear();
+        m_index->trigger_to_event.clear();
         m_id_lookup.clear();
         m_deferred_cleanup = true;
         return;
@@ -286,7 +297,7 @@ void TriggerRegistry::clear() {
 
     m_buckets.clear();
     m_pending_entries.clear();
-    m_trigger_to_event.clear();
+    m_index->trigger_to_event.clear();
     m_id_lookup.clear();
     m_deferred_cleanup = false;
 }

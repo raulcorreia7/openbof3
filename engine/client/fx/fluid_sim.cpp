@@ -137,6 +137,38 @@ Vec3 BlackbodyKelvinToLinearRgb(f32 kelvin, f32 intensity) noexcept {
     return lin * (std::min(nt * nt, kMaxRad) * intensity);
 }
 
+void ShallowWaterSim::Resize(u32 width, u32 height, f32 cell_size) {
+    m_width = width;
+    m_height = height;
+    m_cell_size = std::max(cell_size, kMinFluidCellSize);
+    const usize n = static_cast<usize>(width) * static_cast<usize>(height);
+    m_prev.assign(n, 0.0f);
+    m_curr.assign(n, 0.0f);
+    m_next.assign(n, 0.0f);
+    m_normals.assign(n, Vec3{0.0f, 1.0f, 0.0f});
+    m_foam.assign(n, 0.0f);
+}
+
+void ShallowWaterSim::Clear() noexcept {
+    std::ranges::fill(m_prev, 0.0f);
+    std::ranges::fill(m_curr, 0.0f);
+    std::ranges::fill(m_next, 0.0f);
+    std::ranges::fill(m_normals, Vec3{0.0f, 1.0f, 0.0f});
+    std::ranges::fill(m_foam, 0.0f);
+}
+
+f32 ShallowWaterSim::TotalVolume() const noexcept {
+    f32 s = 0.0f;
+    for (f32 h : m_curr) s += h;
+    return s;
+}
+
+f32 ShallowWaterSim::PeakAbsHeight() const noexcept {
+    f32 p = 0.0f;
+    for (f32 h : m_curr) p = std::max(p, std::abs(h));
+    return p;
+}
+
 void ShallowWaterSim::AddImpulse(u32 cx, u32 cy, f32 strength, u32 radius) noexcept {
     if (m_width == 0u || m_height == 0u || !std::isfinite(strength)) return;
     const f32 rad = static_cast<f32>(std::max(1u, radius));
@@ -204,6 +236,52 @@ void ShallowWaterSim::RecomputeNormalsAndFoam(f32 dt) noexcept {
     }
 }
 
+void EulerianFluidSim::Resize(u32 width, u32 height) {
+    m_width = width;
+    m_height = height;
+    const usize n = static_cast<usize>(width) * static_cast<usize>(height);
+    for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_dens, &m_dens_prev, &m_div, &m_pressure}) {
+        v->assign(n, 0.0f);
+    }
+}
+
+void EulerianFluidSim::Clear() noexcept {
+    for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_dens, &m_dens_prev, &m_div, &m_pressure}) {
+        std::ranges::fill(*v, 0.0f);
+    }
+}
+
+void EulerianFluidSim::AddForce(u32 x, u32 y, f32 fx, f32 fy) noexcept {
+    if (x < m_width && y < m_height) {
+        const usize i = CellIdx(x, y, m_width);
+        m_u[i] += fx;
+        m_v[i] += fy;
+    }
+}
+
+void EulerianFluidSim::AddDensity(u32 x, u32 y, f32 amount) noexcept {
+    if (x < m_width && y < m_height) m_dens[CellIdx(x, y, m_width)] += amount;
+}
+
+f32 EulerianFluidSim::TotalDensity() const noexcept {
+    f32 s = 0.0f;
+    for (f32 d : m_dens) s += d;
+    return s;
+}
+
+f32 EulerianFluidSim::MaxAbsDivergence() const noexcept {
+    if (m_width < kMinGrid || m_height < kMinGrid) return 0.0f;
+    f32 max_div = 0.0f;
+    for (u32 y = 1u; y + 1u < m_height; ++y) {
+        for (u32 x = 1u; x + 1u < m_width; ++x) {
+            const usize i = CellIdx(x, y, m_width);
+            max_div = std::max(max_div,
+                               std::abs(0.5f * ((m_u[i + 1u] - m_u[i - 1u]) + (m_v[i + m_width] - m_v[i - m_width]))));
+        }
+    }
+    return max_div;
+}
+
 void EulerianFluidSim::Step(f32 dt, u32 jacobi_iters, f32 viscosity, f32 diffusion) noexcept {
     if (m_width < kMinGrid || m_height < kMinGrid || !(dt > 0.0f) || !std::isfinite(dt)) return;
     DiffuseField(m_width, m_height, m_u_prev, m_u, viscosity, dt, jacobi_iters);
@@ -214,6 +292,53 @@ void EulerianFluidSim::Step(f32 dt, u32 jacobi_iters, f32 viscosity, f32 diffusi
     ProjectVelocity(m_width, m_height, m_u, m_v, m_div, m_pressure, jacobi_iters);
     DiffuseField(m_width, m_height, m_dens_prev, m_dens, diffusion, dt, jacobi_iters);
     AdvectField(m_width, m_height, m_dens, m_dens_prev, m_u, m_v, dt, 1.0f);
+}
+
+void SmokeFireSim::Resize(u32 width, u32 height) {
+    m_width = width;
+    m_height = height;
+    const usize n = static_cast<usize>(width) * static_cast<usize>(height);
+    for (auto* v : {&m_u, &m_v, &m_u_prev, &m_v_prev, &m_fuel, &m_fuel_prev, &m_soot, &m_soot_prev, &m_curl, &m_div,
+                    &m_pressure}) {
+        v->assign(n, 0.0f);
+    }
+    m_temp.assign(n, kDefaultAmbientTempKelvin);
+    m_temp_prev.assign(n, kDefaultAmbientTempKelvin);
+    m_hdr_emission.assign(n, Vec3{0.0f});
+}
+
+void SmokeFireSim::Clear() noexcept {
+    for (auto* v : {&m_u, &m_v, &m_fuel, &m_soot, &m_curl}) std::ranges::fill(*v, 0.0f);
+    std::ranges::fill(m_temp, kDefaultAmbientTempKelvin);
+    std::ranges::fill(m_hdr_emission, Vec3{0.0f});
+}
+
+void SmokeFireSim::InjectSource(u32 x, u32 y, f32 fuel, f32 temp_k, f32 soot) noexcept {
+    if (x >= m_width || y >= m_height) return;
+    const usize i = CellIdx(x, y, m_width);
+    m_fuel[i] += std::max(0.0f, fuel);
+    m_temp[i] = std::max(m_temp[i], temp_k);
+    m_soot[i] += std::max(0.0f, soot);
+}
+
+f32 SmokeFireSim::PeakEmissionLuminance() const noexcept {
+    f32 peak = 0.0f;
+    for (const Vec3& c : m_hdr_emission) {
+        peak = std::max(peak, kLumaWeightR * c.x + kLumaWeightG * c.y + kLumaWeightB * c.z);
+    }
+    return peak;
+}
+
+f32 SmokeFireSim::TotalSoot() const noexcept {
+    f32 s = 0.0f;
+    for (f32 v : m_soot) s += v;
+    return s;
+}
+
+void SmokeFireSim::UpdateBlackbodyEmission(const SmokeFireParams& params) noexcept {
+    for (usize i = 0u; i < m_hdr_emission.size(); ++i) {
+        m_hdr_emission[i] = BlackbodyKelvinToLinearRgb(m_temp[i], params.emission_gain);
+    }
 }
 
 void SmokeFireSim::ApplyCombustionAndBuoyancy(f32 dt, const SmokeFireParams& params) noexcept {

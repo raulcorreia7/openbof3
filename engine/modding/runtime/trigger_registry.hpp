@@ -5,11 +5,11 @@
 // and per-mod trigger identity. Bare id APIs require an unambiguous owner; scoped APIs
 // address (mod_id, trigger_id) explicitly.
 
+#include <engine/core/memory/heap_box.hpp>
 #include <openbof/modding/prototype_registry.hpp>
 #include <openbof/modding/string_map.hpp>
 #include <openbof/sdk/types.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <concepts>
 #include <functional>
 #include <utility>
@@ -93,7 +93,12 @@ public:
     using VoidActionFn = std::function<void(TriggerContext&)>;
     using ErrorSink = std::function<void(const TriggerFailure&)>;
 
-    TriggerRegistry() = default;
+    TriggerRegistry();
+    ~TriggerRegistry();
+    TriggerRegistry(const TriggerRegistry&) = delete;
+    TriggerRegistry& operator=(const TriggerRegistry&) = delete;
+    TriggerRegistry(TriggerRegistry&&) noexcept;
+    TriggerRegistry& operator=(TriggerRegistry&&) noexcept;
 
     [[nodiscard]] Expected<void, Str> RegisterTrigger(TriggerSpec spec, TriggerCondition condition, ActionFn action);
 
@@ -153,7 +158,7 @@ private:
         Str mod_id;
     };
 
-    using TriggerKey = std::pair<Str, Str>;
+    struct TriggerIndex;
 
     static void EnsureSorted(EventBucket& bucket);
     [[nodiscard]] Entry* FindLiveEntry(StrView mod_id, StrView trigger_id);
@@ -163,7 +168,7 @@ private:
     void FinishDispatch();
 
     StringMap<EventBucket> m_buckets;
-    ankerl::unordered_dense::map<TriggerKey, Str> m_trigger_to_event;
+    core::HeapBox<TriggerIndex> m_index;
     StringMap<IdLookup> m_id_lookup;
     std::vector<Entry> m_pending_entries;
     ErrorSink m_error_sink;

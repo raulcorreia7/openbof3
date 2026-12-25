@@ -1,6 +1,7 @@
 #include <engine/client/mod_store_state.hpp>
 #include <engine/core/sha256.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 
 namespace client {
@@ -96,6 +97,15 @@ bool CatalogSyncMachine::Reset() {
     return true;
 }
 
+struct ModStoreState::Impl {
+    ankerl::unordered_dense::map<Str, PackStateRecord> packs;
+};
+
+ModStoreState::ModStoreState() : m_impl(core::MakeHeapBox<Impl>()) {}
+ModStoreState::~ModStoreState() = default;
+ModStoreState::ModStoreState(ModStoreState&&) noexcept = default;
+ModStoreState& ModStoreState::operator=(ModStoreState&&) noexcept = default;
+
 bool ModStoreState::CanPackTransition(PackLifecycleStatus from, PackLifecycleStatus to) noexcept {
     const auto from_idx = static_cast<usize>(from);
     const auto to_idx = static_cast<usize>(to);
@@ -109,13 +119,13 @@ void ModStoreState::BumpRecord(PackStateRecord& rec) noexcept {
 }
 
 PackStateRecord* ModStoreState::FindMut(StrView pack_id) noexcept {
-    const auto it = m_packs.find(Str(pack_id));
-    return it != m_packs.end() ? &it->second : nullptr;
+    const auto it = m_impl->packs.find(Str(pack_id));
+    return it != m_impl->packs.end() ? &it->second : nullptr;
 }
 
 const PackStateRecord* ModStoreState::find(StrView pack_id) const noexcept {
-    const auto it = m_packs.find(Str(pack_id));
-    return it != m_packs.end() ? &it->second : nullptr;
+    const auto it = m_impl->packs.find(Str(pack_id));
+    return it != m_impl->packs.end() ? &it->second : nullptr;
 }
 
 bool ModStoreState::IsBusy(StrView pack_id) const noexcept {
@@ -129,7 +139,7 @@ void ModStoreState::RegisterPack(StrView pack_id, StrView expected_sha256, bool 
     const Str expected = NormalizeHexLower(expected_sha256);
     const Str installed_hash = NormalizeHexLower(installed_sha256);
 
-    auto& rec = m_packs[key];
+    auto& rec = m_impl->packs[key];
     rec.pack_id = key;
     rec.expected_sha256 = expected;
     if (IsPackBusy(rec.status)) {

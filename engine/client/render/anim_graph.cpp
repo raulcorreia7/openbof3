@@ -87,12 +87,17 @@ void AnimGraph::Prepare(const anim::SkeletonDesc& skeleton) {
 }
 
 void AnimGraph::SetParam(StrID param_id, f32 value) {
-    m_params[param_id] = value;
+    const auto it = std::ranges::lower_bound(m_params, param_id.hash, {}, [](const auto& p) { return p.first.hash; });
+    if (it != m_params.end() && it->first == param_id) {
+        it->second = value;
+        return;
+    }
+    m_params.emplace(it, param_id, value);
 }
 
 f32 AnimGraph::Param(StrID param_id) const noexcept {
-    const auto it = m_params.find(param_id);
-    return it == m_params.end() ? 0.0f : it->second;
+    const auto it = std::ranges::lower_bound(m_params, param_id.hash, {}, [](const auto& p) { return p.first.hash; });
+    return (it != m_params.end() && it->first == param_id) ? it->second : 0.0f;
 }
 
 bool AnimGraph::CrossFadeTo(StrID target_state, f32 duration_sec) noexcept {
