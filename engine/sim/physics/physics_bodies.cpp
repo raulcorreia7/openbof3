@@ -65,6 +65,7 @@ void StepFallbackBodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies,
 u32 PhysicsWorld::AddStaticBox(const Aabb& bounds, u32 layer) {
     const u32 id = m_next_box_id++;
     m_static_boxes.push_back(StaticCollider{id, bounds, layer});
+    if (m_impl) m_impl->static_grid_dirty = true;
 
 #if defined(ENGINE_HAS_BOX3D)
     if (m_impl && b3World_IsValid(m_impl->world)) {
@@ -192,9 +193,7 @@ std::vector<u32> PhysicsWorld::OverlapAabb(const Aabb& query) const {
             auto* out_vec = static_cast<std::vector<u32>*>(ctx);
             const b3BodyId bid = b3Shape_GetBody(shape_id);
             const u32 id = static_cast<u32>(reinterpret_cast<uptr>(b3Body_GetUserData(bid)));
-            if (id != 0u && std::ranges::find(*out_vec, id) == out_vec->end()) {
-                out_vec->push_back(id);
-            }
+            if (id != 0u) out_vec->push_back(id);
             return true;
         };
         (void)b3World_OverlapAABB(m_impl->world, aabb, filter, cb, &hits);
@@ -205,6 +204,8 @@ std::vector<u32> PhysicsWorld::OverlapAabb(const Aabb& query) const {
     }
 #endif
     std::ranges::sort(hits);
+    const auto [dup_first, dup_last] = std::ranges::unique(hits);
+    hits.erase(dup_first, dup_last);
     return hits;
 }
 

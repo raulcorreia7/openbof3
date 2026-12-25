@@ -27,12 +27,16 @@ void TicketArbiter::Reset() noexcept {
     m_bids.fill(PendingBid{});
     m_leases.fill(TicketLease{});
     m_stats.fill(EntityPoolStats{});
+    m_stats_hash.fill(kInvalidTicketSlot);
     m_trace.fill(TicketTraceEvent{});
     m_director = DirectorIntensity{};
     m_sim_time_sec = 0.0f;
     m_next_generation = 1u;
     m_pool_count = 0u;
     m_bid_count = 0u;
+    m_bid_high_water = 0u;
+    m_stats_high_water = 0u;
+    m_lease_high_water = 0u;
     m_trace_head = 0u;
     m_trace_count = 0u;
     for (usize i = 0u; i < kBuiltinTicketPoolCount; ++i) {
@@ -41,8 +45,11 @@ void TicketArbiter::Reset() noexcept {
 }
 
 void TicketArbiter::ClearBids() noexcept {
-    m_bids.fill(PendingBid{});
+    for (u16 i = 0u; i < m_bid_high_water; ++i) {
+        m_bids[i] = PendingBid{};
+    }
     m_bid_count = 0u;
+    m_bid_high_water = 0u;
 }
 
 void TicketArbiter::ClearTrace() noexcept {
@@ -98,58 +105,92 @@ u16 TicketArbiter::EffectiveCapacity(TicketPoolId pool_id) const noexcept {
 
 bool TicketArbiter::SubmitBid(const TicketBid& bid) noexcept {
     if (bid.entity == entt::null || !FindPoolIndex(bid.pool_id).has_value()) return false;
-    if (HasActiveLease(bid.entity, bid.pool_id)) return false;
-    (void)EnsureStatsIndex(bid.entity, bid.pool_id);
-    const f32 score = ComputeBidScore(bid);
-    for (auto& existing : m_bids) {
-        if (existing.active && existing.bid.entity == bid.entity && existing.bid.pool_id == bid.pool_id) {
-            existing.bid = bid;
-            existing.computed_score = score;
+    const auto existing_stats = FindStatsIndex(bid.entity, bid.pool_id);
+    if (existing_stats.has_value() && m_stats[*existing_stats].active_lease_slot != kInvalidTicketSlot) return false;
+    const u16 s_idx = existing_stats.has_value() ? *existing_stats : EnsureStatsIndex(bid.entity, bid.pool_id);
+    const f32 score = bid.base_score + (bid.starvation_weight * m_stats[s_idx].time_since_last_award_sec);
+    u16 first_free = kInvalidTicketSlot;
+    for (u16 i = 0u; i < m_bid_high_water; ++i) {
+        PendingBid& slot = m_bids[i];
+        if (!slot.active) {
+            if (first_free == kInvalidTicketSlot) first_free = i;
+            continue;
+        }
+        if (slot.bid.entity == bid.entity && slot.bid.pool_id == bid.pool_id) {
+            slot.bid = bid;
+            slot.computed_score = score;
             return true;
         }
     }
     if (m_bid_count >= kMaxTicketBids) return false;
-    for (auto& slot : m_bids) {
-        if (!slot.active) {
-            slot = PendingBid{.bid = bid, .computed_score = score, .submit_order = m_bid_count, .active = true};
-            ++m_bid_count;
-            return true;
-        }
+    if (first_free == kInvalidTicketSlot) {
+        first_free = m_bid_high_water++;
     }
-    return false;
+    m_bids[first_free] = PendingBid{.bid = bid, .computed_score = score, .submit_order = m_bid_count, .active = true};
+    ++m_bid_count;
+    return true;
 }
 
 u16 TicketArbiter::ResolveBids() noexcept {
+    if (m_bid_count == 0u) return 0u;
+    std::array<u16, kMaxTicketPools> counts{};
+    std::array<u16, kMaxTicketBids> pool_of_bid{};
+    std::array<u16, kMaxTicketBids> stats_of_bid{};
+    pool_of_bid.fill(kInvalidTicketSlot);
+
+    for (u16 i = 0u; i < m_bid_high_water; ++i) {
+        const PendingBid& cand = m_bids[i];
+        if (!cand.active) continue;
+        const auto p_idx = FindPoolIndex(cand.bid.pool_id);
+        if (!p_idx.has_value() || m_pools[*p_idx].global_cooldown_remaining_sec > 0.0f) continue;
+        const auto s_idx = FindStatsIndex(cand.bid.entity, cand.bid.pool_id);
+        if (s_idx.has_value() && (m_stats[*s_idx].cooldown_remaining_sec > 0.0f ||
+                                  m_stats[*s_idx].active_lease_slot != kInvalidTicketSlot)) {
+            continue;
+        }
+        pool_of_bid[i] = *p_idx;
+        stats_of_bid[i] = s_idx.value_or(kInvalidTicketSlot);
+        ++counts[*p_idx];
+    }
+
+    std::array<u16, kMaxTicketPools> offsets{};
+    u16 total = 0u;
+    for (u16 p = 0u; p < m_pool_count; ++p) {
+        offsets[p] = total;
+        total = static_cast<u16>(total + counts[p]);
+    }
+    std::array<u16, kMaxTicketPools> write_pos = offsets;
+    std::array<u16, kMaxTicketBids> bucketed{};
+    for (u16 i = 0u; i < m_bid_high_water; ++i) {
+        const u16 p = pool_of_bid[i];
+        if (p != kInvalidTicketSlot) bucketed[write_pos[p]++] = i;
+    }
+
     u16 awarded = 0u;
-    for (u16 p = 0u; p < m_pool_count; ++p) ResolvePoolBids(p, awarded);
+    u16 free_lease_cursor = 0u;
+    for (u16 p = 0u; p < m_pool_count; ++p) {
+        if (counts[p] == 0u) continue;
+        ResolvePoolBids(p, std::span<u16>{bucketed.data() + offsets[p], counts[p]}, stats_of_bid, free_lease_cursor,
+                        awarded);
+    }
     ClearBids();
     return awarded;
 }
 
-void TicketArbiter::ResolvePoolBids(u16 pool_index, u16& awarded_total) noexcept {
+void TicketArbiter::ResolvePoolBids(u16 pool_index, std::span<u16> candidates, Span<const u16> stats_of_bid,
+                                    u16& free_lease_cursor, u16& awarded_total) noexcept {
     PoolState& pool = m_pools[pool_index];
-    if (pool.global_cooldown_remaining_sec > 0.0f) return;
     const u16 eff_cap = ScalePoolCapacity(pool.config, m_director);
-    while (true) {
-        u16 best_idx = kInvalidTicketSlot;
-        for (u16 i = 0u; i < kMaxTicketBids; ++i) {
-            const PendingBid& cand = m_bids[i];
-            if (!cand.active || cand.bid.pool_id != pool.config.pool_id) continue;
-            if (EntityCooldownRemaining(cand.bid.entity, cand.bid.pool_id) > 0.0f ||
-                HasActiveLease(cand.bid.entity, cand.bid.pool_id)) {
-                continue;
-            }
-            if (best_idx == kInvalidTicketSlot ||
-                BidComesBefore(cand.bid, cand.computed_score, cand.submit_order, m_bids[best_idx].bid,
-                               m_bids[best_idx].computed_score, m_bids[best_idx].submit_order)) {
-                best_idx = i;
-            }
-        }
-        if (best_idx == kInvalidTicketSlot) break;
-        PendingBid& winner = m_bids[best_idx];
+    std::ranges::sort(candidates, [this](u16 a, u16 b) noexcept {
+        return BidComesBefore(m_bids[a].bid, m_bids[a].computed_score, m_bids[a].submit_order, m_bids[b].bid,
+                              m_bids[b].computed_score, m_bids[b].submit_order);
+    });
+    for (const u16 bid_idx : candidates) {
+        PendingBid& winner = m_bids[bid_idx];
         u16 lease_slot = kInvalidTicketSlot;
         if (pool.active_count < eff_cap) {
-            lease_slot = FindFreeLeaseSlot();
+            lease_slot = FindFreeLeaseSlot(free_lease_cursor);
+            if (lease_slot != kInvalidTicketSlot) free_lease_cursor = static_cast<u16>(lease_slot + 1u);
         } else if (pool.config.allow_preemption) {
             if (const auto victim = FindPreemptionVictim(pool.config.pool_id, winner.bid.priority_tier);
                 victim.has_value()) {
@@ -158,7 +199,10 @@ void TicketArbiter::ResolvePoolBids(u16 pool_index, u16& awarded_total) noexcept
             }
         }
         if (lease_slot == kInvalidTicketSlot) break;
-        (void)ActivateLease(lease_slot, pool, winner);
+        const u16 s_idx = stats_of_bid[bid_idx] != kInvalidTicketSlot
+                              ? stats_of_bid[bid_idx]
+                              : EnsureStatsIndex(winner.bid.entity, pool.config.pool_id);
+        (void)ActivateLease(lease_slot, pool_index, s_idx, winner);
         winner.active = false;
         ++awarded_total;
     }
@@ -168,12 +212,13 @@ void TicketArbiter::Tick(f32 dt_sec) noexcept {
     const f32 step = std::max(0.0f, dt_sec);
     m_sim_time_sec += step;
     m_director.phase_elapsed_sec += step;
-    for (auto& st : m_stats) {
+    for (u16 i = 0u; i < m_stats_high_water; ++i) {
+        EntityPoolStats& st = m_stats[i];
         if (!st.active) continue;
         if (st.cooldown_remaining_sec > 0.0f) {
             st.cooldown_remaining_sec = std::max(0.0f, st.cooldown_remaining_sec - step);
         }
-        if (HasActiveLease(st.entity, st.pool_id)) {
+        if (st.active_lease_slot != kInvalidTicketSlot) {
             st.time_since_last_award_sec = 0.0f;
         } else {
             st.time_since_last_award_sec += step;
@@ -184,7 +229,7 @@ void TicketArbiter::Tick(f32 dt_sec) noexcept {
             m_pools[p].global_cooldown_remaining_sec = std::max(0.0f, m_pools[p].global_cooldown_remaining_sec - step);
         }
     }
-    for (u16 i = 0u; i < kMaxTicketLeases; ++i) {
+    for (u16 i = 0u; i < m_lease_high_water; ++i) {
         TicketLease& lease = m_leases[i];
         if (!lease.active) continue;
         lease.remaining_ttl_sec -= step;
@@ -204,13 +249,14 @@ bool TicketArbiter::Release(TicketHandle handle) noexcept {
 u16 TicketArbiter::RevokeEntity(entt::entity entity) noexcept {
     if (entity == entt::null) return 0u;
     u16 revoked = 0u;
-    for (u16 i = 0u; i < kMaxTicketLeases; ++i) {
+    for (u16 i = 0u; i < m_lease_high_water; ++i) {
         if (m_leases[i].active && m_leases[i].entity == entity) {
             DeactivateLease(i, TicketEventKind::Revoked, true);
             ++revoked;
         }
     }
-    for (auto& pending : m_bids) {
+    for (u16 i = 0u; i < m_bid_high_water; ++i) {
+        PendingBid& pending = m_bids[i];
         if (pending.active && pending.bid.entity == entity) {
             pending.active = false;
             if (m_bid_count > 0u) --m_bid_count;

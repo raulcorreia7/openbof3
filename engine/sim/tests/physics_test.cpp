@@ -143,4 +143,57 @@ TEST_CASE("physics_test: engine_physics_box3d_rigid_bodies_raycast_and_overlap")
     CHECK(final_pos->y > 0.2f);
 }
 
+TEST_CASE("physics_test: large broadphase deterministic parity and sorted unique OverlapAabb") {
+    constexpr usize kBoxCount = 1024u;
+    constexpr usize kCharCount = 64u;
+    constexpr f32 kDt = 1.0f / 60.0f;
+
+    auto run_world = []() {
+        PhysicsWorld world;
+        // Oversized ground slab stays outside the spatial hash grid cell expansion cap.
+        (void)world.AddStaticBox(Aabb{Vec3{-60.0f, -1.0f, -60.0f}, Vec3{60.0f, 0.0f, 60.0f}});
+        constexpr usize kSide = 32u;
+        for (usize i = 0u; i + 1u < kBoxCount; ++i) {
+            const f32 gx = static_cast<f32>(i % kSide) * 2.5f - 40.0f;
+            const f32 gz = static_cast<f32>(i / kSide) * 2.5f - 40.0f;
+            const f32 h = (i % 5u == 0u) ? 0.35f : 2.5f;
+            (void)world.AddStaticBox(Aabb{Vec3{gx, 0.0f, gz}, Vec3{gx + 1.0f, h, gz + 1.0f}});
+        }
+
+        std::vector<std::pair<u32, CharacterInput>> inputs;
+        inputs.reserve(kCharCount);
+        for (usize c = 0u; c < kCharCount; ++c) {
+            CharacterBody init{};
+            init.position = Vec3{static_cast<f32>((c * 3u) % kSide) * 2.5f - 38.3f, 1.5f,
+                                 static_cast<f32>((c * 7u) % kSide) * 2.5f - 38.3f};
+            const u32 id = world.CreateCharacter(init);
+            CharacterInput in{};
+            in.wish_velocity = Vec3{(c % 2u) != 0u ? 3.5f : -3.5f, 0.0f, (c % 3u) != 0u ? 2.5f : -2.5f};
+            inputs.emplace_back(id, in);
+        }
+        std::ranges::reverse(inputs);
+        // Duplicate ID keeps the first matching input entry.
+        inputs.push_back(std::pair{inputs.front().first, CharacterInput{.wish_velocity = Vec3{99.0f, 0.0f, 99.0f}}});
+
+        for (u32 tick = 0u; tick < 20u; ++tick) {
+            world.Step(kDt, inputs);
+        }
+        return world.StateHash();
+    };
+
+    CHECK(run_world() == run_world());
+
+    PhysicsWorld overlap_world;
+    constexpr usize kOverlaps = 128u;
+    std::vector<u32> expected_ids;
+    expected_ids.reserve(kOverlaps);
+    for (usize i = 0u; i < kOverlaps; ++i) {
+        const f32 off = static_cast<f32>(i) * 0.01f;
+        expected_ids.push_back(
+            overlap_world.AddStaticBox(Aabb{Vec3{-1.0f + off, 0.0f, -1.0f + off}, Vec3{1.0f + off, 2.0f, 1.0f + off}}));
+    }
+    const auto hits = overlap_world.OverlapAabb(Aabb{Vec3{-2.0f, -1.0f, -2.0f}, Vec3{3.0f, 3.0f, 3.0f}});
+    CHECK(hits == expected_ids);
+}
+
 } // namespace

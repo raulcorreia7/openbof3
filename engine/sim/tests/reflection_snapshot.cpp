@@ -323,4 +323,47 @@ TEST_CASE("reflection_snapshot: compressed_snpz_and_async_snapshot_saver") {
     CHECK(sync_out.bytes == comp.bytes);
 }
 
+TEST_CASE("reflection_snapshot: dynamic_pod_attached_counts_and_destroy") {
+    SimWorld world;
+    auto& reg = world.Registry();
+    auto& dyn = world.DynamicStorage();
+
+    constexpr usize kPoolCount = 128u;
+    std::vector<StrID> ids;
+    ids.reserve(kPoolCount);
+    for (usize i = 0u; i < kPoolCount; ++i) {
+        const Str name = "dyn_destroy_" + std::to_string(i);
+        const StrID id{name};
+        ids.push_back(id);
+        SchemaDesc sc{};
+        sc.type_id = id;
+        sc.name = name;
+        sc.size = sizeof(u64);
+        sc.align = alignof(u64);
+        sc.fields = {FieldDesc{"v", "v"_id, 0u, sizeof(u64), FieldKind::U64}};
+        REQUIRE(dyn.RegisterComponent(std::move(sc)));
+    }
+
+    const entt::entity empty_ent = reg.create();
+    const entt::entity attached_ent = reg.create();
+    const u64 val = 77u;
+    const ByteSpan payload{reinterpret_cast<const byte*>(&val), sizeof(val)};
+    REQUIRE(dyn.emplace(ids[0], attached_ent, payload) != nullptr);
+    REQUIRE(dyn.emplace(ids[63], attached_ent, payload) != nullptr);
+    REQUIRE(dyn.emplace(ids[127], attached_ent, payload) != nullptr);
+
+    // Destroying an unattached entity leaves all attached entries intact.
+    dyn.OnEntityDestroyed(empty_ent);
+    CHECK(dyn.Count(ids[0]) == 1u);
+    CHECK(dyn.Count(ids[63]) == 1u);
+    CHECK(dyn.Count(ids[127]) == 1u);
+
+    // Explicit Remove updates the per-entity count cleanly before destroy.
+    CHECK(dyn.Remove(ids[63], attached_ent));
+    CHECK(dyn.Count(ids[63]) == 0u);
+    dyn.OnEntityDestroyed(attached_ent);
+    CHECK(dyn.Count(ids[0]) == 0u);
+    CHECK(dyn.Count(ids[127]) == 0u);
+}
+
 } // namespace
