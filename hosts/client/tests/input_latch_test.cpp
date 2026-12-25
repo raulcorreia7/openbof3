@@ -2,6 +2,8 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include "../media.hpp"
+
 #include <doctest/doctest.h>
 
 TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and triggers into GameInput") {
@@ -50,4 +52,43 @@ TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and tr
     CHECK(next.held_mask == latched.held_mask);
     CHECK(next.look_x == doctest::Approx(0.4f));
     CHECK(next.trigger_l == doctest::Approx(0.85f));
+}
+
+TEST_CASE("hosts/client Media::Update drains audio_triggers once per frame without accumulating") {
+    client::Media media;
+    REQUIRE(media.Open(core::DynLib{}, nullptr, nullptr, nullptr, true));
+
+    sim::RenderFrameOutput frame{};
+    auto push_sfx = [&frame](core::u64 id) {
+        sim::AudioCommand cmd{};
+        cmd.kind = sim::AudioCommand::Kind::PlaySound;
+        cmd.id = id;
+        cmd.gain = 0.85f;
+        frame.audio_commands.push_back(cmd);
+    };
+
+    push_sfx(0u);
+    push_sfx(1u);
+    media.ApplyFrameAudio(frame);
+    CHECK(frame.audio_commands.empty());
+    CHECK(frame.audio_triggers.size() == 2u);
+
+    media.Update(frame, 1.0 / 60.0);
+    CHECK(frame.audio_triggers.empty());
+    CHECK(media.LastTriggerCount() == 2u);
+
+    // Next frame with no new commands must not replay prior triggers or retain them.
+    media.Update(frame, 1.0 / 60.0);
+    CHECK(frame.audio_triggers.empty());
+    CHECK(media.LastTriggerCount() == 0u);
+
+    // Repeated single-trigger frames keep trigger queue drained to zero and count at 1.
+    for (core::u64 i = 0u; i < 50u; ++i) {
+        push_sfx(i % 4u);
+        media.ApplyFrameAudio(frame);
+        media.Update(frame, 1.0 / 60.0);
+        CHECK(frame.audio_triggers.empty());
+        CHECK(media.LastTriggerCount() == 1u);
+    }
+    media.Shutdown();
 }

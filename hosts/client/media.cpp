@@ -422,16 +422,22 @@ bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 h
 }
 
 void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
+    m_last_trigger_count = 0u;
     m_audio->SetBusMix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
     m_impl->playlist.music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
     (void)m_audio->SetListener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
     m_impl->playlist.Update(frame);
-    if (PresentVideo(frame, dt, width, height)) return;
+    if (PresentVideo(frame, dt, width, height)) {
+        frame.audio_triggers.clear();
+        return;
+    }
+    m_last_trigger_count = frame.audio_triggers.size();
     for (const auto& trigger : frame.audio_triggers) {
         const usize index = static_cast<usize>(trigger.sound_id) + 1;
         const Vec3 pos = trigger.spatial ? trigger.world_pos : frame.audio_mix.listener_pos;
         if (index < m_clips.size()) (void)m_audio->PlayClip(&m_clips[index], pos, trigger.gain);
     }
+    frame.audio_triggers.clear();
 }
 
 void Media::Shutdown() noexcept {

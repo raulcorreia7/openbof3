@@ -425,7 +425,7 @@ void Client::PrintFrame() const {
               << " audio=" << m_present.media.RenderedFrames() << " audible=" << m_present.media.AudibleFrames()
               << " playing_movie=" << m_present.media.PlayingMovie() << " movie=" << m_present.media.MovieFrames()
               << " active_media=" << m_present.media.ActiveSelection() << " score=" << f.background_music.value_or(0)
-              << " cues=" << f.audio_triggers.size() << " reloads=" << f.reload_count
+              << " cues=" << m_present.media.LastTriggerCount() << " reloads=" << f.reload_count
               << " generation=" << m_sim.host.ReloadGeneration() << " share=" << m_session.shares;
     if (m_sim.options.dev_mode) std::cout << " dev_reloads=" << m_overlays.dev_overlay.TotalReloads();
     std::cout << " banner=" << banner << '\n' << std::flush;

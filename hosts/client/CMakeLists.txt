@@ -24,6 +24,9 @@ set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 if(BUILD_TESTING)
 	openbof_test(engine_hosts_client_tests
 		SOURCES
+			media.cpp
+			media/movie.cpp
+			media/playlist.cpp
 			mod_overlay.cpp
 			dev_overlay.cpp
 			dev_overlay_commands.cpp

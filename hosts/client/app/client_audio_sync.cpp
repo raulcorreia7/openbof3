@@ -190,7 +190,11 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         SubmitFramePcm(bridge.frame, m_present.media, options.offscreen, fast);
     }
     m_present.media.ApplyFrameAudio(bridge.frame);
-    if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
+    if (update_media) {
+        m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
+    } else {
+        bridge.frame.audio_triggers.clear();
+    }
     if (bridge.frame.rumble.duration_ms > 0u) {
         m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
                                 bridge.frame.rumble.duration_ms);
