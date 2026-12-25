@@ -124,6 +124,38 @@ void EmitTexturedAuraPrimitives(const BMagicExecutionState& state, AbrMode abr, 
     emitter.EmitPolyFt4(v0, v1, v2, v3, kDefaultTpage, kDefaultClut, abr, true, true);
 }
 
+[[nodiscard]] constexpr bool IsRingSpell(u16 magic_id) noexcept {
+    return magic_id == kMagicIdFlare || magic_id == kMagicIdEbonfire || magic_id == kMagicIdSnapWave;
+}
+
+[[nodiscard]] constexpr bool IsHealSpell(u16 magic_id) noexcept {
+    return magic_id == kMagicIdHeal || magic_id == kMagicIdVitalize || magic_id == kMagicIdPurify ||
+           magic_id == kMagicIdRevive;
+}
+
+void EmitSpellPrimitives(BMagicExecutionState& state, const BMagicSpellDesc& desc, PsxPrimEmitter& emitter) {
+    if (desc.is_whelp_breath) {
+        EmitWhelpBreathPrimitives(state, emitter);
+        return;
+    }
+    if (state.magic_id == kMagicIdJolt) {
+        EmitBoltPrimitives(state, emitter);
+        return;
+    }
+    if (IsRingSpell(state.magic_id)) {
+        const u8 r = state.magic_id == kMagicIdEbonfire ? kMidChannel : kFullChannel;
+        const u8 g = state.magic_id == kMagicIdFlare ? kLowChannel : kDimChannel;
+        const u8 b = state.magic_id == kMagicIdEbonfire ? kFullChannel : kDimChannel;
+        EmitRingPrimitives(state, desc.blend_mode, r, g, b, emitter);
+        return;
+    }
+    const bool is_heal = IsHealSpell(state.magic_id);
+    const u8 r = is_heal ? kLowChannel : kMidChannel;
+    const u8 g = is_heal ? kFullChannel : kMidChannel;
+    const u8 b = is_heal ? kMidChannel : kFullChannel;
+    EmitTexturedAuraPrimitives(state, desc.blend_mode, r, g, b, emitter);
+}
+
 } // namespace
 
 std::optional<BMagicSpellDesc> Act1BMagicRegistry::Find(u16 magic_id) noexcept {
@@ -161,24 +193,7 @@ bool Act1BMagicRegistry::StepTick(BMagicExecutionState& state, PsxPrimEmitter& e
         emitter.EmitPaletteAllocFade(kDefaultClut, step.delta, BMagicRules::kPaletteFadeFrames);
     }
 
-    if (desc.is_whelp_breath) {
-        EmitWhelpBreathPrimitives(state, emitter);
-    } else if (state.magic_id == kMagicIdJolt) {
-        EmitBoltPrimitives(state, emitter);
-    } else if (state.magic_id == kMagicIdFlare || state.magic_id == kMagicIdEbonfire ||
-               state.magic_id == kMagicIdSnapWave) {
-        const u8 r = state.magic_id == kMagicIdEbonfire ? kMidChannel : kFullChannel;
-        const u8 g = state.magic_id == kMagicIdFlare ? kLowChannel : kDimChannel;
-        const u8 b = state.magic_id == kMagicIdEbonfire ? kFullChannel : kDimChannel;
-        EmitRingPrimitives(state, desc.blend_mode, r, g, b, emitter);
-    } else {
-        const bool is_heal = (state.magic_id == kMagicIdHeal || state.magic_id == kMagicIdVitalize ||
-                              state.magic_id == kMagicIdPurify || state.magic_id == kMagicIdRevive);
-        const u8 r = is_heal ? kLowChannel : kMidChannel;
-        const u8 g = is_heal ? kFullChannel : kMidChannel;
-        const u8 b = is_heal ? kMidChannel : kFullChannel;
-        EmitTexturedAuraPrimitives(state, desc.blend_mode, r, g, b, emitter);
-    }
+    EmitSpellPrimitives(state, desc, emitter);
 
     bool impact_now = false;
     if (!state.impact_fired && state.tick >= desc.impact_tick) {

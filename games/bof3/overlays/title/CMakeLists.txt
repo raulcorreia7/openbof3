@@ -3,6 +3,8 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
 add_library(bof3_title STATIC
 	fmv_stage.cpp
 	title_overlay.cpp
+	title_overlay_render.cpp
+	title_overlay_ui_render.cpp
 )
 add_library(bof3::overlays::title ALIAS bof3_title)
 target_compile_features(bof3_title PUBLIC cxx_std_23)

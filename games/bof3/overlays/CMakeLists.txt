@@ -44,8 +44,10 @@ target_link_libraries(bof3_overlays_plchar
 add_library(bof3_overlays_scenario STATIC
 	scenario/scena00.cpp
 	scenario/scena01.cpp
-	scenario/scena_childhood.cpp
-	scenario/scena_adult.cpp
+	scenario/scena_childhood_early.cpp
+	scenario/scena_childhood_late.cpp
+	scenario/scena_early_adult.cpp
+	scenario/scena_late_adult.cpp
 )
 add_library(bof3::overlays_scenario ALIAS bof3_overlays_scenario)
 target_compile_features(bof3_overlays_scenario PUBLIC cxx_std_23)
@@ -69,6 +71,7 @@ add_library(bof3_overlays_area STATIC
 	area/area_act1.cpp
 	area/area_childhood.cpp
 	area/area_adult.cpp
+	area/area_adult_minigames.cpp
 )
 add_library(bof3::overlays_area ALIAS bof3_overlays_area)
 target_compile_features(bof3_overlays_area PUBLIC cxx_std_23)

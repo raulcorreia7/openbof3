@@ -190,33 +190,38 @@ void Scena01Frame(ScenarioHost& host) {
     }
 }
 
+struct Scena01ProbeTrigger {
+    u32 area_id;
+    u32 alt_area_id;
+    u32 cleared_flag;
+    u16 x;
+    u16 y;
+    u8 step;
+    i32 result;
+};
+
+constexpr std::array<Scena01ProbeTrigger, 4> kScena01Triggers{{
+    {kAreaCedarWoodsHouse, kAreaCedarWoodsHouse, 0u, kCabinRestTriggerX, kCabinRestTriggerY, kStepCabinRest, 0},
+    {kAreaCedarWoodsTrail, kAreaCedarWoodsTrail, kFlagCedarAmbushCleared, kAmbushTriggerX, kAmbushTriggerY,
+     kStepCedarAmbush, 1},
+    {kAreaBunyanHut, kAreaBunyanHut, kFlagNueDefeated, kBunyanPlateTriggerX, kBunyanPlateTriggerY, kStepBunyanNue, 2},
+    {kAreaMcNeilManorRoof, kAreaMcNeilFarm, kFlagMcNeilRoofEscaped, kMcNeilRoofTriggerX, kMcNeilRoofTriggerY,
+     kStepMcNeilRooftop, kProbeTriggerRoof},
+}};
+
 i32 Scena01ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaCedarWoodsHouse && x == kCabinRestTriggerX && y == kCabinRestTriggerY) {
-        host.state.step = kStepCabinRest;
+    for (const auto& trig : kScena01Triggers) {
+        const bool area_match = (host.state.area_id == trig.area_id || host.state.area_id == trig.alt_area_id);
+        if (!area_match || x != trig.x || y != trig.y) {
+            continue;
+        }
+        if (trig.cleared_flag != 0u && host.TestFlag(trig.cleared_flag)) {
+            continue;
+        }
+        host.state.step = trig.step;
         host.state.sub_step = 0u;
         host.state.script_active = true;
-        return 0;
-    }
-    if (host.state.area_id == kAreaCedarWoodsTrail && !host.TestFlag(kFlagCedarAmbushCleared) && x == kAmbushTriggerX &&
-        y == kAmbushTriggerY) {
-        host.state.step = kStepCedarAmbush;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return 1;
-    }
-    if (host.state.area_id == kAreaBunyanHut && !host.TestFlag(kFlagNueDefeated) && x == kBunyanPlateTriggerX &&
-        y == kBunyanPlateTriggerY) {
-        host.state.step = kStepBunyanNue;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return 2;
-    }
-    if ((host.state.area_id == kAreaMcNeilManorRoof || host.state.area_id == kAreaMcNeilFarm) &&
-        !host.TestFlag(kFlagMcNeilRoofEscaped) && x == kMcNeilRoofTriggerX && y == kMcNeilRoofTriggerY) {
-        host.state.step = kStepMcNeilRooftop;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return kProbeTriggerRoof;
+        return trig.result;
     }
     return -1;
 }

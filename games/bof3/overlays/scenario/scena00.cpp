@@ -63,6 +63,48 @@ void Scena00Init(ScenarioHost& host) {
     host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kBgmMineTheme});
 }
 
+void StepCageRock(ScenarioHost& host) {
+    auto& st = host.state;
+    if ((st.pressed_mask & kInputDirectionalMask) != 0u) {
+        st.script_vars[0] = 0u;
+        ++st.script_vars[1];
+        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
+    } else {
+        ++st.script_vars[0];
+        if (st.script_vars[0] >= kCageRockDecayTicks) {
+            st.script_vars[0] = 0u;
+            st.script_vars[1] = 0u;
+        }
+    }
+    if (st.timer > 0u) {
+        --st.timer;
+    }
+    if (st.script_vars[1] >= kCageRockInputsRequired || st.timer == 0u) {
+        st.script_vars[2] = kCageVarDerailed;
+        st.sub_step = kCageSubDerail;
+        st.timer = 0u;
+    }
+}
+
+void StepCageDerail(ScenarioHost& host) {
+    auto& st = host.state;
+    host.SetFlag(kFlagTrainDerailed, true);
+    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
+    host.Emit(ScenarioAction{
+        .kind = ScenarioAction::Kind::WarpArea,
+        .area_id = kAreaCedarWoodsWake,
+        .param_a = kCedarWakeSpawnX,
+        .param_b = kCedarWakeSpawnY,
+    });
+    host.Emit(ScenarioAction{
+        .kind = ScenarioAction::Kind::AdvanceScenario,
+        .param_a = kScenarioIdCedarWoods,
+    });
+    st.script_active = false;
+    st.step = 0u;
+    st.sub_step = 0u;
+}
+
 void RunCageEscapeStep(ScenarioHost& host) {
     auto& st = host.state;
     switch (st.sub_step) {
@@ -100,42 +142,10 @@ void RunCageEscapeStep(ScenarioHost& host) {
         }
         break;
     case kCageSubRock:
-        if ((st.pressed_mask & kInputDirectionalMask) != 0u) {
-            st.script_vars[0] = 0u;
-            ++st.script_vars[1];
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-        } else {
-            ++st.script_vars[0];
-            if (st.script_vars[0] >= kCageRockDecayTicks) {
-                st.script_vars[0] = 0u;
-                st.script_vars[1] = 0u;
-            }
-        }
-        if (st.timer > 0u) {
-            --st.timer;
-        }
-        if (st.script_vars[1] >= kCageRockInputsRequired || st.timer == 0u) {
-            st.script_vars[2] = kCageVarDerailed;
-            st.sub_step = kCageSubDerail;
-            st.timer = 0u;
-        }
+        StepCageRock(host);
         break;
     case kCageSubDerail:
-        host.SetFlag(kFlagTrainDerailed, true);
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::WarpArea,
-            .area_id = kAreaCedarWoodsWake,
-            .param_a = kCedarWakeSpawnX,
-            .param_b = kCedarWakeSpawnY,
-        });
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::AdvanceScenario,
-            .param_a = kScenarioIdCedarWoods,
-        });
-        st.script_active = false;
-        st.step = 0u;
-        st.sub_step = 0u;
+        StepCageDerail(host);
         break;
     default:
         break;
@@ -224,33 +234,35 @@ void Scena00Frame(ScenarioHost& host) {
     }
 }
 
+struct Scena00ProbeTrigger {
+    u32 area_id;
+    u32 cleared_flag;
+    u16 x;
+    u16 y;
+    u8 step;
+    i32 result;
+};
+
+constexpr std::array<Scena00ProbeTrigger, 4> kScena00Triggers{{
+    {kAreaDaunaMineEntrance, 0u, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepMineIntro, 0},
+    {kAreaDaunaMineWhelp, kFlagGaryMoguDefeated, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepWhelpAwaken, 1},
+    {kAreaDaunaMineWorker, kFlagMineEscaped, kWhelpExitTriggerX, kWhelpExitTriggerY, kStepWorkerEscape, 2},
+    {kAreaDaunaMineTrain, kFlagTrainDerailed, kTrainDerailTriggerX, kTrainDerailTriggerY, kStepTrainCageEscape,
+     kProbeTriggerTrain},
+}};
+
 i32 Scena00ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaDaunaMineEntrance && x == kWhelpCrystalTriggerX && y == kWhelpCrystalTriggerY) {
-        host.state.step = kStepMineIntro;
+    for (const auto& trig : kScena00Triggers) {
+        if (host.state.area_id != trig.area_id || x != trig.x || y != trig.y) {
+            continue;
+        }
+        if (trig.cleared_flag != 0u && host.TestFlag(trig.cleared_flag)) {
+            continue;
+        }
+        host.state.step = trig.step;
         host.state.sub_step = 0u;
         host.state.script_active = true;
-        return 0;
-    }
-    if (host.state.area_id == kAreaDaunaMineWhelp && !host.TestFlag(kFlagGaryMoguDefeated) &&
-        x == kWhelpCrystalTriggerX && y == kWhelpCrystalTriggerY) {
-        host.state.step = kStepWhelpAwaken;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return 1;
-    }
-    if (host.state.area_id == kAreaDaunaMineWorker && !host.TestFlag(kFlagMineEscaped) && x == kWhelpExitTriggerX &&
-        y == kWhelpExitTriggerY) {
-        host.state.step = kStepWorkerEscape;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return 2;
-    }
-    if (host.state.area_id == kAreaDaunaMineTrain && !host.TestFlag(kFlagTrainDerailed) && x == kTrainDerailTriggerX &&
-        y == kTrainDerailTriggerY) {
-        host.state.step = kStepTrainCageEscape;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return kProbeTriggerTrain;
+        return trig.result;
     }
     return -1;
 }
