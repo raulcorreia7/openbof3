@@ -8,7 +8,7 @@
 #include "disc_index.hpp"
 
 #include <algorithm>
-#include <array>
+#include <memory>
 #include <stdexcept>
 
 namespace bof3::assets::import {
@@ -18,16 +18,25 @@ template <class Visit> void Sectors(const DiscSource& source, const DiscFileEntr
     auto stream = source.OpenStream(file.path);
     if (!stream) return;
     const u64 stream_size = (*stream)->size();
-    if (stream_size < assets::codecs::xa::kSectorBytes || stream_size % assets::codecs::xa::kSectorBytes != 0u) return;
+    constexpr usize kSectorBytes = assets::codecs::xa::kSectorBytes;
+    if (stream_size < kSectorBytes || stream_size % kSectorBytes != 0u) return;
 
-    const u64 max_sectors =
-        std::min<u64>(file.size / disc::kSectorBytes, stream_size / assets::codecs::xa::kSectorBytes);
-    std::array<byte, assets::codecs::xa::kSectorBytes> sector{};
-    for (u64 i = 0u; i < max_sectors; ++i) {
-        if (!io::ReadExact(**stream, i * assets::codecs::xa::kSectorBytes, sector).has_value()) {
+    const u64 max_sectors = std::min<u64>(file.size / disc::kSectorBytes, stream_size / kSectorBytes);
+    if (max_sectors == 0u) return;
+
+    // 891 raw 2352-byte sectors fit within the 2 MiB bulk read cap in IsoMount (one pread per batch).
+    constexpr u64 kChunkSectors = 891u;
+    const auto chunk_cap = static_cast<usize>(std::min<u64>(max_sectors, kChunkSectors));
+    auto buffer = std::make_unique_for_overwrite<byte[]>(chunk_cap * kSectorBytes);
+    for (u64 i = 0u; i < max_sectors;) {
+        const auto batch = static_cast<usize>(std::min<u64>(max_sectors - i, chunk_cap));
+        if (!io::ReadExact(**stream, i * kSectorBytes, MutByteSpan{buffer.get(), batch * kSectorBytes}).has_value()) {
             throw std::runtime_error("short XA sector read");
         }
-        visit(ByteSpan{sector});
+        for (usize s = 0u; s < batch; ++s) {
+            visit(ByteSpan{buffer.get() + s * kSectorBytes, kSectorBytes});
+        }
+        i += batch;
     }
 }
 

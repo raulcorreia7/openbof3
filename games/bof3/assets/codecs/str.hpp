@@ -7,6 +7,7 @@
 
 #include <array>
 #include <expected>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -97,6 +98,8 @@ private:
         ::core::u16 total_chunks = 0u;
     };
 
+    [[nodiscard]] ::core::usize FramingStride() const noexcept;
+    [[nodiscard]] bool RefillReadBuffer(::core::u64 total, ::core::usize stride) noexcept;
     [[nodiscard]] bool ReadNextSector(std::span<::core::byte, kSectorBytes> out_sector) noexcept;
     [[nodiscard]] bool ProcessVideoSector(::core::ByteSpan data, VideoFrameView& out_frame) noexcept;
 
@@ -105,6 +108,10 @@ private:
     SectorFraming m_framing = SectorFraming::Mode22336;
     FrameAssembly m_assembly{};
     std::array<::core::byte, kSectorBytes> m_sector_buf{};
+    std::unique_ptr<::core::byte[]> m_read_buf;
+    ::core::usize m_read_cap = 0u;
+    ::core::usize m_read_pos = 0u;
+    ::core::usize m_read_valid = 0u;
     std::vector<::core::byte> m_frame_buffer;
     ::core::u32 m_sectors_read = 0u;
     ::core::u32 m_frames_demuxed = 0u;

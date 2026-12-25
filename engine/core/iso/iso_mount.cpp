@@ -64,6 +64,7 @@ constexpr u8 kSubmodeVideoBit = 0x02u;
 constexpr u8 kSubmodeAudioBit = 0x04u;
 constexpr u8 kSubmodeForm2Bit = 0x20u;
 constexpr u64 kMaxCueFileBytes = 64u * 1024u;
+constexpr usize kMaxBulkReadBytes = 2u * core::kBytesPerMiB;
 
 struct PvdInfo {
     IsoSectorLayout layout;
@@ -280,23 +281,66 @@ struct IsoIndexer {
     }
 };
 
+[[nodiscard]] bool CopyStridedBulk(const ByteSource& backing, IsoSectorLayout layout, u64 lba, usize sector_bytes,
+                                   bool use_subheader, u64 offset, MutByteSpan dst) {
+    const usize stride = layout.stride;
+    const usize max_sectors = std::max<usize>(usize{1}, kMaxBulkReadBytes / stride);
+    const auto first_inner = static_cast<usize>(offset % sector_bytes);
+    const usize first_avail = sector_bytes - first_inner;
+    const usize total_sectors =
+        1u + (dst.size() > first_avail ? (dst.size() - first_avail - 1u) / sector_bytes + 1u : 0u);
+    auto raw = std::make_unique_for_overwrite<byte[]>(std::min(total_sectors, max_sectors) * stride);
+
+    usize remaining_sectors = total_sectors;
+    while (!dst.empty()) {
+        const auto inner = static_cast<usize>(offset % sector_bytes);
+        const u64 sector_lba = lba + offset / sector_bytes;
+        const u64 batch_pos =
+            (use_subheader ? layout.SubheaderOffset(sector_lba) : layout.SectorOffset(sector_lba)) + inner;
+        const usize avail = sector_bytes - inner;
+        if (dst.size() <= avail) return ReadExact(backing, batch_pos, dst).has_value();
+
+        const usize batch_sectors = std::min(remaining_sectors, max_sectors);
+        const usize last_idx = batch_sectors - 1u;
+        const usize batch_logical = std::min(dst.size(), avail + last_idx * sector_bytes);
+        const usize last_len = batch_logical - (avail + (last_idx - 1u) * sector_bytes);
+        const usize raw_bytes = last_idx * stride + last_len - inner;
+        if (!ReadExact(backing, batch_pos, MutByteSpan{raw.get(), raw_bytes}).has_value()) return false;
+
+        std::memcpy(dst.data(), raw.get(), avail);
+        dst = dst.subspan(avail);
+        offset += avail;
+        usize raw_off = stride - inner;
+        for (usize s = 1u; s < batch_sectors; ++s) {
+            const usize take = std::min(dst.size(), sector_bytes);
+            std::memcpy(dst.data(), raw.get() + raw_off, take);
+            dst = dst.subspan(take);
+            offset += take;
+            raw_off += stride;
+        }
+        remaining_sectors -= batch_sectors;
+    }
+    return true;
+}
+
 [[nodiscard]] std::expected<usize, ReadError> ReadIsoSectorRange(const ByteSource& backing, IsoSectorLayout layout,
                                                                  u64 lba, u64 size, usize sector_bytes,
                                                                  bool use_subheader, u64 offset, MutByteSpan out) {
     if (offset > size) return std::unexpected(ReadError::OutOfRange);
     const auto count = static_cast<usize>(std::min<u64>(size - offset, out.size()));
     MutByteSpan dst = out.first(count);
-    while (!dst.empty()) {
-        const auto inner = static_cast<usize>(offset % sector_bytes);
-        const usize chunk =
-            layout.stride == static_cast<u32>(sector_bytes) ? dst.size() : std::min(dst.size(), sector_bytes - inner);
-        const u64 sector_lba = lba + offset / sector_bytes;
-        const u64 pos = (use_subheader ? layout.SubheaderOffset(sector_lba) : layout.SectorOffset(sector_lba)) + inner;
-        if (!ReadExact(backing, pos, dst.first(chunk)).has_value()) {
-            return std::unexpected(ReadError::SourceFailed);
-        }
-        dst = dst.subspan(chunk);
-        offset += chunk;
+    if (dst.empty()) return 0u;
+
+    const auto inner = static_cast<usize>(offset % sector_bytes);
+    const u64 sector_lba = lba + offset / sector_bytes;
+    const u64 first_pos =
+        (use_subheader ? layout.SubheaderOffset(sector_lba) : layout.SectorOffset(sector_lba)) + inner;
+    if (layout.stride == static_cast<u32>(sector_bytes) || dst.size() <= sector_bytes - inner) {
+        if (!ReadExact(backing, first_pos, dst).has_value()) return std::unexpected(ReadError::SourceFailed);
+        return count;
+    }
+    if (!CopyStridedBulk(backing, layout, lba, sector_bytes, use_subheader, offset, dst)) {
+        return std::unexpected(ReadError::SourceFailed);
     }
     return count;
 }
