@@ -52,12 +52,31 @@ struct BatlSubOutcome {
     u32 turns_executed = 0u;
 };
 
+struct BatlSubStepContext {
+    entt::registry& reg;
+    const GameContent* content = nullptr;
+    Span<const entt::entity> allies{};
+    Span<const entt::entity> enemies{};
+    Span<const std::pair<entt::entity, CommandChoice>> committed{};
+    bof3::battle::FormationId formation = bof3::battle::FormationId::Normal;
+    u8& escape_attempts;
+    bool is_scripted = false;
+    const bof3::battle::CombatOptions& opts;
+    bof3::battle::TurnScheduler& scheduler;
+    const bof3::battle::CombatResolver& resolver;
+    sim::DeterministicRng& rng;
+    systems::Inventory* inventory = nullptr;
+    sim::EventBus* bus = nullptr;
+};
+
 class BatlSubOverlay {
 public:
     static void BeginRound(const entt::registry& reg, Span<const entt::entity> allies, Span<const entt::entity> enemies,
                            Span<const std::pair<entt::entity, CommandChoice>> committed,
                            const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                            sim::DeterministicRng& rng);
+
+    [[nodiscard]] static BatlSubOutcome StepTurn(const BatlSubStepContext& ctx);
 
     [[nodiscard]] static BatlSubOutcome
     StepTurn(entt::registry& reg, const GameContent* content, Span<const entt::entity> allies,
