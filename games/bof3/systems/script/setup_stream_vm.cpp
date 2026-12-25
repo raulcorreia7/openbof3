@@ -1,0 +1,328 @@
+#include <bof3/systems/script/setup_stream_vm.hpp>
+
+#include <algorithm>
+
+namespace bof3::script {
+namespace {
+
+constexpr u8 kControlIf = static_cast<u8>(story::SetupControl::If);
+constexpr u8 kControlIfNot = static_cast<u8>(story::SetupControl::IfNot);
+constexpr u8 kControlIfChain = static_cast<u8>(story::SetupControl::IfChain);
+constexpr u8 kControlChainEnd = static_cast<u8>(story::SetupControl::ChainEnd);
+constexpr u8 kControlChainElseIf = static_cast<u8>(story::SetupControl::ChainElseIf);
+constexpr u8 kControlChainElse = static_cast<u8>(story::SetupControl::ChainElse);
+constexpr u8 kControlChainBranchEnd = static_cast<u8>(story::SetupControl::ChainBranchEnd);
+constexpr u8 kControlSetScenarioIdByte = static_cast<u8>(story::SetupControl::SetScenarioIdByte);
+constexpr u8 kControlSetScenarioId = static_cast<u8>(story::SetupControl::SetScenarioID);
+constexpr u8 kControlBlockElse = static_cast<u8>(story::SetupControl::BlockElse);
+constexpr u8 kControlBlockEnd = static_cast<u8>(story::SetupControl::BlockEnd);
+constexpr u8 kControlStreamEnd = static_cast<u8>(story::SetupControl::StreamEnd);
+constexpr u8 kTestIndexMask = 0x1Fu;
+constexpr u8 kVarIndexShift = 2u;
+constexpr u8 kVarIndexMask = 0x03u;
+constexpr u32 kOpcodeGroupShift = 4u;
+constexpr u8 kDefaultRecordLength = 4u;
+constexpr u16 kAreaLowByteMask = 0xFFu;
+constexpr usize kScriptVarSlot3 = 3u;
+constexpr usize kIfHeaderBytes = 3u;
+
+[[nodiscard]] bool MapTest(const ankerl::unordered_dense::map<u32, bool>& table, u32 key) noexcept {
+    const auto it = table.find(key);
+    return it != table.end() && it->second;
+}
+
+} // namespace
+
+SetupStreamVM::SetupStreamVM() noexcept {
+    m_opcode_lengths.fill(kDefaultRecordLength);
+    m_opcode_lengths.back() = 1u;
+}
+
+namespace {
+
+[[nodiscard]] bool EvaluateExtendedTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
+    switch (test_id) {
+    case SetupTestId::IsLeaderEqual:
+        return state.leader_id == arg;
+    case SetupTestId::TestEventFlag:
+        return MapTest(state.event_flags, arg);
+    case SetupTestId::HasVitalItem:
+        return MapTest(state.vital_items, arg);
+    case SetupTestId::IsScenarioAtMost:
+        return state.scenario_id <= arg;
+    case SetupTestId::HasPartyFlag:
+        return MapTest(state.party_flags, arg);
+    case SetupTestId::IsGeneFound:
+        return MapTest(state.genes_found, arg);
+    case SetupTestId::VarSet: {
+        const usize slot = (arg >> kVarIndexShift) & kVarIndexMask;
+        state.script_vars[slot] = static_cast<u8>(arg & kVarIndexMask);
+        return true;
+    }
+    case SetupTestId::VarIsEqual: {
+        const usize slot = (arg >> kVarIndexShift) & kVarIndexMask;
+        return state.script_vars[slot] == (arg & kVarIndexMask);
+    }
+    case SetupTestId::VarInc: {
+        const usize slot = (arg >> kVarIndexShift) & kVarIndexMask;
+        ++state.script_vars[slot];
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
+    switch (test_id) {
+    case SetupTestId::IsScenarioEqual:
+        return state.scenario_id == arg;
+    case SetupTestId::IsAreaEqual:
+        return (state.area_id & kAreaLowByteMask) == arg;
+    case SetupTestId::TestSceneFlag:
+        return MapTest(state.scene_flags, arg);
+    case SetupTestId::IsScriptVar0Equal:
+        return state.script_vars[0] == arg;
+    case SetupTestId::IsScriptVar1Equal:
+        return state.script_vars[1] == arg;
+    case SetupTestId::IsScriptVar2Equal:
+        return state.script_vars[2] == arg;
+    case SetupTestId::IsScriptVar3Equal:
+        return state.script_vars[kScriptVarSlot3] == arg;
+    case SetupTestId::IsScenarioStateEqual:
+        return state.scenario_state == arg;
+    case SetupTestId::IsCellTypeEqual:
+        return state.cell_type == arg;
+    case SetupTestId::TestScenarioFlag:
+        return MapTest(state.scenario_flags, arg);
+    default:
+        return EvaluateExtendedTest(test_id, arg, state);
+    }
+}
+
+bool SetupStreamVM::EvaluateRawTest(u8 test_code, u8 arg, SetupStreamState& state) noexcept {
+    const u8 idx = test_code & kTestIndexMask;
+    if (idx >= kTotalSetupTests) {
+        return false;
+    }
+    return EvaluateTest(static_cast<SetupTestId>(idx), arg, state);
+}
+
+usize SetupStreamVM::SkipRecord(Span<const u8> stream, usize pc) const noexcept {
+    if (pc >= stream.size()) {
+        return stream.size();
+    }
+    const u8 op = stream[pc];
+    const u8 len = m_opcode_lengths[op >> kOpcodeGroupShift];
+    return std::min(stream.size(), pc + std::max<u8>(len, 1u));
+}
+
+usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamResult& out) const {
+    if (pc >= stream.size()) {
+        return stream.size();
+    }
+    const u8 op = stream[pc];
+    const usize next = SkipRecord(stream, pc);
+    SetupRecord rec{};
+    rec.opcode = op;
+    if (next > pc + 1u) {
+        rec.payload.assign(stream.begin() + static_cast<isize>(pc + 1u), stream.begin() + static_cast<isize>(next));
+    }
+    out.records.push_back(std::move(rec));
+    ++out.records_executed;
+    return next;
+}
+
+namespace {
+
+[[nodiscard]] bool IsNestedBranchOp(u8 op) noexcept {
+    return op == kControlIf || op == kControlIfNot || op == kControlIfChain;
+}
+
+} // namespace
+
+usize SetupStreamVM::SkipIfBody(Span<const u8> stream, usize pc) const noexcept {
+    usize cursor = std::min(stream.size(), pc + kIfHeaderBytes);
+    u32 depth = 1u;
+    while (cursor < stream.size() && depth > 0u) {
+        const u8 cur = stream[cursor];
+        if (IsNestedBranchOp(cur)) {
+            cursor = SkipBranch(stream, cursor);
+        } else if (cur == kControlBlockEnd) {
+            --depth;
+            ++cursor;
+        } else if (cur == kControlBlockElse || cur == kControlSetScenarioId) {
+            ++cursor;
+        } else if (cur == kControlSetScenarioIdByte) {
+            cursor = std::min(stream.size(), cursor + 2u);
+        } else if (cur == kControlStreamEnd) {
+            return cursor;
+        } else {
+            cursor = SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
+usize SetupStreamVM::SkipChainBody(Span<const u8> stream, usize pc) const noexcept {
+    usize cursor = std::min(stream.size(), pc + 2u);
+    while (cursor < stream.size()) {
+        const u8 cur = stream[cursor];
+        if (cur == kControlChainEnd) return cursor + 1u;
+        if (cur == kControlChainElseIf || cur == kControlSetScenarioIdByte) {
+            cursor = std::min(stream.size(), cursor + 2u);
+        } else if (cur == kControlChainElse || cur == kControlChainBranchEnd || cur == kControlSetScenarioId) {
+            ++cursor;
+        } else if (IsNestedBranchOp(cur)) {
+            cursor = SkipBranch(stream, cursor);
+        } else if (cur == kControlStreamEnd) {
+            return cursor;
+        } else {
+            cursor = SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
+usize SetupStreamVM::SkipBranch(Span<const u8> stream, usize pc) const noexcept {
+    if (pc >= stream.size()) return stream.size();
+    const u8 op = stream[pc];
+    if (op == kControlIf || op == kControlIfNot) return SkipIfBody(stream, pc);
+    if (op == kControlIfChain) return SkipChainBody(stream, pc);
+    return std::min(stream.size(), pc + (op == kControlSetScenarioIdByte ? 2u : 1u));
+}
+
+usize SetupStreamVM::RunIfBlock(Span<const u8> stream, usize pc, bool negate, SetupStreamState& state,
+                                SetupStreamResult& out) const {
+    if (pc + 2u >= stream.size()) {
+        return stream.size();
+    }
+    const u8 test_code = stream[pc + 1u];
+    const u8 arg = stream[pc + 2u];
+    const bool cond = EvaluateRawTest(test_code, arg, state) != negate;
+    ++out.branches_evaluated;
+
+    usize cursor = pc + kIfHeaderBytes;
+    bool in_else = false;
+    while (cursor < stream.size()) {
+        const u8 cur = stream[cursor];
+        if (cur == kControlBlockEnd) {
+            return cursor + 1u;
+        }
+        if (cur == kControlBlockElse) {
+            in_else = true;
+            ++cursor;
+            continue;
+        }
+        if (cur == kControlStreamEnd) {
+            return cursor;
+        }
+        const bool active = cond ? !in_else : in_else;
+        if (cur >= kControlIf) {
+            cursor = active ? RunBranch(stream, cursor, state, out) : SkipBranch(stream, cursor);
+        } else {
+            cursor = active ? EmitRecord(stream, cursor, out) : SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
+usize SetupStreamVM::RunIfChain(Span<const u8> stream, usize pc, SetupStreamState& state,
+                                SetupStreamResult& out) const {
+    if (pc + 1u >= stream.size()) {
+        return stream.size();
+    }
+    const u8 test_code = stream[pc + 1u];
+    ++out.branches_evaluated;
+
+    usize cursor = pc + 2u;
+    bool matched = false;
+    bool running_branch = false;
+    while (cursor < stream.size()) {
+        const u8 cur = stream[cursor];
+        if (cur == kControlChainEnd) {
+            return cursor + 1u;
+        }
+        if (cur == kControlChainElseIf) {
+            if (cursor + 1u >= stream.size()) {
+                return stream.size();
+            }
+            const u8 arg = stream[cursor + 1u];
+            cursor += 2u;
+            if (!matched && EvaluateRawTest(test_code, arg, state)) {
+                matched = true;
+                running_branch = true;
+            } else {
+                running_branch = false;
+            }
+            continue;
+        }
+        if (cur == kControlChainElse) {
+            ++cursor;
+            running_branch = !matched;
+            matched = true;
+            continue;
+        }
+        if (cur == kControlChainBranchEnd) {
+            ++cursor;
+            running_branch = false;
+            continue;
+        }
+        if (cur == kControlStreamEnd) {
+            return cursor;
+        }
+        if (cur >= kControlIf) {
+            cursor = running_branch ? RunBranch(stream, cursor, state, out) : SkipBranch(stream, cursor);
+        } else {
+            cursor = running_branch ? EmitRecord(stream, cursor, out) : SkipRecord(stream, cursor);
+        }
+    }
+    return cursor;
+}
+
+usize SetupStreamVM::RunBranch(Span<const u8> stream, usize pc, SetupStreamState& state, SetupStreamResult& out) const {
+    if (pc >= stream.size()) {
+        return stream.size();
+    }
+    const u8 op = stream[pc];
+    switch (op) {
+    case kControlIf:
+        return RunIfBlock(stream, pc, false, state, out);
+    case kControlIfNot:
+        return RunIfBlock(stream, pc, true, state, out);
+    case kControlIfChain:
+        return RunIfChain(stream, pc, state, out);
+    case kControlSetScenarioIdByte:
+        if (pc + 1u < stream.size()) {
+            state.scenario_id = stream[pc + 1u];
+            return pc + 2u;
+        }
+        return stream.size();
+    case kControlSetScenarioId:
+        return pc + 1u;
+    default:
+        return pc + 1u;
+    }
+}
+
+SetupStreamResult SetupStreamVM::Execute(Span<const u8> stream, SetupStreamState& state) const {
+    SetupStreamResult result{};
+    usize pc = 0u;
+    while (pc < stream.size()) {
+        const u8 op = stream[pc];
+        if (op == kControlStreamEnd) {
+            break;
+        }
+        if (op < kControlIf) {
+            pc = EmitRecord(stream, pc, result);
+        } else {
+            pc = RunBranch(stream, pc, state, result);
+        }
+    }
+    result.final_scenario_id = state.scenario_id;
+    return result;
+}
+
+} // namespace bof3::script

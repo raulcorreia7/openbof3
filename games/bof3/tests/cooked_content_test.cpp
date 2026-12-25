@@ -1,4 +1,4 @@
-#include <bof3/schema/cooked_content.hpp>
+#include <bof3/assets/schema/cooked_content.hpp>
 
 #include <doctest/doctest.h>
 

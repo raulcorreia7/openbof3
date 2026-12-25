@@ -1,4 +1,4 @@
-#include <bof3/rules/battle_flow.hpp>
+#include <bof3/systems/battle/battle_flow.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

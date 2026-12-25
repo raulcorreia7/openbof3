@@ -1,8 +1,8 @@
-#include <bof3/rules/mine_triggers.hpp>
-#include <bof3/rules/trigger_axis.hpp>
-#include <bof3/rules/types.hpp>
-#include <bof3/rules/woods_triggers.hpp>
-#include <bof3/schema/field_story.hpp>
+#include <bof3/assets/schema/field_story.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/story/childhood/woods_triggers.hpp>
+#include <bof3/story/prologue/mine_triggers.hpp>
+#include <bof3/systems/core/trigger_axis.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

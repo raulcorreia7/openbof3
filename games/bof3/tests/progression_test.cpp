@@ -1,5 +1,5 @@
-#include <bof3/rules/progression.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/party/progression_rules.hpp>
 
 #include <doctest/doctest.h>
 

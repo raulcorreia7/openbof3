@@ -1,6 +1,6 @@
-#include <bof3/rules/battle_members.hpp>
-#include <bof3/rules/battle_party.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_members.hpp>
+#include <bof3/systems/battle/battle_party.hpp>
 #include <engine/core/rng.hpp>
 
 #include "fixtures/battle_members_fixture.hpp"

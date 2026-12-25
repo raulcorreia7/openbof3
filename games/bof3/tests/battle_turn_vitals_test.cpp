@@ -1,5 +1,5 @@
-#include <bof3/rules/battle_turn_vitals.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_turn_vitals.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

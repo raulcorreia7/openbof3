@@ -1,6 +1,6 @@
-#include <bof3/rules/combat_formulas.hpp>
-#include <bof3/rules/encounter_pacing.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/combat_formulas.hpp>
+#include <bof3/systems/battle/encounter_pacing.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>

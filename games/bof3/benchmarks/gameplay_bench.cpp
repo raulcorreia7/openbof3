@@ -1,7 +1,7 @@
-#include <bof3/rules/battle_damage.hpp>
-#include <bof3/rules/character_stats.hpp>
-#include <bof3/rules/turn_order.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_damage.hpp>
+#include <bof3/systems/battle/turn_order.hpp>
+#include <bof3/systems/party/character_stats.hpp>
 
 #include <algorithm>
 #include <array>

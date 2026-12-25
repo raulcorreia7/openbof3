@@ -1,0 +1,137 @@
+#pragma once
+
+#include <bof3/assets/schema/types.hpp>
+
+#include <algorithm>
+#include <concepts>
+#include <span>
+#include <utility>
+
+namespace bof3 {
+
+// Character IDs and roster positions are distinct. Battle order can differ
+// from field order, so a change must find the affected entry in both rows.
+struct PartyRoster {
+    enum class Placement : u8 { Full, Appended, Replaced };
+
+    template <std::unsigned_integral Id> struct Orders {
+        std::span<Id> field;
+        std::span<Id> battle;
+        usize active{};
+        Id empty{};
+
+        [[nodiscard]] constexpr bool Valid() const noexcept {
+            return field.size() == battle.size() && active <= field.size();
+        }
+
+        [[nodiscard]] static constexpr usize Count(std::span<const Id> row, Id vacant) noexcept {
+            return static_cast<usize>(std::ranges::find(row, vacant) - row.begin());
+        }
+
+        [[nodiscard]] constexpr bool Remove(Id id, auto select, auto move) const {
+            if (!Valid() || !active) return false;
+            const auto travel = field.first(active);
+            const auto combat = battle.first(active);
+            const auto leaving = std::ranges::find(travel, id);
+            const auto counterpart = std::ranges::find(combat, id);
+            if (leaving == travel.end() || counterpart == combat.end()) return false;
+            std::move(counterpart + 1, combat.end(), counterpart);
+            combat.back() = empty;
+            *leaving = empty;
+            // A pre-existing hole in field order also shifts the live actors.
+            for (usize i = 0; i + 1 < active; ++i) {
+                if (field[i] != empty) continue;
+                select(i);
+                field[i] = field[i + 1];
+                field[i + 1] = empty;
+                move(i);
+            }
+            return true;
+        }
+    };
+
+    bool (*replaceable)(u64 id, bool locked) noexcept = [](u64, bool locked) noexcept { return !locked; };
+
+    // An ordinary join requests the party screen when full. A forced addition
+    // may replace the first unlocked member who also appears in battle order.
+    template <std::unsigned_integral Id>
+    [[nodiscard]] constexpr Placement Add(Orders<Id> orders, Id id, std::span<const u8> locked = {}) const noexcept {
+        if (!orders.Valid()) return Placement::Full;
+        if (orders.active < orders.field.size()) {
+            orders.field[orders.active] = id;
+            orders.battle[orders.active] = id;
+            return Placement::Appended;
+        }
+        if (locked.size() != orders.active) return Placement::Full;
+        for (usize i = 0; i < orders.active; ++i) {
+            const Id current = orders.field[i];
+            if (current == orders.empty || !replaceable(current, locked[i] != 0)) continue;
+            const auto other = std::ranges::find(orders.battle, current);
+            if (other == orders.battle.end()) continue;
+            orders.field[i] = id;
+            *other = id;
+            return Placement::Replaced;
+        }
+        return Placement::Full;
+    }
+
+    static constexpr u32 kMaxPairFormation = 3u;
+    static constexpr usize kDefaultMinInitiativeRolls = 5u;
+    static constexpr u32 kDefaultVacantInitiativeChance = 50u;
+
+    u32 (*formation)(usize remaining, u32 current) noexcept = [](usize remaining, u32 current) noexcept {
+        if (remaining == 1 || (remaining == 2 && current >= kMaxPairFormation)) return 0u;
+        return current;
+    };
+
+    bool (*can_follow)(u32 mode, u32 step, bool listed) noexcept = [](u32 mode, u32, bool listed) noexcept {
+        return mode != 2 || listed;
+    };
+
+    struct Transfer {
+        bool placement, command;
+    };
+    Transfer (*transfer)(u64, u64, bool) noexcept = [](u64, u64, bool hold_position) noexcept {
+        return Transfer{!hold_position, true};
+    };
+
+    // Leader changes retain the actor's location. Scene staging carries it with
+    // the character. Neither operation moves the rest of the task or the save.
+    template <class Row> constexpr void Exchange(Row& first, Row& second, bool hold_position) const noexcept {
+        const auto parts = transfer(first.character, second.character, hold_position);
+        std::swap(first.character, second.character);
+        if (parts.placement) std::swap(first.placement, second.placement);
+        if (parts.command) std::swap(first.command, second.command);
+    }
+
+    enum class Surprise : u8 { Neither, Party, Enemy };
+    struct Initiative {
+        usize minimum_rolls{kDefaultMinInitiativeRolls};
+        u32 vacant_chance{kDefaultVacantInitiativeChance};
+        bool (*success)(u32 chance, u32 draw) noexcept = [](u32 chance, u32 draw) noexcept { return draw <= chance; };
+        Surprise (*result)(usize wins, usize rolls) noexcept = [](usize wins, usize rolls) noexcept {
+            if (rolls && wins == rolls) return Surprise::Party;
+            return rolls && !wins ? Surprise::Enemy : Surprise::Neither;
+        };
+
+        // Empty positions still consume a draw. Marker allocation happens
+        // before the next draw and cannot change the outcome.
+        [[nodiscard]] Surprise Roll(usize active, auto draw, auto chance, auto mark) const {
+            const auto rolls = std::max(active, minimum_rolls);
+            usize wins = 0;
+            for (usize i = 0; i < rolls; ++i) {
+                const auto sample = draw();
+                if (!success(i < active ? chance(i) : vacant_chance, sample)) continue;
+                if (i < active) mark(i);
+                ++wins;
+            }
+            return result(wins, rolls);
+        }
+    } initiative;
+
+    [[nodiscard]] bool Valid() const noexcept {
+        return replaceable && formation && can_follow && transfer && initiative.success && initiative.result;
+    }
+};
+
+} // namespace bof3

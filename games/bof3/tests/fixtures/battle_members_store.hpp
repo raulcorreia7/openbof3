@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/rules/battle_members.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_members.hpp>
 #include <engine/core/strings.hpp>
 #include <openbof/sdk/ecs.hpp>
 

@@ -1,5 +1,5 @@
-#include <bof3/rules/play_clock.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/play_clock_rules.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
