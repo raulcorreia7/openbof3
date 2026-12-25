@@ -77,31 +77,50 @@ bool ParsePackManifest(const io::Mount& mount, StrView pack_dir, Str& pack_id, S
     return !pack_id.empty();
 }
 
+bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int>& exit_code) {
+    StrView value{};
+    if (MatchValueArg(argc, argv, index, "--pack", value)) {
+        opts.pack_dir = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--disc", value) || MatchValueArg(argc, argv, index, "--source", value)) {
+        opts.disc_source = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--game", value)) {
+        opts.game_lib = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--precision", value)) {
+        if (value != "retail" && value != "modern") {
+            std::cerr << "headless: expected --precision retail or modern\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.precision = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--ticks", value)) {
+        u32 parsed_ticks = 0u;
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
+        if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
+        return true;
+    }
+    return false;
+}
+
 } // namespace
 
 Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
     for (int i = 1; i < argc; ++i) {
-        const StrView arg(argv[i]);
-        StrView value{};
-        if (MatchValueArg(argc, argv, i, "--pack", value)) {
-            opts.pack_dir = Str(value);
-        } else if (MatchValueArg(argc, argv, i, "--disc", value) || MatchValueArg(argc, argv, i, "--source", value)) {
-            opts.disc_source = Str(value);
-        } else if (MatchValueArg(argc, argv, i, "--game", value)) {
-            opts.game_lib = Str(value);
-        } else if (MatchValueArg(argc, argv, i, "--precision", value)) {
-            if (value != "retail" && value != "modern") {
-                std::cerr << "headless: expected --precision retail or modern\n";
-                return 2;
-            }
-            opts.precision = Str(value);
-        } else if (MatchValueArg(argc, argv, i, "--ticks", value)) {
-            u32 parsed_ticks = 0u;
-            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
-            if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
-        } else if (ParseSingleFlag(arg, opts)) {
+        Opt<int> exit_code;
+        if (ApplyValueArg(argc, argv, i, opts, exit_code)) {
+            if (exit_code) return exit_code;
             continue;
-        } else if (arg == "--help" || arg == "-h") {
+        }
+        const StrView arg(argv[i]);
+        if (ParseSingleFlag(arg, opts)) continue;
+        if (arg == "--help" || arg == "-h") {
             PrintUsage(argc > 0 ? argv[0] : "headless");
             return 0;
         }

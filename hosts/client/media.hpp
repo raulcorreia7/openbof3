@@ -43,6 +43,10 @@ public:
     void SkipMovie();
 
 private:
+    void SyncFrameAudioAssets(sim::RenderFrameOutput& frame);
+    void PlayVoiceCommand(const sim::AudioCommand& cmd, const Vec3& listener_pos);
+    void ApplyVoiceParams(const sim::AudioCommand& cmd);
+    void ApplyAudioCommand(const sim::AudioCommand& cmd, sim::RenderFrameOutput& frame);
     bool PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     bool m_opening = false;
     struct Playlist;

@@ -7,6 +7,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/luau_sandbox.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <lua.h>
@@ -20,11 +21,7 @@ namespace modding::detail {
 
 using namespace core;
 
-struct SandboxVm {
-    sim::LuauQuotas quotas{};
-    usize bytes_allocated = 0;
-    u64 interrupt_ticks = 0;
-    bool interrupt_armed = false;
+struct SandboxVm : sim::luau_sandbox::QuotaState {
     lua_State* l = nullptr;
 
     StrView current_mod_id;
