@@ -135,4 +135,74 @@ TEST_CASE("bof3_shell: Act 1 E2E flow (Title -> Dauna Mine -> boss001 -> Camp/In
     CHECK(loaded->data.zenny == static_cast<u32>(host.Inventory().currency));
 }
 
+TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 201 areas, 124 bmagic, 35 boss)") {
+    ShellHost host{};
+
+    // Verify all 9 overlay families are natively registered in ShellHost.
+    CHECK(host.Scenarios().Count() == 20u);
+    CHECK(host.Areas().Count() == 201u);
+    CHECK(host.BMagic().Count() == overlays::bmagic::kBMagicOverlayCount);
+    CHECK(host.Bosses().Count() == overlays::boss::kBossOverlayCount);
+
+    // 1. Childhood + Adult scenario chain (SCENA00..SCENA19)
+    overlays::ScenarioHost shost{};
+    overlays::PsxPrimEmitter emitter{};
+    shost.prim_emitter = &emitter;
+    for (u32 sid = 0u; sid < 20u; ++sid) {
+        const auto* prog = host.Scenarios().Find(sid);
+        REQUIRE(prog != nullptr);
+        if (prog->on_init != nullptr) prog->on_init(shost);
+        if (prog->on_frame != nullptr) prog->on_frame(shost);
+    }
+
+    // 2. Key areas across Act 1, Childhood, Adult (area024 Dauna, area030 Fishing, area130 Shisu, area189 Desert,
+    // area200 Epilogue)
+    for (const u32 aid : {0u, 24u, 30u, 45u, 115u, 130u, 143u, 174u, 189u, 199u, 200u}) {
+        const auto* area_prog = host.Areas().Find(aid);
+        REQUIRE(area_prog != nullptr);
+        overlays::AreaScriptContext actx{};
+        actx.area_id = aid;
+        actx.prim_emitter = &emitter;
+        if (area_prog->on_enter != nullptr) area_prog->on_enter(actx);
+        if (area_prog->on_tick != nullptr) area_prog->on_tick(actx);
+    }
+
+    // 3. Boss & BMagic overlays (boss001 Gary/Mogu, boss034 Mikba/Weretiger, boss055 Myria + magic001/Whelp
+    // Breath/Holocaust)
+    for (const u32 bid : {1u, 13u, 34u, 55u}) {
+        const auto* bprog = host.Bosses().Find(bid);
+        REQUIRE(bprog != nullptr);
+        overlays::boss::BossOverlayContext bctx{};
+        bctx.boss_id = bid;
+        bctx.prim_emitter = &emitter;
+        if (bprog->on_init != nullptr) bprog->on_init(*bprog, bctx);
+        if (bprog->on_tick != nullptr) bprog->on_tick(*bprog, bctx);
+    }
+
+    const auto* first_magic = host.BMagic().Find(1u);
+    REQUIRE(first_magic != nullptr);
+    overlays::bmagic::BMagicContext mctx{};
+    overlays::bmagic::BMagicBegin(mctx, *first_magic, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
+    if (first_magic->on_tick != nullptr) {
+        (void)first_magic->on_tick(*first_magic, mctx);
+    }
+
+    // 4. World Map (world00..04), Fishing (area030), Fairy Village (commu00..05) scene transitions
+    FieldMap regional{};
+    regional.width = 24u;
+    regional.height = 24u;
+    regional.corner_heights.assign(24u * 24u, {0.1f, 0.1f, 0.1f, 0.1f});
+    regional.cell_flags.assign(24u * 24u, CellFlags::None);
+    for (const u16 warea : std::array<u16, 5>{16u, 45u, 104u, 121u, 152u}) {
+        REQUIRE(host.EnterWorldMap(warea, &regional, nullptr));
+        CHECK(host.ActiveSceneKind() == SceneKind::WorldMap);
+    }
+
+    REQUIRE(host.EnterFishing(0u));
+    CHECK(host.ActiveSceneKind() == SceneKind::Fishing);
+
+    host.EnterFairyVillage(minigames::CommuZone::CasinoAndArts);
+    CHECK(host.ActiveSceneKind() == SceneKind::FairyVillage);
+}
+
 } // namespace

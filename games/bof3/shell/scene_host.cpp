@@ -40,7 +40,21 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
 } // namespace
 
 ShellHost::ShellHost() {
+    RegisterAllOverlays();
     EnsureDefaultParty();
+}
+
+void ShellHost::RegisterAllOverlays() {
+    overlays::RegisterAct1ScenarioPrograms(m_scenarios);
+    overlays::RegisterChildhoodScenarios(m_scenarios);
+    overlays::RegisterAdultScenarios(m_scenarios);
+
+    overlays::RegisterAct1AreaPrograms(m_areas);
+    overlays::RegisterChildhoodAreas(m_areas);
+    overlays::RegisterAdultAreas(m_areas);
+
+    overlays::bmagic::RegisterAllBMagicPrograms(m_bmagic);
+    overlays::boss::RegisterAllBossPrograms(m_bosses);
 }
 
 ShellHost::~ShellHost() = default;
@@ -116,7 +130,7 @@ void ShellHost::Unload(const openbof::HostServiceTable* services, bool is_reload
 
 SceneKind ShellHost::ActiveSceneKind() const noexcept {
     const usize idx = m_scene.index();
-    return idx <= static_cast<usize>(SceneKind::Shop) ? static_cast<SceneKind>(idx) : SceneKind::Title;
+    return idx <= static_cast<usize>(SceneKind::FairyVillage) ? static_cast<SceneKind>(idx) : SceneKind::Title;
 }
 
 void ShellHost::EnterTitle(const io::Vfs* vfs) {
@@ -215,6 +229,43 @@ void ShellHost::EnterShop(u32 store_index, const GameContent& content, const men
     m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
+bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
+                              u16 return_from_area) {
+    WorldMapScene wm{};
+    wm.world_area_id = world_area_id;
+    if (!wm.controller.EnterRegion(world_area_id, field_map, content, return_from_area, &m_bus)) {
+        return false;
+    }
+    m_scene = std::move(wm);
+    m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
+    return true;
+}
+
+bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
+    FishingScene fishing{};
+    fishing.spot_index = spot_index;
+    if (catalog != nullptr) {
+        fishing.controller.HydrateFromCatalog(*catalog);
+    }
+    if (!fishing.controller.EnterSpot(spot_index)) {
+        return false;
+    }
+    m_scene = std::move(fishing);
+    m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
+    return true;
+}
+
+void ShellHost::EnterFairyVillage(minigames::CommuZone zone, const bof3::core::CatalogView* catalog) {
+    FairyVillageScene village{};
+    village.zone = zone;
+    if (catalog != nullptr) {
+        village.controller.HydrateFromCatalog(*catalog);
+    }
+    village.controller.SetActiveZone(zone);
+    m_scene = std::move(village);
+    m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
 void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f64 fixed_dt) {
     (void)held;
     ++m_tick_count;
@@ -272,6 +323,33 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 
     if (auto* battle = std::get_if<BattleScene>(&m_scene)) {
         battle->ring.Step(static_cast<f32>(fixed_dt));
+        return;
+    }
+
+    if (auto* wm = std::get_if<WorldMapScene>(&m_scene)) {
+        const auto res = wm->controller.Step({.move_x = move_x, .move_z = move_y, .pressed_mask = pressed}, fixed_dt,
+                                             &m_game_rand, &m_bus);
+        if (res.action == worldmap::WorldMapAction::EnterLocation) {
+            EnterField(res.target_area, "area_world_entry");
+        } else if (res.action == worldmap::WorldMapAction::EnterCamp ||
+                   res.action == worldmap::WorldMapAction::EnterDesertCamp) {
+            EnterCamp(wm->world_area_id);
+        } else if (res.action == worldmap::WorldMapAction::EnterFishingSpot) {
+            (void)EnterFishing(res.fishing_spot > 0u ? res.fishing_spot - 1u : 0u);
+        } else if (res.action == worldmap::WorldMapAction::EnterFairyVillage) {
+            EnterFairyVillage();
+        }
+        return;
+    }
+
+    if (auto* fishing = std::get_if<FishingScene>(&m_scene)) {
+        fishing->controller.Step({.axis_x = move_x, .axis_y = move_y, .pressed_mask = pressed, .held_mask = held},
+                                 static_cast<f32>(fixed_dt), &m_bus);
+        return;
+    }
+
+    if (auto* village = std::get_if<FairyVillageScene>(&m_scene)) {
+        village->controller.StepTicks(1u, &m_inventory);
         return;
     }
 }

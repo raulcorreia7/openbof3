@@ -19,7 +19,10 @@ inline constexpr u16 kBoss001AbilityWhelpBreath = 0x51u;
 inline constexpr u16 kBoss001CharSceneRecord = 0x5Fu;
 inline constexpr u16 kBoss001CharCellGary = 99u;
 inline constexpr u16 kBoss001CharCellFloor = 100u;
+#ifndef BOF3_BOSS001_CHAR_PALETTE_DECLARED
+  #define BOF3_BOSS001_CHAR_PALETTE_DECLARED
 inline constexpr u16 kBoss001CharPalette = 20u;
+#endif
 inline constexpr u16 kBoss001MoguCharTimer = 0x3Cu; // 60 ticks
 inline constexpr i32 kBoss001CoordHalf = 0x8000;
 inline constexpr u8 kBoss001BattleResultCharredBit = 4u;

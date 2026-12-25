@@ -18,10 +18,21 @@
 #include <bof3/menu/camp_scene.hpp>
 #include <bof3/menu/inn_controller.hpp>
 #include <bof3/menu/shop_controller.hpp>
+#include <bof3/minigames/fairy_village_controller.hpp>
+#include <bof3/minigames/fishing_controller.hpp>
+#include <bof3/minigames/menu_overlay_helpers.hpp>
 #include <bof3/modding/rule_pipelines.hpp>
+#include <bof3/overlays/area/area_adult.hpp>
+#include <bof3/overlays/area/area_childhood.hpp>
+#include <bof3/overlays/area/area_program.hpp>
 #include <bof3/overlays/battle/batl_overlays.hpp>
 #include <bof3/overlays/bmagic/bmagic_act1.hpp>
+#include <bof3/overlays/bmagic/bmagic_program.hpp>
 #include <bof3/overlays/boss/boss001.hpp>
+#include <bof3/overlays/boss/boss_program.hpp>
+#include <bof3/overlays/scenario/scena_adult.hpp>
+#include <bof3/overlays/scenario/scena_childhood.hpp>
+#include <bof3/overlays/scenario/scenario_program.hpp>
 #include <bof3/overlays/title/title_overlay.hpp>
 #include <bof3/party/dragon.hpp>
 #include <bof3/party/equipment.hpp>
@@ -35,6 +46,7 @@
 #include <bof3/ui/bitmap_font.hpp>
 #include <bof3/ui/view_model_snapshot.hpp>
 #include <bof3/ui/window_chrome.hpp>
+#include <bof3/worldmap/world_map_controller.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/world.hpp>
 #include <openbof/contract.hpp>
@@ -104,7 +116,23 @@ struct ShopScene {
     menu::ShopController controller{};
 };
 
-using SceneVariant = std::variant<TitleScene, FieldScene, BattleScene, CampSceneState, MenuScene, InnScene, ShopScene>;
+struct WorldMapScene {
+    u16 world_area_id = 16u;
+    worldmap::WorldMapController controller{};
+};
+
+struct FishingScene {
+    u32 spot_index = 0u;
+    minigames::FishingController controller{};
+};
+
+struct FairyVillageScene {
+    minigames::CommuZone zone = minigames::CommuZone::VillageHub;
+    minigames::FairyVillageController controller{};
+};
+
+using SceneVariant = std::variant<TitleScene, FieldScene, BattleScene, CampSceneState, MenuScene, InnScene, ShopScene,
+                                  WorldMapScene, FishingScene, FairyVillageScene>;
 
 enum class SceneKind : u8 {
     Title = 0,
@@ -114,6 +142,9 @@ enum class SceneKind : u8 {
     Menu = 4,
     Inn = 5,
     Shop = 6,
+    WorldMap = 7,
+    Fishing = 8,
+    FairyVillage = 9,
 };
 
 class ShellHost {
@@ -144,6 +175,22 @@ public:
     void EnterMenu(menu::CampMenuTab tab = menu::CampMenuTab::Item, bool in_dungeon = false);
     void EnterInn(const menu::InnOffer& offer);
     void EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg = {});
+    bool EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
+                       u16 return_from_area = 0u);
+    bool EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog = nullptr);
+    void EnterFairyVillage(minigames::CommuZone zone = minigames::CommuZone::VillageHub,
+                           const bof3::core::CatalogView* catalog = nullptr);
+
+    [[nodiscard]] const overlays::ProgramRegistry<overlays::ScenarioProgram>& Scenarios() const noexcept {
+        return m_scenarios;
+    }
+    [[nodiscard]] const overlays::ProgramRegistry<overlays::AreaProgram>& Areas() const noexcept { return m_areas; }
+    [[nodiscard]] const overlays::ProgramRegistry<overlays::bmagic::BMagicProgram>& BMagic() const noexcept {
+        return m_bmagic;
+    }
+    [[nodiscard]] const overlays::ProgramRegistry<overlays::boss::BossOverlayProgram>& Bosses() const noexcept {
+        return m_bosses;
+    }
 
     [[nodiscard]] SceneKind ActiveSceneKind() const noexcept;
     [[nodiscard]] SceneVariant& ActiveScene() noexcept { return m_scene; }
@@ -169,6 +216,7 @@ public:
     bool RestoreSnapshot(const save::WorldSnapshot& snap);
 
 private:
+    void RegisterAllOverlays();
     void EnsureDefaultParty();
     void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f64 fixed_dt);
 
@@ -182,6 +230,10 @@ private:
     bof3::core::AreaCache m_area_cache{};
     bof3::party::MasterRoster m_masters{};
     bof3::party::DragonCatalog m_dragons{};
+    overlays::ProgramRegistry<overlays::ScenarioProgram> m_scenarios{};
+    overlays::ProgramRegistry<overlays::AreaProgram> m_areas{};
+    overlays::ProgramRegistry<overlays::bmagic::BMagicProgram> m_bmagic{};
+    overlays::ProgramRegistry<overlays::boss::BossOverlayProgram> m_bosses{};
 
     systems::PartyRoster m_roster{};
     systems::Inventory m_inventory{};

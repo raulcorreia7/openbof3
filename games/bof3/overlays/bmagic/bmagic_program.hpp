@@ -52,13 +52,13 @@ struct BMagicContext {
     Vec3 target{2.0f, 0.0f, 0.0f};
     u8 dragon_form = kDragonFormWhelp;
     i16 camera_pitch = kBMagicDefaultCameraPitch;
-    i32 active_fade_slot = PsxPrimEmitter::kInvalidFadeSlot;
+    i32 active_fade_slot = ::bof3::overlays::PsxPrimEmitter::kInvalidFadeSlot;
     bool impact_fired = false;
     bool finished = false;
     WhelpBreath::Stream whelp_stream{};
     u8 fade_count = BMagicRules::kPaletteFadeFrames;
     u8 fade_mode = 0u;
-    PsxPrimEmitter* prim_emitter = nullptr;
+    ::bof3::overlays::PsxPrimEmitter* prim_emitter = nullptr;
 };
 
 struct BMagicStepResult {
@@ -87,7 +87,7 @@ struct BMagicProgram {
 
 // Initializes execution state for a bmagic overlay program.
 void BMagicBegin(BMagicContext& ctx, const BMagicProgram& program, Vec3 origin, Vec3 target,
-                 PsxPrimEmitter* emitter) noexcept;
+                 ::bof3::overlays::PsxPrimEmitter* emitter) noexcept;
 
 // Deduplicated shared tick handlers for retail bmagic families.
 [[nodiscard]] BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContext& ctx);

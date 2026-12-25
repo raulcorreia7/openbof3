@@ -28,6 +28,10 @@ target_link_libraries(bof3_shell
 		bof3::overlays_plchar
 		bof3::overlays_scenario
 		bof3::overlays_area
+		bof3::overlays_bmagic
+		bof3::overlays_boss
+		bof3::worldmap
+		bof3::minigames
 		bof3::slice
 		openbof::sdk_api
 	PRIVATE

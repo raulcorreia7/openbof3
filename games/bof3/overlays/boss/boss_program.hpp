@@ -22,7 +22,10 @@ inline constexpr usize kMaxBossParts = 4u;
 // Retail boss001 floor charring constants (Area_CellSetPalette(99, 20) & (100, 20)).
 inline constexpr u16 kBoss001CellGary = 99u;
 inline constexpr u16 kBoss001CellFloor = 100u;
+#ifndef BOF3_BOSS001_CHAR_PALETTE_DECLARED
+  #define BOF3_BOSS001_CHAR_PALETTE_DECLARED
 inline constexpr u16 kBoss001CharPalette = 20u;
+#endif
 inline constexpr u16 kBoss001WhelpBreathId = 0x51u;
 
 // Retail boss034 Mikba & Berserk Rei Weretiger constants (boss034_16.c).
