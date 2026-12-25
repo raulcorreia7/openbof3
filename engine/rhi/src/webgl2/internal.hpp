@@ -40,6 +40,10 @@ struct PipelineRecord {
     u64 cache_key = 0;
     std::vector<byte> cache_blob;
     u32 vertex_stride = 0;
+    u32 instance_stride = 0;
+    bool enable_blend = false;
+    BlendState blend_state = BlendState::Alpha;
+    std::vector<VertexAttributeDesc> vertex_attributes;
     bool is_compute = false;
 };
 
@@ -57,6 +61,8 @@ struct CommandListRecord {
     PipelineHandle bound_compute_pipeline{};
     BufferHandle bound_vb{};
     u32 bound_vb_offset = 0;
+    BufferHandle bound_instance_vb{};
+    u32 bound_instance_vb_offset = 0;
     BufferHandle bound_ib{};
     IndexFormat bound_ib_format = IndexFormat::Uint32;
     u32 bound_ib_offset = 0;

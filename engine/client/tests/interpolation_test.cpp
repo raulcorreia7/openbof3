@@ -33,18 +33,20 @@ void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
     const auto present_step = std::chrono::nanoseconds(1'000'000'000LL / present_hz);
     FixedStepClock clock{sim_step};
 
-    std::vector<std::pair<entt::entity, InterpolatedTransform>> presented;
+    core::FrameArena arena{usize{256} * 1024u, usize{64} * 1024u};
     f32 last_x = -1.0f;
 
-    // 1. Continuous smooth motion over 12 presentation frames: position.x must advance monotonically!
-    for (u32 frame = 0; frame < 12; ++frame) {
+    // 1. Continuous smooth motion over multiple sim ticks: position.x must advance monotonically!
+    const u32 total_frames = std::max(12u, (present_hz / std::max(1u, sim_hz)) * 2u + 2u);
+    for (u32 frame = 0; frame < total_frames; ++frame) {
+        arena.swap(false);
         const u64 steps = clock.Advance(present_step);
         for (u64 s = 0; s < steps; ++s) {
             CapturePrevTransforms(reg);
             reg.get<Transform>(mover).position.x += 10.0f;
         }
         const f64 alpha = static_cast<f64>(clock.Remainder().count()) / static_cast<f64>(clock.StepDuration().count());
-        PresentInterpolated(reg, alpha, presented);
+        const auto presented = PresentInterpolated(reg, alpha, arena.Current());
         REQUIRE_MESSAGE(presented.size() == 1u, "expected 1 presented entity");
         const f32 x = presented[0].second.position.x;
         REQUIRE_MESSAGE(x >= last_x - 1e-4f, "interpolated x moved backwards during continuous motion");
@@ -58,16 +60,18 @@ void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
     reg.emplace_or_replace<Teleported>(mover);
 
     // Sample at mid-step alpha = 0.25 -> must snap directly to 1000.0 (not 0.25 * 1000)!
-    PresentInterpolated(reg, 0.25, presented, true);
-    REQUIRE_MESSAGE(std::abs(presented[0].second.position.x - 1000.0f) < 1e-4f,
+    arena.swap(false);
+    const auto snapped = PresentInterpolated(reg, 0.25, arena.Current(), true);
+    REQUIRE_MESSAGE(std::abs(snapped[0].second.position.x - 1000.0f) < 1e-4f,
                     "Teleported entity exhibited warp-smear instead of instant snap");
     REQUIRE_MESSAGE(!reg.all_of<Teleported>(mover), "Teleported tag was not cleared after presentation snapshot");
 
     // 3. Subsequent movement after teleport resumes smooth interpolation cleanly!
     CapturePrevTransforms(reg);
     reg.get<Transform>(mover).position.x = 1020.0f;
-    PresentInterpolated(reg, 0.5, presented, true);
-    REQUIRE_MESSAGE(std::abs(presented[0].second.position.x - 1010.0f) < 1e-4f,
+    arena.swap(false);
+    const auto resumed = PresentInterpolated(reg, 0.5, arena.Current(), true);
+    REQUIRE_MESSAGE(std::abs(resumed[0].second.position.x - 1010.0f) < 1e-4f,
                     "post-teleport interpolation did not resume smoothly");
 }
 
@@ -284,6 +288,64 @@ TEST_CASE("interpolation_test: camera_multiturn_yaw_and_pan_offset") {
     const CameraState snap = InterpolateCamera(prev_mt, curr_mt, true, 0.25f);
     CHECK(snap.yaw_rad == doctest::Approx(curr_mt.yaw_rad));
     CHECK(snap.pan_offset.x == doctest::Approx(curr_mt.pan_offset.x));
+}
+
+TEST_CASE("interpolation_test: 30Hz_to_360Hz_se3_orbit_cut_epoch_and_discrete_sprite_cel") {
+    RunInterpolationProfile(30u, 360u);
+
+    // 1. True SE(3) spherical orbit-arc quaternion SLERP around target:
+    //    90 deg orbit at radius R = 10 around target (2, 1, -3) maintains EXACT radius 10 at every alpha (no chord
+    //    shrinkage / 1/w breathing).
+    const Vec3 pivot{2.0f, 1.0f, -3.0f};
+    constexpr f32 kRadius = 10.0f;
+    constexpr f32 kHalfPi = std::numbers::pi_v<f32> * 0.5f;
+    CameraState orbit_prev{};
+    orbit_prev.target = pivot;
+    orbit_prev.position = pivot + Vec3{kRadius, 0.0f, 0.0f};
+    orbit_prev.distance = kRadius;
+    orbit_prev.orientation = Quat{1.0f, 0.0f, 0.0f, 0.0f};
+    orbit_prev.cut_epoch = 1u;
+    orbit_prev.use_orbit_se3 = true;
+
+    CameraState orbit_curr = orbit_prev;
+    orbit_curr.position = pivot + Vec3{0.0f, 0.0f, kRadius};
+    orbit_curr.orientation = Quat{std::cos(kHalfPi * 0.5f), 0.0f, std::sin(kHalfPi * 0.5f), 0.0f};
+
+    for (const f32 alpha : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+        const CameraState cam = InterpolateCamera(orbit_prev, orbit_curr, false, alpha);
+        const f32 actual_radius = math::Length(cam.position - cam.target);
+        CHECK(actual_radius == doctest::Approx(kRadius).epsilon(1e-4f));
+    }
+
+    // 2. cut_epoch increment forces instant snap even when teleported == false.
+    CameraState cut_curr = orbit_curr;
+    cut_curr.target = Vec3{50.0f, 0.0f, 50.0f};
+    cut_curr.position = Vec3{60.0f, 0.0f, 50.0f};
+    cut_curr.cut_epoch = 2u;
+    const CameraState snapped = InterpolateCamera(orbit_prev, cut_curr, false, 0.25f);
+    CHECK(snapped.position.x == doctest::Approx(60.0f));
+    CHECK(snapped.target.x == doctest::Approx(50.0f));
+    CHECK(snapped.cut_epoch == 2u);
+
+    // 3. Discrete sprite cel flips: smooth position, discrete cel_index/flip_x.
+    const SpriteCelState cel_prev{Vec3{0.0f, 0.0f, 0.0f}, Vec2{1.0f, 1.0f}, 3u, false, false, 7u};
+    const SpriteCelState cel_curr{Vec3{10.0f, 0.0f, 0.0f}, Vec2{2.0f, 2.0f}, 4u, true, false, 7u};
+    const SpriteCelState cel_mid = InterpolateSpriteCel(cel_prev, cel_curr, false, 0.5f);
+    CHECK(cel_mid.position.x == doctest::Approx(5.0f));
+    CHECK(cel_mid.cel_index == 3u);
+    CHECK_FALSE(cel_mid.flip_x);
+
+    const SpriteCelState cel_end = InterpolateSpriteCel(cel_prev, cel_curr, false, 1.0f);
+    CHECK(cel_end.position.x == doctest::Approx(10.0f));
+    CHECK(cel_end.cel_index == 4u);
+    CHECK(cel_end.flip_x);
+
+    SpriteCelState cel_cut = cel_curr;
+    cel_cut.cut_epoch = 8u;
+    const SpriteCelState cel_snapped = InterpolateSpriteCel(cel_prev, cel_cut, false, 0.1f);
+    CHECK(cel_snapped.position.x == doctest::Approx(10.0f));
+    CHECK(cel_snapped.cel_index == 4u);
+    CHECK(cel_snapped.flip_x);
 }
 
 TEST_CASE("interpolation_test: hor_plus_viewport_projection_and_visibility") {

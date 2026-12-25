@@ -2,6 +2,7 @@
 #include <engine/client/error_assets.hpp>
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/hd2d_post.hpp>
+#include <engine/client/interpolation.hpp>
 #include <engine/client/pixel_aa.hpp>
 #include <engine/client/sprite_shadow.hpp>
 #include <engine/client/ui_document.hpp>
@@ -50,20 +51,27 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     scene.billboard_sprites.push_back(SpriteInstance{Vec3{1.0f, 0.0f, 2.0f}, Vec2{1.0f, 1.0f}, 2.0f, 0u});
     scene.sprite_pipeline = pso;
     scene.agx_pipeline = pso;
-    BuildHd2dPipeline(fg, scene);
-    (void)fg.Compile();
 
-    // Warmup frames (commit both ping-pong FrameArena buffers + pre-grow RHI pools)
+    // Warmup frames (commit both ping-pong FrameArena buffers + pre-grow FrameGraph & RHI pools)
+    CapturePrevTransforms(reg);
     for (int w = 0; w < 4; ++w) {
         frame_arena.swap(false);
         auto* scratch = frame_arena.Current().Alloc<Vec4>(128);
         REQUIRE_MESSAGE(scratch != nullptr, "warmup FrameArena alloc failed");
+        CapturePrevTransforms(reg);
         world.Tick(1.0 / 60.0);
+        const auto presented = PresentInterpolated(reg, 0.5, frame_arena.Current(), false);
+        REQUIRE_MESSAGE(presented.size() == 256u, "warmup PresentInterpolated count mismatch");
+        fg.BindFrameArena(frame_arena);
+        fg.Reset();
+        BuildHd2dPipeline(fg, scene);
+        (void)fg.Compile();
         const FrameStats st = fg.Execute(device);
         REQUIRE_MESSAGE(st.pass_count == 3u, "warmup FrameGraph pass count mismatch");
     }
 
-    // Measure 120 steady-state frames: MUST incur ZERO heap allocations!
+    // Measure 120 steady-state frames: MUST incur ZERO heap allocations (including per-frame FrameGraph rebuild +
+    // PresentInterpolated into FrameArena MutSpan)!
     fixtures::AllocationCounter steady_counter;
 
     u64 acc_hash = 0;
@@ -71,7 +79,14 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
         frame_arena.swap(false);
         auto* per_frame = frame_arena.Current().Alloc<Vec4>(128);
         per_frame[0] = Vec4{static_cast<f32>(frame), 1.0f, 2.0f, 3.0f};
+        CapturePrevTransforms(reg);
         world.Tick(1.0 / 60.0);
+        const auto presented = PresentInterpolated(reg, 0.5, frame_arena.Current(), false);
+        REQUIRE_MESSAGE(presented.size() == 256u, "steady PresentInterpolated count mismatch");
+        fg.BindFrameArena(frame_arena);
+        fg.Reset();
+        BuildHd2dPipeline(fg, scene);
+        (void)fg.Compile();
         const FrameStats st = fg.Execute(device);
         acc_hash ^= st.frame_hash;
     }

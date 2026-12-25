@@ -144,6 +144,7 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
     rec->has_content = true;
     if (m_impl->has_gl && rec->gl_id != 0) {
         glBindTexture(GL_TEXTURE_2D, rec->gl_id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, format == TextureFormat::R8Unorm ? 1 : 4);
         const GLint internal_fmt = format == TextureFormat::R8Unorm ? GL_R8 : GL_RGBA8;
         const GLenum upload_fmt = format == TextureFormat::R8Unorm ? GL_RED : GL_RGBA;
         glTexImage2D(GL_TEXTURE_2D, 0, internal_fmt, static_cast<GLsizei>(rec->desc.width),

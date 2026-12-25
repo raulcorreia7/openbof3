@@ -39,18 +39,15 @@ constexpr Vec4 kForwardPlusClearColor{0.02f, 0.02f, 0.04f, 1.0f};
         const FGResourceHandle out_target = fg.CreateTexture(
             rhi::TextureDesc{kHd2dTargetWidth, kHd2dTargetHeight, 1u, rhi::TextureFormat::RGBA8Unorm, mp->source_path});
         const bool is_final = (i + 1u == enabled_mods.size());
-        fg.AddPass(FGPassDesc{
-            "ModPostPass:" + mp->source_path,
-            {{prev_target, FGAccess::Read}, {out_target, FGAccess::Write}},
-            is_final,
-            [&fg, out_target, mod_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
-                const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(out_target)};
-                dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"ModPostPass", targets, {}, false, Vec4{0.0f}});
-                dev.CmdBindPipeline(cmd, mod_pso);
-                dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
-                dev.CmdEndPass(cmd);
-            },
-        });
+        const Str pass_label = "ModPostPass:" + mp->source_path;
+        fg.AddPass(pass_label, {{prev_target, FGAccess::Read}, {out_target, FGAccess::Write}}, is_final,
+                   fg.AllocCallback([&fg, out_target, mod_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                       const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(out_target)};
+                       dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"ModPostPass", targets, {}, false, Vec4{0.0f}});
+                       dev.CmdBindPipeline(cmd, mod_pso);
+                       dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
+                       dev.CmdEndPass(cmd);
+                   }));
         prev_target = out_target;
         ++injected;
     }
@@ -97,45 +94,37 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
         rhi::TextureDesc{kHd2dTargetWidth, kHd2dTargetHeight, 1u, rhi::TextureFormat::RGBA16Float, "hd2d_hdr"});
 
     // Pass 1: Clustered Forward+ Light Culling Compute
-    fg.AddPass(FGPassDesc{
-        "ClusteredLightCull",
-        {{light_grid, FGAccess::Write}},
-        false,
-        [pso = scene.light_cull_pso, count = std::max<u32>(scene.light_count, 1u)](rhi::Device& dev,
-                                                                                   rhi::CommandListHandle cmd) {
-            dev.CmdBindPipeline(cmd, pso);
-            dev.CmdDispatch(cmd, (count + kLightCullGroupSize - 1u) / kLightCullGroupSize, 1u, 1u);
-        },
-    });
+    fg.AddPass("ClusteredLightCull", {{light_grid, FGAccess::Write}}, false,
+               fg.AllocCallback([pso = scene.light_cull_pso, count = std::max<u32>(scene.light_count, 1u)](
+                                    rhi::Device& dev, rhi::CommandListHandle cmd) {
+                   dev.CmdBindPipeline(cmd, pso);
+                   dev.CmdDispatch(cmd, (count + kLightCullGroupSize - 1u) / kLightCullGroupSize, 1u, 1u);
+               }));
 
     // Pass 2: Tier 1 Compute Radiance Cascades GI OR live-toggled Tier 2 Hardware RTX RayQuery
     const bool use_rtx = (scene.gi_tier == GiTier::HardwareRtx) && device.SupportsRayQueries();
-    fg.AddPass(FGPassDesc{
-        use_rtx ? "HardwareRtxRayQueryGI" : "RadianceCascadesGI",
-        {{light_grid, FGAccess::Read}, {gi_field, FGAccess::Write}},
-        false,
-        [use_rtx, rc_pso = scene.radiance_cascades_pso, rtx_pso = scene.rtx_rayquery_pso](rhi::Device& dev,
-                                                                                          rhi::CommandListHandle cmd) {
-            dev.CmdBindPipeline(cmd, use_rtx ? rtx_pso : rc_pso);
-            dev.CmdDispatch(cmd, use_rtx ? kRtxGiDispatchX : kRadianceGiDispatchXY,
-                            use_rtx ? kRtxGiDispatchY : kRadianceGiDispatchXY, 1u);
-        },
-    });
+    fg.AddPass(use_rtx ? "HardwareRtxRayQueryGI" : "RadianceCascadesGI",
+               {{light_grid, FGAccess::Read}, {gi_field, FGAccess::Write}}, false,
+               fg.AllocCallback([use_rtx, rc_pso = scene.radiance_cascades_pso,
+                                 rtx_pso = scene.rtx_rayquery_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                   dev.CmdBindPipeline(cmd, use_rtx ? rtx_pso : rc_pso);
+                   dev.CmdDispatch(cmd, use_rtx ? kRtxGiDispatchX : kRadianceGiDispatchXY,
+                                   use_rtx ? kRtxGiDispatchY : kRadianceGiDispatchXY, 1u);
+               }));
 
     // Pass 3: HD-2D Forward+ Terrain + Depth-Sorted Sprites + AgX HDR Tone-Mapping
     const auto enabled_mods = mod_passes.OrderedEnabledPasses();
-    fg.AddPass(FGPassDesc{
-        "Hd2dForwardPlusAgx",
-        {{light_grid, FGAccess::Read}, {gi_field, FGAccess::Read}, {hdr_target, FGAccess::Write}},
+    fg.AddPass(
+        "Hd2dForwardPlusAgx", {{light_grid, FGAccess::Read}, {gi_field, FGAccess::Read}, {hdr_target, FGAccess::Write}},
         enabled_mods.empty(),
-        [&fg, hdr_target, pso = scene.base_scene.agx_pipeline](rhi::Device& dev, rhi::CommandListHandle cmd) {
+        fg.AllocCallback([&fg, hdr_target, pso = scene.base_scene.agx_pipeline](rhi::Device& dev,
+                                                                                rhi::CommandListHandle cmd) {
             const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(hdr_target)};
             dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"Hd2dForwardPlusAgx", targets, {}, true, kForwardPlusClearColor});
             dev.CmdBindPipeline(cmd, pso);
             dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
             dev.CmdEndPass(cmd);
-        },
-    });
+        }));
 
     // Pass 4..N: Mod-Injectable Slang Post Passes in priority order
     return AppendModPostPasses(fg, device, hdr_target, enabled_mods, shader_cache);

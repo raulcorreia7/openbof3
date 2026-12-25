@@ -78,36 +78,25 @@ TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
     FrameGraph fg;
     const FGResourceHandle dead_tex =
         fg.CreateTexture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "dead_tex"});
-    fg.AddPass(FGPassDesc{
-        "unused_debug_pass",
-        {{dead_tex, FGAccess::Write}},
-        false,
-        [](Device&, CommandListHandle) { throw std::runtime_error("dead pass must be culled!"); },
-    });
+    fg.AddPass(
+        "unused_debug_pass", {{dead_tex, FGAccess::Write}}, false,
+        +[](Device&, CommandListHandle) { throw std::runtime_error("dead pass must be culled!"); });
 
     // Non-overlapping transient pass feeding into an early transient before HD-2D
     const FGResourceHandle shadow_tmp =
         fg.CreateTexture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "early_tmp"});
     const FGResourceHandle shadow_tmp2 =
         fg.CreateTexture(TextureDesc{1920, 1080, 1, TextureFormat::RGBA16Float, "late_tmp"});
-    fg.AddPass(FGPassDesc{
-        "pre_pass",
-        {{shadow_tmp, FGAccess::Write}},
-        true,
-        [](Device& d, CommandListHandle c) {
+    fg.AddPass(
+        "pre_pass", {{shadow_tmp, FGAccess::Write}}, true, +[](Device& d, CommandListHandle c) {
             d.CmdBeginPass(c, RenderPassDesc{"pre_pass", {}, {}, false, Vec4{0.0f}});
             d.CmdEndPass(c);
-        },
-    });
-    fg.AddPass(FGPassDesc{
-        "post_pass",
-        {{shadow_tmp2, FGAccess::Write}},
-        true,
-        [](Device& d, CommandListHandle c) {
+        });
+    fg.AddPass(
+        "post_pass", {{shadow_tmp2, FGAccess::Write}}, true, +[](Device& d, CommandListHandle c) {
             d.CmdBeginPass(c, RenderPassDesc{"post_pass", {}, {}, false, Vec4{0.0f}});
             d.CmdEndPass(c);
-        },
-    });
+        });
 
     Hd2dSceneSubmission scene{};
     scene.terrain_meshes.push_back(MeshInstance{Mat4{1.0f}, 3600u, terrain_pso});

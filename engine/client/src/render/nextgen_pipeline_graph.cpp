@@ -1,29 +1,32 @@
 #include <engine/client/nextgen_pipeline.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace client {
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 namespace {
 
 constexpr u32 kFullscreenTriVerts = 3u;
 constexpr u32 kDefaultVsmTableDim = 128u;
 constexpr u32 kMaxVsmPoolExtent = 512u;
 
-void AddSimpleGraphicsPass(FrameGraph& fg, Str name, std::vector<std::pair<FGResourceHandle, FGAccess>> accesses,
+void AddSimpleGraphicsPass(FrameGraph& fg, StrView name, std::initializer_list<FGResourceAccess> accesses,
                            bool side_effect = false) {
-    Str pass_name = name;
-    fg.AddPass(FGPassDesc{
-        std::move(name),
-        std::move(accesses),
-        side_effect,
-        [pass_name = std::move(pass_name)](rhi::Device& dev, rhi::CommandListHandle cmd) {
-            dev.CmdBeginPass(cmd, rhi::RenderPassDesc{pass_name, {}, {}, false, Vec4{0.0f}});
-            dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
-            dev.CmdEndPass(cmd);
-        },
-    });
+    char* copy = !name.empty() ? fg.ActiveArena().AllocNoZero<char>(name.size()) : nullptr;
+    StrView pass_name{};
+    if (copy != nullptr) {
+        std::memcpy(copy, name.data(), name.size());
+        pass_name = StrView{copy, name.size()};
+    }
+    fg.AddPass(pass_name, accesses, side_effect,
+               fg.AllocCallback([pass_name](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                   dev.CmdBeginPass(cmd, rhi::RenderPassDesc{pass_name, {}, {}, false, Vec4{0.0f}});
+                   dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
+                   dev.CmdEndPass(cmd);
+               }));
 }
 
 [[nodiscard]] LightingGiFrameConfig BuildGiConfig(const NextGenConfig& cfg, const Hd2dPostConfig& post,
@@ -54,9 +57,11 @@ void AddSimpleGraphicsPass(FrameGraph& fg, Str name, std::vector<std::pair<FGRes
 }
 
 } // namespace
+#endif
 
 FGCompileResult NextGenPipeline::RebuildFrameGraph() {
     m_frame_graph.Reset();
+#ifdef ENGINE_HAS_NEXTGEN_FX
     m_gi_outputs = {};
     const bool want_vsm = m_vsm && m_vsm->Enabled();
     const bool want_atlas = m_shadow_atlas && m_shadow_backend == ShadowBackendKind::ShadowAtlas;
@@ -109,6 +114,11 @@ FGCompileResult NextGenPipeline::RebuildFrameGraph() {
     m_report.graph_stats = m_compile_result;
     m_report.gi_outputs = m_gi_outputs;
     return m_compile_result;
+#else
+    m_compile_result = m_frame_graph.Compile();
+    m_report.graph_stats = m_compile_result;
+    return m_compile_result;
+#endif
 }
 
 FGCompileResult NextGenPipeline::CompileFrameGraph() {

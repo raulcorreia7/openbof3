@@ -17,6 +17,10 @@ namespace {
 
 constexpr u64 kMinReadbackBytes = 65536ull;
 
+[[nodiscard]] constexpr u64 AlignUp(u64 value, u64 alignment) noexcept {
+    return (value + (alignment - 1ull)) & ~(alignment - 1ull);
+}
+
 [[nodiscard]] constexpr bool IsRgba8TransferFormat(TextureFormat fmt) noexcept {
     return fmt == TextureFormat::RGBA8Unorm;
 }
@@ -58,16 +62,15 @@ bool Device::Impl::EnsureReadbackCapacity(u32 needed) {
                                   SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
 }
 
-bool Device::Impl::AppendStagingBytes(ByteSpan data, u32& out_offset) {
-    if (gpu == nullptr || data.size() > std::numeric_limits<Uint32>::max()) return false;
-    const u32 data_len = static_cast<u32>(data.size());
-    u64 aligned_off = (static_cast<u64>(staging_cursor) + 15ull) & ~15ull;
+bool Device::Impl::ReserveStagingRange(u64 byte_len, u32& out_offset) {
+    if (gpu == nullptr || byte_len == 0u || byte_len > std::numeric_limits<Uint32>::max()) return false;
+    u64 aligned_off = AlignUp(static_cast<u64>(staging_cursor), kTransferBufferOffsetAlign);
 
-    if (staging_buf == nullptr || aligned_off + data_len > staging_cap) {
-        u64 target_cap = data_len;
+    if (staging_buf == nullptr || aligned_off + byte_len > staging_cap) {
+        u64 target_cap = byte_len;
         if (!pending_uploads.empty()) {
             // Flush queued uploads first, then grow so subsequent frames coalesce into a single copy pass.
-            target_cap = std::max<u64>(data_len, std::min<u64>(aligned_off + data_len, kMaxRetainedStagingBytes));
+            target_cap = std::max<u64>(byte_len, std::min<u64>(aligned_off + byte_len, kMaxRetainedStagingBytes));
             if (!FlushUploads()) return false;
             aligned_off = 0u;
         }
@@ -81,9 +84,40 @@ bool Device::Impl::AppendStagingBytes(ByteSpan data, u32& out_offset) {
         if (staging_mapped == nullptr) return false;
     }
 
-    std::memcpy(staging_mapped + aligned_off, data.data(), data_len);
     out_offset = static_cast<u32>(aligned_off);
-    staging_cursor = static_cast<u32>(aligned_off + data_len);
+    staging_cursor = static_cast<u32>(aligned_off + byte_len);
+    return true;
+}
+
+bool Device::Impl::AppendStagingBytes(ByteSpan data, u32& out_offset) {
+    if (data.empty() || !ReserveStagingRange(data.size(), out_offset)) return false;
+    std::memcpy(staging_mapped + out_offset, data.data(), data.size());
+    return true;
+}
+
+bool Device::Impl::AppendStagingTexture(ByteSpan bytes, u32 width, u32 height, u32 bytes_per_pixel, u32& out_offset,
+                                        u32& out_pixels_per_row) {
+    if (width == 0u || height == 0u || bytes_per_pixel == 0u) return false;
+    const u64 row_bytes = static_cast<u64>(width) * bytes_per_pixel;
+    const u64 aligned_row_bytes = AlignUp(row_bytes, kTextureRowPitchAlign);
+    if ((aligned_row_bytes % bytes_per_pixel) != 0u) return false;
+    const u64 total_staged_bytes = aligned_row_bytes * height;
+    if (total_staged_bytes > std::numeric_limits<Uint32>::max()) return false;
+    if (bytes.size() != static_cast<usize>(row_bytes * height)) return false;
+
+    if (!ReserveStagingRange(total_staged_bytes, out_offset)) return false;
+    byte* dst = staging_mapped + out_offset;
+    const byte* src = bytes.data();
+    const u64 pad_bytes = aligned_row_bytes - row_bytes;
+    for (u32 y = 0u; y < height; ++y) {
+        std::memcpy(dst, src, static_cast<usize>(row_bytes));
+        if (pad_bytes > 0u) {
+            std::memset(dst + row_bytes, 0, static_cast<usize>(pad_bytes));
+        }
+        src += row_bytes;
+        dst += aligned_row_bytes;
+    }
+    out_pixels_per_row = static_cast<u32>(aligned_row_bytes / bytes_per_pixel);
     return true;
 }
 
@@ -125,7 +159,7 @@ void Device::Impl::EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const Pending
     SDL_GPUTextureTransferInfo src{};
     src.transfer_buffer = staging_buf;
     src.offset = op.staging_offset;
-    src.pixels_per_row = op.width;
+    src.pixels_per_row = op.pixels_per_row > 0u ? op.pixels_per_row : op.width;
     src.rows_per_layer = op.height;
     SDL_GPUTextureRegion dst{};
     dst.texture = rec->gpu_tex;
@@ -209,9 +243,10 @@ bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) 
     if (m_impl->gpu == nullptr) return false;
     auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || !IsRgba8TransferFormat(rec->desc.format)) return false;
+    constexpr u32 kRgbaBytesPerPixel = 4u;
     const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
-    if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / 4u) return false;
-    const auto byte_size = static_cast<usize>(pixel_count * 4u);
+    if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / kRgbaBytesPerPixel) return false;
+    const auto byte_size = static_cast<usize>(pixel_count * kRgbaBytesPerPixel);
 
     if (!m_impl->EnsureReadbackCapacity(static_cast<u32>(byte_size))) return false;
     SDL_GPUTransferBuffer* transfer = m_impl->readback_buf;

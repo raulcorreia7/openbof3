@@ -97,16 +97,21 @@ TEST_CASE("nextgen_pipeline: sampler anisotropy and tier-gated shadow selection"
         pipeline.Configure(cfg);
         CHECK(pipeline.ActiveTier() == tc.tier);
         CHECK(pipeline.ActiveShadowBackend() == tc.expected_shadow);
+#ifdef ENGINE_HAS_NEXTGEN_FX
         CHECK(pipeline.GiOutputs().gi_enabled == tc.expect_gi);
         const bool expect_vsm = tc.expected_shadow == ShadowBackendKind::VirtualShadowMap;
         const bool expect_atlas = tc.expected_shadow == ShadowBackendKind::ShadowAtlas;
         CHECK((pipeline.TryVsm() != nullptr && pipeline.TryVsm()->Enabled()) == expect_vsm);
         CHECK(pipeline.GiOutputs().shadow_enabled == expect_atlas);
         if (tc.expect_aliasing_savings) CHECK(pipeline.LastReport().graph_stats.saved_bytes > 0u);
+#else
+        (void)tc.expect_gi;
+        (void)tc.expect_aliasing_savings;
+#endif
         const u32 culled_before = pipeline.LastReport().graph_stats.culled_passes;
         const FGResourceHandle unused = pipeline.Graph().CreateTexture(
             rhi::TextureDesc{64u, 64u, 1u, rhi::TextureFormat::RGBA8Unorm, "unused_probe"});
-        pipeline.Graph().AddPass(FGPassDesc{"unused_probe_pass", {{unused, FGAccess::Write}}, false, nullptr});
+        pipeline.Graph().AddPass("unused_probe_pass", {{unused, FGAccess::Write}}, false, nullptr);
         CHECK(pipeline.CompileFrameGraph().culled_passes == culled_before + 1u);
     }
 }
@@ -123,6 +128,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     CHECK(pipeline.ActiveMaterials().emissive.is_fallback);
     CHECK(pipeline.ActiveMaterials().orm.is_fallback);
     CHECK(pipeline.ActiveMaterials().roughness.is_fallback);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     LightmapDesc lm_desc{};
     lm_desc.id = "town_square";
     lm_desc.width = 1u;
@@ -135,6 +141,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     CHECK(clear_noon_irr.y > 0.0f);
     pipeline.Cloth().InitChain(4u, Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, -0.2f, 0.0f});
     pipeline.Cloth().AddPin(0u, "cape_pin"_id);
+#endif
     pipeline.BeginDrawBatch();
     DrawPacket pkt{};
     pkt.key = {1u, 1u, 1u, 0u};
@@ -154,6 +161,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     CHECK(report.batch_stats.submitted_packets == 3u);
     CHECK(report.batch_stats.batch_count == 2u);
     CHECK(report.batch_stats.merged_packet_count == 1u);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     const Vec3 foggy_night_irr = pipeline.EvaluateIndirectIrradiance(Vec2{0.5f, 0.5f}, Vec3{0.0f, 1.0f, 0.0f});
     CHECK(math::Length(clear_noon_irr - foggy_night_irr) > 0.01f);
     // Switch to windy rain and confirm weather wind moves the free cloth tail.
@@ -162,6 +170,7 @@ TEST_CASE("nextgen_pipeline: batch merging, material maps, lightmap, and weather
     for (int i = 0; i < 12; ++i) pipeline.StepFrame(inputs);
     CHECK(math::Length(pipeline.LastReport().weather_wind) > 0.0f);
     CHECK(math::Distance(pipeline.Cloth().Positions().back(), before_tail) > 1e-4f);
+#endif
 }
 
 TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial rig, and zero steady-state allocs") {
@@ -201,8 +210,10 @@ TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial
     pipeline.Animation().AddState(std::move(walk_state));
     REQUIRE(pipeline.Animation().SetInitialState("walk"_id));
     pipeline.Animation().Prepare(skel);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     pipeline.Cloth().InitChain(3u, Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, -0.2f, 0.0f});
     pipeline.Cloth().AddPin(0u, "cape_pin"_id);
+#endif
     pipeline.Facial().FeedDialogueSyllable(U'a', 0.2f);
     pipeline.Facial().TriggerBlink();
     NextGenCombatHitEvent hit{};
@@ -228,9 +239,11 @@ TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial
     CHECK(rumble_calls > 0u);
     CHECK(peak_rumble > 0.0f);
     CHECK(pipeline.LastReport().live_gpu_particles > 0u);
+#ifdef ENGINE_HAS_NEXTGEN_FX
     CHECK(pipeline.LastReport().peak_fire_luminance > 0.0f);
     CHECK(pipeline.LastReport().peak_water_height > 0.0f);
     CHECK(pipeline.LastReport().cloth_socket_anchored);
+#endif
     CHECK(pipeline.LastReport().facial.mouth_open > 0.0f);
 
     // Accessibility scale 0 zeroes camera shake cleanly.
@@ -262,8 +275,10 @@ TEST_CASE("nextgen_pipeline: pay-only-for-what-you-use subsystem lifecycle") {
     // (a) kNone: zero bytes, zero optional ticks, zero FrameGraph passes.
     CHECK(pipeline.ActiveSubsystemBytes() == 0u);
     CHECK(pipeline.LastReport().graph_stats.total_passes == 0u);
-    CHECK((!pipeline.TryBatcher() && !pipeline.TryVsm() && !pipeline.TryWater() && !pipeline.TrySmokeFire()));
-    CHECK((!pipeline.TryCloth() && !pipeline.TryFacial()));
+    CHECK((!pipeline.TryBatcher() && !pipeline.TryFacial()));
+#ifdef ENGINE_HAS_NEXTGEN_FX
+    CHECK((!pipeline.TryVsm() && !pipeline.TryWater() && !pipeline.TrySmokeFire() && !pipeline.TryCloth()));
+#endif
     NextGenFrameInputs inputs{};
     inputs.dt_sec = 1.0f / 60.0f;
     rhi::Device device;
@@ -271,20 +286,19 @@ TEST_CASE("nextgen_pipeline: pay-only-for-what-you-use subsystem lifecycle") {
     CHECK(pipeline.LastReport().optional_ticks == 0u);
     CHECK(pipeline.ExecuteFrameGraph(device).pass_count == 0u);
     // (b) Selective enable leaves all other subsystems null / 0 ticks.
-    pipeline.EnableSubsystem(NextGenSubsystem::Cloth);
-    const usize cloth_bytes = pipeline.ActiveSubsystemBytes();
-    CHECK(cloth_bytes > 0u);
-    CHECK((pipeline.TryCloth() && !pipeline.TryWater() && !pipeline.TrySmokeFire() && !pipeline.TryVsm()));
-    CHECK(!pipeline.TryGpuParticles());
+    pipeline.EnableSubsystem(NextGenSubsystem::Facial);
+    const usize facial_bytes = pipeline.ActiveSubsystemBytes();
+    CHECK(facial_bytes > 0u);
+    CHECK((pipeline.TryFacial() && !pipeline.TryBatcher() && !pipeline.TryGpuParticles()));
     pipeline.StepFrame(inputs);
     CHECK(pipeline.LastReport().optional_ticks == 1u);
     // (c) Disable frees the subsystem and lowers ActiveSubsystemBytes().
-    pipeline.EnableSubsystem(NextGenSubsystem::SmokeFire);
-    CHECK(pipeline.ActiveSubsystemBytes() > cloth_bytes);
-    pipeline.DisableSubsystem(NextGenSubsystem::SmokeFire);
-    CHECK(!pipeline.TrySmokeFire());
-    CHECK(pipeline.ActiveSubsystemBytes() == cloth_bytes);
-    pipeline.DisableSubsystem(NextGenSubsystem::Cloth);
+    pipeline.EnableSubsystem(NextGenSubsystem::CameraShake);
+    CHECK(pipeline.ActiveSubsystemBytes() > facial_bytes);
+    pipeline.DisableSubsystem(NextGenSubsystem::CameraShake);
+    CHECK(!pipeline.TryShake());
+    CHECK(pipeline.ActiveSubsystemBytes() == facial_bytes);
+    pipeline.DisableSubsystem(NextGenSubsystem::Facial);
     CHECK(pipeline.ActiveSubsystemBytes() == 0u);
 }
 

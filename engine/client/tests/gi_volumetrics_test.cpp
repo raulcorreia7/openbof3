@@ -88,15 +88,12 @@ TEST_CASE("gi_volumetrics builds FrameGraph with dead-pass culling, aliasing tel
         rhi::TextureDesc{cfg.viewport_width, cfg.viewport_height, 1u, rhi::TextureFormat::D32Float, "scene_depth"});
     const FGResourceHandle emissive = fg.CreateTexture(rhi::TextureDesc{
         cfg.viewport_width, cfg.viewport_height, 1u, rhi::TextureFormat::RGBA16Float, "scene_emissive"});
-    fg.AddPass(FGPassDesc{
-        "scene_gbuffer",
-        {{hdr, FGAccess::Write}, {depth, FGAccess::Write}, {emissive, FGAccess::Write}},
-        false,
-        [](rhi::Device& dev, rhi::CommandListHandle cmd) {
+    fg.AddPass(
+        "scene_gbuffer", {{hdr, FGAccess::Write}, {depth, FGAccess::Write}, {emissive, FGAccess::Write}}, false,
+        +[](rhi::Device& dev, rhi::CommandListHandle cmd) {
             dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"scene_gbuffer", {}, {}, true, Vec4{0.0f}});
             dev.CmdEndPass(cmd);
-        },
-    });
+        });
 
     const LightingGiOutputs out = BuildLightingGiPipeline(fg, cfg, hdr, depth, emissive, 6u, true);
     CHECK(out.shadow_enabled);

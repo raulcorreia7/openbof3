@@ -15,6 +15,7 @@ namespace {
     return std::max<u32>(kMinRumbleDurationMs, static_cast<u32>(ms));
 }
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 [[nodiscard]] bool SkyParamsChanged(WeatherKind a, f32 ia, f32 ha, WeatherKind b, f32 ib, f32 hb) noexcept {
     if (a != b) return true;
     return std::abs(ia - ib) > kWeatherParamEpsilon || std::abs(ha - hb) > kWeatherParamEpsilon;
@@ -28,6 +29,7 @@ namespace {
     params.vorticity_eps += wind_speed * kDefaultWindVorticityScale;
     return params;
 }
+#endif
 
 } // namespace
 
@@ -83,7 +85,9 @@ void NextGenPipeline::Configure(const NextGenConfig& config) {
     m_report.feature_tier = m_active_tier;
     m_report.shadow_backend = m_shadow_backend;
     m_report.effective_post = m_effective_post;
+#ifdef ENGINE_HAS_NEXTGEN_FX
     m_report.gi_outputs = m_gi_outputs;
+#endif
     m_report.graph_stats = m_compile_result;
 }
 
@@ -92,6 +96,7 @@ void NextGenPipeline::ResolveMaterialBundle(const io::Vfs* vfs, StrView dev_root
     m_materials = ResolveMaterialMaps(vfs, dev_root, diffuse_path);
 }
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 void NextGenPipeline::SetLightmap(Opt<LightmapSet> lightmap) {
     if (!IsSubsystemEnabled(NextGenSubsystem::Lightmaps) || !lightmap.has_value()) {
         m_lightmap.reset();
@@ -107,6 +112,7 @@ Vec3 NextGenPipeline::EvaluateIndirectIrradiance(Vec2 lightmap_uv, Vec3 world_no
     }
     return sky_irradiance;
 }
+#endif
 
 bool NextGenPipeline::RegisterSkeletalAsset(StrID asset_id, SkeletalAsset asset, bool is_rig_2d) {
     EnsureVisualBackends();
@@ -133,6 +139,7 @@ void NextGenPipeline::TriggerCombatHit(const NextGenCombatHitEvent& hit) noexcep
         m_gpu_particles->SetSocketTransform(hit.world_pos, -hit.recoil_dir);
         m_gpu_particles->QueueBurst(hit.spark_burst_count);
     }
+#ifdef ENGINE_HAS_NEXTGEN_FX
     if (m_smoke_fire && m_smoke_fire->Width() > 0u && m_smoke_fire->Height() > 0u) {
         m_smoke_fire->InjectSource(m_smoke_fire->Width() / 2u, m_smoke_fire->Height() / 2u, hit.fire_fuel,
                                    hit.fire_temp_kelvin, hit.fire_soot);
@@ -140,6 +147,7 @@ void NextGenPipeline::TriggerCombatHit(const NextGenCombatHitEvent& hit) noexcep
     if (m_water && m_water->Width() > 0u && m_water->Height() > 0u && hit.water_ripple_strength != 0.0f) {
         m_water->AddImpulse(m_water->Width() / 2u, m_water->Height() / 2u, hit.water_ripple_strength);
     }
+#endif
     if (IsSubsystemEnabled(NextGenSubsystem::Feedback)) {
         auto& fb = Feedback();
         if (hit.custom_haptic_cue) {
@@ -150,6 +158,7 @@ void NextGenPipeline::TriggerCombatHit(const NextGenCombatHitEvent& hit) noexcep
     }
 }
 
+#ifdef ENGINE_HAS_NEXTGEN_FX
 void NextGenPipeline::UpdateSkyIfNeeded(WeatherKind weather, f32 intensity, f32 time_of_day_hours) noexcept {
     if (!m_sky_probe) return;
     if (!SkyParamsChanged(m_last_sky_weather, m_last_sky_intensity, m_last_sky_hour, weather, intensity,
@@ -161,6 +170,7 @@ void NextGenPipeline::UpdateSkyIfNeeded(WeatherKind weather, f32 intensity, f32 
     m_last_sky_hour = time_of_day_hours;
     m_sky_probe->ConfigureTimeOfDay(time_of_day_hours, weather, intensity);
 }
+#endif
 
 void NextGenPipeline::StepVfxAndFeel(const NextGenFrameInputs& inputs, const Vec3& wind_vec) noexcept {
     if (m_gpu_particles) {
@@ -170,6 +180,7 @@ void NextGenPipeline::StepVfxAndFeel(const NextGenFrameInputs& inputs, const Vec
     } else {
         m_report.live_gpu_particles = 0u;
     }
+#ifdef ENGINE_HAS_NEXTGEN_FX
     if (m_water && m_water->Width() > 0u && m_water->Height() > 0u) {
         m_water->Step(inputs.dt_sec);
         m_report.peak_water_height = m_water->PeakAbsHeight();
@@ -185,6 +196,11 @@ void NextGenPipeline::StepVfxAndFeel(const NextGenFrameInputs& inputs, const Vec
     } else {
         m_report.peak_fire_luminance = 0.0f;
     }
+#else
+    (void)wind_vec;
+    m_report.peak_water_height = 0.0f;
+    m_report.peak_fire_luminance = 0.0f;
+#endif
     if (m_camera_shake) {
         m_camera_shake->SetScreenShakeScale(inputs.screen_shake_scale);
         m_camera_shake->Update(inputs.dt_sec);
@@ -214,6 +230,7 @@ void NextGenPipeline::StepAnimClothAndFacial(const NextGenFrameInputs& inputs, c
         ++m_report.optional_ticks;
     }
     m_report.cloth_socket_anchored = false;
+#ifdef ENGINE_HAS_NEXTGEN_FX
     if (m_cloth) {
         if (inputs.active_visual_asset && inputs.active_cloth_socket) {
             const f32 phase = m_anim_graph ? m_anim_graph->CurrentPhase() : 0.0f;
@@ -227,6 +244,9 @@ void NextGenPipeline::StepAnimClothAndFacial(const NextGenFrameInputs& inputs, c
         m_cloth->Step(inputs.dt_sec, wind_vec, inputs.owner_velocity);
         ++m_report.optional_ticks;
     }
+#else
+    (void)wind_vec;
+#endif
     if (m_facial) {
         m_facial->Update(inputs.dt_sec);
         m_report.facial = m_facial->State();
@@ -241,7 +261,9 @@ void NextGenPipeline::StepFrame(const NextGenFrameInputs& inputs) {
     m_report.optional_ticks = 0u;
     if (m_subsystem_mask == kNextGenSubsystemsNone) {
         m_report.batch_stats = {};
+#ifdef ENGINE_HAS_NEXTGEN_FX
         m_report.vsm_stats = {};
+#endif
         m_report.shake = {};
         m_report.haptic = {};
         m_report.weather_wind = Vec3{0.0f};
@@ -253,7 +275,9 @@ void NextGenPipeline::StepFrame(const NextGenFrameInputs& inputs) {
         m_report.frame_index = m_frame_index;
         return;
     }
+#ifdef ENGINE_HAS_NEXTGEN_FX
     UpdateSkyIfNeeded(inputs.weather, inputs.weather_intensity, inputs.time_of_day_hours);
+#endif
     const WeatherPreset preset = MakeWeatherPreset(inputs.weather, inputs.weather_intensity);
     const Vec3 wind_vec{preset.wind_x, 0.0f, preset.wind_z};
     if (m_batcher) {
@@ -262,6 +286,7 @@ void NextGenPipeline::StepFrame(const NextGenFrameInputs& inputs) {
     } else {
         m_report.batch_stats = {};
     }
+#ifdef ENGINE_HAS_NEXTGEN_FX
     if (m_vsm && m_vsm->Enabled()) {
         m_vsm->BeginFrame(m_frame_index);
         m_vsm->UpdateClipmapCenter(inputs.focus_world_pos);
@@ -270,12 +295,15 @@ void NextGenPipeline::StepFrame(const NextGenFrameInputs& inputs) {
     } else {
         m_report.vsm_stats = {};
     }
+#endif
     StepVfxAndFeel(inputs, wind_vec);
     StepAnimClothAndFacial(inputs, wind_vec);
     m_report.feature_tier = m_active_tier;
     m_report.shadow_backend = m_shadow_backend;
     m_report.effective_post = m_effective_post;
+#ifdef ENGINE_HAS_NEXTGEN_FX
     m_report.gi_outputs = m_gi_outputs;
+#endif
     m_report.graph_stats = m_compile_result;
     m_report.weather_wind = wind_vec;
     m_report.frame_index = m_frame_index;

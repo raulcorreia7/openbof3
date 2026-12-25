@@ -1,9 +1,8 @@
 #include <engine/base/profile.hpp>
 #include <engine/client/frame_graph.hpp>
 
-#include <queue>
+#include <cstring>
 #include <utility>
-#include <vector>
 
 namespace client {
 
@@ -15,7 +14,18 @@ namespace {
     return rhi::ResourceState::RenderTarget;
 }
 
-[[nodiscard]] bool FormatsCompatible(const rhi::TextureDesc& a, const rhi::TextureDesc& b) noexcept {
+struct TextureKey {
+    u32 width = 1;
+    u32 height = 1;
+    u32 mip_levels = 1;
+    rhi::TextureFormat format = rhi::TextureFormat::RGBA8Unorm;
+};
+
+[[nodiscard]] constexpr TextureKey MakeTextureKey(const rhi::TextureDesc& d) noexcept {
+    return TextureKey{d.width, d.height, d.mip_levels, d.format};
+}
+
+[[nodiscard]] bool FormatsCompatible(const TextureKey& a, const TextureKey& b) noexcept {
     return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels;
 }
 
@@ -27,7 +37,7 @@ namespace {
     return kFourBytes;
 }
 
-[[nodiscard]] u64 EstimateTextureBytes(const rhi::TextureDesc& desc) noexcept {
+[[nodiscard]] u64 EstimateTextureBytes(const TextureKey& desc) noexcept {
     const u64 bpp = BytesPerPixel(desc.format);
     const u32 mips = desc.mip_levels > 0u ? desc.mip_levels : 1u;
     u64 w = desc.width;
@@ -41,57 +51,97 @@ namespace {
     return total;
 }
 
+[[nodiscard]] StrView CloneString(core::VirtualArena& arena, StrView src) noexcept {
+    if (src.empty()) return {};
+    char* dst = arena.AllocNoZero<char>(src.size());
+    if (dst == nullptr) return {};
+    std::memcpy(dst, src.data(), src.size());
+    return StrView{dst, src.size()};
+}
+
 struct LifetimeInterval {
-    rhi::TextureDesc desc{};
+    TextureKey key{};
     u32 first_pass = ~0u;
     u32 last_pass = 0;
     u32 physical_slot = ~0u;
 };
 
-[[nodiscard]] std::vector<std::vector<u32>> BuildProducers(const std::vector<FGPassDesc>& passes, u32 num_res) {
-    const u32 num_passes = static_cast<u32>(passes.size());
-    std::vector<std::vector<u32>> producers(num_passes);
-    std::vector<u32> last_writer(num_res, ~0u);
+struct ProducerEdge {
+    u32 producer = 0;
+    u32 next_edge = ~0u;
+};
 
-    for (u32 p = 0; p < num_passes; ++p) {
-        for (const auto& [res, access] : passes[p].accesses) {
-            if (!res.Valid() || res.index >= num_res) continue;
-            const bool reads = access == FGAccess::Read || access == FGAccess::ReadWrite;
-            if (reads && last_writer[res.index] != ~0u && last_writer[res.index] != p) {
-                producers[p].push_back(last_writer[res.index]);
-            }
-            if (access == FGAccess::Write || access == FGAccess::ReadWrite) {
-                last_writer[res.index] = p;
-            }
-        }
+struct ProducerGraph {
+    MutSpan<u32> head;
+    MutSpan<ProducerEdge> edges;
+    u32 edge_count = 0;
+};
+
+void RecordPassAccess(ProducerGraph& graph, MutSpan<u32> last_writer, u32 pass_idx, u32 num_res,
+                      const FGResourceAccess& entry) noexcept {
+    if (!entry.resource.Valid() || entry.resource.index >= num_res) return;
+    const u32 res_idx = entry.resource.index;
+    const bool reads = entry.access == FGAccess::Read || entry.access == FGAccess::ReadWrite;
+    const u32 writer = last_writer[res_idx];
+    if (reads && writer != ~0u && writer != pass_idx && graph.edge_count < graph.edges.size()) {
+        const u32 edge_idx = graph.edge_count++;
+        graph.edges[edge_idx] = ProducerEdge{writer, graph.head[pass_idx]};
+        graph.head[pass_idx] = edge_idx;
     }
-    return producers;
+    if (entry.access == FGAccess::Write || entry.access == FGAccess::ReadWrite) {
+        last_writer[res_idx] = pass_idx;
+    }
 }
 
-void CullDeadPasses(const std::vector<FGPassDesc>& passes, const std::vector<std::vector<u32>>& producers,
-                    std::vector<u32>& execution_order, u32& culled_passes) {
+[[nodiscard]] ProducerGraph BuildProducers(core::VirtualArena& scratch, Span<const FGPassDesc> passes, u32 num_res) {
     const u32 num_passes = static_cast<u32>(passes.size());
-    std::vector<bool> alive(num_passes, false);
-    std::queue<u32> q;
-    for (u32 p = 0; p < num_passes; ++p) {
-        if (passes[p].side_effect) {
-            alive[p] = true;
-            q.push(p);
+    ProducerGraph graph{};
+    graph.head = scratch.AllocSpanNoZero<u32>(num_passes);
+    for (u32& h : graph.head) h = ~0u;
+
+    usize max_edges = 0u;
+    for (const FGPassDesc& pass : passes) max_edges += pass.accesses.size();
+    graph.edges = max_edges > 0u ? scratch.AllocSpanNoZero<ProducerEdge>(max_edges) : MutSpan<ProducerEdge>{};
+
+    MutSpan<u32> last_writer = num_res > 0u ? scratch.AllocSpanNoZero<u32>(num_res) : MutSpan<u32>{};
+    for (u32& w : last_writer) w = ~0u;
+
+    for (u32 p = 0u; p < num_passes; ++p) {
+        for (const FGResourceAccess& entry : passes[p].accesses) {
+            RecordPassAccess(graph, last_writer, p, num_res, entry);
         }
     }
-    while (!q.empty()) {
-        const u32 cur = q.front();
-        q.pop();
-        for (const u32 prod : producers[cur]) {
-            if (!alive[prod]) {
-                alive[prod] = true;
-                q.push(prod);
+    return graph;
+}
+
+void CullDeadPasses(core::VirtualArena& scratch, Span<const FGPassDesc> passes, const ProducerGraph& producers,
+                    std::vector<u32>& execution_order, u32& culled_passes) {
+    const u32 num_passes = static_cast<u32>(passes.size());
+    MutSpan<u8> alive = scratch.AllocSpan<u8>(num_passes);
+    MutSpan<u32> queue = scratch.AllocSpanNoZero<u32>(num_passes);
+    u32 q_head = 0u;
+    u32 q_tail = 0u;
+
+    for (u32 p = 0u; p < num_passes; ++p) {
+        if (passes[p].side_effect) {
+            alive[p] = 1u;
+            queue[q_tail++] = p;
+        }
+    }
+    while (q_head < q_tail) {
+        const u32 cur = queue[q_head++];
+        for (u32 e = producers.head[cur]; e != ~0u; e = producers.edges[e].next_edge) {
+            const u32 prod = producers.edges[e].producer;
+            if (alive[prod] == 0u) {
+                alive[prod] = 1u;
+                queue[q_tail++] = prod;
             }
         }
     }
 
-    for (u32 p = 0; p < num_passes; ++p) {
-        if (alive[p]) {
+    execution_order.clear();
+    for (u32 p = 0u; p < num_passes; ++p) {
+        if (alive[p] != 0u) {
             execution_order.push_back(p);
         } else {
             ++culled_passes;
@@ -107,23 +157,25 @@ struct AliasTelemetry {
     u64 saved_bytes = 0u;
 };
 
-[[nodiscard]] AliasTelemetry AssignPhysicalSlots(std::vector<LifetimeInterval>& intervals) {
+[[nodiscard]] AliasTelemetry AssignPhysicalSlots(core::VirtualArena& scratch, MutSpan<LifetimeInterval> intervals) {
     struct PhysicalSlot {
-        rhi::TextureDesc desc;
+        TextureKey key{};
         u32 free_after_pass = 0;
         u64 slot_bytes = 0u;
     };
-    std::vector<PhysicalSlot> slots;
+    MutSpan<PhysicalSlot> slots =
+        !intervals.empty() ? scratch.AllocSpanNoZero<PhysicalSlot>(intervals.size()) : MutSpan<PhysicalSlot>{};
+    u32 slot_count = 0u;
     AliasTelemetry telemetry{};
 
     for (LifetimeInterval& iv : intervals) {
         if (iv.first_pass == ~0u) continue; // unused resource
-        const u64 res_bytes = EstimateTextureBytes(iv.desc);
+        const u64 res_bytes = EstimateTextureBytes(iv.key);
         telemetry.logical_bytes += res_bytes;
 
         u32 chosen_slot = ~0u;
-        for (u32 s = 0; s < static_cast<u32>(slots.size()); ++s) {
-            if (slots[s].free_after_pass < iv.first_pass && FormatsCompatible(slots[s].desc, iv.desc)) {
+        for (u32 s = 0u; s < slot_count; ++s) {
+            if (slots[s].free_after_pass < iv.first_pass && FormatsCompatible(slots[s].key, iv.key)) {
                 chosen_slot = s;
                 slots[s].free_after_pass = iv.last_pass;
                 ++telemetry.aliased_resources;
@@ -131,15 +183,15 @@ struct AliasTelemetry {
             }
         }
         if (chosen_slot == ~0u) {
-            chosen_slot = static_cast<u32>(slots.size());
-            slots.push_back(PhysicalSlot{iv.desc, iv.last_pass, res_bytes});
+            chosen_slot = slot_count++;
+            slots[chosen_slot] = PhysicalSlot{iv.key, iv.last_pass, res_bytes};
         }
         iv.physical_slot = chosen_slot;
     }
 
-    telemetry.physical_slots = static_cast<u32>(slots.size());
-    for (const PhysicalSlot& slot : slots) {
-        telemetry.aliased_bytes += slot.slot_bytes;
+    telemetry.physical_slots = slot_count;
+    for (u32 s = 0u; s < slot_count; ++s) {
+        telemetry.aliased_bytes += slots[s].slot_bytes;
     }
     telemetry.saved_bytes =
         telemetry.logical_bytes >= telemetry.aliased_bytes ? (telemetry.logical_bytes - telemetry.aliased_bytes) : 0u;
@@ -155,13 +207,27 @@ FGResourceHandle FrameGraph::CreateTexture(const rhi::TextureDesc& desc) {
     return FGResourceHandle{idx};
 }
 
-void FrameGraph::AddPass(FGPassDesc pass) {
-    m_passes.push_back(std::move(pass));
+void FrameGraph::AddPass(const FGPassDesc& pass) {
+    core::VirtualArena& arena = ActiveArena();
+    FGPassDesc stored{};
+    stored.name = CloneString(arena, pass.name);
+    if (!pass.accesses.empty()) {
+        stored.accesses = arena.Clone(pass.accesses);
+    }
+    stored.side_effect = pass.side_effect;
+    stored.execute = pass.execute;
+    m_passes.push_back(stored);
     m_is_compiled = false;
+}
+
+void FrameGraph::AddPass(StrView name, std::initializer_list<FGResourceAccess> accesses, bool side_effect,
+                         FGExecuteFn execute) {
+    AddPass(FGPassDesc{name, Span<const FGResourceAccess>{accesses.begin(), accesses.size()}, side_effect, execute});
 }
 
 FGCompileResult FrameGraph::Compile() {
     m_compiled = FGCompileResult{};
+    m_execution_order.clear();
     m_barriers.clear();
 
     const u32 num_res = static_cast<u32>(m_resources.size());
@@ -170,11 +236,16 @@ FGCompileResult FrameGraph::Compile() {
         return m_compiled;
     }
 
+    const core::VirtualArena* conflict = &ActiveArena();
+    core::ScratchGuard scratch_guard = core::AcquireScratch(Span<const core::VirtualArena*>{&conflict, 1u});
+    core::VirtualArena& scratch = scratch_guard.Arena();
+
     // 1. Track latest writer for each resource to build producer -> consumer dependency edges.
-    const auto producers = BuildProducers(m_passes, num_res);
+    const ProducerGraph producers = BuildProducers(scratch, m_passes, num_res);
 
     // 2. Dead-pass culling via backward reachability from side-effect passes.
-    CullDeadPasses(m_passes, producers, m_compiled.execution_order, m_compiled.culled_passes);
+    CullDeadPasses(scratch, m_passes, producers, m_execution_order, m_compiled.culled_passes);
+    m_compiled.execution_order = Span<const u32>{m_execution_order.data(), m_execution_order.size()};
 
     // 3. Compute resource lifetimes [first_pass, last_pass] and derive automatic barriers.
     for (ResourceNode& r : m_resources) {
@@ -184,8 +255,8 @@ FGCompileResult FrameGraph::Compile() {
         r.tracked_state = rhi::ResourceState::Undefined;
     }
 
-    for (u32 order_idx = 0; order_idx < static_cast<u32>(m_compiled.execution_order.size()); ++order_idx) {
-        const u32 p = m_compiled.execution_order[order_idx];
+    for (u32 order_idx = 0u; order_idx < static_cast<u32>(m_execution_order.size()); ++order_idx) {
+        const u32 p = m_execution_order[order_idx];
         for (const auto& [res, access] : m_passes[p].accesses) {
             if (!res.Valid() || res.index >= num_res) continue;
             ResourceNode& node = m_resources[res.index];
@@ -202,20 +273,21 @@ FGCompileResult FrameGraph::Compile() {
     }
 
     // 4. Lifetime interval aliasing for non-overlapping transient textures with matching descriptors.
-    std::vector<LifetimeInterval> intervals;
-    intervals.reserve(num_res);
-    for (const ResourceNode& node : m_resources) {
-        intervals.push_back(LifetimeInterval{node.desc, node.first_pass, node.last_pass, ~0u});
+    MutSpan<LifetimeInterval> intervals =
+        num_res > 0u ? scratch.AllocSpanNoZero<LifetimeInterval>(num_res) : MutSpan<LifetimeInterval>{};
+    for (u32 r = 0u; r < num_res; ++r) {
+        intervals[r] = LifetimeInterval{MakeTextureKey(m_resources[r].desc), m_resources[r].first_pass,
+                                        m_resources[r].last_pass, ~0u};
     }
-    const AliasTelemetry telemetry = AssignPhysicalSlots(intervals);
+    const AliasTelemetry telemetry = AssignPhysicalSlots(scratch, intervals);
     m_compiled.total_passes = static_cast<u32>(m_passes.size());
-    m_compiled.alive_passes = static_cast<u32>(m_compiled.execution_order.size());
+    m_compiled.alive_passes = static_cast<u32>(m_execution_order.size());
     m_compiled.aliased_resources = telemetry.aliased_resources;
     m_compiled.physical_slots = telemetry.physical_slots;
     m_compiled.logical_bytes = telemetry.logical_bytes;
     m_compiled.aliased_bytes = telemetry.aliased_bytes;
     m_compiled.saved_bytes = telemetry.saved_bytes;
-    for (u32 r = 0; r < num_res; ++r) {
+    for (u32 r = 0u; r < num_res; ++r) {
         m_resources[r].physical_slot = intervals[r].physical_slot;
     }
 
@@ -230,7 +302,7 @@ rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
     }
 
     // Allocate physical RHI textures for aliased slots.
-    u32 max_slots = 0;
+    u32 max_slots = 0u;
     for (const ResourceNode& r : m_resources) {
         if (r.physical_slot != ~0u && r.physical_slot + 1u > max_slots) {
             max_slots = r.physical_slot + 1u;
@@ -246,7 +318,7 @@ rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
 
     const rhi::CommandListHandle cmd = device.BeginCommandList();
 
-    for (const u32 p : m_compiled.execution_order) {
+    for (const u32 p : m_execution_order) {
         for (const PassBarrier& b : m_barriers) {
             if (b.pass_idx == p) {
                 const rhi::TextureHandle phys = PhysicalTexture(FGResourceHandle{b.resource_idx});
@@ -282,10 +354,14 @@ rhi::TextureHandle FrameGraph::PhysicalTexture(FGResourceHandle h) const noexcep
 void FrameGraph::Reset() {
     m_resources.clear();
     m_passes.clear();
+    m_execution_order.clear();
     m_barriers.clear();
     m_physical_textures.clear();
     m_compiled = FGCompileResult{};
     m_is_compiled = false;
+    if (m_bound_arena == nullptr) {
+        m_owned_arena.Reset();
+    }
 }
 
 } // namespace client

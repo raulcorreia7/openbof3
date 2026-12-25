@@ -43,6 +43,7 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     pd.shader_id = core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = core::Fnv1a64(desc.vertex_spirv);
     FnvMixU64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
+    FnvMixU64(pd.shader_hash, desc.instance_stride);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = CreatePipeline(pd);
     if (auto* rec = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
