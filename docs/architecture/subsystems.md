@@ -44,31 +44,35 @@ Source trees follow the same domain ownership: `engine/base/src/{arena,memory,ti
 ```mermaid
 flowchart LR
     engine_archive --> engine_io
-    engine_base --> engine_io
-    engine_base --> engine_math
-    engine_base --> engine_paths
     engine_client --> engine_platform
+    engine_client --> engine_platform_host
     engine_client --> engine_rhi
     engine_client --> engine_sim
     engine_client --> engine_slang
+    engine_core --> engine_io
+    engine_core --> engine_math
+    engine_core --> engine_paths
     engine_io --> engine_primitives
     engine_math --> engine_scalars
+    engine_modding --> engine_sim
     engine_paths
     engine_platform --> engine_archive
     engine_platform --> engine_paths
+    engine_platform_host --> engine_core
     engine_primitives --> engine_scalars
-    engine_rhi --> engine_base
+    engine_rhi --> engine_core
     engine_rhi_null --> engine_rhi_null_objects
-    engine_rhi_null_objects --> engine_base
+    engine_rhi_null_objects --> engine_core
     engine_scalars
-    engine_sim --> engine_base
+    engine_sim --> engine_core
     engine_sim --> openbof_game_sdk
-    engine_slang --> engine_base
+    engine_slang --> engine_core
     openbof_client --> engine_client
+    openbof_client --> engine_modding
     openbof_editor_host --> engine_client
+    openbof_headless --> engine_modding
     openbof_headless --> engine_platform
     openbof_headless --> engine_rhi_null
-    openbof_headless --> engine_sim
     openbof_game_sdk(["openbof_game_sdk"])
 ```
 
@@ -78,7 +82,7 @@ flowchart LR
 flowchart LR
     openbof_game_sdk
     openbof_sdk --> openbof_sdk_modding
-    openbof_sdk_api --> engine_base
+    openbof_sdk_api --> engine_core
     openbof_sdk_api --> engine_primitives
     openbof_sdk_api --> engine_sim
     openbof_sdk_api --> openbof_game_sdk
@@ -94,8 +98,8 @@ flowchart LR
     openbof_sdk_modding_package --> openbof_sdk_pack
     openbof_sdk_pack --> engine_io
     openbof_sdk_pack --> engine_primitives
-    engine_base(["engine_base"])
     engine_client(["engine_client"])
+    engine_core(["engine_core"])
     engine_io(["engine_io"])
     engine_paths(["engine_paths"])
     engine_platform(["engine_platform"])
@@ -107,18 +111,65 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    bof3_game --> bof3_slice
+    bof3_battle --> bof3_party
+    bof3_battle --> bof3_ui
+    bof3_codecs --> engine_io
+    bof3_codecs --> engine_primitives
+    bof3_core --> bof3_schema
+    bof3_core --> engine_core
+    bof3_core --> engine_sim
+    bof3_dialogue --> bof3_ui
+    bof3_field --> bof3_core
+    bof3_field --> bof3_overlays_shared
+    bof3_game --> bof3_shell
     bof3_gameplay --> engine_scalars
-    bof3_slice --> bof3_story
-    bof3_slice --> engine_platform
-    bof3_story --> bof3_gameplay
-    bof3_story --> engine_base
-    bof3_story --> engine_io
-    bof3_story --> openbof_sdk_api
-    engine_base(["engine_base"])
+    bof3_media --> bof3_codecs
+    bof3_media --> engine_core
+    bof3_menu --> bof3_party
+    bof3_menu --> bof3_ui
+    bof3_minigames --> bof3_menu
+    bof3_minigames --> bof3_overlays_shared
+    bof3_minigames --> bof3_save
+    bof3_modding --> bof3_core
+    bof3_overlays_area --> bof3_overlays_shared
+    bof3_overlays_bmagic --> bof3_overlays_shared
+    bof3_overlays_boss --> bof3_overlays_shared
+    bof3_overlays_plchar --> bof3_overlays_shared
+    bof3_overlays_scenario --> bof3_overlays_shared
+    bof3_overlays_shared --> bof3_gameplay
+    bof3_overlays_shared --> engine_core
+    bof3_overlays_shared --> engine_math
+    bof3_overlays_shared --> openbof_sdk_api
+    bof3_party --> bof3_modding
+    bof3_save --> engine_core
+    bof3_schema --> bof3_gameplay
+    bof3_schema --> openbof_sdk_api
+    bof3_script --> bof3_overlays_shared
+    bof3_shell --> bof3_battle
+    bof3_shell --> bof3_dialogue
+    bof3_shell --> bof3_minigames
+    bof3_shell --> bof3_overlays_area
+    bof3_shell --> bof3_overlays_bmagic
+    bof3_shell --> bof3_overlays_boss
+    bof3_shell --> bof3_overlays_plchar
+    bof3_shell --> bof3_overlays_scenario
+    bof3_shell --> bof3_script
+    bof3_shell --> bof3_title
+    bof3_shell --> bof3_worldmap
+    bof3_shell --> engine_platform
+    bof3_title --> bof3_media
+    bof3_title --> bof3_save
+    bof3_title --> bof3_ui
+    bof3_ui --> bof3_schema
+    bof3_ui --> engine_core
+    bof3_worldmap --> bof3_field
+    engine_core(["engine_core"])
     engine_io(["engine_io"])
+    engine_math(["engine_math"])
     engine_platform(["engine_platform"])
+    engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
+    engine_sim(["engine_sim"])
     openbof_sdk_api(["openbof_sdk_api"])
 ```
 
@@ -126,11 +177,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    bof3_emi --> bof3_gameplay
     bof3_emi --> bof3_retail
     bof3_emi --> engine_io
+    bof3_importer --> bof3_codecs
     bof3_importer --> bof3_emi
-    bof3_importer --> bof3_slice
-    bof3_importer --> engine_base
+    bof3_importer --> bof3_schema
+    bof3_importer --> engine_core
     bof3_importer --> engine_paths
     bof3_importer --> engine_platform
     bof3_retail --> content_localization
@@ -139,8 +192,10 @@ flowchart LR
     content_data --> engine_scalars
     content_localization --> engine_scalars
     openbof_ffi --> bof3_retail
-    bof3_slice(["bof3_slice"])
-    engine_base(["engine_base"])
+    bof3_codecs(["bof3_codecs"])
+    bof3_gameplay(["bof3_gameplay"])
+    bof3_schema(["bof3_schema"])
+    engine_core(["engine_core"])
     engine_io(["engine_io"])
     engine_paths(["engine_paths"])
     engine_platform(["engine_platform"])

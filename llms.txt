@@ -1,6 +1,6 @@
 # OpenBOF
 
-> Private C++23 game engine (`engine/base`, `engine/sim`, `engine/rhi`, `engine/slang`, `engine/client`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, and in-progress Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, Wuffs, `md4c`, and Box3D. No retail disc data ships here.
+> Private C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, standalone sandbox (`games/sandbox`), and 1:1 Breath of Fire III port (`games/bof3/{codecs,rules,shell,...}`; `974/974` Interactive Playable) built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, Wuffs, `md4c`, and Box3D. No retail disc data ships here.
 
 ## Core navigation
 
@@ -22,7 +22,7 @@
 
 ## SDK, FFI, and modding
 
-- [sdk/include/openbof/sdk/README.md](sdk/include/openbof/sdk/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`openbof::sdk`, `openbof::sdk::modding`).
+- [sdk/abi/README.md](sdk/abi/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`openbof::sdk`, `openbof::sdk::modding`).
 - [sdk/abi/include/openbof/sdk/game_api.h](sdk/abi/include/openbof/sdk/game_api.h): Flat pure-C game module contract.
 - [sdk/luau/openbof3.d.luau](sdk/luau/openbof3.d.luau): Strict Luau `0.750` type definitions.
 - [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
@@ -40,7 +40,7 @@
 
 - The tree builds native C++23 `game.so` and optional retail importer `bof3_importer.so`.
 - External retail tests and `sdk_content_disc` require user-supplied USA disc files; no game data is committed or redistributed.
-- `engine/` and `sdk/include/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
+- `engine/` and `sdk/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
 
 ## Optional
 
