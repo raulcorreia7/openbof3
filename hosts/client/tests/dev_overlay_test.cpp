@@ -11,6 +11,7 @@
 #include "../app/command.hpp"
 #include "../app/options.hpp"
 #include "../dev_overlay.hpp"
+#include "../media.hpp"
 
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -331,6 +332,86 @@ TEST_CASE("dev_overlay: F6 atomic UI/asset/mod hotswap rolls back on syntax erro
     // Valid UI document succeeds cleanly.
     REQUIRE(ui.MountDocument("screen.hud"_id, kValidToml));
     assets.Release(handle);
+}
+
+TEST_CASE("client: ViewportPlanCache memoizes and invalidates on input, config, or widescreen changes") {
+    ViewportPlanCache cache;
+    DisplayInput in{};
+    in.drawable_width = 1280;
+    in.drawable_height = 720;
+    in.logical_width = 1280;
+    in.logical_height = 720;
+    DisplayConfig cfg{};
+
+    const ViewportPlan& first = cache.Resolve(in, cfg, true);
+    CHECK(first.render_extent == UVec2{1280u, 720u});
+    const ViewportPlan& hit = cache.Resolve(in, cfg, true);
+    CHECK(&hit == &first);
+
+    // Changing camera widescreen permission recomputes.
+    const ViewportPlan& classic = cache.Resolve(in, cfg, false);
+    CHECK(classic.render_extent == UVec2{960u, 720u});
+
+    // Changing window size recomputes.
+    DisplayInput resized = in;
+    resized.drawable_width = 1920;
+    resized.drawable_height = 1080;
+    resized.logical_width = 1920;
+    resized.logical_height = 1080;
+    const ViewportPlan& fullhd = cache.Resolve(resized, cfg, true);
+    CHECK(fullhd.render_extent == UVec2{1920u, 1080u});
+
+    // Changing safe area recomputes.
+    DisplayInput notched = resized;
+    notched.safe_area_logical = DisplayRectPx{48, 0, 1824, 1080};
+    const ViewportPlan& safe = cache.Resolve(notched, cfg, true);
+    CHECK(safe.present_rect.x == 48);
+    CHECK(safe.present_rect.w == 1824);
+
+    // Changing display config (aspect, scale, internal resolution) recomputes.
+    DisplayConfig fixed_1x = cfg;
+    fixed_1x.aspect_mode = DisplayAspectMode::Classic4x3;
+    fixed_1x.scale_mode = DisplayScaleMode::Integer;
+    fixed_1x.internal_res = InternalResolution{1u, 0u, 0u};
+    const ViewportPlan& scaled = cache.Resolve(resized, fixed_1x, true);
+    CHECK(scaled.render_extent == UVec2{320u, 240u});
+    CHECK(scaled.integer_scale == 4u);
+
+    // Explicit invalidation recomputes cleanly.
+    cache.Invalidate();
+    CHECK_FALSE(cache.valid);
+    const ViewportPlan& rebuilt = cache.Resolve(resized, fixed_1x, true);
+    CHECK(cache.valid);
+    CHECK(rebuilt.render_extent == UVec2{320u, 240u});
+    CHECK(rebuilt.integer_scale == 4u);
+}
+
+TEST_CASE("client: Media skips clip loading when muted without pcm capture and preserves score tracking") {
+    constexpr StrView kTinyWav = {
+        "RIFF\x2c\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00"
+        "data\x08\x00\x00\x00\x00\x00\x10\x00\x20\x00\x30\x00",
+        52u};
+    JobSystem jobs{1u};
+    io::AsyncVFS vfs{jobs};
+    vfs.AddMount(std::make_shared<SimpleMount>("assets/audio/startup.wav", Str{kTinyWav}), 0);
+
+    DynLib empty_adapter;
+    Media muted_no_capture;
+    REQUIRE(muted_no_capture.Open(empty_adapter, nullptr, "none", nullptr, true, 0u, &vfs, false));
+    CHECK(muted_no_capture.LoadedClipCount() == 0u);
+    RenderFrameOutput frame{};
+    frame.background_music = 7u;
+    muted_no_capture.Update(frame, 1.0 / 60.0, 1280u, 720u);
+    CHECK(muted_no_capture.RequestedScore() == 7u);
+    CHECK(frame.background_music.value_or(0u) == 7u);
+    muted_no_capture.Shutdown();
+
+    Media muted_with_capture;
+    REQUIRE(muted_with_capture.Open(empty_adapter, nullptr, "none", nullptr, true, 0u, &vfs, true));
+    CHECK(muted_with_capture.LoadedClipCount() == 1u);
+    muted_with_capture.Update(frame, 1.0 / 60.0, 1280u, 720u);
+    CHECK(muted_with_capture.RequestedScore() == 7u);
+    muted_with_capture.Shutdown();
 }
 
 } // namespace

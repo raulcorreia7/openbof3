@@ -140,7 +140,11 @@ void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
 }
 
 void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
-    if (m_impl) m_impl->display_config = config;
+    if (!m_impl) return;
+    if (m_impl->display_config != config) {
+        m_impl->display_config = config;
+        m_impl->viewport_cache.Invalidate();
+    }
 }
 
 ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_widescreen) const noexcept {
@@ -149,8 +153,8 @@ ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_
     in.drawable_height = static_cast<i32>(height);
     in.logical_width = static_cast<i32>(width);
     in.logical_height = static_cast<i32>(height);
-    const DisplayConfig cfg = m_impl ? m_impl->display_config : DisplayConfig{};
-    return ResolveViewportPlan(in, cfg, camera_allow_widescreen);
+    if (!m_impl) return ResolveViewportPlan(in, DisplayConfig{}, camera_allow_widescreen);
+    return m_impl->viewport_cache.Resolve(in, m_impl->display_config, camera_allow_widescreen);
 }
 
 bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,

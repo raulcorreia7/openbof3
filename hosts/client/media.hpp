@@ -30,7 +30,7 @@ public:
 
     [[nodiscard]] bool Open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
                             std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0,
-                            const io::AsyncVFS* vfs = nullptr);
+                            const io::AsyncVFS* vfs = nullptr, bool capture_pcm = false);
     // A host-owned opening precedes the first game tick. Catalog previews run in the game.
     [[nodiscard]] bool PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     enum class Playback { Live, Offscreen };
@@ -46,6 +46,8 @@ public:
     [[nodiscard]] u64 XrunCount() const { return m_audio ? m_audio->XrunCount() : 0u; }
     [[nodiscard]] u64 MovieFrames() const { return m_movie_frames; }
     [[nodiscard]] core::usize LastTriggerCount() const noexcept { return m_last_trigger_count; }
+    [[nodiscard]] core::usize LoadedClipCount() const noexcept { return m_clips.size(); }
+    [[nodiscard]] u32 RequestedScore() const noexcept;
     [[nodiscard]] u32 ActiveSelection() const;
     [[nodiscard]] bool PlayingMovie() const;
     [[nodiscard]] bool ShouldSkip(const sim::InputSnapshot& input) const;

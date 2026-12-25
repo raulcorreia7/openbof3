@@ -47,45 +47,49 @@ void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<Aud
     }
 }
 
-} // namespace
-
-bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
-                                      std::vector<Str>* catalog) {
-    if (!source || !*source || !adapter.IsLoaded()) return true;
+bool LoadAdapterAudioClips(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips) {
     using OpenAudio = void* (*)(cstr, usize*, char*, usize);
     using GetClip = bool (*)(void*, usize, u32*, u32*, const f32**, usize*);
     using CloseAudio = void (*)(void*);
     const auto open_audio = reinterpret_cast<OpenAudio>(adapter.Symbol("engine_adapter_open_audio"));
     const auto get_clip = reinterpret_cast<GetClip>(adapter.Symbol("engine_adapter_get_audio_clip"));
     const auto close_audio = reinterpret_cast<CloseAudio>(adapter.Symbol("engine_adapter_close_audio"));
-    if (open_audio && get_clip && close_audio) {
-        usize count = 0u;
-        constexpr usize kAudioErrBufBytes = 512u;
-        char err_buf[kAudioErrBufBytes]{};
-        const std::unique_ptr<void, CloseAudio> audio_handle(open_audio(source, &count, err_buf, sizeof(err_buf)),
-                                                             close_audio);
-        if (!audio_handle) {
-            std::cerr << "Audio asset decoding failed: " << err_buf << '\n';
-            return false;
-        }
-        clips.clear();
-        clips.reserve(count);
-        for (usize i = 0u; i < count; ++i) {
-            u32 sample_rate = 0u;
-            u32 channels = 0u;
-            const f32* samples = nullptr;
-            usize sample_count = 0u;
-            if (!get_clip(audio_handle.get(), i, &sample_rate, &channels, &samples, &sample_count)) {
-                clips.emplace_back();
-                continue;
-            }
-            AudioClip clip{};
-            clip.sample_rate = sample_rate;
-            clip.channels = channels;
-            if (samples && sample_count > 0u) clip.pcm_interleaved.assign(samples, samples + sample_count);
-            clips.push_back(std::move(clip));
-        }
+    if (!open_audio || !get_clip || !close_audio) return true;
+    usize count = 0u;
+    constexpr usize kAudioErrBufBytes = 512u;
+    char err_buf[kAudioErrBufBytes]{};
+    const std::unique_ptr<void, CloseAudio> audio_handle(open_audio(source, &count, err_buf, sizeof(err_buf)),
+                                                         close_audio);
+    if (!audio_handle) {
+        std::cerr << "Audio asset decoding failed: " << err_buf << '\n';
+        return false;
     }
+    clips.clear();
+    clips.reserve(count);
+    for (usize i = 0u; i < count; ++i) {
+        u32 sample_rate = 0u;
+        u32 channels = 0u;
+        const f32* samples = nullptr;
+        usize sample_count = 0u;
+        if (!get_clip(audio_handle.get(), i, &sample_rate, &channels, &samples, &sample_count)) {
+            clips.emplace_back();
+            continue;
+        }
+        AudioClip clip{};
+        clip.sample_rate = sample_rate;
+        clip.channels = channels;
+        if (samples && sample_count > 0u) clip.pcm_interleaved.assign(samples, samples + sample_count);
+        clips.push_back(std::move(clip));
+    }
+    return true;
+}
+
+} // namespace
+
+bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+                                      std::vector<Str>* catalog, bool load_clips) {
+    if (!source || !*source || !adapter.IsLoaded()) return true;
+    if (load_clips && !LoadAdapterAudioClips(adapter, source, clips)) return false;
     std::vector<Str> names;
     return OpenCatalog(adapter, source, catalog ? *catalog : names);
 }
@@ -296,13 +300,15 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
 }
 
 bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
-                 u32 stream_rate, const io::AsyncVFS* vfs) {
+                 u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm) {
     if (m_audio && m_audio->IsSdlStreamOpen()) return false;
+    const bool skip_audio_synth = mute_audio && !capture_pcm;
+    m_impl->playlist.skip_audio_decode = skip_audio_synth;
     m_impl->playlist.continuous = stream_rate != 0;
     const u32 target_rate = stream_rate ? stream_rate : 48000u;
     m_audio = core::MakeHeapBox<SoundWorld>(target_rate);
-    if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog)) return false;
-    if (m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
+    if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog, !skip_audio_synth)) return false;
+    if (!skip_audio_synth && m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);
     }
     if (!m_clips.empty() && !m_clips.front().pcm_interleaved.empty()) {
@@ -315,6 +321,10 @@ bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
     m_opening = PlayingMovie();
     return mute_audio ? true : m_audio->OpenSdlStream();
+}
+
+u32 Media::RequestedScore() const noexcept {
+    return m_impl->playlist.score.requested.value_or(0u);
 }
 
 u32 Media::ActiveSelection() const {

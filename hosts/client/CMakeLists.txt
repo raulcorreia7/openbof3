@@ -32,6 +32,9 @@ if(BUILD_TESTING)
 			dev_overlay_commands.cpp
 			app/options.cpp
 			app/command.cpp
+			media.cpp
+			media/movie.cpp
+			media/playlist.cpp
 			tests/mod_overlay_test.cpp
 			tests/dev_overlay_test.cpp
 			tests/input_latch_test.cpp
