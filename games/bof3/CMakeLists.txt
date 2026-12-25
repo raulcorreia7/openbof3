@@ -200,6 +200,8 @@ target_link_libraries(bof3_game PRIVATE bof3::slice openbof::sdk_api engine::pla
 
 add_subdirectory(retail)
 add_subdirectory(importer)
+add_subdirectory(battle)
+add_subdirectory(menu)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
