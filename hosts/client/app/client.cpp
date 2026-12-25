@@ -90,8 +90,9 @@ void AttachModWatchers(const Options& options, const HostBridge& bridge,
                        std::vector<std::unique_ptr<io::IFileWatcher>>& watchers) {
     if ((!bridge.perf.mod_live_reload || bridge.perf.vanilla_mode) && !options.dev_mode) return;
     for (const auto& path : options.mods) {
-        auto watcher = client::MakePollingFileWatcher(kModWatcherDebounceMs);
-        if (watcher->WatchDirectory(path)) watchers.push_back(std::move(watcher));
+        if (auto watcher = client::OpenDirectoryWatcher(path, kModWatcherDebounceMs)) {
+            watchers.push_back(std::move(watcher));
+        }
     }
 }
 

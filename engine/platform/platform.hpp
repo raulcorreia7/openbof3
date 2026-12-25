@@ -25,6 +25,8 @@ using platform::WindowDesc;
 } // namespace platform::sdl
 
 namespace platform::watch {
+using platform::MakeNativeFileWatcher;
 using platform::MakePollingFileWatcher;
+using platform::OpenDirectoryWatcher;
 using platform::PollFileWatcher;
 } // namespace platform::watch

@@ -27,12 +27,12 @@ void DevOverlay::Initialize(DevOverlayContext ctx, Span<const Str> asset_dirs, S
     constexpr u64 kWatchDebounceMs = 100u;
     if (attach_log_sink) m_console.AttachLogSink();
     for (const Str& dir : asset_dirs) {
-        auto watcher = MakePollingFileWatcher(kWatchDebounceMs);
-        if (watcher && watcher->WatchDirectory(dir)) m_asset_watchers.push_back(std::move(watcher));
+        if (auto watcher = OpenDirectoryWatcher(dir, kWatchDebounceMs)) {
+            m_asset_watchers.push_back(std::move(watcher));
+        }
     }
     if (!m_shader_dir.empty()) {
-        auto watcher = MakePollingFileWatcher(kWatchDebounceMs);
-        if (watcher && watcher->WatchDirectory(m_shader_dir)) m_shader_watcher = std::move(watcher);
+        m_shader_watcher = OpenDirectoryWatcher(m_shader_dir, kWatchDebounceMs);
     }
     RegisterCommands();
 }
