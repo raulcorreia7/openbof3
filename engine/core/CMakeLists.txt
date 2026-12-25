@@ -124,6 +124,8 @@ if(BASE_BUILD_PLATFORM)
 	add_library(engine_platform STATIC
 		platform/directory_mount.cpp
 		platform/files.cpp
+		platform/iso_mount.cpp
+		platform/source_mount.cpp
 		platform/writable_directory.cpp
 		${engine_platform_os_source}
 	)
@@ -135,6 +137,8 @@ if(BASE_BUILD_PLATFORM)
 		FILES
 			platform/directory_mount.hpp
 			platform/files.hpp
+			platform/iso_mount.hpp
+			platform/source_mount.hpp
 			platform/writable_directory.hpp
 	)
 	target_link_libraries(engine_platform PUBLIC engine::io PRIVATE engine::paths)
@@ -148,6 +152,7 @@ if(BASE_BUILD_PLATFORM)
 				FILES
 					platform/zip_mount.hpp
 		)
+		target_compile_definitions(engine_platform PRIVATE ENGINE_PLATFORM_HAS_ZIP=1)
 		target_link_libraries(engine_platform PUBLIC engine::archive)
 	endif()
 endif()
@@ -378,6 +383,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 		tests/save_archive.cpp
 		tests/dev_overlay_test.cpp
 		tests/directory_mount.cpp
+		tests/source_mount_test.cpp
 		tests/writable_directory.cpp
 		tests/clock.cpp
 		tests/types_strings.cpp

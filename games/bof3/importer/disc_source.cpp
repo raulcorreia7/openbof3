@@ -1,5 +1,9 @@
+#include <engine/core/io/vfs.hpp>
 #include <engine/core/log.hpp>
+#include <engine/core/platform/directory_mount.hpp>
 #include <engine/core/platform/files.hpp>
+#include <engine/core/platform/iso_mount.hpp>
+#include <engine/core/platform/source_mount.hpp>
 #include <engine/core/utf8.hpp>
 
 #include "disc_index.hpp"
@@ -30,6 +34,7 @@ struct DiscSource::State {
     Index index;
     fs::path path;
     std::shared_ptr<const ByteSource> image;
+    io::Vfs vfs;
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
@@ -87,6 +92,16 @@ Expected<void, Str> DiscSource::Open(StrView source_path) {
         if (image) {
             next->image = image->source;
             next->layout = image->layout;
+            if (auto iso_mount = platform::MakeIsoMount(image->source)) {
+                next->vfs.Add(std::move(*iso_mount), 0);
+            }
+        }
+        if (location->tree != disc::Tree::None) {
+            if (auto dir_mount = platform::MakeSourceMount(location->folder)) {
+                next->vfs.Add(std::move(*dir_mount), 1);
+            } else if (auto fallback = platform::MakeDirectoryMount(location->folder)) {
+                next->vfs.Add(std::move(*fallback), 1);
+            }
         }
         const auto budget = CacheStats();
         if (budget.max_entries) next->file_lru.SetBudget(budget.max_entries, budget.max_bytes);
@@ -135,6 +150,9 @@ Expected<void, Str> DiscSource::ReadImage(u64 offset, MutByteSpan out) const {
 Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenFile(StrView path) const {
     const auto entry = FindFile(path);
     if (!entry) return std::unexpected("disc file not found: " + Str(path));
+    if (!disc_src::IsStream(entry->path)) {
+        if (auto opened = m_state->vfs.Open(entry->path)) return std::move(*opened);
+    }
     if (const auto local = HostPath(entry->path)) {
         auto file = platform::OpenFileSource(*local);
         if (!file) return std::unexpected("cannot open extracted disc file: " + PathToUtf8(*local));
@@ -146,6 +164,14 @@ Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenFile(StrView path) co
     }
     if (!HasImage()) return std::unexpected("disc reader has no backing image");
     return std::make_unique<SectorFile>(m_state->image, entry->lba, entry->size, m_state->layout);
+}
+
+Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenStream(StrView path) const {
+    const auto entry = FindFile(path);
+    if (!entry) return std::unexpected("disc stream not found: " + Str(path));
+    auto opened = m_state->vfs.Open(entry->path);
+    if (!opened) return std::unexpected("cannot open disc stream from VFS: " + entry->path);
+    return std::move(*opened);
 }
 
 Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_path, usize max_bytes) const {

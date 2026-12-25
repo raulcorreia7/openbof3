@@ -1,6 +1,10 @@
+#include <bof3/codecs/adpcm.hpp>
+
 #include "sound_internal.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <stdexcept>
 
 namespace bof3::importer::sound {
@@ -8,10 +12,11 @@ namespace {
 
 using namespace bof3::retail;
 
-constexpr usize kAdpcmSamplesPerBlock = 28u;
-constexpr u8 kAdpcmFlagLoopEnd = 1u;
-constexpr u8 kAdpcmFlagRepeat = 2u;
-constexpr u8 kAdpcmFlagLoopStart = 4u;
+constexpr usize kAdpcmSamplesPerBlock = codecs::adpcm::kBlockSamples;
+constexpr u8 kAdpcmFlagLoopEnd = codecs::adpcm::kFlagLoopEnd;
+constexpr u8 kAdpcmFlagRepeat = codecs::adpcm::kFlagRepeat;
+constexpr u8 kAdpcmFlagLoopStart = codecs::adpcm::kFlagLoopStart;
+constexpr f32 kPcmNorm = 32768.0f;
 constexpr u32 kVabProgramBlockBytes = 0x200u;
 constexpr u32 kVabToneBytes = 0x20u;
 constexpr usize kVabMaxTonesPerProgram = 16u;
@@ -24,13 +29,16 @@ constexpr u16 kEmiTypeSep = 10u;
 Sample DecodeSample(Span<AdpcmFrame> blocks) {
     Sample out;
     out.pcm.reserve(blocks.size() * kAdpcmSamplesPerBlock);
-    AdpcmHistory history;
+    codecs::adpcm::PredictorState state{};
+    std::array<byte, codecs::adpcm::kBlockBytes> raw_block{};
+    std::array<i16, kAdpcmSamplesPerBlock> decoded{};
     for (const auto& block : blocks) {
         if ((block.flags & kAdpcmFlagLoopStart) != 0) out.loop = out.pcm.size();
-        for (usize i = 0; i < kAdpcmSamplesPerBlock; ++i) {
-            const i32 nibble = (std::to_integer<i32>(block.nibbles[i / 2u]) >> (4 * static_cast<i32>(i % 2u))) & 15;
-            out.pcm.push_back(history.Decode(nibble, block.filter_shift));
-        }
+        raw_block[0] = static_cast<byte>(block.filter_shift);
+        raw_block[1] = static_cast<byte>(block.flags);
+        std::memcpy(raw_block.data() + 2u, block.nibbles.data(), block.nibbles.size());
+        codecs::adpcm::DecodeBlock(raw_block, state, decoded);
+        for (const i16 sample : decoded) out.pcm.push_back(static_cast<f32>(sample) / kPcmNorm);
         if ((block.flags & kAdpcmFlagLoopEnd) == 0) continue;
         out.repeats = (block.flags & kAdpcmFlagRepeat) != 0;
         break;

@@ -83,15 +83,35 @@ std::array<u8, kStrSectorBytes> MakeSyntheticStrVideoSector(u32 frame_num, u16 w
     WriteLe16(data + 22u, kStrFrameMagic);
     WriteLe16(data + 26u, 2u); // version 2
 
-    // MDEC frame bitstream header (8 bytes) + DC-only macroblock words (non-zero Y luma).
+    // MDEC frame bitstream header (8 bytes) + valid DC-only MDEC v2 macroblock words (non-zero Y luma).
     u8* bs = data + kStrVideoHeaderBytes;
-    WriteLe16(bs + 0u, 16u);
+    const usize mb_cols = (static_cast<usize>(width) + 15u) / 16u;
+    const usize mb_rows = (static_cast<usize>(height) + 15u) / 16u;
+    const usize total_blocks = mb_cols * mb_rows * 6u;
+    std::vector<u16> words;
+    u32 bit_buf = 0u;
+    u32 bit_count = 0u;
+    const auto push_bits = [&](u32 val, u32 bits) {
+        bit_buf = (bit_buf << bits) | (val & ((1u << bits) - 1u));
+        bit_count += bits;
+        while (bit_count >= 16u) {
+            bit_count -= 16u;
+            words.push_back(static_cast<u16>((bit_buf >> bit_count) & 0xFFFFu));
+        }
+    };
+    for (usize b = 0u; b < total_blocks; ++b) {
+        push_bits((b % 6u) >= 2u ? 64u : 0u, 10u);
+        push_bits(0x02u, 2u); // EOB ('10')
+    }
+    if (bit_count > 0u) words.push_back(static_cast<u16>((bit_buf << (16u - bit_count)) & 0xFFFFu));
+    const u32 payload_bytes = static_cast<u32>(8u + words.size() * 2u);
+    WriteLe32(data + 12u, payload_bytes);
+    WriteLe16(bs + 0u, static_cast<u16>(words.size()));
     WriteLe16(bs + 2u, kStrFrameMagic);
     WriteLe16(bs + 4u, 1u); // qscale
     WriteLe16(bs + 6u, 2u); // version 2
-    // Pack 16-bit words with non-zero 10-bit DC + EOB ('10') patterns so pixels are non-black.
-    for (usize w = 4u; w < kPayloadBytes / 2u; ++w) {
-        WriteLe16(bs + w * 2u, 0x24A8u);
+    for (usize w = 0u; w < words.size(); ++w) {
+        WriteLe16(bs + 8u + w * 2u, words[w]);
     }
     return sec;
 }
@@ -298,4 +318,15 @@ TEST_CASE("bof3::media StrStreamPlayer streams MDEC frames and demuxes XA sector
     CHECK(synth.QueuedXaSectors() == 2u);
     // Bounded memory: never allocated whole movie.
     CHECK(player.PeakBitstreamBytes() < 4096u);
+
+    // Also verify streaming directly from an io::ByteSource (as returned by io::Vfs::Open).
+    io::MemorySource byte_source(std::as_bytes(std::span<const u8>{stream}));
+    SPUSynth vfs_synth;
+    StrStreamPlayer vfs_player;
+    vfs_player.OpenSource(byte_source, &vfs_synth);
+    CHECK(vfs_player.DecodeNextFrame());
+    CHECK(vfs_player.DecodeNextFrame());
+    CHECK_FALSE(vfs_player.DecodeNextFrame());
+    CHECK(vfs_player.DecodedFrameCount() == 2u);
+    CHECK(vfs_synth.QueuedXaSectors() == 2u);
 }

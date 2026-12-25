@@ -2,8 +2,7 @@
 #include <bof3/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
-#include <engine/core/platform/directory_mount.hpp>
-#include <engine/core/platform/zip_mount.hpp>
+#include <engine/core/platform/source_mount.hpp>
 #include <engine/core/sha256.hpp>
 
 #include "area_sprites.hpp"
@@ -82,8 +81,7 @@ struct CookedZipItem {
 io::Vfs OverlayFiles(Span<const Str> paths) {
     io::Vfs files;
     for (const auto& path : paths) {
-        auto layer =
-            std::filesystem::is_directory(path) ? platform::MakeDirectoryMount(path) : platform::MakeZipMount(path);
+        auto layer = platform::MakeSourceMount(path);
         if (!layer) throw std::runtime_error("cannot mount " + path);
         const auto root = (*layer)->Stat("emi");
         if (!root || !root->directory) throw std::runtime_error("expected emi/ in " + path);

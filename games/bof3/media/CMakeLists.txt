@@ -20,6 +20,7 @@ target_sources(bof3_media PUBLIC
 )
 target_link_libraries(bof3_media
 	PUBLIC
+		bof3::codecs
 		engine::core
 	PRIVATE
 		engine::warnings

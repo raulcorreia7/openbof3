@@ -9,6 +9,7 @@ if(NOT OPENBOF_BUILD_BOF3)
 	return()
 endif()
 
+add_subdirectory(codecs)
 add_subdirectory(schema)
 add_subdirectory(media)
 
