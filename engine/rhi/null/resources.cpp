@@ -1,5 +1,3 @@
-#include <engine/core/hash.hpp>
-
 #include "internal.hpp"
 
 #include <limits>
@@ -28,7 +26,7 @@ bool Device::Valid(BufferHandle h) const noexcept {
 bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
     auto* rec = m_impl->buffers.get(detail::ResourcePool<detail::BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || data.size() > rec->desc.size) return false;
-    const u64 hash = core::Fnv1a64(data);
+    const u64 hash = detail::ContentHash64(data);
     if (rec->has_content && rec->data.size() == data.size() && rec->content_hash == hash) {
         ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;
@@ -92,7 +90,7 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
     const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
     if (bytes.size() != expected) return false;
 
-    const u64 hash = core::Fnv1a64(bytes);
+    const u64 hash = detail::ContentHash64(bytes);
     if (rec->has_content && rec->pixels.size() == expected && rec->content_hash == hash) {
         ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;

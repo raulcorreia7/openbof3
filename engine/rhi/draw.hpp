@@ -3,6 +3,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/rhi/rhi.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -49,6 +50,13 @@ inline constexpr u32 kIndirectDispatchAlignBytes = 4u;
 
 constexpr void FnvMixU64(u64& h, u64 value) noexcept {
     h = core::Fnv1a64MixU64(h, value);
+}
+
+// Fast non-cryptographic content-dedup hash (wyhash-descended, portable 64-bit).
+// Do not use for persisted digests; keep core::Fnv1a64 for stable cross-version hashes.
+[[nodiscard]] inline u64 ContentHash64(ByteSpan bytes) noexcept {
+    if (bytes.empty()) return 0u;
+    return ankerl::unordered_dense::detail::hash_bytes(bytes.data(), bytes.size());
 }
 
 [[nodiscard]] constexpr u64 ComputePipelineShaderHash(const ComputePipelineDesc& desc) noexcept {
