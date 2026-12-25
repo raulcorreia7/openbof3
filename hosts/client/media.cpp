@@ -198,13 +198,18 @@ struct Media::VideoStreams {
     }
 };
 
-Media::Media() : m_playlist(std::make_unique<Playlist>()), m_video_streams(std::make_unique<VideoStreams>()) {}
+struct Media::Impl {
+    Playlist playlist{};
+    VideoStreams video_streams{};
+};
+
+Media::Media() : m_impl(core::MakeHeapBox<Impl>()) {}
 Media::~Media() = default;
 
 void Media::BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept {
-    if (!m_video_streams) return;
-    m_video_streams->vfs = vfs;
-    bridge.video_provider.context = m_video_streams.get();
+    if (!m_impl) return;
+    m_impl->video_streams.vfs = vfs;
+    bridge.video_provider.context = &m_impl->video_streams;
     bridge.video_provider.open = &VideoStreams::CbOpen;
     bridge.video_provider.read_frame = &VideoStreams::CbReadFrame;
     bridge.video_provider.close = &VideoStreams::CbClose;
@@ -293,30 +298,31 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
 bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
                  u32 stream_rate, const io::AsyncVFS* vfs) {
     if (m_audio && m_audio->IsSdlStreamOpen()) return false;
-    m_playlist->continuous = stream_rate != 0;
+    m_impl->playlist.continuous = stream_rate != 0;
     const u32 target_rate = stream_rate ? stream_rate : 48000u;
     m_audio = std::make_unique<SoundWorld>(target_rate);
-    if (!m_playlist->LoadAudioAssets(adapter, source, m_clips, catalog)) return false;
+    if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog)) return false;
     if (m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);
     }
     if (!m_clips.empty() && !m_clips.front().pcm_interleaved.empty()) {
-        m_playlist->startup = &m_clips.front();
-        m_playlist->score.Request(std::nullopt);
-        m_playlist->score.Update(*m_playlist);
+        m_impl->playlist.startup = &m_clips.front();
+        m_impl->playlist.score.Request(std::nullopt);
+        m_impl->playlist.score.Update(m_impl->playlist);
     }
-    if (!m_playlist->OpenConfiguredMovie(adapter, movie_path, m_movie, *m_audio, m_opening_skip_mask)) return false;
-    if (!m_movie && !m_playlist->Attach(*m_audio)) return false;
+    if (!m_impl->playlist.OpenConfiguredMovie(adapter, movie_path, m_movie, *m_audio, m_opening_skip_mask))
+        return false;
+    if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
     m_opening = PlayingMovie();
     return mute_audio ? true : m_audio->OpenSdlStream();
 }
 
 u32 Media::ActiveSelection() const {
-    return m_playlist->active.load(std::memory_order_relaxed);
+    return m_impl->playlist.active.load(std::memory_order_relaxed);
 }
 
 bool Media::PlayingMovie() const {
-    return m_playlist->video || (m_movie && m_movie->decoder);
+    return m_impl->playlist.video || (m_movie && m_movie->decoder);
 }
 
 bool Media::ShouldSkip(const sim::InputSnapshot& input) const {
@@ -328,15 +334,15 @@ bool Media::ShouldSkip(const sim::InputSnapshot& input) const {
 void Media::SkipMovie() {
     m_opening = false;
     m_opening_skip_mask = 0;
-    if (m_playlist->video) {
+    if (m_impl->playlist.video) {
         // Only the main thread uses images. Release them now even if a muted device
         // never acknowledges the audio slot change.
-        m_playlist->preview.Current().images.clear();
-        m_playlist->video = false;
-        m_playlist->preview.Request(0);
+        m_impl->playlist.preview.Current().images.clear();
+        m_impl->playlist.video = false;
+        m_impl->playlist.preview.Request(0);
     } else if (m_movie && m_movie->decoder) {
         m_movie->decoder.reset();
-        (void)m_playlist->Attach(*m_audio);
+        (void)m_impl->playlist.Attach(*m_audio);
     }
 }
 
@@ -360,8 +366,8 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 
 void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
     if (stereo.empty() || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
-    m_playlist->continuous = true;
-    auto& sink = *m_playlist;
+    m_impl->playlist.continuous = true;
+    auto& sink = m_impl->playlist;
     sink.submitted += stereo.size() / 2u;
     for (usize i = 0; i + 1 < stereo.size(); i += 2) {
         const Vec2 sample{static_cast<f32>(stereo[i]) / 32768.0f, static_cast<f32>(stereo[i + 1]) / 32768.0f};
@@ -401,10 +407,10 @@ bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 h
         }
         SkipMovie();
     }
-    if (m_playlist->video) {
-        const auto& track = m_playlist->preview.Current();
-        const auto index = static_cast<usize>(m_playlist->video_position);
-        m_playlist->video_position += elapsed * track.fps;
+    if (m_impl->playlist.video) {
+        const auto& track = m_impl->playlist.preview.Current();
+        const auto index = static_cast<usize>(m_impl->playlist.video_position);
+        m_impl->playlist.video_position += elapsed * track.fps;
         if (index < track.images.size()) {
             m_movie_frames = index + 1;
             Present(frame, track.images[index], width, height);
@@ -417,9 +423,9 @@ bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 h
 
 void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
     m_audio->SetBusMix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
-    m_playlist->music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
+    m_impl->playlist.music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
     (void)m_audio->SetListener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
-    m_playlist->Update(frame);
+    m_impl->playlist.Update(frame);
     if (PresentVideo(frame, dt, width, height)) return;
     for (const auto& trigger : frame.audio_triggers) {
         const usize index = static_cast<usize>(trigger.sound_id) + 1;

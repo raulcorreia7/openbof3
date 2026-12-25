@@ -368,7 +368,7 @@ Expected<void, LuauError> LuauHost::Impl::CompileAndRun(StrView mod_id, StrView 
 
 // --- LuauHost public API ---
 
-LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : m_impl(std::make_unique<Impl>(world, quotas)) {}
+LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : m_impl(core::MakeHeapBox<Impl>(world, quotas)) {}
 
 LuauHost::~LuauHost() = default;
 

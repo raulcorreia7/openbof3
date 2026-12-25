@@ -7,6 +7,7 @@
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_synth.h>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/strings.hpp>
 
@@ -211,7 +212,7 @@ private:
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
     ReverbCombState m_reverb{};
-    std::unique_ptr<FdnReverbState> m_fdn_reverb;
+    core::HeapBox<FdnReverbState> m_fdn_reverb;
     AudioSynthNode m_active_synth{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;

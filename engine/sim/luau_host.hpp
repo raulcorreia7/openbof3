@@ -324,7 +324,7 @@ public:
     struct Impl;
 
 private:
-    std::unique_ptr<Impl> m_impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace sim

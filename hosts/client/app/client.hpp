@@ -13,7 +13,7 @@
 #include "options.hpp"
 
 #include <chrono>
-#include <iosfwd>
+#include <fstream>
 
 namespace client {
 
@@ -107,9 +107,7 @@ private:
     };
 
     struct SessionState {
-        SessionState();
-        ~SessionState();
-        std::unique_ptr<std::ofstream> pcm{};
+        std::ofstream pcm{};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;
         core::u32 pending_dev_steps = 0;

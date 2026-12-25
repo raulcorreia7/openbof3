@@ -302,6 +302,7 @@ if(BASE_BUILD_RUNTIME)
 			memory/arena_storage.hpp
 			memory/arena_basic.hpp
 			memory/arena_pmr.hpp
+			memory/heap_box.hpp
 			memory/dynamic_bitset.hpp
 			memory/fixed_vector.hpp
 			memory/lru_cache.hpp

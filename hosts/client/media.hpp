@@ -3,6 +3,7 @@
 #include <engine/client/audio.hpp>
 #include <engine/core/dynlib.hpp>
 #include <engine/core/io/async_vfs.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <map>
@@ -58,11 +59,11 @@ private:
     bool PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     bool m_opening = false;
     struct Playlist;
-    std::unique_ptr<Playlist> m_playlist;
     struct Movie;
-    std::unique_ptr<Movie> m_movie;
     struct VideoStreams;
-    std::unique_ptr<VideoStreams> m_video_streams;
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
+    std::unique_ptr<Movie> m_movie;
     u64 m_movie_frames = 0;
     u32 m_opening_skip_mask = 0;
     std::vector<core::AudioClip> m_clips;

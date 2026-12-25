@@ -1,4 +1,5 @@
 #include <engine/client/lightmaps.hpp>
+#include <engine/core/format/format.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/io/path.hpp>
 #include <engine/core/platform/files.hpp>
@@ -27,13 +28,13 @@ constexpr f32 kDirModulationBias = 0.375f;
 constexpr usize kChannelA = 3u;
 constexpr long kMaxByteLong = 255L;
 
-[[nodiscard]] const core::FormatRegistry& ImageRegistry() {
-    static const auto registry = [] {
-        auto reg = std::make_unique<core::FormatRegistry>();
-        core::RegisterStandardFormatAdapters(*reg);
+[[nodiscard]] const core::format::Registry& ImageRegistry() {
+    static const core::format::Registry registry = [] {
+        core::format::Registry reg;
+        core::format::RegisterStandard(reg);
         return reg;
     }();
-    return *registry;
+    return registry;
 }
 
 [[nodiscard]] bool SplitDirAndStem(StrView normalized, StrView& out_dir, StrView& out_stem) noexcept {

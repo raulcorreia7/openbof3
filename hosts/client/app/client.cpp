@@ -148,9 +148,6 @@ void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority
 
 } // namespace
 
-Client::SessionState::SessionState() : pcm(std::make_unique<std::ofstream>()) {}
-Client::SessionState::~SessionState() = default;
-
 Client::Client(const Options& opts) : m_sim(opts, m_core) {}
 
 Client::~Client() = default;
@@ -264,7 +261,7 @@ void Client::OpenStreamAndMedia() {
     const bool pack_mode = !options.packs.empty() && options.disc.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
-    OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract(), *m_session.pcm);
+    OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract(), m_session.pcm);
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
     if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs))

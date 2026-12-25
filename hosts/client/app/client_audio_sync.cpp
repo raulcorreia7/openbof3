@@ -169,12 +169,12 @@ void Client::ProcessPlaybackStream(bool fast) {
     auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
     if (!stream) return;
     if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
-    if (m_session.pcm && m_session.pcm->is_open()) {
+    if (m_session.pcm.is_open()) {
         const auto samples = stream->stereo;
         if (!samples.empty())
-            m_session.pcm->write(reinterpret_cast<const char*>(samples.data()),
-                                 static_cast<std::streamsize>(samples.size_bytes()));
-        if (!(*m_session.pcm)) throw std::runtime_error("PCM capture write failed");
+            m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                static_cast<std::streamsize>(samples.size_bytes()));
+        if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
         m_sim.bridge.frame.counters.emplace_back("sample_rate", stream->sample_rate);
     }
     // Record every source sample above. Do not queue accelerated PCM at normal device speed.
@@ -196,7 +196,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     ProcessPlaybackStream(fast);
     // End the audio borrow before another game callback. Movies own the display while playing.
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
-    if (m_session.pcm) FlushFramePcm(bridge.frame, *m_session.pcm, m_present.media, options.offscreen, fast);
+    FlushFramePcm(bridge.frame, m_session.pcm, m_present.media, options.offscreen, fast);
     m_present.media.ApplyFrameAudio(bridge.frame);
     if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
     if (bridge.frame.rumble.duration_ms > 0u) {

@@ -7,6 +7,7 @@
 #include <engine/client/hd2d_post.hpp>
 #include <engine/client/weather_presets.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/rhi.hpp>
 
@@ -273,7 +274,7 @@ private:
     void StepVfxAndFeel(const NextGenFrameInputs& inputs, const core::Vec3& wind_vec) noexcept;
     void StepAnimClothAndFacial(const NextGenFrameInputs& inputs, const core::Vec3& wind_vec);
 
-    std::unique_ptr<Impl> m_impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace client

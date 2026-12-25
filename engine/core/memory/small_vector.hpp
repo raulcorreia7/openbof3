@@ -2,6 +2,7 @@
 
 // Small-buffer-optimized contiguous vector (inline storage up to InlineCapacity, heap fallback beyond).
 
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/types.hpp>
 
 #include <algorithm>
@@ -264,20 +265,16 @@ private:
 
     [[nodiscard]] static pointer AllocateHeap(size_type count) {
         const size_type bytes = count * sizeof(T);
-        if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
-            return static_cast<pointer>(::operator new(bytes, std::align_val_t{alignof(T)}));
-        } else {
-            return static_cast<pointer>(::operator new(bytes));
+        void* const raw = HeapAlloc(bytes, alignof(T));
+        if (raw == nullptr) {
+            throw std::bad_alloc();
         }
+        return static_cast<pointer>(raw);
     }
 
     void DeallocateHeap() noexcept {
         if (IsInline()) return;
-        if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
-            ::operator delete(m_data, std::align_val_t{alignof(T)});
-        } else {
-            ::operator delete(m_data);
-        }
+        HeapFree(m_data);
     }
 
     static void DestroyElements(pointer ptr, size_type count) noexcept {

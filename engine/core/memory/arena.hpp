@@ -4,6 +4,7 @@
 #include <engine/core/memory/arena_concepts.hpp>
 #include <engine/core/memory/arena_pmr.hpp>
 #include <engine/core/memory/arena_storage.hpp>
+#include <engine/core/memory/heap_box.hpp>
 
 #include <array>
 #include <utility>
@@ -69,9 +70,7 @@ private:
     u64 m_frame_index = 0;
 };
 
-// Tier-5: Aligned heap boundary (backed by system | mimalloc | rpmalloc).
-[[nodiscard]] void* HeapAlloc(usize size, usize align = kDefaultAlign) noexcept;
-void HeapFree(void* ptr) noexcept;
+// Tier-5: Aligned heap boundary (HeapAlloc / HeapFree / HeapBox declared in heap_box.hpp).
 void PurgeHeapMemory() noexcept;
 
 } // namespace core

@@ -1,3 +1,4 @@
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/raii/raii.hpp>
 
 #include <doctest/doctest.h>
@@ -107,4 +108,33 @@ TEST_CASE("core::raii ScopedValue and ScopedCounter restore state on exit") {
         CHECK(depth == 1);
     }
     CHECK(depth == 0);
+}
+
+TEST_CASE("core::HeapBox routes allocations through core::HeapAlloc/HeapFree with ScopeFail rollback") {
+    int destroyed = 0;
+    struct Tracked {
+        int value = 0;
+        int* destroyed_count = nullptr;
+        Tracked(int v, int* d) : value(v), destroyed_count(d) {}
+        ~Tracked() {
+            if (destroyed_count != nullptr) ++(*destroyed_count);
+        }
+    };
+
+    {
+        auto box = core::MakeHeapBox<Tracked>(123, &destroyed);
+        REQUIRE(box != nullptr);
+        CHECK(box->value == 123);
+        auto moved = std::move(box);
+        CHECK(box == nullptr);
+        CHECK(moved->value == 123);
+    }
+    CHECK(destroyed == 1);
+
+    struct Throwing {
+        explicit Throwing(bool should_throw) {
+            if (should_throw) throw std::runtime_error("ctor failed");
+        }
+    };
+    CHECK_THROWS_AS((void)core::MakeHeapBox<Throwing>(true), std::runtime_error);
 }

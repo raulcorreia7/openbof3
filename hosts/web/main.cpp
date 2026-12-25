@@ -1,6 +1,7 @@
 #include <engine/core/constants.hpp>
 #include <engine/core/io/json.hpp>
 #include <engine/core/io/vfs.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/platform/directory_mount.hpp>
 #include <engine/core/platform/zip_mount.hpp>
 #include <engine/core/scalars.hpp>
@@ -38,7 +39,7 @@ struct WebRuntime {
     std::string status_json;
 };
 
-std::unique_ptr<WebRuntime> g_runtime;
+core::HeapBox<WebRuntime> g_runtime;
 
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
@@ -83,7 +84,7 @@ extern "C" {
 
 int openbof_web_init(core::u32 width, core::u32 height) {
     g_runtime.reset();
-    auto rt = std::make_unique<WebRuntime>();
+    auto rt = core::MakeHeapBox<WebRuntime>();
     rt->width = width > 0u ? width : core::kDefaultViewportWidth;
     rt->height = height > 0u ? height : core::kDefaultViewportHeight;
     rt->idbfs_mounted = web::MountIdbfsSaves();

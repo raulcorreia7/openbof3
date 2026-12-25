@@ -17,7 +17,7 @@ namespace {
 
 } // namespace
 
-NextGenPipeline::NextGenPipeline() : m_impl(std::make_unique<Impl>()) {}
+NextGenPipeline::NextGenPipeline() : m_impl(core::MakeHeapBox<Impl>()) {}
 NextGenPipeline::~NextGenPipeline() = default;
 NextGenPipeline::NextGenPipeline(NextGenPipeline&&) noexcept = default;
 NextGenPipeline& NextGenPipeline::operator=(NextGenPipeline&&) noexcept = default;
