@@ -90,6 +90,63 @@ void MixRampingChunkRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32
     }
 }
 
+constexpr f32 kQuarterPi = 0.25f * std::numbers::pi_v<f32>;
+constexpr f32 kPitchUnityEpsilon = 1e-5f;
+
+f32 SampleLinearRt(const f32* clip_pcm, u32 clip_ch, u32 ch_idx, usize idx0, usize idx1, f32 frac) noexcept {
+    const f32 s0 = clip_pcm[idx0 * clip_ch + ch_idx];
+    const f32 s1 = clip_pcm[idx1 * clip_ch + ch_idx];
+    return s0 + (s1 - s0) * frac;
+}
+
+template <typename VoiceT>
+void MixPitchedVoiceRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, usize clip_frames, u32 frames,
+                       u32 channels, u32 clip_ch, f32 base_scale, f32 steady_pan) noexcept {
+    const f64 step = static_cast<f64>(v.pitch_ratio);
+    for (u32 f = 0u; f < frames; ++f) {
+        if (v.frame_cursor >= clip_frames) {
+            if (!v.looping) {
+                v.active = false;
+                return;
+            }
+            v.frame_cursor %= clip_frames;
+        }
+        const usize idx0 = v.frame_cursor;
+        usize idx1 = idx0;
+        if (idx0 + 1u < clip_frames) {
+            idx1 = idx0 + 1u;
+        } else if (v.looping) {
+            idx1 = 0u;
+        }
+        const f32 frac = static_cast<f32>(v.frame_frac);
+        const f32 cur_pan = v.use_manual_pan ? v.pan : steady_pan;
+        const f32 angle = (cur_pan + 1.0f) * kQuarterPi;
+        const f32 gl = v.gain * base_scale * std::cos(angle);
+        const f32 gr = v.gain * base_scale * std::sin(angle);
+        const usize dst_off = static_cast<usize>(f) * channels;
+
+        if (channels == 2u && clip_ch == 2u) {
+            out_interleaved[dst_off] += SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac) * gl;
+            out_interleaved[dst_off + 1u] += SampleLinearRt(clip_pcm, clip_ch, 1u, idx0, idx1, frac) * gr;
+        } else if (channels == 2u && clip_ch == 1u) {
+            const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac);
+            out_interleaved[dst_off] += s * gl;
+            out_interleaved[dst_off + 1u] += s * gr;
+        } else {
+            const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac) * v.gain * base_scale;
+            for (u32 c = 0u; c < channels; ++c) out_interleaved[dst_off + c] += s;
+        }
+
+        detail::AdvanceRampRt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
+        detail::AdvanceRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
+
+        const f64 next_pos = static_cast<f64>(v.frame_cursor) + v.frame_frac + step;
+        const auto whole = static_cast<usize>(next_pos);
+        v.frame_cursor = whole;
+        v.frame_frac = next_pos - static_cast<f64>(whole);
+    }
+}
+
 template <typename VoiceT>
 void MixVoiceRt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32 sfx_bus, Vec3 listener_pos,
                 Vec3 listener_right) noexcept {
@@ -105,14 +162,20 @@ void MixVoiceRt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32 s
     const Vec3 rel = v.pos - listener_pos;
     const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
     const f32 base_scale = sfx_bus / (1.0f + 0.1f * dist);
+    const f32 steady_pan = v.use_manual_pan ? v.pan : detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
+    const f32* clip_pcm = v.clip->pcm_interleaved.data();
+
+    if (std::abs(v.pitch_ratio - 1.0f) > kPitchUnityEpsilon || v.frame_frac > 0.0) {
+        MixPitchedVoiceRt(v, out_interleaved, clip_pcm, clip_frames, frames, channels, clip_ch, base_scale, steady_pan);
+        return;
+    }
+
     const bool ramping = v.gain_ramp_frames > 0u || v.pan_ramp_frames > 0u;
 
     // Constant-power stereo pan law (cos/sin, zero -3 dB center dip).
-    const f32 steady_pan = v.use_manual_pan ? v.pan : detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
-    const f32 steady_angle = (steady_pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
+    const f32 steady_angle = (steady_pan + 1.0f) * kQuarterPi;
     const f32 steady_gain_l = v.gain * base_scale * std::cos(steady_angle);
     const f32 steady_gain_r = v.gain * base_scale * std::sin(steady_angle);
-    const f32* clip_pcm = v.clip->pcm_interleaved.data();
 
     u32 frames_done = 0;
     while (frames_done < frames) {

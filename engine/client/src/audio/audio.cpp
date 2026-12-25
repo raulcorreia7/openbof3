@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <platform/audio_device.hpp>
 
 namespace client {
 
@@ -10,6 +11,8 @@ namespace {
 
 constexpr usize kMinVoiceCapacity = 16u;
 constexpr f32 kMaxVoiceRampDurationSec = 3600.0f;
+constexpr f32 kMinVoicePitchRatio = 0.0625f;
+constexpr f32 kMaxVoicePitchRatio = 8.0f;
 
 u32 DurationToRampFrames(f32 duration_sec, u32 sample_rate) noexcept {
     if (duration_sec <= 0.0f || sample_rate == 0u) return 0u;
@@ -72,6 +75,26 @@ void AutoPanCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos, Ve
     }
 }
 
+template <typename VoiceT, typename CmdT> void SetPitchRatioCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd) noexcept {
+    for (VoiceT& v : voices) {
+        if (!v.active || v.handle != cmd.handle) continue;
+        v.pitch_ratio = cmd.target_value;
+        return;
+    }
+}
+
+template <typename VoiceT, typename CmdT> void SetPanCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd) noexcept {
+    for (VoiceT& v : voices) {
+        if (!v.active || v.handle != cmd.handle) continue;
+        v.use_manual_pan = true;
+        v.pan = cmd.target_value;
+        v.target_pan = cmd.target_value;
+        v.pan_step = 0.0f;
+        v.pan_ramp_frames = 0u;
+        return;
+    }
+}
+
 } // namespace
 
 SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
@@ -79,7 +102,6 @@ SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capaci
     m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
-    m_sdl_callback_scratch.resize(scratch_samples, 0.0f);
 }
 
 SoundWorld::~SoundWorld() {
@@ -131,6 +153,24 @@ bool SoundWorld::SetVoiceAutoPan(VoiceHandle h, f32 target_pan, f32 duration_sec
     cmd.handle = h;
     cmd.target_value = std::clamp(target_pan, -1.0f, 1.0f);
     cmd.duration_sec = std::clamp(duration_sec, 0.0f, kMaxVoiceRampDurationSec);
+    return m_cmd_ring.Push(cmd);
+}
+
+bool SoundWorld::SetVoicePitchRatio(VoiceHandle h, f32 pitch_ratio) noexcept {
+    if (!h.Valid() || !std::isfinite(pitch_ratio)) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::SetVoicePitchRatio;
+    cmd.handle = h;
+    cmd.target_value = std::clamp(pitch_ratio, kMinVoicePitchRatio, kMaxVoicePitchRatio);
+    return m_cmd_ring.Push(cmd);
+}
+
+bool SoundWorld::SetVoicePan(VoiceHandle h, f32 pan) noexcept {
+    if (!h.Valid() || !std::isfinite(pan)) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::SetVoicePan;
+    cmd.handle = h;
+    cmd.target_value = std::clamp(pan, -1.0f, 1.0f);
     return m_cmd_ring.Push(cmd);
 }
 
@@ -193,6 +233,12 @@ void SoundWorld::DrainCommandsRt() noexcept {
             break;
         case CmdKind::SetVoiceAutoPan:
             AutoPanCmdRt(MutSpan<Voice>{m_voices}, cmd, m_listener_pos, m_listener_right, m_sample_rate);
+            break;
+        case CmdKind::SetVoicePitchRatio:
+            SetPitchRatioCmdRt(MutSpan<Voice>{m_voices}, cmd);
+            break;
+        case CmdKind::SetVoicePan:
+            SetPanCmdRt(MutSpan<Voice>{m_voices}, cmd);
             break;
         }
     }

@@ -10,6 +10,7 @@ if(NOT OPENBOF_BUILD_BOF3)
 endif()
 
 add_subdirectory(domains/schema)
+add_subdirectory(domains/media)
 
 add_library(bof3_story STATIC
 	src/story/flags.cpp

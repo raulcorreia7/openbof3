@@ -16,6 +16,10 @@
 #include <memory>
 #include <vector>
 
+namespace platform {
+class AudioOutputDevice;
+}
+
 namespace client {
 
 using namespace core;
@@ -65,6 +69,9 @@ public:
     // Smoothly ramps a playing voice's linear gain or stereo pan (-1..+1) inside the RT audio mix callback.
     [[nodiscard]] bool SetVoiceAutoVol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept;
     [[nodiscard]] bool SetVoiceAutoPan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept;
+    // Sets a playing voice's pitch playback ratio (clamped to [0.0625, 8.0]) or immediate stereo pan (-1..+1).
+    [[nodiscard]] bool SetVoicePitchRatio(VoiceHandle h, f32 pitch_ratio) noexcept;
+    [[nodiscard]] bool SetVoicePan(VoiceHandle h, f32 pan) noexcept;
     // Toggles the pre-allocated stereo feedback comb reverb send with a click-free wet ramp.
     void SetReverbEnabled(bool enabled) noexcept;
     [[nodiscard]] bool ReverbEnabled() const noexcept { return m_reverb_enabled.load(std::memory_order_acquire); }
@@ -77,10 +84,10 @@ public:
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
     void RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
-    // Optional SDL3 SDL_AudioStream output seam (safe under SDL_AUDIO_DRIVER=dummy).
+    // Optional SDL3 SDL_AudioStream output seam delegated to platform::AudioOutputDevice.
     [[nodiscard]] bool OpenSdlStream();
     void CloseSdlStream() noexcept;
-    [[nodiscard]] bool IsSdlStreamOpen() const noexcept { return m_sdl_stream != nullptr; }
+    [[nodiscard]] bool IsSdlStreamOpen() const noexcept;
 
     [[nodiscard]] u32 SampleRate() const noexcept { return m_sample_rate; }
     [[nodiscard]] u32 Channels() const noexcept { return m_channels; }
@@ -98,6 +105,8 @@ private:
         DetachSynth,
         SetVoiceAutoVol,
         SetVoiceAutoPan,
+        SetVoicePitchRatio,
+        SetVoicePan,
     };
 
     struct AudioCommand {
@@ -120,6 +129,8 @@ private:
         VoiceHandle handle{};
         const AudioClip* clip = nullptr;
         usize frame_cursor = 0;
+        f64 frame_frac = 0.0;
+        f32 pitch_ratio = 1.0f;
         Vec3 pos{0.0f};
         f32 gain = 1.0f;
         f32 target_gain = 1.0f;
@@ -154,11 +165,9 @@ private:
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
     std::atomic<bool> m_reverb_enabled{false};
-    void* m_sdl_stream = nullptr;
-    bool m_sdl_audio_inited = false;
+    std::unique_ptr<platform::AudioOutputDevice> m_output_device;
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
-    std::vector<f32> m_sdl_callback_scratch;
     ReverbCombState m_reverb{};
     AudioSynthNode m_active_synth{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;

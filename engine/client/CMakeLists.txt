@@ -131,6 +131,7 @@ target_link_libraries(engine_client
 		engine::sim
 		engine::base
 	PRIVATE
+		engine::platform_host
 		engine::warnings
 		engine::paths
 		engine::platform
