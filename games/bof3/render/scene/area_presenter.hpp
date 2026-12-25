@@ -42,7 +42,8 @@ public:
 
     void ReseedSideband(u64 seed) noexcept { m_sideband_hub.Reseed(seed); }
 
-    // Draws retail area tiles + widescreen margin plumes via PsxPrimEmitter.
+    // Draws retail area tiles + widescreen margin plumes via PsxPrimEmitter, flushes them into
+    // LastMeshDraws(), and drains the emitter so subsequent overlay passes do not resubmit them.
     // Never touches the caller's simulation RNG stream.
     AreaPresentStats Present(const FieldMap& area, const FieldCamera& camera, story::PsxPrimEmitter& emitter,
                              const AreaPresentOptions& options = {});
