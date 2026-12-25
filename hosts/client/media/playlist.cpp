@@ -84,7 +84,7 @@ Media::Playlist::Track Media::Playlist::Decode(MediaApi api, void* catalog, u32 
 
 void Media::Playlist::Update(const sim::RenderFrameOutput& frame) {
     if (frame.background_music != score.requested) score.Request(frame.background_music);
-    score.Update(*this);
+    score.Update(*this, !skip_audio_decode);
     if (frame.stop_media) preview.Request(0);
     if (frame.media_selection) preview.Request(frame.media_selection);
     if (preview.Update(*this)) {
@@ -143,7 +143,7 @@ void Media::Playlist::Stream::Publish(Track track) {
     published.store(next, std::memory_order_release);
 }
 
-bool Media::Playlist::Stream::Update(const Playlist& playlist) {
+bool Media::Playlist::Stream::Update(const Playlist& playlist, bool allow_async_decode) {
     if (published.load(std::memory_order_relaxed) != acquired.load(std::memory_order_acquire)) return false;
     if (pending && !requested.value_or(0)) {
         Track track;
@@ -166,6 +166,7 @@ bool Media::Playlist::Stream::Update(const Playlist& playlist) {
         }
     }
     if (pending && playlist.library) {
+        if (!allow_async_decode) return false;
         pending = false;
         decoding =
             std::async(std::launch::async, &Playlist::Decode, playlist.media_api, playlist.library.get(), *requested);

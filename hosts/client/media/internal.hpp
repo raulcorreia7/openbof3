@@ -81,7 +81,7 @@ struct Media::Playlist {
         void Request(Opt<u32> id);
         Track& Current();
         void Publish(Track track);
-        bool Update(const Playlist& playlist);
+        bool Update(const Playlist& playlist, bool allow_async_decode = true);
         const Track& Acquire();
         usize Render(const Track& track, float* output, usize count, f32 music_scale);
     };
@@ -96,7 +96,7 @@ struct Media::Playlist {
 
     bool OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names);
     bool LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
-                         std::vector<Str>* catalog);
+                         std::vector<Str>* catalog, bool load_clips = true);
     bool OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask);
     bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, core::memory::HeapBox<Movie>& movie_out,
                              SoundWorld& audio, u32& opening_skip_mask);
@@ -114,6 +114,7 @@ struct Media::Playlist {
     std::atomic<u64> underruns{0};
     bool primed = false;
     bool continuous = false;
+    bool skip_audio_decode = false;
     std::atomic<f32> music_gain{1.0f};
 };
 

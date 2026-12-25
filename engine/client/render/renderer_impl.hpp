@@ -48,6 +48,7 @@ struct Renderer::Impl {
     detail::usize static_capacity = 0;
     Hd2dPostConfig post_config{};
     DisplayConfig display_config{};
+    mutable ViewportPlanCache viewport_cache{};
     sim::SceneEnvironment active_env{};
     bool hd_post_active = false;
     PresentationFilter filter = PresentationFilter::Nearest;

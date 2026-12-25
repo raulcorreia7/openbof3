@@ -266,8 +266,10 @@ void Client::Run() {
             frame_clock.Reset(after_wait);
             continue;
         }
-        m_session.window_size = size;
-        SyncViewportForFrame();
+        if (size != m_session.window_size) {
+            m_session.window_size = size;
+            SyncViewportForFrame();
+        }
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
         if (allow_bg_throttle && !m_present.window.HasFocus()) {
             // Throttle background presentation to 30 Hz on unfocused windows to save battery.

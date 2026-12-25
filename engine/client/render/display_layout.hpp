@@ -68,6 +68,8 @@ struct DisplayInput {
     f32 reference_aspect = kBaseAspectRatio;
     f32 max_hud_aspect = kUltrawide21x9Aspect;
     f32 base_vertical_fov_rad = kDefaultDisplayBaseVfovRad;
+
+    [[nodiscard]] constexpr bool operator==(const DisplayInput&) const noexcept = default;
 };
 
 struct WidescreenLayout {
@@ -121,6 +123,30 @@ struct ViewportPlan {
 
 [[nodiscard]] ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
                                                bool camera_allow_widescreen = true) noexcept;
+
+// Caches the last ResolveViewportPlan result and recomputes only when an input changes.
+struct ViewportPlanCache {
+    DisplayInput input{};
+    DisplayConfig config{};
+    bool camera_allow_widescreen = true;
+    bool valid = false;
+    ViewportPlan plan{};
+
+    [[nodiscard]] const ViewportPlan& Resolve(const DisplayInput& display, const DisplayConfig& cfg,
+                                              bool allow_widescreen = true) noexcept {
+        if (valid && camera_allow_widescreen == allow_widescreen && config == cfg && input == display) {
+            return plan;
+        }
+        input = display;
+        config = cfg;
+        camera_allow_widescreen = allow_widescreen;
+        plan = ResolveViewportPlan(display, cfg, allow_widescreen);
+        valid = true;
+        return plan;
+    }
+
+    void Invalidate() noexcept { valid = false; }
+};
 
 // Computes undistorted {focal_x, focal_y} for a render viewport aspect ratio using
 // Hor+ (aspect >= reference_aspect) and Vert+ (aspect < reference_aspect, clamped to kMaxVertPlusVfovRad).
