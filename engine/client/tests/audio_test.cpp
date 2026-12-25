@@ -625,4 +625,85 @@ TEST_CASE("audio_test: mix_add_stereo_simd_scalar_parity_and_safety") {
     }
 }
 
+TEST_CASE("audio_test: pitched_constant_pan_and_long_pan_ramp_match_reference_trig") {
+    constexpr u32 kSampleRate = 48000u;
+    constexpr u32 kClipFrames = 256u;
+    constexpr u32 kTotalFrames = 4096u;
+    constexpr u32 kBlock = 512u;
+    constexpr f32 kPitch = 1.05f;
+    constexpr f32 kPan = -0.31f;
+    constexpr f32 kGain = 0.6f;
+
+    AudioClip stereo_clip{};
+    stereo_clip.sample_rate = kSampleRate;
+    stereo_clip.channels = 2u;
+    stereo_clip.pcm_interleaved.resize(kClipFrames * 2u);
+    for (u32 f = 0u; f < kClipFrames; ++f) {
+        stereo_clip.pcm_interleaved[static_cast<usize>(f) * 2u] = std::sin(static_cast<f32>(f) * 0.11f);
+        stereo_clip.pcm_interleaved[static_cast<usize>(f) * 2u + 1u] = std::cos(static_cast<f32>(f) * 0.07f);
+    }
+
+    // 1. Pitched voice with constant pan across repeated loop wraps.
+    SoundWorld pitched{kSampleRate, 2u, 16u, kBlock};
+    const VoiceHandle pv = pitched.PlayVoice(&stereo_clip, Vec3{0.0f}, kGain, true);
+    REQUIRE(pv.Valid());
+    REQUIRE(pitched.SetVoicePan(pv, kPan));
+    REQUIRE(pitched.SetVoicePitchRatio(pv, kPitch));
+    std::vector<f32> out(kTotalFrames * 2u, 0.0f);
+    for (u32 done = 0u; done < kTotalFrames; done += kBlock) {
+        pitched.RenderAudioFrames(out.data() + static_cast<usize>(done) * 2u, kBlock, 2u);
+    }
+    const f32 angle = (kPan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
+    const f32 gl = kGain * std::cos(angle);
+    const f32 gr = kGain * std::sin(angle);
+    f64 pos = 0.0;
+    f32 max_pitch_diff = 0.0f;
+    for (u32 f = 0u; f < kTotalFrames; ++f) {
+        while (pos >= static_cast<f64>(kClipFrames)) pos -= static_cast<f64>(kClipFrames);
+        const auto i0 = static_cast<usize>(pos);
+        const usize i1 = (i0 + 1u < kClipFrames) ? (i0 + 1u) : 0u;
+        const f32 frac = static_cast<f32>(pos - static_cast<f64>(i0));
+        const f32 rl = (stereo_clip.pcm_interleaved[i0 * 2u] +
+                        (stereo_clip.pcm_interleaved[i1 * 2u] - stereo_clip.pcm_interleaved[i0 * 2u]) * frac) *
+                       gl;
+        const f32 rr =
+            (stereo_clip.pcm_interleaved[i0 * 2u + 1u] +
+             (stereo_clip.pcm_interleaved[i1 * 2u + 1u] - stereo_clip.pcm_interleaved[i0 * 2u + 1u]) * frac) *
+            gr;
+        max_pitch_diff = std::max(max_pitch_diff, std::abs(out[static_cast<usize>(f) * 2u] - rl));
+        max_pitch_diff = std::max(max_pitch_diff, std::abs(out[static_cast<usize>(f) * 2u + 1u] - rr));
+        pos += static_cast<f64>(kPitch);
+    }
+    CHECK(max_pitch_diff < 1e-6f);
+
+    // 2. Long multi-block pan ramp matches exact per-sample cos/sin panning.
+    SoundWorld ramp{kSampleRate, 2u, 16u, kBlock};
+    const VoiceHandle rv = ramp.PlayVoice(&stereo_clip, Vec3{0.0f}, kGain, true);
+    REQUIRE(rv.Valid());
+    REQUIRE(ramp.SetVoiceAutoPan(rv, -1.0f, 0.0f));
+    REQUIRE(ramp.SetVoiceAutoPan(rv, 1.0f, 0.05f)); // 2400 frames
+    std::ranges::fill(out, 0.0f);
+    for (u32 done = 0u; done < kTotalFrames; done += kBlock) {
+        ramp.RenderAudioFrames(out.data() + static_cast<usize>(done) * 2u, kBlock, 2u);
+    }
+    constexpr u32 kRampFrames = 2400u;
+    const f32 pan_step = 2.0f / static_cast<f32>(kRampFrames);
+    f32 pan = -1.0f;
+    u32 rem = kRampFrames;
+    f32 max_ramp_diff = 0.0f;
+    for (u32 f = 0u; f < kTotalFrames; ++f) {
+        const f32 a = (pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
+        const usize src = static_cast<usize>(f % kClipFrames) * 2u;
+        const f32 rl = stereo_clip.pcm_interleaved[src] * (kGain * std::cos(a));
+        const f32 rr = stereo_clip.pcm_interleaved[src + 1u] * (kGain * std::sin(a));
+        max_ramp_diff = std::max(max_ramp_diff, std::abs(out[static_cast<usize>(f) * 2u] - rl));
+        max_ramp_diff = std::max(max_ramp_diff, std::abs(out[static_cast<usize>(f) * 2u + 1u] - rr));
+        if (rem > 0u) {
+            --rem;
+            pan = (rem == 0u) ? 1.0f : (pan + pan_step);
+        }
+    }
+    CHECK(max_ramp_diff < 1e-6f);
+}
+
 } // namespace

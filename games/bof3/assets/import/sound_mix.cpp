@@ -9,12 +9,9 @@ namespace {
 constexpr f32 kMidiPanCenter = 64.0f;
 constexpr f32 kCcSmoothAlpha = 1.0f / 240.0f;
 constexpr f32 kMinReverbSend = 1e-5f;
-constexpr f32 kMinVoiceEnv = 1e-4f;
 constexpr f32 kDenormalCutoff = 1e-15f;
 constexpr f32 kSpuBaseStepScale = 32768.0f;
 constexpr i32 kSpuBaseShift = 11;
-constexpr f32 kSpuExpAttackThreshold = 0.75f;
-constexpr f32 kSpuExpAttackSlowdown = 0.25f;
 constexpr u32 kSpuSustainLevelMask = 0x0fu;
 constexpr f32 kSpuSustainLevelSteps = 16.0f;
 constexpr u32 kSpuDecayShiftBits = 4u;
@@ -64,38 +61,7 @@ void UpdateVoiceTargets(const Voice& voice, const Channel& controls, f32& target
     target_rev = static_cast<f32>(controls.reverb) / kMidiNorm;
 }
 
-f32 StepDecrease(f32 level, f32 step, bool exponential) noexcept {
-    return exponential ? level * std::max(0.0f, 1.0f - step) : std::max(0.0f, level - step);
-}
-
-f32 StepIncrease(f32 level, f32 step, bool exponential) noexcept {
-    const f32 delta = (exponential && level > kSpuExpAttackThreshold) ? (step * kSpuExpAttackSlowdown) : step;
-    return std::min(1.0f, level + delta);
-}
-
 } // namespace
-
-enum class AdsrStage : u8 {
-    Attack = 0u,
-    Decay,
-    Sustain,
-    Release,
-    Done,
-};
-
-struct AdsrState {
-    AdsrStage stage = AdsrStage::Attack;
-    f32 level = 0.0f;
-    f32 attack_step = 1.0f;
-    bool attack_exp = false;
-    f32 decay_step = 0.0f;
-    f32 sustain_level = 1.0f;
-    f32 sustain_step = 0.0f;
-    bool sustain_dec = false;
-    bool sustain_exp = false;
-    f32 release_step = kDefaultReleaseStep;
-    bool release_exp = false;
-};
 
 // Decodes all 4 PS1 SPU ADSR stages from VabTone::adsr1 and VabTone::adsr2.
 AdsrState DecodeSpuAdsr(u16 adsr1, u16 adsr2) noexcept {
@@ -110,39 +76,6 @@ AdsrState DecodeSpuAdsr(u16 adsr1, u16 adsr2) noexcept {
     st.sustain_step = SpuRateStep7((adsr2 >> kSpuSustainRateShiftBits) & kSpuRate7Mask, st.sustain_dec);
     st.sustain_exp = ((adsr2 >> kSpuExpModeBit) & 1u) != 0u;
     return st;
-}
-
-void StepSpuAdsr(AdsrState& st, bool releasing) noexcept {
-    if (releasing && st.stage != AdsrStage::Release && st.stage != AdsrStage::Done) {
-        st.stage = AdsrStage::Release;
-    }
-    switch (st.stage) {
-    case AdsrStage::Attack:
-        st.level = StepIncrease(st.level, st.attack_step, st.attack_exp);
-        if (st.level >= 1.0f) st.stage = AdsrStage::Decay;
-        break;
-    case AdsrStage::Decay:
-        st.level = StepDecrease(st.level, st.decay_step, true);
-        if (st.level <= st.sustain_level) {
-            st.level = st.sustain_level;
-            st.stage = AdsrStage::Sustain;
-        }
-        break;
-    case AdsrStage::Sustain:
-        st.level = st.sustain_dec ? StepDecrease(st.level, st.sustain_step, st.sustain_exp)
-                                  : StepIncrease(st.level, st.sustain_step, st.sustain_exp);
-        break;
-    case AdsrStage::Release:
-        st.level = StepDecrease(st.level, st.release_step, st.release_exp);
-        if (st.level < kMinVoiceEnv) {
-            st.level = 0.0f;
-            st.stage = AdsrStage::Done;
-        }
-        break;
-    case AdsrStage::Done:
-        st.level = 0.0f;
-        break;
-    }
 }
 
 void SeqReverb::Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept {
@@ -202,30 +135,251 @@ Voice BuildNoteVoice(const Sample& sample, const VabTone& tone, const bof3::asse
     return v;
 }
 
-bool EmitVoiceSample(Voice& voice, const Sample& sample, f64 pitch, f64 length, f64 loop, f32 target_l, f32 target_r,
-                     f32 target_rev, MutSpan<f32> output, usize i, MutSpan<f32> reverb_bus, bool write_reverb) {
-    if (voice.cursor >= length) {
-        if (!sample.repeats) return false;
-        voice.cursor = loop + std::fmod(voice.cursor - length, length - loop);
+[[nodiscard]] inline bool WrapCursor(f64& cursor, f64 length, f64 loop, f64 loop_len, bool repeats) noexcept {
+    if (cursor < length) return true;
+    if (!repeats || loop_len <= 0.0) return false;
+    const f64 over = cursor - length;
+    cursor = loop + (over < loop_len ? over : std::fmod(over, loop_len));
+    return true;
+}
+
+[[nodiscard]] inline usize SafeLinearFrames(f64 cursor, f64 safe_limit, f64 pitch, usize rem) noexcept {
+    if (rem == 0u || pitch <= 0.0 || cursor >= safe_limit) return 0u;
+    usize count = std::min(rem, static_cast<usize>((safe_limit - cursor) / pitch));
+    if (count > 0u && cursor + static_cast<f64>(count - 1u) * pitch >= safe_limit) --count;
+    return count;
+}
+
+template <bool kDynamicCc, bool kWriteReverb>
+inline void WriteMixedSample(f32 a, f32 b, f64 cursor, usize index, f32 env, f32& left, f32& right, f32& rev_send,
+                             f32 target_l, f32 target_r, f32 target_rev, f32* out, f32* rev, usize i) noexcept {
+    if constexpr (kDynamicCc) {
+        left += (target_l - left) * kCcSmoothAlpha;
+        right += (target_r - right) * kCcSmoothAlpha;
+        rev_send += (target_rev - rev_send) * kCcSmoothAlpha;
     }
-    if (voice.dynamic_cc) {
-        voice.left += (target_l - voice.left) * kCcSmoothAlpha;
-        voice.right += (target_r - voice.right) * kCcSmoothAlpha;
-        voice.reverb_send += (target_rev - voice.reverb_send) * kCcSmoothAlpha;
+    const f32 frac = static_cast<f32>(cursor - static_cast<f64>(index));
+    const f32 value = (a + (b - a) * frac) * env;
+    const f32 sample_l = value * left;
+    const f32 sample_r = value * right;
+    out[i] += sample_l;
+    out[i + 1u] += sample_r;
+    if constexpr (kWriteReverb) {
+        if (rev_send > kMinReverbSend) {
+            rev[i] += sample_l * rev_send;
+            rev[i + 1u] += sample_r * rev_send;
+        }
     }
-    const auto index = static_cast<usize>(voice.cursor);
-    const f32 a = sample.pcm[index];
-    const f32 b = index + 1u < sample.pcm.size() ? sample.pcm[index + 1u] : a;
-    const f32 value = std::lerp(a, b, static_cast<f32>(voice.cursor - static_cast<f64>(index))) * voice.env;
-    const f32 sample_l = value * voice.left;
-    const f32 sample_r = value * voice.right;
-    output[i] += sample_l;
-    output[i + 1u] += sample_r;
-    if (write_reverb && voice.reverb_send > kMinReverbSend) {
-        reverb_bus[i] += sample_l * voice.reverb_send;
-        reverb_bus[i + 1u] += sample_r * voice.reverb_send;
+}
+
+struct MixState {
+    const f32* pcm = nullptr;
+    usize pcm_size = 0u;
+    f64 length = 0.0;
+    f64 loop = 0.0;
+    f64 loop_len = 0.0;
+    f64 safe_limit = 0.0;
+    f64 pitch = 0.0;
+    f64 cursor = 0.0;
+    f32 left = 0.0f;
+    f32 right = 0.0f;
+    f32 rev_send = 0.0f;
+    f32 env = 1.0f;
+    f32 target_l = 0.0f;
+    f32 target_r = 0.0f;
+    f32 target_rev = 0.0f;
+    f32* out = nullptr;
+    f32* rev = nullptr;
+    bool repeats = false;
+};
+
+[[nodiscard]] MixState InitMixState(const Voice& voice, const Sample& sample, f64 pitch, f32 target_l, f32 target_r,
+                                    f32 target_rev, MutSpan<f32> output, MutSpan<f32> reverb_bus) noexcept {
+    const usize pcm_size = sample.pcm.size();
+    const f64 length = static_cast<f64>(pcm_size);
+    const f64 loop = static_cast<f64>(sample.loop);
+    return MixState{
+        .pcm = sample.pcm.data(),
+        .pcm_size = pcm_size,
+        .length = length,
+        .loop = loop,
+        .loop_len = length - loop,
+        .safe_limit = length - 1.0,
+        .pitch = pitch,
+        .cursor = voice.cursor,
+        .left = voice.left,
+        .right = voice.right,
+        .rev_send = voice.reverb_send,
+        .env = voice.env,
+        .target_l = target_l,
+        .target_r = target_r,
+        .target_rev = target_rev,
+        .out = output.data(),
+        .rev = reverb_bus.data(),
+        .repeats = sample.repeats,
+    };
+}
+
+void StoreMixState(Voice& voice, const MixState& st) noexcept {
+    voice.cursor = st.cursor;
+    voice.left = st.left;
+    voice.right = st.right;
+    voice.reverb_send = st.rev_send;
+    voice.env = st.env;
+}
+
+template <bool kDynamicCc, bool kWriteReverb> void MixFlatSpan(MixState& st, usize start_i, usize frames) noexcept {
+    f64 cursor = st.cursor;
+    f32 left = st.left;
+    f32 right = st.right;
+    f32 rev_send = st.rev_send;
+    const f32 env_l = st.env * left;
+    const f32 env_r = st.env * right;
+    const f32 env = st.env;
+    const f32* const pcm = st.pcm;
+    f32* const out = st.out;
+    f32* const rev = st.rev;
+    for (usize f = 0u; f < frames; ++f) {
+        const usize index = static_cast<usize>(cursor);
+        const f32 a = pcm[index];
+        const f32 b = pcm[index + 1u];
+        const usize i = start_i + f * 2u;
+        if constexpr (!kDynamicCc) {
+            const f32 frac = static_cast<f32>(cursor - static_cast<f64>(index));
+            const f32 interp = a + (b - a) * frac;
+            const f32 sample_l = interp * env_l;
+            const f32 sample_r = interp * env_r;
+            out[i] += sample_l;
+            out[i + 1u] += sample_r;
+            if constexpr (kWriteReverb) {
+                rev[i] += sample_l * rev_send;
+                rev[i + 1u] += sample_r * rev_send;
+            }
+        } else {
+            WriteMixedSample<true, kWriteReverb>(a, b, cursor, index, env, left, right, rev_send, st.target_l,
+                                                 st.target_r, st.target_rev, out, rev, i);
+        }
+        cursor += st.pitch;
     }
-    voice.cursor += pitch;
+    st.cursor = cursor;
+    st.left = left;
+    st.right = right;
+    st.rev_send = rev_send;
+}
+
+template <bool kDynamicCc, bool kWriteReverb>
+bool MixAdsrSpan(MixState& st, AdsrState& adsr, bool releasing, usize start_i, usize frames) noexcept {
+    f64 cursor = st.cursor;
+    f32 left = st.left;
+    f32 right = st.right;
+    f32 rev_send = st.rev_send;
+    AdsrState local_adsr = adsr;
+    if (releasing && local_adsr.stage != AdsrStage::Release && local_adsr.stage != AdsrStage::Done) {
+        local_adsr.stage = AdsrStage::Release;
+    }
+    const f32* const pcm = st.pcm;
+    f32* const out = st.out;
+    f32* const rev = st.rev;
+    bool alive = true;
+    const f32 sustain_keep = std::max(0.0f, 1.0f - local_adsr.sustain_step);
+    const f32 release_mul = std::max(0.0f, 1.0f - local_adsr.release_step);
+    for (usize f = 0u; f < frames; ++f) {
+        if (local_adsr.stage == AdsrStage::Sustain) {
+            local_adsr.level =
+                local_adsr.sustain_dec
+                    ? (local_adsr.sustain_exp ? local_adsr.level * sustain_keep
+                                              : std::max(0.0f, local_adsr.level - local_adsr.sustain_step))
+                    : StepIncrease(local_adsr.level, local_adsr.sustain_step, local_adsr.sustain_exp);
+        } else if (local_adsr.stage == AdsrStage::Release) {
+            local_adsr.level = local_adsr.release_exp ? local_adsr.level * release_mul
+                                                      : std::max(0.0f, local_adsr.level - local_adsr.release_step);
+            if (local_adsr.level < kMinVoiceEnv) {
+                local_adsr.level = 0.0f;
+                local_adsr.stage = AdsrStage::Done;
+                alive = false;
+                break;
+            }
+        } else {
+            StepSpuAdsr(local_adsr, false);
+            if (local_adsr.stage == AdsrStage::Done) {
+                alive = false;
+                break;
+            }
+        }
+        const auto index = static_cast<usize>(cursor);
+        WriteMixedSample<kDynamicCc, kWriteReverb>(pcm[index], pcm[index + 1u], cursor, index, local_adsr.level, left,
+                                                   right, rev_send, st.target_l, st.target_r, st.target_rev, out, rev,
+                                                   start_i + f * 2u);
+        cursor += st.pitch;
+    }
+    adsr = local_adsr;
+    st.cursor = cursor;
+    st.left = left;
+    st.right = right;
+    st.rev_send = rev_send;
+    st.env = local_adsr.level;
+    return alive;
+}
+
+template <bool kDynamicCc, bool kWriteReverb>
+bool MixVoiceAdsrImpl(Voice& voice, AdsrState& adsr, MixState& st, usize total_samples) noexcept {
+    const bool releasing = voice.releasing;
+    usize i = 0u;
+    while (i < total_samples) {
+        if (!WrapCursor(st.cursor, st.length, st.loop, st.loop_len, st.repeats)) return false;
+        const usize rem_frames = (total_samples - i) / 2u;
+        const usize safe = SafeLinearFrames(st.cursor, st.safe_limit, st.pitch, rem_frames);
+        if (safe > 0u) {
+            const bool flat_sustain = !releasing && adsr.stage == AdsrStage::Sustain && adsr.sustain_step == 0.0f;
+            if (flat_sustain) {
+                st.env = adsr.level;
+                MixFlatSpan<kDynamicCc, kWriteReverb>(st, i, safe);
+            } else if (!MixAdsrSpan<kDynamicCc, kWriteReverb>(st, adsr, releasing, i, safe)) {
+                return false;
+            }
+            i += safe * 2u;
+            continue;
+        }
+        StepSpuAdsr(adsr, releasing);
+        if (adsr.stage == AdsrStage::Done) return false;
+        st.env = adsr.level;
+        const auto index = static_cast<usize>(st.cursor);
+        const f32 a = st.pcm[index];
+        const f32 b = (index + 1u < st.pcm_size) ? st.pcm[index + 1u] : a;
+        WriteMixedSample<kDynamicCc, kWriteReverb>(a, b, st.cursor, index, st.env, st.left, st.right, st.rev_send,
+                                                   st.target_l, st.target_r, st.target_rev, st.out, st.rev, i);
+        st.cursor += st.pitch;
+        i += 2u;
+    }
+    return true;
+}
+
+template <bool kDynamicCc, bool kWriteReverb>
+bool MixVoiceImpl(Voice& voice, MixState& st, usize total_samples) noexcept {
+    const bool releasing = voice.releasing;
+    usize i = 0u;
+    while (i < total_samples) {
+        if (!WrapCursor(st.cursor, st.length, st.loop, st.loop_len, st.repeats)) return false;
+        const usize rem_frames = (total_samples - i) / 2u;
+        if (!releasing) {
+            const usize safe = SafeLinearFrames(st.cursor, st.safe_limit, st.pitch, rem_frames);
+            if (safe > 0u) {
+                MixFlatSpan<kDynamicCc, kWriteReverb>(st, i, safe);
+                i += safe * 2u;
+                continue;
+            }
+        }
+        const auto index = static_cast<usize>(st.cursor);
+        const f32 a = st.pcm[index];
+        const f32 b = (index + 1u < st.pcm_size) ? st.pcm[index + 1u] : a;
+        WriteMixedSample<kDynamicCc, kWriteReverb>(a, b, st.cursor, index, st.env, st.left, st.right, st.rev_send,
+                                                   st.target_l, st.target_r, st.target_rev, st.out, st.rev, i);
+        st.cursor += st.pitch;
+        i += 2u;
+        if (!releasing) continue;
+        st.env = StepDecrease(st.env, voice.release_step, voice.release_exp);
+        if (st.env < kMinVoiceEnv) return false;
+    }
     return true;
 }
 
@@ -263,46 +417,50 @@ bool MixVoiceAdsr(Voice& voice, AdsrState& adsr, MutSpan<f32> output, const Chan
                   MutSpan<f32> reverb_bus) {
     const auto& sample = *voice.sample;
     const f64 pitch = voice.pitch * std::exp2(controls.bend / kSemitonesPerOctave);
-    const auto length = static_cast<f64>(sample.pcm.size());
-    const auto loop = static_cast<f64>(sample.loop);
     f32 target_l = 0.0f;
     f32 target_r = 0.0f;
     f32 target_rev = 0.0f;
     UpdateVoiceTargets(voice, controls, target_l, target_r, target_rev);
-    const bool write_reverb = reverb_bus.size() == output.size();
-    for (usize i = 0; i < output.size(); i += 2u) {
-        StepSpuAdsr(adsr, voice.releasing);
-        if (adsr.stage == AdsrStage::Done) return false;
-        voice.env = adsr.level;
-        if (!EmitVoiceSample(voice, sample, pitch, length, loop, target_l, target_r, target_rev, output, i, reverb_bus,
-                             write_reverb)) {
-            return false;
-        }
+    const bool dynamic_cc =
+        voice.dynamic_cc && (voice.left != target_l || voice.right != target_r || voice.reverb_send != target_rev);
+    const bool write_reverb =
+        (reverb_bus.size() == output.size()) && (dynamic_cc || voice.reverb_send > kMinReverbSend);
+    MixState st = InitMixState(voice, sample, pitch, target_l, target_r, target_rev, output, reverb_bus);
+    bool alive = false;
+    if (dynamic_cc) {
+        alive = write_reverb ? MixVoiceAdsrImpl<true, true>(voice, adsr, st, output.size())
+                             : MixVoiceAdsrImpl<true, false>(voice, adsr, st, output.size());
+    } else {
+        alive = write_reverb ? MixVoiceAdsrImpl<false, true>(voice, adsr, st, output.size())
+                             : MixVoiceAdsrImpl<false, false>(voice, adsr, st, output.size());
     }
-    return true;
+    StoreMixState(voice, st);
+    return alive;
 }
 
 // Mix a run between two sequence events, smoothing live CC 7/10/91 sweeps and preserving waveform loop points.
 bool MixVoice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus) {
     const auto& sample = *voice.sample;
     const f64 pitch = voice.pitch * std::exp2(controls.bend / kSemitonesPerOctave);
-    const auto length = static_cast<f64>(sample.pcm.size());
-    const auto loop = static_cast<f64>(sample.loop);
     f32 target_l = 0.0f;
     f32 target_r = 0.0f;
     f32 target_rev = 0.0f;
     UpdateVoiceTargets(voice, controls, target_l, target_r, target_rev);
-    const bool write_reverb = reverb_bus.size() == output.size();
-    for (usize i = 0; i < output.size(); i += 2u) {
-        if (!EmitVoiceSample(voice, sample, pitch, length, loop, target_l, target_r, target_rev, output, i, reverb_bus,
-                             write_reverb)) {
-            return false;
-        }
-        if (!voice.releasing) continue;
-        voice.env = StepDecrease(voice.env, voice.release_step, voice.release_exp);
-        if (voice.env < kMinVoiceEnv) return false;
+    const bool dynamic_cc =
+        voice.dynamic_cc && (voice.left != target_l || voice.right != target_r || voice.reverb_send != target_rev);
+    const bool write_reverb =
+        (reverb_bus.size() == output.size()) && (dynamic_cc || voice.reverb_send > kMinReverbSend);
+    MixState st = InitMixState(voice, sample, pitch, target_l, target_r, target_rev, output, reverb_bus);
+    bool alive = false;
+    if (dynamic_cc) {
+        alive = write_reverb ? MixVoiceImpl<true, true>(voice, st, output.size())
+                             : MixVoiceImpl<true, false>(voice, st, output.size());
+    } else {
+        alive = write_reverb ? MixVoiceImpl<false, true>(voice, st, output.size())
+                             : MixVoiceImpl<false, false>(voice, st, output.size());
     }
-    return true;
+    StoreMixState(voice, st);
+    return alive;
 }
 
 } // namespace bof3::assets::import::sound

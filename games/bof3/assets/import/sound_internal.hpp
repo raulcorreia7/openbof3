@@ -8,6 +8,7 @@
 #include "catalog.hpp"
 #include "streams.hpp"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -55,6 +56,73 @@ constexpr u8 kDefaultChannelVolume = 127u;
 constexpr u8 kDefaultChannelPan = 64u;
 constexpr f32 kDefaultTonePan = 64.0f;
 constexpr f32 kDefaultReleaseStep = 0.01f;
+constexpr f32 kMinVoiceEnv = 1e-4f;
+constexpr f32 kSpuExpAttackThreshold = 0.75f;
+constexpr f32 kSpuExpAttackSlowdown = 0.25f;
+
+enum class AdsrStage : u8 {
+    Attack = 0u,
+    Decay,
+    Sustain,
+    Release,
+    Done,
+};
+
+struct AdsrState {
+    AdsrStage stage = AdsrStage::Attack;
+    f32 level = 0.0f;
+    f32 attack_step = 1.0f;
+    bool attack_exp = false;
+    f32 decay_step = 0.0f;
+    f32 sustain_level = 1.0f;
+    f32 sustain_step = 0.0f;
+    bool sustain_dec = false;
+    bool sustain_exp = false;
+    f32 release_step = kDefaultReleaseStep;
+    bool release_exp = false;
+};
+
+[[nodiscard]] static inline f32 StepDecrease(f32 level, f32 step, bool exponential) noexcept {
+    return exponential ? level * std::max(0.0f, 1.0f - step) : std::max(0.0f, level - step);
+}
+
+[[nodiscard]] static inline f32 StepIncrease(f32 level, f32 step, bool exponential) noexcept {
+    const f32 delta = (exponential && level > kSpuExpAttackThreshold) ? (step * kSpuExpAttackSlowdown) : step;
+    return std::min(1.0f, level + delta);
+}
+
+static inline void StepSpuAdsr(AdsrState& st, bool releasing) noexcept {
+    if (releasing && st.stage != AdsrStage::Release && st.stage != AdsrStage::Done) {
+        st.stage = AdsrStage::Release;
+    }
+    switch (st.stage) {
+    case AdsrStage::Attack:
+        st.level = StepIncrease(st.level, st.attack_step, st.attack_exp);
+        if (st.level >= 1.0f) st.stage = AdsrStage::Decay;
+        break;
+    case AdsrStage::Decay:
+        st.level = StepDecrease(st.level, st.decay_step, true);
+        if (st.level <= st.sustain_level) {
+            st.level = st.sustain_level;
+            st.stage = AdsrStage::Sustain;
+        }
+        break;
+    case AdsrStage::Sustain:
+        st.level = st.sustain_dec ? StepDecrease(st.level, st.sustain_step, st.sustain_exp)
+                                  : StepIncrease(st.level, st.sustain_step, st.sustain_exp);
+        break;
+    case AdsrStage::Release:
+        st.level = StepDecrease(st.level, st.release_step, st.release_exp);
+        if (st.level < kMinVoiceEnv) {
+            st.level = 0.0f;
+            st.stage = AdsrStage::Done;
+        }
+        break;
+    case AdsrStage::Done:
+        st.level = 0.0f;
+        break;
+    }
+}
 
 struct Channel {
     u8 program = 0;
@@ -98,6 +166,11 @@ struct SeqReverb {
     void Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept;
 };
 
+AdsrState DecodeSpuAdsr(u16 adsr1, u16 adsr2) noexcept;
+void PlayNoteAdsr(std::vector<Voice>& voices, std::vector<AdsrState>& envelopes, const Bank& bank, Channel controls,
+                  u8 channel, u8 key, u8 velocity);
+bool MixVoiceAdsr(Voice& voice, AdsrState& adsr, MutSpan<f32> output, const Channel& controls,
+                  MutSpan<f32> reverb_bus = {});
 void PlayNote(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity);
 bool MixVoice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus = {});
 void IndexArchive(const DiscSource& disc, StrView path, std::vector<Track>& tracks);

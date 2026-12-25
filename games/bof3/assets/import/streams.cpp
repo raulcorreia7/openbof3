@@ -66,28 +66,60 @@ struct XaClipResampler {
     AudioClip clip{};
     u32 phase = 0u;
     Vec2 previous{};
+    usize expected_sectors = 0u;
+    usize seen_sectors = 0u;
+    usize first_sector_idx = 0u;
+    bool reserved = false;
 
-    void AppendSector(const assets::codecs::xa::Header& header, ByteSpan sector_2336) {
+    void MaybeReserve(usize sector_idx, usize out_frames) {
+        if (reserved || expected_sectors == 0u || out_frames == 0u) return;
+        if (seen_sectors == 0u) {
+            first_sector_idx = sector_idx;
+            seen_sectors = 1u;
+            return;
+        }
+        const usize stride = std::max<usize>(1u, sector_idx - first_sector_idx);
+        const usize est_sectors = (expected_sectors + stride - 1u) / stride;
+        const usize est_samples = est_sectors * out_frames * 2u;
+        clip.pcm_interleaved.reserve(std::max(clip.pcm_interleaved.capacity(), est_samples));
+        reserved = true;
+    }
+
+    void AppendSector(const assets::codecs::xa::Header& header, ByteSpan sector_2336, usize sector_idx = 0u) {
         std::array<i16, assets::codecs::xa::kMaxSectorSamples> pcm{};
         const auto count = assets::codecs::xa::DecodeSector(sector_2336, predictor, pcm);
         if (!count) throw std::runtime_error(std::string(count.error()));
 
         const u32 rate = header.SampleRateHz();
+        const u32 out_rate = clip.sample_rate;
+        const f32 inv_out_rate = 1.0f / static_cast<f32>(out_rate);
+        constexpr f32 kInvPcmNorm = 1.0f / kPcmNorm;
         const bool stereo = header.IsStereo();
         const usize frames = stereo ? (*count / 2u) : *count;
+        const usize out_frames = static_cast<usize>((u64{phase} + u64{frames} * out_rate) / rate);
+        MaybeReserve(sector_idx, out_frames);
+        const usize old_size = clip.pcm_interleaved.size();
+        clip.pcm_interleaved.resize(old_size + out_frames * 2u);
+        f32* dst = clip.pcm_interleaved.data() + old_size;
+        Vec2 prev = previous;
+        u32 cur_phase = phase;
         for (usize i = 0u; i < frames; ++i) {
-            const f32 left = static_cast<f32>(stereo ? pcm[i * 2u] : pcm[i]) / kPcmNorm;
-            const f32 right = stereo ? (static_cast<f32>(pcm[i * 2u + 1u]) / kPcmNorm) : left;
-            const Vec2 pair{left, right};
-            phase += clip.sample_rate;
-            while (phase >= rate) {
-                phase -= rate;
-                const f32 t = 1.0f - static_cast<f32>(phase) / static_cast<f32>(clip.sample_rate);
-                clip.pcm_interleaved.push_back(std::lerp(previous.x, pair.x, t));
-                clip.pcm_interleaved.push_back(std::lerp(previous.y, pair.y, t));
+            const f32 left = static_cast<f32>(stereo ? pcm[i * 2u] : pcm[i]) * kInvPcmNorm;
+            const f32 right = stereo ? (static_cast<f32>(pcm[i * 2u + 1u]) * kInvPcmNorm) : left;
+            const f32 dx = left - prev.x;
+            const f32 dy = right - prev.y;
+            cur_phase += out_rate;
+            while (cur_phase >= rate) {
+                cur_phase -= rate;
+                const f32 t = 1.0f - static_cast<f32>(cur_phase) * inv_out_rate;
+                dst[0] = prev.x + dx * t;
+                dst[1] = prev.y + dy * t;
+                dst += 2u;
             }
-            previous = pair;
+            prev = Vec2{left, right};
         }
+        phase = cur_phase;
+        previous = prev;
     }
 };
 
@@ -160,13 +192,25 @@ AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<R
     }
 
     XaClipResampler resampler{};
+    if (duration != 0u) {
+        const usize count =
+            usize{duration} * resampler.clip.sample_rate * resampler.clip.channels / kCdDoubleSpeedSectorsPerSec;
+        resampler.clip.pcm_interleaved.reserve(count);
+        resampler.reserved = true;
+    } else if (track.kind != TrackKind::Movie) {
+        resampler.expected_sectors = file->size / disc::kSectorBytes;
+    }
     if (track.kind == TrackKind::Movie) {
         DecodeMovieStream(disc, file->path, track.index, resampler, frames, fps);
     } else {
+        usize sector_idx = 0u;
         Sectors(disc, *file, [&](ByteSpan raw) {
             const auto header = assets::codecs::xa::ParseHeader(raw);
             if (!header) throw std::runtime_error(std::string(header.error()));
-            if (header->channel == track.index && header->IsAudio()) resampler.AppendSector(*header, raw);
+            if (header->channel == track.index && header->IsAudio()) {
+                resampler.AppendSector(*header, raw, sector_idx);
+            }
+            ++sector_idx;
         });
     }
 

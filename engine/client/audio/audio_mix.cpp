@@ -39,61 +39,136 @@ void MixSteadyChunkRt(f32* out_interleaved, const f32* clip_pcm, u32 channels, u
     }
 }
 
-void MixSampleFrameRt(f32* out_interleaved, const f32* clip_pcm, usize src_off, usize dst_off, u32 channels,
-                      u32 clip_ch, f32 gl, f32 gr, f32 mono_gain) noexcept {
-    if (channels == 2u && clip_ch == 2u) {
-        out_interleaved[dst_off] += clip_pcm[src_off] * gl;
-        out_interleaved[dst_off + 1u] += clip_pcm[src_off + 1u] * gr;
-        return;
+constexpr f32 kQuarterPi = 0.25f * std::numbers::pi_v<f32>;
+constexpr f64 kQuarterPiD = 0.25 * std::numbers::pi_v<f64>;
+constexpr f32 kPitchUnityEpsilon = 1e-5f;
+
+struct PanOscillator {
+    f64 c = 1.0;
+    f64 s = 0.0;
+    f64 dc = 1.0;
+    f64 ds = 0.0;
+
+    static PanOscillator Make(f32 pan, f32 pan_step) noexcept {
+        const f64 angle = (static_cast<f64>(pan) + 1.0) * kQuarterPiD;
+        const f64 d_angle = static_cast<f64>(pan_step) * kQuarterPiD;
+        return PanOscillator{std::cos(angle), std::sin(angle), std::cos(d_angle), std::sin(d_angle)};
     }
-    const f32 s = clip_pcm[src_off];
-    if (channels == 2u && clip_ch == 1u) {
-        out_interleaved[dst_off] += s * gl;
-        out_interleaved[dst_off + 1u] += s * gr;
-        return;
+
+    void Step(f32& pan, f32 target_pan, f32 pan_step, u32& pan_ramp) noexcept {
+        if (pan_ramp == 0u) return;
+        --pan_ramp;
+        if (pan_ramp == 0u) {
+            pan = target_pan;
+            const f64 angle = (static_cast<f64>(target_pan) + 1.0) * kQuarterPiD;
+            c = std::cos(angle);
+            s = std::sin(angle);
+            return;
+        }
+        pan += pan_step;
+        const f64 next_c = c * dc - s * ds;
+        const f64 next_s = s * dc + c * ds;
+        c = next_c;
+        s = next_s;
     }
-    for (u32 c = 0; c < channels; ++c) out_interleaved[dst_off + c] += s * mono_gain;
+};
+
+template <u32 kOutCh, u32 kClipCh>
+inline void MixFrameGainPanRt(f32* out, const f32* clip_pcm, usize src_off, usize dst_off, u32 channels, f32 gl, f32 gr,
+                              f32 mono_gain) noexcept {
+    if constexpr (kOutCh == 2u && kClipCh == 2u) {
+        out[dst_off] += clip_pcm[src_off] * gl;
+        out[dst_off + 1u] += clip_pcm[src_off + 1u] * gr;
+    } else if constexpr (kOutCh == 2u && kClipCh == 1u) {
+        const f32 s = clip_pcm[src_off];
+        out[dst_off] += s * gl;
+        out[dst_off + 1u] += s * gr;
+    } else {
+        const f32 s = clip_pcm[src_off] * mono_gain;
+        for (u32 c = 0u; c < channels; ++c) out[dst_off + c] += s;
+    }
+}
+
+template <typename VoiceT, u32 kOutCh, u32 kClipCh>
+void MixRampingGainOnlyRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32 channels, u32 clip_ch,
+                          u32 frames_done, usize to_mix, f32 base_scale, f32 steady_pan) noexcept {
+    const f32 cur_pan = v.use_manual_pan ? v.pan : steady_pan;
+    const f32 angle = (cur_pan + 1.0f) * kQuarterPi;
+    const f32 pan_l = base_scale * std::cos(angle);
+    const f32 pan_r = base_scale * std::sin(angle);
+    f32 gain = v.gain;
+    const f32 target_gain = v.target_gain;
+    const f32 gain_step = v.gain_step;
+    u32 gain_ramp = v.gain_ramp_frames;
+    const usize src_base = v.frame_cursor;
+    for (usize f = 0; f < to_mix; ++f) {
+        const usize src_off = (src_base + f) * clip_ch;
+        const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
+        MixFrameGainPanRt<kOutCh, kClipCh>(out_interleaved, clip_pcm, src_off, dst_off, channels, gain * pan_l,
+                                           gain * pan_r, gain * base_scale);
+        detail::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
+    }
+    v.gain = gain;
+    v.gain_ramp_frames = gain_ramp;
+}
+
+template <typename VoiceT, u32 kOutCh, u32 kClipCh>
+void MixRampingPanRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32 channels, u32 clip_ch, u32 frames_done,
+                     usize to_mix, f32 base_scale) noexcept {
+    f32 gain = v.gain;
+    u32 gain_ramp = v.gain_ramp_frames;
+    f32 pan = v.pan;
+    u32 pan_ramp = v.pan_ramp_frames;
+    PanOscillator osc = PanOscillator::Make(pan, v.pan_step);
+    const usize src_base = v.frame_cursor;
+    for (usize f = 0u; f < to_mix; ++f) {
+        const f32 gb = gain * base_scale;
+        const usize src_off = (src_base + f) * clip_ch;
+        const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
+        MixFrameGainPanRt<kOutCh, kClipCh>(out_interleaved, clip_pcm, src_off, dst_off, channels,
+                                           gb * static_cast<f32>(osc.c), gb * static_cast<f32>(osc.s), gb);
+        detail::AdvanceRampRt(gain, v.target_gain, v.gain_step, gain_ramp);
+        osc.Step(pan, v.target_pan, v.pan_step, pan_ramp);
+    }
+    v.gain = gain;
+    v.gain_ramp_frames = gain_ramp;
+    v.pan = pan;
+    v.pan_ramp_frames = pan_ramp;
 }
 
 template <typename VoiceT>
 void MixRampingChunkRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32 channels, u32 clip_ch, u32 frames_done,
                        usize to_mix, f32 base_scale, f32 steady_pan) noexcept {
-    if (v.pan_ramp_frames == 0u) {
-        const f32 cur_pan = v.use_manual_pan ? v.pan : steady_pan;
-        const f32 angle = (cur_pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
-        const f32 pan_l = base_scale * std::cos(angle);
-        const f32 pan_r = base_scale * std::sin(angle);
-        f32 gain = v.gain;
-        const f32 target_gain = v.target_gain;
-        const f32 gain_step = v.gain_step;
-        u32 gain_ramp = v.gain_ramp_frames;
-        const usize src_base = v.frame_cursor;
-        for (usize f = 0; f < to_mix; ++f) {
-            const usize src_off = (src_base + f) * clip_ch;
-            const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
-            MixSampleFrameRt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gain * pan_l, gain * pan_r,
-                             gain * base_scale);
-            detail::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
+    const bool pan_steady = (v.pan_ramp_frames == 0u) || !v.use_manual_pan;
+    if (pan_steady) {
+        if (channels == 2u && clip_ch == 2u) {
+            MixRampingGainOnlyRt<VoiceT, 2u, 2u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                                 base_scale, steady_pan);
+        } else if (channels == 2u && clip_ch == 1u) {
+            MixRampingGainOnlyRt<VoiceT, 2u, 1u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                                 base_scale, steady_pan);
+        } else {
+            MixRampingGainOnlyRt<VoiceT, 0u, 0u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                                 base_scale, steady_pan);
         }
-        v.gain = gain;
-        v.gain_ramp_frames = gain_ramp;
+        if (v.pan_ramp_frames > 0u) {
+            const u32 advance = static_cast<u32>(std::min<usize>(to_mix, v.pan_ramp_frames));
+            v.pan_ramp_frames -= advance;
+            v.pan = (v.pan_ramp_frames == 0u) ? v.target_pan : (v.pan + v.pan_step * static_cast<f32>(advance));
+        }
         return;
     }
-    for (usize f = 0; f < to_mix; ++f) {
-        const f32 cur_pan = v.use_manual_pan ? v.pan : steady_pan;
-        const f32 angle = (cur_pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
-        const f32 gl = v.gain * base_scale * std::cos(angle);
-        const f32 gr = v.gain * base_scale * std::sin(angle);
-        const usize src_off = (v.frame_cursor + f) * clip_ch;
-        const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
-        MixSampleFrameRt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gl, gr, v.gain * base_scale);
-        detail::AdvanceRampRt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
-        detail::AdvanceRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
+    if (channels == 2u && clip_ch == 2u) {
+        MixRampingPanRt<VoiceT, 2u, 2u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                        base_scale);
+    } else if (channels == 2u && clip_ch == 1u) {
+        MixRampingPanRt<VoiceT, 2u, 1u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                        base_scale);
+    } else {
+        MixRampingPanRt<VoiceT, 0u, 0u>(v, out_interleaved, clip_pcm, channels, clip_ch, frames_done, to_mix,
+                                        base_scale);
     }
 }
-
-constexpr f32 kQuarterPi = 0.25f * std::numbers::pi_v<f32>;
-constexpr f32 kPitchUnityEpsilon = 1e-5f;
 
 f32 SampleLinearRt(const f32* clip_pcm, u32 clip_ch, u32 ch_idx, usize idx0, usize idx1, f32 frac) noexcept {
     const f32 s0 = clip_pcm[idx0 * clip_ch + ch_idx];
@@ -101,51 +176,204 @@ f32 SampleLinearRt(const f32* clip_pcm, u32 clip_ch, u32 ch_idx, usize idx0, usi
     return s0 + (s1 - s0) * frac;
 }
 
+template <u32 kOutCh, u32 kClipCh>
+inline void EmitPitchedFrameRt(f32* out, const f32* clip_pcm, u32 channels, u32 clip_ch, usize idx0, usize idx1,
+                               f32 frac, usize dst_off, f32 gl, f32 gr, f32 mono_gain) noexcept {
+    if constexpr (kOutCh == 2u && kClipCh == 2u) {
+        const usize o0 = idx0 * 2u;
+        const usize o1 = idx1 * 2u;
+        out[dst_off] += (clip_pcm[o0] + (clip_pcm[o1] - clip_pcm[o0]) * frac) * gl;
+        out[dst_off + 1u] += (clip_pcm[o0 + 1u] + (clip_pcm[o1 + 1u] - clip_pcm[o0 + 1u]) * frac) * gr;
+    } else if constexpr (kOutCh == 2u && kClipCh == 1u) {
+        const f32 s0 = clip_pcm[idx0];
+        const f32 s = s0 + (clip_pcm[idx1] - s0) * frac;
+        out[dst_off] += s * gl;
+        out[dst_off + 1u] += s * gr;
+    } else {
+        const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac) * mono_gain;
+        for (u32 c = 0u; c < channels; ++c) out[dst_off + c] += s;
+    }
+}
+
+template <u32 kOutCh, u32 kClipCh>
+inline void EmitPitchedFrameFastRt(f32* dst, const f32* clip_pcm, u32 channels, u32 clip_ch, usize idx0, f32 frac,
+                                   f32 gl, f32 gr, f32 mono_gain) noexcept {
+    if constexpr (kOutCh == 2u && kClipCh == 2u) {
+        const f32* p = clip_pcm + idx0 * 2u;
+        dst[0] += (p[0] + (p[2] - p[0]) * frac) * gl;
+        dst[1] += (p[1] + (p[3] - p[1]) * frac) * gr;
+    } else if constexpr (kOutCh == 2u && kClipCh == 1u) {
+        const f32 s0 = clip_pcm[idx0];
+        const f32 s = s0 + (clip_pcm[idx0 + 1u] - s0) * frac;
+        dst[0] += s * gl;
+        dst[1] += s * gr;
+    } else {
+        const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx0 + 1u, frac) * mono_gain;
+        for (u32 c = 0u; c < channels; ++c) dst[c] += s;
+    }
+}
+
+struct PitchedLoopState {
+    f64 pos = 0.0;
+    f64 step = 1.0;
+    f32 base_scale = 1.0f;
+    f32 pan_l = 1.0f;
+    f32 pan_r = 1.0f;
+    f32 gain = 1.0f;
+    f32 target_gain = 1.0f;
+    f32 gain_step = 0.0f;
+    u32 gain_ramp = 0u;
+    f32 pan = 0.0f;
+    f32 target_pan = 0.0f;
+    f32 pan_step = 0.0f;
+    u32 pan_ramp = 0u;
+    PanOscillator osc{};
+    bool ramp_pan_live = false;
+};
+
+template <u32 kOutCh, u32 kClipCh, bool kRamping>
+inline void EmitPitchedOneRt(PitchedLoopState& st, f32* dst, const f32* clip_pcm, u32 channels, u32 clip_ch, usize idx0,
+                             f32 frac) noexcept {
+    if constexpr (!kRamping) {
+        EmitPitchedFrameFastRt<kOutCh, kClipCh>(dst, clip_pcm, channels, clip_ch, idx0, frac, st.gain * st.pan_l,
+                                                st.gain * st.pan_r, st.gain * st.base_scale);
+        return;
+    }
+    const f32 gl = st.ramp_pan_live ? (st.gain * st.base_scale * static_cast<f32>(st.osc.c)) : (st.gain * st.pan_l);
+    const f32 gr = st.ramp_pan_live ? (st.gain * st.base_scale * static_cast<f32>(st.osc.s)) : (st.gain * st.pan_r);
+    EmitPitchedFrameFastRt<kOutCh, kClipCh>(dst, clip_pcm, channels, clip_ch, idx0, frac, gl, gr,
+                                            st.gain * st.base_scale);
+    detail::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
+    if (st.ramp_pan_live) {
+        st.osc.Step(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+    } else {
+        detail::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+    }
+}
+
+template <u32 kOutCh, u32 kClipCh, bool kRamping>
+void MixPitchedSafeSpanRt(PitchedLoopState& st, f32* dst, const f32* clip_pcm, u32 channels, u32 clip_ch,
+                          u32 safe) noexcept {
+    const f32 fixed_gl = st.gain * st.pan_l;
+    const f32 fixed_gr = st.gain * st.pan_r;
+    const f32 fixed_mono = st.gain * st.base_scale;
+    f64 pos = st.pos;
+    const f64 step = st.step;
+    for (u32 k = 0u; k < safe; ++k, dst += channels) {
+        const auto idx0 = static_cast<usize>(pos);
+        const f32 frac = static_cast<f32>(pos - static_cast<f64>(idx0));
+        if constexpr (!kRamping) {
+            EmitPitchedFrameFastRt<kOutCh, kClipCh>(dst, clip_pcm, channels, clip_ch, idx0, frac, fixed_gl, fixed_gr,
+                                                    fixed_mono);
+        } else {
+            EmitPitchedOneRt<kOutCh, kClipCh, true>(st, dst, clip_pcm, channels, clip_ch, idx0, frac);
+        }
+        pos += step;
+    }
+    st.pos = pos;
+}
+
+template <u32 kOutCh, u32 kClipCh, bool kRamping>
+void MixPitchedBoundaryRt(PitchedLoopState& st, f32* out, const f32* clip_pcm, usize clip_frames, u32 channels,
+                          u32 clip_ch, u32 f, bool looping) noexcept {
+    const auto idx0 = static_cast<usize>(st.pos);
+    const usize idx1 = (idx0 + 1u < clip_frames) ? (idx0 + 1u) : (looping ? 0u : idx0);
+    const f32 frac = static_cast<f32>(st.pos - static_cast<f64>(idx0));
+    const usize dst_off = static_cast<usize>(f) * channels;
+    const f32 gl =
+        (kRamping && st.ramp_pan_live) ? (st.gain * st.base_scale * static_cast<f32>(st.osc.c)) : (st.gain * st.pan_l);
+    const f32 gr =
+        (kRamping && st.ramp_pan_live) ? (st.gain * st.base_scale * static_cast<f32>(st.osc.s)) : (st.gain * st.pan_r);
+    EmitPitchedFrameRt<kOutCh, kClipCh>(out, clip_pcm, channels, clip_ch, idx0, idx1, frac, dst_off, gl, gr,
+                                        st.gain * st.base_scale);
+    if constexpr (kRamping) {
+        detail::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
+        if (st.ramp_pan_live) {
+            st.osc.Step(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+        } else {
+            detail::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+        }
+    }
+    st.pos += st.step;
+}
+
+template <typename VoiceT, u32 kOutCh, u32 kClipCh, bool kRamping>
+void MixPitchedLoopRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, usize clip_frames, u32 frames, u32 channels,
+                      u32 clip_ch, f32 base_scale, f32 steady_pan) noexcept {
+    const f64 clip_len = static_cast<f64>(clip_frames);
+    const f64 safe_limit = clip_len - 1.0;
+    const f32 fixed_pan = v.use_manual_pan ? v.pan : steady_pan;
+    const f32 fixed_angle = (fixed_pan + 1.0f) * kQuarterPi;
+    const bool ramp_pan_live = kRamping && v.use_manual_pan && v.pan_ramp_frames > 0u;
+    PitchedLoopState st{
+        .pos = static_cast<f64>(v.frame_cursor) + v.frame_frac,
+        .step = static_cast<f64>(v.pitch_ratio),
+        .base_scale = base_scale,
+        .pan_l = base_scale * std::cos(fixed_angle),
+        .pan_r = base_scale * std::sin(fixed_angle),
+        .gain = v.gain,
+        .target_gain = v.target_gain,
+        .gain_step = v.gain_step,
+        .gain_ramp = v.gain_ramp_frames,
+        .pan = v.pan,
+        .target_pan = v.target_pan,
+        .pan_step = v.pan_step,
+        .pan_ramp = v.pan_ramp_frames,
+        .osc = ramp_pan_live ? PanOscillator::Make(v.pan, v.pan_step) : PanOscillator{},
+        .ramp_pan_live = ramp_pan_live,
+    };
+    u32 f = 0u;
+    while (f < frames) {
+        if (st.pos >= clip_len) {
+            if (!v.looping) {
+                v.active = false;
+                break;
+            }
+            const f64 over = st.pos - clip_len;
+            st.pos = (over < clip_len) ? over : std::fmod(over, clip_len);
+        }
+        u32 safe = (st.step > 0.0 && st.pos < safe_limit)
+                       ? static_cast<u32>(std::min<f64>(static_cast<f64>(frames - f), (safe_limit - st.pos) / st.step))
+                       : 0u;
+        if (safe > 0u && st.pos + static_cast<f64>(safe - 1u) * st.step >= safe_limit) --safe;
+        if (safe > 0u) {
+            MixPitchedSafeSpanRt<kOutCh, kClipCh, kRamping>(st, out_interleaved + static_cast<usize>(f) * channels,
+                                                            clip_pcm, channels, clip_ch, safe);
+            f += safe;
+            continue;
+        }
+        MixPitchedBoundaryRt<kOutCh, kClipCh, kRamping>(st, out_interleaved, clip_pcm, clip_frames, channels, clip_ch,
+                                                        f, v.looping);
+        ++f;
+    }
+    const auto whole = static_cast<usize>(st.pos);
+    v.frame_cursor = whole;
+    v.frame_frac = st.pos - static_cast<f64>(whole);
+    v.gain = st.gain;
+    v.gain_ramp_frames = st.gain_ramp;
+    v.pan = st.pan;
+    v.pan_ramp_frames = st.pan_ramp;
+}
+
 template <typename VoiceT>
 void MixPitchedVoiceRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, usize clip_frames, u32 frames,
                        u32 channels, u32 clip_ch, f32 base_scale, f32 steady_pan) noexcept {
-    const f64 step = static_cast<f64>(v.pitch_ratio);
-    for (u32 f = 0u; f < frames; ++f) {
-        if (v.frame_cursor >= clip_frames) {
-            if (!v.looping) {
-                v.active = false;
-                return;
-            }
-            v.frame_cursor %= clip_frames;
-        }
-        const usize idx0 = v.frame_cursor;
-        usize idx1 = idx0;
-        if (idx0 + 1u < clip_frames) {
-            idx1 = idx0 + 1u;
-        } else if (v.looping) {
-            idx1 = 0u;
-        }
-        const f32 frac = static_cast<f32>(v.frame_frac);
-        const f32 cur_pan = v.use_manual_pan ? v.pan : steady_pan;
-        const f32 angle = (cur_pan + 1.0f) * kQuarterPi;
-        const f32 gl = v.gain * base_scale * std::cos(angle);
-        const f32 gr = v.gain * base_scale * std::sin(angle);
-        const usize dst_off = static_cast<usize>(f) * channels;
-
-        if (channels == 2u && clip_ch == 2u) {
-            out_interleaved[dst_off] += SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac) * gl;
-            out_interleaved[dst_off + 1u] += SampleLinearRt(clip_pcm, clip_ch, 1u, idx0, idx1, frac) * gr;
-        } else if (channels == 2u && clip_ch == 1u) {
-            const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac);
-            out_interleaved[dst_off] += s * gl;
-            out_interleaved[dst_off + 1u] += s * gr;
-        } else {
-            const f32 s = SampleLinearRt(clip_pcm, clip_ch, 0u, idx0, idx1, frac) * v.gain * base_scale;
-            for (u32 c = 0u; c < channels; ++c) out_interleaved[dst_off + c] += s;
-        }
-
-        detail::AdvanceRampRt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
-        detail::AdvanceRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
-
-        const f64 next_pos = static_cast<f64>(v.frame_cursor) + v.frame_frac + step;
-        const auto whole = static_cast<usize>(next_pos);
-        v.frame_cursor = whole;
-        v.frame_frac = next_pos - static_cast<f64>(whole);
+    const bool ramping = v.gain_ramp_frames > 0u || v.pan_ramp_frames > 0u;
+    if (channels == 2u && clip_ch == 2u) {
+        ramping ? MixPitchedLoopRt<VoiceT, 2u, 2u, true>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                         clip_ch, base_scale, steady_pan)
+                : MixPitchedLoopRt<VoiceT, 2u, 2u, false>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                          clip_ch, base_scale, steady_pan);
+    } else if (channels == 2u && clip_ch == 1u) {
+        ramping ? MixPitchedLoopRt<VoiceT, 2u, 1u, true>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                         clip_ch, base_scale, steady_pan)
+                : MixPitchedLoopRt<VoiceT, 2u, 1u, false>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                          clip_ch, base_scale, steady_pan);
+    } else {
+        ramping ? MixPitchedLoopRt<VoiceT, 0u, 0u, true>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                         clip_ch, base_scale, steady_pan)
+                : MixPitchedLoopRt<VoiceT, 0u, 0u, false>(v, out_interleaved, clip_pcm, clip_frames, frames, channels,
+                                                          clip_ch, base_scale, steady_pan);
     }
 }
 
