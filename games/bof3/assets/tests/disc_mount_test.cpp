@@ -562,3 +562,111 @@ TEST_CASE("disc mounts and queued reads retain the selected image across reopen"
     CHECK(reader->CacheStats().max_entries == 3);
     CHECK(reader->CacheStats().max_bytes == 128);
 }
+
+TEST_CASE("disc bulk sector reads match byte-for-byte across layouts, offsets, and multi-batch spans") {
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.Path();
+
+    // >2 MiB payload forces multiple bulk batches in both IsoMount and SectorFile (stride 2352).
+    constexpr usize kPayloadBytes = 2u * 1024u * 1024u + 3u * kSectorBytes + 137u;
+    std::string payload(kPayloadBytes, '\0');
+    for (usize i = 0; i < kPayloadBytes; ++i) {
+        payload[i] = static_cast<char>((i * 131u + 17u) & 0xFFu);
+    }
+
+    // 1000-sector Mode-2 stream (exceeds the 891-sector chunk in Sectors()).
+    constexpr usize kStreamSectors = 1000u;
+    std::string str_logical(kStreamSectors * kSectorBytes, '\0');
+    for (usize s = 0; s < kStreamSectors; ++s) {
+        str_logical[s * kSectorBytes] = static_cast<char>(s & 0xFFu);
+        str_logical[s * kSectorBytes + 1u] = static_cast<char>((s >> 8u) & 0xFFu);
+        str_logical[s * kSectorBytes + kSectorBytes - 1u] = static_cast<char>((s * 37u) & 0xFFu);
+    }
+
+    const auto iso = MakeLogicalIso({{"BIN/BULK.EMI", payload}, {"BIN/BULK.STR", str_logical}});
+    for (const auto layout : {IsoLayout::Cooked2048, IsoLayout::Mode22336, IsoLayout::Mode22352}) {
+        const fs::path image_path = root / (layout == IsoLayout::Cooked2048  ? "b2048.iso"
+                                            : layout == IsoLayout::Mode22336 ? "b2336.bin"
+                                                                             : "b2352.bin");
+        WriteBytes(image_path, WrapIso(iso, layout));
+
+        auto source = std::make_shared<DiscSource>();
+        REQUIRE(source->Open(image_path.string()));
+
+        // Full read and prefix read (exercises DiscSource::ReadFilePrefix cache miss + hit paths).
+        const auto full = source->ReadFile("bin/bulk.emi");
+        REQUIRE(full.has_value());
+        REQUIRE(full->size() == kPayloadBytes);
+        CHECK(std::memcmp(full->data(), payload.data(), kPayloadBytes) == 0);
+        const auto cached_prefix = source->ReadFilePrefix("bin/bulk.emi", kSectorBytes + 55u);
+        REQUIRE(cached_prefix.has_value());
+        REQUIRE(cached_prefix->size() == kSectorBytes + 55u);
+        CHECK(std::memcmp(cached_prefix->data(), payload.data(), cached_prefix->size()) == 0);
+
+        // Direct ByteSource unaligned multi-sector reads spanning 1, 2, many, and multi-batch sectors.
+        const auto mount = MakeDiscMount(source);
+        REQUIRE(mount.has_value());
+        const auto view = (*mount)->Open("bin/bulk.emi");
+        REQUIRE(view.has_value());
+        const std::array<std::pair<u64, usize>, 5> ranges = {{
+            {0u, 1u},
+            {kSectorBytes - 13u, 29u},
+            {137u, 5u * kSectorBytes + 503u},
+            {2000u, kPayloadBytes - 2000u},
+            {kPayloadBytes - 17u, 100u},
+        }};
+        for (const auto& [off, req] : ranges) {
+            std::vector<byte> buf(req, byte{0xCC});
+            const auto got = (*view)->ReadAt(off, buf);
+            REQUIRE(got.has_value());
+            const usize expected = static_cast<usize>(std::min<u64>(req, kPayloadBytes - off));
+            CHECK(*got == expected);
+            CHECK(std::memcmp(buf.data(), payload.data() + off, expected) == 0);
+        }
+
+        // Unaligned reads directly on Mode-2 2336-byte subheader+payload stream.
+        if (layout != IsoLayout::Cooked2048) {
+            const auto entry = source->FindFile("bin/bulk.str");
+            REQUIRE(entry.has_value());
+            usize visited = 0u;
+            Sectors(*source, *entry, [&](ByteSpan raw) {
+                REQUIRE(raw.size() == 2336u);
+                CHECK(std::to_integer<u8>(raw[8]) == static_cast<u8>(visited & 0xFFu));
+                CHECK(std::to_integer<u8>(raw[9]) == static_cast<u8>((visited >> 8u) & 0xFFu));
+                CHECK(std::to_integer<u8>(raw[8u + kSectorBytes - 1u]) == static_cast<u8>((visited * 37u) & 0xFFu));
+                ++visited;
+            });
+            CHECK(visited == kStreamSectors);
+
+            const auto str_view = source->OpenStream("bin/bulk.str");
+            REQUIRE(str_view.has_value());
+            std::vector<byte> span_buf(2336u * 3u + 500u);
+            const u64 str_off = 2336u * 10u + 777u;
+            const auto got = (*str_view)->ReadAt(str_off, span_buf);
+            REQUIRE(got == span_buf.size());
+            // Verify first byte of sector 11 payload sits at offset (2336 - 777) + 8 inside span_buf.
+            const usize s11_in_buf = (2336u - 777u) + 8u;
+            CHECK(std::to_integer<u8>(span_buf[s11_in_buf]) == 11u);
+            CHECK(std::to_integer<u8>(span_buf[s11_in_buf + 1u]) == 0u);
+            CHECK(std::to_integer<u8>(span_buf[s11_in_buf + kSectorBytes - 1u]) ==
+                  static_cast<u8>((11u * 37u) & 0xFFu));
+
+            // Multi-batch Mode-2 stream read spanning across the 891-sector bulk boundary.
+            std::vector<byte> big_str(2336u * 950u + 123u);
+            const u64 big_off = 2336u * 5u + 1999u;
+            REQUIRE((*str_view)->ReadAt(big_off, big_str) == big_str.size());
+            const usize s910_in_buf = (2336u - 1999u) + (904u * 2336u) + 8u;
+            CHECK(std::to_integer<u8>(big_str[s910_in_buf]) == static_cast<u8>(910u & 0xFFu));
+            CHECK(std::to_integer<u8>(big_str[s910_in_buf + 1u]) == static_cast<u8>((910u >> 8u) & 0xFFu));
+            CHECK(std::to_integer<u8>(big_str[s910_in_buf + kSectorBytes - 1u]) ==
+                  static_cast<u8>((910u * 37u) & 0xFFu));
+
+            // Exercise SectorFile bulk reads directly via OpenFile on a stream entry.
+            const auto sector_view = source->OpenFile("bin/bulk.str");
+            REQUIRE(sector_view.has_value());
+            std::vector<byte> sector_buf(str_logical.size() - 333u);
+            REQUIRE((*sector_view)->ReadAt(333u, sector_buf) == sector_buf.size());
+            CHECK(std::memcmp(sector_buf.data(), str_logical.data() + 333u, sector_buf.size()) == 0);
+        }
+    }
+}

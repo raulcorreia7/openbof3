@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <new>
 
 namespace bof3::assets::codecs::str {
 namespace {
@@ -28,6 +29,7 @@ constexpr usize kFrameVersionOffset = 26u;
 constexpr usize kSubheaderCopyOffset = 4u;
 constexpr usize kByteIndex3 = 3u;
 constexpr usize kMagicBytes = 4u;
+constexpr usize kReadAheadSectors = 256u;
 constexpr u32 kByteShift8 = 8u;
 constexpr u32 kByteShift16 = 16u;
 constexpr u32 kByteShift24 = 24u;
@@ -79,6 +81,8 @@ void StreamDemuxer::Clear() noexcept {
     m_cursor = 0u;
     m_framing = SectorFraming::Mode22336;
     m_assembly = FrameAssembly{};
+    m_read_pos = 0u;
+    m_read_valid = 0u;
     m_frame_buffer.clear();
     m_sectors_read = 0u;
     m_frames_demuxed = 0u;
@@ -86,32 +90,51 @@ void StreamDemuxer::Clear() noexcept {
     m_eof = true;
 }
 
+usize StreamDemuxer::FramingStride() const noexcept {
+    if (m_framing == SectorFraming::Raw2352) return kRawSectorBytes;
+    if (m_framing == SectorFraming::Iso2048) return kIsoSectorBytes;
+    return kSectorBytes;
+}
+
+bool StreamDemuxer::RefillReadBuffer(u64 total, usize stride) noexcept {
+    if (m_cursor + stride > total) return false;
+    const u64 sectors_left = (total - m_cursor) / stride;
+    const auto batch_sectors = static_cast<usize>(std::min<u64>(sectors_left, kReadAheadSectors));
+    const usize batch_bytes = batch_sectors * stride;
+    if (m_read_cap < batch_bytes) {
+        std::unique_ptr<byte[]> next(new (std::nothrow) byte[batch_bytes]);
+        if (!next) return false;
+        m_read_buf = std::move(next);
+        m_read_cap = batch_bytes;
+    }
+    if (!io::ReadExact(*m_source, m_cursor, MutByteSpan{m_read_buf.get(), batch_bytes}).has_value()) {
+        return false;
+    }
+    m_read_pos = 0u;
+    m_read_valid = batch_bytes;
+    return true;
+}
+
 bool StreamDemuxer::ReadNextSector(std::span<byte, kSectorBytes> out_sector) noexcept {
     if (m_source == nullptr) return false;
-    const u64 total = m_source->size();
-
-    if (m_framing == SectorFraming::Raw2352) {
-        if (m_cursor + kRawSectorBytes > total) return false;
-        if (!io::ReadExact(*m_source, m_cursor + kRawHeaderBytes, out_sector).has_value()) return false;
-        m_cursor += kRawSectorBytes;
-        return true;
+    const usize stride = FramingStride();
+    if (m_read_pos + stride > m_read_valid) {
+        if (!RefillReadBuffer(m_source->size(), stride)) return false;
     }
 
-    if (m_framing == SectorFraming::Iso2048) {
-        if (m_cursor + kIsoSectorBytes > total) return false;
+    const byte* src = m_read_buf.get() + m_read_pos;
+    if (m_framing == SectorFraming::Raw2352) {
+        std::memcpy(out_sector.data(), src + kRawHeaderBytes, kSectorBytes);
+    } else if (m_framing == SectorFraming::Iso2048) {
         std::ranges::fill(out_sector, byte{0});
         out_sector[2] = static_cast<byte>(xa::kSubmodeVideoFlag);
         out_sector[kSubheaderCopyOffset + 2u] = static_cast<byte>(xa::kSubmodeVideoFlag);
-        if (!io::ReadExact(*m_source, m_cursor, out_sector.subspan(xa::kSubheaderBytes, kIsoSectorBytes)).has_value()) {
-            return false;
-        }
-        m_cursor += kIsoSectorBytes;
-        return true;
+        std::memcpy(out_sector.data() + xa::kSubheaderBytes, src, kIsoSectorBytes);
+    } else {
+        std::memcpy(out_sector.data(), src, kSectorBytes);
     }
-
-    if (m_cursor + kSectorBytes > total) return false;
-    if (!io::ReadExact(*m_source, m_cursor, out_sector).has_value()) return false;
-    m_cursor += kSectorBytes;
+    m_read_pos += stride;
+    m_cursor += stride;
     return true;
 }
 

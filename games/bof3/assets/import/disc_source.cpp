@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <utility>
 
@@ -33,6 +34,11 @@ constexpr bool kConstrainedMemory = (sizeof(void*) == 4u);
 constexpr usize kDefaultCacheEntries = kConstrainedMemory ? 64u : 128u;
 constexpr usize kDefaultCacheBytes = (kConstrainedMemory ? usize{8} : usize{16}) * 1024u * 1024u;
 
+struct CachedFile {
+    std::unique_ptr<byte[]> bytes;
+    usize size = 0u;
+};
+
 } // namespace
 
 struct DiscSource::State {
@@ -43,8 +49,7 @@ struct DiscSource::State {
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
-    core::BoundedLRUCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{kDefaultCacheEntries,
-                                                                                  kDefaultCacheBytes};
+    core::BoundedLRUCache<Str, CachedFile> file_lru{kDefaultCacheEntries, kDefaultCacheBytes};
 };
 
 DiscSource::DiscSource() : m_state(std::make_shared<State>()) {}
@@ -182,28 +187,35 @@ Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenStream(StrView path) 
 Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_path, usize max_bytes) const {
     if (!IsOpen()) return std::unexpected(Str("disc reader is not open"));
     const Str key = Lowercase(normalized_path);
+    usize cache_limit = 0u;
     if (m_state) {
         std::scoped_lock lock(m_state->mtx);
-        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && *hit != nullptr) {
-            const auto& cached = **hit;
-            const usize take = std::min(cached.size(), max_bytes);
-            return std::vector<byte>(cached.begin(), cached.begin() + static_cast<isize>(take));
+        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && hit->bytes != nullptr) {
+            const usize take = std::min(hit->size, max_bytes);
+            if (take == 0u) return std::vector<byte>{};
+            return std::vector<byte>(hit->bytes.get(), hit->bytes.get() + take);
         }
+        cache_limit = m_state->file_lru.Stats().max_bytes;
     }
 
     auto file = OpenFile(key);
     if (!file) return std::unexpected(file.error());
-    const auto count = static_cast<usize>(std::min<u64>((*file)->size(), max_bytes));
+    const u64 file_size = (*file)->size();
+    const auto count = static_cast<usize>(std::min<u64>(file_size, max_bytes));
+    if (count == 0u) return std::vector<byte>{};
+    if (count == file_size && (cache_limit == 0u || count <= cache_limit)) {
+        auto raw = std::make_unique_for_overwrite<byte[]>(count);
+        if (!ReadExact(**file, 0u, MutByteSpan{raw.get(), count})) {
+            return std::unexpected("short disc file read: " + key);
+        }
+        std::vector<byte> out(raw.get(), raw.get() + count);
+        std::scoped_lock lock(m_state->mtx);
+        (void)m_state->file_lru.Put(key, CachedFile{std::move(raw), count}, count);
+        return out;
+    }
+
     std::vector<byte> data(count);
     if (!ReadExact(**file, 0u, data)) return std::unexpected("short disc file read: " + key);
-    if (count == (*file)->size()) {
-        const auto limit = CacheStats().max_bytes;
-        if (limit == 0u || count <= limit) {
-            auto shared = std::make_shared<const std::vector<byte>>(data);
-            std::scoped_lock lock(m_state->mtx);
-            (void)m_state->file_lru.Put(key, std::move(shared), count);
-        }
-    }
     return data;
 }
 
