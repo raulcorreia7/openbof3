@@ -25,11 +25,22 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
 
 void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
     field.npc_states.clear();
+    field.patrol_npc_indices.clear();
+    field.script_npc_indices.clear();
+    field.placement_to_npc_state.assign(area.placements.size(), NpcRuntimeState::kInvalidPlacementIndex);
     field.npc_states.reserve(area.placements.size());
-    for (const auto& p : area.placements) {
+    ankerl::unordered_dense::map<u32, u32> first_placement_by_id{};
+    first_placement_by_id.reserve(area.placements.size());
+    ankerl::unordered_dense::map<u32, u32> first_npc_by_id{};
+    for (usize i = 0u; i < area.placements.size(); ++i) {
+        if (i >= NpcRuntimeState::kInvalidPlacementIndex) break;
+        const auto& p = area.placements[i];
+        const u32 first_idx = first_placement_by_id.try_emplace(p.id, static_cast<u32>(i)).first->second;
         if (p.waypoints.size() >= 2u || p.paces || p.kind == PlacementKind::Actor || !p.script_program.empty()) {
+            const auto npc_idx = static_cast<u32>(field.npc_states.size());
             NpcRuntimeState st{
                 .placement_id = p.id,
+                .placement_index = first_idx,
                 .prev_position = p.position,
                 .position = p.position,
                 .waypoint_index = p.waypoints.size() >= 2u ? 1u : 0u,
@@ -43,6 +54,19 @@ void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
             st.script_state.direction = p.direction;
             st.script_state.script_active = !p.script_program.empty();
             field.npc_states.push_back(st);
+            const u32 first_npc = first_npc_by_id.try_emplace(p.id, npc_idx).first->second;
+            field.placement_to_npc_state[i] = first_npc;
+            const auto& resolved = area.placements[first_idx];
+            if (resolved.waypoints.size() >= 2u && resolved.speed > 0.0f) field.patrol_npc_indices.push_back(npc_idx);
+            if (!resolved.script_program.empty()) field.script_npc_indices.push_back(npc_idx);
+        }
+    }
+    if (first_npc_by_id.size() < field.npc_states.size() || first_placement_by_id.size() < area.placements.size()) {
+        for (usize i = 0u; i < area.placements.size(); ++i) {
+            if (field.placement_to_npc_state[i] != NpcRuntimeState::kInvalidPlacementIndex) continue;
+            if (const auto it = first_npc_by_id.find(area.placements[i].id); it != first_npc_by_id.end()) {
+                field.placement_to_npc_state[i] = it->second;
+            }
         }
     }
 }

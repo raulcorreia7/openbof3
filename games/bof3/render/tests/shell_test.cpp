@@ -1516,4 +1516,133 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
     CHECK(host.Registry().get<party::BaseAttributes>(ryu).level >= 2);
 }
 
+TEST_CASE("bof3_shell: placement_index, placement_to_npc_state, patrol/script indices, and duplicate-id parity") {
+    GameContent content{};
+    FieldMap area{};
+    area.area_id = "area024";
+    area.width = 24u;
+    area.height = 24u;
+    area.corner_heights.assign(24u * 24u, {0.0f, 0.0f, 0.0f, 0.0f});
+    area.cell_flags.assign(24u * 24u, CellFlags::None);
+    area.grid.assign(24u * 24u, 1u);
+
+    auto make_img = [](u8 r) -> sim::RenderImage {
+        sim::RenderImage img{};
+        img.width = 2u;
+        img.height = 2u;
+        img.rgba.assign(16u, byte{r});
+        return img;
+    };
+
+    Placement chest_dup{};
+    chest_dup.id = 42u;
+    chest_dup.kind = PlacementKind::Chest;
+    chest_dup.position = Vec2{4.0f, 4.0f};
+    chest_dup.image = make_img(0x80u);
+    area.placements.push_back(chest_dup);
+
+    Placement actor_dup{};
+    actor_dup.id = 42u;
+    actor_dup.kind = PlacementKind::Actor;
+    actor_dup.position = Vec2{8.0f, 4.0f};
+    actor_dup.waypoints = {Vec2{8.0f, 4.0f}, Vec2{12.0f, 4.0f}};
+    actor_dup.speed = 6.0f;
+    actor_dup.image = make_img(0x90u);
+    area.placements.push_back(actor_dup);
+
+    Placement patrol{};
+    patrol.id = 77u;
+    patrol.kind = PlacementKind::Actor;
+    patrol.position = Vec2{6.0f, 10.0f};
+    patrol.waypoints = {Vec2{6.0f, 10.0f}, Vec2{14.0f, 10.0f}};
+    patrol.speed = 6.0f;
+    patrol.route_loops = true;
+    patrol.image = make_img(0xA0u);
+    area.placements.push_back(patrol);
+
+    Placement scripted{};
+    scripted.id = 88u;
+    scripted.kind = PlacementKind::Actor;
+    scripted.position = Vec2{10.0f, 10.0f};
+    scripted.script_program = {0x90u, 0x01u, 0xFFu};
+    area.placements.push_back(scripted);
+
+    content.areas.resize(25u);
+    content.areas[kDaunaMineAreaId] = area;
+
+    struct Mock {
+        const GameContent* content = nullptr;
+        openbof::GameInput input{};
+        std::vector<openbof::SpriteDraw> sprites{};
+    } mock{&content};
+    mock.input.width = 640u;
+    mock.input.height = 480u;
+
+    openbof::VFSServiceTable vfs{};
+    vfs.abi_version = openbof::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
+        *schema = GameContent::kSchema;
+        *raw = static_cast<Mock*>(h)->content;
+        return true;
+    };
+    openbof::RenderServiceTable render{};
+    render.abi_version = openbof::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void*, const openbof::MeshDraw*, usize) -> bool { return true; };
+    render.draw_sprites = [](void* h, const openbof::SpriteDraw* s, usize n) -> bool {
+        static_cast<Mock*>(h)->sprites.assign(s, s + n);
+        return true;
+    };
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
+                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS;
+    svc.host = &mock;
+    svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<Mock*>(h)->input;
+        return true;
+    };
+    svc.draw_2d = [](void*, const openbof::DrawList2D*) -> bool { return true; };
+    svc.vfs = &vfs;
+    svc.render = &render;
+
+    ShellHost host{};
+    REQUIRE(host.Load(&svc, false));
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    REQUIRE(field->npc_states.size() == 3u);
+    REQUIRE(field->placement_to_npc_state.size() == 4u);
+    CHECK(field->npc_states[0].placement_index == 0u); // First matching placement id (chest_dup).
+    CHECK(field->placement_to_npc_state[0] == 0u);     // Duplicate-id fixup resolves chest_dup to actor_dup state.
+    CHECK(field->placement_to_npc_state[1] == 0u);
+    CHECK(field->placement_to_npc_state[2] == 1u);
+    CHECK(field->placement_to_npc_state[3] == 2u);
+    CHECK(field->patrol_npc_indices == std::vector<u32>{1u});
+    CHECK(field->script_npc_indices == std::vector<u32>{2u});
+
+    host.Tick(&svc, 1.0 / 30.0);
+    CHECK(field->npc_states[0].position.x == doctest::Approx(8.0f));
+    CHECK(field->npc_states[1].position.x == doctest::Approx(6.2f).epsilon(0.01f));
+    CHECK(field->npc_states[2].script_state.ended);
+
+    // Out-of-sync fallback still resolves the patrol placement cleanly.
+    field->npc_states[1].placement_index = NpcRuntimeState::kInvalidPlacementIndex;
+    field->placement_to_npc_state.clear();
+    host.Tick(&svc, 1.0 / 30.0);
+    host.Tick(&svc, 1.0 / 60.0); // Advances interpolation alpha to ~0.5 (prev=6.2, curr=6.4).
+    host.RenderExtract(&svc, 0.5);
+    CHECK(field->npc_states[1].position.x == doctest::Approx(6.4f).epsilon(0.01f));
+    REQUIRE(mock.sprites.size() == 4u);
+    CHECK(mock.sprites[1].position.x == doctest::Approx(8.0f).epsilon(0.01f));
+    CHECK(mock.sprites[2].position.x == doctest::Approx(8.0f).epsilon(0.01f));
+    CHECK(mock.sprites[3].position.x == doctest::Approx(6.3f).epsilon(0.02f));
+}
+
 } // namespace
