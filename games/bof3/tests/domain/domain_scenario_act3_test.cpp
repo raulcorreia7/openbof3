@@ -1,10 +1,10 @@
-#include <bof3/rules/scenario/desert_lift.hpp>
-#include <bof3/rules/scenario/dragnier_surface.hpp>
-#include <bof3/rules/scenario/mine_dragon.hpp>
-#include <bof3/rules/scenario/momo_tower.hpp>
-#include <bof3/rules/scenario/ogre_road.hpp>
-#include <bof3/rules/scenario/parch_shisu.hpp>
-#include <bof3/rules/scenario/shisu_voyage.hpp>
+#include <bof3/story/adult/desert_lift.hpp>
+#include <bof3/story/adult/dragnier_surface.hpp>
+#include <bof3/story/adult/mine_dragon.hpp>
+#include <bof3/story/adult/momo_tower.hpp>
+#include <bof3/story/adult/ogre_road.hpp>
+#include <bof3/story/adult/parch_shisu.hpp>
+#include <bof3/story/adult/shisu_voyage.hpp>
 
 #include "../fixtures/scenario_host_fixture.hpp"
 

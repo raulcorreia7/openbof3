@@ -1,11 +1,11 @@
-#include <bof3/rules/scenario/bunyan_raid.hpp>
-#include <bof3/rules/scenario/cedar_woods_house.hpp>
-#include <bof3/rules/scenario/manor_courtyard.hpp>
-#include <bof3/rules/scenario/manor_fights.hpp>
-#include <bof3/rules/scenario/manor_infiltration.hpp>
-#include <bof3/rules/scenario/mcneil_approach.hpp>
-#include <bof3/rules/scenario/rooftop_confrontation.hpp>
-#include <bof3/rules/scenario/wyndia_lower.hpp>
+#include <bof3/story/childhood/bunyan_raid.hpp>
+#include <bof3/story/childhood/cedar_woods_house.hpp>
+#include <bof3/story/childhood/manor_courtyard.hpp>
+#include <bof3/story/childhood/manor_fights.hpp>
+#include <bof3/story/childhood/manor_infiltration.hpp>
+#include <bof3/story/childhood/mcneil_approach.hpp>
+#include <bof3/story/childhood/rooftop_confrontation.hpp>
+#include <bof3/story/childhood/wyndia_lower.hpp>
 
 #include "../fixtures/scenario_host_fixture.hpp"
 

@@ -1,9 +1,9 @@
-#include <bof3/rules/battle/attack_command.hpp>
-#include <bof3/rules/battle/command_grid_icon.hpp>
-#include <bof3/rules/battle/effect_slots.hpp>
-#include <bof3/rules/battle/enemy_initializer.hpp>
-#include <bof3/rules/battle/examine_command.hpp>
-#include <bof3/rules/battle/levelup_formats.hpp>
+#include <bof3/systems/battle/attack_command.hpp>
+#include <bof3/systems/battle/command_grid_icon.hpp>
+#include <bof3/systems/battle/effect_slots.hpp>
+#include <bof3/systems/battle/enemy_initializer.hpp>
+#include <bof3/systems/battle/examine_command.hpp>
+#include <bof3/systems/battle/levelup_formats.hpp>
 
 #include <array>
 #include <cstring>

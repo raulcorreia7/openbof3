@@ -1,5 +1,5 @@
-#include <bof3/rules/battle/damage_numbers_policy.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/systems/battle/damage_numbers_policy.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

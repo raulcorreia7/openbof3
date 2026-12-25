@@ -1,0 +1,243 @@
+#include <bof3/systems/field/menu_overlay_helpers.hpp>
+
+#include <algorithm>
+
+namespace bof3::minigames {
+
+using namespace ::core;
+namespace {
+
+constexpr u32 kAccessoryShopCategory = 3u;
+constexpr u32 kRefugeFormationBit = 3u;
+constexpr u32 kShisuBaseToppingScore = 15u;
+constexpr u32 kShisuToppingMultiplier = 5u;
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// 1. GeneSpliceMenuController
+// ---------------------------------------------------------------------------
+
+void GeneSpliceMenuController::Open(const party::DragonCatalog* catalog, Span<const party::GeneId> unlocked_genes) {
+    m_catalog = catalog;
+    m_unlocked.assign(unlocked_genes.begin(), unlocked_genes.end());
+    ClearSelection();
+    m_open = true;
+}
+
+void GeneSpliceMenuController::ClearSelection() noexcept {
+    m_selected.fill(party::GeneId::Empty);
+}
+
+usize GeneSpliceMenuController::SelectedCount() const noexcept {
+    usize n = 0u;
+    for (const auto g : m_selected) {
+        if (g != party::GeneId::Empty) ++n;
+    }
+    return n;
+}
+
+bool GeneSpliceMenuController::ToggleGene(party::GeneId gene) {
+    if (!m_open || gene == party::GeneId::Empty) return false;
+    if (std::ranges::find(m_unlocked, gene) == m_unlocked.end()) return false;
+
+    // If already selected, remove it and compact slots.
+    for (usize i = 0u; i < m_selected.size(); ++i) {
+        if (m_selected[i] == gene) {
+            for (usize j = i; j + 1u < m_selected.size(); ++j) {
+                m_selected[j] = m_selected[j + 1u];
+            }
+            m_selected.back() = party::GeneId::Empty;
+            return true;
+        }
+    }
+
+    // Otherwise append into first empty slot (max 3 genes).
+    for (auto& slot : m_selected) {
+        if (slot == party::GeneId::Empty) {
+            slot = gene;
+            return true;
+        }
+    }
+    return false;
+}
+
+party::DragonSpliceResult GeneSpliceMenuController::Preview(Span<const u8> living_other_char_ids) const {
+    if (m_catalog == nullptr) return {};
+    return m_catalog->ResolveSplice(m_selected, living_other_char_ids);
+}
+
+Opt<party::DragonSpliceResult> GeneSpliceMenuController::Confirm(Span<const u8> living_other_char_ids) {
+    if (!m_open || m_catalog == nullptr || SelectedCount() == 0u) return std::nullopt;
+    const auto result = m_catalog->ResolveSplice(m_selected, living_other_char_ids);
+    m_open = false;
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// 2. MasterMenuController
+// ---------------------------------------------------------------------------
+
+void MasterMenuController::Open(const party::MasterRoster* roster, party::MasterId active_master) {
+    m_roster = roster;
+    m_active_master = active_master;
+    m_open = true;
+}
+
+bool MasterMenuController::EnrollMember(entt::registry& reg, entt::entity member) const {
+    if (!m_open || !reg.valid(member)) return false;
+    party::MasterRoster::Enroll(reg, member, m_active_master);
+    return true;
+}
+
+bool MasterMenuController::QuitMaster(entt::registry& reg, entt::entity member) const {
+    if (!m_open || !reg.valid(member)) return false;
+    party::MasterRoster::Quit(reg, member);
+    return true;
+}
+
+MasterStatusView MasterMenuController::InspectMember(const entt::registry& reg, entt::entity member) const {
+    MasterStatusView view{};
+    view.master_id = m_active_master;
+    if (m_roster != nullptr) {
+        const auto& rec = m_roster->Get(m_active_master);
+        view.name = rec.name;
+        view.stat_deltas = rec.deltas;
+        view.special_reward = rec.special_reward;
+        if (const auto* app = reg.try_get<party::MasterApprenticeship>(member);
+            app != nullptr && app->current_master == m_active_master) {
+            view.levels_under_master = app->levels_under_master;
+            view.special_reward_ready =
+                (rec.special_reward != party::MasterSpecialRewardKind::None && !app->special_reward_claimed &&
+                 app->levels_under_master >= rec.special_reward_levels);
+        }
+    }
+    return view;
+}
+
+namespace {
+
+bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, systems::Inventory* inventory,
+                              u32* out_formation_flags) {
+    switch (kind) {
+    case party::MasterSpecialRewardKind::GrantCupidsLyre:
+        if (inventory != nullptr) {
+            (void)systems::AddStack(
+                *inventory, menu::ShopController::ItemStackId(kAccessoryShopCategory, party::kCupidsLyreAccessoryId),
+                1);
+        }
+        return true;
+    case party::MasterSpecialRewardKind::UnlockAttackFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 1u);
+        return true;
+    case party::MasterSpecialRewardKind::UnlockChainFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 2u);
+        return true;
+    case party::MasterSpecialRewardKind::UnlockRefugeFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kRefugeFormationBit);
+        return true;
+    case party::MasterSpecialRewardKind::None:
+        return false;
+    }
+    return false;
+}
+
+} // namespace
+
+bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity member, systems::Inventory* inventory,
+                                              u32* out_formation_flags) const {
+    if (!m_open || m_roster == nullptr || !reg.valid(member)) return false;
+    auto* app = reg.try_get<party::MasterApprenticeship>(member);
+    if (app == nullptr || app->current_master != m_active_master || app->special_reward_claimed) return false;
+    const auto& rec = m_roster->Get(m_active_master);
+    if (rec.special_reward == party::MasterSpecialRewardKind::None ||
+        app->levels_under_master < rec.special_reward_levels) {
+        return false;
+    }
+    app->special_reward_claimed = true;
+    return GrantMasterSpecialReward(rec.special_reward, inventory, out_formation_flags);
+}
+
+// ---------------------------------------------------------------------------
+// 3. SkillInkMenuController
+// ---------------------------------------------------------------------------
+
+void SkillInkMenuController::Open(bool free_skill_ink) noexcept {
+    m_free_skill_ink = free_skill_ink;
+    m_open = true;
+}
+
+bool SkillInkMenuController::TransferSkill(entt::registry& reg, systems::Inventory& inventory, entt::entity donor,
+                                           entt::entity recipient, u32 skill_id) const {
+    if (!m_open) return false;
+    return menu::CampMenu::TransferSkillNote(reg, inventory, donor, recipient, skill_id, m_free_skill_ink);
+}
+
+bool SkillInkMenuController::SwapPartySlots(systems::PartyRoster& roster, usize slot_a, usize slot_b) const {
+    if (!m_open) return false;
+    if (slot_a >= roster.active_members.size() || slot_b >= roster.active_members.size() || slot_a == slot_b) {
+        return false;
+    }
+    std::swap(roster.active_members[slot_a], roster.active_members[slot_b]);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// 4. SubmenuOverlayController
+// ---------------------------------------------------------------------------
+
+void SubmenuOverlayController::OpenShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
+    m_shop.Open(store_index, content, cfg);
+    m_kind = SubmenuKind::Shop;
+}
+
+void SubmenuOverlayController::OpenInn(const menu::InnOffer& offer) {
+    m_inn.Open(offer);
+    m_kind = SubmenuKind::Inn;
+}
+
+void SubmenuOverlayController::OpenSave(save::MemoryCardPort port) {
+    m_save_browser.SelectPort(port);
+    m_kind = SubmenuKind::Save;
+}
+
+void SubmenuOverlayController::OpenShisu() noexcept {
+    m_shisu = {};
+    m_kind = SubmenuKind::Shisu;
+}
+
+void SubmenuOverlayController::OpenBate(u32 contestant_id) noexcept {
+    m_bate_contestant = contestant_id;
+    m_bate_slot = menu::EquipSlot::Weapon;
+    m_kind = SubmenuKind::Bate;
+}
+
+Expected<u32, save::MemoryCardError> SubmenuOverlayController::SaveToSlot(u32 slot_1_based,
+                                                                          const save::RetailSaveData& data) {
+    m_save_browser.SelectSlot(slot_1_based);
+    return m_save_browser.SaveToSelected(data);
+}
+
+Expected<save::DecodedPs1SaveBlock, save::MemoryCardError>
+SubmenuOverlayController::LoadFromSlot(u32 slot_1_based) const {
+    return save::ReadRetailSaveFromCard(m_save_browser.CardBytes(m_save_browser.ActivePort()), slot_1_based);
+}
+
+bool SubmenuOverlayController::AddShisuTopping(u8 topping_id) {
+    if (m_kind != SubmenuKind::Shisu || m_shisu.completed || m_shisu.count >= m_shisu.toppings.size()) return false;
+    m_shisu.toppings[m_shisu.count++] = topping_id;
+    return true;
+}
+
+u32 SubmenuOverlayController::FinalizeShisuDish() {
+    if (m_kind != SubmenuKind::Shisu) return 0u;
+    u32 score = 0u;
+    for (u8 i = 0u; i < m_shisu.count; ++i) {
+        score += kShisuBaseToppingScore + static_cast<u32>(m_shisu.toppings[i]) * kShisuToppingMultiplier;
+    }
+    m_shisu.score = score;
+    m_shisu.completed = true;
+    return score;
+}
+
+} // namespace bof3::minigames

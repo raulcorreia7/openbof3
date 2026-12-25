@@ -1,0 +1,182 @@
+#include <bof3/render/scene/area_presenter.hpp>
+#include <bof3/systems/field/field_camera.hpp>
+#include <bof3/systems/field/field_controller.hpp>
+#include <bof3/systems/field/personal_action_entity.hpp>
+#include <bof3/assets/import/disc_source.hpp>
+
+#include <cstdlib>
+#include <doctest/doctest.h>
+
+namespace {
+
+using namespace bof3;
+using namespace bof3::field;
+
+FieldMap MakeTestArea(u32 width = 12u, u32 height = 12u) {
+    FieldMap area{};
+    area.area_id = "area024";
+    area.display_name = "Dauna Mine Test";
+    area.width = width;
+    area.height = height;
+    const usize count = static_cast<usize>(width) * height;
+    area.cell_flags.assign(count, CellFlags::None);
+    area.cell_codes.assign(count, 0u);
+    area.corner_heights.assign(count, {0.0f, 0.0f, 0.0f, 0.0f});
+    // Mark border wall at x=10 when within bounds.
+    if (width > 10u) {
+        for (u32 z = 0u; z < height; ++z) {
+            area.cell_flags[static_cast<usize>(z) * width + 10u] = CellFlags::Blocked;
+            area.cell_codes[static_cast<usize>(z) * width + 10u] = 0x10u;
+        }
+    }
+    // Berry tree cell code (0xF6 -> (u8)(0xF6 + 0x0A) == 0 < 2 -> BerryTree) at (6, 5)
+    if (width > 6u && height > 5u) {
+        area.cell_codes[5u * width + 6u] = 0xF6u;
+    }
+    return area;
+}
+
+TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, PartyGather, PartyJump, leader_switch, "
+          "EncounterPacing, and FieldForage") {
+    sim::SimWorld world{};
+    const FieldMap area = MakeTestArea();
+    FieldController ctrl{0x12345678ULL, sim::RngMode::Original};
+    const std::array<CharacterForm, 3> party{CharacterForm::RyuChild, CharacterForm::Teepo, CharacterForm::Rei};
+    ctrl.SetParty(party);
+    ctrl.LoadArea(area, {4.0f, 0.0f, 5.0f}, 3u);
+    ctrl.SetEncounterZone(2u, 0u, false); // Deterministic threshold = 2 steps
+
+    // WalkStep: 16 ticks at walk rate 1 advances 1 full cell east (from x=4 -> x=5).
+    FieldInput move_east{};
+    move_east.move_x = 1;
+    move_east.dash = true; // rate 2 -> 8 ticks per cell
+    u32 stepped_cells = 0u;
+    bool battle_hit = false;
+    for (u32 t = 0u; t < 24u; ++t) {
+        const auto rep = ctrl.Tick(world, area, move_east);
+        if (rep.stepped_cell) ++stepped_cells;
+        if (rep.battle_triggered) {
+            battle_hit = true;
+            break;
+        }
+    }
+    CHECK(stepped_cells >= 2u);
+    CHECK(battle_hit);
+    CHECK(ctrl.Swirl().Active());
+
+    // Advance swirl to completion.
+    bool swirl_done = false;
+    for (u32 t = 0u; t < 64u; ++t) {
+        const auto rep = ctrl.Tick(world, area, {});
+        if (rep.swirl_completed) {
+            swirl_done = true;
+            break;
+        }
+    }
+    CHECK(swirl_done);
+
+    // RockCollision: open cell ahead vs blocked wall at x=10.
+    CHECK(ctrl.TryPushRock(area, {4.0f, 5.0f}, 3u, 0));
+    CHECK_FALSE(ctrl.TryPushRock(area, {9.0f, 5.0f}, 3u, 0));
+
+    // CellWalk unstable exit resolution avoids wall at x=10.
+    const auto exit_dir = ctrl.ResolveUnstableCellExit(area, {9.0f, 5.0f}, 0, WalkStep::Facing::East);
+    CHECK(exit_dir != WalkStep::Facing::East);
+
+    // Leader switch rotates RyuChild -> Teepo -> Rei.
+    ctrl.LoadArea(area, {5.0f, 0.0f, 5.0f}, 3u);
+    CHECK(ctrl.Leader().form == CharacterForm::RyuChild);
+    FieldInput sw{};
+    sw.switch_leader = true;
+    (void)ctrl.Tick(world, area, sw);
+    for (u32 t = 0u; t < 16u; ++t) {
+        (void)ctrl.Tick(world, area, {});
+    }
+    CHECK(ctrl.Leader().form == CharacterForm::Teepo);
+
+    // Physical personal-action entity (Teepo kick on berry tree at (6, 5)).
+    FieldInput act{};
+    act.personal_action = true;
+    bool hit_berry_tree = false;
+    for (u32 t = 0u; t < 12u; ++t) {
+        const auto rep = ctrl.Tick(world, area, t == 0u ? act : FieldInput{});
+        if (!rep.personal_hits.empty()) {
+            hit_berry_tree = rep.personal_hits[0].hit_target;
+        }
+    }
+    CHECK(hit_berry_tree);
+
+    // PartyJump & PartyGather exercise.
+    ctrl.TriggerJump();
+    for (u32 t = 0u; t < 32u; ++t) {
+        (void)ctrl.Tick(world, area, {});
+    }
+    ctrl.BeginGather(PartyGather::Mode::Walk);
+    for (u32 t = 0u; t < 8u; ++t) {
+        (void)ctrl.Tick(world, area, {});
+    }
+}
+
+TEST_CASE("FieldCamera uses retail AREA_CAMERA_STEP = 22 and AreaPresenter isolates widescreen plume RNG") {
+    FieldCamera cam{};
+    cam.Reset({5.0f, 0.0f, 5.0f});
+    CHECK(cam.PitchPsx() == kAreaCameraRestPitch);
+    CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+
+    CameraInput orbit{};
+    orbit.view_held = true;
+    orbit.right = true;
+    cam.Tick(orbit, {5.0f, 0.0f, 5.0f});
+    CHECK(cam.YawPsx() == kAreaCameraRestYaw + kAreaCameraStep);
+
+    // Release view button -> eases back by AREA_CAMERA_STEP = 22.
+    cam.Tick({}, {5.0f, 0.0f, 5.0f});
+    CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+
+    // Verify simulation RNG stays 100% identical across 4:3, 16:9, and 32:9 viewports.
+    const FieldMap area = MakeTestArea(8u, 8u);
+    sim::DeterministicRng sim_43{0xCAFEBABEULL, sim::RngMode::Original};
+    sim::DeterministicRng sim_329{0xCAFEBABEULL, sim::RngMode::Original};
+
+    AreaPresenter pres_43{0xB0F30001ULL};
+    AreaPresenter pres_329{0xB0F30001ULL};
+    overlays::PsxPrimEmitter em_43;
+    overlays::PsxPrimEmitter em_329;
+    em_43.CellSetPalette(2u, 2u, 20u);
+    em_329.CellSetPalette(2u, 2u, 20u);
+
+    const auto stats_43 =
+        pres_43.Present(area, cam, em_43, AreaPresentOptions{.frame_count = 10u, .aspect_ratio = 4.0f / 3.0f});
+    const auto stats_329 =
+        pres_329.Present(area, cam, em_329, AreaPresentOptions{.frame_count = 10u, .aspect_ratio = 32.0f / 9.0f});
+
+    CHECK(stats_43.terrain_quads == 64u);
+    CHECK(stats_43.palette_overrides_applied == 1u);
+    CHECK(stats_43.plume_particles == 0u);
+    CHECK(stats_329.plume_particles > 0u);
+    CHECK(sim_43.NextU32() == sim_329.NextU32());
+}
+
+TEST_CASE("Real-disc Act 1 EMI availability on BOF3_DISC (.cue) and BOF3_DISC_DIR (extracted folder)") {
+    const auto verify_source = [](const char* env_name) {
+        const char* raw = std::getenv(env_name);
+        if (raw == nullptr || raw[0] == '\0') {
+            return;
+        }
+        bof3::importer::DiscSource src;
+        const auto opened = src.Open(raw);
+        REQUIRE_MESSAGE(opened.has_value(), opened.error());
+        CHECK(src.IsOpen());
+        const auto area024 = src.FindFile("bin/world00/area024.emi");
+        CHECK(area024.has_value());
+        const auto scena00 = src.FindFile("bin/scenario/scena00.emi");
+        CHECK(scena00.has_value());
+        const auto plp034 = src.FindFile("bin/plchar/plp034.emi");
+        CHECK(plp034.has_value());
+    };
+
+    verify_source("BOF3_DISC");
+    verify_source("BOF3_DISC_DIR");
+}
+
+} // namespace

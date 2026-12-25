@@ -1,5 +1,5 @@
-#include <bof3/rules/rock_collision.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/systems/field/rock_collision.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <doctest/doctest.h>
 #include <string>

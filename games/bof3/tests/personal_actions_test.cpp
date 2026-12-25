@@ -1,5 +1,5 @@
-#include <bof3/rules/personal_actions.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/systems/party/personal_actions.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <doctest/doctest.h>
 

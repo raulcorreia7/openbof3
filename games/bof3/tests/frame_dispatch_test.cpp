@@ -1,4 +1,4 @@
-#include <bof3/rules/frame_dispatch.hpp>
+#include <bof3/systems/core/frame_dispatch.hpp>
 
 #include <doctest/doctest.h>
 #include <string>

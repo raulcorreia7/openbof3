@@ -1,5 +1,5 @@
-#include <bof3/rules/scenario/flag_bits.hpp>
-#include <bof3/rules/scenario/setup_script.hpp>
+#include <bof3/systems/core/flag_bits.hpp>
+#include <bof3/systems/core/setup_script.hpp>
 
 #include <array>
 #include <cstdint>

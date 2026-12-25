@@ -1,5 +1,5 @@
-#include <bof3/rules/round_end.hpp>
-#include <bof3/rules/types.hpp>
+#include <bof3/systems/battle/round_end.hpp>
+#include <bof3/assets/schema/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
