@@ -2,7 +2,6 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/fs/source_mount.hpp>
-#include <engine/core/hash.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -12,13 +11,19 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <atomic>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <numeric>
 #include <stdexcept>
+#include <thread>
 #include <zlib.h>
 
 namespace bof3::assets::import {
@@ -67,6 +72,13 @@ constexpr StrView kPackType = "base";
 constexpr StrView kPackTitle = "Cooked BOF3 Pack";
 constexpr StrView kPackTomlPath = "pack.toml";
 constexpr StrView kManifestPath = "cook_manifest.json";
+
+struct PendingZipItem {
+    Str path;
+    Str kind;
+    std::vector<byte> raw;
+    Str meta_json = "{}";
+};
 
 struct CookedZipItem {
     Str path;
@@ -141,12 +153,22 @@ std::vector<byte> EncodeWav16Pcm(const core::AudioClip& clip) {
     core::AppendLe<u16>(out, kWavBitsPerSample);
     push_tag("data");
     core::AppendLe<u32>(out, static_cast<u32>(data_bytes));
+    const usize header_bytes = out.size();
+    out.resize(header_bytes + static_cast<usize>(data_bytes));
+    byte* dst = out.data() + header_bytes;
     for (const f32 sample : clip.pcm_interleaved) {
         const f32 clamped = std::isfinite(sample) ? std::clamp(sample, -1.0f, 1.0f) : 0.0f;
         const i16 quantized = static_cast<i16>(std::lround(clamped * kPcm16Scale));
-        core::AppendLe<u16>(out, static_cast<u16>(quantized));
+        core::StoreLe<u16>(dst, static_cast<u16>(quantized));
+        dst += sizeof(i16);
     }
     return out;
+}
+
+u32 Crc32Bytes(ByteSpan raw) noexcept {
+    if (raw.empty()) return 0u;
+    const uLong crc = ::crc32_z(0uL, reinterpret_cast<const Bytef*>(raw.data()), raw.size());
+    return static_cast<u32>(crc);
 }
 
 std::vector<byte> RawDeflate(ByteSpan raw) {
@@ -175,7 +197,7 @@ CookedZipItem MakeZipItem(Str path, Str kind, std::vector<byte> raw, Str meta_js
     item.meta_json = std::move(meta_json);
     item.sha256 = core::Sha256Hex(ByteSpan{raw});
     item.raw_size = static_cast<u32>(raw.size());
-    item.crc32 = core::Crc32(ByteSpan{raw});
+    item.crc32 = Crc32Bytes(ByteSpan{raw});
     item.method = kZipMethodStored;
     if (!raw.empty()) {
         std::vector<byte> deflated = RawDeflate(raw);
@@ -188,6 +210,54 @@ CookedZipItem MakeZipItem(Str path, Str kind, std::vector<byte> raw, Str meta_js
     }
     if (item.method == kZipMethodStored) item.payload = std::move(raw);
     return item;
+}
+
+std::vector<CookedZipItem> CookZipItemsParallel(std::vector<PendingZipItem> pending) {
+    if (pending.empty()) return {};
+    std::vector<CookedZipItem> entries(pending.size());
+    std::vector<usize> order(pending.size());
+    std::iota(order.begin(), order.end(), 0u);
+    // Schedule largest entries first so multi-megabyte shards do not form a tail straggler.
+    std::ranges::sort(order, [&](usize a, usize b) { return pending[a].raw.size() > pending[b].raw.size(); });
+
+    constexpr usize kMaxCookWorkers = 16u;
+    const usize hw = std::clamp(static_cast<usize>(std::thread::hardware_concurrency()), usize{1u}, kMaxCookWorkers);
+    const usize worker_count = std::min(pending.size(), hw);
+    std::atomic<usize> next_pos{0u};
+    std::atomic<bool> failed{false};
+    std::mutex error_mutex;
+    std::exception_ptr first_error;
+
+    auto run_worker = [&]() {
+        while (!failed.load(std::memory_order_relaxed)) {
+            const usize pos = next_pos.fetch_add(1u, std::memory_order_relaxed);
+            if (pos >= order.size()) break;
+            const usize idx = order[pos];
+            try {
+                PendingZipItem& src = pending[idx];
+                entries[idx] =
+                    MakeZipItem(std::move(src.path), std::move(src.kind), std::move(src.raw), std::move(src.meta_json));
+            } catch (...) {
+                std::scoped_lock lock(error_mutex);
+                if (!first_error) first_error = std::current_exception();
+                failed.store(true, std::memory_order_relaxed);
+                return;
+            }
+        }
+    };
+
+    if (worker_count > 1u) {
+        std::vector<std::jthread> workers;
+        workers.reserve(worker_count - 1u);
+        for (usize w = 1u; w < worker_count; ++w) {
+            workers.emplace_back(run_worker);
+        }
+        run_worker();
+    } else {
+        run_worker();
+    }
+    if (first_error) std::rethrow_exception(first_error);
+    return entries;
 }
 
 std::vector<byte> StringBytes(StrView text) {
@@ -356,7 +426,7 @@ void WriteDeterministicZipAtomic(std::vector<CookedZipItem>& all_items, const st
     }
 }
 
-void AppendAudioEntries(const char* source, std::vector<CookedZipItem>& entries) {
+void AppendAudioEntries(const char* source, std::vector<PendingZipItem>& entries) {
     std::vector<core::AudioClip> clips;
     Str audio_err;
     if (!engine_load_audio(source, &clips, &audio_err)) throw std::runtime_error(audio_err);
@@ -368,7 +438,7 @@ void AppendAudioEntries(const char* source, std::vector<CookedZipItem>& entries)
         Str meta = std::format("{{\"audio_format\":\"pcm\",\"bits_per_sample\":{},\"channels\":{},\"data_bytes\":{},"
                                "\"sample_rate\":{}}}",
                                kWavBitsPerSample, clips[i].channels, data_bytes, clips[i].sample_rate);
-        entries.push_back(MakeZipItem(std::move(path), "audio", std::move(wav), std::move(meta)));
+        entries.push_back({std::move(path), "audio", std::move(wav), std::move(meta)});
     }
 }
 
@@ -383,24 +453,24 @@ std::vector<byte> EncodePartyAnimChunk(Span<const BattleAnimation> anims) {
     return empty;
 }
 
-void AppendCookedContentEntries(const GameContent& content, std::vector<CookedZipItem>& entries) {
+void AppendCookedContentEntries(const GameContent& content, std::vector<PendingZipItem>& entries) {
     auto enemy_shards = EncodeBattleAnimationShards(content.enemy_animations, kCookedEnemyAnimShardSize);
     const CookedContentHeader hdr{
         GameContent::kSchema,
         static_cast<u32>(content.areas.size()),
         static_cast<u32>(enemy_shards.size()),
     };
-    entries.push_back(MakeZipItem(Str{kCookedHeaderPath}, "asset", EncodeCookedHeader(hdr)));
-    entries.push_back(MakeZipItem(Str{kCookedCatalogPath}, "asset", EncodeCookedCatalog(content)));
-    entries.push_back(MakeZipItem(Str{kCookedSpritesPath}, "asset", EncodeRenderImageTable(content.sprites, false)));
-    entries.push_back(MakeZipItem(Str{kCookedArtPath}, "asset", EncodeRenderImageTable(content.art, false)));
-    entries.push_back(MakeZipItem(Str{kCookedEnemiesPath}, "asset", EncodeRenderImageTable(content.enemies, true)));
-    entries.push_back(MakeZipItem(Str{kCookedPartyAnimPath}, "asset", EncodePartyAnimChunk(content.party_animations)));
+    entries.push_back({Str{kCookedHeaderPath}, "asset", EncodeCookedHeader(hdr), "{}"});
+    entries.push_back({Str{kCookedCatalogPath}, "asset", EncodeCookedCatalog(content), "{}"});
+    entries.push_back({Str{kCookedSpritesPath}, "asset", EncodeRenderImageTable(content.sprites, false), "{}"});
+    entries.push_back({Str{kCookedArtPath}, "asset", EncodeRenderImageTable(content.art, false), "{}"});
+    entries.push_back({Str{kCookedEnemiesPath}, "asset", EncodeRenderImageTable(content.enemies, true), "{}"});
+    entries.push_back({Str{kCookedPartyAnimPath}, "asset", EncodePartyAnimChunk(content.party_animations), "{}"});
     for (u32 s = 0u; s < static_cast<u32>(enemy_shards.size()); ++s) {
-        entries.push_back(MakeZipItem(CookedEnemyAnimShardPath(s), "asset", std::move(enemy_shards[s])));
+        entries.push_back({CookedEnemyAnimShardPath(s), "asset", std::move(enemy_shards[s]), "{}"});
     }
     for (u32 i = 0u; i < static_cast<u32>(content.areas.size()); ++i) {
-        entries.push_back(MakeZipItem(CookedAreaPath(i), "asset", EncodeFieldMap(content.areas[i])));
+        entries.push_back({CookedAreaPath(i), "asset", EncodeFieldMap(content.areas[i]), "{}"});
     }
 }
 
@@ -451,11 +521,26 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
         const auto overlays = OverlayFiles(mods);
         const CatalogSource disc(files, index, mods.empty() ? nullptr : &overlays);
 
-        const GameContent content = LoadFullContent(raw_disc, disc);
-        std::vector<CookedZipItem> entries;
-        entries.push_back(MakeZipItem(Str{kPackTomlPath}, "manifest", StringBytes(BuildPackToml())));
-        AppendAudioEntries(source, entries);
-        AppendCookedContentEntries(content, entries);
+        std::vector<PendingZipItem> audio_pending;
+        std::exception_ptr audio_error;
+        GameContent content{};
+        {
+            std::jthread audio_thread([&]() {
+                try {
+                    AppendAudioEntries(source, audio_pending);
+                } catch (...) {
+                    audio_error = std::current_exception();
+                }
+            });
+            content = LoadFullContent(raw_disc, disc);
+        }
+        if (audio_error) std::rethrow_exception(audio_error);
+        std::vector<PendingZipItem> pending;
+        pending.push_back({Str{kPackTomlPath}, "manifest", StringBytes(BuildPackToml()), "{}"});
+        pending.insert(pending.end(), std::make_move_iterator(audio_pending.begin()),
+                       std::make_move_iterator(audio_pending.end()));
+        AppendCookedContentEntries(content, pending);
+        std::vector<CookedZipItem> entries = CookZipItemsParallel(std::move(pending));
         std::ranges::sort(entries, {}, &CookedZipItem::path);
         static const sim::PrototypeDb empty{};
         const Str manifest_json = BuildCookManifestJson(entries, content.CatalogPtr() ? *content.CatalogPtr() : empty);

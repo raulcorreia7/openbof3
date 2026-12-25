@@ -32,7 +32,7 @@ constexpr usize kRgbaChannels = 4u;
 constexpr f32 kCornerHeightScale = 16.0f;
 constexpr usize kCornerBackRight = 3u;
 constexpr u8 kEmptyEncounterSlot = 255u;
-constexpr u32 kFieldLoadWorkerThreads = 3u;
+constexpr u32 kFieldLoadWorkerThreads = 0u;
 
 FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
     const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
