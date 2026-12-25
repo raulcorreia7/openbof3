@@ -70,6 +70,14 @@ inline constexpr u32 kUiOverlayMinLayer = 10u;
 struct CompiledSceneShaders {
     std::vector<byte> vertex;
     std::vector<byte> world_vertex;
+    std::vector<byte> world_frag_normal;
+    std::vector<byte> world_frag_cutout;
+    std::vector<byte> world_frag_flash;
+    std::vector<byte> world_frag_flash_cutout;
+    std::vector<byte> world_frag_hd_normal;
+    std::vector<byte> world_frag_hd_cutout;
+    std::vector<byte> world_frag_hd_flash;
+    std::vector<byte> world_frag_hd_flash_cutout;
     std::vector<byte> frag_normal;
     std::vector<byte> frag_cutout;
     std::vector<byte> frag_flash;
