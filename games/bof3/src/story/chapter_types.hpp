@@ -294,6 +294,21 @@ struct DomainBridge {
     i32 lead_tile_x = 0;
     i32 lead_tile_y = 0;
     u16 pad_pressed = 0u;
+    i16 camera_offset_z = 0;
+    i16 camera_angle_x = 0;
+    i16 camera_angle_y = 0;
+    i32 lead_script_id = 0;
+    u8 field_mode = 0u;
+    u8 member2_field_mode = 0u;
+    u8 scene_mode = 0u;
+    u8 last_spawned_type = 0u;
+    u16 member0_script_pc = 0u;
+    u8 member0_anim_delay = 0u;
+    std::array<u8, 4> member_flags{};
+    i8 voice16_target = 0;
+    bool voice23_active = false;
+    bool camera_moving = false;
+    bool slug_spawned = false;
 
     [[nodiscard]] domain::scenario::Host Bind(ChapterState& target_state, ChapterBeat& target_beat) noexcept;
     void Commit() const noexcept;

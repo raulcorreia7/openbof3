@@ -22,14 +22,19 @@ constexpr f32 kTowerMapLaunchY = 33.0f;
 constexpr f32 kRocketLandingX = 14.0f;
 constexpr f32 kRocketLandingY = 16.0f;
 
-u8 ZeroFieldMode(void*) {
-    return 0u;
+u8 BridgeTowerMember2FieldMode(void* user) {
+    return static_cast<DomainBridge*>(user)->member2_field_mode;
 }
-void NoopSpawnSlug(void*, u8) {}
+
+void BridgeSpawnSlugActor(void* user, u8 slot) {
+    auto* bridge = static_cast<DomainBridge*>(user);
+    bridge->spawned_slot = slot;
+    bridge->slug_spawned = true;
+}
 
 u32 RunActiveTowerDomainScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
-    const domain::scenario::momo_tower::FactoryOps factory_ops{ZeroFieldMode, NoopSpawnSlug};
+    const domain::scenario::momo_tower::FactoryOps factory_ops{BridgeTowerMember2FieldMode, BridgeSpawnSlugActor};
     switch (state.scene) {
     case kScenePlantCamp:
         domain::scenario::momo_tower::StepPlantCamp(host);

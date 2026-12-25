@@ -18,10 +18,23 @@ constexpr f32 kRhapalaEntryY = 82.0f;
 constexpr f32 kContestFirstFightX = 72.0f;
 constexpr f32 kContestFirstFightY = 7.0f;
 
-void NoopVoid(void*) {}
-i8 ZeroVoiceTarget(void*) {
-    return 0;
+constexpr i8 kEmitaiVoiceInitLevel = 32;
+
+void BridgeInitVoice16(void* user) {
+    static_cast<DomainBridge*>(user)->voice16_target = kEmitaiVoiceInitLevel;
 }
+
+void BridgeSweepVoice16(void* user) {
+    auto* bridge = static_cast<DomainBridge*>(user);
+    if (bridge->voice16_target > 0) {
+        --bridge->voice16_target;
+    }
+}
+
+i8 BridgeVoice16Target(void* user) {
+    return static_cast<DomainBridge*>(user)->voice16_target;
+}
+
 i32 LeadPosX(void* user) {
     return domain::scenario::TileCoord(static_cast<DomainBridge*>(user)->lead_tile_x);
 }
@@ -31,7 +44,8 @@ i32 LeadPosY(void* user) {
 
 u32 RunActiveContestScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
-    const domain::scenario::emitai_match::EmitaiOps emitai_ops{NoopVoid, NoopVoid, ZeroVoiceTarget};
+    const domain::scenario::emitai_match::EmitaiOps emitai_ops{BridgeInitVoice16, BridgeSweepVoice16,
+                                                               BridgeVoice16Target};
     const domain::scenario::garr_match::GarrOps garr_ops{LeadPosX, LeadPosY};
     switch (state.scene) {
     case kScenePromptArenaEntry:

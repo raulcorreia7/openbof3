@@ -37,47 +37,120 @@ constexpr f32 kBunyanAfterY = 26.0f;
 constexpr f32 kCourtyardEntryX = 49.0f;
 constexpr f32 kCourtyardEntryY = 75.0f;
 
-void NoopCameraOffset(void*, i16, i16, bool) {}
-void NoopSeedActor(void*, i32) {}
-i16 ZeroCameraAngleY(void*) {
-    return 0;
+constexpr u32 kEventFlagRaidChest = 4u;
+constexpr u32 kSeVoice23Init = 23u;
+
+DomainBridge* AsManorBridge(void* user) noexcept {
+    return static_cast<DomainBridge*>(user);
 }
-u8 ZeroFieldMode(void*) {
-    return 0u;
+
+void BridgeStepCameraOffsetZ(void* user, i16 delta, i16 reset_value, bool reset) {
+    auto* bridge = AsManorBridge(user);
+    bridge->camera_offset_z = reset ? reset_value : static_cast<i16>(bridge->camera_offset_z + delta);
 }
-i32 ZeroCameraTurn(void*, i32, i32) {
-    return 0;
+
+void BridgeSeedLeadActor(void* user, i32 script_id) {
+    auto* bridge = AsManorBridge(user);
+    bridge->lead_script_id = script_id;
+    bridge->member0_script_pc = 0u;
 }
+
+i16 BridgeCameraAngleY(void* user) {
+    return AsManorBridge(user)->camera_angle_y;
+}
+
+u8 BridgeFieldMode(void* user) {
+    return AsManorBridge(user)->field_mode;
+}
+
+i32 BridgeCameraTurnX(void* user, i32 target, i32 step) {
+    auto* bridge = AsManorBridge(user);
+    const i32 current = bridge->camera_angle_x;
+    if (current == target || step == 0) {
+        return 0;
+    }
+    const i32 next = current + step;
+    if ((step > 0 && next >= target) || (step < 0 && next <= target)) {
+        bridge->camera_angle_x = static_cast<i16>(target);
+        return 0;
+    }
+    bridge->camera_angle_x = static_cast<i16>(next);
+    return target - next;
+}
+
 i32 LeadTileX(void* user) {
-    return static_cast<DomainBridge*>(user)->lead_tile_x;
+    return AsManorBridge(user)->lead_tile_x;
 }
+
 i32 LeadTileY(void* user) {
-    return static_cast<DomainBridge*>(user)->lead_tile_y;
+    return AsManorBridge(user)->lead_tile_y;
 }
-void NoopVoid(void*) {}
-void NoopSetMode(void*, u8) {}
-void NoopMemberFlag(void*, usize, u8) {}
-void NoopSpawnTyped(void*, u8) {}
+
+void BridgeInitVoice23(void* user) {
+    auto* bridge = AsManorBridge(user);
+    bridge->voice23_active = true;
+    bridge->beat->Emit({.kind = ChapterActionKind::PlaySe, .id = kSeVoice23Init, .label = "voice23"});
+}
+
+void BridgeSetSceneMode(void* user, u8 mode) {
+    AsManorBridge(user)->scene_mode = mode;
+}
+
+void BridgeClearReiJoined(void* user) {
+    auto* bridge = AsManorBridge(user);
+    bridge->state->LeaveMember(PartyMember::Rei, bridge->beat);
+}
+
+void BridgeSetMemberFlag(void* user, usize member, u8 mask) {
+    auto* bridge = AsManorBridge(user);
+    if (member < bridge->member_flags.size()) {
+        bridge->member_flags[member] = static_cast<u8>(bridge->member_flags[member] | mask);
+    }
+}
+
+void BridgeClearMemberFlag(void* user, usize member, u8 mask) {
+    auto* bridge = AsManorBridge(user);
+    if (member < bridge->member_flags.size()) {
+        bridge->member_flags[member] = static_cast<u8>(bridge->member_flags[member] & static_cast<u8>(~mask));
+    }
+}
+
+void BridgeSpawnTyped(void* user, u8 type) {
+    auto* bridge = AsManorBridge(user);
+    bridge->last_spawned_type = type;
+    ++bridge->spawned_slot;
+}
+
+u8 BridgeChestFlag4(void* user) {
+    return AsManorBridge(user)->state->TestEventFlag(kEventFlagRaidChest) ? 1u : 0u;
+}
+
 u16 BridgePadPressed(void* user) {
-    return static_cast<DomainBridge*>(user)->pad_pressed;
+    return AsManorBridge(user)->pad_pressed;
 }
-u16 ZeroScriptPc(void*) {
-    return 0u;
+
+u16 BridgeMember0ScriptPc(void* user) {
+    return AsManorBridge(user)->member0_script_pc;
 }
-u8 ZeroByte(void*) {
-    return 0u;
+
+u8 BridgeMember0AnimDelay(void* user) {
+    return AsManorBridge(user)->member0_anim_delay;
+}
+
+u8 BridgeCameraMoving(void* user) {
+    return AsManorBridge(user)->camera_moving ? 1u : 0u;
 }
 
 u32 SceneStepForActiveScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
-    const domain::scenario::mcneil_approach::McneilOps mcneil_ops{NoopCameraOffset, NoopSeedActor};
-    const domain::scenario::manor_fights::GalleryOps gallery_ops{ZeroCameraAngleY};
-    const domain::scenario::manor_infiltration::RoofOps roof_ops{ZeroFieldMode, ZeroCameraTurn};
-    const domain::scenario::rooftop_confrontation::RooftopOps rooftop_ops{LeadTileX, LeadTileY, NoopVoid, NoopSetMode,
-                                                                          ZeroCameraTurn};
+    const domain::scenario::mcneil_approach::McneilOps mcneil_ops{BridgeStepCameraOffsetZ, BridgeSeedLeadActor};
+    const domain::scenario::manor_fights::GalleryOps gallery_ops{BridgeCameraAngleY};
+    const domain::scenario::manor_infiltration::RoofOps roof_ops{BridgeFieldMode, BridgeCameraTurnX};
+    const domain::scenario::rooftop_confrontation::RooftopOps rooftop_ops{LeadTileX, LeadTileY, BridgeInitVoice23,
+                                                                          BridgeSetSceneMode, BridgeCameraTurnX};
     const domain::scenario::bunyan_raid::RaidOps raid_ops{
-        ZeroByte,         NoopVoid,      NoopSpawnTyped, NoopMemberFlag, NoopMemberFlag,
-        BridgePadPressed, NoopSeedActor, ZeroScriptPc,   ZeroByte,       ZeroByte};
+        BridgeChestFlag4, BridgeClearReiJoined, BridgeSpawnTyped,      BridgeSetMemberFlag,    BridgeClearMemberFlag,
+        BridgePadPressed, BridgeSeedLeadActor,  BridgeMember0ScriptPc, BridgeMember0AnimDelay, BridgeCameraMoving};
 
     switch (state.scene) {
     case kSceneManorApproach:

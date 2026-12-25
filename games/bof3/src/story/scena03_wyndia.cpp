@@ -27,13 +27,13 @@ constexpr f32 kCastleEntryY = 39.0f;
 constexpr f32 kMomoTowerOutsideX = 30.0f;
 constexpr f32 kMomoTowerOutsideY = 36.0f;
 
-u8 ZeroCameraMoving(void*) {
-    return 0u;
+u8 BridgeWyndiaCameraMoving(void* user) {
+    return static_cast<DomainBridge*>(user)->camera_moving ? 1u : 0u;
 }
 
 u32 RunActiveWyndiaScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
-    const domain::scenario::wyndia_castle::CastleOps castle_ops{ZeroCameraMoving};
+    const domain::scenario::wyndia_castle::CastleOps castle_ops{BridgeWyndiaCameraMoving};
     switch (state.scene) {
     case kSceneWyndiaLower:
         domain::scenario::wyndia_lower::StepWyndiaLower(host);
