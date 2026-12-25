@@ -291,4 +291,37 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     CHECK_FALSE(GameHost::IsLibraryMapped(rev2_shadow));
 }
 
+TEST_CASE("module_hot_reload: direct_load_skips_shadow_copy_until_reload") {
+    SimWorld world;
+    GameHost host{world};
+
+    REQUIRE(host.LoadDynamic(TEST_MODULE_V1_PATH, nullptr, false));
+    REQUIRE(host.IsLoaded());
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK(host.ShadowPath().empty());
+    CHECK(host.ShadowDir().empty());
+    CHECK(GameHost::IsLibraryMapped(TEST_MODULE_V1_PATH));
+
+    host.Tick(1.0 / 60.0);
+
+    // Failed reload rolls back to the untouched source path without deleting it.
+    CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_BAD_ABI_PATH));
+    REQUIRE(host.IsLoaded());
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK(host.ShadowPath().empty());
+    CHECK(std::filesystem::exists(TEST_MODULE_V1_PATH));
+
+    // Successful reload switches to a shadow copy.
+    REQUIRE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
+    CHECK(host.ActiveGameId() == "contract.module.rev2");
+    REQUIRE_FALSE(host.ShadowPath().empty());
+    CHECK(GameHost::IsLibraryMapped(host.ShadowPath()));
+    CHECK_FALSE(GameHost::IsLibraryMapped(TEST_MODULE_V1_PATH));
+
+    const Str rev2_shadow = host.ShadowPath();
+    host.Unload();
+    CHECK_FALSE(host.IsLoaded());
+    CHECK_FALSE(GameHost::IsLibraryMapped(rev2_shadow));
+}
+
 } // namespace

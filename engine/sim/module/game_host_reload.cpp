@@ -88,7 +88,8 @@ bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
     // Keep the working shadow file until the candidate activates so a same-path overwrite can roll back.
     m_dynlib.Close();
 
-    if (IsLibraryMapped(old_shadow)) {
+    const Str& unmap_target = old_shadow.empty() ? prev_source : old_shadow;
+    if (IsLibraryMapped(unmap_target)) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "old shadow game module remained mapped after dlclose");
         return false;
     }
@@ -104,10 +105,11 @@ bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
 
     // Roll back to the preserved shadow: the on-disk source may now hold the failed candidate.
     ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module reload failed; rolling back to previous module");
-    if (!old_shadow.empty()) {
+    const Str& rollback_path = old_shadow.empty() ? prev_source : old_shadow;
+    if (!rollback_path.empty()) {
         ResolvedModule rollback_mod{};
         const cstr rollback_sym = prev_symbol.empty() ? nullptr : prev_symbol.c_str();
-        if (OpenShadowLibrary(old_shadow, prev_source, rollback_sym, rollback_mod)) {
+        if (OpenShadowLibrary(rollback_path, prev_source, rollback_sym, rollback_mod, !old_shadow.empty())) {
             (void)ActivateLoadedModule(std::move(rollback_mod), Activation::Rollback, &handover);
         }
     }

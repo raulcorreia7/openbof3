@@ -34,8 +34,9 @@ public:
     GameHost& operator=(const GameHost&) = delete;
 
     // Dynamic module loading: resolves cross-platform game.dll/.so/.dylib naming,
-    // shadow-copies into a private 0700 temp directory, and loads with RTLD_NOW | RTLD_LOCAL.
-    [[nodiscard]] bool LoadDynamic(StrView path_or_stem, cstr entry_symbol = nullptr);
+    // optionally shadow-copies into a private 0700 temp directory (required for same-path hot-reload rollback),
+    // and loads with RTLD_NOW | RTLD_LOCAL.
+    [[nodiscard]] bool LoadDynamic(StrView path_or_stem, cstr entry_symbol = nullptr, bool shadow_copy = true);
 
     // Executes the Pre-Unload Quiesce Protocol, versioned state handover capture,
     // dlclose() + dl_iterate_phdr unmap check, shadow-copy load, ABI validation, on_load(is_reload=true),
@@ -181,7 +182,7 @@ private:
     [[nodiscard]] bool OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation,
                                         ResolvedModule& out);
     [[nodiscard]] static bool OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
-                                                ResolvedModule& out);
+                                                ResolvedModule& out, bool is_shadow = true);
     enum class Activation : u8 { Load, Reload, Rollback };
     [[nodiscard]] bool ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover);
 

@@ -4,6 +4,8 @@
 
 #include "internal.hpp"
 
+#include <ankerl/unordered_dense.h>
+
 namespace rhi {
 
 using namespace detail;
@@ -36,7 +38,8 @@ bool PushUniformData(SDL_GPUDevice* gpu, CommandListRecord* cl, u32 slot, u32 ma
         if (cl->cmd_buf == nullptr) return false;
     }
     push_fn(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    FnvMixU64(cl->stats.frame_hash, hash_tag ^ (u64{slot} << kHighWordShiftBits) ^ core::Fnv1a64(data));
+    const u64 data_hash = ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size());
+    FnvMixU64(cl->stats.frame_hash, hash_tag ^ (u64{slot} << kHighWordShiftBits) ^ data_hash);
     return true;
 }
 

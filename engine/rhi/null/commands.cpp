@@ -2,6 +2,7 @@
 
 #include "internal.hpp"
 
+#include <ankerl/unordered_dense.h>
 #include <bit>
 
 namespace rhi {
@@ -17,7 +18,8 @@ constexpr u64 kScissorTag = 0x5C15u;
 bool PushUniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
                  ByteSpan data) noexcept {
     if (cl == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) return false;
-    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << detail::kHighWordShiftBits) ^ core::Fnv1a64(data));
+    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << detail::kHighWordShiftBits) ^
+                                        ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size()));
     return true;
 }
 

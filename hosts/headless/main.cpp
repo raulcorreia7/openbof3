@@ -220,7 +220,7 @@ int RunHeadlessHost(const HostOptions& opts) {
             bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
         }
         BindHeadlessVfs(bridge, vfs);
-        if (!game_host.LoadDynamic(opts.game_lib)) {
+        if (!game_host.LoadDynamic(opts.game_lib, nullptr, false)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return kExitGameLoadFailed;
         }
