@@ -1,12 +1,14 @@
 vec4 sample_filter(vec2 norm_uv) {
     vec2 tex_size = vec2(textureSize(image, 0));
+    vec2 max_texel = tex_size - vec2(1.0);
+    vec2 inv_size = vec2(1.0) / tex_size;
     vec2 coord = clamp(norm_uv, vec2(0.0), vec2(1.0)) * tex_size - vec2(0.5);
-    vec4 color = sample_bilinear_at(coord);
+    vec4 color = sample_bilinear_at_sized(coord, max_texel, inv_size);
     vec4 bleed = 0.25 * (
-        sample_bilinear_at(coord + vec2(1.5, 0.0)) +
-        sample_bilinear_at(coord - vec2(1.5, 0.0)) +
-        sample_bilinear_at(coord + vec2(0.0, 1.5)) +
-        sample_bilinear_at(coord - vec2(0.0, 1.5)));
+        sample_bilinear_at_sized(coord + vec2(1.5, 0.0), max_texel, inv_size) +
+        sample_bilinear_at_sized(coord - vec2(1.5, 0.0), max_texel, inv_size) +
+        sample_bilinear_at_sized(coord + vec2(0.0, 1.5), max_texel, inv_size) +
+        sample_bilinear_at_sized(coord - vec2(0.0, 1.5), max_texel, inv_size));
     float luma = dot(bleed.rgb, vec3(0.2126, 0.7152, 0.0722));
     vec3 light_bleed = bleed.rgb * smoothstep(0.35, 0.85, luma) * 0.12;
     const float phase = 2.09439510239;
