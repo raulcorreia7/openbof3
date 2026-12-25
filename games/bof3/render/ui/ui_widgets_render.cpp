@@ -351,11 +351,16 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         RenderCampEquipTab(ctx, bindings, active_member, menu.SelectedEquipSlot(), menu.IsEquipPickerOpen(),
                            menu.EquipPickerRow());
         break;
-    case menu::CampMenuTab::Magic:
+    case menu::CampMenuTab::Magic: {
+        constexpr usize kRowPurify = 3u;
+        constexpr usize kRowRevive = 4u;
         RenderCampRow(ctx, 0u, "Cure (3 AP)", menu.SelectedRow() == 0u);
         RenderCampRow(ctx, 1u, "Warp (8 AP)", menu.SelectedRow() == 1u);
         RenderCampRow(ctx, 2u, "Escape (4 AP)", menu.SelectedRow() == 2u);
+        RenderCampRow(ctx, kRowPurify, "Purify (4 AP)", menu.SelectedRow() == kRowPurify);
+        RenderCampRow(ctx, kRowRevive, "Revive (10 AP)", menu.SelectedRow() == kRowRevive);
         break;
+    }
     case menu::CampMenuTab::Status:
         RenderCampStatusTab(ctx, bindings, active_member);
         break;
@@ -439,10 +444,10 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
     constexpr f32 kTargetCursorOffsetX = 24.0f;
     constexpr f32 kTargetCursorOffsetY = 6.0f;
     constexpr f32 kTargetCursorPx = 12.0f;
-    constexpr f32 kPillW = 76.0f;
+    constexpr f32 kPillW = 64.0f;
     constexpr f32 kPillH = 16.0f;
     constexpr f32 kPillGapY = 16.0f;
-    constexpr f32 kPillPadX = 8.0f;
+    constexpr f32 kPillPadX = 10.0f;
     constexpr f32 kPillPadY = 3.0f;
     constexpr f32 kFontPx = 9.0f;
 

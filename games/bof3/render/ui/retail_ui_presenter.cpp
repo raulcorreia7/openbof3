@@ -322,8 +322,9 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
     const f32 fy0 = logical_rect.y - kFrameOverhangTopY;
     const f32 fx1 = logical_rect.x + logical_rect.w + kFrameOverhangX;
     const f32 fy1 = logical_rect.y + logical_rect.h + kFrameOverhangBottomY;
-    const f32 cw = std::min(kCornerPx, (fx1 - fx0) * 0.5f);
-    const f32 ch = std::min(kCornerPx, (fy1 - fy0) * 0.5f);
+    const f32 corner = std::min({kCornerPx, (fx1 - fx0) * 0.5f, (fy1 - fy0) * 0.5f});
+    const f32 cw = corner;
+    const f32 ch = corner;
     const u32 border = layer + 1u;
 
     const f32 e_uv0 = kUvInsetPx / kEdgePx;

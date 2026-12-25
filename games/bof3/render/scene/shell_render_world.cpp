@@ -12,6 +12,8 @@ namespace bof3::scene {
 namespace {
 
 constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
+constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
+constexpr u64 kFnvPrime = 1099511628211ULL;
 constexpr u32 kStampWidthShift = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kTilePixels = 16u;

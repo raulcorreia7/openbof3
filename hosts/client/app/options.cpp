@@ -168,6 +168,9 @@ Str RequireNonEmpty(const char* value, StrView flag) {
 InternalResolution ParseInternalRes(const char* value) {
     const StrView text = value ? StrView{value} : StrView{};
     if (text == "native" || text == "auto") return InternalResolution{};
+    if (text.size() == 1u && text[0] >= '1' && text[0] <= '8') {
+        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
+    }
     if (text.size() == 2u && text[1] == 'x' && text[0] >= '1' && text[0] <= '8') {
         return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
     }
