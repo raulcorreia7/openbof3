@@ -1,6 +1,7 @@
 #include "scene_host.hpp"
 
 #include <bof3/core/precision.hpp>
+#include <bof3/world.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,8 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
 ShellHost::ShellHost() {
     EnsureDefaultParty();
 }
+
+ShellHost::~ShellHost() = default;
 
 void ShellHost::EnsureDefaultParty() {
     if (m_roster.ActiveCount() > 0u) return;
@@ -83,24 +86,32 @@ void ShellHost::EnsureDefaultParty() {
 }
 
 bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) {
-    (void)services;
     EnsureDefaultParty();
     if (is_reload) {
         ++m_reload_count;
     } else {
         EnterTitle(nullptr);
     }
+    if (services != nullptr) {
+        if (m_client_runtime == nullptr) {
+            m_client_runtime = std::make_unique<bof3::Game>();
+        }
+        return m_client_runtime->Load(services, is_reload);
+    }
     return true;
 }
 
 void ShellHost::Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept {
-    (void)services;
-    (void)is_reload;
+    if (m_client_runtime != nullptr) {
+        m_client_runtime->Quiesce(services, is_reload);
+    }
 }
 
 void ShellHost::Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept {
-    (void)services;
-    (void)is_reload;
+    if (m_client_runtime != nullptr) {
+        m_client_runtime->Unload(services, is_reload);
+        m_client_runtime.reset();
+    }
 }
 
 SceneKind ShellHost::ActiveSceneKind() const noexcept {
@@ -266,6 +277,11 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 }
 
 void ShellHost::Tick(const openbof::HostServiceTable* services, f64 dt) {
+    if (m_client_runtime != nullptr && services != nullptr) {
+        m_client_runtime->Tick(services, dt);
+        m_tick_count = m_client_runtime->Context().session.tick_count;
+        return;
+    }
     u32 held = 0u;
     u32 pressed = 0u;
     f32 move_x = 0.0f;
@@ -288,9 +304,10 @@ void ShellHost::Tick(const openbof::HostServiceTable* services, f64 dt) {
     }
 }
 
-void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 alpha) noexcept {
-    (void)services;
-    (void)alpha;
+void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 alpha) const {
+    if (m_client_runtime != nullptr && services != nullptr) {
+        m_client_runtime->RenderExtract(services, alpha);
+    }
 }
 
 save::WorldSnapshot ShellHost::CaptureSnapshot() const {
@@ -475,12 +492,18 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
 }
 
 usize ShellHost::Serialize(std::vector<byte>& out_bytes) const {
+    if (m_client_runtime != nullptr) {
+        return m_client_runtime->Serialize(out_bytes);
+    }
     const save::WorldSnapshot snap = CaptureSnapshot();
     out_bytes = save::SerializeWorldSnapshot(snap);
     return out_bytes.size();
 }
 
 bool ShellHost::Deserialize(ByteSpan bytes) {
+    if (m_client_runtime != nullptr) {
+        return m_client_runtime->Deserialize(bytes);
+    }
     const auto parsed = save::DeserializeWorldSnapshot(bytes);
     if (!parsed.has_value()) return false;
     return RestoreSnapshot(*parsed);

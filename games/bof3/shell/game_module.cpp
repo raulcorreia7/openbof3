@@ -31,14 +31,14 @@ bool ModuleLoad(const openbof::HostServiceTable* services, bool is_reload) {
 
 void ModuleQuiesce(const openbof::HostServiceTable* services, bool is_reload) {
     if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->host != nullptr) {
-        bof3::shell::ShellHost::Quiesce(services, is_reload);
+        slot->host->Quiesce(services, is_reload);
     }
 }
 
 void ModuleUnload(const openbof::HostServiceTable* services, bool is_reload) {
     ShellInstanceSlot* slot = Slot(services);
     if (slot == nullptr || slot->host == nullptr) return;
-    bof3::shell::ShellHost::Unload(services, is_reload);
+    slot->host->Unload(services, is_reload);
     delete slot->host;
     slot->host = nullptr;
 }
@@ -51,7 +51,7 @@ void ModuleTick(const openbof::HostServiceTable* services, f64 dt) {
 
 void ModuleRenderExtract(const openbof::HostServiceTable* services, f64 alpha) {
     if (ShellInstanceSlot* slot = Slot(services); slot != nullptr && slot->host != nullptr) {
-        bof3::shell::ShellHost::RenderExtract(services, alpha);
+        slot->host->RenderExtract(services, alpha);
     }
 }
 
