@@ -11,6 +11,9 @@
 #elif defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
   #define BOF3_MEDIA_NEON 1
   #include <arm_neon.h>
+#elif defined(__wasm_simd128__)
+  #define BOF3_MEDIA_WASM_SIMD 1
+  #include <wasm_simd128.h>
 #endif
 
 namespace bof3::audio {
@@ -145,7 +148,25 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
     acc = vmlal_s16(acc, vget_low_s16(s1), vget_low_s16(t1));
     acc = vmlal_s16(acc, vget_high_s16(s1), vget_high_s16(t1));
     acc = vmlal_s16(acc, s2, t2);
+  #if defined(__aarch64__) || defined(_M_ARM64)
     return vaddvq_s32(acc);
+  #else
+    const int32x2_t sum = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
+    return vget_lane_s32(vpadd_s32(sum, sum), 0);
+  #endif
+#elif defined(BOF3_MEDIA_WASM_SIMD)
+    constexpr usize kVecHalf = 8u;
+    constexpr usize kVecTail = 16u;
+    const v128_t s0 = wasm_v128_load(samples);
+    const v128_t s1 = wasm_v128_load(samples + kVecHalf);
+    const v128_t s2 = wasm_v128_load64_zero(samples + kVecTail);
+    const v128_t t0 = wasm_v128_load(kReverbFirTaps20.data());
+    const v128_t t1 = wasm_v128_load(kReverbFirTaps20.data() + kVecHalf);
+    const v128_t t2 = wasm_v128_load64_zero(kReverbFirTaps20.data() + kVecTail);
+    v128_t acc = wasm_i32x4_add(wasm_i32x4_dot_i16x8(s0, t0), wasm_i32x4_dot_i16x8(s1, t1));
+    acc = wasm_i32x4_add(acc, wasm_i32x4_dot_i16x8(s2, t2));
+    return wasm_i32x4_extract_lane(acc, 0) + wasm_i32x4_extract_lane(acc, 1) + wasm_i32x4_extract_lane(acc, 2) +
+           wasm_i32x4_extract_lane(acc, 3);
 #else
     return ReverbFirDot20Scalar(samples);
 #endif
