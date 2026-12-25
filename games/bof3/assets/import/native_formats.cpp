@@ -2,7 +2,6 @@
 #include <bof3/assets/import/native_formats.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
-#include <engine/core/hash.hpp>
 #include <engine/core/io/json.hpp>
 #include <engine/core/io/toml.hpp>
 
@@ -10,6 +9,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <zlib.h>
 
 namespace bof3::assets::import {
 namespace {
@@ -31,29 +31,16 @@ constexpr u32 kWavFmtChunkBytes = 16u;
 constexpr usize kPngHeaderChunkLen = 13u;
 constexpr u8 kPngBitDepth8 = 8u;
 constexpr u8 kPngColorRgba = 6u;
-constexpr u32 kAdlerMod = 65521u;
-constexpr usize kMaxDeflateStoredBlock = 65535u;
 constexpr usize kPngRgbaStride = 4u;
 
 constexpr std::array<u8, 8> kPngSignature = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
 
-[[nodiscard]] bool MatchTag(ByteSpan span, usize offset, const char tag[4]) noexcept {
-    if (offset + 4u > span.size()) return false;
-    return std::memcmp(span.data() + offset, tag, 4u) == 0;
+[[nodiscard]] bool TagEquals(ByteSpan tag_bytes, const char tag[4]) noexcept {
+    return tag_bytes.size() == 4u && std::memcmp(tag_bytes.data(), tag, 4u) == 0;
 }
 
 void AppendTag(std::vector<byte>& out, const char tag[4]) {
     for (usize i = 0u; i < 4u; ++i) out.push_back(byte{static_cast<u8>(tag[i])});
-}
-
-[[nodiscard]] u32 Adler32(ByteSpan data) noexcept {
-    u32 a = 1u;
-    u32 b = 0u;
-    for (const byte v : data) {
-        a = (a + static_cast<u32>(v)) % kAdlerMod;
-        b = (b + a) % kAdlerMod;
-    }
-    return (b << 16u) | a;
 }
 
 void AppendPngChunk(std::vector<byte>& out, const char type[4], ByteSpan payload) {
@@ -61,33 +48,20 @@ void AppendPngChunk(std::vector<byte>& out, const char type[4], ByteSpan payload
     const usize crc_start = out.size();
     AppendTag(out, type);
     out.insert(out.end(), payload.begin(), payload.end());
-    const ByteSpan crc_region{out.data() + crc_start, out.size() - crc_start};
-    AppendBe32(out, core::Crc32(crc_region));
+    const auto crc = static_cast<u32>(::crc32(0uL, reinterpret_cast<const Bytef*>(out.data() + crc_start),
+                                              static_cast<uInt>(out.size() - crc_start)));
+    AppendBe32(out, crc);
 }
 
-[[nodiscard]] std::vector<byte> WrapZlibStored(ByteSpan raw) {
-    std::vector<byte> z;
-    z.reserve(raw.size() + 64u);
-    z.push_back(byte{0x78u}); // CMF: deflate, 32 KiB window
-    z.push_back(byte{0x01u}); // FLG: no dict, check bits
-
-    usize pos = 0u;
-    do {
-        const usize chunk = std::min(kMaxDeflateStoredBlock, raw.size() - pos);
-        const bool is_final = (pos + chunk) >= raw.size();
-        z.push_back(byte{static_cast<u8>(is_final ? 0x01u : 0x00u)});
-        const auto len16 = static_cast<u16>(chunk);
-        AppendLe<u16>(z, len16);
-        AppendLe<u16>(z, static_cast<u16>(~len16));
-        if (chunk > 0u) {
-            z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(pos),
-                     raw.begin() + static_cast<std::ptrdiff_t>(pos + chunk));
-        }
-        pos += chunk;
-    } while (pos < raw.size());
-
-    AppendBe32(z, Adler32(raw));
-    return z;
+[[nodiscard]] Expected<std::vector<byte>, NativeFormatError> CompressZlib(ByteSpan raw) {
+    uLongf dst_len = ::compressBound(static_cast<uLong>(raw.size()));
+    std::vector<byte> compressed(static_cast<usize>(dst_len));
+    const int rc =
+        ::compress2(reinterpret_cast<Bytef*>(compressed.data()), &dst_len, reinterpret_cast<const Bytef*>(raw.data()),
+                    static_cast<uLong>(raw.size()), Z_DEFAULT_COMPRESSION);
+    if (rc != Z_OK) return std::unexpected(NativeFormatError::InvalidInput);
+    compressed.resize(static_cast<usize>(dst_len));
+    return compressed;
 }
 
 void FlattenTomlTable(const core::toml::Table& table, StrView prefix, std::vector<ContentEntry>& out) {
@@ -152,16 +126,18 @@ Expected<std::vector<byte>, NativeFormatError> ExportWAV(const WavPcm16& wav) {
 namespace {
 
 [[nodiscard]] Expected<void, NativeFormatError> ParseWavFmtChunk(ByteSpan payload, WavPcm16& out) noexcept {
-    if (payload.size() < kWavFmtChunkBytes) return std::unexpected(NativeFormatError::InvalidHeader);
-    const u16 fmt_tag = LoadLe<u16>(payload.data());
-    const u16 channels = LoadLe<u16>(payload.data() + 2u);
-    const u32 rate = LoadLe<u32>(payload.data() + 4u);
-    const u16 bits = LoadLe<u16>(payload.data() + 14u);
-    if (fmt_tag != kWavAudioFormatPcm || bits != kWavBitsPerSample || channels == 0u || rate == 0u) {
+    core::ByteReader r{payload};
+    const auto fmt_tag = r.Le<u16>();
+    const auto channels = r.Le<u16>();
+    const auto rate = r.Le<u32>();
+    const auto skip = r.Take(6u);
+    const auto bits = r.Le<u16>();
+    if (!fmt_tag || !channels || !rate || !skip || !bits) return std::unexpected(NativeFormatError::InvalidHeader);
+    if (*fmt_tag != kWavAudioFormatPcm || *bits != kWavBitsPerSample || *channels == 0u || *rate == 0u) {
         return std::unexpected(NativeFormatError::UnsupportedFormat);
     }
-    out.channels = channels;
-    out.sample_rate = rate;
+    out.channels = *channels;
+    out.sample_rate = *rate;
     return {};
 }
 
@@ -169,8 +145,29 @@ namespace {
     if ((payload.size() & 1u) != 0u) return std::unexpected(NativeFormatError::Truncated);
     const usize count = payload.size() / sizeof(i16);
     out.samples.resize(count);
+    core::ByteReader r{payload};
     for (usize i = 0u; i < count; ++i) {
-        out.samples[i] = static_cast<i16>(LoadLe<u16>(payload.data() + i * sizeof(i16)));
+        out.samples[i] = static_cast<i16>(*r.Le<u16>());
+    }
+    return {};
+}
+
+[[nodiscard]] bool ReadWavRiffHeader(core::ByteReader& reader) noexcept {
+    const auto riff = reader.Take(4u);
+    const auto riff_size = reader.Le<u32>();
+    const auto wave = reader.Take(4u);
+    return riff && riff_size && wave && TagEquals(*riff, "RIFF") && TagEquals(*wave, "WAVE");
+}
+
+[[nodiscard]] Expected<void, NativeFormatError> DispatchWavChunk(ByteSpan chunk_id, ByteSpan payload, WavPcm16& out,
+                                                                 bool& has_fmt, bool& has_data) {
+    if (TagEquals(chunk_id, "fmt ")) {
+        has_fmt = true;
+        return ParseWavFmtChunk(payload, out);
+    }
+    if (TagEquals(chunk_id, "data")) {
+        has_data = true;
+        return ParseWavDataChunk(payload, out);
     }
     return {};
 }
@@ -179,34 +176,21 @@ namespace {
 
 Expected<WavPcm16, NativeFormatError> ImportWAV(ByteSpan wav_bytes) {
     if (wav_bytes.size() < kWavHeaderBytes) return std::unexpected(NativeFormatError::Truncated);
-    if (!MatchTag(wav_bytes, 0u, "RIFF") || !MatchTag(wav_bytes, 8u, "WAVE")) {
-        return std::unexpected(NativeFormatError::InvalidHeader);
-    }
+    core::ByteReader reader{wav_bytes};
+    if (!ReadWavRiffHeader(reader)) return std::unexpected(NativeFormatError::InvalidHeader);
 
     WavPcm16 out{};
     bool has_fmt = false;
     bool has_data = false;
-    usize pos = 12u;
-    while (static_cast<u64>(pos) + 8u <= static_cast<u64>(wav_bytes.size())) {
-        const u32 chunk_size = LoadLe<u32>(wav_bytes.data() + pos + 4u);
-        const u64 payload_off = static_cast<u64>(pos) + 8u;
-        if (payload_off + static_cast<u64>(chunk_size) > static_cast<u64>(wav_bytes.size())) {
-            return std::unexpected(NativeFormatError::Truncated);
+    while (reader.Remaining() >= 8u) {
+        const auto chunk_id = reader.Take(4u);
+        const auto chunk_size = reader.Le<u32>();
+        const auto payload = (chunk_id && chunk_size) ? reader.Take(*chunk_size) : std::nullopt;
+        if (!payload) return std::unexpected(NativeFormatError::Truncated);
+        if (const auto res = DispatchWavChunk(*chunk_id, *payload, out, has_fmt, has_data); !res) {
+            return std::unexpected(res.error());
         }
-        const ByteSpan payload = wav_bytes.subspan(static_cast<usize>(payload_off), chunk_size);
-
-        if (MatchTag(wav_bytes, pos, "fmt ")) {
-            const auto res = ParseWavFmtChunk(payload, out);
-            if (!res) return std::unexpected(res.error());
-            has_fmt = true;
-        } else if (MatchTag(wav_bytes, pos, "data")) {
-            const auto res = ParseWavDataChunk(payload, out);
-            if (!res) return std::unexpected(res.error());
-            has_data = true;
-        }
-        const u64 next_pos = payload_off + static_cast<u64>(chunk_size) + static_cast<u64>(chunk_size & 1u);
-        if (next_pos > static_cast<u64>(wav_bytes.size())) break;
-        pos = static_cast<usize>(next_pos);
+        if ((*chunk_size & 1u) != 0u && reader.Remaining() > 0u) (void)reader.Take(1u);
     }
     if (!has_fmt || !has_data) return std::unexpected(NativeFormatError::InvalidHeader);
     return out;
@@ -238,13 +222,14 @@ Expected<std::vector<byte>, NativeFormatError> ExportPNG(const PngImageRgba8& im
                          image.rgba8.begin() + static_cast<std::ptrdiff_t>(src_off + row_bytes));
     }
 
-    const std::vector<byte> idat = WrapZlibStored(ByteSpan{scanlines});
+    const auto idat = CompressZlib(ByteSpan{scanlines});
+    if (!idat) return std::unexpected(idat.error());
 
     std::vector<byte> out;
-    out.reserve(kPngSignature.size() + idat.size() + 64u);
+    out.reserve(kPngSignature.size() + idat->size() + 64u);
     for (const u8 b : kPngSignature) out.push_back(byte{b});
     AppendPngChunk(out, "IHDR", ByteSpan{ihdr});
-    AppendPngChunk(out, "IDAT", ByteSpan{idat});
+    AppendPngChunk(out, "IDAT", ByteSpan{*idat});
     AppendPngChunk(out, "IEND", ByteSpan{});
     return out;
 }
