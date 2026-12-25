@@ -103,22 +103,36 @@ SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
            lower.find("swrast") != Str::npos || lower.find("swiftshader") != Str::npos;
 }
 
+[[nodiscard]] bool PreferPlatformDefaultGpuDriver() noexcept {
+    const char* hint = SDL_GetHint(SDL_HINT_GPU_DRIVER);
+#if defined(__APPLE__)
+    return hint == nullptr || StrView{hint} != "vulkan";
+#else
+    return hint != nullptr && *hint != '\0' && StrView{hint} != "vulkan";
+#endif
+}
+
 } // namespace
 
 Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
     VulkanDeviceProfile negotiated{.api_major = 0u};
-    for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
-        m_impl->gpu = TryCreateGpuDevice(profile);
-        if (m_impl->gpu != nullptr) {
-            negotiated = profile;
-            break;
+    if (!PreferPlatformDefaultGpuDriver()) {
+        for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
+            m_impl->gpu = TryCreateGpuDevice(profile);
+            if (m_impl->gpu != nullptr) {
+                negotiated = profile;
+                break;
+            }
         }
     }
     // Fall back to SDL3 default backend selection (Metal / D3D12 / SDL_GPU_DRIVER) when Vulkan is unavailable.
     if (m_impl->gpu == nullptr) {
         m_impl->gpu = SDL_CreateGPUDevice(
             SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
+        if (m_impl->gpu != nullptr) {
+            negotiated.anisotropy = true;
+        }
     }
     m_impl->vulkan_api_major = negotiated.api_major;
     m_impl->vulkan_api_minor = negotiated.api_minor;

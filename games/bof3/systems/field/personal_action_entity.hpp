@@ -55,11 +55,22 @@ struct PersonalActionHitResult {
     Vec2 hit_cell{0.0f};
 };
 
+struct PersonalActionProbeContext {
+    bool has_locked_chest = false;
+    bool has_pushable_rock = false;
+    bool has_destructible_target = false;
+    i32 target_cell_code = 0;
+};
+
 // Manages physical personal-action entities (Ryu slash, Rei lockpick, Teepo kick, Nina/Momo/Peco/Garr actions)
 // wired through FieldForage, RockCollision, and PersonalActionRules.
 class PersonalActionManager {
 public:
     PersonalActionEntity* Spawn(sim::SimWorld& world, CharacterForm form, Vec3 leader_pos, u8 facing);
+
+    std::vector<PersonalActionHitResult> Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
+                                              const RockCollision& rock_rules, const FieldForage& forage_rules,
+                                              const PersonalActionProbeContext& ctx);
 
     std::vector<PersonalActionHitResult> Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
                                               const RockCollision& rock_rules, const FieldForage& forage_rules,

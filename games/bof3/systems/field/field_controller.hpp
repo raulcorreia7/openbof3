@@ -93,6 +93,8 @@ public:
     static constexpr u32 kDefaultEncounterCap = 15u;
     static constexpr i32 kTileHeightScale = 128;
     static constexpr f64 kModernActorRadius = 0.25;
+    static constexpr usize kFollowerTrailCapacity = 32u;
+    static constexpr usize kFollowerTrailSpacing = 5u;
 
     explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original,
                              bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail()) noexcept;
@@ -146,6 +148,8 @@ private:
     void StepLeaderSwitch();
     void StepJump(const FieldMap& area);
     void StepGather();
+    void ResetFollowerTrail() noexcept;
+    void RecordLeaderTrailSample() noexcept;
 
     bof3::core::PrecisionPolicy m_precision{bof3::core::QuantizationMode::RetailParity};
     sim::DeterministicRng m_sim_rng;
@@ -163,6 +167,10 @@ private:
     PersonalActionManager m_personal_actions{};
 
     std::array<PartyMemberRuntime, kMaxFieldPartySlots> m_party{};
+    std::array<DVec3, kFollowerTrailCapacity> m_leader_trail{};
+    std::array<u8, kFollowerTrailCapacity> m_leader_facing_trail{};
+    usize m_trail_head = 0u;
+    usize m_trail_count = 0u;
     usize m_party_count = 1u;
     u32 m_walk_ticks_remaining = 0u;
     Vec2 m_walk_step_delta{0.0f};

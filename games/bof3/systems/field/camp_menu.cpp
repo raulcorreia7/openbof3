@@ -1,17 +1,25 @@
 #include "camp_menu.hpp"
 
+#include <bof3/systems/core/rpg_formulas.hpp>
+#include <bof3/systems/party/equipment.hpp>
+
 #include <algorithm>
 #include <format>
 #include <utility>
 
 namespace bof3::menu {
-using namespace core::literals;
+using namespace ::core::literals;
+using ::core::StrID;
 namespace {
 
 constexpr u32 kCureDefaultApCost = 3u;
 constexpr i64 kCureDefaultHeal = 50;
 constexpr u32 kWarpDefaultApCost = 8u;
 constexpr u32 kEscapeDefaultApCost = 4u;
+constexpr u8 kHolyNeutralRank = 5u;
+constexpr i64 kMaxRetailInt = 65535;
+constexpr u32 kMaxRetailSpellPower = 255u;
+constexpr i64 kReviveHpDivisor = 2;
 constexpr u8 kMaxWindowSkins = 4u;
 constexpr u8 kMaxMessageSpeeds = 3u;
 constexpr usize kConfigRowSkin = 0u;
@@ -27,12 +35,12 @@ constexpr u32 kCategoryWeapon = 1u;
 constexpr u32 kCategoryArmor = 2u;
 constexpr u32 kCategoryAccessory = 3u;
 
-constexpr core::StrID kSkillInkKey = "item.skill_ink"_id;
+constexpr StrID kSkillInkKey = "item.skill_ink"_id;
 
-[[nodiscard]] const Item* FindItemByProto(const GameContent* content, core::StrID proto_id) noexcept {
+[[nodiscard]] const Item* FindItemByProto(const GameContent* content, StrID proto_id) noexcept {
     if (content == nullptr) return nullptr;
     for (const Item& it : content->items) {
-        if (core::StrID(it.name) == proto_id) return &it;
+        if (StrID(it.name) == proto_id) return &it;
     }
     return nullptr;
 }
@@ -78,6 +86,8 @@ void CampMenu::Open(CampMenuTab initial_tab) noexcept {
     m_open = true;
     m_tab = initial_tab;
     m_row = 0u;
+    m_equip_picker_open = false;
+    m_equip_picker_row = 0u;
     m_status.clear();
     m_last_magic = {};
 }
@@ -86,10 +96,12 @@ void CampMenu::SelectTab(CampMenuTab tab) noexcept {
     if (static_cast<u8>(tab) < static_cast<u8>(CampMenuTab::Count)) {
         m_tab = tab;
         m_row = 0u;
+        m_equip_picker_open = false;
+        m_equip_picker_row = 0u;
     }
 }
 
-core::StrID CampMenu::EquipSlotId(EquipSlot slot) noexcept {
+StrID CampMenu::EquipSlotId(EquipSlot slot) noexcept {
     switch (slot) {
     case EquipSlot::Weapon:
         return "equip.weapon"_id;
@@ -165,29 +177,37 @@ StrView CampMenu::FormationName(battle::FormationId formation) noexcept {
     return "Normal";
 }
 
-const Item* CampMenu::FindItemByStackId(const GameContent* content, core::StrID stack_id) {
+const Item* CampMenu::FindItemByStackId(const GameContent* content, StrID stack_id) {
     if (content == nullptr) return nullptr;
     for (const Item& it : content->items) {
-        if (core::StrID(it.name) == stack_id) return &it;
+        if (StrID(it.name) == stack_id) return &it;
         const Str key = std::format("item.{}.{}", it.category, it.id);
-        if (core::StrID(key) == stack_id) return &it;
+        if (StrID(key) == stack_id) return &it;
     }
     return nullptr;
 }
 
-const Item* CampMenu::FindFirstEquipCandidate(const entt::registry& reg, entt::entity member,
-                                              const party::Inventory& inventory, const GameContent* content,
-                                              EquipSlot slot) {
-    if (content == nullptr || member == entt::null || !reg.valid(member)) return nullptr;
+std::vector<std::pair<const Item*, StrID>>
+CampMenu::CollectEquipCandidates(const entt::registry& reg, entt::entity member, const party::Inventory& inventory,
+                                 const GameContent* content, EquipSlot slot) {
+    std::vector<std::pair<const Item*, StrID>> out{};
+    if (content == nullptr || member == entt::null || !reg.valid(member)) return out;
     const u32 char_bit = MemberCharBit(reg, member);
     for (const auto& stack : inventory.stacks) {
         if (stack.quantity <= 0) continue;
         const Item* item = FindItemByStackId(content, stack.item_id);
         if (item == nullptr || !ItemMatchesEquipSlot(*item, slot)) continue;
         if (!IsItemEligible(*item, char_bit)) continue;
-        return item;
+        out.emplace_back(item, stack.item_id);
     }
-    return nullptr;
+    return out;
+}
+
+const Item* CampMenu::FindFirstEquipCandidate(const entt::registry& reg, entt::entity member,
+                                              const party::Inventory& inventory, const GameContent* content,
+                                              EquipSlot slot) {
+    const auto candidates = CollectEquipCandidates(reg, member, inventory, content, slot);
+    return candidates.empty() ? nullptr : candidates.front().first;
 }
 
 bool CampMenu::IsItemEligible(const Item& item, u32 char_bit) noexcept {
@@ -221,17 +241,41 @@ EquipStatDelta CampMenu::PreviewEquipDelta(const entt::registry& reg, entt::enti
     return delta;
 }
 
+namespace {
+
+void ReturnUniqueToInventoryStack(const entt::registry& reg, entt::entity old_item, party::Inventory& inventory,
+                                  const GameContent* content) {
+    if (old_item == entt::null || !reg.valid(old_item)) return;
+    const auto* u = reg.try_get<party::UniqueItem>(old_item);
+    if (u == nullptr) return;
+    if (const Item* matched = FindItemByProto(content, u->prototype_id); matched != nullptr) {
+        const StrID stack_key(std::format("item.{}.{}", matched->category, matched->id));
+        (void)party::AddStack(inventory, stack_key, 1);
+    } else if (u->prototype_id.hash != 0u) {
+        (void)party::AddStack(inventory, u->prototype_id, 1);
+    }
+}
+
+void SyncEquipmentLoadoutSlot(entt::registry& reg, entt::entity member, EquipSlot slot, u32 item_id) {
+    auto& loadout = reg.get_or_emplace<party::EquipmentLoadout>(member);
+    loadout.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), item_id);
+}
+
+} // namespace
+
 bool CampMenu::EquipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, const Item& item,
-                         EquipSlot slot, u32 char_bit) {
+                         EquipSlot slot, u32 char_bit, const GameContent* content) {
     if (member == entt::null || !reg.valid(member)) return false;
     if (!IsItemEligible(item, char_bit)) return false;
 
-    const core::StrID slot_id = EquipSlotId(slot);
-    (void)party::UnequipSlot(reg, member, inventory, slot_id);
+    const StrID slot_id = EquipSlotId(slot);
+    if (const auto removed = party::UnequipSlot(reg, member, inventory, slot_id); removed.has_value()) {
+        ReturnUniqueToInventoryStack(reg, *removed, inventory, content);
+    }
 
     const entt::entity item_ent = party::CreateUniqueItem(reg, inventory,
                                                           party::UniqueItem{
-                                                              .prototype_id = core::StrID(item.name),
+                                                              .prototype_id = StrID(item.name),
                                                               .display_name = item.name,
                                                               .item_level = 1,
                                                           });
@@ -251,12 +295,19 @@ bool CampMenu::EquipItem(entt::registry& reg, entt::entity member, party::Invent
     add_mod(party::StatKind::Agility, item.agl);
     add_mod(party::StatKind::Intelligence, item.intl);
 
-    return party::EquipUniqueItem(reg, member, inventory, slot_id, item_ent);
+    const bool ok = party::EquipUniqueItem(reg, member, inventory, slot_id, item_ent);
+    if (ok) SyncEquipmentLoadoutSlot(reg, member, slot, item.id);
+    return ok;
 }
 
-bool CampMenu::UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot) {
+bool CampMenu::UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot,
+                           const GameContent* content) {
     if (member == entt::null || !reg.valid(member)) return false;
-    return party::UnequipSlot(reg, member, inventory, EquipSlotId(slot)).has_value();
+    const auto removed = party::UnequipSlot(reg, member, inventory, EquipSlotId(slot));
+    if (!removed.has_value()) return false;
+    ReturnUniqueToInventoryStack(reg, *removed, inventory, content);
+    SyncEquipmentLoadoutSlot(reg, member, slot, party::kEmptyEquipItemId);
+    return true;
 }
 
 namespace {
@@ -296,6 +347,21 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
     if (kind == FieldMagicKind::Cure) {
         req.amount_healed = ApplyFieldCure(*bindings.registry, req.target, heal_power);
         m_status = std::format("Restored {} HP.", req.amount_healed);
+    } else if (kind == FieldMagicKind::Purify) {
+        if (auto* st = bindings.registry->try_get<StatusAilments>(req.target)) {
+            st->mask = 0u;
+        }
+        m_status = "Cured status ailments.";
+    } else if (kind == FieldMagicKind::Revive) {
+        if (auto* tv = bindings.registry->try_get<party::Vitals>(req.target); tv != nullptr && tv->hp <= 0) {
+            const auto* stats = bindings.registry->try_get<party::ResolvedAttributes>(req.target);
+            const i64 max_hp = stats != nullptr ? stats->max_hp : std::max<i64>(2, heal_power);
+            tv->hp = std::max<i64>(1, max_hp / kReviveHpDivisor);
+            req.amount_healed = tv->hp;
+            m_status = std::format("Revived with {} HP.", tv->hp);
+        } else {
+            m_status = "Target is already conscious.";
+        }
     } else if (kind == FieldMagicKind::Warp) {
         m_status = "Warping to destination.";
     } else if (kind == FieldMagicKind::Escape) {
@@ -338,7 +404,7 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     const entt::entity member = ActiveMember(bindings);
     if (member == entt::null || bindings.registry == nullptr || !bindings.registry->valid(member)) return;
 
-    const core::StrID item_id = bindings.inventory->stacks[m_row].item_id;
+    const StrID item_id = bindings.inventory->stacks[m_row].item_id;
     const Item* item = FindItemByStackId(bindings.content, item_id);
     if (item != nullptr && item->category != kCategoryConsumable) {
         m_status = "Cannot use here.";
@@ -359,31 +425,59 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
 }
 
 void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
+    if (bindings.registry == nullptr || bindings.inventory == nullptr) return;
+    const entt::entity member = ActiveMember(bindings);
+    if (member == entt::null || !bindings.registry->valid(member)) return;
+
+    if (m_equip_picker_open) {
+        const auto candidates =
+            CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, m_equip_slot);
+        if (candidates.empty()) {
+            m_equip_picker_open = false;
+            return;
+        }
+        const usize n = candidates.size();
+        if (m_equip_picker_row >= n) m_equip_picker_row = n - 1u;
+        if ((repeated & openbof::kInputUp) != 0u) m_equip_picker_row = (m_equip_picker_row + n - 1u) % n;
+        if ((repeated & openbof::kInputDown) != 0u) m_equip_picker_row = (m_equip_picker_row + 1u) % n;
+        if ((pressed & openbof::kInputConfirm) != 0u) {
+            const auto& [cand, stack_id] = candidates[m_equip_picker_row];
+            const u32 char_bit = MemberCharBit(*bindings.registry, member);
+            if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
+                EquipItem(*bindings.registry, member, *bindings.inventory, *cand, m_equip_slot, char_bit,
+                          bindings.content)) {
+                m_status = std::format("Equipped {}.", cand->name);
+            }
+            m_equip_picker_open = false;
+        }
+        return;
+    }
+
     auto slot_idx = static_cast<usize>(m_equip_slot);
     if ((repeated & openbof::kInputUp) != 0u)
         slot_idx = (slot_idx + kRetailEquipSlotCount - 1u) % kRetailEquipSlotCount;
     if ((repeated & openbof::kInputDown) != 0u) slot_idx = (slot_idx + 1u) % kRetailEquipSlotCount;
     m_equip_slot = static_cast<EquipSlot>(slot_idx);
     if ((pressed & openbof::kInputCancel) != 0u) return;
-    if (bindings.registry == nullptr || bindings.inventory == nullptr) return;
-    const entt::entity member = ActiveMember(bindings);
-    if (member == entt::null || !bindings.registry->valid(member)) return;
 
     if ((pressed & openbof::kInputConfirm) != 0u && bindings.content != nullptr) {
-        const u32 char_bit = MemberCharBit(*bindings.registry, member);
-        const Item* candidate = nullptr;
-        core::StrID stack_id{};
-        for (const auto& stack : bindings.inventory->stacks) {
-            if (stack.quantity <= 0) continue;
-            const Item* item = FindItemByStackId(bindings.content, stack.item_id);
-            if (item == nullptr || !ItemMatchesEquipSlot(*item, m_equip_slot)) continue;
-            if (!IsItemEligible(*item, char_bit)) continue;
-            candidate = item;
-            stack_id = stack.item_id;
-            break;
+        const auto candidates =
+            CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, m_equip_slot);
+        if (candidates.empty()) {
+            m_status = "No gear for slot.";
+            return;
         }
-        if (candidate != nullptr && party::RemoveStack(*bindings.inventory, stack_id, 1) &&
-            EquipItem(*bindings.registry, member, *bindings.inventory, *candidate, m_equip_slot, char_bit)) {
+        if (candidates.size() >= 2u) {
+            m_equip_picker_open = true;
+            m_equip_picker_row = 0u;
+            m_status = std::format("Select {} to equip.", EquipSlotName(m_equip_slot));
+            return;
+        }
+        const auto& [candidate, stack_id] = candidates.front();
+        const u32 char_bit = MemberCharBit(*bindings.registry, member);
+        if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
+            EquipItem(*bindings.registry, member, *bindings.inventory, *candidate, m_equip_slot, char_bit,
+                      bindings.content)) {
             m_status = std::format("Equipped {}.", candidate->name);
         } else {
             m_status = "No gear for slot.";
@@ -392,11 +486,58 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
     }
 
     if ((pressed & openbof::kInputMenu) != 0u) {
-        if (UnequipItem(*bindings.registry, member, *bindings.inventory, m_equip_slot)) {
+        if (UnequipItem(*bindings.registry, member, *bindings.inventory, m_equip_slot, bindings.content)) {
             m_status = std::format("Unequipped {}.", EquipSlotName(m_equip_slot));
         }
     }
 }
+
+namespace {
+
+[[nodiscard]] entt::entity PickFieldHealTarget(const CampMenuBindings& bindings, entt::entity caster,
+                                               bool prefer_ko) noexcept {
+    if (bindings.registry == nullptr || bindings.roster == nullptr) return caster;
+    entt::entity best = caster;
+    f64 worst_ratio = 2.0;
+    for (const entt::entity m : bindings.roster->active_members) {
+        if (m == entt::null || !bindings.registry->valid(m)) continue;
+        const auto* v = bindings.registry->try_get<party::Vitals>(m);
+        if (v == nullptr) continue;
+        if (prefer_ko && v->hp <= 0) return m;
+        if (!prefer_ko && v->hp > 0) {
+            const auto* r = bindings.registry->try_get<party::ResolvedAttributes>(m);
+            const f64 max_hp = static_cast<f64>(std::max<i64>(1, r != nullptr ? r->max_hp : 1));
+            const f64 ratio = static_cast<f64>(v->hp) / max_hp;
+            if (ratio < worst_ratio) {
+                worst_ratio = ratio;
+                best = m;
+            }
+        }
+    }
+    return best;
+}
+
+[[nodiscard]] i64 ComputeFieldCurePower(const entt::registry* reg, entt::entity caster,
+                                        const GameContent* content) noexcept {
+    i64 caster_int = 0;
+    if (reg != nullptr && caster != entt::null && reg->valid(caster)) {
+        if (const auto* r = reg->try_get<party::ResolvedAttributes>(caster)) {
+            caster_int = std::clamp<i64>(r->intelligence, 0, kMaxRetailInt);
+        }
+    }
+    if (content != nullptr) {
+        for (const auto& ab : content->abilities) {
+            if (ab.name.find("Heal") != Str::npos || ab.name.find("Cure") != Str::npos) {
+                const u8 pwr = static_cast<u8>(std::min<u32>(std::max<u32>(1u, ab.power), kMaxRetailSpellPower));
+                return std::max<i64>(
+                    1, std::abs(CalculateHealAmount(pwr, static_cast<u16>(caster_int), kHolyNeutralRank)));
+            }
+        }
+    }
+    return kCureDefaultHeal;
+}
+
+} // namespace
 
 CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + kFieldMagicRowCount - 1u) % kFieldMagicRowCount;
@@ -404,7 +545,9 @@ CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& 
     if ((pressed & openbof::kInputConfirm) != 0u) {
         const entt::entity caster = ActiveMember(bindings);
         if (m_row == 0u) {
-            (void)CastFieldMagic(FieldMagicKind::Cure, kCureDefaultApCost, kCureDefaultHeal, caster, caster, bindings);
+            const entt::entity target = PickFieldHealTarget(bindings, caster, false);
+            const i64 power = ComputeFieldCurePower(bindings.registry, caster, bindings.content);
+            (void)CastFieldMagic(FieldMagicKind::Cure, kCureDefaultApCost, power, caster, target, bindings);
         } else if (m_row == 1u) {
             const FieldMagicRequest r =
                 CastFieldMagic(FieldMagicKind::Warp, kWarpDefaultApCost, 0, caster, caster, bindings);
@@ -512,6 +655,11 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     m_last_sfx = CampMenuSfx::None;
     if (!m_open) return CampMenuResult::Closed;
     if ((pressed & openbof::kInputCancel) != 0u) {
+        if (m_tab == CampMenuTab::Equip && m_equip_picker_open) {
+            m_equip_picker_open = false;
+            m_last_sfx = CampMenuSfx::Cancel;
+            return CampMenuResult::Active;
+        }
         m_open = false;
         m_last_sfx = CampMenuSfx::Cancel;
         return CampMenuResult::Closed;

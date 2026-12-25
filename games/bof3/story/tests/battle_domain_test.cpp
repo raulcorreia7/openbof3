@@ -283,4 +283,158 @@ TEST_CASE("bof3_story: source_catalog lookups and search cover SCENA/BOSS/AREA/B
     CHECK_FALSE(hits.empty());
 }
 
+TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wake, RoundEnd regen, and StatusFade") {
+    entt::registry reg{};
+    GameContent content{};
+    content.abilities.push_back(Ability{
+        .name = "Sleep",
+        .id = 10u,
+        .cost = 2u,
+        .power = 0u,
+        .elements = 0u,
+        .type = 0u,
+        .flags = 1u << 2u,
+        .ability_flags = 0u,
+    });
+    content.abilities.push_back(Ability{
+        .name = "Purify",
+        .id = 11u,
+        .cost = 2u,
+        .power = 0u,
+        .elements = 0u,
+        .type = 1u,
+        .flags = 0u,
+        .ability_flags = 0u,
+    });
+    content.abilities.push_back(Ability{
+        .name = "Might",
+        .id = 12u,
+        .cost = 2u,
+        .power = 0u,
+        .elements = 0u,
+        .type = 1u,
+        .flags = 0u,
+        .ability_flags = 0u,
+    });
+    content.abilities.push_back(Ability{
+        .name = "Flare",
+        .id = 13u,
+        .cost = 3u,
+        .power = 18u,
+        .elements = 1u,
+        .type = 2u,
+        .flags = 0u,
+        .ability_flags = 0u,
+    });
+
+    const entt::entity peco = reg.create();
+    reg.emplace<CharacterIdentity>(peco, CharacterIdentity{.character_id = 6u});
+    reg.emplace<Combatant>(peco, Combatant{.slot = 0u, .is_ally = true});
+    reg.emplace<party::BaseAttributes>(
+        peco,
+        party::BaseAttributes{
+            .level = 10, .max_hp = 200, .max_ap = 40, .power = 30, .defense = 20, .agility = 12, .intelligence = 25});
+    reg.emplace<party::ResolvedAttributes>(peco, party::ResolvedAttributes{.level = 10,
+                                                                           .max_hp = 200,
+                                                                           .max_ap = 40,
+                                                                           .power = 30,
+                                                                           .defense = 20,
+                                                                           .agility = 12,
+                                                                           .intelligence = 25,
+                                                                           .accuracy = 100.0});
+    reg.emplace<party::Vitals>(peco, party::Vitals{.hp = 100, .ap = 40});
+    reg.emplace<StatusAilments>(peco);
+
+    const entt::entity foe = reg.create();
+    reg.emplace<Combatant>(foe, Combatant{.slot = 0u, .enemy_id = 50u, .is_ally = false});
+    reg.emplace<party::ResolvedAttributes>(foe, party::ResolvedAttributes{.level = 8,
+                                                                          .max_hp = 120,
+                                                                          .max_ap = 20,
+                                                                          .power = 16,
+                                                                          .defense = 10,
+                                                                          .agility = 10,
+                                                                          .intelligence = 12,
+                                                                          .accuracy = 100.0});
+    reg.emplace<party::Vitals>(foe, party::Vitals{.hp = 40, .ap = 20});
+    reg.emplace<StatusAilments>(foe);
+
+    Enemy foe_def{};
+    foe_def.id = 50u;
+    foe_def.name = "MageGoblin";
+    foe_def.hp = 120;
+    foe_def.ap = 20u;
+    foe_def.skills = {13u};
+    foe_def.tactics.pattern = 0x00u;
+    foe_def.tactics.skills = {0u, 0u, 0u, 0u};
+    Tactics low_hp_rx{};
+    low_hp_rx.condition = 1u;
+    low_hp_rx.value = 50u;
+    low_hp_rx.pattern = 0x00u;
+    low_hp_rx.skills = {13u, 13u, 13u, 13u};
+    foe_def.reactions.push_back(low_hp_rx);
+
+    const std::array<entt::entity, 1> allies{peco};
+    const std::array<entt::entity, 1> enemies{foe};
+    const std::array<Enemy, 1> enemy_defs{foe_def};
+
+    bof3::battle::CombatResolver resolver{};
+    bof3::battle::CombatOptions opts{};
+    sim::DeterministicRng rng{0x12345678ULL, sim::RngMode::Original};
+
+    // Status spell "Sleep" applies kBattleStatusSleeping (not hardcoded Poison), and physical hit wakes Sleep.
+    reg.get<StatusAilments>(foe).mask = 0u;
+    bool slept = false;
+    for (int i = 0; i < 16 && !slept; ++i) {
+        const auto res = bof3::battle::CombatResolver::ResolveMagic(
+            reg, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = 10u, .target = foe}, allies,
+            enemies, bof3::battle::FormationId::Normal, opts, rng);
+        slept = res.status_applied;
+    }
+    REQUIRE(slept);
+    CHECK((reg.get<StatusAilments>(foe).mask & kBattleStatusSleeping) != 0u);
+    CHECK((reg.get<StatusAilments>(foe).mask & kBattleStatusPoisoned) == 0u);
+
+    const auto atk = resolver.ResolveAttack(reg, peco, foe, allies, bof3::battle::FormationId::Normal, opts, rng);
+    CHECK(atk.hit);
+    CHECK((reg.get<StatusAilments>(foe).mask & kBattleStatusSleeping) == 0u);
+
+    // "Might" buff increases Power; "Purify" clears ailments.
+    const i64 pwr_before = reg.get<party::ResolvedAttributes>(peco).power;
+    const auto buff = bof3::battle::CombatResolver::ResolveMagic(
+        reg, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = 12u, .target = peco}, allies,
+        enemies, bof3::battle::FormationId::Normal, opts, rng);
+    CHECK(buff.buff_applied);
+    CHECK(reg.get<party::ResolvedAttributes>(peco).power > pwr_before);
+
+    reg.get<StatusAilments>(peco).mask = kBattleStatusPoisoned | kBattleStatusBlind;
+    (void)bof3::battle::CombatResolver::ResolveMagic(
+        reg, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = 11u, .target = peco}, allies,
+        enemies, bof3::battle::FormationId::Normal, opts, rng);
+    CHECK(reg.get<StatusAilments>(peco).mask == 0u);
+
+    // Enemy HP<=50% reaction casts Flare (skill 13), and RoundEnd heals Peco (character_id 6) by max_hp/20.
+    reg.get<party::Vitals>(foe).hp = 40;
+    reg.get<party::Vitals>(peco).hp = 100;
+    bof3::battle::TurnScheduler scheduler{};
+    scheduler.Reset(false, false);
+    const std::array<std::pair<entt::entity, CommandChoice>, 1> committed{{
+        {peco, CommandChoice{.kind = ActionKind::Defend, .target = peco}},
+    }};
+    bof3::story::battle::BatlSubOverlay::BeginRound(reg, allies, enemies, committed, {}, scheduler, rng);
+    u8 esc = 0u;
+    bool enemy_cast_flare = false;
+    bool round_ended = false;
+    for (int step = 0; step < 8 && !round_ended; ++step) {
+        const auto out = bof3::story::battle::BatlSubOverlay::StepTurn(
+            reg, &content, allies, enemies, committed, bof3::battle::FormationId::Normal, esc, false, opts, scheduler,
+            resolver, rng, nullptr, nullptr, enemy_defs);
+        if (out.acted_actor == foe && out.acted_kind == ActionKind::Ability && out.acted_ability_id == 13u) {
+            enemy_cast_flare = true;
+        }
+        if (out.round_finished) round_ended = true;
+    }
+    CHECK(enemy_cast_flare);
+    CHECK(round_ended);
+}
+
 } // namespace

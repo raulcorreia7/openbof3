@@ -162,7 +162,8 @@ void TriggerAreaEncounter(ShellHost& host, const FieldMap& area) {
     if (!foes.empty()) host.EnterBattle(0u, foes, false);
 }
 
-void HandleWorldMapOutcome(ShellHost& host, u16 world_area_id, const world::WorldMapStepResult& res) {
+void HandleWorldMapOutcome(ShellHost& host, u16 world_area_id, const FieldMap* world_map,
+                           const world::WorldMapStepResult& res) {
     switch (res.action) {
     case world::WorldMapAction::EnterLocation:
         host.BeginFieldWarpFade(res.target_area, std::format("area{:03d}", res.target_area));
@@ -176,6 +177,30 @@ void HandleWorldMapOutcome(ShellHost& host, u16 world_area_id, const world::Worl
         return;
     case world::WorldMapAction::EnterFairyVillage:
         host.EnterFairyVillage();
+        return;
+    case world::WorldMapAction::StartQuestionEncounter:
+        if (world_map != nullptr && !world_map->units.empty()) {
+            TriggerAreaEncounter(host, *world_map);
+        } else {
+            constexpr i32 kWorldFallbackHp = 40;
+            constexpr i32 kWorldFallbackPwr = 10;
+            constexpr i32 kWorldFallbackDef = 5;
+            constexpr i32 kWorldFallbackAgl = 8;
+            Enemy wild{};
+            wild.id = std::max<u32>(1u, res.encounter_slot + 1u);
+            wild.name = "Wild Foe";
+            wild.hp = kWorldFallbackHp;
+            wild.pwr = kWorldFallbackPwr;
+            wild.def = kWorldFallbackDef;
+            wild.agl = kWorldFallbackAgl;
+            const std::array<Enemy, 1> foes{wild};
+            host.EnterBattle(static_cast<u16>(res.encounter_slot), foes, false);
+        }
+        return;
+    case world::WorldMapAction::CrossOuterSea:
+        if (!host.EnterWorldMap(res.target_area, nullptr, nullptr, world_area_id)) {
+            host.BeginFieldWarpFade(res.target_area, std::format("area{:03d}", res.target_area));
+        }
         return;
     default:
         return;
@@ -193,21 +218,54 @@ struct TickInputFrame {
     f64 fixed_dt = bof3::core::kRetailGameplayDt;
 };
 
-void HandleCampAction(ShellHost& host, menu::CampAction action) {
-    switch (action) {
+void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOutcome& out) {
+    switch (out.action) {
     case menu::CampAction::ExitCamp:
         host.ReturnToField();
         return;
     case menu::CampAction::OpenDiary:
-        (void)host.SaveToSlot(1u);
         host.PlaySfxCue(kSfxConfirm);
         return;
+    case menu::CampAction::SaveDiarySlot: {
+        const auto port = out.diary_port_index == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
+        if (host.SaveToSlot(out.diary_slot, port)) {
+            camp.SetDialogue(std::format("Recorded in Slot {} (Port {}).", out.diary_slot, out.diary_port_index + 1u));
+            host.PlaySfxCue(kSfxConfirm);
+        } else {
+            camp.SetDialogue("Failed to save to Memory Card.");
+            host.PlaySfxCue(kSfxCancel);
+        }
+        return;
+    }
     case menu::CampAction::OpenSkillNotes:
         host.EnterMenu(menu::CampMenuTab::Skill, false);
         return;
+    case menu::CampAction::InspectedMasterDoll: {
+        const entt::entity leader =
+            !host.Roster().active_members.empty() ? host.Roster().active_members.front() : host.Roster().leader;
+        if (leader != entt::null && out.master_id < party::kMasterCount) {
+            const auto mid = static_cast<party::MasterId>(out.master_id);
+            party::MasterRoster::Enroll(host.Registry(), leader, mid);
+            const auto& rec = host.Masters().Get(mid);
+            camp.SetDialogue(
+                std::format("Apprenticed under Master {}!", rec.name.empty() ? StrView{rec.slug} : StrView{rec.name}));
+        }
+        host.PlaySfxCue(kSfxConfirm);
+        return;
+    }
+    case menu::CampAction::Talked: {
+        auto& roster = host.Roster();
+        const bool in_reserve = std::ranges::contains(roster.reserve_members, out.companion);
+        if (in_reserve && roster.active_members.size() >= 2u) {
+            const entt::entity outgoing = roster.active_members.back();
+            if (party::SwapActiveReserve(roster, outgoing, out.companion)) {
+                camp.SetDialogue("Swapped companion into active party!");
+            }
+        }
+        host.PlaySfxCue(kSfxConfirm);
+        return;
+    }
     case menu::CampAction::Rested:
-    case menu::CampAction::Talked:
-    case menu::CampAction::InspectedMasterDoll:
         host.PlaySfxCue(kSfxConfirm);
         return;
     case menu::CampAction::None:
@@ -252,7 +310,7 @@ bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputF
         const f32 ax = ResolveAxis(in.held, openbof::kInputLeft, openbof::kInputRight, in.move_x);
         const f32 ay = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
         const auto out = camp->scene.Tick(in.fixed_dt, ax, ay, in.pressed, host.Registry(), host.Roster());
-        HandleCampAction(host, out.action);
+        HandleCampAction(host, camp->scene, out);
         return true;
     }
     if (auto* menu_scene = std::get_if<MenuScene>(&scene)) {
@@ -354,16 +412,64 @@ void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
     return nullptr;
 }
 
-[[nodiscard]] std::vector<Enemy> BuildScenarioBattleFoes(const FieldMap* area, u32 encounter_id) {
+[[nodiscard]] const Enemy* MatchCatalogEnemyByBoss(const GameContent* content, u32 encounter_id,
+                                                   StrView part_name) noexcept {
+    if (content == nullptr) return nullptr;
+    for (const auto& e : content->enemy_catalog) {
+        if (!part_name.empty() && e.name == part_name) return &e;
+    }
+    for (const auto& e : content->enemy_catalog) {
+        if (e.special_id == encounter_id && encounter_id != 0u) return &e;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] std::vector<Enemy>
+BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses,
+                        const GameContent* content, u32 encounter_id) {
     std::vector<Enemy> foes{};
-    if (area != nullptr && !area->units.empty()) {
-        foes.push_back(area->units.front());
-        return foes;
+    if (area != nullptr && !area->scripted_formations.empty()) {
+        usize form_idx = 0u;
+        for (usize i = 0u; i < area->scripted_slots.size() && i < area->scripted_formations.size(); ++i) {
+            if (area->scripted_slots[i] == encounter_id) {
+                form_idx = i;
+                break;
+            }
+        }
+        for (const u32 unit_idx : area->scripted_formations[form_idx]) {
+            if (unit_idx < area->units.size()) foes.push_back(area->units[unit_idx]);
+        }
+        if (!foes.empty()) return foes;
     }
     constexpr i32 kFallbackBossHp = 90;
     constexpr i32 kFallbackBossPwr = 14;
     constexpr i32 kFallbackBossDef = 6;
     constexpr i32 kFallbackBossAgl = 11;
+    if (const auto* bprog = bosses.Find(encounter_id); bprog != nullptr && bprog->part_count > 0u) {
+        const usize parts = std::min<usize>(bprog->part_count, story::boss::kMaxBossParts);
+        for (usize i = 0u; i < parts; ++i) {
+            const StrView pname = bprog->parts[i].name;
+            if (const Enemy* cat = MatchCatalogEnemyByBoss(content, encounter_id, pname); cat != nullptr) {
+                foes.push_back(*cat);
+                continue;
+            }
+            Enemy part{};
+            part.id = std::max<u32>(1u, encounter_id);
+            part.name = pname.empty() ? Str{bprog->display_name} : Str{pname};
+            part.hp = kFallbackBossHp;
+            part.pwr = kFallbackBossPwr;
+            part.def = kFallbackBossDef;
+            part.agl = kFallbackBossAgl;
+            part.boss = true;
+            part.special_id = encounter_id;
+            foes.push_back(std::move(part));
+        }
+        if (!foes.empty()) return foes;
+    }
+    if (area != nullptr && !area->units.empty()) {
+        foes.push_back(area->units.front());
+        return foes;
+    }
     Enemy boss{};
     boss.id = std::max<u32>(1u, encounter_id);
     boss.name = "Boss";
@@ -499,7 +605,7 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
         const f32 az = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
         const auto res = wm->controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt,
                                              &host.Rng(), &host.Bus());
-        HandleWorldMapOutcome(host, warea, res);
+        HandleWorldMapOutcome(host, warea, wm->controller.ActiveFieldMap(), res);
         return true;
     }
     if (auto* fishing = std::get_if<FishingScene>(&scene)) {
@@ -748,7 +854,7 @@ bool ShellHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         return true;
     }
     case story::ScenarioAction::Kind::StartBattle: {
-        const auto foes = BuildScenarioBattleFoes(m_current_area, act.param_a);
+        const auto foes = BuildScenarioBattleFoes(m_current_area, m_bosses, m_content, act.param_a);
         EnterBattle(static_cast<u16>(act.param_a), foes, true);
         return true;
     }
@@ -1002,12 +1108,108 @@ void ShellHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
         if (!std::holds_alternative<FieldScene>(m_scene)) return;
     }
     if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_tick != nullptr) {
+        const Vec3 lp = field.controller.Leader().position;
         story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
+        actx.frame_count = static_cast<u32>(m_tick_count);
+        actx.player_cell_x = static_cast<i32>(std::floor(lp.x));
+        actx.player_cell_y = static_cast<i32>(std::floor(lp.z));
         actx.prim_emitter = &m_render.emitter;
         area_prog->on_tick(actx);
+        if (actx.camera_locked) {
+            field.controller.Camera().Reset(lp, actx.camera_yaw, actx.camera_pitch);
+        }
     }
 }
+
+namespace {
+
+[[nodiscard]] ::core::StrID FindBerryItemKey(const GameContent* content) {
+    if (content != nullptr) {
+        for (const auto& it : content->items) {
+            if (it.name.find("Berr") != Str::npos || it.name.find("Apple") != Str::npos) {
+                return ::core::StrID(std::format("item.{}.{}", it.category, it.id));
+            }
+        }
+    }
+    return ::core::StrID("item.0.1");
+}
+
+void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap& area,
+                             Span<const field::PersonalActionHitResult> hits) {
+    constexpr f32 kHitMatchDistSq = 2.5f;
+    for (const auto& hit : hits) {
+        if (hit.unlocked_chest) {
+            for (const auto& p : area.placements) {
+                if (p.kind != PlacementKind::Chest) continue;
+                const f32 dx = p.position.x - hit.hit_cell.x;
+                const f32 dz = p.position.y - hit.hit_cell.y;
+                if ((dx * dx + dz * dz) > kHitMatchDistSq) continue;
+                const u32 flag_bit = kChestFlagBase + (u32{field.area_id} * 32u + (p.id & 31u));
+                if (!host.Flags().Test(flag_bit)) {
+                    host.Flags().Set(flag_bit);
+                    host.PlaySfxCue(kSfxChest);
+                    if (const Item* item = FindItemById(host.Content(), p.value); item != nullptr) {
+                        const ::core::StrID key(std::format("item.{}.{}", item->category, item->id));
+                        (void)party::AddStack(host.Inventory(), key, 1);
+                        OpenSimpleDialogue(field, host.HeroName(), "Unlocked " + item->name + "!");
+                    } else {
+                        const u32 zenny = p.value > 0u ? p.value : 50u;
+                        host.Inventory().currency += static_cast<i64>(zenny);
+                        OpenSimpleDialogue(field, host.HeroName(), "Unlocked " + std::to_string(zenny) + " Zenny!");
+                    }
+                    break;
+                }
+            }
+        }
+        if (hit.forage_berries) {
+            (void)party::AddStack(host.Inventory(), FindBerryItemKey(host.Content()), 1);
+            host.PlaySfxCue(kSfxChest);
+            OpenSimpleDialogue(field, host.HeroName(), "Foraged Berries!");
+        } else if (hit.forage_caterpillar) {
+            host.PlaySfxCue(kSfxCancel);
+            OpenSimpleDialogue(field, host.HeroName(), "A caterpillar fell out!");
+        }
+        if (hit.bonus_coins > 0u) {
+            host.Inventory().currency += static_cast<i64>(hit.bonus_coins);
+            host.PlaySfxCue(kSfxChest);
+            OpenSimpleDialogue(field, host.HeroName(), std::format("Found {} Zenny!", hit.bonus_coins));
+        }
+        if (hit.pushed_rock) {
+            const u8 facing = field.controller.Leader().facing;
+            const Vec2 dir = kFacingDirs[facing & 7u];
+            for (auto& st : field.npc_states) {
+                const Placement* p = ResolvePlacement(area, st);
+                if (p == nullptr || !p->blocks_walk) continue;
+                const f32 dx = st.position.x - hit.hit_cell.x;
+                const f32 dz = st.position.y - hit.hit_cell.y;
+                if ((dx * dx + dz * dz) <= kHitMatchDistSq &&
+                    field.controller.TryPushRock(area, st.position, facing, field.controller.Leader().height_fixed)) {
+                    st.position.x += dir.x;
+                    st.position.y += dir.y;
+                    host.PlaySfxCue(kSfxLeaderAction);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void SyncRosterOnLeaderSwitch(ShellHost& host) noexcept {
+    auto& active = host.Roster().active_members;
+    if (active.size() < 2u) return;
+    std::ranges::rotate(active, active.begin() + 1);
+    host.Roster().leader = active.front();
+    auto& reg = host.Registry();
+    for (usize i = 0u; i < active.size(); ++i) {
+        if (auto* comb = reg.try_get<Combatant>(active[i])) {
+            comb->slot = static_cast<u32>(i);
+        }
+    }
+    host.PlaySfxCue(kSfxLeaderAction);
+}
+
+} // namespace
 
 void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y,
                               f32 look_x, f32 look_y, f64 fixed_dt) {
@@ -1029,6 +1231,8 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
                                                  field.controller.Camera(), m_precision, m_autorun);
     if (fi.personal_action) PlaySfxCue(kSfxLeaderAction);
     const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
+    if (report.leader_switched) SyncRosterOnLeaderSwitch(*this);
+    if (!report.personal_hits.empty()) ApplyPersonalActionHits(*this, field, area, report.personal_hits);
     SyncPartyPosArray(field, false, fi.dash);
     StepNpcPatrols(field, area, fixed_dt);
 

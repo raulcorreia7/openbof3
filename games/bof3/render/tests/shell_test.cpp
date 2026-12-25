@@ -1689,4 +1689,145 @@ TEST_CASE("bof3_shell: MatchInventoryStackItem preserves first-match parity and 
     CHECK(MatchInventoryStackItem(&content_b, "Healing Herb"_id) == nullptr);
 }
 
+TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Leader sync, Snapshot round-trip)") {
+    ShellHost host{};
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    // 1. Add a 2nd active member + a reserve member, set master + skills + ailments, and verify lossless snapshot!
+    host.EnterField(24u, "area024");
+    host.RunScenarioInit(story::kScenarioIdAdultTimeskip);
+    REQUIRE(host.Roster().active_members.size() >= 2u);
+    const entt::entity ryu = host.Roster().active_members[0];
+    party::MasterRoster::Enroll(host.Registry(), ryu, party::MasterId::Bunyan);
+    host.Registry().get_or_emplace<menu::SkillNoteBook>(ryu).AddSkill(42u);
+    host.Registry().get_or_emplace<StatusAilments>(ryu).mask = kBattleStatusPoisoned;
+
+    const entt::entity reserve_ally = host.Registry().create();
+    CharacterIdentity rid{.character_id = 5u, .joined = true};
+    rid.name = {'P', 'e', 'c', 'o', '\0'};
+    host.Registry().emplace<CharacterIdentity>(reserve_ally, rid);
+    host.Registry().emplace<party::BaseAttributes>(reserve_ally,
+                                                   party::BaseAttributes{.level = 5, .max_hp = 80, .max_ap = 20});
+    host.Registry().emplace<party::ResolvedAttributes>(
+        reserve_ally, party::ResolvedAttributes{.level = 5, .max_hp = 80, .max_ap = 20});
+    host.Registry().emplace<party::Vitals>(reserve_ally, party::Vitals{.hp = 80, .ap = 20});
+    (void)party::AddPartyMember(host.Roster(), reserve_ally, false);
+    REQUIRE(host.Roster().ReserveCount() == 1u);
+
+    std::vector<byte> snap_bytes{};
+    REQUIRE(host.Serialize(snap_bytes) > 0u);
+
+    ShellHost restored{};
+    REQUIRE(restored.Load(&svc, false));
+    REQUIRE(restored.Deserialize(snap_bytes));
+    REQUIRE(restored.Roster().active_members.size() >= 2u);
+    REQUIRE(restored.Roster().ReserveCount() == 1u);
+    const entt::entity r0 = restored.Roster().active_members[0];
+    CHECK(party::MasterRoster::CurrentMaster(restored.Registry(), r0) == party::MasterId::Bunyan);
+    REQUIRE(restored.Registry().try_get<menu::SkillNoteBook>(r0) != nullptr);
+    CHECK(restored.Registry().get<menu::SkillNoteBook>(r0).HasSkill(42u));
+    CHECK(restored.Registry().get<StatusAilments>(r0).mask == kBattleStatusPoisoned);
+
+    // 2. Scripted battle Escape executes in turn order and fails with "Cannot escape!" instead of instant escape.
+    Enemy boss{};
+    boss.id = 99u;
+    boss.name = "Guard";
+    boss.hp = 100;
+    boss.pwr = 4;
+    boss.def = 4;
+    boss.agl = 2;
+    const std::array<Enemy, 1> foes{boss};
+    host.EnterBattle(99u, foes, true);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    for (const entt::entity m : host.Roster().active_members) {
+        battle->committed.emplace_back(m, CommandChoice{.kind = ActionKind::Escape, .target = m});
+    }
+    battle->phase = BattlePhase::Execute;
+    battle->action_ticks = 2u;
+    for (int i = 0; i < 20 && battle->phase == BattlePhase::Execute; ++i) {
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    CHECK(battle->phase != BattlePhase::Escaped);
+    CHECK(battle->escape_attempts >= 1u);
+
+    // 3. SaveToSlot rejects invalid slot numbers cleanly without incrementing save_count.
+    const u64 before_saves = host.CaptureSnapshot().save_count;
+    CHECK_FALSE(host.SaveToSlot(0u));
+    CHECK_FALSE(host.SaveToSlot(99u));
+    CHECK(host.CaptureSnapshot().save_count == before_saves);
+
+    // 4. Leader switch rotates ShellHost::Roster().active_members & leader in sync with FieldController.
+    host.EnterField(24u, "area024");
+    const entt::entity initial_leader = host.Roster().active_members[0];
+    const entt::entity second_member = host.Roster().active_members[1];
+    if (auto* f = std::get_if<FieldScene>(&host.ActiveScene())) {
+        f->controller.TriggerLeaderSwitch();
+    }
+    for (int i = 0; i < 20 && host.Roster().active_members[0] == initial_leader; ++i) {
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    CHECK(host.Roster().active_members[0] == second_member);
+    CHECK(host.Roster().leader == second_member);
+
+    // 5. Observe learns an enemy skill ONLY when the enemy casts it while observing, and DamageDealt drives popups.
+    Enemy caster{};
+    caster.id = 77u;
+    caster.name = "Shaman";
+    caster.hp = 100;
+    caster.ap = 50u;
+    caster.pwr = 8;
+    caster.def = 4;
+    caster.agl = 1;
+    caster.intellect = 1;
+    caster.skills = {88u};
+    caster.tactics.pattern = 0x00u;
+    caster.tactics.skills = {88u, 88u, 88u, 88u};
+    const std::array<Enemy, 1> caster_foes{caster};
+    host.EnterBattle(77u, caster_foes, false);
+    auto* obs_battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(obs_battle != nullptr);
+    const entt::entity obs_actor = host.Roster().active_members[0];
+    host.Registry().get<party::ResolvedAttributes>(obs_actor).intelligence = 99;
+    host.Registry().get<party::ResolvedAttributes>(obs_actor).agility = 99;
+    bool learned_88 = false;
+    for (int round = 0; round < 8 && !learned_88; ++round) {
+        obs_battle->committed.clear();
+        for (const entt::entity m : host.Roster().active_members) {
+            obs_battle->committed.emplace_back(
+                m, CommandChoice{.kind = ActionKind::Observe, .target = obs_battle->enemies[0]});
+        }
+        obs_battle->phase = BattlePhase::Execute;
+        obs_battle->action_ticks = 2u;
+        for (int t = 0; t < 40 && obs_battle->phase == BattlePhase::Execute; ++t) {
+            host.Tick(&svc, 1.0 / 30.0);
+        }
+        if (const auto* book = host.Registry().try_get<menu::SkillNoteBook>(obs_actor);
+            book != nullptr && book->HasSkill(88u)) {
+            learned_88 = true;
+        }
+    }
+    CHECK(learned_88);
+    CHECK_FALSE(obs_battle->popups.empty());
+
+    // 6. WorldMap StartQuestionEncounter enters Battle cleanly.
+    REQUIRE(host.EnterWorldMap(16u, nullptr, nullptr));
+    openbof::GameInput wm_in{};
+    wm_in.held_mask = openbof::kInputRight;
+    openbof::HostServiceTable wm_svc = svc;
+    wm_svc.capability_flags = openbof::kServiceCapInput;
+    wm_svc.host = &wm_in;
+    wm_svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = *static_cast<openbof::GameInput*>(h);
+        return true;
+    };
+    for (int t = 0; t < 180 && host.ActiveSceneKind() == SceneKind::WorldMap; ++t) {
+        host.Tick(&wm_svc, 1.0 / 30.0);
+    }
+    CHECK(host.ActiveSceneKind() == SceneKind::Battle);
+}
+
 } // namespace

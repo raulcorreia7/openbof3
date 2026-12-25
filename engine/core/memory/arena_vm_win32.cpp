@@ -4,13 +4,17 @@
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
+  #include <algorithm>
+  #include <bit>
   #include <malloc.h>
   #include <windows.h>
 
 namespace platform::memory {
 
 void* Alloc(core::usize size, core::usize align) noexcept {
-    return ::_aligned_malloc(size, align);
+    const core::usize effective_align = std::bit_ceil(std::max<core::usize>(align, sizeof(void*)));
+    const core::usize effective_size = std::max<core::usize>(size, core::usize{1});
+    return ::_aligned_malloc(effective_size, effective_align);
 }
 
 void Free(void* ptr) noexcept {

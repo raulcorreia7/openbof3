@@ -276,7 +276,28 @@ void RenderCampItemTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
 }
 
 void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, entt::entity active_member,
-                        menu::EquipSlot equip_slot) {
+                        menu::EquipSlot equip_slot, bool picker_open, usize picker_row) {
+    if (picker_open && bindings.registry != nullptr && bindings.inventory != nullptr && active_member != entt::null) {
+        const auto candidates = menu::CampMenu::CollectEquipCandidates(
+            *bindings.registry, active_member, *bindings.inventory, bindings.content, equip_slot);
+        constexpr usize kMaxPickerRows = 6u;
+        const usize count = candidates.size();
+        const usize clamped = count > 0u ? std::min(picker_row, count - 1u) : 0u;
+        const usize scroll = clamped >= kMaxPickerRows ? (clamped - kMaxPickerRows + 1u) : 0u;
+        const usize end = std::min(count, scroll + kMaxPickerRows);
+        for (usize i = scroll; i < end; ++i) {
+            RenderCampRow(ctx, i - scroll, candidates[i].first->name, i == clamped,
+                          static_cast<usize>(candidates[i].first->category));
+        }
+        if (clamped < count) {
+            constexpr usize kEquipPreviewRow = 7u;
+            const auto delta = menu::CampMenu::PreviewEquipDelta(
+                *bindings.registry, active_member, *candidates[clamped].first, equip_slot, bindings.content);
+            RenderCampRow(ctx, kEquipPreviewRow,
+                          std::format("Delta P{:+d} D{:+d} A{:+d}", delta.power, delta.defense, delta.agility), false);
+        }
+        return;
+    }
     for (usize i = 0u; i < menu::kRetailEquipSlotCount; ++i) {
         const auto slot = static_cast<menu::EquipSlot>(i);
         const StrView equipped_name = EquippedSlotItemName(bindings.registry, active_member, slot);
@@ -320,25 +341,26 @@ void RenderCampSkillTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
     }
 }
 
-void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, menu::CampMenuTab tab,
-                       usize row, menu::EquipSlot equip_slot, battle::FormationId formation,
+void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, const menu::CampMenu& menu,
                        entt::entity active_member) {
-    switch (tab) {
+    switch (menu.ActiveTab()) {
     case menu::CampMenuTab::Item:
-        RenderCampItemTab(ctx, bindings, row);
+        RenderCampItemTab(ctx, bindings, menu.SelectedRow());
         break;
     case menu::CampMenuTab::Equip:
-        RenderCampEquipTab(ctx, bindings, active_member, equip_slot);
+        RenderCampEquipTab(ctx, bindings, active_member, menu.SelectedEquipSlot(), menu.IsEquipPickerOpen(),
+                           menu.EquipPickerRow());
         break;
     case menu::CampMenuTab::Magic:
-        RenderCampRow(ctx, 0u, "Cure (3 AP)", row == 0u);
-        RenderCampRow(ctx, 1u, "Warp (8 AP)", row == 1u);
-        RenderCampRow(ctx, 2u, "Escape (4 AP)", row == 2u);
+        RenderCampRow(ctx, 0u, "Cure (3 AP)", menu.SelectedRow() == 0u);
+        RenderCampRow(ctx, 1u, "Warp (8 AP)", menu.SelectedRow() == 1u);
+        RenderCampRow(ctx, 2u, "Escape (4 AP)", menu.SelectedRow() == 2u);
         break;
     case menu::CampMenuTab::Status:
         RenderCampStatusTab(ctx, bindings, active_member);
         break;
     case menu::CampMenuTab::Formation: {
+        const auto formation = menu.SelectedFormation();
         for (usize i = 0u; i < battle::kFormationCount; ++i) {
             const auto id = static_cast<battle::FormationId>(i);
             RenderCampRow(ctx, i, menu::CampMenu::FormationName(id), formation == id);
@@ -352,10 +374,10 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         break;
     }
     case menu::CampMenuTab::Skill:
-        RenderCampSkillTab(ctx, bindings, active_member, row);
+        RenderCampSkillTab(ctx, bindings, active_member, menu.SelectedRow());
         break;
     case menu::CampMenuTab::Config:
-        RenderCampConfigTab(ctx, bindings.config, row);
+        RenderCampConfigTab(ctx, bindings.config, menu.SelectedRow());
         break;
     case menu::CampMenuTab::Count:
         break;
@@ -699,8 +721,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
 
     presenter.DrawWindow(out, skin, c, {kContentX, kContentY, kContentW, kContentH}, kDefaultWindowLayer);
 
-    RenderCampTabBody(ctx, bindings, camp_menu.ActiveTab(), camp_menu.SelectedRow(), camp_menu.SelectedEquipSlot(),
-                      camp_menu.SelectedFormation(), camp_menu.ActiveMemberEntity(bindings));
+    RenderCampTabBody(ctx, bindings, camp_menu, camp_menu.ActiveMemberEntity(bindings));
     RenderCampPartyCards(ctx, bindings, camp_menu.SelectedMemberIndex());
 
     if (!camp_menu.StatusText().empty()) {

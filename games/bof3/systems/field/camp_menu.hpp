@@ -51,6 +51,8 @@ enum class FieldMagicKind : u8 {
     Cure = 1,
     Warp = 2,
     Escape = 3,
+    Purify = 4,
+    Revive = 5,
 };
 
 struct FieldMagicRequest {
@@ -128,6 +130,8 @@ public:
     [[nodiscard]] usize SelectedMemberIndex() const noexcept { return m_member_index; }
     [[nodiscard]] usize SelectedRow() const noexcept { return m_row; }
     [[nodiscard]] EquipSlot SelectedEquipSlot() const noexcept { return m_equip_slot; }
+    [[nodiscard]] bool IsEquipPickerOpen() const noexcept { return m_equip_picker_open; }
+    [[nodiscard]] usize EquipPickerRow() const noexcept { return m_equip_picker_row; }
     [[nodiscard]] battle::FormationId SelectedFormation() const noexcept { return m_formation; }
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
     [[nodiscard]] const FieldMagicRequest& LastFieldMagic() const noexcept { return m_last_magic; }
@@ -153,13 +157,17 @@ public:
     [[nodiscard]] static const Item* FindFirstEquipCandidate(const entt::registry& reg, entt::entity member,
                                                              const party::Inventory& inventory,
                                                              const GameContent* content, EquipSlot slot);
+    [[nodiscard]] static std::vector<std::pair<const Item*, ::core::StrID>>
+    CollectEquipCandidates(const entt::registry& reg, entt::entity member, const party::Inventory& inventory,
+                           const GameContent* content, EquipSlot slot);
     [[nodiscard]] static bool IsItemEligible(const Item& item, u32 char_bit) noexcept;
     [[nodiscard]] static EquipStatDelta PreviewEquipDelta(const entt::registry& reg, entt::entity member,
                                                           const Item& candidate, EquipSlot slot,
                                                           const GameContent* content) noexcept;
     static bool EquipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, const Item& item,
-                          EquipSlot slot, u32 char_bit = 0u);
-    static bool UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot);
+                          EquipSlot slot, u32 char_bit = 0u, const GameContent* content = nullptr);
+    static bool UnequipItem(entt::registry& reg, entt::entity member, party::Inventory& inventory, EquipSlot slot,
+                            const GameContent* content = nullptr);
 
     // Field Magic: Cure (HP/status recovery), Warp (fast travel), Escape (exit dungeon).
     [[nodiscard]] FieldMagicRequest CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power,
@@ -183,6 +191,8 @@ private:
     usize m_member_index = 0u;
     usize m_row = 0u;
     EquipSlot m_equip_slot = EquipSlot::Weapon;
+    bool m_equip_picker_open = false;
+    usize m_equip_picker_row = 0u;
     battle::FormationId m_formation = battle::FormationId::Normal;
     bool m_open = false;
     CampMenuSfx m_last_sfx = CampMenuSfx::None;

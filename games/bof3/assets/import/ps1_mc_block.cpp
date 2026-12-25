@@ -74,7 +74,10 @@ Expected<Ps1MemoryCardImport, Str> ImportPs1MemoryCardBlock(ByteSpan raw_block) 
     out.hero_pwr = static_cast<i64>(core::LoadLe<u32>(raw_block.data() + kMcHeroPwrOffset));
 
     const char* area_ptr = reinterpret_cast<const char*>(raw_block.data() + kMcAreaIdOffset);
-    out.area_id = Str(area_ptr, strnlen(area_ptr, kMcAreaIdMaxLen));
+    const void* area_nul = std::memchr(area_ptr, '\0', kMcAreaIdMaxLen);
+    const usize area_len =
+        area_nul != nullptr ? static_cast<usize>(static_cast<const char*>(area_nul) - area_ptr) : kMcAreaIdMaxLen;
+    out.area_id = Str(area_ptr, area_len);
 
     const u32 item_count =
         std::min<u32>(core::LoadLe<u32>(raw_block.data() + kMcItemCountOffset), static_cast<u32>(kMcMaxItems));

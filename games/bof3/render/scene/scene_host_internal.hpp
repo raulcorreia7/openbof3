@@ -564,6 +564,8 @@ private:
     u8 m_controller_preset = 0u;
     u8 m_message_speed = 1u;
     bool m_mono_sound = false;
+    bool m_cursor_memory = false;
+    bool m_vibration = true;
     bof3::core::FlagBank m_flags{};
     bof3::core::AreaCache m_area_cache{};
     bof3::core::CatalogView m_catalog_view{};

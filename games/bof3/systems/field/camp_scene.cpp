@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <numbers>
 
@@ -57,6 +58,7 @@ constexpr openbof::ColorRGBA kCompanionTint{0.95f, 0.94f, 0.92f, 1.0f};
 constexpr openbof::ColorRGBA kDollActiveTint{1.0f, 0.95f, 0.72f, 1.0f};
 constexpr openbof::ColorRGBA kDollIdleTint{0.90f, 0.90f, 0.92f, 1.0f};
 constexpr f32 kNoNearest = 1.0e9f;
+constexpr u32 kDiarySlotCount = 15u;
 
 [[nodiscard]] f32 DistanceXZ(Vec3 a, Vec3 b) noexcept {
     const f32 dx = a.x - b.x;
@@ -66,7 +68,10 @@ constexpr f32 kNoNearest = 1.0e9f;
 
 [[nodiscard]] Str CompanionName(const entt::registry& reg, entt::entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
-        const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, strnlen(id->name.data(), id->name.size()));
+        const void* nul = std::memchr(id->name.data(), '\0', id->name.size());
+        const usize raw_len =
+            nul != nullptr ? static_cast<usize>(static_cast<const char*>(nul) - id->name.data()) : id->name.size();
+        const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, raw_len);
         if (len > 0u) return {id->name.data(), len};
     }
     return "Ally";
@@ -79,6 +84,9 @@ void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const entt:
                       entt::dispatcher* bus) {
     (void)reg;
     m_active = true;
+    m_diary_open = false;
+    m_diary_slot = 1u;
+    m_diary_port_index = 0u;
     m_source_area = source_area;
     m_camp_map = camp_emi_map;
     m_leader_pos = kDefaultLeaderStart;
@@ -100,6 +108,9 @@ void CampScene::SetLeaderPosition(Vec3 pos) noexcept {
     m_leader_pos.x = std::clamp(pos.x, -kDefaultHalfWidth + kWallMarginX, kDefaultHalfWidth - kWallMarginX);
     m_leader_pos.y = 0.0f;
     m_leader_pos.z = std::clamp(pos.z, -kDefaultHalfDepth + kWallMarginBackZ, kDefaultHalfDepth - kWallMarginFrontZ);
+    if (m_diary_open && DistanceXZ(m_leader_pos, kDiaryPedestalPos) > kUtilityRadius) {
+        m_diary_open = false;
+    }
 }
 
 void CampScene::RebuildStations(const party::PartyRoster& roster) {
@@ -149,6 +160,29 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
     if (!m_active) return {};
     m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
 
+    if (m_diary_open) {
+        if ((pressed & openbof::kInputUp) != 0u) {
+            m_diary_slot = (m_diary_slot == 1u) ? kDiarySlotCount : (m_diary_slot - 1u);
+            m_dialogue =
+                std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
+        } else if ((pressed & openbof::kInputDown) != 0u) {
+            m_diary_slot = (m_diary_slot >= kDiarySlotCount) ? 1u : (m_diary_slot + 1u);
+            m_dialogue =
+                std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
+        } else if ((pressed & (openbof::kInputLeft | openbof::kInputRight)) != 0u) {
+            m_diary_port_index = m_diary_port_index == 0u ? 1u : 0u;
+            m_dialogue =
+                std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
+        } else if ((pressed & openbof::kInputCancel) != 0u) {
+            m_diary_open = false;
+            m_dialogue.clear();
+        } else if ((pressed & openbof::kInputConfirm) != 0u) {
+            m_diary_open = false;
+            return {CampAction::SaveDiarySlot, m_dialogue, entt::null, 0u, m_diary_slot, m_diary_port_index};
+        }
+        return {};
+    }
+
     const f32 len_sq = move_x * move_x + move_z * move_z;
     if (len_sq > kMoveEpsilonSq) {
         const f32 inv = 1.0f / std::sqrt(len_sq);
@@ -189,8 +223,9 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
         m_dialogue = "Transfer learned enemy skills with Skill Ink.";
         return {CampAction::OpenSkillNotes, m_dialogue, entt::null, 0u};
     case CampStationKind::DiaryPedestal:
-        m_dialogue = "Record your journey in the Diary.";
-        return {CampAction::OpenDiary, m_dialogue, entt::null, 0u};
+        m_diary_open = true;
+        m_dialogue = std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
+        return {CampAction::OpenDiary, m_dialogue, entt::null, 0u, m_diary_slot, m_diary_port_index};
     case CampStationKind::ExitDoor:
         m_active = false;
         return {CampAction::ExitCamp, {}, entt::null, 0u};

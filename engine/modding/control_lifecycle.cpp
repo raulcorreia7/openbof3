@@ -97,17 +97,25 @@ Expected<void, Str> ControlStage::Impl::RunJsonMigration(StrView json_text) {
     if (parser.parse(json_text.data(), json_text.size()).get(root) != simdjson::SUCCESS || !root.is_object()) {
         return std::unexpected(Str{"invalid JSON migration"});
     }
-    for (const auto field : root.get_object().value()) {
-        if (!field.value.is_array()) return std::unexpected(Str{"JSON migration category must map to array of pairs"});
+    simdjson::dom::object root_obj{};
+    if (root.get_object().get(root_obj) != simdjson::SUCCESS) {
+        return std::unexpected(Str{"invalid JSON migration"});
+    }
+    for (const auto field : root_obj) {
+        simdjson::dom::array pairs{};
+        if (field.value.get_array().get(pairs) != simdjson::SUCCESS) {
+            return std::unexpected(Str{"JSON migration category must map to array of pairs"});
+        }
         auto& cat_map = migration_renames[Str(field.key)];
-        for (const auto pair : field.value.get_array().value()) {
-            if (!pair.is_array() || pair.get_array().value().size() != 2u) {
+        for (const auto pair : pairs) {
+            simdjson::dom::array entry{};
+            if (pair.get_array().get(entry) != simdjson::SUCCESS || entry.size() != 2u) {
                 return std::unexpected(Str{"JSON migration entry must be [old_id, new_id]"});
             }
             StrView old_id;
             StrView new_id;
-            if (pair.get_array().value().at(0).get_string().get(old_id) != simdjson::SUCCESS ||
-                pair.get_array().value().at(1).get_string().get(new_id) != simdjson::SUCCESS) {
+            if (entry.at(0).get_string().get(old_id) != simdjson::SUCCESS ||
+                entry.at(1).get_string().get(new_id) != simdjson::SUCCESS) {
                 return std::unexpected(Str{"JSON migration pair elements must be strings"});
             }
             cat_map.insert_or_assign(Str(old_id), Str(new_id));

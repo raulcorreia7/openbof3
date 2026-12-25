@@ -10,10 +10,9 @@ namespace bof3::field {
 namespace {
 
 constexpr u8 kFacingMask = 7u;
-constexpr f32 kFollowerFollowLerp = 0.2f;
-constexpr f64 kFollowerFollowLerpF64 = 0.2;
 constexpr u32 kEncounterRngByteMask = 0xFFu;
 constexpr f64 kAnalogDeadzone = 1e-4;
+constexpr f64 kTrailMinSampleDistSq = 0.0225;
 
 constexpr std::array<Vec2, 8> kFacingDirVec{{
     {-1.0f, -1.0f},
@@ -49,6 +48,9 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
 }
 
 thread_local sim::DeterministicRng* g_tls_rng = nullptr;
+thread_local const FieldMap* g_tls_walk_area = nullptr;
+thread_local i32 g_tls_target_cx = 0;
+thread_local i32 g_tls_target_cz = 0;
 thread_local i32 g_tls_actor_height = 0;
 thread_local i32 g_tls_next_height = 0;
 thread_local bool g_tls_has_exit = false;
@@ -58,6 +60,14 @@ thread_local const std::array<PartyMemberRuntime, kMaxFieldPartySlots>* g_tls_pa
 thread_local bool g_tls_switch_flag = false;
 thread_local bool g_tls_interact_flag = false;
 thread_local bool g_tls_personal_flag = false;
+
+[[nodiscard]] bool HasBlockingPlacementAtCell(const FieldMap* area, i32 cx, i32 cz) noexcept {
+    if (area == nullptr) return false;
+    return std::ranges::any_of(area->placements, [cx, cz](const Placement& p) noexcept {
+        if (!p.blocks_walk) return false;
+        return static_cast<i32>(std::floor(p.position.x)) == cx && static_cast<i32>(std::floor(p.position.y)) == cz;
+    });
+}
 
 } // namespace
 
@@ -115,6 +125,7 @@ void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 
     m_switch_active = false;
     m_party_gather.Stop();
     m_swirl.Reset();
+    ResetFollowerTrail();
     if (m_precision.IsModernContinuous()) {
         m_camera.ResetPrecise(m_party[0].position_precise, static_cast<f64>(kAreaCameraRestYaw) * kPsxAngleToRadF64,
                               static_cast<f64>(kAreaCameraRestPitch) * kPsxAngleToRadF64);
@@ -228,13 +239,20 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
     const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
     const u32 rate = input.dash ? kDashRate : kWalkRate;
 
+    g_tls_walk_area = &area;
+    g_tls_target_cx = target_cx;
+    g_tls_target_cz = target_cz;
     g_tls_actor_height = m_party[0].height_fixed;
     g_tls_next_height = SampleCellHeightFixed(area, target_cx, target_cz);
     g_tls_has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder);
 
     const WalkStep::Attempt attempt{.terrain = terrain, .facing = facing, .rate = rate, .wide = false, .camera = false};
     const WalkStep::Effects effects{
-        .probe = [](u32, u32, bool) -> WalkStep::Hit { return WalkStep::Hit::Clear; },
+        .probe = [](u32, u32, bool) -> WalkStep::Hit {
+            return HasBlockingPlacementAtCell(g_tls_walk_area, g_tls_target_cx, g_tls_target_cz)
+                       ? WalkStep::Hit::Blocked
+                       : WalkStep::Hit::Clear;
+        },
         .sample = [](bool) -> WalkStep::Height {
             const i32 delta = g_tls_next_height - g_tls_actor_height;
             return {.floor = delta, .actor = g_tls_actor_height, .step = delta > 0};
@@ -255,10 +273,11 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
         m_walk_ticks_remaining = ticks - 1u;
         m_party[0].position.x += m_walk_step_delta.x;
         m_party[0].position.z += m_walk_step_delta.y;
+        m_party[0].height_fixed = g_tls_next_height;
+        m_party[0].position.y = static_cast<f32>(g_tls_next_height) / static_cast<f32>(kTileHeightScale);
         m_party[0].position_precise =
             DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
                   static_cast<f64>(m_party[0].position.z)};
-        m_party[0].height_fixed = g_tls_next_height;
         report.moved = true;
         if (m_walk_ticks_remaining == 0u) {
             report.stepped_cell = true;
@@ -267,26 +286,42 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
     }
 }
 
+void FieldController::ResetFollowerTrail() noexcept {
+    m_leader_trail.fill(m_party[0].position_precise);
+    m_leader_facing_trail.fill(m_party[0].facing);
+    m_trail_head = 0u;
+    m_trail_count = 1u;
+}
+
+void FieldController::RecordLeaderTrailSample() noexcept {
+    if (m_trail_count == 0u) {
+        ResetFollowerTrail();
+        return;
+    }
+    const DVec3& last = m_leader_trail[m_trail_head];
+    const f64 dx = m_party[0].position_precise.x - last.x;
+    const f64 dz = m_party[0].position_precise.z - last.z;
+    if ((dx * dx + dz * dz) < kTrailMinSampleDistSq) return;
+    m_trail_head = (m_trail_head + 1u) % kFollowerTrailCapacity;
+    m_leader_trail[m_trail_head] = m_party[0].position_precise;
+    m_leader_facing_trail[m_trail_head] = m_party[0].facing;
+    if (m_trail_count < kFollowerTrailCapacity) ++m_trail_count;
+}
+
 void FieldController::UpdateFollowerPositions(const FieldTickReport& report) {
+    if (report.moved) RecordLeaderTrailSample();
+    if (m_trail_count == 0u) return;
     for (usize i = 1u; i < m_party_count; ++i) {
         const auto follower_act = m_party_walk.move(true, report.walk_action);
         if (follower_act != WalkStep::Action::Walk || !report.moved) continue;
-        if (m_precision.IsModernContinuous()) {
-            const DVec3 target = m_party[i - 1u].position_precise;
-            m_party[i].position_precise =
-                m_party[i].position_precise + (target - m_party[i].position_precise) * kFollowerFollowLerpF64;
-            m_party[i].position =
-                Vec3{static_cast<f32>(m_party[i].position_precise.x), static_cast<f32>(m_party[i].position_precise.y),
-                     static_cast<f32>(m_party[i].position_precise.z)};
-            m_party[i].heading_rad = m_party[i - 1u].heading_rad;
-        } else {
-            const Vec3 target = m_party[i - 1u].position;
-            m_party[i].position = m_party[i].position + (target - m_party[i].position) * kFollowerFollowLerp;
-            m_party[i].position_precise =
-                DVec3{static_cast<f64>(m_party[i].position.x), static_cast<f64>(m_party[i].position.y),
-                      static_cast<f64>(m_party[i].position.z)};
-        }
-        m_party[i].facing = m_party[i - 1u].facing;
+        const usize offset = std::min(m_trail_count - 1u, i * kFollowerTrailSpacing);
+        const usize sample_idx = (m_trail_head + kFollowerTrailCapacity - offset) % kFollowerTrailCapacity;
+        const DVec3 sample = m_leader_trail[sample_idx];
+        m_party[i].position_precise = sample;
+        m_party[i].position = Vec3{static_cast<f32>(sample.x), static_cast<f32>(sample.y), static_cast<f32>(sample.z)};
+        m_party[i].facing = m_leader_facing_trail[sample_idx];
+        const Vec2 dir = kFacingDirVec[m_party[i].facing & kFacingMask];
+        m_party[i].heading_rad = std::atan2(static_cast<f64>(dir.x), static_cast<f64>(dir.y));
     }
 }
 
@@ -336,6 +371,9 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
     }
 
     report.personal_hits = StepPersonalAction(world, area, input);
+    for (const auto& hit : report.personal_hits) {
+        if (hit.pushed_rock) report.pushed_rock = true;
+    }
     if (m_precision.IsModernContinuous()) {
         if (report.leader_intent == PartyWalk::Intent::TryStep) StepContinuousMovement(world, area, input, report);
     } else {

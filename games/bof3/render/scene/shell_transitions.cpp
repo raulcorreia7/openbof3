@@ -1,3 +1,5 @@
+#include <bof3/systems/party/post_battle_recovery.hpp>
+
 #include "scene_host_internal.hpp"
 
 #include <algorithm>
@@ -16,6 +18,10 @@ constexpr u32 kInitialZenny = 100u;
 constexpr f64 kDefaultAccuracyPct = 100.0;
 constexpr f64 kDefaultEnemyAccuracyPct = 95.0;
 constexpr f64 kDefaultCritPct = 6.0;
+constexpr usize kHolyResistSlot = 5u;
+constexpr u32 kEnemyCounterActionFlag = 1u << 4u;
+constexpr u8 kDefaultEnemyReprisalPct = 15u;
+constexpr u8 kDefaultPartyReprisalPct = 10u;
 
 void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     id.name.fill('\0');
@@ -353,6 +359,17 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.submenu_stack_ids.reserve(kInitialBattleReserve);
 
     auto& reg = m_world.Registry();
+    battle.resolver.SetActiveField(m_current_area);
+    for (const entt::entity m : m_roster.active_members) {
+        if (m == entt::null || !reg.valid(m)) continue;
+        (void)reg.get_or_emplace<StatusAilments>(m);
+        auto& pflags = reg.get_or_emplace<battle::CombatFlags>(m);
+        if (!pflags.can_counter && pflags.reprisal_pct == 0u) {
+            pflags.can_counter = true;
+            pflags.reprisal_pct = kDefaultPartyReprisalPct;
+        }
+        (void)reg.get_or_emplace<party::PartyCondition>(m);
+    }
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const Enemy& def = battle.enemy_defs[i];
         const entt::entity e = reg.create();
@@ -372,6 +389,23 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
         attrs.accuracy = kDefaultEnemyAccuracyPct;
         reg.emplace<party::ResolvedAttributes>(e, attrs);
+
+        ElementalAffinity aff{};
+        aff.resistance.fill(kDefaultElementRank);
+        const usize res_count = std::min(def.resistances.size(), ElementalAffinity::kElementCount);
+        for (usize r = 0u; r < res_count; ++r) {
+            aff.resistance[r] = def.resistances[r];
+        }
+        reg.emplace<ElementalAffinity>(e, aff);
+        reg.emplace<StatusAilments>(e);
+
+        battle::CombatFlags eflags{};
+        eflags.undead = (aff.resistance[kHolyResistSlot] == 0u);
+        if ((def.action_flags & kEnemyCounterActionFlag) != 0u) {
+            eflags.can_counter = true;
+            eflags.reprisal_pct = kDefaultEnemyReprisalPct;
+        }
+        reg.emplace<battle::CombatFlags>(e, eflags);
         battle.enemies.push_back(e);
     }
 
@@ -418,6 +452,8 @@ void ShellHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::Formati
     m_window_style = cfg.window_skin;
     m_message_speed = cfg.message_speed;
     m_mono_sound = !cfg.stereo;
+    m_cursor_memory = cfg.cursor_memory;
+    m_vibration = cfg.vibration;
     m_battle_formation = formation;
     SyncAudioMix();
 }
@@ -433,9 +469,30 @@ void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
     if (resolved_camp_map == nullptr) {
         resolved_camp_map = m_current_area;
     }
+    std::vector<menu::MasterDollEntry> default_dolls{};
+    Span<const menu::MasterDollEntry> dolls = unlocked_masters;
+    if (dolls.empty()) {
+        constexpr usize kDefaultStarterDolls = 3u;
+        const entt::entity leader =
+            !m_roster.active_members.empty() ? m_roster.active_members.front() : m_roster.leader;
+        const auto cur_master = party::MasterRoster::CurrentMaster(m_world.Registry(), leader);
+        for (const auto& rec : m_masters.All()) {
+            const auto id_u32 = static_cast<u32>(rec.id);
+            const bool apprenticed = cur_master.has_value() && *cur_master == rec.id;
+            if (id_u32 < kDefaultStarterDolls || apprenticed) {
+                default_dolls.push_back(menu::MasterDollEntry{
+                    .master_id = id_u32,
+                    .name = rec.name.empty() ? Str{rec.slug} : rec.name,
+                    .texture_id = menu::kDefaultMasterDollTexBaseId + id_u32,
+                    .apprenticed = apprenticed,
+                });
+            }
+        }
+        dolls = default_dolls;
+    }
     CampSceneState camp{};
     camp.return_area_id = return_area_id;
-    camp.scene.Enter(return_area_id, resolved_camp_map, m_world.Registry(), m_roster, unlocked_masters);
+    camp.scene.Enter(return_area_id, resolved_camp_map, m_world.Registry(), m_roster, dolls);
     m_scene = std::move(camp);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
@@ -447,6 +504,8 @@ void ShellHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     menu_scene.config.window_skin = m_window_style;
     menu_scene.config.message_speed = m_message_speed;
     menu_scene.config.stereo = !m_mono_sound;
+    menu_scene.config.cursor_memory = m_cursor_memory;
+    menu_scene.config.vibration = m_vibration;
     menu_scene.camp_menu.SetFormation(m_battle_formation);
     menu_scene.camp_menu.Open(tab);
     m_scene = std::move(menu_scene);
