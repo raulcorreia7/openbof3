@@ -62,5 +62,7 @@ private:
 
 [[nodiscard]] std::unique_ptr<io::IFileWatcher> MakeNativeFileWatcher(u64 debounce_ms = kDefaultFileWatcherDebounceMs);
 [[nodiscard]] std::unique_ptr<io::IFileWatcher> MakePollingFileWatcher(u64 debounce_ms = kDefaultFileWatcherDebounceMs);
+[[nodiscard]] std::unique_ptr<io::IFileWatcher> OpenDirectoryWatcher(StrView directory,
+                                                                     u64 debounce_ms = kDefaultFileWatcherDebounceMs);
 
 } // namespace platform

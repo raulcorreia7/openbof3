@@ -107,7 +107,7 @@ TEST_CASE("platform::InputController supports custom mod actions, look axes, tri
     CHECK(loaded.HasAction(custom_action));
 }
 
-TEST_CASE("platform::FileWatcher detects create, modify, subdir, and delete with OS-native backend") {
+TEST_CASE("platform::FileWatcher detects create, modify, nested subdir, and delete with OS-native backend") {
     TempDirGuard tmp("watcher");
     platform::FileWatcher watcher(0u);
     CHECK(watcher.WatchDirectory(tmp.dir.string()));
@@ -115,25 +115,55 @@ TEST_CASE("platform::FileWatcher detects create, modify, subdir, and delete with
     CHECK(platform::FileWatcher::BackendName() == "inotify");
 #endif
 
-    const auto script_path = tmp.dir / "control.luau";
-    WriteTextFile(script_path, "return 1\n");
-    auto events = watcher.PollChanges();
     const auto has_path = [](const std::vector<io::FileChangeEvent>& list, StrView target, bool removed) {
         return std::ranges::any_of(
             list, [&](const io::FileChangeEvent& ev) { return ev.path == target && ev.removed == removed; });
     };
+
+    const auto script_path = tmp.dir / "control.luau";
+    WriteTextFile(script_path, "return 1\n");
+    auto events = watcher.PollChanges();
     CHECK(has_path(events, "control.luau", false));
 
     WriteTextFile(script_path, "return 2\n");
     events = watcher.PollChanges();
     CHECK(has_path(events, "control.luau", false));
 
+    // Nested subdirectory created dynamically must retain the watched root for exact relative paths.
     std::error_code ec;
+    const auto nested_dir = tmp.dir / "a" / "b" / "c";
+    std::filesystem::create_directories(nested_dir, ec);
+    const auto nested_file = nested_dir / "nested.luau";
+    WriteTextFile(nested_file, "return 3\n");
+    events = watcher.PollChanges();
+    CHECK(has_path(events, "a/b/c/nested.luau", false));
+
+    WriteTextFile(nested_file, "return 4\n");
+    events = watcher.PollChanges();
+    CHECK(has_path(events, "a/b/c/nested.luau", false));
+
+    const auto deeper_dir = nested_dir / "d";
+    std::filesystem::create_directories(deeper_dir, ec);
+    const auto deeper_file = deeper_dir / "deep.txt";
+    WriteTextFile(deeper_file, "deep\n");
+    events = watcher.PollChanges();
+    CHECK(has_path(events, "a/b/c/d/deep.txt", false));
+
     std::filesystem::remove(script_path, ec);
     events = watcher.PollChanges();
     CHECK(has_path(events, "control.luau", true));
 
     watcher.Stop();
+
+    auto opened = platform::OpenDirectoryWatcher(tmp.dir.string(), 0u);
+    REQUIRE(opened != nullptr);
+    CHECK(platform::OpenDirectoryWatcher((tmp.dir / "does_not_exist").string(), 0u) == nullptr);
+
+    auto debounced = platform::MakeNativeFileWatcher(60'000u);
+    REQUIRE(debounced->WatchDirectory(tmp.dir.string()));
+    WriteTextFile(tmp.dir / "debounced.luau", "return 5\n");
+    CHECK(debounced->PollChanges().empty());
+    debounced->Stop();
 }
 
 TEST_CASE("platform::AudioOutputDevice and DynamicRangeCompressor attenuate hot signals cleanly") {

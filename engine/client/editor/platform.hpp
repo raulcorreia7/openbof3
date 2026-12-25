@@ -34,8 +34,10 @@ using platform::kDefaultWindowWidth;
 using platform::kMouseButtonLeft;
 using platform::kMouseButtonMiddle;
 using platform::kMouseButtonRight;
+using platform::MakeNativeFileWatcher;
 using platform::MakePollingFileWatcher;
 using platform::MouseState;
+using platform::OpenDirectoryWatcher;
 using platform::PollFileWatcher;
 using platform::WindowDesc;
 
