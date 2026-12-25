@@ -74,14 +74,17 @@ def _verify_client_pack_boot(
     shot = run_dir / capture_name
     rot_shot = run_dir / f"rot-{capture_name}"
     cmds = [
-        "menu 1",
-        "menu 1",
-        "none 24",
-        "confirm 1",
-        "menu 1",
-        "menu 1",
+        "menu 2",
+        "none 2",
+        "menu 2",
+        "none 40",
+        "confirm 2",
+        "none 2",
+        "menu 2",
+        "none 2",
+        "menu 2",
         f"none 20 {shot}",
-        f"next 1 {rot_shot}",
+        f"next 2 {rot_shot}",
     ]
     args = [
         str(executable),
