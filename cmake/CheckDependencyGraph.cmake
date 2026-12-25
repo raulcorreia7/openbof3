@@ -90,7 +90,7 @@ function(openbof_check_dependency_graph)
 	set(layer_schema bof3_schema bof3_codecs)
 	set(layer_game bof3_slice bof3_story bof3_game sandbox_game
 		bof3_field bof3_battle bof3_party bof3_inventory bof3_scenario bof3_dialogue
-		bof3_ui bof3_audio bof3_media bof3_world_map bof3_minigames bof3_scripting bof3_save)
+		bof3_ui bof3_audio bof3_media bof3_world_map bof3_minigames bof3_scripting bof3_save bof3_title)
 	set(layer_adapters bof3_emi bof3_importer)
 	set(layer_hosts openbof_headless openbof_client openbof_editor_host openbof_web)
 
