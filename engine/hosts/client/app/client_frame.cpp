@@ -80,6 +80,7 @@ void ApplyFrameAudioCommands(sim::RenderFrameOutput& frame) {
             break;
         case AudioCommand::Kind::PlayVoice:
         case AudioCommand::Kind::SetReverb:
+        case AudioCommand::Kind::SetVoiceParams:
             break;
         }
     }
