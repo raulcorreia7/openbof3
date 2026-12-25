@@ -73,7 +73,8 @@ bool GameHost::OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 
     return true;
 }
 
-bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol, ResolvedModule& out) {
+bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol, ResolvedModule& out,
+                                 bool is_shadow) {
     core::DynLib lib;
     if (!lib.Open(shadow_path)) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to open shadow game module library");
@@ -87,7 +88,7 @@ bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, c
     if (!ResolveModuleSymbol(lib, requested, mod_api, used_symbol)) return false;
 
     out.lib = std::move(lib);
-    out.shadow = Str(shadow_path);
+    out.shadow = is_shadow ? Str(shadow_path) : Str{};
     out.resolved_source = Str(resolved_source);
     out.entry_symbol = std::move(used_symbol);
     out.module_api = mod_api;
@@ -131,7 +132,7 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
     return true;
 }
 
-bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol) {
+bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol, bool shadow_copy) {
     if (m_world.Dispatching()) return false;
     if (IsLoaded()) Unload();
 
@@ -142,9 +143,9 @@ bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol) {
     }
 
     ResolvedModule mod{};
-    if (!OpenShadowModule(resolved, entry_symbol, m_reload_generation + 1u, mod)) {
-        return false;
-    }
+    const bool opened = shadow_copy ? OpenShadowModule(resolved, entry_symbol, m_reload_generation + 1u, mod)
+                                    : OpenShadowLibrary(resolved, resolved, entry_symbol, mod, false);
+    if (!opened) return false;
     return ActivateLoadedModule(std::move(mod), Activation::Load, nullptr);
 }
 

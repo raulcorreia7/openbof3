@@ -67,7 +67,8 @@ void BindGlVertexAttributesForSlot(const detail::PipelineRecord& pso, GLuint gl_
 bool push_uniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
                   ByteSpan data) noexcept {
     if (cl == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) return false;
-    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << 32u) ^ core::Fnv1a64(data));
+    FnvMixU64(cl->stats.frame_hash,
+              tag ^ (u64{slot} << 32u) ^ ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size()));
     return true;
 }
 

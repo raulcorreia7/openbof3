@@ -274,8 +274,10 @@ void Client::ConfigureBridgeAndPerf() {
 }
 
 void Client::OpenRuntimeModule() {
+    const bool shadow_copy =
+        m_sim.options.dev_mode || (m_sim.bridge.perf.mod_live_reload && !m_sim.bridge.perf.vanilla_mode);
     if (m_sim.options.standalone || (!m_sim.options.packs.empty() && m_sim.options.disc.empty())) {
-        if (!m_sim.host.LoadDynamic(m_sim.options.game))
+        if (!m_sim.host.LoadDynamic(m_sim.options.game, nullptr, shadow_copy))
             throw std::runtime_error("cannot start game module " + m_sim.options.game + ": " +
                                      m_sim.bridge.frame.status_banner);
     } else {
@@ -368,7 +370,8 @@ void Client::OpenGame() {
     bridge.content.data = std::shared_ptr<const void>(raw_data, [raw_handle, release_fn](const void*) {
         if (release_fn && raw_handle) release_fn(raw_handle);
     });
-    if (!m_sim.host.LoadDynamic(options.game))
+    const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
+    if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
 }
 

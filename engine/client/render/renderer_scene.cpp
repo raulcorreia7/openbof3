@@ -5,7 +5,7 @@
 #include "renderer_internal.hpp"
 
 #include <algorithm>
-#include <bit>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -15,39 +15,47 @@ namespace {
 
 constexpr Vec2 kWhite{0.5f, 0.5f};
 
-void HashF32(u64& hash, f32 v) noexcept {
-    hash = core::Fnv1a64MixU64(hash, std::bit_cast<u32>(v));
-}
+// Padding-free contiguous projection of static triangle fields for bulk hashing.
+struct PackedStaticTri {
+    u64 handle_key = 0u;
+    Vec2 a{};
+    Vec2 b{};
+    Vec2 c{};
+    Vec4 rgba{};
+    Vec2 uv_a{};
+    Vec2 uv_b{};
+    Vec2 uv_c{};
+    f32 z_a = 0.0f;
+    f32 z_b = 0.0f;
+    f32 z_c = 0.0f;
+    u32 flags = 0u;
+    Vec4 rgba_b{};
+    Vec4 rgba_c{};
+};
 
-void HashVec2(u64& hash, Vec2 v) noexcept {
-    HashF32(hash, v.x);
-    HashF32(hash, v.y);
-}
+static_assert(sizeof(PackedStaticTri) == 120u, "PackedStaticTri must have zero implicit padding");
 
-void HashVec4(u64& hash, Vec4 v) noexcept {
-    HashF32(hash, v.x);
-    HashF32(hash, v.y);
-    HashF32(hash, v.z);
-    HashF32(hash, v.w);
-}
-
-void HashTriangleFields(u64& hash, const sim::RenderTriangle& tri) noexcept {
-    HashVec2(hash, tri.a);
-    HashVec2(hash, tri.b);
-    HashVec2(hash, tri.c);
-    HashVec4(hash, tri.rgba);
-    HashVec2(hash, tri.uv_a);
-    HashVec2(hash, tri.uv_b);
-    HashVec2(hash, tri.uv_c);
-    HashF32(hash, tri.z_a);
-    HashF32(hash, tri.z_b);
-    HashF32(hash, tri.z_c);
-    const u64 flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
-                      (tri.solid_flash ? 8u : 0u) | (static_cast<u64>(tri.blend) << 4u);
-    hash = core::Fnv1a64MixU64(hash, flags);
+void PackStaticTriangle(PackedStaticTri& out, rhi::TextureHandle handle, const sim::RenderTriangle& tri) noexcept {
+    constexpr u32 kGenerationShift = 32u;
+    out.handle_key = static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << kGenerationShift);
+    out.a = tri.a;
+    out.b = tri.b;
+    out.c = tri.c;
+    out.rgba = tri.rgba;
+    out.uv_a = tri.uv_a;
+    out.uv_b = tri.uv_b;
+    out.uv_c = tri.uv_c;
+    out.z_a = tri.z_a;
+    out.z_b = tri.z_b;
+    out.z_c = tri.z_c;
+    out.flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
+                (tri.solid_flash ? 8u : 0u) | (static_cast<u32>(tri.blend) << 4u);
     if (tri.has_vertex_colors) {
-        HashVec4(hash, tri.rgba_b);
-        HashVec4(hash, tri.rgba_c);
+        out.rgba_b = tri.rgba_b;
+        out.rgba_c = tri.rgba_c;
+    } else {
+        out.rgba_b = {};
+        out.rgba_c = {};
     }
 }
 
@@ -80,18 +88,28 @@ void PushTriangleVertices(std::vector<Vertex>& out, const sim::RenderTriangle& t
 
 bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const Texture> images, usize& out_count,
                          u64& out_hash) noexcept {
+    constexpr usize kBatchSize = 16u;
+    constexpr u64 kStaticHashSeed = 0x9e3779b97f4a7c15ULL;
+    std::array<PackedStaticTri, kBatchSize> batch{};
+    usize buffered = 0u;
+    u64 hash = kStaticHashSeed;
+    const auto flush = [&]() noexcept {
+        if (buffered == 0u) return;
+        const u64 chunk = ankerl::unordered_dense::detail::hash_bytes(batch.data(), buffered * sizeof(PackedStaticTri));
+        hash = ankerl::unordered_dense::detail::hash_impl::mix(hash ^ chunk, static_cast<u64>(buffered));
+        buffered = 0u;
+    };
+
     out_count = 0u;
-    out_hash = core::kFnv1a64OffsetBasis;
     for (const auto& tri : triangles) {
         if (tri.texture > images.size()) return false;
         if (!IsStaticTerrain(tri)) continue;
         ++out_count;
-        const auto handle = images[tri.texture - 1].handle;
-        constexpr u32 kGenerationShift = 32u;
-        out_hash = core::Fnv1a64MixU64(out_hash, static_cast<u64>(handle.index) |
-                                                     (static_cast<u64>(handle.generation) << kGenerationShift));
-        HashTriangleFields(out_hash, tri);
+        PackStaticTriangle(batch[buffered++], images[tri.texture - 1].handle, tri);
+        if (buffered == kBatchSize) flush();
     }
+    flush();
+    out_hash = out_count == 0u ? 0u : hash;
     return true;
 }
 
