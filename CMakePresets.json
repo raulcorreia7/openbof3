@@ -34,6 +34,17 @@
       }
     },
     {
+      "name": "linux-sandbox",
+      "displayName": "Standalone Sandbox Total Conversion (Zero BOF3, Zero Client)",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "OPENBOF_BUILD_BOF3": "OFF",
+        "OPENBOF_BUILD_CLIENT": "OFF",
+        "OPENBOF_BUILD_SANDBOX": "ON"
+      }
+    },
+    {
       "name": "linux-dev",
       "displayName": "Linux Fast Dev (Ninja, -Og -g1, Split DWARF, EnTT PCH)",
       "inherits": "linux-base",
@@ -157,6 +168,10 @@
       "configurePreset": "linux-sdk"
     },
     {
+      "name": "linux-sandbox",
+      "configurePreset": "linux-sandbox"
+    },
+    {
       "name": "linux-dev",
       "configurePreset": "linux-dev"
     },
@@ -226,6 +241,11 @@
       "configurePreset": "linux-sdk"
     },
     {
+      "name": "linux-sandbox",
+      "inherits": "linux-test-base",
+      "configurePreset": "linux-sandbox"
+    },
+    {
       "name": "linux-dev",
       "inherits": "linux-test-base",
       "configurePreset": "linux-dev"
@@ -273,6 +293,23 @@
     }
   ],
   "workflowPresets": [
+    {
+      "name": "linux-sandbox",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "linux-sandbox"
+        },
+        {
+          "type": "build",
+          "name": "linux-sandbox"
+        },
+        {
+          "type": "test",
+          "name": "linux-sandbox"
+        }
+      ]
+    },
     {
       "name": "linux-debug",
       "steps": [
