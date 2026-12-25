@@ -1,0 +1,150 @@
+#pragma once
+
+// All 17 retail BOF3 Masters hydrated from GameContent::catalog via CatalogView,
+// including retail-verified Bais/Lang/Lee/Wynn 3-level special rewards (fixing copy-pasted
+// Bunyan skill milestones against bof3-decomp/src/overlays/menu/sisyou/00/master.c).
+
+#include <bof3/core/catalog_view.hpp>
+#include <bof3/modding/rule_pipelines.hpp>
+#include <bof3/party/progression.hpp>
+#include <engine/core/memory/small_vector.hpp>
+#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
+
+#include <array>
+#include <entt/entity/registry.hpp>
+
+namespace bof3::party {
+
+using ::core::i32;
+using ::core::i64;
+using ::core::Opt;
+using ::core::Span;
+using ::core::Str;
+using ::core::StrID;
+using ::core::StrView;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
+
+inline constexpr usize kMasterCount = 17u;
+inline constexpr usize kMaxMasterMilestones = 6u;
+inline constexpr usize kMaxMasterSecondaryMods = 4u;
+inline constexpr u32 kSkillInkItemId = 88u;
+inline constexpr u32 kSpecialMasterRewardLevels = 3u;
+inline constexpr u32 kCupidsLyreAccessoryId = 15u;
+
+enum class MasterId : u8 {
+    Bunyan = 0,
+    Mygas = 1,
+    Yggdrasil = 2,
+    Dlonzo = 3,
+    Fahl = 4,
+    Durandal = 5,
+    Giotto = 6,
+    Hondara = 7,
+    Emitai = 8,
+    Deis = 9,
+    Hachio = 10,
+    Bais = 11,
+    Lang = 12,
+    Lee = 13,
+    Wynn = 14,
+    Ladon = 15,
+    Meryleep = 16,
+};
+
+enum class MasterModKind : u8 {
+    None = 0,
+    FireResist,
+    HolyResist,
+    StatusResist,
+    DeathResist,
+    SurpriseChance,
+    Evasion,
+    Accuracy,
+    CriticalChance,
+};
+
+// Verified against bof3-decomp/src/overlays/menu/sisyou/00/master.c (Master_LessonGrant):
+// Bais, Lang, Lee, and Wynn grant special 3-level rewards instead of skill lessons.
+enum class MasterSpecialRewardKind : u8 {
+    None = 0,
+    UnlockAttackFormation, // Bais (menu_flags |= 1 << CHAR_INDEX_TEEPO)
+    GrantCupidsLyre,       // Lang (ACCESSORY_CUPIDS_LYRE)
+    UnlockChainFormation,  // Lee  (menu_flags |= 1 << CHAR_INDEX_REI)
+    UnlockRefugeFormation, // Wynn (menu_flags |= 1 << CHAR_INDEX_MOMO)
+};
+
+struct MasterStatDeltas {
+    i32 hp = 0;
+    i32 ap = 0;
+    i32 power = 0;
+    i32 defense = 0;
+    i32 agility = 0;
+    i32 intelligence = 0;
+
+    [[nodiscard]] constexpr bool operator==(const MasterStatDeltas&) const noexcept = default;
+};
+
+struct MasterMilestone {
+    u32 levels_required = 0u;
+    u32 skill_id = 0u;
+};
+
+struct MasterSecondaryMod {
+    MasterModKind kind = MasterModKind::None;
+    i32 delta = 0;
+};
+
+struct MasterRecord {
+    MasterId id = MasterId::Bunyan;
+    StrView slug{};
+    Str name{};
+    MasterStatDeltas deltas{};
+    std::array<MasterMilestone, kMaxMasterMilestones> milestones{};
+    u8 milestone_count = 0u;
+    MasterSpecialRewardKind special_reward = MasterSpecialRewardKind::None;
+    u32 special_reward_levels = 0u;
+    std::array<MasterSecondaryMod, kMaxMasterSecondaryMods> secondary_mods{};
+    u8 secondary_mod_count = 0u;
+};
+
+struct MasterApprenticeship {
+    Opt<MasterId> current_master{};
+    u32 levels_under_master = 0u;
+    bool special_reward_claimed = false;
+};
+
+struct MasterLevelUpOutcome {
+    MasterStatDeltas applied_deltas{};
+    ::core::SmallVector<u32, kMaxMasterMilestones> unlocked_skills{};
+    MasterSpecialRewardKind unlocked_special_reward = MasterSpecialRewardKind::None;
+};
+
+class MasterRoster {
+public:
+    MasterRoster();
+    explicit MasterRoster(const core::CatalogView& catalog);
+
+    void HydrateFromCatalog(const core::CatalogView& catalog);
+
+    [[nodiscard]] const MasterRecord& Get(MasterId id) const noexcept;
+    [[nodiscard]] const MasterRecord* FindBySlug(StrView slug) const noexcept;
+    [[nodiscard]] Span<const MasterRecord> All() const noexcept { return m_records; }
+
+    static void Enroll(entt::registry& reg, entt::entity member, MasterId id);
+    static void Quit(entt::registry& reg, entt::entity member);
+    [[nodiscard]] static Opt<MasterId> CurrentMaster(const entt::registry& reg, entt::entity member) noexcept;
+
+    // Advances apprenticeship by 1 level, updates unified CharacterProgression with any
+    // newly unlocked milestone skills, and reports special rewards (Bais/Lang/Lee/Wynn).
+    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(entt::registry& reg, entt::entity member,
+                                                    sim::RulePipelineRegistry* rules = nullptr,
+                                                    ::core::FrameArena* arena = nullptr) const;
+
+private:
+    std::array<MasterRecord, kMasterCount> m_records{};
+};
+
+} // namespace bof3::party

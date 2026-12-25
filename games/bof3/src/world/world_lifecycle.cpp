@@ -350,7 +350,8 @@ bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
     setup.scripted = scripted;
     setup.preemptive = preemptive;
     setup.ambush = ambush;
-    setup.options.rng_mode = ctx.session.config.rng_mode == 0u ? sim::RngMode::Modern : sim::RngMode::Original;
+    setup.options.rng_mode = ctx.session.config.rng_mode == 0u ? sim::RngMode::Original
+                                                               : static_cast<sim::RngMode>(ctx.session.config.rng_mode);
     setup.options.vanilla_caps = ctx.session.config.vanilla_caps;
     setup.party_entities = ctx.party.active_members;
     setup.party_slugs = slugs;

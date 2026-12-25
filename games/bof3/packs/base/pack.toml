@@ -1,0 +1,6 @@
+[pack]
+id = "bof3.base"
+version = "0.1.0"
+requires_sdk = "1.0.0"
+type = "base"
+title = "Breath of Fire III Retail Base Rules"

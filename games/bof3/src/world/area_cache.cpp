@@ -8,59 +8,11 @@ namespace bof3 {
 namespace detail {
 namespace {
 
-constexpr i32 kMaxSpawnSearchRadius = 16;
-constexpr u32 kMinWalkableNeighbors = 2u;
-constexpr std::array<std::pair<i32, i32>, 4> kCardinalOffsets{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
-
 [[nodiscard]] Vec2 PickSpawn(const FieldMap& area) noexcept {
     for (const auto& p : area.placements) {
         if (p.kind == PlacementKind::Entrance) return p.position;
     }
     return {static_cast<f32>(area.width) * 0.5f, static_cast<f32>(area.height) * 0.5f};
-}
-
-[[nodiscard]] bool IsWalkableCell(const FieldMap& area, i32 cx, i32 cz) noexcept {
-    if (cx < 0 || cz < 0) return false;
-    if (std::cmp_greater_equal(cx, area.width) || std::cmp_greater_equal(cz, area.height)) return false;
-    return !HasFlag(SampleCellFlags(area, cx, cz), CellFlags::Blocked);
-}
-
-[[nodiscard]] u32 CountWalkableNeighbors(const FieldMap& area, i32 cx, i32 cz) noexcept {
-    const Vec2 from{static_cast<f32>(cx) + 0.5f, static_cast<f32>(cz) + 0.5f};
-    u32 count = 0u;
-    for (const auto& [dx, dz] : kCardinalOffsets) {
-        bool ladder = false;
-        const Vec2 to{static_cast<f32>(cx + dx) + 0.5f, static_cast<f32>(cz + dz) + 0.5f};
-        if (CanStepWalkmesh(area, from, to, 0u, ladder)) ++count;
-    }
-    return count;
-}
-
-[[nodiscard]] Opt<Vec2> FindRingSpawn(const FieldMap& area, i32 base_x, i32 base_z, i32 radius) noexcept {
-    for (i32 dz = -radius; dz <= radius; ++dz) {
-        for (i32 dx = -radius; dx <= radius; ++dx) {
-            if (std::abs(dx) != radius && std::abs(dz) != radius) continue;
-            const i32 nx = base_x + dx;
-            const i32 nz = base_z + dz;
-            if (IsWalkableCell(area, nx, nz) && CountWalkableNeighbors(area, nx, nz) >= kMinWalkableNeighbors) {
-                return Vec2{static_cast<f32>(nx) + 0.5f, static_cast<f32>(nz) + 0.5f};
-            }
-        }
-    }
-    return {};
-}
-
-[[nodiscard]] Vec2 ResolveWalkableSpawn(const FieldMap& area, Vec2 candidate) noexcept {
-    if (area.width == 0u || area.height == 0u) return candidate;
-    const i32 base_x = static_cast<i32>(std::floor(candidate.x));
-    const i32 base_z = static_cast<i32>(std::floor(candidate.y));
-    if (IsWalkableCell(area, base_x, base_z) && CountWalkableNeighbors(area, base_x, base_z) >= 1u) {
-        return candidate;
-    }
-    for (i32 r = 1; r <= kMaxSpawnSearchRadius; ++r) {
-        if (const auto found = FindRingSpawn(area, base_x, base_z, r)) return *found;
-    }
-    return candidate;
 }
 
 } // namespace
@@ -77,8 +29,7 @@ void EnterFieldArea(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& s
     auto& s = ctx.session;
     s.current_area_index = area_index;
     s.current_area_id = area->area_id;
-    const Vec2 raw_spawn = explicit_spawn ? *explicit_spawn : PickSpawn(*area);
-    const Vec2 spawn = ResolveWalkableSpawn(*area, raw_spawn);
+    const Vec2 spawn = explicit_spawn ? *explicit_spawn : PickSpawn(*area);
     const f32 h = SampleTerrainHeight(area->width, area->height, area->corner_heights, spawn);
     s.player_position = {spawn.x, h, spawn.y};
     s.geometry_count = static_cast<u32>(area->geometry.size());
