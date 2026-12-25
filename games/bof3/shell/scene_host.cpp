@@ -139,10 +139,25 @@ void ShellHost::EnterTitle(const io::Vfs* vfs) {
     m_cadence.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
 }
 
+void ShellHost::SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept {
+    m_precision = policy;
+    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+        field->controller.SetPrecisionPolicy(policy);
+    }
+}
+
+bool ShellHost::SetPrecisionFromName(StrView name) noexcept {
+    const auto parsed = bof3::core::ParseQuantizationMode(name);
+    if (!parsed.has_value()) return false;
+    SetPrecisionMode(*parsed);
+    return true;
+}
+
 void ShellHost::EnterField(u16 area_id, StrView area_slug, Vec3 spawn_pos) {
     FieldScene field{};
     field.area_id = area_id;
     field.area_slug = Str(area_slug);
+    field.controller.SetPrecisionPolicy(m_precision);
     FieldMap dummy_area{};
     dummy_area.area_id = field.area_slug;
     field.controller.LoadArea(dummy_area, spawn_pos);

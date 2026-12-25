@@ -29,7 +29,8 @@ int RunCookPack(const Options& options) {
     std::vector<cstr> mod_ptrs;
     mod_ptrs.reserve(options.mods.size());
     for (const auto& m : options.mods) mod_ptrs.push_back(m.c_str());
-    char err_buf[512]{};
+    constexpr usize kErrorBufBytes = 512u;
+    char err_buf[kErrorBufBytes]{};
     if (!cook_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(),
                   options.cook_pack.c_str(), err_buf, sizeof(err_buf))) {
         throw std::runtime_error("pack cooking failed: " + Str{err_buf});
@@ -61,6 +62,7 @@ int main(int argc, char** argv) try {
                   << "  --cook-pack FILE      Cook --disc content into a standalone .pk4 pack and exit\n"
                   << "  --mod PATH            Load a pack directory or .pk4 (repeat for multiple packs)\n"
                   << "  --ui-backend MODE     UI presentation backend: overlay (default) or rml\n"
+                  << "  --precision MODE      Coordinate/angle precision: retail (default) or modern\n"
                   << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"
                   << "  --mute-audio          Mute all audio output\n"
                   << "  --standalone          Run --game FILE without a disc, adapter, or movie\n";

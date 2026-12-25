@@ -22,8 +22,8 @@ bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out
 
 void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
-              << " --pack <dir> [--disc|--source <path>] [--game <lib.so>] [--ticks N] [--physics] "
-                 "[--verify-zero-alloc] [--verify-formats]\n";
+              << " --pack <dir> [--disc|--source <path>] [--game <lib.so>] [--precision retail|modern] [--ticks N] "
+                 "[--physics] [--verify-zero-alloc] [--verify-formats]\n";
 }
 
 bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
@@ -89,6 +89,12 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
             opts.disc_source = Str(value);
         } else if (MatchValueArg(argc, argv, i, "--game", value)) {
             opts.game_lib = Str(value);
+        } else if (MatchValueArg(argc, argv, i, "--precision", value)) {
+            if (value != "retail" && value != "modern") {
+                std::cerr << "headless: expected --precision retail or modern\n";
+                return 2;
+            }
+            opts.precision = Str(value);
         } else if (MatchValueArg(argc, argv, i, "--ticks", value)) {
             u32 parsed_ticks = 0u;
             const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);

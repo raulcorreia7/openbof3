@@ -1,7 +1,9 @@
 #include <bof3/field/field_controller.hpp>
+#include <engine/sim/physics.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace bof3::field {
@@ -13,7 +15,17 @@ constexpr u32 kSwitchCameraSpeed = 2u;
 constexpr i32 kSwitchMaxStepHeight = 64;
 constexpr f32 kCellFractionPerTickBase = 1.0f / 16.0f;
 constexpr f32 kFollowerFollowLerp = 0.2f;
+constexpr f64 kFollowerFollowLerpF64 = 0.2;
 constexpr u32 kEncounterRngByteMask = 0xFFu;
+constexpr f64 kAnalogDeadzone = 1e-4;
+constexpr f64 kMaxSubstepLength = 0.125;
+constexpr f64 kMoveEpsilon = 1e-9;
+constexpr f64 kMinPushDistance = 1e-8;
+constexpr u32 kWallResolvePasses = 2u;
+constexpr f32 kPhysicsHalfHeight = 0.9f;
+constexpr usize kCornerCount = 4u;
+constexpr f64 kOctantStepRad = std::numbers::pi_v<f64> / 4.0;
+constexpr f64 kTwoPiF64 = 2.0 * std::numbers::pi_v<f64>;
 
 [[nodiscard]] bool InAreaBounds(const FieldMap& area, i32 cx, i32 cz) noexcept {
     return cx >= 0 && cz >= 0 && std::cmp_less(cx, area.width) && std::cmp_less(cz, area.height);
@@ -40,6 +52,96 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     if (mx < 0 && my > 0) return WalkStep::Facing::SouthWest;
     if (mx < 0 && my == 0) return WalkStep::Facing::West;
     return WalkStep::Facing::None;
+}
+
+[[nodiscard]] u8 HeadingToFacing8(f64 dx, f64 dz) noexcept {
+    // Map continuous (dx, dz) to nearest 8-way facing index matching kFacingDirVec:
+    // 0:NW(-1,-1), 1:N(0,-1), 2:NE(1,-1), 3:E(1,0), 4:SE(1,1), 5:S(0,1), 6:SW(-1,1), 7:W(-1,0).
+    constexpr std::array<u8, 8> kOctantToFacing{3u, 4u, 5u, 6u, 7u, 0u, 1u, 2u};
+    f64 angle = std::atan2(dz, dx);
+    if (angle < 0.0) angle += kTwoPiF64;
+    const auto octant = static_cast<usize>(std::llround(angle / kOctantStepRad)) & kFacingMask;
+    return kOctantToFacing[octant];
+}
+
+[[nodiscard]] bool IsCellSolidForWalkmesh(const FieldMap& area, i32 cx, i32 cz, i32 actor_height_fixed,
+                                          i32 max_step) noexcept {
+    if (!InAreaBounds(area, cx, cz)) return true;
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    if (idx < area.cell_flags.size()) {
+        const CellFlags flags = area.cell_flags[idx];
+        if (HasFlag(flags, CellFlags::Blocked)) return true;
+        if (HasFlag(flags, CellFlags::Ledge) && idx < area.corner_heights.size()) {
+            const i32 cell_h = static_cast<i32>(
+                std::lround(area.corner_heights[idx][0] * static_cast<f32>(FieldController::kTileHeightScale)));
+            if (cell_h - actor_height_fixed > max_step) return true;
+        }
+    }
+    return false;
+}
+
+void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, i32 actor_height_fixed,
+                              i32 max_step) noexcept {
+    const i32 base_cx = static_cast<i32>(std::floor(pos.x));
+    const i32 base_cz = static_cast<i32>(std::floor(pos.y));
+    const f64 r_sq = radius * radius;
+
+    for (u32 pass = 0u; pass < kWallResolvePasses; ++pass) {
+        for (i32 dz = -1; dz <= 1; ++dz) {
+            for (i32 dx = -1; dx <= 1; ++dx) {
+                const i32 cx = base_cx + dx;
+                const i32 cz = base_cz + dz;
+                if (!IsCellSolidForWalkmesh(area, cx, cz, actor_height_fixed, max_step)) continue;
+
+                const f64 min_x = static_cast<f64>(cx);
+                const f64 max_x = min_x + 1.0;
+                const f64 min_z = static_cast<f64>(cz);
+                const f64 max_z = min_z + 1.0;
+
+                const f64 closest_x = std::clamp(pos.x, min_x, max_x);
+                const f64 closest_z = std::clamp(pos.y, min_z, max_z);
+                const f64 diff_x = pos.x - closest_x;
+                const f64 diff_z = pos.y - closest_z;
+                const f64 dist_sq = diff_x * diff_x + diff_z * diff_z;
+
+                if (dist_sq >= r_sq) continue;
+                if (dist_sq > kMinPushDistance * kMinPushDistance) {
+                    const f64 dist = std::sqrt(dist_sq);
+                    const f64 push = radius - dist;
+                    pos.x += (diff_x / dist) * push;
+                    pos.y += (diff_z / dist) * push;
+                } else {
+                    // Circle center is inside the cell AABB; push out along nearest edge.
+                    const f64 pen_left = std::abs(pos.x - min_x);
+                    const f64 pen_right = std::abs(max_x - pos.x);
+                    const f64 pen_top = std::abs(pos.y - min_z);
+                    const f64 pen_bottom = std::abs(max_z - pos.y);
+                    const f64 min_pen = std::min({pen_left, pen_right, pen_top, pen_bottom});
+                    if (min_pen == pen_left) {
+                        pos.x = min_x - radius;
+                    } else if (min_pen == pen_right) {
+                        pos.x = max_x + radius;
+                    } else if (min_pen == pen_top) {
+                        pos.y = min_z - radius;
+                    } else {
+                        pos.y = max_z + radius;
+                    }
+                }
+            }
+        }
+    }
+}
+
+[[nodiscard]] bool OverlapsPhysicsBox(const sim::PhysicsWorld& physics, DVec2 pos, f64 y, f64 radius) {
+    const f32 r = static_cast<f32>(radius);
+    const f32 px = static_cast<f32>(pos.x);
+    const f32 py = static_cast<f32>(y);
+    const f32 pz = static_cast<f32>(pos.y);
+    const sim::Aabb query{
+        .min = Vec3{px - r, py, pz - r},
+        .max = Vec3{px + r, py + kPhysicsHalfHeight * 2.0f, pz + r},
+    };
+    return !physics.OverlapAabb(query).empty();
 }
 
 struct RockMapContext {
@@ -105,28 +207,73 @@ thread_local bool g_tls_personal_flag = false;
 
 } // namespace
 
-FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode) noexcept : m_sim_rng(sim_seed, rng_mode) {
+FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode, bof3::core::PrecisionPolicy precision) noexcept
+    : m_precision(precision), m_sim_rng(sim_seed, rng_mode) {
     m_party[0].form = CharacterForm::RyuChild;
     m_party[0].active = true;
+    m_camera.SetPrecisionPolicy(precision);
 }
 
-void FieldController::LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing) {
-    m_party[0].position = spawn_pos;
+void FieldController::SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept {
+    m_precision = policy;
+    m_camera.SetPrecisionPolicy(policy);
+    if (m_precision.IsRetailParity()) {
+        for (usize i = 0u; i < m_party_count; ++i) {
+            m_party[i].position = m_precision.QuantizeVec3(m_party[i].position);
+            m_party[i].position_precise =
+                DVec3{static_cast<f64>(m_party[i].position.x), static_cast<f64>(m_party[i].position.y),
+                      static_cast<f64>(m_party[i].position.z)};
+        }
+    }
+}
+
+void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 facing) {
+    const DVec3 precise = m_precision.QuantizeDVec3(spawn_pos);
+    const Vec3 pos_f32{static_cast<f32>(precise.x), static_cast<f32>(precise.y), static_cast<f32>(precise.z)};
+    m_party[0].position_precise = precise;
+    m_party[0].position = pos_f32;
     m_party[0].facing = facing & kFacingMask;
-    m_party[0].height_fixed = SampleCellHeightFixed(area, static_cast<i32>(std::floor(spawn_pos.x)),
-                                                    static_cast<i32>(std::floor(spawn_pos.z)));
+    const Vec2 dir = kFacingDirVec[m_party[0].facing];
+    m_party[0].heading_rad = std::atan2(static_cast<f64>(dir.x), static_cast<f64>(dir.y));
+    if (area.width > 0u && area.height > 0u) {
+        if (m_precision.IsModernContinuous()) {
+            const f64 walk_y = SampleWalkmeshHeight(area, precise.x, precise.z);
+            m_party[0].position_precise.y = walk_y;
+            m_party[0].position.y = static_cast<f32>(walk_y);
+            m_party[0].height_fixed = static_cast<i32>(std::lround(walk_y * static_cast<f64>(kTileHeightScale)));
+        } else {
+            m_party[0].height_fixed = SampleCellHeightFixed(area, static_cast<i32>(std::floor(pos_f32.x)),
+                                                            static_cast<i32>(std::floor(pos_f32.z)));
+        }
+    } else {
+        m_party[0].height_fixed = static_cast<i32>(std::lround(precise.y * static_cast<f64>(kTileHeightScale)));
+    }
     for (usize i = 1u; i < m_party_count; ++i) {
-        m_party[i].position = spawn_pos;
+        m_party[i].position_precise = m_party[0].position_precise;
+        m_party[i].position = m_party[0].position;
         m_party[i].facing = m_party[0].facing;
+        m_party[i].heading_rad = m_party[0].heading_rad;
         m_party[i].height_fixed = m_party[0].height_fixed;
     }
     m_walk_ticks_remaining = 0u;
+    m_continuous_step_accum = 0.0;
     m_jump_active = false;
     m_switch_active = false;
     m_party_gather.Stop();
     m_swirl.Reset();
-    m_camera.Reset(spawn_pos);
+    if (m_precision.IsModernContinuous()) {
+        m_camera.ResetPrecise(m_party[0].position_precise, static_cast<f64>(kAreaCameraRestYaw) * kPsxAngleToRadF64,
+                              static_cast<f64>(kAreaCameraRestPitch) * kPsxAngleToRadF64);
+    } else {
+        m_camera.Reset(pos_f32);
+    }
     SetEncounterZone(m_encounter_base, m_encounter_cap, false);
+}
+
+void FieldController::LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing) {
+    LoadAreaPrecise(area,
+                    DVec3{static_cast<f64>(spawn_pos.x), static_cast<f64>(spawn_pos.y), static_cast<f64>(spawn_pos.z)},
+                    facing);
 }
 
 void FieldController::SetParty(Span<const CharacterForm> forms) {
@@ -208,6 +355,133 @@ i32 FieldController::SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz)
         return static_cast<i32>(std::lround(area.corner_heights[idx][0] * kTileHeightScale));
     }
     return 0;
+}
+
+f64 FieldController::SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept {
+    if (area.width == 0u || area.height == 0u || area.corner_heights.empty()) {
+        return 0.0;
+    }
+    const i32 cx = std::clamp(static_cast<i32>(std::floor(x)), 0, static_cast<i32>(area.width) - 1);
+    const i32 cz = std::clamp(static_cast<i32>(std::floor(z)), 0, static_cast<i32>(area.height) - 1);
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    if (idx >= area.corner_heights.size()) {
+        return 0.0;
+    }
+    const auto& corners = area.corner_heights[idx];
+    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(corners)>> == kCornerCount);
+    const f64 u = std::clamp(x - static_cast<f64>(cx), 0.0, 1.0);
+    const f64 v = std::clamp(z - static_cast<f64>(cz), 0.0, 1.0);
+    const f64 h00 = static_cast<f64>(corners[0]);
+    const f64 h10 = static_cast<f64>(corners[1]);
+    const f64 h01 = static_cast<f64>(corners[2]);
+    const f64 h11 = static_cast<f64>(corners[3]);
+    // Barycentric interpolation across the cell quad's two triangles along diagonal u + v = 1.
+    if (u + v <= 1.0) {
+        return h00 * (1.0 - u - v) + h10 * u + h01 * v;
+    }
+    return h11 * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u);
+}
+
+void FieldController::StepContinuousMovement(sim::SimWorld& world, const FieldMap& area, const FieldInput& input,
+                                             FieldTickReport& report) {
+    const u32 rate = input.dash ? kDashRate : kWalkRate;
+    const f64 base_ticks = static_cast<f64>(std::max(1u, m_walk_step.rules.ticks));
+    DVec2 desired_step{0.0, 0.0};
+
+    const bool has_analog = std::abs(static_cast<f64>(input.analog_x)) >= kAnalogDeadzone ||
+                            std::abs(static_cast<f64>(input.analog_y)) >= kAnalogDeadzone;
+    if (has_analog) {
+        DVec2 raw{static_cast<f64>(input.analog_x), static_cast<f64>(input.analog_y)};
+        const f64 mag = std::hypot(raw.x, raw.y);
+        if (mag > 1.0) {
+            raw.x /= mag;
+            raw.y /= mag;
+        }
+        const f64 speed = static_cast<f64>(rate) / base_ticks;
+        desired_step = DVec2{raw.x * speed, raw.y * speed};
+        m_party[0].heading_rad = std::atan2(raw.x, raw.y);
+        m_party[0].facing = HeadingToFacing8(raw.x, raw.y);
+    } else if (input.move_x != 0 || input.move_y != 0) {
+        const WalkStep::Facing facing = InputToFacing(input.move_x, input.move_y);
+        if (facing < WalkStep::Facing::None) {
+            const Vec2 dir = kFacingDirVec[static_cast<usize>(facing)];
+            const u32 ticks = std::max(1u, m_walk_step.rules.Duration(facing, rate));
+            desired_step = DVec2{static_cast<f64>(dir.x) / static_cast<f64>(ticks),
+                                 static_cast<f64>(dir.y) / static_cast<f64>(ticks)};
+            m_party[0].heading_rad = std::atan2(static_cast<f64>(dir.x), static_cast<f64>(dir.y));
+            m_party[0].facing = static_cast<u8>(facing);
+        }
+    }
+
+    const f64 step_len = std::hypot(desired_step.x, desired_step.y);
+    if (step_len <= kMoveEpsilon) {
+        report.walk_action = WalkStep::Action::Blocked;
+        return;
+    }
+
+    const DVec2 start_xz{m_party[0].position_precise.x, m_party[0].position_precise.z};
+    DVec2 curr_xz = start_xz;
+    const bool finite_grid = area.width > 0u && area.height > 0u;
+    const auto* physics = world.Registry().ctx().find<sim::PhysicsWorld>();
+
+    const u32 substeps = std::max(1u, static_cast<u32>(std::ceil(step_len / kMaxSubstepLength)));
+    const DVec2 sub_delta{desired_step.x / static_cast<f64>(substeps), desired_step.y / static_cast<f64>(substeps)};
+
+    for (u32 s = 0u; s < substeps; ++s) {
+        DVec2 next_xz{curr_xz.x + sub_delta.x, curr_xz.y + sub_delta.y};
+        if (finite_grid) {
+            ResolveCircleAgainstGrid(area, next_xz, kModernActorRadius, m_party[0].height_fixed,
+                                     m_walk_step.rules.max_step);
+            const f64 min_bound = kModernActorRadius;
+            const f64 max_x = std::max(min_bound, static_cast<f64>(area.width) - kModernActorRadius);
+            const f64 max_z = std::max(min_bound, static_cast<f64>(area.height) - kModernActorRadius);
+            next_xz.x = std::clamp(next_xz.x, min_bound, max_x);
+            next_xz.y = std::clamp(next_xz.y, min_bound, max_z);
+        }
+
+        if (physics != nullptr) {
+            const f64 sample_y =
+                finite_grid ? SampleWalkmeshHeight(area, next_xz.x, next_xz.y) : m_party[0].position_precise.y;
+            if (OverlapsPhysicsBox(*physics, next_xz, sample_y, kModernActorRadius)) {
+                const DVec2 slide_x{next_xz.x, curr_xz.y};
+                const DVec2 slide_z{curr_xz.x, next_xz.y};
+                if (!OverlapsPhysicsBox(*physics, slide_x, sample_y, kModernActorRadius)) {
+                    next_xz = slide_x;
+                } else if (!OverlapsPhysicsBox(*physics, slide_z, sample_y, kModernActorRadius)) {
+                    next_xz = slide_z;
+                } else {
+                    next_xz = curr_xz;
+                }
+            }
+        }
+        curr_xz = next_xz;
+    }
+
+    const f64 moved_dist = std::hypot(curr_xz.x - start_xz.x, curr_xz.y - start_xz.y);
+    if (moved_dist <= kMoveEpsilon) {
+        report.walk_action = WalkStep::Action::Blocked;
+        return;
+    }
+
+    m_party[0].position_precise.x = curr_xz.x;
+    m_party[0].position_precise.z = curr_xz.y;
+    if (finite_grid) {
+        const f64 new_y = SampleWalkmeshHeight(area, curr_xz.x, curr_xz.y);
+        m_party[0].position_precise.y = new_y;
+        m_party[0].height_fixed = static_cast<i32>(std::lround(new_y * static_cast<f64>(kTileHeightScale)));
+    }
+    m_party[0].position =
+        Vec3{static_cast<f32>(m_party[0].position_precise.x), static_cast<f32>(m_party[0].position_precise.y),
+             static_cast<f32>(m_party[0].position_precise.z)};
+    report.moved = true;
+    report.walk_action = WalkStep::Action::Walk;
+
+    m_continuous_step_accum += moved_dist;
+    if (m_continuous_step_accum >= 1.0) {
+        m_continuous_step_accum -= 1.0;
+        report.stepped_cell = true;
+        ++m_encounter_progress.steps;
+    }
 }
 
 bool FieldController::TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z) const noexcept {
@@ -422,7 +696,10 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
     g_tls_interact_flag = input.interact;
     g_tls_switch_flag = input.switch_leader;
     g_tls_personal_flag = input.personal_action;
-    g_tls_has_input = (input.move_x != 0 || input.move_y != 0);
+    const bool has_analog_input =
+        m_precision.IsModernContinuous() && (std::abs(static_cast<f64>(input.analog_x)) >= kAnalogDeadzone ||
+                                             std::abs(static_cast<f64>(input.analog_y)) >= kAnalogDeadzone);
+    g_tls_has_input = (input.move_x != 0 || input.move_y != 0 || has_analog_input);
 
     const PartyWalk::Leader leader_probe{
         .request = [](u32 req) -> i32 {
@@ -476,10 +753,17 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
     report.personal_hits =
         m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, true, ahead_code);
 
-    // 3. WalkStep fixed-point tick movement (zero 3.6f/6.2f float speeds).
-    if (m_walk_ticks_remaining > 0u) {
+    // 3. Movement: RetailParity 16.16/WalkStep tick movement vs ModernContinuous unbounded 360-degree walkmesh.
+    if (m_precision.IsModernContinuous()) {
+        if (report.leader_intent == PartyWalk::Intent::TryStep) {
+            StepContinuousMovement(world, area, input, report);
+        }
+    } else if (m_walk_ticks_remaining > 0u) {
         m_party[0].position.x += m_walk_step_delta.x;
         m_party[0].position.z += m_walk_step_delta.y;
+        m_party[0].position_precise =
+            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
+                  static_cast<f64>(m_party[0].position.z)};
         --m_walk_ticks_remaining;
         report.moved = true;
         report.walk_action = WalkStep::Action::Walk;
@@ -530,6 +814,9 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
                 m_walk_ticks_remaining = ticks - 1u;
                 m_party[0].position.x += m_walk_step_delta.x;
                 m_party[0].position.z += m_walk_step_delta.y;
+                m_party[0].position_precise =
+                    DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
+                          static_cast<f64>(m_party[0].position.z)};
                 m_party[0].height_fixed = g_tls_next_height;
                 report.moved = true;
                 if (m_walk_ticks_remaining == 0u) {
@@ -544,8 +831,21 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
     for (usize i = 1u; i < m_party_count; ++i) {
         const auto follower_act = m_party_walk.move(true, report.walk_action);
         if (follower_act == WalkStep::Action::Walk && report.moved) {
-            const Vec3 target = m_party[i - 1u].position;
-            m_party[i].position = m_party[i].position + (target - m_party[i].position) * kFollowerFollowLerp;
+            if (m_precision.IsModernContinuous()) {
+                const DVec3 target = m_party[i - 1u].position_precise;
+                m_party[i].position_precise =
+                    m_party[i].position_precise + (target - m_party[i].position_precise) * kFollowerFollowLerpF64;
+                m_party[i].position = Vec3{static_cast<f32>(m_party[i].position_precise.x),
+                                           static_cast<f32>(m_party[i].position_precise.y),
+                                           static_cast<f32>(m_party[i].position_precise.z)};
+                m_party[i].heading_rad = m_party[i - 1u].heading_rad;
+            } else {
+                const Vec3 target = m_party[i - 1u].position;
+                m_party[i].position = m_party[i].position + (target - m_party[i].position) * kFollowerFollowLerp;
+                m_party[i].position_precise =
+                    DVec3{static_cast<f64>(m_party[i].position.x), static_cast<f64>(m_party[i].position.y),
+                          static_cast<f64>(m_party[i].position.z)};
+            }
             m_party[i].facing = m_party[i - 1u].facing;
         }
     }
@@ -569,10 +869,14 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
         }
     }
 
-    // 6. Retail AREA_CAMERA_STEP = 22 camera tick.
+    // 6. Camera tick: retail AREA_CAMERA_STEP = 22 (RetailParity) or smooth continuous orbit (ModernContinuous).
     (void)leader_cx;
     (void)leader_cz;
-    m_camera.Tick(input.camera, m_party[0].position);
+    if (m_precision.IsModernContinuous()) {
+        m_camera.TickPrecise(input.camera, m_party[0].position_precise);
+    } else {
+        m_camera.Tick(input.camera, m_party[0].position);
+    }
     return report;
 }
 

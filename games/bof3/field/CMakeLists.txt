@@ -19,6 +19,7 @@ target_sources(bof3_field PUBLIC
 )
 target_link_libraries(bof3_field
 	PUBLIC
+		bof3::core
 		bof3::gameplay
 		bof3::schema
 		bof3::overlays_shared
@@ -35,6 +36,7 @@ endif()
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_field_tests
 		tests/field_controller_test.cpp
+		tests/precision_parity_test.cpp
 	)
 	target_link_libraries(bof3_field_tests
 		PRIVATE

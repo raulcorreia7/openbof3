@@ -181,6 +181,12 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
             throw std::invalid_argument("expected --ui-backend overlay or rml");
         }
         opts.ui_backend = val;
+    } else if (arg == "--precision") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "retail" && val != "modern") {
+            throw std::invalid_argument("expected --precision retail or modern");
+        }
+        opts.precision = val;
     } else if (arg == "--mod") {
         opts.mods.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--shader-dir") {
@@ -293,6 +299,9 @@ void FinalizeOptions(Options& opts, StrView argv0) {
     }
     if (opts.dev_mode && opts.vanilla) {
         throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
+    }
+    if (opts.precision == "modern" && opts.vanilla) {
+        throw std::invalid_argument("--precision modern is incompatible with --vanilla");
     }
     if (opts.dev_mode && !opts.log_level_explicit) {
         opts.log_level = "debug";

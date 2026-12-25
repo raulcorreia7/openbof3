@@ -194,6 +194,10 @@ void Client::ConfigureBridgeAndPerf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
+    {
+        using core::operator""_id;
+        bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
+    }
     AttachModWatchers(options, bridge, m_overlays.mod_watchers);
     if (options.dev_mode) {
         DevOverlayContext ctx{};

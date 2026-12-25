@@ -11,6 +11,7 @@
 #include <bof3/core/flag_bank.hpp>
 #include <bof3/core/game_rand.hpp>
 #include <bof3/core/play_clock.hpp>
+#include <bof3/core/precision.hpp>
 #include <bof3/core/tick_cadence.hpp>
 #include <bof3/dialogue/dialogue_box.hpp>
 #include <bof3/field/field_controller.hpp>
@@ -212,6 +213,14 @@ public:
     [[nodiscard]] u64 TickCount() const noexcept { return m_tick_count; }
     [[nodiscard]] u64 ReloadCount() const noexcept { return m_reload_count; }
 
+    void SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept;
+    void SetPrecisionMode(bof3::core::QuantizationMode mode) noexcept {
+        SetPrecisionPolicy(bof3::core::PrecisionPolicy{mode});
+    }
+    [[nodiscard]] bool SetPrecisionFromName(StrView name) noexcept;
+    [[nodiscard]] bof3::core::PrecisionPolicy Precision() const noexcept { return m_precision; }
+    [[nodiscard]] bof3::core::QuantizationMode PrecisionMode() const noexcept { return m_precision.mode; }
+
     [[nodiscard]] save::WorldSnapshot CaptureSnapshot() const;
     bool RestoreSnapshot(const save::WorldSnapshot& snap);
 
@@ -225,6 +234,7 @@ private:
     sim::DeterministicRng m_battle_rng{0x19970911ULL, sim::RngMode::Original};
     bof3::core::GameRand m_game_rand{0x19970911u, bof3::core::RngPolicy::RetailClassic};
     bof3::core::PlayClock::State m_play_clock{};
+    bof3::core::PrecisionPolicy m_precision{bof3::core::QuantizationMode::RetailParity};
     bof3::core::TickCadence m_cadence{bof3::core::TickMode::Gameplay30Hz};
     bof3::core::FlagBank m_flags{};
     bof3::core::AreaCache m_area_cache{};

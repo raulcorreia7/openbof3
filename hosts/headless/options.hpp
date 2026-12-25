@@ -17,6 +17,7 @@ struct HostOptions {
     Str pack_dir;
     Str disc_source;
     Str game_lib;
+    Str precision = "retail";
     u32 ticks = kDefaultHeadlessTicks;
     bool verify_zero_alloc = false;
     bool verify_formats = false;

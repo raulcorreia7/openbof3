@@ -120,6 +120,33 @@ TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and r
     CHECK(c_ed.editor_command == "freecam yaw 1.25");
     CHECK(c_ed.frames == 0u);
     CHECK(ParseCommand("editor").editor_command == "toggle");
+
+    // --precision retail|modern parsing, default, validation, and --vanilla conflict.
+    const Options default_prec = ParseVec({"openbof", "--standalone", "--game", "dummy.so"});
+    CHECK(default_prec.precision == "retail");
+    const Options retail_prec = ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--precision", "retail"});
+    CHECK(retail_prec.precision == "retail");
+    const Options modern_prec = ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--precision", "modern"});
+    CHECK(modern_prec.precision == "modern");
+
+    bool bad_prec_rejected = false;
+    try {
+        (void)ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--precision", "fixed8"});
+    } catch (const std::invalid_argument&) {
+        bad_prec_rejected = true;
+    }
+    CHECK(bad_prec_rejected);
+
+    bool prec_vanilla_rejected = false;
+    Str prec_vanilla_msg;
+    try {
+        (void)ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--precision", "modern", "--vanilla"});
+    } catch (const std::invalid_argument& e) {
+        prec_vanilla_rejected = true;
+        prec_vanilla_msg = e.what();
+    }
+    CHECK(prec_vanilla_rejected);
+    CHECK(prec_vanilla_msg.contains("--precision modern is incompatible with --vanilla"));
 }
 
 TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay reclaim") {

@@ -205,4 +205,27 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     CHECK(host.ActiveSceneKind() == SceneKind::FairyVillage);
 }
 
+TEST_CASE("bof3_shell: ShellHost defaults to RetailParity and plumbs ModernContinuous into FieldController") {
+    ShellHost host{};
+    CHECK(host.PrecisionMode() == bof3::core::QuantizationMode::RetailParity);
+
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{4.0f, 0.0f, 5.0f});
+    const auto* retail_field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(retail_field != nullptr);
+    CHECK(retail_field->controller.Precision().IsRetailParity());
+
+    CHECK(host.SetPrecisionFromName("modern"));
+    CHECK(host.PrecisionMode() == bof3::core::QuantizationMode::ModernContinuous);
+    CHECK(retail_field->controller.Precision().IsModernContinuous());
+    CHECK(retail_field->controller.Camera().Precision().IsModernContinuous());
+
+    CHECK_FALSE(host.SetPrecisionFromName("bogus"));
+    CHECK(host.PrecisionMode() == bof3::core::QuantizationMode::ModernContinuous);
+
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{6.0f, 0.0f, 7.0f});
+    const auto* modern_field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(modern_field != nullptr);
+    CHECK(modern_field->controller.Precision().IsModernContinuous());
+}
+
 } // namespace

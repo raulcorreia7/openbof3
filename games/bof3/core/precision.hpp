@@ -20,6 +20,16 @@ enum class QuantizationMode : u8 {
     ModernContinuous = 1,
 };
 
+[[nodiscard]] constexpr StrView QuantizationModeName(QuantizationMode mode) noexcept {
+    return mode == QuantizationMode::ModernContinuous ? StrView{"modern"} : StrView{"retail"};
+}
+
+[[nodiscard]] constexpr Opt<QuantizationMode> ParseQuantizationMode(StrView text) noexcept {
+    if (text == "retail") return QuantizationMode::RetailParity;
+    if (text == "modern") return QuantizationMode::ModernContinuous;
+    return std::nullopt;
+}
+
 inline constexpr u32 kCoordFracBits = 16u;
 inline constexpr i32 kCoordOne = 1 << kCoordFracBits;
 inline constexpr f64 kCoordScale = static_cast<f64>(kCoordOne);
@@ -86,11 +96,28 @@ struct Angle12 {
 struct PrecisionPolicy {
     QuantizationMode mode = QuantizationMode::RetailParity;
 
+    [[nodiscard]] static constexpr PrecisionPolicy Retail() noexcept {
+        return PrecisionPolicy{QuantizationMode::RetailParity};
+    }
+
+    [[nodiscard]] static constexpr PrecisionPolicy Modern() noexcept {
+        return PrecisionPolicy{QuantizationMode::ModernContinuous};
+    }
+
     [[nodiscard]] constexpr bool IsRetailParity() const noexcept { return mode == QuantizationMode::RetailParity; }
+
+    [[nodiscard]] constexpr bool IsModernContinuous() const noexcept {
+        return mode == QuantizationMode::ModernContinuous;
+    }
 
     [[nodiscard]] f32 QuantizeCoord(f32 value) const noexcept {
         if (!IsRetailParity()) return value;
         return Coord::FromFloat(value).ToFloat();
+    }
+
+    [[nodiscard]] f64 QuantizeCoordF64(f64 value) const noexcept {
+        if (!IsRetailParity()) return value;
+        return static_cast<f64>(std::llround(value * kCoordScale)) / kCoordScale;
     }
 
     [[nodiscard]] Vec2 QuantizeVec2(Vec2 v) const noexcept {
@@ -103,15 +130,41 @@ struct PrecisionPolicy {
         return Vec3{QuantizeCoord(v.x), QuantizeCoord(v.y), QuantizeCoord(v.z)};
     }
 
+    [[nodiscard]] DVec2 QuantizeDVec2(DVec2 v) const noexcept {
+        if (!IsRetailParity()) return v;
+        return DVec2{QuantizeCoordF64(v.x), QuantizeCoordF64(v.y)};
+    }
+
+    [[nodiscard]] DVec3 QuantizeDVec3(DVec3 v) const noexcept {
+        if (!IsRetailParity()) return v;
+        return DVec3{QuantizeCoordF64(v.x), QuantizeCoordF64(v.y), QuantizeCoordF64(v.z)};
+    }
+
     [[nodiscard]] f32 QuantizeAngleRad(f32 radians) const noexcept {
         if (!IsRetailParity()) return radians;
         return Angle12::FromRadians(radians).ToRadians();
+    }
+
+    [[nodiscard]] f64 QuantizeAngleRadF64(f64 radians) const noexcept {
+        if (!IsRetailParity()) return radians;
+        const f64 turns = (radians / kTwoPi) * static_cast<f64>(kAngleTurns);
+        const u16 raw = Angle12::FromRaw(static_cast<i32>(std::llround(turns))).raw;
+        return (static_cast<f64>(raw & kAngleMask) / static_cast<f64>(kAngleTurns)) * kTwoPi;
     }
 
     [[nodiscard]] f32 QuantizeAngleDeg(f32 degrees) const noexcept {
         if (!IsRetailParity()) return degrees;
         return Angle12::FromDegrees(degrees).ToDegrees();
     }
+
+    [[nodiscard]] f64 QuantizeAngleDegF64(f64 degrees) const noexcept {
+        if (!IsRetailParity()) return degrees;
+        const f64 turns = (degrees / kFullCircleDegrees) * static_cast<f64>(kAngleTurns);
+        const u16 raw = Angle12::FromRaw(static_cast<i32>(std::llround(turns))).raw;
+        return (static_cast<f64>(raw & kAngleMask) / static_cast<f64>(kAngleTurns)) * kFullCircleDegrees;
+    }
+
+    [[nodiscard]] constexpr bool operator==(const PrecisionPolicy&) const noexcept = default;
 };
 
 } // namespace bof3::core

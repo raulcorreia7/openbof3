@@ -33,6 +33,20 @@ TEST_CASE("PrecisionPolicy defaults to RetailParity 16.16 coord and 12-bit 4096-
     CHECK(quarter.ToDegrees() == doctest::Approx(90.0f));
     CHECK(Angle12::FromRaw(4096 + 512).raw == 512u);
     CHECK(Angle12::FromRaw(-1).raw == 4095u);
+
+    // Mode string parsing, naming, and unbounded f64 ModernContinuous coordinates > 65536.0.
+    CHECK(QuantizationModeName(QuantizationMode::RetailParity) == "retail");
+    CHECK(QuantizationModeName(QuantizationMode::ModernContinuous) == "modern");
+    CHECK(ParseQuantizationMode("retail") == QuantizationMode::RetailParity);
+    CHECK(ParseQuantizationMode("modern") == QuantizationMode::ModernContinuous);
+    CHECK_FALSE(ParseQuantizationMode("invalid").has_value());
+
+    const PrecisionPolicy modern_policy = PrecisionPolicy::Modern();
+    CHECK(modern_policy.IsModernContinuous());
+    const f64 huge_coord = 123456.789123;
+    CHECK(modern_policy.QuantizeCoordF64(huge_coord) == huge_coord);
+    const f64 fine_angle = 0.123456789;
+    CHECK(modern_policy.QuantizeAngleRadF64(fine_angle) == fine_angle);
 }
 
 TEST_CASE("TickCadence uses retail 30 Hz VSync(2) for gameplay and 60 Hz VSync(0) for movie/fade") {

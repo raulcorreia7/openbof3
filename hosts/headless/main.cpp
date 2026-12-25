@@ -124,8 +124,8 @@ void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const si
                     const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
     const auto* final_body = physics ? physics->Character(body_id) : nullptr;
     std::cout << "headless_telemetry"
-              << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " ticks=" << opts.ticks
-              << " prototypes=" << luau.Prototypes().TotalCount()
+              << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " precision=" << opts.precision
+              << " ticks=" << opts.ticks << " prototypes=" << luau.Prototypes().TotalCount()
               << " physics_hash=" << (physics ? physics->StateHash() : 0u)
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
               << " rhi_backend=" << static_cast<u32>(rhi::Device::Backend()) << " steady_state_allocs=" << steady_allocs
@@ -215,6 +215,10 @@ int RunHeadlessHost(const HostOptions& opts) {
     if (!opts.game_lib.empty()) {
         auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
         bridge.width = bridge.height = 0;
+        {
+            using core::operator""_id;
+            bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
+        }
         BindHeadlessVfs(bridge, vfs);
         if (!game_host.LoadDynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';

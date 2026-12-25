@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/cell_walk.hpp>
+#include <bof3/core/precision.hpp>
 #include <bof3/domain/party/leader_switch.hpp>
 #include <bof3/encounter_pacing.hpp>
 #include <bof3/field/area_presenter.hpp>
@@ -27,8 +28,10 @@ using namespace core;
 inline constexpr usize kMaxFieldPartySlots = 3u;
 
 struct FieldInput {
-    i32 move_x = 0; // -1, 0, +1
-    i32 move_y = 0; // -1, 0, +1
+    i32 move_x = 0;      // -1, 0, +1 (digital / retail 8-way)
+    i32 move_y = 0;      // -1, 0, +1 (digital / retail 8-way)
+    f32 analog_x = 0.0f; // [-1, 1] continuous 360-degree analog vector X (ModernContinuous)
+    f32 analog_y = 0.0f; // [-1, 1] continuous 360-degree analog vector Z (ModernContinuous)
     bool dash = false;
     bool interact = false;
     bool personal_action = false;
@@ -40,6 +43,8 @@ struct FieldInput {
 struct PartyMemberRuntime {
     CharacterForm form = CharacterForm::RyuChild;
     Vec3 position{0.0f};
+    DVec3 position_precise{0.0};
+    f64 heading_rad = 0.0;
     i32 height_fixed = 0;
     u8 facing = 5u;
     u32 mode = 0u;
@@ -76,10 +81,16 @@ public:
     static constexpr u32 kDefaultEncounterBase = 16u;
     static constexpr u32 kDefaultEncounterCap = 15u;
     static constexpr i32 kTileHeightScale = 128;
+    static constexpr f64 kModernActorRadius = 0.25;
 
-    explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original) noexcept;
+    explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original,
+                             bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail()) noexcept;
+
+    void SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept;
+    [[nodiscard]] bof3::core::PrecisionPolicy Precision() const noexcept { return m_precision; }
 
     void LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing = 5u);
+    void LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 facing = 5u);
     void SetParty(Span<const CharacterForm> forms);
     void SetEncounterZone(u32 base_steps, u32 variance_cap, bool keep_previous = false);
     void BeginGather(PartyGather::Mode mode);
@@ -87,6 +98,9 @@ public:
     void TriggerJump();
 
     [[nodiscard]] FieldTickReport Tick(sim::SimWorld& world, const FieldMap& area, const FieldInput& input);
+
+    // Continuous barycentric triangle height sampling over FieldMap cell quads (navmesh-ready walkmesh).
+    [[nodiscard]] static f64 SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept;
 
     // Evaluates rock push collision using 1:1 RockCollision rules against the active FieldMap.
     [[nodiscard]] bool TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z = 0) const noexcept;
@@ -109,10 +123,13 @@ public:
 private:
     [[nodiscard]] static WalkStep::Terrain ClassifyCellTerrain(const FieldMap& area, i32 cx, i32 cz) noexcept;
     [[nodiscard]] static i32 SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz) noexcept;
+    void StepContinuousMovement(sim::SimWorld& world, const FieldMap& area, const FieldInput& input,
+                                FieldTickReport& report);
     void StepLeaderSwitch();
     void StepJump(const FieldMap& area);
     void StepGather();
 
+    bof3::core::PrecisionPolicy m_precision{bof3::core::QuantizationMode::RetailParity};
     sim::DeterministicRng m_sim_rng;
     WalkStep m_walk_step{};
     CellWalk m_cell_walk{};
@@ -131,6 +148,7 @@ private:
     usize m_party_count = 1u;
     u32 m_walk_ticks_remaining = 0u;
     Vec2 m_walk_step_delta{0.0f};
+    f64 m_continuous_step_accum = 0.0;
     bool m_jump_active = false;
     PartyJump::Phase m_jump_phase = PartyJump::Phase::Start;
     u32 m_jump_remaining = 0u;
