@@ -5,27 +5,6 @@
 #include <stdexcept>
 
 namespace bof3::assets::import::sound {
-
-enum class AdsrStage : u8 { Attack = 0u, Decay, Sustain, Release, Done };
-
-struct AdsrState {
-    AdsrStage stage = AdsrStage::Attack;
-    f32 level = 0.0f;
-    f32 attack_step = 1.0f;
-    bool attack_exp = false;
-    f32 decay_step = 0.0f;
-    f32 sustain_level = 1.0f;
-    f32 sustain_step = 0.0f;
-    bool sustain_dec = false;
-    bool sustain_exp = false;
-    f32 release_step = kDefaultReleaseStep;
-    bool release_exp = false;
-};
-
-void PlayNoteAdsr(std::vector<Voice>& voices, std::vector<AdsrState>& envelopes, const Bank& bank, Channel controls,
-                  u8 channel, u8 key, u8 velocity);
-bool MixVoiceAdsr(Voice& voice, AdsrState& adsr, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus);
-
 namespace {
 
 using namespace bof3::assets::formats;
@@ -153,7 +132,41 @@ void NormalizePcm(std::vector<f32>& out) {
     f32 peak = 0.0f;
     for (const f32 value : out) peak = std::max(peak, std::abs(value));
     if (peak == 0.0f) throw std::runtime_error("silent music sequence");
-    for (auto& value : out) value /= peak;
+    const f32 inv_peak = 1.0f / peak;
+    for (auto& value : out) value *= inv_peak;
+}
+
+usize EstimateMusicFrames(ByteSpan score, f64 samples_per_tick) noexcept {
+    try {
+        ScoreReader reader(score);
+        u8 status = 0u;
+        bool started = false;
+        bool reverb_used = false;
+        f64 frame = 0.0;
+        for (;;) {
+            const u32 delta = reader.Delta();
+            if (started) frame += static_cast<f64>(delta) * samples_per_tick;
+            if (frame > kMaxMusicFrames) return 0u;
+            u8 arg = reader.Next();
+            if (arg == kMidiMetaStatus) {
+                if (reader.Next() == kMidiEndOfTrack && reader.Next() == 0u) break;
+                return 0u;
+            }
+            if (arg >= kMidiStatusHighBit) {
+                status = arg;
+                arg = reader.data();
+            }
+            const u8 kind = status >> kMidiKindShift;
+            if (kind == kMidiStatusProgram) continue;
+            const u8 value = reader.data();
+            if (kind == kMidiStatusNoteOn && value != 0u) started = true;
+            if (kind == kMidiStatusControl && arg == kMidiCcReverb && value != 0u) reverb_used = true;
+        }
+        const usize base_frames = static_cast<usize>(frame);
+        return reverb_used ? (base_frames + kReverbTailFrames) : base_frames;
+    } catch (...) {
+        return 0u;
+    }
 }
 
 void MixSegment(Sequencer& sequencer, SeqReverb& reverb, std::vector<f32>& reverb_bus, MutSpan<f32> segment) {
@@ -208,6 +221,8 @@ AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index) {
     std::vector<f32> reverb_bus;
     AudioClip music;
     auto& out = music.pcm_interleaved;
+    const usize estimated_frames = EstimateMusicFrames(song.score, samples_per_tick);
+    if (estimated_frames > 0u) out.reserve(kStereoChannels * estimated_frames);
     f64 frame = 0.0;
     do {
         const u32 delta = reader.Delta();

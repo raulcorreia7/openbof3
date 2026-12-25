@@ -447,3 +447,71 @@ TEST_CASE("bof3::audio SPUSynth concurrent main-thread mutations and RT SynthRen
     CHECK(spu.VoiceCount() >= 48u);
     CHECK(spu.Ram().size() > kSpuRamBytes);
 }
+
+TEST_CASE("bof3::audio SPUSynth 48 kHz chunked callback matches single-frame reference and handles idle fast path") {
+    constexpr std::array<u32, 5> kBlocks = {1u, 17u, 256u, 512u, 1024u};
+    const auto block = MakePulseAdpcmBlock(0x11u, 0x06u);
+
+    auto setup = [&](SPUSynth& spu, bool hall) {
+        spu.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{block}));
+        spu.SetMainVolume(kFullVol, kFullVol);
+        spu.SetReverbVolume(kFullVol, kFullVol);
+        spu.SetReverbPreset(hall ? ReverbPreset::Hall : ReverbPreset::Off);
+        spu.SetReverbMasterEnable(hall);
+        if (hall) spu.SetEonMask(1u << kVoice0);
+        VoiceParams vp{};
+        vp.start_addr = kSampleRamAddr;
+        vp.loop_addr = kSampleRamAddr;
+        vp.pitch = 0x1200u;
+        vp.vol_left = kFullVol / 2;
+        vp.vol_right = kFullVol / 3;
+        vp.adsr1 = kFastAttackAdsr1;
+        vp.adsr2 = kFastReleaseAdsr2;
+        spu.KeyOn(kVoice0, vp);
+    };
+
+    // Idle fast path emits exact silence with reverb Off and Hall before any EON input.
+    for (const bool hall : {false, true}) {
+        SPUSynth idle;
+        idle.SetReverbPreset(hall ? ReverbPreset::Hall : ReverbPreset::Off);
+        idle.SetReverbMasterEnable(hall);
+        const AudioSynthNode node = idle.AsSynthNode();
+        std::vector<f32> out(512u * 2u, 1.0f);
+        node.render_fn(node.userdata, out.data(), 512u, 2u, kHostSampleRate48k);
+        CHECK(std::ranges::all_of(out, [](f32 s) { return s == 0.0f; }));
+    }
+
+    // Active chunked 48 kHz callback matches exact sample-by-sample RenderStereoI16(pair, 1u) resampling.
+    SPUSynth ref_spu;
+    SPUSynth cb_spu;
+    setup(ref_spu, true);
+    setup(cb_spu, true);
+    const AudioSynthNode node = cb_spu.AsSynthNode();
+    const f64 step = static_cast<f64>(kSpuSampleRateHz) / static_cast<f64>(kHostSampleRate48k);
+    constexpr f32 kInvI16 = 1.0f / 32768.0f;
+    f64 pos = 0.0;
+    std::array<i16, 2> prev{};
+    std::array<i16, 2> curr{};
+    ref_spu.RenderStereoI16(prev.data(), 1u);
+    ref_spu.RenderStereoI16(curr.data(), 1u);
+
+    f32 max_diff = 0.0f;
+    for (const u32 frames : kBlocks) {
+        std::vector<f32> cb_out(static_cast<usize>(frames) * 2u, 0.0f);
+        node.render_fn(node.userdata, cb_out.data(), frames, 2u, kHostSampleRate48k);
+        for (u32 i = 0u; i < frames; ++i) {
+            while (pos >= 1.0) {
+                prev = curr;
+                ref_spu.RenderStereoI16(curr.data(), 1u);
+                pos -= 1.0;
+            }
+            const f32 t = static_cast<f32>(pos);
+            const f32 rl = (static_cast<f32>(prev[0]) + static_cast<f32>(curr[0] - prev[0]) * t) * kInvI16;
+            const f32 rr = (static_cast<f32>(prev[1]) + static_cast<f32>(curr[1] - prev[1]) * t) * kInvI16;
+            max_diff = std::max(max_diff, std::abs(cb_out[static_cast<usize>(i) * 2u] - rl));
+            max_diff = std::max(max_diff, std::abs(cb_out[static_cast<usize>(i) * 2u + 1u] - rr));
+            pos += step;
+        }
+    }
+    CHECK(max_diff == 0.0f);
+}

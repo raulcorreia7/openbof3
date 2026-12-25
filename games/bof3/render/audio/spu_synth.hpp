@@ -228,6 +228,8 @@ private:
         std::array<std::array<i16, kReverbOutputRingSize * 2u>, 2> out_ring{};
         std::array<u32, 2> out_ticks{};
         std::vector<i16> delay_buf;
+        u32 silent_frames = 0u;
+        bool dirty = false;
 
         void ClearState() noexcept {
             in_half_l = {};
@@ -235,6 +237,8 @@ private:
             out_ring = {};
             out_ticks = {};
             std::ranges::fill(delay_buf, static_cast<i16>(0));
+            silent_frames = 0u;
+            dirty = false;
         }
     };
 
@@ -320,6 +324,11 @@ private:
     [[nodiscard]] u32 ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r) noexcept;
     [[nodiscard]] i16 StepReverbNetworkScalar(u32 ch, i32 input) noexcept;
 
+    [[nodiscard]] bool IsFullyIdle() const noexcept;
+    void AdvanceIdleFrames(u32 frames) noexcept;
+    void MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r, u32 chunk, bool& any_reverb) noexcept;
+    void FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* rev_acc_l, const i32* rev_acc_r,
+                           i16* out_chunk, u32 chunk, bool any_reverb) noexcept;
     static void SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
                                     u32 sample_rate) noexcept;
 
