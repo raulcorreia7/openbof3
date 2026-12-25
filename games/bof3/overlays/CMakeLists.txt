@@ -45,6 +45,7 @@ add_library(bof3_overlays_scenario STATIC
 	scenario/scena00.cpp
 	scenario/scena01.cpp
 	scenario/scena_childhood.cpp
+	scenario/scena_adult.cpp
 )
 add_library(bof3::overlays_scenario ALIAS bof3_overlays_scenario)
 target_compile_features(bof3_overlays_scenario PUBLIC cxx_std_23)
@@ -54,6 +55,7 @@ target_sources(bof3_overlays_scenario PUBLIC
 	FILES
 		scenario/scenario_program.hpp
 		scenario/scena_childhood.hpp
+		scenario/scena_adult.hpp
 )
 target_link_libraries(bof3_overlays_scenario
 	PUBLIC
@@ -66,6 +68,7 @@ add_library(bof3_overlays_area STATIC
 	area/area_shared.cpp
 	area/area_act1.cpp
 	area/area_childhood.cpp
+	area/area_adult.cpp
 )
 add_library(bof3::overlays_area ALIAS bof3_overlays_area)
 target_compile_features(bof3_overlays_area PUBLIC cxx_std_23)
@@ -75,6 +78,7 @@ target_sources(bof3_overlays_area PUBLIC
 	FILES
 		area/area_program.hpp
 		area/area_childhood.hpp
+		area/area_adult.hpp
 )
 target_link_libraries(bof3_overlays_area
 	PUBLIC
@@ -93,6 +97,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_overlays_tests
 		tests/overlays_test.cpp
 		tests/childhood_test.cpp
+		tests/adult_test.cpp
 	)
 	target_link_libraries(bof3_overlays_tests
 		PRIVATE
