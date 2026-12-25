@@ -158,7 +158,14 @@ openbof_editor_status_t openbof_editor_exec_command(openbof_editor_host_t* host,
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
     return Guard([&] {
-        const Str response = host->console.Execute(StrView{cmd});
+        const StrView cmd_sv{cmd};
+        const Str response = host->console.Execute(cmd_sv);
+        if (response.starts_with("unknown command:") && host->game_host.IsLoaded()) {
+            Str module_reply;
+            if (host->game_host.ExecDevCommand(cmd_sv, module_reply)) {
+                return WriteStringOut(module_reply, out_buf, cap, out_written);
+            }
+        }
         return WriteStringOut(response, out_buf, cap, out_written);
     });
 }

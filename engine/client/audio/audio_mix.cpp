@@ -259,9 +259,20 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     std::memset(out_interleaved, 0, total_samples * sizeof(f32));
 
     const f32 sfx_bus = m_sfx_gain.load(std::memory_order_relaxed);
-    for (Voice& v : m_voices) {
+    u32 active_count = 0u;
+    for (usize idx = 0u; idx < m_voices.size(); ++idx) {
+        Voice& v = m_voices[idx];
         MixVoiceRt(v, out_interleaved, frames, channels, sfx_bus, m_listener_pos, m_listener_right);
+        if (v.active) ++active_count;
+        if (idx < kVoiceMeterSlots) {
+            const f32 level = v.active ? std::clamp(v.gain * sfx_bus, 0.0f, 1.0f) : 0.0f;
+            m_voice_levels[idx].store(level, std::memory_order_relaxed);
+        }
     }
+    for (usize idx = m_voices.size(); idx < kVoiceMeterSlots; ++idx) {
+        m_voice_levels[idx].store(0.0f, std::memory_order_relaxed);
+    }
+    m_active_voice_count.store(active_count, std::memory_order_relaxed);
 
     // Mix custom C-ABI AudioSynthNode using pre-allocated synth_scratch_ (zero heap allocations).
     if (m_has_synth) {

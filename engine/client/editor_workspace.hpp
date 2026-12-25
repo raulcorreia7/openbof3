@@ -2,6 +2,7 @@
 
 // Game-agnostic 4-dock in-engine Editor Workspace rendered into RenderFrameOutput overlays.
 
+#include <engine/client/audio.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/math.hpp>
@@ -43,12 +44,43 @@ enum class EditorBottomTab : u8 {
     Console = 0,
     Project,
     Profiler,
+    VmFlags,
 };
 
 struct EditorGizmoFlags {
     bool show_grid = true;
     bool show_bounds = true;
     bool show_camera_reticle = true;
+    bool show_walkmesh = true;
+    bool show_triggers = true;
+};
+
+struct FrameGraphPassTiming {
+    StrView name{};
+    f64 duration_ms = 0.0;
+    u32 draw_calls = 0u;
+};
+
+struct VmOpcodeWatch {
+    StrView opcode{};
+    u64 pc = 0u;
+    u64 exec_count = 0u;
+};
+
+struct FlagWatchEntry {
+    StrView name{};
+    i64 value = 0;
+    bool dirty = false;
+};
+
+struct GoldenDiffStats {
+    bool active = false;
+    StrView golden_path{};
+    f64 mae = 0.0;
+    f64 psnr_db = 0.0;
+    f64 diff_pct = 0.0;
+    u32 max_channel_diff = 0u;
+    f32 split_x = 0.5f;
 };
 
 inline constexpr f32 kDefaultEditorFreeCamPitch = 0.45f;
@@ -106,6 +138,11 @@ struct EditorSnapshot {
     Span<const Str> log_lines{};
     StrView last_command_output{};
     StrView console_input{};
+    AudioMeterSnapshot audio_meter{};
+    Span<const FrameGraphPassTiming> frame_graph_passes{};
+    Span<const VmOpcodeWatch> vm_opcodes{};
+    Span<const FlagWatchEntry> flag_watches{};
+    GoldenDiffStats golden_diff{};
 };
 
 struct EditorActions {
@@ -126,6 +163,9 @@ enum class EditorActionId : u8 {
     ToggleGrid,
     ToggleBounds,
     ToggleCameraReticle,
+    ToggleWalkmesh,
+    ToggleTriggers,
+    ToggleGoldenDiff,
     ToggleFreeCam,
     ReloadGame,
     ReloadMods,
@@ -134,6 +174,7 @@ enum class EditorActionId : u8 {
     SelectTabConsole,
     SelectTabProject,
     SelectTabProfiler,
+    SelectTabVmFlags,
     SelectEntity,
     CycleTimeOfDay,
     CycleWeatherKind,
@@ -182,6 +223,13 @@ public:
     [[nodiscard]] EditorGizmoFlags& Gizmos() noexcept { return m_gizmos; }
     [[nodiscard]] const EditorGizmoFlags& Gizmos() const noexcept { return m_gizmos; }
     void SetAllGizmos(bool enabled) noexcept;
+
+    [[nodiscard]] bool GoldenDiffOverlay() const noexcept { return m_golden_diff_overlay; }
+    void SetGoldenDiffOverlay(bool enabled) noexcept { m_golden_diff_overlay = enabled; }
+    void ToggleGoldenDiffOverlay() noexcept { m_golden_diff_overlay = !m_golden_diff_overlay; }
+
+    [[nodiscard]] static GoldenDiffStats ComputeGoldenPixelDiff(ByteSpan actual_rgba, ByteSpan golden_rgba, u32 width,
+                                                                u32 height, std::vector<byte>* out_diff_rgba = nullptr);
 
     [[nodiscard]] EditorFreeCam& FreeCam() noexcept { return m_free_cam; }
     [[nodiscard]] const EditorFreeCam& FreeCam() const noexcept { return m_free_cam; }
@@ -271,6 +319,7 @@ private:
     bool m_env_overridden = false;
     bool m_orbiting = false;
     bool m_lent = false;
+    bool m_golden_diff_overlay = false;
     EditorGizmoFlags m_gizmos{};
 };
 

@@ -1,11 +1,13 @@
 #include "client.hpp"
 
 #include <engine/core/crash_report.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/log.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/platform/directory_mount.hpp>
 #include <engine/core/platform/zip_mount.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/modding/pack_planner.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -100,17 +102,46 @@ void AttachModWatchers(const Options& options, const HostBridge& bridge,
 }
 
 void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
-    for (usize i = 0u; i < paths.size(); ++i) {
-        const fs::path fs_path = PathFromUtf8(paths[i]);
+    std::vector<modding::PackMountInput> planned;
+    std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>> unmanifested;
+    constexpr usize kMaxManifestBytes = 16u << 20;
+
+    for (const Str& path : paths) {
+        const fs::path fs_path = PathFromUtf8(path);
         std::error_code ec;
         const bool is_dir = fs::is_directory(fs_path, ec);
         const auto raw = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
         if (!raw) {
             ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                               "failed to mount " + paths[i] + ": " + Str{io::VfsErrorName(raw.error())});
+                               "failed to mount " + path + ": " + Str{io::VfsErrorName(raw.error())});
             continue;
         }
-        vfs.AddMount(*raw, base_priority + static_cast<i32>(i), paths[i]);
+        auto manifest_text = io::ReadText(**raw, "pack.toml", kMaxManifestBytes);
+        if (!manifest_text || manifest_text->empty()) {
+            manifest_text = io::ReadText(**raw, "mod.toml", kMaxManifestBytes);
+        }
+        if (manifest_text && !manifest_text->empty()) {
+            if (auto parsed = modding::PackPlanner::ParseManifestToml(*manifest_text)) {
+                planned.push_back(modding::PackMountInput{std::move(*parsed), *raw});
+                continue;
+            }
+        }
+        unmanifested.emplace_back(*raw, path);
+    }
+
+    if (!planned.empty()) {
+        const auto mounted = modding::PackPlanner::MountResolved(vfs, planned, modding::SemVer{1, 0, 0}, false);
+        if (!mounted) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "PackPlanner::MountResolved failed for " +
+                                                             mounted.error().pack_id + ": " + mounted.error().detail);
+            for (usize i = 0u; i < planned.size(); ++i) {
+                vfs.AddMount(planned[i].mount, base_priority + static_cast<i32>(i), planned[i].manifest.id);
+            }
+        }
+    }
+    for (usize i = 0u; i < unmanifested.size(); ++i) {
+        vfs.AddMount(unmanifested[i].first, base_priority + static_cast<i32>(planned.size() + i),
+                     unmanifested[i].second);
     }
 }
 
@@ -152,6 +183,7 @@ void Client::ConfigureBridgeAndPerf() {
     MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
     MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
     BindBridgeVfs(bridge, m_core.vfs);
+    m_present.media.BindVideoProvider(bridge, &m_core.vfs);
     if (!options.mods.empty()) {
         m_overlays.mod_overlay.LoadProfile(options.profile);
         world.Registry().ctx().emplace<ModStateSnapshot>(m_overlays.mod_overlay.InitialState());
@@ -184,6 +216,24 @@ void Client::ConfigureBridgeAndPerf() {
     }
     if (options.editor) {
         m_overlays.editor_workspace.SetOpen(true);
+    }
+    if (!options.compare_golden.empty()) {
+        m_overlays.editor_workspace.SetGoldenDiffOverlay(true);
+        std::ifstream in(PathFromUtf8(options.compare_golden), std::ios::binary | std::ios::ate);
+        if (in) {
+            const auto sz = in.tellg();
+            if (sz > 0) {
+                std::vector<byte> raw(static_cast<usize>(sz));
+                in.seekg(0, std::ios::beg);
+                if (in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) {
+                    if (auto decoded = core::DecodeImage(raw)) {
+                        m_overlays.golden_rgba = std::move(decoded->rgba8);
+                        m_overlays.golden_w = decoded->width;
+                        m_overlays.golden_h = decoded->height;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -260,7 +310,8 @@ void Client::OpenGame() {
     const void* raw_data = nullptr;
     void* raw_handle = nullptr;
     void (*release_fn)(void*) = nullptr;
-    char err_buf[512]{};
+    constexpr usize kErrorBufBytes = 512u;
+    char err_buf[kErrorBufBytes]{};
     if (!load_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(), &schema,
                   &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
         throw std::runtime_error("cannot load disc content: " + Str{err_buf});

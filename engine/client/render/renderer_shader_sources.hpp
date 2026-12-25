@@ -1,6 +1,6 @@
 #pragma once
 
-#include "internal.hpp"
+#include "renderer_internal.hpp"
 
 namespace client::detail {
 

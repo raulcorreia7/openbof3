@@ -1,6 +1,6 @@
 #include <engine/core/quad_geometry.hpp>
 
-#include "../renderer/internal.hpp"
+#include "../render/renderer_internal.hpp"
 
 #include <algorithm>
 #include <array>

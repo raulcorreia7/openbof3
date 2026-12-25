@@ -6,6 +6,7 @@
 #include <engine/client/nextgen_pipeline.hpp>
 #include <engine/client/notification_center.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/client/renderer.hpp>
 #include <engine/client/ui_backend.hpp>
 #include <engine/client/visual_registry.hpp>
 #include <engine/core/asset_store.hpp>
@@ -21,7 +22,6 @@
 #include "../dev_overlay.hpp"
 #include "../media.hpp"
 #include "../mod_overlay.hpp"
-#include "../renderer.hpp"
 #include "command.hpp"
 #include "options.hpp"
 
@@ -61,6 +61,7 @@ private:
     void OpenRuntimeModule();
     void OpenStreamAndMedia();
     void HandleHostCommands(Command& cmd);
+    void PerformAtomicHotSwap();
     void PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
     void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
@@ -130,6 +131,14 @@ private:
         DevOverlay dev_overlay{};
         EditorWorkspace editor_workspace{};
         std::vector<Str> editor_log_cache{};
+        std::array<FrameGraphPassTiming, 5u> frame_graph_passes{};
+        std::vector<VmOpcodeWatch> vm_opcodes{};
+        std::vector<FlagWatchEntry> flag_watches{};
+        std::vector<Str> flag_name_storage{};
+        GoldenDiffStats golden_diff{};
+        std::vector<byte> golden_rgba{};
+        u32 golden_w = 0u;
+        u32 golden_h = 0u;
         Str last_editor_output{};
         std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers{};
     };

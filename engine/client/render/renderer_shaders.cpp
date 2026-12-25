@@ -3,7 +3,7 @@
 #include <engine/core/profile.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
-#include "shader_sources.hpp"
+#include "renderer_shader_sources.hpp"
 
 #include <array>
 #include <cstddef>

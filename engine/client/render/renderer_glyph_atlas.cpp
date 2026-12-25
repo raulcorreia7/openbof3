@@ -1,4 +1,4 @@
-#include "internal.hpp"
+#include "renderer_internal.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -61,11 +61,12 @@ Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
     // Keep a transparent border around glyphs for linear filtering.
     if (m_bottom > m_height) {
         m_height = std::bit_ceil(m_bottom);
-        m_pixels.resize(static_cast<usize>(kWidth) * m_height, {255, 255, 255, 0});
+        m_pixels.resize(static_cast<usize>(kWidth) * m_height, Pixel{kWhiteChannel, kWhiteChannel, kWhiteChannel, 0});
     }
+    constexpr usize kAlphaIndex = 3u;
     for (u32 row = 0; row < bitmap->height; ++row) {
         for (u32 col = 0; col < bitmap->width; ++col) {
-            m_pixels[(m_y + row) * kWidth + m_x + col][3] = bitmap->coverage[row * bitmap->width + col];
+            m_pixels[(m_y + row) * kWidth + m_x + col][kAlphaIndex] = bitmap->coverage[row * bitmap->width + col];
         }
     }
     const Glyph glyph{{m_x, m_y}, {bitmap->width, bitmap->height}, {bitmap->left, -bitmap->top}};
@@ -78,7 +79,8 @@ Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
 bool GlyphAtlas::Upload(Device& device) {
     if (!m_dirty) return true;
     // A single white texel lets solid shapes share draw calls with text.
-    m_pixels.front()[3] = 255;
+    constexpr usize kAlphaIndex = 3u;
+    m_pixels.front()[kAlphaIndex] = kWhiteChannel;
     if (!texture.resize(device, {kWidth, m_height}, false) ||
         !device.UploadTextureRgba8(texture.handle, std::as_bytes(std::span{m_pixels})))
         return false;

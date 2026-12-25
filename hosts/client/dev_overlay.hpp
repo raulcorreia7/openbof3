@@ -5,14 +5,13 @@
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/client/renderer.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/world.hpp>
-
-#include "renderer.hpp"
 
 #include <functional>
 #include <memory>

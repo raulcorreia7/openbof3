@@ -5,6 +5,10 @@
 #include <engine/core/io/async_vfs.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include <map>
+#include <memory>
+#include <vector>
+
 namespace client {
 
 using namespace core;
@@ -23,7 +27,12 @@ public:
     [[nodiscard]] bool PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     enum class Playback { Live, Offscreen };
     void Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode);
+    void ApplyFrameAudio(sim::RenderFrameOutput& frame);
+    void BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept;
     void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
+    [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {
+        return m_audio ? m_audio->MeterSnapshot() : AudioMeterSnapshot{};
+    }
     [[nodiscard]] u64 RenderedFrames() const { return m_audio ? m_audio->RenderedFrames() : 0u; }
     [[nodiscard]] u64 AudibleFrames() const { return m_audio ? m_audio->AudibleFrames() : 0u; }
     [[nodiscard]] u64 XrunCount() const { return m_audio ? m_audio->XrunCount() : 0u; }
@@ -40,9 +49,14 @@ private:
     std::unique_ptr<Playlist> m_playlist;
     struct Movie;
     std::unique_ptr<Movie> m_movie;
+    struct VideoStreams;
+    std::unique_ptr<VideoStreams> m_video_streams;
     u64 m_movie_frames = 0;
     u32 m_opening_skip_mask = 0;
     std::vector<core::AudioClip> m_clips;
+    std::map<u64, core::AudioClip> m_bank_clips;
+    std::map<u64, VoiceHandle> m_voice_handles;
+    Str m_attached_synth_name;
     // Close the callback stream before freeing the immutable clips and movie queue.
     std::unique_ptr<client::SoundWorld> m_audio;
 };

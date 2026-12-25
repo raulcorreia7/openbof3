@@ -15,6 +15,7 @@ inline constexpr u32 kDefaultHeadlessTicks = 120;
 
 struct HostOptions {
     Str pack_dir;
+    Str disc_source;
     Str game_lib;
     u32 ticks = kDefaultHeadlessTicks;
     bool verify_zero_alloc = false;

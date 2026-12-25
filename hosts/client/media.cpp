@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <thread>
 
@@ -58,7 +60,8 @@ bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, 
     const auto close_audio = reinterpret_cast<CloseAudio>(adapter.Symbol("engine_adapter_close_audio"));
     if (open_audio && get_clip && close_audio) {
         usize count = 0u;
-        char err_buf[512]{};
+        constexpr usize kAudioErrBufBytes = 512u;
+        char err_buf[kAudioErrBufBytes]{};
         const std::unique_ptr<void, CloseAudio> audio_handle(open_audio(source, &count, err_buf, sizeof(err_buf)),
                                                              close_audio);
         if (!audio_handle) {
@@ -123,8 +126,158 @@ bool Media::Playlist::OpenConfiguredMovie(const core::DynLib& adapter, cstr movi
     return true;
 }
 
-Media::Media() : m_playlist(std::make_unique<Playlist>()) {}
+struct Media::VideoStreams {
+    struct Entry {
+        std::unique_ptr<core::IMovieSource> decoder;
+        std::vector<byte> rgba;
+        f64 pts_seconds = 0.0;
+    };
+
+    const io::AsyncVFS* vfs = nullptr;
+    u64 next_handle = 1u;
+    std::map<u64, Entry> active;
+
+    static u64 CbOpen(void* ctx, contract::StrView path) noexcept {
+        auto* self = static_cast<VideoStreams*>(ctx);
+        if (!self || !path.utf8 || path.size == 0u) return 0u;
+        try {
+            const StrView path_sv{path.utf8, path.size};
+            std::vector<byte> raw;
+            if (self->vfs != nullptr) {
+                if (auto vfs_bytes = ReadVfsBytes(*self->vfs, path_sv)) {
+                    raw = std::move(*vfs_bytes);
+                }
+            }
+            if (raw.empty()) {
+                std::ifstream in(Str{path_sv}, std::ios::binary | std::ios::ate);
+                if (!in) return 0u;
+                const auto sz = in.tellg();
+                if (sz <= 0) return 0u;
+                raw.resize(static_cast<usize>(sz));
+                in.seekg(0, std::ios::beg);
+                if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return 0u;
+            }
+            auto opened = core::OpenWebmAv1Movie(std::move(raw));
+            if (!opened) return 0u;
+            const u64 handle = self->next_handle++;
+            self->active.emplace(handle, Entry{std::move(*opened), {}, 0.0});
+            return handle;
+        } catch (...) {
+            return 0u;
+        }
+    }
+
+    static bool CbReadFrame(void* ctx, u64 handle, contract::VideoFrame* out_frame) noexcept {
+        auto* self = static_cast<VideoStreams*>(ctx);
+        if (!self || handle == 0u || !out_frame) return false;
+        const auto it = self->active.find(handle);
+        if (it == self->active.end() || !it->second.decoder || it->second.decoder->HasEnded()) return false;
+        try {
+            auto& entry = it->second;
+            if (!entry.decoder->DecodeNextFrameRgba(entry.rgba)) return false;
+            const u32 w = entry.decoder->Width();
+            const u32 h = entry.decoder->Height();
+            const f64 fps = entry.decoder->Framerate() > 0.0 ? entry.decoder->Framerate() : 30.0;
+            out_frame->width = w;
+            out_frame->height = h;
+            out_frame->rgba8 = reinterpret_cast<const u8*>(entry.rgba.data());
+            out_frame->byte_count = entry.rgba.size();
+            out_frame->pts_seconds = entry.pts_seconds;
+            out_frame->end_of_stream = entry.decoder->HasEnded();
+            entry.pts_seconds += 1.0 / fps;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    static void CbClose(void* ctx, u64 handle) noexcept {
+        auto* self = static_cast<VideoStreams*>(ctx);
+        if (!self || handle == 0u) return;
+        self->active.erase(handle);
+    }
+};
+
+Media::Media() : m_playlist(std::make_unique<Playlist>()), m_video_streams(std::make_unique<VideoStreams>()) {}
 Media::~Media() = default;
+
+void Media::BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept {
+    if (!m_video_streams) return;
+    m_video_streams->vfs = vfs;
+    bridge.video_provider.context = m_video_streams.get();
+    bridge.video_provider.open = &VideoStreams::CbOpen;
+    bridge.video_provider.read_frame = &VideoStreams::CbReadFrame;
+    bridge.video_provider.close = &VideoStreams::CbClose;
+}
+
+void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
+    if (m_audio) {
+        for (const auto& bank : frame.audio_banks) {
+            if (bank.bank_id == 0u || bank.bytes.empty()) continue;
+            if (auto decoded = DecodeAudioMemory(bank.bytes, m_audio->SampleRate(), m_audio->Channels())) {
+                m_bank_clips.insert_or_assign(bank.bank_id, std::move(*decoded));
+            }
+        }
+        for (const auto& synth : frame.audio_synths) {
+            if (synth.fn == nullptr || synth.name.empty()) continue;
+            m_attached_synth_name = synth.name;
+            const AudioSynthNode node{ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode),
+                                      m_attached_synth_name.c_str(), synth.user_data, synth.fn};
+            (void)m_audio->AttachSynthNode(node);
+        }
+    }
+    frame.audio_banks.clear();
+    frame.audio_synths.clear();
+
+    if (frame.audio_commands.empty()) return;
+    for (const auto& cmd : frame.audio_commands) {
+        switch (cmd.kind) {
+        case sim::AudioCommand::Kind::PlayMusic:
+            frame.background_music = static_cast<u32>(cmd.id);
+            frame.stop_media = false;
+            break;
+        case sim::AudioCommand::Kind::StopMusic:
+            frame.background_music = 0u;
+            frame.stop_media = true;
+            break;
+        case sim::AudioCommand::Kind::PlaySound:
+            frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
+            break;
+        case sim::AudioCommand::Kind::PlayVoice: {
+            if (!m_audio) break;
+            const AudioClip* clip = nullptr;
+            if (const auto it = m_bank_clips.find(cmd.id); it != m_bank_clips.end()) {
+                clip = &it->second;
+            } else if (cmd.id < m_clips.size()) {
+                clip = &m_clips[static_cast<usize>(cmd.id)];
+            }
+            if (clip != nullptr) {
+                const Vec3 pos = cmd.spatial ? cmd.position : frame.audio_mix.listener_pos;
+                const VoiceHandle vh = m_audio->PlayVoice(clip, pos, cmd.gain, cmd.loop);
+                if (vh.Valid()) m_voice_handles.insert_or_assign(cmd.id, vh);
+            }
+            break;
+        }
+        case sim::AudioCommand::Kind::SetReverb:
+            if (m_audio) m_audio->SetReverbEnabled(cmd.mode != 0u);
+            break;
+        case sim::AudioCommand::Kind::SetVoiceParams: {
+            if (!m_audio) break;
+            VoiceHandle vh{static_cast<u32>(cmd.id)};
+            if (const auto it = m_voice_handles.find(cmd.id); it != m_voice_handles.end()) {
+                vh = it->second;
+            }
+            if (vh.Valid()) {
+                (void)m_audio->SetVoiceAutoVol(vh, cmd.gain, 0.0f);
+                (void)m_audio->SetVoicePitchRatio(vh, cmd.pitch);
+                (void)m_audio->SetVoicePan(vh, cmd.pan);
+            }
+            break;
+        }
+        }
+    }
+    frame.audio_commands.clear();
+}
 
 bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
                  u32 stream_rate, const io::AsyncVFS* vfs) {

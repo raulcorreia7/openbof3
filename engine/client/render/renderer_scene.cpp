@@ -2,7 +2,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/quad_geometry.hpp>
 
-#include "internal.hpp"
+#include "renderer_internal.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -53,8 +53,9 @@ void HashTriangleFields(u64& hash, const sim::RenderTriangle& tri) noexcept {
 
 // Quarter-additive routes through the additive GPU pipeline with 0.25x source alpha for uniform driver behavior.
 [[nodiscard]] constexpr Vec4 ApplyBlendColor(Vec4 rgba, sim::BlendMode blend) noexcept {
+    constexpr f32 kQuarterAlpha = 0.25f;
     if (blend == sim::BlendMode::QuarterAdditive) {
-        rgba.w *= 0.25f;
+        rgba.w *= kQuarterAlpha;
     }
     return rgba;
 }
@@ -86,8 +87,9 @@ bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const T
         if (!IsStaticTerrain(tri)) continue;
         ++out_count;
         const auto handle = images[tri.texture - 1].handle;
-        out_hash = core::Fnv1a64MixU64(out_hash,
-                                       static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << 32u));
+        constexpr u32 kGenerationShift = 32u;
+        out_hash = core::Fnv1a64MixU64(out_hash, static_cast<u64>(handle.index) |
+                                                     (static_cast<u64>(handle.generation) << kGenerationShift));
         HashTriangleFields(out_hash, tri);
     }
     return true;
@@ -252,7 +254,10 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
         }
         return true;
     };
-    if (shadowed && !emit_run({1.5f, 1.5f}, {0.0f, 0.0f, 0.0f, label.rgba.w * 0.88f})) return false;
+    constexpr f32 kShadowOffsetPx = 1.5f;
+    constexpr f32 kShadowAlphaScale = 0.88f;
+    if (shadowed && !emit_run({kShadowOffsetPx, kShadowOffsetPx}, {0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale}))
+        return false;
     return emit_run({0.0f, 0.0f}, label.rgba);
 }
 

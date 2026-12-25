@@ -26,11 +26,10 @@ struct DomainDefault {
 };
 
 constexpr std::array<DomainDefault, 12> kDefaultDomains{{
-    {"party",
-     R"({"leader":"Ryu","members":[{"name":"Ryu","level":1,"hp":48,"max_hp":48,"ap":16,"max_ap":16,"power":14,"defense":10,"agility":12,"intelligence":9,"genes":[]}]})"},
+    {"party", R"({"leader":"","members":[]})"},
     {"battle",
      R"({"active":false,"encounter_id":0,"tier":"Normal","turn":0,"phase":"idle","spell_crit_pct":10,"boss_ai_id":0})"},
-    {"inventory", R"({"zenny":100,"items":[{"id":"item.herb","count":3}],"equipment":[]})"},
+    {"inventory", R"({"currency":0,"items":[],"equipment":[]})"},
     {"scaling",
      R"({"enabled":true,"formula":"balanced","overdrive_boost":false,"enemy_pack_scaling":"off","boss_scaling_mode":"tiered_bosses","dragon_trial":0})"},
     {"atmosphere",
@@ -297,6 +296,10 @@ openbof_editor_status_t openbof_editor_get_state_json(const openbof_editor_host_
     const StrView name{domain};
     if (name.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     return Guard([&] {
+        Str module_json;
+        if (host->game_host.IsLoaded() && host->game_host.QueryDomainJson(name, module_json) && !module_json.empty()) {
+            return WriteStringOut(module_json, out_buf, cap, out_written);
+        }
         const auto it = host->state_domains.find(name);
         if (it == host->state_domains.end()) return OPENBOF_EDITOR_STATUS_NOT_FOUND;
         return WriteStringOut(it->second, out_buf, cap, out_written);

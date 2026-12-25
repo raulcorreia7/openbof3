@@ -8,10 +8,10 @@ target_link_libraries(${ENGINE_HEADLESS_TARGET}
 	PRIVATE
 		engine::rhi_null
 		engine::sim
+		engine_modding
 		engine::core
 		engine::platform
 		engine::paths
-		tomlplusplus::tomlplusplus
 		engine::warnings
 )
 if(EMSCRIPTEN)

@@ -31,6 +31,13 @@ inline constexpr u32 kDefaultAudioChannels = 2u;
 inline constexpr usize kDefaultInitialVoiceCapacity = 256u;
 inline constexpr u32 kDefaultAudioBlockFrames = 2048u;
 inline constexpr usize kAudioCommandRingCapacity = 1024u;
+inline constexpr usize kVoiceMeterSlots = 24u;
+
+struct AudioMeterSnapshot {
+    std::array<f32, kVoiceMeterSlots> voice_levels{};
+    u32 active_voices = 0u;
+    bool reverb_enabled = false;
+};
 
 struct VoiceHandle {
     u32 id = 0;
@@ -94,6 +101,15 @@ public:
     [[nodiscard]] u64 XrunCount() const noexcept { return m_xrun_count.load(std::memory_order_acquire); }
     [[nodiscard]] u64 AudibleFrames() const noexcept { return m_audible_frames.load(std::memory_order_acquire); }
     [[nodiscard]] u64 RenderedFrames() const noexcept { return m_rendered_frames.load(std::memory_order_acquire); }
+    [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {
+        AudioMeterSnapshot snap{};
+        for (usize i = 0u; i < kVoiceMeterSlots; ++i) {
+            snap.voice_levels[i] = m_voice_levels[i].load(std::memory_order_relaxed);
+        }
+        snap.active_voices = m_active_voice_count.load(std::memory_order_relaxed);
+        snap.reverb_enabled = m_reverb_enabled.load(std::memory_order_relaxed);
+        return snap;
+    }
 
 private:
     static constexpr usize kReverbDelayFrames = 2048u;
@@ -165,6 +181,8 @@ private:
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
     std::atomic<bool> m_reverb_enabled{false};
+    std::array<std::atomic<f32>, kVoiceMeterSlots> m_voice_levels{};
+    std::atomic<u32> m_active_voice_count{0u};
     std::unique_ptr<platform::AudioOutputDevice> m_output_device;
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;

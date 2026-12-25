@@ -1,6 +1,8 @@
 #include <engine/core/scalars.hpp>
 #include <openbof/contract.hpp>
 
+#include <cstring>
+
 namespace {
 
 using namespace core;
@@ -62,6 +64,44 @@ void TestOnRenderExtract(const openbof::HostServiceTable* services, f64) {
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state || !services->draw_2d) return;
 
+    if (services->render && services->render->set_camera && services->render->draw_meshes &&
+        services->render->draw_sprites) {
+        openbof::CameraView cam{};
+        cam.target = {0.0f, 0.0f, 0.0f};
+        cam.angles = {0.0f, 0.0f, 0.0f};
+        cam.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+        cam.distance = 8.0f;
+        cam.focal_length = 1.6f;
+        cam.near_plane = 0.1f;
+        cam.far_plane = 200.0f;
+        cam.allow_widescreen = true;
+        (void)services->render->set_camera(services->host, &cam);
+
+        const openbof::MeshVertex verts[3] = {
+            {{-2.0f, -1.5f, 0.0f}, {0.0f, 0.0f}, {0.9f, 0.2f, 0.2f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+            {{2.0f, -1.5f, 0.0f}, {1.0f, 0.0f}, {0.9f, 0.2f, 0.2f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+            {{0.0f, 1.5f, 0.0f}, {0.5f, 1.0f}, {0.9f, 0.2f, 0.2f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+        };
+        openbof::MeshDraw mesh{};
+        mesh.vertices = verts;
+        mesh.vertex_count = 3u;
+        mesh.layer = 1u;
+        mesh.depth_test = true;
+        mesh.depth_write = true;
+        (void)services->render->draw_meshes(services->host, &mesh, 1u);
+
+        openbof::SpriteDraw sprite{};
+        sprite.position = {1.5f, -0.5f, 0.5f};
+        sprite.size = {1.2f, 1.2f};
+        sprite.pivot = {0.5f, 1.0f};
+        sprite.uv_max = {1.0f, 1.0f};
+        sprite.color = {0.2f, 0.4f, 1.0f, 1.0f};
+        sprite.layer = 2u;
+        sprite.world_space = true;
+        sprite.depth_test = true;
+        (void)services->render->draw_sprites(services->host, &sprite, 1u);
+    }
+
     const openbof::Quad2D quad{
         state->pos_x, state->pos_y, 0.25f, 0.25f, {0.2f, 0.8f, 0.4f, 1.0f}, 1u,
     };
@@ -71,6 +111,55 @@ void TestOnRenderExtract(const openbof::HostServiceTable* services, f64) {
         1u,
     };
     (void)services->draw_2d(services->host, &list);
+
+    if (services->submit_hud) {
+        openbof::Label2D lbl{};
+        lbl.x = 0.05f;
+        lbl.y = 0.05f;
+        lbl.height = 0.14f;
+        lbl.text = "E1";
+        lbl.color = {1.0f, 1.0f, 1.0f, 1.0f};
+        lbl.layer = 5u;
+        openbof::FrameHUD hud{};
+        hud.active_mode = "test";
+        hud.location = "area";
+        hud.status_banner = "ok";
+        hud.labels = &lbl;
+        hud.label_count = 1u;
+        (void)services->submit_hud(services->host, &hud);
+    }
+}
+
+bool TestQueryDomainJson(const openbof::HostServiceTable* services, openbof::StrView domain_name, char* out_json,
+                         usize out_capacity, usize* out_size) {
+    if (!services || !domain_name.utf8 || !out_size) return false;
+    const char* payload = nullptr;
+    if (domain_name.size == 5u && std::memcmp(domain_name.utf8, "party", 5u) == 0) {
+        payload = R"({"leader":"ModuleHero","members":[{"name":"ModuleHero","level":5}]})";
+    } else {
+        return false;
+    }
+    const usize len = std::strlen(payload);
+    *out_size = len;
+    if (!out_json || out_capacity < len + 1u) return false;
+    std::memcpy(out_json, payload, len + 1u);
+    return true;
+}
+
+bool TestExecDevCommand(const openbof::HostServiceTable* services, openbof::StrView command_line, char* out_reply,
+                        usize out_capacity, usize* out_size) {
+    if (!services || !command_line.utf8 || !out_size) return false;
+    const char* reply = nullptr;
+    if (command_line.size == 4u && std::memcmp(command_line.utf8, "ping", 4u) == 0) {
+        reply = "pong_from_module";
+    } else {
+        return false;
+    }
+    const usize len = std::strlen(reply);
+    *out_size = len;
+    if (!out_reply || out_capacity < len + 1u) return false;
+    std::memcpy(out_reply, reply, len + 1u);
+    return true;
 }
 
 bool TestSerializeState(const openbof::HostServiceTable* services, const openbof::StateWriter* writer) {
@@ -110,6 +199,9 @@ const openbof::GameModuleContract kEditorTestModuleApi{
     &TestOnRenderExtract,
     &TestSerializeState,
     &TestDeserializeState,
+    nullptr,
+    &TestQueryDomainJson,
+    &TestExecDevCommand,
 };
 
 } // namespace
