@@ -97,7 +97,7 @@ TEST_CASE("core::raii ScopedValue and ScopedCounter restore state on exit") {
     }
     CHECK(mode == 99);
 
-    std::size_t depth = 0;
+    core::usize depth = 0;
     {
         core::raii::ScopedCounter c1{depth};
         CHECK(depth == 1);

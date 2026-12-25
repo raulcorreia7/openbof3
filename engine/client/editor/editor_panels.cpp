@@ -583,9 +583,6 @@ void DrawProfilerTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ct
         ry += kTextRowStep + kMemBarH + kMemRowGapY;
         DrawMemBar(frame, ry, "Scene Arena " + FormatBytes(mem.scene_used) + "/" + FormatBytes(mem.scene_committed),
                    mem.scene_used, mem.scene_committed);
-        ry += kTextRowStep + kMemBarH + kMemRowGapY;
-        DrawMemBar(frame, ry, "TLSF Pool " + FormatBytes(mem.tlsf_used) + "/" + FormatBytes(mem.tlsf_capacity),
-                   mem.tlsf_used, mem.tlsf_capacity);
     }
 }
 

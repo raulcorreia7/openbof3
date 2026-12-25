@@ -1,3 +1,5 @@
+#include <engine/core/memory/arena.hpp>
+
 #include "nav_impl.hpp"
 
 #include <algorithm>
@@ -27,8 +29,8 @@ constexpr f32 kDetailSampleDistCells = 6.0f;
 constexpr int kNavQueryMaxNodes = 2048;
 
 struct NavBuildGeometry {
-    std::vector<f32> verts;
-    std::vector<int> tris;
+    MutSpan<f32> verts;
+    MutSpan<int> tris;
     Vec3 bmin{};
     Vec3 bmax{};
 };
@@ -39,8 +41,11 @@ using ContourSetPtr = std::unique_ptr<rcContourSet, decltype(&rcFreeContourSet)>
 using PolyMeshPtr = std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)>;
 using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)>;
 
-[[nodiscard]] bool PrepareNavGeometry(Span<const Vec3> vertices, Span<const u32> indices, NavBuildGeometry& out) {
-    out.verts.resize(vertices.size() * kFloatsPerVertex);
+[[nodiscard]] bool PrepareNavGeometry(core::memory::Arena& scratch, Span<const Vec3> vertices, Span<const u32> indices,
+                                      NavBuildGeometry& out) {
+    out.verts = scratch.AllocSpanNoZero<f32>(vertices.size() * kFloatsPerVertex);
+    out.tris = scratch.AllocSpanNoZero<int>(indices.size());
+    if (out.verts.empty() || out.tris.empty()) return false;
     out.bmin = vertices[0];
     out.bmax = vertices[0];
     for (usize i = 0; i < vertices.size(); ++i) {
@@ -56,7 +61,6 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
         out.bmax.z = std::max(out.bmax.z, v.z);
     }
 
-    out.tris.resize(indices.size());
     for (usize i = 0; i < indices.size(); ++i) {
         if (indices[i] >= vertices.size()) return false;
         out.tris[i] = static_cast<int>(indices[i]);
@@ -89,8 +93,8 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     return rcfg;
 }
 
-[[nodiscard]] bool BuildCompactHeightfield(rcContext& ctx, const rcConfig& rcfg, const NavBuildGeometry& geom,
-                                           CompactHeightfieldPtr& out_chf) {
+[[nodiscard]] bool BuildCompactHeightfield(core::memory::Arena& scratch, rcContext& ctx, const rcConfig& rcfg,
+                                           const NavBuildGeometry& geom, CompactHeightfieldPtr& out_chf) {
     HeightfieldPtr solid(rcAllocHeightfield(), &rcFreeHeightField);
     if (!solid || !rcCreateHeightfield(&ctx, *solid, rcfg.width, rcfg.height, rcfg.bmin, rcfg.bmax, rcfg.cs, rcfg.ch)) {
         return false;
@@ -98,7 +102,8 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
 
     const int nverts = static_cast<int>(geom.verts.size() / 3u);
     const int ntris = static_cast<int>(geom.tris.size() / 3u);
-    std::vector<u8> tri_areas(static_cast<usize>(ntris), 0u);
+    const MutSpan<u8> tri_areas = scratch.AllocSpan<u8>(static_cast<usize>(ntris));
+    if (tri_areas.empty()) return false;
     rcMarkWalkableTriangles(&ctx, rcfg.walkableSlopeAngle, geom.verts.data(), nverts, geom.tris.data(), ntris,
                             tri_areas.data());
     if (!rcRasterizeTriangles(&ctx, geom.verts.data(), nverts, geom.tris.data(), tri_areas.data(), ntris, *solid,
@@ -203,14 +208,15 @@ bool NavMesh::BuildFromTriangles(Span<const Vec3> vertices, Span<const u32> indi
 #if defined(ENGINE_HAS_RECAST)
     m_impl->Reset();
 
+    auto scratch = core::memory::Scratch();
     NavBuildGeometry geom{};
-    if (!PrepareNavGeometry(vertices, indices, geom)) return false;
+    if (!PrepareNavGeometry(scratch.Arena(), vertices, indices, geom)) return false;
 
     rcContext ctx(false);
     const rcConfig rcfg = MakeRecastConfig(cfg, geom.bmin, geom.bmax);
 
     CompactHeightfieldPtr chf(nullptr, &rcFreeCompactHeightfield);
-    if (!BuildCompactHeightfield(ctx, rcfg, geom, chf)) return false;
+    if (!BuildCompactHeightfield(scratch.Arena(), ctx, rcfg, geom, chf)) return false;
 
     PolyMeshPtr pmesh(nullptr, &rcFreePolyMesh);
     PolyMeshDetailPtr dmesh(nullptr, &rcFreePolyMeshDetail);

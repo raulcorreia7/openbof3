@@ -1,13 +1,16 @@
 #pragma once
 
-#include <engine/core/memory/arena_concepts.hpp>
 #include <engine/core/raii/scope_exit.hpp>
+#include <engine/core/types.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <new>
 #include <utility>
 
 namespace core {
+
+inline constexpr usize kDefaultAlign = alignof(std::max_align_t);
 
 [[nodiscard]] void* HeapAlloc(usize size, usize align = kDefaultAlign) noexcept;
 void HeapFree(void* ptr) noexcept;
@@ -34,3 +37,14 @@ template <class T, class... Args> [[nodiscard]] HeapBox<T> MakeHeapBox(Args&&...
 }
 
 } // namespace core
+
+namespace core::memory {
+
+using core::HeapAlloc;
+using core::HeapBox;
+using core::HeapDeleter;
+using core::HeapFree;
+using core::kDefaultAlign;
+using core::MakeHeapBox;
+
+} // namespace core::memory

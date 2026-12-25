@@ -22,7 +22,7 @@ The [architecture contract](architecture/subsystems.md) separates the playable c
 
 <!-- /coverage -->
 
-Regenerate counts with [sync_rewrite_ledger.py](../tools/sync_rewrite_ledger.py).
+Regenerate counts with `games/bof3/tools/sync_rewrite_ledger.py`.
 Full leaf-by-leaf table: [`REWRITE_LEAVES.md`](REWRITE_LEAVES.md) (canonical machine state: [`rewrite_leaves.json`](rewrite_leaves.json)).
 
 > **Honest Dual-Track Rules (`decision-007`)**:

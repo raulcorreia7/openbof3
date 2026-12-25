@@ -180,7 +180,7 @@ openbof_editor_status_t openbof_editor_poll_metrics(const openbof_editor_host_t*
     out_metrics->avg_frame_time_ms = fs.avg_ms;
     out_metrics->tick_count = host->tick_count;
     out_metrics->entity_count = static_cast<u64>(LiveEntityCount(host->world));
-    out_metrics->memory_bytes = static_cast<u64>(mem.frame_committed + mem.scene_committed + mem.tlsf_used);
+    out_metrics->memory_bytes = static_cast<u64>(mem.frame_committed + mem.scene_committed);
     out_metrics->hot_reload_count = host->game_reloads + host->mod_reloads + host->asset_reloads + host->shader_reloads;
     out_metrics->game_reload_generation = host->game_host.ReloadGeneration();
     out_metrics->viewport_width = host->width;

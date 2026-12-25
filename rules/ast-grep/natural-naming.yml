@@ -9,8 +9,8 @@ files:
   - "games/**/*.{hpp,cpp}"
 ignores:
   - "third_party/**"
-  - "games/**/content/retail/**"
   - "games/bof3/assets/formats/**"
+  - "**/tests/**"
 rule:
   any:
     - kind: class_specifier

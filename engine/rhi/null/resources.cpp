@@ -18,15 +18,15 @@ BufferHandle Device::CreateBuffer(const BufferDesc& desc) {
 }
 
 void Device::DestroyBuffer(BufferHandle h) {
-    (void)m_impl->buffers.destroy(core::PoolArena<detail::BufferRecord>::HandleType{h.index, h.generation});
+    (void)m_impl->buffers.destroy(detail::ResourcePool<detail::BufferRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::Valid(BufferHandle h) const noexcept {
-    return m_impl->buffers.Alive(core::PoolArena<detail::BufferRecord>::HandleType{h.index, h.generation});
+    return m_impl->buffers.Alive(detail::ResourcePool<detail::BufferRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
-    auto* rec = m_impl->buffers.get(core::PoolArena<detail::BufferRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->buffers.get(detail::ResourcePool<detail::BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || data.size() > rec->desc.size) return false;
     const u64 hash = core::Fnv1a64(data);
     if (rec->has_content && rec->data.size() == data.size() && rec->content_hash == hash) {
@@ -70,20 +70,21 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
 }
 
 void Device::DestroyTexture(TextureHandle h) {
-    (void)m_impl->textures.destroy(core::PoolArena<detail::TextureRecord>::HandleType{h.index, h.generation});
+    (void)m_impl->textures.destroy(detail::ResourcePool<detail::TextureRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::Valid(TextureHandle h) const noexcept {
-    return m_impl->textures.Alive(core::PoolArena<detail::TextureRecord>::HandleType{h.index, h.generation});
+    return m_impl->textures.Alive(detail::ResourcePool<detail::TextureRecord>::HandleType{h.index, h.generation});
 }
 
 ResourceState Device::TextureState(TextureHandle h) const noexcept {
-    const auto* rec = m_impl->textures.get(core::PoolArena<detail::TextureRecord>::HandleType{h.index, h.generation});
+    const auto* rec =
+        m_impl->textures.get(detail::ResourcePool<detail::TextureRecord>::HandleType{h.index, h.generation});
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
 bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
-    auto* rec = m_impl->textures.get(core::PoolArena<detail::TextureRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->textures.get(detail::ResourcePool<detail::TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->desc.format != format) return false;
     const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
     const u64 pixels = u64{rec->desc.width} * rec->desc.height;
@@ -106,7 +107,8 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
 }
 
 bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
-    const auto* rec = m_impl->textures.get(core::PoolArena<detail::TextureRecord>::HandleType{h.index, h.generation});
+    const auto* rec =
+        m_impl->textures.get(detail::ResourcePool<detail::TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->desc.format != TextureFormat::RGBA8Unorm) return false;
     const usize expected = static_cast<usize>(rec->desc.width) * rec->desc.height * 4u;
     if (rec->pixels.size() == expected) {
@@ -124,15 +126,16 @@ SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
 }
 
 void Device::DestroySampler(SamplerHandle h) {
-    (void)m_impl->samplers.destroy(core::PoolArena<detail::SamplerRecord>::HandleType{h.index, h.generation});
+    (void)m_impl->samplers.destroy(detail::ResourcePool<detail::SamplerRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::Valid(SamplerHandle h) const noexcept {
-    return m_impl->samplers.Alive(core::PoolArena<detail::SamplerRecord>::HandleType{h.index, h.generation});
+    return m_impl->samplers.Alive(detail::ResourcePool<detail::SamplerRecord>::HandleType{h.index, h.generation});
 }
 
 Opt<SamplerDesc> Device::GetSamplerDesc(SamplerHandle h) const noexcept {
-    const auto* rec = m_impl->samplers.get(core::PoolArena<detail::SamplerRecord>::HandleType{h.index, h.generation});
+    const auto* rec =
+        m_impl->samplers.get(detail::ResourcePool<detail::SamplerRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr) return std::nullopt;
     return rec->desc;
 }

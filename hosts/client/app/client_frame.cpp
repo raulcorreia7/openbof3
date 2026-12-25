@@ -120,6 +120,7 @@ void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Cl
 
 void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     ENGINE_PROFILE_ZONE_NAMED("client_frame");
+    m_core.memory.BeginFrame();
     const auto frame_start = Clock::now();
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;

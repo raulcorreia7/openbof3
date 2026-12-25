@@ -99,12 +99,12 @@ void Device::DestroyBuffer(BufferHandle h) {
 }
 
 bool Device::Valid(BufferHandle h) const noexcept {
-    return m_impl->buffers.Alive(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+    return m_impl->buffers.Alive(detail::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
     if (m_impl->gpu == nullptr || data.empty()) return false;
-    auto* rec = m_impl->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->buffers.get(detail::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
 
     const u64 hash = core::Fnv1a64(data);
@@ -159,7 +159,7 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
 }
 
 void Device::DestroyTexture(TextureHandle h) {
-    const auto raw = core::PoolArena<TextureRecord>::HandleType{h.index, h.generation};
+    const auto raw = detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation};
     if (auto* rec = m_impl->textures.get(raw)) {
         if (rec->owns_gpu_tex) {
             if (m_impl->gpu != nullptr && rec->gpu_tex != nullptr) {
@@ -173,17 +173,17 @@ void Device::DestroyTexture(TextureHandle h) {
 }
 
 bool Device::Valid(TextureHandle h) const noexcept {
-    return m_impl->textures.Alive(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    return m_impl->textures.Alive(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
 }
 
 ResourceState Device::TextureState(TextureHandle h) const noexcept {
-    const auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    const auto* rec = m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
 bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
     if (m_impl->gpu == nullptr) return false;
-    auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || rec->desc.format != format) return false;
     const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
     const u64 pixels = u64{rec->desc.width} * rec->desc.height;

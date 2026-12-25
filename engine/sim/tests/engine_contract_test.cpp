@@ -58,7 +58,7 @@ bool StaticModLoad(const EngineServices* services, bool) {
     }
 
     EngineMemoryTelemetry mem_tel{};
-    g_static_state.telemetry_ok = services->memory_telemetry(services->host, &mem_tel) && mem_tel.tlsf_capacity > 0u;
+    g_static_state.telemetry_ok = services->memory_telemetry(services->host, &mem_tel) && mem_tel.frame_used > 0u;
 
     g_static_state.pod_event_ok = ServiceEmitPod(services, kTelemetryPodId, TelemetryPod{7u, 42});
 

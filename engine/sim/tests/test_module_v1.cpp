@@ -86,7 +86,7 @@ bool ModOnLoad(const EngineServices* services, bool is_reload) {
     services->tlsf_free(services->host, blk);
 
     EngineMemoryTelemetry tel{};
-    if (!services->memory_telemetry(services->host, &tel) || tel.tlsf_capacity == 0u) return false;
+    if (!services->memory_telemetry(services->host, &tel) || tel.frame_used == 0u) return false;
 
     if (services->log_write != nullptr) {
         services->log_write(ENGINE_LOG_CHANNEL_GAME, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),

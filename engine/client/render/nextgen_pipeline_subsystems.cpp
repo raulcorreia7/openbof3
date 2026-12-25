@@ -4,18 +4,17 @@ namespace client {
 
 namespace {
 
-template <class T> void SyncSlot(std::unique_ptr<T>& slot, bool want, auto&& init_fn) {
+template <class T> void SyncSlot(core::Opt<T>& slot, bool want, auto&& init_fn) {
     if (want) {
-        if (!slot) {
-            slot = std::make_unique<T>();
-            init_fn(*slot);
+        if (!slot.has_value()) {
+            init_fn(slot.emplace());
         }
     } else {
         slot.reset();
     }
 }
 
-template <class T> void ResetIfDisabled(std::unique_ptr<T>& slot, core::u32 mask, NextGenSubsystem s) noexcept {
+template <class T> void ResetIfDisabled(core::Opt<T>& slot, core::u32 mask, NextGenSubsystem s) noexcept {
     if ((mask & SubsystemBit(s)) == 0u) slot.reset();
 }
 
@@ -81,19 +80,19 @@ core::usize NextGenPipeline::ActiveSubsystemBytes() const noexcept {
 }
 
 const DrawBatcher* NextGenPipeline::TryBatcher() const noexcept {
-    return m_impl->batcher.get();
+    return m_impl->batcher ? &(*m_impl->batcher) : nullptr;
 }
 const GpuParticleSystem* NextGenPipeline::TryGpuParticles() const noexcept {
-    return m_impl->gpu_particles.get();
+    return m_impl->gpu_particles ? &(*m_impl->gpu_particles) : nullptr;
 }
 const CameraShake* NextGenPipeline::TryShake() const noexcept {
-    return m_impl->camera_shake.get();
+    return m_impl->camera_shake ? &(*m_impl->camera_shake) : nullptr;
 }
 const AnimGraph* NextGenPipeline::TryAnimation() const noexcept {
-    return m_impl->anim_graph.get();
+    return m_impl->anim_graph ? &(*m_impl->anim_graph) : nullptr;
 }
 const FacialRig* NextGenPipeline::TryFacial() const noexcept {
-    return m_impl->facial.get();
+    return m_impl->facial ? &(*m_impl->facial) : nullptr;
 }
 
 DrawBatcher& NextGenPipeline::Batcher() {

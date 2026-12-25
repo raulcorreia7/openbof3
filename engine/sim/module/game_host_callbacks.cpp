@@ -67,14 +67,12 @@ void GameHost::CbSceneReset(void* host_ptr, cstr scene_name, bool decommit_exces
 
 void* GameHost::CbTlsfAlloc(void* host_ptr, usize size, usize align) {
     if (host_ptr == nullptr) return nullptr;
-    auto& self = *static_cast<GameHost*>(host_ptr);
-    return self.m_world.Memory().TlsfAlloc(size, align);
+    return core::HeapAlloc(size, align);
 }
 
 void GameHost::CbTlsfFree(void* host_ptr, void* ptr) {
     if (host_ptr == nullptr) return;
-    auto& self = *static_cast<GameHost*>(host_ptr);
-    self.m_world.Memory().TlsfFree(ptr);
+    core::HeapFree(ptr);
 }
 
 bool GameHost::CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_telemetry) {
@@ -90,9 +88,9 @@ bool GameHost::CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_tele
     out_telemetry->scene_used = t.scene_used;
     out_telemetry->scene_committed = t.scene_committed;
     out_telemetry->scene_high_water = t.scene_high_water;
-    out_telemetry->tlsf_used = t.tlsf_used;
-    out_telemetry->tlsf_capacity = t.tlsf_capacity;
-    out_telemetry->tlsf_live_blocks = t.tlsf_live_blocks;
+    out_telemetry->tlsf_used = 0u;
+    out_telemetry->tlsf_capacity = 0u;
+    out_telemetry->tlsf_live_blocks = 0u;
     return true;
 }
 

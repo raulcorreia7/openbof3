@@ -1,9 +1,9 @@
 #pragma once
 
-#include <engine/core/memory/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "../draw.hpp"
+#include "../resource_pool.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
@@ -98,8 +98,8 @@ void InvalidateBufferContent(BufferRecord& rec) noexcept;
 void InvalidateTextureContent(TextureRecord& rec) noexcept;
 
 template <class HandleT, class RecordT>
-inline void SwapRemoveLiveHandle(core::PoolArena<RecordT>& pool, std::vector<HandleT>& live, usize idx) {
-    using RawHandle = typename core::PoolArena<RecordT>::HandleType;
+inline void SwapRemoveLiveHandle(detail::ResourcePool<RecordT>& pool, std::vector<HandleT>& live, usize idx) {
+    using RawHandle = typename detail::ResourcePool<RecordT>::HandleType;
     if (idx >= live.size()) return;
     const HandleT last = live.back();
     live[idx] = last;
@@ -112,9 +112,9 @@ inline void SwapRemoveLiveHandle(core::PoolArena<RecordT>& pool, std::vector<Han
 }
 
 template <class HandleT, class RecordT, class ReleaseFn>
-inline void DestroyTrackedResource(SDL_GPUDevice* gpu, core::PoolArena<RecordT>& pool, std::vector<HandleT>& live,
+inline void DestroyTrackedResource(SDL_GPUDevice* gpu, detail::ResourcePool<RecordT>& pool, std::vector<HandleT>& live,
                                    HandleT h, ReleaseFn&& release_gpu) {
-    using RawHandle = typename core::PoolArena<RecordT>::HandleType;
+    using RawHandle = typename detail::ResourcePool<RecordT>::HandleType;
     const RawHandle raw{h.index, h.generation};
     if (auto* rec = pool.get(raw)) {
         release_gpu(gpu, *rec);
@@ -140,11 +140,11 @@ struct Device::Impl {
     bool indirect_draw_first_instance_supported = false;
     u64 async_fence_value = 0;
 
-    core::PoolArena<detail::BufferRecord> buffers;
-    core::PoolArena<detail::TextureRecord> textures;
-    core::PoolArena<detail::PipelineRecord> pipelines;
-    core::PoolArena<detail::SamplerRecord> samplers;
-    core::PoolArena<detail::CommandListRecord> cmd_lists;
+    detail::ResourcePool<detail::BufferRecord> buffers;
+    detail::ResourcePool<detail::TextureRecord> textures;
+    detail::ResourcePool<detail::PipelineRecord> pipelines;
+    detail::ResourcePool<detail::SamplerRecord> samplers;
+    detail::ResourcePool<detail::CommandListRecord> cmd_lists;
 
     std::vector<BufferHandle> live_buffers;
     std::vector<TextureHandle> live_textures;

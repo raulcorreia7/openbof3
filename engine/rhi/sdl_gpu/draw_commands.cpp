@@ -43,12 +43,12 @@ bool PushUniformData(SDL_GPUDevice* gpu, CommandListRecord* cl, u32 slot, u32 ma
 } // namespace
 
 void Device::CmdBindPipeline(CommandListHandle cmd, PipelineHandle pso) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_pipeline = pso;
     cl->has_gpu_pipeline_bound = false;
     if (const auto* rec =
-            m_impl->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
+            m_impl->pipelines.get(detail::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation})) {
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
         if (cl->render_pass != nullptr && !rec->is_logical && rec->gpu_pipeline != nullptr) {
             SDL_BindGPUGraphicsPipeline(cl->render_pass, rec->gpu_pipeline);
@@ -58,7 +58,7 @@ void Device::CmdBindPipeline(CommandListHandle cmd, PipelineHandle pso) {
 }
 
 void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const auto* rec = detail::ValidateBindVertexBuffer(cl, m_impl->buffers, buf, slot, offset);
     if (rec == nullptr || cl->render_pass == nullptr || rec->gpu_buf == nullptr) return;
     SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
@@ -66,14 +66,14 @@ void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 sl
 }
 
 bool Device::CmdBindIndexBuffer(CommandListHandle cmd, BufferHandle buf, IndexFormat format, u32 offset) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return false;
     if (cl->pass_requested_native && cl->render_pass == nullptr) {
         detail::ClearIndexBinding(*cl);
         return false;
     }
     if (const auto* pso = m_impl->pipelines.get(
-            core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+            detail::ResourcePool<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
         pso != nullptr && !pso->is_logical && cl->render_pass == nullptr) {
         detail::ClearIndexBinding(*cl);
         return false;
@@ -91,28 +91,28 @@ bool Device::CmdBindIndexBuffer(CommandListHandle cmd, BufferHandle buf, IndexFo
 }
 
 bool Device::CmdPushVertexUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = Capabilities();
     return PushUniformData(m_impl->gpu, cl, slot, caps.max_vertex_uniform_slots, caps.max_uniform_slot_bytes, data,
                            kVertexUniformHashTag, SDL_PushGPUVertexUniformData);
 }
 
 bool Device::CmdPushFragmentUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = Capabilities();
     return PushUniformData(m_impl->gpu, cl, slot, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes, data,
                            kFragmentUniformHashTag, SDL_PushGPUFragmentUniformData);
 }
 
 bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->has_gpu_pipeline_bound || cl->render_pass == nullptr || slot >= kSdlMaxFragmentSamplers) {
         return false;
     }
     const auto* tex =
-        m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{texture.index, texture.generation});
+        m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{texture.index, texture.generation});
     const auto* smp =
-        m_impl->samplers.get(core::PoolArena<SamplerRecord>::HandleType{sampler.index, sampler.generation});
+        m_impl->samplers.get(detail::ResourcePool<SamplerRecord>::HandleType{sampler.index, sampler.generation});
     if (tex == nullptr || !tex->desc.sampled || tex->gpu_tex == nullptr || smp == nullptr ||
         smp->gpu_sampler == nullptr)
         return false;
@@ -122,7 +122,7 @@ bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture
 }
 
 void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
     FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << kHighWordShiftBits) | u64{instance_count});
@@ -133,7 +133,7 @@ void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count
 
 bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
                             i32 vertex_offset) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (!ValidDrawState(cl, index_count, instance_count)) return false;
     return detail::ValidateAndRecordIndexedDraw(
         cl, m_impl->pipelines, m_impl->buffers, index_count, instance_count, first_index, vertex_offset,
@@ -149,7 +149,7 @@ bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance
 }
 
 void Device::CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
     if (cl->in_compute_pass && cl->compute_queue == QueueKind::AsyncCompute) {

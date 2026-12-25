@@ -166,8 +166,6 @@ Str DevInspector::FormatMemorySummary(const DevInspectorSnapshot& snapshot) {
                " (hw=" + FormatBytes(mem.frame_high_water) + ")";
         out += " scene_gen=" + std::to_string(mem.scene_generation) + " " + FormatBytes(mem.scene_used) + "/" +
                FormatBytes(mem.scene_committed);
-        out += " tlsf=" + FormatBytes(mem.tlsf_used) + "/" + FormatBytes(mem.tlsf_capacity) +
-               " blocks=" + std::to_string(mem.tlsf_live_blocks);
     }
     if (snapshot.assets) {
         if (!out.empty()) out += " ";

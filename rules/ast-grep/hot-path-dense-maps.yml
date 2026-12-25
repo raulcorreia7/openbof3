@@ -8,7 +8,7 @@ files:
 ignores:
   - "engine/{core,sim}/tests/**"
   # Standalone zero-dependency engine_io cold mount-ordering table.
-  - "engine/core/io/packages.cpp"
+  - "engine/core/vfs/packages.cpp"
 rule:
   any:
     - pattern: std::unordered_map<$$$ARGS>

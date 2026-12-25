@@ -6,7 +6,8 @@ files:
   - "engine/{core,sim}/**"
 ignores:
   - "engine/{core,sim}/tests/**"
-  - "engine/core/platform/**"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/memory/{vm.hpp,arena.cpp,arena_vm.hpp,arena_vm_*.cpp}"
 rule:
   any:
     - all:

@@ -20,14 +20,14 @@ struct ScopedTempDir {
     }
 };
 
-io::SaveSlotRecord MakeTestSlot(std::string id, std::string title, std::size_t payload_len) {
+io::SaveSlotRecord MakeTestSlot(std::string id, std::string title, core::usize payload_len) {
     io::SaveSlotRecord slot;
     slot.id = std::move(id);
     slot.title = std::move(title);
     slot.updated_epoch_s = 1700000000u;
     slot.playtime_ms = 42000u;
     slot.payload.resize(payload_len);
-    for (std::size_t i = 0; i < payload_len; ++i) {
+    for (core::usize i = 0; i < payload_len; ++i) {
         slot.payload[i] = static_cast<core::byte>((i * 17u + 3u) & 0xFFu);
     }
     return slot;

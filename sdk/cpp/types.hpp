@@ -8,7 +8,6 @@
 
 namespace openbof {
 
-using core::ArenaStr;
 using core::HashStr64;
 using core::SmallStr;
 using core::Str;

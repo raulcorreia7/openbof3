@@ -126,7 +126,7 @@ bool Device::AcquireSwapchainTexture(CommandListHandle cmd, void* sdl_window, Te
     out_w = 0;
     out_h = 0;
     if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     if (cl->cmd_buf == nullptr) {
         cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);

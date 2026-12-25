@@ -7,7 +7,6 @@
 #include <engine/sim/host_bridge.hpp>
 
 #include <map>
-#include <memory>
 #include <vector>
 
 namespace client {
@@ -62,8 +61,8 @@ private:
     struct Movie;
     struct VideoStreams;
     struct Impl;
-    core::HeapBox<Impl> m_impl;
-    std::unique_ptr<Movie> m_movie;
+    core::memory::HeapBox<Impl> m_impl;
+    core::memory::HeapBox<Movie> m_movie;
     u64 m_movie_frames = 0;
     u32 m_opening_skip_mask = 0;
     std::vector<core::AudioClip> m_clips;
@@ -71,7 +70,7 @@ private:
     std::map<u64, VoiceHandle> m_voice_handles;
     Str m_attached_synth_name;
     // Close the callback stream before freeing the immutable clips and movie queue.
-    std::unique_ptr<client::SoundWorld> m_audio;
+    core::memory::HeapBox<client::SoundWorld> m_audio;
 };
 
 } // namespace client

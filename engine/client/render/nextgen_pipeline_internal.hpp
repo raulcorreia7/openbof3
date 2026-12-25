@@ -29,11 +29,11 @@ struct NextGenPipeline::Impl {
     FGCompileResult compile_result{};
     core::Xoshiro256PlusPlus rng{kDefaultNextGenSeed};
 
-    std::unique_ptr<DrawBatcher> batcher{};
-    std::unique_ptr<GpuParticleSystem> gpu_particles{};
-    std::unique_ptr<CameraShake> camera_shake{};
-    std::unique_ptr<AnimGraph> anim_graph{};
-    std::unique_ptr<FacialRig> facial{};
+    core::Opt<DrawBatcher> batcher{};
+    core::Opt<GpuParticleSystem> gpu_particles{};
+    core::Opt<CameraShake> camera_shake{};
+    core::Opt<AnimGraph> anim_graph{};
+    core::Opt<FacialRig> facial{};
 
     VisualRegistry owned_visuals{};
     FeedbackWorld owned_feedback{};

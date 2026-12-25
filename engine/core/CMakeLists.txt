@@ -235,7 +235,6 @@ if(BASE_BUILD_RUNTIME)
 		achievements.cpp
 		memory/arena.cpp
 		memory/memory_context.cpp
-		memory/tlsf_pool.cpp
 		random/rng.cpp
 		random/rng_block.cpp
 		vfs/async_vfs.cpp
@@ -298,25 +297,16 @@ if(BASE_BUILD_RUNTIME)
 			audio_synth.h
 			log/log.hpp
 			memory/arena.hpp
-			memory/arena_concepts.hpp
-			memory/arena_storage.hpp
-			memory/arena_basic.hpp
-			memory/arena_pmr.hpp
 			memory/heap_box.hpp
 			memory/memory.hpp
 			memory/vm.hpp
 			memory/dynamic_bitset.hpp
-			memory/fixed_vector.hpp
 			memory/lru_cache.hpp
-			memory/lru_cache_detail.hpp
-			memory/ring_buffer.hpp
-			memory/slot_pool.hpp
 			memory/small_vector.hpp
 			memory/spsc_ring.hpp
-			memory/state_machine.hpp
 			memory/string_map.hpp
-			memory/tlsf_pool.hpp
 			memory/memory_context.hpp
+			state_machine.hpp
 			perf_config.hpp
 			profile.hpp
 			clock.hpp

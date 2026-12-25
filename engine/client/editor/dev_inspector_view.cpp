@@ -87,8 +87,6 @@ void DevInspector::AppendMemoryLines(const DevInspectorSnapshot& snapshot, std::
                         " commit=" + FormatBytes(mem.frame_committed) + " hw=" + FormatBytes(mem.frame_high_water));
         lines.push_back("scene_arena gen=" + std::to_string(mem.scene_generation) +
                         " used=" + FormatBytes(mem.scene_used) + " commit=" + FormatBytes(mem.scene_committed));
-        lines.push_back("tlsf_pool used=" + FormatBytes(mem.tlsf_used) + " cap=" + FormatBytes(mem.tlsf_capacity) +
-                        " blocks=" + std::to_string(mem.tlsf_live_blocks));
     }
     if (snapshot.assets) {
         lines.push_back("assets resident=" + std::to_string(snapshot.assets->ResidentCount()) +

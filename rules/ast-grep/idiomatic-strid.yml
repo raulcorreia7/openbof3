@@ -4,8 +4,9 @@ severity: error
 message: "Use core::StrID, \"...\"_id for string literals, and {} for empty initialization (never StrId, StrID(\"...\"), StrID{\"...\"}, or StrID()/StrID{})."
 files:
   - "games/bof3/*.{hpp,h,hxx,hh,inl,ipp}"
-  - "games/bof3/{battle,domain,systems,ui,src,tests}/**/*.{cpp,cc,cxx,hpp,h,inl,ipp}"
+  - "games/bof3/{assets,systems,story,render,tests}/**/*.{cpp,cc,cxx,hpp,h,inl,ipp}"
 ignores:
+  - "games/bof3/assets/{formats,import}/**"
   - "games/bof3/retail/**"
   - "third_party/**"
 rule:

@@ -96,7 +96,7 @@ Platform loader calls stay isolated inside [`engine/base/include/engine/base/dyn
 
 ## Arena memory tiers and cross-boundary ownership
 
-General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `openbof_headless --verify-zero-alloc`). Memory is partitioned into five arena tiers ([`engine/base/include/engine/base/arena.hpp`](../../engine/core/memory/arena.hpp), `BasicArena<Storage>`, `SlotPool<T>`) plus an O(1) segregated pool ([`engine/base/include/engine/base/tlsf_pool.hpp`](../../engine/core/memory/tlsf_pool.hpp)):
+General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `openbof_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/memory_context.hpp`](../../engine/core/memory/memory_context.hpp)):
 
 | Tier | Type                                  | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
 | ---- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |

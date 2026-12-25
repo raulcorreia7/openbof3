@@ -10,10 +10,11 @@ ignores:
   - "**/tests/**"
   - "games/*/importer/**"
   - "games/*/retail/**"
+  - "games/*/assets/{formats,import}/**"
   - "engine/core/utf8.hpp"
-  - "engine/core/platform/**"
+  - "engine/core/{fs,iso,zip}/**"
   - "engine/core/crash_report.cpp"
-  - "engine/core/log_emscripten.cpp"
+  - "engine/core/log/**"
   - "engine/core/dynlib_*.cpp"
   - "engine/modding/host/**"
 rule:

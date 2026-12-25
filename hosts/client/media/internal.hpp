@@ -98,7 +98,7 @@ struct Media::Playlist {
     bool LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                          std::vector<Str>* catalog);
     bool OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask);
-    bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
+    bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, core::memory::HeapBox<Movie>& movie_out,
                              SoundWorld& audio, u32& opening_skip_mask);
     static Track Decode(MediaApi api, void* catalog, u32 id);
     void Update(const sim::RenderFrameOutput& frame);

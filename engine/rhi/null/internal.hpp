@@ -1,9 +1,9 @@
 #pragma once
 
-#include <engine/core/memory/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "../draw.hpp"
+#include "../resource_pool.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <vector>
@@ -64,11 +64,11 @@ struct CommandListRecord {
 namespace rhi {
 
 struct Device::Impl {
-    core::PoolArena<detail::BufferRecord> buffers;
-    core::PoolArena<detail::TextureRecord> textures;
-    core::PoolArena<detail::PipelineRecord> pipelines;
-    core::PoolArena<detail::SamplerRecord> samplers;
-    core::PoolArena<detail::CommandListRecord> cmd_lists;
+    detail::ResourcePool<detail::BufferRecord> buffers;
+    detail::ResourcePool<detail::TextureRecord> textures;
+    detail::ResourcePool<detail::PipelineRecord> pipelines;
+    detail::ResourcePool<detail::SamplerRecord> samplers;
+    detail::ResourcePool<detail::CommandListRecord> cmd_lists;
     bool ray_queries_supported = false;
     u64 async_fence_value = 0;
 

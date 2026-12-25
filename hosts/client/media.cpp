@@ -113,14 +113,14 @@ bool Media::Playlist::OpenDiscIntro(const core::DynLib& adapter, u32& opening_sk
 }
 
 bool Media::Playlist::OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path,
-                                          std::unique_ptr<Movie>& movie_out, SoundWorld& audio,
+                                          core::memory::HeapBox<Movie>& movie_out, SoundWorld& audio,
                                           u32& opening_skip_mask) {
     const core::StrView movie = movie_path ? movie_path : "";
     if (movie == "disc" || (movie.empty() && movie_id)) {
         return OpenDiscIntro(adapter, opening_skip_mask);
     }
     if (!movie.empty() && movie != "none") {
-        movie_out = std::make_unique<Movie>();
+        movie_out = core::MakeHeapBox<Movie>();
         return movie_out->Open(movie_path, audio);
     }
     return true;
@@ -300,7 +300,7 @@ bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
     if (m_audio && m_audio->IsSdlStreamOpen()) return false;
     m_impl->playlist.continuous = stream_rate != 0;
     const u32 target_rate = stream_rate ? stream_rate : 48000u;
-    m_audio = std::make_unique<SoundWorld>(target_rate);
+    m_audio = core::MakeHeapBox<SoundWorld>(target_rate);
     if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog)) return false;
     if (m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);

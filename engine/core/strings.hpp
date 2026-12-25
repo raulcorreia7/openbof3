@@ -3,7 +3,7 @@
 // Normative C++23 4-tier UTF-8 game string contract.
 //   1. StrID                   - 8-byte compile-time hashed/interned identifier
 //   2. StrView / ZStrView      - non-owning UTF-8 slice (+ guaranteed NUL-terminated view for C interop)
-//   3. SmallStr<N> / ArenaStr / Str - inline, arena-backed, or heap-owned mutable UTF-8 strings
+//   3. SmallStr<N> / Str       - inline or heap-owned mutable UTF-8 strings
 //   4. TextID                  - stable localized display text key
 
 #include <engine/core/hash.hpp>
@@ -14,12 +14,11 @@
 #include <cstring>
 #include <functional>
 #include <memory>
-#include <memory_resource>
 #include <string>
 #include <string_view>
 #include <type_traits>
 
-// UTF-8 bytes. Only Str / core::ArenaStr own the storage.
+// UTF-8 bytes. Only Str owns the storage.
 using Str = std::string;
 using StrView = std::string_view;
 
@@ -39,7 +38,6 @@ public:
           m_size(nul_terminated ? std::char_traits<c8>::length(nul_terminated) : 0) {}
 
     ZStrView(const Str& s) noexcept : m_data(s.c_str()), m_size(s.size()) {}
-    ZStrView(const std::pmr::string& s) noexcept : m_data(s.c_str()), m_size(s.size()) {}
 
     [[nodiscard]] constexpr cstr CStr() const noexcept { return m_data; }
     [[nodiscard]] constexpr const c8* data() const noexcept { return m_data; }
@@ -60,7 +58,6 @@ namespace core {
 using ::Str;
 using ::StrView;
 using ::ZStrView;
-using ArenaStr = std::pmr::string;
 
 // Compile-time 64-bit FNV-1a hash (delegates to canonical core::fnv1a64_str)
 [[nodiscard]] constexpr u64 HashStr64(StrView text) noexcept {

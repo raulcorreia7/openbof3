@@ -10,10 +10,11 @@ ignores:
   - "**/tests/**"
   - "games/*/benchmarks/**"
   - "games/*/importer/**"
-  - "engine/core/platform/**"
+  - "games/*/assets/import/**"
+  - "engine/core/{fs,iso,zip}/**"
+  - "engine/core/clock.{hpp,cpp}"
   - "engine/core/crash_report.cpp"
-  - "engine/core/log.cpp"
-  - "engine/core/log_emscripten.cpp"
+  - "engine/core/log/**"
 rule:
   any:
     - all:

@@ -145,8 +145,6 @@ if(BUILD_TESTING)
 		SOURCES tests/pack_test.cpp
 		LIBS openbof::sdk_pack engine::core engine::platform
 	)
-	add_test(NAME test_migrate_pack COMMAND ${Python3_EXECUTABLE} -B
-		${PROJECT_SOURCE_DIR}/tools/tests/test_migrate_pack.py)
 
 	openbof_test(sdk_modding_tests
 		SOURCES

@@ -9,11 +9,12 @@ files:
   - "games/**"
 ignores:
   - "engine/**/tests/**"
-  - "engine/core/platform/**"
+  - "engine/core/{fs,iso,zip}/**"
   - "engine/core/dynlib_*.cpp"
   - "engine/core/memory/arena_vm_*.cpp"
   - "sdk/**/tests/**"
   - "games/**/importer/**"
+  - "games/**/assets/{formats,import}/**"
   - "games/**/tests/**"
 rule:
   kind: identifier

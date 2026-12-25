@@ -18,9 +18,7 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/memory/memory_context.hpp>
-#include <engine/core/memory/slot_pool.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
-#include <engine/core/memory/tlsf_pool.hpp>
 #include <engine/core/menu_edit.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>

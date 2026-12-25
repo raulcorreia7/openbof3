@@ -45,7 +45,8 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     FnvMixU64(pd.shader_hash, desc.instance_stride);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = CreatePipeline(pd);
-    if (auto* rec = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
+    if (auto* rec =
+            m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
         rec->vertex_stride = desc.vertex_stride;
         rec->instance_stride = desc.instance_stride;
         rec->enable_blend = desc.enable_blend;
@@ -61,18 +62,19 @@ PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
     pd.shader_hash = detail::ComputePipelineShaderHash(desc);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = CreatePipeline(pd);
-    if (auto* rec = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
+    if (auto* rec =
+            m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
         rec->is_compute = true;
     }
     return h;
 }
 
 void Device::DestroyPipeline(PipelineHandle h) {
-    (void)m_impl->pipelines.destroy(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation});
+    (void)m_impl->pipelines.destroy(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::Valid(PipelineHandle h) const noexcept {
-    return m_impl->pipelines.Alive(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation});
+    return m_impl->pipelines.Alive(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
@@ -83,7 +85,7 @@ bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
 
 Opt<PsoCacheEntry> Device::ExportPsoCache(PipelineHandle pso) const {
     const auto* rec =
-        m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{pso.index, pso.generation});
+        m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{pso.index, pso.generation});
     if (rec == nullptr) return std::nullopt;
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }

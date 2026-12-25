@@ -4,12 +4,12 @@ severity: error
 message: "Do not hardcode PS1 retail party/gear ceilings (std::array<..., 3|6|7> or 999 / 9999999) in games/bof3/; classic caps live strictly in opt-in vanilla_caps.luau."
 files:
   - "games/bof3/*.hpp"
-  - "games/bof3/{battle,domain,systems,ui}/**/*.hpp"
-  - "games/bof3/src/**/*.cpp"
+  - "games/bof3/{systems,story,render}/**/*.{hpp,cpp}"
 ignores:
+  - "games/bof3/assets/{formats,import}/**"
   - "games/bof3/retail/**"
   - "games/bof3/importer/**"
-  - "games/bof3/tests/**"
+  - "games/bof3/**/tests/**"
 rule:
   any:
     - pattern: std::array<$T, 3>

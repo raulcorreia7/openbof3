@@ -1,12 +1,11 @@
 #include <engine/core/log.hpp>
 #include <engine/core/memory/memory_context.hpp>
 
-namespace core {
+namespace core::memory {
 
 MemoryContext::MemoryContext(MemoryContextConfig config) noexcept
     : m_frame_arena(config.frame_reserve_bytes, config.commit_granularity),
-      m_scene_arena(VirtualArenaConfig{config.scene_reserve_bytes, config.commit_granularity, "scene", MemTag::Area}),
-      m_tlsf_pool(config.tlsf_capacity_bytes, TLSFPool::Deferred{}) {}
+      m_scene_arena(config.scene_reserve_bytes, config.commit_granularity, "scene", MemTag::Area) {}
 
 void MemoryContext::BeginFrame(bool decommit_excess) noexcept {
     m_frame_arena.swap(decommit_excess);
@@ -29,10 +28,7 @@ MemoryTelemetry MemoryContext::Telemetry() const noexcept {
         m_scene_arena.Used(),
         m_scene_arena.Committed(),
         m_scene_arena.HighWater(),
-        m_tlsf_pool.UsedBytes(),
-        m_tlsf_pool.CapacityBytes(),
-        m_tlsf_pool.LiveBlocks(),
     };
 }
 
-} // namespace core
+} // namespace core::memory

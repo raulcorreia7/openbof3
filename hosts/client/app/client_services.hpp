@@ -7,7 +7,7 @@
 #include <engine/client/visual_registry.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/io/dev_overlay.hpp>
-#include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/memory_context.hpp>
 #include <engine/core/rng.hpp>
 
 #include <memory>
@@ -16,6 +16,7 @@
 namespace client {
 
 struct ClientCoreServices {
+    core::memory::MemoryContext memory{};
     core::JobSystem jobs{2u};
     io::AsyncVFS vfs{jobs};
     core::AssetSystem assets{vfs};

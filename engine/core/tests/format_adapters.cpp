@@ -1,6 +1,5 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/memory/arena.hpp>
-#include <engine/core/memory/tlsf_pool.hpp>
 #include <engine/core/profile.hpp>
 
 #include <array>
@@ -13,35 +12,11 @@ namespace {
 
 using namespace core;
 
-TEST_CASE("format_adapters: test_tlsf_pool_and_purge") {
-    ENGINE_PROFILE_ZONE_NAMED("test_tlsf_pool");
-
-    TLSFPool pool{usize{256} * 1024};
-    REQUIRE_MESSAGE((pool.LiveBlocks() == 0 && pool.UsedBytes() == 0), "initial TLSFPool state wrong");
-
-    std::vector<void*> ptrs;
-    for (usize i = 0; i < 64; ++i) {
-        const usize sz = 64u + (i % 17u) * 128u;
-        void* p = pool.Alloc(sz, 16);
-        REQUIRE_MESSAGE(p != nullptr, "TLSFPool alloc failed");
-        std::memset(p, static_cast<int>(i & 0xFFu), sz);
-        ptrs.push_back(p);
-    }
-    REQUIRE_MESSAGE((pool.LiveBlocks() == 64u && pool.UsedBytes() > 0), "TLSFPool live block count mismatch");
-
-    // Free alternating blocks to exercise coalescing in both directions
-    for (usize i = 0; i < ptrs.size(); i += 2) pool.Free(ptrs[i]);
-    for (usize i = 1; i < ptrs.size(); i += 2) pool.Free(ptrs[i]);
-    REQUIRE_MESSAGE((pool.LiveBlocks() == 0u && pool.UsedBytes() == 0u), "TLSFPool did not reclaim all blocks");
-
-    // After full coalescing, a single large allocation must succeed
-    void* big = pool.Alloc(usize{200} * 1024, 16);
-    REQUIRE_MESSAGE(big != nullptr, "TLSFPool coalesced large alloc failed");
-    pool.Free(big);
-
-    // Tier-5 purge hook smoke test
+TEST_CASE("format_adapters: heap_alloc_and_purge") {
+    ENGINE_PROFILE_ZONE_NAMED("test_heap_purge");
     void* heap_p = HeapAlloc(1024, 64);
     REQUIRE_MESSAGE(heap_p != nullptr, "HeapAlloc failed");
+    CHECK((reinterpret_cast<uptr>(heap_p) % 64u) == 0u);
     HeapFree(heap_p);
     PurgeHeapMemory();
 }

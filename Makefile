@@ -249,12 +249,10 @@ format: ## Format C/C++, Markdown/TOML/JSON, Python, and Luau; CHECK=1 only veri
 lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
 	cmake -DBUILD_DIR=$(BUILD_DIR) -DJOBS=$(JOBS) -P $(CURDIR)/cmake/Lint.cmake
 
-check-fast: hygiene ## Run fast static checks without a full build (format, ast-grep, docs, luau, scaffolder).
+check-fast: hygiene ## Run fast static checks without a full build (hygiene, format, ruff, ast-grep, docs, luau, ledger).
 	$(MAKE) format CHECK=1
-	cmake -DSELF_TEST=1 -P $(CURDIR)/cmake/Lint.cmake
-	python3 -B tools/check_docs.py
-	python3 -B tools/check_luau.py
-	python3 -B -m unittest tools/tests/test_scaffold.py tools/tests/test_check_vendor.py
+	cmake -DFAST_SCAN=1 -P $(CURDIR)/cmake/Lint.cmake
+	@if [ -f games/bof3/tools/sync_rewrite_ledger.py ]; then python3 -B games/bof3/tools/sync_rewrite_ledger.py --check; fi
 
 check: ## Run format check, lint, and full test suite for PRESET.
 	$(MAKE) format CHECK=1

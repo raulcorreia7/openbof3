@@ -223,7 +223,7 @@ void Device::DestroyPipeline(PipelineHandle h) {
 }
 
 bool Device::Valid(PipelineHandle h) const noexcept {
-    return m_impl->pipelines.Alive(core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation});
+    return m_impl->pipelines.Alive(detail::ResourcePool<PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
@@ -262,11 +262,11 @@ void Device::DestroySampler(SamplerHandle h) {
 }
 
 bool Device::Valid(SamplerHandle h) const noexcept {
-    return m_impl->samplers.Alive(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation});
+    return m_impl->samplers.Alive(detail::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
 }
 
 Opt<SamplerDesc> Device::GetSamplerDesc(SamplerHandle h) const noexcept {
-    const auto* rec = m_impl->samplers.get(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation});
+    const auto* rec = m_impl->samplers.get(detail::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr) return std::nullopt;
     return rec->desc;
 }
@@ -294,7 +294,8 @@ bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
 }
 
 Opt<PsoCacheEntry> Device::ExportPsoCache(PipelineHandle pso) const {
-    const auto* rec = m_impl->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation});
+    const auto* rec =
+        m_impl->pipelines.get(detail::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation});
     if (rec == nullptr) return std::nullopt;
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }

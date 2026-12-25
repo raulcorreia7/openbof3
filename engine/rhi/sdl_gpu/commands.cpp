@@ -18,12 +18,12 @@ namespace {
 constexpr usize kMaxColorTargets = 8u;
 constexpr u64 kScissorHashTag = 0x5C15u;
 
-bool BuildColorTargets(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+bool BuildColorTargets(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
                        std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out, u32& out_count) {
     out_count = 0u;
     if (desc.color_targets.size() > out.size()) return false;
     for (const TextureHandle th : desc.color_targets) {
-        auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
+        auto* rec = textures.get(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation});
         if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
             rec->desc.format == TextureFormat::D32Float) {
             return false;
@@ -38,12 +38,12 @@ bool BuildColorTargets(core::PoolArena<TextureRecord>& textures, const RenderPas
     return true;
 }
 
-bool BuildDepthTarget(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+bool BuildDepthTarget(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
                       SDL_GPUDepthStencilTargetInfo& out, TextureRecord*& out_rec) {
     out_rec = nullptr;
     if (!desc.depth_target) return true;
-    out_rec =
-        textures.get(core::PoolArena<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
+    out_rec = textures.get(
+        detail::ResourcePool<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
     if (out_rec == nullptr || out_rec->gpu_tex == nullptr || out_rec->desc.format != TextureFormat::D32Float) {
         return false;
     }
@@ -56,10 +56,10 @@ bool BuildDepthTarget(core::PoolArena<TextureRecord>& textures, const RenderPass
     return true;
 }
 
-void InvalidatePassTargets(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
+void InvalidatePassTargets(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
                            TextureRecord* depth_rec) {
     for (const TextureHandle th : desc.color_targets) {
-        if (auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation})) {
+        if (auto* rec = textures.get(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation})) {
             InvalidateTextureContent(*rec);
         }
     }
@@ -79,12 +79,12 @@ CommandListHandle Device::BeginCommandList(QueueKind queue) {
 }
 
 void Device::CmdBarrier(CommandListHandle cmd, const Barrier& barrier) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     detail::ValidateAndRecordBarrier(cl, m_impl->textures, barrier);
 }
 
 void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->in_compute_pass) CmdEndComputePass(cmd);
     if (cl->async_work_pending) {
@@ -128,7 +128,7 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
 }
 
 void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
     FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.x));
     FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.y));
@@ -144,11 +144,11 @@ void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
 }
 
 bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || !detail::ValidScissorRect(scissor)) return false;
     if (cl->pass_requested_native && cl->render_pass == nullptr) return false;
     if (const auto* pso = m_impl->pipelines.get(
-            core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+            detail::ResourcePool<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
         pso != nullptr && !pso->is_logical && cl->render_pass == nullptr) {
         return false;
     }
@@ -165,7 +165,7 @@ bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
 }
 
 void Device::CmdEndPass(CommandListHandle cmd) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->render_pass != nullptr) {
         SDL_EndGPURenderPass(cl->render_pass);
@@ -177,7 +177,7 @@ void Device::CmdEndPass(CommandListHandle cmd) {
 }
 
 FrameStats Device::Submit(CommandListHandle cmd) {
-    const auto h = core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation};
+    const auto h = detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = m_impl->cmd_lists.get(h)) {
         if (cl->in_compute_pass) CmdEndComputePass(cmd);
@@ -197,7 +197,7 @@ FrameStats Device::Submit(CommandListHandle cmd) {
             cl->cmd_buf = nullptr;
         }
         for (const TextureHandle th : cl->transient_swapchain_handles) {
-            (void)m_impl->textures.destroy(core::PoolArena<TextureRecord>::HandleType{th.index, th.generation});
+            (void)m_impl->textures.destroy(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation});
         }
         cl->transient_swapchain_handles.clear();
         out = cl->stats;

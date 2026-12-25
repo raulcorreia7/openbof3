@@ -66,10 +66,15 @@ jobs:
           restore-keys: |
             ccache-${{ runner.os }}-linux-debug-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
             ccache-${{ runner.os }}-linux-debug-
-      - name: Run layer hygiene check
-        run: make hygiene
-      - name: Check documentation links and anchors
-        run: python3 -B tools/check_docs.py
+      - name: Run fast static checks (hygiene, docs, luau, ast-grep)
+        run: |
+          make hygiene
+          python3 -B tools/check_docs.py
+          python3 -B tools/check_luau.py
+          if command -v ast-grep >/dev/null 2>&1; then
+            ast-grep test --skip-snapshot-tests
+            ast-grep scan --config sgconfig.yml
+          fi
       - name: Configure, build and test
         run: |
           cmake --preset linux-debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache

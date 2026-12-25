@@ -124,13 +124,13 @@ bool Device::Impl::AppendStagingTexture(ByteSpan bytes, u32 width, u32 height, u
 void Device::Impl::InvalidatePendingUploadContent() noexcept {
     for (const PendingUpload& op : pending_uploads) {
         if (!op.is_texture) {
-            if (auto* rec =
-                    buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation})) {
+            if (auto* rec = buffers.get(
+                    detail::ResourcePool<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation})) {
                 InvalidateBufferContent(*rec);
             }
         } else {
-            if (auto* rec =
-                    textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation})) {
+            if (auto* rec = textures.get(
+                    detail::ResourcePool<TextureRecord>::HandleType{op.texture.index, op.texture.generation})) {
                 InvalidateTextureContent(*rec);
             }
         }
@@ -145,7 +145,7 @@ void Device::Impl::DiscardPendingUploads() noexcept {
 
 void Device::Impl::EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const PendingUpload& op) {
     if (!op.is_texture) {
-        auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
+        auto* rec = buffers.get(detail::ResourcePool<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
         if (rec == nullptr || rec->gpu_buf == nullptr) return;
         SDL_GPUTransferBufferLocation src{staging_buf, op.staging_offset};
         SDL_GPUBufferRegion dst{rec->gpu_buf, 0u, op.byte_size};
@@ -154,7 +154,7 @@ void Device::Impl::EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const Pending
         upload_stats.bytes_uploaded += op.byte_size;
         return;
     }
-    auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation});
+    auto* rec = textures.get(detail::ResourcePool<TextureRecord>::HandleType{op.texture.index, op.texture.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr) return;
     SDL_GPUTextureTransferInfo src{};
     src.transfer_buffer = staging_buf;
@@ -241,7 +241,7 @@ void Device::ResetUploadStats() noexcept {
 
 bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
     if (m_impl->gpu == nullptr) return false;
-    auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || !IsRgba8TransferFormat(rec->desc.format)) return false;
     constexpr u32 kRgbaBytesPerPixel = 4u;
     const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);

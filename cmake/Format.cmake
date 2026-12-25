@@ -1,5 +1,5 @@
 # Cross-platform formatter and format checker (Linux, macOS, Windows).
-# Usage: cmake [-DCHECK=1] [-DROOT=<dir>] -P cmake/Format.cmake
+# Usage: cmake [-DCHECK=1] [-DJOBS=N] [-DROOT=<dir>] -P cmake/Format.cmake
 
 if(NOT DEFINED ROOT)
 	get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -12,6 +12,13 @@ string(TOLOWER "${CHECK}" _check_lower)
 set(_is_check FALSE)
 if(_check_lower MATCHES "^(1|on|true|yes)$")
 	set(_is_check TRUE)
+endif()
+
+if(NOT DEFINED JOBS OR JOBS LESS 1)
+	cmake_host_system_information(RESULT JOBS QUERY NUMBER_OF_LOGICAL_CORES)
+	if(JOBS LESS 1)
+		set(JOBS 4)
+	endif()
 endif()
 
 function(_fmt_resolve env_var fallback_names out_cmd)
@@ -65,9 +72,38 @@ function(_fmt_run_chunked label cmd_list flags files out_rc)
 	endwhile()
 endfunction()
 
+function(_fmt_run_parallel label cmd_list flags files out_rc)
+	list(LENGTH files _total)
+	if(_total EQUAL 0)
+		return()
+	endif()
+	find_program(_xargs_bin xargs)
+	if(_xargs_bin AND NOT WIN32)
+		string(JOIN "\n" _joined ${files})
+		set(_list_file "${CMAKE_CURRENT_BINARY_DIR}/.fmt_${label}_files.txt")
+		file(WRITE "${_list_file}" "${_joined}\n")
+		execute_process(
+			COMMAND "${_xargs_bin}" -n 64 -P "${JOBS}" ${cmd_list} ${flags}
+			WORKING_DIRECTORY "${ROOT}"
+			INPUT_FILE "${_list_file}"
+			RESULT_VARIABLE _rc
+		)
+		file(REMOVE "${_list_file}")
+		if(NOT _rc EQUAL 0)
+			set(${out_rc} 1 PARENT_SCOPE)
+			message(STATUS "format: ${label} failed (exit ${_rc})")
+		endif()
+	else()
+		_fmt_run_chunked("${label}" "${cmd_list}" "${flags}" "${files}" _sub_rc)
+		if(_sub_rc)
+			set(${out_rc} 1 PARENT_SCOPE)
+		endif()
+	endif()
+endfunction()
+
 set(_failed 0)
 
-# 1. C/C++ via clang-format
+# 1. C/C++ via clang-format (parallel across cores via xargs on Linux/macOS)
 set(_cpp_globs)
 foreach(_dir IN ITEMS engine hosts sdk games benchmarks tests)
 	if(EXISTS "${ROOT}/${_dir}")
@@ -97,7 +133,7 @@ if(_cpp_files)
 		else()
 			set(_cf_flags -i)
 		endif()
-		_fmt_run_chunked("clang-format" "${_cf_cmd}" "${_cf_flags}" "${_cpp_files}" _failed)
+		_fmt_run_parallel("clang-format" "${_cf_cmd}" "${_cf_flags}" "${_cpp_files}" _failed)
 	endif()
 endif()
 
@@ -119,7 +155,7 @@ else()
 	endif()
 endif()
 
-# 3. Python via ruff format
+# 3. Python via ruff format (single native Rust call)
 set(_py_globs)
 foreach(_dir IN ITEMS tools engine hosts sdk games benchmarks tests)
 	if(EXISTS "${ROOT}/${_dir}")
@@ -146,11 +182,15 @@ if(_py_files)
 		if(_is_check)
 			list(APPEND _ruff_flags --check)
 		endif()
-		_fmt_run_chunked("ruff format" "${_ruff_cmd}" "${_ruff_flags}" "${_py_files}" _failed)
+		execute_process(COMMAND ${_ruff_cmd} ${_ruff_flags} ${_py_files} WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _rc)
+		if(NOT _rc EQUAL 0)
+			set(_failed 1)
+			message(STATUS "format: ruff format failed (exit ${_rc})")
+		endif()
 	endif()
 endif()
 
-# 4. Luau scripts via stylua
+# 4. Luau scripts via stylua (single native Rust call)
 set(_luau_globs)
 foreach(_dir IN ITEMS sdk games mods tests)
 	if(EXISTS "${ROOT}/${_dir}")
@@ -177,7 +217,11 @@ if(_luau_files)
 		if(_is_check)
 			list(APPEND _stylua_flags --check)
 		endif()
-		_fmt_run_chunked("stylua" "${_stylua_cmd}" "${_stylua_flags}" "${_luau_files}" _failed)
+		execute_process(COMMAND ${_stylua_cmd} ${_stylua_flags} ${_luau_files} WORKING_DIRECTORY "${ROOT}" RESULT_VARIABLE _rc)
+		if(NOT _rc EQUAL 0)
+			set(_failed 1)
+			message(STATUS "format: stylua failed (exit ${_rc})")
+		endif()
 	endif()
 endif()
 

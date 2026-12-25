@@ -15,13 +15,14 @@ namespace {
 
 constexpr usize kMaxComputeStorageBindings = 8u;
 
-bool CollectStorageTextureBindings(core::PoolArena<TextureRecord>& textures, Span<const StorageTextureBinding> src,
+bool CollectStorageTextureBindings(detail::ResourcePool<TextureRecord>& textures, Span<const StorageTextureBinding> src,
                                    std::array<SDL_GPUStorageTextureReadWriteBinding, kMaxComputeStorageBindings>& dst,
                                    u32& out_count) noexcept {
     if (src.size() > dst.size()) return false;
     out_count = 0u;
     for (const StorageTextureBinding& b : src) {
-        auto* rec = textures.get(core::PoolArena<TextureRecord>::HandleType{b.texture.index, b.texture.generation});
+        auto* rec =
+            textures.get(detail::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation});
         if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.storage) return false;
         SDL_GPUStorageTextureReadWriteBinding binding{};
         binding.texture = rec->gpu_tex;
@@ -33,13 +34,13 @@ bool CollectStorageTextureBindings(core::PoolArena<TextureRecord>& textures, Spa
     return true;
 }
 
-bool CollectStorageBufferBindings(core::PoolArena<BufferRecord>& buffers, Span<const StorageBufferBinding> src,
+bool CollectStorageBufferBindings(detail::ResourcePool<BufferRecord>& buffers, Span<const StorageBufferBinding> src,
                                   std::array<SDL_GPUStorageBufferReadWriteBinding, kMaxComputeStorageBindings>& dst,
                                   u32& out_count) noexcept {
     if (src.size() > dst.size()) return false;
     out_count = 0u;
     for (const StorageBufferBinding& b : src) {
-        auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation});
+        auto* rec = buffers.get(detail::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation});
         if (rec == nullptr || rec->gpu_buf == nullptr || rec->desc.usage != BufferUsage::StorageWrite) return false;
         SDL_GPUStorageBufferReadWriteBinding binding{};
         binding.buffer = rec->gpu_buf;
@@ -49,16 +50,17 @@ bool CollectStorageBufferBindings(core::PoolArena<BufferRecord>& buffers, Span<c
     return true;
 }
 
-void InvalidateComputeBindings(core::PoolArena<TextureRecord>& textures, core::PoolArena<BufferRecord>& buffers,
-                               const ComputePassDesc& desc) noexcept {
+void InvalidateComputeBindings(detail::ResourcePool<TextureRecord>& textures,
+                               detail::ResourcePool<BufferRecord>& buffers, const ComputePassDesc& desc) noexcept {
     for (const StorageTextureBinding& b : desc.storage_textures) {
         if (auto* rec =
-                textures.get(core::PoolArena<TextureRecord>::HandleType{b.texture.index, b.texture.generation})) {
+                textures.get(detail::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation})) {
             InvalidateTextureContent(*rec);
         }
     }
     for (const StorageBufferBinding& b : desc.storage_buffers) {
-        if (auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation})) {
+        if (auto* rec =
+                buffers.get(detail::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation})) {
             InvalidateBufferContent(*rec);
         }
     }
@@ -104,7 +106,7 @@ PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
 }
 
 bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     std::array<SDL_GPUStorageTextureReadWriteBinding, kMaxComputeStorageBindings> tex_bindings{};
     std::array<SDL_GPUStorageBufferReadWriteBinding, kMaxComputeStorageBindings> buf_bindings{};
@@ -141,12 +143,12 @@ bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& d
 }
 
 void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_compute_pipeline = pso;
     cl->has_gpu_compute_pipeline_bound = false;
     if (const auto* rec =
-            m_impl->pipelines.get(core::PoolArena<PipelineRecord>::HandleType{pso.index, pso.generation})) {
+            m_impl->pipelines.get(detail::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation})) {
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
         if (cl->compute_pass != nullptr && rec->is_compute && rec->gpu_compute_pipeline != nullptr) {
             SDL_BindGPUComputePipeline(cl->compute_pass, rec->gpu_compute_pipeline);
@@ -156,9 +158,10 @@ void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
 }
 
 bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass || !Valid(cl->bound_compute_pipeline)) return false;
-    const auto* buf = m_impl->buffers.get(core::PoolArena<BufferRecord>::HandleType{buffer.index, buffer.generation});
+    const auto* buf =
+        m_impl->buffers.get(detail::ResourcePool<BufferRecord>::HandleType{buffer.index, buffer.generation});
     if (buf == nullptr || !ValidIndirectDispatchBuffer(buf->desc, offset)) return false;
     if (cl->compute_pass != nullptr && cl->has_gpu_compute_pipeline_bound && buf->gpu_buf != nullptr) {
         SDL_DispatchGPUComputeIndirect(cl->compute_pass, buf->gpu_buf, offset);
@@ -173,7 +176,7 @@ bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32
 }
 
 void Device::CmdEndComputePass(CommandListHandle cmd) {
-    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass) return;
     if (cl->compute_pass != nullptr) {
         SDL_EndGPUComputePass(cl->compute_pass);

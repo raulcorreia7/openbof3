@@ -41,7 +41,6 @@ public:
 
     [[nodiscard]] core::FrameArena& FrameArena() noexcept { return m_services.memory.FrameBuffers(); }
     [[nodiscard]] core::AreaArena& SceneArena() noexcept { return m_services.memory.SceneArena(); }
-    [[nodiscard]] core::TLSFPool& TlsfPool() noexcept { return m_services.memory.TlsfPool(); }
 
     void BeginFrame(f64 dt = 0.0, bool decommit_excess = false);
     void EndFrame();
