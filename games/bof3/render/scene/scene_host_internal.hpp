@@ -94,6 +94,7 @@ inline constexpr u64 kSpriteTexBaseId = 0x300000ULL;
 
 [[nodiscard]] usize ResolvePartySpriteSlot(const entt::registry& reg, entt::entity entity) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
+[[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id);
 
 struct TitleScene {
     ui::title::TitleOverlay overlay{};

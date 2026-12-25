@@ -200,7 +200,27 @@ TEST_CASE("bof3_title streams real LOGO/CAPCOM30.STR from BOF3_DISC (.cue) and B
         REQUIRE(frame.images.size() == 1u);
         CHECK(frame.images[0].width == 320u);
         CHECK(frame.images[0].height == 240u);
+        CHECK(frame.images[0].view.size() == 320u * 240u * 4u);
+        const auto* const first_ptr = frame.images[0].view.data();
         CHECK(frame.labels.empty());
+
+        // Re-rendering the same decoded frame reuses the same scratch address.
+        sim::RenderFrameOutput frame_same{};
+        fmv.Render(frame_same, 4.0f / 3.0f);
+        REQUIRE(frame_same.images.size() == 1u);
+        CHECK(frame_same.images[0].view.data() == first_ptr);
+
+        // Advancing to a new decoded frame rotates the scratch slot so upload caches detect the update.
+        const u32 prev_decoded = fmv.DecodedFrames();
+        for (u32 i = 0u; i < 4u && fmv.IsPlaying() && fmv.DecodedFrames() == prev_decoded; ++i) {
+            (void)fmv.Tick(0u);
+        }
+        if (fmv.DecodedFrames() != prev_decoded) {
+            sim::RenderFrameOutput frame_next{};
+            fmv.Render(frame_next, 4.0f / 3.0f);
+            REQUIRE(frame_next.images.size() == 1u);
+            CHECK(frame_next.images[0].view.data() != first_ptr);
+        }
     };
 
     if (const char* disc_dir = std::getenv("BOF3_DISC_DIR"); disc_dir != nullptr && disc_dir[0] != '\0') {

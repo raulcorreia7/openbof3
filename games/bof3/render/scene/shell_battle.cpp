@@ -401,14 +401,59 @@ void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 p
     }
 }
 
+struct ItemLookupCache {
+    const GameContent* content = nullptr;
+    const Item* data = nullptr;
+    usize size = 0u;
+    u32 first_id = 0u;
+    u32 last_id = 0u;
+    ::core::StrID first_name{};
+    ::core::StrID last_name{};
+    ankerl::unordered_dense::map<u64, usize> by_id{};
+
+    [[nodiscard]] bool Matches(const GameContent* src) const noexcept {
+        const auto& items = src->items;
+        const u32 f_id = items.empty() ? 0u : items.front().id;
+        const u32 l_id = items.empty() ? 0u : items.back().id;
+        const ::core::StrID f_name = items.empty() ? ::core::StrID{} : ::core::StrID(items.front().name);
+        const ::core::StrID l_name = items.empty() ? ::core::StrID{} : ::core::StrID(items.back().name);
+        return content == src && data == items.data() && size == items.size() && first_id == f_id && last_id == l_id &&
+               first_name == f_name && last_name == l_name;
+    }
+
+    void Rebuild(const GameContent* src) {
+        const auto& items = src->items;
+        content = src;
+        data = items.data();
+        size = items.size();
+        first_id = items.empty() ? 0u : items.front().id;
+        last_id = items.empty() ? 0u : items.back().id;
+        first_name = items.empty() ? ::core::StrID{} : ::core::StrID(items.front().name);
+        last_name = items.empty() ? ::core::StrID{} : ::core::StrID(items.back().name);
+        by_id.clear();
+        by_id.reserve(items.size() * 2u);
+        for (usize i = 0u; i < items.size(); ++i) {
+            const auto& it = items[i];
+            const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
+            by_id.try_emplace(drop_id.hash, i);
+            by_id.try_emplace(::core::StrID(it.name).hash, i);
+        }
+    }
+};
+
+} // namespace
+
 [[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id) {
     if (content == nullptr) return nullptr;
-    for (const auto& it : content->items) {
-        const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
-        if (drop_id == stack_id || ::core::StrID(it.name) == stack_id) return &it;
+    thread_local ItemLookupCache cache{};
+    if (!cache.Matches(content)) {
+        cache.Rebuild(content);
     }
-    return nullptr;
+    const auto hit = cache.by_id.find(stack_id.hash);
+    return hit != cache.by_id.end() ? &content->items[hit->second] : nullptr;
 }
+
+namespace {
 
 void PopulateItemSubmenu(const ShellHost& host, BattleScene& battle) {
     for (usize i = 0u; i < host.Inventory().stacks.size(); ++i) {

@@ -171,9 +171,6 @@ void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, openbof
     if (text.empty() || height <= 0.0f) return;
     label_storage.emplace_back(text);
     labels.push_back({x, y, height, label_storage.back().c_str(), color, layer});
-    for (usize i = 0u; i < labels.size(); ++i) {
-        labels[i].text = label_storage[i].c_str();
-    }
 }
 
 void ChromeDrawBuffer::PushSprite(const openbof::SpriteDraw& sprite) {

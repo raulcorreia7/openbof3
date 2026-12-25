@@ -17,6 +17,7 @@
 #include <openbof/contract.hpp>
 
 #include <array>
+#include <deque>
 #include <utility>
 #include <vector>
 
@@ -59,7 +60,7 @@ struct UiDrawBatch {
     std::vector<openbof::SpriteDraw> sprites{};
     std::vector<openbof::Quad2D> quads{};
     std::vector<openbof::Label2D> labels{};
-    std::vector<Str> label_storage{};
+    std::deque<Str> label_storage{};
     openbof::ColorRGBA clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     bool set_clear_color = false;
 

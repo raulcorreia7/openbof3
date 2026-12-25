@@ -110,9 +110,6 @@ void UiDrawBatch::PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView tex
     if (text.empty() || norm_height <= 0.0f) return;
     label_storage.emplace_back(text);
     labels.push_back({norm_x, norm_y, norm_height, label_storage.back().c_str(), color, layer});
-    for (usize i = 0u; i < labels.size(); ++i) {
-        labels[i].text = label_storage[i].c_str();
-    }
 }
 
 bool UiDrawBatch::Submit(const openbof::HostServiceTable* services) const noexcept {
@@ -334,38 +331,41 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
     const f32 c_uv0 = kUvInsetPx / kCornerPx;
     const f32 c_uv1 = (kCornerPx - kUvInsetPx) / kCornerPx;
 
-    // Tile top and bottom 8px edges cleanly without stretching.
+    // Emit each edge side sequentially so consecutive tiles share one texture handle.
     const f32 h_start = fx0 + cw;
     const f32 h_end = fx1 - cw;
-    if (h_end > h_start) {
+    const auto emit_h_edge = [&](u64 edge_tex, f32 y) {
         const u32 h_tiles = static_cast<u32>(std::ceil((h_end - h_start) / kEdgePx));
         for (u32 i = 0u; i < h_tiles; ++i) {
             const f32 ex = h_start + static_cast<f32>(i) * kEdgePx;
             const f32 ew = std::min(kEdgePx, h_end - ex);
             if (ew <= 0.0f) break;
             const f32 eu1 = e_uv0 + (e_uv1 - e_uv0) * (ew / kEdgePx);
-            out.PushSprite(MakeScreenSprite(tex.edge_top, ToNorm(canvas, {ex, fy0, ew, kEdgePx}), kFrameTint, border,
+            out.PushSprite(MakeScreenSprite(edge_tex, ToNorm(canvas, {ex, y, ew, kEdgePx}), kFrameTint, border,
                                             {e_uv0, e_uv0}, {eu1, e_uv1}, false));
-            out.PushSprite(MakeScreenSprite(tex.edge_bottom, ToNorm(canvas, {ex, fy1 - kEdgePx, ew, kEdgePx}),
-                                            kFrameTint, border, {e_uv0, e_uv0}, {eu1, e_uv1}, false));
         }
+    };
+    if (h_end > h_start) {
+        emit_h_edge(tex.edge_top, fy0);
+        emit_h_edge(tex.edge_bottom, fy1 - kEdgePx);
     }
 
-    // Tile left and right 8px edges cleanly without stretching.
     const f32 v_start = fy0 + ch;
     const f32 v_end = fy1 - ch;
-    if (v_end > v_start) {
+    const auto emit_v_edge = [&](u64 edge_tex, f32 x) {
         const u32 v_tiles = static_cast<u32>(std::ceil((v_end - v_start) / kEdgePx));
         for (u32 i = 0u; i < v_tiles; ++i) {
             const f32 ey = v_start + static_cast<f32>(i) * kEdgePx;
             const f32 eh = std::min(kEdgePx, v_end - ey);
             if (eh <= 0.0f) break;
             const f32 ev1 = e_uv0 + (e_uv1 - e_uv0) * (eh / kEdgePx);
-            out.PushSprite(MakeScreenSprite(tex.edge_left, ToNorm(canvas, {fx0, ey, kEdgePx, eh}), kFrameTint, border,
+            out.PushSprite(MakeScreenSprite(edge_tex, ToNorm(canvas, {x, ey, kEdgePx, eh}), kFrameTint, border,
                                             {e_uv0, e_uv0}, {e_uv1, ev1}, false));
-            out.PushSprite(MakeScreenSprite(tex.edge_right, ToNorm(canvas, {fx1 - kEdgePx, ey, kEdgePx, eh}),
-                                            kFrameTint, border, {e_uv0, e_uv0}, {e_uv1, ev1}, false));
         }
+    };
+    if (v_end > v_start) {
+        emit_v_edge(tex.edge_left, fx0);
+        emit_v_edge(tex.edge_right, fx1 - kEdgePx);
     }
 
     // Four 16x16 gilded/stone corners.

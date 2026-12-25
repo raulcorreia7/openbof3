@@ -7,10 +7,12 @@
 #include <engine/core/iso/iso_mount.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -419,4 +421,48 @@ TEST_CASE("bof3_ui RetailUiPresenter uploads real retail PS1 disc UIArt when BOF
     }
     dlclose(lib);
 #endif
+}
+
+TEST_CASE("bof3_ui DrawWindow groups edge sprites by texture and PushLabel preserves pointers") {
+    const auto art = MakeSyntheticUIArt();
+    MockRenderHost host{};
+    RetailUiPresenter presenter{};
+    REQUIRE(presenter.Upload(&host.services, art));
+
+    UiDrawBatch batch{};
+    const ViewportCanvas canvas = RetailUiPresenter::MakeCanvas(640u, 480u);
+    presenter.DrawWindow(batch, SkinFromIndex(0u, 0u), canvas, {20.0f, 58.0f, 153.0f, 154.0f});
+    auto sorted = batch.sprites;
+    std::ranges::stable_sort(sorted, [](const auto& a, const auto& b) { return a.layer < b.layer; });
+    usize batches = 0u;
+    u64 prev_tex = 0u;
+    u32 prev_layer = 0u;
+    for (const auto& sp : sorted) {
+        if (batches == 0u || sp.layer != prev_layer || sp.texture_id != prev_tex) {
+            ++batches;
+            prev_layer = sp.layer;
+            prev_tex = sp.texture_id;
+        }
+    }
+    CHECK(batches <= 10u);
+
+    constexpr usize kLabelCount = 256u;
+    UiDrawBatch ui_labels{};
+    ChromeDrawBuffer chrome_labels{};
+    std::vector<const char*> ui_ptrs{};
+    std::vector<const char*> chrome_ptrs{};
+    for (usize i = 0u; i < kLabelCount; ++i) {
+        const Str txt = "Label_" + std::to_string(i);
+        ui_labels.PushLabel(0.1f, 0.2f, 0.04f, txt, {1.0f, 1.0f, 1.0f, 1.0f}, 20u);
+        chrome_labels.PushLabel(0.1f, 0.2f, 0.04f, txt, {1.0f, 1.0f, 1.0f, 1.0f}, 20u);
+        ui_ptrs.push_back(ui_labels.labels.back().text);
+        chrome_ptrs.push_back(chrome_labels.labels.back().text);
+    }
+    for (usize i = 0u; i < kLabelCount; ++i) {
+        const Str expected = "Label_" + std::to_string(i);
+        CHECK(ui_labels.labels[i].text == ui_ptrs[i]);
+        CHECK(chrome_labels.labels[i].text == chrome_ptrs[i]);
+        CHECK(StrView{ui_labels.labels[i].text} == expected);
+        CHECK(StrView{chrome_labels.labels[i].text} == expected);
+    }
 }

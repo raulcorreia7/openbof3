@@ -8,14 +8,19 @@
 #include <engine/core/vfs/vfs.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
+#include <array>
+#include <limits>
 #include <memory>
+#include <vector>
 
 namespace bof3::ui::title {
 
+using ::core::byte;
 using ::core::f32;
 using ::core::StrView;
 using ::core::u32;
 using ::core::u8;
+using ::core::usize;
 
 inline constexpr StrView kCapcomLogoStrPath = "LOGO/CAPCOM30.STR";
 
@@ -61,6 +66,14 @@ public:
 private:
     std::unique_ptr<io::ByteSource> m_source;
     audio::StrStreamPlayer m_player{};
+    // Two-slot scratch keeps view pointers valid across Render, changes address per decoded frame,
+    // and avoids reallocating the full RGBA frame buffer every tick.
+    mutable std::array<std::vector<byte>, 2> m_frame_scratch{};
+    mutable u32 m_cached_frame_count = std::numeric_limits<u32>::max();
+    mutable u32 m_cached_width = 0u;
+    mutable u32 m_cached_height = 0u;
+    mutable usize m_cached_size = 0u;
+    mutable u8 m_scratch_slot = 0u;
     FmvStatus m_status = FmvStatus::Idle;
     u32 m_tick_accum = 0u;
     u32 m_ticks_per_frame = 2u;
