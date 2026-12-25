@@ -14,7 +14,7 @@ rule:
             - kind: type_identifier
             - kind: namespace_identifier
             - kind: field_identifier
-        - regex: '(^|[^a-z0-9]|[a-z])([Bb][Oo][Ff]3|[Oo][Pp][Ee][Nn][Bb][Oo][Ff]3|BOF3|OPENBOF3|[Pp][Ss][Xx]|PSX|[Pp][Ss][Yy][Qq]|PSYQ|[Rr][Yy][Uu]|RYU|[Nn][Ii][Nn][Aa]|NINA|[Gg][Aa][Rr][Rr]|GARR|[Tt][Ee][Ee][Pp][Oo]|TEEPO|[Rr][Ee][Ii]|REI|[Mm][Oo][Mm][Oo]|MOMO|[Pp][Ee][Cc][Oo]|PECO|[Zz][Ee][Nn][Nn][Yy]|ZENNY)([^a-z0-9]|[A-Z]|$)'
+        - regex: '((^|[^a-z0-9])([Bb][Oo][Ff]3|[Oo][Pp][Ee][Nn][Bb][Oo][Ff]3|BOF3|OPENBOF3|[Pp][Ss][Xx]|PSX|[Pp][Ss][Yy][Qq]|PSYQ|[Rr][Yy][Uu]|RYU|[Nn][Ii][Nn][Aa]|NINA|[Gg][Aa][Rr][Rr]|GARR|[Tt][Ee][Ee][Pp][Oo]|TEEPO|[Rr][Ee][Ii]|REI|[Mm][Oo][Mm][Oo]|MOMO|[Pp][Ee][Cc][Oo]|PECO|[Zz][Ee][Nn][Nn][Yy]|ZENNY)|[a-z](Bof3|BOF3|OpenBof3|OpenBOF3|OPENBOF3|Psx|PSX|Psyq|PsyQ|PSYQ|Ryu|RYU|Nina|NINA|Garr|GARR|Teepo|TEEPO|Rei|REI|Momo|MOMO|Peco|PECO|Zenny|ZENNY))([^a-z0-9]|[A-Z]|$)'
     - all:
         - any:
             - kind: string_content

@@ -298,7 +298,7 @@ TEST_CASE("interpolation_test: 30Hz_to_360Hz_se3_orbit_cut_epoch_and_discrete_sp
     //    shrinkage / 1/w breathing).
     const Vec3 pivot{2.0f, 1.0f, -3.0f};
     constexpr f32 kRadius = 10.0f;
-    const f32 kHalfPi = std::numbers::pi_v<f32> * 0.5f;
+    constexpr f32 kHalfPi = std::numbers::pi_v<f32> * 0.5f;
     CameraState orbit_prev{};
     orbit_prev.target = pivot;
     orbit_prev.position = pivot + Vec3{kRadius, 0.0f, 0.0f};
