@@ -146,11 +146,16 @@ bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) 
     AttachContentFromServices(services);
     InitializeModdingAndAudio(services);
     m_render.uploaded_stamps.clear();
+    m_ui_presenter.Unload(services);
+    if (m_content != nullptr && openbof::SupportsRender(services)) {
+        (void)m_ui_presenter.Upload(services, *m_content);
+    }
     if (is_reload) {
         ++m_reload_count;
     } else {
         EnterTitle(nullptr);
     }
+    EmitFrameHud(services);
     return true;
 }
 
@@ -160,6 +165,7 @@ void ShellHost::Quiesce(const openbof::HostServiceTable* services, bool /*is_rel
 
 void ShellHost::Unload(const openbof::HostServiceTable* services, bool /*is_reload*/) noexcept {
     CloseVideoStream(services);
+    m_ui_presenter.Unload(services);
     m_spu_attached = false;
     m_services = nullptr;
     m_render.uploaded_stamps.clear();
@@ -383,6 +389,32 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
         return;
     }
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
+    if ((pressed & openbof::kInputConfirm) != 0u && !area.messages.empty()) {
+        const Vec3 lp = field.controller.Leader().position;
+        usize best_msg = 0u;
+        f32 best_dist_sq = 1e9f;
+        for (const auto& p : area.placements) {
+            if (!p.message_index.has_value() || *p.message_index >= area.messages.size()) continue;
+            const f32 dx = p.position.x - lp.x;
+            const f32 dz = p.position.y - lp.z;
+            const f32 d2 = dx * dx + dz * dz;
+            if (d2 < best_dist_sq) {
+                best_dist_sq = d2;
+                best_msg = *p.message_index;
+            }
+        }
+        if (best_msg < area.messages.size() && !area.messages[best_msg].empty()) {
+            dialogue::RetailMessageRequest req{};
+            req.area_index = field.area_id;
+            req.message_index = best_msg;
+            req.speaker = m_hero_name;
+            req.portrait_id = 0;
+            req.raw_text = area.messages[best_msg];
+            if (best_msg < area.message_choices.size()) req.choices = area.message_choices[best_msg];
+            field.dialogue_box.Open(req, {.hero_name = m_hero_name});
+            return;
+        }
+    }
     const field::FieldInput fi =
         BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y, field.controller.Camera(), m_precision);
     const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
@@ -414,9 +446,13 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
         const overlays::title::TitleOutcome out = title->overlay.Tick(repeated, pressed, m_hero_name, title->config);
+        m_window_style = title->config.window_style;
+        m_window_clut = title->config.window_clut;
         if (out.result == overlays::title::TitleFlowResult::EnterNewGame) {
             m_scene_number = kOpeningDaunaScene;
             m_scene_step = 0u;
+            m_story.scene = m_scene_number;
+            m_story.step = m_scene_step;
             EnterField(kDaunaMineAreaId, "area024");
         }
         return;

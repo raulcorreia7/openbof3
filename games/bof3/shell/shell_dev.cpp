@@ -101,6 +101,28 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         EnterMenu(menu::CampMenuTab::Item, true);
         return WriteBufferReply("ok: Menu", out_reply, capacity, out_size);
     }
+    if (verb == "open_dialogue") {
+        auto* field = std::get_if<FieldScene>(&m_scene);
+        if (field == nullptr) {
+            EnterField(kDaunaMineAreaId, "area024");
+            field = std::get_if<FieldScene>(&m_scene);
+        }
+        if (field != nullptr) {
+            dialogue::RetailMessageRequest req{};
+            req.area_index = field->area_id;
+            req.message_index = ParseU32(NextToken(rest)).value_or(0u);
+            req.speaker = "Ryu";
+            req.portrait_id = 0;
+            if (m_current_area != nullptr && req.message_index < m_current_area->messages.size() &&
+                !m_current_area->messages[req.message_index].empty()) {
+                req.raw_text = m_current_area->messages[req.message_index];
+            } else {
+                req.raw_text = "Look at that chrysm ore! Let's check it out!";
+            }
+            field->dialogue_box.Open(req, {.hero_name = m_hero_name});
+        }
+        return WriteBufferReply("ok: Dialogue", out_reply, capacity, out_size);
+    }
     if (verb == "enter_battle") {
         const u16 enc = static_cast<u16>(ParseU32(NextToken(rest)).value_or(1u));
         std::vector<Enemy> foes{};

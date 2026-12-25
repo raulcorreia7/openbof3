@@ -23,7 +23,6 @@ constexpr u32 kOpaqueTerrainLayer = 1u;
 constexpr u32 kOpaqueModelLayer = 2u;
 constexpr u32 kSemiLayer = 3u;
 constexpr u32 kSpriteLayer = 4u;
-constexpr u64 kUiTexBaseId = 0x080000ULL;
 constexpr u64 kAtlasTexBaseId = 0x100000ULL;
 constexpr u64 kModelTexBaseId = 0x200000ULL;
 constexpr u64 kSpriteTexBaseId = 0x300000ULL;
@@ -185,31 +184,6 @@ void EmitTerrainQuad(const FieldMap& area, ShellRenderScratch& scratch, u64 atla
                                BlendFromAbr(semi, abr), !semi);
     AppendQuad(batch.vertices, batch.indices, verts, uvs, {0.0f, 1.0f, 0.0f}, kWhiteColor);
     ++scratch.last_geometry_count;
-}
-
-void EmitUiQuadPair(const sim::RenderTriangle& t0, const sim::RenderTriangle& t1, const sim::RenderImage& img,
-                    std::vector<openbof::SpriteDraw>& sprites) {
-    const f32 inv_w = 1.0f / static_cast<f32>(img.width);
-    const f32 inv_h = 1.0f / static_cast<f32>(img.height);
-    const f32 u0 = t0.uv_a.x * inv_w;
-    const f32 u1 = t1.uv_b.x * inv_w;
-    const f32 v0 = t0.uv_a.y * inv_h;
-    const f32 v1 = t1.uv_b.y * inv_h;
-    sprites.push_back(openbof::SpriteDraw{{std::min(t0.a.x, t1.b.x), std::min(t0.a.y, t1.b.y), 0.0f},
-                                          {std::abs(t1.b.x - t0.a.x), std::abs(t1.b.y - t0.a.y)},
-                                          {0.0f, 0.0f},
-                                          {std::min(u0, u1), std::min(v0, v1)},
-                                          {std::max(u0, u1), std::max(v0, v1)},
-                                          SafeColor(t0.rgba),
-                                          kUiTexBaseId + (t0.texture - 1u),
-                                          0u,
-                                          t0.layer,
-                                          static_cast<u8>(t0.blend),
-                                          false,
-                                          u0 > u1,
-                                          false,
-                                          false,
-                                          false});
 }
 
 void Submit2DAndSprites(const openbof::HostServiceTable* services, ShellRenderScratch& scratch) {
@@ -378,66 +352,21 @@ void BuildFieldSprites(const GameContent* content, const FieldMap& area, u32 are
 
 } // namespace
 
+ui::WindowSkin ShellHost::ActiveWindowSkin() const noexcept {
+    constexpr u8 kClassicStyleCount = 4u;
+    const auto mode = m_window_style >= kClassicStyleCount ? ui::WindowFrameMode::Ornate : ui::WindowFrameMode::Classic;
+    return {static_cast<u8>(m_window_style % kClassicStyleCount), mode, m_window_clut};
+}
+
 void ShellHost::RenderTitleScene(const openbof::HostServiceTable* services, const TitleScene& title) const {
-    const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
-    const Span<const sim::RenderImage> art =
-        m_content != nullptr ? Span<const sim::RenderImage>{m_content->art} : Span<const sim::RenderImage>{};
-    title.overlay.Render(m_render.frame, m_render.chrome, art, m_font_metrics, aspect, title.config, m_viewport_w,
-                         m_viewport_h);
-    m_render.chrome.clear_color = SafeColor(m_render.frame.clear_color);
-
-    for (const auto& q : m_render.frame.quads) {
-        m_render.quads.push_back({q.x, q.y, q.w, q.h, SafeColor(q.rgba), q.layer});
+    ClearWorldDrawState(services);
+    m_render.ui_batch.Clear();
+    u64 ryu_tex_id = 0u;
+    if (m_content != nullptr && !m_content->sprites.empty() && openbof::SupportsRender(services)) {
+        ryu_tex_id = ui::RetailUiPresenter::UploadDynamic(services, 0u, m_content->sprites.front());
     }
-    for (usize idx = 0u; idx < m_render.frame.triangles.size();) {
-        const auto& t0 = m_render.frame.triangles[idx];
-        const bool is_quad = t0.texture > 0u && (t0.texture - 1u) < m_render.frame.images.size() &&
-                             idx + 1u < m_render.frame.triangles.size() &&
-                             m_render.frame.triangles[idx + 1u].texture == t0.texture;
-        if (is_quad) {
-            const auto& img = m_render.frame.images[t0.texture - 1u];
-            if (img.width > 0u && img.height > 0u) {
-                EmitUiQuadPair(t0, m_render.frame.triangles[idx + 1u], img, m_render.sprites);
-            }
-            idx += 2u;
-            continue;
-        }
-        if (t0.texture == 0u) {
-            m_render.tris.push_back(
-                {{t0.a.x, t0.a.y}, {t0.b.x, t0.b.y}, {t0.c.x, t0.c.y}, SafeColor(t0.rgba), t0.layer});
-        }
-        ++idx;
-    }
-    for (const auto& lbl : m_render.frame.labels) {
-        m_render.labels.push_back({lbl.x, lbl.y, lbl.height, lbl.text.c_str(), SafeColor(lbl.rgba), lbl.layer});
-    }
-
-    if (openbof::SupportsRender(services)) {
-        ClearWorldDrawState(services);
-        for (usize i = 0u; i < m_render.frame.images.size(); ++i) {
-            const auto& img = m_render.frame.images[i];
-            const u64 tid = kUiTexBaseId + i;
-            UploadImageCached(services, m_render.uploaded_stamps, tid, img);
-            if (img.w > 0.0f && img.h > 0.0f) {
-                m_render.sprites.push_back(openbof::SpriteDraw{{img.x, img.y, 0.0f},
-                                                               {img.w, img.h},
-                                                               {0.0f, 0.0f},
-                                                               {0.0f, 0.0f},
-                                                               {1.0f, 1.0f},
-                                                               kWhiteColor,
-                                                               tid,
-                                                               0u,
-                                                               img.layer,
-                                                               openbof::kBlendAlpha,
-                                                               false,
-                                                               false,
-                                                               false,
-                                                               false,
-                                                               false});
-            }
-        }
-    }
-    Submit2DAndSprites(services, m_render);
+    title.overlay.Render(m_ui_presenter, m_render.ui_batch, title.config, m_viewport_w, m_viewport_h, ryu_tex_id, 0u);
+    (void)m_render.ui_batch.Submit(services);
 }
 
 void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
@@ -503,6 +432,18 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
     m_render.chrome.clear_color = SafeColor(area.clear_color);
+    if (field.dialogue_box.Active()) {
+        m_render.ui_batch.Clear();
+        field.dialogue_box.Render(m_ui_presenter, m_render.ui_batch, ActiveWindowSkin(), static_cast<u32>(m_tick_count),
+                                  m_viewport_w, m_viewport_h);
+        m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(),
+                                m_render.ui_batch.sprites.end());
+        m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
+        m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
+        if (openbof::SupportsRender(services) && services->render->draw_sprites != nullptr) {
+            (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
+        }
+    }
     if (openbof::SupportsPlay(services)) {
         const openbof::DrawList2D draw{m_render.chrome.clear_color, m_render.quads.data(), m_render.quads.size()};
         (void)services->draw_2d(services->host, &draw);
@@ -539,6 +480,40 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
             }
         }
     }
+
+    m_render.ui_batch.Clear();
+    const ui::WindowSkin skin = ActiveWindowSkin();
+    const u32 tick = static_cast<u32>(m_tick_count);
+    battle.ring.Render(m_ui_presenter, m_render.ui_batch, 64.0f, 182.0f, skin, tick, m_viewport_w, m_viewport_h);
+
+    std::array<battle::BattlePartyCardView, 3u> cards{};
+    usize card_count = 0u;
+    const auto& reg = m_world.Registry();
+    for (const entt::entity e : m_roster.active_members) {
+        if (card_count >= cards.size() || !reg.valid(e)) continue;
+        auto& c = cards[card_count++];
+        if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
+            c.name = id->name.data();
+            c.actor = static_cast<ui::PortraitActor>(id->character_id % 7u);
+        } else {
+            c.name = "Ryu";
+        }
+        if (const auto* v = reg.try_get<systems::Vitals>(e)) {
+            c.hp = v->hp;
+            c.ap = v->ap;
+        }
+        if (const auto* r = reg.try_get<systems::ResolvedAttributes>(e)) {
+            c.max_hp = std::max<i64>(1, r->max_hp);
+            c.max_ap = std::max<i64>(1, r->max_ap);
+        }
+        c.active_turn = (card_count == 1u);
+    }
+    const battle::BattleHudView hud_view{.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count}};
+    battle::RenderBattleHud(m_ui_presenter, m_render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
+
+    m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(), m_render.ui_batch.sprites.end());
+    m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
+    m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
     m_render.chrome.clear_color = kBattleClearColor;
     Submit2DAndSprites(services, m_render);
 }
@@ -608,9 +583,39 @@ void ShellHost::RenderFairyVillageScene(const openbof::HostServiceTable* service
     Submit2DAndSprites(services, m_render);
 }
 
-void ShellHost::RenderServicePlaceholder(const openbof::HostServiceTable* services) const {
+void ShellHost::RenderMenuScene(const openbof::HostServiceTable* services, const MenuScene& menu_scene) const {
     ClearWorldDrawState(services);
-    Submit2DAndSprites(services, m_render);
+    m_render.ui_batch.Clear();
+    menu::CampMenuConfig cfg = menu_scene.config;
+    const menu::CampMenuBindings bindings{
+        .registry = const_cast<entt::registry*>(&m_world.Registry()),
+        .roster = const_cast<systems::PartyRoster*>(&m_roster),
+        .inventory = const_cast<systems::Inventory*>(&m_inventory),
+        .content = m_content,
+        .config = &cfg,
+        .in_dungeon = menu_scene.in_dungeon,
+    };
+    menu_scene.camp_menu.Render(m_ui_presenter, m_render.ui_batch, bindings, static_cast<u32>(m_tick_count),
+                                static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
+    (void)m_render.ui_batch.Submit(services);
+}
+
+void ShellHost::RenderInnScene(const openbof::HostServiceTable* services, const InnScene& inn) const {
+    ClearWorldDrawState(services);
+    m_render.ui_batch.Clear();
+    inn.controller.Render(m_ui_presenter, m_render.ui_batch, m_roster, m_inventory, ActiveWindowSkin(),
+                          static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+    (void)m_render.ui_batch.Submit(services);
+}
+
+void ShellHost::RenderShopScene(const openbof::HostServiceTable* services, const ShopScene& shop) const {
+    ClearWorldDrawState(services);
+    m_render.ui_batch.Clear();
+    if (m_content != nullptr) {
+        shop.controller.Render(m_ui_presenter, m_render.ui_batch, *m_content, m_inventory, ActiveWindowSkin(),
+                               static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+    }
+    (void)m_render.ui_batch.Submit(services);
 }
 
 void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
@@ -635,13 +640,20 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
         location = "world";
     }
 
+    usize geometry_count = m_render.last_geometry_count;
+    usize model_count = m_render.last_model_count;
+    if (std::holds_alternative<FieldScene>(m_scene) && m_current_area != nullptr) {
+        geometry_count = std::max<usize>(geometry_count, m_current_area->geometry.size());
+        model_count = std::max<usize>(model_count, std::max<usize>(1u, m_current_area->models.size()));
+    }
+
     const openbof::HudCounter counters[] = {
         {"ticks", static_cast<usize>(m_tick_count)},
         {"title_state", title_state},
         {"scene", m_scene_number},
         {"step", m_scene_step},
-        {"geometry", m_render.last_geometry_count},
-        {"models", m_render.last_model_count},
+        {"geometry", geometry_count},
+        {"models", model_count},
         {"camera_yaw", static_cast<usize>(yaw_int)},
         {"chapter", m_chapter},
         {"save_count", static_cast<usize>(m_save_count)},
@@ -667,6 +679,9 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
 
 void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*alpha*/) const {
     if (!openbof::SupportsPlay(services)) return;
+    if (!m_ui_presenter.IsUploaded() && m_content != nullptr && openbof::SupportsRender(services)) {
+        (void)m_ui_presenter.Upload(services, *m_content);
+    }
     m_render.frame = {};
     m_render.chrome.Clear();
     m_render.quads.clear();
@@ -682,14 +697,18 @@ void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*a
         RenderBattleScene(services, *battle);
     } else if (const auto* camp = std::get_if<CampSceneState>(&m_scene)) {
         RenderCampScene(services, *camp);
+    } else if (const auto* menu_scene = std::get_if<MenuScene>(&m_scene)) {
+        RenderMenuScene(services, *menu_scene);
+    } else if (const auto* inn = std::get_if<InnScene>(&m_scene)) {
+        RenderInnScene(services, *inn);
+    } else if (const auto* shop = std::get_if<ShopScene>(&m_scene)) {
+        RenderShopScene(services, *shop);
     } else if (const auto* wm = std::get_if<WorldMapScene>(&m_scene)) {
         RenderWorldMapScene(services, *wm);
     } else if (const auto* fishing = std::get_if<FishingScene>(&m_scene)) {
         RenderFishingScene(services, *fishing);
     } else if (const auto* village = std::get_if<FairyVillageScene>(&m_scene)) {
         RenderFairyVillageScene(services, *village);
-    } else {
-        RenderServicePlaceholder(services);
     }
 
     EmitFrameHud(services);

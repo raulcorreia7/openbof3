@@ -205,13 +205,13 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
             area_idx = *found;
         }
         Str err{};
-        if (const FieldMap* loaded = m_area_cache.GetOrLoad(*m_content, area_idx, &err); loaded != nullptr) {
-            m_current_area = loaded;
+        if (m_area_cache.GetOrLoad(*m_content, area_idx, &err) != nullptr) {
             m_current_area_index = area_idx;
-            if (!loaded->area_id.empty()) {
-                field.area_slug = loaded->area_id;
-            }
             m_area_cache.PrefetchNeighbors(*m_content, area_idx);
+            m_current_area = m_area_cache.Find(area_idx);
+            if (m_current_area != nullptr && !m_current_area->area_id.empty()) {
+                field.area_slug = m_current_area->area_id;
+            }
         } else if (!err.empty()) {
             m_status_banner = err;
         }

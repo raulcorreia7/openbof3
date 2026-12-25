@@ -49,6 +49,7 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/ui/bitmap_font.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <bof3/ui/view_model_snapshot.hpp>
 #include <bof3/ui/window_chrome.hpp>
 #include <bof3/worldmap/world_map_controller.hpp>
@@ -178,6 +179,7 @@ struct ShellRenderScratch {
     std::vector<openbof::MeshVertex> emitter_verts{};
     std::vector<u32> emitter_indices{};
     std::vector<openbof::MeshDraw> emitter_draws{};
+    ui::UiDrawBatch ui_batch{};
     usize last_geometry_count = 0u;
     usize last_model_count = 0u;
 };
@@ -297,7 +299,10 @@ private:
     void RenderWorldMapScene(const openbof::HostServiceTable* services, const WorldMapScene& wm) const;
     void RenderFishingScene(const openbof::HostServiceTable* services, const FishingScene& fishing) const;
     void RenderFairyVillageScene(const openbof::HostServiceTable* services, const FairyVillageScene& village) const;
-    void RenderServicePlaceholder(const openbof::HostServiceTable* services) const;
+    void RenderMenuScene(const openbof::HostServiceTable* services, const MenuScene& menu_scene) const;
+    void RenderInnScene(const openbof::HostServiceTable* services, const InnScene& inn) const;
+    void RenderShopScene(const openbof::HostServiceTable* services, const ShopScene& shop) const;
+    [[nodiscard]] ui::WindowSkin ActiveWindowSkin() const noexcept;
     void RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                  const field::FieldCamera& camera, const FieldScene* field_scene,
                                  bool hide_field_actors) const;
@@ -334,6 +339,8 @@ private:
     u32 m_chapter = 0u;
     u32 m_scene_number = 0u;
     u32 m_scene_step = 0u;
+    u8 m_window_style = 0u;
+    u8 m_window_clut = 0u;
     u32 m_prev_buttons = 0u;
     u32 m_viewport_w = kDefaultViewportW;
     u32 m_viewport_h = kDefaultViewportH;
@@ -351,6 +358,7 @@ private:
     std::unique_ptr<media::SPUSynth> m_spu_synth{};
 
     mutable field::AreaPresenter m_area_presenter{};
+    mutable ui::RetailUiPresenter m_ui_presenter{};
     mutable ShellRenderScratch m_render{};
 
     SceneVariant m_scene{std::in_place_type<TitleScene>};
