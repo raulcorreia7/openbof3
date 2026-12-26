@@ -219,8 +219,29 @@ void RefreshEnemyTargetPool(const sim::EntityStore& reg, BattleScene& battle) {
 
 namespace {
 
+[[nodiscard]] u8 ResolveBattlerSlot(const ShellHost& host, const BattleScene& battle, sim::Entity actor) noexcept {
+    const auto& party = host.Roster().active_members;
+    for (usize i = 0u; i < party.size(); ++i) {
+        if (party[i] == actor) return static_cast<u8>(i);
+    }
+    for (usize i = 0u; i < battle.enemies.size(); ++i) {
+        if (battle.enemies[i] == actor) return static_cast<u8>(3u + i);
+    }
+    return 0u;
+}
+
 void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, sim::Entity actor, sim::Entity target,
                               ActionKind kind, u32 action_id) {
+    const u8 battler_slot = ResolveBattlerSlot(host, battle, actor);
+    if (battle.encounter_id == 1u) {
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::ActionStart,
+                                                 battler_slot, static_cast<u16>(action_id), false, 0u);
+    }
+    if (const auto* bprog = host.Bosses().Find(battle.encounter_id); bprog != nullptr && bprog->on_event != nullptr) {
+        battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
+        bprog->on_event(*bprog, battle.boss_ctx, story::boss::BossOverlayEvent::ActionStart, battler_slot,
+                        static_cast<u16>(action_id));
+    }
     const Vec3 origin = ResolveCombatantWorldPos(host, battle, actor);
     const Vec3 dst = ResolveCombatantWorldPos(host, battle, target);
     if (kind == ActionKind::Ability || kind == ActionKind::Dragon) {
@@ -496,6 +517,12 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
     StepBossProgram(host, battle);
 
     if (AllDead(reg, battle.enemies) || battle.boss_ctx.retreat_triggered) {
+        if (const auto* bprog = host.Bosses().Find(battle.encounter_id);
+            bprog != nullptr && bprog->on_ending != nullptr) {
+            battle.ending_decision =
+                bprog->on_ending(*bprog, battle.boss_ctx, BossRules::kBattleResultVictory,
+                                 static_cast<u8>(host.ScenarioState().script_vars[0]));
+        }
         battle.phase = BattlePhase::Victory;
         battle.end_state =
             story::battle::BatlEndOverlay::BeginVictory(reg, battle.enemy_defs, party, combat_opts, battle.resolver,
@@ -508,6 +535,11 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
         host.PlayVictoryMusic();
         host.PlaySfxCue(sfx::kVictory);
     } else if (AllDead(reg, party)) {
+        if (const auto* bprog = host.Bosses().Find(battle.encounter_id);
+            bprog != nullptr && bprog->on_ending != nullptr) {
+            battle.ending_decision = bprog->on_ending(*bprog, battle.boss_ctx, 0u,
+                                                      static_cast<u8>(host.ScenarioState().script_vars[0]));
+        }
         battle.phase = BattlePhase::Defeat;
         battle.banner = "Party defeated...";
     } else {
@@ -723,6 +755,12 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
                 more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
             }
             if (!more) {
+                if (battle.ending_decision.set_sub_step) {
+                    host.ScenarioState().sub_step = battle.ending_decision.sub_step;
+                }
+                if (battle.ending_decision.set_script_var0) {
+                    host.ScenarioState().script_vars[0] = battle.ending_decision.script_var0;
+                }
                 CleanupBattleState(host, battle, party::BattleOutcome::Victory);
                 host.ReturnToField();
             }
@@ -738,8 +776,16 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
         return true;
     case BattlePhase::Defeat:
         if (ack) {
+            const bool to_area = battle.ending_decision.exit == BossEndingExit::ToArea ||
+                                 (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
+            if (battle.ending_decision.set_sub_step) {
+                host.ScenarioState().sub_step = battle.ending_decision.sub_step;
+            }
+            if (battle.ending_decision.set_script_var0) {
+                host.ScenarioState().script_vars[0] = battle.ending_decision.script_var0;
+            }
             CleanupBattleState(host, battle, party::BattleOutcome::Defeat);
-            if (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id)) {
+            if (to_area) {
                 auto& reg = host.Registry();
                 for (const sim::Entity m : host.Roster().active_members) {
                     if (auto* v = reg.try_get<party::Vitals>(m); v != nullptr && v->hp <= 0) v->hp = 1;

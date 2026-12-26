@@ -31,7 +31,6 @@ constexpr u8 kSpinTimerIncrementMask = 7u;
 constexpr u8 kDefeatStepHumanForm = 4u;
 constexpr u32 kBoss034FlagDefeatSpinActive = 1u << 2u;
 constexpr u32 kBoss001FlagCharred = 1u << 0u;
-constexpr u32 kBoss013FlagCaptureClamp = 1u << 0u;
 constexpr u32 kBossTexIdShift = 4u;
 constexpr u8 kBoss034HumanScriptId = 8u;
 constexpr u8 kPhaseTierThree = 3u;
@@ -246,6 +245,28 @@ void Boss001OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, 
     }
 }
 
+void Boss002OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+    if (ctx.part_count >= 2u) {
+        ctx.parts[1].alive = ctx.parts[0].hp > 0;
+    }
+    BossSharedOnTick(program, ctx);
+}
+
+void Boss012OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
+                    u16 ability_id) {
+    BossSharedOnEvent(program, ctx, evt, active_battler, ability_id);
+    if (evt == BossOverlayEvent::TurnEnd) {
+        ctx.boss_flags ^= kBoss012FlagBarrierActive;
+    }
+}
+
+void Boss012OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+    if (ctx.part_count >= 2u) {
+        ctx.parts[1].alive = (ctx.boss_flags & kBoss012FlagBarrierActive) != 0u && ctx.parts[0].hp > 0;
+    }
+    BossSharedOnTick(program, ctx);
+}
+
 void Boss013OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     // Retail boss013: Balio & Sunder capture battle clamps both to HP >= 1 when capture flag is set.
     if ((ctx.boss_flags & kBoss013FlagCaptureClamp) != 0u) {
@@ -254,6 +275,42 @@ void Boss013OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
         }
     }
     BossSharedOnTick(program, ctx);
+}
+
+BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
+                                   u8 script_var0) {
+    BossEndingDecision decision = BossSharedOnEnding(program, ctx, result_flags, script_var0);
+    const bool victory = (result_flags & BossRules::kBattleResultVictory) != 0u;
+    if (!victory || (ctx.boss_flags & kBoss013FlagCaptureClamp) != 0u) {
+        decision.exit = BossEndingExit::ToArea;
+        decision.set_sub_step = true;
+        decision.sub_step = 1u;
+    }
+    return decision;
+}
+
+void Boss024OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+    BossSharedOnTick(program, ctx);
+    const f64 ratio = BossComputeHpRatio(program, ctx);
+    if ((ctx.boss_flags & kBoss024FlagRegenUsed) == 0u && ratio > 0.0 && ratio <= 0.45) {
+        ctx.boss_flags |= kBoss024FlagRegenUsed;
+        const usize count = std::min<usize>(ctx.part_count, kMaxBossParts);
+        for (usize i = 0u; i < count; ++i) {
+            if (ctx.parts[i].hp > 0) {
+                const i32 heal = std::max<i32>(1, (ctx.parts[i].max_hp * 15) / 100);
+                ctx.parts[i].hp = std::min(ctx.parts[i].max_hp, ctx.parts[i].hp + heal);
+            }
+        }
+    }
+}
+
+BossEndingDecision Boss031OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
+                                   u8 script_var0) {
+    BossEndingDecision decision = BossSharedOnEnding(program, ctx, result_flags, script_var0);
+    decision.exit = BossEndingExit::ToArea;
+    decision.set_sub_step = true;
+    decision.sub_step = static_cast<u8>((result_flags & BossRules::kBattleResultVictory) != 0u ? 1u : 2u);
+    return decision;
 }
 
 void Boss034OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
@@ -319,15 +376,30 @@ BossEndingDecision Boss034OnEnding(const BossOverlayProgram& program, BossOverla
 }
 
 void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
-    // Retail boss055 (Myria): 4-layer body (Lower, Upper, Core, Cast/Holocaust Overlay).
-    // Synchronize overlay layers with core liveness and escalate Holocaust overlay in phase 2+.
+    // Retail boss055 (Myria): 4-layer body (Lower, Upper, Core, Cast/Holocaust Overlay) and 4 HP phase tiers.
+    BossSharedOnTick(program, ctx);
+    const f64 ratio = BossComputeHpRatio(program, ctx);
+    if (ratio > 0.0 && ratio <= 0.15) {
+        ctx.phase_tier = 4u;
+        ctx.boss_flags |= kBoss055FlagDesperation | kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.allow_signature = true;
+        ctx.escalate_aoe = true;
+    } else if (ratio <= 0.45) {
+        ctx.boss_flags |= kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.allow_signature = true;
+        ctx.escalate_aoe = true;
+    } else if (ratio <= 0.75) {
+        ctx.boss_flags |= kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.allow_signature = true;
+    } else {
+        ctx.boss_flags |= kBoss055FlagSanctuary;
+    }
     if (ctx.part_count >= kMaxBossParts) {
         const bool core_alive = ctx.parts[kPartSlotCore].hp > 0;
         ctx.parts[0].alive = core_alive;
         ctx.parts[1].alive = core_alive;
         ctx.parts[kPartSlotOverlay].alive = core_alive && ctx.phase_tier >= 2u;
     }
-    BossSharedOnTick(program, ctx);
 }
 
 } // namespace bof3::story::boss

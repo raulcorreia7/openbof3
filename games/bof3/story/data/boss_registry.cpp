@@ -62,7 +62,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
      0u,
      BossSharedInit,
      BossSharedOnEvent,
-     BossSharedOnTick,
+     Boss002OnTick,
      BossSharedOnEnding},
 
     // boss004: Mine Crew (Miner / Engineer / Foreman)
@@ -129,8 +129,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
      true,
      0u,
      BossSharedInit,
-     BossSharedOnEvent,
-     BossSharedOnTick,
+     Boss012OnEvent,
+     Boss012OnTick,
      BossSharedOnEnding},
 
     // boss013: Balio & Sunder (2-part capture/rescue encounter)
@@ -148,7 +148,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
      BossSharedInit,
      BossSharedOnEvent,
      Boss013OnTick,
-     BossSharedOnEnding},
+     Boss013OnEnding},
 
     // boss014: Rocky
     {14u,
@@ -283,7 +283,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
      0u,
      BossSharedInit,
      BossSharedOnEvent,
-     BossSharedOnTick,
+     Boss024OnTick,
      BossSharedOnEnding},
 
     // boss025: Beyd Training & Zig Duel
@@ -369,7 +369,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
      BossSharedInit,
      BossSharedOnEvent,
      BossSharedOnTick,
-     BossSharedOnEnding},
+     Boss031OnEnding},
 
     // boss032: Dragon Zombie
     {32u,

@@ -280,6 +280,7 @@ struct BattleScene {
     battle::CombatResolver resolver{};
     story::boss::GaryMoguEncounterState gary_mogu{};
     story::boss::BossOverlayContext boss_ctx{};
+    BossEndingDecision ending_decision{};
     story::spells::BMagicExecutionState active_magic{};
     story::spells::BMagicContext bmagic_ctx{};
     const story::spells::BMagicProgram* active_bmagic_prog = nullptr;
@@ -501,6 +502,9 @@ public:
         return m_bosses;
     }
     [[nodiscard]] const story::ProgramRegistry<story::PlCharProgram>& PlChars() const noexcept { return m_plchars; }
+    [[nodiscard]] u32 ActivePlCharId() const noexcept;
+    [[nodiscard]] u8 DispatchAreaScript(u8 script_index);
+    [[nodiscard]] story::ScenarioState& ScenarioState() noexcept { return m_scenario_state; }
 
     [[nodiscard]] SceneKind ActiveSceneKind() const noexcept;
     [[nodiscard]] const char* ActiveModeName() const noexcept;

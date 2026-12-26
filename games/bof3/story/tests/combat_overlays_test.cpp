@@ -375,6 +375,76 @@ TEST_CASE("Multi-part bosses, boss001 floor charring, boss013 clamp, boss034 Wer
         CHECK_FALSE(ctx.parts[1].alive);
         CHECK_FALSE(ctx.parts[2].alive);
         CHECK_FALSE(ctx.parts[3].alive);
+
+        // Desperation tier (<= 15% HP) sets phase_tier 4 and all 4 Myria phase flags.
+        ctx.parts[2].hp = 100;
+        emitter.BeginFrame();
+        b055->on_tick(*b055, ctx);
+        CHECK(ctx.phase_tier == 4u);
+        CHECK((ctx.boss_flags & kBoss055FlagSanctuary) != 0u);
+        CHECK((ctx.boss_flags & kBoss055FlagStatusWave) != 0u);
+        CHECK((ctx.boss_flags & kBoss055FlagHolocaust) != 0u);
+        CHECK((ctx.boss_flags & kBoss055FlagDesperation) != 0u);
+    }
+
+    // boss002 Nue claws sync + retreat, boss012 Amalgam barrier toggle, boss013 capture ToArea,
+    // boss024 Stallion one-time regen, and boss031 Garr duel ToArea.
+    {
+        const auto* b002 = reg.Find(2u);
+        REQUIRE(b002 != nullptr);
+        BossOverlayContext ctx{};
+        b002->on_init(*b002, ctx);
+        ctx.parts[0].hp = 0;
+        b002->on_tick(*b002, ctx);
+        CHECK_FALSE(ctx.parts[1].alive);
+    }
+    {
+        const auto* b012 = reg.Find(12u);
+        REQUIRE(b012 != nullptr);
+        BossOverlayContext ctx{};
+        b012->on_init(*b012, ctx);
+        CHECK((ctx.boss_flags & kBoss012FlagBarrierActive) == 0u);
+        b012->on_event(*b012, ctx, BossOverlayEvent::TurnEnd, 0u, 0u);
+        b012->on_tick(*b012, ctx);
+        CHECK((ctx.boss_flags & kBoss012FlagBarrierActive) != 0u);
+        CHECK(ctx.parts[1].alive);
+        b012->on_event(*b012, ctx, BossOverlayEvent::TurnEnd, 0u, 0u);
+        b012->on_tick(*b012, ctx);
+        CHECK((ctx.boss_flags & kBoss012FlagBarrierActive) == 0u);
+        CHECK_FALSE(ctx.parts[1].alive);
+    }
+    {
+        const auto* b013 = reg.Find(13u);
+        REQUIRE(b013 != nullptr);
+        BossOverlayContext ctx{};
+        b013->on_init(*b013, ctx);
+        const BossEndingDecision defeat_end = b013->on_ending(*b013, ctx, 0u, 0u);
+        CHECK(defeat_end.exit == BossEndingExit::ToArea);
+        CHECK(defeat_end.set_sub_step);
+    }
+    {
+        const auto* b024 = reg.Find(24u);
+        REQUIRE(b024 != nullptr);
+        BossOverlayContext ctx{};
+        b024->on_init(*b024, ctx);
+        for (usize i = 0u; i < ctx.part_count; ++i) ctx.parts[i].hp = 400;
+        b024->on_tick(*b024, ctx);
+        CHECK((ctx.boss_flags & kBoss024FlagRegenUsed) != 0u);
+        CHECK(ctx.parts[0].hp == 550);
+        // Second tick below 50% does not re-trigger regen.
+        for (usize i = 0u; i < ctx.part_count; ++i) ctx.parts[i].hp = 300;
+        b024->on_tick(*b024, ctx);
+        CHECK(ctx.parts[0].hp == 300);
+    }
+    {
+        const auto* b031 = reg.Find(31u);
+        REQUIRE(b031 != nullptr);
+        BossOverlayContext ctx{};
+        b031->on_init(*b031, ctx);
+        const BossEndingDecision duel_win = b031->on_ending(*b031, ctx, BossRules::kBattleResultVictory, 0u);
+        const BossEndingDecision duel_lose = b031->on_ending(*b031, ctx, 0u, 0u);
+        CHECK(duel_win.exit == BossEndingExit::ToArea);
+        CHECK(duel_lose.exit == BossEndingExit::ToArea);
     }
 }
 

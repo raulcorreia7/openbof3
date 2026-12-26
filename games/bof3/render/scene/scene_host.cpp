@@ -1122,4 +1122,62 @@ void ShellHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_latched_repeated = 0u;
 }
 
+u32 ShellHost::ActivePlCharId() const noexcept {
+    constexpr u32 kAdultScenarioThreshold = 8u;
+    const bool adult_era = m_active_scenario_id >= kAdultScenarioThreshold;
+    std::array<CharacterForm, story::kPlCharMemberCount> forms{
+        CharacterForm::None,
+        CharacterForm::None,
+        CharacterForm::None,
+    };
+    const auto& reg = m_world.Registry();
+    for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPlCharMemberCount; ++i) {
+        const sim::Entity m = m_roster.active_members[i];
+        if (!reg.valid(m)) continue;
+        switch (ResolvePartySpriteSlot(reg, m)) {
+        case 0u:
+            forms[i] = adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild;
+            break;
+        case 1u:
+            forms[i] = adult_era ? CharacterForm::NinaAdult : CharacterForm::NinaChild;
+            break;
+        case 2u:
+            forms[i] = CharacterForm::Rei;
+            break;
+        case 3u:
+            forms[i] = CharacterForm::Teepo;
+            break;
+        case 4u:
+            forms[i] = CharacterForm::Momo;
+            break;
+        case 5u:
+            forms[i] = CharacterForm::Peco;
+            break;
+        case 6u:
+            forms[i] = CharacterForm::Garr;
+            break;
+        default:
+            forms[i] = CharacterForm::RyuChild;
+            break;
+        }
+    }
+    const auto found = story::FindPlCharProgramId(m_plchars, forms);
+    return found.value_or(0u);
+}
+
+u8 ShellHost::DispatchAreaScript(u8 script_index) {
+    const auto* field = std::get_if<FieldScene>(&m_scene);
+    if (field == nullptr) return 0u;
+    const auto* area_prog = m_areas.Find(field->area_id);
+    if (area_prog == nullptr || area_prog->on_area_script == nullptr) return 0u;
+    story::AreaScriptContext actx{};
+    actx.area_id = field->area_id;
+    const Vec3 pos = field->controller.Leader().position;
+    actx.player_cell_x = static_cast<i32>(std::floor(pos.x));
+    actx.player_cell_y = static_cast<i32>(std::floor(pos.z));
+    actx.frame_count = static_cast<u32>(m_tick_count);
+    actx.prim_emitter = &m_render.emitter;
+    return area_prog->on_area_script(actx, script_index);
+}
+
 } // namespace bof3::scene

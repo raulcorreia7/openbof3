@@ -2317,4 +2317,74 @@ TEST_CASE("bof3_shell: Dev Room enforces blocking-area/cutscene refusal, zero en
     CHECK(host.CurrentScenePhase() == ScenePhase::Gameplay);
 }
 
+TEST_CASE("bof3_shell: boss013 scripted defeat returns ToArea, ActivePlCharId and area_script work") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    // Area 24 script 1 dispatches Area024OnScript cleanly via both API and dev command.
+    host.EnterField(24u, "area024", Vec3{10.0f, 0.0f, 10.0f});
+    CHECK(host.DispatchAreaScript(1u) == 0xFFu);
+    char reply[128]{};
+    usize reply_len = 0u;
+    CHECK(host.ExecDevCommand("area_script 1", reply, sizeof(reply), &reply_len));
+    CHECK(StrView{reply, reply_len}.find("ok: area_script=1") != StrView::npos);
+
+    // ActivePlCharId resolves matching 3-character retail party formation (RyuChild=0 + NinaChild=1 + Garr=6 -> 0x012).
+    host.Roster().active_members.clear();
+    const std::array<u8, 3> char_ids{0u, 1u, 6u};
+    for (const u8 cid : char_ids) {
+        const sim::Entity e = host.Registry().create();
+        CharacterIdentity id{};
+        id.character_id = cid;
+        id.joined = true;
+        host.Registry().emplace<CharacterIdentity>(e, id);
+        host.Registry().emplace<party::BaseAttributes>(e, party::BaseAttributes{.level = 5, .max_hp = 50, .max_ap = 10});
+        host.Registry().emplace<party::ResolvedAttributes>(
+            e, party::ResolvedAttributes{.level = 5, .max_hp = 50, .max_ap = 10});
+        host.Registry().emplace<party::Vitals>(e, party::Vitals{.hp = 50, .ap = 10});
+        (void)party::AddPartyMember(host.Roster(), e, true);
+    }
+    CHECK(host.ActivePlCharId() == 0x012u);
+
+    // Boss013 (Balio & Sunder) scripted defeat returns cleanly to field (not Title) with revived party HP >= 1.
+    Enemy balio{};
+    balio.id = 13u;
+    balio.name = "Balio";
+    balio.hp = 500;
+    balio.pwr = 20;
+    balio.def = 10;
+    balio.agl = 10;
+    const std::array<Enemy, 1> foes{balio};
+    host.EnterBattle(13u, foes, true);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    for (const sim::Entity m : host.Roster().active_members) {
+        host.Registry().get<party::Vitals>(m).hp = 0;
+    }
+    battle->phase = BattlePhase::Defeat;
+    const auto* b013 = host.Bosses().Find(13u);
+    REQUIRE(b013 != nullptr);
+    battle->ending_decision = b013->on_ending(*b013, battle->boss_ctx, 0u, 0u);
+    CHECK(battle->ending_decision.exit == BossEndingExit::ToArea);
+
+    struct MockIn {
+        sdk::GameInput in{};
+    } mock_in{};
+    mock_in.in.pressed_mask = sdk::kInputConfirm;
+    svc.host = &mock_in;
+    svc.capability_flags = sdk::kServiceCapInput;
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
+        *out = static_cast<MockIn*>(h)->in;
+        return true;
+    };
+    host.Tick(&svc, 1.0 / 30.0);
+    REQUIRE(std::holds_alternative<FieldScene>(host.ActiveScene()));
+    for (const sim::Entity m : host.Roster().active_members) {
+        CHECK(host.Registry().get<party::Vitals>(m).hp >= 1);
+    }
+}
+
 } // namespace

@@ -121,7 +121,7 @@ bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* o
 
 Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roster, const party::Inventory& inv,
                     const bof3::core::FlagBank& flags, u64 rng_seed, u32 active_scenario_id, u8 scenario_step,
-                    const FieldScene* field, const BattleScene* battle) {
+                    u32 plchar_id, const FieldScene* field, const BattleScene* battle) {
     constexpr u64 kFnvOffset = 14695981039346656037ULL;
     constexpr u64 kFnvPrime = 1099511628211ULL;
     u64 flags_crc = kFnvOffset;
@@ -173,9 +173,9 @@ Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roste
         boss_phase = battle->boss_ctx.phase_tier;
     }
     return std::format(
-        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{}}})",
+        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{},"plchar_id":{}}})",
         rng_seed, area_slug, active_scenario_id, scenario_step, flags_crc, hp_arr, ap_arr, xp_arr, inv_crc, px, py, pz,
-        cam_yaw, boss_id, boss_phase);
+        cam_yaw, boss_id, boss_phase, plchar_id);
 }
 
 } // namespace
@@ -239,10 +239,10 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     Str json{};
     if (domain_name == "world" || domain_name == "stats") {
         json = std::format(
-            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}","difficulty":"{}","dragon_tier":{}}})",
+            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}","difficulty":"{}","dragon_tier":{},"plchar_id":{}}})",
             ActiveModeName(), m_tick_count, m_reload_count, m_chapter, m_inventory.currency, m_area_cache.LoadedCount(),
             m_precision.IsModernContinuous() ? "modern" : "retail", ScaleCurveLabel(m_scaling_state.active_curve),
-            m_scaling_state.dragon_tier);
+            m_scaling_state.dragon_tier, ActivePlCharId());
     } else if (domain_name == "party") {
         json = std::format(R"({{"hero":"{}","active_count":{},"zenny":{}}})", m_hero_name, m_roster.ActiveCount(),
                            m_inventory.currency);
@@ -268,8 +268,8 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         json = std::format(R"({{"count":{}}})", count);
     } else if (domain_name == "oracle") {
         json = BuildOracleJson(m_world.Registry(), m_roster, m_inventory, m_flags, m_game_rand.RawSeed(),
-                               m_active_scenario_id, m_scenario_state.step, std::get_if<FieldScene>(&m_scene),
-                               std::get_if<BattleScene>(&m_scene));
+                               m_active_scenario_id, m_scenario_state.step, ActivePlCharId(),
+                               std::get_if<FieldScene>(&m_scene), std::get_if<BattleScene>(&m_scene));
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();
         json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),
@@ -288,7 +288,7 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
     if (verb == "help") {
         return WriteBufferReply(
             "commands: help status trace save load open_menu enter_battle enter_world_map enter_fishing "
-            "enter_fairy_village warp precision difficulty dragon_tier dev_room exit_dev_room",
+            "enter_fairy_village warp precision difficulty dragon_tier dev_room exit_dev_room area_script",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {
@@ -335,6 +335,12 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         }
         ExitDevRoom();
         return WriteBufferReply("ok: exited dev_room", out_reply, capacity, out_size);
+    }
+    if (verb == "area_script") {
+        const auto idx_opt = ParseU32(NextToken(rest));
+        if (!idx_opt.has_value()) return false;
+        const u8 rc = DispatchAreaScript(static_cast<u8>(*idx_opt));
+        return WriteBufferReply(std::format("ok: area_script={} rc={}", *idx_opt, rc), out_reply, capacity, out_size);
     }
     if (TryExecScalingCommand(m_scaling_state, verb, rest, out_reply, capacity, out_size)) {
         return true;

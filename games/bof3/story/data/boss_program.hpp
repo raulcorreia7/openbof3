@@ -33,6 +33,14 @@ inline constexpr u16 kBoss001CharPalette = 20u;
 #endif
 inline constexpr u16 kBoss001WhelpBreathId = 0x51u;
 
+inline constexpr u32 kBoss012FlagBarrierActive = 1u << 0u;
+inline constexpr u32 kBoss013FlagCaptureClamp = 1u << 0u;
+inline constexpr u32 kBoss024FlagRegenUsed = 1u << 0u;
+inline constexpr u32 kBoss055FlagSanctuary = 1u << 0u;
+inline constexpr u32 kBoss055FlagStatusWave = 1u << 1u;
+inline constexpr u32 kBoss055FlagHolocaust = 1u << 2u;
+inline constexpr u32 kBoss055FlagDesperation = 1u << 3u;
+
 // Mikba & Berserk Rei Weretiger encounter constants (BOSS034).
 inline constexpr u16 kAbilityWeretiger = 0x58u;
 inline constexpr u32 kBoss034FlagFirstTurnInserted = 1u << 0u;
@@ -126,11 +134,21 @@ void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx
 [[nodiscard]] BossEndingDecision BossSharedOnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
                                                     u8 result_flags, u8 script_var0);
 
-// Specialized retail boss hooks (boss001 floor charring, boss013 Balio & Sunder clamp,
-// boss034 Mikba + Berserk Rei Weretiger, boss055 Myria 4-layer body + Holocaust overlay).
+// Specialized retail boss hooks (boss001 floor charring, boss002 Nue retreat/claws,
+// boss012 Amalgam barrier, boss013 Balio & Sunder clamp/capture, boss024 Stallion regen,
+// boss031 Garr duel, boss034 Mikba + Berserk Rei Weretiger, boss055 Myria 4-tier phases).
 void Boss001OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
                     u16 ability_id);
+void Boss002OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
+void Boss012OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
+                    u16 ability_id);
+void Boss012OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
 void Boss013OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
+[[nodiscard]] BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
+                                                 u8 result_flags, u8 script_var0);
+void Boss024OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
+[[nodiscard]] BossEndingDecision Boss031OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
+                                                 u8 result_flags, u8 script_var0);
 void Boss034OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
                     u16 ability_id);
 void Boss034OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
