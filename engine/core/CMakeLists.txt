@@ -180,7 +180,9 @@ if(BASE_BUILD_RUNTIME)
 		vfs/async_vfs.cpp
 		json/json.cpp
 		json/json_parse.cpp
+		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
+		save/mod_bag_codec.cpp
 		toml/toml.cpp
 		toml/toml_serialize.cpp
 		asset_store.cpp
@@ -253,8 +255,10 @@ if(BASE_BUILD_RUNTIME)
 			vfs/async_vfs.hpp
 			json/json.hpp
 			rules/attribute_set.hpp
+			rules/data_pipeline.hpp
 			rules/patch_operation.hpp
 			rules/rule_pipeline.hpp
+			save/mod_bag_codec.hpp
 			toml/toml.hpp
 			asset_store.hpp
 			format_adapters.hpp

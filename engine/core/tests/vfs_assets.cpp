@@ -193,6 +193,13 @@ TEST_CASE("vfs_assets: test_zstd_roundtrip_and_bomb_cap") {
     auto rejected = io::ZstdDecompress(ByteSpan{*compressed}, usize{64} * 1024);
     REQUIRE_MESSAGE((!rejected.has_value() && rejected.error() == io::ZstdError::OutputTooLarge),
                     "io::zstd_decompress did not reject payload exceeding max_output_bytes");
+
+    // Fast negative zstd level (-2) round-trips cleanly for rewind snapshots.
+    auto fast_compressed = io::ZstdCompress(ByteSpan{plain}, -2);
+    REQUIRE_MESSAGE(fast_compressed.has_value(), "io::ZstdCompress(-2) failed");
+    auto fast_restored = io::ZstdDecompress(ByteSpan{*fast_compressed}, plain.size());
+    REQUIRE_MESSAGE(fast_restored.has_value(), "io::ZstdDecompress failed on -2 frame");
+    REQUIRE_MESSAGE(*fast_restored == plain, "zstd -2 roundtrip mismatch");
 }
 
 TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {

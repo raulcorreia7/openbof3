@@ -14,6 +14,90 @@ from .png import compare_pngs
 from .runners import run_openbof, run_reference
 
 
+DEFAULT_ORACLE_EXACT_KEYS: tuple[str, ...] = (
+    "rng",
+    "area",
+    "scene",
+    "step",
+    "flags_crc",
+    "party_hp",
+    "party_ap",
+    "party_xp",
+    "inv_crc",
+    "damage_log",
+)
+DEFAULT_ORACLE_FLOAT_KEYS: tuple[str, ...] = ("x", "y", "z", "camera_yaw")
+
+
+def compare_oracle_traces(
+    reference_frames: list[dict[str, Any]],
+    candidate_frames: list[dict[str, Any]],
+    *,
+    exact_keys: tuple[str, ...] = DEFAULT_ORACLE_EXACT_KEYS,
+    float_keys: tuple[str, ...] = DEFAULT_ORACLE_FLOAT_KEYS,
+    pos_eps: float = 0.01,
+) -> dict[str, Any]:
+    """Compare per-tick oracle digests between reference and candidate traces."""
+    mismatches: list[dict[str, Any]] = []
+    shared = min(len(reference_frames), len(candidate_frames))
+    for tick_idx in range(shared):
+        ref = reference_frames[tick_idx]
+        cand = candidate_frames[tick_idx]
+        for key in exact_keys:
+            if key not in ref and key not in cand:
+                continue
+            if ref.get(key) != cand.get(key):
+                mismatches.append(
+                    {
+                        "tick": tick_idx,
+                        "field": key,
+                        "expected": ref.get(key),
+                        "actual": cand.get(key),
+                    }
+                )
+        for key in float_keys:
+            if key not in ref and key not in cand:
+                continue
+            if key not in ref or key not in cand:
+                mismatches.append(
+                    {
+                        "tick": tick_idx,
+                        "field": key,
+                        "expected": ref.get(key),
+                        "actual": cand.get(key),
+                    }
+                )
+                continue
+            diff = abs(float(cand[key]) - float(ref[key]))
+            if diff > pos_eps:
+                mismatches.append(
+                    {
+                        "tick": tick_idx,
+                        "field": key,
+                        "expected": ref[key],
+                        "actual": cand[key],
+                        "diff": diff,
+                    }
+                )
+        if mismatches:
+            break
+    if not mismatches and len(reference_frames) != len(candidate_frames):
+        mismatches.append(
+            {
+                "tick": shared,
+                "field": "frame_count",
+                "expected": len(reference_frames),
+                "actual": len(candidate_frames),
+            }
+        )
+    return {
+        "ok": not mismatches,
+        "compared_ticks": shared,
+        "first_divergent_tick": mismatches[0]["tick"] if mismatches else None,
+        "mismatches": mismatches,
+    }
+
+
 def check_checkpoints(
     actual: dict[str, dict[str, str]], expected: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:

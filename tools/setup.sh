@@ -26,8 +26,8 @@ print_windows_guidance() {
     cat <<'EOF'
 Windows build setup guidance (no global environment modified):
   - MSVC + vcpkg: install Visual Studio 2022/2026 C++ workload, CMake, Ninja, Python 3, pkg-config, and vcpkg packages:
-      vcpkg install spdlog glm zlib zstd lz4 simdjson opus dav1d sdl3 shaderc harfbuzz freetype
-  - MSYS2 (ucrt64): install mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,python,spdlog,glm,zlib,zstd,lz4,simdjson,opus,dav1d,sdl3,shaderc,harfbuzz,freetype}
+      vcpkg install spdlog glm zlib zstd simdjson opus dav1d sdl3 shaderc harfbuzz freetype
+  - MSYS2 (ucrt64): install mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,python,spdlog,glm,zlib,zstd,simdjson,opus,dav1d,sdl3,shaderc,harfbuzz,freetype}
   - Set CMAKE_PREFIX_PATH and PKG_CONFIG_PATH to your vcpkg or MSYS2 prefix before configuring.
 EOF
 }
@@ -35,7 +35,7 @@ EOF
 case "$os_name" in
     Linux)
         if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null; then
-            packages=(base-devel git cmake ninja pkgconf python spdlog glm zlib zstd lz4 simdjson opus dav1d)
+            packages=(base-devel git cmake ninja pkgconf python spdlog glm zlib zstd simdjson opus dav1d)
             if [[ $preset != linux-sdk ]]; then
                 packages+=(miniaudio libvorbis opusfile sdl3 shaderc harfbuzz freetype2)
             fi
@@ -51,7 +51,7 @@ case "$os_name" in
             install=(pacman -S --needed)
         elif [[ -f /etc/debian_version ]] && command -v apt-get >/dev/null; then
             candidates=(build-essential git cmake ninja-build pkg-config python3 libspdlog-dev libglm-dev
-                zlib1g-dev libzstd-dev liblz4-dev libsimdjson-dev libopus-dev libdav1d-dev)
+                zlib1g-dev libzstd-dev libsimdjson-dev libopus-dev libdav1d-dev)
             if [[ $preset != linux-sdk ]]; then
                 candidates+=(libminiaudio-dev libvorbis-dev libopusfile-dev libsdl3-dev libshaderc-dev
                     libharfbuzz-dev libfreetype-dev)
@@ -65,7 +65,7 @@ case "$os_name" in
             install=(apt-get --no-install-recommends --no-remove --no-upgrade install)
         elif [[ -f /etc/fedora-release ]] && command -v dnf >/dev/null; then
             candidates=(gcc-c++ git cmake ninja-build pkgconf-pkg-config python3 spdlog-devel glm-devel
-                zlib-devel libzstd-devel lz4-devel simdjson-devel opus-devel libdav1d-devel)
+                zlib-devel libzstd-devel simdjson-devel opus-devel libdav1d-devel)
             if [[ $preset != linux-sdk ]]; then
                 candidates+=(libvorbis-devel opusfile-devel SDL3-devel libshaderc-devel
                     harfbuzz-devel freetype-devel)
@@ -83,7 +83,7 @@ case "$os_name" in
         ;;
     Darwin)
         if command -v brew >/dev/null; then
-            candidates=(cmake ninja pkg-config python spdlog glm zlib zstd lz4 simdjson opus dav1d)
+            candidates=(cmake ninja pkg-config python spdlog glm zlib zstd simdjson opus dav1d)
             if [[ $preset != linux-sdk && $preset != macos-sdk ]]; then
                 candidates+=(miniaudio libvorbis opusfile sdl3 shaderc harfbuzz freetype)
             fi

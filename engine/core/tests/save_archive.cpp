@@ -1,3 +1,4 @@
+#include <engine/core/save/mod_bag_codec.hpp>
 #include <engine/core/save/save_archive.hpp>
 
 #include <doctest/doctest.h>
@@ -135,4 +136,58 @@ TEST_CASE("foundation_io_save_archive_errors_and_memory_store") {
     CHECK_FALSE(store.DeleteSlot("s1"));
     CHECK_FALSE(store.LoadSlot("s1").has_value());
     CHECK(SaveArchiveErrorName(SaveArchiveError::ChecksumMismatch) == "ChecksumMismatch");
+}
+
+TEST_CASE("foundation_io_mod_bag_codec_roundtrip_and_isolation") {
+    core::memory::ModBag bag;
+    bag.Set("mod.alpha", "enabled", true);
+    bag.Set("mod.alpha", "score", i64{-9000000000LL});
+    bag.Set("mod.alpha", "ratio", 1.75);
+    bag.Set("mod.alpha", "label", Str{"ember"});
+    bag.Set("mod.beta", "stacks", i64{3});
+
+    SaveArchive archive;
+    archive.profile_id = "mod-test";
+    SaveSlotRecord slot{
+        .id = "slot-0",
+        .title = "Save",
+        .payload = MakePattern(16U, 7U),
+        .sections = {},
+    };
+    slot.UpsertSection({
+        .kind = SectionKind::CoreMetadata,
+        .schema_version = 1U,
+        .namespace_id = "engine.core",
+        .data = MakePattern(8U, 2U),
+    });
+
+    WriteModBagToSlot(slot, bag);
+    archive.UpsertSlot(std::move(slot));
+
+    const auto encoded = EncodeSaveArchive(archive);
+    REQUIRE(encoded.has_value());
+    const auto decoded = DecodeSaveArchive(*encoded);
+    REQUIRE(decoded.has_value());
+
+    const SaveSlotRecord* loaded_slot = decoded->FindSlot("slot-0");
+    REQUIRE(loaded_slot != nullptr);
+    CHECK(loaded_slot->payload == MakePattern(16U, 7U));
+    CHECK(loaded_slot->FindSection("engine.core", SectionKind::CoreMetadata) != nullptr);
+
+    auto restored = ReadModBagFromSlot(*loaded_slot);
+    REQUIRE(restored.has_value());
+    CHECK(restored->ModCount() == 2u);
+    CHECK(std::get<bool>(*restored->Find("mod.alpha", "enabled")) == true);
+    CHECK(std::get<i64>(*restored->Find("mod.alpha", "score")) == -9000000000LL);
+    CHECK(std::get<core::f64>(*restored->Find("mod.alpha", "ratio")) == doctest::Approx(1.75));
+    CHECK(std::get<Str>(*restored->Find("mod.alpha", "label")) == "ember");
+    CHECK(std::get<i64>(*restored->Find("mod.beta", "stacks")) == 3);
+
+    // Removing one mod leaves sibling namespaces and core sections untouched.
+    SaveSlotRecord pruned = *loaded_slot;
+    REQUIRE(restored->ClearMod("mod.alpha"));
+    WriteModBagToSlot(pruned, *restored);
+    CHECK(pruned.FindSection("mod.alpha", SectionKind::ModData) == nullptr);
+    CHECK(pruned.FindSection("mod.beta", SectionKind::ModData) != nullptr);
+    CHECK(pruned.FindSection("engine.core", SectionKind::CoreMetadata) != nullptr);
 }

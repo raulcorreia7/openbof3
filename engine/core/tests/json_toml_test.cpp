@@ -1,4 +1,5 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/rules/data_pipeline.hpp>
 #include <engine/core/rules/patch_operation.hpp>
 #include <engine/core/toml/toml.hpp>
 
@@ -187,4 +188,53 @@ TEST_CASE("rules::ApplyPatchOperation mutates JSON prototypes non-destructively"
     CHECK(core::rules::ApplyPatchOperation(*parsed, {core::rules::PatchOpKind::Remove, "stats.hp", {}, ""}, loaded,
                                            &err) == core::rules::PatchResult::Applied);
     CHECK(parsed->find("stats")->find("hp") == nullptr);
+}
+
+TEST_CASE("rules::DataPipeline stages Register, Patch, FinalFixes, and Freeze") {
+    core::rules::DataPipeline pipe;
+    CHECK(pipe.Stage() == core::rules::DataStage::Register);
+
+    auto flare = core::json::ParseText(R"({"name":"Flare","power":50,"tags":["fire"]})");
+    auto ice = core::json::ParseText(R"({"name":"Ice","power":40,"tags":["ice"]})");
+    REQUIRE(flare.has_value());
+    REQUIRE(ice.has_value());
+
+    CHECK(pipe.Extend("spell", "spell/flare", *flare).has_value());
+    CHECK(pipe.Extend("spell", "spell/ice", *ice).has_value());
+    CHECK(pipe.Patch("spell", "spell/flare",
+                     {core::rules::PatchOpKind::Replace, "power", core::json::Value{i64{80}}, ""},
+                     {}) == core::rules::PatchResult::Failed);
+
+    REQUIRE(pipe.AdvanceStage(core::rules::DataStage::Patch));
+    CHECK_FALSE(pipe.Extend("spell", "spell/bad", *ice).has_value());
+
+    StringSet mods;
+    mods.emplace("mod.a");
+    mods.emplace("mod.b");
+    Str err;
+    CHECK(pipe.Patch("spell", "spell/flare",
+                     {core::rules::PatchOpKind::Replace, "power", core::json::Value{i64{90}}, "mod.a"}, mods,
+                     &err) == core::rules::PatchResult::Applied);
+    CHECK(pipe.Patch("spell", "spell/flare",
+                     {core::rules::PatchOpKind::Append, "tags", core::json::Value{Str{"burn"}}, "mod.b"}, mods,
+                     &err) == core::rules::PatchResult::Applied);
+
+    REQUIRE(pipe.AdvanceStage(core::rules::DataStage::FinalFixes));
+    CHECK(pipe.Extend("spell", "spell/bolt", *ice).has_value());
+
+    pipe.Freeze();
+    CHECK(pipe.Stage() == core::rules::DataStage::Frozen);
+    CHECK_FALSE(pipe.Extend("spell", "spell/late", *ice).has_value());
+    CHECK_FALSE(pipe.AdvanceStage(core::rules::DataStage::FinalFixes));
+
+    // Sorted lexicographically: bolt (0), flare (1), ice (2).
+    const auto all = pipe.Category("spell");
+    REQUIRE(all.size() == 3u);
+    CHECK(all[0].id == "spell/bolt");
+    CHECK(all[0].runtime_id == 0u);
+    CHECK(all[1].id == "spell/flare");
+    CHECK(all[1].runtime_id == 1u);
+    CHECK(pipe.FindByRuntimeId("spell", 1u)->data.find("power")->AsI64() == 90);
+    CHECK(pipe.Find("spell", "spell/flare")->data.find("tags")->AsArray()->size() == 2u);
+    CHECK(pipe.Find("spell", "spell/missing") == nullptr);
 }

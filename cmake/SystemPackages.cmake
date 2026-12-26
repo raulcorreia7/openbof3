@@ -35,7 +35,6 @@ endmacro()
 require_system_module(ENGINE_ZSTD libzstd)
 require_system_module(ENGINE_DAV1D dav1d)
 require_system_module(ENGINE_OPUS opus)
-require_system_module(ENGINE_LZ4 liblz4)
 require_system_module(SIMDJSON simdjson)
 
 if(OPENBOF_BUILD_CLIENT)

@@ -31,7 +31,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       libfreetype-dev \
       libglm-dev \
       libharfbuzz-dev \
-      liblz4-dev \
       libopus-dev \
       libopusfile-dev \
       libsimdjson-dev \

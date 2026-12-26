@@ -18,7 +18,7 @@ REPLAY_TOOLS = Path(__file__).resolve().parents[2] / "games/bof3/tools"
 if str(REPLAY_TOOLS) not in sys.path:
     sys.path.insert(0, str(REPLAY_TOOLS))
 import image_trace
-from parity.checks import compare_audio
+from parity.checks import compare_audio, compare_oracle_traces
 from parity.cli import main as parity_main
 from parity.png import encode_png_rgba
 from parity.route import Route, expand_reference_route
@@ -690,6 +690,39 @@ class ParityTest(unittest.TestCase):
         pixels[4] = 1  # Outside the reduced 320x240 comparison grid.
         encode_png_rgba(right, 640, 480, pixels)
         self.assertEqual(parity_main(args), 1)
+
+    def test_compare_oracle_traces_exact_and_float_tolerance(self):
+        ref = [
+            {"rng": 11, "area": "area024", "party_hp": [40], "x": 10.0, "z": 20.0},
+            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.5, "z": 20.0},
+        ]
+        # Exact match and small float drift within epsilon both pass.
+        close = [
+            ref[0],
+            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.505, "z": 19.995},
+        ]
+        self.assertTrue(compare_oracle_traces(ref, ref)["ok"])
+        self.assertTrue(compare_oracle_traces(ref, close, pos_eps=0.01)["ok"])
+
+        # Float drift above epsilon fails at the divergent tick.
+        drift = [
+            ref[0],
+            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.6, "z": 20.0},
+        ]
+        diff = compare_oracle_traces(ref, drift, pos_eps=0.01)
+        self.assertFalse(diff["ok"])
+        self.assertEqual(diff["first_divergent_tick"], 1)
+        self.assertEqual(diff["mismatches"][0]["field"], "x")
+
+        # Exact-key divergence fails immediately at tick 0.
+        bad_rng = [
+            {"rng": 99, "area": "area024", "party_hp": [40], "x": 10.0, "z": 20.0},
+            ref[1],
+        ]
+        diff2 = compare_oracle_traces(ref, bad_rng)
+        self.assertFalse(diff2["ok"])
+        self.assertEqual(diff2["first_divergent_tick"], 0)
+        self.assertEqual(diff2["mismatches"][0]["field"], "rng")
 
 
 if __name__ == "__main__":
