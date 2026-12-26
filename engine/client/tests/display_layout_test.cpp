@@ -281,6 +281,15 @@ static_assert(CheckAspectClassQueries(AspectClass::MobileWide, false, true, fals
 static_assert(CheckAspectClassQueries(AspectClass::Ultrawide21x9, false, true, true, false));
 static_assert(CheckAspectClassQueries(AspectClass::SuperUltrawide32x9, false, true, true, true));
 
+static_assert(CanUseWideDisplay(DisplayConfig{.aspect_mode = DisplayAspectMode::Auto}, PresentTargetKind::Gameplay3D));
+static_assert(!CanUseWideDisplay(DisplayConfig{.aspect_mode = DisplayAspectMode::Auto},
+                                 PresentTargetKind::FullscreenMovie));
+static_assert(!CanUseWideDisplay(DisplayConfig{.aspect_mode = DisplayAspectMode::Auto},
+                                 PresentTargetKind::Classic2DMenu));
+static_assert(!CanUseWideDisplay(DisplayConfig{.aspect_mode = DisplayAspectMode::Auto}, PresentTargetKind::Credits));
+static_assert(!CanUseWideDisplay(DisplayConfig{.aspect_mode = DisplayAspectMode::Classic4x3},
+                                 PresentTargetKind::Gameplay3D));
+
 TEST_CASE("display_layout: viewport plan resolves aspect, internal res, and scaling orthogonally") {
     auto make_display = [](i32 w, i32 h) noexcept {
         DisplayInput in{};

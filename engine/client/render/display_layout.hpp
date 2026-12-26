@@ -121,8 +121,28 @@ struct ViewportPlan {
     bool uses_offscreen_target = false;
 };
 
+enum class PresentTargetKind : u8 {
+    Gameplay3D = 0,
+    FullscreenMovie,
+    Classic2DMenu,
+    Credits,
+};
+
+[[nodiscard]] constexpr bool CanUseWideDisplay(const DisplayConfig& config, PresentTargetKind target,
+                                               bool camera_allow_widescreen = true) noexcept {
+    if (config.aspect_mode == DisplayAspectMode::Classic4x3) return false;
+    if (!camera_allow_widescreen) return false;
+    return target == PresentTargetKind::Gameplay3D;
+}
+
 [[nodiscard]] ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
                                                bool camera_allow_widescreen = true) noexcept;
+
+[[nodiscard]] inline ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
+                                                      PresentTargetKind target,
+                                                      bool camera_allow_widescreen = true) noexcept {
+    return ResolveViewportPlan(display, config, CanUseWideDisplay(config, target, camera_allow_widescreen));
+}
 
 // Caches the last ResolveViewportPlan result and recomputes only when an input changes.
 struct ViewportPlanCache {

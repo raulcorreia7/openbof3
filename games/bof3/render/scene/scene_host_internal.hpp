@@ -5,6 +5,7 @@
 
 #include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
+#include <bof3/render/scene/scene_phase.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/title_overlay.hpp>
@@ -497,6 +498,8 @@ public:
     [[nodiscard]] const char* ActiveModeName() const noexcept;
     [[nodiscard]] SceneVariant& ActiveScene() noexcept { return m_scene; }
     [[nodiscard]] const SceneVariant& ActiveScene() const noexcept { return m_scene; }
+    [[nodiscard]] ScenePhase CurrentScenePhase() const noexcept;
+    [[nodiscard]] OverlayFramePlan BuildCurrentOverlayPlan(bool dev_overlay_enabled = false) const noexcept;
 
     [[nodiscard]] sim::EntityStore& Registry() noexcept { return m_world.Registry(); }
     [[nodiscard]] const sim::EntityStore& Registry() const noexcept { return m_world.Registry(); }

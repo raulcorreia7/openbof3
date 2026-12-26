@@ -319,7 +319,7 @@ bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
     if (!m_impl->playlist.OpenConfiguredMovie(adapter, movie_path, m_movie, *m_audio, m_opening_skip_mask))
         return false;
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
-    m_opening = PlayingMovie();
+    m_movie_state = PlayingMovie() ? MoviePlaybackState::Opening : MoviePlaybackState::Idle;
     if (!mute_audio && !m_audio->OpenSdlStream()) {
         std::cerr << "Warning: audio output unavailable on this host; continuing in silent mode.\n";
     }
@@ -345,7 +345,7 @@ bool Media::ShouldSkip(const sim::InputSnapshot& input) const {
 }
 
 void Media::SkipMovie() {
-    m_opening = false;
+    m_movie_state = MoviePlaybackState::Stopping;
     m_opening_skip_mask = 0;
     if (m_impl->playlist.video) {
         // Only the main thread uses images. Release them now even if a muted device
@@ -357,6 +357,7 @@ void Media::SkipMovie() {
         m_movie->decoder.reset();
         (void)m_impl->playlist.Attach(*m_audio);
     }
+    m_movie_state = MoviePlaybackState::Idle;
 }
 
 namespace {
@@ -406,7 +407,12 @@ void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playba
 }
 
 bool Media::PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
-    return m_opening && PresentVideo(frame, dt, width, height);
+    if (m_movie_state != MoviePlaybackState::Opening) return false;
+    if (PresentVideo(frame, dt, width, height)) return true;
+    // Clean transition clear: prevent stale RGB24/RGBA frame flashes when switching to gameplay.
+    frame.images.clear();
+    frame.clear_color = core::Vec4{0.0f, 0.0f, 0.0f, 1.0f};
+    return false;
 }
 
 bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
@@ -415,21 +421,27 @@ bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 h
         const bool active = m_movie->Step(elapsed);
         m_movie_frames = m_movie->frames;
         if (active) {
+            if (m_movie_state == MoviePlaybackState::Idle) m_movie_state = MoviePlaybackState::InGameStream;
             Present(frame, m_movie->image, width, height);
             return true;
         }
         SkipMovie();
+        frame.images.clear();
+        frame.clear_color = core::Vec4{0.0f, 0.0f, 0.0f, 1.0f};
     }
     if (m_impl->playlist.video) {
         const auto& track = m_impl->playlist.preview.Current();
         const auto index = static_cast<usize>(m_impl->playlist.video_position);
         m_impl->playlist.video_position += elapsed * track.fps;
         if (index < track.images.size()) {
+            if (m_movie_state == MoviePlaybackState::Idle) m_movie_state = MoviePlaybackState::InGameStream;
             m_movie_frames = index + 1;
             Present(frame, track.images[index], width, height);
             return true;
         }
         SkipMovie();
+        frame.images.clear();
+        frame.clear_color = core::Vec4{0.0f, 0.0f, 0.0f, 1.0f};
     }
     return false;
 }

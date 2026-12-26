@@ -83,6 +83,7 @@ TEST_CASE("hosts/client Media::Update drains audio_triggers once per frame witho
     media.Update(frame, 1.0 / 60.0);
     CHECK(frame.audio_triggers.empty());
     CHECK(media.LastTriggerCount() == 0u);
+    CHECK(media.MovieState() == client::MoviePlaybackState::Idle);
 
     // Repeated single-trigger frames keep trigger queue drained to zero and count at 1.
     for (core::u64 i = 0u; i < 50u; ++i) {

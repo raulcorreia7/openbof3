@@ -1085,8 +1085,31 @@ void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
+ScenePhase ShellHost::CurrentScenePhase() const noexcept {
+    if (m_ending_credits_active) return ScenePhase::Credits;
+    if (std::holds_alternative<TitleScene>(m_scene)) return ScenePhase::BootOrFrontend;
+    if (std::holds_alternative<CampSceneState>(m_scene) || std::holds_alternative<MenuScene>(m_scene) ||
+        std::holds_alternative<InnScene>(m_scene) || std::holds_alternative<ShopScene>(m_scene)) {
+        return ScenePhase::InGameMenu;
+    }
+    return ScenePhase::Gameplay;
+}
+
+OverlayFramePlan ShellHost::BuildCurrentOverlayPlan(bool dev_overlay_enabled) const noexcept {
+    HudVisibilityContext ctx{};
+    ctx.phase = CurrentScenePhase();
+    ctx.movie_playing = (m_video_stream != 0u);
+    ctx.battle_active = std::holds_alternative<BattleScene>(m_scene);
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        ctx.dialogue_open = field->dialogue_box.Active();
+    }
+    ctx.dev_overlay_enabled = dev_overlay_enabled;
+    return BuildOverlayFramePlan(ctx);
+}
+
 void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
     if (!sdk::SupportsFrameHUD(services)) return;
+    const OverlayFramePlan overlay_plan = BuildCurrentOverlayPlan(false);
     u32 title_state = 0u;
     i32 yaw_int = kDefaultCameraYawDeg;
     Vec3 pos{0.0f};
@@ -1127,13 +1150,14 @@ void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
         {"reload_count", static_cast<usize>(m_reload_count)},
         {"loaded_areas", m_area_cache.LoadedCount()},
     };
+    const char* banner = overlay_plan.allow_gameplay_notices ? m_status_banner.c_str() : "";
     const sdk::FrameHUD hud{
         m_render.tris.data(),
         m_render.tris.size(),
         m_render.labels.data(),
         m_render.labels.size(),
         ActiveModeName(),
-        m_status_banner.c_str(),
+        banner,
         location,
         pos.x,
         pos.y,

@@ -2128,4 +2128,48 @@ TEST_CASE("ShellHost 1:1 battle details: living target pool, submenu AP/qty labe
     CHECK_FALSE(second.item_stolen);
 }
 
+TEST_CASE("bof3_shell: ScenePhase and BuildOverlayFramePlan block gameplay HUD on frontend/movie/credits") {
+    for (const ScenePhase blocked :
+         {ScenePhase::BootOrFrontend, ScenePhase::AttractDemo, ScenePhase::Credits, ScenePhase::Loading}) {
+        const OverlayFramePlan plan = BuildOverlayFramePlan(HudVisibilityContext{
+            .phase = blocked,
+            .movie_playing = false,
+            .battle_active = false,
+            .dialogue_open = false,
+            .dev_overlay_enabled = true,
+        });
+        CHECK_FALSE(plan.allow_gameplay_hud);
+        CHECK_FALSE(plan.allow_dragon_tier_badge);
+        CHECK_FALSE(plan.allow_gameplay_notices);
+        CHECK_FALSE(plan.allow_script_hud);
+        CHECK(plan.allow_dev_overlay);
+    }
+
+    const OverlayFramePlan movie_plan = BuildOverlayFramePlan(HudVisibilityContext{
+        .phase = ScenePhase::Gameplay,
+        .movie_playing = true,
+        .dev_overlay_enabled = true,
+    });
+    CHECK_FALSE(movie_plan.allow_gameplay_hud);
+    CHECK_FALSE(movie_plan.allow_dragon_tier_badge);
+    CHECK_FALSE(movie_plan.allow_dev_overlay);
+
+    const OverlayFramePlan play_plan = BuildOverlayFramePlan(HudVisibilityContext{
+        .phase = ScenePhase::Gameplay,
+        .movie_playing = false,
+        .dialogue_open = false,
+    });
+    CHECK(play_plan.allow_gameplay_hud);
+    CHECK(play_plan.allow_dragon_tier_badge);
+    CHECK(play_plan.allow_gameplay_notices);
+    CHECK(play_plan.allow_script_hud);
+
+    ShellHost host{};
+    CHECK(host.CurrentScenePhase() == ScenePhase::BootOrFrontend);
+    CHECK_FALSE(host.BuildCurrentOverlayPlan().allow_gameplay_hud);
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{4.0f, 0.0f, 5.0f});
+    CHECK(host.CurrentScenePhase() == ScenePhase::Gameplay);
+    CHECK(host.BuildCurrentOverlayPlan().allow_gameplay_hud);
+}
+
 } // namespace

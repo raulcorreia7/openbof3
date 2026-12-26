@@ -21,6 +21,13 @@ using core::u32;
 using core::u64;
 using core::Vec3;
 
+enum class MoviePlaybackState : core::u8 {
+    Idle = 0,
+    Opening,
+    InGameStream,
+    Stopping,
+};
+
 class Media {
 public:
     Media();
@@ -50,6 +57,7 @@ public:
     [[nodiscard]] u32 RequestedScore() const noexcept;
     [[nodiscard]] u32 ActiveSelection() const;
     [[nodiscard]] bool PlayingMovie() const;
+    [[nodiscard]] MoviePlaybackState MovieState() const noexcept { return m_movie_state; }
     [[nodiscard]] bool ShouldSkip(const sim::InputSnapshot& input) const;
     void SkipMovie();
     void Shutdown() noexcept;
@@ -60,7 +68,7 @@ private:
     void ApplyVoiceParams(const sim::AudioCommand& cmd);
     void ApplyAudioCommand(const sim::AudioCommand& cmd, sim::RenderFrameOutput& frame);
     bool PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
-    bool m_opening = false;
+    MoviePlaybackState m_movie_state = MoviePlaybackState::Idle;
     struct Playlist;
     struct Movie;
     struct VideoStreams;

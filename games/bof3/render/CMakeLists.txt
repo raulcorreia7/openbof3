@@ -48,6 +48,7 @@ target_sources(bof3_render PUBLIC
 		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp
+		scene/scene_phase.hpp
 		scene/session.hpp
 		scene/world_map_render.hpp
 )
