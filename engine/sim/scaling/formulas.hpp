@@ -111,6 +111,7 @@ ComputeEncounterSpawnChances(int scaling_mode, int level_offset, int level_targe
 [[nodiscard]] int ComputeScalingScoutnforcementCount(int scaling_mode, int level_offset, int level_target,
                                                      int party_avg_level, int world_tier = kWorldTierNeutral,
                                                      int enemy_pack_scaling = kEnemyPackOff) noexcept;
+[[nodiscard]] int RollDynamicReinforcementCount(int world_tier, int enemy_pack_scaling, core::u64 battle_seed) noexcept;
 [[nodiscard]] int FieldRegenPresetPercent(int mode, bool& matched) noexcept;
 
 [[nodiscard]] constexpr int FieldRegenModeForPercent(int percent) noexcept {

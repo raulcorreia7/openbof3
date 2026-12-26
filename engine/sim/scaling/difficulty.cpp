@@ -225,8 +225,23 @@ std::array<core::u8, kEncounterSlotCount> ComputeEncounterSpawnChances(int /*sca
     if (pack == kEnemyPackOff) {
         return kClassicEncounterSpawnChances;
     }
-    const int delta = (pack == kEnemyPackAdaptive) ? std::clamp(world_tier, kWorldTierMin, kWorldTierMax) : pack;
-    return delta == 0 ? kClassicEncounterSpawnChances : ApplySpawnChanceDelta(delta);
+    if (pack == kEnemyPackAdaptive) {
+        const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+        if (wt == 0) return kClassicEncounterSpawnChances;
+        constexpr core::usize kTaperSlotStart = 3u;
+        constexpr std::array<int, 5u> kAdaptiveSlotCeilings{14, 13, 11, 9, 7};
+        std::array<core::u8, kEncounterSlotCount> chances = kClassicEncounterSpawnChances;
+        chances[0] = 0x10u;
+        const double frac = static_cast<double>(wt) / static_cast<double>(kWorldTierMax);
+        for (core::usize i = kTaperSlotStart; i < chances.size(); ++i) {
+            const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
+            const int ceil_v = kAdaptiveSlotCeilings[i - kTaperSlotStart];
+            const int tapered = base + static_cast<int>(std::llround(static_cast<double>(ceil_v - base) * frac));
+            chances[i] = static_cast<core::u8>(std::clamp(tapered, base, ceil_v));
+        }
+        return chances;
+    }
+    return pack == 0 ? kClassicEncounterSpawnChances : ApplySpawnChanceDelta(pack);
 }
 
 int ComputeScalingScoutnforcementCount(int /*scaling_mode*/, int /*level_offset*/, int /*level_target*/,
@@ -241,6 +256,35 @@ int ComputeScalingScoutnforcementCount(int /*scaling_mode*/, int /*level_offset*
         return wt > 0 ? std::min(kEnemyPackSwarm, wt / kWorldTierPosPackDivisor) : 0;
     }
     return std::min(pack, kMaxScoutnforcementCount);
+}
+
+int RollDynamicReinforcementCount(int world_tier, int enemy_pack_scaling, core::u64 battle_seed) noexcept {
+    constexpr int kMaxFixedReinforcements = 7;
+    constexpr core::u64 kSplitMixGamma = 0x9E3779B97F4A7C15ULL;
+    constexpr core::u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
+    constexpr core::u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
+    const int pack = std::clamp(enemy_pack_scaling, kEnemyPackOff, kMaxEnemyPackScaling);
+    if (pack == kEnemyPackOff) return 0;
+    if (pack != kEnemyPackAdaptive) return std::min(pack, kMaxFixedReinforcements);
+
+    const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
+    if (wt <= 0) return 0;
+
+    core::u64 z = (battle_seed ^ (static_cast<core::u64>(wt) * kSplitMixGamma)) + kSplitMixGamma;
+    z = (z ^ (z >> 30u)) * kSplitMixMul1;
+    z = (z ^ (z >> 27u)) * kSplitMixMul2;
+    const core::u64 roll = (z ^ (z >> 31u)) % 100u;
+
+    if (wt <= 4) {
+        return roll < 55u ? 0 : (roll < 90u ? 1 : 2);
+    }
+    if (wt <= 9) {
+        return roll < 30u ? 0 : (roll < 75u ? 1 : (roll < 95u ? 2 : 3));
+    }
+    if (wt <= 14) {
+        return roll < 20u ? 0 : (roll < 55u ? 1 : (roll < 85u ? 2 : 3));
+    }
+    return roll < 15u ? 0 : (roll < 40u ? 1 : (roll < 75u ? 2 : 3));
 }
 
 int FieldRegenPresetPercent(int mode, bool& matched) noexcept {

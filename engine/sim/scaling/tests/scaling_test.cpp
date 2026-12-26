@@ -114,4 +114,58 @@ TEST_CASE("sim::scaling: Physical stays above Magic and INT spell crit catches u
     }
 }
 
+TEST_CASE(
+    "sim::scaling: Adaptive pack spawn chances taper smoothly and RollDynamicReinforcementCount is deterministic") {
+    const ScalingConfig cfg = DefaultScalingConfig();
+    CHECK(cfg.dragon_tier.enemy_crit_cap == 10);
+    CHECK(cfg.Curve(ScaleCurve::Balanced).skill_cap_pct == doctest::Approx(36.0));
+    CHECK(cfg.Curve(ScaleCurve::Balanced).magic_cap_pct == doctest::Approx(23.0));
+    CHECK(cfg.Curve(ScaleCurve::Dynamic).skill_cap_pct == doctest::Approx(48.0));
+    CHECK(cfg.Curve(ScaleCurve::Dynamic).magic_cap_pct == doctest::Approx(30.0));
+    CHECK(cfg.Curve(ScaleCurve::Challenge).skill_cap_pct == doctest::Approx(52.0));
+    CHECK(cfg.Curve(ScaleCurve::Challenge).magic_cap_pct == doctest::Approx(32.0));
+    CHECK(cfg.Curve(ScaleCurve::Overdrive).skill_cap_pct == doctest::Approx(78.0));
+    CHECK(cfg.Curve(ScaleCurve::Overdrive).magic_cap_pct == doctest::Approx(50.0));
+    CHECK(cfg.Curve(ScaleCurve::Balanced).spell_crit_dmg_pct == 145);
+    CHECK(cfg.Curve(ScaleCurve::Overdrive).spell_crit_dmg_pct == 165);
+
+    const auto dt0 = ComputeEncounterSpawnChances(0, 0, 0, 10, 0, kEnemyPackAdaptive);
+    CHECK(dt0 == kClassicEncounterSpawnChances);
+
+    const auto dt7 = ComputeEncounterSpawnChances(0, 0, 0, 10, 7, kEnemyPackAdaptive);
+    CHECK(dt7[7] < 16u);
+    CHECK(dt7[3] <= 14u);
+
+    const auto dt20 = ComputeEncounterSpawnChances(0, 0, 0, 10, 20, kEnemyPackAdaptive);
+    CHECK(dt20[3] == 14u);
+    CHECK(dt20[4] == 13u);
+    CHECK(dt20[5] == 11u);
+    CHECK(dt20[6] == 9u);
+    CHECK(dt20[7] == 7u);
+
+    // Determinism & bracket constraints.
+    CHECK(RollDynamicReinforcementCount(0, kEnemyPackAdaptive, 42u) == 0);
+    CHECK(RollDynamicReinforcementCount(10, kEnemyPackOff, 42u) == 0);
+    const int r1 = RollDynamicReinforcementCount(12, kEnemyPackAdaptive, 0x12345678ULL);
+    const int r2 = RollDynamicReinforcementCount(12, kEnemyPackAdaptive, 0x12345678ULL);
+    CHECK(r1 == r2);
+
+    int max_dt1_4 = 0;
+    int sum_dt1_4 = 0;
+    int sum_dt15_20 = 0;
+    for (core::u64 seed = 1u; seed <= 1000u; ++seed) {
+        const int c_low = RollDynamicReinforcementCount(2, kEnemyPackAdaptive, seed);
+        const int c_high = RollDynamicReinforcementCount(18, kEnemyPackAdaptive, seed);
+        CHECK(c_low >= 0);
+        CHECK(c_low <= 2);
+        CHECK(c_high >= 0);
+        CHECK(c_high <= 3);
+        max_dt1_4 = std::max(max_dt1_4, c_low);
+        sum_dt1_4 += c_low;
+        sum_dt15_20 += c_high;
+    }
+    CHECK(max_dt1_4 == 2);
+    CHECK(sum_dt15_20 > sum_dt1_4);
+}
+
 } // namespace
