@@ -3,8 +3,10 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/client/renderer.hpp>
+#include <engine/client/ui/rml_backend.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/rewind.hpp>
 
 #include "../media.hpp"
 #include "client_services.hpp"
@@ -33,12 +35,14 @@ public:
 private:
     void ConfigureBridgeAndPerf();
     void OpenRuntimeModule();
+    void OpenRmlOverlay();
     void OpenStreamAndMedia();
     void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
     [[nodiscard]] bool IsPcmCaptureOpen() const noexcept;
     void WritePcmCapture(core::Span<const core::i16> samples);
     void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
+    void RenderRmlOverlay();
     void PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, core::cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
     void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
@@ -65,16 +69,22 @@ private:
         sim::HostBridge& bridge;
         sim::GameHost host;
         LateLatchInput late_input{};
+        sim::RewindBuffer rewind;
+        core::u64 rewind_tick = 0u;
 
         SimulationState(const Options& opts, CoreServices& core)
             : options(opts), bridge(world.Registry().ctx().emplace<sim::HostBridge>()),
-              host(world, &core.jobs, &core.assets, nullptr, &core.rng) {}
+              host(world, &core.jobs, &core.assets, nullptr, &core.rng),
+              rewind(sim::RewindConfig{.capacity = opts.rewind_frames}) {}
     };
 
     struct PresentationState {
         Media media{};
         SDLWindowPlatform window{};
         Renderer renderer{};
+        RmlUiHost rml_ui{};
+        RmlFrameOutput rml_frame{};
+        core::UVec2 rml_viewport{0u, 0u};
     };
 
     struct PcmCapture;

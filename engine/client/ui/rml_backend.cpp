@@ -1,6 +1,7 @@
 #include <engine/client/ui/rml_backend.hpp>
 #include <engine/client/ui/ui.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -408,5 +409,46 @@ void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
 }
 
 #endif
+
+void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width, core::i32 viewport_height,
+                       core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    if (viewport_width <= 0 || viewport_height <= 0) return;
+    const core::f32 inv_w = 1.0f / static_cast<core::f32>(viewport_width);
+    const core::f32 inv_h = 1.0f / static_cast<core::f32>(viewport_height);
+    constexpr core::f32 kInvByte = 1.0f / 255.0f;
+
+    const auto to_vec4 = [](const RmlVertex& v) noexcept {
+        return core::Vec4{static_cast<core::f32>(v.r) * kInvByte, static_cast<core::f32>(v.g) * kInvByte,
+                          static_cast<core::f32>(v.b) * kInvByte, static_cast<core::f32>(v.a) * kInvByte};
+    };
+
+    for (const RmlDrawCommand& cmd : rml_frame.commands) {
+        if (cmd.index_count < 3u || cmd.vertex_count == 0u) continue;
+        if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) continue;
+        if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) continue;
+
+        for (core::usize i = 0u; i + 2u < cmd.index_count; i += 3u) {
+            const core::u32 ia = rml_frame.indices[cmd.index_offset + i];
+            const core::u32 ib = rml_frame.indices[cmd.index_offset + i + 1u];
+            const core::u32 ic = rml_frame.indices[cmd.index_offset + i + 2u];
+            if (ia >= cmd.vertex_count || ib >= cmd.vertex_count || ic >= cmd.vertex_count) continue;
+
+            const RmlVertex& va = rml_frame.vertices[cmd.vertex_offset + ia];
+            const RmlVertex& vb = rml_frame.vertices[cmd.vertex_offset + ib];
+            const RmlVertex& vc = rml_frame.vertices[cmd.vertex_offset + ic];
+
+            sim::RenderTriangle tri{};
+            tri.a = core::Vec2{(va.x + cmd.translate_x) * inv_w, (va.y + cmd.translate_y) * inv_h};
+            tri.b = core::Vec2{(vb.x + cmd.translate_x) * inv_w, (vb.y + cmd.translate_y) * inv_h};
+            tri.c = core::Vec2{(vc.x + cmd.translate_x) * inv_w, (vc.y + cmd.translate_y) * inv_h};
+            tri.rgba = to_vec4(va);
+            tri.rgba_b = to_vec4(vb);
+            tri.rgba_c = to_vec4(vc);
+            tri.has_vertex_colors = true;
+            tri.layer = layer;
+            out_frame.triangles.push_back(tri);
+        }
+    }
+}
 
 } // namespace client

@@ -316,7 +316,30 @@ void Client::Open() {
                                                     ? Hd2dPresetId::HandheldLowPower
                                                     : Hd2dPresetId::Hd2dBalanced);
     m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), gpu_caps);
+    OpenRmlOverlay();
     OpenStreamAndMedia();
+}
+
+void Client::OpenRmlOverlay() {
+    const auto& options = m_sim.options;
+    if ((options.ui_backend != "rml" && options.ui_rml.empty()) || !RmlUiHost::IsAvailable()) return;
+    if (!m_present.rml_ui.Initialize(static_cast<i32>(m_session.window_size.x),
+                                     static_cast<i32>(m_session.window_size.y), "client_hud")) {
+        return;
+    }
+    m_present.rml_viewport = m_session.window_size;
+    if (options.ui_rml.empty()) return;
+
+    Str markup;
+    std::ifstream rml_file(PathFromUtf8(options.ui_rml), std::ios::binary);
+    if (rml_file.good()) {
+        markup.assign((std::istreambuf_iterator<char>(rml_file)), std::istreambuf_iterator<char>());
+    } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, usize{4u} << 20u)) {
+        markup = std::move(*vfs_text);
+    }
+    if (!markup.empty()) {
+        (void)m_present.rml_ui.LoadDocumentFromMemory(markup);
+    }
 }
 
 void Client::OpenGame() {
@@ -416,6 +439,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    m_present.rml_ui.Shutdown();
     m_present.media.Shutdown();
     m_sim.host.Unload();
 }

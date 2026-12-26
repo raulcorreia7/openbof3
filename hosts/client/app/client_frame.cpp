@@ -49,13 +49,30 @@ void Client::HandleHostCommands(Command& cmd) {
         Report("Player diagnostic");
         ++m_session.shares;
     }
+    if ((cmd.input.pressed_mask & InputKeyRewind) && m_sim.rewind.Capacity() > 0u && !m_sim.rewind.Empty()) {
+        (void)m_sim.rewind.StepBack(m_sim.world);
+    }
     if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
+}
+
+void Client::RenderRmlOverlay() {
+    if (!m_present.rml_ui.IsInitialized()) return;
+    if (m_present.rml_viewport != m_session.window_size) {
+        m_present.rml_ui.Resize(static_cast<i32>(m_session.window_size.x), static_cast<i32>(m_session.window_size.y));
+        m_present.rml_viewport = m_session.window_size;
+    }
+    m_present.rml_ui.AdvanceClock(m_session.tick_seconds);
+    m_present.rml_ui.UpdateAndRender(m_present.rml_frame);
+    constexpr u32 kRmlOverlayLayer = 900u;
+    EmitRmlFrameQuads(m_present.rml_frame, static_cast<i32>(m_session.window_size.x),
+                      static_cast<i32>(m_session.window_size.y), kRmlOverlayLayer, m_sim.bridge.frame);
 }
 
 void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
     SyncViewportForFrame();
     if (extract_game && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
+    RenderRmlOverlay();
     if (take_screenshot) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
@@ -65,6 +82,7 @@ void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_scree
 }
 
 void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Clock::time_point /*frame_start*/) {
+    RenderRmlOverlay();
     if (snapshot && last) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
@@ -88,6 +106,9 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     PrepareFrameInput(cmd, m_present.media);
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
         TickGame(cmd.input, m_session.tick_seconds, fast, extract);
+        if (m_sim.rewind.Capacity() > 0u) {
+            (void)m_sim.rewind.Push(++m_sim.rewind_tick, m_sim.world);
+        }
     }
     cmd.input.pressed_mask = 0;
     cmd.input.repeated_mask = 0;
@@ -108,7 +129,17 @@ void Client::RunCommandFrames(Command& cmd, bool fast, bool snapshot) {
 
 void Client::Step(Command cmd) {
     if (!cmd.dev_command.empty()) {
-        if (m_sim.options.dev_mode && cmd.dev_command.starts_with("game ")) {
+        if (cmd.dev_command == "rewind" || cmd.dev_command.starts_with("rewind ")) {
+            usize steps = 1u;
+            if (cmd.dev_command.size() > 7u) {
+                const long parsed = std::strtol(cmd.dev_command.c_str() + 7u, nullptr, 10);
+                if (parsed > 0) steps = static_cast<usize>(parsed);
+            }
+            steps = std::min(steps, m_sim.rewind.Size());
+            for (usize i = 0u; i < steps; ++i) {
+                if (!m_sim.rewind.StepBack(m_sim.world)) break;
+            }
+        } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with("game ")) {
             Str reply;
             if (m_sim.host.ExecDevCommand(StrView{cmd.dev_command}.substr(5u), reply) && !reply.empty()) {
                 std::cerr << "DEV " << reply << '\n';

@@ -26,6 +26,7 @@ add_library(bof3_systems STATIC
 	battle/combat_actions.cpp
 	battle/combat_resolver.cpp
 	battle/command_ring.cpp
+	battle/scaling_runtime.cpp
 	battle/turn_scheduler.cpp
 	field/camp_menu.cpp
 	field/camp_scene.cpp
@@ -77,6 +78,7 @@ target_sources(bof3_systems PUBLIC
 		script/setup_stream_vm.hpp
 		battle/combat_resolver.hpp
 		battle/command_ring.hpp
+		battle/scaling_runtime.hpp
 		battle/turn_scheduler.hpp
 		field/camp_menu.hpp
 		field/camp_scene.hpp
@@ -97,7 +99,9 @@ target_link_libraries(bof3_systems
 		bof3::gameplay
 		sdk::api
 		engine::core
+		engine::scaling
 	PRIVATE
+		engine::scaling_toml
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -112,6 +116,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/dialogue_box_test.cpp
 		tests/menu_domain_test.cpp
 		tests/minigames_test.cpp
+		tests/scaling_integration_test.cpp
 		tests/script_vm_test.cpp
 		tests/save_test.cpp
 	)

@@ -24,6 +24,7 @@
 #include <bof3/story/prologue/boss001.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
 #include <bof3/systems/core/area_cache.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
@@ -682,6 +683,7 @@ private:
     story::ScenarioHost m_scenario_host{};
     script::ActorScriptHost m_actor_script_host{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
+    battle::ScalingRuntimeState m_scaling_state{};
 
     const sdk::HostServiceTable* m_services = nullptr;
     const GameContent* m_content = nullptr;

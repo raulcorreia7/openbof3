@@ -9,6 +9,10 @@
 #include <memory>
 #include <vector>
 
+namespace sim {
+struct RenderFrameOutput;
+} // namespace sim
+
 namespace client {
 
 struct RmlVertex {
@@ -86,5 +90,9 @@ private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };
+
+// Converts RmlFrameOutput indexed triangles into normalized [0, 1] sim::RenderTriangle entries.
+void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width, core::i32 viewport_height,
+                       core::u32 layer, sim::RenderFrameOutput& out_frame);
 
 } // namespace client

@@ -142,6 +142,19 @@ u32 ParsePresentHz(const char* value, bool& fluid) {
     return static_cast<u32>(hz);
 }
 
+u32 ParseRewindFrames(const char* value) {
+    constexpr long kMaxRewindFrames = 3600;
+    if (value == nullptr || *value == '\0') {
+        throw std::invalid_argument("expected --rewind-frames in [0, 3600]");
+    }
+    char* end = nullptr;
+    const long frames = std::strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0') || frames < 0 || frames > kMaxRewindFrames) {
+        throw std::invalid_argument("expected --rewind-frames in [0, 3600]");
+    }
+    return static_cast<u32>(frames);
+}
+
 Str ValidateLogLevel(StrView lvl) {
     if (!core::ParseLogLevel(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
         throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
@@ -203,6 +216,8 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
         opts.fast_forward = ParseFastForward(value);
     } else if (arg == "--present-hz") {
         opts.present_hz = ParsePresentHz(value, opts.fluid);
+    } else if (arg == "--rewind-frames") {
+        opts.rewind_frames = ParseRewindFrames(value);
     } else if (arg == "--size") {
         opts.size = ParseSize(value);
     } else if (arg == "--log-level") {
@@ -262,6 +277,8 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
         opts.movie = value;
     } else if (arg == "--font") {
         opts.font = value;
+    } else if (arg == "--ui-rml") {
+        opts.ui_rml = RequireNonEmpty(value, arg);
     } else {
         return false;
     }

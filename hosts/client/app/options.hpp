@@ -26,7 +26,7 @@ struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, shader_dir, cook_pack,
-                                                  compare_golden, ui_backend = "overlay", precision = "retail";
+                                                  compare_golden, ui_backend = "overlay", ui_rml, precision = "retail";
     std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> providers;
@@ -48,6 +48,7 @@ struct Options {
     bool adapter_explicit = false;
     u32 present_hz = 60u;
     u32 fast_forward = 3u;
+    u32 rewind_frames = 0u;
     bool help = false;
     bool help_all = false;
     bool version = false;

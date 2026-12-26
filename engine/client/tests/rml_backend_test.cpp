@@ -1,4 +1,5 @@
 #include <engine/client/ui/rml_backend.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <doctest/doctest.h>
 
@@ -57,6 +58,18 @@ TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geome
     CHECK(!frame.vertices.empty());
     CHECK(!frame.indices.empty());
     CHECK(frame.compiled_geometry_count > 0u);
+
+    sim::RenderFrameOutput render_out{};
+    client::EmitRmlFrameQuads(frame, 1280, 720, 900u, render_out);
+    REQUIRE(!render_out.triangles.empty());
+    CHECK(render_out.triangles.front().layer == 900u);
+    CHECK(render_out.triangles.front().has_vertex_colors);
+    for (const sim::RenderTriangle& tri : render_out.triangles) {
+        CHECK(tri.a.x >= -0.01f);
+        CHECK(tri.a.x <= 1.01f);
+        CHECK(tri.a.y >= -0.01f);
+        CHECK(tri.a.y <= 1.01f);
+    }
 
     host.Resize(1920, 1080);
     host.AdvanceClock(1.0 / 60.0);

@@ -1,7 +1,9 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <engine/sim/rewind.hpp>
 
+#include "../app/options.hpp"
 #include "../media.hpp"
 
 #include <doctest/doctest.h>
@@ -91,4 +93,32 @@ TEST_CASE("hosts/client Media::Update drains audio_triggers once per frame witho
         CHECK(media.LastTriggerCount() == 1u);
     }
     media.Shutdown();
+}
+
+TEST_CASE("hosts/client Options parses --rewind-frames and --ui-rml and RewindBuffer steps back world state") {
+    char arg0[] = "host_desktop";
+    char arg1[] = "--standalone";
+    char arg2[] = "--game";
+    char arg3[] = "dummy.so";
+    char arg4[] = "--rewind-frames";
+    char arg5[] = "60";
+    char arg6[] = "--ui-rml";
+    char arg7[] = "hud.rml";
+    char* argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7};
+    const client::Options opts = client::ParseOptions(8, argv);
+    CHECK(opts.rewind_frames == 60u);
+    CHECK(opts.ui_rml == "hud.rml");
+
+    sim::SimWorld world;
+    sim::RewindBuffer rewind{sim::RewindConfig{.capacity = opts.rewind_frames}};
+    const sim::Entity e = world.Registry().create();
+    world.Registry().emplace<sim::Transform>(e, sim::Transform{.position = core::Vec3{1.0f, 2.0f, 3.0f}});
+    REQUIRE(rewind.Push(1u, world));
+
+    world.Registry().get<sim::Transform>(e).position = core::Vec3{9.0f, 8.0f, 7.0f};
+    REQUIRE(rewind.Push(2u, world));
+    REQUIRE(rewind.Size() == 2u);
+
+    REQUIRE(rewind.StepBack(world));
+    CHECK(rewind.Size() == 1u);
 }

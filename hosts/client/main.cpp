@@ -87,6 +87,8 @@ int main(int argc, char** argv) try {
                 << "  --editor              Start with 4-dock in-engine Editor Workspace (F12, implies --dev-mode)\n"
                 << "  --shader-dir DIR      Load and watch GLSL shader overrides from DIR\n"
                 << "  --asset-dir DIR       Watch asset directory DIR and invalidate resident assets (repeatable)\n"
+                << "  --ui-rml PATH         Load an RML HUD document via RmlUi (implies RmlUi overlay)\n"
+                << "  --rewind-frames N     Keep up to N zstd-compressed world snapshots for rewind (0..3600)\n"
                 << "\nDiagnostics and replay\n"
                 << "  -v, --verbose         Enable verbose logging\n"
                 << "  -q, --quiet           Suppress non-error log output\n"
