@@ -8,9 +8,11 @@ engine_library(engine_modding
 	ALIAS engine::modding
 	HEADER_BASE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 	SOURCES
+		data_loader.cpp
 		pack_planner.cpp
 		provider_mount.cpp
 	HEADERS
+		data_loader.hpp
 		modding.hpp
 		pack_planner.hpp
 		provider_mount.hpp

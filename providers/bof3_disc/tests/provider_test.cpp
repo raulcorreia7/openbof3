@@ -47,4 +47,28 @@ TEST_CASE("bof3_disc_provider: disc-free total conversion mounts cleanly without
     CHECK(st->size == 7u);
 }
 
+TEST_CASE("bof3_disc_provider: VFS mount priority orders provider < base pack < mod") {
+    core::JobSystem jobs{1};
+    io::AsyncVFS vfs{jobs};
+    const auto make_bytes = [](std::string_view text) {
+        std::vector<std::byte> out;
+        out.reserve(text.size());
+        for (char c : text) out.push_back(static_cast<std::byte>(c));
+        return out;
+    };
+    auto provider_mount = io::MakeMemoryMount({io::NamedBytes{"data/hero.json", make_bytes("provider")}});
+    auto pack_mount = io::MakeMemoryMount({io::NamedBytes{"data/hero.json", make_bytes("pack")}});
+    auto mod_mount = io::MakeMemoryMount({io::NamedBytes{"data/hero.json", make_bytes("mod")}});
+    REQUIRE(provider_mount.has_value());
+    REQUIRE(pack_mount.has_value());
+    REQUIRE(mod_mount.has_value());
+
+    vfs.AddMount(*provider_mount, 50, "provider:disc");
+    vfs.AddMount(*pack_mount, 100, "base_pack");
+    CHECK(vfs.ResolveProvenance("data/hero.json") == "base_pack");
+
+    vfs.AddMount(*mod_mount, 200, "override_mod");
+    CHECK(vfs.ResolveProvenance("data/hero.json") == "override_mod");
+}
+
 } // namespace

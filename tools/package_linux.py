@@ -73,6 +73,9 @@ def stage_files(build: Path, stage: Path, include_game: bool) -> None:
         return
     for target in ("bin/openbof", "lib/game.so", "lib/bof3_importer.so"):
         copy_file(build / target, stage / target)
+    provider_lib = build / "lib/bof3_disc_provider.so"
+    if provider_lib.is_file():
+        copy_file(provider_lib, stage / "lib/bof3_disc_provider.so")
     for library in sorted((build / "lib").glob("libengine*.so*")):
         destination = stage / "lib" / library.name
         if not destination.exists():

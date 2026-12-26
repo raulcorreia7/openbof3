@@ -247,6 +247,13 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
         opts.compare_golden = RequireNonEmpty(value, arg);
     } else if (arg == "--mod") {
         opts.mods.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--provider") {
+        const Str spec = RequireNonEmpty(value, arg);
+        const usize eq = spec.find('=');
+        if (eq == Str::npos || eq == 0u || eq + 1u >= spec.size()) {
+            throw std::invalid_argument("expected --provider LIB=SOURCE");
+        }
+        opts.providers.push_back(spec);
     } else if (arg == "--shader-dir") {
         opts.shader_dir = RequireNonEmpty(value, arg);
     } else if (arg == "--asset-dir") {

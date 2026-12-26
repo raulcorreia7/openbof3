@@ -278,6 +278,48 @@ export type UiApi = {
     return out.str();
 }
 
+Str LuauHost::EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title) {
+    std::ostringstream out;
+    out << "# " << module_title << " scripting reference\n\n";
+    out << "Generated from the live reflection catalog and sandbox API.\n\n";
+    out << "## Simulation phases\n\n";
+    out << "`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
+    out << "## Rule stages\n\n";
+    out << "`before`, `resolve`, `after`.\n\n";
+    out << "## Sandbox globals\n\n";
+    out << "| Global | Purpose |\n";
+    out << "| --- | --- |\n";
+    out << "| `ecs` | Entity lifecycle, transforms, reflected components, relations, and queries |\n";
+    out << "| `data` | Stage-1 prototype registration, patching, removal, and lookup |\n";
+    out << "| `script` | Lifecycle callbacks (`on_init`, `on_load`, `on_nth_tick`, `on_event`) |\n";
+    out << "| `remote` | Cross-mod remote interface registration and invocation |\n";
+    out << "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
+    out << "| `rules` | Ordered rule pipeline registration and execution |\n";
+    out << "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
+    out << "| `saves` | Per-mod isolated key-value persistence |\n";
+    out << "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
+    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`) |\n\n";
+    out << "## Reflected components\n\n";
+
+    auto schemas = world.Reflection().AllSchemas();
+    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
+    if (schemas.empty()) {
+        out << "_No reflected component schemas registered._\n";
+        return out.str();
+    }
+    for (const SchemaDesc* schema : schemas) {
+        if (schema == nullptr || schema->name.empty()) continue;
+        out << "### `" << schema->name << "`\n\n";
+        out << "| Field | Luau type |\n";
+        out << "| --- | --- |\n";
+        for (const FieldDesc& f : schema->fields) {
+            out << "| `" << f.name << "` | `" << LuauTypeForField(f.kind) << "` |\n";
+        }
+        out << '\n';
+    }
+    return out.str();
+}
+
 Expected<void, LuauError> LuauHost::ValidateLuauSyntax(StrView source) {
     Luau::Allocator allocator;
     Luau::AstNameTable names(allocator);

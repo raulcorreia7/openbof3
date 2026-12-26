@@ -4,6 +4,7 @@
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/modding/provider_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -59,6 +60,7 @@ constexpr u64 kDummyPipelineHash = 0x1234ULL;
 constexpr u32 kSmokeHeightfieldDim = 16;
 constexpr f32 kSmokeBodySpawnXZ = 4.0f;
 constexpr u32 kSmokeDrawVertexCount = 3;
+constexpr i32 kProviderMountPriority = 50;
 constexpr i32 kPackMountPriority = 100;
 constexpr int kExitFormatCheckFailed = 3;
 constexpr int kExitModLoadFailed = 4;
@@ -182,6 +184,18 @@ int RunHeadlessHost(const HostOptions& opts) {
 
     core::JobSystem jobs(2);
     io::AsyncVFS vfs(jobs);
+    for (usize i = 0u; i < opts.providers.size(); ++i) {
+        const StrView spec = opts.providers[i];
+        const usize eq = spec.find('=');
+        const StrView lib = spec.substr(0u, eq);
+        const StrView src = spec.substr(eq + 1u);
+        auto mounted = modding::LoadMountProvider(lib, src);
+        if (!mounted) {
+            std::cerr << "headless: failed to mount provider " << lib << ": " << mounted.error() << '\n';
+            return 2;
+        }
+        vfs.AddMount(*mounted, kProviderMountPriority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
+    }
     vfs.AddMount(packed->mount, kPackMountPriority, packed->pack_id);
 
     core::AssetSystem assets(vfs);

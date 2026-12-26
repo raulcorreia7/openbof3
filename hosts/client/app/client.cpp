@@ -9,6 +9,7 @@
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/zip_file_mount.hpp>
 #include <engine/modding/pack_planner.hpp>
+#include <engine/modding/provider_mount.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -127,6 +128,25 @@ void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority
     }
 }
 
+void MountProviders(io::AsyncVFS& vfs, Span<const Str> specs, i32 base_priority) {
+    for (usize i = 0u; i < specs.size(); ++i) {
+        const StrView spec = specs[i];
+        const usize eq = spec.find('=');
+        if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "ignoring malformed --provider spec: " + Str{spec});
+            continue;
+        }
+        const StrView lib = spec.substr(0u, eq);
+        const StrView src = spec.substr(eq + 1u);
+        auto mount = modding::LoadMountProvider(lib, src);
+        if (!mount) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "failed to mount provider " + Str{lib} + ": " + mount.error());
+            continue;
+        }
+        vfs.AddMount(*mount, base_priority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
+    }
+}
+
 } // namespace
 
 struct Client::PcmCapture {
@@ -178,9 +198,11 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) world.Registry().ctx().emplace<ModSources>(ModSources{options.mods});
+    constexpr i32 kProviderBasePriority = 50;
     constexpr i32 kPackBasePriority = 100;
     constexpr i32 kModBasePriority = 200;
     constexpr i32 kAssetDirBasePriority = 300;
+    MountProviders(m_core.vfs, options.providers, kProviderBasePriority);
     MountVfsEntries(m_core.vfs, options.packs, kPackBasePriority);
     MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
     MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);

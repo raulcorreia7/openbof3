@@ -79,6 +79,7 @@ int main(int argc, char** argv) try {
                 << "  --font FILE           Override shaping fallback font\n"
                 << "  --game FILE           Override game module shared library\n"
                 << "  --adapter FILE        Override content adapter shared library\n"
+                << "  --provider LIB=SRC    Mount an optional C11 mount provider shared library (repeatable)\n"
                 << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
                 << "  --present-hz N        Target presentation refresh rate in fluid mode (30..1000)\n"
                 << "  --vanilla             Force strict vanilla/deterministic mode (all fluidity toggles off)\n"

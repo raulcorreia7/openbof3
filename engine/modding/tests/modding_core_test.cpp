@@ -1,6 +1,7 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/modding/data_loader.hpp>
 
 #include <doctest/doctest.h>
 #include <memory>
@@ -126,6 +127,55 @@ dependencies = ["? core.dlc ~1.0.0"]
     REQUIRE(mounted->size() == 1u);
     CHECK(vfs.ResolveProvenance("assets/icon.bin") == "core.base");
     CHECK(PackPlanner::FindPackScript(*mount, "data").has_value());
+}
+
+TEST_CASE("DataLoader: VFS three-stage Register -> Patch -> FinalFixes -> Freeze pipeline") {
+    auto mount = MakeMount({
+        {"data/prototypes/items.json",
+         R"json({
+             "herb": { "power": 25, "tags": ["healing"] },
+             "tonic": { "power": 100, "tags": ["healing"] }
+         })json"},
+        {"data/patches/01_balance.json",
+         R"json([
+             { "category": "items", "id": "herb", "op": "replace", "path": "power", "value": 40 },
+             { "category": "items", "id": "herb", "op": "append", "path": "tags", "value": "starter" },
+             { "category": "items", "id": "tonic", "op": "replace", "path": "power", "value": 999, "when_mod_loaded": "missing.mod" }
+         ])json"},
+        {"data/final-fixes/99_cap.json",
+         R"json({ "category": "items", "id": "herb", "op": "add", "path": "rarity", "value": "common", "when_mod_loaded": "mod.addon" })json"},
+    });
+
+    io::Vfs vfs;
+    vfs.Add(mount, 100);
+    core::StringSet active_mods;
+    active_mods.emplace("mod.addon");
+
+    core::rules::DataPipeline pipeline;
+    const auto summary = LoadDataPipelineFromVfs(vfs, active_mods, pipeline);
+    REQUIRE(summary.has_value());
+    CHECK(pipeline.Stage() == core::rules::DataStage::Frozen);
+    CHECK(summary->prototype_files == 1u);
+    CHECK(summary->patch_files == 1u);
+    CHECK(summary->final_fix_files == 1u);
+    CHECK(summary->prototypes_registered == 2u);
+    CHECK(summary->patches_applied == 3u);
+    CHECK(summary->patches_skipped == 1u);
+
+    const auto* herb = pipeline.Find("items", "herb");
+    REQUIRE(herb != nullptr);
+    REQUIRE(herb->data.find("power") != nullptr);
+    CHECK(herb->data.find("power")->AsI64() == 40);
+    REQUIRE(herb->data.find("rarity") != nullptr);
+    CHECK(herb->data.find("rarity")->AsString() == "common");
+    REQUIRE(herb->data.find("tags") != nullptr);
+    REQUIRE(herb->data.find("tags")->AsArray() != nullptr);
+    CHECK(herb->data.find("tags")->AsArray()->size() == 2u);
+
+    const auto* tonic = pipeline.Find("items", "tonic");
+    REQUIRE(tonic != nullptr);
+    REQUIRE(tonic->data.find("power") != nullptr);
+    CHECK(tonic->data.find("power")->AsI64() == 100);
 }
 
 } // namespace

@@ -261,6 +261,9 @@ public:
     // Emits strict .d.luau definitions from ReflectionCatalog, RelationStore, and RulePipelineRegistry.
     [[nodiscard]] static Str EmitDts(const SimWorld& world, StrView module_title = "Engine SDK");
 
+    // Emits Markdown scripting documentation covering reflected schemas and sandbox APIs.
+    [[nodiscard]] static Str EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title = "Engine SDK");
+
     // Validates Luau source syntax using Luau's Ast parser.
     [[nodiscard]] static Expected<void, LuauError> ValidateLuauSyntax(StrView source);
 

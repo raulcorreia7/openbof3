@@ -29,6 +29,7 @@ struct Options {
                                                   compare_golden, ui_backend = "overlay", precision = "retail";
     std::vector<Str> packs;
     std::vector<Str> mods;
+    std::vector<Str> providers;
     std::vector<Str> asset_dirs;
     UVec2 size{1280, 720};
     bool fullscreen = false;

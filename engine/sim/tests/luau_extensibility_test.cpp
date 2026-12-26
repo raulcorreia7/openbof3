@@ -357,4 +357,20 @@ TEST_CASE("luau_extensibility: ecs has_component, remove_component, query, and R
     CHECK_FALSE(luau.EvalModChunk("after_rm", "chk", "return mathx.add_and_tag(1, 2)").has_value());
 }
 
+TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown renders reflected schemas and sandbox APIs") {
+    SimWorld world;
+    LuauHost luau{world};
+    REQUIRE(luau.EvalModChunk("doc_mod", "control.luau", R"luau(
+        assert(ecs.define_component("HeroStats", { hp = "i64", speed = "f32" }) == true)
+    )luau")
+                .has_value());
+
+    const Str md = LuauHost::EmitScriptDocsMarkdown(world, "Test SDK");
+    CHECK(md.find("# Test SDK scripting reference") != Str::npos);
+    CHECK(md.find("## Sandbox globals") != Str::npos);
+    CHECK(md.find("### `HeroStats`") != Str::npos);
+    CHECK(md.find("| `hp` | `number` |") != Str::npos);
+    CHECK(md.find("| `speed` | `number` |") != Str::npos);
+}
+
 } // namespace

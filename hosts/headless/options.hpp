@@ -6,6 +6,7 @@
 #include <engine/sim/luau_host.hpp>
 
 #include <memory>
+#include <vector>
 
 namespace headless {
 
@@ -23,6 +24,7 @@ struct HostOptions {
     Str disc_source;
     Str game_lib;
     Str precision = "retail";
+    std::vector<Str> providers;
     u32 ticks = kDefaultHeadlessTicks;
     bool verify_zero_alloc = false;
     bool verify_formats = false;

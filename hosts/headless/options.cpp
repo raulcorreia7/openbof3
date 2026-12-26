@@ -24,7 +24,8 @@ bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out
 
 void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
-              << " --pack <dir> [--disc|--source <path>] [--game <lib.so>] [--precision retail|modern] [--ticks N] "
+              << " --pack <dir> [--provider <lib=src>] [--disc|--source <path>] [--game <lib.so>] "
+                 "[--precision retail|modern] [--ticks N] "
                  "[--physics] [--verify-zero-alloc] [--verify-formats]\n";
 }
 
@@ -91,6 +92,16 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
     }
     if (MatchValueArg(argc, argv, index, "--game", value)) {
         opts.game_lib = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--provider", value)) {
+        const usize eq = value.find('=');
+        if (eq == StrView::npos || eq == 0u || eq + 1u >= value.size()) {
+            std::cerr << "headless: expected --provider LIB=SOURCE\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.providers.emplace_back(value);
         return true;
     }
     if (MatchValueArg(argc, argv, index, "--precision", value)) {
