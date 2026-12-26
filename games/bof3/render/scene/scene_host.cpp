@@ -14,16 +14,7 @@ namespace {
 constexpr u32 kOpeningDaunaScene = 5u;
 constexpr f64 kDefaultEngineDt = 1.0 / 60.0;
 constexpr f32 kAxisThreshold = 0.25f;
-constexpr f32 kMaxInteractDistSq = 4.0f;     // 2.0 tiles realistic retail interaction radius
-constexpr f32 kCloseInteractDistSq = 0.75f;  // Point-blank omnidirectional interaction
-constexpr f32 kInteractFacingDotMin = 0.15f; // Forward facing cone
-constexpr f32 kWarpTriggerDistSq = 0.64f;    // 0.8 tile portal overlap radius
-constexpr f32 kFadeRatePerSec = 3.0f;        // 20 frames @ 60 Hz fade half-cycle
-constexpr u32 kChestFlagBase = 512u;
-constexpr u32 kGeneFlagBase = 1024u;
-constexpr u32 kGeneSlotMask = 31u;
 constexpr u32 kByteMask = 0xFFu;
-constexpr u32 kMinInnCost = 10u;
 constexpr u8 kFacingLeftDirMin = 5u;
 constexpr f32 kPatrolArrivalEpsilon = 1e-4f;
 constexpr usize kInitialScenarioActions = 16u;
@@ -35,17 +26,6 @@ constexpr f32 kCameraShakeOffset = 0.25f;
 constexpr std::array<const char*, 10> kSceneKindNames{
     "Title", "Field", "Battle", "Camp", "Menu", "Inn", "Shop", "WorldMap", "Fishing", "FairyVillage",
 };
-
-constexpr std::array<Vec2, 8> kFacingDirs{{
-    {-0.7071f, 0.7071f},
-    {0.0f, 1.0f},
-    {0.7071f, 0.7071f},
-    {1.0f, 0.0f},
-    {0.7071f, -0.7071f},
-    {0.0f, -1.0f},
-    {-0.7071f, -0.7071f},
-    {-1.0f, 0.0f},
-}};
 
 [[nodiscard]] const char* TitleStageName(ui::title::TitleStage stage) noexcept {
     switch (stage) {
