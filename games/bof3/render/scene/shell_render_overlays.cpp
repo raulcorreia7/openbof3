@@ -21,8 +21,7 @@ template <usize N = 96u> struct StackText {
 template <usize N = 96u, class... Args>
 [[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) noexcept {
     StackText<N> out{};
-    const auto res =
-        std::format_to_n(out.buf.data(), static_cast<std::ptrdiff_t>(N - 1u), fmt, std::forward<Args>(args)...);
+    const auto res = std::format_to_n(out.buf.data(), static_cast<isize>(N - 1u), fmt, std::forward<Args>(args)...);
     out.len = static_cast<usize>(res.out - out.buf.data());
     out.buf[out.len] = '\0';
     return out;
