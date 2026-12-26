@@ -171,6 +171,74 @@ if(NOT TARGET miniaudio::miniaudio)
 endif()
 
 # ---------------------------------------------------------------------------
+# minizip-ng 4.2.2 (Zlib, ZIP/ZIP64 reader + writer with Zlib + Zstd, no crypto)
+# ---------------------------------------------------------------------------
+set(OPENBOF3_MINIZIP_NG_SOURCE_DIR "" CACHE PATH "Offline local override for minizip-ng source tree")
+if(TARGET ZLIB::ZLIB AND NOT TARGET minizip::minizip)
+	if(OPENBOF3_MINIZIP_NG_SOURCE_DIR)
+		set(_mz_dir "${OPENBOF3_MINIZIP_NG_SOURCE_DIR}")
+	else()
+		set(_mz_dir "${_vendors_tp}/minizip-ng")
+	endif()
+	if(NOT EXISTS "${_mz_dir}/mz_zip.c" OR NOT EXISTS "${_mz_dir}/mz.h")
+		message(FATAL_ERROR "minizip-ng sources not found under '${_mz_dir}' (offline-first build; no network fetch)")
+	endif()
+	set(_mz_sources
+		"${_mz_dir}/mz_crypt.c"
+		"${_mz_dir}/mz_os.c"
+		"${_mz_dir}/mz_strm.c"
+		"${_mz_dir}/mz_strm_buf.c"
+		"${_mz_dir}/mz_strm_mem.c"
+		"${_mz_dir}/mz_strm_zlib.c"
+		"${_mz_dir}/mz_zip.c"
+	)
+	if(WIN32)
+		list(APPEND _mz_sources "${_mz_dir}/mz_os_win32.c" "${_mz_dir}/mz_strm_os_win32.c")
+	else()
+		list(APPEND _mz_sources "${_mz_dir}/mz_os_posix.c" "${_mz_dir}/mz_strm_os_posix.c")
+	endif()
+	set(_mz_has_zstd OFF)
+	if(TARGET PkgConfig::ENGINE_ZSTD AND NOT EMSCRIPTEN)
+		list(APPEND _mz_sources "${_mz_dir}/mz_strm_zstd.c")
+		set(_mz_has_zstd ON)
+	endif()
+	set(_mz_gen_dir "${PROJECT_BINARY_DIR}/third_party/minizip-ng")
+	file(MAKE_DIRECTORY "${_mz_gen_dir}")
+	set(_mz_cfg_content "#pragma once\n#define HAVE_STDINT_H 1\n#define HAVE_INTTYPES_H 1\n#if !defined(_WIN32)\n#define HAVE_DIRENT_H 1\n#define HAVE_PDIR 1\n#define HAVE_UNISTD_H 1\n#endif\n")
+	if(EXISTS "${_mz_gen_dir}/mz_config.h")
+		file(READ "${_mz_gen_dir}/mz_config.h" _mz_cfg_existing)
+	else()
+		set(_mz_cfg_existing "")
+	endif()
+	if(NOT _mz_cfg_existing STREQUAL _mz_cfg_content)
+		file(WRITE "${_mz_gen_dir}/mz_config.h" "${_mz_cfg_content}")
+	endif()
+	add_library(minizip_ng STATIC ${_mz_sources})
+	add_library(minizip::minizip ALIAS minizip_ng)
+	set_target_properties(minizip_ng PROPERTIES
+		C_STANDARD 11
+		C_STANDARD_REQUIRED ON
+		POSITION_INDEPENDENT_CODE ON
+	)
+	target_include_directories(minizip_ng SYSTEM PUBLIC
+		$<BUILD_INTERFACE:${_mz_dir}>
+		$<BUILD_INTERFACE:${_mz_gen_dir}>
+	)
+	target_compile_definitions(minizip_ng
+		PUBLIC HAVE_ZLIB ZLIB_COMPAT MZ_ZIP_NO_CRYPTO MZ_ZIP_NO_SIGNING
+	)
+	if(UNIX AND NOT APPLE)
+		target_compile_definitions(minizip_ng PRIVATE _POSIX_C_SOURCE=200809L)
+	endif()
+	target_link_libraries(minizip_ng PUBLIC ZLIB::ZLIB)
+	if(_mz_has_zstd)
+		target_compile_definitions(minizip_ng PUBLIC HAVE_ZSTD)
+		target_link_libraries(minizip_ng PUBLIC PkgConfig::ENGINE_ZSTD)
+	endif()
+	target_compile_options(minizip_ng PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
+endif()
+
+# ---------------------------------------------------------------------------
 # ankerl::unordered_dense v5.5.0 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::unordered_dense")

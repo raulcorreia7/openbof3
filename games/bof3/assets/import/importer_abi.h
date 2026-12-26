@@ -33,12 +33,12 @@ Bof3ImporterHandle* bof3_importer_open(const char* source_path, char* error_buf,
 bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path, Bof3ImporterByteView* out_view,
                               char* error_buf, size_t error_capacity);
 
-/* Cook a standalone deterministic .pk4 archive from source_path and optional mod paths. */
-bool bof3_importer_cook_pk4(const char* source_path, const char* const* mod_paths, size_t mod_count,
-                            const char* output_pk4_path, char* error_buf, size_t error_capacity);
+/* Cook a standalone deterministic .zip archive from source_path and optional mod paths. */
+bool bof3_importer_cook_zip(const char* source_path, const char* const* mod_paths, size_t mod_count,
+                            const char* output_zip_path, char* error_buf, size_t error_capacity);
 
-/* Verify an existing .pk4 archive structure, pack manifest, and cooked header. */
-bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, size_t error_capacity);
+/* Verify an existing .zip archive structure, pack manifest, and cooked header. */
+bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, size_t error_capacity);
 
 /* Release an opened importer handle. Safe to call with NULL. */
 void bof3_importer_close(Bof3ImporterHandle* handle);

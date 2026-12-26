@@ -103,7 +103,7 @@ class FieldPackTest(unittest.TestCase):
     def write(self, files, *, zipped=False, root=None):
         base = self.root if root is None else root
         if zipped:
-            source = base / "export.pk4"
+            source = base / "export.zip"
             with zipfile.ZipFile(source, "w") as archive:
                 for name, content in files.items():
                     archive.writestr(name, content)
@@ -411,7 +411,7 @@ class FieldPackTest(unittest.TestCase):
                 self.assert_rejected(source, case_root / "pack", error, "--disc", disc)
 
     def test_rejects_zip_traversal_and_duplicates(self):
-        source = self.root / "unsafe.pk4"
+        source = self.root / "unsafe.zip"
         with zipfile.ZipFile(source, "w") as archive:
             archive.writestr("../escape", b"x")
         disc = self.root / "empty-disc"
@@ -424,7 +424,7 @@ class FieldPackTest(unittest.TestCase):
             disc,
         )
 
-        duplicate = self.root / "duplicate.pk4"
+        duplicate = self.root / "duplicate.zip"
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             with zipfile.ZipFile(duplicate, "w") as archive:

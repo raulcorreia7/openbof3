@@ -110,7 +110,7 @@ BUILTIN_SCHEMAS: dict[str, dict[str, FieldSpec]] = {
 
 
 class CookError(Exception):
-    """Raised when mod source validation or .pk4 cooking/verification fails."""
+    """Raised when mod source validation or .zip cooking/verification fails."""
 
 
 @dataclass

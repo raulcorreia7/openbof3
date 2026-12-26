@@ -116,16 +116,12 @@ if(BASE_ZIP)
 		ALIAS engine::archive
 		HEADER_BASE "${_engine_root}"
 		SOURCES
-			zip/zip_directory.cpp
 			zip/zip_mount.cpp
-		HEADERS zip/zip_mount.hpp
+		HEADERS
+			zip/zip_mount.hpp
 		PUBLIC_LIBS engine::io
-		PRIVATE_LIBS ZLIB::ZLIB
+		PRIVATE_LIBS minizip::minizip
 	)
-	if(TARGET PkgConfig::ENGINE_ZSTD)
-		target_link_libraries(engine_archive PRIVATE PkgConfig::ENGINE_ZSTD)
-		target_compile_definitions(engine_archive PRIVATE ENGINE_ZIP_HAS_ZSTD=1)
-	endif()
 endif()
 
 if(BASE_BUILD_PLATFORM)
@@ -181,6 +177,7 @@ if(BASE_BUILD_RUNTIME)
 		strings.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
+		zip/zip_writer.cpp
 		hardware_caps.cpp
 		memory/arena.cpp
 		memory/dynamic_bitset.cpp
@@ -282,6 +279,7 @@ if(BASE_BUILD_RUNTIME)
 			format/format.hpp
 			sha256.hpp
 			crash_report.hpp
+			zip/zip_writer.hpp
 			dynlib.hpp
 		PUBLIC_LIBS
 			engine::math
@@ -292,6 +290,7 @@ if(BASE_BUILD_RUNTIME)
 			ankerl::unordered_dense
 		PRIVATE_LIBS
 			engine::paths
+			minizip::minizip
 			ZLIB::ZLIB
 			wuffs::wuffs
 			stb::stb

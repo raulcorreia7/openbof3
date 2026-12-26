@@ -13,7 +13,7 @@ namespace platform {
 
 // Transparently mounts any content root as a single read-only io::Mount:
 // - Optical image (.cue, .bin, .iso, .img across 2048/2336/2352 sector strides) via MakeIsoMount
-// - Archive (.zip, .pk4) via MakeZipMount
+// - Archive (.zip) via MakeZipMount
 // - Extracted directory (case-insensitive, ";1"-stripped, with 2352 -> 2336 Mode-2 stream view
 //   normalization)
 // - Hybrid directory (optical image at base priority + loose files layered above it)

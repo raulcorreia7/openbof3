@@ -1,4 +1,4 @@
-"""Deterministic .pk4 archive writer and manifest emission."""
+"""Deterministic .zip archive writer and manifest emission."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _write_deterministic_entry(
 
 def cook_pack(
     source_dir: Path,
-    output_pk4: Path | None = None,
+    output_zip: Path | None = None,
     *,
     validate_only: bool = False,
     compression_level: int = 6,
@@ -82,10 +82,10 @@ def cook_pack(
     if validate_only:
         return manifest
 
-    if output_pk4 is None:
-        raise CookError("output .pk4 path is required unless --validate-only is set")
+    if output_zip is None:
+        raise CookError("output .zip path is required unless --validate-only is set")
 
-    output_pk4.parent.mkdir(parents=True, exist_ok=True)
+    output_zip.parent.mkdir(parents=True, exist_ok=True)
 
     # Combine content entries + cook_manifest.json in strict lexicographical order.
     all_items: list[tuple[str, bytes, str]] = [
@@ -96,8 +96,8 @@ def cook_pack(
 
     # Running worlds keep the previous file open. Publish a complete new file
     # on the same filesystem so they can finish reading their original bytes.
-    with tempfile.TemporaryDirectory(dir=output_pk4.parent) as staging:
-        candidate = Path(staging) / output_pk4.name
+    with tempfile.TemporaryDirectory(dir=output_zip.parent) as staging:
+        candidate = Path(staging) / output_zip.name
         with candidate.open("wb") as stream:
             with zipfile.ZipFile(stream, mode="w") as zf:
                 for arcname, payload, comp in all_items:
@@ -106,6 +106,6 @@ def cook_pack(
                     )
             stream.flush()
             os.fsync(stream.fileno())
-        candidate.replace(output_pk4)
+        candidate.replace(output_zip)
 
     return manifest

@@ -1147,7 +1147,7 @@ TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
         api.on_unload = &PlayUnload;
         api.on_tick = &PlayTick;
         api.reload_mods = [](const EngineServices*, const EngineStrView* paths, usize count) -> bool {
-            return count == 1u && paths != nullptr && StrView{paths[0].utf8, paths[0].size} == "mods/a.pk4";
+            return count == 1u && paths != nullptr && StrView{paths[0].utf8, paths[0].size} == "mods/a.zip";
         };
         api.query_domain_json = [](const EngineServices*, EngineStrView domain, char* out, usize cap,
                                    usize* out_size) -> bool {
@@ -1170,7 +1170,7 @@ TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
         return api;
     }();
     REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &v11_module; }));
-    const std::array<StrView, 1> mod_list{"mods/a.pk4"};
+    const std::array<StrView, 1> mod_list{"mods/a.zip"};
     CHECK(host.ReloadMods(mod_list));
     Str json_out;
     REQUIRE(host.QueryDomainJson("party", json_out));

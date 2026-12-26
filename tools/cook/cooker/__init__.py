@@ -1,1 +1,1 @@
-"""Asset validation, manifest schema and deterministic .pk4 cooking."""
+"""Asset validation, manifest schema and deterministic .zip cooking."""

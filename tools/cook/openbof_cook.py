@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""OpenBOF3 fast, deterministic mod asset validator & .pk4 pack cooker.
+"""OpenBOF3 fast, deterministic mod asset validator & .zip pack cooker.
 
 Validates plain source mod directories (TOML + PNG + WAV/OGG + Luau) and cooks them into
-byte-for-byte deterministic runtime .pk4 ZIP packs with embedded cook_manifest.json and
+byte-for-byte deterministic runtime .zip packs with embedded cook_manifest.json and
 per-file + aggregate SHA-256 checksums.
 """
 

@@ -1,7 +1,7 @@
-# OpenBOF3 Modding Source Asset & `.pk4` Pack Spec
+# OpenBOF3 Modding Source Asset & `.zip` Pack Spec
 
 OpenBOF3 mods are authored in plain, human-readable, diff-friendly source formats and cooked into
-deterministic runtime `.pk4` archives (standard ZIP containers with embedded `cook_manifest.json`
+deterministic runtime `.zip` archives (standard ZIP containers with embedded `cook_manifest.json`
 and SHA-256 checksums) via `tools/cook/openbof_cook.py`.
 
 ## Source Directory Layout
@@ -83,23 +83,23 @@ hp = 120
 ## Source Asset Validation Rules
 
 - **TOML** (`pack.toml`, `data/*.toml`, `locales/*.toml`): UTF-8, valid TOML syntax, LF-normalized on cook. Data files are validated against category schemas and checked for duplicate IDs.
-- **PNG** (`*.png`): Valid 8-byte PNG signature, valid `IHDR` dimensions/color-type/bit-depth, valid CRC32 on every chunk, `IDAT` and terminating `IEND` present. Stored uncompressed (`ZIP_STORED`) inside `.pk4`.
+- **PNG** (`*.png`): Valid 8-byte PNG signature, valid `IHDR` dimensions/color-type/bit-depth, valid CRC32 on every chunk, `IDAT` and terminating `IEND` present. Stored uncompressed (`ZIP_STORED`) inside `.zip`.
 - **WAV** (`*.wav`): Valid `RIFF....WAVE` container, valid `fmt ` chunk (PCM/IEEE float, channels >= 1, sample rate >= 8000 Hz, 8/16/24/32-bit), non-empty `data` chunk. Compressed with `ZIP_DEFLATED`.
-- **OGG** (`*.ogg`): Valid `OggS` page capture, stream version 0, consistent segment table, Vorbis or Opus header detected. Stored uncompressed (`ZIP_STORED`) inside `.pk4`.
+- **OGG** (`*.ogg`): Valid `OggS` page capture, stream version 0, consistent segment table, Vorbis or Opus header detected. Stored uncompressed (`ZIP_STORED`) inside `.zip`.
 - **Luau** (`*.luau`): Valid UTF-8 with zero NUL bytes, LF-normalized on cook, rejects path-traversal `require("..")`.
 
-## Deterministic Runtime `.pk4` Pack Contract
+## Deterministic Runtime `.zip` Pack Contract
 
 1. Standard unencrypted ZIP readable directly by `platform::make_zip_mount` (`ZIP_CHECKCONS`).
 2. Lexicographically sorted forward-slash paths, zero case-insensitive collisions, fixed ZIP timestamp (`1980-01-01 00:00:00`), fixed UNIX permissions (`0644`), no directory-only entries.
 3. Embedded `cook_manifest.json` records `format_version`, pack metadata, per-file `sha256`, byte `size`, `compression`, extracted asset `meta`, `prototype_counts`, and aggregate `pack_sha256`.
-4. Cooking identical source trees always produces byte-identical `.pk4` archives.
+4. Cooking identical source trees always produces byte-identical `.zip` archives.
 
 ## CLI Usage
 
 ```sh
-python3 tools/cook/openbof_cook.py cook path/to/my_mod -o build/my_mod.pk4
-python3 tools/cook/openbof_cook.py verify build/my_mod.pk4
-python3 tools/cook/openbof_cook.py inspect build/my_mod.pk4 --json
-python3 tools/cook/openbof_cook.py extract build/my_mod.pk4 -o /tmp/unpacked --verify
+python3 tools/cook/openbof_cook.py cook path/to/my_mod -o build/my_mod.zip
+python3 tools/cook/openbof_cook.py verify build/my_mod.zip
+python3 tools/cook/openbof_cook.py inspect build/my_mod.zip --json
+python3 tools/cook/openbof_cook.py extract build/my_mod.zip -o /tmp/unpacked --verify
 ```

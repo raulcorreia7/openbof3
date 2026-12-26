@@ -1,6 +1,5 @@
-#include <engine/core/bytes.hpp>
 #include <engine/core/crash_report.hpp>
-#include <engine/core/hash.hpp>
+#include <engine/core/zip/zip_writer.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -14,14 +13,6 @@ namespace core {
 namespace {
 
 constexpr usize kMaxBundleIdLength = 128u;
-constexpr usize kMaxZipNameLength = 0xFFFFu;
-constexpr usize kMaxZipEntryBytes = 0xFFFFFFFFu;
-constexpr u32 kZipLocalHeaderSig = 0x04034B50u;
-constexpr u32 kZipCentralHeaderSig = 0x02014B50u;
-constexpr u32 kZipEocdSig = 0x06054B50u;
-constexpr u16 kZipVersionPkware20 = 20u;
-constexpr u16 kZipFlagUtf8Filename = 0x0800u;
-constexpr u16 kZipDosEpochDate = 0x0021u; // 1980-01-01
 constexpr usize kFixedZipEntryCount = 3u;
 
 [[nodiscard]] bool IsValidBundleId(StrView id) noexcept {
@@ -51,68 +42,21 @@ struct ZipEntrySpec {
 };
 
 [[nodiscard]] bool WriteStoreZip(const std::filesystem::path& path, const std::vector<ZipEntrySpec>& entries) {
-    std::vector<u8> out;
-    std::vector<u8> central;
+    std::vector<io::ZipWriteEntry> zip_entries;
+    zip_entries.reserve(entries.size());
     for (const auto& entry : entries) {
-        if (entry.name.size() > kMaxZipNameLength || entry.content.size() > kMaxZipEntryBytes) return false;
-        const u32 local_offset = static_cast<u32>(out.size());
-        const u32 crc = core::Crc32Str(entry.content);
-        const u32 sz = static_cast<u32>(entry.content.size());
-        const u16 name_len = static_cast<u16>(entry.name.size());
-
-        // Local file header (PK\x03\x04)
-        core::AppendLe<u32>(out, kZipLocalHeaderSig);
-        core::AppendLe<u16>(out, kZipVersionPkware20);
-        core::AppendLe<u16>(out, kZipFlagUtf8Filename);
-        core::AppendLe<u16>(out, 0u); // compression: store
-        core::AppendLe<u16>(out, 0u); // mod time
-        core::AppendLe<u16>(out, kZipDosEpochDate);
-        core::AppendLe<u32>(out, crc);
-        core::AppendLe<u32>(out, sz);
-        core::AppendLe<u32>(out, sz);
-        core::AppendLe<u16>(out, name_len);
-        core::AppendLe<u16>(out, 0u); // extra len
-        out.insert(out.end(), entry.name.begin(), entry.name.end());
-        out.insert(out.end(), entry.content.begin(), entry.content.end());
-
-        // Central directory header (PK\x01\x02)
-        core::AppendLe<u32>(central, kZipCentralHeaderSig);
-        core::AppendLe<u16>(central, kZipVersionPkware20);
-        core::AppendLe<u16>(central, kZipVersionPkware20);
-        core::AppendLe<u16>(central, kZipFlagUtf8Filename);
-        core::AppendLe<u16>(central, 0u);
-        core::AppendLe<u16>(central, 0u);
-        core::AppendLe<u16>(central, kZipDosEpochDate);
-        core::AppendLe<u32>(central, crc);
-        core::AppendLe<u32>(central, sz);
-        core::AppendLe<u32>(central, sz);
-        core::AppendLe<u16>(central, name_len);
-        core::AppendLe<u16>(central, 0u); // extra
-        core::AppendLe<u16>(central, 0u); // comment
-        core::AppendLe<u16>(central, 0u); // disk start
-        core::AppendLe<u16>(central, 0u); // internal attr
-        core::AppendLe<u32>(central, 0u); // external attr
-        core::AppendLe<u32>(central, local_offset);
-        central.insert(central.end(), entry.name.begin(), entry.name.end());
+        zip_entries.push_back(io::ZipWriteEntry{
+            entry.name,
+            ByteSpan{reinterpret_cast<const byte*>(entry.content.data()), entry.content.size()},
+            io::ZipCompression::Deflate,
+        });
     }
-
-    const u32 cd_offset = static_cast<u32>(out.size());
-    const u32 cd_size = static_cast<u32>(central.size());
-    out.insert(out.end(), central.begin(), central.end());
-
-    // End of central directory record (PK\x05\x06)
-    core::AppendLe<u32>(out, kZipEocdSig);
-    core::AppendLe<u16>(out, 0u);
-    core::AppendLe<u16>(out, 0u);
-    core::AppendLe<u16>(out, static_cast<u16>(entries.size()));
-    core::AppendLe<u16>(out, static_cast<u16>(entries.size()));
-    core::AppendLe<u32>(out, cd_size);
-    core::AppendLe<u32>(out, cd_offset);
-    core::AppendLe<u16>(out, 0u);
+    const auto bytes = io::WriteZipBytes(zip_entries);
+    if (!bytes) return false;
 
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;
-    ofs.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
+    ofs.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
     return static_cast<bool>(ofs);
 }
 

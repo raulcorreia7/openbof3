@@ -15,23 +15,23 @@ from .writers import cook_pack
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="openbof_cook",
-        description="OpenBOF3 deterministic mod asset validator & .pk4 pack cooker.",
+        description="OpenBOF3 deterministic mod asset validator & .zip pack cooker.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_cook = sub.add_parser(
-        "cook", help="Validate and cook a source mod directory into a .pk4 pack."
+        "cook", help="Validate and cook a source mod directory into a .zip pack."
     )
     p_cook.add_argument(
         "source",
         type=Path,
         help="Source mod directory containing pack.toml or mod.toml.",
     )
-    p_cook.add_argument("-o", "--output", type=Path, help="Output .pk4 archive path.")
+    p_cook.add_argument("-o", "--output", type=Path, help="Output .zip archive path.")
     p_cook.add_argument(
         "--validate-only",
         action="store_true",
-        help="Validate source folder without writing .pk4.",
+        help="Validate source folder without writing .zip.",
     )
     p_cook.add_argument(
         "--compression-level",
@@ -54,23 +54,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
 
     p_verify = sub.add_parser(
-        "verify", help="Verify .pk4 archive integrity and SHA-256 checksums."
+        "verify", help="Verify .zip archive integrity and SHA-256 checksums."
     )
-    p_verify.add_argument("pack", type=Path, help="Path to .pk4 archive.")
+    p_verify.add_argument("pack", type=Path, help="Path to .zip archive.")
     p_verify.add_argument(
         "--json", action="store_true", help="Print verified manifest as JSON."
     )
 
-    p_inspect = sub.add_parser("inspect", help="Inspect a cooked .pk4 pack summary.")
-    p_inspect.add_argument("pack", type=Path, help="Path to .pk4 archive.")
+    p_inspect = sub.add_parser("inspect", help="Inspect a cooked .zip pack summary.")
+    p_inspect.add_argument("pack", type=Path, help="Path to .zip archive.")
     p_inspect.add_argument(
         "--json", action="store_true", help="Print inspection output as JSON."
     )
 
     p_extract = sub.add_parser(
-        "extract", help="Safely extract a cooked .pk4 pack to a directory."
+        "extract", help="Safely extract a cooked .zip pack to a directory."
     )
-    p_extract.add_argument("pack", type=Path, help="Path to .pk4 archive.")
+    p_extract.add_argument("pack", type=Path, help="Path to .zip archive.")
     p_extract.add_argument(
         "-o", "--output", type=Path, required=True, help="Destination directory."
     )

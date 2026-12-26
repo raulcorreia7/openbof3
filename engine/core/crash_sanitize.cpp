@@ -118,8 +118,8 @@ bool IsSafeCrashAttachment(StrView filename) {
     if (filename.contains("..") || filename.contains('/') || filename.contains('\\')) return false;
 
     const Str lower = ToLowerAscii(filename);
-    static constexpr std::array<StrView, 13> kDeniedExts{
-        ".sav", ".mcr", ".srm", ".mc", ".bin", ".cue", ".iso", ".str", ".xa", ".pk4", ".zip", ".dmp", ".core",
+    static constexpr std::array<StrView, 12> kDeniedExts{
+        ".sav", ".mcr", ".srm", ".mc", ".bin", ".cue", ".iso", ".str", ".xa", ".zip", ".dmp", ".core",
     };
     for (const StrView ext : kDeniedExts) {
         if (lower.ends_with(ext)) return false;

@@ -18,7 +18,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, core::Span<con
                                               sim::ContentPackage* package, core::Str* error);
 
 namespace bof3::assets::import {
-extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str> mods, const char* output_pk4,
+extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str> mods, const char* output_zip,
                                  core::Str* error);
 } // namespace bof3::assets::import
 
@@ -203,10 +203,10 @@ bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path
     }
 }
 
-bool bof3_importer_cook_pk4(const char* source_path, const char* const* mod_paths, usize mod_count,
-                            const char* output_pk4_path, char* error_buf, usize error_capacity) {
+bool bof3_importer_cook_zip(const char* source_path, const char* const* mod_paths, usize mod_count,
+                            const char* output_zip_path, char* error_buf, usize error_capacity) {
     WriteError(error_buf, error_capacity, {});
-    if (!source_path || !*source_path || !output_pk4_path || !*output_pk4_path) {
+    if (!source_path || !*source_path || !output_zip_path || !*output_zip_path) {
         WriteError(error_buf, error_capacity, "missing source or output pack path");
         return false;
     }
@@ -217,7 +217,7 @@ bool bof3_importer_cook_pk4(const char* source_path, const char* const* mod_path
             if (mod_paths && mod_paths[i]) mods.emplace_back(mod_paths[i]);
         }
         Str err;
-        if (!bof3::assets::import::engine_cook_pack(source_path, mods, output_pk4_path, &err)) {
+        if (!bof3::assets::import::engine_cook_pack(source_path, mods, output_zip_path, &err)) {
             WriteError(error_buf, error_capacity, err.empty() ? StrView{"pack cooking failed"} : StrView{err});
             return false;
         }
@@ -226,21 +226,21 @@ bool bof3_importer_cook_pk4(const char* source_path, const char* const* mod_path
         WriteError(error_buf, error_capacity, e.what());
         return false;
     } catch (...) {
-        WriteError(error_buf, error_capacity, "unexpected error cooking pk4");
+        WriteError(error_buf, error_capacity, "unexpected error cooking zip");
         return false;
     }
 }
 
-bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, usize error_capacity) {
+bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, usize error_capacity) {
     WriteError(error_buf, error_capacity, {});
-    if (!pk4_path || !*pk4_path) {
-        WriteError(error_buf, error_capacity, "missing pk4 path");
+    if (!zip_path || !*zip_path) {
+        WriteError(error_buf, error_capacity, "missing zip path");
         return false;
     }
     try {
-        auto mount = platform::MakeZipMount(core::PathFromUtf8(pk4_path));
+        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path));
         if (!mount) {
-            WriteError(error_buf, error_capacity, "cannot open pk4 archive");
+            WriteError(error_buf, error_capacity, "cannot open zip archive");
             return false;
         }
         io::Vfs vfs;
@@ -256,12 +256,12 @@ bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, usize error
             return data;
         };
         if (!read_entry("pack.toml")) {
-            WriteError(error_buf, error_capacity, "pk4 missing pack.toml");
+            WriteError(error_buf, error_capacity, "zip missing pack.toml");
             return false;
         }
         const auto hdr_bytes = read_entry(bof3::kCookedHeaderPath);
         if (!hdr_bytes) {
-            WriteError(error_buf, error_capacity, "pk4 missing cooked header");
+            WriteError(error_buf, error_capacity, "zip missing cooked header");
             return false;
         }
         const auto hdr = bof3::DecodeCookedHeader(*hdr_bytes);
@@ -270,7 +270,7 @@ bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, usize error
             return false;
         }
         if (hdr->schema != bof3::GameContent::kSchema) {
-            WriteError(error_buf, error_capacity, "pk4 cooked header schema mismatch");
+            WriteError(error_buf, error_capacity, "zip cooked header schema mismatch");
             return false;
         }
         return true;
@@ -278,7 +278,7 @@ bool bof3_importer_verify_pk4(const char* pk4_path, char* error_buf, usize error
         WriteError(error_buf, error_capacity, e.what());
         return false;
     } catch (...) {
-        WriteError(error_buf, error_capacity, "unexpected error verifying pk4");
+        WriteError(error_buf, error_capacity, "unexpected error verifying zip");
         return false;
     }
 }
@@ -290,9 +290,9 @@ void bof3_importer_close(Bof3ImporterHandle* handle) {
 
 /* Game-agnostic pure C11 adapter entry points consumed by engine/hosts/client via dlsym. */
 // NOLINTBEGIN(readability-identifier-naming)
-bool engine_adapter_cook_pk4(const char* source_path, const char* const* mod_paths, usize mod_count,
-                             const char* output_pk4_path, char* error_buf, usize error_capacity) {
-    return bof3_importer_cook_pk4(source_path, mod_paths, mod_count, output_pk4_path, error_buf, error_capacity);
+bool engine_adapter_cook_zip(const char* source_path, const char* const* mod_paths, usize mod_count,
+                             const char* output_zip_path, char* error_buf, usize error_capacity) {
+    return bof3_importer_cook_zip(source_path, mod_paths, mod_count, output_zip_path, error_buf, error_capacity);
 }
 
 bool engine_adapter_load_content(const char* source_path, const char* const* mod_paths, usize mod_count,

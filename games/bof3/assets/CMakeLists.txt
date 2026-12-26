@@ -147,7 +147,7 @@ if(TARGET engine::io)
 	target_compile_options(bof3_formats_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 endif()
 
-# --- import (VFS disc/folder -> .pk4 & native C++ JSON/TOML/PNG/WAV importers) ---
+# --- import (VFS disc/folder -> .zip & native C++ JSON/TOML/PNG/WAV importers) ---
 add_library(bof3_emi STATIC
 	import/virtual_emi.cpp
 	import/virtual_emi_validate.cpp

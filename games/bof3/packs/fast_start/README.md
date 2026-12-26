@@ -10,7 +10,7 @@ Set `BOF3_DISC` and run the following command from the checkout root.
 make run ARGS="--mod games/bof3/packs/fast_start"
 ```
 
-Edit a script and press **F6** to reload the selection. Add `--vanilla` to ignore selected packs. A `.pk4` with the same files at its root works too. Copy this folder to start another campaign data pack. Keep `type = "mod"` and omit `scripts/control.luau`.
+Edit a script and press **F6** to reload the selection. Add `--vanilla` to ignore selected packs. A `.zip` with the same files at its root works too. Copy this folder to start another campaign data pack. Keep `type = "mod"` and omit `scripts/control.luau`.
 
 ## Stages
 

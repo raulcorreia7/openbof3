@@ -1,6 +1,6 @@
 # Modding & Asset Pipeline Architecture
 
-OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) backed by a layered Virtual File System, uncapped prototype tables, typed hook/trigger registries, and an open-format source asset workflow that compiles into runtime `.pk4` packs. For user-facing authoring examples, see [`docs/MODDING.md`](../MODDING.md).
+OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) backed by a layered Virtual File System, uncapped prototype tables, typed hook/trigger registries, and an open-format source asset workflow that compiles into runtime `.zip` packs. For user-facing authoring examples, see [`docs/MODDING.md`](../MODDING.md).
 
 ## Factorio-Style Data + Control Modding
 
@@ -114,7 +114,7 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 
 ## Replace EMI data in a campaign
 
-An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The v1 texture manifest (`mod.toml`) has a separate contract.
+An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP with the same root layout. The v1 texture manifest (`mod.toml`) has a separate contract.
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
    Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/scene_host.cpp) handles live dialogue playback cleanly per world.
@@ -125,11 +125,11 @@ The campaign requires each replacement to have exactly the original length. That
 
 ### Import field pack edits
 
-Use an unmodified USA extraction as the source for conversion. Both directories and ZIP-based PK4 exports are accepted. Set `PACK_DIR` to a new directory for each export.
+Use an unmodified USA extraction as the source for conversion. Both directories and ZIP exports are accepted. Set `PACK_DIR` to a new directory for each export.
 
 ```sh
 make extract DISC="/path/to/game.cue"
-make field-pack FIELD_PACK="/path/to/field.pk4" PACK_ID=orchard.map PACK_DIR=build/packs/orchard
+make field-pack FIELD_PACK="/path/to/field.zip" PACK_ID=orchard.map PACK_DIR=build/packs/orchard
 make run DISC=build/disc/usa ARGS="--mod build/packs/orchard"
 ```
 
@@ -180,7 +180,7 @@ PNG must be 4× RGB or RGBA. `.rgba` is raw, tightly packed 4× RGBA8 of exactly
 Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. F6 reloads the selection and keeps the previous generation on error.
 
 ```toml
-# textures.pk4/pack.toml: SDK layer, non-PNG formats allowed
+# textures.zip/pack.toml: SDK layer, non-PNG formats allowed
 [pack]
 id = "mod.my_textures"
 version = "1.0.0"
@@ -189,7 +189,7 @@ type = "mod"
 ```
 
 ```text
-textures.pk4/
+textures.zip/
 ├── pack.toml
 └── media/render/
     └── 256x192-0123456789abcdef.qoi
@@ -216,17 +216,17 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
                           |  6. Deep-merge base TOML & Zstd-compress blobs
                           |  7. Emit content-addressed TOC + SHA-256 manifest
                           v
-                Cooked Runtime Pack (.pk4)
+                Cooked Runtime Pack (.zip)
                           |
                           |  Mounted by AsyncVfs (priority < loose dev dir)
                           v
              AssetStore (zero-parse worker streaming)
                           |
-      Dev override: loose folder shadows cooked .pk4 + IFileWatcher -> AssetStore::invalidate()
+      Dev override: loose folder shadows cooked .zip + IFileWatcher -> AssetStore::invalidate()
 ```
 
 **Core cooking invariants:**
 
 1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
-2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
-3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.
+2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
+3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.zip` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.

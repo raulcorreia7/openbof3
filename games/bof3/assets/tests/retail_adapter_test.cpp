@@ -499,8 +499,8 @@ TEST_CASE("retail_adapter_test: c11_importer_abi") {
     CHECK(bof3_importer_open("/nonexistent/disc.cue", err, sizeof(err)) == nullptr);
     Bof3ImporterByteView view{};
     CHECK_FALSE(bof3_importer_read_chunk(nullptr, "cooked/bof3/header.bin", &view, err, sizeof(err)));
-    CHECK_FALSE(bof3_importer_cook_pk4(nullptr, nullptr, 0u, nullptr, err, sizeof(err)));
-    CHECK_FALSE(bof3_importer_verify_pk4("/nonexistent/missing.pk4", err, sizeof(err)));
+    CHECK_FALSE(bof3_importer_cook_zip(nullptr, nullptr, 0u, nullptr, err, sizeof(err)));
+    CHECK_FALSE(bof3_importer_verify_zip("/nonexistent/missing.zip", err, sizeof(err)));
     bof3_importer_close(nullptr);
 
     const char* source = std::getenv("BOF3_DISC");

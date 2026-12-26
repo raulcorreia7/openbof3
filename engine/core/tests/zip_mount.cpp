@@ -156,10 +156,10 @@ std::string ReadAll(const io::Vfs& table, std::string_view path) {
 }
 
 void TestReadsAndOverlay(const fs::path& root) {
-    MakeZip(root / "base.pk4",
+    MakeZip(root / "base.zip",
             {{"BIN/FIELD.DAT", "base-field"}, {"bin/world.dat", std::string(5000, 'w')}, {"docs/", ""}});
     MakeZip(root / "mod.zip", {{"bin/field.dat", "mod-field"}});
-    auto base = platform::MakeZipMount(root / "base.pk4");
+    auto base = platform::MakeZipMount(root / "base.zip");
     auto mod = platform::MakeZipMount(root / "mod.zip");
     CHECK((base.has_value() && mod.has_value()));
     if (!base || !mod) return;
@@ -225,7 +225,7 @@ void TestDamagedEntry(const fs::path& root) {
 }
 
 void TestIndependentMounts(const fs::path& root) {
-    const auto path = root / "hot.pk4";
+    const auto path = root / "hot.zip";
     std::string first(100000, '\0');
     // Keep the compressed stream long enough to cross several input blocks.
     u32 state = 0x1234abcd;
@@ -271,7 +271,7 @@ void TestIndependentMounts(const fs::path& root) {
 }
 
 void TestLinkEntries(const fs::path& root) {
-    const auto path = root / "links.pk4";
+    const auto path = root / "links.zip";
     MakeZip(path, {{"link", "msg"}, {"msg", "text"}});
     auto bytes = Disk(path);
     const auto first = bytes.find("PK\1\2");

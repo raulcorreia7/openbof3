@@ -53,7 +53,7 @@ make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_m
 
 Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and opt-in [dialogue preview packs](../MODDING.md#try-a-dialogue-preview-pack). It also runs [control scripts](../MODDING.md#try-a-live-mod) and merges dialogue `locales/` layers. It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
 
-Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.pk4` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
+Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.zip` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
 | Setting           | Default | Quick menus | Effect                                                                                     |
 | ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
@@ -100,7 +100,7 @@ With `BOF3_DISC` set, select archives from one texture edition. Add one `--mod` 
 ```sh
 make game
 packs="/path/to/your/packs"
-build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.pk4" --mod "$packs/faithful-menus-01.pk4"
+build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.zip" --mod "$packs/faithful-menus-01.zip"
 ```
 
 For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys. Pass the catalog alone for verification. The default loads only the textures. Add `--profile` **before the catalog** to include the edition’s display archive and render replacement detail at 4×. The client’s own `--profile DIR` argument still selects a save directory.
@@ -115,7 +115,7 @@ A later pack wins for the same key. Missing keys retain the original pixels. F6 
 
 ### Use the 4x display profile
 
-Select one display archive with `--mod "$packs/faithful-4x.pk4"` alongside the texture parts, or use the catalog command above. The archive declares `profile = "profile.toml"` in its v1 manifest. The supported display profile uses schema 2 with `internal_res = 4`, `texture_scale = "4x"` and `texture_policy = "all"`.
+Select one display archive with `--mod "$packs/faithful-4x.zip"` alongside the texture parts, or use the catalog command above. The archive declares `profile = "profile.toml"` in its v1 manifest. The supported display profile uses schema 2 with `internal_res = 4`, `texture_scale = "4x"` and `texture_policy = "all"`.
 
 The display stores sixteen shaded samples per replaced pixel. Texture coordinates, palette, masks, blending and flips follow the original draw commands. The game reads the original 15-bit framebuffer. Native coverage still controls silhouettes. Missing replacements repeat native pixels, and packed 24-bit movies stay at their original resolution. The launcher skips profiles with atmosphere settings, including Balanced and Radiant. Geometry precision, motion interpolation, lighting effects and brightmaps remain unsupported. The display surface adds 17 MiB per active session plus cache and output storage. To return to the native presentation, omit the display archive.
 
@@ -176,18 +176,18 @@ The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, i
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
 
 ```sh
-build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.pk4
-python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
+build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
+python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.zip
 ```
 
 Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
-build/linux-dev/bin/openbof --pack build/bof3_campaign.pk4
-build/linux-dev/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev/lib/game.so --ticks 60
+build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
+build/linux-dev/bin/openbof_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
 ```
 
 Presentation uses the native renderer overlay path. The optional document/RML UI backend and in-engine editor workspace are archived on branch `archive/pre-minimal-port`.

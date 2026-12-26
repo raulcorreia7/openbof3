@@ -173,7 +173,7 @@ private:
 }
 
 [[nodiscard]] bool IsZipExtension(std::string_view ext) noexcept {
-    return ext == ".zip" || ext == ".pk4";
+    return ext == ".zip";
 }
 
 [[nodiscard]] bool IsImageExtension(std::string_view ext) noexcept {

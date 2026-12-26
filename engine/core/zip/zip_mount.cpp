@@ -1,15 +1,14 @@
+#include <engine/core/vfs/name_table.hpp>
+#include <engine/core/vfs/path.hpp>
 #include <engine/core/zip/zip_mount.hpp>
-
-#include "zip_directory.hpp"
 
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <mz.h>
+#include <mz_strm.h>
+#include <mz_zip.h>
 #include <utility>
-#include <zlib.h>
-#if defined(ENGINE_ZIP_HAS_ZSTD)
-  #include <zstd.h>
-#endif
 
 using namespace core;
 
@@ -18,99 +17,227 @@ namespace {
 
 using io::VfsError;
 
-constexpr usize kStreamBufferBytes = usize{32} * kBytesPerKiB;
+constexpr u16 kUnixFileTypeMask = 0170000u;
+constexpr u16 kUnixSymlinkType = 0120000u;
+constexpr u8 kHostSystemUnix = 3u;
+constexpr u8 kHostSystemMacos = 19u;
 
-// Bound auxiliary storage independently of the uncompressed size. A single
-// spill byte lets a full output buffer distinguish a final block from excess data.
-std::expected<void, VfsError> InflateFile(const io::ByteSource& source, const zip::Entry& entry,
-                                          std::span<std::byte> output) {
-    z_stream stream{};
-    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) return std::unexpected(VfsError::Io);
-    struct Cleanup {
-        z_stream& stream;
-        ~Cleanup() { inflateEnd(&stream); }
-    } guard{stream};
+struct ByteSourceStream {
+    mz_stream base{};
+    const io::ByteSource* source = nullptr;
+    u64 pos = 0u;
+    int32_t error = MZ_OK;
+};
 
-    std::array<std::byte, kStreamBufferBytes> buffer;
-    Bytef spill{};
-    auto offset = entry.offset;
-    auto remaining = entry.compressed_size;
-    for (;;) {
-        if (stream.avail_in == 0 && remaining != 0) {
-            const auto count = static_cast<usize>(std::min<u64>(remaining, buffer.size()));
-            if (!io::ReadExact(source, offset, std::span(buffer).first(count))) return std::unexpected(VfsError::Io);
-            offset += count;
-            remaining -= count;
-            stream.next_in = reinterpret_cast<Bytef*>(buffer.data());
-            stream.avail_in = static_cast<uInt>(count);
-        }
-
-        const auto capacity =
-            output.empty() ? 1u : static_cast<uInt>(std::min<usize>(output.size(), std::numeric_limits<uInt>::max()));
-        stream.next_out = output.empty() ? &spill : reinterpret_cast<Bytef*>(output.data());
-        stream.avail_out = capacity;
-        const int status = inflate(&stream, Z_NO_FLUSH);
-        const auto written = capacity - stream.avail_out;
-        if (written > output.size()) return std::unexpected(VfsError::Corrupt);
-        output = output.subspan(written);
-        if (status == Z_STREAM_END) break;
-        if (status != Z_OK) return std::unexpected(VfsError::Corrupt);
-    }
-    if (remaining || stream.avail_in || !output.empty()) return std::unexpected(VfsError::Corrupt);
-    return {};
+int32_t BsOpen(void* /*stream*/, const char* /*path*/, int32_t /*mode*/) {
+    return MZ_OK;
 }
 
-#if defined(ENGINE_ZIP_HAS_ZSTD)
-std::expected<void, VfsError> DecompressZstdFile(const io::ByteSource& source, const zip::Entry& entry,
-                                                 std::span<std::byte> output) {
-    ZSTD_DStream* dstream = ZSTD_createDStream();
-    if (dstream == nullptr) return std::unexpected(VfsError::Io);
-    struct Cleanup {
-        ZSTD_DStream* s;
-        ~Cleanup() { ZSTD_freeDStream(s); }
-    } guard{dstream};
-    if (ZSTD_isError(ZSTD_initDStream(dstream))) return std::unexpected(VfsError::Io);
+int32_t BsIsOpen(void* stream) {
+    auto* bs = static_cast<ByteSourceStream*>(stream);
+    return (bs != nullptr && bs->source != nullptr) ? MZ_OK : MZ_OPEN_ERROR;
+}
 
-    std::array<std::byte, kStreamBufferBytes> buffer;
-    std::byte spill{};
-    ZSTD_inBuffer in{buffer.data(), 0u, 0u};
-    auto offset = entry.offset;
-    auto remaining = entry.compressed_size;
-    usize last_ret = 1u;
+int32_t BsRead(void* stream, void* buf, int32_t size) {
+    auto* bs = static_cast<ByteSourceStream*>(stream);
+    if (bs == nullptr || bs->source == nullptr || size < 0) return MZ_PARAM_ERROR;
+    if (size == 0) return 0;
+    const u64 total = bs->source->size();
+    if (bs->pos >= total) return 0;
+    const u64 avail = total - bs->pos;
+    const auto to_read = static_cast<usize>(std::min<u64>(static_cast<u64>(size), avail));
+    const auto got = bs->source->ReadAt(bs->pos, std::span<std::byte>{static_cast<std::byte*>(buf), to_read});
+    if (!got) {
+        bs->error = MZ_READ_ERROR;
+        return MZ_READ_ERROR;
+    }
+    bs->pos += *got;
+    return static_cast<int32_t>(*got);
+}
 
-    for (;;) {
-        if (in.pos == in.size) {
-            if (remaining == 0u) break;
-            const auto count = static_cast<usize>(std::min<u64>(remaining, buffer.size()));
-            if (!io::ReadExact(source, offset, std::span(buffer).first(count))) return std::unexpected(VfsError::Io);
-            offset += count;
-            remaining -= count;
-            in = ZSTD_inBuffer{buffer.data(), count, 0u};
-        }
+int32_t BsWrite(void* /*stream*/, const void* /*buf*/, int32_t /*size*/) {
+    return MZ_WRITE_ERROR;
+}
 
-        const bool using_spill = output.empty();
-        ZSTD_outBuffer out{using_spill ? static_cast<void*>(&spill) : static_cast<void*>(output.data()),
-                           using_spill ? 1u : output.size(), 0u};
-        last_ret = ZSTD_decompressStream(dstream, &out, &in);
-        if (ZSTD_isError(last_ret)) return std::unexpected(VfsError::Corrupt);
-        if (using_spill) {
-            if (out.pos != 0u) return std::unexpected(VfsError::Corrupt);
-        } else {
-            output = output.subspan(out.pos);
-        }
-        if (last_ret == 0u) break;
+int64_t BsTell(void* stream) {
+    auto* bs = static_cast<ByteSourceStream*>(stream);
+    return bs != nullptr ? static_cast<int64_t>(bs->pos) : MZ_PARAM_ERROR;
+}
+
+int32_t BsSeek(void* stream, int64_t offset, int32_t origin) {
+    auto* bs = static_cast<ByteSourceStream*>(stream);
+    if (bs == nullptr || bs->source == nullptr) return MZ_PARAM_ERROR;
+    const int64_t total = static_cast<int64_t>(bs->source->size());
+    int64_t target = 0;
+    switch (origin) {
+    case MZ_SEEK_SET:
+        target = offset;
+        break;
+    case MZ_SEEK_CUR:
+        target = static_cast<int64_t>(bs->pos) + offset;
+        break;
+    case MZ_SEEK_END:
+        target = total + offset;
+        break;
+    default:
+        return MZ_SEEK_ERROR;
+    }
+    if (target < 0 || target > total) return MZ_SEEK_ERROR;
+    bs->pos = static_cast<u64>(target);
+    return MZ_OK;
+}
+
+int32_t BsClose(void* /*stream*/) {
+    return MZ_OK;
+}
+
+int32_t BsError(void* stream) {
+    auto* bs = static_cast<ByteSourceStream*>(stream);
+    return bs != nullptr ? bs->error : MZ_PARAM_ERROR;
+}
+
+mz_stream_vtbl kByteSourceVtbl{
+    BsOpen, BsIsOpen, BsRead, BsWrite, BsTell, BsSeek, BsClose, BsError, nullptr, nullptr, nullptr, nullptr,
+};
+
+struct MzReadSession {
+    ByteSourceStream stream{};
+    void* zip = nullptr;
+    bool open = false;
+
+    explicit MzReadSession(const io::ByteSource& src) {
+        stream.base.vtbl = &kByteSourceVtbl;
+        stream.source = &src;
     }
 
-    if (last_ret != 0u || remaining != 0u || in.pos != in.size || !output.empty()) {
+    ~MzReadSession() {
+        if (zip != nullptr) {
+            if (open) mz_zip_close(zip);
+            mz_zip_delete(&zip);
+        }
+    }
+
+    [[nodiscard]] int32_t Open() {
+        zip = mz_zip_create();
+        if (zip == nullptr) return MZ_MEM_ERROR;
+        const int32_t err = mz_zip_open(zip, &stream, MZ_OPEN_MODE_READ);
+        open = (err == MZ_OK);
+        return err;
+    }
+};
+
+struct IndexedEntry {
+    int64_t cd_offset = 0;
+    u64 size = 0u;
+    u64 compressed_size = 0u;
+    u16 method = MZ_COMPRESS_METHOD_STORE;
+};
+
+struct IndexedDirectory {
+    io::NameTable names;
+    std::vector<IndexedEntry> entries;
+};
+
+[[nodiscard]] bool IsUnixSymlink(const mz_zip_file* info) noexcept {
+    const u8 host = static_cast<u8>(MZ_HOST_SYSTEM(info->version_madeby));
+    if (host != kHostSystemUnix && host != kHostSystemMacos) return false;
+    const u16 mode = static_cast<u16>((info->external_fa >> 16u) & 0xFFFFu);
+    return (mode & kUnixFileTypeMask) == kUnixSymlinkType;
+}
+
+[[nodiscard]] bool IsSupportedMethod(u16 method) noexcept {
+    if (method == MZ_COMPRESS_METHOD_STORE || method == MZ_COMPRESS_METHOD_DEFLATE) return true;
+#if defined(HAVE_ZSTD)
+    if (method == MZ_COMPRESS_METHOD_ZSTD) return true;
+#endif
+    return false;
+}
+
+[[nodiscard]] bool ExceedsLimits(u64 size, u64 comp_size, u64 remaining, const ZipLimits& limits) noexcept {
+    return size > limits.max_file_size || size > remaining || size > std::vector<byte>{}.max_size() ||
+           (size != 0u && (comp_size == 0u || (size - 1u) / comp_size >= limits.max_ratio));
+}
+
+[[nodiscard]] std::expected<void, VfsError> ValidateAndRecordEntry(void* zip, const ZipLimits& limits, u64& remaining,
+                                                                   std::vector<std::string>& owned_names,
+                                                                   std::vector<IndexedEntry>& entries) {
+    mz_zip_file* info = nullptr;
+    if (mz_zip_entry_get_info(zip, &info) != MZ_OK || info == nullptr) {
         return std::unexpected(VfsError::Corrupt);
     }
+    if ((info->flag & MZ_ZIP_FLAG_ENCRYPTED) != 0u) return std::unexpected(VfsError::Denied);
+    if (!IsSupportedMethod(info->compression_method)) return std::unexpected(VfsError::Corrupt);
+    if (info->disk_number != 0u || info->uncompressed_size < 0 || info->compressed_size < 0) {
+        return std::unexpected(VfsError::Corrupt);
+    }
+    if (IsUnixSymlink(info)) return {};
+
+    const std::string_view name{info->filename != nullptr ? info->filename : "", info->filename_size};
+    const u64 uncomp = static_cast<u64>(info->uncompressed_size);
+    const u64 comp = static_cast<u64>(info->compressed_size);
+    if (name.ends_with('/')) {
+        if (!io::NormalizeDirectory(name)) return std::unexpected(VfsError::InvalidPath);
+        return uncomp == 0u ? std::expected<void, VfsError>{} : std::unexpected(VfsError::Corrupt);
+    }
+    if (name.empty() || name.size() > io::kMaxPathSize) return std::unexpected(VfsError::InvalidPath);
+    if (info->compression_method == MZ_COMPRESS_METHOD_STORE && comp != uncomp) {
+        return std::unexpected(VfsError::Corrupt);
+    }
+    if (ExceedsLimits(uncomp, comp, remaining, limits)) return std::unexpected(VfsError::TooLarge);
+    remaining -= uncomp;
+    entries.push_back(IndexedEntry{mz_zip_get_entry(zip), uncomp, comp, info->compression_method});
+    owned_names.emplace_back(name);
     return {};
 }
-#endif
+
+[[nodiscard]] std::expected<IndexedDirectory, VfsError> IndexArchive(const io::ByteSource& source,
+                                                                     const ZipLimits& limits) {
+    MzReadSession session(source);
+    if (session.Open() != MZ_OK) return std::unexpected(VfsError::Corrupt);
+
+    uint64_t entry_count = 0;
+    if (mz_zip_get_number_entry(session.zip, &entry_count) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+    if (entry_count > limits.max_entries) return std::unexpected(VfsError::TooLarge);
+
+    uint32_t disk_num = 0;
+    if (mz_zip_get_disk_number_with_cd(session.zip, &disk_num) != MZ_OK || disk_num != 0u) {
+        return std::unexpected(VfsError::Corrupt);
+    }
+
+    std::vector<std::string> owned_names;
+    std::vector<IndexedEntry> entries;
+    owned_names.reserve(static_cast<usize>(entry_count));
+    entries.reserve(static_cast<usize>(entry_count));
+
+    if (entry_count == 0u) {
+        auto table = io::NameTable::Build(std::vector<std::string_view>{});
+        if (!table) return std::unexpected(table.error());
+        return IndexedDirectory{std::move(*table), std::move(entries)};
+    }
+
+    u64 remaining = limits.max_total_size;
+    int32_t err = mz_zip_goto_first_entry(session.zip);
+    u64 seen = 0u;
+    while (err == MZ_OK) {
+        ++seen;
+        if (auto ok = ValidateAndRecordEntry(session.zip, limits, remaining, owned_names, entries); !ok) {
+            return std::unexpected(ok.error());
+        }
+        err = mz_zip_goto_next_entry(session.zip);
+    }
+    if (err != MZ_END_OF_LIST || seen != entry_count) return std::unexpected(VfsError::Corrupt);
+
+    std::vector<std::string_view> name_views;
+    name_views.reserve(owned_names.size());
+    for (const auto& s : owned_names) name_views.emplace_back(s);
+    auto table = io::NameTable::Build(name_views);
+    if (!table) return std::unexpected(table.error());
+    return IndexedDirectory{std::move(*table), std::move(entries)};
+}
 
 class ZipMount final : public io::Mount {
 public:
-    ZipMount(std::shared_ptr<const io::ByteSource> source, zip::Directory directory)
+    ZipMount(std::shared_ptr<const io::ByteSource> source, IndexedDirectory directory)
         : m_source(std::move(source)), m_directory(std::move(directory)) {}
 
     std::expected<io::EntryInfo, VfsError> Stat(std::string_view path) const override {
@@ -123,25 +250,28 @@ public:
         const auto i = m_directory.names.find(path);
         if (!i) return std::unexpected(VfsError::NotFound);
         const auto& item = m_directory.entries[*i];
+
+        MzReadSession session(*m_source);
+        if (session.Open() != MZ_OK) return std::unexpected(VfsError::Corrupt);
+        if (mz_zip_goto_entry(session.zip, item.cd_offset) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+        if (mz_zip_entry_read_open(session.zip, 0, nullptr) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+
         std::vector<std::byte> bytes(static_cast<usize>(item.size));
-        switch (item.method) {
-        case zip::CompressionMethod::Stored:
-            if (!io::ReadExact(*m_source, item.offset, bytes)) return std::unexpected(VfsError::Io);
-            break;
-        case zip::CompressionMethod::Deflate:
-            if (auto result = InflateFile(*m_source, item, bytes); !result) return std::unexpected(result.error());
-            break;
-        case zip::CompressionMethod::Zstd:
-#if defined(ENGINE_ZIP_HAS_ZSTD)
-            if (auto result = DecompressZstdFile(*m_source, item, bytes); !result)
-                return std::unexpected(result.error());
-            break;
-#else
-            return std::unexpected(VfsError::Corrupt);
-#endif
+        usize total_read = 0u;
+        while (total_read < bytes.size()) {
+            const auto chunk = static_cast<int32_t>(
+                std::min<usize>(bytes.size() - total_read, static_cast<usize>(std::numeric_limits<int32_t>::max())));
+            const int32_t got = mz_zip_entry_read(session.zip, bytes.data() + total_read, chunk);
+            if (got <= 0) {
+                (void)mz_zip_entry_close(session.zip);
+                return std::unexpected(session.stream.error != MZ_OK ? VfsError::Io : VfsError::Corrupt);
+            }
+            total_read += static_cast<usize>(got);
         }
-        if (crc32_z(0, reinterpret_cast<const Bytef*>(bytes.data()), bytes.size()) != item.crc)
-            return std::unexpected(VfsError::Corrupt);
+        std::byte spill{};
+        const int32_t extra = mz_zip_entry_read(session.zip, &spill, 1);
+        const int32_t close_err = mz_zip_entry_close(session.zip);
+        if (extra != 0 || close_err != MZ_OK) return std::unexpected(VfsError::Corrupt);
         return std::make_unique<io::MemorySource>(std::move(bytes));
     }
 
@@ -151,7 +281,7 @@ public:
 
 private:
     std::shared_ptr<const io::ByteSource> m_source;
-    zip::Directory m_directory;
+    IndexedDirectory m_directory;
 };
 
 } // namespace
@@ -159,7 +289,7 @@ private:
 std::expected<std::shared_ptr<const io::Mount>, VfsError> MakeZipMount(std::shared_ptr<const io::ByteSource> source,
                                                                        ZipLimits limits) {
     if (!source) return std::unexpected(VfsError::Io);
-    auto index = zip::ReadDirectory(*source, limits);
+    auto index = IndexArchive(*source, limits);
     if (!index) return std::unexpected(index.error());
     return std::make_shared<const ZipMount>(std::move(source), std::move(*index));
 }

@@ -1,4 +1,4 @@
-"""End-to-end cooked-pack (.pk4) campaign boot & RmlUi/HD-2D verification."""
+"""End-to-end cooked-pack (.zip) campaign boot & RmlUi/HD-2D verification."""
 
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def main(executable: Path, headless: Path, game_lib: Path, output: Path) -> int:
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         run_dir = Path(temp)
-        pack_path = run_dir / "bof3_campaign.pk4"
+        pack_path = run_dir / "bof3_campaign.zip"
         _cook_and_verify_pack(executable, disc, pack_path)
         _verify_headless_pack_boot(headless, game_lib, pack_path)
         _verify_client_pack_boot(

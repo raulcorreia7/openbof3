@@ -140,8 +140,8 @@ export FIELD_PACK_SOURCE := $(value FIELD_PACK)
 export FIELD_PACK_DISC := $(or $(value DISC),build/disc/usa)
 export FIELD_PACK_ID := $(or $(value PACK_ID),custom.field)
 export FIELD_PACK_OUT := $(or $(value PACK_DIR),build/packs/field)
-field-pack: ## Convert FIELD_PACK=<export.pk4 or folder> with the extracted DISC tree into PACK_DIR.
-	@test -n "$$FIELD_PACK_SOURCE" || { echo 'Set FIELD_PACK to the exported PK4 or directory.' >&2; exit 1; }
+field-pack: ## Convert FIELD_PACK=<export.zip or folder> with the extracted DISC tree into PACK_DIR.
+	@test -n "$$FIELD_PACK_SOURCE" || { echo 'Set FIELD_PACK to the exported ZIP or directory.' >&2; exit 1; }
 	python3 -B games/bof3/tools/field_pack.py "$$FIELD_PACK_SOURCE" --disc "$$FIELD_PACK_DISC" --out "$$FIELD_PACK_OUT" --id "$$FIELD_PACK_ID"
 
 new-mod: ## Scaffold a strict Luau mod pack (NAME=<slug>, optional OUT=<dir> AUTHOR=<name> FORCE=1).

@@ -172,7 +172,7 @@ class TestOpenBofCook(unittest.TestCase):
             root = Path(tmp)
             src = root / "mod"
             build_sample_mod(src)
-            pack = root / "live.pk4"
+            pack = root / "live.zip"
             cook_pack(src, pack)
             previous = pack.read_bytes()
             (src / "assets/textures/hero.png").write_bytes(make_valid_png(13, 9))
@@ -198,22 +198,22 @@ class TestOpenBofCook(unittest.TestCase):
             src = tmp_path / "src_mod"
             build_sample_mod(src)
 
-            pk4_a = tmp_path / "out_a.pk4"
-            pk4_b = tmp_path / "out_b.pk4"
+            zip_a = tmp_path / "out_a.zip"
+            zip_b = tmp_path / "out_b.zip"
             manifest_sidecar = tmp_path / "manifest.json"
 
-            m1 = cook_pack(src, pk4_a, strict_refs=True, emit_manifest=manifest_sidecar)
-            self.assertTrue(pk4_a.is_file())
+            m1 = cook_pack(src, zip_a, strict_refs=True, emit_manifest=manifest_sidecar)
+            self.assertTrue(zip_a.is_file())
             self.assertTrue(manifest_sidecar.is_file())
             self.assertEqual(m1["pack"]["id"], "sample.pack")
             self.assertEqual(m1["prototype_counts"]["item"], 1)
             self.assertEqual(m1["prototype_counts"]["recipe"], 1)
 
-            # Mutate file mtimes and cook again: output .pk4 must be byte-for-byte identical!
+            # Mutate file mtimes and cook again: output .zip must be byte-for-byte identical!
             os.utime(src / "pack.toml", (1700000000, 1700000000))
             os.utime(src / "assets" / "textures" / "hero.png", (1700001234, 1700001234))
-            m2 = cook_pack(src, pk4_b, strict_refs=True)
-            self.assertEqual(pk4_a.read_bytes(), pk4_b.read_bytes())
+            m2 = cook_pack(src, zip_b, strict_refs=True)
+            self.assertEqual(zip_a.read_bytes(), zip_b.read_bytes())
             self.assertEqual(m1["pack_sha256"], m2["pack_sha256"])
 
             # Verify PNG & OGG are stored uncompressed while TOML/WAV/Luau are deflated.
@@ -238,31 +238,31 @@ class TestOpenBofCook(unittest.TestCase):
             self.assertEqual(by_path["data/core.toml"]["compression"], "deflate")
 
             # Verify archive & inspect summary.
-            verified = verify_pack(pk4_a)
+            verified = verify_pack(zip_a)
             self.assertEqual(verified["pack_sha256"], m1["pack_sha256"])
-            summary = inspect_pack(pk4_a)
+            summary = inspect_pack(zip_a)
             self.assertEqual(summary["entry_count"], len(m1["entries"]))
 
             # Round-trip extract -> re-cook produces identical pack_sha256 and archive bytes!
             unpacked = tmp_path / "unpacked"
-            extract_pack(pk4_a, unpacked, verify=True)
-            pk4_c = tmp_path / "recooked.pk4"
-            m3 = cook_pack(unpacked, pk4_c, strict_refs=True)
+            extract_pack(zip_a, unpacked, verify=True)
+            zip_c = tmp_path / "recooked.zip"
+            m3 = cook_pack(unpacked, zip_c, strict_refs=True)
             self.assertEqual(m3["pack_sha256"], m1["pack_sha256"])
-            self.assertEqual(pk4_a.read_bytes(), pk4_c.read_bytes())
+            self.assertEqual(zip_a.read_bytes(), zip_c.read_bytes())
 
     def test_tamper_detection_fails_sha256_verify(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof_cook_tamper_") as tmp:
             tmp_path = Path(tmp)
             src = tmp_path / "mod"
             build_sample_mod(src)
-            pk4 = tmp_path / "mod.pk4"
-            cook_pack(src, pk4, strict_refs=True)
+            zip = tmp_path / "mod.zip"
+            cook_pack(src, zip, strict_refs=True)
 
             # Tamper with scripts/control.luau inside the zip while keeping original cook_manifest.json.
-            tampered = tmp_path / "tampered.pk4"
+            tampered = tmp_path / "tampered.zip"
             with (
-                zipfile.ZipFile(pk4, "r") as zin,
+                zipfile.ZipFile(zip, "r") as zin,
                 zipfile.ZipFile(tampered, "w") as zout,
             ):
                 for info in zin.infolist():
@@ -344,7 +344,7 @@ class TestOpenBofCook(unittest.TestCase):
             build_sample_mod(src)
             # Rename pack.toml -> mod.toml to test mod.toml normalization.
             (src / "pack.toml").rename(src / "mod.toml")
-            pk4 = tmp_path / "astral.pk4"
+            zip = tmp_path / "astral.zip"
 
             script = Path(__file__).resolve().parents[1] / "openbof_cook.py"
             p_cook = subprocess.run(
@@ -354,7 +354,7 @@ class TestOpenBofCook(unittest.TestCase):
                     "cook",
                     str(src),
                     "-o",
-                    str(pk4),
+                    str(zip),
                     "--json",
                 ],
                 capture_output=True,
@@ -367,7 +367,7 @@ class TestOpenBofCook(unittest.TestCase):
             self.assertIn("pack.toml", {e["path"] for e in payload["entries"]})
 
             p_verify = subprocess.run(
-                [sys.executable, str(script), "verify", str(pk4)],
+                [sys.executable, str(script), "verify", str(zip)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -376,7 +376,7 @@ class TestOpenBofCook(unittest.TestCase):
             self.assertIn("OK [sample.pack", p_verify.stdout)
 
             p_inspect = subprocess.run(
-                [sys.executable, str(script), "inspect", str(pk4), "--json"],
+                [sys.executable, str(script), "inspect", str(zip), "--json"],
                 capture_output=True,
                 text=True,
                 check=False,

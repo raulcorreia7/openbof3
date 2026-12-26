@@ -31,7 +31,7 @@ Str ReadZipEntry(const io::Vfs& vfs, StrView name) {
 
 void AssertNoLeaks(StrView text, const char* where) {
     static constexpr std::array<StrView, 9> kForbidden{
-        "alice", "bob", "charlie", "/home/", "/Users/", "C:\\Users\\", "slot0.sav", "assets.pk4", "disc.bin",
+        "alice", "bob", "charlie", "/home/", "/Users/", "C:\\Users\\", "slot0.sav", "assets.zip", "disc.bin",
     };
     for (const StrView token : kForbidden) {
         if (text.contains(token)) {
@@ -59,7 +59,7 @@ TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") 
     input.sensitive_tokens = {"alice", "bob", "charlie"};
     input.extra_attachments = {
         {"slot0.sav", "SHOULD_NOT_BE_INCLUDED"},
-        {"assets.pk4", "SHOULD_NOT_BE_INCLUDED"},
+        {"assets.zip", "SHOULD_NOT_BE_INCLUDED"},
         {"disc.bin", "SHOULD_NOT_BE_INCLUDED"},
         {"config_summary.toml", "renderer = \"null\"\npath = \"/home/alice/work\"\n"},
     };

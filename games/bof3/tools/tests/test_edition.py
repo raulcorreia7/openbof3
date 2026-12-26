@@ -38,13 +38,13 @@ class EditionTest(unittest.TestCase):
         }
         return path, entry
 
-    def add_texture(self, name="edition-textures.pk4", key=KEY):
+    def add_texture(self, name="edition-textures.zip", key=KEY):
         manifest = f'api_version = 1\nid = "{Path(name).stem}"\ntextures = true\n'
         return self.add_pack(
             name, manifest, [key], [(f"media/render/{key}.png", b"png")]
         )
 
-    def add_profile(self, name="edition-profile.pk4", lighting=False):
+    def add_profile(self, name="edition-profile.zip", lighting=False):
         manifest = (
             f'api_version = 1\nid = "{Path(name).stem}"\nprofile = "profile.toml"\n'
         )
@@ -115,17 +115,17 @@ class EditionTest(unittest.TestCase):
 
     def test_multiple_profiles_rejected(self):
         _, texture_entry = self.add_texture()
-        _, first = self.add_profile("first-profile.pk4")
-        _, second = self.add_profile("second-profile.pk4")
+        _, first = self.add_profile("first-profile.zip")
+        _, second = self.add_profile("second-profile.zip")
         catalog = self.write_catalog([texture_entry, first, second])
         with self.assertRaisesRegex(ValueError, "at most one display profile"):
             edition.texture_packs(catalog)
 
     def test_selects_only_base_profile_from_edition_catalog(self):
         texture, pack = self.add_texture()
-        base, plain = self.add_profile("edition-4x.pk4")
-        _, balanced = self.add_profile("edition-balanced.pk4", lighting=True)
-        _, radiant = self.add_profile("other-lighting.pk4", lighting=True)
+        base, plain = self.add_profile("edition-4x.zip")
+        _, balanced = self.add_profile("edition-balanced.zip", lighting=True)
+        _, radiant = self.add_profile("other-lighting.zip", lighting=True)
         catalog = self.write_catalog([balanced, pack, plain, radiant])
         run = self.launch(["--profile", str(catalog), "openbof"])
         run.assert_called_once_with(
@@ -161,7 +161,7 @@ class EditionTest(unittest.TestCase):
             ),
         ]
         for index, (label, template) in enumerate(cases):
-            name = f"bad-profile-{index}.pk4"
+            name = f"bad-profile-{index}.zip"
             _, entry = self.add_pack(
                 name,
                 template.format(stem=Path(name).stem),
@@ -173,7 +173,7 @@ class EditionTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "not a v1 display profile"):
                     edition.texture_packs(catalog)
 
-        name = "missing-profile-file.pk4"
+        name = "missing-profile-file.zip"
         _, entry = self.add_pack(
             name,
             f'api_version = 1\nid = "{Path(name).stem}"\nprofile = "profile.toml"\n',
@@ -198,7 +198,7 @@ class EditionTest(unittest.TestCase):
                 "0x32-3fd66f1f2c5fb219",
             ]
         ):
-            name = f"bad-texture-{index}.pk4"
+            name = f"bad-texture-{index}.zip"
             manifest = f'api_version = 1\nid = "{Path(name).stem}"\ntextures = true\n'
             _, entry = self.add_pack(
                 name, manifest, [key], [(f"media/render/{key}.png", b"png")]

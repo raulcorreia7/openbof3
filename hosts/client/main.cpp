@@ -21,10 +21,10 @@ int RunCookPack(const Options& options) {
     if (!adapter.Open(resolved)) {
         throw std::runtime_error("cannot open content adapter " + options.adapter);
     }
-    using CookPk4Fn = bool (*)(cstr, const cstr*, usize, cstr, char*, usize);
-    const auto cook_c11 = reinterpret_cast<CookPk4Fn>(adapter.Symbol("engine_adapter_cook_pk4"));
+    using CookZipFn = bool (*)(cstr, const cstr*, usize, cstr, char*, usize);
+    const auto cook_c11 = reinterpret_cast<CookZipFn>(adapter.Symbol("engine_adapter_cook_zip"));
     if (!cook_c11) {
-        throw std::runtime_error("content adapter does not export engine_adapter_cook_pk4");
+        throw std::runtime_error("content adapter does not export engine_adapter_cook_zip");
     }
     std::vector<cstr> mod_ptrs;
     mod_ptrs.reserve(options.mods.size());
@@ -58,9 +58,9 @@ int main(int argc, char** argv) try {
                   << "  --fullscreen          Start in fullscreen mode\n"
                   << "  --windowed            Start in windowed mode (default)\n"
                   << "  --profile DIR         Keep saves and settings in this directory\n"
-                  << "  --pack PATH           Mount a cooked base pack directory or .pk4 (repeatable)\n"
-                  << "  --cook-pack FILE      Cook --disc content into a standalone .pk4 pack and exit\n"
-                  << "  --mod PATH            Load a pack directory or .pk4 (repeat for multiple packs)\n"
+                  << "  --pack PATH           Mount a cooked base pack directory or .zip (repeatable)\n"
+                  << "  --cook-pack FILE      Cook --disc content into a standalone .zip pack and exit\n"
+                  << "  --mod PATH            Load a pack directory or .zip (repeat for multiple packs)\n"
                   << "  --ui-backend MODE     UI presentation backend: overlay (default) or rml\n"
                   << "  --precision MODE      Coordinate/angle precision: retail (default) or modern\n"
                   << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"

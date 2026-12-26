@@ -106,8 +106,8 @@ def _verify_catalog(catalog: Path) -> tuple[list[Path], Path | None, int]:
     profile = None
     for entry in data["packs"]:
         name = entry["file"]
-        if Path(name).name != name or not name.endswith(".pk4"):
-            raise ValueError(f"expected a local PK4 filename, got {name!r}")
+        if Path(name).name != name or not name.endswith(".zip"):
+            raise ValueError(f"expected a local ZIP filename, got {name!r}")
         keys = entry["textures"]
         if not isinstance(keys, list):
             raise TypeError(f"{name} texture keys must be a list")
