@@ -137,10 +137,11 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	)
 	if(ENGINE_BUILD_BOF3)
 		set(content_adapter bof3_importer)
-		add_dependencies(host_desktop bof3_game bof3_importer)
+		add_dependencies(host_desktop bof3_game bof3_importer bof3_disc_provider)
 		target_compile_definitions(host_desktop PRIVATE
 			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
 			DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
+			DEFAULT_PROVIDER_PATH="$<TARGET_FILE_NAME:bof3_disc_provider>"
 			DEFAULT_PROFILE_NAME="libbof3_game"
 		)
 		if(BUILD_TESTING)
@@ -170,7 +171,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		endif()
 	else()
 		target_compile_definitions(host_desktop PRIVATE
-			DEFAULT_GAME_PATH="" DEFAULT_ADAPTER_PATH="" DEFAULT_PROFILE_NAME="openbof"
+			DEFAULT_GAME_PATH="" DEFAULT_ADAPTER_PATH="" DEFAULT_PROVIDER_PATH="" DEFAULT_PROFILE_NAME="openbof"
 		)
 	endif()
 endif()

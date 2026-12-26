@@ -150,6 +150,37 @@ void MountProviders(io::AsyncVFS& vfs, Span<const Str> specs, i32 base_priority)
     }
 }
 
+void MountDefaultProvider(io::AsyncVFS& vfs, StrView disc_path, i32 priority) {
+#ifdef DEFAULT_PROVIDER_PATH
+    constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
+    if (kDefaultProvider.empty() || disc_path.empty()) return;
+    const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
+    if (!probed || !probed->probed) return;
+    if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
+        vfs.AddMount(*mount, priority, Str{"provider:default"});
+    }
+#else
+    (void)vfs;
+    (void)disc_path;
+    (void)priority;
+#endif
+}
+
+bool ReadVfsTextForRml(void* ctx, StrView path, Str& out) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (vfs == nullptr || path.empty()) return false;
+    auto text = io::ReadText(vfs->Snapshot(), path, usize{4u} << 20u);
+    if (!text) return false;
+    out = std::move(*text);
+    return true;
+}
+
+constexpr StrView kDefaultFallbackRmlHud =
+    "<rml><head><style>body { width: 100%; height: 100%; } "
+    ".hud { position: fixed; top: 8px; left: 8px; width: 220px; height: 28px; "
+    "background-color: rgba(16,24,40,180); border-width: 1px; border-color: #6080b0; color: #ffffff; }</style></head>"
+    "<body><div class=\"hud\">HUD Ready</div></body></rml>";
+
 } // namespace
 
 struct Client::PcmCapture {
@@ -243,7 +274,11 @@ void Client::ConfigureBridgeAndPerf() {
     constexpr i32 kPackBasePriority = 100;
     constexpr i32 kModBasePriority = 200;
     constexpr i32 kAssetDirBasePriority = 300;
-    MountProviders(m_core.vfs, options.providers, kProviderBasePriority);
+    if (!options.providers.empty()) {
+        MountProviders(m_core.vfs, options.providers, kProviderBasePriority);
+    } else if (!options.disc.empty() && !options.standalone) {
+        MountDefaultProvider(m_core.vfs, options.disc, kProviderBasePriority);
+    }
     MountVfsEntries(m_core.vfs, options.packs, kPackBasePriority);
     MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
     MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
@@ -474,23 +509,27 @@ void Client::Open() {
 void Client::OpenRmlOverlay() {
     const auto& options = m_sim.options;
     if ((options.ui_backend != "rml" && options.ui_rml.empty()) || !RmlUiHost::IsAvailable()) return;
+    m_present.rml_ui.SetFileLoader(RmlFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForRml});
     if (!m_present.rml_ui.Initialize(static_cast<i32>(m_session.window_size.x),
                                      static_cast<i32>(m_session.window_size.y), "client_hud")) {
         return;
     }
     m_present.rml_viewport = m_session.window_size;
-    if (options.ui_rml.empty()) return;
-
-    Str markup;
-    std::ifstream rml_file(PathFromUtf8(options.ui_rml), std::ios::binary);
-    if (rml_file.good()) {
-        markup.assign((std::istreambuf_iterator<char>(rml_file)), std::istreambuf_iterator<char>());
-    } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, usize{4u} << 20u)) {
-        markup = std::move(*vfs_text);
+    if (!options.ui_rml.empty()) {
+        if (m_present.rml_ui.LoadDocument(options.ui_rml)) return;
+        Str markup;
+        std::ifstream rml_file(PathFromUtf8(options.ui_rml), std::ios::binary);
+        if (rml_file.good()) {
+            markup.assign((std::istreambuf_iterator<char>(rml_file)), std::istreambuf_iterator<char>());
+        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, usize{4u} << 20u)) {
+            markup = std::move(*vfs_text);
+        }
+        if (!markup.empty()) (void)m_present.rml_ui.LoadDocumentFromMemory(markup);
+        return;
     }
-    if (!markup.empty()) {
-        (void)m_present.rml_ui.LoadDocumentFromMemory(markup);
-    }
+    if (m_present.rml_ui.LoadDocument("ui/screens/field_hud.rml")) return;
+    if (m_present.rml_ui.LoadDocument("ui/screens/settings_and_mods.rml")) return;
+    (void)m_present.rml_ui.LoadDocumentFromMemory(kDefaultFallbackRmlHud);
 }
 
 void Client::OpenGame() {

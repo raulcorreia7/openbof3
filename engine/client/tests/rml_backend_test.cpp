@@ -81,4 +81,42 @@ TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geome
     CHECK_FALSE(host.IsInitialized());
 }
 
+TEST_CASE("rml_backend: VFS RmlFileLoader resolves relative linked stylesheets via LoadDocument") {
+    REQUIRE(client::RmlUiHost::IsAvailable());
+
+    struct VirtualTree {
+        bool read_css = false;
+    } tree{};
+
+    const client::RmlFileLoader loader{
+        .ctx = &tree,
+        .read =
+            [](void* ctx, core::StrView path, core::Str& out) -> bool {
+            auto* state = static_cast<VirtualTree*>(ctx);
+            if (path == "ui/screens/hud.rml") {
+                out = R"rml(<rml><head><link type="text/rcss" href="../styles/theme.rcss" /></head><body><div class="box">VFS HUD</div></body></rml>)rml";
+                return true;
+            }
+            if (path == "ui/styles/theme.rcss") {
+                state->read_css = true;
+                out = "body { display: flex; width: 100%; height: 100%; font-family: sans-serif; } "
+                      ".box { display: block; width: 240px; height: 64px; background-color: #3060a0; }";
+                return true;
+            }
+            return false;
+        },
+    };
+
+    client::RmlUiHost host;
+    host.SetFileLoader(loader);
+    REQUIRE(host.Initialize(1280, 720, "vfs_hud"));
+    REQUIRE(host.LoadDocument("ui/screens/hud.rml"));
+    CHECK(tree.read_css);
+
+    client::RmlFrameOutput frame{};
+    host.UpdateAndRender(frame);
+    CHECK(!frame.commands.empty());
+    host.Shutdown();
+}
+
 } // namespace

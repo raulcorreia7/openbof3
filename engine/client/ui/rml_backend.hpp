@@ -60,6 +60,11 @@ struct RmlFrameOutput {
     }
 };
 
+struct RmlFileLoader {
+    void* ctx = nullptr;
+    bool (*read)(void* ctx, core::StrView path, core::Str& out_bytes) = nullptr;
+};
+
 class RmlUiHost {
 public:
     RmlUiHost();
@@ -70,6 +75,8 @@ public:
 
     [[nodiscard]] static bool IsAvailable() noexcept;
 
+    void SetFileLoader(RmlFileLoader loader) noexcept;
+
     [[nodiscard]] bool Initialize(core::i32 viewport_width, core::i32 viewport_height,
                                   core::StrView context_name = "main");
     void Shutdown() noexcept;
@@ -79,6 +86,7 @@ public:
     void AdvanceClock(core::f64 dt_seconds) noexcept;
 
     [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false);
+    [[nodiscard]] bool LoadDocument(core::StrView document_path);
     [[nodiscard]] bool LoadDocumentFromMemory(core::StrView rml_markup);
     void UnloadAllDocuments();
 

@@ -9,6 +9,7 @@
 
 #if defined(ENGINE_HAS_RMLUI)
   #include <RmlUi/Core.h>
+#include <fstream>
 #endif
 
 namespace client {
@@ -270,12 +271,116 @@ private:
     };
 };
 
+class RmlFileBackend final : public Rml::FileInterface {
+public:
+    void SetLoader(RmlFileLoader loader) noexcept { m_loader = loader; }
+
+    Rml::FileHandle Open(const Rml::String& path) override {
+        core::Str data{};
+        const core::Str normalized = NormalizePath(path);
+        bool ok = false;
+        if (m_loader.read != nullptr) {
+            ok = m_loader.read(m_loader.ctx, normalized, data);
+        }
+        if (!ok) {
+            std::ifstream in(normalized, std::ios::binary);
+            if (in.good()) {
+                data.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                ok = true;
+            }
+        }
+        if (!ok) return 0;
+        const Rml::FileHandle handle = static_cast<Rml::FileHandle>(m_next_handle++);
+        m_open_files.emplace(handle, OpenFile{std::move(data), 0u});
+        return handle;
+    }
+
+    void Close(Rml::FileHandle file) override { m_open_files.erase(file); }
+
+    size_t Read(void* buffer, size_t size, Rml::FileHandle file) override {
+        auto it = m_open_files.find(file);
+        if (it == m_open_files.end() || buffer == nullptr || size == 0u) return 0u;
+        OpenFile& f = it->second;
+        if (f.cursor >= f.bytes.size()) return 0u;
+        const size_t avail = f.bytes.size() - f.cursor;
+        const size_t count = std::min(avail, size);
+        std::memcpy(buffer, f.bytes.data() + f.cursor, count);
+        f.cursor += count;
+        return count;
+    }
+
+    bool Seek(Rml::FileHandle file, long offset, int origin) override {
+        auto it = m_open_files.find(file);
+        if (it == m_open_files.end()) return false;
+        const auto len = static_cast<long>(it->second.bytes.size());
+        long target = 0;
+        if (origin == SEEK_SET) {
+            target = offset;
+        } else if (origin == SEEK_CUR) {
+            target = static_cast<long>(it->second.cursor) + offset;
+        } else if (origin == SEEK_END) {
+            target = len + offset;
+        } else {
+            return false;
+        }
+        if (target < 0 || target > len) return false;
+        it->second.cursor = static_cast<size_t>(target);
+        return true;
+    }
+
+    size_t Tell(Rml::FileHandle file) override {
+        const auto it = m_open_files.find(file);
+        return it != m_open_files.end() ? it->second.cursor : 0u;
+    }
+
+    size_t Length(Rml::FileHandle file) override {
+        const auto it = m_open_files.find(file);
+        return it != m_open_files.end() ? it->second.bytes.size() : 0u;
+    }
+
+private:
+    struct OpenFile {
+        core::Str bytes{};
+        size_t cursor = 0u;
+    };
+
+    [[nodiscard]] static core::Str NormalizePath(core::StrView raw) {
+        std::vector<core::StrView> parts{};
+        const bool leading_slash = !raw.empty() && raw.front() == '/';
+        core::usize i = 0u;
+        while (i < raw.size()) {
+            while (i < raw.size() && (raw[i] == '/' || raw[i] == '\\')) ++i;
+            const core::usize start = i;
+            while (i < raw.size() && raw[i] != '/' && raw[i] != '\\') ++i;
+            const core::StrView seg = raw.substr(start, i - start);
+            if (seg.empty() || seg == ".") continue;
+            if (seg == ".." && !parts.empty() && parts.back() != "..") {
+                parts.pop_back();
+            } else {
+                parts.push_back(seg);
+            }
+        }
+        core::Str out{};
+        if (leading_slash) out.push_back('/');
+        for (core::usize p = 0u; p < parts.size(); ++p) {
+            if (p > 0u) out.push_back('/');
+            out.append(parts[p]);
+        }
+        return out;
+    }
+
+    RmlFileLoader m_loader{};
+    core::u64 m_next_handle = 1u;
+    ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files{};
+};
+
 } // namespace
 
 struct RmlUiHost::Impl {
     RmlSystemBackend system{};
     RmlRenderBackend render{};
     RmlFontBackend font{};
+    RmlFileBackend files{};
     Rml::Context* context = nullptr;
     bool initialized = false;
 };
@@ -290,12 +395,18 @@ bool RmlUiHost::IsAvailable() noexcept {
     return true;
 }
 
+void RmlUiHost::SetFileLoader(RmlFileLoader loader) noexcept {
+    if (m_impl) m_impl->files.SetLoader(loader);
+}
+
 bool RmlUiHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, core::StrView context_name) {
     if (m_impl->initialized) Shutdown();
     Rml::SetSystemInterface(&m_impl->system);
     Rml::SetRenderInterface(&m_impl->render);
     Rml::SetFontEngineInterface(&m_impl->font);
+    Rml::SetFileInterface(&m_impl->files);
     if (!Rml::Initialise()) {
+        Rml::SetFileInterface(nullptr);
         Rml::SetFontEngineInterface(nullptr);
         Rml::SetRenderInterface(nullptr);
         Rml::SetSystemInterface(nullptr);
@@ -307,6 +418,7 @@ bool RmlUiHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, 
     m_impl->context = Rml::CreateContext(name, Rml::Vector2i{w, h});
     if (m_impl->context == nullptr) {
         Rml::Shutdown();
+        Rml::SetFileInterface(nullptr);
         Rml::SetFontEngineInterface(nullptr);
         Rml::SetRenderInterface(nullptr);
         Rml::SetSystemInterface(nullptr);
@@ -324,6 +436,7 @@ void RmlUiHost::Shutdown() noexcept {
         m_impl->context = nullptr;
     }
     Rml::Shutdown();
+    Rml::SetFileInterface(nullptr);
     Rml::SetFontEngineInterface(nullptr);
     Rml::SetRenderInterface(nullptr);
     Rml::SetSystemInterface(nullptr);
@@ -346,6 +459,14 @@ void RmlUiHost::AdvanceClock(core::f64 dt_seconds) noexcept {
 bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     if (!IsInitialized()) return false;
     return Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
+}
+
+bool RmlUiHost::LoadDocument(core::StrView document_path) {
+    if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
+    Rml::ElementDocument* doc = m_impl->context->LoadDocument(Rml::String{document_path});
+    if (doc == nullptr) return false;
+    doc->Show();
+    return true;
 }
 
 bool RmlUiHost::LoadDocumentFromMemory(core::StrView rml_markup) {
@@ -385,6 +506,7 @@ RmlUiHost::~RmlUiHost() = default;
 bool RmlUiHost::IsAvailable() noexcept {
     return false;
 }
+void RmlUiHost::SetFileLoader(RmlFileLoader) noexcept {}
 bool RmlUiHost::Initialize(core::i32, core::i32, core::StrView) {
     return false;
 }
@@ -395,6 +517,9 @@ bool RmlUiHost::IsInitialized() const noexcept {
 void RmlUiHost::Resize(core::i32, core::i32) {}
 void RmlUiHost::AdvanceClock(core::f64) noexcept {}
 bool RmlUiHost::LoadFontFace(core::StrView, bool) {
+    return false;
+}
+bool RmlUiHost::LoadDocument(core::StrView) {
     return false;
 }
 bool RmlUiHost::LoadDocumentFromMemory(core::StrView) {
