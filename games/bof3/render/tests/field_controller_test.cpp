@@ -122,16 +122,21 @@ TEST_CASE("FieldCamera uses retail AREA_CAMERA_STEP = 22 and AreaPresenter isola
     cam.Reset({5.0f, 0.0f, 5.0f});
     CHECK(cam.PitchPsx() == kAreaCameraRestPitch);
     CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+    const f32 expected_iso_elev = -(math::kPi * 0.5f + static_cast<f32>(kAreaCameraRestPitch) * kPsxAngleToRad);
+    CHECK(cam.ToCameraView().angles.x == doctest::Approx(expected_iso_elev));
 
     CameraInput orbit{};
     orbit.view_held = true;
     orbit.right = true;
+    orbit.up = true;
     cam.Tick(orbit, {5.0f, 0.0f, 5.0f});
     CHECK(cam.YawPsx() == kAreaCameraRestYaw + kAreaCameraStep);
+    CHECK(cam.ToCameraView().angles.x < expected_iso_elev);
 
     // Release view button -> eases back by AREA_CAMERA_STEP = 22.
     cam.Tick({}, {5.0f, 0.0f, 5.0f});
     CHECK(cam.YawPsx() == kAreaCameraRestYaw);
+    CHECK(cam.PitchPsx() == kAreaCameraRestPitch);
 
     // Verify simulation RNG stays 100% identical across 4:3, 16:9, and 32:9 viewports.
     const FieldMap area = MakeTestArea(8u, 8u);
@@ -179,6 +184,69 @@ TEST_CASE("Real-disc Act 1 EMI availability on BOF3_DISC (.cue) and BOF3_DISC_DI
 
     verify_source("BOF3_DISC");
     verify_source("BOF3_DISC_DIR");
+}
+
+TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, and solid placement collision") {
+    sim::SimWorld world{};
+    FieldMap area{};
+    area.width = 16u;
+    area.height = 16u;
+    area.cell_flags.assign(16u * 16u, CellFlags::None);
+    area.cell_codes.assign(16u * 16u, 0u);
+    area.corner_heights.assign(16u * 16u, {0.0f, 0.0f, 0.0f, 0.0f});
+
+    // Place a solid blocking NPC at (7, 5).
+    Placement blocker{};
+    blocker.id = 1u;
+    blocker.kind = PlacementKind::Actor;
+    blocker.position = Vec2{7.5f, 5.5f};
+    blocker.blocks_walk = true;
+    area.placements.push_back(blocker);
+
+    FieldController ctrl{};
+    ctrl.SetParty(std::array<CharacterForm, 2>{CharacterForm::Garr, CharacterForm::RyuChild});
+    ctrl.LoadArea(area, Vec3{6.5f, 0.0f, 5.5f}, 3u);
+
+    // 1. Solid placement blocks StepRetailMovement into cell (7, 5).
+    FieldInput east_in{};
+    east_in.move_x = 1;
+    const auto blocked_rep = ctrl.Tick(world, area, east_in);
+    CHECK(blocked_rep.walk_action == WalkStep::Action::Blocked);
+
+    // 2. GarrPush with blocking rock ahead triggers pushed_rock == true; empty space triggers nothing.
+    FieldInput push_in{};
+    push_in.personal_action = true;
+    bool saw_rock_push = false;
+    for (int t = 0; t < 12; ++t) {
+        const auto rep = ctrl.Tick(world, area, t == 0 ? push_in : FieldInput{});
+        if (rep.pushed_rock) saw_rock_push = true;
+    }
+    CHECK(saw_rock_push);
+
+    ctrl.LoadArea(area, Vec3{2.5f, 0.0f, 2.5f}, 3u);
+    bool saw_empty_push = false;
+    for (int t = 0; t < 12; ++t) {
+        const auto rep = ctrl.Tick(world, area, t == 0 ? push_in : FieldInput{});
+        if (rep.pushed_rock) saw_empty_push = true;
+    }
+    CHECK_FALSE(saw_empty_push);
+
+    // 3. Breadcrumb follower trailing follows leader's 90-degree corner path.
+    ctrl.LoadArea(area, Vec3{2.5f, 0.0f, 2.5f}, 3u);
+    for (int t = 0; t < 32; ++t) {
+        FieldInput in{};
+        in.move_x = 1;
+        (void)ctrl.Tick(world, area, in);
+    }
+    const f32 corner_x = ctrl.Leader().position.x;
+    for (int t = 0; t < 32; ++t) {
+        FieldInput in{};
+        in.move_y = 1;
+        (void)ctrl.Tick(world, area, in);
+    }
+    // Follower should have advanced past start along the recorded breadcrumb trail.
+    CHECK(ctrl.Party()[1].position.x > 3.0f);
+    CHECK(ctrl.Party()[1].position.x <= corner_x + 0.01f);
 }
 
 } // namespace

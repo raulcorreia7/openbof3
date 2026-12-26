@@ -153,13 +153,55 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
                              ToRgba(detail::kConfigTitleColor), detail::kLayerText, viewport_w, viewport_h);
 
     const auto rows = detail::MakeConfigRows(options);
+    constexpr f32 kDividerX = 148.0f;
+    constexpr f32 kDividerW = 1.0f;
+    constexpr f32 kDividerH = static_cast<f32>(detail::kConfigOptionCount) * detail::kConfigRowStepY - 4.0f;
+    constexpr openbof::ColorRGBA kDividerColor{0.68f, 0.70f, 0.74f, 0.75f};
+    out.PushQuad({c.X(kDividerX), c.Y(detail::kConfigRowStartY), c.W(kDividerW), c.H(kDividerH)}, kDividerColor,
+                 detail::kLayerText - 1u);
+
+    constexpr auto kSpeedChoices = std::to_array<StrView>({"Slow", "Normal", "Fast"});
+    constexpr auto kColorChoices = std::to_array<StrView>({"Stone", "Blue", "Green", "Amber"});
+    constexpr auto kBgChoices = std::to_array<StrView>({"T1", "T2", "T3", "T4"});
+    constexpr auto kSoundChoices = std::to_array<StrView>({"Stereo", "Mono"});
+    constexpr auto kRunChoices = std::to_array<StrView>({"Off", "On"});
+    constexpr auto kPadChoices = std::to_array<StrView>({"Type A", "Type B"});
+
+    const auto draw_choices = [&](f32 y, Span<const StrView> choices, usize active_idx, bool row_sel) {
+        constexpr openbof::ColorRGBA kChoiceMutedColor{0.58f, 0.60f, 0.65f, 1.0f};
+        constexpr f32 kChoiceStartX = 156.0f;
+        constexpr f32 kChoiceFontPx = 8.5f;
+        constexpr f32 kChoiceAreaW = 122.0f;
+        const f32 step = kChoiceAreaW / static_cast<f32>(choices.size());
+        for (usize j = 0u; j < choices.size(); ++j) {
+            const bool active = (j == active_idx);
+            openbof::ColorRGBA col = kChoiceMutedColor;
+            if (active) col = row_sel ? sel_val : idle_val;
+            (void)presenter.DrawText(out, c, kChoiceStartX + static_cast<f32>(j) * step, y, kChoiceFontPx, choices[j],
+                                     col, detail::kLayerText, viewport_w, viewport_h);
+        }
+    };
+
+    constexpr u32 kRowSound = 3u;
+    constexpr u32 kRowAutorun = 4u;
     for (u32 i = 0u; i < detail::kConfigOptionCount; ++i) {
         const f32 y = detail::kConfigRowStartY + static_cast<f32>(i) * detail::kConfigRowStepY;
         const bool sel = (m_config_row == i);
         (void)presenter.DrawText(out, c, detail::kConfigLabelX, y, detail::kFontPx, rows[i].first,
                                  sel ? sel_lbl : idle_lbl, detail::kLayerText, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, detail::kConfigValueX, y, detail::kFontPx, rows[i].second,
-                                 sel ? sel_val : idle_val, detail::kLayerText, viewport_w, viewport_h);
+        if (i == 0u) {
+            draw_choices(y, kSpeedChoices, options.message_speed % kSpeedChoices.size(), sel);
+        } else if (i == 1u) {
+            draw_choices(y, kColorChoices, options.window_style % kColorChoices.size(), sel);
+        } else if (i == 2u) {
+            draw_choices(y, kBgChoices, options.window_clut % kBgChoices.size(), sel);
+        } else if (i == kRowSound) {
+            draw_choices(y, kSoundChoices, options.mono_sound ? 1u : 0u, sel);
+        } else if (i == kRowAutorun) {
+            draw_choices(y, kRunChoices, options.autorun ? 1u : 0u, sel);
+        } else {
+            draw_choices(y, kPadChoices, options.controller_preset == 0u ? 0u : 1u, sel);
+        }
     }
     const bool start_sel = (m_config_row == kConfigRowCount - 1u);
     (void)presenter.DrawText(out, c, detail::kConfigStartX, detail::kConfigStartY, detail::kFontPx, "Start",

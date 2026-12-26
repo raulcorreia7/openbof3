@@ -83,6 +83,7 @@ void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan in
         dense_idx = pool.entities.size();
         pool.dense_bytes.resize((dense_idx + 1) * elem_size, byte{0});
         pool.entities.push(entity);
+        ++m_attached_counts[entity];
     }
 
     byte* dst = pool.dense_bytes.data() + dense_idx * elem_size;
@@ -132,15 +133,32 @@ bool DynamicPodStorage::RemoveFromPool(Pool& pool, entt::entity entity) noexcept
 }
 
 bool DynamicPodStorage::Remove(StrID type_id, entt::entity entity) noexcept {
-    const auto it = m_pools.find(type_id);
-    if (it == m_pools.end()) return false;
-    return RemoveFromPool(it->second, entity);
+    try {
+        const auto it = m_pools.find(type_id);
+        if (it == m_pools.end()) return false;
+        if (!RemoveFromPool(it->second, entity)) return false;
+        if (const auto cnt = m_attached_counts.find(entity); cnt != m_attached_counts.end()) {
+            if (--cnt->second == 0u) m_attached_counts.erase(cnt);
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 void DynamicPodStorage::OnEntityDestroyed(entt::entity entity) noexcept {
-    for (auto& [_, pool] : m_pools) {
-        if (!pool.entities.contains(entity)) continue;
-        (void)RemoveFromPool(pool, entity);
+    try {
+        if (m_attached_counts.empty()) return;
+        const auto it = m_attached_counts.find(entity);
+        if (it == m_attached_counts.end()) return;
+        usize remaining = it->second;
+        m_attached_counts.erase(it);
+        for (auto& [_, pool] : m_pools) {
+            if (!RemoveFromPool(pool, entity)) continue;
+            if (--remaining == 0u) break;
+        }
+    } catch (...) {
+        return;
     }
 }
 
@@ -182,6 +200,7 @@ std::vector<entt::entity> DynamicPodStorage::Entities(StrID type_id) const {
 
 void DynamicPodStorage::clear() {
     m_pools.clear();
+    m_attached_counts.clear();
 }
 
 } // namespace sim

@@ -18,20 +18,18 @@ constexpr usize kMaxCookJsonDepth = 64u;
 
 // Metadata can contain nested objects, including fields this reader does not use yet.
 [[nodiscard]] bool ValidMetadata(simdjson::dom::element value) {
-    if (value.is_object()) {
+    if (simdjson::dom::object object; value.get_object().get(object) == simdjson::SUCCESS) {
         ankerl::unordered_dense::set<StrView> seen;
-        const auto object = value.get_object().value();
         seen.reserve(object.size());
         for (const auto field : object) {
             if (field.key.contains('\0') || !seen.insert(field.key).second || !ValidMetadata(field.value)) return false;
         }
-    } else if (value.is_array()) {
-        const auto array = value.get_array().value();
+    } else if (simdjson::dom::array array; value.get_array().get(array) == simdjson::SUCCESS) {
         for (const auto item : array) {
             if (!ValidMetadata(item)) return false;
         }
-    } else if (value.is_string()) {
-        return !value.get_string().value().contains('\0');
+    } else if (StrView str; value.get_string().get(str) == simdjson::SUCCESS) {
+        return !str.contains('\0');
     }
     return true;
 }
@@ -71,18 +69,22 @@ constexpr usize kMaxCookJsonDepth = 64u;
     if (err == simdjson::NO_SUCH_FIELD) return {};
     if (err) return std::unexpected(PackError{"failed to read cook_manifest.json entries"});
 
-    if (entries.is_array()) {
-        for (const auto item : entries.get_array().value()) {
-            if (!item.is_object() || !ValidCookEntrySha256(item.get_object().value())) {
+    if (simdjson::dom::array arr; entries.get_array().get(arr) == simdjson::SUCCESS) {
+        for (const auto item : arr) {
+            simdjson::dom::object obj;
+            if (item.get_object().get(obj) != simdjson::SUCCESS || !ValidCookEntrySha256(obj)) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }
         }
         return {};
     }
-    if (entries.is_object()) {
-        for (const auto field : entries.get_object().value()) {
-            const bool ok = (field.value.is_string() && detail::IsSha256Hex(field.value.get_string().value())) ||
-                            (field.value.is_object() && ValidCookEntrySha256(field.value.get_object().value()));
+    if (simdjson::dom::object obj; entries.get_object().get(obj) == simdjson::SUCCESS) {
+        for (const auto field : obj) {
+            StrView digest;
+            simdjson::dom::object entry_obj;
+            const bool ok =
+                (field.value.get_string().get(digest) == simdjson::SUCCESS && detail::IsSha256Hex(digest)) ||
+                (field.value.get_object().get(entry_obj) == simdjson::SUCCESS && ValidCookEntrySha256(entry_obj));
             if (!ok) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }

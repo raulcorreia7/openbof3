@@ -354,4 +354,82 @@ TEST_CASE("bof3_menu: CampMenu TickSkill bounds cursor, transfers skills, and Ti
     CHECK(menu.StatusText() == "Formation set to Attack.");
 }
 
+TEST_CASE(
+    "bof3_menu: Equip swap preserves stacks, multi-candidate picker works, field Purify/Revive, and Diary slots") {
+    GameContent content{};
+    Item sword_a{};
+    sword_a.id = 30u;
+    sword_a.category = 1u;
+    sword_a.slot = 0u;
+    sword_a.name = "Bronze Sword";
+    sword_a.pwr = 8;
+    Item sword_b{};
+    sword_b.id = 31u;
+    sword_b.category = 1u;
+    sword_b.slot = 0u;
+    sword_b.name = "Steel Sword";
+    sword_b.pwr = 16;
+    content.items = {sword_a, sword_b};
+
+    entt::registry reg{};
+    const entt::entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
+    const entt::entity nina = CreateMember(reg, "Nina", 0, 80, 20, 40);
+    reg.emplace<StatusAilments>(ryu, StatusAilments{.mask = 0x80u});
+    party::PartyRoster roster{};
+    party::AddPartyMember(roster, ryu, true);
+    party::AddPartyMember(roster, nina, true);
+    party::Inventory inv{};
+    const core::StrID id_a = ShopController::ItemStackId(1u, 30u);
+    const core::StrID id_b = ShopController::ItemStackId(1u, 31u);
+    party::AddStack(inv, id_a, 1);
+    party::AddStack(inv, id_b, 1);
+
+    CampMenuBindings bindings{.registry = &reg, .roster = &roster, .inventory = &inv, .content = &content};
+    CampMenu menu{};
+    menu.Open(CampMenuTab::Equip);
+
+    // 2 matching weapons -> Confirm opens candidate picker; Down picks Steel Sword; Confirm equips it.
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    CHECK(menu.IsEquipPickerOpen());
+    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    CHECK(menu.EquipPickerRow() == 1u);
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    CHECK_FALSE(menu.IsEquipPickerOpen());
+    CHECK(menu.StatusText() == "Equipped Steel Sword.");
+    CHECK(party::StackCount(inv, id_b) == 0);
+    CHECK(party::StackCount(inv, id_a) == 1);
+
+    // Now only 1 weapon remains in inventory -> Confirm swaps directly AND returns Steel Sword to stack!
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    CHECK(menu.StatusText() == "Equipped Bronze Sword.");
+    CHECK(party::StackCount(inv, id_a) == 0);
+    CHECK(party::StackCount(inv, id_b) == 1);
+
+    // Field Magic Purify clears status; Revive revives KO'd ally.
+    (void)menu.CastFieldMagic(FieldMagicKind::Purify, 2u, 0, ryu, ryu, bindings);
+    CHECK(reg.get<StatusAilments>(ryu).mask == 0u);
+    (void)menu.CastFieldMagic(FieldMagicKind::Revive, 5u, 0, ryu, nina, bindings);
+    CHECK(reg.get<party::Vitals>(nina).hp == 40);
+
+    // CampScene Diary slot picker cycles slots/ports and emits SaveDiarySlot.
+    CampScene camp{};
+    camp.Enter(24u, nullptr, reg, roster);
+    Vec3 diary_pos{0.0f};
+    for (const auto& st : camp.Stations()) {
+        if (st.kind == CampStationKind::DiaryPedestal) diary_pos = st.position;
+    }
+    camp.SetLeaderPosition(diary_pos);
+    const auto open_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster);
+    CHECK(open_out.action == CampAction::OpenDiary);
+    CHECK(camp.IsDiaryOpen());
+    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputDown, reg, roster);
+    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputRight, reg, roster);
+    CHECK(camp.DiarySlot() == 2u);
+    CHECK(camp.DiaryPortIndex() == 1u);
+    const auto save_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster);
+    CHECK(save_out.action == CampAction::SaveDiarySlot);
+    CHECK(save_out.diary_slot == 2u);
+    CHECK(save_out.diary_port_index == 1u);
+}
+
 } // namespace

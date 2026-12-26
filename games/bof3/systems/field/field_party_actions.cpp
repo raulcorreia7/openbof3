@@ -1,4 +1,5 @@
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/field/block_motion.hpp>
 #include <bof3/systems/field/field_controller.hpp>
 #include <engine/sim/world.hpp>
 
@@ -14,6 +15,7 @@ constexpr u32 kSpinSwitchFrames = 4u;
 constexpr u32 kSwitchCameraSpeed = 2u;
 constexpr i32 kSwitchMaxStepHeight = 64;
 constexpr f32 kCellFractionPerTickBase = 1.0f / 16.0f;
+constexpr f32 kPersonalProbeRadiusSq = 2.25f;
 
 constexpr std::array<Vec2, 8> kFacingDirVec{{
     {-1.0f, -1.0f},
@@ -155,7 +157,10 @@ void FieldController::StepGather() {
             m_party[i].position = m_party[0].position;
             m_party[i].facing = m_party[0].facing;
         }
-        if (plan.complete) m_party_gather.Stop();
+        if (plan.complete) {
+            m_party_gather.Stop();
+            ResetFollowerTrail();
+        }
     }
 }
 
@@ -165,8 +170,9 @@ std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::Si
         m_personal_actions.Spawn(world, m_party[0].form, m_party[0].position, m_party[0].facing);
     }
     const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
-    const i32 ahead_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir_ahead.x));
-    const i32 ahead_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir_ahead.y));
+    const Vec2 ahead_pos{m_party[0].position.x + dir_ahead.x, m_party[0].position.z + dir_ahead.y};
+    const i32 ahead_cx = static_cast<i32>(std::floor(ahead_pos.x));
+    const i32 ahead_cz = static_cast<i32>(std::floor(ahead_pos.y));
     i32 ahead_code = 0;
     if (InAreaBounds(area, ahead_cx, ahead_cz)) {
         const usize idx = static_cast<usize>(ahead_cz) * area.width + static_cast<usize>(ahead_cx);
@@ -174,7 +180,27 @@ std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::Si
             ahead_code = static_cast<i32>(area.cell_codes[idx]);
         }
     }
-    return m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, true, ahead_code);
+
+    PersonalActionProbeContext probe{.target_cell_code = ahead_code};
+    if (std::cmp_equal(ahead_code, BlockMotion::kBlockCode) &&
+        TryPushRock(area, ahead_pos, m_party[0].facing, m_party[0].height_fixed)) {
+        probe.has_pushable_rock = true;
+    }
+    for (const auto& p : area.placements) {
+        const f32 dx = p.position.x - ahead_pos.x;
+        const f32 dz = p.position.y - ahead_pos.y;
+        if ((dx * dx + dz * dz) > kPersonalProbeRadiusSq) continue;
+        if (p.kind == PlacementKind::Chest) {
+            probe.has_locked_chest = true;
+        }
+        if (p.blocks_walk && p.kind == PlacementKind::Actor) {
+            if (TryPushRock(area, p.position, m_party[0].facing, m_party[0].height_fixed)) {
+                probe.has_pushable_rock = true;
+            }
+            probe.has_destructible_target = true;
+        }
+    }
+    return m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, probe);
 }
 
 } // namespace bof3::field

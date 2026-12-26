@@ -52,7 +52,12 @@ struct BatlSubOutcome {
     bool victory = false;
     bool defeat = false;
     bool escaped = false;
+    bool escape_failed = false;
+    bool countered = false;
     u32 turns_executed = 0u;
+    entt::entity acted_actor = entt::null;
+    ActionKind acted_kind = ActionKind::None;
+    u32 acted_ability_id = 0u;
 };
 
 struct BatlSubStepContext {
@@ -70,6 +75,7 @@ struct BatlSubStepContext {
     sim::DeterministicRng& rng;
     party::Inventory* inventory = nullptr;
     sim::EventBus* bus = nullptr;
+    Span<const Enemy> enemy_defs{};
 };
 
 class BatlSubOverlay {
@@ -87,7 +93,7 @@ public:
              bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
              const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
              const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-             party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
+             party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr, Span<const Enemy> enemy_defs = {});
 };
 
 // batl_end: retail victory screen state machine (EXP split -> level-up -> Zenny + drops -> exit to area).

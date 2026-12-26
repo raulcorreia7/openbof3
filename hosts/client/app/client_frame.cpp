@@ -96,8 +96,9 @@ void Client::PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool
     if (take_screenshot) Screenshot();
     DrawOverlays();
     m_present.renderer.SetPostConfig(m_services.nextgen.EffectivePostConfig());
+    m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y,
-                                 cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
+                                 cmd.capture.empty() ? nullptr : cmd.capture.c_str(), &m_sim.bridge))
         throw std::runtime_error(error_msg);
 }
 
@@ -114,7 +115,9 @@ void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Cl
     DrawOverlays();
     m_present.renderer.SetPostConfig(m_services.nextgen.EffectivePostConfig());
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
-    if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, capture_path))
+    m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
+    if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, capture_path,
+                                 &m_sim.bridge))
         throw std::runtime_error("GPU draw or capture failed");
     ENGINE_PROFILE_FRAME_MARK();
 }

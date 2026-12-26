@@ -56,7 +56,7 @@ inline bool ApplyRecoveryToEntity(entt::registry& reg, entt::entity entity, Reco
     if (cond == nullptr || !cond->joined || vitals == nullptr) return false;
 
     // Clear fatigue and all negative status/ailment/debuff bits (even on KO'd members).
-    using core::operator""_id;
+    using ::core::literals::operator""_id;
     cond->fatigue = 0;
     cond->status_mask &= ~kAllNegativeStatusMask;
     DetachModifiersBySource(reg, entity, "debuff.fatigue"_id);

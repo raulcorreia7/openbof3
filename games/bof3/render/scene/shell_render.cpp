@@ -14,6 +14,7 @@ namespace {
 
 constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
 constexpr u32 kStampWidthShift = 32u;
+constexpr u32 kStampShiftLeft = 6u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kSpriteLayer = 4u;
 constexpr u64 kEnemyTexBaseId = 0x400000ULL;
@@ -52,8 +53,8 @@ constexpr usize kAdultNinaBattleSlot = 52u;
 constexpr usize kKaiserDragonBattleSlot = 53u;
 constexpr usize kAltDragonSpriteBaseSlot = 55u;
 constexpr usize kDragonBaseFormCount = 9u;
-constexpr f32 kBattleRingCenterX = 64.0f;
-constexpr f32 kBattleRingCenterY = 114.0f;
+constexpr f32 kBattleRingCenterX = 136.0f;
+constexpr f32 kBattleRingCenterY = 104.0f;
 constexpr usize kBattleMaxPartyCards = 3u;
 constexpr u32 kPortraitActorMod = 7u;
 constexpr i32 kDefaultCameraYawDeg = 45;
@@ -91,7 +92,7 @@ constexpr openbof::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
     if (bytes.empty()) return dim;
     const std::string_view sv{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     const u64 data = ankerl::unordered_dense::hash<std::string_view>{}(sv);
-    return dim ^ (data + kStampHashMix + (dim << 6u) + (dim >> 2u));
+    return dim ^ (data + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
 }
 
 void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
@@ -624,6 +625,16 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count};
     hud_view.popups = Span<const battle::BattleDamagePopup>{popup_views.data(), popup_count};
     hud_view.banner = battle.banner;
+    if (hud_view.banner.empty() && battle.phase == BattlePhase::Command &&
+        battle.ring.Layer() == battle::RingLayer::TargetSelect) {
+        if (battle.ring.TargetAll()) {
+            hud_view.banner = battle.targeting_allies ? "All Allies" : "All Enemies";
+        } else if (battle.targeting_allies && battle.ring.TargetCursor() < card_count) {
+            hud_view.banner = cards[battle.ring.TargetCursor()].name;
+        } else if (!battle.targeting_allies && battle.ring.TargetCursor() < battle.enemy_defs.size()) {
+            hud_view.banner = battle.enemy_defs[battle.ring.TargetCursor()].name;
+        }
+    }
     hud_view.submenu.open = battle.submenu_open;
     hud_view.submenu.title = battle.submenu_title;
     hud_view.submenu.entries =
@@ -900,6 +911,9 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
 
 void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*alpha*/) const {
     if (!openbof::SupportsPlay(services)) return;
+    if (openbof::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
+        (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);
+    }
     if (!m_ui_presenter.IsUploaded() && m_content != nullptr && openbof::SupportsRender(services)) {
         (void)m_ui_presenter.Upload(services, *m_content);
     }

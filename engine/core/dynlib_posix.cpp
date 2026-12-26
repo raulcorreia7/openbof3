@@ -6,6 +6,8 @@
 #include <filesystem>
 #if defined(__linux__)
   #include <link.h>
+#elif defined(__APPLE__)
+  #include <mach-o/dyld.h>
 #endif
 
 namespace core {
@@ -67,6 +69,15 @@ bool DynLib::IsModuleMapped(StrView path_substring) noexcept {
         },
         &ctx);
     return ctx.found;
+#elif defined(__APPLE__)
+    const u32 count = ::_dyld_image_count();
+    for (u32 i = 0u; i < count; ++i) {
+        const char* name = ::_dyld_get_image_name(i);
+        if (name != nullptr && StrView{name}.contains(path_substring)) {
+            return true;
+        }
+    }
+    return false;
 #else
     return false;
 #endif

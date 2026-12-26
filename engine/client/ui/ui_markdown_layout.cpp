@@ -256,34 +256,76 @@ const MarkdownLayout& UIMarkdownLayoutCache::GetOrBuild(StrView utf8, f32 max_wi
     const u64 src_hash = core::HashStr64(utf8);
     const u64 t_hash = HashTheme(theme);
     const f32 clamped_w = std::max(1.0f, max_width);
-    if (m_valid && m_cached_source_hash == src_hash && m_cached_source_len == utf8.size() &&
-        m_cached_theme_hash == t_hash && m_cached_gfm == enable_gfm &&
-        std::abs(m_cached_max_width - clamped_w) < kWidthCacheEpsilon) {
-        return m_cached_layout;
+    const auto matches = [&](usize idx) noexcept {
+        const EntryKey& key = m_keys[idx];
+        return key.valid && key.source_hash == src_hash && key.source_len == utf8.size() && key.theme_hash == t_hash &&
+               key.gfm == enable_gfm && std::abs(key.max_width - clamped_w) < kWidthCacheEpsilon;
+    };
+
+    if (matches(m_last_hit)) {
+        m_last_used[m_last_hit] = ++m_use_tick;
+        return m_layouts[m_last_hit];
     }
 
-    m_cached_layout = MarkdownLayout{};
+    usize victim = 0u;
+    u64 oldest_tick = m_last_used[0];
+    bool found_empty = !m_keys[0].valid;
+    for (usize i = 0u; i < kCapacity; ++i) {
+        if (matches(i)) {
+            m_last_hit = i;
+            m_last_used[i] = ++m_use_tick;
+            return m_layouts[i];
+        }
+        if (!found_empty) {
+            if (!m_keys[i].valid) {
+                victim = i;
+                found_empty = true;
+            } else if (m_last_used[i] < oldest_tick) {
+                oldest_tick = m_last_used[i];
+                victim = i;
+            }
+        }
+    }
+
+    MarkdownLayout& layout = m_layouts[victim];
+    layout.quads.clear();
+    layout.labels.clear();
+    layout.content_width = 0.0f;
+    layout.content_height = 0.0f;
     if (auto parsed = ParseUiMarkdown(utf8, enable_gfm); parsed.has_value()) {
         f32 cursor_y = 0.0f;
         for (const MarkdownBlock& blk : parsed->blocks) {
-            LayoutSingleBlock(m_cached_layout, blk, theme, measure, clamped_w, cursor_y);
+            LayoutSingleBlock(layout, blk, theme, measure, clamped_w, cursor_y);
         }
-        m_cached_layout.content_height = cursor_y;
+        layout.content_height = cursor_y;
     }
 
-    m_cached_source_hash = src_hash;
-    m_cached_source_len = utf8.size();
-    m_cached_theme_hash = t_hash;
-    m_cached_max_width = clamped_w;
-    m_cached_gfm = enable_gfm;
-    m_valid = true;
+    m_keys[victim] = EntryKey{
+        .source_hash = src_hash,
+        .source_len = utf8.size(),
+        .theme_hash = t_hash,
+        .max_width = clamped_w,
+        .gfm = enable_gfm,
+        .valid = true,
+    };
+    m_last_used[victim] = ++m_use_tick;
+    m_last_hit = victim;
     ++m_rebuild_count;
-    return m_cached_layout;
+    return layout;
 }
 
 void UIMarkdownLayoutCache::Invalidate() noexcept {
-    m_valid = false;
-    m_cached_layout = MarkdownLayout{};
+    for (usize i = 0u; i < kCapacity; ++i) {
+        m_keys[i] = EntryKey{};
+        m_last_used[i] = 0u;
+        m_layouts[i] = MarkdownLayout{};
+    }
+    m_last_hit = 0u;
+    m_use_tick = 0u;
+}
+
+bool UIMarkdownLayoutCache::IsValid() const noexcept {
+    return std::ranges::any_of(m_keys, [](const EntryKey& key) { return key.valid; });
 }
 
 } // namespace client

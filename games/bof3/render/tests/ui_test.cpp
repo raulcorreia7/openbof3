@@ -432,7 +432,13 @@ TEST_CASE("bof3_ui DrawWindow groups edge sprites by texture and PushLabel prese
     UiDrawBatch batch{};
     const ViewportCanvas canvas = RetailUiPresenter::MakeCanvas(640u, 480u);
     presenter.DrawWindow(batch, SkinFromIndex(0u, 0u), canvas, {20.0f, 58.0f, 153.0f, 154.0f});
-    auto sorted = batch.sprites;
+    CHECK(!batch.sprites.empty());
+    CHECK(!batch.quads.empty());
+
+    UiDrawBatch ornate_batch{};
+    presenter.DrawWindow(ornate_batch, SkinFromIndex(4u, 0u), canvas, {20.0f, 58.0f, 153.0f, 154.0f});
+    CHECK(ornate_batch.quads.empty());
+    auto sorted = ornate_batch.sprites;
     std::ranges::stable_sort(sorted, [](const auto& a, const auto& b) { return a.layer < b.layer; });
     usize batches = 0u;
     u64 prev_tex = 0u;

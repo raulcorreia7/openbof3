@@ -1,4 +1,6 @@
+#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/growth_table.hpp>
+#include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include "scene_host_internal.hpp"
 
@@ -8,22 +10,26 @@
 #include <utility>
 
 namespace bof3::scene {
+using namespace ::core::literals;
 namespace {
 
 constexpr u32 kTurnAnimDurationTicks = 12u;
-constexpr u32 kTurnImpactTick = 6u;
 constexpr u32 kHurtFlashDurationTicks = 8u;
 constexpr u32 kExamineReportTicks = 90u;
 constexpr u32 kBattleMaxSpellWaitTicks = 90u;
 constexpr u32 kPopupLifetimeTicks = 24u;
 constexpr usize kMaxBattlePopups = 16u;
 constexpr usize kPopupColumnMod = 4u;
-constexpr usize kMaxBattleEnemies = 8u;
 constexpr usize kMaxBattleParty = 4u;
 constexpr u32 kDragonTransformCommandId = 0xFFFF0001u;
 constexpr u32 kDragonRevertCommandId = 0xFFFF0002u;
 constexpr u32 kDragonConfirmGenesId = 0xFFFF0003u;
 constexpr u32 kGeneFlagBase = 1024u;
+constexpr i32 kBaseObserveLearnPct = 50;
+constexpr i32 kObserveIntBonusPct = 25;
+constexpr i32 kMaxObserveLearnPct = 100;
+constexpr u32 kBattleOnlyStatusMask =
+    static_cast<u32>(kBattleStatusSleeping | kBattleStatusConfused | kBattleStatusBlind | kBattleStatusParalyzed);
 constexpr f32 kBattleOriginX = 10.0f;
 constexpr f32 kBattleEnemyOriginZ = 10.0f;
 constexpr f32 kBattlePartyOriginZ = 14.5f;
@@ -95,6 +101,32 @@ void RevertAllActiveDragons(ShellHost& host) {
             (void)party::DragonCatalog::Revert(reg, member);
         }
     }
+}
+
+void CleanupBattleState(ShellHost& host, BattleScene& battle, party::BattleOutcome outcome) {
+    RevertAllActiveDragons(host);
+    auto& reg = host.Registry();
+    for (const entt::entity member : host.Roster().active_members) {
+        if (member == entt::null || !reg.valid(member)) continue;
+        party::DetachModifiersBySource(reg, member, "bof3.battle_buff"_id);
+        party::DetachModifiersBySource(reg, member, "bof3.battle_debuff"_id);
+        party::DetachModifiersBySource(reg, member, "bof3.formation"_id);
+        if (auto* st = reg.try_get<StatusAilments>(member)) {
+            st->mask &= ~kBattleOnlyStatusMask;
+        }
+        if (auto* comb = reg.try_get<Combatant>(member)) {
+            comb->guarding = false;
+            comb->observing = false;
+        }
+    }
+    (void)party::ResolveDirtyStats(reg);
+    if (outcome != party::BattleOutcome::Defeat) {
+        (void)party::ApplyPostBattleRecovery(reg, host.Roster(), party::RecoveryMode::Revive, outcome);
+    }
+    for (const entt::entity enemy : battle.enemies) {
+        if (enemy != entt::null && reg.valid(enemy)) reg.destroy(enemy);
+    }
+    battle.enemies.clear();
 }
 
 [[nodiscard]] StrView MemberGrowthSlug(const entt::registry& reg, entt::entity member) noexcept {
@@ -584,25 +616,40 @@ void PerformExamineAction(ShellHost& host, BattleScene& battle, entt::entity tar
     }
 }
 
-void TryObserveEnemySkill(ShellHost& host, BattleScene& battle, entt::entity actor, entt::entity target) {
+[[nodiscard]] StrView AbilityDisplayName(const GameContent* content, u32 ability_id) noexcept {
+    if (content != nullptr) {
+        for (const auto& ab : content->abilities) {
+            if (ab.id == ability_id && !ab.name.empty()) return ab.name;
+        }
+    }
+    return {};
+}
+
+void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, entt::entity caster, u32 ability_id) {
+    if (ability_id == 0u) return;
     auto& reg = host.Registry();
-    for (usize i = 0u; i < battle.enemies.size() && i < battle.enemy_defs.size(); ++i) {
-        if (battle.enemies[i] != target) continue;
-        const auto& skills = battle.enemy_defs[i].skills;
-        if (skills.empty()) {
-            battle.banner = "Observing enemy...";
-            return;
+    const auto* caster_comb = reg.try_get<Combatant>(caster);
+    if (caster_comb == nullptr || caster_comb->is_ally) return;
+    const auto* caster_attrs = reg.try_get<party::ResolvedAttributes>(caster);
+    const i64 enemy_int = caster_attrs != nullptr ? caster_attrs->intelligence : 0;
+
+    for (const entt::entity member : host.Roster().active_members) {
+        if (!IsAlive(reg, member)) continue;
+        const auto* mcomb = reg.try_get<Combatant>(member);
+        if (mcomb == nullptr || !mcomb->observing) continue;
+        auto& book = reg.get_or_emplace<menu::SkillNoteBook>(member);
+        if (book.HasSkill(ability_id)) continue;
+        const auto* mattrs = reg.try_get<party::ResolvedAttributes>(member);
+        const i64 member_int = mattrs != nullptr ? mattrs->intelligence : 0;
+        const i32 pct = std::min<i32>(kMaxObserveLearnPct,
+                                      kBaseObserveLearnPct + (member_int >= enemy_int ? kObserveIntBonusPct : 0));
+        if (host.BattleRng().RollPercent(pct, true) && book.AddSkill(ability_id)) {
+            const StrView ab_name = AbilityDisplayName(host.Content(), ability_id);
+            battle.banner = ab_name.empty()
+                                ? std::format("{} learned skill #{}!", MemberDisplayName(reg, member), ability_id)
+                                : std::format("{} learned {}!", MemberDisplayName(reg, member), ab_name);
+            host.PlaySfxCue(kSfxVictory);
         }
-        auto& book = reg.get_or_emplace<menu::SkillNoteBook>(actor);
-        for (const u32 sid : skills) {
-            if (sid != 0u && book.AddSkill(sid)) {
-                battle.banner = std::format("Learned skill #{}!", sid);
-                host.PlaySfxCue(kSfxVictory);
-                return;
-            }
-        }
-        battle.banner = "Nothing new to learn.";
-        return;
     }
 }
 
@@ -611,14 +658,6 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
     const auto& reg = host.Registry();
     if (battle.active_actor_index >= party.size()) return;
     const entt::entity actor = party[battle.active_actor_index];
-
-    if (res.choice.kind == ActionKind::Escape && !battle.scripted) {
-        battle.phase = BattlePhase::Escaped;
-        battle.action_ticks = kTurnAnimDurationTicks;
-        battle.banner = "Escaped!";
-        host.PlaySfxCue(kSfxCancel);
-        return;
-    }
 
     CommandChoice choice = res.choice;
     if (choice.target == entt::null) {
@@ -632,7 +671,7 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
         return;
     }
     if (choice.kind == ActionKind::Observe) {
-        TryObserveEnemySkill(host, battle, actor, choice.target);
+        battle.banner = "Observing enemy...";
     }
 
     battle.committed.emplace_back(actor, choice);
@@ -644,6 +683,44 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
         battle.ring.Reset();
         battle.targeting_allies = false;
         battle.ring.SetTargetPool(battle.enemies);
+    }
+}
+
+void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const entt::entity> party,
+                           Span<const entt::entity> enemies, BattleScene& battle) {
+    for (const auto& ev : events) {
+        usize slot = 0u;
+        bool is_party = false;
+        bool matched = false;
+        for (usize i = 0u; i < party.size(); ++i) {
+            if (party[i] == ev.defender) {
+                slot = i;
+                is_party = true;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            for (usize i = 0u; i < enemies.size(); ++i) {
+                if (enemies[i] == ev.defender) {
+                    slot = i;
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (!matched) continue;
+        PushPopup(battle.popups, slot, ev.amount, ev.healed, ev.critical, ev.missed, is_party);
+        if (!ev.missed && !ev.healed && ev.amount > 0) {
+            battle.hurt_flash_entity = ev.defender;
+            battle.hurt_flash_ticks = kHurtFlashDurationTicks;
+        }
+    }
+}
+
+void SyncRoundPrevHp(const entt::registry& reg, Span<const entt::entity> actors, std::span<i64> prev_hp) noexcept {
+    for (usize i = 0u; i < actors.size() && i < prev_hp.size(); ++i) {
+        if (const auto* v = reg.try_get<party::Vitals>(actors[i])) prev_hp[i] = v->hp;
     }
 }
 
@@ -810,17 +887,39 @@ void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
 
     const u32 impact_tick = EffectiveTurnDuration(battle) / 2u;
     if (battle.exec_turn_ticks == impact_tick) {
+        host.Bus().FlushType<DamageDealt>();
+        std::vector<DamageDealt> turn_damage{};
+        const auto sub = host.Bus().Subscribe<DamageDealt>([&](const DamageDealt& ev) { turn_damage.push_back(ev); });
         const auto turn = story::battle::BatlSubOverlay::StepTurn(
             reg, host.Content(), party, battle.enemies, battle.committed, battle.formation, battle.escape_attempts,
             battle.scripted, combat_opts, battle.scheduler, battle.resolver, host.BattleRng(), &host.Inventory(),
-            &host.Bus());
-        EmitHpDeltaPopups(reg, battle.enemies, battle.round_prev_enemy_hp, false, battle);
-        EmitHpDeltaPopups(reg, party, battle.round_prev_party_hp, true, battle);
+            &host.Bus(), battle.enemy_defs);
+        host.Bus().FlushType<DamageDealt>();
+        if (!turn_damage.empty()) {
+            EmitDamageEventPopups(turn_damage, party, battle.enemies, battle);
+            SyncRoundPrevHp(reg, battle.enemies, battle.round_prev_enemy_hp);
+            SyncRoundPrevHp(reg, party, battle.round_prev_party_hp);
+        } else {
+            EmitHpDeltaPopups(reg, battle.enemies, battle.round_prev_enemy_hp, false, battle);
+            EmitHpDeltaPopups(reg, party, battle.round_prev_party_hp, true, battle);
+        }
+        if (turn.countered) {
+            battle.banner = "Counter!";
+            host.PlaySfxCue(kSfxHit);
+        }
+        if (turn.acted_kind == ActionKind::Ability && turn.acted_ability_id != 0u) {
+            TryLearnObservedEnemySkill(host, battle, turn.acted_actor, turn.acted_ability_id);
+        }
         if (turn.escaped) {
             battle.phase = BattlePhase::Escaped;
             battle.action_ticks = kTurnAnimDurationTicks;
             battle.banner = "Escaped!";
+            host.PlaySfxCue(kSfxCancel);
             return;
+        }
+        if (turn.escape_failed) {
+            battle.banner = battle.scripted ? "Cannot escape!" : "Couldn't escape!";
+            host.PlaySfxCue(kSfxCancel);
         }
         if (turn.victory || turn.defeat || turn.round_finished) {
             FinalizeBattleRound(host, battle, combat_opts);
@@ -896,14 +995,14 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
                 more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
             }
             if (!more) {
-                RevertAllActiveDragons(host);
+                CleanupBattleState(host, battle, party::BattleOutcome::Victory);
                 host.ReturnToField();
             }
         }
         return true;
     case BattlePhase::Escaped:
         if (ack || battle.action_ticks == 0u) {
-            RevertAllActiveDragons(host);
+            CleanupBattleState(host, battle, party::BattleOutcome::ReturnToArea);
             host.ReturnToField();
         } else {
             --battle.action_ticks;
@@ -911,7 +1010,7 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
         return true;
     case BattlePhase::Defeat:
         if (ack) {
-            RevertAllActiveDragons(host);
+            CleanupBattleState(host, battle, party::BattleOutcome::Defeat);
             host.EnterTitle(nullptr);
         }
         return true;

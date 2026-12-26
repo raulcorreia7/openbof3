@@ -1,13 +1,21 @@
 #include <engine/core/dynlib.hpp>
 #include <engine/core/utf8.hpp>
 
+#ifndef NOMINMAX
+  #define NOMINMAX
+#endif
 #ifndef WIN32_LEAN_AND_MEAN
   #define WIN32_LEAN_AND_MEAN
 #endif
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <filesystem>
 #include <string>
+// clang-format off
 #include <windows.h>
+#include <tlhelp32.h>
+// clang-format on
 
 namespace core {
 
@@ -63,9 +71,39 @@ void* DynLib::Symbol(cstr name) const noexcept {
 }
 
 bool DynLib::IsModuleMapped(StrView path_substring) noexcept {
-    const auto native = PathFromUtf8(path_substring);
-    if (native.empty()) return false;
-    return ::GetModuleHandleW(native.c_str()) != nullptr;
+    if (path_substring.empty()) return false;
+    try {
+        const auto native = PathFromUtf8(path_substring);
+        if (!native.empty() && ::GetModuleHandleW(native.c_str()) != nullptr) return true;
+
+        const HANDLE snap =
+            ::CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, ::GetCurrentProcessId());
+        if (snap == INVALID_HANDLE_VALUE) return false;
+        auto to_lower = [](StrView s) {
+            Str out(s);
+            std::ranges::transform(out, out.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return out;
+        };
+        const Str needle = to_lower(path_substring);
+        MODULEENTRY32W entry{};
+        entry.dwSize = sizeof(entry);
+        bool found = false;
+        if (::Module32FirstW(snap, &entry) != 0) {
+            do {
+                const Str exe_path = to_lower(PathToUtf8(std::filesystem::path(entry.szExePath)));
+                const Str mod_name = to_lower(PathToUtf8(std::filesystem::path(entry.szModule)));
+                if (exe_path.contains(needle) || mod_name.contains(needle)) {
+                    found = true;
+                    break;
+                }
+            } while (::Module32NextW(snap, &entry) != 0);
+        }
+        ::CloseHandle(snap);
+        return found;
+    } catch (...) {
+        return false;
+    }
 }
 
 } // namespace core

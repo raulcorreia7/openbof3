@@ -93,4 +93,53 @@ TEST_CASE("ActorScriptVM executes flow, walk, stage, sound, appearance, wait, co
     CHECK(emitter.ActivePaletteFadeCount() == 0u);
 }
 
+TEST_CASE("ActorScriptVM resolves 4KB label jumps, first duplicate label, and trailing 0x0A safely") {
+    constexpr usize kSize = 4096u;
+    std::vector<u8> code(kSize, 0x80u);
+    // Entry jump to label 0x10; duplicate label 0x10 later must not override the first occurrence.
+    code[0] = 0x01u;
+    code[1] = 0x40u;
+    code[2] = 0x10u;
+
+    const usize p10 = kSize - 24u;
+    code[p10 + 0u] = 0x0Au;
+    code[p10 + 1u] = 0x10u;
+    code[p10 + 2u] = 0xA2u; // var[0]++
+    code[p10 + 3u] = 0x04u; // if var[0] == 4 goto label 0x20 else goto label 0x11
+    code[p10 + 4u] = 4u;
+    code[p10 + 5u] = 0u;
+    code[p10 + 6u] = 0x40u;
+    code[p10 + 7u] = 0x20u;
+    code[p10 + 8u] = 0x40u;
+    code[p10 + 9u] = 0x11u;
+
+    const usize p11 = kSize - 12u;
+    code[p11 + 0u] = 0x0Au;
+    code[p11 + 1u] = 0x11u;
+    code[p11 + 2u] = 0x01u;
+    code[p11 + 3u] = 0x40u;
+    code[p11 + 4u] = 0x10u;
+
+    const usize p20 = kSize - 6u;
+    code[p20 + 0u] = 0x0Au;
+    code[p20 + 1u] = 0x20u;
+    code[p20 + 2u] = 0xE5u; // EndScript
+
+    // Duplicate label 0x10 after 0x20 and dangling 0x0A at final byte.
+    code[kSize - 3u] = 0x0Au;
+    code[kSize - 2u] = 0x10u;
+    code[kSize - 1u] = 0x0Au;
+
+    CHECK(ActorScriptVM::FindLabel(code, 0x10u) == static_cast<u16>(p10 + 2u));
+    CHECK(ActorScriptVM::FindLabel(code, 0x20u) == static_cast<u16>(p20 + 2u));
+    CHECK_FALSE(ActorScriptVM::FindLabel(code, 0x99u).has_value());
+
+    ActorScriptHost host{};
+    ActorScriptState st{};
+    const auto out = ActorScriptVM::Step(code, st, host);
+    CHECK(out.ended);
+    CHECK(host.vars[0] == 4u);
+    CHECK(st.pc == static_cast<u16>(p20 + 2u));
+}
+
 } // namespace

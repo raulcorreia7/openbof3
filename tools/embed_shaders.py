@@ -32,9 +32,52 @@ def collect_shaders(shader_dir: pathlib.Path) -> list[tuple[str, str]]:
 def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
     header = entries["common/scene_header.glsl"]
     hd_header = entries["scene/scene_hd_header.glsl"]
+    world_header = header.replace(" in vec2 uv;", " noperspective in vec2 uv;").replace(
+        " in vec4 tint;", " noperspective in vec4 tint;"
+    )
+    world_hd_header = hd_header.replace(
+        " in vec2 uv;", " noperspective in vec2 uv;"
+    ).replace(" in vec4 tint;", " noperspective in vec4 tint;")
     helpers = entries["common/present_helpers.glsl"]
     stages: list[tuple[str, str, str]] = [
         ("scene.vert", "vert", entries["scene/scene.vert"]),
+        ("scene_world.vert", "vert", entries["scene/scene_world.vert"]),
+        ("scene_world.frag", "frag", world_header + entries["scene/scene.frag"]),
+        (
+            "scene_world_cutout.frag",
+            "frag",
+            world_header + entries["scene/scene_cutout.frag"],
+        ),
+        (
+            "scene_world_flash.frag",
+            "frag",
+            world_header + entries["scene/scene_flash.frag"],
+        ),
+        (
+            "scene_world_flash_cutout.frag",
+            "frag",
+            world_header + entries["scene/scene_flash_cutout.frag"],
+        ),
+        (
+            "scene_world_hd.frag",
+            "frag",
+            world_hd_header + entries["scene/scene_hd.frag"],
+        ),
+        (
+            "scene_world_hd_cutout.frag",
+            "frag",
+            world_hd_header + entries["scene/scene_hd_cutout.frag"],
+        ),
+        (
+            "scene_world_hd_flash.frag",
+            "frag",
+            world_hd_header + entries["scene/scene_hd_flash.frag"],
+        ),
+        (
+            "scene_world_hd_flash_cutout.frag",
+            "frag",
+            world_hd_header + entries["scene/scene_hd_flash_cutout.frag"],
+        ),
         ("scene.frag", "frag", header + entries["scene/scene.frag"]),
         ("scene_cutout.frag", "frag", header + entries["scene/scene_cutout.frag"]),
         ("scene_flash.frag", "frag", header + entries["scene/scene_flash.frag"]),

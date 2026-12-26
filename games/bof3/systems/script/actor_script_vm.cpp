@@ -1,6 +1,7 @@
 #include <bof3/systems/script/actor_script_vm.hpp>
 
 #include <array>
+#include <cstring>
 
 namespace bof3::script {
 namespace {
@@ -97,9 +98,45 @@ constexpr std::array<Vec2, kFacingCount> kFacingStepVec{{
     return static_cast<u16>((static_cast<u16>(ReadU8(code, pos)) << kByteShift) | ReadU8(code, pos + 1u));
 }
 
-[[nodiscard]] u16 ResolveJumpTarget(Span<const u8> code, u16 raw) noexcept {
+constexpr usize kLabelTableSize = 256u;
+constexpr usize kMaxIndexedBytecodeSize = 65535u;
+
+struct LabelTable {
+    std::array<u16, kLabelTableSize> offsets; // Filled lazily on first label jump.
+    bool built = false;
+    bool usable = false;
+
+    void EnsureBuilt(Span<const u8> code) noexcept {
+        if (built) return;
+        built = true;
+        if (code.size() < 2u || code.size() > kMaxIndexedBytecodeSize) return;
+        usable = true;
+        offsets.fill(0u);
+        const u8* const base = code.data();
+        const u8* cur = base;
+        const u8* const end = base + code.size() - 1u;
+        while (cur < end) {
+            const auto* hit = static_cast<const u8*>(std::memchr(cur, kOpFlowSkipLabel, static_cast<usize>(end - cur)));
+            if (hit == nullptr) break;
+            const u8 lbl = hit[1];
+            if (offsets[lbl] == 0u) {
+                offsets[lbl] = static_cast<u16>(static_cast<usize>(hit - base) + 2u);
+            }
+            cur = hit + 1;
+        }
+    }
+
+    [[nodiscard]] Opt<u16> Lookup(Span<const u8> code, u8 label_id) noexcept {
+        EnsureBuilt(code);
+        if (!usable) return ActorScriptVM::FindLabel(code, label_id);
+        const u16 off = offsets[label_id];
+        return off != 0u ? Opt<u16>{off} : std::nullopt;
+    }
+};
+
+[[nodiscard]] u16 ResolveJumpTarget(Span<const u8> code, u16 raw, LabelTable& labels) noexcept {
     if ((raw & kLabelFlag) != 0u) {
-        const auto found = ActorScriptVM::FindLabel(code, static_cast<u8>(raw & kByteMaskU16));
+        const auto found = labels.Lookup(code, static_cast<u8>(raw & kByteMaskU16));
         if (found.has_value()) return *found;
     }
     return raw;
@@ -111,15 +148,16 @@ constexpr std::array<Vec2, kFacingCount> kFacingStepVec{{
     return (rhs & lhs) != 0u;
 }
 
-void ExecFlowBranch(Span<const u8> code, u8 op, usize pc, ActorScriptState& state, ActorScriptHost& host) {
+void ExecFlowBranch(Span<const u8> code, u8 op, usize pc, ActorScriptState& state, ActorScriptHost& host,
+                    LabelTable& labels) {
     host.RecordModule(ActorScriptModule::FlowBranch);
     const u8 lhs_raw = ReadU8(code, pc + 1u);
     const u8 rhs = host.vars[ReadU8(code, pc + 2u) & kVarIndexMask];
     const bool lhs_is_var = (op == kOpFlowIfVarsEq || op == kOpFlowIfVarsLt || op == kOpFlowIfVarsMask);
     const u8 lhs = lhs_is_var ? host.vars[lhs_raw & kVarIndexMask] : lhs_raw;
-    const u16 then_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff3));
-    const u16 else_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff5));
-    state.pc = EvalFlowCondition(op, lhs, rhs) ? then_tgt : else_tgt;
+    const bool take_then = EvalFlowCondition(op, lhs, rhs);
+    const u16 raw_tgt = ReadBeU16(code, pc + (take_then ? kArgOff3 : kArgOff5));
+    state.pc = ResolveJumpTarget(code, raw_tgt, labels);
 }
 
 void ExecFlowLoop(Span<const u8> code, usize pc, ActorScriptState& state, ActorScriptHost& host) {
@@ -183,6 +221,39 @@ bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& st
     }
 }
 
+bool ExecFlowWithLabels(Span<const u8> code, u8 op, ActorScriptState& state, ActorScriptHost& host,
+                        ActorStepOutcome& out, LabelTable& labels) {
+    const usize pc = state.pc;
+    switch (op) {
+    case kOpFlowEndZero:
+        state.ended = true;
+        out.ended = true;
+        return false;
+    case kOpFlowJump:
+        host.RecordModule(ActorScriptModule::FlowJump);
+        state.pc = ResolveJumpTarget(code, ReadBeU16(code, pc + 1u), labels);
+        return true;
+    case kOpFlowLoop:
+        ExecFlowLoop(code, pc, state, host);
+        return true;
+    case kOpFlowCallArea:
+        host.RecordModule(ActorScriptModule::FlowCallArea);
+        host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::CallAreaScript, .param_a = ReadU8(code, pc + 1u)});
+        state.pc = static_cast<u16>(pc + 2u);
+        return true;
+    case kOpFlowIfVarEq:
+    case kOpFlowIfVarsEq:
+    case kOpFlowIfVarLt:
+    case kOpFlowIfVarsLt:
+    case kOpFlowIfVarMask:
+    case kOpFlowIfVarsMask:
+        ExecFlowBranch(code, op, pc, state, host, labels);
+        return true;
+    default:
+        return ExecFlowExtended(code, op, pc, state, host, out);
+    }
+}
+
 } // namespace
 
 bool ActorScriptVM::DispatchHighGroup(Span<const u8> bytecode, u8 group, u8 op, ActorScriptState& state,
@@ -217,45 +288,25 @@ bool ActorScriptVM::DispatchOp(Span<const u8> bytecode, u8 op, ActorScriptState&
 }
 
 Opt<u16> ActorScriptVM::FindLabel(Span<const u8> bytecode, u8 label_id) noexcept {
-    for (usize i = 0u; i + 1u < bytecode.size(); ++i) {
-        if (bytecode[i] == kOpFlowSkipLabel && bytecode[i + 1u] == label_id) {
-            return static_cast<u16>(i + 2u);
+    if (bytecode.size() < 2u) return std::nullopt;
+    const u8* const base = bytecode.data();
+    const u8* cur = base;
+    const u8* const end = base + bytecode.size() - 1u;
+    while (cur < end) {
+        const auto* hit = static_cast<const u8*>(std::memchr(cur, kOpFlowSkipLabel, static_cast<usize>(end - cur)));
+        if (hit == nullptr) return std::nullopt;
+        if (hit[1] == label_id) {
+            return static_cast<u16>(static_cast<usize>(hit - base) + 2u);
         }
+        cur = hit + 1;
     }
     return std::nullopt;
 }
 
 bool ActorScriptVM::ExecFlow(Span<const u8> code, u8 op, ActorScriptState& state, ActorScriptHost& host,
                              ActorStepOutcome& out) {
-    const usize pc = state.pc;
-    switch (op) {
-    case kOpFlowEndZero:
-        state.ended = true;
-        out.ended = true;
-        return false;
-    case kOpFlowJump:
-        host.RecordModule(ActorScriptModule::FlowJump);
-        state.pc = ResolveJumpTarget(code, ReadBeU16(code, pc + 1u));
-        return true;
-    case kOpFlowLoop:
-        ExecFlowLoop(code, pc, state, host);
-        return true;
-    case kOpFlowCallArea:
-        host.RecordModule(ActorScriptModule::FlowCallArea);
-        host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::CallAreaScript, .param_a = ReadU8(code, pc + 1u)});
-        state.pc = static_cast<u16>(pc + 2u);
-        return true;
-    case kOpFlowIfVarEq:
-    case kOpFlowIfVarsEq:
-    case kOpFlowIfVarLt:
-    case kOpFlowIfVarsLt:
-    case kOpFlowIfVarMask:
-    case kOpFlowIfVarsMask:
-        ExecFlowBranch(code, op, pc, state, host);
-        return true;
-    default:
-        return ExecFlowExtended(code, op, pc, state, host, out);
-    }
+    LabelTable labels{};
+    return ExecFlowWithLabels(code, op, state, host, out, labels);
 }
 
 bool ActorScriptVM::ExecWalkAndWait(u8 op, ActorScriptState& state, ActorScriptHost& host, ActorStepOutcome& out) {
@@ -414,10 +465,13 @@ ActorStepOutcome ActorScriptVM::Step(Span<const u8> bytecode, ActorScriptState& 
         return out;
     }
 
+    LabelTable labels{};
     while (state.pc < bytecode.size() && out.ops_executed < kMaxOpsPerTick) {
         const u8 op = bytecode[state.pc];
         ++out.ops_executed;
-        if (!DispatchOp(bytecode, op, state, host, out)) break;
+        const bool cont = ((op & kGroupMask) == kGrpFlow) ? ExecFlowWithLabels(bytecode, op, state, host, out, labels)
+                                                          : DispatchOp(bytecode, op, state, host, out);
+        if (!cont) break;
     }
 
     if (state.pc >= bytecode.size()) {

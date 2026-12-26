@@ -134,7 +134,7 @@ void RebuildCacheIndex(std::vector<T>& items, CachedResourceIndex& cache, GetIdF
 
 template <typename T, typename GetIdFn, typename GetBytesFn>
 void SwapEraseCacheSlot(std::vector<T>& items, CachedResourceIndex& cache, u32 victim, GetIdFn get_id,
-                        GetBytesFn get_bytes) noexcept {
+                        GetBytesFn get_bytes) {
     const auto last = static_cast<u32>(items.size() - 1u);
     cache.Unlink(victim);
     cache.by_id.erase(get_id(items[victim]));
@@ -402,7 +402,7 @@ u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept 
         SceneMesh copy{};
         if (!CopyMesh(*mesh, copy)) return 0u;
         const u64 handle = bridge->next_retained_mesh_id++;
-        bridge->retained_meshes.emplace_back(handle, std::move(copy));
+        bridge->retained_meshes.emplace(handle, std::move(copy));
         return handle;
     } catch (...) {
         return 0u;
@@ -412,7 +412,13 @@ u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept 
 void GameHost::CbDestroyMesh(void* host, u64 mesh_handle) noexcept {
     auto* bridge = FindActiveBridge(host, false);
     if (!bridge || mesh_handle == 0u) return;
-    std::erase_if(bridge->retained_meshes, [mesh_handle](const auto& entry) { return entry.first == mesh_handle; });
+    try {
+        if (bridge->retained_meshes.erase(mesh_handle) > 0u && bridge->track_retired_meshes) {
+            bridge->retired_mesh_ids.push_back(mesh_handle);
+        }
+    } catch (...) {
+        return;
+    }
 }
 
 bool GameHost::CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw* draws, usize count) noexcept {
@@ -440,6 +446,10 @@ bool GameHost::CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw
             dst.palette_row = src.palette_row;
             dst.layer = src.layer;
             dst.flash = src.flash;
+            if (const auto it = bridge->retained_meshes.find(dst.mesh_handle); it != bridge->retained_meshes.end()) {
+                const u64 pal_id = dst.palette_id != 0u ? dst.palette_id : it->second.palette_id;
+                TouchTextureAndPalette(*bridge, it->second.texture_id, it->second.brightmap_id, pal_id);
+            }
             out[i] = dst;
         }
         return true;

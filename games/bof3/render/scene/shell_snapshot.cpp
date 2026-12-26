@@ -1,3 +1,5 @@
+#include <bof3/systems/party/post_battle_recovery.hpp>
+
 #include "scene_host_internal.hpp"
 
 #include <algorithm>
@@ -11,6 +13,8 @@ namespace {
 constexpr f32 kFixedScale = 65536.0f;
 constexpr f64 kDefaultAccuracyPct = 100.0;
 constexpr u64 kMaxSnapshotHours = 99u;
+constexpr u8 kNoMasterSentinel = 0xFFu;
+constexpr u32 kMaxMasterLevelByte = 0xFFu;
 
 [[nodiscard]] Str ReadMemberName(const entt::registry& reg, entt::entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
@@ -26,12 +30,22 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     std::memcpy(id.name.data(), name.data(), n);
 }
 
-[[nodiscard]] save::SnapshotPartyMember CapturePartyMember(const entt::registry& reg, entt::entity e, bool is_leader) {
+[[nodiscard]] const Item* FindCatalogItemById(const GameContent* content, u32 item_id) noexcept {
+    if (content == nullptr || item_id == 0u) return nullptr;
+    for (const auto& it : content->items) {
+        if (it.id == item_id && it.category != 0u) return &it;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] save::SnapshotPartyMember CapturePartyMember(const entt::registry& reg, entt::entity e, bool is_leader,
+                                                           bool is_active) {
     save::SnapshotPartyMember pm{};
     pm.name = ReadMemberName(reg, e);
     pm.joined = true;
-    pm.active = true;
+    pm.active = is_active;
     pm.is_leader = is_leader;
+    pm.master_id = kNoMasterSentinel;
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
         pm.character_id = id->character_id;
         pm.age_stage = id->age_stage;
@@ -40,7 +54,15 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
         pm.hp = v->hp;
         pm.ap = v->ap;
     }
-    if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
+    if (const auto* b = reg.try_get<party::BaseAttributes>(e)) {
+        pm.level = static_cast<u32>(std::max<i64>(1, b->level));
+        pm.max_hp = b->max_hp;
+        pm.max_ap = b->max_ap;
+        pm.power = b->power;
+        pm.defense = b->defense;
+        pm.agility = b->agility;
+        pm.intelligence = b->intelligence;
+    } else if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
         pm.level = static_cast<u32>(std::max<i64>(1, r->level));
         pm.max_hp = r->max_hp;
         pm.max_ap = r->max_ap;
@@ -51,6 +73,30 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     }
     if (const auto* p = reg.try_get<bof3::party::CharacterProgression>(e)) {
         pm.exp = static_cast<u64>(std::max<i64>(0, p->total_exp));
+        for (const u32 sid : p->learned_abilities) pm.learned_abilities.push_back(static_cast<u16>(sid));
+    }
+    if (const auto* st = reg.try_get<StatusAilments>(e)) {
+        pm.status_mask = st->mask;
+    }
+    if (const auto* cond = reg.try_get<party::PartyCondition>(e)) {
+        pm.fatigue = cond->fatigue;
+        pm.willpower = cond->willpower;
+    }
+    if (const auto* app = reg.try_get<party::MasterApprenticeship>(e);
+        app != nullptr && app->current_master.has_value()) {
+        pm.master_id = static_cast<u8>(*app->current_master);
+        pm.master_level = static_cast<u8>(std::min<u32>(app->levels_under_master, kMaxMasterLevelByte));
+    }
+    if (const auto* loadout = reg.try_get<party::EquipmentLoadout>(e)) {
+        pm.equip_slots.reserve(party::kRetailEquipSlotCount);
+        for (const u32 eq_id : loadout->slots) pm.equip_slots.push_back(static_cast<u16>(eq_id));
+    }
+    if (const auto* book = reg.try_get<menu::SkillNoteBook>(e)) {
+        for (const u32 sid : book->skill_ids) pm.learned_enemy_skills.push_back(static_cast<u16>(sid));
+    }
+    if (const auto* dstate = reg.try_get<party::ActiveDragonState>(e)) {
+        pm.dragon_transformed = dstate->active;
+        pm.dragon_form_id = static_cast<u16>(dstate->form);
     }
     return pm;
 }
@@ -83,12 +129,13 @@ void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle,
     }
 }
 
-void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, const save::SnapshotPartyMember& pm,
-                        usize slot) {
+void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, party::Inventory& inventory,
+                        const GameContent* content, const save::SnapshotPartyMember& pm, usize slot) {
     const entt::entity e = reg.create();
     CharacterIdentity ident{};
     ident.character_id = pm.character_id;
     ident.age_stage = pm.age_stage;
+    ident.joined = pm.joined;
     WriteMemberName(ident, pm.name);
     reg.emplace<CharacterIdentity>(e, ident);
     Combatant comb{};
@@ -96,6 +143,17 @@ void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, const s
     comb.slot = static_cast<u8>(slot);
     reg.emplace<Combatant>(e, comb);
     reg.emplace<party::Vitals>(e, party::Vitals{.hp = pm.hp, .ap = pm.ap});
+
+    party::BaseAttributes base{};
+    base.max_hp = pm.max_hp;
+    base.max_ap = pm.max_ap;
+    base.power = pm.power;
+    base.defense = pm.defense;
+    base.agility = pm.agility;
+    base.intelligence = pm.intelligence;
+    base.level = static_cast<i64>(pm.level);
+    reg.emplace<party::BaseAttributes>(e, base);
+
     party::ResolvedAttributes attrs{};
     attrs.max_hp = pm.max_hp;
     attrs.max_ap = pm.max_ap;
@@ -106,9 +164,44 @@ void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, const s
     attrs.level = static_cast<i64>(pm.level);
     attrs.accuracy = kDefaultAccuracyPct;
     reg.emplace<party::ResolvedAttributes>(e, attrs);
+
     bof3::party::CharacterProgression prog{};
     prog.total_exp = static_cast<i64>(pm.exp);
+    for (const u16 sid : pm.learned_abilities) prog.learned_abilities.push_back(sid);
     reg.emplace<bof3::party::CharacterProgression>(e, prog);
+
+    reg.emplace<StatusAilments>(e, StatusAilments{.mask = pm.status_mask});
+    reg.emplace<party::PartyCondition>(e, party::PartyCondition{
+                                              .status_mask = pm.status_mask,
+                                              .fatigue = pm.fatigue,
+                                              .willpower = pm.willpower,
+                                              .joined = pm.joined,
+                                          });
+    if (pm.master_id < party::kMasterCount) {
+        reg.emplace<party::MasterApprenticeship>(e, party::MasterApprenticeship{
+                                                        .current_master = static_cast<party::MasterId>(pm.master_id),
+                                                        .levels_under_master = pm.master_level,
+                                                    });
+    }
+    auto& loadout = reg.emplace<party::EquipmentLoadout>(e);
+    for (usize s = 0u; s < pm.equip_slots.size() && s < party::kRetailEquipSlotCount; ++s) {
+        const u32 eq_id = pm.equip_slots[s];
+        loadout.slots[s] = eq_id;
+        if (const Item* item = FindCatalogItemById(content, eq_id); item != nullptr) {
+            (void)menu::CampMenu::EquipItem(reg, e, inventory, *item, static_cast<menu::EquipSlot>(s), 0u, content);
+        }
+    }
+    if (!pm.learned_enemy_skills.empty()) {
+        auto& book = reg.emplace<menu::SkillNoteBook>(e);
+        for (const u16 sid : pm.learned_enemy_skills) (void)book.AddSkill(sid);
+    }
+    if (pm.dragon_transformed) {
+        party::ActiveDragonState dstate{};
+        dstate.active = true;
+        dstate.form = static_cast<party::DragonSpliceId>(pm.dragon_form_id);
+        reg.emplace<party::ActiveDragonState>(e, dstate);
+    }
+
     (void)party::AddPartyMember(roster, e, pm.active);
     if (pm.is_leader) roster.leader = e;
 }
@@ -170,7 +263,18 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     const auto& reg = m_world.Registry();
     for (const entt::entity e : m_roster.active_members) {
         if (e == entt::null || !reg.valid(e)) continue;
-        snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader));
+        snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader, true));
+    }
+    for (const entt::entity e : m_roster.reserve_members) {
+        if (e == entt::null || !reg.valid(e)) continue;
+        snap.party.push_back(CapturePartyMember(reg, e, false, false));
+    }
+
+    if (m_return_location.valid) {
+        snap.field.return_area_id = m_return_location.area_id;
+        snap.field.return_x_fixed = static_cast<i32>(std::llround(m_return_location.position.x * kFixedScale));
+        snap.field.return_y_fixed = static_cast<i32>(std::llround(m_return_location.position.z * kFixedScale));
+        snap.field.return_pending = 1u;
     }
 
     if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
@@ -207,6 +311,7 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_autorun = snap.config.autorun;
     m_controller_preset = snap.config.controller_preset;
     m_scene_number = snap.vm.scenario_id;
+    m_active_scenario_id = snap.vm.scenario_id;
     m_scene_step = snap.vm.scene_step;
     m_story.scene = m_scene_number;
     m_story.step = m_scene_step;
@@ -241,7 +346,15 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     reg.clear();
     m_roster = {};
     for (usize i = 0u; i < snap.party.size(); ++i) {
-        RestorePartyMember(reg, m_roster, snap.party[i], i);
+        RestorePartyMember(reg, m_roster, m_inventory, m_content, snap.party[i], i);
+    }
+    (void)party::ResolveDirtyStats(reg);
+    if (snap.field.return_pending != 0u) {
+        m_return_location.area_id = snap.field.return_area_id;
+        m_return_location.area_slug = std::format("area{:03d}", snap.field.return_area_id);
+        m_return_location.position = Vec3{static_cast<f32>(snap.field.return_x_fixed) / kFixedScale, 0.0f,
+                                          static_cast<f32>(snap.field.return_y_fixed) / kFixedScale};
+        m_return_location.valid = true;
     }
     EnsureDefaultParty();
     RestoreSnapshotScene(snap);
@@ -307,27 +420,28 @@ bool ShellHost::ApplySaveGame(const save::SaveGame& game) {
 
 bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
-    ++m_save_count;
-    const save::SaveGame game = BuildSaveGame();
-    const auto idx = static_cast<usize>(slot_1_based - 1u);
-    if (port == save::MemoryCardPort::Port1) {
-        m_save_slots[idx] = game;
-    }
     const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
     if (m_memcards[port_idx].size() != save::kPs1MemCardSize) {
         m_memcards[port_idx] = save::MakeBlankMemoryCard();
     }
-    if (const auto raw = save::MemoryCardFormat::ExportRawPs1Block(game);
-        raw.has_value() && raw->size() == save::kRetailSaveBlockSize) {
-        save::RetailSaveData sd{};
-        std::memcpy(&sd, raw->data(), save::kRetailSaveBlockSize);
-        save::Obs2Extension obs2{};
-        obs2.version = save::kObs2Version;
-        obs2.area_slug = game.field.area_slug;
-        obs2.hero_full_name = game.hero_name;
-        const auto written =
-            save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
-        (void)written;
+    save::SaveGame game = BuildSaveGame();
+    game.save_count = m_save_count + 1u;
+    const auto raw = save::MemoryCardFormat::ExportRawPs1Block(game);
+    if (!raw.has_value() || raw->size() != save::kRetailSaveBlockSize) return false;
+
+    save::RetailSaveData sd{};
+    std::memcpy(&sd, raw->data(), save::kRetailSaveBlockSize);
+    save::Obs2Extension obs2{};
+    obs2.version = save::kObs2Version;
+    obs2.area_slug = game.field.area_slug;
+    obs2.hero_full_name = game.hero_name;
+    const auto written =
+        save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
+    if (!written.has_value()) return false;
+
+    ++m_save_count;
+    if (port == save::MemoryCardPort::Port1) {
+        m_save_slots[static_cast<usize>(slot_1_based - 1u)] = std::move(game);
     }
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
         title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);

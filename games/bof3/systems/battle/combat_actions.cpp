@@ -3,10 +3,12 @@
 #include "combat_resolver.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdlib>
 #include <format>
 
 namespace bof3::battle {
+using namespace core::literals;
 namespace {
 
 constexpr i64 kMaxRetailInt = 65535;
@@ -17,11 +19,88 @@ constexpr u8 kHolyNeutralRank = 5u;
 constexpr i64 kPercentFull = 100;
 constexpr f64 kMinHitPct = 10.0;
 constexpr f64 kMaxHitPct = 100.0;
+constexpr f64 kBlindAccuracyScale = 0.5;
+constexpr f64 kBattleBuffPct = 20.0;
+constexpr f64 kBattleDebuffPct = -20.0;
+constexpr usize kStatusResistSlot = 6u;
 constexpr u32 kAbilityFlagHeal = 1u << 0;
 constexpr u32 kAbilityFlagRevive = 1u << 1;
 constexpr u32 kAbilityFlagStatus = 1u << 2;
 constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattleStatusBlind | kBattleStatusConfused |
                                                  kBattleStatusSleeping | kBattleStatusPoisoned);
+
+[[nodiscard]] bool ContainsToken(StrView text, StrView token) noexcept {
+    return !text.empty() && text.find(token) != StrView::npos;
+}
+
+[[nodiscard]] u32 ResolveStatusAilmentBit(const Ability& ability) noexcept {
+    const StrView name = ability.name;
+    if (ContainsToken(name, "Sleep") || ContainsToken(name, "Snooze")) return kBattleStatusSleeping;
+    if (ContainsToken(name, "Confus") || ContainsToken(name, "Muddle")) return kBattleStatusConfused;
+    if (ContainsToken(name, "Blind") || ContainsToken(name, "Dazzle")) return kBattleStatusBlind;
+    if (ContainsToken(name, "Stun") || ContainsToken(name, "Paraly") || ContainsToken(name, "Silence")) {
+        return kBattleStatusParalyzed;
+    }
+    return kBattleStatusPoisoned;
+}
+
+[[nodiscard]] bool TryApplyCureStatusSpell(entt::registry& reg, entt::entity target, const Ability& ability,
+                                           ActionOutcome& out) noexcept {
+    const StrView name = ability.name;
+    if (!ContainsToken(name, "Purify") && !ContainsToken(name, "Remedy") && !ContainsToken(name, "Esuna")) {
+        return false;
+    }
+    if (auto* st = reg.try_get<StatusAilments>(target)) {
+        st->mask &= ~kCureStatusMask;
+    }
+    out.hit = true;
+    out.healed = true;
+    ++out.hits_landed;
+    return true;
+}
+
+[[nodiscard]] bool TryApplyStatModifierSpell(entt::registry& reg, entt::entity target, const Ability& ability,
+                                             ActionOutcome& out) {
+    const StrView name = ability.name;
+    party::StatKind stat = party::StatKind::Power;
+    f64 pct = 0.0;
+    core::StrID source = "bof3.battle_buff"_id;
+    if (ContainsToken(name, "Might")) {
+        stat = party::StatKind::Power;
+        pct = kBattleBuffPct;
+    } else if (ContainsToken(name, "Protect") || ContainsToken(name, "Shield")) {
+        stat = party::StatKind::Defense;
+        pct = kBattleBuffPct;
+    } else if (ContainsToken(name, "Speed")) {
+        stat = party::StatKind::Agility;
+        pct = kBattleBuffPct;
+    } else if (ContainsToken(name, "Barrier")) {
+        stat = party::StatKind::Intelligence;
+        pct = kBattleBuffPct;
+    } else if (ContainsToken(name, "Weaken")) {
+        stat = party::StatKind::Power;
+        pct = kBattleDebuffPct;
+        source = "bof3.battle_debuff"_id;
+    } else if (ContainsToken(name, "Blunt")) {
+        stat = party::StatKind::Defense;
+        pct = kBattleDebuffPct;
+        source = "bof3.battle_debuff"_id;
+    } else if (ContainsToken(name, "Slow")) {
+        stat = party::StatKind::Agility;
+        pct = kBattleDebuffPct;
+        source = "bof3.battle_debuff"_id;
+    } else {
+        return false;
+    }
+    party::AttachModifier(
+        reg, target,
+        party::StatModifier{.source_id = source, .stat = stat, .op = party::ModifierOp::PercentAdd, .value = pct});
+    (void)party::ResolveDirtyStats(reg);
+    out.buff_applied = true;
+    out.hit = true;
+    ++out.hits_landed;
+    return true;
+}
 
 [[nodiscard]] const Ability* FindAbility(const GameContent* content, u32 id) noexcept {
     if (content == nullptr) return nullptr;
@@ -115,6 +194,8 @@ void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity ta
     const auto* def_flags = reg.try_get<CombatFlags>(target);
     const bool immune = def_flags != nullptr && def_flags->damage_immune;
 
+    if (TryApplyCureStatusSpell(reg, target, ability, out)) return;
+    if (TryApplyStatModifierSpell(reg, target, ability, out)) return;
     if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
         const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
         const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
@@ -126,10 +207,13 @@ void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity ta
     }
     if ((ability.flags & kAbilityFlagStatus) != 0u) {
         const auto* aff = reg.try_get<ElementalAffinity>(target);
-        const u8 status_rank = aff != nullptr ? aff->resistance[6] : kDefaultElementRank;
+        const u8 status_rank = aff != nullptr ? aff->resistance[kStatusResistSlot] : kDefaultElementRank;
         if (CombatResolver::RollStatusHit(atk.intelligence, def->intelligence, status_rank, rng)) {
+            const u32 bit = ResolveStatusAilmentBit(ability);
             auto& st = reg.get_or_emplace<StatusAilments>(target);
-            st.mask |= kBattleStatusPoisoned;
+            st.mask |= bit;
+            const auto slot = static_cast<usize>(std::countr_zero(bit));
+            if (slot < StatusAilments::kSlotCount) st.turns[slot] = 0u;
             out.status_applied = true;
             out.hit = true;
         }
@@ -239,9 +323,12 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
     if (atk == nullptr || def == nullptr) return out;
 
     const AttackContext ctx = BuildAttackContext(reg, actor, target, atk, def, allies);
+    const auto* actor_status = reg.try_get<StatusAilments>(actor);
+    const bool attacker_blind = actor_status != nullptr && (actor_status->mask & kBattleStatusBlind) != 0u;
+    const f64 eff_accuracy = attacker_blind ? (atk->accuracy * kBlindAccuracyScale) : atk->accuracy;
     for (u8 h = 0u; h < ctx.hits; ++h) {
         const bool guaranteed = m_damage_rules.status_blocks_hit(ctx.target_status);
-        const i32 hit_pct = static_cast<i32>(std::clamp(atk->accuracy - def->evasion, kMinHitPct, kMaxHitPct));
+        const i32 hit_pct = static_cast<i32>(std::clamp(eff_accuracy - def->evasion, kMinHitPct, kMaxHitPct));
         if (!guaranteed && !rng.RollPercent(hit_pct, !ctx.target_is_ally)) {
             bool fainted = false;
             ApplyDamageAndEvents(reg, actor, target, 0, false, true, bus, fainted);
@@ -253,6 +340,12 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
                                ctx.target_is_ally, ctx.atk_flags, ctx.def_flags, opts, rng, crit);
         bool fainted = false;
         ApplyDamageAndEvents(reg, actor, target, dmg, crit, false, bus, fainted);
+        if (dmg > 0) {
+            if (auto* target_st = reg.try_get<StatusAilments>(target);
+                target_st != nullptr && (target_st->mask & kBattleStatusSleeping) != 0u) {
+                target_st->mask &= ~static_cast<u32>(kBattleStatusSleeping);
+            }
+        }
         out.hit = true;
         out.critical = out.critical || crit;
         out.fainted = out.fainted || fainted;

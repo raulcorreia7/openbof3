@@ -37,6 +37,7 @@ enum class CampAction : u8 {
     OpenSkillNotes = 4,
     OpenDiary = 5,
     ExitCamp = 6,
+    SaveDiarySlot = 7,
 };
 
 enum class CampStationKind : u8 {
@@ -79,6 +80,8 @@ struct CampOutcome {
     Str dialogue{};
     entt::entity companion = entt::null;
     u32 master_id = 0u;
+    u32 diary_slot = 1u;
+    u8 diary_port_index = 0u;
 };
 
 class CampScene {
@@ -96,6 +99,10 @@ public:
     [[nodiscard]] u32 SourceArea() const noexcept { return m_source_area; }
     [[nodiscard]] Vec3 LeaderPosition() const noexcept { return m_leader_pos; }
     [[nodiscard]] const Str& ActiveDialogue() const noexcept { return m_dialogue; }
+    void SetDialogue(Str text) { m_dialogue = std::move(text); }
+    [[nodiscard]] bool IsDiaryOpen() const noexcept { return m_diary_open; }
+    [[nodiscard]] u32 DiarySlot() const noexcept { return m_diary_slot; }
+    [[nodiscard]] u8 DiaryPortIndex() const noexcept { return m_diary_port_index; }
     [[nodiscard]] Span<const CampStation> Stations() const noexcept { return m_stations; }
     [[nodiscard]] Span<const MasterDollEntry> MasterDolls() const noexcept { return m_master_dolls; }
     [[nodiscard]] bool HasEmiGeometry() const noexcept;
@@ -113,6 +120,9 @@ private:
     [[nodiscard]] const CampStation* NearestStation() const noexcept;
 
     bool m_active = false;
+    bool m_diary_open = false;
+    u32 m_diary_slot = 1u;
+    u8 m_diary_port_index = 0u;
     u32 m_source_area = 0u;
     f32 m_fire_phase = 0.0f;
     const FieldMap* m_camp_map = nullptr;

@@ -168,6 +168,9 @@ Str RequireNonEmpty(const char* value, StrView flag) {
 InternalResolution ParseInternalRes(const char* value) {
     const StrView text = value ? StrView{value} : StrView{};
     if (text == "native" || text == "auto") return InternalResolution{};
+    if (text.size() == 1u && text[0] >= '1' && text[0] <= '8') {
+        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
+    }
     if (text.size() == 2u && text[1] == 'x' && text[0] >= '1' && text[0] <= '8') {
         return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
     }
@@ -300,11 +303,40 @@ void ValidateDiscOptions(const Options& opts) {
 
 void ResolveDefaultProfile(Options& opts) {
     if (!opts.profile.empty()) return;
-    const char* home = std::getenv("HOME");
-    if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
     const fs::path profile_name =
         opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME);
-    opts.profile = PathToUtf8(PathFromUtf8(home) / ".local/share" / profile_name);
+#if defined(_WIN32)
+    for (const char* env_key : {"LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"}) {
+        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
+            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
+            return;
+        }
+    }
+#elif defined(__APPLE__)
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        opts.profile = PathToUtf8(PathFromUtf8(home) / "Library" / "Application Support" / profile_name);
+        return;
+    }
+#elif defined(__ANDROID__)
+    for (const char* env_key : {"XDG_DATA_HOME", "HOME", "TMPDIR"}) {
+        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
+            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
+            return;
+        }
+    }
+    opts.profile = PathToUtf8(fs::path(".") / profile_name);
+    return;
+#else
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
+        opts.profile = PathToUtf8(PathFromUtf8(xdg) / profile_name);
+        return;
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        opts.profile = PathToUtf8(PathFromUtf8(home) / ".local" / "share" / profile_name);
+        return;
+    }
+#endif
+    throw std::invalid_argument("specify --config or --profile DIRECTORY");
 }
 
 bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opts) {

@@ -122,8 +122,27 @@ void PhysicsWorld::Step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
     }
 #endif
 
+    if (m_impl && inputs.size() > PhysicsWorld::Impl::kInputMapThreshold) {
+        m_impl->input_map.clear();
+        m_impl->input_map.reserve(inputs.size());
+        for (const auto& [cid, ci] : inputs) {
+            m_impl->input_map.try_emplace(cid, ci);
+        }
+    }
+    const bool use_grid = m_impl && m_static_boxes.size() >= PhysicsWorld::Impl::kBroadphaseThreshold;
+    if (use_grid) {
+        m_impl->EnsureStaticGridBuilt(m_static_boxes);
+    }
+
     for (CharacterBody& ch : m_characters) {
-        const CharacterInput in = FindCharacterInput(ch.id, inputs);
+        CharacterInput in{};
+        if (m_impl && inputs.size() > PhysicsWorld::Impl::kInputMapThreshold) {
+            if (const auto it = m_impl->input_map.find(ch.id); it != m_impl->input_map.end()) {
+                in = it->second;
+            }
+        } else {
+            in = FindCharacterInput(ch.id, inputs);
+        }
         ch.velocity.x = in.wish_velocity.x;
         ch.velocity.z = in.wish_velocity.z;
 
@@ -134,12 +153,21 @@ void PhysicsWorld::Step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
             ch.velocity.y += ch.gravity * dt;
         }
 
-        ResolveCharacterBoxes(ch, Vec3{ch.velocity.x * dt, 0.0f, ch.velocity.z * dt});
+        const Vec3 move_delta{ch.velocity.x * dt, 0.0f, ch.velocity.z * dt};
+        if (use_grid) {
+            m_impl->ResolveCharacterBoxes(m_static_boxes, ch, move_delta);
+        } else {
+            ResolveCharacterBoxes(ch, move_delta);
+        }
 
         ch.position.y += ch.velocity.y * dt;
         ch.grounded = false;
 
-        ResolveCharacterGroundBoxes(ch, m_static_boxes);
+        if (use_grid) {
+            m_impl->ResolveCharacterGroundBoxes(m_static_boxes, ch);
+        } else {
+            ResolveCharacterGroundBoxes(ch, m_static_boxes);
+        }
         ResolveCharacterHeightfield(ch, m_heightfield, dt);
     }
 

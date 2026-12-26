@@ -6,6 +6,15 @@ namespace client::detail {
 
 struct SceneShaderSources {
     Str vertex;
+    Str world_vertex;
+    Str world_frag_normal;
+    Str world_frag_cutout;
+    Str world_frag_flash;
+    Str world_frag_flash_cutout;
+    Str world_frag_hd_normal;
+    Str world_frag_hd_cutout;
+    Str world_frag_hd_flash;
+    Str world_frag_hd_flash_cutout;
     Str frag_normal;
     Str frag_cutout;
     Str frag_flash;

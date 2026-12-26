@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <span>
 #include <utility>
@@ -66,9 +67,85 @@ constexpr f32 kGlyphHeightF = 7.0f;
     return true;
 }
 
+constexpr u8 kMaxByteU8 = 255u;
+constexpr usize kChannelLutSize = 256u;
+constexpr usize kLutAreaThreshold = 256u;
+
 [[nodiscard]] u8 ClampByte(f32 v) noexcept {
-    const f32 clamped = std::clamp(v, 0.0f, 1.0f);
-    return static_cast<u8>(std::lround(clamped * kByteMaxF));
+    if (!(v > 0.0f)) return 0u;
+    if (v >= 1.0f) return kMaxByteU8;
+    const f32 scaled = v * kByteMaxF;
+    const auto trunc = static_cast<u32>(scaled);
+    return static_cast<u8>(trunc + static_cast<u32>((scaled - static_cast<f32>(trunc)) >= 0.5f));
+}
+
+[[nodiscard]] u32 PackRgba(u8 r, u8 g, u8 b, u8 a) noexcept {
+    const std::array<u8, kRgbaBytesPerPixel> bytes{r, g, b, a};
+    u32 packed = 0u;
+    std::memcpy(&packed, bytes.data(), sizeof(packed));
+    return packed;
+}
+
+void FillPackedRgba(u8* dst, usize pixel_count, u32 packed) noexcept {
+    if (pixel_count == 0u) return;
+    if ((reinterpret_cast<uptr>(dst) % alignof(u32)) == 0u) {
+        std::fill_n(reinterpret_cast<u32*>(dst), pixel_count, packed);
+        return;
+    }
+    constexpr usize kTilePixels = 64u;
+    std::array<u32, kTilePixels> tile{};
+    tile.fill(packed);
+    usize remaining = pixel_count;
+    while (remaining > 0u) {
+        const usize batch = std::min(remaining, kTilePixels);
+        std::memcpy(dst, tile.data(), batch * kRgbaBytesPerPixel);
+        dst += batch * kRgbaBytesPerPixel;
+        remaining -= batch;
+    }
+}
+
+using ChannelLut = std::array<u8, kChannelLutSize>;
+
+struct QuadBlendLuts {
+    ChannelLut r{};
+    ChannelLut g{};
+    ChannelLut b{};
+    ChannelLut a{};
+};
+
+void BuildQuadBlendLuts(f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode, QuadBlendLuts& out) noexcept {
+    const f32 a = std::clamp(sa, 0.0f, 1.0f);
+    const f32 inv_a = 1.0f - a;
+    const f32 q = a * 0.25f;
+    for (usize d = 0u; d < out.r.size(); ++d) {
+        const f32 df = static_cast<f32>(d) / kByteMaxF;
+        switch (mode) {
+        case BlendMode::Alpha:
+            out.r[d] = ClampByte(sr * a + df * inv_a);
+            out.g[d] = ClampByte(sg * a + df * inv_a);
+            out.b[d] = ClampByte(sb * a + df * inv_a);
+            out.a[d] = ClampByte(a + df * inv_a);
+            break;
+        case BlendMode::Additive:
+            out.r[d] = ClampByte(df + sr * a);
+            out.g[d] = ClampByte(df + sg * a);
+            out.b[d] = ClampByte(df + sb * a);
+            out.a[d] = ClampByte(std::max(df, a));
+            break;
+        case BlendMode::QuarterAdditive:
+            out.r[d] = ClampByte(df + sr * q);
+            out.g[d] = ClampByte(df + sg * q);
+            out.b[d] = ClampByte(df + sb * q);
+            out.a[d] = ClampByte(std::max(df, q));
+            break;
+        case BlendMode::Subtractive:
+            out.r[d] = ClampByte(df - sr * a);
+            out.g[d] = ClampByte(df - sg * a);
+            out.b[d] = ClampByte(df - sb * a);
+            out.a[d] = ClampByte(std::max(df, a));
+            break;
+        }
+    }
 }
 
 void BlendPixelRgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) noexcept {
@@ -110,17 +187,8 @@ void BlendPixelRgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) noe
 }
 
 void RasterClear(u8* out, usize pixel_count, const Vec4& color) noexcept {
-    const u8 r = ClampByte(color.x);
-    const u8 g = ClampByte(color.y);
-    const u8 b = ClampByte(color.z);
-    const u8 a = ClampByte(color.w);
-    for (usize i = 0u; i < pixel_count; ++i) {
-        u8* dst = out + i * kRgbaBytesPerPixel;
-        dst[0] = r;
-        dst[1] = g;
-        dst[2] = b;
-        dst[kAlphaChannelIndex] = a;
-    }
+    const u32 packed = PackRgba(ClampByte(color.x), ClampByte(color.y), ClampByte(color.z), ClampByte(color.w));
+    FillPackedRgba(out, pixel_count, packed);
 }
 
 struct PixelBounds {
@@ -149,6 +217,37 @@ struct PixelBounds {
 void RasterQuad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
     const PixelBounds b = RectBounds(q.x, q.y, q.w, q.h, vp_w, vp_h);
     if (b.empty) return;
+    const f32 alpha = std::clamp(q.rgba.w, 0.0f, 1.0f);
+    if (alpha <= 0.0f && q.blend != BlendMode::Alpha) return;
+
+    const auto span_w = static_cast<usize>(b.x1 - b.x0);
+    if (alpha >= 1.0f && q.blend == BlendMode::Alpha) {
+        const u32 packed = PackRgba(ClampByte(q.rgba.x), ClampByte(q.rgba.y), ClampByte(q.rgba.z), kMaxByteU8);
+        for (u32 y = b.y0; y < b.y1; ++y) {
+            u8* dst = out + (static_cast<usize>(y) * static_cast<usize>(vp_w) + static_cast<usize>(b.x0)) *
+                                kRgbaBytesPerPixel;
+            FillPackedRgba(dst, span_w, packed);
+        }
+        return;
+    }
+
+    const usize area = span_w * static_cast<usize>(b.y1 - b.y0);
+    if (area >= kLutAreaThreshold) {
+        QuadBlendLuts luts{};
+        BuildQuadBlendLuts(q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w, q.blend, luts);
+        for (u32 y = b.y0; y < b.y1; ++y) {
+            u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
+            for (u32 x = b.x0; x < b.x1; ++x) {
+                u8* dst = row + static_cast<usize>(x) * kRgbaBytesPerPixel;
+                dst[0] = luts.r[dst[0]];
+                dst[1] = luts.g[dst[1]];
+                dst[2] = luts.b[dst[2]];
+                dst[kAlphaChannelIndex] = luts.a[dst[kAlphaChannelIndex]];
+            }
+        }
+        return;
+    }
+
     for (u32 y = b.y0; y < b.y1; ++y) {
         u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
         for (u32 x = b.x0; x < b.x1; ++x) {
@@ -301,15 +400,26 @@ struct CameraBasis {
             d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z};
 }
 
-[[nodiscard]] const SceneTexture* FindTexture(Span<const SceneTexture> textures, u64 id) noexcept {
+[[nodiscard]] const SceneTexture* FindTexture(Span<const SceneTexture> textures,
+                                              const ankerl::unordered_dense::map<u64, usize>& texture_index,
+                                              u64 id) noexcept {
     if (id == 0u) return nullptr;
-    for (const auto& tex : textures) {
-        if (tex.id == id && tex.width > 0u && tex.height > 0u &&
-            tex.rgba8.size() >= static_cast<usize>(tex.width) * static_cast<usize>(tex.height) * kRgbaBytesPerPixel) {
-            return &tex;
-        }
+    const auto it = texture_index.find(id);
+    if (it == texture_index.end()) return nullptr;
+    return &textures[it->second];
+}
+
+void BuildTextureIndex(Span<const SceneTexture> textures, ankerl::unordered_dense::map<u64, usize>& out_index) {
+    out_index.clear();
+    if (textures.empty()) return;
+    out_index.reserve(textures.size());
+    for (usize i = 0u; i < textures.size(); ++i) {
+        const auto& tex = textures[i];
+        if (tex.id == 0u || tex.width == 0u || tex.height == 0u) continue;
+        const usize expected = static_cast<usize>(tex.width) * static_cast<usize>(tex.height) * kRgbaBytesPerPixel;
+        if (tex.rgba8.size() < expected) continue;
+        out_index.try_emplace(tex.id, i);
     }
-    return nullptr;
 }
 
 [[nodiscard]] Vec4 SampleSceneTexture(const SceneTexture& tex, f32 u, f32 v) noexcept {
@@ -393,9 +503,10 @@ void RasterDepthTriangle(u8* out, std::vector<f32>& zbuf, u32 vp_w, u32 vp_h, co
 }
 
 void RasterWorldMesh(u8* out, std::vector<f32>& zbuf, u32 vp_w, u32 vp_h, const CameraBasis& cam, const SceneMesh& mesh,
-                     Span<const SceneTexture> textures) noexcept {
+                     Span<const SceneTexture> textures,
+                     const ankerl::unordered_dense::map<u64, usize>& texture_index) noexcept {
     if (mesh.vertices.size() < kTriangleStride) return;
-    const SceneTexture* tex = FindTexture(textures, mesh.texture_id);
+    const SceneTexture* tex = FindTexture(textures, texture_index, mesh.texture_id);
     const auto emit_tri = [&](const SceneVertex& v0, const SceneVertex& v1, const SceneVertex& v2) {
         ProjectedVertex p0{};
         ProjectedVertex p1{};
@@ -425,7 +536,8 @@ void RasterWorldMesh(u8* out, std::vector<f32>& zbuf, u32 vp_w, u32 vp_h, const 
 }
 
 void RasterWorldSprite(u8* out, std::vector<f32>& zbuf, u32 vp_w, u32 vp_h, const CameraBasis& cam,
-                       const SceneSprite& sp, Span<const SceneTexture> textures) noexcept {
+                       const SceneSprite& sp, Span<const SceneTexture> textures,
+                       const ankerl::unordered_dense::map<u64, usize>& texture_index) noexcept {
     const f32 half_w = std::abs(sp.size.x) * 0.5f;
     const f32 h = std::abs(sp.size.y);
     if (half_w <= 0.0f || h <= 0.0f) return;
@@ -450,7 +562,7 @@ void RasterWorldSprite(u8* out, std::vector<f32>& zbuf, u32 vp_w, u32 vp_h, cons
         return;
     }
 
-    const SceneTexture* tex = FindTexture(textures, sp.texture_id);
+    const SceneTexture* tex = FindTexture(textures, texture_index, sp.texture_id);
     RasterDepthTriangle(out, zbuf, vp_w, vp_h, pbl, pbr, ptr, tex, sp.blend, sp.depth_test, sp.depth_write);
     RasterDepthTriangle(out, zbuf, vp_w, vp_h, pbl, ptr, ptl, tex, sp.blend, sp.depth_test, sp.depth_write);
 }
@@ -571,13 +683,15 @@ void openbof_editor_host::RenderIntoRgba(u8* out_rgba) {
 
     // 1. Render 3D world meshes and world sprites with software Z-buffer when camera is active.
     if (frame.camera.active && (!frame.world_meshes.empty() || !frame.world_sprites.empty())) {
-        std::vector<f32> zbuf(pixel_count, std::numeric_limits<f32>::infinity());
+        if (zbuf.size() != pixel_count) zbuf.resize(pixel_count);
+        std::ranges::fill(zbuf, std::numeric_limits<f32>::infinity());
+        BuildTextureIndex(frame.textures, texture_index);
         const CameraBasis cam = BuildCameraBasis(frame.camera, width, height);
         for (const auto& mesh : frame.world_meshes) {
-            RasterWorldMesh(out_rgba, zbuf, width, height, cam, mesh, frame.textures);
+            RasterWorldMesh(out_rgba, zbuf, width, height, cam, mesh, frame.textures, texture_index);
         }
         for (const auto& sp : frame.world_sprites) {
-            RasterWorldSprite(out_rgba, zbuf, width, height, cam, sp, frame.textures);
+            RasterWorldSprite(out_rgba, zbuf, width, height, cam, sp, frame.textures, texture_index);
         }
     }
 

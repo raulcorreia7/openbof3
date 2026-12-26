@@ -1,13 +1,17 @@
 #include "vm.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 
 namespace platform::memory {
 
 void* Alloc(core::usize size, core::usize align) noexcept {
+    const core::usize effective_align = std::bit_ceil(std::max<core::usize>(align, sizeof(void*)));
+    const core::usize effective_size = std::max<core::usize>(size, core::usize{1});
     void* ptr = nullptr;
-    return ::posix_memalign(&ptr, align, size) == 0 ? ptr : nullptr;
+    return ::posix_memalign(&ptr, effective_align, effective_size) == 0 ? ptr : nullptr;
 }
 
 void Free(void* ptr) noexcept {

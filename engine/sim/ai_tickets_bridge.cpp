@@ -6,6 +6,14 @@ namespace sim {
 namespace {
 
 inline constexpr i64 kMaxPriorityTier = 255;
+inline constexpr u64 kStatsHashMix = 0x9E3779B97F4A7C15ULL;
+inline constexpr u32 kStatsHashShift = 32u;
+
+[[nodiscard]] usize StatsHashBucket(entt::entity entity, TicketPoolId pool_id) noexcept {
+    u64 h = (static_cast<u64>(entt::to_integral(entity)) * kStatsHashMix) ^ pool_id.hash;
+    h ^= (h >> kStatsHashShift);
+    return static_cast<usize>(h & (kTicketStatsHashSize - 1u));
+}
 
 [[nodiscard]] TicketPoolId ResolveBridgePool(const BtContext& ctx, const BtTicketBridge& bridge) noexcept {
     if (ctx.blackboard != nullptr) {
@@ -22,10 +30,11 @@ bool TicketArbiter::IsLeaseActive(TicketHandle handle) const noexcept {
 }
 
 Opt<TicketHandle> TicketArbiter::FindActiveLease(entt::entity entity, TicketPoolId pool_id) const noexcept {
-    for (const auto& lease : m_leases) {
-        if (lease.active && lease.entity == entity && lease.pool_id == pool_id) return lease.handle;
-    }
-    return std::nullopt;
+    const auto idx = FindStatsIndex(entity, pool_id);
+    if (!idx.has_value()) return std::nullopt;
+    const u16 slot = m_stats[*idx].active_lease_slot;
+    if (slot == kInvalidTicketSlot || !m_leases[slot].active) return std::nullopt;
+    return m_leases[slot].handle;
 }
 
 Opt<TicketLease> TicketArbiter::GetLease(TicketHandle handle) const noexcept {
@@ -33,7 +42,8 @@ Opt<TicketLease> TicketArbiter::GetLease(TicketHandle handle) const noexcept {
 }
 
 bool TicketArbiter::HasActiveLease(entt::entity entity, TicketPoolId pool_id) const noexcept {
-    return FindActiveLease(entity, pool_id).has_value();
+    const auto idx = FindStatsIndex(entity, pool_id);
+    return idx.has_value() && m_stats[*idx].active_lease_slot != kInvalidTicketSlot;
 }
 
 u16 TicketArbiter::ActiveLeaseCount(TicketPoolId pool_id) const noexcept {
@@ -69,34 +79,58 @@ Opt<u16> TicketArbiter::FindPoolIndex(TicketPoolId pool_id) const noexcept {
     return std::nullopt;
 }
 
+void TicketArbiter::InsertStatsHash(u16 stats_index) noexcept {
+    const EntityPoolStats& st = m_stats[stats_index];
+    usize bucket = StatsHashBucket(st.entity, st.pool_id);
+    while (m_stats_hash[bucket] != kInvalidTicketSlot) {
+        bucket = (bucket + 1u) & (kTicketStatsHashSize - 1u);
+    }
+    m_stats_hash[bucket] = stats_index;
+}
+
+void TicketArbiter::RebuildStatsHash() noexcept {
+    m_stats_hash.fill(kInvalidTicketSlot);
+    for (u16 i = 0u; i < m_stats_high_water; ++i) {
+        if (m_stats[i].active) InsertStatsHash(i);
+    }
+}
+
 Opt<u16> TicketArbiter::FindStatsIndex(entt::entity entity, TicketPoolId pool_id) const noexcept {
-    for (u16 i = 0u; i < kMaxTicketStatsEntries; ++i) {
-        if (m_stats[i].active && m_stats[i].entity == entity && m_stats[i].pool_id == pool_id) return i;
+    usize bucket = StatsHashBucket(entity, pool_id);
+    for (usize probes = 0u; probes < kTicketStatsHashSize; ++probes) {
+        const u16 idx = m_stats_hash[bucket];
+        if (idx == kInvalidTicketSlot) return std::nullopt;
+        const EntityPoolStats& st = m_stats[idx];
+        if (st.active && st.entity == entity && st.pool_id == pool_id) return idx;
+        bucket = (bucket + 1u) & (kTicketStatsHashSize - 1u);
     }
     return std::nullopt;
 }
 
 u16 TicketArbiter::EnsureStatsIndex(entt::entity entity, TicketPoolId pool_id) noexcept {
     if (const auto existing = FindStatsIndex(entity, pool_id); existing.has_value()) return *existing;
-    for (u16 i = 0u; i < kMaxTicketStatsEntries; ++i) {
-        if (!m_stats[i].active) {
-            m_stats[i] = EntityPoolStats{.entity = entity, .pool_id = pool_id, .active = true};
-            return i;
-        }
+    if (m_stats_high_water < kMaxTicketStatsEntries) {
+        const u16 slot = m_stats_high_water++;
+        m_stats[slot] = EntityPoolStats{.entity = entity, .pool_id = pool_id, .active = true};
+        InsertStatsHash(slot);
+        return slot;
     }
-    u16 victim = 0u;
-    for (u16 i = 1u; i < kMaxTicketStatsEntries; ++i) {
-        if (!HasActiveLease(m_stats[i].entity, m_stats[i].pool_id) &&
+    u16 victim = kInvalidTicketSlot;
+    for (u16 i = 0u; i < kMaxTicketStatsEntries; ++i) {
+        if (m_stats[i].active_lease_slot != kInvalidTicketSlot) continue;
+        if (victim == kInvalidTicketSlot ||
             m_stats[i].cooldown_remaining_sec <= m_stats[victim].cooldown_remaining_sec) {
             victim = i;
         }
     }
+    if (victim == kInvalidTicketSlot) victim = 0u;
     m_stats[victim] = EntityPoolStats{.entity = entity, .pool_id = pool_id, .active = true};
+    RebuildStatsHash();
     return victim;
 }
 
-u16 TicketArbiter::FindFreeLeaseSlot() const noexcept {
-    for (u16 i = 0u; i < kMaxTicketLeases; ++i) {
+u16 TicketArbiter::FindFreeLeaseSlot(u16 start_slot) const noexcept {
+    for (u16 i = start_slot; i < kMaxTicketLeases; ++i) {
         if (!m_leases[i].active) return i;
     }
     return kInvalidTicketSlot;
@@ -104,7 +138,7 @@ u16 TicketArbiter::FindFreeLeaseSlot() const noexcept {
 
 Opt<u16> TicketArbiter::FindPreemptionVictim(TicketPoolId pool_id, u8 challenger_tier) const noexcept {
     u16 victim = kInvalidTicketSlot;
-    for (u16 i = 0u; i < kMaxTicketLeases; ++i) {
+    for (u16 i = 0u; i < m_lease_high_water; ++i) {
         const TicketLease& lease = m_leases[i];
         if (!lease.active || lease.pool_id != pool_id || !lease.preemptible || challenger_tier <= lease.priority_tier) {
             continue;
@@ -123,11 +157,6 @@ Opt<u16> TicketArbiter::FindPreemptionVictim(TicketPoolId pool_id, u8 challenger
     return victim == kInvalidTicketSlot ? std::nullopt : Opt<u16>{victim};
 }
 
-f32 TicketArbiter::ComputeBidScore(const TicketBid& bid) const noexcept {
-    const f32 wait_sec = TimeSinceLastAward(bid.entity, bid.pool_id);
-    return bid.base_score + (bid.starvation_weight * wait_sec);
-}
-
 void TicketArbiter::DeactivateLease(u16 slot, TicketEventKind kind, bool start_cooldowns,
                                     f32 elapsed_after_expiry) noexcept {
     TicketLease& lease = m_leases[slot];
@@ -142,15 +171,27 @@ void TicketArbiter::DeactivateLease(u16 slot, TicketEventKind kind, bool start_c
             pool.global_cooldown_remaining_sec = std::max(pool.global_cooldown_remaining_sec, cd);
         }
     }
+    Opt<u16> stats_idx{};
+    if (lease.stats_slot < m_stats_high_water && m_stats[lease.stats_slot].active &&
+        m_stats[lease.stats_slot].entity == lease.entity && m_stats[lease.stats_slot].pool_id == lease.pool_id) {
+        stats_idx = lease.stats_slot;
+    } else {
+        stats_idx = FindStatsIndex(lease.entity, lease.pool_id);
+    }
+    if (stats_idx.has_value() && m_stats[*stats_idx].active_lease_slot == slot) {
+        m_stats[*stats_idx].active_lease_slot = kInvalidTicketSlot;
+    }
     if (start_cooldowns && lease.per_entity_cooldown_sec > 0.0f) {
-        const u16 s_idx = EnsureStatsIndex(lease.entity, lease.pool_id);
+        const u16 s_idx = stats_idx.has_value() ? *stats_idx : EnsureStatsIndex(lease.entity, lease.pool_id);
         const f32 cd = std::max(0.0f, lease.per_entity_cooldown_sec - elapsed);
         m_stats[s_idx].cooldown_remaining_sec = std::max(m_stats[s_idx].cooldown_remaining_sec, cd);
     }
     lease.active = false;
 }
 
-TicketHandle TicketArbiter::ActivateLease(u16 slot, const PoolState& pool, const PendingBid& pending) noexcept {
+TicketHandle TicketArbiter::ActivateLease(u16 slot, u16 pool_index, u16 stats_index,
+                                          const PendingBid& pending) noexcept {
+    PoolState& pool = m_pools[pool_index];
     const u32 gen = m_next_generation == 0u ? 1u : m_next_generation;
     m_next_generation = (gen + 1u == 0u) ? 1u : (gen + 1u);
     const f32 ttl =
@@ -166,14 +207,15 @@ TicketHandle TicketArbiter::ActivateLease(u16 slot, const PoolState& pool, const
         .total_ttl_sec = ttl,
         .awarded_score = pending.computed_score,
         .per_entity_cooldown_sec = entity_cd,
+        .stats_slot = stats_index,
         .priority_tier = pending.bid.priority_tier,
         .preemptible = pending.bid.preemptible,
         .active = true,
     };
-    const auto p_idx = FindPoolIndex(pool.config.pool_id);
-    if (p_idx.has_value()) ++m_pools[*p_idx].active_count;
-    const u16 s_idx = EnsureStatsIndex(pending.bid.entity, pool.config.pool_id);
-    m_stats[s_idx].time_since_last_award_sec = 0.0f;
+    if (slot >= m_lease_high_water) m_lease_high_water = static_cast<u16>(slot + 1u);
+    ++pool.active_count;
+    m_stats[stats_index].time_since_last_award_sec = 0.0f;
+    m_stats[stats_index].active_lease_slot = slot;
     RecordEvent(TicketEventKind::Awarded, m_leases[slot]);
     return handle;
 }

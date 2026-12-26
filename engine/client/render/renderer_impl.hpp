@@ -15,6 +15,9 @@ struct Renderer::Impl {
     void* window = nullptr;
     std::array<detail::PipelineHandle, 24> pipelines{};
     std::array<detail::PipelineHandle, 24> hd_pipelines{};
+    std::array<detail::PipelineHandle, 24> world_pipelines{};
+    std::array<detail::PipelineHandle, 24> world_hd_pipelines{};
+    detail::WorldShaderBlobs world_shaders{};
     detail::PipelineHandle present_pipeline{};
     detail::PipelineHandle present_target_pipeline{};
     detail::PipelineHandle bloom_extract_pso{};
@@ -36,7 +39,25 @@ struct Renderer::Impl {
     detail::GlyphAtlas atlas;
     detail::Scene scene;
     std::vector<detail::Texture> images;
+    struct GpuRetainedMesh {
+        detail::BufferHandle vb{};
+        detail::BufferHandle ib{};
+        detail::u32 vertex_count = 0u;
+        detail::u32 index_count = 0u;
+        detail::u64 texture_id = 0u;
+        detail::u64 brightmap_id = 0u;
+        detail::u32 layer = 1u;
+        sim::BlendMode blend = sim::BlendMode::Alpha;
+        bool depth_test = true;
+        bool depth_write = true;
+        bool flash = false;
+        bool has_indices = false;
+    };
     ankerl::unordered_dense::map<detail::u64, detail::WorldTextureSlot> world_textures;
+    ankerl::unordered_dense::map<detail::u64, GpuRetainedMesh> retained_gpu_meshes;
+    std::vector<detail::Vertex> retained_upload_verts;
+    detail::WorldCameraBasis active_world_cam{};
+    bool has_world_cam = false;
     detail::BufferHandle buffer{};
     detail::usize capacity = 0;
     detail::BufferHandle present_vb{};
@@ -72,14 +93,25 @@ struct Renderer::Impl {
     bool UploadVertexBuffer(detail::BufferHandle& target_buffer, detail::usize& target_capacity,
                             detail::Span<const detail::Vertex> verts, detail::cstr debug_name);
     bool EnsureQuadIndexBuffer(detail::usize required_quads);
-    bool PrepareUploads(const sim::RenderFrameOutput& frame, detail::UVec2 size);
-    bool Prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size);
+    void DestroyRetainedMeshBuffers() noexcept;
+    void DrainRetiredMeshes(sim::HostBridge& bridge) noexcept;
+    bool UploadRetainedMesh(detail::u64 handle, const sim::SceneMesh& mesh);
+    bool SyncRetainedMeshes(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge);
+    void AppendRetainedMeshes(const sim::RenderFrameOutput& frame);
+    bool PrepareUploads(const sim::RenderFrameOutput& frame, detail::UVec2 size,
+                        const sim::HostBridge* retained_bridge);
+    bool Prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size, const sim::HostBridge* retained_bridge);
     [[nodiscard]] detail::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
                                                      bool solid_flash, bool hdr = false) const noexcept;
-    bool IssueBatchDraw(detail::CommandListHandle cmd, const detail::Batch& batch, bool& index_buffer_bound);
+    [[nodiscard]] detail::PipelineHandle EnsureWorldPipeline(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                             bool solid_flash, bool hdr);
+    bool IssueBatchDraw(detail::CommandListHandle cmd, const detail::Batch& batch,
+                        detail::BufferHandle& bound_index_buffer);
+    bool IssueRetainedDraw(detail::CommandListHandle cmd, const detail::Batch& batch,
+                           detail::BufferHandle& bound_index_buffer);
     bool DrawBatch(detail::CommandListHandle cmd, const detail::Batch& batch, DisplayRectPx present_dst,
                    const detail::Viewport& full_viewport, detail::PipelineHandle& bound_pipeline, bool& custom_viewport,
-                   bool& index_buffer_bound, bool hdr = false);
+                   detail::BufferHandle& bound_index_buffer, bool hdr = false);
     bool RenderBatchRange(detail::CommandListHandle cmd, detail::UVec2 extent, DisplayRectPx present_dst, bool hdr,
                           bool only_world, bool only_ui);
     bool RenderBloomPasses(detail::CommandListHandle cmd);

@@ -69,6 +69,15 @@ inline constexpr u32 kUiOverlayMinLayer = 10u;
 
 struct CompiledSceneShaders {
     std::vector<byte> vertex;
+    std::vector<byte> world_vertex;
+    std::vector<byte> world_frag_normal;
+    std::vector<byte> world_frag_cutout;
+    std::vector<byte> world_frag_flash;
+    std::vector<byte> world_frag_flash_cutout;
+    std::vector<byte> world_frag_hd_normal;
+    std::vector<byte> world_frag_hd_cutout;
+    std::vector<byte> world_frag_hd_flash;
+    std::vector<byte> world_frag_hd_flash_cutout;
     std::vector<byte> frag_normal;
     std::vector<byte> frag_cutout;
     std::vector<byte> frag_flash;
@@ -118,12 +127,79 @@ struct CompiledSceneShaders {
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
                                               StrView shader_override_dir = {}, Str* error_out = nullptr,
                                               core::JobSystem* jobs = nullptr);
+struct WorldShaderBlobs {
+    std::vector<byte> vertex;
+    std::vector<byte> frag_normal;
+    std::vector<byte> frag_cutout;
+    std::vector<byte> frag_flash;
+    std::vector<byte> frag_flash_cutout;
+    std::vector<byte> frag_hd_normal;
+    std::vector<byte> frag_hd_cutout;
+    std::vector<byte> frag_hd_flash;
+    std::vector<byte> frag_hd_flash_cutout;
+};
+
+struct WorldCameraBasis {
+    Vec3 target{0.0f};
+    Vec3 right{1.0f, 0.0f, 0.0f};
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    Vec3 forward{0.0f, 0.0f, -1.0f};
+    f32 distance = 12.0f;
+    f32 focal_x = 1.6f;
+    f32 focal_y = 1.6f * (4.0f / 3.0f);
+    f32 near_plane = 0.05f;
+    f32 far_plane = 500.0f;
+};
+
+inline constexpr usize kMat4ElementCount = 16u;
+using ModelMatrix4 = std::array<f32, kMat4ElementCount>;
+
+struct alignas(16) WorldCameraUniform {
+    Vec4 eye_and_focal_x{};
+    Vec4 right_and_focal_y{};
+    Vec4 up_and_near{};
+    Vec4 forward_and_far{};
+    Vec4 uv_scale{1.0f, 1.0f, 0.0f, 0.0f};
+    ModelMatrix4 model{};
+};
+
+static_assert(sizeof(WorldCameraUniform) == 144u);
+
+struct ProjectedSprite {
+    Vec3 tl{};
+    Vec3 tr{};
+    Vec3 br{};
+    Vec3 bl{};
+    Vec2 uv_min{};
+    Vec2 uv_max{};
+    Vec4 color{};
+    TextureHandle tex{};
+    TextureHandle brightmap{};
+    f32 sort_depth = 0.0f;
+    u32 layer = 2u;
+    sim::BlendMode blend = sim::BlendMode::Alpha;
+    bool depth_test = true;
+    bool depth_write = false;
+    bool flash = false;
+};
+
+struct RetainedDrawItem {
+    u64 mesh_handle = 0u;
+    Vec2 uv_scale{1.0f, 1.0f};
+    std::array<f32, 16> model{};
+};
+
+inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
+
 PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
                               bool present_nearest = false);
 PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format);
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
                                 BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash);
+PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
+                                   BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
+                                   bool hdr);
 PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
                                             Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
                                             u32 num_fragment_uniforms, cstr debug_name);
@@ -186,6 +262,7 @@ struct Batch {
     bool present_image = false;
     u32 order = 0u;
     Vec4 viewport_rect{};
+    usize retained_draw_idx = kInvalidRetainedDraw;
 };
 
 struct Scene {
@@ -195,6 +272,8 @@ struct Scene {
     std::vector<Vertex> quad_vertices;
     std::vector<Vertex> static_vertices;
     std::vector<Batch> static_batches;
+    std::vector<RetainedDrawItem> retained_draws;
+    std::vector<ProjectedSprite> projected_sprites;
     u64 cached_static_hash = 0u;
     usize cached_static_count = 0u;
     u32 next_batch_order = 0u;
@@ -207,7 +286,7 @@ struct Scene {
     std::vector<Caption> captions;
 
     [[nodiscard]] bool empty() const noexcept {
-        return vertices.empty() && static_vertices.empty() && quad_vertices.empty();
+        return vertices.empty() && static_vertices.empty() && quad_vertices.empty() && retained_draws.empty();
     }
     void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false,
@@ -225,6 +304,13 @@ struct WorldTextureSlot {
     bool seen = false;
 };
 
+[[nodiscard]] WorldCameraBasis BuildWorldCameraBasis(const sim::SceneCamera& cam, UVec2 viewport) noexcept;
+[[nodiscard]] std::array<f32, 16> NormalizeModelTransform(const std::array<f32, 16>& raw) noexcept;
+[[nodiscard]] WorldCameraUniform BuildWorldCameraUniform(const WorldCameraBasis& cam, Vec2 uv_scale,
+                                                         const std::array<f32, 16>& model) noexcept;
+void FillRetainedMeshVertices(const sim::SceneMesh& mesh, std::vector<Vertex>& out);
+[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
+                                               UVec2* out_size = nullptr) noexcept;
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
                        Span<const sim::SceneTexture> uploads);
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,

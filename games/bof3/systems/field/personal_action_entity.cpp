@@ -112,19 +112,19 @@ namespace {
 
 PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim::DeterministicRng& rng,
                                             const RockCollision& rock_rules, const FieldForage& forage_rules,
-                                            bool target_locked, i32 target_cell_code) {
+                                            const PersonalActionProbeContext& ctx) {
     PersonalActionHitResult hit{};
     hit.kind = ent.kind;
     hit.hit_cell = Vec2{ent.position.x, ent.position.z};
 
-    if (ent.kind == PersonalEntityKind::ReiLockpick && target_locked) {
+    if (ent.kind == PersonalEntityKind::ReiLockpick && ctx.has_locked_chest) {
         hit.hit_target = true;
         hit.unlocked_chest = true;
     } else if (ent.kind == PersonalEntityKind::RyuSlash || ent.kind == PersonalEntityKind::TeepoKick ||
                ent.kind == PersonalEntityKind::PecoHeadbutt) {
         FieldForage::Sweep(static_cast<f64>(ent.position.x), static_cast<f64>(ent.position.z),
                            [&](f64 cx, f64 cy) -> bool {
-                               const auto cell_kind = PersonalActionRules::ClassifyKickCell(target_cell_code);
+                               const auto cell_kind = PersonalActionRules::ClassifyKickCell(ctx.target_cell_code);
                                if (cell_kind == PersonalActionRules::KickCellKind::None) return false;
                                hit.hit_target = true;
                                hit.hit_cell = Vec2{static_cast<f32>(cx), static_cast<f32>(cy)};
@@ -138,11 +138,14 @@ PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim
                                hit.bonus_coins = forage_rules.coins(coin_roll);
                                return true;
                            });
+        if (!hit.hit_target && ent.kind == PersonalEntityKind::RyuSlash && ctx.has_destructible_target) {
+            hit.hit_target = true;
+        }
     } else if (ent.kind == PersonalEntityKind::GarrPush) {
-        hit.hit_target = true;
-        hit.pushed_rock = rock_rules.Valid();
+        hit.pushed_rock = ctx.has_pushable_rock && rock_rules.Valid();
+        hit.hit_target = hit.pushed_rock;
     } else if (ent.kind == PersonalEntityKind::MomoCannon || ent.kind == PersonalEntityKind::NinaWing) {
-        hit.hit_target = rock_rules.Valid();
+        hit.hit_target = ctx.has_destructible_target && rock_rules.Valid();
     }
     return hit;
 }
@@ -151,8 +154,8 @@ PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim
 
 std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
                                                                  const RockCollision& rock_rules,
-                                                                 const FieldForage& forage_rules, bool target_locked,
-                                                                 i32 target_cell_code) {
+                                                                 const FieldForage& forage_rules,
+                                                                 const PersonalActionProbeContext& ctx) {
     std::vector<PersonalActionHitResult> results{};
     auto& reg = world.Registry();
 
@@ -163,7 +166,7 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& 
         const auto forage_act = forage_rules.advance(ent.forage_state);
         if (forage_act == FieldForage::Action::Probe && !ent.hit_triggered) {
             ent.hit_triggered = true;
-            const auto hit = ProbePersonalAction(ent, rng, rock_rules, forage_rules, target_locked, target_cell_code);
+            const auto hit = ProbePersonalAction(ent, rng, rock_rules, forage_rules, ctx);
             if (hit.hit_target) results.push_back(hit);
             ent.forage_state.phase = FieldForage::Phase::Recover;
             ent.forage_state.result = hit.hit_target ? 1u : 0u;
@@ -179,6 +182,19 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& 
 
     std::erase_if(m_entities, [](const PersonalActionEntity& e) noexcept { return !e.active; });
     return results;
+}
+
+std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
+                                                                 const RockCollision& rock_rules,
+                                                                 const FieldForage& forage_rules, bool target_locked,
+                                                                 i32 target_cell_code) {
+    return Tick(world, rng, rock_rules, forage_rules,
+                PersonalActionProbeContext{
+                    .has_locked_chest = target_locked,
+                    .has_pushable_rock = false,
+                    .has_destructible_target = false,
+                    .target_cell_code = target_cell_code,
+                });
 }
 
 void PersonalActionManager::Clear(sim::SimWorld& world) {
