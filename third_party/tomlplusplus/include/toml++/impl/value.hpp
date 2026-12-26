@@ -1340,6 +1340,27 @@ TOML_NAMESPACE_START
 
 	template <typename T>
 	TOML_NODISCARD
+	inline optional<T> node::value_if_exact_type() const noexcept(impl::value_retrieval_is_nothrow<T>)
+	{
+		using namespace impl;
+
+		if (type() != node_type_of<T>)
+			return {};
+
+#if TOML_ENABLE_CHRONO
+		if constexpr (is_chrono_local_time<T>::value)
+			return to_chrono_local_time<T>(*ref_cast<date_time>(*this));
+		else if constexpr (is_chrono_hh_mm_ss<T>::value)
+			return ref_cast<time>(*this)->template to_chrono<typename is_chrono_hh_mm_ss<T>::duration_type>();
+		else
+#endif
+		{
+			return { this->get_value_exact<T>() };
+		}
+	}
+
+	template <typename T>
+	TOML_NODISCARD
 	inline optional<T> node::value_exact() const noexcept(impl::value_retrieval_is_nothrow<T>)
 	{
 		using namespace impl;
@@ -1353,21 +1374,7 @@ TOML_NAMESPACE_START
 
 		// prevent additional compiler error spam when the static_assert fails by gating behind if constexpr
 		if constexpr ((is_native<T> || can_represent_native<T>) && !is_cvref<T>)
-		{
-			if (type() != node_type_of<T>)
-				return {};
-
-#if TOML_ENABLE_CHRONO
-			if constexpr (is_chrono_local_time<T>::value)
-				return to_chrono_local_time<T>(*ref_cast<date_time>(*this));
-			else if constexpr (is_chrono_hh_mm_ss<T>::value)
-				return ref_cast<time>(*this)->template to_chrono<typename is_chrono_hh_mm_ss<T>::duration_type>();
-			else
-				return { this->get_value_exact<T>() };
-#else
-			return { this->get_value_exact<T>() };
-#endif
-		}
+			return value_if_exact_type<T>();
 	}
 
 	template <typename T>
@@ -1385,21 +1392,7 @@ TOML_NAMESPACE_START
 		// when asking for strings, dates, times and date_times there's no 'fuzzy' conversion
 		// semantics to be mindful of so the exact retrieval is enough.
 		if constexpr (is_natively_one_of<T, std::string, time, date, date_time>)
-		{
-			if (type() != node_type_of<T>)
-				return {};
-
-#if TOML_ENABLE_CHRONO
-			if constexpr (is_chrono_local_time<T>::value)
-				return to_chrono_local_time<T>(*ref_cast<date_time>(*this));
-			else if constexpr (is_chrono_hh_mm_ss<T>::value)
-				return ref_cast<time>(*this)->template to_chrono<typename is_chrono_hh_mm_ss<T>::duration_type>();
-			else
-				return { this->get_value_exact<T>() };
-#else
-			return { this->get_value_exact<T>() };
-#endif
-		}
+			return value_if_exact_type<T>();
 
 		// everything else requires a bit of logicking.
 		else
@@ -1504,5 +1497,41 @@ TOML_NAMESPACE_START
 	/// \endcond
 }
 TOML_NAMESPACE_END;
+
+/// \cond
+TOML_IMPL_NAMESPACE_START
+{
+	template <typename T>
+	TOML_NODISCARD
+	inline bool value_equals(const value<native_type_of<T>>& lhs, const T& rhs) noexcept(!is_wide_string<T>)
+	{
+		static_assert(is_losslessly_convertible_to_native<T>);
+
+		if constexpr (is_wide_string<T>)
+		{
+#if TOML_ENABLE_WINDOWS_COMPAT
+			return lhs == narrow(rhs);
+#else
+			static_assert(always_false<T>, "Evaluated unreachable branch");
+#endif
+		}
+#if TOML_HAS_CHAR8
+		else if constexpr (is_one_of<std::decay_t<T>, const char8_t*, char8_t*>)
+			return lhs == std::string_view{ reinterpret_cast<const char*>(static_cast<const char8_t*>(rhs)) };
+		else if constexpr (is_one_of<remove_cvref<T>, std::u8string, std::u8string_view>)
+			return lhs == std::string_view{ reinterpret_cast<const char*>(rhs.data()), rhs.length() };
+#endif
+		else if constexpr (is_string_like<T>)
+			return lhs == string_like_to_view(rhs);
+		else if constexpr (std::is_enum_v<T>)
+			return lhs == static_cast<native_type_of<T>>(static_cast<underlying_type<T>>(rhs));
+		else if constexpr (is_natively_one_of<T, double>)
+			return lhs == static_cast<double>(rhs);
+		else
+			return lhs == rhs;
+	}
+}
+TOML_IMPL_NAMESPACE_END;
+/// \endcond
 
 #include "header_end.hpp"

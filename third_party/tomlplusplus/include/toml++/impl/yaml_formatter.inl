@@ -23,14 +23,13 @@
 TOML_ANON_NAMESPACE_START
 {
 	TOML_INTERNAL_LINKAGE
-	bool yaml_block_scalar_preserves(std::string_view str) noexcept
+	bool yaml_block_scalar_preserves(std::string_view str, bool unicode_allowed) noexcept
 	{
-		if (str.empty() || str.back() == '\n')
+		if (str.find('\n') == std::string_view::npos || str.back() == '\n')
 			return false;
 
 		impl::utf8_decoder decoder;
-		bool contains_newline = {};
-		bool seen_content	  = {};
+		bool seen_content = {};
 		for (auto c : str)
 		{
 			decoder(c);
@@ -41,17 +40,15 @@ TOML_ANON_NAMESPACE_START
 
 			const auto cp = decoder.codepoint;
 			if (cp == U'\n')
-			{
-				contains_newline = true;
 				continue;
-			}
 			// libyaml rejects a block scalar whose content starts with a tab
-			if (((cp == U' ' || cp == U'\t') && !seen_content) || impl::is_nontab_control_character(cp)
+			if (((cp == U' ' || cp == U'\t') && !seen_content) || (!unicode_allowed && cp > U'\x7F')
+				|| impl::is_nontab_control_character(cp)
 				|| impl::is_non_ascii_unprintable(cp, impl::string_dialect::yaml))
 				return false;
 			seen_content = true;
 		}
-		return contains_newline && !decoder.needs_more_input();
+		return !decoder.needs_more_input();
 	}
 
 	TOML_INTERNAL_LINKAGE
@@ -138,7 +135,7 @@ TOML_NAMESPACE_START
 	TOML_EXTERNAL_LINKAGE
 	void yaml_formatter::print_yaml_string(const value<std::string>& str)
 	{
-		if (!TOML_ANON_NAMESPACE::yaml_block_scalar_preserves(*str))
+		if (!TOML_ANON_NAMESPACE::yaml_block_scalar_preserves(*str, unicode_strings_allowed()))
 		{
 			print_yaml_scalar(*str);
 			return;
@@ -263,15 +260,8 @@ TOML_NAMESPACE_START
 		if (dump_failed_parse_result())
 			return;
 
-		const auto type = source().type();
-		if (type != node_type::table && type != node_type::array)
-		{
-			print_node(source());
-			return;
-		}
-
 		impl::formatter_buffer buffer{ *this };
-		if (type == node_type::table)
+		if (source().type() == node_type::table)
 			decrease_indent(); // so root kvps and tables have the same indent
 		print_node(source());
 		buffer.flush();

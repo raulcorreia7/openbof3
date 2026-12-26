@@ -1,4 +1,4 @@
-# Luau 0.750 (MIT): the compiler and VM only. Target names and flags follow upstream's CMakeLists.txt with
+# Luau 0.751 (MIT): the compiler and VM only. Target names and flags follow upstream's CMakeLists.txt with
 # LUAU_EXTERN_C=ON.
 foreach(part Common Ast Bytecode Compiler VM)
     file(GLOB sources CONFIGURE_DEPENDS "${part}/src/*.cpp")

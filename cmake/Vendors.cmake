@@ -44,7 +44,7 @@ target_compile_definitions(${_entt_target} INTERFACE
 )
 
 # ---------------------------------------------------------------------------
-# toml++ v3.5.1 (MIT)
+# toml++ v3.5.2 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_TOMLPLUSPLUS_SOURCE_DIR "" CACHE PATH "Offline local override directory for tomlplusplus source tree")
 option(OPENBOF3_PREFER_SYSTEM_TOMLPLUSPLUS "Try installed tomlplusplus before using the vendored source" OFF)
@@ -73,7 +73,7 @@ if(NOT TARGET tomlplusplus::tomlplusplus)
 endif()
 
 # ---------------------------------------------------------------------------
-# Luau 0.750 (MIT)
+# Luau 0.751 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_LUAU_SOURCE_DIR "" CACHE PATH "Offline local override directory for Luau source tree")
 if(ANDROID OR EMSCRIPTEN)
@@ -110,7 +110,7 @@ if(NOT TARGET Luau::VM)
 endif()
 
 # ---------------------------------------------------------------------------
-# yyjson 0.11.1 (MIT)
+# yyjson 0.13.0 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_YYJSON_SOURCE_DIR "" CACHE PATH "Offline local override for yyjson source tree")
 if(NOT TARGET yyjson::yyjson)
@@ -216,7 +216,7 @@ if(TARGET ZLIB::ZLIB AND NOT EMSCRIPTEN AND NOT TARGET libzip::zip)
 endif()
 
 # ---------------------------------------------------------------------------
-# ankerl::unordered_dense v5.4.0 (MIT)
+# ankerl::unordered_dense v5.5.0 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::unordered_dense")
 if(NOT TARGET ankerl::unordered_dense)
@@ -232,7 +232,7 @@ if(NOT TARGET ankerl::unordered_dense)
 endif()
 
 # ---------------------------------------------------------------------------
-# ankerl::nanobench v4.3.11 (MIT, benchmarks only)
+# ankerl::nanobench v4.7.0 (MIT, benchmarks only)
 # ---------------------------------------------------------------------------
 if(ENABLE_BENCHMARKS)
 	set(OPENBOF3_NANOBENCH_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::nanobench")
@@ -303,7 +303,7 @@ if(NOT TARGET cgltf::cgltf)
 endif()
 
 # ---------------------------------------------------------------------------
-# md4c 0.5.3 (MIT, offline-first pinned to preserve 0.5.x enum ABI)
+# md4c 0.6.0 (MIT, offline-first pinned)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_MD4C_SOURCE_DIR "" CACHE PATH "Offline local override for md4c source tree")
 option(OPENBOF_PREFER_SYSTEM_MD4C "Prefer ABI-compatible installed system md4c for public <md4c.h> consumers" OFF)
@@ -341,12 +341,12 @@ if(NOT TARGET md4c::client)
 		if(PkgConfig_FOUND)
 			pkg_check_modules(ENGINE_MD4C QUIET IMPORTED_TARGET md4c)
 			if(TARGET PkgConfig::ENGINE_MD4C)
-				# md4c 0.6.0 inserted MD_SPAN_INS before MD_SPAN_DEL; avoid mixing headers with static 0.5.3.
-				if(NOT TARGET md4c_parser OR ENGINE_MD4C_VERSION VERSION_LESS "0.6.0")
+				# Vendored md4c is 0.6.0 (includes MD_SPAN_INS); require >= 0.6.0 if preferring system md4c.
+				if(NOT TARGET md4c_parser OR ENGINE_MD4C_VERSION VERSION_GREATER_EQUAL "0.6.0")
 					target_link_libraries(md4c_client INTERFACE PkgConfig::ENGINE_MD4C)
 					set(_md4c_use_system ON)
 				else()
-					message(VERBOSE "md4c: skipping system md4c ${ENGINE_MD4C_VERSION} to preserve 0.5.x enum ABI with md4c_parser")
+					message(VERBOSE "md4c: skipping system md4c ${ENGINE_MD4C_VERSION} to preserve 0.6.x enum ABI with md4c_parser")
 				endif()
 			endif()
 		endif()
@@ -389,7 +389,7 @@ if(ENABLE_BOX3D AND NOT TARGET box3d::box3d)
 endif()
 
 # ---------------------------------------------------------------------------
-# mimalloc v3.7.2 (MIT)
+# mimalloc v3.7.3 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_MIMALLOC_SOURCE_DIR "" CACHE PATH "Offline local override for mimalloc")
 set(OPENBOF3_ALLOCATOR "system" CACHE STRING "Process heap allocator behind engine_alloc: system | mimalloc")
@@ -416,7 +416,7 @@ endif()
 set(ENGINE_ALLOCATOR "${OPENBOF3_ALLOCATOR}")
 
 # ---------------------------------------------------------------------------
-# Optional RmlUi 6.x backend (OFF by default, offline-first)
+# Optional RmlUi 6.x (6.3+) backend (OFF by default, offline-first)
 # ---------------------------------------------------------------------------
 option(OPENBOF_ENABLE_RMLUI "Enable optional RmlUi 6.x UI backend" OFF)
 set(OPENBOF_RMLUI_SOURCE_DIR "" CACHE PATH "Offline local override for RmlUi 6.x source tree")
