@@ -29,6 +29,7 @@ void BenchFrameArenaUiAndBatching();
 void BenchBoundedLruVsUncached();
 void BenchRhiCoalescedAndDedup();
 void BenchAsyncSnapshotCompression();
+void BenchMdecAndScaling();
 
 int main() {
     try {
@@ -59,6 +60,7 @@ int main() {
         BenchBoundedLruVsUncached();
         BenchRhiCoalescedAndDedup();
         BenchAsyncSnapshotCompression();
+        BenchMdecAndScaling();
     } catch (const std::exception& err) {
         std::cerr << "benchmark failed: " << err.what() << '\n';
         return 1;

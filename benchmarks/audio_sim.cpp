@@ -140,10 +140,10 @@ void BenchSimWorldTick() {
         reg.emplace<sim::Name>(e, sim::Name{StrID{"ent_" + std::to_string(i)}});
     }
 
-    world.Scheduler().RegisterSystem(sim::SimPhase::Sim, "integrate_pos"_id, [](entt::registry& r, f64 dt) {
+    world.Scheduler().RegisterSystem(sim::SimPhase::Sim, "integrate_pos"_id, [](sim::EntityStore& r, f64 dt) {
         const f32 step = static_cast<f32>(dt);
         auto view = r.view<sim::Transform, sim::PrevTransform>();
-        for (const entt::entity e : view) {
+        for (const sim::Entity e : view) {
             auto& tr = view.get<sim::Transform>(e);
             auto& prev = view.get<sim::PrevTransform>(e);
             prev.position = tr.position;

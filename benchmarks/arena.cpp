@@ -1,4 +1,5 @@
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/arena_resource.hpp>
 
 #include <array>
 #include <cstddef>
@@ -86,12 +87,9 @@ void BenchArena(ankerl::nanobench::Bench& bench) {
 
     alignas(kMaxAlign) std::array<byte, kLinearBytes> linear_storage{};
     LinearArena linear{MutByteSpan{linear_storage}};
-    VirtualArena virtual_arena{
-        VirtualArenaConfig{kVirtualReserveBytes, kVirtualCommitBytes, "bench_arena", MemTag::General}};
-    ArenaRef linear_ref{linear};
-    ArenaRef virtual_ref{virtual_arena};
-    ArenaMemoryResource linear_pmr{linear};
-    ArenaMemoryResource virtual_pmr{virtual_arena};
+    VirtualArena virtual_arena{VirtualArenaConfig{kVirtualReserveBytes, kVirtualCommitBytes}};
+    memory::ArenaResource linear_pmr{linear};
+    memory::ArenaResource virtual_pmr{virtual_arena};
 
     if (!ArenaBatchFits(linear) || !ArenaBatchFits(virtual_arena)) std::abort();
     {
@@ -111,16 +109,6 @@ void BenchArena(ankerl::nanobench::Bench& bench) {
 
     bench.run("VirtualArena direct", [&] {
         const u64 checksum = RunArenaBatch(virtual_arena, 2);
-        nb::doNotOptimizeAway(checksum);
-    });
-
-    bench.run("ArenaRef<LinearArena>", [&] {
-        const u64 checksum = RunArenaBatch(linear_ref, 3);
-        nb::doNotOptimizeAway(checksum);
-    });
-
-    bench.run("ArenaRef<VirtualArena>", [&] {
-        const u64 checksum = RunArenaBatch(virtual_ref, 4);
         nb::doNotOptimizeAway(checksum);
     });
 

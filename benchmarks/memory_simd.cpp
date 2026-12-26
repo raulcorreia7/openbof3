@@ -1,4 +1,4 @@
-#include <engine/core/memory/tlsf_pool.hpp>
+#include <engine/core/memory/arena.hpp>
 #include <engine/core/strings.hpp>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -11,7 +11,7 @@
 #include <mimalloc.h>
 #include <nanobench.h>
 
-#if defined(OPENBOF3_HAS_HWY)
+#if defined(ENGINE_HAS_HWY)
   #include <hwy/highway.h>
 #endif
 
@@ -82,12 +82,13 @@ void BenchAllocators() {
         mi_free(p);
     });
 
-    TLSFPool tlsf{usize{4} * 1024 * 1024};
+    core::VirtualArena varena{core::VirtualArenaConfig{usize{4} * 1024 * 1024, usize{64} * 1024}};
     idx = 0;
-    b.run("TLSFPool O(1) alloc/free", [&] {
-        void* p = tlsf.Alloc(64 + (idx++ & 7u) * 64);
+    b.run("VirtualArena bump+rewind", [&] {
+        const auto m = varena.Mark();
+        void* p = varena.AllocBytes(64 + (idx++ & 7u) * 64, 16u);
         nb::doNotOptimizeAway(p);
-        tlsf.Free(p);
+        varena.Rewind(m);
     });
 
     // 4-thread scaling
@@ -116,7 +117,8 @@ void BenchAllocators() {
 
     const f64 p99_sys = MeasureP99Ns([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, 20000);
     const f64 p99_mi = MeasureP99Ns([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, 20000);
-    const f64 p99_tlsf = MeasureP99Ns([&](usize s) { return tlsf.Alloc(s); }, [&](void* p) { tlsf.Free(p); }, 20000);
+    const f64 p99_arena = MeasureP99Ns(
+        [&](usize s) { return varena.AllocBytes(s, 16u); }, [&](void*) { varena.clear(); }, 20000);
 
     // RSS before/after purge on 32 MiB burst
     std::vector<void*> burst;
@@ -132,7 +134,8 @@ void BenchAllocators() {
     const usize rss_after_mi = CurrentRssKib();
 
     std::cout << "4-thread (400k ops): system=" << mt_sys << "ms, mimalloc=" << mt_mi << "ms\n";
-    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", TLSFPool=" << p99_tlsf << "\n";
+    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", VirtualArena=" << p99_arena
+              << "\n";
     std::cout << "mimalloc 32MiB burst RSS (KiB): peak=" << rss_peak << ", after_mi_collect=" << rss_after_mi << "\n";
 }
 
@@ -194,7 +197,7 @@ void BenchSimd() {
         nb::doNotOptimizeAway(out.data());
     });
 
-#if defined(OPENBOF3_HAS_HWY)
+#if defined(ENGINE_HAS_HWY)
     namespace hn = hwy::HWY_NAMESPACE;
     bench.run("Google Highway SIMD lerp (64k floats)", [&] {
         const hn::ScalableTag<f32> d;
