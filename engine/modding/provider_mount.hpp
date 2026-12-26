@@ -11,6 +11,7 @@
 
 #include <contract/mount_provider.h>
 #include <memory>
+#include <vector>
 
 namespace modding {
 
@@ -18,6 +19,15 @@ struct LoadedProviderInfo {
     core::Str provider_id{};
     core::u32 abi_version = 0u;
     bool probed = false;
+};
+
+struct DecodedProviderAsset {
+    core::Str format_id{};
+    core::u32 width = 0u;
+    core::u32 height = 0u;
+    core::u32 channels = 0u;
+    core::u32 sample_rate = 0u;
+    std::vector<core::byte> payload{};
 };
 
 // Inspects a mount-provider shared library and runs its probe(source_path) callback without mounting.
@@ -28,5 +38,9 @@ struct LoadedProviderInfo {
 // source_path, and returns an owning io::Mount that unmounts before dlclose on destruction.
 [[nodiscard]] core::Expected<std::shared_ptr<const io::Mount>, core::Str>
 LoadMountProvider(core::StrView library_path, core::StrView source_path, const void* host_services = nullptr);
+
+// Invokes a provider's optional C11 decode_asset callback and copies the decoded payload before freeing it.
+[[nodiscard]] core::Expected<DecodedProviderAsset, core::Str>
+DecodeWithMountProvider(core::StrView library_path, core::StrView format_id, core::ByteSpan raw);
 
 } // namespace modding

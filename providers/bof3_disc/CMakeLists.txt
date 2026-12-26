@@ -15,6 +15,8 @@ target_link_libraries(bof3_disc_provider
 	PRIVATE
 		engine::game_abi
 		bof3::importer
+		bof3::codecs
+		bof3::formats
 		engine::warnings
 )
 
@@ -23,6 +25,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	target_link_libraries(bof3_disc_provider_tests PRIVATE
 		engine::modding
 		engine::core
+		bof3::formats
 		engine::test_main
 		engine::warnings
 	)

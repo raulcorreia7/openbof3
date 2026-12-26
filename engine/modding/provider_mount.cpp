@@ -144,4 +144,38 @@ LoadMountProvider(core::StrView library_path, core::StrView source_path, const v
     return std::make_shared<DynamicProviderMount>(std::move(opened->first), api, ctx);
 }
 
+core::Expected<DecodedProviderAsset, core::Str>
+DecodeWithMountProvider(core::StrView library_path, core::StrView format_id, core::ByteSpan raw) {
+    if (format_id.empty() || raw.empty()) {
+        return std::unexpected(core::Str{"mount provider decode requires non-empty format_id and raw bytes"});
+    }
+    auto opened = OpenProviderLibrary(library_path);
+    if (!opened) return std::unexpected(std::move(opened.error()));
+    const SdkMountProviderApi* api = opened->second;
+    if (api->decode_asset == nullptr || api->free_decoded_asset == nullptr) {
+        return std::unexpected(core::Str{"mount provider does not implement decode_asset"});
+    }
+    const core::Str fmt{format_id};
+    SdkDecodedAsset decoded{};
+    decoded.struct_size = sizeof(SdkDecodedAsset);
+    const bool ok = api->decode_asset(nullptr, fmt.c_str(), reinterpret_cast<const core::u8*>(raw.data()), raw.size(),
+                                      &decoded);
+    if (!ok) {
+        api->free_decoded_asset(nullptr, &decoded);
+        return std::unexpected(core::Str{"mount provider failed to decode asset format: "} + fmt);
+    }
+    DecodedProviderAsset out{};
+    out.format_id = decoded.format_id != nullptr ? core::Str{decoded.format_id} : fmt;
+    out.width = decoded.width;
+    out.height = decoded.height;
+    out.channels = decoded.channels;
+    out.sample_rate = decoded.sample_rate;
+    out.payload.resize(decoded.payload_size);
+    if (decoded.payload_size > 0u && decoded.payload != nullptr) {
+        std::memcpy(out.payload.data(), decoded.payload, decoded.payload_size);
+    }
+    api->free_decoded_asset(nullptr, &decoded);
+    return out;
+}
+
 } // namespace modding

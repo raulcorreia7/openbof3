@@ -66,7 +66,6 @@ target_link_libraries(bof3_render
 		sdk::api
 		engine::core
 	PRIVATE
-		engine::platform
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -76,7 +75,7 @@ endif()
 add_library(bof3_game SHARED scene/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE "${_games_root}")
-target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::platform engine::warnings)
+target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	add_custom_command(TARGET bof3_game POST_BUILD
