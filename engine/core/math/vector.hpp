@@ -76,18 +76,26 @@ namespace core::math {
 
 template <glm::length_t L, typename T, glm::qualifier Q>
 [[nodiscard]] constexpr T Dot(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
-    return glm::dot(a, b);
+    T acc{0};
+    for (glm::length_t i = 0; i < L; ++i) {
+        acc += a[i] * b[i];
+    }
+    return acc;
 }
 
 template <typename T, glm::qualifier Q>
 [[nodiscard]] constexpr glm::vec<math::detail::kVec3Dim, T, Q>
 Cross(const glm::vec<math::detail::kVec3Dim, T, Q>& a, const glm::vec<math::detail::kVec3Dim, T, Q>& b) noexcept {
-    return glm::cross(a, b);
+    return {
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    };
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
 [[nodiscard]] constexpr T LengthSq(const glm::vec<L, T, Q>& v) noexcept {
-    return glm::dot(v, v);
+    return Dot(v, v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
@@ -98,7 +106,7 @@ template <glm::length_t L, std::floating_point T, glm::qualifier Q>
 template <glm::length_t L, typename T, glm::qualifier Q>
 [[nodiscard]] constexpr T DistanceSq(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     const auto d = a - b;
-    return glm::dot(d, d);
+    return Dot(d, d);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
