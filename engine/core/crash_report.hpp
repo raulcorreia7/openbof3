@@ -1,7 +1,7 @@
 #pragma once
 
 // Game-agnostic, privacy-safe player crash-share bundle builder & sanitizer (core).
-// Zero SDL3 dependency, zero third-party header leak (vendored libzip linked PRIVATE in engine_core).
+// Zero SDL3 dependency, zero third-party header leak (uses built-in ZIP writer).
 
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>

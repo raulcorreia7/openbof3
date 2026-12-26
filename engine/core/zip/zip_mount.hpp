@@ -21,7 +21,7 @@ struct ZipLimits {
     core::usize max_directory_bytes = kDefaultMaxDirectoryBytes;
 };
 
-// Single-volume ZIP or ZIP64, stored or deflated. Unix symlink entries are
+// Single-volume ZIP or ZIP64, stored, deflated, or zstd. Unix symlink entries are
 // omitted from the virtual directory. The mount owns its source
 // and directory. Parallel opens require a source supporting concurrent read_at.
 // Each opened entry owns its decoded bytes, checked against size and CRC.

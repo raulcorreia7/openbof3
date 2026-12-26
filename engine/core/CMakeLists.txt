@@ -122,6 +122,10 @@ if(BASE_ZIP)
 		PUBLIC_LIBS engine::io
 		PRIVATE_LIBS ZLIB::ZLIB
 	)
+	if(TARGET PkgConfig::ENGINE_ZSTD)
+		target_link_libraries(engine_archive PRIVATE PkgConfig::ENGINE_ZSTD)
+		target_compile_definitions(engine_archive PRIVATE ENGINE_ZIP_HAS_ZSTD=1)
+	endif()
 endif()
 
 if(BASE_BUILD_PLATFORM)

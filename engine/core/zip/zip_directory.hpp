@@ -6,12 +6,18 @@
 
 namespace io::zip {
 
+enum class CompressionMethod : core::u16 {
+    Stored = 0u,
+    Deflate = 8u,
+    Zstd = 93u,
+};
+
 struct Entry {
     core::u64 offset{};
     core::u64 compressed_size{};
     core::u64 size{};
     core::u32 crc{};
-    bool deflated{};
+    CompressionMethod method = CompressionMethod::Stored;
 };
 
 struct Directory {

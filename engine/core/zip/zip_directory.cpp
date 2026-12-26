@@ -27,6 +27,9 @@ constexpr u32 kSigZip64Eocd = 0x06064B50u;
 constexpr u32 kSigZip64Locator = 0x07064B50u;
 constexpr u16 kMethodStored = 0u;
 constexpr u16 kMethodDeflate = 8u;
+#if defined(ENGINE_ZIP_HAS_ZSTD)
+constexpr u16 kMethodZstd = 93u;
+#endif
 constexpr u16 kFlagEncrypted = 1u;
 constexpr u16 kFlagDataDescriptor = 8u;
 constexpr u16 kMultiDiskSentinel = 0xFFFFu;
@@ -142,7 +145,7 @@ bool ExpandSizes(std::span<const byte> extras, Entry& item, u16 disk) {
 
 bool LocalHeaderMatches(const byte* local, usize header_size, const Entry& item, u16 flags, std::string_view name) {
     return LoadLe<u32>(local) == kSigLocalHeader && LoadLe<u16>(local + kLocalFlagsOff) == flags &&
-           LoadLe<u16>(local + kLocalMethodOff) == (item.deflated ? kMethodDeflate : kMethodStored) &&
+           LoadLe<u16>(local + kLocalMethodOff) == static_cast<u16>(item.method) &&
            LoadLe<u16>(local + kLocalNameLenOff) == name.size() &&
            std::string_view(reinterpret_cast<const char*>(local + header_size), name.size()) == name;
 }
@@ -219,7 +222,12 @@ std::expected<CentralHeader, VfsError> ReadCentralHeader(core::ByteReader& recor
     const auto flags = LoadLe<u16>(file + 8);
     const auto method = LoadLe<u16>(file + 10);
     if ((flags & kFlagEncrypted) != 0) return std::unexpected(VfsError::Denied);
-    if (method != kMethodStored && method != kMethodDeflate) return kCorrupt;
+    const bool supported_method = method == kMethodStored || method == kMethodDeflate
+#if defined(ENGINE_ZIP_HAS_ZSTD)
+                                  || method == kMethodZstd
+#endif
+        ;
+    if (!supported_method) return kCorrupt;
     const auto filename = records.Take(LoadLe<u16>(file + 28));
     const auto extras = records.Take(LoadLe<u16>(file + 30));
     if (!filename || !extras || !records.Take(LoadLe<u16>(file + kCdCommentLenOff))) return kCorrupt;
@@ -242,14 +250,15 @@ std::expected<ParsedEntry, VfsError> ReadCentralEntry(const ByteSource& source, 
     if (hdr->skip) return ParsedEntry{{}, {}, true};
 
     Entry item{LoadLe<u32>(hdr->file + kCdLocalOff), LoadLe<u32>(hdr->file + kCdCompSizeOff),
-               LoadLe<u32>(hdr->file + kCdSizeOff), LoadLe<u32>(hdr->file + kCdCrcOff), hdr->method == kMethodDeflate};
+               LoadLe<u32>(hdr->file + kCdSizeOff), LoadLe<u32>(hdr->file + kCdCrcOff),
+               static_cast<CompressionMethod>(hdr->method)};
     if (!ExpandSizes(hdr->extras, item, LoadLe<u16>(hdr->file + kCdDiskStartOff))) return kCorrupt;
     if (hdr->name.ends_with('/')) {
         if (!io::NormalizeDirectory(hdr->name)) return std::unexpected(VfsError::InvalidPath);
         return item.size == 0 ? std::expected<ParsedEntry, VfsError>(ParsedEntry{{}, {}, true}) : kCorrupt;
     }
     if (hdr->name.empty() || hdr->name.size() > io::kMaxPathSize) return std::unexpected(VfsError::InvalidPath);
-    if (!item.deflated && item.compressed_size != item.size) return kCorrupt;
+    if (item.method == CompressionMethod::Stored && item.compressed_size != item.size) return kCorrupt;
     if (ExceedsSizeLimits(item, remaining, limits)) return kTooLarge;
     remaining -= item.size;
     const auto offset = DataOffset(source, boundary, item, hdr->flags, hdr->name, scratch);

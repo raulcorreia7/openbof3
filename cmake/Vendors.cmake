@@ -171,51 +171,6 @@ if(NOT TARGET miniaudio::miniaudio)
 endif()
 
 # ---------------------------------------------------------------------------
-# libzip 1.12.1 (BSD-3-Clause, portable static archive codec)
-# ---------------------------------------------------------------------------
-set(OPENBOF3_LIBZIP_SOURCE_DIR "" CACHE PATH "Offline local override for libzip source tree")
-if(TARGET ZLIB::ZLIB AND NOT EMSCRIPTEN AND NOT TARGET libzip::zip)
-	if(OPENBOF3_LIBZIP_SOURCE_DIR)
-		set(_libzip_dir "${OPENBOF3_LIBZIP_SOURCE_DIR}")
-	else()
-		set(_libzip_dir "${_vendors_tp}/libzip")
-	endif()
-	if(EXISTS "${_libzip_dir}/CMakeLists.txt")
-		set(_saved_build_shared_libs "${BUILD_SHARED_LIBS}")
-		set(BUILD_SHARED_LIBS OFF)
-		if(NOT TARGET zstd::libzstd_static AND TARGET PkgConfig::ENGINE_ZSTD)
-			add_library(openbof_zstd_compat INTERFACE)
-			target_link_libraries(openbof_zstd_compat INTERFACE PkgConfig::ENGINE_ZSTD)
-			add_library(zstd::libzstd_static ALIAS openbof_zstd_compat)
-		endif()
-		set(LIBZIP_DO_INSTALL OFF CACHE BOOL "" FORCE)
-		set(ENABLE_ZSTD ON CACHE BOOL "" FORCE)
-		set(ENABLE_BZIP2 OFF CACHE BOOL "" FORCE)
-		set(ENABLE_LZMA OFF CACHE BOOL "" FORCE)
-		set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
-		set(ENABLE_GNUTLS OFF CACHE BOOL "" FORCE)
-		set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
-		set(ENABLE_COMMONCRYPTO OFF CACHE BOOL "" FORCE)
-		set(ENABLE_WINDOWS_CRYPTO OFF CACHE BOOL "" FORCE)
-		set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-		set(BUILD_REGRESS OFF CACHE BOOL "" FORCE)
-		set(BUILD_OSSFUZZ OFF CACHE BOOL "" FORCE)
-		set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-		set(BUILD_DOC OFF CACHE BOOL "" FORCE)
-		add_subdirectory("${_libzip_dir}" "${PROJECT_BINARY_DIR}/third_party/libzip" EXCLUDE_FROM_ALL)
-		set(BUILD_SHARED_LIBS "${_saved_build_shared_libs}")
-		if(TARGET zip)
-			set_target_properties(zip PROPERTIES
-				C_STANDARD 11
-				C_STANDARD_REQUIRED ON
-				POSITION_INDEPENDENT_CODE ON
-			)
-			target_compile_options(zip PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
-		endif()
-	endif()
-endif()
-
-# ---------------------------------------------------------------------------
 # ankerl::unordered_dense v5.5.0 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_UNORDERED_DENSE_SOURCE_DIR "" CACHE PATH "Offline local override for ankerl::unordered_dense")

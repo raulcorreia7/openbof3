@@ -1,6 +1,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/fs/files.hpp>
 #include <engine/core/types.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/zip/zip_file_mount.hpp>
 
 #include <array>
@@ -358,6 +359,105 @@ void TestStreamingAndZip64(const fs::path& root) {
     wide.append(2, '\0');
     read(wide);
 }
+
+#if !defined(__EMSCRIPTEN__)
+void TestZstdMethod93(const fs::path& root) {
+    constexpr u16 kMethodZstd = 93u;
+    std::string payload;
+    for (int i = 0; i < 64; ++i) payload += "zstd_zip_method_93_roundtrip_payload_";
+    const auto compressed =
+        io::ZstdCompress(core::ByteSpan{reinterpret_cast<const byte*>(payload.data()), payload.size()}, 3);
+    REQUIRE(compressed.has_value());
+    REQUIRE(!compressed->empty());
+
+    const auto build_zstd_zip = [&](const std::vector<byte>& body, u32 crc_override) {
+        const std::string name = "data/story.bin";
+        std::vector<u8> out;
+        std::vector<u8> cd;
+        const auto comp_sz = static_cast<u32>(body.size());
+        const auto uncomp_sz = static_cast<u32>(payload.size());
+        const auto name_len = static_cast<u16>(name.size());
+
+        Push32(out, 0x04034B50u);
+        Push16(out, 63u);
+        Push16(out, 0x0800u);
+        Push16(out, kMethodZstd);
+        Push16(out, 0u);
+        Push16(out, 0x0021u);
+        Push32(out, crc_override);
+        Push32(out, comp_sz);
+        Push32(out, uncomp_sz);
+        Push16(out, name_len);
+        Push16(out, 0u);
+        out.insert(out.end(), name.begin(), name.end());
+        for (const byte b : body) out.push_back(static_cast<u8>(b));
+
+        Push32(cd, 0x02014B50u);
+        Push16(cd, 63u);
+        Push16(cd, 63u);
+        Push16(cd, 0x0800u);
+        Push16(cd, kMethodZstd);
+        Push16(cd, 0u);
+        Push16(cd, 0x0021u);
+        Push32(cd, crc_override);
+        Push32(cd, comp_sz);
+        Push32(cd, uncomp_sz);
+        Push16(cd, name_len);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push16(cd, 0u);
+        Push32(cd, 0u);
+        Push32(cd, 0u);
+        cd.insert(cd.end(), name.begin(), name.end());
+
+        const auto cd_off = static_cast<u32>(out.size());
+        const auto cd_sz = static_cast<u32>(cd.size());
+        out.insert(out.end(), cd.begin(), cd.end());
+        Push32(out, 0x06054B50u);
+        Push16(out, 0u);
+        Push16(out, 0u);
+        Push16(out, 1u);
+        Push16(out, 1u);
+        Push32(out, cd_sz);
+        Push32(out, cd_off);
+        Push16(out, 0u);
+        return out;
+    };
+
+    const auto crc = static_cast<u32>(
+        ::crc32(0u, reinterpret_cast<const Bytef*>(payload.data()), static_cast<uInt>(payload.size())));
+    const auto good_bytes = build_zstd_zip(*compressed, crc);
+    const auto good_path = root / "zstd_method93.zip";
+    {
+        std::ofstream ofs(good_path, std::ios::binary);
+        ofs.write(reinterpret_cast<const char*>(good_bytes.data()), static_cast<std::streamsize>(good_bytes.size()));
+    }
+    const auto mounted = platform::MakeZipMount(good_path);
+    REQUIRE(mounted.has_value());
+    const auto st = (*mounted)->Stat("data/story.bin");
+    REQUIRE(st.has_value());
+    CHECK(st->size == payload.size());
+    const auto text = io::ReadText(**mounted, "data/story.bin", payload.size() + 64u);
+    REQUIRE(text.has_value());
+    CHECK(*text == payload);
+
+    // Corrupt compressed payload fails with VfsError::Corrupt.
+    auto bad_body = *compressed;
+    bad_body[bad_body.size() / 2u] ^= byte{0xFFu};
+    const auto bad_bytes = build_zstd_zip(bad_body, crc);
+    const auto bad_path = root / "zstd_corrupt.zip";
+    {
+        std::ofstream ofs(bad_path, std::ios::binary);
+        ofs.write(reinterpret_cast<const char*>(bad_bytes.data()), static_cast<std::streamsize>(bad_bytes.size()));
+    }
+    const auto bad_mount = platform::MakeZipMount(bad_path);
+    REQUIRE(bad_mount.has_value());
+    const auto bad_read = io::ReadText(**bad_mount, "data/story.bin", payload.size() + 64u);
+    REQUIRE_FALSE(bad_read.has_value());
+    CHECK(bad_read.error() == VfsError::Corrupt);
+}
+#endif
 } // namespace
 
 TEST_CASE("foundation_host_zip_mount") {
@@ -369,4 +469,7 @@ TEST_CASE("foundation_host_zip_mount") {
     TestIndependentMounts(root);
     TestLinkEntries(root);
     TestStreamingAndZip64(root);
+#if !defined(__EMSCRIPTEN__)
+    TestZstdMethod93(root);
+#endif
 }

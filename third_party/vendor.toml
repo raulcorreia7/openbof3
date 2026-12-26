@@ -150,17 +150,6 @@ notice = "docs/notices/glm.txt"
 path = "third_party/glm"
 override_var = "OPENBOF3_GLM_SOURCE_DIR"
 
-[libzip]
-version = "1.12.1"
-tag = "v1.12.1"
-archive_url = "https://libzip.org/download/libzip-1.12.1.tar.xz"
-archive_sha256 = "c40062022a1963c80573d48f6070792297cecd7c6bffe3aefcac0d8b9bee8913"
-tree_sha256 = "26415b3093eec6c5969223a802a7342df2073a957127089f5890d8be760a3561"
-license = "BSD-3-Clause"
-notice = "docs/notices/libzip.txt"
-path = "third_party/libzip"
-override_var = "OPENBOF3_LIBZIP_SOURCE_DIR"
-
 [miniaudio]
 version = "0.11.26"
 tag = "0.11.26"
