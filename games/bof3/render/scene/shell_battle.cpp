@@ -742,59 +742,67 @@ void AdvanceEnemyDeathTimers(const sim::EntityStore& reg, BattleScene& battle) n
     }
 }
 
+void ApplyBattleEndingScenarioVars(ShellHost& host, const BattleScene& battle) noexcept {
+    if (battle.ending_decision.set_sub_step) {
+        host.ScenarioState().sub_step = battle.ending_decision.sub_step;
+    }
+    if (battle.ending_decision.set_script_var0) {
+        host.ScenarioState().script_vars[0] = battle.ending_decision.script_var0;
+    }
+}
+
+void StepVictoryBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+    AdvanceEnemyDeathTimers(host.Registry(), battle);
+    if (!ack) return;
+    host.PlaySfxCue(sfx::kConfirm);
+    bool more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
+    if (more && battle.end_state.step == story::battle::BatlEndStep::LevelUp && battle.level_ups.empty()) {
+        more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
+    }
+    if (!more) {
+        ApplyBattleEndingScenarioVars(host, battle);
+        CleanupBattleState(host, battle, party::BattleOutcome::Victory);
+        host.ReturnToField();
+    }
+}
+
+void StepEscapedBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+    if (ack || battle.action_ticks == 0u) {
+        CleanupBattleState(host, battle, party::BattleOutcome::ReturnToArea);
+        host.ReturnToField();
+    } else {
+        --battle.action_ticks;
+    }
+}
+
+void StepDefeatBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+    if (!ack) return;
+    const bool to_area = battle.ending_decision.exit == BossEndingExit::ToArea ||
+                         (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
+    ApplyBattleEndingScenarioVars(host, battle);
+    CleanupBattleState(host, battle, party::BattleOutcome::Defeat);
+    if (to_area) {
+        auto& reg = host.Registry();
+        for (const sim::Entity m : host.Roster().active_members) {
+            if (auto* v = reg.try_get<party::Vitals>(m); v != nullptr && v->hp <= 0) v->hp = 1;
+        }
+        host.ReturnToField();
+    } else {
+        host.EnterTitle(nullptr);
+    }
+}
+
 bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed) {
     const bool ack = (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u;
     switch (battle.phase) {
     case BattlePhase::Victory:
-        AdvanceEnemyDeathTimers(host.Registry(), battle);
-        if (ack) {
-            host.PlaySfxCue(sfx::kConfirm);
-            bool more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
-            if (more && battle.end_state.step == story::battle::BatlEndStep::LevelUp && battle.level_ups.empty()) {
-                more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
-            }
-            if (!more) {
-                if (battle.ending_decision.set_sub_step) {
-                    host.ScenarioState().sub_step = battle.ending_decision.sub_step;
-                }
-                if (battle.ending_decision.set_script_var0) {
-                    host.ScenarioState().script_vars[0] = battle.ending_decision.script_var0;
-                }
-                CleanupBattleState(host, battle, party::BattleOutcome::Victory);
-                host.ReturnToField();
-            }
-        }
+        StepVictoryBattlePhase(host, battle, ack);
         return true;
     case BattlePhase::Escaped:
-        if (ack || battle.action_ticks == 0u) {
-            CleanupBattleState(host, battle, party::BattleOutcome::ReturnToArea);
-            host.ReturnToField();
-        } else {
-            --battle.action_ticks;
-        }
+        StepEscapedBattlePhase(host, battle, ack);
         return true;
     case BattlePhase::Defeat:
-        if (ack) {
-            const bool to_area =
-                battle.ending_decision.exit == BossEndingExit::ToArea ||
-                (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
-            if (battle.ending_decision.set_sub_step) {
-                host.ScenarioState().sub_step = battle.ending_decision.sub_step;
-            }
-            if (battle.ending_decision.set_script_var0) {
-                host.ScenarioState().script_vars[0] = battle.ending_decision.script_var0;
-            }
-            CleanupBattleState(host, battle, party::BattleOutcome::Defeat);
-            if (to_area) {
-                auto& reg = host.Registry();
-                for (const sim::Entity m : host.Roster().active_members) {
-                    if (auto* v = reg.try_get<party::Vitals>(m); v != nullptr && v->hp <= 0) v->hp = 1;
-                }
-                host.ReturnToField();
-            } else {
-                host.EnterTitle(nullptr);
-            }
-        }
+        StepDefeatBattlePhase(host, battle, ack);
         return true;
     case BattlePhase::Execute:
         StepExecuteBattlePhase(host, battle);

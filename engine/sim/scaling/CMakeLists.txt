@@ -6,6 +6,7 @@ engine_library(engine_scaling
 	SOURCES
 		formulas.cpp
 		formulas_combat.cpp
+		formulas_enemy.cpp
 		difficulty.cpp
 		director.cpp
 	HEADERS

@@ -1,7 +1,8 @@
 #pragma once
 
-// Zero-allocation stack string formatter for per-frame UI widget rendering.
+// Zero-allocation stack string formatter and shared stat colors for UI widget rendering.
 
+#include <contract/game_module.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -9,6 +10,25 @@
 #include <format>
 
 namespace bof3::ui {
+
+inline constexpr sdk::ColorRGBA kCriticalStatColor{0.95f, 0.32f, 0.32f, 1.0f};
+inline constexpr sdk::ColorRGBA kLowStatColor{1.0f, 0.85f, 0.30f, 1.0f};
+inline constexpr sdk::ColorRGBA kBattleHpColor{0.25f, 0.85f, 0.42f, 1.0f};
+inline constexpr ::core::i64 kLowStatDenominator = 4;
+
+[[nodiscard]] inline sdk::ColorRGBA ResolveHpColor(::core::i64 hp, ::core::i64 max_hp,
+                                                   sdk::ColorRGBA normal) noexcept {
+    if (hp <= 1) return kCriticalStatColor;
+    if (max_hp > 0 && hp * kLowStatDenominator < max_hp) return kLowStatColor;
+    return normal;
+}
+
+[[nodiscard]] inline sdk::ColorRGBA ResolveApColor(::core::i64 ap, ::core::i64 max_ap, bool ko,
+                                                   sdk::ColorRGBA normal) noexcept {
+    if (ko || ap <= 0) return kCriticalStatColor;
+    if (max_ap > 0 && ap * kLowStatDenominator < max_ap) return kLowStatColor;
+    return normal;
+}
 
 template <::core::usize N = 96u> struct StackText {
     std::array<char, N> buf{};

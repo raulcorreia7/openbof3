@@ -430,32 +430,49 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     }
 }
 
+namespace {
+
+bool ApplyEquipCandidate(CampMenuBindings& bindings, sim::Entity member, EquipSlot slot, const Item& candidate,
+                         StrID stack_id, Str& out_status) {
+    const u32 char_bit = MemberCharBit(*bindings.registry, member);
+    if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
+        CampMenu::EquipItem(*bindings.registry, member, *bindings.inventory, candidate, slot, char_bit,
+                            bindings.content)) {
+        out_status = std::format("Equipped {}.", candidate.name);
+        return true;
+    }
+    return false;
+}
+
+void TickEquipPicker(CampMenuBindings& bindings, sim::Entity member, EquipSlot slot, u32 repeated, u32 pressed,
+                     bool& picker_open, usize& picker_row, Str& status) {
+    const auto candidates =
+        CampMenu::CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, slot);
+    if (candidates.empty()) {
+        picker_open = false;
+        return;
+    }
+    const usize n = candidates.size();
+    if (picker_row >= n) picker_row = n - 1u;
+    if ((repeated & sdk::kInputUp) != 0u) picker_row = (picker_row + n - 1u) % n;
+    if ((repeated & sdk::kInputDown) != 0u) picker_row = (picker_row + 1u) % n;
+    if ((pressed & sdk::kInputConfirm) != 0u) {
+        const auto& [cand, stack_id] = candidates[picker_row];
+        (void)ApplyEquipCandidate(bindings, member, slot, *cand, stack_id, status);
+        picker_open = false;
+    }
+}
+
+} // namespace
+
 void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (bindings.registry == nullptr || bindings.inventory == nullptr) return;
     const sim::Entity member = ActiveMember(bindings);
     if (member == sim::kNullEntity || !bindings.registry->valid(member)) return;
 
     if (m_equip_picker_open) {
-        const auto candidates =
-            CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, m_equip_slot);
-        if (candidates.empty()) {
-            m_equip_picker_open = false;
-            return;
-        }
-        const usize n = candidates.size();
-        if (m_equip_picker_row >= n) m_equip_picker_row = n - 1u;
-        if ((repeated & sdk::kInputUp) != 0u) m_equip_picker_row = (m_equip_picker_row + n - 1u) % n;
-        if ((repeated & sdk::kInputDown) != 0u) m_equip_picker_row = (m_equip_picker_row + 1u) % n;
-        if ((pressed & sdk::kInputConfirm) != 0u) {
-            const auto& [cand, stack_id] = candidates[m_equip_picker_row];
-            const u32 char_bit = MemberCharBit(*bindings.registry, member);
-            if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
-                EquipItem(*bindings.registry, member, *bindings.inventory, *cand, m_equip_slot, char_bit,
-                          bindings.content)) {
-                m_status = std::format("Equipped {}.", cand->name);
-            }
-            m_equip_picker_open = false;
-        }
+        TickEquipPicker(bindings, member, m_equip_slot, repeated, pressed, m_equip_picker_open, m_equip_picker_row,
+                        m_status);
         return;
     }
 
@@ -479,12 +496,7 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
             return;
         }
         const auto& [candidate, stack_id] = candidates.front();
-        const u32 char_bit = MemberCharBit(*bindings.registry, member);
-        if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
-            EquipItem(*bindings.registry, member, *bindings.inventory, *candidate, m_equip_slot, char_bit,
-                      bindings.content)) {
-            m_status = std::format("Equipped {}.", candidate->name);
-        } else {
+        if (!ApplyEquipCandidate(bindings, member, m_equip_slot, *candidate, stack_id, m_status)) {
             m_status = "No gear for slot.";
         }
         return;

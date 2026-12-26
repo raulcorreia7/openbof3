@@ -87,34 +87,37 @@ void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
 }
 
+void ClassifyVfsMount(const Str& path, std::vector<modding::PackMountInput>& planned,
+                      std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>>& unmanifested) {
+    constexpr usize kMaxManifestBytes = 16u << 20;
+    const fs::path fs_path = PathFromUtf8(path);
+    std::error_code ec;
+    const auto raw =
+        fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+    if (!raw) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                           "failed to mount " + path + ": " + Str{io::VfsErrorName(raw.error())});
+        return;
+    }
+    auto manifest_text = io::ReadText(**raw, "pack.toml", kMaxManifestBytes);
+    if (!manifest_text || manifest_text->empty()) {
+        manifest_text = io::ReadText(**raw, "mod.toml", kMaxManifestBytes);
+    }
+    if (manifest_text && !manifest_text->empty()) {
+        if (auto parsed = modding::PackPlanner::ParseManifestToml(*manifest_text)) {
+            planned.push_back(modding::PackMountInput{std::move(*parsed), *raw});
+            return;
+        }
+    }
+    unmanifested.emplace_back(*raw, path);
+}
+
 void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
     std::vector<modding::PackMountInput> planned;
     std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>> unmanifested;
-    constexpr usize kMaxManifestBytes = 16u << 20;
-
     for (const Str& path : paths) {
-        const fs::path fs_path = PathFromUtf8(path);
-        std::error_code ec;
-        const bool is_dir = fs::is_directory(fs_path, ec);
-        const auto raw = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
-        if (!raw) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                               "failed to mount " + path + ": " + Str{io::VfsErrorName(raw.error())});
-            continue;
-        }
-        auto manifest_text = io::ReadText(**raw, "pack.toml", kMaxManifestBytes);
-        if (!manifest_text || manifest_text->empty()) {
-            manifest_text = io::ReadText(**raw, "mod.toml", kMaxManifestBytes);
-        }
-        if (manifest_text && !manifest_text->empty()) {
-            if (auto parsed = modding::PackPlanner::ParseManifestToml(*manifest_text)) {
-                planned.push_back(modding::PackMountInput{std::move(*parsed), *raw});
-                continue;
-            }
-        }
-        unmanifested.emplace_back(*raw, path);
+        ClassifyVfsMount(path, planned, unmanifested);
     }
-
     if (!planned.empty()) {
         const auto mounted = modding::PackPlanner::MountResolved(vfs, planned, modding::SemVer{1, 0, 0}, false);
         if (!mounted) {

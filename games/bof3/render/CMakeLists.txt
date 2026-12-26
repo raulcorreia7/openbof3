@@ -14,6 +14,7 @@ add_library(bof3_render STATIC
 	ui/retail_ui_presenter.cpp
 	ui/title_overlay.cpp
 	ui/title_overlay_ui_render.cpp
+	ui/ui_camp_widgets_render.cpp
 	ui/ui_widgets_render.cpp
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
@@ -29,6 +30,7 @@ add_library(bof3_render STATIC
 	scene/shell_render.cpp
 	scene/shell_render_overlays.cpp
 	scene/shell_render_world.cpp
+	scene/shell_scenario.cpp
 	scene/shell_snapshot.cpp
 	scene/shell_transitions.cpp
 	scene/world_map_render.cpp
