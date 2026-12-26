@@ -1122,8 +1122,8 @@ core::i32 EvalSpellCritChancePct(const SpellCritRequest& req) noexcept {
     const ScalingConfig& cfg = ResolveConfig(req.config);
     const ScaleCurveProfile& profile = cfg.Curve(req.curve);
     const core::i64 eff_int = EvalEffectiveStat(req.caster_int, kMagicIntSoftCap, req.curve, &cfg);
-    constexpr double kSpellCritIntMaxBonusPct = 11.0;
-    constexpr double kSpellCritIntHalfK = 175.0;
+    constexpr double kSpellCritIntMaxBonusPct = 8.0;
+    constexpr double kSpellCritIntHalfK = 220.0;
     const double int_bonus =
         EvalHyperbolicCap(static_cast<double>(eff_int), kSpellCritIntMaxBonusPct, kSpellCritIntHalfK);
     const core::i64 phys_share = std::max<core::i32>(0, req.caster_phys_crit) / kSpellCritPhysicalShareDivisor;

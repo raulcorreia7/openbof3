@@ -1,3 +1,4 @@
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
@@ -748,6 +749,7 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
 
 void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const sim::Entity> party,
                            Span<const sim::Entity> enemies, BattleScene& battle) {
+    battle::AoeCritPresentationLatch crit_latch{};
     for (const auto& ev : events) {
         usize slot = 0u;
         bool is_party = false;
@@ -770,7 +772,8 @@ void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const sim::Entit
             }
         }
         if (!matched) continue;
-        PushPopup(battle.popups, ev.defender, slot, ev.amount, ev.healed, ev.critical, ev.missed, is_party);
+        const bool show_crit = crit_latch.Consume(ev.critical);
+        PushPopup(battle.popups, ev.defender, slot, ev.amount, ev.healed, show_crit, ev.missed, is_party);
         if (!ev.missed && !ev.healed && ev.amount > 0) {
             battle.hurt_flash_entity = ev.defender;
             battle.hurt_flash_ticks = kHurtFlashDurationTicks;

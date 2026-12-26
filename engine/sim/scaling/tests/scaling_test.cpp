@@ -79,4 +79,39 @@ TEST_CASE("sim::scaling: declarative FieldSpec TOML codec round-trip, validation
     CHECK(!bad_err.empty());
 }
 
+TEST_CASE("sim::scaling: Physical stays above Magic and INT spell crit catches up within <=3% (<=40% cap)") {
+    const ScalingConfig cfg = DefaultScalingConfig();
+    CHECK(cfg.combat.max_non_guaranteed_crit_pct == 40);
+
+    for (const ScaleCurve curve :
+         {ScaleCurve::Off, ScaleCurve::Balanced, ScaleCurve::Dynamic, ScaleCurve::Challenge, ScaleCurve::Overdrive}) {
+        const ScaleCurveProfile& profile = cfg.Curve(curve);
+        CHECK(profile.skill_cap_pct > profile.magic_cap_pct);
+
+        PhysicalCritRequest phys_req{};
+        phys_req.raw_chance = 10;
+        phys_req.atk_agi = 350;
+        phys_req.def_agi = 120;
+        phys_req.crit_agi_scaling = 100;
+        phys_req.is_party = true;
+        phys_req.curve = curve;
+        phys_req.config = &cfg;
+
+        SpellCritRequest spell_req{};
+        spell_req.base_pct = 10;
+        spell_req.caster_int = 350;
+        spell_req.target_int = 120;
+        spell_req.caster_phys_crit = 10;
+        spell_req.is_party = true;
+        spell_req.curve = curve;
+        spell_req.config = &cfg;
+
+        const core::i32 phys_crit = EvalPhysicalCritChancePct(phys_req);
+        const core::i32 spell_crit = EvalSpellCritChancePct(spell_req);
+        CHECK(phys_crit <= 40);
+        CHECK(spell_crit <= 40);
+        CHECK(std::abs(phys_crit - spell_crit) <= 3);
+    }
+}
+
 } // namespace

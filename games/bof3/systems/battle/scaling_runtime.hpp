@@ -17,6 +17,19 @@ struct ScalingRuntimeState {
     bool vanilla_caps = false;
 };
 
+// Single-shout / single-show crit latch for multi-target AoE actions.
+struct AoeCritPresentationLatch {
+    bool crit_presented = false;
+
+    [[nodiscard]] constexpr bool Consume(bool is_crit) noexcept {
+        if (!is_crit || crit_presented) return false;
+        crit_presented = true;
+        return true;
+    }
+
+    constexpr void Reset() noexcept { crit_presented = false; }
+};
+
 [[nodiscard]] ::core::Expected<ScalingRuntimeState, ::core::Str> LoadScalingConfigFromText(::core::StrView toml_text,
                                                                                            bool vanilla_caps = false);
 

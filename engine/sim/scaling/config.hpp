@@ -128,8 +128,8 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     // Off / Classic: classic-faithful anchored power-law (all extended levers neutral)
     {
         .stat_tail_k = 0.0,
-        .skill_cap_pct = 28.0,
-        .magic_cap_pct = 32.0,
+        .skill_cap_pct = 32.0,
+        .magic_cap_pct = 28.0,
         .heal_cap_pct = 30.0,
         .breath_cap_pct = 28.0,
         .crit_cap_pct = 6.0,
@@ -168,8 +168,8 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     // Balanced: smooth flat-HTK modern balance (~12-18% party build edge)
     {
         .stat_tail_k = 0.50,
-        .skill_cap_pct = 26.0,
-        .magic_cap_pct = 30.0,
+        .skill_cap_pct = 32.0,
+        .magic_cap_pct = 28.0,
         .heal_cap_pct = 38.0,
         .breath_cap_pct = 30.0,
         .crit_cap_pct = 8.0,
@@ -208,8 +208,8 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     // Dynamic: lively adaptive pacing (~12-16% party build edge)
     {
         .stat_tail_k = 0.65,
-        .skill_cap_pct = 36.0,
-        .magic_cap_pct = 42.0,
+        .skill_cap_pct = 42.0,
+        .magic_cap_pct = 38.0,
         .heal_cap_pct = 42.0,
         .breath_cap_pct = 36.0,
         .crit_cap_pct = 9.0,
@@ -248,8 +248,8 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     // Challenge: difficult tactical high-stakes curve
     {
         .stat_tail_k = 0.68,
-        .skill_cap_pct = 38.0,
-        .magic_cap_pct = 44.0,
+        .skill_cap_pct = 44.0,
+        .magic_cap_pct = 40.0,
         .heal_cap_pct = 44.0,
         .breath_cap_pct = 38.0,
         .crit_cap_pct = 8.0,
@@ -288,8 +288,8 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
     // Overdrive: heroic power fantasy (~16-22% party edge) with dangerous enemies
     {
         .stat_tail_k = 0.85,
-        .skill_cap_pct = 66.0,
-        .magic_cap_pct = 74.0,
+        .skill_cap_pct = 74.0,
+        .magic_cap_pct = 68.0,
         .heal_cap_pct = 52.0,
         .breath_cap_pct = 52.0,
         .crit_cap_pct = 11.0,

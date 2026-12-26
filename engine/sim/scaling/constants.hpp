@@ -231,9 +231,9 @@ inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyCurrencyExponent = 1.60;
 
 // Hyperbolic player stat bonus caps and half-saturation constants.
-inline constexpr double kSkillPwrMaxBonusPct = 38.0;
+inline constexpr double kSkillPwrMaxBonusPct = 42.0;
 inline constexpr double kSkillPwrHalfK = 220.0;
-inline constexpr double kMagicIntMaxBonusPct = 44.0;
+inline constexpr double kMagicIntMaxBonusPct = 38.0;
 inline constexpr double kMagicIntHalfK = 200.0;
 inline constexpr double kHealIntMaxBonusPct = 42.0;
 inline constexpr double kHealIntHalfK = 200.0;

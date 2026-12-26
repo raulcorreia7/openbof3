@@ -59,4 +59,16 @@ TEST_CASE("bof3_systems scaling_runtime: EvaluateScaledTurnRegen applies boss an
     CHECK(boss_regen < normal_regen);
 }
 
+TEST_CASE("bof3_systems scaling_runtime: AoeCritPresentationLatch fires once per multi-target crit action") {
+    AoeCritPresentationLatch latch{};
+    CHECK_FALSE(latch.Consume(false));
+    CHECK(latch.Consume(true));
+    CHECK_FALSE(latch.Consume(true));
+    CHECK_FALSE(latch.Consume(true));
+
+    latch.Reset();
+    CHECK(latch.Consume(true));
+    CHECK_FALSE(latch.Consume(true));
+}
+
 } // namespace
