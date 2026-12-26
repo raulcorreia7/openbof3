@@ -247,7 +247,7 @@ void FishingController::StepUnderwater(const FishingInput& input, f32 dt, sim::E
     const f32 sink = lure != nullptr ? lure->sink_rate : kDefaultSinkRate;
     m_lure_depth = std::clamp(m_lure_depth + (sink * kSinkScale + input.axis_y * kDepthAxisScale) * dt, kMinLureDepth,
                               kMaxLureDepth);
-    if ((input.held_mask & openbof::kInputConfirm) != 0u) {
+    if ((input.held_mask & sdk::kInputConfirm) != 0u) {
         m_lure_x = std::max(kMinRecallX, m_lure_x - kReelRetrieveRate * dt);
     }
     if (m_lure_x <= kRecallThresholdX) {
@@ -372,8 +372,8 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         OpenManilloShop();
         return;
     }
-    const bool confirmed = (input.pressed_mask & openbof::kInputConfirm) != 0u;
-    const bool canceled = (input.pressed_mask & openbof::kInputCancel) != 0u;
+    const bool confirmed = (input.pressed_mask & sdk::kInputConfirm) != 0u;
+    const bool canceled = (input.pressed_mask & sdk::kInputCancel) != 0u;
     switch (m_phase) {
     case FishingPhase::SpotSelect:
         if (confirmed) (void)EnterSpot(m_active_spot);
@@ -390,8 +390,8 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         StepUnderwater(input, dt, events);
         break;
     case FishingPhase::HookedReel:
-        (void)ReelStep(dt, (input.held_mask & openbof::kInputConfirm) != 0u,
-                       (input.held_mask & openbof::kInputCancel) != 0u, events);
+        (void)ReelStep(dt, (input.held_mask & sdk::kInputConfirm) != 0u, (input.held_mask & sdk::kInputCancel) != 0u,
+                       events);
         break;
     case FishingPhase::CatchCard:
         if (confirmed || canceled) DismissCatchCard();

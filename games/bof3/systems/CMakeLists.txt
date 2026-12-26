@@ -95,7 +95,7 @@ target_link_libraries(bof3_systems
 	PUBLIC
 		bof3::schema
 		bof3::gameplay
-		openbof::sdk_api
+		sdk::api
 		engine::core
 	PRIVATE
 		engine::warnings

@@ -1,12 +1,13 @@
 #pragma once
 
-// Public OpenBOF3 SDK ECS, relationship, reflection, event, rule, scheduler, and snapshot vocabulary.
+// Public Engine SDK ECS, relationship, reflection, event, rule, scheduler, and snapshot vocabulary.
 
 #include <engine/sim/dirty_set.hpp>
 #include <engine/sim/world.hpp>
-#include <openbof/sdk/types.hpp>
 
-namespace openbof {
+#include <sdk/types.hpp>
+
+namespace sdk {
 
 using sim::AttachChild;
 using sim::Children;
@@ -57,4 +58,4 @@ using sim::WorldSnapshotBinary;
 using sim::WorldTransform;
 using sim::WrapSystemFn;
 
-} // namespace openbof
+} // namespace sdk

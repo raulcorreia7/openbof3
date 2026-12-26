@@ -43,7 +43,7 @@ int RunCookPack(const Options& options) {
 
 int main(int argc, char** argv) try {
     const auto options = ParseOptions(argc, argv);
-    const Str prog = argc > 0 && argv[0] ? PathToUtf8(PathFromUtf8(argv[0]).filename()) : Str{"openbof"};
+    const Str prog = argc > 0 && argv[0] ? PathToUtf8(PathFromUtf8(argv[0]).filename()) : Str{"host_desktop"};
     if (options.version) {
         std::cout << DEFAULT_WINDOW_TITLE << " " << DEFAULT_APP_VERSION << '\n';
         return 0;
@@ -123,6 +123,6 @@ int main(int argc, char** argv) try {
     core::CloseLogFile();
     return 0;
 } catch (const std::exception& error) {
-    std::cerr << "openbof: " << error.what() << '\n';
+    std::cerr << "engine: " << error.what() << '\n';
     return 1;
 }

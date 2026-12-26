@@ -1,6 +1,6 @@
 # Subsystem architecture
 
-The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/abi/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof::sdk_api` and share the host's C++ layout.
+The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/abi/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `sdk::api` and share the host's C++ layout.
 
 ## Layer dependency graph
 
@@ -12,7 +12,7 @@ Use `make graph` to refresh these diagrams. To inspect just the dependencies of 
 
 ```sh
 cmake --preset linux-sdk
-python3 tools/dependencies.py build/linux-sdk --target openbof_headless
+python3 tools/dependencies.py build/linux-sdk --target host_headless
 ```
 
 ### Module and folder boundaries
@@ -25,10 +25,10 @@ The tree follows a one-way dependency model: portable rules know nothing about t
 | `engine/platform` (`engine_platform_host`)                                                                                                                           | SDL3 window, input controller, audio device, and polling file watcher adapters (`platform::{sdl,watch}`).                                                                                                                                                                                                                                                                                                                                            | Depends on `engine/core`. Isolates SDL3 and OS event/file-watch APIs from simulation and game code.                              |
 | `engine/rhi` (`engine_rhi`, `engine_rhi_null`, `engine_slang`)                                                                                                       | Device-independent rendering interface and shader compiler. `sdl_gpu`, `webgl2`, and `null` backends live behind the RHI contract in dedicated backend folders.                                                                                                                                                                                                                                                                                      | Depends on `engine/core`. Backends own device resources and are selected by the host build preset.                               |
 | `engine/sim` (`engine_sim`)                                                                                                                                          | Authoritative simulation world: `SimWorld`, EnTT registry and context, snapshots, `ReplaySession` (`"OBRP"` v1), reflection, event bus/queue, phase scheduler, module lifecycle/hot reload, physics adapters, Luau sandbox, and rule pipelines.                                                                                                                                                                                                      | Depends on `engine/core` and the SDK contract. Never includes client, RHI, or game code.                                         |
-| `engine/modding` (`openbof_sdk_pack`, `openbof_sdk_modding_{data,package,host}`, `engine_modding`)                                                                   | Pack manifest resolution, staged package/mod loader, Luau bridge, prototype store, settings/control stages, hooks, and triggers.                                                                                                                                                                                                                                                                                                                     | Layers advance from pack/data -> package -> host/runtime; portable package code never includes host I/O, Luau, or game headers.  |
+| `engine/modding` (`engine_pack`, `engine_sdk_modding_{data,package,host}`, `engine_modding`)                                                                         | Pack manifest resolution, staged package/mod loader, Luau bridge, prototype store, settings/control stages, hooks, and triggers.                                                                                                                                                                                                                                                                                                                     | Layers advance from pack/data -> package -> host/runtime; portable package code never includes host I/O, Luau, or game headers.  |
 | `engine/client` (`engine_client`, `engine_client_fx`)                                                                                                                | Client runtime subsystems: `render/` (`FrameGraph`, decoupled `60..360 Hz` interpolation, Hor+ `ViewportProjection`), `audio/` (`SoundWorld`, runtime SIMD stereo mixing), `ui/` (`UIDocument`, `UITextureBank`, HarfBuzz/FreeType shaping), `editor/` (`DevInspector`, `DevConsole`, workspace), and `fx/`.                                                                                                                                         | Depends on `engine/core`, `engine/platform`, `engine/sim`, and `engine/rhi`. Exposes rendering, audio, and UI services to hosts. |
-| `hosts/{client,headless,web}` (`openbof_client`, `openbof_headless`, `openbof_web`)                                                                                  | Composition roots. `hosts/client` builds the playable `openbof` executable with SDL3 windowing, audio/video playback, dev overlays, captures, and dynamic game loading; `hosts/headless` runs deterministic simulation and tests; `hosts/web` targets WebAssembly/WebGL2.                                                                                                                                                                            | Depends on `engine/*` and product-agnostic SDK contracts.                                                                        |
-| `sdk/{abi,cpp,content,ffi}` (`openbof_game_sdk`, `openbof_sdk`, `content_{data,localization}`, `openbof_ffi`, `openbof_editor_host`)                                 | Versioned C11 ABI and C++23 contract headers, game-agnostic manifest/localization contracts, and coarse C11 FFI libraries for external tools.                                                                                                                                                                                                                                                                                                        | Portable contracts; `sdk/abi` and `sdk/content` have zero dependency on game-specific retail decoders.                           |
+| `hosts/{client,headless,web}` (`host_desktop`, `host_headless`, `host_web`)                                                                                          | Composition roots. `hosts/client` builds the playable `openbof` executable with SDL3 windowing, audio/video playback, dev overlays, captures, and dynamic game loading; `hosts/headless` runs deterministic simulation and tests; `hosts/web` targets WebAssembly/WebGL2.                                                                                                                                                                            | Depends on `engine/*` and product-agnostic SDK contracts.                                                                        |
+| `sdk/{abi,cpp,content,ffi}` (`engine_game_sdk`, `engine_sdk`, `content_{data,localization}`, `openbof_ffi`, `openbof_editor_host`)                                   | Versioned C11 ABI and C++23 contract headers, game-agnostic manifest/localization contracts, and coarse C11 FFI libraries for external tools.                                                                                                                                                                                                                                                                                                        | Portable contracts; `sdk/abi` and `sdk/content` have zero dependency on game-specific retail decoders.                           |
 | `games/bof3/assets` (`bof3_codecs`, `bof3_schema`, `bof3_formats`, `bof3_formats_mounted`, `bof3_emi`, `bof3_importer`)                                              | Layer 1 (`assets`): pure modern asset schemas, bitstream codecs (`adpcm`, `xa`, `mdec`, `str`), isolated PS1 binary format parsers (`formats/`), and disc/folder/native (`JSON`/`TOML`/`PNG`/`WAV`) importers and exporters (`import/`).                                                                                                                                                                                                             | Bottom game layer. Never includes `systems/`, `story/`, or `render/`. `bof3_importer` loads dynamically in the interactive host. |
 | `games/bof3/systems` (`bof3_gameplay`, `bof3_systems`)                                                                                                               | Layer 2 (`systems`): story-agnostic, GPU-free, platform-free C++23 mechanics covering `core/`, `party/`, `field/`, `battle/`, `world/`, `script/`, and abstracted `save/` (`OBSV`/JSON/isolated `.mcr`).                                                                                                                                                                                                                                             | Depends only on `assets/schema` (and `engine_scalars` for standalone `bof3_gameplay`). Never includes `story/` or `render/`.     |
 | `games/bof3/story` (`bof3_story`)                                                                                                                                    | Layer 3 (`story`): chapter progression, scripted events, spells, and encounter behaviors under `prologue/`, `childhood/`, `adult/`, and `data/`.                                                                                                                                                                                                                                                                                                     | Depends on `assets/` and `systems/`. Never includes `render/`.                                                                   |
@@ -69,39 +69,39 @@ flowchart LR
     engine_rhi_null_objects --> engine_core
     engine_scalars
     engine_sim --> engine_core
-    engine_sim --> openbof_game_sdk
+    engine_sim --> engine_game_sdk
     engine_slang --> engine_core
-    openbof_client --> engine_client
-    openbof_client --> engine_modding
+    host_desktop --> engine_client
+    host_desktop --> engine_modding
     openbof_editor_host --> engine_client
-    openbof_headless --> engine_modding
-    openbof_headless --> engine_platform
-    openbof_headless --> engine_rhi_null
-    openbof_game_sdk(["openbof_game_sdk"])
+    host_headless --> engine_modding
+    host_headless --> engine_platform
+    host_headless --> engine_rhi_null
+    engine_game_sdk(["engine_game_sdk"])
 ```
 
 ### SDK and packs
 
 ```mermaid
 flowchart LR
-    openbof_game_sdk
-    openbof_sdk --> openbof_sdk_modding
-    openbof_sdk_api --> engine_core
-    openbof_sdk_api --> engine_primitives
-    openbof_sdk_api --> engine_sim
-    openbof_sdk_api --> openbof_game_sdk
-    openbof_sdk_client --> engine_client
-    openbof_sdk_client --> openbof_sdk_api
-    openbof_sdk_modding --> openbof_sdk_api
-    openbof_sdk_modding --> openbof_sdk_modding_host
-    openbof_sdk_modding_data --> engine_primitives
-    openbof_sdk_modding_host --> engine_paths
-    openbof_sdk_modding_host --> engine_platform
-    openbof_sdk_modding_host --> openbof_sdk_modding_package
-    openbof_sdk_modding_package --> openbof_sdk_modding_data
-    openbof_sdk_modding_package --> openbof_sdk_pack
-    openbof_sdk_pack --> engine_io
-    openbof_sdk_pack --> engine_primitives
+    engine_game_sdk
+    engine_sdk --> engine_sdk_modding
+    engine_sdk_api --> engine_core
+    engine_sdk_api --> engine_primitives
+    engine_sdk_api --> engine_sim
+    engine_sdk_api --> engine_game_sdk
+    engine_sdk_client --> engine_client
+    engine_sdk_client --> engine_sdk_api
+    engine_sdk_modding --> engine_sdk_api
+    engine_sdk_modding --> engine_sdk_modding_host
+    engine_sdk_modding_data --> engine_primitives
+    engine_sdk_modding_host --> engine_paths
+    engine_sdk_modding_host --> engine_platform
+    engine_sdk_modding_host --> engine_sdk_modding_package
+    engine_sdk_modding_package --> engine_sdk_modding_data
+    engine_sdk_modding_package --> engine_pack
+    engine_pack --> engine_io
+    engine_pack --> engine_primitives
     engine_client(["engine_client"])
     engine_core(["engine_core"])
     engine_io(["engine_io"])
@@ -123,7 +123,7 @@ flowchart LR
     bof3_render --> bof3_story
     bof3_render --> engine_platform
     bof3_schema --> bof3_gameplay
-    bof3_schema --> openbof_sdk_api
+    bof3_schema --> engine_sdk_api
     bof3_story --> bof3_systems
     bof3_systems --> bof3_schema
     bof3_systems --> engine_core
@@ -132,7 +132,7 @@ flowchart LR
     engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
-    openbof_sdk_api(["openbof_sdk_api"])
+    engine_sdk_api(["engine_sdk_api"])
 ```
 
 ### Content and retail adapters
@@ -272,7 +272,7 @@ and size spellings across first-party C++ and require explicit numeric widths in
 
 ## Public contracts
 
-The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, `platform`, `rhi`, `slang`, `audio`, `media`, `anim`, `physics`, `nav`, `sim`, `client`) and the SDK exports C++ contracts under `openbof` / `openbof::modding`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/audio/audio.hpp).
+The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, `platform`, `rhi`, `slang`, `audio`, `media`, `anim`, `physics`, `nav`, `sim`, `client`) and the SDK exports C++ contracts under `openbof` / `sdk::modding`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/audio/audio.hpp).
 
 | Namespace         | Public Header Contract                                                                                                                               | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                           |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -286,7 +286,7 @@ The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, 
 | `engine::anim`    | `engine/sim/anim.hpp` (`SkeletonDesc`, `AnimClip`, `PoseBuffer`, `SampleClip`, `BlendPoses`, `ComputeModelMatrices`)                                 | Built-in deterministic TRS/SLERP sampler and hierarchy solver in `anim.cpp`                                                                               | Built-in                                                      |
 | `engine::sim`     | `engine/sim/{world,components,hierarchy,relations,reflection,prefab,scheduler,events,event_bus,game_host,host_bridge,luau_host,snapshot,rewind}.hpp` | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/Vendors.cmake`                                         |
 | `engine::client`  | `engine/client/{render,audio,ui,editor,fx}/*.hpp`                                                                                                    | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                          |
-| `sdk::*`          | `sdk/include/openbof/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/` (game-agnostic `openbof::content` / `openbof::l10n`)                        | Flat C11 `EngineServices` / `GameModuleApi` ABI + TOML/mod loaders                                                                                        | `openbof::sdk`                                                |
+| `sdk::*`          | `sdk/include/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/` (game-agnostic `sdk::content` / `sdk::l10n`)                                        | Flat C11 `EngineServices` / `GameModuleApi` ABI + TOML/mod loaders                                                                                        | `sdk::sdk`                                                    |
 | `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `bof3_importer.{dll,so,dylib}`)                                                                  | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | Always dynamic                                                |
 
 ## Engine Subsystems
@@ -366,7 +366,7 @@ A [rule pipeline](../../engine/sim/rule_pipeline.hpp) is a synchronous decision.
 Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 - **Quotas:** Custom allocator enforces `max_memory_bytes = 64 MiB`; interrupt callback aborts runaway scripts after `max_interrupt_ticks = 200,000`. `require` blocks absolute paths, `..`, and drive prefixes.
-- Scripts use `ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*` and `ui.*`. Creating script tables, registering callbacks and serializing saves can allocate. Keep frequent numerical work in the native policy. The [generated declarations](../../sdk/luau/openbof.d.luau) describe the script interface.
+- Scripts use `ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*` and `ui.*`. Creating script tables, registering callbacks and serializing saves can allocate. Keep frequent numerical work in the native policy. The [generated declarations](../../sdk/luau/engine.d.luau) describe the script interface.
 
 ## BOF3 Game Subsystems (`games/bof3/`)
 
@@ -392,7 +392,7 @@ Run `make hygiene` for paths and includes. Run `cmake -DSELF_TEST=1 -P cmake/Lin
 | Boundary           | Contract                                                                                                                                                                                                                                                     |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Engine             | Keep `bof3` and `openbof3` out of engine paths, source, public symbols and CMake definitions. The root build owns product names, output filenames and compatibility aliases.                                                                                 |
-| SDK                | Keep the public `openbof` namespace and ABI spellings (`openbof::sdk_*`, `openbof_ffi`). Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.                                                       |
+| SDK                | Keep the public `openbof` namespace and ABI spellings (`sdk::sdk_*`, `openbof_ffi`). Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.                                                           |
 | `engine/base`      | Base targets have no dependencies on higher layers. I/O consumes base types. Archive parsing reads byte sources. Platform implementations own OS access.                                                                                                     |
 | Simulation         | Inject inputs, elapsed time and RNG streams. Keep filesystem access, processes, render devices and client namespaces outside the simulation. The async saver measures compression separately from simulation state.                                          |
 | Graphics and sound | Only client implementations, client tests and the `sdl_gpu` backend files may reference SDL symbols. Keep public headers independent. Prepare buffers before device callbacks.                                                                               |

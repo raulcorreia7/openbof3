@@ -36,7 +36,7 @@ constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
 constexpr Vec3 kModelLightDir{0.35f, 0.85f, 0.40f};
 constexpr f32 kModelAmbient = 0.55f;
 constexpr f32 kModelDiffuse = 0.45f;
-constexpr openbof::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr u8 kAbrQuarterAdditive = 3u;
 constexpr u32 kQuadIndexLast = 3u;
 constexpr f32 kPartySpriteHeight = 1.5f;
@@ -63,22 +63,22 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     2.0f * kFacingOctantRad,
 }};
 
-[[nodiscard]] openbof::ColorRGBA SafeColor(Vec4 c) noexcept {
+[[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
     const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
     return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
 }
 
 [[nodiscard]] u8 BlendFromAbr(bool semi, u8 abr) noexcept {
-    if (!semi) return openbof::kBlendAlpha;
+    if (!semi) return sdk::kBlendAlpha;
     switch (abr & kTileBlendAbrMask) {
     case 1u:
-        return openbof::kBlendAdditive;
+        return sdk::kBlendAdditive;
     case 2u:
-        return openbof::kBlendSubtractive;
+        return sdk::kBlendSubtractive;
     case kAbrQuarterAdditive:
-        return openbof::kBlendQuarterAdditive;
+        return sdk::kBlendQuarterAdditive;
     default:
-        return openbof::kBlendAlpha;
+        return sdk::kBlendAlpha;
     }
 }
 
@@ -99,8 +99,8 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
            span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
 }
 
-[[nodiscard]] openbof::Float2 ComputePsxSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
-                                                        f32 fallback_h) noexcept {
+[[nodiscard]] sdk::Float2 ComputePsxSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
+                                                    f32 fallback_h) noexcept {
     if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
     const f32 w =
         std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
@@ -117,28 +117,27 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     return dim ^ (data + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
 }
 
-void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
-                     u64 tex_id, u32 width, u32 height, ByteSpan bytes) {
-    if (!openbof::SupportsRender(services) || services->render->upload_texture == nullptr) return;
+void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
+                     u32 width, u32 height, ByteSpan bytes) {
+    if (!sdk::SupportsRender(services) || services->render->upload_texture == nullptr) return;
     if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * kRgbaBytesPerPixel) return;
     const u64 stamp = StampBytes(width, height, bytes);
     if (const auto it = cache.find(tex_id); it != cache.end() && it->second == stamp) return;
-    const openbof::TextureUpload tex{tex_id,       width, height, reinterpret_cast<const u8*>(bytes.data()),
-                                     bytes.size(), true};
+    const sdk::TextureUpload tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
     if (services->render->upload_texture(services->host, &tex)) {
         cache[tex_id] = stamp;
     }
 }
 
-void UploadImageCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
-                       u64 tex_id, const sim::RenderImage& img) {
+void UploadImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
+                       const sim::RenderImage& img) {
     if (!ValidImage(img)) return;
     UploadRawCached(services, cache, tex_id, img.width, img.height, ImageBytes(img));
 }
 
-void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices,
+void AppendQuad(std::vector<sdk::MeshVertex>& verts, std::vector<u32>& indices,
                 const std::array<Vec3, kQuadCornerCount>& p, const std::array<Vec2, kQuadCornerCount>& uv,
-                openbof::Float3 normal, openbof::ColorRGBA color) {
+                sdk::Float3 normal, sdk::ColorRGBA color) {
     const u32 base = static_cast<u32>(verts.size());
     verts.push_back({{p[0].x, p[0].y, p[0].z}, {uv[0].x, uv[0].y}, color, normal});
     verts.push_back({{p[1].x, p[1].y, p[1].z}, {uv[1].x, uv[1].y}, color, normal});
@@ -217,7 +216,7 @@ void EmitTerrainQuad(const FieldMap& area, ShellRenderScratch& scratch, u64 atla
     ++scratch.last_geometry_count;
 }
 
-void UploadAreaTextures(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
+void UploadAreaTextures(const sdk::HostServiceTable* services, const GameContent* content, const FieldMap& area,
                         u32 area_index, ankerl::unordered_dense::map<u64, u64>& cache) {
     if (area.atlas_width > 0u && area.atlas_height > 0u) {
         UploadRawCached(services, cache, kAtlasTexBaseId, area.atlas_width, area.atlas_height,
@@ -390,7 +389,7 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRender
     return safe_slot;
 }
 
-[[nodiscard]] const sim::RenderImage* ResolvePartyActiveSprite(const openbof::HostServiceTable* services,
+[[nodiscard]] const sim::RenderImage* ResolvePartyActiveSprite(const sdk::HostServiceTable* services,
                                                                const GameContent* content, usize slot, usize party_idx,
                                                                CharacterForm form, u32 move_mode, bool facing_away,
                                                                bool personal_anim, u32 anim_tick,
@@ -429,9 +428,9 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRender
     return nullptr;
 }
 
-void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content,
-                       const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap& area,
-                       const FieldScene& field_scene, u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
+void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent* content, const sim::EntityStore& reg,
+                       const party::PartyRoster& roster, const FieldMap& area, const FieldScene& field_scene,
+                       u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
     constexpr usize kRightOctantMin = 1u;
     constexpr usize kRightOctantMax = 3u;
     constexpr usize kAwayOctantLeft = 7u;
@@ -465,22 +464,22 @@ void BuildPartySprites(const openbof::HostServiceTable* services, const GameCont
                 ? pos.y
                 : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z}));
         const bool flip_x = (rel_oct >= kRightOctantMin && rel_oct <= kRightOctantMax);
-        const openbof::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPartySpriteHeight);
-        scratch.sprites.push_back(openbof::SpriteDraw{{pos.x, y, pos.z},
-                                                      world_size,
-                                                      {0.5f, 1.0f},
-                                                      {0.0f, 0.0f},
-                                                      {1.0f, 1.0f},
-                                                      kWhiteColor,
-                                                      tex_id,
-                                                      0u,
-                                                      kSpriteLayer,
-                                                      openbof::kBlendAlpha,
-                                                      true,
-                                                      flip_x,
-                                                      true,
-                                                      false,
-                                                      false});
+        const sdk::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPartySpriteHeight);
+        scratch.sprites.push_back(sdk::SpriteDraw{{pos.x, y, pos.z},
+                                                  world_size,
+                                                  {0.5f, 1.0f},
+                                                  {0.0f, 0.0f},
+                                                  {1.0f, 1.0f},
+                                                  kWhiteColor,
+                                                  tex_id,
+                                                  0u,
+                                                  kSpriteLayer,
+                                                  sdk::kBlendAlpha,
+                                                  true,
+                                                  flip_x,
+                                                  true,
+                                                  false,
+                                                  false});
     }
 }
 
@@ -514,7 +513,7 @@ void ResolvePlacementPose(const Placement& p, usize placement_index, const Field
     out_flip = st->facing_left;
 }
 
-void BuildPlacementSprites(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                            const FieldStory& story, const bof3::core::FlagBank& flags, const FieldScene* field_scene,
                            u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
     constexpr u32 kChestFlagBase = 512u;
@@ -545,30 +544,29 @@ void BuildPlacementSprites(const openbof::HostServiceTable* services, const Fiel
         }
         if (!ValidImage(*active_img)) continue;
         const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
-        const openbof::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight);
-        scratch.sprites.push_back(openbof::SpriteDraw{{ppos.x, y, ppos.y},
-                                                      world_size,
-                                                      {0.5f, 1.0f},
-                                                      {0.0f, 0.0f},
-                                                      {1.0f, 1.0f},
-                                                      kWhiteColor,
-                                                      tid,
-                                                      0u,
-                                                      kSpriteLayer,
-                                                      openbof::kBlendAlpha,
-                                                      true,
-                                                      pflip,
-                                                      true,
-                                                      false,
-                                                      false});
+        const sdk::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight);
+        scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, y, ppos.y},
+                                                  world_size,
+                                                  {0.5f, 1.0f},
+                                                  {0.0f, 0.0f},
+                                                  {1.0f, 1.0f},
+                                                  kWhiteColor,
+                                                  tid,
+                                                  0u,
+                                                  kSpriteLayer,
+                                                  sdk::kBlendAlpha,
+                                                  true,
+                                                  pflip,
+                                                  true,
+                                                  false,
+                                                  false});
     }
 }
 
-void BuildFieldSprites(const openbof::HostServiceTable* services, const GameContent* content,
-                       const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap& area,
-                       u32 area_index, const FieldStory& story, const bof3::core::FlagBank& flags,
-                       const FieldScene* field_scene, bool hide_field_actors, u32 anim_tick, f32 alpha,
-                       ShellRenderScratch& scratch) {
+void BuildFieldSprites(const sdk::HostServiceTable* services, const GameContent* content, const sim::EntityStore& reg,
+                       const party::PartyRoster& roster, const FieldMap& area, u32 area_index, const FieldStory& story,
+                       const bof3::core::FlagBank& flags, const FieldScene* field_scene, bool hide_field_actors,
+                       u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
     if (hide_field_actors) return;
     if (field_scene != nullptr) {
         BuildPartySprites(services, content, reg, roster, area, *field_scene, anim_tick, alpha, scratch);
@@ -664,8 +662,8 @@ void ShellRenderScratch::ResetBatches() noexcept {
     batch_lookup.clear();
 }
 
-void ShellRenderScratch::ReleaseRetainedMeshes(const openbof::HostServiceTable* services) noexcept {
-    if (services != nullptr && services->host == retained.services_host && openbof::SupportsRender(services) &&
+void ShellRenderScratch::ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept {
+    if (services != nullptr && services->host == retained.services_host && sdk::SupportsRender(services) &&
         services->render->destroy_mesh != nullptr) {
         for (const u64 handle : retained.mesh_handles) {
             if (handle != 0u) services->render->destroy_mesh(services->host, handle);
@@ -709,7 +707,7 @@ constexpr std::array<f32, 16> kIdentityTransform{{
     1.0f,
 }};
 
-[[nodiscard]] bool CanUseRetainedMeshes(const openbof::HostServiceTable* services) noexcept {
+[[nodiscard]] bool CanUseRetainedMeshes(const sdk::HostServiceTable* services) noexcept {
     return services->render->create_mesh != nullptr && services->render->destroy_mesh != nullptr &&
            services->render->draw_retained_meshes != nullptr;
 }
@@ -757,30 +755,30 @@ void EmitTerrainCell(const FieldMap& area, ShellRenderScratch& scratch, u64 atla
     EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, verts, raw_slot, false, 0u);
 }
 
-bool UploadStaticBatches(const openbof::HostServiceTable* services, ShellRenderScratch& scratch) {
+bool UploadStaticBatches(const sdk::HostServiceTable* services, ShellRenderScratch& scratch) {
     auto& cache = scratch.retained;
     for (usize i = 0u; i < scratch.active_batch_count; ++i) {
         const auto& batch = scratch.batches[i];
         if (batch.vertices.empty() || batch.indices.empty()) continue;
-        const openbof::MeshDraw mesh{batch.vertices.data(),
-                                     batch.vertices.size(),
-                                     batch.indices.data(),
-                                     batch.indices.size(),
-                                     batch.texture_id,
-                                     0u,
-                                     batch.layer,
-                                     batch.blend,
-                                     true,
-                                     batch.depth_write,
-                                     false,
-                                     false};
+        const sdk::MeshDraw mesh{batch.vertices.data(),
+                                 batch.vertices.size(),
+                                 batch.indices.data(),
+                                 batch.indices.size(),
+                                 batch.texture_id,
+                                 0u,
+                                 batch.layer,
+                                 batch.blend,
+                                 true,
+                                 batch.depth_write,
+                                 false,
+                                 false};
         const u64 handle = services->render->create_mesh(services->host, &mesh);
         if (handle == 0u) {
             scratch.ReleaseRetainedMeshes(services);
             return false;
         }
         cache.mesh_handles.push_back(handle);
-        openbof::RetainedMeshDraw draw{};
+        sdk::RetainedMeshDraw draw{};
         draw.mesh_handle = handle;
         std::ranges::copy(kIdentityTransform, draw.transform);
         draw.layer = batch.layer;
@@ -790,7 +788,7 @@ bool UploadStaticBatches(const openbof::HostServiceTable* services, ShellRenderS
     return true;
 }
 
-bool BuildRetainedFieldCache(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+bool BuildRetainedFieldCache(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                              const FieldStory& story, u64 patch_sig, u64 model_sig, ShellRenderScratch& scratch) {
     scratch.ReleaseRetainedMeshes(services);
     scratch.ResetBatches();
@@ -876,7 +874,7 @@ void BuildAnimatedFieldTerrain(const FieldMap& area, const FieldStory& story, u3
     }
 }
 
-bool TryDrawRetainedField(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+bool TryDrawRetainedField(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                           const FieldStory& story, u32 anim_tick, ShellRenderScratch& scratch) {
     if (!CanUseRetainedMeshes(services)) return false;
     const u64 patch_sig = ComputePatchSignature(area, story);
@@ -897,10 +895,10 @@ bool TryDrawRetainedField(const openbof::HostServiceTable* services, const Field
 
 } // namespace
 
-void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+void ShellHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                         const field::FieldCamera& camera, const FieldScene* field_scene,
                                         bool hide_field_actors) const {
-    if (!openbof::SupportsRender(services)) return;
+    if (!sdk::SupportsRender(services)) return;
     m_render.ResetBatches();
     m_render.meshes.clear();
     m_render.last_geometry_count = 0u;
@@ -935,9 +933,9 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
         for (usize i = 0u; i < m_render.active_batch_count; ++i) {
             const auto& batch = m_render.batches[i];
             if (batch.vertices.empty() || batch.indices.empty()) continue;
-            m_render.meshes.push_back(openbof::MeshDraw{
-                batch.vertices.data(), batch.vertices.size(), batch.indices.data(), batch.indices.size(),
-                batch.texture_id, 0u, batch.layer, batch.blend, true, batch.depth_write, false, false});
+            m_render.meshes.push_back(sdk::MeshDraw{batch.vertices.data(), batch.vertices.size(), batch.indices.data(),
+                                                    batch.indices.size(), batch.texture_id, 0u, batch.layer,
+                                                    batch.blend, true, batch.depth_write, false, false});
         }
         if (services->render->draw_meshes != nullptr) {
             (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
@@ -945,17 +943,17 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
     }
 
     if (services->render->set_environment != nullptr) {
-        const openbof::SceneEnvironment env{SafeColor(area.clear_color),
-                                            {0.58f, 0.62f, 0.68f, 1.0f},
-                                            {kModelLightDir.x, kModelLightDir.y, kModelLightDir.z},
-                                            {1.0f, 0.96f, 0.88f, 1.0f},
-                                            0u,
-                                            0.0f,
-                                            0.0f,
-                                            openbof::kTonemapOriginal,
-                                            false,
-                                            1u,
-                                            false};
+        const sdk::SceneEnvironment env{SafeColor(area.clear_color),
+                                        {0.58f, 0.62f, 0.68f, 1.0f},
+                                        {kModelLightDir.x, kModelLightDir.y, kModelLightDir.z},
+                                        {1.0f, 0.96f, 0.88f, 1.0f},
+                                        0u,
+                                        0.0f,
+                                        0.0f,
+                                        sdk::kTonemapOriginal,
+                                        false,
+                                        1u,
+                                        false};
         (void)services->render->set_environment(services->host, &env);
     }
     if (services->render->set_camera != nullptr) {

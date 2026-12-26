@@ -7,9 +7,9 @@
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/entity_store.hpp>
-#include <openbof/contract.hpp>
 
 #include <array>
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::battle {
@@ -75,8 +75,8 @@ struct RingResult {
 };
 
 struct RingIconUv {
-    openbof::Float2 uv_min{0.0f, 0.0f};
-    openbof::Float2 uv_max{1.0f, 1.0f};
+    sdk::Float2 uv_min{0.0f, 0.0f};
+    sdk::Float2 uv_max{1.0f, 1.0f};
 };
 
 // Disc UI art texture binding for textured CommandRing rendering (zero untextured boxes).
@@ -85,14 +85,14 @@ struct CommandRingAtlas {
     std::array<RingIconUv, kPrimaryRingSlotCount> primary_uvs{};
     RingIconUv observe_uv{};
     std::array<RingIconUv, kTacticalRingSlotCount> tactical_uvs{};
-    openbof::Float2 icon_size{24.0f, 24.0f};
+    sdk::Float2 icon_size{24.0f, 24.0f};
     f32 ring_radius = 28.0f;
 
     [[nodiscard]] static CommandRingAtlas DefaultRetailGrid(u64 tex_id = kDefaultCommandRingTextureId) noexcept;
 };
 
 struct CommandRingIconDraw {
-    openbof::SpriteDraw sprite{};
+    sdk::SpriteDraw sprite{};
     StrView label{};
     bool selected = false;
 };

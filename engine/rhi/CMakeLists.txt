@@ -1,7 +1,7 @@
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
-if(OPENBOF_BUILD_CLIENT AND ENABLE_SLANG)
-	openbof_library(engine_slang
+if(ENGINE_BUILD_CLIENT AND ENABLE_SLANG)
+	engine_library(engine_slang
 		ALIAS engine::slang
 		HEADER_BASE "${_engine_root}"
 		SOURCES shader_compiler.cpp
@@ -12,7 +12,7 @@ if(OPENBOF_BUILD_CLIENT AND ENABLE_SLANG)
 endif()
 
 # Both null-backend archives share one compilation of null/*.cpp.
-openbof_library(engine_rhi_null_objects
+engine_library(engine_rhi_null_objects
 	TYPE OBJECT
 	SOURCES
 		null/device.cpp
@@ -28,7 +28,7 @@ target_include_directories(engine_rhi_null_objects PRIVATE "${_engine_root}")
 
 set(_rhi_headers rhi.hpp types.hpp descriptors.hpp)
 
-openbof_library(engine_rhi_null
+engine_library(engine_rhi_null
 	ALIAS engine::rhi_null
 	HEADER_BASE "${_engine_root}"
 	SOURCES $<TARGET_OBJECTS:engine_rhi_null_objects>
@@ -37,7 +37,7 @@ openbof_library(engine_rhi_null
 	PRIVATE_LIBS engine::primitives ankerl::unordered_dense
 )
 
-openbof_library(engine_rhi
+engine_library(engine_rhi
 	ALIAS engine::rhi
 	HEADER_BASE "${_engine_root}"
 	HEADERS ${_rhi_headers}
@@ -74,7 +74,7 @@ else()
 endif()
 
 if(BUILD_TESTING)
-	openbof_test(engine_rhi_nextgen_tests
+	engine_test(engine_rhi_nextgen_tests
 		TEST_NAME engine_rhi_${ENGINE_RHI_BACKEND}_nextgen
 		SOURCES tests/rhi_nextgen_test.cpp
 		LIBS engine::rhi engine::core
@@ -82,7 +82,7 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::slang AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
-	openbof_test(engine_rhi_gpu_tests
+	engine_test(engine_rhi_gpu_tests
 		TEST_NAME engine_rhi_${ENGINE_RHI_BACKEND}_render
 		SOURCES tests/gpu_render_test.cpp
 		LIBS engine::rhi engine::slang

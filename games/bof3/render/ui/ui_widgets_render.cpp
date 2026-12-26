@@ -45,12 +45,12 @@ void RenderBattlePopups(const RetailUiPresenter& presenter, UiDrawBatch& out, co
                         const battle::BattleHudView& hud, u32 viewport_w, u32 viewport_h) {
     constexpr f32 kPopupFontPx = 11.0f;
     constexpr u32 kPopupLayerOffset = 3u;
-    constexpr openbof::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
-    constexpr openbof::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
-    constexpr openbof::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr sdk::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
+    constexpr sdk::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
+    constexpr sdk::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
     for (const auto& pop : hud.popups) {
         Str text;
-        openbof::ColorRGBA col = kDmgColor;
+        sdk::ColorRGBA col = kDmgColor;
         if (pop.miss) {
             text = "MISS";
         } else if (pop.heal) {
@@ -168,21 +168,21 @@ void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* c
     RenderCampRow(ctx, kRowVibration, cfg->vibration ? "Vibrate On" : "Vibrate Off", selected_row == kRowVibration);
 }
 
-constexpr openbof::ColorRGBA kCriticalStatColor{0.95f, 0.32f, 0.32f, 1.0f};
-constexpr openbof::ColorRGBA kLowStatColor{1.0f, 0.85f, 0.30f, 1.0f};
-constexpr openbof::ColorRGBA kExpBarColor{0.92f, 0.78f, 0.30f, 1.0f};
-constexpr openbof::ColorRGBA kBattleHpColor{0.25f, 0.85f, 0.42f, 1.0f};
-constexpr openbof::ColorRGBA kBattleApLineColor{0.42f, 0.18f, 0.88f, 1.0f};
+constexpr sdk::ColorRGBA kCriticalStatColor{0.95f, 0.32f, 0.32f, 1.0f};
+constexpr sdk::ColorRGBA kLowStatColor{1.0f, 0.85f, 0.30f, 1.0f};
+constexpr sdk::ColorRGBA kExpBarColor{0.92f, 0.78f, 0.30f, 1.0f};
+constexpr sdk::ColorRGBA kBattleHpColor{0.25f, 0.85f, 0.42f, 1.0f};
+constexpr sdk::ColorRGBA kBattleApLineColor{0.42f, 0.18f, 0.88f, 1.0f};
 constexpr i64 kLowStatDenominator = 4;
 constexpr u32 kStatusBlinkShift = 5u;
 
-[[nodiscard]] openbof::ColorRGBA ResolveHpColor(i64 hp, i64 max_hp, openbof::ColorRGBA normal) noexcept {
+[[nodiscard]] sdk::ColorRGBA ResolveHpColor(i64 hp, i64 max_hp, sdk::ColorRGBA normal) noexcept {
     if (hp <= 1) return kCriticalStatColor;
     if (max_hp > 0 && hp * kLowStatDenominator < max_hp) return kLowStatColor;
     return normal;
 }
 
-[[nodiscard]] openbof::ColorRGBA ResolveApColor(i64 ap, i64 max_ap, bool ko, openbof::ColorRGBA normal) noexcept {
+[[nodiscard]] sdk::ColorRGBA ResolveApColor(i64 ap, i64 max_ap, bool ko, sdk::ColorRGBA normal) noexcept {
     if (ko || ap <= 0) return kCriticalStatColor;
     if (max_ap > 0 && ap * kLowStatDenominator < max_ap) return kLowStatColor;
     return normal;
@@ -477,7 +477,7 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
             continue;
         }
         const auto d = menu::CampMenu::PreviewEquipDelta(reg, m, item, slot, &content);
-        const openbof::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
+        const sdk::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
         (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx,
                                  std::format("{} P{:+d} D{:+d}", name, d.power, d.defense), col, kDefaultTextLayer + 1u,
                                  viewport_w, viewport_h);
@@ -569,9 +569,9 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
         } else if (i == static_cast<usize>(battle::PrimaryRingSlot::DefendOrObserve) && ring.ObserveMode()) {
             icon_idx = kObserveCellIndex;
         }
-        const openbof::ColorRGBA tint =
-            selected ? openbof::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f}
-                     : openbof::ColorRGBA{kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha};
+        const sdk::ColorRGBA tint =
+            selected ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f}
+                     : sdk::ColorRGBA{kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha, kUnselectedAlpha};
         const u32 layer = selected ? (kDefaultCursorLayer + 1u) : kDefaultCursorLayer;
         (void)presenter.DrawCommandIcon(out, icon_idx, c, {px, py, sz, sz}, tint, layer);
     }
@@ -627,7 +627,7 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         presenter.DrawWindow(out, skin, c, {cx, kCardY, kCardW, kCardH}, kDefaultWindowLayer);
 
         const bool ko = (card.hp <= 0);
-        openbof::ColorRGBA name_col = pal.text;
+        sdk::ColorRGBA name_col = pal.text;
         if (ko) {
             name_col = kCriticalStatColor;
         } else if (card.active_turn) {

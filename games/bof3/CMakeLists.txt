@@ -3,9 +3,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(OpenBOFGameplay LANGUAGES CXX)
 	include(CTest)
 endif()
-option(OPENBOF_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
+option(ENGINE_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
 include(gameplay.cmake)
-if(NOT OPENBOF_BUILD_BOF3)
+if(NOT ENGINE_BUILD_BOF3)
 	return()
 endif()
 
@@ -28,7 +28,7 @@ if(BUILD_TESTING)
 			bof3::systems
 			bof3::gameplay
 			bof3::schema
-			openbof::sdk_api
+			sdk::api
 			engine::test_main
 			engine::warnings
 	)

@@ -137,16 +137,16 @@ TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
     const f64 reload_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
     std::cout << "luau_hot_reload_ms=" << reload_ms << "\n";
 #if defined(__has_feature)
-  #define OPENBOF_HAS_ASAN __has_feature(address_sanitizer)
+  #define ENGINE_HAS_ASAN __has_feature(address_sanitizer)
 #else
-  #define OPENBOF_HAS_ASAN 0
+  #define ENGINE_HAS_ASAN 0
 #endif
-#if defined(__SANITIZE_ADDRESS__) || OPENBOF_HAS_ASAN || !defined(NDEBUG)
+#if defined(__SANITIZE_ADDRESS__) || ENGINE_HAS_ASAN || !defined(NDEBUG)
     constexpr f64 kMaxReloadMs = 100.0;
 #else
     constexpr f64 kMaxReloadMs = 5.0;
 #endif
-#undef OPENBOF_HAS_ASAN
+#undef ENGINE_HAS_ASAN
     REQUIRE_MESSAGE(reload_ms < kMaxReloadMs, "Luau mod hot reload exceeded target budget");
 
     // Verify updated rule formula: (100 + 50) * 2 = 300

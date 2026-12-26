@@ -17,9 +17,9 @@ if(NOT TARGET engine_warnings)
 	)
 endif()
 
-# Uniform target helper for OpenBOF engine, SDK, host, and game libraries.
+# Uniform target helper for Engine, SDK, host, and game libraries.
 #
-#   openbof_library(<target>
+#   engine_library(<target>
 #     [TYPE STATIC|SHARED|INTERFACE|OBJECT]
 #     [ALIAS <alias>...]
 #     [SOURCES <src>...]
@@ -31,7 +31,7 @@ endif()
 #     [PRIVATE_DEFS <def>...]
 #     [NO_WARNINGS]
 #   )
-function(openbof_library target)
+function(engine_library target)
 	set(options NO_WARNINGS)
 	set(one_value TYPE HEADER_BASE)
 	set(multi_value ALIAS SOURCES HEADERS PUBLIC_LIBS PRIVATE_LIBS PUBLIC_DEFS PRIVATE_DEFS)
@@ -87,7 +87,7 @@ endfunction()
 
 # Uniform test executable + CTest registration helper.
 #
-#   openbof_test(<target>
+#   engine_test(<target>
 #     SOURCES <src>...
 #     [LIBS <lib>...]
 #     [DEFS <def>...]
@@ -95,7 +95,7 @@ endfunction()
 #     [NO_TEST_MAIN]
 #     [NO_WARNINGS]
 #   )
-function(openbof_test target)
+function(engine_test target)
 	set(options NO_TEST_MAIN NO_WARNINGS)
 	set(one_value TEST_NAME)
 	set(multi_value SOURCES LIBS DEFS)

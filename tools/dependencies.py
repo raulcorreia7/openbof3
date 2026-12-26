@@ -47,7 +47,7 @@ def diagram(edges: dict[str, list[str]], targets: set[str], *, reduce=False) -> 
 def _load_inventory(
     build_dir: Path, parser: argparse.ArgumentParser
 ) -> tuple[dict[str, str], dict[str, list[str]]]:
-    inventory = build_dir / "openbof-dependencies.tsv"
+    inventory = build_dir / "engine-dependencies.tsv"
     if not inventory.is_file():
         parser.error(f"configure {build_dir} first")
     layers: dict[str, str] = {}

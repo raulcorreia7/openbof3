@@ -11,8 +11,8 @@
 #include <bof3/systems/party/shop_prices.hpp>
 #include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::menu {

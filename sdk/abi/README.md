@@ -26,17 +26,17 @@ From the checkout root, install the Linux host and SDK to a movable directory. B
 make sdk
 cmake -S sdk/tests/external -B build/example -G Ninja -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
 cmake --build build/example
-build/sdk/bin/openbof_headless --pack sdk/tests/external --game "$(cat build/example/module.txt)" --ticks 120 --verify-zero-alloc
+build/sdk/bin/host_headless --pack sdk/tests/external --game "$(cat build/example/module.txt)" --ticks 120 --verify-zero-alloc
 ```
 
-Use `module_cpp.txt` to run the C++ example. The host checks [GameModuleApi](game_api_abi.h) and calls the exported `engine_game_module_get_api` function. Keep state private and use the service table. Check both the ABI version and the size before accessing fields. The [examples](../tests/external) need only C11 or C++17 and the two installed C headers. The installed package also exports `OpenBOF::Headless` on Linux when built from the root project.
+Use `module_cpp.txt` to run the C++ example. The host checks [GameModuleApi](game_api_abi.h) and calls the exported `engine_game_module_get_api` function. Keep state private and use the service table. Check both the ABI version and the size before accessing fields. The [examples](../tests/external) need only C11 or C++17 and the two installed C headers. The installed package also exports `Engine::Headless` on Linux when built from the root project.
 
 ```cmake
-find_package(OpenBOF CONFIG REQUIRED)
-openbof_add_game(my_game game.cpp PACK "${CMAKE_CURRENT_SOURCE_DIR}/pack")
+find_package(EngineSDK CONFIG REQUIRED)
+engine_add_game(my_game game.cpp PACK "${CMAKE_CURRENT_SOURCE_DIR}/pack")
 ```
 
-Build `my_game_run` to run a pack with the imported host. Without `PACK`, the helper builds just the shared library. For full control, use `add_library(my_game MODULE game.c)` and `target_link_libraries(my_game PRIVATE OpenBOF::GameSDK)`.
+Build `my_game_run` to run a pack with the imported host. Without `PACK`, the helper builds just the shared library. For full control, use `add_library(my_game MODULE game.c)` and `target_link_libraries(my_game PRIVATE Engine::GameSDK)`.
 
 To install only the headers and CMake package, run `cmake -S sdk -B build/headers` and `cmake --install build/headers --prefix "$PWD/build/contract"`. This configuration never builds the engine.
 
@@ -78,10 +78,10 @@ The [embedded example](../tests/embedded) builds the C and C++ external examples
 ```cmake
 set(BUILD_TESTING OFF)
 add_subdirectory(vendor/openbof EXCLUDE_FROM_ALL)
-openbof_add_game(my_game src/game.cpp PACK pack)
+engine_add_game(my_game src/game.cpp PACK pack)
 ```
 
-An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
+An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `ENGINE_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `ENGINE_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
 
 ## Run the SDK tests
 
@@ -95,7 +95,7 @@ The external examples under `sdk/tests/external` run data, updates and final fix
 
 ## Standalone gameplay rules
 
-Use the C module ABI for a reloadable game. Define `OPENBOF3_IMPLEMENT_GAME_MODULE` before including the C header in the file that implements the module. Mark the definition of `engine_game_module_get_api` with `OPENBOF3_GAME_MODULE_EXPORT`. Windows needs the export attribute on the first declaration.
+Use the C module ABI for a reloadable game. Define `ENGINE_IMPLEMENT_GAME_MODULE` before including the C header in the file that implements the module. Mark the definition of `engine_game_module_get_api` with `ENGINE_GAME_MODULE_EXPORT`. Windows needs the export attribute on the first declaration.
 
 To embed rules in a C++23 application with its own world, install them directly. This build requires CMake 3.25 or newer and a C++23 toolchain. It runs without a host, registry, disc, or third-party game libraries.
 
@@ -116,7 +116,7 @@ Use [CharacterStats](../../games/bof3/systems/party/character_stats.hpp) for 64-
 
 ## Portable consumers
 
-The source SDK now owns both C headers under [abi/include](.). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `openbof/sdk/game_api.h` and `engine/sim/game_api_abi.h`.
+The source SDK now owns both C headers under [abi/include](.). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `sdk/game_api.h` and `engine/sim/game_api_abi.h`.
 
 Use [engine_io](../../engine/core/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EntityStore, Luau, a host filesystem or a compression library.
 
@@ -130,7 +130,7 @@ With `add_subdirectory(engine/base)`, opt into `BASE_ZIP` for the zlib archive r
 
 ### Cross-build checks
 
-Use a separate build directory per toolchain. A cross toolchain may restrict package searches to its target root. Point `OpenBOF_DIR` at `<prefix>/share/cmake/OpenBOF` for the module contract and `OpenBOFGameplay_DIR` at `<prefix>/share/cmake/OpenBOFGameplay` for rules and video.
+Use a separate build directory per toolchain. A cross toolchain may restrict package searches to its target root. Point `EngineSDK_DIR` at `<prefix>/share/cmake/EngineSDK` for the module contract and `OpenBOFGameplay_DIR` at `<prefix>/share/cmake/EngineSDKGameplay` for rules and video.
 
 | Target | Verified here | Still needs a native check |
 | --- | --- | --- |
@@ -144,7 +144,7 @@ The native Linux, Windows under Wine and WebAssembly runs produced identical che
 For a WebAssembly check, use the test harnesses' own link options. An application enabling fourfold textures must allow enough heap for the cache. Applications choose their own memory growth policy.
 
 ```sh
-emcmake cmake -S games/bof3 -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBOF_GAMEPLAY_BENCHMARK=ON
+emcmake cmake -S games/bof3 -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -DENGINE_GAMEPLAY_BENCHMARK=ON
 cmake --build build/wasm
 ctest --test-dir build/wasm --output-on-failure
 node build/wasm/gameplay_bench.js
@@ -156,7 +156,7 @@ For Android, install the headers as described above, then build the [example mod
 cmake -S sdk/tests/external -B build/android-modules -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-  -DOpenBOF_DIR="$PWD/build/contract/share/cmake/OpenBOF"
+  -DEngineSDK_DIR="$PWD/build/contract/share/cmake/EngineSDK"
 cmake --build build/android-modules
 ```
 

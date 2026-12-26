@@ -41,12 +41,12 @@ constexpr f32 kMouthBandYRatio = 0.66f;
 constexpr f32 kMouthBandLeftRatio = 0.36f;
 constexpr f32 kMouthBandWidthRatio = 0.28f;
 constexpr f32 kMouthMaxHeightRatio = 0.11f;
-constexpr openbof::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-constexpr openbof::ColorRGBA kFrameTint{1.06f, 1.04f, 1.00f, 1.0f};
-constexpr openbof::ColorRGBA kGaugeFrameColor{0.78f, 0.78f, 0.72f, 0.92f};
-constexpr openbof::ColorRGBA kGaugeBgColor{0.04f, 0.05f, 0.08f, 0.95f};
-constexpr openbof::ColorRGBA kEyelidColor{0.18f, 0.12f, 0.10f, 0.72f};
-constexpr openbof::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
+constexpr sdk::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr sdk::ColorRGBA kFrameTint{1.06f, 1.04f, 1.00f, 1.0f};
+constexpr sdk::ColorRGBA kGaugeFrameColor{0.78f, 0.78f, 0.72f, 0.92f};
+constexpr sdk::ColorRGBA kGaugeBgColor{0.04f, 0.05f, 0.08f, 0.95f};
+constexpr sdk::ColorRGBA kEyelidColor{0.18f, 0.12f, 0.10f, 0.72f};
+constexpr sdk::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
 
 [[nodiscard]] ChromeRect ToNorm(const ViewportCanvas& c, ChromeRect r) noexcept {
     return {c.X(r.x), c.Y(r.y), c.W(r.w), c.H(r.h)};
@@ -58,9 +58,9 @@ constexpr openbof::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
     return std::sin(phase * kTwoPi) * amplitude;
 }
 
-[[nodiscard]] openbof::SpriteDraw MakeScreenSprite(u64 tex_id, ChromeRect norm_rect, openbof::ColorRGBA tint, u32 layer,
-                                                   Vec2 uv_min, Vec2 uv_max, bool mirror) noexcept {
-    return openbof::SpriteDraw{
+[[nodiscard]] sdk::SpriteDraw MakeScreenSprite(u64 tex_id, ChromeRect norm_rect, sdk::ColorRGBA tint, u32 layer,
+                                               Vec2 uv_min, Vec2 uv_max, bool mirror) noexcept {
+    return sdk::SpriteDraw{
         .position = {norm_rect.x, norm_rect.y, 0.0f},
         .size = {norm_rect.w, norm_rect.h},
         .pivot = {0.0f, 0.0f},
@@ -70,7 +70,7 @@ constexpr openbof::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
         .texture_id = tex_id,
         .brightmap_id = 0u,
         .layer = layer,
-        .blend = openbof::kBlendAlpha,
+        .blend = sdk::kBlendAlpha,
         .world_space = false,
         .mirror = mirror,
         .depth_test = false,
@@ -106,36 +106,35 @@ void UiDrawBatch::Clear() noexcept {
     set_clear_color = false;
 }
 
-void UiDrawBatch::SetClearColor(openbof::ColorRGBA color) noexcept {
+void UiDrawBatch::SetClearColor(sdk::ColorRGBA color) noexcept {
     clear_color = color;
     set_clear_color = true;
 }
 
-void UiDrawBatch::PushSprite(const openbof::SpriteDraw& sprite) {
+void UiDrawBatch::PushSprite(const sdk::SpriteDraw& sprite) {
     if (sprite.texture_id == 0u || sprite.size.x <= 0.0f || sprite.size.y <= 0.0f) return;
     sprites.push_back(sprite);
 }
 
-void UiDrawBatch::PushQuad(ChromeRect norm_rect, openbof::ColorRGBA color, u32 layer) {
+void UiDrawBatch::PushQuad(ChromeRect norm_rect, sdk::ColorRGBA color, u32 layer) {
     if (norm_rect.w <= 0.0f || norm_rect.h <= 0.0f) return;
     quads.push_back({norm_rect.x, norm_rect.y, norm_rect.w, norm_rect.h, color, layer});
 }
 
-void UiDrawBatch::PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView text, openbof::ColorRGBA color,
-                            u32 layer) {
+void UiDrawBatch::PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView text, sdk::ColorRGBA color, u32 layer) {
     if (text.empty() || norm_height <= 0.0f) return;
     label_storage.emplace_back(text);
     labels.push_back({norm_x, norm_y, norm_height, label_storage.back().c_str(), color, layer});
 }
 
-bool UiDrawBatch::Submit(const openbof::HostServiceTable* services) const noexcept {
-    const openbof::HostServices host{services};
+bool UiDrawBatch::Submit(const sdk::HostServiceTable* services) const noexcept {
+    const sdk::HostServices host{services};
     bool ok = true;
     if (!sprites.empty()) {
         if (!host.Render().DrawSprites(sprites.data(), sprites.size())) ok = false;
     }
     if (set_clear_color || !quads.empty()) {
-        openbof::DrawList2D list{};
+        sdk::DrawList2D list{};
         list.clear_color = clear_color;
         list.quads = quads.empty() ? nullptr : quads.data();
         list.quad_count = quads.size();
@@ -144,9 +143,9 @@ bool UiDrawBatch::Submit(const openbof::HostServiceTable* services) const noexce
     return ok;
 }
 
-bool RetailUiPresenter::Upload(const openbof::HostServiceTable* services, Span<const sim::RenderImage> art) {
+bool RetailUiPresenter::Upload(const sdk::HostServiceTable* services, Span<const sim::RenderImage> art) {
     Unload(services);
-    const openbof::HostServices host{services};
+    const sdk::HostServices host{services};
     if (!host.Render().Available()) return false;
 
     const usize count = std::min(art.size(), m_textures.size());
@@ -156,14 +155,14 @@ bool RetailUiPresenter::Upload(const openbof::HostServiceTable* services, Span<c
         if (img.width == 0u || img.height == 0u || img.rgba.size() != expected) continue;
 
         const u64 tex_id = kTextureIdBase + static_cast<u64>(i);
-        const openbof::TextureUpload upload{
+        const sdk::TextureUpload upload{
             .id = tex_id,
             .width = img.width,
             .height = img.height,
             .rgba8 = reinterpret_cast<const u8*>(img.rgba.data()),
             .byte_count = img.rgba.size(),
             .nearest = true,
-            .format = openbof::kTextureFormatRGBA8,
+            .format = sdk::kTextureFormatRGBA8,
             .row_pitch_align = 0u,
         };
         if (host.Render().UploadTexture(upload)) {
@@ -179,32 +178,32 @@ bool RetailUiPresenter::Upload(const openbof::HostServiceTable* services, Span<c
     return m_uploaded_count > 0u;
 }
 
-bool RetailUiPresenter::Upload(const openbof::HostServiceTable* services, const GameContent& content) {
+bool RetailUiPresenter::Upload(const sdk::HostServiceTable* services, const GameContent& content) {
     return Upload(services, content.art);
 }
 
-u64 RetailUiPresenter::UploadDynamic(const openbof::HostServiceTable* services, u64 slot_index,
+u64 RetailUiPresenter::UploadDynamic(const sdk::HostServiceTable* services, u64 slot_index,
                                      const sim::RenderImage& image) noexcept {
-    const openbof::HostServices host{services};
+    const sdk::HostServices host{services};
     const usize expected = usize{image.width} * image.height * kRgbaBytesPerPixel;
     if (!host.Render().Available() || image.width == 0u || image.height == 0u || image.rgba.size() != expected) {
         return 0u;
     }
     const u64 tex_id = kDynamicTextureIdBase + slot_index;
-    const openbof::TextureUpload upload{
+    const sdk::TextureUpload upload{
         .id = tex_id,
         .width = image.width,
         .height = image.height,
         .rgba8 = reinterpret_cast<const u8*>(image.rgba.data()),
         .byte_count = image.rgba.size(),
         .nearest = true,
-        .format = openbof::kTextureFormatRGBA8,
+        .format = sdk::kTextureFormatRGBA8,
         .row_pitch_align = 0u,
     };
     return host.Render().UploadTexture(upload) ? tex_id : 0u;
 }
 
-void RetailUiPresenter::Unload(const openbof::HostServiceTable* services) noexcept {
+void RetailUiPresenter::Unload(const sdk::HostServiceTable* services) noexcept {
     (void)services;
     m_textures.fill({});
     m_font_metrics = {};
@@ -260,15 +259,15 @@ ViewportCanvas RetailUiPresenter::MakeCanvas(u32 viewport_w, u32 viewport_h) noe
 }
 
 bool RetailUiPresenter::DrawArtSprite(UiDrawBatch& out, UIArt art_slot, usize offset, const ViewportCanvas& canvas,
-                                      ChromeRect logical_rect, openbof::ColorRGBA tint, u32 layer, Vec2 uv_min,
-                                      Vec2 uv_max, bool mirror) const {
+                                      ChromeRect logical_rect, sdk::ColorRGBA tint, u32 layer, Vec2 uv_min, Vec2 uv_max,
+                                      bool mirror) const {
     const u64 tex = TextureId(art_slot, offset);
     if (tex == 0u) return false;
     return DrawTextureSprite(out, tex, canvas, logical_rect, tint, layer, uv_min, uv_max, mirror);
 }
 
 bool RetailUiPresenter::DrawTextureSprite(UiDrawBatch& out, u64 texture_id, const ViewportCanvas& canvas,
-                                          ChromeRect logical_rect, openbof::ColorRGBA tint, u32 layer, Vec2 uv_min,
+                                          ChromeRect logical_rect, sdk::ColorRGBA tint, u32 layer, Vec2 uv_min,
                                           Vec2 uv_max, bool mirror) {
     if (texture_id == 0u || logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return false;
     out.PushSprite(MakeScreenSprite(texture_id, ToNorm(canvas, logical_rect), tint, layer, uv_min, uv_max, mirror));
@@ -415,8 +414,8 @@ void RetailUiPresenter::DrawHeaderBar(UiDrawBatch& out, WindowSkin skin, const V
 namespace {
 
 u32 EmitColonGlyph(UiDrawBatch& out, const ViewportCanvas& canvas, const BitmapFontMetrics& metrics, u64 latin_tex,
-                   f32 inv_w, f32 inv_h, f32 scale, f32& pen_x, f32 ly, f32 height_px, bool dark,
-                   openbof::ColorRGBA ink, u32 layer) {
+                   f32 inv_w, f32 inv_h, f32 scale, f32& pen_x, f32 ly, f32 height_px, bool dark, sdk::ColorRGBA ink,
+                   u32 layer) {
     StrView dot = ".";
     const Opt<u32> dot_cell = NextRetailGlyphCell(dot);
     if (!dot_cell) {
@@ -441,8 +440,7 @@ u32 EmitColonGlyph(UiDrawBatch& out, const ViewportCanvas& canvas, const BitmapF
 } // namespace
 
 u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px,
-                                StrView text, openbof::ColorRGBA color, u32 layer, u32 viewport_w,
-                                u32 viewport_h) const {
+                                StrView text, sdk::ColorRGBA color, u32 layer, u32 viewport_w, u32 viewport_h) const {
     if (text.empty() || height_px <= 0.0f) return 0u;
     const u64 latin_tex = TextureId(UIArt::Latin);
     const UVec2 latin_sz = TextureSize(UIArt::Latin);
@@ -455,11 +453,10 @@ u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, 
     const f32 inv_h = 1.0f / static_cast<f32>(latin_sz.y);
     const f32 scale = height_px / static_cast<f32>(kFontCellHeightPx);
     const bool dark = std::max({color.r, color.g, color.b}) < kDarkInkLumaThreshold;
-    const openbof::ColorRGBA ink = dark
-                                       ? openbof::ColorRGBA{kDarkInkChannel, kDarkInkChannel, kDarkInkChannel, color.a}
-                                       : openbof::ColorRGBA{std::min(kMaxBrightInk, color.r * kBrightInkGain),
-                                                            std::min(kMaxBrightInk, color.g * kBrightInkGain),
-                                                            std::min(kMaxBrightInk, color.b * kBrightInkGain), color.a};
+    const sdk::ColorRGBA ink = dark ? sdk::ColorRGBA{kDarkInkChannel, kDarkInkChannel, kDarkInkChannel, color.a}
+                                    : sdk::ColorRGBA{std::min(kMaxBrightInk, color.r * kBrightInkGain),
+                                                     std::min(kMaxBrightInk, color.g * kBrightInkGain),
+                                                     std::min(kMaxBrightInk, color.b * kBrightInkGain), color.a};
 
     f32 pen_x = lx;
     char prev_ch = '\0';
@@ -533,7 +530,7 @@ bool RetailUiPresenter::DrawPortrait(UiDrawBatch& out, const ViewportCanvas& can
     const f32 width_px = height_px * static_cast<f32>(sz.x) / static_cast<f32>(sz.y);
     const f32 px = lx + spec.shake_x_px;
     const f32 py = ly + spec.bounce_y_px;
-    const openbof::ColorRGBA tint{spec.tint.x, spec.tint.y, spec.tint.z, spec.tint.w};
+    const sdk::ColorRGBA tint{spec.tint.x, spec.tint.y, spec.tint.z, spec.tint.w};
     out.PushSprite(MakeScreenSprite(tex, ToNorm(canvas, {px, py, width_px, height_px}), tint, layer, {0.0f, 0.0f},
                                     {1.0f, 1.0f}, spec.flip_horizontal));
 
@@ -555,7 +552,7 @@ bool RetailUiPresenter::DrawPortrait(UiDrawBatch& out, const ViewportCanvas& can
 }
 
 void RetailUiPresenter::DrawGauge(UiDrawBatch& out, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                                  f32 fill_ratio, openbof::ColorRGBA fill_color, u32 layer) {
+                                  f32 fill_ratio, sdk::ColorRGBA fill_color, u32 layer) {
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
     const f32 clamped = std::clamp(fill_ratio, 0.0f, 1.0f);
     out.PushQuad(
@@ -586,7 +583,7 @@ void RetailUiPresenter::DrawTabs(UiDrawBatch& out, WindowSkin skin, const Viewpo
 }
 
 bool RetailUiPresenter::DrawCommandIcon(UiDrawBatch& out, usize icon_index, const ViewportCanvas& canvas,
-                                        ChromeRect logical_rect, openbof::ColorRGBA tint, u32 layer) const {
+                                        ChromeRect logical_rect, sdk::ColorRGBA tint, u32 layer) const {
     const u64 tex = CommandIconTextureId(icon_index);
     if (tex == 0u) return false;
     return DrawTextureSprite(out, tex, canvas, logical_rect, tint, layer);

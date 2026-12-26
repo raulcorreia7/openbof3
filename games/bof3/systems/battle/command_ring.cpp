@@ -186,18 +186,18 @@ void CommandRing::BuildIconDraws(f32 center_x, f32 center_y, const CommandRingAt
             label = PrimaryLabel(slot, m_observe_mode);
         }
 
-        const openbof::SpriteDraw sprite{
+        const sdk::SpriteDraw sprite{
             .position = {px, py, 0.0f},
             .size = {atlas.icon_size.x * scale, atlas.icon_size.y * scale},
             .pivot = {0.5f, 0.5f},
             .uv_min = uv.uv_min,
             .uv_max = uv.uv_max,
-            .color = selected ? openbof::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f}
-                              : openbof::ColorRGBA{0.85f, 0.85f, 0.90f, kUnselectedAlpha},
+            .color = selected ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f}
+                              : sdk::ColorRGBA{0.85f, 0.85f, 0.90f, kUnselectedAlpha},
             .texture_id = tex_id,
             .brightmap_id = 0u,
             .layer = selected ? (layer + 1u) : layer,
-            .blend = openbof::kBlendAlpha,
+            .blend = sdk::kBlendAlpha,
             .world_space = false,
             .mirror = false,
             .depth_test = false,

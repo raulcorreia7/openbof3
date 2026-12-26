@@ -100,9 +100,9 @@ TEST_CASE("All 124/124 retail bmagic overlays register, emit PSX primitives, hit
         }
 
         // Flush final frame to MeshDraws to verify vertex/index/draw contract.
-        std::vector<openbof::MeshVertex> verts;
+        std::vector<sdk::MeshVertex> verts;
         std::vector<u32> indices;
-        std::vector<openbof::MeshDraw> draws;
+        std::vector<sdk::MeshDraw> draws;
         emitter_a.FlushToMeshDraws(verts, indices, draws);
         CHECK_FALSE(verts.empty());
         CHECK_FALSE(indices.empty());

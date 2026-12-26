@@ -323,7 +323,7 @@ WorldMapStepResult WorldMapController::DispatchControl(WorldMapControls::Action 
     switch (action) {
     case WorldMapControls::Action::Spot:
     case WorldMapControls::Action::Enter:
-        if (m_question_mark.active && (input.pressed_mask & openbof::kInputConfirm) != 0u) {
+        if (m_question_mark.active && (input.pressed_mask & sdk::kInputConfirm) != 0u) {
             const u32 slot = m_question_mark.encounter_slot;
             m_question_mark.active = false;
             m_step_accum = 0.0f;
@@ -362,10 +362,10 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
     const bool at_spot = nearest != nullptr || m_question_mark.active;
     const auto action = m_controls.choose(WorldMapControls::Input{
         .on_map = true,
-        .enter = (input.pressed_mask & openbof::kInputConfirm) != 0u,
-        .banner = (input.pressed_mask & openbof::kInputNext) != 0u,
-        .camp = (input.pressed_mask & openbof::kInputMenu) != 0u,
-        .guide = (input.pressed_mask & openbof::kInputAuxNorth) != 0u,
+        .enter = (input.pressed_mask & sdk::kInputConfirm) != 0u,
+        .banner = (input.pressed_mask & sdk::kInputNext) != 0u,
+        .camp = (input.pressed_mask & sdk::kInputMenu) != 0u,
+        .guide = (input.pressed_mask & sdk::kInputAuxNorth) != 0u,
         .at_spot = at_spot,
         .at_exit = nearest != nullptr,
         .crossing = (nearest != nullptr && nearest->is_sea_port),

@@ -6,11 +6,11 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
 #include <limits>
 #include <memory>
+#include <sdk/host_bridge.hpp>
 #include <vector>
 
 namespace bof3::ui::title {

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace openbof::content {
+namespace sdk::content {
 
 using core::i32;
 using core::u32;
@@ -27,4 +27,4 @@ struct Campaign {
 };
 
 Campaign ParseCampaign(std::string_view json);
-} // namespace openbof::content
+} // namespace sdk::content

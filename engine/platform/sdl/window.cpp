@@ -309,7 +309,7 @@ Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
     if (const char* dir = SDL_GetBasePath(); dir != nullptr && *dir != '\0') base = PathFromUtf8(dir);
 #endif
     if (base.empty()) {
-        const fs::path argv_path = PathFromUtf8(argv0.empty() ? StrView{"openbof"} : argv0);
+        const fs::path argv_path = PathFromUtf8(argv0.empty() ? StrView{"engine"} : argv0);
         if (argv_path.empty()) return {};
         std::error_code ec;
         base = fs::absolute(argv_path, ec).parent_path();

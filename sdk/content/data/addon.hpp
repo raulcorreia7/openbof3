@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace openbof::content {
+namespace sdk::content {
 
 using core::u8;
 
@@ -18,4 +18,4 @@ struct Addon {
 
 Addon ParseAddon(std::string_view json);
 
-} // namespace openbof::content
+} // namespace sdk::content

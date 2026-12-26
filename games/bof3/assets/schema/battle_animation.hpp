@@ -1,9 +1,8 @@
 #pragma once
 
-#include <openbof/sdk/host_bridge.hpp>
-
 #include <algorithm>
 #include <cmath>
+#include <sdk/host_bridge.hpp>
 #include <vector>
 
 namespace bof3 {

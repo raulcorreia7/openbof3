@@ -17,7 +17,7 @@ constexpr f32 kSignalAmplitude = 0.5f;
 struct TempDirGuard {
     std::filesystem::path dir;
     explicit TempDirGuard(StrView suffix) {
-        dir = std::filesystem::temp_directory_path() / ("openbof_platform_test_" + Str{suffix});
+        dir = std::filesystem::temp_directory_path() / ("engine_platform_test_" + Str{suffix});
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
         std::filesystem::create_directories(dir, ec);

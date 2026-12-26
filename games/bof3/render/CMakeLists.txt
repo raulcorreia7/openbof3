@@ -57,7 +57,7 @@ target_link_libraries(bof3_render
 		bof3::systems
 		bof3::story
 		bof3::schema
-		openbof::sdk_api
+		sdk::api
 		engine::core
 	PRIVATE
 		engine::platform
@@ -70,7 +70,7 @@ endif()
 add_library(bof3_game SHARED scene/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE "${_games_root}")
-target_link_libraries(bof3_game PRIVATE bof3::render openbof::sdk_api engine::platform engine::warnings)
+target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::platform engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	add_custom_command(TARGET bof3_game POST_BUILD

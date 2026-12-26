@@ -10,7 +10,8 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <openbof/sdk/host_bridge.hpp>
+
+#include <sdk/host_bridge.hpp>
 
 namespace bof3::ui::title {
 

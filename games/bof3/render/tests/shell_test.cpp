@@ -269,7 +269,7 @@ TEST_CASE("bof3_shell: GameModuleApi v1.1 ReloadMods, QueryDomainJson, and ExecD
 
 TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetry without bof3::slice") {
     struct MockHost {
-        openbof::GameInput input{};
+        sdk::GameInput input{};
         Str last_mode{};
         Str last_location{};
         usize ticks = 0u;
@@ -281,30 +281,30 @@ TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetr
         bool synth_attached = false;
     } mock{};
 
-    openbof::AudioServiceTable audio{};
-    audio.abi_version = openbof::kContractABIVersion;
-    audio.struct_size = static_cast<u32>(sizeof(openbof::AudioServiceTable));
-    audio.attach_synth = [](void* h, const char*, openbof::AudioSynthFn, void*) -> bool {
+    sdk::AudioServiceTable audio{};
+    audio.abi_version = sdk::kContractABIVersion;
+    audio.struct_size = static_cast<u32>(sizeof(sdk::AudioServiceTable));
+    audio.attach_synth = [](void* h, const char*, sdk::AudioSynthFn, void*) -> bool {
         static_cast<MockHost*>(h)->synth_attached = true;
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapAudio;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapFrameHUD | sdk::kServiceCapAudio;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<MockHost*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void* h, const openbof::DrawList2D*) -> bool {
+    svc.draw_2d = [](void* h, const sdk::DrawList2D*) -> bool {
         ++static_cast<MockHost*>(h)->draw_2d_calls;
         return true;
     };
-    svc.submit_hud = [](void* h, const openbof::FrameHUD* hud) -> bool {
+    svc.submit_hud = [](void* h, const sdk::FrameHUD* hud) -> bool {
         auto* m = static_cast<MockHost*>(h);
         m->last_mode = hud->active_mode ? hud->active_mode : "";
         m->last_location = hud->location ? hud->location : "";
@@ -341,18 +341,18 @@ TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetr
     CHECK(mock.title_state == 1u);
     CHECK(mock.last_mode == "Title");
 
-    step_input(openbof::kInputMenu, 1u); // Skip mural -> WaitStart
-    step_input(openbof::kInputMenu, 1u); // Trigger FadeOut
-    step_input(0u, 24u);                 // Complete FadeOut -> StartMenu
+    step_input(sdk::kInputMenu, 1u); // Skip mural -> WaitStart
+    step_input(sdk::kInputMenu, 1u); // Trigger FadeOut
+    step_input(0u, 24u);             // Complete FadeOut -> StartMenu
     CHECK(mock.last_mode == "StartMenu");
 
-    step_input(openbof::kInputConfirm, 1u); // New Game -> NameEntry
+    step_input(sdk::kInputConfirm, 1u); // New Game -> NameEntry
     CHECK(mock.last_mode == "NameEntry");
 
-    step_input(openbof::kInputMenu, 1u); // Accept Ryu -> Config
+    step_input(sdk::kInputMenu, 1u); // Accept Ryu -> Config
     CHECK(mock.last_mode == "Config");
 
-    step_input(openbof::kInputMenu, 1u); // Confirm Config -> Field (area024, scene=5, step=0)
+    step_input(sdk::kInputMenu, 1u); // Confirm Config -> Field (area024, scene=5, step=0)
     CHECK(mock.last_mode == "Field");
     CHECK(mock.last_location == "area024");
     CHECK(mock.scene == 5u);
@@ -360,13 +360,13 @@ TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetr
     CHECK(mock.draw_2d_calls > 0u);
 
     const usize yaw_before = mock.camera_yaw;
-    step_input(openbof::kInputNext, 1u);
+    step_input(sdk::kInputNext, 1u);
     CHECK(mock.camera_yaw == (yaw_before + 90u) % 360u);
 }
 
 TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero heap allocations") {
     struct NoAllocMockHost {
-        openbof::GameInput input{};
+        sdk::GameInput input{};
         u64 draw_2d_calls = 0u;
         u64 draw_mesh_calls = 0u;
         u64 draw_sprite_calls = 0u;
@@ -375,37 +375,37 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
     mock.input.width = 1280u;
     mock.input.height = 720u;
 
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
-    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
-    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize) -> bool {
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void* h, const sdk::MeshDraw*, usize) -> bool {
         ++static_cast<NoAllocMockHost*>(h)->draw_mesh_calls;
         return true;
     };
-    render.draw_sprites = [](void* h, const openbof::SpriteDraw*, usize) -> bool {
+    render.draw_sprites = [](void* h, const sdk::SpriteDraw*, usize) -> bool {
         ++static_cast<NoAllocMockHost*>(h)->draw_sprite_calls;
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapRender;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapFrameHUD | sdk::kServiceCapRender;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<NoAllocMockHost*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void* h, const openbof::DrawList2D*) -> bool {
+    svc.draw_2d = [](void* h, const sdk::DrawList2D*) -> bool {
         ++static_cast<NoAllocMockHost*>(h)->draw_2d_calls;
         return true;
     };
-    svc.submit_hud = [](void* h, const openbof::FrameHUD*) -> bool {
+    svc.submit_hud = [](void* h, const sdk::FrameHUD*) -> bool {
         ++static_cast<NoAllocMockHost*>(h)->hud_calls;
         return true;
     };
@@ -477,12 +477,12 @@ TEST_CASE("bof3_shell: 120-frame steady-state Tick + RenderExtract performs zero
 TEST_CASE("bof3_shell: GameClock 30Hz accumulator advances 1 step per two 60Hz or four 120Hz frames without dropping "
           "odd-frame edges") {
     struct StepMockHost {
-        openbof::GameInput input{};
+        sdk::GameInput input{};
     };
     StepMockHost mock{};
-    openbof::HostServiceTable svc{};
+    sdk::HostServiceTable svc{};
     svc.host = &mock;
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<StepMockHost*>(h)->input;
         return true;
     };
@@ -494,7 +494,7 @@ TEST_CASE("bof3_shell: GameClock 30Hz accumulator advances 1 step per two 60Hz o
 
     // Odd-frame pressed edge (kInputMenu) on frame 0 at 60 Hz (0 steps yet), released on frame 1 (1 step -> menu
     // opens!).
-    mock.input.pressed_mask = openbof::kInputMenu;
+    mock.input.pressed_mask = sdk::kInputMenu;
     host.Tick(&svc, 1.0 / 60.0);
     CHECK(host.TickCount() == start_ticks);
     CHECK(host.ActiveSceneKind() == SceneKind::Field);
@@ -506,7 +506,7 @@ TEST_CASE("bof3_shell: GameClock 30Hz accumulator advances 1 step per two 60Hz o
     CHECK(host.ActiveSceneKind() == SceneKind::Menu);
 
     // Return from Menu preserves ReturnLocation (area + position).
-    mock.input.pressed_mask = openbof::kInputCancel;
+    mock.input.pressed_mask = sdk::kInputCancel;
     host.Tick(&svc, 1.0 / 60.0);
     mock.input.pressed_mask = 0u;
     host.Tick(&svc, 1.0 / 60.0);
@@ -523,12 +523,12 @@ TEST_CASE("bof3_shell: GameClock 30Hz accumulator advances 1 step per two 60Hz o
 TEST_CASE("bof3_shell: ReturnLocation preserved across Battle, Menu, Camp, Inn, and interactive Battle flow resolves "
           "victory") {
     struct BattleMockHost {
-        openbof::GameInput input{};
+        sdk::GameInput input{};
     };
     BattleMockHost mock{};
-    openbof::HostServiceTable svc{};
+    sdk::HostServiceTable svc{};
     svc.host = &mock;
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<BattleMockHost*>(h)->input;
         return true;
     };
@@ -552,7 +552,7 @@ TEST_CASE("bof3_shell: ReturnLocation preserved across Battle, Menu, Camp, Inn, 
 
     // Confirm Attack -> Confirm Target -> Execute -> Victory -> Confirm back to Field!
     for (int i = 0; i < 40 && host.ActiveSceneKind() == SceneKind::Battle; ++i) {
-        mock.input.pressed_mask = (i % 2 == 0) ? openbof::kInputConfirm : 0u;
+        mock.input.pressed_mask = (i % 2 == 0) ? sdk::kInputConfirm : 0u;
         host.Tick(&svc, 1.0 / 30.0);
     }
     CHECK(host.ActiveSceneKind() == SceneKind::Field);
@@ -651,66 +651,65 @@ TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, sa
 
     struct E2eMockHost {
         const GameContent* content = nullptr;
-        openbof::GameInput input{};
+        sdk::GameInput input{};
         std::vector<u64> uploaded_tex_ids{};
-        std::vector<openbof::Quad2D> last_quads{};
-        std::vector<openbof::SpriteDraw> last_sprites{};
+        std::vector<sdk::Quad2D> last_quads{};
+        std::vector<sdk::SpriteDraw> last_sprites{};
         usize total_mesh_draws = 0u;
         u64 last_music_track = 0u;
     } mock{&content};
     mock.input.width = 640u;
     mock.input.height = 480u;
 
-    openbof::VFSServiceTable vfs{};
-    vfs.abi_version = openbof::kContractABIVersion;
-    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
     vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
         *schema = GameContent::kSchema;
         *raw = static_cast<E2eMockHost*>(h)->content;
         return true;
     };
 
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void* h, const openbof::TextureUpload* tex) -> bool {
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void* h, const sdk::TextureUpload* tex) -> bool {
         static_cast<E2eMockHost*>(h)->uploaded_tex_ids.push_back(tex->id);
         return true;
     };
-    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
-    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void* h, const sdk::MeshDraw*, usize count) -> bool {
         static_cast<E2eMockHost*>(h)->total_mesh_draws += count;
         return true;
     };
-    render.draw_sprites = [](void* h, const openbof::SpriteDraw* sprites, usize count) -> bool {
+    render.draw_sprites = [](void* h, const sdk::SpriteDraw* sprites, usize count) -> bool {
         auto* m = static_cast<E2eMockHost*>(h);
         m->last_sprites.assign(sprites, sprites + count);
         return true;
     };
 
-    openbof::AudioServiceTable audio{};
-    audio.abi_version = openbof::kContractABIVersion;
-    audio.struct_size = static_cast<u32>(sizeof(openbof::AudioServiceTable));
-    audio.attach_synth = [](void*, const char*, openbof::AudioSynthFn, void*) -> bool { return true; };
+    sdk::AudioServiceTable audio{};
+    audio.abi_version = sdk::kContractABIVersion;
+    audio.struct_size = static_cast<u32>(sizeof(sdk::AudioServiceTable));
+    audio.attach_synth = [](void*, const char*, sdk::AudioSynthFn, void*) -> bool { return true; };
     audio.play_music = [](void* h, u64 track_id, f32, bool) -> bool {
         static_cast<E2eMockHost*>(h)->last_music_track = track_id;
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS |
-                           openbof::kServiceCapAudio;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapRender | sdk::kServiceCapVFS | sdk::kServiceCapAudio;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<E2eMockHost*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void* h, const openbof::DrawList2D* draw) -> bool {
+    svc.draw_2d = [](void* h, const sdk::DrawList2D* draw) -> bool {
         auto* m = static_cast<E2eMockHost*>(h);
         m->last_quads.assign(draw->quads, draw->quads + draw->quad_count);
         return true;
@@ -756,7 +755,7 @@ TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, sa
 
     // 4. Real Chest item pickup + Zenny chest.
     host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
-    mock.input.pressed_mask = openbof::kInputConfirm;
+    mock.input.pressed_mask = sdk::kInputConfirm;
     host.Tick(&svc, 1.0 / 30.0);
     mock.input.pressed_mask = 0u;
     CHECK(party::StackCount(host.Inventory(), ::core::StrID("item.0.1")) == 1);
@@ -766,18 +765,18 @@ TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, sa
 
     const i64 zenny_before = host.Inventory().currency;
     host.EnterField(kDaunaMineAreaId, "area024", Vec3{14.0f, 0.0f, 12.0f});
-    mock.input.pressed_mask = openbof::kInputConfirm;
+    mock.input.pressed_mask = sdk::kInputConfirm;
     host.Tick(&svc, 1.0 / 30.0);
     mock.input.pressed_mask = 0u;
     CHECK(host.Inventory().currency == zenny_before + 120);
 
     // 5. Save Statue Yes/No choice -> saves slot 1 & opens "Recorded your adventure.", plus dev save/load.
     host.EnterField(kDaunaMineAreaId, "area024", Vec3{16.0f, 0.0f, 12.0f});
-    mock.input.pressed_mask = openbof::kInputConfirm;
+    mock.input.pressed_mask = sdk::kInputConfirm;
     host.Tick(&svc, 1.0 / 30.0); // Opens Save Statue Yes/No prompt
     mock.input.pressed_mask = 0u;
     for (int i = 0; i < 6; ++i) {
-        mock.input.pressed_mask = openbof::kInputConfirm;
+        mock.input.pressed_mask = sdk::kInputConfirm;
         host.Tick(&svc, 1.0 / 30.0); // Fast-forward typing & confirm "Yes" (choice 0)
     }
     mock.input.pressed_mask = 0u;
@@ -949,8 +948,8 @@ TEST_CASE("bof3_shell: 1:1 field walk stride (0->9->0->18), facing mirror, battl
 
     struct AnimMockHost {
         const GameContent* content = nullptr;
-        openbof::GameInput input{};
-        std::vector<openbof::SpriteDraw> last_sprites{};
+        sdk::GameInput input{};
+        std::vector<sdk::SpriteDraw> last_sprites{};
         std::vector<u8> last_battle_party_r{};
         usize last_mesh_draw_count = 0u;
         usize last_hud_label_count = 0u;
@@ -958,50 +957,49 @@ TEST_CASE("bof3_shell: 1:1 field walk stride (0->9->0->18), facing mirror, battl
     mock.input.width = 640u;
     mock.input.height = 480u;
 
-    openbof::VFSServiceTable vfs{};
-    vfs.abi_version = openbof::kContractABIVersion;
-    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
     vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
         *schema = GameContent::kSchema;
         *raw = static_cast<AnimMockHost*>(h)->content;
         return true;
     };
 
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void* h, const openbof::TextureUpload* tex) -> bool {
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void* h, const sdk::TextureUpload* tex) -> bool {
         if (tex->id == 0x710000ULL && tex->rgba8 != nullptr && tex->byte_count >= 4u) {
             static_cast<AnimMockHost*>(h)->last_battle_party_r.push_back(tex->rgba8[0]);
         }
         return true;
     };
-    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
-    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void* h, const sdk::MeshDraw*, usize count) -> bool {
         static_cast<AnimMockHost*>(h)->last_mesh_draw_count = count;
         return true;
     };
-    render.draw_sprites = [](void* h, const openbof::SpriteDraw* sprites, usize count) -> bool {
+    render.draw_sprites = [](void* h, const sdk::SpriteDraw* sprites, usize count) -> bool {
         auto* m = static_cast<AnimMockHost*>(h);
         m->last_sprites.assign(sprites, sprites + count);
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS |
-                           openbof::kServiceCapFrameHUD;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapRender | sdk::kServiceCapVFS | sdk::kServiceCapFrameHUD;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<AnimMockHost*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void*, const openbof::DrawList2D*) -> bool { return true; };
-    svc.submit_hud = [](void* h, const openbof::FrameHUD* hud) -> bool {
+    svc.draw_2d = [](void*, const sdk::DrawList2D*) -> bool { return true; };
+    svc.submit_hud = [](void* h, const sdk::FrameHUD* hud) -> bool {
         static_cast<AnimMockHost*>(h)->last_hud_label_count = hud->label_count;
         return true;
     };
@@ -1018,7 +1016,7 @@ TEST_CASE("bof3_shell: 1:1 field walk stride (0->9->0->18), facing mirror, battl
 
     // (a) Walking Ryu cycles 0 -> 9 -> 0 -> 18 (never slot 1 Nina) with correct flip_x.
     host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
-    mock.input.held_mask = openbof::kInputRight;
+    mock.input.held_mask = sdk::kInputRight;
     bool saw_stand = false;
     bool saw_left_step = false;
     bool saw_right_step = false;
@@ -1170,10 +1168,10 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
 
     struct FullMockHost {
         const GameContent* content = nullptr;
-        openbof::GameInput input{};
+        sdk::GameInput input{};
         std::vector<u64> uploaded_tex_ids{};
-        std::vector<openbof::SpriteDraw> last_sprites{};
-        std::vector<openbof::Quad2D> last_quads{};
+        std::vector<sdk::SpriteDraw> last_sprites{};
+        std::vector<sdk::Quad2D> last_quads{};
         usize last_mesh_draw_count = 0u;
         usize last_hud_label_count = 0u;
         bool last_camera_active = false;
@@ -1183,58 +1181,57 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
     mock.input.width = 640u;
     mock.input.height = 480u;
 
-    openbof::VFSServiceTable vfs{};
-    vfs.abi_version = openbof::kContractABIVersion;
-    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
     vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
         *schema = GameContent::kSchema;
         *raw = static_cast<FullMockHost*>(h)->content;
         return true;
     };
 
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void* h, const openbof::TextureUpload* tex) -> bool {
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void* h, const sdk::TextureUpload* tex) -> bool {
         static_cast<FullMockHost*>(h)->uploaded_tex_ids.push_back(tex->id);
         return true;
     };
-    render.set_camera = [](void* h, const openbof::CameraView* cam) -> bool {
+    render.set_camera = [](void* h, const sdk::CameraView* cam) -> bool {
         auto* m = static_cast<FullMockHost*>(h);
         ++m->set_camera_calls;
         m->last_camera_active = (cam != nullptr && cam->distance > 0.0f && cam->focal_length > 0.0f);
         return true;
     };
-    render.set_environment = [](void* h, const openbof::SceneEnvironment*) -> bool {
+    render.set_environment = [](void* h, const sdk::SceneEnvironment*) -> bool {
         ++static_cast<FullMockHost*>(h)->set_env_calls;
         return true;
     };
-    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+    render.draw_meshes = [](void* h, const sdk::MeshDraw*, usize count) -> bool {
         static_cast<FullMockHost*>(h)->last_mesh_draw_count = count;
         return true;
     };
-    render.draw_sprites = [](void* h, const openbof::SpriteDraw* sprites, usize count) -> bool {
+    render.draw_sprites = [](void* h, const sdk::SpriteDraw* sprites, usize count) -> bool {
         static_cast<FullMockHost*>(h)->last_sprites.assign(sprites, sprites + count);
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS |
-                           openbof::kServiceCapFrameHUD;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapRender | sdk::kServiceCapVFS | sdk::kServiceCapFrameHUD;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<FullMockHost*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void* h, const openbof::DrawList2D* draw) -> bool {
+    svc.draw_2d = [](void* h, const sdk::DrawList2D* draw) -> bool {
         static_cast<FullMockHost*>(h)->last_quads.assign(draw->quads, draw->quads + draw->quad_count);
         return true;
     };
-    svc.submit_hud = [](void* h, const openbof::FrameHUD* hud) -> bool {
+    svc.submit_hud = [](void* h, const sdk::FrameHUD* hud) -> bool {
         static_cast<FullMockHost*>(h)->last_hud_label_count = hud->label_count;
         return true;
     };
@@ -1246,7 +1243,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
 
     // (a) Title EnterNewGame -> opening scene==5, step==0, mode=="Field", active_scenario_id==0 (SCENA00).
     for (int i = 0; i < 120 && host.ActiveSceneKind() == SceneKind::Title; ++i) {
-        mock.input.pressed_mask = (i % 2 == 0) ? openbof::kInputMenu : 0u;
+        mock.input.pressed_mask = (i % 2 == 0) ? sdk::kInputMenu : 0u;
         host.Tick(&svc, 1.0 / 30.0);
     }
     mock.input.pressed_mask = 0u;
@@ -1308,7 +1305,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
     }
     const u32 sfx_before_diary = host.SfxCueCount();
     camp->scene.SetLeaderPosition(diary_pos);
-    mock.input.pressed_mask = openbof::kInputConfirm;
+    mock.input.pressed_mask = sdk::kInputConfirm;
     host.Tick(&svc, 1.0 / 30.0);
     mock.input.pressed_mask = 0u;
     CHECK(host.SfxCueCount() > sfx_before_diary);
@@ -1319,7 +1316,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
 
     // Interact with SkillDesk -> opens CampMenu on Skill tab.
     camp->scene.SetLeaderPosition(skill_pos);
-    mock.input.pressed_mask = openbof::kInputConfirm;
+    mock.input.pressed_mask = sdk::kInputConfirm;
     host.Tick(&svc, 1.0 / 30.0);
     mock.input.pressed_mask = 0u;
     REQUIRE(host.ActiveSceneKind() == SceneKind::Menu);
@@ -1329,7 +1326,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
 
     // Pressing Menu button inside Camp -> opens CampMenu.
     host.EnterCamp(kDaunaMineAreaId);
-    mock.input.pressed_mask = openbof::kInputMenu;
+    mock.input.pressed_mask = sdk::kInputMenu;
     host.Tick(&svc, 1.0 / 30.0);
     mock.input.pressed_mask = 0u;
     CHECK(host.ActiveSceneKind() == SceneKind::Menu);
@@ -1432,10 +1429,10 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
         bool* mono = nullptr;
     } probe{&play_sound_calls, &set_volume_calls, &last_mono};
 
-    openbof::AudioServiceTable audio_tbl{};
-    audio_tbl.abi_version = openbof::kContractABIVersion;
+    sdk::AudioServiceTable audio_tbl{};
+    audio_tbl.abi_version = sdk::kContractABIVersion;
     audio_tbl.struct_size = static_cast<u32>(sizeof(audio_tbl));
-    audio_tbl.play_sound = [](void* h, const openbof::SoundCue*) noexcept -> bool {
+    audio_tbl.play_sound = [](void* h, const sdk::SoundCue*) noexcept -> bool {
         ++(*static_cast<AudioProbe*>(h)->sound_calls);
         return true;
     };
@@ -1445,10 +1442,10 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
         *p->mono = mono;
         return true;
     };
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
     svc.struct_size = static_cast<u32>(sizeof(svc));
-    svc.capability_flags = openbof::kServiceCapAudio;
+    svc.capability_flags = sdk::kServiceCapAudio;
     svc.host = &probe;
     svc.audio = &audio_tbl;
 
@@ -1475,7 +1472,7 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
         menu::CampMenuBindings bindings{&host.Registry(), &host.Roster(), &host.Inventory(),
                                         host.Content(),   &ms->config,    ms->in_dungeon};
         CHECK(ms->camp_menu.SelectedMemberIndex() == 0u);
-        (void)ms->camp_menu.Tick(0u, openbof::kInputNext, bindings);
+        (void)ms->camp_menu.Tick(0u, sdk::kInputNext, bindings);
         CHECK(ms->camp_menu.SelectedMemberIndex() == 1u);
         CHECK(ms->camp_menu.LastSfx() == menu::CampMenuSfx::Cursor);
     }
@@ -1572,43 +1569,43 @@ TEST_CASE("bof3_shell: placement_index, placement_to_npc_state, patrol/script in
 
     struct Mock {
         const GameContent* content = nullptr;
-        openbof::GameInput input{};
-        std::vector<openbof::SpriteDraw> sprites{};
+        sdk::GameInput input{};
+        std::vector<sdk::SpriteDraw> sprites{};
     } mock{&content};
     mock.input.width = 640u;
     mock.input.height = 480u;
 
-    openbof::VFSServiceTable vfs{};
-    vfs.abi_version = openbof::kContractABIVersion;
-    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
     vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
         *schema = GameContent::kSchema;
         *raw = static_cast<Mock*>(h)->content;
         return true;
     };
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
-    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
-    render.draw_meshes = [](void*, const openbof::MeshDraw*, usize) -> bool { return true; };
-    render.draw_sprites = [](void* h, const openbof::SpriteDraw* s, usize n) -> bool {
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void*, const sdk::MeshDraw*, usize) -> bool { return true; };
+    render.draw_sprites = [](void* h, const sdk::SpriteDraw* s, usize n) -> bool {
         static_cast<Mock*>(h)->sprites.assign(s, s + n);
         return true;
     };
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
     svc.struct_size = static_cast<u32>(sizeof(svc));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS;
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapRender | sdk::kServiceCapVFS;
     svc.host = &mock;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<Mock*>(h)->input;
         return true;
     };
-    svc.draw_2d = [](void*, const openbof::DrawList2D*) -> bool { return true; };
+    svc.draw_2d = [](void*, const sdk::DrawList2D*) -> bool { return true; };
     svc.vfs = &vfs;
     svc.render = &render;
 
@@ -1691,8 +1688,8 @@ TEST_CASE("bof3_shell: MatchInventoryStackItem preserves first-match parity and 
 
 TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Leader sync, Snapshot round-trip)") {
     ShellHost host{};
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
     svc.struct_size = static_cast<u32>(sizeof(svc));
     REQUIRE(host.Load(&svc, false));
 
@@ -1815,13 +1812,13 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
 
     // 6. WorldMap StartQuestionEncounter enters Battle cleanly.
     REQUIRE(host.EnterWorldMap(16u, nullptr, nullptr));
-    openbof::GameInput wm_in{};
-    wm_in.held_mask = openbof::kInputRight;
-    openbof::HostServiceTable wm_svc = svc;
-    wm_svc.capability_flags = openbof::kServiceCapInput;
+    sdk::GameInput wm_in{};
+    wm_in.held_mask = sdk::kInputRight;
+    sdk::HostServiceTable wm_svc = svc;
+    wm_svc.capability_flags = sdk::kServiceCapInput;
     wm_svc.host = &wm_in;
-    wm_svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
-        *out = *static_cast<openbof::GameInput*>(h);
+    wm_svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
+        *out = *static_cast<sdk::GameInput*>(h);
         return true;
     };
     for (int t = 0; t < 180 && host.ActiveSceneKind() == SceneKind::WorldMap; ++t) {
@@ -1832,7 +1829,7 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
 
 TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on warp/unload, and fall back cleanly") {
     struct RetainedMockHost {
-        openbof::GameInput input{};
+        sdk::GameInput input{};
         u64 next_handle = 1u;
         u64 create_calls = 0u;
         u64 destroy_calls = 0u;
@@ -1846,13 +1843,13 @@ TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on wa
     mock.input.width = 640u;
     mock.input.height = 480u;
 
-    openbof::RenderServiceTable render{};
-    render.abi_version = openbof::kContractABIVersion;
-    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
-    render.upload_texture = [](void*, const openbof::TextureUpload*) -> bool { return true; };
-    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
-    render.draw_sprites = [](void*, const openbof::SpriteDraw*, usize) -> bool { return true; };
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+    render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_sprites = [](void*, const sdk::SpriteDraw*, usize) -> bool { return true; };
 
     GameContent content{};
     auto make_area = [](StrView slug, u16 slot) {
@@ -1872,20 +1869,20 @@ TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on wa
     const FieldMap area_b = make_area("area002", 2u);
     content.areas = {area_a, area_b};
 
-    openbof::VFSServiceTable vfs{};
-    vfs.abi_version = openbof::kContractABIVersion;
-    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
     struct HostCtx {
         RetainedMockHost* mock = nullptr;
         const GameContent* content = nullptr;
     } hctx{&mock, &content};
-    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+    render.draw_meshes = [](void* h, const sdk::MeshDraw*, usize count) -> bool {
         auto& m = *static_cast<HostCtx*>(h)->mock;
         ++m.fallback_draw_calls;
         m.last_fallback_mesh_count = count;
         return true;
     };
-    render.create_mesh = [](void* h, const openbof::MeshDraw*) -> u64 {
+    render.create_mesh = [](void* h, const sdk::MeshDraw*) -> u64 {
         auto& m = *static_cast<HostCtx*>(h)->mock;
         ++m.create_calls;
         if (m.fail_create) return 0u;
@@ -1898,7 +1895,7 @@ TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on wa
         ++m.destroy_calls;
         std::erase(m.live_handles, handle);
     };
-    render.draw_retained_meshes = [](void* h, const openbof::RetainedMeshDraw*, usize count) -> bool {
+    render.draw_retained_meshes = [](void* h, const sdk::RetainedMeshDraw*, usize count) -> bool {
         auto& m = *static_cast<HostCtx*>(h)->mock;
         if (count > 0u) ++m.retained_draw_calls;
         m.last_retained_draw_count = count;
@@ -1910,20 +1907,19 @@ TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on wa
         return true;
     };
 
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
-                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapRender |
-                           openbof::kServiceCapVFS;
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput | sdk::kServiceCapDraw2D |
+                           sdk::kServiceCapFrameHUD | sdk::kServiceCapRender | sdk::kServiceCapVFS;
     svc.host = &hctx;
     svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
         *out = static_cast<HostCtx*>(h)->mock->input;
         return true;
     };
-    svc.draw_2d = [](void*, const openbof::DrawList2D*) -> bool { return true; };
-    svc.submit_hud = [](void*, const openbof::FrameHUD*) -> bool { return true; };
+    svc.draw_2d = [](void*, const sdk::DrawList2D*) -> bool { return true; };
+    svc.submit_hud = [](void*, const sdk::FrameHUD*) -> bool { return true; };
     svc.render = &render;
     svc.vfs = &vfs;
 
@@ -2008,12 +2004,12 @@ TEST_CASE(
     menu.Open(menu::CampMenuTab::Magic);
     menu::CampMenuConfig cfg{};
     menu::CampMenuBindings bindings{&host.Registry(), &host.Roster(), &host.Inventory(), nullptr, &cfg, false};
-    for (int i = 0; i < 3; ++i) (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    for (int i = 0; i < 3; ++i) (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(host.Registry().get<StatusAilments>(ryu).mask == 0u);
     host.Registry().get<party::Vitals>(ryu).hp = 0;
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(host.Registry().get<party::Vitals>(ryu).hp > 0);
 }
 
@@ -2041,14 +2037,14 @@ TEST_CASE("ShellHost 1:1 battle parity: Dragon breath abilities, Berserk auto-co
     (void)host.Dragons().Transform(host.Registry(), ryu, kaiser_gene);
     REQUIRE(host.Registry().all_of<party::ActiveDragonState>(ryu));
     CHECK(host.Registry().get<party::ActiveDragonState>(ryu).berserk);
-    openbof::GameInput empty_in{};
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInput;
+    sdk::GameInput empty_in{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInput;
     svc.host = &empty_in;
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
-        *out = *static_cast<openbof::GameInput*>(h);
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
+        *out = *static_cast<sdk::GameInput*>(h);
         return true;
     };
     host.Tick(&svc, 1.0 / 30.0);
@@ -2085,22 +2081,22 @@ TEST_CASE("ShellHost 1:1 battle details: living target pool, submenu AP/qty labe
 
     // Kill enemy 0, then open Ability submenu -> living target pool skips dead enemy 0.
     host.Registry().get<party::Vitals>(battle->enemies[0]).hp = 0;
-    openbof::GameInput in{};
-    openbof::HostServiceTable svc{};
-    svc.abi_version = openbof::kContractABIVersion;
-    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-    svc.capability_flags = openbof::kServiceCapInput;
+    sdk::GameInput in{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+    svc.capability_flags = sdk::kServiceCapInput;
     svc.host = &in;
-    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
-        *out = *static_cast<openbof::GameInput*>(h);
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
+        *out = *static_cast<sdk::GameInput*>(h);
         return true;
     };
 
     // Open Ability submenu and verify formatted AP label.
-    in.pressed_mask = openbof::kInputRight;
-    in.repeated_mask = openbof::kInputRight;
+    in.pressed_mask = sdk::kInputRight;
+    in.repeated_mask = sdk::kInputRight;
     host.Tick(&svc, 1.0 / 30.0);
-    in.pressed_mask = openbof::kInputConfirm;
+    in.pressed_mask = sdk::kInputConfirm;
     in.repeated_mask = 0u;
     host.Tick(&svc, 1.0 / 30.0);
     REQUIRE(battle->submenu_open);

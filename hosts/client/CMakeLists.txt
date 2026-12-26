@@ -18,7 +18,7 @@ set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
 if(BUILD_TESTING)
-	openbof_test(engine_hosts_client_tests
+	engine_test(engine_hosts_client_tests
 		SOURCES
 			media.cpp
 			media/movie.cpp
@@ -35,6 +35,6 @@ if(BUILD_TESTING)
 		DEFS
 			DEFAULT_GAME_PATH=""
 			DEFAULT_ADAPTER_PATH=""
-			DEFAULT_PROFILE_NAME="openbof"
+			DEFAULT_PROFILE_NAME="engine"
 	)
 endif()

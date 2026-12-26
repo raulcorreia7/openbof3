@@ -5,7 +5,7 @@
 #include <ankerl/unordered_dense.h>
 #include <utility>
 
-namespace openbof {
+namespace sdk {
 
 namespace {
 
@@ -174,4 +174,4 @@ Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text) {
     return manifest;
 }
 
-} // namespace openbof
+} // namespace sdk

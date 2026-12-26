@@ -29,8 +29,8 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "OPENBOF_BUILD_BOF3": "OFF",
-        "OPENBOF_BUILD_CLIENT": "OFF"
+        "ENGINE_BUILD_BOF3": "OFF",
+        "ENGINE_BUILD_CLIENT": "OFF"
       }
     },
     {
@@ -222,9 +222,9 @@
         "ENABLE_RECAST": "OFF",
         "ENGINE_CCACHE": "OFF",
         "ENGINE_RHI_BACKEND": "webgl2",
-        "OPENBOF_BUILD_BOF3": "OFF",
-        "OPENBOF_BUILD_CLIENT": "OFF",
-        "OPENBOF_BUILD_WEB": "ON"
+        "ENGINE_BUILD_BOF3": "OFF",
+        "ENGINE_BUILD_CLIENT": "OFF",
+        "ENGINE_BUILD_WEB": "ON"
       }
     },
     {
@@ -281,7 +281,7 @@
       "name": "linux-game",
       "configurePreset": "linux-game",
       "targets": [
-        "openbof_client",
+        "host_desktop",
         "bof3_game",
         "bof3_importer"
       ]

@@ -30,7 +30,7 @@ if(ENGINE_ENABLE_AV1)
 	require_system_module(ENGINE_OPUS opus)
 endif()
 
-if(OPENBOF_BUILD_CLIENT)
+if(ENGINE_BUILD_CLIENT)
 	require_system_module(ENGINE_HARFBUZZ harfbuzz)
 	require_system_module(ENGINE_FREETYPE freetype2)
 	if(ENABLE_SLANG)

@@ -13,7 +13,7 @@ set(_client_core_headers
 	ui/ui.hpp
 )
 
-openbof_library(engine_client
+engine_library(engine_client
 	ALIAS engine::client
 	HEADER_BASE "${_engine_root}"
 	SOURCES
@@ -163,7 +163,7 @@ if(BUILD_TESTING)
 		list(APPEND _client_test_sources tests/${name}_test.cpp)
 	endforeach()
 
-	openbof_test(engine_client_tests
+	engine_test(engine_client_tests
 		SOURCES ${_client_test_sources}
 		LIBS engine::client
 	)
@@ -193,7 +193,7 @@ if(BUILD_TESTING)
 		tests/zero_frame_alloc_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
-	openbof_test(engine_client_alloc_tests
+	engine_test(engine_client_alloc_tests
 		SOURCES ${_alloc_test_sources}
 		LIBS engine::client engine::sim engine::core
 	)

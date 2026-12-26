@@ -3,9 +3,9 @@
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/types.hpp>
-#include <openbof/contract.hpp>
 
 #include <array>
+#include <sdk/contract.hpp>
 #include <utility>
 #include <vector>
 
@@ -110,19 +110,19 @@ public:
     // Maps PS1 ABR 0..3 + semi-transparent + STP flag to openbof blend mode.
     [[nodiscard]] static constexpr u8 ResolveBlendMode(bool semi_transparent, PsxAbrMode abr, bool stp) noexcept {
         if (!semi_transparent && !stp) {
-            return openbof::kBlendAlpha;
+            return sdk::kBlendAlpha;
         }
         switch (abr) {
         case PsxAbrMode::Additive:
-            return openbof::kBlendAdditive;
+            return sdk::kBlendAdditive;
         case PsxAbrMode::Subtractive:
-            return openbof::kBlendSubtractive;
+            return sdk::kBlendSubtractive;
         case PsxAbrMode::QuarterAdditive:
-            return openbof::kBlendQuarterAdditive;
+            return sdk::kBlendQuarterAdditive;
         case PsxAbrMode::HalfAlpha:
-            return openbof::kBlendAlpha;
+            return sdk::kBlendAlpha;
         }
-        return openbof::kBlendAlpha;
+        return sdk::kBlendAlpha;
     }
 
     // 16-slot palette fade allocation table.
@@ -140,8 +140,8 @@ public:
     [[nodiscard]] usize CellPaletteOverrideCount() const noexcept { return m_cell_palettes.size(); }
 
     // Sorts queued primitives back-to-front by OT depth (descending ot_z) and builds MeshDraw batches.
-    void FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vertices, std::vector<u32>& out_indices,
-                          std::vector<openbof::MeshDraw>& out_draws);
+    void FlushToMeshDraws(std::vector<sdk::MeshVertex>& out_vertices, std::vector<u32>& out_indices,
+                          std::vector<sdk::MeshDraw>& out_draws);
 
     [[nodiscard]] Span<const PsxPrimitive> Primitives() const noexcept { return m_prims; }
     [[nodiscard]] usize PrimitiveCount() const noexcept { return m_prims.size(); }

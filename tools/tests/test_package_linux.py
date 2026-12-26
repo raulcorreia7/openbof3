@@ -40,7 +40,7 @@ def _patchelf() -> str:
 class PackageLinuxTest(unittest.TestCase):
     def test_relocated_game_bundle_runs_offline(self) -> None:
         required = (
-            "bin/openbof_headless",
+            "bin/host_headless",
             "bin/openbof",
             "lib/game.so",
             "lib/bof3_importer.so",
@@ -87,7 +87,7 @@ class PackageLinuxTest(unittest.TestCase):
                     self.assertNotIn(str(temp_path), text, rel)
 
             for name in (
-                "bin/openbof_headless",
+                "bin/host_headless",
                 "bin/openbof",
                 "lib/game.so",
                 "lib/bof3_importer.so",

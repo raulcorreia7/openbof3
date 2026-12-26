@@ -22,7 +22,7 @@ using ::core::usize;
 inline constexpr usize kDefaultMaxCharsPerLine = 38u;
 inline constexpr usize kDefaultMaxLinesPerPage = 3u;
 
-// Matches openbof::FacialMood values 1:1 without pulling presentation/client dependencies into simulation.
+// Matches sdk::FacialMood values 1:1 without pulling presentation/client dependencies into simulation.
 enum class PortraitMood : u8 {
     Neutral = 0,
     Happy,
@@ -33,7 +33,7 @@ enum class PortraitMood : u8 {
     Blink,
 };
 
-// Matches openbof::Viseme values 1:1 for portrait lip-sync pulses.
+// Matches sdk::Viseme values 1:1 for portrait lip-sync pulses.
 enum class SpeechViseme : u8 {
     Silence = 0,
     Open,

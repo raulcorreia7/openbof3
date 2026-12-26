@@ -1,10 +1,10 @@
 #pragma once
 
-// Zero-dependency C++23 SDK contract re-exporting `<contract/game_module.hpp>` inside `namespace openbof`.
+// Zero-dependency C++23 SDK contract re-exporting `<contract/game_module.hpp>` inside `namespace sdk`.
 
 #include <contract/game_module.hpp>
 
-namespace openbof {
+namespace sdk {
 
 using ::contract::ActionState;
 using ::contract::AudioServiceTable;
@@ -150,4 +150,4 @@ using ::contract::VFSServiceTable;
 using ::contract::VideoFrame;
 using ::contract::VideoServiceTable;
 
-} // namespace openbof
+} // namespace sdk

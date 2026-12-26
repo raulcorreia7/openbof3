@@ -85,9 +85,9 @@ TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic
 
     // Field Magic: Escape succeeds inside dungeon.
     menu.SelectTab(CampMenuTab::Magic);
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    const CampMenuResult esc = menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    const CampMenuResult esc = menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(esc == CampMenuResult::EscapeRequested);
 }
 
@@ -105,7 +105,7 @@ TEST_CASE("bof3_menu: Interactive InnController quotes cost, deducts Zenny, and 
     CHECK(inn.IsOpen());
     CHECK(inn.Mode() == InnMode::Prompt);
 
-    const InnOutcome res = inn.Tick(openbof::kInputConfirm, reg, roster, inv);
+    const InnOutcome res = inn.Tick(sdk::kInputConfirm, reg, roster, inv);
     CHECK(res == InnOutcome::Rested);
     CHECK(inv.currency == 60);
     CHECK(reg.get<party::Vitals>(ryu).hp == 100);
@@ -223,14 +223,14 @@ TEST_CASE("bof3_menu: CampMenu resolves items by stack ID or name, heals by magn
     menu.Open(CampMenuTab::Item);
 
     // Row 0: consumable Vitamin heals by its real magnitude (85).
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(reg.get<party::Vitals>(ryu).hp == 95);
     CHECK(party::StackCount(inv, potion_stack_id) == 1);
     CHECK(menu.StatusText() == "Used Vitamin.");
 
     // Row 1: non-consumable weapon is rejected and not consumed.
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(party::StackCount(inv, sword_name_id) == 1);
     CHECK(menu.StatusText() == "Cannot use here.");
 }
@@ -274,7 +274,7 @@ TEST_CASE("bof3_menu: CampMenu TickEquip equips matching gear interactively and 
     menu.Open(CampMenuTab::Equip);
 
     // Weapon slot: equips Iron Blade and removes 1 from stack.
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Equipped Iron Blade.");
     CHECK(party::StackCount(inv, sword_id) == 0);
     const auto* gear = reg.try_get<party::EquippedGear>(ryu);
@@ -285,17 +285,17 @@ TEST_CASE("bof3_menu: CampMenu TickEquip equips matching gear interactively and 
 
     // Shield slot has no matching gear.
     menu.SelectEquipSlot(EquipSlot::Shield);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "No gear for slot.");
 
     // Armor slot equips Chain Mail via slot==0 category fallback.
     menu.SelectEquipSlot(EquipSlot::Armor);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Equipped Chain Mail.");
     CHECK(party::StackCount(inv, mail_id) == 0);
 
     // Unequip Armor via Menu input.
-    (void)menu.Tick(0u, openbof::kInputMenu, bindings);
+    (void)menu.Tick(0u, sdk::kInputMenu, bindings);
     CHECK(menu.StatusText() == "Unequipped Armor.");
     CHECK(gear->find(CampMenu::EquipSlotId(EquipSlot::Armor)) == sim::kNullEntity);
 }
@@ -325,31 +325,31 @@ TEST_CASE("bof3_menu: CampMenu TickSkill bounds cursor, transfers skills, and Ti
     menu.Open(CampMenuTab::Skill);
 
     // Bounded scrolling wraps over the 2 skills instead of growing unboundedly.
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
     CHECK(menu.SelectedRow() == 1u);
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
     CHECK(menu.SelectedRow() == 0u);
 
     // Without Skill Ink, transfer reports missing ink/recipient.
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Need Skill Ink or recipient.");
 
     // With Skill Ink, transfer succeeds and consumes 1 ink.
     party::AddStack(inv, "item.skill_ink"_id, 1);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Skill transferred.");
     CHECK(party::StackCount(inv, "item.skill_ink"_id) == 0);
     REQUIRE(reg.try_get<SkillNoteBook>(nina) != nullptr);
     CHECK(reg.get<SkillNoteBook>(nina).HasSkill(101u));
 
     // Confirming again reports already learned.
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Already learned.");
 
     // Formation tab reports human-readable formation name.
     menu.SelectTab(CampMenuTab::Formation);
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.SelectedFormation() == battle::FormationId::Attack);
     CHECK(menu.StatusText() == "Formation set to Attack.");
 }
@@ -389,18 +389,18 @@ TEST_CASE(
     menu.Open(CampMenuTab::Equip);
 
     // 2 matching weapons -> Confirm opens candidate picker; Down picks Steel Sword; Confirm equips it.
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.IsEquipPickerOpen());
-    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
     CHECK(menu.EquipPickerRow() == 1u);
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK_FALSE(menu.IsEquipPickerOpen());
     CHECK(menu.StatusText() == "Equipped Steel Sword.");
     CHECK(party::StackCount(inv, id_b) == 0);
     CHECK(party::StackCount(inv, id_a) == 1);
 
     // Now only 1 weapon remains in inventory -> Confirm swaps directly AND returns Steel Sword to stack!
-    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(menu.StatusText() == "Equipped Bronze Sword.");
     CHECK(party::StackCount(inv, id_a) == 0);
     CHECK(party::StackCount(inv, id_b) == 1);
@@ -419,14 +419,14 @@ TEST_CASE(
         if (st.kind == CampStationKind::DiaryPedestal) diary_pos = st.position;
     }
     camp.SetLeaderPosition(diary_pos);
-    const auto open_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster);
+    const auto open_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, sdk::kInputConfirm, reg, roster);
     CHECK(open_out.action == CampAction::OpenDiary);
     CHECK(camp.IsDiaryOpen());
-    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputDown, reg, roster);
-    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputRight, reg, roster);
+    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, sdk::kInputDown, reg, roster);
+    (void)camp.Tick(1.0 / 30.0, 0.0f, 0.0f, sdk::kInputRight, reg, roster);
     CHECK(camp.DiarySlot() == 2u);
     CHECK(camp.DiaryPortIndex() == 1u);
-    const auto save_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster);
+    const auto save_out = camp.Tick(1.0 / 30.0, 0.0f, 0.0f, sdk::kInputConfirm, reg, roster);
     CHECK(save_out.action == CampAction::SaveDiarySlot);
     CHECK(save_out.diary_slot == 2u);
     CHECK(save_out.diary_port_index == 1u);

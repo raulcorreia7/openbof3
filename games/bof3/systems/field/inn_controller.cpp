@@ -49,16 +49,16 @@ InnOutcome InnController::Tick(u32 pressed, sim::EntityStore& reg, const party::
     if (m_mode == InnMode::Closed) return InnOutcome::None;
 
     if (m_mode == InnMode::Prompt) {
-        if ((pressed & (openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight)) != 0u) {
+        if ((pressed & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
             m_selected_yes = !m_selected_yes;
             return InnOutcome::None;
         }
-        if ((pressed & openbof::kInputCancel) != 0u) {
+        if ((pressed & sdk::kInputCancel) != 0u) {
             m_last_outcome = InnOutcome::Declined;
             m_mode = InnMode::Closed;
             return m_last_outcome;
         }
-        if ((pressed & openbof::kInputConfirm) != 0u) {
+        if ((pressed & sdk::kInputConfirm) != 0u) {
             if (!m_selected_yes) {
                 m_last_outcome = InnOutcome::Declined;
                 m_mode = InnMode::Closed;
@@ -96,7 +96,7 @@ InnOutcome InnController::Tick(u32 pressed, sim::EntityStore& reg, const party::
         return m_last_outcome;
     }
 
-    if (m_mode == InnMode::Result && (pressed & (openbof::kInputConfirm | openbof::kInputCancel)) != 0u) {
+    if (m_mode == InnMode::Result && (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
         m_mode = InnMode::Closed;
     }
     return m_last_outcome;

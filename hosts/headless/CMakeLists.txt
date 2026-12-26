@@ -15,7 +15,7 @@ target_link_libraries(${ENGINE_HEADLESS_TARGET}
 		engine::warnings
 )
 if(EMSCRIPTEN)
-	openbof_configure_wasm_executable(${ENGINE_HEADLESS_TARGET})
+	engine_configure_wasm_executable(${ENGINE_HEADLESS_TARGET})
 elseif(UNIX AND NOT APPLE)
 	target_link_options(${ENGINE_HEADLESS_TARGET} PRIVATE -Wl,--exclude-libs,ALL)
 endif()

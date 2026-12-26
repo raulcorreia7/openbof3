@@ -5,7 +5,7 @@
 namespace bof3::ui::title {
 namespace {
 
-[[nodiscard]] openbof::ColorRGBA ToRgba(Vec4 v) noexcept {
+[[nodiscard]] sdk::ColorRGBA ToRgba(Vec4 v) noexcept {
     return {v.x, v.y, v.z, v.w};
 }
 
@@ -21,7 +21,7 @@ void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, u
                                       detail::kLayerMural);
     }
     if (m_secondary_alpha > detail::kMinAlpha) {
-        const openbof::ColorRGBA sec{m_secondary_alpha, m_secondary_alpha, m_secondary_alpha, 1.0f};
+        const sdk::ColorRGBA sec{m_secondary_alpha, m_secondary_alpha, m_secondary_alpha, 1.0f};
         (void)presenter.DrawArtSprite(out, UIArt::Numeral, 0u, c, detail::kNumeralRect, sec, detail::kLayerNumeral);
         (void)presenter.DrawArtSprite(out, UIArt::Copyright, 0u, c, detail::kCopyright1Rect, sec,
                                       detail::kLayerOverlay);
@@ -29,7 +29,7 @@ void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, u
                                       detail::kLayerOverlay);
     }
     if (m_primary_alpha > detail::kMinAlpha) {
-        const openbof::ColorRGBA pri{m_primary_alpha, m_primary_alpha, m_primary_alpha, 1.0f};
+        const sdk::ColorRGBA pri{m_primary_alpha, m_primary_alpha, m_primary_alpha, 1.0f};
         (void)presenter.DrawArtSprite(out, UIArt::Wordmark, 0u, c, detail::kWordmarkRect, pri, detail::kLayerWordmark);
         (void)presenter.DrawArtSprite(out, UIArt::Trademark, 0u, c, detail::kTrademarkRect, pri, detail::kLayerOverlay);
     }
@@ -45,12 +45,12 @@ void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, u
 void TitleOverlay::RenderStartMenuUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                      const ViewportCanvas& c) const {
     out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
-    const openbof::ColorRGBA dim{detail::kDimAlpha, detail::kDimAlpha, detail::kDimAlpha, 1.0f};
+    const sdk::ColorRGBA dim{detail::kDimAlpha, detail::kDimAlpha, detail::kDimAlpha, 1.0f};
     (void)presenter.DrawArtSprite(out, UIArt::Numeral, 0u, c, detail::kNumeralRect, dim, detail::kLayerNumeral);
     (void)presenter.DrawArtSprite(out, UIArt::Wordmark, 0u, c, detail::kWordmarkRect, dim, detail::kLayerWordmark);
 
-    const openbof::ColorRGBA active{1.0f, 1.0f, 1.0f, 1.0f};
-    const openbof::ColorRGBA idle{detail::kIdleOptionAlpha, detail::kIdleOptionAlpha, detail::kIdleOptionAlpha, 1.0f};
+    const sdk::ColorRGBA active{1.0f, 1.0f, 1.0f, 1.0f};
+    const sdk::ColorRGBA idle{detail::kIdleOptionAlpha, detail::kIdleOptionAlpha, detail::kIdleOptionAlpha, 1.0f};
     (void)presenter.DrawArtSprite(out, UIArt::NewGame, 0u, c, detail::kNewGameRect,
                                   m_start_selection == 0u ? active : idle, detail::kLayerStartOption);
     (void)presenter.DrawArtSprite(out, UIArt::LoadGame, 0u, c, detail::kLoadGameRect,
@@ -94,7 +94,7 @@ void TitleOverlay::RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui:
                                      u32 viewport_h, u64 ryu_sprite_tex_id) const {
     const ui::WindowSkin skin = detail::MakeSkin(options);
     presenter.DrawBackdrop(out, skin, c, detail::kLayerMural);
-    const openbof::ColorRGBA white{1.0f, 1.0f, 1.0f, 1.0f};
+    const sdk::ColorRGBA white{1.0f, 1.0f, 1.0f, 1.0f};
 
     presenter.DrawWindow(out, skin, c, detail::kNameBannerRect, detail::kLayerWindow);
     (void)presenter.DrawText(out, c, detail::kNameBannerTextX, detail::kNameBannerTextY, detail::kFontPx,
@@ -156,7 +156,7 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
     constexpr f32 kDividerX = 148.0f;
     constexpr f32 kDividerW = 1.0f;
     constexpr f32 kDividerH = static_cast<f32>(detail::kConfigOptionCount) * detail::kConfigRowStepY - 4.0f;
-    constexpr openbof::ColorRGBA kDividerColor{0.68f, 0.70f, 0.74f, 0.75f};
+    constexpr sdk::ColorRGBA kDividerColor{0.68f, 0.70f, 0.74f, 0.75f};
     out.PushQuad({c.X(kDividerX), c.Y(detail::kConfigRowStartY), c.W(kDividerW), c.H(kDividerH)}, kDividerColor,
                  detail::kLayerText - 1u);
 
@@ -168,14 +168,14 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
     constexpr auto kPadChoices = std::to_array<StrView>({"Type A", "Type B"});
 
     const auto draw_choices = [&](f32 y, Span<const StrView> choices, usize active_idx, bool row_sel) {
-        constexpr openbof::ColorRGBA kChoiceMutedColor{0.58f, 0.60f, 0.65f, 1.0f};
+        constexpr sdk::ColorRGBA kChoiceMutedColor{0.58f, 0.60f, 0.65f, 1.0f};
         constexpr f32 kChoiceStartX = 156.0f;
         constexpr f32 kChoiceFontPx = 8.5f;
         constexpr f32 kChoiceAreaW = 122.0f;
         const f32 step = kChoiceAreaW / static_cast<f32>(choices.size());
         for (usize j = 0u; j < choices.size(); ++j) {
             const bool active = (j == active_idx);
-            openbof::ColorRGBA col = kChoiceMutedColor;
+            sdk::ColorRGBA col = kChoiceMutedColor;
             if (active) col = row_sel ? sel_val : idle_val;
             (void)presenter.DrawText(out, c, kChoiceStartX + static_cast<f32>(j) * step, y, kChoiceFontPx, choices[j],
                                      col, detail::kLayerText, viewport_w, viewport_h);

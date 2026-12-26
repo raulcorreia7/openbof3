@@ -187,7 +187,7 @@ Boot the cooked archive directly without `bof3_importer.so` in either host. [`sh
 
 ```sh
 build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
-build/linux-dev/bin/openbof_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
+build/linux-dev/bin/host_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
 ```
 
 Presentation uses the native renderer overlay path. The optional document/RML UI backend and in-engine editor workspace are archived on branch `archive/pre-minimal-port`.

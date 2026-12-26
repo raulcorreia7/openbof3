@@ -12,8 +12,8 @@ constexpr usize kQuadVertCount = 4u;
 constexpr usize kQuadBrIdx = 3u;
 constexpr u32 kQuadBrOffset = 3u;
 
-[[nodiscard]] openbof::MeshVertex MakeMeshVertex(const PsxVertex& v, bool semi_transparent, PsxAbrMode abr) noexcept {
-    openbof::MeshVertex out{};
+[[nodiscard]] sdk::MeshVertex MakeMeshVertex(const PsxVertex& v, bool semi_transparent, PsxAbrMode abr) noexcept {
+    sdk::MeshVertex out{};
     out.position = {v.position.x, v.position.y, v.position.z};
     out.uv = {v.uv.x, v.uv.y};
     const f32 base_alpha = static_cast<f32>(v.a) * kAlphaNormScale;
@@ -27,7 +27,7 @@ constexpr u32 kQuadBrOffset = 3u;
     return out;
 }
 
-[[nodiscard]] usize AppendPrimGeometry(const PsxPrimitive& prim, std::vector<openbof::MeshVertex>& out_vertices,
+[[nodiscard]] usize AppendPrimGeometry(const PsxPrimitive& prim, std::vector<sdk::MeshVertex>& out_vertices,
                                        std::vector<u32>& out_indices) {
     const u32 base_vertex = static_cast<u32>(out_vertices.size());
     const usize vert_count = prim.kind == PsxPrimKind::PolyG3 ? kTriVertCount : kQuadVertCount;
@@ -45,7 +45,7 @@ constexpr u32 kQuadBrOffset = 3u;
     return vert_count;
 }
 
-[[nodiscard]] bool CanMergeMeshDraw(const openbof::MeshDraw& prev, const PsxPrimitive& prim, u8 blend,
+[[nodiscard]] bool CanMergeMeshDraw(const sdk::MeshDraw& prev, const PsxPrimitive& prim, u8 blend,
                                     bool depth_write) noexcept {
     return prev.texture_id == prim.texture_id && prev.layer == prim.layer && prev.blend == blend &&
            prev.depth_write == depth_write && prev.abr_mode == static_cast<u8>(prim.abr) &&
@@ -196,8 +196,8 @@ Opt<u16> PsxPrimEmitter::CellGetPalette(u16 cell_x, u16 cell_y) const noexcept {
     return std::nullopt;
 }
 
-void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vertices, std::vector<u32>& out_indices,
-                                      std::vector<openbof::MeshDraw>& out_draws) {
+void PsxPrimEmitter::FlushToMeshDraws(std::vector<sdk::MeshVertex>& out_vertices, std::vector<u32>& out_indices,
+                                      std::vector<sdk::MeshDraw>& out_draws) {
     out_vertices.clear();
     out_indices.clear();
     out_draws.clear();
@@ -225,7 +225,7 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vert
             continue;
         }
 
-        openbof::MeshDraw draw{};
+        sdk::MeshDraw draw{};
         draw.texture_id = prim.texture_id;
         draw.vertices = out_vertices.data();
         draw.vertex_count = out_vertices.size();
@@ -250,7 +250,7 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vert
     }
 }
 
-[[nodiscard]] usize AppendPrimGeometry(const PsxPrimitive& prim, std::vector<openbof::MeshVertex>& out_vertices,
+[[nodiscard]] usize AppendPrimGeometry(const PsxPrimitive& prim, std::vector<sdk::MeshVertex>& out_vertices,
                                        std::vector<u32>& out_indices) {
     const u32 base_vertex = static_cast<u32>(out_vertices.size());
     const usize vert_count = prim.kind == PsxPrimKind::PolyG3 ? kTriVertCount : kQuadVertCount;
@@ -268,7 +268,7 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vert
     return vert_count;
 }
 
-[[nodiscard]] bool CanMergeMeshDraw(const openbof::MeshDraw& prev, const PsxPrimitive& prim, u8 blend,
+[[nodiscard]] bool CanMergeMeshDraw(const sdk::MeshDraw& prev, const PsxPrimitive& prim, u8 blend,
                                     bool depth_write) noexcept {
     return prev.texture_id == prim.texture_id && prev.layer == prim.layer && prev.blend == blend &&
            prev.depth_write == depth_write && prev.abr_mode == static_cast<u8>(prim.abr) &&

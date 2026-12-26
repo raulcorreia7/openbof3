@@ -73,8 +73,8 @@ constexpr u32 kSpotTradeSlots = 10u;
 constexpr usize kFishingCatalogMinSize = 0x125deu;
 constexpr usize kFishingModuleIndex = 4u;
 
-bool AppendDescriptionToken(Str& text, const openbof::l10n::TextToken& token) {
-    using namespace openbof::l10n;
+bool AppendDescriptionToken(Str& text, const sdk::l10n::TextToken& token) {
+    using namespace sdk::l10n;
     if (const auto* control = std::get_if<TextControl>(&token)) {
         if (control->code == TextCode::End) return false;
         if ((control->code == TextCode::Newline || control->code == TextCode::Page) && !text.empty() &&
@@ -101,7 +101,7 @@ bool AppendDescriptionToken(Str& text, const openbof::l10n::TextToken& token) {
 
 // Menu descriptions include inline colour commands and line breaks. Shape only visible text.
 Str CatalogDescription(const MessageTable& table, usize slot) {
-    using namespace openbof::l10n;
+    using namespace sdk::l10n;
     const auto index = table.slots.at(slot);
     if (!index) return {};
     const auto message = DecodeText(TextEncoding::Message, table.messages.at(*index));

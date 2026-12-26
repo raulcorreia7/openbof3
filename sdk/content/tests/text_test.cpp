@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace openbof::l10n;
+using namespace sdk::l10n;
 using enum TextEncoding;
 using std::byte;
 

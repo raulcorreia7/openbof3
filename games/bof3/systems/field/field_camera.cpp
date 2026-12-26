@@ -354,15 +354,14 @@ DVec3 FieldCamera::EyePositionPrecise() const noexcept {
     };
 }
 
-openbof::CameraView FieldCamera::ToCameraView(bool allow_widescreen,
-                                              const BattleSwirlTransition* swirl) const noexcept {
+sdk::CameraView FieldCamera::ToCameraView(bool allow_widescreen, const BattleSwirlTransition* swirl) const noexcept {
     const f32 swirl_spin = swirl != nullptr ? swirl->SpinRadians() : 0.0f;
     const f32 swirl_zoom = swirl != nullptr ? swirl->ZoomScale() : 1.0f;
     const f32 yaw = YawRadians() + swirl_spin;
     const f32 pitch = OrbitalElevationPitch(PitchRadians());
     const f32 dist = m_distance / std::max(swirl_zoom, kMinSwirlZoom);
 
-    openbof::CameraView view{};
+    sdk::CameraView view{};
     view.target = {m_target.x, m_target.y, m_target.z};
     view.angles = {pitch, 0.0f, yaw};
     view.rotation = {0.0f, 0.0f, 0.0f, 1.0f};

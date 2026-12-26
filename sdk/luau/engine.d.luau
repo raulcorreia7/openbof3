@@ -1,5 +1,5 @@
 --!strict
--- OpenBOF SDK Luau 0.750 strict ambient type definitions for luau-lsp and mods.
+-- Engine SDK Luau 0.750 strict ambient type definitions for luau-lsp and mods.
 -- Keep in sync with engine/sim/src/script/luau_dts_emitter.cpp and engine/modding/.
 
 export type Entity = number

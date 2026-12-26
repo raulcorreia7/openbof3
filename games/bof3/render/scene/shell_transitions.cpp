@@ -195,8 +195,8 @@ void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
     ++m_sfx_cue_count;
     m_last_sfx_cue = cue_id;
 
-    if (openbof::SupportsAudio(m_services) && m_services->audio->play_sound != nullptr) {
-        const openbof::SoundCue snd{
+    if (sdk::SupportsAudio(m_services) && m_services->audio->play_sound != nullptr) {
+        const sdk::SoundCue snd{
             .sound_id = static_cast<u64>(cue_id),
             .gain = 0.85f,
             .pitch = 1.0f,
@@ -221,13 +221,13 @@ void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
 }
 
 void ShellHost::SyncAudioMix() noexcept {
-    if (!openbof::SupportsAudio(m_services) || m_services->audio->set_volume == nullptr) return;
+    if (!sdk::SupportsAudio(m_services) || m_services->audio->set_volume == nullptr) return;
     (void)m_services->audio->set_volume(m_services->host, 1.0f, 1.0f, 1.0f, m_mono_sound);
 }
 
 void ShellHost::PlayTitleMusic() noexcept {
     if (m_content == nullptr || m_content->score_media_ids.empty()) return;
-    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     const u32 track = m_content->score_media_ids.front();
     if (track == 0u || track == m_active_music_track) return;
     (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
@@ -236,7 +236,7 @@ void ShellHost::PlayTitleMusic() noexcept {
 
 void ShellHost::PlayBattleMusic(u16 encounter_id) noexcept {
     if (m_content == nullptr || m_content->battle_media_ids.empty()) return;
-    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     u32 track = 0u;
     if (encounter_id < m_content->battle_media_ids.size()) {
         track = m_content->battle_media_ids[encounter_id];
@@ -260,7 +260,7 @@ void ShellHost::PlayBattleMusic(u16 encounter_id) noexcept {
 
 void ShellHost::PlayVictoryMusic() noexcept {
     if (m_content == nullptr) return;
-    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     u32 track = 0u;
     for (usize i = 0u; i < m_content->scores.size() && i < m_content->score_media_ids.size(); ++i) {
         if (m_content->scores[i] == "Music  battle / 1" && m_content->score_media_ids[i] != 0u) {

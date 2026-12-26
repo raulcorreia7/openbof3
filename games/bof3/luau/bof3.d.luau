@@ -1,6 +1,6 @@
 --!strict
 -- Game-specific Luau 0.750 ambient extensions for BOF3 packs.
--- Loaded alongside sdk/luau/openbof.d.luau for scripts under games/bof3/.
+-- Loaded alongside sdk/luau/engine.d.luau for scripts under games/bof3/.
 
 export type Bof3Entity = number
 

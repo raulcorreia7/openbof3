@@ -69,7 +69,7 @@ void RegisterRetailFormatAdapters(core::FormatRegistry& registry) {
     constexpr auto kAbilities = [](ByteSpan bytes) { return ParseAbilities(bytes); };
     constexpr auto kShops = [](ByteSpan bytes) { return ParseShops(bytes); };
     constexpr auto kText = [](ByteSpan bytes) {
-        return openbof::l10n::DecodeText(openbof::l10n::TextEncoding::Message, bytes);
+        return sdk::l10n::DecodeText(sdk::l10n::TextEncoding::Message, bytes);
     };
 
     RegisterFormat<ParseEmi>(registry, kFormatBof3Emi);

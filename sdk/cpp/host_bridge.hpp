@@ -4,7 +4,7 @@
 
 #include <engine/sim/host_bridge.hpp>
 
-namespace openbof {
+namespace sdk {
 
 using sim::AudioTrigger;
 using sim::ContentPackage;
@@ -18,4 +18,4 @@ using sim::RenderLabel;
 using sim::RenderQuad2D;
 using sim::RenderTriangle;
 
-} // namespace openbof
+} // namespace sdk

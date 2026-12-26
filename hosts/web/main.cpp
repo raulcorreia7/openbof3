@@ -75,7 +75,7 @@ void step_once(WebRuntime& rt) {
 
 extern "C" {
 
-int openbof_web_init(core::u32 width, core::u32 height) {
+int host_web_init(core::u32 width, core::u32 height) {
     g_runtime.reset();
     auto rt = core::MakeHeapBox<WebRuntime>();
     rt->width = width > 0u ? width : core::kDefaultViewportWidth;
@@ -88,7 +88,7 @@ int openbof_web_init(core::u32 width, core::u32 height) {
     return 1;
 }
 
-int openbof_web_mount_pack_file(const char* vfs_path) {
+int host_web_mount_pack_file(const char* vfs_path) {
     if (g_runtime == nullptr || vfs_path == nullptr || vfs_path[0] == '\0') {
         return 0;
     }
@@ -129,24 +129,24 @@ int openbof_web_mount_pack_file(const char* vfs_path) {
     return 1;
 }
 
-void openbof_web_step_ticks(core::u32 ticks) {
+void host_web_step_ticks(core::u32 ticks) {
     if (g_runtime == nullptr) return;
     for (core::u32 i = 0; i < ticks; ++i) {
         step_once(*g_runtime);
     }
 }
 
-void openbof_web_push_input(core::u32 mask) {
+void host_web_push_input(core::u32 mask) {
     if (g_runtime == nullptr) return;
     g_runtime->input_mask = mask;
 }
 
-void openbof_web_sync_saves() {
+void host_web_sync_saves() {
     if (g_runtime == nullptr) return;
     web::SyncIdbfsSaves();
 }
 
-const char* openbof_web_status_json() {
+const char* host_web_status_json() {
     if (g_runtime == nullptr) {
         return "{\"backend\":\"none\",\"webgl_active\":false,\"ticks\":0,\"entities\":0,"
                "\"packs_mounted\":0,\"snapshot_ok\":false,\"rewind_frames\":0,"
@@ -185,7 +185,7 @@ const char* openbof_web_status_json() {
     return g_runtime->status_json.c_str();
 }
 
-void openbof_web_shutdown() {
+void host_web_shutdown() {
     web::StopMainLoop();
     g_runtime.reset();
 }

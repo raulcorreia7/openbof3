@@ -28,8 +28,8 @@ StrView VariablePlaceholder(usize slot, u8 id, bool allow_gene) noexcept {
     return "{item}";
 }
 
-void AppendFieldControl(Str& text, const openbof::l10n::TextControl& op) {
-    using openbof::l10n::TextCode;
+void AppendFieldControl(Str& text, const sdk::l10n::TextControl& op) {
+    using sdk::l10n::TextCode;
     // Character indices in the seven USA STATUS records.
     static constexpr auto kNames =
         std::to_array<StrView>({"{hero_name}", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"});
@@ -69,8 +69,8 @@ void AppendFieldGlyph(Str& current, char32_t ch) {
 }
 
 bool ApplyFieldMessageControl(DecodedFieldMessage& result, Str& current, bool& selecting, usize& remaining,
-                              const openbof::l10n::TextControl& op) {
-    using openbof::l10n::TextCode;
+                              const sdk::l10n::TextControl& op) {
+    using sdk::l10n::TextCode;
     if (op.code == TextCode::Choice) {
         result.text = std::move(current);
         current.clear();
@@ -94,7 +94,7 @@ bool ApplyFieldMessageControl(DecodedFieldMessage& result, Str& current, bool& s
 }
 
 DecodedFieldMessage DecodeFieldMessage(ByteSpan bytes) {
-    using namespace openbof::l10n;
+    using namespace sdk::l10n;
     const auto decoded = DecodeText(TextEncoding::Message, bytes);
     DecodedFieldMessage result;
     bool selecting = false;
@@ -113,7 +113,7 @@ DecodedFieldMessage DecodeFieldMessage(ByteSpan bytes) {
 
 // Keep unsupported inserts and interactive prompts unavailable as plain dialogue.
 Str SystemMessage(usize slot, ByteSpan bytes) {
-    using namespace openbof::l10n;
+    using namespace sdk::l10n;
     Str text;
     const auto decoded = DecodeText(TextEncoding::Message, bytes);
     for (const auto& token : decoded.tokens) {

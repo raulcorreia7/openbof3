@@ -12,17 +12,17 @@ constexpr usize kMaxCookedChunkBytes = 64u * 1024u * 1024u;
 constexpr usize kMaxCookedAreaBytes = 32u * 1024u * 1024u;
 
 struct VfsCookedAreaSource {
-    const openbof::HostServiceTable* services = nullptr;
+    const sdk::HostServiceTable* services = nullptr;
 };
 
-[[nodiscard]] bool ReadVfsBytes(const openbof::HostServiceTable* services, StrView path, usize max_bytes,
+[[nodiscard]] bool ReadVfsBytes(const sdk::HostServiceTable* services, StrView path, usize max_bytes,
                                 std::vector<byte>& out) {
     out.clear();
-    if (!openbof::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
+    if (!sdk::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
         return false;
     }
     const Str path_str{path};
-    openbof::FileStat info{};
+    sdk::FileStat info{};
     if (!services->vfs->stat_file(services->host, path_str.c_str(), &info)) return false;
     if (!info.exists || info.is_directory || info.size == 0u || info.size > max_bytes) return false;
     out.resize(static_cast<usize>(info.size));
@@ -57,7 +57,7 @@ bool LoadCookedAreaFromVfsThunk(void* ctx, u32 index, FieldMap* out, Str* error)
     return true;
 }
 
-[[nodiscard]] bool LoadCookedImages(const openbof::HostServiceTable* services, StrView path,
+[[nodiscard]] bool LoadCookedImages(const sdk::HostServiceTable* services, StrView path,
                                     std::vector<sim::RenderImage>& target, std::vector<byte>& buf) {
     if (!ReadVfsBytes(services, path, kMaxCookedChunkBytes, buf)) return true;
     auto decoded = DecodeRenderImageTable(buf);
@@ -66,7 +66,7 @@ bool LoadCookedAreaFromVfsThunk(void* ctx, u32 index, FieldMap* out, Str* error)
     return true;
 }
 
-[[nodiscard]] bool LoadCookedEnemyAnims(const openbof::HostServiceTable* services, u32 shard_count,
+[[nodiscard]] bool LoadCookedEnemyAnims(const sdk::HostServiceTable* services, u32 shard_count,
                                         std::vector<BattleAnimation>& target, std::vector<byte>& buf) {
     for (u32 i = 0u; i < shard_count; ++i) {
         if (!ReadVfsBytes(services, CookedEnemyAnimShardPath(i), kMaxCookedChunkBytes, buf)) return false;
@@ -86,7 +86,7 @@ void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_coun
 
 } // namespace
 
-bool ShellHost::AttachCookedContentFromVfs(const openbof::HostServiceTable* services) {
+bool ShellHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services) {
     std::vector<byte> buf;
     if (!ReadVfsBytes(services, kCookedHeaderPath, kMaxCookedChunkBytes, buf)) return false;
     const auto hdr = DecodeCookedHeader(buf);
@@ -118,7 +118,7 @@ bool ShellHost::AttachCookedContentFromVfs(const openbof::HostServiceTable* serv
     return true;
 }
 
-void ShellHost::RefreshCookedVfsServices(const openbof::HostServiceTable* services) noexcept {
+void ShellHost::RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept {
     if (!m_cooked_content || m_cooked_content->load_area_fn != &LoadCookedAreaFromVfsThunk ||
         m_cooked_content->area_source_ctx == nullptr) {
         return;
@@ -126,9 +126,9 @@ void ShellHost::RefreshCookedVfsServices(const openbof::HostServiceTable* servic
     static_cast<VfsCookedAreaSource*>(m_cooked_content->area_source_ctx)->services = services;
 }
 
-void ShellHost::AttachContentFromServices(const openbof::HostServiceTable* services) {
+void ShellHost::AttachContentFromServices(const sdk::HostServiceTable* services) {
     m_content = nullptr;
-    if (openbof::SupportsVFS(services)) {
+    if (sdk::SupportsVFS(services)) {
         if (services->vfs->get_content != nullptr) {
             u64 schema = 0u;
             const void* raw = nullptr;
@@ -169,14 +169,14 @@ void ShellHost::HydrateDefaultSpuBank() {
     m_spu_bank_loaded = true;
 }
 
-void ShellHost::InitializeModdingAndAudio(const openbof::HostServiceTable* services) {
+void ShellHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services) {
     if (!m_rules_registered) {
         bof3::core::RegisterLuauRulePipelines(m_world.Rules());
         m_rules_registered = true;
     }
     HydrateDefaultSpuBank();
-    if (!m_spu_attached && openbof::SupportsAudio(services)) {
-        const openbof::HostServices host_svc{services};
+    if (!m_spu_attached && sdk::SupportsAudio(services)) {
+        const sdk::HostServices host_svc{services};
         m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_spu_synth);
     }
     SyncAudioMix();
@@ -199,7 +199,7 @@ void ShellHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, 
 }
 
 void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
-    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     const MusicZone* zone = area.Zone(pos);
     if (zone == nullptr) return;
     const u32 score_idx = zone->Track(m_story, area.initial_chapter);
@@ -213,9 +213,9 @@ void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
     }
 }
 
-void ShellHost::CloseVideoStream(const openbof::HostServiceTable* services) noexcept {
+void ShellHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept {
     if (m_video_stream == 0u) return;
-    if (openbof::SupportsVideo(services) && services->video->close != nullptr) {
+    if (sdk::SupportsVideo(services) && services->video->close != nullptr) {
         services->video->close(services->host, m_video_stream);
     }
     m_video_stream = 0u;

@@ -1,6 +1,6 @@
 #pragma once
 
-// Public OpenBOF3 SDK rendering, FrameGraph, shader, HD-2D submission, and interpolation surface.
+// Public Engine SDK rendering, FrameGraph, shader, HD-2D submission, and interpolation surface.
 
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/interpolation.hpp>
@@ -8,9 +8,9 @@
 #if defined(ENGINE_HAS_SLANG)
   #include <engine/rhi/shader_compiler.hpp>
 #endif
-#include <openbof/sdk/ecs.hpp>
+#include <sdk/ecs.hpp>
 
-namespace openbof {
+namespace sdk {
 
 using client::AgxTonemap;
 using client::BuildHd2dPipeline;
@@ -52,4 +52,4 @@ using rhi::ShaderCompileRequest;
 using rhi::ShaderTarget;
 #endif
 
-} // namespace openbof
+} // namespace sdk

@@ -1,8 +1,8 @@
 # Emscripten / WebAssembly toolchain and dependency wiring.
 # Included from cmake/SystemPackages.cmake only when EMSCRIPTEN is active.
 
-set(OPENBOF_RUNTIME_LIB_TYPE STATIC CACHE INTERNAL "Static runtime linkage for Emscripten")
-set(OPENBOF3_LUAU_CODEGEN OFF CACHE BOOL "Native Luau CodeGen is unavailable on wasm32" FORCE)
+set(ENGINE_RUNTIME_LIB_TYPE STATIC CACHE INTERNAL "Static runtime linkage for Emscripten")
+set(ENGINE_LUAU_CODEGEN OFF CACHE BOOL "Native Luau CodeGen is unavailable on wasm32" FORCE)
 set(ENGINE_ENABLE_AV1 OFF CACHE BOOL "AV1 WebM decoder is disabled on wasm32" FORCE)
 set(ENABLE_BENCHMARKS OFF CACHE BOOL "Host microbenchmarks are disabled on wasm32" FORCE)
 set(ENABLE_BOX3D OFF CACHE BOOL "Use deterministic built-in physics on wasm32" FORCE)
@@ -20,7 +20,7 @@ if(NOT TARGET ZLIB::ZLIB)
 	)
 endif()
 
-function(openbof_configure_wasm_executable target)
+function(engine_configure_wasm_executable target)
 	set(options WEB)
 	cmake_parse_arguments(ARG "${options}" "" "" ${ARGN})
 	set_target_properties(${target} PROPERTIES SUFFIX ".js")
@@ -39,12 +39,12 @@ function(openbof_configure_wasm_executable target)
 		target_link_options(${target} PRIVATE
 			"-sENVIRONMENT=web,node"
 			"-sMODULARIZE=1"
-			"-sEXPORT_NAME=createOpenBOF"
+			"-sEXPORT_NAME=createEngine"
 			"-sMIN_WEBGL_VERSION=2"
 			"-sMAX_WEBGL_VERSION=2"
 			"-lidbfs.js"
 			"-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,IDBFS,UTF8ToString,stringToUTF8"
-			"-sEXPORTED_FUNCTIONS=_openbof_web_init,_openbof_web_mount_pack_file,_openbof_web_step_ticks,_openbof_web_push_input,_openbof_web_sync_saves,_openbof_web_status_json,_openbof_web_shutdown,_malloc,_free"
+			"-sEXPORTED_FUNCTIONS=_host_web_init,_host_web_mount_pack_file,_host_web_step_ticks,_host_web_push_input,_host_web_sync_saves,_host_web_status_json,_host_web_shutdown,_malloc,_free"
 		)
 	else()
 		target_link_options(${target} PRIVATE

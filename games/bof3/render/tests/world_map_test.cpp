@@ -77,29 +77,29 @@ TEST_CASE("WorldMapController handles FieldMap traversal, ? encounters, camp, se
 
     // Confirm on regular landmark enters location
     wm.SetPosition({12.0f, 12.0f});
-    const auto enter_loc = wm.Step({.pressed_mask = openbof::kInputConfirm}, 0.016, nullptr, &bus);
+    const auto enter_loc = wm.Step({.pressed_mask = sdk::kInputConfirm}, 0.016, nullptr, &bus);
     CHECK(enter_loc.action == WorldMapAction::EnterLocation);
     CHECK(enter_loc.target_area == 3u);
 
     // Confirm on fishing landmark enters fishing spot
     wm.SetPosition({18.0f, 12.0f});
-    const auto enter_fish = wm.Step({.pressed_mask = openbof::kInputConfirm}, 0.016, nullptr, &bus);
+    const auto enter_fish = wm.Step({.pressed_mask = sdk::kInputConfirm}, 0.016, nullptr, &bus);
     CHECK(enter_fish.action == WorldMapAction::EnterFishingSpot);
     CHECK(enter_fish.fishing_spot == 2u);
 
     // Fairy Village node & Outer Sea port node
     wm.RegisterFairyNode(175u, {22.0f, 12.0f});
     wm.SetPosition({22.0f, 12.0f});
-    CHECK(wm.Step({.pressed_mask = openbof::kInputConfirm}, 0.016).action == WorldMapAction::EnterFairyVillage);
+    CHECK(wm.Step({.pressed_mask = sdk::kInputConfirm}, 0.016).action == WorldMapAction::EnterFairyVillage);
 
     wm.RegisterSeaPortNode(104u, {26.0f, 12.0f});
     wm.SetPosition({26.0f, 12.0f});
-    const auto sea_cross = wm.Step({.pressed_mask = openbof::kInputConfirm}, 0.016);
+    const auto sea_cross = wm.Step({.pressed_mask = sdk::kInputConfirm}, 0.016);
     CHECK(sea_cross.action == WorldMapAction::CrossOuterSea);
     CHECK(sea_cross.target_area == 104u);
 
     // Camp trigger
-    CHECK(wm.Step({.pressed_mask = openbof::kInputMenu}, 0.016, nullptr, &bus).action == WorldMapAction::EnterCamp);
+    CHECK(wm.Step({.pressed_mask = sdk::kInputMenu}, 0.016, nullptr, &bus).action == WorldMapAction::EnterCamp);
 
     // "?" random encounter pops up then triggers on Confirm or forced step distance
     bof3::core::GameRand rng{0x1234u};
@@ -131,7 +131,7 @@ TEST_CASE("Desert camp and Outer Sea crossing rules") {
     REQUIRE(wm.EnterRegion(152u, &desert_map, nullptr));
     CHECK(wm.ActiveWorldFolder() == 4u);
 
-    const auto camp = wm.Step({.pressed_mask = openbof::kInputMenu, .desert_event_active = true}, 0.016);
+    const auto camp = wm.Step({.pressed_mask = sdk::kInputMenu, .desert_event_active = true}, 0.016);
     CHECK(camp.action == WorldMapAction::EnterDesertCamp);
     CHECK(camp.desert_event_camp);
 
@@ -139,7 +139,7 @@ TEST_CASE("Desert camp and Outer Sea crossing rules") {
     REQUIRE(wm.EnterRegion(104u, &sea_map, nullptr));
     CHECK(wm.Vehicle() == WorldVehicle::BlackShip);
     // Cannot camp on ship in Outer Sea
-    CHECK(wm.Step({.pressed_mask = openbof::kInputMenu}, 0.016).action == WorldMapAction::None);
+    CHECK(wm.Step({.pressed_mask = sdk::kInputMenu}, 0.016).action == WorldMapAction::None);
 }
 
 TEST_CASE("Real-disc all 5 regional worlds (world00..04) load FieldMap geometry and render") {

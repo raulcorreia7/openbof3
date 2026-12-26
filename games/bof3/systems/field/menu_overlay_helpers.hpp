@@ -14,9 +14,9 @@
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <engine/sim/entity_store.hpp>
-#include <openbof/contract.hpp>
 
 #include <array>
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::field {

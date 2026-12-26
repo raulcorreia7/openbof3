@@ -4,10 +4,10 @@
 #include <bof3/assets/schema/field_story.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
 #include <bof3/assets/schema/world_map_content.hpp>
-#include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
 #include <memory>
+#include <sdk/host_bridge.hpp>
 #include <utility>
 #include <vector>
 

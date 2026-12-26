@@ -89,18 +89,18 @@ void ChromeDrawBuffer::Clear() noexcept {
     label_storage.clear();
 }
 
-void ChromeDrawBuffer::PushQuad(ChromeRect rect, openbof::ColorRGBA color, u32 layer) {
+void ChromeDrawBuffer::PushQuad(ChromeRect rect, sdk::ColorRGBA color, u32 layer) {
     if (rect.w <= 0.0f || rect.h <= 0.0f) return;
     quads.push_back({rect.x, rect.y, rect.w, rect.h, color, layer});
 }
 
-void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, openbof::ColorRGBA color, u32 layer) {
+void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, sdk::ColorRGBA color, u32 layer) {
     if (text.empty() || height <= 0.0f) return;
     label_storage.emplace_back(text);
     labels.push_back({x, y, height, label_storage.back().c_str(), color, layer});
 }
 
-void ChromeDrawBuffer::PushSprite(const openbof::SpriteDraw& sprite) {
+void ChromeDrawBuffer::PushSprite(const sdk::SpriteDraw& sprite) {
     sprites.push_back(sprite);
 }
 

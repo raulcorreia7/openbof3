@@ -8,7 +8,7 @@
 #include <variant>
 #include <vector>
 
-namespace openbof::l10n {
+namespace sdk::l10n {
 
 using core::byte;
 using core::u8;
@@ -58,4 +58,4 @@ struct GameText {
 GameText DecodeText(TextEncoding encoding, std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeText(const GameText& text);
 
-} // namespace openbof::l10n
+} // namespace sdk::l10n

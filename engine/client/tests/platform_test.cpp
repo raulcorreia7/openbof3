@@ -353,7 +353,7 @@ TEST_CASE("platform: polling file watcher classifies and recursively detects mod
     namespace fs = std::filesystem;
     const fs::path root =
         fs::temp_directory_path() /
-        ("openbof_watch_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("engine_watch_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root / "scripts");
     fs::create_directories(root / "locales");
     {
@@ -407,7 +407,7 @@ TEST_CASE("platform: poll file watcher tracks multiple roots with full paths and
     namespace fs = std::filesystem;
     const fs::path base =
         fs::temp_directory_path() /
-        ("openbof_watch_roots_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("engine_watch_roots_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const fs::path root_a = base / "a";
     const fs::path root_b = base / "b";
     fs::create_directories(root_a / "scripts");
@@ -506,7 +506,7 @@ TEST_CASE("platform: polling watcher preserves UTF-8 paths and rejects NUL roots
     constexpr StrView kName = "\xE6\xB8\xAC\xE8\xA9\xA6"; // 測試
 
     const Str tag = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    const fs::path root = fs::temp_directory_path() / PathFromUtf8("openbof_watch_utf8_" + tag + "_" + Str{kName});
+    const fs::path root = fs::temp_directory_path() / PathFromUtf8("engine_watch_utf8_" + tag + "_" + Str{kName});
     const fs::path script = root / PathFromUtf8("scripts/control_" + Str{kName} + ".luau");
     const fs::path note = root / PathFromUtf8("note_" + Str{kName} + ".toml");
     fs::create_directories(script.parent_path());

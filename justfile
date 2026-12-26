@@ -42,22 +42,22 @@ dev:
 # Build the playable game client, module, and importer for the selected preset.
 build:
     cmake --preset "{{preset}}"
-    cmake --build --preset "{{preset}}" --target openbof_client bof3_game bof3_importer -j {{jobs}}
+    cmake --build --preset "{{preset}}" --target host_desktop bof3_game bof3_importer -j {{jobs}}
 
 # Build the release preset.
 release:
     cmake --preset "{{release_preset}}"
-    cmake --build --preset "{{release_preset}}" --target openbof_client bof3_game bof3_importer -j {{jobs}}
+    cmake --build --preset "{{release_preset}}" --target host_desktop bof3_game bof3_importer -j {{jobs}}
 
 # Build the native game client, module, and retail importer.
 game:
     cmake --preset "{{game_preset}}"
-    cmake --build --preset "{{game_preset}}" --target openbof_client bof3_game bof3_importer -j {{jobs}}
+    cmake --build --preset "{{game_preset}}" --target host_desktop bof3_game bof3_importer -j {{jobs}}
 
 # Build the standalone headless simulation host and modules.
 headless:
     cmake --preset "{{headless_preset}}"
-    cmake --build --preset "{{headless_preset}}" --target openbof_headless bof3_game bof3_importer -j {{jobs}}
+    cmake --build --preset "{{headless_preset}}" --target host_headless bof3_game bof3_importer -j {{jobs}}
 
 # Build all targets and tests for the selected preset.
 tests:
@@ -121,7 +121,7 @@ ffi-sdk: dev
 # Build and install the headless host and C11 GameSDK into build/sdk.
 sdk:
     cmake --preset linux-sdk
-    cmake --build --preset linux-sdk --target openbof_headless -j {{jobs}}
+    cmake --build --preset linux-sdk --target host_headless -j {{jobs}}
     cmake --install build/linux-sdk --component GameSDK --prefix "{{justfile_directory()}}/build/sdk"
 
 # Extract the verified USA CUE, CHD, or data track into build/disc/usa.

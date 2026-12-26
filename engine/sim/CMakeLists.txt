@@ -2,8 +2,8 @@ find_package(Threads REQUIRED)
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 set(_engine_sim_lib_type SHARED)
-if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
-	set(_engine_sim_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
+if(DEFINED ENGINE_RUNTIME_LIB_TYPE)
+	set(_engine_sim_lib_type "${ENGINE_RUNTIME_LIB_TYPE}")
 endif()
 
 set(_engine_sim_sources
@@ -54,7 +54,7 @@ set(_engine_sim_sources
 	anim.cpp
 )
 
-openbof_library(engine_sim
+engine_library(engine_sim
 	TYPE ${_engine_sim_lib_type}
 	ALIAS engine::sim
 	HEADER_BASE "${_engine_root}"
@@ -120,7 +120,7 @@ if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_T
 endif()
 
 if(BUILD_TESTING)
-	openbof_test(engine_sim_tests
+	engine_test(engine_sim_tests
 		SOURCES
 			tests/hierarchy_relations_prefab.cpp
 			tests/reflection_snapshot.cpp
@@ -155,9 +155,9 @@ if(BUILD_TESTING)
 	endif()
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
-	openbof_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
-	openbof_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
-	openbof_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	engine_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	engine_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	engine_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)
 			target_compile_options(${_mod} PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)

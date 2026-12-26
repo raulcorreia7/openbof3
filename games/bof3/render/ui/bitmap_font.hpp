@@ -3,9 +3,9 @@
 #include <bof3/assets/schema/ui_art.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
+#include <sdk/host_bridge.hpp>
 
 namespace bof3::ui {
 

@@ -14,10 +14,10 @@
 #include <engine/core/math.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof/contract.hpp>
 
 #include <array>
 #include <deque>
+#include <sdk/contract.hpp>
 #include <utility>
 #include <vector>
 
@@ -57,21 +57,21 @@ inline constexpr f32 kRetailSaveSlotH = 48.0f;
 
 // Per-frame UI draw batch submitted directly to HostServiceTable::render::draw_sprites + draw_2d.
 struct UiDrawBatch {
-    std::vector<openbof::SpriteDraw> sprites{};
-    std::vector<openbof::Quad2D> quads{};
-    std::vector<openbof::Label2D> labels{};
+    std::vector<sdk::SpriteDraw> sprites{};
+    std::vector<sdk::Quad2D> quads{};
+    std::vector<sdk::Label2D> labels{};
     std::deque<Str> label_storage{};
-    openbof::ColorRGBA clear_color{0.0f, 0.0f, 0.0f, 1.0f};
+    sdk::ColorRGBA clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     bool set_clear_color = false;
 
     void Clear() noexcept;
-    void SetClearColor(openbof::ColorRGBA color) noexcept;
-    void PushSprite(const openbof::SpriteDraw& sprite);
-    void PushQuad(ChromeRect norm_rect, openbof::ColorRGBA color, u32 layer);
-    void PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView text, openbof::ColorRGBA color, u32 layer);
+    void SetClearColor(sdk::ColorRGBA color) noexcept;
+    void PushSprite(const sdk::SpriteDraw& sprite);
+    void PushQuad(ChromeRect norm_rect, sdk::ColorRGBA color, u32 layer);
+    void PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView text, sdk::ColorRGBA color, u32 layer);
 
     // Submits accumulated textured sprites and 2D overlays through HostServiceTable.
-    bool Submit(const openbof::HostServiceTable* services) const noexcept;
+    bool Submit(const sdk::HostServiceTable* services) const noexcept;
 };
 
 class UICanvas {
@@ -82,15 +82,15 @@ public:
 
     // Uploads all valid UIArt RGBA8 textures via HostServiceTable::render::upload_texture
     // and calibrates proportional BitmapFontMetrics from UIArt::Latin.
-    bool Upload(const openbof::HostServiceTable* services, Span<const sim::RenderImage> art);
-    bool Upload(const openbof::HostServiceTable* services, const GameContent& content);
+    bool Upload(const sdk::HostServiceTable* services, Span<const sim::RenderImage> art);
+    bool Upload(const sdk::HostServiceTable* services, const GameContent& content);
 
     // Uploads a dynamic RGBA8 image (e.g., spinning Ryu sprite or decoded FMV frame) to a stable slot ID.
-    [[nodiscard]] static u64 UploadDynamic(const openbof::HostServiceTable* services, u64 slot_index,
+    [[nodiscard]] static u64 UploadDynamic(const sdk::HostServiceTable* services, u64 slot_index,
                                            const sim::RenderImage& image) noexcept;
 
     // Clears cached GPU texture handles and resets state on module unload.
-    void Unload(const openbof::HostServiceTable* services = nullptr) noexcept;
+    void Unload(const sdk::HostServiceTable* services = nullptr) noexcept;
 
     [[nodiscard]] bool IsUploaded() const noexcept { return m_uploaded_count > 0u; }
     [[nodiscard]] bool HasRetailChrome() const noexcept;
@@ -108,13 +108,13 @@ public:
 
     // Emits a textured SpriteDraw for any uploaded UIArt slot.
     bool DrawArtSprite(UiDrawBatch& out, UIArt art_slot, usize offset, const ViewportCanvas& canvas,
-                       ChromeRect logical_rect, openbof::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f},
+                       ChromeRect logical_rect, sdk::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f},
                        u32 layer = kDefaultWindowLayer, Vec2 uv_min = {0.0f, 0.0f}, Vec2 uv_max = {1.0f, 1.0f},
                        bool mirror = false) const;
 
     // Emits a textured SpriteDraw for a pre-uploaded texture handle (e.g. UploadDynamic).
     static bool DrawTextureSprite(UiDrawBatch& out, u64 texture_id, const ViewportCanvas& canvas,
-                                  ChromeRect logical_rect, openbof::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f},
+                                  ChromeRect logical_rect, sdk::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f},
                                   u32 layer = kDefaultWindowLayer, Vec2 uv_min = {0.0f, 0.0f},
                                   Vec2 uv_max = {1.0f, 1.0f}, bool mirror = false);
 
@@ -133,8 +133,8 @@ public:
 
     // Emits proportional bitmap glyph quads from uploaded UIArt::Latin.
     u32 DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, StrView text,
-                 openbof::ColorRGBA color = {1.0f, 1.0f, 1.0f, 1.0f}, u32 layer = kDefaultTextLayer,
-                 u32 viewport_w = 640u, u32 viewport_h = 480u) const;
+                 sdk::ColorRGBA color = {1.0f, 1.0f, 1.0f, 1.0f}, u32 layer = kDefaultTextLayer, u32 viewport_w = 640u,
+                 u32 viewport_h = 480u) const;
 
     // Emits the animated retail white-glove hand cursor (UIArt::Cursor).
     void DrawHandCursor(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, u32 tick,
@@ -150,7 +150,7 @@ public:
 
     // Emits an HP/AP bar gauge inside a retail window.
     static void DrawGauge(UiDrawBatch& out, const ViewportCanvas& canvas, ChromeRect logical_rect, f32 fill_ratio,
-                          openbof::ColorRGBA fill_color, u32 layer = kDefaultGaugeLayer);
+                          sdk::ColorRGBA fill_color, u32 layer = kDefaultGaugeLayer);
 
     // Emits a textured retail tab bar (e.g., 7-tab Camp Menu or Port 1/2 MemoryCardBrowser).
     void DrawTabs(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
@@ -159,7 +159,7 @@ public:
 
     // Emits one of the 14 retail CommandRing disc icons from UIArt::Commands.
     bool DrawCommandIcon(UiDrawBatch& out, usize icon_index, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                         openbof::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f}, u32 layer = kDefaultCursorLayer) const;
+                         sdk::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f}, u32 layer = kDefaultCursorLayer) const;
 
 private:
     struct TextureSlot {

@@ -1,11 +1,5 @@
 # Host compiler cache, linker, PCH, and Ninja job pool selection.
 # Cross and non-Linux toolchains keep their defaults.
-if(DEFINED OPENBOF3_CCACHE AND NOT DEFINED ENGINE_CCACHE)
-	set(ENGINE_CCACHE "${OPENBOF3_CCACHE}" CACHE BOOL "Use ccache as the C/C++ compiler launcher when available")
-endif()
-if(DEFINED OPENBOF3_FAST_LINKER AND NOT DEFINED ENGINE_FAST_LINKER)
-	set(ENGINE_FAST_LINKER "${OPENBOF3_FAST_LINKER}" CACHE BOOL "Select mold or lld for host Linux C/C++ links when available")
-endif()
 option(ENGINE_CCACHE "Use ccache as the C/C++ compiler launcher when available" ON)
 option(ENGINE_FAST_LINKER "Select wild, mold, or lld for host Linux C/C++ links when available" ON)
 option(ENGINE_PCH "Enable precompiled headers for heavy STL targets" OFF)

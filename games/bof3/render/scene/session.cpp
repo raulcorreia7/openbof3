@@ -13,23 +13,23 @@ Session::~Session() = default;
 Session::Session(Session&&) noexcept = default;
 Session& Session::operator=(Session&&) noexcept = default;
 
-bool Session::Load(const openbof::HostServiceTable* services, bool is_reload) {
+bool Session::Load(const sdk::HostServiceTable* services, bool is_reload) {
     return m_impl->host.Load(services, is_reload);
 }
 
-void Session::Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept {
+void Session::Quiesce(const sdk::HostServiceTable* services, bool is_reload) noexcept {
     m_impl->host.Quiesce(services, is_reload);
 }
 
-void Session::Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept {
+void Session::Unload(const sdk::HostServiceTable* services, bool is_reload) noexcept {
     m_impl->host.Unload(services, is_reload);
 }
 
-void Session::Tick(const openbof::HostServiceTable* services, ::core::f64 engine_dt) {
+void Session::Tick(const sdk::HostServiceTable* services, ::core::f64 engine_dt) {
     m_impl->host.Tick(services, engine_dt);
 }
 
-void Session::RenderExtract(const openbof::HostServiceTable* services, ::core::f64 alpha) const {
+void Session::RenderExtract(const sdk::HostServiceTable* services, ::core::f64 alpha) const {
     m_impl->host.RenderExtract(services, alpha);
 }
 
@@ -41,7 +41,7 @@ bool Session::Deserialize(::core::ByteSpan bytes) {
     return m_impl->host.Deserialize(bytes);
 }
 
-bool Session::ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths,
+bool Session::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
                          ::core::usize mod_count) {
     return m_impl->host.ReloadMods(services, mod_paths, mod_count);
 }

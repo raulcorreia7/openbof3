@@ -30,7 +30,7 @@ constexpr std::string_view kValidCampaign = R"json({
 
 void Rejects(std::string_view json, std::string_view expected) {
     try {
-        (void)openbof::content::ParseCampaign(json);
+        (void)sdk::content::ParseCampaign(json);
     } catch (const std::runtime_error& error) {
         CHECK_MESSAGE(std::string_view(error.what()).contains(expected), error.what());
         return;
@@ -41,7 +41,7 @@ void Rejects(std::string_view json, std::string_view expected) {
 } // namespace
 
 TEST_CASE("sdk_content_campaign") {
-    const auto campaign = openbof::content::ParseCampaign(kValidCampaign);
+    const auto campaign = sdk::content::ParseCampaign(kValidCampaign);
     REQUIRE_MESSAGE((campaign.id == "test-campaign"), "campaign id was not parsed");
     REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff),
                     "palette colors were not decoded");

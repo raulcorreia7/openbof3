@@ -13,8 +13,8 @@
 #include <bof3/systems/world/region_registry.hpp>
 #include <bof3/systems/world/world_map_controls.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::core {

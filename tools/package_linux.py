@@ -42,7 +42,7 @@ def build_examples(stage: Path) -> None:
             "-B",
             build,
             "-DCMAKE_BUILD_TYPE=Release",
-            f"-DOpenBOF_DIR={stage / 'share/cmake/OpenBOF'}",
+            f"-DEngineSDK_DIR={stage / 'share/cmake/EngineSDK'}",
         ],
         check=True,
     )
@@ -171,9 +171,9 @@ def write_metadata(stage: Path, include_game: bool, libraries: list[str]) -> Non
 Run these commands from the unpacked directory.
   cmake -S example -B example-build -DCMAKE_PREFIX_PATH="$PWD"
   cmake --build example-build
-  bin/openbof_headless --pack example --game "$(cat example-build/module.txt)"
+  bin/host_headless --pack example --game "$(cat example-build/module.txt)"
 
-Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
+Use Engine::GameSDK for C and C++ modules and Engine::Headless for the host.
 Third-party notices are in notices/. Payload hashes are in manifest.json.
 """
     if include_game:
@@ -242,9 +242,9 @@ def main() -> None:
     if output.is_relative_to(args.build.resolve()):
         parser.error("output must be outside the input directories")
     try:
-        targets = ["openbof_headless"]
+        targets = ["host_headless"]
         if args.game:
-            targets.extend(["openbof_client", "bof3_game", "bof3_importer"])
+            targets.extend(["host_desktop", "bof3_game", "bof3_importer"])
         subprocess.run(
             [
                 "cmake",

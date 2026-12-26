@@ -8,7 +8,7 @@ function(check_diagnostics client av1)
 			-DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF
 			-DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=OFF
 			-DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF
-			-DOPENBOF_BUILD_CLIENT=${client}
+			-DENGINE_BUILD_CLIENT=${client}
 			-DENGINE_ENABLE_AV1=${av1}
 			-DENGINE_RHI_BACKEND=sdl_gpu -DENABLE_SLANG=ON
 			-P "${CMAKE_CURRENT_LIST_DIR}/../SystemPackages.cmake"
@@ -28,7 +28,7 @@ function(check_diagnostics client av1)
 	endforeach()
 	foreach(part IN ITEMS "shaderc" "sdl3" "harfbuzz" "freetype2")
 		if((client AND NOT message MATCHES "${part}") OR (NOT client AND message MATCHES "${part}"))
-			message(FATAL_ERROR "Unexpected client dependency list for OPENBOF_BUILD_CLIENT=${client}: ${message}")
+			message(FATAL_ERROR "Unexpected client dependency list for ENGINE_BUILD_CLIENT=${client}: ${message}")
 		endif()
 	endforeach()
 	foreach(removed IN ITEMS "spdlog" "simdjson" "miniaudio" "GLM")

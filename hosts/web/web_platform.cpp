@@ -15,7 +15,7 @@ bool MountIdbfsSaves() noexcept {
                 FS.mount(IDBFS, {}, '/saves');
                 FS.syncfs(true, function(err) {
                     if (err && typeof console !== 'undefined') {
-                        console.warn('OpenBOF IDBFS initial sync failed:', err);
+                        console.warn('Engine IDBFS initial sync failed:', err);
                     }
                 });
                 return 1;
@@ -36,7 +36,7 @@ void SyncIdbfsSaves() noexcept {
             if (typeof IDBFS !== 'undefined' && typeof indexedDB !== 'undefined') {
                 FS.syncfs(false, function(err) {
                     if (err && typeof console !== 'undefined') {
-                        console.warn('OpenBOF IDBFS persist failed:', err);
+                        console.warn('Engine IDBFS persist failed:', err);
                     }
                 });
             }

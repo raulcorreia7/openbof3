@@ -14,7 +14,7 @@
 #include <utility>
 #include <yyjson.h>
 
-namespace openbof::content {
+namespace sdk::content {
 namespace {
 
 using DocPtr = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>;
@@ -203,4 +203,4 @@ Campaign ParseCampaign(std::string_view json) {
     }
     return campaign;
 }
-} // namespace openbof::content
+} // namespace sdk::content

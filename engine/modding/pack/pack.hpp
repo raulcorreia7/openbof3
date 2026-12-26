@@ -1,6 +1,6 @@
 #pragma once
 
-// OpenBOF SDK pack.toml manifest parser, load-order resolver, and conflict checker.
+// Engine SDK pack.toml manifest parser, load-order resolver, and conflict checker.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -11,7 +11,7 @@
 #include <memory>
 #include <vector>
 
-namespace openbof {
+namespace sdk {
 
 using core::Expected;
 using core::Opt;
@@ -105,4 +105,4 @@ WrapPackMount(std::shared_ptr<const io::Mount> provider, Opt<Str>* manifest_text
 // Key-level deep merge for TOML data/ and locales/ layers (higher-index layers patch keys without clobbering siblings).
 [[nodiscard]] Expected<Str, PackError> DeepMergeTomlLayers(Span<const StrView> toml_layers);
 
-} // namespace openbof
+} // namespace sdk

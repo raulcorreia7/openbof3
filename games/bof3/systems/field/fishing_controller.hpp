@@ -11,8 +11,8 @@
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <utility>
 #include <vector>
 

@@ -19,7 +19,7 @@ if(GENERATOR_TOOLSET)
 	list(APPEND platform_args -T "${GENERATOR_TOOLSET}")
 endif()
 if(CROSS)
-	list(APPEND platform_args "-DOpenBOF_DIR=${work}/relocated/share/cmake/OpenBOF")
+	list(APPEND platform_args "-DEngineSDK_DIR=${work}/relocated/share/cmake/EngineSDK")
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}/external" -B "${work}/build"
 	${platform_args} ${CONSUMER_PLATFORM}

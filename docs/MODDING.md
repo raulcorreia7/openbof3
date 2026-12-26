@@ -29,7 +29,7 @@ make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/
 
 Create a directory with `pack.toml` and `scripts/control.luau`. Pass one `--mod` per directory or ZIP archive. Each mod with controls gets its own page. A single page opens directly. Press X to back out of a submenu.
 
-Declare each control with a Luau table in `scripts/control.luau`. The client shows rows in declaration order. The [SDK declarations](../sdk/luau/openbof.d.luau) describe the argument types.
+Declare each control with a Luau table in `scripts/control.luau`. The client shows rows in declaration order. The [SDK declarations](../sdk/luau/engine.d.luau) describe the argument types.
 
 ```luau
 local enabled = false
@@ -100,10 +100,10 @@ The planner checks SDK versions, dependencies and conflicts. The campaign honors
 
 Link the smallest target that supplies the operations your tool needs.
 
-| CMake target        | Entry point                                       | Use                                          |
-| ------------------- | ------------------------------------------------- | -------------------------------------------- |
-| `openbof::sdk_pack` | [Pack manifest](../engine/modding/pack/pack.hpp)  | Parse, validate, and resolve pack manifests. |
-| `engine::modding`   | [PackPlanner](../engine/modding/pack_planner.hpp) | Plan and verify pack load order and digests. |
+| CMake target      | Entry point                                       | Use                                          |
+| ----------------- | ------------------------------------------------- | -------------------------------------------- |
+| `engine::pack`    | [Pack manifest](../engine/modding/pack/pack.hpp)  | Parse, validate, and resolve pack manifests. |
+| `engine::modding` | [PackPlanner](../engine/modding/pack_planner.hpp) | Plan and verify pack load order and digests. |
 
 The prior multi-stage modding libraries and Luau bridge are archived on branch `archive/pre-minimal-port`.
 
@@ -155,10 +155,10 @@ The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau)
 
 ## Total Conversions & Standalone Headless Boot
 
-A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml) or scaffold one with `tools/scaffold.py`):
+A pack with `type = "total_conversion"` boots directly on `host_headless` with zero BOF3 assets or disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml) or scaffold one with `tools/scaffold.py`):
 
 ```sh
-./build/linux-debug/bin/openbof_headless \
+./build/linux-debug/bin/host_headless \
   --pack sdk/tests/external \
   --game ./path/to/libyour_game.so \
   --ticks 120 --verify-zero-alloc --verify-formats

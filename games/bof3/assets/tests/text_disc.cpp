@@ -8,7 +8,7 @@
 #include <doctest/doctest.h>
 #include <span>
 
-using namespace openbof::l10n;
+using namespace sdk::l10n;
 using namespace bof3::assets::formats;
 using namespace corpus;
 using std::byte;

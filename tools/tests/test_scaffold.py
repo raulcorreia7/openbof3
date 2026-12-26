@@ -110,13 +110,13 @@ class TestScaffold(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
             cmake_text = (out / "CMakeLists.txt").read_text(encoding="utf-8")
-            self.assertIn("find_package(OpenBOF CONFIG REQUIRED)", cmake_text)
-            self.assertIn("openbof_add_game(", cmake_text)
+            self.assertIn("find_package(EngineSDK CONFIG REQUIRED)", cmake_text)
+            self.assertIn("engine_add_game(", cmake_text)
             self.assertNotIn("entt", cmake_text.lower())
 
             game_cpp = (out / "src" / "game.cpp").read_text(encoding="utf-8")
             for required in (
-                "OPENBOF3_IMPLEMENT_GAME_MODULE",
+                "ENGINE_IMPLEMENT_GAME_MODULE",
                 "engine_game_module_get_api",
                 "engine_validate_services_abi",
                 "engine_supports_play",

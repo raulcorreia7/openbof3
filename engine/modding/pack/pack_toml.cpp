@@ -4,7 +4,7 @@
 #include <sstream>
 #include <utility>
 
-namespace openbof {
+namespace sdk {
 
 namespace {
 
@@ -68,9 +68,9 @@ void MergeTomlTableInto(toml::table& dst, const toml::table& src) {
 
 } // namespace
 
-} // namespace openbof
+} // namespace sdk
 
-namespace openbof::detail {
+namespace sdk::detail {
 
 Expected<io::Version, PackError> ParseSemver(StrView text, StrView field_name) {
     if (text.empty()) {
@@ -152,9 +152,9 @@ Expected<std::vector<io::Dependency>, PackError> ParseDependencies(const toml::t
     return std::unexpected(PackError{"'dependencies' must be a table or array of tables"});
 }
 
-} // namespace openbof::detail
+} // namespace sdk::detail
 
-namespace openbof {
+namespace sdk {
 
 Expected<Str, PackError> DeepMergeTomlLayers(Span<const StrView> toml_layers) {
     toml::table merged;
@@ -172,4 +172,4 @@ Expected<Str, PackError> DeepMergeTomlLayers(Span<const StrView> toml_layers) {
     return oss.str();
 }
 
-} // namespace openbof
+} // namespace sdk

@@ -33,7 +33,7 @@ void Synthetic() {
 }
 
 void Retail(const Disc& bin) {
-    using namespace openbof::l10n;
+    using namespace sdk::l10n;
     usize count = 0;
     Entries<MessageTable>(bin, "area-message", 200, [&](const MessageTable& table) {
         for (const auto& message : table.messages) {

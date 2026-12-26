@@ -49,7 +49,7 @@ target_link_libraries(bof3_story
 		bof3::systems
 		bof3::gameplay
 		bof3::schema
-		openbof::sdk_api
+		sdk::api
 	PRIVATE
 		engine::warnings
 )

@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFS_REL = Path("sdk/luau/openbof.d.luau")
+DEFS_REL = Path("sdk/luau/engine.d.luau")
 GAME_DEFS_REL = Path("games/bof3/luau/bof3.d.luau")
 SCAN_DIRS = ("sdk", "games", "mods", "tests")
 SKIP_PARTS = ("build", "third_party", ".git")

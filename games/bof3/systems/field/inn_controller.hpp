@@ -10,7 +10,8 @@
 #include <bof3/systems/party/party.hpp>
 #include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof/contract.hpp>
+
+#include <sdk/contract.hpp>
 
 namespace bof3::menu {
 

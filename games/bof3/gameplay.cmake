@@ -127,10 +127,10 @@ install(FILES ../../engine/core/scalars.hpp
 	DESTINATION include/engine/core COMPONENT Gameplay)
 install(FILES ../../docs/notices/bof3-player.txt DESTINATION share/licenses/OpenBOFGameplay COMPONENT Gameplay)
 install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
-	NAMESPACE OpenBOF:: DESTINATION share/cmake/OpenBOFGameplay COMPONENT Gameplay
+	NAMESPACE Engine:: DESTINATION share/cmake/EngineSDKGameplay COMPONENT Gameplay
 )
 
-if(OPENBOF_GAMEPLAY_BENCHMARK AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+if(ENGINE_GAMEPLAY_BENCHMARK AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	add_executable(gameplay_bench benchmarks/gameplay_bench.cpp)
 	target_link_libraries(gameplay_bench PRIVATE bof3::gameplay)
 	target_include_directories(gameplay_bench SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../third_party/nanobench/include")

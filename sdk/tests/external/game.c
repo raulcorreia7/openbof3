@@ -1,6 +1,5 @@
-#define OPENBOF3_IMPLEMENT_GAME_MODULE
-#include <openbof/sdk/game_api.h>
-
+#define ENGINE_IMPLEMENT_GAME_MODULE
+#include <sdk/game_api.h>
 #include <stdalign.h>
 #include <stdio.h>
 
@@ -61,7 +60,7 @@ static void tick_game(const EngineServices* services, double dt) {
     (void)services->draw_2d(services->host, &frame);
 }
 
-OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {
+ENGINE_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {
     static const GameModuleApi game = {
         .abi_version = ENGINE_CONTRACT_ABI_VERSION,
         .struct_size = sizeof(GameModuleApi),

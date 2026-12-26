@@ -151,13 +151,13 @@ bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& cont
 
 void ShopController::TickRoot(u32 repeated, u32 pressed, const GameContent& content,
                               const party::Inventory& inventory) {
-    if ((repeated & openbof::kInputUp) != 0u) m_root_row = (m_root_row + kRootMenuRows - 1u) % kRootMenuRows;
-    if ((repeated & openbof::kInputDown) != 0u) m_root_row = (m_root_row + 1u) % kRootMenuRows;
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((repeated & sdk::kInputUp) != 0u) m_root_row = (m_root_row + kRootMenuRows - 1u) % kRootMenuRows;
+    if ((repeated & sdk::kInputDown) != 0u) m_root_row = (m_root_row + 1u) % kRootMenuRows;
+    if ((pressed & sdk::kInputCancel) != 0u) {
         Close();
         return;
     }
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         if (m_root_row == 0u) {
             m_side = ShopSide::Buy;
             m_mode = ShopMode::Buy;
@@ -176,11 +176,11 @@ void ShopController::TickRoot(u32 repeated, u32 pressed, const GameContent& cont
 
 void ShopController::TickList(u32 repeated, u32 pressed, const GameContent& content,
                               const party::Inventory& inventory) {
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         m_mode = ShopMode::Root;
         return;
     }
-    if ((pressed & openbof::kInputLeft) != 0u) {
+    if ((pressed & sdk::kInputLeft) != 0u) {
         const auto n = static_cast<usize>(ShopTab::Count);
         m_tab = static_cast<ShopTab>((static_cast<usize>(m_tab) + n - 1u) % n);
         m_row = 0u;
@@ -191,7 +191,7 @@ void ShopController::TickList(u32 repeated, u32 pressed, const GameContent& cont
         }
         return;
     }
-    if ((pressed & openbof::kInputRight) != 0u) {
+    if ((pressed & sdk::kInputRight) != 0u) {
         const auto n = static_cast<usize>(ShopTab::Count);
         m_tab = static_cast<ShopTab>((static_cast<usize>(m_tab) + 1u) % n);
         m_row = 0u;
@@ -204,22 +204,22 @@ void ShopController::TickList(u32 repeated, u32 pressed, const GameContent& cont
     }
     if (m_listings.empty()) return;
     const usize count = m_listings.size();
-    if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
-    if ((repeated & openbof::kInputDown) != 0u) m_row = (m_row + 1u) % count;
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         m_quantity = 1u;
         m_mode = ShopMode::Quantity;
     }
 }
 
 void ShopController::TickQuantity(u32 repeated, u32 pressed) {
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
         return;
     }
-    if ((repeated & (openbof::kInputUp | openbof::kInputRight)) != 0u && m_quantity < kMaxBuyQuantity) ++m_quantity;
-    if ((repeated & (openbof::kInputDown | openbof::kInputLeft)) != 0u && m_quantity > 1u) --m_quantity;
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((repeated & (sdk::kInputUp | sdk::kInputRight)) != 0u && m_quantity < kMaxBuyQuantity) ++m_quantity;
+    if ((repeated & (sdk::kInputDown | sdk::kInputLeft)) != 0u && m_quantity > 1u) --m_quantity;
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         m_confirm_yes = true;
         m_mode = ShopMode::Confirm;
     }
@@ -227,15 +227,15 @@ void ShopController::TickQuantity(u32 repeated, u32 pressed) {
 
 void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
     (void)repeated;
-    if ((pressed & (openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight)) != 0u) {
+    if ((pressed & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
         m_confirm_yes = !m_confirm_yes;
         return;
     }
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         m_mode = ShopMode::Quantity;
         return;
     }
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         if (m_confirm_yes && m_row < m_listings.size()) {
             const ShopListing& entry = m_listings[m_row];
             if (m_side == ShopSide::Buy) {

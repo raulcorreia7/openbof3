@@ -72,7 +72,7 @@ On unload the game removes active option references before destroying the runtim
 
 ### Engine Runtime Extension Points (`engine/sim`)
 
-Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/openbof.d.luau`](../../sdk/luau/openbof.d.luau) provides four extension points:
+Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/engine.d.luau`](../../sdk/luau/engine.d.luau) provides four extension points:
 
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
@@ -88,7 +88,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 - **Field (`2` pipelines):** `field.move_speed`, `field.encounter_rate`
 - **Economy and minigames (`4` pipelines):** `shop.buy_price`, `shop.sell_price`, `fishing.tension`, `fairy.growth`
 
-`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `openbof::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions.
+`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `sdk::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions.
 
 ## Per-world rules
 

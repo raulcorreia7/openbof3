@@ -23,13 +23,13 @@ constexpr u32 kFadeOverlayLayer = 100u;
 constexpr usize kBattleSubmenuPageSize = 8u;
 constexpr i32 kFullCircleDeg = 360;
 constexpr f32 kRadToDeg = 180.0f / math::kPi;
-constexpr openbof::ColorRGBA kBattleClearColor{0.04f, 0.05f, 0.10f, 1.0f};
-constexpr openbof::ColorRGBA kWorldClearColor{0.08f, 0.16f, 0.28f, 1.0f};
-constexpr openbof::ColorRGBA kFishingClearColor{0.06f, 0.18f, 0.30f, 1.0f};
-constexpr openbof::ColorRGBA kVillageClearColor{0.09f, 0.18f, 0.12f, 1.0f};
-constexpr openbof::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
-constexpr openbof::ColorRGBA kDefaultAmbientColor{0.58f, 0.62f, 0.68f, 1.0f};
-constexpr openbof::ColorRGBA kDefaultKeyLightColor{1.0f, 0.96f, 0.88f, 1.0f};
+constexpr sdk::ColorRGBA kBattleClearColor{0.04f, 0.05f, 0.10f, 1.0f};
+constexpr sdk::ColorRGBA kWorldClearColor{0.08f, 0.16f, 0.28f, 1.0f};
+constexpr sdk::ColorRGBA kFishingClearColor{0.06f, 0.18f, 0.30f, 1.0f};
+constexpr sdk::ColorRGBA kVillageClearColor{0.09f, 0.18f, 0.12f, 1.0f};
+constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr sdk::ColorRGBA kDefaultAmbientColor{0.58f, 0.62f, 0.68f, 1.0f};
+constexpr sdk::ColorRGBA kDefaultKeyLightColor{1.0f, 0.96f, 0.88f, 1.0f};
 constexpr Vec3 kDefaultLightDir{0.35f, 0.85f, 0.40f};
 constexpr Vec3 kFishingCamTarget{0.0f, 0.0f, 0.0f};
 constexpr Vec3 kVillageCamTarget{6.0f, 0.0f, 4.0f};
@@ -57,10 +57,10 @@ constexpr f32 kBattleRingCenterY = 104.0f;
 constexpr usize kBattleMaxPartyCards = 3u;
 constexpr u32 kPortraitActorMod = 7u;
 constexpr i32 kDefaultCameraYawDeg = 45;
-constexpr openbof::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
-constexpr openbof::ColorRGBA kGuardTintColor{0.78f, 0.88f, 1.0f, 1.0f};
-constexpr openbof::ColorRGBA kTargetHighlightColor{1.0f, 0.96f, 0.65f, 1.0f};
-constexpr openbof::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
+constexpr sdk::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
+constexpr sdk::ColorRGBA kGuardTintColor{0.78f, 0.88f, 1.0f, 1.0f};
+constexpr sdk::ColorRGBA kTargetHighlightColor{1.0f, 0.96f, 0.65f, 1.0f};
+constexpr sdk::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
 constexpr f32 kBattleHurtRecoilZ = 0.35f;
 constexpr f32 kVictoryHopHeight = 0.22f;
 constexpr u32 kVictoryHopPeriod = 16u;
@@ -182,8 +182,8 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     return cam_target;
 }
 
-[[nodiscard]] openbof::Float2 ComputeBattleSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
-                                                           f32 fallback_h) noexcept {
+[[nodiscard]] sdk::Float2 ComputeBattleSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
+                                                       f32 fallback_h) noexcept {
     if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
     const f32 w =
         std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
@@ -192,7 +192,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     return {w, h};
 }
 
-[[nodiscard]] openbof::ColorRGBA SafeColor(Vec4 c) noexcept {
+[[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
     const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
     return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
 }
@@ -215,42 +215,40 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     return dim ^ (data + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
 }
 
-void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
-                     u64 tex_id, u32 width, u32 height, ByteSpan bytes) {
-    if (!openbof::SupportsRender(services) || services->render->upload_texture == nullptr) return;
+void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
+                     u32 width, u32 height, ByteSpan bytes) {
+    if (!sdk::SupportsRender(services) || services->render->upload_texture == nullptr) return;
     if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * kRgbaBytesPerPixel) return;
     const u64 stamp = StampBytes(width, height, bytes);
     if (const auto it = cache.find(tex_id); it != cache.end() && it->second == stamp) return;
-    const openbof::TextureUpload tex{tex_id,       width, height, reinterpret_cast<const u8*>(bytes.data()),
-                                     bytes.size(), true};
+    const sdk::TextureUpload tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
     if (services->render->upload_texture(services->host, &tex)) {
         cache[tex_id] = stamp;
     }
 }
 
-void UploadEnemyImageCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
+void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
                             u64 tex_id, const sim::RenderImage& img) {
     if (!ValidImage(img)) return;
     UploadRawCached(services, cache, tex_id, img.width, img.height, ImageBytes(img));
 }
 
-void Submit2DAndSprites(const openbof::HostServiceTable* services, ShellRenderScratch& scratch,
-                        const ScreenFade& fade) {
-    if (!openbof::SupportsPlay(services)) return;
+void Submit2DAndSprites(const sdk::HostServiceTable* services, ShellRenderScratch& scratch, const ScreenFade& fade) {
+    if (!sdk::SupportsPlay(services)) return;
     scratch.quads.insert(scratch.quads.end(), scratch.chrome.quads.begin(), scratch.chrome.quads.end());
     scratch.labels.insert(scratch.labels.end(), scratch.chrome.labels.begin(), scratch.chrome.labels.end());
     scratch.sprites.insert(scratch.sprites.end(), scratch.chrome.sprites.begin(), scratch.chrome.sprites.end());
     if (fade.active && fade.alpha > 0.0f) {
         scratch.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f, fade.alpha}, kFadeOverlayLayer});
     }
-    if (openbof::SupportsRender(services) && services->render->draw_sprites != nullptr) {
+    if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
         (void)services->render->draw_sprites(services->host, scratch.sprites.data(), scratch.sprites.size());
     }
-    const openbof::DrawList2D draw{scratch.chrome.clear_color, scratch.quads.data(), scratch.quads.size()};
+    const sdk::DrawList2D draw{scratch.chrome.clear_color, scratch.quads.data(), scratch.quads.size()};
     (void)services->draw_2d(services->host, &draw);
 }
 
-void SubmitUiBatchWithFade(const openbof::HostServiceTable* services, ui::UiDrawBatch& batch, const ScreenFade& fade,
+void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatch& batch, const ScreenFade& fade,
                            ShellRenderScratch& scratch) {
     if (fade.active && fade.alpha > 0.0f) {
         batch.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, fade.alpha}, kFadeOverlayLayer);
@@ -259,42 +257,42 @@ void SubmitUiBatchWithFade(const openbof::HostServiceTable* services, ui::UiDraw
     (void)batch.Submit(services);
 }
 
-void FlushEmitterAndSubmitMeshes(const openbof::HostServiceTable* services, story::PsxPrimEmitter& emitter,
+void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::PsxPrimEmitter& emitter,
                                  ShellRenderScratch& scratch) {
     if (emitter.PrimitiveCount() == 0u) return;
     emitter.FlushToMeshDraws(scratch.emitter_verts, scratch.emitter_indices, scratch.emitter_draws);
     if (scratch.emitter_draws.empty()) return;
     scratch.meshes.insert(scratch.meshes.end(), scratch.emitter_draws.begin(), scratch.emitter_draws.end());
-    if (openbof::SupportsRender(services) && services->render->draw_meshes != nullptr) {
+    if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());
     }
 }
 
-void ClearWorldDrawState(const openbof::HostServiceTable* services) {
-    if (!openbof::SupportsRender(services)) return;
-    const openbof::CameraView inactive{};
+void ClearWorldDrawState(const sdk::HostServiceTable* services) {
+    if (!sdk::SupportsRender(services)) return;
+    const sdk::CameraView inactive{};
     if (services->render->set_camera != nullptr) (void)services->render->set_camera(services->host, &inactive);
     if (services->render->draw_meshes != nullptr) (void)services->render->draw_meshes(services->host, nullptr, 0u);
     if (services->render->draw_sprites != nullptr) (void)services->render->draw_sprites(services->host, nullptr, 0u);
 }
 
-[[nodiscard]] openbof::SceneEnvironment MakeSceneEnvironment(openbof::ColorRGBA clear_color) noexcept {
-    return openbof::SceneEnvironment{clear_color,
-                                     kDefaultAmbientColor,
-                                     {kDefaultLightDir.x, kDefaultLightDir.y, kDefaultLightDir.z},
-                                     kDefaultKeyLightColor,
-                                     0u,
-                                     0.0f,
-                                     0.0f,
-                                     openbof::kTonemapOriginal,
-                                     false,
-                                     1u,
-                                     false};
+[[nodiscard]] sdk::SceneEnvironment MakeSceneEnvironment(sdk::ColorRGBA clear_color) noexcept {
+    return sdk::SceneEnvironment{clear_color,
+                                 kDefaultAmbientColor,
+                                 {kDefaultLightDir.x, kDefaultLightDir.y, kDefaultLightDir.z},
+                                 kDefaultKeyLightColor,
+                                 0u,
+                                 0.0f,
+                                 0.0f,
+                                 sdk::kTonemapOriginal,
+                                 false,
+                                 1u,
+                                 false};
 }
 
-void ApplyCameraAndEnvironment(const openbof::HostServiceTable* services, Vec3 target,
-                               openbof::ColorRGBA clear_color) noexcept {
-    if (!openbof::SupportsRender(services)) return;
+void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target,
+                               sdk::ColorRGBA clear_color) noexcept {
+    if (!sdk::SupportsRender(services)) return;
     field::FieldCamera cam{};
     cam.SnapCut(target);
     if (services->render->set_camera != nullptr) {
@@ -359,11 +357,11 @@ ui::WindowSkin ShellHost::ActiveWindowSkin() const noexcept {
     return {static_cast<u8>(m_window_style % kClassicStyleCount), mode, m_window_clut};
 }
 
-void ShellHost::RenderTitleScene(const openbof::HostServiceTable* services, const TitleScene& title) const {
+void ShellHost::RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     u64 ryu_tex_id = 0u;
-    if (m_content != nullptr && !m_content->sprites.empty() && openbof::SupportsRender(services)) {
+    if (m_content != nullptr && !m_content->sprites.empty() && sdk::SupportsRender(services)) {
         constexpr u64 kTitleRyuTexId = ui::RetailUiPresenter::kDynamicTextureIdBase;
         const auto& sprite = m_content->sprites.front();
         if (sprite.width > 0u && sprite.height > 0u &&
@@ -388,7 +386,7 @@ void ShellHost::RenderTitleScene(const openbof::HostServiceTable* services, cons
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, const FieldScene& field) const {
+void ShellHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
     FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
@@ -401,7 +399,7 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
                                 m_render.ui_batch.sprites.end());
         m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
         m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
-        if (openbof::SupportsRender(services) && services->render->draw_sprites != nullptr) {
+        if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
             (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
         }
     }
@@ -417,7 +415,7 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
         constexpr f32 kCreditsFinX = 118.0f;
         constexpr f32 kCreditsFinY = 122.0f;
         constexpr f32 kCreditsFinFontPx = 10.0f;
-        constexpr openbof::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
+        constexpr sdk::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
         m_render.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
         m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kCreditsRect, ui::kDefaultWindowLayer);
@@ -427,15 +425,15 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
         (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kCreditsFinX, kCreditsFinY, kCreditsFinFontPx,
                                       "- Fin -", kCreditsAccent, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
         MergeUiBatch(m_render.ui_batch, m_render);
-        if (openbof::SupportsRender(services) && services->render->draw_sprites != nullptr) {
+        if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
             (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
         }
     }
     if (m_fade.active && m_fade.alpha > 0.0f) {
         m_render.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f, m_fade.alpha}, kFadeOverlayLayer});
     }
-    if (openbof::SupportsPlay(services)) {
-        const openbof::DrawList2D draw{m_render.chrome.clear_color, m_render.quads.data(), m_render.quads.size()};
+    if (sdk::SupportsPlay(services)) {
+        const sdk::DrawList2D draw{m_render.chrome.clear_color, m_render.quads.data(), m_render.quads.size()};
         (void)services->draw_2d(services->host, &draw);
     }
 }
@@ -452,8 +450,8 @@ namespace {
     return sprite_id < content.enemies.size() ? &content.enemies[sprite_id] : nullptr;
 }
 
-[[nodiscard]] openbof::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
-                                                        u8 death_ticks) noexcept {
+[[nodiscard]] sdk::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
+                                                    u8 death_ticks) noexcept {
     constexpr f32 kDissolveG = 0.38f;
     constexpr f32 kDissolveB = 0.28f;
     if (is_hurt) return kHurtFlashColor;
@@ -465,9 +463,9 @@ namespace {
     return is_targeted ? kTargetHighlightColor : kWhiteColor;
 }
 
-void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameContent& content,
-                         const sim::EntityStore& reg, const FieldMap* area, Vec3 arena_center,
-                         const BattleScene& battle, ShellRenderScratch& scratch) {
+void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const sim::EntityStore& reg,
+                         const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
+                         ShellRenderScratch& scratch) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const sim::Entity ent = i < battle.enemies.size() ? battle.enemies[i] : sim::kNullEntity;
         const auto* vit = (ent != sim::kNullEntity && reg.valid(ent)) ? reg.try_get<party::Vitals>(ent) : nullptr;
@@ -485,23 +483,22 @@ void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameCo
         const u64 tid = kEnemyTexBaseId + sprite_id;
         UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *img);
         const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
-        const openbof::Float2 world_sz =
-            ComputeBattleSpriteWorldSize(img, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
-        scratch.sprites.push_back(openbof::SpriteDraw{{epos.x, epos.y, epos.z},
-                                                      world_sz,
-                                                      {0.5f, 1.0f},
-                                                      {0.0f, 0.0f},
-                                                      {1.0f, 1.0f},
-                                                      ResolveBattleEnemyTint(alive, is_hurt, is_targeted, death_ticks),
-                                                      tid,
-                                                      0u,
-                                                      kSpriteLayer,
-                                                      openbof::kBlendAlpha,
-                                                      true,
-                                                      false,
-                                                      true,
-                                                      false,
-                                                      false});
+        const sdk::Float2 world_sz = ComputeBattleSpriteWorldSize(img, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
+        scratch.sprites.push_back(sdk::SpriteDraw{{epos.x, epos.y, epos.z},
+                                                  world_sz,
+                                                  {0.5f, 1.0f},
+                                                  {0.0f, 0.0f},
+                                                  {1.0f, 1.0f},
+                                                  ResolveBattleEnemyTint(alive, is_hurt, is_targeted, death_ticks),
+                                                  tid,
+                                                  0u,
+                                                  kSpriteLayer,
+                                                  sdk::kBlendAlpha,
+                                                  true,
+                                                  false,
+                                                  true,
+                                                  false,
+                                                  false});
     }
 }
 
@@ -547,7 +544,7 @@ void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameCo
     return nullptr;
 }
 
-void AppendBattlePartySprites(const openbof::HostServiceTable* services, const GameContent& content,
+void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content,
                               const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               ShellRenderScratch& scratch) {
@@ -571,7 +568,7 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
         if (pimg == nullptr) continue;
         const u64 ptid = kBattlePartyTexBase + i;
         UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *pimg);
-        openbof::ColorRGBA tint = kWhiteColor;
+        sdk::ColorRGBA tint = kWhiteColor;
         if (!alive) {
             tint = kKoTintColor;
         } else if (is_hurt) {
@@ -585,22 +582,22 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
             (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
             ppos.y += kVictoryHopHeight;
         }
-        const openbof::Float2 world_sz = ComputeBattleSpriteWorldSize(pimg, kBattlePartySpriteW, kBattlePartySpriteH);
-        scratch.sprites.push_back(openbof::SpriteDraw{{ppos.x, ppos.y, ppos.z},
-                                                      world_sz,
-                                                      {0.5f, 1.0f},
-                                                      {0.0f, 0.0f},
-                                                      {1.0f, 1.0f},
-                                                      tint,
-                                                      ptid,
-                                                      0u,
-                                                      kSpriteLayer,
-                                                      openbof::kBlendAlpha,
-                                                      true,
-                                                      false,
-                                                      true,
-                                                      false,
-                                                      false});
+        const sdk::Float2 world_sz = ComputeBattleSpriteWorldSize(pimg, kBattlePartySpriteW, kBattlePartySpriteH);
+        scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
+                                                  world_sz,
+                                                  {0.5f, 1.0f},
+                                                  {0.0f, 0.0f},
+                                                  {1.0f, 1.0f},
+                                                  tint,
+                                                  ptid,
+                                                  0u,
+                                                  kSpriteLayer,
+                                                  sdk::kBlendAlpha,
+                                                  true,
+                                                  false,
+                                                  true,
+                                                  false,
+                                                  false});
     }
 }
 
@@ -810,7 +807,7 @@ usize BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoste
 
 } // namespace
 
-void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const {
+void ShellHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const {
     const Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
     field::FieldCamera battle_cam{};
@@ -823,7 +820,7 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
         m_render.meshes.clear();
     }
     FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, m_render);
-    if (openbof::SupportsRender(services) && m_content != nullptr) {
+    if (sdk::SupportsRender(services) && m_content != nullptr) {
         const bool adult_era = (m_active_scenario_id >= story::kScenarioIdAdultTimeskip);
         const bool whelp_solo = (m_active_scenario_id == story::kScenarioIdDaunaMine && m_roster.ActiveCount() <= 1u);
         AppendBattleEnemies(services, *m_content, m_world.Registry(), m_current_area, arena_center, battle, m_render);
@@ -889,7 +886,7 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const CampSceneState& camp) const {
+void ShellHost::RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const {
     sim::Entity leader = m_roster.leader;
     if (leader == sim::kNullEntity && !m_roster.active_members.empty()) {
         leader = m_roster.active_members.front();
@@ -900,7 +897,7 @@ void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const
         UploadEnemyImageCached(services, m_render.uploaded_stamps, leader_tex, m_content->sprites[leader_slot]);
     }
     camp.scene.BuildRenderBatch(m_render.camp_batch, leader_tex);
-    if (openbof::SupportsRender(services)) {
+    if (sdk::SupportsRender(services)) {
         if (services->render->set_camera != nullptr) {
             (void)services->render->set_camera(services->host, &m_render.camp_batch.camera);
         }
@@ -908,18 +905,18 @@ void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const
             (void)services->render->set_environment(services->host, &m_render.camp_batch.environment);
         }
         if (!m_render.camp_batch.vertices.empty() && services->render->draw_meshes != nullptr) {
-            const openbof::MeshDraw mesh{m_render.camp_batch.vertices.data(),
-                                         m_render.camp_batch.vertices.size(),
-                                         m_render.camp_batch.indices.data(),
-                                         m_render.camp_batch.indices.size(),
-                                         0u,
-                                         0u,
-                                         1u,
-                                         openbof::kBlendAlpha,
-                                         true,
-                                         true,
-                                         false,
-                                         false};
+            const sdk::MeshDraw mesh{m_render.camp_batch.vertices.data(),
+                                     m_render.camp_batch.vertices.size(),
+                                     m_render.camp_batch.indices.data(),
+                                     m_render.camp_batch.indices.size(),
+                                     0u,
+                                     0u,
+                                     1u,
+                                     sdk::kBlendAlpha,
+                                     true,
+                                     true,
+                                     false,
+                                     false};
             (void)services->render->draw_meshes(services->host, &mesh, 1u);
         }
         m_render.sprites.assign(m_render.camp_batch.sprites.begin(), m_render.camp_batch.sprites.end());
@@ -938,7 +935,7 @@ void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderWorldMapScene(const openbof::HostServiceTable* services, const WorldMapScene& wm) const {
+void ShellHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const {
     const u64 atlas_tex_id = kAtlasTexBaseId + wm.world_area_id;
     const FieldMap* fm = wm.controller.ActiveFieldMap();
     if (fm != nullptr && fm->atlas_width > 0u && fm->atlas_height > 0u) {
@@ -951,26 +948,26 @@ void ShellHost::RenderWorldMapScene(const openbof::HostServiceTable* services, c
                                  .aspect_ratio = aspect,
                                  .allow_widescreen = true,
                                  .atlas_texture_id = atlas_tex_id});
-    const openbof::ColorRGBA clear = fm != nullptr ? SafeColor(fm->clear_color) : kWorldClearColor;
+    const sdk::ColorRGBA clear = fm != nullptr ? SafeColor(fm->clear_color) : kWorldClearColor;
     m_render.chrome.clear_color = clear;
     ApplyCameraAndEnvironment(services, wm.controller.LeaderPosition(), clear);
     const auto draws = m_area_presenter.LastMeshDraws();
     m_render.meshes.assign(draws.begin(), draws.end());
     if (m_render.emitter.PrimitiveCount() > 0u) {
         FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
-    } else if (openbof::SupportsRender(services) && services->render->draw_meshes != nullptr) {
+    } else if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
     }
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderFishingScene(const openbof::HostServiceTable* services, const FishingScene& fishing) const {
+void ShellHost::RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const {
     m_render.chrome.clear_color = kFishingClearColor;
     ApplyCameraAndEnvironment(services, kFishingCamTarget, kFishingClearColor);
     m_render.emitter.BeginFrame();
     (void)fishing.controller.Render(m_render.emitter);
     m_render.emitter.FlushToMeshDraws(m_render.emitter_verts, m_render.emitter_indices, m_render.emitter_draws);
-    if (openbof::SupportsRender(services) && services->render->draw_meshes != nullptr) {
+    if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, m_render.emitter_draws.data(),
                                             m_render.emitter_draws.size());
     }
@@ -986,7 +983,7 @@ void ShellHost::RenderFishingScene(const openbof::HostServiceTable* services, co
                                   kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line, kWhiteColor,
                                   ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     constexpr ui::ChromeRect kTensionGaugeRect{22.0f, 34.0f, 120.0f, 5.0f};
-    constexpr openbof::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
+    constexpr sdk::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
     constexpr ui::ChromeRect kAnglerRect{24.0f, 140.0f, 44.0f, 56.0f};
     constexpr ui::ChromeRect kLureRect{150.0f, 168.0f, 20.0f, 20.0f};
     constexpr usize kMaxFishIcons = 4u;
@@ -1012,8 +1009,7 @@ void ShellHost::RenderFishingScene(const openbof::HostServiceTable* services, co
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderFairyVillageScene(const openbof::HostServiceTable* services,
-                                        const FairyVillageScene& village) const {
+void ShellHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const {
     constexpr usize kMaxVisibleFairies = 5u;
     constexpr usize kFairySpriteStride = 6u;
     constexpr f32 kFairyStartX = 32.0f;
@@ -1027,7 +1023,7 @@ void ShellHost::RenderFairyVillageScene(const openbof::HostServiceTable* service
     m_render.emitter.BeginFrame();
     (void)village.controller.Render(m_render.emitter);
     m_render.emitter.FlushToMeshDraws(m_render.emitter_verts, m_render.emitter_indices, m_render.emitter_draws);
-    if (openbof::SupportsRender(services) && services->render->draw_meshes != nullptr) {
+    if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, m_render.emitter_draws.data(),
                                             m_render.emitter_draws.size());
     }
@@ -1054,7 +1050,7 @@ void ShellHost::RenderFairyVillageScene(const openbof::HostServiceTable* service
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderMenuScene(const openbof::HostServiceTable* services, const MenuScene& menu_scene) const {
+void ShellHost::RenderMenuScene(const sdk::HostServiceTable* services, const MenuScene& menu_scene) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     menu::CampMenuConfig cfg = menu_scene.config;
@@ -1071,7 +1067,7 @@ void ShellHost::RenderMenuScene(const openbof::HostServiceTable* services, const
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderInnScene(const openbof::HostServiceTable* services, const InnScene& inn) const {
+void ShellHost::RenderInnScene(const sdk::HostServiceTable* services, const InnScene& inn) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     ui::RenderInn(inn.controller, m_ui_presenter, m_render.ui_batch, m_roster, m_inventory, ActiveWindowSkin(),
@@ -1079,7 +1075,7 @@ void ShellHost::RenderInnScene(const openbof::HostServiceTable* services, const 
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderShopScene(const openbof::HostServiceTable* services, const ShopScene& shop) const {
+void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const ShopScene& shop) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     if (m_content != nullptr) {
@@ -1089,8 +1085,8 @@ void ShellHost::RenderShopScene(const openbof::HostServiceTable* services, const
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
-    if (!openbof::SupportsFrameHUD(services)) return;
+void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
+    if (!sdk::SupportsFrameHUD(services)) return;
     u32 title_state = 0u;
     i32 yaw_int = kDefaultCameraYawDeg;
     Vec3 pos{0.0f};
@@ -1118,7 +1114,7 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
         model_count = std::max<usize>({model_count, usize{1u}, m_current_area->models.size()});
     }
 
-    const openbof::HudCounter counters[] = {
+    const sdk::HudCounter counters[] = {
         {"ticks", static_cast<usize>(m_tick_count)},
         {"title_state", title_state},
         {"scene", m_scene_number},
@@ -1131,7 +1127,7 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
         {"reload_count", static_cast<usize>(m_reload_count)},
         {"loaded_areas", m_area_cache.LoadedCount()},
     };
-    const openbof::FrameHUD hud{
+    const sdk::FrameHUD hud{
         m_render.tris.data(),
         m_render.tris.size(),
         m_render.labels.data(),
@@ -1148,12 +1144,12 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
     (void)services->submit_hud(services->host, &hud);
 }
 
-void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*alpha*/) const {
-    if (!openbof::SupportsPlay(services)) return;
-    if (openbof::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
+void ShellHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
+    if (!sdk::SupportsPlay(services)) return;
+    if (sdk::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
         (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);
     }
-    if (!m_ui_presenter.IsUploaded() && m_content != nullptr && openbof::SupportsRender(services)) {
+    if (!m_ui_presenter.IsUploaded() && m_content != nullptr && sdk::SupportsRender(services)) {
         (void)m_ui_presenter.Upload(services, *m_content);
     }
     m_render.chrome.Clear();

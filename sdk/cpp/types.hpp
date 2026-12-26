@@ -1,12 +1,12 @@
 #pragma once
 
-// Public OpenBOF3 SDK vocabulary types.
-// Re-exports core and core string/handle primitives into namespace openbof.
+// Public Engine SDK vocabulary types.
+// Re-exports core and core string/handle primitives into namespace sdk.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
-namespace openbof {
+namespace sdk {
 
 using core::HashStr64;
 using core::SmallStr;
@@ -20,4 +20,4 @@ inline namespace literals {
 using core::literals::operator""_id;
 } // namespace literals
 
-} // namespace openbof
+} // namespace sdk

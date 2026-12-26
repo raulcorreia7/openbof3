@@ -10,7 +10,7 @@
 #include <utility>
 #include <yyjson.h>
 
-namespace openbof {
+namespace sdk {
 
 namespace {
 
@@ -219,4 +219,4 @@ Expected<std::shared_ptr<const io::Mount>, PackError> WrapPackMount(std::shared_
     return std::move(*aliased);
 }
 
-} // namespace openbof
+} // namespace sdk

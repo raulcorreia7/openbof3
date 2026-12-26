@@ -1,7 +1,6 @@
 #include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
-#include <openbof/sdk/pack.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -9,13 +8,14 @@
 #include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <memory>
+#include <sdk/pack.hpp>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
 namespace {
 
-using namespace openbof;
+using namespace sdk;
 
 PackManifest MustParse(StrView toml_text) {
     auto res = ParsePackManifest(toml_text);
@@ -362,7 +362,7 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
     CHECK(parsed->aliases[1].logical == "assets/textures/sprites/bank_c/s0.png");
     CHECK(parsed->aliases[1].canonical == "assets/textures/sprites/bank_a/s0.png");
 
-    // Matches openbof_cook.py schema without an "aliases" field, including valid UTF-8 metadata.
+    // Matches cook tool schema without an "aliases" field, including valid UTF-8 metadata.
     const auto no_aliases =
         ParseCookManifest(R"json({"format_version": 1, "cooker": "remaster-日本語", "entries": [], "pack": {}})json");
     REQUIRE(no_aliases.has_value());

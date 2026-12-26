@@ -1,7 +1,7 @@
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(_platform_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
 
-openbof_library(engine_platform_host
+engine_library(engine_platform_host
 	ALIAS engine::platform_host
 	HEADER_BASE "${_engine_root}"
 	SOURCES
@@ -57,7 +57,7 @@ if(ENGINE_SDL3_FOUND)
 endif()
 
 if(BUILD_TESTING)
-	openbof_test(engine_platform_host_tests
+	engine_test(engine_platform_host_tests
 		SOURCES tests/platform_host_test.cpp
 		LIBS engine::platform_host
 	)

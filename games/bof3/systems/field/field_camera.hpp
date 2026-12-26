@@ -3,9 +3,9 @@
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <engine/core/math.hpp>
-#include <openbof/contract.hpp>
 
 #include <numbers>
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::field {
@@ -133,8 +133,8 @@ public:
     [[nodiscard]] u64 CutEpoch() const noexcept { return m_cut_epoch; }
     [[nodiscard]] Vec3 EyePosition() const noexcept;
     [[nodiscard]] DVec3 EyePositionPrecise() const noexcept;
-    [[nodiscard]] openbof::CameraView ToCameraView(bool allow_widescreen = true,
-                                                   const BattleSwirlTransition* swirl = nullptr) const noexcept;
+    [[nodiscard]] sdk::CameraView ToCameraView(bool allow_widescreen = true,
+                                               const BattleSwirlTransition* swirl = nullptr) const noexcept;
 
 private:
     void OrbitByPad(const CameraInput& input) noexcept;

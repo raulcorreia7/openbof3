@@ -25,9 +25,9 @@ constexpr f32 kMasterShelfStartX = -2.4f;
 constexpr f32 kMasterShelfStepX = 0.35f;
 constexpr f32 kMasterShelfY = 0.65f;
 constexpr f32 kMasterShelfZ = -3.1f;
-constexpr openbof::Float2 kLeaderSpriteSize{0.95f, 1.55f};
-constexpr openbof::Float2 kCompanionSpriteSize{0.90f, 1.50f};
-constexpr openbof::Float2 kMasterDollSpriteSize{0.42f, 0.56f};
+constexpr sdk::Float2 kLeaderSpriteSize{0.95f, 1.55f};
+constexpr sdk::Float2 kCompanionSpriteSize{0.90f, 1.50f};
+constexpr sdk::Float2 kMasterDollSpriteSize{0.42f, 0.56f};
 constexpr u32 kDollLayer = 2u;
 constexpr u32 kCharacterLayer = 3u;
 constexpr Vec3 kDefaultLeaderStart{0.0f, 0.0f, 2.2f};
@@ -40,23 +40,23 @@ constexpr u32 kQuadBottomRightIdx = 3u;
 constexpr f32 kFlickerBase = 0.90f;
 constexpr f32 kFlickerAmp = 0.10f;
 constexpr f32 kFlickerFreq = 1.3f;
-constexpr openbof::ColorRGBA kCampAmbient{0.08f, 0.05f, 0.03f, 1.0f};
-constexpr openbof::Float3 kCampSunDir{0.0f, -0.8f, 0.6f};
+constexpr sdk::ColorRGBA kCampAmbient{0.08f, 0.05f, 0.03f, 1.0f};
+constexpr sdk::Float3 kCampSunDir{0.0f, -0.8f, 0.6f};
 constexpr f32 kCampKeyR = 0.62f;
 constexpr f32 kCampKeyG = 0.48f;
 constexpr f32 kCampKeyB = 0.34f;
 constexpr f32 kCampFillG = 0.72f;
 constexpr f32 kCampFillB = 0.42f;
 constexpr f32 kCampExposure = 0.92f;
-constexpr openbof::Float3 kCampCamTarget{0.0f, 0.8f, 0.0f};
-constexpr openbof::Float3 kCampCamEuler{-0.48f, 0.0f, 0.0f};
+constexpr sdk::Float3 kCampCamTarget{0.0f, 0.8f, 0.0f};
+constexpr sdk::Float3 kCampCamEuler{-0.48f, 0.0f, 0.0f};
 constexpr f32 kCampCamDist = 9.2f;
 constexpr f32 kCampCamFov = 1.6f;
 constexpr f32 kCampCamNear = 0.1f;
 constexpr f32 kCampCamFar = 120.0f;
-constexpr openbof::ColorRGBA kCompanionTint{0.95f, 0.94f, 0.92f, 1.0f};
-constexpr openbof::ColorRGBA kDollActiveTint{1.0f, 0.95f, 0.72f, 1.0f};
-constexpr openbof::ColorRGBA kDollIdleTint{0.90f, 0.90f, 0.92f, 1.0f};
+constexpr sdk::ColorRGBA kCompanionTint{0.95f, 0.94f, 0.92f, 1.0f};
+constexpr sdk::ColorRGBA kDollActiveTint{1.0f, 0.95f, 0.72f, 1.0f};
+constexpr sdk::ColorRGBA kDollIdleTint{0.90f, 0.90f, 0.92f, 1.0f};
 constexpr f32 kNoNearest = 1.0e9f;
 constexpr u32 kDiarySlotCount = 15u;
 
@@ -162,22 +162,22 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
     m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
 
     if (m_diary_open) {
-        if ((pressed & openbof::kInputUp) != 0u) {
+        if ((pressed & sdk::kInputUp) != 0u) {
             m_diary_slot = (m_diary_slot == 1u) ? kDiarySlotCount : (m_diary_slot - 1u);
             m_dialogue =
                 std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
-        } else if ((pressed & openbof::kInputDown) != 0u) {
+        } else if ((pressed & sdk::kInputDown) != 0u) {
             m_diary_slot = (m_diary_slot >= kDiarySlotCount) ? 1u : (m_diary_slot + 1u);
             m_dialogue =
                 std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
-        } else if ((pressed & (openbof::kInputLeft | openbof::kInputRight)) != 0u) {
+        } else if ((pressed & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
             m_diary_port_index = m_diary_port_index == 0u ? 1u : 0u;
             m_dialogue =
                 std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
-        } else if ((pressed & openbof::kInputCancel) != 0u) {
+        } else if ((pressed & sdk::kInputCancel) != 0u) {
             m_diary_open = false;
             m_dialogue.clear();
-        } else if ((pressed & openbof::kInputConfirm) != 0u) {
+        } else if ((pressed & sdk::kInputConfirm) != 0u) {
             m_diary_open = false;
             return {CampAction::SaveDiarySlot, m_dialogue, sim::kNullEntity, 0u, m_diary_slot, m_diary_port_index};
         }
@@ -191,11 +191,11 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
         SetLeaderPosition({m_leader_pos.x + move_x * inv * step, 0.0f, m_leader_pos.z + move_z * inv * step});
     }
 
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         m_active = false;
         return {CampAction::ExitCamp, {}, sim::kNullEntity, 0u};
     }
-    if ((pressed & openbof::kInputConfirm) == 0u) return {};
+    if ((pressed & sdk::kInputConfirm) == 0u) return {};
 
     const CampStation* station = NearestStation();
     if (station == nullptr) return {};
@@ -241,13 +241,13 @@ void CampScene::BuildEmiCampGeometry(CampRenderBatch& batch) const {
     if (m_camp_map == nullptr) return;
 
     // Emit decoded retail EMI MapQuad terrain/tent geometry (TL, TR, BL, BR).
-    constexpr openbof::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr std::array<openbof::Float2, kQuadCornerCount> kDefaultUvs{
+    constexpr sdk::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr std::array<sdk::Float2, kQuadCornerCount> kDefaultUvs{
         {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}}};
     for (const MapQuad& q : m_camp_map->geometry) {
         const u32 base = static_cast<u32>(batch.vertices.size());
         for (usize c = 0u; c < kQuadCornerCount; ++c) {
-            batch.vertices.push_back(openbof::MeshVertex{
+            batch.vertices.push_back(sdk::MeshVertex{
                 .position = {q.vertices[c].x, q.vertices[c].y, q.vertices[c].z},
                 .uv = kDefaultUvs[c],
                 .color = kWhite,
@@ -267,7 +267,7 @@ void CampScene::BuildEmiCampGeometry(CampRenderBatch& batch) const {
         for (const AreaModelQuad& mq : model.quads) {
             const u32 base = static_cast<u32>(batch.vertices.size());
             for (usize c = 0u; c < kQuadCornerCount; ++c) {
-                batch.vertices.push_back(openbof::MeshVertex{
+                batch.vertices.push_back(sdk::MeshVertex{
                     .position = {mq.vertices[c].x, mq.vertices[c].y, mq.vertices[c].z},
                     .uv = {mq.uv[c].x, mq.uv[c].y},
                     .color = kWhite,
@@ -300,7 +300,7 @@ void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
         0u,
         0.0f,
         kCampExposure,
-        openbof::kTonemapOriginal,
+        sdk::kTonemapOriginal,
         true, // interior = true strictly gates outdoor weather
         0u,
         false,
@@ -321,7 +321,7 @@ void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
                              leader_tex,
                              0u,
                              kCharacterLayer,
-                             openbof::kBlendAlpha,
+                             sdk::kBlendAlpha,
                              true,
                              false,
                              true,
@@ -340,7 +340,7 @@ void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
                                      leader_tex,
                                      0u,
                                      kCharacterLayer,
-                                     openbof::kBlendAlpha,
+                                     sdk::kBlendAlpha,
                                      true,
                                      false,
                                      true,
@@ -359,7 +359,7 @@ void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
                                      doll_tex,
                                      0u,
                                      kDollLayer,
-                                     openbof::kBlendAlpha,
+                                     sdk::kBlendAlpha,
                                      true,
                                      false,
                                      true,

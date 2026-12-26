@@ -2,9 +2,9 @@
 
 #include <bof3/assets/schema/ui_art.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof/contract.hpp>
 
 #include <deque>
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::ui {
@@ -39,14 +39,14 @@ struct WindowSkin {
 };
 
 struct SkinPalette {
-    openbof::ColorRGBA fill;
-    openbof::ColorRGBA inner_edge;
-    openbof::ColorRGBA outer_edge;
-    openbof::ColorRGBA highlight;
-    openbof::ColorRGBA shadow;
-    openbof::ColorRGBA text;
-    openbof::ColorRGBA accent;
-    openbof::ColorRGBA backdrop;
+    sdk::ColorRGBA fill;
+    sdk::ColorRGBA inner_edge;
+    sdk::ColorRGBA outer_edge;
+    sdk::ColorRGBA highlight;
+    sdk::ColorRGBA shadow;
+    sdk::ColorRGBA text;
+    sdk::ColorRGBA accent;
+    sdk::ColorRGBA backdrop;
 };
 
 struct ChromeRect {
@@ -56,7 +56,7 @@ struct ChromeRect {
     f32 h = 0.0f;
 };
 
-inline constexpr openbof::ColorRGBA kDefaultClearColor{0.03f, 0.04f, 0.08f, 1.0f};
+inline constexpr sdk::ColorRGBA kDefaultClearColor{0.03f, 0.04f, 0.08f, 1.0f};
 inline constexpr u32 kDefaultBackdropLayer = 4u;
 inline constexpr u32 kDefaultWindowLayer = 10u;
 inline constexpr u32 kDefaultGaugeLayer = 14u;
@@ -65,16 +65,16 @@ inline constexpr u32 kDefaultCursorLayer = 22u;
 inline constexpr u32 kDefaultTabsLayer = 12u;
 
 struct ChromeDrawBuffer {
-    std::vector<openbof::Quad2D> quads;
-    std::vector<openbof::Label2D> labels;
-    std::vector<openbof::SpriteDraw> sprites;
+    std::vector<sdk::Quad2D> quads;
+    std::vector<sdk::Label2D> labels;
+    std::vector<sdk::SpriteDraw> sprites;
     std::deque<Str> label_storage;
-    openbof::ColorRGBA clear_color = kDefaultClearColor;
+    sdk::ColorRGBA clear_color = kDefaultClearColor;
 
     void Clear() noexcept;
-    void PushQuad(ChromeRect rect, openbof::ColorRGBA color, u32 layer);
-    void PushLabel(f32 x, f32 y, f32 height, StrView text, openbof::ColorRGBA color, u32 layer);
-    void PushSprite(const openbof::SpriteDraw& sprite);
+    void PushQuad(ChromeRect rect, sdk::ColorRGBA color, u32 layer);
+    void PushLabel(f32 x, f32 y, f32 height, StrView text, sdk::ColorRGBA color, u32 layer);
+    void PushSprite(const sdk::SpriteDraw& sprite);
 };
 
 struct NineSliceTextures {

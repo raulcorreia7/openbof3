@@ -3,9 +3,9 @@
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_members.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof/sdk/ecs.hpp>
 
 #include <cstddef>
+#include <sdk/ecs.hpp>
 #include <utility>
 
 namespace bof3 {

@@ -13,15 +13,15 @@ see [`docs/AGENTS.md`](docs/AGENTS.md). For fast LLM/agent orientation, see [`ll
 engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
 ```
 
-- Thin hosts live in `engine/hosts/client/` (`openbof_client`, output `openbof`) and
-  `engine/hosts/headless/` (`openbof_headless`).
+- Thin hosts live in `engine/hosts/client/` (`host_desktop`, output `openbof`) and
+  `engine/hosts/headless/` (`host_headless`).
 - `games/bof3/importer/` builds the optional retail disc importer shared library (`bof3_importer`,
   output `bof3_importer.{dll,so,dylib}`).
 - `engine/` and `sdk/include/` are 100% game-agnostic and PSX-free (enforced by
   `cmake/CheckLayerHygiene.cmake`).
-- Public C++23 SDK headers live under `sdk/include/openbof/sdk/` (`openbof::sdk`), modding headers
-  under `sdk/modding/include/openbof/modding/` (`openbof::sdk::modding`), and the C11 ABI header
-  under `sdk/abi/include/openbof/sdk/game_api.h`.
+- Public C++23 SDK headers live under `sdk/include/sdk/` (`sdk::sdk`), modding headers
+  under `sdk/modding/include/openbof/modding/` (`sdk::sdk::modding`), and the C11 ABI header
+  under `sdk/abi/include/sdk/game_api.h`.
 - Rust is allowed at the application/consumer layer (CLIs, editors, tools); everything below the
   application layer is C++ exposing a C ABI (for cross-language/FFI/plugin consumers) or C++ ABI
   (for native C++ consumers). Do not add Rust dependencies to `engine/` or `sdk/`.
@@ -29,7 +29,7 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 ## Shared library isolation
 
 - `game.so` (plus its non-Apple Unix compatibility symlink `libbof3_game.so`) and
-  `openbof_headless` must have zero linkage to and zero headers from `libSDL3`,
+  `host_headless` must have zero linkage to and zero headers from `libSDL3`,
   `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
   game targets with `-fno-gnu-unique` on non-Apple Unix).
 - All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/importer/`,
@@ -108,9 +108,9 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
 7. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make asan`
 8. Shared-library isolation checks (each must exit 0 with zero matches):
    ```sh
-   ! ldd build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless \
+   ! ldd build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/host_headless \
      | grep -E 'libSDL3|bof3_importer\.so|libav'
-   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless build/linux-debug/lib/bof3_importer.so \
+   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/host_headless build/linux-debug/lib/bof3_importer.so \
      | grep -E '^[0-9a-fA-F]+ u '
    ```
 9. `make ffi-sdk` and `make game`.

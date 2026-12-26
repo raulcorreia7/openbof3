@@ -1,10 +1,10 @@
-#include <openbof/sdk/pack.hpp>
+#include "pack.hpp"
 
 #include <set>
 #include <unordered_map>
 #include <utility>
 
-namespace openbof {
+namespace sdk {
 
 namespace {
 
@@ -119,4 +119,4 @@ Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> pa
     return plan;
 }
 
-} // namespace openbof
+} // namespace sdk

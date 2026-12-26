@@ -56,11 +56,11 @@
 #include <engine/core/memory/memory_context.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/world.hpp>
-#include <openbof/contract.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <limits>
 #include <memory>
+#include <sdk/contract.hpp>
 #include <variant>
 #include <vector>
 
@@ -144,7 +144,7 @@ struct InputRepeater {
     bool repeating = false;
 
     [[nodiscard]] u32 Step(u32 held, u32 pressed, f64 dt) noexcept {
-        constexpr u32 kDirMask = openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight;
+        constexpr u32 kDirMask = sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight;
         const u32 dir_held = held & kDirMask;
         u32 out = pressed;
         if (dir_held == 0u) {
@@ -366,7 +366,7 @@ enum class SceneKind : u8 {
 struct ShellBatchKey {
     u64 texture_id = 0u;
     u32 layer = 1u;
-    u8 blend = openbof::kBlendAlpha;
+    u8 blend = sdk::kBlendAlpha;
     bool depth_write = true;
 
     [[nodiscard]] bool operator==(const ShellBatchKey&) const noexcept = default;
@@ -385,9 +385,9 @@ struct ShellBatchKeyHash {
 struct ShellMeshBatch {
     u64 texture_id = 0u;
     u32 layer = 1u;
-    u8 blend = openbof::kBlendAlpha;
+    u8 blend = sdk::kBlendAlpha;
     bool depth_write = true;
-    std::vector<openbof::MeshVertex> vertices{};
+    std::vector<sdk::MeshVertex> vertices{};
     std::vector<u32> indices{};
 };
 
@@ -403,7 +403,7 @@ struct RetainedFieldCache {
     std::vector<u16> patched_grid{};
     std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
     std::vector<u64> mesh_handles{};
-    std::vector<openbof::RetainedMeshDraw> draws{};
+    std::vector<sdk::RetainedMeshDraw> draws{};
     usize static_geometry_count = 0u;
     usize static_model_count = 0u;
     bool valid = false;
@@ -412,31 +412,31 @@ struct RetainedFieldCache {
 struct ShellRenderScratch {
     ankerl::unordered_dense::map<u64, u64> uploaded_stamps{};
     ui::ChromeDrawBuffer chrome{};
-    std::vector<openbof::Quad2D> quads{};
-    std::vector<openbof::Triangle2D> tris{};
-    std::vector<openbof::Label2D> labels{};
-    std::vector<openbof::SpriteDraw> sprites{};
+    std::vector<sdk::Quad2D> quads{};
+    std::vector<sdk::Triangle2D> tris{};
+    std::vector<sdk::Label2D> labels{};
+    std::vector<sdk::SpriteDraw> sprites{};
     std::vector<ShellMeshBatch> batches{};
     ankerl::unordered_dense::map<ShellBatchKey, usize, ShellBatchKeyHash> batch_lookup{};
     usize last_batch_idx = 0u;
     usize active_batch_count = 0u;
-    std::vector<openbof::MeshDraw> meshes{};
+    std::vector<sdk::MeshDraw> meshes{};
     std::vector<u32> slot_remap{};
     std::vector<u16> patched_grid{};
     std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
     RetainedFieldCache retained{};
     menu::CampRenderBatch camp_batch{};
     story::PsxPrimEmitter emitter{};
-    std::vector<openbof::MeshVertex> emitter_verts{};
+    std::vector<sdk::MeshVertex> emitter_verts{};
     std::vector<u32> emitter_indices{};
-    std::vector<openbof::MeshDraw> emitter_draws{};
+    std::vector<sdk::MeshDraw> emitter_draws{};
     ui::UiDrawBatch ui_batch{};
     usize last_geometry_count = 0u;
     usize last_model_count = 0u;
 
     void PreReserve();
     void ResetBatches() noexcept;
-    void ReleaseRetainedMeshes(const openbof::HostServiceTable* services) noexcept;
+    void ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept;
 };
 
 class ShellHost {
@@ -448,18 +448,18 @@ public:
     ShellHost(ShellHost&&) = delete;
     ShellHost& operator=(ShellHost&&) = delete;
 
-    bool Load(const openbof::HostServiceTable* services, bool is_reload);
-    void Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept;
-    void Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept;
-    void Tick(const openbof::HostServiceTable* services, f64 dt);
-    void RenderExtract(const openbof::HostServiceTable* services, f64 alpha) const;
+    bool Load(const sdk::HostServiceTable* services, bool is_reload);
+    void Quiesce(const sdk::HostServiceTable* services, bool is_reload) noexcept;
+    void Unload(const sdk::HostServiceTable* services, bool is_reload) noexcept;
+    void Tick(const sdk::HostServiceTable* services, f64 dt);
+    void RenderExtract(const sdk::HostServiceTable* services, f64 alpha) const;
 
     // Complete WorldSnapshot hot-reload serialization (<50 ms mid-battle F5 round-trip).
     [[nodiscard]] usize Serialize(std::vector<byte>& out_bytes) const;
     [[nodiscard]] bool Deserialize(ByteSpan bytes);
 
     // GameModuleApi v1.1 dev/modding hooks.
-    bool ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths, usize mod_count);
+    bool ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
     [[nodiscard]] bool QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const;
     bool ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size);
 
@@ -588,30 +588,30 @@ private:
     void RestoreSnapshotScene(const save::WorldSnapshot& snap);
 
     // Native content, modding, audio, and video wiring (shell_content.cpp).
-    void AttachContentFromServices(const openbof::HostServiceTable* services);
-    [[nodiscard]] bool AttachCookedContentFromVfs(const openbof::HostServiceTable* services);
-    void RefreshCookedVfsServices(const openbof::HostServiceTable* services) noexcept;
-    void InitializeModdingAndAudio(const openbof::HostServiceTable* services);
+    void AttachContentFromServices(const sdk::HostServiceTable* services);
+    [[nodiscard]] bool AttachCookedContentFromVfs(const sdk::HostServiceTable* services);
+    void RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept;
+    void InitializeModdingAndAudio(const sdk::HostServiceTable* services);
     void PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept;
-    void CloseVideoStream(const openbof::HostServiceTable* services) noexcept;
+    void CloseVideoStream(const sdk::HostServiceTable* services) noexcept;
     void LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn);
 
     // Native render extraction helpers (shell_render.cpp).
-    void RenderTitleScene(const openbof::HostServiceTable* services, const TitleScene& title) const;
-    void RenderFieldScene(const openbof::HostServiceTable* services, const FieldScene& field) const;
-    void RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const;
-    void RenderCampScene(const openbof::HostServiceTable* services, const CampSceneState& camp) const;
-    void RenderWorldMapScene(const openbof::HostServiceTable* services, const WorldMapScene& wm) const;
-    void RenderFishingScene(const openbof::HostServiceTable* services, const FishingScene& fishing) const;
-    void RenderFairyVillageScene(const openbof::HostServiceTable* services, const FairyVillageScene& village) const;
-    void RenderMenuScene(const openbof::HostServiceTable* services, const MenuScene& menu_scene) const;
-    void RenderInnScene(const openbof::HostServiceTable* services, const InnScene& inn) const;
-    void RenderShopScene(const openbof::HostServiceTable* services, const ShopScene& shop) const;
+    void RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const;
+    void RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const;
+    void RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const;
+    void RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const;
+    void RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const;
+    void RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const;
+    void RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const;
+    void RenderMenuScene(const sdk::HostServiceTable* services, const MenuScene& menu_scene) const;
+    void RenderInnScene(const sdk::HostServiceTable* services, const InnScene& inn) const;
+    void RenderShopScene(const sdk::HostServiceTable* services, const ShopScene& shop) const;
     [[nodiscard]] ui::WindowSkin ActiveWindowSkin() const noexcept;
-    void RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+    void RenderFieldAreaGeometry(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                  const field::FieldCamera& camera, const FieldScene* field_scene,
                                  bool hide_field_actors) const;
-    void EmitFrameHud(const openbof::HostServiceTable* services) const;
+    void EmitFrameHud(const sdk::HostServiceTable* services) const;
 
     // Reverse destruction order (#138.4): backing memory/world/content outlive caches, UI, audio, and scenes.
     ::core::MemoryContext m_memory{};
@@ -683,7 +683,7 @@ private:
     script::ActorScriptHost m_actor_script_host{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
 
-    const openbof::HostServiceTable* m_services = nullptr;
+    const sdk::HostServiceTable* m_services = nullptr;
     const GameContent* m_content = nullptr;
     const FieldMap* m_current_area = nullptr;
     audio::SPUSynth m_spu_synth{};

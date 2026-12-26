@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(OpenBOFCore LANGUAGES CXX)
+	project(EngineCore LANGUAGES CXX)
 endif()
 
 option(BASE_BUILD_PLATFORM "Build the host/platform filesystem adapters" OFF)
@@ -8,13 +8,13 @@ option(BASE_ZIP "Build the archive reader over portable byte sources" OFF)
 option(BASE_BUILD_RUNTIME "Build the engine_core shared runtime library" OFF)
 
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-if(NOT COMMAND openbof_library)
+if(NOT COMMAND engine_library)
 	include("${_engine_root}/cmake/Targets.cmake")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/scalars.cmake")
 
 # Pure C++23 RAII leaf package (zero OS/game/engine dependencies).
-openbof_library(engine_raii
+engine_library(engine_raii
 	TYPE INTERFACE
 	ALIAS engine::raii
 	HEADER_BASE "${_engine_root}"
@@ -25,7 +25,7 @@ openbof_library(engine_raii
 		raii/value_guard.hpp
 )
 
-openbof_library(engine_paths
+engine_library(engine_paths
 	TYPE INTERFACE
 	ALIAS engine::paths
 	HEADER_BASE "${_engine_root}"
@@ -33,7 +33,7 @@ openbof_library(engine_paths
 )
 
 if(TARGET glm::glm OR GLM_INCLUDE_DIR)
-	openbof_library(engine_math
+	engine_library(engine_math
 		TYPE INTERFACE
 		ALIAS engine::math
 		HEADER_BASE "${_engine_root}"
@@ -57,7 +57,7 @@ if(TARGET glm::glm OR GLM_INCLUDE_DIR)
 	endif()
 endif()
 
-openbof_library(engine_primitives
+engine_library(engine_primitives
 	TYPE INTERFACE
 	ALIAS engine::primitives
 	HEADER_BASE "${_engine_root}"
@@ -87,7 +87,7 @@ set(engine_io_sources
 	save/save_archive.cpp
 	save/save_archive_codec.cpp
 )
-openbof_library(engine_io
+engine_library(engine_io
 	ALIAS engine::io
 	HEADER_BASE "${_engine_root}"
 	SOURCES ${engine_io_sources}
@@ -112,7 +112,7 @@ if(BASE_ZIP)
 	if(NOT TARGET ZLIB::ZLIB)
 		find_package(ZLIB 1.2.9 REQUIRED)
 	endif()
-	openbof_library(engine_archive
+	engine_library(engine_archive
 		ALIAS engine::archive
 		HEADER_BASE "${_engine_root}"
 		SOURCES
@@ -130,7 +130,7 @@ if(BASE_BUILD_PLATFORM)
 	else()
 		set(engine_platform_os_source fs/posix.cpp)
 	endif()
-	openbof_library(engine_platform
+	engine_library(engine_platform
 		ALIAS engine::platform
 		HEADER_BASE "${_engine_root}"
 		SOURCES
@@ -169,8 +169,8 @@ if(BASE_BUILD_RUNTIME)
 	endif()
 
 	set(_engine_core_lib_type SHARED)
-	if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
-		set(_engine_core_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
+	if(DEFINED ENGINE_RUNTIME_LIB_TYPE)
+		set(_engine_core_lib_type "${ENGINE_RUNTIME_LIB_TYPE}")
 	endif()
 	set(_engine_core_sources
 		clock.cpp
@@ -233,9 +233,9 @@ if(BASE_BUILD_RUNTIME)
 		endif()
 	endif()
 
-	openbof_library(engine_core
+	engine_library(engine_core
 		TYPE ${_engine_core_lib_type}
-		ALIAS engine::core engine::base openbof::base
+		ALIAS engine::core engine::base sdk::base
 		HEADER_BASE "${_engine_root}"
 		SOURCES ${_engine_core_sources}
 		HEADERS
@@ -352,7 +352,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 	endif()
 
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		openbof_test(base_platform_faults_tests
+		engine_test(base_platform_faults_tests
 			TEST_NAME base_platform_faults
 			SOURCES tests/faults.cpp
 			LIBS engine::platform
@@ -372,7 +372,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
-	openbof_test(engine_core_tests
+	engine_test(engine_core_tests
 		SOURCES
 			tests/base.cpp
 			tests/fn_view_test.cpp

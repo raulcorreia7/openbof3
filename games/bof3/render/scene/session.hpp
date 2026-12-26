@@ -7,8 +7,8 @@
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3 {
@@ -22,17 +22,16 @@ public:
     Session(Session&&) noexcept;
     Session& operator=(Session&&) noexcept;
 
-    bool Load(const openbof::HostServiceTable* services, bool is_reload);
-    void Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept;
-    void Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept;
-    void Tick(const openbof::HostServiceTable* services, ::core::f64 engine_dt);
-    void RenderExtract(const openbof::HostServiceTable* services, ::core::f64 alpha) const;
+    bool Load(const sdk::HostServiceTable* services, bool is_reload);
+    void Quiesce(const sdk::HostServiceTable* services, bool is_reload) noexcept;
+    void Unload(const sdk::HostServiceTable* services, bool is_reload) noexcept;
+    void Tick(const sdk::HostServiceTable* services, ::core::f64 engine_dt);
+    void RenderExtract(const sdk::HostServiceTable* services, ::core::f64 alpha) const;
 
     [[nodiscard]] ::core::usize Serialize(std::vector<::core::byte>& out_bytes) const;
     [[nodiscard]] bool Deserialize(::core::ByteSpan bytes);
 
-    bool ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths,
-                    ::core::usize mod_count);
+    bool ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, ::core::usize mod_count);
     [[nodiscard]] bool QueryDomainJSON(::core::StrView domain_name, char* out_json, ::core::usize capacity,
                                        ::core::usize* out_size) const;
     bool ExecDevCommand(::core::StrView command_line, char* out_reply, ::core::usize capacity, ::core::usize* out_size);

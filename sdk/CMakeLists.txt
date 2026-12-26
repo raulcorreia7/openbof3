@@ -1,24 +1,24 @@
 cmake_minimum_required(VERSION 3.25)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(OpenBOFGameSDK LANGUAGES NONE)
+	project(EngineGameSDK LANGUAGES NONE)
 	include(CTest)
-	set(OPENBOF_HEADLESS "" CACHE FILEPATH "Optional headless host for the installed SDK test")
-elseif(TARGET openbof_headless AND NOT TARGET OpenBOF::Headless)
-	set(OPENBOF_HEADLESS "$<TARGET_FILE:openbof_headless>")
+	set(ENGINE_HEADLESS "" CACHE FILEPATH "Optional headless host for the installed SDK test")
+elseif(TARGET host_headless AND NOT TARGET Engine::Headless)
+	set(ENGINE_HEADLESS "$<TARGET_FILE:host_headless>")
 endif()
 
-if(NOT TARGET OpenBOF::GameSDK)
+if(NOT TARGET Engine::GameSDK)
 	add_subdirectory(abi)
 endif()
-install(TARGETS openbof_game_sdk EXPORT OpenBOF
+install(TARGETS engine_game_sdk EXPORT EngineSDK
 	FILE_SET HEADERS DESTINATION include COMPONENT GameSDK
 )
-install(EXPORT OpenBOF NAMESPACE OpenBOF:: FILE OpenBOFTargets.cmake
-	DESTINATION share/cmake/OpenBOF COMPONENT GameSDK
+install(EXPORT EngineSDK NAMESPACE Engine:: FILE EngineSDKTargets.cmake
+	DESTINATION share/cmake/EngineSDK COMPONENT GameSDK
 )
 
-install(FILES cmake/OpenBOFConfig.cmake cmake/game.cmake
-	DESTINATION share/cmake/OpenBOF COMPONENT GameSDK
+install(FILES cmake/EngineSDKConfig.cmake cmake/game.cmake
+	DESTINATION share/cmake/EngineSDK COMPONENT GameSDK
 )
 
 if(BUILD_TESTING)
@@ -36,10 +36,10 @@ if(BUILD_TESTING)
 			"-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
 			"-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
 			"-DCROSS=${CMAKE_CROSSCOMPILING}"
-			"-DHOST=${OPENBOF_HEADLESS}"
-			"-DCLIENT=$<$<TARGET_EXISTS:openbof_client>:$<TARGET_FILE:openbof_client>>"
+			"-DHOST=${ENGINE_HEADLESS}"
+			"-DCLIENT=$<$<TARGET_EXISTS:host_desktop>:$<TARGET_FILE:host_desktop>>"
 			"-DROOT=${PROJECT_BINARY_DIR}"
-			"-DREQUIRE_HOST=$<TARGET_EXISTS:OpenBOF::Headless>"
+			"-DREQUIRE_HOST=$<TARGET_EXISTS:Engine::Headless>"
 			"-DCONFIG=$<CONFIG>"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/external.cmake"
 	)
@@ -53,39 +53,39 @@ include(cmake/game.cmake)
 
 set(_sdk_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
 foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp render.hpp ui.hpp)
-	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/openbof/sdk/${_h}" COPYONLY)
+	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/sdk/${_h}" COPYONLY)
 endforeach()
 
-openbof_library(openbof_sdk_api
+engine_library(engine_sdk_api
 	TYPE INTERFACE
-	ALIAS openbof::sdk_api
+	ALIAS sdk::api
 	HEADER_BASE "${_sdk_staged_inc}"
 	HEADERS
-		"${_sdk_staged_inc}/openbof/sdk/types.hpp"
-		"${_sdk_staged_inc}/openbof/sdk/ecs.hpp"
-		"${_sdk_staged_inc}/openbof/sdk/game_api.hpp"
-		"${_sdk_staged_inc}/openbof/sdk/host_bridge.hpp"
-	PUBLIC_LIBS OpenBOF::GameSDK engine::sim engine::core engine::primitives
+		"${_sdk_staged_inc}/sdk/types.hpp"
+		"${_sdk_staged_inc}/sdk/ecs.hpp"
+		"${_sdk_staged_inc}/sdk/game_api.hpp"
+		"${_sdk_staged_inc}/sdk/host_bridge.hpp"
+	PUBLIC_LIBS Engine::GameSDK engine::sim engine::core engine::primitives
 )
 
 if(TARGET engine_client)
-	openbof_library(openbof_sdk_client
+	engine_library(engine_sdk_client
 		TYPE INTERFACE
-		ALIAS openbof::sdk_client
+		ALIAS sdk::client
 		HEADER_BASE "${_sdk_staged_inc}"
 		HEADERS
-			"${_sdk_staged_inc}/openbof/sdk/render.hpp"
-			"${_sdk_staged_inc}/openbof/sdk/ui.hpp"
-		PUBLIC_LIBS openbof::sdk_api engine::client
+			"${_sdk_staged_inc}/sdk/render.hpp"
+			"${_sdk_staged_inc}/sdk/ui.hpp"
+		PUBLIC_LIBS sdk::api engine::client
 	)
 endif()
 
-if(OPENBOF_BUILD_CONTENT)
+if(ENGINE_BUILD_CONTENT)
 	add_subdirectory(content)
 endif()
 
-openbof_library(openbof_sdk
+engine_library(engine_sdk
 	TYPE INTERFACE
-	ALIAS openbof::sdk
-	PUBLIC_LIBS openbof::sdk_api
+	ALIAS sdk::sdk
+	PUBLIC_LIBS sdk::api
 )

@@ -182,7 +182,7 @@ Two-stage strict Luau mod pack scaffolded for F6 live hot-reload.
 ## Run & Hot-Reload
 
 ```sh
-build/linux-dev/bin/openbof_headless --pack <path-to-this-dir> --ticks 120 --verify-zero-alloc
+build/linux-dev/bin/host_headless --pack <path-to-this-dir> --ticks 120 --verify-zero-alloc
 ```
 
 When loaded in the graphical client, edit any `.luau` file and press **F6** to reload the mod pack.
@@ -210,17 +210,17 @@ def build_game_files(slug: str) -> dict[str, str]:
     cmake_lists = f"""cmake_minimum_required(VERSION 3.25)
 project({ident}_project LANGUAGES C CXX)
 
-find_package(OpenBOF CONFIG REQUIRED)
+find_package(EngineSDK CONFIG REQUIRED)
 
-openbof_add_game({target} src/game.cpp PACK "${{CMAKE_CURRENT_SOURCE_DIR}}/pack")
+engine_add_game({target} src/game.cpp PACK "${{CMAKE_CURRENT_SOURCE_DIR}}/pack")
 target_compile_features({target} PRIVATE cxx_std_23)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     target_compile_options({target} PRIVATE -Wall -Wextra -Wconversion -Wsign-conversion -Werror)
 endif()
 """
 
-    game_cpp = f"""#define OPENBOF3_IMPLEMENT_GAME_MODULE
-#include <openbof/sdk/game_api.h>
+    game_cpp = f"""#define ENGINE_IMPLEMENT_GAME_MODULE
+#include <sdk/game_api.h>
 
 #include <algorithm>
 #include <array>
@@ -454,7 +454,7 @@ constexpr GameModuleApi kModuleApi{{
 
 extern "C" {{
 
-OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {{
+ENGINE_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {{
     return &kModuleApi;
 }}
 

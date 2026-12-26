@@ -84,11 +84,11 @@ inline void WriteRgb555Rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noe
 
 inline Str CatalogName(ByteSpan bytes) {
     constexpr char32_t kAsciiMax = 127;
-    const auto text = openbof::l10n::DecodeText(openbof::l10n::TextEncoding::Name, bytes);
+    const auto text = sdk::l10n::DecodeText(sdk::l10n::TextEncoding::Name, bytes);
     Str name;
     for (const auto& token : text.tokens) {
-        const auto* control = std::get_if<openbof::l10n::TextControl>(&token);
-        if (control && control->code == openbof::l10n::TextCode::End) break;
+        const auto* control = std::get_if<sdk::l10n::TextControl>(&token);
+        if (control && control->code == sdk::l10n::TextCode::End) break;
         const auto* glyph = std::get_if<char32_t>(&token);
         if (!glyph || *glyph > kAsciiMax) throw std::runtime_error("invalid USA catalog name");
         name.push_back(static_cast<char>(*glyph));

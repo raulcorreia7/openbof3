@@ -211,13 +211,13 @@ namespace {
 
 struct MockRenderHost {
     std::unordered_map<u64, UVec2> uploaded_textures{};
-    std::vector<openbof::SpriteDraw> submitted_sprites{};
-    std::vector<openbof::Quad2D> submitted_quads{};
+    std::vector<sdk::SpriteDraw> submitted_sprites{};
+    std::vector<sdk::Quad2D> submitted_quads{};
     std::vector<Str> submitted_labels{};
-    openbof::RenderServiceTable render_tbl{};
-    openbof::HostServiceTable services{};
+    sdk::RenderServiceTable render_tbl{};
+    sdk::HostServiceTable services{};
 
-    static bool CbUploadTexture(void* host, const openbof::TextureUpload* tex) noexcept {
+    static bool CbUploadTexture(void* host, const sdk::TextureUpload* tex) noexcept {
         if (host == nullptr || tex == nullptr || tex->id == 0u || tex->width == 0u || tex->height == 0u ||
             tex->rgba8 == nullptr) {
             return false;
@@ -227,7 +227,7 @@ struct MockRenderHost {
         return true;
     }
 
-    static bool CbDrawSprites(void* host, const openbof::SpriteDraw* sprites, usize count) noexcept {
+    static bool CbDrawSprites(void* host, const sdk::SpriteDraw* sprites, usize count) noexcept {
         if (host == nullptr || (count > 0u && sprites == nullptr)) return false;
         auto* self = static_cast<MockRenderHost*>(host);
         for (usize i = 0u; i < count; ++i) {
@@ -236,7 +236,7 @@ struct MockRenderHost {
         return true;
     }
 
-    static bool CbDraw2D(void* host, const openbof::DrawList2D* list) noexcept {
+    static bool CbDraw2D(void* host, const sdk::DrawList2D* list) noexcept {
         if (host == nullptr || list == nullptr) return false;
         auto* self = static_cast<MockRenderHost*>(host);
         for (usize i = 0u; i < list->quad_count; ++i) {
@@ -246,18 +246,18 @@ struct MockRenderHost {
     }
 
     static void* CbInstanceStorage(void*, usize, usize) noexcept { return nullptr; }
-    static bool CbReadInput(void*, openbof::GameInput*) noexcept { return false; }
+    static bool CbReadInput(void*, sdk::GameInput*) noexcept { return false; }
 
     MockRenderHost() {
-        render_tbl.abi_version = openbof::kContractABIVersion;
-        render_tbl.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+        render_tbl.abi_version = sdk::kContractABIVersion;
+        render_tbl.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
         render_tbl.upload_texture = &CbUploadTexture;
         render_tbl.draw_sprites = &CbDrawSprites;
 
-        services.abi_version = openbof::kContractABIVersion;
-        services.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
-        services.capability_flags = openbof::kServiceCapRender | openbof::kServiceCapDraw2D |
-                                    openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput;
+        services.abi_version = sdk::kContractABIVersion;
+        services.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+        services.capability_flags =
+            sdk::kServiceCapRender | sdk::kServiceCapDraw2D | sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput;
         services.host = this;
         services.instance_storage = &CbInstanceStorage;
         services.read_input = &CbReadInput;

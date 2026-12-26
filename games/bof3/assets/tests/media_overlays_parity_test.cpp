@@ -463,7 +463,7 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     const std::vector<byte> sample_name{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}};
     const auto text_res = registry.Decode(kFormatBof3Text, sample_name);
     REQUIRE(text_res.has_value());
-    CHECK(std::static_pointer_cast<const openbof::l10n::GameText>(text_res->custom)->tokens.size() == 4u);
+    CHECK(std::static_pointer_cast<const sdk::l10n::GameText>(text_res->custom)->tokens.size() == 4u);
 }
 
 } // namespace

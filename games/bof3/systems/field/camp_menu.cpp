@@ -401,9 +401,9 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (bindings.inventory == nullptr || bindings.inventory->stacks.empty()) return;
     const usize count = bindings.inventory->stacks.size();
     if (m_row >= count) m_row = count - 1u;
-    if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
-    if ((repeated & openbof::kInputDown) != 0u) m_row = (m_row + 1u) % count;
-    if ((pressed & openbof::kInputConfirm) == 0u || m_row >= count) return;
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
+    if ((pressed & sdk::kInputConfirm) == 0u || m_row >= count) return;
 
     const sim::Entity member = ActiveMember(bindings);
     if (member == sim::kNullEntity || bindings.registry == nullptr || !bindings.registry->valid(member)) return;
@@ -442,9 +442,9 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
         }
         const usize n = candidates.size();
         if (m_equip_picker_row >= n) m_equip_picker_row = n - 1u;
-        if ((repeated & openbof::kInputUp) != 0u) m_equip_picker_row = (m_equip_picker_row + n - 1u) % n;
-        if ((repeated & openbof::kInputDown) != 0u) m_equip_picker_row = (m_equip_picker_row + 1u) % n;
-        if ((pressed & openbof::kInputConfirm) != 0u) {
+        if ((repeated & sdk::kInputUp) != 0u) m_equip_picker_row = (m_equip_picker_row + n - 1u) % n;
+        if ((repeated & sdk::kInputDown) != 0u) m_equip_picker_row = (m_equip_picker_row + 1u) % n;
+        if ((pressed & sdk::kInputConfirm) != 0u) {
             const auto& [cand, stack_id] = candidates[m_equip_picker_row];
             const u32 char_bit = MemberCharBit(*bindings.registry, member);
             if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
@@ -458,13 +458,12 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
     }
 
     auto slot_idx = static_cast<usize>(m_equip_slot);
-    if ((repeated & openbof::kInputUp) != 0u)
-        slot_idx = (slot_idx + kRetailEquipSlotCount - 1u) % kRetailEquipSlotCount;
-    if ((repeated & openbof::kInputDown) != 0u) slot_idx = (slot_idx + 1u) % kRetailEquipSlotCount;
+    if ((repeated & sdk::kInputUp) != 0u) slot_idx = (slot_idx + kRetailEquipSlotCount - 1u) % kRetailEquipSlotCount;
+    if ((repeated & sdk::kInputDown) != 0u) slot_idx = (slot_idx + 1u) % kRetailEquipSlotCount;
     m_equip_slot = static_cast<EquipSlot>(slot_idx);
-    if ((pressed & openbof::kInputCancel) != 0u) return;
+    if ((pressed & sdk::kInputCancel) != 0u) return;
 
-    if ((pressed & openbof::kInputConfirm) != 0u && bindings.content != nullptr) {
+    if ((pressed & sdk::kInputConfirm) != 0u && bindings.content != nullptr) {
         const auto candidates =
             CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, m_equip_slot);
         if (candidates.empty()) {
@@ -489,7 +488,7 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
         return;
     }
 
-    if ((pressed & openbof::kInputMenu) != 0u) {
+    if ((pressed & sdk::kInputMenu) != 0u) {
         if (UnequipItem(*bindings.registry, member, *bindings.inventory, m_equip_slot, bindings.content)) {
             m_status = std::format("Unequipped {}.", EquipSlotName(m_equip_slot));
         }
@@ -555,9 +554,9 @@ namespace {
 } // namespace
 
 CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
-    if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + kFieldMagicRowCount - 1u) % kFieldMagicRowCount;
-    if ((repeated & openbof::kInputDown) != 0u) m_row = (m_row + 1u) % kFieldMagicRowCount;
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + kFieldMagicRowCount - 1u) % kFieldMagicRowCount;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % kFieldMagicRowCount;
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         const sim::Entity caster = ActiveMember(bindings);
         if (m_row == 0u) {
             const sim::Entity target = PickFieldHealTarget(bindings, caster, false);
@@ -590,10 +589,10 @@ CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& 
 
 void CampMenu::TickFormation(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     auto idx = static_cast<usize>(m_formation);
-    if ((repeated & openbof::kInputUp) != 0u) idx = (idx + battle::kFormationCount - 1u) % battle::kFormationCount;
-    if ((repeated & openbof::kInputDown) != 0u) idx = (idx + 1u) % battle::kFormationCount;
+    if ((repeated & sdk::kInputUp) != 0u) idx = (idx + battle::kFormationCount - 1u) % battle::kFormationCount;
+    if ((repeated & sdk::kInputDown) != 0u) idx = (idx + 1u) % battle::kFormationCount;
     m_formation = static_cast<battle::FormationId>(idx);
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         m_status = std::format("Formation set to {}.", FormationName(m_formation));
         (void)bindings;
     }
@@ -611,9 +610,9 @@ void CampMenu::TickSkill(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
 
     const usize count = book->skill_ids.size();
     if (m_row >= count) m_row = count - 1u;
-    if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
-    if ((repeated & openbof::kInputDown) != 0u) m_row = (m_row + 1u) % count;
-    if ((pressed & openbof::kInputConfirm) == 0u) return;
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
 
     const u32 skill_id = book->skill_ids[m_row];
     const sim::Entity recipient = FindSkillRecipient(*bindings.registry, bindings.roster, donor, skill_id);
@@ -636,9 +635,9 @@ void CampMenu::TickSkill(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
 
 void CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (bindings.config == nullptr) return;
-    if ((repeated & openbof::kInputUp) != 0u) m_row = (m_row + kConfigRowCount - 1u) % kConfigRowCount;
-    if ((repeated & openbof::kInputDown) != 0u) m_row = (m_row + 1u) % kConfigRowCount;
-    const bool toggle = (pressed & (openbof::kInputConfirm | openbof::kInputLeft | openbof::kInputRight)) != 0u;
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + kConfigRowCount - 1u) % kConfigRowCount;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % kConfigRowCount;
+    const bool toggle = (pressed & (sdk::kInputConfirm | sdk::kInputLeft | sdk::kInputRight)) != 0u;
     if (!toggle) return;
     switch (m_row) {
     case kConfigRowSkin:
@@ -666,8 +665,8 @@ namespace {
 void StepStatusMemberCursor(u32 repeated, const party::PartyRoster* roster, usize& member_index) noexcept {
     if (roster == nullptr || roster->active_members.empty()) return;
     const usize n = roster->active_members.size();
-    if ((repeated & openbof::kInputUp) != 0u) member_index = (member_index + n - 1u) % n;
-    if ((repeated & openbof::kInputDown) != 0u) member_index = (member_index + 1u) % n;
+    if ((repeated & sdk::kInputUp) != 0u) member_index = (member_index + n - 1u) % n;
+    if ((repeated & sdk::kInputDown) != 0u) member_index = (member_index + 1u) % n;
 }
 
 } // namespace
@@ -675,7 +674,7 @@ void StepStatusMemberCursor(u32 repeated, const party::PartyRoster* roster, usiz
 CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     m_last_sfx = CampMenuSfx::None;
     if (!m_open) return CampMenuResult::Closed;
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         if (m_tab == CampMenuTab::Equip && m_equip_picker_open) {
             m_equip_picker_open = false;
             m_last_sfx = CampMenuSfx::Cancel;
@@ -687,26 +686,26 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     }
 
     if (bindings.roster != nullptr && !bindings.roster->active_members.empty() &&
-        (pressed & (openbof::kInputPrevious | openbof::kInputNext)) != 0u) {
+        (pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u) {
         const usize n = bindings.roster->active_members.size();
-        const usize delta = (pressed & openbof::kInputPrevious) != 0u ? (n - 1u) : 1u;
+        const usize delta = (pressed & sdk::kInputPrevious) != 0u ? (n - 1u) : 1u;
         m_member_index = (m_member_index + delta) % n;
         m_last_sfx = CampMenuSfx::Cursor;
         return CampMenuResult::Active;
     }
 
     constexpr auto kTabCount = static_cast<usize>(CampMenuTab::Count);
-    if ((pressed & (openbof::kInputLeft | openbof::kInputRight)) != 0u) {
-        const usize delta = (pressed & openbof::kInputLeft) != 0u ? (kTabCount - 1u) : 1u;
+    if ((pressed & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        const usize delta = (pressed & sdk::kInputLeft) != 0u ? (kTabCount - 1u) : 1u;
         m_tab = static_cast<CampMenuTab>((static_cast<usize>(m_tab) + delta) % kTabCount);
         m_row = 0u;
         m_last_sfx = CampMenuSfx::Cursor;
         return CampMenuResult::Active;
     }
 
-    if ((repeated & (openbof::kInputUp | openbof::kInputDown)) != 0u) {
+    if ((repeated & (sdk::kInputUp | sdk::kInputDown)) != 0u) {
         m_last_sfx = CampMenuSfx::Cursor;
-    } else if ((pressed & openbof::kInputConfirm) != 0u) {
+    } else if ((pressed & sdk::kInputConfirm) != 0u) {
         m_last_sfx = CampMenuSfx::Confirm;
     }
 

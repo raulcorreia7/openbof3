@@ -36,18 +36,18 @@ export SEED TRIALS DOMAIN ARCHIVE READERS
 SANITIZER_ENV := ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:exitcode=91 LSAN_OPTIONS=exitcode=92 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 
 # Pass paths as data. Quotes, spaces and shell metacharacters must survive Make.
-export OPENBOF_DISC := $(or $(value DISC),$(value BOF3_DISC))
-DISC_PATH = "$$(python3 -B games/bof3/tools/disc_source.py "$$OPENBOF_DISC")"
+export ENGINE_DISC := $(or $(value DISC),$(value BOF3_DISC))
+DISC_PATH = "$$(python3 -B games/bof3/tools/disc_source.py "$$ENGINE_DISC")"
 
 HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
-	$(if $(OPENBOF_DISC),,-u BOF3_DISC) \
+	$(if $(ENGINE_DISC),,-u BOF3_DISC) \
 	SDL_AUDIO_DRIVER=dummy \
 	SDL_AUDIODRIVER=dummy \
 	SDL_VIDEODRIVER=dummy \
 	PULSE_SERVER=/dev/null \
 	PIPEWIRE_REMOTE=/dev/null \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
-	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
+	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
 .PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
 
@@ -85,7 +85,7 @@ dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev prese
 	cmake --build --preset linux-dev -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 build: $(BUILD_DIR)/build.ninja ## Build the playable game client, module, and importer for PRESET.
-	cmake --build --preset $(PRESET) --target openbof_client bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset $(PRESET) --target host_desktop bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
@@ -94,7 +94,7 @@ game: ## Build the optimized native game client, module, and importer (GAME_PRES
 	$(MAKE) build PRESET=$(GAME_PRESET)
 
 headless: $(HEADLESS_BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules (HEADLESS_PRESET).
-	cmake --build --preset $(HEADLESS_PRESET) --target openbof_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset $(HEADLESS_PRESET) --target host_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 headers: build/linux-debug/build.ninja ## Verify interface header sets using linux-debug.
 	cmake --build --preset linux-debug --target all_verify_interface_header_sets -j $(JOBS) -- -l $(LOAD_LIMIT)
@@ -103,7 +103,7 @@ tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
 	cmake --build --preset $(PRESET) -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
-	cmake --build --preset linux-sdk --target openbof_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --build --preset linux-sdk --target host_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
 	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
 
 ffi: dev ## Build and test the coarse C11 openbof_ffi library.
@@ -118,7 +118,7 @@ BENCH ?= 1
 
 gameplay: ## Check, install, consume and benchmark the standalone rules library (set BENCH=0 to skip benchmark).
 	cmake -S games/bof3 -B build/gameplay -G Ninja -DCMAKE_BUILD_TYPE=Release \
-		-DOPENBOF_GAMEPLAY_BENCHMARK=$(if $(filter 0 false no,$(BENCH)),OFF,ON) -DBUILD_TESTING=ON \
+		-DENGINE_GAMEPLAY_BENCHMARK=$(if $(filter 0 false no,$(BENCH)),OFF,ON) -DBUILD_TESTING=ON \
 		$(if $(shell command -v ccache 2>/dev/null),-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache,)
 	cmake --build build/gameplay --target gameplay_check $(if $(filter 0 false no,$(BENCH)),,gameplay_bench) -j $(JOBS) -- -l $(LOAD_LIMIT)
 	ctest --test-dir build/gameplay --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
@@ -133,7 +133,7 @@ bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build
 	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --game --jobs $(JOBS)
 
 extract: ## Extract the USA CUE, CHD, or data track into build/disc/usa.
-	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
+	@test -n "$$ENGINE_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
 	python3 -B games/bof3/tools/disc_source.py $(DISC_PATH) build/disc/usa
 
 export FIELD_PACK_SOURCE := $(value FIELD_PACK)
@@ -154,7 +154,7 @@ new-game: ## Scaffold a standalone GameModuleApi game (NAME=<slug>, optional OUT
 
 ##@ Run and test
 run: build ## Launch the native game with DISC="<USA disc or folder>" or BOF3_DISC.
-	@if [ -z "$$OPENBOF_DISC" ]; then \
+	@if [ -z "$$ENGINE_DISC" ]; then \
 		echo "Error: DISC (or BOF3_DISC) is required." >&2; \
 		echo "Usage: make run DISC=\"<USA disc or folder>\" [ARGS=\"...\"]" >&2; \
 		exit 1; \
@@ -162,7 +162,7 @@ run: build ## Launch the native game with DISC="<USA disc or folder>" or BOF3_DI
 	./$(BUILD_DIR)/bin/openbof --disc $(DISC_PATH) $(ARGS)
 
 run-dev: dev ## Launch the native client in --dev-mode (pass DISC/BOF3_DISC).
-	@if [ -z "$$OPENBOF_DISC" ]; then \
+	@if [ -z "$$ENGINE_DISC" ]; then \
 		echo "Error: DISC (or BOF3_DISC) is required." >&2; \
 		echo "Usage: make run-dev DISC=\"<USA disc or folder>\" [ARGS=\"...\"]" >&2; \
 		exit 1; \
@@ -170,7 +170,7 @@ run-dev: dev ## Launch the native client in --dev-mode (pass DISC/BOF3_DISC).
 	./build/linux-dev/bin/openbof --dev-mode --disc $(DISC_PATH) $(ARGS)
 
 run-headless: headless ## Launch the headless simulation host (pass ARGS).
-	./$(HEADLESS_BUILD_DIR)/bin/openbof_headless $(ARGS)
+	./$(HEADLESS_BUILD_DIR)/bin/host_headless $(ARGS)
 
 test: tests ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	$(HEADLESS_ENV) SDL_VIDEO_DRIVER=offscreen SDL_VIDEODRIVER=offscreen ctest --preset $(PRESET) -j $(JOBS) --test-load $(LOAD_LIMIT) --output-on-failure
@@ -197,7 +197,7 @@ RPI3_MAX_RSS_MIB ?= 256
 STEAMDECK_MAX_RSS_MIB ?= 512
 
 test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and core/client/headless tests.
-	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_core_tests engine_client_tests openbof_headless
+	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_core_tests engine_client_tests host_headless
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
 		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
@@ -205,14 +205,14 @@ test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and c
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
 		./build/linux-dev/tests/engine_client_tests '--source-file=*/platform_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/bin/openbof_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
+		./build/linux-dev/bin/host_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
 
 test-steamdeck: build/linux-dev/build.ninja ## Verify Steam Deck RSS budget and GLIBC compatibility ceiling.
-	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests openbof_headless
+	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests host_headless
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
 		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
-		./build/linux-dev/bin/openbof_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
+		./build/linux-dev/bin/host_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
 	python3 -B tools/check_target_profile.py --profile steamdeck --max-glibc $(GLIBC_MAX_VERSION) --elf-dir build/linux-dev/bin --elf-dir build/linux-dev/lib
 
 ##@ Check

@@ -84,15 +84,15 @@ constexpr std::array<Vec2, 8> kFacingDirs{{
                                                 const field::FieldCamera& camera, bof3::core::PrecisionPolicy precision,
                                                 bool autorun) noexcept {
     field::FieldInput fi{};
-    fi.camera.view_held = (held & openbof::kInputAuxNorth) != 0u;
+    fi.camera.view_held = (held & sdk::kInputAuxNorth) != 0u;
     if (fi.camera.view_held) {
-        fi.camera.up = (held & openbof::kInputUp) != 0u;
-        fi.camera.down = (held & openbof::kInputDown) != 0u;
-        fi.camera.left = (held & openbof::kInputLeft) != 0u;
-        fi.camera.right = (held & openbof::kInputRight) != 0u;
+        fi.camera.up = (held & sdk::kInputUp) != 0u;
+        fi.camera.down = (held & sdk::kInputDown) != 0u;
+        fi.camera.left = (held & sdk::kInputLeft) != 0u;
+        fi.camera.right = (held & sdk::kInputRight) != 0u;
     } else {
-        const f32 ax = ResolveAxis(held, openbof::kInputLeft, openbof::kInputRight, move_x);
-        const f32 ay = ResolveAxis(held, openbof::kInputUp, openbof::kInputDown, move_y);
+        const f32 ax = ResolveAxis(held, sdk::kInputLeft, sdk::kInputRight, move_x);
+        const f32 ay = ResolveAxis(held, sdk::kInputUp, sdk::kInputDown, move_y);
 
         if (ax != 0.0f || ay != 0.0f) {
             const f32 yaw = camera.YawRadians();
@@ -109,13 +109,13 @@ constexpr std::array<Vec2, 8> kFacingDirs{{
         }
     }
 
-    const bool cancel_held = (held & openbof::kInputCancel) != 0u;
+    const bool cancel_held = (held & sdk::kInputCancel) != 0u;
     fi.dash = autorun ? !cancel_held : cancel_held;
-    fi.interact = (pressed & openbof::kInputConfirm) != 0u;
-    fi.personal_action = (pressed & openbof::kInputAction) != 0u;
-    fi.switch_leader = (pressed & openbof::kInputLeader) != 0u;
-    fi.camera.snap_right_90 = (pressed & openbof::kInputNext) != 0u;
-    fi.camera.snap_left_90 = (pressed & openbof::kInputPrevious) != 0u;
+    fi.interact = (pressed & sdk::kInputConfirm) != 0u;
+    fi.personal_action = (pressed & sdk::kInputAction) != 0u;
+    fi.switch_leader = (pressed & sdk::kInputLeader) != 0u;
+    fi.camera.snap_right_90 = (pressed & sdk::kInputNext) != 0u;
+    fi.camera.snap_left_90 = (pressed & sdk::kInputPrevious) != 0u;
     fi.camera.analog_yaw = look_x;
     fi.camera.analog_pitch = look_y;
     return fi;
@@ -275,12 +275,11 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
 }
 
 void EmitMenuNavigationSfx(ShellHost& host, u32 repeated, u32 pressed) noexcept {
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         host.PlaySfxCue(sfx::kConfirm);
-    } else if ((pressed & openbof::kInputCancel) != 0u) {
+    } else if ((pressed & sdk::kInputCancel) != 0u) {
         host.PlaySfxCue(sfx::kCancel);
-    } else if ((repeated & (openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight)) !=
-               0u) {
+    } else if ((repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
         host.PlaySfxCue(sfx::kCursor);
     }
 }
@@ -303,13 +302,13 @@ void EmitCampMenuSfx(ShellHost& host, menu::CampMenuSfx sfx_kind) noexcept {
 
 bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputFrame& in) {
     if (auto* camp = std::get_if<CampSceneState>(&scene)) {
-        if ((in.pressed & openbof::kInputMenu) != 0u) {
+        if ((in.pressed & sdk::kInputMenu) != 0u) {
             host.PlaySfxCue(sfx::kConfirm);
             host.EnterMenu(menu::CampMenuTab::Item, false);
             return true;
         }
-        const f32 ax = ResolveAxis(in.held, openbof::kInputLeft, openbof::kInputRight, in.move_x);
-        const f32 ay = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
+        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+        const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
         const auto out = camp->scene.Tick(in.fixed_dt, ax, ay, in.pressed, host.Registry(), host.Roster());
         HandleCampAction(host, camp->scene, out);
         return true;
@@ -602,22 +601,22 @@ void StepNpcFacingForInteract(FieldScene& field, u32 placement_id, f32 leader_x)
 [[nodiscard]] u8 ResolveFishingTechButton(u32 pressed) noexcept {
     constexpr u8 kTech3 = 3u;
     constexpr u8 kTech4 = 4u;
-    if ((pressed & openbof::kInputAction) != 0u) return 1u;
-    if ((pressed & openbof::kInputAuxNorth) != 0u) return 2u;
-    if ((pressed & openbof::kInputPrevious) != 0u) return kTech3;
-    if ((pressed & openbof::kInputNext) != 0u) return kTech4;
+    if ((pressed & sdk::kInputAction) != 0u) return 1u;
+    if ((pressed & sdk::kInputAuxNorth) != 0u) return 2u;
+    if ((pressed & sdk::kInputPrevious) != 0u) return kTech3;
+    if ((pressed & sdk::kInputNext) != 0u) return kTech4;
     return 0u;
 }
 
 void StepFairyVillageInput(ShellHost& host, FairyVillageScene& village, const TickInputFrame& in) {
     constexpr usize kFairyJobCount = 5u;
-    if ((in.repeated & openbof::kInputLeft) != 0u) {
+    if ((in.repeated & sdk::kInputLeft) != 0u) {
         const u8 prev = static_cast<u8>((static_cast<u8>(village.zone) + field::kCommuOverlayCount - 1u) %
                                         field::kCommuOverlayCount);
         village.zone = static_cast<field::CommuZone>(prev);
         village.controller.SetActiveZone(village.zone);
         host.PlaySfxCue(sfx::kCursor);
-    } else if ((in.repeated & openbof::kInputRight) != 0u) {
+    } else if ((in.repeated & sdk::kInputRight) != 0u) {
         const u8 next = static_cast<u8>((static_cast<u8>(village.zone) + 1u) % field::kCommuOverlayCount);
         village.zone = static_cast<field::CommuZone>(next);
         village.controller.SetActiveZone(village.zone);
@@ -625,14 +624,14 @@ void StepFairyVillageInput(ShellHost& host, FairyVillageScene& village, const Ti
     }
     const auto roster = village.controller.Fairies();
     if (!roster.empty()) {
-        if ((in.repeated & openbof::kInputUp) != 0u) {
+        if ((in.repeated & sdk::kInputUp) != 0u) {
             village.fairy_cursor = (village.fairy_cursor + roster.size() - 1u) % roster.size();
             host.PlaySfxCue(sfx::kCursor);
-        } else if ((in.repeated & openbof::kInputDown) != 0u) {
+        } else if ((in.repeated & sdk::kInputDown) != 0u) {
             village.fairy_cursor = (village.fairy_cursor + 1u) % roster.size();
             host.PlaySfxCue(sfx::kCursor);
         }
-        if ((in.pressed & openbof::kInputConfirm) != 0u) {
+        if ((in.pressed & sdk::kInputConfirm) != 0u) {
             const auto& f = roster[village.fairy_cursor % roster.size()];
             const auto next_job = static_cast<field::FairyJob>((static_cast<usize>(f.job) + 1u) % kFairyJobCount);
             (void)village.controller.AssignJob(f.id, next_job);
@@ -645,15 +644,15 @@ void StepFairyVillageInput(ShellHost& host, FairyVillageScene& village, const Ti
 bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInputFrame& in) {
     if (auto* wm = std::get_if<WorldMapScene>(&scene)) {
         const u16 warea = wm->world_area_id;
-        const f32 ax = ResolveAxis(in.held, openbof::kInputLeft, openbof::kInputRight, in.move_x);
-        const f32 az = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
+        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+        const f32 az = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
         const auto res = wm->controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt,
                                              &host.Rng(), &host.Bus());
         HandleWorldMapOutcome(host, warea, wm->controller.ActiveFieldMap(), res);
         return true;
     }
     if (auto* fishing = std::get_if<FishingScene>(&scene)) {
-        if ((in.pressed & openbof::kInputMenu) != 0u) {
+        if ((in.pressed & sdk::kInputMenu) != 0u) {
             host.PlaySfxCue(sfx::kCancel);
             host.ReturnToField();
             return true;
@@ -661,8 +660,8 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
         const auto prev_phase = fishing->controller.Phase();
         const u8 tech_btn = ResolveFishingTechButton(in.pressed);
         if (tech_btn != 0u) host.PlaySfxCue(sfx::kCursor);
-        const f32 ax = ResolveAxis(in.held, openbof::kInputLeft, openbof::kInputRight, in.move_x);
-        const f32 ay = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
+        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+        const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
         fishing->controller.Step(
             {.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held, .tech_button = tech_btn},
             static_cast<f32>(in.fixed_dt), &host.Bus());
@@ -673,7 +672,7 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
         return true;
     }
     if (auto* village = std::get_if<FairyVillageScene>(&scene)) {
-        if ((in.pressed & (openbof::kInputCancel | openbof::kInputMenu)) != 0u) {
+        if ((in.pressed & (sdk::kInputCancel | sdk::kInputMenu)) != 0u) {
             host.PlaySfxCue(sfx::kCancel);
             host.ReturnToField();
             return true;
@@ -704,7 +703,7 @@ ShellHost::~ShellHost() {
     Unload(m_services, false);
 }
 
-bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) {
+bool ShellHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     m_services = services;
     AttachContentFromServices(services);
     EnsureDefaultParty();
@@ -712,7 +711,7 @@ bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) 
     m_render.ReleaseRetainedMeshes(services);
     m_render.uploaded_stamps.clear();
     m_ui_presenter.Unload(services);
-    if (m_content != nullptr && openbof::SupportsRender(services)) {
+    if (m_content != nullptr && sdk::SupportsRender(services)) {
         (void)m_ui_presenter.Upload(services, *m_content);
     }
     if (is_reload) {
@@ -724,11 +723,11 @@ bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) 
     return true;
 }
 
-void ShellHost::Quiesce(const openbof::HostServiceTable* services, bool /*is_reload*/) noexcept {
+void ShellHost::Quiesce(const sdk::HostServiceTable* services, bool /*is_reload*/) noexcept {
     CloseVideoStream(services);
 }
 
-void ShellHost::Unload(const openbof::HostServiceTable* services, bool /*is_reload*/) noexcept {
+void ShellHost::Unload(const sdk::HostServiceTable* services, bool /*is_reload*/) noexcept {
     CloseVideoStream(services);
     m_ui_presenter.Unload(services);
     m_spu_attached = false;
@@ -885,9 +884,9 @@ void ShellHost::ApplyStoryPartySetup(u32 preset_id) {
     return score_idx;
 }
 
-void PlayAudioScoreTrack(const openbof::HostServiceTable* services, const GameContent* content, u32 score_idx,
-                         bool loop, u64& active_track) noexcept {
-    if (!openbof::SupportsAudio(services) || services->audio->play_music == nullptr) return;
+void PlayAudioScoreTrack(const sdk::HostServiceTable* services, const GameContent* content, u32 score_idx, bool loop,
+                         u64& active_track) noexcept {
+    if (!sdk::SupportsAudio(services) || services->audio->play_music == nullptr) return;
     if (const u64 tid = ResolveScoreTrackId(content, score_idx); tid != 0u) {
         (void)services->audio->play_music(services->host, tid, 1.0f, loop);
         active_track = tid;
@@ -1271,12 +1270,12 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
         StepFieldDialogue(field, repeated, pressed, fixed_dt);
         return;
     }
-    if ((pressed & openbof::kInputMenu) != 0u) {
+    if ((pressed & sdk::kInputMenu) != 0u) {
         EnterMenu(menu::CampMenuTab::Item, true);
         return;
     }
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
-    if ((pressed & openbof::kInputConfirm) != 0u && TryFieldInteract(field, area)) {
+    if ((pressed & sdk::kInputConfirm) != 0u && TryFieldInteract(field, area)) {
         return;
     }
     const field::FieldInput fi = BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y,
@@ -1346,7 +1345,7 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
     }
     if (m_ending_credits_active) {
         ++m_ending_credits_ticks;
-        if ((pressed & (openbof::kInputConfirm | openbof::kInputCancel)) != 0u) {
+        if ((pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
             m_ending_credits_active = false;
             EnterTitle(nullptr);
         }
@@ -1374,7 +1373,7 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
     (void)StepWorldOrMinigameTick(*this, m_scene, in);
 }
 
-void ShellHost::Tick(const openbof::HostServiceTable* services, f64 engine_dt) {
+void ShellHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_services = services;
     m_memory.BeginFrame(false);
     u32 held = 0u;
@@ -1385,7 +1384,7 @@ void ShellHost::Tick(const openbof::HostServiceTable* services, f64 engine_dt) {
     f32 look_x = 0.0f;
     f32 look_y = 0.0f;
     if (services != nullptr && services->read_input != nullptr) {
-        openbof::GameInput in{};
+        sdk::GameInput in{};
         if (services->read_input(services->host, &in)) {
             held = in.held_mask;
             pressed = in.pressed_mask;

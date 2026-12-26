@@ -14,17 +14,17 @@ The unified `engine/base/` layer provides modular targets (`engine_scalars`, `en
 
 - `core`, `io`, `platform`, `rhi`, `slang`, `audio`, `media`, `anim`, `physics`, `nav`, `sim`, `client`
 - `bof3::{retail,data,l10n}` strictly inside `games/bof3/`
-- `openbof`, `openbof::modding` in `sdk/`
+- `openbof`, `sdk::modding` in `sdk/`
 
 Guidelines:
 
 - Keep public interfaces shallow and implementations deep. Pass explicit inputs and outputs instead of reaching into ambient state or hidden globals.
 - Favor flat composition over deep inheritance hierarchies and use narrow, swappable interfaces at backend seams (`engine/rhi`, `engine/slang`, platform, audio).
-- Group related private state or service pointers into segregated nested domain structs (for example `SimWorld`, `Client`, and `openbof::HostServices`) and versioned sub-table pointers instead of wide flat member lists.
+- Group related private state or service pointers into segregated nested domain structs (for example `SimWorld`, `Client`, and `sdk::HostServices`) and versioned sub-table pointers instead of wide flat member lists.
 - Model lifecycle and mode transitions with explicit state (`enum class State` or `std::variant` with validated transition functions) instead of scattered booleans, flags, or stacked conditionals.
 - Use strict typed interfaces, ABIs, and arguments; prefer clear data structures over clever code unless profiling shows a measurable gain; and normalize edge cases at the seam so callers run one uniform main path (for example `client::ViewportProjection` handles any positive finite aspect ratio with one Hor+ formula).
 - Keep hot-path data contiguous and data-oriented, and avoid heap allocation in steady-state simulation, render, and real-time audio callbacks.
-- Keep game modules dynamically loaded (`game.{so,dylib,dll}`) behind pure C11 or declared SDK contracts. Do not link `engine_client`, `libSDL3`, or `bof3_importer` into `engine_sim`, `game.so`, or `openbof_headless`.
+- Keep game modules dynamically loaded (`game.{so,dylib,dll}`) behind pure C11 or declared SDK contracts. Do not link `engine_client`, `libSDL3`, or `bof3_importer` into `engine_sim`, `game.so`, or `host_headless`.
 - Keep every public header self-contained; verify with `cmake --build --preset linux-debug --target all_verify_interface_header_sets`.
 
 ## Authoritative engine and Rust FFI boundary
@@ -34,7 +34,7 @@ Rust is allowed at the application/consumer layer (CLIs, editors, tools); everyt
 - Do not re-own engine runtime logic in Rust.
 - Do not add Rust toolchains, crates, or build dependencies to `engine/` or `sdk/`.
 - Version C ABI structs with `abi_version` and `struct_size` instead of `V1` or `V2` struct suffixes (`rules/ast-grep/no-version-suffix-api.yml`).
-- Preserve C11 types and layouts in public C headers (`sdk/ffi/include/openbof/ffi.h` v2, `sdk/ffi/include/openbof/editor_host.h` v1, `sdk/abi/include/engine/sim/game_api_abi.h` v1, `sdk/abi/include/openbof/sdk/game_api.h`, `engine/base/include/engine/base/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `OpenBOF::Headless`, `openbof_game_sdk`, and `engine::game_abi` stable.
+- Preserve C11 types and layouts in public C headers (`sdk/ffi/include/openbof/ffi.h` v2, `sdk/ffi/include/openbof/editor_host.h` v1, `sdk/abi/include/engine/sim/game_api_abi.h` v1, `sdk/abi/include/sdk/game_api.h`, `engine/base/include/engine/base/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `Engine::Headless`, `engine_game_sdk`, and `engine::game_abi` stable.
 
 ## Naming and prefix policy
 
@@ -42,9 +42,9 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 
 - Reserve `bof3_` targets and `bof3::` namespaces strictly for `games/bof3/`, using natural domain namespaces such as `bof3::domain::scenario` instead of cryptic PS1 `sys/` folders.
 - Never place `bof3` or `openbof3` tokens inside `engine/` paths, sources, headers, or CMake files (`cmake/CheckLayerHygiene.cmake`).
-- Use the zero-dependency module contract `<contract/game_module.hpp>` (`namespace contract`, re-exported as `<openbof/contract.hpp>` in `namespace openbof`) and `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory` in `<engine/base/containers/arena.hpp>`. Do not use `Engine*` or `ENGINE_*` prefixes in C++ code; keep C11 `extern "C"` ABI headers compatible for C11 and Rust consumers.
+- Use the zero-dependency module contract `<contract/game_module.hpp>` (`namespace contract`, re-exported as `<sdk/contract.hpp>` in `namespace openbof`) and `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory` in `<engine/base/containers/arena.hpp>`. Do not use `Engine*` or `ENGINE_*` prefixes in C++ code; keep C11 `extern "C"` ABI headers compatible for C11 and Rust consumers.
 - Enforce naming, prefix, namespace, and layer boundaries with the five AST rules in `rules/ast-grep/`: `natural-naming.yml`, `no-engine-prefix-in-cpp.yml`, `canonical-namespaces.yml`, `strict-layer-includes.yml`, and `cross-layer-namespaces.yml`.
-- Use `engine::warnings`, `engine::test_main`, `openbof_headless`, `openbof_client` (`OUTPUT_NAME openbof`), `openbof::sdk_*`, `openbof_benchmarks`, `openbof_layer_hygiene`, and `openbof_dependency_graph` for shared infrastructure.
+- Use `engine::warnings`, `engine::test_main`, `host_headless`, `host_desktop` (`OUTPUT_NAME openbof`), `sdk::sdk_*`, `openbof_benchmarks`, `engine_layer_hygiene`, and `engine_dependency_graph` for shared infrastructure.
 
 ## Functions, types, files, and arguments
 

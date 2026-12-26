@@ -11,8 +11,8 @@
 #include <bof3/systems/party/party.hpp>
 #include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::menu {
@@ -66,11 +66,11 @@ struct CampStation {
 };
 
 struct CampRenderBatch {
-    std::vector<openbof::MeshVertex> vertices{};
+    std::vector<sdk::MeshVertex> vertices{};
     std::vector<u32> indices{};
-    std::vector<openbof::SpriteDraw> sprites{};
-    openbof::CameraView camera{};
-    openbof::SceneEnvironment environment{};
+    std::vector<sdk::SpriteDraw> sprites{};
+    sdk::CameraView camera{};
+    sdk::SceneEnvironment environment{};
     bool used_emi_geometry = false;
     usize master_doll_count = 0u;
 };

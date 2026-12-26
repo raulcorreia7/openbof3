@@ -3,7 +3,7 @@ include(GNUInstallDirs)
 set(_ffi_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ffi.h" "${_ffi_staged_inc}/openbof/ffi.h" COPYONLY)
 
-openbof_library(openbof_ffi
+engine_library(openbof_ffi
 	TYPE SHARED
 	ALIAS openbof::ffi
 	HEADER_BASE "${_ffi_staged_inc}"
@@ -58,7 +58,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openbof_ffi.pc"
 )
 
 if(BUILD_TESTING)
-	openbof_test(sdk_ffi_c_test
+	engine_test(sdk_ffi_c_test
 		SOURCES tests/ffi_c_test.c
 		LIBS openbof::ffi
 		NO_TEST_MAIN

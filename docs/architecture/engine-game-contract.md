@@ -4,16 +4,16 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 
 ## ABI boundaries
 
-[`GameHost`](../../engine/sim/module/game_host.cpp) loads dynamic and static game modules through the single flat versioned C11 contract in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/game_api_abi.h), exported via `engine_game_module_get_api` ([`sdk/abi/include/openbof/sdk/game_api.h`](../../sdk/abi/game_api.h)):
+[`GameHost`](../../engine/sim/module/game_host.cpp) loads dynamic and static game modules through the single flat versioned C11 contract in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/game_api_abi.h), exported via `engine_game_module_get_api` ([`sdk/abi/include/sdk/game_api.h`](../../sdk/abi/game_api.h)):
 
 - **Strict DSO isolation:** Never cross the DSO boundary with `entt::registry`, `entt::dispatcher`, `entt::meta_ctx`, or C++ STL types. Each module owns its internal ECS and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`), and `GameHost::SaveModuleState` / `RestoreModuleState` drive Play-In-Editor rollback snapshots.
-- **Zero-dependency C++23 wrappers:** [`sdk/abi/include/contract/game_module.hpp`](../../sdk/abi/game_module.hpp) (`namespace contract`, used by `engine/`) and [`sdk/abi/include/openbof/contract.hpp`](../../sdk/abi/contract.hpp) (`namespace openbof`, used by `sdk/` and `games/`) eliminate `Engine*` prefixes from C++ code. Heap allocations route through `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory`.
+- **Zero-dependency C++23 wrappers:** [`sdk/abi/include/contract/game_module.hpp`](../../sdk/abi/game_module.hpp) (`namespace contract`, used by `engine/`) and [`sdk/abi/include/sdk/contract.hpp`](../../sdk/abi/contract.hpp) (`namespace openbof`, used by `sdk/` and `games/`) eliminate `Engine*` prefixes from C++ code. Heap allocations route through `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory`.
 - **BOF3 implementation:** [`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp) and [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp) implement the flat `GameModuleContract` contract.
 - **Contract verification:** Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp) and [`module_hot_reload_test.cpp`](../../engine/sim/tests/module_hot_reload_test.cpp).
 
 ```text
 +-------------------------------------------------------------------------+
-| Host Process (openbof_client / openbof_headless)                        |
+| Host Process (host_desktop / host_headless)                        |
 |  Owns: SimWorld (entt::registry + entt::meta_ctx + EventBus +           |
 |        MemoryContext), AsyncVFS, AssetSystem, JobSystem, RNGHub,        |
 |        RHI Device, AudioEngine, GameHost                                |
@@ -96,7 +96,7 @@ Platform loader calls stay isolated inside [`engine/base/include/engine/base/dyn
 
 ## Arena memory tiers and cross-boundary ownership
 
-General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `openbof_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/memory_context.hpp`](../../engine/core/memory/memory_context.hpp)):
+General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `host_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/memory_context.hpp`](../../engine/core/memory/memory_context.hpp)):
 
 | Tier | Type                                  | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
 | ---- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |

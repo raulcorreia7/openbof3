@@ -5,8 +5,8 @@
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/field/field_camera.hpp>
 #include <engine/core/random/rng.hpp>
-#include <openbof/contract.hpp>
 
+#include <sdk/contract.hpp>
 #include <vector>
 
 namespace bof3::field {
@@ -52,15 +52,15 @@ public:
     [[nodiscard]] i32 SampleSidebandPlumeJitter(u32 cell_x, u32 cell_y, u32 layer, u64 frame_count,
                                                 bool in_extended_margin) noexcept;
 
-    [[nodiscard]] Span<const openbof::MeshDraw> LastMeshDraws() const noexcept { return m_draws; }
-    [[nodiscard]] Span<const openbof::MeshVertex> LastVertices() const noexcept { return m_vertices; }
+    [[nodiscard]] Span<const sdk::MeshDraw> LastMeshDraws() const noexcept { return m_draws; }
+    [[nodiscard]] Span<const sdk::MeshVertex> LastVertices() const noexcept { return m_vertices; }
     [[nodiscard]] Span<const u32> LastIndices() const noexcept { return m_indices; }
 
 private:
     ::core::RNGHub m_sideband_hub;
-    std::vector<openbof::MeshVertex> m_vertices{};
+    std::vector<sdk::MeshVertex> m_vertices{};
     std::vector<u32> m_indices{};
-    std::vector<openbof::MeshDraw> m_draws{};
+    std::vector<sdk::MeshDraw> m_draws{};
 };
 
 using AreaPresenter = FieldRenderer;

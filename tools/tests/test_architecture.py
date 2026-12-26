@@ -144,7 +144,7 @@ class ArchitectureTests(unittest.TestCase):
                 "cross-layer-namespaces-games",
             ),
             "engine/sim/bad_ns_ref.cpp": (
-                "openbof::HostServices s{};",
+                "sdk::HostServices s{};",
                 "cross-layer-namespaces-engine",
             ),
             "sdk/abi/bad_ns_ref.cpp": (
@@ -171,7 +171,7 @@ class ArchitectureTests(unittest.TestCase):
             "games/sample/src/alias.cpp": "u32 value = 0;",
             "engine/core/hero.cpp": 'const char *hero = "Hero";',
             "sdk/abi/ok.hpp": "#include <engine/sim/game_api_abi.h>",
-            "games/bof3/src/ok_contract.cpp": "openbof::CameraView cam{};",
+            "games/bof3/src/ok_contract.cpp": "sdk::CameraView cam{};",
             "engine/sim/ok_abi.cpp": "contract::CameraView cam{};",
             "engine/sim/ok_coord.cpp": "class FooCoordinator {};",
         }

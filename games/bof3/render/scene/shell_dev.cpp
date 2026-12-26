@@ -121,8 +121,7 @@ bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* o
 
 } // namespace
 
-bool ShellHost::ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* /*mod_paths*/,
-                           usize mod_count) {
+bool ShellHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* /*mod_paths*/, usize mod_count) {
     m_services = services;
     m_rules_registered = false;
     InitializeModdingAndAudio(services);

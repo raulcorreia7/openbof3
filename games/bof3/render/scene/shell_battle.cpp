@@ -453,21 +453,21 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
 
 void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 pressed) {
     const usize count = battle.submenu_entries.size();
-    if ((pressed & openbof::kInputCancel) != 0u) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
         ClearBattleSubmenu(battle);
         host.PlaySfxCue(sfx::kCancel);
         return;
     }
     if (count > 0u) {
-        if ((repeated & openbof::kInputUp) != 0u) {
+        if ((repeated & sdk::kInputUp) != 0u) {
             battle.submenu_cursor = (battle.submenu_cursor + count - 1u) % count;
             host.PlaySfxCue(sfx::kCursor);
-        } else if ((repeated & openbof::kInputDown) != 0u) {
+        } else if ((repeated & sdk::kInputDown) != 0u) {
             battle.submenu_cursor = (battle.submenu_cursor + 1u) % count;
             host.PlaySfxCue(sfx::kCursor);
         }
     }
-    if ((pressed & openbof::kInputConfirm) != 0u) {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
         ConfirmBattleSubmenuSelection(host, battle);
     }
 }
@@ -1090,7 +1090,7 @@ void AdvanceEnemyDeathTimers(const sim::EntityStore& reg, BattleScene& battle) n
 }
 
 bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed) {
-    const bool ack = (pressed & (openbof::kInputConfirm | openbof::kInputCancel)) != 0u;
+    const bool ack = (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u;
     switch (battle.phase) {
     case BattlePhase::Victory:
         AdvanceEnemyDeathTimers(host.Registry(), battle);
@@ -1203,7 +1203,7 @@ void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     if (TryAutoCommitBerserkMember(*this, battle)) return;
 
     if (battle.auto_battle) {
-        if ((pressed & openbof::kInputCancel) != 0u) {
+        if ((pressed & sdk::kInputCancel) != 0u) {
             battle.auto_battle = false;
             battle.banner = "Auto-Battle Off";
             PlaySfxCue(sfx::kCancel);
@@ -1220,16 +1220,16 @@ void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     }
 
     const battle::RingInput r_in{
-        .up = (repeated & openbof::kInputUp) != 0u,
-        .down = (repeated & openbof::kInputDown) != 0u,
-        .left = (repeated & openbof::kInputLeft) != 0u,
-        .right = (repeated & openbof::kInputRight) != 0u,
-        .shoulder_left = (pressed & openbof::kInputPrevious) != 0u,
-        .shoulder_right = (pressed & openbof::kInputNext) != 0u,
-        .confirm = (pressed & openbof::kInputConfirm) != 0u,
-        .cancel = (pressed & openbof::kInputCancel) != 0u,
-        .toggle_all = (pressed & openbof::kInputAction) != 0u,
-        .toggle_observe = (pressed & openbof::kInputAuxNorth) != 0u,
+        .up = (repeated & sdk::kInputUp) != 0u,
+        .down = (repeated & sdk::kInputDown) != 0u,
+        .left = (repeated & sdk::kInputLeft) != 0u,
+        .right = (repeated & sdk::kInputRight) != 0u,
+        .shoulder_left = (pressed & sdk::kInputPrevious) != 0u,
+        .shoulder_right = (pressed & sdk::kInputNext) != 0u,
+        .confirm = (pressed & sdk::kInputConfirm) != 0u,
+        .cancel = (pressed & sdk::kInputCancel) != 0u,
+        .toggle_all = (pressed & sdk::kInputAction) != 0u,
+        .toggle_observe = (pressed & sdk::kInputAuxNorth) != 0u,
     };
     const auto res = battle.ring.HandleInput(r_in);
     if (res.cancelled_member) {
@@ -1254,10 +1254,9 @@ void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     } else if (res.committed) {
         PlaySfxCue(sfx::kConfirm);
         CommitPlayerCommand(*this, battle, res);
-    } else if ((repeated & (openbof::kInputLeft | openbof::kInputRight | openbof::kInputUp | openbof::kInputDown)) !=
-                   0u ||
-               (pressed & (openbof::kInputPrevious | openbof::kInputNext | openbof::kInputAuxNorth)) != 0u) {
-        PlaySfxCue((pressed & (openbof::kInputPrevious | openbof::kInputNext)) != 0u ? sfx::kRingSwitch : sfx::kCursor);
+    } else if ((repeated & (sdk::kInputLeft | sdk::kInputRight | sdk::kInputUp | sdk::kInputDown)) != 0u ||
+               (pressed & (sdk::kInputPrevious | sdk::kInputNext | sdk::kInputAuxNorth)) != 0u) {
+        PlaySfxCue((pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u ? sfx::kRingSwitch : sfx::kCursor);
     }
 }
 

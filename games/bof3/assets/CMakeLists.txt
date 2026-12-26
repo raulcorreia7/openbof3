@@ -57,7 +57,7 @@ target_sources(bof3_schema PUBLIC
 target_link_libraries(bof3_schema
 	PUBLIC
 		bof3::gameplay
-		openbof::sdk_api
+		sdk::api
 	PRIVATE
 		engine::warnings
 )
@@ -297,7 +297,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		bof3::gameplay
 		bof3::importer
 		bof3::schema
-		openbof::sdk_client
+		sdk::client
 		bof3::formats
 		engine::test_main
 		engine::warnings
