@@ -104,6 +104,7 @@ struct CampMenuBindings {
     CampMenuConfig* config = nullptr;
     bool in_dungeon = false;
     bool free_skill_notes = false;
+    bool allow_dev_room = false;
 };
 
 enum class CampMenuResult : u8 {
@@ -111,6 +112,7 @@ enum class CampMenuResult : u8 {
     Closed = 1,
     WarpRequested = 2,
     EscapeRequested = 3,
+    EnterDevRoom = 4,
 };
 
 enum class CampMenuSfx : u8 {
@@ -184,7 +186,7 @@ private:
     CampMenuResult TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     void TickFormation(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     void TickSkill(u32 repeated, u32 pressed, CampMenuBindings& bindings);
-    void TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings);
+    CampMenuResult TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings);
 
     CampMenuTab m_tab = CampMenuTab::Item;
     usize m_member_index = 0u;

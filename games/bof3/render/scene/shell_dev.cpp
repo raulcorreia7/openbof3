@@ -225,7 +225,7 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
     if (verb == "help") {
         return WriteBufferReply(
             "commands: help status trace save load open_menu enter_battle enter_world_map enter_fishing "
-            "enter_fairy_village warp precision difficulty dragon_tier",
+            "enter_fairy_village warp precision difficulty dragon_tier dev_room exit_dev_room",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {
@@ -257,6 +257,21 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         const StrView mode = NextToken(rest);
         if (!SetPrecisionFromName(mode)) return false;
         return WriteBufferReply("ok: precision=" + Str{mode}, out_reply, capacity, out_size);
+    }
+    if (verb == "dev_room") {
+        const DevRoomEntryVerdict verdict = TryEnterDevRoom();
+        if (verdict != DevRoomEntryVerdict::Allowed) {
+            return WriteBufferReply("refused: " + Str{DevRoomVerdictReason(verdict)}, out_reply, capacity, out_size);
+        }
+        return WriteBufferReply("ok: entered dev_room", out_reply, capacity, out_size);
+    }
+    if (verb == "exit_dev_room") {
+        const auto* field = std::get_if<FieldScene>(&m_scene);
+        if (field == nullptr || !IsDevRoomArea(field->area_id)) {
+            return WriteBufferReply("refused: not in dev_room", out_reply, capacity, out_size);
+        }
+        ExitDevRoom();
+        return WriteBufferReply("ok: exited dev_room", out_reply, capacity, out_size);
     }
     if (TryExecScalingCommand(m_scaling_state, verb, rest, out_reply, capacity, out_size)) {
         return true;

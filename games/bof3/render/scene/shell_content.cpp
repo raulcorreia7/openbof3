@@ -235,6 +235,18 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_render.uploaded_stamps.clear();
     m_ui_presenter.Unload(m_services);
 
+    if (IsDevRoomArea(field.area_id)) {
+        if (m_dev_room_map.width == 0u) BuildDevRoomFieldMap(m_dev_room_map);
+        m_current_area = &m_dev_room_map;
+        field.area_slug = Str{kDevRoomAreaSlug};
+        const Vec3 final_spawn = explicit_spawn.value_or(kDevRoomHubSpawn);
+        field.controller.SetPrecisionPolicy(m_precision);
+        field.controller.LoadArea(*m_current_area, final_spawn, 0u);
+        field.active_encounter_rate = 0u;
+        field.setup_records_executed = 0u;
+        return;
+    }
+
     if (m_content != nullptr) {
         u32 area_idx = field.area_id;
         if (const auto found = m_content->FindAreaIndex(field.area_slug); found.has_value()) {

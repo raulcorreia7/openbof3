@@ -314,12 +314,20 @@ bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputF
         return true;
     }
     if (auto* menu_scene = std::get_if<MenuScene>(&scene)) {
-        menu::CampMenuBindings bindings{&host.Registry(), &host.Roster(),      &host.Inventory(),
-                                        host.Content(),   &menu_scene->config, menu_scene->in_dungeon};
+        menu::CampMenuBindings bindings{&host.Registry(),
+                                        &host.Roster(),
+                                        &host.Inventory(),
+                                        host.Content(),
+                                        &menu_scene->config,
+                                        menu_scene->in_dungeon,
+                                        false,
+                                        host.CanEnterDevRoom() == DevRoomEntryVerdict::Allowed};
         const auto res = menu_scene->camp_menu.Tick(in.repeated, in.pressed, bindings);
         EmitCampMenuSfx(host, menu_scene->camp_menu.LastSfx());
         host.ApplyMenuConfig(menu_scene->config, menu_scene->camp_menu.SelectedFormation());
-        if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
+        if (res == menu::CampMenuResult::EnterDevRoom) {
+            (void)host.TryEnterDevRoom();
+        } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
             host.BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
         } else if (res != menu::CampMenuResult::Active) {
             host.ReturnToField();
@@ -1018,6 +1026,11 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     const Placement* best = FindBestInteractTarget(area, m_story, lp, field.controller.Leader().facing);
     if (best == nullptr) return false;
 
+    if (IsDevRoomArea(field.area_id)) {
+        StepNpcFacingForInteract(field, best->id, lp.x);
+        return HandleDevRoomInteract(field, *best);
+    }
+
     if (best->kind == PlacementKind::Chest) {
         const u32 flag_bit = kChestFlagBase + (u32{field.area_id} * 32u + (best->id & 31u));
         if (m_flags.Test(flag_bit)) return false;
@@ -1140,6 +1153,8 @@ void ShellHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, 
         EnterInn(menu::InnOffer{.base_cost = std::max<u32>(kMinInnCost, param)});
     } else if (action == FieldDialogueAction::StoryChoice && choice >= 0) {
         m_scenario_state.script_vars[0] = static_cast<u8>(static_cast<u32>(choice) & kByteMask);
+    } else if (action == FieldDialogueAction::DevRoomExitConfirm && choice == 0) {
+        ExitDevRoom();
     }
 }
 
@@ -1290,11 +1305,13 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     m_render.emitter.BeginFrame();
     StepFieldActorScripts(field, area);
     if (!std::holds_alternative<FieldScene>(m_scene)) return;
-    StepFieldScenarioAndArea(field, pressed);
-    if (!std::holds_alternative<FieldScene>(m_scene)) return;
+    if (!IsDevRoomArea(field.area_id)) {
+        StepFieldScenarioAndArea(field, pressed);
+        if (!std::holds_alternative<FieldScene>(m_scene)) return;
+    }
 
     CheckFieldPortalsAndMusic(field, area);
-    if (report.swirl_completed && !area.units.empty()) {
+    if (!IsDevRoomArea(field.area_id) && report.swirl_completed && !area.units.empty()) {
         TriggerAreaEncounter(*this, area);
     }
 }

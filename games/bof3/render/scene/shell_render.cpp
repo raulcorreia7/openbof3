@@ -1061,6 +1061,8 @@ void ShellHost::RenderMenuScene(const sdk::HostServiceTable* services, const Men
         .content = m_content,
         .config = &cfg,
         .in_dungeon = menu_scene.in_dungeon,
+        .free_skill_notes = false,
+        .allow_dev_room = (CanEnterDevRoom() == DevRoomEntryVerdict::Allowed),
     };
     ui::RenderCampMenu(menu_scene.camp_menu, m_ui_presenter, m_render.ui_batch, bindings,
                        static_cast<u32>(m_tick_count), static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
@@ -1088,6 +1090,9 @@ void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
 ScenePhase ShellHost::CurrentScenePhase() const noexcept {
     if (m_ending_credits_active) return ScenePhase::Credits;
     if (std::holds_alternative<TitleScene>(m_scene)) return ScenePhase::BootOrFrontend;
+    if (const auto* field = std::get_if<FieldScene>(&m_scene); field != nullptr && IsDevRoomArea(field->area_id)) {
+        return ScenePhase::DevRoom;
+    }
     if (std::holds_alternative<CampSceneState>(m_scene) || std::holds_alternative<MenuScene>(m_scene) ||
         std::holds_alternative<InnScene>(m_scene) || std::holds_alternative<ShopScene>(m_scene)) {
         return ScenePhase::InGameMenu;

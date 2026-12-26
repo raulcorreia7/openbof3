@@ -29,7 +29,9 @@ constexpr usize kConfigRowSpeed = 1u;
 constexpr usize kConfigRowStereo = 2u;
 constexpr usize kConfigRowCursor = 3u;
 constexpr usize kConfigRowVibration = 4u;
+constexpr usize kConfigRowDevRoom = 5u;
 constexpr usize kConfigRowCount = 5u;
+constexpr usize kConfigRowCountWithDevRoom = 6u;
 constexpr usize kFieldMagicRowCount = 5u;
 constexpr usize kFieldMagicRowPurify = 3u;
 constexpr usize kFieldMagicRowRevive = 4u;
@@ -633,12 +635,22 @@ void CampMenu::TickSkill(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
     }
 }
 
-void CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
-    if (bindings.config == nullptr) return;
-    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + kConfigRowCount - 1u) % kConfigRowCount;
-    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % kConfigRowCount;
+CampMenuResult CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
+    if (bindings.config == nullptr) return CampMenuResult::Active;
+    const usize row_count = bindings.allow_dev_room ? kConfigRowCountWithDevRoom : kConfigRowCount;
+    if (m_row >= row_count) m_row = 0u;
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + row_count - 1u) % row_count;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % row_count;
+    if (m_row == kConfigRowDevRoom && bindings.allow_dev_room) {
+        if ((pressed & sdk::kInputConfirm) != 0u) {
+            m_open = false;
+            m_last_sfx = CampMenuSfx::Confirm;
+            return CampMenuResult::EnterDevRoom;
+        }
+        return CampMenuResult::Active;
+    }
     const bool toggle = (pressed & (sdk::kInputConfirm | sdk::kInputLeft | sdk::kInputRight)) != 0u;
-    if (!toggle) return;
+    if (!toggle) return CampMenuResult::Active;
     switch (m_row) {
     case kConfigRowSkin:
         bindings.config->window_skin = static_cast<u8>((bindings.config->window_skin + 1u) % kMaxWindowSkins);
@@ -658,6 +670,7 @@ void CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings& bindings)
     default:
         break;
     }
+    return CampMenuResult::Active;
 }
 
 namespace {
@@ -728,8 +741,7 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
         TickSkill(repeated, pressed, bindings);
         break;
     case CampMenuTab::Config:
-        TickConfig(repeated, pressed, bindings);
-        break;
+        return TickConfig(repeated, pressed, bindings);
     case CampMenuTab::Count:
         break;
     }

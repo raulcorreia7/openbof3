@@ -5,6 +5,7 @@
 
 #include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
+#include <bof3/render/scene/dev_room.hpp>
 #include <bof3/render/scene/scene_phase.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
@@ -190,6 +191,7 @@ enum class FieldDialogueAction : u8 {
     SaveStatue,
     InnConfirm,
     StoryChoice,
+    DevRoomExitConfirm,
 };
 
 struct FieldScene {
@@ -481,6 +483,12 @@ public:
     bool EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog = nullptr);
     void EnterFairyVillage(field::CommuZone zone = field::CommuZone::VillageHub,
                            const bof3::core::CatalogView* catalog = nullptr);
+    [[nodiscard]] bool IsBlockingStoryArea(u16 area_id) const noexcept;
+    [[nodiscard]] DevRoomEntryVerdict CanEnterDevRoom() const noexcept;
+    [[nodiscard]] DevRoomEntryVerdict TryEnterDevRoom();
+    void ExitDevRoom();
+    [[nodiscard]] bool HandleDevRoomInteract(FieldScene& field, const Placement& target);
+    [[nodiscard]] const DevRoomReturnSnapshot& DevRoomReturn() const noexcept { return m_dev_room_return; }
 
     [[nodiscard]] const story::ProgramRegistry<story::ScenarioProgram>& Scenarios() const noexcept {
         return m_scenarios;
@@ -687,6 +695,10 @@ private:
     script::ActorScriptHost m_actor_script_host{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
     battle::ScalingRuntimeState m_scaling_state{};
+    DevRoomReturnSnapshot m_dev_room_return{};
+    FieldMap m_dev_room_map{};
+    u8 m_dev_room_level_tier = 0u;
+    u8 m_dev_room_scaling_tier = 0u;
 
     const sdk::HostServiceTable* m_services = nullptr;
     const GameContent* m_content = nullptr;

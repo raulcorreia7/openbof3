@@ -156,16 +156,21 @@ void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings&
                   false);
 }
 
-void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* cfg, usize selected_row) {
+void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* cfg, usize selected_row,
+                         bool allow_dev_room) {
     if (cfg == nullptr) return;
     constexpr usize kRowCursorMemory = 3u;
     constexpr usize kRowVibration = 4u;
+    constexpr usize kRowDevRoom = 5u;
     RenderCampRow(ctx, 0u, std::format("Window {}", WindowPaletteName(cfg->window_skin)), selected_row == 0u);
     RenderCampRow(ctx, 1u, std::format("Msg Spd {}", cfg->message_speed), selected_row == 1u);
     RenderCampRow(ctx, 2u, cfg->stereo ? "Sound Stereo" : "Sound Mono", selected_row == 2u);
     RenderCampRow(ctx, kRowCursorMemory, cfg->cursor_memory ? "Cursor Mem On" : "Cursor Mem Off",
                   selected_row == kRowCursorMemory);
     RenderCampRow(ctx, kRowVibration, cfg->vibration ? "Vibrate On" : "Vibrate Off", selected_row == kRowVibration);
+    if (allow_dev_room) {
+        RenderCampRow(ctx, kRowDevRoom, "Dev Room", selected_row == kRowDevRoom);
+    }
 }
 
 constexpr sdk::ColorRGBA kCriticalStatColor{0.95f, 0.32f, 0.32f, 1.0f};
@@ -427,7 +432,7 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         RenderCampSkillTab(ctx, bindings, active_member, menu.SelectedRow());
         break;
     case menu::CampMenuTab::Config:
-        RenderCampConfigTab(ctx, bindings.config, menu.SelectedRow());
+        RenderCampConfigTab(ctx, bindings.config, menu.SelectedRow(), bindings.allow_dev_room);
         break;
     case menu::CampMenuTab::Count:
         break;

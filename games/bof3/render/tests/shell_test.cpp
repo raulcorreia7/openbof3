@@ -2193,4 +2193,128 @@ TEST_CASE("bof3_shell: ExecDevCommand updates difficulty and dragon_tier reflect
     CHECK(world_json.contains("\"dragon_tier\":14"));
 }
 
+TEST_CASE("bof3_shell: Dev Room enforces blocking-area/cutscene refusal, zero encounters, walk-in rooms, and in-place "
+          "fights") {
+    ShellHost host{};
+    // Refused on Title screen.
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::BlockedNotInGameplay);
+    CHECK(host.TryEnterDevRoom() == DevRoomEntryVerdict::BlockedNotInGameplay);
+
+    // Refused during Dauna Mine prologue blocking lock (scenario 1, step < 4).
+    host.RunScenarioInit(story::kScenarioIdDaunaMine);
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{6.0f, 0.0f, 7.0f});
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::BlockedStoryLockArea);
+    CHECK(host.TryEnterDevRoom() == DevRoomEntryVerdict::BlockedStoryLockArea);
+
+    // Allowed in normal non-blocking field area.
+    host.EnterField(5u, "area005", Vec3{11.0f, 0.0f, 13.0f});
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+
+    // Refused while dialogue/cutscene is active.
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    dialogue::RetailMessageRequest cut_req{};
+    cut_req.area_index = field->area_id;
+    cut_req.speaker = "NPC";
+    cut_req.raw_text = "Cutscene line";
+    field->dialogue_box.Open(cut_req, {.hero_name = host.HeroName()});
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::BlockedActiveCutscene);
+    field->dialogue_box.Close();
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+
+    // Strictly menu-only entry via CampMenu Config -> Dev Room row.
+    host.EnterMenu(menu::CampMenuTab::Config, true);
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+    auto* menu_scene = std::get_if<MenuScene>(&host.ActiveScene());
+    REQUIRE(menu_scene != nullptr);
+    menu::CampMenuBindings bindings{&host.Registry(),
+                                    &host.Roster(),
+                                    &host.Inventory(),
+                                    host.Content(),
+                                    &menu_scene->config,
+                                    menu_scene->in_dungeon,
+                                    false,
+                                    true};
+    // Move from row 0 down 5 times to row 5 ("Dev Room") and confirm.
+    for (int i = 0; i < 5; ++i) {
+        CHECK(menu_scene->camp_menu.Tick(sdk::kInputDown, 0u, bindings) == menu::CampMenuResult::Active);
+    }
+    CHECK(menu_scene->camp_menu.Tick(0u, sdk::kInputConfirm, bindings) == menu::CampMenuResult::EnterDevRoom);
+    CHECK(host.TryEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+
+    // Verify ScenePhase::DevRoom, zero random encounters, and blocked re-entry while inside.
+    CHECK(host.CurrentScenePhase() == ScenePhase::DevRoom);
+    CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::BlockedAlreadyInside);
+    const FieldMap* dev_map = host.CurrentArea();
+    REQUIRE(dev_map != nullptr);
+    CHECK(dev_map->units.empty());
+    CHECK(dev_map->formations.empty());
+    CHECK(dev_map->placements.size() == DevRoomEntities().size());
+
+    // Verify walk-in doorways connect Central Hub to all 4 side rooms without warping, and outer walls block.
+    auto is_walkable = [&](u32 x, u32 z) -> bool {
+        return dev_map->cell_flags[usize{z} * dev_map->width + x] == CellFlags::None;
+    };
+    CHECK(is_walkable(24u, 20u)); // Central Hub
+    CHECK(is_walkable(24u, 14u)); // North Doorway
+    CHECK(is_walkable(24u, 6u));  // North Act I Boss Room
+    CHECK(is_walkable(31u, 20u)); // East Doorway
+    CHECK(is_walkable(39u, 20u)); // East Mid-Game Boss Room
+    CHECK(is_walkable(17u, 20u)); // West Doorway
+    CHECK(is_walkable(9u, 20u));  // West Endgame Sanctum
+    CHECK(is_walkable(24u, 26u)); // South Doorway
+    CHECK(is_walkable(24u, 32u)); // South Enemy Arena
+    CHECK_FALSE(is_walkable(0u, 0u));
+    CHECK_FALSE(is_walkable(47u, 39u));
+
+    // Diegetic character interactions in Central Hub (PartyKeeper, LevelMentor, GeneArchivist, ScalingHerald).
+    auto* dev_field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(dev_field != nullptr);
+    auto find_placement = [&](u32 id) -> const Placement& {
+        for (const auto& p : dev_map->placements) {
+            if (p.id == id) return p;
+        }
+        FAIL("missing dev room placement");
+        return dev_map->placements.front();
+    };
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9002u))); // Nina PartyKeeper
+    CHECK(host.Roster().ActiveCount() == 3u);
+    CHECK(host.Roster().ReserveCount() >= 4u);
+    dev_field->dialogue_box.Close();
+
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9003u))); // Bunyan LevelMentor
+    CHECK(host.Inventory().currency >= 50000);
+    dev_field->dialogue_box.Close();
+
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9004u))); // Deis GeneArchivist
+    CHECK(host.Flags().Test(1024u));
+    dev_field->dialogue_box.Close();
+
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9005u))); // Garr ScalingHerald
+    dev_field->dialogue_box.Close();
+
+    // Walk into West Endgame Sanctum and engage Myria (BOSS055) in-place without warping.
+    dev_field->controller.LoadArea(*dev_map, Vec3{12.0f, 0.0f, 17.0f}, 0u);
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9302u))); // Myria
+    REQUIRE(std::holds_alternative<BattleScene>(host.ActiveScene()));
+    CHECK(std::get<BattleScene>(host.ActiveScene()).encounter_id == 55u);
+    // Returning from battle puts the player right back in the Dev Room at (12, 17) while preserving campaign return.
+    host.ReturnToField();
+    REQUIRE(std::holds_alternative<FieldScene>(host.ActiveScene()));
+    CHECK(host.CurrentScenePhase() == ScenePhase::DevRoom);
+    CHECK(std::get<FieldScene>(host.ActiveScene()).controller.Leader().position.x == doctest::Approx(12.0f));
+    CHECK(std::get<FieldScene>(host.ActiveScene()).controller.Leader().position.z == doctest::Approx(17.0f));
+    CHECK(host.DevRoomReturn().valid);
+    CHECK(host.DevRoomReturn().area_id == 5u);
+
+    // Exit Dev Room cleanly restores original campaign area and coordinates.
+    host.ExitDevRoom();
+    REQUIRE(std::holds_alternative<FieldScene>(host.ActiveScene()));
+    const auto& restored = std::get<FieldScene>(host.ActiveScene());
+    CHECK(restored.area_id == 5u);
+    CHECK(restored.controller.Leader().position.x == doctest::Approx(11.0f));
+    CHECK(restored.controller.Leader().position.z == doctest::Approx(13.0f));
+    CHECK(host.CurrentScenePhase() == ScenePhase::Gameplay);
+}
+
 } // namespace

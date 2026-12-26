@@ -1120,7 +1120,15 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
     case BattlePhase::Defeat:
         if (ack) {
             CleanupBattleState(host, battle, party::BattleOutcome::Defeat);
-            host.EnterTitle(nullptr);
+            if (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id)) {
+                auto& reg = host.Registry();
+                for (const sim::Entity m : host.Roster().active_members) {
+                    if (auto* v = reg.try_get<party::Vitals>(m); v != nullptr && v->hp <= 0) v->hp = 1;
+                }
+                host.ReturnToField();
+            } else {
+                host.EnterTitle(nullptr);
+            }
         }
         return true;
     case BattlePhase::Execute:
