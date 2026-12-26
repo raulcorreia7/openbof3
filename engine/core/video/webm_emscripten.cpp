@@ -13,11 +13,11 @@ Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan /*raw*/) {
 
 namespace core {
 
-Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan /*bytes*/) {
+Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(ByteSpan /*bytes*/) {
     return std::unexpected(AssetError::DecodeFailed);
 }
 
-Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte> /*owned_bytes*/) {
+Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(std::vector<byte> /*owned_bytes*/) {
     return std::unexpected(AssetError::DecodeFailed);
 }
 

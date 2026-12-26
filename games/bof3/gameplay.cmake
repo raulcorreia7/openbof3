@@ -12,9 +12,6 @@ add_library(bof3_gameplay STATIC
 	systems/battle/battle_rules.cpp
 	systems/battle/bmagic_rules.cpp
 	systems/battle/boss_rules.cpp
-	story/prologue/prologue_rules.cpp
-	story/childhood/childhood_rules.cpp
-	story/adult/adult_rules.cpp
 )
 add_library(bof3::gameplay ALIAS bof3_gameplay)
 target_compile_features(bof3_gameplay PUBLIC cxx_std_23)
@@ -120,32 +117,6 @@ target_sources(bof3_gameplay PUBLIC
 		systems/battle/effect_slots.hpp
 		systems/save/save_record.hpp
 		systems/world/world_map_controls.hpp
-		story/prologue/mine_triggers.hpp
-		story/prologue/cage_escape.hpp
-		story/childhood/woods_triggers.hpp
-		story/childhood/manor_fights.hpp
-		story/childhood/manor_infiltration.hpp
-		story/childhood/manor_roof.hpp
-		story/childhood/manor_courtyard.hpp
-		story/childhood/cedar_woods_house.hpp
-		story/childhood/rooftop_confrontation.hpp
-		story/childhood/bunyan_raid.hpp
-		story/childhood/mcneil_approach.hpp
-		story/childhood/wyndia_lower.hpp
-		story/childhood/wyndia_castle.hpp
-		story/childhood/arena_entry.hpp
-		story/childhood/garr_match.hpp
-		story/childhood/emitai_match.hpp
-		story/adult/fairy_dolphin.hpp
-		story/adult/gisshan_camp.hpp
-		story/adult/shisu_voyage.hpp
-		story/adult/parch_shisu.hpp
-		story/adult/ogre_road.hpp
-		story/adult/mine_dragon.hpp
-		story/adult/momo_tower.hpp
-		story/adult/dragnier_surface.hpp
-		story/adult/desert_lift.hpp
-		story/adult/desert_oasis.hpp
 )
 
 install(TARGETS bof3_gameplay EXPORT OpenBOFGameplayTargets

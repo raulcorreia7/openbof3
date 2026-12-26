@@ -109,7 +109,7 @@ void TestUnicodeNames(const fs::path& root) {
     CHECK(store.Remove(virtual_path).has_value());
     CHECK(!fs::exists(disk_path));
 #if defined(_WIN32)
-    CHECK(store.replace(std::string_view("\xff", 1), bytes("x")) == std::unexpected(VfsError::denied));
+    CHECK(store.Replace(std::string_view("\xff", 1), Bytes("x")) == std::unexpected(VfsError::Denied));
 #endif
 }
 
@@ -228,7 +228,7 @@ TEST_CASE("foundation_host_files") {
     REQUIRE_FALSE(error);
     CHECK_THROWS_AS(ReadFile(root / "link", 8), std::runtime_error);
 #else
-    if (!error) CHECK_THROWS_AS(read_file(root / "link", 8), std::runtime_error);
+    if (!error) CHECK_THROWS_AS(ReadFile(root / "link", 8), std::runtime_error);
 #endif
     CHECK_THROWS_AS(ReplaceFile(root / "slots", "invalid"), std::runtime_error);
     CHECK(ReadFile(path, 8) == "new data");

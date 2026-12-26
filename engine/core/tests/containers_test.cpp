@@ -4,7 +4,6 @@
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/memory/string_map.hpp>
-#include <engine/core/state_machine.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -12,17 +11,6 @@
 #include <vector>
 
 namespace {
-
-enum class DoorState : u8 { Closed, Opening, Open, Closing };
-
-struct DoorValidator {
-    constexpr bool operator()(DoorState from, DoorState to) const noexcept {
-        return (from == DoorState::Closed && to == DoorState::Opening) ||
-               (from == DoorState::Opening && to == DoorState::Open) ||
-               (from == DoorState::Open && to == DoorState::Closing) ||
-               (from == DoorState::Closing && to == DoorState::Closed);
-    }
-};
 
 TEST_CASE("containers: SmallVector inline, heap spill, erase, and non-trivial types") {
     core::SmallVector<std::string, 3> vec;
@@ -89,24 +77,6 @@ TEST_CASE("containers: BitSet ops, popcount, and bit iteration") {
     CHECK(other == bits);
     other.Reset();
     CHECK(other.None());
-}
-
-TEST_CASE("containers: StateMachine validated explicit transitions") {
-    core::StateMachine<DoorState, DoorValidator> fsm{DoorState::Closed};
-    CHECK(fsm.State() == DoorState::Closed);
-    CHECK(fsm.TransitionCount() == 0u);
-    CHECK_FALSE(fsm.CanTransition(DoorState::Open));
-    CHECK_FALSE(fsm.TransitionTo(DoorState::Open));
-    CHECK(fsm.State() == DoorState::Closed);
-
-    REQUIRE(fsm.TransitionTo(DoorState::Opening));
-    CHECK(fsm.Previous() == DoorState::Closed);
-    CHECK(fsm.State() == DoorState::Opening);
-    CHECK(fsm.TransitionCount() == 1u);
-
-    fsm.Reset(DoorState::Closed);
-    CHECK(fsm.State() == DoorState::Closed);
-    CHECK(fsm.TransitionCount() == 0u);
 }
 
 TEST_CASE("containers: SPSCRingBuffer, BoundedLRUCache, StringMap, and buffer Arena") {

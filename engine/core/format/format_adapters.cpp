@@ -65,13 +65,10 @@ template <class Target> void RegisterStandardAdaptersImpl(Target& target) {
     target.RegisterAdapter(kFormatQoi, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatQoi, raw); });
     target.RegisterAdapter(kFormatImage, [](ByteSpan raw) { return detail::DecodeImagePayload(kFormatImage, raw); });
     target.RegisterAdapter(kFormatKtx2, &detail::DecodeKtx2);
-    target.RegisterAdapter(kFormatGltf, &detail::DecodeGltf);
     target.RegisterAdapter(kFormatWebm, &detail::DecodeWebmContainer);
     target.RegisterAdapter(kFormatToml, [](ByteSpan raw) { return DecodeTextPassthrough(kFormatToml, raw); });
     target.RegisterAdapter(kFormatJson, [](ByteSpan raw) { return DecodeTextPassthrough(kFormatJson, raw); });
     target.RegisterAdapter(kFormatCsv, &DecodeCsv);
-    target.RegisterAdapter(kFormatMd, [](ByteSpan raw) { return detail::DecodeMarkdown(kFormatMd, raw); });
-    target.RegisterAdapter(kFormatMarkdown, [](ByteSpan raw) { return detail::DecodeMarkdown(kFormatMarkdown, raw); });
 }
 } // namespace
 
@@ -184,10 +181,6 @@ namespace core {
 
 cstr ImageDecoderBackendName() noexcept {
     return "wuffs";
-}
-
-cstr MeshDecoderBackendName() noexcept {
-    return "cgltf";
 }
 
 cstr Ktx2DecoderBackendName() noexcept {

@@ -107,34 +107,34 @@ void TestLinksAndSpecialFiles(const fs::path& root) {
     CHECK(table.Open("inside") == std::unexpected(VfsError::Denied));
 }
 #else
-void test_links_and_special_files(const fs::path& root) {
-    write(root / "secret", "outside");
-    write(root / "tree/inside", "inside");
-    write(root / "tree/real/x", "x");
+void TestLinksAndSpecialFiles(const fs::path& root) {
+    Write(root / "secret", "outside");
+    Write(root / "tree/inside", "inside");
+    Write(root / "tree/real/x", "x");
     std::error_code error;
     fs::create_symlink(root / "secret", root / "tree/link", error);
     if (error) return; // Link creation needs SeCreateSymbolicLinkPrivilege or Developer Mode.
     fs::create_directory_symlink(root, root / "tree/up", error);
     if (error) return;
 
-    auto tree = platform::make_directory_mount(root / "tree");
+    auto tree = platform::MakeDirectoryMount(root / "tree");
     CHECK(tree.has_value());
     if (!tree) return;
-    io::vfs table;
-    table.add(*tree);
-    CHECK(lists(table.list(""), {{"inside", false}, {"real", true}}));
-    CHECK(table.stat("link") == std::unexpected(VfsError::not_found));
-    CHECK(table.stat("up/secret") == std::unexpected(VfsError::not_found));
+    io::Vfs table;
+    table.Add(*tree);
+    CHECK(Lists(table.List(""), {{"inside", false}, {"real", true}}));
+    CHECK(table.Stat("link") == std::unexpected(VfsError::NotFound));
+    CHECK(table.Stat("up/secret") == std::unexpected(VfsError::NotFound));
 
     // A directory swapped for a reparse point after indexing is refused, not followed.
     fs::rename(root / "tree/real", root / "tree/moved");
-    write(root / "elsewhere/x", "escaped");
+    Write(root / "elsewhere/x", "escaped");
     fs::create_directory_symlink(root / "elsewhere", root / "tree/real", error);
-    if (!error) CHECK(table.open("real/x") == std::unexpected(VfsError::denied));
+    if (!error) CHECK(table.Open("real/x") == std::unexpected(VfsError::Denied));
     // A file replaced by a reparse point is refused too.
     fs::remove(root / "tree/inside");
     fs::create_symlink(root / "secret", root / "tree/inside", error);
-    if (!error) CHECK(table.open("inside") == std::unexpected(VfsError::denied));
+    if (!error) CHECK(table.Open("inside") == std::unexpected(VfsError::Denied));
 }
 #endif
 
@@ -215,7 +215,7 @@ void TestOpenFileSource(const fs::path& root) {
     fs::create_symlink(root / "renamed.bin", root / "link.bin");
     CHECK(platform::OpenFileSource(root / "link.bin") == std::unexpected(VfsError::Denied));
 #else
-    CHECK(platform::open_file_source(fs::path(L"NUL")) == std::unexpected(VfsError::denied));
+    CHECK(platform::OpenFileSource(fs::path(L"NUL")) == std::unexpected(VfsError::Denied));
     CHECK(platform::open_file_source(fs::path(L"\\\\.\\NUL")) == std::unexpected(VfsError::denied));
     std::error_code error;
     fs::create_symlink(root / "renamed.bin", root / "link.bin", error);

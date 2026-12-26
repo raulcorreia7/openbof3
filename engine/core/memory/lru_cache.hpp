@@ -187,12 +187,6 @@ public:
         return &m_slots[slot_idx].value;
     }
 
-    template <class K> [[nodiscard]] const Value* Peek(const K& key) const {
-        const u32 slot_idx = lookup_slot(key);
-        if (slot_idx == kInvalid) return nullptr;
-        return &m_slots[slot_idx].value;
-    }
-
     template <class K> [[nodiscard]] bool contains(const K& key) const { return LookupSlot(key) != kInvalid; }
 
     // O(1) insert or update; evicts LRU tail entries until within both entry and byte budgets.

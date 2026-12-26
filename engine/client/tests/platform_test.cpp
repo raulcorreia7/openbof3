@@ -38,7 +38,7 @@ TEST_CASE("platform: query_system_ram_mb reports positive RAM when SDL3 is enabl
 #if defined(ENGINE_HAS_SDL3)
     CHECK(QuerySystemRamMb() > 0u);
 #else
-    CHECK(query_system_ram_mb() == 0u);
+    CHECK(QuerySystemRamMb() == 0u);
 #endif
 }
 

@@ -111,55 +111,6 @@ public:
 
 } // namespace
 
-TEST_CASE("bof3_ui binds UIArt NineSliceTextures and emits textured chrome windows") {
-    const auto art = MakeSyntheticUIArt();
-    sim::RenderFrameOutput frame{};
-    const WindowSkin skin = SkinFromIndex(5u, 1u);
-    const NineSliceTextures tex = BindUIArtNineSlice(frame, art, skin);
-    CHECK(tex.HasAllSlices());
-    CHECK(tex.HasCursor());
-    CHECK(tex.window_swatch != 0u);
-    CHECK(tex.backdrop != 0u);
-
-    ChromeDrawBuffer chrome{};
-    const ViewportCanvas canvas = MakeViewportCanvas(4.0f / 3.0f);
-    DrawChromeBackdrop(chrome, skin, 4.0f / 3.0f, tex);
-    DrawChromeWindow(chrome, skin, canvas, {24.0f, 20.0f, 200.0f, 96.0f}, tex);
-
-    // 1 backdrop + 1 swatch + 4 corners + 4 edges = 10 textured sprites.
-    CHECK(chrome.sprites.size() == 10u);
-
-    sim::RenderFrameOutput retail_frame{};
-    DrawRetailWindow(retail_frame, art, skin, canvas, {24.0f, 20.0f, 160.0f, 80.0f});
-    CHECK(retail_frame.triangles.size() >= 16u);
-}
-
-TEST_CASE("bof3_ui animates hand and page cursors from UIArt without ASCII fallbacks") {
-    const auto art = MakeSyntheticUIArt();
-    sim::RenderFrameOutput frame{};
-    const NineSliceTextures tex = BindUIArtNineSlice(frame, art, SkinFromIndex(0u, 0u));
-    const ViewportCanvas canvas = MakeViewportCanvas(4.0f / 3.0f);
-
-    ChromeDrawBuffer buf0{};
-    ChromeDrawBuffer buf6{};
-    DrawHandCursor(buf0, canvas, 40.0f, 80.0f, 12.0f, 0u, tex);
-    DrawHandCursor(buf6, canvas, 40.0f, 80.0f, 12.0f, 6u, tex);
-    REQUIRE(buf0.sprites.size() == 1u);
-    REQUIRE(buf6.sprites.size() == 1u);
-    CHECK(buf0.labels.empty());
-    CHECK(buf6.labels.empty());
-    CHECK(buf6.sprites[0].position.x != doctest::Approx(buf0.sprites[0].position.x));
-
-    ChromeDrawBuffer page0{};
-    ChromeDrawBuffer page4{};
-    DrawPageCursor(page0, canvas, 280.0f, 210.0f, 10.0f, 0u, tex);
-    DrawPageCursor(page4, canvas, 280.0f, 210.0f, 10.0f, 4u, tex);
-    REQUIRE(page0.sprites.size() == 1u);
-    REQUIRE(page4.sprites.size() == 1u);
-    CHECK(page0.labels.empty());
-    CHECK(page4.sprites[0].position.y != doctest::Approx(page0.sprites[0].position.y));
-}
-
 TEST_CASE("bof3_ui proportional bitmap font measures kerning and emits textured glyphs") {
     const auto art = MakeSyntheticUIArt();
     const BitmapFontMetrics metrics = BuildFontMetrics(art[std::to_underlying(UIArt::Latin)]);

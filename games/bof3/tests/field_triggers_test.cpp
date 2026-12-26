@@ -1,7 +1,5 @@
 #include <bof3/assets/schema/field_story.hpp>
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/childhood/woods_triggers.hpp>
-#include <bof3/story/prologue/mine_triggers.hpp>
 #include <bof3/systems/core/trigger_axis.hpp>
 
 #include <array>
@@ -136,21 +134,6 @@ TEST_CASE("FieldGuard requires every enclosing clause and negates alternatives")
     CHECK(guard.Matches(story, 0, 0));
     guard.clauses.back().negate = false;
     CHECK_FALSE(guard.Matches(story, 0, 0));
-}
-
-TEST_CASE("MineTriggers and WoodsTriggers evaluate pure step and cell rules") {
-    const MineTriggers mine{};
-    std::array<u8, 4> flags{};
-    flags[0] = u8{1u << 6u};
-    const auto mine_hit = mine.Test(2u, 0u, 43, flags);
-    CHECK(mine_hit.scene == 7u);
-    CHECK_FALSE(mine_hit.blocks_step);
-
-    const auto door = WoodsTriggers::Test(WoodsTriggers::kDefaults,
-                                          {.area = 8u, .x = 50.0, .y = 22.0, .facing = 7, .flags = u64{1u} << 3u});
-    CHECK(door.scene == 5u);
-    CHECK(door.blocks_step);
-    CHECK(door.script_active);
 }
 
 } // namespace

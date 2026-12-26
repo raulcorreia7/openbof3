@@ -79,7 +79,6 @@ set(engine_io_sources
 	vfs/vfs_overlay.cpp
 	vfs/vfs_text.cpp
 	vfs/packages.cpp
-	vfs/read_queue.cpp
 	vfs/dev_overlay.cpp
 	save/save_archive.cpp
 	save/save_archive_codec.cpp
@@ -93,7 +92,6 @@ openbof_library(engine_io
 		vfs/name_table.hpp
 		vfs/packages.hpp
 		vfs/path.hpp
-		vfs/read_queue.hpp
 		vfs/source.hpp
 		vfs/vfs.hpp
 		vfs/vfs_alias.hpp
@@ -175,15 +173,11 @@ if(BASE_BUILD_RUNTIME)
 		strings.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
-		achievements.cpp
-		menu_edit.cpp
 		memory/arena.cpp
 		memory/dynamic_bitset.cpp
 		memory/memory_context.cpp
 		random/rng.cpp
-		random/rng_block.cpp
 		vfs/async_vfs.cpp
-		save/vfs_save_store.cpp
 		json/json.cpp
 		json/json_parse.cpp
 		toml/toml.cpp
@@ -195,11 +189,6 @@ if(BASE_BUILD_RUNTIME)
 		image/image.cpp
 		image/ktx2.cpp
 		image/png_encode.cpp
-		gltf/gltf.cpp
-		gltf/gltf_uri.cpp
-		markdown/markdown.cpp
-		markdown/markdown_emit.cpp
-		markdown/markdown_text.cpp
 		dynlib_common.cpp
 	)
 	if(EMSCRIPTEN)
@@ -252,14 +241,12 @@ if(BASE_BUILD_RUNTIME)
 			memory/spsc_ring.hpp
 			memory/string_map.hpp
 			memory/memory_context.hpp
-			state_machine.hpp
 			perf_config.hpp
 			profile.hpp
 			clock.hpp
 			random/rng.hpp
 			jobs/jobs.hpp
 			vfs/async_vfs.hpp
-			save/vfs_save_store.hpp
 			json/json.hpp
 			toml/toml.hpp
 			asset_store.hpp
@@ -267,8 +254,6 @@ if(BASE_BUILD_RUNTIME)
 			format/format.hpp
 			sha256.hpp
 			crash_report.hpp
-			achievements.hpp
-			menu_edit.hpp
 			dynlib.hpp
 		PUBLIC_LIBS
 			engine::math
@@ -280,8 +265,6 @@ if(BASE_BUILD_RUNTIME)
 		PRIVATE_LIBS
 			engine::paths
 			ZLIB::ZLIB
-			cgltf::cgltf
-			md4c::md4c
 			wuffs::wuffs
 			stb::stb
 			PkgConfig::SIMDJSON
@@ -370,9 +353,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/path.cpp
 			tests/vfs.cpp
 			tests/packages.cpp
-			tests/read_queue.cpp
 			tests/save_archive.cpp
-			tests/vfs_save_store_test.cpp
 			tests/dev_overlay_test.cpp
 			tests/directory_mount.cpp
 			tests/source_mount_test.cpp
@@ -386,10 +367,8 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/vfs_assets.cpp
 			tests/format_adapters.cpp
 			tests/sha256.cpp
-			tests/markdown.cpp
 			tests/logging_memory.cpp
 			tests/crash_report_test.cpp
-			tests/achievements_test.cpp
 			tests/perf_primitives_test.cpp
 			tests/color_bounds_test.cpp
 			tests/math_test.cpp

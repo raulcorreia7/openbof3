@@ -34,11 +34,9 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 
 ### Publishing data
 
-[TwoStageModLoader](../../engine/modding/runtime/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
+Pack planning lives in [`pack_planner.hpp`](../../engine/modding/pack_planner.hpp) and [`pack.hpp`](../../engine/modding/pack/pack.hpp). The prior multi-stage SDK modding libraries are archived on branch `archive/pre-minimal-port`.
 
 - [PrototypeDb](../../engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
-- [PrototypeRegistry](../../engine/modding/data/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
-- The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses), progression limits, texture changes and opt-in dialogue packs together to one world.
 
 ### Progression limits
 
@@ -62,7 +60,7 @@ The data phases run in a temporary world. A successful load publishes frozen pro
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
-Use [ModRuntime](../../engine/modding/runtime/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
+On unload the game removes active option references before destroying the runtime.
 
 ### Script components
 
@@ -81,16 +79,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 3. `systems.register` returns false for a native or foreign system ID. A mod can register its own system again in the same phase to change priority or behavior. `systems.disable`, `enable` and `replace` affect only that mod’s layer. Removing the mod reveals the next layer or base system.
 4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()`.
 
-### SDK Hook & Trigger Registries (`sdk/modding`)
-
-Implemented in [`hook_registry.hpp`](../../engine/modding/runtime/hook_registry.hpp) and [`trigger_registry.hpp`](../../engine/modding/runtime/trigger_registry.hpp) and owned by `TwoStageModLoader`:
-
-| Registry          | Execution Model                                                                          | Payload Typing                                                                                          | Primary Use Cases                                                                        |
-| ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `HookRegistry`    | Synchronous `Before` / `Main` / `After` + `Cancel`/`AbortAll`, fault limits, `HookGuard` | Typed C++ `Ctx` channels + script-friendly `HookPayload` (`bridge_luau_rule_pipeline`)                  | Damage calculation, stat clamps, shop pricing, loot rolls, encounter rate modifiers      |
-| `TriggerRegistry` | Event-bucket dispatch with priority, `once`, `cooldown_ticks`, and error isolation       | `TriggerContext` (`event_name`, `tick`, `PrototypeFieldMap`) + composable `TriggerCondition` predicates | Field step/cell/arrive triggers, scenario chapter transitions, quest hooks, achievements |
-
-### Live Gameplay Rule Bridge (`games/bof3/modding`)
+### Live Gameplay Rule Bridge (`games/bof3/systems/core`)
 
 [`rule_pipelines.hpp`](../../games/bof3/systems/core/rule_pipelines.hpp) exposes zero-allocation fast-path evaluators over `sim::RulePipelineRegistry` that return the native C++ base value directly when no mod rules are registered on a pipeline. All 16 BOF3 formula pipelines listed in `RulePipelines` ([`rule_pipelines.cpp`](../../games/bof3/systems/core/rule_pipelines.cpp)) are wired into live gameplay:
 

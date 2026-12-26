@@ -160,10 +160,10 @@ void ShellHost::AttachContentFromServices(const openbof::HostServiceTable* servi
 
 void ShellHost::HydrateDefaultSpuBank() {
     if (m_spu_bank_loaded) return;
-    // Upload a valid looping 16-byte PS1 ADPCM tone block at address 0x0000 (shift=0, filter=0, end+repeat=0x03)
-    // so PlaySfxCue produces real audible non-zero PCM even without external VAB assets.
+    // Upload a finite one-shot 16-byte PS1 ADPCM impulse block at address 0x0000 (shift=0, filter=0, end=0x01)
+    // so headless/SPU-only fallback produces brief non-zero PCM without an infinite sustaining drone.
     constexpr std::array<u8, audio::kAdpcmBlockBytes> kDefaultAdpcmBlock{
-        0x00u, 0x03u, 0x36u, 0x67u, 0x76u, 0x63u, 0x0Du, 0xA9u, 0x9Au, 0xADu, 0x03u, 0x67u, 0x76u, 0x30u, 0xDAu, 0x9Au,
+        0x00u, 0x01u, 0x36u, 0x67u, 0x76u, 0x63u, 0x0Du, 0xA9u, 0x9Au, 0xADu, 0x03u, 0x67u, 0x76u, 0x30u, 0xDAu, 0x9Au,
     };
     m_spu_synth.UploadRam(0u, std::as_bytes(std::span<const u8>{kDefaultAdpcmBlock}));
     m_spu_bank_loaded = true;
@@ -180,6 +180,22 @@ void ShellHost::InitializeModdingAndAudio(const openbof::HostServiceTable* servi
         m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_spu_synth);
     }
     SyncAudioMix();
+}
+
+void ShellHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept {
+    constexpr u32 kEncounterDividend = 256u;
+    constexpr u32 kMinEncounterSteps = 8u;
+    constexpr u32 kMaxEncounterSteps = 48u;
+    const MusicZone* zone = area.Zone(pos);
+    const u32 rate = (zone != nullptr && !area.units.empty()) ? zone->encounter_rate : 0u;
+    if (rate == field.active_encounter_rate) return;
+    field.active_encounter_rate = rate;
+    if (rate == 0u) {
+        field.controller.SetEncounterZone(0u, 0u, false);
+        return;
+    }
+    const u32 base = std::clamp(kEncounterDividend / rate, kMinEncounterSteps, kMaxEncounterSteps);
+    field.controller.SetEncounterZone(base, base / 2u, false);
 }
 
 void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
@@ -271,6 +287,7 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     }
 
     PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});
+    ApplyZoneEncounterRate(field, *m_current_area, {final_spawn.x, final_spawn.z});
 }
 
 } // namespace bof3::scene

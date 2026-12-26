@@ -7,7 +7,6 @@
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/core/zip/zip_file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/sim/rewind.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
 
@@ -20,14 +19,11 @@
 
 namespace {
 
-constexpr core::usize kMaxRewindBytes = core::usize{4} * core::kBytesPerMiB;
-
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
     rhi::PipelineHandle clear_pso{};
     io::Vfs vfs;
     sim::SimWorld world;
-    sim::RewindBuffer rewind{kMaxRewindBytes};
     core::u32 width = core::kDefaultViewportWidth;
     core::u32 height = core::kDefaultViewportHeight;
     core::u32 input_mask = 0u;
@@ -71,9 +67,6 @@ void step_once(WebRuntime& rt) {
     if ((rt.ticks % 30u) == 0u || rt.ticks == 1u) {
         const auto bin = sim::SaveWorldBinary(rt.world.Registry(), nullptr, nullptr);
         rt.snapshot_ok = !bin.bytes.empty();
-        if (rt.snapshot_ok) {
-            (void)rt.rewind.PushFrame(rt.ticks, core::ByteSpan{bin.bytes});
-        }
     }
     render_one_frame(rt);
 }
@@ -182,7 +175,7 @@ const char* openbof_web_status_json() {
         .Key("snapshot_ok")
         .value(g_runtime->snapshot_ok)
         .Key("rewind_frames")
-        .value(g_runtime->rewind.FrameCount())
+        .value(core::u64{0u})
         .Key("idbfs_mounted")
         .value(g_runtime->idbfs_mounted)
         .Key("last_error")

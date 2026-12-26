@@ -66,8 +66,8 @@ struct Tactics {
 
 struct Enemy {
     Str name;
-    u32 id;
-    i32 hp, pwr, def, agl, xp, money;
+    u32 id = 0;
+    i32 hp = 0, pwr = 0, def = 0, agl = 0, xp = 0, money = 0;
     u32 level = 1, ap = 0, intellect = 0;
     Loot drop{}, steal{};
     std::vector<u32> skills{};

@@ -170,23 +170,6 @@ public:
     [[nodiscard]] static BMagicBuffSpikeOrbitStep StepBuffSpikeOrbit(i32 var0, i32& var1, u8& arg_count,
                                                                      u8& param_timer, u8& timer) noexcept;
 
-    template <class Blocked, class Spawn>
-    [[nodiscard]] static u8 SpawnBolts(BMagicBoltSpell spell, u8 first, u8 count, Blocked blocked, Spawn spawn) {
-        const auto effect = BoltChildEffectId(spell);
-        u8 last_slot = 0;
-        spawn_at_targets(first, count, kBoltStaggerFrames, blocked,
-                         [&](u8 index, u8 battler, u8 delay) { last_slot = spawn(effect, index, battler, delay); });
-        return last_slot;
-    }
-
-    template <class Blocked, class Spawn>
-    static void SpawnHeals(BMagicGroupHealSpell spell, u8 first, u8 count, u8& variant, Blocked blocked, Spawn spawn) {
-        const auto spec = GroupHealSpec(spell);
-        variant = spec.task_variant;
-        spawn_at_targets(first, count, spec.stagger_frames, blocked,
-                         [&](u8, u8 battler, u8 delay) { spawn(spec.fade_handler_id, battler, delay); });
-    }
-
     [[nodiscard]] static u8 BoltChildEffectId(BMagicBoltSpell spell) noexcept;
 
     [[nodiscard]] static bool StepCountdownPickRandom(u8& arg_count, u8& param_timer, u8& timer, u8& step,

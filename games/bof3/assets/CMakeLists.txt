@@ -42,7 +42,6 @@ target_sources(bof3_schema PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS "${_games_root}"
 	FILES
-		schema/prototype_keys.hpp
 		schema/source_ref.hpp
 		schema/battle_animation.hpp
 		schema/content.hpp
@@ -201,7 +200,6 @@ add_library(bof3_importer SHARED
 	import/retail_equipment_modifiers.cpp
 	import/retail_enemies.cpp
 	import/ps1_mc_block.cpp
-	import/native_formats.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
 set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
@@ -219,7 +217,6 @@ target_sources(bof3_importer PUBLIC
 		import/retail_tables.hpp
 		import/disc_mount.hpp
 		import/disc_source.hpp
-		import/native_formats.hpp
 )
 if(NOT TARGET ZLIB::ZLIB)
 	find_package(ZLIB 1.2.9 REQUIRED)
@@ -290,7 +287,6 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/field_animation_test.cpp
 		tests/retail_adapter_test.cpp
 		tests/ui_assets_test.cpp
-		tests/native_formats_test.cpp
 		tests/retail_tables_parity_test.cpp
 		tests/areas_enumerating_parity_test.cpp
 		tests/media_overlays_parity_test.cpp

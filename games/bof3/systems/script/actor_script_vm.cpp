@@ -14,7 +14,6 @@ constexpr u16 kLabelFlag = 0x4000u;
 constexpr u16 kByteMaskU16 = 0xFFu;
 constexpr u32 kByteShift = 8u;
 constexpr u32 kWalkFacingShift = 3u;
-constexpr u32 kVarSlotShift = 2u;
 constexpr f32 kHalfCell = 0.5f;
 
 constexpr usize kArgOff3 = 3u;

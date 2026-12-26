@@ -364,17 +364,24 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRender
 }
 
 [[nodiscard]] usize ResolveFieldSpriteIndex(const GameContent& content, usize base_slot, CharacterForm form,
-                                            u32 move_mode, u32 anim_tick) noexcept {
+                                            u32 move_mode, bool facing_away, u32 anim_tick) noexcept {
     constexpr u32 kWalkAnimRate = 6u;
     constexpr u32 kRunAnimRate = 3u;
     constexpr u32 kWalkPhaseMask = 3u;
     constexpr u32 kRunModeMin = 2u;
+    constexpr usize kBackSpriteCount = kPartySpriteSlotCount * 3u;
     constexpr std::array<usize, 4> kWalkPhaseOffsets{0u, kFieldSpriteStride, 0u, 2u * kFieldSpriteStride};
+    constexpr std::array<usize, 4> kBackWalkOffsets{0u, kPartySpriteSlotCount, 0u, 2u * kPartySpriteSlotCount};
     constexpr std::array<usize, 4> kCompactWalkOffsets{0u, 1u, 0u, 2u};
     const u32 rate = (move_mode >= kRunModeMin) ? kRunAnimRate : kWalkAnimRate;
     const auto phase = static_cast<usize>((anim_tick / rate) & kWalkPhaseMask);
     if (form == CharacterForm::Whelp && content.sprites.size() > kWhelpFieldBaseSlot + 2u) {
         return kWhelpFieldBaseSlot + (move_mode != 0u ? kCompactWalkOffsets[phase] : 0u);
+    }
+    if (facing_away && base_slot < kPartySpriteSlotCount &&
+        content.sprites.size() >= kBackFieldSpriteBase + kBackSpriteCount) {
+        const usize back_idx = kBackFieldSpriteBase + base_slot + (move_mode != 0u ? kBackWalkOffsets[phase] : 0u);
+        if (ValidImage(content.sprites[back_idx])) return back_idx;
     }
     const usize safe_slot = base_slot < content.sprites.size() ? base_slot : (base_slot % content.sprites.size());
     if (move_mode != 0u && content.sprites.size() > (2u * kFieldSpriteStride + base_slot)) {
@@ -383,41 +390,66 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRender
     return safe_slot;
 }
 
+[[nodiscard]] const sim::RenderImage* ResolvePartyActiveSprite(const openbof::HostServiceTable* services,
+                                                               const GameContent* content, usize slot, usize party_idx,
+                                                               CharacterForm form, u32 move_mode, bool facing_away,
+                                                               bool personal_anim, u32 anim_tick,
+                                                               ShellRenderScratch& scratch, u64& out_tex_id) {
+    constexpr u64 kPartyAnimTexBase = 0x700000ULL;
+    out_tex_id = 0u;
+    if (content == nullptr) return nullptr;
+    if (personal_anim && (kBattleSpriteBase + slot) < content->party_animations.size()) {
+        if (const sim::RenderImage* frame =
+                content->party_animations[kBattleSpriteBase + slot].attack.Sample(anim_tick);
+            frame != nullptr && ValidImage(*frame)) {
+            out_tex_id = kPartyAnimTexBase + party_idx;
+            UploadImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
+            return frame;
+        }
+    }
+    if (!content->sprites.empty()) {
+        const usize sprite_idx = ResolveFieldSpriteIndex(*content, slot, form, move_mode, facing_away, anim_tick);
+        out_tex_id = kSpriteTexBaseId + sprite_idx;
+        if (sprite_idx < content->sprites.size() && ValidImage(content->sprites[sprite_idx])) {
+            return &content->sprites[sprite_idx];
+        }
+        return nullptr;
+    }
+    if (!content->party_animations.empty()) {
+        const usize anim_idx = (kBattleSpriteBase + slot < content->party_animations.size())
+                                   ? (kBattleSpriteBase + slot)
+                                   : (slot % content->party_animations.size());
+        if (const sim::RenderImage* frame = content->party_animations[anim_idx].idle.Sample(anim_tick);
+            frame != nullptr && ValidImage(*frame)) {
+            out_tex_id = kPartyAnimTexBase + party_idx;
+            UploadImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
+            return frame;
+        }
+    }
+    return nullptr;
+}
+
 void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content, const entt::registry& reg,
                        const party::PartyRoster& roster, const FieldMap& area, const FieldScene& field_scene,
                        u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
-    constexpr u64 kPartyAnimTexBase = 0x700000ULL;
     constexpr usize kRightOctantMin = 1u;
     constexpr usize kRightOctantMax = 3u;
+    constexpr usize kAwayOctantLeft = 7u;
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     const i32 cam_oct = static_cast<i32>(std::lround(field_scene.controller.Camera().YawRadians() / kFacingOctantRad));
     for (usize i = 0u; i < party.size(); ++i) {
         if (!party[i].active) continue;
         const auto rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
+        const bool facing_away = (rel_oct == 0u || rel_oct == 1u || rel_oct == kAwayOctantLeft);
         const usize slot = (i < roster.active_members.size()) ? ResolvePartySpriteSlot(reg, roster.active_members[i])
                                                               : ResolvePartySpriteSlotFromForm(party[i].form);
+        const u32 move_mode =
+            std::max<u32>(party[i].mode, i < field::kMaxFieldPartySlots ? u32{field_scene.party_move_mode[i]} : 0u);
         u64 tex_id = 0u;
-        const sim::RenderImage* active_img = nullptr;
-        if (content != nullptr && !content->sprites.empty()) {
-            const u32 move_mode =
-                std::max<u32>(party[i].mode, i < field::kMaxFieldPartySlots ? u32{field_scene.party_move_mode[i]} : 0u);
-            const usize sprite_idx = ResolveFieldSpriteIndex(*content, slot, party[i].form, move_mode, anim_tick);
-            tex_id = kSpriteTexBaseId + sprite_idx;
-            if (sprite_idx < content->sprites.size() && ValidImage(content->sprites[sprite_idx])) {
-                active_img = &content->sprites[sprite_idx];
-            }
-        } else if (content != nullptr && !content->party_animations.empty()) {
-            const usize anim_idx = (kBattleSpriteBase + slot < content->party_animations.size())
-                                       ? (kBattleSpriteBase + slot)
-                                       : (slot % content->party_animations.size());
-            const sim::RenderImage* frame = content->party_animations[anim_idx].idle.Sample(anim_tick);
-            if (frame != nullptr && ValidImage(*frame)) {
-                tex_id = kPartyAnimTexBase + i;
-                active_img = frame;
-                UploadImageCached(services, scratch.uploaded_stamps, tex_id, *frame);
-            }
-        }
+        const sim::RenderImage* active_img = ResolvePartyActiveSprite(
+            services, content, slot, i, party[i].form, move_mode, facing_away,
+            i == 0u && field_scene.controller.IsPersonalActionActive(), anim_tick, scratch, tex_id);
         Vec3 pos = party[i].position;
         if (i < field::kMaxFieldPartySlots) {
             const Vec3& prev = field_scene.prev_party_pos[i];

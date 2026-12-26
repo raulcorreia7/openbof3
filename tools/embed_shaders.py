@@ -135,23 +135,6 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
         ("ui_overlay.frag", "frag", header + entries["ui/ui_overlay.frag"]),
     ]
 
-    standalone: list[tuple[str, str]] = [
-        ("scene/scene_pbr_normal.frag", "frag"),
-        ("scene/shadow_depth.vert", "vert"),
-        ("scene/shadow_depth.frag", "frag"),
-        ("post/radiance_cascades.frag", "frag"),
-        ("post/volumetric_scatter.frag", "frag"),
-        ("post/dof_bokeh.frag", "frag"),
-        ("post/ssr_hiz.frag", "frag"),
-    ]
-    for key, stage in standalone:
-        if key in entries:
-            stages.append((pathlib.PurePosixPath(key).name, stage, entries[key]))
-
-    for key, source in sorted(entries.items()):
-        if key.endswith(".comp"):
-            stages.append((pathlib.PurePosixPath(key).name, "comp", source))
-
     return stages
 
 

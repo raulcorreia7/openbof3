@@ -34,10 +34,6 @@ target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:engine
 add_library(openbof_sdk_pack STATIC dummy.c)
 add_library(openbof::sdk_pack ALIAS openbof_sdk_pack)
 target_link_libraries(openbof_sdk_pack PUBLIC engine::io)
-add_library(openbof_sdk_modding_data STATIC dummy.c)
-target_link_libraries(openbof_sdk_modding_data PUBLIC engine::primitives)
-add_library(openbof_sdk_modding_package STATIC dummy.c)
-target_link_libraries(openbof_sdk_modding_package PUBLIC engine::io openbof_sdk_pack openbof_sdk_modding_data)
 add_library(content_localization STATIC dummy.c)
 add_library(content::localization ALIAS content_localization)
 add_library(bof3_formats STATIC dummy.c)
@@ -63,12 +59,6 @@ add_library(engine_io INTERFACE)
 add_library(engine_platform INTERFACE)
 add_library(engine_archive INTERFACE)
 target_link_libraries(engine_archive INTERFACE engine_platform)
-add_library(openbof_sdk_modding_data INTERFACE)
-target_link_libraries(openbof_sdk_modding_data INTERFACE engine_io)
-add_library(openbof_sdk_modding_host INTERFACE)
-target_link_libraries(openbof_sdk_modding_host INTERFACE engine_core)
-add_library(openbof_sdk_modding_package INTERFACE)
-target_link_libraries(openbof_sdk_modding_package INTERFACE engine_core engine_platform)
 target_link_libraries(engine_core PRIVATE engine_archive)
 target_link_libraries(engine_io INTERFACE $<INSTALL_INTERFACE:engine_platform>)
 add_library(content_localization STATIC dummy.c)
@@ -170,10 +160,6 @@ openbof_run_fixture(reverse FAIL
 		"content_localization -> bof3_formats"
 		"openbof_sdk -> bof3_formats"
 		"engine_core -> engine_archive"
-		"openbof_sdk_modding_data -> engine_io"
-		"openbof_sdk_modding_package -> engine_core"
-		"openbof_sdk_modding_host -> engine_core"
-		"openbof_sdk_modding_package -> engine_platform"
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT

@@ -16,6 +16,8 @@ constexpr u32 kCureDefaultApCost = 3u;
 constexpr i64 kCureDefaultHeal = 50;
 constexpr u32 kWarpDefaultApCost = 8u;
 constexpr u32 kEscapeDefaultApCost = 4u;
+constexpr u32 kPurifyDefaultApCost = 4u;
+constexpr u32 kReviveDefaultApCost = 10u;
 constexpr u8 kHolyNeutralRank = 5u;
 constexpr i64 kMaxRetailInt = 65535;
 constexpr u32 kMaxRetailSpellPower = 255u;
@@ -28,7 +30,9 @@ constexpr usize kConfigRowStereo = 2u;
 constexpr usize kConfigRowCursor = 3u;
 constexpr usize kConfigRowVibration = 4u;
 constexpr usize kConfigRowCount = 5u;
-constexpr usize kFieldMagicRowCount = 3u;
+constexpr usize kFieldMagicRowCount = 5u;
+constexpr usize kFieldMagicRowPurify = 3u;
+constexpr usize kFieldMagicRowRevive = 4u;
 constexpr i64 kDefaultItemHeal = 50;
 constexpr u32 kCategoryConsumable = 0u;
 constexpr u32 kCategoryWeapon = 1u;
@@ -537,6 +541,17 @@ namespace {
     return kCureDefaultHeal;
 }
 
+[[nodiscard]] entt::entity PickFieldStatusTarget(const CampMenuBindings& bindings, entt::entity caster) noexcept {
+    if (bindings.registry == nullptr || bindings.roster == nullptr) return caster;
+    for (const entt::entity m : bindings.roster->active_members) {
+        if (m == entt::null || !bindings.registry->valid(m)) continue;
+        if (const auto* st = bindings.registry->try_get<StatusAilments>(m); st != nullptr && st->mask != 0u) {
+            return m;
+        }
+    }
+    return caster;
+}
+
 } // namespace
 
 CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
@@ -555,13 +570,19 @@ CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& 
                 m_open = false;
                 return CampMenuResult::WarpRequested;
             }
-        } else {
+        } else if (m_row == 2u) {
             const FieldMagicRequest r =
                 CastFieldMagic(FieldMagicKind::Escape, kEscapeDefaultApCost, 0, caster, caster, bindings);
             if (r.kind == FieldMagicKind::Escape) {
                 m_open = false;
                 return CampMenuResult::EscapeRequested;
             }
+        } else if (m_row == kFieldMagicRowPurify) {
+            const entt::entity target = PickFieldStatusTarget(bindings, caster);
+            (void)CastFieldMagic(FieldMagicKind::Purify, kPurifyDefaultApCost, 0, caster, target, bindings);
+        } else if (m_row == kFieldMagicRowRevive) {
+            const entt::entity target = PickFieldHealTarget(bindings, caster, true);
+            (void)CastFieldMagic(FieldMagicKind::Revive, kReviveDefaultApCost, 0, caster, target, bindings);
         }
     }
     return CampMenuResult::Active;

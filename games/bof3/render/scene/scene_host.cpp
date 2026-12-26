@@ -29,12 +29,6 @@ constexpr f32 kPatrolArrivalEpsilon = 1e-4f;
 constexpr usize kInitialScenarioActions = 16u;
 constexpr usize kInitialScenarioFlags = 64u;
 constexpr usize kInitialActorScriptEvents = 16u;
-constexpr u8 kSfxCursor = 1u;
-constexpr u8 kSfxConfirm = 2u;
-constexpr u8 kSfxCancel = 3u;
-constexpr u8 kSfxChest = 7u;
-constexpr u8 kSfxLeaderAction = 8u;
-constexpr u8 kSfxPortal = 9u;
 constexpr u16 kDefaultWorldAreaId = 16u;
 constexpr f32 kCameraShakeOffset = 0.25f;
 
@@ -231,16 +225,16 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
         host.ReturnToField();
         return;
     case menu::CampAction::OpenDiary:
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     case menu::CampAction::SaveDiarySlot: {
         const auto port = out.diary_port_index == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
         if (host.SaveToSlot(out.diary_slot, port)) {
             camp.SetDialogue(std::format("Recorded in Slot {} (Port {}).", out.diary_slot, out.diary_port_index + 1u));
-            host.PlaySfxCue(kSfxConfirm);
+            host.PlaySfxCue(sfx::kConfirm);
         } else {
             camp.SetDialogue("Failed to save to Memory Card.");
-            host.PlaySfxCue(kSfxCancel);
+            host.PlaySfxCue(sfx::kError);
         }
         return;
     }
@@ -257,7 +251,7 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
             camp.SetDialogue(
                 std::format("Apprenticed under Master {}!", rec.name.empty() ? StrView{rec.slug} : StrView{rec.name}));
         }
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     case menu::CampAction::Talked: {
@@ -269,11 +263,11 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
                 camp.SetDialogue("Swapped companion into active party!");
             }
         }
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     case menu::CampAction::Rested:
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     case menu::CampAction::None:
         return;
@@ -282,25 +276,25 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
 
 void EmitMenuNavigationSfx(ShellHost& host, u32 repeated, u32 pressed) noexcept {
     if ((pressed & openbof::kInputConfirm) != 0u) {
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
     } else if ((pressed & openbof::kInputCancel) != 0u) {
-        host.PlaySfxCue(kSfxCancel);
+        host.PlaySfxCue(sfx::kCancel);
     } else if ((repeated & (openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight)) !=
                0u) {
-        host.PlaySfxCue(kSfxCursor);
+        host.PlaySfxCue(sfx::kCursor);
     }
 }
 
-void EmitCampMenuSfx(ShellHost& host, menu::CampMenuSfx sfx) noexcept {
-    switch (sfx) {
+void EmitCampMenuSfx(ShellHost& host, menu::CampMenuSfx sfx_kind) noexcept {
+    switch (sfx_kind) {
     case menu::CampMenuSfx::Cursor:
-        host.PlaySfxCue(kSfxCursor);
+        host.PlaySfxCue(sfx::kCursor);
         break;
     case menu::CampMenuSfx::Confirm:
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         break;
     case menu::CampMenuSfx::Cancel:
-        host.PlaySfxCue(kSfxCancel);
+        host.PlaySfxCue(sfx::kCancel);
         break;
     case menu::CampMenuSfx::None:
         break;
@@ -310,7 +304,7 @@ void EmitCampMenuSfx(ShellHost& host, menu::CampMenuSfx sfx) noexcept {
 bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputFrame& in) {
     if (auto* camp = std::get_if<CampSceneState>(&scene)) {
         if ((in.pressed & openbof::kInputMenu) != 0u) {
-            host.PlaySfxCue(kSfxConfirm);
+            host.PlaySfxCue(sfx::kConfirm);
             host.EnterMenu(menu::CampMenuTab::Item, false);
             return true;
         }
@@ -405,8 +399,8 @@ void AdvanceWaypointIndex(NpcRuntimeState& st, const Placement& p) noexcept {
 void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
     dialogue::RetailMessageRequest req{};
     req.area_index = field.area_id;
-    req.speaker = hero_name;
-    req.portrait_id = 0;
+    req.speaker = {};
+    req.portrait_id = -1;
     req.raw_text = text;
     field.dialogue_box.Open(req, {.hero_name = hero_name});
 }
@@ -499,8 +493,8 @@ void OpenPlacementDialogue(FieldScene& field, const FieldMap& area, const Placem
     dialogue::RetailMessageRequest req{};
     req.area_index = field.area_id;
     req.message_index = *best.message_index;
-    req.speaker = hero_name;
-    req.portrait_id = 0;
+    req.speaker = {};
+    req.portrait_id = -1;
     req.raw_text = raw;
     if (*best.message_index < area.message_choices.size()) {
         req.choices = area.message_choices[*best.message_index];
@@ -605,6 +599,49 @@ void StepNpcFacingForInteract(FieldScene& field, u32 placement_id, f32 leader_x)
     return ov.Stage() == ui::title::TitleStage::TitleScreen && ov.AnimPhase() == ui::title::TitleAnimPhase::FadeOut;
 }
 
+[[nodiscard]] u8 ResolveFishingTechButton(u32 pressed) noexcept {
+    constexpr u8 kTech3 = 3u;
+    constexpr u8 kTech4 = 4u;
+    if ((pressed & openbof::kInputAction) != 0u) return 1u;
+    if ((pressed & openbof::kInputAuxNorth) != 0u) return 2u;
+    if ((pressed & openbof::kInputPrevious) != 0u) return kTech3;
+    if ((pressed & openbof::kInputNext) != 0u) return kTech4;
+    return 0u;
+}
+
+void StepFairyVillageInput(ShellHost& host, FairyVillageScene& village, const TickInputFrame& in) {
+    constexpr usize kFairyJobCount = 5u;
+    if ((in.repeated & openbof::kInputLeft) != 0u) {
+        const u8 prev = static_cast<u8>((static_cast<u8>(village.zone) + field::kCommuOverlayCount - 1u) %
+                                        field::kCommuOverlayCount);
+        village.zone = static_cast<field::CommuZone>(prev);
+        village.controller.SetActiveZone(village.zone);
+        host.PlaySfxCue(sfx::kCursor);
+    } else if ((in.repeated & openbof::kInputRight) != 0u) {
+        const u8 next = static_cast<u8>((static_cast<u8>(village.zone) + 1u) % field::kCommuOverlayCount);
+        village.zone = static_cast<field::CommuZone>(next);
+        village.controller.SetActiveZone(village.zone);
+        host.PlaySfxCue(sfx::kCursor);
+    }
+    const auto roster = village.controller.Fairies();
+    if (!roster.empty()) {
+        if ((in.repeated & openbof::kInputUp) != 0u) {
+            village.fairy_cursor = (village.fairy_cursor + roster.size() - 1u) % roster.size();
+            host.PlaySfxCue(sfx::kCursor);
+        } else if ((in.repeated & openbof::kInputDown) != 0u) {
+            village.fairy_cursor = (village.fairy_cursor + 1u) % roster.size();
+            host.PlaySfxCue(sfx::kCursor);
+        }
+        if ((in.pressed & openbof::kInputConfirm) != 0u) {
+            const auto& f = roster[village.fairy_cursor % roster.size()];
+            const auto next_job = static_cast<field::FairyJob>((static_cast<usize>(f.job) + 1u) % kFairyJobCount);
+            (void)village.controller.AssignJob(f.id, next_job);
+            host.PlaySfxCue(sfx::kConfirm);
+        }
+    }
+    village.controller.StepTicks(1u, &host.Inventory());
+}
+
 bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInputFrame& in) {
     if (auto* wm = std::get_if<WorldMapScene>(&scene)) {
         const u16 warea = wm->world_area_id;
@@ -617,26 +654,31 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
     }
     if (auto* fishing = std::get_if<FishingScene>(&scene)) {
         if ((in.pressed & openbof::kInputMenu) != 0u) {
+            host.PlaySfxCue(sfx::kCancel);
             host.ReturnToField();
             return true;
         }
+        const auto prev_phase = fishing->controller.Phase();
+        const u8 tech_btn = ResolveFishingTechButton(in.pressed);
+        if (tech_btn != 0u) host.PlaySfxCue(sfx::kCursor);
         const f32 ax = ResolveAxis(in.held, openbof::kInputLeft, openbof::kInputRight, in.move_x);
         const f32 ay = ResolveAxis(in.held, openbof::kInputUp, openbof::kInputDown, in.move_y);
-        fishing->controller.Step({.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held},
-                                 static_cast<f32>(in.fixed_dt), &host.Bus());
+        fishing->controller.Step(
+            {.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held, .tech_button = tech_btn},
+            static_cast<f32>(in.fixed_dt), &host.Bus());
+        if (fishing->controller.Phase() != prev_phase) {
+            host.PlaySfxCue(fishing->controller.Phase() == field::FishingPhase::CatchCard ? sfx::kVictory
+                                                                                          : sfx::kConfirm);
+        }
         return true;
     }
     if (auto* village = std::get_if<FairyVillageScene>(&scene)) {
         if ((in.pressed & (openbof::kInputCancel | openbof::kInputMenu)) != 0u) {
+            host.PlaySfxCue(sfx::kCancel);
             host.ReturnToField();
             return true;
         }
-        if ((in.repeated & openbof::kInputRight) != 0u) {
-            const u8 next = static_cast<u8>((static_cast<u8>(village->zone) + 1u) % field::kCommuOverlayCount);
-            village->zone = static_cast<field::CommuZone>(next);
-            village->controller.SetActiveZone(village->zone);
-        }
-        village->controller.StepTicks(1u, &host.Inventory());
+        StepFairyVillageInput(host, *village, in);
         return true;
     }
     return false;
@@ -960,7 +1002,7 @@ void ShellHost::RunScenarioInit(u32 scenario_id) {
 }
 
 void ShellHost::InteractWithChest(FieldScene& field, const Placement& chest) {
-    PlaySfxCue(kSfxChest);
+    PlaySfxCue(sfx::kChest);
     if (const Item* item = FindItemById(m_content, chest.value); item != nullptr) {
         const ::core::StrID stack_key(std::format("item.{}.{}", item->category, item->id));
         (void)party::AddStack(m_inventory, stack_key, 1);
@@ -994,7 +1036,7 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     }
     if (best->kind == PlacementKind::Gene) {
         m_flags.Set(kGeneFlagBase + (best->value & kGeneSlotMask));
-        PlaySfxCue(kSfxChest);
+        PlaySfxCue(sfx::kChest);
         OpenSimpleDialogue(field, m_hero_name, "Discovered a Dragon Gene!");
         return true;
     }
@@ -1028,13 +1070,14 @@ void ShellHost::CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& are
             PlayAreaMusic(area, {lp.x, lp.z});
         }
     }
+    ApplyZoneEncounterRate(field, area, {lp.x, lp.z});
     if (m_fade.active) return;
     for (const auto& p : area.placements) {
         if (p.kind != PlacementKind::Warp || !p.Active(m_story, area)) continue;
         const f32 dx = p.position.x - lp.x;
         const f32 dz = p.position.y - lp.z;
         if (dx * dx + dz * dz <= kWarpTriggerDistSq) {
-            PlaySfxCue(kSfxPortal);
+            PlaySfxCue(sfx::kPortal);
             if (p.return_to_previous) {
                 BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
             } else {
@@ -1157,7 +1200,7 @@ void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap&
                 const u32 flag_bit = kChestFlagBase + (u32{field.area_id} * 32u + (p.id & 31u));
                 if (!host.Flags().Test(flag_bit)) {
                     host.Flags().Set(flag_bit);
-                    host.PlaySfxCue(kSfxChest);
+                    host.PlaySfxCue(sfx::kChest);
                     if (const Item* item = FindItemById(host.Content(), p.value); item != nullptr) {
                         const ::core::StrID key(std::format("item.{}.{}", item->category, item->id));
                         (void)party::AddStack(host.Inventory(), key, 1);
@@ -1173,15 +1216,15 @@ void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap&
         }
         if (hit.forage_berries) {
             (void)party::AddStack(host.Inventory(), FindBerryItemKey(host.Content()), 1);
-            host.PlaySfxCue(kSfxChest);
+            host.PlaySfxCue(sfx::kChest);
             OpenSimpleDialogue(field, host.HeroName(), "Foraged Berries!");
         } else if (hit.forage_caterpillar) {
-            host.PlaySfxCue(kSfxCancel);
+            host.PlaySfxCue(sfx::kCancel);
             OpenSimpleDialogue(field, host.HeroName(), "A caterpillar fell out!");
         }
         if (hit.bonus_coins > 0u) {
             host.Inventory().currency += static_cast<i64>(hit.bonus_coins);
-            host.PlaySfxCue(kSfxChest);
+            host.PlaySfxCue(sfx::kChest);
             OpenSimpleDialogue(field, host.HeroName(), std::format("Found {} Zenny!", hit.bonus_coins));
         }
         if (hit.pushed_rock) {
@@ -1196,7 +1239,7 @@ void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap&
                     field.controller.TryPushRock(area, st.position, facing, field.controller.Leader().height_fixed)) {
                     st.position.x += dir.x;
                     st.position.y += dir.y;
-                    host.PlaySfxCue(kSfxLeaderAction);
+                    host.PlaySfxCue(sfx::kLeaderAction);
                     break;
                 }
             }
@@ -1215,7 +1258,7 @@ void SyncRosterOnLeaderSwitch(ShellHost& host) noexcept {
             comb->slot = static_cast<u32>(i);
         }
     }
-    host.PlaySfxCue(kSfxLeaderAction);
+    host.PlaySfxCue(sfx::kLeaderAction);
 }
 
 } // namespace
@@ -1238,7 +1281,7 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     }
     const field::FieldInput fi = BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y,
                                                  field.controller.Camera(), m_precision, m_autorun);
-    if (fi.personal_action) PlaySfxCue(kSfxLeaderAction);
+    if (fi.personal_action) PlaySfxCue(sfx::kLeaderAction);
     const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
     if (report.leader_switched) SyncRosterOnLeaderSwitch(*this);
     if (!report.personal_hits.empty()) ApplyPersonalActionHits(*this, field, area, report.personal_hits);

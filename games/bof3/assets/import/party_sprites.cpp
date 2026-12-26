@@ -288,6 +288,47 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
     result.push_back(Pose(pajamas, kWalkRecordDefault, kWalkFrameRight));
 
     AppendExtendedSprites(disc, dragon_sprites, result, animations);
+    // Back-facing standing and walking poses for the 7 playable party slots (slots 64..84).
+    // Preserves slots 0..63 untouched for existing contracts and cooked content compatibility.
+    constexpr usize kBackPartySlotCount = 7u;
+    constexpr usize kBackWalkFrame1Offset = kBackPartySlotCount;
+    constexpr usize kBackWalkFrame2Offset = kBackPartySlotCount * 2u;
+    constexpr usize kBackTotalSlotCount = kBackPartySlotCount * 3u;
+    result.resize(kTotalSlots);
+    if (animations && animations->size() < kTotalSlots) animations->resize(kTotalSlots);
+    const auto append_back_group = [&](const Str& suffix, std::array<Opt<usize>, sprites::kPartyGroupSize> positions) {
+        constexpr usize kBackStandRecord = 0u;
+        constexpr usize kBackWalkRecord = 8u;
+        const auto packed = ReadPackedGroup(disc, "bin/plchar/pl" + suffix);
+        const auto parts = packed.Sprite().Sections();
+        if (parts.size() != positions.size()) return;
+        for (usize i = 0u; i < parts.size(); ++i) {
+            if (!positions[i]) continue;
+            const usize slot = *positions[i];
+            if (slot >= sprites::kSlotGarr + 1u) continue;
+            const usize walk_rec = parts[i].records.size() > kBackWalkRecord ? kBackWalkRecord : kBackStandRecord;
+            const auto safe_pose = [&](usize rec, usize frame) -> RenderImage {
+                try {
+                    return Pose(parts[i], rec, frame, false);
+                } catch (const std::exception&) {
+                    return result[slot];
+                }
+            };
+            result[kTotalSlots + slot] = safe_pose(kBackStandRecord, 0u);
+            result[kTotalSlots + kBackWalkFrame1Offset + slot] = safe_pose(walk_rec, 2u);
+            result[kTotalSlots + kBackWalkFrame2Offset + slot] = safe_pose(walk_rec, kWalkFrameRight);
+        }
+    };
+    result.resize(kTotalSlots + kBackTotalSlotCount);
+    if (animations) animations->resize(kTotalSlots + kBackTotalSlotCount);
+    try {
+        append_back_group("012.emi", {sprites::kSlotRyu, sprites::kSlotNina, sprites::kSlotGarr});
+        append_back_group("034.emi", {std::nullopt, sprites::kSlotTeepo, sprites::kSlotRei});
+        append_back_group("567.emi", {sprites::kSlotMomo, sprites::kSlotPeco, std::nullopt});
+    } catch (const std::exception& ignored) {
+        // Fallback: keep front poses if back group archive is unavailable.
+        (void)ignored;
+    }
     return result;
 }
 

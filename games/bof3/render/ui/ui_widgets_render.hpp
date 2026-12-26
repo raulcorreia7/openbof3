@@ -32,6 +32,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
 
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
                 const GameContent& content, const party::Inventory& inventory, WindowSkin skin, core::u32 tick,
-                core::u32 viewport_w = 640u, core::u32 viewport_h = 480u);
+                core::u32 viewport_w = 640u, core::u32 viewport_h = 480u, const entt::registry* registry = nullptr,
+                const party::PartyRoster* roster = nullptr);
 
 } // namespace bof3::ui

@@ -57,6 +57,7 @@ struct CombatFlags {
     bool undead = false;
     bool charging = false;
     bool can_counter = false;
+    bool stolen = false;
     u8 reprisal_pct = 0u;
     u8 combo_hits = 1u;
 };
@@ -103,6 +104,7 @@ struct ActionOutcome {
     bool status_applied = false;
     bool buff_applied = false;
     bool item_consumed = false;
+    bool item_stolen = false;
     i64 total_amount = 0;
     u8 hits_landed = 0u;
     EscapeOutcome escape{};
@@ -157,7 +159,8 @@ public:
                                       const CommandChoice& choice, Span<const entt::entity> allies,
                                       Span<const entt::entity> enemies, FormationId formation,
                                       const CombatOptions& opts, sim::DeterministicRng& rng,
-                                      sim::EventBus* bus = nullptr);
+                                      sim::EventBus* bus = nullptr, party::Inventory* inventory = nullptr,
+                                      const FieldMap* active_field = nullptr);
 
     static ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
                                      const CommandChoice& choice, FormationId formation, const CombatOptions& opts,

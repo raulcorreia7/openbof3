@@ -23,7 +23,6 @@ bool SoundWorld::OpenSdlStream() {
     config.channels = m_channels;
     config.max_block_frames =
         std::max<u32>(1u, static_cast<u32>(m_synth_scratch.size() / std::max<u32>(m_channels, 1u)));
-    config.drc.enabled = false;
     if (!device->Open(config, &SoundWorldPullCallback, this)) {
         return false;
     }

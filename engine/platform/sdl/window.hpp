@@ -93,8 +93,6 @@ private:
     bool m_closed = false;
 };
 
-class InputController;
-
 // SDL3 window + event + keyboard/gamepad host (header stays 100% SDL-free).
 class SdlWindowHost final : public IWindowHost {
 public:
@@ -106,7 +104,6 @@ public:
 
     bool Initialize(const WindowDesc& desc) override;
     void PollEvents() override;
-    void PollEventsInto(InputController& controller, core::f64 dt_sec = 0.0);
     void WaitEventTimeoutMs(i32 timeout_ms);
     [[nodiscard]] bool ShouldClose() const noexcept override { return m_should_close; }
     [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_size; }

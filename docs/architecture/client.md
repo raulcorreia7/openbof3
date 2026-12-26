@@ -190,16 +190,15 @@ build/linux-dev/bin/openbof --pack build/bof3_campaign.pk4
 build/linux-dev/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev/lib/game.so --ticks 60
 ```
 
-Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/render/ui).
+Presentation uses the native renderer overlay path. The optional document/RML UI backend and in-engine editor workspace are archived on branch `archive/pre-minimal-port`.
 
 ### HDR and companion brightmap status
 
 Currently implemented in code:
 
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
-- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
-- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/core` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/render/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/fx/advanced_render.hpp).
-- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
+- `client::TonemapOperator`, `client::TonemapParams`, `client::AgxTonemap`, `client::Aces20Tonemap`, and `client::ApplyTonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 
@@ -221,15 +220,3 @@ For custom recordings, put the original `.replay` path before `--audit`. Keep th
 Run `python3 -B games/bof3/tools/replay.py new-game --reference-bin /path/to/reference` with `BOF3_DISC` set to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-debug JOBS=4`.
 
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
-
-## In-engine editor workspace
-
-Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/editor/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
-
-- **Top transport toolbar:** Play-In-Editor controls (`Play`, `Pause`, `Stop`, `Step`, time scale `0.25x` to `4.0x`) backed by `SimWorld` plus `GameHost::SaveModuleState` / `RestoreModuleState` rollback snapshots, gizmo toggles, and live module/mod/asset/shader reload triggers.
-- **Left hierarchy dock:** Active scene/location, live entity list, camera/mesh/sprite telemetry, and click selection.
-- **Center 3D viewport:** Clear live render target framed with near-plane clipped 3D world geometry (`world_scene.cpp`), XZ tile grid, selected entity wire bounds with RGB axes, camera target reticle, and orbit Free-Cam override (right-mouse drag and scroll wheel).
-- **Right inspector dock:** Reflected entity component fields, telemetry counters, and live environment/post-processing overrides.
-- **Bottom tabbed dock:** `Console & Luau` command REPL, `Project & Prototypes` module/schema browser, and `Profiler & Memory` 120-frame histogram with 5-tier arena bars.
-
-In `--offscreen` mode, `editor <open|close|toggle|play|pause|stop|step|tab|select|gizmos|freecam|timescale|exec>` drives the workspace deterministically (angles in degrees for `freecam yaw|pitch`).

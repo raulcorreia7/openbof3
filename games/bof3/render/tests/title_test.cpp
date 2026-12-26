@@ -102,18 +102,16 @@ TEST_CASE("bof3_title streams STR FMV via io::Vfs without fake CAPCOM text quads
     REQUIRE(overlay.Stage() == TitleStage::LogoFmv);
     CHECK(overlay.Fmv().DecodedFrames() == 1u);
 
-    sim::RenderFrameOutput frame{};
-    ui::ChromeDrawBuffer chrome{};
-    ui::BitmapFontMetrics metrics{};
+    ui::RetailUiPresenter presenter{};
+    ui::UiDrawBatch batch{};
     TitleConfigOptions opts{};
-    overlay.Render(frame, chrome, {}, metrics, 4.0f / 3.0f, opts);
+    overlay.Render(presenter, batch, opts, 640u, 480u, 0u, 1u);
 
-    // Must emit a real decoded video image and ZERO fake "CAPCOM" text labels.
-    REQUIRE(frame.images.size() == 1u);
-    CHECK(frame.images[0].width == 32u);
-    CHECK(frame.images[0].height == 32u);
-    CHECK(chrome.labels.empty());
-    CHECK(frame.labels.empty());
+    // Must emit a real decoded video sprite and ZERO fake "CAPCOM" text labels.
+    CHECK(overlay.Fmv().CurrentFrame().width == 32u);
+    CHECK(overlay.Fmv().CurrentFrame().height == 32u);
+    REQUIRE(batch.sprites.size() == 1u);
+    CHECK(batch.labels.empty());
 
     // Pressing Confirm skips LogoFmv straight into TitleScreen.
     Str hero = "Ryu";

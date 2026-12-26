@@ -175,8 +175,6 @@ enum class TonemapOperator : u8 {
     KhronosPbrNeutral = 1,
     AgX = 2,
     Aces20 = 3,
-    None = Bypass,
-    ACES = Aces20,
 };
 
 struct TonemapParams {
@@ -201,7 +199,6 @@ struct SwapchainHdrNegotiation {
 
 // Fitted ACES 2.0 filmic tone-mapping curve (monotonic, non-finite safe, [0, 1] SDR output).
 [[nodiscard]] Vec3 Aces20Tonemap(Vec3 hdr_rgb) noexcept;
-[[nodiscard]] Vec3 AcesTonemap(Vec3 hdr_rgb) noexcept;
 
 // Applies exposure and the selected tone-mapping operator.
 // Handles non-finite/negative inputs safely and scales HDR extended-linear headroom when hdr_output is true.

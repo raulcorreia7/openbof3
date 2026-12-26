@@ -100,18 +100,12 @@ The planner checks SDK versions, dependencies and conflicts. The campaign honors
 
 Link the smallest target that supplies the operations your tool needs.
 
-| CMake target                   | Entry point                                                        | Use                                                                   |
-| ------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `openbof::sdk_modding_data`    | [PrototypeRegistry](../engine/modding/data/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
-| `openbof::sdk_modding_package` | [MountPackage](../engine/modding/package/package.hpp)              | Read a VFS mount and retain the same asset aliases for later lookups. |
-| `openbof::sdk_modding_host`    | [MountPackageFromPath](../engine/modding/host/package_host.hpp)    | Open a host folder or ZIP archive and run the same package reader.    |
-| `openbof::sdk_modding`         | [Two-stage loader](../engine/modding/runtime/mod_loader.hpp)       | Run scripts against the simulation.                                   |
+| CMake target        | Entry point                                       | Use                                          |
+| ------------------- | ------------------------------------------------- | -------------------------------------------- |
+| `openbof::sdk_pack` | [Pack manifest](../engine/modding/pack/pack.hpp)  | Parse, validate, and resolve pack manifests. |
+| `engine::modding`   | [PackPlanner](../engine/modding/pack_planner.hpp) | Plan and verify pack load order and digests. |
 
-Use `LoadPackageFromMount` if you only need the owned documents and script text. The reader prefers `pack.toml` and falls back to `mod.toml` only when the first file is absent. A malformed manifest fails the load. Scripts are optional.
-
-`PackageReadLimits` defaults to 4 MiB per script, 16 MiB per document and 128 MiB total. The reader checks the reported size against the smaller of the per-file limit and the remaining budget before opening a file. The total includes the cook manifest, pack manifest, TOML data, translations and scripts. Assets read later have their own limits.
-
-The [Luau bridge](../engine/modding/runtime/prototype_luau.hpp) provides `ImportFromLuauDb(registry, db)` and `ExportToLuauDb(registry, db)`. Pass the registry as the first argument when migrating from the former member functions. A rejected prototype batch leaves existing rows and their provenance intact.
+The prior multi-stage modding libraries and Luau bridge are archived on branch `archive/pre-minimal-port`.
 
 ## Two-Stage Luau Loader
 

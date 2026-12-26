@@ -186,6 +186,7 @@ public:
     FairyVillageRenderStats Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xFA170001ULL) const;
 
     [[nodiscard]] usize FairyCount() const noexcept { return m_roster.size(); }
+    [[nodiscard]] Span<const FairyRecord> Fairies() const noexcept { return m_roster; }
     [[nodiscard]] usize RoomCount() const noexcept { return m_rooms.size(); }
     [[nodiscard]] usize ExpeditionTableCount() const noexcept { return m_expedition_tables.size(); }
     [[nodiscard]] usize GiftCount() const noexcept { return m_gifts.size(); }

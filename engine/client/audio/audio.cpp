@@ -98,7 +98,7 @@ template <typename VoiceT, typename CmdT> void SetPanCmdRt(MutSpan<VoiceT> voice
 } // namespace
 
 SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
-    : m_fdn_reverb(core::MakeHeapBox<FdnReverbState>()), m_sample_rate(sample_rate), m_channels(channels) {
+    : m_sample_rate(sample_rate), m_channels(channels) {
     m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
@@ -176,10 +176,6 @@ bool SoundWorld::SetVoicePan(VoiceHandle h, f32 pan) noexcept {
 
 void SoundWorld::SetReverbEnabled(bool enabled) noexcept {
     m_reverb_enabled.store(enabled, std::memory_order_release);
-}
-
-void SoundWorld::SetReverbMode(ReverbMode mode) noexcept {
-    m_reverb_mode.store(mode, std::memory_order_release);
 }
 
 bool SoundWorld::SetListener(Vec3 position, Vec3 right_axis) noexcept {

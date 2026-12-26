@@ -1960,4 +1960,176 @@ TEST_CASE("bof3_shell: retained static field meshes reuse handles, destroy on wa
     host.Unload(&svc, false);
 }
 
+TEST_CASE(
+    "ShellHost 1:1 parity: finite SPU fallback, zone encounter rate, dialogue portrait, and CampMenu magic rows") {
+    ShellHost host{};
+
+    // 1. One-shot SPU fallback produces early PCM and terminates without infinite drone.
+    host.PlaySfxCue(sfx::kCursor);
+    std::array<i16, 512> early_pcm{};
+    host.SpuSynth()->RenderStereoI16(early_pcm.data(), 256u);
+    CHECK(std::ranges::any_of(early_pcm, [](i16 s) { return s != 0; }));
+    std::array<i16, 4096> tail_pcm{};
+    for (int i = 0; i < 4; ++i) host.SpuSynth()->RenderStereoI16(tail_pcm.data(), 2048u);
+    CHECK(std::ranges::all_of(tail_pcm, [](i16 s) { return s == 0; }));
+
+    // 2. MusicZone encounter_rate == 0 disables encounters; non-zero rate arms encounter pacing.
+    host.EnterField(24u, "area024");
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    FieldMap area{};
+    area.width = 16u;
+    area.height = 16u;
+    Enemy slime{};
+    slime.id = 1u;
+    slime.name = "Slime";
+    slime.hp = 20;
+    area.units.push_back(slime);
+    MusicZone safe_zone{};
+    safe_zone.start = {0.0f, 0.0f};
+    safe_zone.end = {8.0f, 16.0f};
+    safe_zone.encounter_rate = 0u;
+    MusicZone danger_zone{};
+    danger_zone.start = {8.0f, 0.0f};
+    danger_zone.end = {16.0f, 16.0f};
+    danger_zone.encounter_rate = 16u;
+    area.music_zones.push_back(safe_zone);
+    area.music_zones.push_back(danger_zone);
+    host.ApplyZoneEncounterRate(*field, area, {4.0f, 4.0f});
+    CHECK(field->controller.EncounterThreshold() == 0u);
+    host.ApplyZoneEncounterRate(*field, area, {12.0f, 4.0f});
+    CHECK(field->controller.EncounterThreshold() > 0u);
+
+    // 3. CampMenu Magic tab rows 3 (Purify) and 4 (Revive) execute cleanly.
+    const entt::entity ryu = host.Roster().active_members.front();
+    host.Registry().get_or_emplace<StatusAilments>(ryu).mask = kBattleStatusPoisoned;
+    host.Registry().get<party::Vitals>(ryu).ap = 20;
+    menu::CampMenu menu{};
+    menu.Open(menu::CampMenuTab::Magic);
+    menu::CampMenuConfig cfg{};
+    menu::CampMenuBindings bindings{&host.Registry(), &host.Roster(), &host.Inventory(), nullptr, &cfg, false};
+    for (int i = 0; i < 3; ++i) (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    CHECK(host.Registry().get<StatusAilments>(ryu).mask == 0u);
+    host.Registry().get<party::Vitals>(ryu).hp = 0;
+    (void)menu.Tick(openbof::kInputDown, 0u, bindings);
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
+    CHECK(host.Registry().get<party::Vitals>(ryu).hp > 0);
+}
+
+TEST_CASE("ShellHost 1:1 battle parity: Dragon breath abilities, Berserk auto-commit, EX Turn, death dissolve") {
+    ShellHost host{};
+    Enemy foe{};
+    foe.id = 1u;
+    foe.name = "Goblin";
+    foe.hp = 5;
+    foe.pwr = 4;
+    foe.def = 2;
+    foe.agl = 2;
+    foe.xp = 200;
+    const std::array<Enemy, 1> foes{foe};
+    host.EnterBattle(0u, foes, false);
+
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    const entt::entity ryu = host.Roster().active_members.front();
+    host.Registry().get<party::ResolvedAttributes>(ryu).agility = 30;
+    host.Registry().get<party::Vitals>(ryu).ap = 50;
+
+    // Berserk Kaiser auto-commits during Command phase without manual input.
+    const std::array<party::GeneId, 1> kaiser_gene{party::GeneId::Infinity};
+    (void)host.Dragons().Transform(host.Registry(), ryu, kaiser_gene);
+    REQUIRE(host.Registry().all_of<party::ActiveDragonState>(ryu));
+    CHECK(host.Registry().get<party::ActiveDragonState>(ryu).berserk);
+    openbof::GameInput empty_in{};
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInput;
+    svc.host = &empty_in;
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = *static_cast<openbof::GameInput*>(h);
+        return true;
+    };
+    host.Tick(&svc, 1.0 / 30.0);
+    CHECK(battle->phase == BattlePhase::Execute);
+
+    // Advance until enemy dies and death dissolve ticks accumulate.
+    for (int i = 0; i < 40; ++i) {
+        host.Tick(&svc, 1.0 / 30.0);
+        if (battle->phase == BattlePhase::Victory) break;
+    }
+    CHECK(battle->phase == BattlePhase::Victory);
+    REQUIRE(!battle->enemy_death_ticks.empty());
+    CHECK(battle->enemy_death_ticks[0] > 0u);
+}
+
+TEST_CASE("ShellHost 1:1 battle details: living target pool, submenu AP/qty labels, Steal loot") {
+    ShellHost host{};
+    Enemy dead_foe{};
+    dead_foe.id = 10u;
+    dead_foe.name = "SlimeA";
+    dead_foe.hp = 10;
+    dead_foe.steal = Loot{.id = 7u, .category = 0u, .rate = 100u};
+    Enemy live_foe{};
+    live_foe.id = 11u;
+    live_foe.name = "SlimeB";
+    live_foe.hp = 30;
+    live_foe.steal = Loot{.id = 9u, .category = 0u, .rate = 100u};
+    const std::array<Enemy, 2> foes{dead_foe, live_foe};
+    host.EnterBattle(0u, foes, false);
+
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    REQUIRE(battle->enemies.size() == 2u);
+
+    // Kill enemy 0, then open Ability submenu -> living target pool skips dead enemy 0.
+    host.Registry().get<party::Vitals>(battle->enemies[0]).hp = 0;
+    openbof::GameInput in{};
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInput;
+    svc.host = &in;
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = *static_cast<openbof::GameInput*>(h);
+        return true;
+    };
+
+    // Open Ability submenu and verify formatted AP label.
+    in.pressed_mask = openbof::kInputRight;
+    in.repeated_mask = openbof::kInputRight;
+    host.Tick(&svc, 1.0 / 30.0);
+    in.pressed_mask = openbof::kInputConfirm;
+    in.repeated_mask = 0u;
+    host.Tick(&svc, 1.0 / 30.0);
+    REQUIRE(battle->submenu_open);
+    bool has_ap_label = false;
+    for (const StrView e : battle->submenu_entries) {
+        if (e.find("AP)") != StrView::npos) has_ap_label = true;
+    }
+    CHECK(has_ap_label);
+
+    // Steal / Pilfer deposits Enemy::steal into Inventory once and does not steal twice.
+    GameContent synthetic{};
+    Ability pilfer{};
+    pilfer.id = 55u;
+    pilfer.name = "Pilfer";
+    pilfer.cost = 0u;
+    synthetic.abilities.push_back(pilfer);
+    synthetic.enemy_catalog.push_back(live_foe);
+    const entt::entity ryu = host.Roster().active_members.front();
+    sim::DeterministicRng rng{1234u, sim::RngMode::Original};
+    battle::CombatOptions opts{};
+    const CommandChoice steal_cmd{.kind = ActionKind::Ability, .action_id = 55u, .target = battle->enemies[1]};
+    const auto first = battle::CombatResolver::ResolveMagic(
+        host.Registry(), &synthetic, ryu, steal_cmd, host.Roster().active_members, battle->enemies,
+        battle::FormationId::Normal, opts, rng, nullptr, &host.Inventory(), nullptr);
+    CHECK(first.item_stolen);
+    const auto second = battle::CombatResolver::ResolveMagic(
+        host.Registry(), &synthetic, ryu, steal_cmd, host.Roster().active_members, battle->enemies,
+        battle::FormationId::Normal, opts, rng, nullptr, &host.Inventory(), nullptr);
+    CHECK_FALSE(second.item_stolen);
+}
+
 } // namespace

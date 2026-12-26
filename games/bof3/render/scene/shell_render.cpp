@@ -40,7 +40,6 @@ constexpr f32 kHudTextPaddingY = 8.0f;
 constexpr f32 kHudTextHeightPx = 10.0f;
 constexpr f32 kPercentScale = 100.0f;
 constexpr f32 kBattleCamCenter = 12.0f;
-constexpr f32 kBattleEnemyOrigin = 10.0f;
 constexpr f32 kBattleEnemySpriteSize = 1.6f;
 constexpr f32 kPsxPixelsPerTile = 28.444444f;
 constexpr f32 kMinSpriteWorldSize = 0.45f;
@@ -59,8 +58,129 @@ constexpr usize kBattleMaxPartyCards = 3u;
 constexpr u32 kPortraitActorMod = 7u;
 constexpr i32 kDefaultCameraYawDeg = 45;
 constexpr openbof::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
+constexpr openbof::ColorRGBA kGuardTintColor{0.78f, 0.88f, 1.0f, 1.0f};
 constexpr openbof::ColorRGBA kTargetHighlightColor{1.0f, 0.96f, 0.65f, 1.0f};
 constexpr openbof::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
+constexpr f32 kBattleHurtRecoilZ = 0.35f;
+constexpr f32 kVictoryHopHeight = 0.22f;
+constexpr u32 kVictoryHopPeriod = 16u;
+constexpr u32 kVictoryHopHalfPeriod = 8u;
+constexpr u8 kEnemyDeathDissolveTicks = 18u;
+constexpr f32 kBattleEnemySpacingX = 1.8f;
+constexpr f32 kBattleEnemyOffsetZ = 1.6f;
+constexpr f32 kBattlePartySpacingX = 1.4f;
+constexpr f32 kBattlePartyOffsetZ = 1.4f;
+constexpr f32 kBattleFormationZScale = 0.4f;
+constexpr f32 kLogicalScreenW = 320.0f;
+constexpr f32 kLogicalScreenH = 240.0f;
+constexpr f32 kPopupHeadHeight = 1.15f;
+constexpr f32 kPopupBounceHeightPx = 10.0f;
+constexpr f32 kPopupBounceDuration = 14.0f;
+
+[[nodiscard]] Vec3 ComputeBattleEnemyWorldPos(const FieldMap* area, Vec3 arena_center, usize index, usize total_enemies,
+                                              bool is_acting) noexcept {
+    const f32 half_span = 0.5f * static_cast<f32>(total_enemies > 0u ? total_enemies - 1u : 0u);
+    const f32 ex = arena_center.x + (static_cast<f32>(index) - half_span) * kBattleEnemySpacingX;
+    const f32 ez = arena_center.z - kBattleEnemyOffsetZ + (is_acting ? kBattleLungeOffset : 0.0f);
+    const f32 ey = (area != nullptr && !area->corner_heights.empty())
+                       ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {ex, ez})
+                       : arena_center.y;
+    return {ex, ey, ez};
+}
+
+[[nodiscard]] Vec3 ComputeBattlePartyWorldPos(const FieldMap* area, Vec3 arena_center, battle::FormationId formation,
+                                              usize index, usize total_party, bool is_acting) noexcept {
+    const auto& layout = battle::CombatResolver::FormationSpec(formation);
+    const f32 half_span = 0.5f * static_cast<f32>(total_party > 0u ? total_party - 1u : 0u);
+    const usize slot = std::min(index, battle::kMaxPartySlots - 1u);
+    const f32 px =
+        arena_center.x + (static_cast<f32>(index) - half_span) * kBattlePartySpacingX + layout.offset_x[slot] * 0.5f;
+    const f32 pz = arena_center.z + kBattlePartyOffsetZ + layout.offset_z[slot] * kBattleFormationZScale -
+                   (is_acting ? kBattleLungeOffset : 0.0f);
+    const f32 py = (area != nullptr && !area->corner_heights.empty())
+                       ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {px, pz})
+                       : arena_center.y;
+    return {px, py, pz};
+}
+
+[[nodiscard]] Opt<Vec3> ResolveBattleActorWorldPos(const FieldMap* area, Vec3 arena_center,
+                                                   const party::PartyRoster& roster, const BattleScene& battle,
+                                                   entt::entity entity) noexcept {
+    const usize pcount = std::min(roster.active_members.size(), kBattleMaxPartyCards);
+    for (usize i = 0u; i < pcount; ++i) {
+        if (roster.active_members[i] == entity) {
+            return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, pcount, false);
+        }
+    }
+    for (usize i = 0u; i < battle.enemies.size(); ++i) {
+        if (battle.enemies[i] == entity) {
+            return ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), false);
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool ProjectWorldToLogical320x240(const field::FieldCamera& cam, Vec3 world_pos, u32 viewport_w,
+                                                u32 viewport_h, Vec2& out_logical) noexcept {
+    constexpr f32 kMinProjectDepth = 0.1f;
+    constexpr f32 kLogicalEdgePad = 8.0f;
+    const Vec3 eye = cam.EyePosition();
+    const Vec3 target = cam.Target();
+    const Vec3 fwd = math::Normalize(target - eye);
+    const Vec3 right = math::Normalize(math::Cross(fwd, Vec3{0.0f, 1.0f, 0.0f}));
+    const Vec3 up = math::Cross(right, fwd);
+    const Vec3 rel = world_pos - eye;
+    const f32 vx = math::Dot(rel, right);
+    const f32 vy = math::Dot(rel, up);
+    const f32 vz = math::Dot(rel, fwd);
+    if (vz <= kMinProjectDepth) return false;
+    const f32 focal = field::FieldCamera::kRetailFocalLength;
+    const f32 aspect = static_cast<f32>(std::max(1u, viewport_w)) / static_cast<f32>(std::max(1u, viewport_h));
+    constexpr f32 kRefAspect = 4.0f / 3.0f;
+    const f32 focal_x = aspect >= kRefAspect ? (focal / aspect) : (focal / kRefAspect);
+    const f32 focal_y = aspect >= kRefAspect ? focal : (focal_x * aspect);
+    const f32 norm_x = 0.5f + 0.5f * (vx / vz) * focal_x;
+    const f32 norm_y = 0.5f - 0.5f * (vy / vz) * focal_y;
+    const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
+    const f32 sx = canvas.W(1.0f);
+    const f32 sy = canvas.H(1.0f);
+    const f32 inv_w = sx > 1e-5f ? (1.0f / sx) : 0.0f;
+    const f32 inv_h = sy > 1e-5f ? (1.0f / sy) : 0.0f;
+    out_logical.x = std::clamp((norm_x - canvas.X(0.0f)) * inv_w, kLogicalEdgePad, kLogicalScreenW - kLogicalEdgePad);
+    out_logical.y = std::clamp((norm_y - canvas.Y(0.0f)) * inv_h, kLogicalEdgePad, kLogicalScreenH - kLogicalEdgePad);
+    return true;
+}
+
+[[nodiscard]] Vec3 ComputeDynamicBattleCameraTarget(const FieldMap* area, Vec3 arena_center,
+                                                    const party::PartyRoster& roster, const BattleScene& battle,
+                                                    u32 tick) noexcept {
+    constexpr f32 kTargetBias = 0.30f;
+    constexpr f32 kExecuteMidBias = 0.45f;
+    constexpr f32 kShakeAmp = 0.14f;
+    constexpr f32 kVictoryCamOffsetZ = 0.8f;
+    Vec3 cam_target = arena_center;
+    if (battle.phase == BattlePhase::Execute) {
+        const auto a_pos = ResolveBattleActorWorldPos(area, arena_center, roster, battle, battle.exec_actor);
+        const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, roster, battle, battle.exec_target);
+        if (a_pos.has_value() && t_pos.has_value()) {
+            const Vec3 mid = (*a_pos + *t_pos) * 0.5f;
+            cam_target = arena_center + (mid - arena_center) * kExecuteMidBias;
+        }
+        if (battle.hurt_flash_ticks > 0u) {
+            const f32 sign = (tick & 1u) == 0u ? 1.0f : -1.0f;
+            cam_target.x += sign * kShakeAmp;
+        }
+    } else if (battle.phase == BattlePhase::Command && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
+               !battle.ring.TargetAll()) {
+        if (const auto t_pos =
+                ResolveBattleActorWorldPos(area, arena_center, roster, battle, battle.ring.SelectedTarget())) {
+            cam_target = arena_center + (*t_pos - arena_center) * kTargetBias;
+        }
+    } else if (battle.phase == BattlePhase::Victory) {
+        cam_target.z += kVictoryCamOffsetZ;
+    }
+    return cam_target;
+}
 
 [[nodiscard]] openbof::Float2 ComputeBattleSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
                                                            f32 fallback_h) noexcept {
@@ -322,11 +442,6 @@ void ShellHost::RenderFieldScene(const openbof::HostServiceTable* services, cons
 
 namespace {
 
-[[nodiscard]] f32 SampleBattleTerrainY(const FieldMap* area, f32 x, f32 z, f32 fallback_y) noexcept {
-    if (area == nullptr || area->corner_heights.empty()) return fallback_y;
-    return SampleTerrainHeight(area->width, area->height, area->corner_heights, {x, z});
-}
-
 [[nodiscard]] const sim::RenderImage* SampleBattleEnemyFrame(const GameContent& content, u32 sprite_id, bool is_acting,
                                                              u32 anim_tick) noexcept {
     if (sprite_id < content.enemy_animations.size()) {
@@ -337,44 +452,47 @@ namespace {
     return sprite_id < content.enemies.size() ? &content.enemies[sprite_id] : nullptr;
 }
 
-[[nodiscard]] openbof::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted) noexcept {
-    constexpr openbof::ColorRGBA kDeadEnemyTint{1.0f, 0.4f, 0.4f, 0.35f};
+[[nodiscard]] openbof::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
+                                                        u8 death_ticks) noexcept {
+    constexpr f32 kDissolveG = 0.38f;
+    constexpr f32 kDissolveB = 0.28f;
     if (is_hurt) return kHurtFlashColor;
-    if (!alive) return kDeadEnemyTint;
+    if (!alive) {
+        const f32 fade =
+            1.0f - std::clamp(static_cast<f32>(death_ticks) / static_cast<f32>(kEnemyDeathDissolveTicks), 0.0f, 1.0f);
+        return {1.0f, kDissolveG, kDissolveB, fade};
+    }
     return is_targeted ? kTargetHighlightColor : kWhiteColor;
 }
 
 void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameContent& content,
                          const entt::registry& reg, const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
                          ShellRenderScratch& scratch) {
-    constexpr f32 kEnemySpacingX = 1.8f;
-    constexpr f32 kEnemyOffsetZ = 1.6f;
-    const f32 half_span = 0.5f * static_cast<f32>(!battle.enemy_defs.empty() ? battle.enemy_defs.size() - 1u : 0u);
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const entt::entity ent = i < battle.enemies.size() ? battle.enemies[i] : entt::null;
         const auto* vit = (ent != entt::null && reg.valid(ent)) ? reg.try_get<party::Vitals>(ent) : nullptr;
         const bool alive = (vit != nullptr && vit->hp > 0);
+        const u8 death_ticks = i < battle.enemy_death_ticks.size() ? battle.enemy_death_ticks[i] : 0u;
+        if (!alive && death_ticks >= kEnemyDeathDissolveTicks) continue;
         const bool is_acting =
             (battle.phase == BattlePhase::Execute && battle.exec_actor == ent && battle.exec_turn_ticks > 0u);
         const bool is_hurt = (battle.hurt_flash_entity == ent && battle.hurt_flash_ticks > 0u);
         const bool is_targeted = (!battle.targeting_allies && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
-                                  (battle.ring.TargetAll() || battle.ring.TargetCursor() == i));
+                                  (battle.ring.TargetAll() || battle.ring.SelectedTarget() == ent));
         const u32 sprite_id = battle.enemy_defs[i].sprite_id;
         const sim::RenderImage* img = SampleBattleEnemyFrame(content, sprite_id, is_acting, battle.anim_tick);
         if (img == nullptr) continue;
         const u64 tid = kEnemyTexBaseId + sprite_id;
         UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *img);
-        const f32 ex = arena_center.x + (static_cast<f32>(i) - half_span) * kEnemySpacingX;
-        const f32 ez = arena_center.z - kEnemyOffsetZ + (is_acting ? kBattleLungeOffset : 0.0f);
-        const f32 ey = SampleBattleTerrainY(area, ex, ez, arena_center.y);
+        const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
         const openbof::Float2 world_sz =
             ComputeBattleSpriteWorldSize(img, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
-        scratch.sprites.push_back(openbof::SpriteDraw{{ex, ey, ez},
+        scratch.sprites.push_back(openbof::SpriteDraw{{epos.x, epos.y, epos.z},
                                                       world_sz,
                                                       {0.5f, 1.0f},
                                                       {0.0f, 0.0f},
                                                       {1.0f, 1.0f},
-                                                      ResolveBattleEnemyTint(alive, is_hurt, is_targeted),
+                                                      ResolveBattleEnemyTint(alive, is_hurt, is_targeted, death_ticks),
                                                       tid,
                                                       0u,
                                                       kSpriteLayer,
@@ -434,12 +552,9 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               ShellRenderScratch& scratch) {
     constexpr u64 kBattlePartyTexBase = 0x710000ULL;
-    constexpr f32 kBattlePartySpacingX = 1.4f;
     constexpr f32 kBattlePartySpriteW = 1.2f;
     constexpr f32 kBattlePartySpriteH = 1.5f;
-    const auto& layout = battle::CombatResolver::FormationSpec(battle.formation);
     const usize count = std::min(roster.active_members.size(), kBattleMaxPartyCards);
-    const f32 half_span = 0.5f * static_cast<f32>(count > 0u ? count - 1u : 0u);
     for (usize i = 0u; i < count; ++i) {
         const entt::entity member = roster.active_members[i];
         const usize base_slot = ResolvePartySpriteSlot(reg, member);
@@ -447,6 +562,8 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
         const bool is_acting =
             (battle.phase == BattlePhase::Execute && battle.exec_actor == member && battle.exec_turn_ticks > 0u);
         const bool is_hurt = (battle.hurt_flash_entity == member && battle.hurt_flash_ticks > 0u);
+        const auto* comb = reg.valid(member) ? reg.try_get<Combatant>(member) : nullptr;
+        const bool is_guarding = (comb != nullptr && comb->guarding);
         const bool alive = (reg.valid(member) &&
                             (reg.try_get<party::Vitals>(member) == nullptr || reg.get<party::Vitals>(member).hp > 0));
         const sim::RenderImage* pimg =
@@ -459,18 +576,17 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
             tint = kKoTintColor;
         } else if (is_hurt) {
             tint = kHurtFlashColor;
+        } else if (is_guarding) {
+            tint = kGuardTintColor;
         }
-        constexpr f32 kPartyOffsetZ = 1.4f;
-        constexpr f32 kFormationZScale = 0.4f;
-        const f32 px =
-            arena_center.x + (static_cast<f32>(i) - half_span) * kBattlePartySpacingX + layout.offset_x[i] * 0.5f;
-        const f32 pz = arena_center.z + kPartyOffsetZ + layout.offset_z[i] * kFormationZScale -
-                       (is_acting ? kBattleLungeOffset : 0.0f);
-        const f32 py = (area != nullptr && !area->corner_heights.empty())
-                           ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {px, pz})
-                           : arena_center.y;
+        Vec3 ppos = ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting);
+        if (is_hurt) ppos.z += kBattleHurtRecoilZ;
+        if (battle.phase == BattlePhase::Victory && alive &&
+            (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
+            ppos.y += kVictoryHopHeight;
+        }
         const openbof::Float2 world_sz = ComputeBattleSpriteWorldSize(pimg, kBattlePartySpriteW, kBattlePartySpriteH);
-        scratch.sprites.push_back(openbof::SpriteDraw{{px, py, pz},
+        scratch.sprites.push_back(openbof::SpriteDraw{{ppos.x, ppos.y, ppos.z},
                                                       world_sz,
                                                       {0.5f, 1.0f},
                                                       {0.0f, 0.0f},
@@ -488,8 +604,62 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
     }
 }
 
-void RenderBattleOverlayWindows(const BattleScene& battle, const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
-                                ui::WindowSkin skin, u32 viewport_w, u32 viewport_h) {
+void RenderProjectedBattleTargetCursors(const BattleScene& battle, const entt::registry& reg,
+                                        const party::PartyRoster& roster, const FieldMap* area, Vec3 arena_center,
+                                        const field::FieldCamera& battle_cam, const ui::RetailUiPresenter& presenter,
+                                        ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h) {
+    constexpr f32 kCursorSizePx = 12.0f;
+    constexpr f32 kCursorOffsetX = 18.0f;
+    constexpr f32 kCursorHeightY = 0.85f;
+    const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
+    const auto draw_at = [&](entt::entity ent) {
+        Vec2 lpos{kBattleRingCenterX, kBattleRingCenterY};
+        if (const auto wpos = ResolveBattleActorWorldPos(area, arena_center, roster, battle, ent)) {
+            (void)ProjectWorldToLogical320x240(battle_cam, {wpos->x, wpos->y + kCursorHeightY, wpos->z}, viewport_w,
+                                               viewport_h, lpos);
+        }
+        presenter.DrawHandCursor(out, canvas, lpos.x - kCursorOffsetX, lpos.y, kCursorSizePx, tick,
+                                 ui::kDefaultCursorLayer);
+    };
+    const Span<const entt::entity> pool = battle.targeting_allies ? Span<const entt::entity>{roster.active_members}
+                                                                  : Span<const entt::entity>{battle.living_enemy_pool};
+    if (battle.ring.TargetAll()) {
+        for (const entt::entity e : pool) {
+            if (!reg.valid(e)) continue;
+            if (const auto* v = reg.try_get<party::Vitals>(e); v != nullptr && v->hp <= 0) continue;
+            draw_at(e);
+        }
+        return;
+    }
+    if (const entt::entity selected = battle.ring.SelectedTarget(); selected != entt::null) {
+        draw_at(selected);
+    }
+}
+
+[[nodiscard]] Str ResolveBattleDropName(const GameContent* content, u32 item_id) {
+    if (content != nullptr) {
+        for (const Item& item : content->items) {
+            if (item.id == item_id && !item.name.empty()) return item.name;
+        }
+    }
+    return std::format("Item #{}", item_id);
+}
+
+[[nodiscard]] Str ResolveBattleSkillName(const GameContent* content, u32 skill_id) {
+    if (content != nullptr) {
+        for (const Ability& ab : content->abilities) {
+            if (ab.id == skill_id && !ab.name.empty()) return ab.name;
+        }
+        if (skill_id < content->abilities.size() && !content->abilities[skill_id].name.empty()) {
+            return content->abilities[skill_id].name;
+        }
+    }
+    return std::format("Skill #{}", skill_id);
+}
+
+void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* content,
+                                const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
+                                u32 viewport_w, u32 viewport_h) {
     constexpr ui::ChromeRect kExamineRect{20.0f, 44.0f, 280.0f, 24.0f};
     constexpr f32 kExamineTextX = 28.0f;
     constexpr f32 kExamineTextY = 51.0f;
@@ -498,13 +668,18 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const ui::RetailUiPre
     constexpr f32 kTitleFontPx = 10.0f;
     constexpr f32 kGameOverFontPx = 11.0f;
     constexpr u32 kOverlayLayerOffset = 3u;
-    constexpr ui::ChromeRect kVicRect{44.0f, 64.0f, 232.0f, 92.0f};
+    constexpr ui::ChromeRect kVicRect{44.0f, 60.0f, 232.0f, 102.0f};
     constexpr f32 kVicTextX = 56.0f;
-    constexpr f32 kVicTitleY = 74.0f;
-    constexpr f32 kVicBodyY = 96.0f;
-    constexpr f32 kVicLevelStartY = 94.0f;
-    constexpr f32 kVicLevelStepY = 14.0f;
-    constexpr usize kMaxLevelUpLines = 3u;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicBodyY = 92.0f;
+    constexpr f32 kVicDropStartY = 108.0f;
+    constexpr f32 kVicDropStepY = 12.0f;
+    constexpr usize kMaxDropLines = 2u;
+    constexpr f32 kVicLevelStartY = 90.0f;
+    constexpr f32 kVicLevelStepY = 22.0f;
+    constexpr f32 kVicGainOffsetY = 10.0f;
+    constexpr f32 kVicSkillY = 144.0f;
+    constexpr usize kMaxLevelUpLines = 2u;
     constexpr ui::ChromeRect kDefRect{64.0f, 84.0f, 192.0f, 56.0f};
     constexpr f32 kDefTitleX = 114.0f;
     constexpr f32 kDefTitleY = 98.0f;
@@ -529,12 +704,25 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const ui::RetailUiPre
         } else if (battle.end_state.step == story::battle::BatlEndStep::LevelUp) {
             (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Level Up!", pal.accent,
                                      ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
+            Str learned_skill{};
             for (usize i = 0u; i < std::min<usize>(battle.level_ups.size(), kMaxLevelUpLines); ++i) {
                 const auto& lu = battle.level_ups[i];
-                (void)presenter.DrawText(out, canvas, kVicTextX, kVicLevelStartY + static_cast<f32>(i) * kVicLevelStepY,
-                                         kBodyFontPx,
+                const f32 base_y = kVicLevelStartY + static_cast<f32>(i) * kVicLevelStepY;
+                (void)presenter.DrawText(out, canvas, kVicTextX, base_y, kBodyFontPx,
                                          std::format("{} LV {} -> {}", lu.name, lu.previous_level, lu.new_level),
+                                         pal.accent, ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w,
+                                         viewport_h);
+                const Str gains = std::format("HP+{} AP+{} P+{} D+{} A+{} I+{}", lu.hp_gain, lu.ap_gain, lu.pwr_gain,
+                                              lu.def_gain, lu.agl_gain, lu.int_gain);
+                (void)presenter.DrawText(out, canvas, kVicTextX, base_y + kVicGainOffsetY, kSmallFontPx, gains,
                                          pal.text, ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
+                if (learned_skill.empty() && !lu.unlocked_skills.empty()) {
+                    learned_skill = std::format("Learned {}!", ResolveBattleSkillName(content, lu.unlocked_skills[0]));
+                }
+            }
+            if (!learned_skill.empty()) {
+                (void)presenter.DrawText(out, canvas, kVicTextX, kVicSkillY, kSmallFontPx, learned_skill, pal.accent,
+                                         ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
             }
         } else {
             (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Spoils of Battle", pal.accent,
@@ -542,6 +730,14 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const ui::RetailUiPre
             (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
                                      std::format("Zenny: +{} Z", battle.end_state.rewards.total_zenny), pal.text,
                                      ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
+            const auto& drops = battle.end_state.rewards.drops;
+            for (usize i = 0u; i < std::min<usize>(drops.size(), kMaxDropLines); ++i) {
+                const f32 dy = kVicDropStartY + static_cast<f32>(i) * kVicDropStepY;
+                (void)presenter.DrawText(out, canvas, kVicTextX, dy, kSmallFontPx,
+                                         std::format("Found: {}!", ResolveBattleDropName(content, drops[i].first)),
+                                         pal.accent, ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w,
+                                         viewport_h);
+            }
         }
     } else if (battle.phase == BattlePhase::Defeat) {
         presenter.DrawWindow(out, skin, canvas, kDefRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
@@ -550,6 +746,20 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const ui::RetailUiPre
         (void)presenter.DrawText(out, canvas, kDefPromptX, kDefPromptY, kSmallFontPx, "Press Confirm to Return",
                                  pal.text, ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
     }
+}
+
+[[nodiscard]] StrView ResolvePartyStatusTag(const entt::registry& reg, entt::entity e) noexcept {
+    if (const auto* drg = reg.try_get<party::ActiveDragonState>(e); drg != nullptr && drg->active) {
+        return "DRG";
+    }
+    if (const auto* st = reg.try_get<StatusAilments>(e); st != nullptr && st->mask != 0u) {
+        if ((st->mask & kBattleStatusSleeping) != 0u) return "SLP";
+        if ((st->mask & kBattleStatusParalyzed) != 0u) return "PRL";
+        if ((st->mask & kBattleStatusConfused) != 0u) return "CNF";
+        if ((st->mask & kBattleStatusBlind) != 0u) return "BLD";
+        if ((st->mask & kBattleStatusPoisoned) != 0u) return "PSN";
+    }
+    return {};
 }
 
 usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster& roster, usize active_actor_index,
@@ -573,9 +783,29 @@ usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster&
             c.max_hp = std::max<i64>(1, r->max_hp);
             c.max_ap = std::max<i64>(1, r->max_ap);
         }
+        if (const auto* comb = reg.try_get<Combatant>(e)) {
+            c.guarding = comb->guarding;
+        }
+        c.status_tag = ResolvePartyStatusTag(reg, e);
         c.active_turn = (slot == active_actor_index);
     }
     return card_count;
+}
+
+[[nodiscard]] StrView ResolveBattleTargetBanner(const BattleScene& battle,
+                                                Span<const battle::BattlePartyCardView> cards) noexcept {
+    if (!battle.banner.empty()) return battle.banner;
+    if (battle.phase != BattlePhase::Command || battle.ring.Layer() != battle::RingLayer::TargetSelect) return {};
+    if (battle.ring.TargetAll()) return battle.targeting_allies ? "All Allies" : "All Enemies";
+    if (battle.targeting_allies) {
+        const usize idx = battle.ring.TargetCursor();
+        return idx < cards.size() ? cards[idx].name : StrView{};
+    }
+    const entt::entity sel = battle.ring.SelectedTarget();
+    for (usize i = 0u; i < battle.enemies.size() && i < battle.enemy_defs.size(); ++i) {
+        if (battle.enemies[i] == sel) return battle.enemy_defs[i].name;
+    }
+    return {};
 }
 
 } // namespace
@@ -583,10 +813,11 @@ usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster&
 void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const {
     const Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
+    field::FieldCamera battle_cam{};
+    const Vec3 cam_target = ComputeDynamicBattleCameraTarget(m_current_area, arena_center, m_roster, battle,
+                                                             static_cast<u32>(m_tick_count));
+    battle_cam.Reset(cam_target);
     if (m_current_area != nullptr) {
-        field::FieldCamera battle_cam{};
-        const f32 cam_x = arena_center.x + (battle.phase == BattlePhase::Execute ? 0.45f : 0.0f);
-        battle_cam.Reset(Vec3{cam_x, arena_center.y, arena_center.z});
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
     } else {
         m_render.meshes.clear();
@@ -603,9 +834,15 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     m_render.ui_batch.Clear();
     const ui::WindowSkin skin = ActiveWindowSkin();
     const u32 tick = static_cast<u32>(m_tick_count);
-    if (battle.phase == BattlePhase::Command) {
-        ui::RenderCommandRing(battle.ring, m_ui_presenter, m_render.ui_batch, kBattleRingCenterX, kBattleRingCenterY,
-                              skin, tick, m_viewport_w, m_viewport_h);
+    if (battle.phase == BattlePhase::Command && !battle.submenu_open) {
+        if (battle.ring.Layer() == battle::RingLayer::TargetSelect) {
+            RenderProjectedBattleTargetCursors(battle, m_world.Registry(), m_roster, m_current_area, arena_center,
+                                               battle_cam, m_ui_presenter, m_render.ui_batch, tick, m_viewport_w,
+                                               m_viewport_h);
+        } else {
+            ui::RenderCommandRing(battle.ring, m_ui_presenter, m_render.ui_batch, kBattleRingCenterX,
+                                  kBattleRingCenterY, skin, tick, m_viewport_w, m_viewport_h);
+        }
     }
 
     std::array<battle::BattlePartyCardView, kBattleMaxPartyCards> cards{};
@@ -613,7 +850,19 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     constexpr usize kMaxBattlePopups = 16u;
     std::array<battle::BattleDamagePopup, kMaxBattlePopups> popup_views{};
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());
-    for (usize i = 0u; i < popup_count; ++i) popup_views[i] = battle.popups[i].popup;
+    for (usize i = 0u; i < popup_count; ++i) {
+        popup_views[i] = battle.popups[i].popup;
+        if (const auto wpos =
+                ResolveBattleActorWorldPos(m_current_area, arena_center, m_roster, battle, battle.popups[i].target)) {
+            Vec2 lpos{};
+            if (ProjectWorldToLogical320x240(battle_cam, {wpos->x, wpos->y + kPopupHeadHeight, wpos->z}, m_viewport_w,
+                                             m_viewport_h, lpos)) {
+                const f32 t = std::min(1.0f, static_cast<f32>(battle.popups[i].age_ticks) / kPopupBounceDuration);
+                popup_views[i].logical_x = lpos.x;
+                popup_views[i].logical_y = lpos.y - std::sin(t * math::kPi) * kPopupBounceHeightPx;
+            }
+        }
+    }
 
     const usize total_entries = battle.submenu_entries.size();
     const usize win_start =
@@ -624,24 +873,14 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
     battle::BattleHudView hud_view{};
     hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count};
     hud_view.popups = Span<const battle::BattleDamagePopup>{popup_views.data(), popup_count};
-    hud_view.banner = battle.banner;
-    if (hud_view.banner.empty() && battle.phase == BattlePhase::Command &&
-        battle.ring.Layer() == battle::RingLayer::TargetSelect) {
-        if (battle.ring.TargetAll()) {
-            hud_view.banner = battle.targeting_allies ? "All Allies" : "All Enemies";
-        } else if (battle.targeting_allies && battle.ring.TargetCursor() < card_count) {
-            hud_view.banner = cards[battle.ring.TargetCursor()].name;
-        } else if (!battle.targeting_allies && battle.ring.TargetCursor() < battle.enemy_defs.size()) {
-            hud_view.banner = battle.enemy_defs[battle.ring.TargetCursor()].name;
-        }
-    }
+    hud_view.banner = ResolveBattleTargetBanner(battle, hud_view.party);
     hud_view.submenu.open = battle.submenu_open;
     hud_view.submenu.title = battle.submenu_title;
     hud_view.submenu.entries =
         win_len > 0u ? Span<const StrView>{battle.submenu_entries.data() + win_start, win_len} : Span<const StrView>{};
     hud_view.submenu.selected_index = battle.submenu_cursor >= win_start ? (battle.submenu_cursor - win_start) : 0u;
     ui::RenderBattleHud(m_ui_presenter, m_render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
-    RenderBattleOverlayWindows(battle, m_ui_presenter, m_render.ui_batch, skin, m_viewport_w, m_viewport_h);
+    RenderBattleOverlayWindows(battle, m_content, m_ui_presenter, m_render.ui_batch, skin, m_viewport_w, m_viewport_h);
 
     m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(), m_render.ui_batch.sprites.end());
     m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
@@ -845,7 +1084,7 @@ void ShellHost::RenderShopScene(const openbof::HostServiceTable* services, const
     m_render.ui_batch.Clear();
     if (m_content != nullptr) {
         ui::RenderShop(shop.controller, m_ui_presenter, m_render.ui_batch, *m_content, m_inventory, ActiveWindowSkin(),
-                       static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+                       static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h, &m_world.Registry(), &m_roster);
     }
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }

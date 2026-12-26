@@ -115,6 +115,10 @@ void FieldController::StepJump(const FieldMap& area) {
                 if (g_tls_act_ctrl == nullptr) return;
                 g_tls_act_ctrl->m_jump_vz += g_tls_act_ctrl->m_party_jump.rules.gravity;
                 g_tls_act_ctrl->m_party[0].height_fixed += g_tls_act_ctrl->m_jump_vz;
+                const f32 wy =
+                    static_cast<f32>(g_tls_act_ctrl->m_party[0].height_fixed) / static_cast<f32>(kTileHeightScale);
+                g_tls_act_ctrl->m_party[0].position.y = wy;
+                g_tls_act_ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
             },
         .height = []() -> PartyJump::Height {
             if (g_tls_act_ctrl == nullptr || g_tls_act_area == nullptr) return {0, 0, 0};
@@ -127,6 +131,9 @@ void FieldController::StepJump(const FieldMap& area) {
             [](i32 floor, bool) {
                 if (g_tls_act_ctrl == nullptr) return;
                 g_tls_act_ctrl->m_party[0].height_fixed = floor;
+                const f32 wy = static_cast<f32>(floor) / static_cast<f32>(kTileHeightScale);
+                g_tls_act_ctrl->m_party[0].position.y = wy;
+                g_tls_act_ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
                 g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Land;
             },
         .animate = [](bool) {},

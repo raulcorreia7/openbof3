@@ -79,10 +79,6 @@ public:
 
     [[nodiscard]] TitleOutcome Tick(u32 repeated, u32 pressed, Str& hero_name, TitleConfigOptions& options);
 
-    void Render(sim::RenderFrameOutput& frame, ui::ChromeDrawBuffer& chrome, Span<const sim::RenderImage> art,
-                const ui::BitmapFontMetrics& font_metrics, f32 aspect_ratio, const TitleConfigOptions& options,
-                u32 viewport_w = 640u, u32 viewport_h = 480u) const;
-
     // GPU-uploaded RetailUiPresenter render path (zero untextured gray rectangles).
     void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const TitleConfigOptions& options,
                 u32 viewport_w = 640u, u32 viewport_h = 480u, u64 ryu_sprite_tex_id = 0u, u64 fmv_tex_id = 0u) const;
@@ -105,17 +101,6 @@ private:
     TitleOutcome TickLoadBrowser(u32 repeated, u32 pressed);
     TitleOutcome TickNameEntry(u32 repeated, u32 pressed, Str& hero_name);
     TitleOutcome TickConfig(u32 repeated, u32 pressed, TitleConfigOptions& options);
-
-    void RenderTitleScreen(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 aspect_ratio) const;
-    void RenderStartMenu(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 aspect_ratio) const;
-    void RenderLoadBrowser(sim::RenderFrameOutput& frame, ui::ChromeDrawBuffer& chrome,
-                           Span<const sim::RenderImage> art, f32 aspect_ratio, const TitleConfigOptions& options) const;
-    void RenderNameEntry(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
-                         const ui::BitmapFontMetrics& font_metrics, f32 aspect_ratio, const TitleConfigOptions& options,
-                         u32 viewport_w, u32 viewport_h) const;
-    void RenderConfig(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
-                      const ui::BitmapFontMetrics& font_metrics, f32 aspect_ratio, const TitleConfigOptions& options,
-                      u32 viewport_w, u32 viewport_h) const;
 
     void RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                              const ViewportCanvas& c) const;

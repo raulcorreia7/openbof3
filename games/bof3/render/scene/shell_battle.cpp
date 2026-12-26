@@ -24,6 +24,7 @@ constexpr usize kMaxBattleParty = 4u;
 constexpr u32 kDragonTransformCommandId = 0xFFFF0001u;
 constexpr u32 kDragonRevertCommandId = 0xFFFF0002u;
 constexpr u32 kDragonConfirmGenesId = 0xFFFF0003u;
+constexpr u32 kBattleReserveSwapBaseId = 0xFFFE0000u;
 constexpr u32 kGeneFlagBase = 1024u;
 constexpr i32 kBaseObserveLearnPct = 50;
 constexpr i32 kObserveIntBonusPct = 25;
@@ -35,7 +36,6 @@ constexpr f32 kBattleEnemyOriginZ = 10.0f;
 constexpr f32 kBattlePartyOriginZ = 14.5f;
 constexpr f32 kBattleEnemySpacingX = 2.0f;
 constexpr f32 kBattlePartySpacingX = 1.8f;
-constexpr Vec3 kDefaultSpellOrigin{10.0f, 0.5f, 14.5f};
 constexpr Vec3 kDefaultSpellTarget{10.0f, 0.5f, 10.0f};
 constexpr f32 kPopupBaseY = 96.0f;
 constexpr f32 kPopupPartyY = 156.0f;
@@ -43,12 +43,7 @@ constexpr f32 kPopupBaseX = 148.0f;
 constexpr f32 kPopupPartyBaseX = 72.0f;
 constexpr f32 kPopupStepX = 28.0f;
 constexpr f32 kPopupRisePerTick = 0.65f;
-constexpr u8 kSfxCursor = 1u;
-constexpr u8 kSfxConfirm = 2u;
-constexpr u8 kSfxCancel = 3u;
-constexpr u8 kSfxHit = 4u;
-constexpr u8 kSfxSpell = 5u;
-constexpr u8 kSfxVictory = 6u;
+constexpr u8 kMaxEnemyDeathTicks = 240u;
 
 [[nodiscard]] bool IsAlive(const entt::registry& reg, entt::entity e) noexcept {
     if (e == entt::null || !reg.valid(e)) return false;
@@ -148,6 +143,7 @@ void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
         auto& p = popups[i];
         if (p.remaining_ticks <= 1u) continue;
         --p.remaining_ticks;
+        ++p.age_ticks;
         p.popup.logical_y -= kPopupRisePerTick;
         if (write != i) popups[write] = p;
         ++write;
@@ -155,10 +151,11 @@ void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
     popups.resize(write);
 }
 
-void PushPopup(std::vector<BattlePopupAnim>& popups, usize slot, i64 amount, bool heal, bool crit, bool miss,
-               bool is_party = false) {
+void PushPopup(std::vector<BattlePopupAnim>& popups, entt::entity target, usize slot, i64 amount, bool heal, bool crit,
+               bool miss, bool is_party = false) {
     if (popups.size() >= kMaxBattlePopups) popups.erase(popups.begin());
     BattlePopupAnim anim{};
+    anim.target = target;
     anim.popup.logical_x =
         (is_party ? kPopupPartyBaseX : kPopupBaseX) + static_cast<f32>(slot % kPopupColumnMod) * kPopupStepX;
     anim.popup.logical_y = is_party ? kPopupPartyY : kPopupBaseY;
@@ -219,6 +216,7 @@ void StepBossProgram(ShellHost& host, BattleScene& battle) {
 }
 
 void ClearBattleSubmenu(BattleScene& battle) {
+    battle.submenu_labels.clear();
     battle.submenu_entries.clear();
     battle.submenu_ids.clear();
     battle.submenu_ap_costs.clear();
@@ -228,6 +226,30 @@ void ClearBattleSubmenu(BattleScene& battle) {
     battle.submenu_open = false;
     battle.submenu_is_item = false;
     battle.submenu_kind = BattleSubmenuKind::None;
+}
+
+void SyncSubmenuEntryViews(BattleScene& battle) {
+    battle.submenu_entries.clear();
+    battle.submenu_entries.reserve(battle.submenu_labels.size());
+    for (const Str& lbl : battle.submenu_labels) {
+        battle.submenu_entries.emplace_back(lbl);
+    }
+    battle.submenu_open = !battle.submenu_entries.empty();
+}
+
+void PushSubmenuRow(BattleScene& battle, Str label, u32 id, u32 ap_cost, u32 qty) {
+    battle.submenu_labels.push_back(std::move(label));
+    battle.submenu_ids.push_back(id);
+    battle.submenu_ap_costs.push_back(ap_cost);
+    battle.submenu_quantities.push_back(qty);
+}
+
+void RefreshEnemyTargetPool(const entt::registry& reg, BattleScene& battle) {
+    battle.living_enemy_pool.clear();
+    for (const entt::entity e : battle.enemies) {
+        if (IsAlive(reg, e)) battle.living_enemy_pool.push_back(e);
+    }
+    battle.ring.SetTargetPool(battle.living_enemy_pool);
 }
 
 [[nodiscard]] bool IsHealingAbility(const GameContent* content, u32 ability_id) noexcept {
@@ -245,35 +267,34 @@ void PopulateDragonGeneSubmenu(const ShellHost& host, BattleScene& battle) {
     battle.submenu_kind = BattleSubmenuKind::DragonGene;
     battle.submenu_title = "Dragon Gene";
     if (battle.selected_gene_count > 0u) {
-        battle.submenu_entries.emplace_back("[Transform]");
-        battle.submenu_ids.push_back(kDragonConfirmGenesId);
-        battle.submenu_ap_costs.push_back(0u);
-        battle.submenu_quantities.push_back(0u);
+        PushSubmenuRow(battle, "[Transform]", kDragonConfirmGenesId, 0u, 0u);
     }
     constexpr usize kStarterGeneCount = 3u;
     const auto genes = host.Dragons().Genes();
     for (usize i = 0u; i < genes.size(); ++i) {
         if (i >= kStarterGeneCount && !host.Flags().Test(kGeneFlagBase + static_cast<u32>(i))) continue;
-        battle.submenu_entries.push_back(genes[i].name);
-        battle.submenu_ids.push_back(static_cast<u32>(genes[i].id));
-        battle.submenu_ap_costs.push_back(genes[i].ap_cost);
-        battle.submenu_quantities.push_back(0u);
+        PushSubmenuRow(battle, std::format("{} ({} AP)", genes[i].name, genes[i].ap_cost),
+                       static_cast<u32>(genes[i].id), genes[i].ap_cost, 0u);
     }
-    battle.submenu_open = !battle.submenu_entries.empty();
+    SyncSubmenuEntryViews(battle);
 }
 
-void PopulateFormationSubmenu(BattleScene& battle) {
+void PopulateFormationSubmenu(const ShellHost& host, BattleScene& battle) {
     ClearBattleSubmenu(battle);
     battle.submenu_kind = BattleSubmenuKind::Formation;
     battle.submenu_title = "Formation";
     for (usize i = 0u; i < battle::kFormationCount; ++i) {
-        battle.submenu_entries.push_back(menu::CampMenu::FormationName(static_cast<battle::FormationId>(i)));
-        battle.submenu_ids.push_back(static_cast<u32>(i));
-        battle.submenu_ap_costs.push_back(0u);
-        battle.submenu_quantities.push_back(0u);
+        PushSubmenuRow(battle, Str{menu::CampMenu::FormationName(static_cast<battle::FormationId>(i))},
+                       static_cast<u32>(i), 0u, 0u);
+    }
+    const auto& reserves = host.Roster().reserve_members;
+    for (usize i = 0u; i < reserves.size(); ++i) {
+        if (!host.Registry().valid(reserves[i])) continue;
+        PushSubmenuRow(battle, std::format("Swap: {}", MemberDisplayName(host.Registry(), reserves[i])),
+                       kBattleReserveSwapBaseId + static_cast<u32>(i), 0u, 0u);
     }
     battle.submenu_cursor = static_cast<usize>(battle.formation);
-    battle.submenu_open = true;
+    SyncSubmenuEntryViews(battle);
 }
 
 void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
@@ -293,13 +314,10 @@ void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
         if (st.quantity <= 0) continue;
         const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), st.item_id);
         if (it == nullptr || it->category == 0u || !menu::CampMenu::IsItemEligible(*it, char_bit)) continue;
-        battle.submenu_entries.push_back(it->name);
-        battle.submenu_ids.push_back(it->id);
-        battle.submenu_ap_costs.push_back(0u);
-        battle.submenu_quantities.push_back(static_cast<u32>(st.quantity));
+        PushSubmenuRow(battle, std::format("{} x{}", it->name, st.quantity), it->id, 0u, static_cast<u32>(st.quantity));
         battle.submenu_stack_ids.push_back(st.item_id);
     }
-    battle.submenu_open = !battle.submenu_entries.empty();
+    SyncSubmenuEntryViews(battle);
 }
 
 void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, entt::entity actor) {
@@ -320,7 +338,7 @@ void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, entt::entity a
     battle.selected_gene_count = 0u;
     battle.selected_genes.fill(party::GeneId::Empty);
     ClearBattleSubmenu(battle);
-    host.PlaySfxCue(kSfxSpell);
+    host.PlaySfxCue(sfx::kSpell);
 }
 
 void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id) {
@@ -336,9 +354,13 @@ void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id
     }
     if (battle.selected_gene_count < party::kDragonMaxGenes) {
         battle.selected_genes[battle.selected_gene_count++] = static_cast<party::GeneId>(chosen_id);
-        battle.banner = std::format("Selected {}/3 Dragon Genes", battle.selected_gene_count);
+        const Span<const party::GeneId> picked{battle.selected_genes.data(), battle.selected_gene_count};
+        const auto preview = host.Dragons().ResolveSplice(picked);
+        const u16 ap_cost = host.Dragons().ComputeGeneApCost(picked);
+        const auto& sdef = host.Dragons().Splice(preview.form);
+        battle.banner = std::format("Genes {}/3 -> {} ({} AP)", battle.selected_gene_count, sdef.name, ap_cost);
         PopulateDragonGeneSubmenu(host, battle);
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
     }
 }
 
@@ -349,11 +371,22 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
     const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
 
     if (battle.submenu_kind == BattleSubmenuKind::Formation) {
-        battle.formation = static_cast<battle::FormationId>(chosen_id);
-        battle::CombatResolver::ApplyFormationBonuses(host.Registry(), party, battle.formation);
-        battle.banner = std::format("Formation: {}", menu::CampMenu::FormationName(battle.formation));
+        if (chosen_id >= kBattleReserveSwapBaseId) {
+            const usize res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
+            auto& roster = host.Roster();
+            if (actor != entt::null && res_idx < roster.reserve_members.size()) {
+                const entt::entity incoming = roster.reserve_members[res_idx];
+                if (party::SwapActiveReserve(roster, actor, incoming)) {
+                    battle.banner = std::format("Swapped in {}!", MemberDisplayName(host.Registry(), incoming));
+                }
+            }
+        } else {
+            battle.formation = static_cast<battle::FormationId>(chosen_id);
+            battle::CombatResolver::ApplyFormationBonuses(host.Registry(), party, battle.formation);
+            battle.banner = std::format("Formation: {}", menu::CampMenu::FormationName(battle.formation));
+        }
         ClearBattleSubmenu(battle);
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::Equip) {
@@ -368,7 +401,7 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
             }
         }
         ClearBattleSubmenu(battle);
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::DragonGene) {
@@ -380,52 +413,55 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
         battle.targeting_allies = true;
         battle.ring.SetTargetPool(party);
         battle.submenu_open = false;
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     if (chosen_id == kDragonTransformCommandId) {
         battle.selected_gene_count = 0u;
         battle.selected_genes.fill(party::GeneId::Empty);
         PopulateDragonGeneSubmenu(host, battle);
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     if (chosen_id == kDragonRevertCommandId && actor != entt::null) {
         (void)party::DragonCatalog::Revert(host.Registry(), actor);
         battle.banner = "Reverted from Dragon form.";
         ClearBattleSubmenu(battle);
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     const u32 cost =
         battle.submenu_cursor < battle.submenu_ap_costs.size() ? battle.submenu_ap_costs[battle.submenu_cursor] : 0u;
     if (!ActorHasEnoughAp(host, battle, cost)) {
         battle.banner = "Not enough AP!";
-        host.PlaySfxCue(kSfxCancel);
+        host.PlaySfxCue(sfx::kError);
         return;
     }
     battle.ring.SetSelectedAbility(chosen_id);
     battle.targeting_allies = IsHealingAbility(host.Content(), chosen_id);
-    battle.ring.SetTargetPool(battle.targeting_allies ? Span<const entt::entity>{party}
-                                                      : Span<const entt::entity>{battle.enemies});
+    if (battle.targeting_allies) {
+        battle.ring.SetTargetPool(party);
+    } else {
+        RefreshEnemyTargetPool(host.Registry(), battle);
+    }
     battle.submenu_open = false;
-    host.PlaySfxCue(kSfxConfirm);
+    host.PlaySfxCue(sfx::kConfirm);
 }
 
 void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 pressed) {
     const usize count = battle.submenu_entries.size();
     if ((pressed & openbof::kInputCancel) != 0u) {
         ClearBattleSubmenu(battle);
-        host.PlaySfxCue(kSfxCancel);
+        host.PlaySfxCue(sfx::kCancel);
         return;
     }
     if (count > 0u) {
         if ((repeated & openbof::kInputUp) != 0u) {
             battle.submenu_cursor = (battle.submenu_cursor + count - 1u) % count;
-            host.PlaySfxCue(kSfxCursor);
+            host.PlaySfxCue(sfx::kCursor);
         } else if ((repeated & openbof::kInputDown) != 0u) {
             battle.submenu_cursor = (battle.submenu_cursor + 1u) % count;
-            host.PlaySfxCue(kSfxCursor);
+            host.PlaySfxCue(sfx::kCursor);
         }
     }
     if ((pressed & openbof::kInputConfirm) != 0u) {
@@ -492,15 +528,34 @@ void PopulateItemSubmenu(const ShellHost& host, BattleScene& battle) {
         const auto& st = host.Inventory().stacks[i];
         if (st.quantity <= 0) continue;
         if (const Item* it = MatchInventoryStackItem(host.Content(), st.item_id); it != nullptr) {
-            battle.submenu_entries.push_back(it->name);
-            battle.submenu_ids.push_back(it->id);
+            PushSubmenuRow(battle, std::format("{} x{}", it->name, st.quantity), it->id, 0u,
+                           static_cast<u32>(st.quantity));
         } else {
-            battle.submenu_entries.emplace_back("Item");
-            battle.submenu_ids.push_back(static_cast<u32>(i + 1u));
+            PushSubmenuRow(battle, std::format("Item x{}", st.quantity), static_cast<u32>(i + 1u), 0u,
+                           static_cast<u32>(st.quantity));
         }
-        battle.submenu_ap_costs.push_back(0u);
-        battle.submenu_quantities.push_back(static_cast<u32>(st.quantity));
         battle.submenu_stack_ids.push_back(st.item_id);
+    }
+}
+
+void AppendDragonFormAbilities(const ShellHost& host, BattleScene& battle, party::DragonSpliceId form) {
+    const auto& sdef = host.Dragons().Splice(form);
+    const usize count = std::min<usize>(sdef.ability_count, party::kDragonMaxAbilities);
+    for (usize i = 0u; i < count; ++i) {
+        const u32 ab_id = sdef.abilities[i];
+        if (ab_id == 0u) continue;
+        StrView label = "Dragon Breath";
+        u32 cost = 0u;
+        if (host.Content() != nullptr) {
+            for (const auto& ab : host.Content()->abilities) {
+                if (ab.id == ab_id) {
+                    if (!ab.name.empty()) label = ab.name;
+                    cost = ab.cost;
+                    break;
+                }
+            }
+        }
+        PushSubmenuRow(battle, cost > 0u ? std::format("{} ({} AP)", label, cost) : Str{label}, ab_id, cost, 0u);
     }
 }
 
@@ -508,18 +563,15 @@ void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
     const auto& party = host.Roster().active_members;
     const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
     if (actor != entt::null && host.Registry().valid(actor)) {
+        const auto* dstate = host.Registry().try_get<party::ActiveDragonState>(actor);
+        if (dstate != nullptr && dstate->active) {
+            PushSubmenuRow(battle, "Revert", kDragonRevertCommandId, 0u, 0u);
+            AppendDragonFormAbilities(host, battle, dstate->form);
+            return;
+        }
         const auto* ident = host.Registry().try_get<CharacterIdentity>(actor);
         if (ident != nullptr && ident->character_id == 0u) {
-            const auto* dstate = host.Registry().try_get<party::ActiveDragonState>(actor);
-            if (dstate != nullptr && dstate->active) {
-                battle.submenu_entries.emplace_back("Revert");
-                battle.submenu_ids.push_back(kDragonRevertCommandId);
-            } else {
-                battle.submenu_entries.emplace_back("Dragon");
-                battle.submenu_ids.push_back(kDragonTransformCommandId);
-            }
-            battle.submenu_ap_costs.push_back(0u);
-            battle.submenu_quantities.push_back(0u);
+            PushSubmenuRow(battle, "Dragon", kDragonTransformCommandId, 0u, 0u);
         }
     }
     const auto* notebook = (actor != entt::null && host.Registry().valid(actor))
@@ -528,17 +580,12 @@ void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
     if (host.Content() != nullptr && !host.Content()->abilities.empty()) {
         for (const auto& ab : host.Content()->abilities) {
             if (notebook != nullptr && !notebook->skill_ids.empty() && !notebook->HasSkill(ab.id)) continue;
-            battle.submenu_entries.push_back(ab.name);
-            battle.submenu_ids.push_back(ab.id);
-            battle.submenu_ap_costs.push_back(ab.cost);
-            battle.submenu_quantities.push_back(0u);
+            PushSubmenuRow(battle, ab.cost > 0u ? std::format("{} ({} AP)", ab.name, ab.cost) : Str{ab.name}, ab.id,
+                           ab.cost, 0u);
         }
     }
-    if (battle.submenu_entries.empty()) {
-        battle.submenu_entries.emplace_back("Flare");
-        battle.submenu_ids.push_back(1u);
-        battle.submenu_ap_costs.push_back(2u);
-        battle.submenu_quantities.push_back(0u);
+    if (host.Content() == nullptr || host.Content()->abilities.empty()) {
+        PushSubmenuRow(battle, "Flare (2 AP)", 1u, 2u, 0u);
     }
 }
 
@@ -552,7 +599,7 @@ void PopulateSubmenu(const ShellHost& host, BattleScene& battle, bool items) {
     } else {
         PopulateAbilitySubmenu(host, battle);
     }
-    battle.submenu_open = !battle.submenu_entries.empty();
+    SyncSubmenuEntryViews(battle);
 }
 
 void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, entt::entity actor, entt::entity target,
@@ -568,10 +615,10 @@ void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, entt::entity
             battle.active_bmagic_prog = nullptr;
             story::spells::ChildhoodSpells::Begin(battle.active_magic, static_cast<u16>(spell_id), 0, 0, 0, 0);
         }
-        host.PlaySfxCue(kSfxSpell);
+        host.PlaySfxCue(sfx::kSpell);
         return;
     }
-    host.PlaySfxCue(kSfxHit);
+    host.PlaySfxCue(sfx::kHit);
 }
 
 void SnapshotRoundHp(const entt::registry& reg, Span<const entt::entity> enemies, Span<const entt::entity> party,
@@ -611,7 +658,7 @@ void PerformExamineAction(ShellHost& host, BattleScene& battle, entt::entity tar
             std::format("{} LV{}  HP {}/{}  EXP {}  {}Z", def.name, def.level, hp, max_hp, def.xp, def.money);
         battle.examine_ticks = kExamineReportTicks;
         battle.banner = battle.examine_report;
-        host.PlaySfxCue(kSfxConfirm);
+        host.PlaySfxCue(sfx::kConfirm);
         return;
     }
 }
@@ -620,6 +667,15 @@ void PerformExamineAction(ShellHost& host, BattleScene& battle, entt::entity tar
     if (content != nullptr) {
         for (const auto& ab : content->abilities) {
             if (ab.id == ability_id && !ab.name.empty()) return ab.name;
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] StrView ItemDisplayName(const GameContent* content, u32 item_id) noexcept {
+    if (content != nullptr) {
+        for (const auto& it : content->items) {
+            if (it.id == item_id && !it.name.empty()) return it.name;
         }
     }
     return {};
@@ -648,7 +704,7 @@ void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, entt::enti
             battle.banner = ab_name.empty()
                                 ? std::format("{} learned skill #{}!", MemberDisplayName(reg, member), ability_id)
                                 : std::format("{} learned {}!", MemberDisplayName(reg, member), ab_name);
-            host.PlaySfxCue(kSfxVictory);
+            host.PlaySfxCue(sfx::kVictory);
         }
     }
 }
@@ -667,7 +723,7 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
         PerformExamineAction(host, battle, choice.target);
         battle.ring.Reset();
         battle.targeting_allies = false;
-        battle.ring.SetTargetPool(battle.enemies);
+        RefreshEnemyTargetPool(reg, battle);
         return;
     }
     if (choice.kind == ActionKind::Observe) {
@@ -682,7 +738,7 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
     } else {
         battle.ring.Reset();
         battle.targeting_allies = false;
-        battle.ring.SetTargetPool(battle.enemies);
+        RefreshEnemyTargetPool(reg, battle);
     }
 }
 
@@ -710,7 +766,7 @@ void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const entt::enti
             }
         }
         if (!matched) continue;
-        PushPopup(battle.popups, slot, ev.amount, ev.healed, ev.critical, ev.missed, is_party);
+        PushPopup(battle.popups, ev.defender, slot, ev.amount, ev.healed, ev.critical, ev.missed, is_party);
         if (!ev.missed && !ev.healed && ev.amount > 0) {
             battle.hurt_flash_entity = ev.defender;
             battle.hurt_flash_ticks = kHurtFlashDurationTicks;
@@ -730,11 +786,11 @@ void EmitHpDeltaPopups(const entt::registry& reg, Span<const entt::entity> actor
         if (const auto* v = reg.try_get<party::Vitals>(actors[i])) {
             const i64 delta = prev_hp[i] - v->hp;
             if (delta > 0) {
-                PushPopup(battle.popups, i, delta, false, false, false, is_party);
+                PushPopup(battle.popups, actors[i], i, delta, false, false, false, is_party);
                 battle.hurt_flash_entity = actors[i];
                 battle.hurt_flash_ticks = kHurtFlashDurationTicks;
             } else if (delta < 0) {
-                PushPopup(battle.popups, i, -delta, true, false, false, is_party);
+                PushPopup(battle.popups, actors[i], i, -delta, true, false, false, is_party);
             }
             prev_hp[i] = v->hp;
         }
@@ -756,8 +812,16 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
     const party::GrowthService growth(&host.Masters());
     for (const entt::entity m : party) {
         if (!IsAlive(reg, m)) continue;
+        const auto prev_base = reg.try_get<party::BaseAttributes>(m) != nullptr ? reg.get<party::BaseAttributes>(m)
+                                                                                : party::BaseAttributes{};
         const auto sum = growth.GrantExp(reg, host.Catalog(), m, MemberGrowthSlug(reg, m), share);
         if (sum.levels_gained > 0) {
+            BattleLevelUpEntry entry{
+                .name = MemberDisplayName(reg, m),
+                .previous_level = sum.previous_level,
+                .new_level = sum.new_level,
+                .unlocked_skills = {sum.unlocked_skills.begin(), sum.unlocked_skills.end()},
+            };
             if (const auto* pbs = reg.try_get<party::PartyBaseStats>(m)) {
                 auto& base = reg.get_or_emplace<party::BaseAttributes>(m);
                 base.level = sum.new_level;
@@ -767,6 +831,12 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
                 base.defense = std::max(base.defense, pbs->defense);
                 base.agility = std::max(base.agility, pbs->agility);
                 base.intelligence = std::max(base.intelligence, pbs->intelligence);
+                entry.hp_gain = std::max<i64>(0, base.max_hp - prev_base.max_hp);
+                entry.ap_gain = std::max<i64>(0, base.max_ap - prev_base.max_ap);
+                entry.pwr_gain = std::max<i64>(0, base.power - prev_base.power);
+                entry.def_gain = std::max<i64>(0, base.defense - prev_base.defense);
+                entry.agl_gain = std::max<i64>(0, base.agility - prev_base.agility);
+                entry.int_gain = std::max<i64>(0, base.intelligence - prev_base.intelligence);
                 auto& resolved = reg.get_or_emplace<party::ResolvedAttributes>(m);
                 resolved = party::ComputeResolvedAttributes(reg, m);
                 if (auto* vit = reg.try_get<party::Vitals>(m)) {
@@ -774,12 +844,6 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
                     vit->ap = resolved.max_ap;
                 }
             }
-            BattleLevelUpEntry entry{
-                .name = MemberDisplayName(reg, m),
-                .previous_level = sum.previous_level,
-                .new_level = sum.new_level,
-                .unlocked_skills = {sum.unlocked_skills.begin(), sum.unlocked_skills.end()},
-            };
             battle.level_ups.push_back(std::move(entry));
         }
     }
@@ -823,7 +887,7 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
                             : std::format("Victory! +{} EXP  +{} Z", battle.end_state.rewards.total_xp,
                                           battle.end_state.rewards.total_zenny);
         host.PlayVictoryMusic();
-        host.PlaySfxCue(kSfxVictory);
+        host.PlaySfxCue(sfx::kVictory);
     } else if (AllDead(reg, party)) {
         battle.phase = BattlePhase::Defeat;
         battle.banner = "Party defeated...";
@@ -832,13 +896,34 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
         battle.active_actor_index = NextLivingPartyIndex(reg, party, 0u);
         battle.ring.Reset();
         battle.targeting_allies = false;
-        battle.ring.SetTargetPool(battle.enemies);
+        RefreshEnemyTargetPool(reg, battle);
     }
 }
 
 [[nodiscard]] u32 EffectiveTurnDuration(const BattleScene& battle) noexcept {
     return (battle.action_ticks > 0u && battle.action_ticks < kTurnAnimDurationTicks) ? battle.action_ticks
                                                                                       : kTurnAnimDurationTicks;
+}
+
+void UpdateTurnActionBanner(ShellHost& host, BattleScene& battle, const battle::ScheduledTurn& next, u32 action_id) {
+    if (next.extra_turn) {
+        battle.banner = std::format("{} - EX Turn!", MemberDisplayName(host.Registry(), next.actor));
+        host.PlaySfxCue(sfx::kConfirm);
+        return;
+    }
+    if (battle.exec_kind == ActionKind::Ability || battle.exec_kind == ActionKind::Dragon) {
+        const StrView name = AbilityDisplayName(host.Content(), action_id);
+        battle.banner = name.empty() ? Str{"Skill"} : Str{name};
+    } else if (battle.exec_kind == ActionKind::Item) {
+        const StrView name = ItemDisplayName(host.Content(), action_id);
+        battle.banner = name.empty() ? Str{"Item"} : Str{name};
+    } else if (battle.exec_kind == ActionKind::Defend) {
+        battle.banner = "Defend";
+    } else if (battle.exec_kind == ActionKind::Charge) {
+        battle.banner = "Charge";
+    } else {
+        battle.banner.clear();
+    }
 }
 
 void BeginNextScheduledTurn(ShellHost& host, BattleScene& battle) {
@@ -859,6 +944,7 @@ void BeginNextScheduledTurn(ShellHost& host, BattleScene& battle) {
             break;
         }
     }
+    UpdateTurnActionBanner(host, battle, next, action_id);
     battle.exec_turn_ticks = EffectiveTurnDuration(battle);
     battle.execute_elapsed_ticks = 0u;
     TriggerTurnActionEffects(host, battle, battle.exec_actor, battle.exec_target, battle.exec_kind, action_id);
@@ -905,7 +991,11 @@ void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
         }
         if (turn.countered) {
             battle.banner = "Counter!";
-            host.PlaySfxCue(kSfxHit);
+            host.PlaySfxCue(sfx::kHit);
+        }
+        if (turn.stolen) {
+            battle.banner = "Stole an item!";
+            host.PlaySfxCue(sfx::kChest);
         }
         if (turn.acted_kind == ActionKind::Ability && turn.acted_ability_id != 0u) {
             TryLearnObservedEnemySkill(host, battle, turn.acted_actor, turn.acted_ability_id);
@@ -914,12 +1004,12 @@ void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
             battle.phase = BattlePhase::Escaped;
             battle.action_ticks = kTurnAnimDurationTicks;
             battle.banner = "Escaped!";
-            host.PlaySfxCue(kSfxCancel);
+            host.PlaySfxCue(sfx::kCancel);
             return;
         }
         if (turn.escape_failed) {
             battle.banner = battle.scripted ? "Cannot escape!" : "Couldn't escape!";
-            host.PlaySfxCue(kSfxCancel);
+            host.PlaySfxCue(sfx::kError);
         }
         if (turn.victory || turn.defeat || turn.round_finished) {
             FinalizeBattleRound(host, battle, combat_opts);
@@ -984,12 +1074,24 @@ void StepActiveBattleVfx(BattleScene& battle) {
     }
 }
 
+void AdvanceEnemyDeathTimers(const entt::registry& reg, BattleScene& battle) noexcept {
+    if (battle.enemy_death_ticks.size() < battle.enemies.size()) {
+        battle.enemy_death_ticks.resize(battle.enemies.size(), 0u);
+    }
+    for (usize i = 0u; i < battle.enemies.size(); ++i) {
+        if (!IsAlive(reg, battle.enemies[i]) && battle.enemy_death_ticks[i] < kMaxEnemyDeathTicks) {
+            ++battle.enemy_death_ticks[i];
+        }
+    }
+}
+
 bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed) {
     const bool ack = (pressed & (openbof::kInputConfirm | openbof::kInputCancel)) != 0u;
     switch (battle.phase) {
     case BattlePhase::Victory:
+        AdvanceEnemyDeathTimers(host.Registry(), battle);
         if (ack) {
-            host.PlaySfxCue(kSfxConfirm);
+            host.PlaySfxCue(sfx::kConfirm);
             bool more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
             if (more && battle.end_state.step == story::battle::BatlEndStep::LevelUp && battle.level_ups.empty()) {
                 more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
@@ -1016,6 +1118,7 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
         return true;
     case BattlePhase::Execute:
         StepExecuteBattlePhase(host, battle);
+        AdvanceEnemyDeathTimers(host.Registry(), battle);
         return true;
     case BattlePhase::Command:
         return false;
@@ -1050,8 +1153,35 @@ void HandleCancelledMember(ShellHost& host, BattleScene& battle) {
     }
     battle.ring.Reset();
     battle.targeting_allies = false;
-    battle.ring.SetTargetPool(battle.enemies);
-    host.PlaySfxCue(kSfxCancel);
+    RefreshEnemyTargetPool(host.Registry(), battle);
+    host.PlaySfxCue(sfx::kCancel);
+}
+
+bool TryAutoCommitBerserkMember(ShellHost& host, BattleScene& battle) {
+    const auto& reg = host.Registry();
+    const auto& party = host.Roster().active_members;
+    if (battle.active_actor_index >= party.size()) return false;
+    const entt::entity actor = party[battle.active_actor_index];
+    const auto* dstate = reg.try_get<party::ActiveDragonState>(actor);
+    if (dstate == nullptr || !dstate->active || !dstate->berserk) return false;
+    const entt::entity target = FirstLiving(reg, battle.enemies);
+    const auto& sdef = host.Dragons().Splice(dstate->form);
+    CommandChoice ch{.kind = ActionKind::Attack, .target = target};
+    if (sdef.ability_count > 0u && sdef.abilities[0] != 0u) {
+        ch.kind = ActionKind::Dragon;
+        ch.action_id = sdef.abilities[0];
+    }
+    battle.committed.emplace_back(actor, ch);
+    battle.banner = std::format("{} acts berserk!", MemberDisplayName(reg, actor));
+    battle.active_actor_index = NextLivingPartyIndex(reg, party, battle.active_actor_index + 1u);
+    if (battle.active_actor_index >= party.size()) {
+        BeginExecutePhase(host, battle);
+    } else {
+        battle.ring.Reset();
+        battle.targeting_allies = false;
+        RefreshEnemyTargetPool(reg, battle);
+    }
+    return true;
 }
 
 } // namespace
@@ -1066,11 +1196,13 @@ void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
 
     if (StepNonCommandBattlePhase(*this, battle, pressed)) return;
 
+    if (TryAutoCommitBerserkMember(*this, battle)) return;
+
     if (battle.auto_battle) {
         if ((pressed & openbof::kInputCancel) != 0u) {
             battle.auto_battle = false;
             battle.banner = "Auto-Battle Off";
-            PlaySfxCue(kSfxCancel);
+            PlaySfxCue(sfx::kCancel);
             return;
         }
         AutoCommitRemainingParty(*this, battle);
@@ -1100,28 +1232,28 @@ void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
         HandleCancelledMember(*this, battle);
     } else if (res.open_ability_menu) {
         PopulateSubmenu(*this, battle, false);
-        PlaySfxCue(kSfxConfirm);
+        PlaySfxCue(sfx::kConfirm);
     } else if (res.open_item_menu) {
         PopulateSubmenu(*this, battle, true);
-        PlaySfxCue(kSfxConfirm);
+        PlaySfxCue(sfx::kConfirm);
     } else if (res.open_formation_menu) {
-        PopulateFormationSubmenu(battle);
-        PlaySfxCue(kSfxConfirm);
+        PopulateFormationSubmenu(*this, battle);
+        PlaySfxCue(sfx::kConfirm);
     } else if (res.open_equip_menu) {
         PopulateEquipSubmenu(*this, battle);
-        PlaySfxCue(kSfxConfirm);
+        PlaySfxCue(sfx::kConfirm);
     } else if (res.toggle_auto_battle) {
         battle.auto_battle = !battle.auto_battle;
         battle.banner = battle.auto_battle ? "Auto-Battle On" : "Auto-Battle Off";
-        PlaySfxCue(kSfxConfirm);
+        PlaySfxCue(sfx::kConfirm);
         if (battle.auto_battle) AutoCommitRemainingParty(*this, battle);
     } else if (res.committed) {
-        PlaySfxCue(kSfxConfirm);
+        PlaySfxCue(sfx::kConfirm);
         CommitPlayerCommand(*this, battle, res);
     } else if ((repeated & (openbof::kInputLeft | openbof::kInputRight | openbof::kInputUp | openbof::kInputDown)) !=
                    0u ||
                (pressed & (openbof::kInputPrevious | openbof::kInputNext | openbof::kInputAuxNorth)) != 0u) {
-        PlaySfxCue(kSfxCursor);
+        PlaySfxCue((pressed & (openbof::kInputPrevious | openbof::kInputNext)) != 0u ? sfx::kRingSwitch : sfx::kCursor);
     }
 }
 

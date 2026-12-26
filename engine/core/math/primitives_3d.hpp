@@ -128,7 +128,9 @@ struct Plane {
 
     constexpr bool operator==(const Plane&) const noexcept = default;
 
-    [[nodiscard]] constexpr f32 SignedDistance(Vec3 p) const noexcept { return math::Dot(normal, p) + distance; }
+    [[nodiscard]] constexpr f32 SignedDistance(Vec3 p) const noexcept {
+        return normal.x * p.x + normal.y * p.y + normal.z * p.z + distance;
+    }
 };
 
 struct Frustum {

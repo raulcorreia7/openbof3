@@ -1,4 +1,3 @@
-#include <engine/client/nextgen_pipeline.hpp>
 #include <engine/core/profile.hpp>
 
 #include "renderer_impl.hpp"
@@ -17,6 +16,19 @@ using namespace detail;
 namespace {
 
 constexpr usize kScenePipelineCount = 24u;
+constexpr f32 kDefaultWorldMaxAnisotropy = 16.0f;
+constexpr f32 kCrispPixelAnisotropy = 1.0f;
+
+[[nodiscard]] constexpr SamplerDesc
+MakeWorldSamplerDesc(const DeviceCapabilities& caps, f32 requested_anisotropy = kDefaultWorldMaxAnisotropy) noexcept {
+    if (!caps.supports_anisotropy) return SamplerDesc{true, false, false, kCrispPixelAnisotropy};
+    const f32 clamped = requested_anisotropy < kCrispPixelAnisotropy ? kCrispPixelAnisotropy : requested_anisotropy;
+    return SamplerDesc{true, false, true, clamped};
+}
+
+[[nodiscard]] constexpr SamplerDesc MakePixelSamplerDesc() noexcept {
+    return SamplerDesc{false, false, false, kCrispPixelAnisotropy};
+}
 
 struct PipelineSet {
     std::array<PipelineHandle, kScenePipelineCount> pipelines{};

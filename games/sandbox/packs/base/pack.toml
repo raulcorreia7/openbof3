@@ -1,6 +1,0 @@
-[pack]
-id = "sandbox.base"
-version = "0.1.0"
-requires_sdk = "1.0.0"
-type = "total_conversion"
-title = "OpenBOF Standalone Sandbox"

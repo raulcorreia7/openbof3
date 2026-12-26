@@ -404,6 +404,7 @@ BatlSubOutcome BatlSubOverlay::StepTurn(const BatlSubStepContext& ctx) {
     out.acted_ability_id = choice.action_id;
     out.escape_failed = (choice.kind == ActionKind::Escape && !res.escape.escaped);
     out.countered = res.countered;
+    out.stolen = res.item_stolen;
     ApplyTurnOutcome(ctx.reg, ctx.allies, ctx.enemies, res.escape.escaped, out);
     ctx.scheduler.SetPhase(out.phase);
     return out;

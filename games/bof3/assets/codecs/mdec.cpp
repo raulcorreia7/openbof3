@@ -69,7 +69,6 @@ constexpr i32 kNegRoundOffset = 7;
 constexpr i32 kPosRoundOffset = 4;
 constexpr i32 kQuantShift = 3;
 constexpr i32 kMaxDequant = 2047;
-constexpr i32 kYcbcrLumaScale = 256;
 constexpr i32 kYcbcrCrToR = 359;
 constexpr i32 kYcbcrCbToG = -88;
 constexpr i32 kYcbcrCrToG = -183;
@@ -79,7 +78,10 @@ constexpr i32 kMaxChannel = 255;
 constexpr i32 kWrapModMask = 511;
 constexpr usize kWrapClampLutSize = 513u; // [0..511] + carry (0 or 1).
 constexpr u32 kOpaqueAlphaU32 = 0xFF000000u;
-constexpr byte kOpaqueAlpha{255};
+constexpr usize kDcTableSize = 9u;
+constexpr usize kWordPairBytes = 4u;
+constexpr u32 kWordPairBits = 32u;
+constexpr u32 kBitBufBits = 64u;
 
 constexpr std::array<u8, kBlockSize> kZigZag = {
     0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
@@ -241,7 +243,7 @@ consteval std::array<AcLutEntry, kAcLongLutSize> BuildAcLongLut() {
     return lut;
 }
 
-consteval std::array<DcLutEntry, kDcLutSize> BuildDcLut(const std::array<DcVlc, 9>& table) {
+consteval std::array<DcLutEntry, kDcLutSize> BuildDcLut(const std::array<DcVlc, kDcTableSize>& table) {
     std::array<DcLutEntry, kDcLutSize> lut{};
     for (const auto& entry : table) {
         const u32 shift = kDcLutBits - entry.bits;
@@ -300,11 +302,10 @@ static_assert([] {
         const auto& slot = kDcLumaLut[u32{entry.code} << (kDcLutBits - entry.bits)];
         if (slot.bits != entry.bits || slot.size != entry.size) return false;
     }
-    for (const auto& entry : kDcChromaTable) {
+    return std::ranges::all_of(kDcChromaTable, [](const auto& entry) {
         const auto& slot = kDcChromaLut[u32{entry.code} << (kDcLutBits - entry.bits)];
-        if (slot.bits != entry.bits || slot.size != entry.size) return false;
-    }
-    return true;
+        return slot.bits == entry.bits && slot.size == entry.size;
+    });
 }());
 
 [[nodiscard]] u16 ReadLe16(ByteSpan data, usize off) noexcept {
@@ -326,15 +327,15 @@ public:
     explicit BitReader(ByteSpan data) noexcept : m_ptr(data.data()), m_end(data.data() + (data.size() & ~usize{1u})) {}
 
     void Refill() noexcept {
-        while (m_bits_left <= kWordBits * 2u && m_ptr + 4u <= m_end) {
+        while (m_bits_left <= kWordBits * 2u && m_ptr + kWordPairBytes <= m_end) {
             const u32 w0 = static_cast<u32>(std::to_integer<u8>(m_ptr[0])) |
                            (static_cast<u32>(std::to_integer<u8>(m_ptr[1])) << kByteBits);
             const u32 w1 = static_cast<u32>(std::to_integer<u8>(m_ptr[2])) |
                            (static_cast<u32>(std::to_integer<u8>(m_ptr[3])) << kByteBits);
-            m_ptr += 4u;
+            m_ptr += kWordPairBytes;
             const u64 word32 = (u64{w0} << kWordBits) | w1;
-            m_buf |= word32 << (32u - m_bits_left);
-            m_bits_left += 32u;
+            m_buf |= word32 << (kWordPairBits - m_bits_left);
+            m_bits_left += kWordPairBits;
         }
         while (m_bits_left <= kRefillThresholdBits && m_ptr < m_end) {
             const u32 w = static_cast<u32>(std::to_integer<u8>(m_ptr[0])) |
@@ -350,7 +351,9 @@ public:
         return m_bits_left >= n;
     }
 
-    [[nodiscard]] u32 PeekUnchecked(u32 n) const noexcept { return static_cast<u32>(m_buf >> (64u - n)); }
+    [[nodiscard]] u32 PeekUnchecked(u32 n) const noexcept {
+        return (n == 0u || n > kBitBufBits) ? 0u : static_cast<u32>(m_buf >> (kBitBufBits - n));
+    }
 
     void Consume(u32 n) noexcept {
         m_buf <<= n;
