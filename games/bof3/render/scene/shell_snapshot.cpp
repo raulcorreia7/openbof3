@@ -208,6 +208,57 @@ void RestorePartyMember(sim::EntityStore& reg, party::PartyRoster& roster, party
 
 } // namespace
 
+namespace {
+
+void CaptureInventoryStacks(const party::Inventory& inventory, const GameContent* content, save::WorldSnapshot& snap) {
+    snap.inventory.zenny = inventory.currency;
+    if (content == nullptr) return;
+    for (const auto& st : inventory.stacks) {
+        if (st.quantity <= 0) continue;
+        for (const auto& it : content->items) {
+            const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
+            if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
+                snap.inventory.stacks.push_back(save::ItemStack{
+                    .item_id = static_cast<u16>(it.id),
+                    .category = static_cast<u8>(it.category),
+                    .quantity = static_cast<::core::i32>(st.quantity),
+                });
+                break;
+            }
+        }
+    }
+}
+
+void CaptureSceneIntoSnapshot(const sim::EntityStore& reg, const SceneVariant& scene, const ReturnLocation& return_loc,
+                              save::WorldSnapshot& snap) {
+    if (return_loc.valid) {
+        snap.field.return_area_id = return_loc.area_id;
+        snap.field.return_x_fixed = static_cast<i32>(std::llround(return_loc.position.x * kFixedScale));
+        snap.field.return_y_fixed = static_cast<i32>(std::llround(return_loc.position.z * kFixedScale));
+        snap.field.return_pending = 1u;
+    }
+    if (const auto* field = std::get_if<FieldScene>(&scene)) {
+        snap.field.area_id = field->area_id;
+        snap.field.area_slug = field->area_slug;
+        const Vec3 pos = field->controller.Leader().position;
+        snap.field.player_x_fixed = static_cast<i32>(std::llround(pos.x * kFixedScale));
+        snap.field.player_y_fixed = static_cast<i32>(std::llround(pos.y * kFixedScale));
+        snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
+        snap.field.player_facing = field->controller.Leader().facing;
+    } else if (const auto* battle = std::get_if<BattleScene>(&scene)) {
+        CaptureBattleSnapshot(reg, *battle, snap);
+    } else if (return_loc.valid) {
+        snap.field.area_id = return_loc.area_id;
+        snap.field.area_slug = return_loc.area_slug;
+        snap.field.player_x_fixed = static_cast<i32>(std::llround(return_loc.position.x * kFixedScale));
+        snap.field.player_y_fixed = static_cast<i32>(std::llround(return_loc.position.y * kFixedScale));
+        snap.field.player_z_fixed = static_cast<i32>(std::llround(return_loc.position.z * kFixedScale));
+        snap.field.player_facing = return_loc.facing;
+    }
+}
+
+} // namespace
+
 save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     save::WorldSnapshot snap{};
     snap.game_mode = static_cast<u8>(ActiveSceneKind());
@@ -242,60 +293,20 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     for (usize i = 0u; i < snap.vm.script_vars.size() && i < m_scenario_state.script_vars.size(); ++i) {
         snap.vm.script_vars[i] = m_scenario_state.script_vars[i];
     }
-    snap.inventory.zenny = m_inventory.currency;
-    if (m_content != nullptr) {
-        for (const auto& st : m_inventory.stacks) {
-            if (st.quantity <= 0) continue;
-            for (const auto& it : m_content->items) {
-                const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
-                if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
-                    snap.inventory.stacks.push_back(save::ItemStack{
-                        .item_id = static_cast<u16>(it.id),
-                        .category = static_cast<u8>(it.category),
-                        .quantity = static_cast<::core::i32>(st.quantity),
-                    });
-                    break;
-                }
-            }
-        }
-    }
+    CaptureInventoryStacks(m_inventory, m_content, snap);
 
     const auto& reg = m_world.Registry();
     for (const sim::Entity e : m_roster.active_members) {
-        if (e == sim::kNullEntity || !reg.valid(e)) continue;
-        snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader, true));
+        if (e != sim::kNullEntity && reg.valid(e)) {
+            snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader, true));
+        }
     }
     for (const sim::Entity e : m_roster.reserve_members) {
-        if (e == sim::kNullEntity || !reg.valid(e)) continue;
-        snap.party.push_back(CapturePartyMember(reg, e, false, false));
+        if (e != sim::kNullEntity && reg.valid(e)) {
+            snap.party.push_back(CapturePartyMember(reg, e, false, false));
+        }
     }
-
-    if (m_return_location.valid) {
-        snap.field.return_area_id = m_return_location.area_id;
-        snap.field.return_x_fixed = static_cast<i32>(std::llround(m_return_location.position.x * kFixedScale));
-        snap.field.return_y_fixed = static_cast<i32>(std::llround(m_return_location.position.z * kFixedScale));
-        snap.field.return_pending = 1u;
-    }
-
-    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
-        snap.field.area_id = field->area_id;
-        snap.field.area_slug = field->area_slug;
-        const Vec3 pos = field->controller.Leader().position;
-        snap.field.player_x_fixed = static_cast<i32>(std::llround(pos.x * kFixedScale));
-        snap.field.player_y_fixed = static_cast<i32>(std::llround(pos.y * kFixedScale));
-        snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
-        snap.field.player_facing = field->controller.Leader().facing;
-    } else if (const auto* battle = std::get_if<BattleScene>(&m_scene)) {
-        CaptureBattleSnapshot(reg, *battle, snap);
-    } else if (m_return_location.valid) {
-        snap.field.area_id = m_return_location.area_id;
-        snap.field.area_slug = m_return_location.area_slug;
-        snap.field.player_x_fixed = static_cast<i32>(std::llround(m_return_location.position.x * kFixedScale));
-        snap.field.player_y_fixed = static_cast<i32>(std::llround(m_return_location.position.y * kFixedScale));
-        snap.field.player_z_fixed = static_cast<i32>(std::llround(m_return_location.position.z * kFixedScale));
-        snap.field.player_facing = m_return_location.facing;
-    }
-
+    CaptureSceneIntoSnapshot(reg, m_scene, m_return_location, snap);
     return snap;
 }
 

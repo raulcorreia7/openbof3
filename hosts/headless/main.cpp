@@ -178,12 +178,7 @@ void BindHeadlessVfs(sim::HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.prefetch_file = HeadlessVfsPrefetch;
 }
 
-int RunHeadlessHost(const HostOptions& opts) {
-    const auto packed = headless::MountPackDirs(opts.pack_dir);
-    if (!packed) return 2;
-
-    core::JobSystem jobs(2);
-    io::AsyncVFS vfs(jobs);
+bool MountHeadlessProviders(io::AsyncVFS& vfs, const HostOptions& opts) {
     for (usize i = 0u; i < opts.providers.size(); ++i) {
         const StrView spec = opts.providers[i];
         const usize eq = spec.find('=');
@@ -192,17 +187,51 @@ int RunHeadlessHost(const HostOptions& opts) {
         auto mounted = modding::LoadMountProvider(lib, src);
         if (!mounted) {
             std::cerr << "headless: failed to mount provider " << lib << ": " << mounted.error() << '\n';
-            return 2;
+            return false;
         }
         vfs.AddMount(*mounted, kProviderMountPriority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
     }
+    return true;
+}
+
+bool LoadHeadlessGameModule(sim::SimWorld& world, sim::GameHost& game_host, io::AsyncVFS& vfs,
+                            const HostOptions& opts) {
+    if (opts.game_lib.empty()) return true;
+    auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
+    bridge.width = bridge.height = 0;
+    if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
+    bridge.perf.vanilla_mode = opts.vanilla;
+    {
+        using core::operator""_id;
+        bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
+    }
+    BindHeadlessVfs(bridge, vfs);
+    if (!game_host.LoadDynamic(opts.game_lib, nullptr, false)) {
+        std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
+        return false;
+    }
+    Str ignored_reply{};
+    if (opts.precision == "modern") (void)game_host.ExecDevCommand("precision modern", ignored_reply);
+    if (!opts.difficulty.empty()) (void)game_host.ExecDevCommand("difficulty " + opts.difficulty, ignored_reply);
+    if (opts.dragon_tier >= 0) {
+        (void)game_host.ExecDevCommand("dragon_tier " + std::to_string(opts.dragon_tier), ignored_reply);
+    }
+    return true;
+}
+
+int RunHeadlessHost(const HostOptions& opts) {
+    const auto packed = headless::MountPackDirs(opts.pack_dir);
+    if (!packed) return 2;
+
+    core::JobSystem jobs(2);
+    io::AsyncVFS vfs(jobs);
+    if (!MountHeadlessProviders(vfs, opts)) return 2;
     vfs.AddMount(packed->mount, kPackMountPriority, packed->pack_id);
 
     core::AssetSystem assets(vfs);
     core::FormatRegistry adapters;
     core::RegisterStandardFormatAdapters(adapters);
     core::RegisterStandardFormatAdapters(assets);
-
     if (opts.verify_formats && !headless::VerifyStandardFormats(adapters)) {
         std::cerr << "headless: standard format adapter verification failed\n";
         return kExitFormatCheckFailed;
@@ -224,34 +253,8 @@ int RunHeadlessHost(const HostOptions& opts) {
     }
     luau.Prototypes().Freeze();
 
-    // Register the game's base systems before any control script installs overrides.
     sim::GameHost game_host(world, &jobs, &assets, &core::GlobalInterner(), &rng);
-    if (!opts.game_lib.empty()) {
-        auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
-        bridge.width = bridge.height = 0;
-        if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
-        bridge.perf.vanilla_mode = opts.vanilla;
-        {
-            using core::operator""_id;
-            bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
-        }
-        BindHeadlessVfs(bridge, vfs);
-        if (!game_host.LoadDynamic(opts.game_lib, nullptr, false)) {
-            std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
-            return kExitGameLoadFailed;
-        }
-        Str ignored_reply{};
-        if (opts.precision == "modern") {
-            (void)game_host.ExecDevCommand("precision modern", ignored_reply);
-        }
-        if (!opts.difficulty.empty()) {
-            (void)game_host.ExecDevCommand("difficulty " + opts.difficulty, ignored_reply);
-        }
-        if (opts.dragon_tier >= 0) {
-            (void)game_host.ExecDevCommand("dragon_tier " + std::to_string(opts.dragon_tier), ignored_reply);
-        }
-    }
-
+    if (!LoadHeadlessGameModule(world, game_host, vfs, opts)) return kExitGameLoadFailed;
     if (!mod_scripts.control_luau.empty()) {
         if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
             std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
@@ -262,15 +265,9 @@ int RunHeadlessHost(const HostOptions& opts) {
     rhi::Device rhi_device;
     const auto pso =
         rhi_device.CreatePipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
-
     const u64 steady_allocs = RunTickLoop(world, game_host, rhi_device, pso, opts);
-
-    if (game_host.IsLoaded()) {
-        game_host.Unload();
-    }
-
+    if (game_host.IsLoaded()) game_host.Unload();
     PrintTelemetry(*packed, opts, luau, FindPhysics(world, opts.physics), body_id, steady_allocs);
-
     if (opts.verify_zero_alloc && steady_allocs != 0) {
         std::cerr << "headless: ZeroFrameAllocations FAILED (steady_state_allocs=" << steady_allocs << ")\n";
         return kExitZeroAllocFailed;

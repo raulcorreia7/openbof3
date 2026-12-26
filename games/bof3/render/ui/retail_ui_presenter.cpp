@@ -299,43 +299,47 @@ void RetailUiPresenter::DrawBackdrop(UiDrawBatch& out, WindowSkin skin, const Vi
     }
 }
 
+namespace {
+
+void DrawNineSliceInterior(UiDrawBatch& out, const ViewportCanvas& canvas, WindowSkin skin, ChromeRect logical_rect,
+                           u64 window_swatch, UVec2 win_sz, u32 layer) {
+    if (window_swatch == 0u || win_sz.x < static_cast<u32>(kSwatchPx) || win_sz.y < static_cast<u32>(kSwatchPx)) return;
+    const f32 inv_w = 1.0f / static_cast<f32>(win_sz.x);
+    const f32 inv_h = 1.0f / static_cast<f32>(win_sz.y);
+    const u32 style = skin.palette % kWindowPaletteCount;
+    const f32 u0_px = static_cast<f32>(style) * kSwatchPx + kUvInsetPx;
+    const f32 u_span_px = kSwatchPx - 2.0f * kUvInsetPx;
+    const f32 v_span_px = kSwatchPx - 2.0f * kUvInsetPx;
+    const u32 cols = static_cast<u32>(std::ceil(logical_rect.w / kSwatchPx));
+    const u32 rows = static_cast<u32>(std::ceil(logical_rect.h / kSwatchPx));
+    for (u32 r = 0u; r < rows; ++r) {
+        const f32 ry = logical_rect.y + static_cast<f32>(r) * kSwatchPx;
+        const f32 rh = std::min(kSwatchPx, logical_rect.y + logical_rect.h - ry);
+        const f32 v0 = kUvInsetPx * inv_h;
+        const f32 v1 = (kUvInsetPx + v_span_px * (rh / kSwatchPx)) * inv_h;
+        for (u32 col = 0u; col < cols; ++col) {
+            const f32 rx = logical_rect.x + static_cast<f32>(col) * kSwatchPx;
+            const f32 rw = std::min(kSwatchPx, logical_rect.x + logical_rect.w - rx);
+            const f32 u0 = u0_px * inv_w;
+            const f32 u1 = (u0_px + u_span_px * (rw / kSwatchPx)) * inv_w;
+            out.PushSprite(MakeScreenSprite(window_swatch, ToNorm(canvas, {rx, ry, rw, rh}),
+                                            {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer, {u0, v0}, {u1, v1}, false));
+        }
+    }
+}
+
+} // namespace
+
 void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas,
                                    ChromeRect logical_rect, u32 layer) const {
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
     const NineSliceTextures tex = NineSlice(skin);
-    const UVec2 win_sz = TextureSize(UIArt::Window);
-
-    // Tile the retail 16x16 UIArt::Window swatch across the interior (zero untextured gray rectangles).
-    if (tex.window_swatch != 0u && win_sz.x >= static_cast<u32>(kSwatchPx) && win_sz.y >= static_cast<u32>(kSwatchPx)) {
-        const f32 inv_w = 1.0f / static_cast<f32>(win_sz.x);
-        const f32 inv_h = 1.0f / static_cast<f32>(win_sz.y);
-        const u32 style = skin.palette % kWindowPaletteCount;
-        const f32 u0_px = static_cast<f32>(style) * kSwatchPx + kUvInsetPx;
-        const f32 u_span_px = kSwatchPx - 2.0f * kUvInsetPx;
-        const f32 v_span_px = kSwatchPx - 2.0f * kUvInsetPx;
-        const u32 cols = static_cast<u32>(std::ceil(logical_rect.w / kSwatchPx));
-        const u32 rows = static_cast<u32>(std::ceil(logical_rect.h / kSwatchPx));
-        for (u32 r = 0u; r < rows; ++r) {
-            const f32 ry = logical_rect.y + static_cast<f32>(r) * kSwatchPx;
-            const f32 rh = std::min(kSwatchPx, logical_rect.y + logical_rect.h - ry);
-            const f32 v0 = kUvInsetPx * inv_h;
-            const f32 v1 = (kUvInsetPx + v_span_px * (rh / kSwatchPx)) * inv_h;
-            for (u32 col = 0u; col < cols; ++col) {
-                const f32 rx = logical_rect.x + static_cast<f32>(col) * kSwatchPx;
-                const f32 rw = std::min(kSwatchPx, logical_rect.x + logical_rect.w - rx);
-                const f32 u0 = u0_px * inv_w;
-                const f32 u1 = (u0_px + u_span_px * (rw / kSwatchPx)) * inv_w;
-                out.PushSprite(MakeScreenSprite(tex.window_swatch, ToNorm(canvas, {rx, ry, rw, rh}),
-                                                {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer, {u0, v0}, {u1, v1}, false));
-            }
-        }
-    }
+    DrawNineSliceInterior(out, canvas, skin, logical_rect, tex.window_swatch, TextureSize(UIArt::Window), layer);
 
     if (skin.mode == WindowFrameMode::Classic) {
         DrawClassicWindowFrame(out, skin, canvas, logical_rect, layer + 1u);
         return;
     }
-
     if (!tex.HasAllSlices()) return;
 
     const f32 fx0 = logical_rect.x - kFrameOverhangX;
@@ -343,18 +347,14 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
     const f32 fx1 = logical_rect.x + logical_rect.w + kFrameOverhangX;
     const f32 fy1 = logical_rect.y + logical_rect.h + kFrameOverhangBottomY;
     const f32 corner = std::min({kCornerPx, (fx1 - fx0) * 0.5f, (fy1 - fy0) * 0.5f});
-    const f32 cw = corner;
-    const f32 ch = corner;
     const u32 border = layer + 1u;
-
     const f32 e_uv0 = kUvInsetPx / kEdgePx;
     const f32 e_uv1 = (kEdgePx - kUvInsetPx) / kEdgePx;
     const f32 c_uv0 = kUvInsetPx / kCornerPx;
     const f32 c_uv1 = (kCornerPx - kUvInsetPx) / kCornerPx;
 
-    // Emit each edge side sequentially so consecutive tiles share one texture handle.
-    const f32 h_start = fx0 + cw;
-    const f32 h_end = fx1 - cw;
+    const f32 h_start = fx0 + corner;
+    const f32 h_end = fx1 - corner;
     const auto emit_h_edge = [&](u64 edge_tex, f32 y) {
         const u32 h_tiles = static_cast<u32>(std::ceil((h_end - h_start) / kEdgePx));
         for (u32 i = 0u; i < h_tiles; ++i) {
@@ -371,8 +371,8 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
         emit_h_edge(tex.edge_bottom, fy1 - kEdgePx);
     }
 
-    const f32 v_start = fy0 + ch;
-    const f32 v_end = fy1 - ch;
+    const f32 v_start = fy0 + corner;
+    const f32 v_end = fy1 - corner;
     const auto emit_v_edge = [&](u64 edge_tex, f32 x) {
         const u32 v_tiles = static_cast<u32>(std::ceil((v_end - v_start) / kEdgePx));
         for (u32 i = 0u; i < v_tiles; ++i) {
@@ -389,15 +389,14 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
         emit_v_edge(tex.edge_right, fx1 - kEdgePx);
     }
 
-    // Four 16x16 gilded/stone corners.
-    out.PushSprite(MakeScreenSprite(tex.corner_tl, ToNorm(canvas, {fx0, fy0, cw, ch}), kFrameTint, border,
+    out.PushSprite(MakeScreenSprite(tex.corner_tl, ToNorm(canvas, {fx0, fy0, corner, corner}), kFrameTint, border,
                                     {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
-    out.PushSprite(MakeScreenSprite(tex.corner_tr, ToNorm(canvas, {fx1 - cw, fy0, cw, ch}), kFrameTint, border,
-                                    {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
-    out.PushSprite(MakeScreenSprite(tex.corner_bl, ToNorm(canvas, {fx0, fy1 - ch, cw, ch}), kFrameTint, border,
-                                    {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
-    out.PushSprite(MakeScreenSprite(tex.corner_br, ToNorm(canvas, {fx1 - cw, fy1 - ch, cw, ch}), kFrameTint, border,
-                                    {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
+    out.PushSprite(MakeScreenSprite(tex.corner_tr, ToNorm(canvas, {fx1 - corner, fy0, corner, corner}), kFrameTint,
+                                    border, {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
+    out.PushSprite(MakeScreenSprite(tex.corner_bl, ToNorm(canvas, {fx0, fy1 - corner, corner, corner}), kFrameTint,
+                                    border, {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
+    out.PushSprite(MakeScreenSprite(tex.corner_br, ToNorm(canvas, {fx1 - corner, fy1 - corner, corner, corner}),
+                                    kFrameTint, border, {c_uv0, c_uv0}, {c_uv1, c_uv1}, false));
 }
 
 void RetailUiPresenter::DrawHeaderBar(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, StrView prompt,

@@ -286,6 +286,15 @@ void CampScene::BuildEmiCampGeometry(CampRenderBatch& batch) const {
     batch.used_emi_geometry = !batch.vertices.empty();
 }
 
+namespace {
+
+sdk::SpriteDraw MakeCampBillboard(Vec3 pos, sdk::Float2 size, sdk::ColorRGBA tint, u64 tex, u32 layer) noexcept {
+    return {{pos.x, pos.y, pos.z}, size, {0.5f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, tint, tex, 0u, layer,
+            sdk::kBlendAlpha,      true, false,        true,         false,        false};
+}
+
+} // namespace
+
 void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
     BuildEmiCampGeometry(batch);
     batch.sprites.clear();
@@ -301,70 +310,28 @@ void CampScene::BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex) const {
         0.0f,
         kCampExposure,
         sdk::kTonemapOriginal,
-        true, // interior = true strictly gates outdoor weather
+        true,
         0u,
         false,
     };
-
     batch.camera = {
         kCampCamTarget, kCampCamEuler, {0.0f, 0.0f, 0.0f, 1.0f}, kCampCamDist, kCampCamFov,
         kCampCamNear,   kCampCamFar,   m_camera_epoch,           true,
     };
 
-    // Leader billboard
-    batch.sprites.push_back({{m_leader_pos.x, m_leader_pos.y, m_leader_pos.z},
-                             kLeaderSpriteSize,
-                             {0.5f, 1.0f},
-                             {0.0f, 0.0f},
-                             {1.0f, 1.0f},
-                             {1.0f, 1.0f, 1.0f, 1.0f},
-                             leader_tex,
-                             0u,
-                             kCharacterLayer,
-                             sdk::kBlendAlpha,
-                             true,
-                             false,
-                             true,
-                             false,
-                             false});
-
-    // Companions and Master dolls
+    batch.sprites.push_back(
+        MakeCampBillboard(m_leader_pos, kLeaderSpriteSize, {1.0f, 1.0f, 1.0f, 1.0f}, leader_tex, kCharacterLayer));
     for (const CampStation& st : m_stations) {
         if (st.kind == CampStationKind::Companion) {
-            batch.sprites.push_back({{st.position.x, st.position.y, st.position.z},
-                                     kCompanionSpriteSize,
-                                     {0.5f, 1.0f},
-                                     {0.0f, 0.0f},
-                                     {1.0f, 1.0f},
-                                     kCompanionTint,
-                                     leader_tex,
-                                     0u,
-                                     kCharacterLayer,
-                                     sdk::kBlendAlpha,
-                                     true,
-                                     false,
-                                     true,
-                                     false,
-                                     false});
+            batch.sprites.push_back(
+                MakeCampBillboard(st.position, kCompanionSpriteSize, kCompanionTint, leader_tex, kCharacterLayer));
         } else if (st.kind == CampStationKind::MasterDoll) {
             const u64 doll_tex = st.slot_index < m_master_dolls.size() ? m_master_dolls[st.slot_index].texture_id
                                                                        : kDefaultMasterDollTexBaseId + st.master_id;
             const bool apprenticed = st.slot_index < m_master_dolls.size() && m_master_dolls[st.slot_index].apprenticed;
-            batch.sprites.push_back({{st.position.x, st.position.y, st.position.z},
-                                     kMasterDollSpriteSize,
-                                     {0.5f, 1.0f},
-                                     {0.0f, 0.0f},
-                                     {1.0f, 1.0f},
-                                     apprenticed ? kDollActiveTint : kDollIdleTint,
-                                     doll_tex,
-                                     0u,
-                                     kDollLayer,
-                                     sdk::kBlendAlpha,
-                                     true,
-                                     false,
-                                     true,
-                                     false,
-                                     false});
+            batch.sprites.push_back(MakeCampBillboard(st.position, kMasterDollSpriteSize,
+                                                      apprenticed ? kDollActiveTint : kDollIdleTint, doll_tex,
+                                                      kDollLayer));
         }
     }
 }

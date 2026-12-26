@@ -33,39 +33,7 @@ namespace {
     return "unknown";
 }
 
-} // namespace
-
-Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
-    std::ostringstream out;
-    out << "--!strict\n";
-    out << "-- Generated Luau type definitions for " << module_title << "\n\n";
-    out << "export type Entity = number\n";
-    out << "export type StrID = number\n";
-    out << "export type StrId = StrID\n";
-    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
-           "\"RenderPrep\"\n";
-    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
-    out << "export type Quat = {\n"
-        << "    w: number,\n"
-        << "    x: number,\n"
-        << "    y: number,\n"
-        << "    z: number,\n"
-        << "}\n\n";
-
-    // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
-    auto schemas = world.Reflection().AllSchemas();
-    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
-
-    for (const SchemaDesc* schema : schemas) {
-        if (schema == nullptr || schema->name.empty()) continue;
-        out << "export type " << schema->name << " = {\n";
-        for (const FieldDesc& f : schema->fields) {
-            out << "    " << f.name << ": " << LuauTypeForField(f.kind) << ",\n";
-        }
-        out << "}\n\n";
-    }
-
-    out << R"luau(export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
+constexpr cstr kLuauCoreApiTypes = R"luau(export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
 export type ScalarValue = number | string | boolean
 export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
@@ -274,6 +242,40 @@ export type UiApi = {
 }
 
 )luau";
+
+} // namespace
+
+Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
+    std::ostringstream out;
+    out << "--!strict\n";
+    out << "-- Generated Luau type definitions for " << module_title << "\n\n";
+    out << "export type Entity = number\n";
+    out << "export type StrID = number\n";
+    out << "export type StrId = StrID\n";
+    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
+           "\"RenderPrep\"\n";
+    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
+    out << "export type Quat = {\n"
+        << "    w: number,\n"
+        << "    x: number,\n"
+        << "    y: number,\n"
+        << "    z: number,\n"
+        << "}\n\n";
+
+    // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
+    auto schemas = world.Reflection().AllSchemas();
+    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
+
+    for (const SchemaDesc* schema : schemas) {
+        if (schema == nullptr || schema->name.empty()) continue;
+        out << "export type " << schema->name << " = {\n";
+        for (const FieldDesc& f : schema->fields) {
+            out << "    " << f.name << ": " << LuauTypeForField(f.kind) << ",\n";
+        }
+        out << "}\n\n";
+    }
+
+    out << kLuauCoreApiTypes;
     out << "return {}\n";
     return out.str();
 }

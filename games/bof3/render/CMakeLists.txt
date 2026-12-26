@@ -22,9 +22,12 @@ add_library(bof3_render STATIC
 	scene/scene_host.cpp
 	scene/session.cpp
 	scene/shell_battle.cpp
+	scene/shell_battle_menu.cpp
 	scene/shell_content.cpp
 	scene/shell_dev.cpp
+	scene/shell_field_interact.cpp
 	scene/shell_render.cpp
+	scene/shell_render_overlays.cpp
 	scene/shell_render_world.cpp
 	scene/shell_snapshot.cpp
 	scene/shell_transitions.cpp

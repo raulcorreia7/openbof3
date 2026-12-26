@@ -39,6 +39,66 @@ int RunCookPack(const Options& options) {
     return 0;
 }
 
+void PrintClientUsage(StrView prog, bool show_all) {
+    std::cout << "Usage: " << prog << " [options] [DISC]\n\n"
+              << "Options:\n"
+              << "  --disc PATH           Game disc image (.cue/.bin/.iso/.img), folder, or extracted disc\n"
+              << "  --save-dir DIR        Keep saves and settings in DIR (alias: --profile)\n"
+              << "  --renderer MODE       Graphics backend: auto (default), vulkan, metal, d3d12, software\n"
+              << "  --widescreen MODE     Widescreen framing: auto, on, off, 4:3, 16:10, 16:9, 21:9, 32:9\n"
+              << "  --preset MODE         Visual preset: classic, balanced, hd2d, or handheld\n"
+              << "  --difficulty MODE     Scaling preset: off, classic, balanced, dynamic, challenge, overdrive\n"
+              << "  --dragon-tier N       Dragon Tier world scaling level (0..20)\n"
+              << "  --fps N               Target presentation frame rate (30..1000, alias: --present-hz)\n"
+              << "  --vsync MODE          Vertical sync: adaptive (default), on, or off\n"
+              << "  --scale MODE          Output scaling: fit (default), integer, or fill\n"
+              << "  --fullscreen          Start in fullscreen mode\n"
+              << "  --windowed            Start in windowed mode (default)\n"
+              << "  --mute                Mute all audio output (alias: --mute-audio)\n"
+              << "  --vanilla             Force strict vanilla/deterministic mode\n"
+              << "  --pack PATH           Mount a cooked base pack directory or .zip (repeatable)\n"
+              << "  --mod PATH            Load a mod pack directory or .zip (repeatable)\n"
+              << "  -h, --help            Show this help message and exit\n"
+              << "  --help-all            Show all options including developer and test flags\n"
+              << "  -V, --version         Show version information and exit\n";
+    if (!show_all) return;
+    std::cout << "\nDisplay and content\n"
+              << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
+              << "  --aspect MODE         World framing: auto (default), 4:3, 16:10, 16:9, 21:9, 32:9\n"
+              << "  --internal-res MODE   Internal resolution: native (default), 1x..8x, or WIDTHxHEIGHT\n"
+              << "  --config PATH         Configuration and fallback profile directory\n"
+              << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
+              << "  --filter MODE         nearest (default), linear, sharp, cubic, crt or scale2x\n"
+              << "  --font FILE           Override shaping fallback font\n"
+              << "  --ui-backend MODE     UI presentation backend: overlay (default) or rml\n"
+              << "  --precision MODE      Coordinate/angle precision: retail (default) or modern\n"
+              << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"
+              << "  --cook-pack FILE      Cook --disc content into a standalone .zip pack and exit\n"
+              << "  --standalone          Run --game FILE without a disc, adapter, or movie\n"
+              << "  --game FILE           Override game module shared library\n"
+              << "  --adapter FILE        Override content adapter shared library\n"
+              << "  --provider LIB=SRC    Mount an optional C11 mount provider shared library (repeatable)\n"
+              << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
+              << "\nDeveloper and diagnostics\n"
+              << "  --dev-mode            Enable developer inspector (F11), console (`), and live hot-reload\n"
+              << "  --editor              Start with 4-dock in-engine Editor Workspace (F12, implies --dev-mode)\n"
+              << "  --shader-dir DIR      Load and watch GLSL shader overrides from DIR\n"
+              << "  --asset-dir DIR       Watch asset directory DIR and invalidate resident assets (repeatable)\n"
+              << "  --ui-rml PATH         Load an RML HUD document via RmlUi (implies RmlUi overlay)\n"
+              << "  --rewind-frames N     Keep up to N zstd-compressed world snapshots for rewind (0..3600)\n"
+              << "  --trace-file PATH     Write performance trace output to PATH\n"
+              << "  --frametime-log PATH  Write per-frame timing samples to PATH\n"
+              << "  --gpu-debug           Enable GPU API validation and debug markers\n"
+              << "  --update-dir DIR      Override local update staging directory\n"
+              << "  -v, --verbose         Enable verbose logging\n"
+              << "  -q, --quiet           Suppress non-error log output\n"
+              << "  --log-file PATH       Write log output to PATH\n"
+              << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
+              << "  --pcm-out FILE        Record signed 16-bit native stereo PCM before playback\n"
+              << "  --capture-only        Draw only requested offscreen captures while advancing every tick\n"
+              << "  --offscreen           Read frame commands from standard input\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -49,65 +109,7 @@ int main(int argc, char** argv) try {
         return 0;
     }
     if (options.help || options.help_all) {
-        std::cout << "Usage: " << prog << " [options] [DISC]\n\n"
-                  << "Options:\n"
-                  << "  --disc PATH           Game disc image (.cue/.bin/.iso/.img), folder, or extracted disc\n"
-                  << "  --save-dir DIR        Keep saves and settings in DIR (alias: --profile)\n"
-                  << "  --renderer MODE       Graphics backend: auto (default), vulkan, metal, d3d12, software\n"
-                  << "  --widescreen MODE     Widescreen framing: auto, on, off, 4:3, 16:10, 16:9, 21:9, 32:9\n"
-                  << "  --preset MODE         Visual preset: classic, balanced, hd2d, or handheld\n"
-                  << "  --difficulty MODE     Scaling preset: off, classic, balanced, dynamic, challenge, overdrive\n"
-                  << "  --dragon-tier N       Dragon Tier world scaling level (0..20)\n"
-                  << "  --fps N               Target presentation frame rate (30..1000, alias: --present-hz)\n"
-                  << "  --vsync MODE          Vertical sync: adaptive (default), on, or off\n"
-                  << "  --scale MODE          Output scaling: fit (default), integer, or fill\n"
-                  << "  --fullscreen          Start in fullscreen mode\n"
-                  << "  --windowed            Start in windowed mode (default)\n"
-                  << "  --mute                Mute all audio output (alias: --mute-audio)\n"
-                  << "  --vanilla             Force strict vanilla/deterministic mode\n"
-                  << "  --pack PATH           Mount a cooked base pack directory or .zip (repeatable)\n"
-                  << "  --mod PATH            Load a mod pack directory or .zip (repeatable)\n"
-                  << "  -h, --help            Show this help message and exit\n"
-                  << "  --help-all            Show all options including developer and test flags\n"
-                  << "  -V, --version         Show version information and exit\n";
-        if (options.help_all) {
-            std::cout
-                << "\nDisplay and content\n"
-                << "  --size WIDTHxHEIGHT   Initial window size (default 1280x720)\n"
-                << "  --aspect MODE         World framing: auto (default), 4:3, 16:10, 16:9, 21:9, 32:9\n"
-                << "  --internal-res MODE   Internal resolution: native (default), 1x..8x, or WIDTHxHEIGHT\n"
-                << "  --config PATH         Configuration and fallback profile directory\n"
-                << "  --movie FILE          Opening video, 'disc' for bundled movie, or 'none'\n"
-                << "  --filter MODE         nearest (default), linear, sharp, cubic, crt or scale2x\n"
-                << "  --font FILE           Override shaping fallback font\n"
-                << "  --ui-backend MODE     UI presentation backend: overlay (default) or rml\n"
-                << "  --precision MODE      Coordinate/angle precision: retail (default) or modern\n"
-                << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"
-                << "  --cook-pack FILE      Cook --disc content into a standalone .zip pack and exit\n"
-                << "  --standalone          Run --game FILE without a disc, adapter, or movie\n"
-                << "  --game FILE           Override game module shared library\n"
-                << "  --adapter FILE        Override content adapter shared library\n"
-                << "  --provider LIB=SRC    Mount an optional C11 mount provider shared library (repeatable)\n"
-                << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
-                << "\nDeveloper and diagnostics\n"
-                << "  --dev-mode            Enable developer inspector (F11), console (`), and live hot-reload\n"
-                << "  --editor              Start with 4-dock in-engine Editor Workspace (F12, implies --dev-mode)\n"
-                << "  --shader-dir DIR      Load and watch GLSL shader overrides from DIR\n"
-                << "  --asset-dir DIR       Watch asset directory DIR and invalidate resident assets (repeatable)\n"
-                << "  --ui-rml PATH         Load an RML HUD document via RmlUi (implies RmlUi overlay)\n"
-                << "  --rewind-frames N     Keep up to N zstd-compressed world snapshots for rewind (0..3600)\n"
-                << "  --trace-file PATH     Write performance trace output to PATH\n"
-                << "  --frametime-log PATH  Write per-frame timing samples to PATH\n"
-                << "  --gpu-debug           Enable GPU API validation and debug markers\n"
-                << "  --update-dir DIR      Override local update staging directory\n"
-                << "  -v, --verbose         Enable verbose logging\n"
-                << "  -q, --quiet           Suppress non-error log output\n"
-                << "  --log-file PATH       Write log output to PATH\n"
-                << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
-                << "  --pcm-out FILE        Record signed 16-bit native stereo PCM before playback\n"
-                << "  --capture-only        Draw only requested offscreen captures while advancing every tick\n"
-                << "  --offscreen           Read frame commands from standard input\n";
-        }
+        PrintClientUsage(prog, options.help_all);
         return 0;
     }
     if (!options.cook_pack.empty()) {

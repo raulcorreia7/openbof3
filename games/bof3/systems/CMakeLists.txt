@@ -20,6 +20,7 @@ add_library(bof3_systems STATIC
 	save/memory_card.cpp
 	save/ps1_save_data.cpp
 	save/world_snapshot.cpp
+	save/world_snapshot_json.cpp
 	script/actor_script_ops.cpp
 	script/actor_script_vm.cpp
 	script/setup_stream_vm.cpp

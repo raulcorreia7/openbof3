@@ -49,15 +49,10 @@ bool CompileStageResult(rhi::ShaderCache& cache, const ShaderStageSpec& spec, St
     return out.ok;
 }
 
-} // namespace
+constexpr usize kSceneStageCount = 23u;
 
-// Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
-Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
-                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
-    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
-    const SceneShaderSources src = BuildSceneShaderSources(filter);
-    constexpr usize kStageCount = 23u;
-    const std::array<ShaderStageSpec, kStageCount> stages{{
+std::array<ShaderStageSpec, kSceneStageCount> BuildStageSpecs(const SceneShaderSources& src) noexcept {
+    return {{
         {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
         {"scene_world.vs"_id, "scene_world.vert", src.world_vertex, rhi::ShaderStage::Vertex},
         {"scene_world.fs"_id, "scene_world.frag", src.world_frag_normal, rhi::ShaderStage::Fragment},
@@ -87,11 +82,52 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
         {"hd2d_bloom_blur.fs"_id, "hd2d_bloom_blur.frag", src.frag_bloom_blur, rhi::ShaderStage::Fragment},
         {"hd2d_composite.fs"_id, "hd2d_composite.frag", src.frag_hd2d_composite, rhi::ShaderStage::Fragment},
     }};
-    std::array<ShaderStageResult, stages.size()> results{};
+}
+
+CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStageCount>& results) noexcept {
+    CompiledSceneShaders out{};
+    std::array<std::vector<byte>*, kSceneStageCount> dsts{{
+        &out.vertex,
+        &out.world_vertex,
+        &out.world_frag_normal,
+        &out.world_frag_cutout,
+        &out.world_frag_flash,
+        &out.world_frag_flash_cutout,
+        &out.world_frag_hd_normal,
+        &out.world_frag_hd_cutout,
+        &out.world_frag_hd_flash,
+        &out.world_frag_hd_flash_cutout,
+        &out.frag_normal,
+        &out.frag_cutout,
+        &out.frag_flash,
+        &out.frag_flash_cutout,
+        &out.frag_present,
+        &out.frag_hd_normal,
+        &out.frag_hd_cutout,
+        &out.frag_hd_flash,
+        &out.frag_hd_flash_cutout,
+        &out.fullscreen_vert,
+        &out.frag_bloom_extract,
+        &out.frag_bloom_blur,
+        &out.frag_hd2d_composite,
+    }};
+    for (usize i = 0u; i < kSceneStageCount; ++i) {
+        *dsts[i] = std::move(results[i].blob);
+    }
+    return out;
+}
+
+} // namespace
+
+// Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
+Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
+                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
+    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
+    const SceneShaderSources src = BuildSceneShaderSources(filter);
+    const auto stages = BuildStageSpecs(src);
+    std::array<ShaderStageResult, kSceneStageCount> results{};
     if (jobs != nullptr) {
         const Str cache_dir{cache.CacheDir()};
-        // Each worker chunk uses a private ShaderCache backed by the shared disk cache directory
-        // so shaderc::Compiler state is never shared across threads.
         jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
             rhi::ShaderCache worker_cache(cache_dir);
             for (u32 i = start; i < end; ++i) {
@@ -99,7 +135,7 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             }
         });
     } else {
-        for (usize i = 0; i < stages.size(); ++i) {
+        for (usize i = 0u; i < stages.size(); ++i) {
             if (!CompileStageResult(cache, stages[i], shader_override_dir, results[i])) break;
         }
     }
@@ -112,54 +148,7 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             return std::nullopt;
         }
     }
-    constexpr usize kStageVertex = 0u;
-    constexpr usize kStageWorldVertex = 1u;
-    constexpr usize kStageWorldNormal = 2u;
-    constexpr usize kStageWorldCutout = 3u;
-    constexpr usize kStageWorldFlash = 4u;
-    constexpr usize kStageWorldFlashCutout = 5u;
-    constexpr usize kStageWorldHdNormal = 6u;
-    constexpr usize kStageWorldHdCutout = 7u;
-    constexpr usize kStageWorldHdFlash = 8u;
-    constexpr usize kStageWorldHdFlashCutout = 9u;
-    constexpr usize kStageNormal = 10u;
-    constexpr usize kStageCutout = 11u;
-    constexpr usize kStageFlash = 12u;
-    constexpr usize kStageFlashCutout = 13u;
-    constexpr usize kStagePresent = 14u;
-    constexpr usize kStageHdNormal = 15u;
-    constexpr usize kStageHdCutout = 16u;
-    constexpr usize kStageHdFlash = 17u;
-    constexpr usize kStageHdFlashCutout = 18u;
-    constexpr usize kStageFullscreenVert = 19u;
-    constexpr usize kStageBloomExtract = 20u;
-    constexpr usize kStageBloomBlur = 21u;
-    constexpr usize kStageComposite = 22u;
-    CompiledSceneShaders out{};
-    out.vertex = std::move(results[kStageVertex].blob);
-    out.world_vertex = std::move(results[kStageWorldVertex].blob);
-    out.world_frag_normal = std::move(results[kStageWorldNormal].blob);
-    out.world_frag_cutout = std::move(results[kStageWorldCutout].blob);
-    out.world_frag_flash = std::move(results[kStageWorldFlash].blob);
-    out.world_frag_flash_cutout = std::move(results[kStageWorldFlashCutout].blob);
-    out.world_frag_hd_normal = std::move(results[kStageWorldHdNormal].blob);
-    out.world_frag_hd_cutout = std::move(results[kStageWorldHdCutout].blob);
-    out.world_frag_hd_flash = std::move(results[kStageWorldHdFlash].blob);
-    out.world_frag_hd_flash_cutout = std::move(results[kStageWorldHdFlashCutout].blob);
-    out.frag_normal = std::move(results[kStageNormal].blob);
-    out.frag_cutout = std::move(results[kStageCutout].blob);
-    out.frag_flash = std::move(results[kStageFlash].blob);
-    out.frag_flash_cutout = std::move(results[kStageFlashCutout].blob);
-    out.frag_present = std::move(results[kStagePresent].blob);
-    out.frag_hd_normal = std::move(results[kStageHdNormal].blob);
-    out.frag_hd_cutout = std::move(results[kStageHdCutout].blob);
-    out.frag_hd_flash = std::move(results[kStageHdFlash].blob);
-    out.frag_hd_flash_cutout = std::move(results[kStageHdFlashCutout].blob);
-    out.fullscreen_vert = std::move(results[kStageFullscreenVert].blob);
-    out.frag_bloom_extract = std::move(results[kStageBloomExtract].blob);
-    out.frag_bloom_blur = std::move(results[kStageBloomBlur].blob);
-    out.frag_hd2d_composite = std::move(results[kStageComposite].blob);
-    return out;
+    return PackCompiledStages(results);
 }
 
 // Use texel coordinates so extending the atlas leaves previously built vertices intact.

@@ -588,6 +588,44 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
                              kDefaultTextLayer, viewport_w, viewport_h);
 }
 
+void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
+                               const battle::BattleHudView& hud, WindowSkin skin, const SkinPalette& pal, u32 tick,
+                               u32 viewport_w, u32 viewport_h) {
+    if (!hud.submenu.open) return;
+    constexpr f32 kSmallFontPx = 7.5f;
+    constexpr f32 kEntryFontPx = 9.0f;
+    constexpr f32 kSubmenuX = 20.0f;
+    constexpr f32 kSubmenuY = 92.0f;
+    constexpr f32 kSubmenuW = 148.0f;
+    constexpr f32 kSubmenuBaseH = 20.0f;
+    constexpr f32 kSubmenuTitlePadX = 8.0f;
+    constexpr f32 kSubmenuTitlePadY = 4.0f;
+    constexpr f32 kSubmenuRowStartY = 16.0f;
+    constexpr f32 kSubmenuRowH = 14.0f;
+    constexpr f32 kSubmenuTextOffsetX = 22.0f;
+    constexpr usize kMaxSubmenuRows = 6u;
+
+    const usize visible = std::min(hud.submenu.entries.size(), kMaxSubmenuRows);
+    const f32 h = kSubmenuBaseH + static_cast<f32>(std::max<usize>(1u, visible)) * kSubmenuRowH;
+    presenter.DrawWindow(out, skin, c, {kSubmenuX, kSubmenuY, kSubmenuW, h}, kDefaultWindowLayer + 2u);
+    if (!hud.submenu.title.empty()) {
+        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTitlePadX, kSubmenuY + kSubmenuTitlePadY, kSmallFontPx,
+                                 hud.submenu.title, pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    }
+    const usize scroll =
+        hud.submenu.selected_index >= kMaxSubmenuRows ? (hud.submenu.selected_index - kMaxSubmenuRows + 1u) : 0u;
+    const usize end = std::min(hud.submenu.entries.size(), scroll + kMaxSubmenuRows);
+    for (usize i = scroll; i < end; ++i) {
+        const f32 ry = kSubmenuY + kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowH;
+        const bool sel = (i == hud.submenu.selected_index);
+        if (sel) {
+            presenter.DrawHandCursor(out, c, kSubmenuX + 2.0f, ry + 1.0f, kEntryFontPx, tick, kDefaultCursorLayer + 2u);
+        }
+        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, hud.submenu.entries[i],
+                                 sel ? pal.accent : pal.text, kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    }
+}
+
 void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const battle::BattleHudView& hud,
                      WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
     constexpr f32 kCardY = 202.0f;
@@ -606,17 +644,6 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
     constexpr f32 kCardHpBarH = 3.0f;
     constexpr f32 kCardApLineH = 1.5f;
     constexpr f32 kSmallFontPx = 7.5f;
-    constexpr f32 kEntryFontPx = 9.0f;
-    constexpr f32 kSubmenuX = 20.0f;
-    constexpr f32 kSubmenuY = 92.0f;
-    constexpr f32 kSubmenuW = 148.0f;
-    constexpr f32 kSubmenuBaseH = 20.0f;
-    constexpr f32 kSubmenuTitlePadX = 8.0f;
-    constexpr f32 kSubmenuTitlePadY = 4.0f;
-    constexpr f32 kSubmenuRowStartY = 16.0f;
-    constexpr f32 kSubmenuRowH = 14.0f;
-    constexpr f32 kSubmenuTextOffsetX = 22.0f;
-    constexpr usize kMaxSubmenuRows = 6u;
 
     const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const SkinPalette pal = LookupSkinPalette(skin);
@@ -632,12 +659,7 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         presenter.DrawWindow(out, skin, c, {cx, kCardY, kCardW, kCardH}, kDefaultWindowLayer);
 
         const bool ko = (card.hp <= 0);
-        sdk::ColorRGBA name_col = pal.text;
-        if (ko) {
-            name_col = kCriticalStatColor;
-        } else if (card.active_turn) {
-            name_col = pal.accent;
-        }
+        const sdk::ColorRGBA name_col = ko ? kCriticalStatColor : (card.active_turn ? pal.accent : pal.text);
         (void)presenter.DrawText(out, c, cx + kCardPadX, kCardY + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
                                  kDefaultTextLayer, viewport_w, viewport_h);
         if (!card.status_tag.empty()) {
@@ -666,29 +688,7 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
                                  viewport_h);
     }
 
-    if (hud.submenu.open) {
-        const usize visible = std::min(hud.submenu.entries.size(), kMaxSubmenuRows);
-        const f32 h = kSubmenuBaseH + static_cast<f32>(std::max<usize>(1u, visible)) * kSubmenuRowH;
-        presenter.DrawWindow(out, skin, c, {kSubmenuX, kSubmenuY, kSubmenuW, h}, kDefaultWindowLayer + 2u);
-        if (!hud.submenu.title.empty()) {
-            (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTitlePadX, kSubmenuY + kSubmenuTitlePadY, kSmallFontPx,
-                                     hud.submenu.title, pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
-        }
-        const usize scroll =
-            hud.submenu.selected_index >= kMaxSubmenuRows ? (hud.submenu.selected_index - kMaxSubmenuRows + 1u) : 0u;
-        const usize end = std::min(hud.submenu.entries.size(), scroll + kMaxSubmenuRows);
-        for (usize i = scroll; i < end; ++i) {
-            const f32 ry = kSubmenuY + kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowH;
-            const bool sel = (i == hud.submenu.selected_index);
-            if (sel) {
-                presenter.DrawHandCursor(out, c, kSubmenuX + 2.0f, ry + 1.0f, kEntryFontPx, tick,
-                                         kDefaultCursorLayer + 2u);
-            }
-            (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, hud.submenu.entries[i],
-                                     sel ? pal.accent : pal.text, kDefaultTextLayer + 2u, viewport_w, viewport_h);
-        }
-    }
-
+    RenderBattleSubmenuWindow(presenter, out, c, hud, skin, pal, tick, viewport_w, viewport_h);
     RenderBattlePopups(presenter, out, c, hud, viewport_w, viewport_h);
 }
 
@@ -897,59 +897,17 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
     }
 }
 
-void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
-                const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
-                u32 viewport_w, u32 viewport_h, const sim::EntityStore* registry, const party::PartyRoster* roster) {
-    if (!shop.IsOpen()) return;
-
+void RenderShopListingsWindow(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
+                              const menu::ShopController& shop, const GameContent& content, WindowSkin skin,
+                              const SkinPalette& pal, u32 tick, u32 viewport_w, u32 viewport_h) {
     constexpr f32 kFontPx = 10.0f;
     constexpr f32 kCursorPx = 9.0f;
     constexpr f32 kRowStepY = 14.0f;
-    constexpr f32 kZennyPadX = 6.0f;
-    constexpr f32 kZennyPadY = 3.0f;
     constexpr f32 kListCursorX = 22.0f;
     constexpr f32 kListTextX = 42.0f;
     constexpr f32 kListPriceX = 152.0f;
-    constexpr f32 kRootStartY = 72.0f;
     constexpr f32 kListStartY = 70.0f;
-    constexpr ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
-    constexpr f32 kStatusTextX = 28.0f;
-    constexpr f32 kStatusTextY = 208.0f;
     constexpr usize kMaxVisibleListings = 8u;
-    const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
-    const SkinPalette pal = LookupSkinPalette(skin);
-
-    StrView header_title = "Sell";
-    if (shop.Mode() == menu::ShopMode::Root) {
-        header_title = "Welcome!";
-    } else if (shop.IsBuying()) {
-        header_title = "Buy";
-    }
-    presenter.DrawHeaderBar(out, skin, c, header_title, kDefaultWindowLayer, viewport_w, viewport_h);
-
-    presenter.DrawWindow(out, skin, c,
-                         {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
-                         kDefaultWindowLayer);
-    (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyPadX, kRetailZennyWindowY + kZennyPadY, kFontPx,
-                             std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer, viewport_w,
-                             viewport_h);
-
-    if (shop.Mode() == menu::ShopMode::Root) {
-        constexpr ChromeRect kRootRect{20.0f, 64.0f, 110.0f, 58.0f};
-        constexpr std::array<StrView, kRootMenuRows> kRootLabels{"Buy", "Sell", "Leave"};
-        presenter.DrawWindow(out, skin, c, kRootRect, kDefaultWindowLayer);
-        for (usize i = 0u; i < kRootMenuRows; ++i) {
-            const f32 ry = kRootStartY + static_cast<f32>(i) * kRowStepY;
-            const bool sel = (i == shop.RootRow());
-            if (sel) {
-                presenter.DrawHandCursor(out, c, kListCursorX, ry + 1.0f, kCursorPx, tick, kDefaultCursorLayer);
-            }
-            (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, kRootLabels[i], sel ? pal.accent : pal.text,
-                                     kDefaultTextLayer, viewport_w, viewport_h);
-        }
-        return;
-    }
-
     constexpr ChromeRect kListRect{20.0f, 62.0f, 188.0f, 134.0f};
     presenter.DrawWindow(out, skin, c, kListRect, kDefaultWindowLayer);
 
@@ -975,7 +933,57 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
         (void)presenter.DrawText(out, c, kListPriceX, ry, kFontPx, std::format("{}Z", entry.unit_price), pal.text,
                                  kDefaultTextLayer, viewport_w, viewport_h);
     }
+}
 
+void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
+                const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
+                u32 viewport_w, u32 viewport_h, const sim::EntityStore* registry, const party::PartyRoster* roster) {
+    if (!shop.IsOpen()) return;
+
+    constexpr f32 kFontPx = 10.0f;
+    constexpr f32 kCursorPx = 9.0f;
+    constexpr f32 kRowStepY = 14.0f;
+    constexpr f32 kZennyPadX = 6.0f;
+    constexpr f32 kZennyPadY = 3.0f;
+    constexpr f32 kListCursorX = 22.0f;
+    constexpr f32 kListTextX = 42.0f;
+    constexpr f32 kRootStartY = 72.0f;
+    constexpr ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
+    constexpr f32 kStatusTextX = 28.0f;
+    constexpr f32 kStatusTextY = 208.0f;
+    const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
+    const SkinPalette pal = LookupSkinPalette(skin);
+
+    const StrView header_title = shop.Mode() == menu::ShopMode::Root
+                                     ? StrView{"Welcome!"}
+                                     : (shop.IsBuying() ? StrView{"Buy"} : StrView{"Sell"});
+    presenter.DrawHeaderBar(out, skin, c, header_title, kDefaultWindowLayer, viewport_w, viewport_h);
+
+    presenter.DrawWindow(out, skin, c,
+                         {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
+                         kDefaultWindowLayer);
+    (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyPadX, kRetailZennyWindowY + kZennyPadY, kFontPx,
+                             std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer, viewport_w,
+                             viewport_h);
+
+    if (shop.Mode() == menu::ShopMode::Root) {
+        constexpr ChromeRect kRootRect{20.0f, 64.0f, 110.0f, 58.0f};
+        constexpr std::array<StrView, kRootMenuRows> kRootLabels{"Buy", "Sell", "Leave"};
+        presenter.DrawWindow(out, skin, c, kRootRect, kDefaultWindowLayer);
+        for (usize i = 0u; i < kRootMenuRows; ++i) {
+            const f32 ry = kRootStartY + static_cast<f32>(i) * kRowStepY;
+            const bool sel = (i == shop.RootRow());
+            if (sel) presenter.DrawHandCursor(out, c, kListCursorX, ry + 1.0f, kCursorPx, tick, kDefaultCursorLayer);
+            (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, kRootLabels[i], sel ? pal.accent : pal.text,
+                                     kDefaultTextLayer, viewport_w, viewport_h);
+        }
+        return;
+    }
+
+    RenderShopListingsWindow(presenter, out, c, shop, content, skin, pal, tick, viewport_w, viewport_h);
+
+    const auto listings = shop.Listings();
+    const usize row = shop.SelectedRow();
     const i64 unit_price = row < listings.size() ? listings[row].unit_price : 0;
     if (shop.Mode() == menu::ShopMode::Buy && row < listings.size() && registry != nullptr && roster != nullptr) {
         if (const Item* sel_item = FindItemById(content, listings[row].item_id);

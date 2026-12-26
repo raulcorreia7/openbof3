@@ -369,6 +369,73 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
+namespace {
+
+void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle) {
+    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        const Enemy& def = battle.enemy_defs[i];
+        const sim::Entity e = reg.create();
+        reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u8>(i), .enemy_id = def.id, .is_ally = false});
+        reg.emplace<party::Vitals>(e, party::Vitals{.hp = std::max<i64>(1, def.hp), .ap = def.ap});
+        party::ResolvedAttributes attrs{};
+        attrs.max_hp = std::max<i64>(1, def.hp);
+        attrs.max_ap = static_cast<i64>(def.ap);
+        attrs.power = def.pwr;
+        attrs.defense = def.def;
+        attrs.agility = def.agl;
+        attrs.intelligence = static_cast<i64>(def.intellect);
+        attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
+        attrs.accuracy = kDefaultEnemyAccuracyPct;
+        reg.emplace<party::ResolvedAttributes>(e, attrs);
+
+        ElementalAffinity aff{};
+        aff.resistance.fill(kDefaultElementRank);
+        const usize res_count = std::min(def.resistances.size(), ElementalAffinity::kElementCount);
+        for (usize r = 0u; r < res_count; ++r) aff.resistance[r] = def.resistances[r];
+        reg.emplace<ElementalAffinity>(e, aff);
+        reg.emplace<StatusAilments>(e);
+
+        battle::CombatFlags eflags{};
+        eflags.undead = (aff.resistance[kHolyResistSlot] == 0u);
+        if ((def.action_flags & kEnemyCounterActionFlag) != 0u) {
+            eflags.can_counter = true;
+            eflags.reprisal_pct = kDefaultEnemyReprisalPct;
+        }
+        reg.emplace<battle::CombatFlags>(e, eflags);
+        battle.enemies.push_back(e);
+    }
+}
+
+void InitBattleBossOverlay(const sim::EntityStore& reg,
+                           const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses, u16 encounter_id,
+                           BattleScene& battle) {
+    if (encounter_id == 1u) {
+        story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
+                                                 false, 0u);
+    }
+    battle.boss_ctx = {};
+    battle.boss_ctx.boss_id = encounter_id;
+    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
+    const auto* bprog = bosses.Find(encounter_id);
+    if (bprog == nullptr || bprog->on_init == nullptr) return;
+    bprog->on_init(*bprog, battle.boss_ctx);
+    if (battle.enemies.empty()) return;
+    const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
+    for (usize i = 0u; i < count; ++i) {
+        const sim::Entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+        if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
+            battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, r->max_hp));
+        }
+        if (const auto* v = reg.try_get<party::Vitals>(e)) {
+            battle.boss_ctx.parts[i].hp = static_cast<i32>(std::max<i64>(0, v->hp));
+            battle.boss_ctx.parts[i].alive = v->hp > 0;
+        }
+    }
+}
+
+} // namespace
+
 void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool scripted) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
@@ -398,44 +465,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         }
         (void)reg.get_or_emplace<party::PartyCondition>(m);
     }
-    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
-        const Enemy& def = battle.enemy_defs[i];
-        const sim::Entity e = reg.create();
-        Combatant comb{};
-        comb.is_ally = false;
-        comb.slot = static_cast<u8>(i);
-        comb.enemy_id = def.id;
-        reg.emplace<Combatant>(e, comb);
-        reg.emplace<party::Vitals>(e, party::Vitals{.hp = std::max<i64>(1, def.hp), .ap = def.ap});
-        party::ResolvedAttributes attrs{};
-        attrs.max_hp = std::max<i64>(1, def.hp);
-        attrs.max_ap = static_cast<i64>(def.ap);
-        attrs.power = def.pwr;
-        attrs.defense = def.def;
-        attrs.agility = def.agl;
-        attrs.intelligence = static_cast<i64>(def.intellect);
-        attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
-        attrs.accuracy = kDefaultEnemyAccuracyPct;
-        reg.emplace<party::ResolvedAttributes>(e, attrs);
-
-        ElementalAffinity aff{};
-        aff.resistance.fill(kDefaultElementRank);
-        const usize res_count = std::min(def.resistances.size(), ElementalAffinity::kElementCount);
-        for (usize r = 0u; r < res_count; ++r) {
-            aff.resistance[r] = def.resistances[r];
-        }
-        reg.emplace<ElementalAffinity>(e, aff);
-        reg.emplace<StatusAilments>(e);
-
-        battle::CombatFlags eflags{};
-        eflags.undead = (aff.resistance[kHolyResistSlot] == 0u);
-        if ((def.action_flags & kEnemyCounterActionFlag) != 0u) {
-            eflags.can_counter = true;
-            eflags.reprisal_pct = kDefaultEnemyReprisalPct;
-        }
-        reg.emplace<battle::CombatFlags>(e, eflags);
-        battle.enemies.push_back(e);
-    }
+    SpawnBattleEnemyEntities(reg, battle);
 
     story::battle::BatlIniRequest ini_req{};
     ini_req.scripted = scripted;
@@ -446,31 +476,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.ring.Reset();
     battle.living_enemy_pool = battle.enemies;
     battle.ring.SetTargetPool(battle.living_enemy_pool);
-    if (encounter_id == 1u) {
-        story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
-        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
-                                                 false, 0u);
-    }
-    battle.boss_ctx = {};
-    battle.boss_ctx.boss_id = encounter_id;
-    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
-    if (const auto* bprog = m_bosses.Find(encounter_id); bprog != nullptr && bprog->on_init != nullptr) {
-        bprog->on_init(*bprog, battle.boss_ctx);
-        if (!battle.enemies.empty()) {
-            const usize count =
-                std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
-            for (usize i = 0u; i < count; ++i) {
-                const sim::Entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
-                if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
-                    battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, r->max_hp));
-                }
-                if (const auto* v = reg.try_get<party::Vitals>(e)) {
-                    battle.boss_ctx.parts[i].hp = static_cast<i32>(std::max<i64>(0, v->hp));
-                    battle.boss_ctx.parts[i].alive = v->hp > 0;
-                }
-            }
-        }
-    }
+    InitBattleBossOverlay(reg, m_bosses, encounter_id, battle);
 
     PlayBattleMusic(encounter_id);
     m_scene = std::move(battle);

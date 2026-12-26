@@ -118,6 +118,33 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
     return h;
 }
 
+namespace {
+
+struct VertexLayoutStorage {
+    std::array<SDL_GPUVertexBufferDescription, 2> vb_descs{};
+    Uint32 vb_count = 0u;
+    std::vector<SDL_GPUVertexAttribute> attrs{};
+};
+
+VertexLayoutStorage BuildVertexLayout(const GraphicsPipelineDesc& desc) {
+    VertexLayoutStorage out{};
+    if (desc.vertex_stride > 0u) {
+        out.vb_descs[out.vb_count++] =
+            SDL_GPUVertexBufferDescription{0u, desc.vertex_stride, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0u};
+    }
+    if (desc.instance_stride > 0u) {
+        out.vb_descs[out.vb_count++] =
+            SDL_GPUVertexBufferDescription{1u, desc.instance_stride, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0u};
+    }
+    out.attrs.reserve(desc.vertex_attributes.size());
+    for (const auto& a : desc.vertex_attributes) {
+        out.attrs.push_back(SDL_GPUVertexAttribute{a.location, a.buffer_slot, ToSdlVertexFormat(a.format), a.offset});
+    }
+    return out;
+}
+
+} // namespace
+
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
     if (m_impl->gpu == nullptr || !SupportsGraphicsPipeline(Capabilities(), desc)) {
         return PipelineHandle{};
@@ -135,43 +162,19 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
         return PipelineHandle{};
     }
 
-    std::array<SDL_GPUVertexBufferDescription, 2> vb_descs{};
-    Uint32 vb_count = 0u;
-    if (desc.vertex_stride > 0u) {
-        vb_descs[vb_count].slot = 0u;
-        vb_descs[vb_count].pitch = desc.vertex_stride;
-        vb_descs[vb_count].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-        vb_descs[vb_count].instance_step_rate = 0u;
-        ++vb_count;
-    }
-    if (desc.instance_stride > 0u) {
-        vb_descs[vb_count].slot = 1u;
-        vb_descs[vb_count].pitch = desc.instance_stride;
-        vb_descs[vb_count].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        vb_descs[vb_count].instance_step_rate = 0u;
-        ++vb_count;
-    }
-
-    std::vector<SDL_GPUVertexAttribute> attrs;
-    attrs.reserve(desc.vertex_attributes.size());
-    for (const auto& a : desc.vertex_attributes) {
-        attrs.push_back(SDL_GPUVertexAttribute{a.location, a.buffer_slot, ToSdlVertexFormat(a.format), a.offset});
-    }
-
+    const VertexLayoutStorage layout = BuildVertexLayout(desc);
     SDL_GPUColorTargetDescription color_target{};
     color_target.format = ToSdlTextureFormat(desc.color_format);
-    if (desc.enable_blend) {
-        FillBlendState(color_target.blend_state, desc.blend_state);
-    }
+    if (desc.enable_blend) FillBlendState(color_target.blend_state, desc.blend_state);
 
     SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
     pipe_info.vertex_shader = vs;
     pipe_info.fragment_shader = fs;
-    if (vb_count > 0u && !attrs.empty()) {
-        pipe_info.vertex_input_state.vertex_buffer_descriptions = vb_descs.data();
-        pipe_info.vertex_input_state.num_vertex_buffers = vb_count;
-        pipe_info.vertex_input_state.vertex_attributes = attrs.data();
-        pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attrs.size());
+    if (layout.vb_count > 0u && !layout.attrs.empty()) {
+        pipe_info.vertex_input_state.vertex_buffer_descriptions = layout.vb_descs.data();
+        pipe_info.vertex_input_state.num_vertex_buffers = layout.vb_count;
+        pipe_info.vertex_input_state.vertex_attributes = layout.attrs.data();
+        pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(layout.attrs.size());
     }
     pipe_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     pipe_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
@@ -182,9 +185,7 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     pipe_info.target_info.color_target_descriptions = &color_target;
     pipe_info.target_info.num_color_targets = 1u;
     pipe_info.target_info.has_depth_stencil_target = desc.has_depth_target;
-    if (desc.has_depth_target) {
-        pipe_info.target_info.depth_stencil_format = ToSdlTextureFormat(desc.depth_format);
-    }
+    if (desc.has_depth_target) pipe_info.target_info.depth_stencil_format = ToSdlTextureFormat(desc.depth_format);
     pipe_info.depth_stencil_state.enable_depth_test = desc.enable_depth_test;
     pipe_info.depth_stencil_state.enable_depth_write = desc.enable_depth_write;
     pipe_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
@@ -194,15 +195,11 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     SDL_ReleaseGPUShader(m_impl->gpu, vs);
     if (gpu_pipe == nullptr) return PipelineHandle{};
 
-    PipelineDesc pd{};
-    pd.shader_id = core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name};
-    pd.shader_hash = ComputeGraphicsShaderHash(desc);
-    pd.debug_name = desc.debug_name;
-    const u64 key = ComputePsoKey(pd, Backend());
-
+    PipelineDesc pd{core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name},
+                    ComputeGraphicsShaderHash(desc), desc.debug_name};
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw =
-        m_impl->pipelines.Create(PipelineRecord{pd, key, {}, gpu_pipe, nullptr, desc.vertex_stride, false, false, idx});
+    const auto raw = m_impl->pipelines.Create(
+        PipelineRecord{pd, ComputePsoKey(pd, Backend()), {}, gpu_pipe, nullptr, desc.vertex_stride, false, false, idx});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;

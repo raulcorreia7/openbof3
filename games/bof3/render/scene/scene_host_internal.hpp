@@ -712,4 +712,34 @@ private:
     SceneVariant m_scene{std::in_place_type<TitleScene>};
 };
 
+// Cross-TU internal helpers shared across games/bof3/render/scene/ translation units.
+void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
+                     u32 w, u32 h, ByteSpan rgba);
+void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
+                            u64 tex_id, const RenderImage& img);
+void Submit2DAndSprites(const sdk::HostServiceTable* services, ShellRenderScratch& scratch, const ScreenFade& fade);
+void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatch& batch, const ScreenFade& fade,
+                           ShellRenderScratch& scratch);
+void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::PsxPrimEmitter& emitter,
+                                 ShellRenderScratch& scratch);
+void ClearWorldDrawState(const sdk::HostServiceTable* services);
+void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target, sdk::ColorRGBA clear_color) noexcept;
+void MergeUiBatch(const ui::UiDrawBatch& batch, ShellRenderScratch& scratch);
+void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* content,
+                                const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
+                                u32 viewport_w, u32 viewport_h);
+
+[[nodiscard]] Str MemberDisplayName(const sim::EntityStore& reg, sim::Entity member);
+void RefreshEnemyTargetPool(const sim::EntityStore& reg, BattleScene& battle);
+void PopulateSubmenu(const ShellHost& host, BattleScene& battle, bool items);
+void PopulateFormationSubmenu(const ShellHost& host, BattleScene& battle);
+void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle);
+void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 pressed);
+
+void EmitMenuNavigationSfx(ShellHost& host, u32 repeated, u32 pressed) noexcept;
+[[nodiscard]] const Placement* ResolvePlacement(const FieldMap& area, const NpcRuntimeState& st) noexcept;
+void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text);
+void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap& area,
+                             Span<const field::PersonalActionHitResult> hits);
+
 } // namespace bof3::scene

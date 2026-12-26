@@ -5,6 +5,7 @@ engine_library(engine_scaling
 	HEADER_BASE "${_engine_root}"
 	SOURCES
 		formulas.cpp
+		formulas_combat.cpp
 		difficulty.cpp
 		director.cpp
 	HEADERS
