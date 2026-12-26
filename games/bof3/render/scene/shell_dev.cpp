@@ -119,6 +119,65 @@ bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* o
     return false;
 }
 
+Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roster, const party::Inventory& inv,
+                    const bof3::core::FlagBank& flags, u64 rng_seed, u32 active_scenario_id, u8 scenario_step,
+                    const FieldScene* field, const BattleScene* battle) {
+    constexpr u64 kFnvOffset = 14695981039346656037ULL;
+    constexpr u64 kFnvPrime = 1099511628211ULL;
+    u64 flags_crc = kFnvOffset;
+    for (const u64 word : flags.Words()) {
+        flags_crc = (flags_crc ^ word) * kFnvPrime;
+    }
+    u64 inv_crc = (kFnvOffset ^ static_cast<u64>(inv.currency)) * kFnvPrime;
+    for (const auto& st : inv.stacks) {
+        inv_crc = (inv_crc ^ st.item_id.hash ^ static_cast<u64>(st.quantity)) * kFnvPrime;
+    }
+
+    Str hp_arr = "[";
+    Str ap_arr = "[";
+    Str xp_arr = "[";
+    for (usize i = 0u; i < roster.active_members.size(); ++i) {
+        if (i > 0u) {
+            hp_arr.push_back(',');
+            ap_arr.push_back(',');
+            xp_arr.push_back(',');
+        }
+        const sim::Entity m = roster.active_members[i];
+        const auto* v = reg.try_get<party::Vitals>(m);
+        const auto* p = reg.try_get<party::CharacterProgression>(m);
+        hp_arr += std::to_string(v ? v->hp : 0);
+        ap_arr += std::to_string(v ? v->ap : 0);
+        xp_arr += std::to_string(p ? p->total_exp : 0);
+    }
+    hp_arr.push_back(']');
+    ap_arr.push_back(']');
+    xp_arr.push_back(']');
+
+    Str area_slug = "-";
+    f32 px = 0.0f;
+    f32 py = 0.0f;
+    f32 pz = 0.0f;
+    f32 cam_yaw = 0.0f;
+    u32 boss_id = 0u;
+    u32 boss_phase = 0u;
+    if (field != nullptr) {
+        area_slug = field->area_slug;
+        const Vec3 pos = field->controller.Leader().position;
+        px = pos.x;
+        py = pos.y;
+        pz = pos.z;
+        cam_yaw = field->controller.Camera().YawRadians();
+    } else if (battle != nullptr) {
+        area_slug = "battle";
+        boss_id = battle->boss_ctx.boss_id;
+        boss_phase = battle->boss_ctx.phase_tier;
+    }
+    return std::format(
+        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{}}})",
+        rng_seed, area_slug, active_scenario_id, scenario_step, flags_crc, hp_arr, ap_arr, xp_arr, inv_crc, px, py, pz,
+        cam_yaw, boss_id, boss_phase);
+}
+
 } // namespace
 
 bool ShellHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* /*mod_paths*/, usize mod_count) {
@@ -207,6 +266,10 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     } else if (domain_name == "entities") {
         const usize count = m_world.Registry().EntityCount();
         json = std::format(R"({{"count":{}}})", count);
+    } else if (domain_name == "oracle") {
+        json = BuildOracleJson(m_world.Registry(), m_roster, m_inventory, m_flags, m_game_rand.RawSeed(),
+                               m_active_scenario_id, m_scenario_state.step, std::get_if<FieldScene>(&m_scene),
+                               std::get_if<BattleScene>(&m_scene));
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();
         json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),

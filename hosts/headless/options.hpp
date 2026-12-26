@@ -26,8 +26,10 @@ struct HostOptions {
     Str game_lib;
     Str precision = "retail";
     Str difficulty;
+    Str oracle_trace;
     std::vector<Str> providers;
     core::i32 dragon_tier = -1;
+    core::u64 seed = 0xC0FFEE42ULL;
     u32 ticks = kDefaultHeadlessTicks;
     bool vanilla = false;
     bool verify_zero_alloc = false;

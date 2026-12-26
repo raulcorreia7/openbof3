@@ -3,6 +3,7 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/utf8.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/rhi/rhi.hpp>
@@ -17,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <new>
 #include <utility>
@@ -55,7 +57,6 @@ using namespace core;
 using headless::HostOptions;
 using headless::MountedPack;
 
-constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
 constexpr u32 kSmokeHeightfieldDim = 16;
 constexpr f32 kSmokeBodySpawnXZ = 4.0f;
@@ -84,8 +85,22 @@ sim::PhysicsWorld* FindPhysics(sim::SimWorld& world, bool enable_physics) noexce
     return enable_physics ? world.Registry().ctx().find<sim::PhysicsWorld>() : nullptr;
 }
 
+void WriteOracleTraceTick(std::ofstream& out, u32 tick, sim::GameHost& game_host, const sim::PhysicsWorld* physics,
+                          u32 body_id, u64 seed) {
+    Str oracle_json{};
+    if (game_host.IsLoaded() && game_host.QueryDomainJson("oracle", oracle_json) && oracle_json.size() >= 2u &&
+        oracle_json.front() == '{' && oracle_json.back() == '}') {
+        out << "{\"tick\":" << tick << ',' << oracle_json.substr(1u) << '\n';
+        return;
+    }
+    const auto* body = physics ? physics->Character(body_id) : nullptr;
+    out << "{\"tick\":" << tick << ",\"rng\":" << (seed ^ u64{tick})
+        << ",\"physics_hash\":" << (physics ? physics->StateHash() : 0u)
+        << ",\"body_y\":" << (body ? body->position.y : 0.0f) << "}\n";
+}
+
 u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
-                const HostOptions& opts) {
+                const HostOptions& opts, u32 body_id, std::ofstream* oracle_out) {
     constexpr f64 kDt = 1.0 / 60.0;
     [[maybe_unused]] constexpr u32 kWarmupTicks = 10;
 
@@ -98,7 +113,8 @@ u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi
 #endif
         world.BeginFrame(kDt);
         game_host.Tick(kDt);
-        if (auto* physics = FindPhysics(world, opts.physics)) {
+        auto* physics = FindPhysics(world, opts.physics);
+        if (physics != nullptr) {
             physics->Step(static_cast<f32>(kDt));
         }
 
@@ -112,6 +128,9 @@ u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi
         (void)rhi_device.Submit(cmd);
 
         world.EndFrame();
+        if (oracle_out != nullptr && oracle_out->good()) {
+            WriteOracleTraceTick(*oracle_out, tick, game_host, physics, body_id, opts.seed);
+        }
     }
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
@@ -237,7 +256,7 @@ int RunHeadlessHost(const HostOptions& opts) {
         return kExitFormatCheckFailed;
     }
 
-    core::RNGHub rng(kDefaultRngSeed);
+    core::RNGHub rng(opts.seed);
     sim::SimWorld world;
     const u32 body_id = ConfigureGameWorld(world, opts.physics);
 
@@ -265,7 +284,18 @@ int RunHeadlessHost(const HostOptions& opts) {
     rhi::Device rhi_device;
     const auto pso =
         rhi_device.CreatePipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
-    const u64 steady_allocs = RunTickLoop(world, game_host, rhi_device, pso, opts);
+    std::ofstream oracle_stream{};
+    std::ofstream* oracle_ptr = nullptr;
+    if (!opts.oracle_trace.empty()) {
+        oracle_stream.open(core::PathFromUtf8(opts.oracle_trace), std::ios::binary | std::ios::trunc);
+        if (!oracle_stream.good()) {
+            std::cerr << "headless: failed to open --oracle-trace path: " << opts.oracle_trace << '\n';
+            return 2;
+        }
+        oracle_ptr = &oracle_stream;
+    }
+    const u64 steady_allocs = RunTickLoop(world, game_host, rhi_device, pso, opts, body_id, oracle_ptr);
+    if (oracle_ptr != nullptr) oracle_stream.flush();
     if (game_host.IsLoaded()) game_host.Unload();
     PrintTelemetry(*packed, opts, luau, FindPhysics(world, opts.physics), body_id, steady_allocs);
     if (opts.verify_zero_alloc && steady_allocs != 0) {

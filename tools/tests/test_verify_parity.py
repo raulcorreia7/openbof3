@@ -724,6 +724,42 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(diff2["first_divergent_tick"], 0)
         self.assertEqual(diff2["mismatches"][0]["field"], "rng")
 
+    def test_headless_oracle_trace_determinism(self):
+        repo = Path(__file__).resolve().parents[2]
+        headless = repo / "build/linux-dev/bin/host_headless"
+        game_lib = repo / "build/linux-dev/lib/game.so"
+        pack_dir = repo / "games/bof3/packs/fast_start"
+        if not (headless.exists() and game_lib.exists() and pack_dir.exists()):
+            return
+        t1 = self.out / "oracle_a.jsonl"
+        t2 = self.out / "oracle_b.jsonl"
+        for trace_path in (t1, t2):
+            proc = subprocess.run(
+                [
+                    str(headless),
+                    "--pack",
+                    str(pack_dir),
+                    "--game",
+                    str(game_lib),
+                    "--seed",
+                    "4242",
+                    "--ticks",
+                    "15",
+                    "--oracle-trace",
+                    str(trace_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        frames_a = [json.loads(line) for line in t1.read_text(encoding="utf-8").splitlines() if line.strip()]
+        frames_b = [json.loads(line) for line in t2.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertEqual(len(frames_a), 15)
+        self.assertEqual(len(frames_b), 15)
+        diff = compare_oracle_traces(frames_a, frames_b)
+        self.assertTrue(diff["ok"], diff)
+
 
 if __name__ == "__main__":
     unittest.main()

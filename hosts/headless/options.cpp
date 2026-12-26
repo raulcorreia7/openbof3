@@ -27,7 +27,7 @@ void PrintUsage(cstr program) {
               << " --pack <dir> [--disc|--source <path>] [--save-dir <dir>] [--game <lib.so>] "
                  "[--provider <lib=src>] [--difficulty off|classic|balanced|dynamic|challenge|overdrive] "
                  "[--dragon-tier 0..20] [--vanilla] [--precision retail|modern] [--ticks N] "
-                 "[--physics] [--verify-zero-alloc] [--verify-formats]\n";
+                 "[--seed N] [--oracle-trace <path>] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
 }
 
 bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
@@ -155,6 +155,21 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
         u32 parsed_ticks = 0u;
         const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
         if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--seed", value)) {
+        u64 parsed_seed = 0u;
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_seed);
+        if (ec != std::errc{} || ptr != value.data() + value.size()) {
+            std::cerr << "headless: expected unsigned integer for --seed\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.seed = parsed_seed;
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--oracle-trace", value)) {
+        opts.oracle_trace = Str(value);
         return true;
     }
     return false;
