@@ -17,7 +17,7 @@ rule:
 id: cross-layer-namespaces-engine
 language: Cpp
 severity: error
-message: "engine/{core,sim}/** must not reference openbof:: or bof3::."
+message: "engine/{core,sim}/** must not reference sdk::, openbof::, or bof3::."
 files:
   - "engine/{core,sim}/**/*.{hpp,cpp,cc,inl}"
 ignores:
@@ -27,7 +27,7 @@ rule:
     - any:
         - kind: qualified_identifier
         - kind: nested_namespace_specifier
-    - regex: '^(::)?(openbof|bof3)::'
+    - regex: '^(::)?(sdk|openbof|bof3)::'
 ---
 id: cross-layer-namespaces-sdk
 language: Cpp

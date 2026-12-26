@@ -26,11 +26,11 @@ TEST_CASE("sim::scaling: DT 0..20 boss stat multipliers are monotonic and increa
 }
 
 TEST_CASE("sim::scaling: ComposeScaleMultipliers supports uncapped 64-bit stats beyond 32767") {
-    constexpr std::int64_t kUncapped = std::numeric_limits<std::int64_t>::max() / 4;
-    const std::int64_t big_stat = ComposeScaleMultipliers(50000, 200, 150, kUncapped);
+    constexpr core::i64 kUncapped = std::numeric_limits<core::i64>::max() / 4;
+    const core::i64 big_stat = ComposeScaleMultipliers(50000, 200, 150, kUncapped);
     CHECK(big_stat == 150000);
 
-    const std::int64_t huge_stat = ComposeScaleMultipliers(1'000'000, 250, 200, kUncapped);
+    const core::i64 huge_stat = ComposeScaleMultipliers(1'000'000, 250, 200, kUncapped);
     CHECK(huge_stat == 5'000'000);
 }
 
@@ -50,12 +50,12 @@ TEST_CASE("sim::scaling: EvalTurnRegen anti-sponge caps boss regen below non-bos
     TurnRegenRequest boss_req = normal_req;
     boss_req.is_boss = true;
 
-    const std::uint64_t normal_bp = EvalTurnRegenRateBp(normal_req);
-    const std::uint64_t boss_bp = EvalTurnRegenRateBp(boss_req);
+    const core::u64 normal_bp = EvalTurnRegenRateBp(normal_req);
+    const core::u64 boss_bp = EvalTurnRegenRateBp(boss_req);
     CHECK(normal_bp > 0u);
     CHECK(boss_bp <= normal_bp);
 
-    const std::int64_t boss_regen = EvalTurnRegenPerRound(10000, boss_req);
+    const core::i64 boss_regen = EvalTurnRegenPerRound(10000, boss_req);
     CHECK(boss_regen >= 0);
     CHECK(boss_regen <= 10000);
 }

@@ -35,7 +35,7 @@
     },
     {
       "name": "linux-dev",
-      "displayName": "Linux Fast Dev (Ninja, -Og -g1, Split DWARF, EnTT PCH)",
+      "displayName": "Linux Fast Dev (Ninja, -Og -g1, Split DWARF, PCH)",
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -219,7 +219,6 @@
         "BUILD_TESTING": "OFF",
         "ENABLE_STRICT_WARNINGS": "ON",
         "ENABLE_SLANG": "OFF",
-        "ENABLE_RECAST": "OFF",
         "ENGINE_CCACHE": "OFF",
         "ENGINE_RHI_BACKEND": "webgl2",
         "ENGINE_BUILD_BOF3": "OFF",

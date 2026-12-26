@@ -3,8 +3,8 @@
 #include <engine/core/log/log.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
-#include <unordered_map>
 
 #if defined(ENGINE_HAS_RMLUI)
   #include <RmlUi/Core.h>
@@ -150,8 +150,8 @@ private:
     RmlScissorRect m_scissor{};
     core::u64 m_next_geometry_id = 1u;
     core::u64 m_next_texture_id = 1u;
-    std::unordered_map<core::u64, StoredGeometry> m_geometries{};
-    std::unordered_map<core::u64, StoredTexture> m_textures{};
+    ankerl::unordered_dense::map<core::u64, StoredGeometry> m_geometries{};
+    ankerl::unordered_dense::map<core::u64, StoredTexture> m_textures{};
 };
 
 class RmlFontBackend final : public Rml::FontEngineInterface {
@@ -255,8 +255,8 @@ private:
     TextShaper m_shaper{};
     bool m_loaded_font = false;
     core::u64 m_next_face_id = 1u;
-    std::unordered_map<Rml::FontFaceHandle, FaceRecord> m_faces{};
-    std::unordered_map<core::i32, Rml::FontFaceHandle> m_size_to_handle{};
+    ankerl::unordered_dense::map<Rml::FontFaceHandle, FaceRecord> m_faces{};
+    ankerl::unordered_dense::map<core::i32, Rml::FontFaceHandle> m_size_to_handle{};
     Rml::FontMetrics m_default_metrics{
         .size = 16,
         .ascent = 12.8f,

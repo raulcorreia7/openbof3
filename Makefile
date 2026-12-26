@@ -53,7 +53,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 
 ##@ Start
 help: ## Show available targets and variables.
-	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
+	@echo "OpenBOF: C++23 engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
 	@echo "Presets:   linux-game | linux-sdk | linux-dev | linux-debug | linux-headless | linux-release | linux-asan | linux-tsan"

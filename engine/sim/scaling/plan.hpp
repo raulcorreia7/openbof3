@@ -16,7 +16,7 @@ struct ItemScaleRequest;
 struct RewardScaleRequest;
 struct EconomyScaleRequest;
 
-enum class ScaleCurve : std::uint8_t {
+enum class ScaleCurve : core::u8 {
     Off = 0,
     Balanced = 1,
     Dynamic = 2,
@@ -25,7 +25,7 @@ enum class ScaleCurve : std::uint8_t {
 };
 
 // Orthogonal outcome and enemy-domain classification (prevents double-scaling and misrouted heals).
-enum class OutcomeKind : std::uint8_t {
+enum class OutcomeKind : core::u8 {
     Damage = 0,
     Heal = 1,
     AbsorbedElement = 2,
@@ -37,18 +37,18 @@ enum class OutcomeKind : std::uint8_t {
     Hazard = 8,
 };
 
-enum class ScalingDomain : std::uint16_t {
+enum class ScalingDomain : core::u16 {
     None = 0U,
-    BaseTier = static_cast<std::uint16_t>(1U << 0U),
-    BossPressure = static_cast<std::uint16_t>(1U << 1U),
-    StatAxis = static_cast<std::uint16_t>(1U << 2U),
-    CurveEdge = static_cast<std::uint16_t>(1U << 3U),
-    Formation = static_cast<std::uint16_t>(1U << 4U),
-    Elemental = static_cast<std::uint16_t>(1U << 5U),
-    Triage = static_cast<std::uint16_t>(1U << 6U),
-    Crit = static_cast<std::uint16_t>(1U << 7U),
-    EconomyCurve = static_cast<std::uint16_t>(1U << 8U),
-    DifficultyBonus = static_cast<std::uint16_t>(1U << 9U),
+    BaseTier = static_cast<core::u16>(1U << 0U),
+    BossPressure = static_cast<core::u16>(1U << 1U),
+    StatAxis = static_cast<core::u16>(1U << 2U),
+    CurveEdge = static_cast<core::u16>(1U << 3U),
+    Formation = static_cast<core::u16>(1U << 4U),
+    Elemental = static_cast<core::u16>(1U << 5U),
+    Triage = static_cast<core::u16>(1U << 6U),
+    Crit = static_cast<core::u16>(1U << 7U),
+    EconomyCurve = static_cast<core::u16>(1U << 8U),
+    DifficultyBonus = static_cast<core::u16>(1U << 9U),
 };
 
 // Flat data-oriented scaling context passed explicitly (zero hidden globals).
@@ -56,21 +56,21 @@ struct ScalingContext {
     ScaleCurve curve = ScaleCurve::Off;
     int world_tier = kWorldTierNeutral;
     int boss_scaling_mode = kBossScalingNative;
-    std::int32_t extra_edge_pct = 0;
-    std::int32_t comeback_pct = 0;
+    core::i32 extra_edge_pct = 0;
+    core::i32 comeback_pct = 0;
     int party_avg_level = 0;
     int max_level = kMaxLevelClassic;
     int formation = 0;
-    std::int32_t magic_int_scaling = 0;
-    std::int32_t skill_pwr_scaling = 0;
-    std::int32_t healing_int_scaling = 0;
+    core::i32 magic_int_scaling = 0;
+    core::i32 skill_pwr_scaling = 0;
+    core::i32 healing_int_scaling = 0;
     int monster_level_scaling = kAreaScalingOff;
 };
 
 // Flat value-type deferred scaling plan: compose orthogonal multipliers once, then ResolveOnce().
 // Zero virtual dispatch, zero heap allocations, zero hidden global state.
 struct ScalingPlan {
-    std::int64_t base_value = 0;
+    core::i64 base_value = 0;
     OutcomeKind outcome = OutcomeKind::Damage;
     bool is_party = false;
     bool enemy_stats_scaled = false;
@@ -84,17 +84,17 @@ struct ScalingPlan {
     double crit_mult = 1.0;
     double economy_curve_mult = 1.0;
     double difficulty_bonus_mult = 1.0;
-    std::int64_t flat_bonus = 0;
-    std::int64_t min_floor = 1;
-    std::int64_t max_ceiling = kDamageCapUncapped;
-    std::uint16_t applied_domains = 0U;
+    core::i64 flat_bonus = 0;
+    core::i64 min_floor = 1;
+    core::i64 max_ceiling = kDamageCapUncapped;
+    core::u16 applied_domains = 0U;
 
     [[nodiscard]] constexpr bool HasDomain(ScalingDomain domain) const noexcept {
-        return (applied_domains & static_cast<std::uint16_t>(domain)) != 0U;
+        return (applied_domains & static_cast<core::u16>(domain)) != 0U;
     }
 
     constexpr void MarkDomain(ScalingDomain domain) noexcept {
-        applied_domains = static_cast<std::uint16_t>(applied_domains | static_cast<std::uint16_t>(domain));
+        applied_domains = static_cast<core::u16>(applied_domains | static_cast<core::u16>(domain));
     }
 
     constexpr ScalingPlan& ApplySlot(ScalingDomain domain, double& slot, double mult) noexcept {
@@ -183,13 +183,13 @@ struct ScalingPlan {
         return next;
     }
 
-    [[nodiscard]] constexpr ScalingPlan WithFlatBonus(std::int64_t bonus) const noexcept {
+    [[nodiscard]] constexpr ScalingPlan WithFlatBonus(core::i64 bonus) const noexcept {
         ScalingPlan next = *this;
         next.flat_bonus = bonus;
         return next;
     }
 
-    [[nodiscard]] constexpr ScalingPlan WithClamp(std::int64_t floor_val, std::int64_t ceil_val) const noexcept {
+    [[nodiscard]] constexpr ScalingPlan WithClamp(core::i64 floor_val, core::i64 ceil_val) const noexcept {
         ScalingPlan next = *this;
         next.min_floor = floor_val;
         next.max_ceiling = ceil_val;
@@ -203,20 +203,20 @@ struct ScalingSystem {
         return outcome == OutcomeKind::Heal || outcome == OutcomeKind::RestoreAp;
     }
 
-    [[nodiscard]] static constexpr std::int64_t AbsClamped(std::int64_t value, std::int64_t ceiling) noexcept {
+    [[nodiscard]] static constexpr core::i64 AbsClamped(core::i64 value, core::i64 ceiling) noexcept {
         if (value >= 0) {
             return value;
         }
-        return value == std::numeric_limits<std::int64_t>::min() ? ceiling : -value;
+        return value == std::numeric_limits<core::i64>::min() ? ceiling : -value;
     }
 
-    [[nodiscard]] static constexpr std::int64_t ClampResult(std::int64_t value, std::int64_t floor_val,
-                                                            std::int64_t ceiling) noexcept {
-        const std::int64_t limit = ceiling > 0 ? ceiling : kDamageCapUncapped;
-        return std::clamp<std::int64_t>(value, floor_val, limit);
+    [[nodiscard]] static constexpr core::i64 ClampResult(core::i64 value, core::i64 floor_val,
+                                                         core::i64 ceiling) noexcept {
+        const core::i64 limit = ceiling > 0 ? ceiling : kDamageCapUncapped;
+        return std::clamp<core::i64>(value, floor_val, limit);
     }
 
-    [[nodiscard]] static std::int64_t ResolveOnce(const ScalingPlan& plan) noexcept;
+    [[nodiscard]] static core::i64 ResolveOnce(const ScalingPlan& plan) noexcept;
 
     [[nodiscard]] static ScalingPlan BuildEconomyPlan(const EconomyScaleRequest& req) noexcept;
     [[nodiscard]] static ScalingPlan BuildAbilityPlan(const AbilityScaleRequest& req,

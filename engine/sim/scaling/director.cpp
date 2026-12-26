@@ -9,19 +9,19 @@ void DragonApTurnState::Reset() noexcept {
     deferred_regen = 0;
 }
 
-void DragonApTurnState::OnReverted(std::int32_t current_round) noexcept {
+void DragonApTurnState::OnReverted(core::i32 current_round) noexcept {
     phase = DragonApTurnPhase::Reverted;
     round = current_round;
     deferred_regen = 0;
 }
 
-DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, std::int64_t cur_ap,
-                                                    std::int64_t base_upkeep, std::int64_t ap_delta) noexcept {
+DragonApResolution DragonApTurnState::ResolveUpkeep(core::i32 current_round, core::i64 cur_ap, core::i64 base_upkeep,
+                                                    core::i64 ap_delta) noexcept {
     phase = DragonApTurnPhase::Handled;
     round = current_round;
     deferred_regen = 0;
     if (ap_delta > 0) {
-        const std::int64_t effective = base_upkeep + ap_delta;
+        const core::i64 effective = base_upkeep + ap_delta;
         if (cur_ap < effective) {
             phase = DragonApTurnPhase::Reverted;
             return {.upkeep_cost = effective, .clear_regen_acc = true};
@@ -33,7 +33,7 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, 
             phase = DragonApTurnPhase::Reverted;
             return {.upkeep_cost = base_upkeep, .clear_regen_acc = true};
         }
-        const std::int64_t net = base_upkeep + ap_delta;
+        const core::i64 net = base_upkeep + ap_delta;
         if (net > 0) {
             return {.upkeep_cost = net, .clear_regen_acc = false};
         }
@@ -43,13 +43,13 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(std::int32_t current_round, 
     return {.upkeep_cost = base_upkeep, .clear_regen_acc = false};
 }
 
-DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(std::int32_t current_round, bool mid_revert,
-                                                               std::int64_t base_value) noexcept {
+DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(core::i32 current_round, bool mid_revert,
+                                                               core::i64 base_value) noexcept {
     if (mid_revert || (phase == DragonApTurnPhase::Reverted && round == current_round)) {
         return {.handled = true, .clear_regen_acc = true, .value = base_value};
     }
     if (phase == DragonApTurnPhase::Handled && round == current_round) {
-        const std::int64_t deferred = deferred_regen;
+        const core::i64 deferred = deferred_regen;
         deferred_regen = 0;
         return {.handled = true, .clear_regen_acc = false, .value = base_value + deferred};
     }

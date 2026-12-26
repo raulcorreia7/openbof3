@@ -67,37 +67,37 @@ constexpr auto kScaleCurveFields = std::make_tuple(
     Field("heal_cap_pct", &ScaleCurveProfile::heal_cap_pct, 0.0, 200.0),
     Field("breath_cap_pct", &ScaleCurveProfile::breath_cap_pct, 0.0, 200.0),
     Field("crit_cap_pct", &ScaleCurveProfile::crit_cap_pct, 0.0, 50.0),
-    Field("spell_crit_bonus_pct", &ScaleCurveProfile::spell_crit_bonus_pct, std::int32_t{0}, std::int32_t{25}),
-    Field("comeback_peak_pct", &ScaleCurveProfile::comeback_peak_pct, std::int32_t{0}, std::int32_t{100}),
-    Field("party_edge_pct", &ScaleCurveProfile::party_edge_pct, std::int32_t{0}, std::int32_t{50}),
-    Field("opposed_min_pct", &ScaleCurveProfile::opposed_min_pct, std::int64_t{25}, std::int64_t{100}),
-    Field("opposed_max_pct", &ScaleCurveProfile::opposed_max_pct, std::int64_t{100}, std::int64_t{300}),
+    Field("spell_crit_bonus_pct", &ScaleCurveProfile::spell_crit_bonus_pct, core::i32{0}, core::i32{25}),
+    Field("comeback_peak_pct", &ScaleCurveProfile::comeback_peak_pct, core::i32{0}, core::i32{100}),
+    Field("party_edge_pct", &ScaleCurveProfile::party_edge_pct, core::i32{0}, core::i32{50}),
+    Field("opposed_min_pct", &ScaleCurveProfile::opposed_min_pct, core::i64{25}, core::i64{100}),
+    Field("opposed_max_pct", &ScaleCurveProfile::opposed_max_pct, core::i64{100}, core::i64{300}),
     Field("boss_pressure_mult", &ScaleCurveProfile::boss_pressure_mult, 0.5, 5.0),
     Field("post_table_exp", &ScaleCurveProfile::post_table_exp, 0.5, 2.0),
-    Field("player_growth_pct", &ScaleCurveProfile::player_growth_pct, std::int32_t{50}, std::int32_t{300}),
+    Field("player_growth_pct", &ScaleCurveProfile::player_growth_pct, core::i32{50}, core::i32{300}),
     Field("enemy_stat_mult", &ScaleCurveProfile::enemy_stat_mult, 0.25, 5.0),
     Field("enemy_reward_mult", &ScaleCurveProfile::enemy_reward_mult, 0.1, 10.0),
     Field("item_effect_mult", &ScaleCurveProfile::item_effect_mult, 0.25, 4.0),
     Field("weapon_effect_mult", &ScaleCurveProfile::weapon_effect_mult, 0.25, 4.0),
     Field("buff_max_bonus_pct", &ScaleCurveProfile::buff_max_bonus_pct, 0.0, 200.0),
     Field("debuff_ratio_scale", &ScaleCurveProfile::debuff_ratio_scale, 0.0, 2.0),
-    Field("hit_evade_bias_pct", &ScaleCurveProfile::hit_evade_bias_pct, std::int32_t{-25}, std::int32_t{25}),
-    Field("status_hit_bias_pct", &ScaleCurveProfile::status_hit_bias_pct, std::int32_t{-25}, std::int32_t{25}),
+    Field("hit_evade_bias_pct", &ScaleCurveProfile::hit_evade_bias_pct, core::i32{-25}, core::i32{25}),
+    Field("status_hit_bias_pct", &ScaleCurveProfile::status_hit_bias_pct, core::i32{-25}, core::i32{25}),
     Field("stat_leverage_mult", &ScaleCurveProfile::stat_leverage_mult, 0.25, 3.0),
     Field("regen_mult", &ScaleCurveProfile::regen_mult, 0.1, 4.0),
-    Field("percent_hp_bonus_pct", &ScaleCurveProfile::percent_hp_bonus_pct, std::int32_t{0}, std::int32_t{50}),
+    Field("percent_hp_bonus_pct", &ScaleCurveProfile::percent_hp_bonus_pct, core::i32{0}, core::i32{50}),
     Field("enemy_hp_mult", &ScaleCurveProfile::enemy_hp_mult, 0.25, 10.0),
     Field("enemy_def_mult", &ScaleCurveProfile::enemy_def_mult, 0.25, 5.0),
     Field("turn_speed_cap_pct", &ScaleCurveProfile::turn_speed_cap_pct, 0.0, 100.0),
-    Field("reprisal_bias_pct", &ScaleCurveProfile::reprisal_bias_pct, std::int32_t{-25}, std::int32_t{50}),
-    Field("spell_crit_dmg_pct", &ScaleCurveProfile::spell_crit_dmg_pct, std::int64_t{100}, std::int64_t{400}),
+    Field("reprisal_bias_pct", &ScaleCurveProfile::reprisal_bias_pct, core::i32{-25}, core::i32{50}),
+    Field("spell_crit_dmg_pct", &ScaleCurveProfile::spell_crit_dmg_pct, core::i64{100}, core::i64{400}),
     Field("mechanics_rate_mult", &ScaleCurveProfile::mechanics_rate_mult, 0.25, 4.0),
     Field("ap_cost_mult", &ScaleCurveProfile::ap_cost_mult, 0.1, 3.0),
     Field("dragon_ap_mult", &ScaleCurveProfile::dragon_ap_mult, 0.1, 3.0),
-    Field("formation_synergy_pct", &ScaleCurveProfile::formation_synergy_pct, std::int32_t{0}, std::int32_t{50}),
+    Field("formation_synergy_pct", &ScaleCurveProfile::formation_synergy_pct, core::i32{0}, core::i32{50}),
     Field("weakness_mult", &ScaleCurveProfile::weakness_mult, 1.0, 3.0),
-    Field("resistance_pen_pct", &ScaleCurveProfile::resistance_pen_pct, std::int32_t{0}, std::int32_t{50}),
-    Field("status_resist_shift_pct", &ScaleCurveProfile::status_resist_shift_pct, std::int32_t{-25}, std::int32_t{25}));
+    Field("resistance_pen_pct", &ScaleCurveProfile::resistance_pen_pct, core::i32{0}, core::i32{50}),
+    Field("status_resist_shift_pct", &ScaleCurveProfile::status_resist_shift_pct, core::i32{-25}, core::i32{25}));
 
 constexpr auto kEnemyReferenceFields =
     std::make_tuple(Field("hp_coeff", &EnemyReferenceTuning::hp_coeff, 0.1, 50.0),
@@ -117,29 +117,28 @@ constexpr auto kEnemyReferenceFields =
                     Field("post_slope", &EnemyReferenceTuning::post_slope, 0.02, 2.0));
 
 constexpr auto kCombatBoundsFields = std::make_tuple(
-    Field("enemy_physical_opposed_max_pct", &CombatBoundsTuning::enemy_physical_opposed_max_pct, std::int64_t{100},
-          std::int64_t{250}),
-    Field("enemy_magic_opposed_max_pct", &CombatBoundsTuning::enemy_magic_opposed_max_pct, std::int64_t{100},
-          std::int64_t{250}),
-    Field("buff_step_cap_pct", &CombatBoundsTuning::buff_step_cap_pct, std::int64_t{10}, std::int64_t{200}),
-    Field("debuff_cap_normal", &CombatBoundsTuning::debuff_cap_normal, std::int64_t{-90}, std::int64_t{-5}),
-    Field("debuff_cap_boss", &CombatBoundsTuning::debuff_cap_boss, std::int64_t{-90}, std::int64_t{-5}),
+    Field("enemy_physical_opposed_max_pct", &CombatBoundsTuning::enemy_physical_opposed_max_pct, core::i64{100},
+          core::i64{250}),
+    Field("enemy_magic_opposed_max_pct", &CombatBoundsTuning::enemy_magic_opposed_max_pct, core::i64{100},
+          core::i64{250}),
+    Field("buff_step_cap_pct", &CombatBoundsTuning::buff_step_cap_pct, core::i64{10}, core::i64{200}),
+    Field("debuff_cap_normal", &CombatBoundsTuning::debuff_cap_normal, core::i64{-90}, core::i64{-5}),
+    Field("debuff_cap_boss", &CombatBoundsTuning::debuff_cap_boss, core::i64{-90}, core::i64{-5}),
     Field("boss_debuff_base_factor", &CombatBoundsTuning::boss_debuff_base_factor, 0.1, 1.5),
     Field("drain_excess_cap", &CombatBoundsTuning::drain_excess_cap, 0.1, 5.0),
     Field("drain_excess_half_k", &CombatBoundsTuning::drain_excess_half_k, 0.1, 10.0),
-    Field("enemy_spell_crit_dmg_pct", &CombatBoundsTuning::enemy_spell_crit_dmg_pct, std::int64_t{100},
-          std::int64_t{400}),
+    Field("enemy_spell_crit_dmg_pct", &CombatBoundsTuning::enemy_spell_crit_dmg_pct, core::i64{100}, core::i64{400}),
     Field("dt_debuff_per_tier", &CombatBoundsTuning::dt_debuff_per_tier, 0.0, 0.2),
     Field("tiny_stat_bump_threshold", &CombatBoundsTuning::tiny_stat_bump_threshold, 1.0, 2.0),
-    Field("enemy_spell_crit_dt_cap", &CombatBoundsTuning::enemy_spell_crit_dt_cap, std::int32_t{0}, std::int32_t{45}),
+    Field("enemy_spell_crit_dt_cap", &CombatBoundsTuning::enemy_spell_crit_dt_cap, core::i32{0}, core::i32{45}),
     Field("enemy_exp_exp", &CombatBoundsTuning::enemy_exp_exp, 0.5, 4.0),
     Field("enemy_currency_exp", &CombatBoundsTuning::enemy_currency_exp, 0.5, 4.0),
-    Field("boss_reward_bonus_pct", &CombatBoundsTuning::boss_reward_bonus_pct, std::int64_t{0}, std::int64_t{200}),
+    Field("boss_reward_bonus_pct", &CombatBoundsTuning::boss_reward_bonus_pct, core::i64{0}, core::i64{200}),
     Field("enemy_turn_regen_normal_factor", &CombatBoundsTuning::enemy_turn_regen_normal_factor, 0.0, 2.0),
     Field("enemy_turn_regen_boss_factor", &CombatBoundsTuning::enemy_turn_regen_boss_factor, 0.0, 2.0),
-    Field("crit_soft_knee_pct", &CombatBoundsTuning::crit_soft_knee_pct, std::int32_t{10}, std::int32_t{60}),
-    Field("max_non_guaranteed_crit_pct", &CombatBoundsTuning::max_non_guaranteed_crit_pct, std::int32_t{15},
-          std::int32_t{75}));
+    Field("crit_soft_knee_pct", &CombatBoundsTuning::crit_soft_knee_pct, core::i32{10}, core::i32{60}),
+    Field("max_non_guaranteed_crit_pct", &CombatBoundsTuning::max_non_guaranteed_crit_pct, core::i32{15},
+          core::i32{75}));
 
 constexpr auto kDirectorModeFields =
     std::make_tuple(Field("max_drift", &DirectorModeTuning::max_drift, 0, kWorldTierMax),
@@ -159,7 +158,7 @@ constexpr auto kEnemyOverrideFields =
                     Field("currency_mult", &EnemyScalingOverride::currency_mult, 0.0, 100.0),
                     Field("level_offset", &EnemyScalingOverride::level_offset, -99, 255));
 
-constexpr std::array<std::pair<std::string_view, std::size_t>, 5> kCurveNames = {{
+constexpr std::array<std::pair<std::string_view, core::usize>, 5> kCurveNames = {{
     {"off", 0U},
     {"balanced", 1U},
     {"dynamic", 2U},
@@ -167,19 +166,19 @@ constexpr std::array<std::pair<std::string_view, std::size_t>, 5> kCurveNames = 
     {"overdrive", 4U},
 }};
 
-constexpr std::array<std::pair<std::string_view, std::size_t>, 5> kTierNames = {{
-    {"normal", static_cast<std::size_t>(EnemyEncounterTier::Normal)},
-    {"scripted_event", static_cast<std::size_t>(EnemyEncounterTier::ScriptedEvent)},
-    {"mini_boss", static_cast<std::size_t>(EnemyEncounterTier::MiniBoss)},
-    {"major_boss", static_cast<std::size_t>(EnemyEncounterTier::MajorBoss)},
-    {"super_boss", static_cast<std::size_t>(EnemyEncounterTier::SuperBoss)},
+constexpr std::array<std::pair<std::string_view, core::usize>, 5> kTierNames = {{
+    {"normal", static_cast<core::usize>(EnemyEncounterTier::Normal)},
+    {"scripted_event", static_cast<core::usize>(EnemyEncounterTier::ScriptedEvent)},
+    {"mini_boss", static_cast<core::usize>(EnemyEncounterTier::MiniBoss)},
+    {"major_boss", static_cast<core::usize>(EnemyEncounterTier::MajorBoss)},
+    {"super_boss", static_cast<core::usize>(EnemyEncounterTier::SuperBoss)},
 }};
 
-constexpr std::array<std::pair<std::string_view, std::size_t>, 4> kDirectorNames = {{
-    {"off", static_cast<std::size_t>(kDirectorOff)},
-    {"gentle", static_cast<std::size_t>(kDirectorGentle)},
-    {"standard", static_cast<std::size_t>(kDirectorStandard)},
-    {"aggressive", static_cast<std::size_t>(kDirectorAggressive)},
+constexpr std::array<std::pair<std::string_view, core::usize>, 4> kDirectorNames = {{
+    {"off", static_cast<core::usize>(kDirectorOff)},
+    {"gentle", static_cast<core::usize>(kDirectorGentle)},
+    {"standard", static_cast<core::usize>(kDirectorStandard)},
+    {"aggressive", static_cast<core::usize>(kDirectorAggressive)},
 }};
 
 void SetError(std::string* error_out, std::string msg) {
@@ -208,8 +207,8 @@ template <typename T>
             SetError(error_out, std::string(section) + "." + std::string(key) + ": expected integer");
             return false;
         }
-        const auto val = node.value<std::int64_t>();
-        if (!val || *val < static_cast<std::int64_t>(min_val) || *val > static_cast<std::int64_t>(max_val)) {
+        const auto val = node.value<core::i64>();
+        if (!val || *val < static_cast<core::i64>(min_val) || *val > static_cast<core::i64>(max_val)) {
             SetError(error_out, std::string(section) + "." + std::string(key) + ": integer out of range");
             return false;
         }
@@ -218,7 +217,7 @@ template <typename T>
     }
 }
 
-template <typename Struct, typename Tuple, std::size_t... Is>
+template <typename Struct, typename Tuple, core::usize... Is>
 [[nodiscard]] bool TryApplyFieldImpl(std::string_view key, const toml::node& node, Struct& target, const Tuple& specs,
                                      std::string_view section, bool& matched, std::string* error_out,
                                      std::index_sequence<Is...>) {
@@ -238,7 +237,7 @@ template <typename Struct, typename Tuple>
                                     std::string_view section, std::string* error_out,
                                     const std::array<std::string_view, 5>* skip_keys = nullptr,
                                     bool* any_field_applied = nullptr) {
-    constexpr std::size_t kCount = std::tuple_size_v<Tuple>;
+    constexpr core::usize kCount = std::tuple_size_v<Tuple>;
     for (const auto& [k, node] : tbl) {
         const std::string_view key = k.str();
         if (skip_keys != nullptr) {
@@ -269,14 +268,14 @@ template <typename Struct, typename Tuple>
     return true;
 }
 
-template <typename Struct, std::size_t N, typename Tuple>
+template <typename Struct, core::usize N, typename Tuple>
 [[nodiscard]] bool ParseNamedSubtables(const toml::table& parent,
-                                       const std::array<std::pair<std::string_view, std::size_t>, N>& names,
+                                       const std::array<std::pair<std::string_view, core::usize>, N>& names,
                                        std::array<Struct, N>& targets, const Tuple& specs, std::string_view parent_name,
                                        std::string* error_out) {
     for (const auto& [k, node] : parent) {
         const std::string_view sub_name = k.str();
-        std::optional<std::size_t> found_idx;
+        std::optional<core::usize> found_idx;
         for (const auto& [known_name, idx] : names) {
             if (known_name == sub_name) {
                 found_idx = idx;
@@ -334,16 +333,16 @@ template <typename Struct, std::size_t N, typename Tuple>
         }
     }
     if (const auto* n = tbl.get("id")) {
-        const auto v = n->value<std::int64_t>();
+        const auto v = n->value<core::i64>();
         if (!n->is_integer() || !v || *v < 0 || *v > 255) {
             SetError(error_out, sec + ".id: expected integer in 0..255");
             return false;
         }
-        rule.enemy_type = static_cast<std::uint8_t>(*v);
+        rule.enemy_type = static_cast<core::u8>(*v);
         ++target_count;
     }
     if (const auto* n = tbl.get("encounter_id")) {
-        const auto v = n->value<std::int64_t>();
+        const auto v = n->value<core::i64>();
         if (!n->is_integer() || !v || *v < 0 || *v >= 512) {
             SetError(error_out, sec + ".encounter_id: expected integer in 0..511");
             return false;
@@ -374,7 +373,7 @@ template <typename Struct, std::size_t N, typename Tuple>
     constexpr std::array<std::string_view, 5> kMetaKeys = {
         "all", "id", "encounter_id", "family", "tier",
     };
-    for (std::size_t i = 0U; i < entries.size(); ++i) {
+    for (core::usize i = 0U; i < entries.size(); ++i) {
         const auto* tbl = entries[i].as_table();
         const std::string sec = "enemies[" + std::to_string(i) + "]";
         if (tbl == nullptr) {
@@ -421,7 +420,7 @@ template <typename T> void WriteTomlValue(std::ostringstream& os, const T& val) 
     }
 }
 
-template <typename Struct, typename Tuple, std::size_t... Is>
+template <typename Struct, typename Tuple, core::usize... Is>
 void WriteTableFieldsImpl(std::ostringstream& os, const Struct& src, const Tuple& specs, std::index_sequence<Is...>) {
     auto write_one = [&](const auto& spec) {
         os << spec.key << " = ";

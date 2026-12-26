@@ -53,7 +53,7 @@ inline constexpr std::array<EnemyTierExponents, 5> kEnemyTierExponents = {{
 }};
 
 [[nodiscard]] constexpr EnemyTierExponents GetEnemyTierExponents(EnemyEncounterTier tier) noexcept {
-    const auto idx = static_cast<std::size_t>(tier);
+    const auto idx = static_cast<core::usize>(tier);
     return idx < kEnemyTierExponents.size() ? kEnemyTierExponents[idx] : kEnemyTierExponents[0];
 }
 
@@ -88,38 +88,38 @@ struct ScaleCurveProfile {
     double heal_cap_pct = kHealIntMaxBonusPct;
     double breath_cap_pct = kBreathHpMaxBonusPct;
     double crit_cap_pct = kCritAgiMaxBonusPct;
-    std::int32_t spell_crit_bonus_pct = kDefaultSpellCritBonusPct;
-    std::int32_t comeback_peak_pct = kDefaultComebackPeakPct;
-    std::int32_t party_edge_pct = kDefaultPartyEdgePct;
-    std::int64_t opposed_min_pct = kOpposedMinPct;
-    std::int64_t opposed_max_pct = kOpposedMaxPct;
+    core::i32 spell_crit_bonus_pct = kDefaultSpellCritBonusPct;
+    core::i32 comeback_peak_pct = kDefaultComebackPeakPct;
+    core::i32 party_edge_pct = kDefaultPartyEdgePct;
+    core::i64 opposed_min_pct = kOpposedMinPct;
+    core::i64 opposed_max_pct = kOpposedMaxPct;
     double boss_pressure_mult = 1.00;
     double post_table_exp = kDefaultPostTableExp;
-    std::int32_t player_growth_pct = kPercent;
+    core::i32 player_growth_pct = kPercent;
     double enemy_stat_mult = 1.00;
     double enemy_reward_mult = 1.00;
     double item_effect_mult = 1.00;
     double weapon_effect_mult = 1.00;
     double buff_max_bonus_pct = kDefaultBuffMaxBonusPct;
     double debuff_ratio_scale = kDefaultDebuffRatioScale;
-    std::int32_t hit_evade_bias_pct = 0;
-    std::int32_t status_hit_bias_pct = 0;
+    core::i32 hit_evade_bias_pct = 0;
+    core::i32 status_hit_bias_pct = 0;
     double stat_leverage_mult = 1.00;
     double regen_mult = 1.00;
-    std::int32_t percent_hp_bonus_pct = 0;
+    core::i32 percent_hp_bonus_pct = 0;
     // Extended all-domain levers (Classic strictly neutral: 1.00 / 0 / kSpellCritDamagePercent).
     double enemy_hp_mult = 1.00;
     double enemy_def_mult = 1.00;
     double turn_speed_cap_pct = kTurnSpeedMaxBonusPct;
-    std::int32_t reprisal_bias_pct = 0;
-    std::int64_t spell_crit_dmg_pct = kSpellCritDamagePercent;
+    core::i32 reprisal_bias_pct = 0;
+    core::i64 spell_crit_dmg_pct = kSpellCritDamagePercent;
     double mechanics_rate_mult = 1.00;
     double ap_cost_mult = 1.00;
     double dragon_ap_mult = 1.00;
-    std::int32_t formation_synergy_pct = 0;
+    core::i32 formation_synergy_pct = 0;
     double weakness_mult = 1.00;
-    std::int32_t resistance_pen_pct = 0;
-    std::int32_t status_resist_shift_pct = 0;
+    core::i32 resistance_pen_pct = 0;
+    core::i32 status_resist_shift_pct = 0;
 
     [[nodiscard]] constexpr bool operator==(const ScaleCurveProfile&) const noexcept = default;
 };
@@ -328,7 +328,7 @@ inline constexpr std::array<ScaleCurveProfile, 5> kScaleCurveProfiles = {{
 }};
 
 [[nodiscard]] constexpr ScaleCurveProfile GetScaleCurveProfile(ScaleCurve curve) noexcept {
-    const auto idx = static_cast<std::size_t>(std::clamp(static_cast<int>(curve), 0, kMaxScaleCurve));
+    const auto idx = static_cast<core::usize>(std::clamp(static_cast<int>(curve), 0, kMaxScaleCurve));
     return kScaleCurveProfiles[idx];
 }
 
@@ -348,7 +348,7 @@ inline constexpr std::array<DirectorModeTuning, 4> kDirectorModeTuning = {{
 }};
 
 [[nodiscard]] constexpr DirectorModeTuning GetDirectorModeTuning(int mode) noexcept {
-    const auto idx = static_cast<std::size_t>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
+    const auto idx = static_cast<core::usize>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
     return kDirectorModeTuning[idx];
 }
 
@@ -405,25 +405,25 @@ struct EnemyReferenceTuning {
 };
 
 struct CombatBoundsTuning {
-    std::int64_t enemy_physical_opposed_max_pct = kEnemyPhysicalOpposedMaxPct;
-    std::int64_t enemy_magic_opposed_max_pct = kEnemyMagicOpposedMaxPct;
-    std::int64_t buff_step_cap_pct = kBuffStepCapPct;
-    std::int64_t debuff_cap_normal = kDebuffCapNormal;
-    std::int64_t debuff_cap_boss = kDebuffCapBoss;
+    core::i64 enemy_physical_opposed_max_pct = kEnemyPhysicalOpposedMaxPct;
+    core::i64 enemy_magic_opposed_max_pct = kEnemyMagicOpposedMaxPct;
+    core::i64 buff_step_cap_pct = kBuffStepCapPct;
+    core::i64 debuff_cap_normal = kDebuffCapNormal;
+    core::i64 debuff_cap_boss = kDebuffCapBoss;
     double boss_debuff_base_factor = kBossDebuffBaseFactor;
     double drain_excess_cap = 1.10;
     double drain_excess_half_k = 1.00;
-    std::int64_t enemy_spell_crit_dmg_pct = kSpellCritDamagePercent;
+    core::i64 enemy_spell_crit_dmg_pct = kSpellCritDamagePercent;
     double dt_debuff_per_tier = 0.015;
     double tiny_stat_bump_threshold = 1.04;
-    std::int32_t enemy_spell_crit_dt_cap = 8;
+    core::i32 enemy_spell_crit_dt_cap = 8;
     double enemy_exp_exp = kEnemyExpExponent;
     double enemy_currency_exp = kEnemyCurrencyExponent;
-    std::int64_t boss_reward_bonus_pct = kBossRewardBonusPct;
+    core::i64 boss_reward_bonus_pct = kBossRewardBonusPct;
     double enemy_turn_regen_normal_factor = 0.65;
     double enemy_turn_regen_boss_factor = 0.20;
-    std::int32_t crit_soft_knee_pct = 22;
-    std::int32_t max_non_guaranteed_crit_pct = 40;
+    core::i32 crit_soft_knee_pct = 22;
+    core::i32 max_non_guaranteed_crit_pct = 40;
 
     [[nodiscard]] constexpr bool operator==(const CombatBoundsTuning&) const noexcept = default;
 };
@@ -494,17 +494,17 @@ struct ScalingConfig {
     [[nodiscard]] constexpr bool operator==(const ScalingConfig&) const noexcept = default;
 
     [[nodiscard]] constexpr const ScaleCurveProfile& Curve(ScaleCurve curve) const noexcept {
-        const auto idx = static_cast<std::size_t>(std::clamp(static_cast<int>(curve), 0, kMaxScaleCurve));
+        const auto idx = static_cast<core::usize>(std::clamp(static_cast<int>(curve), 0, kMaxScaleCurve));
         return curves[idx];
     }
 
     [[nodiscard]] constexpr const EnemyTierExponents& Tier(EnemyEncounterTier tier) const noexcept {
-        const auto idx = static_cast<std::size_t>(tier);
+        const auto idx = static_cast<core::usize>(tier);
         return idx < enemy_tiers.size() ? enemy_tiers[idx] : enemy_tiers[0];
     }
 
     [[nodiscard]] constexpr const DirectorModeTuning& Director(int mode) const noexcept {
-        const auto idx = static_cast<std::size_t>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
+        const auto idx = static_cast<core::usize>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
         return director[idx];
     }
 
@@ -557,15 +557,15 @@ struct ScalingConfig {
         return 1.0;
     }
 
-    [[nodiscard]] constexpr std::int32_t EnemyCritDtBonus(int world_tier) const noexcept {
+    [[nodiscard]] constexpr core::i32 EnemyCritDtBonus(int world_tier) const noexcept {
         if (world_tier <= kWorldTierNeutral) {
             return 0;
         }
         const int div = std::max(1, dragon_tier.enemy_crit_divisor);
-        return static_cast<std::int32_t>(std::min(world_tier / div, dragon_tier.enemy_crit_cap));
+        return static_cast<core::i32>(std::min(world_tier / div, dragon_tier.enemy_crit_cap));
     }
 
-    [[nodiscard]] constexpr std::int64_t SpellCritDamagePct(bool is_party, ScaleCurve curve) const noexcept {
+    [[nodiscard]] constexpr core::i64 SpellCritDamagePct(bool is_party, ScaleCurve curve) const noexcept {
         return is_party ? Curve(curve).spell_crit_dmg_pct : combat.enemy_spell_crit_dmg_pct;
     }
 };
@@ -579,7 +579,7 @@ void SetActiveScalingConfig(const ScalingConfig& config) noexcept;
 void ResetActiveScalingConfig() noexcept;
 
 void SetGlobalEnemyScalingOverride(const EnemyScalingOverride& override_cfg) noexcept;
-void SetEnemyTypeScalingOverride(std::uint8_t enemy_type, const EnemyScalingOverride& override_cfg) noexcept;
+void SetEnemyTypeScalingOverride(core::u8 enemy_type, const EnemyScalingOverride& override_cfg) noexcept;
 void SetEncounterScalingOverride(int encounter_id, const EnemyScalingOverride& override_cfg) noexcept;
 void SetFamilyScalingOverride(EnemyFamily family, const EnemyScalingOverride& override_cfg) noexcept;
 void ResetEnemyScalingOverrides() noexcept;

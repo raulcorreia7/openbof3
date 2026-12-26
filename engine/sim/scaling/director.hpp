@@ -5,37 +5,37 @@
 #include <cstdint>
 
 namespace sim::scaling {
-enum class DragonApTurnPhase : std::uint8_t {
+enum class DragonApTurnPhase : core::u8 {
     Idle = 0,
     Handled = 1,
     Reverted = 2,
 };
 
 struct DragonApResolution {
-    std::int64_t upkeep_cost = 0;
+    core::i64 upkeep_cost = 0;
     bool clear_regen_acc = false;
 };
 
 struct DragonApRegenConsumeResult {
     bool handled = false;
     bool clear_regen_acc = false;
-    std::int64_t value = 0;
+    core::i64 value = 0;
 };
 
 struct DragonApTurnState {
     DragonApTurnPhase phase = DragonApTurnPhase::Idle;
-    std::int32_t round = -1;
-    std::int64_t deferred_regen = 0;
+    core::i32 round = -1;
+    core::i64 deferred_regen = 0;
 
     void Reset() noexcept;
-    void OnReverted(std::int32_t current_round) noexcept;
-    DragonApResolution ResolveUpkeep(std::int32_t current_round, std::int64_t cur_ap, std::int64_t base_upkeep,
-                                     std::int64_t ap_delta) noexcept;
-    DragonApRegenConsumeResult ConsumeRegenHook(std::int32_t current_round, bool mid_revert,
-                                                std::int64_t base_value) noexcept;
+    void OnReverted(core::i32 current_round) noexcept;
+    DragonApResolution ResolveUpkeep(core::i32 current_round, core::i64 cur_ap, core::i64 base_upkeep,
+                                     core::i64 ap_delta) noexcept;
+    DragonApRegenConsumeResult ConsumeRegenHook(core::i32 current_round, bool mid_revert,
+                                                core::i64 base_value) noexcept;
 };
 
-enum class DirectorPhase : std::uint8_t {
+enum class DirectorPhase : core::u8 {
     Disabled = 0,
     Calibrating = 1,
     Steady = 2,

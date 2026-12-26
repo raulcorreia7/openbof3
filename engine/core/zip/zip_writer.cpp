@@ -70,7 +70,7 @@ std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const Zi
         if (entry.path.empty() || entry.path.size() > std::numeric_limits<core::u16>::max()) {
             return std::unexpected(VfsError::InvalidPath);
         }
-        if (entry.data.size() > static_cast<core::usize>(std::numeric_limits<int32_t>::max())) {
+        if (entry.data.size() > static_cast<core::usize>(std::numeric_limits<core::i32>::max())) {
             return std::unexpected(VfsError::TooLarge);
         }
         mz_zip_file info{};
@@ -80,18 +80,18 @@ std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const Zi
         info.modified_date = kDeterministicEpoch1980;
         info.external_fa = kUnixRegularFile0644;
         info.filename = entry.path.data();
-        info.filename_size = static_cast<uint16_t>(entry.path.size());
-        info.uncompressed_size = static_cast<int64_t>(entry.data.size());
+        info.filename_size = static_cast<core::u16>(entry.path.size());
+        info.uncompressed_size = static_cast<core::i64>(entry.data.size());
 
-        const int16_t level =
-            info.compression_method == MZ_COMPRESS_METHOD_STORE ? int16_t{0} : MZ_COMPRESS_LEVEL_DEFAULT;
+        const core::i16 level =
+            info.compression_method == MZ_COMPRESS_METHOD_STORE ? core::i16{0} : MZ_COMPRESS_LEVEL_DEFAULT;
         if (mz_zip_entry_write_open(guard.zip, &info, level, 0, nullptr) != MZ_OK) {
             return std::unexpected(VfsError::Io);
         }
         if (!entry.data.empty()) {
-            const int32_t written =
-                mz_zip_entry_write(guard.zip, entry.data.data(), static_cast<int32_t>(entry.data.size()));
-            if (written != static_cast<int32_t>(entry.data.size())) {
+            const core::i32 written =
+                mz_zip_entry_write(guard.zip, entry.data.data(), static_cast<core::i32>(entry.data.size()));
+            if (written != static_cast<core::i32>(entry.data.size())) {
                 (void)mz_zip_entry_close(guard.zip);
                 return std::unexpected(VfsError::Io);
             }
@@ -105,7 +105,7 @@ std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const Zi
     if (mz_zip_close(guard.zip) != MZ_OK) return std::unexpected(VfsError::Io);
 
     const void* buf = nullptr;
-    int32_t len = 0;
+    core::i32 len = 0;
     if (mz_stream_mem_get_buffer(guard.mem, &buf) != MZ_OK || buf == nullptr) {
         return std::unexpected(VfsError::Io);
     }

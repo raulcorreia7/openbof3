@@ -46,18 +46,18 @@ int EvalDragonTrialTargetLevel(int base_level, int party_avg_level, int world_ti
     return std::clamp(target, 1, kEnemyLevelCap);
 }
 
-std::int64_t EvalTrueHit2RN(std::int64_t pct) noexcept {
-    const std::int64_t p = std::clamp<std::int64_t>(pct, 0, kPercent);
+core::i64 EvalTrueHit2RN(core::i64 pct) noexcept {
+    const core::i64 p = std::clamp<core::i64>(pct, 0, kPercent);
     if (p <= 50) {
         return ((p * p) + 25) / 50;
     }
-    const std::int64_t inv = kPercent - p;
+    const core::i64 inv = kPercent - p;
     return kPercent - (((inv * inv) + 25) / 50);
 }
 
-std::int64_t EvalTrueHitAboveHalf(std::int64_t pct) noexcept {
-    constexpr std::int64_t kHalfPercent = kPercent / 2;
-    const std::int64_t p = std::clamp<std::int64_t>(pct, 0, kPercent);
+core::i64 EvalTrueHitAboveHalf(core::i64 pct) noexcept {
+    constexpr core::i64 kHalfPercent = kPercent / 2;
+    const core::i64 p = std::clamp<core::i64>(pct, 0, kPercent);
     return p > kHalfPercent ? EvalTrueHit2RN(p) : p;
 }
 
@@ -186,42 +186,41 @@ int AreaScalingDelta(int scaling_mode, int level_offset, int level_target, int p
     }
     if (scaling_mode == kAreaScalingCustom) {
         if (level_target > 0) {
-            const std::int64_t diff =
-                static_cast<std::int64_t>(level_target) - static_cast<std::int64_t>(party_avg_level);
-            return static_cast<int>(std::clamp<std::int64_t>(diff, kAreaScalingOffsetMin, kAreaScalingOffsetMax));
+            const core::i64 diff = static_cast<core::i64>(level_target) - static_cast<core::i64>(party_avg_level);
+            return static_cast<int>(std::clamp<core::i64>(diff, kAreaScalingOffsetMin, kAreaScalingOffsetMax));
         }
         return level_offset;
     }
     return AreaPresetOffset(scaling_mode);
 }
 
-std::array<std::uint8_t, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) noexcept {
+std::array<core::u8, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) noexcept {
     constexpr std::array<int, kEncounterSlotCount> kShrinkStep = {0, 3, 5, 4, 4, 4, 4, 4};
     constexpr int kMaxDeltaMag = 16;
     constexpr int kBoostSlotStart = 3;
-    constexpr std::uint8_t kFullChance = 0x10U;
-    std::array<std::uint8_t, kEncounterSlotCount> chances = kClassicEncounterSpawnChances;
+    constexpr core::u8 kFullChance = 0x10U;
+    std::array<core::u8, kEncounterSlotCount> chances = kClassicEncounterSpawnChances;
     chances[0] = kFullChance;
     if (delta < 0) {
         const int mag = std::min(-delta, kMaxDeltaMag);
-        for (std::size_t i = 1U; i < chances.size(); ++i) {
+        for (core::usize i = 1U; i < chances.size(); ++i) {
             const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
-            chances[i] = static_cast<std::uint8_t>(std::clamp(base - (mag * kShrinkStep[i]), 0, 0x10));
+            chances[i] = static_cast<core::u8>(std::clamp(base - (mag * kShrinkStep[i]), 0, 0x10));
         }
         return chances;
     }
     const int boost = std::min<int>(delta, kMaxDeltaMag);
-    for (std::size_t i = kBoostSlotStart; i < chances.size(); ++i) {
+    for (core::usize i = kBoostSlotStart; i < chances.size(); ++i) {
         const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
-        chances[i] = static_cast<std::uint8_t>(std::clamp(base + (boost * 2), 0, 0x10));
+        chances[i] = static_cast<core::u8>(std::clamp(base + (boost * 2), 0, 0x10));
     }
     return chances;
 }
 
-std::array<std::uint8_t, kEncounterSlotCount> ComputeEncounterSpawnChances(int /*scaling_mode*/, int /*level_offset*/,
-                                                                           int /*level_target*/,
-                                                                           int /*party_avg_level*/, int world_tier,
-                                                                           int enemy_pack_scaling) noexcept {
+std::array<core::u8, kEncounterSlotCount> ComputeEncounterSpawnChances(int /*scaling_mode*/, int /*level_offset*/,
+                                                                       int /*level_target*/, int /*party_avg_level*/,
+                                                                       int world_tier,
+                                                                       int enemy_pack_scaling) noexcept {
     const int pack = std::clamp(enemy_pack_scaling, kEnemyPackOff, kMaxEnemyPackScaling);
     if (pack == kEnemyPackOff) {
         return kClassicEncounterSpawnChances;
@@ -274,14 +273,14 @@ int SelectHarmonicSpeedIndex(int base_idx, int speed_pct, int& accum, int min_id
     if (speed_pct == kPercent) {
         return base_idx;
     }
-    const auto idx_pct_x2 = [base_idx](int idx) noexcept -> std::int64_t {
+    const auto idx_pct_x2 = [base_idx](int idx) noexcept -> core::i64 {
         const int shift = idx - base_idx;
-        constexpr std::int64_t kBaseX2 = kPercent * 2;
+        constexpr core::i64 kBaseX2 = kPercent * 2;
         return shift >= 0 ? (kBaseX2 << shift) : (kBaseX2 >> (-shift));
     };
-    const std::int64_t s = static_cast<std::int64_t>(speed_pct) * 2;
-    const std::int64_t min_pct_x2 = idx_pct_x2(min_idx);
-    const std::int64_t max_pct_x2 = idx_pct_x2(max_idx);
+    const core::i64 s = static_cast<core::i64>(speed_pct) * 2;
+    const core::i64 min_pct_x2 = idx_pct_x2(min_idx);
+    const core::i64 max_pct_x2 = idx_pct_x2(max_idx);
     if (s <= min_pct_x2) {
         return min_idx;
     }
@@ -289,7 +288,7 @@ int SelectHarmonicSpeedIndex(int base_idx, int speed_pct, int& accum, int min_id
         return max_idx;
     }
     int lo_idx = min_idx;
-    std::int64_t lo_x2 = min_pct_x2;
+    core::i64 lo_x2 = min_pct_x2;
     while (lo_idx + 1 < max_idx && lo_x2 * 2 <= s) {
         ++lo_idx;
         lo_x2 *= 2;
@@ -298,7 +297,7 @@ int SelectHarmonicSpeedIndex(int base_idx, int speed_pct, int& accum, int min_id
     if (s == lo_x2) {
         return lo_idx;
     }
-    const std::int64_t next_acc = static_cast<std::int64_t>(accum) + (2 * (s - lo_x2));
+    const core::i64 next_acc = static_cast<core::i64>(accum) + (2 * (s - lo_x2));
     if (next_acc >= s) {
         accum = static_cast<int>(next_acc - s);
         return hi_idx;
@@ -307,24 +306,24 @@ int SelectHarmonicSpeedIndex(int base_idx, int speed_pct, int& accum, int min_id
     return lo_idx;
 }
 
-std::int64_t EvalClassicPhysicalDamage(std::int64_t attacker_pwr, std::int64_t defender_def, std::uint32_t roll_index,
-                                       int element_mod_pct, bool low_bit_bonus) noexcept {
-    constexpr std::int64_t kScaleBase = 0x100;
-    constexpr std::int64_t kScaleStepDiv = 0x3E800;
-    constexpr std::int64_t kScaleStepShift = 17;
-    constexpr std::int64_t kScaleMin = 0xCD;
-    constexpr std::int64_t kHalfByte = 0x80;
-    constexpr std::int64_t kByteMask = 0xFF;
-    constexpr std::array<std::int64_t, 8> kPhysMul = {218, 230, 243, 256, 269, 282, 294, 307};
+core::i64 EvalClassicPhysicalDamage(core::i64 attacker_pwr, core::i64 defender_def, core::u32 roll_index,
+                                    int element_mod_pct, bool low_bit_bonus) noexcept {
+    constexpr core::i64 kScaleBase = 0x100;
+    constexpr core::i64 kScaleStepDiv = 0x3E800;
+    constexpr core::i64 kScaleStepShift = 17;
+    constexpr core::i64 kScaleMin = 0xCD;
+    constexpr core::i64 kHalfByte = 0x80;
+    constexpr core::i64 kByteMask = 0xFF;
+    constexpr std::array<core::i64, 8> kPhysMul = {218, 230, 243, 256, 269, 282, 294, 307};
 
-    std::int64_t dmg = std::max<std::int64_t>(0, attacker_pwr - defender_def);
+    core::i64 dmg = std::max<core::i64>(0, attacker_pwr - defender_def);
     if (low_bit_bonus) {
         dmg += 1;
     }
-    std::int64_t fixed = dmg << kClassicDamageScaleShift;
-    std::int64_t value = (kScaleBase - ((fixed / kScaleStepDiv) << kScaleStepShift)) >> kClassicDamageScaleShift;
+    core::i64 fixed = dmg << kClassicDamageScaleShift;
+    core::i64 value = (kScaleBase - ((fixed / kScaleStepDiv) << kScaleStepShift)) >> kClassicDamageScaleShift;
     value = std::max(value, kScaleMin);
-    const std::int64_t mul = kPhysMul[static_cast<std::size_t>(roll_index) & kClassicDamageVarianceMask];
+    const core::i64 mul = kPhysMul[static_cast<core::usize>(roll_index) & kClassicDamageVarianceMask];
     fixed = (((fixed * value) >> kClassicDamageScaleShift) * mul) >> kClassicDamageScaleShift;
     if (element_mod_pct != kPercent) {
         fixed = (fixed * element_mod_pct) / kPercent;
@@ -335,22 +334,22 @@ std::int64_t EvalClassicPhysicalDamage(std::int64_t attacker_pwr, std::int64_t d
     return fixed >> kClassicDamageScaleShift;
 }
 
-std::int64_t EvalClassicMagicDamage(std::int64_t base_value, std::int64_t attacker_int, std::int64_t defender_int,
-                                    std::uint32_t roll_index, int element_mod_pct) noexcept {
+core::i64 EvalClassicMagicDamage(core::i64 base_value, core::i64 attacker_int, core::i64 defender_int,
+                                 core::u32 roll_index, int element_mod_pct) noexcept {
     if (base_value <= 0) {
         return 0;
     }
-    const std::int64_t scale = (std::max<std::int64_t>(0, attacker_int) + kPercent) * kPercent;
-    std::int64_t damage = (base_value * scale) / kPercent;
-    const std::int64_t def_mult = std::max<std::int64_t>(
-        kClassicMagicDefFloorPct, kPercent - (std::max<std::int64_t>(0, defender_int) / kClassicMagicDefDivisor));
+    const core::i64 scale = (std::max<core::i64>(0, attacker_int) + kPercent) * kPercent;
+    core::i64 damage = (base_value * scale) / kPercent;
+    const core::i64 def_mult = std::max<core::i64>(
+        kClassicMagicDefFloorPct, kPercent - (std::max<core::i64>(0, defender_int) / kClassicMagicDefDivisor));
     damage = (damage * def_mult) / kPercent;
     damage = (damage * element_mod_pct) / kPercent;
-    const std::int64_t var = kClassicDamageVariance[static_cast<std::size_t>(roll_index) & kClassicDamageVarianceMask];
+    const core::i64 var = kClassicDamageVariance[static_cast<core::usize>(roll_index) & kClassicDamageVarianceMask];
     return (damage * var) / kClassicMagicScaleDenom;
 }
 
-std::int32_t EvalFormationBonusDelta(int formation, int slot, FormationBonusKind kind, std::int32_t syn) noexcept {
+core::i32 EvalFormationBonusDelta(int formation, int slot, FormationBonusKind kind, core::i32 syn) noexcept {
     struct FormationBonusRule {
         BattleFormationId formation;
         int required_slot;
@@ -370,7 +369,7 @@ std::int32_t EvalFormationBonusDelta(int formation, int slot, FormationBonusKind
         {BattleFormationId::Refuge, kRefugeRegenSlot, FormationBonusKind::Heal, false, false},
         {BattleFormationId::Refuge, kRefugeRegenSlot, FormationBonusKind::Regen, false, false},
     }};
-    const std::int32_t half = std::max<std::int32_t>(1, syn / 2);
+    const core::i32 half = std::max<core::i32>(1, syn / 2);
     for (const FormationBonusRule& rule : kRules) {
         if (static_cast<int>(rule.formation) != formation || rule.kind != kind) {
             continue;
@@ -378,14 +377,13 @@ std::int32_t EvalFormationBonusDelta(int formation, int slot, FormationBonusKind
         if (rule.required_slot != kAnySlot && rule.required_slot != slot) {
             continue;
         }
-        const std::int32_t mag = rule.use_half ? half : syn;
-        return rule.negative ? -std::min<std::int32_t>(mag, kPercentHalf) : mag;
+        const core::i32 mag = rule.use_half ? half : syn;
+        return rule.negative ? -std::min<core::i32>(mag, kPercentHalf) : mag;
     }
     return 0;
 }
 
-std::int64_t SoftCap(std::int64_t raw, std::int64_t soft_cap, std::int32_t post_cap_efficiency_pct,
-                     std::int32_t full) noexcept {
+core::i64 SoftCap(core::i64 raw, core::i64 soft_cap, core::i32 post_cap_efficiency_pct, core::i32 full) noexcept {
     if (raw <= 0) {
         return 0;
     }
@@ -395,14 +393,14 @@ std::int64_t SoftCap(std::int64_t raw, std::int64_t soft_cap, std::int32_t post_
     if (post_cap_efficiency_pct <= 0) {
         return soft_cap;
     }
-    const std::int64_t excess = raw - soft_cap;
-    const auto eff = static_cast<std::int64_t>(post_cap_efficiency_pct);
-    const std::int64_t q = excess / full;
-    const std::int64_t r = excess % full;
+    const core::i64 excess = raw - soft_cap;
+    const auto eff = static_cast<core::i64>(post_cap_efficiency_pct);
+    const core::i64 q = excess / full;
+    const core::i64 r = excess % full;
     return soft_cap + (q * eff) + ((r * eff) / full);
 }
 
-std::int64_t MultiplyCapped(std::int64_t value, std::int64_t multiplier, std::int64_t ceiling) noexcept {
+core::i64 MultiplyCapped(core::i64 value, core::i64 multiplier, core::i64 ceiling) noexcept {
     if (value <= 0) {
         return value;
     }
@@ -415,14 +413,14 @@ std::int64_t MultiplyCapped(std::int64_t value, std::int64_t multiplier, std::in
     if (ceiling > 0 && value > ceiling / multiplier) {
         return ceiling;
     }
-    if (value > std::numeric_limits<std::int64_t>::max() / multiplier) {
-        return ceiling > 0 ? ceiling : std::numeric_limits<std::int64_t>::max();
+    if (value > std::numeric_limits<core::i64>::max() / multiplier) {
+        return ceiling > 0 ? ceiling : std::numeric_limits<core::i64>::max();
     }
-    const std::int64_t product = value * multiplier;
+    const core::i64 product = value * multiplier;
     return ceiling > 0 ? std::min(product, ceiling) : product;
 }
 
-std::int64_t ScalePercentRound(std::int64_t value, std::int64_t percent, std::int64_t ceiling) noexcept {
+core::i64 ScalePercentRound(core::i64 value, core::i64 percent, core::i64 ceiling) noexcept {
     if (value <= 0) {
         return value;
     }
@@ -432,118 +430,118 @@ std::int64_t ScalePercentRound(std::int64_t value, std::int64_t percent, std::in
     if (percent == kPercent) {
         return std::min(value, ceiling);
     }
-    constexpr std::int64_t kHalf = kPercent / 2;
-    if (value > (std::numeric_limits<std::int64_t>::max() - kHalf) / percent) {
+    constexpr core::i64 kHalf = kPercent / 2;
+    if (value > (std::numeric_limits<core::i64>::max() - kHalf) / percent) {
         return ceiling;
     }
-    const std::int64_t scaled = (value * percent + kHalf) / kPercent;
+    const core::i64 scaled = (value * percent + kHalf) / kPercent;
     return scaled > ceiling ? ceiling : scaled;
 }
 
-std::int64_t ScalePercentRoundPositive(std::int64_t value, std::int64_t percent, std::int64_t ceiling) noexcept {
+core::i64 ScalePercentRoundPositive(core::i64 value, core::i64 percent, core::i64 ceiling) noexcept {
     if (value <= 0) {
         return value;
     }
     if (percent <= 0) {
         return 1;
     }
-    const std::int64_t scaled = ScalePercentRound(value, percent, ceiling);
+    const core::i64 scaled = ScalePercentRound(value, percent, ceiling);
     return scaled < 1 ? 1 : scaled;
 }
 
-std::int32_t PartyEdgePercent(std::int32_t setting_pct) noexcept {
+core::i32 PartyEdgePercent(core::i32 setting_pct) noexcept {
     if (setting_pct <= 0) {
         return 0;
     }
-    const std::int64_t mag = static_cast<std::int64_t>(setting_pct);
-    constexpr std::int64_t kHalf = kPercent / 2;
-    if (mag > (std::numeric_limits<std::int64_t>::max() - kHalf) / kPartyEdgeMaxPct) {
+    const core::i64 mag = static_cast<core::i64>(setting_pct);
+    constexpr core::i64 kHalf = kPercent / 2;
+    if (mag > (std::numeric_limits<core::i64>::max() - kHalf) / kPartyEdgeMaxPct) {
         return kPartyEdgeMaxPct;
     }
-    const std::int64_t edge = (mag * kPartyEdgeMaxPct + kHalf) / kPercent;
-    return static_cast<std::int32_t>(std::min<std::int64_t>(edge, kPartyEdgeMaxPct));
+    const core::i64 edge = (mag * kPartyEdgeMaxPct + kHalf) / kPercent;
+    return static_cast<core::i32>(std::min<core::i64>(edge, kPartyEdgeMaxPct));
 }
 
-std::int64_t ApplyPartyFactor(std::int64_t sym_val, std::int64_t factor) noexcept {
+core::i64 ApplyPartyFactor(core::i64 sym_val, core::i64 factor) noexcept {
     if (sym_val <= 0 || factor == kPercent) {
         return sym_val;
     }
     if (factor <= 0) {
         return 0;
     }
-    constexpr std::int64_t kHalf = kPercent / 2;
-    if (sym_val > (std::numeric_limits<std::int64_t>::max() - kHalf) / factor) {
-        return std::numeric_limits<std::int64_t>::max();
+    constexpr core::i64 kHalf = kPercent / 2;
+    if (sym_val > (std::numeric_limits<core::i64>::max() - kHalf) / factor) {
+        return std::numeric_limits<core::i64>::max();
     }
     return (sym_val * factor + kHalf) / kPercent;
 }
 
-std::int64_t ApplyPartyEdge(std::int64_t sym_pct, bool is_party, std::int32_t setting_pct) noexcept {
+core::i64 ApplyPartyEdge(core::i64 sym_pct, bool is_party, core::i32 setting_pct) noexcept {
     if (!is_party || sym_pct <= 0) {
         return sym_pct;
     }
-    const std::int32_t edge = PartyEdgePercent(setting_pct);
+    const core::i32 edge = PartyEdgePercent(setting_pct);
     return edge <= 0 ? sym_pct : ApplyPartyFactor(sym_pct, kPercent + edge);
 }
 
-std::int64_t ApplyPartyDrainEdge(std::int64_t sym_val, bool is_party, std::int32_t setting_pct) noexcept {
+core::i64 ApplyPartyDrainEdge(core::i64 sym_val, bool is_party, core::i32 setting_pct) noexcept {
     if (!is_party || sym_val <= 0) {
         return sym_val;
     }
-    const std::int32_t edge = PartyEdgePercent(setting_pct);
+    const core::i32 edge = PartyEdgePercent(setting_pct);
     return edge <= 0 ? sym_val : ApplyPartyFactor(sym_val, kPercent - edge);
 }
 
-std::int64_t ApplyLearnRatePercent(std::int64_t denom, std::int32_t pct) noexcept {
+core::i64 ApplyLearnRatePercent(core::i64 denom, core::i32 pct) noexcept {
     if (pct <= 0) {
         return 0;
     }
     if (pct == kPercent) {
-        return denom <= 0 ? 0 : std::clamp<std::int64_t>(denom, 1, 255);
+        return denom <= 0 ? 0 : std::clamp<core::i64>(denom, 1, 255);
     }
-    const std::int64_t wide = static_cast<std::int64_t>(pct);
+    const core::i64 wide = static_cast<core::i64>(pct);
     if (denom <= 0) {
         return 0;
     }
-    const std::int64_t half = wide / 2;
-    const std::int64_t num = denom > (std::numeric_limits<std::int64_t>::max() - half) / kPercent
-                                 ? std::numeric_limits<std::int64_t>::max()
-                                 : ((denom * kPercent) + half);
-    return std::clamp<std::int64_t>(num / wide, 1, 255);
+    const core::i64 half = wide / 2;
+    const core::i64 num = denom > (std::numeric_limits<core::i64>::max() - half) / kPercent
+                              ? std::numeric_limits<core::i64>::max()
+                              : ((denom * kPercent) + half);
+    return std::clamp<core::i64>(num / wide, 1, 255);
 }
 
-std::int64_t ApplyEscapeRatePercent(std::int64_t value, std::int32_t pct) noexcept {
+core::i64 ApplyEscapeRatePercent(core::i64 value, core::i32 pct) noexcept {
     if (pct <= 0) {
         return -1;
     }
     return pct == kPercent ? value : ScalePercentRound(value, pct, kEscapeCeiling);
 }
 
-std::int64_t ApplyStealRatePercent(std::int64_t value, std::int32_t pct) noexcept {
+core::i64 ApplyStealRatePercent(core::i64 value, core::i32 pct) noexcept {
     if (pct <= 0) {
         return 0;
     }
     return pct == kPercent ? value : ScalePercentRound(value, pct, kStealCeiling);
 }
 
-std::uint64_t StepFixedPointPool(std::uint64_t& acc, std::uint64_t step_fp, std::uint64_t scale, std::uint64_t current,
-                                 std::uint64_t max_val, bool healing, std::uint64_t drain_floor) noexcept {
+core::u64 StepFixedPointPool(core::u64& acc, core::u64 step_fp, core::u64 scale, core::u64 current, core::u64 max_val,
+                             bool healing, core::u64 drain_floor) noexcept {
     if (scale == 0U || max_val == 0U || (healing && current >= max_val) || (!healing && current <= drain_floor)) {
         acc = 0U;
         return 0U;
     }
-    std::uint64_t delta = (acc / scale) + (step_fp / scale);
-    std::uint64_t rem = (acc % scale) + (step_fp % scale);
+    core::u64 delta = (acc / scale) + (step_fp / scale);
+    core::u64 rem = (acc % scale) + (step_fp % scale);
     if (rem >= scale) {
         ++delta;
         rem -= scale;
     }
     acc = rem;
-    const std::uint64_t room = healing ? (max_val - current) : (current - drain_floor);
+    const core::u64 room = healing ? (max_val - current) : (current - drain_floor);
     return std::min(delta, room);
 }
 
-std::int64_t EvalAbilityStatAxis(const CombatStatBlock& stats, AbilityStatAxis axis) noexcept {
+core::i64 EvalAbilityStatAxis(const CombatStatBlock& stats, AbilityStatAxis axis) noexcept {
     switch (axis) {
     case AbilityStatAxis::MaxHp:
         return stats.max_hp / kCoreStatHpDivisor;
@@ -565,40 +563,39 @@ std::int64_t EvalAbilityStatAxis(const CombatStatBlock& stats, AbilityStatAxis a
     }
 }
 
-std::int64_t EvalCompositeStat(const CombatStatBlock& stats, AbilityStatAxis primary,
-                               AbilityStatAxis secondary) noexcept {
+core::i64 EvalCompositeStat(const CombatStatBlock& stats, AbilityStatAxis primary, AbilityStatAxis secondary) noexcept {
     if (primary == AbilityStatAxis::None && secondary == AbilityStatAxis::None) {
         return stats.power + (stats.agility / kSkillAgiHalfDivisor);
     }
-    const std::int64_t first = EvalAbilityStatAxis(stats, primary);
+    const core::i64 first = EvalAbilityStatAxis(stats, primary);
     if (secondary == AbilityStatAxis::None || secondary == primary) {
         return first;
     }
     return first + (EvalAbilityStatAxis(stats, secondary) / kSkillAgiHalfDivisor);
 }
 
-std::int64_t ApplySpellCritDamage(std::int64_t damage, std::int64_t cap, std::int64_t crit_dmg_pct) noexcept {
+core::i64 ApplySpellCritDamage(core::i64 damage, core::i64 cap, core::i64 crit_dmg_pct) noexcept {
     if (damage <= 0) {
         return damage;
     }
-    const std::int64_t ceiling = cap > 0 ? cap : kDamageCapUncapped;
-    const std::int64_t pct = crit_dmg_pct > kPercent ? crit_dmg_pct : kSpellCritDamagePercent;
+    const core::i64 ceiling = cap > 0 ? cap : kDamageCapUncapped;
+    const core::i64 pct = crit_dmg_pct > kPercent ? crit_dmg_pct : kSpellCritDamagePercent;
     return ScalePercentRoundPositive(damage, pct, ceiling);
 }
 
-std::int64_t ScaleRegenStep(const RegenScaleRequest& req) noexcept {
+core::i64 ScaleRegenStep(const RegenScaleRequest& req) noexcept {
     if (req.kind == RegenKind::Equipment) {
         return ScaleEquipRegen(req.value, req.max_pool, req.percent, req.curve, req.world_tier, req.config);
     }
     if (req.accumulator == nullptr || req.max_pool <= 0) {
         return 0;
     }
-    return static_cast<std::int64_t>(StepFixedPointPool(*req.accumulator, req.step_fp, req.fp_scale, req.current,
-                                                        static_cast<std::uint64_t>(req.max_pool), req.healing,
-                                                        req.drain_floor));
+    return static_cast<core::i64>(StepFixedPointPool(*req.accumulator, req.step_fp, req.fp_scale, req.current,
+                                                     static_cast<core::u64>(req.max_pool), req.healing,
+                                                     req.drain_floor));
 }
 
-std::int64_t ScaleAdventureRate(const AdventureScaleRequest& req) noexcept {
+core::i64 ScaleAdventureRate(const AdventureScaleRequest& req) noexcept {
     switch (req.kind) {
     case AdventureKind::CasinoPayout:
         return (req.value <= 0 || req.factor == 1) ? req.value : MultiplyCapped(req.value, req.factor, req.ceiling);
@@ -624,12 +621,12 @@ std::int64_t ScaleAdventureRate(const AdventureScaleRequest& req) noexcept {
     }
 }
 
-std::int32_t EvalPityThreshold(std::int32_t base_chance, std::int32_t ceiling, std::int32_t misses, std::int32_t step,
-                               std::int32_t max_misses) noexcept {
+core::i32 EvalPityThreshold(core::i32 base_chance, core::i32 ceiling, core::i32 misses, core::i32 step,
+                            core::i32 max_misses) noexcept {
     if (ceiling <= 0) {
         return 0;
     }
-    const std::int32_t base = std::clamp(base_chance, 0, ceiling);
+    const core::i32 base = std::clamp(base_chance, 0, ceiling);
     if (max_misses <= 0 || misses <= 0) {
         return base;
     }
@@ -639,43 +636,42 @@ std::int32_t EvalPityThreshold(std::int32_t base_chance, std::int32_t ceiling, s
     if (step <= 0) {
         return base;
     }
-    const std::int64_t adjusted = static_cast<std::int64_t>(base) + (static_cast<std::int64_t>(misses) * step);
-    return static_cast<std::int32_t>(std::clamp<std::int64_t>(adjusted, 0, ceiling));
+    const core::i64 adjusted = static_cast<core::i64>(base) + (static_cast<core::i64>(misses) * step);
+    return static_cast<core::i32>(std::clamp<core::i64>(adjusted, 0, ceiling));
 }
 
-std::int64_t EvalLearnDenomSchedule(std::int64_t denom, int attempts, int guarantee_attempts, std::int64_t start,
-                                    int max_shift) noexcept {
+core::i64 EvalLearnDenomSchedule(core::i64 denom, int attempts, int guarantee_attempts, core::i64 start,
+                                 int max_shift) noexcept {
     if (denom <= 1) {
         return denom;
     }
     if (attempts >= guarantee_attempts) {
         return 1;
     }
-    const std::int64_t shifted = start >> std::clamp(attempts, 0, max_shift);
-    return std::max<std::int64_t>(1, shifted);
+    const core::i64 shifted = start >> std::clamp(attempts, 0, max_shift);
+    return std::max<core::i64>(1, shifted);
 }
 
-std::int64_t EvalLearnDenomSmooth(std::int64_t denom, int attempts) noexcept {
-    const std::int64_t start = std::min<std::int64_t>(denom, std::max<std::int64_t>(1, ((denom * 2) + 2) / 3));
+core::i64 EvalLearnDenomSmooth(core::i64 denom, int attempts) noexcept {
+    const core::i64 start = std::min<core::i64>(denom, std::max<core::i64>(1, ((denom * 2) + 2) / 3));
     return EvalLearnDenomSchedule(denom, attempts, 4, start, 7);
 }
 
-std::int64_t EvalLearnDenomPity(std::int64_t denom, int attempts) noexcept {
-    const std::int64_t start = std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 1) / 2), 8);
+core::i64 EvalLearnDenomPity(core::i64 denom, int attempts) noexcept {
+    const core::i64 start = std::min<core::i64>(std::max<core::i64>(1, (denom + 1) / 2), 8);
     return EvalLearnDenomSchedule(denom, attempts, 3, start, 3);
 }
 
-std::int64_t EvalLearnDenomFast(std::int64_t denom, int attempts) noexcept {
-    const std::int64_t start = std::min<std::int64_t>(std::max<std::int64_t>(1, (denom + 3) / 4), 4);
+core::i64 EvalLearnDenomFast(core::i64 denom, int attempts) noexcept {
+    const core::i64 start = std::min<core::i64>(std::max<core::i64>(1, (denom + 3) / 4), 4);
     return EvalLearnDenomSchedule(denom, attempts, 2, start, 2);
 }
 
-std::int64_t ComposeScaleMultipliers(std::int64_t base, std::int64_t mult_pct_a, std::int64_t mult_pct_b,
-                                     std::int64_t cap) noexcept {
+core::i64 ComposeScaleMultipliers(core::i64 base, core::i64 mult_pct_a, core::i64 mult_pct_b, core::i64 cap) noexcept {
     if (base <= 0) {
         return base;
     }
-    const std::int64_t step_a = ScalePercentRoundPositive(base, mult_pct_a, cap);
+    const core::i64 step_a = ScalePercentRoundPositive(base, mult_pct_a, cap);
     return ScalePercentRoundPositive(step_a, mult_pct_b, cap);
 }
 

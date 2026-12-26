@@ -46,15 +46,15 @@ template <class... Ex> inline constexpr ExcludeTag<Ex...> kExclude{};
 } // namespace sim
 
 template <> struct std::hash<sim::Entity> {
-    [[nodiscard]] constexpr std::size_t operator()(sim::Entity entity) const noexcept {
-        return static_cast<std::size_t>(ankerl::unordered_dense::hash<sim::u64>{}(entity.Raw()));
+    [[nodiscard]] constexpr core::usize operator()(sim::Entity entity) const noexcept {
+        return static_cast<core::usize>(ankerl::unordered_dense::hash<sim::u64>{}(entity.Raw()));
     }
 };
 
 template <> struct ankerl::unordered_dense::hash<sim::Entity> {
     using is_avalanching = void;
-    [[nodiscard]] constexpr uint64_t operator()(sim::Entity entity) const noexcept {
-        return ankerl::unordered_dense::hash<uint64_t>{}(entity.Raw());
+    [[nodiscard]] constexpr core::u64 operator()(sim::Entity entity) const noexcept {
+        return ankerl::unordered_dense::hash<core::u64>{}(entity.Raw());
     }
 };
 

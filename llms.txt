@@ -1,6 +1,6 @@
 # OpenBOF
 
-> Independent, clean-room C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, standalone sandbox (`games/sandbox`), and Breath of Fire III reimplementation (`games/bof3/{assets,systems,story,render}`) built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, Wuffs, `md4c`, and Box3D. Assets are loaded at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets, zero original game binaries or source, and zero direct code ports ship here.
+> Independent, clean-room C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, standalone sandbox (`games/sandbox`), and Breath of Fire III reimplementation (`games/bof3/{assets,systems,story,render}`) built on a `SlotMap`-backed `sim::EntityStore`, Luau `0.750`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Assets are loaded at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets, zero original game binaries or source, and zero direct code ports ship here.
 
 ## Core navigation
 
@@ -28,7 +28,7 @@
 
 ## Verification
 
-- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.pk4`; `--pack PATH` boots `openbof` or `host_headless` without `bof3_importer.so` (tested by `games/bof3/tests/cooked_pack_and_gameplay_e2e.py`); `--ui-backend overlay|rml` selects native overlay or zero-network RML/RCSS Flexbox UI.
+- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.zip`; `--pack PATH` boots `openbof` or `host_headless` without `bof3_importer.so` (tested by `games/bof3/tests/cooked_pack_and_gameplay_e2e.py`); `--ui-backend overlay|rml` selects native overlay or zero-network RML/RCSS Flexbox UI.
 - Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make headless`, `make release`, `make run`, `make run-dev`, `make run-headless`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 

@@ -59,8 +59,8 @@ public:
         if (!m_api->exists(m_ctx, path.data(), path.size())) {
             return std::unexpected(io::VfsError::NotFound);
         }
-        uint8_t* raw = nullptr;
-        size_t len = 0u;
+        core::u8* raw = nullptr;
+        core::usize len = 0u;
         if (!m_api->read_virtual(m_ctx, path.data(), path.size(), &raw, &len)) {
             return std::unexpected(io::VfsError::NotFound);
         }
@@ -72,8 +72,8 @@ public:
     Open(std::string_view path) const override {
         if (m_api == nullptr || m_ctx == nullptr) return std::unexpected(io::VfsError::Io);
         std::scoped_lock lock(m_mutex);
-        uint8_t* raw = nullptr;
-        size_t len = 0u;
+        core::u8* raw = nullptr;
+        core::usize len = 0u;
         if (!m_api->read_virtual(m_ctx, path.data(), path.size(), &raw, &len)) {
             return std::unexpected(io::VfsError::NotFound);
         }

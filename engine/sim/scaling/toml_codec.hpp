@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/scalars.hpp>
 #include <engine/sim/scaling/config.hpp>
 
 #include <cstdint>
@@ -11,7 +12,7 @@
 namespace sim::scaling {
 struct ParsedEnemyScalingRule {
     bool apply_all = false;
-    std::optional<std::uint8_t> enemy_type;
+    std::optional<core::u8> enemy_type;
     std::optional<int> encounter_id;
     std::optional<EnemyFamily> family;
     std::optional<EnemyEncounterTier> tier;

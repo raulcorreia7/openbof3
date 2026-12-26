@@ -56,7 +56,7 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 - **Macros:** use `UPPER_CASE`.
 - **Files:** use `snake_case` matching the single domain concept the file owns.
 - **Scalars and vocabulary:** include `<engine/base/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers. Keep `engine/base/math.hpp` as the clean GLM vocabulary seam.
-- **Hot-path containers:** use `ankerl::unordered_dense` on hot paths and `simdjson` for JSON parsing; never use `std::any` (`rules/ast-grep/no-std-any.yml`) or node-based `std::unordered_map` on hot paths (`rules/ast-grep/hot-path-dense-maps.yml`).
+- **Hot-path containers:** use `ankerl::unordered_dense` on hot paths and `yyjson` for JSON parsing; never use `std::any` (`rules/ast-grep/no-std-any.yml`) or node-based `std::unordered_map` on hot paths (`rules/ast-grep/hot-path-dense-maps.yml`).
 - **Retail caps and numeric widths:** keep C++ gameplay uncapped; do not hardcode classic PS1 array sizes or `999`/`9999999` literals in `games/bof3/include/` or `games/bof3/src/` (`rules/ast-grep/no-retail-caps-in-game-cpp.yml`). Compute in modern wide native types (`f32`, `f64`, `i64`, dynamic containers) unless bit-exact retail parity is explicitly required (for example `--vanilla` or hardware SPU formats).
 
 ## Shift-left and empirical engineering principles
@@ -83,19 +83,16 @@ Isolate platform, vendor, and optional-backend switches inside dedicated adapter
 - Target a soft cyclomatic complexity of `CCN <= 15` for ordinary functions and helpers, with a strict hard ceiling of `CCN < 25` (`lizard -C 24 -w engine hosts sdk games --exclude '*/tests/*'`) reserved for genuinely complex state machines, binary codecs, parsers, and dispatchers. Split large functions along domain boundaries rather than introducing pass-through wrappers.
 - Place tests strictly under the owning module's `tests/` directory, shared game fixtures in `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks in `benchmarks/`.
 
-## EnTT 4.0 modeling and usage
+## `sim::EntityStore` modeling and usage
 
-The repository vendors EnTT 4.0.0 under `third_party/entt/` with `ENTT_ID_TYPE=std::uint64_t` (`cmake/Vendors.cmake`). Follow these rules when writing ECS code:
+Simulation entities live in `sim::EntityStore` ([`engine/sim/entity_store.hpp`](../engine/sim/entity_store.hpp)), backed by generational 64-bit `core::memory::SlotMap` handles, pointer-stable `std::deque` component pools, `ankerl::unordered_dense` sparse indices, and per-entity `ModBag` extension bags. Follow these rules when writing ECS code:
 
-- **Views vs groups:** default to `registry.view<...>()` for normal queries. Reserve owning `registry.group<...>()` for measured, dense hot loops that own their component layout without conflicting with other groups (for example the 100k `Transform` + `Velocity` benchmark in `benchmarks/ecs.cpp`).
-- **Explicit driving storage:** when iteration order matters or a specific pool is smaller/sorted, call `view.use<T>()` instead of relying on pool-size heuristics (for example `propagate_transforms` in `engine/sim/src/world/hierarchy.cpp` sorts `Parent` by ascending depth and drives `view<const Parent, const Transform>()` with `use<const Parent>()`).
-- **Direct storage hoisting:** outside per-entity loops, hoist `registry.storage<T>()` once (`std::as_const(registry).storage<T>()` when you want a nullable pointer without creating missing pools), then use `contains(e)` and `get(e)` instead of repeated `try_get` / `emplace_or_replace` calls.
-- **`patch` vs raw reference:** use `registry.patch<T>(e, fn)` or `registry.replace<T>(e, ...)` whenever `on_update<T>` listeners or reactive storages must observe a change. Mutating a raw reference skips update signals (for example `SimWorld` wires `on_update<Parent>` to `mark_hierarchy_dirty` in `engine/sim/src/world/world.cpp`).
-- **`entt::reactive` over deprecated `entt::observer`:** use `entt::reactive` storages through `engine/sim/include/engine/sim/reactive.hpp` (`reactive_storage`, `observe_construct<T>`, `observe_update<T>`, `observe_destroy<T>`), iterate read-only batches via `std::as_const(reactive).view<const T>()` (EnTT 4.0's non-const `view<const T>()` in `mixin.hpp` selects a const registry pointer overload), and call `.clear()` after draining each batch.
-- **`entt::sparse_set` paging:** back entity-keyed auxiliary byte pools with paged `entt::sparse_set` (`entt::deletion_policy::swap_and_pop`) instead of hash maps to avoid hashing overhead and preserve entity-version safety (see `DynamicPodStorage` in `engine/sim/src/world/dynamic_pod_storage.cpp`).
-- **`registry.ctx()` for world state:** store per-registry metadata such as `sim::HierarchyState` in `registry.ctx()` instead of globals or side maps, and guard standalone `entt::registry` callers that do not bind `SimWorld` signals.
-- **`in_place_delete` trade-offs:** leave pools on default `swap_and_pop` for dense contiguous iteration and sorting. Opt into `in_place_delete` only when pointer stability across erasures is required, because tombstones prevent `registry.sort<T>()` until compacted.
-- **Do not store views:** construct views on the stack inside the system or function that iterates them; do not persist `entt::basic_view` instances across frames or structural mutations.
+- **Views:** default to `store.view<...>()` for queries. When iteration order matters or a specific pool is smaller/sorted, call `view.use<T>()` (for example `PropagateTransforms` sorts `Parent` by ascending depth and drives `view<const Parent, const Transform>()` with `use<const Parent>()`).
+- **Direct storage hoisting:** outside per-entity loops, hoist `store.storage<T>()` once (`std::as_const(store).storage<T>()` when you want a nullable pointer without creating missing pools), then use `contains(e)` and `get(e)` instead of repeated `try_get` / `emplace_or_replace` calls.
+- **`patch` vs raw reference:** use `store.patch<T>(e, fn)` whenever `on_update<T>` listeners or `DirtySet` trackers must observe a change. Mutating a raw reference skips update signals.
+- **`DirtySet` for reactive tracking:** use `sim::DirtySet` ([`engine/sim/dirty_set.hpp`](../engine/sim/dirty_set.hpp)) to record construct/update/destroy batches and clear them after draining.
+- **`store.ctx()` for world state:** store per-world metadata such as `sim::HierarchyState` in `store.ctx()` instead of globals or side maps.
+- **Do not store views:** construct views on the stack inside the system or function that iterates them; do not persist `EntityView` instances across frames or structural mutations.
 
 ## Comments and documentation
 

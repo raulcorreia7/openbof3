@@ -26,19 +26,19 @@ struct ByteSourceStream {
     mz_stream base{};
     const io::ByteSource* source = nullptr;
     u64 pos = 0u;
-    int32_t error = MZ_OK;
+    i32 error = MZ_OK;
 };
 
-int32_t BsOpen(void* /*stream*/, const char* /*path*/, int32_t /*mode*/) {
+i32 BsOpen(void* /*stream*/, const char* /*path*/, i32 /*mode*/) {
     return MZ_OK;
 }
 
-int32_t BsIsOpen(void* stream) {
+i32 BsIsOpen(void* stream) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
     return (bs != nullptr && bs->source != nullptr) ? MZ_OK : MZ_OPEN_ERROR;
 }
 
-int32_t BsRead(void* stream, void* buf, int32_t size) {
+i32 BsRead(void* stream, void* buf, i32 size) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
     if (bs == nullptr || bs->source == nullptr || size < 0) return MZ_PARAM_ERROR;
     if (size == 0) return 0;
@@ -52,29 +52,29 @@ int32_t BsRead(void* stream, void* buf, int32_t size) {
         return MZ_READ_ERROR;
     }
     bs->pos += *got;
-    return static_cast<int32_t>(*got);
+    return static_cast<i32>(*got);
 }
 
-int32_t BsWrite(void* /*stream*/, const void* /*buf*/, int32_t /*size*/) {
+i32 BsWrite(void* /*stream*/, const void* /*buf*/, i32 /*size*/) {
     return MZ_WRITE_ERROR;
 }
 
-int64_t BsTell(void* stream) {
+i64 BsTell(void* stream) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
-    return bs != nullptr ? static_cast<int64_t>(bs->pos) : MZ_PARAM_ERROR;
+    return bs != nullptr ? static_cast<i64>(bs->pos) : MZ_PARAM_ERROR;
 }
 
-int32_t BsSeek(void* stream, int64_t offset, int32_t origin) {
+i32 BsSeek(void* stream, i64 offset, i32 origin) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
     if (bs == nullptr || bs->source == nullptr) return MZ_PARAM_ERROR;
-    const int64_t total = static_cast<int64_t>(bs->source->size());
-    int64_t target = 0;
+    const i64 total = static_cast<i64>(bs->source->size());
+    i64 target = 0;
     switch (origin) {
     case MZ_SEEK_SET:
         target = offset;
         break;
     case MZ_SEEK_CUR:
-        target = static_cast<int64_t>(bs->pos) + offset;
+        target = static_cast<i64>(bs->pos) + offset;
         break;
     case MZ_SEEK_END:
         target = total + offset;
@@ -87,11 +87,11 @@ int32_t BsSeek(void* stream, int64_t offset, int32_t origin) {
     return MZ_OK;
 }
 
-int32_t BsClose(void* /*stream*/) {
+i32 BsClose(void* /*stream*/) {
     return MZ_OK;
 }
 
-int32_t BsError(void* stream) {
+i32 BsError(void* stream) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
     return bs != nullptr ? bs->error : MZ_PARAM_ERROR;
 }
@@ -117,17 +117,17 @@ struct MzReadSession {
         }
     }
 
-    [[nodiscard]] int32_t Open() {
+    [[nodiscard]] i32 Open() {
         zip = mz_zip_create();
         if (zip == nullptr) return MZ_MEM_ERROR;
-        const int32_t err = mz_zip_open(zip, &stream, MZ_OPEN_MODE_READ);
+        const i32 err = mz_zip_open(zip, &stream, MZ_OPEN_MODE_READ);
         open = (err == MZ_OK);
         return err;
     }
 };
 
 struct IndexedEntry {
-    int64_t cd_offset = 0;
+    i64 cd_offset = 0;
     u64 size = 0u;
     u64 compressed_size = 0u;
     u16 method = MZ_COMPRESS_METHOD_STORE;
@@ -195,11 +195,11 @@ struct IndexedDirectory {
     MzReadSession session(source);
     if (session.Open() != MZ_OK) return std::unexpected(VfsError::Corrupt);
 
-    uint64_t entry_count = 0;
+    u64 entry_count = 0;
     if (mz_zip_get_number_entry(session.zip, &entry_count) != MZ_OK) return std::unexpected(VfsError::Corrupt);
     if (entry_count > limits.max_entries) return std::unexpected(VfsError::TooLarge);
 
-    uint32_t disk_num = 0;
+    u32 disk_num = 0;
     if (mz_zip_get_disk_number_with_cd(session.zip, &disk_num) != MZ_OK || disk_num != 0u) {
         return std::unexpected(VfsError::Corrupt);
     }
@@ -216,7 +216,7 @@ struct IndexedDirectory {
     }
 
     u64 remaining = limits.max_total_size;
-    int32_t err = mz_zip_goto_first_entry(session.zip);
+    i32 err = mz_zip_goto_first_entry(session.zip);
     u64 seen = 0u;
     while (err == MZ_OK) {
         ++seen;
@@ -259,9 +259,9 @@ public:
         std::vector<std::byte> bytes(static_cast<usize>(item.size));
         usize total_read = 0u;
         while (total_read < bytes.size()) {
-            const auto chunk = static_cast<int32_t>(
-                std::min<usize>(bytes.size() - total_read, static_cast<usize>(std::numeric_limits<int32_t>::max())));
-            const int32_t got = mz_zip_entry_read(session.zip, bytes.data() + total_read, chunk);
+            const auto chunk = static_cast<i32>(
+                std::min<usize>(bytes.size() - total_read, static_cast<usize>(std::numeric_limits<i32>::max())));
+            const i32 got = mz_zip_entry_read(session.zip, bytes.data() + total_read, chunk);
             if (got <= 0) {
                 (void)mz_zip_entry_close(session.zip);
                 return std::unexpected(session.stream.error != MZ_OK ? VfsError::Io : VfsError::Corrupt);
@@ -269,8 +269,8 @@ public:
             total_read += static_cast<usize>(got);
         }
         std::byte spill{};
-        const int32_t extra = mz_zip_entry_read(session.zip, &spill, 1);
-        const int32_t close_err = mz_zip_entry_close(session.zip);
+        const i32 extra = mz_zip_entry_read(session.zip, &spill, 1);
+        const i32 close_err = mz_zip_entry_close(session.zip);
         if (extra != 0 || close_err != MZ_OK) return std::unexpected(VfsError::Corrupt);
         return std::make_unique<io::MemorySource>(std::move(bytes));
     }

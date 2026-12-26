@@ -1,5 +1,7 @@
 #pragma once
 
+#include <engine/core/scalars.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +11,7 @@ namespace sim::scaling {
 // Core units and fixed-point scales.
 inline constexpr int kPercent = 100;
 inline constexpr int kPartyEdgeMaxPct = 10;
-inline constexpr std::uint64_t kFixedPointScale = 10000U;
+inline constexpr core::u64 kFixedPointScale = 10000U;
 inline constexpr double kEnemyLevelAnchor = 2.0;
 inline constexpr double kMaxSettingFactorForHyperbolic = 1.5;
 
@@ -34,7 +36,7 @@ inline constexpr int kEnemyLevelCap = 255;
 inline constexpr int kMaxScaleCurve = 4;
 
 // Encounter tiers and enemy families.
-enum class EnemyEncounterTier : std::uint8_t {
+enum class EnemyEncounterTier : core::u8 {
     Normal = 0,
     ScriptedEvent = 1,
     MiniBoss = 2,
@@ -47,15 +49,15 @@ enum class EnemyEncounterTier : std::uint8_t {
            tier == EnemyEncounterTier::SuperBoss;
 }
 
-enum class EnemyFamily : std::uint8_t {
+enum class EnemyFamily : core::u8 {
     None = 0,
     Dragon = 1,
     Demon = 4,
 };
 
 // True ABI, integer-width, and engine-safety ceilings.
-inline constexpr std::int64_t kSafeRewardCeiling = 2'000'000'000; // s32 compare in Char_ApplyLevelUps
-inline constexpr int kEnemyHpCap = 32767;                         // s16 cap (65535 is infinite HP sentinel)
+inline constexpr core::i64 kSafeRewardCeiling = 2'000'000'000; // s32 compare in Char_ApplyLevelUps
+inline constexpr int kEnemyHpCap = 32767;                      // s16 cap (65535 is infinite HP sentinel)
 inline constexpr int kEnemyHpSentinel = 65535;
 inline constexpr int kEnemyApCap = 32767; // s16 cap (65535 is infinite AP sentinel)
 inline constexpr int kEnemyApSentinel = 65535;
@@ -200,14 +202,14 @@ inline constexpr double kWorldTierPartyAgiBase = 1.020;
 inline constexpr double kWorldTierPartyApCostBase = 0.985;
 
 [[nodiscard]] constexpr std::string_view FormatDragonTierRoman(int tier) noexcept {
-    constexpr std::array<std::string_view, static_cast<std::size_t>(kWorldTierMax)> kRomans = {
+    constexpr std::array<std::string_view, static_cast<core::usize>(kWorldTierMax)> kRomans = {
         "I",  "II",  "III",  "IV",  "V",  "VI",  "VII",  "VIII",  "IX",  "X",
         "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
     };
     if (tier < 1 || tier > kWorldTierMax) {
         return "";
     }
-    return kRomans[static_cast<std::size_t>(tier - 1)];
+    return kRomans[static_cast<core::usize>(tier - 1)];
 }
 
 inline constexpr double kPostGameLogCoeff = 0.08;
@@ -224,7 +226,7 @@ inline constexpr double kGrowthPostSlope = 0.14;
 
 inline constexpr double kBossDragonTrialHpBonusPerTier = 0.012;
 inline constexpr double kBossDragonTrialOffBonusPerTier = 0.006;
-inline constexpr std::int64_t kBossRewardBonusPct = 25;
+inline constexpr core::i64 kBossRewardBonusPct = 25;
 inline constexpr double kEnemyExpExponent = 2.00;
 inline constexpr double kEnemyCurrencyExponent = 1.60;
 
@@ -248,53 +250,53 @@ inline constexpr int kSpellCritPercentMax = 100;
 inline constexpr int kSpellCritUIMax = 50;
 inline constexpr int kSpellCritStep = 5;
 inline constexpr int kSpellCritDefaultModern = 5;
-inline constexpr std::int64_t kSpellCritIntDivisor = 45;
-inline constexpr std::int32_t kSpellCritPhysicalShareDivisor = 6;
-inline constexpr std::int32_t kSpellCritMaxNonGuaranteedPct = 40;
-inline constexpr std::int32_t kSpellCritSmoothBonus = 0;
-inline constexpr std::int32_t kSpellCritLuckyBonus = 2;
-inline constexpr std::int64_t kSpellCritDamagePercent = 150;
+inline constexpr core::i64 kSpellCritIntDivisor = 45;
+inline constexpr core::i32 kSpellCritPhysicalShareDivisor = 6;
+inline constexpr core::i32 kSpellCritMaxNonGuaranteedPct = 40;
+inline constexpr core::i32 kSpellCritSmoothBonus = 0;
+inline constexpr core::i32 kSpellCritLuckyBonus = 2;
+inline constexpr core::i64 kSpellCritDamagePercent = 150;
 
 // Shared combat, consumable, breath, equipment regen, and field hazard reference constants.
-inline constexpr std::int64_t kMagicIntSoftCap = 200;
-inline constexpr std::int64_t kHealIntSoftCap = 200;
-inline constexpr std::int64_t kCritAgiSoftCap = 120;
-inline constexpr std::int64_t kTurnSpeedAgiSoftCap = 120;
-inline constexpr std::int64_t kSkillStatSoftCap = 250;
-inline constexpr std::int64_t kSkillAgiHalfDivisor = 2;
-inline constexpr std::int64_t kBreathHpSoftCap = 1200;
-inline constexpr std::int64_t kConsumableIntScaleFactor = 2; // 0.5x dampened INT bonus vs spells
-inline constexpr std::int64_t kClassicPoolRefHp = 999;
-inline constexpr std::int64_t kClassicPoolRefAp = 999;
-inline constexpr std::int64_t kEquipRegenRefHp = 500;
-inline constexpr std::int64_t kEquipRegenMax = 999;
-inline constexpr std::uint64_t kTurnRegenBaseBp = 200U;
-inline constexpr std::uint64_t kTurnRegenApBaseBp = 225U;
-inline constexpr std::int64_t kTurnRegenStatSoftCap = 200;
-inline constexpr std::uint64_t kTurnRegenStatDivisor = 2U;
-inline constexpr std::int64_t kSproutRegenPercent = 110;
-inline constexpr std::int64_t kSproutDrainPercent = 90;
-inline constexpr std::int64_t kFloorDamageRefHp = 999;
-inline constexpr std::int64_t kFloorDamageMax = 255;
-inline constexpr std::int64_t kFishingBiteChanceMax = 16;
-inline constexpr std::int64_t kCoreStatHpDivisor = 4; // Normalizes max_hp to PWR-like scale
-inline constexpr std::int64_t kOpposedAnchor = 120;
-inline constexpr std::int64_t kOpposedMinPct = 82;
-inline constexpr std::int64_t kOpposedMaxPct = 122;
+inline constexpr core::i64 kMagicIntSoftCap = 200;
+inline constexpr core::i64 kHealIntSoftCap = 200;
+inline constexpr core::i64 kCritAgiSoftCap = 120;
+inline constexpr core::i64 kTurnSpeedAgiSoftCap = 120;
+inline constexpr core::i64 kSkillStatSoftCap = 250;
+inline constexpr core::i64 kSkillAgiHalfDivisor = 2;
+inline constexpr core::i64 kBreathHpSoftCap = 1200;
+inline constexpr core::i64 kConsumableIntScaleFactor = 2; // 0.5x dampened INT bonus vs spells
+inline constexpr core::i64 kClassicPoolRefHp = 999;
+inline constexpr core::i64 kClassicPoolRefAp = 999;
+inline constexpr core::i64 kEquipRegenRefHp = 500;
+inline constexpr core::i64 kEquipRegenMax = 999;
+inline constexpr core::u64 kTurnRegenBaseBp = 200U;
+inline constexpr core::u64 kTurnRegenApBaseBp = 225U;
+inline constexpr core::i64 kTurnRegenStatSoftCap = 200;
+inline constexpr core::u64 kTurnRegenStatDivisor = 2U;
+inline constexpr core::i64 kSproutRegenPercent = 110;
+inline constexpr core::i64 kSproutDrainPercent = 90;
+inline constexpr core::i64 kFloorDamageRefHp = 999;
+inline constexpr core::i64 kFloorDamageMax = 255;
+inline constexpr core::i64 kFishingBiteChanceMax = 16;
+inline constexpr core::i64 kCoreStatHpDivisor = 4; // Normalizes max_hp to PWR-like scale
+inline constexpr core::i64 kOpposedAnchor = 120;
+inline constexpr core::i64 kOpposedMinPct = 82;
+inline constexpr core::i64 kOpposedMaxPct = 122;
 inline constexpr double kOpposedStrengthDivisor = 220.0;
-inline constexpr std::int64_t kTriageMaxBonusPct = 15;
-inline constexpr std::int64_t kDifficultyLevelStepPct = 0;
-inline constexpr std::int64_t kDifficultyPackStepPct = 6;
-inline constexpr std::int64_t kDifficultyMaxPct = 124;
-inline constexpr std::int64_t kBreathDefAgiOrLvlWeight = 4;
+inline constexpr core::i64 kTriageMaxBonusPct = 15;
+inline constexpr core::i64 kDifficultyLevelStepPct = 0;
+inline constexpr core::i64 kDifficultyPackStepPct = 6;
+inline constexpr core::i64 kDifficultyMaxPct = 124;
+inline constexpr core::i64 kBreathDefAgiOrLvlWeight = 4;
 
-inline constexpr std::int32_t kDefaultSpellCritBonusPct = 1;
-inline constexpr std::int32_t kDefaultComebackPeakPct = 10;
-inline constexpr std::int32_t kDefaultPartyEdgePct = 10;
-inline constexpr std::int32_t kPartyEdgeHardCapPct = 15;
+inline constexpr core::i32 kDefaultSpellCritBonusPct = 1;
+inline constexpr core::i32 kDefaultComebackPeakPct = 10;
+inline constexpr core::i32 kDefaultPartyEdgePct = 10;
+inline constexpr core::i32 kPartyEdgeHardCapPct = 15;
 inline constexpr double kDefaultPostTableExp = 1.12;
 inline constexpr double kDrainApCapScale = 0.5;
-inline constexpr std::int64_t kComebackHpThresholdDivisor = 4;
+inline constexpr core::i64 kComebackHpThresholdDivisor = 4;
 inline constexpr double kDefenseMultDamp = 0.5;
 inline constexpr double kDefaultBuffMaxBonusPct = 40.0;
 inline constexpr double kDefaultDebuffRatioScale = 0.35;
@@ -302,43 +304,43 @@ inline constexpr double kDefaultDebuffRatioScale = 0.35;
 inline constexpr double kHitAgiScale = 16.0;
 inline constexpr double kEvadeAgiScale = 22.0;
 inline constexpr double kHitEvadeAgiAnchor = 30.0;
-inline constexpr std::int64_t kHitLevelStepDivisor = 4;
-inline constexpr std::int64_t kHitLevelDeltaLimit = 5;
-inline constexpr std::int64_t kHitEvasionPenaltyCap = 18;
-inline constexpr std::int64_t kHitMinPct = 25;
-inline constexpr std::int64_t kEvadeMaxPct = 65;
-inline constexpr std::int64_t kHitSmoothBonusPct = 0;
-inline constexpr std::int64_t kHitLuckyBonusPct = 4;
-inline constexpr std::int64_t kEvadeSmoothBonusPct = 0;
-inline constexpr std::int64_t kEvadeLuckyBonusPct = 4;
-inline constexpr std::int64_t kEnemyPhysicalOpposedMaxPct = 115;
-inline constexpr std::int64_t kEnemyMagicOpposedMaxPct = 118;
-inline constexpr std::int64_t kReviveClassicHitPct = 75;
-inline constexpr std::int64_t kStatusIntAnchor = 60;
-inline constexpr std::int64_t kStatusIntDeltaScale = 28;
-inline constexpr std::int64_t kStatusMinPct = 35;
-inline constexpr std::int64_t kStatusMaxPct = 95;
-inline constexpr std::int64_t kStatusSmoothBonusPct = 1;
-inline constexpr std::int64_t kStatusLuckyBonusPct = 7;
-inline constexpr std::int64_t kBuffStepCapPct = 50;
+inline constexpr core::i64 kHitLevelStepDivisor = 4;
+inline constexpr core::i64 kHitLevelDeltaLimit = 5;
+inline constexpr core::i64 kHitEvasionPenaltyCap = 18;
+inline constexpr core::i64 kHitMinPct = 25;
+inline constexpr core::i64 kEvadeMaxPct = 65;
+inline constexpr core::i64 kHitSmoothBonusPct = 0;
+inline constexpr core::i64 kHitLuckyBonusPct = 4;
+inline constexpr core::i64 kEvadeSmoothBonusPct = 0;
+inline constexpr core::i64 kEvadeLuckyBonusPct = 4;
+inline constexpr core::i64 kEnemyPhysicalOpposedMaxPct = 115;
+inline constexpr core::i64 kEnemyMagicOpposedMaxPct = 118;
+inline constexpr core::i64 kReviveClassicHitPct = 75;
+inline constexpr core::i64 kStatusIntAnchor = 60;
+inline constexpr core::i64 kStatusIntDeltaScale = 28;
+inline constexpr core::i64 kStatusMinPct = 35;
+inline constexpr core::i64 kStatusMaxPct = 95;
+inline constexpr core::i64 kStatusSmoothBonusPct = 1;
+inline constexpr core::i64 kStatusLuckyBonusPct = 7;
+inline constexpr core::i64 kBuffStepCapPct = 50;
 inline constexpr double kBuffScaleIntHalfK = 180.0;
-inline constexpr std::int64_t kDebuffCapNormal = -30;
-inline constexpr std::int64_t kDebuffCapBoss = -22;
+inline constexpr core::i64 kDebuffCapNormal = -30;
+inline constexpr core::i64 kDebuffCapBoss = -22;
 inline constexpr double kBossDebuffBaseFactor = 0.70;
 inline constexpr double kDebuffIntAnchor = 60.0;
 
-inline constexpr std::size_t kEncounterSlotCount = 8U;
+inline constexpr core::usize kEncounterSlotCount = 8U;
 
 // Exact classic 8-step damage variance table (g_BattleDamageVariance in battle_damage_rules.c).
-inline constexpr std::array<std::int16_t, 8> kClassicDamageVariance = {
+inline constexpr std::array<core::i16, 8> kClassicDamageVariance = {
     0x55, 0x5A, 0x5F, 0x64, 0x69, 0x6E, 0x73, 0x78,
 };
-inline constexpr std::size_t kClassicDamageVarianceMask = 7U;
-inline constexpr std::uint32_t kClassicNeutralVarianceIndex = 3U;
-inline constexpr std::int64_t kClassicDamageScaleShift = 8;
-inline constexpr std::int64_t kClassicMagicDefDivisor = 5;
-inline constexpr std::int64_t kClassicMagicDefFloorPct = 50;
-inline constexpr std::int64_t kClassicMagicScaleDenom = 10000;
+inline constexpr core::usize kClassicDamageVarianceMask = 7U;
+inline constexpr core::u32 kClassicNeutralVarianceIndex = 3U;
+inline constexpr core::i64 kClassicDamageScaleShift = 8;
+inline constexpr core::i64 kClassicMagicDefDivisor = 5;
+inline constexpr core::i64 kClassicMagicDefFloorPct = 50;
+inline constexpr core::i64 kClassicMagicScaleDenom = 10000;
 
 inline constexpr int kDirectorCooldownBattles = 2;
 inline constexpr int kDirectorStompTurnsMax = 3;
@@ -365,7 +367,7 @@ inline constexpr std::array<ModeValue, 5> kAreaScalingPresets = {{
 }};
 
 // Classic encounter pack spawn chances out of 16 (Area_EncounterRollEnemies).
-inline constexpr std::array<std::uint8_t, 8> kClassicEncounterSpawnChances = {
+inline constexpr std::array<core::u8, 8> kClassicEncounterSpawnChances = {
     0x10U, 0x10U, 0x10U, 0x0AU, 0x08U, 0x06U, 0x04U, 0x02U,
 };
 
@@ -376,7 +378,7 @@ inline constexpr std::array<ModeValue, 4> kFieldStepRegenPresets = {{
     {kFieldStepRegenStrong, 200},
 }};
 
-enum class EnemyStatKind : std::uint8_t {
+enum class EnemyStatKind : core::u8 {
     Hp,
     Ap,
     Power,
@@ -385,7 +387,7 @@ enum class EnemyStatKind : std::uint8_t {
     Intelligence,
 };
 
-enum class AbilityStatAxis : std::uint8_t {
+enum class AbilityStatAxis : core::u8 {
     None,
     MaxHp,
     MaxAp,
@@ -397,25 +399,25 @@ enum class AbilityStatAxis : std::uint8_t {
 };
 
 struct CombatStatBlock {
-    std::int64_t max_hp = 0;
-    std::int64_t max_ap = 0;
-    std::int64_t power = 0;
-    std::int64_t defense = 0;
-    std::int64_t agility = 0;
-    std::int64_t intelligence = 0;
-    std::int64_t level = 0;
+    core::i64 max_hp = 0;
+    core::i64 max_ap = 0;
+    core::i64 power = 0;
+    core::i64 defense = 0;
+    core::i64 agility = 0;
+    core::i64 intelligence = 0;
+    core::i64 level = 0;
 };
 
 struct CombatantSnapshot {
-    std::int32_t level = 0;
-    std::int32_t hp = 0;
-    std::int32_t max_hp = 0;
-    std::int32_t ap = 0;
-    std::int32_t max_ap = 0;
-    std::int32_t power = 0;
-    std::int32_t defense = 0;
-    std::int32_t agility = 0;
-    std::int32_t intelligence = 0;
+    core::i32 level = 0;
+    core::i32 hp = 0;
+    core::i32 max_hp = 0;
+    core::i32 ap = 0;
+    core::i32 max_ap = 0;
+    core::i32 power = 0;
+    core::i32 defense = 0;
+    core::i32 agility = 0;
+    core::i32 intelligence = 0;
     bool is_party = false;
 
     [[nodiscard]] constexpr CombatStatBlock ToStatBlock() const noexcept {
@@ -431,7 +433,7 @@ struct CombatantSnapshot {
     }
 };
 
-enum class FormationBonusKind : std::uint8_t {
+enum class FormationBonusKind : core::u8 {
     Offense = 0,
     Defense = 1,
     Magic = 2,
@@ -439,7 +441,7 @@ enum class FormationBonusKind : std::uint8_t {
     Regen = 4,
 };
 
-enum class BattleFormationId : std::uint8_t {
+enum class BattleFormationId : core::u8 {
     Normal = 0,
     Attack = 1,
     Defense = 2,
