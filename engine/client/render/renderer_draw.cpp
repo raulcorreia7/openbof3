@@ -1,6 +1,6 @@
-#include "renderer_impl.hpp"
-
 #include <engine/core/memory/arena.hpp>
+
+#include "renderer_impl.hpp"
 
 #include <algorithm>
 #include <array>

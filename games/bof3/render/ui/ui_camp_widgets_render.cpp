@@ -73,8 +73,8 @@ void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings&
     RenderCampRow(ctx, 1u, FormatStack("NEXT {}", next_exp).View(), false);
     RenderCampRow(ctx, 2u, FormatStack("PWR {}  DEF {}", attrs.power, attrs.defense).View(), false);
     RenderCampRow(ctx, kRowAglInt, FormatStack("AGL {}  INT {}", attrs.agility, attrs.intelligence).View(), false);
-    RenderCampRow(ctx, kRowLckAcc,
-                  FormatStack("LCK {}  ACC {}%", attrs.luck, static_cast<i64>(attrs.accuracy)).View(), false);
+    RenderCampRow(ctx, kRowLckAcc, FormatStack("LCK {}  ACC {}%", attrs.luck, static_cast<i64>(attrs.accuracy)).View(),
+                  false);
     const auto master_text =
         master.has_value() ? FormatStack("Master #{}", static_cast<u32>(*master) + 1u) : StackText<>{};
     RenderCampRow(ctx, kRowMaster, master.has_value() ? master_text.View() : StrView{"Master: None"}, false);
@@ -174,14 +174,12 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore&
                                      kSmallFontPx, badge, kLowStatColor, kDefaultTextLayer, ctx.viewport_w,
                                      ctx.viewport_h);
     }
-    (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyHpOffsetY, kSmallFontPx,
-                                 FormatStack("HP {}/{}", hp, attrs.max_hp).View(),
-                                 ResolveHpColor(hp, attrs.max_hp, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w,
-                                 ctx.viewport_h);
-    (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyApOffsetY, kSmallFontPx,
-                                 FormatStack("AP {}/{}", ap, attrs.max_ap).View(),
-                                 ResolveApColor(ap, attrs.max_ap, hp <= 0, ctx.pal.text), kDefaultTextLayer,
-                                 ctx.viewport_w, ctx.viewport_h);
+    (void)ctx.presenter.DrawText(
+        ctx.out, ctx.canvas, tx, cy + kPartyHpOffsetY, kSmallFontPx, FormatStack("HP {}/{}", hp, attrs.max_hp).View(),
+        ResolveHpColor(hp, attrs.max_hp, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w, ctx.viewport_h);
+    (void)ctx.presenter.DrawText(
+        ctx.out, ctx.canvas, tx, cy + kPartyApOffsetY, kSmallFontPx, FormatStack("AP {}/{}", ap, attrs.max_ap).View(),
+        ResolveApColor(ap, attrs.max_ap, hp <= 0, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w, ctx.viewport_h);
 }
 
 void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, usize selected_member) {

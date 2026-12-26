@@ -117,8 +117,8 @@ void BenchAllocators() {
 
     const f64 p99_sys = MeasureP99Ns([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, 20000);
     const f64 p99_mi = MeasureP99Ns([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, 20000);
-    const f64 p99_arena = MeasureP99Ns(
-        [&](usize s) { return varena.AllocBytes(s, 16u); }, [&](void*) { varena.clear(); }, 20000);
+    const f64 p99_arena =
+        MeasureP99Ns([&](usize s) { return varena.AllocBytes(s, 16u); }, [&](void*) { varena.clear(); }, 20000);
 
     // RSS before/after purge on 32 MiB burst
     std::vector<void*> burst;

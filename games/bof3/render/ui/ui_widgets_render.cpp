@@ -336,12 +336,12 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         }
 
         const f32 sx = cx + kCardStatOffsetX;
-        (void)presenter.DrawText(out, c, sx, kCardY + kCardApOffsetY, kSmallFontPx, FormatStack("AP {}", card.ap).View(),
-                                 ResolveApColor(card.ap, card.max_ap, ko, pal.text), kDefaultTextLayer, viewport_w,
-                                 viewport_h);
-        (void)presenter.DrawText(out, c, sx, kCardY + kCardHpOffsetY, kSmallFontPx, FormatStack("HP {}", card.hp).View(),
-                                 ResolveHpColor(card.hp, card.max_hp, pal.text), kDefaultTextLayer, viewport_w,
-                                 viewport_h);
+        (void)presenter.DrawText(
+            out, c, sx, kCardY + kCardApOffsetY, kSmallFontPx, FormatStack("AP {}", card.ap).View(),
+            ResolveApColor(card.ap, card.max_ap, ko, pal.text), kDefaultTextLayer, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, sx, kCardY + kCardHpOffsetY, kSmallFontPx,
+                                 FormatStack("HP {}", card.hp).View(), ResolveHpColor(card.hp, card.max_hp, pal.text),
+                                 kDefaultTextLayer, viewport_w, viewport_h);
     }
 
     RenderBattleSubmenuWindow(presenter, out, c, hud, skin, pal, tick, viewport_w, viewport_h);

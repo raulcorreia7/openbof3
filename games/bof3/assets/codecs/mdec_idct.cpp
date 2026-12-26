@@ -3,17 +3,17 @@
 #include <bit>
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-#include <immintrin.h>
-#define BOF3_MDEC_HAS_X86_AVX2_TARGET 1
+  #include <immintrin.h>
+  #define BOF3_MDEC_HAS_X86_AVX2_TARGET 1
 #else
-#define BOF3_MDEC_HAS_X86_AVX2_TARGET 0
+  #define BOF3_MDEC_HAS_X86_AVX2_TARGET 0
 #endif
 
 #if defined(__ARM_NEON) || defined(__aarch64__)
-#include <arm_neon.h>
-#define BOF3_MDEC_HAS_NEON 1
+  #include <arm_neon.h>
+  #define BOF3_MDEC_HAS_NEON 1
 #else
-#define BOF3_MDEC_HAS_NEON 0
+  #define BOF3_MDEC_HAS_NEON 0
 #endif
 
 namespace bof3::assets::codecs::mdec::detail {
@@ -48,8 +48,8 @@ void AccumulateColumnScalar(const Block& coeff, usize col, u32 rows,
                             std::array<std::array<i32, kBlockDim>, kBlockDim>& sums) noexcept {
     const i32* h_row = kHorizBasis.data() + col * kBlockDim;
     if (rows == 1u) {
-        const i32 v_dc = WrapSigned(
-            ((i32{coeff[col]} * kVertBasis[0]) >> kIdctProductShift) >> kIdctVerticalOutShift, kIdctVerticalBits);
+        const i32 v_dc = WrapSigned(((i32{coeff[col]} * kVertBasis[0]) >> kIdctProductShift) >> kIdctVerticalOutShift,
+                                    kIdctVerticalBits);
         std::array<i32, kBlockDim> h_line{};
         for (usize x = 0u; x < kBlockDim; ++x) h_line[x] = (v_dc * h_row[x]) >> kIdctProductShift;
         for (usize y = 0u; y < kBlockDim; ++y) {
@@ -90,8 +90,8 @@ __attribute__((target("avx2"))) __m256i WrapSignedAvx2(__m256i val, i32 bits) no
 __attribute__((target("avx2"))) __m128i ClampAndPackRowAvx2(__m256i sum) noexcept {
     const __m256i wrapped = WrapSignedAvx2(sum, kIdctHorizontalBits);
     const __m256i shifted = _mm256_srai_epi32(_mm256_add_epi32(wrapped, _mm256_set1_epi32(kIdctBias)), kIdctOutShift);
-    const __m256i clamped =
-        _mm256_min_epi32(_mm256_max_epi32(shifted, _mm256_set1_epi32(kSignedByteMin)), _mm256_set1_epi32(kSignedByteMax));
+    const __m256i clamped = _mm256_min_epi32(_mm256_max_epi32(shifted, _mm256_set1_epi32(kSignedByteMin)),
+                                             _mm256_set1_epi32(kSignedByteMax));
     const __m256i packed = _mm256_packs_epi32(clamped, clamped);
     const __m256i ordered = _mm256_permute4x64_epi64(packed, 0xD8);
     return _mm256_castsi256_si128(ordered);

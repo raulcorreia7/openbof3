@@ -97,8 +97,8 @@ void BenchMdecAndScaling() {
     scale_bench.run("ComputeEncounterSpawnChances + RollDynamicReinforcementCount (DT 0..20)", [&] {
         i64 acc = 0;
         for (i32 dt = 0; dt <= 20; ++dt) {
-            const auto chances = sim::scaling::ComputeEncounterSpawnChances(0, 0, 0, 20, dt,
-                                                                            sim::scaling::kEnemyPackAdaptive);
+            const auto chances =
+                sim::scaling::ComputeEncounterSpawnChances(0, 0, 0, 20, dt, sim::scaling::kEnemyPackAdaptive);
             acc += chances[3] + sim::scaling::RollDynamicReinforcementCount(dt, dt * 97 + 1, 1);
         }
         nb::doNotOptimizeAway(acc);

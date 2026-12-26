@@ -239,7 +239,8 @@ TEST_CASE("bof3::assets::codecs::mdec Idct2d runtime SIMD matches scalar bit-exa
         Block coeff{};
         u64 col_rows = 0u;
         for (usize r = 0u; r < 8u; ++r) {
-            coeff[r * 8u] = static_cast<i16>(r % 2u == 0u ? 1900 - static_cast<i32>(r) * 210 : -1850 + static_cast<i32>(r) * 190);
+            coeff[r * 8u] =
+                static_cast<i16>(r % 2u == 0u ? 1900 - static_cast<i32>(r) * 210 : -1850 + static_cast<i32>(r) * 190);
             col_rows |= u64{1} << r;
         }
         check_case(coeff, 1u, col_rows);
