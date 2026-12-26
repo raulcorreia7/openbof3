@@ -104,25 +104,12 @@ endfunction()
 
 _stage_client_compat_headers(engine_client ${_client_core_headers})
 
-target_include_directories(engine_client SYSTEM PRIVATE ${ENGINE_MINIAUDIO_INCLUDE_DIR})
-if(TARGET PkgConfig::ENGINE_MINIAUDIO)
-	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_MINIAUDIO)
-else()
-	target_sources(engine_client PRIVATE audio/miniaudio.c)
-	target_link_libraries(engine_client PRIVATE ${CMAKE_DL_LIBS})
-endif()
-find_path(ENGINE_VORBIS_ADAPTER miniaudio_libvorbis.h HINTS ${ENGINE_MINIAUDIO_INCLUDE_DIR} PATH_SUFFIXES extras)
-find_path(ENGINE_OPUS_ADAPTER miniaudio_libopus.h HINTS ${ENGINE_MINIAUDIO_INCLUDE_DIR} PATH_SUFFIXES extras)
-if(ENGINE_VORBISFILE_FOUND AND ENGINE_VORBIS_ADAPTER)
-	target_include_directories(engine_client SYSTEM PRIVATE ${ENGINE_VORBIS_ADAPTER})
-	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_VORBISFILE)
-	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBVORBIS=1)
-endif()
-if(ENGINE_OPUSFILE_FOUND AND ENGINE_OPUS_ADAPTER)
-	target_include_directories(engine_client SYSTEM PRIVATE ${ENGINE_OPUS_ADAPTER})
-	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_OPUSFILE)
-	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBOPUS=1)
-endif()
+target_sources(engine_client PRIVATE audio/miniaudio.c)
+target_link_libraries(engine_client PRIVATE miniaudio::miniaudio)
+set_source_files_properties(audio/miniaudio.c PROPERTIES
+	LANGUAGE C
+	COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>"
+)
 if(TARGET engine::slang)
 	target_sources(engine_client PRIVATE
 		render/renderer.cpp

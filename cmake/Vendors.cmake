@@ -76,7 +76,12 @@ endif()
 # Luau 0.750 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_LUAU_SOURCE_DIR "" CACHE PATH "Offline local override directory for Luau source tree")
-option(OPENBOF3_LUAU_CODEGEN "Enable Luau native CodeGen when CodeGen sources are present" ON)
+if(ANDROID OR EMSCRIPTEN)
+	# Android API 29+ restricts W^X anonymous executable pages; wasm32 has no native JIT.
+	set(OPENBOF3_LUAU_CODEGEN OFF CACHE BOOL "Enable Luau native CodeGen when CodeGen sources are present" FORCE)
+else()
+	option(OPENBOF3_LUAU_CODEGEN "Enable Luau native CodeGen when CodeGen sources are present" ON)
+endif()
 
 if(NOT TARGET Luau::VM)
 	if(OPENBOF3_LUAU_SOURCE_DIR)
@@ -88,6 +93,12 @@ if(NOT TARGET Luau::VM)
 		message(FATAL_ERROR "Luau source not found under '${_luau_dir}' (offline-first build; no network fetch)")
 	endif()
 	add_subdirectory("${_luau_dir}" "${PROJECT_BINARY_DIR}/third_party/luau" EXCLUDE_FROM_ALL)
+	foreach(_luau_tgt IN ITEMS Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Luau.CodeGen)
+		if(TARGET ${_luau_tgt})
+			set_target_properties(${_luau_tgt} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+			target_compile_options(${_luau_tgt} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>)
+		endif()
+	endforeach()
 	add_library(Luau::Common ALIAS Luau.Common)
 	add_library(Luau::Ast ALIAS Luau.Ast)
 	add_library(Luau::Bytecode ALIAS Luau.Bytecode)
@@ -95,6 +106,112 @@ if(NOT TARGET Luau::VM)
 	add_library(Luau::VM ALIAS Luau.VM)
 	if(OPENBOF3_LUAU_CODEGEN AND TARGET Luau.CodeGen)
 		add_library(Luau::CodeGen ALIAS Luau.CodeGen)
+	endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# yyjson 0.11.1 (MIT)
+# ---------------------------------------------------------------------------
+set(OPENBOF3_YYJSON_SOURCE_DIR "" CACHE PATH "Offline local override for yyjson source tree")
+if(NOT TARGET yyjson::yyjson)
+	if(OPENBOF3_YYJSON_SOURCE_DIR)
+		set(_yyjson_dir "${OPENBOF3_YYJSON_SOURCE_DIR}")
+	else()
+		set(_yyjson_dir "${_vendors_tp}/yyjson")
+	endif()
+	if(NOT EXISTS "${_yyjson_dir}/yyjson.c" OR NOT EXISTS "${_yyjson_dir}/yyjson.h")
+		message(FATAL_ERROR "yyjson sources not found under '${_yyjson_dir}' (offline-first build; no network fetch)")
+	endif()
+	add_library(yyjson STATIC "${_yyjson_dir}/yyjson.c")
+	add_library(yyjson::yyjson ALIAS yyjson)
+	set_target_properties(yyjson PROPERTIES
+		C_STANDARD 90
+		C_STANDARD_REQUIRED ON
+		POSITION_INDEPENDENT_CODE ON
+	)
+	target_include_directories(yyjson SYSTEM PUBLIC $<BUILD_INTERFACE:${_yyjson_dir}>)
+	target_compile_options(yyjson PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
+endif()
+
+# ---------------------------------------------------------------------------
+# GLM 1.0.3 (MIT, header-only)
+# ---------------------------------------------------------------------------
+set(OPENBOF3_GLM_SOURCE_DIR "" CACHE PATH "Offline local override for GLM headers")
+if(NOT TARGET glm::glm)
+	if(OPENBOF3_GLM_SOURCE_DIR)
+		set(_glm_dir "${OPENBOF3_GLM_SOURCE_DIR}")
+	else()
+		set(_glm_dir "${_vendors_tp}/glm")
+	endif()
+	if(NOT EXISTS "${_glm_dir}/glm/glm.hpp")
+		message(FATAL_ERROR "GLM headers not found under '${_glm_dir}' (offline-first build; no network fetch)")
+	endif()
+	add_library(glm_headers INTERFACE)
+	add_library(glm::glm ALIAS glm_headers)
+	target_include_directories(glm_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_glm_dir}>)
+	set(GLM_INCLUDE_DIR "${_glm_dir}" CACHE PATH "Vendored GLM include root" FORCE)
+endif()
+
+# ---------------------------------------------------------------------------
+# miniaudio 0.11.26 (MIT-0 OR Unlicense, decoder-only)
+# ---------------------------------------------------------------------------
+set(OPENBOF3_MINIAUDIO_SOURCE_DIR "" CACHE PATH "Offline local override for miniaudio.h")
+if(NOT TARGET miniaudio::miniaudio)
+	if(OPENBOF3_MINIAUDIO_SOURCE_DIR)
+		set(_ma_dir "${OPENBOF3_MINIAUDIO_SOURCE_DIR}")
+	else()
+		set(_ma_dir "${_vendors_tp}/miniaudio")
+	endif()
+	if(NOT EXISTS "${_ma_dir}/miniaudio.h")
+		message(FATAL_ERROR "miniaudio.h not found under '${_ma_dir}' (offline-first build; no network fetch)")
+	endif()
+	add_library(miniaudio_headers INTERFACE)
+	add_library(miniaudio::miniaudio ALIAS miniaudio_headers)
+	target_include_directories(miniaudio_headers SYSTEM INTERFACE $<BUILD_INTERFACE:${_ma_dir}>)
+endif()
+
+# ---------------------------------------------------------------------------
+# libzip 1.12.1 (BSD-3-Clause, portable static archive codec)
+# ---------------------------------------------------------------------------
+set(OPENBOF3_LIBZIP_SOURCE_DIR "" CACHE PATH "Offline local override for libzip source tree")
+if(TARGET ZLIB::ZLIB AND NOT EMSCRIPTEN AND NOT TARGET libzip::zip)
+	if(OPENBOF3_LIBZIP_SOURCE_DIR)
+		set(_libzip_dir "${OPENBOF3_LIBZIP_SOURCE_DIR}")
+	else()
+		set(_libzip_dir "${_vendors_tp}/libzip")
+	endif()
+	if(EXISTS "${_libzip_dir}/CMakeLists.txt")
+		set(_saved_build_shared_libs "${BUILD_SHARED_LIBS}")
+		set(BUILD_SHARED_LIBS OFF)
+		if(NOT TARGET zstd::libzstd_static AND TARGET PkgConfig::ENGINE_ZSTD)
+			add_library(openbof_zstd_compat INTERFACE)
+			target_link_libraries(openbof_zstd_compat INTERFACE PkgConfig::ENGINE_ZSTD)
+			add_library(zstd::libzstd_static ALIAS openbof_zstd_compat)
+		endif()
+		set(LIBZIP_DO_INSTALL OFF CACHE BOOL "" FORCE)
+		set(ENABLE_ZSTD ON CACHE BOOL "" FORCE)
+		set(ENABLE_BZIP2 OFF CACHE BOOL "" FORCE)
+		set(ENABLE_LZMA OFF CACHE BOOL "" FORCE)
+		set(ENABLE_OPENSSL OFF CACHE BOOL "" FORCE)
+		set(ENABLE_GNUTLS OFF CACHE BOOL "" FORCE)
+		set(ENABLE_MBEDTLS OFF CACHE BOOL "" FORCE)
+		set(ENABLE_COMMONCRYPTO OFF CACHE BOOL "" FORCE)
+		set(ENABLE_WINDOWS_CRYPTO OFF CACHE BOOL "" FORCE)
+		set(BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+		set(BUILD_REGRESS OFF CACHE BOOL "" FORCE)
+		set(BUILD_OSSFUZZ OFF CACHE BOOL "" FORCE)
+		set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+		set(BUILD_DOC OFF CACHE BOOL "" FORCE)
+		add_subdirectory("${_libzip_dir}" "${PROJECT_BINARY_DIR}/third_party/libzip" EXCLUDE_FROM_ALL)
+		set(BUILD_SHARED_LIBS "${_saved_build_shared_libs}")
+		if(TARGET zip)
+			set_target_properties(zip PROPERTIES
+				C_STANDARD 11
+				C_STANDARD_REQUIRED ON
+				POSITION_INDEPENDENT_CODE ON
+			)
+			target_compile_options(zip PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
+		endif()
 	endif()
 endif()
 
@@ -186,14 +303,10 @@ if(NOT TARGET cgltf::cgltf)
 endif()
 
 # ---------------------------------------------------------------------------
-# md4c 0.5.3 (MIT)
+# md4c 0.5.3 (MIT, offline-first pinned to preserve 0.5.x enum ABI)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_MD4C_SOURCE_DIR "" CACHE PATH "Offline local override for md4c source tree")
-option(OPENBOF_PREFER_SYSTEM_MD4C "Prefer ABI-compatible installed system md4c for public <md4c.h> consumers" ON)
-
-set(_md4c_pinned_version "0.5.3")
-set(_md4c_pinned_url "https://codeload.github.com/mity/md4c/tar.gz/refs/tags/release-0.5.3")
-set(_md4c_pinned_sha256 "353c346f376b87c954a13f3415ede2d51264cc61dc5abcd38ff1d2aa0d059b9e")
+option(OPENBOF_PREFER_SYSTEM_MD4C "Prefer ABI-compatible installed system md4c for public <md4c.h> consumers" OFF)
 
 if(NOT TARGET md4c::md4c)
 	if(OPENBOF3_MD4C_SOURCE_DIR)
@@ -202,22 +315,7 @@ if(NOT TARGET md4c::md4c)
 		set(_md4c_root "${_vendors_tp}/md4c")
 	endif()
 	if(NOT EXISTS "${_md4c_root}/md4c.c" OR NOT EXISTS "${_md4c_root}/entity.c")
-		include(FetchContent)
-		FetchContent_Declare(
-			md4c_src
-			URL "${_md4c_pinned_url}"
-			URL_HASH "SHA256=${_md4c_pinned_sha256}"
-			DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-		)
-		FetchContent_MakeAvailable(md4c_src)
-		if(EXISTS "${md4c_src_SOURCE_DIR}/src/md4c.c")
-			set(_md4c_root "${md4c_src_SOURCE_DIR}/src")
-		else()
-			set(_md4c_root "${md4c_src_SOURCE_DIR}")
-		endif()
-	endif()
-	if(NOT EXISTS "${_md4c_root}/md4c.c" OR NOT EXISTS "${_md4c_root}/entity.c")
-		message(FATAL_ERROR "md4c sources not found under '${_md4c_root}'")
+		message(FATAL_ERROR "md4c sources not found under '${_md4c_root}' (offline-first build; no network fetch)")
 	endif()
 	add_library(md4c_parser STATIC
 		"${_md4c_root}/md4c.c"
@@ -230,6 +328,7 @@ if(NOT TARGET md4c::md4c)
 		POSITION_INDEPENDENT_CODE ON
 	)
 	target_include_directories(md4c_parser SYSTEM PUBLIC $<BUILD_INTERFACE:${_md4c_root}>)
+	target_compile_options(md4c_parser PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
 endif()
 
 if(NOT TARGET md4c::client)
@@ -277,8 +376,12 @@ if(ENABLE_BOX3D AND NOT TARGET box3d::box3d)
 		set(BOX3D_VALIDATE OFF CACHE BOOL "" FORCE)
 		set(BOX3D_PROFILE OFF CACHE BOOL "" FORCE)
 		add_subdirectory("${_box3d_dir}" "${PROJECT_BINARY_DIR}/third_party/box3d" EXCLUDE_FROM_ALL)
-		if(TARGET box3d AND NOT TARGET box3d::box3d)
-			add_library(box3d::box3d ALIAS box3d)
+		if(TARGET box3d)
+			set_target_properties(box3d PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+			target_compile_options(box3d PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
+			if(NOT TARGET box3d::box3d)
+				add_library(box3d::box3d ALIAS box3d)
+			endif()
 		endif()
 	else()
 		message(STATUS "ENABLE_BOX3D=ON requested, but Box3D source not found under '${_box3d_dir}'; falling back to built-in deterministic physics.")
@@ -301,6 +404,8 @@ if((OPENBOF3_ALLOCATOR STREQUAL "mimalloc" OR ENABLE_BENCHMARKS) AND NOT TARGET 
 	set(MI_BUILD_STATIC ON CACHE BOOL "" FORCE)
 	set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
 	set(MI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+	# Never override global malloc/free: dlopen RTLD_LOCAL, Windows CRT, macOS two-level
+	# namespaces, and Android Bionic crash across DSO/plugin boundaries.
 	set(MI_OVERRIDE OFF CACHE BOOL "" FORCE)
 	set(MI_INSTALL_TOPLEVEL OFF CACHE BOOL "" FORCE)
 	add_subdirectory("${_mi_dir}" "${PROJECT_BINARY_DIR}/third_party/mimalloc" EXCLUDE_FROM_ALL)
@@ -311,28 +416,28 @@ endif()
 set(ENGINE_ALLOCATOR "${OPENBOF3_ALLOCATOR}")
 
 # ---------------------------------------------------------------------------
-# Optional RmlUi 6.x backend (OFF by default)
+# Optional RmlUi 6.x backend (OFF by default, offline-first)
 # ---------------------------------------------------------------------------
 option(OPENBOF_ENABLE_RMLUI "Enable optional RmlUi 6.x UI backend" OFF)
 set(OPENBOF_RMLUI_SOURCE_DIR "" CACHE PATH "Offline local override for RmlUi 6.x source tree")
 
 if(OPENBOF_ENABLE_RMLUI AND NOT TARGET RmlUi::Core)
 	set(RMLUI_BACKEND "none" CACHE STRING "RmlUi backend" FORCE)
+	set(RMLUI_FONT_ENGINE "none" CACHE STRING "RmlUi font engine" FORCE)
 	set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
 	set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
-	if(OPENBOF_RMLUI_SOURCE_DIR AND EXISTS "${OPENBOF_RMLUI_SOURCE_DIR}/CMakeLists.txt")
-		add_subdirectory("${OPENBOF_RMLUI_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_deps/rmlui" EXCLUDE_FROM_ALL)
+	set(RMLUI_THIRDPARTY_CONTAINERS OFF CACHE BOOL "" FORCE)
+	if(OPENBOF_RMLUI_SOURCE_DIR)
+		set(_rmlui_dir "${OPENBOF_RMLUI_SOURCE_DIR}")
+	else()
+		set(_rmlui_dir "${_vendors_tp}/rmlui")
+	endif()
+	if(EXISTS "${_rmlui_dir}/CMakeLists.txt")
+		add_subdirectory("${_rmlui_dir}" "${PROJECT_BINARY_DIR}/third_party/rmlui" EXCLUDE_FROM_ALL)
 	else()
 		find_package(RmlUi CONFIG QUIET)
 		if(NOT RmlUi_FOUND)
-			include(FetchContent)
-			FetchContent_Declare(
-				rmlui_src
-				GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
-				GIT_TAG 6.1
-				GIT_SHALLOW TRUE
-			)
-			FetchContent_MakeAvailable(rmlui_src)
+			message(FATAL_ERROR "OPENBOF_ENABLE_RMLUI=ON requires local RmlUi at '${_rmlui_dir}' or installed RmlUi CONFIG (offline-first build; no network fetch)")
 		endif()
 	endif()
 endif()

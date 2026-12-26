@@ -1,69 +1,84 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/raii/unique_resource.hpp>
 
 #include <algorithm>
 #include <limits>
-#include <simdjson.h>
+#include <yyjson.h>
 
 namespace core::json {
 
 namespace {
 
-[[nodiscard]] Expected<Value, Str> ConvertElement(simdjson::dom::element elem, usize depth);
+[[nodiscard]] Expected<Value, Str> ConvertValue(yyjson_val* val, usize depth);
 
-[[nodiscard]] Expected<Value, Str> ConvertArray(simdjson::dom::array arr, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertArray(yyjson_val* arr, usize depth) {
     Value::Array out;
-    out.reserve(arr.size());
-    for (const simdjson::dom::element item : arr) {
-        auto parsed = ConvertElement(item, depth + 1u);
+    out.reserve(yyjson_arr_size(arr));
+    usize idx = 0;
+    usize max = 0;
+    yyjson_val* item = nullptr;
+    yyjson_arr_foreach(arr, idx, max, item) {
+        auto parsed = ConvertValue(item, depth + 1u);
         if (!parsed) return std::unexpected(std::move(parsed.error()));
         out.push_back(std::move(*parsed));
     }
     return Value{std::move(out)};
 }
 
-[[nodiscard]] Expected<Value, Str> ConvertObject(simdjson::dom::object obj, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertObject(yyjson_val* obj, usize depth) {
     Value::Object out;
-    out.reserve(obj.size());
-    for (const auto entry : obj) {
-        auto parsed = ConvertElement(entry.value, depth + 1u);
+    out.reserve(yyjson_obj_size(obj));
+    usize idx = 0;
+    usize max = 0;
+    yyjson_val* key = nullptr;
+    yyjson_val* item = nullptr;
+    yyjson_obj_foreach(obj, idx, max, key, item) {
+        auto parsed = ConvertValue(item, depth + 1u);
         if (!parsed) return std::unexpected(std::move(parsed.error()));
-        out.emplace_back(Str{entry.key}, std::move(*parsed));
+        out.emplace_back(Str{yyjson_get_str(key), yyjson_get_len(key)}, std::move(*parsed));
     }
     return Value{std::move(out)};
 }
 
-template <typename ElemType> [[nodiscard]] Str UnsupportedElementError(ElemType type) {
-    if constexpr (requires { ElemType::BIGINT; }) {
-        if (type == ElemType::BIGINT) {
-            return Str{"bigint json values are not supported"};
-        }
+[[nodiscard]] Expected<Value, Str> ConvertNumber(yyjson_val* val) {
+    if (yyjson_is_sint(val)) {
+        return Value{static_cast<i64>(yyjson_get_sint(val))};
     }
-    return Str{"unsupported json element type"};
+    if (yyjson_is_uint(val)) {
+        const u64 u = static_cast<u64>(yyjson_get_uint(val));
+        if (u <= static_cast<u64>(std::numeric_limits<i64>::max())) {
+            return Value{static_cast<i64>(u)};
+        }
+        return Value{u};
+    }
+    if (yyjson_is_real(val)) {
+        return Value{static_cast<f64>(yyjson_get_real(val))};
+    }
+    return std::unexpected(Str{"unsupported json number subtype"});
 }
 
-[[nodiscard]] Expected<Value, Str> ConvertElement(simdjson::dom::element elem, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertValue(yyjson_val* val, usize depth) {
+    if (val == nullptr) {
+        return std::unexpected(Str{"null json value pointer"});
+    }
     if (depth > kMaxParseDepth) {
         return std::unexpected(Str{"json nesting depth exceeds limit"});
     }
-    switch (elem.type()) {
-    case simdjson::dom::element_type::NULL_VALUE:
+    switch (yyjson_get_type(val)) {
+    case YYJSON_TYPE_NULL:
         return Value{};
-    case simdjson::dom::element_type::BOOL:
-        return Value{bool{elem}};
-    case simdjson::dom::element_type::INT64:
-        return Value{i64{elem}};
-    case simdjson::dom::element_type::UINT64:
-        return Value{u64{elem}};
-    case simdjson::dom::element_type::DOUBLE:
-        return Value{f64{elem}};
-    case simdjson::dom::element_type::STRING:
-        return Value{Str{StrView{elem}}};
-    case simdjson::dom::element_type::ARRAY:
-        return ConvertArray(simdjson::dom::array{elem}, depth);
-    case simdjson::dom::element_type::OBJECT:
-        return ConvertObject(simdjson::dom::object{elem}, depth);
+    case YYJSON_TYPE_BOOL:
+        return Value{yyjson_get_bool(val)};
+    case YYJSON_TYPE_NUM:
+        return ConvertNumber(val);
+    case YYJSON_TYPE_STR:
+        return Value{Str{yyjson_get_str(val), yyjson_get_len(val)}};
+    case YYJSON_TYPE_ARR:
+        return ConvertArray(val, depth);
+    case YYJSON_TYPE_OBJ:
+        return ConvertObject(val, depth);
     default:
-        return std::unexpected(UnsupportedElementError(elem.type()));
+        return std::unexpected(Str{"unsupported json element type"});
     }
 }
 
@@ -127,14 +142,14 @@ Expected<Value, Str> ParseText(StrView text) {
     if (text.empty()) {
         return std::unexpected(Str{"json input is empty"});
     }
-    const simdjson::padded_string padded{text};
-    simdjson::dom::parser parser;
-    simdjson::dom::element root;
-    const simdjson::error_code ec = parser.parse(padded).get(root);
-    if (ec != simdjson::SUCCESS) {
-        return std::unexpected(Str{simdjson::error_message(ec)});
+    yyjson_read_err err{};
+    auto doc = core::raii::MakeUniqueResource(
+        yyjson_read_opts(const_cast<char*>(text.data()), text.size(), YYJSON_READ_NOFLAG, nullptr, &err),
+        [](yyjson_doc* d) noexcept { yyjson_doc_free(d); });
+    if (!doc) {
+        return std::unexpected(Str{err.msg != nullptr ? err.msg : "json parse failed"});
     }
-    return ConvertElement(root, 0u);
+    return ConvertValue(yyjson_doc_get_root(doc.Get()), 0u);
 }
 
 } // namespace core::json

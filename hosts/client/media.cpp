@@ -320,7 +320,10 @@ bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
         return false;
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
     m_opening = PlayingMovie();
-    return mute_audio ? true : m_audio->OpenSdlStream();
+    if (!mute_audio && !m_audio->OpenSdlStream()) {
+        std::cerr << "Warning: audio output unavailable on this host; continuing in silent mode.\n";
+    }
+    return true;
 }
 
 u32 Media::RequestedScore() const noexcept {

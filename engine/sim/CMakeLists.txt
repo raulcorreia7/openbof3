@@ -100,7 +100,7 @@ openbof_library(engine_sim
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
-		PkgConfig::SIMDJSON
+		yyjson::yyjson
 )
 if(NOT EMSCRIPTEN)
 	target_compile_definitions(engine_sim PRIVATE ENTT_API_EXPORT INTERFACE ENTT_API_IMPORT)

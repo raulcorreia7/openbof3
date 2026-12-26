@@ -6,53 +6,83 @@
 #include <algorithm>
 #include <charconv>
 #include <initializer_list>
-#include <simdjson.h>
+#include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <yyjson.h>
 
 namespace openbof::content {
 namespace {
-using simdjson::dom::array;
-using simdjson::dom::element;
-using simdjson::dom::object;
+
+using DocPtr = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>;
 
 [[noreturn]] void Invalid(std::string_view field, std::string_view reason) {
     throw std::runtime_error("invalid field '" + std::string(field) + "': " + std::string(reason));
 }
 
-// The DOM retains every decoded key. Validate the complete schema before looking
-// up values so duplicate spellings cannot silently choose a different field.
-object Fields(element value, std::string_view context, std::initializer_list<std::string_view> expected) {
-    object result;
-    if (value.get_object().get(result)) Invalid(context, "expected an object");
-    for (const auto& member : result) {
-        if (!std::ranges::contains(expected, member.key))
-            Invalid(context, "unknown field '" + std::string(member.key) + "'");
+[[nodiscard]] bool ReadInt64(yyjson_val* val, i64& out) noexcept {
+    if (val == nullptr) return false;
+    if (yyjson_is_sint(val)) {
+        out = static_cast<i64>(yyjson_get_sint(val));
+        return true;
     }
-    for (const auto key : expected) {
-        if (result[key].error()) Invalid(key, "required field is missing");
+    if (yyjson_is_uint(val)) {
+        const u64 u = static_cast<u64>(yyjson_get_uint(val));
+        if (u <= static_cast<u64>(std::numeric_limits<i64>::max())) {
+            out = static_cast<i64>(u);
+            return true;
+        }
     }
-    if (result.size() != expected.size()) Invalid(context, "duplicate field");
-    return result;
+    return false;
 }
 
-object Manifest(simdjson::dom::parser& parser, std::string_view json, std::string_view name,
-                std::initializer_list<std::string_view> expected) {
-    element value;
-    if (auto error = parser.parse(json.data(), json.size()).get(value)) {
-        throw std::runtime_error("invalid " + std::string(name) + " JSON: " + simdjson::error_message(error));
+[[nodiscard]] yyjson_val* ObjField(yyjson_val* obj, std::string_view key) noexcept {
+    return yyjson_obj_getn(obj, key.data(), key.size());
+}
+
+// The DOM retains every decoded key. Validate the complete schema before looking
+// up values so duplicate spellings cannot silently choose a different field.
+yyjson_val* Fields(yyjson_val* value, std::string_view context, std::initializer_list<std::string_view> expected) {
+    if (value == nullptr || !yyjson_is_obj(value)) Invalid(context, "expected an object");
+    usize idx = 0;
+    usize max = 0;
+    yyjson_val* key = nullptr;
+    yyjson_val* val = nullptr;
+    yyjson_obj_foreach(value, idx, max, key, val) {
+        const std::string_view k{yyjson_get_str(key), yyjson_get_len(key)};
+        if (!std::ranges::contains(expected, k)) Invalid(context, "unknown field '" + std::string(k) + "'");
     }
-    const auto root = Fields(value, name, expected);
-    i64 version;
-    if (root["version"].get_int64().get(version) || version != 1) Invalid("version", "expected integer 1");
+    for (const auto req : expected) {
+        if (ObjField(value, req) == nullptr) Invalid(req, "required field is missing");
+    }
+    if (yyjson_obj_size(value) != expected.size()) Invalid(context, "duplicate field");
+    return value;
+}
+
+DocPtr ParseDoc(std::string_view json, std::string_view name) {
+    yyjson_read_err err{};
+    DocPtr doc(yyjson_read_opts(const_cast<char*>(json.data()), json.size(), YYJSON_READ_NOFLAG, nullptr, &err),
+               &yyjson_doc_free);
+    if (!doc) {
+        throw std::runtime_error("invalid " + std::string(name) + " JSON: " + (err.msg ? err.msg : "parse error"));
+    }
+    return doc;
+}
+
+yyjson_val* ValidateManifest(yyjson_doc* doc, std::string_view name, std::initializer_list<std::string_view> expected) {
+    yyjson_val* root = Fields(yyjson_doc_get_root(doc), name, expected);
+    i64 version = 0;
+    if (!ReadInt64(ObjField(root, "version"), version) || version != 1) Invalid("version", "expected integer 1");
     return root;
 }
 
-std::string Text(object record, std::string_view key, usize max_bytes) {
-    std::string_view raw;
-    if (record[key].get_string().get(raw)) Invalid(key, "expected a string");
+std::string Text(yyjson_val* record, std::string_view key, usize max_bytes) {
+    yyjson_val* v = ObjField(record, key);
+    if (v == nullptr || !yyjson_is_str(v)) Invalid(key, "expected a string");
+    const std::string_view raw{yyjson_get_str(v), yyjson_get_len(v)};
     if (raw.empty() || raw.size() > max_bytes)
         Invalid(key, "string length must be 1.." + std::to_string(max_bytes) + " bytes");
     constexpr char kPrintableAsciiMin = 0x20;
@@ -81,7 +111,7 @@ constexpr i32 kMaxChapterHp = 2000;
 constexpr i32 kMaxChapterPower = 100;
 constexpr i32 kMaxChapterPrice = 100;
 
-std::string Identifier(object root) {
+std::string Identifier(yyjson_val* root) {
     auto id = Text(root, "id", kMaxIdBytes);
     if (id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos) {
         Invalid("id", "must match [a-z0-9-]{1,32}");
@@ -89,18 +119,19 @@ std::string Identifier(object root) {
     return id;
 }
 
-i32 Integer(object record, std::string_view key, i32 minimum, i32 maximum) {
-    i64 n;
-    if (record[key].get_int64().get(n)) Invalid(key, "expected an integer");
+i32 Integer(yyjson_val* record, std::string_view key, i32 minimum, i32 maximum) {
+    i64 n = 0;
+    if (!ReadInt64(ObjField(record, key), n)) Invalid(key, "expected an integer");
     if (n < minimum || n > maximum)
         Invalid(key, "must be between " + std::to_string(minimum) + " and " + std::to_string(maximum));
     return static_cast<i32>(n);
 }
 
-u32 Color(element value, std::string_view field) {
-    std::string_view raw;
-    if (value.get_string().get(raw) || raw.size() != kHexColorDigits) Invalid(field, "expected six hexadecimal digits");
-    u32 result;
+u32 Color(yyjson_val* value, std::string_view field) {
+    if (value == nullptr || !yyjson_is_str(value)) Invalid(field, "expected six hexadecimal digits");
+    const std::string_view raw{yyjson_get_str(value), yyjson_get_len(value)};
+    if (raw.size() != kHexColorDigits) Invalid(field, "expected six hexadecimal digits");
+    u32 result = 0;
     const auto* const end = raw.begin() + raw.size();
     const auto parsed = std::from_chars(raw.begin(), end, result, kHexBase);
     if (parsed.ec != std::errc{} || parsed.ptr != end) Invalid(field, "expected six hexadecimal digits");
@@ -109,8 +140,8 @@ u32 Color(element value, std::string_view field) {
 } // namespace
 
 Addon ParseAddon(std::string_view json) {
-    simdjson::dom::parser parser;
-    const auto root = Manifest(parser, json, "addon", {"version", "id", "feature"});
+    auto doc = ParseDoc(json, "addon");
+    yyjson_val* root = ValidateManifest(doc.get(), "addon", {"version", "id", "feature"});
     const auto feature = Text(root, "feature", 8);
     if (feature == "forecast") return {Identifier(root), Feature::Forecast};
     if (feature == "lighting") return {Identifier(root), Feature::Lighting};
@@ -118,10 +149,10 @@ Addon ParseAddon(std::string_view json) {
 }
 
 Campaign ParseCampaign(std::string_view json) {
-    simdjson::dom::parser parser;
-    const auto root = Manifest(parser, json, "campaign",
-                               {"version", "id", "title", "tagline", "hero", "ability", "item", "ending_a", "ending_b",
-                                "palette", "max_hp", "attack", "heal", "chapters"});
+    auto doc = ParseDoc(json, "campaign");
+    yyjson_val* root = ValidateManifest(doc.get(), "campaign",
+                                        {"version", "id", "title", "tagline", "hero", "ability", "item", "ending_a",
+                                         "ending_b", "palette", "max_hp", "attack", "heal", "chapters"});
     Campaign campaign;
     campaign.id = Identifier(root);
     campaign.title = Text(root, "title", kMaxTitleBytes);
@@ -135,24 +166,31 @@ Campaign ParseCampaign(std::string_view json) {
     campaign.attack = Integer(root, "attack", 1, kMaxCampaignStat);
     campaign.heal = Integer(root, "heal", 1, kMaxCampaignStat);
 
-    array palette;
-    if (root["palette"].get_array().get(palette) || palette.size() != campaign.palette.size())
+    yyjson_val* palette = ObjField(root, "palette");
+    if (palette == nullptr || !yyjson_is_arr(palette) || yyjson_arr_size(palette) != campaign.palette.size())
         Invalid("palette", "expected four colors");
     constexpr std::string_view kNames[] = {"palette.sky_dark", "palette.midtone", "palette.highlight",
                                            "palette.accent"};
     usize i = 0;
-    for (const auto entry : palette) {
+    usize p_idx = 0;
+    usize p_max = 0;
+    yyjson_val* entry = nullptr;
+    yyjson_arr_foreach(palette, p_idx, p_max, entry) {
         campaign.palette[i] = Color(entry, kNames[i]);
         ++i;
     }
 
-    array chapters;
-    if (root["chapters"].get_array().get(chapters) || chapters.size() < kMinChapters || chapters.size() > kMaxChapters)
+    yyjson_val* chapters = ObjField(root, "chapters");
+    if (chapters == nullptr || !yyjson_is_arr(chapters) || yyjson_arr_size(chapters) < kMinChapters ||
+        yyjson_arr_size(chapters) > kMaxChapters)
         Invalid("chapters", "expected an array of 3 to 12 chapters");
-    campaign.chapters.reserve(chapters.size());
-    for (const auto chapter : chapters) {
-        const auto row = Fields(chapter, "chapters[" + std::to_string(campaign.chapters.size()) + "]",
-                                {"place", "intro", "foe", "choice_a", "choice_b", "outro", "hp", "power", "price"});
+    campaign.chapters.reserve(yyjson_arr_size(chapters));
+    usize c_idx = 0;
+    usize c_max = 0;
+    yyjson_val* chapter = nullptr;
+    yyjson_arr_foreach(chapters, c_idx, c_max, chapter) {
+        yyjson_val* row = Fields(chapter, "chapters[" + std::to_string(campaign.chapters.size()) + "]",
+                                 {"place", "intro", "foe", "choice_a", "choice_b", "outro", "hp", "power", "price"});
         campaign.chapters.push_back(Chapter{.place = Text(row, "place", kMaxShortNameBytes),
                                             .intro = Text(row, "intro", kMaxParagraphBytes),
                                             .foe = Text(row, "foe", kMaxShortNameBytes),

@@ -118,4 +118,18 @@ TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async qu
     device.DestroyPipeline(compute_pso);
 }
 
+TEST_CASE("rhi_nextgen: software_rasterizer_clamps_feature_tier_to_basic") {
+    DeviceCapabilities hw{};
+    hw.max_fragment_samplers = 16u;
+    hw.supports_hdr_float = true;
+    hw.supports_compute = true;
+    hw.supports_depth_mrt = true;
+    hw.supports_msaa_4x = true;
+    CHECK(ClassifyFeatureTier(hw) == FeatureTier::Ultra);
+
+    DeviceCapabilities sw = hw;
+    sw.is_software_rasterizer = true;
+    CHECK(ClassifyFeatureTier(sw) == FeatureTier::Basic);
+}
+
 } // namespace

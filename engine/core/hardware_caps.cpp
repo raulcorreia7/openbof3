@@ -1,0 +1,178 @@
+#include <engine/core/hardware_caps.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <thread>
+
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+  #include <intrin.h>
+#endif
+
+namespace core::detail {
+[[nodiscard]] u32 QueryHostCacheLineBytes() noexcept;
+[[nodiscard]] u64 QueryHostRamMb() noexcept;
+} // namespace core::detail
+
+namespace core {
+
+namespace {
+
+constexpr u32 kMaxRecommendedWorkers = 16u;
+
+void ProbeX86Simd(CpuCapabilities& out) noexcept {
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+    __builtin_cpu_init();
+    out.has_sse2 = __builtin_cpu_supports("sse2") != 0;
+    out.has_sse42 = __builtin_cpu_supports("sse4.2") != 0;
+    out.has_avx = __builtin_cpu_supports("avx") != 0;
+    out.has_avx2 = __builtin_cpu_supports("avx2") != 0;
+    out.has_avx512f = __builtin_cpu_supports("avx512f") != 0;
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    int leaf0[4]{};
+    __cpuid(leaf0, 0);
+    if (leaf0[0] >= 1) {
+        int leaf1[4]{};
+        __cpuid(leaf1, 1);
+        out.has_sse2 = (leaf1[3] & (1 << 26)) != 0;
+        out.has_sse42 = (leaf1[2] & (1 << 20)) != 0;
+        const bool has_osxsave = (leaf1[2] & (1 << 27)) != 0;
+        const bool cpu_avx = (leaf1[2] & (1 << 28)) != 0;
+        u64 xcr0 = 0u;
+        if (has_osxsave) {
+            xcr0 = _xgetbv(0);
+        }
+        const bool os_ymm = (xcr0 & 0x6u) == 0x6u;
+        const bool os_zmm = (xcr0 & 0xE6u) == 0xE6u;
+        out.has_avx = cpu_avx && os_ymm;
+        if (leaf0[0] >= 7 && os_ymm) {
+            int leaf7[4]{};
+            __cpuidex(leaf7, 7, 0);
+            out.has_avx2 = (leaf7[1] & (1 << 5)) != 0;
+            out.has_avx512f = os_zmm && ((leaf7[1] & (1 << 16)) != 0);
+        }
+    }
+#else
+    (void)out;
+#endif
+}
+
+[[nodiscard]] CpuSimdLevel ResolveHighestSimd(const CpuCapabilities& caps) noexcept {
+    if (caps.has_avx512f) return CpuSimdLevel::Avx512;
+    if (caps.has_avx2) return CpuSimdLevel::Avx2;
+    if (caps.has_avx) return CpuSimdLevel::Avx;
+    if (caps.has_sse42) return CpuSimdLevel::Sse42;
+    if (caps.has_sse2) return CpuSimdLevel::Sse2;
+    if (caps.has_neon) return CpuSimdLevel::Neon;
+    if (caps.has_wasm_simd128) return CpuSimdLevel::WasmSimd128;
+    return CpuSimdLevel::Scalar;
+}
+
+} // namespace
+
+CpuCapabilities ProbeCpuCapabilities() noexcept {
+    CpuCapabilities caps{};
+    const u32 hw_threads = std::thread::hardware_concurrency();
+    caps.logical_cores = std::max(1u, hw_threads);
+    caps.cache_line_bytes = detail::QueryHostCacheLineBytes();
+    caps.system_ram_mb = detail::QueryHostRamMb();
+
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+    ProbeX86Simd(caps);
+#elif defined(__aarch64__) || defined(_M_ARM64) || defined(__ARM_NEON) || defined(__ARM_NEON__)
+    caps.has_neon = true;
+#elif defined(__wasm_simd128__)
+    caps.has_wasm_simd128 = true;
+#endif
+
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    caps.jit_wx_allowed = false;
+#else
+    caps.jit_wx_allowed = true;
+#endif
+
+    caps.simd_level = ResolveHighestSimd(caps);
+    return caps;
+}
+
+StrView CpuSimdLevelName(CpuSimdLevel level) noexcept {
+    switch (level) {
+    case CpuSimdLevel::Scalar:
+        return "scalar";
+    case CpuSimdLevel::Sse2:
+        return "sse2";
+    case CpuSimdLevel::Sse42:
+        return "sse4.2";
+    case CpuSimdLevel::Avx:
+        return "avx";
+    case CpuSimdLevel::Avx2:
+        return "avx2";
+    case CpuSimdLevel::Avx512:
+        return "avx512";
+    case CpuSimdLevel::Neon:
+        return "neon";
+    case CpuSimdLevel::WasmSimd128:
+        return "wasm_simd128";
+    }
+    return "scalar";
+}
+
+StrView GpuAccelerationName(GpuAcceleration accel) noexcept {
+    switch (accel) {
+    case GpuAcceleration::None:
+        return "none";
+    case GpuAcceleration::Software:
+        return "software";
+    case GpuAcceleration::Integrated:
+        return "integrated";
+    case GpuAcceleration::Hardware:
+        return "hardware";
+    }
+    return "none";
+}
+
+bool IsSoftwareGpuDriverName(StrView name) noexcept {
+    if (name.empty()) return false;
+    Str lower(name);
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    static constexpr std::array<StrView, 10> kSoftwareTokens{{
+        "llvmpipe",
+        "lavapipe",
+        "swrast",
+        "swiftshader",
+        "softpipe",
+        "warp",
+        "microsoft basic render",
+        "apple software",
+        "dummy",
+        "null",
+    }};
+    return std::ranges::any_of(kSoftwareTokens, [&](StrView tok) { return lower.find(tok) != Str::npos; });
+}
+
+u32 RuntimeCapabilities::RecommendedWorkerThreads() const noexcept {
+    const u32 cores = std::max(1u, cpu.logical_cores);
+    if (cores <= 2u) return 1u;
+    return std::min(cores - 1u, kMaxRecommendedWorkers);
+}
+
+usize RuntimeCapabilities::RecommendedCacheBudgetBytes() const noexcept {
+    return RuntimePerfConfig::DefaultCacheBudgetForRamMb(cpu.system_ram_mb);
+}
+
+Str RuntimeCapabilities::FormatSummary() const {
+    const StrView drv = gpu.driver_name.empty() ? StrView{"unavailable"} : StrView{gpu.driver_name};
+    const StrView audio_drv = audio.driver_name.empty() ? StrView{"none"} : StrView{audio.driver_name};
+    Str out = "host_caps cpu_cores=" + std::to_string(cpu.logical_cores) +
+              " ram_mb=" + std::to_string(cpu.system_ram_mb) + " simd=" + Str{CpuSimdLevelName(cpu.simd_level)} +
+              " jit_wx=" + (cpu.jit_wx_allowed ? "1" : "0") + " gpu_driver=" + Str{drv};
+    if (!gpu.adapter_name.empty()) {
+        out += " gpu_adapter=\"" + gpu.adapter_name + "\"";
+    }
+    out += " gpu_accel=" + Str{GpuAccelerationName(gpu.acceleration)} +
+           " constrained=" + (ShouldUseConstrainedGraphics() ? "1" : "0") + " audio=" + Str{audio_drv} +
+           " av1=" + (has_av1_decoder ? "1" : "0");
+    return out;
+}
+
+} // namespace core

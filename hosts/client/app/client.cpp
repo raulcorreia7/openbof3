@@ -3,6 +3,7 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/fs/directory_mount.hpp>
+#include <engine/core/hardware_caps.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
@@ -187,7 +188,9 @@ void Client::ConfigureBridgeAndPerf() {
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
     core::RuntimePerfConfig perf_cfg =
         options.fluid ? core::RuntimePerfConfig::Fluid(options.present_hz) : core::RuntimePerfConfig{};
-    perf_cfg.ApplySystemRamBudget(client::QuerySystemRamMb());
+    const u64 sdl_ram_mb = client::QuerySystemRamMb();
+    const u64 host_ram_mb = sdl_ram_mb > 0u ? sdl_ram_mb : core::ProbeCpuCapabilities().system_ram_mb;
+    perf_cfg.ApplySystemRamBudget(host_ram_mb);
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
@@ -253,8 +256,44 @@ void Client::Open() {
     m_present.renderer.SetDisplayConfig(options.display);
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
-    const auto post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp : Hd2dPresetId::Hd2dBalanced;
-    m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), m_present.renderer.Caps());
+    const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
+    {
+        core::RuntimeCapabilities rt_caps{};
+        rt_caps.cpu = core::ProbeCpuCapabilities();
+        if (rt_caps.cpu.system_ram_mb == 0u) rt_caps.cpu.system_ram_mb = client::QuerySystemRamMb();
+        rt_caps.gpu.driver_name = Str{m_present.renderer.DriverName()};
+        rt_caps.gpu.api_major = gpu_caps.vulkan_api_major;
+        rt_caps.gpu.api_minor = gpu_caps.vulkan_api_minor;
+        rt_caps.gpu.supports_spirv =
+            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatSpirv) != 0u;
+        rt_caps.gpu.supports_dxil =
+            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatDxil) != 0u;
+        rt_caps.gpu.supports_msl =
+            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatMsl) != 0u;
+        rt_caps.gpu.supports_hdr_float = gpu_caps.supports_hdr_float;
+        rt_caps.gpu.supports_depth_d32 = gpu_caps.supports_depth_mrt;
+        rt_caps.gpu.supports_r8_textures = gpu_caps.supports_r8_textures;
+        rt_caps.gpu.supports_msaa_4x = gpu_caps.supports_msaa_4x;
+        rt_caps.gpu.supports_anisotropy = gpu_caps.supports_anisotropy;
+        rt_caps.gpu.supports_compute = gpu_caps.supports_compute;
+        rt_caps.gpu.is_constrained = gpu_caps.is_constrained_backend;
+        if (gpu_caps.is_software_rasterizer) {
+            rt_caps.gpu.acceleration = core::GpuAcceleration::Software;
+        } else if (gpu_caps.is_constrained_backend) {
+            rt_caps.gpu.acceleration = core::GpuAcceleration::Integrated;
+        } else {
+            rt_caps.gpu.acceleration = core::GpuAcceleration::Hardware;
+        }
+#if defined(ENGINE_HAS_AV1)
+        rt_caps.has_av1_decoder = true;
+#endif
+        ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());
+    }
+    const auto post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp
+                                             : ((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
+                                                    ? Hd2dPresetId::HandheldLowPower
+                                                    : Hd2dPresetId::Hd2dBalanced);
+    m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), gpu_caps);
     OpenStreamAndMedia();
 }
 

@@ -1,4 +1,5 @@
 #include <engine/client/audio.hpp>
+#include <engine/core/hardware_caps.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
   #include <SDL3/SDL_cpuinfo.h>
@@ -143,8 +144,10 @@ MixerDispatch SelectMixer() noexcept {
   #elif ENGINE_AUDIO_SIMD_NEON
     if (SDL_HasNEON()) return {&MixAddStereoNeon, "SDL3/NEON"};
   #endif
-#elif ENGINE_AUDIO_SIMD_X86_ATTR && defined(__SSE2__)
-    return {&MixAddStereoSse2, "SSE2"};
+#elif ENGINE_AUDIO_SIMD_X86_ATTR
+    const core::CpuCapabilities caps = core::ProbeCpuCapabilities();
+    if (caps.has_avx2) return {&MixAddStereoAvx2, "CPU/AVX2"};
+    if (caps.has_sse2) return {&MixAddStereoSse2, "CPU/SSE2"};
 #elif ENGINE_AUDIO_SIMD_MSVC_SSE2
     return {&MixAddStereoSse2, "SSE2"};
 #elif ENGINE_AUDIO_SIMD_NEON

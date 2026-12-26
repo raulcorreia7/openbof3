@@ -29,13 +29,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       python3-yaml \
       libdav1d-dev \
       libfreetype-dev \
-      libglm-dev \
       libharfbuzz-dev \
       libopus-dev \
-      libopusfile-dev \
-      libsimdjson-dev \
-      libspdlog-dev \
-      libvorbis-dev \
       libzstd-dev \
       zlib1g-dev \
     && mkdir -p /ccache /var/cache/emscripten \

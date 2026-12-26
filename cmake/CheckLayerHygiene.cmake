@@ -147,10 +147,10 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("GPU/windowing include in core/sim/headless" "-i"
 		"#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)" engine/core engine/sim hosts/headless)
 	_rg_check("forbidden POSIX I/O header in engine/core/"
-		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*"
+		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!engine/core/hardware_caps_*"
 		"#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]" engine/core)
 	_rg_check("platform header in portable module"
-		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!**/tests/**"
+		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!engine/core/hardware_caps_*;-g;!**/tests/**"
 		"${_inc_re}${_plat_hdr_re}" engine/core engine/sim engine/modding hosts/headless sdk/abi games/bof3/systems)
 	_rg_check("direct host file I/O in portable module" "-i;-g;!**/tests/**"
 		"${_inc_re}${_host_io_re}" engine/core/vfs engine/core/save engine/core/raii engine/sim engine/modding/pack sdk/abi)
@@ -323,12 +323,12 @@ else()
 			math(EXPR violations "${violations} + 1")
 		endif()
 
-		if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/(fs/|iso/|tests/|memory/arena_vm_|dynlib_)"
+		if(path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/(fs/|iso/|tests/|memory/arena_vm_|dynlib_|hardware_caps_)"
 				AND text MATCHES "${_posix_inc}")
 			message(STATUS "layer-hygiene: forbidden POSIX I/O header '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if(path MATCHES "${_portable}" AND NOT path MATCHES "^engine/core/(fs/|iso/|memory/arena_vm_|dynlib_)"
+		if(path MATCHES "${_portable}" AND NOT path MATCHES "^engine/core/(fs/|iso/|memory/arena_vm_|dynlib_|hardware_caps_)"
 				AND text MATCHES "${_inc_re}${_plat_hdr_re}")
 			message(STATUS "layer-hygiene: platform include '${CMAKE_MATCH_0}' in portable module ${path}")
 			math(EXPR violations "${violations} + 1")

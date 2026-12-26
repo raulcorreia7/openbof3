@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 
 #include <atomic>
 #include <vector>
@@ -8,6 +9,7 @@
 namespace platform {
 
 using core::f32;
+using core::StrView;
 using core::u32;
 using core::u64;
 using core::usize;
@@ -42,12 +44,14 @@ public:
 
     [[nodiscard]] u32 SampleRate() const noexcept { return m_sample_rate; }
     [[nodiscard]] u32 Channels() const noexcept { return m_channels; }
+    [[nodiscard]] StrView DriverName() const noexcept { return m_driver_name; }
     [[nodiscard]] u64 XrunCount() const noexcept { return m_xrun_count.load(std::memory_order_acquire); }
     [[nodiscard]] u64 FramesDelivered() const noexcept { return m_frames_delivered.load(std::memory_order_acquire); }
 
 private:
     void* m_stream = nullptr;
     bool m_sdl_audio_inited = false;
+    StrView m_driver_name = "none";
     AudioPullCallback m_callback = nullptr;
     void* m_userdata = nullptr;
     u32 m_sample_rate = kDefaultAudioSampleRateHz;

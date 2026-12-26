@@ -32,7 +32,7 @@ openbof_library(engine_paths
 	HEADERS utf8.hpp
 )
 
-if(GLM_INCLUDE_DIR)
+if(TARGET glm::glm OR GLM_INCLUDE_DIR)
 	openbof_library(engine_math
 		TYPE INTERFACE
 		ALIAS engine::math
@@ -50,7 +50,11 @@ if(GLM_INCLUDE_DIR)
 		PUBLIC_LIBS engine::scalars
 		PUBLIC_DEFS GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE
 	)
-	target_include_directories(engine_math SYSTEM INTERFACE "${GLM_INCLUDE_DIR}")
+	if(TARGET glm::glm)
+		target_link_libraries(engine_math INTERFACE glm::glm)
+	else()
+		target_include_directories(engine_math SYSTEM INTERFACE "${GLM_INCLUDE_DIR}")
+	endif()
 endif()
 
 openbof_library(engine_primitives
@@ -173,6 +177,7 @@ if(BASE_BUILD_RUNTIME)
 		strings.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
+		hardware_caps.cpp
 		memory/arena.cpp
 		memory/dynamic_bitset.cpp
 		memory/memory_context.cpp
@@ -202,6 +207,7 @@ if(BASE_BUILD_RUNTIME)
 			zstd/zstd_codec_emscripten.cpp
 			memory/arena_vm_emscripten.cpp
 			dynlib_emscripten.cpp
+			hardware_caps_emscripten.cpp
 		)
 	else()
 		list(APPEND _engine_core_sources
@@ -209,14 +215,20 @@ if(BASE_BUILD_RUNTIME)
 			log/log_filter.cpp
 			jobs/jobs.cpp
 			jobs/jobs_dispatch.cpp
-			video/webm.cpp
-			video/webm_demux.cpp
 			zstd/zstd_codec.cpp
 		)
+		if(ENGINE_ENABLE_AV1)
+			list(APPEND _engine_core_sources
+				video/webm.cpp
+				video/webm_demux.cpp
+			)
+		else()
+			list(APPEND _engine_core_sources video/webm_emscripten.cpp)
+		endif()
 		if(WIN32)
-			list(APPEND _engine_core_sources memory/arena_vm_win32.cpp dynlib_win32.cpp)
+			list(APPEND _engine_core_sources memory/arena_vm_win32.cpp dynlib_win32.cpp hardware_caps_win32.cpp)
 		elseif(UNIX)
-			list(APPEND _engine_core_sources memory/arena_vm_posix.cpp dynlib_posix.cpp)
+			list(APPEND _engine_core_sources memory/arena_vm_posix.cpp dynlib_posix.cpp hardware_caps_posix.cpp)
 		endif()
 	endif()
 
@@ -229,6 +241,7 @@ if(BASE_BUILD_RUNTIME)
 			core.hpp
 			base.hpp
 			fn_view.hpp
+			hardware_caps.hpp
 			color.hpp
 			bounds.hpp
 			audio_clip.hpp
@@ -278,7 +291,7 @@ if(BASE_BUILD_RUNTIME)
 			ZLIB::ZLIB
 			wuffs::wuffs
 			stb::stb
-			PkgConfig::SIMDJSON
+			yyjson::yyjson
 			tomlplusplus::tomlplusplus
 			${CMAKE_DL_LIBS}
 		PRIVATE_DEFS ENGINE_HAS_WUFFS=1
@@ -298,12 +311,14 @@ if(BASE_BUILD_RUNTIME)
 	if(EMSCRIPTEN)
 		target_link_libraries(engine_core PRIVATE ZLIB::ZLIB)
 	else()
-		target_link_libraries(engine_core PRIVATE
-			PkgConfig::ENGINE_ZSTD
-			PkgConfig::ENGINE_DAV1D
-			PkgConfig::ENGINE_OPUS
-			spdlog::spdlog
-		)
+		target_link_libraries(engine_core PRIVATE PkgConfig::ENGINE_ZSTD)
+		if(ENGINE_ENABLE_AV1)
+			target_link_libraries(engine_core PRIVATE
+				PkgConfig::ENGINE_DAV1D
+				PkgConfig::ENGINE_OPUS
+			)
+			target_compile_definitions(engine_core PUBLIC ENGINE_HAS_AV1=1)
+		endif()
 	endif()
 
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)

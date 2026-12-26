@@ -20,7 +20,7 @@ openbof_library(engine_modding
 		ankerl::unordered_dense
 	PRIVATE_LIBS
 		tomlplusplus::tomlplusplus
-		PkgConfig::SIMDJSON
+		yyjson::yyjson
 )
 
 _modding_stage_header(pack/pack.hpp openbof/sdk/pack.hpp)
@@ -34,7 +34,7 @@ openbof_library(openbof_sdk_pack
 		pack/cook_manifest.cpp
 	HEADERS "${_staged_inc}/openbof/sdk/pack.hpp"
 	PUBLIC_LIBS engine::primitives engine::io
-	PRIVATE_LIBS ankerl::unordered_dense tomlplusplus::tomlplusplus PkgConfig::SIMDJSON
+	PRIVATE_LIBS ankerl::unordered_dense tomlplusplus::tomlplusplus yyjson::yyjson
 )
 
 if(TARGET openbof_sdk)

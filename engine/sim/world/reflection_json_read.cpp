@@ -1,10 +1,11 @@
+#include <engine/core/raii/unique_resource.hpp>
 #include <engine/sim/reflection.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <simdjson.h>
+#include <yyjson.h>
 
 namespace sim {
 
@@ -39,9 +40,17 @@ constexpr usize kQuatComponentCount = 4;
     return nullptr;
 }
 
-template <class T> [[nodiscard]] bool ReadSigned(simdjson::dom::element val, byte* dst) noexcept {
+template <class T> [[nodiscard]] bool ReadSigned(yyjson_val* val, byte* dst) noexcept {
     i64 raw = 0;
-    if (val.get_int64().get(raw) != simdjson::SUCCESS) return false;
+    if (yyjson_is_sint(val)) {
+        raw = static_cast<i64>(yyjson_get_sint(val));
+    } else if (yyjson_is_uint(val)) {
+        const u64 u = static_cast<u64>(yyjson_get_uint(val));
+        if (u > static_cast<u64>(std::numeric_limits<i64>::max())) return false;
+        raw = static_cast<i64>(u);
+    } else {
+        return false;
+    }
     if (raw < static_cast<i64>(std::numeric_limits<T>::min()) ||
         raw > static_cast<i64>(std::numeric_limits<T>::max())) {
         return false;
@@ -51,53 +60,70 @@ template <class T> [[nodiscard]] bool ReadSigned(simdjson::dom::element val, byt
     return true;
 }
 
-template <class T> [[nodiscard]] bool ReadUnsigned(simdjson::dom::element val, byte* dst) noexcept {
+template <class T> [[nodiscard]] bool ReadUnsigned(yyjson_val* val, byte* dst) noexcept {
     u64 raw = 0;
-    if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
+    if (yyjson_is_uint(val)) {
+        raw = static_cast<u64>(yyjson_get_uint(val));
+    } else if (yyjson_is_sint(val)) {
+        const i64 s = static_cast<i64>(yyjson_get_sint(val));
+        if (s < 0) return false;
+        raw = static_cast<u64>(s);
+    } else {
+        return false;
+    }
     if (raw > static_cast<u64>(std::numeric_limits<T>::max())) return false;
     const T v = static_cast<T>(raw);
     std::memcpy(dst, &v, sizeof(v));
     return true;
 }
 
-template <class T> [[nodiscard]] bool ReadFloat(simdjson::dom::element val, byte* dst) noexcept {
-    double raw = 0.0;
-    if (val.get_double().get(raw) != simdjson::SUCCESS || !std::isfinite(raw)) return false;
+template <class T> [[nodiscard]] bool ReadFloat(yyjson_val* val, byte* dst) noexcept {
+    if (!yyjson_is_num(val)) return false;
+    const double raw = yyjson_get_num(val);
+    if (!std::isfinite(raw)) return false;
     const T v = static_cast<T>(raw);
     if (!std::isfinite(v)) return false;
     std::memcpy(dst, &v, sizeof(v));
     return true;
 }
 
-[[nodiscard]] bool ReadBool(simdjson::dom::element val, byte* dst) noexcept {
-    bool raw = false;
-    if (val.get_bool().get(raw) != simdjson::SUCCESS) return false;
-    const u8 v = raw ? 1u : 0u;
+[[nodiscard]] bool ReadBool(yyjson_val* val, byte* dst) noexcept {
+    if (!yyjson_is_bool(val)) return false;
+    const u8 v = yyjson_get_bool(val) ? 1u : 0u;
     std::memcpy(dst, &v, 1);
     return true;
 }
 
-[[nodiscard]] bool ReadEntity(simdjson::dom::element val, byte* dst) noexcept {
+[[nodiscard]] bool ReadEntity(yyjson_val* val, byte* dst) noexcept {
     u64 raw = 0;
-    if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
+    if (yyjson_is_uint(val)) {
+        raw = static_cast<u64>(yyjson_get_uint(val));
+    } else if (yyjson_is_sint(val) && yyjson_get_sint(val) >= 0) {
+        raw = static_cast<u64>(yyjson_get_sint(val));
+    } else {
+        return false;
+    }
     const auto e = static_cast<entt::entity>(raw);
     std::memcpy(dst, &e, sizeof(e));
     return true;
 }
 
-template <usize N> [[nodiscard]] bool ReadFloatArray(simdjson::dom::element val, f32 (&vals)[N]) noexcept {
-    simdjson::dom::array arr;
-    if (val.get_array().get(arr) != simdjson::SUCCESS || arr.size() != N) return false;
+template <usize N> [[nodiscard]] bool ReadFloatArray(yyjson_val* val, f32 (&vals)[N]) noexcept {
+    if (!yyjson_is_arr(val) || yyjson_arr_size(val) != N) return false;
     usize idx = 0;
-    for (simdjson::dom::element elem : arr) {
-        double raw = 0.0;
-        if (elem.get_double().get(raw) != simdjson::SUCCESS || !std::isfinite(raw)) return false;
+    usize iter_idx = 0;
+    usize iter_max = 0;
+    yyjson_val* elem = nullptr;
+    yyjson_arr_foreach(val, iter_idx, iter_max, elem) {
+        if (!yyjson_is_num(elem)) return false;
+        const double raw = yyjson_get_num(elem);
+        if (!std::isfinite(raw)) return false;
         vals[idx++] = static_cast<f32>(raw);
     }
     return idx == N;
 }
 
-[[nodiscard]] bool DeserializeScalarField(FieldKind kind, simdjson::dom::element val, byte* dst) noexcept {
+[[nodiscard]] bool DeserializeScalarField(FieldKind kind, yyjson_val* val, byte* dst) noexcept {
     switch (kind) {
     case FieldKind::Bool:
         return ReadBool(val, dst);
@@ -125,7 +151,7 @@ template <usize N> [[nodiscard]] bool ReadFloatArray(simdjson::dom::element val,
     return false;
 }
 
-[[nodiscard]] bool DeserializeFieldValue(const FieldDesc& field, simdjson::dom::element val, byte* dst) noexcept {
+[[nodiscard]] bool DeserializeFieldValue(const FieldDesc& field, yyjson_val* val, byte* dst) noexcept {
     switch (field.kind) {
     case FieldKind::Vec3: {
         f32 vals[kVec3ComponentCount] = {};
@@ -142,8 +168,8 @@ template <usize N> [[nodiscard]] bool ReadFloatArray(simdjson::dom::element val,
         return true;
     }
     case FieldKind::Bytes: {
-        StrView hex;
-        if (val.get_string().get(hex) != simdjson::SUCCESS) return false;
+        if (!yyjson_is_str(val)) return false;
+        const StrView hex{yyjson_get_str(val), yyjson_get_len(val)};
         return HexToBytes(hex, MutByteSpan{dst, field.size});
     }
     default:
@@ -155,20 +181,27 @@ template <usize N> [[nodiscard]] bool ReadFloatArray(simdjson::dom::element val,
 
 bool ReflectionCatalog::DeserializeJson(const SchemaDesc& schema, StrView json, void* instance) {
     if (instance == nullptr || json.empty()) return false;
-    const simdjson::padded_string padded{json};
-    simdjson::dom::parser parser;
-    simdjson::dom::element root;
-    if (parser.parse(padded).get(root) != simdjson::SUCCESS) return false;
+    yyjson_read_err err{};
+    auto doc = core::raii::MakeUniqueResource(
+        yyjson_read_opts(const_cast<char*>(json.data()), json.size(), YYJSON_READ_NOFLAG, nullptr, &err),
+        [](yyjson_doc* d) noexcept { yyjson_doc_free(d); });
+    if (!doc) return false;
 
-    simdjson::dom::object obj;
-    if (root.get_object().get(obj) != simdjson::SUCCESS) return false;
+    yyjson_val* root = yyjson_doc_get_root(doc.Get());
+    if (root == nullptr || !yyjson_is_obj(root)) return false;
 
     auto* raw = static_cast<byte*>(instance);
-    return std::ranges::all_of(obj, [&](auto entry) {
-        const FieldDesc* field = FindSchemaField(schema, entry.key);
+    usize idx = 0;
+    usize max = 0;
+    yyjson_val* key = nullptr;
+    yyjson_val* val = nullptr;
+    yyjson_obj_foreach(root, idx, max, key, val) {
+        const StrView name{yyjson_get_str(key), yyjson_get_len(key)};
+        const FieldDesc* field = FindSchemaField(schema, name);
         if (field == nullptr || field->offset > schema.size || field->size > schema.size - field->offset) return false;
-        return DeserializeFieldValue(*field, entry.value, raw + field->offset);
-    });
+        if (!DeserializeFieldValue(*field, val, raw + field->offset)) return false;
+    }
+    return true;
 }
 
 } // namespace sim

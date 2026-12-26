@@ -278,6 +278,10 @@ const rhi::DeviceCapabilities& Renderer::Caps() const noexcept {
     return m_impl ? m_impl->caps : kEmptyCaps;
 }
 
+core::StrView Renderer::DriverName() const noexcept {
+    return m_impl ? m_impl->device.DriverName() : core::StrView{"unavailable"};
+}
+
 bool Renderer::AnisotropyEnabled() const noexcept {
     return m_impl && m_impl->anisotropy_enabled;
 }

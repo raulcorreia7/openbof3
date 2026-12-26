@@ -134,10 +134,15 @@ inline constexpr u32 kUltraMinFragmentSamplers = 16u;
 }
 
 struct DeviceCapabilities {
+    static constexpr u32 kShaderFormatSpirv = 1u << 0u;
+    static constexpr u32 kShaderFormatDxil = 1u << 1u;
+    static constexpr u32 kShaderFormatMsl = 1u << 2u;
+
     u32 max_fragment_samplers = 0;
     u32 max_vertex_uniform_slots = 0;
     u32 max_fragment_uniform_slots = 0;
     u32 max_uniform_slot_bytes = 0;
+    u32 supported_shader_formats = 0;
     bool supports_instanced_draw = false;
     bool supports_negative_vertex_offset = false;
     bool supports_r8_textures = false;
@@ -146,6 +151,7 @@ struct DeviceCapabilities {
     bool supports_depth_mrt = false;
     bool supports_msaa_4x = false;
     bool is_constrained_backend = false;
+    bool is_software_rasterizer = false;
     u32 vulkan_api_major = 0;
     u32 vulkan_api_minor = 0;
     bool supports_anisotropy = false;
@@ -170,7 +176,7 @@ struct DeviceCapabilities {
 }
 
 [[nodiscard]] constexpr FeatureTier ClassifyFeatureTier(const DeviceCapabilities& caps) noexcept {
-    if (caps.is_constrained_backend ||
+    if (caps.is_constrained_backend || caps.is_software_rasterizer ||
         (!caps.supports_hdr_float && !caps.supports_compute && !caps.supports_depth_mrt)) {
         return FeatureTier::Basic;
     }

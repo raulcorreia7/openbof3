@@ -168,12 +168,16 @@ void VerifyWebmAdapter(FormatRegistry& reg) {
         0x02, // Channels = 2
     };
     auto webm_mv = core::OpenWebmAv1Movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
+#if defined(ENGINE_HAS_AV1)
     REQUIRE_MESSAGE(webm_mv.has_value(), "valid WebM AV1+Opus header failed to open");
     CHECK((*webm_mv)->Codec() == core::MovieCodec::Av1Webm);
     CHECK((*webm_mv)->Width() == 320u);
     CHECK((*webm_mv)->Height() == 240u);
     CHECK((*webm_mv)->AudioSampleRate() == 48000u);
     CHECK((*webm_mv)->AudioChannels() == 2u);
+#else
+    CHECK_FALSE(webm_mv.has_value());
+#endif
     CHECK(StrView(core::Ktx2DecoderBackendName()) == "builtin");
 }
 

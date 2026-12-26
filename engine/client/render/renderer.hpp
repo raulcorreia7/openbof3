@@ -46,6 +46,7 @@ public:
     [[nodiscard]] u64 ShaderReloadCount() const noexcept;
     [[nodiscard]] core::StrView LastShaderError() const noexcept;
     [[nodiscard]] const rhi::DeviceCapabilities& Caps() const noexcept;
+    [[nodiscard]] core::StrView DriverName() const noexcept;
     [[nodiscard]] bool AnisotropyEnabled() const noexcept;
 
 private:

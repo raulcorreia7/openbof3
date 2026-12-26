@@ -1,4 +1,5 @@
 #include <engine/core/dynlib.hpp>
+#include <engine/core/hardware_caps.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/memory_context.hpp>
 #include <engine/core/utf8.hpp>
@@ -135,19 +136,53 @@ TEST_CASE("logging_memory: structured_channels_and_runtime_filtering") {
     CHECK(EffectiveLogLevel(LogChannel::HotReload) == LogLevel::Warn);
     CHECK_FALSE(ShouldLog(LogChannel::HotReload, LogLevel::Info));
 
-    // Verify spdlog file sink writes structured records and closes cleanly.
+    // Verify file sink writes structured records and closes cleanly.
     SetStructuredLogSink(nullptr, nullptr);
     ResetLogLevels();
     const fixtures::TemporaryDirectory temporary;
     const auto log_path = temporary.Path() / "record.log";
     REQUIRE(SetLogFile(log_path.string()));
-    ENGINE_LOG_CH_INFO(LogChannel::Engine, "spdlog_file_probe");
+    ENGINE_LOG_CH_INFO(LogChannel::Engine, "file_sink_probe");
     CloseLogFile();
     {
         std::ifstream ifs(log_path);
         const Str contents((std::istreambuf_iterator<char>(ifs)), {});
-        CHECK(contents.contains("[engine] spdlog_file_probe"));
+        CHECK(contents.contains("[engine] file_sink_probe"));
     }
+}
+
+TEST_CASE("logging_memory: universal_hardware_capability_probing") {
+    const CpuCapabilities cpu = ProbeCpuCapabilities();
+    CHECK(cpu.logical_cores >= 1u);
+    CHECK(cpu.cache_line_bytes >= 32u);
+    CHECK(!CpuSimdLevelName(cpu.simd_level).empty());
+
+    // Software rasterizer detection covers Linux Mesa, Windows WARP, Android SwiftShader, and Apple software.
+    CHECK(IsSoftwareGpuDriverName("llvmpipe (LLVM 19.1.7, 256 bits)"));
+    CHECK(IsSoftwareGpuDriverName("lavapipe"));
+    CHECK(IsSoftwareGpuDriverName("Microsoft Basic Render Driver"));
+    CHECK(IsSoftwareGpuDriverName("WARP"));
+    CHECK(IsSoftwareGpuDriverName("SwiftShader"));
+    CHECK_FALSE(IsSoftwareGpuDriverName("NVIDIA GeForce RTX 4090"));
+    CHECK_FALSE(IsSoftwareGpuDriverName("AMD Radeon RX 7900 XTX"));
+    CHECK_FALSE(IsSoftwareGpuDriverName("Apple M3 Pro"));
+    CHECK_FALSE(IsSoftwareGpuDriverName(""));
+
+    RuntimeCapabilities rt{};
+    rt.cpu = cpu;
+    rt.gpu.driver_name = "vulkan";
+    rt.gpu.adapter_name = "llvmpipe";
+    rt.gpu.acceleration = GpuAcceleration::Software;
+    rt.gpu.is_constrained = true;
+    rt.audio.driver_name = "dummy";
+    CHECK(rt.ShouldUseConstrainedGraphics());
+    CHECK(rt.RecommendedWorkerThreads() >= 1u);
+    CHECK(rt.RecommendedWorkerThreads() <= 16u);
+    CHECK(rt.RecommendedCacheBudgetBytes() >= RuntimePerfConfig::kLowRamBudgetBytes);
+    const Str summary = rt.FormatSummary();
+    CHECK(summary.contains("host_caps "));
+    CHECK(summary.contains("gpu_accel=software"));
+    CHECK(summary.contains("constrained=1"));
 }
 
 TEST_CASE("logging_memory: cross_platform_module_naming") {

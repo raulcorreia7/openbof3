@@ -10,7 +10,7 @@ if(OPENBOF_CONTENT_DATA)
 			data/addon.hpp
 			data/campaign.hpp
 		PUBLIC_LIBS engine::scalars
-		PRIVATE_LIBS PkgConfig::SIMDJSON
+		PRIVATE_LIBS yyjson::yyjson
 		NO_WARNINGS
 	)
 endif()

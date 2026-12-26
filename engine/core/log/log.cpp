@@ -4,14 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
-#include <memory>
 #include <mutex>
-#include <spdlog/logger.h>
-#include <spdlog/sinks/basic_file_sink.h>
-#include <spdlog/sinks/stdout_color_sinks.h>
-#include <spdlog/spdlog.h>
 #include <string>
-#include <vector>
 
 namespace core {
 
@@ -32,48 +26,20 @@ struct LogState {
     void* structured_sink_ud = nullptr;
     std::atomic<bool> has_structured_sink{false};
 
-    std::mutex spdlog_mutex;
-    spdlog::sink_ptr stderr_sink;
-    spdlog::sink_ptr file_sink;
-    std::shared_ptr<spdlog::logger> logger;
+    std::mutex output_mutex;
+    std::FILE* file_handle = nullptr;
+
+    ~LogState() {
+        if (file_handle != nullptr) {
+            std::fclose(file_handle);
+            file_handle = nullptr;
+        }
+    }
 };
 
 LogState& GetLogState() noexcept {
     static LogState state{};
     return state;
-}
-
-spdlog::level::level_enum ToSpdlogLevel(LogLevel level) noexcept {
-    switch (level) {
-    case LogLevel::Trace:
-        return spdlog::level::trace;
-    case LogLevel::Debug:
-        return spdlog::level::debug;
-    case LogLevel::Info:
-        return spdlog::level::info;
-    case LogLevel::Warn:
-        return spdlog::level::warn;
-    case LogLevel::Error:
-        return spdlog::level::err;
-    case LogLevel::Off:
-        return spdlog::level::off;
-    }
-    return spdlog::level::info;
-}
-
-std::shared_ptr<spdlog::logger> EnsureLoggerLocked(LogState& state) {
-    if (!state.stderr_sink) {
-        state.stderr_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
-    }
-    if (!state.logger) {
-        std::vector<spdlog::sink_ptr> sinks{state.stderr_sink};
-        if (state.file_sink) sinks.push_back(state.file_sink);
-        state.logger = std::make_shared<spdlog::logger>("openbof", sinks.begin(), sinks.end());
-        state.logger->set_level(spdlog::level::trace);
-        state.logger->set_pattern("[%l] %v");
-        state.logger->flush_on(spdlog::level::trace);
-    }
-    return state.logger;
 }
 
 [[nodiscard]] u64 MonotonicNowNs() noexcept {
@@ -84,19 +50,19 @@ std::shared_ptr<spdlog::logger> EnsureLoggerLocked(LogState& state) {
 
 void WriteToFileAndStderr(LogState& state, const LogRecord& rec, ZStrView category_override) noexcept {
     const ZStrView cat = category_override.empty() ? rec.channel_name : category_override;
-    try {
-        std::shared_ptr<spdlog::logger> logger;
-        {
-            std::lock_guard lock(state.spdlog_mutex);
-            logger = EnsureLoggerLocked(state);
-        }
-        if (logger) {
-            logger->log(ToSpdlogLevel(rec.level), "[{}] {}", cat.View(), rec.message.View());
-        }
-    } catch (...) {
-        std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", static_cast<int>(rec.level_name.size()), rec.level_name.data(),
-                     static_cast<int>(cat.size()), cat.data(), static_cast<int>(rec.message.size()),
-                     rec.message.data());
+    const int lvl_len = static_cast<int>(rec.level_name.size());
+    const int cat_len = static_cast<int>(cat.size());
+    const int msg_len = static_cast<int>(rec.message.size());
+
+    std::lock_guard lock(state.output_mutex);
+    std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", lvl_len, rec.level_name.data(), cat_len, cat.data(), msg_len,
+                 rec.message.data());
+    std::fflush(stderr);
+
+    if (state.file_handle != nullptr) {
+        std::fprintf(state.file_handle, "[%.*s] [%.*s] %.*s\n", lvl_len, rec.level_name.data(), cat_len, cat.data(),
+                     msg_len, rec.message.data());
+        std::fflush(state.file_handle);
     }
 }
 
@@ -161,27 +127,30 @@ void SetStructuredLogSink(StructuredLogSink sink, void* user_data) noexcept {
 
 bool SetLogFile(StrView path) noexcept {
     LogState& state = GetLogState();
-    std::lock_guard lock(state.spdlog_mutex);
-    state.file_sink.reset();
-    state.logger.reset();
+    std::lock_guard lock(state.output_mutex);
+    if (state.file_handle != nullptr) {
+        std::fclose(state.file_handle);
+        state.file_handle = nullptr;
+    }
     if (path.empty()) return true;
     try {
         const Str path_str(path);
-        state.file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path_str, false);
-        (void)EnsureLoggerLocked(state);
-        return true;
+        state.file_handle = std::fopen(path_str.c_str(), "ab");
+        return state.file_handle != nullptr;
     } catch (...) {
-        state.file_sink.reset();
+        state.file_handle = nullptr;
         return false;
     }
 }
 
 void CloseLogFile() noexcept {
     LogState& state = GetLogState();
-    std::lock_guard lock(state.spdlog_mutex);
-    if (state.logger) state.logger->flush();
-    state.file_sink.reset();
-    state.logger.reset();
+    std::lock_guard lock(state.output_mutex);
+    if (state.file_handle != nullptr) {
+        std::fflush(state.file_handle);
+        std::fclose(state.file_handle);
+        state.file_handle = nullptr;
+    }
 }
 
 void SetLogLevel(LogLevel min_level) noexcept {

@@ -1,3 +1,4 @@
+#include <engine/core/raii/unique_resource.hpp>
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -6,8 +7,8 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <memory>
-#include <simdjson.h>
 #include <utility>
+#include <yyjson.h>
 
 namespace openbof {
 
@@ -17,18 +18,28 @@ constexpr usize kMaxCookManifestBytes = usize{64} * 1024u * 1024u;
 constexpr usize kMaxCookJsonDepth = 64u;
 
 // Metadata can contain nested objects, including fields this reader does not use yet.
-[[nodiscard]] bool ValidMetadata(simdjson::dom::element value) {
-    if (simdjson::dom::object object; value.get_object().get(object) == simdjson::SUCCESS) {
+[[nodiscard]] bool ValidMetadata(yyjson_val* value, usize depth = 0u) {
+    if (value == nullptr || depth > kMaxCookJsonDepth) return false;
+    if (yyjson_is_obj(value)) {
         ankerl::unordered_dense::set<StrView> seen;
-        seen.reserve(object.size());
-        for (const auto field : object) {
-            if (field.key.contains('\0') || !seen.insert(field.key).second || !ValidMetadata(field.value)) return false;
+        seen.reserve(yyjson_obj_size(value));
+        usize idx = 0;
+        usize max = 0;
+        yyjson_val* key = nullptr;
+        yyjson_val* val = nullptr;
+        yyjson_obj_foreach(value, idx, max, key, val) {
+            const StrView k{yyjson_get_str(key), yyjson_get_len(key)};
+            if (k.contains('\0') || !seen.insert(k).second || !ValidMetadata(val, depth + 1u)) return false;
         }
-    } else if (simdjson::dom::array array; value.get_array().get(array) == simdjson::SUCCESS) {
-        for (const auto item : array) {
-            if (!ValidMetadata(item)) return false;
+    } else if (yyjson_is_arr(value)) {
+        usize idx = 0;
+        usize max = 0;
+        yyjson_val* item = nullptr;
+        yyjson_arr_foreach(value, idx, max, item) {
+            if (!ValidMetadata(item, depth + 1u)) return false;
         }
-    } else if (StrView str; value.get_string().get(str) == simdjson::SUCCESS) {
+    } else if (yyjson_is_str(value)) {
+        const StrView str{yyjson_get_str(value), yyjson_get_len(value)};
         return !str.contains('\0');
     }
     return true;
@@ -56,35 +67,38 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return "failed to apply cook_manifest.json aliases";
 }
 
-[[nodiscard]] bool ValidCookEntrySha256(simdjson::dom::object entry) {
-    StrView digest;
-    const auto err = entry["sha256"].get_string().get(digest);
-    if (err == simdjson::NO_SUCH_FIELD) return true;
-    return err == simdjson::SUCCESS && detail::IsSha256Hex(digest);
+[[nodiscard]] bool ValidCookEntrySha256(yyjson_val* entry) {
+    yyjson_val* sha_val = yyjson_obj_get(entry, "sha256");
+    if (sha_val == nullptr) return true;
+    if (!yyjson_is_str(sha_val)) return false;
+    return detail::IsSha256Hex(StrView{yyjson_get_str(sha_val), yyjson_get_len(sha_val)});
 }
 
-[[nodiscard]] Expected<void, PackError> ValidateCookEntriesV2(simdjson::dom::element root) {
-    simdjson::dom::element entries;
-    const auto err = root["entries"].get(entries);
-    if (err == simdjson::NO_SUCH_FIELD) return {};
-    if (err) return std::unexpected(PackError{"failed to read cook_manifest.json entries"});
+[[nodiscard]] Expected<void, PackError> ValidateCookEntriesV2(yyjson_val* root) {
+    yyjson_val* entries = yyjson_obj_get(root, "entries");
+    if (entries == nullptr) return {};
 
-    if (simdjson::dom::array arr; entries.get_array().get(arr) == simdjson::SUCCESS) {
-        for (const auto item : arr) {
-            simdjson::dom::object obj;
-            if (item.get_object().get(obj) != simdjson::SUCCESS || !ValidCookEntrySha256(obj)) {
+    if (yyjson_is_arr(entries)) {
+        usize idx = 0;
+        usize max = 0;
+        yyjson_val* item = nullptr;
+        yyjson_arr_foreach(entries, idx, max, item) {
+            if (!yyjson_is_obj(item) || !ValidCookEntrySha256(item)) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }
         }
         return {};
     }
-    if (simdjson::dom::object obj; entries.get_object().get(obj) == simdjson::SUCCESS) {
-        for (const auto field : obj) {
-            StrView digest;
-            simdjson::dom::object entry_obj;
+    if (yyjson_is_obj(entries)) {
+        usize idx = 0;
+        usize max = 0;
+        yyjson_val* key = nullptr;
+        yyjson_val* val = nullptr;
+        yyjson_obj_foreach(entries, idx, max, key, val) {
+            (void)key;
             const bool ok =
-                (field.value.get_string().get(digest) == simdjson::SUCCESS && detail::IsSha256Hex(digest)) ||
-                (field.value.get_object().get(entry_obj) == simdjson::SUCCESS && ValidCookEntrySha256(entry_obj));
+                (yyjson_is_str(val) && detail::IsSha256Hex(StrView{yyjson_get_str(val), yyjson_get_len(val)})) ||
+                (yyjson_is_obj(val) && ValidCookEntrySha256(val));
             if (!ok) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }
@@ -94,19 +108,21 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
 
-[[nodiscard]] Expected<std::vector<io::PathAlias>, PackError> ParseCookAliases(simdjson::dom::element root) {
+[[nodiscard]] Expected<std::vector<io::PathAlias>, PackError> ParseCookAliases(yyjson_val* root) {
     std::vector<io::PathAlias> out;
-    simdjson::dom::object aliases;
-    const auto error = root["aliases"].get_object().get(aliases);
-    if (error == simdjson::NO_SUCH_FIELD) return out;
-    if (error) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
-    out.reserve(aliases.size());
-    for (const auto field : aliases) {
-        StrView target;
-        if (field.value.get_string().get(target)) {
+    yyjson_val* aliases = yyjson_obj_get(root, "aliases");
+    if (aliases == nullptr) return out;
+    if (!yyjson_is_obj(aliases)) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
+    out.reserve(yyjson_obj_size(aliases));
+    usize idx = 0;
+    usize max = 0;
+    yyjson_val* key = nullptr;
+    yyjson_val* val = nullptr;
+    yyjson_obj_foreach(aliases, idx, max, key, val) {
+        if (!yyjson_is_str(val)) {
             return std::unexpected(PackError{"cook_manifest.json alias target must be a string"});
         }
-        out.push_back({Str(field.key), Str(target)});
+        out.push_back({Str{yyjson_get_str(key), yyjson_get_len(key)}, Str{yyjson_get_str(val), yyjson_get_len(val)}});
     }
     return out;
 }
@@ -122,22 +138,32 @@ Expected<CookManifest, PackError> ReadManifest(StrView json_text) {
         return std::unexpected(PackError{"cook_manifest.json contains embedded NUL byte"});
     }
 
-    simdjson::dom::parser parser(kMaxCookManifestBytes);
-    if (const auto alloc_err = parser.allocate(json_text.size(), kMaxCookJsonDepth); alloc_err != simdjson::SUCCESS) {
-        return std::unexpected(PackError{Str("failed to allocate JSON parser for cook_manifest.json: ") +
-                                         simdjson::error_message(alloc_err)});
+    yyjson_read_err err{};
+    auto doc = core::raii::MakeUniqueResource(
+        yyjson_read_opts(const_cast<char*>(json_text.data()), json_text.size(), YYJSON_READ_NOFLAG, nullptr, &err),
+        [](yyjson_doc* d) noexcept { yyjson_doc_free(d); });
+    if (!doc) {
+        return std::unexpected(
+            PackError{Str("invalid cook_manifest.json: ") + (err.msg != nullptr ? err.msg : "parse error")});
     }
-
-    simdjson::dom::element root;
-    if (const auto parse_err = parser.parse(json_text.data(), json_text.size()).get(root);
-        parse_err != simdjson::SUCCESS) {
-        return std::unexpected(PackError{Str("invalid cook_manifest.json: ") + simdjson::error_message(parse_err)});
+    yyjson_val* root = yyjson_doc_get_root(doc.Get());
+    if (root == nullptr || !yyjson_is_obj(root)) {
+        return std::unexpected(PackError{"invalid cook_manifest.json: root must be an object"});
     }
     if (!ValidMetadata(root)) {
         return std::unexpected(PackError{"cook_manifest.json contains a duplicate key or embedded NUL"});
     }
-    i64 version{};
-    if (root["format_version"].get_int64().get(version) || (version != 1 && version != 2)) {
+    yyjson_val* fv = yyjson_obj_get(root, "format_version");
+    i64 version = 0;
+    bool has_version = false;
+    if (fv != nullptr && yyjson_is_uint(fv)) {
+        version = static_cast<i64>(yyjson_get_uint(fv));
+        has_version = true;
+    } else if (fv != nullptr && yyjson_is_sint(fv)) {
+        version = static_cast<i64>(yyjson_get_sint(fv));
+        has_version = true;
+    }
+    if (!has_version || (version != 1 && version != 2)) {
         return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1 or 2"});
     }
     if (version == 2) {
