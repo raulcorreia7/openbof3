@@ -78,6 +78,7 @@ if(ENGINE_BUILD_CLIENT)
 endif()
 set(ENGINE_HEADLESS_TARGET host_headless)
 add_subdirectory(hosts/headless)
+add_subdirectory(hosts/android)
 if(ENGINE_BUILD_WEB AND EMSCRIPTEN)
 	add_subdirectory(hosts/web)
 endif()
@@ -130,6 +131,20 @@ endif()
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	set(ENGINE_CLIENT_TARGET host_desktop)
 	add_subdirectory(hosts/client)
+	add_subdirectory(hosts/launcher)
+	set_target_properties(host_launcher PROPERTIES OUTPUT_NAME openbof-launcher)
+	target_compile_definitions(host_launcher PRIVATE
+		DEFAULT_CLIENT_BINARY="$<TARGET_FILE_NAME:host_desktop>"
+		DEFAULT_APP_NAME="OpenBOF"
+		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
+	)
+	add_dependencies(host_launcher host_desktop)
+	if(BUILD_TESTING)
+		add_test(NAME engine_launcher_dry_run COMMAND $<TARGET_FILE:host_launcher>
+			--print-command --difficulty challenge --dragon-tier 10 --widescreen)
+		set_tests_properties(engine_launcher_dry_run PROPERTIES
+			PASS_REGULAR_EXPRESSION "--difficulty challenge --dragon-tier 10 --widescreen")
+	endif()
 	set_target_properties(host_desktop PROPERTIES OUTPUT_NAME openbof)
 	target_compile_definitions(host_desktop PRIVATE
 		DEFAULT_WINDOW_TITLE="OpenBOF"

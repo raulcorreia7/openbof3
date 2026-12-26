@@ -89,7 +89,7 @@ function(engine_check_dependency_graph)
 	set(layer_schema bof3_schema bof3_codecs)
 	set(layer_game bof3_systems bof3_story bof3_render bof3_game)
 	set(layer_adapters bof3_emi bof3_importer bof3_disc_provider)
-	set(layer_hosts host_headless host_desktop host_web)
+	set(layer_hosts host_headless host_desktop host_web host_launcher host_android_bridge host_android)
 
 	# Siblings cannot rely on each other merely because one is listed first.
 	set(allowed_base base)

@@ -1,0 +1,249 @@
+#include "config.hpp"
+
+#include <engine/core/toml/toml.hpp>
+#include <engine/core/utf8.hpp>
+
+#include <charconv>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace launcher {
+namespace {
+
+using namespace core;
+
+[[nodiscard]] Opt<i32> ParseI32(StrView s) noexcept {
+    i32 val = 0;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
+    if (ec != std::errc{} || ptr != s.data() + s.size()) return std::nullopt;
+    return val;
+}
+
+[[nodiscard]] Opt<u32> ParseU32(StrView s) noexcept {
+    u32 val = 0u;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val);
+    if (ec != std::errc{} || ptr != s.data() + s.size()) return std::nullopt;
+    return val;
+}
+
+void ReadStringArray(const toml::Table& tbl, StrView key, std::vector<Str>& out) {
+    const auto* arr = tbl.GetArray(key);
+    if (arr == nullptr) return;
+    out.clear();
+    for (const auto& v : *arr) {
+        if (const auto s = v.AsString(); s.has_value() && !s->empty()) {
+            out.emplace_back(*s);
+        }
+    }
+}
+
+void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& vals) {
+    toml::Array arr{};
+    arr.reserve(vals.size());
+    for (const auto& s : vals) {
+        arr.push_back(toml::Value{s});
+    }
+    tbl.Set(key, toml::Value{std::move(arr)});
+}
+
+[[nodiscard]] Expected<void, Str> ApplyValueFlag(StrView flag, StrView val, LauncherConfig& cfg,
+                                                 LauncherCliMeta& meta) {
+    if (flag == "--config") {
+        meta.config_path = Str{val};
+    } else if (flag == "--client") {
+        meta.client_path = Str{val};
+    } else if (flag == "--disc") {
+        cfg.disc = Str{val};
+    } else if (flag == "--save-dir") {
+        cfg.save_dir = Str{val};
+    } else if (flag == "--renderer") {
+        cfg.renderer = Str{val};
+    } else if (flag == "--preset") {
+        cfg.preset = Str{val};
+    } else if (flag == "--difficulty") {
+        cfg.difficulty = Str{val};
+    } else if (flag == "--vsync") {
+        cfg.vsync = Str{val};
+    } else if (flag == "--ui-backend") {
+        cfg.ui_backend = Str{val};
+    } else if (flag == "--dragon-tier") {
+        const auto parsed = ParseI32(val);
+        if (!parsed) return std::unexpected(Str{"invalid integer for --dragon-tier: "} + Str{val});
+        cfg.dragon_tier = *parsed;
+    } else if (flag == "--fps") {
+        const auto parsed = ParseU32(val);
+        if (!parsed) return std::unexpected(Str{"invalid integer for --fps: "} + Str{val});
+        cfg.fps = *parsed;
+    } else if (flag == "--scale") {
+        const auto parsed = ParseU32(val);
+        if (!parsed) return std::unexpected(Str{"invalid integer for --scale: "} + Str{val});
+        cfg.scale = *parsed;
+    } else if (flag == "--pack") {
+        cfg.packs.emplace_back(val);
+    } else if (flag == "--mod") {
+        cfg.mods.emplace_back(val);
+    } else if (flag == "--provider") {
+        cfg.providers.emplace_back(val);
+    } else {
+        return std::unexpected(Str{"unknown launcher flag: "} + Str{flag});
+    }
+    return {};
+}
+
+[[nodiscard]] bool ApplyBoolFlag(StrView flag, LauncherConfig& cfg, LauncherCliMeta& meta) noexcept {
+    if (flag == "--widescreen") {
+        cfg.widescreen = true;
+    } else if (flag == "--fullscreen") {
+        cfg.fullscreen = true;
+        cfg.windowed = false;
+    } else if (flag == "--windowed") {
+        cfg.windowed = true;
+        cfg.fullscreen = false;
+    } else if (flag == "--mute") {
+        cfg.mute = true;
+    } else if (flag == "--vanilla") {
+        cfg.vanilla = true;
+    } else if (flag == "--save-config") {
+        meta.save_config = true;
+    } else if (flag == "--print-command") {
+        meta.print_command = true;
+    } else if (flag == "--help" || flag == "-h") {
+        meta.show_help = true;
+    } else if (flag == "--version" || flag == "-V") {
+        meta.show_version = true;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path) {
+    std::ifstream in(core::PathFromUtf8(path), std::ios::binary);
+    if (!in.good()) {
+        return std::unexpected(Str{"cannot open launcher config: "} + Str{path});
+    }
+    Str text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto parsed = toml::ParseText(text);
+    if (!parsed) return std::unexpected(parsed.error());
+
+    LauncherConfig cfg{};
+    const toml::Table& t = *parsed;
+    if (auto s = t.GetString("disc")) cfg.disc = Str{*s};
+    if (auto s = t.GetString("save_dir")) cfg.save_dir = Str{*s};
+    if (auto s = t.GetString("renderer")) cfg.renderer = Str{*s};
+    if (auto s = t.GetString("preset")) cfg.preset = Str{*s};
+    if (auto s = t.GetString("difficulty")) cfg.difficulty = Str{*s};
+    if (auto s = t.GetString("vsync")) cfg.vsync = Str{*s};
+    if (auto s = t.GetString("ui_backend")) cfg.ui_backend = Str{*s};
+    if (auto n = t.GetI64("dragon_tier")) cfg.dragon_tier = static_cast<i32>(*n);
+    if (auto n = t.GetI64("fps"); n && *n > 0) cfg.fps = static_cast<u32>(*n);
+    if (auto n = t.GetI64("scale"); n && *n >= 0) cfg.scale = static_cast<u32>(*n);
+    if (auto b = t.GetBool("widescreen")) cfg.widescreen = *b;
+    if (auto b = t.GetBool("fullscreen")) cfg.fullscreen = *b;
+    if (auto b = t.GetBool("windowed")) cfg.windowed = *b;
+    if (auto b = t.GetBool("mute")) cfg.mute = *b;
+    if (auto b = t.GetBool("vanilla")) cfg.vanilla = *b;
+    ReadStringArray(t, "packs", cfg.packs);
+    ReadStringArray(t, "mods", cfg.mods);
+    ReadStringArray(t, "providers", cfg.providers);
+    return cfg;
+}
+
+core::Expected<void, core::Str> SaveLauncherConfig(core::StrView path, const LauncherConfig& cfg) {
+    toml::Table t{};
+    t.Set("disc", toml::Value{cfg.disc});
+    t.Set("save_dir", toml::Value{cfg.save_dir});
+    t.Set("renderer", toml::Value{cfg.renderer});
+    t.Set("preset", toml::Value{cfg.preset});
+    t.Set("difficulty", toml::Value{cfg.difficulty});
+    t.Set("vsync", toml::Value{cfg.vsync});
+    t.Set("ui_backend", toml::Value{cfg.ui_backend});
+    t.Set("dragon_tier", toml::Value{static_cast<i64>(cfg.dragon_tier)});
+    t.Set("fps", toml::Value{static_cast<i64>(cfg.fps)});
+    t.Set("scale", toml::Value{static_cast<i64>(cfg.scale)});
+    t.Set("widescreen", toml::Value{cfg.widescreen});
+    t.Set("fullscreen", toml::Value{cfg.fullscreen});
+    t.Set("windowed", toml::Value{cfg.windowed});
+    t.Set("mute", toml::Value{cfg.mute});
+    t.Set("vanilla", toml::Value{cfg.vanilla});
+    WriteStringArray(t, "packs", cfg.packs);
+    WriteStringArray(t, "mods", cfg.mods);
+    WriteStringArray(t, "providers", cfg.providers);
+
+    std::ofstream out(core::PathFromUtf8(path), std::ios::binary | std::ios::trunc);
+    if (!out.good()) return std::unexpected(Str{"cannot write launcher config: "} + Str{path});
+    const Str serialized = toml::Serialize(t);
+    out.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
+    if (!out.good()) return std::unexpected(Str{"failed writing launcher config: "} + Str{path});
+    return {};
+}
+
+bool ValidateDiscSource(core::StrView path) noexcept {
+    if (path.empty()) return false;
+    std::error_code ec;
+    const std::filesystem::path p = core::PathFromUtf8(path);
+    if (!std::filesystem::exists(p, ec)) return false;
+    if (std::filesystem::is_directory(p, ec)) return true;
+    std::string ext = p.extension().string();
+    for (char& ch : ext) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    return ext == ".cue" || ext == ".bin" || ext == ".iso" || ext == ".img";
+}
+
+std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView client_path) {
+    std::vector<Str> args{};
+    args.emplace_back(client_path);
+    const auto push_kv = [&](StrView flag, StrView val) {
+        if (val.empty()) return;
+        args.emplace_back(flag);
+        args.emplace_back(val);
+    };
+    push_kv("--disc", cfg.disc);
+    push_kv("--save-dir", cfg.save_dir);
+    push_kv("--renderer", cfg.renderer);
+    push_kv("--preset", cfg.preset);
+    push_kv("--difficulty", cfg.difficulty);
+    if (!cfg.vsync.empty() && cfg.vsync != "adaptive") push_kv("--vsync", cfg.vsync);
+    if (!cfg.ui_backend.empty() && cfg.ui_backend != "overlay") push_kv("--ui-backend", cfg.ui_backend);
+    if (cfg.dragon_tier >= 0) push_kv("--dragon-tier", std::to_string(cfg.dragon_tier));
+    if (cfg.fps > 0u && cfg.fps != 60u) push_kv("--fps", std::to_string(cfg.fps));
+    if (cfg.scale > 0u) push_kv("--scale", std::to_string(cfg.scale));
+    if (cfg.widescreen) args.emplace_back("--widescreen");
+    if (cfg.fullscreen) args.emplace_back("--fullscreen");
+    if (cfg.windowed) args.emplace_back("--windowed");
+    if (cfg.mute) args.emplace_back("--mute");
+    if (cfg.vanilla) args.emplace_back("--vanilla");
+    for (const auto& p : cfg.packs) push_kv("--pack", p);
+    for (const auto& m : cfg.mods) push_kv("--mod", m);
+    for (const auto& pr : cfg.providers) push_kv("--provider", pr);
+    return args;
+}
+
+core::Expected<void, core::Str> ParseLauncherCli(int argc, char** argv, LauncherConfig& cfg, LauncherCliMeta& meta) {
+    for (int i = 1; i < argc; ++i) {
+        const StrView arg = argv[i];
+        if (ApplyBoolFlag(arg, cfg, meta)) continue;
+        if (!arg.empty() && arg.front() != '-') {
+            cfg.disc = Str{arg};
+            continue;
+        }
+        StrView flag = arg;
+        StrView val{};
+        if (const usize eq = arg.find('='); eq != StrView::npos) {
+            flag = arg.substr(0u, eq);
+            val = arg.substr(eq + 1u);
+        } else if (i + 1 < argc) {
+            val = argv[++i];
+        } else {
+            return std::unexpected(Str{"missing value for flag: "} + Str{flag});
+        }
+        if (auto res = ApplyValueFlag(flag, val, cfg, meta); !res) return res;
+    }
+    return {};
+}
+
+} // namespace launcher
