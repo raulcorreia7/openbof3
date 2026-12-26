@@ -4,6 +4,8 @@
 #include "arena_vm.hpp"
 
 #include <algorithm>
+#include <cstdarg>
+#include <cstdio>
 #include <utility>
 
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
@@ -55,6 +57,7 @@ Arena::Arena(Arena&& other) noexcept
     : m_base(std::exchange(other.m_base, nullptr)), m_reserved(std::exchange(other.m_reserved, 0u)),
       m_committed(std::exchange(other.m_committed, 0u)), m_pos(std::exchange(other.m_pos, 0u)),
       m_peak(std::exchange(other.m_peak, 0u)), m_commit_granularity(other.m_commit_granularity),
+      m_auto_trim_retain(std::exchange(other.m_auto_trim_retain, 0u)),
       m_last_alloc(std::exchange(other.m_last_alloc, nullptr)), m_debug_name(other.m_debug_name), m_tag(other.m_tag),
       m_owns_vm(std::exchange(other.m_owns_vm, false)) {}
 
@@ -67,6 +70,7 @@ Arena& Arena::operator=(Arena&& other) noexcept {
     m_pos = std::exchange(other.m_pos, 0u);
     m_peak = std::exchange(other.m_peak, 0u);
     m_commit_granularity = other.m_commit_granularity;
+    m_auto_trim_retain = std::exchange(other.m_auto_trim_retain, 0u);
     m_last_alloc = std::exchange(other.m_last_alloc, nullptr);
     m_debug_name = other.m_debug_name;
     m_tag = other.m_tag;
@@ -199,11 +203,54 @@ ZStrView Arena::DupString(StrView text) noexcept {
     return ZStrView{dst, text.size()};
 }
 
+ZStrView Arena::Format(cstr fmt, ...) noexcept {
+    if (fmt == nullptr) return {};
+    va_list args;
+    va_start(args, fmt);
+    va_list args_copy;
+    va_copy(args_copy, args);
+    const int needed = std::vsnprintf(nullptr, 0u, fmt, args);
+    va_end(args);
+    if (needed < 0) {
+        va_end(args_copy);
+        return {};
+    }
+    const auto len = static_cast<usize>(needed);
+    c8* const dst = PushNoZero<c8>(len + 1u);
+    if (dst == nullptr) {
+        va_end(args_copy);
+        return {};
+    }
+    const int written = std::vsnprintf(dst, len + 1u, fmt, args_copy);
+    va_end(args_copy);
+    if (written < 0) return {};
+    dst[len] = '\0';
+    return ZStrView{dst, len};
+}
+
 void Arena::PopTo(usize pos) noexcept {
     if (pos >= m_pos || m_base == nullptr) return;
     AsanPoisonRegion(m_base + pos, m_pos - pos);
     m_pos = pos;
     m_last_alloc = nullptr;
+    if (m_pos == 0u && m_auto_trim_retain > 0u && m_committed > m_auto_trim_retain) {
+        Trim(m_auto_trim_retain);
+    }
+}
+
+void Arena::Trim(usize retain_bytes) noexcept {
+    if (m_base == nullptr || !m_owns_vm || m_committed == 0u) return;
+    const usize desired = std::max(m_pos, retain_bytes);
+    const usize keep =
+        desired == 0u
+            ? 0u
+            : std::min(core::CheckedAlignUp(desired, m_commit_granularity).value_or(m_committed), m_committed);
+    if (keep >= m_committed) return;
+    const usize release_bytes = m_committed - keep;
+    if (platform::memory::DecommitPages(m_base + keep, release_bytes)) {
+        AsanUnpoisonRegion(m_base + keep, release_bytes);
+        m_committed = keep;
+    }
 }
 
 void Arena::Reset(bool decommit_excess) noexcept {
@@ -229,10 +276,15 @@ bool Arena::Owns(const void* ptr) const noexcept {
 }
 
 ArenaTemp Scratch(Span<const Arena* const> conflicts) noexcept {
-    thread_local std::array<Arena, 2> tls_scratch{
-        Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_0", MemTag::Scratch},
-        Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_1", MemTag::Scratch},
-    };
+    thread_local auto tls_scratch = []() noexcept {
+        std::array<Arena, 2> slots{
+            Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_0", MemTag::Scratch},
+            Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_1", MemTag::Scratch},
+        };
+        slots[0].SetAutoTrimRetain(kDefaultScratchRetainBytes);
+        slots[1].SetAutoTrimRetain(kDefaultScratchRetainBytes);
+        return slots;
+    }();
     const bool conflict0 = std::ranges::contains(conflicts, tls_scratch.data());
     return ArenaTemp{conflict0 ? tls_scratch[1] : tls_scratch[0]};
 }

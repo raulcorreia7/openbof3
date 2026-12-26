@@ -1,9 +1,13 @@
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/arena_resource.hpp>
 #include <engine/core/memory/memory_context.hpp>
 
 #include <array>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <memory_resource>
+#include <new>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -188,6 +192,71 @@ TEST_CASE("arena: move construction and move assignment transfer ownership") {
     CHECK(b.Pos() == pos);
     CHECK(b.Owns(p));
     CHECK(p[0] == 12345u);
+}
+
+TEST_CASE("arena: Trim decommits excess pages while retaining warm working set and AllocString/CopySpan/Format work") {
+    Arena a{usize{4} * kBytesPerMiB, kDefaultVirtualCommitGranularity, "trim_test", MemTag::General};
+
+    const ZStrView s = a.AllocString("hello_arena");
+    CHECK(s.View() == "hello_arena");
+    const std::array<u32, 4> src{10u, 20u, 30u, 40u};
+    const auto copied = a.CopySpan(std::span<const u32>{src});
+    REQUIRE(copied.size() == 4u);
+    CHECK(copied[3] == 40u);
+    const ZStrView formatted = a.Format("hp=%d/%d", 42, 100);
+    CHECK(formatted.View() == "hp=42/100");
+
+    const usize mark = a.Pos();
+    auto* spike = a.Push<u8>(usize{512} * core::kBytesPerKiB);
+    REQUIRE(spike != nullptr);
+    spike[0] = 0xABu;
+    CHECK(a.Committed() >= usize{512} * core::kBytesPerKiB);
+
+    a.PopTo(mark);
+    a.Trim(kDefaultVirtualCommitGranularity);
+    CHECK(a.Committed() <= usize{128} * core::kBytesPerKiB);
+    CHECK(a.Committed() >= kDefaultVirtualCommitGranularity);
+    CHECK(s.View() == "hello_arena");
+    CHECK(formatted.View() == "hp=42/100");
+
+    auto* again = a.Push<u32>(64u);
+    REQUIRE(again != nullptr);
+    again[63] = 777u;
+    CHECK(again[63] == 777u);
+}
+
+TEST_CASE("arena: fixed-bound ArenaResource throws std::bad_alloc on exhaustion with zero silent heap fallback") {
+    std::array<byte, 1024> backing{};
+    Arena fixed{MutByteSpan{backing}};
+    ArenaResource res{fixed};
+
+    std::pmr::vector<u32> vec{&res};
+    vec.reserve(32u);
+    for (u32 i = 0u; i < 32u; ++i) vec.push_back(i * 3u);
+    CHECK(vec.size() == 32u);
+    CHECK(vec[31] == 93u);
+    CHECK(fixed.Owns(vec.data()));
+
+    std::pmr::string str{"bounded_pmr_string", &res};
+    CHECK(str == "bounded_pmr_string");
+
+    CHECK_THROWS_AS((void)res.allocate(4096u, alignof(u64)), std::bad_alloc);
+}
+
+TEST_CASE("arena: TLS Scratch auto-trims back to warm 256 KiB working set after spike unwinds") {
+    {
+        auto s0 = Scratch();
+        auto s1 = Scratch(std::array<const Arena*, 1>{&s0.Arena()});
+        CHECK(&s0.Arena() != &s1.Arena());
+
+        auto* spike = s0.Arena().Push<u8>(usize{512} * core::kBytesPerKiB);
+        REQUIRE(spike != nullptr);
+        spike[0] = 1u;
+        CHECK(s0.Arena().Committed() >= usize{512} * core::kBytesPerKiB);
+    }
+    auto check_s0 = Scratch();
+    CHECK(check_s0.Arena().Pos() == 0u);
+    CHECK(check_s0.Arena().Committed() <= kDefaultScratchRetainBytes);
 }
 
 } // namespace

@@ -4,6 +4,7 @@
 // Zero `using namespace` directives; clean per-symbol aliases only.
 
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/arena_resource.hpp>
 #include <engine/core/memory/dynamic_bitset.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/memory/lru_cache.hpp>

@@ -49,6 +49,7 @@ inline constexpr usize kDefaultAreaReserveBytes = usize{32} * kBytesPerMiB;
 inline constexpr usize kDefaultScratchReserveBytes = usize{32} * kBytesPerMiB;
 inline constexpr usize kDefaultFrameReservePerBuffer = usize{16} * kBytesPerMiB;
 #endif
+inline constexpr usize kDefaultScratchRetainBytes = usize{256} * kBytesPerKiB;
 
 enum class MemTag : u8 {
     General = 0,
@@ -203,7 +204,16 @@ public:
         return MutSpan<U>{dst, src.size()};
     }
 
+    template <class T>
+        requires std::is_trivially_copyable_v<std::remove_const_t<T>> &&
+                 std::is_trivially_destructible_v<std::remove_const_t<T>>
+    [[nodiscard]] MutSpan<std::remove_const_t<T>> CopySpan(std::span<T> src) noexcept {
+        return Clone(src);
+    }
+
     [[nodiscard]] ZStrView DupString(StrView text) noexcept;
+    [[nodiscard]] ZStrView AllocString(StrView text) noexcept { return DupString(text); }
+    [[nodiscard]] ZStrView Format(cstr fmt, ...) noexcept;
 
     [[nodiscard]] usize Pos() const noexcept { return m_pos; }
     [[nodiscard]] usize Used() const noexcept { return m_pos; }
@@ -213,6 +223,8 @@ public:
 
     void PopTo(usize pos) noexcept;
     void Rewind(ArenaMark saved) noexcept { PopTo(saved); }
+    void Trim(usize retain_bytes = 0u) noexcept;
+    void SetAutoTrimRetain(usize retain_bytes) noexcept { m_auto_trim_retain = retain_bytes; }
     void Reset(bool decommit_excess = false) noexcept;
     void clear() noexcept { Reset(false); }
 
@@ -259,6 +271,7 @@ private:
     usize m_pos = 0u;
     usize m_peak = 0u;
     usize m_commit_granularity = kDefaultVirtualCommitGranularity;
+    usize m_auto_trim_retain = 0u;
     void* m_last_alloc = nullptr;
     cstr m_debug_name = "arena";
     MemTag m_tag = MemTag::General;
@@ -353,6 +366,7 @@ using memory::AsanUnpoisonRegion;
 using memory::FrameArena;
 using memory::IsPowerOfTwo;
 using memory::kDefaultAreaReserveBytes;
+using memory::kDefaultScratchRetainBytes;
 using memory::kDefaultVirtualCommitGranularity;
 using memory::kDefaultVirtualReserve;
 using memory::LinearArena;
