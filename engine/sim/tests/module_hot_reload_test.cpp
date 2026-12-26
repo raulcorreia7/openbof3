@@ -81,7 +81,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
         world.EndFrame();
     }
 
-    // Flat C POD Ping -> module-local entt::dispatcher -> Flat C POD Pong (+20 -> score = 135)
+    // Flat C POD Ping -> module-local handler -> Flat C POD Pong (+20 -> score = 135)
     REQUIRE(host.TriggerPodEvent(kEventPingId, PingPod{2}));
     world.EventsBus().Flush();
     REQUIRE(pongs.size() == 1u);
@@ -105,7 +105,8 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(pongs.back().ticks == 3u);
 
     // 4. Live shadow-copy hot-reload rev1 -> rev2 with versioned binary snapshot handover (schema 1 -> 2)
-    //    Migrates all 64 entities across module-private EnTT registries with zero EnTT/STL crossing the DLL!
+    //    Migrates all 64 entities across module-private EntityStore registries with zero EntityStore/STL crossing the
+    //    DLL!
     const Str pre_v2_shadow = host.ShadowPath();
     REQUIRE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
     CHECK_FALSE(GameHost::IsLibraryMapped(pre_v2_shadow));

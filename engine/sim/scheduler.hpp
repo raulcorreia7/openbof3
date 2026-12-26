@@ -3,11 +3,10 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_queue.hpp>
 
 #include <array>
-#include <entt/entity/organizer.hpp>
-#include <entt/entity/registry.hpp>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -35,8 +34,8 @@ enum class SimPhase : u8 {
     Count,
 };
 
-using SystemFn = std::function<void(entt::registry&, f64 dt)>;
-using WrapSystemFn = std::function<void(entt::registry&, f64 dt, const SystemFn& next)>;
+using SystemFn = std::function<void(EntityStore&, f64 dt)>;
+using WrapSystemFn = std::function<void(EntityStore&, f64 dt, const SystemFn& next)>;
 
 class PhaseScheduler {
 public:
@@ -69,12 +68,7 @@ public:
     void RetireOverride(StrID id, StrID owner) noexcept;
     [[nodiscard]] bool Dispatching() const noexcept { return m_ticking; }
 
-    void Tick(entt::registry& registry, f64 dt, EventQueue* events = nullptr);
-
-    // Partitions an entt::organizer dependency graph into topological waves and executes each wave
-    // in parallel on JobSystem (preparing all storages on the calling thread first).
-    // Returns the number of parallel waves executed.
-    static u32 ExecuteOrganizerWaves(entt::organizer& organizer, entt::registry& registry, core::JobSystem& jobs);
+    void Tick(EntityStore& registry, f64 dt, EventQueue* events = nullptr);
 
     void clear();
 

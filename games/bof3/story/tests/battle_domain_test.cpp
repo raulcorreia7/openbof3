@@ -20,9 +20,9 @@ using namespace bof3::story::battle;
 using namespace bof3::story::boss;
 using namespace bof3::story::spells;
 
-entt::entity SpawnBattler(entt::registry& reg, bool is_ally, u8 slot, i64 hp, i64 ap, i64 pwr, i64 def, i64 agi,
-                          i64 intel, u32 enemy_id = 0u) {
-    const entt::entity e = reg.create();
+sim::Entity SpawnBattler(sim::EntityStore& reg, bool is_ally, u8 slot, i64 hp, i64 ap, i64 pwr, i64 def, i64 agi,
+                         i64 intel, u32 enemy_id = 0u) {
+    const sim::Entity e = reg.create();
     Combatant comb{};
     comb.is_ally = is_ally;
     comb.slot = slot;
@@ -93,9 +93,9 @@ TEST_CASE("bof3_battle: Magic damage respects target magic defense (target INT)"
 }
 
 TEST_CASE("bof3_battle: Offensive battle items damage enemies instead of healing them") {
-    entt::registry reg{};
-    const entt::entity ryu = SpawnBattler(reg, true, 0u, 80, 20, 18, 12, 14, 15);
-    const entt::entity goblin = SpawnBattler(reg, false, 0u, 60, 10, 10, 8, 9, 10, 1u);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = SpawnBattler(reg, true, 0u, 80, 20, 18, 12, 14, 15);
+    const sim::Entity goblin = SpawnBattler(reg, false, 0u, 60, 10, 10, 8, 9, 10, 1u);
 
     GameContent content{};
     Item molotov{};
@@ -145,11 +145,11 @@ TEST_CASE("bof3_battle: DivideExperienceAmongSurvivors ceiling split + Zenny & d
     CHECK(CombatResolver::DivideExperienceAmongSurvivors(90, 3u) == 30);
     CHECK(CombatResolver::DivideExperienceAmongSurvivors(100, 0u) == 0);
 
-    entt::registry reg{};
-    const entt::entity ryu = SpawnBattler(reg, true, 0u, 80, 20, 18, 12, 14, 15);
-    const entt::entity rei = SpawnBattler(reg, true, 1u, 0, 10, 15, 10, 20, 12); // fainted
-    const entt::entity teepo = SpawnBattler(reg, true, 2u, 60, 15, 14, 9, 12, 16);
-    const std::array<entt::entity, 3> party{ryu, rei, teepo};
+    sim::EntityStore reg{};
+    const sim::Entity ryu = SpawnBattler(reg, true, 0u, 80, 20, 18, 12, 14, 15);
+    const sim::Entity rei = SpawnBattler(reg, true, 1u, 0, 10, 15, 10, 20, 12); // fainted
+    const sim::Entity teepo = SpawnBattler(reg, true, 2u, 60, 15, 14, 9, 12, 16);
+    const std::array<sim::Entity, 3> party{ryu, rei, teepo};
 
     Enemy slime{};
     slime.id = 7u;
@@ -177,11 +177,11 @@ TEST_CASE("bof3_battle: DivideExperienceAmongSurvivors ceiling split + Zenny & d
 }
 
 TEST_CASE("bof3_battle: batl_ini, batl_sub, batl_end overlays run complete battle loop") {
-    entt::registry reg{};
-    const entt::entity ryu = SpawnBattler(reg, true, 0u, 100, 20, 40, 15, 20, 12);
-    const entt::entity foe = SpawnBattler(reg, false, 0u, 10, 0, 5, 2, 5, 5, 1u);
-    const std::array<entt::entity, 1> allies{ryu};
-    const std::array<entt::entity, 1> enemies{foe};
+    sim::EntityStore reg{};
+    const sim::Entity ryu = SpawnBattler(reg, true, 0u, 100, 20, 40, 15, 20, 12);
+    const sim::Entity foe = SpawnBattler(reg, false, 0u, 10, 0, 5, 2, 5, 5, 1u);
+    const std::array<sim::Entity, 1> allies{ryu};
+    const std::array<sim::Entity, 1> enemies{foe};
 
     TurnScheduler scheduler{};
     CombatResolver resolver{};
@@ -191,7 +191,7 @@ TEST_CASE("bof3_battle: batl_ini, batl_sub, batl_end overlays run complete battl
     CHECK(ini.ready);
     CHECK(ini.archive == BattleEntry::Archive::Child);
 
-    const std::array<std::pair<entt::entity, CommandChoice>, 1> committed{{
+    const std::array<std::pair<sim::Entity, CommandChoice>, 1> committed{{
         {ryu, CommandChoice{.kind = ActionKind::Attack, .target = foe}},
     }};
     BatlSubOverlay::BeginRound(reg, allies, enemies, committed, TurnOrderOptions{}, scheduler, rng);
@@ -284,7 +284,7 @@ TEST_CASE("bof3_story: source_catalog lookups and search cover SCENA/BOSS/AREA/B
 }
 
 TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wake, RoundEnd regen, and StatusFade") {
-    entt::registry reg{};
+    sim::EntityStore reg{};
     GameContent content{};
     content.abilities.push_back(Ability{
         .name = "Sleep",
@@ -327,7 +327,7 @@ TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wak
         .ability_flags = 0u,
     });
 
-    const entt::entity peco = reg.create();
+    const sim::Entity peco = reg.create();
     reg.emplace<CharacterIdentity>(peco, CharacterIdentity{.character_id = 6u});
     reg.emplace<Combatant>(peco, Combatant{.slot = 0u, .is_ally = true});
     reg.emplace<party::BaseAttributes>(
@@ -345,7 +345,7 @@ TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wak
     reg.emplace<party::Vitals>(peco, party::Vitals{.hp = 100, .ap = 40});
     reg.emplace<StatusAilments>(peco);
 
-    const entt::entity foe = reg.create();
+    const sim::Entity foe = reg.create();
     reg.emplace<Combatant>(foe, Combatant{.slot = 0u, .enemy_id = 50u, .is_ally = false});
     reg.emplace<party::ResolvedAttributes>(foe, party::ResolvedAttributes{.level = 8,
                                                                           .max_hp = 120,
@@ -373,8 +373,8 @@ TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wak
     low_hp_rx.skills = {13u, 13u, 13u, 13u};
     foe_def.reactions.push_back(low_hp_rx);
 
-    const std::array<entt::entity, 1> allies{peco};
-    const std::array<entt::entity, 1> enemies{foe};
+    const std::array<sim::Entity, 1> allies{peco};
+    const std::array<sim::Entity, 1> enemies{foe};
     const std::array<Enemy, 1> enemy_defs{foe_def};
 
     bof3::battle::CombatResolver resolver{};
@@ -417,7 +417,7 @@ TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wak
     reg.get<party::Vitals>(peco).hp = 100;
     bof3::battle::TurnScheduler scheduler{};
     scheduler.Reset(false, false);
-    const std::array<std::pair<entt::entity, CommandChoice>, 1> committed{{
+    const std::array<std::pair<sim::Entity, CommandChoice>, 1> committed{{
         {peco, CommandChoice{.kind = ActionKind::Defend, .target = peco}},
     }};
     bof3::story::battle::BatlSubOverlay::BeginRound(reg, allies, enemies, committed, {}, scheduler, rng);

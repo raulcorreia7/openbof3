@@ -103,7 +103,7 @@ template <class T> [[nodiscard]] bool ReadFloat(yyjson_val* val, byte* dst) noex
     } else {
         return false;
     }
-    const auto e = static_cast<entt::entity>(raw);
+    const Entity e = EntityFromRaw(raw);
     std::memcpy(dst, &e, sizeof(e));
     return true;
 }

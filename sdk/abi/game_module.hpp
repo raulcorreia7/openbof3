@@ -3,7 +3,7 @@
 // Project-agnostic zero-dependency C++23 module contract over the flat C11 ABI
 // (`<engine/sim/game_api_abi.h>`). Exposes unprefixed types, constants, capability
 // queries, and segregated HostServices inside `namespace contract` with zero dependency
-// on `engine_base`, `engine_sim`, EnTT, or C++ STL headers.
+// on `engine_base`, `engine_sim`, EntityStore, or C++ STL headers.
 
 #include <engine/sim/game_api_abi.h>
 

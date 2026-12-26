@@ -8,7 +8,7 @@
 
 namespace bof3::transition {
 
-// Standalone provider fixture with no EnTT registry. It follows BattleMembers
+// Standalone provider fixture with no EntityStore registry. It follows BattleMembers
 // allocation and ordering rules so boot and compatibility tests match the ECS store.
 struct BattleMembersFixture {
     using Point = EncounterLayout::Point;

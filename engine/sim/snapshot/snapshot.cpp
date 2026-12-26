@@ -59,13 +59,13 @@ Opt<std::vector<byte>> DecompressSnapshotBytes(ByteSpan data) {
     return std::move(*inflated);
 }
 
-WorldSnapshotBinary SaveWorldCompressed(const entt::registry& registry, const DynamicPodStorage* dyn,
+WorldSnapshotBinary SaveWorldCompressed(const EntityStore& registry, const DynamicPodStorage* dyn,
                                         const ModSaveStore* mod_saves, i32 zstd_level) {
     const WorldSnapshotBinary raw = SaveWorldBinary(registry, dyn, mod_saves);
     return CompressSnapshotBytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, zstd_level);
 }
 
-bool LoadWorldCompressed(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+bool LoadWorldCompressed(EntityStore& registry, ByteSpan data, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
     const auto raw = DecompressSnapshotBytes(data);
     if (!raw) return false;
     return LoadWorldBinary(registry, ByteSpan{raw->data(), raw->size()}, dyn, mod_saves);

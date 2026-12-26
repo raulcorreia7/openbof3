@@ -152,7 +152,7 @@ const char* openbof_web_status_json() {
                "\"packs_mounted\":0,\"snapshot_ok\":false,\"rewind_frames\":0,"
                "\"idbfs_mounted\":false,\"last_error\":\"not initialized\"}";
     }
-    const core::usize entity_count = g_runtime->world.Registry().storage<entt::entity>().free_list();
+    const core::usize entity_count = g_runtime->world.Registry().EntityCount();
     const core::StrView drv = g_runtime->device ? g_runtime->device->DriverName() : core::StrView{"none"};
     const bool gl_active = drv == "webgl2";
 

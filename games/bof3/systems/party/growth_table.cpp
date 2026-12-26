@@ -36,7 +36,7 @@ constexpr i32 kMinPost99HpGain = 4;
 }
 
 [[nodiscard]] i32 EvalStatGain(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 gain,
-                               ::core::StrID stat_tag, i64 next_level, entt::entity member) {
+                               ::core::StrID stat_tag, i64 next_level, sim::Entity member) {
     if (rules == nullptr || arena == nullptr) return gain;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"level"_id, static_cast<f64>(next_level)},
@@ -130,11 +130,11 @@ i64 GrowthService::ExpRequiredForLevel(const core::CatalogView& catalog, StrView
     return QueryStep(catalog, char_slug, level).exp_threshold;
 }
 
-LevelUpSummary GrowthService::GrantExp(entt::registry& reg, const core::CatalogView& catalog, entt::entity member,
+LevelUpSummary GrowthService::GrantExp(sim::EntityStore& reg, const core::CatalogView& catalog, sim::Entity member,
                                        StrView char_slug, i64 exp_gain, sim::RulePipelineRegistry* rules,
                                        ::core::FrameArena* arena) const {
     LevelUpSummary summary{.member = member};
-    if (member == entt::null || !reg.valid(member)) return summary;
+    if (member == sim::kNullEntity || !reg.valid(member)) return summary;
 
     auto& prog = reg.get_or_emplace<CharacterProgression>(member);
     auto& stats = reg.get_or_emplace<PartyBaseStats>(member);

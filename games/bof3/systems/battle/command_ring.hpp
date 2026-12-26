@@ -6,10 +6,10 @@
 #include <bof3/systems/core/components.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>
-#include <entt/entity/entity.hpp>
 #include <vector>
 
 namespace bof3::battle {
@@ -106,7 +106,7 @@ public:
     void SetObserveMode(bool observe) noexcept { m_observe_mode = observe; }
     void SetSelectedAbility(u32 ability_id) noexcept { m_selected_ability_id = ability_id; }
     void SetSelectedItem(u32 item_id) noexcept { m_selected_item_id = item_id; }
-    void SetTargetPool(Span<const entt::entity> targets) noexcept;
+    void SetTargetPool(Span<const sim::Entity> targets) noexcept;
 
     [[nodiscard]] RingResult HandleInput(const RingInput& input) noexcept;
 
@@ -122,8 +122,8 @@ public:
     [[nodiscard]] bool ObserveMode() const noexcept { return m_observe_mode; }
     [[nodiscard]] bool TargetAll() const noexcept { return m_target_all; }
     [[nodiscard]] usize TargetCursor() const noexcept { return m_target_cursor; }
-    [[nodiscard]] entt::entity SelectedTarget() const noexcept {
-        return m_target_cursor < m_targets.size() ? m_targets[m_target_cursor] : entt::null;
+    [[nodiscard]] sim::Entity SelectedTarget() const noexcept {
+        return m_target_cursor < m_targets.size() ? m_targets[m_target_cursor] : sim::kNullEntity;
     }
     [[nodiscard]] f32 CurrentAngleRad() const noexcept { return m_current_angle_rad; }
     [[nodiscard]] f32 TargetAngleRad() const noexcept { return m_target_angle_rad; }
@@ -151,7 +151,7 @@ private:
     u32 m_pending_action_id = 0u;
     u32 m_selected_ability_id = 0u;
     u32 m_selected_item_id = 0u;
-    Span<const entt::entity> m_targets{};
+    Span<const sim::Entity> m_targets{};
     usize m_target_cursor = 0u;
     f32 m_current_angle_rad = 0.0f;
     f32 m_target_angle_rad = 0.0f;

@@ -40,7 +40,7 @@ bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_
     const auto phase = static_cast<SimPhase>(phase_raw);
 
     const bool registered = self.m_world.Scheduler().TryRegisterSystem(
-        phase, sys_id, [fn, user_data](entt::registry&, f64 dt) { fn(dt, user_data); }, priority);
+        phase, sys_id, [fn, user_data](EntityStore&, f64 dt) { fn(dt, user_data); }, priority);
     if (!registered) return false;
 
     self.m_registered_systems.push_back(sys_id);

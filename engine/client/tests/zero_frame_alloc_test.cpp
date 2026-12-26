@@ -23,15 +23,15 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     auto& reg = world.Registry();
 
     for (u32 i = 0; i < 256; ++i) {
-        const entt::entity e = reg.create();
+        const sim::Entity e = reg.create();
         reg.emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 0.0f, 0.0f}});
         reg.emplace<WorldTransform>(e);
     }
 
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "move_entities"_id, [](entt::registry& r, f64 dt) {
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "move_entities"_id, [](sim::EntityStore& r, f64 dt) {
         auto view = r.view<Transform>();
         const f32 step = static_cast<f32>(dt);
-        for (const entt::entity e : view) {
+        for (const sim::Entity e : view) {
             view.get<Transform>(e).position.x += step;
         }
     });

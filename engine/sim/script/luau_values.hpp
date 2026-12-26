@@ -18,7 +18,7 @@ namespace sim {
     return name;
 }
 
-using EntityIntegral = decltype(entt::to_integral(entt::entity{}));
+using EntityIntegral = u64;
 
 [[nodiscard]] inline bool FiniteVector(const f32* v) noexcept {
     return v && std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
@@ -40,10 +40,10 @@ template <class T> [[nodiscard]] bool ReadNumber(lua_State* state, int index, T&
     return true;
 }
 
-inline entt::entity CheckEntity(lua_State* state, int index) {
+inline Entity CheckEntity(lua_State* state, int index) {
     EntityIntegral id{};
     if (!ReadNumber(state, index, id)) luaL_error(state, "Expected a finite non-negative integer entity id");
-    return static_cast<entt::entity>(id);
+    return EntityFromRaw(id);
 }
 
 } // namespace sim

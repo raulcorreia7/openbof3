@@ -14,7 +14,6 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
-#include <entt/entity/registry.hpp>
 #include <utility>
 
 namespace client {
@@ -67,10 +66,10 @@ struct InterpolatedTransform {
     Vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
-using PresentedTransformEntry = std::pair<entt::entity, InterpolatedTransform>;
+using PresentedTransformEntry = std::pair<sim::Entity, InterpolatedTransform>;
 
 // Captures current Transform into PrevTransform before running a fixed simulation step.
-void CapturePrevTransforms(entt::registry& registry);
+void CapturePrevTransforms(sim::EntityStore& registry);
 
 // Interpolates between PrevTransform and Transform at alpha in [0, 1].
 // If `teleported` is true, snaps immediately to `curr` with zero intermediate warp-smear.
@@ -80,10 +79,10 @@ void CapturePrevTransforms(entt::registry& registry);
 // Produces interpolated presentation transforms into a FrameArena/VirtualArena-allocated MutSpan
 // (zero std::vector heap churn). Clears Teleported tags after snapshotting when `clear_teleported` is true.
 [[nodiscard]] MutSpan<PresentedTransformEntry>
-PresentInterpolated(entt::registry& registry, f64 alpha, core::VirtualArena& arena, bool clear_teleported = true);
+PresentInterpolated(sim::EntityStore& registry, f64 alpha, core::VirtualArena& arena, bool clear_teleported = true);
 
 // Overload writing into a caller-provided MutSpan, returning the written prefix subspan.
-[[nodiscard]] MutSpan<PresentedTransformEntry> PresentInterpolated(entt::registry& registry, f64 alpha,
+[[nodiscard]] MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha,
                                                                    MutSpan<PresentedTransformEntry> out,
                                                                    bool clear_teleported = true);
 

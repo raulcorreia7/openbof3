@@ -47,12 +47,12 @@ Opt<PrefabBlueprint> PrefabRegistry::Resolve(StrID id) const {
     return merged;
 }
 
-entt::entity PrefabRegistry::Instantiate(entt::registry& registry, StrID prefab_id, DynamicPodStorage* dynamic_storage,
-                                         const PrefabOverrides& overrides) const {
+Entity PrefabRegistry::Instantiate(EntityStore& registry, StrID prefab_id, DynamicPodStorage* dynamic_storage,
+                                   const PrefabOverrides& overrides) const {
     auto resolved = Resolve(prefab_id);
-    if (!resolved) return entt::null;
+    if (!resolved) return kNullEntity;
 
-    const entt::entity entity = registry.create();
+    const Entity entity = registry.create();
     registry.emplace<PrefabRef>(entity, PrefabRef{prefab_id});
 
     if (overrides.transform) {

@@ -180,8 +180,9 @@ if(_rg_bin AND count GREATER 64)
 		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*"
 		"${_inc_re}(games/)?bof3/assets/formats/memcard" games/bof3)
 
-	# 5. Zero FFmpeg tokens & clean-room hygiene
+	# 5. Zero FFmpeg / EnTT tokens & clean-room hygiene
 	_rg_check("forbidden FFmpeg token" "-i" "${_ffmpeg_re}" engine hosts sdk games)
+	_rg_check("forbidden EnTT include or symbol" "" "#[ \t]*include[ \t]*[<\"]entt/|\\bentt::" engine hosts sdk games)
 	_rg_check("forbidden non-clean-room reference" "-i" "${_cleanroom_re}" engine hosts sdk games)
 
 	set(_cleanroom_targets)

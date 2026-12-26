@@ -105,7 +105,7 @@ void ShellHost::RegisterAllOverlays() {
 void ShellHost::EnsureDefaultParty() {
     if (m_roster.ActiveCount() > 0u) return;
     auto& reg = m_world.Registry();
-    const entt::entity ryu = reg.create();
+    const sim::Entity ryu = reg.create();
     CharacterIdentity ident{};
     ident.character_id = 0u;
     WriteMemberName(ident, m_hero_name);
@@ -290,7 +290,7 @@ void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
                              field.area_id == kDaunaMineAreaId);
     std::array<CharacterForm, field::kMaxFieldPartySlots> forms{};
     usize count = 0u;
-    for (const entt::entity e : m_roster.active_members) {
+    for (const sim::Entity e : m_roster.active_members) {
         if (count >= field::kMaxFieldPartySlots) break;
         const usize slot = ResolvePartySpriteSlot(m_world.Registry(), e);
         CharacterForm form = CharacterForm::RyuChild;
@@ -388,8 +388,8 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
 
     auto& reg = m_world.Registry();
     battle.resolver.SetActiveField(m_current_area);
-    for (const entt::entity m : m_roster.active_members) {
-        if (m == entt::null || !reg.valid(m)) continue;
+    for (const sim::Entity m : m_roster.active_members) {
+        if (m == sim::kNullEntity || !reg.valid(m)) continue;
         (void)reg.get_or_emplace<StatusAilments>(m);
         auto& pflags = reg.get_or_emplace<battle::CombatFlags>(m);
         if (!pflags.can_counter && pflags.reprisal_pct == 0u) {
@@ -400,7 +400,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     }
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const Enemy& def = battle.enemy_defs[i];
-        const entt::entity e = reg.create();
+        const sim::Entity e = reg.create();
         Combatant comb{};
         comb.is_ally = false;
         comb.slot = static_cast<u8>(i);
@@ -460,7 +460,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
             const usize count =
                 std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
             for (usize i = 0u; i < count; ++i) {
-                const entt::entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+                const sim::Entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
                 if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
                     battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, r->max_hp));
                 }
@@ -502,8 +502,7 @@ void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
     Span<const menu::MasterDollEntry> dolls = unlocked_masters;
     if (dolls.empty()) {
         constexpr usize kDefaultStarterDolls = 3u;
-        const entt::entity leader =
-            !m_roster.active_members.empty() ? m_roster.active_members.front() : m_roster.leader;
+        const sim::Entity leader = !m_roster.active_members.empty() ? m_roster.active_members.front() : m_roster.leader;
         const auto cur_master = party::MasterRoster::CurrentMaster(m_world.Registry(), leader);
         for (const auto& rec : m_masters.All()) {
             const auto id_u32 = static_cast<u32>(rec.id);

@@ -263,7 +263,7 @@ void HydrateMilestones(MasterRecord& master, const sim::PrototypeRecord& rec) {
 }
 
 [[nodiscard]] u32 EvalLevelThreshold(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, u32 base_threshold,
-                                     MasterId master_id, entt::entity member) {
+                                     MasterId master_id, sim::Entity member) {
     if (rules == nullptr || arena == nullptr) return base_threshold;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
@@ -274,7 +274,7 @@ void HydrateMilestones(MasterRecord& master, const sim::PrototypeRecord& rec) {
 }
 
 [[nodiscard]] i32 EvalStatDelta(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 base_delta,
-                                StrID stat_tag, MasterId master_id, entt::entity member) {
+                                StrID stat_tag, MasterId master_id, sim::Entity member) {
     if (rules == nullptr || arena == nullptr) return base_delta;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
@@ -318,16 +318,16 @@ const MasterRecord* MasterRoster::FindBySlug(StrView slug) const noexcept {
     return it != m_records.end() ? it : nullptr;
 }
 
-void MasterRoster::Enroll(entt::registry& reg, entt::entity member, MasterId id) {
-    if (member == entt::null || !reg.valid(member)) return;
+void MasterRoster::Enroll(sim::EntityStore& reg, sim::Entity member, MasterId id) {
+    if (member == sim::kNullEntity || !reg.valid(member)) return;
     auto& app = reg.get_or_emplace<MasterApprenticeship>(member);
     app.current_master = id;
     app.levels_under_master = 0u;
     app.special_reward_claimed = false;
 }
 
-void MasterRoster::Quit(entt::registry& reg, entt::entity member) {
-    if (member == entt::null || !reg.valid(member)) return;
+void MasterRoster::Quit(sim::EntityStore& reg, sim::Entity member) {
+    if (member == sim::kNullEntity || !reg.valid(member)) return;
     if (auto* app = reg.try_get<MasterApprenticeship>(member)) {
         app->current_master.reset();
         app->levels_under_master = 0u;
@@ -335,13 +335,13 @@ void MasterRoster::Quit(entt::registry& reg, entt::entity member) {
     }
 }
 
-Opt<MasterId> MasterRoster::CurrentMaster(const entt::registry& reg, entt::entity member) noexcept {
-    if (member == entt::null || !reg.valid(member)) return {};
+Opt<MasterId> MasterRoster::CurrentMaster(const sim::EntityStore& reg, sim::Entity member) noexcept {
+    if (member == sim::kNullEntity || !reg.valid(member)) return {};
     const auto* app = reg.try_get<MasterApprenticeship>(member);
     return app != nullptr ? app->current_master : Opt<MasterId>{};
 }
 
-MasterLevelUpOutcome MasterRoster::ApplyLevelUp(entt::registry& reg, entt::entity member,
+MasterLevelUpOutcome MasterRoster::ApplyLevelUp(sim::EntityStore& reg, sim::Entity member,
                                                 sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
     MasterLevelUpOutcome out{};
     const auto master_id = CurrentMaster(reg, member);

@@ -25,7 +25,7 @@ void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
     SimWorld world;
     auto& reg = world.Registry();
 
-    const entt::entity mover = reg.create();
+    const sim::Entity mover = reg.create();
     reg.emplace<Transform>(mover, Transform{Vec3{0.0f, 0.0f, 0.0f}});
     CapturePrevTransforms(reg);
 

@@ -61,10 +61,11 @@ openbof_library(engine_sim
 	SOURCES ${_engine_sim_sources}
 	HEADERS
 		sim.hpp
+		entity_store.hpp
+		dirty_set.hpp
 		components.hpp
 		world.hpp
 		hierarchy.hpp
-		reactive.hpp
 		relations.hpp
 		reflection.hpp
 		prefab.hpp
@@ -90,7 +91,6 @@ openbof_library(engine_sim
 		save_schema.hpp
 	PUBLIC_LIBS
 		engine::core
-		EnTT::EnTT
 		ankerl::unordered_dense
 		engine::game_abi
 	PRIVATE_LIBS
@@ -102,19 +102,12 @@ openbof_library(engine_sim
 		Luau::Ast
 		yyjson::yyjson
 )
-if(NOT EMSCRIPTEN)
-	target_compile_definitions(engine_sim PRIVATE ENTT_API_EXPORT INTERFACE ENTT_API_IMPORT)
-endif()
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_BOX3D=1)
 endif()
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_sim PRIVATE
-		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/entity.hpp$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<entt/meta/meta.hpp$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<entt/signal/dispatcher.hpp$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
@@ -144,17 +137,12 @@ if(BUILD_TESTING)
 			tests/physics_test.cpp
 			tests/spatial_hash_test.cpp
 			tests/save_schema_test.cpp
-			tests/entt_modern_test.cpp
 			tests/engine_contract_test.cpp
 			tests/module_hot_reload_test.cpp
 		LIBS engine::sim
 	)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_sim_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/entity.hpp$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<entt/meta/meta.hpp$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<entt/signal/dispatcher.hpp$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
@@ -167,8 +155,8 @@ if(BUILD_TESTING)
 	endif()
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
-	openbof_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars EnTT::EnTT)
-	openbof_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars EnTT::EnTT)
+	openbof_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	openbof_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	openbof_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)

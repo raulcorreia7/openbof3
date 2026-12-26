@@ -7,10 +7,10 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/rule_pipeline.hpp>
 
 #include <array>
-#include <entt/entity/entity.hpp>
 
 namespace bof3::core {
 
@@ -68,8 +68,8 @@ struct ArenaRuleParam {
 struct ArenaRuleContext {
     f64 value = 0.0;
     StrID tag{};
-    entt::entity source = entt::null;
-    entt::entity target = entt::null;
+    sim::Entity source = sim::kNullEntity;
+    sim::Entity target = sim::kNullEntity;
     Span<const ArenaRuleParam> params{};
 
     [[nodiscard]] Opt<f64> FindParam(StrID key) const noexcept {
@@ -94,7 +94,8 @@ void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 // Evaluates an ArenaRuleContext pipeline using `arena` for parameter storage (zero heap allocations).
 [[nodiscard]] RuleEvalResult EvaluateArenaRule(sim::RulePipelineRegistry& registry, FrameArena& arena, StrID pipeline,
                                                f64 base_value, StrID tag = {}, Span<const ArenaRuleParam> params = {},
-                                               entt::entity source = entt::null, entt::entity target = entt::null);
+                                               sim::Entity source = sim::kNullEntity,
+                                               sim::Entity target = sim::kNullEntity);
 
 // Evaluates a LuauRuleContext pipeline if registered and non-empty; returns base_value otherwise.
 [[nodiscard]] RuleEvalResult EvaluateLuauRule(const sim::RulePipelineRegistry* registry, StrID pipeline, f64 base_value,

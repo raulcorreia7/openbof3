@@ -54,8 +54,7 @@ core::StrID ShopController::ItemStackId(u32 category, u32 item_id) {
     return core::StrID(key);
 }
 
-void ShopController::Open(u32 store_index, const GameContent& content, const ShopConfig& config,
-                          entt::dispatcher* bus) {
+void ShopController::Open(u32 store_index, const GameContent& content, const ShopConfig& config, sim::EventBus* bus) {
     m_store_index = store_index;
     m_config = config;
     m_mode = ShopMode::Root;
@@ -68,7 +67,7 @@ void ShopController::Open(u32 store_index, const GameContent& content, const Sho
     m_status = "Welcome! How can I help you?";
     RebuildBuyListings(content);
     if (bus != nullptr) {
-        bus->trigger(ShopOpened{store_index});
+        bus->Trigger<ShopOpened>(ShopOpened{store_index});
     }
 }
 

@@ -5,8 +5,7 @@
 #include <bof3/systems/party/stats.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/strings.hpp>
-
-#include <entt/entity/registry.hpp>
+#include <engine/sim/entity_store.hpp>
 
 namespace bof3::party {
 
@@ -29,20 +28,20 @@ struct UniqueItem {
 
 struct EquippedEntry {
     ::core::StrID slot_id{};
-    entt::entity item_entity = entt::null;
+    sim::Entity item_entity = sim::kNullEntity;
 };
 
 // Arbitrary named equipment slots (mods may define new slots without any fixed cap).
 struct EquippedGear {
     ::core::SmallVector<EquippedEntry, kInlineGearSlotCapacity> slots;
 
-    [[nodiscard]] entt::entity find(::core::StrID slot_id) const noexcept;
+    [[nodiscard]] sim::Entity find(::core::StrID slot_id) const noexcept;
 };
 
 struct Inventory {
     i64 currency = 0;
     ::core::SmallVector<ItemStack, kInlineInventoryCapacity> stacks;
-    ::core::SmallVector<entt::entity, kInlineInventoryCapacity> unique_items;
+    ::core::SmallVector<sim::Entity, kInlineInventoryCapacity> unique_items;
 };
 
 // Adds stackable quantity, returning the actual amount added (unlimited when cap == 0).
@@ -55,13 +54,13 @@ bool RemoveStack(Inventory& inventory, ::core::StrID item_id, i64 quantity);
 [[nodiscard]] i64 StackCount(const Inventory& inventory, ::core::StrID item_id) noexcept;
 
 // Spawns a unique item entity in the registry and appends its handle to inventory.
-entt::entity CreateUniqueItem(entt::registry& reg, Inventory& inventory, const UniqueItem& spec);
+sim::Entity CreateUniqueItem(sim::EntityStore& reg, Inventory& inventory, const UniqueItem& spec);
 
 // Equips a unique item entity from inventory into slot_id, replacing any prior item in that slot.
-bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& inventory, ::core::StrID slot_id,
-                     entt::entity item_entity);
+bool EquipUniqueItem(sim::EntityStore& reg, sim::Entity actor, Inventory& inventory, ::core::StrID slot_id,
+                     sim::Entity item_entity);
 
 // Unequips slot_id, detaches its stat modifiers, and returns the item entity to inventory.
-Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory& inventory, ::core::StrID slot_id);
+Opt<sim::Entity> UnequipSlot(sim::EntityStore& reg, sim::Entity actor, Inventory& inventory, ::core::StrID slot_id);
 
 } // namespace bof3::party

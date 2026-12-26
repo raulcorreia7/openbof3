@@ -10,9 +10,9 @@
 #include <bof3/systems/party/growth_table.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <array>
-#include <entt/entity/registry.hpp>
 
 namespace bof3::party {
 
@@ -161,15 +161,15 @@ public:
     [[nodiscard]] DragonSpliceResult ResolveSplice(Span<const GeneId> genes, Span<const u8> living_other_char_ids = {},
                                                    core::GameRand* rng = nullptr) const noexcept;
 
-    DragonSpliceResult Transform(entt::registry& reg, entt::entity actor, Span<const GeneId> genes,
+    DragonSpliceResult Transform(sim::EntityStore& reg, sim::Entity actor, Span<const GeneId> genes,
                                  Span<const u8> living_other_char_ids = {}, core::GameRand* rng = nullptr,
                                  sim::RulePipelineRegistry* rules = nullptr, ::core::FrameArena* arena = nullptr) const;
 
-    static DragonUpkeepResult StepUpkeep(entt::registry& reg, entt::entity actor, i64& current_ap,
+    static DragonUpkeepResult StepUpkeep(sim::EntityStore& reg, sim::Entity actor, i64& current_ap,
                                          sim::RulePipelineRegistry* rules = nullptr,
                                          ::core::FrameArena* arena = nullptr);
 
-    static bool Revert(entt::registry& reg, entt::entity actor);
+    static bool Revert(sim::EntityStore& reg, sim::Entity actor);
 
 private:
     [[nodiscard]] static Opt<DragonSpliceId> MatchRecipe(Span<const GeneId> genes, Span<const u8> living_other_char_ids,

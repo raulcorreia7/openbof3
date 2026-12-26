@@ -429,9 +429,9 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRender
     return nullptr;
 }
 
-void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content, const entt::registry& reg,
-                       const party::PartyRoster& roster, const FieldMap& area, const FieldScene& field_scene,
-                       u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
+void BuildPartySprites(const openbof::HostServiceTable* services, const GameContent* content,
+                       const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap& area,
+                       const FieldScene& field_scene, u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
     constexpr usize kRightOctantMin = 1u;
     constexpr usize kRightOctantMax = 3u;
     constexpr usize kAwayOctantLeft = 7u;
@@ -564,10 +564,11 @@ void BuildPlacementSprites(const openbof::HostServiceTable* services, const Fiel
     }
 }
 
-void BuildFieldSprites(const openbof::HostServiceTable* services, const GameContent* content, const entt::registry& reg,
-                       const party::PartyRoster& roster, const FieldMap& area, u32 area_index, const FieldStory& story,
-                       const bof3::core::FlagBank& flags, const FieldScene* field_scene, bool hide_field_actors,
-                       u32 anim_tick, f32 alpha, ShellRenderScratch& scratch) {
+void BuildFieldSprites(const openbof::HostServiceTable* services, const GameContent* content,
+                       const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap& area,
+                       u32 area_index, const FieldStory& story, const bof3::core::FlagBank& flags,
+                       const FieldScene* field_scene, bool hide_field_actors, u32 anim_tick, f32 alpha,
+                       ShellRenderScratch& scratch) {
     if (hide_field_actors) return;
     if (field_scene != nullptr) {
         BuildPartySprites(services, content, reg, roster, area, *field_scene, anim_tick, alpha, scratch);
@@ -577,7 +578,7 @@ void BuildFieldSprites(const openbof::HostServiceTable* services, const GameCont
 
 } // namespace
 
-usize ResolvePartySpriteSlot(const entt::registry& reg, entt::entity entity) noexcept {
+usize ResolvePartySpriteSlot(const sim::EntityStore& reg, sim::Entity entity) noexcept {
     if (!reg.valid(entity)) return 0u;
     const auto* id = reg.try_get<CharacterIdentity>(entity);
     if (id == nullptr) return 0u;

@@ -232,7 +232,7 @@ void DialogueBox::EnterPage(usize index) noexcept {
     m_state = m_page_chars == 0u ? BoxState::WaitPage : BoxState::Typing;
 }
 
-void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens& tokens, entt::dispatcher* bus) {
+void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens& tokens, sim::EventBus* bus) {
     m_area_index = request.area_index;
     m_message_index = request.message_index;
     m_speaker = request.speaker;
@@ -247,7 +247,7 @@ void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens
     BuildPages(meta);
     EnterPage(0u);
     if (bus != nullptr) {
-        bus->enqueue<DialogueStarted>(DialogueStarted{.area_index = m_area_index, .message_index = m_message_index});
+        bus->Emit<DialogueStarted>(DialogueStarted{.area_index = m_area_index, .message_index = m_message_index});
     }
 }
 
@@ -261,11 +261,11 @@ void DialogueBox::Close() noexcept {
     m_mood_dirty = false;
 }
 
-void DialogueBox::FinishDialogue(i32 choice, entt::dispatcher* bus) {
+void DialogueBox::FinishDialogue(i32 choice, sim::EventBus* bus) {
     m_last_choice = choice;
     m_state = BoxState::Closed;
     if (bus != nullptr) {
-        bus->enqueue<DialogueFinished>(DialogueFinished{.message_index = m_message_index, .choice = choice});
+        bus->Emit<DialogueFinished>(DialogueFinished{.message_index = m_message_index, .choice = choice});
     }
 }
 
@@ -328,7 +328,7 @@ void AdvanceTypingOrPaused(const DialoguePage& page, bool confirm, f64 dt_sec, u
 
 } // namespace
 
-FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, entt::dispatcher* bus) {
+FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim::EventBus* bus) {
     FacialCue cue{
         .portrait_id = m_portrait_id,
         .mood = m_mood,

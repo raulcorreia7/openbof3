@@ -3,47 +3,38 @@
 #include "luau_internal.hpp"
 
 #include <algorithm>
-#include <entt/entity/snapshot.hpp>
 
 namespace sim {
 
-entt::registry& LuauReload::Entities() {
+EntityStore& LuauReload::Entities() {
     if (m_entities) return *m_entities;
-    // EnTT's entity snapshot preserves generations and the free list without copying game components.
-    auto& preview = m_entities.emplace();
-    std::vector<entt::id_type> ids;
-    ids.reserve(m_world.Registry().storage<entt::entity>().size() + 2);
-    auto store = [&](auto value) { ids.push_back(static_cast<entt::id_type>(value)); };
-    entt::snapshot{m_world.Registry()}.get<entt::entity>(store);
-    auto next = ids.begin();
-    auto load = [&]<class T>(T& value) { value = static_cast<T>(*next++); };
-    entt::snapshot_loader{preview}.get<entt::entity>(load);
-    return preview;
+    m_entities.emplace(m_world.Registry().CloneEntitiesOnly());
+    return *m_entities;
 }
 
-bool LuauReload::Valid(entt::entity entity) const {
+bool LuauReload::Valid(Entity entity) const {
     return m_entities ? m_entities->valid(entity) : m_world.Registry().valid(entity);
 }
 
-entt::entity LuauReload::Create() {
+Entity LuauReload::Create() {
     const auto id = Entities().create();
     m_edits.push_back({Kind::Create, id});
     return id;
 }
 
-void LuauReload::destroy(entt::entity entity) {
+void LuauReload::destroy(Entity entity) {
     Entities().destroy(entity);
     Storage().OnEntityDestroyed(entity);
     Relations().OnEntityDestroyed(entity);
     m_edits.push_back({Kind::Destroy, entity});
 }
 
-void LuauReload::Move(entt::entity entity, Vec3 position) {
+void LuauReload::Move(Entity entity, Vec3 position) {
     Entities().emplace_or_replace<Transform>(entity, Transform{position});
     m_edits.push_back({Kind::Move, entity, position});
 }
 
-const Transform* LuauReload::transform(entt::entity entity) const {
+const Transform* LuauReload::transform(Entity entity) const {
     if (m_entities) {
         if (const auto* changed = m_entities->try_get<Transform>(entity)) return changed;
     }

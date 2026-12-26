@@ -31,7 +31,7 @@ enum class PersonalEntityKind : u8 {
 };
 
 struct PersonalActionEntity {
-    entt::entity entity = entt::null;
+    sim::Entity entity = sim::kNullEntity;
     PersonalEntityKind kind = PersonalEntityKind::None;
     CharacterForm form = CharacterForm::None;
     Vec3 position{0.0f};

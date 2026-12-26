@@ -9,11 +9,11 @@ class LuauReload {
 public:
     explicit LuauReload(SimWorld& world) : m_world(world) {}
 
-    entt::entity Create();
-    void destroy(entt::entity entity);
-    void Move(entt::entity entity, Vec3 position);
-    [[nodiscard]] const Transform* transform(entt::entity entity) const;
-    [[nodiscard]] bool Valid(entt::entity entity) const;
+    Entity Create();
+    void destroy(Entity entity);
+    void Move(Entity entity, Vec3 position);
+    [[nodiscard]] const Transform* transform(Entity entity) const;
+    [[nodiscard]] bool Valid(Entity entity) const;
     [[nodiscard]] DynamicPodStorage& Storage();
     [[nodiscard]] RelationStore& Relations();
     void Commit();
@@ -36,14 +36,14 @@ private:
     enum class Kind : u8 { Create, Destroy, Move };
     struct Edit {
         Kind kind;
-        entt::entity entity;
+        Entity entity;
         Vec3 position{};
     };
 
-    entt::registry& Entities();
+    EntityStore& Entities();
 
     SimWorld& m_world;
-    Opt<entt::registry> m_entities;
+    Opt<EntityStore> m_entities;
     Opt<DynamicPodStorage> m_storage;
     Opt<RelationStore> m_relations;
     std::vector<Edit> m_edits;

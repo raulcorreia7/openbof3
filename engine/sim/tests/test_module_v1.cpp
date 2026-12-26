@@ -4,15 +4,8 @@
 #include "test_module_shared.hpp"
 
 #include <cstring>
-#include <entt/entity/registry.hpp>
-#include <entt/signal/dispatcher.hpp>
 #include <memory>
 #include <vector>
-
-static_assert(sizeof(entt::id_type) == sizeof(core::u64), "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
-#if !defined(ENTT_USE_ATOMIC)
-  #error "flat C ABI modules must share ENTT_USE_ATOMIC"
-#endif
 
 namespace {
 
@@ -24,16 +17,13 @@ struct UnitCounters {
     i64 sp = 0;
 };
 
-// Module-local internal event dispatched strictly on this module's OWN entt::dispatcher.
 struct InternalPing {
     i32 amount = 0;
 };
 
 struct ModuleInstance {
     const EngineServices* services = nullptr;
-    entt::registry registry{};
-    entt::dispatcher dispatcher{};
-    std::vector<entt::entity> entities;
+    std::vector<UnitCounters> units;
     i64 score = 100;
     u32 ticks = 0;
     EngineEventSubHandle ping_sub = 0;
@@ -54,16 +44,16 @@ void CbOnPing(u64 event_type_id, const void* payload, usize payload_size, void*)
     if (!g_mod || event_type_id != kEventPingId || payload == nullptr || payload_size != sizeof(PingPod)) return;
     PingPod pod{};
     std::memcpy(&pod, payload, sizeof(pod));
-    g_mod->dispatcher.trigger<InternalPing>(InternalPing{pod.amount});
+    g_mod->OnInternalPing(InternalPing{pod.amount});
 }
 
 void CbOnQueryStats(u64 event_type_id, const void*, usize, void*) {
     if (!g_mod || event_type_id != kEventQueryStatsId) return;
     StatsReportPod rep{};
-    rep.entity_count = static_cast<u32>(g_mod->entities.size());
-    if (!g_mod->entities.empty()) {
-        const auto& first = g_mod->registry.get<UnitCounters>(g_mod->entities.front());
-        const auto& last = g_mod->registry.get<UnitCounters>(g_mod->entities.back());
+    rep.entity_count = static_cast<u32>(g_mod->units.size());
+    if (!g_mod->units.empty()) {
+        const auto& first = g_mod->units.front();
+        const auto& last = g_mod->units.back();
         rep.first_hp = first.hp;
         rep.first_sp = first.sp;
         rep.first_combo = 0;
@@ -95,17 +85,13 @@ bool ModOnLoad(const EngineServices* services, bool is_reload) {
 
     g_mod = std::make_unique<ModuleInstance>();
     g_mod->services = services;
-    g_mod->dispatcher.sink<InternalPing>().connect<&ModuleInstance::OnInternalPing>(*g_mod);
     g_mod->ping_sub = services->subscribe_event(services->host, kEventPingId, &CbOnPing, nullptr);
     g_mod->query_sub = services->subscribe_event(services->host, kEventQueryStatsId, &CbOnQueryStats, nullptr);
 
     if (!is_reload) {
-        g_mod->entities.reserve(kUnitCount);
+        g_mod->units.reserve(kUnitCount);
         for (u32 i = 0; i < kUnitCount; ++i) {
-            const entt::entity e = g_mod->registry.create();
-            g_mod->registry.emplace<UnitCounters>(e,
-                                                  UnitCounters{i, 50 + static_cast<i64>(i), 20 + static_cast<i64>(i)});
-            g_mod->entities.push_back(e);
+            g_mod->units.push_back(UnitCounters{i, 50 + static_cast<i64>(i), 20 + static_cast<i64>(i)});
         }
     }
     return true;
@@ -127,8 +113,8 @@ void ModOnTick(const EngineServices*, double) {
     if (!g_mod) return;
     ++g_mod->ticks;
     g_mod->score += 5;
-    for (const entt::entity e : g_mod->entities) {
-        g_mod->registry.get<UnitCounters>(e).hp += 2;
+    for (auto& u : g_mod->units) {
+        u.hp += 2;
     }
 }
 
@@ -136,11 +122,11 @@ bool ModSerializeState(const EngineServices*, const EngineStateWriter* writer) {
     if (!g_mod || writer == nullptr || writer->write == nullptr) return false;
     SnapshotRev1 snap{};
     snap.magic = kStateMagic;
-    snap.entity_count = static_cast<u32>(g_mod->entities.size());
+    snap.entity_count = static_cast<u32>(g_mod->units.size());
     snap.score = g_mod->score;
     snap.ticks = g_mod->ticks;
     for (u32 i = 0; i < snap.entity_count && i < kUnitCount; ++i) {
-        const auto& c = g_mod->registry.get<UnitCounters>(g_mod->entities[i]);
+        const auto& c = g_mod->units[i];
         snap.units[i] = UnitRecordRev1{c.hp, c.sp};
     }
     return writer->write(writer->ctx, 1u, &snap, sizeof(snap));
@@ -156,13 +142,10 @@ bool ModDeserializeState(const EngineServices*, const EngineStateView* state) {
     if (snap.magic != kStateMagic || snap.entity_count > kUnitCount) return false;
     g_mod->score = snap.score;
     g_mod->ticks = snap.ticks;
-    g_mod->registry.clear();
-    g_mod->entities.clear();
-    g_mod->entities.reserve(snap.entity_count);
+    g_mod->units.clear();
+    g_mod->units.reserve(snap.entity_count);
     for (u32 i = 0; i < snap.entity_count; ++i) {
-        const entt::entity e = g_mod->registry.create();
-        g_mod->registry.emplace<UnitCounters>(e, UnitCounters{i, snap.units[i].hp, snap.units[i].sp});
-        g_mod->entities.push_back(e);
+        g_mod->units.push_back(UnitCounters{i, snap.units[i].hp, snap.units[i].sp});
     }
     return true;
 }

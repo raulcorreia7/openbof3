@@ -6,8 +6,7 @@
 
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/party/stats.hpp>
-
-#include <entt/entity/registry.hpp>
+#include <engine/sim/entity_store.hpp>
 
 namespace bof3::party {
 
@@ -49,8 +48,8 @@ struct PartyCondition {
     return false;
 }
 
-inline bool ApplyRecoveryToEntity(entt::registry& reg, entt::entity entity, RecoveryMode mode) {
-    if (mode == RecoveryMode::Off || entity == entt::null || !reg.valid(entity)) return false;
+inline bool ApplyRecoveryToEntity(sim::EntityStore& reg, sim::Entity entity, RecoveryMode mode) {
+    if (mode == RecoveryMode::Off || entity == sim::kNullEntity || !reg.valid(entity)) return false;
     auto* cond = reg.try_get<PartyCondition>(entity);
     auto* vitals = reg.try_get<Vitals>(entity);
     if (cond == nullptr || !cond->joined || vitals == nullptr) return false;
@@ -90,15 +89,15 @@ inline bool ApplyRecoveryToEntity(entt::registry& reg, entt::entity entity, Reco
     return true;
 }
 
-inline usize ApplyPostBattleRecovery(entt::registry& reg, const PartyRoster& roster, RecoveryMode mode,
+inline usize ApplyPostBattleRecovery(sim::EntityStore& reg, const PartyRoster& roster, RecoveryMode mode,
                                      BattleOutcome outcome) {
     if (mode == RecoveryMode::Off || outcome == BattleOutcome::Defeat) return 0u;
     usize recovered = 0u;
-    const auto try_recover = [&](entt::entity e) {
+    const auto try_recover = [&](sim::Entity e) {
         if (ApplyRecoveryToEntity(reg, e, mode)) ++recovered;
     };
-    for (const entt::entity e : roster.active_members) try_recover(e);
-    for (const entt::entity e : roster.reserve_members) try_recover(e);
+    for (const sim::Entity e : roster.active_members) try_recover(e);
+    for (const sim::Entity e : roster.reserve_members) try_recover(e);
     return recovered;
 }
 

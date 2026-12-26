@@ -118,8 +118,7 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
     rec->content_size = data.size();
     rec->has_content = true;
 
-    m_impl->pending_uploads.push_back(
-        PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, data.size() == rec->desc.size});
+    m_impl->pending_uploads.push_back(PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, true});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();
 }

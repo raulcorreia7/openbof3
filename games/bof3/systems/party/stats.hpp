@@ -1,15 +1,14 @@
 #pragma once
 
-// Three-tier unbounded stat pipeline backed by EnTT 4.0 entt::reactive storages.
+// Three-tier unbounded stat pipeline backed by sim::DirtySet trackers.
 // Tier 1: BaseAttributes (unbounded i64/f64 base values).
 // Tier 2: StatModifier (child entities or inline StatModifierList).
 // Tier 3: ResolvedAttributes (cached derived values, recomputed on dirty entities).
 
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/scaling_math.hpp>
-
-#include <entt/entity/registry.hpp>
 
 namespace bof3::party {
 
@@ -67,7 +66,7 @@ struct BaseAttributes {
 // Tier 2: stat modifier usable either inline (in StatModifierList) or on a child entity.
 struct StatModifier {
     ::core::StrID source_id{};
-    entt::entity owner = entt::null;
+    sim::Entity owner = sim::kNullEntity;
     StatKind stat = StatKind::Power;
     ModifierOp op = ModifierOp::Flat;
     f64 value = 0.0;
@@ -114,26 +113,26 @@ struct StatScalingConfig {
 using ::core::operator""_id;
 constexpr ::core::StrID kStatsDirtyReactiveId = "bof3.systems.stats_dirty"_id;
 
-// Idempotently connects EnTT 4.0 reactive storages and StatModifier signals.
-void RegisterStatReactors(entt::registry& reg);
+// Idempotently connects EntityStore 4.0 reactive storages and StatModifier signals.
+void RegisterStatReactors(sim::EntityStore& reg);
 
 // Marks an actor entity for ResolvedAttributes recomputation on the next resolve pass.
-void MarkStatsDirty(entt::registry& reg, entt::entity entity);
+void MarkStatsDirty(sim::EntityStore& reg, sim::Entity entity);
 
 // Attaches a child-entity StatModifier targeting owner and returns the modifier entity.
-entt::entity AttachModifier(entt::registry& reg, entt::entity owner, const StatModifier& mod);
+sim::Entity AttachModifier(sim::EntityStore& reg, sim::Entity owner, const StatModifier& mod);
 
 // Removes all inline and child-entity modifiers matching source_id from owner.
-void DetachModifiersBySource(entt::registry& reg, entt::entity owner, ::core::StrID source_id);
+void DetachModifiersBySource(sim::EntityStore& reg, sim::Entity owner, ::core::StrID source_id);
 
 // Computes ResolvedAttributes for one entity without draining the dirty queue.
-[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const entt::registry& reg, entt::entity entity);
+[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const sim::EntityStore& reg, sim::Entity entity);
 
 // Evaluates a stat through the active StatScalingConfig curve (returns raw when uncapped).
-[[nodiscard]] i64 EffectiveStatValue(const entt::registry& reg, i64 raw_value);
+[[nodiscard]] i64 EffectiveStatValue(const sim::EntityStore& reg, i64 raw_value);
 
 // Drains dirty entities in the reactive storage, updates ResolvedAttributes, clamps Vitals,
 // and returns the number of entities recomputed.
-usize ResolveDirtyStats(entt::registry& reg);
+usize ResolveDirtyStats(sim::EntityStore& reg);
 
 } // namespace bof3::party

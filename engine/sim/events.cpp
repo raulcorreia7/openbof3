@@ -48,7 +48,7 @@ void ConnectionGroup::Add(EventSubscription conn) {
     m_event_subscriptions.push_back(std::move(conn));
 }
 
-void ConnectionGroup::Add(entt::scoped_connection conn) {
+void ConnectionGroup::Add(ScopedSignal conn) {
     m_connections.push_back(std::move(conn));
 }
 

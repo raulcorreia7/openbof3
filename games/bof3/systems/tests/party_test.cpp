@@ -16,9 +16,9 @@ namespace {
 using ::core::literals::operator""_id;
 
 TEST_CASE("Unified CharacterProgression keeps EXP, innate, master, and enemy skills together") {
-    entt::registry reg;
-    const entt::entity ryu = reg.create();
-    const entt::entity nina = reg.create();
+    sim::EntityStore reg;
+    const sim::Entity ryu = reg.create();
+    const sim::Entity nina = reg.create();
 
     auto& prog = reg.emplace<CharacterProgression>(ryu);
     CHECK(prog.AddAbility(170u));
@@ -96,8 +96,8 @@ TEST_CASE("EquipmentLoadout enforces 6 retail equip slots with eligibility and s
                                  .eligible = 0x03u});
 
     const core::CatalogView view{content};
-    entt::registry reg;
-    const entt::entity ryu = reg.create();
+    sim::EntityStore reg;
+    const sim::Entity ryu = reg.create();
     constexpr u32 kRyuBit = 0x01u;
     constexpr u32 kNinaBit = 0x02u;
 
@@ -143,8 +143,8 @@ TEST_CASE("All 17 Masters provide expected stat growth, skill milestones, and Ba
     CHECK(roster.Get(MasterId::Wynn).special_reward == MasterSpecialRewardKind::UnlockRefugeFormation);
 
     // Leveling 12 times under Bais unlocks Attack Formation at level 3 and NEVER grants Bunyan skills.
-    entt::registry reg;
-    const entt::entity ryu = reg.create();
+    sim::EntityStore reg;
+    const sim::Entity ryu = reg.create();
     MasterRoster::Enroll(reg, ryu, MasterId::Bais);
     MasterSpecialRewardKind reward = MasterSpecialRewardKind::None;
     for (int lvl = 1; lvl <= 12; ++lvl) {
@@ -187,8 +187,8 @@ TEST_CASE("GrowthService reads CatalogView 7x99 tables and updates unified Chara
     const MasterRoster masters{view};
     const GrowthService growth{&masters};
 
-    entt::registry reg;
-    const entt::entity ryu = reg.create();
+    sim::EntityStore reg;
+    const sim::Entity ryu = reg.create();
     MasterRoster::Enroll(reg, ryu, MasterId::Bunyan);
 
     // Grant 350 EXP: advances Lv1 -> Lv3 (2 levels gained), unlocks catalog skill 55 + Bunyan Lv2 RiskyBlow (170).
@@ -263,8 +263,8 @@ TEST_CASE("DragonCatalog hydrates from CatalogView and resolves all 18 genes and
     CHECK(dragons.ResolveSplice(force_genes).form == DragonSpliceId::Warrior);
 
     // Transform, step upkeep, and auto-revert when AP runs out.
-    entt::registry reg;
-    const entt::entity ryu = reg.create();
+    sim::EntityStore reg;
+    const sim::Entity ryu = reg.create();
     reg.emplace<PartyBaseStats>(
         ryu,
         PartyBaseStats{.max_hp = 200, .max_ap = 100, .power = 50, .defense = 40, .agility = 30, .intelligence = 20});

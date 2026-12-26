@@ -16,7 +16,7 @@ template <class Vec, class T> void PushUnique(Vec& vec, const T& val) {
     }
 }
 
-template <class IndexMap, class Key> void DetachIndexKey(IndexMap& index, entt::entity entity, const Key& key) {
+template <class IndexMap, class Key> void DetachIndexKey(IndexMap& index, Entity entity, const Key& key) {
     if (auto it = index.find(entity); it != index.end()) {
         EraseValue(it->second, key);
         if (it->second.empty()) index.erase(it);
@@ -24,7 +24,7 @@ template <class IndexMap, class Key> void DetachIndexKey(IndexMap& index, entt::
 }
 
 template <class StoreMap, class IndexMap>
-void RemoveOutgoingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+void RemoveOutgoingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, Entity entity) {
     auto src_it = by_source.find(entity);
     if (src_it == by_source.end()) return;
     const auto keys = std::move(src_it->second);
@@ -32,14 +32,14 @@ void RemoveOutgoingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap&
     for (const auto& key : keys) {
         const auto it = exclusive.find(key);
         if (it == exclusive.end()) continue;
-        const entt::entity tgt = it->second;
+        const Entity tgt = it->second;
         exclusive.erase(it);
         DetachIndexKey(by_target, tgt, key);
     }
 }
 
 template <class StoreMap, class IndexMap>
-void RemoveIncomingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+void RemoveIncomingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, Entity entity) {
     auto tgt_it = by_target.find(entity);
     if (tgt_it == by_target.end()) return;
     const auto keys = std::move(tgt_it->second);
@@ -51,7 +51,7 @@ void RemoveIncomingExclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap&
 }
 
 template <class StoreMap, class IndexMap>
-void RemoveOutgoingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+void RemoveOutgoingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, Entity entity) {
     auto src_it = by_source.find(entity);
     if (src_it == by_source.end()) return;
     const auto keys = std::move(src_it->second);
@@ -61,14 +61,14 @@ void RemoveOutgoingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_targ
         if (it == multi.end()) continue;
         const auto targets = std::move(it->second);
         multi.erase(it);
-        for (const entt::entity tgt : targets) {
+        for (const Entity tgt : targets) {
             DetachIndexKey(by_target, tgt, key);
         }
     }
 }
 
 template <class StoreMap, class IndexMap>
-void RemoveIncomingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+void RemoveIncomingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, Entity entity) {
     auto tgt_it = by_target.find(entity);
     if (tgt_it == by_target.end()) return;
     const auto keys = std::move(tgt_it->second);
@@ -86,12 +86,12 @@ void RemoveIncomingMulti(StoreMap& multi, IndexMap& by_source, IndexMap& by_targ
 
 } // namespace
 
-void RelationStore::SetExclusive(entt::entity source, StrID relation, entt::entity target, StrID slot) {
-    if (source == entt::null || target == entt::null) return;
+void RelationStore::SetExclusive(Entity source, StrID relation, Entity target, StrID slot) {
+    if (source == kNullEntity || target == kNullEntity) return;
 
     const ExclusiveKey key{source, relation, slot};
     if (const auto it = m_exclusive.find(key); it != m_exclusive.end()) {
-        const entt::entity old_target = it->second;
+        const Entity old_target = it->second;
         if (old_target == target) return;
         if (auto rev_it = m_exclusive_by_target.find(old_target); rev_it != m_exclusive_by_target.end()) {
             EraseValue(rev_it->second, key);
@@ -106,12 +106,12 @@ void RelationStore::SetExclusive(entt::entity source, StrID relation, entt::enti
     PushUnique(m_exclusive_by_target[target], key);
 }
 
-bool RelationStore::ClearExclusive(entt::entity source, StrID relation, StrID slot) {
+bool RelationStore::ClearExclusive(Entity source, StrID relation, StrID slot) {
     const ExclusiveKey key{source, relation, slot};
     const auto it = m_exclusive.find(key);
     if (it == m_exclusive.end()) return false;
 
-    const entt::entity old_target = it->second;
+    const Entity old_target = it->second;
     m_exclusive.erase(it);
 
     if (auto src_it = m_exclusive_by_source.find(source); src_it != m_exclusive_by_source.end()) {
@@ -125,14 +125,14 @@ bool RelationStore::ClearExclusive(entt::entity source, StrID relation, StrID sl
     return true;
 }
 
-entt::entity RelationStore::GetExclusive(entt::entity source, StrID relation, StrID slot) const noexcept {
+Entity RelationStore::GetExclusive(Entity source, StrID relation, StrID slot) const noexcept {
     const ExclusiveKey key{source, relation, slot};
     const auto it = m_exclusive.find(key);
-    return it != m_exclusive.end() ? it->second : entt::null;
+    return it != m_exclusive.end() ? it->second : kNullEntity;
 }
 
-std::vector<entt::entity> RelationStore::SourcesForExclusive(entt::entity target, StrID relation) const {
-    std::vector<entt::entity> out;
+std::vector<Entity> RelationStore::SourcesForExclusive(Entity target, StrID relation) const {
+    std::vector<Entity> out;
     const auto it = m_exclusive_by_target.find(target);
     if (it == m_exclusive_by_target.end()) return out;
     for (const ExclusiveKey& k : it->second) {
@@ -143,8 +143,8 @@ std::vector<entt::entity> RelationStore::SourcesForExclusive(entt::entity target
     return out;
 }
 
-void RelationStore::AddMulti(entt::entity source, StrID relation, entt::entity target) {
-    if (source == entt::null || target == entt::null) return;
+void RelationStore::AddMulti(Entity source, StrID relation, Entity target) {
+    if (source == kNullEntity || target == kNullEntity) return;
     const MultiKey key{source, relation};
     auto& targets = m_multi[key];
     if (std::ranges::find(targets, target) != targets.end()) return;
@@ -154,7 +154,7 @@ void RelationStore::AddMulti(entt::entity source, StrID relation, entt::entity t
     PushUnique(m_multi_by_target[target], key);
 }
 
-bool RelationStore::RemoveMulti(entt::entity source, StrID relation, entt::entity target) {
+bool RelationStore::RemoveMulti(Entity source, StrID relation, Entity target) {
     const MultiKey key{source, relation};
     const auto it = m_multi.find(key);
     if (it == m_multi.end()) return false;
@@ -179,14 +179,14 @@ bool RelationStore::RemoveMulti(entt::entity source, StrID relation, entt::entit
     return true;
 }
 
-std::vector<entt::entity> RelationStore::GetMulti(entt::entity source, StrID relation) const {
+std::vector<Entity> RelationStore::GetMulti(Entity source, StrID relation) const {
     const MultiKey key{source, relation};
     const auto it = m_multi.find(key);
-    return it != m_multi.end() ? it->second : std::vector<entt::entity>{};
+    return it != m_multi.end() ? it->second : std::vector<Entity>{};
 }
 
-std::vector<entt::entity> RelationStore::SourcesForMulti(entt::entity target, StrID relation) const {
-    std::vector<entt::entity> out;
+std::vector<Entity> RelationStore::SourcesForMulti(Entity target, StrID relation) const {
+    std::vector<Entity> out;
     const auto it = m_multi_by_target.find(target);
     if (it == m_multi_by_target.end()) return out;
     for (const MultiKey& k : it->second) {
@@ -197,7 +197,7 @@ std::vector<entt::entity> RelationStore::SourcesForMulti(entt::entity target, St
     return out;
 }
 
-void RelationStore::OnEntityDestroyed(entt::entity entity) {
+void RelationStore::OnEntityDestroyed(Entity entity) {
     RemoveOutgoingExclusive(m_exclusive, m_exclusive_by_source, m_exclusive_by_target, entity);
     RemoveIncomingExclusive(m_exclusive, m_exclusive_by_source, m_exclusive_by_target, entity);
     RemoveOutgoingMulti(m_multi, m_multi_by_source, m_multi_by_target, entity);

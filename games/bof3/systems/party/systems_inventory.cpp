@@ -6,7 +6,7 @@ namespace bof3::party {
 
 namespace {
 
-bool EraseUniqueItem(Inventory& inventory, entt::entity item_entity) noexcept {
+bool EraseUniqueItem(Inventory& inventory, sim::Entity item_entity) noexcept {
     for (usize i = 0u; i < inventory.unique_items.size(); ++i) {
         if (inventory.unique_items[i] == item_entity) {
             inventory.unique_items.erase(inventory.unique_items.begin() + static_cast<isize>(i));
@@ -18,11 +18,11 @@ bool EraseUniqueItem(Inventory& inventory, entt::entity item_entity) noexcept {
 
 } // namespace
 
-entt::entity EquippedGear::find(core::StrID slot_id) const noexcept {
+sim::Entity EquippedGear::find(core::StrID slot_id) const noexcept {
     for (const EquippedEntry& entry : slots) {
         if (entry.slot_id == slot_id) return entry.item_entity;
     }
-    return entt::null;
+    return sim::kNullEntity;
 }
 
 i64 AddStack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_stack) {
@@ -64,17 +64,17 @@ i64 StackCount(const Inventory& inventory, core::StrID item_id) noexcept {
     return 0;
 }
 
-entt::entity CreateUniqueItem(entt::registry& reg, Inventory& inventory, const UniqueItem& spec) {
-    const entt::entity item_entity = reg.create();
+sim::Entity CreateUniqueItem(sim::EntityStore& reg, Inventory& inventory, const UniqueItem& spec) {
+    const sim::Entity item_entity = reg.create();
     reg.emplace<UniqueItem>(item_entity, spec);
     inventory.unique_items.push_back(item_entity);
     return item_entity;
 }
 
-bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
-                     entt::entity item_entity) {
-    if (actor == entt::null || !reg.valid(actor) || slot_id.empty()) return false;
-    if (item_entity == entt::null || !reg.valid(item_entity) || !reg.all_of<UniqueItem>(item_entity)) {
+bool EquipUniqueItem(sim::EntityStore& reg, sim::Entity actor, Inventory& inventory, core::StrID slot_id,
+                     sim::Entity item_entity) {
+    if (actor == sim::kNullEntity || !reg.valid(actor) || slot_id.empty()) return false;
+    if (item_entity == sim::kNullEntity || !reg.valid(item_entity) || !reg.all_of<UniqueItem>(item_entity)) {
         return false;
     }
     if (!EraseUniqueItem(inventory, item_entity)) {
@@ -98,17 +98,17 @@ bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& invento
     return true;
 }
 
-Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id) {
-    if (actor == entt::null || !reg.valid(actor) || slot_id.empty()) return std::nullopt;
+Opt<sim::Entity> UnequipSlot(sim::EntityStore& reg, sim::Entity actor, Inventory& inventory, core::StrID slot_id) {
+    if (actor == sim::kNullEntity || !reg.valid(actor) || slot_id.empty()) return std::nullopt;
     auto* gear = reg.try_get<EquippedGear>(actor);
     if (gear == nullptr) return std::nullopt;
 
     for (usize i = 0u; i < gear->slots.size(); ++i) {
         if (gear->slots[i].slot_id != slot_id) continue;
-        const entt::entity removed = gear->slots[i].item_entity;
+        const sim::Entity removed = gear->slots[i].item_entity;
         gear->slots.erase(gear->slots.begin() + static_cast<isize>(i));
         DetachModifiersBySource(reg, actor, slot_id);
-        if (removed != entt::null && reg.valid(removed)) {
+        if (removed != sim::kNullEntity && reg.valid(removed)) {
             inventory.unique_items.push_back(removed);
             return removed;
         }

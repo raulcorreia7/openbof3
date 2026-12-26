@@ -3,9 +3,9 @@
 // Zero-allocation steady-state 3D spatial hash grid broadphase and DDA raycast queries.
 
 #include <engine/core/bounds.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <entt/entity/entity.hpp>
 #include <vector>
 
 namespace sim {
@@ -17,7 +17,7 @@ inline constexpr core::u64 kSpatialHashPrimeZ = 83492791ULL;
 inline constexpr core::u32 kSpatialRayMaxSteps = 65536u;
 
 struct SpatialRayHit {
-    entt::entity entity = entt::null;
+    Entity entity = kNullEntity;
     core::f32 distance = 0.0f;
 
     constexpr bool operator==(const SpatialRayHit&) const noexcept = default;
@@ -29,19 +29,19 @@ public:
 
     [[nodiscard]] core::f32 CellSize() const noexcept { return m_cell_size; }
 
-    void insert(entt::entity entity, const core::Bounds& bounds);
-    void Update(entt::entity entity, const core::Bounds& bounds);
-    void Remove(entt::entity entity);
+    void insert(Entity entity, const core::Bounds& bounds);
+    void Update(Entity entity, const core::Bounds& bounds);
+    void Remove(Entity entity);
 
-    [[nodiscard]] bool contains(entt::entity entity) const noexcept { return m_entity_to_slot.contains(entity); }
+    [[nodiscard]] bool contains(Entity entity) const noexcept { return m_entity_to_slot.contains(entity); }
     [[nodiscard]] core::usize EntityCount() const noexcept { return m_entity_to_slot.size(); }
     [[nodiscard]] core::usize CellCount() const noexcept { return m_cells.size(); }
 
     void clear() noexcept;
 
     // Steady-state queries perform zero heap allocations once `out` has sufficient capacity.
-    void QueryAabb(const core::Bounds& box, std::vector<entt::entity>& out) const;
-    void QuerySphere(const core::Sphere& sphere, std::vector<entt::entity>& out) const;
+    void QueryAabb(const core::Bounds& box, std::vector<Entity>& out) const;
+    void QuerySphere(const core::Sphere& sphere, std::vector<Entity>& out) const;
 
     // Traverses occupied cells with 3D Amanatides-Woo DDA and verifies exact ray-AABB hits.
     // Normalizes ray.dir; max_distance and returned hit distances are in world units, sorted ascending.
@@ -58,7 +58,7 @@ private:
     };
 
     struct Entry {
-        entt::entity entity = entt::null;
+        Entity entity = kNullEntity;
         core::Bounds bounds{};
         core::IVec3 min_cell{0};
         core::IVec3 max_cell{0};
@@ -66,7 +66,7 @@ private:
     };
 
     using CellMap = ankerl::unordered_dense::map<core::IVec3, std::vector<core::usize>, CellHash>;
-    using EntityMap = ankerl::unordered_dense::map<entt::entity, core::usize>;
+    using EntityMap = ankerl::unordered_dense::map<Entity, core::usize>;
 
     [[nodiscard]] core::IVec3 WorldToCell(core::Vec3 p) const noexcept;
     [[nodiscard]] core::u64 NextQueryStamp() const noexcept;

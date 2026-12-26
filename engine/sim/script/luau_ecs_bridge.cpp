@@ -3,8 +3,8 @@
 namespace sim {
 namespace {
 
-void PushEntity(lua_State* state, entt::entity entity) {
-    lua_pushnumber(state, static_cast<f64>(entt::to_integral(entity)));
+void PushEntity(lua_State* state, Entity entity) {
+    lua_pushnumber(state, static_cast<f64>(EntityToRaw(entity)));
 }
 
 StrID OptionalSlot(lua_State* state, int index) {
@@ -19,7 +19,7 @@ int EcsCreate(lua_State* l) {
 
 int EcsDestroy(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity e = CheckEntity(l, 1);
+    const Entity e = CheckEntity(l, 1);
     if (host->Valid(e)) {
         if (host->pending)
             host->pending->destroy(e);
@@ -37,7 +37,7 @@ int EcsValid(lua_State* l) {
 
 int EcsSetTransform(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity e = CheckEntity(l, 1);
+    const Entity e = CheckEntity(l, 1);
     const f32* v = luaL_checkvector(l, 2);
     if (!FiniteVector(v)) luaL_error(l, "Transform position must be finite");
     if (host->Valid(e)) {
@@ -52,7 +52,7 @@ int EcsSetTransform(lua_State* l) {
 
 int EcsGetTransform(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity e = CheckEntity(l, 1);
+    const Entity e = CheckEntity(l, 1);
     if (host->Valid(e)) {
         if (const auto* tr =
                 host->pending ? host->pending->transform(e) : host->world.Registry().try_get<Transform>(e)) {
@@ -86,7 +86,7 @@ int EcsQuery(lua_State* state) {
     const auto entities = host.Storage().Entities(id);
     lua_createtable(state, static_cast<int>(entities.size()), 0);
     int out_idx = 1;
-    for (const entt::entity e : entities) {
+    for (const Entity e : entities) {
         if (!host.Valid(e)) continue;
         PushEntity(state, e);
         lua_rawseti(state, -2, out_idx++);
@@ -96,9 +96,9 @@ int EcsQuery(lua_State* state) {
 
 int EcsSetRelation(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity src = CheckEntity(l, 1);
+    const Entity src = CheckEntity(l, 1);
     const StrView rel = CheckedName(l, 2);
-    const entt::entity tgt = CheckEntity(l, 3);
+    const Entity tgt = CheckEntity(l, 3);
     const auto slot = OptionalSlot(l, 4);
     if (!host->Valid(src) || !host->Valid(tgt)) luaL_error(l, "Invalid relation endpoint");
     host->Relations().SetExclusive(src, StrID{rel}, tgt, slot);
@@ -107,11 +107,11 @@ int EcsSetRelation(lua_State* l) {
 
 int EcsGetRelation(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity src = CheckEntity(l, 1);
+    const Entity src = CheckEntity(l, 1);
     const StrView rel = CheckedName(l, 2);
     const auto slot = OptionalSlot(l, 3);
-    const entt::entity tgt = host->Relations().GetExclusive(src, StrID{rel}, slot);
-    if (tgt == entt::null) {
+    const Entity tgt = host->Relations().GetExclusive(src, StrID{rel}, slot);
+    if (tgt == kNullEntity) {
         lua_pushnil(l);
     } else {
         PushEntity(l, tgt);
@@ -121,9 +121,9 @@ int EcsGetRelation(lua_State* l) {
 
 int EcsAddMultiRelation(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity src = CheckEntity(l, 1);
+    const Entity src = CheckEntity(l, 1);
     const StrView rel = CheckedName(l, 2);
-    const entt::entity tgt = CheckEntity(l, 3);
+    const Entity tgt = CheckEntity(l, 3);
     if (!host->Valid(src) || !host->Valid(tgt)) luaL_error(l, "Invalid relation endpoint");
     host->Relations().AddMulti(src, StrID{rel}, tgt);
     return 0;
@@ -131,7 +131,7 @@ int EcsAddMultiRelation(lua_State* l) {
 
 int EcsQueryRelations(lua_State* l) {
     auto* host = GetHost(l);
-    const entt::entity src = CheckEntity(l, 1);
+    const Entity src = CheckEntity(l, 1);
     const StrView rel = CheckedName(l, 2);
     const auto targets = host->Relations().GetMulti(src, StrID{rel});
     lua_createtable(l, static_cast<int>(targets.size()), 0);

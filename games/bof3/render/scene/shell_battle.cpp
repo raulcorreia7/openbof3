@@ -45,24 +45,24 @@ constexpr f32 kPopupStepX = 28.0f;
 constexpr f32 kPopupRisePerTick = 0.65f;
 constexpr u8 kMaxEnemyDeathTicks = 240u;
 
-[[nodiscard]] bool IsAlive(const entt::registry& reg, entt::entity e) noexcept {
-    if (e == entt::null || !reg.valid(e)) return false;
+[[nodiscard]] bool IsAlive(const sim::EntityStore& reg, sim::Entity e) noexcept {
+    if (e == sim::kNullEntity || !reg.valid(e)) return false;
     const auto* v = reg.try_get<party::Vitals>(e);
     return v == nullptr || v->hp > 0;
 }
 
-[[nodiscard]] bool AllDead(const entt::registry& reg, Span<const entt::entity> entities) noexcept {
-    return std::ranges::none_of(entities, [&](entt::entity e) noexcept { return IsAlive(reg, e); });
+[[nodiscard]] bool AllDead(const sim::EntityStore& reg, Span<const sim::Entity> entities) noexcept {
+    return std::ranges::none_of(entities, [&](sim::Entity e) noexcept { return IsAlive(reg, e); });
 }
 
-[[nodiscard]] entt::entity FirstLiving(const entt::registry& reg, Span<const entt::entity> entities) noexcept {
-    for (const entt::entity e : entities) {
+[[nodiscard]] sim::Entity FirstLiving(const sim::EntityStore& reg, Span<const sim::Entity> entities) noexcept {
+    for (const sim::Entity e : entities) {
         if (IsAlive(reg, e)) return e;
     }
-    return entities.empty() ? entt::null : entities.front();
+    return entities.empty() ? sim::kNullEntity : entities.front();
 }
 
-[[nodiscard]] usize NextLivingPartyIndex(const entt::registry& reg, Span<const entt::entity> party,
+[[nodiscard]] usize NextLivingPartyIndex(const sim::EntityStore& reg, Span<const sim::Entity> party,
                                          usize start_idx) noexcept {
     for (usize i = start_idx; i < party.size(); ++i) {
         if (IsAlive(reg, party[i])) return i;
@@ -71,7 +71,7 @@ constexpr u8 kMaxEnemyDeathTicks = 240u;
 }
 
 [[nodiscard]] Vec3 ResolveCombatantWorldPos(const ShellHost& host, const BattleScene& battle,
-                                            entt::entity entity) noexcept {
+                                            sim::Entity entity) noexcept {
     const auto& party = host.Roster().active_members;
     const auto& layout = battle::CombatResolver::FormationSpec(battle.formation);
     for (usize i = 0u; i < party.size(); ++i) {
@@ -91,7 +91,7 @@ constexpr u8 kMaxEnemyDeathTicks = 240u;
 
 void RevertAllActiveDragons(ShellHost& host) {
     auto& reg = host.Registry();
-    for (const entt::entity member : host.Roster().active_members) {
+    for (const sim::Entity member : host.Roster().active_members) {
         if (reg.valid(member)) {
             (void)party::DragonCatalog::Revert(reg, member);
         }
@@ -101,8 +101,8 @@ void RevertAllActiveDragons(ShellHost& host) {
 void CleanupBattleState(ShellHost& host, BattleScene& battle, party::BattleOutcome outcome) {
     RevertAllActiveDragons(host);
     auto& reg = host.Registry();
-    for (const entt::entity member : host.Roster().active_members) {
-        if (member == entt::null || !reg.valid(member)) continue;
+    for (const sim::Entity member : host.Roster().active_members) {
+        if (member == sim::kNullEntity || !reg.valid(member)) continue;
         party::DetachModifiersBySource(reg, member, "bof3.battle_buff"_id);
         party::DetachModifiersBySource(reg, member, "bof3.battle_debuff"_id);
         party::DetachModifiersBySource(reg, member, "bof3.formation"_id);
@@ -118,19 +118,19 @@ void CleanupBattleState(ShellHost& host, BattleScene& battle, party::BattleOutco
     if (outcome != party::BattleOutcome::Defeat) {
         (void)party::ApplyPostBattleRecovery(reg, host.Roster(), party::RecoveryMode::Revive, outcome);
     }
-    for (const entt::entity enemy : battle.enemies) {
-        if (enemy != entt::null && reg.valid(enemy)) reg.destroy(enemy);
+    for (const sim::Entity enemy : battle.enemies) {
+        if (enemy != sim::kNullEntity && reg.valid(enemy)) reg.destroy(enemy);
     }
     battle.enemies.clear();
 }
 
-[[nodiscard]] StrView MemberGrowthSlug(const entt::registry& reg, entt::entity member) noexcept {
+[[nodiscard]] StrView MemberGrowthSlug(const sim::EntityStore& reg, sim::Entity member) noexcept {
     constexpr std::array<StrView, kPartySpriteSlotCount> kSlugs{"ryu", "nina", "rei", "teepo", "momo", "peco", "garr"};
     const usize slot = ResolvePartySpriteSlot(reg, member);
     return slot < kSlugs.size() ? kSlugs[slot] : StrView{"ryu"};
 }
 
-[[nodiscard]] Str MemberDisplayName(const entt::registry& reg, entt::entity member) {
+[[nodiscard]] Str MemberDisplayName(const sim::EntityStore& reg, sim::Entity member) {
     if (const auto* id = reg.try_get<CharacterIdentity>(member); id != nullptr && id->name[0] != '\0') {
         return Str{id->name.data()};
     }
@@ -151,7 +151,7 @@ void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
     popups.resize(write);
 }
 
-void PushPopup(std::vector<BattlePopupAnim>& popups, entt::entity target, usize slot, i64 amount, bool heal, bool crit,
+void PushPopup(std::vector<BattlePopupAnim>& popups, sim::Entity target, usize slot, i64 amount, bool heal, bool crit,
                bool miss, bool is_party = false) {
     if (popups.size() >= kMaxBattlePopups) popups.erase(popups.begin());
     BattlePopupAnim anim{};
@@ -167,13 +167,13 @@ void PushPopup(std::vector<BattlePopupAnim>& popups, entt::entity target, usize 
     popups.push_back(anim);
 }
 
-void SyncBossPartsFromEnemies(const entt::registry& reg, const story::boss::BossOverlayProgram& prog,
+void SyncBossPartsFromEnemies(const sim::EntityStore& reg, const story::boss::BossOverlayProgram& prog,
                               BattleScene& battle) {
     if (battle.enemies.empty()) return;
     const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
     bool hp_decreased = false;
     for (usize i = 0u; i < count; ++i) {
-        const entt::entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+        const sim::Entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
         if (!reg.valid(e)) continue;
         auto& part = battle.boss_ctx.parts[i];
         const i32 prev_hp = part.hp;
@@ -244,9 +244,9 @@ void PushSubmenuRow(BattleScene& battle, Str label, u32 id, u32 ap_cost, u32 qty
     battle.submenu_quantities.push_back(qty);
 }
 
-void RefreshEnemyTargetPool(const entt::registry& reg, BattleScene& battle) {
+void RefreshEnemyTargetPool(const sim::EntityStore& reg, BattleScene& battle) {
     battle.living_enemy_pool.clear();
-    for (const entt::entity e : battle.enemies) {
+    for (const sim::Entity e : battle.enemies) {
         if (IsAlive(reg, e)) battle.living_enemy_pool.push_back(e);
     }
     battle.ring.SetTargetPool(battle.living_enemy_pool);
@@ -302,8 +302,9 @@ void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
     battle.submenu_kind = BattleSubmenuKind::Equip;
     battle.submenu_title = "Equip";
     const auto& party = host.Roster().active_members;
-    const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
-    if (actor == entt::null || host.Content() == nullptr) return;
+    const sim::Entity actor =
+        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
+    if (actor == sim::kNullEntity || host.Content() == nullptr) return;
     constexpr u32 kMaxCharBitIndex = 32u;
     u32 char_bit = 0u;
     if (const auto* id = host.Registry().try_get<CharacterIdentity>(actor);
@@ -320,11 +321,11 @@ void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
     SyncSubmenuEntryViews(battle);
 }
 
-void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, entt::entity actor) {
+void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, sim::Entity actor) {
     auto& reg = host.Registry();
     std::array<u8, kMaxBattleParty> other_ids{};
     usize other_count = 0u;
-    for (const entt::entity m : host.Roster().active_members) {
+    for (const sim::Entity m : host.Roster().active_members) {
         if (m == actor || !IsAlive(reg, m) || other_count >= other_ids.size()) continue;
         if (const auto* id = reg.try_get<CharacterIdentity>(m)) {
             other_ids[other_count++] = static_cast<u8>(id->character_id);
@@ -343,8 +344,9 @@ void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, entt::entity a
 
 void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id) {
     const auto& party = host.Roster().active_members;
-    const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
-    if (actor == entt::null) {
+    const sim::Entity actor =
+        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
+    if (actor == sim::kNullEntity) {
         ClearBattleSubmenu(battle);
         return;
     }
@@ -368,14 +370,15 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
     if (battle.submenu_cursor >= battle.submenu_ids.size()) return;
     const u32 chosen_id = battle.submenu_ids[battle.submenu_cursor];
     const auto& party = host.Roster().active_members;
-    const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
+    const sim::Entity actor =
+        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
 
     if (battle.submenu_kind == BattleSubmenuKind::Formation) {
         if (chosen_id >= kBattleReserveSwapBaseId) {
             const usize res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
             auto& roster = host.Roster();
-            if (actor != entt::null && res_idx < roster.reserve_members.size()) {
-                const entt::entity incoming = roster.reserve_members[res_idx];
+            if (actor != sim::kNullEntity && res_idx < roster.reserve_members.size()) {
+                const sim::Entity incoming = roster.reserve_members[res_idx];
                 if (party::SwapActiveReserve(roster, actor, incoming)) {
                     battle.banner = std::format("Swapped in {}!", MemberDisplayName(host.Registry(), incoming));
                 }
@@ -390,7 +393,7 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::Equip) {
-        if (actor != entt::null && battle.submenu_cursor < battle.submenu_stack_ids.size()) {
+        if (actor != sim::kNullEntity && battle.submenu_cursor < battle.submenu_stack_ids.size()) {
             const auto stack_id = battle.submenu_stack_ids[battle.submenu_cursor];
             if (const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), stack_id); it != nullptr) {
                 const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(it->slot, 5u));
@@ -423,7 +426,7 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
         host.PlaySfxCue(sfx::kConfirm);
         return;
     }
-    if (chosen_id == kDragonRevertCommandId && actor != entt::null) {
+    if (chosen_id == kDragonRevertCommandId && actor != sim::kNullEntity) {
         (void)party::DragonCatalog::Revert(host.Registry(), actor);
         battle.banner = "Reverted from Dragon form.";
         ClearBattleSubmenu(battle);
@@ -561,8 +564,9 @@ void AppendDragonFormAbilities(const ShellHost& host, BattleScene& battle, party
 
 void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
     const auto& party = host.Roster().active_members;
-    const entt::entity actor = battle.active_actor_index < party.size() ? party[battle.active_actor_index] : entt::null;
-    if (actor != entt::null && host.Registry().valid(actor)) {
+    const sim::Entity actor =
+        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
+    if (actor != sim::kNullEntity && host.Registry().valid(actor)) {
         const auto* dstate = host.Registry().try_get<party::ActiveDragonState>(actor);
         if (dstate != nullptr && dstate->active) {
             PushSubmenuRow(battle, "Revert", kDragonRevertCommandId, 0u, 0u);
@@ -574,7 +578,7 @@ void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
             PushSubmenuRow(battle, "Dragon", kDragonTransformCommandId, 0u, 0u);
         }
     }
-    const auto* notebook = (actor != entt::null && host.Registry().valid(actor))
+    const auto* notebook = (actor != sim::kNullEntity && host.Registry().valid(actor))
                                ? host.Registry().try_get<menu::SkillNoteBook>(actor)
                                : nullptr;
     if (host.Content() != nullptr && !host.Content()->abilities.empty()) {
@@ -602,7 +606,7 @@ void PopulateSubmenu(const ShellHost& host, BattleScene& battle, bool items) {
     SyncSubmenuEntryViews(battle);
 }
 
-void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, entt::entity actor, entt::entity target,
+void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, sim::Entity actor, sim::Entity target,
                               ActionKind kind, u32 action_id) {
     const Vec3 origin = ResolveCombatantWorldPos(host, battle, actor);
     const Vec3 dst = ResolveCombatantWorldPos(host, battle, target);
@@ -621,7 +625,7 @@ void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, entt::entity
     host.PlaySfxCue(sfx::kHit);
 }
 
-void SnapshotRoundHp(const entt::registry& reg, Span<const entt::entity> enemies, Span<const entt::entity> party,
+void SnapshotRoundHp(const sim::EntityStore& reg, Span<const sim::Entity> enemies, Span<const sim::Entity> party,
                      BattleScene& battle) noexcept {
     battle.round_prev_enemy_hp.fill(0);
     for (usize i = 0u; i < enemies.size() && i < battle.round_prev_enemy_hp.size(); ++i) {
@@ -636,8 +640,8 @@ void SnapshotRoundHp(const entt::registry& reg, Span<const entt::entity> enemies
 void BeginExecutePhase(ShellHost& host, BattleScene& battle) {
     battle.phase = BattlePhase::Execute;
     battle.round_initialized = false;
-    battle.exec_actor = entt::null;
-    battle.exec_target = entt::null;
+    battle.exec_actor = sim::kNullEntity;
+    battle.exec_target = sim::kNullEntity;
     battle.exec_turn_ticks = 0u;
     battle.execute_elapsed_ticks = 0u;
     battle.execute_effects_triggered = false;
@@ -645,7 +649,7 @@ void BeginExecutePhase(ShellHost& host, BattleScene& battle) {
     StepBossProgram(host, battle);
 }
 
-void PerformExamineAction(ShellHost& host, BattleScene& battle, entt::entity target) {
+void PerformExamineAction(ShellHost& host, BattleScene& battle, sim::Entity target) {
     const auto& reg = host.Registry();
     for (usize i = 0u; i < battle.enemies.size() && i < battle.enemy_defs.size(); ++i) {
         if (battle.enemies[i] != target) continue;
@@ -681,7 +685,7 @@ void PerformExamineAction(ShellHost& host, BattleScene& battle, entt::entity tar
     return {};
 }
 
-void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, entt::entity caster, u32 ability_id) {
+void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, sim::Entity caster, u32 ability_id) {
     if (ability_id == 0u) return;
     auto& reg = host.Registry();
     const auto* caster_comb = reg.try_get<Combatant>(caster);
@@ -689,7 +693,7 @@ void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, entt::enti
     const auto* caster_attrs = reg.try_get<party::ResolvedAttributes>(caster);
     const i64 enemy_int = caster_attrs != nullptr ? caster_attrs->intelligence : 0;
 
-    for (const entt::entity member : host.Roster().active_members) {
+    for (const sim::Entity member : host.Roster().active_members) {
         if (!IsAlive(reg, member)) continue;
         const auto* mcomb = reg.try_get<Combatant>(member);
         if (mcomb == nullptr || !mcomb->observing) continue;
@@ -713,10 +717,10 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
     const auto& party = host.Roster().active_members;
     const auto& reg = host.Registry();
     if (battle.active_actor_index >= party.size()) return;
-    const entt::entity actor = party[battle.active_actor_index];
+    const sim::Entity actor = party[battle.active_actor_index];
 
     CommandChoice choice = res.choice;
-    if (choice.target == entt::null) {
+    if (choice.target == sim::kNullEntity) {
         choice.target = battle.targeting_allies ? actor : FirstLiving(reg, battle.enemies);
     }
     if (choice.kind == ActionKind::Examine) {
@@ -742,8 +746,8 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
     }
 }
 
-void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const entt::entity> party,
-                           Span<const entt::entity> enemies, BattleScene& battle) {
+void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const sim::Entity> party,
+                           Span<const sim::Entity> enemies, BattleScene& battle) {
     for (const auto& ev : events) {
         usize slot = 0u;
         bool is_party = false;
@@ -774,13 +778,13 @@ void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const entt::enti
     }
 }
 
-void SyncRoundPrevHp(const entt::registry& reg, Span<const entt::entity> actors, std::span<i64> prev_hp) noexcept {
+void SyncRoundPrevHp(const sim::EntityStore& reg, Span<const sim::Entity> actors, std::span<i64> prev_hp) noexcept {
     for (usize i = 0u; i < actors.size() && i < prev_hp.size(); ++i) {
         if (const auto* v = reg.try_get<party::Vitals>(actors[i])) prev_hp[i] = v->hp;
     }
 }
 
-void EmitHpDeltaPopups(const entt::registry& reg, Span<const entt::entity> actors, std::span<i64> prev_hp,
+void EmitHpDeltaPopups(const sim::EntityStore& reg, Span<const sim::Entity> actors, std::span<i64> prev_hp,
                        bool is_party, BattleScene& battle) {
     for (usize i = 0u; i < actors.size() && i < prev_hp.size(); ++i) {
         if (const auto* v = reg.try_get<party::Vitals>(actors[i])) {
@@ -805,12 +809,12 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
     if (total_xp <= 0) return;
 
     usize living = 0u;
-    for (const entt::entity m : party) {
+    for (const sim::Entity m : party) {
         if (IsAlive(reg, m)) ++living;
     }
     const i64 share = std::max<i64>(1, total_xp / static_cast<i64>(std::max<usize>(1u, living)));
     const party::GrowthService growth(&host.Masters());
-    for (const entt::entity m : party) {
+    for (const sim::Entity m : party) {
         if (!IsAlive(reg, m)) continue;
         const auto prev_base = reg.try_get<party::BaseAttributes>(m) != nullptr ? reg.get<party::BaseAttributes>(m)
                                                                                 : party::BaseAttributes{};
@@ -851,7 +855,7 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
 
 void StepDragonUpkeep(ShellHost& host, BattleScene& battle) {
     auto& reg = host.Registry();
-    for (const entt::entity m : host.Roster().active_members) {
+    for (const sim::Entity m : host.Roster().active_members) {
         if (!reg.valid(m)) continue;
         const auto* dstate = reg.try_get<party::ActiveDragonState>(m);
         auto* vit = reg.try_get<party::Vitals>(m);
@@ -872,8 +876,8 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
 
     battle.committed.clear();
     battle.round_initialized = false;
-    battle.exec_actor = entt::null;
-    battle.exec_target = entt::null;
+    battle.exec_actor = sim::kNullEntity;
+    battle.exec_target = sim::kNullEntity;
     StepBossProgram(host, battle);
 
     if (AllDead(reg, battle.enemies) || battle.boss_ctx.retreat_triggered) {
@@ -939,7 +943,7 @@ void BeginNextScheduledTurn(ShellHost& host, BattleScene& battle) {
     for (const auto& [e, ch] : battle.committed) {
         if (e == next.actor) {
             battle.exec_kind = ch.kind;
-            if (ch.target != entt::null) battle.exec_target = ch.target;
+            if (ch.target != sim::kNullEntity) battle.exec_target = ch.target;
             action_id = ch.action_id;
             break;
         }
@@ -1074,7 +1078,7 @@ void StepActiveBattleVfx(BattleScene& battle) {
     }
 }
 
-void AdvanceEnemyDeathTimers(const entt::registry& reg, BattleScene& battle) noexcept {
+void AdvanceEnemyDeathTimers(const sim::EntityStore& reg, BattleScene& battle) noexcept {
     if (battle.enemy_death_ticks.size() < battle.enemies.size()) {
         battle.enemy_death_ticks.resize(battle.enemies.size(), 0u);
     }
@@ -1129,7 +1133,7 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
 void AutoCommitRemainingParty(ShellHost& host, BattleScene& battle) {
     const auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
-    const entt::entity target = FirstLiving(reg, battle.enemies);
+    const sim::Entity target = FirstLiving(reg, battle.enemies);
     while (battle.active_actor_index < party.size()) {
         if (IsAlive(reg, party[battle.active_actor_index])) {
             battle.committed.emplace_back(party[battle.active_actor_index],
@@ -1142,7 +1146,7 @@ void AutoCommitRemainingParty(ShellHost& host, BattleScene& battle) {
 
 void HandleCancelledMember(ShellHost& host, BattleScene& battle) {
     if (battle.committed.empty()) return;
-    const entt::entity prev_actor = battle.committed.back().first;
+    const sim::Entity prev_actor = battle.committed.back().first;
     battle.committed.pop_back();
     const auto& party = host.Roster().active_members;
     for (usize i = 0u; i < party.size(); ++i) {
@@ -1161,10 +1165,10 @@ bool TryAutoCommitBerserkMember(ShellHost& host, BattleScene& battle) {
     const auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     if (battle.active_actor_index >= party.size()) return false;
-    const entt::entity actor = party[battle.active_actor_index];
+    const sim::Entity actor = party[battle.active_actor_index];
     const auto* dstate = reg.try_get<party::ActiveDragonState>(actor);
     if (dstate == nullptr || !dstate->active || !dstate->berserk) return false;
-    const entt::entity target = FirstLiving(reg, battle.enemies);
+    const sim::Entity target = FirstLiving(reg, battle.enemies);
     const auto& sdef = host.Dragons().Splice(dstate->form);
     CommandChoice ch{.kind = ActionKind::Attack, .target = target};
     if (sdef.ability_count > 0u && sdef.abilities[0] != 0u) {

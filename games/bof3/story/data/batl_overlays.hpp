@@ -7,8 +7,8 @@
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
+#include <engine/sim/entity_store.hpp>
 
-#include <entt/entity/registry.hpp>
 #include <vector>
 
 namespace bof3::story::battle {
@@ -40,7 +40,7 @@ struct BatlIniState {
 
 class BatlIniOverlay {
 public:
-    [[nodiscard]] static BatlIniState Initialize(entt::registry& reg, Span<const entt::entity> party_slots,
+    [[nodiscard]] static BatlIniState Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
                                                  const BatlIniRequest& req, bof3::battle::TurnScheduler& scheduler,
                                                  sim::DeterministicRng& rng);
 };
@@ -56,17 +56,17 @@ struct BatlSubOutcome {
     bool countered = false;
     bool stolen = false;
     u32 turns_executed = 0u;
-    entt::entity acted_actor = entt::null;
+    sim::Entity acted_actor = sim::kNullEntity;
     ActionKind acted_kind = ActionKind::None;
     u32 acted_ability_id = 0u;
 };
 
 struct BatlSubStepContext {
-    entt::registry& reg;
+    sim::EntityStore& reg;
     const GameContent* content = nullptr;
-    Span<const entt::entity> allies{};
-    Span<const entt::entity> enemies{};
-    Span<const std::pair<entt::entity, CommandChoice>> committed{};
+    Span<const sim::Entity> allies{};
+    Span<const sim::Entity> enemies{};
+    Span<const std::pair<sim::Entity, CommandChoice>> committed{};
     bof3::battle::FormationId formation = bof3::battle::FormationId::Normal;
     u8& escape_attempts;
     bool is_scripted = false;
@@ -81,16 +81,16 @@ struct BatlSubStepContext {
 
 class BatlSubOverlay {
 public:
-    static void BeginRound(const entt::registry& reg, Span<const entt::entity> allies, Span<const entt::entity> enemies,
-                           Span<const std::pair<entt::entity, CommandChoice>> committed,
+    static void BeginRound(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
+                           Span<const std::pair<sim::Entity, CommandChoice>> committed,
                            const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                            sim::DeterministicRng& rng);
 
     [[nodiscard]] static BatlSubOutcome StepTurn(const BatlSubStepContext& ctx);
 
     [[nodiscard]] static BatlSubOutcome
-    StepTurn(entt::registry& reg, const GameContent* content, Span<const entt::entity> allies,
-             Span<const entt::entity> enemies, Span<const std::pair<entt::entity, CommandChoice>> committed,
+    StepTurn(sim::EntityStore& reg, const GameContent* content, Span<const sim::Entity> allies,
+             Span<const sim::Entity> enemies, Span<const std::pair<sim::Entity, CommandChoice>> committed,
              bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
              const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
              const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
@@ -114,7 +114,7 @@ struct BatlEndState {
 class BatlEndOverlay {
 public:
     [[nodiscard]] static BatlEndState
-    BeginVictory(entt::registry& reg, Span<const Enemy> defeated_enemies, Span<const entt::entity> party_entities,
+    BeginVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies, Span<const sim::Entity> party_entities,
                  const bof3::battle::CombatOptions& opts, const bof3::battle::CombatResolver& resolver,
                  sim::DeterministicRng& rng, party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
 

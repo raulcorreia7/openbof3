@@ -2,6 +2,7 @@
 #include <bof3/systems/battle/battle_members.hpp>
 #include <bof3/systems/battle/battle_party.hpp>
 #include <engine/core/random/rng.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include "fixtures/battle_members_fixture.hpp"
 #include "fixtures/battle_members_store.hpp"
@@ -9,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
-#include <entt/entity/registry.hpp>
 #include <iterator>
 #include <limits>
 #include <vector>
@@ -26,26 +26,26 @@ struct Marker {
     i32 value{};
 };
 
-u32 LinkCount(const entt::registry& registry) {
+u32 LinkCount(const sim::EntityStore& registry) {
     const auto* links = registry.storage<BattleCharacterLink>();
     return links ? static_cast<u32>(links->size()) : 0u;
 }
 
-usize EntityCount(const entt::registry& registry) {
-    const auto* entities = registry.storage<entt::entity>();
+usize EntityCount(const sim::EntityStore& registry) {
+    const auto* entities = registry.storage<sim::Entity>();
     return entities ? entities->size() : 0u;
 }
 
-entt::entity MemberEntity(const entt::registry& registry, u32 character, u32 order) {
+sim::Entity MemberEntity(const sim::EntityStore& registry, u32 character, u32 order) {
     const auto view = registry.view<const BattleMember>();
     for (const auto entity : view) {
         const auto& member = view.get<const BattleMember>(entity);
         if (member.character == character && member.order == order) return entity;
     }
-    return entt::null;
+    return sim::kNullEntity;
 }
 
-std::vector<BattleMember> OrderedMembers(const entt::registry& registry) {
+std::vector<BattleMember> OrderedMembers(const sim::EntityStore& registry) {
     std::vector<BattleMember> result;
     const auto view = registry.view<const BattleMember>();
     for (const auto entity : view) result.push_back(view.get<const BattleMember>(entity));
@@ -88,8 +88,8 @@ bool ProjectPlace(const BattleMembers& members, u32 character, u32 slot, Point o
 }
 
 TEST_CASE("BattleMembers own formations per world and clear on reseed, exit and unload") {
-    entt::registry first;
-    entt::registry second;
+    sim::EntityStore first;
+    sim::EntityStore second;
     const auto one = Store::Bind(first);
     const auto two = Store::Bind(second);
     REQUIRE(one.Valid());
@@ -114,11 +114,11 @@ TEST_CASE("BattleMembers own formations per world and clear on reseed, exit and 
     CHECK(member.x == 2.5);
     CHECK(member.y == 3.0);
     const auto linked = Store::EntityOf(first, 4);
-    REQUIRE(linked != entt::null);
+    REQUIRE(linked != sim::kNullEntity);
     CHECK(first.get<BattleCharacterLink>(linked).character == 4);
     CHECK_FALSE(first.any_of<BattleMember>(linked));
     const auto entry = MemberEntity(first, 4, 0);
-    REQUIRE(entry != entt::null);
+    REQUIRE(entry != sim::kNullEntity);
     CHECK(first.get<BattleMember>(entry) == member);
     REQUIRE(two.find(4, &member));
     CHECK(member.slot == 1);
@@ -154,7 +154,7 @@ TEST_CASE("BattleMembers own formations per world and clear on reseed, exit and 
     CHECK_FALSE(one.find(12, &member));
     CHECK_FALSE(one.Formation(&formation));
     CHECK(first.valid(linked));
-    CHECK(Store::EntityOf(first, 12) != entt::null);
+    CHECK(Store::EntityOf(first, 12) != sim::kNullEntity);
     CHECK(two.Count() == 1u);
     REQUIRE(two.Formation(&formation));
     CHECK(formation.encounter == 9);
@@ -163,20 +163,20 @@ TEST_CASE("BattleMembers own formations per world and clear on reseed, exit and 
     CHECK(two.Count() == 0u);
     CHECK_FALSE(two.Formation(&formation));
     CHECK(LinkCount(second) == 0u);
-    const auto* links = static_cast<const entt::registry&>(second).storage<BattleCharacterLink>();
+    const auto* links = static_cast<const sim::EntityStore&>(second).storage<BattleCharacterLink>();
     if (links) CHECK(links->empty());
 }
 
 TEST_CASE("BattleMembers handle recycled entities, duplicate links and preserve non-owned components") {
-    entt::registry registry;
+    sim::EntityStore registry;
     const auto members = Store::Bind(registry);
     REQUIRE(members.begin(3, {1.0, 2.0}, 1.0));
     REQUIRE(members.Place(11, 260, {0.0, 0.0}, 0, nullptr));
 
     const auto link = Store::EntityOf(registry, 11);
-    REQUIRE(link != entt::null);
+    REQUIRE(link != sim::kNullEntity);
     const auto old_entry = MemberEntity(registry, 11, 0);
-    REQUIRE(old_entry != entt::null);
+    REQUIRE(old_entry != sim::kNullEntity);
     CHECK(old_entry != link);
     CHECK(members.Count() == 1u);
 
@@ -189,14 +189,14 @@ TEST_CASE("BattleMembers handle recycled entities, duplicate links and preserve 
 
     REQUIRE(members.Place(11, 261, {0.5, -0.5}, 2, nullptr));
     const auto recycled = MemberEntity(registry, 11, 0);
-    REQUIRE(recycled != entt::null);
-    CHECK(entt::to_integral(recycled) != entt::to_integral(old_entry));
+    REQUIRE(recycled != sim::kNullEntity);
+    CHECK(sim::EntityToRaw(recycled) != sim::EntityToRaw(old_entry));
     REQUIRE(members.find(11, &member));
     CHECK(member.slot == 261);
     CHECK(member.x == 1.5);
     CHECK(member.y == 1.5);
 
-    const auto owners = static_cast<const entt::registry&>(registry).view<const BattleFormation>();
+    const auto owners = static_cast<const sim::EntityStore&>(registry).view<const BattleFormation>();
     REQUIRE_FALSE(owners.empty());
     registry.destroy(*owners.begin());
     BattleFormation formation{};
@@ -218,7 +218,7 @@ TEST_CASE("BattleMembers handle recycled entities, duplicate links and preserve 
     CHECK_FALSE(registry.any_of<BattleMember>(entity));
     CHECK(Store::EntityOf(registry, 55) == entity);
     const auto entry55 = MemberEntity(registry, 55, 0);
-    REQUIRE(entry55 != entt::null);
+    REQUIRE(entry55 != sim::kNullEntity);
     CHECK(entry55 != entity);
 
     const auto duplicate = registry.create();
@@ -294,7 +294,7 @@ TEST_CASE("BattleMembers keep appended duplicate placements and match the indepe
     oracle.spacing = 1.5;
     oracle.begin(7, {3.5, 5.0});
 
-    entt::registry registry;
+    sim::EntityStore registry;
     const auto members = Store::Bind(registry);
     Fixture fixture;
     const auto fixture_members = fixture.Bind();
@@ -332,7 +332,7 @@ TEST_CASE("BattleMembers keep appended duplicate placements and match the indepe
     }
 
     const auto link7 = Store::EntityOf(registry, 7);
-    REQUIRE(link7 != entt::null);
+    REQUIRE(link7 != sim::kNullEntity);
     REQUIRE(members.erase(7));
     REQUIRE(fixture_members.erase(7));
     REQUIRE(EraseOracle(oracle, 7));
@@ -365,7 +365,7 @@ TEST_CASE("BattleMembers keep appended duplicate placements and match the indepe
     CHECK(first.slot == 2);
 
     const auto link4 = Store::EntityOf(registry, 4);
-    REQUIRE(link4 != entt::null);
+    REQUIRE(link4 != sim::kNullEntity);
     while (EraseOracle(oracle, 4)) {
         REQUIRE(members.erase(4));
         REQUIRE(fixture_members.erase(4));
@@ -415,7 +415,7 @@ TEST_CASE("BattleMembers keep appended duplicate placements and match the indepe
 
     members.Reset();
     fixture_members.Reset();
-    CHECK(Store::EntityOf(registry, 4) == entt::null);
+    CHECK(Store::EntityOf(registry, 4) == sim::kNullEntity);
     CHECK(LinkCount(registry) == 0u);
     CHECK(members.Count() == 0u);
     CHECK(fixture_members.Count() == 0u);
@@ -424,15 +424,15 @@ TEST_CASE("BattleMembers keep appended duplicate placements and match the indepe
 TEST_CASE("BattleMembers validate projection before mutation across lifecycle boundaries") {
     constexpr Point kFar{40000.0, 0.0};
 
-    entt::registry registry;
+    sim::EntityStore registry;
     const auto members = Store::Bind(registry);
     REQUIRE(members.begin(5, {1.0, 2.0}, 1.5));
     auto store_before = [&] {
         StoreState state{};
         state.count = Store::Count(registry);
-        state.has_formation = !static_cast<const entt::registry&>(registry).view<const BattleFormation>().empty();
+        state.has_formation = !static_cast<const sim::EntityStore&>(registry).view<const BattleFormation>().empty();
         if (state.has_formation) {
-            const auto view = static_cast<const entt::registry&>(registry).view<const BattleFormation>();
+            const auto view = static_cast<const sim::EntityStore&>(registry).view<const BattleFormation>();
             state.formation = view.get<const BattleFormation>(*view.begin());
         }
         state.links = LinkCount(registry);
@@ -547,7 +547,7 @@ SeedInput MakeInput(u64 seed) {
     return input;
 }
 
-Outcomes RunEcs(entt::registry& registry, const SeedInput& input) {
+Outcomes RunEcs(sim::EntityStore& registry, const SeedInput& input) {
     const auto members = Store::Bind(registry);
     REQUIRE(members.Valid());
     REQUIRE(members.begin(input.encounter, input.origin, input.spacing));
@@ -588,8 +588,8 @@ TEST_CASE("BattleMembers match standalone BattleParty across repeated seeds and 
             CHECK(pure.members.back().position.y == expected.y);
         }
 
-        entt::registry first;
-        entt::registry second;
+        sim::EntityStore first;
+        sim::EntityStore second;
         const auto first_members = Store::Bind(first);
         const auto second_members = Store::Bind(second);
         REQUIRE(first_members.begin(input.encounter, input.origin, input.spacing));

@@ -159,8 +159,7 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     } else if (domain_name == "inventory") {
         json = std::format(R"({{"zenny":{}}})", m_inventory.currency);
     } else if (domain_name == "entities") {
-        const auto* storage = m_world.Registry().storage<entt::entity>();
-        const usize count = storage != nullptr ? storage->free_list() : 0u;
+        const usize count = m_world.Registry().EntityCount();
         json = std::format(R"({{"count":{}}})", count);
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();

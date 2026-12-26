@@ -45,9 +45,9 @@ EquipPreview PreviewEquip(const core::CatalogView& catalog, const EquipmentLoado
     return out;
 }
 
-Opt<u32> EquipItem(entt::registry& reg, entt::entity member, const core::CatalogView& catalog, EquipSlot slot,
+Opt<u32> EquipItem(sim::EntityStore& reg, sim::Entity member, const core::CatalogView& catalog, EquipSlot slot,
                    u32 item_id, u32 character_class_bit) {
-    if (member == entt::null || !reg.valid(member) || slot == EquipSlot::Count) return {};
+    if (member == sim::kNullEntity || !reg.valid(member) || slot == EquipSlot::Count) return {};
     const Item* candidate = catalog.FindItem(item_id);
     if (candidate == nullptr || !CanEquipItem(*candidate, slot, character_class_bit)) return {};
 
@@ -57,8 +57,8 @@ Opt<u32> EquipItem(entt::registry& reg, entt::entity member, const core::Catalog
     return previous;
 }
 
-u32 UnequipItem(entt::registry& reg, entt::entity member, EquipSlot slot) {
-    if (member == entt::null || !reg.valid(member) || slot == EquipSlot::Count) return kEmptyEquipItemId;
+u32 UnequipItem(sim::EntityStore& reg, sim::Entity member, EquipSlot slot) {
+    if (member == sim::kNullEntity || !reg.valid(member) || slot == EquipSlot::Count) return kEmptyEquipItemId;
     auto* loadout = reg.try_get<EquipmentLoadout>(member);
     if (loadout == nullptr) return kEmptyEquipItemId;
     const u32 previous = loadout->Get(slot);

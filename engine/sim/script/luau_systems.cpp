@@ -136,7 +136,7 @@ int SystemsHas(lua_State* state) {
 
 struct WrapChainState {
     Host* host = nullptr;
-    entt::registry* reg = nullptr;
+    EntityStore* reg = nullptr;
     const SystemFn* base = nullptr;
     std::vector<std::pair<Str, int>> chain;
     usize next_index = 0;
@@ -220,7 +220,7 @@ void LuauHost::Impl::AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper)
 bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
     if (wrapped_systems.contains(system_id)) return true;
     const bool ok = world.Scheduler().WrapSystem(
-        system_id, [this, alive = alive_token, system_id](entt::registry& reg, f64 dt, const SystemFn& next) {
+        system_id, [this, alive = alive_token, system_id](EntityStore& reg, f64 dt, const SystemFn& next) {
             if (!alive->load(std::memory_order_acquire)) {
                 next(reg, dt);
                 return;
@@ -231,7 +231,7 @@ bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
     return ok;
 }
 
-void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 dt, const SystemFn& base) {
+void LuauHost::Impl::RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt, const SystemFn& base) {
     const auto it = system_wrappers.find(system_id);
     if (it == system_wrappers.end() || it->second.empty() || !l) {
         base(reg, dt);
@@ -252,7 +252,7 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 
 namespace sim::detail {
 
 SystemFn MakeSystem(Host& host, int ref) {
-    return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](entt::registry&, f64 dt) {
+    return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](EntityStore&, f64 dt) {
         if (alive->load(std::memory_order_acquire)) CallOne(host, mod, ref, dt);
     };
 }

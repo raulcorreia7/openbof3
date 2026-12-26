@@ -313,8 +313,8 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     auto sub_reload = world.EventsBus().Subscribe<ScriptReloadedEvent>(
         [&](const ScriptReloadedEvent& ev) { reload_events.push_back(ev); });
 
-    // Seed an EnTT entity directly in C++ so we verify world state survives every reload/rollback
-    const entt::entity hero = world.Registry().create();
+    // Seed an EntityStore entity directly in C++ so we verify world state survives every reload/rollback
+    const sim::Entity hero = world.Registry().create();
     world.Registry().emplace<Transform>(hero, Transform{Vec3{10.0f, 20.0f, 30.0f}});
 
     ModScriptSet mod{};
@@ -348,7 +348,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     REQUIRE(dmg_pipe.Execute(c1));
     CHECK(c1.value == doctest::Approx(230.0)); // (100 + 15) * 2
 
-    // 1. Syntax error rollback: must fail without touching v1 rule, system, saves, or EnTT state.
+    // 1. Syntax error rollback: must fail without touching v1 rule, system, saves, or EntityStore state.
     auto bad_syntax = luau.ReloadMod("battle_mod", "function broken( return end");
     CHECK_FALSE(bad_syntax.has_value());
     CHECK(luau.ReloadGeneration("battle_mod") == 0u);
@@ -376,7 +376,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     REQUIRE(reload_events.size() == 2u);
     CHECK_FALSE(reload_events.back().succeeded);
 
-    // Verify v1 rule, v1 system, v1 event handler, v1 UI option, v1 saves, and EnTT entity are 100% intact!
+    // Verify v1 rule, v1 system, v1 event handler, v1 UI option, v1 saves, and EntityStore entity are 100% intact!
     LuauRuleContext c_after_rt{100.0, "hit", {}};
     REQUIRE(dmg_pipe.Execute(c_after_rt));
     CHECK(c_after_rt.value == doctest::Approx(230.0));

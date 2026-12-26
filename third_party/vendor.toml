@@ -3,18 +3,6 @@
 # For multi-file packages, reproduce tree_sha256 inside path with
 # git ls-files -z | xargs -0 sha256sum | sha256sum
 
-[entt]
-version = "v4.0.0"
-tag = "v4.0.0"
-commit = "85c6bba014049b5de8fad49d25424df2f1f6a8c1"
-archive_url = "https://codeload.github.com/skypjack/entt/tar.gz/85c6bba014049b5de8fad49d25424df2f1f6a8c1"
-archive_sha256 = "1160aaa50e9f28dc0e250079d6bc507e1566a9ee6db5f4f968a29d357ef17a00"
-tree_sha256 = "88690101ae42dc1cb32a2fbb9fea485bc2b302f54fb27ecc9395c7d70d2535ed"
-license = "MIT"
-notice = "docs/notices/entt.txt"
-path = "third_party/entt"
-override_var = "OPENBOF3_ENTT_SOURCE_DIR"
-
 [tomlplusplus]
 version = "3.5.2"
 tag = "v3.5.2"

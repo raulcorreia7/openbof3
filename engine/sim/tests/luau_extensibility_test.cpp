@@ -66,9 +66,10 @@ TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollb
     std::vector<Str> trace;
     world.Scheduler().RegisterSystem(
         SimPhase::Sim, "core_step"_id,
-        [&](entt::registry&, f64 dt) { trace.push_back("core:" + std::to_string(static_cast<i32>(dt * 100.0))); }, 50);
+        [&](sim::EntityStore&, f64 dt) { trace.push_back("core:" + std::to_string(static_cast<i32>(dt * 100.0))); },
+        50);
     world.Scheduler().RegisterSystem(
-        SimPhase::Sim, "late_step"_id, [&](entt::registry&, f64) { trace.emplace_back("late"); }, 100);
+        SimPhase::Sim, "late_step"_id, [&](sim::EntityStore&, f64) { trace.emplace_back("late"); }, 100);
 
     {
         LuauHost luau{world};
@@ -160,7 +161,7 @@ TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollb
 TEST_CASE("luau_extensibility: systems wrap rejects expired next callback") {
     SimWorld world;
     u32 runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](entt::registry&, f64) { ++runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](sim::EntityStore&, f64) { ++runs; });
 
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("expire_mod", "control.luau", R"luau(

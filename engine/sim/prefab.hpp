@@ -6,7 +6,6 @@
 #include <engine/sim/reflection.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <entt/entity/registry.hpp>
 #include <functional>
 #include <vector>
 
@@ -18,7 +17,7 @@ struct PrefabBlueprint {
     Opt<Transform> transform;
     Opt<Name> name;
     ankerl::unordered_dense::map<StrID, std::vector<byte>> dynamic_components;
-    std::vector<std::function<void(entt::registry&, entt::entity)>> custom_appliers;
+    std::vector<std::function<void(EntityStore&, Entity)>> custom_appliers;
 };
 
 struct PrefabOverrides {
@@ -35,9 +34,9 @@ public:
     [[nodiscard]] bool HasPrefab(StrID id) const noexcept;
     [[nodiscard]] Opt<PrefabBlueprint> Resolve(StrID id) const;
 
-    [[nodiscard]] entt::entity Instantiate(entt::registry& registry, StrID prefab_id,
-                                           DynamicPodStorage* dynamic_storage = nullptr,
-                                           const PrefabOverrides& overrides = {}) const;
+    [[nodiscard]] Entity Instantiate(EntityStore& registry, StrID prefab_id,
+                                     DynamicPodStorage* dynamic_storage = nullptr,
+                                     const PrefabOverrides& overrides = {}) const;
 
     void clear();
 

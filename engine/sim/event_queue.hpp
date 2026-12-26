@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
-#include <entt/core/type_info.hpp>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -187,7 +186,7 @@ private:
 
     // Channels are stable for the queue's lifetime. Colliding types fall back to the full index.
     template <class Event> Lookup& LookupSlot() noexcept {
-        return m_recent[entt::type_hash<Event>::value() % m_recent.size()];
+        return m_recent[std::type_index(typeid(Event)).hash_code() % m_recent.size()];
     }
 
     template <class Event> Channel<Event>* FindChannel() noexcept {

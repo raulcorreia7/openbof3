@@ -2,7 +2,7 @@
 
 // Zero-UB dynamic hot-reload and static game-module host for libengine_sim.
 // Uses the flat C ABI contract::HostServiceTable <-> contract::GameModuleContract
-// (zero EnTT/STL across DLL boundary, versioned serialized state handover, flat POD
+// (zero C++ STL across DLL boundary, versioned serialized state handover, flat POD
 // event bridge, 5-tier arena/TLSF, and structured logging).
 
 #include <engine/core/dynlib.hpp>
@@ -221,7 +221,7 @@ private:
     std::vector<StrID> m_registered_systems;
 };
 
-// --- Flat C ABI convenience helpers for GameModuleContract modules (zero EnTT/STL across DLL boundary) ---
+// --- Flat C ABI convenience helpers for GameModuleContract modules (zero C++ STL across DLL boundary) ---
 inline constexpr usize kServiceLogBufferBytes = 512;
 inline void ServiceLog(const contract::HostServiceTable* services, core::LogChannel channel, core::LogLevel level,
                        StrView message, cstr file = nullptr, u32 line = 0) noexcept {

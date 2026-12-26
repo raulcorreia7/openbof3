@@ -242,9 +242,9 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
         host.EnterMenu(menu::CampMenuTab::Skill, false);
         return;
     case menu::CampAction::InspectedMasterDoll: {
-        const entt::entity leader =
+        const sim::Entity leader =
             !host.Roster().active_members.empty() ? host.Roster().active_members.front() : host.Roster().leader;
-        if (leader != entt::null && out.master_id < party::kMasterCount) {
+        if (leader != sim::kNullEntity && out.master_id < party::kMasterCount) {
             const auto mid = static_cast<party::MasterId>(out.master_id);
             party::MasterRoster::Enroll(host.Registry(), leader, mid);
             const auto& rec = host.Masters().Get(mid);
@@ -258,7 +258,7 @@ void HandleCampAction(ShellHost& host, menu::CampScene& camp, const menu::CampOu
         auto& roster = host.Roster();
         const bool in_reserve = std::ranges::contains(roster.reserve_members, out.companion);
         if (in_reserve && roster.active_members.size() >= 2u) {
-            const entt::entity outgoing = roster.active_members.back();
+            const sim::Entity outgoing = roster.active_members.back();
             if (party::SwapActiveReserve(roster, outgoing, out.companion)) {
                 camp.SetDialogue("Swapped companion into active party!");
             }
@@ -535,12 +535,12 @@ void SnapshotNpcPrevPositions(FieldScene& field) noexcept {
     }
 }
 
-void AppendPartyMemberEntity(entt::registry& reg, party::PartyRoster& roster, const bof3::core::CatalogView& catalog,
+void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, const bof3::core::CatalogView& catalog,
                              u32 char_id, StrView name, StrView slug, i64 level = 1) {
-    for (const entt::entity e : roster.active_members) {
+    for (const sim::Entity e : roster.active_members) {
         if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
     }
-    const entt::entity e = reg.create();
+    const sim::Entity e = reg.create();
     CharacterIdentity ident{};
     ident.character_id = char_id;
     ident.joined = true;

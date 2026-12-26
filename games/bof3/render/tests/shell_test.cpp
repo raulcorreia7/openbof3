@@ -75,7 +75,7 @@ TEST_CASE("bof3_shell: mid-battle F5 hot-reload round-trip completes in <50 ms w
     // Mutate mid-battle state: Gary damaged to 37 HP, Mogu damaged to 52 HP, Ryu at 28 HP / 6 AP.
     host.Registry().get<party::Vitals>(battle->enemies[0]).hp = 37;
     host.Registry().get<party::Vitals>(battle->enemies[1]).hp = 52;
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     host.Registry().get<party::Vitals>(ryu).hp = 28;
     host.Registry().get<party::Vitals>(ryu).ap = 6;
 
@@ -102,7 +102,7 @@ TEST_CASE("bof3_shell: mid-battle F5 hot-reload round-trip completes in <50 ms w
     CHECK(reloaded.Registry().get<party::Vitals>(reloaded_battle->enemies[0]).hp == 37);
     CHECK(reloaded.Registry().get<party::Vitals>(reloaded_battle->enemies[1]).hp == 52);
 
-    const entt::entity reloaded_ryu = reloaded.Roster().active_members[0];
+    const sim::Entity reloaded_ryu = reloaded.Roster().active_members[0];
     CHECK(reloaded.Registry().get<party::Vitals>(reloaded_ryu).hp == 28);
     CHECK(reloaded.Registry().get<party::Vitals>(reloaded_ryu).ap == 6);
 }
@@ -839,7 +839,7 @@ TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, sa
     CHECK(battle->boss_ctx.boss_id == 34u);
 
     // Cast Flare (id=1) via committed command -> verify BMagic VFX mesh draw + enemy & party popups.
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     host.Registry().get<party::Vitals>(ryu).ap = 10;
     battle->committed.emplace_back(
         ryu, CommandChoice{.kind = ActionKind::Ability, .action_id = 1u, .target = battle->enemies[0]});
@@ -1086,7 +1086,7 @@ TEST_CASE("bof3_shell: 1:1 field walk stride (0->9->0->18), facing mirror, battl
     CHECK(mock.last_battle_party_r.back() == 0x11u);
 
     // Trigger Execute phase with Flare -> samples attack frame (R=0xEE) and emits VFX meshes before resolving round.
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     host.Registry().get<party::Vitals>(ryu).ap = 10;
     battle->committed.emplace_back(
         ryu, CommandChoice{.kind = ActionKind::Ability, .action_id = 1u, .target = battle->enemies[0]});
@@ -1396,7 +1396,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
     CHECK(battle->boss_ctx.phase_tier == 1u);
     CHECK_FALSE(battle->boss_ctx.retreat_triggered);
 
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     host.Registry().get<party::Vitals>(battle->enemies[0]).hp = 45;
     battle->committed.emplace_back(ryu, CommandChoice{.kind = ActionKind::Defend, .target = ryu});
     battle->phase = BattlePhase::Execute;
@@ -1496,7 +1496,7 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
     REQUIRE(battle != nullptr);
 
     // Verify Dragon Gene transform + revert on Ryu.
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     const std::array<party::GeneId, 1> genes{party::GeneId::Flame};
     (void)host.Dragons().Transform(host.Registry(), ryu, genes, {}, &host.Rng());
     const auto* dstate = host.Registry().try_get<party::ActiveDragonState>(ryu);
@@ -1700,12 +1700,12 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
     host.EnterField(24u, "area024");
     host.RunScenarioInit(story::kScenarioIdAdultTimeskip);
     REQUIRE(host.Roster().active_members.size() >= 2u);
-    const entt::entity ryu = host.Roster().active_members[0];
+    const sim::Entity ryu = host.Roster().active_members[0];
     party::MasterRoster::Enroll(host.Registry(), ryu, party::MasterId::Bunyan);
     host.Registry().get_or_emplace<menu::SkillNoteBook>(ryu).AddSkill(42u);
     host.Registry().get_or_emplace<StatusAilments>(ryu).mask = kBattleStatusPoisoned;
 
-    const entt::entity reserve_ally = host.Registry().create();
+    const sim::Entity reserve_ally = host.Registry().create();
     CharacterIdentity rid{.character_id = 5u, .joined = true};
     rid.name = {'P', 'e', 'c', 'o', '\0'};
     host.Registry().emplace<CharacterIdentity>(reserve_ally, rid);
@@ -1725,7 +1725,7 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
     REQUIRE(restored.Deserialize(snap_bytes));
     REQUIRE(restored.Roster().active_members.size() >= 2u);
     REQUIRE(restored.Roster().ReserveCount() == 1u);
-    const entt::entity r0 = restored.Roster().active_members[0];
+    const sim::Entity r0 = restored.Roster().active_members[0];
     CHECK(party::MasterRoster::CurrentMaster(restored.Registry(), r0) == party::MasterId::Bunyan);
     REQUIRE(restored.Registry().try_get<menu::SkillNoteBook>(r0) != nullptr);
     CHECK(restored.Registry().get<menu::SkillNoteBook>(r0).HasSkill(42u));
@@ -1743,7 +1743,7 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
     host.EnterBattle(99u, foes, true);
     auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
     REQUIRE(battle != nullptr);
-    for (const entt::entity m : host.Roster().active_members) {
+    for (const sim::Entity m : host.Roster().active_members) {
         battle->committed.emplace_back(m, CommandChoice{.kind = ActionKind::Escape, .target = m});
     }
     battle->phase = BattlePhase::Execute;
@@ -1762,8 +1762,8 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
 
     // 4. Leader switch rotates ShellHost::Roster().active_members & leader in sync with FieldController.
     host.EnterField(24u, "area024");
-    const entt::entity initial_leader = host.Roster().active_members[0];
-    const entt::entity second_member = host.Roster().active_members[1];
+    const sim::Entity initial_leader = host.Roster().active_members[0];
+    const sim::Entity second_member = host.Roster().active_members[1];
     if (auto* f = std::get_if<FieldScene>(&host.ActiveScene())) {
         f->controller.TriggerLeaderSwitch();
     }
@@ -1790,13 +1790,13 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
     host.EnterBattle(77u, caster_foes, false);
     auto* obs_battle = std::get_if<BattleScene>(&host.ActiveScene());
     REQUIRE(obs_battle != nullptr);
-    const entt::entity obs_actor = host.Roster().active_members[0];
+    const sim::Entity obs_actor = host.Roster().active_members[0];
     host.Registry().get<party::ResolvedAttributes>(obs_actor).intelligence = 99;
     host.Registry().get<party::ResolvedAttributes>(obs_actor).agility = 99;
     bool learned_88 = false;
     for (int round = 0; round < 8 && !learned_88; ++round) {
         obs_battle->committed.clear();
-        for (const entt::entity m : host.Roster().active_members) {
+        for (const sim::Entity m : host.Roster().active_members) {
             obs_battle->committed.emplace_back(
                 m, CommandChoice{.kind = ActionKind::Observe, .target = obs_battle->enemies[0]});
         }
@@ -2001,7 +2001,7 @@ TEST_CASE(
     CHECK(field->controller.EncounterThreshold() > 0u);
 
     // 3. CampMenu Magic tab rows 3 (Purify) and 4 (Revive) execute cleanly.
-    const entt::entity ryu = host.Roster().active_members.front();
+    const sim::Entity ryu = host.Roster().active_members.front();
     host.Registry().get_or_emplace<StatusAilments>(ryu).mask = kBattleStatusPoisoned;
     host.Registry().get<party::Vitals>(ryu).ap = 20;
     menu::CampMenu menu{};
@@ -2032,7 +2032,7 @@ TEST_CASE("ShellHost 1:1 battle parity: Dragon breath abilities, Berserk auto-co
 
     auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
     REQUIRE(battle != nullptr);
-    const entt::entity ryu = host.Roster().active_members.front();
+    const sim::Entity ryu = host.Roster().active_members.front();
     host.Registry().get<party::ResolvedAttributes>(ryu).agility = 30;
     host.Registry().get<party::Vitals>(ryu).ap = 50;
 
@@ -2118,7 +2118,7 @@ TEST_CASE("ShellHost 1:1 battle details: living target pool, submenu AP/qty labe
     pilfer.cost = 0u;
     synthetic.abilities.push_back(pilfer);
     synthetic.enemy_catalog.push_back(live_foe);
-    const entt::entity ryu = host.Roster().active_members.front();
+    const sim::Entity ryu = host.Roster().active_members.front();
     sim::DeterministicRng rng{1234u, sim::RngMode::Original};
     battle::CombatOptions opts{};
     const CommandChoice steal_cmd{.kind = ActionKind::Ability, .action_id = 55u, .target = battle->enemies[1]};

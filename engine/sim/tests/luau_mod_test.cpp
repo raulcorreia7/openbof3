@@ -20,9 +20,9 @@ TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
     u32 cpp_disabled_runs = 0;
     u32 cpp_replaced_runs = 0;
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_disable"_id,
-                                     [&](entt::registry&, f64) { ++cpp_disabled_runs; });
+                                     [&](sim::EntityStore&, f64) { ++cpp_disabled_runs; });
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_replace"_id,
-                                     [&](entt::registry&, f64) { ++cpp_replaced_runs; });
+                                     [&](sim::EntityStore&, f64) { ++cpp_replaced_runs; });
 
     // Register a baseline C++ rule on RulePipeline<LuauRuleContext>
     auto& damage_pipe = world.Rules().GetOrCreate<LuauRuleContext>("damage_formula"_id);
@@ -214,7 +214,7 @@ TEST_CASE("Data phases publish only validated records into the live simulator") 
     const auto scripts = std::span(&mod, 1);
     CHECK_FALSE(luau.RunStage1Data(scripts));
     CHECK_FALSE(luau.Prototypes().find("item", "spear"));
-    CHECK(world.Registry().storage<entt::entity>().free_list() == 0);
+    CHECK(world.Registry().EntityCount() == 0);
     CHECK_FALSE(world.ModSaves().get("isolated"));
     CHECK_FALSE(world.Rules().find<LuauRuleContext>("data_only"_id));
     mod.data_final_fixes_luau.clear();
@@ -222,7 +222,7 @@ TEST_CASE("Data phases publish only validated records into the live simulator") 
     const auto* spear = luau.Prototypes().find("item", "spear");
     REQUIRE(spear);
     CHECK(spear->numbers.at("cost") == 3);
-    CHECK(world.Registry().storage<entt::entity>().free_list() == 0);
+    CHECK(world.Registry().EntityCount() == 0);
     CHECK_FALSE(world.ModSaves().get("isolated"));
     CHECK_FALSE(world.Rules().find<LuauRuleContext>("data_only"_id));
 }
@@ -702,7 +702,7 @@ TEST_CASE("luau_mod_test: luau_event_bridge_subscription_lifecycle") {
 TEST_CASE("luau_mod_test: lua_callback_registration_reentrancy_rejected") {
     SimWorld world;
     u32 cpp_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "target_sys"_id, [&](entt::registry&, f64) { ++cpp_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "target_sys"_id, [&](sim::EntityStore&, f64) { ++cpp_runs; });
 
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("guard_mod", "control.luau", R"luau(
@@ -932,7 +932,7 @@ TEST_CASE("luau_mod_test: reload publishes entity, schema, relation, event and s
     std::vector<f64> heard;
     auto listener =
         world.EventsBus().Subscribe<LuauNamedEvent>([&](const auto& event) { heard.push_back(event.payload); });
-    const auto script = Str("local actor = ") + std::to_string(entt::to_integral(actor)) + R"luau(
+    const auto script = Str("local actor = ") + std::to_string(sim::EntityToRaw(actor)) + R"luau(
         local target = ecs.get_relation(actor, "ally")
         assert(ecs.valid(target))
         local new = ecs.create()
@@ -972,8 +972,8 @@ TEST_CASE("luau_mod_test: reload publishes entity, schema, relation, event and s
     REQUIRE(heard.size() == 1);
     const auto created = world.Relations().GetExclusive(actor, "ally"_id);
     CHECK(registry.valid(created));
-    CHECK(entt::to_entity(created) == entt::to_entity(unused));
-    CHECK(entt::to_integral(created) == heard.front());
+    CHECK(created.index == unused.index);
+    CHECK(EntityToRaw(created) == heard.front());
     CHECK_FALSE(registry.valid(target));
     CHECK(registry.get<Transform>(actor).position.x == 9);
     CHECK(world.DynamicStorage().Has("Power"_id, created));
@@ -997,7 +997,7 @@ TEST_CASE("luau_mod_test: teardown during callbacks is safe and unregisters hook
         u32 native_runs = 0;
         world.Scheduler().RegisterSystem(
             SimPhase::Sim, "killer_sys"_id,
-            [&](entt::registry&, f64) {
+            [&](sim::EntityStore&, f64) {
                 ++native_runs;
                 host.reset();
             },
@@ -1009,7 +1009,7 @@ TEST_CASE("luau_mod_test: teardown during callbacks is safe and unregisters hook
         CHECK(world.Events().SubscriptionCount() == 0u);
         CHECK_FALSE(world.Scheduler().DisableSystem("lua_target"_id));
         CHECK_FALSE(world.Scheduler().UnregisterSystem("lua_target"_id));
-        CHECK(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "lua_target"_id, [](entt::registry&, f64) {}));
+        CHECK(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "lua_target"_id, [](sim::EntityStore&, f64) {}));
         auto* rules = world.Rules().TryGetOrCreate<LuauRuleContext>("teardown_pipe"_id);
         REQUIRE(rules != nullptr);
         CHECK(rules->size() == 0u);

@@ -78,24 +78,6 @@ struct DirectSelfReleaseProbe {
     }
 };
 
-void SysWriteA(entt::view<entt::get_t<CompA>> view) {
-    for (const entt::entity e : view) {
-        view.get<CompA>(e).v += 10;
-    }
-}
-
-void SysWriteB(entt::view<entt::get_t<CompB>> view) {
-    for (const entt::entity e : view) {
-        view.get<CompB>(e).v += 20;
-    }
-}
-
-void SysCombineAbIntoC(entt::view<entt::get_t<const CompA, const CompB, CompC>> view) {
-    for (const entt::entity e : view) {
-        view.get<CompC>(e).v = view.get<const CompA>(e).v + view.get<const CompB>(e).v;
-    }
-}
-
 } // namespace events_scheduler_test
 
 namespace {
@@ -113,7 +95,7 @@ TEST_CASE("events_scheduler: test_deferred_events_and_no_reentrancy") {
     events.Subscribe<SpawnRequestEvent>([&](const SpawnRequestEvent& ev) {
         ++flush_calls;
         for (u32 i = 0; i < ev.count; ++i) {
-            const entt::entity e = reg.create();
+            const sim::Entity e = reg.create();
             reg.emplace<Transform>(e);
         }
         // Re-entrant enqueue must defer to the NEXT flush, never invalidate current flush!
@@ -177,21 +159,21 @@ TEST_CASE("events_scheduler: test_connection_group_cleanup") {
     struct Observer {
         u32 constructs = 0;
         u32 destroys = 0;
-        void OnAdd(entt::registry&, entt::entity) { ++constructs; }
-        void OnRem(entt::registry&, entt::entity) { ++destroys; }
+        void OnAdd(sim::EntityStore&, sim::Entity) { ++constructs; }
+        void OnRem(sim::EntityStore&, sim::Entity) { ++destroys; }
     } obs;
 
     ConnectionGroup group;
-    group.Add(reg.on_construct<Transform>().connect<&Observer::OnAdd>(obs));
-    group.Add(reg.on_destroy<Transform>().connect<&Observer::OnRem>(obs));
+    group.Add(reg.on_construct<Transform>().Connect<&Observer::OnAdd>(obs));
+    group.Add(reg.on_destroy<Transform>().Connect<&Observer::OnRem>(obs));
 
-    const entt::entity e1 = reg.create();
+    const sim::Entity e1 = reg.create();
     reg.emplace<Transform>(e1);
     reg.destroy(e1);
     REQUIRE_MESSAGE((obs.constructs == 1u && obs.destroys == 1u), "ConnectionGroup observer did not fire");
 
     group.DisconnectAll();
-    const entt::entity e2 = reg.create();
+    const sim::Entity e2 = reg.create();
     reg.emplace<Transform>(e2);
     reg.destroy(e2);
     REQUIRE_MESSAGE((obs.constructs == 1u && obs.destroys == 1u), "ConnectionGroup did not disconnect observers");
@@ -202,18 +184,18 @@ TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
     auto& sched = world.Scheduler();
     std::vector<Str> order;
 
-    sched.RegisterSystem(SimPhase::PreSim, "pre"_id, [&](entt::registry&, f64) { order.emplace_back("pre"); });
-    sched.RegisterSystem(SimPhase::Sim, "sim_a"_id, [&](entt::registry&, f64) { order.emplace_back("sim_a"); }, 10);
-    sched.RegisterSystem(SimPhase::Sim, "sim_b"_id, [&](entt::registry&, f64) { order.emplace_back("sim_b"); }, 20);
-    sched.RegisterSystem(SimPhase::PostSim, "post"_id, [&](entt::registry&, f64) { order.emplace_back("post"); });
+    sched.RegisterSystem(SimPhase::PreSim, "pre"_id, [&](sim::EntityStore&, f64) { order.emplace_back("pre"); });
+    sched.RegisterSystem(SimPhase::Sim, "sim_a"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_a"); }, 10);
+    sched.RegisterSystem(SimPhase::Sim, "sim_b"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_b"); }, 20);
+    sched.RegisterSystem(SimPhase::PostSim, "post"_id, [&](sim::EntityStore&, f64) { order.emplace_back("post"); });
 
     // Replaceable System Registry: disable, replace, wrap
     REQUIRE_MESSAGE(sched.DisableSystem("sim_b"_id), "disable_system failed");
     REQUIRE_MESSAGE(
-        sched.ReplaceSystem("sim_a"_id, [&](entt::registry&, f64) { order.emplace_back("sim_a_replaced"); }),
+        sched.ReplaceSystem("sim_a"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_a_replaced"); }),
         "replace_system failed");
     REQUIRE_MESSAGE(sched.WrapSystem("post"_id,
-                                     [&](entt::registry& r, f64 dt, const SystemFn& next) {
+                                     [&](sim::EntityStore& r, f64 dt, const SystemFn& next) {
                                          order.emplace_back("post_before");
                                          next(r, dt);
                                          order.emplace_back("post_after");
@@ -224,33 +206,6 @@ TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
     REQUIRE_MESSAGE((order.size() == 5u && order[0] == "pre" && order[1] == "sim_a_replaced" &&
                      order[2] == "post_before" && order[3] == "post" && order[4] == "post_after"),
                     "PhaseScheduler execution/replace/wrap order mismatch");
-
-    // entt::organizer parallel wave execution on JobSystem (TSan-clean!)
-    core::JobSystem jobs{4};
-    auto& reg = world.Registry();
-    constexpr usize kEntities = 1000;
-    for (usize i = 0; i < kEntities; ++i) {
-        const entt::entity e = reg.create();
-        reg.emplace<CompA>(e, CompA{1});
-        reg.emplace<CompB>(e, CompB{2});
-        reg.emplace<CompC>(e, CompC{0});
-    }
-
-    entt::organizer org;
-    org.emplace<&SysWriteA>("write_a");
-    org.emplace<&SysWriteB>("write_b");
-    org.emplace<&SysCombineAbIntoC>("combine_ab_into_c");
-
-    // Wave 1: write_a + write_b in parallel; Wave 2: combine_ab_into_c after both complete!
-    const u32 waves = PhaseScheduler::ExecuteOrganizerWaves(org, reg, jobs);
-    REQUIRE_MESSAGE(waves == 2u, "expected exactly 2 organizer dependency waves");
-
-    auto view = reg.view<const CompC>();
-    REQUIRE_MESSAGE(view.size() == kEntities, "CompC view size mismatch");
-    for (const entt::entity e : view) {
-        REQUIRE_MESSAGE(view.get<const CompC>(e).v == 33,
-                        "organizer parallel wave output mismatch (expected 11+22=33)");
-    }
 }
 
 TEST_CASE("events_scheduler: event_bus_and_queue_share_ordered_queue") {

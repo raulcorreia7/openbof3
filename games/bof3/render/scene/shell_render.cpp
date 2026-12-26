@@ -105,7 +105,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] Opt<Vec3> ResolveBattleActorWorldPos(const FieldMap* area, Vec3 arena_center,
                                                    const party::PartyRoster& roster, const BattleScene& battle,
-                                                   entt::entity entity) noexcept {
+                                                   sim::Entity entity) noexcept {
     const usize pcount = std::min(roster.active_members.size(), kBattleMaxPartyCards);
     for (usize i = 0u; i < pcount; ++i) {
         if (roster.active_members[i] == entity) {
@@ -466,11 +466,11 @@ namespace {
 }
 
 void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameContent& content,
-                         const entt::registry& reg, const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
-                         ShellRenderScratch& scratch) {
+                         const sim::EntityStore& reg, const FieldMap* area, Vec3 arena_center,
+                         const BattleScene& battle, ShellRenderScratch& scratch) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
-        const entt::entity ent = i < battle.enemies.size() ? battle.enemies[i] : entt::null;
-        const auto* vit = (ent != entt::null && reg.valid(ent)) ? reg.try_get<party::Vitals>(ent) : nullptr;
+        const sim::Entity ent = i < battle.enemies.size() ? battle.enemies[i] : sim::kNullEntity;
+        const auto* vit = (ent != sim::kNullEntity && reg.valid(ent)) ? reg.try_get<party::Vitals>(ent) : nullptr;
         const bool alive = (vit != nullptr && vit->hp > 0);
         const u8 death_ticks = i < battle.enemy_death_ticks.size() ? battle.enemy_death_ticks[i] : 0u;
         if (!alive && death_ticks >= kEnemyDeathDissolveTicks) continue;
@@ -505,7 +505,7 @@ void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameCo
     }
 }
 
-[[nodiscard]] usize ResolveBattlePartySpriteSlot(const entt::registry& reg, entt::entity member, usize base_slot,
+[[nodiscard]] usize ResolveBattlePartySpriteSlot(const sim::EntityStore& reg, sim::Entity member, usize base_slot,
                                                  bool adult_era, bool whelp_solo) noexcept {
     if (const auto* dstate = reg.try_get<party::ActiveDragonState>(member); dstate != nullptr && dstate->active) {
         if (dstate->form == party::DragonSpliceId::TrueKaiser || dstate->form == party::DragonSpliceId::BerserkKaiser ||
@@ -548,7 +548,7 @@ void AppendBattleEnemies(const openbof::HostServiceTable* services, const GameCo
 }
 
 void AppendBattlePartySprites(const openbof::HostServiceTable* services, const GameContent& content,
-                              const entt::registry& reg, const party::PartyRoster& roster, const FieldMap* area,
+                              const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               ShellRenderScratch& scratch) {
     constexpr u64 kBattlePartyTexBase = 0x710000ULL;
@@ -556,7 +556,7 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
     constexpr f32 kBattlePartySpriteH = 1.5f;
     const usize count = std::min(roster.active_members.size(), kBattleMaxPartyCards);
     for (usize i = 0u; i < count; ++i) {
-        const entt::entity member = roster.active_members[i];
+        const sim::Entity member = roster.active_members[i];
         const usize base_slot = ResolvePartySpriteSlot(reg, member);
         const usize battle_slot = ResolveBattlePartySpriteSlot(reg, member, base_slot, adult_era, whelp_solo);
         const bool is_acting =
@@ -604,7 +604,7 @@ void AppendBattlePartySprites(const openbof::HostServiceTable* services, const G
     }
 }
 
-void RenderProjectedBattleTargetCursors(const BattleScene& battle, const entt::registry& reg,
+void RenderProjectedBattleTargetCursors(const BattleScene& battle, const sim::EntityStore& reg,
                                         const party::PartyRoster& roster, const FieldMap* area, Vec3 arena_center,
                                         const field::FieldCamera& battle_cam, const ui::RetailUiPresenter& presenter,
                                         ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h) {
@@ -612,7 +612,7 @@ void RenderProjectedBattleTargetCursors(const BattleScene& battle, const entt::r
     constexpr f32 kCursorOffsetX = 18.0f;
     constexpr f32 kCursorHeightY = 0.85f;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
-    const auto draw_at = [&](entt::entity ent) {
+    const auto draw_at = [&](sim::Entity ent) {
         Vec2 lpos{kBattleRingCenterX, kBattleRingCenterY};
         if (const auto wpos = ResolveBattleActorWorldPos(area, arena_center, roster, battle, ent)) {
             (void)ProjectWorldToLogical320x240(battle_cam, {wpos->x, wpos->y + kCursorHeightY, wpos->z}, viewport_w,
@@ -621,17 +621,17 @@ void RenderProjectedBattleTargetCursors(const BattleScene& battle, const entt::r
         presenter.DrawHandCursor(out, canvas, lpos.x - kCursorOffsetX, lpos.y, kCursorSizePx, tick,
                                  ui::kDefaultCursorLayer);
     };
-    const Span<const entt::entity> pool = battle.targeting_allies ? Span<const entt::entity>{roster.active_members}
-                                                                  : Span<const entt::entity>{battle.living_enemy_pool};
+    const Span<const sim::Entity> pool = battle.targeting_allies ? Span<const sim::Entity>{roster.active_members}
+                                                                 : Span<const sim::Entity>{battle.living_enemy_pool};
     if (battle.ring.TargetAll()) {
-        for (const entt::entity e : pool) {
+        for (const sim::Entity e : pool) {
             if (!reg.valid(e)) continue;
             if (const auto* v = reg.try_get<party::Vitals>(e); v != nullptr && v->hp <= 0) continue;
             draw_at(e);
         }
         return;
     }
-    if (const entt::entity selected = battle.ring.SelectedTarget(); selected != entt::null) {
+    if (const sim::Entity selected = battle.ring.SelectedTarget(); selected != sim::kNullEntity) {
         draw_at(selected);
     }
 }
@@ -748,7 +748,7 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
     }
 }
 
-[[nodiscard]] StrView ResolvePartyStatusTag(const entt::registry& reg, entt::entity e) noexcept {
+[[nodiscard]] StrView ResolvePartyStatusTag(const sim::EntityStore& reg, sim::Entity e) noexcept {
     if (const auto* drg = reg.try_get<party::ActiveDragonState>(e); drg != nullptr && drg->active) {
         return "DRG";
     }
@@ -762,10 +762,10 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
     return {};
 }
 
-usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster& roster, usize active_actor_index,
+usize BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoster& roster, usize active_actor_index,
                             std::array<battle::BattlePartyCardView, kBattleMaxPartyCards>& cards) noexcept {
     usize card_count = 0u;
-    for (const entt::entity e : roster.active_members) {
+    for (const sim::Entity e : roster.active_members) {
         if (card_count >= cards.size() || !reg.valid(e)) continue;
         const usize slot = card_count;
         auto& c = cards[card_count++];
@@ -801,7 +801,7 @@ usize BuildBattlePartyCards(const entt::registry& reg, const party::PartyRoster&
         const usize idx = battle.ring.TargetCursor();
         return idx < cards.size() ? cards[idx].name : StrView{};
     }
-    const entt::entity sel = battle.ring.SelectedTarget();
+    const sim::Entity sel = battle.ring.SelectedTarget();
     for (usize i = 0u; i < battle.enemies.size() && i < battle.enemy_defs.size(); ++i) {
         if (battle.enemies[i] == sel) return battle.enemy_defs[i].name;
     }
@@ -890,8 +890,8 @@ void ShellHost::RenderBattleScene(const openbof::HostServiceTable* services, con
 }
 
 void ShellHost::RenderCampScene(const openbof::HostServiceTable* services, const CampSceneState& camp) const {
-    entt::entity leader = m_roster.leader;
-    if (leader == entt::null && !m_roster.active_members.empty()) {
+    sim::Entity leader = m_roster.leader;
+    if (leader == sim::kNullEntity && !m_roster.active_members.empty()) {
         leader = m_roster.active_members.front();
     }
     const usize leader_slot = ResolvePartySpriteSlot(m_world.Registry(), leader);
@@ -1059,7 +1059,7 @@ void ShellHost::RenderMenuScene(const openbof::HostServiceTable* services, const
     m_render.ui_batch.Clear();
     menu::CampMenuConfig cfg = menu_scene.config;
     const menu::CampMenuBindings bindings{
-        .registry = const_cast<entt::registry*>(&m_world.Registry()),
+        .registry = const_cast<sim::EntityStore*>(&m_world.Registry()),
         .roster = const_cast<party::PartyRoster*>(&m_roster),
         .inventory = const_cast<party::Inventory*>(&m_inventory),
         .content = m_content,

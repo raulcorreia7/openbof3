@@ -8,7 +8,7 @@ using namespace bof3::dialogue;
 
 TEST_CASE("DialogueBox parses portrait/mood/pause tags, expands tokens, emits FacialCue, and resolves choices") {
     DialogueBox box;
-    entt::dispatcher bus{};
+    sim::EventBus bus{};
     usize started = 0u;
     i32 ended_choice = -99;
 
@@ -19,8 +19,8 @@ TEST_CASE("DialogueBox parses portrait/mood/pause tags, expands tokens, emits Fa
         void OnEnd(const bof3::DialogueFinished& e) const noexcept { *choice = e.choice; }
     } listener{&started, &ended_choice};
 
-    bus.sink<bof3::DialogueStarted>().connect<&Listener::OnStart>(listener);
-    bus.sink<bof3::DialogueFinished>().connect<&Listener::OnEnd>(listener);
+    auto sub_start = bus.Connect<bof3::DialogueStarted, &Listener::OnStart>(listener);
+    auto sub_end = bus.Connect<bof3::DialogueFinished, &Listener::OnEnd>(listener);
 
     RetailMessageRequest req{};
     req.area_index = 24u;
@@ -31,7 +31,7 @@ TEST_CASE("DialogueBox parses portrait/mood/pause tags, expands tokens, emits Fa
 
     DialogueTokens tokens{.hero_name = "Ryu", .gene_name = "Whelp"};
     box.Open(req, tokens, &bus);
-    bus.update();
+    bus.Flush();
 
     CHECK(box.Active());
     CHECK(started == 1u);
@@ -58,7 +58,7 @@ TEST_CASE("DialogueBox parses portrait/mood/pause tags, expands tokens, emits Fa
     (void)box.Tick(1.0 / 30.0, DialogueBox::kInputDown, 0u, &bus);
     CHECK(box.SelectedChoice() == 1u);
     (void)box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm, &bus);
-    bus.update();
+    bus.Flush();
 
     CHECK_FALSE(box.Active());
     CHECK(box.LastChoice() == 1);

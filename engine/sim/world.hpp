@@ -1,7 +1,7 @@
 #pragma once
 
-// SimWorld: single owner of the EnTT registry, meta context, relations,
-// reflection catalog, dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
+// SimWorld: single owner of the EntityStore, relations, reflection catalog,
+// dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
 
 #include <engine/core/memory/memory_context.hpp>
 #include <engine/sim/components.hpp>
@@ -14,9 +14,6 @@
 #include <engine/sim/scheduler.hpp>
 #include <engine/sim/snapshot.hpp>
 
-#include <entt/entity/registry.hpp>
-#include <entt/meta/context.hpp>
-
 namespace sim {
 
 class SimWorld {
@@ -27,11 +24,8 @@ public:
     SimWorld(const SimWorld&) = delete;
     SimWorld& operator=(const SimWorld&) = delete;
 
-    [[nodiscard]] entt::registry& Registry() noexcept { return m_ecs.registry; }
-    [[nodiscard]] const entt::registry& Registry() const noexcept { return m_ecs.registry; }
-
-    [[nodiscard]] entt::meta_ctx& MetaCtx() noexcept { return m_ecs.meta_ctx; }
-    [[nodiscard]] const entt::meta_ctx& MetaCtx() const noexcept { return m_ecs.meta_ctx; }
+    [[nodiscard]] EntityStore& Registry() noexcept { return m_ecs.registry; }
+    [[nodiscard]] const EntityStore& Registry() const noexcept { return m_ecs.registry; }
 
     [[nodiscard]] sim::EventBus& EventsBus() noexcept { return m_services.event_bus; }
     [[nodiscard]] const sim::EventBus& EventsBus() const noexcept { return m_services.event_bus; }
@@ -77,14 +71,11 @@ public:
 
 private:
     struct ECSState {
-        entt::registry registry{};
-        entt::meta_ctx meta_ctx{};
+        EntityStore registry{};
         RelationStore relations{};
-        ReflectionCatalog reflection;
+        ReflectionCatalog reflection{};
         DynamicPodStorage dynamic_storage{};
         PrefabRegistry prefabs{};
-
-        ECSState() : reflection(meta_ctx) {}
     };
 
     struct RuntimeServices {
@@ -98,7 +89,7 @@ private:
         PhaseScheduler scheduler{};
     };
 
-    void OnEntityDestroyed(entt::registry&, entt::entity entity);
+    void OnEntityDestroyed(EntityStore&, Entity entity);
 
     ECSState m_ecs{};
     RuntimeServices m_services{};

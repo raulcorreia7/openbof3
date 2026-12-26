@@ -5,45 +5,6 @@ include_guard(GLOBAL)
 set(_vendors_tp "${CMAKE_CURRENT_LIST_DIR}/../third_party")
 
 # ---------------------------------------------------------------------------
-# EnTT v4.0.0 (MIT)
-# ---------------------------------------------------------------------------
-set(OPENBOF3_ENTT_SOURCE_DIR "" CACHE PATH "Offline local override directory for EnTT source tree")
-option(OPENBOF3_PREFER_SYSTEM_ENTT "Try installed EnTT before using the vendored source" OFF)
-
-if(OPENBOF3_PREFER_SYSTEM_ENTT AND NOT OPENBOF3_ENTT_SOURCE_DIR AND NOT TARGET EnTT::EnTT)
-	find_package(EnTT 4.0.0 CONFIG QUIET)
-endif()
-
-if(NOT TARGET EnTT::EnTT)
-	if(OPENBOF3_ENTT_SOURCE_DIR)
-		set(_entt_root "${OPENBOF3_ENTT_SOURCE_DIR}")
-	else()
-		set(_entt_root "${_vendors_tp}/entt")
-	endif()
-	if(EXISTS "${_entt_root}/src/entt/entt.hpp")
-		set(_entt_inc "${_entt_root}/src")
-	elseif(EXISTS "${_entt_root}/entt/entt.hpp")
-		set(_entt_inc "${_entt_root}")
-	else()
-		message(FATAL_ERROR "EnTT headers not found under '${_entt_root}' (offline-first build; no network fetch)")
-	endif()
-	add_library(EnTT INTERFACE)
-	add_library(EnTT::EnTT ALIAS EnTT)
-	target_compile_features(EnTT INTERFACE cxx_std_23)
-	target_include_directories(EnTT SYSTEM INTERFACE $<BUILD_INTERFACE:${_entt_inc}>)
-endif()
-
-if(TARGET EnTT)
-	set(_entt_target EnTT)
-else()
-	set(_entt_target EnTT::EnTT)
-endif()
-target_compile_definitions(${_entt_target} INTERFACE
-	ENTT_ID_TYPE=std::uint64_t
-	ENTT_USE_ATOMIC
-)
-
-# ---------------------------------------------------------------------------
 # toml++ v3.5.2 (MIT)
 # ---------------------------------------------------------------------------
 set(OPENBOF3_TOMLPLUSPLUS_SOURCE_DIR "" CACHE PATH "Offline local override directory for tomlplusplus source tree")

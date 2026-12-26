@@ -1,5 +1,5 @@
 #include <bof3/systems/party/stats.hpp>
-#include <engine/sim/reactive.hpp>
+#include <engine/sim/dirty_set.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -24,9 +24,9 @@ struct StatReactorTag {};
     return static_cast<i64>(std::llround(value));
 }
 
-void OnModifierSignal(entt::registry& reg, entt::entity mod_entity) {
+void OnModifierSignal(sim::EntityStore& reg, sim::Entity mod_entity) {
     if (const auto* mod = reg.try_get<StatModifier>(mod_entity)) {
-        if (mod->owner != entt::null && reg.valid(mod->owner)) {
+        if (mod->owner != sim::kNullEntity && reg.valid(mod->owner)) {
             MarkStatsDirty(reg, mod->owner);
         }
     }
@@ -97,7 +97,7 @@ void WriteStatFields(auto& attrs, StatKind kind, f64 value) noexcept {
     }
 }
 
-void CollectEntityModifiers(const entt::registry& reg, entt::entity owner,
+void CollectEntityModifiers(const sim::EntityStore& reg, sim::Entity owner,
                             core::SmallVector<StatModifier, kInlineCollectedModCapacity>& out_mods) {
     if (const auto* inline_list = reg.try_get<StatModifierList>(owner)) {
         for (const StatModifier& mod : inline_list->items) {
@@ -162,7 +162,7 @@ void ResolvedAttributes::Set(StatKind kind, f64 value) noexcept {
     WriteStatFields(*this, kind, value);
 }
 
-void RegisterStatReactors(entt::registry& reg) {
+void RegisterStatReactors(sim::EntityStore& reg) {
     if (reg.ctx().contains<StatReactorTag>()) return;
     reg.ctx().emplace<StatReactorTag>();
 
@@ -174,31 +174,30 @@ void RegisterStatReactors(entt::registry& reg) {
     sim::ObserveUpdate<StatModifierList>(reg, kStatsDirtyReactiveId);
     sim::ObserveDestroy<StatModifierList>(reg, kStatsDirtyReactiveId);
 
-    reg.on_construct<StatModifier>().connect<&OnModifierSignal>();
-    reg.on_update<StatModifier>().connect<&OnModifierSignal>();
-    reg.on_destroy<StatModifier>().connect<&OnModifierSignal>();
+    auto& dirty_reg = reg.ctx().get<sim::DirtySetRegistry>();
+    dirty_reg.signals.push_back(reg.on_construct<StatModifier>().Connect<&OnModifierSignal>());
+    dirty_reg.signals.push_back(reg.on_update<StatModifier>().Connect<&OnModifierSignal>());
+    dirty_reg.signals.push_back(reg.on_destroy<StatModifier>().Connect<&OnModifierSignal>());
 }
 
-void MarkStatsDirty(entt::registry& reg, entt::entity entity) {
-    if (entity == entt::null || !reg.valid(entity)) return;
-    auto& dirty = sim::GetReactiveStorage(reg, kStatsDirtyReactiveId);
-    if (!dirty.contains(entity)) {
-        dirty.push(entity);
-    }
+void MarkStatsDirty(sim::EntityStore& reg, sim::Entity entity) {
+    if (entity == sim::kNullEntity || !reg.valid(entity)) return;
+    auto& dirty = sim::GetDirtySet(reg, kStatsDirtyReactiveId);
+    dirty.Push(entity);
 }
 
-entt::entity AttachModifier(entt::registry& reg, entt::entity owner, const StatModifier& mod) {
-    if (owner == entt::null || !reg.valid(owner)) return entt::null;
+sim::Entity AttachModifier(sim::EntityStore& reg, sim::Entity owner, const StatModifier& mod) {
+    if (owner == sim::kNullEntity || !reg.valid(owner)) return sim::kNullEntity;
     StatModifier attached = mod;
     attached.owner = owner;
-    const entt::entity mod_entity = reg.create();
+    const sim::Entity mod_entity = reg.create();
     reg.emplace<StatModifier>(mod_entity, attached);
     MarkStatsDirty(reg, owner);
     return mod_entity;
 }
 
-void DetachModifiersBySource(entt::registry& reg, entt::entity owner, core::StrID source_id) {
-    if (owner == entt::null || !reg.valid(owner)) return;
+void DetachModifiersBySource(sim::EntityStore& reg, sim::Entity owner, core::StrID source_id) {
+    if (owner == sim::kNullEntity || !reg.valid(owner)) return;
 
     if (reg.all_of<StatModifierList>(owner)) {
         reg.patch<StatModifierList>(owner, [source_id](StatModifierList& list) {
@@ -215,20 +214,20 @@ void DetachModifiersBySource(entt::registry& reg, entt::entity owner, core::StrI
         });
     }
 
-    core::SmallVector<entt::entity, kInlineDestroyListCapacity> to_destroy;
+    core::SmallVector<sim::Entity, kInlineDestroyListCapacity> to_destroy;
     const auto view = reg.view<const StatModifier>();
     for (const auto [mod_entity, mod] : view.each()) {
         if (mod.owner == owner && mod.source_id == source_id) {
             to_destroy.push_back(mod_entity);
         }
     }
-    for (const entt::entity mod_entity : to_destroy) {
+    for (const sim::Entity mod_entity : to_destroy) {
         reg.destroy(mod_entity);
     }
     MarkStatsDirty(reg, owner);
 }
 
-ResolvedAttributes ComputeResolvedAttributes(const entt::registry& reg, entt::entity entity) {
+ResolvedAttributes ComputeResolvedAttributes(const sim::EntityStore& reg, sim::Entity entity) {
     ResolvedAttributes resolved{};
     const auto* base = reg.try_get<BaseAttributes>(entity);
     if (base == nullptr) return resolved;
@@ -248,7 +247,7 @@ ResolvedAttributes ComputeResolvedAttributes(const entt::registry& reg, entt::en
     return resolved;
 }
 
-i64 EffectiveStatValue(const entt::registry& reg, i64 raw_value) {
+i64 EffectiveStatValue(const sim::EntityStore& reg, i64 raw_value) {
     const auto* cfg = reg.ctx().find<StatScalingConfig>();
     if (cfg == nullptr || cfg->soft_cap <= kUnboundStatCap) {
         return raw_value;
@@ -256,18 +255,18 @@ i64 EffectiveStatValue(const entt::registry& reg, i64 raw_value) {
     return sim::EvalEffectiveStat(raw_value, cfg->soft_cap, cfg->curve);
 }
 
-usize ResolveDirtyStats(entt::registry& reg) {
-    auto& dirty = sim::GetReactiveStorage(reg, kStatsDirtyReactiveId);
-    if (dirty.empty()) return 0u;
+usize ResolveDirtyStats(sim::EntityStore& reg) {
+    auto& dirty = sim::GetDirtySet(reg, kStatsDirtyReactiveId);
+    if (dirty.Empty()) return 0u;
 
-    core::SmallVector<entt::entity, kInlineDirtyBatchCapacity> entities;
-    for (const entt::entity entity : dirty) {
+    core::SmallVector<sim::Entity, kInlineDirtyBatchCapacity> entities;
+    for (const sim::Entity entity : dirty) {
         entities.push_back(entity);
     }
-    dirty.clear();
+    dirty.Clear();
 
     usize recomputed = 0u;
-    for (const entt::entity entity : entities) {
+    for (const sim::Entity entity : entities) {
         if (!reg.valid(entity) || !reg.all_of<BaseAttributes>(entity)) continue;
 
         ResolvedAttributes next = ComputeResolvedAttributes(reg, entity);

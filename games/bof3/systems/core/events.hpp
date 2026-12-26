@@ -4,9 +4,9 @@
 #include <bof3/systems/core/components.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <array>
-#include <entt/entity/entity.hpp>
 
 namespace bof3 {
 
@@ -71,8 +71,8 @@ struct PortalEntered {
 };
 
 struct InteractionTriggered {
-    entt::entity actor = entt::null;
-    entt::entity target = entt::null;
+    sim::Entity actor = sim::kNullEntity;
+    sim::Entity target = sim::kNullEntity;
     u32 placement_id = 0u;
 };
 
@@ -107,28 +107,28 @@ struct BattleStarted {
 };
 
 struct CommandCommitted {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     CommandChoice choice{};
 };
 
 struct TurnStarted {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     bool extra_turn = false;
 };
 
 struct ActionExecuted {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     u32 action_id = 0u;
 };
 
 struct SpellCast {
-    entt::entity caster = entt::null;
+    sim::Entity caster = sim::kNullEntity;
     u32 spell_id = 0u;
 };
 
 struct DamageDealt {
-    entt::entity attacker = entt::null;
-    entt::entity defender = entt::null;
+    sim::Entity attacker = sim::kNullEntity;
+    sim::Entity defender = sim::kNullEntity;
     i64 amount = 0;
     bool critical = false;
     bool healed = false;
@@ -136,18 +136,18 @@ struct DamageDealt {
 };
 
 struct CombatantFainted {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     bool is_ally = false;
 };
 
 struct DragonTransformed {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     u32 form_id = 0u;
     bool active = false;
 };
 
 struct BossPhaseChanged {
-    entt::entity boss = entt::null;
+    sim::Entity boss = sim::kNullEntity;
     u32 previous = 0u;
     u32 current = 0u;
 };
@@ -161,7 +161,7 @@ struct BattleEnded {
 };
 
 struct LevelGained {
-    entt::entity member = entt::null;
+    sim::Entity member = sim::kNullEntity;
     i64 new_level = 1;
 };
 

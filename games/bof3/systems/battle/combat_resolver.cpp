@@ -80,19 +80,19 @@ constexpr std::array<FormationLayout3D, kFormationCount> kFormations{{
     return ElementDamagePercent(ranks, elements);
 }
 
-void AttachPercentStatMod(entt::registry& reg, entt::entity e, core::StrID source, party::StatKind stat, f64 pct) {
-    if (e == entt::null || !reg.valid(e) || pct == 0.0) return;
+void AttachPercentStatMod(sim::EntityStore& reg, sim::Entity e, core::StrID source, party::StatKind stat, f64 pct) {
+    if (e == sim::kNullEntity || !reg.valid(e) || pct == 0.0) return;
     party::AttachModifier(
         reg, e,
         party::StatModifier{.source_id = source, .stat = stat, .op = party::ModifierOp::PercentAdd, .value = pct});
 }
 
-void ApplyChainFormation(entt::registry& reg, Span<const entt::entity> party_slots, const FormationLayout3D& spec,
+void ApplyChainFormation(sim::EntityStore& reg, Span<const sim::Entity> party_slots, const FormationLayout3D& spec,
                          core::StrID source) {
     if (party_slots.empty()) return;
     const auto* lead = reg.try_get<party::BaseAttributes>(party_slots[0]);
     const f64 lead_agi = lead != nullptr ? static_cast<f64>(lead->agility) : static_cast<f64>(kDefaultAgility);
-    for (const entt::entity e : party_slots) {
+    for (const sim::Entity e : party_slots) {
         AttachPercentStatMod(reg, e, source, party::StatKind::Defense, spec.party_def_pct);
         party::AttachModifier(reg, e,
                               party::StatModifier{.source_id = source,
@@ -102,7 +102,7 @@ void ApplyChainFormation(entt::registry& reg, Span<const entt::entity> party_slo
     }
 }
 
-void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slots, const FormationLayout3D& spec,
+void ApplyMagicFormation(sim::EntityStore& reg, Span<const sim::Entity> party_slots, const FormationLayout3D& spec,
                          core::StrID source) {
     if (!party_slots.empty()) {
         AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Intelligence, spec.front_int_pct);
@@ -115,11 +115,11 @@ void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slo
     }
 }
 
-[[nodiscard]] i64 AvgTeamAgility(const entt::registry& reg, Span<const entt::entity> team) noexcept {
+[[nodiscard]] i64 AvgTeamAgility(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
     i64 sum = 0;
     i64 count = 0;
-    for (const entt::entity e : team) {
-        if (e == entt::null || !reg.valid(e)) continue;
+    for (const sim::Entity e : team) {
+        if (e == sim::kNullEntity || !reg.valid(e)) continue;
         const auto* v = reg.try_get<party::Vitals>(e);
         if (v == nullptr || !v->Alive()) continue;
         const auto* r = reg.try_get<party::ResolvedAttributes>(e);
@@ -129,9 +129,9 @@ void ApplyMagicFormation(entt::registry& reg, Span<const entt::entity> party_slo
     return count > 0 ? (sum / count) : kDefaultAgility;
 }
 
-[[nodiscard]] bool TeamLowHp(const entt::registry& reg, Span<const entt::entity> team) noexcept {
-    return std::ranges::any_of(team, [&reg](entt::entity e) {
-        if (e == entt::null || !reg.valid(e)) return false;
+[[nodiscard]] bool TeamLowHp(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
+    return std::ranges::any_of(team, [&reg](sim::Entity e) {
+        if (e == sim::kNullEntity || !reg.valid(e)) return false;
         const auto* v = reg.try_get<party::Vitals>(e);
         const auto* r = reg.try_get<party::ResolvedAttributes>(e);
         return v != nullptr && r != nullptr && v->Alive() && v->hp * kLowHpThresholdDiv <= r->max_hp;
@@ -151,17 +151,17 @@ StrView CombatResolver::FormationName(FormationId id) noexcept {
     return idx < kNames.size() ? kNames[idx] : "Normal";
 }
 
-void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt::entity> party_slots, FormationId id) {
+void CombatResolver::ApplyFormationBonuses(sim::EntityStore& reg, Span<const sim::Entity> party_slots, FormationId id) {
     const FormationLayout3D& spec = FormationSpec(id);
     const core::StrID source = "bof3.formation"_id;
-    for (const entt::entity e : party_slots) {
-        if (e != entt::null && reg.valid(e)) party::DetachModifiersBySource(reg, e, source);
+    for (const sim::Entity e : party_slots) {
+        if (e != sim::kNullEntity && reg.valid(e)) party::DetachModifiersBySource(reg, e, source);
     }
     if (id == FormationId::Attack && !party_slots.empty()) {
         AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Power, spec.slot0_pwr_pct);
         AttachPercentStatMod(reg, party_slots[0], source, party::StatKind::Defense, spec.slot0_def_pct);
     } else if (id == FormationId::Defense) {
-        for (const entt::entity e : party_slots) {
+        for (const sim::Entity e : party_slots) {
             AttachPercentStatMod(reg, e, source, party::StatKind::Agility, spec.party_agl_pct);
         }
     } else if (id == FormationId::Chain) {
@@ -191,7 +191,7 @@ i64 CombatResolver::DivideExperienceAmongSurvivors(i64 total_xp, usize survivor_
     return (total_xp + count - 1) / count;
 }
 
-bool CombatResolver::TargetIsUndead(const entt::registry& reg, entt::entity target) noexcept {
+bool CombatResolver::TargetIsUndead(const sim::EntityStore& reg, sim::Entity target) noexcept {
     if (const auto* flags = reg.try_get<CombatFlags>(target)) return flags->undead;
     if (const auto* aff = reg.try_get<ElementalAffinity>(target)) {
         return aff->resistance[kHolyResistIndex] == 0u;
@@ -217,7 +217,7 @@ const Enemy* CombatResolver::FindEnemyDef(const GameContent* content, u32 id) co
     return nullptr;
 }
 
-void CombatResolver::ApplyDamageAndEvents(entt::registry& reg, entt::entity attacker, entt::entity defender,
+void CombatResolver::ApplyDamageAndEvents(sim::EntityStore& reg, sim::Entity attacker, sim::Entity defender,
                                           i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
                                           bool& out_fainted) noexcept {
     out_fainted = false;
@@ -359,8 +359,8 @@ bool CombatResolver::RollStatusHit(i64 caster_int, i64 target_int, u8 status_res
     return rng.RollPercent(static_cast<i32>(pct), false);
 }
 
-EscapeOutcome CombatResolver::AttemptEscape(const entt::registry& reg, Span<const entt::entity> allies,
-                                            Span<const entt::entity> enemies, u8 attempt_number, bool is_scripted,
+EscapeOutcome CombatResolver::AttemptEscape(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+                                            Span<const sim::Entity> enemies, u8 attempt_number, bool is_scripted,
                                             bool preemptive, const CombatOptions& opts,
                                             sim::DeterministicRng& rng) noexcept {
     (void)opts;
@@ -381,10 +381,10 @@ EscapeOutcome CombatResolver::AttemptEscape(const entt::registry& reg, Span<cons
     return out;
 }
 
-ExamineReport CombatResolver::BuildExamineReport(const entt::registry& reg, const GameContent* content,
-                                                 entt::entity target) const noexcept {
+ExamineReport CombatResolver::BuildExamineReport(const sim::EntityStore& reg, const GameContent* content,
+                                                 sim::Entity target) const noexcept {
     ExamineReport r{};
-    if (target == entt::null || !reg.valid(target)) return r;
+    if (target == sim::kNullEntity || !reg.valid(target)) return r;
     r.valid = true;
     r.target = target;
     const auto* comb = reg.try_get<Combatant>(target);
@@ -408,14 +408,14 @@ ExamineReport CombatResolver::BuildExamineReport(const entt::registry& reg, cons
     return r;
 }
 
-i64 CombatResolver::ApplyPoisonTick(entt::registry& reg, entt::entity actor, sim::EventBus* bus) noexcept {
-    if (actor == entt::null || !reg.valid(actor)) return 0;
+i64 CombatResolver::ApplyPoisonTick(sim::EntityStore& reg, sim::Entity actor, sim::EventBus* bus) noexcept {
+    if (actor == sim::kNullEntity || !reg.valid(actor)) return 0;
     auto* vitals = reg.try_get<party::Vitals>(actor);
     if (vitals == nullptr || !vitals->Alive()) return 0;
     const i64 dmg = std::max<i64>(1, BattlePoisonDamage(vitals->hp));
     vitals->hp = std::max<i64>(0, vitals->hp - dmg);
     if (bus != nullptr) {
-        bus->Emit<DamageDealt>(DamageDealt{.attacker = entt::null, .defender = actor, .amount = dmg});
+        bus->Emit<DamageDealt>(DamageDealt{.attacker = sim::kNullEntity, .defender = actor, .amount = dmg});
         if (!vitals->Alive()) {
             const bool is_ally = reg.all_of<Combatant>(actor) && reg.get<Combatant>(actor).is_ally;
             bus->Emit<CombatantFainted>(CombatantFainted{.actor = actor, .is_ally = is_ally});

@@ -16,7 +16,7 @@ constexpr u64 kMaxSnapshotHours = 99u;
 constexpr u8 kNoMasterSentinel = 0xFFu;
 constexpr u32 kMaxMasterLevelByte = 0xFFu;
 
-[[nodiscard]] Str ReadMemberName(const entt::registry& reg, entt::entity e) {
+[[nodiscard]] Str ReadMemberName(const sim::EntityStore& reg, sim::Entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
         const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, std::strlen(id->name.data()));
         if (len > 0u) return {id->name.data(), len};
@@ -38,7 +38,7 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     return nullptr;
 }
 
-[[nodiscard]] save::SnapshotPartyMember CapturePartyMember(const entt::registry& reg, entt::entity e, bool is_leader,
+[[nodiscard]] save::SnapshotPartyMember CapturePartyMember(const sim::EntityStore& reg, sim::Entity e, bool is_leader,
                                                            bool is_active) {
     save::SnapshotPartyMember pm{};
     pm.name = ReadMemberName(reg, e);
@@ -101,7 +101,7 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     return pm;
 }
 
-void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle, save::WorldSnapshot& snap) {
+void CaptureBattleSnapshot(const sim::EntityStore& reg, const BattleScene& battle, save::WorldSnapshot& snap) {
     snap.battle.in_battle = true;
     snap.battle.encounter_id = battle.encounter_id;
     snap.battle.turn_number = battle.scheduler.RoundNumber();
@@ -109,8 +109,8 @@ void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle,
     snap.battle.command_cursor = static_cast<u8>(battle.ring.PrimarySlot());
     snap.battle.target_cursor = static_cast<u8>(battle.ring.TargetCursor());
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
-        const entt::entity ee = battle.enemies[i];
-        if (ee == entt::null || !reg.valid(ee)) continue;
+        const sim::Entity ee = battle.enemies[i];
+        if (ee == sim::kNullEntity || !reg.valid(ee)) continue;
         save::SnapshotBattleEnemy se{};
         if (i < battle.enemy_defs.size()) {
             se.enemy_id = static_cast<u16>(battle.enemy_defs[i].id);
@@ -129,9 +129,9 @@ void CaptureBattleSnapshot(const entt::registry& reg, const BattleScene& battle,
     }
 }
 
-void RestorePartyMember(entt::registry& reg, party::PartyRoster& roster, party::Inventory& inventory,
+void RestorePartyMember(sim::EntityStore& reg, party::PartyRoster& roster, party::Inventory& inventory,
                         const GameContent* content, const save::SnapshotPartyMember& pm, usize slot) {
-    const entt::entity e = reg.create();
+    const sim::Entity e = reg.create();
     CharacterIdentity ident{};
     ident.character_id = pm.character_id;
     ident.age_stage = pm.age_stage;
@@ -261,12 +261,12 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     }
 
     const auto& reg = m_world.Registry();
-    for (const entt::entity e : m_roster.active_members) {
-        if (e == entt::null || !reg.valid(e)) continue;
+    for (const sim::Entity e : m_roster.active_members) {
+        if (e == sim::kNullEntity || !reg.valid(e)) continue;
         snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader, true));
     }
-    for (const entt::entity e : m_roster.reserve_members) {
-        if (e == entt::null || !reg.valid(e)) continue;
+    for (const sim::Entity e : m_roster.reserve_members) {
+        if (e == sim::kNullEntity || !reg.valid(e)) continue;
         snap.party.push_back(CapturePartyMember(reg, e, false, false));
     }
 

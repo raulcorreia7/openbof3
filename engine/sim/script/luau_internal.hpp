@@ -31,7 +31,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     SimWorld& world;
     LuauReload* pending{};
     std::vector<byte> component_patch;
-    [[nodiscard]] bool Valid(entt::entity entity) const {
+    [[nodiscard]] bool Valid(Entity entity) const {
         return pending ? pending->Valid(entity) : world.Registry().valid(entity);
     }
     [[nodiscard]] DynamicPodStorage& Storage() { return pending ? pending->Storage() : world.DynamicStorage(); }
@@ -163,7 +163,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
     bool EnsureTrampoline(StrID system_id);
-    void RunWrappedSystem(StrID system_id, entt::registry& reg, f64 dt, const SystemFn& base);
+    void RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt, const SystemFn& base);
     void AttachHostTables(int env_ref);
     void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);

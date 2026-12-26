@@ -15,11 +15,11 @@ SimWorld::SimWorld() {
     (void)m_ecs.registry.storage<PrefabRef>();
 
     EnableHierarchySignalTracking(m_ecs.registry);
-    m_internal_connections.Add(m_ecs.registry.on_construct<Parent>().connect<&MarkHierarchyDirty>());
-    m_internal_connections.Add(m_ecs.registry.on_update<Parent>().connect<&MarkHierarchyDirty>());
-    m_internal_connections.Add(m_ecs.registry.on_destroy<Parent>().connect<&MarkHierarchyDirty>());
-    m_internal_connections.Add(m_ecs.registry.on_destroy<Children>().connect<&UnlinkHierarchyChild>());
-    m_internal_connections.Add(m_ecs.registry.on_destroy<entt::entity>().connect<&SimWorld::OnEntityDestroyed>(*this));
+    m_internal_connections.Add(m_ecs.registry.on_construct<Parent>().Connect<&MarkHierarchyDirty>());
+    m_internal_connections.Add(m_ecs.registry.on_update<Parent>().Connect<&MarkHierarchyDirty>());
+    m_internal_connections.Add(m_ecs.registry.on_destroy<Parent>().Connect<&MarkHierarchyDirty>());
+    m_internal_connections.Add(m_ecs.registry.on_destroy<Children>().Connect<&UnlinkHierarchyChild>());
+    m_internal_connections.Add(m_ecs.registry.on_destroy_entity().Connect<&SimWorld::OnEntityDestroyed>(*this));
 }
 
 SimWorld::~SimWorld() {
@@ -47,7 +47,7 @@ void SimWorld::ResetScene(StrView scene_name, bool decommit_excess) {
         SceneResetEvent{Str(scene_name), m_services.memory.SceneGeneration(), decommit_excess});
 }
 
-void SimWorld::OnEntityDestroyed(entt::registry&, entt::entity entity) {
+void SimWorld::OnEntityDestroyed(EntityStore&, Entity entity) {
     m_ecs.relations.OnEntityDestroyed(entity);
     m_ecs.dynamic_storage.OnEntityDestroyed(entity);
 }

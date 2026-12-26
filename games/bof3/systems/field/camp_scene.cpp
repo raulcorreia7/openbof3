@@ -66,7 +66,7 @@ constexpr u32 kDiarySlotCount = 15u;
     return std::sqrt(dx * dx + dz * dz);
 }
 
-[[nodiscard]] Str CompanionName(const entt::registry& reg, entt::entity e) {
+[[nodiscard]] Str CompanionName(const sim::EntityStore& reg, sim::Entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
         const void* nul = std::memchr(id->name.data(), '\0', id->name.size());
         const usize raw_len =
@@ -79,9 +79,9 @@ constexpr u32 kDiarySlotCount = 15u;
 
 } // namespace
 
-void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const entt::registry& reg,
+void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const sim::EntityStore& reg,
                       const party::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters,
-                      entt::dispatcher* bus) {
+                      sim::EventBus* bus) {
     (void)reg;
     m_active = true;
     m_diary_open = false;
@@ -96,7 +96,7 @@ void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const entt:
     ++m_camera_epoch;
     RebuildStations(roster);
     if (bus != nullptr) {
-        bus->trigger(CampEntered{source_area});
+        bus->Trigger<CampEntered>(CampEntered{source_area});
     }
 }
 
@@ -115,16 +115,17 @@ void CampScene::SetLeaderPosition(Vec3 pos) noexcept {
 
 void CampScene::RebuildStations(const party::PartyRoster& roster) {
     m_stations.clear();
-    m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityRadius, entt::null, 0u, 0u});
-    m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityRadius, entt::null, 1u, 0u});
-    m_stations.push_back({CampStationKind::DiaryPedestal, kDiaryPedestalPos, kUtilityRadius, entt::null, 2u, 0u});
-    m_stations.push_back({CampStationKind::ExitDoor, kExitDoorPos, kUtilityRadius, entt::null, kExitDoorSlotIndex, 0u});
+    m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityRadius, sim::kNullEntity, 0u, 0u});
+    m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityRadius, sim::kNullEntity, 1u, 0u});
+    m_stations.push_back({CampStationKind::DiaryPedestal, kDiaryPedestalPos, kUtilityRadius, sim::kNullEntity, 2u, 0u});
+    m_stations.push_back(
+        {CampStationKind::ExitDoor, kExitDoorPos, kUtilityRadius, sim::kNullEntity, kExitDoorSlotIndex, 0u});
 
-    std::vector<entt::entity> companions{};
-    for (const entt::entity e : roster.active_members) {
+    std::vector<sim::Entity> companions{};
+    for (const sim::Entity e : roster.active_members) {
         if (e != roster.leader) companions.push_back(e);
     }
-    for (const entt::entity e : roster.reserve_members) {
+    for (const sim::Entity e : roster.reserve_members) {
         companions.push_back(e);
     }
     const usize count = companions.size();
@@ -137,7 +138,7 @@ void CampScene::RebuildStations(const party::PartyRoster& roster) {
 
     for (usize i = 0u; i < m_master_dolls.size(); ++i) {
         const Vec3 doll_pos{kMasterShelfStartX + static_cast<f32>(i) * kMasterShelfStepX, kMasterShelfY, kMasterShelfZ};
-        m_stations.push_back({CampStationKind::MasterDoll, doll_pos, kDollRadius, entt::null, static_cast<u32>(i),
+        m_stations.push_back({CampStationKind::MasterDoll, doll_pos, kDollRadius, sim::kNullEntity, static_cast<u32>(i),
                               m_master_dolls[i].master_id});
     }
 }
@@ -155,7 +156,7 @@ const CampStation* CampScene::NearestStation() const noexcept {
     return best;
 }
 
-CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::registry& reg,
+CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::EntityStore& reg,
                             const party::PartyRoster& roster) {
     if (!m_active) return {};
     m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
@@ -178,7 +179,7 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
             m_dialogue.clear();
         } else if ((pressed & openbof::kInputConfirm) != 0u) {
             m_diary_open = false;
-            return {CampAction::SaveDiarySlot, m_dialogue, entt::null, 0u, m_diary_slot, m_diary_port_index};
+            return {CampAction::SaveDiarySlot, m_dialogue, sim::kNullEntity, 0u, m_diary_slot, m_diary_port_index};
         }
         return {};
     }
@@ -192,7 +193,7 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
 
     if ((pressed & openbof::kInputCancel) != 0u) {
         m_active = false;
-        return {CampAction::ExitCamp, {}, entt::null, 0u};
+        return {CampAction::ExitCamp, {}, sim::kNullEntity, 0u};
     }
     if ((pressed & openbof::kInputConfirm) == 0u) return {};
 
@@ -203,7 +204,7 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
     case CampStationKind::Bed:
         InnController::RestoreAllMembers(reg, roster);
         m_dialogue = "The party rested soundly and recovered.";
-        return {CampAction::Rested, m_dialogue, entt::null, 0u};
+        return {CampAction::Rested, m_dialogue, sim::kNullEntity, 0u};
     case CampStationKind::Companion:
         m_dialogue =
             std::format("{}: Warm by the fire. Let's keep going tomorrow.", CompanionName(reg, station->companion));
@@ -217,18 +218,18 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
             }
         }
         m_dialogue = std::format("Master {} doll: Ready to review apprenticeship lessons.", mname);
-        return {CampAction::InspectedMasterDoll, m_dialogue, entt::null, station->master_id};
+        return {CampAction::InspectedMasterDoll, m_dialogue, sim::kNullEntity, station->master_id};
     }
     case CampStationKind::SkillDesk:
         m_dialogue = "Transfer learned enemy skills with Skill Ink.";
-        return {CampAction::OpenSkillNotes, m_dialogue, entt::null, 0u};
+        return {CampAction::OpenSkillNotes, m_dialogue, sim::kNullEntity, 0u};
     case CampStationKind::DiaryPedestal:
         m_diary_open = true;
         m_dialogue = std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
-        return {CampAction::OpenDiary, m_dialogue, entt::null, 0u, m_diary_slot, m_diary_port_index};
+        return {CampAction::OpenDiary, m_dialogue, sim::kNullEntity, 0u, m_diary_slot, m_diary_port_index};
     case CampStationKind::ExitDoor:
         m_active = false;
-        return {CampAction::ExitCamp, {}, entt::null, 0u};
+        return {CampAction::ExitCamp, {}, sim::kNullEntity, 0u};
     }
     return {};
 }

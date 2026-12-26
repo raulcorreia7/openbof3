@@ -33,26 +33,26 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     kBattleStatusParalyzed,
 }};
 
-[[nodiscard]] bool IsLiving(const entt::registry& reg, entt::entity e) noexcept {
-    if (e == entt::null || !reg.valid(e)) return false;
+[[nodiscard]] bool IsLiving(const sim::EntityStore& reg, sim::Entity e) noexcept {
+    if (e == sim::kNullEntity || !reg.valid(e)) return false;
     const auto* v = reg.try_get<party::Vitals>(e);
     return v == nullptr || v->Alive();
 }
 
-[[nodiscard]] bool AnyLiving(const entt::registry& reg, Span<const entt::entity> team) noexcept {
-    return std::ranges::any_of(team, [&reg](entt::entity e) { return IsLiving(reg, e); });
+[[nodiscard]] bool AnyLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
+    return std::ranges::any_of(team, [&reg](sim::Entity e) { return IsLiving(reg, e); });
 }
 
-[[nodiscard]] entt::entity FirstLiving(const entt::registry& reg, Span<const entt::entity> team) noexcept {
-    for (const entt::entity e : team) {
+[[nodiscard]] sim::Entity FirstLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
+    for (const sim::Entity e : team) {
         if (IsLiving(reg, e)) return e;
     }
-    return team.empty() ? entt::null : team.front();
+    return team.empty() ? sim::kNullEntity : team.front();
 }
 
-[[nodiscard]] entt::entity PickWeightedPartyTarget(const entt::registry& reg, Span<const entt::entity> allies,
-                                                   bof3::battle::FormationId formation,
-                                                   sim::DeterministicRng& rng) noexcept {
+[[nodiscard]] sim::Entity PickWeightedPartyTarget(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+                                                  bof3::battle::FormationId formation,
+                                                  sim::DeterministicRng& rng) noexcept {
     const auto& weights = bof3::battle::CombatResolver::FormationSpec(formation).target_weights;
     u32 total = 0u;
     for (usize i = 0u; i < allies.size(); ++i) {
@@ -71,16 +71,16 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return FirstLiving(reg, allies);
 }
 
-[[nodiscard]] entt::entity PickLowestHpLiving(const entt::registry& reg, Span<const entt::entity> team) noexcept {
-    entt::entity best = entt::null;
+[[nodiscard]] sim::Entity PickLowestHpLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
+    sim::Entity best = sim::kNullEntity;
     f64 best_ratio = 2.0;
-    for (const entt::entity e : team) {
+    for (const sim::Entity e : team) {
         if (!IsLiving(reg, e)) continue;
         const auto* v = reg.try_get<party::Vitals>(e);
         const auto* r = reg.try_get<party::ResolvedAttributes>(e);
         const f64 max_hp = static_cast<f64>(std::max<i64>(1, r != nullptr ? r->max_hp : 1));
         const f64 ratio = static_cast<f64>(v != nullptr ? v->hp : 1) / max_hp;
-        if (best == entt::null || ratio < best_ratio) {
+        if (best == sim::kNullEntity || ratio < best_ratio) {
             best = e;
             best_ratio = ratio;
         }
@@ -88,17 +88,17 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return best;
 }
 
-[[nodiscard]] entt::entity PickRandomLivingAll(const entt::registry& reg, Span<const entt::entity> allies,
-                                               Span<const entt::entity> enemies, sim::DeterministicRng& rng) noexcept {
-    std::vector<entt::entity> pool{};
+[[nodiscard]] sim::Entity PickRandomLivingAll(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+                                              Span<const sim::Entity> enemies, sim::DeterministicRng& rng) noexcept {
+    std::vector<sim::Entity> pool{};
     pool.reserve(allies.size() + enemies.size());
-    for (const entt::entity e : allies) {
+    for (const sim::Entity e : allies) {
         if (IsLiving(reg, e)) pool.push_back(e);
     }
-    for (const entt::entity e : enemies) {
+    for (const sim::Entity e : enemies) {
         if (IsLiving(reg, e)) pool.push_back(e);
     }
-    if (pool.empty()) return entt::null;
+    if (pool.empty()) return sim::kNullEntity;
     const auto idx = static_cast<usize>(rng.Range(0u, static_cast<u64>(pool.size() - 1u)));
     return pool[idx];
 }
@@ -111,7 +111,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return nullptr;
 }
 
-[[nodiscard]] const Enemy* ResolveEnemyDef(const entt::registry& reg, entt::entity actor,
+[[nodiscard]] const Enemy* ResolveEnemyDef(const sim::EntityStore& reg, sim::Entity actor,
                                            Span<const Enemy> enemy_defs) noexcept {
     const auto* comb = reg.try_get<Combatant>(actor);
     if (comb == nullptr || enemy_defs.empty()) return nullptr;
@@ -122,7 +122,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return nullptr;
 }
 
-[[nodiscard]] bool ReactionMatches(const entt::registry& reg, entt::entity actor, Span<const entt::entity> enemies,
+[[nodiscard]] bool ReactionMatches(const sim::EntityStore& reg, sim::Entity actor, Span<const sim::Entity> enemies,
                                    const Tactics& rx, u32 round_number) noexcept {
     if (rx.condition == kReactionCondHpBelow) {
         const auto* v = reg.try_get<party::Vitals>(actor);
@@ -135,7 +135,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     }
     if (rx.condition == kReactionCondAllyDown) {
         usize living = 0u;
-        for (const entt::entity e : enemies) {
+        for (const sim::Entity e : enemies) {
             if (IsLiving(reg, e)) ++living;
         }
         return living < enemies.size();
@@ -143,7 +143,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return false;
 }
 
-[[nodiscard]] CommandChoice SelectEnemyAction(const BatlSubStepContext& ctx, entt::entity actor) noexcept {
+[[nodiscard]] CommandChoice SelectEnemyAction(const BatlSubStepContext& ctx, sim::Entity actor) noexcept {
     CommandChoice fallback{
         .kind = ActionKind::Attack,
         .target = PickWeightedPartyTarget(ctx.reg, ctx.allies, ctx.formation, ctx.rng),
@@ -186,15 +186,14 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     };
 }
 
-[[nodiscard]] CommandChoice FindCommittedChoice(Span<const std::pair<entt::entity, CommandChoice>> committed,
-                                                entt::entity actor,
-                                                Span<const entt::entity> fallback_targets) noexcept {
+[[nodiscard]] CommandChoice FindCommittedChoice(Span<const std::pair<sim::Entity, CommandChoice>> committed,
+                                                sim::Entity actor, Span<const sim::Entity> fallback_targets) noexcept {
     for (const auto& [e, ch] : committed) {
         if (e == actor) return ch;
     }
     CommandChoice fallback{.kind = ActionKind::Attack};
-    for (const entt::entity t : fallback_targets) {
-        if (t != entt::null) {
+    for (const sim::Entity t : fallback_targets) {
+        if (t != sim::kNullEntity) {
             fallback.target = t;
             break;
         }
@@ -202,7 +201,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return fallback;
 }
 
-void ApplyAllyRoundEndTurn(const BatlSubStepContext& ctx, entt::entity e) {
+void ApplyAllyRoundEndTurn(const BatlSubStepContext& ctx, sim::Entity e) {
     if (!IsLiving(ctx.reg, e)) return;
     const auto* v = ctx.reg.try_get<party::Vitals>(e);
     const auto* r = ctx.reg.try_get<party::ResolvedAttributes>(e);
@@ -230,12 +229,12 @@ void ApplyAllyRoundEndTurn(const BatlSubStepContext& ctx, entt::entity e) {
     const auto td = RoundEnd::PartyTurnDefault(in);
     if (td.hp_change != 0) {
         bool fainted = false;
-        bof3::battle::CombatResolver::ApplyDamageAndEvents(ctx.reg, entt::null, e, td.hp_change, false, false, ctx.bus,
-                                                           fainted);
+        bof3::battle::CombatResolver::ApplyDamageAndEvents(ctx.reg, sim::kNullEntity, e, td.hp_change, false, false,
+                                                           ctx.bus, fainted);
     }
 }
 
-void TickCombatantStatusFade(const BatlSubStepContext& ctx, entt::entity e) {
+void TickCombatantStatusFade(const BatlSubStepContext& ctx, sim::Entity e) {
     if (!IsLiving(ctx.reg, e)) return;
     auto* st = ctx.reg.try_get<StatusAilments>(e);
     if (st == nullptr || st->mask == 0u) return;
@@ -257,9 +256,9 @@ void TickCombatantStatusFade(const BatlSubStepContext& ctx, entt::entity e) {
     }
 }
 
-void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const entt::entity> team, bool is_allies) {
-    for (const entt::entity e : team) {
-        if (e == entt::null || !ctx.reg.valid(e)) continue;
+void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const sim::Entity> team, bool is_allies) {
+    for (const sim::Entity e : team) {
+        if (e == sim::kNullEntity || !ctx.reg.valid(e)) continue;
         if (is_allies) ApplyAllyRoundEndTurn(ctx, e);
         if (!IsLiving(ctx.reg, e)) continue;
         if (const auto* st = ctx.reg.try_get<StatusAilments>(e);
@@ -293,7 +292,7 @@ void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const entt::entity> te
     return out;
 }
 
-void ApplyTurnOutcome(const entt::registry& reg, Span<const entt::entity> allies, Span<const entt::entity> enemies,
+void ApplyTurnOutcome(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
                       bool escaped, BatlSubOutcome& out) noexcept {
     if (escaped) {
         out.escaped = true;
@@ -314,7 +313,7 @@ void ApplyTurnOutcome(const entt::registry& reg, Span<const entt::entity> allies
 
 } // namespace
 
-BatlIniState BatlIniOverlay::Initialize(entt::registry& reg, Span<const entt::entity> party_slots,
+BatlIniState BatlIniOverlay::Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
                                         const BatlIniRequest& req, bof3::battle::TurnScheduler& scheduler,
                                         sim::DeterministicRng& rng) {
     BattleEntry entry{};
@@ -332,17 +331,17 @@ BatlIniState BatlIniOverlay::Initialize(entt::registry& reg, Span<const entt::en
     return state;
 }
 
-void BatlSubOverlay::BeginRound(const entt::registry& reg, Span<const entt::entity> allies,
-                                Span<const entt::entity> enemies,
-                                Span<const std::pair<entt::entity, CommandChoice>> committed,
+void BatlSubOverlay::BeginRound(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+                                Span<const sim::Entity> enemies,
+                                Span<const std::pair<sim::Entity, CommandChoice>> committed,
                                 const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                                 sim::DeterministicRng& rng) {
     std::vector<bof3::battle::RoundCombatantInput> inputs{};
     inputs.reserve(allies.size() + enemies.size());
 
-    auto append_team = [&](Span<const entt::entity> team, bool is_ally) {
-        for (const entt::entity e : team) {
-            if (e == entt::null || !reg.valid(e)) continue;
+    auto append_team = [&](Span<const sim::Entity> team, bool is_ally) {
+        for (const sim::Entity e : team) {
+            if (e == sim::kNullEntity || !reg.valid(e)) continue;
             const auto* v = reg.try_get<party::Vitals>(e);
             const auto* r = reg.try_get<party::ResolvedAttributes>(e);
             const auto* st = reg.try_get<StatusAilments>(e);
@@ -410,9 +409,9 @@ BatlSubOutcome BatlSubOverlay::StepTurn(const BatlSubStepContext& ctx) {
     return out;
 }
 
-BatlSubOutcome BatlSubOverlay::StepTurn(entt::registry& reg, const GameContent* content,
-                                        Span<const entt::entity> allies, Span<const entt::entity> enemies,
-                                        Span<const std::pair<entt::entity, CommandChoice>> committed,
+BatlSubOutcome BatlSubOverlay::StepTurn(sim::EntityStore& reg, const GameContent* content,
+                                        Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
+                                        Span<const std::pair<sim::Entity, CommandChoice>> committed,
                                         bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
                                         const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
                                         const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
@@ -436,8 +435,8 @@ BatlSubOutcome BatlSubOverlay::StepTurn(entt::registry& reg, const GameContent* 
     });
 }
 
-BatlEndState BatlEndOverlay::BeginVictory(entt::registry& reg, Span<const Enemy> defeated_enemies,
-                                          Span<const entt::entity> party_entities,
+BatlEndState BatlEndOverlay::BeginVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
+                                          Span<const sim::Entity> party_entities,
                                           const bof3::battle::CombatOptions& opts,
                                           const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
                                           party::Inventory* inventory, sim::EventBus* bus) {

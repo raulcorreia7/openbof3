@@ -84,19 +84,19 @@ void MasterMenuController::Open(const party::MasterRoster* roster, party::Master
     m_open = true;
 }
 
-bool MasterMenuController::EnrollMember(entt::registry& reg, entt::entity member) const {
+bool MasterMenuController::EnrollMember(sim::EntityStore& reg, sim::Entity member) const {
     if (!m_open || !reg.valid(member)) return false;
     party::MasterRoster::Enroll(reg, member, m_active_master);
     return true;
 }
 
-bool MasterMenuController::QuitMaster(entt::registry& reg, entt::entity member) const {
+bool MasterMenuController::QuitMaster(sim::EntityStore& reg, sim::Entity member) const {
     if (!m_open || !reg.valid(member)) return false;
     party::MasterRoster::Quit(reg, member);
     return true;
 }
 
-MasterStatusView MasterMenuController::InspectMember(const entt::registry& reg, entt::entity member) const {
+MasterStatusView MasterMenuController::InspectMember(const sim::EntityStore& reg, sim::Entity member) const {
     MasterStatusView view{};
     view.master_id = m_active_master;
     if (m_roster != nullptr) {
@@ -144,7 +144,7 @@ bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, party::Invent
 
 } // namespace
 
-bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity member, party::Inventory* inventory,
+bool MasterMenuController::ClaimSpecialReward(sim::EntityStore& reg, sim::Entity member, party::Inventory* inventory,
                                               u32* out_formation_flags) const {
     if (!m_open || m_roster == nullptr || !reg.valid(member)) return false;
     auto* app = reg.try_get<party::MasterApprenticeship>(member);
@@ -167,8 +167,8 @@ void SkillInkMenuController::Open(bool free_skill_ink) noexcept {
     m_open = true;
 }
 
-bool SkillInkMenuController::TransferSkill(entt::registry& reg, party::Inventory& inventory, entt::entity donor,
-                                           entt::entity recipient, u32 skill_id) const {
+bool SkillInkMenuController::TransferSkill(sim::EntityStore& reg, party::Inventory& inventory, sim::Entity donor,
+                                           sim::Entity recipient, u32 skill_id) const {
     if (!m_open) return false;
     return menu::CampMenu::TransferSkillNote(reg, inventory, donor, recipient, skill_id, m_free_skill_ink);
 }

@@ -1,11 +1,11 @@
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/physics.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
-#include <entt/entity/registry.hpp>
 
 namespace {
 
@@ -40,8 +40,8 @@ PhysicsWorld MakeTestWorld(u32& out_char_id) {
 }
 
 TEST_CASE("physics_test: world context owns optional physics and independent replay state") {
-    entt::registry active;
-    entt::registry other;
+    sim::EntityStore active;
+    sim::EntityStore other;
     auto& physics = active.ctx().emplace<PhysicsWorld>();
     const auto id = physics.CreateCharacter({});
     physics.Step(1.0f / 60.0f);

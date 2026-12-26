@@ -11,10 +11,10 @@
 #include <bof3/systems/core/rpg_formulas.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/stats.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 
-#include <entt/entity/registry.hpp>
 #include <utility>
 #include <vector>
 
@@ -81,7 +81,7 @@ struct EscapeOutcome {
 
 struct ExamineReport {
     bool valid = false;
-    entt::entity target = entt::null;
+    sim::Entity target = sim::kNullEntity;
     Str name{};
     i64 level = 1;
     i64 hp = 0;
@@ -129,7 +129,7 @@ public:
 
     [[nodiscard]] static const FormationLayout3D& FormationSpec(FormationId id) noexcept;
     [[nodiscard]] static StrView FormationName(FormationId id) noexcept;
-    static void ApplyFormationBonuses(entt::registry& reg, Span<const entt::entity> party_slots, FormationId id);
+    static void ApplyFormationBonuses(sim::EntityStore& reg, Span<const sim::Entity> party_slots, FormationId id);
 
     [[nodiscard]] static ItemEffectKind ClassifyBattleItem(const Item& item) noexcept;
     [[nodiscard]] static i64 DivideExperienceAmongSurvivors(i64 total_xp, usize survivor_count) noexcept;
@@ -151,47 +151,46 @@ public:
     [[nodiscard]] static bool RollStatusHit(i64 caster_int, i64 target_int, u8 status_resist_rank,
                                             sim::DeterministicRng& rng) noexcept;
 
-    ActionOutcome ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target,
-                                Span<const entt::entity> allies, FormationId formation, const CombatOptions& opts,
+    ActionOutcome ResolveAttack(sim::EntityStore& reg, sim::Entity actor, sim::Entity target,
+                                Span<const sim::Entity> allies, FormationId formation, const CombatOptions& opts,
                                 sim::DeterministicRng& rng, sim::EventBus* bus = nullptr) const;
 
-    static ActionOutcome ResolveMagic(entt::registry& reg, const GameContent* content, entt::entity actor,
-                                      const CommandChoice& choice, Span<const entt::entity> allies,
-                                      Span<const entt::entity> enemies, FormationId formation,
-                                      const CombatOptions& opts, sim::DeterministicRng& rng,
-                                      sim::EventBus* bus = nullptr, party::Inventory* inventory = nullptr,
-                                      const FieldMap* active_field = nullptr);
+    static ActionOutcome ResolveMagic(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
+                                      const CommandChoice& choice, Span<const sim::Entity> allies,
+                                      Span<const sim::Entity> enemies, FormationId formation, const CombatOptions& opts,
+                                      sim::DeterministicRng& rng, sim::EventBus* bus = nullptr,
+                                      party::Inventory* inventory = nullptr, const FieldMap* active_field = nullptr);
 
-    static ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
+    static ActionOutcome ResolveItem(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
                                      const CommandChoice& choice, FormationId formation, const CombatOptions& opts,
                                      sim::DeterministicRng& rng, party::Inventory* inventory = nullptr,
                                      sim::EventBus* bus = nullptr);
 
-    [[nodiscard]] static EscapeOutcome AttemptEscape(const entt::registry& reg, Span<const entt::entity> allies,
-                                                     Span<const entt::entity> enemies, u8 attempt_number,
+    [[nodiscard]] static EscapeOutcome AttemptEscape(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+                                                     Span<const sim::Entity> enemies, u8 attempt_number,
                                                      bool is_scripted, bool preemptive, const CombatOptions& opts,
                                                      sim::DeterministicRng& rng) noexcept;
 
-    [[nodiscard]] ExamineReport BuildExamineReport(const entt::registry& reg, const GameContent* content,
-                                                   entt::entity target) const noexcept;
+    [[nodiscard]] ExamineReport BuildExamineReport(const sim::EntityStore& reg, const GameContent* content,
+                                                   sim::Entity target) const noexcept;
 
-    ActionOutcome ResolveAction(entt::registry& reg, const GameContent* content, entt::entity actor,
-                                const CommandChoice& choice, Span<const entt::entity> allies,
-                                Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
+    ActionOutcome ResolveAction(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
+                                const CommandChoice& choice, Span<const sim::Entity> allies,
+                                Span<const sim::Entity> enemies, FormationId formation, u8 escape_attempts,
                                 bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
                                 party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr) const;
 
     // Divides EXP among surviving non-excluded party members (ceiling split),
     // deposits Zenny into inventory->currency, and deposits all rolled item drops into inventory.
-    RewardSummary AwardVictory(entt::registry& reg, Span<const Enemy> defeated_enemies,
-                               Span<const entt::entity> party_entities, const CombatOptions& opts,
+    RewardSummary AwardVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
+                               Span<const sim::Entity> party_entities, const CombatOptions& opts,
                                sim::DeterministicRng& rng, party::Inventory* inventory = nullptr,
                                sim::EventBus* bus = nullptr) const;
 
-    [[nodiscard]] static i64 ApplyPoisonTick(entt::registry& reg, entt::entity actor,
+    [[nodiscard]] static i64 ApplyPoisonTick(sim::EntityStore& reg, sim::Entity actor,
                                              sim::EventBus* bus = nullptr) noexcept;
-    [[nodiscard]] static bool TargetIsUndead(const entt::registry& reg, entt::entity target) noexcept;
-    static void ApplyDamageAndEvents(entt::registry& reg, entt::entity attacker, entt::entity defender,
+    [[nodiscard]] static bool TargetIsUndead(const sim::EntityStore& reg, sim::Entity target) noexcept;
+    static void ApplyDamageAndEvents(sim::EntityStore& reg, sim::Entity attacker, sim::Entity defender,
                                      i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
                                      bool& out_fainted) noexcept;
 

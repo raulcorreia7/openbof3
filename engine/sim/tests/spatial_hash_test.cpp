@@ -50,7 +50,7 @@ using sim::SpatialHashGrid;
 using sim::SpatialRayHit;
 
 struct OracleItem {
-    entt::entity entity = entt::null;
+    sim::Entity entity = sim::kNullEntity;
     Bounds bounds{};
 };
 
@@ -98,9 +98,8 @@ constexpr f32 kLargeMultiCellSpan = 9.0f;
     return Bounds{center - half_extents, center + half_extents};
 }
 
-void SortEntities(std::vector<entt::entity>& entities) {
-    std::ranges::sort(entities,
-                      [](entt::entity a, entt::entity b) { return entt::to_integral(a) < entt::to_integral(b); });
+void SortEntities(std::vector<sim::Entity>& entities) {
+    std::ranges::sort(entities, [](sim::Entity a, sim::Entity b) { return sim::EntityToRaw(a) < sim::EntityToRaw(b); });
 }
 
 void CheckRayHitsEqual(const std::vector<SpatialRayHit>& actual, const std::vector<SpatialRayHit>& expected) {
@@ -126,8 +125,8 @@ TEST_CASE("spatial_hash: cell_size sanitization, insert, update, remove, and cle
     CHECK(grid.EntityCount() == 0u);
     CHECK(grid.CellCount() == 0u);
 
-    const auto e1 = static_cast<entt::entity>(1u);
-    const auto e2 = static_cast<entt::entity>(2u);
+    const auto e1 = static_cast<sim::Entity>(1u);
+    const auto e2 = static_cast<sim::Entity>(2u);
 
     // Multi-cell box spanning negative and positive coordinates.
     const Bounds large_box = MakeBox(Vec3{-1.0f, 0.5f, 0.0f}, Vec3{kLargeMultiCellSpan});
@@ -137,7 +136,7 @@ TEST_CASE("spatial_hash: cell_size sanitization, insert, update, remove, and cle
     CHECK(grid.CellCount() > 1u);
 
     // Deduplicated query returns e1 exactly once even though it spans many cells.
-    std::vector<entt::entity> hits;
+    std::vector<sim::Entity> hits;
     grid.QueryAabb(large_box, hits);
     REQUIRE(hits.size() == 1u);
     CHECK(hits[0u] == e1);
@@ -187,10 +186,10 @@ TEST_CASE("spatial_hash: degenerate and non-finite inputs are safe") {
     const f32 inf = std::numeric_limits<f32>::infinity();
 
     SpatialHashGrid grid{kOracleCellSize};
-    const auto e1 = static_cast<entt::entity>(10u);
-    const auto e2 = static_cast<entt::entity>(11u);
+    const auto e1 = static_cast<sim::Entity>(10u);
+    const auto e2 = static_cast<sim::Entity>(11u);
 
-    grid.insert(entt::null, MakeBox(Vec3{0.0f}, Vec3{1.0f}));
+    grid.insert(sim::kNullEntity, MakeBox(Vec3{0.0f}, Vec3{1.0f}));
     grid.insert(e1, Bounds{Vec3{2.0f}, Vec3{1.0f}});
     grid.insert(e1, Bounds{Vec3{nan}, Vec3{1.0f}});
     grid.insert(e1, Bounds{Vec3{-inf}, Vec3{1.0f}});
@@ -200,7 +199,7 @@ TEST_CASE("spatial_hash: degenerate and non-finite inputs are safe") {
     grid.insert(e2, valid);
     REQUIRE(grid.contains(e2));
 
-    std::vector<entt::entity> hits;
+    std::vector<sim::Entity> hits;
     grid.QueryAabb(Bounds{Vec3{5.0f}, Vec3{1.0f}}, hits);
     CHECK(hits.empty());
     grid.QueryAabb(Bounds{Vec3{nan}, Vec3{1.0f}}, hits);
@@ -236,7 +235,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
     oracle.reserve(kOracleEntityCount);
 
     for (usize i = 0u; i < kOracleEntityCount; ++i) {
-        const auto entity = static_cast<entt::entity>(i + 1u);
+        const sim::Entity entity{static_cast<u32>(i + 1u), 1u};
         const Vec3 center = RandVec3(rng, -kWorldSpan, kWorldSpan);
         const bool make_large = (i % 19u == 0u);
         const Vec3 half =
@@ -264,8 +263,8 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
         oracle.pop_back();
     }
 
-    std::vector<entt::entity> actual_ids;
-    std::vector<entt::entity> expected_ids;
+    std::vector<sim::Entity> actual_ids;
+    std::vector<sim::Entity> expected_ids;
     std::vector<SpatialRayHit> actual_rays;
     std::vector<SpatialRayHit> expected_rays;
     actual_ids.reserve(kInitialReserve);
@@ -306,7 +305,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
         }
         std::ranges::sort(expected_rays, [](const SpatialRayHit& a, const SpatialRayHit& b) {
             if (a.distance != b.distance) return a.distance < b.distance;
-            return entt::to_integral(a.entity) < entt::to_integral(b.entity);
+            return sim::EntityToRaw(a.entity) < sim::EntityToRaw(b.entity);
         });
         CheckRayHitsEqual(actual_rays, expected_rays);
     }
@@ -316,8 +315,8 @@ TEST_CASE("spatial_hash: raycast handles negative coords, non-unit dirs, and asc
     constexpr f32 kRayLen = 50.0f;
     constexpr f32 kDirScale = 3.0f;
     SpatialHashGrid grid{kOracleCellSize};
-    const auto far_e = static_cast<entt::entity>(1u);
-    const auto near_e = static_cast<entt::entity>(2u);
+    const auto far_e = static_cast<sim::Entity>(1u);
+    const auto near_e = static_cast<sim::Entity>(2u);
     grid.insert(far_e, MakeBox(Vec3{-12.0f, 0.0f, 0.0f}, Vec3{1.0f}));
     grid.insert(near_e, MakeBox(Vec3{-4.0f, 0.0f, 0.0f}, Vec3{1.0f}));
 
@@ -334,11 +333,11 @@ TEST_CASE("spatial_hash: zero steady-state heap allocations over 120 query frame
     Xoshiro256PlusPlus rng{kOracleSeed ^ 0xA5A5A5A5ULL};
     SpatialHashGrid grid{kOracleCellSize};
     for (usize i = 0u; i < kSteadyStateEntityCount; ++i) {
-        const auto entity = static_cast<entt::entity>(i + 1u);
+        const sim::Entity entity{static_cast<u32>(i + 1u), 1u};
         grid.insert(entity, MakeBox(RandVec3(rng, -kWorldSpan, kWorldSpan), Vec3{kHalfExtentMin + 1.0f}));
     }
 
-    std::vector<entt::entity> entities;
+    std::vector<sim::Entity> entities;
     std::vector<SpatialRayHit> ray_hits;
     entities.reserve(kInitialReserve);
     ray_hits.reserve(kInitialReserve);

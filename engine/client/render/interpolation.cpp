@@ -131,13 +131,13 @@ constexpr std::array<f64, 7> kHarmonicRatios = {1.0 / 12.0, 1.0 / 8.0, 0.25, 1.0
 
 } // namespace
 
-void CapturePrevTransforms(entt::registry& registry) {
+void CapturePrevTransforms(sim::EntityStore& registry) {
     registry.view<const sim::Transform, sim::PrevTransform>().each(
         [](const auto& tr, auto& prev) noexcept { prev = sim::PrevTransform{tr.position, tr.rotation, tr.scale}; });
 
     auto& prev_pool = registry.storage<sim::PrevTransform>();
-    for (const auto [e, tr] : registry.view<const sim::Transform>(entt::exclude<sim::PrevTransform>).each()) {
-        prev_pool.emplace(e, sim::PrevTransform{tr.position, tr.rotation, tr.scale});
+    for (const auto [e, tr] : registry.view<const sim::Transform>(sim::kExclude<sim::PrevTransform>).each()) {
+        prev_pool.emplace(registry, e, sim::PrevTransform{tr.position, tr.rotation, tr.scale});
     }
 }
 
@@ -155,7 +155,7 @@ InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const
     };
 }
 
-MutSpan<PresentedTransformEntry> PresentInterpolated(entt::registry& registry, f64 alpha,
+MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha,
                                                      MutSpan<PresentedTransformEntry> out, bool clear_teleported) {
     const f32 t = static_cast<f32>(SanitizeAlpha(alpha));
     const auto& const_reg = std::as_const(registry);
@@ -186,7 +186,7 @@ MutSpan<PresentedTransformEntry> PresentInterpolated(entt::registry& registry, f
     return out.subspan(0u, written);
 }
 
-MutSpan<PresentedTransformEntry> PresentInterpolated(entt::registry& registry, f64 alpha, core::VirtualArena& arena,
+MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha, core::VirtualArena& arena,
                                                      bool clear_teleported) {
     const auto view = std::as_const(registry).view<const sim::Transform>();
     const usize count = view.size();

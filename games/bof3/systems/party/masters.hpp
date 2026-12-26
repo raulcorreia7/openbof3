@@ -9,9 +9,9 @@
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <array>
-#include <entt/entity/registry.hpp>
 
 namespace bof3::party {
 
@@ -131,13 +131,13 @@ public:
     [[nodiscard]] const MasterRecord* FindBySlug(StrView slug) const noexcept;
     [[nodiscard]] Span<const MasterRecord> All() const noexcept { return m_records; }
 
-    static void Enroll(entt::registry& reg, entt::entity member, MasterId id);
-    static void Quit(entt::registry& reg, entt::entity member);
-    [[nodiscard]] static Opt<MasterId> CurrentMaster(const entt::registry& reg, entt::entity member) noexcept;
+    static void Enroll(sim::EntityStore& reg, sim::Entity member, MasterId id);
+    static void Quit(sim::EntityStore& reg, sim::Entity member);
+    [[nodiscard]] static Opt<MasterId> CurrentMaster(const sim::EntityStore& reg, sim::Entity member) noexcept;
 
     // Advances apprenticeship by 1 level, updates unified CharacterProgression with any
     // newly unlocked milestone skills, and reports special rewards (Bais/Lang/Lee/Wynn).
-    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(entt::registry& reg, entt::entity member,
+    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(sim::EntityStore& reg, sim::Entity member,
                                                     sim::RulePipelineRegistry* rules = nullptr,
                                                     ::core::FrameArena* arena = nullptr) const;
 

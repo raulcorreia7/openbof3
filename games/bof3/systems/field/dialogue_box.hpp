@@ -4,8 +4,8 @@
 #include <bof3/systems/core/events.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/sim/event_bus.hpp>
 
-#include <entt/signal/dispatcher.hpp>
 #include <vector>
 
 namespace bof3::dialogue {
@@ -110,10 +110,10 @@ public:
     [[nodiscard]] static PortraitMood InferMood(StrView text, StrView speaker = {}) noexcept;
     [[nodiscard]] static SpeechViseme ClassifyViseme(char32_t cp) noexcept;
 
-    void Open(const RetailMessageRequest& request, const DialogueTokens& tokens = {}, entt::dispatcher* bus = nullptr);
+    void Open(const RetailMessageRequest& request, const DialogueTokens& tokens = {}, sim::EventBus* bus = nullptr);
     void Close() noexcept;
 
-    FacialCue Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, entt::dispatcher* bus = nullptr);
+    FacialCue Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim::EventBus* bus = nullptr);
 
     [[nodiscard]] bool Active() const noexcept { return m_state != BoxState::Closed; }
     [[nodiscard]] BoxState State() const noexcept { return m_state; }
@@ -141,7 +141,7 @@ private:
     [[nodiscard]] ParsedMeta ParseTags(StrView expanded, i32 default_portrait, PortraitMood default_mood) const;
     void BuildPages(const ParsedMeta& meta);
     void EnterPage(usize index) noexcept;
-    void FinishDialogue(i32 choice, entt::dispatcher* bus);
+    void FinishDialogue(i32 choice, sim::EventBus* bus);
 
     BoxConfig m_config{};
     Str m_speaker{};

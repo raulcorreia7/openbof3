@@ -8,10 +8,9 @@
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>
+#include <engine/sim/entity_store.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
-
-#include <entt/entity/registry.hpp>
-#include <entt/signal/dispatcher.hpp>
 
 namespace bof3::menu {
 
@@ -54,10 +53,10 @@ public:
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
 
     [[nodiscard]] static u32 CalculateCost(const InnOffer& offer, const party::PartyRoster& roster) noexcept;
-    static void RestoreAllMembers(entt::registry& reg, const party::PartyRoster& roster);
+    static void RestoreAllMembers(sim::EntityStore& reg, const party::PartyRoster& roster);
 
-    [[nodiscard]] InnOutcome Tick(u32 pressed, entt::registry& reg, const party::PartyRoster& roster,
-                                  party::Inventory& inventory, entt::dispatcher* bus = nullptr);
+    [[nodiscard]] InnOutcome Tick(u32 pressed, sim::EntityStore& reg, const party::PartyRoster& roster,
+                                  party::Inventory& inventory, sim::EventBus* bus = nullptr);
 
     [[nodiscard]] const InnOffer& Offer() const noexcept { return m_offer; }
 

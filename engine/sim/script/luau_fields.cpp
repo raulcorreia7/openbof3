@@ -177,7 +177,7 @@ bool ApplyPatch(lua_State* state, const DynamicPodStorage::Layout& layout, MutBy
     return true;
 }
 
-bool SetComponent(lua_State* state, LuauHost::Impl& host, entt::entity entity, StrID id) {
+bool SetComponent(lua_State* state, LuauHost::Impl& host, Entity entity, StrID id) {
     if (!host.Valid(entity)) return false;
     auto& storage = host.Storage();
     const auto* layout = storage.FindLayout(id);

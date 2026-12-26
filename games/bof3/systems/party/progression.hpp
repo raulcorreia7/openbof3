@@ -6,8 +6,8 @@
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
-#include <entt/entity/registry.hpp>
 #include <vector>
 
 namespace bof3::party {
@@ -51,7 +51,7 @@ struct SkillNoteTransferResult {
 
 // Transfers a learned skill (ability or enemy skill) from one party member's unified
 // CharacterProgression to another, consuming 1 Skill Ink unless `free_transfer` is true.
-SkillNoteTransferResult TransferSkillNote(entt::registry& reg, entt::entity from_member, entt::entity to_member,
+SkillNoteTransferResult TransferSkillNote(sim::EntityStore& reg, sim::Entity from_member, sim::Entity to_member,
                                           u32 skill_id, u32& skill_ink_count, bool free_transfer = false);
 
 } // namespace bof3::party

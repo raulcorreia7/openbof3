@@ -46,10 +46,6 @@ TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     constexpr StrID kTypeId = "SampleHealth"_id;
     catalog.RegisterType<SampleHealth>(kTypeId, "SampleHealth", schema);
 
-    // Verify entt::meta resolve by 64-bit StrID hash
-    const entt::meta_type mt = entt::resolve(world.MetaCtx(), kTypeId.hash);
-    REQUIRE_MESSAGE(static_cast<bool>(mt), "entt::resolve failed for registered StrID");
-
     const SchemaDesc* desc = catalog.find(kTypeId);
     REQUIRE_MESSAGE((desc != nullptr && desc->layout_hash != 0), "SchemaDesc lookup failed");
 
@@ -67,9 +63,7 @@ TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     REQUIRE_MESSAGE((from_json.current == 75 && from_json.maximum == 100 && std::abs(from_json.regen - 2.5f) < 1e-5f),
                     "JSON roundtrip mismatch");
 
-    // Clean DLL unload reset via entt::meta_reset
     catalog.UnregisterType(kTypeId);
-    REQUIRE_MESSAGE(!static_cast<bool>(entt::resolve(world.MetaCtx(), kTypeId.hash)), "meta_reset did not clear type");
     REQUIRE_MESSAGE(catalog.find(kTypeId) == nullptr, "catalog did not remove unregistered schema");
 }
 
@@ -91,8 +85,8 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
     };
     REQUIRE_MESSAGE(dyn.RegisterComponent(v1), "DynamicPodStorage register v1 failed");
 
-    const entt::entity e1 = reg.create();
-    const entt::entity e2 = reg.create();
+    const sim::Entity e1 = reg.create();
+    const sim::Entity e2 = reg.create();
 
     SampleHealth h1{40, 80, 1.5f};
     SampleHealth h2{90, 120, 3.0f};
@@ -164,8 +158,8 @@ TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     SimWorld src;
     auto& reg = src.Registry();
 
-    const entt::entity e1 = reg.create();
-    const entt::entity e2 = reg.create();
+    const sim::Entity e1 = reg.create();
+    const sim::Entity e2 = reg.create();
     reg.emplace<Transform>(e1, Transform{Vec3{3.0f, 4.0f, 5.0f}});
     reg.emplace<Name>(e1, Name{"hero"_id});
     reg.emplace<Teleported>(e1);
@@ -344,8 +338,8 @@ TEST_CASE("reflection_snapshot: dynamic_pod_attached_counts_and_destroy") {
         REQUIRE(dyn.RegisterComponent(std::move(sc)));
     }
 
-    const entt::entity empty_ent = reg.create();
-    const entt::entity attached_ent = reg.create();
+    const sim::Entity empty_ent = reg.create();
+    const sim::Entity attached_ent = reg.create();
     const u64 val = 77u;
     const ByteSpan payload{reinterpret_cast<const byte*>(&val), sizeof(val)};
     REQUIRE(dyn.emplace(ids[0], attached_ent, payload) != nullptr);

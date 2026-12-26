@@ -75,9 +75,9 @@ TEST_CASE("luau_fields_test: all component field kinds round-trip deterministica
 TEST_CASE("luau_fields_test: invalid values reject atomically without partial writes") {
     SimWorld world;
     auto& registry = world.Registry();
-    const entt::entity untouched = registry.create();
+    const sim::Entity untouched = registry.create();
     LuauHost luau{world};
-    const Str source = Str("local untouched = ") + std::to_string(entt::to_integral(untouched)) + R"luau(
+    const Str source = Str("local untouched = ") + std::to_string(sim::EntityToRaw(untouched)) + R"luau(
         assert(ecs.define_component("Strict", {
             flag = "bool", i = "i32", big = "i64", u = "u32", ubig = "u64",
             small = "f32", real = "f64", tag = "strid", ref = "entity", pos = "vec3"

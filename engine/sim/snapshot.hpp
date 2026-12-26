@@ -1,6 +1,6 @@
 #pragma once
 
-// World snapshot serialization (binary & JSON via entt::snapshot / entt::snapshot_loader + SchemaDesc),
+// World snapshot serialization (binary and JSON over EntityStore + SchemaDesc),
 // full world cloning (for saves & PIE), and namespaced mod save blob storage (saves.mods[mod_id]).
 
 #include <engine/core/jobs/jobs.hpp>
@@ -10,7 +10,6 @@
 #include <engine/sim/mod_profile.hpp>
 #include <engine/sim/reflection.hpp>
 
-#include <entt/entity/registry.hpp>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -33,17 +32,16 @@ struct WorldSnapshotBinary {
     std::vector<byte> bytes;
 };
 
-[[nodiscard]] WorldSnapshotBinary SaveWorldBinary(const entt::registry& registry,
-                                                  const DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] WorldSnapshotBinary SaveWorldBinary(const EntityStore& registry, const DynamicPodStorage* dyn = nullptr,
                                                   const ModSaveStore* mod_saves = nullptr);
 
-[[nodiscard]] bool LoadWorldBinary(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] bool LoadWorldBinary(EntityStore& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
                                    ModSaveStore* mod_saves = nullptr);
 
-[[nodiscard]] Str SaveWorldJson(const entt::registry& registry, const DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] Str SaveWorldJson(const EntityStore& registry, const DynamicPodStorage* dyn = nullptr,
                                 const ModSaveStore* mod_saves = nullptr);
 
-[[nodiscard]] bool LoadWorldJson(entt::registry& registry, StrView json, DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] bool LoadWorldJson(EntityStore& registry, StrView json, DynamicPodStorage* dyn = nullptr,
                                  ModSaveStore* mod_saves = nullptr);
 
 [[nodiscard]] bool CloneWorld(const SimWorld& src, SimWorld& dst);
@@ -52,12 +50,12 @@ inline constexpr i32 kDefaultSnapshotZstdLevel = 3;
 
 // Zstd-compressed binary snapshot ("SNPZ" envelope; load_world_compressed transparently
 // accepts both compressed "SNPZ" and legacy uncompressed "SNAP" payloads).
-[[nodiscard]] WorldSnapshotBinary SaveWorldCompressed(const entt::registry& registry,
+[[nodiscard]] WorldSnapshotBinary SaveWorldCompressed(const EntityStore& registry,
                                                       const DynamicPodStorage* dyn = nullptr,
                                                       const ModSaveStore* mod_saves = nullptr,
                                                       i32 zstd_level = kDefaultSnapshotZstdLevel);
 
-[[nodiscard]] bool LoadWorldCompressed(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] bool LoadWorldCompressed(EntityStore& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
                                        ModSaveStore* mod_saves = nullptr);
 
 // Compresses a raw binary snapshot payload into a "SNPZ" envelope (or decompresses it).

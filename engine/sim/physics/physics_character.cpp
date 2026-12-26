@@ -50,13 +50,13 @@ constexpr u64 kMaxGridCellsPerBox = 64u;
            inner.max.y <= outer.max.y && inner.min.z >= outer.min.z && inner.max.z <= outer.max.z;
 }
 
-void GatherStaticCandidates(SpatialHashGrid& grid, Span<const usize> large_indices,
-                            std::vector<entt::entity>& query_entities, std::vector<usize>& out_candidates,
-                            const core::Bounds& qbox, usize min_index, bool has_min_index) {
+void GatherStaticCandidates(SpatialHashGrid& grid, Span<const usize> large_indices, std::vector<Entity>& query_entities,
+                            std::vector<usize>& out_candidates, const core::Bounds& qbox, usize min_index,
+                            bool has_min_index) {
     grid.QueryAabb(qbox, query_entities);
     out_candidates.clear();
-    for (const entt::entity e : query_entities) {
-        const auto idx = static_cast<usize>(entt::to_integral(e));
+    for (const Entity e : query_entities) {
+        const auto idx = static_cast<usize>(e.index);
         if (!has_min_index || idx > min_index) out_candidates.push_back(idx);
     }
     for (const usize idx : large_indices) {
@@ -191,7 +191,7 @@ void PhysicsWorld::Impl::EnsureStaticGridBuilt(Span<const StaticCollider> static
     for (usize i = 0u; i < static_boxes.size(); ++i) {
         const Aabb& b = static_boxes[i].bounds;
         if (FitsInSpatialGrid(b)) {
-            static_grid.insert(static_cast<entt::entity>(i), core::Bounds{b.min, b.max});
+            static_grid.insert(Entity{static_cast<u32>(i), 1u}, core::Bounds{b.min, b.max});
         } else {
             large_static_indices.push_back(i);
         }

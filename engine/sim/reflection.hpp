@@ -1,17 +1,12 @@
 #pragma once
 
-// Runtime reflection (entt::meta + SchemaDesc) and schema-migrating DynamicPodStorage.
+// Runtime reflection (SchemaDesc) and schema-migrating DynamicPodStorage.
 
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <entt/entity/entity.hpp>
-#include <entt/entity/sparse_set.hpp>
-#include <entt/meta/context.hpp>
-#include <entt/meta/factory.hpp>
-#include <entt/meta/meta.hpp>
-#include <entt/meta/resolve.hpp>
 #include <vector>
 
 namespace sim {
@@ -65,12 +60,12 @@ struct SchemaDesc {
 
 [[nodiscard]] u64 ComputeSchemaHash(const SchemaDesc& schema) noexcept;
 
-// Pairs entt::meta_factory<T>(ctx) with deterministic SchemaDesc metadata & JSON/binary field IO.
+// Deterministic SchemaDesc metadata and JSON/binary field IO.
 class ReflectionCatalog {
 public:
-    explicit ReflectionCatalog(entt::meta_ctx& ctx) noexcept : m_ctx(ctx) {}
+    ReflectionCatalog() = default;
 
-    template <class T> entt::meta_factory<T> RegisterType(StrID type_id, cstr name, SchemaDesc schema) {
+    template <class T> void RegisterType(StrID type_id, cstr name, SchemaDesc schema) {
         schema.type_id = type_id;
         if (schema.name.empty() && name != nullptr) schema.name = name;
         if (schema.size == 0) schema.size = sizeof(T);
@@ -80,7 +75,6 @@ public:
         }
         schema.layout_hash = ComputeSchemaHash(schema);
         m_schemas.insert_or_assign(type_id, std::move(schema));
-        return entt::meta_factory<T>{m_ctx}.type(type_id.hash, name);
     }
 
     void RegisterSchema(SchemaDesc schema);
@@ -88,8 +82,6 @@ public:
 
     [[nodiscard]] const SchemaDesc* find(StrID type_id) const noexcept;
     [[nodiscard]] std::vector<const SchemaDesc*> AllSchemas() const;
-    [[nodiscard]] entt::meta_ctx& Context() noexcept { return m_ctx; }
-    [[nodiscard]] const entt::meta_ctx& Context() const noexcept { return m_ctx; }
 
     [[nodiscard]] static bool ReadFieldBytes(const SchemaDesc& schema, StrID field_id, const void* instance,
                                              MutByteSpan out) noexcept;
@@ -103,7 +95,6 @@ public:
     [[nodiscard]] static bool DeserializeJson(const SchemaDesc& schema, StrView json, void* instance);
 
 private:
-    entt::meta_ctx& m_ctx;
     ankerl::unordered_dense::map<StrID, SchemaDesc> m_schemas;
 };
 
@@ -137,47 +128,34 @@ public:
     [[nodiscard]] const SchemaDesc* FindSchema(StrID type_id) const noexcept;
     [[nodiscard]] std::vector<StrID> ComponentIds() const;
 
-    void* emplace(StrID type_id, entt::entity entity, ByteSpan initial_bytes = {});
-    [[nodiscard]] void* get(StrID type_id, entt::entity entity) noexcept;
-    [[nodiscard]] const void* get(StrID type_id, entt::entity entity) const noexcept;
-    [[nodiscard]] bool Has(StrID type_id, entt::entity entity) const noexcept;
-    bool Remove(StrID type_id, entt::entity entity) noexcept;
+    void* emplace(StrID type_id, Entity entity, ByteSpan initial_bytes = {});
+    [[nodiscard]] void* get(StrID type_id, Entity entity) noexcept;
+    [[nodiscard]] const void* get(StrID type_id, Entity entity) const noexcept;
+    [[nodiscard]] bool Has(StrID type_id, Entity entity) const noexcept;
+    bool Remove(StrID type_id, Entity entity) noexcept;
 
-    void OnEntityDestroyed(entt::entity entity) noexcept;
+    void OnEntityDestroyed(Entity entity) noexcept;
 
     // Migrates all live entity records for `type_id` to `new_schema`, matching fields by name/kind/size.
     bool MigrateSchema(StrID type_id, SchemaDesc new_schema);
 
     [[nodiscard]] usize Count(StrID type_id) const noexcept;
-    [[nodiscard]] std::vector<entt::entity> Entities(StrID type_id) const;
+    [[nodiscard]] std::vector<Entity> Entities(StrID type_id) const;
 
     void clear();
 
 private:
     struct Pool {
         Layout layout;
-        entt::sparse_set entities{entt::deletion_policy::swap_and_pop};
+        std::vector<Entity> entities;
+        ankerl::unordered_dense::map<Entity, usize> sparse;
         std::vector<byte> dense_bytes;
-
-        Pool() = default;
-        Pool(Pool&&) noexcept = default;
-        Pool& operator=(Pool&&) noexcept = default;
-        Pool(const Pool& other) : layout(other.layout), dense_bytes(other.dense_bytes) {
-            entities.reserve(other.entities.size());
-            entities.push(other.entities.data(), other.entities.data() + other.entities.size());
-        }
-        Pool& operator=(const Pool& other) {
-            if (this == &other) return *this;
-            Pool copy(other);
-            *this = std::move(copy);
-            return *this;
-        }
     };
 
-    static bool RemoveFromPool(Pool& pool, entt::entity entity) noexcept;
+    static bool RemoveFromPool(Pool& pool, Entity entity) noexcept;
 
     ankerl::unordered_dense::segmented_map<StrID, Pool> m_pools;
-    ankerl::unordered_dense::map<entt::entity, usize> m_attached_counts;
+    ankerl::unordered_dense::map<Entity, usize> m_attached_counts;
 };
 
 } // namespace sim

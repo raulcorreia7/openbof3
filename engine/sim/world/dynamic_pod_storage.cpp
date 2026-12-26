@@ -69,7 +69,7 @@ std::vector<StrID> DynamicPodStorage::ComponentIds() const {
     return out;
 }
 
-void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan initial_bytes) {
+void* DynamicPodStorage::emplace(StrID type_id, Entity entity, ByteSpan initial_bytes) {
     const auto it = m_pools.find(type_id);
     if (it == m_pools.end()) return nullptr;
     Pool& pool = it->second;
@@ -77,12 +77,13 @@ void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan in
     if (!initial_bytes.empty() && initial_bytes.size() != elem_size) return nullptr;
 
     usize dense_idx = 0;
-    if (pool.entities.contains(entity)) {
-        dense_idx = pool.entities.index(entity);
+    if (const auto sp = pool.sparse.find(entity); sp != pool.sparse.end()) {
+        dense_idx = sp->second;
     } else {
         dense_idx = pool.entities.size();
         pool.dense_bytes.resize((dense_idx + 1) * elem_size, byte{0});
-        pool.entities.push(entity);
+        pool.entities.push_back(entity);
+        pool.sparse.emplace(entity, dense_idx);
         ++m_attached_counts[entity];
     }
 
@@ -95,44 +96,51 @@ void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan in
     return dst;
 }
 
-void* DynamicPodStorage::get(StrID type_id, entt::entity entity) noexcept {
+void* DynamicPodStorage::get(StrID type_id, Entity entity) noexcept {
     const auto it = m_pools.find(type_id);
     if (it == m_pools.end()) return nullptr;
     Pool& pool = it->second;
-    if (!pool.entities.contains(entity)) return nullptr;
-    return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
+    const auto sp = pool.sparse.find(entity);
+    if (sp == pool.sparse.end()) return nullptr;
+    return pool.dense_bytes.data() + sp->second * pool.layout.schema.size;
 }
 
-const void* DynamicPodStorage::get(StrID type_id, entt::entity entity) const noexcept {
+const void* DynamicPodStorage::get(StrID type_id, Entity entity) const noexcept {
     const auto it = m_pools.find(type_id);
     if (it == m_pools.end()) return nullptr;
     const Pool& pool = it->second;
-    if (!pool.entities.contains(entity)) return nullptr;
-    return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
+    const auto sp = pool.sparse.find(entity);
+    if (sp == pool.sparse.end()) return nullptr;
+    return pool.dense_bytes.data() + sp->second * pool.layout.schema.size;
 }
 
-bool DynamicPodStorage::Has(StrID type_id, entt::entity entity) const noexcept {
+bool DynamicPodStorage::Has(StrID type_id, Entity entity) const noexcept {
     const auto it = m_pools.find(type_id);
-    return it != m_pools.end() && it->second.entities.contains(entity);
+    return it != m_pools.end() && it->second.sparse.contains(entity);
 }
 
-bool DynamicPodStorage::RemoveFromPool(Pool& pool, entt::entity entity) noexcept {
-    if (!pool.entities.contains(entity)) return false;
+bool DynamicPodStorage::RemoveFromPool(Pool& pool, Entity entity) noexcept {
+    const auto sp = pool.sparse.find(entity);
+    if (sp == pool.sparse.end()) return false;
 
-    const usize idx = pool.entities.index(entity);
+    const usize idx = sp->second;
     const usize last = pool.entities.size() - 1;
     const usize elem_size = pool.layout.schema.size;
 
     if (idx != last) {
         std::memcpy(pool.dense_bytes.data() + idx * elem_size, pool.dense_bytes.data() + last * elem_size, elem_size);
+        const Entity moved = pool.entities[last];
+        pool.entities[idx] = moved;
+        pool.sparse[moved] = idx;
     }
 
     pool.dense_bytes.resize(last * elem_size);
-    pool.entities.erase(entity);
+    pool.entities.pop_back();
+    pool.sparse.erase(entity);
     return true;
 }
 
-bool DynamicPodStorage::Remove(StrID type_id, entt::entity entity) noexcept {
+bool DynamicPodStorage::Remove(StrID type_id, Entity entity) noexcept {
     try {
         const auto it = m_pools.find(type_id);
         if (it == m_pools.end()) return false;
@@ -146,7 +154,7 @@ bool DynamicPodStorage::Remove(StrID type_id, entt::entity entity) noexcept {
     }
 }
 
-void DynamicPodStorage::OnEntityDestroyed(entt::entity entity) noexcept {
+void DynamicPodStorage::OnEntityDestroyed(Entity entity) noexcept {
     try {
         if (m_attached_counts.empty()) return;
         const auto it = m_attached_counts.find(entity);
@@ -191,11 +199,10 @@ usize DynamicPodStorage::Count(StrID type_id) const noexcept {
     return it != m_pools.end() ? it->second.entities.size() : 0;
 }
 
-std::vector<entt::entity> DynamicPodStorage::Entities(StrID type_id) const {
+std::vector<Entity> DynamicPodStorage::Entities(StrID type_id) const {
     const auto it = m_pools.find(type_id);
     if (it == m_pools.end()) return {};
-    const auto& set = it->second.entities;
-    return std::vector<entt::entity>{set.data(), set.data() + set.size()};
+    return it->second.entities;
 }
 
 void DynamicPodStorage::clear() {

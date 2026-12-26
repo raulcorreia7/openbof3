@@ -13,9 +13,9 @@ TEST_CASE("hierarchy_relations_prefab: test_hierarchy_and_transforms") {
     SimWorld world;
     auto& reg = world.Registry();
 
-    const entt::entity root = reg.create();
-    const entt::entity mid = reg.create();
-    const entt::entity leaf = reg.create();
+    const sim::Entity root = reg.create();
+    const sim::Entity mid = reg.create();
+    const sim::Entity leaf = reg.create();
 
     reg.emplace<Transform>(root, Transform{Vec3{10.0f, 0.0f, 0.0f}});
     reg.emplace<Transform>(mid, Transform{Vec3{0.0f, 5.0f, 0.0f}});
@@ -50,12 +50,12 @@ TEST_CASE("hierarchy_relations_prefab: test_relations_and_auto_cleanup") {
     auto& reg = world.Registry();
     auto& rel = world.Relations();
 
-    const entt::entity hero = reg.create();
-    const entt::entity sword = reg.create();
-    const entt::entity shield = reg.create();
-    const entt::entity mentor = reg.create();
-    const entt::entity foe1 = reg.create();
-    const entt::entity foe2 = reg.create();
+    const sim::Entity hero = reg.create();
+    const sim::Entity sword = reg.create();
+    const sim::Entity shield = reg.create();
+    const sim::Entity mentor = reg.create();
+    const sim::Entity foe1 = reg.create();
+    const sim::Entity foe2 = reg.create();
 
     constexpr StrID kEquippedIn = "EquippedIn"_id;
     constexpr StrID kApprenticeOf = "ApprenticeOf"_id;
@@ -78,7 +78,7 @@ TEST_CASE("hierarchy_relations_prefab: test_relations_and_auto_cleanup") {
     reg.destroy(sword);
     reg.destroy(foe1);
 
-    REQUIRE_MESSAGE(rel.GetExclusive(hero, kEquippedIn, "right_hand"_id) == entt::null,
+    REQUIRE_MESSAGE(rel.GetExclusive(hero, kEquippedIn, "right_hand"_id) == sim::kNullEntity,
                     "destroyed sword target was not auto-cleared");
     REQUIRE_MESSAGE(rel.GetExclusive(hero, kEquippedIn, "left_hand"_id) == shield, "unrelated slot was clobbered");
     const auto remaining_targets = rel.GetMulti(hero, kTargeting);
@@ -124,7 +124,7 @@ TEST_CASE("hierarchy_relations_prefab: test_prefab_inheritance_and_override") {
     PrefabOverrides overrides{};
     overrides.transform = Transform{Vec3{9.0f, 8.0f, 7.0f}};
 
-    const entt::entity inst = prefabs.Instantiate(reg, "elite_actor"_id, &dyn, overrides);
+    const sim::Entity inst = prefabs.Instantiate(reg, "elite_actor"_id, &dyn, overrides);
     REQUIRE_MESSAGE(reg.valid(inst), "prefab instantiate failed");
     REQUIRE_MESSAGE(reg.get<PrefabRef>(inst).prefab_id == "elite_actor"_id, "PrefabRef mismatch");
     REQUIRE_MESSAGE(reg.get<Name>(inst).id == "elite"_id, "inherited/overridden Name mismatch");

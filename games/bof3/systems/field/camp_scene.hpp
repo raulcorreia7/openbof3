@@ -9,10 +9,10 @@
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/party.hpp>
+#include <engine/sim/entity_store.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
-#include <entt/entity/registry.hpp>
-#include <entt/signal/dispatcher.hpp>
 #include <vector>
 
 namespace bof3::menu {
@@ -60,7 +60,7 @@ struct CampStation {
     CampStationKind kind = CampStationKind::Companion;
     Vec3 position{0.0f};
     f32 radius = 1.15f;
-    entt::entity companion = entt::null;
+    sim::Entity companion = sim::kNullEntity;
     u32 slot_index = 0u;
     u32 master_id = 0u;
 };
@@ -78,7 +78,7 @@ struct CampRenderBatch {
 struct CampOutcome {
     CampAction action = CampAction::None;
     Str dialogue{};
-    entt::entity companion = entt::null;
+    sim::Entity companion = sim::kNullEntity;
     u32 master_id = 0u;
     u32 diary_slot = 1u;
     u8 diary_port_index = 0u;
@@ -90,9 +90,9 @@ public:
     static constexpr f32 kDefaultHalfWidth = 4.2f;
     static constexpr f32 kDefaultHalfDepth = 3.8f;
 
-    void Enter(u32 source_area, const FieldMap* camp_emi_map, const entt::registry& reg,
+    void Enter(u32 source_area, const FieldMap* camp_emi_map, const sim::EntityStore& reg,
                const party::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters = {},
-               entt::dispatcher* bus = nullptr);
+               sim::EventBus* bus = nullptr);
     void Leave() noexcept { m_active = false; }
 
     [[nodiscard]] bool IsActive() const noexcept { return m_active; }
@@ -109,7 +109,7 @@ public:
 
     void SetLeaderPosition(Vec3 pos) noexcept;
 
-    [[nodiscard]] CampOutcome Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::registry& reg,
+    [[nodiscard]] CampOutcome Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::EntityStore& reg,
                                    const party::PartyRoster& roster);
 
     void BuildRenderBatch(CampRenderBatch& batch, u64 leader_tex = 1u) const;

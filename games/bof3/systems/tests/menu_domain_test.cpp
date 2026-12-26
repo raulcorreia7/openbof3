@@ -11,8 +11,8 @@ using namespace core;
 using namespace bof3;
 using namespace bof3::menu;
 
-entt::entity CreateMember(entt::registry& reg, const char* name, i64 hp, i64 max_hp, i64 ap, i64 max_ap) {
-    const entt::entity e = reg.create();
+sim::Entity CreateMember(sim::EntityStore& reg, const char* name, i64 hp, i64 max_hp, i64 ap, i64 max_ap) {
+    const sim::Entity e = reg.create();
     CharacterIdentity id{};
     for (usize i = 0u; name[i] != '\0' && i < CharacterIdentity::kNameCapacity; ++i) {
         id.name[i] = name[i];
@@ -39,8 +39,8 @@ entt::entity CreateMember(entt::registry& reg, const char* name, i64 hp, i64 max
 }
 
 TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic Cure/Warp/Escape") {
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 30, 100, 20, 30);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 30, 100, 20, 30);
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);
     party::Inventory inv{};
@@ -92,8 +92,8 @@ TEST_CASE("bof3_menu: Full 7-tab CampMenu supports 6 equip slots and field Magic
 }
 
 TEST_CASE("bof3_menu: Interactive InnController quotes cost, deducts Zenny, and restores HP/AP/ailments") {
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 12, 100, 4, 30);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 12, 100, 4, 30);
     reg.emplace<StatusAilments>(ryu, StatusAilments{.mask = 0x10u});
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);
@@ -144,9 +144,9 @@ TEST_CASE("bof3_menu: Interactive ShopController buys and sells using GameConten
 }
 
 TEST_CASE("bof3_menu: EMI 3D CampScene builds EMI geometry and places Master dolls with interior gating") {
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 80, 100, 20, 30);
-    const entt::entity rei = CreateMember(reg, "Rei", 70, 90, 15, 25);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 80, 100, 20, 30);
+    const sim::Entity rei = CreateMember(reg, "Rei", 70, 90, 15, 25);
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);
     party::AddPartyMember(roster, rei, true);
@@ -204,8 +204,8 @@ TEST_CASE("bof3_menu: CampMenu resolves items by stack ID or name, heals by magn
     REQUIRE(CampMenu::FindItemByStackId(&content, sword_name_id) != nullptr);
     CHECK(CampMenu::FindItemByStackId(&content, sword_name_id)->id == 12u);
 
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 10, 120, 20, 30);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 10, 120, 20, 30);
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);
     party::Inventory inv{};
@@ -253,8 +253,8 @@ TEST_CASE("bof3_menu: CampMenu TickEquip equips matching gear interactively and 
     mail.def = 12;
     content.items.push_back(mail);
 
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);
     party::Inventory inv{};
@@ -279,8 +279,8 @@ TEST_CASE("bof3_menu: CampMenu TickEquip equips matching gear interactively and 
     CHECK(party::StackCount(inv, sword_id) == 0);
     const auto* gear = reg.try_get<party::EquippedGear>(ryu);
     REQUIRE(gear != nullptr);
-    const entt::entity equipped_weapon = gear->find(CampMenu::EquipSlotId(EquipSlot::Weapon));
-    REQUIRE(equipped_weapon != entt::null);
+    const sim::Entity equipped_weapon = gear->find(CampMenu::EquipSlotId(EquipSlot::Weapon));
+    REQUIRE(equipped_weapon != sim::kNullEntity);
     CHECK(reg.get<party::UniqueItem>(equipped_weapon).display_name == "Iron Blade");
 
     // Shield slot has no matching gear.
@@ -297,15 +297,15 @@ TEST_CASE("bof3_menu: CampMenu TickEquip equips matching gear interactively and 
     // Unequip Armor via Menu input.
     (void)menu.Tick(0u, openbof::kInputMenu, bindings);
     CHECK(menu.StatusText() == "Unequipped Armor.");
-    CHECK(gear->find(CampMenu::EquipSlotId(EquipSlot::Armor)) == entt::null);
+    CHECK(gear->find(CampMenu::EquipSlotId(EquipSlot::Armor)) == sim::kNullEntity);
 }
 
 TEST_CASE("bof3_menu: CampMenu TickSkill bounds cursor, transfers skills, and TickFormation names formations") {
     using namespace core::literals;
 
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
-    const entt::entity nina = CreateMember(reg, "Nina", 80, 80, 40, 40);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
+    const sim::Entity nina = CreateMember(reg, "Nina", 80, 80, 40, 40);
     auto& ryu_book = reg.emplace<SkillNoteBook>(ryu);
     ryu_book.AddSkill(101u);
     ryu_book.AddSkill(102u);
@@ -371,9 +371,9 @@ TEST_CASE(
     sword_b.pwr = 16;
     content.items = {sword_a, sword_b};
 
-    entt::registry reg{};
-    const entt::entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
-    const entt::entity nina = CreateMember(reg, "Nina", 0, 80, 20, 40);
+    sim::EntityStore reg{};
+    const sim::Entity ryu = CreateMember(reg, "Ryu", 100, 100, 30, 30);
+    const sim::Entity nina = CreateMember(reg, "Nina", 0, 80, 20, 40);
     reg.emplace<StatusAilments>(ryu, StatusAilments{.mask = 0x80u});
     party::PartyRoster roster{};
     party::AddPartyMember(roster, ryu, true);

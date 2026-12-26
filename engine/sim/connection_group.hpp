@@ -1,8 +1,8 @@
 #pragma once
 
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_queue.hpp>
 
-#include <entt/signal/sigh.hpp>
 #include <vector>
 
 namespace sim {
@@ -17,14 +17,14 @@ public:
     ConnectionGroup& operator=(ConnectionGroup&&) noexcept = default;
 
     void Add(EventSubscription conn);
-    void Add(entt::scoped_connection conn);
+    void Add(ScopedSignal conn);
     void DisconnectAll() noexcept;
     [[nodiscard]] usize size() const noexcept { return m_event_subscriptions.size() + m_connections.size(); }
     [[nodiscard]] bool empty() const noexcept { return m_event_subscriptions.empty() && m_connections.empty(); }
 
 private:
     std::vector<EventSubscription> m_event_subscriptions;
-    std::vector<entt::scoped_connection> m_connections;
+    std::vector<ScopedSignal> m_connections;
 };
 
 } // namespace sim

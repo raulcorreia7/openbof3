@@ -47,10 +47,9 @@ constexpr i32 kHexAlphaOffset = 10;
 
 } // namespace
 
-Str SaveWorldJson(const entt::registry& registry, const DynamicPodStorage* dyn, const ModSaveStore* mod_saves) {
+Str SaveWorldJson(const EntityStore& registry, const DynamicPodStorage* dyn, const ModSaveStore* mod_saves) {
     const WorldSnapshotBinary bin = SaveWorldBinary(registry, dyn, mod_saves);
-    const auto* ent_storage = registry.storage<entt::entity>();
-    const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
+    const usize ent_count = registry.EntityCount();
 
     json::Writer writer;
     writer.BeginObject()
@@ -81,7 +80,7 @@ Str SaveWorldJson(const entt::registry& registry, const DynamicPodStorage* dyn, 
     return writer.Take();
 }
 
-bool LoadWorldJson(entt::registry& registry, StrView json_text, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+bool LoadWorldJson(EntityStore& registry, StrView json_text, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
     const auto root = json::ParseText(json_text);
     if (!root) return false;
     const json::Value* payload = root->find("payload_hex");

@@ -9,10 +9,10 @@
 #include <bof3/systems/field/camp_menu.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/shop_prices.hpp>
+#include <engine/sim/entity_store.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
-#include <entt/entity/registry.hpp>
-#include <entt/signal/dispatcher.hpp>
 #include <vector>
 
 namespace bof3::menu {
@@ -57,8 +57,7 @@ struct ShopConfig {
 
 class ShopController {
 public:
-    void Open(u32 store_index, const GameContent& content, const ShopConfig& config = {},
-              entt::dispatcher* bus = nullptr);
+    void Open(u32 store_index, const GameContent& content, const ShopConfig& config = {}, sim::EventBus* bus = nullptr);
     void Close() noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_mode != ShopMode::Closed; }

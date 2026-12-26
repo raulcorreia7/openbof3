@@ -5,9 +5,9 @@
 
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <entt/entity/entity.hpp>
 #include <vector>
 
 namespace sim {
@@ -22,25 +22,25 @@ public:
     RelationStore() = default;
 
     // Exclusive N-to-1 / 1-to-1 link keyed by (source, relation, optional slot).
-    void SetExclusive(entt::entity source, StrID relation, entt::entity target, StrID slot = {});
-    bool ClearExclusive(entt::entity source, StrID relation, StrID slot = {});
-    [[nodiscard]] entt::entity GetExclusive(entt::entity source, StrID relation, StrID slot = {}) const noexcept;
-    [[nodiscard]] std::vector<entt::entity> SourcesForExclusive(entt::entity target, StrID relation) const;
+    void SetExclusive(Entity source, StrID relation, Entity target, StrID slot = {});
+    bool ClearExclusive(Entity source, StrID relation, StrID slot = {});
+    [[nodiscard]] Entity GetExclusive(Entity source, StrID relation, StrID slot = {}) const noexcept;
+    [[nodiscard]] std::vector<Entity> SourcesForExclusive(Entity target, StrID relation) const;
 
     // Multi-target link keyed by (source, relation).
-    void AddMulti(entt::entity source, StrID relation, entt::entity target);
-    bool RemoveMulti(entt::entity source, StrID relation, entt::entity target);
-    [[nodiscard]] std::vector<entt::entity> GetMulti(entt::entity source, StrID relation) const;
-    [[nodiscard]] std::vector<entt::entity> SourcesForMulti(entt::entity target, StrID relation) const;
+    void AddMulti(Entity source, StrID relation, Entity target);
+    bool RemoveMulti(Entity source, StrID relation, Entity target);
+    [[nodiscard]] std::vector<Entity> GetMulti(Entity source, StrID relation) const;
+    [[nodiscard]] std::vector<Entity> SourcesForMulti(Entity target, StrID relation) const;
 
     // Clears all outgoing and incoming links referencing `entity` in O(degree).
-    void OnEntityDestroyed(entt::entity entity);
+    void OnEntityDestroyed(Entity entity);
 
     void clear();
 
 private:
     struct ExclusiveKey {
-        entt::entity source = entt::null;
+        Entity source = kNullEntity;
         StrID relation{};
         StrID slot{};
 
@@ -57,7 +57,7 @@ private:
 
     struct ExclusiveKeyHash {
         [[nodiscard]] usize operator()(const ExclusiveKey& k) const noexcept {
-            u64 h = static_cast<u64>(entt::to_integral(k.source));
+            u64 h = EntityToRaw(k.source);
             HashCombine(h, k.relation.hash);
             HashCombine(h, k.slot.hash);
             return static_cast<usize>(h);
@@ -65,7 +65,7 @@ private:
     };
 
     struct MultiKey {
-        entt::entity source = entt::null;
+        Entity source = kNullEntity;
         StrID relation{};
 
         bool operator==(const MultiKey&) const noexcept = default;
@@ -73,19 +73,19 @@ private:
 
     struct MultiKeyHash {
         [[nodiscard]] usize operator()(const MultiKey& k) const noexcept {
-            u64 h = static_cast<u64>(entt::to_integral(k.source));
+            u64 h = EntityToRaw(k.source);
             HashCombine(h, k.relation.hash);
             return static_cast<usize>(h);
         }
     };
 
-    ankerl::unordered_dense::map<ExclusiveKey, entt::entity, ExclusiveKeyHash> m_exclusive;
-    ankerl::unordered_dense::map<entt::entity, std::vector<ExclusiveKey>> m_exclusive_by_source;
-    ankerl::unordered_dense::map<entt::entity, std::vector<ExclusiveKey>> m_exclusive_by_target;
+    ankerl::unordered_dense::map<ExclusiveKey, Entity, ExclusiveKeyHash> m_exclusive;
+    ankerl::unordered_dense::map<Entity, std::vector<ExclusiveKey>> m_exclusive_by_source;
+    ankerl::unordered_dense::map<Entity, std::vector<ExclusiveKey>> m_exclusive_by_target;
 
-    ankerl::unordered_dense::map<MultiKey, std::vector<entt::entity>, MultiKeyHash> m_multi;
-    ankerl::unordered_dense::map<entt::entity, std::vector<MultiKey>> m_multi_by_source;
-    ankerl::unordered_dense::map<entt::entity, std::vector<MultiKey>> m_multi_by_target;
+    ankerl::unordered_dense::map<MultiKey, std::vector<Entity>, MultiKeyHash> m_multi;
+    ankerl::unordered_dense::map<Entity, std::vector<MultiKey>> m_multi_by_source;
+    ankerl::unordered_dense::map<Entity, std::vector<MultiKey>> m_multi_by_target;
 };
 
 } // namespace sim

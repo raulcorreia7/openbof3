@@ -4,8 +4,7 @@
 
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-
-#include <entt/entity/entity.hpp>
+#include <engine/sim/entity_store.hpp>
 
 namespace sim {
 
@@ -39,14 +38,14 @@ struct Name {
 };
 
 struct Parent {
-    entt::entity parent = entt::null;
+    Entity parent = kNullEntity;
     u32 depth = 0;
 };
 
 struct Children {
-    entt::entity first_child = entt::null;
-    entt::entity next_sibling = entt::null;
-    entt::entity prev_sibling = entt::null;
+    Entity first_child = kNullEntity;
+    Entity next_sibling = kNullEntity;
+    Entity prev_sibling = kNullEntity;
     u32 count = 0;
 };
 

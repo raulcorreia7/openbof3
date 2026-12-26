@@ -3,7 +3,7 @@
 // Persistent per-world party state for the modern rules. Stable numeric IDs and
 // variable-length records replace the retail fixed slots; classic stock records
 // keep their original numeric values (member 0 is young Ryu, item 0 is empty).
-// The live value belongs to the world's EnTT registry context; this header is a
+// The live value belongs to the world's EntityStore registry context; this header is a
 // plain value type with no engine or host dependency.
 
 #include <bof3/assets/schema/types.hpp>

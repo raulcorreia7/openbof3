@@ -118,9 +118,7 @@ bool PhaseScheduler::SetPriority(StrID id, i32 priority) {
 bool PhaseScheduler::WrapSystem(StrID id, WrapSystemFn wrapper) {
     auto* entry = FindSystem(id);
     if (m_ticking || !entry || !wrapper) return false;
-    entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](entt::registry& reg, f64 dt) {
-        w(reg, dt, next);
-    };
+    entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](EntityStore& reg, f64 dt) { w(reg, dt, next); };
     return true;
 }
 
@@ -195,7 +193,7 @@ void PhaseScheduler::FinishTick() noexcept {
     m_ticking = false;
 }
 
-void PhaseScheduler::Tick(entt::registry& registry, f64 dt, EventQueue* events) {
+void PhaseScheduler::Tick(EntityStore& registry, f64 dt, EventQueue* events) {
     if (m_ticking) throw std::logic_error("Cannot run a nested simulation tick");
     auto guard = core::raii::MakeScopeExit([this] { FinishTick(); });
     m_ticking = true;
@@ -214,66 +212,6 @@ void PhaseScheduler::Tick(entt::registry& registry, f64 dt, EventQueue* events) 
         }
         if (events) events->Flush();
     }
-}
-
-u32 PhaseScheduler::ExecuteOrganizerWaves(entt::organizer& organizer, entt::registry& registry, core::JobSystem& jobs) {
-    const auto graph = organizer.graph();
-    const usize n = graph.size();
-    if (n == 0) return 0;
-
-    // Prepare all storages on the calling thread before parallel execution.
-    for (const auto& vertex : graph) {
-        vertex.prepare(registry);
-    }
-
-    std::vector<usize> in_degree(n, 0);
-    std::vector<usize> current_wave;
-    current_wave.reserve(n);
-
-    for (usize i = 0; i < n; ++i) {
-        in_degree[i] = graph[i].in_edges().size();
-        if (in_degree[i] == 0) {
-            current_wave.push_back(i);
-        }
-    }
-
-    u32 wave_count = 0;
-    std::vector<usize> next_wave;
-    next_wave.reserve(n);
-
-    while (!current_wave.empty()) {
-        ++wave_count;
-        if (current_wave.size() == 1) {
-            const auto& v = graph[current_wave[0]];
-            if (v.callback() != nullptr) {
-                v.callback()(v.data(), registry);
-            }
-        } else {
-            jobs.ParallelFor(static_cast<u32>(current_wave.size()), 1u, [&](u32 start, u32 end, u32) {
-                for (u32 idx = start; idx < end; ++idx) {
-                    const auto& v = graph[current_wave[idx]];
-                    if (v.callback() != nullptr) {
-                        v.callback()(v.data(), registry);
-                    }
-                }
-            });
-        }
-
-        next_wave.clear();
-        for (const usize completed : current_wave) {
-            for (const usize dep : graph[completed].out_edges()) {
-                if (in_degree[dep] > 0) {
-                    --in_degree[dep];
-                    if (in_degree[dep] == 0) {
-                        next_wave.push_back(dep);
-                    }
-                }
-            }
-        }
-        current_wave.swap(next_wave);
-    }
-
-    return wave_count;
 }
 
 void PhaseScheduler::clear() {

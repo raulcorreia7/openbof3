@@ -3,9 +3,9 @@
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <array>
-#include <entt/entity/entity.hpp>
 
 namespace bof3 {
 
@@ -168,7 +168,7 @@ enum class ActionKind : u8 {
 struct CommandChoice {
     ActionKind kind = ActionKind::None;
     u32 action_id = 0u;
-    entt::entity target = entt::null;
+    sim::Entity target = sim::kNullEntity;
     bool target_all = false;
 };
 

@@ -69,9 +69,9 @@ void SerializeScalarField(json::Writer& writer, FieldKind kind, const byte* ptr)
 void SerializeFieldValue(json::Writer& writer, const FieldDesc& f, const byte* ptr) {
     switch (f.kind) {
     case FieldKind::Entity: {
-        entt::entity e = entt::null;
+        Entity e = kNullEntity;
         std::memcpy(&e, ptr, sizeof(e));
-        writer.value(static_cast<u64>(entt::to_integral(e)));
+        writer.value(EntityToRaw(e));
         return;
     }
     case FieldKind::Vec3: {

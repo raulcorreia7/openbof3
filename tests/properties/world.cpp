@@ -12,10 +12,10 @@ using namespace core;
 using core::StrID;
 
 struct Model {
-    entt::entity entity = entt::null;
+    sim::Entity entity = sim::kNullEntity;
     Transform transform{};
     StrID name{};
-    entt::entity parent = entt::null;
+    sim::Entity parent = sim::kNullEntity;
     u32 depth = 0u;
     u32 children = 0u;
     bool teleported = false;
@@ -69,13 +69,13 @@ void CheckWorld(Random& random) {
             properties::Check(SameBasis(reg.get<Transform>(item.entity), item.transform), label);
             properties::Check(reg.get<Name>(item.entity).id == item.name, label);
             properties::Check(reg.all_of<Teleported>(item.entity) == item.teleported, label);
-            if (item.parent == entt::null) {
+            if (item.parent == sim::kNullEntity) {
                 properties::Check(!reg.all_of<Parent>(item.entity), label);
             } else {
                 const Parent& parent = reg.get<Parent>(item.entity);
                 properties::Check(parent.parent == item.parent && parent.depth == item.depth, label);
             }
-            const bool linked = item.parent != entt::null || item.children > 0u;
+            const bool linked = item.parent != sim::kNullEntity || item.children > 0u;
             properties::Check(reg.all_of<Children>(item.entity) == linked, label);
             if (linked) properties::Check(reg.get<Children>(item.entity).count == item.children, label);
         }

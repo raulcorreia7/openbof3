@@ -138,7 +138,6 @@ endif()
 
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_client PRIVATE
-		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
 		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
@@ -170,7 +169,6 @@ if(BUILD_TESTING)
 	)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_client_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"

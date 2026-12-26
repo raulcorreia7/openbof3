@@ -401,7 +401,7 @@ constexpr std::array<DragonSpliceSeed, kDragonSpliceCount> kRetailSplices{{
 }
 
 [[nodiscard]] i64 ScaleStatByTenths(i64 base, i32 tenths, sim::RulePipelineRegistry* rules, ::core::FrameArena* arena,
-                                    ::core::StrID stat_tag, entt::entity actor) {
+                                    ::core::StrID stat_tag, sim::Entity actor) {
     f64 effective_tenths = static_cast<f64>(tenths);
     if (rules != nullptr && arena != nullptr) {
         const auto res =
@@ -624,11 +624,11 @@ DragonSpliceResult DragonCatalog::ResolveSplice(Span<const GeneId> genes, Span<c
     return out;
 }
 
-DragonSpliceResult DragonCatalog::Transform(entt::registry& reg, entt::entity actor, Span<const GeneId> genes,
+DragonSpliceResult DragonCatalog::Transform(sim::EntityStore& reg, sim::Entity actor, Span<const GeneId> genes,
                                             Span<const u8> living_other_char_ids, core::GameRand* rng,
                                             sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
     const DragonSpliceResult res = ResolveSplice(genes, living_other_char_ids, rng);
-    if (actor == entt::null || !reg.valid(actor)) return res;
+    if (actor == sim::kNullEntity || !reg.valid(actor)) return res;
 
     auto& base = reg.get_or_emplace<PartyBaseStats>(actor);
     auto& state = reg.get_or_emplace<ActiveDragonState>(actor);
@@ -655,10 +655,10 @@ DragonSpliceResult DragonCatalog::Transform(entt::registry& reg, entt::entity ac
     return res;
 }
 
-DragonUpkeepResult DragonCatalog::StepUpkeep(entt::registry& reg, entt::entity actor, i64& current_ap,
+DragonUpkeepResult DragonCatalog::StepUpkeep(sim::EntityStore& reg, sim::Entity actor, i64& current_ap,
                                              sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) {
     DragonUpkeepResult out{.remaining_ap = current_ap};
-    if (actor == entt::null || !reg.valid(actor)) return out;
+    if (actor == sim::kNullEntity || !reg.valid(actor)) return out;
     auto* state = reg.try_get<ActiveDragonState>(actor);
     if (state == nullptr || !state->active) return out;
 
@@ -683,8 +683,8 @@ DragonUpkeepResult DragonCatalog::StepUpkeep(entt::registry& reg, entt::entity a
     return out;
 }
 
-bool DragonCatalog::Revert(entt::registry& reg, entt::entity actor) {
-    if (actor == entt::null || !reg.valid(actor)) return false;
+bool DragonCatalog::Revert(sim::EntityStore& reg, sim::Entity actor) {
+    if (actor == sim::kNullEntity || !reg.valid(actor)) return false;
     auto* state = reg.try_get<ActiveDragonState>(actor);
     if (state == nullptr || !state->active) return false;
     if (auto* base = reg.try_get<PartyBaseStats>(actor)) {

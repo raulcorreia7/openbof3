@@ -38,7 +38,6 @@ void ReflectionCatalog::RegisterSchema(SchemaDesc schema) {
 }
 
 void ReflectionCatalog::UnregisterType(StrID type_id) {
-    entt::meta_reset(m_ctx, type_id.hash);
     m_schemas.erase(type_id);
 }
 

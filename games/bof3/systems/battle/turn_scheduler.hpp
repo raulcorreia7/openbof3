@@ -8,10 +8,10 @@
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/turn_order.hpp>
 #include <bof3/systems/core/components.hpp>
+#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 
-#include <entt/entity/entity.hpp>
 #include <vector>
 
 namespace bof3::battle {
@@ -36,7 +36,7 @@ enum class RoundPhase : u8 {
 };
 
 struct RoundCombatantInput {
-    entt::entity entity = entt::null;
+    sim::Entity entity = sim::kNullEntity;
     bool is_ally = true;
     bool alive = true;
     bool escaped = false;
@@ -56,7 +56,7 @@ struct TurnOrderOptions {
 };
 
 struct ScheduledTurn {
-    entt::entity actor = entt::null;
+    sim::Entity actor = sim::kNullEntity;
     bool is_ally = true;
     bool extra_turn = false;
     i64 initiative = 0;

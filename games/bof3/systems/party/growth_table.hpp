@@ -11,9 +11,9 @@
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/entity_store.hpp>
 
 #include <array>
-#include <entt/entity/registry.hpp>
 
 namespace bof3::party {
 
@@ -64,7 +64,7 @@ struct GrowthStep {
 };
 
 struct LevelUpSummary {
-    entt::entity member = entt::null;
+    sim::Entity member = sim::kNullEntity;
     i64 previous_level = 1;
     i64 new_level = 1;
     i64 levels_gained = 0;
@@ -87,7 +87,7 @@ public:
     // Grants EXP to `member`, writing atomically into unified CharacterProgression and PartyBaseStats,
     // applying Master deltas/skills/rewards, and consulting RulePipelines (`bof3.stat_clamp_level`,
     // `bof3.stat_clamp_hp`, `bof3.stat_clamp_pwr`, `character.stat`).
-    LevelUpSummary GrantExp(entt::registry& reg, const core::CatalogView& catalog, entt::entity member,
+    LevelUpSummary GrantExp(sim::EntityStore& reg, const core::CatalogView& catalog, sim::Entity member,
                             StrView char_slug, i64 exp_gain, sim::RulePipelineRegistry* rules = nullptr,
                             ::core::FrameArena* arena = nullptr) const;
 

@@ -83,7 +83,7 @@ void CommandRing::Step(f32 dt_sec) noexcept {
     m_pulse_phase = std::fmod(m_pulse_phase + dt_sec * kPulseSpeed, math::kTwoPi);
 }
 
-void CommandRing::SetTargetPool(Span<const entt::entity> targets) noexcept {
+void CommandRing::SetTargetPool(Span<const sim::Entity> targets) noexcept {
     m_targets = targets;
     if (m_targets.empty() || m_target_cursor >= m_targets.size()) {
         m_target_cursor = 0u;
@@ -311,7 +311,7 @@ RingResult CommandRing::HandleTargetInput(const RingInput& input) noexcept {
         if (input.right || input.down) m_target_cursor = (m_target_cursor + 1u) % n;
     }
     if (input.confirm) {
-        const entt::entity target = m_targets.empty() ? entt::null : m_targets[m_target_cursor];
+        const sim::Entity target = m_targets.empty() ? sim::kNullEntity : m_targets[m_target_cursor];
         m_layer = RingLayer::Primary;
         SyncTargetAngle();
         return RingResult{

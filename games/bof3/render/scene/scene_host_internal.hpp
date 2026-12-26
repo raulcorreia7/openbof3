@@ -59,7 +59,6 @@
 #include <openbof/contract.hpp>
 
 #include <ankerl/unordered_dense.h>
-#include <entt/entity/registry.hpp>
 #include <limits>
 #include <memory>
 #include <variant>
@@ -108,7 +107,7 @@ inline constexpr u8 kHit = 8u;
 inline constexpr u8 kSpell = 9u;
 } // namespace sfx
 
-[[nodiscard]] usize ResolvePartySpriteSlot(const entt::registry& reg, entt::entity entity) noexcept;
+[[nodiscard]] usize ResolvePartySpriteSlot(const sim::EntityStore& reg, sim::Entity entity) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
 [[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id);
 
@@ -225,7 +224,7 @@ enum class BattlePhase : u8 {
 
 struct BattlePopupAnim {
     battle::BattleDamagePopup popup{};
-    entt::entity target = entt::null;
+    sim::Entity target = sim::kNullEntity;
     u32 age_ticks = 0u;
     u32 remaining_ticks = 0u;
 };
@@ -265,11 +264,11 @@ struct BattleScene {
     bool auto_battle = false;
     bool targeting_allies = false;
     usize active_actor_index = 0u;
-    entt::entity exec_actor = entt::null;
-    entt::entity exec_target = entt::null;
+    sim::Entity exec_actor = sim::kNullEntity;
+    sim::Entity exec_target = sim::kNullEntity;
     ActionKind exec_kind = ActionKind::Attack;
     u32 exec_turn_ticks = 0u;
-    entt::entity hurt_flash_entity = entt::null;
+    sim::Entity hurt_flash_entity = sim::kNullEntity;
     u32 hurt_flash_ticks = 0u;
     battle::FormationId formation = battle::FormationId::Normal;
     battle::TurnScheduler scheduler{};
@@ -282,11 +281,11 @@ struct BattleScene {
     const story::spells::BMagicProgram* active_bmagic_prog = nullptr;
     mutable story::PsxPrimEmitter vfx_emitter{};
     story::battle::BatlEndState end_state{};
-    std::vector<entt::entity> enemies{};
-    std::vector<entt::entity> living_enemy_pool{};
+    std::vector<sim::Entity> enemies{};
+    std::vector<sim::Entity> living_enemy_pool{};
     std::vector<Enemy> enemy_defs{};
     std::vector<u8> enemy_death_ticks{};
-    std::vector<std::pair<entt::entity, CommandChoice>> committed{};
+    std::vector<std::pair<sim::Entity, CommandChoice>> committed{};
     std::vector<BattlePopupAnim> popups{};
     std::vector<BattleLevelUpEntry> level_ups{};
     std::array<i64, 8u> round_prev_enemy_hp{};
@@ -498,8 +497,8 @@ public:
     [[nodiscard]] SceneVariant& ActiveScene() noexcept { return m_scene; }
     [[nodiscard]] const SceneVariant& ActiveScene() const noexcept { return m_scene; }
 
-    [[nodiscard]] entt::registry& Registry() noexcept { return m_world.Registry(); }
-    [[nodiscard]] const entt::registry& Registry() const noexcept { return m_world.Registry(); }
+    [[nodiscard]] sim::EntityStore& Registry() noexcept { return m_world.Registry(); }
+    [[nodiscard]] const sim::EntityStore& Registry() const noexcept { return m_world.Registry(); }
     [[nodiscard]] sim::EventBus& Bus() noexcept { return m_bus; }
     [[nodiscard]] sim::DeterministicRng& BattleRng() noexcept { return m_battle_rng; }
     [[nodiscard]] const bof3::core::GameClock& ClockCadence() const noexcept { return m_game_clock; }

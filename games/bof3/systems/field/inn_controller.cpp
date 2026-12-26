@@ -29,9 +29,9 @@ u32 InnController::CalculateCost(const InnOffer& offer, const party::PartyRoster
     return offer.base_cost;
 }
 
-void InnController::RestoreAllMembers(entt::registry& reg, const party::PartyRoster& roster) {
-    auto restore = [&](entt::entity e) {
-        if (e == entt::null || !reg.valid(e)) return;
+void InnController::RestoreAllMembers(sim::EntityStore& reg, const party::PartyRoster& roster) {
+    auto restore = [&](sim::Entity e) {
+        if (e == sim::kNullEntity || !reg.valid(e)) return;
         const auto* stats = reg.try_get<party::ResolvedAttributes>(e);
         if (auto* v = reg.try_get<party::Vitals>(e); v != nullptr && stats != nullptr) {
             v->hp = stats->max_hp;
@@ -40,12 +40,12 @@ void InnController::RestoreAllMembers(entt::registry& reg, const party::PartyRos
         if (auto* st = reg.try_get<StatusAilments>(e)) st->mask = 0u;
         if (auto* cond = reg.try_get<party::PartyCondition>(e)) cond->fatigue = 0;
     };
-    for (const entt::entity e : roster.active_members) restore(e);
-    for (const entt::entity e : roster.reserve_members) restore(e);
+    for (const sim::Entity e : roster.active_members) restore(e);
+    for (const sim::Entity e : roster.reserve_members) restore(e);
 }
 
-InnOutcome InnController::Tick(u32 pressed, entt::registry& reg, const party::PartyRoster& roster,
-                               party::Inventory& inventory, entt::dispatcher* bus) {
+InnOutcome InnController::Tick(u32 pressed, sim::EntityStore& reg, const party::PartyRoster& roster,
+                               party::Inventory& inventory, sim::EventBus* bus) {
     if (m_mode == InnMode::Closed) return InnOutcome::None;
 
     if (m_mode == InnMode::Prompt) {
@@ -81,7 +81,7 @@ InnOutcome InnController::Tick(u32 pressed, entt::registry& reg, const party::Pa
             m_last_cost_paid = cost;
             RestoreAllMembers(reg, roster);
             if (bus != nullptr) {
-                bus->trigger(InnRested{cost});
+                bus->Trigger<InnRested>(InnRested{cost});
             }
             m_last_outcome = InnOutcome::Rested;
             m_status = "The party rested well and recovered fully!";

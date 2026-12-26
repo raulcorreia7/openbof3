@@ -234,7 +234,7 @@ TEST_CASE("Menu subsystem helpers cover Gene Splicing, Master Apprenticeship, Sk
 
     // 2. Master Apprenticeship (including Lang Cupid's Lyre special reward)
     party::MasterRoster masters{};
-    entt::registry reg{};
+    sim::EntityStore reg{};
     const auto ryu = reg.create();
     reg.emplace<party::CharacterProgression>(ryu);
     MasterMenuController master_menu{};

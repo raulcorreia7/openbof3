@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <entt/entity/snapshot.hpp>
 #include <exception>
 
 namespace sim {
@@ -14,7 +13,7 @@ namespace sim {
 namespace {
 
 // Version 1 reserves sizeof(T) per record. Keep the offsets of old saves,
-// but leave alignment padding zero when EnTT constructs a fresh component.
+// but leave alignment padding zero when constructing a fresh component.
 template <typename T> constexpr usize kPayloadBytes = sizeof(T);
 
 template <> constexpr usize kPayloadBytes<Parent> = offsetof(Parent, depth) + sizeof(Parent::depth);
@@ -153,17 +152,55 @@ void WriteSchema(BinaryOutArchive& ar, const SchemaDesc& s) {
 [[nodiscard]] bool LoadPoolEntities(BinaryInArchive& ar, DynamicPodStorage* dyn, StrID type_id) {
     u64 ent_count = 0;
     ar(ent_count);
-    if (!ar.Ok() || ent_count > ar.Remaining() / sizeof(entt::entity)) return false;
+    if (!ar.Ok() || ent_count > ar.Remaining() / sizeof(u64)) return false;
     for (u64 i = 0; i < ent_count; ++i) {
-        entt::entity e = entt::null;
+        u64 raw_e = 0u;
         std::vector<byte> raw;
-        ar(e);
+        ar(raw_e);
         if (!ar.ReadBytes(raw)) return false;
         if (dyn != nullptr) {
-            (void)dyn->emplace(type_id, e, ByteSpan{raw.data(), raw.size()});
+            (void)dyn->emplace(type_id, EntityFromRaw(raw_e), ByteSpan{raw.data(), raw.size()});
         }
     }
     return true;
+}
+
+template <class T> void WriteComponentPool(BinaryOutArchive& ar, const EntityStore& registry) {
+    const auto* pool = registry.storage<T>();
+    if (pool == nullptr) {
+        ar(u64{0u});
+        return;
+    }
+    const auto& ents = pool->Entities();
+    ar(static_cast<u64>(ents.size()));
+    for (const Entity e : ents) {
+        ar(EntityToRaw(e));
+        if constexpr (!std::is_empty_v<T>) {
+            ar(pool->get(e));
+        }
+    }
+}
+
+template <class T> [[nodiscard]] bool ReadComponentPool(BinaryInArchive& ar, EntityStore& registry) {
+    u64 count = 0u;
+    ar(count);
+    constexpr usize kMinEntryBytes = sizeof(u64) + (std::is_empty_v<T> ? 0u : sizeof(T));
+    if (!ar.Ok() || count > ar.Remaining() / kMinEntryBytes) return false;
+    for (u64 i = 0u; i < count; ++i) {
+        u64 raw_e = 0u;
+        ar(raw_e);
+        const Entity e = EntityFromRaw(raw_e);
+        if (!ar.Ok() || !registry.valid(e)) return false;
+        if constexpr (std::is_empty_v<T>) {
+            registry.emplace<T>(e);
+        } else {
+            T val{};
+            ar(val);
+            if (!ar.Ok()) return false;
+            registry.emplace<T>(e, val);
+        }
+    }
+    return ar.Ok();
 }
 
 [[nodiscard]] bool LoadDynamicPools(BinaryInArchive& ar, DynamicPodStorage* dyn) {
@@ -204,22 +241,25 @@ void WriteSchema(BinaryOutArchive& ar, const SchemaDesc& s) {
 
 } // namespace
 
-WorldSnapshotBinary SaveWorldBinary(const entt::registry& registry, const DynamicPodStorage* dyn,
+WorldSnapshotBinary SaveWorldBinary(const EntityStore& registry, const DynamicPodStorage* dyn,
                                     const ModSaveStore* mod_saves) {
     BinaryOutArchive ar{};
     ar(kSnapshotMagic);
     ar(kSnapshotVersion);
 
-    entt::snapshot{registry}
-        .get<entt::entity>(ar)
-        .get<Transform>(ar)
-        .get<PrevTransform>(ar)
-        .get<WorldTransform>(ar)
-        .get<Teleported>(ar)
-        .get<Name>(ar)
-        .get<Parent>(ar)
-        .get<Children>(ar)
-        .get<PrefabRef>(ar);
+    const auto entities = registry.Entities();
+    ar(static_cast<u64>(entities.size()));
+    for (const Entity e : entities) {
+        ar(EntityToRaw(e));
+    }
+    WriteComponentPool<Transform>(ar, registry);
+    WriteComponentPool<PrevTransform>(ar, registry);
+    WriteComponentPool<WorldTransform>(ar, registry);
+    WriteComponentPool<Teleported>(ar, registry);
+    WriteComponentPool<Name>(ar, registry);
+    WriteComponentPool<Parent>(ar, registry);
+    WriteComponentPool<Children>(ar, registry);
+    WriteComponentPool<PrefabRef>(ar, registry);
 
     // DynamicPodStorage pools
     if (dyn != nullptr) {
@@ -231,8 +271,8 @@ WorldSnapshotBinary SaveWorldBinary(const entt::registry& registry, const Dynami
             WriteSchema(ar, *s);
             const auto ents = dyn->Entities(cid);
             ar(static_cast<u64>(ents.size()));
-            for (const entt::entity e : ents) {
-                ar(e);
+            for (const Entity e : ents) {
+                ar(EntityToRaw(e));
                 const void* ptr = dyn->get(cid, e);
                 ar.WriteBytes(ByteSpan{static_cast<const byte*>(ptr), s->size});
             }
@@ -260,7 +300,7 @@ WorldSnapshotBinary SaveWorldBinary(const entt::registry& registry, const Dynami
     return WorldSnapshotBinary{std::move(ar.buf)};
 }
 
-bool LoadWorldBinary(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+bool LoadWorldBinary(EntityStore& registry, ByteSpan data, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
     BinaryInArchive ar{data};
     u32 magic = 0;
     u32 version = 0;
@@ -271,18 +311,28 @@ bool LoadWorldBinary(entt::registry& registry, ByteSpan data, DynamicPodStorage*
     }
 
     registry.clear();
-    try {
-        entt::snapshot_loader{registry}
-            .get<entt::entity>(ar)
-            .get<Transform>(ar)
-            .get<PrevTransform>(ar)
-            .get<WorldTransform>(ar)
-            .get<Teleported>(ar)
-            .get<Name>(ar)
-            .get<Parent>(ar)
-            .get<Children>(ar)
-            .get<PrefabRef>(ar);
-    } catch (const std::exception&) {
+    u64 ent_count = 0u;
+    ar(ent_count);
+    if (!ar.Ok() || ent_count > ar.Remaining() / sizeof(u64)) {
+        registry.clear();
+        return false;
+    }
+    for (u64 i = 0u; i < ent_count; ++i) {
+        u64 raw_e = 0u;
+        ar(raw_e);
+        if (!ar.Ok()) {
+            registry.clear();
+            return false;
+        }
+        (void)registry.create(EntityFromRaw(raw_e));
+    }
+
+    const bool pools_ok =
+        ReadComponentPool<Transform>(ar, registry) && ReadComponentPool<PrevTransform>(ar, registry) &&
+        ReadComponentPool<WorldTransform>(ar, registry) && ReadComponentPool<Teleported>(ar, registry) &&
+        ReadComponentPool<Name>(ar, registry) && ReadComponentPool<Parent>(ar, registry) &&
+        ReadComponentPool<Children>(ar, registry) && ReadComponentPool<PrefabRef>(ar, registry);
+    if (!pools_ok) {
         registry.clear();
         return false;
     }
