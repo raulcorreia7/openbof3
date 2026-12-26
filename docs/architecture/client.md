@@ -2,7 +2,29 @@
 
 ## Start the campaign
 
-Run [make run](../../README.md) with the USA CUE file and its BIN tracks together. Select **New Game** to enter Dauna Mine. The campaign keeps the existing Linux profile at `~/.local/share/libbof3_game`. Use `ARGS="--profile /path/to/profile"` for a separate pair of cards. Back up the entire profile before experimenting with saves.
+Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/libbof3_game`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
+
+```sh
+build/linux-debug/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
+```
+
+| Flag                          | Values / effect                                                                  |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `--disc PATH`                 | Retail disc image (`.cue`/`.bin`/`.iso`/`.img`) or extracted disc folder         |
+| `--save-dir DIR`              | Keep saves and settings in `DIR` (alias: `--profile`)                            |
+| `--renderer MODE`             | Graphics backend: `auto`, `vulkan`, `metal`, `d3d12`, or `software`              |
+| `--widescreen MODE`           | Widescreen framing: `auto`, `on`, `off`, `4:3`, `16:10`, `16:9`, `21:9`, `32:9`  |
+| `--preset MODE`               | Visual preset: `classic`, `balanced`, `hd2d`, or `handheld`                      |
+| `--difficulty MODE`           | Scaling curve: `off`, `classic`, `balanced`, `dynamic`, `challenge`, `overdrive` |
+| `--dragon-tier N`             | Dragon Tier world scaling level (`0`..`20`)                                      |
+| `--fps N`                     | Target presentation frame rate (`30`..`1000`, alias: `--present-hz`)             |
+| `--vsync MODE`                | Vertical sync: `adaptive` (default), `on`, or `off`                              |
+| `--scale MODE`                | Output scaling: `fit` (default), `integer`, or `fill`                            |
+| `--fullscreen` / `--windowed` | Start fullscreen or windowed                                                     |
+| `--mute`                      | Mute all audio output (alias: `--mute-audio`)                                    |
+| `--vanilla`                   | Force strict vanilla deterministic mode                                          |
+
+Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-rml`) are listed by `--help-all`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
 | Control           | Keyboard                         | Controller                          |
 | ----------------- | -------------------------------- | ----------------------------------- |
@@ -190,7 +212,7 @@ build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
 build/linux-dev/bin/host_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
 ```
 
-Presentation uses the native renderer overlay path. The optional document/RML UI backend and in-engine editor workspace are archived on branch `archive/pre-minimal-port`.
+Presentation uses the native renderer overlay path by default, with optional RmlUi HUD documents (`--ui-backend rml` or `--ui-rml PATH`) and the in-engine editor workspace (`--editor`).
 
 ### HDR and companion brightmap status
 

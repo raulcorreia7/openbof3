@@ -4,12 +4,14 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/hardware_caps.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/zip_file_mount.hpp>
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/rhi/rhi.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -17,6 +19,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 
 namespace client {
@@ -153,6 +156,44 @@ struct Client::PcmCapture {
     std::ofstream stream{};
 };
 
+struct TraceEventRecord {
+    Str name{};
+    i64 ts_us = 0;
+    char phase = 'B';
+};
+
+struct TraceSinkState {
+    std::mutex mu{};
+    std::vector<TraceEventRecord> events{};
+    std::chrono::steady_clock::time_point origin{};
+    bool active = false;
+};
+
+TraceSinkState g_trace_sink{};
+
+void OnTraceBegin(cstr name) {
+    const std::scoped_lock lock(g_trace_sink.mu);
+    if (!g_trace_sink.active) return;
+    const auto now = std::chrono::steady_clock::now();
+    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
+    g_trace_sink.events.push_back(TraceEventRecord{name != nullptr ? Str{name} : Str{"zone"}, us, 'B'});
+}
+
+void OnTraceEnd() {
+    const std::scoped_lock lock(g_trace_sink.mu);
+    if (!g_trace_sink.active) return;
+    const auto now = std::chrono::steady_clock::now();
+    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
+    g_trace_sink.events.push_back(TraceEventRecord{{}, us, 'E'});
+}
+
+struct Client::Telemetry {
+    std::ofstream frametime_csv{};
+    Str trace_path{};
+    u64 frame_index = 0u;
+    bool trace_installed = false;
+};
+
 Client::SessionState::SessionState() = default;
 Client::SessionState::~SessionState() = default;
 
@@ -219,6 +260,22 @@ void Client::ConfigureBridgeAndPerf() {
     {
         using core::operator""_id;
         bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
+        if (!options.difficulty.empty()) {
+            i32 diff_code = 1;
+            if (options.difficulty == "off" || options.difficulty == "classic") {
+                diff_code = 0;
+            } else if (options.difficulty == "dynamic") {
+                diff_code = 2;
+            } else if (options.difficulty == "challenge") {
+                diff_code = 3;
+            } else if (options.difficulty == "overdrive") {
+                diff_code = 4;
+            }
+            bridge.reload_options.emplace_back("difficulty"_id, diff_code);
+        }
+        if (options.dragon_tier >= 0) {
+            bridge.reload_options.emplace_back("dragon_tier"_id, options.dragon_tier);
+        }
     }
 }
 
@@ -255,20 +312,117 @@ void Client::SyncViewportForFrame() noexcept {
     m_sim.bridge.height = vp.render_extent.y;
 }
 
+void Client::ApplyRuntimeCliOverrides() {
+    const auto& options = m_sim.options;
+    Str ignored_reply{};
+    if (options.precision == "modern") {
+        (void)m_sim.host.ExecDevCommand("precision modern", ignored_reply);
+    }
+    if (!options.difficulty.empty()) {
+        (void)m_sim.host.ExecDevCommand("difficulty " + options.difficulty, ignored_reply);
+    }
+    if (options.dragon_tier >= 0) {
+        (void)m_sim.host.ExecDevCommand("dragon_tier " + std::to_string(options.dragon_tier), ignored_reply);
+    }
+}
+
+void Client::OpenTelemetry() {
+    const auto& options = m_sim.options;
+    if (!options.update_dir.empty()) {
+        fs::create_directories(PathFromUtf8(options.update_dir));
+        ENGINE_LOG_CH_INFO(core::LogChannel::Engine, "update staging directory: " + options.update_dir);
+    }
+    if (options.frametime_log.empty() && options.trace_file.empty()) return;
+    m_session.telemetry = core::MakeHeapBox<Telemetry>();
+    if (!options.frametime_log.empty()) {
+        m_session.telemetry->frametime_csv.open(PathFromUtf8(options.frametime_log), std::ios::out | std::ios::trunc);
+        if (m_session.telemetry->frametime_csv) {
+            m_session.telemetry->frametime_csv << "frame,ms\n";
+        }
+    }
+    if (!options.trace_file.empty()) {
+        const std::scoped_lock lock(g_trace_sink.mu);
+        g_trace_sink.events.clear();
+        g_trace_sink.origin = std::chrono::steady_clock::now();
+        g_trace_sink.active = true;
+        m_session.telemetry->trace_path = options.trace_file;
+        m_session.telemetry->trace_installed = true;
+        core::SetTraceHooks(&OnTraceBegin, &OnTraceEnd);
+    }
+}
+
+void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) {
+    if (!m_session.telemetry || !m_session.telemetry->frametime_csv.is_open()) return;
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const f64 ms = std::chrono::duration<f64, std::milli>(elapsed).count();
+    m_session.telemetry->frametime_csv << ++m_session.telemetry->frame_index << ',' << std::fixed
+                                       << std::setprecision(3) << ms << '\n';
+}
+
+void Client::CloseTelemetry() {
+    if (!m_session.telemetry) return;
+    if (m_session.telemetry->frametime_csv.is_open()) {
+        m_session.telemetry->frametime_csv.flush();
+        m_session.telemetry->frametime_csv.close();
+    }
+    if (m_session.telemetry->trace_installed) {
+        core::SetTraceHooks(nullptr, nullptr);
+        std::vector<TraceEventRecord> snapshot;
+        {
+            const std::scoped_lock lock(g_trace_sink.mu);
+            g_trace_sink.active = false;
+            snapshot.swap(g_trace_sink.events);
+        }
+        std::ofstream trace_out(PathFromUtf8(m_session.telemetry->trace_path), std::ios::out | std::ios::trunc);
+        if (trace_out) {
+            trace_out << "{\"traceEvents\":[";
+            for (usize i = 0u; i < snapshot.size(); ++i) {
+                if (i > 0u) trace_out << ',';
+                trace_out << "{\"name\":\"" << snapshot[i].name << "\",\"ph\":\"" << snapshot[i].phase
+                          << "\",\"ts\":" << snapshot[i].ts_us << ",\"pid\":1,\"tid\":1}";
+            }
+            trace_out << "]}\n";
+        }
+        m_session.telemetry->trace_installed = false;
+    }
+    m_session.telemetry.reset();
+}
+
+[[nodiscard]] platform::VSyncMode ParseVSyncMode(StrView mode) noexcept {
+    if (mode == "off") return platform::VSyncMode::Off;
+    if (mode == "on") return platform::VSyncMode::On;
+    return platform::VSyncMode::Adaptive;
+}
+
+[[nodiscard]] Hd2dPresetId ResolvePostPresetId(const Options& options,
+                                               const rhi::DeviceCapabilities& gpu_caps) noexcept {
+    if (options.vanilla) return Hd2dPresetId::ClassicCrisp;
+    if (options.preset == "classic") return Hd2dPresetId::ClassicCrisp;
+    if (options.preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
+    if (options.preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
+    if (options.preset == "handheld") return Hd2dPresetId::HandheldLowPower;
+    return (gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer) ? Hd2dPresetId::HandheldLowPower
+                                                                                : Hd2dPresetId::Hd2dBalanced;
+}
+
 void Client::Open() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
     if (options.capture_only && !options.offscreen)
         throw std::invalid_argument("capture-only mode requires offscreen commands");
     fs::create_directories(PathFromUtf8(options.profile));
+    OpenTelemetry();
     ConfigureBridgeAndPerf();
     if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
     OpenRuntimeModule();
+    ApplyRuntimeCliOverrides();
     if (!m_present.window.Initialize(
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
+    m_present.window.SetVSyncMode(ParseVSyncMode(options.vsync));
     LoadInputBindings();
+    rhi::Device::ConfigureDevicePreferences(options.renderer, options.gpu_debug);
     const Str shader_cache_dir = PathToUtf8(PathFromUtf8(options.profile) / "shader_cache");
     if (!m_present.renderer.Open(options.offscreen ? nullptr : m_present.window.NativeWindow(),
                                  options.font.empty() ? nullptr : options.font.c_str(), options.filter,
@@ -311,10 +465,7 @@ void Client::Open() {
 #endif
         ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());
     }
-    const auto post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp
-                                             : ((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
-                                                    ? Hd2dPresetId::HandheldLowPower
-                                                    : Hd2dPresetId::Hd2dBalanced);
+    const Hd2dPresetId post_preset = ResolvePostPresetId(options, gpu_caps);
     m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), gpu_caps);
     OpenRmlOverlay();
     OpenStreamAndMedia();
@@ -439,6 +590,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    CloseTelemetry();
     m_present.rml_ui.Shutdown();
     m_present.media.Shutdown();
     m_sim.host.Unload();

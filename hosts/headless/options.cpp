@@ -24,12 +24,17 @@ bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out
 
 void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
-              << " --pack <dir> [--provider <lib=src>] [--disc|--source <path>] [--game <lib.so>] "
-                 "[--precision retail|modern] [--ticks N] "
+              << " --pack <dir> [--disc|--source <path>] [--save-dir <dir>] [--game <lib.so>] "
+                 "[--provider <lib=src>] [--difficulty off|classic|balanced|dynamic|challenge|overdrive] "
+                 "[--dragon-tier 0..20] [--vanilla] [--precision retail|modern] [--ticks N] "
                  "[--physics] [--verify-zero-alloc] [--verify-formats]\n";
 }
 
 bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
+    if (arg == "--vanilla") {
+        opts.vanilla = true;
+        return true;
+    }
     if (arg == "--verify-zero-alloc") {
         opts.verify_zero_alloc = true;
         return true;
@@ -80,7 +85,40 @@ bool ParsePackManifest(const io::Mount& mount, StrView pack_dir, Str& pack_id, S
     return !pack_id.empty();
 }
 
+bool ApplyGameplayValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int>& exit_code) {
+    StrView value{};
+    if (MatchValueArg(argc, argv, index, "--save-dir", value) || MatchValueArg(argc, argv, index, "--profile", value)) {
+        opts.save_dir = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--difficulty", value)) {
+        if (value != "off" && value != "classic" && value != "balanced" && value != "dynamic" && value != "challenge" &&
+            value != "overdrive") {
+            std::cerr << "headless: expected --difficulty off, classic, balanced, dynamic, challenge or overdrive\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.difficulty = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--dragon-tier", value)) {
+        constexpr i32 kMaxDragonTier = 20;
+        i32 parsed_tier = -1;
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_tier);
+        if (ec != std::errc{} || ptr != value.data() + value.size() || parsed_tier < 0 ||
+            parsed_tier > kMaxDragonTier) {
+            std::cerr << "headless: expected --dragon-tier in [0, 20]\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.dragon_tier = parsed_tier;
+        return true;
+    }
+    return false;
+}
+
 bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int>& exit_code) {
+    if (ApplyGameplayValueArg(argc, argv, index, opts, exit_code)) return true;
     StrView value{};
     if (MatchValueArg(argc, argv, index, "--pack", value)) {
         opts.pack_dir = Str(value);

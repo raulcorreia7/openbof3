@@ -152,7 +152,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 			add_test(NAME engine_version COMMAND $<TARGET_FILE:host_desktop> --version)
 			set_tests_properties(engine_version PROPERTIES PASS_REGULAR_EXPRESSION "OpenBOF")
 			add_test(NAME engine_requires_disc COMMAND ${Python3_EXECUTABLE} -c
-				"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
+				"import os, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'ENGINE_DISC'}; r = subprocess.run([sys.argv[1]], env=env, capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
 				$<TARGET_FILE:host_desktop>)
 			add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
 				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py

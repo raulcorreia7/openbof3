@@ -24,6 +24,7 @@ public:
 
     [[nodiscard]] static RHIBackendKind Backend() noexcept;
     [[nodiscard]] static DeviceCapabilities Capabilities() noexcept;
+    static void ConfigureDevicePreferences(StrView driver, bool debug_mode) noexcept;
     [[nodiscard]] StrView DriverName() const noexcept;
     [[nodiscard]] bool IsReady() const noexcept;
     [[nodiscard]] bool SupportsRayQueries() const noexcept;

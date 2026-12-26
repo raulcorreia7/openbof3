@@ -81,7 +81,7 @@ void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_scree
         throw std::runtime_error(error_msg);
 }
 
-void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Clock::time_point /*frame_start*/) {
+void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Clock::time_point frame_start) {
     RenderRmlOverlay();
     if (snapshot && last) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
@@ -90,6 +90,7 @@ void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Cl
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, capture_path,
                                  &m_sim.bridge))
         throw std::runtime_error("GPU draw or capture failed");
+    RecordFrameTime(frame_start);
     ENGINE_PROFILE_FRAME_MARK();
 }
 

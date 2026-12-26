@@ -2172,4 +2172,25 @@ TEST_CASE("bof3_shell: ScenePhase and BuildOverlayFramePlan block gameplay HUD o
     CHECK(host.BuildCurrentOverlayPlan().allow_gameplay_hud);
 }
 
+TEST_CASE("bof3_shell: ExecDevCommand updates difficulty and dragon_tier reflected in QueryDomainJson") {
+    ShellHost host{};
+    char reply[256]{};
+    usize reply_size = 0u;
+    REQUIRE(host.ExecDevCommand("difficulty challenge", reply, sizeof(reply), &reply_size));
+    CHECK(StrView{reply, reply_size} == "ok: difficulty=challenge");
+
+    REQUIRE(host.ExecDevCommand("dragon_tier 14", reply, sizeof(reply), &reply_size));
+    CHECK(StrView{reply, reply_size} == "ok: dragon_tier=14");
+
+    CHECK_FALSE(host.ExecDevCommand("dragon_tier 25", reply, sizeof(reply), &reply_size));
+    CHECK_FALSE(host.ExecDevCommand("difficulty invalid", reply, sizeof(reply), &reply_size));
+
+    char json[512]{};
+    usize json_size = 0u;
+    REQUIRE(host.QueryDomainJson("world", json, sizeof(json), &json_size));
+    const StrView world_json{json, json_size};
+    CHECK(world_json.contains("\"difficulty\":\"challenge\""));
+    CHECK(world_json.contains("\"dragon_tier\":14"));
+}
+
 } // namespace

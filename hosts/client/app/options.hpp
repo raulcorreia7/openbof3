@@ -15,6 +15,7 @@
 
 namespace client {
 
+using core::i32;
 using core::Str;
 using core::StrView;
 using core::u32;
@@ -25,8 +26,10 @@ struct Options {
     DisplayConfig display{};
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, shader_dir, cook_pack,
-                                                  compare_golden, ui_backend = "overlay", ui_rml, precision = "retail";
+    Str disc, profile, config, pcm_out, log_file,
+        log_level = "info", movie, font, shader_dir, cook_pack, compare_golden, ui_backend = "overlay", ui_rml,
+        precision = "retail", renderer = "auto", preset, difficulty, vsync = "adaptive", trace_file, frametime_log,
+        update_dir;
     std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> providers;
@@ -42,10 +45,12 @@ struct Options {
     bool vanilla = false;
     bool dev_mode = false;
     bool editor = false;
+    bool gpu_debug = false;
     bool log_level_explicit = false;
     bool standalone = false;
     bool game_explicit = false;
     bool adapter_explicit = false;
+    i32 dragon_tier = -1;
     u32 present_hz = 60u;
     u32 fast_forward = 3u;
     u32 rewind_frames = 0u;

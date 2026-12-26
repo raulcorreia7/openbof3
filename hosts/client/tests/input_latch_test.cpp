@@ -6,6 +6,7 @@
 #include "../app/options.hpp"
 #include "../media.hpp"
 
+#include <cstdlib>
 #include <doctest/doctest.h>
 
 TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and triggers into GameInput") {
@@ -122,4 +123,93 @@ TEST_CASE("hosts/client Options parses --rewind-frames and --ui-rml and RewindBu
 
     REQUIRE(rewind.StepBack(world));
     CHECK(rewind.Size() == 1u);
+}
+
+TEST_CASE("hosts/client Options parses gamer-first and developer CLI flags with CLI precedence") {
+    char arg0[] = "host_desktop";
+    char arg1[] = "--disc";
+    char arg2[] = "/game/disc.cue";
+    char arg3[] = "--game";
+    char arg4[] = "game.so";
+    char arg5[] = "--adapter";
+    char arg6[] = "adapter.so";
+    char arg7[] = "--save-dir";
+    char arg8[] = "/saves/slot1";
+    char arg9[] = "--renderer";
+    char arg10[] = "vulkan";
+    char arg11[] = "--widescreen";
+    char arg12[] = "on";
+    char arg13[] = "--preset";
+    char arg14[] = "hd2d";
+    char arg15[] = "--difficulty";
+    char arg16[] = "challenge";
+    char arg17[] = "--dragon-tier";
+    char arg18[] = "12";
+    char arg19[] = "--fps";
+    char arg20[] = "144";
+    char arg21[] = "--vsync";
+    char arg22[] = "off";
+    char arg23[] = "--scale";
+    char arg24[] = "integer";
+    char arg25[] = "--fullscreen";
+    char arg26[] = "--mute";
+    char arg27[] = "--trace-file";
+    char arg28[] = "trace.json";
+    char arg29[] = "--frametime-log";
+    char arg30[] = "frames.csv";
+    char arg31[] = "--gpu-debug";
+    char arg32[] = "--update-dir";
+    char arg33[] = "/updates";
+    char* argv[] = {arg0,  arg1,  arg2,  arg3,  arg4,  arg5,  arg6,  arg7,  arg8,  arg9,  arg10, arg11,
+                    arg12, arg13, arg14, arg15, arg16, arg17, arg18, arg19, arg20, arg21, arg22, arg23,
+                    arg24, arg25, arg26, arg27, arg28, arg29, arg30, arg31, arg32, arg33};
+    const client::Options opts = client::ParseOptions(34, argv);
+    CHECK(opts.disc == "/game/disc.cue");
+    CHECK(opts.profile == "/saves/slot1");
+    CHECK(opts.renderer == "vulkan");
+    CHECK(opts.display.aspect_mode == client::DisplayAspectMode::Wide16x9);
+    CHECK(opts.display.scale_mode == client::DisplayScaleMode::Integer);
+    CHECK(opts.preset == "hd2d");
+    CHECK(opts.difficulty == "challenge");
+    CHECK(opts.dragon_tier == 12);
+    CHECK(opts.present_hz == 144u);
+    CHECK(opts.fluid);
+    CHECK(opts.vsync == "off");
+    CHECK(opts.fullscreen);
+    CHECK(opts.mute_audio);
+    CHECK(opts.trace_file == "trace.json");
+    CHECK(opts.frametime_log == "frames.csv");
+    CHECK(opts.gpu_debug);
+    CHECK(opts.update_dir == "/updates");
+
+    // Out-of-range --dragon-tier and invalid --vsync are rejected.
+    char bad_tier[] = "21";
+    char* bad_tier_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg17, bad_tier};
+    CHECK_THROWS_AS((void)client::ParseOptions(9, bad_tier_argv), std::invalid_argument);
+
+    char bad_vsync[] = "fast";
+    char* bad_vsync_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg21, bad_vsync};
+    CHECK_THROWS_AS((void)client::ParseOptions(9, bad_vsync_argv), std::invalid_argument);
+
+#if !defined(_WIN32)
+    // Quiet ENGINE_DISC fallback works when --disc is omitted, and CLI --disc always wins.
+    const char* prev_env = std::getenv("ENGINE_DISC");
+    const core::Str saved_env = prev_env != nullptr ? core::Str{prev_env} : core::Str{};
+    const bool had_env = prev_env != nullptr;
+    ::setenv("ENGINE_DISC", "/env/fallback.cue", 1);
+
+    char* env_argv[] = {arg0, arg3, arg4, arg5, arg6};
+    const client::Options env_opts = client::ParseOptions(5, env_argv);
+    CHECK(env_opts.disc == "/env/fallback.cue");
+
+    char* cli_wins_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6};
+    const client::Options cli_wins_opts = client::ParseOptions(7, cli_wins_argv);
+    CHECK(cli_wins_opts.disc == "/game/disc.cue");
+
+    if (had_env) {
+        ::setenv("ENGINE_DISC", saved_env.c_str(), 1);
+    } else {
+        ::unsetenv("ENGINE_DISC");
+    }
+#endif
 }

@@ -229,6 +229,8 @@ int RunHeadlessHost(const HostOptions& opts) {
     if (!opts.game_lib.empty()) {
         auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
         bridge.width = bridge.height = 0;
+        if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
+        bridge.perf.vanilla_mode = opts.vanilla;
         {
             using core::operator""_id;
             bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
@@ -237,6 +239,16 @@ int RunHeadlessHost(const HostOptions& opts) {
         if (!game_host.LoadDynamic(opts.game_lib, nullptr, false)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return kExitGameLoadFailed;
+        }
+        Str ignored_reply{};
+        if (opts.precision == "modern") {
+            (void)game_host.ExecDevCommand("precision modern", ignored_reply);
+        }
+        if (!opts.difficulty.empty()) {
+            (void)game_host.ExecDevCommand("difficulty " + opts.difficulty, ignored_reply);
+        }
+        if (opts.dragon_tier >= 0) {
+            (void)game_host.ExecDevCommand("dragon_tier " + std::to_string(opts.dragon_tier), ignored_reply);
         }
     }
 

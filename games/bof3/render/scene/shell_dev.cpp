@@ -130,13 +130,60 @@ bool ShellHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
     return true;
 }
 
+[[nodiscard]] StrView ScaleCurveLabel(sim::scaling::ScaleCurve curve) noexcept {
+    switch (curve) {
+    case sim::scaling::ScaleCurve::Off:
+        return "off";
+    case sim::scaling::ScaleCurve::Balanced:
+        return "balanced";
+    case sim::scaling::ScaleCurve::Dynamic:
+        return "dynamic";
+    case sim::scaling::ScaleCurve::Challenge:
+        return "challenge";
+    case sim::scaling::ScaleCurve::Overdrive:
+        return "overdrive";
+    }
+    return "balanced";
+}
+
+[[nodiscard]] bool TryExecScalingCommand(battle::ScalingRuntimeState& scaling, StrView verb, StrView rest,
+                                         char* out_reply, usize capacity, usize* out_size) {
+    if (verb == "difficulty") {
+        const StrView mode = NextToken(rest);
+        if (mode == "off" || mode == "classic") {
+            scaling.active_curve = sim::scaling::ScaleCurve::Off;
+        } else if (mode == "balanced") {
+            scaling.active_curve = sim::scaling::ScaleCurve::Balanced;
+        } else if (mode == "dynamic") {
+            scaling.active_curve = sim::scaling::ScaleCurve::Dynamic;
+        } else if (mode == "challenge") {
+            scaling.active_curve = sim::scaling::ScaleCurve::Challenge;
+        } else if (mode == "overdrive") {
+            scaling.active_curve = sim::scaling::ScaleCurve::Overdrive;
+        } else {
+            return false;
+        }
+        return WriteBufferReply("ok: difficulty=" + Str{ScaleCurveLabel(scaling.active_curve)}, out_reply, capacity,
+                                out_size);
+    }
+    if (verb == "dragon_tier") {
+        const auto parsed = ParseU32(NextToken(rest));
+        if (!parsed.has_value() || *parsed > static_cast<u32>(sim::scaling::kWorldTierMax)) return false;
+        scaling.dragon_tier = static_cast<i32>(*parsed);
+        return WriteBufferReply("ok: dragon_tier=" + std::to_string(scaling.dragon_tier), out_reply, capacity,
+                                out_size);
+    }
+    return false;
+}
+
 bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
     Str json{};
     if (domain_name == "world" || domain_name == "stats") {
         json = std::format(
-            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}"}})",
+            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}","difficulty":"{}","dragon_tier":{}}})",
             ActiveModeName(), m_tick_count, m_reload_count, m_chapter, m_inventory.currency, m_area_cache.LoadedCount(),
-            m_precision.IsModernContinuous() ? "modern" : "retail");
+            m_precision.IsModernContinuous() ? "modern" : "retail", ScaleCurveLabel(m_scaling_state.active_curve),
+            m_scaling_state.dragon_tier);
     } else if (domain_name == "party") {
         json = std::format(R"({{"hero":"{}","active_count":{},"zenny":{}}})", m_hero_name, m_roster.ActiveCount(),
                            m_inventory.currency);
@@ -178,7 +225,7 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
     if (verb == "help") {
         return WriteBufferReply(
             "commands: help status trace save load open_menu enter_battle enter_world_map enter_fishing "
-            "enter_fairy_village warp precision",
+            "enter_fairy_village warp precision difficulty dragon_tier",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {
@@ -210,6 +257,9 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         const StrView mode = NextToken(rest);
         if (!SetPrecisionFromName(mode)) return false;
         return WriteBufferReply("ok: precision=" + Str{mode}, out_reply, capacity, out_size);
+    }
+    if (TryExecScalingCommand(m_scaling_state, verb, rest, out_reply, capacity, out_size)) {
+        return true;
     }
     return ExecSceneTransitionCmd(*this, verb, rest, out_reply, capacity, out_size);
 }

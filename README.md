@@ -15,11 +15,19 @@ The [portable plugin examples](sdk/abi/README.md#input-drawing-and-state) run wi
 Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Track 1 BIN, or an extracted disc root. The [campaign](docs/architecture/client.md) loads retail disc assets at runtime into the native C++23 engine. No disc assets ship here.
 
 ```sh
-export BOF3_DISC="$HOME/Downloads/Breath of Fire III (USA)"
-make run
+make build
+build/linux-debug/bin/openbof \
+  --disc "$HOME/Downloads/Breath of Fire III (USA)" \
+  --save-dir "$HOME/.local/share/openbof-saves" \
+  --widescreen on \
+  --preset balanced \
+  --difficulty balanced \
+  --dragon-tier 0 \
+  --fps 60 \
+  --vsync adaptive
 ```
 
-`make run` builds the campaign automatically. To choose a different disc for one launch, use `make run DISC="/path/to/game.cue"`. Press Enter to skip the opening. Use the arrow keys to move, Z to confirm and X to cancel. See the [control map](docs/architecture/client.md) for the other buttons.
+You can also launch directly through Make with `make run DISC="/path/to/game.cue" ARGS="--widescreen on --fullscreen"`. For CI or shell scripts, `BOF3_DISC` (Make) and `ENGINE_DISC` (direct binary) remain available as quiet fallbacks, and explicit CLI flags always win. Press Enter to skip the opening, arrows to move, Z to confirm, and X to cancel. See the [control map and CLI reference](docs/architecture/client.md) for all buttons and flags.
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 

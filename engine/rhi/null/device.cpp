@@ -8,6 +8,8 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {}
 
 Device::~Device() = default;
 
+void Device::ConfigureDevicePreferences(StrView /*driver*/, bool /*debug_mode*/) noexcept {}
+
 RHIBackendKind Device::Backend() noexcept {
     return RHIBackendKind::Null;
 }

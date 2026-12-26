@@ -22,10 +22,14 @@ inline constexpr u32 kDefaultHeadlessTicks = 120;
 struct HostOptions {
     Str pack_dir;
     Str disc_source;
+    Str save_dir;
     Str game_lib;
     Str precision = "retail";
+    Str difficulty;
     std::vector<Str> providers;
+    core::i32 dragon_tier = -1;
     u32 ticks = kDefaultHeadlessTicks;
+    bool vanilla = false;
     bool verify_zero_alloc = false;
     bool verify_formats = false;
     bool physics = false;

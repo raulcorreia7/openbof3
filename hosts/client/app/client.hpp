@@ -35,6 +35,10 @@ public:
 private:
     void ConfigureBridgeAndPerf();
     void OpenRuntimeModule();
+    void ApplyRuntimeCliOverrides();
+    void OpenTelemetry();
+    void RecordFrameTime(std::chrono::steady_clock::time_point start);
+    void CloseTelemetry();
     void OpenRmlOverlay();
     void OpenStreamAndMedia();
     void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
@@ -88,12 +92,14 @@ private:
     };
 
     struct PcmCapture;
+    struct Telemetry;
 
     struct SessionState {
         SessionState();
         ~SessionState();
 
         core::HeapBox<PcmCapture> pcm{};
+        core::HeapBox<Telemetry> telemetry{};
         core::UVec2 window_size{1280u, 720u};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;

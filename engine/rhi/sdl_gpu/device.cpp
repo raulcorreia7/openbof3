@@ -91,12 +91,14 @@ constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
 }};
 
 NegotiatedVulkanState g_negotiated_vulkan{};
+std::atomic<bool> g_gpu_debug_mode{false};
 
 SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
     const SDL_PropertiesID props = SDL_CreateProperties();
     if (props == 0) return nullptr;
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
-    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN,
+                           g_gpu_debug_mode.load(std::memory_order_relaxed));
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
 #if defined(SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER)
     SDL_GPUVulkanOptions vk_opts{};
@@ -185,8 +187,19 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
 
 } // namespace
 
+void Device::ConfigureDevicePreferences(StrView driver, bool debug_mode) noexcept {
+    g_gpu_debug_mode.store(debug_mode, std::memory_order_relaxed);
+    if (driver == "vulkan" || driver == "metal" || driver == "d3d12") {
+        const Str drv{driver};
+        SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, drv.c_str(), SDL_HINT_OVERRIDE);
+    } else if (driver == "software") {
+        SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "software", SDL_HINT_NORMAL);
+    }
+}
+
 Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->video_inited = InitVideoWithFallback();
+    const bool debug_mode = g_gpu_debug_mode.load(std::memory_order_relaxed);
     VulkanDeviceProfile negotiated{.api_major = 0u};
     if (!PreferPlatformDefaultGpuDriver()) {
         for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
@@ -199,9 +212,9 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
     }
     // Fall back to any native SDL3 GPU backend (D3D12 / Metal / Vulkan / MoltenVK / WARP).
     if (m_impl->gpu == nullptr) {
-        m_impl->gpu = SDL_CreateGPUDevice(kAllShaderFormats, false, nullptr);
+        m_impl->gpu = SDL_CreateGPUDevice(kAllShaderFormats, debug_mode, nullptr);
         if (m_impl->gpu == nullptr) {
-            m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
+            m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, nullptr);
         }
         if (m_impl->gpu != nullptr) {
             negotiated.anisotropy = true;

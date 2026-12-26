@@ -38,6 +38,12 @@ DisplayAspectMode ParseAspectMode(StrView name) {
     throw std::invalid_argument("expected --aspect auto, 4:3, 16:10, 16:9, 21:9 or 32:9");
 }
 
+DisplayAspectMode ParseWidescreenMode(StrView name) {
+    if (name == "on" || name == "true" || name == "1") return DisplayAspectMode::Wide16x9;
+    if (name == "off" || name == "false" || name == "0") return DisplayAspectMode::Classic4x3;
+    return ParseAspectMode(name);
+}
+
 DisplayScaleMode ParseScaleMode(StrView name) {
     if (name == "fit") return DisplayScaleMode::Fit;
     if (name == "integer") return DisplayScaleMode::Integer;
@@ -62,8 +68,10 @@ bool TryParseInfoFlag(StrView arg, Options& opts) noexcept {
 }
 
 bool TryParseModeFlag(StrView arg, Options& opts) {
-    if (arg == "--mute-audio") {
+    if (arg == "--mute-audio" || arg == "--mute") {
         opts.mute_audio = true;
+    } else if (arg == "--gpu-debug") {
+        opts.gpu_debug = true;
     } else if (arg == "--capture-only") {
         opts.capture_only = true;
     } else if (arg == "--offscreen") {
@@ -155,6 +163,19 @@ u32 ParseRewindFrames(const char* value) {
     return static_cast<u32>(frames);
 }
 
+i32 ParseDragonTier(const char* value) {
+    constexpr long kMaxDragonTier = 20;
+    if (value == nullptr || *value == '\0') {
+        throw std::invalid_argument("expected --dragon-tier in [0, 20]");
+    }
+    char* end = nullptr;
+    const long tier = std::strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0') || tier < 0 || tier > kMaxDragonTier) {
+        throw std::invalid_argument("expected --dragon-tier in [0, 20]");
+    }
+    return static_cast<i32>(tier);
+}
+
 Str ValidateLogLevel(StrView lvl) {
     if (!core::ParseLogLevel(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
         throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
@@ -196,6 +217,10 @@ bool TryApplyDisplayOption(StrView arg, const char* value, Options& opts) {
         opts.display.aspect_mode = ParseAspectMode(value);
         return true;
     }
+    if (arg == "--widescreen") {
+        opts.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(value, arg));
+        return true;
+    }
     if (arg == "--scale") {
         opts.display.scale_mode = ParseScaleMode(value);
         return true;
@@ -214,8 +239,10 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
     }
     if (arg == "--fast-forward") {
         opts.fast_forward = ParseFastForward(value);
-    } else if (arg == "--present-hz") {
+    } else if (arg == "--present-hz" || arg == "--fps") {
         opts.present_hz = ParsePresentHz(value, opts.fluid);
+    } else if (arg == "--dragon-tier") {
+        opts.dragon_tier = ParseDragonTier(value);
     } else if (arg == "--rewind-frames") {
         opts.rewind_frames = ParseRewindFrames(value);
     } else if (arg == "--size") {
@@ -230,7 +257,46 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
     }
 }
 
+bool TryApplyGameplayEnumOption(StrView arg, const char* value, Options& opts) {
+    if (arg == "--renderer") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "auto" && val != "vulkan" && val != "metal" && val != "d3d12" && val != "software") {
+            throw std::invalid_argument("expected --renderer auto, vulkan, metal, d3d12 or software");
+        }
+        opts.renderer = val;
+        return true;
+    }
+    if (arg == "--preset") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "classic" && val != "balanced" && val != "hd2d" && val != "handheld") {
+            throw std::invalid_argument("expected --preset classic, balanced, hd2d or handheld");
+        }
+        opts.preset = val;
+        return true;
+    }
+    if (arg == "--difficulty") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "off" && val != "classic" && val != "balanced" && val != "dynamic" && val != "challenge" &&
+            val != "overdrive") {
+            throw std::invalid_argument(
+                "expected --difficulty off, classic, balanced, dynamic, challenge or overdrive");
+        }
+        opts.difficulty = val;
+        return true;
+    }
+    if (arg == "--vsync") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "adaptive" && val != "on" && val != "off") {
+            throw std::invalid_argument("expected --vsync adaptive, on or off");
+        }
+        opts.vsync = val;
+        return true;
+    }
+    return false;
+}
+
 bool TryApplyEnumOption(StrView arg, const char* value, Options& opts) {
+    if (TryApplyGameplayEnumOption(arg, value, opts)) return true;
     if (arg == "--ui-backend") {
         const Str val = RequireNonEmpty(value, arg);
         if (val != "overlay" && val != "rml") {
@@ -250,10 +316,33 @@ bool TryApplyEnumOption(StrView arg, const char* value, Options& opts) {
     return false;
 }
 
+bool TryApplyDevPathOption(StrView arg, const char* value, Options& opts) {
+    if (arg == "--shader-dir") {
+        opts.shader_dir = RequireNonEmpty(value, arg);
+    } else if (arg == "--asset-dir") {
+        opts.asset_dirs.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--trace-file") {
+        opts.trace_file = RequireNonEmpty(value, arg);
+    } else if (arg == "--frametime-log") {
+        opts.frametime_log = RequireNonEmpty(value, arg);
+    } else if (arg == "--update-dir") {
+        opts.update_dir = RequireNonEmpty(value, arg);
+    } else if (arg == "--movie") {
+        opts.movie = value;
+    } else if (arg == "--font") {
+        opts.font = value;
+    } else if (arg == "--ui-rml") {
+        opts.ui_rml = RequireNonEmpty(value, arg);
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
     if (TryApplyEnumOption(arg, value, opts)) return true;
-    if (arg == "--profile") {
-        opts.profile = value;
+    if (arg == "--profile" || arg == "--save-dir") {
+        opts.profile = RequireNonEmpty(value, arg);
     } else if (arg == "--pack") {
         opts.packs.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--cook-pack") {
@@ -269,18 +358,8 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
             throw std::invalid_argument("expected --provider LIB=SOURCE");
         }
         opts.providers.push_back(spec);
-    } else if (arg == "--shader-dir") {
-        opts.shader_dir = RequireNonEmpty(value, arg);
-    } else if (arg == "--asset-dir") {
-        opts.asset_dirs.push_back(RequireNonEmpty(value, arg));
-    } else if (arg == "--movie") {
-        opts.movie = value;
-    } else if (arg == "--font") {
-        opts.font = value;
-    } else if (arg == "--ui-rml") {
-        opts.ui_rml = RequireNonEmpty(value, arg);
     } else {
-        return false;
+        return TryApplyDevPathOption(arg, value, opts);
     }
     return true;
 }
@@ -421,6 +500,12 @@ void ValidateVanillaConflicts(const Options& opts) {
 void FinalizeOptions(Options& opts, StrView argv0) {
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
+    // Quiet CI/script fallback: CLI --disc or positional [DISC] always takes precedence.
+    if (!opts.standalone && opts.disc.empty() && opts.packs.empty()) {
+        if (const char* env_disc = std::getenv("ENGINE_DISC"); env_disc != nullptr && *env_disc != '\0') {
+            opts.disc = env_disc;
+        }
+    }
     ValidateLaunchMode(opts);
     ValidateVanillaConflicts(opts);
     if (opts.dev_mode && !opts.log_level_explicit) {
