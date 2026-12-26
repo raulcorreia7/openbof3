@@ -1,4 +1,5 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/rules/patch_operation.hpp>
 #include <engine/core/toml/toml.hpp>
 
 #include <cmath>
@@ -153,4 +154,37 @@ TEST_CASE("toml::parse_text reports syntax and schema errors without throwing") 
     CHECK_FALSE(core::toml::ParseText("[unclosed").has_value());
     CHECK_FALSE(core::toml::ParseText("a = 1\na = 2\n").has_value());
     CHECK_FALSE(core::toml::ParseText("name = \"unterminated").has_value());
+}
+
+TEST_CASE("rules::ApplyPatchOperation mutates JSON prototypes non-destructively") {
+    auto parsed = core::json::ParseText(R"({"id":"spell.flare","stats":{"hp":80},"tags":["fire"]})");
+    REQUIRE(parsed.has_value());
+    StringSet loaded;
+    loaded.emplace("hardmode");
+
+    Str err;
+    CHECK(core::rules::ApplyPatchOperation(
+              *parsed, {core::rules::PatchOpKind::Replace, "stats.hp", core::json::Value{i64{140}}, ""}, loaded,
+              &err) == core::rules::PatchResult::Applied);
+    CHECK(parsed->find("stats")->find("hp")->AsI64() == 140);
+
+    CHECK(core::rules::ApplyPatchOperation(
+              *parsed, {core::rules::PatchOpKind::Append, "tags", core::json::Value{Str{"burn"}}, "hardmode"}, loaded,
+              &err) == core::rules::PatchResult::Applied);
+    REQUIRE(parsed->find("tags")->AsArray()->size() == 2u);
+    CHECK((*parsed->find("tags")->AsArray())[1].AsString() == StrView{"burn"});
+
+    CHECK(core::rules::ApplyPatchOperation(
+              *parsed, {core::rules::PatchOpKind::Replace, "stats.hp", core::json::Value{i64{999}}, "missing_mod"},
+              loaded, &err) == core::rules::PatchResult::SkippedCondition);
+    CHECK(parsed->find("stats")->find("hp")->AsI64() == 140);
+
+    CHECK(core::rules::ApplyPatchOperation(*parsed,
+                                           {core::rules::PatchOpKind::Add, "meta.tier", core::json::Value{i64{2}}, ""},
+                                           loaded, &err) == core::rules::PatchResult::Applied);
+    CHECK(parsed->find("meta")->find("tier")->AsI64() == 2);
+
+    CHECK(core::rules::ApplyPatchOperation(*parsed, {core::rules::PatchOpKind::Remove, "stats.hp", {}, ""}, loaded,
+                                           &err) == core::rules::PatchResult::Applied);
+    CHECK(parsed->find("stats")->find("hp") == nullptr);
 }

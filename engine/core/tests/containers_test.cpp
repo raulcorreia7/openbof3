@@ -7,6 +7,8 @@
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/memory/string_map.hpp>
+#include <engine/core/rules/attribute_set.hpp>
+#include <engine/core/rules/rule_pipeline.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -203,6 +205,84 @@ TEST_CASE("containers: ModBag namespace isolation, sorted saves, and 53-bit scri
     CHECK(bag.ModCount() == 1u);
     bag.Clear();
     CHECK(bag.Empty());
+}
+
+TEST_CASE("rules: AttributeSet modifier stacking, duration expiry, override, and bounds") {
+    using core::rules::AttributeBounds;
+    using core::rules::AttributeModifier;
+    using core::rules::AttributeSet;
+    using core::rules::DurationPolicy;
+    using core::rules::kModifierScaleUnit;
+    using core::rules::ModifierOp;
+
+    const core::StrID stat_pwr{"stat.pwr"};
+    const core::StrID src_sword{"equip.sword"};
+    const core::StrID src_buff{"buff.might"};
+
+    AttributeSet attrs;
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::FlatAdd, DurationPolicy::Permanent, 20});
+    attrs.AddModifier({src_buff, stat_pwr, ModifierOp::PercentAdd, DurationPolicy::Turns, 5000, 2u}); // +50%
+    attrs.AddModifier({src_buff, stat_pwr, ModifierOp::Multiply, DurationPolicy::Encounter, 12000});  // x1.2
+
+    // (100 + 20) * 1.5 * 1.2 = 216
+    CHECK(attrs.Resolve(stat_pwr, 100) == 216);
+    CHECK(attrs.Resolve(stat_pwr, 100, AttributeBounds{true, 0, 150}) == 150);
+
+    // Override beats Base+Flat+Pct+Mult until removed.
+    const core::StrID src_curse{"curse.fixed"};
+    attrs.AddModifier({src_curse, stat_pwr, ModifierOp::Override, DurationPolicy::Turns, 77, 1u, 10});
+    CHECK(attrs.Resolve(stat_pwr, 100) == 77);
+    CHECK(attrs.AdvanceTurn() == 1u); // curse expires; might drops to 1 turn left
+    CHECK(attrs.Resolve(stat_pwr, 100) == 216);
+    CHECK(attrs.ClearEncounterModifiers() == 2u);
+    CHECK(attrs.Resolve(stat_pwr, 100) == 120);
+    CHECK(attrs.RemoveBySource(src_sword) == 1u);
+    CHECK(attrs.Resolve(stat_pwr, 100) == 100);
+}
+
+TEST_CASE("rules: RulePipeline Before cancel, Override replace, Modify, and After ordering") {
+    struct EvalCtx {
+        i64 damage = 0;
+        std::vector<StrView> log{};
+    };
+    core::rules::RulePipeline<EvalCtx> pipe;
+    pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::After, 0, [](EvalCtx& c) {
+        c.log.push_back("after");
+        return true;
+    });
+    pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::Modify, 20, [](EvalCtx& c) {
+        c.damage += 15;
+        c.log.push_back("modify_late");
+        return true;
+    });
+    pipe.AddHook(core::StrID{"mod.b"}, core::rules::HookPhase::Modify, 10, [](EvalCtx& c) {
+        c.damage *= 2;
+        c.log.push_back("modify_early");
+        return true;
+    });
+
+    EvalCtx ctx{};
+    const auto out = pipe.Execute(ctx, [](EvalCtx& c) {
+        c.damage = 50;
+        c.log.push_back("default");
+    });
+    CHECK(out == core::rules::PipelineOutcome::Completed);
+    CHECK(ctx.damage == 115);
+    CHECK(ctx.log == std::vector<StrView>{"default", "modify_early", "modify_late", "after"});
+
+    pipe.AddHook(core::StrID{"mod.ovr"}, core::rules::HookPhase::Override, 0, [](EvalCtx& c) {
+        c.damage = 10;
+        c.log.push_back("override");
+        return true;
+    });
+    EvalCtx ctx2{};
+    CHECK(pipe.Execute(ctx2, [](EvalCtx& c) { c.damage = 50; }) == core::rules::PipelineOutcome::Overridden);
+    CHECK(ctx2.damage == 35);
+
+    pipe.AddHook(core::StrID{"mod.cancel"}, core::rules::HookPhase::Before, 0, [](EvalCtx&) { return false; });
+    EvalCtx ctx3{};
+    CHECK(pipe.Execute(ctx3, [](EvalCtx& c) { c.damage = 50; }) == core::rules::PipelineOutcome::Cancelled);
+    CHECK(ctx3.damage == 0);
 }
 
 } // namespace
