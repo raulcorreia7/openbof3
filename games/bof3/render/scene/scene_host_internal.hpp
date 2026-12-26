@@ -89,8 +89,24 @@ inline constexpr u32 kDefaultViewportH = 480u;
 inline constexpr usize kFieldSpriteStride = 9u;
 inline constexpr usize kBattleSpriteBase = 27u;
 inline constexpr usize kPartySpriteSlotCount = 7u;
+inline constexpr usize kBackFieldSpriteBase = 64u;
 inline constexpr u64 kAtlasTexBaseId = 0x100000ULL;
 inline constexpr u64 kSpriteTexBaseId = 0x300000ULL;
+
+namespace sfx {
+inline constexpr u8 kCursor = 1u;
+inline constexpr u8 kConfirm = 2u;
+inline constexpr u8 kPortal = 3u;
+inline constexpr u8 kRingSwitch = 4u;
+inline constexpr u8 kLeaderAction = 4u;
+inline constexpr u8 kTitleStart = 5u;
+inline constexpr u8 kVictory = 5u;
+inline constexpr u8 kChest = 5u;
+inline constexpr u8 kCancel = 6u;
+inline constexpr u8 kError = 7u;
+inline constexpr u8 kHit = 8u;
+inline constexpr u8 kSpell = 9u;
+} // namespace sfx
 
 [[nodiscard]] usize ResolvePartySpriteSlot(const entt::registry& reg, entt::entity entity) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
@@ -190,6 +206,7 @@ struct FieldScene {
     std::array<Vec3, field::kMaxFieldPartySlots> curr_party_pos{};
     std::array<u8, field::kMaxFieldPartySlots> party_move_mode{};
     u32 active_music_zone_track = 0u;
+    u32 active_encounter_rate = std::numeric_limits<u32>::max();
     usize setup_records_executed = 0u;
     u16 last_probe_tile_x = 0xFFFFu;
     u16 last_probe_tile_z = 0xFFFFu;
@@ -208,6 +225,8 @@ enum class BattlePhase : u8 {
 
 struct BattlePopupAnim {
     battle::BattleDamagePopup popup{};
+    entt::entity target = entt::null;
+    u32 age_ticks = 0u;
     u32 remaining_ticks = 0u;
 };
 
@@ -224,6 +243,12 @@ struct BattleLevelUpEntry {
     Str name{};
     i64 previous_level = 1;
     i64 new_level = 1;
+    i64 hp_gain = 0;
+    i64 ap_gain = 0;
+    i64 pwr_gain = 0;
+    i64 def_gain = 0;
+    i64 agl_gain = 0;
+    i64 int_gain = 0;
     std::vector<u32> unlocked_skills{};
 };
 
@@ -258,7 +283,9 @@ struct BattleScene {
     mutable story::PsxPrimEmitter vfx_emitter{};
     story::battle::BatlEndState end_state{};
     std::vector<entt::entity> enemies{};
+    std::vector<entt::entity> living_enemy_pool{};
     std::vector<Enemy> enemy_defs{};
+    std::vector<u8> enemy_death_ticks{};
     std::vector<std::pair<entt::entity, CommandChoice>> committed{};
     std::vector<BattlePopupAnim> popups{};
     std::vector<BattleLevelUpEntry> level_ups{};
@@ -274,6 +301,7 @@ struct BattleScene {
     bool submenu_is_item = false;
     BattleSubmenuKind submenu_kind = BattleSubmenuKind::None;
     StrView submenu_title{};
+    std::vector<Str> submenu_labels{};
     std::vector<StrView> submenu_entries{};
     std::vector<u32> submenu_ids{};
     std::vector<u32> submenu_ap_costs{};
@@ -316,6 +344,7 @@ struct FishingScene {
 
 struct FairyVillageScene {
     field::CommuZone zone = field::CommuZone::VillageHub;
+    usize fairy_cursor = 0u;
     field::FairyVillageController controller{};
 };
 
@@ -477,9 +506,10 @@ public:
     [[nodiscard]] const ReturnLocation& SavedReturnLocation() const noexcept { return m_return_location; }
     void PlaySfxCue(u8 cue_id) noexcept;
     void PlayTitleMusic() noexcept;
-    void PlayBattleMusic() noexcept;
+    void PlayBattleMusic(u16 encounter_id = 0u) noexcept;
     void PlayVictoryMusic() noexcept;
     void SyncAudioMix() noexcept;
+    static void ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept;
     void SyncFieldPartyForms(FieldScene& field) const;
     void CaptureReturnLocation() noexcept;
     [[nodiscard]] const bof3::party::DragonCatalog& Dragons() const noexcept { return m_dragons; }

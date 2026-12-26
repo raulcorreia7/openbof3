@@ -15,12 +15,10 @@
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <engine/sim/nav.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/prefab.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/relations.hpp>
-#include <engine/sim/rewind.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <engine/sim/rule_pipeline.hpp>
 #include <engine/sim/scaling_math.hpp>
@@ -43,8 +41,6 @@ namespace sim::physics {
 using sim::Aabb;
 using sim::CharacterBody;
 using sim::Heightfield;
-using sim::NavMesh;
-using sim::NavMeshConfig;
 using sim::PhysicsWorld;
 using sim::RigidBodyDesc;
 } // namespace sim::physics
@@ -59,7 +55,6 @@ using sim::PrototypeRecord;
 namespace sim::snapshot {
 using sim::AsyncSnapshotSaver;
 using sim::LoadWorldBinary;
-using sim::RewindBuffer;
 using sim::SaveWorldBinary;
 using sim::WorldSnapshotBinary;
 } // namespace sim::snapshot

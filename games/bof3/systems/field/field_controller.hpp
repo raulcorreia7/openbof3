@@ -133,6 +133,7 @@ public:
     [[nodiscard]] u32 StepCount() const noexcept { return m_encounter_progress.steps; }
     [[nodiscard]] u32 EncounterThreshold() const noexcept { return m_encounter_progress.threshold; }
     [[nodiscard]] const PersonalActionManager& PersonalActions() const noexcept { return m_personal_actions; }
+    [[nodiscard]] bool IsPersonalActionActive() const noexcept { return m_personal_actions.HasActive(); }
 
 private:
     [[nodiscard]] static WalkStep::Terrain ClassifyCellTerrain(const FieldMap& area, i32 cx, i32 cz) noexcept;

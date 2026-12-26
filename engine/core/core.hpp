@@ -7,7 +7,7 @@
 #include <engine/core/format/format.hpp>
 #include <engine/core/memory/memory.hpp>
 #include <engine/core/raii/raii.hpp>
-#include <engine/core/save/vfs_save_store.hpp>
+#include <engine/core/save/save_archive.hpp>
 
 namespace core::jobs {
 using core::JobSystem;
@@ -48,8 +48,6 @@ using io::SaveArchiveError;
 using io::SaveSection;
 using io::SaveSlotRecord;
 using io::SectionKind;
-using io::VFSSaveStore;
-using io::VFSSaveStoreOptions;
 } // namespace core::save
 
 namespace core::image {
@@ -63,24 +61,11 @@ using core::format::image::EncodePNG;
 using core::format::image::ImageDecodeLimits;
 } // namespace core::image
 
-namespace core::gltf {
-using core::format::gltf::BackendName;
-using core::format::gltf::DecodedGLTFTextures;
-using core::format::gltf::DecodedModelSummary;
-using core::format::gltf::DecodeTextures;
-} // namespace core::gltf
-
 namespace core::video {
 using core::format::video::IMovieSource;
 using core::format::video::MovieCodec;
 using core::format::video::OpenMovie;
 } // namespace core::video
-
-namespace core::markdown {
-using core::format::markdown::MarkdownDocument;
-using core::format::markdown::MarkdownOptions;
-using core::format::markdown::Parse;
-} // namespace core::markdown
 
 namespace core::zstd {
 using core::format::zstd::Compress;

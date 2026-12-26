@@ -6,16 +6,12 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/client.cpp
 	app/client_frame.cpp
 	app/client_audio_sync.cpp
-	app/client_editor.cpp
 	app/client_loop.cpp
 	app/command.cpp
 	app/options.cpp
 	media.cpp
 	media/movie.cpp
 	media/playlist.cpp
-	mod_overlay.cpp
-	dev_overlay.cpp
-	dev_overlay_commands.cpp
 )
 target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE engine::platform engine::paths engine::client engine::modding engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
@@ -27,16 +23,8 @@ if(BUILD_TESTING)
 			media.cpp
 			media/movie.cpp
 			media/playlist.cpp
-			mod_overlay.cpp
-			dev_overlay.cpp
-			dev_overlay_commands.cpp
 			app/options.cpp
 			app/command.cpp
-			media.cpp
-			media/movie.cpp
-			media/playlist.cpp
-			tests/mod_overlay_test.cpp
-			tests/dev_overlay_test.cpp
 			tests/input_latch_test.cpp
 		LIBS
 			engine::client
@@ -49,9 +37,4 @@ if(BUILD_TESTING)
 			DEFAULT_ADAPTER_PATH=""
 			DEFAULT_PROFILE_NAME="openbof"
 	)
-
-	add_test(NAME openbof_dev_mode_help COMMAND $<TARGET_FILE:${ENGINE_CLIENT_TARGET}> --help-all)
-	set_tests_properties(openbof_dev_mode_help PROPERTIES PASS_REGULAR_EXPRESSION "--dev-mode.*--shader-dir.*--asset-dir")
-	add_test(NAME openbof_dev_mode_vanilla_conflict COMMAND $<TARGET_FILE:${ENGINE_CLIENT_TARGET}> --dev-mode --vanilla --standalone --game dummy)
-	set_tests_properties(openbof_dev_mode_vanilla_conflict PROPERTIES WILL_FAIL TRUE)
 endif()

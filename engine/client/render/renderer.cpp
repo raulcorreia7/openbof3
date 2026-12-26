@@ -1,4 +1,3 @@
-#include <engine/client/nextgen_pipeline.hpp>
 #include <engine/core/profile.hpp>
 
 #include "renderer_impl.hpp"
@@ -17,6 +16,15 @@ using namespace detail;
 namespace {
 
 constexpr usize kScenePipelineCount = 24u;
+constexpr f32 kCrispPixelAnisotropy = 1.0f;
+
+[[nodiscard]] constexpr SamplerDesc MakeLinear2DSamplerDesc() noexcept {
+    return SamplerDesc{true, false, false, kCrispPixelAnisotropy};
+}
+
+[[nodiscard]] constexpr SamplerDesc MakePixelSamplerDesc() noexcept {
+    return SamplerDesc{false, false, false, kCrispPixelAnisotropy};
+}
 
 struct PipelineSet {
     std::array<PipelineHandle, kScenePipelineCount> pipelines{};
@@ -205,9 +213,9 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     state->bloom_extract_pso = set.bloom_extract_pso;
     state->bloom_blur_pso = set.bloom_blur_pso;
     state->composite_pso = set.composite_pso;
-    state->linear = device.CreateSampler(MakeWorldSamplerDesc(state->caps));
+    state->linear = device.CreateSampler(MakeLinear2DSamplerDesc());
     state->nearest = device.CreateSampler(MakePixelSamplerDesc());
-    state->anisotropy_enabled = state->caps.supports_anisotropy;
+    state->anisotropy_enabled = false;
     if (!device.Valid(state->linear) || !device.Valid(state->nearest)) {
         return false;
     }

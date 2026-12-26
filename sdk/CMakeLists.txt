@@ -52,7 +52,7 @@ endif()
 include(cmake/game.cmake)
 
 set(_sdk_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
-foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp menu_edit.hpp render.hpp ui.hpp)
+foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp render.hpp ui.hpp)
 	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/openbof/sdk/${_h}" COPYONLY)
 endforeach()
 
@@ -65,7 +65,6 @@ openbof_library(openbof_sdk_api
 		"${_sdk_staged_inc}/openbof/sdk/ecs.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/game_api.hpp"
 		"${_sdk_staged_inc}/openbof/sdk/host_bridge.hpp"
-		"${_sdk_staged_inc}/openbof/sdk/menu_edit.hpp"
 	PUBLIC_LIBS OpenBOF::GameSDK engine::sim engine::core engine::primitives
 )
 

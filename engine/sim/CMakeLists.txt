@@ -23,9 +23,6 @@ set(_engine_sim_sources
 	snapshot/snapshot_binary.cpp
 	snapshot/snapshot_json.cpp
 	snapshot/snapshot_async.cpp
-	snapshot/rewind.cpp
-	snapshot/replay.cpp
-	snapshot/replay_codec.cpp
 	snapshot/save_schema.cpp
 	snapshot/save_schema_codec.cpp
 	module/mod_options.cpp
@@ -54,21 +51,8 @@ set(_engine_sim_sources
 	physics/physics_bodies.cpp
 	physics/physics_character.cpp
 	physics/spatial_hash.cpp
-	physics/nav.cpp
-	physics/nav_build.cpp
 	anim.cpp
-	behavior_tree.cpp
-	behavior_tree_loader.cpp
-	state_machine.cpp
-	ai_tickets.cpp
-	ai_tickets_pools.cpp
-	ai_tickets_bridge.cpp
 )
-if(EMSCRIPTEN)
-	list(APPEND _engine_sim_sources snapshot/rewind_codec_emscripten.cpp)
-else()
-	list(APPEND _engine_sim_sources snapshot/rewind_codec_lz4.cpp)
-endif()
 
 openbof_library(engine_sim
 	TYPE ${_engine_sim_lib_type}
@@ -102,14 +86,8 @@ openbof_library(engine_sim
 		luau_sandbox.hpp
 		physics.hpp
 		spatial_hash.hpp
-		nav.hpp
 		anim.hpp
-		rewind.hpp
-		replay.hpp
 		save_schema.hpp
-		behavior_tree.hpp
-		state_machine.hpp
-		ai_tickets.hpp
 	PUBLIC_LIBS
 		engine::core
 		EnTT::EnTT
@@ -127,18 +105,9 @@ openbof_library(engine_sim
 if(NOT EMSCRIPTEN)
 	target_compile_definitions(engine_sim PRIVATE ENTT_API_EXPORT INTERFACE ENTT_API_IMPORT)
 endif()
-if(EMSCRIPTEN)
-	target_link_libraries(engine_sim PRIVATE ZLIB::ZLIB)
-else()
-	target_link_libraries(engine_sim PRIVATE PkgConfig::ENGINE_LZ4)
-endif()
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_BOX3D=1)
-endif()
-if(ENGINE_RECAST_FOUND AND TARGET RecastNavigation::Recast AND TARGET RecastNavigation::Detour)
-	target_link_libraries(engine_sim PRIVATE RecastNavigation::Recast RecastNavigation::Detour)
-	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_RECAST=1)
 endif()
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_sim PRIVATE
@@ -174,13 +143,8 @@ if(BUILD_TESTING)
 			tests/luau_system_override_test.cpp
 			tests/physics_test.cpp
 			tests/spatial_hash_test.cpp
-			tests/nav_anim_test.cpp
-			tests/replay_test.cpp
 			tests/save_schema_test.cpp
 			tests/entt_modern_test.cpp
-			tests/behavior_tree_test.cpp
-			tests/state_machine_test.cpp
-			tests/ai_tickets_test.cpp
 			tests/engine_contract_test.cpp
 			tests/module_hot_reload_test.cpp
 		LIBS engine::sim
@@ -201,22 +165,6 @@ if(BUILD_TESTING)
 			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 		)
 	endif()
-	if(ENGINE_RECAST_FOUND)
-		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
-	endif()
-
-	openbof_test(engine_sim_alloc_tests
-		SOURCES
-			tests/behavior_tree_test.cpp
-			tests/state_machine_test.cpp
-			tests/ai_tickets_test.cpp
-			${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
-		LIBS engine::sim
-		DEFS
-			OPENBOF_BT_COUNT_ALLOCS=1
-			OPENBOF_HFSM_COUNT_ALLOCS=1
-			OPENBOF_AI_TICKETS_COUNT_ALLOCS=1
-	)
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 	openbof_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars EnTT::EnTT)

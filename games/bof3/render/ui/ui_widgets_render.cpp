@@ -433,11 +433,54 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
     }
 }
 
-[[nodiscard]] StrView FindItemName(const GameContent& content, u32 item_id) noexcept {
+[[nodiscard]] const Item* FindItemById(const GameContent& content, u32 item_id) noexcept {
     for (const auto& item : content.items) {
-        if (item.id == item_id) return item.name;
+        if (item.id == item_id) return &item;
     }
+    return nullptr;
+}
+
+[[nodiscard]] StrView FindItemName(const GameContent& content, u32 item_id) noexcept {
+    if (const Item* it = FindItemById(content, item_id); it != nullptr) return it->name;
     return "Item";
+}
+
+void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
+                            WindowSkin skin, const SkinPalette& pal, const GameContent& content, const Item& item,
+                            const entt::registry& reg, const party::PartyRoster& roster, u32 viewport_w,
+                            u32 viewport_h) {
+    constexpr ChromeRect kPreviewRect{214.0f, 62.0f, 86.0f, 62.0f};
+    constexpr f32 kSmallFontPx = 7.5f;
+    constexpr f32 kTextX = 220.0f;
+    constexpr f32 kStartY = 68.0f;
+    constexpr f32 kStepY = 16.0f;
+    constexpr usize kMaxPreviewMembers = 3u;
+    constexpr u32 kMaxCharBit = 32u;
+    presenter.DrawWindow(out, skin, c, kPreviewRect, kDefaultWindowLayer + 1u);
+    const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(item.slot, 5u));
+    const usize count = std::min(roster.active_members.size(), kMaxPreviewMembers);
+    for (usize i = 0u; i < count; ++i) {
+        const entt::entity m = roster.active_members[i];
+        if (!reg.valid(m)) continue;
+        StrView name = "Ryu";
+        u32 char_bit = 0u;
+        if (const auto* id = reg.try_get<CharacterIdentity>(m)) {
+            if (id->name[0] != '\0') name = StrView{id->name.data()};
+            if (id->character_id < kMaxCharBit) char_bit = 1u << id->character_id;
+        }
+        const bool ok = menu::CampMenu::IsItemEligible(item, char_bit);
+        const f32 ry = kStartY + static_cast<f32>(i) * kStepY;
+        if (!ok) {
+            (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx, std::format("{} --", name), pal.text,
+                                     kDefaultTextLayer + 1u, viewport_w, viewport_h);
+            continue;
+        }
+        const auto d = menu::CampMenu::PreviewEquipDelta(reg, m, item, slot, &content);
+        const openbof::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
+        (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx,
+                                 std::format("{} P{:+d} D{:+d}", name, d.power, d.defense), col, kDefaultTextLayer + 1u,
+                                 viewport_w, viewport_h);
+    }
 }
 
 void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
@@ -591,6 +634,11 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         }
         (void)presenter.DrawText(out, c, cx + kCardPadX, kCardY + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
                                  kDefaultTextLayer, viewport_w, viewport_h);
+        if (!card.status_tag.empty()) {
+            constexpr f32 kCardStatusOffsetX = 32.0f;
+            (void)presenter.DrawText(out, c, cx + kCardStatusOffsetX, kCardY + kCardNameOffsetY, kSmallFontPx,
+                                     card.status_tag, kLowStatColor, kDefaultTextLayer, viewport_w, viewport_h);
+        }
 
         const f32 hp_ratio = card.max_hp > 0 ? static_cast<f32>(card.hp) / static_cast<f32>(card.max_hp) : 0.0f;
         const f32 ap_ratio =
@@ -845,7 +893,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
 
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
                 const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
-                u32 viewport_w, u32 viewport_h) {
+                u32 viewport_w, u32 viewport_h, const entt::registry* registry, const party::PartyRoster* roster) {
     if (!shop.IsOpen()) return;
 
     constexpr f32 kFontPx = 10.0f;
@@ -923,6 +971,13 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
     }
 
     const i64 unit_price = row < listings.size() ? listings[row].unit_price : 0;
+    if (shop.Mode() == menu::ShopMode::Buy && row < listings.size() && registry != nullptr && roster != nullptr) {
+        if (const Item* sel_item = FindItemById(content, listings[row].item_id);
+            sel_item != nullptr && sel_item->category != 0u) {
+            RenderShopEquipPreview(presenter, out, c, skin, pal, content, *sel_item, *registry, *roster, viewport_w,
+                                   viewport_h);
+        }
+    }
     RenderShopQuantityAndConfirm(presenter, out, c, skin, pal, shop.Mode(), unit_price, shop.Quantity(),
                                  shop.ConfirmYes(), tick, viewport_w, viewport_h);
 

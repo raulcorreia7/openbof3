@@ -2,7 +2,6 @@
 
 // Shallow umbrella header for engine::base public APIs.
 
-#include <engine/core/achievements.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_synth.h>
@@ -18,7 +17,6 @@
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/memory/memory_context.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
-#include <engine/core/menu_edit.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>
 #include <engine/core/random/rng.hpp>

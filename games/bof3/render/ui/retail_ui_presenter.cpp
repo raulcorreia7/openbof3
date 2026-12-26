@@ -8,7 +8,6 @@ namespace bof3::ui {
 namespace {
 
 constexpr usize kRgbaBytesPerPixel = 4u;
-constexpr usize kSliceSideCount = 4u;
 constexpr usize kSliceSlotBr = 3u;
 constexpr f32 kCornerPx = 16.0f;
 constexpr f32 kEdgePx = 8.0f;

@@ -32,12 +32,6 @@ def play(
     }
     env["BOF3_SAVE_DIR"] = str(reference / "saves")
     env["SDL_GPU_DRIVER"] = "vulkan"
-    if args.trace_build:
-        env["BOF3_OVERLAY_TRACE"] = str(out)
-        paths = [str(args.trace_build / "openbof"), str(args.build / "lib")]
-        if env.get("LD_LIBRARY_PATH"):
-            paths.append(env["LD_LIBRARY_PATH"])
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(paths)
     for name in (
         "HOME",
         "XDG_CONFIG_HOME",
@@ -82,7 +76,7 @@ def play(
     if args.capture_only:
         cmd.append("--capture-only")
     result = subprocess.run(cmd, env=env, cwd=ROOT, check=False)
-    return trial_result(out, case, result.returncode, traced=bool(args.trace_build))
+    return trial_result(out, case, result.returncode, traced=False)
 
 
 def _check_reference_and_dimensions(

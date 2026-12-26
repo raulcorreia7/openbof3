@@ -71,7 +71,7 @@ void JobSystem::WaitForPinnedTask(const PinnedTask* /*task*/) {
     RunPinnedTasks();
 }
 
-void set_trace_hooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept {
+void SetTraceHooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept {
     g_trace_hooks.begin.store(on_begin, std::memory_order_release);
     g_trace_hooks.end.store(on_end, std::memory_order_release);
 }

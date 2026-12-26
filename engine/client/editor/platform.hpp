@@ -77,13 +77,9 @@ enum InputKeyBits : u32 {
     InputKeyDevConsole = 1u << 31u,
 };
 
-[[nodiscard]] bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
-
-// Returns detected physical system RAM in MiB via platform::QuerySystemRamMb() (0 when unavailable).
-[[nodiscard]] u64 QuerySystemRamMb() noexcept;
-
-// Relative module defaults live in lib/ beside the executable's bin/ directory.
-[[nodiscard]] Str ResolveDefaultModulePath(StrView compiled, StrView argv0);
+using platform::QuerySystemRamMb;
+using platform::ResolveDefaultModulePath;
+using platform::SavePngRgba8;
 
 class IWindowPlatform {
 public:

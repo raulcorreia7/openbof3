@@ -13,7 +13,6 @@ add_library(bof3_render STATIC
 	ui/portrait_atlas.cpp
 	ui/retail_ui_presenter.cpp
 	ui/title_overlay.cpp
-	ui/title_overlay_render.cpp
 	ui/title_overlay_ui_render.cpp
 	ui/ui_widgets_render.cpp
 	ui/view_model_snapshot.cpp

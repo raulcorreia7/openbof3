@@ -89,18 +89,6 @@ constexpr u32 kInputMaskBits = 32u;
 
 } // namespace
 
-bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
-    return platform::SavePngRgba8(path, width, height, pixels);
-}
-
-u64 QuerySystemRamMb() noexcept {
-    return platform::QuerySystemRamMb();
-}
-
-Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
-    return platform::ResolveDefaultModulePath(compiled, argv0);
-}
-
 WidescreenLayout IWindowPlatform::CurrentDisplayLayout() const noexcept {
     return DetectWidescreenLayout(CurrentDisplayInput());
 }

@@ -168,7 +168,7 @@ bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script
 }
 
 bool VerifyStandardFormats(core::FormatRegistry& registry) {
-    const StrID required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
+    const StrID required[] = {kFormatPng, kFormatKtx2, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
     for (StrID fmt : required) {
         if (!registry.HasAdapter(fmt)) {
             std::cerr << "headless: missing registered standard format adapter\n";
@@ -200,13 +200,7 @@ bool VerifyStandardFormats(core::FormatRegistry& registry) {
         0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     };
     auto png_res = registry.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kPngBytes), sizeof(kPngBytes)});
-    if (!png_res) return false;
-
-    // Minimal valid glTF 2.0 JSON
-    const Str sample_gltf = R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"name":"root"}]})";
-    auto gltf_res =
-        registry.Decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(sample_gltf.data()), sample_gltf.size()});
-    return static_cast<bool>(gltf_res);
+    return static_cast<bool>(png_res);
 }
 
 } // namespace headless

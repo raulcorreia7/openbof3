@@ -249,4 +249,26 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
     CHECK(ctrl.Party()[1].position.x <= corner_x + 0.01f);
 }
 
+TEST_CASE("FieldController jump visually elevates leader Y and lands cleanly") {
+    sim::SimWorld world;
+    bof3::FieldMap area{};
+    area.width = 8u;
+    area.height = 8u;
+    area.tiles.assign(64u, 0u);
+    area.cell_flags.resize(64u);
+    area.corner_heights.assign(64u, {0.0f, 0.0f, 0.0f, 0.0f});
+
+    FieldController ctrl{};
+    ctrl.LoadArea(area, Vec3{4.0f, 0.0f, 4.0f}, 5u);
+    f32 max_y = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+        FieldInput in{};
+        in.jump = (i == 0);
+        (void)ctrl.Tick(world, area, in);
+        max_y = std::max(max_y, ctrl.Leader().position.y);
+    }
+    CHECK(max_y > 0.0f);
+    CHECK(ctrl.Leader().position.y == doctest::Approx(0.0f).epsilon(0.05f));
+}
+
 } // namespace

@@ -1,25 +1,21 @@
 #pragma once
 
 #include <bof3/assets/schema/ui_art.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <openbof/contract.hpp>
-#include <openbof/sdk/host_bridge.hpp>
 
-#include <array>
 #include <deque>
 #include <vector>
 
 namespace bof3::ui {
 
+using ::core::cstr;
 using ::core::f32;
-using ::core::Span;
 using ::core::Str;
 using ::core::StrView;
 using ::core::u32;
 using ::core::u64;
 using ::core::u8;
-using ::core::usize;
 
 inline constexpr u8 kWindowPaletteCount = 4u;
 inline constexpr u8 kWindowModeCount = 2u;
@@ -81,7 +77,6 @@ struct ChromeDrawBuffer {
     void PushSprite(const openbof::SpriteDraw& sprite);
 };
 
-// Bound retail UIArt texture handles for 9-slice window frames, tiled swatches, backdrops, and cursors.
 struct NineSliceTextures {
     u64 corner_tl = 0u;
     u64 corner_tr = 0u;
@@ -110,45 +105,5 @@ struct NineSliceTextures {
 [[nodiscard]] cstr WindowPaletteName(u8 palette) noexcept;
 [[nodiscard]] cstr WindowFrameModeName(WindowFrameMode mode) noexcept;
 [[nodiscard]] cstr WindowBackdropName(u8 backdrop) noexcept;
-
-// Binds retail UIArt images into RenderFrameOutput and returns the populated NineSliceTextures handles.
-[[nodiscard]] NineSliceTextures BindUIArtNineSlice(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
-                                                   WindowSkin skin);
-
-// Draws a textured backdrop using the bound retail tapestry strip.
-void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, const NineSliceTextures& textures,
-                        u32 layer = kDefaultBackdropLayer);
-
-// Draws a textured 9-slice retail chrome window. Requires valid NineSliceTextures (no untextured nullptr fallback).
-void DrawChromeWindow(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                      const NineSliceTextures& textures, u32 layer = kDefaultWindowLayer);
-
-// Draws a textured 9-slice retail chrome window directly into RenderFrameOutput using retail UIArt images.
-void DrawRetailWindow(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, WindowSkin skin,
-                      const ViewportCanvas& canvas, ChromeRect logical_rect, u32 layer = kDefaultWindowLayer);
-
-void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, ChromeRect logical_rect, f32 fill_ratio,
-                     openbof::ColorRGBA fill_color, u32 layer = kDefaultGaugeLayer);
-
-// Draws the animated retail pointing-hand menu cursor from UIArt::Cursor (zero ASCII ">" cursor).
-void DrawHandCursor(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, u32 tick,
-                    const NineSliceTextures& textures, u32 layer = kDefaultCursorLayer);
-
-// Draws the animated retail page-advance cursor for dialogue boxes from UIArt::Cursor (zero ASCII "v" cursor).
-void DrawPageCursor(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 size_px, u32 tick,
-                    const NineSliceTextures& textures, u32 layer = kDefaultCursorLayer);
-
-// Draws animated hand/page cursor directly into RenderFrameOutput using UIArt::Cursor.
-void DrawRetailHandCursor(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, const ViewportCanvas& canvas,
-                          f32 lx, f32 ly, f32 height_px, u32 tick, u32 layer = kDefaultCursorLayer);
-void DrawRetailPageCursor(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, const ViewportCanvas& canvas,
-                          f32 lx, f32 ly, f32 size_px, u32 tick, u32 layer = kDefaultCursorLayer);
-
-void DrawChromeText(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, StrView text,
-                    openbof::ColorRGBA color, u32 layer = kDefaultTextLayer);
-
-void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                    Span<const StrView> titles, usize active_index, const NineSliceTextures& textures,
-                    u32 layer = kDefaultTabsLayer);
 
 } // namespace bof3::ui

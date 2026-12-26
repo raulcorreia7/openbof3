@@ -84,69 +84,6 @@ private:
     State m_s{};
 };
 
-class Philox4x3210 {
-public:
-    static constexpr usize kCounterWords = 4u;
-    using Counter = std::array<u32, kCounterWords>;
-    using Key = std::array<u32, 2>;
-    using Block = std::array<u32, kCounterWords>;
-
-    explicit Philox4x3210(u64 key = 0) noexcept;
-    explicit Philox4x3210(Key key, Counter counter = {}) noexcept;
-
-    [[nodiscard]] static Block Eval(Counter ctr, Key key) noexcept;
-
-    void Seek(u64 counter_lo, u64 counter_hi = 0) noexcept;
-    [[nodiscard]] Counter GetCounter() const noexcept { return m_counter; }
-    [[nodiscard]] Key GetKey() const noexcept { return m_key; }
-
-    [[nodiscard]] Block NextBlock() noexcept;
-    [[nodiscard]] u32 NextU32() noexcept;
-    [[nodiscard]] u64 NextU64() noexcept;
-
-private:
-    void IncrementCounter() noexcept;
-
-    Key m_key{};
-    Counter m_counter{};
-    Block m_cached{};
-    u32 m_word_index = static_cast<u32>(kCounterWords);
-};
-
-class ChaCha8 {
-public:
-    static constexpr usize kKeyWords = 8u;
-    static constexpr usize kBlockWords = 16u;
-
-    struct State {
-        std::array<u32, kKeyWords> key{};
-        std::array<u32, 2> nonce{};
-        u64 counter = 0;
-        u32 word_index = static_cast<u32>(kBlockWords);
-
-        constexpr auto operator<=>(const State&) const noexcept = default;
-    };
-
-    explicit ChaCha8(u64 seed = 0) noexcept;
-    explicit ChaCha8(std::array<u32, kKeyWords> key, std::array<u32, 2> nonce = {}, u64 counter = 0) noexcept;
-
-    [[nodiscard]] u32 NextU32() noexcept;
-    [[nodiscard]] u64 NextU64() noexcept;
-    [[nodiscard]] f64 NextF64() noexcept;
-
-    [[nodiscard]] State SaveState() const noexcept;
-    void RestoreState(const State& state) noexcept;
-
-private:
-    void GenerateBlock() noexcept;
-
-    std::array<u32, kKeyWords> m_key{};
-    std::array<u32, 2> m_nonce{};
-    u64 m_counter = 0;
-    std::array<u32, kBlockWords> m_block{};
-    u32 m_word_index = static_cast<u32>(kBlockWords);
-};
-
 // Isolates deterministic named RNG streams derived from a single master seed via SplitMix64.
 class RNGHub {
 public:

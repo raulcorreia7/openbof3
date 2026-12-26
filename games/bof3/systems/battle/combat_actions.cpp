@@ -183,9 +183,53 @@ void ResolveOffensiveItemEffect(entt::registry& reg, entt::entity actor, entt::e
     out.hits_landed = 1u;
 }
 
+[[nodiscard]] const Enemy* LookupEnemyForSteal(const FieldMap* active_field, const GameContent* content,
+                                               u32 enemy_id) noexcept {
+    if (active_field != nullptr) {
+        for (const Enemy& e : active_field->units) {
+            if (e.id == enemy_id) return &e;
+        }
+    }
+    if (content != nullptr) {
+        for (const Enemy& e : content->enemy_catalog) {
+            if (e.id == enemy_id) return &e;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool TryApplyStealSpell(entt::registry& reg, const FieldMap* active_field, const GameContent* content,
+                                      entt::entity target, const Ability& ability, const party::ResolvedAttributes& atk,
+                                      const party::ResolvedAttributes& def, sim::DeterministicRng& rng,
+                                      party::Inventory* inventory, ActionOutcome& out) {
+    constexpr i32 kMinStealPct = 15;
+    if (!ContainsToken(ability.name, "Steal") && !ContainsToken(ability.name, "Pilfer")) return false;
+    const auto* comb = reg.try_get<Combatant>(target);
+    if (comb == nullptr || comb->is_ally) return true;
+    auto& flags = reg.get_or_emplace<CombatFlags>(target);
+    if (flags.stolen) return true;
+    const Enemy* edef = LookupEnemyForSteal(active_field, content, comb->enemy_id);
+    if (edef == nullptr || edef->steal.id == 0u) return true;
+    const i32 base_rate = edef->steal.rate > 0u ? static_cast<i32>(edef->steal.rate) : kMinStealPct;
+    const i32 pct = std::clamp<i32>(base_rate + static_cast<i32>(atk.agility - def.agility), kMinStealPct,
+                                    static_cast<i32>(kPercentFull));
+    if (rng.RollPercent(pct, true)) {
+        flags.stolen = true;
+        if (inventory != nullptr) {
+            (void)party::AddStack(*inventory, MakeDropStackId(edef->steal.category, edef->steal.id), 1);
+        }
+        out.hit = true;
+        out.item_stolen = true;
+        ++out.hits_landed;
+    }
+    return true;
+}
+
 void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity target, const Ability& ability,
                         const party::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
-                        sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out) {
+                        sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out,
+                        party::Inventory* inventory = nullptr, const FieldMap* active_field = nullptr,
+                        const GameContent* content = nullptr) {
     const auto* def = reg.try_get<party::ResolvedAttributes>(target);
     if (def == nullptr) return;
     const auto* def_comb = reg.try_get<Combatant>(target);
@@ -194,6 +238,7 @@ void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity ta
     const auto* def_flags = reg.try_get<CombatFlags>(target);
     const bool immune = def_flags != nullptr && def_flags->damage_immune;
 
+    if (TryApplyStealSpell(reg, active_field, content, target, ability, atk, *def, rng, inventory, out)) return;
     if (TryApplyCureStatusSpell(reg, target, ability, out)) return;
     if (TryApplyStatModifierSpell(reg, target, ability, out)) return;
     if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
@@ -360,7 +405,8 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
 ActionOutcome CombatResolver::ResolveMagic(entt::registry& reg, const GameContent* content, entt::entity actor,
                                            const CommandChoice& choice, Span<const entt::entity> allies,
                                            Span<const entt::entity> enemies, FormationId formation,
-                                           const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus) {
+                                           const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
+                                           party::Inventory* inventory, const FieldMap* active_field) {
     ActionOutcome out{.executed = true};
     Ability ability{};
     if (const Ability* found = FindAbility(content, choice.action_id)) {
@@ -385,7 +431,8 @@ ActionOutcome CombatResolver::ResolveMagic(entt::registry& reg, const GameConten
 
     for (const entt::entity target : targets) {
         if (target == entt::null || !reg.valid(target)) continue;
-        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, out);
+        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, out, inventory, active_field,
+                           content);
     }
     return out;
 }
@@ -441,7 +488,8 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
         return ResolveAttack(reg, actor, choice.target, allies, formation, opts, rng, bus);
     case ActionKind::Ability:
     case ActionKind::Dragon:
-        return ResolveMagic(reg, content, actor, choice, allies, enemies, formation, opts, rng, bus);
+        return ResolveMagic(reg, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
+                            m_active_field);
     case ActionKind::Item:
         return ResolveItem(reg, content, actor, choice, formation, opts, rng, inventory, bus);
     case ActionKind::Defend:

@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -24,49 +23,6 @@ using core::PathFromUtf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
-template <typename MakeActionsFn>
-void UpdateEditorInput(EditorWorkspace& ws, SDLWindowPlatform& window, bool vanilla,
-                       const sim::RenderFrameOutput& frame, SimWorld& world, GameHost& host,
-                       MakeActionsFn&& make_actions, u32& suppressed, u32& live_held, u32& live_pressed) {
-    if (!vanilla && window.ConsumeEditorTogglePressed()) {
-        ws.Toggle();
-        suppressed |= InputKeyScreenshot;
-        live_pressed &= ~InputKeyScreenshot;
-    }
-    if (!ws.IsOpen()) return;
-    const MouseState mouse = window.CurrentMouseState();
-    if (ws.HandleMouse(mouse, frame, &world, &host, make_actions())) {
-        live_pressed &= ~(InputKeyConfirm | InputKeyCancel);
-        live_held &= ~(InputKeyConfirm | InputKeyCancel);
-    }
-}
-
-void PollDevWatchers(DevOverlay& dev_overlay) {
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-    dev_overlay.PollWatchers(ms > 0 ? static_cast<u64>(ms) : 0u);
-}
-
-void FilterDevOverlayKeys(const DevOverlay& dev_overlay, bool& dev_mod_reload_pending, u32& live_held,
-                          u32& live_pressed) noexcept {
-    if (dev_overlay.ConsoleOpen()) {
-        constexpr u32 kDevKeys = InputKeyDevOverlay | InputKeyDevConsole;
-        live_held &= kDevKeys;
-        live_pressed &= kDevKeys;
-    }
-    if (dev_mod_reload_pending) {
-        dev_mod_reload_pending = false;
-        live_pressed |= InputKeyReload;
-    }
-}
-
-[[nodiscard]] bool PollModWatchers(Span<const std::unique_ptr<io::IFileWatcher>> watchers) {
-    bool changed = false;
-    for (const auto& watcher : watchers) {
-        if (!watcher->PollChanges().empty()) changed = true;
-    }
-    return changed;
-}
-
 struct LiveAnalogSample {
     Vec2 move{};
     Vec2 look{};
@@ -79,6 +35,18 @@ struct LiveAnalogSample {
     return {window.AnalogMove(), window.LookAxes(), window.LeftTrigger(), window.RightTrigger()};
 }
 
+constexpr long kMinAutoPresentHz = 60L;
+constexpr long kMaxAutoPresentHz = 360L;
+constexpr i32 kMinimizedWaitMs = 100;
+constexpr i32 kUnfocusedThrottleMs = 33;
+
+[[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf,
+                                         const SDLWindowPlatform& window) noexcept {
+    if (!perf.high_hz_interpolation) return perf.present_hz;
+    if (perf.present_hz != 0u) return perf.present_hz;
+    return static_cast<u32>(std::clamp(std::lround(window.DisplayRefreshHz()), kMinAutoPresentHz, kMaxAutoPresentHz));
+}
+
 } // namespace
 
 void Client::ApplyResetBindings() {
@@ -88,8 +56,6 @@ void Client::ApplyResetBindings() {
     ResetInputBindings();
     SaveInputBindings();
     bridge.last_rebind_status = "Controls reset to defaults";
-    m_overlays.mod_overlay.Reclaim(bridge.frame);
-    m_overlays.mod_overlay.Invalidate();
     m_sim.late_input.clear();
 }
 
@@ -107,56 +73,19 @@ void Client::HandleRebinding() {
         bridge.last_rebind_status = "Bound to " + InputActionMap::ScancodeName(sc);
     }
     bridge.rebind_action_bit = 0u;
-    m_overlays.mod_overlay.Reclaim(bridge.frame);
-    m_overlays.mod_overlay.Invalidate();
     m_sim.late_input.clear();
 }
 
-void Client::SyncDevConsoleInput() {
-    const bool open = m_overlays.dev_overlay.ConsoleOpen();
-    if (open != m_session.dev_console_was_open) {
-        m_session.dev_console_was_open = open;
-        m_present.window.SetTextInputEnabled(open);
-        (void)m_present.window.TakeTextInput();
-        (void)m_present.window.DrainPressedScancodes();
-        return;
-    }
-    if (!open) return;
-    const Str text = m_present.window.TakeTextInput();
-    const auto scancodes = m_present.window.DrainPressedScancodes();
-    m_overlays.dev_overlay.HandleTextAndKeys(text, scancodes);
-}
-
-void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
+void Client::PollLiveInput(u32& suppressed) {
     auto& window = m_present.window;
-    const auto& options = m_sim.options;
     const bool rebinding = m_sim.bridge.rebind_action_bit != 0u;
     if (rebinding || !window.HasFocus()) m_sim.late_input.clear();
     suppressed &= window.InputMask();
     if (rebinding) suppressed |= window.InputMask() | window.PressedMask();
-    const bool block_analog = rebinding || (options.dev_mode && m_overlays.dev_overlay.ConsoleOpen());
-    const LiveAnalogSample analog = SampleLiveAnalog(window, block_analog);
-    u32 live_held = window.InputMask() & ~suppressed;
-    u32 live_pressed = window.PressedMask() & ~suppressed;
-    u32 live_repeated = block_analog ? 0u : (window.RepeatedMask() & ~suppressed);
-    UpdateEditorInput(
-        m_overlays.editor_workspace, window, options.vanilla, m_sim.bridge.frame, m_sim.world, m_sim.host,
-        [this] { return BuildEditorActions(); }, suppressed, live_held, live_pressed);
-    if (m_services.ui_backend && !m_services.mounted_screens.empty()) {
-        const auto mouse = window.CurrentMouseState();
-        (void)m_services.ui_backend->HandleInput(
-            UIInputEvent::PointerMove(mouse.normalized_pos.x * static_cast<f32>(m_sim.bridge.width),
-                                      mouse.normalized_pos.y * static_cast<f32>(m_sim.bridge.height)));
-    }
-    if (options.dev_mode) {
-        PollDevWatchers(m_overlays.dev_overlay);
-        SyncDevConsoleInput();
-        FilterDevOverlayKeys(m_overlays.dev_overlay, m_session.dev_mod_reload_pending, live_held, live_pressed);
-    }
-    if ((mod_live_reload || options.dev_mode) && PollModWatchers(m_overlays.mod_watchers)) {
-        live_pressed |= InputKeyReload;
-    }
-    // Keep short taps and repeat pulses until a simulation tick consumes them, including high refresh frames.
+    const LiveAnalogSample analog = SampleLiveAnalog(window, rebinding);
+    const u32 live_held = window.InputMask() & ~suppressed;
+    const u32 live_pressed = window.PressedMask() & ~suppressed;
+    const u32 live_repeated = rebinding ? 0u : (window.RepeatedMask() & ~suppressed);
     m_sim.late_input.Publish(live_held, live_pressed, analog.move.x, analog.move.y, live_repeated, analog.look.x,
                              analog.look.y, analog.trigger_l, analog.trigger_r);
 }
@@ -164,18 +93,13 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
 void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
     const auto res = fixed_clock.Advance(elapsed);
     m_sim.bridge.present_alpha = res.alpha;
-    const bool editor_frozen =
-        m_overlays.editor_workspace.IsOpen() && (m_overlays.editor_workspace.PlayMode() == EditorPlayMode::Edit ||
-                                                 m_overlays.editor_workspace.PlayMode() == EditorPlayMode::Paused);
-    if (res.sim_ticks > 0u && !editor_frozen) {
+    if (res.sim_ticks > 0u) {
         const auto latched = m_sim.late_input.Latch(true, {});
         Step({latched, res.sim_ticks, {}, {}, {}});
         return;
     }
-    ReclaimOverlays();
     SyncViewportForFrame();
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    DrawOverlays();
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr,
                                  &m_sim.bridge)) {
@@ -212,22 +136,6 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
     }
 }
 
-namespace {
-
-constexpr long kMinAutoPresentHz = 60L;
-constexpr long kMaxAutoPresentHz = 360L;
-constexpr i32 kMinimizedWaitMs = 100;
-constexpr i32 kUnfocusedThrottleMs = 33;
-
-[[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf,
-                                         const SDLWindowPlatform& window) noexcept {
-    if (!perf.high_hz_interpolation) return perf.present_hz;
-    if (perf.present_hz != 0u) return perf.present_hz;
-    return static_cast<u32>(std::clamp(std::lround(window.DisplayRefreshHz()), kMinAutoPresentHz, kMaxAutoPresentHz));
-}
-
-} // namespace
-
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
@@ -256,10 +164,9 @@ void Client::Run() {
         m_present.window.PollEvents(frame_dt);
         ApplyResetBindings();
         HandleRebinding();
-        PollLiveInput(effective_perf.mod_live_reload, suppressed);
+        PollLiveInput(suppressed);
         const auto size = m_present.window.FramebufferSize();
         if (!size.x || !size.y) {
-            // Power-efficient OS-blocking wait while minimized/occluded (zero spin-wait).
             m_present.window.WaitEventTimeoutMs(kMinimizedWaitMs);
             const auto after_wait = Clock::now();
             schedule = FrameSchedule(after_wait + period, period);
@@ -274,7 +181,6 @@ void Client::Run() {
         }
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
         if (allow_bg_throttle && !m_present.window.HasFocus()) {
-            // Throttle background presentation to 30 Hz on unfocused windows to save battery.
             m_present.window.WaitEventTimeoutMs(kUnfocusedThrottleMs);
         }
     }

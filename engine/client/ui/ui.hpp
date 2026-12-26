@@ -6,7 +6,6 @@
 
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
-#include <engine/core/menu_edit.hpp>
 #include <engine/core/strings.hpp>
 
 #include <functional>
@@ -179,13 +178,6 @@ struct GamepadState {
 };
 
 [[nodiscard]] std::vector<GamepadState> PollGamepads();
-
-// --- Explicit Select-to-Edit UI Interaction Model ---
-
-using UIEditMode = core::MenuEditMode;
-using UIOptionRow = core::MenuOptionRow;
-using UICommitEvent = core::MenuCommitEvent;
-using UISelectToEditController = core::MenuEditSystem;
 
 // --- Zero-Heap Per-Frame Arena UI Draw List ---
 

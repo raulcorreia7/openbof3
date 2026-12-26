@@ -122,6 +122,9 @@ public:
     [[nodiscard]] bool ObserveMode() const noexcept { return m_observe_mode; }
     [[nodiscard]] bool TargetAll() const noexcept { return m_target_all; }
     [[nodiscard]] usize TargetCursor() const noexcept { return m_target_cursor; }
+    [[nodiscard]] entt::entity SelectedTarget() const noexcept {
+        return m_target_cursor < m_targets.size() ? m_targets[m_target_cursor] : entt::null;
+    }
     [[nodiscard]] f32 CurrentAngleRad() const noexcept { return m_current_angle_rad; }
     [[nodiscard]] f32 TargetAngleRad() const noexcept { return m_target_angle_rad; }
     [[nodiscard]] StrView ActiveLabel() const noexcept;
@@ -157,6 +160,7 @@ private:
 
 struct BattlePartyCardView {
     StrView name{};
+    StrView status_tag{};
     u32 actor_id = 0u;
     i64 hp = 0;
     i64 max_hp = 1;

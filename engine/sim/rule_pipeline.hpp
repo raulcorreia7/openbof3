@@ -152,11 +152,6 @@ public:
         return &static_cast<Holder<Ctx>*>(it->second.get())->pipeline;
     }
 
-    template <class Ctx> void EraseEmpty(StrID pipeline_id) {
-        const auto* pipeline = find<Ctx>(pipeline_id);
-        if (pipeline && !pipeline->dispatching() && pipeline->size() == 0) m_pipelines.erase(pipeline_id);
-    }
-
     template <class Ctx> [[nodiscard]] bool Accepts(StrID id) const noexcept {
         if (id.empty()) return false;
         const auto it = m_pipelines.find(id);

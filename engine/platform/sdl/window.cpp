@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <platform/input_controller.hpp>
 #include <platform/window.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
@@ -145,18 +144,9 @@ RawGamepadState SampleGamepads(const std::vector<void*>& pads) noexcept {
     return out;
 }
 
-void FeedGamepadsToController(const RawGamepadState& state, InputController& controller) noexcept {
-    for (const auto& [button, action] : controller.GamepadBindings()) {
-        (void)action;
-        const bool down = button < kMaxGamepadButtonBits && (state.buttons_down_mask & (u64{1u} << button)) != 0u;
-        controller.SetGamepadButtonState(button, down);
-    }
-    controller.SetAnalogAxes(state.left_stick, state.right_stick, state.left_trigger, state.right_trigger);
-}
-
 void HandleFocusLost(bool& has_focus, std::span<u8> key_down, MouseState& mouse_state, RawGamepadState& gamepad_state,
                      Str& text_buf, std::vector<u32>& pressed_scancodes, std::vector<u32>& frame_pressed_keys,
-                     std::vector<u32>& frame_pressed_gamepad_buttons, InputController& controller) noexcept {
+                     std::vector<u32>& frame_pressed_gamepad_buttons) noexcept {
     has_focus = false;
     std::ranges::fill(key_down, static_cast<u8>(0u));
     mouse_state.held_buttons = 0u;
@@ -167,16 +157,13 @@ void HandleFocusLost(bool& has_focus, std::span<u8> key_down, MouseState& mouse_
     pressed_scancodes.clear();
     frame_pressed_keys.clear();
     frame_pressed_gamepad_buttons.clear();
-    controller.ClearAllInputs();
 }
 
 void HandleKeyEventSdl(const SDL_Event& ev, bool has_focus, bool text_enabled, std::span<u8> key_down,
-                       u32& last_scancode, std::vector<u32>& pressed_scancodes, std::vector<u32>& frame_pressed_keys,
-                       InputController& controller) {
+                       u32& last_scancode, std::vector<u32>& pressed_scancodes, std::vector<u32>& frame_pressed_keys) {
     const auto sc = static_cast<usize>(ev.key.scancode);
     if (!has_focus || sc >= key_down.size()) return;
     if (ev.key.down && (!ev.key.repeat || text_enabled)) pressed_scancodes.push_back(static_cast<u32>(sc));
-    controller.SetKeyState(static_cast<u32>(sc), ev.key.down, ev.key.repeat);
     if (ev.key.repeat) return;
     key_down[sc] = ev.key.down ? 1u : 0u;
     if (ev.key.down) {
@@ -209,8 +196,8 @@ void HandleMouseEventSdl(const SDL_Event& ev, void* window, UVec2 size, MouseSta
 bool HandleWindowSdlEvent(const SDL_Event& ev, void* window, UVec2& size, DisplayMetrics& metrics, bool& should_close,
                           bool& has_focus, std::span<u8> key_down, MouseState& mouse_state,
                           RawGamepadState& gamepad_state, Str& text_buf, std::vector<u32>& pressed_scancodes,
-                          std::vector<u32>& frame_pressed_keys, std::vector<u32>& frame_pressed_gamepad_buttons,
-                          InputController& controller) noexcept {
+                          std::vector<u32>& frame_pressed_keys,
+                          std::vector<u32>& frame_pressed_gamepad_buttons) noexcept {
     if (ev.type == SDL_EVENT_QUIT || ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
         should_close = true;
         return true;
@@ -232,7 +219,7 @@ bool HandleWindowSdlEvent(const SDL_Event& ev, void* window, UVec2& size, Displa
     }
     if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         HandleFocusLost(has_focus, key_down, mouse_state, gamepad_state, text_buf, pressed_scancodes,
-                        frame_pressed_keys, frame_pressed_gamepad_buttons, controller);
+                        frame_pressed_keys, frame_pressed_gamepad_buttons);
         return true;
     }
     if (ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
@@ -250,8 +237,7 @@ bool IsMouseEventType(u32 type) noexcept {
 void HandleInputSdlEvent(const SDL_Event& ev, void* window, UVec2 size, bool has_focus, bool text_enabled,
                          std::vector<void*>& gamepads, std::span<u8> key_down, u32& last_scancode,
                          MouseState& mouse_state, Str& text_buf, std::vector<u32>& pressed_scancodes,
-                         std::vector<u32>& frame_pressed_keys, std::vector<u32>& frame_pressed_gamepad_buttons,
-                         InputController& controller) {
+                         std::vector<u32>& frame_pressed_keys, std::vector<u32>& frame_pressed_gamepad_buttons) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
         OpenGamepadById(gamepads, ev.gdevice.which);
     } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
@@ -259,8 +245,7 @@ void HandleInputSdlEvent(const SDL_Event& ev, void* window, UVec2 size, bool has
     } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         if (has_focus) frame_pressed_gamepad_buttons.push_back(static_cast<u32>(ev.gbutton.button));
     } else if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) {
-        HandleKeyEventSdl(ev, has_focus, text_enabled, key_down, last_scancode, pressed_scancodes, frame_pressed_keys,
-                          controller);
+        HandleKeyEventSdl(ev, has_focus, text_enabled, key_down, last_scancode, pressed_scancodes, frame_pressed_keys);
     } else if (ev.type == SDL_EVENT_TEXT_INPUT) {
         if (has_focus && text_enabled && ev.text.text != nullptr) text_buf += ev.text.text;
     } else if (has_focus && IsMouseEventType(ev.type)) {
@@ -394,12 +379,6 @@ void SdlWindowHost::WaitEventTimeoutMs(i32 timeout_ms) {
 }
 
 void SdlWindowHost::PollEvents() {
-    InputController dummy;
-    PollEventsInto(dummy, 0.0);
-}
-
-void SdlWindowHost::PollEventsInto(InputController& controller, core::f64 dt_sec) {
-    controller.BeginFrame();
 #if defined(ENGINE_HAS_SDL3)
     m_last_pressed_scancode = 0u;
     m_mouse_state.pressed_buttons = 0u;
@@ -411,17 +390,16 @@ void SdlWindowHost::PollEventsInto(InputController& controller, core::f64 dt_sec
     while (SDL_PollEvent(&ev)) {
         if (HandleWindowSdlEvent(ev, m_window, m_size, m_metrics, m_should_close, m_has_focus, m_key_down,
                                  m_mouse_state, m_gamepad_state, m_text_input_buffer, m_pressed_scancodes,
-                                 m_frame_pressed_keys, m_frame_pressed_gamepad_buttons, controller)) {
+                                 m_frame_pressed_keys, m_frame_pressed_gamepad_buttons)) {
             continue;
         }
         HandleInputSdlEvent(ev, m_window, m_size, m_has_focus, m_text_input_enabled, m_gamepads, m_key_down,
                             m_last_pressed_scancode, m_mouse_state, m_text_input_buffer, m_pressed_scancodes,
-                            m_frame_pressed_keys, m_frame_pressed_gamepad_buttons, controller);
+                            m_frame_pressed_keys, m_frame_pressed_gamepad_buttons);
     }
 
     if (m_has_focus) {
         m_gamepad_state = SampleGamepads(m_gamepads);
-        FeedGamepadsToController(m_gamepad_state, controller);
     } else {
         m_gamepad_state = RawGamepadState{};
     }
@@ -429,7 +407,6 @@ void SdlWindowHost::PollEventsInto(InputController& controller, core::f64 dt_sec
     (void)kAxisNegativeFullScale;
     (void)kAxisPositiveFullScale;
 #endif
-    controller.EndFrame(dt_sec);
 }
 
 void SdlWindowHost::SetTextInputEnabled(bool enabled) noexcept {

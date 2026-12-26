@@ -189,20 +189,11 @@ void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
     constexpr u32 kSfxPitchStep = 0x0120u;
     constexpr i16 kSfxMonoVol = 0x2000;
     constexpr i16 kSfxStereoVol = 0x2400;
-    constexpr u16 kSfxDefaultAdsr1 = 0x00FFu;
+    constexpr u16 kSfxDecayAdsr1 = 0x000Fu;
+    constexpr u16 kSfxDecayAdsr2 = 0x400Fu;
     constexpr u32 kSfxVoiceChannelCount = 8u;
     ++m_sfx_cue_count;
     m_last_sfx_cue = cue_id;
-    HydrateDefaultSpuBank();
-    audio::VoiceParams vp{};
-    vp.start_addr = 0u;
-    vp.loop_addr = 0u;
-    vp.pitch = static_cast<u16>(kSfxBasePitch + (u32{cue_id} * kSfxPitchStep));
-    vp.vol_left = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
-    vp.vol_right = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
-    vp.adsr1 = kSfxDefaultAdsr1;
-    vp.adsr2 = 0x0000u;
-    m_spu_synth.KeyOn(static_cast<u32>(cue_id) % kSfxVoiceChannelCount, vp);
 
     if (openbof::SupportsAudio(m_services) && m_services->audio->play_sound != nullptr) {
         const openbof::SoundCue snd{
@@ -214,7 +205,19 @@ void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
             .spatial = false,
         };
         (void)m_services->audio->play_sound(m_services->host, &snd);
+        return;
     }
+
+    HydrateDefaultSpuBank();
+    audio::VoiceParams vp{};
+    vp.start_addr = 0u;
+    vp.loop_addr = 0u;
+    vp.pitch = static_cast<u16>(kSfxBasePitch + (u32{cue_id} * kSfxPitchStep));
+    vp.vol_left = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.vol_right = m_mono_sound ? kSfxMonoVol : kSfxStereoVol;
+    vp.adsr1 = kSfxDecayAdsr1;
+    vp.adsr2 = kSfxDecayAdsr2;
+    m_spu_synth.KeyOn(static_cast<u32>(cue_id) % kSfxVoiceChannelCount, vp);
 }
 
 void ShellHost::SyncAudioMix() noexcept {
@@ -231,19 +234,43 @@ void ShellHost::PlayTitleMusic() noexcept {
     m_active_music_track = track;
 }
 
-void ShellHost::PlayBattleMusic() noexcept {
+void ShellHost::PlayBattleMusic(u16 encounter_id) noexcept {
     if (m_content == nullptr || m_content->battle_media_ids.empty()) return;
     if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
-    const u32 track = m_content->battle_media_ids.front();
+    u32 track = 0u;
+    if (encounter_id < m_content->battle_media_ids.size()) {
+        track = m_content->battle_media_ids[encounter_id];
+        if (track == 0u && encounter_id < m_content->battle_packages.size() &&
+            m_content->battle_packages[encounter_id].empty()) {
+            return; // Encounter explicitly preserves current area music.
+        }
+    }
+    if (track == 0u) {
+        for (const u32 cand : m_content->battle_media_ids) {
+            if (cand != 0u) {
+                track = cand;
+                break;
+            }
+        }
+    }
     if (track == 0u || track == m_active_music_track) return;
     (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
     m_active_music_track = track;
 }
 
 void ShellHost::PlayVictoryMusic() noexcept {
-    if (m_content == nullptr || m_content->battle_media_ids.size() < 2u) return;
+    if (m_content == nullptr) return;
     if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
-    const u32 track = m_content->battle_media_ids[1];
+    u32 track = 0u;
+    for (usize i = 0u; i < m_content->scores.size() && i < m_content->score_media_ids.size(); ++i) {
+        if (m_content->scores[i] == "Music  battle / 1" && m_content->score_media_ids[i] != 0u) {
+            track = m_content->score_media_ids[i];
+            break;
+        }
+    }
+    if (track == 0u && m_content->battle_media_ids.size() >= 2u) {
+        track = m_content->battle_media_ids[1];
+    }
     if (track == 0u || track == m_active_music_track) return;
     (void)m_services->audio->play_music(m_services->host, track, 1.0f, true);
     m_active_music_track = track;
@@ -351,6 +378,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.scripted = scripted;
     battle.formation = m_battle_formation;
     battle.enemy_defs.assign(enemies.begin(), enemies.end());
+    battle.enemy_death_ticks.assign(battle.enemy_defs.size(), 0u);
     constexpr usize kInitialBattleReserve = 16u;
     battle.popups.reserve(kInitialBattleReserve);
     battle.submenu_entries.reserve(kInitialBattleReserve);
@@ -416,7 +444,8 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     (void)story::battle::BatlIniOverlay::Initialize(reg, m_roster.active_members, ini_req, battle.scheduler,
                                                     m_battle_rng);
     battle.ring.Reset();
-    battle.ring.SetTargetPool(battle.enemies);
+    battle.living_enemy_pool = battle.enemies;
+    battle.ring.SetTargetPool(battle.living_enemy_pool);
     if (encounter_id == 1u) {
         story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
         story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
@@ -443,7 +472,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         }
     }
 
-    PlayBattleMusic();
+    PlayBattleMusic(encounter_id);
     m_scene = std::move(battle);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }

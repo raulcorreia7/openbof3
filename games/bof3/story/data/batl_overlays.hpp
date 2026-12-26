@@ -54,6 +54,7 @@ struct BatlSubOutcome {
     bool escaped = false;
     bool escape_failed = false;
     bool countered = false;
+    bool stolen = false;
     u32 turns_executed = 0u;
     entt::entity acted_actor = entt::null;
     ActionKind acted_kind = ActionKind::None;

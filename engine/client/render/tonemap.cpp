@@ -90,10 +90,6 @@ Vec3 Aces20Tonemap(Vec3 hdr_rgb) noexcept {
     return Vec3{AcesChannel(safe.x), AcesChannel(safe.y), AcesChannel(safe.z)};
 }
 
-Vec3 AcesTonemap(Vec3 hdr_rgb) noexcept {
-    return Aces20Tonemap(hdr_rgb);
-}
-
 namespace {
 
 [[nodiscard]] Vec3 ApplyTonemapHdr(Vec3 exposed, const TonemapParams& params) noexcept {

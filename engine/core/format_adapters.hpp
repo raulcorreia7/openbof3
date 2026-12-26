@@ -3,15 +3,13 @@
 // Standard modder-first & 100% permissive FormatAdapters:
 //   - Textures: PNG/JPEG/BMP/GIF/TGA/WebP/QOI (Wuffs memory-safe decoder) + guarded stb_image exotic fallback,
 //               KTX2 (GPU-ready container + level index + RGBA8 decode)
-//   - Models:   glTF 2.0 (.glb / .gltf via cgltf)
 //   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
-//   - Data:     TOML, JSON, CSV, Markdown (CommonMark/GFM via md4c)
+//   - Data:     TOML, JSON, CSV
 
 #include <engine/core/asset_store.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
-#include <functional>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -28,13 +26,10 @@ inline constexpr StrID kFormatWebp = "webp"_id;
 inline constexpr StrID kFormatQoi = "qoi"_id;
 inline constexpr StrID kFormatImage = "image"_id;
 inline constexpr StrID kFormatKtx2 = "ktx2"_id;
-inline constexpr StrID kFormatGltf = "gltf"_id;
 inline constexpr StrID kFormatWebm = "webm"_id;
 inline constexpr StrID kFormatToml = "toml"_id;
 inline constexpr StrID kFormatJson = "json"_id;
 inline constexpr StrID kFormatCsv = "csv"_id;
-inline constexpr StrID kFormatMd = "md"_id;
-inline constexpr StrID kFormatMarkdown = "markdown"_id;
 
 inline constexpr u32 kDefaultMaxImageDimension = 16384u;
 inline constexpr u64 kDefaultMaxImagePixels = u64{64} * 1024u * 1024u;
@@ -94,78 +89,9 @@ struct DecodedKTX2Header {
     std::vector<byte> rgba8_level0;
 };
 
-struct DecodedModelSummary {
-    usize mesh_count = 0;
-    usize node_count = 0;
-    usize material_count = 0;
-};
-
-struct GLTFMaterialTextures {
-    Opt<usize> base_color;
-    Opt<usize> metallic_roughness;
-    Opt<usize> normal;
-    Opt<usize> occlusion;
-    Opt<usize> emissive;
-};
-
-struct DecodedGLTFTextures {
-    // Material slots index textures in document order. KTX2 payloads retain GPU formats.
-    std::vector<std::shared_ptr<const AssetPayload>> textures;
-    std::vector<GLTFMaterialTextures> materials;
-};
-
-// The caller resolves normalized, model-relative paths against its current asset generation.
-using GLTFRead = std::function<Expected<std::vector<byte>, AssetError>(StrView)>;
-[[nodiscard]] Expected<DecodedGLTFTextures, AssetError> DecodeGltfTextures(ByteSpan raw, const GLTFRead& read = {});
-
 struct DecodedCSV {
     std::vector<std::vector<Str>> rows;
 };
-
-enum class MarkdownFlavor : u8 {
-    CommonMark = 0,
-    GitHub,
-};
-
-struct MarkdownOptions {
-    static constexpr usize kDefaultMaxInputBytes = usize{4} * kBytesPerMiB;
-    static constexpr usize kDefaultMaxOutputBytes = usize{16} * kBytesPerMiB;
-    static constexpr usize kDefaultMaxBlocks = 65536u;
-    static constexpr usize kDefaultMaxSpans = 65536u;
-    static constexpr usize kDefaultMaxNesting = 64u;
-
-    MarkdownFlavor flavor = MarkdownFlavor::CommonMark;
-    usize max_input_bytes = kDefaultMaxInputBytes;
-    usize max_output_bytes = kDefaultMaxOutputBytes;
-    usize max_blocks = kDefaultMaxBlocks;
-    usize max_spans = kDefaultMaxSpans;
-    usize max_nesting = kDefaultMaxNesting;
-};
-
-struct MarkdownHeading {
-    u8 level = 0;
-    Str text;
-};
-
-struct MarkdownLink {
-    Str text;
-    Str url;
-    Str title;
-};
-
-struct MarkdownDocument {
-    // Sanitized HTML fragment. Raw HTML is escaped, URLs are restricted to safe schemes,
-    // and every text/attribute byte is HTML-escaped.
-    Str html;
-    // Text-only rendering with block separation and decoded entities/escapes.
-    Str text;
-    std::vector<MarkdownHeading> headings;
-    std::vector<MarkdownLink> links;
-    std::vector<MarkdownLink> images;
-};
-
-// Validates UTF-8, parses CommonMark/GFM via md4c, and enforces the supplied limits.
-[[nodiscard]] Expected<MarkdownDocument, AssetError> ParseMarkdown(ByteSpan utf8, const MarkdownOptions& options = {});
 
 } // namespace core
 
@@ -208,15 +134,13 @@ OpenWebmAv1Movie(std::vector<byte> owned_bytes) {
 
 // Active link-time backend identifiers (for diagnostics and tests).
 [[nodiscard]] cstr ImageDecoderBackendName() noexcept;
-[[nodiscard]] cstr MeshDecoderBackendName() noexcept;
 [[nodiscard]] cstr Ktx2DecoderBackendName() noexcept;
 
 } // namespace core
 
 namespace core {
 
-// Registers all standard modder-first FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, glTF, WebM/AV1+Opus,
-// TOML, JSON, CSV, Markdown).
+// Registers all standard FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, WebM/AV1+Opus, TOML, JSON, CSV).
 void RegisterStandardFormatAdapters(FormatRegistry& registry);
 void RegisterStandardFormatAdapters(AssetSystem& store);
 

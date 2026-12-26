@@ -7,7 +7,6 @@
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/import/streams.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
-#include <bof3/assets/schema/prototype_keys.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/core/fs/files.hpp>
 
@@ -492,15 +491,7 @@ TEST_CASE("retail_adapter_test: priority_06_scan_only_consumers_and_negative_val
     CheckMediaCatalogBounds(source);
 }
 
-TEST_CASE("retail_adapter_test: c11_importer_abi_and_schema_prototype_keys") {
-    CHECK(bof3::PrototypeKey("item", "healing_herb") == "item.healing_herb");
-    CHECK(bof3::ItemKey(7u) == "item.7");
-    CHECK(bof3::AbilityKey(12u) == "ability.12");
-    CHECK(bof3::EnemyKey(99u) == "enemy.99");
-    CHECK(bof3::AreaKey(24u) == "area.24");
-    CHECK(bof3::CharacterKey("ryu") == "character.ryu");
-    CHECK(bof3::ShopKey(3u) == "shop.3");
-    CHECK(bof3::FormationKey(5u) == "formation.5");
+TEST_CASE("retail_adapter_test: c11_importer_abi") {
 
     char err[256]{};
     CHECK(bof3_importer_open(nullptr, err, sizeof(err)) == nullptr);

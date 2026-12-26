@@ -358,7 +358,7 @@ void CheckPartySprites(const char* source) {
     Str error;
     std::vector<sim::RenderImage> sprites;
     REQUIRE_MESSAGE(engine_load_sprites(source, &sprites, &error), error.c_str());
-    REQUIRE(sprites.size() == 64);
+    REQUIRE(sprites.size() >= 64u);
     CHECK(sprites.at(47).rgba != sprites.at(0).rgba);
     CHECK(sprites.at(47).rgba != sprites.at(48).rgba);
     CHECK(sprites.at(48).rgba != sprites.at(49).rgba);

@@ -11,7 +11,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -29,10 +28,7 @@ using core::PathFromUtf8;
 using core::PathToUtf8;
 namespace fs = std::filesystem;
 
-constexpr f32 kVisualWarningTtlSec = 4.0f;
-constexpr u8 kVisualWarningPriority = 2u;
 constexpr f64 kMaxStreamTickRateHz = 1000.0;
-constexpr u64 kModWatcherDebounceMs = 100u;
 constexpr int kFramePrintPrecision = 9;
 
 f64 ResolveTickSeconds(const PlaybackStream* stream, f64 fallback) {
@@ -84,16 +80,6 @@ void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.stat_file = VfsStatFile;
     bridge.vfs_provider.read_file = VfsReadFile;
     bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
-}
-
-void AttachModWatchers(const Options& options, const HostBridge& bridge,
-                       std::vector<std::unique_ptr<io::IFileWatcher>>& watchers) {
-    if ((!bridge.perf.mod_live_reload || bridge.perf.vanilla_mode) && !options.dev_mode) return;
-    for (const auto& path : options.mods) {
-        if (auto watcher = client::OpenDirectoryWatcher(path, kModWatcherDebounceMs)) {
-            watchers.push_back(std::move(watcher));
-        }
-    }
 }
 
 void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
@@ -180,23 +166,6 @@ void Client::FlushPcmCapture() {
     if (IsPcmCaptureOpen() && !m_session.pcm->stream.flush()) throw std::runtime_error("PCM capture flush failed");
 }
 
-void Client::ConfigureCleanroomServices() {
-    using core::operator""_id;
-    m_services.visuals.SetWarningCallback([this](StrView msg) {
-        (void)m_services.notifications.Push({NotificationSeverity::Warning, "visual.fallback"_id, "Visual Fallback",
-                                             msg, kVisualWarningTtlSec, kVisualWarningPriority, true});
-    });
-    m_services.nextgen.BindExternalServices(&m_services.visuals, &m_services.feedback);
-    m_services.nextgen.SetRumbleCallback([this](const NextGenRumbleEvent& evt) {
-        m_present.window.Rumble(evt.low_frequency, evt.high_frequency, evt.duration_ms);
-    });
-    m_services.overlay_ui = std::make_shared<NativeOverlayBackend>();
-    m_services.rml_ui = std::make_shared<RmlUiBackend>();
-    m_services.ui_backend = m_sim.options.ui_backend == "rml"
-                                ? std::static_pointer_cast<IUIBackend>(m_services.rml_ui)
-                                : std::static_pointer_cast<IUIBackend>(m_services.overlay_ui);
-}
-
 void Client::ConfigureBridgeAndPerf() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
@@ -216,10 +185,6 @@ void Client::ConfigureBridgeAndPerf() {
     MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
     BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
-    if (!options.mods.empty()) {
-        m_overlays.mod_overlay.LoadProfile(options.profile);
-        world.Registry().ctx().emplace<ModStateSnapshot>(m_overlays.mod_overlay.InitialState());
-    }
     core::RuntimePerfConfig perf_cfg =
         options.fluid ? core::RuntimePerfConfig::Fluid(options.present_hz) : core::RuntimePerfConfig{};
     perf_cfg.ApplySystemRamBudget(client::QuerySystemRamMb());
@@ -229,47 +194,6 @@ void Client::ConfigureBridgeAndPerf() {
     {
         using core::operator""_id;
         bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
-    }
-    AttachModWatchers(options, bridge, m_overlays.mod_watchers);
-    if (options.dev_mode) {
-        DevOverlayContext ctx{};
-        ctx.world = &world;
-        ctx.assets = &m_core.assets;
-        ctx.host = &m_sim.host;
-        ctx.renderer = &m_present.renderer;
-        ctx.game_path = options.game;
-        ctx.shader_dir = options.shader_dir;
-        ctx.paused = &m_session.paused;
-        ctx.request_quit = &bridge.request_quit;
-        ctx.before_game_reload = [this] {
-            ReclaimOverlays();
-            m_overlays.mod_overlay.Invalidate();
-            m_sim.late_input.clear();
-        };
-        ctx.trigger_mod_reload = [this] { m_session.dev_mod_reload_pending = true; };
-        ctx.request_step_frames = [this](u32 count) { m_session.pending_dev_steps = count; };
-        m_overlays.dev_overlay.Initialize(std::move(ctx), options.asset_dirs, options.shader_dir);
-    }
-    if (options.editor) {
-        m_overlays.editor_workspace.SetOpen(true);
-    }
-    if (!options.compare_golden.empty()) {
-        m_overlays.editor_workspace.SetGoldenDiffOverlay(true);
-        std::ifstream in(PathFromUtf8(options.compare_golden), std::ios::binary | std::ios::ate);
-        if (in) {
-            const auto sz = in.tellg();
-            if (sz > 0) {
-                std::vector<byte> raw(static_cast<usize>(sz));
-                in.seekg(0, std::ios::beg);
-                if (in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) {
-                    if (auto decoded = core::DecodeImage(raw)) {
-                        m_overlays.golden_rgba = std::move(decoded->rgba8);
-                        m_overlays.golden_w = decoded->width;
-                        m_overlays.golden_h = decoded->height;
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -312,7 +236,6 @@ void Client::Open() {
     if (options.capture_only && !options.offscreen)
         throw std::invalid_argument("capture-only mode requires offscreen commands");
     fs::create_directories(PathFromUtf8(options.profile));
-    ConfigureCleanroomServices();
     ConfigureBridgeAndPerf();
     if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
@@ -330,14 +253,8 @@ void Client::Open() {
     m_present.renderer.SetDisplayConfig(options.display);
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
-    NextGenConfig ng_cfg{};
-    ng_cfg.caps = m_present.renderer.Caps();
-    ng_cfg.viewport_width = bridge.width;
-    ng_cfg.viewport_height = bridge.height;
-    ng_cfg.post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp : Hd2dPresetId::Hd2dBalanced;
-    // Start lean: heavy optional sims stay null (0 bytes) until enabled by scene, area, or mod.
-    ng_cfg.subsystem_mask = options.vanilla ? kNextGenSubsystemsNone : kNextGenSubsystemsLean;
-    m_services.nextgen.Configure(ng_cfg);
+    const auto post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp : Hd2dPresetId::Hd2dBalanced;
+    m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), m_present.renderer.Caps());
     OpenStreamAndMedia();
 }
 
@@ -434,23 +351,12 @@ void Client::PrintFrame() const {
               << " active_media=" << m_present.media.ActiveSelection() << " score=" << f.background_music.value_or(0)
               << " cues=" << m_present.media.LastTriggerCount() << " reloads=" << f.reload_count
               << " generation=" << m_sim.host.ReloadGeneration() << " share=" << m_session.shares;
-    if (m_sim.options.dev_mode) std::cout << " dev_reloads=" << m_overlays.dev_overlay.TotalReloads();
     std::cout << " banner=" << banner << '\n' << std::flush;
 }
 
 void Client::Close() {
     m_present.media.Shutdown();
-    ReclaimOverlays();
-    m_services.nextgen.SetRumbleCallback({});
-    if (m_core.vfs_dev_overlay.Active()) (void)m_core.vfs_dev_overlay.Detach(m_core.dev_vfs);
-    m_overlays.dev_overlay.Shutdown();
-    m_services.ui_backend.reset();
-    m_services.rml_ui.reset();
-    m_services.overlay_ui.reset();
     m_sim.host.Unload();
-    if (auto* saved = m_sim.world.Registry().ctx().find<ModStateSnapshot>();
-        saved && !m_overlays.mod_overlay.SaveBlobs(saved->saves))
-        throw std::runtime_error("Could not save mod data. Check the profile and concurrent edits.");
 }
 
 } // namespace client

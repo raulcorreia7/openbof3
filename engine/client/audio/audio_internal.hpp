@@ -5,20 +5,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace client {
-
-struct SoundWorld::FdnReverbState {
-    static constexpr usize kLines = 8u;
-    static constexpr usize kDelayFrames = 2048u;
-    std::array<std::array<f32, kDelayFrames>, kLines> lines{};
-    std::array<f32, kLines> lp{};
-    usize cursor = 0u;
-    f32 wet = 0.0f;
-    bool active = false;
-};
-
-} // namespace client
-
 namespace client::detail {
 
 inline constexpr f32 kMinPanDistance = 1e-4f;

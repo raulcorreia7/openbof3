@@ -1,7 +1,7 @@
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
-#include <engine/core/save/vfs_save_store.hpp>
+#include <engine/core/save/save_archive.hpp>
 #include <engine/core/vfs/vfs_mount.hpp>
 
 #include <cstring>
@@ -302,25 +302,12 @@ TEST_CASE(
         .equip_slots = {1u, 2u, 3u, 4u, 5u, 6u},
     });
 
-    // 1. ArchiveFormat via io::MemorySaveSlotStore and io::VFSSaveStore (zstd OBSZ).
+    // 1. ArchiveFormat via io::MemorySaveSlotStore.
     io::MemorySaveSlotStore store{"player1"};
     REQUIRE(ArchiveFormat::SaveToSlot(store, "slot_main", src, "Cedar Woods").has_value());
     const auto loaded_from_store = ArchiveFormat::LoadFromSlot(store, "slot_main");
     REQUIRE(loaded_from_store.has_value());
     CHECK(*loaded_from_store == src);
-
-    auto mem_mount = std::make_shared<InMemoryWritableMount>();
-    io::VFSSaveStore vfs_store{
-        mem_mount,
-        io::VFSSaveStoreOptions{.profile_id = "player1", .archive_path = "bof3_saves.obsz", .compress_zstd = true}};
-    REQUIRE(ArchiveFormat::SaveToSlot(vfs_store, "slot_main", src, "Cedar Woods").has_value());
-    io::VFSSaveStore vfs_reloaded{
-        mem_mount,
-        io::VFSSaveStoreOptions{.profile_id = "player1", .archive_path = "bof3_saves.obsz", .compress_zstd = true}};
-    REQUIRE(vfs_reloaded.Reload().has_value());
-    const auto loaded_from_vfs = ArchiveFormat::LoadFromSlot(vfs_reloaded, "slot_main");
-    REQUIRE(loaded_from_vfs.has_value());
-    CHECK(*loaded_from_vfs == src);
 
     // 2. ToJSON / FromJSON round-trip.
     const Str json_str = ToJSON(src);

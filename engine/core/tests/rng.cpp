@@ -178,47 +178,6 @@ TEST_CASE("rng: test_xoshiro256pp_jump_and_split_stream_independence") {
     CHECK(s_dom0_a.GetState() != s_named.GetState());
 }
 
-TEST_CASE("rng: test_philox4x32_10") {
-    Philox4x3210 seq{0xDEADBEEFCAFEBABEULL};
-    std::vector<Philox4x3210::Block> blocks;
-    blocks.reserve(16);
-    for (int i = 0; i < 16; ++i) {
-        blocks.push_back(seq.NextBlock());
-    }
-
-    // Counter seek must jump directly to the exact same block.
-    Philox4x3210 seeker{0xDEADBEEFCAFEBABEULL};
-    seeker.Seek(10);
-    REQUIRE_MESSAGE(seeker.NextBlock() == blocks[10], "Philox4x32_10 seek(10) block mismatch");
-    seeker.Seek(0);
-    REQUIRE_MESSAGE(seeker.NextBlock() == blocks[0], "Philox4x32_10 seek(0) block mismatch");
-
-    // Stateless eval matches stateful next_block.
-    const auto direct = Philox4x3210::Eval({7u, 0u, 0u, 0u}, seeker.GetKey());
-    REQUIRE_MESSAGE(direct == blocks[7], "Philox4x32_10 static eval mismatch");
-}
-
-TEST_CASE("rng: test_chacha8") {
-    ChaCha8 a{0x123456789ABCDEF0ULL};
-    ChaCha8 b{0x123456789ABCDEF0ULL};
-
-    // Consume an odd number of 32-bit words (mid-block)
-    for (int i = 0; i < 23; ++i) {
-        REQUIRE_MESSAGE(a.NextU32() == b.NextU32(), "ChaCha8 determinism failed");
-    }
-
-    // Save mid-block state, advance, then restore and verify exact replay.
-    const ChaCha8::State saved = a.SaveState();
-    std::array<u64, 32> expected{};
-    for (u64& v : expected) v = a.NextU64();
-
-    ChaCha8 restored{0ULL};
-    restored.RestoreState(saved);
-    for (u64 v : expected) {
-        REQUIRE_MESSAGE(restored.NextU64() == v, "ChaCha8 state roundtrip replay mismatch");
-    }
-}
-
 TEST_CASE("rng: test_rng_hub_isolation") {
     RNGHub hub1{77777ULL};
     RNGHub hub2{77777ULL};

@@ -139,8 +139,18 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
     if (m_impl->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
+        bool sw_device = IsSoftwareDriver(m_impl->driver);
+#if defined(SDL_PROP_GPU_DEVICE_NAME_STRING)
+        const SDL_PropertiesID dev_props = SDL_GetGPUDeviceProperties(m_impl->gpu);
+        if (dev_props != 0) {
+            const char* dev_name = SDL_GetStringProperty(dev_props, SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr);
+            if (dev_name != nullptr && IsSoftwareDriver(dev_name)) {
+                sw_device = true;
+            }
+        }
+#endif
         const bool vk10_no_aniso = negotiated.api_major == 1u && negotiated.api_minor == 0u && !negotiated.anisotropy;
-        constrained = vk10_no_aniso || IsSoftwareDriver(m_impl->driver);
+        constrained = vk10_no_aniso || sw_device;
         SDL_LogInfo(SDL_LOG_CATEGORY_RENDER, "SDL_GPU driver=%s api=%u.%u aniso=%d constrained=%d",
                     m_impl->driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
                     constrained ? 1 : 0);

@@ -6,32 +6,26 @@ openbof_library(engine_platform_host
 	HEADER_BASE "${_engine_root}"
 	SOURCES
 		sdl/window.cpp
-		sdl/input_controller.cpp
 		sdl/audio_device.cpp
 		watch/file_watcher.cpp
 	HEADERS
 		platform.hpp
 		memory/memory.hpp
 		sdl/window.hpp
-		sdl/input_controller.hpp
 		sdl/audio_device.hpp
 		watch/file_watcher.hpp
 	PUBLIC_LIBS
 		engine::core
 		ankerl::unordered_dense
-	PRIVATE_LIBS
-		tomlplusplus::tomlplusplus
 )
 
 set(_platform_staged_files)
 foreach(_pair IN ITEMS
 	"engine/platform/window.hpp;engine/platform/sdl/window.hpp"
-	"engine/platform/input_controller.hpp;engine/platform/sdl/input_controller.hpp"
 	"engine/platform/audio_device.hpp;engine/platform/sdl/audio_device.hpp"
 	"engine/platform/file_watcher.hpp;engine/platform/watch/file_watcher.hpp"
 	"platform/platform.hpp;engine/platform/platform.hpp"
 	"platform/window.hpp;engine/platform/sdl/window.hpp"
-	"platform/input_controller.hpp;engine/platform/sdl/input_controller.hpp"
 	"platform/audio_device.hpp;engine/platform/sdl/audio_device.hpp"
 	"platform/file_watcher.hpp;engine/platform/watch/file_watcher.hpp"
 )

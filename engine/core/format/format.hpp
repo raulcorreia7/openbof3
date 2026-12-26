@@ -60,24 +60,6 @@ using core::EncodePNG;
 
 } // namespace core::format::image
 
-namespace core::format::gltf {
-
-using core::DecodedGLTFTextures;
-using core::DecodedModelSummary;
-using core::GLTFMaterialTextures;
-using core::GLTFRead;
-
-[[nodiscard]] inline core::Expected<DecodedGLTFTextures, core::AssetError> DecodeTextures(core::ByteSpan raw,
-                                                                                          const GLTFRead& read = {}) {
-    return core::DecodeGltfTextures(raw, read);
-}
-
-[[nodiscard]] inline core::cstr BackendName() noexcept {
-    return core::MeshDecoderBackendName();
-}
-
-} // namespace core::format::gltf
-
 namespace core::format::video {
 
 using core::IMovieSource;
@@ -131,21 +113,6 @@ namespace core::format::csv {
 using core::DecodedCSV;
 
 } // namespace core::format::csv
-
-namespace core::format::markdown {
-
-using core::MarkdownDocument;
-using core::MarkdownFlavor;
-using core::MarkdownHeading;
-using core::MarkdownLink;
-using core::MarkdownOptions;
-
-[[nodiscard]] inline core::Expected<MarkdownDocument, core::AssetError> Parse(core::ByteSpan utf8,
-                                                                              const MarkdownOptions& options = {}) {
-    return core::ParseMarkdown(utf8, options);
-}
-
-} // namespace core::format::markdown
 
 namespace core::format::zstd {
 
