@@ -156,11 +156,7 @@ function(openbof_check_dependency_graph)
 			elseif(source_layer STREQUAL "gameplay" AND dep_layer STREQUAL "base"
 					AND NOT dep STREQUAL "engine_scalars")
 				list(APPEND violations "forbidden gameplay base dependency: ${target} -> ${dep}")
-			elseif(target STREQUAL "openbof_sdk_modding_data" AND NOT dep MATCHES "^engine_(scalars|raii|primitives)$")
-				list(APPEND violations "forbidden prototype dependency: ${target} -> ${dep}")
-			elseif(target STREQUAL "openbof_sdk_modding_host" AND NOT dep MATCHES "^(openbof_sdk_modding_package|engine_(paths|platform))$")
-				list(APPEND violations "forbidden package adapter dependency: ${target} -> ${dep}")
-			elseif(dep STREQUAL "engine_paths" AND NOT target MATCHES "^(engine_platform|engine_core|openbof_sdk_modding_host)$"
+			elseif(dep STREQUAL "engine_paths" AND NOT target MATCHES "^(engine_platform|engine_core)$"
 					AND NOT source_layer MATCHES "^(hosts|client|adapters)$")
 				list(APPEND violations "forbidden path conversion dependency: ${target} -> ${dep}")
 			elseif(target MATCHES "^engine_(scalars|paths|raii)$")

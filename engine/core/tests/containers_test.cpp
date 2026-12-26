@@ -1,6 +1,9 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/dynamic_bitset.hpp>
+#include <engine/core/memory/gameplay_tags.hpp>
 #include <engine/core/memory/lru_cache.hpp>
+#include <engine/core/memory/mod_bag.hpp>
+#include <engine/core/memory/slot_map.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/memory/string_map.hpp>
@@ -111,6 +114,95 @@ TEST_CASE("containers: SPSCRingBuffer, BoundedLRUCache, StringMap, and buffer Ar
     CHECK(arena.size() > 0u);
     arena.clear();
     CHECK(arena.empty());
+}
+
+TEST_CASE("containers: SlotMap generational safety and swap-and-pop stability") {
+    struct ActorTag {};
+    core::memory::SlotMap<i64, ActorTag> map;
+    map.Reserve(4u);
+
+    const auto a = map.Insert(10);
+    const auto b = map.Insert(20);
+    const auto c = map.Insert(30);
+    CHECK(map.Size() == 3u);
+    CHECK(map.Contains(a));
+    CHECK(*map.Find(b) == 20);
+
+    // Erase middle element; last element moves into its dense slot, preserving handle validity.
+    CHECK(map.Erase(b));
+    CHECK_FALSE(map.Contains(b));
+    CHECK(map.Find(b) == nullptr);
+    CHECK(map.Size() == 2u);
+    CHECK(*map.Find(a) == 10);
+    CHECK(*map.Find(c) == 30);
+
+    // Reusing freed slot increments generation so stale handle b stays invalid (ABA safe).
+    const auto d = map.Insert(40);
+    CHECK(d.index == b.index);
+    CHECK(d.generation != b.generation);
+    CHECK_FALSE(map.Contains(b));
+    CHECK(*map.Find(d) == 40);
+
+    const auto roundtrip = core::memory::SlotHandle<ActorTag>::FromRaw(d.Raw());
+    CHECK(roundtrip == d);
+
+    map.Clear();
+    CHECK(map.Empty());
+    CHECK_FALSE(map.Contains(a));
+    CHECK_FALSE(map.Contains(c));
+    CHECK_FALSE(map.Contains(d));
+}
+
+TEST_CASE("containers: GameplayTag and TagSet hierarchical prefix queries") {
+    core::memory::TagSet tags;
+    tags.Add("State.Debuff.Stun");
+    tags.Add("State.Debuff.Poison");
+    tags.Add("Ability.Spell.Fire");
+
+    CHECK(tags.Size() == 3u);
+    CHECK(tags.HasExact("State.Debuff.Stun"));
+    CHECK_FALSE(tags.HasExact("State.Debuff"));
+    CHECK(tags.HasPrefix("State"));
+    CHECK(tags.HasPrefix("State.Debuff"));
+    CHECK(tags.HasPrefix("State.Debuff.Stun"));
+
+    // Removing one sibling leaves parent prefix intact; removing both clears it.
+    CHECK(tags.Remove("State.Debuff.Stun"));
+    CHECK_FALSE(tags.HasExact("State.Debuff.Stun"));
+    CHECK(tags.HasPrefix("State.Debuff"));
+    CHECK(tags.Remove("State.Debuff.Poison"));
+    CHECK_FALSE(tags.HasPrefix("State.Debuff"));
+    CHECK_FALSE(tags.HasPrefix("State"));
+    CHECK(tags.HasPrefix("Ability"));
+
+    const std::array<core::StrID, 2> need{core::StrID{"Ability.Spell"}, core::StrID{"Ability"}};
+    CHECK(tags.HasAll(need));
+    CHECK(tags.HasAny(need));
+}
+
+TEST_CASE("containers: ModBag namespace isolation, sorted saves, and 53-bit script clamp") {
+    core::memory::ModBag bag;
+    bag.Set("mod_b", "flag", true);
+    bag.Set("mod_a", "note", Str{"hello"});
+    bag.SetScriptInt("mod_a", "huge", core::memory::kScriptSafeIntMax + 999);
+    bag.SetScriptInt("mod_a", "tiny", core::memory::kScriptSafeIntMin - 999);
+
+    REQUIRE(bag.Find("mod_a", "huge") != nullptr);
+    CHECK(std::get<i64>(*bag.Find("mod_a", "huge")) == core::memory::kScriptSafeIntMax);
+    CHECK(std::get<i64>(*bag.Find("mod_a", "tiny")) == core::memory::kScriptSafeIntMin);
+    CHECK(bag.Find("mod_b", "huge") == nullptr);
+
+    const auto sorted = bag.SortedEntries();
+    REQUIRE(sorted.size() == 4u);
+    CHECK(sorted[0].mod_id == "mod_a");
+    CHECK(sorted[0].key == "huge");
+    CHECK(sorted[3].mod_id == "mod_b");
+    CHECK(sorted[3].key == "flag");
+
+    CHECK(bag.ClearMod("mod_a"));
+    CHECK(bag.ModCount() == 1u);
+    bag.Clear();
+    CHECK(bag.Empty());
 }
 
 } // namespace

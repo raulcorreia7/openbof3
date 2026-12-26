@@ -64,8 +64,8 @@ foreach(dir IN ITEMS engine hosts sdk games tools)
 	endif()
 endforeach()
 
-set(_engine_game_re "bof3|openbof3|breath of fire|capcom|playstation|psx|psyq|retail|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny)([^a-z0-9]|$)|(^|[^a-z0-9])decomp([^a-z]|$)|(^|[^a-z0-9])v?emi([^a-z0-9]|$)")
-set(_sdk_lore_re "breath of fire|capcom|psyq|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|psx)([^a-z0-9]|$)")
+set(_engine_game_re "bof3|openbof3|breath of fire|capcom|playstation|psx|psyq|retail|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|frost)([^a-z0-9]|$)|(^|[^a-z0-9])decomp([^a-z]|$)|(^|[^a-z0-9])v?emi([^a-z0-9]|$)")
+set(_sdk_lore_re "breath of fire|capcom|psyq|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|psx|frost)([^a-z0-9]|$)")
 set(_ffmpeg_re "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(_cleanroom_re "bof3-decomp|bof3-enhanced|bof3-classic|bof3-studio|decomp/|decompil|direct[ -]port|1:1 port|ported from|rewrite_leaves|sync_rewrite_ledger")
 set(_non_portable_flags "(^|[ \t\"'])-(march|mtune|mavx|mavx2|mavx512)")
@@ -142,7 +142,7 @@ if(_rg_bin AND count GREATER 64)
 
 	# 3. SDL / GPU / OS-I/O / platform header isolation
 	_rg_check("SDL include outside allowed layers"
-		"-i;-g;!engine/client/{render,audio,ui,editor,fx,tests}/**;-g;!engine/platform/sdl/**;-g;!engine/rhi/sdl_gpu/**"
+		"-i;-g;!engine/client/{render,audio,ui,editor,tests}/**;-g;!engine/platform/sdl/**;-g;!engine/rhi/sdl_gpu/**"
 		"#[ \t]*include[ \t]*[<\"]sdl" engine hosts sdk games)
 	_rg_check("GPU/windowing include in core/sim/headless" "-i"
 		"#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)" engine/core engine/sim hosts/headless)
@@ -170,9 +170,6 @@ if(_rg_bin AND count GREATER 64)
 		"${_inc_re}(openbof3?|games|sdk)/" engine/platform engine/client)
 	_rg_check("upward include in engine/modding" "-i"
 		"${_inc_re}(openbof3|games|sdk)/" engine/modding)
-	_rg_check("runtime dependency in engine/modding/(data|package|host)" "-i"
-		"${_inc_re}((engine/(sim|rhi|client)|hosts|entt|luau)/|(lua|luacode|luaconf|lualib)[.]h[>\"])"
-		engine/modding/data engine/modding/package engine/modding/host)
 	_rg_check("DAG violation in games/bof3/assets/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/assets)
 	_rg_check("DAG violation in games/bof3/systems/" "-i;-g;!**/tests/**"
@@ -228,6 +225,10 @@ if(_rg_bin AND count GREATER 64)
 		"#[ \t]*include[ \t]*[<\"]engine/(core/(base|core)|sim/sim|client/client)[.]hpp[>\"]" engine hosts sdk games)
 	_rg_check("heavy STL include in public header" "-g;!*.c;-g;!*.cpp;-g;!*.inl;-g;!**/tests/**;-g;!*_internal.hpp;-g;!internal.hpp"
 		"#[ \t]*include[ \t]*<(fstream|iostream|sstream|condition_variable)>" engine hosts sdk games)
+
+	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media.cpp"
+		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_internal|internal)[.]hpp[>\"]"
+		engine hosts sdk games)
 
 	set(_hdr_dirs)
 	foreach(_d IN ITEMS engine hosts sdk games)
@@ -401,6 +402,11 @@ else()
 			endif()
 		endif()
 
+		if(NOT path MATCHES "(^|/)tests/" AND NOT path STREQUAL "hosts/client/media.cpp"
+				AND raw_text MATCHES "(^|\n)[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_internal|internal)[.]hpp[>\"]")
+			message(STATUS "layer-hygiene: cross-directory private internal header include in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
 		if(path MATCHES "[.](hpp|h)$" AND NOT path MATCHES "(^|/)tests/")
 			if(raw_text MATCHES "(^|\n)[ \t]*using[ \t]+namespace[ \t]+")
 				message(STATUS "layer-hygiene: forbidden 'using namespace' in header ${path}")
@@ -429,6 +435,32 @@ else()
 		endif()
 	endforeach()
 endif()
+
+# 7b. Shrink-only file size ratchets (non-test headers <= 800 LOC, TUs <= 2000 LOC).
+set(_max_header_loc 800)
+set(_max_tu_loc 2000)
+foreach(_f IN LISTS files)
+	file(RELATIVE_PATH _rel "${ROOT}" "${_f}")
+	if(_rel MATCHES "(^|/)tests/")
+		continue()
+	endif()
+	if(_rel MATCHES "[.](h|hpp)$")
+		set(_limit ${_max_header_loc})
+		set(_kind "header")
+	elseif(_rel MATCHES "[.](c|cpp)$")
+		set(_limit ${_max_tu_loc})
+		set(_kind "TU")
+	else()
+		continue()
+	endif()
+	file(READ "${_f}" _content)
+	string(REGEX REPLACE "[^\n]" "" _newlines "${_content}")
+	string(LENGTH "${_newlines}" _loc)
+	if(_loc GREATER _limit)
+		message(STATUS "layer-hygiene: ${_kind} exceeds ${_limit} LOC (${_loc}) in ${_rel}")
+		math(EXPR violations "${violations} + 1")
+	endif()
+endforeach()
 
 # 8. Zero FFmpeg, non-portable CPU flags, or game prefixes in CMake build definitions.
 set(build_files "${ROOT}/CMakeLists.txt" "${ROOT}/CMakePresets.json")

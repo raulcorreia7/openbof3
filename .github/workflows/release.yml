@@ -47,6 +47,8 @@ jobs:
               tag_version = ref_name[1:]
               if tag_version != version:
                   sys.exit(f"Tag version {tag_version} does not match CMakeLists.txt version {version}")
+              if version == "1.0.0" and os.environ.get("ALLOW_STABLE_V1") != "1":
+                  sys.exit("Refusing stable v1.0.0 tag; ship v1.0.0-rc.N until joint stability sign-off")
 
           changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
           if not re.search(rf"^## \[{re.escape(version)}\]", changelog, flags=re.MULTILINE):
@@ -64,7 +66,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential git cmake ninja-build ccache pkg-config patchelf python3 python3-yaml \
             libspdlog-dev libglm-dev zlib1g-dev libzstd-dev liblz4-dev \
-            libsimdjson-dev libopus-dev libdav1d-dev librecast-dev \
+            libsimdjson-dev libopus-dev libdav1d-dev \
             libminiaudio-dev libvorbis-dev libopusfile-dev libsdl3-dev \
             libshaderc-dev libharfbuzz-dev libfreetype-dev \
             mesa-vulkan-drivers libvulkan1
@@ -165,9 +167,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           VERSION="${TAG#v}"
+          EXTRA_ARGS=()
+          if [[ "$VERSION" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
           gh release create "$TAG" \
             --draft \
             --verify-tag \
+            "${EXTRA_ARGS[@]}" \
             --title "OpenBOF $VERSION" \
             --notes-file notes.md \
             dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS.txt

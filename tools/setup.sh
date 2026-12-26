@@ -26,7 +26,7 @@ print_windows_guidance() {
     cat <<'EOF'
 Windows build setup guidance (no global environment modified):
   - MSVC + vcpkg: install Visual Studio 2022/2026 C++ workload, CMake, Ninja, Python 3, pkg-config, and vcpkg packages:
-      vcpkg install spdlog glm zlib zstd lz4 simdjson opus dav1d recastnavigation sdl3 shaderc harfbuzz freetype
+      vcpkg install spdlog glm zlib zstd lz4 simdjson opus dav1d sdl3 shaderc harfbuzz freetype
   - MSYS2 (ucrt64): install mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,pkgconf,python,spdlog,glm,zlib,zstd,lz4,simdjson,opus,dav1d,sdl3,shaderc,harfbuzz,freetype}
   - Set CMAKE_PREFIX_PATH and PKG_CONFIG_PATH to your vcpkg or MSYS2 prefix before configuring.
 EOF
@@ -35,7 +35,7 @@ EOF
 case "$os_name" in
     Linux)
         if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null; then
-            packages=(base-devel git cmake ninja pkgconf python spdlog glm zlib zstd lz4 simdjson opus dav1d recastnavigation)
+            packages=(base-devel git cmake ninja pkgconf python spdlog glm zlib zstd lz4 simdjson opus dav1d)
             if [[ $preset != linux-sdk ]]; then
                 packages+=(miniaudio libvorbis opusfile sdl3 shaderc harfbuzz freetype2)
             fi
@@ -51,7 +51,7 @@ case "$os_name" in
             install=(pacman -S --needed)
         elif [[ -f /etc/debian_version ]] && command -v apt-get >/dev/null; then
             candidates=(build-essential git cmake ninja-build pkg-config python3 libspdlog-dev libglm-dev
-                zlib1g-dev libzstd-dev liblz4-dev libsimdjson-dev libopus-dev libdav1d-dev librecast-dev)
+                zlib1g-dev libzstd-dev liblz4-dev libsimdjson-dev libopus-dev libdav1d-dev)
             if [[ $preset != linux-sdk ]]; then
                 candidates+=(libminiaudio-dev libvorbis-dev libopusfile-dev libsdl3-dev libshaderc-dev
                     libharfbuzz-dev libfreetype-dev)

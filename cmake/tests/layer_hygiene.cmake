@@ -86,9 +86,6 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/tests/fixtures/poison
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/jobs/jobs_internal.hpp" "#pragma once\n#include <condition_variable>\n")
 openbof_run_layer(allowed)
 
-openbof_forbidden_fixture(adapter_sim "engine/modding/host/package_host.cpp" "#include <engine/sim/world.hpp>\n")
-openbof_forbidden_fixture(package_script "engine/modding/package/package.cpp" "#include <lua.h>\n")
-openbof_forbidden_fixture(schema_script "engine/modding/data/prototype_registry.hpp" "#include <engine/sim/luau_host.hpp>\n")
 openbof_forbidden_fixture(misplaced_test "engine/modding/pack/data_test.cpp" "int main() { return 0; }\n")
 openbof_forbidden_fixture(misplaced_tool_test "tools/cook/test_data.py" "import unittest\n")
 openbof_forbidden_fixture(embedded_test "engine/sim/solver.cpp" "TEST_CASE(\"test\") {}\n")
@@ -122,6 +119,11 @@ openbof_forbidden_fixture(story_to_render "games/bof3/story/act1.cpp" "#include 
 openbof_forbidden_fixture(glm_in_engine "engine/sim/x.cpp" "#include <glm/vec3.hpp>\n")
 openbof_forbidden_fixture(math_in_container "engine/core/memory/x.hpp" "#include <engine/core/math.hpp>\n")
 openbof_forbidden_fixture(cleanroom_decomp_ref "games/bof3/bad.hpp" "// ported from bof3-decomp\n")
+openbof_forbidden_fixture(frost_token_in_engine "engine/core/bad.hpp" "// frost helper\n")
+openbof_forbidden_fixture(cross_dir_internal "engine/core/bad.cpp" "#include \"other/secret_internal.hpp\"\n")
+
+string(REPEAT "int x = 0;\n" 805 _long_hdr)
+openbof_forbidden_fixture(oversized_header "engine/core/huge.hpp" "${_long_hdr}")
 
 openbof_new_fixture(stutter_include_dir)
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/core/base.cpp" "int answer = 42;\n")

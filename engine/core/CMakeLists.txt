@@ -232,8 +232,11 @@ if(BASE_BUILD_RUNTIME)
 			audio_synth.h
 			log/log.hpp
 			memory/arena.hpp
+			memory/gameplay_tags.hpp
 			memory/heap_box.hpp
 			memory/memory.hpp
+			memory/mod_bag.hpp
+			memory/slot_map.hpp
 			memory/vm.hpp
 			memory/dynamic_bitset.hpp
 			memory/lru_cache.hpp

@@ -3,7 +3,6 @@
 
 set(OPENBOF_RUNTIME_LIB_TYPE STATIC CACHE INTERNAL "Static runtime linkage for Emscripten")
 set(OPENBOF3_LUAU_CODEGEN OFF CACHE BOOL "Native Luau CodeGen is unavailable on wasm32" FORCE)
-set(ENABLE_RECAST OFF CACHE BOOL "RecastNavigation is disabled on wasm32" FORCE)
 set(ENABLE_BENCHMARKS OFF CACHE BOOL "Host microbenchmarks are disabled on wasm32" FORCE)
 set(ENABLE_BOX3D OFF CACHE BOOL "Use deterministic built-in physics on wasm32" FORCE)
 
