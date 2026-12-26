@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <mutex>
 #include <mz.h>
 #include <mz_strm.h>
 #include <mz_zip.h>
@@ -21,6 +22,13 @@ constexpr u16 kUnixFileTypeMask = 0170000u;
 constexpr u16 kUnixSymlinkType = 0120000u;
 constexpr u8 kHostSystemUnix = 3u;
 constexpr u8 kHostSystemMacos = 19u;
+
+// minizip-ng parses DOS timestamps via libc mktime(), which mutates global tzname state.
+// Serialize only the tiny header-parse calls; decompression (mz_zip_entry_read) stays fully parallel.
+std::mutex& ZipHeaderMutex() noexcept {
+    static std::mutex mutex;
+    return mutex;
+}
 
 struct ByteSourceStream {
     mz_stream base{};
@@ -216,13 +224,18 @@ struct IndexedDirectory {
     }
 
     u64 remaining = limits.max_total_size;
-    i32 err = mz_zip_goto_first_entry(session.zip);
+    i32 err = MZ_OK;
+    {
+        std::scoped_lock lock(ZipHeaderMutex());
+        err = mz_zip_goto_first_entry(session.zip);
+    }
     u64 seen = 0u;
     while (err == MZ_OK) {
         ++seen;
         if (auto ok = ValidateAndRecordEntry(session.zip, limits, remaining, owned_names, entries); !ok) {
             return std::unexpected(ok.error());
         }
+        std::scoped_lock lock(ZipHeaderMutex());
         err = mz_zip_goto_next_entry(session.zip);
     }
     if (err != MZ_END_OF_LIST || seen != entry_count) return std::unexpected(VfsError::Corrupt);
@@ -253,8 +266,11 @@ public:
 
         MzReadSession session(*m_source);
         if (session.Open() != MZ_OK) return std::unexpected(VfsError::Corrupt);
-        if (mz_zip_goto_entry(session.zip, item.cd_offset) != MZ_OK) return std::unexpected(VfsError::Corrupt);
-        if (mz_zip_entry_read_open(session.zip, 0, nullptr) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+        {
+            std::scoped_lock lock(ZipHeaderMutex());
+            if (mz_zip_goto_entry(session.zip, item.cd_offset) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+            if (mz_zip_entry_read_open(session.zip, 0, nullptr) != MZ_OK) return std::unexpected(VfsError::Corrupt);
+        }
 
         std::vector<std::byte> bytes(static_cast<usize>(item.size));
         usize total_read = 0u;

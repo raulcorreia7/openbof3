@@ -130,7 +130,7 @@ With `add_subdirectory(engine/base)`, opt into `BASE_ZIP` for the zlib archive r
 
 ### Cross-build checks
 
-Use a separate build directory per toolchain. A cross toolchain may restrict package searches to its target root. Point `EngineSDK_DIR` at `<prefix>/share/cmake/EngineSDK` for the module contract and `OpenBOFGameplay_DIR` at `<prefix>/share/cmake/EngineSDKGameplay` for rules and video.
+Use a separate build directory per toolchain. A cross toolchain may restrict package searches to its target root. Point `EngineSDK_DIR` at `<prefix>/share/cmake/EngineSDK` for the module contract and `OpenBOFGameplay_DIR` at `<prefix>/share/cmake/OpenBOFGameplay` for rules and video.
 
 | Target | Verified here | Still needs a native check |
 | --- | --- | --- |

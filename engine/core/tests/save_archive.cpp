@@ -113,7 +113,8 @@ TEST_CASE("foundation_io_save_archive_errors_and_memory_store") {
     // Bit-flip CRC mismatch.
     {
         auto bad = *encoded;
-        bad.back() ^= byte{0x01};
+        REQUIRE(!bad.empty());
+        if (!bad.empty()) bad[bad.size() - 1u] ^= byte{0x01};
         const auto res = DecodeSaveArchive(bad);
         REQUIRE_FALSE(res.has_value());
         CHECK(res.error() == SaveArchiveError::ChecksumMismatch);

@@ -21,7 +21,6 @@ namespace {
 constexpr usize kSha256HexLen = 64u;
 constexpr StrView kSha256Prefix = "sha256:";
 constexpr usize kMaxCookManifestBytes = usize{64} * kBytesPerMiB;
-constexpr usize kMaxCookJsonDepth = 64u;
 
 [[nodiscard]] StrView Trim(StrView sv) noexcept {
     while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {

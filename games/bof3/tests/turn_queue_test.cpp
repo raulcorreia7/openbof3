@@ -190,7 +190,6 @@ TEST_CASE("TurnQueue insert_first handles wide cursors and battler IDs without b
 }
 
 TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and callback order") {
-    TurnQueue policy;
     OptionalSlots<3> order{{Index{5}, Index{2}, std::nullopt}};
     AttackContext context;
     const auto count = TurnQueue::ApplyQueueAttacks({0u, SlotsOver(order), 3u}, context);
@@ -296,7 +295,6 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
 }
 
 TEST_CASE("TurnQueue reprisal guards preserve branch order and leave hooks unused on short-circuit") {
-    TurnQueue policy;
     {
         auto input = BaseReprisal();
         input.pending = true;
@@ -377,7 +375,6 @@ TEST_CASE("TurnQueue reprisal guards preserve branch order and leave hooks unuse
 }
 
 TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule") {
-    TurnQueue policy;
     ReprisalContext context;
     context.threshold = 40u;
     context.roll = 39;

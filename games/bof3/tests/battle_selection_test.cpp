@@ -22,7 +22,6 @@ constexpr u8 kNone = 0xFF;
 constexpr u16 kStatusParalyzed = 1u << 2;
 constexpr u16 kStatusConfused = 1u << 5;
 constexpr u16 kStatusSleeping = 1u << 6;
-constexpr u16 kStatusEgg = 1u << 11;
 constexpr u16 kStatusKo = 1u << 14;
 
 struct Fixture {

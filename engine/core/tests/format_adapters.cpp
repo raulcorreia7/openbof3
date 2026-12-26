@@ -205,7 +205,9 @@ u32 TestCrc32(const u8* data, usize len) noexcept {
 }
 
 std::vector<byte> MakePngHeaderOnly(u32 width, u32 height) {
-    std::vector<u8> out = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    std::vector<u8> out;
+    out.reserve(64u);
+    out.insert(out.end(), {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au});
     auto push_be32 = [&](u32 v) {
         out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
         out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));

@@ -64,7 +64,7 @@ struct Event {
     u64 c{};
     u64 d{};
 
-    friend constexpr bool operator==(const Event&, const Event&) noexcept = default;
+    constexpr bool operator==(const Event&) const noexcept = default;
 };
 
 struct Member {
