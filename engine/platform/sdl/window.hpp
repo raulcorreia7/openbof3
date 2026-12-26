@@ -5,6 +5,7 @@
 #include <engine/core/strings.hpp>
 
 #include <array>
+#include <atomic>
 #include <vector>
 
 namespace platform {
@@ -27,6 +28,12 @@ inline constexpr u32 kDefaultWindowHeight = 720u;
 inline constexpr u8 kMouseButtonLeft = 1u << 0u;
 inline constexpr u8 kMouseButtonRight = 1u << 1u;
 inline constexpr u8 kMouseButtonMiddle = 1u << 2u;
+
+enum class VSyncMode : u8 {
+    Adaptive = 0,
+    On,
+    Off,
+};
 
 struct WindowDesc {
     Str title = "Engine";
@@ -113,7 +120,11 @@ public:
     [[nodiscard]] void* NativeWindow() const noexcept { return m_window; }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept;
     [[nodiscard]] bool HasFocus() const noexcept;
-    [[nodiscard]] f32 DisplayRefreshHz() const noexcept;
+    [[nodiscard]] f32 DisplayRefreshHz() const noexcept { return m_refresh_hz; }
+    void SetVSyncMode(VSyncMode mode) noexcept;
+    [[nodiscard]] VSyncMode CurrentVSyncMode() const noexcept {
+        return static_cast<VSyncMode>(m_vsync_mode.load(std::memory_order_acquire));
+    }
     [[nodiscard]] u32 LastPressedScancode() const noexcept { return m_last_pressed_scancode; }
     void SetTextInputEnabled(bool enabled) noexcept;
     [[nodiscard]] bool TextInputEnabled() const noexcept { return m_text_input_enabled; }
@@ -133,6 +144,8 @@ private:
     void* m_window = nullptr;
     UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
     DisplayMetrics m_metrics{};
+    f32 m_refresh_hz = 60.0f;
+    std::atomic<u8> m_vsync_mode{static_cast<u8>(VSyncMode::On)};
     bool m_should_close = false;
     bool m_has_focus = true;
     bool m_video_inited = false;

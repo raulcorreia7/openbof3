@@ -18,6 +18,7 @@ using platform::IWindowHost;
 using platform::MouseState;
 using platform::RawGamepadState;
 using platform::SdlWindowHost;
+using platform::VSyncMode;
 using platform::WindowDesc;
 } // namespace platform::sdl
 

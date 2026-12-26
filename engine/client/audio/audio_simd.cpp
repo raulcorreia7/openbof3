@@ -1,10 +1,6 @@
 #include <engine/client/audio.hpp>
 #include <engine/core/hardware_caps.hpp>
 
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL_cpuinfo.h>
-#endif
-
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
   #include <immintrin.h>
   #define ENGINE_AUDIO_SIMD_X86_ATTR 1
@@ -74,7 +70,6 @@ __attribute__((target("sse2"))) void MixAddStereoSse2(f32* ENGINE_RESTRICT dst, 
     MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
 
-// Keep pure AVX2 without assuming FMA because SDL3 reports SDL_HasAVX2() but not FMA separately.
 __attribute__((target("avx2"))) void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
                                                       usize frame_count, f32 gain_l, f32 gain_r) noexcept {
     constexpr usize kAvx2StereoFramesPerIter = 4u;
@@ -85,6 +80,20 @@ __attribute__((target("avx2"))) void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, 
         const __m256 s = _mm256_loadu_ps(src + idx);
         const __m256 d = _mm256_loadu_ps(dst + idx);
         _mm256_storeu_ps(dst + idx, _mm256_add_ps(d, _mm256_mul_ps(s, gains)));
+    }
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+}
+
+__attribute__((target("avx2,fma"))) void MixAddStereoAvx2Fma(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
+                                                             usize frame_count, f32 gain_l, f32 gain_r) noexcept {
+    constexpr usize kAvx2StereoFramesPerIter = 4u;
+    const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
+    usize f = 0;
+    for (; f + kAvx2StereoFramesPerIter <= frame_count; f += kAvx2StereoFramesPerIter) {
+        const usize idx = f * 2u;
+        const __m256 s = _mm256_loadu_ps(src + idx);
+        const __m256 d = _mm256_loadu_ps(dst + idx);
+        _mm256_storeu_ps(dst + idx, _mm256_fmadd_ps(s, gains, d));
     }
     MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
@@ -135,23 +144,15 @@ void MixAddStereoWasmSimd(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT s
 #endif
 
 MixerDispatch SelectMixer() noexcept {
-#if defined(ENGINE_HAS_SDL3)
-  #if ENGINE_AUDIO_SIMD_X86_ATTR
-    if (SDL_HasAVX2()) return {&MixAddStereoAvx2, "SDL3/AVX2"};
-    if (SDL_HasSSE2()) return {&MixAddStereoSse2, "SDL3/SSE2"};
-  #elif ENGINE_AUDIO_SIMD_MSVC_SSE2
-    if (SDL_HasSSE2()) return {&MixAddStereoSse2, "SDL3/SSE2"};
-  #elif ENGINE_AUDIO_SIMD_NEON
-    if (SDL_HasNEON()) return {&MixAddStereoNeon, "SDL3/NEON"};
-  #endif
-#elif ENGINE_AUDIO_SIMD_X86_ATTR
-    const core::CpuCapabilities caps = core::ProbeCpuCapabilities();
+#if ENGINE_AUDIO_SIMD_X86_ATTR
+    const core::CpuCapabilities& caps = core::CpuFeatures();
+    if (caps.has_avx2 && caps.has_fma) return {&MixAddStereoAvx2Fma, "CPU/AVX2+FMA"};
     if (caps.has_avx2) return {&MixAddStereoAvx2, "CPU/AVX2"};
     if (caps.has_sse2) return {&MixAddStereoSse2, "CPU/SSE2"};
 #elif ENGINE_AUDIO_SIMD_MSVC_SSE2
-    return {&MixAddStereoSse2, "SSE2"};
+    return {&MixAddStereoSse2, "CPU/SSE2"};
 #elif ENGINE_AUDIO_SIMD_NEON
-    return {&MixAddStereoNeon, "NEON"};
+    return {&MixAddStereoNeon, "CPU/NEON"};
 #elif ENGINE_AUDIO_SIMD_WASM
     return {&MixAddStereoWasmSimd, "WASM/SIMD128"};
 #endif

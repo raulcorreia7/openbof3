@@ -1,5 +1,7 @@
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/math/pixel_simd.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
@@ -117,6 +119,34 @@ TEST_CASE("perf_primitives: AsyncTextureDecoder decodes off-thread with Wuffs/st
     CHECK(decoder.Invalidate("mod.tex.hero"_id));
     CHECK(decoder.TryGet("mod.tex.hero"_id) == nullptr);
     CHECK(decoder.Stats().completed_decodes == 1u);
+}
+
+TEST_CASE("perf_primitives: CpuFeatures and UnpackRgb24ToRgba8 runtime SIMD match scalar across all tail lengths") {
+    const CpuCapabilities& caps = CpuFeatures();
+    CHECK(caps.logical_cores >= 1u);
+    CHECK(!CpuSimdLevelName(caps.simd_level).empty());
+    CHECK(PixelSimdTargetName() != nullptr);
+
+    for (usize count = 0u; count <= 67u; ++count) {
+        std::vector<u8> src(count * 3u);
+        for (usize i = 0u; i < src.size(); ++i) src[i] = static_cast<u8>((i * 37u + 13u) & 0xFFu);
+        std::vector<u8> dst(count * 4u, 0u);
+        UnpackRgb24ToRgba8(src.data(), dst.data(), count);
+        for (usize p = 0u; p < count; ++p) {
+            CHECK(dst[p * 4u + 0u] == src[p * 3u + 0u]);
+            CHECK(dst[p * 4u + 1u] == src[p * 3u + 1u]);
+            CHECK(dst[p * 4u + 2u] == src[p * 3u + 2u]);
+            CHECK(dst[p * 4u + 3u] == 0xFFu);
+        }
+    }
+
+    constexpr usize kFramePixels = 320u * 240u;
+    std::vector<u8> frame_src(kFramePixels * 3u, 0x5Au);
+    std::vector<u8> frame_dst(kFramePixels * 4u, 0u);
+    UnpackRgb24ToRgba8(frame_src.data(), frame_dst.data(), kFramePixels);
+    CHECK(frame_dst[0] == 0x5Au);
+    CHECK(frame_dst[3] == 0xFFu);
+    CHECK(frame_dst.back() == 0xFFu);
 }
 
 } // namespace

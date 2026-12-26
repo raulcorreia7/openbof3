@@ -24,9 +24,11 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
     __builtin_cpu_init();
     out.has_sse2 = __builtin_cpu_supports("sse2") != 0;
+    out.has_ssse3 = __builtin_cpu_supports("ssse3") != 0;
     out.has_sse42 = __builtin_cpu_supports("sse4.2") != 0;
     out.has_avx = __builtin_cpu_supports("avx") != 0;
     out.has_avx2 = __builtin_cpu_supports("avx2") != 0;
+    out.has_fma = __builtin_cpu_supports("fma") != 0;
     out.has_avx512f = __builtin_cpu_supports("avx512f") != 0;
 #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     int leaf0[4]{};
@@ -35,9 +37,11 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
         int leaf1[4]{};
         __cpuid(leaf1, 1);
         out.has_sse2 = (leaf1[3] & (1 << 26)) != 0;
+        out.has_ssse3 = (leaf1[2] & (1 << 9)) != 0;
         out.has_sse42 = (leaf1[2] & (1 << 20)) != 0;
         const bool has_osxsave = (leaf1[2] & (1 << 27)) != 0;
         const bool cpu_avx = (leaf1[2] & (1 << 28)) != 0;
+        const bool cpu_fma = (leaf1[2] & (1 << 12)) != 0;
         u64 xcr0 = 0u;
         if (has_osxsave) {
             xcr0 = _xgetbv(0);
@@ -45,6 +49,7 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
         const bool os_ymm = (xcr0 & 0x6u) == 0x6u;
         const bool os_zmm = (xcr0 & 0xE6u) == 0xE6u;
         out.has_avx = cpu_avx && os_ymm;
+        out.has_fma = cpu_fma && os_ymm;
         if (leaf0[0] >= 7 && os_ymm) {
             int leaf7[4]{};
             __cpuidex(leaf7, 7, 0);
@@ -59,9 +64,11 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
 
 [[nodiscard]] CpuSimdLevel ResolveHighestSimd(const CpuCapabilities& caps) noexcept {
     if (caps.has_avx512f) return CpuSimdLevel::Avx512;
+    if (caps.has_avx2 && caps.has_fma) return CpuSimdLevel::Avx2Fma;
     if (caps.has_avx2) return CpuSimdLevel::Avx2;
     if (caps.has_avx) return CpuSimdLevel::Avx;
     if (caps.has_sse42) return CpuSimdLevel::Sse42;
+    if (caps.has_ssse3) return CpuSimdLevel::Ssse3;
     if (caps.has_sse2) return CpuSimdLevel::Sse2;
     if (caps.has_neon) return CpuSimdLevel::Neon;
     if (caps.has_wasm_simd128) return CpuSimdLevel::WasmSimd128;
@@ -95,18 +102,27 @@ CpuCapabilities ProbeCpuCapabilities() noexcept {
     return caps;
 }
 
+const CpuCapabilities& CpuFeatures() noexcept {
+    static const CpuCapabilities k_caps = ProbeCpuCapabilities();
+    return k_caps;
+}
+
 StrView CpuSimdLevelName(CpuSimdLevel level) noexcept {
     switch (level) {
     case CpuSimdLevel::Scalar:
         return "scalar";
     case CpuSimdLevel::Sse2:
         return "sse2";
+    case CpuSimdLevel::Ssse3:
+        return "ssse3";
     case CpuSimdLevel::Sse42:
         return "sse4.2";
     case CpuSimdLevel::Avx:
         return "avx";
     case CpuSimdLevel::Avx2:
         return "avx2";
+    case CpuSimdLevel::Avx2Fma:
+        return "avx2+fma";
     case CpuSimdLevel::Avx512:
         return "avx512";
     case CpuSimdLevel::Neon:

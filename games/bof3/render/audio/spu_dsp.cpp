@@ -1,12 +1,16 @@
 #include <bof3/assets/codecs/adpcm.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
+#include <engine/core/hardware_caps.hpp>
 
 #include <algorithm>
 #include <array>
 #include <span>
 
-#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
-  #define BOF3_MEDIA_SSE2 1
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  #define BOF3_MEDIA_X86_ATTR 1
+  #include <immintrin.h>
+#elif defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+  #define BOF3_MEDIA_MSVC_SSE2 1
   #include <emmintrin.h>
 #elif defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
   #define BOF3_MEDIA_NEON 1
@@ -117,8 +121,12 @@ i32 ReverbFirDot20Scalar(const i16* samples) noexcept {
     return acc;
 }
 
-i32 ReverbFirDot20Simd(const i16* samples) noexcept {
-#if defined(BOF3_MEDIA_SSE2)
+namespace {
+
+using ReverbFirFn = i32 (*)(const i16*) noexcept;
+
+#if defined(BOF3_MEDIA_X86_ATTR)
+__attribute__((target("sse2"))) i32 ReverbFirDot20Sse2(const i16* samples) noexcept {
     constexpr usize kVecHalf = 8u;
     constexpr usize kVecTail = 16u;
     constexpr i32 kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
@@ -134,7 +142,44 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
     acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
     acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
     return _mm_cvtsi128_si32(acc);
+}
+
+__attribute__((target("avx2"))) i32 ReverbFirDot20Avx2(const i16* samples) noexcept {
+    constexpr usize kVecTail = 16u;
+    constexpr i32 kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr i32 kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    const __m256i s01 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(samples));
+    const __m256i t01 = _mm256_load_si256(reinterpret_cast<const __m256i*>(kReverbFirTaps20.data()));
+    const __m256i prod = _mm256_madd_epi16(s01, t01);
+    const __m128i lo = _mm256_castsi256_si128(prod);
+    const __m128i hi = _mm256_extracti128_si256(prod, 1);
+    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
+    const __m128i t2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
+    __m128i acc = _mm_add_epi32(_mm_add_epi32(lo, hi), _mm_madd_epi16(s2, t2));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
+    return _mm_cvtsi128_si32(acc);
+}
+#elif defined(BOF3_MEDIA_MSVC_SSE2)
+i32 ReverbFirDot20Sse2(const i16* samples) noexcept {
+    constexpr usize kVecHalf = 8u;
+    constexpr usize kVecTail = 16u;
+    constexpr i32 kShuffleHiLo = _MM_SHUFFLE(1, 0, 3, 2);
+    constexpr i32 kShufflePairs = _MM_SHUFFLE(2, 3, 0, 1);
+    const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples));
+    const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(samples + kVecHalf));
+    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(samples + kVecTail));
+    const __m128i t0 = _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data()));
+    const __m128i t1 = _mm_load_si128(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecHalf));
+    const __m128i t2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kReverbFirTaps20.data() + kVecTail));
+    __m128i acc = _mm_add_epi32(_mm_madd_epi16(s0, t0), _mm_madd_epi16(s1, t1));
+    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShuffleHiLo));
+    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, kShufflePairs));
+    return _mm_cvtsi128_si32(acc);
+}
 #elif defined(BOF3_MEDIA_NEON)
+i32 ReverbFirDot20Neon(const i16* samples) noexcept {
     constexpr usize kVecHalf = 8u;
     constexpr usize kVecTail = 16u;
     const int16x8_t s0 = vld1q_s16(samples);
@@ -154,7 +199,9 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
     const int32x2_t sum = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
     return vget_lane_s32(vpadd_s32(sum, sum), 0);
   #endif
+}
 #elif defined(BOF3_MEDIA_WASM_SIMD)
+i32 ReverbFirDot20Wasm(const i16* samples) noexcept {
     constexpr usize kVecHalf = 8u;
     constexpr usize kVecTail = 16u;
     const v128_t s0 = wasm_v128_load(samples);
@@ -167,9 +214,29 @@ i32 ReverbFirDot20Simd(const i16* samples) noexcept {
     acc = wasm_i32x4_add(acc, wasm_i32x4_dot_i16x8(s2, t2));
     return wasm_i32x4_extract_lane(acc, 0) + wasm_i32x4_extract_lane(acc, 1) + wasm_i32x4_extract_lane(acc, 2) +
            wasm_i32x4_extract_lane(acc, 3);
-#else
-    return ReverbFirDot20Scalar(samples);
+}
 #endif
+
+ReverbFirFn SelectReverbFir() noexcept {
+#if defined(BOF3_MEDIA_X86_ATTR)
+    const ::core::CpuCapabilities& caps = ::core::CpuFeatures();
+    if (caps.has_avx2) return &ReverbFirDot20Avx2;
+    if (caps.has_sse2) return &ReverbFirDot20Sse2;
+#elif defined(BOF3_MEDIA_MSVC_SSE2)
+    return &ReverbFirDot20Sse2;
+#elif defined(BOF3_MEDIA_NEON)
+    return &ReverbFirDot20Neon;
+#elif defined(BOF3_MEDIA_WASM_SIMD)
+    return &ReverbFirDot20Wasm;
+#endif
+    return &ReverbFirDot20Scalar;
+}
+
+} // namespace
+
+i32 ReverbFirDot20Simd(const i16* samples) noexcept {
+    static const ReverbFirFn k_fn = SelectReverbFir();
+    return k_fn(samples);
 }
 
 } // namespace bof3::audio

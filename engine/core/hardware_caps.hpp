@@ -11,9 +11,11 @@ namespace core {
 enum class CpuSimdLevel : u8 {
     Scalar = 0,
     Sse2,
+    Ssse3,
     Sse42,
     Avx,
     Avx2,
+    Avx2Fma,
     Avx512,
     Neon,
     WasmSimd128,
@@ -32,9 +34,11 @@ struct CpuCapabilities {
     u64 system_ram_mb = 0u;
     CpuSimdLevel simd_level = CpuSimdLevel::Scalar;
     bool has_sse2 = false;
+    bool has_ssse3 = false;
     bool has_sse42 = false;
     bool has_avx = false;
     bool has_avx2 = false;
+    bool has_fma = false;
     bool has_avx512f = false;
     bool has_neon = false;
     bool has_wasm_simd128 = false;
@@ -83,6 +87,7 @@ struct RuntimeCapabilities {
 };
 
 [[nodiscard]] CpuCapabilities ProbeCpuCapabilities() noexcept;
+[[nodiscard]] const CpuCapabilities& CpuFeatures() noexcept;
 [[nodiscard]] StrView CpuSimdLevelName(CpuSimdLevel level) noexcept;
 [[nodiscard]] StrView GpuAccelerationName(GpuAcceleration accel) noexcept;
 [[nodiscard]] bool IsSoftwareGpuDriverName(StrView name) noexcept;

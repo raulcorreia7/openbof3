@@ -177,6 +177,7 @@ if(BASE_BUILD_RUNTIME)
 		strings.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
+		math/pixel_simd.cpp
 		zip/zip_writer.cpp
 		hardware_caps.cpp
 		memory/arena.cpp
@@ -248,6 +249,7 @@ if(BASE_BUILD_RUNTIME)
 			audio_clip.hpp
 			audio_synth.h
 			log/log.hpp
+			math/pixel_simd.hpp
 			memory/arena.hpp
 			memory/arena_resource.hpp
 			memory/gameplay_tags.hpp

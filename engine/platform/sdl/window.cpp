@@ -27,7 +27,8 @@ constexpr f32 kAxisNegativeFullScale = 32768.0f;
 constexpr f32 kAxisPositiveFullScale = 32767.0f;
 
 #if defined(ENGINE_HAS_SDL3)
-void RefreshWindowMetrics(void* window, UVec2& size, DisplayMetrics& metrics) noexcept {
+void RefreshWindowMetrics(void* window, UVec2& size, DisplayMetrics& metrics, f32& refresh_hz) noexcept {
+    constexpr f32 kDefaultRefreshHz = 60.0f;
     if (window == nullptr) return;
     auto* win = static_cast<SDL_Window*>(window);
     int log_w = 0;
@@ -66,6 +67,13 @@ void RefreshWindowMetrics(void* window, UVec2& size, DisplayMetrics& metrics) no
     }
     const f32 scale = SDL_GetWindowDisplayScale(win);
     metrics.display_scale = (scale > 0.0f) ? scale : 1.0f;
+    const SDL_DisplayID display_id = SDL_GetDisplayForWindow(win);
+    if (display_id != 0u) {
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
+        refresh_hz = (mode != nullptr && mode->refresh_rate > 0.0f) ? mode->refresh_rate : kDefaultRefreshHz;
+    } else {
+        refresh_hz = kDefaultRefreshHz;
+    }
 }
 
 void OpenGamepadById(std::vector<void*>& pads, SDL_JoystickID id) {
@@ -108,17 +116,9 @@ u8 TranslateMouseButton(u8 button) noexcept {
     }
 }
 
-Vec2 NormalizeMouseCoords(void* window, f32 x, f32 y, UVec2 size) noexcept {
-    f32 w = static_cast<f32>(size.x);
-    f32 h = static_cast<f32>(size.y);
-    if (window != nullptr) {
-        int log_w = 0;
-        int log_h = 0;
-        if (SDL_GetWindowSize(static_cast<SDL_Window*>(window), &log_w, &log_h) && log_w > 0 && log_h > 0) {
-            w = static_cast<f32>(log_w);
-            h = static_cast<f32>(log_h);
-        }
-    }
+Vec2 NormalizeMouseCoords(const DisplayMetrics& metrics, f32 x, f32 y, UVec2 size) noexcept {
+    const f32 w = metrics.logical_width > 0 ? static_cast<f32>(metrics.logical_width) : static_cast<f32>(size.x);
+    const f32 h = metrics.logical_height > 0 ? static_cast<f32>(metrics.logical_height) : static_cast<f32>(size.y);
     const f32 nx = w > 0.0f ? std::clamp(x / w, 0.0f, 1.0f) : 0.5f;
     const f32 ny = h > 0.0f ? std::clamp(y / h, 0.0f, 1.0f) : 0.5f;
     return Vec2{nx, ny};
@@ -172,9 +172,10 @@ void HandleKeyEventSdl(const SDL_Event& ev, bool has_focus, bool text_enabled, s
     }
 }
 
-void HandleMouseEventSdl(const SDL_Event& ev, void* window, UVec2 size, MouseState& mouse_state) noexcept {
+void HandleMouseEventSdl(const SDL_Event& ev, const DisplayMetrics& metrics, UVec2 size,
+                         MouseState& mouse_state) noexcept {
     if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-        mouse_state.normalized_pos = NormalizeMouseCoords(window, ev.motion.x, ev.motion.y, size);
+        mouse_state.normalized_pos = NormalizeMouseCoords(metrics, ev.motion.x, ev.motion.y, size);
         return;
     }
     if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -182,7 +183,7 @@ void HandleMouseEventSdl(const SDL_Event& ev, void* window, UVec2 size, MouseSta
         mouse_state.wheel_y += static_cast<i32>(std::lround(y));
         return;
     }
-    mouse_state.normalized_pos = NormalizeMouseCoords(window, ev.button.x, ev.button.y, size);
+    mouse_state.normalized_pos = NormalizeMouseCoords(metrics, ev.button.x, ev.button.y, size);
     const u8 bit = TranslateMouseButton(ev.button.button);
     if (bit == 0u) return;
     if (ev.button.down) {
@@ -193,8 +194,8 @@ void HandleMouseEventSdl(const SDL_Event& ev, void* window, UVec2 size, MouseSta
     }
 }
 
-bool HandleWindowSdlEvent(const SDL_Event& ev, void* window, UVec2& size, DisplayMetrics& metrics, bool& should_close,
-                          bool& has_focus, std::span<u8> key_down, MouseState& mouse_state,
+bool HandleWindowSdlEvent(const SDL_Event& ev, void* window, UVec2& size, DisplayMetrics& metrics, f32& refresh_hz,
+                          bool& should_close, bool& has_focus, std::span<u8> key_down, MouseState& mouse_state,
                           RawGamepadState& gamepad_state, Str& text_buf, std::vector<u32>& pressed_scancodes,
                           std::vector<u32>& frame_pressed_keys,
                           std::vector<u32>& frame_pressed_gamepad_buttons) noexcept {
@@ -205,11 +206,11 @@ bool HandleWindowSdlEvent(const SDL_Event& ev, void* window, UVec2& size, Displa
     if (ev.type == SDL_EVENT_WINDOW_RESIZED || ev.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED ||
         ev.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || ev.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED ||
         ev.type == SDL_EVENT_DISPLAY_ORIENTATION) {
-        RefreshWindowMetrics(window, size, metrics);
+        RefreshWindowMetrics(window, size, metrics, refresh_hz);
         return true;
     }
     if (ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-        RefreshWindowMetrics(window, size, metrics);
+        RefreshWindowMetrics(window, size, metrics, refresh_hz);
         if (ev.window.data1 > 0 && ev.window.data2 > 0) {
             size = UVec2{static_cast<u32>(ev.window.data1), static_cast<u32>(ev.window.data2)};
             metrics.drawable_width = ev.window.data1;
@@ -234,8 +235,8 @@ bool IsMouseEventType(u32 type) noexcept {
            type == SDL_EVENT_MOUSE_WHEEL;
 }
 
-void HandleInputSdlEvent(const SDL_Event& ev, void* window, UVec2 size, bool has_focus, bool text_enabled,
-                         std::vector<void*>& gamepads, std::span<u8> key_down, u32& last_scancode,
+void HandleInputSdlEvent(const SDL_Event& ev, const DisplayMetrics& metrics, UVec2 size, bool has_focus,
+                         bool text_enabled, std::vector<void*>& gamepads, std::span<u8> key_down, u32& last_scancode,
                          MouseState& mouse_state, Str& text_buf, std::vector<u32>& pressed_scancodes,
                          std::vector<u32>& frame_pressed_keys, std::vector<u32>& frame_pressed_gamepad_buttons) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
@@ -249,7 +250,7 @@ void HandleInputSdlEvent(const SDL_Event& ev, void* window, UVec2 size, bool has
     } else if (ev.type == SDL_EVENT_TEXT_INPUT) {
         if (has_focus && text_enabled && ev.text.text != nullptr) text_buf += ev.text.text;
     } else if (has_focus && IsMouseEventType(ev.type)) {
-        HandleMouseEventSdl(ev, window, size, mouse_state);
+        HandleMouseEventSdl(ev, metrics, size, mouse_state);
     }
 }
 #endif
@@ -358,7 +359,7 @@ bool SdlWindowHost::Initialize(const WindowDesc& desc) {
     if (m_gamepad_inited) OpenAllGamepads(m_gamepads);
     m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
     m_metrics = DisplayMetrics{w, h, w, h, 0, 0, w, h, 1.0f};
-    RefreshWindowMetrics(win, m_size, m_metrics);
+    RefreshWindowMetrics(win, m_size, m_metrics, m_refresh_hz);
     m_should_close = false;
     m_has_focus = true;
     m_key_down.fill(0u);
@@ -388,12 +389,12 @@ void SdlWindowHost::PollEvents() {
 
     SDL_Event ev{};
     while (SDL_PollEvent(&ev)) {
-        if (HandleWindowSdlEvent(ev, m_window, m_size, m_metrics, m_should_close, m_has_focus, m_key_down,
+        if (HandleWindowSdlEvent(ev, m_window, m_size, m_metrics, m_refresh_hz, m_should_close, m_has_focus, m_key_down,
                                  m_mouse_state, m_gamepad_state, m_text_input_buffer, m_pressed_scancodes,
                                  m_frame_pressed_keys, m_frame_pressed_gamepad_buttons)) {
             continue;
         }
-        HandleInputSdlEvent(ev, m_window, m_size, m_has_focus, m_text_input_enabled, m_gamepads, m_key_down,
+        HandleInputSdlEvent(ev, m_metrics, m_size, m_has_focus, m_text_input_enabled, m_gamepads, m_key_down,
                             m_last_pressed_scancode, m_mouse_state, m_text_input_buffer, m_pressed_scancodes,
                             m_frame_pressed_keys, m_frame_pressed_gamepad_buttons);
     }
@@ -495,18 +496,10 @@ bool SdlWindowHost::HasFocus() const noexcept {
     return m_has_focus;
 }
 
-f32 SdlWindowHost::DisplayRefreshHz() const noexcept {
-    constexpr f32 kDefaultRefreshHz = 60.0f;
-#if defined(ENGINE_HAS_SDL3)
-    if (m_window != nullptr) {
-        const SDL_DisplayID display_id = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(m_window));
-        if (display_id != 0u) {
-            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display_id);
-            if (mode != nullptr && mode->refresh_rate > 0.0f) return mode->refresh_rate;
-        }
-    }
-#endif
-    return kDefaultRefreshHz;
+void SdlWindowHost::SetVSyncMode(VSyncMode mode) noexcept {
+    const u8 next = static_cast<u8>(mode);
+    if (m_vsync_mode.load(std::memory_order_acquire) == next) return;
+    m_vsync_mode.store(next, std::memory_order_release);
 }
 
 } // namespace platform
