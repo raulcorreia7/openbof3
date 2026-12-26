@@ -14,7 +14,6 @@ target_link_libraries(host_web
 		engine::archive
 		engine::platform
 		engine::paths
-		tomlplusplus::tomlplusplus
 		engine::warnings
 )
 engine_configure_wasm_executable(host_web WEB)
