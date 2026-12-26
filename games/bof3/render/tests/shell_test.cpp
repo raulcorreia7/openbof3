@@ -2341,7 +2341,8 @@ TEST_CASE("bof3_shell: boss013 scripted defeat returns ToArea, ActivePlCharId an
         id.character_id = cid;
         id.joined = true;
         host.Registry().emplace<CharacterIdentity>(e, id);
-        host.Registry().emplace<party::BaseAttributes>(e, party::BaseAttributes{.level = 5, .max_hp = 50, .max_ap = 10});
+        host.Registry().emplace<party::BaseAttributes>(e,
+                                                       party::BaseAttributes{.level = 5, .max_hp = 50, .max_ap = 10});
         host.Registry().emplace<party::ResolvedAttributes>(
             e, party::ResolvedAttributes{.level = 5, .max_hp = 50, .max_ap = 10});
         host.Registry().emplace<party::Vitals>(e, party::Vitals{.hp = 50, .ap = 10});

@@ -24,7 +24,7 @@ build/linux-debug/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.loca
 | `--mute`                      | Mute all audio output (alias: `--mute-audio`)                                    |
 | `--vanilla`                   | Force strict vanilla deterministic mode                                          |
 
-Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-rml`) are listed by `--help-all`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
+Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend rml`, `--ui-rml`, `--provider`) are listed by `--help-all`. Passing `--ui-backend rml` enables the VFS-backed RmlUi overlay loader (`ui/screens/field_hud.rml` with stylesheet resolution). For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick oracle dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
 | Control           | Keyboard                         | Controller                          |
 | ----------------- | -------------------------------- | ----------------------------------- |

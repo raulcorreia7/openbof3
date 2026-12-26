@@ -753,8 +753,16 @@ class ParityTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-        frames_a = [json.loads(line) for line in t1.read_text(encoding="utf-8").splitlines() if line.strip()]
-        frames_b = [json.loads(line) for line in t2.read_text(encoding="utf-8").splitlines() if line.strip()]
+        frames_a = [
+            json.loads(line)
+            for line in t1.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        frames_b = [
+            json.loads(line)
+            for line in t2.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
         self.assertEqual(len(frames_a), 15)
         self.assertEqual(len(frames_b), 15)
         diff = compare_oracle_traces(frames_a, frames_b)

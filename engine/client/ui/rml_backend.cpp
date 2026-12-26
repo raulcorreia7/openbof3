@@ -9,7 +9,7 @@
 
 #if defined(ENGINE_HAS_RMLUI)
   #include <RmlUi/Core.h>
-#include <fstream>
+  #include <fstream>
 #endif
 
 namespace client {
@@ -297,13 +297,13 @@ public:
 
     void Close(Rml::FileHandle file) override { m_open_files.erase(file); }
 
-    size_t Read(void* buffer, size_t size, Rml::FileHandle file) override {
+    core::usize Read(void* buffer, core::usize size, Rml::FileHandle file) override {
         auto it = m_open_files.find(file);
         if (it == m_open_files.end() || buffer == nullptr || size == 0u) return 0u;
         OpenFile& f = it->second;
         if (f.cursor >= f.bytes.size()) return 0u;
-        const size_t avail = f.bytes.size() - f.cursor;
-        const size_t count = std::min(avail, size);
+        const core::usize avail = f.bytes.size() - f.cursor;
+        const core::usize count = std::min(avail, size);
         std::memcpy(buffer, f.bytes.data() + f.cursor, count);
         f.cursor += count;
         return count;
@@ -324,16 +324,16 @@ public:
             return false;
         }
         if (target < 0 || target > len) return false;
-        it->second.cursor = static_cast<size_t>(target);
+        it->second.cursor = static_cast<core::usize>(target);
         return true;
     }
 
-    size_t Tell(Rml::FileHandle file) override {
+    core::usize Tell(Rml::FileHandle file) override {
         const auto it = m_open_files.find(file);
         return it != m_open_files.end() ? it->second.cursor : 0u;
     }
 
-    size_t Length(Rml::FileHandle file) override {
+    core::usize Length(Rml::FileHandle file) override {
         const auto it = m_open_files.find(file);
         return it != m_open_files.end() ? it->second.bytes.size() : 0u;
     }
@@ -341,7 +341,7 @@ public:
 private:
     struct OpenFile {
         core::Str bytes{};
-        size_t cursor = 0u;
+        core::usize cursor = 0u;
     };
 
     [[nodiscard]] static core::Str NormalizePath(core::StrView raw) {

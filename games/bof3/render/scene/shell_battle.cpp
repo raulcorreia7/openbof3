@@ -519,9 +519,8 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
     if (AllDead(reg, battle.enemies) || battle.boss_ctx.retreat_triggered) {
         if (const auto* bprog = host.Bosses().Find(battle.encounter_id);
             bprog != nullptr && bprog->on_ending != nullptr) {
-            battle.ending_decision =
-                bprog->on_ending(*bprog, battle.boss_ctx, BossRules::kBattleResultVictory,
-                                 static_cast<u8>(host.ScenarioState().script_vars[0]));
+            battle.ending_decision = bprog->on_ending(*bprog, battle.boss_ctx, BossRules::kBattleResultVictory,
+                                                      static_cast<u8>(host.ScenarioState().script_vars[0]));
         }
         battle.phase = BattlePhase::Victory;
         battle.end_state =
@@ -537,8 +536,8 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
     } else if (AllDead(reg, party)) {
         if (const auto* bprog = host.Bosses().Find(battle.encounter_id);
             bprog != nullptr && bprog->on_ending != nullptr) {
-            battle.ending_decision = bprog->on_ending(*bprog, battle.boss_ctx, 0u,
-                                                      static_cast<u8>(host.ScenarioState().script_vars[0]));
+            battle.ending_decision =
+                bprog->on_ending(*bprog, battle.boss_ctx, 0u, static_cast<u8>(host.ScenarioState().script_vars[0]));
         }
         battle.phase = BattlePhase::Defeat;
         battle.banner = "Party defeated...";
@@ -776,8 +775,9 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
         return true;
     case BattlePhase::Defeat:
         if (ack) {
-            const bool to_area = battle.ending_decision.exit == BossEndingExit::ToArea ||
-                                 (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
+            const bool to_area =
+                battle.ending_decision.exit == BossEndingExit::ToArea ||
+                (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
             if (battle.ending_decision.set_sub_step) {
                 host.ScenarioState().sub_step = battle.ending_decision.sub_step;
             }

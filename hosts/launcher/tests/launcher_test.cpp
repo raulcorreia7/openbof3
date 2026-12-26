@@ -61,7 +61,7 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     launcher::LauncherCliMeta meta{};
 
     std::vector<std::string> raw_args = {
-        "launcher",    "--difficulty",  "overdrive", "--dragon-tier=15", "--widescreen",
+        "launcher",     "--difficulty", "overdrive", "--dragon-tier=15", "--widescreen",
         "--fullscreen", "--ui-backend", "rml",       "--print-command",
     };
     std::vector<char*> argv{};

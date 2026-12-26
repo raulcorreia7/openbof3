@@ -381,7 +381,8 @@ void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     const f64 ratio = BossComputeHpRatio(program, ctx);
     if (ratio > 0.0 && ratio <= 0.15) {
         ctx.phase_tier = 4u;
-        ctx.boss_flags |= kBoss055FlagDesperation | kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.boss_flags |=
+            kBoss055FlagDesperation | kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
         ctx.allow_signature = true;
         ctx.escalate_aoe = true;
     } else if (ratio <= 0.45) {

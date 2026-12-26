@@ -31,16 +31,16 @@ You can also launch directly through Make with `make run DISC="/path/to/game.cue
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
-| Command             | Result                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `make build`        | Build the playable SDL GPU game (`openbof`, `bof3_game`, `bof3_importer`) for `PRESET` (`linux-debug`). |
-| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                         |
-| `make game`         | Build the optimized release game client (`linux-game`).                                                 |
-| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                      |
-| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                               |
-| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.         |
-| `make headless`     | Build `build/linux-headless/bin/host_headless` and modules without SDL GPU windowing.                   |
-| `make run-headless` | Launch the headless simulation host (`build/linux-headless/bin/host_headless`).                         |
+| Command             | Result                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make build`        | Build the playable SDL GPU game (`openbof`, `openbof-launcher`, `bof3_game`, `bof3_importer`, `bof3_disc_provider`) for `PRESET` (`linux-debug`). |
+| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                                                                   |
+| `make game`         | Build the optimized release game client (`linux-game`).                                                                                           |
+| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                                                |
+| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                                         |
+| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                                   |
+| `make headless`     | Build `build/linux-headless/bin/host_headless` and modules without SDL GPU windowing.                                                             |
+| `make run-headless` | Launch the headless simulation host (`build/linux-headless/bin/host_headless`).                                                                   |
 
 Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [texture archives](docs/architecture/client.md#replace-textures) for replacement textures.
 
@@ -76,7 +76,7 @@ The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMak
 
 Other Linux distributions need C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, opus and dav1d. The graphical client adds miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. Install vorbisfile and opusfile for the corresponding miniaudio decoders. The [setup script](tools/setup.sh) includes these optional libraries where applicable.
 
-The clean tree builds the native C++23 `game.so` module and optional retail importer `bof3_importer.so`. Retail disc decoding lives solely in `games/bof3/assets/formats/`, `games/bof3/assets/import/`, and `sdk/ffi/`.
+The clean tree builds the native C++23 `game.so` module, the slim `openbof-launcher` CLI profile runner (`hosts/launcher/`), the portable Android JNI/SAF bridge (`hosts/android/`), the optional C11 `bof3_disc_provider.so` mount and decode provider (`tim`, `adpcm`, `xa`, `mdec`), and `bof3_importer.so`. Retail disc decoding lives solely in `games/bof3/assets/formats/`, `games/bof3/assets/import/`, `providers/bof3_disc/`, and `sdk/ffi/`.
 
 If startup reports incompatible campaign modules, run `make game` from the checkout root and check that `LD_LIBRARY_PATH` does not point at an older campaign build. If disc verification fails, check that the source is the USA PlayStation release (SLUS-00422).
 

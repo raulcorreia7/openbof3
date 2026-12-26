@@ -144,8 +144,8 @@ LoadMountProvider(core::StrView library_path, core::StrView source_path, const v
     return std::make_shared<DynamicProviderMount>(std::move(opened->first), api, ctx);
 }
 
-core::Expected<DecodedProviderAsset, core::Str>
-DecodeWithMountProvider(core::StrView library_path, core::StrView format_id, core::ByteSpan raw) {
+core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::StrView library_path,
+                                                                        core::StrView format_id, core::ByteSpan raw) {
     if (format_id.empty() || raw.empty()) {
         return std::unexpected(core::Str{"mount provider decode requires non-empty format_id and raw bytes"});
     }
@@ -158,8 +158,8 @@ DecodeWithMountProvider(core::StrView library_path, core::StrView format_id, cor
     const core::Str fmt{format_id};
     SdkDecodedAsset decoded{};
     decoded.struct_size = sizeof(SdkDecodedAsset);
-    const bool ok = api->decode_asset(nullptr, fmt.c_str(), reinterpret_cast<const core::u8*>(raw.data()), raw.size(),
-                                      &decoded);
+    const bool ok =
+        api->decode_asset(nullptr, fmt.c_str(), reinterpret_cast<const core::u8*>(raw.data()), raw.size(), &decoded);
     if (!ok) {
         api->free_decoded_asset(nullptr, &decoded);
         return std::unexpected(core::Str{"mount provider failed to decode asset format: "} + fmt);

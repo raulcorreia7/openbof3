@@ -1,7 +1,7 @@
+#include <engine/core/utf8.hpp>
+
 #include "config.hpp"
 #include "process.hpp"
-
-#include <engine/core/utf8.hpp>
 
 #include <filesystem>
 #include <iostream>

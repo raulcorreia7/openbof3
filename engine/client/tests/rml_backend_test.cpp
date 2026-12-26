@@ -90,11 +90,11 @@ TEST_CASE("rml_backend: VFS RmlFileLoader resolves relative linked stylesheets v
 
     const client::RmlFileLoader loader{
         .ctx = &tree,
-        .read =
-            [](void* ctx, core::StrView path, core::Str& out) -> bool {
+        .read = [](void* ctx, core::StrView path, core::Str& out) -> bool {
             auto* state = static_cast<VirtualTree*>(ctx);
             if (path == "ui/screens/hud.rml") {
-                out = R"rml(<rml><head><link type="text/rcss" href="../styles/theme.rcss" /></head><body><div class="box">VFS HUD</div></body></rml>)rml";
+                out =
+                    R"rml(<rml><head><link type="text/rcss" href="../styles/theme.rcss" /></head><body><div class="box">VFS HUD</div></body></rml>)rml";
                 return true;
             }
             if (path == "ui/styles/theme.rcss") {
