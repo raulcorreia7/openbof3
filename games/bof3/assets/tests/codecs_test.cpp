@@ -1,5 +1,6 @@
 #include <bof3/assets/codecs/adpcm.hpp>
 #include <bof3/assets/codecs/mdec.hpp>
+#include <bof3/assets/codecs/mdec_internal.hpp>
 #include <bof3/assets/codecs/str.hpp>
 #include <bof3/assets/codecs/xa.hpp>
 #include <engine/core/vfs/source.hpp>
@@ -210,6 +211,71 @@ TEST_CASE("bof3::assets::codecs::mdec DecodeFrame decodes bit-accurate MDEC v2 R
 
     // Reject buffer size mismatch.
     CHECK_FALSE(mdec::DecodeFrame(bs, 32u, 16u, std::span{rgba}.first(16u)).has_value());
+}
+
+TEST_CASE("bof3::assets::codecs::mdec Idct2d runtime SIMD matches scalar bit-exactly across sparse and dense blocks") {
+    using mdec::detail::Block;
+    using mdec::detail::Idct2d;
+    using mdec::detail::Idct2dScalar;
+
+    u64 rng = 0x9E3779B97F4A7C15ULL;
+    const auto next_u32 = [&]() noexcept -> u32 {
+        rng ^= rng >> 12u;
+        rng ^= rng << 25u;
+        rng ^= rng >> 27u;
+        return static_cast<u32>((rng * 0x2545F4914F6CDD1DULL) >> 32u);
+    };
+
+    const auto check_case = [](const Block& coeff, u8 nonzero_cols, u64 col_rows) {
+        Block simd_out{};
+        Block scalar_out{};
+        Idct2d(coeff, nonzero_cols, col_rows, simd_out);
+        Idct2dScalar(coeff, nonzero_cols, col_rows, scalar_out);
+        CHECK(simd_out == scalar_out);
+    };
+
+    // 1. Single column (col 0 only, multiple vertical frequencies including extremes).
+    {
+        Block coeff{};
+        u64 col_rows = 0u;
+        for (usize r = 0u; r < 8u; ++r) {
+            coeff[r * 8u] = static_cast<i16>(r % 2u == 0u ? 1900 - static_cast<i32>(r) * 210 : -1850 + static_cast<i32>(r) * 190);
+            col_rows |= u64{1} << r;
+        }
+        check_case(coeff, 1u, col_rows);
+    }
+
+    // 2. Vertical DC-only columns (rows == 1u path) mixed with multi-row columns.
+    {
+        Block coeff{};
+        u8 cols = 0u;
+        u64 col_rows = 0u;
+        for (usize c = 0u; c < 8u; ++c) {
+            coeff[c] = static_cast<i16>((c % 2u == 0u ? 1 : -1) * (400 + static_cast<i32>(c) * 173));
+            cols |= static_cast<u8>(1u << c);
+            col_rows |= u64{1} << (c * 8u);
+        }
+        check_case(coeff, cols, col_rows);
+    }
+
+    // 3. 128 randomized sparse, dense, and extreme-amplitude blocks (full [-2047, 2047] range).
+    for (int trial = 0; trial < 128; ++trial) {
+        Block coeff{};
+        u8 nonzero_cols = 0u;
+        u64 col_rows = 0u;
+        const u32 density = static_cast<u32>(trial % 4) + 1u;
+        for (usize pos = 0u; pos < 64u; ++pos) {
+            if ((next_u32() % density) != 0u) continue;
+            const i32 val = static_cast<i32>(next_u32() % 4095u) - 2047;
+            if (val == 0) continue;
+            coeff[pos] = static_cast<i16>(val);
+            const usize col = pos & 7u;
+            const usize row = pos >> 3u;
+            nonzero_cols |= static_cast<u8>(1u << col);
+            col_rows |= u64{1} << (col * 8u + row);
+        }
+        if (nonzero_cols != 0u) check_case(coeff, nonzero_cols, col_rows);
+    }
 }
 
 TEST_CASE("bof3::assets::codecs::str StreamDemuxer handles 2336, 2352, and 2048 ByteSource framing") {

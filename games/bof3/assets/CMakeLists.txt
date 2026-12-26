@@ -5,6 +5,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_codecs STATIC
 	codecs/adpcm.cpp
 	codecs/mdec.cpp
+	codecs/mdec_idct.cpp
 	codecs/str.cpp
 	codecs/xa.cpp
 )

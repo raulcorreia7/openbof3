@@ -1,8 +1,9 @@
 #include <bof3/assets/codecs/mdec.hpp>
 
+#include "mdec_internal.hpp"
+
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -21,9 +22,23 @@ using core::u32;
 using core::u64;
 using core::u8;
 using core::usize;
+using detail::Block;
+using detail::Idct2d;
+using detail::kBasis;
+using detail::kBlockDim;
+using detail::kBlockSize;
+using detail::kIdctBias;
+using detail::kIdctHorizontalBits;
+using detail::kIdctHorizontalShift;
+using detail::kIdctOutShift;
+using detail::kIdctProductShift;
+using detail::kIdctVerticalBits;
+using detail::kIdctVerticalOutShift;
+using detail::kIdctVerticalShift;
+using detail::kSignedByteMax;
+using detail::kSignedByteMin;
+using detail::WrapSigned;
 
-constexpr usize kBlockDim = 8u;
-constexpr usize kBlockSize = kBlockDim * kBlockDim;
 constexpr usize kMacroblockDim = 16u;
 constexpr usize kMacroblockMask = kMacroblockDim - 1u;
 constexpr usize kBlockIndexMask = kBlockDim - 1u;
@@ -54,16 +69,6 @@ constexpr u32 kEobBits = 2u;
 constexpr u32 kDcBits = 10u;
 constexpr u32 kSignBit10 = 0x200u;
 constexpr u32 kMask10 = 0x3FFu;
-constexpr i32 kIdctVerticalShift = 3;
-constexpr i32 kIdctHorizontalShift = 4;
-constexpr i32 kIdctProductShift = 7;
-constexpr i32 kIdctVerticalOutShift = 4;
-constexpr i32 kIdctVerticalBits = 13;
-constexpr i32 kIdctHorizontalBits = 17;
-constexpr i32 kIdctBias = 128;
-constexpr i32 kIdctOutShift = 8;
-constexpr i32 kSignedByteMin = -128;
-constexpr i32 kSignedByteMax = 127;
 constexpr i32 kDcNullQscaleFactor = 4;
 constexpr i32 kNegRoundOffset = 7;
 constexpr i32 kPosRoundOffset = 4;
@@ -93,15 +98,6 @@ constexpr std::array<u8, kBlockSize> kQuantTable = {
     2,  16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37, 19, 22, 26, 27, 29, 34,
     34, 38, 22, 22, 26, 27, 29, 34, 37, 40, 22, 26, 27, 29, 32, 35, 40, 48, 26, 27, 29, 32,
     35, 40, 48, 58, 26, 27, 29, 34, 38, 46, 56, 69, 27, 29, 35, 38, 46, 56, 69, 83,
-};
-
-// Q15 cosine basis, floor(32768 * cos((2x+1)u*pi/16)), with DC scaled by 1/sqrt(2).
-constexpr std::array<i16, kBlockSize> kBasis = {
-    23170,  23170,  23170,  23170, 23170, 23170,  23170,  23170,  32138,  27245,  18204,  6392,   -6393,
-    -18205, -27246, -32139, 30273, 12539, -12540, -30274, -30274, -12540, 12539,  30273,  27245,  -6393,
-    -32139, -18205, 18204,  32138, 6392,  -27246, 23170,  -23171, -23171, 23170,  23170,  -23171, -23171,
-    23170,  18204,  -32139, 6392,  27245, -27246, -6393,  32138,  -18205, 12539,  -30274, 30273,  -12540,
-    -12540, 30273,  -30274, 12539, 6392,  -18205, 27245,  -32139, 32138,  -27246, 18204,  -6393,
 };
 
 struct AcVlc {
@@ -317,11 +313,6 @@ static_assert([] {
     return (v & kSignBit10) != 0u ? static_cast<i32>(v | ~kMask10) : static_cast<i32>(v & kMask10);
 }
 
-[[nodiscard]] i32 WrapSigned(i32 value, i32 bits) noexcept {
-    const i32 sign = 1 << (bits - 1);
-    return ((value + sign) & (2 * sign - 1)) - sign;
-}
-
 class BitReader {
 public:
     explicit BitReader(ByteSpan data) noexcept : m_ptr(data.data()), m_end(data.data() + (data.size() & ~usize{1u})) {}
@@ -378,81 +369,6 @@ private:
     u64 m_buf = 0u;
     u32 m_bits_left = 0u;
 };
-
-using Block = std::array<i16, kBlockSize>;
-
-template <i32 kShift> consteval std::array<i32, kBlockSize> BuildShiftedBasis() {
-    std::array<i32, kBlockSize> out{};
-    for (usize i = 0u; i < kBlockSize; ++i) out[i] = i32{kBasis[i]} >> kShift;
-    return out;
-}
-
-constexpr auto kVertBasis = BuildShiftedBasis<kIdctVerticalShift>();
-constexpr auto kHorizBasis = BuildShiftedBasis<kIdctHorizontalShift>();
-
-[[nodiscard]] i16 ClampIdctPixel(i32 sum) noexcept {
-    return static_cast<i16>(std::clamp((WrapSigned(sum, kIdctHorizontalBits) + kIdctBias) >> kIdctOutShift,
-                                       kSignedByteMin, kSignedByteMax));
-}
-
-// Separable sparse-column 2D IDCT using pre-shifted contiguous basis rows.
-// Visits only set bits in col_rows (column-major bitmask), skipping coeff zeroing and empty frequencies.
-void Idct2d(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
-    if (nonzero_cols == 1u) {
-        std::array<i32, kBlockDim> vert{};
-        u32 rows = static_cast<u32>(col_rows & 0xFFu);
-        while (rows != 0u) {
-            const auto freq = static_cast<usize>(std::countr_zero(rows));
-            rows &= rows - 1u;
-            const i32 v = coeff[freq * kBlockDim];
-            const i32* v_row = kVertBasis.data() + freq * kBlockDim;
-            for (usize y = 0u; y < kBlockDim; ++y) vert[y] += (v * v_row[y]) >> kIdctProductShift;
-        }
-        constexpr i32 h_scale = kHorizBasis[0];
-        for (usize y = 0u; y < kBlockDim; ++y) {
-            const i32 v = WrapSigned(vert[y] >> kIdctVerticalOutShift, kIdctVerticalBits);
-            const i16 px = ClampIdctPixel((v * h_scale) >> kIdctProductShift);
-            const usize base = y * kBlockDim;
-            for (usize x = 0u; x < kBlockDim; ++x) output[base + x] = px;
-        }
-        return;
-    }
-
-    std::array<std::array<i32, kBlockDim>, kBlockDim> sums{};
-    u32 cols = nonzero_cols;
-    while (cols != 0u) {
-        const auto col = static_cast<usize>(std::countr_zero(cols));
-        cols &= cols - 1u;
-        const i32* h_row = kHorizBasis.data() + col * kBlockDim;
-        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & 0xFFu);
-        if (rows == 1u) {
-            const i32 v_dc = WrapSigned(
-                ((i32{coeff[col]} * kVertBasis[0]) >> kIdctProductShift) >> kIdctVerticalOutShift, kIdctVerticalBits);
-            std::array<i32, kBlockDim> h_line{};
-            for (usize x = 0u; x < kBlockDim; ++x) h_line[x] = (v_dc * h_row[x]) >> kIdctProductShift;
-            for (usize y = 0u; y < kBlockDim; ++y) {
-                for (usize x = 0u; x < kBlockDim; ++x) sums[y][x] += h_line[x];
-            }
-            continue;
-        }
-        std::array<i32, kBlockDim> vert{};
-        while (rows != 0u) {
-            const auto freq = static_cast<usize>(std::countr_zero(rows));
-            rows &= rows - 1u;
-            const i32 v = coeff[freq * kBlockDim + col];
-            const i32* v_row = kVertBasis.data() + freq * kBlockDim;
-            for (usize y = 0u; y < kBlockDim; ++y) vert[y] += (v * v_row[y]) >> kIdctProductShift;
-        }
-        for (usize y = 0u; y < kBlockDim; ++y) {
-            const i32 v = WrapSigned(vert[y] >> kIdctVerticalOutShift, kIdctVerticalBits);
-            for (usize x = 0u; x < kBlockDim; ++x) sums[y][x] += (v * h_row[x]) >> kIdctProductShift;
-        }
-    }
-    for (usize y = 0u; y < kBlockDim; ++y) {
-        const usize base = y * kBlockDim;
-        for (usize x = 0u; x < kBlockDim; ++x) output[base + x] = ClampIdctPixel(sums[y][x]);
-    }
-}
 
 [[nodiscard]] i16 DcOnlyPixel(i16 dc) noexcept {
     constexpr i32 v_scale = kBasis[0] >> kIdctVerticalShift;
