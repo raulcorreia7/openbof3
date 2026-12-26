@@ -19,6 +19,7 @@ set(_engine_sim_sources
 	scheduler.cpp
 	scaling_math.cpp
 	rng_modes.cpp
+	rewind.cpp
 	snapshot/snapshot.cpp
 	snapshot/snapshot_binary.cpp
 	snapshot/snapshot_json.cpp
@@ -77,6 +78,7 @@ engine_library(engine_sim
 		scheduler.hpp
 		scaling_math.hpp
 		rng_modes.hpp
+		rewind.hpp
 		snapshot.hpp
 		mod_data.hpp
 		mod_options.hpp
@@ -132,6 +134,7 @@ if(BUILD_TESTING)
 			tests/luau_fields_test.cpp
 			tests/rule_pipeline_test.cpp
 			tests/scaling_math_test.cpp
+			tests/rewind_test.cpp
 			tests/system_layers_test.cpp
 			tests/luau_system_override_test.cpp
 			tests/physics_test.cpp
@@ -171,3 +174,5 @@ if(BUILD_TESTING)
 	)
 	add_dependencies(engine_sim_tests test_module_v1 test_module_v2 test_module_bad_abi)
 endif()
+
+add_subdirectory(scaling)

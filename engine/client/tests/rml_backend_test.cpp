@@ -1,0 +1,71 @@
+#include <engine/client/ui/rml_backend.hpp>
+
+#include <doctest/doctest.h>
+
+namespace {
+
+constexpr const char* kFlexboxDocument = R"rml(
+<rml>
+<head>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background-color: #101828;
+    }
+    .panel {
+      display: flex;
+      flex-direction: row;
+      width: 320px;
+      height: 96px;
+      background-color: #204080;
+      border-width: 2px;
+      border-color: #ffffff;
+    }
+    .label {
+      font-family: sans-serif;
+      font-size: 16px;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <p class="label">Engine HUD Status</p>
+  </div>
+</body>
+</rml>
+)rml";
+
+TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geometry, resizes, and shuts down") {
+    REQUIRE(client::RmlUiHost::IsAvailable());
+
+    client::RmlUiHost host;
+    REQUIRE(host.Initialize(1280, 720, "test_hud"));
+    CHECK(host.IsInitialized());
+    CHECK(host.MeasureTextWidth("Engine HUD Status", 16) > 0);
+
+    REQUIRE(host.LoadDocumentFromMemory(kFlexboxDocument));
+
+    client::RmlFrameOutput frame{};
+    host.AdvanceClock(1.0 / 60.0);
+    host.UpdateAndRender(frame);
+
+    CHECK(!frame.commands.empty());
+    CHECK(!frame.vertices.empty());
+    CHECK(!frame.indices.empty());
+    CHECK(frame.compiled_geometry_count > 0u);
+
+    host.Resize(1920, 1080);
+    host.AdvanceClock(1.0 / 60.0);
+    host.UpdateAndRender(frame);
+    CHECK(!frame.commands.empty());
+
+    host.UnloadAllDocuments();
+    host.Shutdown();
+    CHECK_FALSE(host.IsInitialized());
+}
+
+} // namespace

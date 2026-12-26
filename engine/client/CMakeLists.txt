@@ -10,6 +10,7 @@ set(_client_core_headers
 	render/interpolation.hpp
 	render/presentation.hpp
 	render/shader_library.hpp
+	ui/rml_backend.hpp
 	ui/ui.hpp
 )
 
@@ -32,6 +33,7 @@ engine_library(engine_client
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/audio_simd.cpp
+		ui/rml_backend.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
@@ -136,6 +138,11 @@ if(ENGINE_SDL3_FOUND)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
 endif()
 
+if(TARGET RmlUi::Core)
+	target_link_libraries(engine_client PRIVATE RmlUi::Core)
+	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_RMLUI=1)
+endif()
+
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_client PRIVATE
 		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
@@ -153,6 +160,9 @@ endif()
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
 	set(client_test_names interpolation shader_library ui platform display_layout)
+	if(TARGET RmlUi::Core)
+		list(APPEND client_test_names rml_backend)
+	endif()
 	if(TARGET engine::slang)
 		list(APPEND _client_test_sources
 			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp

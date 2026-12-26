@@ -400,24 +400,35 @@ endif()
 set(ENGINE_ALLOCATOR "${ENGINE_ALLOCATOR}")
 
 # ---------------------------------------------------------------------------
-# Optional RmlUi 6.x (6.3+) backend (OFF by default, offline-first)
+# Optional RmlUi 6.3 backend (ON by default, offline-first)
 # ---------------------------------------------------------------------------
-option(ENGINE_ENABLE_RMLUI "Enable optional RmlUi 6.x UI backend" OFF)
-set(ENGINE_RMLUI_SOURCE_DIR "" CACHE PATH "Offline local override for RmlUi 6.x source tree")
+option(ENGINE_ENABLE_RMLUI "Enable optional RmlUi 6.3 UI backend" ON)
+set(ENGINE_RMLUI_SOURCE_DIR "" CACHE PATH "Offline local override for RmlUi 6.3 source tree")
 
 if(ENGINE_ENABLE_RMLUI AND NOT TARGET RmlUi::Core)
-	set(RMLUI_BACKEND "none" CACHE STRING "RmlUi backend" FORCE)
-	set(RMLUI_FONT_ENGINE "none" CACHE STRING "RmlUi font engine" FORCE)
-	set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
-	set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
-	set(RMLUI_THIRDPARTY_CONTAINERS OFF CACHE BOOL "" FORCE)
 	if(ENGINE_RMLUI_SOURCE_DIR)
 		set(_rmlui_dir "${ENGINE_RMLUI_SOURCE_DIR}")
 	else()
 		set(_rmlui_dir "${_vendors_tp}/rmlui")
 	endif()
-	if(EXISTS "${_rmlui_dir}/CMakeLists.txt")
-		add_subdirectory("${_rmlui_dir}" "${PROJECT_BINARY_DIR}/third_party/rmlui" EXCLUDE_FROM_ALL)
+	if(EXISTS "${_rmlui_dir}/Include/RmlUi/Core.h")
+		file(GLOB _rmlui_core_srcs CONFIGURE_DEPENDS
+			"${_rmlui_dir}/Source/Core/*.cpp"
+			"${_rmlui_dir}/Source/Core/Elements/*.cpp"
+			"${_rmlui_dir}/Source/Core/Layout/*.cpp"
+		)
+		add_library(rmlui_core STATIC ${_rmlui_core_srcs})
+		add_library(RmlUi::Core ALIAS rmlui_core)
+		target_compile_features(rmlui_core PUBLIC cxx_std_17)
+		target_include_directories(rmlui_core
+			SYSTEM PUBLIC "${_rmlui_dir}/Include"
+			PRIVATE "${_rmlui_dir}/Source/Core"
+		)
+		target_compile_definitions(rmlui_core PUBLIC
+			RMLUI_STATIC_LIB
+			RMLUI_NO_THIRDPARTY_CONTAINERS
+		)
+		target_compile_options(rmlui_core PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W0,-w>)
 	else()
 		find_package(RmlUi CONFIG QUIET)
 		if(NOT RmlUi_FOUND)

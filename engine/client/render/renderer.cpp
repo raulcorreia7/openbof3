@@ -16,14 +16,10 @@ using namespace detail;
 namespace {
 
 constexpr usize kScenePipelineCount = 24u;
-constexpr f32 kDefaultWorldMaxAnisotropy = 16.0f;
 constexpr f32 kCrispPixelAnisotropy = 1.0f;
 
-[[nodiscard]] constexpr SamplerDesc
-MakeWorldSamplerDesc(const DeviceCapabilities& caps, f32 requested_anisotropy = kDefaultWorldMaxAnisotropy) noexcept {
-    if (!caps.supports_anisotropy) return SamplerDesc{true, false, false, kCrispPixelAnisotropy};
-    const f32 clamped = requested_anisotropy < kCrispPixelAnisotropy ? kCrispPixelAnisotropy : requested_anisotropy;
-    return SamplerDesc{true, false, true, clamped};
+[[nodiscard]] constexpr SamplerDesc MakeLinear2DSamplerDesc() noexcept {
+    return SamplerDesc{true, false, false, kCrispPixelAnisotropy};
 }
 
 [[nodiscard]] constexpr SamplerDesc MakePixelSamplerDesc() noexcept {
@@ -217,9 +213,9 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     state->bloom_extract_pso = set.bloom_extract_pso;
     state->bloom_blur_pso = set.bloom_blur_pso;
     state->composite_pso = set.composite_pso;
-    state->linear = device.CreateSampler(MakeWorldSamplerDesc(state->caps));
+    state->linear = device.CreateSampler(MakeLinear2DSamplerDesc());
     state->nearest = device.CreateSampler(MakePixelSamplerDesc());
-    state->anisotropy_enabled = state->caps.supports_anisotropy;
+    state->anisotropy_enabled = false;
     if (!device.Valid(state->linear) || !device.Valid(state->nearest)) {
         return false;
     }
