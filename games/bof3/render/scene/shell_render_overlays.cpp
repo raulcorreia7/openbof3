@@ -4,11 +4,29 @@
 #include "scene_host_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 
 namespace bof3::scene {
 namespace {
+
+template <usize N = 96u> struct StackText {
+    std::array<char, N> buf{};
+    usize len = 0u;
+
+    [[nodiscard]] StrView View() const noexcept { return StrView{buf.data(), len}; }
+};
+
+template <usize N = 96u, class... Args>
+[[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) noexcept {
+    StackText<N> out{};
+    const auto res = std::format_to_n(out.buf.data(), static_cast<std::ptrdiff_t>(N - 1u), fmt,
+                                      std::forward<Args>(args)...);
+    out.len = static_cast<usize>(res.out - out.buf.data());
+    out.buf[out.len] = '\0';
+    return out;
+}
 
 constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr sdk::ColorRGBA kHurtFlashColor{1.0f, 0.30f, 0.25f, 1.0f};
@@ -67,25 +85,25 @@ constexpr f32 kHudTextHeightPx = 9.0f;
     return "Village";
 }
 
-[[nodiscard]] Str ResolveBattleDropName(const GameContent* content, u32 item_id) {
+[[nodiscard]] StackText<96> ResolveBattleDropName(const GameContent* content, u32 item_id) noexcept {
     if (content != nullptr) {
         for (const Item& item : content->items) {
-            if (item.id == item_id && !item.name.empty()) return item.name;
+            if (item.id == item_id && !item.name.empty()) return FormatStack<96>("{}", item.name);
         }
     }
-    return std::format("Item #{}", item_id);
+    return FormatStack<96>("Item #{}", item_id);
 }
 
-[[nodiscard]] Str ResolveBattleSkillName(const GameContent* content, u32 skill_id) {
+[[nodiscard]] StackText<96> ResolveBattleSkillName(const GameContent* content, u32 skill_id) noexcept {
     if (content != nullptr) {
         for (const Ability& ab : content->abilities) {
-            if (ab.id == skill_id && !ab.name.empty()) return ab.name;
+            if (ab.id == skill_id && !ab.name.empty()) return FormatStack<96>("{}", ab.name);
         }
         if (skill_id < content->abilities.size() && !content->abilities[skill_id].name.empty()) {
-            return content->abilities[skill_id].name;
+            return FormatStack<96>("{}", content->abilities[skill_id].name);
         }
     }
-    return std::format("Skill #{}", skill_id);
+    return FormatStack<96>("Skill #{}", skill_id);
 }
 
 void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* content,
@@ -115,30 +133,31 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Victory!", pal.accent, text_layer,
                                  viewport_w, viewport_h);
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
-                                 std::format("EXP Gained: {}", battle.end_state.rewards.total_xp), pal.text, text_layer,
-                                 viewport_w, viewport_h);
+                                 FormatStack("EXP Gained: {}", battle.end_state.rewards.total_xp).View(), pal.text,
+                                 text_layer, viewport_w, viewport_h);
         return;
     }
     if (battle.end_state.step == story::battle::BatlEndStep::LevelUp) {
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Level Up!", pal.accent, text_layer,
                                  viewport_w, viewport_h);
-        Str learned_skill{};
+        StackText<96> learned_skill{};
         for (usize i = 0u; i < std::min<usize>(battle.level_ups.size(), kMaxLevelUpLines); ++i) {
             const auto& lu = battle.level_ups[i];
             const f32 base_y = kVicLevelStartY + static_cast<f32>(i) * kVicLevelStepY;
             (void)presenter.DrawText(out, canvas, kVicTextX, base_y, kBodyFontPx,
-                                     std::format("{} LV {} -> {}", lu.name, lu.previous_level, lu.new_level),
+                                     FormatStack("{} LV {} -> {}", lu.name, lu.previous_level, lu.new_level).View(),
                                      pal.accent, text_layer, viewport_w, viewport_h);
-            const Str gains = std::format("HP+{} AP+{} P+{} D+{} A+{} I+{}", lu.hp_gain, lu.ap_gain, lu.pwr_gain,
-                                          lu.def_gain, lu.agl_gain, lu.int_gain);
-            (void)presenter.DrawText(out, canvas, kVicTextX, base_y + kVicGainOffsetY, kSmallFontPx, gains, pal.text,
-                                     text_layer, viewport_w, viewport_h);
-            if (learned_skill.empty() && !lu.unlocked_skills.empty()) {
-                learned_skill = std::format("Learned {}!", ResolveBattleSkillName(content, lu.unlocked_skills[0]));
+            const auto gains = FormatStack("HP+{} AP+{} P+{} D+{} A+{} I+{}", lu.hp_gain, lu.ap_gain, lu.pwr_gain,
+                                           lu.def_gain, lu.agl_gain, lu.int_gain);
+            (void)presenter.DrawText(out, canvas, kVicTextX, base_y + kVicGainOffsetY, kSmallFontPx, gains.View(),
+                                     pal.text, text_layer, viewport_w, viewport_h);
+            if (learned_skill.len == 0u && !lu.unlocked_skills.empty()) {
+                const auto skill_name = ResolveBattleSkillName(content, lu.unlocked_skills[0]);
+                learned_skill = FormatStack("Learned {}!", skill_name.View());
             }
         }
-        if (!learned_skill.empty()) {
-            (void)presenter.DrawText(out, canvas, kVicTextX, kVicSkillY, kSmallFontPx, learned_skill, pal.accent,
+        if (learned_skill.len > 0u) {
+            (void)presenter.DrawText(out, canvas, kVicTextX, kVicSkillY, kSmallFontPx, learned_skill.View(), pal.accent,
                                      text_layer, viewport_w, viewport_h);
         }
         return;
@@ -146,14 +165,15 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
     (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Spoils of Battle", pal.accent,
                              text_layer, viewport_w, viewport_h);
     (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
-                             std::format("Zenny: +{} Z", battle.end_state.rewards.total_zenny), pal.text, text_layer,
-                             viewport_w, viewport_h);
+                             FormatStack("Zenny: +{} Z", battle.end_state.rewards.total_zenny).View(), pal.text,
+                             text_layer, viewport_w, viewport_h);
     const auto& drops = battle.end_state.rewards.drops;
     for (usize i = 0u; i < std::min<usize>(drops.size(), kMaxDropLines); ++i) {
         const f32 dy = kVicDropStartY + static_cast<f32>(i) * kVicDropStepY;
+        const auto drop_name = ResolveBattleDropName(content, drops[i].first);
         (void)presenter.DrawText(out, canvas, kVicTextX, dy, kSmallFontPx,
-                                 std::format("Found: {}!", ResolveBattleDropName(content, drops[i].first)), pal.accent,
-                                 text_layer, viewport_w, viewport_h);
+                                 FormatStack("Found: {}!", drop_name.View()).View(), pal.accent, text_layer, viewport_w,
+                                 viewport_h);
     }
 }
 
@@ -282,11 +302,11 @@ void ShellHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kMinigameHudRect, ui::kDefaultWindowLayer);
     const f32 tension = std::clamp(fishing.controller.Tension(), 0.0f, 1.0f);
     const auto tension_pct = static_cast<u32>(std::lround(tension * kPercentScale));
-    const Str line =
-        std::format("Spot {}  {}  Fish:{}  Tension:{}%", fishing.controller.ActiveSpot() + 1u,
+    const auto line =
+        FormatStack("Spot {}  {}  Fish:{}  Tension:{}%", fishing.controller.ActiveSpot() + 1u,
                     FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.ActiveFish().size(), tension_pct);
     (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kMinigameHudRect.x + kHudTextPaddingX,
-                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line, kWhiteColor,
+                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(), kWhiteColor,
                                   ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     constexpr ui::ChromeRect kTensionGaugeRect{22.0f, 34.0f, 120.0f, 5.0f};
     constexpr sdk::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
@@ -336,11 +356,11 @@ void ShellHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
     m_render.ui_batch.Clear();
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kMinigameHudRect, ui::kDefaultWindowLayer);
-    const Str line =
-        std::format("Zone:{}  Food:{}  Culture:{}  Fairies:{}", CommuZoneLabel(village.controller.ActiveZone()),
+    const auto line =
+        FormatStack("Zone:{}  Food:{}  Culture:{}  Fairies:{}", CommuZoneLabel(village.controller.ActiveZone()),
                     village.controller.FoodStock(), village.controller.Culture(), village.controller.FairyCount());
     (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kMinigameHudRect.x + kHudTextPaddingX,
-                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line, kWhiteColor,
+                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(), kWhiteColor,
                                   ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     const usize fairy_vis = std::min<usize>(std::max<usize>(1u, village.controller.FairyCount()), kMaxVisibleFairies);
     for (usize fi = 0u; fi < fairy_vis; ++fi) {

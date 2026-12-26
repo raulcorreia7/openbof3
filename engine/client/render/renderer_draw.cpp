@@ -1,5 +1,7 @@
 #include "renderer_impl.hpp"
 
+#include <engine/core/memory/arena.hpp>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -185,8 +187,17 @@ bool Renderer::Impl::EnsureQuadIndexBuffer(usize required_quads) {
     const usize next_quads = std::min<usize>(std::bit_ceil(required_quads), kMaxQuadIndexCapacity);
     const usize index_count = next_quads * core::kQuadTriangleIndexCount;
     const usize byte_size = index_count * sizeof(u32);
-    std::vector<u32> indices(index_count);
-    const usize written = core::FillQuadIndices<u32>(MutSpan<u32>{indices}, next_quads, 0u, core::QuadOrder::LoopCCW);
+    core::ScratchGuard scratch = core::AcquireScratch();
+    u32* scratch_ptr = scratch.Arena().AllocNoZero<u32>(index_count);
+    std::vector<u32> fallback_indices{};
+    MutSpan<u32> indices{};
+    if (scratch_ptr != nullptr) {
+        indices = MutSpan<u32>{scratch_ptr, index_count};
+    } else {
+        fallback_indices.resize(index_count);
+        indices = MutSpan<u32>{fallback_indices};
+    }
+    const usize written = core::FillQuadIndices<u32>(indices, next_quads, 0u, core::QuadOrder::LoopCCW);
     if (written != index_count) return false;
     if (quad_index_buffer) device.DestroyBuffer(quad_index_buffer);
     quad_index_buffer = device.CreateBuffer({byte_size, sizeof(u32), "scene_quad_ib", BufferUsage::Index});
@@ -194,7 +205,7 @@ bool Renderer::Impl::EnsureQuadIndexBuffer(usize required_quads) {
         quad_index_capacity_quads = 0u;
         return false;
     }
-    if (!device.UploadBuffer(quad_index_buffer, std::as_bytes(std::span{indices}))) {
+    if (!device.UploadBuffer(quad_index_buffer, std::as_bytes(indices))) {
         device.DestroyBuffer(quad_index_buffer);
         quad_index_buffer = {};
         quad_index_capacity_quads = 0u;

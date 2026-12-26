@@ -5,10 +5,11 @@
 #include <bof3/systems/party/progression.hpp>
 #include <bof3/systems/party/stats.hpp>
 
+#include "ui_widgets_internal.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
 
 namespace bof3::ui {
 namespace {
@@ -49,16 +50,18 @@ void RenderBattlePopups(const RetailUiPresenter& presenter, UiDrawBatch& out, co
     constexpr sdk::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
     constexpr sdk::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
     for (const auto& pop : hud.popups) {
-        Str text;
+        StackText<32> text_buf{};
+        StrView text = "MISS";
         sdk::ColorRGBA col = kDmgColor;
-        if (pop.miss) {
-            text = "MISS";
-        } else if (pop.heal) {
-            text = std::format("+{}", pop.amount);
-            col = kHealColor;
-        } else {
-            text = std::format("{}", pop.amount);
-            if (pop.critical) col = kCritColor;
+        if (!pop.miss) {
+            if (pop.heal) {
+                text_buf = FormatStack<32>("+{}", pop.amount);
+                col = kHealColor;
+            } else {
+                text_buf = FormatStack<32>("{}", pop.amount);
+                if (pop.critical) col = kCritColor;
+            }
+            text = text_buf.View();
         }
         (void)presenter.DrawText(out, c, pop.logical_x, pop.logical_y, kPopupFontPx, text, col,
                                  kDefaultCursorLayer + kPopupLayerOffset, viewport_w, viewport_h);
@@ -146,14 +149,15 @@ void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings&
     const i64 exp = prog != nullptr ? prog->total_exp : 0;
     const i64 next_exp = prog != nullptr ? prog->exp_to_next : 0;
     const auto master = party::MasterRoster::CurrentMaster(*bindings.registry, member);
-    RenderCampRow(ctx, 0u, std::format("LV  {}  EXP {}", attrs.level, exp), false);
-    RenderCampRow(ctx, 1u, std::format("NEXT {}", next_exp), false);
-    RenderCampRow(ctx, 2u, std::format("PWR {}  DEF {}", attrs.power, attrs.defense), false);
-    RenderCampRow(ctx, kRowAglInt, std::format("AGL {}  INT {}", attrs.agility, attrs.intelligence), false);
-    RenderCampRow(ctx, kRowLckAcc, std::format("LCK {}  ACC {}%", attrs.luck, static_cast<i64>(attrs.accuracy)), false);
-    RenderCampRow(ctx, kRowMaster,
-                  master.has_value() ? std::format("Master #{}", static_cast<u32>(*master) + 1u) : "Master: None",
-                  false);
+    RenderCampRow(ctx, 0u, FormatStack("LV  {}  EXP {}", attrs.level, exp).View(), false);
+    RenderCampRow(ctx, 1u, FormatStack("NEXT {}", next_exp).View(), false);
+    RenderCampRow(ctx, 2u, FormatStack("PWR {}  DEF {}", attrs.power, attrs.defense).View(), false);
+    RenderCampRow(ctx, kRowAglInt, FormatStack("AGL {}  INT {}", attrs.agility, attrs.intelligence).View(), false);
+    RenderCampRow(ctx, kRowLckAcc,
+                  FormatStack("LCK {}  ACC {}%", attrs.luck, static_cast<i64>(attrs.accuracy)).View(), false);
+    const auto master_text =
+        master.has_value() ? FormatStack("Master #{}", static_cast<u32>(*master) + 1u) : StackText<>{};
+    RenderCampRow(ctx, kRowMaster, master.has_value() ? master_text.View() : StrView{"Master: None"}, false);
 }
 
 void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* cfg, usize selected_row,
@@ -162,8 +166,8 @@ void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* c
     constexpr usize kRowCursorMemory = 3u;
     constexpr usize kRowVibration = 4u;
     constexpr usize kRowDevRoom = 5u;
-    RenderCampRow(ctx, 0u, std::format("Window {}", WindowPaletteName(cfg->window_skin)), selected_row == 0u);
-    RenderCampRow(ctx, 1u, std::format("Msg Spd {}", cfg->message_speed), selected_row == 1u);
+    RenderCampRow(ctx, 0u, FormatStack("Window {}", WindowPaletteName(cfg->window_skin)).View(), selected_row == 0u);
+    RenderCampRow(ctx, 1u, FormatStack("Msg Spd {}", cfg->message_speed).View(), selected_row == 1u);
     RenderCampRow(ctx, 2u, cfg->stereo ? "Sound Stereo" : "Sound Mono", selected_row == 2u);
     RenderCampRow(ctx, kRowCursorMemory, cfg->cursor_memory ? "Cursor Mem On" : "Cursor Mem Off",
                   selected_row == kRowCursorMemory);
@@ -269,19 +273,21 @@ void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings
         RetailUiPresenter::DrawGauge(ctx.out, ctx.canvas, {tx, cy + kPartyExpBarOffsetY, kPartyExpBarW, kPartyExpBarH},
                                      exp_ratio, kExpBarColor, kDefaultGaugeLayer);
         (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyLevelOffsetY, kSmallFontPx,
-                                     std::format("LV {}", attrs.level), ctx.pal.text, kDefaultTextLayer, ctx.viewport_w,
-                                     ctx.viewport_h);
+                                     FormatStack("LV {}", attrs.level).View(), ctx.pal.text, kDefaultTextLayer,
+                                     ctx.viewport_w, ctx.viewport_h);
         if (const StrView badge = ResolveCampStatusBadge(*bindings.registry, ent, ctx.tick); !badge.empty()) {
             (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx + kPartyStatusOffsetX, cy + kPartyLevelOffsetY,
                                          kSmallFontPx, badge, kLowStatColor, kDefaultTextLayer, ctx.viewport_w,
                                          ctx.viewport_h);
         }
-        (void)ctx.presenter.DrawText(
-            ctx.out, ctx.canvas, tx, cy + kPartyHpOffsetY, kSmallFontPx, std::format("HP {}/{}", hp, attrs.max_hp),
-            ResolveHpColor(hp, attrs.max_hp, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w, ctx.viewport_h);
-        (void)ctx.presenter.DrawText(
-            ctx.out, ctx.canvas, tx, cy + kPartyApOffsetY, kSmallFontPx, std::format("AP {}/{}", ap, attrs.max_ap),
-            ResolveApColor(ap, attrs.max_ap, hp <= 0, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w, ctx.viewport_h);
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyHpOffsetY, kSmallFontPx,
+                                     FormatStack("HP {}/{}", hp, attrs.max_hp).View(),
+                                     ResolveHpColor(hp, attrs.max_hp, ctx.pal.text), kDefaultTextLayer, ctx.viewport_w,
+                                     ctx.viewport_h);
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyApOffsetY, kSmallFontPx,
+                                     FormatStack("AP {}/{}", ap, attrs.max_ap).View(),
+                                     ResolveApColor(ap, attrs.max_ap, hp <= 0, ctx.pal.text), kDefaultTextLayer,
+                                     ctx.viewport_w, ctx.viewport_h);
     }
 }
 
@@ -320,7 +326,7 @@ void RenderCampItemTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         const Item* item = menu::CampMenu::FindItemByStackId(bindings.content, st.item_id);
         const StrView name = item != nullptr ? StrView{item->name} : StrView{"Item"};
         const usize icon_idx = item != nullptr ? static_cast<usize>(item->category) : 0u;
-        RenderCampRow(ctx, i - scroll, std::format("{} x{}", name, st.quantity), i == clamped_row, icon_idx);
+        RenderCampRow(ctx, i - scroll, FormatStack("{} x{}", name, st.quantity).View(), i == clamped_row, icon_idx);
     }
 }
 
@@ -344,14 +350,15 @@ void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
             const auto delta = menu::CampMenu::PreviewEquipDelta(
                 *bindings.registry, active_member, *candidates[clamped].first, equip_slot, bindings.content);
             RenderCampRow(ctx, kEquipPreviewRow,
-                          std::format("Delta P{:+d} D{:+d} A{:+d}", delta.power, delta.defense, delta.agility), false);
+                          FormatStack("Delta P{:+d} D{:+d} A{:+d}", delta.power, delta.defense, delta.agility).View(),
+                          false);
         }
         return;
     }
     for (usize i = 0u; i < menu::kRetailEquipSlotCount; ++i) {
         const auto slot = static_cast<menu::EquipSlot>(i);
         const StrView equipped_name = EquippedSlotItemName(bindings.registry, active_member, slot);
-        RenderCampRow(ctx, i, std::format("{}: {}", menu::CampMenu::EquipSlotName(slot), equipped_name),
+        RenderCampRow(ctx, i, FormatStack("{}: {}", menu::CampMenu::EquipSlotName(slot), equipped_name).View(),
                       slot == equip_slot, i + 1u);
     }
     if (bindings.registry != nullptr && bindings.inventory != nullptr && active_member != sim::kNullEntity) {
@@ -362,7 +369,7 @@ void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
             const auto delta = menu::CampMenu::PreviewEquipDelta(*bindings.registry, active_member, *cand, equip_slot,
                                                                  bindings.content);
             RenderCampRow(ctx, kEquipPreviewRow,
-                          std::format("Next: {} P{:+d} D{:+d}", cand->name, delta.power, delta.defense), false);
+                          FormatStack("Next: {} P{:+d} D{:+d}", cand->name, delta.power, delta.defense).View(), false);
         }
     }
 }
@@ -385,9 +392,9 @@ void RenderCampSkillTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
     for (usize i = scroll; i < end; ++i) {
         const u32 skill_id = book->skill_ids[i];
         const Ability* ab = FindAbilityById(bindings.content, skill_id);
-        const Str label =
-            ab != nullptr ? std::format("{} ({} AP)", ab->name, ab->cost) : std::format("Skill {}", skill_id);
-        RenderCampRow(ctx, i - scroll, label, i == clamped_row);
+        const auto label =
+            ab != nullptr ? FormatStack("{} ({} AP)", ab->name, ab->cost) : FormatStack("Skill {}", skill_id);
+        RenderCampRow(ctx, i - scroll, label.View(), i == clamped_row);
     }
 }
 
@@ -423,8 +430,9 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
         constexpr usize kFormationSummaryRow = 7u;
         const auto& layout = battle::CombatResolver::FormationSpec(formation);
         RenderCampRow(ctx, kFormationSummaryRow,
-                      std::format("PWR{:+d}% DEF{:+d}% AGL{:+d}%", layout.slot0_pwr_pct, layout.party_def_pct,
-                                  layout.party_agl_pct),
+                      FormatStack("PWR{:+d}% DEF{:+d}% AGL{:+d}%", layout.slot0_pwr_pct, layout.party_def_pct,
+                                  layout.party_agl_pct)
+                          .View(),
                       false);
         break;
     }
@@ -477,15 +485,15 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
         const bool ok = menu::CampMenu::IsItemEligible(item, char_bit);
         const f32 ry = kStartY + static_cast<f32>(i) * kStepY;
         if (!ok) {
-            (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx, std::format("{} --", name), pal.text,
+            (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx, FormatStack("{} --", name).View(), pal.text,
                                      kDefaultTextLayer + 1u, viewport_w, viewport_h);
             continue;
         }
         const auto d = menu::CampMenu::PreviewEquipDelta(reg, m, item, slot, &content);
         const sdk::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
         (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx,
-                                 std::format("{} P{:+d} D{:+d}", name, d.power, d.defense), col, kDefaultTextLayer + 1u,
-                                 viewport_w, viewport_h);
+                                 FormatStack("{} P{:+d} D{:+d}", name, d.power, d.defense).View(), col,
+                                 kDefaultTextLayer + 1u, viewport_w, viewport_h);
     }
 }
 
@@ -508,10 +516,10 @@ void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatc
     if (mode == menu::ShopMode::Quantity || mode == menu::ShopMode::Confirm) {
         constexpr ChromeRect kQtyRect{214.0f, 62.0f, 86.0f, 56.0f};
         presenter.DrawWindow(out, skin, c, kQtyRect, kDefaultWindowLayer + 2u);
-        (void)presenter.DrawText(out, c, kQtyTextX, kQtyLabelY, kFontPx, std::format("Qty {}", quantity), pal.accent,
-                                 kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kQtyTextX, kQtyLabelY, kFontPx, FormatStack("Qty {}", quantity).View(),
+                                 pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
         (void)presenter.DrawText(out, c, kQtyTextX, kQtyTotalY, kFontPx,
-                                 std::format("{} Z", unit_price * static_cast<i64>(quantity)), pal.text,
+                                 FormatStack("{} Z", unit_price * static_cast<i64>(quantity)).View(), pal.text,
                                  kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
     if (mode == menu::ShopMode::Confirm) {
@@ -680,10 +688,10 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         }
 
         const f32 sx = cx + kCardStatOffsetX;
-        (void)presenter.DrawText(out, c, sx, kCardY + kCardApOffsetY, kSmallFontPx, std::format("AP {}", card.ap),
+        (void)presenter.DrawText(out, c, sx, kCardY + kCardApOffsetY, kSmallFontPx, FormatStack("AP {}", card.ap).View(),
                                  ResolveApColor(card.ap, card.max_ap, ko, pal.text), kDefaultTextLayer, viewport_w,
                                  viewport_h);
-        (void)presenter.DrawText(out, c, sx, kCardY + kCardHpOffsetY, kSmallFontPx, std::format("HP {}", card.hp),
+        (void)presenter.DrawText(out, c, sx, kCardY + kCardHpOffsetY, kSmallFontPx, FormatStack("HP {}", card.hp).View(),
                                  ResolveHpColor(card.hp, card.max_hp, pal.text), kDefaultTextLayer, viewport_w,
                                  viewport_h);
     }
@@ -811,7 +819,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
                          kDefaultWindowLayer);
     const i64 zenny = bindings.inventory != nullptr ? bindings.inventory->currency : 0;
     (void)presenter.DrawText(out, c, kRetailZennyWindowX + kTextPadX, kRetailZennyWindowY + kTextPadY, kFontPx,
-                             std::format("{} Z", zenny), pal.accent, kDefaultTextLayer, viewport_w, viewport_h);
+                             FormatStack("{} Z", zenny).View(), pal.accent, kDefaultTextLayer, viewport_w, viewport_h);
 
     presenter.DrawWindow(out, skin, c, {kPlayTimeX, kRetailZennyWindowY, kRetailPlayTimeWindowW, kMetaWinH},
                          kDefaultWindowLayer);
@@ -819,8 +827,8 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
     const u32 mins = (play_seconds % kSecondsPerHour) / kSecondsPerMinute;
     const u32 secs = play_seconds % kSecondsPerMinute;
     (void)presenter.DrawText(out, c, kPlayTimeX + kTextPadX, kRetailZennyWindowY + kTextPadY, kFontPx,
-                             std::format("{:02}:{:02}:{:02}", hrs, mins, secs), pal.text, kDefaultTextLayer, viewport_w,
-                             viewport_h);
+                             FormatStack("{:02}:{:02}:{:02}", hrs, mins, secs).View(), pal.text, kDefaultTextLayer,
+                             viewport_w, viewport_h);
 
     presenter.DrawWindow(out, skin, c, {kContentX, kContentY, kContentW, kContentH}, kDefaultWindowLayer);
 
@@ -864,7 +872,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
                          {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
                          kDefaultWindowLayer);
     (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyTextPadX, kRetailZennyWindowY + kZennyTextPadY,
-                             kFontPx, std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer,
+                             kFontPx, FormatStack("{} Z", inventory.currency).View(), pal.accent, kDefaultTextLayer,
                              viewport_w, viewport_h);
 
     constexpr ChromeRect kBodyRect{20.0f, 168.0f, 280.0f, 56.0f};
@@ -873,7 +881,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
     if (inn.Mode() == menu::InnMode::Prompt) {
         const u32 cost = menu::InnController::CalculateCost(inn.Offer(), roster);
         (void)presenter.DrawText(out, c, kBodyTextX, kPromptTextY, kFontPx,
-                                 std::format("Rest at the Inn for {} Z?", cost), pal.text, kDefaultTextLayer,
+                                 FormatStack("Rest at the Inn for {} Z?", cost).View(), pal.text, kDefaultTextLayer,
                                  viewport_w, viewport_h);
 
         constexpr ChromeRect kChoiceRect{204.0f, 122.0f, 96.0f, 40.0f};
@@ -930,8 +938,8 @@ void RenderShopListingsWindow(const RetailUiPresenter& presenter, UiDrawBatch& o
                                       {1.0f, 1.0f, 1.0f, 1.0f}, kDefaultTextLayer);
         (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, FindItemName(content, entry.item_id),
                                  sel ? pal.accent : pal.text, kDefaultTextLayer, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, kListPriceX, ry, kFontPx, std::format("{}Z", entry.unit_price), pal.text,
-                                 kDefaultTextLayer, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kListPriceX, ry, kFontPx, FormatStack("{}Z", entry.unit_price).View(),
+                                 pal.text, kDefaultTextLayer, viewport_w, viewport_h);
     }
 }
 
@@ -963,7 +971,7 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
                          {kRetailZennyWindowX, kRetailZennyWindowY, kRetailZennyWindowW, kRetailZennyWindowH},
                          kDefaultWindowLayer);
     (void)presenter.DrawText(out, c, kRetailZennyWindowX + kZennyPadX, kRetailZennyWindowY + kZennyPadY, kFontPx,
-                             std::format("{} Z", inventory.currency), pal.accent, kDefaultTextLayer, viewport_w,
+                             FormatStack("{} Z", inventory.currency).View(), pal.accent, kDefaultTextLayer, viewport_w,
                              viewport_h);
 
     if (shop.Mode() == menu::ShopMode::Root) {

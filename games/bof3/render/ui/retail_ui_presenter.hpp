@@ -16,7 +16,6 @@
 #include <engine/core/strings.hpp>
 
 #include <array>
-#include <deque>
 #include <sdk/contract.hpp>
 #include <utility>
 #include <vector>
@@ -60,7 +59,8 @@ struct UiDrawBatch {
     std::vector<sdk::SpriteDraw> sprites{};
     std::vector<sdk::Quad2D> quads{};
     std::vector<sdk::Label2D> labels{};
-    std::deque<Str> label_storage{};
+    std::vector<char> label_bytes{};
+    std::vector<usize> label_offsets{};
     sdk::ColorRGBA clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     bool set_clear_color = false;
 

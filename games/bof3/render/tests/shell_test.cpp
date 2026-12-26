@@ -2388,4 +2388,44 @@ TEST_CASE("bof3_shell: boss013 scripted defeat returns ToArea, ActivePlCharId an
     }
 }
 
+TEST_CASE("bof3_shell: steady-state Tick + RenderExtract perform zero heap allocations in Field, Menu, and Battle") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    auto verify_zero_alloc_steady_state = [&](const char* label) {
+        for (int warm = 0; warm < 4; ++warm) {
+            host.Tick(&svc, 1.0 / 60.0);
+            host.RenderExtract(&svc, 0.5);
+        }
+        const fixtures::AllocationCounter counter{};
+        for (int frame = 0; frame < 16; ++frame) {
+            host.Tick(&svc, 1.0 / 60.0);
+            host.RenderExtract(&svc, 0.5);
+        }
+        const u64 allocs = counter.Finish();
+        INFO("scene=", label, " steady_state_allocs=", allocs);
+        CHECK(allocs == 0u);
+    };
+
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{10.0f, 0.0f, 14.0f});
+    verify_zero_alloc_steady_state("Field");
+
+    host.EnterMenu(menu::CampMenuTab::Status, false);
+    verify_zero_alloc_steady_state("Menu");
+
+    Enemy gary{};
+    gary.id = 1u;
+    gary.name = "Gary";
+    gary.hp = 120;
+    gary.pwr = 14;
+    gary.def = 6;
+    gary.agl = 11;
+    const std::array<Enemy, 1> foes{gary};
+    host.EnterBattle(1u, foes, true);
+    verify_zero_alloc_steady_state("Battle");
+}
+
 } // namespace

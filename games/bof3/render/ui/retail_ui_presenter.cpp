@@ -102,7 +102,8 @@ void UiDrawBatch::Clear() noexcept {
     sprites.clear();
     quads.clear();
     labels.clear();
-    label_storage.clear();
+    label_bytes.clear();
+    label_offsets.clear();
     set_clear_color = false;
 }
 
@@ -123,8 +124,19 @@ void UiDrawBatch::PushQuad(ChromeRect norm_rect, sdk::ColorRGBA color, u32 layer
 
 void UiDrawBatch::PushLabel(f32 norm_x, f32 norm_y, f32 norm_height, StrView text, sdk::ColorRGBA color, u32 layer) {
     if (text.empty() || norm_height <= 0.0f) return;
-    label_storage.emplace_back(text);
-    labels.push_back({norm_x, norm_y, norm_height, label_storage.back().c_str(), color, layer});
+    constexpr usize kInitialLabelBytes = 4096u;
+    if (label_bytes.capacity() == 0u) label_bytes.reserve(kInitialLabelBytes);
+    const char* prev_data = label_bytes.data();
+    const usize offset = label_bytes.size();
+    label_bytes.insert(label_bytes.end(), text.begin(), text.end());
+    label_bytes.push_back('\0');
+    label_offsets.push_back(offset);
+    if (label_bytes.data() != prev_data) {
+        for (usize i = 0u; i < labels.size(); ++i) {
+            labels[i].text = label_bytes.data() + label_offsets[i];
+        }
+    }
+    labels.push_back({norm_x, norm_y, norm_height, label_bytes.data() + offset, color, layer});
 }
 
 bool UiDrawBatch::Submit(const sdk::HostServiceTable* services) const noexcept {

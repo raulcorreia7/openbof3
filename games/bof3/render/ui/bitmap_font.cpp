@@ -1,4 +1,5 @@
 #include <bof3/render/ui/bitmap_font.hpp>
+#include <engine/core/memory/small_vector.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -176,7 +177,7 @@ struct ParsedGlyph {
     char ch;
 };
 
-[[nodiscard]] bool ParseGlyphString(StrView text, std::vector<ParsedGlyph>& out) {
+[[nodiscard]] bool ParseGlyphString(StrView text, ::core::SmallVector<ParsedGlyph, 64>& out) {
     out.reserve(text.size());
     StrView cur = text;
     while (!cur.empty()) {
@@ -234,7 +235,7 @@ u32 DrawProportionalText(sim::RenderFrameOutput& frame, Span<const sim::RenderIm
     const auto& latin = art[latin_idx];
     if (latin.width == 0u || latin.height == 0u) return 0u;
 
-    std::vector<ParsedGlyph> parsed;
+    ::core::SmallVector<ParsedGlyph, 64> parsed;
     if (!ParseGlyphString(text, parsed)) return 0u;
 
     const Vec2 vp{static_cast<f32>(viewport_w), static_cast<f32>(viewport_h)};
