@@ -9,14 +9,17 @@ openbof_library(engine_modding
 	HEADER_BASE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 	SOURCES
 		pack_planner.cpp
+		provider_mount.cpp
 	HEADERS
 		modding.hpp
 		pack_planner.hpp
+		provider_mount.hpp
 	PUBLIC_LIBS
 		engine::sim
 		engine::core
 		engine::io
 		engine::primitives
+		engine::game_abi
 		ankerl::unordered_dense
 	PRIVATE_LIBS
 		tomlplusplus::tomlplusplus
