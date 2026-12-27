@@ -1,4 +1,4 @@
-// [bof3:story.scenario_runner] Unified data-driven scenario beat engine, ending credits, and NG+ carryover.
+// [bof3:story.scenario_runner] Data-driven scenario beat engine, ending credits, and NG+ carryover.
 
 #include <bof3/story/scenarios/scenario.hpp>
 
@@ -15,94 +15,67 @@ constexpr u8 kBrightColor = 0xE0u;
 constexpr f32 kCreditsOriginX = 16.0f;
 constexpr f32 kCreditsGlyphSize = 16.0f;
 constexpr u64 kCreditsFontTextureId = 0x43524544u;
-constexpr u32 kAreaDaunaMineEntrance = 23u;
-constexpr u16 kNgPlusSpawnX = 10u;
-constexpr u16 kNgPlusSpawnY = 10u;
 
 void StartBeatEffects(ScenarioHost& host, const ScenarioBeatSpec& beat) {
-    if (beat.palette_id != kBeatNoPalette) {
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::SetCellPalette,
-            .area_id = beat.trigger_area,
-            .param_a = beat.trigger_x,
-            .param_b = beat.trigger_y,
-            .param_c = beat.palette_id,
-        });
-        if (host.prim_emitter != nullptr) {
-            host.prim_emitter->CellSetPalette(beat.trigger_x, beat.trigger_y, static_cast<u16>(beat.palette_id));
-        }
+    if (beat.palette_id != 0u) {
+        host.PaintCell(beat.trigger_area, beat.trigger, beat.palette_id);
     }
-    if (beat.se_id != kBeatNoSe) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = beat.se_id});
+    if (beat.sfx != Sfx::None) {
+        host.PlaySfx(beat.sfx);
     }
     if (beat.shake_camera) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
+        host.ShakeCamera();
     }
-    if (beat.message_id != kBeatNoMessage) {
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::RequestMessage,
-            .area_id = beat.trigger_area,
-            .param_a = beat.message_id,
-        });
+    if (beat.message_id != 0u) {
+        host.ShowMessage(beat.trigger_area, beat.message_id);
     }
-    if (beat.battle_id != kBeatNoBattle) {
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::StartBattle,
-            .area_id = beat.trigger_area,
-            .param_a = beat.battle_id,
-        });
+    if (beat.battle != Encounter::None) {
+        host.StartBattle(beat.trigger_area, beat.battle);
     }
 }
 
 void CompleteBeat(ScenarioHost& host, const ScenarioBeatSpec& beat) {
-    if (beat.completion_flag != 0u) {
-        host.SetFlag(beat.completion_flag, true);
+    if (beat.completion_flag != StoryFlag::None) {
+        host.Flag(beat.completion_flag);
     }
-    if (beat.secondary_flag != 0u) {
-        host.SetFlag(beat.secondary_flag, true);
+    if (beat.secondary_flag != StoryFlag::None) {
+        host.Flag(beat.secondary_flag);
     }
-    if (beat.party_preset != kBeatNoPartyPreset) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = beat.party_preset});
+    if (beat.party_preset != PartyPreset::None) {
+        host.SetParty(beat.party_preset);
     }
     if (beat.fade_out) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
+        host.FadeOut();
     }
-    if (beat.xa_id != kBeatNoXa) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::StartXa, .param_a = beat.xa_id});
+    if (beat.xa_id != 0u) {
+        host.PlayVoice(beat.xa_id);
     }
-    if (beat.warp_area != kBeatNoWarp) {
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::WarpArea,
-            .area_id = beat.warp_area,
-            .param_a = beat.warp_x,
-            .param_b = beat.warp_y,
-        });
+    if (beat.warp_area != Area::None) {
+        host.WarpTo(beat.warp_area, beat.warp);
     }
-    if (beat.advance_scenario != kBeatNoAdvance) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::AdvanceScenario, .param_a = beat.advance_scenario});
+    if (beat.advance_to != Chapter::None) {
+        host.AdvanceTo(beat.advance_to);
     }
-    host.state.script_active = false;
-    host.state.step = 0u;
-    host.state.sub_step = 0u;
+    host.FinishStep();
 }
 
 } // namespace
 
-void InitScenarioBase(ScenarioHost& host, u32 scenario_id, u32 bgm_id, u32 party_preset) {
-    host.state.scenario_id = static_cast<u8>(scenario_id);
+void InitChapter(ScenarioHost& host, Chapter chapter, Bgm bgm, PartyPreset party) {
+    host.state.scenario_id = static_cast<u8>(Id(chapter));
     host.state.step = 0u;
     host.state.sub_step = 0u;
     host.state.timer = 0u;
     host.state.script_vars.fill(0u);
     host.state.script_active = false;
-    if (party_preset != kBeatNoPartyPreset) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = party_preset});
+    if (party != PartyPreset::None) {
+        host.SetParty(party);
     }
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = bgm_id});
+    host.PlayBgm(bgm);
 }
 
 void InitScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table) {
-    InitScenarioBase(host, table.scenario_id, table.bgm_id, table.initial_party_preset);
+    InitChapter(host, table.chapter, table.bgm, table.initial_party);
 }
 
 void DispatchScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table, u8 step) {
@@ -111,12 +84,12 @@ void DispatchScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table, u
         if (host.state.sub_step == 0u) {
             StartBeatEffects(host, beat);
             host.state.sub_step = 1u;
-            if (beat.battle_id == kBeatNoBattle && beat.message_id == kBeatNoMessage) {
+            if (beat.battle == Encounter::None && beat.message_id == 0u) {
                 CompleteBeat(host, beat);
             }
         } else {
-            const bool waiting = (beat.battle_id != kBeatNoBattle && host.state.battle_busy) ||
-                                 (beat.message_id != kBeatNoMessage && host.state.message_busy);
+            const bool waiting = (beat.battle != Encounter::None && host.state.battle_busy) ||
+                                 (beat.message_id != 0u && host.state.message_busy);
             if (!waiting) {
                 CompleteBeat(host, beat);
             }
@@ -126,14 +99,15 @@ void DispatchScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table, u
 }
 
 i32 ProbeScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table, u16 x, u16 y) {
+    const Cell pos{x, y};
     for (usize i = 0u; i < table.beats.size(); ++i) {
         const auto& beat = table.beats[i];
-        const bool area_match = host.state.area_id == beat.trigger_area || host.state.area_id == beat.alt_trigger_area;
-        const bool flag_open = beat.completion_flag == 0u || !host.TestFlag(beat.completion_flag);
-        if (area_match && flag_open && x == beat.trigger_x && y == beat.trigger_y) {
-            host.state.step = beat.step;
-            host.state.sub_step = 0u;
-            host.state.script_active = true;
+        const bool area_match =
+            host.state.area_id == Id(beat.trigger_area) ||
+            (beat.alt_trigger_area != Area::None && host.state.area_id == Id(beat.alt_trigger_area));
+        const bool flag_open = beat.completion_flag == StoryFlag::None || !host.HasFlag(beat.completion_flag);
+        if (area_match && flag_open && pos == beat.trigger) {
+            host.EnterStep(beat.step);
             return static_cast<i32>(i);
         }
     }
@@ -145,6 +119,40 @@ void FrameScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table) {
     if (host.state.step != 0u) {
         DispatchScenarioTable(host, table, host.state.step);
     }
+}
+
+void ScenarioProgram::Init(ScenarioHost& host) const {
+    if (on_init != nullptr) {
+        on_init(host);
+        return;
+    }
+    InitChapter(host, static_cast<Chapter>(scenario_id), initial_bgm, initial_party);
+}
+
+void ScenarioProgram::Tick(ScenarioHost& host) const {
+    if (on_frame != nullptr) {
+        on_frame(host);
+        return;
+    }
+    const ScenarioTableSpec table{static_cast<Chapter>(scenario_id), initial_bgm, initial_party, beats};
+    FrameScenarioTable(host, table);
+}
+
+i32 ScenarioProgram::Probe(ScenarioHost& host, u16 x, u16 y) const {
+    if (probe_position != nullptr) {
+        return probe_position(host, x, y);
+    }
+    const ScenarioTableSpec table{static_cast<Chapter>(scenario_id), initial_bgm, initial_party, beats};
+    return ProbeScenarioTable(host, table, x, y);
+}
+
+void ScenarioProgram::Dispatch(ScenarioHost& host, u8 step) const {
+    if (dispatch_state != nullptr) {
+        dispatch_state(host, step);
+        return;
+    }
+    const ScenarioTableSpec table{static_cast<Chapter>(scenario_id), initial_bgm, initial_party, beats};
+    DispatchScenarioTable(host, table, step);
 }
 
 void EmitScenarioEffectQuad(PsxPrimEmitter* emitter, const ScenarioEffectQuad& spec) {
@@ -172,9 +180,10 @@ bool StepEndingCredits(EndingCreditsState& credits, PsxPrimEmitter* emitter) {
     if (credits.finished) return true;
     ++credits.frames_elapsed;
     if (emitter != nullptr) {
-        for (u32 row = 0u; row < kCreditsVisibleRows; ++row) {
+        for (u32 row = 0u; row < kCreditsLayout.visible_rows; ++row) {
             if (credits.line_index + row < credits.total_lines) {
-                const f32 y = static_cast<f32>(row * kCreditsLineHeightPx) - static_cast<f32>(credits.scroll_px);
+                const f32 y =
+                    static_cast<f32>(row * kCreditsLayout.line_height_px) - static_cast<f32>(credits.scroll_px);
                 emitter->EmitSprt({kCreditsOriginX, y, 0.0f}, {kCreditsGlyphSize, kCreditsGlyphSize}, {0.0f, 0.0f},
                                   {1.0f, 1.0f}, kCreditsFontTextureId, kEffectOtZFront, kEffectLayerUi);
             }
@@ -184,7 +193,7 @@ bool StepEndingCredits(EndingCreditsState& credits, PsxPrimEmitter* emitter) {
         credits.finished = true;
         return true;
     }
-    if (++credits.scroll_px >= kCreditsLineHeightPx) {
+    if (++credits.scroll_px >= kCreditsLayout.line_height_px) {
         credits.scroll_px = 0u;
         if (++credits.line_index >= credits.total_lines) {
             credits.finished = true;
@@ -196,43 +205,36 @@ bool StepEndingCredits(EndingCreditsState& credits, PsxPrimEmitter* emitter) {
 
 NewGamePlusResult BuildNewGamePlusCarryover(ScenarioHost& host, const NewGamePlusCarryover& carryover) {
     NewGamePlusResult result{};
-    result.start_scenario_id = kScenarioIdDaunaMine;
-    result.start_area_id = kAreaDaunaMineEntrance;
+    result.start_scenario_id = Id(Chapter::DaunaMine);
+    result.start_area_id = Id(Area::DaunaMineEntrance);
     result.clear_count = carryover.clear_count + 1u;
     result.zenny = carryover.carry_zenny ? carryover.zenny : 0u;
     result.unlocked_gene_mask = carryover.carry_genes ? carryover.unlocked_gene_mask : 0u;
     result.unlocked_master_mask = carryover.carry_masters ? carryover.unlocked_master_mask : 0u;
     result.clear_flag_set = true;
 
-    host.SetFlag(kFlagClearSaveComplete, true);
-    host.SetFlag(kFlagNewGamePlusArmed, true);
+    host.Flag(StoryFlag::ClearSaveComplete).Flag(StoryFlag::NewGamePlusArmed);
 
-    constexpr std::array<u32, 9u> kStoryResetFlags{{
-        kFlagAdultZombieDragonCleared,
-        kFlagAdultReiReunited,
-        kFlagAdultGarrTempleCleared,
-        kFlagHiddenFactoryCleared,
-        kFlagGaistDefeated,
-        kFlagShisuDishServed,
-        kFlagAmmoniteDefeated,
-        kFlagDesertCrossed,
-        kFlagMyriaFinalDefeated,
+    constexpr std::array<StoryFlag, 9u> kStoryResetFlags{{
+        StoryFlag::AdultZombieDragonCleared,
+        StoryFlag::AdultReiReunited,
+        StoryFlag::AdultGarrTempleCleared,
+        StoryFlag::HiddenFactoryCleared,
+        StoryFlag::GaistDefeated,
+        StoryFlag::ShisuDishServed,
+        StoryFlag::AmmoniteDefeated,
+        StoryFlag::DesertCrossed,
+        StoryFlag::MyriaFinalDefeated,
     }};
-    for (u32 f = kClearSaveResetFlagFirst; f < kClearSaveResetFlagEnd; ++f) {
+    for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) {
         host.SetFlag(f, false);
         result.cleared_flags.push_back(f);
     }
-    for (const u32 f : kStoryResetFlags) {
-        host.SetFlag(f, false);
-        result.cleared_flags.push_back(f);
+    for (const StoryFlag flag : kStoryResetFlags) {
+        host.Flag(flag, false);
+        result.cleared_flags.push_back(Id(flag));
     }
-    host.Emit(ScenarioAction{
-        .kind = ScenarioAction::Kind::WarpArea,
-        .area_id = result.start_area_id,
-        .param_a = kNgPlusSpawnX,
-        .param_b = kNgPlusSpawnY,
-    });
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::AdvanceScenario, .param_a = result.start_scenario_id});
+    host.WarpTo(kLocations.dauna_mine_entrance).AdvanceTo(Chapter::DaunaMine);
     return result;
 }
 

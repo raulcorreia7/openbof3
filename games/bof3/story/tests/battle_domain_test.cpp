@@ -187,40 +187,52 @@ TEST_CASE("bof3_battle: batl_ini, batl_sub, batl_end overlays run complete battl
     CombatResolver resolver{};
     sim::DeterministicRng rng(0x3333ULL, sim::RngMode::Original);
 
-    const BatlIniState ini = BatlIniOverlay::Initialize(reg, allies, BatlIniRequest{}, scheduler, rng);
+    const BattleInitState ini = BattleSetup::Initialize(reg, allies, BattleInitRequest{}, scheduler, rng);
     CHECK(ini.ready);
     CHECK(ini.archive == BattleEntry::Archive::Child);
 
     const std::array<std::pair<sim::Entity, CommandChoice>, 1> committed{{
         {ryu, CommandChoice{.kind = ActionKind::Attack, .target = foe}},
     }};
-    BatlSubOverlay::BeginRound(reg, allies, enemies, committed, TurnOrderOptions{}, scheduler, rng);
+    BattleRound::Begin(reg, allies, enemies, committed, TurnOrderOptions{}, scheduler, rng);
     u8 esc_attempts = 0u;
-    const BatlSubOutcome sub = BatlSubOverlay::StepTurn(reg, nullptr, allies, enemies, committed, FormationId::Normal,
-                                                        esc_attempts, false, CombatOptions{}, scheduler, resolver, rng);
+    const CombatOptions combat_opts{};
+    const BattleStepOutcome sub = BattleRound::Step({
+        .reg = reg,
+        .allies = allies,
+        .enemies = enemies,
+        .committed = committed,
+        .formation = FormationId::Normal,
+        .escape_attempts = esc_attempts,
+        .is_scripted = false,
+        .opts = combat_opts,
+        .scheduler = scheduler,
+        .resolver = resolver,
+        .rng = rng,
+    });
     CHECK(sub.victory);
 
     Enemy def_foe{};
     def_foe.xp = 30;
     def_foe.money = 45;
     party::Inventory inv{};
-    BatlEndState end = BatlEndOverlay::BeginVictory(reg, std::span<const Enemy>(&def_foe, 1u), allies, CombatOptions{},
-                                                    resolver, rng, &inv);
+    VictoryState end =
+        BattleVictory::Begin(reg, std::span<const Enemy>(&def_foe, 1u), allies, CombatOptions{}, resolver, rng, &inv);
     CHECK(end.rewards.total_zenny == 45);
     CHECK(inv.currency == 45);
-    CHECK(BatlEndOverlay::AdvanceStep(end, true));
-    CHECK(BatlEndOverlay::AdvanceStep(end, true));
-    CHECK(BatlEndOverlay::AdvanceStep(end, true));
+    CHECK(BattleVictory::Advance(end, true));
+    CHECK(BattleVictory::Advance(end, true));
+    CHECK(BattleVictory::Advance(end, true));
     CHECK(end.finished);
 }
 
 TEST_CASE("bof3_battle: boss001 Gary/Mogu floor charring cell palette overrides & charred body drop") {
     GaryMoguEncounterState boss{};
     GaryMoguBoss::Reset(boss);
-    GaryMoguBoss::OnBattleEvent(boss, BossEventMode::BattleReset, 0u, 0u, false, 0u);
+    GaryMoguBoss::OnBattleEvent(boss, BossEvent::BattleReset, 0u, 0u, false, 0u);
     CHECK(boss.ryu_dragon_form);
 
-    GaryMoguBoss::OnBattleEvent(boss, BossEventMode::ActionStart, 0u, kBoss001AbilityWhelpBreath, false, 0u);
+    GaryMoguBoss::OnBattleEvent(boss, BossEvent::ActionStart, 0u, kGaryMogu.whelp_breath_ability, false, 0u);
     CHECK(boss.gary_hp == 1);
     CHECK(boss.mogu_hp == 1);
     CHECK_FALSE(boss.ryu_dragon_form);
@@ -233,16 +245,16 @@ TEST_CASE("bof3_battle: boss001 Gary/Mogu floor charring cell palette overrides 
     CHECK(emitter.Commands()[0].palette_index == 20u);
 
     GaryMoguBoss::StepMoguCollapse(boss, 12);
-    CHECK(boss.work_timer == kBoss001MoguCharTimer);
-    for (u16 i = 0u; i < kBoss001MoguCharTimer; ++i) {
+    CHECK(boss.work_timer == kGaryMogu.mogu_char_timer);
+    for (u16 i = 0u; i < kGaryMogu.mogu_char_timer; ++i) {
         GaryMoguBoss::StepMoguCollapse(boss, 12);
     }
     CHECK(boss.mogu.charred);
-    CHECK(boss.mogu.scene_record == kBoss001CharSceneRecord);
+    CHECK(boss.mogu.scene_record == kGaryMogu.charred_scene_record);
 
     GaryMoguBoss::StepGaryCollapse(boss, 12, &emitter);
     CHECK(boss.gary.charred);
-    CHECK((boss.battle_result & kBoss001BattleResultCharredBit) != 0u);
+    CHECK((boss.battle_result & kGaryMogu.battle_result_charred_bit) != 0u);
     REQUIRE(emitter.Size() == 2u);
     CHECK(emitter.Commands()[1].cell_index == 100u);
     CHECK(emitter.Commands()[1].palette_index == 20u);
@@ -252,8 +264,8 @@ TEST_CASE("bof3_battle: Act 1 bmagic spells (magic001..magic021) emit PSX primit
     const auto spells = ChildhoodSpells::AllSpells();
     CHECK(spells.size() == 14u);
 
-    for (const BMagicSpellDesc& spell : spells) {
-        BMagicExecutionState state{};
+    for (const ChildhoodSpellDesc& spell : spells) {
+        ChildhoodSpellState state{};
         ChildhoodSpells::Begin(state, spell.magic_id, 80, 120, 220, 110);
         PsxPrimEmitter emitter{};
         bool impacted = false;
@@ -420,14 +432,26 @@ TEST_CASE("bof3_battle: 1:1 enemy AI tactics/reactions, status spells, sleep-wak
     const std::array<std::pair<sim::Entity, CommandChoice>, 1> committed{{
         {peco, CommandChoice{.kind = ActionKind::Defend, .target = peco}},
     }};
-    bof3::story::battle::BatlSubOverlay::BeginRound(reg, allies, enemies, committed, {}, scheduler, rng);
+    bof3::story::battle::BattleRound::Begin(reg, allies, enemies, committed, {}, scheduler, rng);
     u8 esc = 0u;
     bool enemy_cast_flare = false;
     bool round_ended = false;
     for (int step = 0; step < 8 && !round_ended; ++step) {
-        const auto out = bof3::story::battle::BatlSubOverlay::StepTurn(
-            reg, &content, allies, enemies, committed, bof3::battle::FormationId::Normal, esc, false, opts, scheduler,
-            resolver, rng, nullptr, nullptr, enemy_defs);
+        const auto out = bof3::story::battle::BattleRound::Step({
+            .reg = reg,
+            .content = &content,
+            .allies = allies,
+            .enemies = enemies,
+            .committed = committed,
+            .formation = bof3::battle::FormationId::Normal,
+            .escape_attempts = esc,
+            .is_scripted = false,
+            .opts = opts,
+            .scheduler = scheduler,
+            .resolver = resolver,
+            .rng = rng,
+            .enemy_defs = enemy_defs,
+        });
         if (out.acted_actor == foe && out.acted_kind == ActionKind::Ability && out.acted_ability_id == 13u) {
             enemy_cast_flare = true;
         }

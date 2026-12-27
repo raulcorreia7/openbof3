@@ -130,7 +130,7 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
     const u32 text_layer = ui::kDefaultTextLayer + kOverlayLayerOffset;
 
     presenter.DrawWindow(out, skin, canvas, kVicRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
-    if (battle.end_state.step == story::battle::BatlEndStep::ExpSplit) {
+    if (battle.end_state.step == story::battle::VictoryStep::ExpSplit) {
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Victory!", pal.accent, text_layer,
                                  viewport_w, viewport_h);
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
@@ -138,7 +138,7 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
                                  text_layer, viewport_w, viewport_h);
         return;
     }
-    if (battle.end_state.step == story::battle::BatlEndStep::LevelUp) {
+    if (battle.end_state.step == story::battle::VictoryStep::LevelUp) {
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Level Up!", pal.accent, text_layer,
                                  viewport_w, viewport_h);
         StackText<kStackTextCap> learned_skill{};

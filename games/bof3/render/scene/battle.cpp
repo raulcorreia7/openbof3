@@ -165,7 +165,7 @@ void PushPopup(std::vector<BattlePopupAnim>& popups, sim::Entity target, usize s
     popups.push_back(anim);
 }
 
-void SyncBossPartsFromEnemies(const sim::EntityStore& reg, const story::boss::BossOverlayProgram& prog,
+void SyncBossPartsFromEnemies(const sim::EntityStore& reg, const story::boss::BossEncounter& prog,
                               BattleScene& battle) {
     if (battle.enemies.empty()) return;
     const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
@@ -188,13 +188,13 @@ void SyncBossPartsFromEnemies(const sim::EntityStore& reg, const story::boss::Bo
         }
     }
     if (hp_decreased && prog.on_event != nullptr) {
-        prog.on_event(prog, battle.boss_ctx, story::boss::BossOverlayEvent::TurnEnd, 0u, 0u);
+        prog.on_event(prog, battle.boss_ctx, story::boss::BossEvent::TurnEnd, 0u, 0u);
     }
 }
 
 void StepBossProgram(SceneHost& host, BattleScene& battle) {
     if (battle.encounter_id == 1u) {
-        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::Tick, 0u,
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEvent::Tick, 0u,
                                                  static_cast<u16>(battle.scheduler.RoundNumber()), false, 0u);
     }
     if (const auto* prog = host.Bosses().Find(battle.encounter_id); prog != nullptr && prog->on_tick != nullptr) {
@@ -234,21 +234,21 @@ void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, sim::Entity 
                               ActionKind kind, u32 action_id) {
     const u8 battler_slot = ResolveBattlerSlot(host, battle, actor);
     if (battle.encounter_id == 1u) {
-        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::ActionStart,
-                                                 battler_slot, static_cast<u16>(action_id), false, 0u);
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEvent::ActionStart, battler_slot,
+                                                 static_cast<u16>(action_id), false, 0u);
     }
     if (const auto* bprog = host.Bosses().Find(battle.encounter_id); bprog != nullptr && bprog->on_event != nullptr) {
         battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
-        bprog->on_event(*bprog, battle.boss_ctx, story::boss::BossOverlayEvent::ActionStart, battler_slot,
+        bprog->on_event(*bprog, battle.boss_ctx, story::boss::BossEvent::ActionStart, battler_slot,
                         static_cast<u16>(action_id));
     }
     const Vec3 origin = ResolveCombatantWorldPos(host, battle, actor);
     const Vec3 dst = ResolveCombatantWorldPos(host, battle, target);
     if (kind == ActionKind::Ability || kind == ActionKind::Dragon) {
         const u32 spell_id = std::max<u32>(1u, action_id);
-        if (const auto* prog = host.BMagic().Find(spell_id); prog != nullptr && prog->on_tick != nullptr) {
+        if (const auto* prog = host.Spells().Find(spell_id); prog != nullptr && prog->on_tick != nullptr) {
             battle.active_bmagic_prog = prog;
-            story::spells::BMagicBegin(battle.bmagic_ctx, *prog, origin, dst, &battle.vfx_emitter);
+            story::spells::BeginSpell(battle.bmagic_ctx, *prog, origin, dst, &battle.vfx_emitter);
         } else {
             battle.active_bmagic_prog = nullptr;
             story::spells::ChildhoodSpells::Begin(battle.active_magic, static_cast<u16>(spell_id), 0, 0, 0, 0);
@@ -556,8 +556,8 @@ void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::Com
         const std::vector<Enemy> reward_defs = extras::BuildScaledRewardDefs(
             host.ScalingState(), battle.enemy_defs, extras::ComputePartyAverageLevel(reg, party), enc_boss,
             host.EnhancedSettings().exp_mult_pct, host.EnhancedSettings().currency_mult_pct);
-        battle.end_state = story::battle::BatlEndOverlay::BeginVictory(
-            reg, reward_defs, party, combat_opts, battle.resolver, host.BattleRng(), &host.Inventory(), &host.Bus());
+        battle.end_state = story::battle::BattleVictory::Begin(reg, reward_defs, party, combat_opts, battle.resolver,
+                                                               host.BattleRng(), &host.Inventory(), &host.Bus());
         ApplyVictoryLevelUps(host, battle);
         extras::OnBattleVictoryAchievements(host.Achievements(), battle.encounter_id, enc_boss,
                                             host.ScalingState().dragon_tier, host.TickCount());
@@ -645,10 +645,23 @@ bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::Comba
     host.Bus().FlushType<DamageDealt>();
     std::vector<DamageDealt> turn_damage{};
     const auto sub = host.Bus().Subscribe<DamageDealt>([&](const DamageDealt& ev) { turn_damage.push_back(ev); });
-    const auto turn = story::battle::BatlSubOverlay::StepTurn(
-        reg, host.Content(), party, battle.enemies, battle.committed, battle.formation, battle.escape_attempts,
-        battle.scripted, combat_opts, battle.scheduler, battle.resolver, host.BattleRng(), &host.Inventory(),
-        &host.Bus(), battle.enemy_defs);
+    const auto turn = story::battle::BattleRound::Step({
+        .reg = reg,
+        .content = host.Content(),
+        .allies = party,
+        .enemies = battle.enemies,
+        .committed = battle.committed,
+        .formation = battle.formation,
+        .escape_attempts = battle.escape_attempts,
+        .is_scripted = battle.scripted,
+        .opts = combat_opts,
+        .scheduler = battle.scheduler,
+        .resolver = battle.resolver,
+        .rng = host.BattleRng(),
+        .inventory = &host.Inventory(),
+        .bus = &host.Bus(),
+        .enemy_defs = battle.enemy_defs,
+    });
     host.Bus().FlushType<DamageDealt>();
     if (!turn_damage.empty()) {
         EmitDamageEventPopups(turn_damage, party, battle.enemies, battle);
@@ -698,8 +711,8 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(reg, battle.enemies, party, battle);
-        story::battle::BatlSubOverlay::BeginRound(reg, party, battle.enemies, battle.committed, order_opts,
-                                                  battle.scheduler, host.BattleRng());
+        story::battle::BattleRound::Begin(reg, party, battle.enemies, battle.committed, order_opts, battle.scheduler,
+                                          host.BattleRng());
         battle.round_initialized = true;
         if (!battle.scheduler.HasRemainingTurns()) {
             FinalizeBattleRound(host, battle, combat_opts);
@@ -797,9 +810,9 @@ void StepVictoryBattlePhase(SceneHost& host, BattleScene& battle, bool ack) {
     AdvanceEnemyDeathTimers(host.Registry(), battle);
     if (!ack) return;
     host.PlaySfxCue(sfx::kConfirm);
-    bool more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
-    if (more && battle.end_state.step == story::battle::BatlEndStep::LevelUp && battle.level_ups.empty()) {
-        more = story::battle::BatlEndOverlay::AdvanceStep(battle.end_state, true);
+    bool more = story::battle::BattleVictory::Advance(battle.end_state, true);
+    if (more && battle.end_state.step == story::battle::VictoryStep::LevelUp && battle.level_ups.empty()) {
+        more = story::battle::BattleVictory::Advance(battle.end_state, true);
     }
     if (!more) {
         ApplyBattleEndingScenarioVars(host, battle);

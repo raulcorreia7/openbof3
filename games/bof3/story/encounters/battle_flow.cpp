@@ -142,7 +142,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return false;
 }
 
-[[nodiscard]] CommandChoice SelectEnemyAction(const BatlSubStepContext& ctx, sim::Entity actor) noexcept {
+[[nodiscard]] CommandChoice SelectEnemyAction(const BattleStepContext& ctx, sim::Entity actor) noexcept {
     CommandChoice fallback{
         .kind = ActionKind::Attack,
         .target = PickWeightedPartyTarget(ctx.reg, ctx.allies, ctx.formation, ctx.rng),
@@ -200,7 +200,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return fallback;
 }
 
-void ApplyAllyRoundEndTurn(const BatlSubStepContext& ctx, sim::Entity e) {
+void ApplyAllyRoundEndTurn(const BattleStepContext& ctx, sim::Entity e) {
     if (!IsLiving(ctx.reg, e)) return;
     const auto* v = ctx.reg.try_get<party::Vitals>(e);
     const auto* r = ctx.reg.try_get<party::ResolvedAttributes>(e);
@@ -233,7 +233,7 @@ void ApplyAllyRoundEndTurn(const BatlSubStepContext& ctx, sim::Entity e) {
     }
 }
 
-void TickCombatantStatusFade(const BatlSubStepContext& ctx, sim::Entity e) {
+void TickCombatantStatusFade(const BattleStepContext& ctx, sim::Entity e) {
     if (!IsLiving(ctx.reg, e)) return;
     auto* st = ctx.reg.try_get<StatusAilments>(e);
     if (st == nullptr || st->mask == 0u) return;
@@ -255,7 +255,7 @@ void TickCombatantStatusFade(const BatlSubStepContext& ctx, sim::Entity e) {
     }
 }
 
-void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const sim::Entity> team, bool is_allies) {
+void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const sim::Entity> team, bool is_allies) {
     for (const sim::Entity e : team) {
         if (e == sim::kNullEntity || !ctx.reg.valid(e)) continue;
         if (is_allies) ApplyAllyRoundEndTurn(ctx, e);
@@ -272,11 +272,11 @@ void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const sim::Entity> tea
     }
 }
 
-[[nodiscard]] BatlSubOutcome FinishRound(const BatlSubStepContext& ctx) {
+[[nodiscard]] BattleStepOutcome FinishRound(const BattleStepContext& ctx) {
     TickTeamRoundEnd(ctx, ctx.allies, true);
     TickTeamRoundEnd(ctx, ctx.enemies, false);
 
-    BatlSubOutcome out{};
+    BattleStepOutcome out{};
     out.round_finished = true;
     if (!AnyLiving(ctx.reg, ctx.enemies)) {
         out.victory = true;
@@ -292,7 +292,7 @@ void TickTeamRoundEnd(const BatlSubStepContext& ctx, Span<const sim::Entity> tea
 }
 
 void ApplyTurnOutcome(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                      bool escaped, BatlSubOutcome& out) noexcept {
+                      bool escaped, BattleStepOutcome& out) noexcept {
     if (escaped) {
         out.escaped = true;
         out.round_finished = true;
@@ -312,11 +312,11 @@ void ApplyTurnOutcome(const sim::EntityStore& reg, Span<const sim::Entity> allie
 
 } // namespace
 
-BatlIniState BatlIniOverlay::Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
-                                        const BatlIniRequest& req, bof3::battle::TurnScheduler& scheduler,
+BattleInitState BattleSetup::Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
+                                        const BattleInitRequest& req, bof3::battle::TurnScheduler& scheduler,
                                         sim::DeterministicRng& rng) {
     BattleEntry entry{};
-    BatlIniState state{};
+    BattleInitState state{};
     state.entry_view = entry.prepare(req.field_height, req.facing_direction, req.stream_sprites);
     state.archive = entry.archive(req.scripted, req.adult_era);
     state.formation = req.formation;
@@ -330,11 +330,10 @@ BatlIniState BatlIniOverlay::Initialize(sim::EntityStore& reg, Span<const sim::E
     return state;
 }
 
-void BatlSubOverlay::BeginRound(const sim::EntityStore& reg, Span<const sim::Entity> allies,
-                                Span<const sim::Entity> enemies,
-                                Span<const std::pair<sim::Entity, CommandChoice>> committed,
-                                const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
-                                sim::DeterministicRng& rng) {
+void BattleRound::Begin(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
+                        Span<const std::pair<sim::Entity, CommandChoice>> committed,
+                        const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
+                        sim::DeterministicRng& rng) {
     std::vector<bof3::battle::RoundCombatantInput> inputs{};
     inputs.reserve(allies.size() + enemies.size());
 
@@ -363,13 +362,13 @@ void BatlSubOverlay::BeginRound(const sim::EntityStore& reg, Span<const sim::Ent
     scheduler.BuildRoundOrder(inputs, opts, rng);
 }
 
-BatlSubOutcome BatlSubOverlay::StepTurn(const BatlSubStepContext& ctx) {
+BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
     const Opt<bof3::battle::ScheduledTurn> turn = ctx.scheduler.PopNextTurn(ctx.bus);
     if (!turn.has_value()) {
         return FinishRound(ctx);
     }
 
-    BatlSubOutcome out{};
+    BattleStepOutcome out{};
     out.acted_actor = turn->actor;
     const auto* v = ctx.reg.try_get<party::Vitals>(turn->actor);
     if (v != nullptr && !v->Alive()) {
@@ -408,57 +407,30 @@ BatlSubOutcome BatlSubOverlay::StepTurn(const BatlSubStepContext& ctx) {
     return out;
 }
 
-BatlSubOutcome BatlSubOverlay::StepTurn(sim::EntityStore& reg, const GameContent* content,
-                                        Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                                        Span<const std::pair<sim::Entity, CommandChoice>> committed,
-                                        bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
-                                        const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
-                                        const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                        party::Inventory* inventory, sim::EventBus* bus, Span<const Enemy> enemy_defs) {
-    return StepTurn(BatlSubStepContext{
-        .reg = reg,
-        .content = content,
-        .allies = allies,
-        .enemies = enemies,
-        .committed = committed,
-        .formation = formation,
-        .escape_attempts = escape_attempts,
-        .is_scripted = is_scripted,
-        .opts = opts,
-        .scheduler = scheduler,
-        .resolver = resolver,
-        .rng = rng,
-        .inventory = inventory,
-        .bus = bus,
-        .enemy_defs = enemy_defs,
-    });
-}
-
-BatlEndState BatlEndOverlay::BeginVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
-                                          Span<const sim::Entity> party_entities,
-                                          const bof3::battle::CombatOptions& opts,
-                                          const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                          party::Inventory* inventory, sim::EventBus* bus) {
-    BatlEndState state{};
-    state.step = BatlEndStep::ExpSplit;
+VictoryState BattleVictory::Begin(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
+                                  Span<const sim::Entity> party_entities, const bof3::battle::CombatOptions& opts,
+                                  const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
+                                  party::Inventory* inventory, sim::EventBus* bus) {
+    VictoryState state{};
+    state.step = VictoryStep::ExpSplit;
     state.rewards = resolver.AwardVictory(reg, defeated_enemies, party_entities, opts, rng, inventory, bus);
     return state;
 }
 
-bool BatlEndOverlay::AdvanceStep(BatlEndState& state, bool confirm_pressed) noexcept {
+bool BattleVictory::Advance(VictoryState& state, bool confirm_pressed) noexcept {
     if (state.finished || !confirm_pressed) return false;
     switch (state.step) {
-    case BatlEndStep::ExpSplit:
-        state.step = BatlEndStep::LevelUp;
+    case VictoryStep::ExpSplit:
+        state.step = VictoryStep::LevelUp;
         return true;
-    case BatlEndStep::LevelUp:
-        state.step = BatlEndStep::ZennyAndDrops;
+    case VictoryStep::LevelUp:
+        state.step = VictoryStep::ZennyAndDrops;
         return true;
-    case BatlEndStep::ZennyAndDrops:
-        state.step = BatlEndStep::ReturnToArea;
+    case VictoryStep::ZennyAndDrops:
+        state.step = VictoryStep::ReturnToArea;
         state.finished = true;
         return true;
-    case BatlEndStep::ReturnToArea:
+    case VictoryStep::ReturnToArea:
         state.finished = true;
         return false;
     }

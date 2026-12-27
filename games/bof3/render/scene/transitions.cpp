@@ -103,9 +103,9 @@ void SceneHost::RegisterAllOverlays() {
     story::RegisterChildhoodAreas(m_areas);
     story::RegisterAdultAreas(m_areas);
 
-    story::spells::RegisterAllBMagicPrograms(m_bmagic);
-    story::boss::RegisterAllBossPrograms(m_bosses);
-    story::RegisterAllPlCharPrograms(m_plchars);
+    story::spells::RegisterAllSpells(m_bmagic);
+    story::boss::RegisterAllBosses(m_bosses);
+    story::RegisterFieldPartyPresets(m_plchars);
 }
 
 void SceneHost::EnsureDefaultParty() {
@@ -292,8 +292,8 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
     constexpr usize kSlotPeco = 5u;
     constexpr usize kSlotGarr = 6u;
     const bool adult_era = (m_active_scenario_id >= kAdultScenarioThreshold);
-    const bool whelp_solo = (m_active_scenario_id == story::kScenarioIdDaunaMine && m_roster.ActiveCount() <= 1u &&
-                             field.area_id == kDaunaMineAreaId);
+    const bool whelp_solo = (m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
+                             m_roster.ActiveCount() <= 1u && field.area_id == kDaunaMineAreaId);
     ::core::SmallVector<CharacterForm, field::kFieldPartyInlineCap> forms{};
     for (const sim::Entity e : m_roster.active_members) {
         const usize slot = ResolvePartySpriteSlot(m_world.Registry(), e);
@@ -417,12 +417,12 @@ void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const 
 }
 
 void InitBattleBossOverlay(const sim::EntityStore& reg,
-                           const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses, u16 encounter_id,
+                           const story::ProgramRegistry<story::boss::BossEncounter>& bosses, u16 encounter_id,
                            BattleScene& battle) {
     if (encounter_id == 1u) {
         story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
-        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
-                                                 false, 0u);
+        story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEvent::BattleReset, 0u, 0u, false,
+                                                 0u);
     }
     battle.boss_ctx = {};
     battle.boss_ctx.boss_id = encounter_id;
@@ -480,12 +480,11 @@ void SceneHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     const bool encounter_is_boss = m_bosses.Find(encounter_id) != nullptr;
     SpawnBattleEnemyEntities(reg, battle, m_scaling_state, party_avg_level, encounter_is_boss);
 
-    story::battle::BatlIniRequest ini_req{};
+    story::battle::BattleInitRequest ini_req{};
     ini_req.scripted = scripted;
     ini_req.formation = battle.formation;
     ini_req.rng_seed = m_game_rand.RawSeed();
-    (void)story::battle::BatlIniOverlay::Initialize(reg, m_roster.active_members, ini_req, battle.scheduler,
-                                                    m_battle_rng);
+    (void)story::battle::BattleSetup::Initialize(reg, m_roster.active_members, ini_req, battle.scheduler, m_battle_rng);
     battle.ring.Reset();
     battle.living_enemy_pool = battle.enemies;
     battle.ring.SetTargetPool(battle.living_enemy_pool);

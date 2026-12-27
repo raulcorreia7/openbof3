@@ -1,4 +1,4 @@
-// [bof3:plchar.programs] Clean-room player character group catalog (PLCHAR).
+// [bof3:story.characters] Clean-room field party preset catalog (PLCHAR).
 #include <bof3/story/encounters/characters.hpp>
 
 #include <array>
@@ -6,7 +6,7 @@
 namespace bof3::story {
 namespace {
 
-constexpr std::array<PlCharProgram, kPlCharProgramCount> kRetailPlCharPrograms{{
+constexpr std::array<FieldPartyPreset, kFieldPartyPresetCount> kFieldPartyPresets{{
     {0x012u, "plp012", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Garr}},
     {0x015u, "plp015", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Momo}},
     {0x016u, "plp016", {CharacterForm::RyuChild, CharacterForm::NinaChild, CharacterForm::Peco}},
@@ -30,14 +30,14 @@ constexpr std::array<PlCharProgram, kPlCharProgramCount> kRetailPlCharPrograms{{
 
 } // namespace
 
-void RegisterAllPlCharPrograms(ProgramRegistry<PlCharProgram>& registry) {
-    for (const auto& prog : kRetailPlCharPrograms) {
-        registry.Register(prog.id, prog.name, prog);
+void RegisterFieldPartyPresets(ProgramRegistry<FieldPartyPreset>& registry) {
+    for (const auto& preset : kFieldPartyPresets) {
+        registry.Register(preset.id, preset.name, preset);
     }
 }
 
-Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
-                             std::array<CharacterForm, kPlCharMemberCount> members) noexcept {
+Opt<u32> FindFieldPartyPresetId(const ProgramRegistry<FieldPartyPreset>& registry,
+                                std::array<CharacterForm, kPartyGroupSlots> members) noexcept {
     for (const auto& entry : registry.Entries()) {
         if (entry.program.members == members) {
             return entry.id;

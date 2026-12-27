@@ -242,7 +242,7 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
             R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}","difficulty":"{}","dragon_tier":{},"plchar_id":{}}})",
             ActiveModeName(), m_tick_count, m_reload_count, m_chapter, m_inventory.currency, m_area_cache.LoadedCount(),
             m_precision.IsModernContinuous() ? "modern" : "retail", ScaleCurveLabel(m_scaling_state.active_curve),
-            m_scaling_state.dragon_tier, ActivePlCharId());
+            m_scaling_state.dragon_tier, ActivePartyPresetId());
     } else if (domain_name == "party") {
         json = std::format(R"({{"hero":"{}","active_count":{},"zenny":{}}})", m_hero_name, m_roster.ActiveCount(),
                            m_inventory.currency);
@@ -268,7 +268,7 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         json = std::format(R"({{"count":{}}})", count);
     } else if (domain_name == "oracle") {
         json = BuildOracleJson(m_world.Registry(), m_roster, m_inventory, m_flags, m_game_rand.RawSeed(),
-                               m_active_scenario_id, m_scenario_state.step, ActivePlCharId(),
+                               m_active_scenario_id, m_scenario_state.step, ActivePartyPresetId(),
                                std::get_if<FieldScene>(&m_scene), std::get_if<BattleScene>(&m_scene));
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();
@@ -473,11 +473,11 @@ StrView ToggleDevRoomPartyKeeper(SceneHost& host, extras::DevRoomActionContext& 
 } // namespace
 
 bool SceneHost::IsBlockingStoryArea(u16 area_id) const noexcept {
-    if (area_id == kDaunaMineAreaId && m_active_scenario_id == story::kScenarioIdDaunaMine &&
+    if (area_id == kDaunaMineAreaId && m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
         m_scene_step < kBlockingStepLimit) {
         return true;
     }
-    if (m_active_scenario_id == story::kScenarioIdMyriaStation && m_scene_step < kBlockingStepLimit) {
+    if (m_active_scenario_id == story::Id(story::Chapter::MyriaStation) && m_scene_step < kBlockingStepLimit) {
         return true;
     }
     return false;

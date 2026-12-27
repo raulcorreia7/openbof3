@@ -3,6 +3,7 @@
 // [bof3:story.areas] Unified area descriptors, camera rails, and minigames (AREA000..AREA200).
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/story/ids.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
@@ -29,42 +30,33 @@ inline constexpr u32 kAdultAreaMinId = 116u;
 inline constexpr u32 kAdultAreaMaxId = 200u;
 inline constexpr usize kAdultAreaCount = 85u;
 
-// Key Adult landmark area IDs.
-inline constexpr u32 kAreaIdEmitaiHouse = 116u;
-inline constexpr u32 kAreaIdShisuParch = 130u;
-inline constexpr u32 kAreaIdBlackShipBoost = 136u;
-inline constexpr u32 kAreaIdDragnierSurface = 143u;
-inline constexpr u32 kAreaIdContainerYard = 146u;
-inline constexpr u32 kAreaIdCaerXhanLift = 148u;
-inline constexpr u32 kAreaIdMyriaStationRoom = 174u;
-inline constexpr u32 kAreaIdDesertOfDeath = 189u;
-inline constexpr u32 kAreaIdEndGameSave = 199u;
-inline constexpr u32 kAreaIdEndGameEpilogue = 200u;
+// Desert of Death (AREA189) clock, water, grid bounds, and 12-bit star compass config.
+struct DesertConfig {
+    u16 dawn_tick = 0x1B0u;
+    u16 day_tick = 0x1E0u;
+    u16 dusk_tick = 0x390u;
+    u16 day_length = 0x3C0u;
+    u16 initial_water = 0xF0u;
+    u16 day_water_drain = 3u;
+    u16 night_water_drain = 1u;
 
-// Desert of Death (AREA189) clock, water, and 12-bit star compass constants.
-inline constexpr u16 kDesertOverlayDawnTick = 0x1B0u;
-inline constexpr u16 kDesertOverlayDayTick = 0x1E0u;
-inline constexpr u16 kDesertOverlayDuskTick = 0x390u;
-inline constexpr u16 kDesertOverlayDayLength = 0x3C0u;
-inline constexpr u16 kDesertOverlayInitialWater = 0xF0u;
-inline constexpr u16 kDesertOverlayDayWaterDrain = 3u;
-inline constexpr u16 kDesertOverlayNightWaterDrain = 1u;
+    i32 min_x = 10;
+    i32 max_x = 30;
+    i32 min_y = 14;
+    i32 max_y = 24;
+    Cell start{24u, 23u};
+    i32 manmo_min_x = 22;
+    i32 manmo_max_x = 23;
+    i32 manmo_max_y = 16;
 
-inline constexpr i32 kDesertOverlayMinX = 10;
-inline constexpr i32 kDesertOverlayMaxX = 30;
-inline constexpr i32 kDesertOverlayMinY = 14;
-inline constexpr i32 kDesertOverlayMaxY = 24;
-inline constexpr i32 kDesertOverlayStartX = 24;
-inline constexpr i32 kDesertOverlayStartY = 23;
-inline constexpr i32 kDesertOverlayManmoMinX = 22;
-inline constexpr i32 kDesertOverlayManmoMaxX = 23;
-inline constexpr i32 kDesertOverlayManmoMaxY = 16;
+    i32 compass_circle = 4096;
+    i32 compass_mask = 0xFFFu;
+    i32 north_star_angle = 0x200;
+    i32 evening_star_angle = 0x400;
+    i32 fake_star_angle = -0x200;
+};
 
-inline constexpr i32 kDesertCompassCircle = 4096;
-inline constexpr i32 kDesertCompassMask = 0xFFFu;
-inline constexpr i32 kDesertNorthStarAngle = 0x200;
-inline constexpr i32 kDesertEveningStarAngle = 0x400;
-inline constexpr i32 kDesertFakeStarAngle = -0x200;
+inline constexpr DesertConfig kDesert{};
 
 enum class AreaFeatureFlags : u32 {
     None = 0u,
@@ -95,6 +87,16 @@ struct AreaCameraRail {
     i16 target_yaw = 512;
 };
 
+struct AreaCameraPreset {
+    i16 pitch = -682;
+    i16 yaw = 512;
+};
+
+inline constexpr AreaCameraPreset kCamOutdoor{-682, 512};
+inline constexpr AreaCameraPreset kCamInterior{-560, 512};
+inline constexpr AreaCameraPreset kCamDungeon{-620, 512};
+inline constexpr AreaCameraPreset kCamWorldMap{-740, 512};
+
 struct AreaDesc {
     u32 id = 0u;
     StrView name{};
@@ -102,6 +104,30 @@ struct AreaDesc {
     u32 features = 0u;
     AreaCameraRail rail{};
 };
+
+[[nodiscard]] constexpr AreaDesc MakeArea(u32 id, StrView name, StrView display_name, AreaFeatureFlags features,
+                                          i32 max_x, i32 max_y, AreaCameraPreset cam = kCamOutdoor) noexcept {
+    return AreaDesc{
+        .id = id,
+        .name = name,
+        .display_name = display_name,
+        .features = std::to_underlying(features),
+        .rail = {0, max_x, 0, max_y, cam.pitch, cam.yaw},
+    };
+}
+
+[[nodiscard]] constexpr AreaDesc MakeArea(u32 id, StrView name, StrView display_name, AreaFeatureFlags features,
+                                          AreaCameraRail rail) noexcept {
+    return AreaDesc{
+        .id = id,
+        .name = name,
+        .display_name = display_name,
+        .features = std::to_underlying(features),
+        .rail = rail,
+    };
+}
+
+struct AreaProgram;
 
 struct AreaScriptContext {
     u32 area_id = 0u;
@@ -114,8 +140,14 @@ struct AreaScriptContext {
     i16 camera_pitch = -682;
     i16 camera_yaw = 512;
     PsxPrimEmitter* prim_emitter = nullptr;
+    const AreaProgram* program = nullptr;
     std::vector<u32> triggered_events{};
 };
+
+// Default area lifecycle hooks (inherited automatically by AreaProgram).
+void OnDefaultAreaEnter(AreaScriptContext& ctx);
+void OnDefaultAreaTick(AreaScriptContext& ctx);
+[[nodiscard]] u8 RunDefaultAreaScript(AreaScriptContext& ctx, u8 script_index);
 
 struct AreaProgram {
     u32 area_id = 0u;
@@ -123,9 +155,28 @@ struct AreaProgram {
     StrView display_name{};
     u32 features = 0u;
     AreaCameraRail default_rail{};
-    void (*on_enter)(AreaScriptContext& ctx) = nullptr;
-    void (*on_tick)(AreaScriptContext& ctx) = nullptr;
-    u8 (*on_area_script)(AreaScriptContext& ctx, u8 script_index) = nullptr;
+    void (*on_enter)(AreaScriptContext& ctx) = OnDefaultAreaEnter;
+    void (*on_tick)(AreaScriptContext& ctx) = OnDefaultAreaTick;
+    u8 (*on_area_script)(AreaScriptContext& ctx, u8 script_index) = RunDefaultAreaScript;
+
+    void Enter(AreaScriptContext& ctx) const {
+        ctx.program = this;
+        if (on_enter != nullptr) {
+            on_enter(ctx);
+        }
+    }
+
+    void Tick(AreaScriptContext& ctx) const {
+        ctx.program = this;
+        if (on_tick != nullptr) {
+            on_tick(ctx);
+        }
+    }
+
+    [[nodiscard]] u8 RunScript(AreaScriptContext& ctx, u8 script_index) const {
+        ctx.program = this;
+        return on_area_script != nullptr ? on_area_script(ctx, script_index) : 0u;
+    }
 };
 
 // Shisu cooking minigame (AREA130).
@@ -177,11 +228,11 @@ struct DesertStarCompass {
 };
 
 struct DesertNavState {
-    i32 cell_x = kDesertOverlayStartX;
-    i32 cell_y = kDesertOverlayStartY;
+    i32 cell_x = static_cast<i32>(kDesert.start.x);
+    i32 cell_y = static_cast<i32>(kDesert.start.y);
     i32 camera_yaw = 0;
     u16 clock = 0u;
-    u16 water = kDesertOverlayInitialWater;
+    u16 water = kDesert.initial_water;
     u16 days_elapsed = 0u;
     u32 fatigue_hits = 0u;
     u32 hp_drain_ticks = 0u;
@@ -190,15 +241,14 @@ struct DesertNavState {
 };
 
 // Shared area lifecycle helpers.
-void AreaSharedApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept;
-void AreaSharedTriggerCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id);
-void AreaSharedEmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y);
-[[nodiscard]] u8 AreaSharedDefaultScript(AreaScriptContext& ctx, u8 script_index);
+void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept;
+void SetCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id);
+void EmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y);
 
 // Shisu cooking & Desert of Death helpers.
 void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) noexcept;
 [[nodiscard]] ShisuDishGrade ShisuEvaluateDish(ShisuCookingState& state) noexcept;
-void Area130EmitParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter);
+void EmitShisuParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter);
 [[nodiscard]] DesertSkyPhase ClassifyDesertSky(u16 clock) noexcept;
 [[nodiscard]] DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept;
 [[nodiscard]] StrView DesertDirectionsNote(bool fix_desert_notes = false) noexcept;

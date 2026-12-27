@@ -1,6 +1,6 @@
 #pragma once
 
-// [bof3:story.characters] Player character field-party program catalog (PLCHAR).
+// [bof3:story.characters] Field party preset catalog (PLCHAR).
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/registry.hpp>
@@ -15,23 +15,23 @@ using ::core::StrView;
 using ::core::u32;
 using ::core::usize;
 
-inline constexpr usize kPlCharMemberCount = 3u;
-inline constexpr usize kPlCharProgramCount = 19u;
+inline constexpr usize kPartyGroupSlots = 3u;
+inline constexpr usize kFieldPartyPresetCount = 19u;
 
-struct PlCharProgram {
+struct FieldPartyPreset {
     u32 id = 0u;
     StrView name{};
-    std::array<CharacterForm, kPlCharMemberCount> members{};
+    std::array<CharacterForm, kPartyGroupSlots> members{};
 
     [[nodiscard]] FieldTurnProfile RouteProfileForSlot(usize slot) const noexcept {
-        if (slot >= kPlCharMemberCount) {
+        if (slot >= kPartyGroupSlots) {
             return {};
         }
         return PersonalActionRules::RouteProfile(members[slot]);
     }
 
     [[nodiscard]] PersonalActionProfile ActionProfileForSlot(usize slot) const noexcept {
-        if (slot >= kPlCharMemberCount) {
+        if (slot >= kPartyGroupSlots) {
             return {};
         }
         return PersonalActionRules::ActionProfile(members[slot]);
@@ -48,8 +48,8 @@ struct PlCharProgram {
     }
 };
 
-void RegisterAllPlCharPrograms(ProgramRegistry<PlCharProgram>& registry);
-[[nodiscard]] Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
-                                           std::array<CharacterForm, kPlCharMemberCount> members) noexcept;
+void RegisterFieldPartyPresets(ProgramRegistry<FieldPartyPreset>& registry);
+[[nodiscard]] Opt<u32> FindFieldPartyPresetId(const ProgramRegistry<FieldPartyPreset>& registry,
+                                              std::array<CharacterForm, kPartyGroupSlots> members) noexcept;
 
 } // namespace bof3::story

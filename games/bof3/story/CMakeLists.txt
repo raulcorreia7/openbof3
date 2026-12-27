@@ -23,6 +23,7 @@ target_sources(bof3_story PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS "${_games_root}"
 	FILES
+		ids.hpp
 		registry.hpp
 		source_catalog.hpp
 		scenarios/scenario.hpp
@@ -49,7 +50,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_story_tests
 		tests/childhood_test.cpp
 		tests/adult_test.cpp
-		tests/combat_overlays_test.cpp
+		tests/encounters_test.cpp
 		tests/battle_domain_test.cpp
 	)
 	target_link_libraries(bof3_story_tests PRIVATE bof3::story engine::test_main engine::warnings)

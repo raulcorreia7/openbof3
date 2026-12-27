@@ -29,16 +29,13 @@ constexpr f32 kSpinAngleScale = 16.0f / 4096.0f;
 constexpr f32 kSpinPixelScale = 1.0f / 100.0f;
 constexpr u8 kSpinTimerIncrementMask = 7u;
 constexpr u8 kDefeatStepHumanForm = 4u;
-constexpr u32 kBoss034FlagDefeatSpinActive = 1u << 2u;
-constexpr u32 kBoss001FlagCharred = 1u << 0u;
 constexpr u32 kBossTexIdShift = 4u;
-constexpr u8 kBoss034HumanScriptId = 8u;
+constexpr u8 kMikbaHumanScriptId = 8u;
 constexpr u8 kPhaseTierThree = 3u;
 constexpr u8 kPartSlotCore = 2u;
 constexpr u8 kPartSlotOverlay = 3u;
 
-void EmitPartQuad(const BossOverlayProgram& program, const BossOverlayContext& ctx, usize part_idx,
-                  PsxPrimEmitter& emitter) {
+void EmitPartQuad(const BossEncounter& program, const BossState& ctx, usize part_idx, PsxPrimEmitter& emitter) {
     const f32 cx = (static_cast<f32>(part_idx) - 0.5f * static_cast<f32>(ctx.part_count - 1u)) * kPartSpacingX;
     const f32 cy = program.parts[part_idx].overlay_layer ? kPartHalfExtent : 0.0f;
     u8 r = kNeutralRgb;
@@ -82,8 +79,8 @@ void EmitPartQuad(const BossOverlayProgram& program, const BossOverlayContext& c
                         program.parts[part_idx].overlay_layer, abr, program.parts[part_idx].overlay_layer);
 }
 
-void EmitSpinningSprite(const BossOverlayContext& ctx, PsxPrimEmitter& emitter) {
-    // Rotating and shrinking POLY_FT4 sprite for the BOSS034 defeat transition.
+void EmitSpinningSprite(const BossState& ctx, PsxPrimEmitter& emitter) {
+    // Rotating and shrinking POLY_FT4 sprite for the Mikba defeat transition.
     const f32 rad = static_cast<f32>(ctx.spin_angle) * kSpinAngleScale * kTwoPi;
     const f32 c = std::cos(rad);
     const f32 s = std::sin(rad);
@@ -116,13 +113,13 @@ void EmitSpinningSprite(const BossOverlayContext& ctx, PsxPrimEmitter& emitter) 
          .b = kNeutralRgb,
          .a = kFullAlpha},
     }};
-    emitter.EmitPolyFt4(quad, kBossTexBase + static_cast<u64>(kBoss034HumanFormSceneRecord), kBossOtOverlay,
+    emitter.EmitPolyFt4(quad, kBossTexBase + static_cast<u64>(kMikbaWeretiger.human_form_scene_record), kBossOtOverlay,
                         kBossLayerUi, true, PsxAbrMode::HalfAlpha, true);
 }
 
 } // namespace
 
-f64 BossComputeHpRatio(const BossOverlayProgram& program, const BossOverlayContext& ctx) noexcept {
+f64 BossHpRatio(const BossEncounter& program, const BossState& ctx) noexcept {
     i64 total_hp = 0;
     i64 total_max = 0;
     const usize count = std::min<usize>(ctx.part_count, kMaxBossParts);
@@ -139,9 +136,9 @@ f64 BossComputeHpRatio(const BossOverlayProgram& program, const BossOverlayConte
     return std::clamp(static_cast<f64>(total_hp) / static_cast<f64>(total_max), 0.0, 1.0);
 }
 
-void BossSharedInit(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+void InitBoss(const BossEncounter& program, BossState& ctx) {
     PsxPrimEmitter* const saved_emitter = ctx.prim_emitter;
-    ctx = BossOverlayContext{};
+    ctx = BossState{};
     ctx.boss_id = program.boss_id;
     ctx.prim_emitter = saved_emitter;
     ctx.part_count = std::clamp<u8>(program.part_count, 1u, static_cast<u8>(kMaxBossParts));
@@ -157,19 +154,17 @@ void BossSharedInit(const BossOverlayProgram& program, BossOverlayContext& ctx) 
     }
 }
 
-void BossSharedOnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt,
-                       u8 active_battler, u16 ability_id) {
+void OnBossEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id) {
     ctx.active_battler = active_battler;
     (void)ability_id;
-    if (evt == BossOverlayEvent::BattleReset) {
-        BossSharedInit(program, ctx);
+    if (evt == BossEvent::BattleReset) {
+        InitBoss(program, ctx);
     }
 }
 
-void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+void TickBoss(const BossEncounter& program, BossState& ctx) {
     ++ctx.tick;
 
-    // Update part liveness and phase tier via shared BossRules.
     const usize count = std::min<usize>(ctx.part_count, kMaxBossParts);
     for (usize i = 0u; i < count; ++i) {
         if (program.parts[i].targetable && ctx.parts[i].hp <= 0) {
@@ -178,7 +173,7 @@ void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx
         }
     }
 
-    const f64 hp_ratio = BossComputeHpRatio(program, ctx);
+    const f64 hp_ratio = BossHpRatio(program, ctx);
     const BossPhaseHint hint = BossRules::EvaluatePhaseHint(program.boss_id, hp_ratio);
     ctx.phase_tier = hint.phase_tier;
     ctx.allow_signature = hint.allow_signature;
@@ -218,8 +213,7 @@ void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx
     }
 }
 
-BossEndingDecision BossSharedOnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
-                                      u8 script_var0) {
+BossEndingDecision DecideBossEnding(const BossEncounter& program, BossState& ctx, u8 result_flags, u8 script_var0) {
     ctx.battle_result = result_flags;
     BossEndingDecision decision = BossRules::EvaluateEnding(program.boss_id, result_flags, script_var0);
     if (decision.exit == BossEndingExit::None) {
@@ -229,59 +223,58 @@ BossEndingDecision BossSharedOnEnding(const BossOverlayProgram& program, BossOve
     return decision;
 }
 
-void Boss001OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id) {
-    BossSharedOnEvent(program, ctx, evt, active_battler, ability_id);
-    if (evt == BossOverlayEvent::ActionStart && active_battler == 0u && ability_id == kBoss001WhelpBreathId) {
+void OnGaryMoguEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id) {
+    OnBossEvent(program, ctx, evt, active_battler, ability_id);
+    if (evt == BossEvent::ActionStart && active_battler == 0u && ability_id == kGaryMogu.whelp_breath_ability) {
         for (usize i = 0u; i < ctx.part_count; ++i) {
             ctx.parts[i].hp = 1;
             ctx.parts[i].max_hp = 1;
         }
-        ctx.boss_flags |= kBoss001FlagCharred;
+        ctx.SetFlag(BossFlag::GaryMoguCharred);
         if (ctx.prim_emitter != nullptr) {
-            ctx.prim_emitter->CellSetPalette(kBoss001CellGary, kBoss001CharPalette, kBoss001CharPalette);
-            ctx.prim_emitter->CellSetPalette(kBoss001CellFloor, kBoss001CharPalette, kBoss001CharPalette);
+            ctx.prim_emitter->CellSetPalette(kGaryMogu.gary_cell, kGaryMogu.charred_palette, kGaryMogu.charred_palette);
+            ctx.prim_emitter->CellSetPalette(kGaryMogu.floor_cell, kGaryMogu.charred_palette,
+                                             kGaryMogu.charred_palette);
         }
     }
 }
 
-void Boss002OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+void TickNueRetreat(const BossEncounter& program, BossState& ctx) {
     if (ctx.part_count >= 2u) {
         ctx.parts[1].alive = ctx.parts[0].hp > 0;
     }
-    BossSharedOnTick(program, ctx);
+    TickBoss(program, ctx);
 }
 
-void Boss012OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id) {
-    BossSharedOnEvent(program, ctx, evt, active_battler, ability_id);
-    if (evt == BossOverlayEvent::TurnEnd) {
-        ctx.boss_flags ^= kBoss012FlagBarrierActive;
+void OnAmalgamEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id) {
+    OnBossEvent(program, ctx, evt, active_battler, ability_id);
+    if (evt == BossEvent::TurnEnd) {
+        ctx.ToggleFlag(BossFlag::AmalgamBarrier);
     }
 }
 
-void Boss012OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
+void TickAmalgam(const BossEncounter& program, BossState& ctx) {
     if (ctx.part_count >= 2u) {
-        ctx.parts[1].alive = (ctx.boss_flags & kBoss012FlagBarrierActive) != 0u && ctx.parts[0].hp > 0;
+        ctx.parts[1].alive = ctx.HasFlag(BossFlag::AmalgamBarrier) && ctx.parts[0].hp > 0;
     }
-    BossSharedOnTick(program, ctx);
+    TickBoss(program, ctx);
 }
 
-void Boss013OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
-    // Retail boss013: Balio & Sunder capture battle clamps both to HP >= 1 when capture flag is set.
-    if ((ctx.boss_flags & kBoss013FlagCaptureClamp) != 0u) {
+void TickBalioSunder(const BossEncounter& program, BossState& ctx) {
+    // Capture battle clamps both to HP >= 1 when capture flag is set.
+    if (ctx.HasFlag(BossFlag::BalioCaptureClamp)) {
         for (usize i = 0u; i < ctx.part_count; ++i) {
             ctx.parts[i].hp = std::max(ctx.parts[i].hp, 1);
         }
     }
-    BossSharedOnTick(program, ctx);
+    TickBoss(program, ctx);
 }
 
-BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
-                                   u8 script_var0) {
-    BossEndingDecision decision = BossSharedOnEnding(program, ctx, result_flags, script_var0);
+BossEndingDecision DecideBalioSunderEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                           u8 script_var0) {
+    BossEndingDecision decision = DecideBossEnding(program, ctx, result_flags, script_var0);
     const bool victory = (result_flags & BossRules::kBattleResultVictory) != 0u;
-    if (!victory || (ctx.boss_flags & kBoss013FlagCaptureClamp) != 0u) {
+    if (!victory || ctx.HasFlag(BossFlag::BalioCaptureClamp)) {
         decision.exit = BossEndingExit::ToArea;
         decision.set_sub_step = true;
         decision.sub_step = 1u;
@@ -289,67 +282,66 @@ BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverla
     return decision;
 }
 
-void Boss024OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
-    BossSharedOnTick(program, ctx);
-    constexpr f64 kBoss024RegenHpRatio = 0.45;
-    constexpr i32 kBoss024RegenPct = 15;
-    constexpr i32 kBoss024PctDiv = 100;
-    const f64 ratio = BossComputeHpRatio(program, ctx);
-    if ((ctx.boss_flags & kBoss024FlagRegenUsed) == 0u && ratio > 0.0 && ratio <= kBoss024RegenHpRatio) {
-        ctx.boss_flags |= kBoss024FlagRegenUsed;
+void TickStallion(const BossEncounter& program, BossState& ctx) {
+    TickBoss(program, ctx);
+    constexpr f64 kRegenHpRatio = 0.45;
+    constexpr i32 kRegenPct = 15;
+    constexpr i32 kPctDiv = 100;
+    const f64 ratio = BossHpRatio(program, ctx);
+    if (!ctx.HasFlag(BossFlag::StallionRegenUsed) && ratio > 0.0 && ratio <= kRegenHpRatio) {
+        ctx.SetFlag(BossFlag::StallionRegenUsed);
         const usize count = std::min<usize>(ctx.part_count, kMaxBossParts);
         for (usize i = 0u; i < count; ++i) {
             if (ctx.parts[i].hp > 0) {
-                const i32 heal = std::max<i32>(1, (ctx.parts[i].max_hp * kBoss024RegenPct) / kBoss024PctDiv);
+                const i32 heal = std::max<i32>(1, (ctx.parts[i].max_hp * kRegenPct) / kPctDiv);
                 ctx.parts[i].hp = std::min(ctx.parts[i].max_hp, ctx.parts[i].hp + heal);
             }
         }
     }
 }
 
-BossEndingDecision Boss031OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
-                                   u8 script_var0) {
-    BossEndingDecision decision = BossSharedOnEnding(program, ctx, result_flags, script_var0);
+BossEndingDecision DecideGarrContestEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                           u8 script_var0) {
+    BossEndingDecision decision = DecideBossEnding(program, ctx, result_flags, script_var0);
     decision.exit = BossEndingExit::ToArea;
     decision.set_sub_step = true;
     decision.sub_step = static_cast<u8>((result_flags & BossRules::kBattleResultVictory) != 0u ? 1u : 2u);
     return decision;
 }
 
-void Boss034OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id) {
-    BossSharedOnEvent(program, ctx, evt, active_battler, ability_id);
+void OnMikbaWeretigerEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                           u16 ability_id) {
+    OnBossEvent(program, ctx, evt, active_battler, ability_id);
 
-    // Mikba encounter scripted event handling (BOSS034).
-    if (evt == BossOverlayEvent::RestartEnd) {
-        if (!ctx.reload_party && (ctx.boss_flags & kBoss034FlagFirstTurnInserted) == 0u && !ctx.rei_low_hp) {
-            ctx.boss_flags |= kBoss034FlagFirstTurnInserted;
+    if (evt == BossEvent::RestartEnd) {
+        if (!ctx.reload_party && !ctx.HasFlag(BossFlag::MikbaFirstTurnInserted) && !ctx.rei_low_hp) {
+            ctx.SetFlag(BossFlag::MikbaFirstTurnInserted);
             ctx.inserted_first_turn = true;
             ctx.inserted_turn_slot = ctx.rei_party_slot;
         }
-    } else if (evt == BossOverlayEvent::ActionStart) {
-        if ((ctx.boss_flags & kBoss034FlagWeretigerGranted) == 0u &&
-            (ctx.boss_flags & kBoss034FlagFirstTurnInserted) != 0u && active_battler == ctx.rei_party_slot) {
+    } else if (evt == BossEvent::ActionStart) {
+        if (!ctx.HasFlag(BossFlag::MikbaWeretigerGranted) && ctx.HasFlag(BossFlag::MikbaFirstTurnInserted) &&
+            active_battler == ctx.rei_party_slot) {
             ctx.forced_ability = true;
-            ctx.forced_ability_id = kAbilityWeretiger;
-            ctx.boss_flags |= kBoss034FlagWeretigerGranted;
+            ctx.forced_ability_id = kMikbaWeretiger.weretiger_ability;
+            ctx.SetFlag(BossFlag::MikbaWeretigerGranted);
             ctx.weretiger_granted = true;
         }
     }
 }
 
-void Boss034OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
-    BossSharedOnTick(program, ctx);
+void TickMikbaWeretiger(const BossEncounter& program, BossState& ctx) {
+    TickBoss(program, ctx);
 
-    // Retail boss034 spinning defeat sequence (Boss_StepSpinEffect -> Boss_StartHumanForm).
+    // Spinning defeat sequence -> human form transition.
     if (!ctx.parts[0].alive) {
-        ctx.boss_flags |= kBoss034FlagDefeatSpinActive;
+        ctx.SetFlag(BossFlag::MikbaDefeatSpinActive);
         if (ctx.defeat_sub_step < kDefeatStepHumanForm) {
             ctx.spin_angle = static_cast<u16>(ctx.spin_angle + ctx.spin_timer);
-            if (ctx.spin_width > kBoss034SpinMinSize) {
+            if (ctx.spin_width > kMikbaWeretiger.spin_min_size) {
                 --ctx.spin_width;
             }
-            if (ctx.spin_height > kBoss034SpinMinSize) {
+            if (ctx.spin_height > kMikbaWeretiger.spin_min_size) {
                 --ctx.spin_height;
             }
             if ((ctx.tick & kSpinTimerIncrementMask) != 0u) {
@@ -358,49 +350,48 @@ void Boss034OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
             if (ctx.prim_emitter != nullptr) {
                 EmitSpinningSprite(ctx, *ctx.prim_emitter);
             }
-            if (ctx.spin_timer >= kBoss034SpinEndTimer) {
+            if (ctx.spin_timer >= kMikbaWeretiger.spin_end_timer) {
                 ctx.defeat_sub_step = kDefeatStepHumanForm;
-                ctx.parts[0].scene_record = kBoss034HumanFormSceneRecord;
+                ctx.parts[0].scene_record = kMikbaWeretiger.human_form_scene_record;
                 ctx.parts[0].mirror = true;
-                ctx.parts[0].script_id = kBoss034HumanScriptId;
+                ctx.parts[0].script_id = kMikbaHumanScriptId;
             }
         }
     }
 }
 
-BossEndingDecision Boss034OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
-                                   u8 script_var0) {
-    if ((result_flags & BossRules::kBattleResultVictory) != 0u &&
-        (ctx.boss_flags & kBoss034FlagWeretigerGranted) == 0u) {
-        ctx.boss_flags |= kBoss034FlagWeretigerGranted;
+BossEndingDecision DecideMikbaWeretigerEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                              u8 script_var0) {
+    if ((result_flags & BossRules::kBattleResultVictory) != 0u && !ctx.HasFlag(BossFlag::MikbaWeretigerGranted)) {
+        ctx.SetFlag(BossFlag::MikbaWeretigerGranted);
         ctx.weretiger_granted = true;
     }
-    return BossSharedOnEnding(program, ctx, result_flags, script_var0);
+    return DecideBossEnding(program, ctx, result_flags, script_var0);
 }
 
-void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
-    // Retail boss055 (Myria): 4-layer body (Lower, Upper, Core, Cast/Holocaust Overlay) and 4 HP phase tiers.
-    BossSharedOnTick(program, ctx);
+void TickMyriaFinal(const BossEncounter& program, BossState& ctx) {
+    // 4-layer body (Lower, Upper, Core, Cast/Holocaust Overlay) and 4 HP phase tiers.
+    TickBoss(program, ctx);
     constexpr f64 kDesperationHpRatio = 0.15;
     constexpr f64 kHolocaustHpRatio = 0.45;
     constexpr f64 kStatusWaveHpRatio = 0.75;
     constexpr u8 kPhaseTierDesperation = 4u;
-    const f64 ratio = BossComputeHpRatio(program, ctx);
+    const f64 ratio = BossHpRatio(program, ctx);
     if (ratio > 0.0 && ratio <= kDesperationHpRatio) {
         ctx.phase_tier = kPhaseTierDesperation;
-        ctx.boss_flags |=
-            kBoss055FlagDesperation | kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.SetFlag(BossFlag::MyriaDesperation | BossFlag::MyriaHolocaust | BossFlag::MyriaStatusWave |
+                    BossFlag::MyriaSanctuary);
         ctx.allow_signature = true;
         ctx.escalate_aoe = true;
     } else if (ratio <= kHolocaustHpRatio) {
-        ctx.boss_flags |= kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.SetFlag(BossFlag::MyriaHolocaust | BossFlag::MyriaStatusWave | BossFlag::MyriaSanctuary);
         ctx.allow_signature = true;
         ctx.escalate_aoe = true;
     } else if (ratio <= kStatusWaveHpRatio) {
-        ctx.boss_flags |= kBoss055FlagStatusWave | kBoss055FlagSanctuary;
+        ctx.SetFlag(BossFlag::MyriaStatusWave | BossFlag::MyriaSanctuary);
         ctx.allow_signature = true;
     } else {
-        ctx.boss_flags |= kBoss055FlagSanctuary;
+        ctx.SetFlag(BossFlag::MyriaSanctuary);
     }
     if (ctx.part_count > kPartSlotOverlay) {
         const bool core_alive = ctx.parts[kPartSlotCore].hp > 0;
@@ -417,15 +408,15 @@ namespace bof3::story::boss {
 
 void GaryMoguBoss::Reset(GaryMoguEncounterState& state) noexcept {
     state = GaryMoguEncounterState{};
-    state.gary.active_scripts = kBossGaryScripts;
-    state.mogu.active_scripts = kBossMoguScripts;
+    state.gary.active_scripts = kGaryMogu.gary_scripts;
+    state.mogu.active_scripts = kGaryMogu.mogu_scripts;
 }
 
-void GaryMoguBoss::OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
+void GaryMoguBoss::OnBattleEvent(GaryMoguEncounterState& state, BossEvent evt, u8 active_battler, u16 ability_id,
                                  bool reprisal_pending, u8 target_selector) noexcept {
-    switch (mode) {
-    case BossEventMode::ActionStart:
-        if (active_battler == 0u && ability_id == kBoss001AbilityWhelpBreath) {
+    switch (evt) {
+    case BossEvent::ActionStart:
+        if (active_battler == 0u && ability_id == kGaryMogu.whelp_breath_ability) {
             state.gary_hp = 1;
             state.gary_max_hp = 1;
             state.mogu_hp = 1;
@@ -433,22 +424,22 @@ void GaryMoguBoss::OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mo
             state.ryu_dragon_form = false;
         }
         break;
-    case BossEventMode::RestartBegin:
+    case BossEvent::RestartBegin:
         if (reprisal_pending && target_selector == 0u) {
             state.boss_flags |= 1u;
         }
         break;
-    case BossEventMode::RestartEnd:
+    case BossEvent::RestartEnd:
         if ((state.boss_flags & 1u) != 0u) {
             state.force_whelp_breath = true;
         }
         break;
-    case BossEventMode::BattleReset:
+    case BossEvent::BattleReset:
         state.ryu_dragon_form = true;
         break;
-    case BossEventMode::TurnEnd:
-    case BossEventMode::Tick:
-    case BossEventMode::EffectsLoaded:
+    case BossEvent::TurnEnd:
+    case BossEvent::Tick:
+    case BossEvent::EffectsLoaded:
         break;
     }
 }
@@ -457,23 +448,23 @@ void GaryMoguBoss::StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_h
                                     spells::PsxPrimEmitter* emitter) {
     if (state.gary.collapse_step == 0u) {
         if (emitter != nullptr) {
-            emitter->EmitAreaCellSetPalette(kBoss001CharCellGary, kBoss001CharPalette);
+            emitter->EmitAreaCellSetPalette(kGaryMogu.gary_cell, kGaryMogu.charred_palette);
         }
         state.gary.collapse_step = 1u;
         return;
     }
     if (state.gary.collapse_step == 1u) {
         if (state.work_timer == 0u) {
-            state.gary.pos_y_fixed += kBoss001CoordHalf;
+            state.gary.pos_y_fixed += kGaryMogu.coord_half;
             state.gary.pos_z_int = sampled_height;
-            state.gary.scene_record = kBoss001CharSceneRecord;
-            state.gary.active_scripts = kBossGaryCharredScripts;
+            state.gary.scene_record = kGaryMogu.charred_scene_record;
+            state.gary.active_scripts = kGaryMogu.gary_charred_scripts;
             state.gary.mirror = false;
             state.gary.script_id = 1u;
             state.gary.charred = true;
-            state.battle_result |= kBoss001BattleResultCharredBit;
+            state.battle_result |= kGaryMogu.battle_result_charred_bit;
             if (emitter != nullptr) {
-                emitter->EmitAreaCellSetPalette(kBoss001CharCellFloor, kBoss001CharPalette);
+                emitter->EmitAreaCellSetPalette(kGaryMogu.floor_cell, kGaryMogu.charred_palette);
             }
             state.gary.collapse_step = 2u;
         }
@@ -482,17 +473,19 @@ void GaryMoguBoss::StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_h
 
 void GaryMoguBoss::StepMoguCollapse(GaryMoguEncounterState& state, i32 sampled_height) noexcept {
     if (state.mogu.collapse_step == 0u) {
-        state.work_timer = kBoss001MoguCharTimer;
+        state.work_timer = kGaryMogu.mogu_char_timer;
         state.mogu.collapse_step = 1u;
         return;
     }
     if (state.mogu.collapse_step == 1u) {
-        if (state.work_timer > 0u) --state.work_timer;
+        if (state.work_timer > 0u) {
+            --state.work_timer;
+        }
         if (state.work_timer == 0u) {
-            state.mogu.pos_y_fixed += kBoss001CoordHalf;
+            state.mogu.pos_y_fixed += kGaryMogu.coord_half;
             state.mogu.pos_z_int = sampled_height;
-            state.mogu.scene_record = kBoss001CharSceneRecord;
-            state.mogu.active_scripts = kBossMoguCharredScripts;
+            state.mogu.scene_record = kGaryMogu.charred_scene_record;
+            state.mogu.active_scripts = kGaryMogu.mogu_charred_scripts;
             state.mogu.mirror = false;
             state.mogu.script_id = 0u;
             state.mogu.charred = true;
@@ -506,8 +499,8 @@ GaryMoguEndingResult GaryMoguBoss::ChooseBattleEnding(const GaryMoguEncounterSta
     (void)state;
     if (defeat) {
         return GaryMoguEndingResult{
-            .scenario_step = kBoss001DefeatScenarioStep,
-            .scenario_sub_step = kBoss001DefeatScenarioSubStep,
+            .scenario_step = kGaryMogu.defeat_scenario_step,
+            .scenario_sub_step = kGaryMogu.defeat_scenario_sub_step,
             .end_to_area = true,
         };
     }
@@ -520,13 +513,13 @@ GaryMoguEndingResult GaryMoguBoss::ChooseBattleEnding(const GaryMoguEncounterSta
 
 void GaryMoguBoss::EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept {
     state.gary.visible_in_area = true;
-    state.gary.scene_record = kBoss001CharSceneRecord;
+    state.gary.scene_record = kGaryMogu.charred_scene_record;
     state.gary.mirror = false;
     state.gary.script_id = 1u;
     state.gary.charred = true;
 
     state.mogu.visible_in_area = true;
-    state.mogu.scene_record = kBoss001CharSceneRecord;
+    state.mogu.scene_record = kGaryMogu.charred_scene_record;
     state.mogu.mirror = false;
     state.mogu.script_id = 0u;
     state.mogu.charred = true;

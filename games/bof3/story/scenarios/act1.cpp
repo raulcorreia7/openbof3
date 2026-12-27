@@ -1,533 +1,345 @@
-// [bof3:dauna_mine] Clean-room Dauna Mine prologue scenario logic (SCENA00 / AREA024).
+// [bof3:dauna_mine] Act 1 prologue chapters: Dauna Mine (SCENA00) and Cedar Woods (SCENA01).
 #include <bof3/story/scenarios/scenario.hpp>
 
 namespace bof3::story {
 namespace {
 
-// Retail Act 1 Dauna Mine area IDs (SCENA00).
-constexpr u32 kAreaDaunaMineEntrance = 23u;
-constexpr u32 kAreaDaunaMineWhelp = 24u;
-constexpr u32 kAreaDaunaMineWorker = 25u;
-constexpr u32 kAreaDaunaMineTrain = 26u;
-constexpr u32 kAreaCedarWoodsWake = 27u;
+// --- Dauna Mine (SCENA00) ---
+enum class DaunaStep : u8 {
+    MineIntro = 1u,
+    WhelpAwaken = 2u,
+    WorkerEscape = 3u,
+    TrainCageEscape = 4u,
+};
 
-// Dauna Mine prologue trigger cells and step constants (SCENA00).
-constexpr u16 kWhelpCrystalTriggerX = 99u;
-constexpr u16 kWhelpCrystalTriggerY = 20u;
-constexpr u16 kWhelpExitTriggerX = 52u;
-constexpr u16 kWhelpExitTriggerY = 67u;
-constexpr u16 kTrainDerailTriggerX = 16u;
-constexpr u16 kTrainDerailTriggerY = 48u;
+enum class CagePhase : u8 {
+    Intro = 0u,
+    Wait = 3u,
+    Prompt = 4u,
+    Rocking = 5u,
+    Derail = 6u,
+};
 
-constexpr u16 kCageWaitTicks = 60u;
-constexpr u16 kCageEscapeTimeoutTicks = 900u;
-constexpr u8 kCageRockInputsRequired = 31u;
-constexpr u8 kCageRockDecayTicks = 21u;
-constexpr u32 kInputDirectionalMask = 0x0Fu;
+struct CageEscapeConfig {
+    u16 wait_ticks = 60u;
+    u16 timeout_ticks = 900u;
+    u8 rock_inputs_required = 31u;
+    u8 rock_decay_ticks = 21u;
+    u32 directional_mask = 0x0Fu;
+    u8 var_fade_in = 0x10u;
+    u8 var_ready = 0x11u;
+    u8 var_rocking = 0x12u;
+    u8 var_derailed = 0x13u;
+    Cell cedar_wake_spawn{10u, 10u};
+};
+constexpr CageEscapeConfig kCageEscape{};
 
-constexpr u32 kFlagWhelpAwakened = 0x0001u;
-constexpr u32 kFlagGaryMoguDefeated = 0x0002u;
-constexpr u32 kFlagMineEscaped = 0x0003u;
-constexpr u32 kFlagTrainDerailed = 0x0004u;
-
-constexpr u32 kBgmMineTheme = 2u;
-constexpr u32 kSeCageRattle = 3u;
-constexpr u32 kBossGaryMoguEncounter = 1u;
-constexpr u32 kMinersEncounter = 2u;
-constexpr u32 kPartyPresetWhelpSolo = 6u;
+constexpr Cell kWhelpCrystalCell{99u, 20u};
+constexpr Cell kWhelpExitCell{52u, 67u};
+constexpr Cell kTrainDerailCell{16u, 48u};
 constexpr u16 kFloorCharPaletteId = 20u;
 
-constexpr u8 kStepMineIntro = 1u;
-constexpr u8 kStepWhelpAwaken = 2u;
-constexpr u8 kStepWorkerEscape = 3u;
-constexpr u8 kStepTrainCageEscape = 4u;
-
-constexpr u8 kCageSubWait = 3u;
-constexpr u8 kCageSubPrompt = 4u;
-constexpr u8 kCageSubRock = 5u;
-constexpr u8 kCageSubDerail = 6u;
-constexpr u8 kCageVarFadeIn = 0x10u;
-constexpr u8 kCageVarReady = 0x11u;
-constexpr u8 kCageVarRocking = 0x12u;
-constexpr u8 kCageVarDerailed = 0x13u;
-constexpr u32 kCedarWakeSpawnX = 10u;
-constexpr u32 kCedarWakeSpawnY = 10u;
-constexpr i32 kProbeTriggerTrain = 3;
-
-void Scena00Init(ScenarioHost& host) {
-    host.state.scenario_id = static_cast<u8>(kScenarioIdDaunaMine);
-    host.state.step = kStepMineIntro;
-    host.state.sub_step = 0u;
-    host.state.timer = 0u;
-    host.state.script_vars.fill(0u);
-    host.state.script_active = true;
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kBgmMineTheme});
+void InitDaunaMine(ScenarioHost& host) {
+    InitChapter(host, Chapter::DaunaMine, Bgm::MineTheme);
+    host.EnterStep(DaunaStep::MineIntro);
 }
 
-void StepCageRock(ScenarioHost& host) {
+void StepCageRocking(ScenarioHost& host) {
     auto& st = host.state;
-    if ((st.pressed_mask & kInputDirectionalMask) != 0u) {
+    if ((st.pressed_mask & kCageEscape.directional_mask) != 0u) {
         st.script_vars[0] = 0u;
         ++st.script_vars[1];
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-    } else {
-        ++st.script_vars[0];
-        if (st.script_vars[0] >= kCageRockDecayTicks) {
-            st.script_vars[0] = 0u;
-            st.script_vars[1] = 0u;
-        }
+        host.ShakeCamera();
+    } else if (++st.script_vars[0] >= kCageEscape.rock_decay_ticks) {
+        st.script_vars[0] = 0u;
+        st.script_vars[1] = 0u;
     }
-    if (st.timer > 0u) {
-        --st.timer;
-    }
-    if (st.script_vars[1] >= kCageRockInputsRequired || st.timer == 0u) {
-        st.script_vars[2] = kCageVarDerailed;
-        st.sub_step = kCageSubDerail;
+    if (st.timer > 0u) --st.timer;
+    if (st.script_vars[1] >= kCageEscape.rock_inputs_required || st.timer == 0u) {
+        st.script_vars[2] = kCageEscape.var_derailed;
+        st.sub_step = Id(CagePhase::Derail);
         st.timer = 0u;
     }
 }
 
 void StepCageDerail(ScenarioHost& host) {
-    auto& st = host.state;
-    host.SetFlag(kFlagTrainDerailed, true);
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-    host.Emit(ScenarioAction{
-        .kind = ScenarioAction::Kind::WarpArea,
-        .area_id = kAreaCedarWoodsWake,
-        .param_a = kCedarWakeSpawnX,
-        .param_b = kCedarWakeSpawnY,
-    });
-    host.Emit(ScenarioAction{
-        .kind = ScenarioAction::Kind::AdvanceScenario,
-        .param_a = kScenarioIdCedarWoods,
-    });
-    st.script_active = false;
-    st.step = 0u;
-    st.sub_step = 0u;
+    host.Flag(StoryFlag::TrainDerailed)
+        .FadeOut()
+        .WarpTo(Area::CedarWoodsWake, kCageEscape.cedar_wake_spawn)
+        .AdvanceTo(Chapter::CedarWoods)
+        .FinishStep();
 }
 
-void RunCageEscapeStep(ScenarioHost& host) {
+void RunTrainCageEscape(ScenarioHost& host) {
     auto& st = host.state;
-    switch (st.sub_step) {
-    case 0u:
+    switch (static_cast<CagePhase>(st.sub_step)) {
+    case CagePhase::Intro:
         if (st.timer > 0u) {
             --st.timer;
             return;
         }
-        st.script_vars[2] = kCageVarFadeIn;
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeIn});
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kSeCageRattle});
-        st.timer = kCageWaitTicks;
-        st.sub_step = kCageSubWait;
+        st.script_vars[2] = kCageEscape.var_fade_in;
+        host.FadeIn().PlaySfx(Sfx::CageRattle);
+        st.timer = kCageEscape.wait_ticks;
+        st.sub_step = Id(CagePhase::Wait);
         break;
-    case kCageSubWait:
+    case CagePhase::Wait:
         if (st.timer > 0u) {
             --st.timer;
             return;
         }
-        st.script_vars[2] = kCageVarReady;
-        st.timer = kCageEscapeTimeoutTicks;
-        st.sub_step = kCageSubPrompt;
+        st.script_vars[2] = kCageEscape.var_ready;
+        st.timer = kCageEscape.timeout_ticks;
+        st.sub_step = Id(CagePhase::Prompt);
         break;
-    case kCageSubPrompt:
-        if (st.timer > 0u) {
-            --st.timer;
-        }
-        if ((st.pressed_mask & kInputDirectionalMask) != 0u || st.timer == 0u) {
+    case CagePhase::Prompt:
+        if (st.timer > 0u) --st.timer;
+        if ((st.pressed_mask & kCageEscape.directional_mask) != 0u || st.timer == 0u) {
             st.script_vars[0] = 0u;
             st.script_vars[1] = 0u;
-            st.script_vars[2] = kCageVarRocking;
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-            st.timer = kCageEscapeTimeoutTicks;
-            st.sub_step = kCageSubRock;
+            st.script_vars[2] = kCageEscape.var_rocking;
+            host.ShakeCamera();
+            st.timer = kCageEscape.timeout_ticks;
+            st.sub_step = Id(CagePhase::Rocking);
         }
         break;
-    case kCageSubRock:
-        StepCageRock(host);
+    case CagePhase::Rocking:
+        StepCageRocking(host);
         break;
-    case kCageSubDerail:
+    case CagePhase::Derail:
         StepCageDerail(host);
         break;
-    default:
-        break;
     }
 }
 
-void Scena00DispatchState(ScenarioHost& host, u8 step) {
+void DispatchDaunaMine(ScenarioHost& host, u8 step) {
     auto& st = host.state;
-    switch (step) {
-    case kStepMineIntro:
+    switch (static_cast<DaunaStep>(step)) {
+    case DaunaStep::MineIntro:
         if (st.sub_step == 0u) {
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::WarpArea,
-                .area_id = kAreaDaunaMineWhelp,
-                .param_a = kWhelpCrystalTriggerX,
-                .param_b = kWhelpCrystalTriggerY,
-            });
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::RequestMessage, .area_id = kAreaDaunaMineWhelp, .param_a = 1u});
+            host.WarpTo(Area::DaunaMineWhelp, kWhelpCrystalCell).ShowMessage(Area::DaunaMineWhelp, 1u);
             st.sub_step = 1u;
         } else if (!st.message_busy) {
-            st.step = kStepWhelpAwaken;
-            st.sub_step = 0u;
+            host.EnterStep(DaunaStep::WhelpAwaken);
         }
         break;
-    case kStepWhelpAwaken:
+    case DaunaStep::WhelpAwaken:
         if (st.sub_step == 0u) {
-            host.SetFlag(kFlagWhelpAwakened, true);
+            host.Flag(StoryFlag::WhelpAwakened);
             if (host.prim_emitter != nullptr) {
-                host.prim_emitter->CellSetPalette(kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kFloorCharPaletteId);
-                host.prim_emitter->CellSetPalette(static_cast<u16>(kWhelpCrystalTriggerX + 1u), kWhelpCrystalTriggerY,
+                host.prim_emitter->CellSetPalette(static_cast<u16>(kWhelpCrystalCell.x + 1u), kWhelpCrystalCell.y,
                                                   kFloorCharPaletteId);
             }
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::SetCellPalette,
-                .param_a = kWhelpCrystalTriggerX,
-                .param_b = kWhelpCrystalTriggerY,
-                .param_c = kFloorCharPaletteId,
-            });
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::StartBattle,
-                .area_id = kAreaDaunaMineWhelp,
-                .param_a = kBossGaryMoguEncounter,
-            });
+            host.PaintCell(Area::None, kWhelpCrystalCell, kFloorCharPaletteId)
+                .StartBattle(Area::DaunaMineWhelp, Encounter::GaryMogu);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
-            host.SetFlag(kFlagGaryMoguDefeated, true);
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = kPartyPresetWhelpSolo});
-            st.script_active = false;
-            st.step = 0u;
-            st.sub_step = 0u;
+            host.Flag(StoryFlag::GaryMoguDefeated).SetParty(PartyPreset::WhelpSolo).FinishStep();
         }
         break;
-    case kStepWorkerEscape:
+    case DaunaStep::WorkerEscape:
         if (st.sub_step == 0u) {
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::StartBattle,
-                .area_id = kAreaDaunaMineWorker,
-                .param_a = kMinersEncounter,
-            });
+            host.StartBattle(Area::DaunaMineWorker, Encounter::Miners);
             st.sub_step = 1u;
         } else if (!st.battle_busy) {
-            host.SetFlag(kFlagMineEscaped, true);
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::WarpArea,
-                .area_id = kAreaDaunaMineTrain,
-                .param_a = kTrainDerailTriggerX,
-                .param_b = kTrainDerailTriggerY,
-            });
-            st.step = kStepTrainCageEscape;
-            st.sub_step = 0u;
+            host.Flag(StoryFlag::MineEscaped)
+                .WarpTo(Area::DaunaMineTrain, kTrainDerailCell)
+                .EnterStep(DaunaStep::TrainCageEscape);
         }
         break;
-    case kStepTrainCageEscape:
-        RunCageEscapeStep(host);
-        break;
-    default:
+    case DaunaStep::TrainCageEscape:
+        RunTrainCageEscape(host);
         break;
     }
 }
 
-void Scena00Frame(ScenarioHost& host) {
+void TickDaunaMine(ScenarioHost& host) {
     ++host.state.frame_count;
     if (host.state.step != 0u) {
-        Scena00DispatchState(host, host.state.step);
+        DispatchDaunaMine(host, host.state.step);
     }
 }
 
-struct DaunaMineProbeTrigger {
-    u32 area_id;
-    u32 cleared_flag;
-    u16 x;
-    u16 y;
-    u8 step;
-    i32 result;
-};
-
-constexpr std::array<DaunaMineProbeTrigger, 4> kDaunaMineTriggers{{
-    {kAreaDaunaMineEntrance, 0u, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepMineIntro, 0},
-    {kAreaDaunaMineWhelp, kFlagGaryMoguDefeated, kWhelpCrystalTriggerX, kWhelpCrystalTriggerY, kStepWhelpAwaken, 1},
-    {kAreaDaunaMineWorker, kFlagMineEscaped, kWhelpExitTriggerX, kWhelpExitTriggerY, kStepWorkerEscape, 2},
-    {kAreaDaunaMineTrain, kFlagTrainDerailed, kTrainDerailTriggerX, kTrainDerailTriggerY, kStepTrainCageEscape,
-     kProbeTriggerTrain},
+constexpr std::array<ScenarioTrigger, 4> kDaunaMineTriggers{{
+    {.area = Area::DaunaMineEntrance, .cell = kWhelpCrystalCell, .step = Id(DaunaStep::MineIntro), .result = 0},
+    {.area = Area::DaunaMineWhelp,
+     .cell = kWhelpCrystalCell,
+     .unless_flag = StoryFlag::GaryMoguDefeated,
+     .step = Id(DaunaStep::WhelpAwaken),
+     .result = 1},
+    {.area = Area::DaunaMineWorker,
+     .cell = kWhelpExitCell,
+     .unless_flag = StoryFlag::MineEscaped,
+     .step = Id(DaunaStep::WorkerEscape),
+     .result = 2},
+    {.area = Area::DaunaMineTrain,
+     .cell = kTrainDerailCell,
+     .unless_flag = StoryFlag::TrainDerailed,
+     .step = Id(DaunaStep::TrainCageEscape),
+     .result = 3},
 }};
 
-i32 Scena00ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    for (const auto& trig : kDaunaMineTriggers) {
-        if (host.state.area_id != trig.area_id || x != trig.x || y != trig.y) {
-            continue;
+i32 ProbeDaunaMine(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kDaunaMineTriggers);
+}
+
+// --- Cedar Woods & Bunyan (SCENA01) ---
+enum class CedarStep : u8 {
+    CabinRest = 1u,
+    CedarAmbush = 2u,
+    BunyanNue = 3u,
+    McNeilRooftop = 4u,
+};
+
+enum class CabinRestPhase : u8 {
+    Prompt = 0u,
+    FadeWait = 0x14u,
+    XaWait = 0x16u,
+    Done = 0x18u,
+};
+
+struct CedarWoodsConfig {
+    Cell cabin_rest{5u, 5u};
+    Cell ambush{18u, 14u};
+    Cell bunyan_plate{12u, 8u};
+    Cell mcneil_roof{20u, 16u};
+    Cell fire_fx{0x49u, 0x0Cu};
+    Cell mcneil_escape_spawn{12u, 12u};
+    u16 fire_palette_id = 0x0Cu;
+    u32 xa_rest_jingle = 1u;
+    u8 rest_confirm_var = 0x64u;
+    u8 rest_decline_var = 0x65u;
+    u8 rest_wake_var = 8u;
+};
+constexpr CedarWoodsConfig kCedarWoods{};
+
+void InitCedarWoods(ScenarioHost& host) {
+    InitChapter(host, Chapter::CedarWoods, Bgm::CedarWoods, PartyPreset::YoungRyuTeepoRei);
+    host.Flag(StoryFlag::CedarHouseWoken);
+}
+
+void RunCabinRest(ScenarioHost& host) {
+    auto& st = host.state;
+    switch (static_cast<CabinRestPhase>(st.sub_step)) {
+    case CabinRestPhase::Prompt:
+        if (st.script_vars[0] == kCedarWoods.rest_confirm_var) {
+            st.script_vars[0] = 0u;
+            host.FadeOut();
+            st.sub_step = Id(CabinRestPhase::FadeWait);
+        } else if (st.script_vars[0] == kCedarWoods.rest_decline_var) {
+            st.script_vars.fill(0u);
+            host.FinishStep();
         }
-        if (trig.cleared_flag != 0u && host.TestFlag(trig.cleared_flag)) {
-            continue;
-        }
-        host.state.step = trig.step;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return trig.result;
+        break;
+    case CabinRestPhase::FadeWait:
+        if (st.fade_busy) return;
+        host.PlayVoice(kCedarWoods.xa_rest_jingle);
+        st.sub_step = Id(CabinRestPhase::XaWait);
+        break;
+    case CabinRestPhase::XaWait:
+        if (!st.xa_idle) return;
+        st.script_vars[2] = kCedarWoods.rest_wake_var;
+        host.WarpTo(Area::CedarWoodsHouse, kCedarWoods.cabin_rest).PlayBgm(Bgm::CedarWoods);
+        st.sub_step = Id(CabinRestPhase::Done);
+        break;
+    case CabinRestPhase::Done:
+        st.script_vars[1] = 0u;
+        st.script_vars[2] = 0u;
+        host.FinishStep();
+        break;
     }
-    return -1;
+}
+
+void DispatchCedarWoods(ScenarioHost& host, u8 step) {
+    auto& st = host.state;
+    switch (static_cast<CedarStep>(step)) {
+    case CedarStep::CabinRest:
+        RunCabinRest(host);
+        break;
+    case CedarStep::CedarAmbush:
+        host.RunMessageStep(Area::CedarWoodsTrail, 2u, StoryFlag::CedarAmbushCleared);
+        break;
+    case CedarStep::BunyanNue:
+        if (st.sub_step == 0u) {
+            host.Flag(StoryFlag::BunyanPlateReceived);
+        }
+        host.RunBattleStep(Area::BunyanHut, Encounter::Nue, StoryFlag::NueDefeated);
+        break;
+    case CedarStep::McNeilRooftop:
+        if (st.sub_step == 0u) {
+            host.PlayBgm(Bgm::McNeilNight)
+                .PaintCell(Area::None, kCedarWoods.fire_fx, kCedarWoods.fire_palette_id)
+                .StartBattle(Area::McNeilManorRoofAct1, Encounter::BalioSunder);
+            st.sub_step = 1u;
+        } else if (!st.battle_busy) {
+            host.Flag(StoryFlag::McNeilRoofEscaped)
+                .WarpTo(Area::McNeilVillage, kCedarWoods.mcneil_escape_spawn)
+                .FinishStep();
+        }
+        break;
+    }
+}
+
+void TickCedarWoods(ScenarioHost& host) {
+    ++host.state.frame_count;
+    if (host.state.step != 0u) {
+        DispatchCedarWoods(host, host.state.step);
+    }
+}
+
+constexpr std::array<ScenarioTrigger, 4> kCedarWoodsTriggers{{
+    {.area = Area::CedarWoodsHouse, .cell = kCedarWoods.cabin_rest, .step = Id(CedarStep::CabinRest), .result = 0},
+    {.area = Area::CedarWoodsTrail,
+     .cell = kCedarWoods.ambush,
+     .unless_flag = StoryFlag::CedarAmbushCleared,
+     .step = Id(CedarStep::CedarAmbush),
+     .result = 1},
+    {.area = Area::BunyanHut,
+     .cell = kCedarWoods.bunyan_plate,
+     .unless_flag = StoryFlag::NueDefeated,
+     .step = Id(CedarStep::BunyanNue),
+     .result = 2},
+    {.area = Area::McNeilManorRoofAct1,
+     .alt_area = Area::McNeilFarm,
+     .cell = kCedarWoods.mcneil_roof,
+     .unless_flag = StoryFlag::McNeilRoofEscaped,
+     .step = Id(CedarStep::McNeilRooftop),
+     .result = 3},
+}};
+
+i32 ProbeCedarWoods(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kCedarWoodsTriggers);
 }
 
 } // namespace
 
-ScenarioProgram MakeScena00Program() noexcept {
+ScenarioProgram MakeDaunaMineChapter() noexcept {
     return ScenarioProgram{
-        .scenario_id = kScenarioIdDaunaMine,
+        .scenario_id = Id(Chapter::DaunaMine),
         .name = "scena00",
-        .on_init = Scena00Init,
-        .on_frame = Scena00Frame,
-        .probe_position = Scena00ProbePosition,
-        .dispatch_state = Scena00DispatchState,
+        .on_init = InitDaunaMine,
+        .on_frame = TickDaunaMine,
+        .probe_position = ProbeDaunaMine,
+        .dispatch_state = DispatchDaunaMine,
     };
 }
 
-} // namespace bof3::story
-
-// --- SCENA01: Cedar Woods & Bunyan ---
-namespace bof3::story {
-namespace {
-
-// Retail Act 1 Cedar Woods / Bunyan / McNeil area IDs (SCENA01).
-constexpr u32 kAreaCedarWoodsHouse = 27u;
-constexpr u32 kAreaCedarWoodsTrail = 28u;
-constexpr u32 kAreaBunyanHut = 29u;
-constexpr u32 kAreaMcNeilVillage = 0u;
-constexpr u32 kAreaMcNeilFarm = 1u;
-constexpr u32 kAreaMcNeilManorRoof = 5u;
-
-constexpr u16 kCabinRestTriggerX = 5u;
-constexpr u16 kCabinRestTriggerY = 5u;
-constexpr u16 kAmbushTriggerX = 18u;
-constexpr u16 kAmbushTriggerY = 14u;
-constexpr u16 kBunyanPlateTriggerX = 12u;
-constexpr u16 kBunyanPlateTriggerY = 8u;
-constexpr u16 kMcNeilRoofTriggerX = 20u;
-constexpr u16 kMcNeilRoofTriggerY = 16u;
-constexpr u16 kCedarFireCellX = 0x49u;
-constexpr u16 kCedarFireCellY = 0x0Cu;
-constexpr u16 kCedarFirePaletteId = 0x0Cu;
-
-constexpr u32 kFlagCedarHouseWoken = 0x0101u;
-constexpr u32 kFlagCedarAmbushCleared = 0x0102u;
-constexpr u32 kFlagBunyanPlateReceived = 0x0103u;
-constexpr u32 kFlagNueDefeated = 0x0104u;
-constexpr u32 kFlagMcNeilRoofEscaped = 0x0105u;
-
-constexpr u32 kBgmCedarWoods = 7u;
-constexpr u32 kBgmMcNeilNight = 9u;
-constexpr u32 kXaRestJingle = 1u;
-constexpr u32 kEncounterNue = 3u;
-constexpr u32 kEncounterBalioSunder = 4u;
-constexpr u32 kPartyPresetRyuReiTeepo = 1u;
-constexpr u8 kRestConfirmVar = 0x64u;
-constexpr u8 kRestDeclineVar = 0x65u;
-
-constexpr u8 kStepCabinRest = 1u;
-constexpr u8 kStepCedarAmbush = 2u;
-constexpr u8 kStepBunyanNue = 3u;
-constexpr u8 kStepMcNeilRooftop = 4u;
-
-constexpr u8 kRestSubFadeWait = 0x14u;
-constexpr u8 kRestSubXaWait = 0x16u;
-constexpr u8 kRestSubDone = 0x18u;
-constexpr u8 kRestWakeScriptVar = 8u;
-constexpr u32 kMcNeilEscapeSpawnX = 12u;
-constexpr u32 kMcNeilEscapeSpawnY = 12u;
-constexpr i32 kProbeTriggerRoof = 3;
-
-void Scena01Init(ScenarioHost& host) {
-    host.state.scenario_id = static_cast<u8>(kScenarioIdCedarWoods);
-    host.state.step = 0u;
-    host.state.sub_step = 0u;
-    host.state.timer = 0u;
-    host.state.script_vars.fill(0u);
-    host.state.script_active = false;
-    host.SetFlag(kFlagCedarHouseWoken, true);
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = kPartyPresetRyuReiTeepo});
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kBgmCedarWoods});
-}
-
-void RunCabinRestStep(ScenarioHost& host) {
-    auto& st = host.state;
-    switch (st.sub_step) {
-    case 0u:
-        if (st.script_vars[0] == kRestConfirmVar) {
-            st.script_vars[0] = 0u;
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-            st.sub_step = kRestSubFadeWait;
-        } else if (st.script_vars[0] == kRestDeclineVar) {
-            st.script_vars[0] = 0u;
-            st.script_vars[1] = 0u;
-            st.script_vars[2] = 0u;
-            st.script_active = false;
-            st.step = 0u;
-            st.sub_step = 0u;
-        }
-        break;
-    case kRestSubFadeWait:
-        if (st.fade_busy) {
-            return;
-        }
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::StartXa, .param_a = kXaRestJingle});
-        st.sub_step = kRestSubXaWait;
-        break;
-    case kRestSubXaWait:
-        if (!st.xa_idle) {
-            return;
-        }
-        st.script_vars[2] = kRestWakeScriptVar;
-        host.Emit(ScenarioAction{
-            .kind = ScenarioAction::Kind::WarpArea,
-            .area_id = kAreaCedarWoodsHouse,
-            .param_a = kCabinRestTriggerX,
-            .param_b = kCabinRestTriggerY,
-        });
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kBgmCedarWoods});
-        st.sub_step = kRestSubDone;
-        break;
-    case kRestSubDone:
-        st.script_vars[1] = 0u;
-        st.script_vars[2] = 0u;
-        st.script_active = false;
-        st.step = 0u;
-        st.sub_step = 0u;
-        break;
-    default:
-        break;
-    }
-}
-
-void Scena01DispatchState(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    switch (step) {
-    case kStepCabinRest:
-        RunCabinRestStep(host);
-        break;
-    case kStepCedarAmbush:
-        if (st.sub_step == 0u) {
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::RequestMessage, .area_id = kAreaCedarWoodsTrail, .param_a = 2u});
-            st.sub_step = 1u;
-        } else if (!st.message_busy) {
-            host.SetFlag(kFlagCedarAmbushCleared, true);
-            st.script_active = false;
-            st.step = 0u;
-            st.sub_step = 0u;
-        }
-        break;
-    case kStepBunyanNue:
-        if (st.sub_step == 0u) {
-            host.SetFlag(kFlagBunyanPlateReceived, true);
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::StartBattle,
-                .area_id = kAreaBunyanHut,
-                .param_a = kEncounterNue,
-            });
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagNueDefeated, true);
-            st.script_active = false;
-            st.step = 0u;
-            st.sub_step = 0u;
-        }
-        break;
-    case kStepMcNeilRooftop:
-        if (st.sub_step == 0u) {
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kBgmMcNeilNight});
-            if (host.prim_emitter != nullptr) {
-                host.prim_emitter->CellSetPalette(kCedarFireCellX, kCedarFireCellY, kCedarFirePaletteId);
-            }
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::SetCellPalette,
-                .param_a = kCedarFireCellX,
-                .param_b = kCedarFireCellY,
-                .param_c = kCedarFirePaletteId,
-            });
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::StartBattle,
-                .area_id = kAreaMcNeilManorRoof,
-                .param_a = kEncounterBalioSunder,
-            });
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagMcNeilRoofEscaped, true);
-            host.Emit(ScenarioAction{
-                .kind = ScenarioAction::Kind::WarpArea,
-                .area_id = kAreaMcNeilVillage,
-                .param_a = kMcNeilEscapeSpawnX,
-                .param_b = kMcNeilEscapeSpawnY,
-            });
-            st.script_active = false;
-            st.step = 0u;
-            st.sub_step = 0u;
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-void Scena01Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) {
-        Scena01DispatchState(host, host.state.step);
-    }
-}
-
-struct YrallWoodsProbeTrigger {
-    u32 area_id;
-    u32 alt_area_id;
-    u32 cleared_flag;
-    u16 x;
-    u16 y;
-    u8 step;
-    i32 result;
-};
-
-constexpr std::array<YrallWoodsProbeTrigger, 4> kYrallWoodsTriggers{{
-    {kAreaCedarWoodsHouse, kAreaCedarWoodsHouse, 0u, kCabinRestTriggerX, kCabinRestTriggerY, kStepCabinRest, 0},
-    {kAreaCedarWoodsTrail, kAreaCedarWoodsTrail, kFlagCedarAmbushCleared, kAmbushTriggerX, kAmbushTriggerY,
-     kStepCedarAmbush, 1},
-    {kAreaBunyanHut, kAreaBunyanHut, kFlagNueDefeated, kBunyanPlateTriggerX, kBunyanPlateTriggerY, kStepBunyanNue, 2},
-    {kAreaMcNeilManorRoof, kAreaMcNeilFarm, kFlagMcNeilRoofEscaped, kMcNeilRoofTriggerX, kMcNeilRoofTriggerY,
-     kStepMcNeilRooftop, kProbeTriggerRoof},
-}};
-
-i32 Scena01ProbePosition(ScenarioHost& host, u16 x, u16 y) {
-    for (const auto& trig : kYrallWoodsTriggers) {
-        const bool area_match = (host.state.area_id == trig.area_id || host.state.area_id == trig.alt_area_id);
-        if (!area_match || x != trig.x || y != trig.y) {
-            continue;
-        }
-        if (trig.cleared_flag != 0u && host.TestFlag(trig.cleared_flag)) {
-            continue;
-        }
-        host.state.step = trig.step;
-        host.state.sub_step = 0u;
-        host.state.script_active = true;
-        return trig.result;
-    }
-    return -1;
-}
-
-} // namespace
-
-ScenarioProgram MakeScena01Program() noexcept {
+ScenarioProgram MakeCedarWoodsChapter() noexcept {
     return ScenarioProgram{
-        .scenario_id = kScenarioIdCedarWoods,
+        .scenario_id = Id(Chapter::CedarWoods),
         .name = "scena01",
-        .on_init = Scena01Init,
-        .on_frame = Scena01Frame,
-        .probe_position = Scena01ProbePosition,
-        .dispatch_state = Scena01DispatchState,
+        .on_init = InitCedarWoods,
+        .on_frame = TickCedarWoods,
+        .probe_position = ProbeCedarWoods,
+        .dispatch_state = DispatchCedarWoods,
     };
 }
 
 void RegisterAct1ScenarioPrograms(ProgramRegistry<ScenarioProgram>& registry) {
-    const auto s0 = MakeScena00Program();
-    registry.Register(s0.scenario_id, s0.name, s0);
-    const auto s1 = MakeScena01Program();
-    registry.Register(s1.scenario_id, s1.name, s1);
+    const auto dauna = MakeDaunaMineChapter();
+    registry.Register(dauna.scenario_id, dauna.name, dauna);
+    const auto cedar = MakeCedarWoodsChapter();
+    registry.Register(cedar.scenario_id, cedar.name, cedar);
 }
 
 } // namespace bof3::story

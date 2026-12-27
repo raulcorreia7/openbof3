@@ -299,11 +299,11 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
         m_scenario_state.script_vars = setup_state.script_vars;
     }
 
-    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_enter != nullptr) {
+    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr) {
         story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
         actx.prim_emitter = &m_render.emitter;
-        area_prog->on_enter(actx);
+        area_prog->Enter(actx);
     }
 
     PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});

@@ -712,7 +712,7 @@ void SceneHost::StepTitleSceneTick(TitleScene& title, u32 repeated, u32 pressed)
         m_scene_step = 0u;
         m_story.scene = m_scene_number;
         m_story.step = m_scene_step;
-        m_active_scenario_id = story::kScenarioIdDaunaMine;
+        m_active_scenario_id = story::Id(story::Chapter::DaunaMine);
         m_scenario_state = {};
         m_scenario_state.scenario_id = static_cast<u8>(m_active_scenario_id);
         m_scenario_state.step = 0u;
@@ -831,10 +831,10 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_latched_repeated = 0u;
 }
 
-u32 SceneHost::ActivePlCharId() const noexcept {
+u32 SceneHost::ActivePartyPresetId() const noexcept {
     constexpr u32 kAdultScenarioThreshold = 8u;
     const bool adult_era = m_active_scenario_id >= kAdultScenarioThreshold;
-    std::array<CharacterForm, story::kPlCharMemberCount> forms{
+    std::array<CharacterForm, story::kPartyGroupSlots> forms{
         CharacterForm::None,
         CharacterForm::None,
         CharacterForm::None,
@@ -844,7 +844,7 @@ u32 SceneHost::ActivePlCharId() const noexcept {
     constexpr usize kSlotMomo = 4u;
     constexpr usize kSlotPeco = 5u;
     constexpr usize kSlotGarr = 6u;
-    for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPlCharMemberCount; ++i) {
+    for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPartyGroupSlots; ++i) {
         const sim::Entity m = m_roster.active_members[i];
         if (!reg.valid(m)) continue;
         switch (ResolvePartySpriteSlot(reg, m)) {
@@ -874,7 +874,7 @@ u32 SceneHost::ActivePlCharId() const noexcept {
             break;
         }
     }
-    const auto found = story::FindPlCharProgramId(m_plchars, forms);
+    const auto found = story::FindFieldPartyPresetId(m_plchars, forms);
     return found.value_or(0u);
 }
 
@@ -882,7 +882,7 @@ u8 SceneHost::DispatchAreaScript(u8 script_index) {
     const auto* field = std::get_if<FieldScene>(&m_scene);
     if (field == nullptr) return 0u;
     const auto* area_prog = m_areas.Find(field->area_id);
-    if (area_prog == nullptr || area_prog->on_area_script == nullptr) return 0u;
+    if (area_prog == nullptr) return 0u;
     story::AreaScriptContext actx{};
     actx.area_id = field->area_id;
     const Vec3 pos = field->controller.Leader().position;
@@ -890,7 +890,7 @@ u8 SceneHost::DispatchAreaScript(u8 script_index) {
     actx.player_cell_y = static_cast<i32>(std::floor(pos.z));
     actx.frame_count = static_cast<u32>(m_tick_count);
     actx.prim_emitter = &m_render.emitter;
-    return area_prog->on_area_script(actx, script_index);
+    return area_prog->RunScript(actx, script_index);
 }
 
 } // namespace bof3::scene

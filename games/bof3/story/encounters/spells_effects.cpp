@@ -58,7 +58,7 @@ constexpr u8 kBrightChannel = 240u;
     return kDefaultSpellTexId + static_cast<u64>(magic_id);
 }
 
-void EmitRingBurst(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitRingBurst(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const f32 radius = kRingBaseRadius + static_cast<f32>(ctx.tick) * kRingTickStep;
     for (i32 i = 0; i < kRingWedges; ++i) {
         const f32 a0 = (static_cast<f32>(i) / static_cast<f32>(kRingWedges)) * kTwoPi;
@@ -80,7 +80,7 @@ void EmitRingBurst(const BMagicProgram& program, const BMagicContext& ctx, ::bof
     }
 }
 
-void EmitBoltBeam(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitBoltBeam(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const std::array<PsxVertex, kPsxQuadVertexCount> quad{{
         {.position = {ctx.target.x - kBoltHalfWidth, ctx.target.y + kBoltTopY, ctx.target.z},
          .r = program.tint_r,
@@ -106,7 +106,7 @@ void EmitBoltBeam(const BMagicProgram& program, const BMagicContext& ctx, ::bof3
     emitter.EmitPolyG4(quad, kOtForeground, kLayerForeground, true, program.abr, true);
 }
 
-void EmitFlameColumn(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitFlameColumn(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const f32 frac =
         std::clamp(static_cast<f32>(ctx.tick) / static_cast<f32>(std::max<u16>(1u, program.total_ticks)), 0.1f, 1.0f);
     const f32 height = kFlameColumnHeight * frac;
@@ -130,7 +130,7 @@ void EmitFlameColumn(const BMagicProgram& program, const BMagicContext& ctx, ::b
     emitter.EmitPolyG3(tri, kOtOverBattlers, kLayerOverBattlers, true, program.abr, true);
 }
 
-void EmitSparkleRise(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitSparkleRise(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const i32 count = static_cast<i32>(kSparkleCount);
     for (i32 i = 0; i < count; ++i) {
         const f32 phase =
@@ -143,7 +143,7 @@ void EmitSparkleRise(const BMagicProgram& program, const BMagicContext& ctx, ::b
     }
 }
 
-void EmitBuffOrbit(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitBuffOrbit(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const f32 angle = static_cast<f32>(ctx.tick) * kOrbitAngleStep;
     const f32 ox = ctx.target.x + std::cos(angle) * kOrbitRadius;
     const f32 oy = ctx.target.y + static_cast<f32>(ctx.tick) * kOrbitLiftStep;
@@ -173,7 +173,7 @@ void EmitBuffOrbit(const BMagicProgram& program, const BMagicContext& ctx, ::bof
     emitter.EmitPolyG4(quad, kOtOverBattlers, kLayerOverBattlers, true, program.abr, true);
 }
 
-void EmitTexturedAura(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter,
+void EmitTexturedAura(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter,
                       u32 layer, i32 ot_z) {
     const std::array<PsxVertex, kPsxQuadVertexCount> quad{{
         {.position = {ctx.target.x - kAuraHalfExtent, ctx.target.y - kAuraHalfExtent, ctx.target.z},
@@ -204,7 +204,7 @@ void EmitTexturedAura(const BMagicProgram& program, const BMagicContext& ctx, ::
     emitter.EmitPolyFt4(quad, SpellTextureId(program.magic_id), ot_z, layer, true, program.abr, true);
 }
 
-void EmitStarFan(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitStarFan(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const f32 base_angle = static_cast<f32>(ctx.tick) * kOrbitAngleStep;
     for (i32 i = 0; i < kRingWedges; ++i) {
         const f32 a = base_angle + (static_cast<f32>(i) / static_cast<f32>(kRingWedges)) * kTwoPi;
@@ -229,7 +229,7 @@ void EmitStarFan(const BMagicProgram& program, const BMagicContext& ctx, ::bof3:
     }
 }
 
-void EmitTrailArc(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitTrailArc(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const f32 t =
         std::clamp(static_cast<f32>(ctx.tick) / static_cast<f32>(std::max<u16>(1u, program.total_ticks)), 0.0f, 1.0f);
     const f32 px = ctx.origin.x + (ctx.target.x - ctx.origin.x) * t;
@@ -260,7 +260,7 @@ void EmitTrailArc(const BMagicProgram& program, const BMagicContext& ctx, ::bof3
     emitter.EmitPolyG4(quad, kOtOverBattlers, kLayerOverBattlers, true, program.abr, true);
 }
 
-void EmitScreenWave(const BMagicProgram& program, const BMagicContext& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
+void EmitScreenWave(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter) {
     const std::array<PsxVertex, kPsxQuadVertexCount> quad{{
         {.position = {ctx.target.x - kScreenQuadHalf, ctx.target.y - kScreenQuadHalf, ctx.target.z},
          .r = program.tint_r,
@@ -286,7 +286,7 @@ void EmitScreenWave(const BMagicProgram& program, const BMagicContext& ctx, ::bo
     emitter.EmitPolyG4(quad, kOtBehindBattlers, kLayerBehindBattlers, true, program.abr, true);
 }
 
-void ApplySharedFadeAndCamera(const BMagicProgram& program, BMagicContext& ctx, BMagicStepResult& result) {
+void ApplySharedFadeAndCamera(const SpellProgram& program, SpellState& ctx, SpellStepResult& result) {
     if (program.has_palette_fade && ctx.prim_emitter != nullptr && ctx.fade_mode == 0u) {
         const BMagicPaletteFadeStep step =
             BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection::Brighten, ctx.fade_count, ctx.fade_mode);
@@ -302,15 +302,15 @@ void ApplySharedFadeAndCamera(const BMagicProgram& program, BMagicContext& ctx, 
     if (program.has_camera_shake) {
         if (ctx.tick < program.total_ticks) {
             ctx.camera_pitch = static_cast<i16>(
-                ctx.camera_pitch + ((ctx.tick & 1u) != 0u ? kBMagicCameraShakeDelta : -kBMagicCameraShakeDelta));
+                ctx.camera_pitch + ((ctx.tick & 1u) != 0u ? kSpellCameraShakeDelta : -kSpellCameraShakeDelta));
             result.camera_shook = true;
         } else {
-            ctx.camera_pitch = kBMagicDefaultCameraPitch;
+            ctx.camera_pitch = kDefaultSpellCameraPitch;
         }
     }
 }
 
-void FinalizeImpactAndEnd(const BMagicProgram& program, BMagicContext& ctx, BMagicStepResult& result) {
+void FinalizeImpactAndEnd(const SpellProgram& program, SpellState& ctx, SpellStepResult& result) {
     if (!ctx.impact_fired && ctx.tick >= program.impact_tick) {
         ctx.impact_fired = true;
         result.impact_now = true;
@@ -323,26 +323,26 @@ void FinalizeImpactAndEnd(const BMagicProgram& program, BMagicContext& ctx, BMag
             ctx.active_fade_slot = ::bof3::story::PsxPrimEmitter::kInvalidFadeSlot;
         }
         if (program.has_camera_shake) {
-            ctx.camera_pitch = kBMagicDefaultCameraPitch;
+            ctx.camera_pitch = kDefaultSpellCameraPitch;
         }
     }
 }
 
 } // namespace
 
-void BMagicBegin(BMagicContext& ctx, const BMagicProgram& program, Vec3 origin, Vec3 target,
-                 ::bof3::story::PsxPrimEmitter* emitter) noexcept {
-    ctx = BMagicContext{};
+void BeginSpell(SpellState& ctx, const SpellProgram& program, Vec3 origin, Vec3 target,
+                ::bof3::story::PsxPrimEmitter* emitter) noexcept {
+    ctx = SpellState{};
     ctx.magic_id = program.magic_id;
     ctx.origin = origin;
     ctx.target = target;
-    ctx.camera_pitch = kBMagicDefaultCameraPitch;
+    ctx.camera_pitch = kDefaultSpellCameraPitch;
     ctx.fade_count = BMagicRules::kPaletteFadeFrames;
     ctx.prim_emitter = emitter;
 }
 
-BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContext& ctx) {
-    BMagicStepResult result{};
+SpellStepResult StepDefaultSpell(const SpellProgram& program, SpellState& ctx) {
+    SpellStepResult result{};
     if (ctx.finished) {
         result.finished = true;
         return result;
@@ -353,38 +353,38 @@ BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContex
 
     if (ctx.prim_emitter != nullptr) {
         switch (program.pattern) {
-        case BMagicPrimPattern::RingBurst:
+        case SpellPattern::RingBurst:
             EmitRingBurst(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::BoltBeam:
+        case SpellPattern::BoltBeam:
             EmitBoltBeam(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::FlameColumn:
+        case SpellPattern::FlameColumn:
             EmitFlameColumn(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::SparkleRise:
+        case SpellPattern::SparkleRise:
             EmitSparkleRise(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::BuffOrbit:
+        case SpellPattern::BuffOrbit:
             EmitBuffOrbit(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::DarkRingDisc:
+        case SpellPattern::DarkRingDisc:
             EmitRingBurst(program, ctx, *ctx.prim_emitter);
             EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerBehindBattlers, kOtBehindBattlers);
             break;
-        case BMagicPrimPattern::StarFan:
+        case SpellPattern::StarFan:
             EmitStarFan(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::TrailArc:
+        case SpellPattern::TrailArc:
             EmitTrailArc(program, ctx, *ctx.prim_emitter);
             break;
-        case BMagicPrimPattern::TexturedAura:
+        case SpellPattern::TexturedAura:
             EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerOverBattlers, kOtOverBattlers);
             break;
-        case BMagicPrimPattern::DragonShift:
+        case SpellPattern::DragonShift:
             EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerForeground, kOtForeground);
             break;
-        case BMagicPrimPattern::ScreenWave:
+        case SpellPattern::ScreenWave:
             EmitScreenWave(program, ctx, *ctx.prim_emitter);
             break;
         }
@@ -394,8 +394,8 @@ BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContex
     return result;
 }
 
-BMagicStepResult BMagicStepWhelpBreath(const BMagicProgram& program, BMagicContext& ctx) {
-    BMagicStepResult result{};
+SpellStepResult StepWhelpBreath(const SpellProgram& program, SpellState& ctx) {
+    SpellStepResult result{};
     if (ctx.finished) {
         result.finished = true;
         return result;
@@ -453,8 +453,8 @@ BMagicStepResult BMagicStepWhelpBreath(const BMagicProgram& program, BMagicConte
     return result;
 }
 
-BMagicStepResult BMagicStepDragonTransform(const BMagicProgram& program, BMagicContext& ctx) {
-    BMagicStepResult result{};
+SpellStepResult StepDragonTransform(const SpellProgram& program, SpellState& ctx) {
+    SpellStepResult result{};
     if (ctx.finished) {
         result.finished = true;
         return result;
@@ -465,7 +465,7 @@ BMagicStepResult BMagicStepDragonTransform(const BMagicProgram& program, BMagicC
 
     if (ctx.prim_emitter != nullptr) {
         // Kaiser / Tiamat / Whelp transformation light pillar + archive texture flash.
-        const u64 archive_tex = kDragonShiftTexId + static_cast<u64>(ctx.dragon_form);
+        const u64 archive_tex = kDragonShiftTexId + static_cast<u64>(Id(ctx.dragon_form));
         const std::array<PsxVertex, kPsxQuadVertexCount> pillar{{
             {.position = {ctx.origin.x - kDragonPillarHalf, ctx.origin.y, ctx.origin.z},
              .uv = {0.0f, 0.0f},
@@ -500,8 +500,8 @@ BMagicStepResult BMagicStepDragonTransform(const BMagicProgram& program, BMagicC
     return result;
 }
 
-BMagicStepResult BMagicStepBossSignature(const BMagicProgram& program, BMagicContext& ctx) {
-    BMagicStepResult result{};
+SpellStepResult StepBossSignature(const SpellProgram& program, SpellState& ctx) {
+    SpellStepResult result{};
     if (ctx.finished) {
         result.finished = true;
         return result;
@@ -541,24 +541,24 @@ constexpr u8 kMidChannel = 160u;
 constexpr u8 kLowChannel = 64u;
 constexpr u8 kDimChannel = 32u;
 
-constexpr auto kAct1Spells = std::to_array<BMagicSpellDesc>({
-    {kMagicIdFlare, "magic001_flare", 32u, 16u, AbrMode::Additive, true, false},
-    {kMagicIdFrost, "magic002_frost", 30u, 15u, AbrMode::Additive, false, false},
-    {kMagicIdJolt, "magic003_jolt", 28u, 12u, AbrMode::Additive, true, false},
-    {kMagicIdElementStrike, "magic004_element_strike", 26u, 13u, AbrMode::Additive, false, false},
-    {kMagicIdHeal, "magic006_heal", 28u, 14u, AbrMode::Average, true, false},
-    {kMagicIdVitalize, "magic008_vitalize", 34u, 18u, AbrMode::Average, true, false},
-    {kMagicIdChlorine, "magic009_chlorine", 30u, 15u, AbrMode::Subtractive, false, false},
-    {kMagicIdPurify, "magic010_purify", 24u, 12u, AbrMode::Average, false, false},
-    {kMagicIdBuff, "magic012_buff", 32u, 16u, AbrMode::Additive, true, false},
-    {kMagicIdSnapWave, "magic013_snap_wave", 26u, 13u, AbrMode::Additive, false, false},
-    {kMagicIdRevive, "magic015_revive", 36u, 20u, AbrMode::Additive, true, false},
-    {kMagicIdEbonfire, "magic017_ebonfire", 34u, 17u, AbrMode::Subtractive, true, false},
-    {kMagicIdWhelpBreath, "magic020_whelp_breath", 48u, 24u, AbrMode::Additive, true, true},
-    {kMagicIdProtect, "magic021_protect", 28u, 14u, AbrMode::QuarterAdd, false, false},
+constexpr auto kAct1Spells = std::to_array<ChildhoodSpellDesc>({
+    {Id(SpellId::Flare), "magic001_flare", 32u, 16u, AbrMode::Additive, true, false},
+    {Id(SpellId::Frost), "magic002_frost", 30u, 15u, AbrMode::Additive, false, false},
+    {Id(SpellId::Jolt), "magic003_jolt", 28u, 12u, AbrMode::Additive, true, false},
+    {Id(SpellId::ElementStrike), "magic004_element_strike", 26u, 13u, AbrMode::Additive, false, false},
+    {Id(SpellId::Heal), "magic006_heal", 28u, 14u, AbrMode::Average, true, false},
+    {Id(SpellId::Vitalize), "magic008_vitalize", 34u, 18u, AbrMode::Average, true, false},
+    {Id(SpellId::Chlorine), "magic009_chlorine", 30u, 15u, AbrMode::Subtractive, false, false},
+    {Id(SpellId::Purify), "magic010_purify", 24u, 12u, AbrMode::Average, false, false},
+    {Id(SpellId::Buff), "magic012_buff", 32u, 16u, AbrMode::Additive, true, false},
+    {Id(SpellId::SnapWave), "magic013_snap_wave", 26u, 13u, AbrMode::Additive, false, false},
+    {Id(SpellId::Revive), "magic015_revive", 36u, 20u, AbrMode::Additive, true, false},
+    {Id(SpellId::Ebonfire), "magic017_ebonfire", 34u, 17u, AbrMode::Subtractive, true, false},
+    {Id(SpellId::WhelpBreath), "magic020_whelp_breath", 48u, 24u, AbrMode::Additive, true, true},
+    {Id(SpellId::Protect), "magic021_protect", 28u, 14u, AbrMode::QuarterAdd, false, false},
 });
 
-void EmitWhelpBreathPrimitives(BMagicExecutionState& state, PsxPrimEmitter& emitter) {
+void EmitWhelpBreathPrimitives(ChildhoodSpellState& state, PsxPrimEmitter& emitter) {
     const WhelpBreath breath{};
     if (state.whelp_stream.step == 0u) {
         state.whelp_stream = breath.Grow(state.whelp_stream);
@@ -583,7 +583,7 @@ void EmitWhelpBreathPrimitives(BMagicExecutionState& state, PsxPrimEmitter& emit
     }
 }
 
-void EmitRingPrimitives(const BMagicExecutionState& state, AbrMode abr, u8 r, u8 g, u8 b, PsxPrimEmitter& emitter) {
+void EmitRingPrimitives(const ChildhoodSpellState& state, AbrMode abr, u8 r, u8 g, u8 b, PsxPrimEmitter& emitter) {
     const auto radius = static_cast<i16>(kAct1RingBaseRadius + static_cast<i16>(state.tick) * kRingStepRadius);
     constexpr i32 kWedges = 4;
     for (i32 i = 0; i < kWedges; ++i) {
@@ -598,7 +598,7 @@ void EmitRingPrimitives(const BMagicExecutionState& state, AbrMode abr, u8 r, u8
     }
 }
 
-void EmitBoltPrimitives(const BMagicExecutionState& state, PsxPrimEmitter& emitter) {
+void EmitBoltPrimitives(const ChildhoodSpellState& state, PsxPrimEmitter& emitter) {
     const PsxVertex2D v0{static_cast<i16>(state.target_x - kAct1BoltHalfWidth), kAct1BoltTopY, kFullChannel,
                          kFullChannel, kMidChannel};
     const PsxVertex2D v1{static_cast<i16>(state.target_x + kAct1BoltHalfWidth), kAct1BoltTopY, kFullChannel,
@@ -610,7 +610,7 @@ void EmitBoltPrimitives(const BMagicExecutionState& state, PsxPrimEmitter& emitt
     emitter.EmitPolyG4(v0, v1, v2, v3, AbrMode::Additive, true, true);
 }
 
-void EmitTexturedAuraPrimitives(const BMagicExecutionState& state, AbrMode abr, u8 r, u8 g, u8 b,
+void EmitTexturedAuraPrimitives(const ChildhoodSpellState& state, AbrMode abr, u8 r, u8 g, u8 b,
                                 PsxPrimEmitter& emitter) {
     const PsxVertex2D v0{static_cast<i16>(state.target_x - kHealQuadHalf),
                          static_cast<i16>(state.target_y - kHealQuadHalf),
@@ -644,27 +644,27 @@ void EmitTexturedAuraPrimitives(const BMagicExecutionState& state, AbrMode abr, 
 }
 
 [[nodiscard]] constexpr bool IsRingSpell(u16 magic_id) noexcept {
-    return magic_id == kMagicIdFlare || magic_id == kMagicIdEbonfire || magic_id == kMagicIdSnapWave;
+    return magic_id == Id(SpellId::Flare) || magic_id == Id(SpellId::Ebonfire) || magic_id == Id(SpellId::SnapWave);
 }
 
 [[nodiscard]] constexpr bool IsHealSpell(u16 magic_id) noexcept {
-    return magic_id == kMagicIdHeal || magic_id == kMagicIdVitalize || magic_id == kMagicIdPurify ||
-           magic_id == kMagicIdRevive;
+    return magic_id == Id(SpellId::Heal) || magic_id == Id(SpellId::Vitalize) || magic_id == Id(SpellId::Purify) ||
+           magic_id == Id(SpellId::Revive);
 }
 
-void EmitSpellPrimitives(BMagicExecutionState& state, const BMagicSpellDesc& desc, PsxPrimEmitter& emitter) {
+void EmitSpellPrimitives(ChildhoodSpellState& state, const ChildhoodSpellDesc& desc, PsxPrimEmitter& emitter) {
     if (desc.is_whelp_breath) {
         EmitWhelpBreathPrimitives(state, emitter);
         return;
     }
-    if (state.magic_id == kMagicIdJolt) {
+    if (state.magic_id == Id(SpellId::Jolt)) {
         EmitBoltPrimitives(state, emitter);
         return;
     }
     if (IsRingSpell(state.magic_id)) {
-        const u8 r = state.magic_id == kMagicIdEbonfire ? kMidChannel : kFullChannel;
-        const u8 g = state.magic_id == kMagicIdFlare ? kLowChannel : kDimChannel;
-        const u8 b = state.magic_id == kMagicIdEbonfire ? kFullChannel : kDimChannel;
+        const u8 r = state.magic_id == Id(SpellId::Ebonfire) ? kMidChannel : kFullChannel;
+        const u8 g = state.magic_id == Id(SpellId::Flare) ? kLowChannel : kDimChannel;
+        const u8 b = state.magic_id == Id(SpellId::Ebonfire) ? kFullChannel : kDimChannel;
         EmitRingPrimitives(state, desc.blend_mode, r, g, b, emitter);
         return;
     }
@@ -677,20 +677,20 @@ void EmitSpellPrimitives(BMagicExecutionState& state, const BMagicSpellDesc& des
 
 } // namespace
 
-std::optional<BMagicSpellDesc> ChildhoodSpells::Find(u16 magic_id) noexcept {
-    for (const BMagicSpellDesc& desc : kAct1Spells) {
+std::optional<ChildhoodSpellDesc> ChildhoodSpells::Find(u16 magic_id) noexcept {
+    for (const ChildhoodSpellDesc& desc : kAct1Spells) {
         if (desc.magic_id == magic_id) return desc;
     }
     return std::nullopt;
 }
 
-std::span<const BMagicSpellDesc> ChildhoodSpells::AllSpells() noexcept {
+std::span<const ChildhoodSpellDesc> ChildhoodSpells::AllSpells() noexcept {
     return kAct1Spells;
 }
 
-void ChildhoodSpells::Begin(BMagicExecutionState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
+void ChildhoodSpells::Begin(ChildhoodSpellState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
                             i16 target_y) noexcept {
-    state = BMagicExecutionState{};
+    state = ChildhoodSpellState{};
     state.magic_id = magic_id;
     state.origin_x = origin_x;
     state.origin_y = origin_y;
@@ -699,11 +699,11 @@ void ChildhoodSpells::Begin(BMagicExecutionState& state, u16 magic_id, i16 origi
     state.fade_count = BMagicRules::kPaletteFadeFrames;
 }
 
-bool ChildhoodSpells::StepTick(BMagicExecutionState& state, PsxPrimEmitter& emitter) {
+bool ChildhoodSpells::StepTick(ChildhoodSpellState& state, PsxPrimEmitter& emitter) {
     if (state.finished) return false;
-    const std::optional<BMagicSpellDesc> desc_opt = Find(state.magic_id);
-    const BMagicSpellDesc desc =
-        desc_opt.value_or(BMagicSpellDesc{state.magic_id, "magic_generic", 24u, 12u, AbrMode::Additive, false, false});
+    const std::optional<ChildhoodSpellDesc> desc_opt = Find(state.magic_id);
+    const ChildhoodSpellDesc desc = desc_opt.value_or(
+        ChildhoodSpellDesc{state.magic_id, "magic_generic", 24u, 12u, AbrMode::Additive, false, false});
 
     ++state.tick;
     if (desc.emits_palette_fade && state.fade_mode == 0u) {

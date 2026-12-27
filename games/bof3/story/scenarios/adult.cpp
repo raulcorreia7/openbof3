@@ -1,825 +1,682 @@
-// [bof3:story.scenarios_adult] Adult scenarios (SCENA08..SCENA19).
+// [bof3:story.adult] Adult chapters: Timeskip -> Myria Station, Ending Credits, and NG+ (SCENA08..SCENA19).
 #include <bof3/story/scenarios/scenario.hpp>
 
 #include <array>
 
-namespace bof3::story::adult_detail {
-inline constexpr u32 kPartyPresetAdultCore = 8u;
-inline constexpr u32 kPartyPresetYoungRyuTeepoRei = 1u;
-inline constexpr i32 kEffectOtZFront = 12;
-inline constexpr u32 kEffectLayerUi = 4u;
-inline constexpr u8 kStepThree = 3u;
-inline constexpr u8 kStepFour = 4u;
-inline constexpr f32 kScreenWidthPx = 320.0f;
-inline constexpr f32 kTopBarHeightPx = 24.0f;
-inline constexpr f32 kCreditsOriginX = 16.0f;
-inline constexpr f32 kCreditsGlyphSize = 16.0f;
-inline constexpr f32 kEmblemSize = 64.0f;
-inline constexpr f32 kEmblemPosX = 128.0f;
-inline constexpr f32 kEmblemPosY = 88.0f;
-inline constexpr u8 kDimColor = 0x40u;
-inline constexpr u8 kBrightColor = 0xE0u;
+namespace bof3::story {
+namespace {
 
-inline void FinishStep(ScenarioState& st) noexcept {
-    st.script_active = false;
-    st.step = 0u;
-    st.sub_step = 0u;
-}
-inline void ActivateStep(ScenarioState& st, u8 step) noexcept {
-    st.step = step;
-    st.sub_step = 0u;
-    st.script_active = true;
-}
-inline void EmitBattle(ScenarioHost& host, u32 area_id, u32 encounter_id) {
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::StartBattle, .area_id = area_id, .param_a = encounter_id});
-}
-inline void EmitWarp(ScenarioHost& host, u32 area_id, u32 x, u32 y) {
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::WarpArea, .area_id = area_id, .param_a = x, .param_b = y});
-}
-inline void EmitAdvance(ScenarioHost& host, u32 next_scenario) {
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::AdvanceScenario, .param_a = next_scenario});
-}
-inline void EmitMsg(ScenarioHost& host, u32 area_id, u32 msg_id) {
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::RequestMessage, .area_id = area_id, .param_a = msg_id});
-}
-inline void StepBattleFlag(ScenarioHost& host, u32 area_id, u32 encounter_id, u32 flag_id) {
-    auto& st = host.state;
-    if (st.sub_step == 0u) {
-        EmitBattle(host, area_id, encounter_id);
-        st.sub_step = 1u;
-    } else if (!st.battle_busy) {
-        host.SetFlag(flag_id, true);
-        FinishStep(st);
-    }
-}
-template <void (*Dispatch)(ScenarioHost&, u8)> void AdultFrame(ScenarioHost& host) {
+struct AdultUiConfig {
+    i32 ot_z_front = 12;
+    u32 layer_ui = 4u;
+    f32 screen_width_px = 320.0f;
+    f32 top_bar_height_px = 24.0f;
+    f32 credits_origin_x = 16.0f;
+    f32 credits_glyph_size = 16.0f;
+    f32 emblem_size = 64.0f;
+    f32 emblem_x = 128.0f;
+    f32 emblem_y = 88.0f;
+    u8 dim_color = 0x40u;
+    u8 bright_color = 0xE0u;
+    u64 credits_font_tex = 0x43524544u;
+    u64 ending_emblem_tex = 0x454D424Cu;
+    u64 grayscale_owner = 0x53433135u;
+    u64 palette_restore_owner = 0x53433136u;
+    i32 grayscale_shade = 96;
+    u16 flyover_ticks = 4u;
+    u8 default_credit_lines = 32u;
+    u8 collapse_pulses = 3u;
+    u8 ship_parts_required = 5u;
+    u8 boost_target_ticks = 12u;
+    u32 pad_r1_mask = 0x0800u;
+    u32 debug_spawn_sfx = 0x2Fu;
+};
+constexpr AdultUiConfig kAdultUi{};
+
+template <void (*Dispatch)(ScenarioHost&, u8)> void TickChapter(ScenarioHost& host) {
     ++host.state.frame_count;
     if (host.state.step != 0u) Dispatch(host, host.state.step);
 }
-} // namespace bof3::story::adult_detail
-
-namespace bof3::story {
-namespace {
-
-constexpr u32 kAreaMcNeilFarm = 1u;
-constexpr u32 kAreaOgreRoad = 12u;
-constexpr u32 kAreaGarrTemple = 13u;
-constexpr u32 kAreaDaunaMineAdult = 108u;
-constexpr u32 kAreaHiddenFactorySlug = 119u;
-constexpr u32 kAreaCliffGaist = 120u;
-constexpr u32 kAreaYggdrasilWyndia = 122u;
-constexpr u32 kAreaSteelGrave = 127u;
-constexpr u32 kAreaMachineGuildDock = 128u;
-constexpr u32 kAreaParchShisu = 130u;
-constexpr u32 kAreaZigBoat = 131u;
-constexpr u32 kAreaBlackShipAmmonite = 134u;
-constexpr u32 kAreaBlackShipBoost = 136u;
-constexpr u32 kAreaDragnierSurface = 143u;
-constexpr u32 kAreaDragnierElder = 144u;
-constexpr u32 kAreaContainerYard = 146u;
-
-constexpr u16 kScena08FarmX = 51u;
-constexpr u16 kScena08FarmY = 39u;
-constexpr u16 kScena08OgreX = 47u;
-constexpr u16 kScena08OgreY = 31u;
-constexpr u16 kScena08TempleX = 28u;
-constexpr u16 kScena08TempleY = 3u;
-constexpr u16 kScena09FactoryX = 18u;
-constexpr u16 kScena09FactoryY = 14u;
-constexpr u16 kScena09YggdrasilX = 24u;
-constexpr u16 kScena09YggdrasilY = 16u;
-constexpr u16 kScena10GaistX = 20u;
-constexpr u16 kScena10GaistY = 12u;
-constexpr u16 kScena10PartsX = 32u;
-constexpr u16 kScena10PartsY = 18u;
-constexpr u8 kScena10PartsRequired = 5u;
-constexpr u16 kScena11ShisuX = 14u;
-constexpr u16 kScena11ShisuY = 10u;
-constexpr u16 kScena11BoatX = 16u;
-constexpr u16 kScena11BoatY = 20u;
-constexpr u16 kScena12BoostX = 22u;
-constexpr u16 kScena12BoostY = 12u;
-constexpr u16 kScena12AmmoniteX = 26u;
-constexpr u16 kScena12AmmoniteY = 18u;
-constexpr u8 kBoostTargetTicks = 12u;
-constexpr u16 kScena13ContainerX = 30u;
-constexpr u16 kScena13ContainerY = 16u;
-constexpr u16 kScena13ElderX = 15u;
-constexpr u16 kScena13ElderY = 33u;
-
-constexpr u32 kBgmAdultMine = 0x30u;
-constexpr u32 kBgmFactory = 0x35u;
-constexpr u32 kBgmGuildDock = 0x3Au;
-constexpr u32 kBgmSeaVoyage = 0x3Eu;
-constexpr u32 kBgmBlackShip = 0x42u;
-constexpr u32 kBgmDragnier = 0x48u;
-constexpr u32 kSeBoostPulse = 0x28u;
-
-constexpr u32 kEncounterZombieDragon = 0x20u;
-constexpr u32 kEncounterHugeSlug = 0x24u;
-constexpr u32 kEncounterGaist = 0x28u;
-constexpr u32 kEncounterAmmonite = 0x2Cu;
-constexpr u32 kEncounterElder = 0x30u;
-constexpr u32 kPartyPresetGarrFlashback = 9u;
 
 // --- SCENA08: Adult Timeskip, Dauna Mine Zombie Dragon, Ogre Road, Garr's Temple ---
-void Scena08Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdAdultTimeskip, kBgmAdultMine, adult_detail::kPartyPresetAdultCore);
+enum class TimeskipStep : u8 {
+    ZombieDragon = 1u,
+    ReiReunion = 2u,
+    GarrTemple = 3u,
+};
+
+void InitAdultTimeskip(ScenarioHost& host) {
+    InitChapter(host, Chapter::AdultTimeskip, Bgm::AdultMine, PartyPreset::AdultCore);
 }
 
-void Scena08Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    switch (step) {
-    case 1u:
-        if (st.sub_step == 0u) {
-            EmitScenarioSparkTri(host.prim_emitter, adult_detail::kEmblemPosX, adult_detail::kEmblemPosY,
-                                 adult_detail::kTopBarHeightPx);
-            adult_detail::EmitBattle(host, kAreaDaunaMineAdult, kEncounterZombieDragon);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagAdultZombieDragonCleared, true);
-            adult_detail::FinishStep(st);
+void DispatchAdultTimeskip(ScenarioHost& host, u8 step) {
+    switch (static_cast<TimeskipStep>(step)) {
+    case TimeskipStep::ZombieDragon:
+        if (host.state.sub_step == 0u) {
+            EmitScenarioSparkTri(host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y, kAdultUi.top_bar_height_px);
         }
+        host.RunBattleStep(Area::DaunaMineAdult, Encounter::ZombieDragon, StoryFlag::AdultZombieDragonCleared);
         break;
-    case 2u:
-        if (st.sub_step == 0u) {
-            adult_detail::EmitMsg(host, kAreaOgreRoad, 1u);
-            st.sub_step = 1u;
-        } else if (!st.message_busy) {
-            host.SetFlag(kFlagAdultReiReunited, true);
-            adult_detail::FinishStep(st);
+    case TimeskipStep::ReiReunion:
+        host.RunMessageStep(Area::OgreRoad, 1u, StoryFlag::AdultReiReunited);
+        break;
+    case TimeskipStep::GarrTemple:
+        if (host.state.sub_step == 0u) {
+            EmitScenarioEffectQuad(host.prim_emitter, {0.0f, 0.0f, kAdultUi.screen_width_px, kAdultUi.top_bar_height_px,
+                                                       kPsxGouraudNeutral, kPsxGouraudNeutral, kAdultUi.bright_color,
+                                                       PsxAbrMode::Additive});
+            host.Flag(StoryFlag::AdultGarrTempleCleared).AdvanceTo(Chapter::HiddenFactory).FinishStep();
         }
-        break;
-    case adult_detail::kStepThree:
-        if (st.sub_step == 0u) {
-            EmitScenarioEffectQuad(host.prim_emitter,
-                                   {0.0f, 0.0f, adult_detail::kScreenWidthPx, adult_detail::kTopBarHeightPx,
-                                    kPsxGouraudNeutral, kPsxGouraudNeutral, adult_detail::kBrightColor,
-                                    PsxAbrMode::Additive});
-            host.SetFlag(kFlagAdultGarrTempleCleared, true);
-            adult_detail::EmitAdvance(host, kScenarioIdHiddenFactory);
-            adult_detail::FinishStep(st);
-        }
-        break;
-    default:
         break;
     }
 }
 
-void Scena08Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena08Dispatch(host, host.state.step);
-}
+constexpr auto kAdultTimeskipTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::McNeilFarm,
+     .alt_area = Area::DaunaMineAdult,
+     .cell = {51u, 39u},
+     .unless_flag = StoryFlag::AdultZombieDragonCleared,
+     .step = Id(TimeskipStep::ZombieDragon),
+     .result = 0},
+    {.area = Area::OgreRoad,
+     .cell = {47u, 31u},
+     .unless_flag = StoryFlag::AdultReiReunited,
+     .step = Id(TimeskipStep::ReiReunion),
+     .result = 1},
+    {.area = Area::GarrTemple,
+     .cell = {28u, 3u},
+     .unless_flag = StoryFlag::AdultGarrTempleCleared,
+     .step = Id(TimeskipStep::GarrTemple),
+     .result = 2},
+});
 
-i32 Scena08Probe(ScenarioHost& host, u16 x, u16 y) {
-    if ((host.state.area_id == kAreaMcNeilFarm || host.state.area_id == kAreaDaunaMineAdult) &&
-        !host.TestFlag(kFlagAdultZombieDragonCleared) && x == kScena08FarmX && y == kScena08FarmY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if (host.state.area_id == kAreaOgreRoad && !host.TestFlag(kFlagAdultReiReunited) && x == kScena08OgreX &&
-        y == kScena08OgreY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    if (host.state.area_id == kAreaGarrTemple && !host.TestFlag(kFlagAdultGarrTempleCleared) && x == kScena08TempleX &&
-        y == kScena08TempleY) {
-        adult_detail::ActivateStep(host.state, adult_detail::kStepThree);
-        return 2;
-    }
-    return -1;
+i32 ProbeAdultTimeskip(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kAdultTimeskipTriggers);
 }
 
 // --- SCENA09: Hidden Factory, Huge Slug, Yggdrasil ---
-void Scena09Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdHiddenFactory, kBgmFactory, adult_detail::kPartyPresetAdultCore);
+enum class FactoryStep : u8 {
+    HugeSlug = 1u,
+    YggdrasilCommune = 2u,
+};
+
+void InitHiddenFactory(ScenarioHost& host) {
+    InitChapter(host, Chapter::HiddenFactory, Bgm::Factory, PartyPreset::AdultCore);
 }
 
-void Scena09Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        if (st.sub_step == 0u) {
-            EmitScenarioSparkTri(host.prim_emitter, adult_detail::kEmblemPosX, adult_detail::kEmblemPosY,
-                                 adult_detail::kCreditsGlyphSize);
-            adult_detail::EmitBattle(host, kAreaHiddenFactorySlug, kEncounterHugeSlug);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagHiddenFactoryCleared, true);
-            adult_detail::FinishStep(st);
+void DispatchHiddenFactory(ScenarioHost& host, u8 step) {
+    switch (static_cast<FactoryStep>(step)) {
+    case FactoryStep::HugeSlug:
+        if (host.state.sub_step == 0u) {
+            EmitScenarioSparkTri(host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y, kAdultUi.credits_glyph_size);
         }
-    } else if (step == 2u) {
-        host.SetFlag(kFlagYggdrasilCommuneDone, true);
-        adult_detail::EmitAdvance(host, kScenarioIdSeaAndGuild);
-        adult_detail::FinishStep(st);
+        host.RunBattleStep(Area::HiddenFactorySlug, Encounter::HugeSlug, StoryFlag::HiddenFactoryCleared);
+        break;
+    case FactoryStep::YggdrasilCommune:
+        host.Flag(StoryFlag::YggdrasilCommuneDone).AdvanceTo(Chapter::SeaAndGuild).FinishStep();
+        break;
     }
 }
 
-void Scena09Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena09Dispatch(host, host.state.step);
+constexpr auto kHiddenFactoryTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::HiddenFactorySlug,
+     .cell = {18u, 14u},
+     .unless_flag = StoryFlag::HiddenFactoryCleared,
+     .step = Id(FactoryStep::HugeSlug),
+     .result = 0},
+    {.area = Area::YggdrasilWyndia,
+     .cell = {24u, 16u},
+     .unless_flag = StoryFlag::YggdrasilCommuneDone,
+     .step = Id(FactoryStep::YggdrasilCommune),
+     .result = 1},
+});
+
+i32 ProbeHiddenFactory(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kHiddenFactoryTriggers);
 }
 
-i32 Scena09Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaHiddenFactorySlug && !host.TestFlag(kFlagHiddenFactoryCleared) &&
-        x == kScena09FactoryX && y == kScena09FactoryY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if (host.state.area_id == kAreaYggdrasilWyndia && !host.TestFlag(kFlagYggdrasilCommuneDone) &&
-        x == kScena09YggdrasilX && y == kScena09YggdrasilY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    return -1;
+// --- SCENA10: Cliff Gaist, Ship Parts, Machine Guild Dock ---
+enum class GuildStep : u8 {
+    CliffGaist = 1u,
+    ShipPartsBoard = 2u,
+};
+
+void InitSeaAndGuild(ScenarioHost& host) {
+    InitChapter(host, Chapter::SeaAndGuild, Bgm::GuildDock, PartyPreset::GarrFlashback);
 }
 
-// --- SCENA10: Cliff Gaist, Ship Parts Board, Garr Flashback, Machine Guild Dock ---
-void Scena10Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdSeaAndGuild, kBgmGuildDock, kPartyPresetGarrFlashback);
-}
-
-void Scena10Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        if (st.sub_step == 0u) {
-            adult_detail::EmitBattle(host, kAreaCliffGaist, kEncounterGaist);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagGaistDefeated, true);
-            adult_detail::FinishStep(st);
-        }
-    } else if (step == 2u) {
-        if (st.script_vars[0] >= kScena10PartsRequired) {
-            host.SetFlag(kFlagShipPartsComplete, true);
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-            adult_detail::EmitWarp(host, kAreaMachineGuildDock, kScena10PartsX, kScena10PartsY);
-            adult_detail::EmitAdvance(host, kScenarioIdShisuVoyage);
+void DispatchSeaAndGuild(ScenarioHost& host, u8 step) {
+    switch (static_cast<GuildStep>(step)) {
+    case GuildStep::CliffGaist:
+        host.RunBattleStep(Area::CliffGaist, Encounter::Gaist, StoryFlag::GaistDefeated);
+        break;
+    case GuildStep::ShipPartsBoard:
+        if (host.state.script_vars[0] >= kAdultUi.ship_parts_required) {
+            host.Flag(StoryFlag::ShipPartsComplete)
+                .ShakeCamera()
+                .WarpTo(kLocations.machine_guild_dock)
+                .AdvanceTo(Chapter::ShisuVoyage);
         } else {
-            adult_detail::EmitMsg(host, kAreaSteelGrave, 1u);
+            host.ShowMessage(Area::SteelGrave, 1u);
         }
-        st.script_active = false;
-        st.step = 0u;
+        host.FinishStep();
+        break;
     }
 }
 
-void Scena10Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena10Dispatch(host, host.state.step);
+constexpr auto kSeaAndGuildTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::CliffGaist,
+     .cell = {20u, 12u},
+     .unless_flag = StoryFlag::GaistDefeated,
+     .step = Id(GuildStep::CliffGaist),
+     .result = 0},
+    {.area = Area::SteelGrave,
+     .alt_area = Area::MachineGuildDock,
+     .cell = kLocations.machine_guild_dock.cell,
+     .unless_flag = StoryFlag::ShipPartsComplete,
+     .step = Id(GuildStep::ShipPartsBoard),
+     .result = 1},
+});
+
+i32 ProbeSeaAndGuild(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kSeaAndGuildTriggers);
 }
 
-i32 Scena10Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaCliffGaist && !host.TestFlag(kFlagGaistDefeated) && x == kScena10GaistX &&
-        y == kScena10GaistY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if ((host.state.area_id == kAreaSteelGrave || host.state.area_id == kAreaMachineGuildDock) &&
-        !host.TestFlag(kFlagShipPartsComplete) && x == kScena10PartsX && y == kScena10PartsY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    return -1;
+// --- SCENA11: Mariner Voyage, Shisu Cooking, Zig Boat ---
+enum class ShisuStep : u8 {
+    ServeDish = 1u,
+    CrossSea = 2u,
+};
+
+void InitShisuVoyage(ScenarioHost& host) {
+    InitChapter(host, Chapter::ShisuVoyage, Bgm::SeaVoyage, PartyPreset::AdultCore);
 }
 
-// --- SCENA11: Mariner Voyage, Shisu Cooking / Herb Mini-Arc, Parch, Zig Boat ---
-void Scena11Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdShisuVoyage, kBgmSeaVoyage, adult_detail::kPartyPresetAdultCore);
-}
-
-void Scena11Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        host.SetFlag(kFlagShisuDishServed, true);
-        adult_detail::EmitMsg(host, kAreaParchShisu, 1u);
-        st.script_active = false;
-        st.step = 0u;
-    } else if (step == 2u) {
-        host.SetFlag(kFlagZigBoatCrossed, true);
-        adult_detail::EmitWarp(host, kAreaBlackShipBoost, kScena12BoostX, kScena12BoostY);
-        adult_detail::EmitAdvance(host, kScenarioIdBlackShip);
-        st.script_active = false;
-        st.step = 0u;
+void DispatchShisuVoyage(ScenarioHost& host, u8 step) {
+    switch (static_cast<ShisuStep>(step)) {
+    case ShisuStep::ServeDish:
+        host.Flag(StoryFlag::ShisuDishServed).ShowMessage(Area::ParchShisu, 1u).FinishStep();
+        break;
+    case ShisuStep::CrossSea:
+        host.Flag(StoryFlag::ZigBoatCrossed)
+            .WarpTo(kLocations.black_ship_boost)
+            .AdvanceTo(Chapter::BlackShip)
+            .FinishStep();
+        break;
     }
 }
 
-void Scena11Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena11Dispatch(host, host.state.step);
-}
+constexpr auto kShisuVoyageTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::ParchShisu,
+     .cell = {14u, 10u},
+     .unless_flag = StoryFlag::ShisuDishServed,
+     .step = Id(ShisuStep::ServeDish),
+     .result = 0},
+    {.area = Area::ZigBoat,
+     .cell = {16u, 20u},
+     .unless_flag = StoryFlag::ZigBoatCrossed,
+     .step = Id(ShisuStep::CrossSea),
+     .result = 1},
+});
 
-i32 Scena11Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaParchShisu && !host.TestFlag(kFlagShisuDishServed) && x == kScena11ShisuX &&
-        y == kScena11ShisuY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if (host.state.area_id == kAreaZigBoat && !host.TestFlag(kFlagZigBoatCrossed) && x == kScena11BoatX &&
-        y == kScena11BoatY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    return -1;
+i32 ProbeShisuVoyage(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kShisuVoyageTriggers);
 }
 
 // --- SCENA12: Black Ship Boost Counter & Ammonite Boss ---
-void Scena12Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdBlackShip, kBgmBlackShip, adult_detail::kPartyPresetAdultCore);
+enum class BlackShipStep : u8 {
+    BoostCounter = 1u,
+    AmmoniteBoss = 2u,
+};
+
+void InitBlackShip(ScenarioHost& host) {
+    InitChapter(host, Chapter::BlackShip, Bgm::BlackShip, PartyPreset::AdultCore);
 }
 
-void Scena12Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        EmitScenarioEffectQuad(host.prim_emitter, {0.0f, adult_detail::kEmblemPosY, adult_detail::kScreenWidthPx,
-                                                   adult_detail::kCreditsGlyphSize, adult_detail::kBrightColor,
-                                                   kPsxGouraudNeutral, adult_detail::kDimColor, PsxAbrMode::Additive});
-        ++st.script_vars[0];
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kSeBoostPulse});
-        if (st.script_vars[0] >= kBoostTargetTicks) {
-            host.SetFlag(kFlagBlackShipBoostCleared, true);
-            st.script_active = false;
-            st.step = 0u;
+void DispatchBlackShip(ScenarioHost& host, u8 step) {
+    switch (static_cast<BlackShipStep>(step)) {
+    case BlackShipStep::BoostCounter:
+        EmitScenarioEffectQuad(host.prim_emitter,
+                               {0.0f, kAdultUi.emblem_y, kAdultUi.screen_width_px, kAdultUi.credits_glyph_size,
+                                kAdultUi.bright_color, kPsxGouraudNeutral, kAdultUi.dim_color, PsxAbrMode::Additive});
+        ++host.state.script_vars[0];
+        host.PlaySfx(Sfx::BoostPulse);
+        if (host.state.script_vars[0] >= kAdultUi.boost_target_ticks) {
+            host.Flag(StoryFlag::BlackShipBoostCleared).FinishStep();
         }
-    } else if (step == 2u) {
-        if (st.sub_step == 0u) {
-            adult_detail::EmitBattle(host, kAreaBlackShipAmmonite, kEncounterAmmonite);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagAmmoniteDefeated, true);
-            adult_detail::EmitAdvance(host, kScenarioIdDragnier);
-            adult_detail::FinishStep(st);
+        break;
+    case BlackShipStep::AmmoniteBoss:
+        if (host.RunBattleStep(Area::BlackShipAmmonite, Encounter::Ammonite, StoryFlag::AmmoniteDefeated)) {
+            host.AdvanceTo(Chapter::Dragnier);
         }
+        break;
     }
 }
 
-void Scena12Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena12Dispatch(host, host.state.step);
+constexpr auto kBlackShipTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::BlackShipBoost,
+     .cell = kLocations.black_ship_boost.cell,
+     .unless_flag = StoryFlag::BlackShipBoostCleared,
+     .step = Id(BlackShipStep::BoostCounter),
+     .result = 0},
+    {.area = Area::BlackShipAmmonite,
+     .cell = {26u, 18u},
+     .unless_flag = StoryFlag::AmmoniteDefeated,
+     .step = Id(BlackShipStep::AmmoniteBoss),
+     .result = 1},
+});
+
+i32 ProbeBlackShip(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kBlackShipTriggers);
 }
 
-i32 Scena12Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaBlackShipBoost && !host.TestFlag(kFlagBlackShipBoostCleared) &&
-        x == kScena12BoostX && y == kScena12BoostY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if (host.state.area_id == kAreaBlackShipAmmonite && !host.TestFlag(kFlagAmmoniteDefeated) &&
-        x == kScena12AmmoniteX && y == kScena12AmmoniteY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    return -1;
+// --- SCENA13: Container Yard, Dragnier Surface & Elder ---
+enum class DragnierStep : u8 {
+    ContainerYard = 1u,
+    ElderTrial = 2u,
+};
+
+void InitDragnier(ScenarioHost& host) {
+    InitChapter(host, Chapter::Dragnier, Bgm::Dragnier, PartyPreset::AdultCore);
 }
 
-// --- SCENA13: Container Yard, Kombinat, Dragnier Surface & Elder ---
-void Scena13Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdDragnier, kBgmDragnier, adult_detail::kPartyPresetAdultCore);
-}
-
-void Scena13Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        host.SetFlag(kFlagContainerYardCleared, true);
-        adult_detail::EmitWarp(host, kAreaDragnierSurface, kScena13ElderX, kScena13ElderY);
-        st.script_active = false;
-        st.step = 0u;
-    } else if (step == 2u) {
-        if (st.sub_step == 0u) {
+void DispatchDragnier(ScenarioHost& host, u8 step) {
+    switch (static_cast<DragnierStep>(step)) {
+    case DragnierStep::ContainerYard:
+        host.Flag(StoryFlag::ContainerYardCleared).WarpTo(kLocations.dragnier_surface).FinishStep();
+        break;
+    case DragnierStep::ElderTrial:
+        if (host.state.sub_step == 0u) {
             EmitScenarioEffectQuad(host.prim_emitter,
-                                   {0.0f, 0.0f, adult_detail::kScreenWidthPx, adult_detail::kEmblemPosY,
-                                    adult_detail::kDimColor, adult_detail::kDimColor, adult_detail::kDimColor,
-                                    PsxAbrMode::HalfAlpha});
-            adult_detail::EmitBattle(host, kAreaDragnierElder, kEncounterElder);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagDragnierElderDefeated, true);
-            adult_detail::EmitAdvance(host, kScenarioIdDesertCaerXhan);
-            adult_detail::FinishStep(st);
+                                   {0.0f, 0.0f, kAdultUi.screen_width_px, kAdultUi.emblem_y, kAdultUi.dim_color,
+                                    kAdultUi.dim_color, kAdultUi.dim_color, PsxAbrMode::HalfAlpha});
         }
+        if (host.RunBattleStep(Area::DragnierElder, Encounter::Elder, StoryFlag::DragnierElderDefeated)) {
+            host.AdvanceTo(Chapter::DesertCaerXhan);
+        }
+        break;
     }
 }
 
-void Scena13Frame(ScenarioHost& host) {
-    ++host.state.frame_count;
-    if (host.state.step != 0u) Scena13Dispatch(host, host.state.step);
+constexpr auto kDragnierTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::ContainerYard,
+     .cell = {30u, 16u},
+     .unless_flag = StoryFlag::ContainerYardCleared,
+     .step = Id(DragnierStep::ContainerYard),
+     .result = 0},
+    {.area = Area::DragnierSurface,
+     .alt_area = Area::DragnierElder,
+     .cell = kLocations.dragnier_surface.cell,
+     .unless_flag = StoryFlag::DragnierElderDefeated,
+     .step = Id(DragnierStep::ElderTrial),
+     .result = 1},
+});
+
+i32 ProbeDragnier(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kDragnierTriggers);
 }
-
-i32 Scena13Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaContainerYard && !host.TestFlag(kFlagContainerYardCleared) &&
-        x == kScena13ContainerX && y == kScena13ContainerY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if ((host.state.area_id == kAreaDragnierSurface || host.state.area_id == kAreaDragnierElder) &&
-        !host.TestFlag(kFlagDragnierElderDefeated) && x == kScena13ElderX && y == kScena13ElderY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    return -1;
-}
-
-} // namespace
-
-ScenarioProgram MakeScena08Program() noexcept {
-    return {kScenarioIdAdultTimeskip, "scena08", Scena08Init, Scena08Frame, Scena08Probe, Scena08Dispatch};
-}
-ScenarioProgram MakeScena09Program() noexcept {
-    return {kScenarioIdHiddenFactory, "scena09", Scena09Init, Scena09Frame, Scena09Probe, Scena09Dispatch};
-}
-ScenarioProgram MakeScena10Program() noexcept {
-    return {kScenarioIdSeaAndGuild, "scena10", Scena10Init, Scena10Frame, Scena10Probe, Scena10Dispatch};
-}
-ScenarioProgram MakeScena11Program() noexcept {
-    return {kScenarioIdShisuVoyage, "scena11", Scena11Init, Scena11Frame, Scena11Probe, Scena11Dispatch};
-}
-ScenarioProgram MakeScena12Program() noexcept {
-    return {kScenarioIdBlackShip, "scena12", Scena12Init, Scena12Frame, Scena12Probe, Scena12Dispatch};
-}
-ScenarioProgram MakeScena13Program() noexcept {
-    return {kScenarioIdDragnier, "scena13", Scena13Init, Scena13Frame, Scena13Probe, Scena13Dispatch};
-}
-
-} // namespace bof3::story
-
-// --- Late Adult Scenarios (SCENA14..SCENA19) ---
-namespace bof3::story {
-namespace {
-
-constexpr u32 kAreaDaunaMineEntrance = 23u;
-constexpr u32 kAreaCaerXhanLift = 148u;
-constexpr u32 kAreaCaerXhanLiftRide = 149u;
-constexpr u32 kAreaOasis = 150u;
-constexpr u32 kAreaMyriaWorkers = 167u;
-constexpr u32 kAreaEdenTeepo = 172u;
-constexpr u32 kAreaMyriaAfterSamples = 173u;
-constexpr u32 kAreaMyriaRoom = 174u;
-constexpr u32 kAreaDesertMap = 189u;
-constexpr u32 kAreaDesertManmo = 196u;
-constexpr u32 kAreaMyriaChimera = 197u;
-constexpr u32 kAreaMyriaFight = 198u;
-constexpr u32 kAreaEndGameSave = 199u;
-
-constexpr u16 kScena14OasisX = 24u;
-constexpr u16 kScena14OasisY = 23u;
-constexpr u16 kScena14ManmoX = 22u;
-constexpr u16 kScena14ManmoY = 16u;
-constexpr u16 kScena14LiftX = 18u;
-constexpr u16 kScena14LiftY = 12u;
-constexpr u16 kScena15ChimeraX = 20u;
-constexpr u16 kScena15ChimeraY = 18u;
-constexpr u16 kScena15TeepoX = 24u;
-constexpr u16 kScena15TeepoY = 14u;
-constexpr u16 kScena15MyriaX = 49u;
-constexpr u16 kScena15MyriaY = 40u;
-constexpr u16 kScena16SetupX = 10u;
-constexpr u16 kScena16SetupY = 10u;
-constexpr u16 kScena17SaveX = 182u;
-constexpr u16 kScena17SaveY = 18u;
-constexpr u16 kScena18RematchX = 49u;
-constexpr u16 kScena18RematchY = 40u;
-constexpr u16 kScena19NgPlusX = 15u;
-constexpr u16 kScena19NgPlusY = 33u;
-
-constexpr u32 kBgmDesert = 0x4Cu;
-constexpr u32 kBgmMyriaStation = 0x52u;
-constexpr u32 kBgmTitleSetup = 0x01u;
-constexpr u32 kSeCollapseShake = 0x24u;
-constexpr u32 kEncounterManmo = 0x34u;
-constexpr u32 kEncounterChimera = 0x38u;
-constexpr u32 kEncounterTeepoDragonLord = 0x3Cu;
-constexpr u32 kEncounterMyriaFinal = 0x3Fu;
-
-constexpr u64 kCreditsFontTextureId = 0x43524544u;
-constexpr u64 kEndingEmblemTextureId = 0x454D424Cu;
-constexpr u64 kGrayscaleFadeOwnerId = 0x53433135u;
-constexpr u64 kPaletteRestoreOwnerId = 0x53433136u;
-constexpr i32 kGrayscaleShade = 96;
-constexpr u16 kEndingFlyoverTicks = 4u;
-constexpr u16 kEndingDefaultCreditLines = 32u;
-constexpr u8 kCollapsePulseCount = 3u;
-constexpr u32 kPadR1Mask = 0x0800u;
-constexpr u32 kDebugActorSpawnType = 0x2Fu;
-constexpr i32 kProbeIndexThird = 3;
 
 // --- SCENA14: Oasis, Desert of Death, Manmo, Caer Xhan Lift ---
-void Scena14Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdDesertCaerXhan, kBgmDesert, adult_detail::kPartyPresetAdultCore);
+enum class DesertStep : u8 {
+    EnterDesert = 1u,
+    ManmoBoss = 2u,
+    CaerXhanLift = 3u,
+};
+
+void InitDesertCaerXhan(ScenarioHost& host) {
+    InitChapter(host, Chapter::DesertCaerXhan, Bgm::Desert, PartyPreset::AdultCore);
 }
 
-void Scena14Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        adult_detail::EmitWarp(host, kAreaDesertMap, kScena14OasisX, kScena14OasisY);
-        st.script_active = false;
-        st.step = 0u;
-    } else if (step == 2u) {
-        adult_detail::StepBattleFlag(host, kAreaDesertManmo, kEncounterManmo, kFlagDesertCrossed);
-    } else if (step == adult_detail::kStepThree) {
-        host.SetFlag(kFlagCaerXhanLiftCleared, true);
-        adult_detail::EmitWarp(host, kAreaMyriaWorkers, kScena15ChimeraX, kScena15ChimeraY);
-        adult_detail::EmitAdvance(host, kScenarioIdMyriaStation);
-        st.script_active = false;
-        st.step = 0u;
+void DispatchDesertCaerXhan(ScenarioHost& host, u8 step) {
+    switch (static_cast<DesertStep>(step)) {
+    case DesertStep::EnterDesert:
+        host.WarpTo(kLocations.desert_start).FinishStep();
+        break;
+    case DesertStep::ManmoBoss:
+        host.RunBattleStep(Area::DesertManmo, Encounter::Manmo, StoryFlag::DesertCrossed);
+        break;
+    case DesertStep::CaerXhanLift:
+        host.Flag(StoryFlag::CaerXhanLiftCleared)
+            .WarpTo(kLocations.myria_workers)
+            .AdvanceTo(Chapter::MyriaStation)
+            .FinishStep();
+        break;
     }
 }
 
-i32 Scena14Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaOasis && x == kScena14OasisX && y == kScena14OasisY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if ((host.state.area_id == kAreaDesertMap || host.state.area_id == kAreaDesertManmo) &&
-        !host.TestFlag(kFlagDesertCrossed) && x == kScena14ManmoX && y == kScena14ManmoY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    if ((host.state.area_id == kAreaCaerXhanLift || host.state.area_id == kAreaCaerXhanLiftRide) &&
-        !host.TestFlag(kFlagCaerXhanLiftCleared) && x == kScena14LiftX && y == kScena14LiftY) {
-        adult_detail::ActivateStep(host.state, adult_detail::kStepThree);
-        return 2;
-    }
-    return -1;
+constexpr auto kDesertCaerXhanTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::Oasis, .cell = kLocations.desert_start.cell, .step = Id(DesertStep::EnterDesert), .result = 0},
+    {.area = Area::DesertOfDeath,
+     .alt_area = Area::DesertManmo,
+     .cell = {22u, 16u},
+     .unless_flag = StoryFlag::DesertCrossed,
+     .step = Id(DesertStep::ManmoBoss),
+     .result = 1},
+    {.area = Area::CaerXhanLift,
+     .alt_area = Area::CaerXhanLiftRide,
+     .cell = {18u, 12u},
+     .unless_flag = StoryFlag::CaerXhanLiftCleared,
+     .step = Id(DesertStep::CaerXhanLift),
+     .result = 2},
+});
+
+i32 ProbeDesertCaerXhan(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kDesertCaerXhanTriggers);
 }
 
 // --- SCENA15: Myria Station, Chimera, Teepo, Myria Choice ---
-void Scena15Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdMyriaStation, kBgmMyriaStation, adult_detail::kPartyPresetAdultCore);
+enum class MyriaStep : u8 {
+    Chimera = 1u,
+    Teepo = 2u,
+    MyriaChoice = 3u,
+    CollapseEscape = 4u,
+};
+
+void InitMyriaStation(ScenarioHost& host) {
+    InitChapter(host, Chapter::MyriaStation, Bgm::MyriaStation, PartyPreset::AdultCore);
 }
 
-void RunScena15MyriaChoice(ScenarioHost& host) {
-    auto& st = host.state;
-    const auto choice = static_cast<MyriaEndingChoice>(st.script_vars[0]);
+void RunMyriaChoice(ScenarioHost& host) {
+    const auto choice = static_cast<MyriaEndingChoice>(host.state.script_vars[0]);
     if (choice == MyriaEndingChoice::Accept) {
         if (host.prim_emitter != nullptr) {
-            (void)host.prim_emitter->AllocPaletteFade(kGrayscaleFadeOwnerId, kGrayscaleShade, kGrayscaleShade,
-                                                      kGrayscaleShade, 1u);
+            (void)host.prim_emitter->AllocPaletteFade(kAdultUi.grayscale_owner, kAdultUi.grayscale_shade,
+                                                      kAdultUi.grayscale_shade, kAdultUi.grayscale_shade, 1u);
             EmitScenarioEffectQuad(host.prim_emitter,
-                                   {0.0f, 0.0f, adult_detail::kScreenWidthPx, adult_detail::kScreenWidthPx,
-                                    adult_detail::kDimColor, adult_detail::kDimColor, adult_detail::kDimColor,
-                                    PsxAbrMode::HalfAlpha});
+                                   {0.0f, 0.0f, kAdultUi.screen_width_px, kAdultUi.screen_width_px, kAdultUi.dim_color,
+                                    kAdultUi.dim_color, kAdultUi.dim_color, PsxAbrMode::HalfAlpha});
         }
-        host.SetFlag(kFlagEndingBadAccepted, true);
-        adult_detail::EmitMsg(host, kAreaMyriaRoom, 2u);
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-        adult_detail::FinishStep(st);
+        host.Flag(StoryFlag::EndingBadAccepted).ShowMessage(Area::MyriaStationRoom, 2u).FadeOut().FinishStep();
         return;
     }
     if (choice == MyriaEndingChoice::Refuse) {
-        if (st.sub_step == 0u) {
-            adult_detail::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.SetFlag(kFlagMyriaFinalDefeated, true);
-            st.step = adult_detail::kStepFour;
-            st.sub_step = 0u;
+        if (host.state.sub_step == 0u) {
+            host.StartBattle(Area::MyriaFight, Encounter::MyriaFinal);
+            host.state.sub_step = 1u;
+        } else if (!host.state.battle_busy) {
+            host.Flag(StoryFlag::MyriaFinalDefeated).EnterStep(MyriaStep::CollapseEscape);
         }
     }
 }
 
-void Scena15Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    switch (step) {
-    case 1u:
-        adult_detail::StepBattleFlag(host, kAreaMyriaChimera, kEncounterChimera, kFlagMyriaChimeraDefeated);
+void DispatchMyriaStation(ScenarioHost& host, u8 step) {
+    switch (static_cast<MyriaStep>(step)) {
+    case MyriaStep::Chimera:
+        host.RunBattleStep(Area::MyriaChimera, Encounter::Chimera, StoryFlag::MyriaChimeraDefeated);
         break;
-    case 2u:
-        adult_detail::StepBattleFlag(host, kAreaEdenTeepo, kEncounterTeepoDragonLord, kFlagMyriaTeepoDefeated);
+    case MyriaStep::Teepo:
+        host.RunBattleStep(Area::EdenTeepo, Encounter::TeepoDragonLord, StoryFlag::MyriaTeepoDefeated);
         break;
-    case adult_detail::kStepThree:
-        RunScena15MyriaChoice(host);
+    case MyriaStep::MyriaChoice:
+        RunMyriaChoice(host);
         break;
-    case adult_detail::kStepFour:
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::ShakeCamera, .param_a = 1u});
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kSeCollapseShake});
-        ++st.sub_step;
-        if (st.sub_step >= kCollapsePulseCount) {
-            host.SetFlag(kFlagMyriaEscapeComplete, true);
-            host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeOut});
-            adult_detail::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
-            adult_detail::EmitAdvance(host, kScenarioIdEndingCredits);
-            adult_detail::FinishStep(st);
+    case MyriaStep::CollapseEscape:
+        host.ShakeCamera().PlaySfx(Sfx::CollapseShake);
+        if (++host.state.sub_step >= kAdultUi.collapse_pulses) {
+            host.Flag(StoryFlag::MyriaEscapeComplete)
+                .FadeOut()
+                .WarpTo(kLocations.end_game_save)
+                .AdvanceTo(Chapter::EndingCredits)
+                .FinishStep();
         }
         break;
-    default:
-        break;
     }
 }
 
-i32 Scena15Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaMyriaChimera && !host.TestFlag(kFlagMyriaChimeraDefeated) && x == kScena15ChimeraX &&
-        y == kScena15ChimeraY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    if ((host.state.area_id == kAreaEdenTeepo || host.state.area_id == kAreaMyriaAfterSamples) &&
-        !host.TestFlag(kFlagMyriaTeepoDefeated) && x == kScena15TeepoX && y == kScena15TeepoY) {
-        adult_detail::ActivateStep(host.state, 2u);
-        return 1;
-    }
-    if (host.state.area_id == kAreaMyriaRoom && !host.TestFlag(kFlagMyriaEscapeComplete) && x == kScena15MyriaX &&
-        y == kScena15MyriaY) {
-        adult_detail::ActivateStep(host.state, adult_detail::kStepThree);
-        return 2;
-    }
-    return -1;
+constexpr auto kMyriaStationTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::MyriaChimera,
+     .cell = kLocations.myria_workers.cell,
+     .unless_flag = StoryFlag::MyriaChimeraDefeated,
+     .step = Id(MyriaStep::Chimera),
+     .result = 0},
+    {.area = Area::EdenTeepo,
+     .alt_area = Area::MyriaAfterSamples,
+     .cell = {24u, 14u},
+     .unless_flag = StoryFlag::MyriaTeepoDefeated,
+     .step = Id(MyriaStep::Teepo),
+     .result = 1},
+    {.area = Area::MyriaStationRoom,
+     .cell = {49u, 40u},
+     .unless_flag = StoryFlag::MyriaEscapeComplete,
+     .step = Id(MyriaStep::MyriaChoice),
+     .result = 2},
+});
+
+i32 ProbeMyriaStation(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kMyriaStationTriggers);
 }
 
-// --- SCENA16: Adult Transition / Palette Restore & Mine/Title Re-entry Setup ---
-void Scena16Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdAdultTransition, kBgmTitleSetup, adult_detail::kPartyPresetYoungRyuTeepoRei);
+// --- SCENA16: Adult Transition / Palette Restore & Mine Re-entry Setup ---
+enum class TransitionStep : u8 {
+    RestoreAndEnter = 1u,
+};
+
+void InitAdultTransition(ScenarioHost& host) {
+    InitChapter(host, Chapter::AdultTransition, Bgm::TitleSetup, PartyPreset::YoungRyuTeepoRei);
     if (host.prim_emitter != nullptr) {
-        (void)host.prim_emitter->AllocPaletteFade(kPaletteRestoreOwnerId, 0, 0, 0, 0u);
+        (void)host.prim_emitter->AllocPaletteFade(kAdultUi.palette_restore_owner, 0, 0, 0, 0u);
     }
 }
 
-void Scena16Dispatch(ScenarioHost& host, u8 step) {
-    if (step != 1u) return;
-    if (host.prim_emitter != nullptr) host.prim_emitter->FreePaletteFadeByOwner(kPaletteRestoreOwnerId);
-    host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::FadeIn});
-    adult_detail::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
-    host.state.script_active = false;
-    host.state.step = 0u;
+void DispatchAdultTransition(ScenarioHost& host, u8 step) {
+    if (step != Id(TransitionStep::RestoreAndEnter)) return;
+    if (host.prim_emitter != nullptr) host.prim_emitter->FreePaletteFadeByOwner(kAdultUi.palette_restore_owner);
+    host.FadeIn().WarpTo(kLocations.dauna_mine_entrance).FinishStep();
 }
 
-i32 Scena16Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (x == kScena16SetupX && y == kScena16SetupY) {
-        adult_detail::ActivateStep(host.state, 1u);
+i32 ProbeAdultTransition(ScenarioHost& host, u16 x, u16 y) {
+    if (Cell{x, y} == kLocations.dauna_mine_entrance.cell) {
+        host.EnterStep(TransitionStep::RestoreAndEnter);
         return 0;
     }
     return -1;
 }
 
 // --- SCENA17: Good Ending Flyover, Staff Roll Credits, Clear Save ---
-void Scena17Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdEndingCredits, kEndingBgmId, adult_detail::kPartyPresetAdultCore);
-    host.state.step = 1u;
-    host.state.timer = kEndingFlyoverTicks;
-    host.state.script_vars[0] = static_cast<u8>(kEndingDefaultCreditLines);
-    host.state.script_active = true;
-    adult_detail::EmitWarp(host, kAreaEndGameSave, kScena17SaveX, kScena17SaveY);
+enum class EndingStep : u8 {
+    Flyover = 1u,
+    CreditsRoll = 2u,
+    ClearSave = 3u,
+    AdvanceToNewGamePlus = 4u,
+};
+
+void InitEndingCredits(ScenarioHost& host) {
+    InitChapter(host, Chapter::EndingCredits, Bgm::Ending, PartyPreset::AdultCore);
+    host.EnterStep(EndingStep::Flyover);
+    host.state.timer = kAdultUi.flyover_ticks;
+    host.state.script_vars[0] = kAdultUi.default_credit_lines;
+    host.WarpTo(kLocations.end_game_save);
 }
 
-void Scena17Dispatch(ScenarioHost& host, u8 step) {
+void DispatchEndingCredits(ScenarioHost& host, u8 step) {
     auto& st = host.state;
-    switch (step) {
-    case 1u:
-        EmitScenarioEffectQuad(host.prim_emitter, {0.0f, 0.0f, adult_detail::kScreenWidthPx,
-                                                   adult_detail::kTopBarHeightPx, 0u, 0u, 0u, PsxAbrMode::HalfAlpha});
+    switch (static_cast<EndingStep>(step)) {
+    case EndingStep::Flyover:
+        EmitScenarioEffectQuad(host.prim_emitter, {0.0f, 0.0f, kAdultUi.screen_width_px, kAdultUi.top_bar_height_px, 0u,
+                                                   0u, 0u, PsxAbrMode::HalfAlpha});
         if (st.timer > 0u) {
             --st.timer;
             return;
         }
-        host.SetFlag(kFlagEndingGoodComplete, true);
-        st.step = 2u;
-        st.sub_step = 0u;
+        host.Flag(StoryFlag::EndingGoodComplete).EnterStep(EndingStep::CreditsRoll);
         break;
-    case 2u:
+    case EndingStep::CreditsRoll:
         if (host.prim_emitter != nullptr) {
             host.prim_emitter->EmitSprt(
-                {adult_detail::kCreditsOriginX, static_cast<f32>(st.sub_step) * adult_detail::kCreditsGlyphSize, 0.0f},
-                {adult_detail::kCreditsGlyphSize, adult_detail::kCreditsGlyphSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                kCreditsFontTextureId, adult_detail::kEffectOtZFront, adult_detail::kEffectLayerUi);
+                {kAdultUi.credits_origin_x, static_cast<f32>(st.sub_step) * kAdultUi.credits_glyph_size, 0.0f},
+                {kAdultUi.credits_glyph_size, kAdultUi.credits_glyph_size}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                kAdultUi.credits_font_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
         }
         if (++st.sub_step >= st.script_vars[0]) {
-            host.SetFlag(kFlagCreditsRollComplete, true);
-            st.step = adult_detail::kStepThree;
-            st.sub_step = 0u;
+            host.Flag(StoryFlag::CreditsRollComplete).EnterStep(EndingStep::ClearSave);
         }
         break;
-    case adult_detail::kStepThree:
+    case EndingStep::ClearSave:
         if (host.prim_emitter != nullptr) {
-            host.prim_emitter->EmitSprt({adult_detail::kEmblemPosX, adult_detail::kEmblemPosY, 0.0f},
-                                        {adult_detail::kEmblemSize, adult_detail::kEmblemSize}, {0.0f, 0.0f},
-                                        {1.0f, 1.0f}, kEndingEmblemTextureId, adult_detail::kEffectOtZFront,
-                                        adult_detail::kEffectLayerUi);
+            host.prim_emitter->EmitSprt({kAdultUi.emblem_x, kAdultUi.emblem_y, 0.0f},
+                                        {kAdultUi.emblem_size, kAdultUi.emblem_size}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                                        kAdultUi.ending_emblem_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
         }
-        host.SetFlag(kFlagClearSaveComplete, true);
-        for (u32 f = kClearSaveResetFlagFirst; f < kClearSaveResetFlagEnd; ++f) host.SetFlag(f, false);
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlayBgm, .param_a = kClearSaveBgmId});
-        adult_detail::EmitWarp(host, kClearSaveSpawnArea, kClearSaveSpawnX, kClearSaveSpawnY);
-        st.step = adult_detail::kStepFour;
+        host.Flag(StoryFlag::ClearSaveComplete);
+        for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) host.SetFlag(f, false);
+        host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(EndingStep::AdvanceToNewGamePlus);
         break;
-    case adult_detail::kStepFour:
-        adult_detail::EmitAdvance(host, kScenarioIdNewGamePlus);
-        adult_detail::FinishStep(st);
-        break;
-    default:
+    case EndingStep::AdvanceToNewGamePlus:
+        host.AdvanceTo(Chapter::NewGamePlus).FinishStep();
         break;
     }
 }
 
-i32 Scena17Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaEndGameSave && x == kScena17SaveX && y == kScena17SaveY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
+constexpr auto kEndingCreditsTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::EndGameSave, .cell = kLocations.end_game_save.cell, .step = Id(EndingStep::Flyover), .result = 0},
+});
+
+i32 ProbeEndingCredits(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kEndingCreditsTriggers);
+}
+
+// --- SCENA18: Post-Game Rematch ---
+enum class RematchStep : u8 {
+    StartRematch = 1u,
+    WaitVictory = 2u,
+};
+
+void InitPostGameRematch(ScenarioHost& host) {
+    InitChapter(host, Chapter::PostGameRematch, Bgm::ClearSave, PartyPreset::YoungRyuTeepoRei);
+}
+
+void DispatchPostGameRematch(ScenarioHost& host, u8 step) {
+    switch (static_cast<RematchStep>(step)) {
+    case RematchStep::StartRematch:
+        host.SetParty(PartyPreset::AdultCore)
+            .StartBattle(Area::MyriaFight, Encounter::MyriaFinal)
+            .EnterStep(RematchStep::WaitVictory);
+        break;
+    case RematchStep::WaitVictory:
+        if (!host.state.battle_busy) {
+            host.Flag(StoryFlag::MyriaFinalDefeated).FinishStep();
+        }
+        break;
     }
-    return -1;
 }
 
-// --- SCENA18: Post-Game Mode & Rematch Dispatch ---
-void Scena18Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdPostGameRematch, kClearSaveBgmId, adult_detail::kPartyPresetYoungRyuTeepoRei);
+constexpr auto kPostGameRematchTriggers = std::to_array<ScenarioTrigger>({
+    {.area = Area::MyriaStationRoom, .cell = {49u, 40u}, .step = Id(RematchStep::StartRematch), .result = 0},
+});
+
+i32 ProbePostGameRematch(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kPostGameRematchTriggers);
 }
 
-void Scena18Dispatch(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    if (step == 1u) {
-        host.Emit(
-            ScenarioAction{.kind = ScenarioAction::Kind::SetupParty, .param_a = adult_detail::kPartyPresetAdultCore});
-        adult_detail::EmitBattle(host, kAreaMyriaFight, kEncounterMyriaFinal);
-        st.step = 2u;
-    } else if (step == 2u && !st.battle_busy) {
-        host.SetFlag(kFlagMyriaFinalDefeated, true);
-        st.script_active = false;
-        st.step = 0u;
+// --- SCENA19: NewGame+ Launch & Retail PADR1 Actor Spawn ---
+enum class NewGamePlusStep : u8 {
+    LaunchNewGamePlus = 1u,
+};
+
+void InitNewGamePlus(ScenarioHost& host) {
+    InitChapter(host, Chapter::NewGamePlus, Bgm::ClearSave, PartyPreset::YoungRyuTeepoRei);
+}
+
+void DispatchNewGamePlus(ScenarioHost& host, u8 step) {
+    if (step != Id(NewGamePlusStep::LaunchNewGamePlus)) return;
+    if ((host.state.pressed_mask & kAdultUi.pad_r1_mask) != 0u) {
+        host.PlaySfx(kAdultUi.debug_spawn_sfx);
     }
+    host.Flag(StoryFlag::NewGamePlusArmed)
+        .WarpTo(kLocations.dauna_mine_entrance)
+        .AdvanceTo(Chapter::DaunaMine)
+        .FinishStep();
 }
 
-i32 Scena18Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kAreaMyriaRoom && x == kScena18RematchX && y == kScena18RematchY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return 0;
-    }
-    return -1;
+constexpr auto kNewGamePlusTriggers = std::to_array<ScenarioTrigger>({
+    {.area = kClearSave.spawn.area,
+     .cell = kClearSave.spawn.cell,
+     .step = Id(NewGamePlusStep::LaunchNewGamePlus),
+     .result = 3},
+});
+
+i32 ProbeNewGamePlus(ScenarioHost& host, u16 x, u16 y) {
+    return host.ProbeTriggers({x, y}, kNewGamePlusTriggers);
 }
 
-// --- SCENA19: NewGame+ Launch & Retail PADR1 Actor Spawn Dispatch ---
-void Scena19Init(ScenarioHost& host) {
-    InitScenarioBase(host, kScenarioIdNewGamePlus, kClearSaveBgmId, adult_detail::kPartyPresetYoungRyuTeepoRei);
-}
-
-void Scena19Dispatch(ScenarioHost& host, u8 step) {
-    if (step != 1u) return;
-    if ((host.state.pressed_mask & kPadR1Mask) != 0u) {
-        host.Emit(ScenarioAction{.kind = ScenarioAction::Kind::PlaySe, .param_a = kDebugActorSpawnType});
-    }
-    host.SetFlag(kFlagNewGamePlusArmed, true);
-    adult_detail::EmitWarp(host, kAreaDaunaMineEntrance, kScena16SetupX, kScena16SetupY);
-    adult_detail::EmitAdvance(host, kScenarioIdDaunaMine);
-    host.state.script_active = false;
-    host.state.step = 0u;
-}
-
-i32 Scena19Probe(ScenarioHost& host, u16 x, u16 y) {
-    if (host.state.area_id == kClearSaveSpawnArea && x == kScena19NgPlusX && y == kScena19NgPlusY) {
-        adult_detail::ActivateStep(host.state, 1u);
-        return kProbeIndexThird;
-    }
-    return -1;
+[[nodiscard]] ScenarioProgram MakeCustomChapter(Chapter chapter, StrView slug, void (*on_init)(ScenarioHost&),
+                                                void (*on_frame)(ScenarioHost&), i32 (*probe)(ScenarioHost&, u16, u16),
+                                                void (*dispatch)(ScenarioHost&, u8)) noexcept {
+    return ScenarioProgram{
+        .scenario_id = Id(chapter),
+        .name = slug,
+        .on_init = on_init,
+        .on_frame = on_frame,
+        .probe_position = probe,
+        .dispatch_state = dispatch,
+    };
 }
 
 } // namespace
 
-ScenarioProgram MakeScena14Program() noexcept {
-    return {kScenarioIdDesertCaerXhan,
-            "scena14",
-            Scena14Init,
-            adult_detail::AdultFrame<Scena14Dispatch>,
-            Scena14Probe,
-            Scena14Dispatch};
+ScenarioProgram MakeAdultTimeskipChapter() noexcept {
+    return MakeCustomChapter(Chapter::AdultTimeskip, "scena08", InitAdultTimeskip, TickChapter<DispatchAdultTimeskip>,
+                             ProbeAdultTimeskip, DispatchAdultTimeskip);
 }
-ScenarioProgram MakeScena15Program() noexcept {
-    return {kScenarioIdMyriaStation, "scena15", Scena15Init, adult_detail::AdultFrame<Scena15Dispatch>, Scena15Probe,
-            Scena15Dispatch};
+ScenarioProgram MakeHiddenFactoryChapter() noexcept {
+    return MakeCustomChapter(Chapter::HiddenFactory, "scena09", InitHiddenFactory, TickChapter<DispatchHiddenFactory>,
+                             ProbeHiddenFactory, DispatchHiddenFactory);
 }
-ScenarioProgram MakeScena16Program() noexcept {
-    return {kScenarioIdAdultTransition,
-            "scena16",
-            Scena16Init,
-            adult_detail::AdultFrame<Scena16Dispatch>,
-            Scena16Probe,
-            Scena16Dispatch};
+ScenarioProgram MakeSeaAndGuildChapter() noexcept {
+    return MakeCustomChapter(Chapter::SeaAndGuild, "scena10", InitSeaAndGuild, TickChapter<DispatchSeaAndGuild>,
+                             ProbeSeaAndGuild, DispatchSeaAndGuild);
 }
-ScenarioProgram MakeScena17Program() noexcept {
-    return {kScenarioIdEndingCredits, "scena17", Scena17Init, adult_detail::AdultFrame<Scena17Dispatch>, Scena17Probe,
-            Scena17Dispatch};
+ScenarioProgram MakeShisuVoyageChapter() noexcept {
+    return MakeCustomChapter(Chapter::ShisuVoyage, "scena11", InitShisuVoyage, TickChapter<DispatchShisuVoyage>,
+                             ProbeShisuVoyage, DispatchShisuVoyage);
 }
-ScenarioProgram MakeScena18Program() noexcept {
-    return {kScenarioIdPostGameRematch,
-            "scena18",
-            Scena18Init,
-            adult_detail::AdultFrame<Scena18Dispatch>,
-            Scena18Probe,
-            Scena18Dispatch};
+ScenarioProgram MakeBlackShipChapter() noexcept {
+    return MakeCustomChapter(Chapter::BlackShip, "scena12", InitBlackShip, TickChapter<DispatchBlackShip>,
+                             ProbeBlackShip, DispatchBlackShip);
 }
-ScenarioProgram MakeScena19Program() noexcept {
-    return {kScenarioIdNewGamePlus, "scena19",      Scena19Init, adult_detail::AdultFrame<Scena19Dispatch>,
-            Scena19Probe,           Scena19Dispatch};
+ScenarioProgram MakeDragnierChapter() noexcept {
+    return MakeCustomChapter(Chapter::Dragnier, "scena13", InitDragnier, TickChapter<DispatchDragnier>, ProbeDragnier,
+                             DispatchDragnier);
+}
+ScenarioProgram MakeDesertCaerXhanChapter() noexcept {
+    return MakeCustomChapter(Chapter::DesertCaerXhan, "scena14", InitDesertCaerXhan,
+                             TickChapter<DispatchDesertCaerXhan>, ProbeDesertCaerXhan, DispatchDesertCaerXhan);
+}
+ScenarioProgram MakeMyriaStationChapter() noexcept {
+    return MakeCustomChapter(Chapter::MyriaStation, "scena15", InitMyriaStation, TickChapter<DispatchMyriaStation>,
+                             ProbeMyriaStation, DispatchMyriaStation);
+}
+ScenarioProgram MakeAdultTransitionChapter() noexcept {
+    return MakeCustomChapter(Chapter::AdultTransition, "scena16", InitAdultTransition,
+                             TickChapter<DispatchAdultTransition>, ProbeAdultTransition, DispatchAdultTransition);
+}
+ScenarioProgram MakeEndingCreditsChapter() noexcept {
+    return MakeCustomChapter(Chapter::EndingCredits, "scena17", InitEndingCredits, TickChapter<DispatchEndingCredits>,
+                             ProbeEndingCredits, DispatchEndingCredits);
+}
+ScenarioProgram MakePostGameRematchChapter() noexcept {
+    return MakeCustomChapter(Chapter::PostGameRematch, "scena18", InitPostGameRematch,
+                             TickChapter<DispatchPostGameRematch>, ProbePostGameRematch, DispatchPostGameRematch);
+}
+ScenarioProgram MakeNewGamePlusChapter() noexcept {
+    return MakeCustomChapter(Chapter::NewGamePlus, "scena19", InitNewGamePlus, TickChapter<DispatchNewGamePlus>,
+                             ProbeNewGamePlus, DispatchNewGamePlus);
 }
 
 void RegisterAdultScenarios(ProgramRegistry<ScenarioProgram>& registry) {
     const std::array<ScenarioProgram, kAdultScenarioCount> programs{{
-        MakeScena08Program(),
-        MakeScena09Program(),
-        MakeScena10Program(),
-        MakeScena11Program(),
-        MakeScena12Program(),
-        MakeScena13Program(),
-        MakeScena14Program(),
-        MakeScena15Program(),
-        MakeScena16Program(),
-        MakeScena17Program(),
-        MakeScena18Program(),
-        MakeScena19Program(),
+        MakeAdultTimeskipChapter(),
+        MakeHiddenFactoryChapter(),
+        MakeSeaAndGuildChapter(),
+        MakeShisuVoyageChapter(),
+        MakeBlackShipChapter(),
+        MakeDragnierChapter(),
+        MakeDesertCaerXhanChapter(),
+        MakeMyriaStationChapter(),
+        MakeAdultTransitionChapter(),
+        MakeEndingCreditsChapter(),
+        MakePostGameRematchChapter(),
+        MakeNewGamePlusChapter(),
     }};
     for (const auto& prog : programs) registry.Register(prog.scenario_id, prog.name, prog);
 }

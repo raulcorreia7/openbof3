@@ -295,13 +295,13 @@ struct BattleScene {
     battle::CommandRing ring{};
     battle::CombatResolver resolver{};
     story::boss::GaryMoguEncounterState gary_mogu{};
-    story::boss::BossOverlayContext boss_ctx{};
+    story::boss::BossState boss_ctx{};
     BossEndingDecision ending_decision{};
-    story::spells::BMagicExecutionState active_magic{};
-    story::spells::BMagicContext bmagic_ctx{};
-    const story::spells::BMagicProgram* active_bmagic_prog = nullptr;
+    story::spells::ChildhoodSpellState active_magic{};
+    story::spells::SpellState bmagic_ctx{};
+    const story::spells::SpellProgram* active_bmagic_prog = nullptr;
     mutable story::PsxPrimEmitter vfx_emitter{};
-    story::battle::BatlEndState end_state{};
+    story::battle::VictoryState end_state{};
     std::vector<sim::Entity> enemies{};
     std::vector<sim::Entity> living_enemy_pool{};
     std::vector<Enemy> enemy_defs{};
@@ -510,15 +510,20 @@ public:
     [[nodiscard]] const story::ProgramRegistry<story::ScenarioProgram>& Scenarios() const noexcept {
         return m_scenarios;
     }
+    [[nodiscard]] story::ProgramRegistry<story::ScenarioProgram>& Scenarios() noexcept { return m_scenarios; }
     [[nodiscard]] const story::ProgramRegistry<story::AreaProgram>& Areas() const noexcept { return m_areas; }
-    [[nodiscard]] const story::ProgramRegistry<story::spells::BMagicProgram>& BMagic() const noexcept {
+    [[nodiscard]] story::ProgramRegistry<story::AreaProgram>& Areas() noexcept { return m_areas; }
+    [[nodiscard]] const story::ProgramRegistry<story::spells::SpellProgram>& Spells() const noexcept {
         return m_bmagic;
     }
-    [[nodiscard]] const story::ProgramRegistry<story::boss::BossOverlayProgram>& Bosses() const noexcept {
-        return m_bosses;
+    [[nodiscard]] story::ProgramRegistry<story::spells::SpellProgram>& Spells() noexcept { return m_bmagic; }
+    [[nodiscard]] const story::ProgramRegistry<story::boss::BossEncounter>& Bosses() const noexcept { return m_bosses; }
+    [[nodiscard]] story::ProgramRegistry<story::boss::BossEncounter>& Bosses() noexcept { return m_bosses; }
+    [[nodiscard]] const story::ProgramRegistry<story::FieldPartyPreset>& PartyPresets() const noexcept {
+        return m_plchars;
     }
-    [[nodiscard]] const story::ProgramRegistry<story::PlCharProgram>& PlChars() const noexcept { return m_plchars; }
-    [[nodiscard]] u32 ActivePlCharId() const noexcept;
+    [[nodiscard]] story::ProgramRegistry<story::FieldPartyPreset>& PartyPresets() noexcept { return m_plchars; }
+    [[nodiscard]] u32 ActivePartyPresetId() const noexcept;
     [[nodiscard]] u8 DispatchAreaScript(u8 script_index);
     [[nodiscard]] story::ScenarioState& ScenarioState() noexcept { return m_scenario_state; }
 
@@ -690,9 +695,9 @@ private:
     bof3::party::DragonCatalog m_dragons{};
     story::ProgramRegistry<story::ScenarioProgram> m_scenarios{};
     story::ProgramRegistry<story::AreaProgram> m_areas{};
-    story::ProgramRegistry<story::spells::BMagicProgram> m_bmagic{};
-    story::ProgramRegistry<story::boss::BossOverlayProgram> m_bosses{};
-    story::ProgramRegistry<story::PlCharProgram> m_plchars{};
+    story::ProgramRegistry<story::spells::SpellProgram> m_bmagic{};
+    story::ProgramRegistry<story::boss::BossEncounter> m_bosses{};
+    story::ProgramRegistry<story::FieldPartyPreset> m_plchars{};
 
     party::PartyRoster m_roster{};
     party::Inventory m_inventory{};
@@ -706,7 +711,7 @@ private:
     u32 m_chapter = 0u;
     u32 m_scene_number = 0u;
     u32 m_scene_step = 0u;
-    u32 m_active_scenario_id = story::kScenarioIdDaunaMine;
+    u32 m_active_scenario_id = story::Id(story::Chapter::DaunaMine);
     u8 m_window_style = 0u;
     u8 m_window_clut = 0u;
     u32 m_prev_buttons = 0u;

@@ -10,6 +10,7 @@
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>
+#include <utility>
 
 namespace bof3::story::boss {
 
@@ -21,62 +22,47 @@ using ::core::u32;
 using ::core::u8;
 using ::core::usize;
 
-inline constexpr usize kBossOverlayCount = 35u;
+inline constexpr usize kBossCount = 35u;
 inline constexpr usize kMaxBossParts = 16u;
 
-// Dauna Mine prologue (BOSS001) constants.
-inline constexpr u16 kBoss001AbilityWhelpBreath = 0x51u;
-inline constexpr u16 kBoss001WhelpBreathId = 0x51u;
-inline constexpr u16 kBoss001CharSceneRecord = 0x5Fu;
-inline constexpr u16 kBoss001CellGary = 99u;
-inline constexpr u16 kBoss001CellFloor = 100u;
-inline constexpr u16 kBoss001CharCellGary = 99u;
-inline constexpr u16 kBoss001CharCellFloor = 100u;
-inline constexpr u16 kBoss001CharPalette = 20u;
-inline constexpr u16 kBoss001MoguCharTimer = 0x3Cu;
-inline constexpr i32 kBoss001CoordHalf = 0x8000;
-inline constexpr u8 kBoss001BattleResultCharredBit = 4u;
-inline constexpr u8 kBoss001DefeatScenarioStep = 6u;
-inline constexpr u8 kBoss001DefeatScenarioSubStep = 0x32u;
+// Dauna Mine prologue (Gary & Mogu) tuning.
+struct GaryMoguConfig {
+    u16 whelp_breath_ability = 0x51u;
+    u16 charred_scene_record = 0x5Fu;
+    u16 gary_cell = 99u;
+    u16 floor_cell = 100u;
+    u16 charred_palette = 20u;
+    u16 mogu_char_timer = 0x3Cu;
+    i32 coord_half = 0x8000;
+    u8 battle_result_charred_bit = 4u;
+    u8 defeat_scenario_step = 6u;
+    u8 defeat_scenario_sub_step = 0x32u;
 
-inline constexpr std::array<u8, 12> kBossGaryScripts = {0x19u, 0x99u, 0x1Au, 0x9Au, 0x1Bu, 0x9Bu,
-                                                        0x1Au, 0x9Au, 0x19u, 0x99u, 0x00u, 0x00u};
-inline constexpr std::array<u8, 12> kBossGaryCharredScripts = {0x01u, 0x81u, 0x01u, 0x81u, 0x01u, 0x81u,
-                                                               0x01u, 0x81u, 0x01u, 0x81u, 0x00u, 0x00u};
-inline constexpr std::array<u8, 12> kBossMoguScripts = {0x14u, 0x94u, 0x15u, 0x95u, 0x16u, 0x96u,
-                                                        0x15u, 0x95u, 0x14u, 0x94u, 0x00u, 0x00u};
-inline constexpr std::array<u8, 12> kBossMoguCharredScripts = {0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x80u,
-                                                               0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x00u};
-
-inline constexpr u32 kBoss012FlagBarrierActive = 1u << 0u;
-inline constexpr u32 kBoss013FlagCaptureClamp = 1u << 0u;
-inline constexpr u32 kBoss024FlagRegenUsed = 1u << 0u;
-inline constexpr u32 kBoss055FlagSanctuary = 1u << 0u;
-inline constexpr u32 kBoss055FlagStatusWave = 1u << 1u;
-inline constexpr u32 kBoss055FlagHolocaust = 1u << 2u;
-inline constexpr u32 kBoss055FlagDesperation = 1u << 3u;
-
-// Mikba & Berserk Rei Weretiger encounter constants (BOSS034).
-inline constexpr u16 kAbilityWeretiger = 0x58u;
-inline constexpr u32 kBoss034FlagFirstTurnInserted = 1u << 0u;
-inline constexpr u32 kBoss034FlagWeretigerGranted = 1u << 1u;
-inline constexpr u16 kBoss034HumanFormSceneRecord = 0x1C1u;
-inline constexpr i32 kBoss034SpinStartWidth = 190;
-inline constexpr i32 kBoss034SpinStartHeight = 104;
-inline constexpr i32 kBoss034SpinMinSize = 40;
-inline constexpr u8 kBoss034SpinEndTimer = 64u;
-
-enum class BossOverlayEvent : u8 {
-    ActionStart = 0,
-    RestartBegin,
-    TurnEnd,
-    Tick,
-    EffectsLoaded,
-    RestartEnd,
-    BattleReset,
+    std::array<u8, 12> gary_scripts = {0x19u, 0x99u, 0x1Au, 0x9Au, 0x1Bu, 0x9Bu,
+                                       0x1Au, 0x9Au, 0x19u, 0x99u, 0x00u, 0x00u};
+    std::array<u8, 12> gary_charred_scripts = {0x01u, 0x81u, 0x01u, 0x81u, 0x01u, 0x81u,
+                                               0x01u, 0x81u, 0x01u, 0x81u, 0x00u, 0x00u};
+    std::array<u8, 12> mogu_scripts = {0x14u, 0x94u, 0x15u, 0x95u, 0x16u, 0x96u,
+                                       0x15u, 0x95u, 0x14u, 0x94u, 0x00u, 0x00u};
+    std::array<u8, 12> mogu_charred_scripts = {0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x80u,
+                                               0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x00u};
 };
 
-enum class BossEventMode : u8 {
+inline constexpr GaryMoguConfig kGaryMogu{};
+
+// Mikba & Berserk Rei Weretiger encounter tuning.
+struct MikbaWeretigerConfig {
+    u16 weretiger_ability = 0x58u;
+    u16 human_form_scene_record = 0x1C1u;
+    i32 spin_start_width = 190;
+    i32 spin_start_height = 104;
+    i32 spin_min_size = 40;
+    u8 spin_end_timer = 64u;
+};
+
+inline constexpr MikbaWeretigerConfig kMikbaWeretiger{};
+
+enum class BossEvent : u8 {
     ActionStart = 0,
     RestartBegin = 1,
     TurnEnd = 2,
@@ -85,6 +71,25 @@ enum class BossEventMode : u8 {
     RestartEnd = 5,
     BattleReset = 6,
 };
+
+enum class BossFlag : u32 {
+    None = 0u,
+    GaryMoguCharred = 1u << 0u,
+    AmalgamBarrier = 1u << 0u,
+    BalioCaptureClamp = 1u << 0u,
+    StallionRegenUsed = 1u << 0u,
+    MikbaFirstTurnInserted = 1u << 0u,
+    MikbaWeretigerGranted = 1u << 1u,
+    MikbaDefeatSpinActive = 1u << 2u,
+    MyriaSanctuary = 1u << 0u,
+    MyriaStatusWave = 1u << 1u,
+    MyriaHolocaust = 1u << 2u,
+    MyriaDesperation = 1u << 3u,
+};
+
+[[nodiscard]] constexpr BossFlag operator|(BossFlag a, BossFlag b) noexcept {
+    return static_cast<BossFlag>(std::to_underlying(a) | std::to_underlying(b));
+}
 
 struct BossPartDesc {
     StrView name{};
@@ -103,7 +108,7 @@ struct BossPartState {
     bool mirror = false;
 };
 
-struct BossOverlayContext {
+struct BossState {
     u32 boss_id = 0u;
     u32 tick = 0u;
     u32 boss_flags = 0u;
@@ -124,14 +129,30 @@ struct BossOverlayContext {
     bool escalate_aoe = false;
     u16 spin_angle = 0u;
     u8 spin_timer = 1u;
-    i32 spin_width = kBoss034SpinStartWidth;
-    i32 spin_height = kBoss034SpinStartHeight;
+    i32 spin_width = kMikbaWeretiger.spin_start_width;
+    i32 spin_height = kMikbaWeretiger.spin_start_height;
     u8 part_count = 1u;
     std::array<BossPartState, kMaxBossParts> parts{};
     PsxPrimEmitter* prim_emitter = nullptr;
+
+    [[nodiscard]] constexpr bool HasFlag(BossFlag flag) const noexcept {
+        return (boss_flags & std::to_underlying(flag)) != 0u;
+    }
+    constexpr void SetFlag(BossFlag flag) noexcept { boss_flags |= std::to_underlying(flag); }
+    constexpr void ClearFlag(BossFlag flag) noexcept { boss_flags &= ~std::to_underlying(flag); }
+    constexpr void ToggleFlag(BossFlag flag) noexcept { boss_flags ^= std::to_underlying(flag); }
 };
 
-struct BossOverlayProgram {
+struct BossEncounter;
+
+// Default boss lifecycle hooks (used as default member initializers on BossEncounter).
+void InitBoss(const BossEncounter& program, BossState& ctx);
+void OnBossEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickBoss(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideBossEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                  u8 script_var0);
+
+struct BossEncounter {
     u32 boss_id = 0u;
     StrView name{};
     StrView display_name{};
@@ -143,12 +164,12 @@ struct BossOverlayProgram {
     bool has_spin_defeat = false;
     bool emits_overlay_prims = false;
     u16 restore_scene_record = 0u;
-    void (*on_init)(const BossOverlayProgram& program, BossOverlayContext& ctx) = nullptr;
-    void (*on_event)(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt,
-                     u8 active_battler, u16 ability_id) = nullptr;
-    void (*on_tick)(const BossOverlayProgram& program, BossOverlayContext& ctx) = nullptr;
-    BossEndingDecision (*on_ending)(const BossOverlayProgram& program, BossOverlayContext& ctx, u8 result_flags,
-                                    u8 script_var0) = nullptr;
+    void (*on_init)(const BossEncounter& program, BossState& ctx) = InitBoss;
+    void (*on_event)(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                     u16 ability_id) = OnBossEvent;
+    void (*on_tick)(const BossEncounter& program, BossState& ctx) = TickBoss;
+    BossEndingDecision (*on_ending)(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                    u8 script_var0) = DecideBossEnding;
 };
 
 struct GaryMoguActorState {
@@ -186,7 +207,7 @@ struct GaryMoguEndingResult {
 class GaryMoguBoss {
 public:
     static void Reset(GaryMoguEncounterState& state) noexcept;
-    static void OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
+    static void OnBattleEvent(GaryMoguEncounterState& state, BossEvent evt, u8 active_battler, u16 ability_id,
                               bool reprisal_pending, u8 target_selector) noexcept;
     static void StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_height,
                                  spells::PsxPrimEmitter* emitter = nullptr);
@@ -196,37 +217,25 @@ public:
     static void EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept;
 };
 
-using Boss001EncounterState = GaryMoguEncounterState;
-using Boss001Overlay = GaryMoguBoss;
+// Specialized encounter hooks.
+void OnGaryMoguEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickNueRetreat(const BossEncounter& program, BossState& ctx);
+void OnAmalgamEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickAmalgam(const BossEncounter& program, BossState& ctx);
+void TickBalioSunder(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideBalioSunderEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                         u8 script_var0);
+void TickStallion(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGarrContestEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                         u8 script_var0);
+void OnMikbaWeretigerEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                           u16 ability_id);
+void TickMikbaWeretiger(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideMikbaWeretigerEnding(const BossEncounter& program, BossState& ctx,
+                                                            u8 result_flags, u8 script_var0);
+void TickMyriaFinal(const BossEncounter& program, BossState& ctx);
 
-// Shared boss lifecycle helpers and specialized hooks.
-void BossSharedInit(const BossOverlayProgram& program, BossOverlayContext& ctx);
-void BossSharedOnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt,
-                       u8 active_battler, u16 ability_id);
-void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-[[nodiscard]] BossEndingDecision BossSharedOnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
-                                                    u8 result_flags, u8 script_var0);
-
-void Boss001OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id);
-void Boss002OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-void Boss012OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id);
-void Boss012OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-void Boss013OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-[[nodiscard]] BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
-                                                 u8 result_flags, u8 script_var0);
-void Boss024OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-[[nodiscard]] BossEndingDecision Boss031OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
-                                                 u8 result_flags, u8 script_var0);
-void Boss034OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
-                    u16 ability_id);
-void Boss034OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-[[nodiscard]] BossEndingDecision Boss034OnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
-                                                 u8 result_flags, u8 script_var0);
-void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
-
-[[nodiscard]] f64 BossComputeHpRatio(const BossOverlayProgram& program, const BossOverlayContext& ctx) noexcept;
-void RegisterAllBossPrograms(ProgramRegistry<BossOverlayProgram>& registry);
+[[nodiscard]] f64 BossHpRatio(const BossEncounter& program, const BossState& ctx) noexcept;
+void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry);
 
 } // namespace bof3::story::boss

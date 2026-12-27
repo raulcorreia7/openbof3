@@ -56,7 +56,7 @@ constexpr i32 kFallbackBossAgl = 11;
     return !foes.empty();
 }
 
-[[nodiscard]] bool TryBuildBossProgramFoes(const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses,
+[[nodiscard]] bool TryBuildBossProgramFoes(const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
                                            const GameContent* content, u32 encounter_id, std::vector<Enemy>& foes) {
     const auto* bprog = bosses.Find(encounter_id);
     if (bprog == nullptr || bprog->part_count == 0u) return false;
@@ -73,7 +73,7 @@ constexpr i32 kFallbackBossAgl = 11;
 }
 
 [[nodiscard]] std::vector<Enemy>
-BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses,
+BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
                         const GameContent* content, u32 encounter_id) {
     std::vector<Enemy> foes{};
     if (TryBuildAreaScriptedFoes(area, encounter_id, foes)) return foes;
@@ -197,7 +197,7 @@ void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     }};
     constexpr u32 kCharIdNina = 1u;
     constexpr u32 kCharIdGarr = 6u;
-    const i64 era_level = (m_active_scenario_id >= story::kScenarioIdAdultTimeskip) ? 18 : 1;
+    const i64 era_level = (m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip)) ? 18 : 1;
     if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
         const auto& p = kCompanionPresets[preset_id];
         AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level,
@@ -302,20 +302,20 @@ void SceneHost::RunScenarioInit(u32 scenario_id) {
     m_scenario_state.scenario_id = static_cast<u8>(scenario_id & kByteMask);
     m_scenario_state.step = 0u;
     m_scenario_state.sub_step = 0u;
-    if (scenario_id == story::kScenarioIdEndingCredits) {
+    if (scenario_id == story::Id(story::Chapter::EndingCredits)) {
         m_ending_credits_active = true;
         m_ending_credits_ticks = 0u;
-    } else if (scenario_id == story::kScenarioIdNewGamePlus) {
+    } else if (scenario_id == story::Id(story::Chapter::NewGamePlus)) {
         m_ending_credits_active = false;
-        m_flags.Set(story::kScenarioIdNewGamePlus);
+        m_flags.Set(story::Id(story::Chapter::NewGamePlus));
     }
     auto* field = std::get_if<FieldScene>(&m_scene);
     if (field != nullptr) {
         SyncFieldPartyForms(*field);
     }
     SyncScenarioHostFromShell(field, 0u);
-    if (const auto* scen = m_scenarios.Find(scenario_id); scen != nullptr && scen->on_init != nullptr) {
-        scen->on_init(m_scenario_host);
+    if (const auto* scen = m_scenarios.Find(scenario_id); scen != nullptr) {
+        scen->Init(m_scenario_host);
         ExecuteScenarioActions(field);
     }
 }
@@ -326,16 +326,16 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
         const Vec3 lp = field.controller.Leader().position;
         const auto tx = static_cast<u16>(std::max(0.0f, std::floor(lp.x)));
         const auto tz = static_cast<u16>(std::max(0.0f, std::floor(lp.z)));
-        if (scen->probe_position != nullptr && (tx != field.last_probe_tile_x || tz != field.last_probe_tile_z)) {
+        if (tx != field.last_probe_tile_x || tz != field.last_probe_tile_z) {
             field.last_probe_tile_x = tx;
             field.last_probe_tile_z = tz;
-            (void)scen->probe_position(m_scenario_host, tx, tz);
+            (void)scen->Probe(m_scenario_host, tx, tz);
         }
-        if (scen->on_frame != nullptr) scen->on_frame(m_scenario_host);
+        scen->Tick(m_scenario_host);
         ExecuteScenarioActions(&field);
         if (!std::holds_alternative<FieldScene>(m_scene)) return;
     }
-    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_tick != nullptr) {
+    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr) {
         const Vec3 lp = field.controller.Leader().position;
         story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
@@ -343,7 +343,7 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
         actx.player_cell_x = static_cast<i32>(std::floor(lp.x));
         actx.player_cell_y = static_cast<i32>(std::floor(lp.z));
         actx.prim_emitter = &m_render.emitter;
-        area_prog->on_tick(actx);
+        area_prog->Tick(actx);
         if (actx.camera_locked) {
             field.controller.Camera().Reset(lp, actx.camera_yaw, actx.camera_pitch);
         }

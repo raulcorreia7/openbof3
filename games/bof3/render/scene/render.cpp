@@ -664,11 +664,11 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     }
     FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, m_render);
     if (sdk::SupportsRender(services) && m_content != nullptr) {
-        const bool adult_era = (m_active_scenario_id >= story::kScenarioIdAdultTimeskip);
-        const bool whelp_solo = (m_active_scenario_id == story::kScenarioIdDaunaMine && m_roster.ActiveCount() <= 1u);
+        const bool adult_era = m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip);
+        const bool whelp = m_active_scenario_id == story::Id(story::Chapter::DaunaMine) && m_roster.ActiveCount() <= 1u;
         AppendBattleEnemies(services, *m_content, m_world.Registry(), m_current_area, arena_center, battle, m_render);
         AppendBattlePartySprites(services, *m_content, m_world.Registry(), m_roster, m_current_area, arena_center,
-                                 battle, adult_era, whelp_solo, m_render);
+                                 battle, adult_era, whelp, m_render);
     }
 
     m_render.ui_batch.Clear();

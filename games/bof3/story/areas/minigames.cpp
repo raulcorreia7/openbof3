@@ -1,4 +1,4 @@
-// [bof3:area.adult_minigames] Clean-room Shisu cooking and Desert of Death navigation logic (SHISU / AREA170).
+// [bof3:area.adult_minigames] Clean-room Shisu cooking and Desert of Death navigation logic (SHISU / AREA189).
 #include <bof3/story/areas/area.hpp>
 
 #include <algorithm>
@@ -38,9 +38,9 @@ constexpr u8 kStarBlue = 0xC0u;
 constexpr u8 kRingCyan = 0xD0u;
 
 [[nodiscard]] i32 WrapSignedAngle(i32 delta) noexcept {
-    i32 wrapped = delta & kDesertCompassMask;
+    i32 wrapped = delta & kDesert.compass_mask;
     if (wrapped >= kCompassHalfCircle) {
-        wrapped -= kDesertCompassCircle;
+        wrapped -= kDesert.compass_circle;
     }
     return wrapped;
 }
@@ -123,7 +123,7 @@ ShisuDishGrade ShisuEvaluateDish(ShisuCookingState& state) noexcept {
     return state.grade;
 }
 
-void Area130EmitParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter) {
+void EmitShisuParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter) {
     ++state.spin_frame;
     if (emitter == nullptr) {
         return;
@@ -169,14 +169,14 @@ void Area130EmitParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter) {
 }
 
 DesertSkyPhase ClassifyDesertSky(u16 clock) noexcept {
-    const u16 wrapped = static_cast<u16>(clock % kDesertOverlayDayLength);
-    if (wrapped < kDesertOverlayDawnTick) {
+    const u16 wrapped = static_cast<u16>(clock % kDesert.day_length);
+    if (wrapped < kDesert.dawn_tick) {
         return DesertSkyPhase::Night;
     }
-    if (wrapped < kDesertOverlayDayTick) {
+    if (wrapped < kDesert.day_tick) {
         return DesertSkyPhase::Dawn;
     }
-    if (wrapped < kDesertOverlayDuskTick) {
+    if (wrapped < kDesert.dusk_tick) {
         return DesertSkyPhase::Day;
     }
     return DesertSkyPhase::Dusk;
@@ -184,10 +184,10 @@ DesertSkyPhase ClassifyDesertSky(u16 clock) noexcept {
 
 DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept {
     DesertStarCompass out{};
-    out.north_star = ProjectStar(kDesertNorthStarAngle, nav.camera_yaw, kNorthStarScreenY);
-    out.evening_star = ProjectStar(kDesertEveningStarAngle, nav.camera_yaw, kEveningStarScreenY);
-    out.fake_star = ProjectStar(kDesertFakeStarAngle, nav.camera_yaw, kFakeStarScreenY);
-    const i32 oasis_angle = (nav.cell_x - kDesertOverlayStartX) * kOasisGlowAngleScale;
+    out.north_star = ProjectStar(kDesert.north_star_angle, nav.camera_yaw, kNorthStarScreenY);
+    out.evening_star = ProjectStar(kDesert.evening_star_angle, nav.camera_yaw, kEveningStarScreenY);
+    out.fake_star = ProjectStar(kDesert.fake_star_angle, nav.camera_yaw, kFakeStarScreenY);
+    const i32 oasis_angle = (nav.cell_x - static_cast<i32>(kDesert.start.x)) * kOasisGlowAngleScale;
     out.oasis_glow = ProjectStar(oasis_angle, nav.camera_yaw, kOasisGlowScreenY);
     return out;
 }
@@ -200,15 +200,15 @@ StrView DesertDirectionsNote(bool fix_desert_notes) noexcept {
 }
 
 void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance, PsxPrimEmitter* emitter) {
-    nav.cell_x = std::clamp(nav.cell_x + dx, kDesertOverlayMinX, kDesertOverlayMaxX);
-    nav.cell_y = std::clamp(nav.cell_y + dy, kDesertOverlayMinY, kDesertOverlayMaxY);
+    nav.cell_x = std::clamp(nav.cell_x + dx, kDesert.min_x, kDesert.max_x);
+    nav.cell_y = std::clamp(nav.cell_y + dy, kDesert.min_y, kDesert.max_y);
 
     const u32 next_clock = static_cast<u32>(nav.clock) + clock_advance;
-    nav.days_elapsed = static_cast<u16>(nav.days_elapsed + (next_clock / kDesertOverlayDayLength));
-    nav.clock = static_cast<u16>(next_clock % kDesertOverlayDayLength);
+    nav.days_elapsed = static_cast<u16>(nav.days_elapsed + (next_clock / kDesert.day_length));
+    nav.clock = static_cast<u16>(next_clock % kDesert.day_length);
 
     const DesertSkyPhase phase = ClassifyDesertSky(nav.clock);
-    const u16 drain = (phase == DesertSkyPhase::Day) ? kDesertOverlayDayWaterDrain : kDesertOverlayNightWaterDrain;
+    const u16 drain = (phase == DesertSkyPhase::Day) ? kDesert.day_water_drain : kDesert.night_water_drain;
     if (nav.water > drain) {
         nav.water = static_cast<u16>(nav.water - drain);
     } else {
@@ -217,8 +217,7 @@ void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance
         ++nav.hp_drain_ticks;
     }
 
-    if (nav.cell_x >= kDesertOverlayManmoMinX && nav.cell_x <= kDesertOverlayManmoMaxX &&
-        nav.cell_y <= kDesertOverlayManmoMaxY) {
+    if (nav.cell_x >= kDesert.manmo_min_x && nav.cell_x <= kDesert.manmo_max_x && nav.cell_y <= kDesert.manmo_max_y) {
         nav.manmo_triggered = true;
     }
 

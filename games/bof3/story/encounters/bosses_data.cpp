@@ -6,7 +6,7 @@
 namespace bof3::story::boss {
 namespace {
 
-constexpr u16 kRecCharred = 0x5Fu;
+constexpr u16 kRecCharred = kGaryMogu.charred_scene_record;
 constexpr u16 kRecArena = 0x83u;
 constexpr u16 kRecBalioSunder = 0xEEu;
 constexpr u16 kRecContestGarr = 0xAAu;
@@ -16,34 +16,31 @@ constexpr u8 kTwoParts = 2u;
 constexpr u8 kThreeParts = 3u;
 constexpr u8 kFourParts = 4u;
 
-constexpr BossPartDesc kPartNone{};
+constexpr BossPartDesc Part(StrView name, u16 scene_record = 0u, u8 script_id = 0u) noexcept {
+    return {.name = name, .scene_record = scene_record, .script_id = script_id, .targetable = true};
+}
 
-constexpr BossPartDesc MakePart(StrView name, u16 scene_record = 0u, u8 script_id = 0u, bool targetable = true,
-                                bool overlay_layer = false) noexcept {
-    return BossPartDesc{
-        .name = name,
-        .scene_record = scene_record,
-        .script_id = script_id,
-        .targetable = targetable,
-        .overlay_layer = overlay_layer,
-    };
+constexpr BossPartDesc OverlayPart(StrView name, u8 script_id = 1u) noexcept {
+    return {.name = name, .script_id = script_id, .targetable = false, .overlay_layer = true};
+}
+
+constexpr BossPartDesc LayerPart(StrView name, u8 script_id = 0u) noexcept {
+    return {.name = name, .script_id = script_id, .targetable = false, .overlay_layer = false};
 }
 
 // All 35 boss encounter program definitions (BOSS001..BOSS055).
-constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
+// Default lifecycle hooks (InitBoss, OnBossEvent, TickBoss, DecideBossEnding) are inherited automatically.
+constexpr std::array<BossEncounter, kBossCount> kAllBosses{{
     // boss001: Gary & Mogu (Dauna Mine prologue, floor charring)
     {
         .boss_id = 1u,
         .name = "boss001",
         .display_name = "Gary & Mogu",
         .part_count = kTwoParts,
-        .parts = {MakePart("Gary", kRecCharred, 1u), MakePart("Mogu", kRecCharred, 0u), kPartNone, kPartNone},
+        .parts = {Part("Gary", kRecCharred, 1u), Part("Mogu", kRecCharred, 0u)},
         .has_floor_charring = true,
         .restore_scene_record = kRecCharred,
-        .on_init = BossSharedInit,
-        .on_event = Boss001OnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .on_event = OnGaryMoguEvent,
     },
 
     // boss002: Nue (Mt. Glaus retreat + Nue Cave multi-part body)
@@ -52,12 +49,9 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss002",
         .display_name = "Nue",
         .part_count = kTwoParts,
-        .parts = {MakePart("Nue Body", 0u, 0u), MakePart("Nue Claws", 0u, 1u), kPartNone, kPartNone},
+        .parts = {Part("Nue Body", 0u, 0u), Part("Nue Claws", 0u, 1u)},
         .has_retreat_hp = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = Boss002OnTick,
-        .on_ending = BossSharedOnEnding,
+        .on_tick = TickNueRetreat,
     },
 
     // boss004: Mine Crew (Miner / Engineer / Foreman)
@@ -66,13 +60,9 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss004",
         .display_name = "Mine Crew",
         .part_count = kTwoParts,
-        .parts = {MakePart("Miner", kRecCharred, 1u), MakePart("Foreman", kRecCharred, 1u), kPartNone, kPartNone},
+        .parts = {Part("Miner", kRecCharred, 1u), Part("Foreman", kRecCharred, 1u)},
         .has_floor_charring = true,
         .restore_scene_record = kRecCharred,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss007: Crane Operator
@@ -81,11 +71,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss007",
         .display_name = "Operator",
         .part_count = 1u,
-        .parts = {MakePart("Operator"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Operator")},
     },
 
     // boss008: Arena Challengers (Doksen / Galtel / Kassen / Torast)
@@ -94,27 +80,21 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss008",
         .display_name = "Arena Challengers",
         .part_count = 1u,
-        .parts = {MakePart("Challenger", kRecArena, 0u), kPartNone, kPartNone, kPartNone},
+        .parts = {Part("Challenger", kRecArena, 0u)},
         .emits_overlay_prims = true,
         .restore_scene_record = kRecArena,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
-    // boss012: Amalgam (multi-part + POLY_FT4/SPRT overlay)
+    // boss012: Amalgam (multi-part + aura overlay)
     {
         .boss_id = 12u,
         .name = "boss012",
         .display_name = "Amalgam",
         .part_count = kTwoParts,
-        .parts = {MakePart("Amalgam Core"), MakePart("Amalgam Aura", 0u, 1u, false, true), kPartNone, kPartNone},
+        .parts = {Part("Amalgam Core"), OverlayPart("Amalgam Aura", 1u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = Boss012OnEvent,
-        .on_tick = Boss012OnTick,
-        .on_ending = BossSharedOnEnding,
+        .on_event = OnAmalgamEvent,
+        .on_tick = TickAmalgam,
     },
 
     // boss013: Balio & Sunder (2-part capture/rescue encounter)
@@ -123,13 +103,10 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss013",
         .display_name = "Balio & Sunder",
         .part_count = kTwoParts,
-        .parts = {MakePart("Balio", kRecBalioSunder, 0u), MakePart("Sunder", kRecBalioSunder, 1u), kPartNone,
-                  kPartNone},
+        .parts = {Part("Balio", kRecBalioSunder, 0u), Part("Sunder", kRecBalioSunder, 1u)},
         .restore_scene_record = kRecBalioSunder,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = Boss013OnTick,
-        .on_ending = Boss013OnEnding,
+        .on_tick = TickBalioSunder,
+        .on_ending = DecideBalioSunderEnding,
     },
 
     // boss014: Rocky
@@ -138,11 +115,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss014",
         .display_name = "Rocky",
         .part_count = 1u,
-        .parts = {MakePart("Rocky"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Rocky")},
     },
 
     // boss015: Pooch
@@ -151,11 +124,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss015",
         .display_name = "Pooch",
         .part_count = 1u,
-        .parts = {MakePart("Pooch"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Pooch")},
     },
 
     // boss017: Mutant
@@ -164,11 +133,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss017",
         .display_name = "Mutant",
         .part_count = kThreeParts,
-        .parts = {MakePart("Mutant Core"), MakePart("Mutant Left"), MakePart("Mutant Right"), kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Mutant Core"), Part("Mutant Left"), Part("Mutant Right")},
     },
 
     // boss018: Cawer / Claw / Patrio
@@ -177,11 +142,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss018",
         .display_name = "Cawer & Claw",
         .part_count = kTwoParts,
-        .parts = {MakePart("Cawer"), MakePart("Claw"), kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Cawer"), Part("Claw")},
     },
 
     // boss021: Contest Emitai & Golem
@@ -190,11 +151,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss021",
         .display_name = "Emitai",
         .part_count = kTwoParts,
-        .parts = {MakePart("Emitai"), MakePart("Golem"), kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Emitai"), Part("Golem")},
     },
 
     // boss022: Contest Garr
@@ -203,12 +160,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss022",
         .display_name = "Contest Garr",
         .part_count = 1u,
-        .parts = {MakePart("Garr", kRecContestGarr, 6u), kPartNone, kPartNone, kPartNone},
+        .parts = {Part("Garr", kRecContestGarr, 6u)},
         .restore_scene_record = kRecContestGarr,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss023: Bully Gang
@@ -217,11 +170,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss023",
         .display_name = "Bully",
         .part_count = kThreeParts,
-        .parts = {MakePart("Bully Leader"), MakePart("Bully Left"), MakePart("Bully Right"), kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Bully Leader"), Part("Bully Left"), Part("Bully Right")},
     },
 
     // boss024: Stallion (Balio & Sunder fused multi-part boss)
@@ -230,11 +179,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss024",
         .display_name = "Stallion",
         .part_count = kThreeParts,
-        .parts = {MakePart("Stallion Torso"), MakePart("Balio Head"), MakePart("Sunder Head"), kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = Boss024OnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Stallion Torso"), Part("Balio Head"), Part("Sunder Head")},
+        .on_tick = TickStallion,
     },
 
     // boss025: Beyd Training & Zig Duel
@@ -243,11 +189,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss025",
         .display_name = "Zig Duel",
         .part_count = 1u,
-        .parts = {MakePart("Zig"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Zig")},
     },
 
     // boss028: Garr Arena
@@ -256,12 +198,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss028",
         .display_name = "Garr Arena",
         .part_count = 1u,
-        .parts = {MakePart("Garr", kRecGarrArena, 0u), kPartNone, kPartNone, kPartNone},
+        .parts = {Part("Garr", kRecGarrArena, 0u)},
         .restore_scene_record = kRecGarrArena,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss029: Dolphin
@@ -270,11 +208,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss029",
         .display_name = "Dolphin",
         .part_count = 1u,
-        .parts = {MakePart("Dolphin"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Dolphin")},
     },
 
     // boss030: Gisshan (Scylla & Charybdis 3-part)
@@ -283,11 +217,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss030",
         .display_name = "Gisshan",
         .part_count = kThreeParts,
-        .parts = {MakePart("Gisshan"), MakePart("Scylla"), MakePart("Charybdis"), kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Gisshan"), Part("Scylla"), Part("Charybdis")},
     },
 
     // boss031: Garr (Angel Tower)
@@ -296,11 +226,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss031",
         .display_name = "Garr",
         .part_count = kTwoParts,
-        .parts = {MakePart("Garr"), MakePart("Garr Spear", 0u, 1u, false, true), kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = Boss031OnEnding,
+        .parts = {Part("Garr"), OverlayPart("Garr Spear", 1u)},
+        .on_ending = DecideGarrContestEnding,
     },
 
     // boss032: Dragon Zombie
@@ -309,11 +236,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss032",
         .display_name = "Dragon Zombie",
         .part_count = 1u,
-        .parts = {MakePart("Dragon Zombie"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Dragon Zombie")},
     },
 
     // boss033: Guardian Dive (retreat HP + dive attack overlay)
@@ -322,13 +245,9 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss033",
         .display_name = "Guardian",
         .part_count = kTwoParts,
-        .parts = {MakePart("Guardian Body"), MakePart("Dive Overlay", 0u, 1u, false, true), kPartNone, kPartNone},
+        .parts = {Part("Guardian Body"), OverlayPart("Dive Overlay", 1u)},
         .has_retreat_hp = true,
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss034: Mikba + Berserk Rei Weretiger hook + spinning defeat
@@ -337,16 +256,14 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss034",
         .display_name = "Mikba",
         .part_count = kTwoParts,
-        .parts = {MakePart("Mikba Demon", kBoss034HumanFormSceneRecord, 0u),
-                  MakePart("Mikba Aura", 0u, 1u, false, true), kPartNone, kPartNone},
+        .parts = {Part("Mikba Demon", kMikbaWeretiger.human_form_scene_record, 0u), OverlayPart("Mikba Aura", 1u)},
         .has_weretiger_hook = true,
         .has_spin_defeat = true,
         .emits_overlay_prims = true,
-        .restore_scene_record = kBoss034HumanFormSceneRecord,
-        .on_init = BossSharedInit,
-        .on_event = Boss034OnEvent,
-        .on_tick = Boss034OnTick,
-        .on_ending = Boss034OnEnding,
+        .restore_scene_record = kMikbaWeretiger.human_form_scene_record,
+        .on_event = OnMikbaWeretigerEvent,
+        .on_tick = TickMikbaWeretiger,
+        .on_ending = DecideMikbaWeretigerEnding,
     },
 
     // boss035: Gaist
@@ -355,12 +272,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss035",
         .display_name = "Gaist",
         .part_count = kTwoParts,
-        .parts = {MakePart("Gaist"), MakePart("Gaist Flame", 0u, 1u, false, true), kPartNone, kPartNone},
+        .parts = {Part("Gaist"), OverlayPart("Gaist Flame", 1u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss036: Angler
@@ -369,11 +282,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss036",
         .display_name = "Angler",
         .part_count = kTwoParts,
-        .parts = {MakePart("Angler Body"), MakePart("Angler Lure"), kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Angler Body"), Part("Angler Lure")},
     },
 
     // boss037: Elder (multi-part body)
@@ -382,11 +291,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss037",
         .display_name = "Elder",
         .part_count = kThreeParts,
-        .parts = {MakePart("Elder Core"), MakePart("Elder Left Arm"), MakePart("Elder Right Arm"), kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Elder Core"), Part("Elder Left Arm"), Part("Elder Right Arm")},
     },
 
     // boss038: Black Ship Ammonite
@@ -395,11 +300,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss038",
         .display_name = "Ammonite",
         .part_count = kTwoParts,
-        .parts = {MakePart("Ammonite Shell"), MakePart("Ammonite Tentacles"), kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Ammonite Shell"), Part("Ammonite Tentacles")},
     },
 
     // boss040: Huge Slug
@@ -408,11 +309,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss040",
         .display_name = "Huge Slug",
         .part_count = 1u,
-        .parts = {MakePart("Huge Slug"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Huge Slug")},
     },
 
     // boss042: Sample 4 / Container Boss
@@ -421,11 +318,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss042",
         .display_name = "Sample 4",
         .part_count = 1u,
-        .parts = {MakePart("Sample 4"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Sample 4")},
     },
 
     // boss049: Manmo
@@ -434,11 +327,7 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss049",
         .display_name = "Manmo",
         .part_count = 1u,
-        .parts = {MakePart("Manmo"), kPartNone, kPartNone, kPartNone},
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
+        .parts = {Part("Manmo")},
     },
 
     // boss050: Elder Archmage (attack effect overlay)
@@ -447,12 +336,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss050",
         .display_name = "Elder Archmage",
         .part_count = kTwoParts,
-        .parts = {MakePart("Archmage Body"), MakePart("Attack Overlay", 0u, 1u, false, true), kPartNone, kPartNone},
+        .parts = {Part("Archmage Body"), OverlayPart("Attack Overlay", 1u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss051: Chimera (multi-part + strike overlay)
@@ -461,13 +346,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss051",
         .display_name = "Chimera",
         .part_count = kThreeParts,
-        .parts = {MakePart("Chimera Body"), MakePart("Chimera Head"), MakePart("Strike Overlay", 0u, 2u, false, true),
-                  kPartNone},
+        .parts = {Part("Chimera Body"), Part("Chimera Head"), OverlayPart("Strike Overlay", 2u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss052: Teepo (multi-part + cast overlay)
@@ -476,13 +356,8 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss052",
         .display_name = "Teepo",
         .part_count = kThreeParts,
-        .parts = {MakePart("Teepo Body"), MakePart("Teepo Wings"), MakePart("Cast Overlay", 0u, 2u, false, true),
-                  kPartNone},
+        .parts = {Part("Teepo Body"), Part("Teepo Wings"), OverlayPart("Cast Overlay", 2u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss054: Dragon Lord (multi-part + barrage drop projectile)
@@ -491,14 +366,10 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss054",
         .display_name = "Dragon Lord",
         .part_count = kThreeParts,
-        .parts = {MakePart("Dragon Lord Core", kRecDragonLord, 0u), MakePart("Dragon Lord Head", kRecDragonLord, 1u),
-                  MakePart("Barrage Overlay", 0u, 2u, false, true), kPartNone},
+        .parts = {Part("Dragon Lord Core", kRecDragonLord, 0u), Part("Dragon Lord Head", kRecDragonLord, 1u),
+                  OverlayPart("Barrage Overlay", 2u)},
         .emits_overlay_prims = true,
         .restore_scene_record = kRecDragonLord,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = BossSharedOnTick,
-        .on_ending = BossSharedOnEnding,
     },
 
     // boss055: Myria (4-layer multi-part body + Holocaust overlay)
@@ -507,22 +378,17 @@ constexpr std::array<BossOverlayProgram, kBossOverlayCount> kAllBossPrograms{{
         .name = "boss055",
         .display_name = "Myria",
         .part_count = kFourParts,
-        .parts = {MakePart("Myria Lower Layer", 0u, 0u, false, false),
-                  MakePart("Myria Upper Layer", 0u, 1u, false, false),
-                  MakePart("Myria Core Layer", 0u, 2u, true, false),
-                  MakePart("Myria Holocaust Overlay", 0u, 3u, false, true)},
+        .parts = {LayerPart("Myria Lower Layer", 0u), LayerPart("Myria Upper Layer", 1u),
+                  Part("Myria Core Layer", 0u, 2u), OverlayPart("Myria Holocaust Overlay", 3u)},
         .emits_overlay_prims = true,
-        .on_init = BossSharedInit,
-        .on_event = BossSharedOnEvent,
-        .on_tick = Boss055OnTick,
-        .on_ending = BossSharedOnEnding,
+        .on_tick = TickMyriaFinal,
     },
 }};
 
 } // namespace
 
-void RegisterAllBossPrograms(ProgramRegistry<BossOverlayProgram>& registry) {
-    for (const BossOverlayProgram& prog : kAllBossPrograms) {
+void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry) {
+    for (const BossEncounter& prog : kAllBosses) {
         registry.Register(prog.boss_id, prog.name, prog);
     }
 }

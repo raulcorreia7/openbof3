@@ -4,6 +4,7 @@
 // Act 1 spell runner, and 2D PSX primitive emitter contract.
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/story/ids.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
@@ -11,6 +12,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace bof3::story::spells {
@@ -24,27 +26,32 @@ using ::core::u8;
 using ::core::usize;
 using ::core::Vec3;
 
-inline constexpr usize kBMagicOverlayCount = 124u;
-inline constexpr i16 kBMagicDefaultCameraPitch = -682;
-inline constexpr i16 kBMagicCameraShakeDelta = 20;
-inline constexpr u8 kDragonFormWhelp = 0u;
-inline constexpr u8 kDragonFormKaiser = 1u;
-inline constexpr u8 kDragonFormTiamat = 2u;
+inline constexpr usize kSpellCount = 124u;
+inline constexpr i16 kDefaultSpellCameraPitch = -682;
+inline constexpr i16 kSpellCameraShakeDelta = 20;
 
-inline constexpr u16 kMagicIdFlare = 1u;
-inline constexpr u16 kMagicIdFrost = 2u;
-inline constexpr u16 kMagicIdJolt = 3u;
-inline constexpr u16 kMagicIdElementStrike = 4u;
-inline constexpr u16 kMagicIdHeal = 6u;
-inline constexpr u16 kMagicIdVitalize = 8u;
-inline constexpr u16 kMagicIdChlorine = 9u;
-inline constexpr u16 kMagicIdPurify = 10u;
-inline constexpr u16 kMagicIdBuff = 12u;
-inline constexpr u16 kMagicIdSnapWave = 13u;
-inline constexpr u16 kMagicIdRevive = 15u;
-inline constexpr u16 kMagicIdEbonfire = 17u;
-inline constexpr u16 kMagicIdWhelpBreath = 20u;
-inline constexpr u16 kMagicIdProtect = 21u;
+enum class DragonForm : u8 {
+    Whelp = 0u,
+    Kaiser = 1u,
+    Tiamat = 2u,
+};
+
+enum class SpellId : u16 {
+    Flare = 1u,
+    Frost = 2u,
+    Jolt = 3u,
+    ElementStrike = 4u,
+    Heal = 6u,
+    Vitalize = 8u,
+    Chlorine = 9u,
+    Purify = 10u,
+    Buff = 12u,
+    SnapWave = 13u,
+    Revive = 15u,
+    Ebonfire = 17u,
+    WhelpBreath = 20u,
+    Protect = 21u,
+};
 
 enum class AbrMode : u8 {
     Average = 0,
@@ -165,7 +172,7 @@ private:
     std::vector<PsxPrimCommand> m_commands{};
 };
 
-enum class BMagicCategory : u8 {
+enum class SpellCategory : u8 {
     Elemental = 0,
     Breath,
     DragonTransform,
@@ -175,7 +182,7 @@ enum class BMagicCategory : u8 {
     BossSignature,
 };
 
-enum class BMagicPrimPattern : u8 {
+enum class SpellPattern : u8 {
     RingBurst = 0,
     BoltBeam,
     FlameColumn,
@@ -189,13 +196,39 @@ enum class BMagicPrimPattern : u8 {
     ScreenWave,
 };
 
-struct BMagicContext {
+enum class SpellFlag : u8 {
+    None = 0u,
+    PaletteFade = 1u << 0u,
+    CameraShake = 1u << 1u,
+    DragonArchive = 1u << 2u,
+};
+
+[[nodiscard]] constexpr SpellFlag operator|(SpellFlag a, SpellFlag b) noexcept {
+    return static_cast<SpellFlag>(std::to_underlying(a) | std::to_underlying(b));
+}
+
+[[nodiscard]] constexpr bool HasSpellFlag(SpellFlag mask, SpellFlag flag) noexcept {
+    return (std::to_underlying(mask) & std::to_underlying(flag)) != 0u;
+}
+
+struct SpellTiming {
+    u16 total_ticks = 30u;
+    u16 impact_tick = 15u;
+};
+
+struct SpellTint {
+    u8 r = 255u;
+    u8 g = 128u;
+    u8 b = 64u;
+};
+
+struct SpellState {
     u16 magic_id = 0u;
     u16 tick = 0u;
     Vec3 origin{0.0f, 0.0f, 0.0f};
     Vec3 target{2.0f, 0.0f, 0.0f};
-    u8 dragon_form = kDragonFormWhelp;
-    i16 camera_pitch = kBMagicDefaultCameraPitch;
+    DragonForm dragon_form = DragonForm::Whelp;
+    i16 camera_pitch = kDefaultSpellCameraPitch;
     i32 active_fade_slot = ::bof3::story::PsxPrimEmitter::kInvalidFadeSlot;
     bool impact_fired = false;
     bool finished = false;
@@ -205,18 +238,25 @@ struct BMagicContext {
     ::bof3::story::PsxPrimEmitter* prim_emitter = nullptr;
 };
 
-struct BMagicStepResult {
+struct SpellStepResult {
     bool impact_now = false;
     bool finished = false;
     bool camera_shook = false;
     bool palette_faded = false;
 };
 
-struct BMagicProgram {
+struct SpellProgram;
+
+[[nodiscard]] SpellStepResult StepDefaultSpell(const SpellProgram& program, SpellState& ctx);
+[[nodiscard]] SpellStepResult StepWhelpBreath(const SpellProgram& program, SpellState& ctx);
+[[nodiscard]] SpellStepResult StepDragonTransform(const SpellProgram& program, SpellState& ctx);
+[[nodiscard]] SpellStepResult StepBossSignature(const SpellProgram& program, SpellState& ctx);
+
+struct SpellProgram {
     u16 magic_id = 0u;
     StrView name{};
-    BMagicCategory category = BMagicCategory::Elemental;
-    BMagicPrimPattern pattern = BMagicPrimPattern::RingBurst;
+    SpellCategory category = SpellCategory::Elemental;
+    SpellPattern pattern = SpellPattern::RingBurst;
     PsxAbrMode abr = PsxAbrMode::Additive;
     u16 total_ticks = 30u;
     u16 impact_tick = 15u;
@@ -226,10 +266,10 @@ struct BMagicProgram {
     bool has_palette_fade = false;
     bool has_camera_shake = false;
     bool uses_dragon_archive = false;
-    BMagicStepResult (*on_tick)(const BMagicProgram& program, BMagicContext& ctx) = nullptr;
+    SpellStepResult (*on_tick)(const SpellProgram& program, SpellState& ctx) = StepDefaultSpell;
 };
 
-struct BMagicSpellDesc {
+struct ChildhoodSpellDesc {
     u16 magic_id = 0u;
     cstr name = "";
     u16 total_ticks = 30u;
@@ -239,7 +279,7 @@ struct BMagicSpellDesc {
     bool is_whelp_breath = false;
 };
 
-struct BMagicExecutionState {
+struct ChildhoodSpellState {
     u16 magic_id = 0u;
     u16 tick = 0u;
     i16 origin_x = 160;
@@ -255,22 +295,21 @@ struct BMagicExecutionState {
 
 class ChildhoodSpells {
 public:
-    [[nodiscard]] static std::optional<BMagicSpellDesc> Find(u16 magic_id) noexcept;
-    [[nodiscard]] static std::span<const BMagicSpellDesc> AllSpells() noexcept;
-    static void Begin(BMagicExecutionState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
+    [[nodiscard]] static std::optional<ChildhoodSpellDesc> Find(u16 magic_id) noexcept;
+    [[nodiscard]] static std::optional<ChildhoodSpellDesc> Find(SpellId spell) noexcept { return Find(Id(spell)); }
+    [[nodiscard]] static std::span<const ChildhoodSpellDesc> AllSpells() noexcept;
+    static void Begin(ChildhoodSpellState& state, u16 magic_id, i16 origin_x, i16 origin_y, i16 target_x,
                       i16 target_y) noexcept;
-    [[nodiscard]] static bool StepTick(BMagicExecutionState& state, PsxPrimEmitter& emitter);
+    static void Begin(ChildhoodSpellState& state, SpellId spell, i16 origin_x, i16 origin_y, i16 target_x,
+                      i16 target_y) noexcept {
+        Begin(state, Id(spell), origin_x, origin_y, target_x, target_y);
+    }
+    [[nodiscard]] static bool StepTick(ChildhoodSpellState& state, PsxPrimEmitter& emitter);
 };
 
-using SpellRegistry = ChildhoodSpells;
+void BeginSpell(SpellState& ctx, const SpellProgram& program, Vec3 origin, Vec3 target,
+                ::bof3::story::PsxPrimEmitter* emitter) noexcept;
 
-void BMagicBegin(BMagicContext& ctx, const BMagicProgram& program, Vec3 origin, Vec3 target,
-                 ::bof3::story::PsxPrimEmitter* emitter) noexcept;
-[[nodiscard]] BMagicStepResult BMagicSharedStepTick(const BMagicProgram& program, BMagicContext& ctx);
-[[nodiscard]] BMagicStepResult BMagicStepWhelpBreath(const BMagicProgram& program, BMagicContext& ctx);
-[[nodiscard]] BMagicStepResult BMagicStepDragonTransform(const BMagicProgram& program, BMagicContext& ctx);
-[[nodiscard]] BMagicStepResult BMagicStepBossSignature(const BMagicProgram& program, BMagicContext& ctx);
-
-void RegisterAllBMagicPrograms(ProgramRegistry<BMagicProgram>& registry);
+void RegisterAllSpells(ProgramRegistry<SpellProgram>& registry);
 
 } // namespace bof3::story::spells

@@ -143,8 +143,8 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     // Verify all 9 overlay families are natively registered in SceneHost.
     CHECK(host.Scenarios().Count() == 20u);
     CHECK(host.Areas().Count() == 201u);
-    CHECK(host.BMagic().Count() == story::spells::kBMagicOverlayCount);
-    CHECK(host.Bosses().Count() == story::boss::kBossOverlayCount);
+    CHECK(host.Spells().Count() == story::spells::kSpellCount);
+    CHECK(host.Bosses().Count() == story::boss::kBossCount);
 
     // 1. Childhood + Adult scenario chain (SCENA00..SCENA19)
     story::ScenarioHost shost{};
@@ -174,17 +174,17 @@ TEST_CASE("bof3_shell: full campaign E2E route across RW-01..50 (20 scenarios, 2
     for (const u32 bid : {1u, 13u, 34u, 55u}) {
         const auto* bprog = host.Bosses().Find(bid);
         REQUIRE(bprog != nullptr);
-        story::boss::BossOverlayContext bctx{};
+        story::boss::BossState bctx{};
         bctx.boss_id = bid;
         bctx.prim_emitter = &emitter;
         if (bprog->on_init != nullptr) bprog->on_init(*bprog, bctx);
         if (bprog->on_tick != nullptr) bprog->on_tick(*bprog, bctx);
     }
 
-    const auto* first_magic = host.BMagic().Find(1u);
+    const auto* first_magic = host.Spells().Find(1u);
     REQUIRE(first_magic != nullptr);
-    story::spells::BMagicContext mctx{};
-    story::spells::BMagicBegin(mctx, *first_magic, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
+    story::spells::SpellState mctx{};
+    story::spells::BeginSpell(mctx, *first_magic, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
     if (first_magic->on_tick != nullptr) {
         (void)first_magic->on_tick(*first_magic, mctx);
     }
@@ -1251,7 +1251,7 @@ TEST_CASE("bof3_shell: SCENA00 Dauna Mine wiring, CampScene actions/UI, WorldMap
     CHECK(StrView{host.ActiveModeName()} == "Field");
     CHECK(host.SceneNumber() == 5u);
     CHECK(host.SceneStep() == 0u);
-    CHECK(host.ActiveScenarioId() == story::kScenarioIdDaunaMine);
+    CHECK(host.ActiveScenarioId() == story::Id(story::Chapter::DaunaMine));
     CHECK(host.ScenarioState().scenario_id == 0u);
     CHECK_FALSE(host.ScenarioState().script_active);
     mock.last_sprites.clear();
@@ -1461,7 +1461,7 @@ TEST_CASE("bof3_shell: full-game audio cues, tactical battle, dragon transform, 
 
     // Multi-act story party setup + trailing followers on field.
     host.EnterField(24u, "area024");
-    host.RunScenarioInit(story::kScenarioIdAdultTimeskip);
+    host.RunScenarioInit(story::Id(story::Chapter::AdultTimeskip));
     if (auto* field = std::get_if<FieldScene>(&host.ActiveScene())) {
         CHECK(field->controller.Party().size() >= 2u);
     }
@@ -1695,7 +1695,7 @@ TEST_CASE("bof3_shell: 1:1 behavioral parity (Observe-on-cast, Escape roll, Lead
 
     // 1. Add a 2nd active member + a reserve member, set master + skills + ailments, and verify lossless snapshot!
     host.EnterField(24u, "area024");
-    host.RunScenarioInit(story::kScenarioIdAdultTimeskip);
+    host.RunScenarioInit(story::Id(story::Chapter::AdultTimeskip));
     REQUIRE(host.Roster().active_members.size() >= 2u);
     const sim::Entity ryu = host.Roster().active_members[0];
     party::MasterRoster::Enroll(host.Registry(), ryu, party::MasterId::Bunyan);
@@ -2201,7 +2201,7 @@ TEST_CASE("bof3_shell: Dev Room enforces blocking-area/cutscene refusal, zero en
     CHECK(host.TryEnterDevRoom() == DevRoomEntryVerdict::BlockedNotInGameplay);
 
     // Refused during Dauna Mine prologue blocking lock (scenario 1, step < 4).
-    host.RunScenarioInit(story::kScenarioIdDaunaMine);
+    host.RunScenarioInit(story::Id(story::Chapter::DaunaMine));
     host.EnterField(kDaunaMineAreaId, "area024", Vec3{6.0f, 0.0f, 7.0f});
     CHECK(host.CanEnterDevRoom() == DevRoomEntryVerdict::BlockedStoryLockArea);
     CHECK(host.TryEnterDevRoom() == DevRoomEntryVerdict::BlockedStoryLockArea);
@@ -2352,7 +2352,7 @@ TEST_CASE("bof3_shell: boss013 scripted defeat returns ToArea, ActivePlCharId an
         host.Registry().emplace<party::Vitals>(e, party::Vitals{.hp = 50, .ap = 10});
         (void)party::AddPartyMember(host.Roster(), e, true);
     }
-    CHECK(host.ActivePlCharId() == 0x012u);
+    CHECK(host.ActivePartyPresetId() == 0x012u);
 
     // Boss013 (Balio & Sunder) scripted defeat returns cleanly to field (not Title) with revived party HP >= 1.
     Enemy balio{};

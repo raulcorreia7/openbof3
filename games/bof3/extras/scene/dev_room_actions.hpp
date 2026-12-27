@@ -25,7 +25,7 @@ struct DevRoomActionContext {
     party::Inventory* inventory = nullptr;
     bof3::core::FlagBank* flags = nullptr;
     const bof3::core::CatalogView* catalog = nullptr;
-    const story::ProgramRegistry<story::boss::BossOverlayProgram>* bosses = nullptr;
+    const story::ProgramRegistry<story::boss::BossEncounter>* bosses = nullptr;
     EnhancedSettings* enhanced = nullptr;
     ScalingRuntimeState* scaling = nullptr;
     ::core::AchievementRegistry* achievements = nullptr;
@@ -42,7 +42,7 @@ void ApplyDevRoomPartyLevel(sim::EntityStore& reg, const party::PartyRoster& ros
                                                         ::core::i32& out_dragon_tier) noexcept;
 void UnlockAllDevRoomDragonGenes(bof3::core::FlagBank& flags) noexcept;
 [[nodiscard]] std::vector<Enemy>
-BuildDevRoomEncounterFoes(const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses,
+BuildDevRoomEncounterFoes(const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
                           const DevRoomEntitySpec& spec);
 
 } // namespace bof3::extras

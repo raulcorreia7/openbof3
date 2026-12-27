@@ -1,6 +1,6 @@
 #pragma once
 
-// [bof3:batl.overlays] Clean-room battle flow controller interfaces (init, combat step, victory/defeat).
+// [bof3:story.battle_flow] Clean-room battle flow controllers (setup, round loop, victory screen).
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
@@ -18,8 +18,9 @@ using ::core::Span;
 using ::core::u32;
 using ::core::u64;
 using ::core::u8;
-// batl_ini: battle encounter initialization (archive selection, entry camera, formation setup).
-struct BatlIniRequest {
+
+// Battle encounter initialization (archive selection, entry camera, formation setup).
+struct BattleInitRequest {
     i64 field_height = 0;
     u32 facing_direction = 0u;
     bool stream_sprites = true;
@@ -31,22 +32,22 @@ struct BatlIniRequest {
     u64 rng_seed = 0xB0F3'0001ULL;
 };
 
-struct BatlIniState {
+struct BattleInitState {
     BattleEntry::View entry_view{};
     BattleEntry::Archive archive = BattleEntry::Archive::Child;
     bof3::battle::FormationId formation = bof3::battle::FormationId::Normal;
     bool ready = false;
 };
 
-class BatlIniOverlay {
+class BattleSetup {
 public:
-    [[nodiscard]] static BatlIniState Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
-                                                 const BatlIniRequest& req, bof3::battle::TurnScheduler& scheduler,
-                                                 sim::DeterministicRng& rng);
+    [[nodiscard]] static BattleInitState Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
+                                                    const BattleInitRequest& req,
+                                                    bof3::battle::TurnScheduler& scheduler, sim::DeterministicRng& rng);
 };
 
-// batl_sub: battle round-loop controller (command select -> turn order -> turn execution -> round end).
-struct BatlSubOutcome {
+// Battle round-loop controller (command select -> turn order -> turn execution -> round end).
+struct BattleStepOutcome {
     bof3::battle::RoundPhase phase = bof3::battle::RoundPhase::CommandSelect;
     bool round_finished = false;
     bool victory = false;
@@ -61,7 +62,7 @@ struct BatlSubOutcome {
     u32 acted_ability_id = 0u;
 };
 
-struct BatlSubStepContext {
+struct BattleStepContext {
     sim::EntityStore& reg;
     const GameContent* content = nullptr;
     Span<const sim::Entity> allies{};
@@ -79,46 +80,39 @@ struct BatlSubStepContext {
     Span<const Enemy> enemy_defs{};
 };
 
-class BatlSubOverlay {
+class BattleRound {
 public:
-    static void BeginRound(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                           Span<const std::pair<sim::Entity, CommandChoice>> committed,
-                           const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
-                           sim::DeterministicRng& rng);
+    static void Begin(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
+                      Span<const std::pair<sim::Entity, CommandChoice>> committed,
+                      const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
+                      sim::DeterministicRng& rng);
 
-    [[nodiscard]] static BatlSubOutcome StepTurn(const BatlSubStepContext& ctx);
-
-    [[nodiscard]] static BatlSubOutcome
-    StepTurn(sim::EntityStore& reg, const GameContent* content, Span<const sim::Entity> allies,
-             Span<const sim::Entity> enemies, Span<const std::pair<sim::Entity, CommandChoice>> committed,
-             bof3::battle::FormationId formation, u8& escape_attempts, bool is_scripted,
-             const bof3::battle::CombatOptions& opts, bof3::battle::TurnScheduler& scheduler,
-             const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-             party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr, Span<const Enemy> enemy_defs = {});
+    [[nodiscard]] static BattleStepOutcome Step(const BattleStepContext& ctx);
 };
 
-// batl_end: retail victory screen state machine (EXP split -> level-up -> Zenny + drops -> exit to area).
-enum class BatlEndStep : u8 {
+// Victory screen state machine (EXP split -> level-up -> Zenny + drops -> exit to area).
+enum class VictoryStep : u8 {
     ExpSplit = 0,
     LevelUp = 1,
     ZennyAndDrops = 2,
     ReturnToArea = 3,
 };
 
-struct BatlEndState {
-    BatlEndStep step = BatlEndStep::ExpSplit;
+struct VictoryState {
+    VictoryStep step = VictoryStep::ExpSplit;
     bof3::battle::RewardSummary rewards{};
     bool finished = false;
 };
 
-class BatlEndOverlay {
+class BattleVictory {
 public:
-    [[nodiscard]] static BatlEndState
-    BeginVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies, Span<const sim::Entity> party_entities,
-                 const bof3::battle::CombatOptions& opts, const bof3::battle::CombatResolver& resolver,
-                 sim::DeterministicRng& rng, party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
+    [[nodiscard]] static VictoryState Begin(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
+                                            Span<const sim::Entity> party_entities,
+                                            const bof3::battle::CombatOptions& opts,
+                                            const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
+                                            party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
 
-    static bool AdvanceStep(BatlEndState& state, bool confirm_pressed) noexcept;
+    static bool Advance(VictoryState& state, bool confirm_pressed) noexcept;
 };
 
 } // namespace bof3::story::battle

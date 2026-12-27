@@ -244,7 +244,7 @@ void UnlockAllDevRoomDragonGenes(bof3::core::FlagBank& flags) noexcept {
     for (u32 g = 0u; g < kTotalDragonGenes; ++g) flags.Set(kGeneFlagBase + g);
 }
 
-std::vector<Enemy> BuildDevRoomEncounterFoes(const story::ProgramRegistry<story::boss::BossOverlayProgram>& bosses,
+std::vector<Enemy> BuildDevRoomEncounterFoes(const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
                                              const DevRoomEntitySpec& spec) {
     std::vector<Enemy> foes{};
     const bool is_boss = (spec.role == DevRoomEntityRole::BossFight);

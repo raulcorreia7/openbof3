@@ -22,21 +22,6 @@ constexpr u32 kCollapseFrames = 3u;
 constexpr u32 kFlyoverFrames = 5u;
 constexpr u16 kDesertStepClockDelta = 16u;
 
-constexpr u32 kAreaAdultDaunaMine = 108u;
-constexpr u32 kAreaOgreRoad = 12u;
-constexpr u32 kAreaGarrTemple = 13u;
-constexpr u32 kAreaHiddenFactorySlug = 119u;
-constexpr u32 kAreaYggdrasilWyndia = 122u;
-constexpr u32 kAreaCliffGaist = 120u;
-constexpr u32 kAreaSteelGrave = 127u;
-constexpr u32 kAreaZigBoat = 131u;
-constexpr u32 kAreaBlackShipAmmonite = 134u;
-constexpr u32 kAreaDragnierElder = 144u;
-constexpr u32 kAreaOasis = 150u;
-constexpr u32 kAreaDesertManmo = 196u;
-constexpr u32 kAreaMyriaChimera = 197u;
-constexpr u32 kAreaEdenTeepo = 172u;
-constexpr u32 kAreaDaunaMineEntrance = 23u;
 constexpr u32 kSampleResetFlagA = 10u;
 constexpr u32 kSampleResetFlagB = 22u;
 constexpr i32 kCompassCenterX = 160;
@@ -54,7 +39,7 @@ TEST_CASE("RegisterAdultScenarios registers all 12 SCENA08..SCENA19 programs wit
     RegisterAdultScenarios(reg);
     CHECK(reg.Count() == kAdultScenarioCount);
 
-    for (u32 id = kAdultScenarioMinId; id <= kAdultScenarioMaxId; ++id) {
+    for (u32 id = Id(Chapter::AdultTimeskip); id <= Id(Chapter::NewGamePlus); ++id) {
         const auto name = std::format("scena{:02}", id);
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
@@ -86,116 +71,116 @@ TEST_CASE("Adult campaign SCENA08..SCENA14 progression covers timeskip, factory,
     host.prim_emitter = &emitter;
 
     // SCENA08: Zombie Dragon -> Ogre Road Rei -> Garr's Temple -> Advance SCENA09.
-    const auto* s08 = reg.Find(kScenarioIdAdultTimeskip);
+    const auto* s08 = reg.Find(Chapter::AdultTimeskip);
     REQUIRE(s08 != nullptr);
     s08->on_init(host);
-    host.state.area_id = kAreaAdultDaunaMine;
+    host.state.area_id = Id(Area::DaunaMineAdult);
     CHECK(s08->probe_position(host, 51u, 39u) == 0);
     s08->on_frame(host);
     host.state.battle_busy = false;
     s08->on_frame(host);
-    CHECK(host.TestFlag(kFlagAdultZombieDragonCleared));
+    CHECK(host.HasFlag(StoryFlag::AdultZombieDragonCleared));
     CHECK(emitter.PrimitiveCount() > 0u);
 
-    host.state.area_id = kAreaOgreRoad;
+    host.state.area_id = Id(Area::OgreRoad);
     CHECK(s08->probe_position(host, 47u, 31u) == 1);
     s08->on_frame(host);
     s08->on_frame(host);
-    CHECK(host.TestFlag(kFlagAdultReiReunited));
+    CHECK(host.HasFlag(StoryFlag::AdultReiReunited));
 
-    host.state.area_id = kAreaGarrTemple;
+    host.state.area_id = Id(Area::GarrTemple);
     CHECK(s08->probe_position(host, 28u, 3u) == 2);
     s08->on_frame(host);
-    CHECK(host.TestFlag(kFlagAdultGarrTempleCleared));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdHiddenFactory, true));
+    CHECK(host.HasFlag(StoryFlag::AdultGarrTempleCleared));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::HiddenFactory), true));
 
     // SCENA09: Hidden Factory Huge Slug + Yggdrasil.
-    const auto* s09 = reg.Find(kScenarioIdHiddenFactory);
+    const auto* s09 = reg.Find(Chapter::HiddenFactory);
     s09->on_init(host);
-    host.state.area_id = kAreaHiddenFactorySlug;
+    host.state.area_id = Id(Area::HiddenFactorySlug);
     CHECK(s09->probe_position(host, 18u, 14u) == 0);
     s09->on_frame(host);
     s09->on_frame(host);
-    CHECK(host.TestFlag(kFlagHiddenFactoryCleared));
-    host.state.area_id = kAreaYggdrasilWyndia;
+    CHECK(host.HasFlag(StoryFlag::HiddenFactoryCleared));
+    host.state.area_id = Id(Area::YggdrasilWyndia);
     CHECK(s09->probe_position(host, 24u, 16u) == 1);
     s09->on_frame(host);
-    CHECK(host.TestFlag(kFlagYggdrasilCommuneDone));
+    CHECK(host.HasFlag(StoryFlag::YggdrasilCommuneDone));
 
     // SCENA10: Cliff Gaist + Ship Parts Board (insufficient vs sufficient).
-    const auto* s10 = reg.Find(kScenarioIdSeaAndGuild);
+    const auto* s10 = reg.Find(Chapter::SeaAndGuild);
     s10->on_init(host);
-    host.state.area_id = kAreaCliffGaist;
+    host.state.area_id = Id(Area::CliffGaist);
     CHECK(s10->probe_position(host, 20u, 12u) == 0);
     s10->on_frame(host);
     s10->on_frame(host);
-    CHECK(host.TestFlag(kFlagGaistDefeated));
-    host.state.area_id = kAreaSteelGrave;
+    CHECK(host.HasFlag(StoryFlag::GaistDefeated));
+    host.state.area_id = Id(Area::SteelGrave);
     host.state.script_vars[0] = 2u;
     CHECK(s10->probe_position(host, 32u, 18u) == 1);
     s10->on_frame(host);
-    CHECK_FALSE(host.TestFlag(kFlagShipPartsComplete));
+    CHECK_FALSE(host.HasFlag(StoryFlag::ShipPartsComplete));
     host.state.script_vars[0] = static_cast<u8>(kShipPartsSufficient);
     CHECK(s10->probe_position(host, 32u, 18u) == 1);
     s10->on_frame(host);
-    CHECK(host.TestFlag(kFlagShipPartsComplete));
+    CHECK(host.HasFlag(StoryFlag::ShipPartsComplete));
 
     // SCENA11: Shisu Dish + Zig Boat.
-    const auto* s11 = reg.Find(kScenarioIdShisuVoyage);
+    const auto* s11 = reg.Find(Chapter::ShisuVoyage);
     s11->on_init(host);
-    host.state.area_id = kAreaIdShisuParch;
+    host.state.area_id = Id(Area::ParchShisu);
     CHECK(s11->probe_position(host, 14u, 10u) == 0);
     s11->on_frame(host);
-    CHECK(host.TestFlag(kFlagShisuDishServed));
-    host.state.area_id = kAreaZigBoat;
+    CHECK(host.HasFlag(StoryFlag::ShisuDishServed));
+    host.state.area_id = Id(Area::ZigBoat);
     CHECK(s11->probe_position(host, 16u, 20u) == 1);
     s11->on_frame(host);
-    CHECK(host.TestFlag(kFlagZigBoatCrossed));
+    CHECK(host.HasFlag(StoryFlag::ZigBoatCrossed));
 
     // SCENA12: Black Ship Boost Counter + Ammonite.
-    const auto* s12 = reg.Find(kScenarioIdBlackShip);
+    const auto* s12 = reg.Find(Chapter::BlackShip);
     s12->on_init(host);
-    host.state.area_id = kAreaIdBlackShipBoost;
+    host.state.area_id = Id(Area::BlackShipBoost);
     CHECK(s12->probe_position(host, 22u, 12u) == 0);
     for (u32 i = 0u; i < kBoostLoopIterations; ++i) {
         s12->on_frame(host);
     }
-    CHECK(host.TestFlag(kFlagBlackShipBoostCleared));
-    host.state.area_id = kAreaBlackShipAmmonite;
+    CHECK(host.HasFlag(StoryFlag::BlackShipBoostCleared));
+    host.state.area_id = Id(Area::BlackShipAmmonite);
     CHECK(s12->probe_position(host, 26u, 18u) == 1);
     s12->on_frame(host);
     s12->on_frame(host);
-    CHECK(host.TestFlag(kFlagAmmoniteDefeated));
+    CHECK(host.HasFlag(StoryFlag::AmmoniteDefeated));
 
     // SCENA13: Container Yard + Dragnier Elder.
-    const auto* s13 = reg.Find(kScenarioIdDragnier);
+    const auto* s13 = reg.Find(Chapter::Dragnier);
     s13->on_init(host);
-    host.state.area_id = kAreaIdContainerYard;
+    host.state.area_id = Id(Area::ContainerYard);
     CHECK(s13->probe_position(host, 30u, 16u) == 0);
     s13->on_frame(host);
-    CHECK(host.TestFlag(kFlagContainerYardCleared));
-    host.state.area_id = kAreaDragnierElder;
+    CHECK(host.HasFlag(StoryFlag::ContainerYardCleared));
+    host.state.area_id = Id(Area::DragnierElder);
     CHECK(s13->probe_position(host, 15u, 33u) == 1);
     s13->on_frame(host);
     s13->on_frame(host);
-    CHECK(host.TestFlag(kFlagDragnierElderDefeated));
+    CHECK(host.HasFlag(StoryFlag::DragnierElderDefeated));
 
     // SCENA14: Oasis -> Desert Manmo -> Caer Xhan Lift -> Myria Station.
-    const auto* s14 = reg.Find(kScenarioIdDesertCaerXhan);
+    const auto* s14 = reg.Find(Chapter::DesertCaerXhan);
     s14->on_init(host);
-    host.state.area_id = kAreaOasis;
+    host.state.area_id = Id(Area::Oasis);
     CHECK(s14->probe_position(host, 24u, 23u) == 0);
     s14->on_frame(host);
-    host.state.area_id = kAreaDesertManmo;
+    host.state.area_id = Id(Area::DesertManmo);
     CHECK(s14->probe_position(host, 22u, 16u) == 1);
     s14->on_frame(host);
     s14->on_frame(host);
-    CHECK(host.TestFlag(kFlagDesertCrossed));
-    host.state.area_id = kAreaIdCaerXhanLift;
+    CHECK(host.HasFlag(StoryFlag::DesertCrossed));
+    host.state.area_id = Id(Area::CaerXhanLift);
     CHECK(s14->probe_position(host, 18u, 12u) == 2);
     s14->on_frame(host);
-    CHECK(host.TestFlag(kFlagCaerXhanLiftCleared));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdMyriaStation, true));
+    CHECK(host.HasFlag(StoryFlag::CaerXhanLiftCleared));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::MyriaStation), true));
 }
 
 TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good Ending), Staff Roll Credits, Clear "
@@ -208,15 +193,15 @@ TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good 
         PsxPrimEmitter emitter;
         ScenarioHost host{};
         host.prim_emitter = &emitter;
-        const auto* s15 = reg.Find(kScenarioIdMyriaStation);
+        const auto* s15 = reg.Find(Chapter::MyriaStation);
         REQUIRE(s15 != nullptr);
         s15->on_init(host);
-        host.state.area_id = kAreaIdMyriaStationRoom;
+        host.state.area_id = Id(Area::MyriaStationRoom);
         CHECK(s15->probe_position(host, 49u, 40u) == 2);
-        host.state.script_vars[0] = kMyriaChoiceAccept;
+        host.state.script_vars[0] = Id(MyriaEndingChoice::Accept);
         s15->on_frame(host);
-        CHECK(host.TestFlag(kFlagEndingBadAccepted));
-        CHECK_FALSE(host.TestFlag(kFlagMyriaFinalDefeated));
+        CHECK(host.HasFlag(StoryFlag::EndingBadAccepted));
+        CHECK_FALSE(host.HasFlag(StoryFlag::MyriaFinalDefeated));
         CHECK(emitter.ActivePaletteFadeCount() == 1u);
         CHECK(HasAction(host, ScenarioAction::Kind::FadeOut));
     }
@@ -226,37 +211,37 @@ TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good 
         PsxPrimEmitter emitter;
         ScenarioHost host{};
         host.prim_emitter = &emitter;
-        const auto* s15 = reg.Find(kScenarioIdMyriaStation);
+        const auto* s15 = reg.Find(Chapter::MyriaStation);
         s15->on_init(host);
 
         // Chimera + Teepo prerequisites.
-        host.state.area_id = kAreaMyriaChimera;
+        host.state.area_id = Id(Area::MyriaChimera);
         CHECK(s15->probe_position(host, 20u, 18u) == 0);
         s15->on_frame(host);
         s15->on_frame(host);
-        CHECK(host.TestFlag(kFlagMyriaChimeraDefeated));
+        CHECK(host.HasFlag(StoryFlag::MyriaChimeraDefeated));
 
-        host.state.area_id = kAreaEdenTeepo;
+        host.state.area_id = Id(Area::EdenTeepo);
         CHECK(s15->probe_position(host, 24u, 14u) == 1);
         s15->on_frame(host);
         s15->on_frame(host);
-        CHECK(host.TestFlag(kFlagMyriaTeepoDefeated));
+        CHECK(host.HasFlag(StoryFlag::MyriaTeepoDefeated));
 
         // Refuse Myria -> Final Boss battle -> victory -> collapse escape -> Advance SCENA17.
-        host.state.area_id = kAreaIdMyriaStationRoom;
+        host.state.area_id = Id(Area::MyriaStationRoom);
         CHECK(s15->probe_position(host, 49u, 40u) == 2);
-        host.state.script_vars[0] = kMyriaChoiceRefuse;
+        host.state.script_vars[0] = Id(MyriaEndingChoice::Refuse);
         s15->on_frame(host);
         s15->on_frame(host);
-        CHECK(host.TestFlag(kFlagMyriaFinalDefeated));
+        CHECK(host.HasFlag(StoryFlag::MyriaFinalDefeated));
         for (u32 i = 0u; i < kCollapseFrames; ++i) {
             s15->on_frame(host);
         }
-        CHECK(host.TestFlag(kFlagMyriaEscapeComplete));
-        CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdEndingCredits, true));
+        CHECK(host.HasFlag(StoryFlag::MyriaEscapeComplete));
+        CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::EndingCredits), true));
 
         // SCENA17: Good Ending flyover -> Credits -> Clear Save (flag 146, reset 9..22, Dragnier Surface).
-        const auto* s17 = reg.Find(kScenarioIdEndingCredits);
+        const auto* s17 = reg.Find(Chapter::EndingCredits);
         s17->on_init(host);
         host.state.script_vars[0] = static_cast<u8>(kSampleCreditsLines);
         host.SetFlag(kSampleResetFlagA, true);
@@ -264,17 +249,17 @@ TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good 
         for (u32 i = 0u; i < kFlyoverFrames; ++i) {
             s17->on_frame(host);
         }
-        CHECK(host.TestFlag(kFlagEndingGoodComplete));
+        CHECK(host.HasFlag(StoryFlag::EndingGoodComplete));
         for (u32 i = 0u; i < kSampleCreditsLines; ++i) {
             s17->on_frame(host);
         }
-        CHECK(host.TestFlag(kFlagCreditsRollComplete));
+        CHECK(host.HasFlag(StoryFlag::CreditsRollComplete));
         s17->on_frame(host);
-        CHECK(host.TestFlag(kFlagClearSaveComplete));
+        CHECK(host.HasFlag(StoryFlag::ClearSaveComplete));
         CHECK_FALSE(host.TestFlag(kSampleResetFlagA));
         CHECK_FALSE(host.TestFlag(kSampleResetFlagB));
         s17->on_frame(host);
-        CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdNewGamePlus, true));
+        CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::NewGamePlus), true));
 
         // Dedicated pixel-accurate retail Staff Roll Credits helper.
         EndingCreditsState credits{.total_lines = kSampleCreditsLines};
@@ -285,29 +270,29 @@ TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good 
         }
         CHECK(credits.finished);
         CHECK(credits.line_index == kSampleCreditsLines);
-        CHECK(ticks == (kSampleCreditsLines * kCreditsLineHeightPx) - 1u);
+        CHECK(ticks == (kSampleCreditsLines * kCreditsLayout.line_height_px) - 1u);
         CHECK(emitter.PrimitiveCount() > 0u);
 
         // SCENA16 palette restore, SCENA18 rematch, SCENA19 PADR1 + NewGame+ carry-over.
-        const auto* s16 = reg.Find(kScenarioIdAdultTransition);
+        const auto* s16 = reg.Find(Chapter::AdultTransition);
         s16->on_init(host);
         CHECK(s16->probe_position(host, 10u, 10u) == 0);
         s16->on_frame(host);
 
-        const auto* s18 = reg.Find(kScenarioIdPostGameRematch);
+        const auto* s18 = reg.Find(Chapter::PostGameRematch);
         s18->on_init(host);
-        host.state.area_id = kAreaIdMyriaStationRoom;
+        host.state.area_id = Id(Area::MyriaStationRoom);
         CHECK(s18->probe_position(host, 49u, 40u) == 0);
         s18->on_frame(host);
         s18->on_frame(host);
 
-        const auto* s19 = reg.Find(kScenarioIdNewGamePlus);
+        const auto* s19 = reg.Find(Chapter::NewGamePlus);
         s19->on_init(host);
-        host.state.area_id = kClearSaveSpawnArea;
+        host.state.area_id = Id(kClearSave.spawn.area);
         host.state.pressed_mask = kPadR1Trigger;
         CHECK(s19->probe_position(host, 15u, 33u) == kProbeNgPlus);
         s19->on_frame(host);
-        CHECK(host.TestFlag(kFlagNewGamePlusArmed));
+        CHECK(host.HasFlag(StoryFlag::NewGamePlusArmed));
 
         const NewGamePlusResult ngp = BuildNewGamePlusCarryover(host, {
                                                                           .clear_count = 1u,
@@ -315,16 +300,16 @@ TEST_CASE("SCENA15..SCENA19 cover both endings (Accept Bad Ending / Refuse Good 
                                                                           .unlocked_gene_mask = kSampleGeneMask,
                                                                           .unlocked_master_mask = kSampleMasterMask,
                                                                       });
-        CHECK(ngp.start_scenario_id == kScenarioIdDaunaMine);
-        CHECK(ngp.start_area_id == kAreaDaunaMineEntrance);
+        CHECK(ngp.start_scenario_id == Id(Chapter::DaunaMine));
+        CHECK(ngp.start_area_id == Id(Area::DaunaMineEntrance));
         CHECK(ngp.clear_count == 2u);
         CHECK(ngp.zenny == kSampleZenny);
         CHECK(ngp.unlocked_gene_mask == kSampleGeneMask);
         CHECK(ngp.unlocked_master_mask == kSampleMasterMask);
         CHECK(ngp.clear_flag_set);
-        CHECK(host.TestFlag(kFlagClearSaveComplete));
-        CHECK_FALSE(host.TestFlag(kFlagMyriaFinalDefeated));
-        CHECK_FALSE(host.TestFlag(kFlagDesertCrossed));
+        CHECK(host.HasFlag(StoryFlag::ClearSaveComplete));
+        CHECK_FALSE(host.HasFlag(StoryFlag::MyriaFinalDefeated));
+        CHECK_FALSE(host.HasFlag(StoryFlag::DesertCrossed));
     }
 }
 
@@ -333,7 +318,7 @@ TEST_CASE("RegisterAdultAreas registers all 85 area116..area200 handlers with sh
     RegisterAdultAreas(reg);
     CHECK(reg.Count() == kAdultAreaCount);
 
-    for (const u32 id : {kAdultAreaMinId, kAreaIdShisuParch, kAreaIdDesertOfDeath, kAdultAreaMaxId}) {
+    for (const u32 id : {kAdultAreaMinId, Id(Area::ParchShisu), Id(Area::DesertOfDeath), kAdultAreaMaxId}) {
         const auto name = std::format("area{:03}", id);
         const auto* area = reg.Find(id);
         REQUIRE(area != nullptr);
@@ -356,13 +341,13 @@ TEST_CASE("RegisterAdultAreas registers all 85 area116..area200 handlers with sh
     }
 
     // Verify landmark display names and palette overrides.
-    CHECK(reg.Find(kAreaIdShisuParch)->display_name == "Parch");
-    CHECK(reg.Find(kAreaIdContainerYard)->display_name == "Container Yard");
-    CHECK(reg.Find(kAreaIdCaerXhanLift)->display_name == "Caer Xhan Lift Area");
-    CHECK(reg.Find(kAreaIdMyriaStationRoom)->display_name == "Myria Station Myria Room");
-    CHECK(reg.Find(kAreaIdDesertOfDeath)->display_name == "Desert of Death Map");
-    CHECK(reg.Find(kAreaIdEndGameSave)->display_name == "End Game Save");
-    CHECK(reg.Find(kAreaIdEndGameEpilogue)->display_name == "End Game Epilogue");
+    CHECK(reg.Find(Area::ParchShisu)->display_name == "Parch");
+    CHECK(reg.Find(Area::ContainerYard)->display_name == "Container Yard");
+    CHECK(reg.Find(Area::CaerXhanLift)->display_name == "Caer Xhan Lift Area");
+    CHECK(reg.Find(Area::MyriaStationRoom)->display_name == "Myria Station Myria Room");
+    CHECK(reg.Find(Area::DesertOfDeath)->display_name == "Desert of Death Map");
+    CHECK(reg.Find(Area::EndGameSave)->display_name == "End Game Save");
+    CHECK(reg.Find(Area::EndGameEpilogue)->display_name == "End Game Epilogue");
 }
 
 TEST_CASE("area130 Shisu cooking/herb mini-arc evaluates ingredients and emits Parch spin/ring primitives") {
@@ -377,7 +362,7 @@ TEST_CASE("area130 Shisu cooking/herb mini-arc evaluates ingredients and emits P
     CHECK(perfect.shaly_seed_count == 1u);
 
     PsxPrimEmitter emitter;
-    Area130EmitParchSpinFx(perfect, &emitter);
+    EmitShisuParchSpinFx(perfect, &emitter);
     CHECK(emitter.PrimitiveCount() == 2u);
 
     ShisuCookingState good{};
@@ -394,12 +379,12 @@ TEST_CASE("area130 Shisu cooking/herb mini-arc evaluates ingredients and emits P
 
 TEST_CASE("area189 Desert of Death star compass, day/night clock, water drain, and Manmo trigger match retail") {
     CHECK(ClassifyDesertSky(0u) == DesertSkyPhase::Night);
-    CHECK(ClassifyDesertSky(kDesertOverlayDawnTick) == DesertSkyPhase::Dawn);
-    CHECK(ClassifyDesertSky(kDesertOverlayDayTick) == DesertSkyPhase::Day);
-    CHECK(ClassifyDesertSky(kDesertOverlayDuskTick) == DesertSkyPhase::Dusk);
+    CHECK(ClassifyDesertSky(kDesert.dawn_tick) == DesertSkyPhase::Dawn);
+    CHECK(ClassifyDesertSky(kDesert.day_tick) == DesertSkyPhase::Day);
+    CHECK(ClassifyDesertSky(kDesert.dusk_tick) == DesertSkyPhase::Dusk);
 
     DesertNavState nav{};
-    nav.camera_yaw = kDesertNorthStarAngle;
+    nav.camera_yaw = kDesert.north_star_angle;
     const DesertStarCompass north_view = ComputeDesertCompass(nav);
     CHECK(north_view.north_star.visible);
     CHECK(north_view.north_star.screen_x == kCompassCenterX);
@@ -409,15 +394,15 @@ TEST_CASE("area189 Desert of Death star compass, day/night clock, water drain, a
     // Night step drains 1 water and emits star quads.
     PsxPrimEmitter emitter;
     StepDesertNavigation(nav, -1, -1, kDesertStepClockDelta, &emitter);
-    CHECK(nav.water == kDesertOverlayInitialWater - kDesertOverlayNightWaterDrain);
+    CHECK(nav.water == kDesert.initial_water - kDesert.night_water_drain);
     CHECK(emitter.PrimitiveCount() > 0u);
 
     // Day step drains 3 water and emits no night stars.
     emitter.BeginFrame();
-    nav.clock = kDesertOverlayDayTick;
+    nav.clock = kDesert.day_tick;
     const u16 before_day = nav.water;
     StepDesertNavigation(nav, 0, -1, kDesertStepClockDelta, &emitter);
-    CHECK(nav.water == before_day - kDesertOverlayDayWaterDrain);
+    CHECK(nav.water == before_day - kDesert.day_water_drain);
     CHECK(emitter.PrimitiveCount() == 0u);
 
     // Dehydration triggers fatigue and HP drain when water reaches 0.
@@ -428,9 +413,9 @@ TEST_CASE("area189 Desert of Death star compass, day/night clock, water drain, a
     CHECK(nav.hp_drain_ticks == 1u);
 
     // Reaching Manmo trigger box (X in [22, 23], Y <= 16) arms Manmo encounter.
-    nav.cell_x = kDesertOverlayManmoMinX;
-    nav.cell_y = kDesertOverlayManmoMaxY;
-    StepDesertNavigation(nav, 0, 0, kDesertOverlayDayLength, &emitter);
+    nav.cell_x = kDesert.manmo_min_x;
+    nav.cell_y = kDesert.manmo_max_y;
+    StepDesertNavigation(nav, 0, 0, kDesert.day_length, &emitter);
     CHECK(nav.manmo_triggered);
     CHECK(nav.days_elapsed >= 1u);
 }
