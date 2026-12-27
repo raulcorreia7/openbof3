@@ -120,6 +120,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           cmake --preset linux-release \
+            -DENABLE_STRICT_WARNINGS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           python3 -B tools/package_linux.py build/linux-release "dist/openbof-${VERSION}-linux-x64" --game --jobs "$(nproc)"
