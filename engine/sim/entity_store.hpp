@@ -418,6 +418,26 @@ private:
     ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IHolder>> m_items{};
 };
 
+template <class ViewT, class... Ts> struct EntityEachRange {
+    ViewT view;
+
+    struct EachIter {
+        typename ViewT::Iterator it{};
+        bool operator==(const EachIter& o) const noexcept { return it == o.it; }
+        EachIter& operator++() noexcept {
+            ++it;
+            return *this;
+        }
+        [[nodiscard]] auto operator*() const noexcept {
+            const Entity e = *it;
+            return std::tuple<Entity, Ts&...>{e, it.view->template get<Ts>(e)...};
+        }
+    };
+
+    [[nodiscard]] EachIter begin() const noexcept { return EachIter{view.begin()}; }
+    [[nodiscard]] EachIter end() const noexcept { return EachIter{view.end()}; }
+};
+
 template <class StoreT, class IncludeTuple, class ExcludeTuple> class EntityView;
 
 template <class StoreT, class... Ts, class... Ex> class EntityView<StoreT, std::tuple<Ts...>, std::tuple<Ex...>> {
@@ -496,27 +516,7 @@ public:
         return pool->get(entity);
     }
 
-    struct EachRange {
-        const EntityView* view = nullptr;
-
-        struct EachIter {
-            Iterator it{};
-            bool operator==(const EachIter& o) const noexcept { return it == o.it; }
-            EachIter& operator++() noexcept {
-                ++it;
-                return *this;
-            }
-            [[nodiscard]] auto operator*() const noexcept {
-                const Entity e = *it;
-                return std::tuple<Entity, Ts&...>{e, it.view->template get<Ts>(e)...};
-            }
-        };
-
-        [[nodiscard]] EachIter begin() const noexcept { return EachIter{view->begin()}; }
-        [[nodiscard]] EachIter end() const noexcept { return EachIter{view->end()}; }
-    };
-
-    [[nodiscard]] EachRange each() const noexcept { return EachRange{this}; }
+    [[nodiscard]] auto each() const noexcept { return EntityEachRange<EntityView, Ts...>{*this}; }
 
     template <class Fn> void each(Fn&& fn) const {
         for (const Entity e : *this) {
