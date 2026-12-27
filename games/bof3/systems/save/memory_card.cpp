@@ -83,15 +83,15 @@ std::vector<byte> MakeBlankMemoryCard() {
     // Directory frames 1..15: free (0xA0), next=0xFFFF, checksum.
     for (usize slot = 1u; slot <= kPs1MemCardSlotCount; ++slot) {
         MutByteSpan dir{card.data() + slot * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
-        core::StoreLe<u32>(dir.data(), kPs1StateFree);
-        core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
+        ::core::StoreLe<u32>(dir.data(), kPs1StateFree);
+        ::core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
         UpdatePs1FrameChecksum(dir);
     }
 
     // Broken sector list frames 16..35: 0xFFFFFFFF + checksum.
     for (usize i = 0u; i < kPs1BrokenCount; ++i) {
         MutByteSpan frame{card.data() + (kPs1BrokenStartFrame + i) * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
-        core::StoreLe<u32>(frame.data(), kPs1BrokenSentinel);
+        ::core::StoreLe<u32>(frame.data(), kPs1BrokenSentinel);
         UpdatePs1FrameChecksum(frame);
     }
 
@@ -134,9 +134,9 @@ Expected<u32, MemoryCardError> WriteRetailSaveToCard(MutByteSpan card, u32 slot_
     const Str filename = FormatRetailSlotFilename(slot_1_based, product_prefix);
     MutByteSpan dir{card.data() + usize{slot_1_based} * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
     std::ranges::fill(dir, byte{0u});
-    core::StoreLe<u32>(dir.data(), kPs1StateInUseFirst);
-    core::StoreLe<u32>(dir.data() + kPs1DirSizeOffset, static_cast<u32>(kPs1MemCardBlockBytes));
-    core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
+    ::core::StoreLe<u32>(dir.data(), kPs1StateInUseFirst);
+    ::core::StoreLe<u32>(dir.data() + kPs1DirSizeOffset, static_cast<u32>(kPs1MemCardBlockBytes));
+    ::core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
     const usize copy_len = std::min(kPs1DirFilenameBytes, filename.size());
     std::memcpy(dir.data() + kPs1DirFilenameOffset, filename.data(), copy_len);
     UpdatePs1FrameChecksum(dir);
@@ -173,8 +173,8 @@ Expected<void, MemoryCardError> DeleteCardSlot(MutByteSpan card, u32 slot_1_base
 
     MutByteSpan dir{card.data() + usize{slot_1_based} * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
     std::ranges::fill(dir, byte{0u});
-    core::StoreLe<u32>(dir.data(), kPs1StateFree);
-    core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
+    ::core::StoreLe<u32>(dir.data(), kPs1StateFree);
+    ::core::StoreLe<u16>(dir.data() + kPs1DirNextBlockOffset, kPs1NextEnd);
     UpdatePs1FrameChecksum(dir);
 
     MutByteSpan blk{card.data() + usize{slot_1_based} * kPs1MemCardBlockBytes, kPs1MemCardBlockBytes};
@@ -200,7 +200,7 @@ Expected<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, MemoryCardError> 
         }
         info.occupied = true;
         info.filename = ReadDirFilename(dir);
-        info.size_bytes = core::LoadLe<u32>(dir.data() + kPs1DirSizeOffset);
+        info.size_bytes = ::core::LoadLe<u32>(dir.data() + kPs1DirSizeOffset);
         if (state != kPs1StateInUseFirst) {
             continue;
         }

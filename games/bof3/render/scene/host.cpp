@@ -129,7 +129,7 @@ void TriggerAreaEncounter(SceneHost& host, const FieldMap& area) {
     }
     if (foes.empty() && !area.units.empty()) foes.push_back(area.units.front());
     if (!foes.empty()) {
-        const i32 avg_lvl = extras::ComputePartyAverageLevel(host.Registry(), host.Roster().active_members);
+        const i32 avg_lvl = extras::ComputePartyAverageLevel(host.Roster());
         const u64 seed = static_cast<u64>(host.Rng().RawSeed()) ^ (host.TickCount() << 16u);
         foes = extras::RollDynamicEncounterPack(host.ScalingState(), area, foes, avg_lvl, seed);
         host.EnterBattle(0u, foes, false);
@@ -215,11 +215,11 @@ void HandleCampAction(SceneHost& host, menu::CampScene& camp, const menu::CampOu
         host.EnterMenu(menu::CampMenuTab::Skill, false);
         return;
     case menu::CampAction::InspectedMasterDoll: {
-        const sim::Entity leader =
+        const CharacterId leader =
             !host.Roster().active_members.empty() ? host.Roster().active_members.front() : host.Roster().leader;
-        if (leader != sim::kNullEntity && out.master_id < party::kMasterCount) {
+        if (leader.Valid() && out.master_id < party::kMasterCount) {
             const auto mid = static_cast<party::MasterId>(out.master_id);
-            party::MasterRoster::Enroll(host.Registry(), leader, mid);
+            party::MasterRoster::Enroll(host.Roster(), leader, mid);
             const auto& rec = host.Masters().Get(mid);
             camp.SetDialogue(
                 std::format("Apprenticed under Master {}!", rec.name.empty() ? StrView{rec.slug} : StrView{rec.name}));
@@ -231,7 +231,7 @@ void HandleCampAction(SceneHost& host, menu::CampScene& camp, const menu::CampOu
         auto& roster = host.Roster();
         const bool in_reserve = std::ranges::contains(roster.reserve_members, out.companion);
         if (in_reserve && roster.active_members.size() >= 2u) {
-            const sim::Entity outgoing = roster.active_members.back();
+            const CharacterId outgoing = roster.active_members.back();
             if (party::SwapActiveReserve(roster, outgoing, out.companion)) {
                 camp.SetDialogue("Swapped companion into active party!");
             }
@@ -286,13 +286,12 @@ bool StepOverlaySceneTick(SceneHost& host, SceneVariant& scene, const TickInputF
         }
         const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
         const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
-        const auto out = camp->scene.Tick(in.fixed_dt, ax, ay, in.pressed, host.Registry(), host.Roster());
+        const auto out = camp->scene.Tick(in.fixed_dt, ax, ay, in.pressed, host.Roster());
         HandleCampAction(host, camp->scene, out);
         return true;
     }
     if (auto* menu_scene = std::get_if<MenuScene>(&scene)) {
-        menu::CampMenuBindings bindings{&host.Registry(),
-                                        &host.Roster(),
+        menu::CampMenuBindings bindings{&host.Roster(),
                                         &host.Inventory(),
                                         host.Content(),
                                         &menu_scene->config,
@@ -313,7 +312,7 @@ bool StepOverlaySceneTick(SceneHost& host, SceneVariant& scene, const TickInputF
     }
     if (auto* inn = std::get_if<InnScene>(&scene)) {
         EmitMenuNavigationSfx(host, in.repeated, in.pressed);
-        (void)inn->controller.Tick(in.pressed, host.Registry(), host.Roster(), host.Inventory());
+        (void)inn->controller.Tick(in.pressed, host.Roster(), host.Inventory());
         if (!inn->controller.IsOpen()) host.ReturnToField();
         return true;
     }
@@ -517,7 +516,7 @@ bool SceneHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     EnsureDefaultParty();
     InitializeModdingAndAudio(services);
     m_render.ReleaseRetainedMeshes(services);
-    m_render.uploaded_stamps.clear();
+    m_render.ClearTextureCache();
     m_ui_presenter.Unload(services);
     if (m_content != nullptr && sdk::SupportsRender(services)) {
         (void)m_ui_presenter.Upload(services, *m_content);
@@ -541,7 +540,7 @@ void SceneHost::Unload(const sdk::HostServiceTable* services, bool /*is_reload*/
     m_spu_attached = false;
     m_services = nullptr;
     m_render.ReleaseRetainedMeshes(services);
-    m_render.uploaded_stamps.clear();
+    m_render.ClearTextureCache();
 }
 
 SceneKind SceneHost::ActiveSceneKind() const noexcept {
@@ -635,14 +634,14 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
 namespace {
 
 void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
-    auto& active = host.Roster().active_members;
+    auto& roster = host.Roster();
+    auto& active = roster.active_members;
     if (active.size() < 2u) return;
     std::ranges::rotate(active, active.begin() + 1);
-    host.Roster().leader = active.front();
-    auto& reg = host.Registry();
+    roster.leader = active.front();
     for (usize i = 0u; i < active.size(); ++i) {
-        if (auto* comb = reg.try_get<Combatant>(active[i])) {
-            comb->slot = static_cast<u32>(i);
+        if (auto* ch = roster.Find(active[i])) {
+            ch->combatant.slot = static_cast<u32>(i);
         }
     }
     host.PlaySfxCue(sfx::kLeaderAction);
@@ -669,7 +668,7 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     const field::FieldInput fi = BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y,
                                                  field.controller.Camera(), m_precision, m_autorun);
     if (fi.personal_action) PlaySfxCue(sfx::kLeaderAction);
-    const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
+    const field::FieldTickReport report = field.controller.Tick(area, fi, m_runtime.Physics());
     if (report.leader_switched) SyncRosterOnLeaderSwitch(*this);
     if (!report.personal_hits.empty()) ApplyPersonalActionHits(*this, field, area, report.personal_hits);
     SyncPartyPosArray(field, false, fi.dash);
@@ -788,7 +787,7 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 
 void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_services = services;
-    m_memory.BeginFrame(false);
+    m_runtime.Memory().BeginFrame(false);
     u32 held = 0u;
     u32 pressed = 0u;
     u32 repeated = 0u;
@@ -839,15 +838,14 @@ u32 SceneHost::ActivePartyPresetId() const noexcept {
         CharacterForm::None,
         CharacterForm::None,
     };
-    const auto& reg = m_world.Registry();
     constexpr usize kSlotTeepo = 3u;
     constexpr usize kSlotMomo = 4u;
     constexpr usize kSlotPeco = 5u;
     constexpr usize kSlotGarr = 6u;
     for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPartyGroupSlots; ++i) {
-        const sim::Entity m = m_roster.active_members[i];
-        if (!reg.valid(m)) continue;
-        switch (ResolvePartySpriteSlot(reg, m)) {
+        const CharacterId m = m_roster.active_members[i];
+        if (!m_roster.Contains(m)) continue;
+        switch (ResolvePartySpriteSlot(m_roster, m)) {
         case 0u:
             forms[i] = adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild;
             break;

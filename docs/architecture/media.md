@@ -12,7 +12,7 @@ The [native boot loader](../../games/bof3/assets/import/boot.cpp) reads the USA 
 
 The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The client presents each opening frame twice at 60 Hz. The first title tick follows the last black frame or the Start press. The client consumes that press so it cannot also skip the mural. In-game media previews keep their existing simulation clock.
 
-The [retail boot test](../../games/bof3/tests/retail_boot_and_dauna.py) checks every movie index, the title clock, Confirm during playback, Start to skip and audio on a dummy device. It compares decoded GPU pixels at the first frame, motion, settled logo and final black against native-size reference hashes. The [decoder test](../../games/bof3/assets/tests/media_overlays_parity_test.cpp) covers all 231 RGBA frames, including the tail available in the media browser.
+The [retail boot test](../../games/bof3/tests/retail_boot_and_dauna.py) checks every movie index, the title clock, Confirm during playback, Start to skip and audio on a dummy device. It compares decoded GPU pixels at the first frame, motion, settled logo and final black against native-size reference hashes. The [decoder test](../../games/bof3/assets/tests/importer_parity_test.cpp) covers all 231 RGBA frames, including the tail available in the media browser.
 
 ## Catalog and decoding
 
@@ -49,6 +49,6 @@ The [client media player](../../hosts/client/media.cpp) requests assets from the
 
 Offscreen frames report the requested score in `score`, the catalog entry playing in the callback in `active_media`, and the number of effects triggered this frame in `cues`. Zero can mean the startup score or silence.
 
-The [disc media tests](../../games/bof3/assets/tests/media_overlays_parity_test.cpp) check catalog counts, sound output, sample rates, movie timing and frame changes. The test needs `BOF3_DISC` to exercise the disc paths.
+The [disc media tests](../../games/bof3/assets/tests/importer_parity_test.cpp) check catalog counts, sound output, sample rates, movie timing and frame changes. The test needs `BOF3_DISC` to exercise the disc paths.
 
 For a slower audit, build the release tests and run `BOF3_AUDIT_MEDIA=1 ctest --test-dir build/linux-release -R games_bof3_media_overlays_parity --output-on-failure` with `BOF3_DISC` set. The test decodes every catalog entry and checks the mixer output for non-silent frames.

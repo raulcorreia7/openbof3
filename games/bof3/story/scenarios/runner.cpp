@@ -1,4 +1,5 @@
 // [bof3:story.scenario_runner] Data-driven scenario beat engine, ending credits, and NG+ carryover.
+// Source: bof3-decomp src/overlays/scenario/scena00/00/ .. scena19/00/
 
 #include <bof3/story/scenarios/scenario.hpp>
 

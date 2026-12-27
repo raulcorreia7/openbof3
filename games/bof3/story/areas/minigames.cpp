@@ -1,4 +1,5 @@
-// [bof3:area.adult_minigames] Clean-room Shisu cooking and Desert of Death navigation logic (SHISU / AREA189).
+// [bof3:area.adult_minigames] Shisu cooking and Desert of Death navigation logic (SHISU / AREA189).
+// Source: bof3-decomp src/overlays/area/area189/13/, src/overlays/area/shared/
 #include <bof3/story/areas/area.hpp>
 
 #include <algorithm>

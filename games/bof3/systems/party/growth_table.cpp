@@ -36,14 +36,28 @@ constexpr i32 kMinPost99HpGain = 4;
 }
 
 [[nodiscard]] i32 EvalStatGain(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 gain,
-                               ::core::StrID stat_tag, i64 next_level, sim::Entity member) {
+                               ::core::StrID stat_tag, i64 next_level, CharacterId member) {
     if (rules == nullptr || arena == nullptr) return gain;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"level"_id, static_cast<f64>(next_level)},
     }};
-    const auto res =
-        core::EvaluateArenaRule(*rules, *arena, "character.stat"_id, static_cast<f64>(gain), stat_tag, params, member);
+    const auto res = core::EvaluateArenaRule(*rules, *arena, "character.stat"_id, static_cast<f64>(gain), stat_tag,
+                                             params, member.Raw());
     return static_cast<i32>(std::llround(res.value));
+}
+
+void ApplyLevelStatGains(BaseAttributes& stats, const GrowthStep& step, const MasterStatDeltas& master_deltas,
+                         sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) {
+    stats.max_hp = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id, stats.max_hp + step.hp + master_deltas.hp, 1);
+    stats.max_ap = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id, stats.max_ap + step.ap + master_deltas.ap, 0);
+    stats.power =
+        ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.power + step.power + master_deltas.power, 1);
+    stats.defense =
+        ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.defense + step.defense + master_deltas.defense, 1);
+    stats.agility =
+        ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.agility + step.agility + master_deltas.agility, 1);
+    stats.intelligence = ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
+                                      stats.intelligence + step.intelligence + master_deltas.intelligence, 1);
 }
 
 } // namespace
@@ -130,14 +144,12 @@ i64 GrowthService::ExpRequiredForLevel(const core::CatalogView& catalog, StrView
     return QueryStep(catalog, char_slug, level).exp_threshold;
 }
 
-LevelUpSummary GrowthService::GrantExp(sim::EntityStore& reg, const core::CatalogView& catalog, sim::Entity member,
-                                       StrView char_slug, i64 exp_gain, sim::RulePipelineRegistry* rules,
-                                       ::core::FrameArena* arena) const {
-    LevelUpSummary summary{.member = member};
-    if (member == sim::kNullEntity || !reg.valid(member)) return summary;
-
-    auto& prog = reg.get_or_emplace<CharacterProgression>(member);
-    auto& stats = reg.get_or_emplace<PartyBaseStats>(member);
+LevelUpSummary GrowthService::GrantExp(Character& member, const core::CatalogView& catalog, StrView char_slug,
+                                       i64 exp_gain, sim::RulePipelineRegistry* rules, ::core::FrameArena* arena,
+                                       CharacterId member_id) const {
+    LevelUpSummary summary{.member = member_id};
+    auto& prog = member.progression;
+    auto& stats = member.base;
     summary.previous_level = prog.level;
     summary.new_level = prog.level;
 
@@ -157,32 +169,21 @@ LevelUpSummary GrowthService::GrantExp(sim::EntityStore& reg, const core::Catalo
         }
 
         GrowthStep step = QueryStep(catalog, char_slug, candidate_level);
-        step.hp = EvalStatGain(rules, arena, step.hp, "hp"_id, candidate_level, member);
-        step.ap = EvalStatGain(rules, arena, step.ap, "ap"_id, candidate_level, member);
-        step.power = EvalStatGain(rules, arena, step.power, "power"_id, candidate_level, member);
-        step.defense = EvalStatGain(rules, arena, step.defense, "defense"_id, candidate_level, member);
-        step.agility = EvalStatGain(rules, arena, step.agility, "agility"_id, candidate_level, member);
-        step.intelligence = EvalStatGain(rules, arena, step.intelligence, "intelligence"_id, candidate_level, member);
+        step.hp = EvalStatGain(rules, arena, step.hp, "hp"_id, candidate_level, member_id);
+        step.ap = EvalStatGain(rules, arena, step.ap, "ap"_id, candidate_level, member_id);
+        step.power = EvalStatGain(rules, arena, step.power, "power"_id, candidate_level, member_id);
+        step.defense = EvalStatGain(rules, arena, step.defense, "defense"_id, candidate_level, member_id);
+        step.agility = EvalStatGain(rules, arena, step.agility, "agility"_id, candidate_level, member_id);
+        step.intelligence =
+            EvalStatGain(rules, arena, step.intelligence, "intelligence"_id, candidate_level, member_id);
 
-        MasterLevelUpOutcome master_out{};
-        if (m_masters != nullptr) {
-            master_out = m_masters->ApplyLevelUp(reg, member, rules, arena);
-        }
+        const MasterLevelUpOutcome master_out =
+            m_masters != nullptr ? m_masters->ApplyLevelUp(member, member_id, rules, arena) : MasterLevelUpOutcome{};
 
         prog.level = candidate_level;
-        stats.max_hp = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id,
-                                    stats.max_hp + step.hp + master_out.applied_deltas.hp, 1);
-        stats.max_ap = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id,
-                                    stats.max_ap + step.ap + master_out.applied_deltas.ap, 0);
-        stats.power = ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
-                                   stats.power + step.power + master_out.applied_deltas.power, 1);
-        stats.defense = ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
-                                     stats.defense + step.defense + master_out.applied_deltas.defense, 1);
-        stats.agility = ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
-                                     stats.agility + step.agility + master_out.applied_deltas.agility, 1);
-        stats.intelligence =
-            ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
-                         stats.intelligence + step.intelligence + master_out.applied_deltas.intelligence, 1);
+        stats.level = candidate_level;
+        ApplyLevelStatGains(stats, step, master_out.applied_deltas, rules, arena);
+        member.dirty_stats = true;
 
         for (u8 i = 0u; i < step.skill_count; ++i) {
             if (prog.AddAbility(step.skills[i])) {
@@ -203,6 +204,14 @@ LevelUpSummary GrowthService::GrantExp(sim::EntityStore& reg, const core::Catalo
     }
 
     return summary;
+}
+
+LevelUpSummary GrowthService::GrantExp(PartyRoster& roster, const core::CatalogView& catalog, CharacterId member,
+                                       StrView char_slug, i64 exp_gain, sim::RulePipelineRegistry* rules,
+                                       ::core::FrameArena* arena) const {
+    auto* c = roster.Find(member);
+    if (c == nullptr) return LevelUpSummary{.member = member};
+    return GrantExp(*c, catalog, char_slug, exp_gain, rules, arena, member);
 }
 
 } // namespace bof3::party

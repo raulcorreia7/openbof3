@@ -78,7 +78,7 @@ struct PhysicsWorld::Impl {
 
     SpatialHashGrid static_grid{kDefaultSpatialCellSize};
     std::vector<usize> large_static_indices;
-    std::vector<Entity> query_entities;
+    std::vector<u64> query_ids;
     std::vector<usize> candidate_indices;
     ankerl::unordered_dense::map<u32, CharacterInput> input_map;
     bool static_grid_dirty = true;

@@ -1,16 +1,16 @@
-# OpenBOF Modding & Pack Reference
+# OpenBOF modding and pack reference
 
-## Try a dialogue preview pack
+## Built-in packs
 
-Select the [sample story pack](../games/bof3/packs/dialogue_preview/pack.toml) in a fresh profile:
+| Pack                                                               | Role                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| [`base`](../games/bof3/packs/base/pack.toml)                       | Base campaign rules manifest (`bof3.base`).                                                    |
+| [`enhanced_modern`](../games/bof3/packs/enhanced_modern/pack.toml) | Optional modern balance rules (enemy scaling, WorldTier, 2RN True Hit, drop pity, turn regen). |
+| [`vanilla_caps`](../games/bof3/packs/vanilla_caps/pack.toml)       | Opt-in classic console parity caps (party, stats, level, gear slots, stacks, zenny, food).     |
+| [`escape_rule`](../games/bof3/packs/escape_rule/pack.toml)         | Example strict Luau `combat_formula/escape` rule override.                                     |
+| [`menu_labels`](../games/bof3/packs/menu_labels/pack.toml)         | Example TOML `[[menu_label]]` localization override.                                           |
 
-```sh
-make run ARGS="--mod games/bof3/packs/dialogue_preview --profile build/dialogue-demo"
-```
-
-Enter the field and press **Select** (Backspace or R). **Up/Down** moves between choices, **Confirm** advances or chooses, and **Cancel** closes the preview. The preview does not advance the provider simulation while open. F6 reloads the story and locale files; a failed reload keeps the previous story, text and world state. An active story keeps its cursor and named state when reloaded with the same story ID.
-
-A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are deep-merged in selected-pack order for every line, speaker, choice and ending key. Select at most one story pack at a time; locale-only packs can overlay its text. The sample includes English and Japanese (`ja`) layers; the campaign preview selects English by default. Loading validates every referenced key before anything is installed.
+A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are deep-merged in selected-pack order for every line, speaker, choice and ending key. Select at most one story pack at a time; locale-only packs can overlay its text. Loading validates every referenced key before anything is installed.
 
 ## Try a live mod
 
@@ -113,7 +113,7 @@ The prior multi-stage modding libraries and Luau bridge are archived on branch `
 
 Run all `data.luau` scripts in pack order, then all `data-updates.luau` scripts, then all `data-final-fixes.luau` scripts. Only validated prototype changes carry over to play. Register event handlers, systems, rules and UI in the control script.
 
-The [Quick menus pack](../games/bof3/packs/quick_menus/scripts/data.luau) changes repeat timing and rewards. The [Fast start example](../games/bof3/packs/fast_start/README.md) shows all three phases. A minimal timing change uses the campaign’s `timing` category.
+The [enhanced_modern pack](../games/bof3/packs/enhanced_modern/scripts/data.luau) registers modern rules data, and the [escape_rule pack](../games/bof3/packs/escape_rule/scripts/data.luau) evaluates a strict Luau formula during stage 1. A minimal timing change uses the campaign’s `timing` category.
 
 ```luau
 data.extend({
@@ -138,7 +138,7 @@ end)
 
 The campaign runs `bof3.luau_damage_mod` once per positive party hit after the critical-hit calculation. The tag is `damage`. Enemy attacks and misses skip this callback. The campaign also exposes `bof3.luau_encounter_mod` for scaled field distance. Its tag is `encounter` and `rules.param("running")` returns 1 or 0. Both pipelines run the before, resolve and after stages. The runtime quarantines a rule that fails.
 
-F6 prepares new data, validates controls and media, and installs the new systems in the game’s simulation world. A rejected selection leaves the old callbacks, saves and live world intact. The game freezes disc archive contents at startup. Restart to apply [field edits](architecture/modding-and-assets.md#import-field-pack-edits) or other EMI changes. The SDK also supports [reloading a single control script](architecture/modding-and-assets.md#control-scripts).
+F6 prepares new data, validates controls and media, and installs the new systems in the game’s `sim::SimRuntime`. A rejected selection leaves the old callbacks, saves and live state intact. The game freezes disc archive contents at startup. Restart to apply [field edits](architecture/modding-and-assets.md#import-field-pack-edits) or other EMI changes. The SDK also supports [reloading a single control script](architecture/modding-and-assets.md#control-scripts).
 
 ## Custom areas in the SDK
 
@@ -151,7 +151,7 @@ The SDK exposes these records for games that implement custom areas. The campaig
 
 ## Classic limits
 
-The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau) declares optional rule pipelines. The campaign still uses fixed-width party and save records and has yet to connect all eight limits. The [wide_stats pack](../games/bof3/packs/wide_stats/pack.toml) changes [campaign progression limits](architecture/modding-and-assets.md#progression-limits) within those record widths.
+The [vanilla_caps pack](../games/bof3/packs/vanilla_caps/pack.toml) and its [control script](../games/bof3/packs/vanilla_caps/scripts/control.luau) opt back into classic console caps (party size, stats, level, gear slots, stacks, zenny, and village food) via rule pipelines. Without that pack, native C++23 gameplay runs uncapped. See [progression limits](architecture/modding-and-assets.md#progression-limits) for details.
 
 ## Total Conversions & Standalone Headless Boot
 

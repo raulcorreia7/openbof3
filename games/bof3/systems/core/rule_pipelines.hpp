@@ -7,7 +7,6 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/rule_pipeline.hpp>
 
 #include <array>
@@ -21,6 +20,7 @@ using ::core::Opt;
 using ::core::Span;
 using ::core::StrID;
 using ::core::StrView;
+using ::core::u64;
 using ::core::usize;
 
 inline constexpr usize kRulePipelineCount = 26u;
@@ -68,8 +68,8 @@ struct ArenaRuleParam {
 struct ArenaRuleContext {
     f64 value = 0.0;
     StrID tag{};
-    sim::Entity source = sim::kNullEntity;
-    sim::Entity target = sim::kNullEntity;
+    u64 source = 0u;
+    u64 target = 0u;
     Span<const ArenaRuleParam> params{};
 
     [[nodiscard]] Opt<f64> FindParam(StrID key) const noexcept {
@@ -94,8 +94,7 @@ void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 // Evaluates an ArenaRuleContext pipeline using `arena` for parameter storage (zero heap allocations).
 [[nodiscard]] RuleEvalResult EvaluateArenaRule(sim::RulePipelineRegistry& registry, FrameArena& arena, StrID pipeline,
                                                f64 base_value, StrID tag = {}, Span<const ArenaRuleParam> params = {},
-                                               sim::Entity source = sim::kNullEntity,
-                                               sim::Entity target = sim::kNullEntity);
+                                               u64 source = 0u, u64 target = 0u);
 
 // Evaluates a LuauRuleContext pipeline if registered and non-empty; returns base_value otherwise.
 [[nodiscard]] RuleEvalResult EvaluateLuauRule(const sim::RulePipelineRegistry* registry, StrID pipeline, f64 base_value,

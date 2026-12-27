@@ -105,7 +105,22 @@ void UnpackRgb555ToRgba8Scalar(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_
 
 void ExpandClut8ToRgba8Scalar(const u8* ENGINE_PIXEL_RESTRICT indices, const u32* ENGINE_PIXEL_RESTRICT palette_rgba,
                               u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count) noexcept {
-    for (usize i = 0u; i < pixel_count; ++i) {
+    constexpr usize kUnroll = 8u;
+    usize i = 0u;
+    for (; i + kUnroll <= pixel_count; i += kUnroll) {
+        const std::array<u32, kUnroll> block{{
+            palette_rgba[indices[i + 0u]],
+            palette_rgba[indices[i + 1u]],
+            palette_rgba[indices[i + 2u]],
+            palette_rgba[indices[i + 3u]],
+            palette_rgba[indices[i + 4u]],
+            palette_rgba[indices[i + 5u]],
+            palette_rgba[indices[i + 6u]],
+            palette_rgba[indices[i + 7u]],
+        }};
+        std::memcpy(dst + i * kRgba8Bytes, block.data(), sizeof(block));
+    }
+    for (; i < pixel_count; ++i) {
         const u32 px = palette_rgba[indices[i]];
         std::memcpy(dst + i * kRgba8Bytes, &px, sizeof(px));
     }
@@ -196,19 +211,60 @@ void UnpackRgb24ToRgba8Avx2(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXE
 }
 
   #if ENGINE_PIXEL_SIMD_X86_ATTR
+template <bool kZeroTransparent>
+__attribute__((target("avx2")))
+  #else
+template <bool kZeroTransparent>
+  #endif
+void UnpackRgb555ToRgba8Avx2Impl(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXEL_RESTRICT dst,
+                                 usize pixel_count) noexcept {
+    constexpr usize kAvx555Pixels = 16u;
+    constexpr i16 kRgb5Mul1053 = 1053;
+    constexpr int kRgb5Shift7 = 7;
+    constexpr int kByteShift8 = 8;
+    constexpr int kPermLo = 0x20;
+    constexpr int kPermHi = 0x31;
+    const __m256i mask5 = _mm256_set1_epi16(static_cast<i16>(kRgb5Mask));
+    const __m256i mul1053 = _mm256_set1_epi16(kRgb5Mul1053);
+    const __m256i alpha_hi = _mm256_set1_epi16(static_cast<i16>(0xFF00u));
+    const __m256i zero = _mm256_setzero_si256();
+    usize i = 0u;
+    for (; i + kAvx555Pixels <= pixel_count; i += kAvx555Pixels) {
+        const __m256i w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + i));
+        const __m256i r5 = _mm256_and_si256(w, mask5);
+        const __m256i g5 = _mm256_and_si256(_mm256_srli_epi16(w, static_cast<int>(kGreenShift)), mask5);
+        const __m256i b5 = _mm256_and_si256(_mm256_srli_epi16(w, static_cast<int>(kBlueShift)), mask5);
+        // Exact 0-LSB fixed-point: floor((v * 255) / 31) == (v * 1053) >> 7 for all v in [0..31].
+        const __m256i r8 = _mm256_srli_epi16(_mm256_mullo_epi16(r5, mul1053), kRgb5Shift7);
+        const __m256i g8 = _mm256_srli_epi16(_mm256_mullo_epi16(g5, mul1053), kRgb5Shift7);
+        const __m256i b8 = _mm256_srli_epi16(_mm256_mullo_epi16(b5, mul1053), kRgb5Shift7);
+        __m256i rg16 = _mm256_or_si256(r8, _mm256_slli_epi16(g8, kByteShift8));
+        __m256i ba16 = _mm256_or_si256(b8, alpha_hi);
+        if constexpr (kZeroTransparent) {
+            const __m256i z16 = _mm256_cmpeq_epi16(w, zero);
+            rg16 = _mm256_andnot_si256(z16, rg16);
+            ba16 = _mm256_andnot_si256(z16, ba16);
+        }
+        const __m256i lo_lane = _mm256_unpacklo_epi16(rg16, ba16);
+        const __m256i hi_lane = _mm256_unpackhi_epi16(rg16, ba16);
+        const __m256i px0_7 = _mm256_permute2x128_si256(lo_lane, hi_lane, kPermLo);
+        const __m256i px8_15 = _mm256_permute2x128_si256(lo_lane, hi_lane, kPermHi);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), px0_7);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + (i + kAvxPixels) * kRgba8Bytes), px8_15);
+    }
+    UnpackRgb555ToRgba8Scalar(src + i, dst + i * kRgba8Bytes, pixel_count - i, kZeroTransparent);
+}
+
+  #if ENGINE_PIXEL_SIMD_X86_ATTR
 __attribute__((target("avx2")))
   #endif
-void ExpandClut8ToRgba8Avx2(const u8* ENGINE_PIXEL_RESTRICT indices, const u32* ENGINE_PIXEL_RESTRICT palette_rgba,
-                            u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count) noexcept {
-    const auto* pal = reinterpret_cast<const i32*>(palette_rgba);
-    usize i = 0u;
-    for (; i + kAvxPixels <= pixel_count; i += kAvxPixels) {
-        const __m128i idx8 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(indices + i));
-        const __m256i idx32 = _mm256_cvtepu8_epi32(idx8);
-        const __m256i gathered = _mm256_i32gather_epi32(pal, idx32, 4);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), gathered);
+void UnpackRgb555ToRgba8Avx2(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count,
+                             bool zero_transparent) noexcept {
+    if (zero_transparent) {
+        UnpackRgb555ToRgba8Avx2Impl<true>(src, dst, pixel_count);
+    } else {
+        UnpackRgb555ToRgba8Avx2Impl<false>(src, dst, pixel_count);
     }
-    ExpandClut8ToRgba8Scalar(indices + i, palette_rgba, dst + i * kRgba8Bytes, pixel_count - i);
 }
 
 #endif // ENGINE_PIXEL_SIMD_X86_ATTR || ENGINE_PIXEL_SIMD_MSVC_X86
@@ -250,7 +306,7 @@ PixelDispatch SelectPixelDispatch() noexcept {
 #if ENGINE_PIXEL_SIMD_X86_ATTR || ENGINE_PIXEL_SIMD_MSVC_X86
     const CpuCapabilities& caps = CpuFeatures();
     if (caps.has_avx2) {
-        return {&UnpackRgb24ToRgba8Avx2, &UnpackRgb555ToRgba8Ssse3, &ExpandClut8ToRgba8Avx2, "CPU/AVX2"};
+        return {&UnpackRgb24ToRgba8Avx2, &UnpackRgb555ToRgba8Avx2, &ExpandClut8ToRgba8Scalar, "CPU/AVX2"};
     }
     if (caps.has_ssse3) {
         return {&UnpackRgb24ToRgba8Ssse3, &UnpackRgb555ToRgba8Ssse3, &ExpandClut8ToRgba8Scalar, "CPU/SSSE3"};

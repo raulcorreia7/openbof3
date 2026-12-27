@@ -182,24 +182,6 @@ export type CustomAreaTriggerPrototype = {
     warp_y: number?,
 }
 
-export type EcsApi = {
-    create: () -> Entity,
-    destroy: (entity: Entity) -> (),
-    valid: (entity: Entity) -> boolean,
-    set_transform: (entity: Entity, pos: vector) -> (),
-    get_transform: (entity: Entity) -> vector?,
-    define_component: (name: string, fields: FieldSchemaMap) -> boolean,
-    set_component: (entity: Entity, name: string, values: ComponentValues) -> boolean,
-    get_component: (entity: Entity, name: string) -> ComponentValues?,
-    has_component: (entity: Entity, name: string) -> boolean,
-    remove_component: (entity: Entity, name: string) -> boolean,
-    query: (name: string) -> EntityList,
-    set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),
-    get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,
-    add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),
-    query_relations: (src: Entity, rel: string) -> EntityList,
-}
-
 export type DataApi = {
     raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
@@ -331,7 +313,6 @@ export type UiApi = {
     submenu: (row: MenuRow) -> (),
 }
 
-declare ecs: EcsApi
 declare data: DataApi
 declare settings: SettingsApi
 declare script: ScriptApi

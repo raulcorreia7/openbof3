@@ -1,4 +1,5 @@
-// [bof3:bmagic.shared] Clean-room shared battle magic effect tick helpers.
+// [bof3:bmagic.shared] Shared battle magic effect tick helpers.
+// Source: bof3-decomp src/overlays/bmagic/shared/
 #include <bof3/story/encounters/spells.hpp>
 
 #include <algorithm>

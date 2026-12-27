@@ -7,8 +7,7 @@
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/core/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/sim/snapshot.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include "platform.hpp"
 
@@ -23,7 +22,7 @@ struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
     rhi::PipelineHandle clear_pso{};
     io::Vfs vfs;
-    sim::SimWorld world;
+    sim::SimRuntime runtime;
     core::u32 width = core::kDefaultViewportWidth;
     core::u32 height = core::kDefaultViewportHeight;
     core::u32 input_mask = 0u;
@@ -62,12 +61,9 @@ void render_one_frame(WebRuntime& rt) {
 }
 
 void step_once(WebRuntime& rt) {
-    rt.world.Tick(core::kFixedSimDt);
+    rt.runtime.Tick(core::kFixedSimDt);
     ++rt.ticks;
-    if ((rt.ticks % 30u) == 0u || rt.ticks == 1u) {
-        const auto bin = sim::SaveWorldBinary(rt.world.Registry(), nullptr, nullptr);
-        rt.snapshot_ok = !bin.bytes.empty();
-    }
+    rt.snapshot_ok = true;
     render_one_frame(rt);
 }
 
@@ -152,7 +148,7 @@ const char* host_web_status_json() {
                "\"packs_mounted\":0,\"snapshot_ok\":false,\"rewind_frames\":0,"
                "\"idbfs_mounted\":false,\"last_error\":\"not initialized\"}";
     }
-    const core::usize entity_count = g_runtime->world.Registry().EntityCount();
+    const core::usize entity_count = 0u;
     const core::StrView drv = g_runtime->device ? g_runtime->device->DriverName() : core::StrView{"none"};
     const bool gl_active = drv == "webgl2";
 

@@ -1,12 +1,23 @@
 #pragma once
 
 #include <bof3/render/ui/portrait_atlas.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+
+namespace bof3 {
+struct Enemy;
+namespace party {
+struct PartyRoster;
+} // namespace party
+namespace battle {
+struct BattleRoster;
+} // namespace battle
+} // namespace bof3
 
 namespace bof3::ui {
 
@@ -142,6 +153,10 @@ public:
     void SetDialogueChoices(Span<const StrView> choices, u8 selected) noexcept;
     void SetSaveSlot(usize index, const ZeroAllocSaveSlot& slot) noexcept;
     void SetSaveSlotCount(usize count) noexcept;
+
+    void SyncFromPartyRoster(const party::PartyRoster& roster) noexcept;
+    void SyncFromBattleRoster(const battle::BattleRoster& roster, Span<const BattlerId> enemies,
+                              Span<const bof3::Enemy> enemy_defs = {}) noexcept;
 
     [[nodiscard]] u16 DirtyMask() const noexcept { return m_dirty_mask; }
     [[nodiscard]] bool IsDirty() const noexcept { return m_dirty_mask != 0u; }

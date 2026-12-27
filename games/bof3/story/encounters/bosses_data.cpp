@@ -1,4 +1,5 @@
-// [bof3:boss.registry] Clean-room boss encounter catalog (BOSS001..BOSS055).
+// [bof3:boss.registry] Boss encounter catalog (BOSS001..BOSS055).
+// Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/
 #include <bof3/story/encounters/bosses.hpp>
 
 #include <array>

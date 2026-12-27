@@ -35,7 +35,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     ResetLogLevels();
     SetStructuredLogSink(&CaptureModLogs, &logs);
 
-    SimWorld world;
+    SimRuntime world;
     RNGHub rng{0x12345678ULL};
     GameHost host{world, nullptr, nullptr, nullptr, &rng};
 
@@ -105,8 +105,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(pongs.back().ticks == 3u);
 
     // 4. Live shadow-copy hot-reload rev1 -> rev2 with versioned binary snapshot handover (schema 1 -> 2)
-    //    Migrates all 64 entities across module-private EntityStore registries with zero EntityStore/STL crossing the
-    //    DLL!
+    //    Migrates all 64 unit records across module-private state with zero internal types crossing the DLL.
     const Str pre_v2_shadow = host.ShadowPath();
     REQUIRE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
     CHECK_FALSE(GameHost::IsLibraryMapped(pre_v2_shadow));
@@ -174,7 +173,7 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     std::filesystem::copy_file(TEST_MODULE_V1_PATH, live_path, std::filesystem::copy_options::overwrite_existing, ec);
     REQUIRE(!ec);
 
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
     REQUIRE(host.LoadDynamic(live_path.string()));
     REQUIRE(host.IsLoaded());
@@ -293,7 +292,7 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
 }
 
 TEST_CASE("module_hot_reload: direct_load_skips_shadow_copy_until_reload") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
 
     REQUIRE(host.LoadDynamic(TEST_MODULE_V1_PATH, nullptr, false));

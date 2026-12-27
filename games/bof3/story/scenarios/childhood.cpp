@@ -1,4 +1,5 @@
 // [bof3:story.childhood] Childhood chapters: McNeil Manor -> Angel Tower (SCENA02..SCENA07).
+// Source: bof3-decomp src/overlays/scenario/scena02/00/ .. scena07/00/
 #include <bof3/story/scenarios/scenario.hpp>
 
 #include <array>

@@ -9,7 +9,7 @@
 #include <format>
 
 namespace bof3::battle {
-using namespace core::literals;
+using namespace ::core::literals;
 namespace {
 
 constexpr i64 kMaxRetailInt = 65535;
@@ -45,14 +45,14 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     return kBattleStatusPoisoned;
 }
 
-[[nodiscard]] bool TryApplyCureStatusSpell(sim::EntityStore& reg, sim::Entity target, const Ability& ability,
+[[nodiscard]] bool TryApplyCureStatusSpell(BattleRoster& roster, BattlerId target, const Ability& ability,
                                            ActionOutcome& out) noexcept {
     const StrView name = ability.name;
     if (!ContainsToken(name, "Purify") && !ContainsToken(name, "Remedy") && !ContainsToken(name, "Esuna")) {
         return false;
     }
-    if (auto* st = reg.try_get<StatusAilments>(target)) {
-        st->mask &= ~kCureStatusMask;
+    if (BattleActor* actor = roster.Find(target)) {
+        actor->ailments.mask &= ~kCureStatusMask;
     }
     out.hit = true;
     out.healed = true;
@@ -60,12 +60,12 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     return true;
 }
 
-[[nodiscard]] bool TryApplyStatModifierSpell(sim::EntityStore& reg, sim::Entity target, const Ability& ability,
+[[nodiscard]] bool TryApplyStatModifierSpell(BattleRoster& roster, BattlerId target, const Ability& ability,
                                              ActionOutcome& out) {
     const StrView name = ability.name;
     party::StatKind stat = party::StatKind::Power;
     f64 pct = 0.0;
-    core::StrID source = "bof3.battle_buff"_id;
+    ::core::StrID source = "bof3.battle_buff"_id;
     if (ContainsToken(name, "Might")) {
         stat = party::StatKind::Power;
         pct = kBattleBuffPct;
@@ -93,10 +93,10 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     } else {
         return false;
     }
-    party::AttachModifier(
-        reg, target,
+    AttachModifier(
+        roster, target,
         party::StatModifier{.source_id = source, .stat = stat, .op = party::ModifierOp::PercentAdd, .value = pct});
-    (void)party::ResolveDirtyStats(reg);
+    (void)roster.ResolveAllDirtyStats();
     out.buff_applied = true;
     out.hit = true;
     ++out.hits_landed;
@@ -119,37 +119,36 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     return nullptr;
 }
 
-[[nodiscard]] u32 ComputePartyDefenseAvg(const sim::EntityStore& reg, Span<const sim::Entity> allies,
+[[nodiscard]] u32 ComputePartyDefenseAvg(const BattleRoster& roster, Span<const BattlerId> allies,
                                          i64 target_defense) noexcept {
     i64 total = 0;
     i64 count = 0;
-    for (const sim::Entity e : allies) {
-        if (e == sim::kNullEntity || !reg.valid(e)) continue;
-        const auto* r = reg.try_get<party::ResolvedAttributes>(e);
-        if (r == nullptr) continue;
-        total += r->defense;
+    for (const BattlerId id : allies) {
+        const BattleActor* actor = roster.Find(id);
+        if (actor == nullptr) continue;
+        total += actor->stats.defense;
         ++count;
     }
     if (count == 0) return static_cast<u32>(std::max<i64>(0, target_defense / 2));
     return static_cast<u32>(std::max<i64>(0, ((total / count) + target_defense) / 2));
 }
 
-[[nodiscard]] core::StrID MakeDropStackId(u32 category, u32 item_id) {
+[[nodiscard]] ::core::StrID MakeDropStackId(u32 category, u32 item_id) {
     const Str key = std::format("item.{}.{}", category, item_id);
-    return core::StrID(key);
+    return ::core::StrID(key);
 }
 
-void ApplyHealOrReviveEffect(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, i64 magnitude,
-                             bool is_revive, const CombatOptions& opts, sim::EventBus* bus, ActionOutcome& out) {
-    const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
+void ApplyHealOrReviveEffect(BattleRoster& roster, BattlerId actor, BattlerId target, i64 magnitude, bool is_revive,
+                             const CombatOptions& opts, sim::EventBus* bus, ActionOutcome& out) {
+    const bool reverse = CombatResolver::TargetIsUndead(roster, target) && opts.heal_on_undead;
     if (is_revive && !reverse) {
-        if (auto* v = reg.try_get<party::Vitals>(target); v != nullptr && !v->Alive()) {
-            const auto* r = reg.try_get<party::ResolvedAttributes>(target);
-            v->hp = std::min(r != nullptr ? r->max_hp : magnitude, magnitude);
+        if (BattleActor* target_actor = roster.Find(target); target_actor != nullptr && !target_actor->vitals.Alive()) {
+            const i64 max_hp = target_actor->stats.max_hp > 0 ? target_actor->stats.max_hp : magnitude;
+            target_actor->vitals.hp = std::min(max_hp, magnitude);
         }
     }
     bool fainted = false;
-    CombatResolver::ApplyDamageAndEvents(reg, actor, target, reverse ? magnitude : -magnitude, false, false, bus,
+    CombatResolver::ApplyDamageAndEvents(roster, actor, target, reverse ? magnitude : -magnitude, false, false, bus,
                                          fainted);
     out.hit = true;
     out.healed = out.healed || !reverse;
@@ -159,19 +158,17 @@ void ApplyHealOrReviveEffect(sim::EntityStore& reg, sim::Entity actor, sim::Enti
     ++out.hits_landed;
 }
 
-void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, i64 magnitude, u16 elems,
+void ResolveOffensiveItemEffect(BattleRoster& roster, BattlerId actor, BattlerId target, i64 magnitude, u16 elems,
                                 FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng,
                                 sim::EventBus* bus, ActionOutcome& out) {
-    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
-    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
-    const auto* def_comb = reg.try_get<Combatant>(target);
-    const auto* def_flags = reg.try_get<CombatFlags>(target);
-    const auto* aff = reg.try_get<ElementalAffinity>(target);
-    const i64 caster_int = atk != nullptr ? atk->intelligence : 0;
-    const i64 target_int = def != nullptr ? def->intelligence : 0;
-    const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
-    const bool guarding = def_comb != nullptr && def_comb->guarding;
-    const bool immune = def_flags != nullptr && def_flags->damage_immune;
+    const BattleActor* atk_actor = roster.Find(actor);
+    const BattleActor* def_actor = roster.Find(target);
+    const i64 caster_int = atk_actor != nullptr ? atk_actor->stats.intelligence : 0;
+    const i64 target_int = def_actor != nullptr ? def_actor->stats.intelligence : 0;
+    const bool target_is_ally = def_actor != nullptr && def_actor->combatant.is_ally;
+    const bool guarding = def_actor != nullptr && def_actor->combatant.guarding;
+    const bool immune = def_actor != nullptr && def_actor->flags.damage_immune;
+    const ElementalAffinity* aff = def_actor != nullptr ? &def_actor->affinity : nullptr;
 
     i64 dmg = CombatResolver::RollMagicDamage(magnitude, caster_int, target_int, elems, aff, formation, target_is_ally,
                                               guarding, immune, opts, rng);
@@ -180,7 +177,7 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
         req.value = dmg;
         req.kind = sim::scaling::ItemEffectKind::Damage;
         req.user_int = caster_int;
-        req.user_pwr = atk != nullptr ? atk->power : 0;
+        req.user_pwr = atk_actor != nullptr ? atk_actor->stats.power : 0;
         req.defender_int = target_int;
         req.magic_int_scaling = static_cast<i32>(kPercentFull);
         req.is_party = !target_is_ally;
@@ -188,7 +185,7 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
         dmg = std::max<i64>(1, extras::ScaleBattleItemEffect(*opts.scaling, req));
     }
     bool fainted = false;
-    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
+    CombatResolver::ApplyDamageAndEvents(roster, actor, target, dmg, false, false, bus, fainted);
     out.hit = true;
     out.healed = dmg < 0;
     out.fainted = fainted;
@@ -211,23 +208,22 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
     return nullptr;
 }
 
-[[nodiscard]] bool TryApplyStealSpell(sim::EntityStore& reg, const FieldMap* active_field, const GameContent* content,
-                                      sim::Entity target, const Ability& ability, const party::ResolvedAttributes& atk,
+[[nodiscard]] bool TryApplyStealSpell(BattleRoster& roster, const FieldMap* active_field, const GameContent* content,
+                                      BattlerId target, const Ability& ability, const party::ResolvedAttributes& atk,
                                       const party::ResolvedAttributes& def, sim::DeterministicRng& rng,
                                       party::Inventory* inventory, ActionOutcome& out) {
     constexpr i32 kMinStealPct = 15;
     if (!ContainsToken(ability.name, "Steal") && !ContainsToken(ability.name, "Pilfer")) return false;
-    const auto* comb = reg.try_get<Combatant>(target);
-    if (comb == nullptr || comb->is_ally) return true;
-    auto& flags = reg.get_or_emplace<CombatFlags>(target);
-    if (flags.stolen) return true;
-    const Enemy* edef = LookupEnemyForSteal(active_field, content, comb->enemy_id);
+    BattleActor* target_actor = roster.Find(target);
+    if (target_actor == nullptr || target_actor->combatant.is_ally) return true;
+    if (target_actor->flags.stolen) return true;
+    const Enemy* edef = LookupEnemyForSteal(active_field, content, target_actor->combatant.enemy_id);
     if (edef == nullptr || edef->steal.id == 0u) return true;
     const i32 base_rate = edef->steal.rate > 0u ? static_cast<i32>(edef->steal.rate) : kMinStealPct;
     const i32 pct = std::clamp<i32>(base_rate + static_cast<i32>(atk.agility - def.agility), kMinStealPct,
                                     static_cast<i32>(kPercentFull));
     if (rng.RollPercent(pct, true)) {
-        flags.stolen = true;
+        target_actor->flags.stolen = true;
         if (inventory != nullptr) {
             (void)party::AddStack(*inventory, MakeDropStackId(edef->steal.category, edef->steal.id), 1);
         }
@@ -238,12 +234,13 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
     return true;
 }
 
-void ApplyMagicDamageScaled(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, const Ability& ability,
+void ApplyMagicDamageScaled(BattleRoster& roster, BattlerId actor, BattlerId target, const Ability& ability,
                             const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                             FormationId formation, bool target_is_ally, bool guarding, bool immune,
                             const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
                             extras::AoeCritPresentationLatch& crit_latch, ActionOutcome& out) {
-    const auto* aff = reg.try_get<ElementalAffinity>(target);
+    const BattleActor* def_actor = roster.Find(target);
+    const ElementalAffinity* aff = def_actor != nullptr ? &def_actor->affinity : nullptr;
     i64 dmg = CombatResolver::RollMagicDamage(static_cast<i64>(ability.power), atk.intelligence, def.intelligence,
                                               static_cast<u16>(ability.elements), aff, formation, target_is_ally,
                                               guarding, immune, opts, rng);
@@ -278,7 +275,7 @@ void ApplyMagicDamageScaled(sim::EntityStore& reg, sim::Entity actor, sim::Entit
         }
     }
     bool fainted = false;
-    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, presented_crit, false, bus, fainted);
+    CombatResolver::ApplyDamageAndEvents(roster, actor, target, dmg, presented_crit, false, bus, fainted);
     out.hit = true;
     out.healed = out.healed || (dmg < 0);
     out.fainted = out.fainted || fainted;
@@ -286,24 +283,23 @@ void ApplyMagicDamageScaled(sim::EntityStore& reg, sim::Entity actor, sim::Entit
     ++out.hits_landed;
 }
 
-void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, const Ability& ability,
+void ApplyMagicOnTarget(BattleRoster& roster, BattlerId actor, BattlerId target, const Ability& ability,
                         const party::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
                         sim::DeterministicRng& rng, sim::EventBus* bus, extras::AoeCritPresentationLatch& crit_latch,
                         ActionOutcome& out, party::Inventory* inventory = nullptr,
                         const FieldMap* active_field = nullptr, const GameContent* content = nullptr) {
-    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
-    if (def == nullptr) return;
-    const auto* def_comb = reg.try_get<Combatant>(target);
-    const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
-    const bool guarding = def_comb != nullptr && def_comb->guarding;
-    const auto* def_flags = reg.try_get<CombatFlags>(target);
-    const bool immune = def_flags != nullptr && def_flags->damage_immune;
+    BattleActor* def_actor = roster.Find(target);
+    if (def_actor == nullptr) return;
+    const party::ResolvedAttributes def = def_actor->stats;
+    const bool target_is_ally = def_actor->combatant.is_ally;
+    const bool guarding = def_actor->combatant.guarding;
+    const bool immune = def_actor->flags.damage_immune;
 
-    if (TryApplyStealSpell(reg, active_field, content, target, ability, atk, *def, rng, inventory, out)) return;
-    if (TryApplyCureStatusSpell(reg, target, ability, out)) return;
-    if (TryApplyStatModifierSpell(reg, target, ability, out)) return;
+    if (TryApplyStealSpell(roster, active_field, content, target, ability, atk, def, rng, inventory, out)) return;
+    if (TryApplyCureStatusSpell(roster, target, ability, out)) return;
+    if (TryApplyStatModifierSpell(roster, target, ability, out)) return;
     if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
-        const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
+        const bool reverse = CombatResolver::TargetIsUndead(roster, target) && opts.heal_on_undead;
         i64 mag = 1;
         if (!opts.vanilla_caps && (ability.power > kMaxRetailElemPower || atk.intelligence > kMaxRetailInt)) {
             const i64 pwr = std::max<i64>(1, static_cast<i64>(ability.power));
@@ -317,44 +313,41 @@ void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity ta
             mag = std::max<i64>(1, std::abs(heal_amt));
         }
         if (opts.scaling != nullptr && opts.scaling->IsActive()) {
-            const auto* tv = reg.try_get<party::Vitals>(target);
             sim::scaling::HealScaleRequest hreq{};
             hreq.value = mag;
             hreq.caster_int = atk.intelligence;
-            hreq.target_hp = tv != nullptr ? tv->hp : 0;
-            hreq.target_max_hp = def->max_hp;
+            hreq.target_hp = def_actor->vitals.hp;
+            hreq.target_max_hp = def.max_hp;
             hreq.healing_int_scaling = static_cast<i32>(kPercentFull);
             hreq.is_party = target_is_ally;
             hreq.party_avg_level = opts.party_avg_level;
             mag = std::max<i64>(1, extras::ScaleBattleHealAmount(*opts.scaling, hreq));
         }
-        ApplyHealOrReviveEffect(reg, actor, target, mag, (ability.flags & kAbilityFlagRevive) != 0u, opts, bus, out);
+        ApplyHealOrReviveEffect(roster, actor, target, mag, (ability.flags & kAbilityFlagRevive) != 0u, opts, bus, out);
         return;
     }
     if ((ability.flags & kAbilityFlagStatus) != 0u) {
-        const auto* aff = reg.try_get<ElementalAffinity>(target);
-        const u8 status_rank = aff != nullptr ? aff->resistance[kStatusResistSlot] : kDefaultElementRank;
-        if (CombatResolver::RollStatusHit(atk.intelligence, def->intelligence, status_rank, rng)) {
+        const u8 status_rank = def_actor->affinity.resistance[kStatusResistSlot];
+        if (CombatResolver::RollStatusHit(atk.intelligence, def.intelligence, status_rank, rng)) {
             const u32 bit = ResolveStatusAilmentBit(ability);
-            auto& st = reg.get_or_emplace<StatusAilments>(target);
-            st.mask |= bit;
+            def_actor->ailments.mask |= bit;
             const auto slot = static_cast<usize>(std::countr_zero(bit));
-            if (slot < StatusAilments::kSlotCount) st.turns[slot] = 0u;
+            if (slot < StatusAilments::kSlotCount) def_actor->ailments.turns[slot] = 0u;
             out.status_applied = true;
             out.hit = true;
         }
         return;
     }
-    ApplyMagicDamageScaled(reg, actor, target, ability, atk, *def, formation, target_is_ally, guarding, immune, opts,
+    ApplyMagicDamageScaled(roster, actor, target, ability, atk, def, formation, target_is_ally, guarding, immune, opts,
                            rng, bus, crit_latch, out);
 }
 
 struct AttackContext {
-    sim::Entity actor = sim::kNullEntity;
-    sim::Entity target = sim::kNullEntity;
-    const party::ResolvedAttributes* atk = nullptr;
-    const party::ResolvedAttributes* def = nullptr;
-    const Combatant* def_comb = nullptr;
+    BattlerId actor = kInvalidBattlerId;
+    BattlerId target = kInvalidBattlerId;
+    party::ResolvedAttributes atk{};
+    party::ResolvedAttributes def{};
+    Combatant def_comb{};
     CombatFlags atk_flags{};
     CombatFlags def_flags{};
     u32 party_def = 0u;
@@ -365,36 +358,35 @@ struct AttackContext {
     bool target_is_ally = false;
 };
 
-void TryResolveCounter(const CombatResolver& resolver, sim::EntityStore& reg, const AttackContext& ctx,
+void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, const AttackContext& ctx,
                        FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
                        ActionOutcome& out) {
     if (!out.hit || out.fainted || !ctx.def_flags.can_counter) return;
     i32 chance = static_cast<i32>(ctx.def_flags.reprisal_pct);
-    if (ctx.target_is_ally && formation == FormationId::Attack && ctx.def_comb != nullptr && ctx.def_comb->slot == 0u) {
+    if (ctx.target_is_ally && formation == FormationId::Attack && ctx.def_comb.slot == 0u) {
         chance = std::min<i32>(static_cast<i32>(kPercentFull), chance * 2);
     }
     if (!rng.RollPercent(chance, ctx.target_is_ally)) return;
     bool ccrit = false;
-    const auto* atk_st = reg.try_get<StatusAilments>(ctx.actor);
-    const i64 cdmg = resolver.RollPhysicalDamage(
-        *ctx.def, *ctx.atk, ctx.party_def, static_cast<u16>(atk_st != nullptr ? atk_st->mask : 0u), false, false,
-        formation, !ctx.target_is_ally, ctx.def_flags, ctx.atk_flags, opts, rng, ccrit);
+    const BattleActor* atk_actor = roster.Find(ctx.actor);
+    const u16 atk_status = static_cast<u16>(atk_actor != nullptr ? atk_actor->ailments.mask : 0u);
+    const i64 cdmg = resolver.RollPhysicalDamage(ctx.def, ctx.atk, ctx.party_def, atk_status, false, false, formation,
+                                                 !ctx.target_is_ally, ctx.def_flags, ctx.atk_flags, opts, rng, ccrit);
     bool afainted = false;
-    CombatResolver::ApplyDamageAndEvents(reg, ctx.target, ctx.actor, cdmg, ccrit, false, bus, afainted);
+    CombatResolver::ApplyDamageAndEvents(roster, ctx.target, ctx.actor, cdmg, ccrit, false, bus, afainted);
     out.countered = true;
 }
 
 bool ConsumeBattleItem(party::Inventory* inventory, const Item* item) {
     if (inventory == nullptr || item == nullptr) return false;
-    const core::StrID stack_id = MakeDropStackId(item->category, item->id);
+    const ::core::StrID stack_id = MakeDropStackId(item->category, item->id);
     return party::StackCount(*inventory, stack_id) > 0 && party::RemoveStack(*inventory, stack_id, 1);
 }
 
-void ApplyHealApItem(sim::EntityStore& reg, sim::Entity target, i64 magnitude, ActionOutcome& out) noexcept {
-    if (auto* v = reg.try_get<party::Vitals>(target)) {
-        const auto* r = reg.try_get<party::ResolvedAttributes>(target);
-        const i64 max_ap = r != nullptr ? r->max_ap : v->ap + magnitude;
-        v->ap = std::min(max_ap, v->ap + magnitude);
+void ApplyHealApItem(BattleRoster& roster, BattlerId target, i64 magnitude, ActionOutcome& out) noexcept {
+    if (BattleActor* actor = roster.Find(target)) {
+        const i64 max_ap = actor->stats.max_ap > 0 ? actor->stats.max_ap : actor->vitals.ap + magnitude;
+        actor->vitals.ap = std::min(max_ap, actor->vitals.ap + magnitude);
     }
     out.hit = true;
     out.healed = true;
@@ -402,65 +394,59 @@ void ApplyHealApItem(sim::EntityStore& reg, sim::Entity target, i64 magnitude, A
     out.hits_landed = 1u;
 }
 
-AttackContext BuildAttackContext(sim::EntityStore& reg, sim::Entity actor, sim::Entity target,
-                                 const party::ResolvedAttributes* atk, const party::ResolvedAttributes* def,
-                                 Span<const sim::Entity> allies) noexcept {
-    auto* atk_flags_ptr = reg.try_get<CombatFlags>(actor);
-    const auto* def_comb = reg.try_get<Combatant>(target);
+AttackContext BuildAttackContext(BattleRoster& roster, BattlerId actor_id, BattlerId target_id, BattleActor& atk_actor,
+                                 const BattleActor& def_actor, Span<const BattlerId> allies) noexcept {
     AttackContext ctx{
-        .actor = actor,
-        .target = target,
-        .atk = atk,
-        .def = def,
-        .def_comb = def_comb,
-        .atk_flags = atk_flags_ptr != nullptr ? *atk_flags_ptr : CombatFlags{},
-        .def_flags = reg.all_of<CombatFlags>(target) ? reg.get<CombatFlags>(target) : CombatFlags{},
-        .party_def = ComputePartyDefenseAvg(reg, allies, def->defense),
-        .target_status =
-            static_cast<u16>(reg.all_of<StatusAilments>(target) ? reg.get<StatusAilments>(target).mask : 0u),
-        .hits = atk_flags_ptr != nullptr ? std::max<u8>(1u, atk_flags_ptr->combo_hits) : static_cast<u8>(1u),
-        .charging = atk_flags_ptr != nullptr && atk_flags_ptr->charging,
-        .guarding = def_comb != nullptr && def_comb->guarding,
-        .target_is_ally = def_comb != nullptr && def_comb->is_ally,
+        .actor = actor_id,
+        .target = target_id,
+        .atk = atk_actor.stats,
+        .def = def_actor.stats,
+        .def_comb = def_actor.combatant,
+        .atk_flags = atk_actor.flags,
+        .def_flags = def_actor.flags,
+        .party_def = ComputePartyDefenseAvg(roster, allies, def_actor.stats.defense),
+        .target_status = static_cast<u16>(def_actor.ailments.mask),
+        .hits = std::max<u8>(1u, atk_actor.flags.combo_hits),
+        .charging = atk_actor.flags.charging,
+        .guarding = def_actor.combatant.guarding,
+        .target_is_ally = def_actor.combatant.is_ally,
     };
-    if (atk_flags_ptr != nullptr) atk_flags_ptr->charging = false;
+    atk_actor.flags.charging = false;
     return ctx;
 }
 
 } // namespace
 
-ActionOutcome CombatResolver::ResolveAttack(sim::EntityStore& reg, sim::Entity actor, sim::Entity target,
-                                            Span<const sim::Entity> allies, FormationId formation,
+ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId actor, BattlerId target,
+                                            Span<const BattlerId> allies, FormationId formation,
                                             const CombatOptions& opts, sim::DeterministicRng& rng,
                                             sim::EventBus* bus) const {
     ActionOutcome out{.executed = true};
-    if (target == sim::kNullEntity || !reg.valid(target)) return out;
-    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
-    const auto* def = reg.try_get<party::ResolvedAttributes>(target);
-    if (atk == nullptr || def == nullptr) return out;
+    BattleActor* atk_actor = roster.Find(actor);
+    BattleActor* def_actor = roster.Find(target);
+    if (atk_actor == nullptr || def_actor == nullptr) return out;
 
-    const AttackContext ctx = BuildAttackContext(reg, actor, target, atk, def, allies);
-    const auto* actor_status = reg.try_get<StatusAilments>(actor);
-    const bool attacker_blind = actor_status != nullptr && (actor_status->mask & kBattleStatusBlind) != 0u;
-    const f64 eff_accuracy = attacker_blind ? (atk->accuracy * kBlindAccuracyScale) : atk->accuracy;
+    const AttackContext ctx = BuildAttackContext(roster, actor, target, *atk_actor, *def_actor, allies);
+    const bool attacker_blind = (atk_actor->ailments.mask & kBattleStatusBlind) != 0u;
+    const f64 eff_accuracy = attacker_blind ? (ctx.atk.accuracy * kBlindAccuracyScale) : ctx.atk.accuracy;
     for (u8 h = 0u; h < ctx.hits; ++h) {
         const bool guaranteed = m_damage_rules.status_blocks_hit(ctx.target_status);
-        const i32 hit_pct = ::core::ClampTo<i32>(eff_accuracy - def->evasion, kMinHitPct, kMaxHitPct);
+        const i32 hit_pct = ::core::ClampTo<i32>(eff_accuracy - ctx.def.evasion, kMinHitPct, kMaxHitPct);
         if (!guaranteed && !rng.RollPercent(hit_pct, !ctx.target_is_ally)) {
             bool fainted = false;
-            ApplyDamageAndEvents(reg, actor, target, 0, false, true, bus, fainted);
+            ApplyDamageAndEvents(roster, actor, target, 0, false, true, bus, fainted);
             continue;
         }
         bool crit = false;
         const i64 dmg =
-            RollPhysicalDamage(*atk, *def, ctx.party_def, ctx.target_status, ctx.charging, ctx.guarding, formation,
-                               ctx.target_is_ally, ctx.atk_flags, ctx.def_flags, opts, rng, crit);
+            RollPhysicalDamage(ctx.atk, ctx.def, ctx.party_def, ctx.target_status, ctx.charging, ctx.guarding,
+                               formation, ctx.target_is_ally, ctx.atk_flags, ctx.def_flags, opts, rng, crit);
         bool fainted = false;
-        ApplyDamageAndEvents(reg, actor, target, dmg, crit, false, bus, fainted);
+        ApplyDamageAndEvents(roster, actor, target, dmg, crit, false, bus, fainted);
         if (dmg > 0) {
-            if (auto* target_st = reg.try_get<StatusAilments>(target);
-                target_st != nullptr && (target_st->mask & kBattleStatusSleeping) != 0u) {
-                target_st->mask &= ~static_cast<u32>(kBattleStatusSleeping);
+            if (BattleActor* target_actor = roster.Find(target);
+                target_actor != nullptr && (target_actor->ailments.mask & kBattleStatusSleeping) != 0u) {
+                target_actor->ailments.mask &= ~static_cast<u32>(kBattleStatusSleeping);
             }
         }
         out.hit = true;
@@ -470,16 +456,18 @@ ActionOutcome CombatResolver::ResolveAttack(sim::EntityStore& reg, sim::Entity a
         ++out.hits_landed;
     }
 
-    TryResolveCounter(*this, reg, ctx, formation, opts, rng, bus, out);
+    TryResolveCounter(*this, roster, ctx, formation, opts, rng, bus, out);
     return out;
 }
 
-ActionOutcome CombatResolver::ResolveMagic(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
-                                           const CommandChoice& choice, Span<const sim::Entity> allies,
-                                           Span<const sim::Entity> enemies, FormationId formation,
+ActionOutcome CombatResolver::ResolveMagic(BattleRoster& roster, const GameContent* content, BattlerId actor,
+                                           const CommandChoice& choice, Span<const BattlerId> allies,
+                                           Span<const BattlerId> enemies, FormationId formation,
                                            const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
                                            party::Inventory* inventory, const FieldMap* active_field) {
     ActionOutcome out{.executed = true};
+    BattleActor* caster = roster.Find(actor);
+    if (caster == nullptr) return out;
     Ability ability{};
     if (const Ability* found = FindAbility(content, choice.action_id)) {
         ability = *found;
@@ -487,35 +475,32 @@ ActionOutcome CombatResolver::ResolveMagic(sim::EntityStore& reg, const GameCont
         ability.id = choice.action_id;
         ability.power = kFallbackAbilityPower;
     }
-    if (auto* vitals = reg.try_get<party::Vitals>(actor)) {
-        const auto cost = static_cast<i64>(ability.cost);
-        if (vitals->ap < cost) return out;
-        vitals->ap -= cost;
-    }
+    const auto cost = static_cast<i64>(ability.cost);
+    if (caster->vitals.ap < cost) return out;
+    caster->vitals.ap -= cost;
     if (bus != nullptr) bus->Emit<SpellCast>(SpellCast{.caster = actor, .spell_id = ability.id});
 
-    const auto* atk = reg.try_get<party::ResolvedAttributes>(actor);
-    if (atk == nullptr) return out;
-    const bool is_ally = reg.all_of<Combatant>(actor) && reg.get<Combatant>(actor).is_ally;
-    const Span<const sim::Entity> side_targets = is_ally ? enemies : allies;
-    const Span<const sim::Entity> targets =
-        choice.target_all ? side_targets : Span<const sim::Entity>{&choice.target, 1u};
+    const party::ResolvedAttributes atk = caster->stats;
+    const bool is_ally = caster->combatant.is_ally;
+    const Span<const BattlerId> side_targets = is_ally ? enemies : allies;
+    const Span<const BattlerId> targets = choice.target_all ? side_targets : Span<const BattlerId>{&choice.target, 1u};
 
     extras::AoeCritPresentationLatch crit_latch{};
-    for (const sim::Entity target : targets) {
-        if (target == sim::kNullEntity || !reg.valid(target)) continue;
-        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, crit_latch, out, inventory,
+    for (const BattlerId target : targets) {
+        if (!roster.Contains(target)) continue;
+        ApplyMagicOnTarget(roster, actor, target, ability, atk, formation, opts, rng, bus, crit_latch, out, inventory,
                            active_field, content);
     }
     return out;
 }
 
-ActionOutcome CombatResolver::ResolveItem(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
+ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameContent* content, BattlerId actor,
                                           const CommandChoice& choice, FormationId formation, const CombatOptions& opts,
                                           sim::DeterministicRng& rng, party::Inventory* inventory, sim::EventBus* bus) {
     ActionOutcome out{.executed = true};
-    const sim::Entity target = choice.target != sim::kNullEntity ? choice.target : actor;
-    if (target == sim::kNullEntity || !reg.valid(target)) return out;
+    const BattlerId target = choice.target.Valid() ? choice.target : actor;
+    BattleActor* target_actor = roster.Find(target);
+    if (target_actor == nullptr) return out;
 
     const Item* item = FindItem(content, choice.action_id);
     out.item_consumed = ConsumeBattleItem(inventory, item);
@@ -526,79 +511,73 @@ ActionOutcome CombatResolver::ResolveItem(sim::EntityStore& reg, const GameConte
 
     if (kind == ItemEffectKind::OffensiveDamage) {
         const u16 elems = item != nullptr ? static_cast<u16>(item->elements) : 0u;
-        ResolveOffensiveItemEffect(reg, actor, target, magnitude, elems, formation, opts, rng, bus, out);
+        ResolveOffensiveItemEffect(roster, actor, target, magnitude, elems, formation, opts, rng, bus, out);
         return out;
     }
     if (opts.scaling != nullptr && opts.scaling->IsActive() &&
         (kind == ItemEffectKind::HealHp || kind == ItemEffectKind::HealAp || kind == ItemEffectKind::Revive)) {
-        const auto* user_res = reg.try_get<party::ResolvedAttributes>(actor);
-        const auto* tgt_res = reg.try_get<party::ResolvedAttributes>(target);
-        const auto* tgt_vit = reg.try_get<party::Vitals>(target);
-        const auto* tgt_comb = reg.try_get<Combatant>(target);
+        const BattleActor* user_actor = roster.Find(actor);
         sim::scaling::ItemScaleRequest req{};
         req.value = magnitude;
         req.kind = kind == ItemEffectKind::HealAp ? sim::scaling::ItemEffectKind::RestoreAp
                                                   : sim::scaling::ItemEffectKind::HealHp;
-        req.user_int = user_res != nullptr ? user_res->intelligence : 0;
-        req.target_hp = tgt_vit != nullptr ? tgt_vit->hp : 0;
-        i64 max_pool = magnitude;
-        if (tgt_res != nullptr) {
-            max_pool = kind == ItemEffectKind::HealAp ? tgt_res->max_ap : tgt_res->max_hp;
-        }
-        req.target_max_pool = max_pool;
+        req.user_int = user_actor != nullptr ? user_actor->stats.intelligence : 0;
+        req.target_hp = target_actor->vitals.hp;
+        const i64 max_pool = kind == ItemEffectKind::HealAp ? target_actor->stats.max_ap : target_actor->stats.max_hp;
+        req.target_max_pool = max_pool > 0 ? max_pool : magnitude;
         req.healing_int_scaling = static_cast<i32>(kPercentFull);
-        req.is_party = tgt_comb != nullptr && tgt_comb->is_ally;
+        req.is_party = target_actor->combatant.is_ally;
         req.party_avg_level = opts.party_avg_level;
         magnitude = std::max<i64>(1, ScaleBattleItemEffect(*opts.scaling, req));
     }
     if (kind == ItemEffectKind::HealAp) {
-        ApplyHealApItem(reg, target, magnitude, out);
+        ApplyHealApItem(roster, target, magnitude, out);
         return out;
     }
     if (kind == ItemEffectKind::CureStatus) {
-        if (auto* st = reg.try_get<StatusAilments>(target)) st->mask &= ~kCureStatusMask;
+        target_actor->ailments.mask &= ~kCureStatusMask;
         out.hit = true;
         out.healed = true;
         out.hits_landed = 1u;
         return out;
     }
-    ApplyHealOrReviveEffect(reg, actor, target, magnitude, kind == ItemEffectKind::Revive, opts, bus, out);
+    ApplyHealOrReviveEffect(roster, actor, target, magnitude, kind == ItemEffectKind::Revive, opts, bus, out);
     return out;
 }
 
-ActionOutcome CombatResolver::ResolveAction(sim::EntityStore& reg, const GameContent* content, sim::Entity actor,
-                                            const CommandChoice& choice, Span<const sim::Entity> allies,
-                                            Span<const sim::Entity> enemies, FormationId formation, u8 escape_attempts,
+ActionOutcome CombatResolver::ResolveAction(BattleRoster& roster, const GameContent* content, BattlerId actor,
+                                            const CommandChoice& choice, Span<const BattlerId> allies,
+                                            Span<const BattlerId> enemies, FormationId formation, u8 escape_attempts,
                                             bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
                                             party::Inventory* inventory, sim::EventBus* bus) const {
-    if (actor == sim::kNullEntity || !reg.valid(actor)) return {};
+    BattleActor* acting = roster.Find(actor);
+    if (acting == nullptr) return {};
     if (bus != nullptr) bus->Emit<ActionExecuted>(ActionExecuted{.actor = actor, .action_id = choice.action_id});
-    if (auto* comb = reg.try_get<Combatant>(actor)) {
-        comb->guarding = choice.kind == ActionKind::Defend;
-        comb->observing = choice.kind == ActionKind::Observe;
-    }
+    acting->combatant.guarding = choice.kind == ActionKind::Defend;
+    acting->combatant.observing = choice.kind == ActionKind::Observe;
 
     switch (choice.kind) {
     case ActionKind::Attack:
-        return ResolveAttack(reg, actor, choice.target, allies, formation, opts, rng, bus);
+        return ResolveAttack(roster, actor, choice.target, allies, formation, opts, rng, bus);
     case ActionKind::Ability:
     case ActionKind::Dragon:
-        return ResolveMagic(reg, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
+        return ResolveMagic(roster, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
                             m_active_field);
     case ActionKind::Item:
-        return ResolveItem(reg, content, actor, choice, formation, opts, rng, inventory, bus);
+        return ResolveItem(roster, content, actor, choice, formation, opts, rng, inventory, bus);
     case ActionKind::Defend:
     case ActionKind::Observe:
         return ActionOutcome{.executed = true};
     case ActionKind::Charge:
-        reg.get_or_emplace<CombatFlags>(actor).charging = true;
+        acting->flags.charging = true;
         return ActionOutcome{.executed = true};
     case ActionKind::Examine:
-        return ActionOutcome{.executed = true, .hit = true, .examine = BuildExamineReport(reg, content, choice.target)};
+        return ActionOutcome{
+            .executed = true, .hit = true, .examine = BuildExamineReport(roster, content, choice.target)};
     case ActionKind::Escape:
         return ActionOutcome{
             .executed = true,
-            .escape = AttemptEscape(reg, allies, enemies, escape_attempts, is_scripted, false, opts, rng),
+            .escape = AttemptEscape(roster, allies, enemies, escape_attempts, is_scripted, false, opts, rng),
         };
     case ActionKind::None:
         return {};
@@ -606,10 +585,10 @@ ActionOutcome CombatResolver::ResolveAction(sim::EntityStore& reg, const GameCon
     return {};
 }
 
-RewardSummary CombatResolver::AwardVictory(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
-                                           Span<const sim::Entity> party_entities, const CombatOptions& opts,
-                                           sim::DeterministicRng& rng, party::Inventory* inventory,
-                                           sim::EventBus* bus) const {
+RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enemy> defeated_enemies,
+                                           Span<const BattlerId> party_actors, const CombatOptions& opts,
+                                           sim::DeterministicRng& rng, party::Inventory* inventory, sim::EventBus* bus,
+                                           party::PartyRoster* party_roster) const {
     RewardSummary out{};
     for (const Enemy& e : defeated_enemies) {
         out.total_xp = m_reward_rules.exp_added({out.total_xp, static_cast<i64>(std::max(0, e.xp))});
@@ -621,21 +600,27 @@ RewardSummary CombatResolver::AwardVictory(sim::EntityStore& reg, Span<const Ene
     }
     if (opts.midas_stone) out.total_zenny += out.total_zenny >> 1;
 
-    std::vector<sim::Entity> survivors{};
-    survivors.reserve(party_entities.size());
-    for (const sim::Entity member : party_entities) {
-        if (member == sim::kNullEntity || !reg.valid(member)) continue;
-        const auto* vitals = reg.try_get<party::Vitals>(member);
-        const bool blocked = vitals != nullptr && !vitals->Alive();
+    std::vector<BattlerId> survivors{};
+    survivors.reserve(party_actors.size());
+    for (const BattlerId member : party_actors) {
+        const BattleActor* actor = roster.Find(member);
+        if (actor == nullptr) continue;
+        const bool blocked = !actor->vitals.Alive();
         if (m_reward_rules.exp_recipient({.blocked = blocked, .action_flags = 0u})) survivors.push_back(member);
     }
 
     out.survivor_count = survivors.size();
     out.xp_per_survivor = DivideExperienceAmongSurvivors(out.total_xp, out.survivor_count);
 
-    for (const sim::Entity member : survivors) {
-        auto& prog = reg.get_or_emplace<ExperienceProgress>(member);
-        prog.total_exp = m_reward_rules.exp_added({prog.total_exp, out.xp_per_survivor});
+    for (const BattlerId member : survivors) {
+        BattleActor* actor = roster.Find(member);
+        if (actor == nullptr) continue;
+        actor->experience.total_exp = m_reward_rules.exp_added({actor->experience.total_exp, out.xp_per_survivor});
+        if (party_roster != nullptr && actor->source_character.has_value()) {
+            if (party::Character* ch = party_roster->Find(*actor->source_character)) {
+                ch->progression.total_exp = m_reward_rules.exp_added({ch->progression.total_exp, out.xp_per_survivor});
+            }
+        }
     }
     (void)bus;
 
@@ -643,7 +628,7 @@ RewardSummary CombatResolver::AwardVictory(sim::EntityStore& reg, Span<const Ene
         inventory->currency += out.total_zenny;
         out.zenny_deposited = true;
         for (const auto& [item_id, category] : out.drops) {
-            const core::StrID stack_id = MakeDropStackId(category, item_id);
+            const ::core::StrID stack_id = MakeDropStackId(category, item_id);
             if (party::AddStack(*inventory, stack_id, 1) > 0) ++out.drops_deposited;
         }
     }

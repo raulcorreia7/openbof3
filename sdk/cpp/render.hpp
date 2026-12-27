@@ -8,24 +8,26 @@
 #if defined(ENGINE_HAS_SLANG)
   #include <engine/rhi/shader_compiler.hpp>
 #endif
-#include <sdk/ecs.hpp>
+#include <sdk/runtime.hpp>
 
 namespace sdk {
 
 using client::AgxTonemap;
 using client::BuildHd2dPipeline;
-using client::CapturePrevTransforms;
+using client::CapturePrevPoses;
 using client::FGAccess;
 using client::FGCompileResult;
 using client::FGPassDesc;
 using client::FGResourceHandle;
 using client::FrameGraph;
 using client::Hd2dSceneSubmission;
-using client::InterpolatedTransform;
 using client::InterpolateTransform;
 using client::MeshInstance;
+using client::PoseTrack;
+using client::PresentedPose;
 using client::PresentInterpolated;
 using client::SpriteInstance;
+using client::TransformPose;
 
 using rhi::Barrier;
 using rhi::BufferDesc;

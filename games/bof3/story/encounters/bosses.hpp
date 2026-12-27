@@ -2,6 +2,7 @@
 
 // [bof3:story.bosses] Unified boss encounter registry (35 encounters, BOSS001..BOSS055),
 // multi-part/phase/hook runtime, and prologue Gary & Mogu encounter controller.
+// Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/, src/overlays/boss/shared/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/encounters/spells.hpp>

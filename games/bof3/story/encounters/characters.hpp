@@ -1,6 +1,7 @@
 #pragma once
 
 // [bof3:story.characters] Field party preset catalog (PLCHAR).
+// Source: bof3-decomp src/overlays/plchar/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/registry.hpp>

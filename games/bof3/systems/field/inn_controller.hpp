@@ -4,11 +4,10 @@
 // Prompt -> Resting -> Result state machine with Zenny check, full HP/AP/ailment recovery, and InnRested event.
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
 
 #include <sdk/contract.hpp>
@@ -54,10 +53,10 @@ public:
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
 
     [[nodiscard]] static u32 CalculateCost(const InnOffer& offer, const party::PartyRoster& roster) noexcept;
-    static void RestoreAllMembers(sim::EntityStore& reg, const party::PartyRoster& roster);
+    static void RestoreAllMembers(party::PartyRoster& roster);
 
-    [[nodiscard]] InnOutcome Tick(u32 pressed, sim::EntityStore& reg, const party::PartyRoster& roster,
-                                  party::Inventory& inventory, sim::EventBus* bus = nullptr);
+    [[nodiscard]] InnOutcome Tick(u32 pressed, party::PartyRoster& roster, party::Inventory& inventory,
+                                  sim::EventBus* bus = nullptr);
 
     [[nodiscard]] const InnOffer& Offer() const noexcept { return m_offer; }
 

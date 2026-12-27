@@ -8,6 +8,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/scaling/config.hpp>
+#include <engine/sim/scaling/director.hpp>
 #include <engine/sim/scaling/formulas.hpp>
 
 #include <vector>
@@ -90,6 +91,22 @@ void ScaleEnemyStatBlock(const ScalingRuntimeState& state, const Enemy& def, ::c
 
 [[nodiscard]] ::core::i64 EvaluateScaledTurnRegen(const ScalingRuntimeState& state, ::core::i64 max_pool,
                                                   sim::scaling::TurnRegenRequest req) noexcept;
+
+[[nodiscard]] sim::scaling::DragonApResolution ResolveDragonApUpkeep(sim::scaling::DragonApTurnState& turn_state,
+                                                                     ::core::i32 current_round, ::core::i64 cur_ap,
+                                                                     ::core::i64 base_upkeep, ::core::i64 ap_delta,
+                                                                     ::core::i32 dragon_ap_percent = 100) noexcept;
+
+void NotifyDragonFormReverted(sim::scaling::DragonApTurnState& turn_state, ::core::i32 current_round) noexcept;
+
+[[nodiscard]] sim::scaling::DragonApRegenConsumeResult
+ConsumeDragonApRegenHook(sim::scaling::DragonApTurnState& turn_state, ::core::i32 current_round, bool mid_revert,
+                         ::core::i64 base_value) noexcept;
+
+[[nodiscard]] constexpr bool IsDragonFormRevertedThisRound(const sim::scaling::DragonApTurnState& turn_state,
+                                                           ::core::i32 current_round) noexcept {
+    return turn_state.round == current_round && turn_state.phase == sim::scaling::DragonApTurnPhase::FormReverted;
+}
 
 [[nodiscard]] ::core::i64 ScaleBattleReward(const ScalingRuntimeState& state, sim::scaling::RewardKind kind,
                                             ::core::i64 base_value, ::core::i32 base_level, ::core::i32 effective_level,

@@ -6,7 +6,6 @@
 #include <bof3/systems/core/catalog_view.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 
@@ -95,12 +94,12 @@ struct EquipmentLoadout {
 [[nodiscard]] EquipPreview PreviewEquip(const core::CatalogView& catalog, const EquipmentLoadout& loadout,
                                         EquipSlot slot, u32 item_id, u32 character_class_bit) noexcept;
 
-// Equips `item_id` into `slot` on `member`, returning the previously equipped item ID (or 0).
-[[nodiscard]] Opt<u32> EquipItem(sim::EntityStore& reg, sim::Entity member, const core::CatalogView& catalog,
-                                 EquipSlot slot, u32 item_id, u32 character_class_bit);
+// Equips `item_id` into `slot` on `loadout`, returning the previously equipped item ID (or 0).
+[[nodiscard]] Opt<u32> EquipItem(EquipmentLoadout& loadout, const core::CatalogView& catalog, EquipSlot slot,
+                                 u32 item_id, u32 character_class_bit);
 
-// Unequips `slot` on `member`, returning the removed item ID (or 0 if already empty).
-[[nodiscard]] u32 UnequipItem(sim::EntityStore& reg, sim::Entity member, EquipSlot slot);
+// Unequips `slot` on `loadout`, returning the removed item ID (or 0 if already empty).
+[[nodiscard]] u32 UnequipItem(EquipmentLoadout& loadout, EquipSlot slot) noexcept;
 
 // Sums PWR/DEF/AGL/INT bonuses across all 6 retail equipment slots from `catalog`.
 [[nodiscard]] EquipStatBonus ComputeEquipTotals(const core::CatalogView& catalog,

@@ -20,7 +20,7 @@ void SubmitFramePcm(sim::RenderFrameOutput& frame, Media& media, bool offscreen,
 } // namespace
 
 void Client::ProcessPlaybackStream(bool fast) {
-    auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
+    auto* stream = m_sim.playback_stream ? &*m_sim.playback_stream : nullptr;
     if (!stream) return;
     if (stream->stereo.size() % 2 != 0) throw std::runtime_error("incomplete stereo frame");
     if (IsPcmCaptureOpen()) {
@@ -38,10 +38,9 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
     bridge.input = !options.standalone && m_present.media.PlayingMovie() ? InputSnapshot{} : input;
-    m_sim.world.BeginFrame(dt);
+    m_sim.runtime.BeginFrame(dt);
     m_sim.host.Tick(dt);
-    const bool update_media =
-        !options.standalone || !options.packs.empty() || m_sim.world.Registry().ctx().find<PlaybackStream>() != nullptr;
+    const bool update_media = !options.standalone || !options.packs.empty() || m_sim.playback_stream.has_value();
     ProcessPlaybackStream(fast);
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
     if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
@@ -60,7 +59,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         bridge.frame.rumble = {};
     }
     bridge.frame.ui_commands = {};
-    m_sim.world.EndFrame();
+    m_sim.runtime.EndFrame();
 }
 
 } // namespace client

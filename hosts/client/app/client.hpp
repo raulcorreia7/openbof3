@@ -68,17 +68,19 @@ private:
     using CleanRoomServices = ClientCleanRoomServices;
 
     struct SimulationState {
-        sim::SimWorld world{};
+        sim::SimRuntime runtime{};
         const Options& options;
         sim::HostBridge& bridge;
         sim::GameHost host;
         LateLatchInput late_input{};
         sim::RewindBuffer rewind;
         core::u64 rewind_tick = 0u;
+        core::Opt<sim::InputDefaults> input_defaults{};
+        core::Opt<sim::ModSources> mod_sources{};
+        core::Opt<sim::PlaybackStream> playback_stream{};
 
         SimulationState(const Options& opts, CoreServices& core)
-            : options(opts), bridge(world.Registry().ctx().emplace<sim::HostBridge>()),
-              host(world, &core.jobs, &core.assets, nullptr, &core.rng),
+            : options(opts), bridge(runtime.Bridge()), host(runtime, &core.jobs, &core.assets, nullptr, &core.rng),
               rewind(sim::RewindConfig{.capacity = opts.rewind_frames}) {}
     };
 

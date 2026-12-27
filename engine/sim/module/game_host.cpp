@@ -39,9 +39,9 @@ void GameHost::InitServiceTables() noexcept {
     };
 }
 
-GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
-                   core::RNGHub* rng)
-    : m_world(world), m_rng(rng) {
+GameHost::GameHost(SimRuntime& runtime, core::JobSystem* jobs, core::AssetSystem* assets,
+                   core::StringInterner* interner, core::RNGHub* rng)
+    : m_runtime(runtime), m_rng(rng) {
     (void)jobs;
     (void)assets;
     (void)interner;
@@ -86,9 +86,9 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_services.video = &m_video_services;
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
-    m_world.Events().reserve<RenderExtractEvent>(0);
-    m_world.EventsBus().ConnectScoped<PodBoundaryEvent, &GameHost::OnPodBoundaryEvent>(m_host_internal_connections,
-                                                                                       *this);
+    m_runtime.Events().reserve<RenderExtractEvent>(0);
+    m_runtime.EventsBus().ConnectScoped<PodBoundaryEvent, &GameHost::OnPodBoundaryEvent>(m_host_internal_connections,
+                                                                                         *this);
 }
 
 GameHost::~GameHost() {
@@ -108,7 +108,7 @@ bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
 }
 
 void GameHost::Tick(f64 dt) {
-    m_world.Tick(dt);
+    m_runtime.Tick(dt);
     if (m_game_module_api != nullptr && m_game_module_api->on_tick != nullptr) {
         m_game_module_api->on_tick(&m_services, dt);
     }

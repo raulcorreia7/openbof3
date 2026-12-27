@@ -3,7 +3,6 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_queue.hpp>
 
 #include <array>
@@ -34,8 +33,8 @@ enum class SimPhase : u8 {
     Count,
 };
 
-using SystemFn = std::function<void(EntityStore&, f64 dt)>;
-using WrapSystemFn = std::function<void(EntityStore&, f64 dt, const SystemFn& next)>;
+using SystemFn = std::function<void(f64 dt)>;
+using WrapSystemFn = std::function<void(f64 dt, const SystemFn& next)>;
 
 class PhaseScheduler {
 public:
@@ -68,7 +67,7 @@ public:
     void RetireOverride(StrID id, StrID owner) noexcept;
     [[nodiscard]] bool Dispatching() const noexcept { return m_ticking; }
 
-    void Tick(EntityStore& registry, f64 dt, EventQueue* events = nullptr);
+    void Tick(f64 dt, EventQueue* events = nullptr);
 
     void clear();
 

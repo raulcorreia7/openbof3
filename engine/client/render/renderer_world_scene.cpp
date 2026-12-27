@@ -1,4 +1,5 @@
 #include <engine/client/display_layout.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include "renderer_impl.hpp"
 
@@ -37,6 +38,9 @@ constexpr ModelMatrix4 kIdentityModel{
     const Vec2 focals = ResolveSceneCameraFocals(focal, aspect, kReferenceAspect);
     basis.focal_x = focals.x;
     basis.focal_y = focals.y;
+    basis.half_focal_x = 0.5f * focals.x;
+    basis.half_focal_y = 0.5f * focals.y;
+    basis.inv_depth_span = basis.far_plane / (basis.far_plane - basis.near_plane);
 
     // Build orthonormal camera axes from unit quaternion when provided (right-handed Y-up, -Z forward),
     // falling back to pitch/yaw Euler angles when rotation is unset (zero) or identity with non-zero angles.
@@ -60,6 +64,9 @@ constexpr ModelMatrix4 kIdentityModel{
         basis.right = {1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz), 2.0f * (xz - wy)};
         basis.up = {2.0f * (xy - wz), 1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx)};
         basis.forward = {-(2.0f * (xz + wy)), -(2.0f * (yz - wx)), -(1.0f - 2.0f * (xx + yy))};
+        basis.eye = {basis.target.x - basis.forward.x * basis.distance,
+                     basis.target.y - basis.forward.y * basis.distance,
+                     basis.target.z - basis.forward.z * basis.distance};
         return basis;
     }
 
@@ -85,6 +92,8 @@ constexpr ModelMatrix4 kIdentityModel{
     basis.up = {basis.right.y * basis.forward.z - basis.right.z * basis.forward.y,
                 basis.right.z * basis.forward.x - basis.right.x * basis.forward.z,
                 basis.right.x * basis.forward.y - basis.right.y * basis.forward.x};
+    basis.eye = {basis.target.x - basis.forward.x * basis.distance, basis.target.y - basis.forward.y * basis.distance,
+                 basis.target.z - basis.forward.z * basis.distance};
     return basis;
 }
 
@@ -98,27 +107,19 @@ struct ClipVertex {
 };
 
 [[nodiscard]] Vec3 WorldToCameraSpace(const CameraBasis& cam, Vec3 world_pos) noexcept {
-    const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
-                   cam.target.z - cam.forward.z * cam.distance};
-    const Vec3 d{world_pos.x - eye.x, world_pos.y - eye.y, world_pos.z - eye.z};
+    const Vec3 d{world_pos.x - cam.eye.x, world_pos.y - cam.eye.y, world_pos.z - cam.eye.z};
     return {d.x * cam.right.x + d.y * cam.right.y + d.z * cam.right.z, d.x * cam.up.x + d.y * cam.up.y + d.z * cam.up.z,
             d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z};
 }
 
 [[nodiscard]] bool ProjectCameraSpacePoint(const CameraBasis& cam, Vec3 cam_pos, Vec3& out_ndc) noexcept {
     if (cam_pos.z < cam.near_plane) return false;
-    const f32 sx = 0.5f + 0.5f * (cam_pos.x / cam_pos.z) * cam.focal_x;
-    const f32 sy = 0.5f - 0.5f * (cam_pos.y / cam_pos.z) * cam.focal_y;
-    const f32 depth = std::clamp(
-        ((cam_pos.z - cam.near_plane) * cam.far_plane) / ((cam.far_plane - cam.near_plane) * cam_pos.z), 0.0f, 1.0f);
+    const f32 inv_z = 1.0f / cam_pos.z;
+    const f32 sx = 0.5f + cam_pos.x * inv_z * cam.half_focal_x;
+    const f32 sy = 0.5f - cam_pos.y * inv_z * cam.half_focal_y;
+    const f32 depth = std::clamp((1.0f - cam.near_plane * inv_z) * cam.inv_depth_span, 0.0f, 1.0f);
     out_ndc = {sx, sy, depth};
     return true;
-}
-
-[[nodiscard]] bool ProjectWorldPoint(const CameraBasis& cam, Vec3 world_pos, Vec3& out_ndc) noexcept {
-    const Vec3 cam_pos = WorldToCameraSpace(cam, world_pos);
-    if (cam_pos.z > cam.far_plane) return false;
-    return ProjectCameraSpacePoint(cam, cam_pos, out_ndc);
 }
 
 [[nodiscard]] ClipVertex LerpClipVertex(const ClipVertex& a, const ClipVertex& b, f32 t) noexcept {
@@ -229,21 +230,26 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
         return true;
     }
 
+    // Orthonormal camera axes keep all 4 billboard corners at anchor_cam.z (1 projection instead of 5).
+    const Vec3 anchor_cam = WorldToCameraSpace(cam, sprite.position);
+    if (anchor_cam.z < cam.near_plane || anchor_cam.z > cam.far_plane) return false;
+    const f32 inv_z = 1.0f / anchor_cam.z;
+    const f32 depth = std::clamp((1.0f - cam.near_plane * inv_z) * cam.inv_depth_span, 0.0f, 1.0f);
+    const f32 scale_x = inv_z * cam.half_focal_x;
+    const f32 scale_y = inv_z * cam.half_focal_y;
     const f32 left = -sprite.pivot.x * sprite.size.x;
     const f32 right = (1.0f - sprite.pivot.x) * sprite.size.x;
     const f32 bottom = -(1.0f - sprite.pivot.y) * sprite.size.y;
     const f32 top = sprite.pivot.y * sprite.size.y;
-    const Vec3 w_tl = sprite.position + cam.right * left + cam.up * top;
-    const Vec3 w_tr = sprite.position + cam.right * right + cam.up * top;
-    const Vec3 w_br = sprite.position + cam.right * right + cam.up * bottom;
-    const Vec3 w_bl = sprite.position + cam.right * left + cam.up * bottom;
-    Vec3 anchor{};
-    if (!ProjectWorldPoint(cam, sprite.position, anchor) || !ProjectWorldPoint(cam, w_tl, out.tl) ||
-        !ProjectWorldPoint(cam, w_tr, out.tr) || !ProjectWorldPoint(cam, w_br, out.br) ||
-        !ProjectWorldPoint(cam, w_bl, out.bl)) {
-        return false;
-    }
-    out.sort_depth = anchor.z;
+    const f32 sx_l = 0.5f + (anchor_cam.x + left) * scale_x;
+    const f32 sx_r = 0.5f + (anchor_cam.x + right) * scale_x;
+    const f32 sy_t = 0.5f - (anchor_cam.y + top) * scale_y;
+    const f32 sy_b = 0.5f - (anchor_cam.y + bottom) * scale_y;
+    out.tl = {sx_l, sy_t, depth};
+    out.tr = {sx_r, sy_t, depth};
+    out.br = {sx_r, sy_b, depth};
+    out.bl = {sx_l, sy_b, depth};
+    out.sort_depth = depth;
     return true;
 }
 
@@ -273,6 +279,23 @@ void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const Ca
     }
 }
 
+struct SpriteSortKey {
+    u32 layer = 0u;
+    f32 sort_depth = 0.0f;
+    u32 index = 0u;
+};
+
+void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
+    scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap);
+    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+    scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
+    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+    scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
+    scene.batches.back().count += kQuadIndexCount;
+}
+
 void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
     auto& projected = scene.projected_sprites;
@@ -286,19 +309,31 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, cons
             projected.push_back(item);
         }
     }
-    std::ranges::stable_sort(projected, [](const ProjectedSprite& a, const ProjectedSprite& b) {
-        if (a.layer != b.layer) return a.layer < b.layer;
-        return a.sort_depth > b.sort_depth;
-    });
+    if (projected.empty()) return;
+    scene.vertices.reserve(scene.vertices.size() + projected.size() * kQuadIndexCount);
+    if (projected.size() == 1u) {
+        EmitProjectedSprite(scene, projected.front());
+        return;
+    }
+    // Sort lightweight 12-byte keys in thread-local scratch arena (0 heap allocs/frame, exact index stability).
+    core::ScratchGuard scratch = core::AcquireScratch();
+    MutSpan<SpriteSortKey> keys = scratch.Arena().AllocSpanNoZero<SpriteSortKey>(projected.size());
+    if (keys.size() == projected.size()) {
+        for (usize i = 0u; i < projected.size(); ++i) {
+            keys[i] = SpriteSortKey{projected[i].layer, projected[i].sort_depth, static_cast<u32>(i)};
+        }
+        std::ranges::sort(keys, [](const SpriteSortKey& a, const SpriteSortKey& b) noexcept {
+            if (a.layer != b.layer) return a.layer < b.layer;
+            if (a.sort_depth != b.sort_depth) return a.sort_depth > b.sort_depth;
+            return a.index < b.index;
+        });
+        for (const auto& key : keys) {
+            EmitProjectedSprite(scene, projected[key.index]);
+        }
+        return;
+    }
     for (const auto& sp : projected) {
-        scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap);
-        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-        scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
-        scene.batches.back().count += kQuadIndexCount;
+        EmitProjectedSprite(scene, sp);
     }
 }
 
@@ -317,10 +352,8 @@ ModelMatrix4 NormalizeModelTransform(const ModelMatrix4& raw) noexcept {
 
 WorldCameraUniform BuildWorldCameraUniform(const WorldCameraBasis& cam, Vec2 uv_scale,
                                            const ModelMatrix4& model) noexcept {
-    const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
-                   cam.target.z - cam.forward.z * cam.distance};
     return WorldCameraUniform{
-        Vec4{eye, cam.focal_x},
+        Vec4{cam.eye, cam.focal_x},
         Vec4{cam.right, cam.focal_y},
         Vec4{cam.up, cam.near_plane},
         Vec4{cam.forward, cam.far_plane},
@@ -382,17 +415,22 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
     return true;
 }
 
-void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
-                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
-    const bool has_cam = frame.camera.active;
-    const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
-
+void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
+                                  bool has_cam,
+                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
     if (has_cam && !frame.world_meshes.empty()) {
         AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
     if (!frame.world_sprites.empty()) {
         AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures);
     }
+}
+
+void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
+                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    const bool has_cam = frame.camera.active;
+    const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
+    AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures);
 }
 
 } // namespace client::detail

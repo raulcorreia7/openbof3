@@ -1,5 +1,5 @@
 #include <engine/core/jobs/jobs.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <atomic>
 #include <doctest/doctest.h>
@@ -87,17 +87,14 @@ using namespace core::literals;
 using namespace events_scheduler_test;
 
 TEST_CASE("events_scheduler: test_deferred_events_and_no_reentrancy") {
-    SimWorld world;
-    auto& reg = world.Registry();
+    SimRuntime world;
     auto& events = world.Events();
 
     u32 flush_calls = 0;
+    u32 spawned_count = 0;
     events.Subscribe<SpawnRequestEvent>([&](const SpawnRequestEvent& ev) {
         ++flush_calls;
-        for (u32 i = 0; i < ev.count; ++i) {
-            const sim::Entity e = reg.create();
-            reg.emplace<Transform>(e);
-        }
+        spawned_count += ev.count;
         // Re-entrant enqueue must defer to the NEXT flush, never invalidate current flush!
         if (ev.count == 2) {
             events.Enqueue(SpawnRequestEvent{1});
@@ -109,15 +106,15 @@ TEST_CASE("events_scheduler: test_deferred_events_and_no_reentrancy") {
 
     events.Flush();
     REQUIRE_MESSAGE(flush_calls == 1u, "re-entrant event fired in same flush instead of deferring");
-    REQUIRE_MESSAGE(reg.view<Transform>().size() == 2u, "first flush entity spawn count mismatch");
+    REQUIRE_MESSAGE(spawned_count == 2u, "first flush spawn count mismatch");
 
     events.Flush();
     REQUIRE_MESSAGE(flush_calls == 2u, "deferred re-entrant event did not fire on second flush");
-    REQUIRE_MESSAGE(reg.view<Transform>().size() == 3u, "second flush entity spawn count mismatch");
+    REQUIRE_MESSAGE(spawned_count == 3u, "second flush spawn count mismatch");
 }
 
 TEST_CASE("events_scheduler: test_rule_pipeline_priority_and_cancel") {
-    SimWorld world;
+    SimRuntime world;
     auto& pipe = world.Rules().GetOrCreate<DamageContext>("damage_calc"_id);
 
     pipe.AddRule("base_resolve"_id, RuleStage::Resolve, 10, [](DamageContext& ctx, bool&) {
@@ -153,51 +150,47 @@ TEST_CASE("events_scheduler: test_rule_pipeline_priority_and_cancel") {
 }
 
 TEST_CASE("events_scheduler: test_connection_group_cleanup") {
-    SimWorld world;
-    auto& reg = world.Registry();
+    SimRuntime world;
 
     struct Observer {
-        u32 constructs = 0;
-        u32 destroys = 0;
-        void OnAdd(sim::EntityStore&, sim::Entity) { ++constructs; }
-        void OnRem(sim::EntityStore&, sim::Entity) { ++destroys; }
+        u32 hits = 0;
+        void OnEvent(const CrossEvent&) { ++hits; }
     } obs;
 
     ConnectionGroup group;
-    group.Add(reg.on_construct<Transform>().Connect<&Observer::OnAdd>(obs));
-    group.Add(reg.on_destroy<Transform>().Connect<&Observer::OnRem>(obs));
+    world.EventsBus().ConnectScoped<CrossEvent, &Observer::OnEvent>(group, obs);
+    group.Add(world.EventsBus().Subscribe<DormantEvent>([&](const DormantEvent&) { ++obs.hits; }));
+    CHECK(group.size() == 2u);
 
-    const sim::Entity e1 = reg.create();
-    reg.emplace<Transform>(e1);
-    reg.destroy(e1);
-    REQUIRE_MESSAGE((obs.constructs == 1u && obs.destroys == 1u), "ConnectionGroup observer did not fire");
+    world.EventsBus().Trigger<CrossEvent>(CrossEvent{1});
+    world.EventsBus().Trigger<DormantEvent>(DormantEvent{2});
+    REQUIRE_MESSAGE(obs.hits == 2u, "ConnectionGroup observer did not fire");
 
     group.DisconnectAll();
-    const sim::Entity e2 = reg.create();
-    reg.emplace<Transform>(e2);
-    reg.destroy(e2);
-    REQUIRE_MESSAGE((obs.constructs == 1u && obs.destroys == 1u), "ConnectionGroup did not disconnect observers");
+    CHECK(group.empty());
+    world.EventsBus().Trigger<CrossEvent>(CrossEvent{3});
+    world.EventsBus().Trigger<DormantEvent>(DormantEvent{4});
+    REQUIRE_MESSAGE(obs.hits == 2u, "ConnectionGroup did not disconnect observers");
 }
 
 TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
-    SimWorld world;
+    SimRuntime world;
     auto& sched = world.Scheduler();
     std::vector<Str> order;
 
-    sched.RegisterSystem(SimPhase::PreSim, "pre"_id, [&](sim::EntityStore&, f64) { order.emplace_back("pre"); });
-    sched.RegisterSystem(SimPhase::Sim, "sim_a"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_a"); }, 10);
-    sched.RegisterSystem(SimPhase::Sim, "sim_b"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_b"); }, 20);
-    sched.RegisterSystem(SimPhase::PostSim, "post"_id, [&](sim::EntityStore&, f64) { order.emplace_back("post"); });
+    sched.RegisterSystem(SimPhase::PreSim, "pre"_id, [&](f64) { order.emplace_back("pre"); });
+    sched.RegisterSystem(SimPhase::Sim, "sim_a"_id, [&](f64) { order.emplace_back("sim_a"); }, 10);
+    sched.RegisterSystem(SimPhase::Sim, "sim_b"_id, [&](f64) { order.emplace_back("sim_b"); }, 20);
+    sched.RegisterSystem(SimPhase::PostSim, "post"_id, [&](f64) { order.emplace_back("post"); });
 
     // Replaceable System Registry: disable, replace, wrap
     REQUIRE_MESSAGE(sched.DisableSystem("sim_b"_id), "disable_system failed");
-    REQUIRE_MESSAGE(
-        sched.ReplaceSystem("sim_a"_id, [&](sim::EntityStore&, f64) { order.emplace_back("sim_a_replaced"); }),
-        "replace_system failed");
+    REQUIRE_MESSAGE(sched.ReplaceSystem("sim_a"_id, [&](f64) { order.emplace_back("sim_a_replaced"); }),
+                    "replace_system failed");
     REQUIRE_MESSAGE(sched.WrapSystem("post"_id,
-                                     [&](sim::EntityStore& r, f64 dt, const SystemFn& next) {
+                                     [&](f64 dt, const SystemFn& next) {
                                          order.emplace_back("post_before");
-                                         next(r, dt);
+                                         next(dt);
                                          order.emplace_back("post_after");
                                      }),
                     "wrap_system failed");
@@ -209,7 +202,7 @@ TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
 }
 
 TEST_CASE("events_scheduler: event_bus_and_queue_share_ordered_queue") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<i32> ordered;
     auto sub_bus =
         world.EventsBus().Subscribe<CrossEvent>([&](const CrossEvent& ev) { ordered.push_back(ev.value * 10 + 1); });
@@ -314,7 +307,7 @@ TEST_CASE("events_scheduler: event_subscription_lifetime_tracks_queue") {
 }
 
 TEST_CASE("events_scheduler: dormant_event_type_enqueue_defers_to_next_barrier") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<i32> first_seen;
     std::vector<i32> dormant_seen;
     auto first_sub = world.EventsBus().Subscribe<CrossEvent>([&](const CrossEvent& ev) {

@@ -9,30 +9,6 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] StrView LuauTypeForField(FieldKind kind) noexcept {
-    switch (kind) {
-    case FieldKind::Bool:
-        return "boolean";
-    case FieldKind::I32:
-    case FieldKind::I64:
-    case FieldKind::U32:
-    case FieldKind::U64:
-    case FieldKind::F32:
-    case FieldKind::F64:
-    case FieldKind::StrID:
-    case FieldKind::TextID:
-    case FieldKind::Entity:
-        return "number";
-    case FieldKind::Vec3:
-        return "vector";
-    case FieldKind::Quat:
-        return "Quat";
-    case FieldKind::Bytes:
-        return "buffer";
-    }
-    return "unknown";
-}
-
 constexpr cstr kLuauCoreApiTypes = R"luau(export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
 export type ScalarValue = number | string | boolean
 export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
@@ -40,15 +16,11 @@ export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
 export type PrototypeCategoryMap = { [string]: PrototypeTable }
 export type PrototypeRawMap = { [string]: PrototypeCategoryMap }
-export type ComponentValue = number | string | boolean | vector | buffer
-export type FieldSchemaMap = { [string]: string }
-export type ComponentValues = { [string]: ComponentValue }
 export type PrototypePatch = { [string]: PrototypeValue }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
 export type EventPayload = number | EventPayloadTable
 export type RuleParamMap = { [string]: number }
-export type EntityList = { Entity }
 export type StringList = { string }
 
 export type Prototype = {
@@ -115,24 +87,6 @@ export type BoolChangeHandler = (value: boolean) -> ()
 export type NumberChangeHandler = (value: number) -> ()
 export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
-
-export type EcsApi = {
-    create: () -> Entity,
-    destroy: (entity: Entity) -> (),
-    valid: (entity: Entity) -> boolean,
-    set_transform: (entity: Entity, pos: vector) -> (),
-    get_transform: (entity: Entity) -> vector?,
-    define_component: (name: string, fields: FieldSchemaMap) -> boolean,
-    set_component: (entity: Entity, name: string, values: ComponentValues) -> boolean,
-    get_component: (entity: Entity, name: string) -> ComponentValues?,
-    has_component: (entity: Entity, name: string) -> boolean,
-    remove_component: (entity: Entity, name: string) -> boolean,
-    query: (name: string) -> EntityList,
-    set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),
-    get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,
-    add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),
-    query_relations: (src: Entity, rel: string) -> EntityList,
-}
 
 export type DataApi = {
     raw: PrototypeRawMap,
@@ -245,11 +199,11 @@ export type UiApi = {
 
 } // namespace
 
-Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
+Str LuauHost::EmitDts(const SimRuntime& runtime, StrView module_title) {
+    (void)runtime;
     std::ostringstream out;
     out << "--!strict\n";
     out << "-- Generated Luau type definitions for " << module_title << "\n\n";
-    out << "export type Entity = number\n";
     out << "export type StrID = number\n";
     out << "export type StrId = StrID\n";
     out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
@@ -262,28 +216,16 @@ Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
         << "    z: number,\n"
         << "}\n\n";
 
-    // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
-    auto schemas = world.Reflection().AllSchemas();
-    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
-
-    for (const SchemaDesc* schema : schemas) {
-        if (schema == nullptr || schema->name.empty()) continue;
-        out << "export type " << schema->name << " = {\n";
-        for (const FieldDesc& f : schema->fields) {
-            out << "    " << f.name << ": " << LuauTypeForField(f.kind) << ",\n";
-        }
-        out << "}\n\n";
-    }
-
     out << kLuauCoreApiTypes;
     out << "return {}\n";
     return out.str();
 }
 
-Str LuauHost::EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title) {
+Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title) {
+    (void)runtime;
     std::ostringstream out;
     out << "# " << module_title << " scripting reference\n\n";
-    out << "Generated from the live reflection catalog and sandbox API.\n\n";
+    out << "Generated from the live sandbox API.\n\n";
     out << "## Simulation phases\n\n";
     out << "`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
     out << "## Rule stages\n\n";
@@ -291,7 +233,6 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title
     out << "## Sandbox globals\n\n";
     out << "| Global | Purpose |\n";
     out << "| --- | --- |\n";
-    out << "| `ecs` | Entity lifecycle, transforms, reflected components, relations, and queries |\n";
     out << "| `data` | Stage-1 prototype registration, patching, removal, and lookup |\n";
     out << "| `script` | Lifecycle callbacks (`on_init`, `on_load`, `on_nth_tick`, `on_event`) |\n";
     out << "| `remote` | Cross-mod remote interface registration and invocation |\n";
@@ -300,25 +241,7 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title
     out << "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
     out << "| `saves` | Per-mod isolated key-value persistence |\n";
     out << "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
-    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`) |\n\n";
-    out << "## Reflected components\n\n";
-
-    auto schemas = world.Reflection().AllSchemas();
-    std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
-    if (schemas.empty()) {
-        out << "_No reflected component schemas registered._\n";
-        return out.str();
-    }
-    for (const SchemaDesc* schema : schemas) {
-        if (schema == nullptr || schema->name.empty()) continue;
-        out << "### `" << schema->name << "`\n\n";
-        out << "| Field | Luau type |\n";
-        out << "| --- | --- |\n";
-        for (const FieldDesc& f : schema->fields) {
-            out << "| `" << f.name << "` | `" << LuauTypeForField(f.kind) << "` |\n";
-        }
-        out << '\n';
-    }
+    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`) |\n";
     return out.str();
 }
 

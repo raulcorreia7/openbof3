@@ -130,7 +130,7 @@ void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative
 
     const usize ex_idx = candidates.size();
     candidates.push_back(ScheduledTurn{
-        .actor = c.entity,
+        .actor = c.actor,
         .is_ally = true,
         .extra_turn = true,
         .initiative = initiative - 1,
@@ -164,7 +164,7 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
         const i64 initiative = ComputeBaseInitiative(c, opts, rng);
         const usize idx = candidates.size();
         candidates.push_back(ScheduledTurn{
-            .actor = c.entity,
+            .actor = c.actor,
             .is_ally = c.is_ally,
             .extra_turn = false,
             .initiative = initiative,

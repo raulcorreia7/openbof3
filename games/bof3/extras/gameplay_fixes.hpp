@@ -7,14 +7,63 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
 namespace bof3::extras {
 
+using ::core::i32;
+using ::core::i64;
 using ::core::Opt;
 using ::core::StrView;
+using ::core::u32;
 using ::core::usize;
+
+// Opt-in retail PS1 cap profile (disabled by default to keep unlocked engine ceilings).
+struct VanillaCaps {
+    static constexpr i32 kMaxLevel = 99;
+    // ast-grep-ignore: no-retail-caps-in-game-cpp
+    static constexpr i64 kMaxHp = 999;
+    // ast-grep-ignore: no-retail-caps-in-game-cpp
+    static constexpr i64 kMaxAp = 999;
+    // ast-grep-ignore: no-retail-caps-in-game-cpp
+    static constexpr i64 kMaxStat = 999;
+    // ast-grep-ignore: no-retail-caps-in-game-cpp
+    static constexpr i64 kMaxZenny = 9999999;
+    static constexpr u32 kMaxActiveParty = 3u;
+    static constexpr u32 kMaxBattleEnemies = 8u;
+    static constexpr u32 kMaxFieldActors = 30u;
+    static constexpr u32 kMaxItemStack = 99u;
+
+    bool enabled = false;
+
+    constexpr bool operator==(const VanillaCaps&) const noexcept = default;
+
+    [[nodiscard]] constexpr i32 ClampLevel(i32 level) const noexcept {
+        return enabled ? std::clamp<i32>(level, 1, kMaxLevel) : std::max<i32>(1, level);
+    }
+
+    [[nodiscard]] constexpr i64 ClampHp(i64 hp) const noexcept {
+        return enabled ? std::clamp<i64>(hp, 0, kMaxHp) : std::max<i64>(0, hp);
+    }
+
+    [[nodiscard]] constexpr i64 ClampAp(i64 ap) const noexcept {
+        return enabled ? std::clamp<i64>(ap, 0, kMaxAp) : std::max<i64>(0, ap);
+    }
+
+    [[nodiscard]] constexpr i64 ClampStat(i64 stat) const noexcept {
+        return enabled ? std::clamp<i64>(stat, 0, kMaxStat) : std::max<i64>(0, stat);
+    }
+
+    [[nodiscard]] constexpr i64 ClampZenny(i64 zenny) const noexcept {
+        return enabled ? std::clamp<i64>(zenny, 0, kMaxZenny) : std::max<i64>(0, zenny);
+    }
+
+    [[nodiscard]] constexpr u32 ClampItemStack(u32 count) const noexcept {
+        return enabled ? std::min<u32>(count, kMaxItemStack) : count;
+    }
+};
 
 struct GameplayFixes {
     // Corrects the two inverted turns in the US Desert of Death written directions.

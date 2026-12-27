@@ -1,17 +1,19 @@
 #pragma once
 
-// Generic zstd-compressed ring buffer of SimWorld binary snapshots for
+// Generic zstd-compressed ring buffer of versioned module state snapshots for
 // deterministic rewind / step-back and replay diagnostics.
 
+#include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
-#include <engine/sim/snapshot.hpp>
+#include <engine/core/types.hpp>
 
 #include <deque>
 #include <optional>
+#include <vector>
 
 namespace sim {
 
-class SimWorld;
+class GameHost;
 
 struct RewindConfig {
     core::usize capacity = 600u; // 10 seconds at 60 Hz
@@ -20,16 +22,21 @@ struct RewindConfig {
 
 struct RewindEntry {
     core::u64 tick = 0u;
-    WorldSnapshotBinary compressed{};
+    core::u32 schema_version = 0u;
+    std::vector<core::byte> compressed{};
 };
 
 class RewindBuffer {
 public:
     explicit RewindBuffer(RewindConfig config = {}) noexcept;
 
-    [[nodiscard]] bool Push(core::u64 tick, const SimWorld& world);
-    [[nodiscard]] bool RewindTo(core::u64 tick, SimWorld& world);
-    [[nodiscard]] bool StepBack(SimWorld& world);
+    [[nodiscard]] bool PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw);
+    [[nodiscard]] bool RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw);
+    [[nodiscard]] bool StepBackBytes(core::u32& out_schema_version, std::vector<core::byte>& out_raw);
+
+    [[nodiscard]] bool Push(core::u64 tick, const GameHost& host);
+    [[nodiscard]] bool RewindTo(core::u64 tick, GameHost& host);
+    [[nodiscard]] bool StepBack(GameHost& host);
 
     void Clear() noexcept;
 

@@ -29,23 +29,22 @@ u32 InnController::CalculateCost(const InnOffer& offer, const party::PartyRoster
     return offer.base_cost;
 }
 
-void InnController::RestoreAllMembers(sim::EntityStore& reg, const party::PartyRoster& roster) {
-    auto restore = [&](sim::Entity e) {
-        if (e == sim::kNullEntity || !reg.valid(e)) return;
-        const auto* stats = reg.try_get<party::ResolvedAttributes>(e);
-        if (auto* v = reg.try_get<party::Vitals>(e); v != nullptr && stats != nullptr) {
-            v->hp = stats->max_hp;
-            v->ap = stats->max_ap;
-        }
-        if (auto* st = reg.try_get<StatusAilments>(e)) st->mask = 0u;
-        if (auto* cond = reg.try_get<party::PartyCondition>(e)) cond->fatigue = 0;
+void InnController::RestoreAllMembers(party::PartyRoster& roster) {
+    auto restore = [&](CharacterId id) {
+        auto* ch = roster.Find(id);
+        if (ch == nullptr) return;
+        ch->vitals.hp = ch->stats.max_hp;
+        ch->vitals.ap = ch->stats.max_ap;
+        ch->ailments.mask = 0u;
+        ch->condition.status_mask = party::kStatusNone;
+        ch->condition.fatigue = 0;
     };
-    for (const sim::Entity e : roster.active_members) restore(e);
-    for (const sim::Entity e : roster.reserve_members) restore(e);
+    for (const CharacterId id : roster.active_members) restore(id);
+    for (const CharacterId id : roster.reserve_members) restore(id);
 }
 
-InnOutcome InnController::Tick(u32 pressed, sim::EntityStore& reg, const party::PartyRoster& roster,
-                               party::Inventory& inventory, sim::EventBus* bus) {
+InnOutcome InnController::Tick(u32 pressed, party::PartyRoster& roster, party::Inventory& inventory,
+                               sim::EventBus* bus) {
     if (m_mode == InnMode::Closed) return InnOutcome::None;
 
     if (m_mode == InnMode::Prompt) {
@@ -79,7 +78,7 @@ InnOutcome InnController::Tick(u32 pressed, sim::EntityStore& reg, const party::
             }
             inventory.currency -= static_cast<i64>(cost);
             m_last_cost_paid = cost;
-            RestoreAllMembers(reg, roster);
+            RestoreAllMembers(roster);
             if (bus != nullptr) {
                 bus->Trigger<InnRested>(InnRested{cost});
             }

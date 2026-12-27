@@ -1,6 +1,6 @@
 #pragma once
 
-// The host owns the bridge in SimWorld::registry().ctx() across module reloads.
+// The host owns the bridge in SimRuntime across module reloads.
 // Any game module (shared or static) consumes InputSnapshot / an optional content package
 // and emits RenderFrameOutput (2D quads + audio triggers + status HUD telemetry).
 

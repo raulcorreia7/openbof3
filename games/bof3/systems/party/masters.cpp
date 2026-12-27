@@ -1,4 +1,5 @@
 #include <bof3/systems/party/masters.hpp>
+#include <bof3/systems/party/party.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -263,24 +264,24 @@ void HydrateMilestones(MasterRecord& master, const sim::PrototypeRecord& rec) {
 }
 
 [[nodiscard]] u32 EvalLevelThreshold(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, u32 base_threshold,
-                                     MasterId master_id, sim::Entity member) {
+                                     MasterId master_id, CharacterId member) {
     if (rules == nullptr || arena == nullptr) return base_threshold;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
     }};
     const auto res = core::EvaluateArenaRule(*rules, *arena, "master.level_threshold"_id,
-                                             static_cast<::core::f64>(base_threshold), {}, params, member);
+                                             static_cast<::core::f64>(base_threshold), {}, params, member.Raw());
     return res.value <= 0.0 ? 0u : static_cast<u32>(std::llround(res.value));
 }
 
 [[nodiscard]] i32 EvalStatDelta(sim::RulePipelineRegistry* rules, ::core::FrameArena* arena, i32 base_delta,
-                                StrID stat_tag, MasterId master_id, sim::Entity member) {
+                                StrID stat_tag, MasterId master_id, CharacterId member) {
     if (rules == nullptr || arena == nullptr) return base_delta;
     const std::array<core::ArenaRuleParam, 1u> params{{
         {"master_id"_id, static_cast<::core::f64>(master_id)},
     }};
     const auto res = core::EvaluateArenaRule(*rules, *arena, "master.stat_delta"_id,
-                                             static_cast<::core::f64>(base_delta), stat_tag, params, member);
+                                             static_cast<::core::f64>(base_delta), stat_tag, params, member.Raw());
     return static_cast<i32>(std::llround(res.value));
 }
 
@@ -318,50 +319,72 @@ const MasterRecord* MasterRoster::FindBySlug(StrView slug) const noexcept {
     return it != m_records.end() ? it : nullptr;
 }
 
-void MasterRoster::Enroll(sim::EntityStore& reg, sim::Entity member, MasterId id) {
-    if (member == sim::kNullEntity || !reg.valid(member)) return;
-    auto& app = reg.get_or_emplace<MasterApprenticeship>(member);
+void MasterRoster::Enroll(MasterApprenticeship& app, MasterId id) noexcept {
     app.current_master = id;
     app.levels_under_master = 0u;
     app.special_reward_claimed = false;
 }
 
-void MasterRoster::Quit(sim::EntityStore& reg, sim::Entity member) {
-    if (member == sim::kNullEntity || !reg.valid(member)) return;
-    if (auto* app = reg.try_get<MasterApprenticeship>(member)) {
-        app->current_master.reset();
-        app->levels_under_master = 0u;
-        app->special_reward_claimed = false;
+void MasterRoster::Enroll(Character& member, MasterId id) noexcept {
+    Enroll(member.apprenticeship, id);
+}
+
+void MasterRoster::Enroll(PartyRoster& roster, CharacterId member, MasterId id) noexcept {
+    if (auto* c = roster.Find(member)) {
+        Enroll(*c, id);
     }
 }
 
-Opt<MasterId> MasterRoster::CurrentMaster(const sim::EntityStore& reg, sim::Entity member) noexcept {
-    if (member == sim::kNullEntity || !reg.valid(member)) return {};
-    const auto* app = reg.try_get<MasterApprenticeship>(member);
-    return app != nullptr ? app->current_master : Opt<MasterId>{};
+void MasterRoster::Quit(MasterApprenticeship& app) noexcept {
+    app.current_master.reset();
+    app.levels_under_master = 0u;
+    app.special_reward_claimed = false;
 }
 
-MasterLevelUpOutcome MasterRoster::ApplyLevelUp(sim::EntityStore& reg, sim::Entity member,
-                                                sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
-    MasterLevelUpOutcome out{};
-    const auto master_id = CurrentMaster(reg, member);
-    if (!master_id.has_value()) return out;
+void MasterRoster::Quit(Character& member) noexcept {
+    Quit(member.apprenticeship);
+}
 
-    const MasterRecord& rec = Get(*master_id);
-    auto& app = reg.get_or_emplace<MasterApprenticeship>(member);
+void MasterRoster::Quit(PartyRoster& roster, CharacterId member) noexcept {
+    if (auto* c = roster.Find(member)) {
+        Quit(*c);
+    }
+}
+
+Opt<MasterId> MasterRoster::CurrentMaster(const MasterApprenticeship& app) noexcept {
+    return app.current_master;
+}
+
+Opt<MasterId> MasterRoster::CurrentMaster(const Character& member) noexcept {
+    return member.apprenticeship.current_master;
+}
+
+Opt<MasterId> MasterRoster::CurrentMaster(const PartyRoster& roster, CharacterId member) noexcept {
+    const auto* c = roster.Find(member);
+    return c != nullptr ? c->apprenticeship.current_master : Opt<MasterId>{};
+}
+
+MasterLevelUpOutcome MasterRoster::ApplyLevelUp(MasterApprenticeship& app, CharacterProgression& prog,
+                                                CharacterId member_id, sim::RulePipelineRegistry* rules,
+                                                ::core::FrameArena* arena) const {
+    MasterLevelUpOutcome out{};
+    if (!app.current_master.has_value()) return out;
+
+    const MasterId master_id = *app.current_master;
+    const MasterRecord& rec = Get(master_id);
     ++app.levels_under_master;
 
     out.applied_deltas = MasterStatDeltas{
-        .hp = EvalStatDelta(rules, arena, rec.deltas.hp, "hp"_id, *master_id, member),
-        .ap = EvalStatDelta(rules, arena, rec.deltas.ap, "ap"_id, *master_id, member),
-        .power = EvalStatDelta(rules, arena, rec.deltas.power, "power"_id, *master_id, member),
-        .defense = EvalStatDelta(rules, arena, rec.deltas.defense, "defense"_id, *master_id, member),
-        .agility = EvalStatDelta(rules, arena, rec.deltas.agility, "agility"_id, *master_id, member),
-        .intelligence = EvalStatDelta(rules, arena, rec.deltas.intelligence, "intelligence"_id, *master_id, member),
+        .hp = EvalStatDelta(rules, arena, rec.deltas.hp, "hp"_id, master_id, member_id),
+        .ap = EvalStatDelta(rules, arena, rec.deltas.ap, "ap"_id, master_id, member_id),
+        .power = EvalStatDelta(rules, arena, rec.deltas.power, "power"_id, master_id, member_id),
+        .defense = EvalStatDelta(rules, arena, rec.deltas.defense, "defense"_id, master_id, member_id),
+        .agility = EvalStatDelta(rules, arena, rec.deltas.agility, "agility"_id, master_id, member_id),
+        .intelligence = EvalStatDelta(rules, arena, rec.deltas.intelligence, "intelligence"_id, master_id, member_id),
     };
 
     if (rec.special_reward != MasterSpecialRewardKind::None) {
-        const u32 req = EvalLevelThreshold(rules, arena, rec.special_reward_levels, *master_id, member);
+        const u32 req = EvalLevelThreshold(rules, arena, rec.special_reward_levels, master_id, member_id);
         if (!app.special_reward_claimed && app.levels_under_master >= req) {
             app.special_reward_claimed = true;
             out.unlocked_special_reward = rec.special_reward;
@@ -369,16 +392,27 @@ MasterLevelUpOutcome MasterRoster::ApplyLevelUp(sim::EntityStore& reg, sim::Enti
         return out;
     }
 
-    auto& prog = reg.get_or_emplace<CharacterProgression>(member);
     for (u8 i = 0u; i < rec.milestone_count; ++i) {
         const auto& m = rec.milestones[i];
-        const u32 req = EvalLevelThreshold(rules, arena, m.levels_required, *master_id, member);
+        const u32 req = EvalLevelThreshold(rules, arena, m.levels_required, master_id, member_id);
         if (app.levels_under_master < req) continue;
         if (prog.AddAbility(m.skill_id)) {
             out.unlocked_skills.push_back(m.skill_id);
         }
     }
     return out;
+}
+
+MasterLevelUpOutcome MasterRoster::ApplyLevelUp(Character& member, CharacterId member_id,
+                                                sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
+    return ApplyLevelUp(member.apprenticeship, member.progression, member_id, rules, arena);
+}
+
+MasterLevelUpOutcome MasterRoster::ApplyLevelUp(PartyRoster& roster, CharacterId member,
+                                                sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
+    auto* c = roster.Find(member);
+    if (c == nullptr) return {};
+    return ApplyLevelUp(*c, member, rules, arena);
 }
 
 } // namespace bof3::party

@@ -1,6 +1,6 @@
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/physics.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <algorithm>
 #include <array>
@@ -39,27 +39,25 @@ PhysicsWorld MakeTestWorld(u32& out_char_id) {
     return world;
 }
 
-TEST_CASE("physics_test: world context owns optional physics and independent replay state") {
-    sim::EntityStore active;
-    sim::EntityStore other;
-    auto& physics = active.ctx().emplace<PhysicsWorld>();
+TEST_CASE("physics_test: runtime owns optional physics and independent replay state") {
+    sim::SimRuntime active;
+    sim::SimRuntime other;
+    CHECK(active.Physics() == nullptr);
+    CHECK(other.Physics() == nullptr);
+
+    auto& physics = active.EnablePhysics();
+    CHECK(active.Physics() == &physics);
     const auto id = physics.CreateCharacter({});
     physics.Step(1.0f / 60.0f);
-    CHECK(other.ctx().find<PhysicsWorld>() == nullptr);
+    CHECK(other.Physics() == nullptr);
 
-    auto& replay = other.ctx().emplace<PhysicsWorld>();
+    auto& replay = other.EnablePhysics();
     replay.Restore(physics.Snapshot());
     const auto next = physics.CreateCharacter({});
     CHECK(replay.CreateCharacter({}) == next);
     CHECK(replay.StateHash() == physics.StateHash());
-
-    REQUIRE(active.ctx().erase<PhysicsWorld>());
-    CHECK(active.ctx().find<PhysicsWorld>() == nullptr);
     CHECK(replay.Character(id) != nullptr);
     CHECK(replay.TickIndex() == 1u);
-    auto& fresh = active.ctx().emplace<PhysicsWorld>();
-    CHECK(fresh.TickIndex() == 0u);
-    CHECK(fresh.Character(id) == nullptr);
 }
 
 TEST_CASE("physics_test: test_deterministic_replay_and_snapshot") {
@@ -155,7 +153,8 @@ TEST_CASE("physics_test: large broadphase deterministic parity and sorted unique
         constexpr usize kSide = 32u;
         for (usize i = 0u; i + 1u < kBoxCount; ++i) {
             const f32 gx = static_cast<f32>(i % kSide) * 2.5f - 40.0f;
-            const f32 gz = static_cast<f32>(i / kSide) * 2.5f - 40.0f;
+            const usize row = i / kSide;
+            const f32 gz = static_cast<f32>(row) * 2.5f - 40.0f;
             const f32 h = (i % 5u == 0u) ? 0.35f : 2.5f;
             (void)world.AddStaticBox(Aabb{Vec3{gx, 0.0f, gz}, Vec3{gx + 1.0f, h, gz + 1.0f}});
         }
@@ -173,7 +172,7 @@ TEST_CASE("physics_test: large broadphase deterministic parity and sorted unique
         }
         std::ranges::reverse(inputs);
         // Duplicate ID keeps the first matching input entry.
-        inputs.push_back(std::pair{inputs.front().first, CharacterInput{.wish_velocity = Vec3{99.0f, 0.0f, 99.0f}}});
+        inputs.emplace_back(inputs.front().first, CharacterInput{.wish_velocity = Vec3{99.0f, 0.0f, 99.0f}});
 
         for (u32 tick = 0u; tick < 20u; ++tick) {
             world.Step(kDt, inputs);

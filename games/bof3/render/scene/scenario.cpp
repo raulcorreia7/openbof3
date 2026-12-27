@@ -1,3 +1,5 @@
+#include <bof3/systems/party/growth_table.hpp>
+
 #include "host_internal.hpp"
 
 #include <algorithm>
@@ -86,23 +88,22 @@ BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story
     return foes;
 }
 
-void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, const bof3::core::CatalogView& catalog,
-                             u32 char_id, StrView name, StrView slug, i64 level = 1, usize max_active_party = 0u) {
-    for (const sim::Entity e : roster.active_members) {
-        if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
+void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::CatalogView& catalog, u32 char_id,
+                                StrView name, StrView slug, i64 level = 1, usize max_active_party = 0u) {
+    for (const CharacterId cid : roster.active_members) {
+        if (const auto* ch = roster.Find(cid); ch != nullptr && ch->identity.character_id == char_id) return;
     }
-    for (const sim::Entity e : roster.reserve_members) {
-        if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
+    for (const CharacterId cid : roster.reserve_members) {
+        if (const auto* ch = roster.Find(cid); ch != nullptr && ch->identity.character_id == char_id) return;
     }
-    const sim::Entity e = reg.create();
-    CharacterIdentity ident{};
-    ident.character_id = char_id;
-    ident.joined = true;
-    ident.name.fill('\0');
+    party::Character ch{};
+    ch.identity.character_id = char_id;
+    ch.identity.joined = true;
+    ch.identity.name.fill('\0');
     const usize n = std::min<usize>(name.size(), CharacterIdentity::kNameCapacity - 1u);
-    std::memcpy(ident.name.data(), name.data(), n);
-    reg.emplace<CharacterIdentity>(e, ident);
-    reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u32>(roster.ActiveCount()), .is_ally = true});
+    std::memcpy(ch.identity.name.data(), name.data(), n);
+    ch.combatant.slot = static_cast<u32>(roster.ActiveCount());
+    ch.combatant.is_ally = true;
     constexpr i64 kDefaultMemberHp = 45;
     constexpr i64 kDefaultMemberAp = 12;
     constexpr i64 kDefaultMemberPwr = 12;
@@ -112,31 +113,31 @@ void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, 
     constexpr f64 kDefaultMemberAccuracy = 100.0;
 
     const auto step = party::GrowthService::QueryStep(catalog, slug, std::max<i64>(1, level));
-    party::BaseAttributes base{};
-    base.max_hp = step.hp > 0 ? step.hp : kDefaultMemberHp;
-    base.max_ap = step.ap > 0 ? step.ap : kDefaultMemberAp;
-    base.power = step.power > 0 ? step.power : kDefaultMemberPwr;
-    base.defense = step.defense > 0 ? step.defense : kDefaultMemberDef;
-    base.agility = step.agility > 0 ? step.agility : kDefaultMemberAgl;
-    base.intelligence = step.intelligence > 0 ? step.intelligence : kDefaultMemberInt;
-    base.level = std::max<i64>(1, level);
-    reg.emplace<party::BaseAttributes>(e, base);
+    ch.base.max_hp = step.hp > 0 ? step.hp : kDefaultMemberHp;
+    ch.base.max_ap = step.ap > 0 ? step.ap : kDefaultMemberAp;
+    ch.base.power = step.power > 0 ? step.power : kDefaultMemberPwr;
+    ch.base.defense = step.defense > 0 ? step.defense : kDefaultMemberDef;
+    ch.base.agility = step.agility > 0 ? step.agility : kDefaultMemberAgl;
+    ch.base.intelligence = step.intelligence > 0 ? step.intelligence : kDefaultMemberInt;
+    ch.base.level = std::max<i64>(1, level);
+    ch.base.accuracy = kDefaultMemberAccuracy;
 
-    party::ResolvedAttributes attrs{};
-    attrs.max_hp = base.max_hp;
-    attrs.max_ap = base.max_ap;
-    attrs.power = base.power;
-    attrs.defense = base.defense;
-    attrs.agility = base.agility;
-    attrs.intelligence = base.intelligence;
-    attrs.level = base.level;
-    attrs.accuracy = kDefaultMemberAccuracy;
-    reg.emplace<party::ResolvedAttributes>(e, attrs);
-    reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
-    reg.emplace<bof3::party::CharacterProgression>(e);
-    reg.emplace<bof3::party::EquipmentLoadout>(e);
+    ch.stats.max_hp = ch.base.max_hp;
+    ch.stats.max_ap = ch.base.max_ap;
+    ch.stats.power = ch.base.power;
+    ch.stats.defense = ch.base.defense;
+    ch.stats.agility = ch.base.agility;
+    ch.stats.intelligence = ch.base.intelligence;
+    ch.stats.level = ch.base.level;
+    ch.stats.accuracy = kDefaultMemberAccuracy;
+    ch.vitals = party::Vitals{.hp = ch.stats.max_hp, .ap = ch.stats.max_ap};
+    ch.progression.level = ch.base.level;
+    ch.condition.joined = true;
+    ch.dirty_stats = false;
+
+    const CharacterId cid = roster.CreateCharacter(std::move(ch));
     const bool join_active = (max_active_party == 0u) || (roster.ActiveCount() < max_active_party);
-    (void)party::AddPartyMember(roster, e, join_active);
+    (void)roster.AddMember(cid, join_active);
 }
 
 [[nodiscard]] StrView ResolveAreaMessage(const FieldMap* area, u32 msg_idx) noexcept {
@@ -200,13 +201,13 @@ void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     const i64 era_level = (m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip)) ? 18 : 1;
     if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
         const auto& p = kCompanionPresets[preset_id];
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level,
-                                m_enhanced.party_limit);
+        AppendPartyMemberCharacter(m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level,
+                                   m_enhanced.party_limit);
     } else if (preset_id >= kCompanionPresets.size()) {
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdNina, "Nina", "nina", era_level,
-                                m_enhanced.party_limit);
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdGarr, "Garr", "garr", era_level,
-                                m_enhanced.party_limit);
+        AppendPartyMemberCharacter(m_roster, m_catalog_view, kCharIdNina, "Nina", "nina", era_level,
+                                   m_enhanced.party_limit);
+        AppendPartyMemberCharacter(m_roster, m_catalog_view, kCharIdGarr, "Garr", "garr", era_level,
+                                   m_enhanced.party_limit);
     }
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {
         SyncFieldPartyForms(*field);

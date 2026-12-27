@@ -37,7 +37,7 @@ void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
     m_module_active = false;
 
     const Str unloading_id(ActiveGameId());
-    m_world.EventsBus().Trigger<GameModuleUnloadingEvent>(
+    m_runtime.EventsBus().Trigger<GameModuleUnloadingEvent>(
         GameModuleUnloadingEvent{unloading_id, m_reload_generation, is_reload});
 
     // 1. Notify module to quiesce async workers, audio, and transient handles before state capture or unload.
@@ -61,7 +61,7 @@ void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
 
     // 5. Unregister all module-owned systems from PhaseScheduler.
     for (const StrID sys_id : m_registered_systems) {
-        (void)m_world.Scheduler().UnregisterSystem(sys_id);
+        (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
     }
     m_registered_systems.clear();
 
@@ -69,7 +69,7 @@ void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
 }
 
 bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
-    if (m_is_static || !IsLoaded() || m_world.Dispatching()) return false;
+    if (m_is_static || !IsLoaded() || m_runtime.Dispatching()) return false;
 
     const Str resolved = core::ResolveModulePath(new_path_or_stem);
     if (resolved.empty()) {

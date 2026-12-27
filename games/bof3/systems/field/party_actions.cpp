@@ -1,7 +1,6 @@
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/field/block_motion.hpp>
 #include <bof3/systems/field/controller.hpp>
-#include <engine/sim/world.hpp>
 
 #include <array>
 #include <cmath>
@@ -171,10 +170,10 @@ void FieldController::StepGather() {
     }
 }
 
-std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::SimWorld& world, const FieldMap& area,
+std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(const FieldMap& area,
                                                                          const FieldInput& input) {
     if (input.personal_action && !m_personal_actions.HasActive()) {
-        m_personal_actions.Spawn(world, m_party[0].form, m_party[0].position, m_party[0].facing);
+        m_personal_actions.Spawn(m_party[0].form, m_party[0].position, m_party[0].facing);
     }
     const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
     const Vec2 ahead_pos{m_party[0].position.x + dir_ahead.x, m_party[0].position.z + dir_ahead.y};
@@ -207,7 +206,7 @@ std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::Si
             probe.has_destructible_target = true;
         }
     }
-    return m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, probe);
+    return m_personal_actions.Tick(m_sim_rng, m_rock_collision, m_field_forage, probe);
 }
 
 } // namespace bof3::field

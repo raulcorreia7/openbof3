@@ -456,7 +456,7 @@ typedef struct EngineMemoryTelemetry {
     size_t tlsf_live_blocks;
 } EngineMemoryTelemetry;
 
-/* Flat C POD event bridge handles & callback (zero EntityStore/STL/RTTI across DLL boundary). */
+/* Flat C POD event bridge handles & callback (zero STL/RTTI across DLL boundary). */
 typedef uint64_t EngineEventSubHandle;
 typedef void (*EnginePodEventFn)(uint64_t event_type_id, const void* payload, size_t payload_size, void* user_data);
 

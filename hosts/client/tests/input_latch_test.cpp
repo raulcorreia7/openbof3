@@ -10,9 +10,9 @@
 #include <doctest/doctest.h>
 
 TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and triggers into GameInput") {
-    sim::SimWorld world;
-    auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
-    sim::GameHost host(world);
+    sim::SimRuntime runtime;
+    auto& bridge = runtime.Bridge();
+    sim::GameHost host(runtime);
 
     sim::LateInputLatch latch;
     latch.Publish(sim::HostInputUp | sim::HostInputAction, sim::HostInputConfirm, 0.5f, -0.75f,
@@ -111,18 +111,20 @@ TEST_CASE("hosts/client Options parses --rewind-frames and --ui-rml and RewindBu
     CHECK(opts.rewind_frames == 60u);
     CHECK(opts.ui_rml == "hud.rml");
 
-    sim::SimWorld world;
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = opts.rewind_frames}};
-    const sim::Entity e = world.Registry().create();
-    world.Registry().emplace<sim::Transform>(e, sim::Transform{.position = core::Vec3{1.0f, 2.0f, 3.0f}});
-    REQUIRE(rewind.Push(1u, world));
-
-    world.Registry().get<sim::Transform>(e).position = core::Vec3{9.0f, 8.0f, 7.0f};
-    REQUIRE(rewind.Push(2u, world));
+    const std::array<core::byte, 4> snap1{core::byte{1}, core::byte{2}, core::byte{3}, core::byte{4}};
+    const std::array<core::byte, 4> snap2{core::byte{9}, core::byte{8}, core::byte{7}, core::byte{6}};
+    REQUIRE(rewind.PushBytes(1u, 1u, snap1));
+    REQUIRE(rewind.PushBytes(2u, 1u, snap2));
     REQUIRE(rewind.Size() == 2u);
 
-    REQUIRE(rewind.StepBack(world));
+    core::u32 restored_schema = 0u;
+    std::vector<core::byte> restored{};
+    REQUIRE(rewind.StepBackBytes(restored_schema, restored));
     CHECK(rewind.Size() == 1u);
+    CHECK(restored_schema == 1u);
+    CHECK(restored.size() == 4u);
+    CHECK(restored[0] == core::byte{1});
 }
 
 TEST_CASE("hosts/client Options parses gamer-first and developer CLI flags with CLI precedence") {

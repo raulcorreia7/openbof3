@@ -18,10 +18,13 @@ target_sources(bof3_extras PUBLIC
 	BASE_DIRS "${_games_root}"
 	FILES
 		achievements.hpp
+		cheats.hpp
 		dev_room.hpp
 		enhanced_settings.hpp
+		feedback.hpp
 		gameplay_fixes.hpp
 		hud_overlays.hpp
+		qol.hpp
 		scaling_runtime.hpp
 		studio_hd_reverb.hpp
 )
@@ -37,4 +40,14 @@ target_link_libraries(bof3_extras
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_compile_options(bof3_extras PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
+
+if(BUILD_TESTING AND TARGET engine::test_main)
+	add_executable(bof3_extras_tests
+		tests/scaling_integration_test.cpp
+		tests/extras_test.cpp
+	)
+	target_link_libraries(bof3_extras_tests PRIVATE bof3::extras engine::test_main engine::warnings)
+	add_test(NAME bof3_extras_tests COMMAND bof3_extras_tests)
+	set_tests_properties(bof3_extras_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

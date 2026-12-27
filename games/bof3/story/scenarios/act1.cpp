@@ -1,4 +1,5 @@
 // [bof3:dauna_mine] Act 1 prologue chapters: Dauna Mine (SCENA00) and Cedar Woods (SCENA01).
+// Source: bof3-decomp src/overlays/scenario/scena00/00/, src/overlays/scenario/scena01/00/
 #include <bof3/story/scenarios/scenario.hpp>
 
 namespace bof3::story {

@@ -42,37 +42,22 @@ bool CharacterProgression::RemoveEnemySkill(u32 skill_id) noexcept {
     return true;
 }
 
-namespace {
-
-[[nodiscard]] bool CanTransferPair(const sim::EntityStore& reg, sim::Entity from_member,
-                                   sim::Entity to_member) noexcept {
-    return from_member != sim::kNullEntity && to_member != sim::kNullEntity && from_member != to_member &&
-           reg.valid(from_member) && reg.valid(to_member);
-}
-
-} // namespace
-
-SkillNoteTransferResult TransferSkillNote(sim::EntityStore& reg, sim::Entity from_member, sim::Entity to_member,
-                                          u32 skill_id, u32& skill_ink_count, bool free_transfer) {
+SkillNoteTransferResult TransferSkillNote(CharacterProgression& from, CharacterProgression& to, u32 skill_id,
+                                          u32& skill_ink_count, bool free_transfer) {
     SkillNoteTransferResult out{.remaining_ink = skill_ink_count};
-    if (skill_id == 0u || (!free_transfer && skill_ink_count == 0u) || !CanTransferPair(reg, from_member, to_member)) {
+    if (skill_id == 0u || &from == &to || (!free_transfer && skill_ink_count == 0u)) {
         return out;
     }
+    if (!from.HasAnySkill(skill_id) || to.HasAnySkill(skill_id)) return out;
 
-    auto* src = reg.try_get<CharacterProgression>(from_member);
-    if (src == nullptr || !src->HasAnySkill(skill_id)) return out;
-
-    auto& dst = reg.get_or_emplace<CharacterProgression>(to_member);
-    if (dst.HasAnySkill(skill_id)) return out;
-
-    const bool is_enemy = src->HasEnemySkill(skill_id);
-    const bool removed = is_enemy ? src->RemoveEnemySkill(skill_id) : src->RemoveAbility(skill_id);
+    const bool is_enemy = from.HasEnemySkill(skill_id);
+    const bool removed = is_enemy ? from.RemoveEnemySkill(skill_id) : from.RemoveAbility(skill_id);
     if (!removed) return out;
 
     if (is_enemy) {
-        (void)dst.AddEnemySkill(skill_id);
+        (void)to.AddEnemySkill(skill_id);
     } else {
-        (void)dst.AddAbility(skill_id);
+        (void)to.AddAbility(skill_id);
     }
     if (!free_transfer) --skill_ink_count;
 

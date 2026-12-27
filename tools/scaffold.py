@@ -154,11 +154,6 @@ end
 local item_count: number = data.count("item")
 assert(item_count >= 1, "expected frozen item prototypes before control")
 
-local marker: Entity = ecs.create()
-ecs.set_transform(marker, vector.create(0, 0, 0))
-local pos: vector? = ecs.get_transform(marker)
-assert(pos ~= nil, "failed to read starter marker transform")
-
 saves.set("loaded_items", tostring(item_count))
 if not systems.register("Sim", "{mod_name}", on_step) then
     systems.replace("{mod_name}", on_step)
@@ -495,10 +490,7 @@ data.extend(prototypes)
 -- Stage 2 runtime initialization for {title}.
 
 assert(data.count("unit") >= 1, "expected at least one unit prototype before control")
-local player: Entity = ecs.create()
-ecs.set_transform(player, vector.create(0, 0, 0))
-local pos: vector? = ecs.get_transform(player)
-assert(pos ~= nil, "unexpected player transform")
+saves.set("control_ready", "1")
 log.info("{pack_id} control initialized")
 """
 

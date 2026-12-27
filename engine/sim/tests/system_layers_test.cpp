@@ -27,11 +27,10 @@ using namespace system_layers_test;
 
 TEST_CASE("system_layers: duplicate registration rejected across phases") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> order;
 
     const auto emit = [&order](std::string label) {
-        return [&order, label = std::move(label)](sim::EntityStore&, f64) { order.push_back(label); };
+        return [&order, label = std::move(label)](f64) { order.push_back(label); };
     };
 
     CHECK(scheduler.TryRegisterSystem(SimPhase::Sim, "core"_id, emit("core")));
@@ -46,7 +45,7 @@ TEST_CASE("system_layers: duplicate registration rejected across phases") {
     scheduler.RegisterSystem(SimPhase::Sim, "legacy"_id, emit("legacy_v2"), 5);
     scheduler.RegisterSystem(SimPhase::PostSim, "legacy"_id, emit("legacy_cross_phase"));
 
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == "core");
     CHECK(order[1] == "legacy_v2");
@@ -56,7 +55,7 @@ TEST_CASE("system_layers: duplicate registration rejected across phases") {
     CHECK(scheduler.TryRegisterSystem(SimPhase::PostSim, "core"_id, emit("core_post")));
 
     order.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == "legacy_v2");
     CHECK(order[1] == "core_post");
@@ -64,7 +63,6 @@ TEST_CASE("system_layers: duplicate registration rejected across phases") {
 
 TEST_CASE("system_layers: field-separated precedence and same-owner updates") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> trace;
 
     const StrID sys = "layered"_id;
@@ -73,7 +71,7 @@ TEST_CASE("system_layers: field-separated precedence and same-owner updates") {
     const StrID owner_c = "mod.c"_id;
 
     const auto push = [&trace](std::string label) {
-        return [&trace, label = std::move(label)](sim::EntityStore&, f64) { trace.push_back(label); };
+        return [&trace, label = std::move(label)](f64) { trace.push_back(label); };
     };
 
     scheduler.RegisterSystem(SimPhase::Sim, sys, push("base"));
@@ -86,51 +84,50 @@ TEST_CASE("system_layers: field-separated precedence and same-owner updates") {
     // Replacement from a (order 10) and disable from b (order 5) are resolved independently.
     CHECK(scheduler.SetOverride(sys, owner_a, 10, push("a1"), std::nullopt));
     CHECK(scheduler.SetOverride(sys, owner_b, 5, {}, false));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     // c supplies only enabled=true at order 20.
     CHECK(scheduler.SetOverride(sys, owner_c, 20, {}, true));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "a1");
 
     // Updating an owner replaces its layer instead of stacking a second one.
     CHECK(scheduler.SetOverride(sys, owner_a, 10, push("a2"), std::nullopt));
     trace.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "a2");
 
     // A higher-order layer inheriting both fields exposes lower-order fields (b disables).
     CHECK(scheduler.SetOverride(sys, owner_c, 30, {}, std::nullopt));
     trace.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     // Removing layers rolls back field by field.
     CHECK(scheduler.SetOverride(sys, owner_c, 20, {}, true));
     CHECK(scheduler.RemoveOverride(sys, owner_c));
     trace.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     CHECK(scheduler.RemoveOverride(sys, owner_a));
     trace.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     CHECK(scheduler.RemoveOverride(sys, owner_b));
     CHECK_FALSE(scheduler.RemoveOverride(sys, owner_b));
     trace.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "base");
 }
 
 TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> trace;
 
     const StrID sys = "tie"_id;
@@ -139,7 +136,7 @@ TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     const bool a_wins = owner_b < owner_a;
 
     const auto push = [&trace](std::string label) {
-        return [&trace, label = std::move(label)](sim::EntityStore&, f64) { trace.push_back(label); };
+        return [&trace, label = std::move(label)](f64) { trace.push_back(label); };
     };
 
     scheduler.RegisterSystem(SimPhase::Sim, sys, push("base"));
@@ -147,7 +144,7 @@ TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     // Replacement field tie: only b supplies enabled, both supply replacement at order 7.
     CHECK(scheduler.SetOverride(sys, owner_a, 7, push("a"), std::nullopt));
     CHECK(scheduler.SetOverride(sys, owner_b, 7, push("b"), true));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == (a_wins ? "a" : "b"));
 
@@ -155,7 +152,7 @@ TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     trace.clear();
     CHECK(scheduler.SetOverride(sys, owner_a, 7, {}, false));
     CHECK(scheduler.SetOverride(sys, owner_b, 7, {}, true));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     if (a_wins) {
         CHECK(trace.empty());
     } else {
@@ -167,103 +164,80 @@ TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     trace.clear();
     CHECK(scheduler.SetOverride(sys, owner_a, 9, {}, false));
     CHECK(scheduler.SetOverride(sys, owner_b, 8, push("b_fn"), true));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     CHECK(scheduler.SetOverride(sys, owner_a, 9, push("a_fn"), true));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "a_fn");
 }
 
 TEST_CASE("system_layers: stateful callbacks survive disable and rollback") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
-    const sim::Entity entity = registry.create();
-    registry.emplace<LayerProbe>(entity);
+    LayerProbe probe{};
 
     const StrID sys = "stateful"_id;
     const StrID owner = "mod.state"_id;
     const StrID blocker = "mod.block"_id;
 
-    scheduler.RegisterSystem(SimPhase::Sim, sys, [entity, seq = 0](sim::EntityStore& r, f64) mutable {
+    scheduler.RegisterSystem(SimPhase::Sim, sys, [&probe, seq = 0](f64) mutable {
         ++seq;
-        auto& probe = r.get<LayerProbe>(entity);
         ++probe.base_hits;
         probe.base_seq = seq;
     });
 
-    scheduler.Tick(registry, 0.0);
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        REQUIRE(probe.base_hits == 2);
-        REQUIRE(probe.base_seq == 2);
-    }
+    scheduler.Tick(0.0);
+    scheduler.Tick(0.0);
+    REQUIRE(probe.base_hits == 2);
+    REQUIRE(probe.base_seq == 2);
 
     CHECK(scheduler.SetOverride(
         sys, owner, 10,
-        [entity, seq = 0](sim::EntityStore& r, f64) mutable {
+        [&probe, seq = 0](f64) mutable {
             ++seq;
-            auto& probe = r.get<LayerProbe>(entity);
             ++probe.replacement_hits;
             probe.replacement_seq = seq;
         },
         std::nullopt));
 
-    scheduler.Tick(registry, 0.0);
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        CHECK(probe.base_hits == 2);
-        CHECK(probe.base_seq == 2);
-        CHECK(probe.replacement_hits == 2);
-        CHECK(probe.replacement_seq == 2);
-    }
+    scheduler.Tick(0.0);
+    scheduler.Tick(0.0);
+    CHECK(probe.base_hits == 2);
+    CHECK(probe.base_seq == 2);
+    CHECK(probe.replacement_hits == 2);
+    CHECK(probe.replacement_seq == 2);
 
     // A higher-order disable layer stops dispatch without resetting callback state.
     CHECK(scheduler.SetOverride(sys, blocker, 20, {}, false));
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        CHECK(probe.base_hits == 2);
-        CHECK(probe.replacement_hits == 2);
-    }
+    scheduler.Tick(0.0);
+    CHECK(probe.base_hits == 2);
+    CHECK(probe.replacement_hits == 2);
 
     CHECK(scheduler.RemoveOverride(sys, blocker));
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        CHECK(probe.base_hits == 2);
-        CHECK(probe.replacement_hits == 3);
-        CHECK(probe.replacement_seq == 3);
-    }
+    scheduler.Tick(0.0);
+    CHECK(probe.base_hits == 2);
+    CHECK(probe.replacement_hits == 3);
+    CHECK(probe.replacement_seq == 3);
 
     // Rollback resumes the base callback with its original mutable state.
     CHECK(scheduler.RemoveOverride(sys, owner));
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        CHECK(probe.base_hits == 3);
-        CHECK(probe.base_seq == 3);
-        CHECK(probe.replacement_hits == 3);
-    }
+    scheduler.Tick(0.0);
+    CHECK(probe.base_hits == 3);
+    CHECK(probe.base_seq == 3);
+    CHECK(probe.replacement_hits == 3);
 
     // Legacy disable/enable preserves base state too.
     CHECK(scheduler.DisableSystem(sys));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(scheduler.EnableSystem(sys));
-    scheduler.Tick(registry, 0.0);
-    {
-        auto& probe = registry.get<LayerProbe>(entity);
-        CHECK(probe.base_hits == 4);
-        CHECK(probe.base_seq == 4);
-    }
+    scheduler.Tick(0.0);
+    CHECK(probe.base_hits == 4);
+    CHECK(probe.base_seq == 4);
 }
 
 TEST_CASE("system_layers: structural changes rejected while dispatching") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     CHECK_FALSE(scheduler.Dispatching());
 
     u32 first_runs = 0;
@@ -275,28 +249,27 @@ TEST_CASE("system_layers: structural changes rejected while dispatching") {
 
     scheduler.RegisterSystem(
         SimPhase::Sim, sys,
-        [&](sim::EntityStore&, f64) {
+        [&](f64) {
             ++first_runs;
             CHECK(scheduler.Dispatching());
-            CHECK_THROWS_AS(scheduler.Tick(registry, 0), std::logic_error);
-            CHECK_FALSE(scheduler.TryRegisterSystem(SimPhase::Sim, "late"_id, [](sim::EntityStore&, f64) {}));
-            scheduler.RegisterSystem(SimPhase::Sim, "late_void"_id, [](sim::EntityStore&, f64) {});
-            CHECK_FALSE(scheduler.SetOverride(sys, intruder, 50, [](sim::EntityStore&, f64) {}, false));
+            CHECK_THROWS_AS(scheduler.Tick(0), std::logic_error);
+            CHECK_FALSE(scheduler.TryRegisterSystem(SimPhase::Sim, "late"_id, [](f64) {}));
+            scheduler.RegisterSystem(SimPhase::Sim, "late_void"_id, [](f64) {});
+            CHECK_FALSE(scheduler.SetOverride(sys, intruder, 50, [](f64) {}, false));
             CHECK_FALSE(scheduler.RemoveOverride(sys, existing));
             CHECK_FALSE(scheduler.UnregisterSystem(sys));
             CHECK_FALSE(scheduler.DisableSystem(sys));
             CHECK_FALSE(scheduler.EnableSystem(sys));
-            CHECK_FALSE(scheduler.ReplaceSystem(sys, [](sim::EntityStore&, f64) {}));
-            CHECK_FALSE(
-                scheduler.WrapSystem(sys, [](sim::EntityStore& r, f64 dt, const SystemFn& next) { next(r, dt); }));
+            CHECK_FALSE(scheduler.ReplaceSystem(sys, [](f64) {}));
+            CHECK_FALSE(scheduler.WrapSystem(sys, [](f64 dt, const SystemFn& next) { next(dt); }));
             CHECK_FALSE(scheduler.SetPriority(second, 99));
             scheduler.clear();
         },
         0);
-    scheduler.RegisterSystem(SimPhase::Sim, second, [&](sim::EntityStore&, f64) { ++second_runs; }, 10);
+    scheduler.RegisterSystem(SimPhase::Sim, second, [&](f64) { ++second_runs; }, 10);
     CHECK(scheduler.SetOverride(sys, existing, 0, {}, std::nullopt));
 
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(first_runs == 1u);
     CHECK(second_runs == 1u);
     CHECK_FALSE(scheduler.Dispatching());
@@ -306,7 +279,7 @@ TEST_CASE("system_layers: structural changes rejected while dispatching") {
     CHECK_FALSE(scheduler.RemoveOverride(sys, intruder));
     CHECK(scheduler.RemoveOverride(sys, existing));
 
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(first_runs == 2u);
     CHECK(second_runs == 2u);
 
@@ -314,7 +287,7 @@ TEST_CASE("system_layers: structural changes rejected while dispatching") {
     u32 replacement_runs = 0;
     CHECK(scheduler.SetOverride(
         sys, intruder, 50,
-        [&](sim::EntityStore&, f64) {
+        [&](f64) {
             ++replacement_runs;
             CHECK(scheduler.Dispatching());
             CHECK_FALSE(scheduler.SetOverride(sys, intruder, 50, {}, true));
@@ -323,31 +296,30 @@ TEST_CASE("system_layers: structural changes rejected while dispatching") {
         true));
     CHECK(scheduler.DisableSystem(second));
 
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(replacement_runs == 1u);
     CHECK_FALSE(scheduler.Dispatching());
 
     CHECK(scheduler.RemoveOverride(sys, intruder));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(replacement_runs == 1u);
     CHECK(second_runs == 2u);
 }
 
 TEST_CASE("system_layers: provider detach keeps foreign layers dormant and reactivates") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> trace;
     const StrID sys = "reactivate"_id;
     const StrID owner = "mod.foreign"_id;
 
     const auto push = [&trace](std::string label) {
-        return [&trace, label = std::move(label)](sim::EntityStore&, f64) { trace.push_back(label); };
+        return [&trace, label = std::move(label)](f64) { trace.push_back(label); };
     };
 
     scheduler.RegisterSystem(SimPhase::Sim, sys, push("base1"));
     CHECK(scheduler.SetOverride(sys, owner, 10, push("foreign"), std::nullopt));
 
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "foreign");
 
@@ -355,19 +327,19 @@ TEST_CASE("system_layers: provider detach keeps foreign layers dormant and react
     trace.clear();
     CHECK(scheduler.UnregisterSystem(sys));
     CHECK_FALSE(scheduler.UnregisterSystem(sys));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     // Failed reactivation leaves the dormant layer intact and inactive.
     CHECK_FALSE(scheduler.TryRegisterSystem(SimPhase::Count, sys, push("bad_phase")));
     CHECK_FALSE(scheduler.TryRegisterSystem(SimPhase::Sim, sys, SystemFn{}));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     // Successful reactivation reattaches the foreign override over the new base.
     CHECK(scheduler.TryRegisterSystem(SimPhase::PostSim, sys, push("base2")));
     CHECK_FALSE(scheduler.TryRegisterSystem(SimPhase::Sim, sys, push("duplicate")));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "foreign");
 
@@ -375,34 +347,33 @@ TEST_CASE("system_layers: provider detach keeps foreign layers dormant and react
     trace.clear();
     CHECK(scheduler.UnregisterSystem(sys));
     CHECK(scheduler.TryRegisterSystem(SimPhase::Sim, sys, push("base3")));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "foreign");
 
     // Dropping the foreign layer after reactivation exposes the restored base.
     trace.clear();
     CHECK(scheduler.RemoveOverride(sys, owner));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "base3");
 }
 
 TEST_CASE("system_layers: owner drops layers while target is dormant without stale state") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> trace;
     const StrID sys = "dormant"_id;
     const StrID owner_a = "mod.a"_id;
     const StrID owner_b = "mod.b"_id;
 
     const auto push = [&trace](std::string label) {
-        return [&trace, label = std::move(label)](sim::EntityStore&, f64) { trace.push_back(label); };
+        return [&trace, label = std::move(label)](f64) { trace.push_back(label); };
     };
 
     scheduler.RegisterSystem(SimPhase::Sim, sys, push("base"));
     CHECK(scheduler.SetOverride(sys, owner_a, 20, push("a"), std::nullopt));
     CHECK(scheduler.SetOverride(sys, owner_b, 10, push("b"), std::nullopt));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "a");
 
@@ -412,12 +383,12 @@ TEST_CASE("system_layers: owner drops layers while target is dormant without sta
     CHECK(scheduler.RemoveOverride(sys, owner_a));
     CHECK_FALSE(scheduler.RemoveOverride(sys, owner_a));
     CHECK_FALSE(scheduler.RemoveOverride("missing"_id, owner_b));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     CHECK(trace.empty());
 
     // Reactivation uses the remaining layer with freshly compiled layer indices.
     CHECK(scheduler.TryRegisterSystem(SimPhase::Sim, sys, push("base2")));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "b");
 
@@ -427,33 +398,32 @@ TEST_CASE("system_layers: owner drops layers while target is dormant without sta
     CHECK(scheduler.RemoveOverride(sys, owner_b));
     CHECK_FALSE(scheduler.RemoveOverride(sys, owner_b));
     CHECK(scheduler.TryRegisterSystem(SimPhase::Sim, sys, push("base3")));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(trace.size() == 1u);
     CHECK(trace[0] == "base3");
 }
 
 TEST_CASE("system_layers: set_priority reorders active systems") {
     PhaseScheduler scheduler;
-    sim::EntityStore registry;
     std::vector<std::string> order;
     const StrID alpha = "alpha"_id;
     const StrID beta = "beta"_id;
     const bool alpha_wins_tie = alpha < beta;
 
     const auto push = [&order](std::string label) {
-        return [&order, label = std::move(label)](sim::EntityStore&, f64) { order.push_back(label); };
+        return [&order, label = std::move(label)](f64) { order.push_back(label); };
     };
 
     scheduler.RegisterSystem(SimPhase::Sim, alpha, push("a"));
     scheduler.RegisterSystem(SimPhase::Sim, beta, push("b"));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == (alpha_wins_tie ? "a" : "b"));
     CHECK(order[1] == (alpha_wins_tie ? "b" : "a"));
 
     order.clear();
     CHECK(scheduler.SetPriority(beta, -1));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == "b");
     CHECK(order[1] == "a");
@@ -461,7 +431,7 @@ TEST_CASE("system_layers: set_priority reorders active systems") {
     // Equal priorities fall back to ascending system id.
     order.clear();
     CHECK(scheduler.SetPriority(alpha, -1));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == (alpha_wins_tie ? "a" : "b"));
     CHECK(order[1] == (alpha_wins_tie ? "b" : "a"));
@@ -472,14 +442,14 @@ TEST_CASE("system_layers: set_priority reorders active systems") {
 
     CHECK(scheduler.TryRegisterSystem(SimPhase::Sim, alpha, push("a2"), 5));
     order.clear();
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == "b");
     CHECK(order[1] == "a2");
 
     order.clear();
     CHECK(scheduler.SetPriority(alpha, -5));
-    scheduler.Tick(registry, 0.0);
+    scheduler.Tick(0.0);
     REQUIRE(order.size() == 2u);
     CHECK(order[0] == "a2");
     CHECK(order[1] == "b");

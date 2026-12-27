@@ -1,13 +1,12 @@
 #pragma once
 
-// Three-tier unbounded stat pipeline backed by sim::DirtySet trackers.
+// Three-tier unbounded stat pipeline over direct value structs with dirty-flag invalidation.
 // Tier 1: BaseAttributes (unbounded i64/f64 base values).
-// Tier 2: StatModifier (child entities or inline StatModifierList).
-// Tier 3: ResolvedAttributes (cached derived values, recomputed on dirty entities).
+// Tier 2: StatModifier / StatModifierList (inline per-character modifiers).
+// Tier 3: ResolvedAttributes / ComputedStats (cached derived values, recomputed when dirty).
 
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/scaling_math.hpp>
 
 namespace bof3::party {
@@ -23,6 +22,14 @@ constexpr f64 kDefaultAccuracyPct = 95.0;
 constexpr i64 kUnboundStatCap = 0;
 constexpr u32 kPermanentTurns = 0u;
 constexpr usize kInlineModifierCapacity = 8u;
+
+inline constexpr u32 kStatusNone = 0u;
+inline constexpr u32 kStatusKo = 1u << 0u;
+inline constexpr u32 kStatusLowHp = 1u << 1u;
+inline constexpr u32 kStatusAilmentMask = 0x0FFCu;
+inline constexpr u32 kStatusPenaltyDrain = 1u << 12u;
+inline constexpr u32 kStatusPenaltyDebuff = 1u << 13u;
+inline constexpr u32 kAllNegativeStatusMask = kStatusAilmentMask | kStatusPenaltyDrain | kStatusPenaltyDebuff;
 
 enum class StatKind : u8 {
     MaxHp = 0,
@@ -45,7 +52,7 @@ enum class ModifierOp : u8 {
     Override,
 };
 
-// Tier 1: unbounded base stats owned by any combatant or actor entity.
+// Tier 1: unbounded base stats owned by any character or combatant.
 struct BaseAttributes {
     i64 level = kDefaultLevel;
     i64 max_hp = kDefaultBaseMaxHp;
@@ -63,10 +70,41 @@ struct BaseAttributes {
     void Set(StatKind kind, f64 value) noexcept;
 };
 
-// Tier 2: stat modifier usable either inline (in StatModifierList) or on a child entity.
+// Compact 6-stat snapshot used for dragon transformation save/restore and growth previews.
+struct PartyBaseStats {
+    i64 max_hp = kDefaultBaseMaxHp;
+    i64 max_ap = kDefaultBaseMaxAp;
+    i64 power = kDefaultBaseStat;
+    i64 defense = kDefaultBaseStat;
+    i64 agility = kDefaultBaseStat;
+    i64 intelligence = kDefaultBaseStat;
+
+    [[nodiscard]] static constexpr PartyBaseStats FromBase(const BaseAttributes& base) noexcept {
+        return PartyBaseStats{
+            .max_hp = base.max_hp,
+            .max_ap = base.max_ap,
+            .power = base.power,
+            .defense = base.defense,
+            .agility = base.agility,
+            .intelligence = base.intelligence,
+        };
+    }
+
+    constexpr void ApplyTo(BaseAttributes& base) const noexcept {
+        base.max_hp = max_hp;
+        base.max_ap = max_ap;
+        base.power = power;
+        base.defense = defense;
+        base.agility = agility;
+        base.intelligence = intelligence;
+    }
+
+    [[nodiscard]] constexpr bool operator==(const PartyBaseStats&) const noexcept = default;
+};
+
+// Tier 2: stat modifier stored inline in StatModifierList.
 struct StatModifier {
     ::core::StrID source_id{};
-    sim::Entity owner = sim::kNullEntity;
     StatKind stat = StatKind::Power;
     ModifierOp op = ModifierOp::Flat;
     f64 value = 0.0;
@@ -75,10 +113,13 @@ struct StatModifier {
 };
 
 struct StatModifierList {
-    ::core::SmallVector<StatModifier, kInlineModifierCapacity> items;
+    ::core::SmallVector<StatModifier, kInlineModifierCapacity> items{};
+
+    void Add(const StatModifier& mod) { items.push_back(mod); }
+    usize RemoveBySource(::core::StrID source_id) noexcept;
 };
 
-// Tier 3: cached resolved stats recomputed reactively from BaseAttributes + modifiers.
+// Tier 3: cached resolved stats recomputed from BaseAttributes + modifiers.
 struct ResolvedAttributes {
     i64 level = kDefaultLevel;
     i64 max_hp = kDefaultBaseMaxHp;
@@ -97,6 +138,8 @@ struct ResolvedAttributes {
     void Set(StatKind kind, f64 value) noexcept;
 };
 
+using ComputedStats = ResolvedAttributes;
+
 struct Vitals {
     i64 hp = kDefaultBaseMaxHp;
     i64 ap = kDefaultBaseMaxAp;
@@ -104,35 +147,38 @@ struct Vitals {
     [[nodiscard]] constexpr bool Alive() const noexcept { return hp > 0; }
 };
 
-// Optional registry.ctx() scaling policy applied when computing effective combat stats.
+struct PartyCondition {
+    u32 status_mask = kStatusNone;
+    i32 fatigue = 0;
+    i64 willpower = 0;
+    i64 max_willpower = 0;
+    bool joined = true;
+};
+
+// Optional scaling policy applied when computing effective combat stats.
 struct StatScalingConfig {
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     i64 soft_cap = kUnboundStatCap;
 };
 
-using ::core::operator""_id;
-constexpr ::core::StrID kStatsDirtyReactiveId = "bof3.systems.stats_dirty"_id;
+// Appends a modifier to `list` and marks `dirty_stats` true.
+void AttachModifier(StatModifierList& list, bool& dirty_stats, const StatModifier& mod);
 
-// Idempotently connects EntityStore 4.0 reactive storages and StatModifier signals.
-void RegisterStatReactors(sim::EntityStore& reg);
+// Removes all modifiers matching `source_id` from `list` and marks `dirty_stats` true.
+usize DetachModifiersBySource(StatModifierList& list, bool& dirty_stats, ::core::StrID source_id);
 
-// Marks an actor entity for ResolvedAttributes recomputation on the next resolve pass.
-void MarkStatsDirty(sim::EntityStore& reg, sim::Entity entity);
+// Computes ResolvedAttributes from BaseAttributes and a span or list of modifiers.
+[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const BaseAttributes& base, Span<const StatModifier> mods,
+                                                           u64 next_revision = 0u);
+[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const BaseAttributes& base, const StatModifierList& mods,
+                                                           u64 next_revision = 0u);
 
-// Attaches a child-entity StatModifier targeting owner and returns the modifier entity.
-sim::Entity AttachModifier(sim::EntityStore& reg, sim::Entity owner, const StatModifier& mod);
+// Evaluates a stat through an optional StatScalingConfig curve (returns raw when uncapped).
+[[nodiscard]] i64 EffectiveStatValue(const StatScalingConfig* cfg, i64 raw_value) noexcept;
 
-// Removes all inline and child-entity modifiers matching source_id from owner.
-void DetachModifiersBySource(sim::EntityStore& reg, sim::Entity owner, ::core::StrID source_id);
-
-// Computes ResolvedAttributes for one entity without draining the dirty queue.
-[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const sim::EntityStore& reg, sim::Entity entity);
-
-// Evaluates a stat through the active StatScalingConfig curve (returns raw when uncapped).
-[[nodiscard]] i64 EffectiveStatValue(const sim::EntityStore& reg, i64 raw_value);
-
-// Drains dirty entities in the reactive storage, updates ResolvedAttributes, clamps Vitals,
-// and returns the number of entities recomputed.
-usize ResolveDirtyStats(sim::EntityStore& reg);
+// Recomputes `out_resolved` from `base` + `mods`, bumps revision, optionally clamps `vitals`,
+// and clears `dirty_stats`.
+void ResolveStats(const BaseAttributes& base, const StatModifierList& mods, ResolvedAttributes& out_resolved,
+                  Vitals* vitals = nullptr, bool* dirty_stats = nullptr);
 
 } // namespace bof3::party

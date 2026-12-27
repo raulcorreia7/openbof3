@@ -227,6 +227,27 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
     return sim::scaling::EvalTurnRegenPerRound(max_pool, req);
 }
 
+sim::scaling::DragonApResolution ResolveDragonApUpkeep(sim::scaling::DragonApTurnState& turn_state,
+                                                       ::core::i32 current_round, ::core::i64 cur_ap,
+                                                       ::core::i64 base_upkeep, ::core::i64 ap_delta,
+                                                       ::core::i32 dragon_ap_percent) noexcept {
+    const ::core::i32 clamped_pct =
+        std::clamp<::core::i32>(dragon_ap_percent, sim::scaling::kApCostPercentMin, sim::scaling::kApCostPercentMax);
+    const ::core::i64 scaled_upkeep =
+        base_upkeep > 0 ? (base_upkeep * static_cast<::core::i64>(clamped_pct)) / kNeutralMultPct : 0;
+    return turn_state.ResolveUpkeep(current_round, cur_ap, scaled_upkeep, ap_delta);
+}
+
+void NotifyDragonFormReverted(sim::scaling::DragonApTurnState& turn_state, ::core::i32 current_round) noexcept {
+    turn_state.OnReverted(current_round);
+}
+
+sim::scaling::DragonApRegenConsumeResult ConsumeDragonApRegenHook(sim::scaling::DragonApTurnState& turn_state,
+                                                                  ::core::i32 current_round, bool mid_revert,
+                                                                  ::core::i64 base_value) noexcept {
+    return turn_state.ConsumeRegenHook(current_round, mid_revert, base_value);
+}
+
 ::core::i64 ScaleBattleReward(const ScalingRuntimeState& state, sim::scaling::RewardKind kind, ::core::i64 base_value,
                               ::core::i32 base_level, ::core::i32 effective_level, ::core::i32 party_avg_level,
                               bool is_boss) noexcept {

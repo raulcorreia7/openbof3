@@ -136,7 +136,6 @@ int SystemsHas(lua_State* state) {
 
 struct WrapChainState {
     Host* host = nullptr;
-    EntityStore* reg = nullptr;
     const SystemFn* base = nullptr;
     std::vector<std::pair<Str, int>> chain;
     usize next_index = 0;
@@ -182,7 +181,7 @@ int WrapNextTrampoline(lua_State* state) {
 
 void InvokeWrapChain(const std::shared_ptr<WrapChainState>& chain, f64 dt) {
     if (chain->next_index >= chain->chain.size()) {
-        (*chain->base)(*chain->reg, dt);
+        (*chain->base)(dt);
         return;
     }
     const usize step_index = chain->next_index++;
@@ -219,22 +218,22 @@ void LuauHost::Impl::AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper)
 
 bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
     if (wrapped_systems.contains(system_id)) return true;
-    const bool ok = world.Scheduler().WrapSystem(
-        system_id, [this, alive = alive_token, system_id](EntityStore& reg, f64 dt, const SystemFn& next) {
+    const bool ok =
+        world.Scheduler().WrapSystem(system_id, [this, alive = alive_token, system_id](f64 dt, const SystemFn& next) {
             if (!alive->load(std::memory_order_acquire)) {
-                next(reg, dt);
+                next(dt);
                 return;
             }
-            RunWrappedSystem(system_id, reg, dt, next);
+            RunWrappedSystem(system_id, dt, next);
         });
     if (ok) wrapped_systems.insert_or_assign(system_id, true);
     return ok;
 }
 
-void LuauHost::Impl::RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt, const SystemFn& base) {
+void LuauHost::Impl::RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base) {
     const auto it = system_wrappers.find(system_id);
     if (it == system_wrappers.end() || it->second.empty() || !l) {
-        base(reg, dt);
+        base(dt);
         return;
     }
     std::vector<std::pair<Str, int>> chain;
@@ -242,7 +241,7 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt,
     for (const auto& entry : std::views::reverse(it->second)) {
         chain.emplace_back(entry.mod_id, entry.fn_ref);
     }
-    auto state = std::make_shared<WrapChainState>(WrapChainState{this, &reg, &base, std::move(chain), 0, dt, true});
+    auto state = std::make_shared<WrapChainState>(WrapChainState{this, &base, std::move(chain), 0, dt, true});
     auto guard = core::raii::MakeScopeExit([&state] { state->active = false; });
     InvokeWrapChain(state, dt);
 }
@@ -252,7 +251,7 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt,
 namespace sim::detail {
 
 SystemFn MakeSystem(Host& host, int ref) {
-    return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](EntityStore&, f64 dt) {
+    return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](f64 dt) {
         if (alive->load(std::memory_order_acquire)) CallOne(host, mod, ref, dt);
     };
 }

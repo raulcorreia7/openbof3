@@ -139,7 +139,7 @@ void LuauHost::Reset() {
         ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "Luau reset rejected while callbacks are dispatching");
         return;
     }
-    SimWorld* const world = &m_impl->world;
+    SimRuntime* const world = &m_impl->world;
     const LuauQuotas quotas = m_impl->quotas;
     auto saved_host_fns = std::move(m_impl->host_functions);
     auto saved_event_hook = std::move(m_impl->script_event_hook);
@@ -158,7 +158,7 @@ Expected<void, LuauError> LuauHost::EvalModChunk(StrView mod_id, StrView chunk_n
 Expected<void, LuauError> LuauHost::RunStage1Data(Span<const ModScriptSet> ordered_mods) {
     if (m_impl->pending || m_impl->CallbacksLive())
         return std::unexpected(LuauError{"Cannot load data during dispatch"});
-    SimWorld scratch;
+    SimRuntime scratch;
     Impl data{scratch, m_impl->quotas};
     data.prototypes = m_impl->prototypes;
     struct Phase {

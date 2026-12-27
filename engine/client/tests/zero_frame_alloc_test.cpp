@@ -3,8 +3,9 @@
 #include <engine/client/hd2d_post.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/slot_map.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <doctest/doctest.h>
 #include <fixtures/allocation_counter.hpp>
@@ -19,20 +20,18 @@ using namespace sim;
 using namespace core::literals;
 
 TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
-    SimWorld world;
-    auto& reg = world.Registry();
-
-    for (u32 i = 0; i < 256; ++i) {
-        const sim::Entity e = reg.create();
-        reg.emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 0.0f, 0.0f}});
-        reg.emplace<WorldTransform>(e);
+    SimRuntime runtime;
+    std::vector<PoseTrack> tracks;
+    tracks.reserve(256u);
+    for (u32 i = 0; i < 256u; ++i) {
+        const Vec3 pos{static_cast<f32>(i), 0.0f, 0.0f};
+        tracks.push_back(PoseTrack{.id = static_cast<u64>(i) + 1u, .prev = {pos}, .curr = {pos}});
     }
 
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "move_entities"_id, [](sim::EntityStore& r, f64 dt) {
-        auto view = r.view<Transform>();
+    runtime.Scheduler().RegisterSystem(SimPhase::Sim, "move_tracks"_id, [&tracks](f64 dt) {
         const f32 step = static_cast<f32>(dt);
-        for (const sim::Entity e : view) {
-            view.get<Transform>(e).position.x += step;
+        for (PoseTrack& track : tracks) {
+            track.curr.position.x += step;
         }
     });
 
@@ -47,14 +46,14 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     scene.sprite_pipeline = pso;
     scene.agx_pipeline = pso;
 
-    CapturePrevTransforms(reg);
+    CapturePrevPoses(tracks);
     for (int w = 0; w < 4; ++w) {
         frame_arena.swap(false);
         auto* scratch = frame_arena.Current().Alloc<Vec4>(128);
         REQUIRE_MESSAGE(scratch != nullptr, "warmup FrameArena alloc failed");
-        CapturePrevTransforms(reg);
-        world.Tick(1.0 / 60.0);
-        const auto presented = PresentInterpolated(reg, 0.5, frame_arena.Current(), false);
+        CapturePrevPoses(tracks);
+        runtime.Tick(1.0 / 60.0);
+        const auto presented = PresentInterpolated(tracks, 0.5, frame_arena.Current(), false);
         REQUIRE_MESSAGE(presented.size() == 256u, "warmup PresentInterpolated count mismatch");
         fg.BindFrameArena(frame_arena);
         fg.Reset();
@@ -71,9 +70,9 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
         frame_arena.swap(false);
         auto* per_frame = frame_arena.Current().Alloc<Vec4>(128);
         per_frame[0] = Vec4{static_cast<f32>(frame), 1.0f, 2.0f, 3.0f};
-        CapturePrevTransforms(reg);
-        world.Tick(1.0 / 60.0);
-        const auto presented = PresentInterpolated(reg, 0.5, frame_arena.Current(), false);
+        CapturePrevPoses(tracks);
+        runtime.Tick(1.0 / 60.0);
+        const auto presented = PresentInterpolated(tracks, 0.5, frame_arena.Current(), false);
         REQUIRE_MESSAGE(presented.size() == 256u, "steady PresentInterpolated count mismatch");
         fg.BindFrameArena(frame_arena);
         fg.Reset();

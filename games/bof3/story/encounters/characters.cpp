@@ -1,4 +1,5 @@
-// [bof3:story.characters] Clean-room field party preset catalog (PLCHAR).
+// [bof3:story.characters] Field party preset catalog (PLCHAR).
+// Source: bof3-decomp src/overlays/plchar/
 #include <bof3/story/encounters/characters.hpp>
 
 #include <array>

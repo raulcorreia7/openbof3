@@ -13,7 +13,6 @@
 #include <bof3/systems/party/dragon.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/save/memory_card.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 #include <sdk/contract.hpp>
@@ -72,10 +71,10 @@ public:
     void Open(const party::MasterRoster* roster, party::MasterId active_master);
     void Close() noexcept { m_open = false; }
 
-    bool EnrollMember(sim::EntityStore& reg, sim::Entity member) const;
-    bool QuitMaster(sim::EntityStore& reg, sim::Entity member) const;
-    [[nodiscard]] MasterStatusView InspectMember(const sim::EntityStore& reg, sim::Entity member) const;
-    bool ClaimSpecialReward(sim::EntityStore& reg, sim::Entity member, party::Inventory* inventory,
+    bool EnrollMember(party::PartyRoster& roster, CharacterId member) const;
+    bool QuitMaster(party::PartyRoster& roster, CharacterId member) const;
+    [[nodiscard]] MasterStatusView InspectMember(const party::PartyRoster& roster, CharacterId member) const;
+    bool ClaimSpecialReward(party::PartyRoster& roster, CharacterId member, party::Inventory* inventory,
                             u32* out_formation_flags = nullptr) const;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
@@ -93,8 +92,8 @@ public:
     void Open(bool free_skill_ink = false) noexcept;
     void Close() noexcept { m_open = false; }
 
-    bool TransferSkill(sim::EntityStore& reg, party::Inventory& inventory, sim::Entity donor, sim::Entity recipient,
-                       u32 skill_id) const;
+    bool TransferSkill(party::PartyRoster& roster, party::Inventory& inventory, CharacterId donor,
+                       CharacterId recipient, u32 skill_id) const;
     bool SwapPartySlots(party::PartyRoster& roster, usize slot_a, usize slot_b) const;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_open; }

@@ -348,6 +348,13 @@ private:
     void SetReverbRegistersUnlocked(const ReverbRegisterSet& regs) noexcept;
 
     void DecodeVoiceSample(Voice& v) noexcept;
+    static void DecodeAdpcmBlockForVoice(const SampleBank& bank, Voice& v) noexcept;
+    static void PullVoiceSamplesBulk(const SampleBank& bank, Voice& v, i16* pcm_buf, u32& pcm_count,
+                                     u32 count) noexcept;
+    static void SyncGaussWindowFromPcm(Voice& v, const i16* pcm_buf, u32 pcm_count) noexcept;
+    [[nodiscard]] static bool VoiceReachedEnd(const Voice& v) noexcept;
+    u32 StepVoiceChunkFallback(Voice& voice, u32 chunk, u32 pitch_step, i16* pcm_buf, u32& pcm_count, i16* env_buf,
+                               u32& start_pos, u32& cur_pos, i32& env, u32& env_ctr) noexcept;
     [[nodiscard]] i16 StepVoiceSample(Voice& v) noexcept;
     [[nodiscard]] static i32 StepEnvelopeAttackDecay(Voice& v, u32 ctr) noexcept;
     [[nodiscard]] static i32 StepEnvelopeSustainRelease(Voice& v, u32 ctr) noexcept;

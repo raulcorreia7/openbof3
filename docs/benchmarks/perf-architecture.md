@@ -39,7 +39,7 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
   - `engine/client/render/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication, compiling GLSL to SPIR-V through `shaderc` (`engine::slang`).
 - **High-Hz fluidity, late-latch input, async Zstd saves, and `/mods/` live-reload**:
   - `core::FrameClock` (monotonic wall-clock clamped at 0.25s), `FixedTimestepClock`, `InterpolateCamera()`, and lock-free `sim::LateInputLatch` ([interpolation.hpp](../../engine/client/render/interpolation.hpp), [host_bridge.hpp](../../engine/sim/host_bridge.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
-  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)) and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/archive.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
+  - `RewindBuffer` Zstd-compressed module snapshots ([rewind.hpp](../../engine/sim/rewind.hpp)), BOF3 `world_snapshot` serialization ([world_snapshot.hpp](../../games/bof3/systems/save/world_snapshot.hpp)), and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/archive.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
   - Client `MakePollingFileWatcher()` ([platform.hpp](../../engine/client/editor/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)
@@ -60,13 +60,13 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
 
 Measured in `linux-release` with the current `engine/core/` and `SDL3/AVX2` audio runtime dispatch:
 
-| Benchmark                                                     | Measured (`linux-release`)                                               | Notes                 |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- |
-| `mix_add_stereo_simd` (`SDL3/AVX2`, 512f)                     | `40.51 ns` vs `69.97 ns` scalar                                          | `1.73x` speedup       |
-| `mix_add_stereo_simd` (`SDL3/AVX2`, 16kf)                     | `1,430.85 ns` vs `1,788.99 ns` scalar                                    | `1.25x` speedup       |
-| `AudioEngine::render_audio_frames` (8 stereo voices, 0 xruns) | 256f dry `474.39 ns`, 256f reverb `823.84 ns`, 512f reverb `1,480.18 ns` | Zero RT allocations   |
-| `SimWorld::tick` (256 entities)                               | `555.72 ns` / tick                                                       | Fixed-step ECS tick   |
-| `BasicArena` (`alloc_no_zero` / `alloc` / `free_last`)        | `1.14 ns` / `2.25 ns` / `1.40 ns`                                        | Stack bump arena      |
-| `BasicArena` O(1) `realloc_bytes` vs `malloc+realloc+free`    | `3.38 ns` vs `35.21 ns`                                                  | `10.4x` speedup       |
-| `make test-rpi3` RSS budget                                   | `192.81 MiB` (single-ICD)                                                | Under 256 MiB ceiling |
-| `make test-steamdeck` RSS budget                              | `293.35 MiB` (`GLIBC_MAX_VERSION ?= 2.41`)                               | Under 512 MiB ceiling |
+| Benchmark                                                     | Measured (`linux-release`)                                               | Notes                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------- |
+| `mix_add_stereo_simd` (`SDL3/AVX2`, 512f)                     | `40.51 ns` vs `69.97 ns` scalar                                          | `1.73x` speedup         |
+| `mix_add_stereo_simd` (`SDL3/AVX2`, 16kf)                     | `1,430.85 ns` vs `1,788.99 ns` scalar                                    | `1.25x` speedup         |
+| `AudioEngine::render_audio_frames` (8 stereo voices, 0 xruns) | 256f dry `474.39 ns`, 256f reverb `823.84 ns`, 512f reverb `1,480.18 ns` | Zero RT allocations     |
+| `SimRuntime::BeginFrame` / `PhaseScheduler` tick              | `555.72 ns` / tick (baseline)                                            | Non-ECS fixed-step tick |
+| `BasicArena` (`alloc_no_zero` / `alloc` / `free_last`)        | `1.14 ns` / `2.25 ns` / `1.40 ns`                                        | Stack bump arena        |
+| `BasicArena` O(1) `realloc_bytes` vs `malloc+realloc+free`    | `3.38 ns` vs `35.21 ns`                                                  | `10.4x` speedup         |
+| `make test-rpi3` RSS budget                                   | `192.81 MiB` (single-ICD)                                                | Under 256 MiB ceiling   |
+| `make test-steamdeck` RSS budget                              | `293.35 MiB` (`GLIBC_MAX_VERSION ?= 2.41`)                               | Under 512 MiB ceiling   |

@@ -131,71 +131,43 @@ constexpr std::array<f64, 7> kHarmonicRatios = {1.0 / 12.0, 1.0 / 8.0, 0.25, 1.0
 
 } // namespace
 
-void CapturePrevTransforms(sim::EntityStore& registry) {
-    registry.view<const sim::Transform, sim::PrevTransform>().each(
-        [](const auto& tr, auto& prev) noexcept { prev = sim::PrevTransform{tr.position, tr.rotation, tr.scale}; });
-
-    auto& prev_pool = registry.storage<sim::PrevTransform>();
-    for (const auto [e, tr] : registry.view<const sim::Transform>(sim::kExclude<sim::PrevTransform>).each()) {
-        prev_pool.emplace(registry, e, sim::PrevTransform{tr.position, tr.rotation, tr.scale});
+void CapturePrevPoses(MutSpan<PoseTrack> tracks) noexcept {
+    for (PoseTrack& track : tracks) {
+        track.prev = track.curr;
     }
 }
 
-InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const sim::Transform& curr, bool teleported,
-                                           f32 alpha) noexcept {
+TransformPose InterpolateTransform(const TransformPose& prev, const TransformPose& curr, bool teleported,
+                                   f32 alpha) noexcept {
     if (teleported) {
-        return InterpolatedTransform{curr.position, curr.rotation, curr.scale};
+        return curr;
     }
 
     const f32 t = SanitizeAlpha(alpha);
-    return InterpolatedTransform{
+    return TransformPose{
         math::Lerp(prev.position, curr.position, t),
         SlerpShortestArc(prev.rotation, curr.rotation, t),
         math::Lerp(prev.scale, curr.scale, t),
     };
 }
 
-MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha,
-                                                     MutSpan<PresentedTransformEntry> out, bool clear_teleported) {
+MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha, MutSpan<PresentedPose> out,
+                                           bool clear_teleported) {
     const f32 t = static_cast<f32>(SanitizeAlpha(alpha));
-    const auto& const_reg = std::as_const(registry);
-    const auto* teleported_pool = const_reg.storage<sim::Teleported>();
-    const auto* prev_pool = const_reg.storage<sim::PrevTransform>();
-    const bool has_teleported = teleported_pool != nullptr && !teleported_pool->empty();
-
-    auto view = const_reg.view<const sim::Transform>();
-    usize written = 0u;
-    const usize cap = out.size();
-
-    for (const auto [e, curr] : view.each()) {
-        if (written >= cap) break;
-        const bool is_teleported = has_teleported && teleported_pool->contains(e);
-        const bool has_prev = prev_pool != nullptr && prev_pool->contains(e);
-
-        if (is_teleported || !has_prev) {
-            out[written++] =
-                PresentedTransformEntry{e, InterpolatedTransform{curr.position, curr.rotation, curr.scale}};
-        } else {
-            out[written++] = PresentedTransformEntry{e, InterpolateTransform(prev_pool->get(e), curr, false, t)};
-        }
+    const usize count = std::min(tracks.size(), out.size());
+    for (usize i = 0u; i < count; ++i) {
+        PoseTrack& track = tracks[i];
+        out[i] = PresentedPose{track.id, InterpolateTransform(track.prev, track.curr, track.teleported, t)};
+        if (clear_teleported) track.teleported = false;
     }
-
-    if (clear_teleported && has_teleported) {
-        registry.clear<sim::Teleported>();
-    }
-    return out.subspan(0u, written);
+    return out.subspan(0u, count);
 }
 
-MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha, core::VirtualArena& arena,
-                                                     bool clear_teleported) {
-    const auto view = std::as_const(registry).view<const sim::Transform>();
-    const usize count = view.size();
-    if (count == 0u) {
-        if (clear_teleported) registry.clear<sim::Teleported>();
-        return {};
-    }
-    MutSpan<PresentedTransformEntry> slice = arena.AllocSpanNoZero<PresentedTransformEntry>(count);
-    return PresentInterpolated(registry, alpha, slice, clear_teleported);
+MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha, core::VirtualArena& arena,
+                                           bool clear_teleported) {
+    if (tracks.empty()) return {};
+    MutSpan<PresentedPose> slice = arena.AllocSpanNoZero<PresentedPose>(tracks.size());
+    return PresentInterpolated(tracks, alpha, slice, clear_teleported);
 }
 
 CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, bool teleported, f32 alpha) noexcept {

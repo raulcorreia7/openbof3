@@ -459,14 +459,112 @@ struct SustainParams {
     return std::max(0, env + (sp.exp_mode ? ((sp.dec_step * env) >> kEnvShift15) : sp.dec_step));
 }
 
+void FillSustainEnvChunk(i32& env, u32& env_ctr, const SustainParams& sp, i16* env_buf, u32 frames) noexcept {
+    const bool exp_inc_knee = !sp.dec && sp.exp_mode && env >= kEnvExpKnee;
+    const u32 rem_to_fire = (sp.half - env_ctr) & sp.mask;
+    if (!exp_inc_knee && rem_to_fire >= frames) {
+        std::fill_n(env_buf, frames, static_cast<i16>(env));
+        env_ctr += frames;
+        return;
+    }
+    for (u32 i = 0u; i < frames; ++i) {
+        env = StepSustainFast(env, env_ctr++, sp);
+        env_buf[i] = static_cast<i16>(env);
+    }
+}
+
 } // namespace
+
+void SPUSynth::DecodeAdpcmBlockForVoice(const SampleBank& bank, Voice& v) noexcept {
+    if (!v.needs_decode && (v.block_flags & kAdpcmFlagEnd) != 0u) v.cur_addr = v.loop_addr;
+    const ByteSpan ram = bank.Bytes();
+    const usize bank_sz = std::max<usize>(ram.size(), kAdpcmBlockBytes);
+    if (static_cast<u64>(v.cur_addr) + kAdpcmBlockBytes <= ram.size()) {
+        const auto* raw = reinterpret_cast<const u8*>(ram.data()) + v.cur_addr;
+        v.block_flags = raw[1];
+        DecodeAdpcmBlock(raw, v.hist1, v.hist2, v.samples.data());
+    } else {
+        std::array<u8, kAdpcmBlockBytes> block{};
+        bank.ReadBlock(v.cur_addr, block.data());
+        v.block_flags = block[1];
+        DecodeAdpcmBlock(block.data(), v.hist1, v.hist2, v.samples.data());
+    }
+    if ((v.block_flags & kAdpcmFlagLoopStart) != 0u) v.loop_addr = v.cur_addr;
+    const u32 next_addr = v.cur_addr + static_cast<u32>(kAdpcmBlockBytes);
+    v.cur_addr = (next_addr < bank_sz) ? next_addr : static_cast<u32>(next_addr % bank_sz);
+    v.sample_idx = 0u;
+    v.needs_decode = false;
+}
+
+void SPUSynth::PullVoiceSamplesBulk(const SampleBank& bank, Voice& v, i16* pcm_buf, u32& pcm_count,
+                                    u32 count) noexcept {
+    while (count > 0u) {
+        if (v.needs_decode || v.sample_idx >= kAdpcmBlockSamples) {
+            DecodeAdpcmBlockForVoice(bank, v);
+        }
+        const u32 avail = static_cast<u32>(kAdpcmBlockSamples) - v.sample_idx;
+        const u32 take = std::min(count, avail);
+        std::memcpy(pcm_buf + pcm_count, v.samples.data() + v.sample_idx, static_cast<usize>(take) * sizeof(i16));
+        v.sample_idx = static_cast<u8>(v.sample_idx + take);
+        pcm_count += take;
+        count -= take;
+    }
+}
+
+void SPUSynth::SyncGaussWindowFromPcm(Voice& v, const i16* pcm_buf, u32 pcm_count) noexcept {
+    if (pcm_count < kGaussWinSize) return;
+    std::memcpy(v.gauss_win.data(), pcm_buf + (pcm_count - kGaussWinSize), kGaussWinSize * sizeof(i16));
+    v.gauss_pos = 0u;
+}
+
+bool SPUSynth::VoiceReachedEnd(const Voice& v) noexcept {
+    return (v.block_flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd &&
+           v.sample_idx >= kAdpcmEndSampleCutoff;
+}
+
+u32 SPUSynth::StepVoiceChunkFallback(Voice& voice, u32 chunk, u32 pitch_step, i16* pcm_buf, u32& pcm_count,
+                                     i16* env_buf, u32& start_pos, u32& cur_pos, i32& env, u32& env_ctr) noexcept {
+    constexpr u32 kPitchIntShift = 16u;
+    constexpr u32 kPitchFracMask = kSposUnit - 1u;
+    const SustainParams sp = MakeSustainParams(voice.adsr2);
+    u32 rel_base = 0u;
+    u32 active_frames = 0u;
+    for (u32 i = 0u; i < chunk; ++i) {
+        if (VoiceReachedEnd(voice)) {
+            voice.active = false;
+            voice.env_vol = 0;
+            voice.env_stage = AdsrStage::Off;
+            env = 0;
+            break;
+        }
+        const u32 steps = cur_pos >> kPitchIntShift;
+        if (steps > 0u) {
+            PullVoiceSamplesBulk(m_sample_bank, voice, pcm_buf, pcm_count, steps);
+            cur_pos &= kPitchFracMask;
+            rel_base += steps;
+        }
+        if (i == 0u) start_pos = (rel_base << kPitchIntShift) | cur_pos;
+        cur_pos += pitch_step;
+        if (!voice.key_off && voice.env_stage == AdsrStage::Sustain) {
+            env = StepSustainFast(env, env_ctr++, sp);
+        } else {
+            voice.env_vol = env;
+            voice.env_counter = env_ctr;
+            env = StepVoiceEnvelope(voice);
+            env_ctr = voice.env_counter;
+            if (!voice.active) break;
+        }
+        env_buf[active_frames++] = static_cast<i16>(env);
+    }
+    return active_frames;
+}
 
 void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r, u32 chunk,
                                     bool& any_reverb) noexcept {
     constexpr usize kSimdAlign = 32u;
-    constexpr u32 kGaussWinSize = 4u;
     constexpr u32 kGaussLastTap = 3u;
     constexpr u32 kPitchIntShift = 16u;
+    constexpr u32 kPitchFracMask = kSposUnit - 1u;
     constexpr usize kMaxChunkPcm = (kRenderChunkFrames * kGaussWinSize) + (kGaussWinSize * 2u);
     alignas(kSimdAlign) std::array<i16, kMaxChunkPcm> pcm_buf{};
     alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> env_buf{};
@@ -480,7 +578,6 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
         const u32 pitch_step = std::min<u32>(voice.pitch, kPitchMax) << kPitchShift;
         const SustainParams sp = MakeSustainParams(voice.adsr2);
 
-        // Seed contiguous PCM window [0..3] from the voice's 4-sample Gaussian ring.
         pcm_buf[0] = voice.gauss_win[voice.gauss_pos & kGaussWinMask];
         pcm_buf[1] = voice.gauss_win[(voice.gauss_pos + 1u) & kGaussWinMask];
         pcm_buf[2] = voice.gauss_win[(voice.gauss_pos + 2u) & kGaussWinMask];
@@ -489,39 +586,32 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
 
         u32 start_pos = voice.pitch_pos;
         u32 cur_pos = voice.pitch_pos;
-        u32 rel_base = 0u;
         u32 active_frames = 0u;
         i32 env = voice.env_vol;
         u32 env_ctr = voice.env_counter;
 
-        for (u32 i = 0u; i < chunk; ++i) {
-            if ((voice.block_flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd &&
-                voice.sample_idx >= kAdpcmEndSampleCutoff) {
-                voice.active = false;
-                voice.env_vol = 0;
-                voice.env_stage = AdsrStage::Off;
-                env = 0;
-                break;
+        const bool sustain_only = !voice.key_off && voice.env_stage == AdsrStage::Sustain;
+        const bool end_no_repeat = (voice.block_flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd;
+        const u32 total_adv = (cur_pos + (pitch_step * chunk)) >> kPitchIntShift;
+        const bool safe_bulk = sustain_only && !end_no_repeat && !voice.needs_decode &&
+                               (static_cast<u32>(voice.sample_idx) + total_adv < kAdpcmBlockSamples);
+        if (safe_bulk) {
+            const u32 init_adv = cur_pos >> kPitchIntShift;
+            start_pos = cur_pos;
+            if (total_adv > 0u) {
+                PullVoiceSamplesBulk(m_sample_bank, voice, pcm_buf.data(), pcm_count, total_adv);
             }
-            while (cur_pos >= kSposUnit) {
-                DecodeVoiceSample(voice);
-                pcm_buf[pcm_count++] = voice.gauss_win[(voice.gauss_pos + kGaussLastTap) & kGaussWinMask];
-                cur_pos -= kSposUnit;
-                ++rel_base;
+            cur_pos = (cur_pos + (pitch_step * chunk)) & kPitchFracMask;
+            if (init_adv > 0u) {
+                start_pos = (init_adv << kPitchIntShift) | (voice.pitch_pos & kPitchFracMask);
             }
-            if (i == 0u) start_pos = (rel_base << kPitchIntShift) | cur_pos;
-            cur_pos += pitch_step;
-            if (!voice.key_off && voice.env_stage == AdsrStage::Sustain) {
-                env = StepSustainFast(env, env_ctr++, sp);
-            } else {
-                voice.env_vol = env;
-                voice.env_counter = env_ctr;
-                env = StepVoiceEnvelope(voice);
-                env_ctr = voice.env_counter;
-                if (!voice.active) break;
-            }
-            env_buf[active_frames++] = static_cast<i16>(env);
+            active_frames = chunk;
+            FillSustainEnvChunk(env, env_ctr, sp, env_buf.data(), chunk);
+        } else {
+            active_frames = StepVoiceChunkFallback(voice, chunk, pitch_step, pcm_buf.data(), pcm_count, env_buf.data(),
+                                                   start_pos, cur_pos, env, env_ctr);
         }
+        SyncGaussWindowFromPcm(voice, pcm_buf.data(), pcm_count);
         voice.pitch_pos = cur_pos;
         voice.env_vol = env;
         voice.env_counter = env_ctr;

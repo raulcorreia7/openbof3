@@ -14,13 +14,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMPAIGN_PACKS = (
-    "fast_start",
-    "reduced_encounters",
+    "base",
+    "vanilla_caps",
+    "enhanced_modern",
     "escape_rule",
-    "wide_stats",
     "menu_labels",
-    "quick_menus",
-    "quick_menus_plus",
 )
 
 
@@ -192,7 +190,7 @@ The C++ example is a paddle match. Move with Up and Down. First to seven
 wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
 
   bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
-  bin/openbof --disc "$BOF3_DISC" --mod packs/fast_start --mod packs/reduced_encounters
+  bin/openbof --disc "$BOF3_DISC" --mod packs/enhanced_modern --mod packs/escape_rule
   python3 edition.py --profile /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
 """
     text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"

@@ -48,13 +48,8 @@ void ConnectionGroup::Add(EventSubscription conn) {
     m_event_subscriptions.push_back(std::move(conn));
 }
 
-void ConnectionGroup::Add(ScopedSignal conn) {
-    m_connections.push_back(std::move(conn));
-}
-
 void ConnectionGroup::DisconnectAll() noexcept {
     m_event_subscriptions.clear();
-    m_connections.clear();
 }
 
 } // namespace sim

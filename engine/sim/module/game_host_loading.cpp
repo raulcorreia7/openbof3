@@ -127,13 +127,13 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
     const Str loaded_id(ActiveGameId());
     ENGINE_LOG_CH_INFO(core::LogChannel::HotReload,
                        is_reload ? Str("reloaded game module: ") + loaded_id : Str("loaded game module: ") + loaded_id);
-    m_world.EventsBus().Trigger<GameModuleLoadedEvent>(
+    m_runtime.EventsBus().Trigger<GameModuleLoadedEvent>(
         GameModuleLoadedEvent{loaded_id, m_reload_generation, is_reload});
     return true;
 }
 
 bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol, bool shadow_copy) {
-    if (m_world.Dispatching()) return false;
+    if (m_runtime.Dispatching()) return false;
     if (IsLoaded()) Unload();
 
     const Str resolved = core::ResolveModulePath(path_or_stem);
@@ -150,7 +150,7 @@ bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol, bool shadow_
 }
 
 bool GameHost::LoadStatic(contract::GameModuleEntryFn get_module_fn) {
-    if (m_world.Dispatching()) return false;
+    if (m_runtime.Dispatching()) return false;
     if (IsLoaded()) Unload();
     if (get_module_fn == nullptr) return false;
 
@@ -176,12 +176,12 @@ bool GameHost::LoadStatic(contract::GameModuleEntryFn get_module_fn) {
     m_module_active = true;
 
     const Str loaded_id(ActiveGameId());
-    m_world.EventsBus().Trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, m_reload_generation, false});
+    m_runtime.EventsBus().Trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, m_reload_generation, false});
     return true;
 }
 
 void GameHost::Unload() {
-    if (m_world.Dispatching()) return;
+    if (m_runtime.Dispatching()) return;
     if (!IsLoaded() && !m_dynlib.IsLoaded() && m_shadow_dir.empty()) return;
 
     QuiesceAndSnapshot(false);

@@ -118,7 +118,7 @@ bool PhaseScheduler::SetPriority(StrID id, i32 priority) {
 bool PhaseScheduler::WrapSystem(StrID id, WrapSystemFn wrapper) {
     auto* entry = FindSystem(id);
     if (m_ticking || !entry || !wrapper) return false;
-    entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](EntityStore& reg, f64 dt) { w(reg, dt, next); };
+    entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](f64 dt) { w(dt, next); };
     return true;
 }
 
@@ -193,7 +193,7 @@ void PhaseScheduler::FinishTick() noexcept {
     m_ticking = false;
 }
 
-void PhaseScheduler::Tick(EntityStore& registry, f64 dt, EventQueue* events) {
+void PhaseScheduler::Tick(f64 dt, EventQueue* events) {
     if (m_ticking) throw std::logic_error("Cannot run a nested simulation tick");
     auto guard = core::raii::MakeScopeExit([this] { FinishTick(); });
     m_ticking = true;
@@ -208,7 +208,7 @@ void PhaseScheduler::Tick(EntityStore& registry, f64 dt, EventQueue* events) {
         for (const auto& entry : list) {
             if (!entry.enabled) continue;
             const auto& fn = entry.replacement ? *entry.replacement : entry.fn;
-            fn(registry, dt);
+            fn(dt);
         }
         if (events) events->Flush();
     }

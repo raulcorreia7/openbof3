@@ -1,7 +1,7 @@
 #pragma once
 
 // Public opaque Session facade for the BOF3 game module (<= 6 includes, zero transitive bloat).
-// All scene variants, render scratch buffers, SPUSynth, AreaCache, and EntityStore registry live inside
+// All scene variants, render scratch buffers, SPUSynth, AreaCache, PartyRoster, and SimRuntime live inside
 // Session::Impl in TU-private .cpp files (constructed once at load; 0 steady-state allocs).
 
 #include <engine/core/memory/heap_box.hpp>

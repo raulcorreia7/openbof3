@@ -110,50 +110,47 @@ void SceneHost::RegisterAllOverlays() {
 
 void SceneHost::EnsureDefaultParty() {
     if (m_roster.ActiveCount() > 0u) return;
-    auto& reg = m_world.Registry();
-    const sim::Entity ryu = reg.create();
-    CharacterIdentity ident{};
-    ident.character_id = 0u;
-    WriteMemberName(ident, m_hero_name);
-    reg.emplace<CharacterIdentity>(ryu, ident);
-    Combatant comb{};
-    comb.is_ally = true;
-    comb.slot = 0u;
-    reg.emplace<Combatant>(ryu, comb);
+    party::Character ryu{};
+    ryu.identity.character_id = 0u;
+    ryu.identity.joined = true;
+    WriteMemberName(ryu.identity, m_hero_name);
+    ryu.combatant.is_ally = true;
+    ryu.combatant.slot = 0u;
 
-    party::BaseAttributes base{};
-    base.max_hp = kDefaultRyuHp;
-    base.max_ap = kDefaultRyuAp;
-    base.power = kDefaultRyuPower;
-    base.defense = kDefaultRyuDefense;
-    base.agility = kDefaultRyuAgility;
-    base.intelligence = kDefaultRyuIntel;
-    base.level = 1;
+    ryu.base.max_hp = kDefaultRyuHp;
+    ryu.base.max_ap = kDefaultRyuAp;
+    ryu.base.power = kDefaultRyuPower;
+    ryu.base.defense = kDefaultRyuDefense;
+    ryu.base.agility = kDefaultRyuAgility;
+    ryu.base.intelligence = kDefaultRyuIntel;
+    ryu.base.level = 1;
+    ryu.base.accuracy = kDefaultAccuracyPct;
+    ryu.base.evasion = 0.0;
+    ryu.base.crit_rate = kDefaultCritPct;
     if (const auto* row = m_catalog_view.FindGrowthRow("ryu", 1); row != nullptr) {
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "hp", 0); v > 0) base.max_hp = v;
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "ap", 0); v > 0) base.max_ap = v;
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "pwr", 0); v > 0) base.power = v;
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "def", 0); v > 0) base.defense = v;
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "agl", 0); v > 0) base.agility = v;
-        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "int", 0); v > 0) base.intelligence = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "hp", 0); v > 0) ryu.base.max_hp = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "ap", 0); v > 0) ryu.base.max_ap = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "pwr", 0); v > 0) ryu.base.power = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "def", 0); v > 0) ryu.base.defense = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "agl", 0); v > 0) ryu.base.agility = v;
+        if (const i64 v = bof3::core::CatalogView::ReadI64(*row, "int", 0); v > 0) ryu.base.intelligence = v;
     }
-    reg.emplace<party::BaseAttributes>(ryu, base);
-    party::ResolvedAttributes resolved{};
-    resolved.max_hp = base.max_hp;
-    resolved.max_ap = base.max_ap;
-    resolved.power = base.power;
-    resolved.defense = base.defense;
-    resolved.agility = base.agility;
-    resolved.intelligence = base.intelligence;
-    resolved.level = base.level;
-    resolved.accuracy = kDefaultAccuracyPct;
-    resolved.evasion = 0.0;
-    resolved.crit_rate = kDefaultCritPct;
-    reg.emplace<party::ResolvedAttributes>(ryu, resolved);
-    reg.emplace<party::Vitals>(ryu, party::Vitals{.hp = base.max_hp, .ap = base.max_ap});
-    reg.emplace<bof3::party::CharacterProgression>(ryu);
-    reg.emplace<bof3::party::EquipmentLoadout>(ryu);
-    (void)party::AddPartyMember(m_roster, ryu, true);
+    ryu.stats.max_hp = ryu.base.max_hp;
+    ryu.stats.max_ap = ryu.base.max_ap;
+    ryu.stats.power = ryu.base.power;
+    ryu.stats.defense = ryu.base.defense;
+    ryu.stats.agility = ryu.base.agility;
+    ryu.stats.intelligence = ryu.base.intelligence;
+    ryu.stats.level = ryu.base.level;
+    ryu.stats.accuracy = kDefaultAccuracyPct;
+    ryu.stats.evasion = 0.0;
+    ryu.stats.crit_rate = kDefaultCritPct;
+    ryu.vitals = party::Vitals{.hp = ryu.base.max_hp, .ap = ryu.base.max_ap};
+    ryu.condition.joined = true;
+    ryu.dirty_stats = false;
+
+    const CharacterId ryu_id = m_roster.CreateCharacter(std::move(ryu));
+    (void)m_roster.AddMember(ryu_id, true);
     m_inventory.currency = kInitialZenny;
 }
 
@@ -295,8 +292,8 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
     const bool whelp_solo = (m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
                              m_roster.ActiveCount() <= 1u && field.area_id == kDaunaMineAreaId);
     ::core::SmallVector<CharacterForm, field::kFieldPartyInlineCap> forms{};
-    for (const sim::Entity e : m_roster.active_members) {
-        const usize slot = ResolvePartySpriteSlot(m_world.Registry(), e);
+    for (const CharacterId cid : m_roster.active_members) {
+        const usize slot = ResolvePartySpriteSlot(m_roster, cid);
         CharacterForm form = CharacterForm::RyuChild;
         switch (slot) {
         case kSlotRyu:
@@ -337,7 +334,7 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
 }
 
 void SceneHost::EnterTitle(const io::Vfs* vfs) {
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     auto& title = m_scene.emplace<TitleScene>();
     title.overlay.Reset(m_hero_name, vfs, &m_spu_synth);
     title.config.window_style = m_window_style;
@@ -357,7 +354,7 @@ void SceneHost::EnterTitle(const io::Vfs* vfs) {
 }
 
 void SceneHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_spawn) {
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     FieldScene field{};
     field.area_id = area_id;
     field.area_slug = Str(area_slug);
@@ -378,46 +375,53 @@ void SceneHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
 
 namespace {
 
-void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const extras::ScalingRuntimeState& scaling,
-                              i32 party_avg_level, bool encounter_is_boss) {
+void SpawnBattleEnemyActors(BattleScene& battle, const extras::ScalingRuntimeState& scaling, i32 party_avg_level,
+                            bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const Enemy& def = battle.enemy_defs[i];
-        const sim::Entity e = reg.create();
-        reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u8>(i), .enemy_id = def.id, .is_ally = false});
-        party::ResolvedAttributes attrs{};
-        attrs.max_hp = std::max<i64>(1, def.hp);
-        attrs.max_ap = static_cast<i64>(def.ap);
-        attrs.power = def.pwr;
-        attrs.defense = def.def;
-        attrs.agility = def.agl;
-        attrs.intelligence = static_cast<i64>(def.intellect);
-        attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
-        attrs.accuracy = kDefaultEnemyAccuracyPct;
+        battle::BattleActor actor{};
+        actor.combatant = Combatant{
+            .slot = static_cast<u32>(i),
+            .enemy_id = def.id,
+            .is_ally = false,
+            .is_boss = encounter_is_boss || def.boss,
+        };
+        WriteMemberName(actor.identity, def.name);
+        actor.stats.max_hp = std::max<i64>(1, def.hp);
+        actor.stats.max_ap = static_cast<i64>(def.ap);
+        actor.stats.power = def.pwr;
+        actor.stats.defense = def.def;
+        actor.stats.agility = def.agl;
+        actor.stats.intelligence = static_cast<i64>(def.intellect);
+        actor.stats.level = static_cast<i64>(std::max<u32>(1u, def.level));
+        actor.stats.accuracy = kDefaultEnemyAccuracyPct;
         const bool is_boss = encounter_is_boss || def.boss;
-        extras::ScaleEnemyAttributes(scaling, def, party_avg_level, is_boss, attrs);
-        reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
-        reg.emplace<party::ResolvedAttributes>(e, attrs);
+        extras::ScaleEnemyAttributes(scaling, def, party_avg_level, is_boss, actor.stats);
+        actor.base.max_hp = actor.stats.max_hp;
+        actor.base.max_ap = actor.stats.max_ap;
+        actor.base.power = actor.stats.power;
+        actor.base.defense = actor.stats.defense;
+        actor.base.agility = actor.stats.agility;
+        actor.base.intelligence = actor.stats.intelligence;
+        actor.base.level = actor.stats.level;
+        actor.base.accuracy = actor.stats.accuracy;
+        actor.vitals = party::Vitals{.hp = actor.stats.max_hp, .ap = actor.stats.max_ap};
 
-        ElementalAffinity aff{};
-        aff.resistance.fill(kDefaultElementRank);
+        actor.affinity.resistance.fill(kDefaultElementRank);
         const usize res_count = std::min(def.resistances.size(), ElementalAffinity::kElementCount);
-        for (usize r = 0u; r < res_count; ++r) aff.resistance[r] = def.resistances[r];
-        reg.emplace<ElementalAffinity>(e, aff);
-        reg.emplace<StatusAilments>(e);
+        for (usize r = 0u; r < res_count; ++r) actor.affinity.resistance[r] = def.resistances[r];
 
-        battle::CombatFlags eflags{};
-        eflags.undead = (aff.resistance[kHolyResistSlot] == 0u);
+        actor.flags.undead = (actor.affinity.resistance[kHolyResistSlot] == 0u);
         if ((def.action_flags & kEnemyCounterActionFlag) != 0u) {
-            eflags.can_counter = true;
-            eflags.reprisal_pct = kDefaultEnemyReprisalPct;
+            actor.flags.can_counter = true;
+            actor.flags.reprisal_pct = kDefaultEnemyReprisalPct;
         }
-        reg.emplace<battle::CombatFlags>(e, eflags);
-        battle.enemies.push_back(e);
+        actor.dirty_stats = false;
+        battle.enemies.push_back(battle.roster.CreateActor(std::move(actor)));
     }
 }
 
-void InitBattleBossOverlay(const sim::EntityStore& reg,
-                           const story::ProgramRegistry<story::boss::BossEncounter>& bosses, u16 encounter_id,
+void InitBattleBossOverlay(const story::ProgramRegistry<story::boss::BossEncounter>& bosses, u16 encounter_id,
                            BattleScene& battle) {
     if (encounter_id == 1u) {
         story::boss::GaryMoguBoss::Reset(battle.gary_mogu);
@@ -433,13 +437,11 @@ void InitBattleBossOverlay(const sim::EntityStore& reg,
     if (battle.enemies.empty()) return;
     const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
     for (usize i = 0u; i < count; ++i) {
-        const sim::Entity e = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
-        if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
-            battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, r->max_hp));
-        }
-        if (const auto* v = reg.try_get<party::Vitals>(e)) {
-            battle.boss_ctx.parts[i].hp = static_cast<i32>(std::max<i64>(0, v->hp));
-            battle.boss_ctx.parts[i].alive = v->hp > 0;
+        const BattlerId eid = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+        if (const auto* actor = battle.roster.Find(eid)) {
+            battle.boss_ctx.parts[i].max_hp = static_cast<i32>(std::max<i64>(1, actor->stats.max_hp));
+            battle.boss_ctx.parts[i].hp = static_cast<i32>(std::max<i64>(0, actor->vitals.hp));
+            battle.boss_ctx.parts[i].alive = actor->vitals.Alive();
         }
     }
 }
@@ -448,7 +450,7 @@ void InitBattleBossOverlay(const sim::EntityStore& reg,
 
 void SceneHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool scripted) {
     CaptureReturnLocation();
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     EnsureDefaultParty();
     BattleScene battle{};
     battle.encounter_id = encounter_id;
@@ -464,31 +466,29 @@ void SceneHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.submenu_ap_costs.reserve(kInitialBattleReserve);
     battle.submenu_stack_ids.reserve(kInitialBattleReserve);
 
-    auto& reg = m_world.Registry();
     battle.resolver.SetActiveField(m_current_area);
-    for (const sim::Entity m : m_roster.active_members) {
-        if (m == sim::kNullEntity || !reg.valid(m)) continue;
-        (void)reg.get_or_emplace<StatusAilments>(m);
-        auto& pflags = reg.get_or_emplace<battle::CombatFlags>(m);
-        if (!pflags.can_counter && pflags.reprisal_pct == 0u) {
-            pflags.can_counter = true;
-            pflags.reprisal_pct = kDefaultPartyReprisalPct;
+    const auto synced_allies = battle.roster.SyncFromParty(m_roster);
+    battle.allies.assign(synced_allies.begin(), synced_allies.end());
+    for (const BattlerId aid : battle.allies) {
+        if (auto* actor = battle.roster.Find(aid);
+            actor != nullptr && !actor->flags.can_counter && actor->flags.reprisal_pct == 0u) {
+            actor->flags.can_counter = true;
+            actor->flags.reprisal_pct = kDefaultPartyReprisalPct;
         }
-        (void)reg.get_or_emplace<party::PartyCondition>(m);
     }
-    const i32 party_avg_level = extras::ComputePartyAverageLevel(reg, m_roster.active_members);
+    const i32 party_avg_level = extras::ComputePartyAverageLevel(m_roster);
     const bool encounter_is_boss = m_bosses.Find(encounter_id) != nullptr;
-    SpawnBattleEnemyEntities(reg, battle, m_scaling_state, party_avg_level, encounter_is_boss);
+    SpawnBattleEnemyActors(battle, m_scaling_state, party_avg_level, encounter_is_boss);
 
     story::battle::BattleInitRequest ini_req{};
     ini_req.scripted = scripted;
     ini_req.formation = battle.formation;
     ini_req.rng_seed = m_game_rand.RawSeed();
-    (void)story::battle::BattleSetup::Initialize(reg, m_roster.active_members, ini_req, battle.scheduler, m_battle_rng);
+    (void)story::battle::BattleSetup::Initialize(battle.roster, battle.allies, ini_req, battle.scheduler, m_battle_rng);
     battle.ring.Reset();
     battle.living_enemy_pool = battle.enemies;
     battle.ring.SetTargetPool(battle.living_enemy_pool);
-    InitBattleBossOverlay(reg, m_bosses, encounter_id, battle);
+    InitBattleBossOverlay(m_bosses, encounter_id, battle);
 
     PlayBattleMusic(encounter_id);
     m_scene = std::move(battle);
@@ -508,7 +508,7 @@ void SceneHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::Formati
 void SceneHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
                           Span<const menu::MasterDollEntry> unlocked_masters) {
     CaptureReturnLocation();
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     const FieldMap* resolved_camp_map = camp_map;
     if (resolved_camp_map == nullptr && m_content != nullptr) {
         resolved_camp_map = m_area_cache.GetOrLoad(*m_content, return_area_id);
@@ -520,8 +520,8 @@ void SceneHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
     Span<const menu::MasterDollEntry> dolls = unlocked_masters;
     if (dolls.empty()) {
         constexpr usize kDefaultStarterDolls = 3u;
-        const sim::Entity leader = !m_roster.active_members.empty() ? m_roster.active_members.front() : m_roster.leader;
-        const auto cur_master = party::MasterRoster::CurrentMaster(m_world.Registry(), leader);
+        const CharacterId leader = !m_roster.active_members.empty() ? m_roster.active_members.front() : m_roster.leader;
+        const auto cur_master = party::MasterRoster::CurrentMaster(m_roster, leader);
         for (const auto& rec : m_masters.All()) {
             const auto id_u32 = static_cast<u32>(rec.id);
             const bool apprenticed = cur_master.has_value() && *cur_master == rec.id;
@@ -538,7 +538,7 @@ void SceneHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
     }
     CampSceneState camp{};
     camp.return_area_id = return_area_id;
-    camp.scene.Enter(return_area_id, resolved_camp_map, m_world.Registry(), m_roster, dolls);
+    camp.scene.Enter(return_area_id, resolved_camp_map, m_roster, dolls);
     m_scene = std::move(camp);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
@@ -577,7 +577,7 @@ void SceneHost::EnterShop(u32 store_index, const GameContent& content, const men
 bool SceneHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
                               u16 return_from_area) {
     CaptureReturnLocation();
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     WorldMapScene wm{};
     wm.world_area_id = world_area_id;
     const WorldMapContent* resolved_content = content;
@@ -588,7 +588,7 @@ bool SceneHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
     if (resolved_map == nullptr && m_content != nullptr) {
         resolved_map = m_area_cache.GetOrLoad(*m_content, world_area_id);
     }
-    if (!wm.controller.EnterRegion(world_area_id, resolved_map, resolved_content, return_from_area, &m_bus)) {
+    if (!wm.controller.EnterRegion(world_area_id, resolved_map, resolved_content, return_from_area, &Bus())) {
         return false;
     }
     m_scene = std::move(wm);
@@ -598,7 +598,7 @@ bool SceneHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
 
 bool SceneHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
     CaptureReturnLocation();
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     FishingScene fishing{};
     fishing.spot_index = spot_index;
     const bof3::core::CatalogView* resolved = catalog;
@@ -618,7 +618,7 @@ bool SceneHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* cata
 
 void SceneHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::CatalogView* catalog) {
     CaptureReturnLocation();
-    m_memory.ResetScene(true);
+    m_runtime.Memory().ResetScene(true);
     FairyVillageScene village{};
     village.zone = zone;
     const bof3::core::CatalogView* resolved = catalog;
@@ -666,7 +666,7 @@ void SceneHost::SetPartyLimit(u32 limit) {
     m_enhanced.party_limit = limit;
     if (limit > 0u) {
         while (m_roster.active_members.size() > limit) {
-            const sim::Entity moved = m_roster.active_members.back();
+            const CharacterId moved = m_roster.active_members.back();
             m_roster.active_members.pop_back();
             m_roster.reserve_members.push_back(moved);
         }

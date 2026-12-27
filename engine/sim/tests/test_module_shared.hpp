@@ -1,7 +1,7 @@
 #pragma once
 
 /* Pure flat C-compatible POD types shared between host and test game modules.
- * Zero EntityStore types, zero STL containers, zero C++ ABI coupling across the DLL seam.
+ * Zero engine internal types, zero STL containers, zero C++ ABI coupling across the DLL seam.
  */
 
 #include <engine/core/scalars.hpp>

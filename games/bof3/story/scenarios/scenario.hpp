@@ -2,6 +2,7 @@
 
 // [bof3:story.scenarios] Data-driven story chapter contract (SCENA00..SCENA19),
 // fluent ScenarioHost / ScenarioAction builders, declarative beats, ending credits, and NG+ carryover.
+// Source: bof3-decomp src/overlays/scenario/scena00/00/ .. scena19/00/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/ids.hpp>

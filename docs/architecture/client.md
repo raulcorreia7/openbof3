@@ -57,33 +57,27 @@ For offscreen scripts with sound, the producer waits when the audio queue fills.
 
 Fast-forward defaults to 3×. Use `--fast-forward 2` or `--fast-forward 4` to change it. The host runs extra fixed ticks with continuous game audio muted. Source PCM recordings still include every tick. External cores, host movie playback and `--vanilla` disable acceleration. A campaign screenshot uses the native image. A vector scene uses the window dimensions.
 
-## Change menu and reward timing
+## Configure modern rules and classic caps
 
-With `BOF3_DISC` set, start the campaign from the repository root.
-
-```sh
-make run ARGS="--mod games/bof3/packs/quick_menus"
-```
-
-Repeat `--mod` for each directory or archive. The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
-
-Try the three packs below. [Quick menus plus](../../games/bof3/packs/quick_menus_plus/pack.toml) depends on Quick menus. It shortens the initial repeat delay to four polls and changes the Config button to **Done**. Menu labels loads last and changes the button to **Exit**. Move Menu labels to the front to see **Done**.
+With `BOF3_DISC` set, start the campaign from the repository root with any combination of built-in packs. Repeat `--mod` for each directory or archive. The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
 
 ```sh
-make run ARGS="--mod games/bof3/packs/quick_menus --mod games/bof3/packs/quick_menus_plus --mod games/bof3/packs/menu_labels"
+make run ARGS="--mod games/bof3/packs/enhanced_modern --mod games/bof3/packs/menu_labels"
 ```
 
-Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and opt-in [dialogue preview packs](../MODDING.md#try-a-dialogue-preview-pack). It also runs [control scripts](../MODDING.md#try-a-live-mod) and merges dialogue `locales/` layers. It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
+Use [vanilla_caps](../../games/bof3/packs/vanilla_caps/pack.toml) to opt into classic console limits (party size, stats, level, gear slots, stacks, zenny, and village food). Omit it to run uncapped native C++23 rules. Use [enhanced_modern](../../games/bof3/packs/enhanced_modern/pack.toml) to enable optional modern balance rules via `data.luau` and `control.luau`.
 
-Copy [Quick menus](../../games/bof3/packs/quick_menus/pack.toml) to a directory of your own. Edit [scripts/data.luau](../../games/bof3/packs/quick_menus/scripts/data.luau) and pass that directory to `--mod`. A `.zip` with the same files at its root also works. A campaign data mod can combine these records. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
+Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and dialogue `locales/` layers. It also runs [control scripts](../MODDING.md#try-a-live-mod). It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
 
-| Setting           | Default | Quick menus | Effect                                                                                     |
-| ----------------- | ------: | ----------: | ------------------------------------------------------------------------------------------ |
-| `title_banner`    |     360 |         360 | Title updates from the end of the mural fade to the Start prompt                           |
-| `title_prompt`    |     900 |         900 | Title updates before the idle demo begins to fade in                                       |
-| `repeat_delay`    |      12 |           6 | Menu input polls before the first repeat                                                   |
-| `repeat_interval` |       3 |           2 | Polls between subsequent repeats                                                           |
-| `reward_duration` |      30 |           0 | Divisor used to calculate each victory payout step. Zero grants the remainder immediately. |
+A campaign data mod can combine these records in `scripts/data.luau` or a `.zip` with the same files at its root. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
+
+| Setting           | Default | Effect                                                                                     |
+| ----------------- | ------: | ------------------------------------------------------------------------------------------ |
+| `title_banner`    |     360 | Title updates from the end of the mural fade to the Start prompt                           |
+| `title_prompt`    |     900 | Title updates before the idle demo begins to fade in                                       |
+| `repeat_delay`    |      12 | Menu input polls before the first repeat                                                   |
+| `repeat_interval` |       3 | Polls between subsequent repeats                                                           |
+| `reward_duration` |      30 | Divisor used to calculate each victory payout step. Zero grants the remainder immediately. |
 
 Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The title updates every other display tick. Press Start during the banner to show the prompt early. Press Start again when the prompt is open to select it.
 
@@ -97,7 +91,7 @@ The [working example](../MODDING.md#try-a-live-mod) shows how the client handles
 
 ## Adjust random encounters
 
-Run `make run ARGS="--mod games/bof3/packs/fast_start --mod games/bof3/packs/reduced_encounters"` to try the [three-stage pack](../../games/bof3/packs/fast_start/README.md) with a lower encounter rate. The [encounter rule](../../games/bof3/packs/reduced_encounters/scripts/data.luau) scales distance toward the next random battle. Set `encounter/pacing.percent` to a whole number from 0 to 400. The default is 100. At 50 the same movement counts for half as much. Zero suppresses random encounters. Scripted battles remain active.
+Mods can scale distance toward the next random battle by declaring an `encounter` prototype with `id = "pacing"` and `percent` set to a whole number from 0 to 400. The default is 100. At 50 the same movement counts for half as much. Zero suppresses random encounters. Scripted battles remain active.
 
 ## Change escape bonuses
 
@@ -192,7 +186,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/host.cpp). Use distinct save profiles when running two worlds. The [shell test suite](../../games/bof3/render/tests/scene_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_triggers_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/host.cpp). Use distinct save profiles when running two worlds. The [session test suite](../../games/bof3/render/tests/session_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_rules_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 

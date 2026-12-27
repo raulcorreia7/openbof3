@@ -8,8 +8,8 @@
 namespace bof3::save {
 namespace {
 
-using core::json::Value;
-using core::json::Writer;
+using ::core::json::Value;
+using ::core::json::Writer;
 
 constexpr usize kInitialPayloadReserve = 4096u;
 
@@ -574,7 +574,7 @@ Str ToJSON(const SaveGame& game) {
 }
 
 Expected<SaveGame, SaveError> FromJSON(StrView json_text) {
-    auto parsed = core::json::ParseText(json_text);
+    auto parsed = ::core::json::ParseText(json_text);
     if (!parsed || !parsed->IsObject()) return std::unexpected(SaveError::Malformed);
     const Value& root = *parsed;
     SaveGame game{};

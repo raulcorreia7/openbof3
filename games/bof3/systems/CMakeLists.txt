@@ -24,6 +24,7 @@ add_library(bof3_systems STATIC
 	script/actor_script_ops.cpp
 	script/actor_script_vm.cpp
 	script/setup_stream_vm.cpp
+	battle/battle_roster.cpp
 	battle/combat_actions.cpp
 	battle/combat_resolver.cpp
 	battle/command_ring.cpp
@@ -61,7 +62,7 @@ target_sources(bof3_systems PUBLIC
 		core/rule_pipelines.hpp
 		core/tick_cadence.hpp
 		core/events.hpp
-		core/components.hpp
+		core/types.hpp
 		core/rpg_formulas.hpp
 		party/dragon.hpp
 		party/equipment.hpp
@@ -76,6 +77,7 @@ target_sources(bof3_systems PUBLIC
 		save/world_snapshot.hpp
 		script/actor_script_vm.hpp
 		script/setup_stream_vm.hpp
+		battle/battle_roster.hpp
 		battle/combat_resolver.hpp
 		battle/command_ring.hpp
 		battle/turn_scheduler.hpp
@@ -108,14 +110,9 @@ endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_systems_tests
-		tests/core_test.cpp
-		tests/modding_test.cpp
-		tests/party_test.cpp
-		tests/dialogue_box_test.cpp
-		tests/menu_domain_test.cpp
-		tests/minigames_test.cpp
-		tests/script_vm_test.cpp
-		tests/save_test.cpp
+		tests/core_party_test.cpp
+		tests/field_script_test.cpp
+		tests/save_modding_test.cpp
 	)
 	target_link_libraries(bof3_systems_tests PRIVATE bof3::systems bof3::importer engine::test_main engine::warnings)
 	target_compile_definitions(bof3_systems_tests PRIVATE BOF3_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../packs")

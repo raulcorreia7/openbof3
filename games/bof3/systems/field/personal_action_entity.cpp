@@ -1,4 +1,5 @@
 #include <bof3/systems/field/personal_action_entity.hpp>
+#include <engine/core/memory/small_vector.hpp>
 
 #include <array>
 
@@ -57,8 +58,7 @@ PersonalEntityKind PersonalActionManager::KindForForm(CharacterForm form) noexce
     return PersonalEntityKind::None;
 }
 
-PersonalActionEntity* PersonalActionManager::Spawn(sim::SimWorld& world, CharacterForm form, Vec3 leader_pos,
-                                                   u8 facing) {
+PersonalActionEntity* PersonalActionManager::Spawn(CharacterForm form, Vec3 leader_pos, u8 facing) {
     const PersonalEntityKind kind = KindForForm(form);
     if (kind == PersonalEntityKind::None) {
         return nullptr;
@@ -67,7 +67,6 @@ PersonalActionEntity* PersonalActionManager::Spawn(sim::SimWorld& world, Charact
     const Vec2 dir = kFacingOffsets[facing & kFacingMask];
 
     PersonalActionEntity ent{};
-    ent.entity = world.Registry().create();
     ent.kind = kind;
     ent.form = form;
     ent.facing = facing & kFacingMask;
@@ -104,8 +103,10 @@ PersonalActionEntity* PersonalActionManager::Spawn(sim::SimWorld& world, Charact
         break;
     }
 
-    m_entities.push_back(ent);
-    return &m_entities.back();
+    const FieldActorId handle = m_entities.Insert(ent);
+    PersonalActionEntity* stored = m_entities.Find(handle);
+    if (stored != nullptr) stored->id = handle;
+    return stored;
 }
 
 namespace {
@@ -152,15 +153,19 @@ PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim
 
 } // namespace
 
-std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
+std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::DeterministicRng& rng,
                                                                  const RockCollision& rock_rules,
                                                                  const FieldForage& forage_rules,
                                                                  const PersonalActionProbeContext& ctx) {
     std::vector<PersonalActionHitResult> results{};
-    auto& reg = world.Registry();
+    constexpr usize kExpiredInlineCapacity = 8u;
+    ::core::SmallVector<FieldActorId, kExpiredInlineCapacity> expired{};
 
-    for (auto& ent : m_entities) {
-        if (!ent.active) continue;
+    for (auto& ent : m_entities.Values()) {
+        if (!ent.active) {
+            expired.push_back(ent.id);
+            continue;
+        }
         ent.position += ent.velocity;
 
         const auto forage_act = forage_rules.advance(ent.forage_state);
@@ -176,19 +181,21 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& 
         if (ent.remaining_ticks > 0u) --ent.remaining_ticks;
         if (ent.remaining_ticks == 0u) {
             ent.active = false;
-            if (reg.valid(ent.entity)) reg.destroy(ent.entity);
+            expired.push_back(ent.id);
         }
     }
 
-    std::erase_if(m_entities, [](const PersonalActionEntity& e) noexcept { return !e.active; });
+    for (const FieldActorId id : expired) {
+        (void)m_entities.Erase(id);
+    }
     return results;
 }
 
-std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
+std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::DeterministicRng& rng,
                                                                  const RockCollision& rock_rules,
                                                                  const FieldForage& forage_rules, bool target_locked,
                                                                  i32 target_cell_code) {
-    return Tick(world, rng, rock_rules, forage_rules,
+    return Tick(rng, rock_rules, forage_rules,
                 PersonalActionProbeContext{
                     .has_locked_chest = target_locked,
                     .has_pushable_rock = false,
@@ -197,14 +204,8 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::SimWorld& 
                 });
 }
 
-void PersonalActionManager::Clear(sim::SimWorld& world) {
-    auto& reg = world.Registry();
-    for (const auto& ent : m_entities) {
-        if (reg.valid(ent.entity)) {
-            reg.destroy(ent.entity);
-        }
-    }
-    m_entities.clear();
+void PersonalActionManager::Clear() noexcept {
+    m_entities.Clear();
 }
 
 } // namespace bof3::field

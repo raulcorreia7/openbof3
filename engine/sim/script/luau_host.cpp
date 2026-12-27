@@ -127,13 +127,12 @@ void PushHostClosure(lua_State* state, LuauHost::Impl* host, StrView table_name,
 
 } // namespace
 
-LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : QuotaState{q}, world(w) {
+LuauHost::Impl::Impl(SimRuntime& w, LuauQuotas q) : QuotaState{q}, world(w) {
     l = luau_sandbox::CreateSandboxedState(*this, &LuauSafeRequire, this);
     if (l == nullptr) {
         return;
     }
 
-    RegisterLuauEcsBridge(l, this);
     RegisterLuauModBridge(l, this);
     RegisterLuauCallbacks(l, this);
 
@@ -368,7 +367,7 @@ Expected<void, LuauError> LuauHost::Impl::CompileAndRun(StrView mod_id, StrView 
 
 // --- LuauHost public API ---
 
-LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : m_impl(core::MakeHeapBox<Impl>(world, quotas)) {}
+LuauHost::LuauHost(SimRuntime& runtime, LuauQuotas quotas) : m_impl(core::MakeHeapBox<Impl>(runtime, quotas)) {}
 
 LuauHost::~LuauHost() = default;
 

@@ -64,21 +64,21 @@ template <typename Fn> void VisitCell(const auto& cells, const auto& entries, co
         const auto& e = entries[slot];
         if (e.query_stamp == stamp) continue;
         e.query_stamp = stamp;
-        if (e.entity != kNullEntity) fn(e);
+        if (e.id != kInvalidSpatialId) fn(e);
     }
 }
 template <typename Pred>
 void QueryRange(const auto& cells, const auto& entries, const IVec3& lo, const IVec3& hi, u64 stamp, Pred&& matches,
-                std::vector<Entity>& out) {
+                std::vector<u64>& out) {
     if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) return;
     if (RangeVolume(lo, hi) > entries.size()) {
         for (const auto& e : entries)
-            if (e.entity != kNullEntity && matches(e.bounds)) out.push_back(e.entity);
+            if (e.id != kInvalidSpatialId && matches(e.bounds)) out.push_back(e.id);
         return;
     }
     ForEachCell(lo, hi, [&](const IVec3& c) {
         VisitCell(cells, entries, c, stamp, [&](const auto& e) {
-            if (matches(e.bounds)) out.push_back(e.entity);
+            if (matches(e.bounds)) out.push_back(e.id);
         });
     });
 }
@@ -163,22 +163,22 @@ void SpatialHashGrid::UnlinkSlot(usize slot, const IVec3& min_c, const IVec3& ma
     });
 }
 
-void SpatialHashGrid::insert(Entity entity, const Bounds& bounds) {
-    if (entity == kNullEntity || !IsFiniteAabb(bounds)) return;
-    Update(entity, bounds);
+void SpatialHashGrid::insert(u64 id, const Bounds& bounds) {
+    if (id == kInvalidSpatialId || !IsFiniteAabb(bounds)) return;
+    Update(id, bounds);
 }
 
-void SpatialHashGrid::Update(Entity entity, const Bounds& bounds) {
-    if (entity == kNullEntity) return;
-    const auto it = m_entity_to_slot.find(entity);
+void SpatialHashGrid::Update(u64 id, const Bounds& bounds) {
+    if (id == kInvalidSpatialId) return;
+    const auto it = m_id_to_slot.find(id);
     if (!IsFiniteAabb(bounds)) {
-        if (it != m_entity_to_slot.end()) Remove(entity);
+        if (it != m_id_to_slot.end()) Remove(id);
         return;
     }
     const IVec3 min_c = WorldToCell(bounds.min);
     const IVec3 max_c = WorldToCell(bounds.max);
-    const Entry next{entity, bounds, min_c, max_c, 0u};
-    if (it == m_entity_to_slot.end()) {
+    const Entry next{id, bounds, min_c, max_c, 0u};
+    if (it == m_id_to_slot.end()) {
         usize slot = m_entries.size();
         if (m_free_slots.empty())
             m_entries.push_back(next);
@@ -188,7 +188,7 @@ void SpatialHashGrid::Update(Entity entity, const Bounds& bounds) {
             m_entries[slot] = next;
         }
         LinkSlot(slot, min_c, max_c);
-        m_entity_to_slot.emplace(entity, slot);
+        m_id_to_slot.emplace(id, slot);
         return;
     }
     Entry& e = m_entries[it->second];
@@ -201,27 +201,27 @@ void SpatialHashGrid::Update(Entity entity, const Bounds& bounds) {
     LinkSlot(it->second, min_c, max_c);
 }
 
-void SpatialHashGrid::Remove(Entity entity) {
-    const auto it = m_entity_to_slot.find(entity);
-    if (it == m_entity_to_slot.end()) return;
+void SpatialHashGrid::Remove(u64 id) {
+    const auto it = m_id_to_slot.find(id);
+    if (it == m_id_to_slot.end()) return;
     Entry& e = m_entries[it->second];
     UnlinkSlot(it->second, e.min_cell, e.max_cell);
-    e.entity = kNullEntity;
+    e.id = kInvalidSpatialId;
     e.query_stamp = 0u;
     m_free_slots.push_back(it->second);
-    m_entity_to_slot.erase(it);
-    if (m_entity_to_slot.empty()) m_has_occupied_bounds = false;
+    m_id_to_slot.erase(it);
+    if (m_id_to_slot.empty()) m_has_occupied_bounds = false;
 }
 void SpatialHashGrid::clear() noexcept {
     m_cells.clear();
-    m_entity_to_slot.clear();
+    m_id_to_slot.clear();
     m_entries.clear();
     m_free_slots.clear();
     m_occupied_min_cell = m_occupied_max_cell = IVec3{0};
     m_has_occupied_bounds = false;
     m_query_stamp = 0u;
 }
-void SpatialHashGrid::QueryAabb(const Bounds& box, std::vector<Entity>& out) const {
+void SpatialHashGrid::QueryAabb(const Bounds& box, std::vector<u64>& out) const {
     out.clear();
     if (!m_has_occupied_bounds || !IsFiniteAabb(box)) return;
     QueryRange(
@@ -229,7 +229,7 @@ void SpatialHashGrid::QueryAabb(const Bounds& box, std::vector<Entity>& out) con
         math::Min(WorldToCell(box.max), m_occupied_max_cell), NextQueryStamp(),
         [&](const Bounds& b) { return b.Intersects(box); }, out);
 }
-void SpatialHashGrid::QuerySphere(const Sphere& sphere, std::vector<Entity>& out) const {
+void SpatialHashGrid::QuerySphere(const Sphere& sphere, std::vector<u64>& out) const {
     out.clear();
     if (!m_has_occupied_bounds || !(sphere.radius >= 0.0f) || !std::isfinite(sphere.radius) ||
         !IsFiniteVec3(sphere.center))
@@ -264,13 +264,13 @@ void SpatialHashGrid::Raycast(const Ray& ray, f32 max_distance, std::vector<Spat
     for (u32 step = 0u; step < kSpatialRayMaxSteps; ++step) {
         VisitCell(m_cells, m_entries, dda.cell, stamp, [&](const Entry& e) {
             if (const Opt<f32> t = IntersectRayAabb(unit, e.bounds); t.has_value() && *t <= max_distance) {
-                out.push_back(SpatialRayHit{e.entity, *t});
+                out.push_back(SpatialRayHit{e.id, *t});
             }
         });
         if (!StepDda(dda, t_limit, m_occupied_min_cell, m_occupied_max_cell)) break;
     }
     std::ranges::sort(out, [](const SpatialRayHit& a, const SpatialRayHit& b) {
-        return (a.distance != b.distance) ? (a.distance < b.distance) : (EntityToRaw(a.entity) < EntityToRaw(b.entity));
+        return (a.distance != b.distance) ? (a.distance < b.distance) : (a.id < b.id);
     });
 }
 

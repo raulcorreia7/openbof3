@@ -5,15 +5,18 @@
 
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/party/progression.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 
 namespace bof3::party {
+
+struct Character;
+struct PartyRoster;
 
 using ::core::i32;
 using ::core::i64;
@@ -131,13 +134,28 @@ public:
     [[nodiscard]] const MasterRecord* FindBySlug(StrView slug) const noexcept;
     [[nodiscard]] Span<const MasterRecord> All() const noexcept { return m_records; }
 
-    static void Enroll(sim::EntityStore& reg, sim::Entity member, MasterId id);
-    static void Quit(sim::EntityStore& reg, sim::Entity member);
-    [[nodiscard]] static Opt<MasterId> CurrentMaster(const sim::EntityStore& reg, sim::Entity member) noexcept;
+    static void Enroll(MasterApprenticeship& app, MasterId id) noexcept;
+    static void Enroll(Character& member, MasterId id) noexcept;
+    static void Enroll(PartyRoster& roster, CharacterId member, MasterId id) noexcept;
+
+    static void Quit(MasterApprenticeship& app) noexcept;
+    static void Quit(Character& member) noexcept;
+    static void Quit(PartyRoster& roster, CharacterId member) noexcept;
+
+    [[nodiscard]] static Opt<MasterId> CurrentMaster(const MasterApprenticeship& app) noexcept;
+    [[nodiscard]] static Opt<MasterId> CurrentMaster(const Character& member) noexcept;
+    [[nodiscard]] static Opt<MasterId> CurrentMaster(const PartyRoster& roster, CharacterId member) noexcept;
 
     // Advances apprenticeship by 1 level, updates unified CharacterProgression with any
     // newly unlocked milestone skills, and reports special rewards (Bais/Lang/Lee/Wynn).
-    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(sim::EntityStore& reg, sim::Entity member,
+    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(MasterApprenticeship& app, CharacterProgression& prog,
+                                                    CharacterId member_id = kInvalidCharacterId,
+                                                    sim::RulePipelineRegistry* rules = nullptr,
+                                                    ::core::FrameArena* arena = nullptr) const;
+    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(Character& member, CharacterId member_id = kInvalidCharacterId,
+                                                    sim::RulePipelineRegistry* rules = nullptr,
+                                                    ::core::FrameArena* arena = nullptr) const;
+    [[nodiscard]] MasterLevelUpOutcome ApplyLevelUp(PartyRoster& roster, CharacterId member,
                                                     sim::RulePipelineRegistry* rules = nullptr,
                                                     ::core::FrameArena* arena = nullptr) const;
 
