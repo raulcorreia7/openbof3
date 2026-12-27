@@ -31,16 +31,16 @@ You can also launch directly through Make with `make run DISC="/path/to/game.cue
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
-| Command             | Result                                                                                                                                          |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make build`        | Build the playable SDL GPU game (`openbof`, `openbof-launcher`, `bof3_game`, `bof3_importer`) for `PRESET` (`linux-dev`). |
-| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                                                                 |
-| `make game`         | Build the optimized release game client (`linux-release`).                                                                                      |
-| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                                              |
-| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                                       |
-| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                                 |
-| `make headless`     | Build `build/linux-dev/bin/host_headless` and modules (pass `CMAKE_ARGS="-DENGINE_RHI_BACKEND=null"` to build without SDL GPU).                 |
-| `make run-headless` | Launch the headless simulation host (`build/linux-dev/bin/host_headless`).                                                                      |
+| Command             | Result                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `make build`        | Build the playable SDL GPU game (`openbof`, `openbof-launcher`, `bof3_game`, `bof3_importer`) for `PRESET` (`linux-dev`).       |
+| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                                                 |
+| `make game`         | Build the optimized release game client (`linux-release`).                                                                      |
+| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                              |
+| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                       |
+| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                 |
+| `make headless`     | Build `build/linux-dev/bin/host_headless` and modules (pass `CMAKE_ARGS="-DENGINE_RHI_BACKEND=null"` to build without SDL GPU). |
+| `make run-headless` | Launch the headless simulation host (`build/linux-dev/bin/host_headless`).                                                      |
 
 Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [texture archives](docs/architecture/client.md#replace-textures) for replacement textures.
 

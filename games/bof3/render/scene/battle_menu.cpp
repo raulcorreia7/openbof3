@@ -179,7 +179,7 @@ void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id
 
 void ConfirmFormationSubmenu(ShellHost& host, BattleScene& battle, sim::Entity actor, u32 chosen_id) {
     if (chosen_id >= kBattleReserveSwapBaseId) {
-        const usize res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
+        const auto res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
         auto& roster = host.Roster();
         if (actor != sim::kNullEntity && res_idx < roster.reserve_members.size()) {
             const sim::Entity incoming = roster.reserve_members[res_idx];

@@ -3,10 +3,10 @@
 #include <bof3/assets/schema/walk_cells.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
 #include <bof3/systems/field/cell_walk.hpp>
-#include <bof3/systems/field/path.hpp>
-#include <bof3/systems/field/requests.hpp>
 #include <bof3/systems/field/party_jump.hpp>
 #include <bof3/systems/field/party_walk.hpp>
+#include <bof3/systems/field/path.hpp>
+#include <bof3/systems/field/requests.hpp>
 #include <bof3/systems/field/script_walk.hpp>
 #include <bof3/systems/field/walk_arrival.hpp>
 #include <bof3/systems/field/walk_dispatch.hpp>

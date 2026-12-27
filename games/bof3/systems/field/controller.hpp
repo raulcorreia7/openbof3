@@ -2,8 +2,8 @@
 
 #include <bof3/systems/battle/encounter_pacing.hpp>
 #include <bof3/systems/core/precision.hpp>
-#include <bof3/systems/field/cell_walk.hpp>
 #include <bof3/systems/field/camera.hpp>
+#include <bof3/systems/field/cell_walk.hpp>
 #include <bof3/systems/field/forage.hpp>
 #include <bof3/systems/field/party_gather.hpp>
 #include <bof3/systems/field/party_jump.hpp>

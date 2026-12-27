@@ -92,7 +92,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ## Per-world rules
 
-Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/field_controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                                     | Responsibility                                              |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------- |

@@ -3,9 +3,10 @@
 #include <bof3/assets/codecs/xa.hpp>
 #include <bof3/assets/formats/texture.hpp>
 #include <bof3/assets/import/importer_abi.h>
-#include <contract/mount_provider.h>
+#include <engine/core/scalars.hpp>
 
 #include <array>
+#include <contract/mount_provider.h>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -15,78 +16,96 @@
 
 namespace {
 
-constexpr uint32_t kRgbaChannels = 4u;
-constexpr uint32_t kAdpcmSampleRateHz = 44100u;
-constexpr size_t kMdecDimHeaderBytes = 4u;
-constexpr uint32_t kMdecMacroblockSize = 16u;
-constexpr uint8_t kFiveBitMask = 0x1Fu;
+using core::i16;
+using core::u16;
+using core::u32;
+using core::u8;
+using core::usize;
+
+constexpr u32 kRgbaChannels = 4u;
+constexpr u32 kRgbChannels = 3u;
+constexpr u32 kAdpcmSampleRateHz = 44100u;
+constexpr usize kMdecDimHeaderBytes = 4u;
+constexpr u32 kMdecMacroblockSize = 16u;
+constexpr u8 kFiveBitMask = 0x1Fu;
+constexpr u32 kPsx5To8Shift = 3u;
+constexpr u32 kPsxGreenShift = 5u;
+constexpr u32 kPsxBlueShift = 10u;
+constexpr u8 kAlphaOpaque = 255u;
+constexpr u32 kNibblesPerWord = 4u;
+constexpr u32 kBitsPerNibble = 4u;
+constexpr u32 kNibbleMask = 0xFu;
+constexpr u32 kBitsPerByte = 8u;
+constexpr u32 kByteMask = 0xFFu;
+constexpr usize kAlphaChannelIndex = 3u;
+constexpr usize kErrorBufferSize = 256u;
 
 struct DiscProviderContext {
     Bof3ImporterHandle* importer = nullptr;
 };
 
-void WritePsx15Rgba(uint16_t word, uint8_t* dst) noexcept {
-    const uint8_t r5 = static_cast<uint8_t>(word & kFiveBitMask);
-    const uint8_t g5 = static_cast<uint8_t>((word >> 5u) & kFiveBitMask);
-    const uint8_t b5 = static_cast<uint8_t>((word >> 10u) & kFiveBitMask);
-    dst[0] = static_cast<uint8_t>((r5 << 3u) | (r5 >> 2u));
-    dst[1] = static_cast<uint8_t>((g5 << 3u) | (g5 >> 2u));
-    dst[2] = static_cast<uint8_t>((b5 << 3u) | (b5 >> 2u));
-    dst[3] = word == 0u ? 0u : 255u;
+void WritePsx15Rgba(u16 word, u8* dst) noexcept {
+    const auto r5 = static_cast<u8>(word & kFiveBitMask);
+    const auto g5 = static_cast<u8>((word >> kPsxGreenShift) & kFiveBitMask);
+    const auto b5 = static_cast<u8>((word >> kPsxBlueShift) & kFiveBitMask);
+    dst[0] = static_cast<u8>((r5 << kPsx5To8Shift) | (r5 >> 2u));
+    dst[1] = static_cast<u8>((g5 << kPsx5To8Shift) | (g5 >> 2u));
+    dst[2] = static_cast<u8>((b5 << kPsx5To8Shift) | (b5 >> 2u));
+    dst[kAlphaChannelIndex] = word == 0u ? 0u : kAlphaOpaque;
 }
 
-uint16_t LookupClutWord(const bof3::assets::formats::TimImage& tim, size_t idx) noexcept {
+u16 LookupClutWord(const bof3::assets::formats::TimImage& tim, usize idx) noexcept {
     if (!tim.clut.has_value() || idx >= tim.clut->words.size()) return 0u;
     return tim.clut->words[idx];
 }
 
-bool DecodeTimToRgba(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asset) {
+bool DecodeTimToRgba(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     using bof3::assets::formats::TimMode;
     const auto tim = bof3::assets::formats::DecodeTim(std::as_bytes(std::span{raw, raw_len}));
-    uint32_t width = 0u;
+    u32 width = 0u;
     if (tim.mode == TimMode::Indexed4) {
-        width = static_cast<uint32_t>(tim.image.width) * 4u;
+        width = static_cast<u32>(tim.image.width) * kNibblesPerWord;
     } else if (tim.mode == TimMode::Indexed8) {
-        width = static_cast<uint32_t>(tim.image.width) * 2u;
+        width = static_cast<u32>(tim.image.width) * 2u;
     } else if (tim.mode == TimMode::Direct15) {
-        width = static_cast<uint32_t>(tim.image.width);
+        width = static_cast<u32>(tim.image.width);
     } else if (tim.mode == TimMode::Direct24) {
-        width = (static_cast<uint32_t>(tim.image.width) * 2u) / 3u;
+        width = (static_cast<u32>(tim.image.width) * 2u) / kRgbChannels;
     }
-    const uint32_t height = static_cast<uint32_t>(tim.image.height);
+    const auto height = static_cast<u32>(tim.image.height);
     if (width == 0u || height == 0u) return false;
-    const size_t total_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * kRgbaChannels;
-    auto* rgba = static_cast<uint8_t*>(std::malloc(total_bytes));
+    const usize total_bytes = static_cast<usize>(width) * static_cast<usize>(height) * kRgbaChannels;
+    auto* rgba = static_cast<u8*>(std::malloc(total_bytes));
     if (rgba == nullptr) return false;
 
-    size_t dst_off = 0u;
+    usize dst_off = 0u;
     if (tim.mode == TimMode::Indexed4) {
-        for (const uint16_t word : tim.image.words) {
-            for (uint32_t nib = 0u; nib < 4u; ++nib) {
-                WritePsx15Rgba(LookupClutWord(tim, (word >> (nib * 4u)) & 0xFu), rgba + dst_off);
+        for (const u16 word : tim.image.words) {
+            for (u32 nib = 0u; nib < kNibblesPerWord; ++nib) {
+                WritePsx15Rgba(LookupClutWord(tim, (word >> (nib * kBitsPerNibble)) & kNibbleMask), rgba + dst_off);
                 dst_off += kRgbaChannels;
             }
         }
     } else if (tim.mode == TimMode::Indexed8) {
-        for (const uint16_t word : tim.image.words) {
-            WritePsx15Rgba(LookupClutWord(tim, word & 0xFFu), rgba + dst_off);
+        for (const u16 word : tim.image.words) {
+            WritePsx15Rgba(LookupClutWord(tim, word & kByteMask), rgba + dst_off);
             dst_off += kRgbaChannels;
-            WritePsx15Rgba(LookupClutWord(tim, (word >> 8u) & 0xFFu), rgba + dst_off);
+            WritePsx15Rgba(LookupClutWord(tim, (word >> kBitsPerByte) & kByteMask), rgba + dst_off);
             dst_off += kRgbaChannels;
         }
     } else if (tim.mode == TimMode::Direct15) {
-        for (const uint16_t word : tim.image.words) {
+        for (const u16 word : tim.image.words) {
             WritePsx15Rgba(word, rgba + dst_off);
             dst_off += kRgbaChannels;
         }
     } else {
         const auto bytes = std::as_bytes(std::span{tim.image.words});
-        const size_t pixel_count = static_cast<size_t>(width) * static_cast<size_t>(height);
-        for (size_t i = 0u; i < pixel_count && (i * 3u + 2u) < bytes.size(); ++i) {
-            rgba[i * 4u + 0u] = static_cast<uint8_t>(bytes[i * 3u + 0u]);
-            rgba[i * 4u + 1u] = static_cast<uint8_t>(bytes[i * 3u + 1u]);
-            rgba[i * 4u + 2u] = static_cast<uint8_t>(bytes[i * 3u + 2u]);
-            rgba[i * 4u + 3u] = 255u;
+        const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
+        for (usize i = 0u; i < pixel_count && (i * kRgbChannels + 2u) < bytes.size(); ++i) {
+            rgba[i * kRgbaChannels + 0u] = static_cast<u8>(bytes[i * kRgbChannels + 0u]);
+            rgba[i * kRgbaChannels + 1u] = static_cast<u8>(bytes[i * kRgbChannels + 1u]);
+            rgba[i * kRgbaChannels + 2u] = static_cast<u8>(bytes[i * kRgbChannels + 2u]);
+            rgba[i * kRgbaChannels + kAlphaChannelIndex] = kAlphaOpaque;
         }
     }
     out_asset->width = width;
@@ -98,22 +117,21 @@ bool DecodeTimToRgba(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_as
     return true;
 }
 
-bool DecodeAdpcmToPcm(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asset) {
+bool DecodeAdpcmToPcm(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     namespace adpcm = bof3::assets::codecs::adpcm;
     if (raw_len < adpcm::kBlockBytes || (raw_len % adpcm::kBlockBytes) != 0u) return false;
-    const size_t block_count = raw_len / adpcm::kBlockBytes;
-    const size_t total_samples = block_count * adpcm::kBlockSamples;
-    const size_t total_bytes = total_samples * sizeof(int16_t);
-    auto* pcm = static_cast<uint8_t*>(std::malloc(total_bytes));
+    const usize block_count = raw_len / adpcm::kBlockBytes;
+    const usize total_samples = block_count * adpcm::kBlockSamples;
+    const usize total_bytes = total_samples * sizeof(i16);
+    auto* pcm = static_cast<u8*>(std::malloc(total_bytes));
     if (pcm == nullptr) return false;
 
     adpcm::PredictorState pred{};
-    std::array<int16_t, adpcm::kBlockSamples> scratch{};
+    std::array<i16, adpcm::kBlockSamples> scratch{};
     const auto raw_bytes = std::as_bytes(std::span{raw, raw_len});
-    for (size_t b = 0u; b < block_count; ++b) {
+    for (usize b = 0u; b < block_count; ++b) {
         adpcm::DecodeBlock(raw_bytes.subspan(b * adpcm::kBlockBytes, adpcm::kBlockBytes), pred, scratch);
-        std::memcpy(pcm + b * adpcm::kBlockSamples * sizeof(int16_t), scratch.data(),
-                    adpcm::kBlockSamples * sizeof(int16_t));
+        std::memcpy(pcm + b * adpcm::kBlockSamples * sizeof(i16), scratch.data(), adpcm::kBlockSamples * sizeof(i16));
     }
     out_asset->width = 0u;
     out_asset->height = 0u;
@@ -124,28 +142,28 @@ bool DecodeAdpcmToPcm(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_a
     return true;
 }
 
-bool DecodeXaToPcm(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asset) {
+bool DecodeXaToPcm(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     namespace xa = bof3::assets::codecs::xa;
     if (raw_len < xa::kSectorBytes || (raw_len % xa::kSectorBytes) != 0u) return false;
-    const size_t sector_count = raw_len / xa::kSectorBytes;
+    const usize sector_count = raw_len / xa::kSectorBytes;
     const auto raw_bytes = std::as_bytes(std::span{raw, raw_len});
     const auto first_hdr = xa::ParseHeader(raw_bytes.subspan(0u, xa::kSectorBytes));
     if (!first_hdr.has_value() || !first_hdr->IsAudio()) return false;
 
-    const size_t total_bytes = sector_count * xa::kMaxSectorSamples * sizeof(int16_t);
-    auto* pcm = static_cast<uint8_t*>(std::malloc(total_bytes));
+    const usize total_bytes = sector_count * xa::kMaxSectorSamples * sizeof(i16);
+    auto* pcm = static_cast<u8*>(std::malloc(total_bytes));
     if (pcm == nullptr) return false;
 
     xa::PredictorState pred{};
-    std::array<int16_t, xa::kMaxSectorSamples> scratch{};
-    size_t written_samples = 0u;
-    for (size_t s = 0u; s < sector_count; ++s) {
+    std::array<i16, xa::kMaxSectorSamples> scratch{};
+    usize written_samples = 0u;
+    for (usize s = 0u; s < sector_count; ++s) {
         const auto decoded = xa::DecodeSector(raw_bytes.subspan(s * xa::kSectorBytes, xa::kSectorBytes), pred, scratch);
         if (!decoded.has_value()) {
             std::free(pcm);
             return false;
         }
-        std::memcpy(pcm + written_samples * sizeof(int16_t), scratch.data(), *decoded * sizeof(int16_t));
+        std::memcpy(pcm + written_samples * sizeof(i16), scratch.data(), *decoded * sizeof(i16));
         written_samples += *decoded;
     }
     out_asset->width = 0u;
@@ -153,20 +171,20 @@ bool DecodeXaToPcm(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asse
     out_asset->channels = first_hdr->IsStereo() ? 2u : 1u;
     out_asset->sample_rate = first_hdr->SampleRateHz();
     out_asset->payload = pcm;
-    out_asset->payload_size = written_samples * sizeof(int16_t);
+    out_asset->payload_size = written_samples * sizeof(i16);
     return true;
 }
 
-bool DecodeMdecToRgba(const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asset) {
+bool DecodeMdecToRgba(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     namespace mdec = bof3::assets::codecs::mdec;
     if (raw_len <= kMdecDimHeaderBytes) return false;
-    const uint16_t width = static_cast<uint16_t>(raw[0] | (static_cast<uint16_t>(raw[1]) << 8u));
-    const uint16_t height = static_cast<uint16_t>(raw[2] | (static_cast<uint16_t>(raw[3]) << 8u));
+    const u16 width = static_cast<u16>(raw[0] | (static_cast<u16>(raw[1]) << 8u));
+    const u16 height = static_cast<u16>(raw[2] | (static_cast<u16>(raw[3]) << 8u));
     if (width == 0u || height == 0u || (width % kMdecMacroblockSize) != 0u || (height % kMdecMacroblockSize) != 0u) {
         return false;
     }
-    const size_t total_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * kRgbaChannels;
-    auto* rgba = static_cast<uint8_t*>(std::malloc(total_bytes));
+    const usize total_bytes = static_cast<usize>(width) * static_cast<usize>(height) * kRgbaChannels;
+    auto* rgba = static_cast<u8*>(std::malloc(total_bytes));
     if (rgba == nullptr) return false;
 
     const auto bs = std::as_bytes(std::span{raw + kMdecDimHeaderBytes, raw_len - kMdecDimHeaderBytes});
@@ -203,7 +221,7 @@ bool ProviderProbe(const char* source_path) {
 
 void* ProviderMount(const char* source_path, const void*) {
     if (source_path == nullptr || source_path[0] == '\0') return nullptr;
-    char err[256]{};
+    char err[kErrorBufferSize]{};
     Bof3ImporterHandle* handle = bof3_importer_open(source_path, err, sizeof(err));
     if (handle == nullptr) return nullptr;
     auto* ctx = new (std::nothrow) DiscProviderContext{handle};
@@ -224,8 +242,7 @@ void ProviderUnmount(void* mount_ctx) {
     delete ctx;
 }
 
-bool ProviderReadVirtual(void* mount_ctx, const char* virtual_path, size_t path_len, uint8_t** out_bytes,
-                         size_t* out_len) {
+bool ProviderReadVirtual(void* mount_ctx, const char* virtual_path, usize path_len, u8** out_bytes, usize* out_len) {
     auto* ctx = static_cast<DiscProviderContext*>(mount_ctx);
     if (ctx == nullptr || ctx->importer == nullptr || virtual_path == nullptr || path_len == 0u ||
         out_bytes == nullptr || out_len == nullptr) {
@@ -233,13 +250,13 @@ bool ProviderReadVirtual(void* mount_ctx, const char* virtual_path, size_t path_
     }
     const std::string path_str(virtual_path, path_len);
     Bof3ImporterByteView view{};
-    char err[256]{};
+    char err[kErrorBufferSize]{};
     if (!bof3_importer_read_chunk(ctx->importer, path_str.c_str(), &view, err, sizeof(err))) {
         return false;
     }
-    uint8_t* copy = nullptr;
+    u8* copy = nullptr;
     if (view.size > 0u) {
-        copy = static_cast<uint8_t*>(std::malloc(view.size));
+        copy = static_cast<u8*>(std::malloc(view.size));
         if (copy == nullptr) return false;
         std::memcpy(copy, view.data, view.size);
     }
@@ -248,19 +265,19 @@ bool ProviderReadVirtual(void* mount_ctx, const char* virtual_path, size_t path_
     return true;
 }
 
-bool ProviderExists(void* mount_ctx, const char* virtual_path, size_t path_len) {
-    uint8_t* raw = nullptr;
-    size_t len = 0u;
+bool ProviderExists(void* mount_ctx, const char* virtual_path, usize path_len) {
+    u8* raw = nullptr;
+    usize len = 0u;
     if (!ProviderReadVirtual(mount_ctx, virtual_path, path_len, &raw, &len)) return false;
     std::free(raw);
     return true;
 }
 
-void ProviderFreeBytes(void*, uint8_t* bytes) {
+void ProviderFreeBytes(void*, u8* bytes) {
     std::free(bytes);
 }
 
-bool ProviderDecodeAsset(void*, const char* format_id, const uint8_t* raw, size_t raw_len, SdkDecodedAsset* out_asset) {
+bool ProviderDecodeAsset(void*, const char* format_id, const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     if (format_id == nullptr || raw == nullptr || raw_len == 0u || out_asset == nullptr) return false;
     *out_asset = SdkDecodedAsset{};
     out_asset->struct_size = sizeof(SdkDecodedAsset);
@@ -309,7 +326,7 @@ __declspec(dllexport)
 #elif defined(__GNUC__) || defined(__clang__)
 __attribute__((visibility("default")))
 #endif
-const SdkMountProviderApi* engine_get_mount_provider(void) {
+const SdkMountProviderApi* engine_get_mount_provider(void) { // NOLINT(readability-identifier-naming) -- C11 ABI export
     return &kProviderApi;
 }
 }

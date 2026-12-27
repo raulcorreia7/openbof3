@@ -205,7 +205,7 @@ build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.
 python3 -B tools/cook/cook.py verify build/bof3_campaign.zip
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`content.cpp`](../../games/bof3/render/scene/content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
