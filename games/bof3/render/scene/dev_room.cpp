@@ -21,7 +21,7 @@ constexpr u32 kTotalDragonGenes = 18u;
 constexpr i64 kDevRoomZennyGrant = 50000;
 constexpr u32 kBlockingStepLimit = 4u;
 
-constexpr std::array<i64, 7u> kDevRoomLevelTiers{1, 15, 35, 60, 99, 250, 999};
+constexpr std::array<i64, 7u> kDevRoomLevelTiers{1, 15, 35, 60, 99, 250, 1000};
 constexpr std::array<sim::scaling::ScaleCurve, 5u> kDevRoomCurves{
     sim::scaling::ScaleCurve::Balanced,  sim::scaling::ScaleCurve::Dynamic, sim::scaling::ScaleCurve::Challenge,
     sim::scaling::ScaleCurve::Overdrive, sim::scaling::ScaleCurve::Off,

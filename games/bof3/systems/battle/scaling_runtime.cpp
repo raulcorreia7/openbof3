@@ -149,12 +149,12 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
     const auto chances = sim::scaling::ComputeEncounterSpawnChances(
         sim::scaling::kAreaScalingOff, 0, 0, std::max<::core::i32>(1, party_avg_level), state.dragon_tier,
         sim::scaling::kEnemyPackAdaptive);
-    const int extra =
+    const ::core::i32 extra =
         sim::scaling::RollDynamicReinforcementCount(state.dragon_tier, sim::scaling::kEnemyPackAdaptive, battle_seed);
     if (extra <= 0) return pack;
 
     ::core::u64 rng_state = battle_seed ^ 0xA5A55A5AF00DFACEULL;
-    for (int i = 0; i < extra; ++i) {
+    for (::core::i32 i = 0; i < extra; ++i) {
         if (state.vanilla_caps && pack.size() >= kClassicMaxPackSize) break;
         const ::core::usize slot = std::min<::core::usize>(pack.size(), chances.size() - 1u);
         const ::core::u64 roll = NextSplitMix64(rng_state);

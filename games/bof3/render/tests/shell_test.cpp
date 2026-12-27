@@ -2704,15 +2704,15 @@ TEST_CASE("bof3_shell: Wave 4 Dev Room covers all 35 story bosses, 7-hero Nina t
     Placement bunyan{};
     bunyan.id = 9003u;
     bool reached_250 = false;
-    bool reached_999 = false;
+    bool reached_1000 = false;
     for (int i = 0; i < 8; ++i) {
         REQUIRE(host.HandleDevRoomInteract(*field, bunyan));
         const i64 lvl = host.Registry().get<party::BaseAttributes>(host.Roster().active_members[0]).level;
         if (lvl == 250) reached_250 = true;
-        if (lvl == 999) reached_999 = true;
+        if (lvl == 1000) reached_1000 = true;
     }
     CHECK(reached_250);
-    CHECK(reached_999);
+    CHECK(reached_1000);
 }
 
 } // namespace
