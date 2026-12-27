@@ -114,6 +114,7 @@ void Area130EmitParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter);
 // area189 Desert of Death navigation, clock, water, and star compass helpers.
 [[nodiscard]] DesertSkyPhase ClassifyDesertSky(u16 clock) noexcept;
 [[nodiscard]] DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept;
+[[nodiscard]] StrView DesertDirectionsNote(bool fix_desert_notes = false) noexcept;
 void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance, PsxPrimEmitter* emitter = nullptr);
 
 // Registers all 85 Adult area handlers (area116..area200) in ProgramRegistry<AreaProgram>.

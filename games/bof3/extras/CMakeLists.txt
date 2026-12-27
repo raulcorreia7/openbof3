@@ -20,6 +20,7 @@ target_sources(bof3_extras PUBLIC
 		achievements.hpp
 		dev_room.hpp
 		enhanced_settings.hpp
+		gameplay_fixes.hpp
 		hud_overlays.hpp
 		scaling_runtime.hpp
 		studio_hd_reverb.hpp

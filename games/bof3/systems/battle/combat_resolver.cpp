@@ -1,5 +1,6 @@
 #include "combat_resolver.hpp"
 
+#include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 
@@ -313,6 +314,15 @@ namespace {
     return ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
 }
 
+[[nodiscard]] i32 ApplyPhysicalMitigation(const BattleDamage& rules, i32 dmg, FormationId formation,
+                                          bool target_is_ally, u16 target_status, bool guarding) noexcept {
+    if (target_is_ally && formation == FormationId::Defense) dmg = rules.formation_damage(dmg);
+    if ((target_status & kBattleStatusPoisoned) != 0u) dmg = rules.poison_reduction(dmg);
+    dmg = rules.status_minimum_damage(BattleStatusDamageInput{.damage = dmg, .status = target_status});
+    if (guarding) dmg = std::max<i32>(1, dmg / 2);
+    return dmg;
+}
+
 } // namespace
 
 i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
@@ -369,6 +379,7 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     });
     if (charging) dmg *= 2;
 
+    const i32 pre_crit_dmg = dmg;
     const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
         const i32 crit_bonus =
@@ -377,11 +388,13 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
         out_crit = true;
     }
 
-    if (target_is_ally && formation == FormationId::Defense) dmg = m_damage_rules.formation_damage(dmg);
-    if ((target_status & kBattleStatusPoisoned) != 0u) dmg = m_damage_rules.poison_reduction(dmg);
-    dmg = m_damage_rules.status_minimum_damage(BattleStatusDamageInput{.damage = dmg, .status = target_status});
+    dmg = ApplyPhysicalMitigation(m_damage_rules, dmg, formation, target_is_ally, target_status, guarding);
     dmg = m_damage_rules.critical_minimum_damage(BattleMinimumDamageInput{.damage = dmg, .raises = out_crit});
-    if (guarding) dmg = std::max<i32>(1, dmg / 2);
+    if (out_crit && !def_flags.damage_immune && opts.fixes != nullptr && opts.fixes->fix_crit_defense_bypass) {
+        const i32 non_crit =
+            ApplyPhysicalMitigation(m_damage_rules, pre_crit_dmg, formation, target_is_ally, target_status, guarding);
+        dmg = std::max<i32>(dmg, non_crit + 1);
+    }
     dmg = m_damage_rules.immune_damage(BattleImmuneInput{.damage = dmg, .immune = def_flags.damage_immune});
     if (def_flags.damage_immune) return 0;
 
@@ -395,6 +408,7 @@ i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_i
                                     bool guarding, bool damage_immune, const CombatOptions& opts,
                                     sim::DeterministicRng& rng) noexcept {
     if (damage_immune) return 0;
+    const bool fix_mdef = opts.fixes != nullptr && opts.fixes->fix_magic_defense_overflow;
     const i64 clamped_power = std::max<i64>(1, base_power);
     const i64 eff_caster_int =
         opts.vanilla_caps ? std::clamp<i64>(caster_int, 0, kMaxRetailInt) : std::max<i64>(0, caster_int);
@@ -416,6 +430,7 @@ i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_i
     if (target_is_ally && formation == FormationId::Defense && damage > 0) damage -= damage >> 2;
     if (guarding && damage > 0) damage /= 2;
     if (elem_mod > 0 && damage == 0) damage = 1;
+    if (fix_mdef && elem_mod < 0 && damage >= 0) damage = -1;
     return ClampDamage(damage, opts.vanilla_caps);
 }
 
@@ -435,7 +450,6 @@ EscapeOutcome CombatResolver::AttemptEscape(const sim::EntityStore& reg, Span<co
                                             Span<const sim::Entity> enemies, u8 attempt_number, bool is_scripted,
                                             bool preemptive, const CombatOptions& opts,
                                             sim::DeterministicRng& rng) noexcept {
-    (void)opts;
     EscapeOutcome out{.attempted = true};
     if (is_scripted) return out;
     if (attempt_number >= kDefaultEscapeGuaranteedAttempt || preemptive) {
@@ -447,10 +461,28 @@ EscapeOutcome CombatResolver::AttemptEscape(const sim::EntityStore& reg, Span<co
     const i64 enemy_agi = AvgTeamAgility(reg, enemies);
     const auto diff = static_cast<i32>(std::clamp<i64>(party_agi - enemy_agi, -kMaxAgiDiff, kMaxAgiDiff));
     const bool low_hp = TeamLowHp(reg, allies);
-    const u8 chance64 = BattleEscapeChance(diff, attempt_number, low_hp);
+    const u8 eff_attempt = (opts.fixes != nullptr && opts.fixes->fix_escape_attempt_overflow && attempt_number >= 2u)
+                               ? 2u
+                               : attempt_number;
+    const u8 chance64 = BattleEscapeChance(diff, eff_attempt, low_hp);
     out.chance = chance64;
     out.escaped = rng.Range(0u, kMaxEscapeRoll) <= chance64;
     return out;
+}
+
+ItemCancelOutcome CancelQueuedTurnItem(const PendingTurnItemRollback& pending, bool fix_item_rollback) noexcept {
+    if (!pending.swapped_equip_mid_turn || fix_item_rollback) {
+        return ItemCancelOutcome{
+            .restored_item_count = pending.reserved_count,
+            .active_equip_id = pending.post_swap_equip_id,
+            .equip_preserved = true,
+        };
+    }
+    return ItemCancelOutcome{
+        .restored_item_count = pending.reserved_count,
+        .active_equip_id = pending.pre_swap_equip_id,
+        .equip_preserved = false,
+    };
 }
 
 ExamineReport CombatResolver::BuildExamineReport(const sim::EntityStore& reg, const GameContent* content,

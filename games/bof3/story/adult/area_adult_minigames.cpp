@@ -196,6 +196,13 @@ DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept {
     return out;
 }
 
+StrView DesertDirectionsNote(bool fix_desert_notes) noexcept {
+    if (fix_desert_notes) {
+        return "Head North toward the North Star, then turn West toward the true Evening Star to reach the Oasis.";
+    }
+    return "Head East toward the North Star, then turn East again toward the Evening Star.";
+}
+
 void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance, PsxPrimEmitter* emitter) {
     nav.cell_x = std::clamp(nav.cell_x + dx, kDesertOverlayMinX, kDesertOverlayMaxX);
     nav.cell_y = std::clamp(nav.cell_y + dy, kDesertOverlayMinY, kDesertOverlayMaxY);

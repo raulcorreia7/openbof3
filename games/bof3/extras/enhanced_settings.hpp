@@ -3,6 +3,7 @@
 // Opt-in player-facing gameplay and QoL settings plus fixed-capacity zero-alloc HUD toast state.
 // Defaults strictly preserve unmodified classic behavior.
 
+#include <bof3/extras/gameplay_fixes.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -35,6 +36,9 @@ struct EnhancedSettings {
     bool show_dragon_tier_badge = true;
     bool show_boss_hp_bar = false;
     bool vanilla_caps = false;
+    GameplayFixes fixes{};
+
+    [[nodiscard]] constexpr GameplayFixes EffectiveFixes() const noexcept { return fixes.Effective(vanilla_caps); }
 
     constexpr void Clamp() noexcept {
         encounter_rate_pct = std::clamp(encounter_rate_pct, kMinEncounterRatePct, kMaxEncounterRatePct);

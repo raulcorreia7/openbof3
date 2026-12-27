@@ -56,7 +56,7 @@ u16 TurnScheduler::PriorityMultiplier(i64 level) noexcept {
 }
 
 void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> combatants, bool target_allies,
-                                             i64& out_avg, i64& out_max) noexcept {
+                                             i64& out_sum, i64& out_count, i64& out_max) noexcept {
     i64 sum = 0;
     i64 count = 0;
     i64 max_agi = 0;
@@ -66,7 +66,8 @@ void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> com
         max_agi = std::max(max_agi, c.agility);
         ++count;
     }
-    out_avg = count > 0 ? (sum / count) : 0;
+    out_sum = sum;
+    out_count = count;
     out_max = max_agi;
 }
 
@@ -81,6 +82,16 @@ bool TurnScheduler::QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agili
         return actor_agility >= 2 * softened_avg && actor_agility >= max_opponent_agility;
     }
     return IsAgilityHighForExTurn(clamped_actor, clamped_avg, clamped_max);
+}
+
+bool TurnScheduler::QualifiesForExTurnExact(i64 actor_agility, i64 opponent_agility_sum, i64 opponent_count,
+                                            i64 max_opponent_agility, sim::RngMode rng_mode) noexcept {
+    if (opponent_count <= 0 || opponent_agility_sum <= 0) return false;
+    if (actor_agility < max_opponent_agility) return false;
+    if (rng_mode == sim::RngMode::Lucky) {
+        return actor_agility * opponent_count * kLuckyExTurnDen >= 2 * opponent_agility_sum * kLuckyExTurnNum;
+    }
+    return actor_agility * opponent_count >= 2 * opponent_agility_sum;
 }
 
 bool TurnScheduler::ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
@@ -106,11 +117,16 @@ i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const Tur
     return c.agility + static_cast<i64>(RollAgilityJitter(rng, opts.rng_mode));
 }
 
-void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_avg_agi, i64 enemy_max_agi,
-                                    const TurnOrderOptions& opts, std::vector<ScheduledTurn>& candidates,
-                                    std::vector<TurnOrder::Rank>& ranks) {
+void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_agi_sum, i64 enemy_count,
+                                    i64 enemy_max_agi, const TurnOrderOptions& opts,
+                                    std::vector<ScheduledTurn>& candidates, std::vector<TurnOrder::Rank>& ranks) {
     if (!opts.ex_turn_enabled || !c.is_ally) return;
-    if (!QualifiesForExTurn(c.agility, enemy_avg_agi, enemy_max_agi, opts.rng_mode)) return;
+    const bool qualified =
+        opts.fix_agility_ex_turn_tie
+            ? QualifiesForExTurnExact(c.agility, enemy_agi_sum, enemy_count, enemy_max_agi, opts.rng_mode)
+            : QualifiesForExTurn(c.agility, enemy_count > 0 ? (enemy_agi_sum / enemy_count) : 0, enemy_max_agi,
+                                 opts.rng_mode);
+    if (!qualified) return;
 
     const usize ex_idx = candidates.size();
     candidates.push_back(ScheduledTurn{
@@ -133,9 +149,10 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     m_preemptive_pending = false;
     m_ambush_pending = false;
 
-    i64 enemy_avg_agi = 0;
+    i64 enemy_agi_sum = 0;
+    i64 enemy_count = 0;
     i64 enemy_max_agi = 0;
-    ComputeOpponentAgiBounds(combatants, false, enemy_avg_agi, enemy_max_agi);
+    ComputeOpponentAgiBounds(combatants, false, enemy_agi_sum, enemy_count, enemy_max_agi);
 
     std::vector<TurnOrder::Rank> ranks{};
     std::vector<ScheduledTurn> candidates{};
@@ -154,7 +171,7 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
         });
         ranks.push_back(TurnOrder::Rank{.value = initiative, .index = idx});
         if (!preemptive_only && !ambush_only) {
-            TryAppendExTurn(c, initiative, enemy_avg_agi, enemy_max_agi, opts, candidates, ranks);
+            TryAppendExTurn(c, initiative, enemy_agi_sum, enemy_count, enemy_max_agi, opts, candidates, ranks);
         }
     }
 
