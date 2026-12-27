@@ -205,9 +205,9 @@ struct FieldScene {
     std::vector<u32> placement_to_npc_state{};
     std::vector<u32> patrol_npc_indices{};
     std::vector<u32> script_npc_indices{};
-    std::array<Vec3, field::kMaxFieldPartySlots> prev_party_pos{};
-    std::array<Vec3, field::kMaxFieldPartySlots> curr_party_pos{};
-    std::array<u8, field::kMaxFieldPartySlots> party_move_mode{};
+    ::core::SmallVector<Vec3, field::kFieldPartyInlineCap> prev_party_pos{};
+    ::core::SmallVector<Vec3, field::kFieldPartyInlineCap> curr_party_pos{};
+    ::core::SmallVector<u8, field::kFieldPartyInlineCap> party_move_mode{};
     u32 active_music_zone_track = 0u;
     u32 active_encounter_rate = std::numeric_limits<u32>::max();
     usize setup_records_executed = 0u;

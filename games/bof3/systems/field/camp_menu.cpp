@@ -539,13 +539,18 @@ namespace {
     i64 caster_int = 0;
     if (reg != nullptr && caster != sim::kNullEntity && reg->valid(caster)) {
         if (const auto* r = reg->try_get<party::ResolvedAttributes>(caster)) {
-            caster_int = std::clamp<i64>(r->intelligence, 0, kMaxRetailInt);
+            caster_int = std::max<i64>(0, r->intelligence);
         }
     }
     if (content != nullptr) {
         for (const auto& ab : content->abilities) {
             if (ab.name.find("Heal") != Str::npos || ab.name.find("Cure") != Str::npos) {
-                const u8 pwr = static_cast<u8>(std::min<u32>(std::max<u32>(1u, ab.power), kMaxRetailSpellPower));
+                if (ab.power > kMaxRetailSpellPower || caster_int > kMaxRetailInt) {
+                    constexpr i64 kHealDivisor = 100;
+                    const i64 pwr = std::max<i64>(1, static_cast<i64>(ab.power));
+                    return std::max<i64>(1, (pwr * (caster_int + kHealDivisor)) / kHealDivisor);
+                }
+                const auto pwr = static_cast<u8>(std::max<u32>(1u, ab.power));
                 return std::max<i64>(
                     1, std::abs(CalculateHealAmount(pwr, static_cast<u16>(caster_int), kHolyNeutralRank)));
             }

@@ -183,11 +183,16 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore&
 }
 
 void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, usize selected_member) {
-    constexpr usize kMaxVisiblePartyCards = 3u;
+    constexpr usize kVisibleCardWindow = 3u;
     if (bindings.registry == nullptr || bindings.roster == nullptr) return;
-    const usize cards = std::min<usize>(bindings.roster->active_members.size(), kMaxVisiblePartyCards);
-    for (usize i = 0u; i < cards; ++i) {
-        RenderSingleCampPartyCard(ctx, *bindings.registry, bindings.roster->active_members[i], i, i == selected_member);
+    const usize total = bindings.roster->active_members.size();
+    if (total == 0u) return;
+    const usize clamped_sel = std::min(selected_member, total - 1u);
+    const usize scroll = clamped_sel >= kVisibleCardWindow ? (clamped_sel - kVisibleCardWindow + 1u) : 0u;
+    const usize end = std::min(total, scroll + kVisibleCardWindow);
+    for (usize i = scroll; i < end; ++i) {
+        RenderSingleCampPartyCard(ctx, *bindings.registry, bindings.roster->active_members[i], i - scroll,
+                                  i == clamped_sel);
     }
 }
 

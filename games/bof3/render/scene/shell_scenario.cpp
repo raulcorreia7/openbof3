@@ -87,7 +87,7 @@ BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story
 }
 
 void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, const bof3::core::CatalogView& catalog,
-                             u32 char_id, StrView name, StrView slug, i64 level = 1) {
+                             u32 char_id, StrView name, StrView slug, i64 level = 1, usize max_active_party = 0u) {
     for (const sim::Entity e : roster.active_members) {
         if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
     }
@@ -107,7 +107,6 @@ void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, 
     constexpr i64 kDefaultMemberAgl = 10;
     constexpr i64 kDefaultMemberInt = 9;
     constexpr f64 kDefaultMemberAccuracy = 100.0;
-    constexpr usize kMaxActivePartySize = 3u;
 
     const auto step = party::GrowthService::QueryStep(catalog, slug, std::max<i64>(1, level));
     party::BaseAttributes base{};
@@ -133,7 +132,8 @@ void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, 
     reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
     reg.emplace<bof3::party::CharacterProgression>(e);
     reg.emplace<bof3::party::EquipmentLoadout>(e);
-    (void)party::AddPartyMember(roster, e, roster.ActiveCount() < kMaxActivePartySize);
+    const bool join_active = (max_active_party == 0u) || (roster.ActiveCount() < max_active_party);
+    (void)party::AddPartyMember(roster, e, join_active);
 }
 
 [[nodiscard]] StrView ResolveAreaMessage(const FieldMap* area, u32 msg_idx) noexcept {

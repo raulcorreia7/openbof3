@@ -395,7 +395,7 @@ void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     } else {
         ctx.boss_flags |= kBoss055FlagSanctuary;
     }
-    if (ctx.part_count >= kMaxBossParts) {
+    if (ctx.part_count > kPartSlotOverlay) {
         const bool core_alive = ctx.parts[kPartSlotCore].hp > 0;
         ctx.parts[0].alive = core_alive;
         ctx.parts[1].alive = core_alive;

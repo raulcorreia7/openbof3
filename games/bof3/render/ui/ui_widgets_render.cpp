@@ -309,41 +309,46 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         presenter.DrawHeaderBar(out, skin, c, hud.banner, kDefaultWindowLayer, viewport_w, viewport_h);
     }
 
-    const usize count = std::min<usize>(hud.party.size(), kMaxPartySlots);
+    constexpr usize kCardsPerRow = 3u;
+    constexpr f32 kCardRowStep = kCardH + 2.0f;
+    const usize count = hud.party.size();
     for (usize i = 0u; i < count; ++i) {
         const auto& card = hud.party[i];
-        const f32 cx = kCardStartX + static_cast<f32>(i) * (kCardW + kCardGap);
-        presenter.DrawWindow(out, skin, c, {cx, kCardY, kCardW, kCardH}, kDefaultWindowLayer);
+        const usize row = i / kCardsPerRow;
+        const usize col = i % kCardsPerRow;
+        const f32 cx = kCardStartX + static_cast<f32>(col) * (kCardW + kCardGap);
+        const f32 cy = kCardY - static_cast<f32>(row) * kCardRowStep;
+        presenter.DrawWindow(out, skin, c, {cx, cy, kCardW, kCardH}, kDefaultWindowLayer);
 
         const bool ko = (card.hp <= 0);
         const sdk::ColorRGBA active_col = card.active_turn ? pal.accent : pal.text;
         const sdk::ColorRGBA name_col = ko ? kCriticalStatColor : active_col;
-        (void)presenter.DrawText(out, c, cx + kCardPadX, kCardY + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
+        (void)presenter.DrawText(out, c, cx + kCardPadX, cy + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
                                  kDefaultTextLayer, viewport_w, viewport_h);
         if (!card.status_tag.empty()) {
             constexpr f32 kCardStatusOffsetX = 32.0f;
-            (void)presenter.DrawText(out, c, cx + kCardStatusOffsetX, kCardY + kCardNameOffsetY, kSmallFontPx,
+            (void)presenter.DrawText(out, c, cx + kCardStatusOffsetX, cy + kCardNameOffsetY, kSmallFontPx,
                                      card.status_tag, kLowStatColor, kDefaultTextLayer, viewport_w, viewport_h);
         }
 
         const f32 hp_ratio = card.max_hp > 0 ? static_cast<f32>(card.hp) / static_cast<f32>(card.max_hp) : 0.0f;
         const f32 ap_ratio =
             card.max_ap > 0 ? std::clamp(static_cast<f32>(card.ap) / static_cast<f32>(card.max_ap), 0.0f, 1.0f) : 0.0f;
-        RetailUiPresenter::DrawGauge(out, c, {cx + kCardPadX, kCardY + kCardHpBarOffsetY, kCardGaugeW, kCardHpBarH},
+        RetailUiPresenter::DrawGauge(out, c, {cx + kCardPadX, cy + kCardHpBarOffsetY, kCardGaugeW, kCardHpBarH},
                                      hp_ratio, kBattleHpColor, kDefaultGaugeLayer);
         if (ap_ratio > 0.0f) {
             out.PushQuad(
-                {c.X(cx + kCardPadX), c.Y(kCardY + kCardApLineOffsetY), c.W(kCardGaugeW * ap_ratio), c.H(kCardApLineH)},
+                {c.X(cx + kCardPadX), c.Y(cy + kCardApLineOffsetY), c.W(kCardGaugeW * ap_ratio), c.H(kCardApLineH)},
                 kBattleApLineColor, kDefaultGaugeLayer + 1u);
         }
 
         const f32 sx = cx + kCardStatOffsetX;
-        (void)presenter.DrawText(
-            out, c, sx, kCardY + kCardApOffsetY, kSmallFontPx, FormatStack("AP {}", card.ap).View(),
-            ResolveApColor(card.ap, card.max_ap, ko, pal.text), kDefaultTextLayer, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, sx, kCardY + kCardHpOffsetY, kSmallFontPx,
-                                 FormatStack("HP {}", card.hp).View(), ResolveHpColor(card.hp, card.max_hp, pal.text),
-                                 kDefaultTextLayer, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, sx, cy + kCardApOffsetY, kSmallFontPx, FormatStack("AP {}", card.ap).View(),
+                                 ResolveApColor(card.ap, card.max_ap, ko, pal.text), kDefaultTextLayer, viewport_w,
+                                 viewport_h);
+        (void)presenter.DrawText(out, c, sx, cy + kCardHpOffsetY, kSmallFontPx, FormatStack("HP {}", card.hp).View(),
+                                 ResolveHpColor(card.hp, card.max_hp, pal.text), kDefaultTextLayer, viewport_w,
+                                 viewport_h);
     }
 
     RenderBattleSubmenuWindow(presenter, out, c, hud, skin, pal, tick, viewport_w, viewport_h);

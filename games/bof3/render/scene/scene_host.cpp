@@ -365,19 +365,21 @@ void AdvanceWaypointIndex(NpcRuntimeState& st, const Placement& p) noexcept {
 void SyncPartyPosArray(FieldScene& field, bool update_prev, bool dashing = false) noexcept {
     constexpr f32 kMoveEpsSq = 1e-6f;
     const auto party = field.controller.Party();
-    for (usize i = 0u; i < field::kMaxFieldPartySlots; ++i) {
+    const usize count = party.size();
+    if (field.prev_party_pos.size() != count) field.prev_party_pos.resize(count, Vec3{0.0f});
+    if (field.curr_party_pos.size() != count) field.curr_party_pos.resize(count, Vec3{0.0f});
+    if (field.party_move_mode.size() != count) field.party_move_mode.resize(count, 0u);
+    for (usize i = 0u; i < count; ++i) {
         if (update_prev) {
             field.prev_party_pos[i] = field.curr_party_pos[i];
             field.party_move_mode[i] = 0u;
         }
-        if (i < party.size()) {
-            field.curr_party_pos[i] = party[i].position;
-            if (!update_prev) {
-                const f32 dx = field.curr_party_pos[i].x - field.prev_party_pos[i].x;
-                const f32 dz = field.curr_party_pos[i].z - field.prev_party_pos[i].z;
-                const u8 move_mode = dashing ? 2u : 1u;
-                field.party_move_mode[i] = ((dx * dx + dz * dz) > kMoveEpsSq) ? move_mode : 0u;
-            }
+        field.curr_party_pos[i] = party[i].position;
+        if (!update_prev) {
+            const f32 dx = field.curr_party_pos[i].x - field.prev_party_pos[i].x;
+            const f32 dz = field.curr_party_pos[i].z - field.prev_party_pos[i].z;
+            const u8 move_mode = dashing ? 2u : 1u;
+            field.party_move_mode[i] = ((dx * dx + dz * dz) > kMoveEpsSq) ? move_mode : 0u;
         }
     }
 }

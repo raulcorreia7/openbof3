@@ -43,7 +43,7 @@ constexpr usize kAltDragonSpriteBaseSlot = 55u;
 constexpr usize kDragonBaseFormCount = 9u;
 constexpr f32 kBattleRingCenterX = 136.0f;
 constexpr f32 kBattleRingCenterY = 104.0f;
-constexpr usize kBattleMaxPartyCards = 3u;
+constexpr usize kBattlePartyCardInlineCap = 8u;
 constexpr u32 kPortraitActorMod = 7u;
 constexpr i32 kDefaultCameraYawDeg = 45;
 constexpr sdk::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
@@ -81,10 +81,9 @@ constexpr f32 kPopupBounceDuration = 14.0f;
                                               usize index, usize total_party, bool is_acting) noexcept {
     const auto& layout = battle::CombatResolver::FormationSpec(formation);
     const f32 half_span = 0.5f * static_cast<f32>(total_party > 0u ? total_party - 1u : 0u);
-    const usize slot = std::min(index, battle::kMaxPartySlots - 1u);
-    const f32 px =
-        arena_center.x + (static_cast<f32>(index) - half_span) * kBattlePartySpacingX + layout.offset_x[slot] * 0.5f;
-    const f32 pz = arena_center.z + kBattlePartyOffsetZ + layout.offset_z[slot] * kBattleFormationZScale -
+    const f32 px = arena_center.x + (static_cast<f32>(index) - half_span) * kBattlePartySpacingX +
+                   layout.MemberOffsetX(index) * 0.5f;
+    const f32 pz = arena_center.z + kBattlePartyOffsetZ + layout.MemberOffsetZ(index) * kBattleFormationZScale -
                    (is_acting ? kBattleLungeOffset : 0.0f);
     const f32 py = (area != nullptr && !area->corner_heights.empty())
                        ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {px, pz})
@@ -95,7 +94,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 [[nodiscard]] Opt<Vec3> ResolveBattleActorWorldPos(const FieldMap* area, Vec3 arena_center,
                                                    const party::PartyRoster& roster, const BattleScene& battle,
                                                    sim::Entity entity) noexcept {
-    const usize pcount = std::min(roster.active_members.size(), kBattleMaxPartyCards);
+    const usize pcount = roster.active_members.size();
     for (usize i = 0u; i < pcount; ++i) {
         if (roster.active_members[i] == entity) {
             return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, pcount, false);
@@ -504,7 +503,7 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
     constexpr u64 kBattlePartyTexBase = 0x710000ULL;
     constexpr f32 kBattlePartySpriteW = 1.2f;
     constexpr f32 kBattlePartySpriteH = 1.5f;
-    const usize count = std::min(roster.active_members.size(), kBattleMaxPartyCards);
+    const usize count = roster.active_members.size();
     for (usize i = 0u; i < count; ++i) {
         const sim::Entity member = roster.active_members[i];
         const usize base_slot = ResolvePartySpriteSlot(reg, member);
@@ -600,13 +599,13 @@ void RenderProjectedBattleTargetCursors(const BattleScene& battle, const sim::En
     return {};
 }
 
-usize BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoster& roster, usize active_actor_index,
-                            std::array<battle::BattlePartyCardView, kBattleMaxPartyCards>& cards) noexcept {
-    usize card_count = 0u;
+void BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoster& roster, usize active_actor_index,
+                           ::core::SmallVector<battle::BattlePartyCardView, kBattlePartyCardInlineCap>& cards) {
+    cards.clear();
     for (const sim::Entity e : roster.active_members) {
-        if (card_count >= cards.size() || !reg.valid(e)) continue;
-        const usize slot = card_count;
-        auto& c = cards[card_count++];
+        if (!reg.valid(e)) continue;
+        const usize slot = cards.size();
+        battle::BattlePartyCardView c{};
         if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
             c.name = id->name.data();
             c.actor_id = id->character_id % kPortraitActorMod;
@@ -626,8 +625,8 @@ usize BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoste
         }
         c.status_tag = ResolvePartyStatusTag(reg, e);
         c.active_turn = (slot == active_actor_index);
+        cards.push_back(c);
     }
-    return card_count;
 }
 
 [[nodiscard]] StrView ResolveBattleTargetBanner(const BattleScene& battle,
@@ -683,8 +682,9 @@ void ShellHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
         }
     }
 
-    std::array<battle::BattlePartyCardView, kBattleMaxPartyCards> cards{};
-    const usize card_count = BuildBattlePartyCards(m_world.Registry(), m_roster, battle.active_actor_index, cards);
+    ::core::SmallVector<battle::BattlePartyCardView, kBattlePartyCardInlineCap> cards{};
+    BuildBattlePartyCards(m_world.Registry(), m_roster, battle.active_actor_index, cards);
+    const usize card_count = cards.size();
     constexpr usize kMaxBattlePopups = 16u;
     std::array<battle::BattleDamagePopup, kMaxBattlePopups> popup_views{};
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());

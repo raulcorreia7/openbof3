@@ -243,10 +243,18 @@ void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity ta
     if (TryApplyStatModifierSpell(reg, target, ability, out)) return;
     if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
         const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
-        const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
-                                                 static_cast<u16>(std::min<i64>(atk.intelligence, kMaxRetailInt)),
-                                                 reverse ? 0u : kHolyNeutralRank);
-        const i64 mag = std::max<i64>(1, std::abs(heal_amt));
+        i64 mag = 1;
+        if (!opts.vanilla_caps && (ability.power > kMaxRetailElemPower || atk.intelligence > kMaxRetailInt)) {
+            const i64 pwr = std::max<i64>(1, static_cast<i64>(ability.power));
+            const i64 intel = std::max<i64>(0, atk.intelligence);
+            constexpr i64 kHealDivisor = 100;
+            mag = std::max<i64>(1, (pwr * (intel + kHealDivisor)) / kHealDivisor);
+        } else {
+            const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
+                                                     static_cast<u16>(std::min<i64>(atk.intelligence, kMaxRetailInt)),
+                                                     reverse ? 0u : kHolyNeutralRank);
+            mag = std::max<i64>(1, std::abs(heal_amt));
+        }
         ApplyHealOrReviveEffect(reg, actor, target, mag, (ability.flags & kAbilityFlagRevive) != 0u, opts, bus, out);
         return;
     }

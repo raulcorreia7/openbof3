@@ -161,6 +161,24 @@ inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
     return total;
 }
 
+[[nodiscard]] constexpr ::core::i64 ExpForLevelUnlocked(std::span<const u16> intervals, ::core::i64 level) noexcept {
+    if (level <= 0) return 0;
+    ::core::i64 total = 0;
+    const auto table_n = static_cast<::core::i64>(intervals.size());
+    const ::core::i64 capped = std::min(level, table_n);
+    for (::core::i64 i = 0; i < capped; ++i) {
+        total += intervals[static_cast<usize>(i)];
+    }
+    if (level > table_n) {
+        constexpr ::core::i64 kFallbackPostTableStep = 16000;
+        const ::core::i64 step = (!intervals.empty() && intervals.back() > 0u)
+                                     ? static_cast<::core::i64>(intervals.back())
+                                     : kFallbackPostTableStep;
+        total += (level - table_n) * step;
+    }
+    return total;
+}
+
 [[nodiscard]] constexpr i32 ApplyResistanceDelta(u8& rank, i8 delta) noexcept {
     if (delta > 0) {
         if (rank >= kMaxResistRank) return 0;

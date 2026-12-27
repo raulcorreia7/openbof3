@@ -11,6 +11,7 @@
 #include <bof3/systems/field/personal_action_entity.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
 #include <bof3/systems/party/leader_switch.hpp>
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/sim/rng_modes.hpp>
 
 #include <array>
@@ -36,7 +37,8 @@ using ::core::u8;
 using ::core::usize;
 using ::core::Vec2;
 using ::core::Vec3;
-inline constexpr usize kMaxFieldPartySlots = 3u;
+inline constexpr usize kClassicFieldPartySlots = 3u;
+inline constexpr usize kFieldPartyInlineCap = 8u;
 
 struct FieldInput {
     i32 move_x = 0;      // -1, 0, +1 (digital / retail 8-way)
@@ -93,7 +95,7 @@ public:
     static constexpr u32 kDefaultEncounterCap = 15u;
     static constexpr i32 kTileHeightScale = 128;
     static constexpr f64 kModernActorRadius = 0.25;
-    static constexpr usize kFollowerTrailCapacity = 32u;
+    static constexpr usize kFollowerTrailCapacity = 64u;
     static constexpr usize kFollowerTrailSpacing = 5u;
 
     explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original,
@@ -167,7 +169,7 @@ private:
     BattleSwirlTransition m_swirl{};
     PersonalActionManager m_personal_actions{};
 
-    std::array<PartyMemberRuntime, kMaxFieldPartySlots> m_party{};
+    ::core::SmallVector<PartyMemberRuntime, kFieldPartyInlineCap> m_party{};
     std::array<DVec3, kFollowerTrailCapacity> m_leader_trail{};
     std::array<u8, kFollowerTrailCapacity> m_leader_facing_trail{};
     usize m_trail_head = 0u;

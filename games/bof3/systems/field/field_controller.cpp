@@ -56,7 +56,7 @@ thread_local i32 g_tls_next_height = 0;
 thread_local bool g_tls_has_exit = false;
 thread_local bool g_tls_has_input = false;
 thread_local u32 g_tls_party_count = 1u;
-thread_local const std::array<PartyMemberRuntime, kMaxFieldPartySlots>* g_tls_party = nullptr;
+thread_local Span<const PartyMemberRuntime> g_tls_party{};
 thread_local bool g_tls_switch_flag = false;
 thread_local bool g_tls_interact_flag = false;
 thread_local bool g_tls_personal_flag = false;
@@ -73,6 +73,7 @@ thread_local bool g_tls_personal_flag = false;
 
 FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode, bof3::core::PrecisionPolicy precision) noexcept
     : m_precision(precision), m_sim_rng(sim_seed, rng_mode) {
+    m_party.resize(1u);
     m_party[0].form = CharacterForm::RyuChild;
     m_party[0].active = true;
     m_camera.SetPrecisionPolicy(precision);
@@ -142,9 +143,16 @@ void FieldController::LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing) 
 }
 
 void FieldController::SetParty(Span<const CharacterForm> forms) {
-    m_party_count = std::clamp<usize>(forms.size(), 1u, kMaxFieldPartySlots);
-    for (usize i = 0u; i < kMaxFieldPartySlots; ++i) {
-        m_party[i].active = i < m_party_count;
+    const usize prev_count = m_party.size();
+    const usize next_count = std::max<usize>(1u, forms.size());
+    const PartyMemberRuntime leader_copy = prev_count > 0u ? m_party[0] : PartyMemberRuntime{};
+    m_party.resize(next_count);
+    m_party_count = next_count;
+    for (usize i = 0u; i < next_count; ++i) {
+        if (i >= prev_count) {
+            m_party[i] = leader_copy;
+        }
+        m_party[i].active = true;
         if (i < forms.size()) m_party[i].form = forms[i];
     }
 }
@@ -155,14 +163,14 @@ void FieldController::SetEncounterZone(u32 base_steps, u32 variance_cap, bool ke
 
     g_tls_rng = &m_sim_rng;
     g_tls_party_count = static_cast<u32>(m_party_count);
-    g_tls_party = &m_party;
+    g_tls_party = Span<const PartyMemberRuntime>{m_party.data(), m_party_count};
 
     const EncounterPacing::Providers providers{
         .random = []() -> u32 { return g_tls_rng != nullptr ? (g_tls_rng->NextU32() & kEncounterRngByteMask) : 0u; },
         .party_size = []() -> u32 { return g_tls_party_count; },
         .equipped = [](u32 slot, bool mantle) -> bool {
-            if (g_tls_party == nullptr || slot >= kMaxFieldPartySlots) return false;
-            return mantle ? (*g_tls_party)[slot].has_holy_mantle : (*g_tls_party)[slot].has_charm;
+            if (slot >= g_tls_party.size()) return false;
+            return mantle ? g_tls_party[slot].has_holy_mantle : g_tls_party[slot].has_charm;
         },
     };
     const auto armed =

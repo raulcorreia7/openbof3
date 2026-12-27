@@ -79,8 +79,13 @@ void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
 
 void SyncFieldPartyPositions(FieldScene& field, bool init_both) noexcept {
     const auto party = field.controller.Party();
-    for (usize i = 0u; i < field::kMaxFieldPartySlots; ++i) {
-        const Vec3 p = i < party.size() ? party[i].position : Vec3{0.0f};
+    const usize count = party.size();
+    field.curr_party_pos.resize(count);
+    if (init_both || field.prev_party_pos.size() != count) {
+        field.prev_party_pos.resize(count);
+    }
+    for (usize i = 0u; i < count; ++i) {
+        const Vec3 p = party[i].position;
         field.curr_party_pos[i] = p;
         if (init_both) field.prev_party_pos[i] = p;
     }
@@ -288,10 +293,8 @@ void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
     const bool adult_era = (m_active_scenario_id >= kAdultScenarioThreshold);
     const bool whelp_solo = (m_active_scenario_id == story::kScenarioIdDaunaMine && m_roster.ActiveCount() <= 1u &&
                              field.area_id == kDaunaMineAreaId);
-    std::array<CharacterForm, field::kMaxFieldPartySlots> forms{};
-    usize count = 0u;
+    ::core::SmallVector<CharacterForm, field::kFieldPartyInlineCap> forms{};
     for (const sim::Entity e : m_roster.active_members) {
-        if (count >= field::kMaxFieldPartySlots) break;
         const usize slot = ResolvePartySpriteSlot(m_world.Registry(), e);
         CharacterForm form = CharacterForm::RyuChild;
         switch (slot) {
@@ -324,12 +327,12 @@ void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
             form = CharacterForm::RyuChild;
             break;
         }
-        forms[count++] = form;
+        forms.push_back(form);
     }
-    if (count == 0u) {
-        forms[count++] = whelp_solo ? CharacterForm::Whelp : CharacterForm::RyuChild;
+    if (forms.empty()) {
+        forms.push_back(whelp_solo ? CharacterForm::Whelp : CharacterForm::RyuChild);
     }
-    field.controller.SetParty(Span<const CharacterForm>{forms.data(), count});
+    field.controller.SetParty(Span<const CharacterForm>{forms.data(), forms.size()});
 }
 
 void ShellHost::EnterTitle(const io::Vfs* vfs) {

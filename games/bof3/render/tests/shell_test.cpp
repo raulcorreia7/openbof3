@@ -2428,4 +2428,106 @@ TEST_CASE("bof3_shell: steady-state Tick + RenderExtract perform zero heap alloc
     verify_zero_alloc_steady_state("Battle");
 }
 
+TEST_CASE("bof3_shell: unlimited 7-member active party in Field, Camp Menu, and Battle with uncapped 64-bit damage") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    // Add 6 more heroes so all 7 classic heroes are simultaneously active.
+    auto& reg = host.Registry();
+    for (u16 cid = 1u; cid < 7u; ++cid) {
+        const sim::Entity member = reg.create();
+        CharacterIdentity ident{};
+        ident.character_id = cid;
+        reg.emplace<CharacterIdentity>(member, ident);
+        Combatant comb{};
+        comb.is_ally = true;
+        comb.slot = static_cast<u8>(cid);
+        reg.emplace<Combatant>(member, comb);
+        party::Vitals vit{};
+        vit.hp = 50000;
+        vit.ap = 5000;
+        reg.emplace<party::Vitals>(member, vit);
+        party::BaseAttributes base{};
+        base.level = 250;
+        base.max_hp = 50000;
+        base.max_ap = 5000;
+        base.power = 120000;
+        base.defense = 1000;
+        base.agility = 200;
+        base.intelligence = 120000;
+        reg.emplace<party::BaseAttributes>(member, base);
+        party::ResolvedAttributes res{};
+        res.max_hp = 50000;
+        res.max_ap = 5000;
+        res.power = 120000;
+        res.defense = 1000;
+        res.agility = 200;
+        res.intelligence = 120000;
+        res.accuracy = 100.0;
+        reg.emplace<party::ResolvedAttributes>(member, res);
+        host.Roster().active_members.push_back(member);
+    }
+    REQUIRE(host.Roster().ActiveCount() == 7u);
+
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{10.0f, 0.0f, 14.0f});
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->controller.Party().size() == 7u);
+    host.Tick(&svc, 1.0 / 60.0);
+    host.RenderExtract(&svc, 0.5);
+
+    host.EnterMenu(menu::CampMenuTab::Status, false);
+    host.Tick(&svc, 1.0 / 60.0);
+    host.RenderExtract(&svc, 0.5);
+
+    Enemy boss{};
+    boss.id = 1u;
+    boss.name = "Colossus";
+    boss.hp = 1000000;
+    boss.pwr = 100;
+    boss.def = 10;
+    boss.agl = 10;
+    const std::array<Enemy, 1> foes{boss};
+    host.EnterBattle(1u, foes, true);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    CHECK(host.Roster().ActiveCount() == 7u);
+    host.Tick(&svc, 1.0 / 60.0);
+    host.RenderExtract(&svc, 0.5);
+
+    // Uncapped 64-bit physical and magic damage vs vanilla_caps=true.
+    battle::CombatResolver resolver{};
+    party::ResolvedAttributes hi_atk{};
+    hi_atk.power = 120000;
+    hi_atk.intelligence = 120000;
+    hi_atk.agility = 200;
+    hi_atk.accuracy = 100.0;
+    party::ResolvedAttributes low_def{};
+    low_def.defense = 10;
+    low_def.agility = 10;
+    low_def.intelligence = 10;
+
+    battle::CombatOptions unlocked{};
+    unlocked.vanilla_caps = false;
+    battle::CombatOptions vanilla{};
+    vanilla.vanilla_caps = true;
+    battle::CombatFlags no_flags{};
+    sim::DeterministicRng rng{42u};
+    bool crit = false;
+
+    CHECK(resolver.RollPhysicalDamage(hi_atk, low_def, 0u, 0u, false, false, battle::FormationId::Normal, false,
+                                      no_flags, no_flags, unlocked, rng, crit) > 50000);
+    CHECK(resolver.RollPhysicalDamage(hi_atk, low_def, 0u, 0u, false, false, battle::FormationId::Normal, false,
+                                      no_flags, no_flags, vanilla, rng, crit) == 9999);
+    CHECK(battle::CombatResolver::RollMagicDamage(100, hi_atk.intelligence, low_def.intelligence, 0u, nullptr,
+                                                  battle::FormationId::Normal, false, false, false, unlocked,
+                                                  rng) > 50000);
+    CHECK(battle::CombatResolver::RollMagicDamage(100, hi_atk.intelligence, low_def.intelligence, 0u, nullptr,
+                                                  battle::FormationId::Normal, false, false, false, vanilla,
+                                                  rng) == 9999);
+}
+
 } // namespace

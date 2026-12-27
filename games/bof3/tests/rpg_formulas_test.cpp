@@ -16,6 +16,11 @@ TEST_CASE("ExpForLevel sums intervals and rejects level 100 or higher") {
     CHECK(ExpForLevel(kIntervals, 99u) == 135);
     CHECK(ExpForLevel(kIntervals, 100u) == -1);
     CHECK(ExpForLevel(kIntervals, 255u) == -1);
+    CHECK(ExpForLevelUnlocked(kIntervals, 4) == 135);
+    CHECK(ExpForLevelUnlocked(kIntervals, 99) == 5835);
+    CHECK(ExpForLevelUnlocked(kIntervals, 100) > ExpForLevelUnlocked(kIntervals, 99));
+    CHECK(ExpForLevelUnlocked(kIntervals, 250) > ExpForLevelUnlocked(kIntervals, 100));
+    CHECK(ExpForLevelUnlocked(kIntervals, 999) > ExpForLevelUnlocked(kIntervals, 250));
 }
 
 TEST_CASE("ApplyResistanceDelta clamps ranks and preserves immunity lock") {

@@ -71,9 +71,8 @@ constexpr u8 kMaxEnemyDeathTicks = 240u;
     const auto& layout = battle::CombatResolver::FormationSpec(battle.formation);
     for (usize i = 0u; i < party.size(); ++i) {
         if (party[i] == entity) {
-            const usize slot = std::min(i, battle::kMaxPartySlots - 1u);
-            return {kBattleOriginX + static_cast<f32>(i) * kBattlePartySpacingX + layout.offset_x[slot], 0.5f,
-                    kBattlePartyOriginZ + layout.offset_z[slot]};
+            return {kBattleOriginX + static_cast<f32>(i) * kBattlePartySpacingX + layout.MemberOffsetX(i), 0.5f,
+                    kBattlePartyOriginZ + layout.MemberOffsetZ(i)};
         }
     }
     for (usize i = 0u; i < battle.enemies.size(); ++i) {

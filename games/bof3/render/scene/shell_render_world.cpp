@@ -443,14 +443,14 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
         const bool facing_away = (rel_oct == 0u || rel_oct == 1u || rel_oct == kAwayOctantLeft);
         const usize slot = (i < roster.active_members.size()) ? ResolvePartySpriteSlot(reg, roster.active_members[i])
                                                               : ResolvePartySpriteSlotFromForm(party[i].form);
-        const u32 move_mode =
-            std::max<u32>(party[i].mode, i < field::kMaxFieldPartySlots ? u32{field_scene.party_move_mode[i]} : 0u);
+        const u32 move_mode = std::max<u32>(
+            party[i].mode, i < field_scene.party_move_mode.size() ? u32{field_scene.party_move_mode[i]} : 0u);
         u64 tex_id = 0u;
         const sim::RenderImage* active_img = ResolvePartyActiveSprite(
             services, content, slot, i, party[i].form, move_mode, facing_away,
             i == 0u && field_scene.controller.IsPersonalActionActive(), anim_tick, scratch, tex_id);
         Vec3 pos = party[i].position;
-        if (i < field::kMaxFieldPartySlots) {
+        if (i < field_scene.prev_party_pos.size() && i < field_scene.curr_party_pos.size()) {
             const Vec3& prev = field_scene.prev_party_pos[i];
             const Vec3& curr = field_scene.curr_party_pos[i];
             pos = Vec3{

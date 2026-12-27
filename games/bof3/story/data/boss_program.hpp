@@ -22,7 +22,7 @@ using ::core::u32;
 using ::core::u8;
 using ::core::usize;
 inline constexpr usize kBossOverlayCount = 35u;
-inline constexpr usize kMaxBossParts = 4u;
+inline constexpr usize kMaxBossParts = 16u;
 
 // Dauna Mine prologue floor charring constants (cells (99, 20) and (100, 20)).
 inline constexpr u16 kBoss001CellGary = 99u;
