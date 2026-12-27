@@ -1,3 +1,4 @@
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 
@@ -127,7 +128,12 @@ void TriggerAreaEncounter(ShellHost& host, const FieldMap& area) {
         }
     }
     if (foes.empty() && !area.units.empty()) foes.push_back(area.units.front());
-    if (!foes.empty()) host.EnterBattle(0u, foes, false);
+    if (!foes.empty()) {
+        const i32 avg_lvl = battle::ComputePartyAverageLevel(host.Registry(), host.Roster().active_members);
+        const u64 seed = static_cast<u64>(host.Rng().RawSeed()) ^ (static_cast<u64>(host.TickCount()) << 16u);
+        foes = battle::RollDynamicEncounterPack(host.ScalingState(), area, foes, avg_lvl, seed);
+        host.EnterBattle(0u, foes, false);
+    }
 }
 
 void HandleWorldMapOutcome(ShellHost& host, u16 world_area_id, const FieldMap* world_map,

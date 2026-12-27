@@ -503,12 +503,41 @@ void StepDragonUpkeep(ShellHost& host, BattleScene& battle) {
     }
 }
 
+void ApplyBattleRoundRegen(ShellHost& host, BattleScene& battle) {
+    const auto& scaling = host.ScalingState();
+    if (!scaling.IsActive()) return;
+    auto& reg = host.Registry();
+    const bool is_boss_enc = host.Bosses().Find(battle.encounter_id) != nullptr;
+    constexpr u32 kEnemyRegenFlag = 1u << 5u;
+    constexpr i32 kDefaultBattleRegenPct = 100;
+    for (usize i = 0u; i < battle.enemies.size(); ++i) {
+        const sim::Entity e = battle.enemies[i];
+        if (!IsAlive(reg, e) || i >= battle.enemy_defs.size()) continue;
+        if ((battle.enemy_defs[i].action_flags & kEnemyRegenFlag) == 0u) continue;
+        auto* vit = reg.try_get<party::Vitals>(e);
+        const auto* res = reg.try_get<party::ResolvedAttributes>(e);
+        if (vit == nullptr || res == nullptr || vit->hp >= res->max_hp) continue;
+        sim::scaling::TurnRegenRequest req{};
+        req.raw_stat = std::max<i64>(1, res->intelligence);
+        req.battle_regen_percent = kDefaultBattleRegenPct;
+        req.is_party = false;
+        req.is_hp = true;
+        req.healing = true;
+        req.is_boss = is_boss_enc || battle.enemy_defs[i].boss;
+        req.curve = scaling.active_curve;
+        req.world_tier = scaling.dragon_tier;
+        const i64 regen = battle::EvaluateScaledTurnRegen(scaling, res->max_hp, req);
+        if (regen > 0) vit->hp = std::min(res->max_hp, vit->hp + regen);
+    }
+}
+
 void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::CombatOptions& combat_opts) {
     auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     EmitHpDeltaPopups(reg, battle.enemies, battle.round_prev_enemy_hp, false, battle);
     EmitHpDeltaPopups(reg, party, battle.round_prev_party_hp, true, battle);
     StepDragonUpkeep(host, battle);
+    ApplyBattleRoundRegen(host, battle);
 
     battle.committed.clear();
     battle.round_initialized = false;
@@ -523,9 +552,11 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
                                                       static_cast<u8>(host.ScenarioState().script_vars[0]));
         }
         battle.phase = BattlePhase::Victory;
-        battle.end_state =
-            story::battle::BatlEndOverlay::BeginVictory(reg, battle.enemy_defs, party, combat_opts, battle.resolver,
-                                                        host.BattleRng(), &host.Inventory(), &host.Bus());
+        const std::vector<Enemy> reward_defs = battle::BuildScaledRewardDefs(
+            host.ScalingState(), battle.enemy_defs, battle::ComputePartyAverageLevel(reg, party),
+            host.Bosses().Find(battle.encounter_id) != nullptr);
+        battle.end_state = story::battle::BatlEndOverlay::BeginVictory(
+            reg, reward_defs, party, combat_opts, battle.resolver, host.BattleRng(), &host.Inventory(), &host.Bus());
         ApplyVictoryLevelUps(host, battle);
         battle.banner = battle.boss_ctx.retreat_triggered
                             ? Str{"The enemy retreated!"}
@@ -653,6 +684,9 @@ void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
     const auto& party = host.Roster().active_members;
     const battle::TurnOrderOptions order_opts{};
     battle::CombatOptions combat_opts{};
+    combat_opts.vanilla_caps = host.ScalingState().vanilla_caps;
+    combat_opts.scaling = &host.ScalingState();
+    combat_opts.party_avg_level = battle::ComputePartyAverageLevel(reg, party);
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(reg, battle.enemies, party, battle);

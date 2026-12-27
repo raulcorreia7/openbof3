@@ -1,3 +1,4 @@
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include "combat_resolver.hpp"
@@ -172,8 +173,20 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
     const bool guarding = def_comb != nullptr && def_comb->guarding;
     const bool immune = def_flags != nullptr && def_flags->damage_immune;
 
-    const i64 dmg = CombatResolver::RollMagicDamage(magnitude, caster_int, target_int, elems, aff, formation,
-                                                    target_is_ally, guarding, immune, opts, rng);
+    i64 dmg = CombatResolver::RollMagicDamage(magnitude, caster_int, target_int, elems, aff, formation, target_is_ally,
+                                              guarding, immune, opts, rng);
+    if (dmg > 0 && opts.scaling != nullptr && opts.scaling->IsActive()) {
+        sim::scaling::ItemScaleRequest req{};
+        req.value = dmg;
+        req.kind = sim::scaling::ItemEffectKind::Damage;
+        req.user_int = caster_int;
+        req.user_pwr = atk != nullptr ? atk->power : 0;
+        req.defender_int = target_int;
+        req.magic_int_scaling = static_cast<i32>(kPercentFull);
+        req.is_party = !target_is_ally;
+        req.party_avg_level = opts.party_avg_level;
+        dmg = std::max<i64>(1, ScaleBattleItemEffect(*opts.scaling, req));
+    }
     bool fainted = false;
     CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
     out.hit = true;
@@ -225,11 +238,59 @@ void ResolveOffensiveItemEffect(sim::EntityStore& reg, sim::Entity actor, sim::E
     return true;
 }
 
+void ApplyMagicDamageScaled(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, const Ability& ability,
+                            const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
+                            FormationId formation, bool target_is_ally, bool guarding, bool immune,
+                            const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
+                            AoeCritPresentationLatch& crit_latch, ActionOutcome& out) {
+    const auto* aff = reg.try_get<ElementalAffinity>(target);
+    i64 dmg = CombatResolver::RollMagicDamage(static_cast<i64>(ability.power), atk.intelligence, def.intelligence,
+                                              static_cast<u16>(ability.elements), aff, formation, target_is_ally,
+                                              guarding, immune, opts, rng);
+    bool presented_crit = false;
+    if (dmg > 0 && opts.scaling != nullptr && opts.scaling->IsActive()) {
+        sim::scaling::AbilityScaleRequest req{};
+        req.value = dmg;
+        req.category = sim::scaling::AbilityScaleCategory::MagicAttack;
+        req.attacker.power = atk.power;
+        req.attacker.agility = atk.agility;
+        req.attacker.intelligence = atk.intelligence;
+        req.defender.defense = def.defense;
+        req.defender.agility = def.agility;
+        req.defender.intelligence = def.intelligence;
+        req.primary_axis = sim::scaling::AbilityStatAxis::Intelligence;
+        req.magic_int_scaling = static_cast<i32>(kPercentFull);
+        req.enemy_base_level = static_cast<i32>(std::max<i64>(1, atk.level));
+        req.enemy_effective_level = req.enemy_base_level;
+        req.is_party = !target_is_ally;
+        req.party_avg_level = opts.party_avg_level;
+        dmg = std::max<i64>(1, ScaleBattleAbilityDamage(*opts.scaling, req));
+
+        const i32 phys_crit =
+            EvaluateUnifiedPhysicalCritPct(*opts.scaling, static_cast<i64>(atk.crit_rate), atk.agility, def.agility,
+                                           !target_is_ally, opts.party_avg_level);
+        const i32 spell_crit_pct =
+            EvaluateUnifiedSpellCritPct(*opts.scaling, atk.intelligence, def.intelligence, phys_crit, !target_is_ally);
+        if (spell_crit_pct > 0 && rng.RollPercent(spell_crit_pct, !target_is_ally)) {
+            dmg = ApplySpellCritDamageScaled(*opts.scaling, dmg);
+            presented_crit = crit_latch.Consume(true);
+            out.critical = out.critical || presented_crit;
+        }
+    }
+    bool fainted = false;
+    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, presented_crit, false, bus, fainted);
+    out.hit = true;
+    out.healed = out.healed || (dmg < 0);
+    out.fainted = out.fainted || fainted;
+    out.total_amount += std::abs(dmg);
+    ++out.hits_landed;
+}
+
 void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity target, const Ability& ability,
                         const party::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
-                        sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out,
-                        party::Inventory* inventory = nullptr, const FieldMap* active_field = nullptr,
-                        const GameContent* content = nullptr) {
+                        sim::DeterministicRng& rng, sim::EventBus* bus, AoeCritPresentationLatch& crit_latch,
+                        ActionOutcome& out, party::Inventory* inventory = nullptr,
+                        const FieldMap* active_field = nullptr, const GameContent* content = nullptr) {
     const auto* def = reg.try_get<party::ResolvedAttributes>(target);
     if (def == nullptr) return;
     const auto* def_comb = reg.try_get<Combatant>(target);
@@ -255,6 +316,18 @@ void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity ta
                                                      reverse ? 0u : kHolyNeutralRank);
             mag = std::max<i64>(1, std::abs(heal_amt));
         }
+        if (opts.scaling != nullptr && opts.scaling->IsActive()) {
+            const auto* tv = reg.try_get<party::Vitals>(target);
+            sim::scaling::HealScaleRequest hreq{};
+            hreq.value = mag;
+            hreq.caster_int = atk.intelligence;
+            hreq.target_hp = tv != nullptr ? tv->hp : 0;
+            hreq.target_max_hp = def->max_hp;
+            hreq.healing_int_scaling = static_cast<i32>(kPercentFull);
+            hreq.is_party = target_is_ally;
+            hreq.party_avg_level = opts.party_avg_level;
+            mag = std::max<i64>(1, ScaleBattleHealAmount(*opts.scaling, hreq));
+        }
         ApplyHealOrReviveEffect(reg, actor, target, mag, (ability.flags & kAbilityFlagRevive) != 0u, opts, bus, out);
         return;
     }
@@ -272,17 +345,8 @@ void ApplyMagicOnTarget(sim::EntityStore& reg, sim::Entity actor, sim::Entity ta
         }
         return;
     }
-    const auto* aff = reg.try_get<ElementalAffinity>(target);
-    const i64 dmg = CombatResolver::RollMagicDamage(static_cast<i64>(ability.power), atk.intelligence,
-                                                    def->intelligence, static_cast<u16>(ability.elements), aff,
-                                                    formation, target_is_ally, guarding, immune, opts, rng);
-    bool fainted = false;
-    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
-    out.hit = true;
-    out.healed = out.healed || (dmg < 0);
-    out.fainted = out.fainted || fainted;
-    out.total_amount += std::abs(dmg);
-    ++out.hits_landed;
+    ApplyMagicDamageScaled(reg, actor, target, ability, atk, *def, formation, target_is_ally, guarding, immune, opts,
+                           rng, bus, crit_latch, out);
 }
 
 struct AttackContext {
@@ -437,10 +501,11 @@ ActionOutcome CombatResolver::ResolveMagic(sim::EntityStore& reg, const GameCont
     const Span<const sim::Entity> targets =
         choice.target_all ? side_targets : Span<const sim::Entity>{&choice.target, 1u};
 
+    AoeCritPresentationLatch crit_latch{};
     for (const sim::Entity target : targets) {
         if (target == sim::kNullEntity || !reg.valid(target)) continue;
-        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, out, inventory, active_field,
-                           content);
+        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, crit_latch, out, inventory,
+                           active_field, content);
     }
     return out;
 }
@@ -455,7 +520,7 @@ ActionOutcome CombatResolver::ResolveItem(sim::EntityStore& reg, const GameConte
     const Item* item = FindItem(content, choice.action_id);
     out.item_consumed = ConsumeBattleItem(inventory, item);
 
-    const i64 magnitude =
+    i64 magnitude =
         (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kFallbackItemMagnitude;
     const ItemEffectKind kind = item != nullptr ? ClassifyBattleItem(*item) : ItemEffectKind::HealHp;
 
@@ -463,6 +528,25 @@ ActionOutcome CombatResolver::ResolveItem(sim::EntityStore& reg, const GameConte
         const u16 elems = item != nullptr ? static_cast<u16>(item->elements) : 0u;
         ResolveOffensiveItemEffect(reg, actor, target, magnitude, elems, formation, opts, rng, bus, out);
         return out;
+    }
+    if (opts.scaling != nullptr && opts.scaling->IsActive() &&
+        (kind == ItemEffectKind::HealHp || kind == ItemEffectKind::HealAp || kind == ItemEffectKind::Revive)) {
+        const auto* user_res = reg.try_get<party::ResolvedAttributes>(actor);
+        const auto* tgt_res = reg.try_get<party::ResolvedAttributes>(target);
+        const auto* tgt_vit = reg.try_get<party::Vitals>(target);
+        const auto* tgt_comb = reg.try_get<Combatant>(target);
+        sim::scaling::ItemScaleRequest req{};
+        req.value = magnitude;
+        req.kind = kind == ItemEffectKind::HealAp ? sim::scaling::ItemEffectKind::RestoreAp
+                                                  : sim::scaling::ItemEffectKind::HealHp;
+        req.user_int = user_res != nullptr ? user_res->intelligence : 0;
+        req.target_hp = tgt_vit != nullptr ? tgt_vit->hp : 0;
+        req.target_max_pool =
+            tgt_res != nullptr ? (kind == ItemEffectKind::HealAp ? tgt_res->max_ap : tgt_res->max_hp) : magnitude;
+        req.healing_int_scaling = static_cast<i32>(kPercentFull);
+        req.is_party = tgt_comb != nullptr && tgt_comb->is_ally;
+        req.party_avg_level = opts.party_avg_level;
+        magnitude = std::max<i64>(1, ScaleBattleItemEffect(*opts.scaling, req));
     }
     if (kind == ItemEffectKind::HealAp) {
         ApplyHealApItem(reg, target, magnitude, out);

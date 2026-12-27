@@ -1,3 +1,4 @@
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include "scene_host_internal.hpp"
@@ -374,12 +375,12 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
 
 namespace {
 
-void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle) {
+void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const battle::ScalingRuntimeState& scaling,
+                              i32 party_avg_level, bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const Enemy& def = battle.enemy_defs[i];
         const sim::Entity e = reg.create();
         reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u8>(i), .enemy_id = def.id, .is_ally = false});
-        reg.emplace<party::Vitals>(e, party::Vitals{.hp = std::max<i64>(1, def.hp), .ap = def.ap});
         party::ResolvedAttributes attrs{};
         attrs.max_hp = std::max<i64>(1, def.hp);
         attrs.max_ap = static_cast<i64>(def.ap);
@@ -389,6 +390,9 @@ void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle) {
         attrs.intelligence = static_cast<i64>(def.intellect);
         attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
         attrs.accuracy = kDefaultEnemyAccuracyPct;
+        const bool is_boss = encounter_is_boss || def.boss;
+        battle::ScaleEnemyAttributes(scaling, def, party_avg_level, is_boss, attrs);
+        reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
         reg.emplace<party::ResolvedAttributes>(e, attrs);
 
         ElementalAffinity aff{};
@@ -468,7 +472,9 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         }
         (void)reg.get_or_emplace<party::PartyCondition>(m);
     }
-    SpawnBattleEnemyEntities(reg, battle);
+    const i32 party_avg_level = battle::ComputePartyAverageLevel(reg, m_roster.active_members);
+    const bool encounter_is_boss = m_bosses.Find(encounter_id) != nullptr;
+    SpawnBattleEnemyEntities(reg, battle, m_scaling_state, party_avg_level, encounter_is_boss);
 
     story::battle::BatlIniRequest ini_req{};
     ini_req.scripted = scripted;

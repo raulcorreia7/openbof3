@@ -578,6 +578,8 @@ public:
     [[nodiscard]] bool MonoSound() const noexcept { return m_mono_sound; }
     [[nodiscard]] u32 SfxCueCount() const noexcept { return m_sfx_cue_count; }
     [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
+    [[nodiscard]] battle::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
+    [[nodiscard]] const battle::ScalingRuntimeState& ScalingState() const noexcept { return m_scaling_state; }
 
 private:
     void RegisterAllOverlays();

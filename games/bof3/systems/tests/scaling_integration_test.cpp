@@ -71,4 +71,59 @@ TEST_CASE("bof3_systems scaling_runtime: AoeCritPresentationLatch fires once per
     CHECK_FALSE(latch.Consume(true));
 }
 
+TEST_CASE("bof3_systems scaling_runtime: dynamic encounter pack is deterministic and scales with Dragon Tier") {
+    ScalingRuntimeState dt0{};
+    dt0.dragon_tier = 0;
+    dt0.active_curve = ScaleCurve::Balanced;
+
+    ScalingRuntimeState dt15{};
+    dt15.dragon_tier = 15;
+    dt15.active_curve = ScaleCurve::Dynamic;
+
+    bof3::FieldMap area{};
+    for (core::u32 i = 1u; i <= 4u; ++i) {
+        bof3::Enemy e{};
+        e.id = i;
+        e.name = "Slime";
+        e.hp = 50;
+        e.level = 5u;
+        area.units.push_back(e);
+    }
+    const std::array<bof3::Enemy, 1> base{area.units.front()};
+
+    const auto pack_dt0 = RollDynamicEncounterPack(dt0, area, base, 20, 0x123456ULL);
+    CHECK(pack_dt0.size() == 1u);
+
+    const auto pack_a = RollDynamicEncounterPack(dt15, area, base, 50, 0xCAFEBABEULL);
+    const auto pack_b = RollDynamicEncounterPack(dt15, area, base, 50, 0xCAFEBABEULL);
+    CHECK(pack_a.size() == pack_b.size());
+
+    bool saw_reinforcement = false;
+    for (core::u64 seed = 1u; seed <= 64u; ++seed) {
+        if (RollDynamicEncounterPack(dt15, area, base, 50, seed).size() > 1u) {
+            saw_reinforcement = true;
+            break;
+        }
+    }
+    CHECK(saw_reinforcement);
+}
+
+TEST_CASE("bof3_systems scaling_runtime: unified physical/spell crit catch-up and victory rewards scale with DT") {
+    ScalingRuntimeState state{};
+    state.active_curve = ScaleCurve::Dynamic;
+    state.dragon_tier = 12;
+
+    const core::i32 phys_crit = EvaluateUnifiedPhysicalCritPct(state, 10, 120, 40, true, 50);
+    const core::i32 spell_crit = EvaluateUnifiedSpellCritPct(state, 150, 40, phys_crit, true);
+    CHECK(phys_crit > 0);
+    CHECK(spell_crit > 0);
+    CHECK(spell_crit <= 40);
+    CHECK(ApplySpellCritDamageScaled(state, 1000) > 1000);
+
+    const core::i64 exp_dt0 = ScaleBattleReward(ScalingRuntimeState{.active_curve = ScaleCurve::Off, .dragon_tier = 0},
+                                                RewardKind::EnemyExp, 200, 10, 10, 10, false);
+    const core::i64 exp_dt12 = ScaleBattleReward(state, RewardKind::EnemyExp, 200, 10, 50, 50, false);
+    CHECK(exp_dt12 > exp_dt0);
+}
+
 } // namespace

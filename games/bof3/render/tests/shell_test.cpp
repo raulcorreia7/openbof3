@@ -2530,4 +2530,50 @@ TEST_CASE("bof3_shell: unlimited 7-member active party in Field, Camp Menu, and 
                                                   rng) == 9999);
 }
 
+TEST_CASE("bof3_shell: live battle spawns scale enemy stats and boss part HP across Dragon Tiers") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    Enemy boss{};
+    boss.id = 1u;
+    boss.name = "Gary";
+    boss.hp = 400;
+    boss.ap = 60u;
+    boss.pwr = 25;
+    boss.def = 15;
+    boss.agl = 12;
+    boss.intellect = 14u;
+    boss.level = 10u;
+    boss.boss = true;
+    const std::array<Enemy, 1> foes{boss};
+
+    host.ScalingState().active_curve = sim::scaling::ScaleCurve::Off;
+    host.ScalingState().dragon_tier = 0;
+    host.EnterBattle(1u, foes, true);
+    auto* b_dt0 = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(b_dt0 != nullptr);
+    REQUIRE_FALSE(b_dt0->enemies.empty());
+    const auto stats_dt0 = host.Registry().get<party::ResolvedAttributes>(b_dt0->enemies[0]);
+    const i32 part_hp_dt0 = b_dt0->boss_ctx.parts[0].max_hp;
+
+    host.ScalingState().active_curve = sim::scaling::ScaleCurve::Dynamic;
+    host.ScalingState().dragon_tier = 10;
+    host.EnterBattle(1u, foes, true);
+    auto* b_dt10 = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(b_dt10 != nullptr);
+    REQUIRE_FALSE(b_dt10->enemies.empty());
+    const auto stats_dt10 = host.Registry().get<party::ResolvedAttributes>(b_dt10->enemies[0]);
+    const i32 part_hp_dt10 = b_dt10->boss_ctx.parts[0].max_hp;
+
+    CHECK(stats_dt10.max_hp > stats_dt0.max_hp);
+    CHECK(stats_dt10.power > stats_dt0.power);
+    CHECK(stats_dt10.defense > stats_dt0.defense);
+    CHECK(stats_dt10.agility > stats_dt0.agility);
+    CHECK(stats_dt10.intelligence > stats_dt0.intelligence);
+    CHECK(part_hp_dt10 > part_hp_dt0);
+}
+
 } // namespace

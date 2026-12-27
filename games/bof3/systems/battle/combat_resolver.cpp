@@ -1,5 +1,6 @@
 #include "combat_resolver.hpp"
 
+#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include <algorithm>
@@ -254,6 +255,40 @@ void CombatResolver::ApplyDamageAndEvents(sim::EntityStore& reg, sim::Entity att
 
 namespace {
 
+[[nodiscard]] i32 ResolvePhysicalCritChance(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
+                                            bool target_is_ally, const CombatOptions& opts) noexcept {
+    const i32 base_crit = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate)));
+    const i32 rng_bonus = opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0;
+    if (opts.scaling != nullptr && opts.scaling->IsActive()) {
+        return EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility, !target_is_ally,
+                                              opts.party_avg_level, rng_bonus);
+    }
+    return base_crit + rng_bonus;
+}
+
+[[nodiscard]] i64 ApplyPhysicalScalingPlan(i64 dmg, const party::ResolvedAttributes& atk,
+                                           const party::ResolvedAttributes& def, bool target_is_ally,
+                                           const CombatOptions& opts) noexcept {
+    if (dmg <= 0 || opts.scaling == nullptr || !opts.scaling->IsActive()) return dmg;
+    constexpr i32 kDefaultSkillPwrScaling = 100;
+    sim::scaling::AbilityScaleRequest req{};
+    req.value = dmg;
+    req.category = sim::scaling::AbilityScaleCategory::PhysicalAttack;
+    req.attacker.power = atk.power;
+    req.attacker.agility = atk.agility;
+    req.attacker.intelligence = atk.intelligence;
+    req.defender.defense = def.defense;
+    req.defender.agility = def.agility;
+    req.defender.intelligence = def.intelligence;
+    req.primary_axis = sim::scaling::AbilityStatAxis::Power;
+    req.skill_pwr_scaling = kDefaultSkillPwrScaling;
+    req.enemy_base_level = static_cast<i32>(std::max<i64>(1, atk.level));
+    req.enemy_effective_level = req.enemy_base_level;
+    req.is_party = !target_is_ally;
+    req.party_avg_level = opts.party_avg_level;
+    return std::max<i64>(1, ScaleBattleAbilityDamage(*opts.scaling, req));
+}
+
 [[nodiscard]] i64 RollPhysicalDamageUnlocked(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                              bool charging, bool guarding, FormationId formation, bool target_is_ally,
                                              const CombatFlags& atk_flags, const CombatFlags& def_flags,
@@ -267,15 +302,15 @@ namespace {
     const i64 mult = kRetailPhysicalMultipliers[static_cast<usize>(rng.Range(0u, kBaseDamageRollMax))];
     dmg = std::max<i64>(1, (dmg * mult) / kMultDenom);
     if (charging) dmg *= 2;
-    const i32 crit_pct = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate))) +
-                         (opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0);
+    const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
         dmg += std::max<i64>(1, pwr / kCritBonusDiv);
         out_crit = true;
     }
     if (target_is_ally && formation == FormationId::Defense) dmg -= dmg / kCritBonusDiv;
     if (guarding) dmg = std::max<i64>(1, dmg / 2);
-    return def_flags.damage_immune ? 0 : std::max<i64>(1, dmg);
+    if (def_flags.damage_immune) return 0;
+    return ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
 }
 
 } // namespace
@@ -334,8 +369,7 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     });
     if (charging) dmg *= 2;
 
-    const i32 crit_pct = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate))) +
-                         (opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0);
+    const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
         const i32 crit_bonus =
             m_damage_rules.base_damage({raw_power, raw_def, true, low_roll}) / static_cast<i32>(kCritBonusDiv);
@@ -351,7 +385,9 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     dmg = m_damage_rules.immune_damage(BattleImmuneInput{.damage = dmg, .immune = def_flags.damage_immune});
     if (def_flags.damage_immune) return 0;
 
-    return ClampDamage(std::max<i64>(1, static_cast<i64>(dmg)), opts.vanilla_caps);
+    const i64 scaled =
+        ApplyPhysicalScalingPlan(std::max<i64>(1, static_cast<i64>(dmg)), atk, def, target_is_ally, opts);
+    return ClampDamage(scaled, opts.vanilla_caps);
 }
 
 i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_int, u16 elements,
