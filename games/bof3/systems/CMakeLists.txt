@@ -4,7 +4,6 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_systems STATIC
 	core/area_cache.cpp
-	core/bof3_achievements.cpp
 	core/catalog_view.cpp
 	core/flag_bank.cpp
 	core/game_rand.cpp
@@ -28,7 +27,6 @@ add_library(bof3_systems STATIC
 	battle/combat_actions.cpp
 	battle/combat_resolver.cpp
 	battle/command_ring.cpp
-	battle/scaling_runtime.cpp
 	battle/turn_scheduler.cpp
 	field/camp_menu.cpp
 	field/camp_scene.cpp
@@ -54,9 +52,7 @@ target_sources(bof3_systems PUBLIC
 	BASE_DIRS "${_games_root}"
 	FILES
 		core/area_cache.hpp
-		core/bof3_achievements.hpp
 		core/catalog_view.hpp
-		core/enhanced_settings.hpp
 		core/flag_bank.hpp
 		core/game_rand.hpp
 		core/play_clock.hpp
@@ -82,7 +78,6 @@ target_sources(bof3_systems PUBLIC
 		script/setup_stream_vm.hpp
 		battle/combat_resolver.hpp
 		battle/command_ring.hpp
-		battle/scaling_runtime.hpp
 		battle/turn_scheduler.hpp
 		field/camp_menu.hpp
 		field/camp_scene.hpp
@@ -100,12 +95,11 @@ target_sources(bof3_systems PUBLIC
 target_link_libraries(bof3_systems
 	PUBLIC
 		bof3::schema
+		bof3::extras
 		bof3::gameplay
 		sdk::api
 		engine::core
-		engine::scaling
 	PRIVATE
-		engine::scaling_toml
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -120,7 +114,6 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/dialogue_box_test.cpp
 		tests/menu_domain_test.cpp
 		tests/minigames_test.cpp
-		tests/scaling_integration_test.cpp
 		tests/script_vm_test.cpp
 		tests/save_test.cpp
 	)

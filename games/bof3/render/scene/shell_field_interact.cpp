@@ -125,7 +125,7 @@ void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
 
 void ShellHost::InteractWithChest(FieldScene& field, const Placement& chest) {
     PlaySfxCue(sfx::kChest);
-    bof3::core::OnChestOpenedAchievement(m_achievements, m_tick_count);
+    extras::OnChestOpenedAchievement(m_achievements, m_tick_count);
     if (const Item* item = FindItemById(m_content, chest.value); item != nullptr) {
         const ::core::StrID stack_key(std::format("item.{}.{}", item->category, item->id));
         (void)party::AddStack(m_inventory, stack_key, 1);

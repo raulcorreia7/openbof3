@@ -79,33 +79,6 @@ bool SetPartyLeader(PartyRoster& roster, sim::Entity member) {
     return true;
 }
 
-bool CanSwapPartyMember(const sim::EntityStore& reg, const PartyRoster& roster, sim::Entity candidate,
-                        PartyChangeMode mode) noexcept {
-    if (mode == PartyChangeMode::Off || candidate == sim::kNullEntity || !reg.valid(candidate)) return false;
-    if (!VectorContainsEntity(roster.reserve_members, candidate)) return false;
-    if (mode == PartyChangeMode::AnywhereAll) return true;
-    const auto* cond = reg.try_get<PartyCondition>(candidate);
-    return cond != nullptr && cond->joined;
-}
-
-bool SwapPartyMemberAnywhere(sim::EntityStore& reg, PartyRoster& roster, sim::Entity active_member,
-                             sim::Entity candidate_member, PartyChangeMode mode, PartySwapSpriteReload* out_reload,
-                             const io::Vfs* vfs) {
-    if (!CanSwapPartyMember(reg, roster, candidate_member, mode)) return false;
-    if (!SwapActiveReserve(roster, active_member, candidate_member)) return false;
-    if (mode == PartyChangeMode::AnywhereAll) {
-        if (auto* cond = reg.try_get<PartyCondition>(candidate_member)) cond->joined = true;
-    }
-    if (out_reload != nullptr) {
-        out_reload->member = candidate_member;
-        out_reload->sprite_loaded = vfs != nullptr && !out_reload->sprite_vfs_path.empty() &&
-                                    vfs->Stat(out_reload->sprite_vfs_path).has_value();
-        out_reload->palette_loaded = vfs != nullptr && !out_reload->palette_vfs_path.empty() &&
-                                     vfs->Stat(out_reload->palette_vfs_path).has_value();
-    }
-    return true;
-}
-
 bool UnlockGene(sim::EntityStore& reg, sim::Entity actor, core::StrID gene_id) {
     if (actor == sim::kNullEntity || !reg.valid(actor) || gene_id.empty()) return false;
     auto& genes = reg.get_or_emplace<DragonGenes>(actor);

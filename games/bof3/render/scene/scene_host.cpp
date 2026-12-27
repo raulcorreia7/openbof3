@@ -1,4 +1,4 @@
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 
@@ -129,9 +129,9 @@ void TriggerAreaEncounter(ShellHost& host, const FieldMap& area) {
     }
     if (foes.empty() && !area.units.empty()) foes.push_back(area.units.front());
     if (!foes.empty()) {
-        const i32 avg_lvl = battle::ComputePartyAverageLevel(host.Registry(), host.Roster().active_members);
+        const i32 avg_lvl = extras::ComputePartyAverageLevel(host.Registry(), host.Roster().active_members);
         const u64 seed = static_cast<u64>(host.Rng().RawSeed()) ^ (host.TickCount() << 16u);
-        foes = battle::RollDynamicEncounterPack(host.ScalingState(), area, foes, avg_lvl, seed);
+        foes = extras::RollDynamicEncounterPack(host.ScalingState(), area, foes, avg_lvl, seed);
         host.EnterBattle(0u, foes, false);
     }
 }
@@ -509,7 +509,7 @@ ShellHost::~ShellHost() {
 bool ShellHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     m_services = services;
     if (m_achievements.TotalCount() == 0u) {
-        bof3::core::RegisterBof3Achievements(m_achievements);
+        extras::RegisterBof3Achievements(m_achievements);
     }
     constexpr usize kInitialUnlockedScratch = 16u;
     m_unlocked_scratch.reserve(kInitialUnlockedScratch);
@@ -741,7 +741,7 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
         m_achievements.DrainNewlyUnlocked(m_unlocked_scratch);
         if (!m_unlocked_scratch.empty()) {
             if (const auto* def = m_achievements.FindDef(m_unlocked_scratch.front())) {
-                std::array<char, bof3::core::HudToastState::kCapacity> buf{};
+                std::array<char, extras::HudToastState::kCapacity> buf{};
                 const auto res =
                     std::format_to_n(buf.data(), static_cast<isize>(buf.size() - 1u), "Unlocked: {}", def->title);
                 ShowToast(StrView{buf.data(), static_cast<usize>(res.out - buf.data())});

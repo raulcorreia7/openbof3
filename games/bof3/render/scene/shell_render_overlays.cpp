@@ -419,69 +419,63 @@ void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
 
 namespace {
 
-void AppendBossHpBarOverlay(const ShellHost& host, const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& batch,
-                            const ViewportCanvas& canvas, ui::WindowSkin skin, u32 viewport_w, u32 viewport_h) {
+[[nodiscard]] extras::ExtraHudBossInfo QueryActiveBossHudInfo(const ShellHost& host) noexcept {
     const auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
-    if (battle == nullptr || battle->enemies.empty()) return;
+    if (battle == nullptr || battle->enemies.empty()) return {};
     const bool is_boss = host.Bosses().Find(battle->encounter_id) != nullptr ||
                          (!battle->enemy_defs.empty() && battle->enemy_defs.front().boss);
-    if (!is_boss) return;
+    if (!is_boss) return {};
     const sim::Entity boss_e = battle->enemies.front();
     const auto& reg = host.Registry();
     const auto* vit = reg.valid(boss_e) ? reg.try_get<party::Vitals>(boss_e) : nullptr;
     const auto* res = reg.valid(boss_e) ? reg.try_get<party::ResolvedAttributes>(boss_e) : nullptr;
-    if (vit == nullptr || res == nullptr || res->max_hp <= 0 || vit->hp <= 0) return;
-
-    constexpr u32 kOverlayWinLayer = ui::kDefaultWindowLayer + 6u;
-    constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
-    constexpr f32 kSmallPx = 7.5f;
-    constexpr ui::ChromeRect kBossRect{70.0f, 24.0f, 180.0f, 20.0f};
-    constexpr ui::ChromeRect kBossBar{76.0f, 36.0f, 168.0f, 4.0f};
-    presenter.DrawWindow(batch, skin, canvas, kBossRect, kOverlayWinLayer);
-    const f32 ratio = std::clamp(static_cast<f32>(vit->hp) / static_cast<f32>(res->max_hp), 0.0f, 1.0f);
-    ui::RetailUiPresenter::DrawGauge(batch, canvas, kBossBar, ratio, kHurtFlashColor, kOverlayWinLayer + 1u);
+    if (vit == nullptr || res == nullptr || res->max_hp <= 0 || vit->hp <= 0) return {};
     const StrView boss_name = (!battle->enemy_defs.empty() && !battle->enemy_defs.front().name.empty())
                                   ? StrView{battle->enemy_defs.front().name}
                                   : StrView{"Boss"};
-    const auto hp_line = FormatStack("{} {}/{}", boss_name, vit->hp, res->max_hp);
-    constexpr f32 kBossTextPadX = 6.0f;
-    constexpr f32 kBossTextPadY = 3.0f;
-    (void)presenter.DrawText(batch, canvas, kBossRect.x + kBossTextPadX, kBossRect.y + kBossTextPadY, kSmallPx,
-                             hp_line.View(), kWhiteColor, kOverlayTextLayer, viewport_w, viewport_h);
+    return extras::ExtraHudBossInfo{.active = true, .name = boss_name, .hp = vit->hp, .max_hp = res->max_hp};
 }
 
 } // namespace
 
 void ShellHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     const OverlayFramePlan plan = BuildCurrentOverlayPlan(false);
-    if (!plan.allow_gameplay_hud && !plan.allow_gameplay_notices && !plan.allow_dragon_tier_badge) return;
+    const extras::ExtraHudOverlayLayout layout =
+        extras::BuildExtraHudOverlayLayout(plan, m_enhanced, m_scaling_state, m_toast, QueryActiveBossHudInfo(*this));
+    if (!layout.show_dt_badge && !layout.show_toast && !layout.show_boss_bar) return;
 
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     const ui::WindowSkin skin = ActiveWindowSkin();
     constexpr u32 kOverlayWinLayer = ui::kDefaultWindowLayer + 6u;
     constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
     constexpr f32 kSmallPx = 7.5f;
-
     constexpr f32 kBadgePadX = 6.0f;
     constexpr f32 kBadgePadY = 4.0f;
-    if (plan.allow_dragon_tier_badge && m_enhanced.show_dragon_tier_badge &&
-        (m_scaling_state.dragon_tier > 0 || m_scaling_state.active_curve != sim::scaling::ScaleCurve::Off)) {
-        constexpr ui::ChromeRect kDtRect{258.0f, 6.0f, 56.0f, 16.0f};
-        m_ui_presenter.DrawWindow(batch, skin, canvas, kDtRect, kOverlayWinLayer);
-        const auto dt_label = FormatStack("DT {}", m_scaling_state.dragon_tier);
-        (void)m_ui_presenter.DrawText(batch, canvas, kDtRect.x + kBadgePadX, kDtRect.y + kBadgePadY, kSmallPx,
-                                      dt_label.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
-    }
+    constexpr f32 kBossTextPadY = 3.0f;
 
-    if (plan.allow_gameplay_notices && m_toast.Active()) {
-        constexpr ui::ChromeRect kToastRect{76.0f, 6.0f, 168.0f, 16.0f};
-        m_ui_presenter.DrawWindow(batch, skin, canvas, kToastRect, kOverlayWinLayer);
-        (void)m_ui_presenter.DrawText(batch, canvas, kToastRect.x + kBadgePadX, kToastRect.y + kBadgePadY, kSmallPx,
-                                      m_toast.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+    if (layout.show_dt_badge) {
+        const ui::ChromeRect rect{layout.dt_rect.x, layout.dt_rect.y, layout.dt_rect.w, layout.dt_rect.h};
+        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+                                      layout.dt_text.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w,
+                                      m_viewport_h);
     }
-
-    if (plan.allow_gameplay_hud && m_enhanced.show_boss_hp_bar) {
-        AppendBossHpBarOverlay(*this, m_ui_presenter, batch, canvas, skin, m_viewport_w, m_viewport_h);
+    if (layout.show_toast) {
+        const ui::ChromeRect rect{layout.toast_rect.x, layout.toast_rect.y, layout.toast_rect.w, layout.toast_rect.h};
+        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+                                      layout.toast_text, kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+    }
+    if (layout.show_boss_bar) {
+        const ui::ChromeRect rect{layout.boss_rect.x, layout.boss_rect.y, layout.boss_rect.w, layout.boss_rect.h};
+        const ui::ChromeRect gauge{layout.boss_gauge_rect.x, layout.boss_gauge_rect.y, layout.boss_gauge_rect.w,
+                                   layout.boss_gauge_rect.h};
+        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        ui::RetailUiPresenter::DrawGauge(batch, canvas, gauge, layout.boss_hp_ratio, kHurtFlashColor,
+                                         kOverlayWinLayer + 1u);
+        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBossTextPadY, kSmallPx,
+                                      layout.boss_text.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w,
+                                      m_viewport_h);
     }
 }
 

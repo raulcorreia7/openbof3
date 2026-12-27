@@ -1,6 +1,6 @@
 #include "combat_resolver.hpp"
 
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include <algorithm>
@@ -260,8 +260,8 @@ namespace {
     const i32 base_crit = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate)));
     const i32 rng_bonus = opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0;
     if (opts.scaling != nullptr && opts.scaling->IsActive()) {
-        return EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility, !target_is_ally,
-                                              opts.party_avg_level, rng_bonus);
+        return extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility,
+                                                      !target_is_ally, opts.party_avg_level, rng_bonus);
     }
     return base_crit + rng_bonus;
 }
@@ -286,7 +286,7 @@ namespace {
     req.enemy_effective_level = req.enemy_base_level;
     req.is_party = !target_is_ally;
     req.party_avg_level = opts.party_avg_level;
-    return std::max<i64>(1, ScaleBattleAbilityDamage(*opts.scaling, req));
+    return std::max<i64>(1, extras::ScaleBattleAbilityDamage(*opts.scaling, req));
 }
 
 [[nodiscard]] i64 RollPhysicalDamageUnlocked(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,

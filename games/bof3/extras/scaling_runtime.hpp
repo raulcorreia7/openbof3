@@ -1,20 +1,18 @@
 #pragma once
 
-// Runtime bridge connecting engine sim::scaling (TOML config, DT 0..20, anti-sponge regen)
-// to games/bof3 battle systems with optional uncapped i64 evaluation vs vanilla PS1 caps.
+// Opt-in runtime bridge connecting engine sim::scaling (TOML config, DT 0..20, anti-sponge regen)
+// to BOF3 combat/encounter formulas with optional uncapped i64 evaluation vs vanilla caps.
 
 #include <bof3/assets/schema/content.hpp>
-#include <bof3/systems/party/stats.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/scaling/config.hpp>
 #include <engine/sim/scaling/formulas.hpp>
 
 #include <vector>
 
-namespace bof3::battle {
+namespace bof3::extras {
 
 struct ScalingRuntimeState {
     sim::scaling::ScalingConfig config = sim::scaling::DefaultScalingConfig();
@@ -26,6 +24,17 @@ struct ScalingRuntimeState {
     [[nodiscard]] constexpr bool IsActive() const noexcept {
         return active_curve != sim::scaling::ScaleCurve::Off || dragon_tier > 0;
     }
+};
+
+// Pure POD enemy stat block so bof3_extras has zero dependency on bof3_systems.
+struct ScaledEnemyStats {
+    ::core::i64 level = 1;
+    ::core::i64 max_hp = 1;
+    ::core::i64 max_ap = 0;
+    ::core::i64 power = 1;
+    ::core::i64 defense = 0;
+    ::core::i64 agility = 1;
+    ::core::i64 intelligence = 0;
 };
 
 // Single-shout / single-show crit latch for multi-target AoE actions.
@@ -44,9 +53,6 @@ struct AoeCritPresentationLatch {
 [[nodiscard]] ::core::Expected<ScalingRuntimeState, ::core::Str> LoadScalingConfigFromText(::core::StrView toml_text,
                                                                                            bool vanilla_caps = false);
 
-[[nodiscard]] ::core::i32 ComputePartyAverageLevel(const sim::EntityStore& reg,
-                                                   ::core::Span<const sim::Entity> party) noexcept;
-
 [[nodiscard]] ::core::i32 ResolveEffectiveEnemyLevel(const ScalingRuntimeState& state, ::core::i32 base_level,
                                                      ::core::i32 party_avg_level) noexcept;
 
@@ -55,8 +61,8 @@ struct AoeCritPresentationLatch {
                                                   ::core::i32 effective_level, ::core::i32 world_tier,
                                                   sim::scaling::ScaleCurve curve, bool is_boss = false) noexcept;
 
-void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::core::i32 party_avg_level, bool is_boss,
-                          party::ResolvedAttributes& attrs) noexcept;
+void ScaleEnemyStatBlock(const ScalingRuntimeState& state, const Enemy& def, ::core::i32 party_avg_level, bool is_boss,
+                         ScaledEnemyStats& stats) noexcept;
 
 [[nodiscard]] std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, const FieldMap& area,
                                                           ::core::Span<const Enemy> base_foes,
@@ -95,4 +101,4 @@ void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::
                                                        ::core::i32 exp_mult_pct = 100,
                                                        ::core::i32 currency_mult_pct = 100);
 
-} // namespace bof3::battle
+} // namespace bof3::extras

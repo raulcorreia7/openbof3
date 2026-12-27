@@ -2654,7 +2654,7 @@ TEST_CASE(
     const auto* b_after = std::get_if<BattleScene>(&host.ActiveScene());
     REQUIRE(b_after != nullptr);
     CHECK(b_after->phase == BattlePhase::Victory);
-    CHECK(host.Achievements().IsUnlocked(::core::StrID(bof3::core::achievement_id::kFirstBattle)));
+    CHECK(host.Achievements().IsUnlocked(::core::StrID(bof3::extras::achievement_id::kFirstBattle)));
     host.Tick(&svc, 1.0 / 30.0);
     CHECK(host.Toast().Active());
     host.RenderExtract(&svc, 0.5);

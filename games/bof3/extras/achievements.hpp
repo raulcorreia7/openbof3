@@ -1,14 +1,15 @@
 #pragma once
 
-// Native BOF3 achievement definitions and lightweight trigger helpers backed by core::AchievementRegistry.
+// Opt-in BOF3 achievement definitions and lightweight trigger helpers backed by core::AchievementRegistry.
 
 #include <engine/core/achievements.hpp>
 
-namespace bof3::core {
+namespace bof3::extras {
 
 using ::core::i32;
 using ::core::i64;
 using ::core::StrID;
+using ::core::u16;
 using ::core::u32;
 using ::core::u64;
 using ::core::usize;
@@ -40,4 +41,4 @@ void OnChestOpenedAchievement(::core::AchievementRegistry& registry, u64 tick);
 void OnFishingCatchAchievement(::core::AchievementRegistry& registry, u64 tick);
 void OnFairyBuildAchievement(::core::AchievementRegistry& registry, u64 tick);
 
-} // namespace bof3::core
+} // namespace bof3::extras

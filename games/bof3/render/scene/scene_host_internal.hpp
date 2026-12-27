@@ -3,10 +3,15 @@
 // std::variant scene host (bof3::scene::ShellHost) running 100% natively on Wave 3-7 domain modules
 // with zero dependency on legacy bof3::slice or bof3::story, and complete <50 ms WorldSnapshot hot-reload.
 
+#include <bof3/extras/achievements.hpp>
+#include <bof3/extras/dev_room.hpp>
+#include <bof3/extras/enhanced_settings.hpp>
+#include <bof3/extras/hud_overlays.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/extras/scene/dev_room_actions.hpp>
+#include <bof3/extras/scene/qol_actions.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
-#include <bof3/render/scene/dev_room.hpp>
-#include <bof3/render/scene/scene_phase.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/title_overlay.hpp>
@@ -26,12 +31,9 @@
 #include <bof3/story/prologue/boss001.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
-#include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
 #include <bof3/systems/core/area_cache.hpp>
-#include <bof3/systems/core/bof3_achievements.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
-#include <bof3/systems/core/enhanced_settings.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/play_clock.hpp>
@@ -70,6 +72,24 @@
 #include <vector>
 
 namespace bof3::scene {
+
+using extras::BuildDevRoomFieldMap;
+using extras::BuildOverlayFramePlan;
+using extras::DevRoomChamber;
+using extras::DevRoomEntities;
+using extras::DevRoomEntityRole;
+using extras::DevRoomEntitySpec;
+using extras::DevRoomEntryVerdict;
+using extras::DevRoomReturnSnapshot;
+using extras::DevRoomVerdictReason;
+using extras::FindDevRoomEntity;
+using extras::HudVisibilityContext;
+using extras::IsDevRoomArea;
+using extras::kDevRoomAreaId;
+using extras::kDevRoomAreaSlug;
+using extras::kDevRoomHubSpawn;
+using extras::OverlayFramePlan;
+using extras::ScenePhase;
 
 using ::core::byte;
 using ::core::ByteSpan;
@@ -580,14 +600,14 @@ public:
     [[nodiscard]] bool MonoSound() const noexcept { return m_mono_sound; }
     [[nodiscard]] u32 SfxCueCount() const noexcept { return m_sfx_cue_count; }
     [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
-    [[nodiscard]] battle::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
-    [[nodiscard]] const battle::ScalingRuntimeState& ScalingState() const noexcept { return m_scaling_state; }
-    [[nodiscard]] bof3::core::EnhancedSettings& EnhancedSettings() noexcept { return m_enhanced; }
-    [[nodiscard]] const bof3::core::EnhancedSettings& EnhancedSettings() const noexcept { return m_enhanced; }
+    [[nodiscard]] extras::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
+    [[nodiscard]] const extras::ScalingRuntimeState& ScalingState() const noexcept { return m_scaling_state; }
+    [[nodiscard]] extras::EnhancedSettings& EnhancedSettings() noexcept { return m_enhanced; }
+    [[nodiscard]] const extras::EnhancedSettings& EnhancedSettings() const noexcept { return m_enhanced; }
     [[nodiscard]] ::core::AchievementRegistry& Achievements() noexcept { return m_achievements; }
     [[nodiscard]] const ::core::AchievementRegistry& Achievements() const noexcept { return m_achievements; }
-    [[nodiscard]] const bof3::core::HudToastState& Toast() const noexcept { return m_toast; }
-    void ShowToast(StrView msg, u32 ticks = bof3::core::kDefaultToastTicks) noexcept { m_toast.Show(msg, ticks); }
+    [[nodiscard]] const extras::HudToastState& Toast() const noexcept { return m_toast; }
+    void ShowToast(StrView msg, u32 ticks = extras::kDefaultToastTicks) noexcept { m_toast.Show(msg, ticks); }
     bool QuickSave();
     bool QuickLoad();
     bool SwapPartyMember(usize active_idx, usize reserve_idx);
@@ -714,9 +734,9 @@ private:
     story::ScenarioHost m_scenario_host{};
     script::ActorScriptHost m_actor_script_host{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
-    battle::ScalingRuntimeState m_scaling_state{};
-    bof3::core::EnhancedSettings m_enhanced{};
-    bof3::core::HudToastState m_toast{};
+    extras::ScalingRuntimeState m_scaling_state{};
+    extras::EnhancedSettings m_enhanced{};
+    extras::HudToastState m_toast{};
     ::core::AchievementRegistry m_achievements{};
     std::vector<::core::StrID> m_unlocked_scratch{};
     DevRoomReturnSnapshot m_dev_room_return{};

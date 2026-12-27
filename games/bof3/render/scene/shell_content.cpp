@@ -148,7 +148,7 @@ void ShellHost::AttachContentFromServices(const sdk::HostServiceTable* services)
         std::vector<byte> scaling_buf;
         constexpr usize kMaxScalingTomlBytes = 256u * 1024u;
         if (ReadVfsBytes(services, "data/scaling.toml", kMaxScalingTomlBytes, scaling_buf)) {
-            if (auto loaded = battle::LoadScalingConfigFromText(
+            if (auto loaded = extras::LoadScalingConfigFromText(
                     StrView{reinterpret_cast<const char*>(scaling_buf.data()), scaling_buf.size()}, false)) {
                 m_scaling_state = *loaded;
             }

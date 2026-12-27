@@ -1,4 +1,4 @@
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <engine/sim/scaling/plan.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
@@ -7,7 +7,7 @@
 #include <limits>
 #include <string>
 
-namespace bof3::battle {
+namespace bof3::extras {
 namespace {
 
 constexpr ::core::i32 kDefaultCritAgiScaling = 100;
@@ -48,25 +48,6 @@ constexpr ::core::f64 kMaxSafeI64AsDouble = 4611686018427387903.0;
     state.loaded_from_vfs = true;
     state.vanilla_caps = vanilla_caps;
     return state;
-}
-
-::core::i32 ComputePartyAverageLevel(const sim::EntityStore& reg, ::core::Span<const sim::Entity> party) noexcept {
-    ::core::i64 sum = 0;
-    ::core::i64 count = 0;
-    for (const sim::Entity member : party) {
-        if (member == sim::kNullEntity || !reg.valid(member)) continue;
-        ::core::i64 lvl = 1;
-        if (const auto* base = reg.try_get<party::BaseAttributes>(member)) {
-            lvl = std::max<::core::i64>(1, base->level);
-        } else if (const auto* res = reg.try_get<party::ResolvedAttributes>(member)) {
-            lvl = std::max<::core::i64>(1, res->level);
-        }
-        sum += lvl;
-        ++count;
-    }
-    if (count <= 0) return 1;
-    const ::core::i64 avg = std::max<::core::i64>(1, sum / count);
-    return static_cast<::core::i32>(std::min<::core::i64>(avg, sim::scaling::kMaxLevelUnlocked));
 }
 
 ::core::i32 ResolveEffectiveEnemyLevel(const ScalingRuntimeState& state, ::core::i32 base_level,
@@ -122,8 +103,8 @@ constexpr ::core::f64 kMaxSafeI64AsDouble = 4611686018427387903.0;
     return static_cast<::core::i64>(std::llround(std::min(scaled, kMaxSafeI64AsDouble)));
 }
 
-void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::core::i32 party_avg_level, bool is_boss,
-                          party::ResolvedAttributes& attrs) noexcept {
+void ScaleEnemyStatBlock(const ScalingRuntimeState& state, const Enemy& def, ::core::i32 party_avg_level, bool is_boss,
+                         ScaledEnemyStats& stats) noexcept {
     if (!state.IsActive()) return;
     const ::core::i32 base_lvl = static_cast<::core::i32>(std::max<::core::u32>(1u, def.level));
     const ::core::i32 eff_lvl = ResolveEffectiveEnemyLevel(state, base_lvl, party_avg_level);
@@ -131,16 +112,16 @@ void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::
         return EvaluateScaledEnemyStat(state, kind, val, base_lvl, eff_lvl, state.dragon_tier, state.active_curve,
                                        is_boss);
     };
-    attrs.level = eff_lvl;
-    attrs.max_hp = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Hp, attrs.max_hp));
-    if (attrs.max_ap > 0) {
-        attrs.max_ap = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Ap, attrs.max_ap));
+    stats.level = eff_lvl;
+    stats.max_hp = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Hp, stats.max_hp));
+    if (stats.max_ap > 0) {
+        stats.max_ap = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Ap, stats.max_ap));
     }
-    attrs.power = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Power, attrs.power));
-    attrs.defense = std::max<::core::i64>(0, scale_one(sim::scaling::EnemyStatKind::Defense, attrs.defense));
-    attrs.agility = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Agility, attrs.agility));
-    attrs.intelligence =
-        std::max<::core::i64>(0, scale_one(sim::scaling::EnemyStatKind::Intelligence, attrs.intelligence));
+    stats.power = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Power, stats.power));
+    stats.defense = std::max<::core::i64>(0, scale_one(sim::scaling::EnemyStatKind::Defense, stats.defense));
+    stats.agility = std::max<::core::i64>(1, scale_one(sim::scaling::EnemyStatKind::Agility, stats.agility));
+    stats.intelligence =
+        std::max<::core::i64>(0, scale_one(sim::scaling::EnemyStatKind::Intelligence, stats.intelligence));
 }
 
 std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, const FieldMap& area,
@@ -292,4 +273,4 @@ std::vector<Enemy> BuildScaledRewardDefs(const ScalingRuntimeState& state, ::cor
     return scaled;
 }
 
-} // namespace bof3::battle
+} // namespace bof3::extras

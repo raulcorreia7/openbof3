@@ -1,14 +1,14 @@
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
 #include <doctest/doctest.h>
 
 namespace {
 
-using namespace bof3::battle;
+using namespace bof3::extras;
 using namespace sim::scaling;
 
-TEST_CASE("bof3_systems scaling_runtime: parses TOML overrides and rejects malformed keys") {
+TEST_CASE("bof3_extras scaling_runtime: parses TOML overrides and rejects malformed keys") {
     const std::string canonical = SerializeScalingConfigTOML(DefaultScalingConfig());
     const auto ok = LoadScalingConfigFromText(canonical);
     REQUIRE(ok.has_value());
@@ -22,7 +22,7 @@ nonexistent_typo_key = 42
     CHECK_FALSE(bad.has_value());
 }
 
-TEST_CASE("bof3_systems scaling_runtime: unlocked i64 enemy HP exceeds 32767 while vanilla_caps clamps") {
+TEST_CASE("bof3_extras scaling_runtime: unlocked i64 enemy HP exceeds 32767 while vanilla_caps clamps") {
     ScalingRuntimeState unlocked{};
     unlocked.vanilla_caps = false;
     ScalingRuntimeState vanilla{};
@@ -38,7 +38,7 @@ TEST_CASE("bof3_systems scaling_runtime: unlocked i64 enemy HP exceeds 32767 whi
     CHECK(clamped_hp > 0);
 }
 
-TEST_CASE("bof3_systems scaling_runtime: EvaluateScaledTurnRegen applies boss anti-sponge cap") {
+TEST_CASE("bof3_extras scaling_runtime: EvaluateScaledTurnRegen applies boss anti-sponge cap") {
     ScalingRuntimeState state{};
     TurnRegenRequest normal_req{};
     normal_req.raw_stat = 400;
@@ -59,7 +59,7 @@ TEST_CASE("bof3_systems scaling_runtime: EvaluateScaledTurnRegen applies boss an
     CHECK(boss_regen < normal_regen);
 }
 
-TEST_CASE("bof3_systems scaling_runtime: AoeCritPresentationLatch fires once per multi-target crit action") {
+TEST_CASE("bof3_extras scaling_runtime: AoeCritPresentationLatch fires once per multi-target crit action") {
     AoeCritPresentationLatch latch{};
     CHECK_FALSE(latch.Consume(false));
     CHECK(latch.Consume(true));
@@ -71,7 +71,7 @@ TEST_CASE("bof3_systems scaling_runtime: AoeCritPresentationLatch fires once per
     CHECK_FALSE(latch.Consume(true));
 }
 
-TEST_CASE("bof3_systems scaling_runtime: dynamic encounter pack is deterministic and scales with Dragon Tier") {
+TEST_CASE("bof3_extras scaling_runtime: dynamic encounter pack is deterministic and scales with Dragon Tier") {
     ScalingRuntimeState dt0{};
     dt0.dragon_tier = 0;
     dt0.active_curve = ScaleCurve::Balanced;
@@ -108,7 +108,7 @@ TEST_CASE("bof3_systems scaling_runtime: dynamic encounter pack is deterministic
     CHECK(saw_reinforcement);
 }
 
-TEST_CASE("bof3_systems scaling_runtime: unified physical/spell crit catch-up and victory rewards scale with DT") {
+TEST_CASE("bof3_extras scaling_runtime: unified physical/spell crit catch-up and victory rewards scale with DT") {
     ScalingRuntimeState state{};
     state.active_curve = ScaleCurve::Dynamic;
     state.dragon_tier = 12;

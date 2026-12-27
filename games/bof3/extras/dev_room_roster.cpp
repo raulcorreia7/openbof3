@@ -1,8 +1,8 @@
-#include "dev_room.hpp"
+#include <bof3/extras/dev_room.hpp>
 
 #include <array>
 
-namespace bof3::scene {
+namespace bof3::extras {
 namespace {
 
 constexpr std::array<DevRoomEntitySpec, 48u> kDevRoomRoster{{
@@ -462,4 +462,4 @@ const DevRoomEntitySpec* FindDevRoomEntity(u32 placement_id) noexcept {
     return nullptr;
 }
 
-} // namespace bof3::scene
+} // namespace bof3::extras

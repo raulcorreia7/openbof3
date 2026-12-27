@@ -1,4 +1,4 @@
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include "scene_host_internal.hpp"
@@ -372,13 +372,13 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
     m_scene = std::move(field);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
     if (m_enhanced.auto_save_enabled && !IsDevRoomArea(area_id) && m_tick_count > 0u) {
-        if (SaveToSlot(bof3::core::kAutoSaveSlot)) ShowToast("Auto-Saved");
+        if (SaveToSlot(extras::kAutoSaveSlot)) ShowToast("Auto-Saved");
     }
 }
 
 namespace {
 
-void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const battle::ScalingRuntimeState& scaling,
+void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const extras::ScalingRuntimeState& scaling,
                               i32 party_avg_level, bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const Enemy& def = battle.enemy_defs[i];
@@ -394,7 +394,7 @@ void SpawnBattleEnemyEntities(sim::EntityStore& reg, BattleScene& battle, const 
         attrs.level = static_cast<i64>(std::max<u32>(1u, def.level));
         attrs.accuracy = kDefaultEnemyAccuracyPct;
         const bool is_boss = encounter_is_boss || def.boss;
-        battle::ScaleEnemyAttributes(scaling, def, party_avg_level, is_boss, attrs);
+        extras::ScaleEnemyAttributes(scaling, def, party_avg_level, is_boss, attrs);
         reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
         reg.emplace<party::ResolvedAttributes>(e, attrs);
 
@@ -476,7 +476,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         }
         (void)reg.get_or_emplace<party::PartyCondition>(m);
     }
-    const i32 party_avg_level = battle::ComputePartyAverageLevel(reg, m_roster.active_members);
+    const i32 party_avg_level = extras::ComputePartyAverageLevel(reg, m_roster.active_members);
     const bool encounter_is_boss = m_bosses.Find(encounter_id) != nullptr;
     SpawnBattleEnemyEntities(reg, battle, m_scaling_state, party_avg_level, encounter_is_boss);
 
@@ -636,14 +636,14 @@ void ShellHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::Catal
 
 bool ShellHost::QuickSave() {
     if (std::holds_alternative<TitleScene>(m_scene) || std::holds_alternative<BattleScene>(m_scene)) return false;
-    if (!SaveToSlot(bof3::core::kQuickSaveSlot)) return false;
+    if (!SaveToSlot(extras::kQuickSaveSlot)) return false;
     ShowToast("Quick-Saved");
     PlaySfxCue(sfx::kConfirm);
     return true;
 }
 
 bool ShellHost::QuickLoad() {
-    if (!LoadFromSlot(bof3::core::kQuickSaveSlot)) return false;
+    if (!LoadFromSlot(extras::kQuickSaveSlot)) return false;
     ShowToast("Quick-Loaded");
     PlaySfxCue(sfx::kConfirm);
     return true;
@@ -676,7 +676,7 @@ void ShellHost::SetPartyLimit(u32 limit) {
         SyncFieldPartyForms(*field);
         SyncFieldPartyPositions(*field, true);
     }
-    bof3::core::OnPartyStateAchievements(m_achievements, m_roster.active_members.size(), 1, m_tick_count);
+    extras::OnPartyStateAchievements(m_achievements, m_roster.active_members.size(), 1, m_tick_count);
 }
 
 void ShellHost::ApplyEnhancedVanillaCaps(bool vanilla) noexcept {

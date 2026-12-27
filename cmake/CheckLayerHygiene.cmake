@@ -172,7 +172,11 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("upward include in engine/modding" "-i;-g;!engine/modding/tests/**"
 		"${_inc_re}(openbof3?|games|sdk)/" engine/modding)
 	_rg_check("DAG violation in games/bof3/assets/" "-i;-g;!**/tests/**"
-		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/assets)
+		"${_inc_re}(games/)?bof3/(extras|systems|story|render)/" games/bof3/assets)
+	_rg_check("DAG violation in games/bof3/extras/" "-i;-g;!**/tests/**;-g;!games/bof3/extras/scene/**"
+		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/extras)
+	_rg_check("DAG violation in games/bof3/extras/scene/" "-i;-g;!**/tests/**"
+		"${_inc_re}(games/)?bof3/render/" games/bof3/extras/scene)
 	_rg_check("DAG violation in games/bof3/systems/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/" games/bof3/systems)
 	_rg_check("DAG violation in games/bof3/story/" "-i;-g;!**/tests/**"

@@ -1,4 +1,4 @@
-#include <bof3/systems/battle/scaling_runtime.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
@@ -382,7 +382,7 @@ void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::Rin
 
 void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const sim::Entity> party,
                            Span<const sim::Entity> enemies, BattleScene& battle) {
-    battle::AoeCritPresentationLatch crit_latch{};
+    extras::AoeCritPresentationLatch crit_latch{};
     for (const auto& ev : events) {
         usize slot = 0u;
         bool is_party = false;
@@ -526,7 +526,7 @@ void ApplyBattleRoundRegen(ShellHost& host, BattleScene& battle) {
         req.is_boss = is_boss_enc || battle.enemy_defs[i].boss;
         req.curve = scaling.active_curve;
         req.world_tier = scaling.dragon_tier;
-        const i64 regen = battle::EvaluateScaledTurnRegen(scaling, res->max_hp, req);
+        const i64 regen = extras::EvaluateScaledTurnRegen(scaling, res->max_hp, req);
         if (regen > 0) vit->hp = std::min(res->max_hp, vit->hp + regen);
     }
 }
@@ -553,19 +553,19 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
         }
         battle.phase = BattlePhase::Victory;
         const bool enc_boss = host.Bosses().Find(battle.encounter_id) != nullptr;
-        const std::vector<Enemy> reward_defs = battle::BuildScaledRewardDefs(
-            host.ScalingState(), battle.enemy_defs, battle::ComputePartyAverageLevel(reg, party), enc_boss,
+        const std::vector<Enemy> reward_defs = extras::BuildScaledRewardDefs(
+            host.ScalingState(), battle.enemy_defs, extras::ComputePartyAverageLevel(reg, party), enc_boss,
             host.EnhancedSettings().exp_mult_pct, host.EnhancedSettings().currency_mult_pct);
         battle.end_state = story::battle::BatlEndOverlay::BeginVictory(
             reg, reward_defs, party, combat_opts, battle.resolver, host.BattleRng(), &host.Inventory(), &host.Bus());
         ApplyVictoryLevelUps(host, battle);
-        bof3::core::OnBattleVictoryAchievements(host.Achievements(), battle.encounter_id, enc_boss,
-                                                host.ScalingState().dragon_tier, host.TickCount());
+        extras::OnBattleVictoryAchievements(host.Achievements(), battle.encounter_id, enc_boss,
+                                            host.ScalingState().dragon_tier, host.TickCount());
         i64 max_lvl = 1;
         for (const sim::Entity m : party) {
             if (const auto* b = reg.try_get<party::BaseAttributes>(m)) max_lvl = std::max(max_lvl, b->level);
         }
-        bof3::core::OnPartyStateAchievements(host.Achievements(), party.size(), max_lvl, host.TickCount());
+        extras::OnPartyStateAchievements(host.Achievements(), party.size(), max_lvl, host.TickCount());
         battle.banner = battle.boss_ctx.retreat_triggered
                             ? Str{"The enemy retreated!"}
                             : std::format("Victory! +{} EXP  +{} Z", battle.end_state.rewards.total_xp,
@@ -694,7 +694,7 @@ void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
     battle::CombatOptions combat_opts{};
     combat_opts.vanilla_caps = host.ScalingState().vanilla_caps;
     combat_opts.scaling = &host.ScalingState();
-    combat_opts.party_avg_level = battle::ComputePartyAverageLevel(reg, party);
+    combat_opts.party_avg_level = extras::ComputePartyAverageLevel(reg, party);
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(reg, battle.enemies, party, battle);

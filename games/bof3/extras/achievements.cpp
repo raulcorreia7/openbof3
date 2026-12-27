@@ -1,8 +1,8 @@
-#include <bof3/systems/core/bof3_achievements.hpp>
+#include <bof3/extras/achievements.hpp>
 
 #include <array>
 
-namespace bof3::core {
+namespace bof3::extras {
 namespace {
 
 constexpr u16 kMyriaBossId = 55u;
@@ -76,4 +76,4 @@ void OnFairyBuildAchievement(::core::AchievementRegistry& registry, u64 tick) {
     (void)registry.Unlock(StrID(achievement_id::kFairyArchitect), tick);
 }
 
-} // namespace bof3::core
+} // namespace bof3::extras

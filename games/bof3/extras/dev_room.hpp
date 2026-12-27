@@ -10,7 +10,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
-namespace bof3::scene {
+namespace bof3::extras {
 
 using ::core::f32;
 using ::core::Span;
@@ -85,4 +85,4 @@ struct DevRoomEntitySpec {
 [[nodiscard]] const DevRoomEntitySpec* FindDevRoomEntity(u32 placement_id) noexcept;
 void BuildDevRoomFieldMap(FieldMap& out_map);
 
-} // namespace bof3::scene
+} // namespace bof3::extras

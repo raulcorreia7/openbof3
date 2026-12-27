@@ -1,6 +1,7 @@
 #pragma once
 
-// Unrestricted player-facing gameplay and QoL settings plus fixed-capacity zero-alloc HUD toast state.
+// Opt-in player-facing gameplay and QoL settings plus fixed-capacity zero-alloc HUD toast state.
+// Defaults strictly preserve unmodified classic behavior.
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -9,7 +10,7 @@
 #include <array>
 #include <cstring>
 
-namespace bof3::core {
+namespace bof3::extras {
 
 using ::core::i32;
 using ::core::StrView;
@@ -65,4 +66,4 @@ struct HudToastState {
     [[nodiscard]] StrView View() const noexcept { return StrView{text.data(), length}; }
 };
 
-} // namespace bof3::core
+} // namespace bof3::extras

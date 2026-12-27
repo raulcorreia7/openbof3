@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+namespace bof3::extras {
+struct ScalingRuntimeState;
+}
+
 namespace bof3::battle {
 
 using ::core::i64;
@@ -66,14 +70,12 @@ struct ExperienceProgress {
     i64 total_exp = 0;
 };
 
-struct ScalingRuntimeState;
-
 struct CombatOptions {
     bool vanilla_caps = true;
     bool heal_on_undead = true;
     sim::RngMode rng_mode = sim::RngMode::Original;
     bool midas_stone = false;
-    const ScalingRuntimeState* scaling = nullptr;
+    const extras::ScalingRuntimeState* scaling = nullptr;
     ::core::i32 party_avg_level = 1;
 };
 

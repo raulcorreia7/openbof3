@@ -84,11 +84,6 @@ bool AddPartyMember(PartyRoster& roster, sim::Entity member, bool active = true)
 bool RemovePartyMember(PartyRoster& roster, sim::Entity member);
 bool SwapActiveReserve(PartyRoster& roster, sim::Entity active_member, sim::Entity reserve_member);
 bool SetPartyLeader(PartyRoster& roster, sim::Entity member);
-[[nodiscard]] bool CanSwapPartyMember(const sim::EntityStore& reg, const PartyRoster& roster, sim::Entity candidate,
-                                      PartyChangeMode mode) noexcept;
-bool SwapPartyMemberAnywhere(sim::EntityStore& reg, PartyRoster& roster, sim::Entity active_member,
-                             sim::Entity candidate_member, PartyChangeMode mode,
-                             PartySwapSpriteReload* out_reload = nullptr, const io::Vfs* vfs = nullptr);
 
 // Dragon gene splicing helpers (triggers reactive stat recomputation).
 bool UnlockGene(sim::EntityStore& reg, sim::Entity actor, ::core::StrID gene_id);

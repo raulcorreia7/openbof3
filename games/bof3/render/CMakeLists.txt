@@ -19,8 +19,6 @@ add_library(bof3_render STATIC
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
-	scene/dev_room.cpp
-	scene/dev_room_roster.cpp
 	scene/scene_host.cpp
 	scene/session.cpp
 	scene/shell_battle.cpp
@@ -55,14 +53,14 @@ target_sources(bof3_render PUBLIC
 		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp
-		scene/dev_room.hpp
-		scene/scene_phase.hpp
 		scene/session.hpp
 		scene/world_map_render.hpp
 )
 target_link_libraries(bof3_render
 	PUBLIC
 		bof3::codecs
+		bof3::extras
+		bof3::extras_scene
 		bof3::systems
 		bof3::story
 		bof3::schema
