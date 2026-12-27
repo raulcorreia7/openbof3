@@ -64,9 +64,9 @@ include(cmake/Vendors.cmake)
 
 # The full runtime loads directory and archive packs. Embedded users of
 # engine::io can choose either adapter independently.
-set(BASE_BUILD_PLATFORM ON)
-set(BASE_ZIP ON)
-set(BASE_BUILD_RUNTIME ON)
+set(CORE_BUILD_PLATFORM ON)
+set(CORE_BUILD_ZIP ON)
+set(CORE_BUILD_RUNTIME ON)
 add_subdirectory(engine/core)
 add_subdirectory(sdk/abi)
 add_library(engine::game_abi ALIAS engine_game_sdk)

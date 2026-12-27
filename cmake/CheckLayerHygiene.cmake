@@ -191,7 +191,7 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("forbidden non-clean-room reference" "-i" "${_cleanroom_re}" engine hosts sdk games)
 
 	set(_cleanroom_targets)
-	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile justfile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
+	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
 		if(EXISTS "${ROOT}/${_t}")
 			list(APPEND _cleanroom_targets "${_t}")
 		endif()

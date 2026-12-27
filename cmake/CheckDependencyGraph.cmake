@@ -136,7 +136,7 @@ function(engine_check_dependency_graph)
 		get_target_property(directory "${target}" SOURCE_DIR)
 		file(RELATIVE_PATH path "${CMAKE_CURRENT_SOURCE_DIR}" "${directory}")
 		if(path MATCHES "^(engine|hosts|games|sdk)(/|$)" AND NOT kind STREQUAL "UTILITY"
-				AND NOT target MATCHES "(^test_|^base_purity$|_tests?$|_bench(marks)?$)"
+				AND NOT target MATCHES "(^test_|^core_purity$|_tests?$|_bench(marks)?$)"
 				AND NOT target IN_LIST present)
 			list(APPEND violations "unclassified target ${target} in ${path}")
 		endif()

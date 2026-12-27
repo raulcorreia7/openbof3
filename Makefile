@@ -27,9 +27,7 @@ ARGS ?=
 SEED ?= 1
 TRIALS ?= 5000
 DOMAIN ?=
-ARCHIVE ?=
-READERS ?= 1
-export SEED TRIALS DOMAIN ARCHIVE READERS
+export SEED TRIALS DOMAIN
 SANITIZER_ENV := ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:exitcode=91 LSAN_OPTIONS=exitcode=92 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 
 # Pass paths as data. Quotes, spaces and shell metacharacters must survive Make.
@@ -81,8 +79,8 @@ FORCE:
 dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev preset.
 	cmake --build --preset linux-dev -j $(JOBS) -- -l $(LOAD_LIMIT)
 
-build: $(BUILD_DIR)/build.ninja ## Build the playable game client, module, and importer for PRESET.
-	cmake --build --preset $(PRESET) --target host_desktop bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+build: $(BUILD_DIR)/build.ninja ## Build the playable game client, launcher, module, and importer for PRESET.
+	cmake --build --preset $(PRESET) --target host_desktop host_launcher bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)

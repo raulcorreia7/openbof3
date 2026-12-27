@@ -48,7 +48,7 @@ int WrapFsync(int fd) {
 }
 }
 
-TEST_CASE("base_platform_faults") {
+TEST_CASE("core_platform_faults") {
     namespace fs = std::filesystem;
     using io::VfsError;
     const fixtures::TemporaryDirectory temporary;

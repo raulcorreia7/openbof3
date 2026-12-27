@@ -13,11 +13,6 @@ add_executable(openbof_benchmarks
 	render_io.cpp
 	mdec_scaling.cpp
 )
-if(FOUNDATION_ZIP)
-	add_executable(archive_bench archive.cpp)
-	target_link_libraries(archive_bench PRIVATE engine::platform engine::core engine::warnings)
-	set_target_properties(archive_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
-endif()
 set_target_properties(openbof_benchmarks PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
 target_compile_features(openbof_benchmarks PRIVATE cxx_std_23)
 target_link_libraries(openbof_benchmarks

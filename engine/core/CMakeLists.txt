@@ -3,9 +3,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(EngineCore LANGUAGES CXX)
 endif()
 
-option(BASE_BUILD_PLATFORM "Build the host/platform filesystem adapters" OFF)
-option(BASE_ZIP "Build the archive reader over portable byte sources" OFF)
-option(BASE_BUILD_RUNTIME "Build the engine_core shared runtime library" OFF)
+option(CORE_BUILD_PLATFORM "Build the host/platform filesystem adapters" OFF)
+option(CORE_BUILD_ZIP "Build the archive reader over portable byte sources" OFF)
+option(CORE_BUILD_RUNTIME "Build the engine_core shared runtime library" OFF)
 
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 if(NOT COMMAND engine_library)
@@ -108,7 +108,7 @@ engine_library(engine_io
 	PUBLIC_LIBS engine::primitives
 )
 
-if(BASE_ZIP)
+if(CORE_BUILD_ZIP)
 	if(NOT TARGET ZLIB::ZLIB)
 		find_package(ZLIB 1.2.9 REQUIRED)
 	endif()
@@ -124,7 +124,7 @@ if(BASE_ZIP)
 	)
 endif()
 
-if(BASE_BUILD_PLATFORM)
+if(CORE_BUILD_PLATFORM)
 	if(WIN32)
 		set(engine_platform_os_source fs/windows.cpp fs/windows_files.cpp)
 	else()
@@ -149,7 +149,7 @@ if(BASE_BUILD_PLATFORM)
 		PUBLIC_LIBS engine::io
 		PRIVATE_LIBS engine::paths
 	)
-	if(BASE_ZIP)
+	if(CORE_BUILD_ZIP)
 		target_sources(engine_platform
 			PRIVATE zip/zip_file_mount.cpp
 			PUBLIC
@@ -162,7 +162,7 @@ if(BASE_BUILD_PLATFORM)
 	endif()
 endif()
 
-if(BASE_BUILD_RUNTIME)
+if(CORE_BUILD_RUNTIME)
 	find_package(Threads REQUIRED)
 	if(NOT TARGET ZLIB::ZLIB)
 		find_package(ZLIB 1.2.9 REQUIRED)
@@ -351,7 +351,7 @@ endif()
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 	find_package(Threads REQUIRED)
 	if(NOT CMAKE_CROSSCOMPILING)
-		add_test(NAME base_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
+		add_test(NAME core_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
 			--build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
 			--build-generator "${CMAKE_GENERATOR}" --build-config "$<CONFIG>"
 			--build-options "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
@@ -359,23 +359,23 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 	endif()
 
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		engine_test(base_platform_faults_tests
-			TEST_NAME base_platform_faults
+		engine_test(core_platform_faults_tests
+			TEST_NAME core_platform_faults
 			SOURCES tests/faults.cpp
 			LIBS engine::platform
 		)
-		target_link_options(base_platform_faults_tests PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
+		target_link_options(core_platform_faults_tests PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
 	endif()
 
 	# A host or OS header reached from a primitive or io header resolves to poison and fails that build.
-	add_library(base_purity OBJECT EXCLUDE_FROM_ALL tests/purity.cpp ${engine_io_sources})
-	target_include_directories(base_purity BEFORE PRIVATE tests/fixtures/poison)
-	target_link_libraries(base_purity PRIVATE engine::primitives)
+	add_library(core_purity OBJECT EXCLUDE_FROM_ALL tests/purity.cpp ${engine_io_sources})
+	target_include_directories(core_purity BEFORE PRIVATE tests/fixtures/poison)
+	target_link_libraries(core_purity PRIVATE engine::primitives)
 	if(CMAKE_CONFIGURATION_TYPES)
-		set(_base_purity_config_args --config "$<CONFIG>")
+		set(_core_purity_config_args --config "$<CONFIG>")
 	endif()
-	add_test(NAME base_purity COMMAND
-		"${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target base_purity ${_base_purity_config_args})
+	add_test(NAME core_purity COMMAND
+		"${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target core_purity ${_core_purity_config_args})
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
@@ -413,7 +413,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/json_toml_test.cpp
 		LIBS engine::core engine::platform engine::paths Threads::Threads
 	)
-	if(BASE_ZIP)
+	if(CORE_BUILD_ZIP)
 		target_sources(engine_core_tests PRIVATE tests/zip_mount.cpp)
 		target_link_libraries(engine_core_tests PRIVATE ZLIB::ZLIB)
 	endif()
