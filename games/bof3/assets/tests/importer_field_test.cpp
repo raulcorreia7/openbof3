@@ -1304,11 +1304,13 @@ TEST_CASE("Field animation validates show steps, boundaries, and all 200 USA are
         const auto raw = disc.ReadFile(path);
         REQUIRE(raw.has_value());
         usize found = 0;
-        for (const auto& entry : ParseEmi(*raw).entries) {
+        const auto emi = ParseEmi(*raw);
+        for (const auto& entry : emi.entries) {
             if (entry.file_type != 0 || entry.ram_ptr != kUsaAddresses.area_script) continue;
             ++found;
             CHECK(ValidFieldAnimation(entry.payload, entry.payload));
-            for (const auto& part : ParseScript(entry.payload).Sections())
+            const auto script = ParseScript(entry.payload);
+            for (const auto& part : script.Sections())
                 for (const auto& rec : part.records) {
                     ++records;
                     if (rec) steps += rec->steps.size();
