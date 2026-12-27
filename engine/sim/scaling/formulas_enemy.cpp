@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace sim::scaling {
 namespace {
@@ -42,7 +43,7 @@ void SetEnemyTypeScalingOverride(core::u8 enemy_type, const EnemyScalingOverride
 }
 
 void SetEncounterScalingOverride(int encounter_id, const EnemyScalingOverride& override_cfg) noexcept {
-    if (encounter_id < 0 || static_cast<core::usize>(encounter_id) >= kEncounterOverrideSlots) {
+    if (std::cmp_less(encounter_id, 0) || std::cmp_greater_equal(encounter_id, kEncounterOverrideSlots)) {
         return;
     }
     EnemyScalingOverride entry = override_cfg;
@@ -80,10 +81,10 @@ EnemyScalingOverride ResolveEnemyScalingOverride(int enemy_type, int encounter_i
     if (family != EnemyFamily::None && fam_idx < kFamilyOverrideSlots) {
         combined.Compose(s_family_overrides[fam_idx]);
     }
-    if (enemy_type >= 0 && static_cast<core::usize>(enemy_type) < kEnemyTypeOverrideSlots) {
+    if (std::cmp_greater_equal(enemy_type, 0) && std::cmp_less(enemy_type, kEnemyTypeOverrideSlots)) {
         combined.Compose(s_enemy_type_overrides[static_cast<core::usize>(enemy_type)]);
     }
-    if (encounter_id >= 0 && static_cast<core::usize>(encounter_id) < kEncounterOverrideSlots) {
+    if (std::cmp_greater_equal(encounter_id, 0) && std::cmp_less(encounter_id, kEncounterOverrideSlots)) {
         combined.Compose(s_encounter_overrides[static_cast<core::usize>(encounter_id)]);
     }
     return combined;

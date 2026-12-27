@@ -83,6 +83,18 @@ constexpr i32 kMaxChannel = 255;
 constexpr i32 kWrapModMask = 511;
 constexpr usize kWrapClampLutSize = 513u; // [0..511] + carry (0 or 1).
 constexpr u32 kOpaqueAlphaU32 = 0xFF000000u;
+constexpr i32 kYcbcrHalfOffset = 256;
+constexpr i32 kYcbcrRoundBitShift = 7;
+constexpr u32 kGreenChannelShift = 8u;
+constexpr u32 kBlueChannelShift = 16u;
+constexpr usize kChromaOffsetTr = 4u;
+constexpr usize kChromaOffsetBl = 32u;
+constexpr usize kChromaOffsetBr = 36u;
+constexpr usize kLumaBrIndex = 3u;
+constexpr u8 kLumaDcMaskBit0 = 4u;
+constexpr u8 kLumaDcMaskBit1 = 8u;
+constexpr u8 kLumaDcMaskBit2 = 16u;
+constexpr u8 kLumaDcMaskBit3 = 32u;
 constexpr usize kDcTableSize = 9u;
 constexpr usize kWordPairBytes = 4u;
 constexpr u32 kWordPairBits = 32u;
@@ -371,11 +383,11 @@ private:
 };
 
 [[nodiscard]] i16 DcOnlyPixel(i16 dc) noexcept {
-    constexpr i32 v_scale = kBasis[0] >> kIdctVerticalShift;
-    constexpr i32 h_scale = kBasis[0] >> kIdctHorizontalShift;
+    constexpr i32 kVScale = kBasis[0] >> kIdctVerticalShift;
+    constexpr i32 kHScale = kBasis[0] >> kIdctHorizontalShift;
     const i32 v_out =
-        WrapSigned(((i32{dc} * v_scale) >> kIdctProductShift) >> kIdctVerticalOutShift, kIdctVerticalBits);
-    const i32 h_out = (v_out * h_scale) >> kIdctProductShift;
+        WrapSigned(((i32{dc} * kVScale) >> kIdctProductShift) >> kIdctVerticalOutShift, kIdctVerticalBits);
+    const i32 h_out = (v_out * kHScale) >> kIdctProductShift;
     return static_cast<i16>(std::clamp((WrapSigned(h_out, kIdctHorizontalBits) + kIdctBias) >> kIdctOutShift,
                                        kSignedByteMin, kSignedByteMax));
 }
@@ -454,7 +466,7 @@ enum class AcStatus : u8 {
     if (fast.kind == AcKind::Short) {
         bits.Consume(fast.bits);
         run = fast.run;
-        level = fast.level;
+        level = i32{i16{fast.level}};
         return AcStatus::Symbol;
     }
     if (fast.kind == AcKind::Eob) {
@@ -487,7 +499,8 @@ enum class AcStatus : u8 {
 }
 
 [[nodiscard]] i32 DecodeDcExtra(i32 raw, u8 size) noexcept {
-    const i32 half = 1 << (size - 1u);
+    if (size == 0u || size >= kWordBits) return 0;
+    const auto half = static_cast<i32>(1u << (size - 1u));
     return raw < half ? (raw - (2 * half - 1)) : raw;
 }
 
@@ -609,12 +622,12 @@ struct ChromaParams {
     const i32 chroma_g = kYcbcrCbToG * blue + ((kYcbcrCrToG * red) & kYcbcrGreenAlignMask);
     const i32 chroma_b = kYcbcrCbToB * blue;
     return ChromaParams{
-        (chroma_r >> kIdctOutShift) + 256,
-        (chroma_g >> kIdctOutShift) + 256,
-        (chroma_b >> kIdctOutShift) + 256,
-        kWrapClampLut.data() + ((chroma_r >> 7) & 1),
-        kWrapClampLut.data() + ((chroma_g >> 7) & 1),
-        kWrapClampLut.data() + ((chroma_b >> 7) & 1),
+        (chroma_r >> kIdctOutShift) + kYcbcrHalfOffset,
+        (chroma_g >> kIdctOutShift) + kYcbcrHalfOffset,
+        (chroma_b >> kIdctOutShift) + kYcbcrHalfOffset,
+        kWrapClampLut.data() + ((chroma_r >> kYcbcrRoundBitShift) & 1),
+        kWrapClampLut.data() + ((chroma_g >> kYcbcrRoundBitShift) & 1),
+        kWrapClampLut.data() + ((chroma_b >> kYcbcrRoundBitShift) & 1),
     };
 }
 
@@ -622,7 +635,7 @@ struct ChromaParams {
     const u32 r = c.r_lut[(luma + c.r_hi) & kWrapModMask];
     const u32 g = c.g_lut[(luma + c.g_hi) & kWrapModMask];
     const u32 b = c.b_lut[(luma + c.b_hi) & kWrapModMask];
-    return r | (g << 8u) | (b << 16u) | kOpaqueAlphaU32;
+    return r | (g << kGreenChannelShift) | (b << kBlueChannelShift) | kOpaqueAlphaU32;
 }
 
 template <usize kChannels> void WritePixelLut(byte* dst, i32 luma, const ChromaParams& c) noexcept {
@@ -748,20 +761,22 @@ void WriteMacroblock(MutByteSpan output, u16 width, u16 height, u32 bx, u32 by, 
     if (bx + kMacroblockDim <= width && by + kMacroblockDim <= height) {
         byte* mb_base = output.data() + usize{by} * row_stride + usize{bx} * kChannels;
         WriteSubblock<kChannels>(mb_base, row_stride, mb.cr, mb.cb, cr_is_dc, cb_is_dc, mb.cr_dc, mb.cb_dc, 0u,
-                                 mb.y_blk[0], (mb.dc_mask & 4u) != 0u, mb.y_dc[0]);
+                                 mb.y_blk[0], (mb.dc_mask & kLumaDcMaskBit0) != 0u, mb.y_dc[0]);
         WriteSubblock<kChannels>(mb_base + kBlockDim * kChannels, row_stride, mb.cr, mb.cb, cr_is_dc, cb_is_dc,
-                                 mb.cr_dc, mb.cb_dc, 4u, mb.y_blk[1], (mb.dc_mask & 8u) != 0u, mb.y_dc[1]);
+                                 mb.cr_dc, mb.cb_dc, kChromaOffsetTr, mb.y_blk[1], (mb.dc_mask & kLumaDcMaskBit1) != 0u,
+                                 mb.y_dc[1]);
         WriteSubblock<kChannels>(mb_base + kBlockDim * row_stride, row_stride, mb.cr, mb.cb, cr_is_dc, cb_is_dc,
-                                 mb.cr_dc, mb.cb_dc, 32u, mb.y_blk[2], (mb.dc_mask & 16u) != 0u, mb.y_dc[2]);
+                                 mb.cr_dc, mb.cb_dc, kChromaOffsetBl, mb.y_blk[2], (mb.dc_mask & kLumaDcMaskBit2) != 0u,
+                                 mb.y_dc[2]);
         WriteSubblock<kChannels>(mb_base + kBlockDim * row_stride + kBlockDim * kChannels, row_stride, mb.cr, mb.cb,
-                                 cr_is_dc, cb_is_dc, mb.cr_dc, mb.cb_dc, 36u, mb.y_blk[3], (mb.dc_mask & 32u) != 0u,
-                                 mb.y_dc[3]);
+                                 cr_is_dc, cb_is_dc, mb.cr_dc, mb.cb_dc, kChromaOffsetBr, mb.y_blk[kLumaBrIndex],
+                                 (mb.dc_mask & kLumaDcMaskBit3) != 0u, mb.y_dc[kLumaBrIndex]);
         return;
     }
     if (cr_is_dc) mb.cr.fill(mb.cr_dc);
     if (cb_is_dc) mb.cb.fill(mb.cb_dc);
     for (usize i = 0u; i < kLumaBlocksPerMb; ++i) {
-        if ((mb.dc_mask & static_cast<u8>(4u << i)) != 0u) mb.y_blk[i].fill(mb.y_dc[i]);
+        if ((mb.dc_mask & static_cast<u8>(kLumaDcMaskBit0 << i)) != 0u) mb.y_blk[i].fill(mb.y_dc[i]);
     }
     for (u32 ly = 0u; ly < static_cast<u32>(kMacroblockDim); ++ly) {
         const u32 py = by + ly;
@@ -810,7 +825,7 @@ std::expected<void, std::string_view> DecodeImpl(ByteSpan bytes, u16 width, u16 
             for (usize i = 0u; i < kLumaBlocksPerMb; ++i) {
                 const auto y_dc = DecodeBlock(bits, qscale, version, true, dc_y, mb.y_dc[i], mb.y_blk[i]);
                 if (!y_dc) return std::unexpected(y_dc.error());
-                if (*y_dc) mb.dc_mask |= static_cast<u8>(4u << i);
+                if (*y_dc) mb.dc_mask |= static_cast<u8>(kLumaDcMaskBit0 << i);
             }
             WriteMacroblock<kChannels>(output, width, height, mx * static_cast<u32>(kMacroblockDim),
                                        my * static_cast<u32>(kMacroblockDim), mb);

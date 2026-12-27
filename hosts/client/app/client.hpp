@@ -37,7 +37,7 @@ private:
     void OpenRuntimeModule();
     void ApplyRuntimeCliOverrides();
     void OpenTelemetry();
-    void RecordFrameTime(std::chrono::steady_clock::time_point start);
+    void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
     void OpenRmlOverlay();
     void OpenStreamAndMedia();

@@ -45,16 +45,17 @@ void RenderBattlePopups(const RetailUiPresenter& presenter, UiDrawBatch& out, co
     constexpr sdk::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
     constexpr sdk::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
     constexpr sdk::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr usize kPopupTextCap = 32u;
     for (const auto& pop : hud.popups) {
-        StackText<32> text_buf{};
+        StackText<kPopupTextCap> text_buf{};
         StrView text = "MISS";
         sdk::ColorRGBA col = kDmgColor;
         if (!pop.miss) {
             if (pop.heal) {
-                text_buf = FormatStack<32>("+{}", pop.amount);
+                text_buf = FormatStack<kPopupTextCap>("+{}", pop.amount);
                 col = kHealColor;
             } else {
-                text_buf = FormatStack<32>("{}", pop.amount);
+                text_buf = FormatStack<kPopupTextCap>("{}", pop.amount);
                 if (pop.critical) col = kCritColor;
             }
             text = text_buf.View();
@@ -315,7 +316,8 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         presenter.DrawWindow(out, skin, c, {cx, kCardY, kCardW, kCardH}, kDefaultWindowLayer);
 
         const bool ko = (card.hp <= 0);
-        const sdk::ColorRGBA name_col = ko ? kCriticalStatColor : (card.active_turn ? pal.accent : pal.text);
+        const sdk::ColorRGBA active_col = card.active_turn ? pal.accent : pal.text;
+        const sdk::ColorRGBA name_col = ko ? kCriticalStatColor : active_col;
         (void)presenter.DrawText(out, c, cx + kCardPadX, kCardY + kCardNameOffsetY, kSmallFontPx, card.name, name_col,
                                  kDefaultTextLayer, viewport_w, viewport_h);
         if (!card.status_tag.empty()) {
@@ -540,9 +542,8 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
     const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const SkinPalette pal = LookupSkinPalette(skin);
 
-    const StrView header_title = shop.Mode() == menu::ShopMode::Root
-                                     ? StrView{"Welcome!"}
-                                     : (shop.IsBuying() ? StrView{"Buy"} : StrView{"Sell"});
+    const StrView trade_title = shop.IsBuying() ? StrView{"Buy"} : StrView{"Sell"};
+    const StrView header_title = shop.Mode() == menu::ShopMode::Root ? StrView{"Welcome!"} : trade_title;
     presenter.DrawHeaderBar(out, skin, c, header_title, kDefaultWindowLayer, viewport_w, viewport_h);
 
     presenter.DrawWindow(out, skin, c,

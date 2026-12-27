@@ -169,10 +169,12 @@ void MountDefaultProvider(io::AsyncVFS& vfs, StrView disc_path, i32 priority) {
 #endif
 }
 
+constexpr usize kMaxRmlDocBytes = usize{4u} << 20u;
+
 bool ReadVfsTextForRml(void* ctx, StrView path, Str& out) {
     const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
     if (vfs == nullptr || path.empty()) return false;
-    auto text = io::ReadText(vfs->Snapshot(), path, usize{4u} << 20u);
+    auto text = io::ReadText(vfs->Snapshot(), path, kMaxRmlDocBytes);
     if (!text) return false;
     out = std::move(*text);
     return true;
@@ -299,15 +301,17 @@ void Client::ConfigureBridgeAndPerf() {
         using core::operator""_id;
         bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
         if (!options.difficulty.empty()) {
+            constexpr i32 kDifficultyChallenge = 3;
+            constexpr i32 kDifficultyOverdrive = 4;
             i32 diff_code = 1;
             if (options.difficulty == "off" || options.difficulty == "classic") {
                 diff_code = 0;
             } else if (options.difficulty == "dynamic") {
                 diff_code = 2;
             } else if (options.difficulty == "challenge") {
-                diff_code = 3;
+                diff_code = kDifficultyChallenge;
             } else if (options.difficulty == "overdrive") {
-                diff_code = 4;
+                diff_code = kDifficultyOverdrive;
             }
             bridge.reload_options.emplace_back("difficulty"_id, diff_code);
         }
@@ -389,12 +393,13 @@ void Client::OpenTelemetry() {
     }
 }
 
-void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) {
+void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) const {
     if (!m_session.telemetry || !m_session.telemetry->frametime_csv.is_open()) return;
+    constexpr int kFrameTimePrecision = 3;
     const auto elapsed = std::chrono::steady_clock::now() - start;
     const f64 ms = std::chrono::duration<f64, std::milli>(elapsed).count();
     m_session.telemetry->frametime_csv << ++m_session.telemetry->frame_index << ',' << std::fixed
-                                       << std::setprecision(3) << ms << '\n';
+                                       << std::setprecision(kFrameTimePrecision) << ms << '\n';
 }
 
 void Client::CloseTelemetry() {
@@ -413,11 +418,11 @@ void Client::CloseTelemetry() {
         }
         std::ofstream trace_out(PathFromUtf8(m_session.telemetry->trace_path), std::ios::out | std::ios::trunc);
         if (trace_out) {
-            trace_out << "{\"traceEvents\":[";
+            trace_out << R"({"traceEvents":[)";
             for (usize i = 0u; i < snapshot.size(); ++i) {
                 if (i > 0u) trace_out << ',';
-                trace_out << "{\"name\":\"" << snapshot[i].name << "\",\"ph\":\"" << snapshot[i].phase
-                          << "\",\"ts\":" << snapshot[i].ts_us << ",\"pid\":1,\"tid\":1}";
+                trace_out << R"({"name":")" << snapshot[i].name << R"(","ph":")" << snapshot[i].phase << R"(","ts":)"
+                          << snapshot[i].ts_us << R"(,"pid":1,"tid":1})";
             }
             trace_out << "]}\n";
         }
@@ -524,7 +529,7 @@ void Client::OpenRmlOverlay() {
         std::ifstream rml_file(PathFromUtf8(options.ui_rml), std::ios::binary);
         if (rml_file.good()) {
             markup.assign((std::istreambuf_iterator<char>(rml_file)), std::istreambuf_iterator<char>());
-        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, usize{4u} << 20u)) {
+        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, kMaxRmlDocBytes)) {
             markup = std::move(*vfs_text);
         }
         if (!markup.empty()) (void)m_present.rml_ui.LoadDocumentFromMemory(markup);

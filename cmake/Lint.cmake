@@ -314,6 +314,7 @@ if(_run_ct_bin)
 				-j "${TIDY_JOBS}"
 				-quiet
 				-hide-progress
+				"-extra-arg=-Wno-ignored-gch"
 				"-config-file=${_tier_cfg}"
 				${_tier_patterns}
 			WORKING_DIRECTORY "${ROOT}"

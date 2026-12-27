@@ -68,15 +68,18 @@ flowchart LR
     engine_rhi_null --> engine_rhi_null_objects
     engine_rhi_null_objects --> engine_core
     engine_scalars
+    engine_scaling --> engine_scalars
+    engine_scaling_toml --> engine_scaling
     engine_sim --> engine_core
     engine_sim --> engine_game_sdk
     engine_slang --> engine_core
+    host_android_bridge --> engine_core
     host_desktop --> engine_client
     host_desktop --> engine_modding
-    openbof_editor_host --> engine_client
     host_headless --> engine_modding
     host_headless --> engine_platform
     host_headless --> engine_rhi_null
+    host_launcher --> engine_core
     engine_game_sdk(["engine_game_sdk"])
 ```
 
@@ -85,28 +88,19 @@ flowchart LR
 ```mermaid
 flowchart LR
     engine_game_sdk
-    engine_sdk --> engine_sdk_modding
-    engine_sdk_api --> engine_core
-    engine_sdk_api --> engine_primitives
-    engine_sdk_api --> engine_sim
-    engine_sdk_api --> engine_game_sdk
-    engine_sdk_client --> engine_client
-    engine_sdk_client --> engine_sdk_api
-    engine_sdk_modding --> engine_sdk_api
-    engine_sdk_modding --> engine_sdk_modding_host
-    engine_sdk_modding_data --> engine_primitives
-    engine_sdk_modding_host --> engine_paths
-    engine_sdk_modding_host --> engine_platform
-    engine_sdk_modding_host --> engine_sdk_modding_package
-    engine_sdk_modding_package --> engine_sdk_modding_data
-    engine_sdk_modding_package --> engine_pack
     engine_pack --> engine_io
     engine_pack --> engine_primitives
+    engine_sdk --> engine_pack
+    engine_sdk --> engine_sdk_api
+    engine_sdk_api --> engine_core
+    engine_sdk_api --> engine_game_sdk
+    engine_sdk_api --> engine_primitives
+    engine_sdk_api --> engine_sim
+    engine_sdk_client --> engine_client
+    engine_sdk_client --> engine_sdk_api
     engine_client(["engine_client"])
     engine_core(["engine_core"])
     engine_io(["engine_io"])
-    engine_paths(["engine_paths"])
-    engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_sim(["engine_sim"])
 ```
@@ -121,17 +115,19 @@ flowchart LR
     bof3_gameplay --> engine_scalars
     bof3_render --> bof3_codecs
     bof3_render --> bof3_story
-    bof3_render --> engine_platform
     bof3_schema --> bof3_gameplay
     bof3_schema --> engine_sdk_api
     bof3_story --> bof3_systems
     bof3_systems --> bof3_schema
     bof3_systems --> engine_core
+    bof3_systems --> engine_scaling
+    bof3_systems --> engine_scaling_toml
     engine_core(["engine_core"])
     engine_io(["engine_io"])
-    engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
+    engine_scaling(["engine_scaling"])
+    engine_scaling_toml(["engine_scaling_toml"])
     engine_sdk_api(["engine_sdk_api"])
 ```
 
@@ -139,6 +135,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    bof3_disc_provider --> bof3_importer
+    bof3_disc_provider --> engine_game_sdk
     bof3_emi --> bof3_formats
     bof3_emi --> bof3_gameplay
     bof3_emi --> engine_io
@@ -158,6 +156,7 @@ flowchart LR
     bof3_gameplay(["bof3_gameplay"])
     bof3_schema(["bof3_schema"])
     engine_core(["engine_core"])
+    engine_game_sdk(["engine_game_sdk"])
     engine_io(["engine_io"])
     engine_paths(["engine_paths"])
     engine_platform(["engine_platform"])

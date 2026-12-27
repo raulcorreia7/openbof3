@@ -1661,8 +1661,8 @@ TEST_CASE("bof3_shell: MatchInventoryStackItem preserves first-match parity and 
     collide_name.name = "item.0.2";
     content_a.items = {first, dup, collide_name};
 
-    CHECK(MatchInventoryStackItem(&content_a, "item.0.1"_id) == &content_a.items[0]);
-    CHECK(MatchInventoryStackItem(&content_a, "Healing Herb"_id) == &content_a.items[0]);
+    CHECK(MatchInventoryStackItem(&content_a, "item.0.1"_id) == content_a.items.data());
+    CHECK(MatchInventoryStackItem(&content_a, "Healing Herb"_id) == content_a.items.data());
     CHECK(MatchInventoryStackItem(&content_a, "item.0.2"_id) == &content_a.items[1]);
     CHECK(MatchInventoryStackItem(&content_a, "missing"_id) == nullptr);
 
@@ -1681,7 +1681,7 @@ TEST_CASE("bof3_shell: MatchInventoryStackItem preserves first-match parity and 
     b2.name = "Panacea";
     content_b.items = {b0, b1, b2};
 
-    CHECK(MatchInventoryStackItem(&content_b, "Antidote"_id) == &content_b.items[0]);
+    CHECK(MatchInventoryStackItem(&content_b, "Antidote"_id) == content_b.items.data());
     CHECK(MatchInventoryStackItem(&content_b, "item.0.3"_id) == &content_b.items[2]);
     CHECK(MatchInventoryStackItem(&content_b, "Healing Herb"_id) == nullptr);
 }
@@ -1991,9 +1991,9 @@ TEST_CASE(
     danger_zone.encounter_rate = 16u;
     area.music_zones.push_back(safe_zone);
     area.music_zones.push_back(danger_zone);
-    host.ApplyZoneEncounterRate(*field, area, {4.0f, 4.0f});
+    ShellHost::ApplyZoneEncounterRate(*field, area, {4.0f, 4.0f});
     CHECK(field->controller.EncounterThreshold() == 0u);
-    host.ApplyZoneEncounterRate(*field, area, {12.0f, 4.0f});
+    ShellHost::ApplyZoneEncounterRate(*field, area, {12.0f, 4.0f});
     CHECK(field->controller.EncounterThreshold() > 0u);
 
     // 3. CampMenu Magic tab rows 3 (Purify) and 4 (Revive) execute cleanly.

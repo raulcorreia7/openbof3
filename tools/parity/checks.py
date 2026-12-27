@@ -13,7 +13,6 @@ from typing import Any
 from .png import compare_pngs
 from .runners import run_openbof, run_reference
 
-
 DEFAULT_ORACLE_EXACT_KEYS: tuple[str, ...] = (
     "rng",
     "area",

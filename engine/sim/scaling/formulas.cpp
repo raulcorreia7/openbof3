@@ -378,10 +378,12 @@ struct EnemyAbilityRatioContext {
         stat_mult *= src_mult;
     }
     if (req.world_tier > kWorldTierNeutral) {
+        constexpr double kMinPartyDefDivisor = 0.1;
         const WorldTierProfile wt = EvalWorldTierProfile(
             req.world_tier, ResolvePartyAvgLevelForWorldTier(req.party_avg_level, req.enemy_effective_level),
             req.max_level, &cfg);
-        stat_mult *= req.is_party ? wt.party_offense_mult : (wt.ability_mult / std::max(0.1, wt.party_defense_mult));
+        stat_mult *= req.is_party ? wt.party_offense_mult
+                                  : (wt.ability_mult / std::max(kMinPartyDefDivisor, wt.party_defense_mult));
     }
     const double opposed_mult =
         EvalAbilityOpposedMult(atk_stat, req.defender_int, req.magic_int_scaling, req.curve, cfg);
@@ -501,8 +503,8 @@ core::i64 ScalingSystem::ResolveOnce(const ScalingPlan& plan) noexcept {
                               (plan.formation_mult - 1.0) + (plan.elemental_mult - 1.0) + (plan.triage_mult - 1.0);
     const bool is_combat = plan.outcome == OutcomeKind::Damage || plan.outcome == OutcomeKind::Heal ||
                            plan.outcome == OutcomeKind::RestoreAp;
-    const double combat_mult =
-        immune ? 0.0 : (is_combat ? std::max(kMinCombatModFloor, combat_raw) : std::max(0.0, combat_raw));
+    const double clamped_combat = is_combat ? std::max(kMinCombatModFloor, combat_raw) : std::max(0.0, combat_raw);
+    const double combat_mult = immune ? 0.0 : clamped_combat;
     const double macro_mult =
         plan.base_tier_mult * plan.boss_pressure_mult * plan.difficulty_bonus_mult * plan.economy_curve_mult;
     const double product =
@@ -653,7 +655,7 @@ core::i64 EvalEffectiveStat(core::i64 raw, core::i64 soft_cap, ScaleCurve curve,
     if (soft_cap <= 0 || raw <= soft_cap) {
         return raw;
     }
-    const double cap = static_cast<double>(soft_cap);
+    const auto cap = static_cast<double>(soft_cap);
     const double tail_k = ResolveConfig(config).Curve(curve).stat_tail_k;
     const double curved = cap * (1.0 + (tail_k * std::log(1.0 + ((static_cast<double>(raw) - cap) / cap))));
     constexpr core::i64 kMaxSafeStat = std::numeric_limits<core::i64>::max() / kStatCapDivisor;
@@ -771,7 +773,7 @@ core::u32 EvalPostTableExp(int row_index, int vanilla_rows, core::u64 base, core
     const double exp = ResolveConfig(config).Curve(curve).post_table_exp;
     const double total =
         static_cast<double>(base) + (static_cast<double>(step) * std::pow(static_cast<double>(k), exp));
-    const double limit = static_cast<double>(max_u32);
+    const auto limit = static_cast<double>(max_u32);
     if (!std::isfinite(total) || total >= limit) {
         return static_cast<core::u32>(max_u32);
     }

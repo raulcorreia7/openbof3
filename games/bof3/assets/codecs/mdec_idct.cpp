@@ -26,6 +26,10 @@ using core::u64;
 using core::u8;
 using core::usize;
 
+constexpr u32 kRowBitMask = 0xFFu;
+constexpr usize kSimdAlign16 = 16u;
+constexpr usize kSimdAlign32 = 32u;
+
 void Idct2dSingleColScalar(const Block& coeff, u32 rows, Block& output) noexcept {
     std::array<i32, kBlockDim> vert{};
     while (rows != 0u) {
@@ -35,10 +39,10 @@ void Idct2dSingleColScalar(const Block& coeff, u32 rows, Block& output) noexcept
         const i32* v_row = kVertBasis.data() + freq * kBlockDim;
         for (usize y = 0u; y < kBlockDim; ++y) vert[y] += (v * v_row[y]) >> kIdctProductShift;
     }
-    constexpr i32 h_scale = kHorizBasis[0];
+    constexpr i32 kHScale = kHorizBasis[0];
     for (usize y = 0u; y < kBlockDim; ++y) {
         const i32 v = WrapSigned(vert[y] >> kIdctVerticalOutShift, kIdctVerticalBits);
-        const i16 px = ClampIdctPixel((v * h_scale) >> kIdctProductShift);
+        const i16 px = ClampIdctPixel((v * kHScale) >> kIdctProductShift);
         const usize base = y * kBlockDim;
         for (usize x = 0u; x < kBlockDim; ++x) output[base + x] = px;
     }
@@ -109,7 +113,7 @@ __attribute__((target("avx2"))) void Idct2dSingleColAvx2(const Block& coeff, u32
     const __m256i wrapped = WrapSignedAvx2(_mm256_srai_epi32(vert, kIdctVerticalOutShift), kIdctVerticalBits);
     const __m256i h_prod =
         _mm256_srai_epi32(_mm256_mullo_epi32(wrapped, _mm256_set1_epi32(kHorizBasis[0])), kIdctProductShift);
-    alignas(16) std::array<i16, kBlockDim> col_px{};
+    alignas(kSimdAlign16) std::array<i16, kBlockDim> col_px{};
     _mm_store_si128(reinterpret_cast<__m128i*>(col_px.data()), ClampAndPackRowAvx2(h_prod));
     for (usize y = 0u; y < kBlockDim; ++y) {
         const __m128i row_px = _mm_set1_epi16(col_px[y]);
@@ -120,25 +124,25 @@ __attribute__((target("avx2"))) void Idct2dSingleColAvx2(const Block& coeff, u32
 __attribute__((target("avx2"))) void Idct2dAvx2(const Block& coeff, u8 nonzero_cols, u64 col_rows,
                                                 Block& output) noexcept {
     if (nonzero_cols == 1u) {
-        Idct2dSingleColAvx2(coeff, static_cast<u32>(col_rows & 0xFFu), output);
+        Idct2dSingleColAvx2(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
         return;
     }
 
     __m256i sums[kBlockDim];
-    for (usize y = 0u; y < kBlockDim; ++y) sums[y] = _mm256_setzero_si256();
+    for (__m256i& sum : sums) sum = _mm256_setzero_si256();
 
     u32 cols = nonzero_cols;
     while (cols != 0u) {
         const auto col = static_cast<usize>(std::countr_zero(cols));
         cols &= cols - 1u;
         const __m256i h_vec = _mm256_load_si256(reinterpret_cast<const __m256i*>(kHorizBasis.data() + col * kBlockDim));
-        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & 0xFFu);
+        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & kRowBitMask);
         if (rows == 1u) {
             const i32 v_dc = WrapSigned(
                 ((i32{coeff[col]} * kVertBasis[0]) >> kIdctProductShift) >> kIdctVerticalOutShift, kIdctVerticalBits);
             const __m256i h_line =
                 _mm256_srai_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(v_dc), h_vec), kIdctProductShift);
-            for (usize y = 0u; y < kBlockDim; ++y) sums[y] = _mm256_add_epi32(sums[y], h_line);
+            for (__m256i& sum : sums) sum = _mm256_add_epi32(sum, h_line);
             continue;
         }
         __m256i vert = _mm256_setzero_si256();
@@ -150,7 +154,7 @@ __attribute__((target("avx2"))) void Idct2dAvx2(const Block& coeff, u8 nonzero_c
                 _mm256_load_si256(reinterpret_cast<const __m256i*>(kVertBasis.data() + freq * kBlockDim));
             vert = _mm256_add_epi32(vert, _mm256_srai_epi32(_mm256_mullo_epi32(v, basis), kIdctProductShift));
         }
-        alignas(32) std::array<i32, kBlockDim> wrapped{};
+        alignas(kSimdAlign32) std::array<i32, kBlockDim> wrapped{};
         _mm256_store_si256(reinterpret_cast<__m256i*>(wrapped.data()),
                            WrapSignedAvx2(_mm256_srai_epi32(vert, kIdctVerticalOutShift), kIdctVerticalBits));
         for (usize y = 0u; y < kBlockDim; ++y) {
@@ -234,7 +238,7 @@ void Idct2dNeon(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
 
 void Idct2dScalar(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
     if (nonzero_cols == 1u) {
-        Idct2dSingleColScalar(coeff, static_cast<u32>(col_rows & 0xFFu), output);
+        Idct2dSingleColScalar(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
         return;
     }
     std::array<std::array<i32, kBlockDim>, kBlockDim> sums{};
@@ -242,7 +246,7 @@ void Idct2dScalar(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& outp
     while (cols != 0u) {
         const auto col = static_cast<usize>(std::countr_zero(cols));
         cols &= cols - 1u;
-        const u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & 0xFFu);
+        const u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & kRowBitMask);
         AccumulateColumnScalar(coeff, col, rows, sums);
     }
     for (usize y = 0u; y < kBlockDim; ++y) {

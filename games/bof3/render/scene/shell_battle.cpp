@@ -224,8 +224,9 @@ namespace {
     for (usize i = 0u; i < party.size(); ++i) {
         if (party[i] == actor) return static_cast<u8>(i);
     }
+    constexpr usize kEnemySlotOffset = 3u;
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
-        if (battle.enemies[i] == actor) return static_cast<u8>(3u + i);
+        if (battle.enemies[i] == actor) return static_cast<u8>(kEnemySlotOffset + i);
     }
     return 0u;
 }

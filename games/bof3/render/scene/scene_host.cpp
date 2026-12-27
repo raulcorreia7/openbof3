@@ -804,6 +804,10 @@ u32 ShellHost::ActivePlCharId() const noexcept {
         CharacterForm::None,
     };
     const auto& reg = m_world.Registry();
+    constexpr usize kSlotTeepo = 3u;
+    constexpr usize kSlotMomo = 4u;
+    constexpr usize kSlotPeco = 5u;
+    constexpr usize kSlotGarr = 6u;
     for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPlCharMemberCount; ++i) {
         const sim::Entity m = m_roster.active_members[i];
         if (!reg.valid(m)) continue;
@@ -817,16 +821,16 @@ u32 ShellHost::ActivePlCharId() const noexcept {
         case 2u:
             forms[i] = CharacterForm::Rei;
             break;
-        case 3u:
+        case kSlotTeepo:
             forms[i] = CharacterForm::Teepo;
             break;
-        case 4u:
+        case kSlotMomo:
             forms[i] = CharacterForm::Momo;
             break;
-        case 5u:
+        case kSlotPeco:
             forms[i] = CharacterForm::Peco;
             break;
-        case 6u:
+        case kSlotGarr:
             forms[i] = CharacterForm::Garr;
             break;
         default:

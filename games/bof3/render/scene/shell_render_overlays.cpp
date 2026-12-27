@@ -11,15 +11,17 @@
 namespace bof3::scene {
 namespace {
 
-template <usize N = 96u> struct StackText {
+constexpr usize kStackTextCap = 96u;
+
+template <usize N = kStackTextCap> struct StackText {
     std::array<char, N> buf{};
     usize len = 0u;
 
     [[nodiscard]] StrView View() const noexcept { return StrView{buf.data(), len}; }
 };
 
-template <usize N = 96u, class... Args>
-[[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) noexcept {
+template <usize N = kStackTextCap, class... Args>
+[[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) {
     StackText<N> out{};
     const auto res = std::format_to_n(out.buf.data(), static_cast<isize>(N - 1u), fmt, std::forward<Args>(args)...);
     out.len = static_cast<usize>(res.out - out.buf.data());
@@ -84,25 +86,25 @@ constexpr f32 kHudTextHeightPx = 9.0f;
     return "Village";
 }
 
-[[nodiscard]] StackText<96> ResolveBattleDropName(const GameContent* content, u32 item_id) noexcept {
+[[nodiscard]] StackText<kStackTextCap> ResolveBattleDropName(const GameContent* content, u32 item_id) {
     if (content != nullptr) {
         for (const Item& item : content->items) {
-            if (item.id == item_id && !item.name.empty()) return FormatStack<96>("{}", item.name);
+            if (item.id == item_id && !item.name.empty()) return FormatStack<kStackTextCap>("{}", item.name);
         }
     }
-    return FormatStack<96>("Item #{}", item_id);
+    return FormatStack<kStackTextCap>("Item #{}", item_id);
 }
 
-[[nodiscard]] StackText<96> ResolveBattleSkillName(const GameContent* content, u32 skill_id) noexcept {
+[[nodiscard]] StackText<kStackTextCap> ResolveBattleSkillName(const GameContent* content, u32 skill_id) {
     if (content != nullptr) {
         for (const Ability& ab : content->abilities) {
-            if (ab.id == skill_id && !ab.name.empty()) return FormatStack<96>("{}", ab.name);
+            if (ab.id == skill_id && !ab.name.empty()) return FormatStack<kStackTextCap>("{}", ab.name);
         }
         if (skill_id < content->abilities.size() && !content->abilities[skill_id].name.empty()) {
-            return FormatStack<96>("{}", content->abilities[skill_id].name);
+            return FormatStack<kStackTextCap>("{}", content->abilities[skill_id].name);
         }
     }
-    return FormatStack<96>("Skill #{}", skill_id);
+    return FormatStack<kStackTextCap>("Skill #{}", skill_id);
 }
 
 void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* content,
@@ -139,7 +141,7 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
     if (battle.end_state.step == story::battle::BatlEndStep::LevelUp) {
         (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Level Up!", pal.accent, text_layer,
                                  viewport_w, viewport_h);
-        StackText<96> learned_skill{};
+        StackText<kStackTextCap> learned_skill{};
         for (usize i = 0u; i < std::min<usize>(battle.level_ups.size(), kMaxLevelUpLines); ++i) {
             const auto& lu = battle.level_ups[i];
             const f32 base_y = kVicLevelStartY + static_cast<f32>(i) * kVicLevelStepY;

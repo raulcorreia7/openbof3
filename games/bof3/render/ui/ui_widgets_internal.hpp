@@ -29,15 +29,17 @@ inline constexpr ::core::i64 kLowStatDenominator = 4;
     return normal;
 }
 
-template <::core::usize N = 96u> struct StackText {
+inline constexpr ::core::usize kDefaultStackTextCap = 96u;
+
+template <::core::usize N = kDefaultStackTextCap> struct StackText {
     std::array<char, N> buf{};
     ::core::usize len = 0u;
 
     [[nodiscard]] ::core::StrView View() const noexcept { return ::core::StrView{buf.data(), len}; }
 };
 
-template <::core::usize N = 96u, class... Args>
-[[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) noexcept {
+template <::core::usize N = kDefaultStackTextCap, class... Args>
+[[nodiscard]] StackText<N> FormatStack(std::format_string<Args...> fmt, Args&&... args) {
     StackText<N> out{};
     const auto res =
         std::format_to_n(out.buf.data(), static_cast<::core::isize>(N - 1u), fmt, std::forward<Args>(args)...);
