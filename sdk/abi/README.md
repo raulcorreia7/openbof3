@@ -86,9 +86,9 @@ An embedded build leaves the campaign, example, presentation libraries and impor
 ## Run the SDK tests
 
 ```sh
-cmake --preset linux-sdk
-cmake --build --preset linux-sdk
-ctest --preset linux-sdk
+cmake --preset linux-release -B build/sdk-build -DENGINE_BUILD_BOF3=OFF -DENGINE_BUILD_CLIENT=OFF
+cmake --build build/sdk-build
+ctest --test-dir build/sdk-build --output-on-failure
 ```
 
 The external examples under `sdk/tests/external` run data, updates and final fixes before freezing prototypes and starting control. See the [modding guide](../../docs/architecture/modding-and-assets.md) for ordering, validation and reload behavior.

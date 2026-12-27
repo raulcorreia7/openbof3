@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  linux-debug:
+  linux-dev:
     if: >-
       ${{
         github.event_name != 'pull_request'
@@ -76,10 +76,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-${{ runner.os }}-linux-debug-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-linux-debug-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
-            ccache-${{ runner.os }}-linux-debug-
+            ccache-${{ runner.os }}-linux-dev-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-linux-dev-
       - name: Run fast static checks (hygiene, docs, luau, ast-grep)
         run: |
           make hygiene
@@ -93,15 +93,13 @@ jobs:
           fi
       - name: Configure, build and test
         run: |
-          cmake --preset linux-debug \
-            -DENGINE_PCH=ON \
-            -DCMAKE_C_FLAGS_DEBUG="-Og -g1" \
-            -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1" \
+          cmake --preset linux-dev \
+            -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          make test PRESET=linux-debug JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+          make test PRESET=linux-dev JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Verify interface header sets
-        run: cmake --build build/linux-debug --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
+        run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
       - name: Build and test standalone gameplay packages
         run: make gameplay BENCH=0 JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Show ccache statistics

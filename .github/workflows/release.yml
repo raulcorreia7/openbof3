@@ -73,19 +73,19 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-linux-game-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          key: ccache-${{ runner.os }}-linux-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
-            ccache-${{ runner.os }}-linux-game-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
-            ccache-${{ runner.os }}-linux-game-release-
+            ccache-${{ runner.os }}-linux-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-linux-release-
 
       - name: Configure and package Linux x64 release
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          cmake --preset linux-game \
+          cmake --preset linux-release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          python3 -B tools/package_linux.py build/linux-game "dist/openbof-${VERSION}-linux-x64" --game --jobs "$(nproc)"
+          python3 -B tools/package_linux.py build/linux-release "dist/openbof-${VERSION}-linux-x64" --game --jobs "$(nproc)"
           tar -C dist -czf "dist/openbof-${VERSION}-linux-x64.tar.gz" "openbof-${VERSION}-linux-x64"
           (
             cd dist

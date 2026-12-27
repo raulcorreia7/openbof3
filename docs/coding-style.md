@@ -25,7 +25,7 @@ Guidelines:
 - Use strict typed interfaces, ABIs, and arguments; prefer clear data structures over clever code unless profiling shows a measurable gain; and normalize edge cases at the seam so callers run one uniform main path (for example `client::ViewportProjection` handles any positive finite aspect ratio with one Hor+ formula).
 - Keep hot-path data contiguous and data-oriented, and avoid heap allocation in steady-state simulation, render, and real-time audio callbacks.
 - Keep game modules dynamically loaded (`game.{so,dylib,dll}`) behind pure C11 or declared SDK contracts. Do not link `engine_client`, `libSDL3`, or `bof3_importer` into `engine_sim`, `game.so`, or `host_headless`.
-- Keep every public header self-contained; verify with `cmake --build --preset linux-debug --target all_verify_interface_header_sets`.
+- Keep every public header self-contained; verify with `make headers`.
 
 ## Authoritative engine and Rust FFI boundary
 
@@ -108,8 +108,8 @@ Run from the repository root with your pinned toolchain on `PATH`:
 make format CHECK=1
 make hygiene
 make check-fast
-make lint PRESET=linux-debug
-cmake --build --preset linux-debug --target all_verify_interface_header_sets
+make lint PRESET=linux-dev
+make headers
 python3 tools/check_docs.py
 python3 tools/check_luau.py
 ```

@@ -16,8 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_linux as packager
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK_BUILD = ROOT / "build/linux-sdk"
-GAME_BUILD = ROOT / "build/linux-game"
+GAME_BUILD = ROOT / "build/linux-release"
 
 
 def _sha256(path: Path) -> str:
@@ -46,7 +45,7 @@ class PackageLinuxTest(unittest.TestCase):
             "lib/bof3_importer.so",
         )
         if not all((GAME_BUILD / name).is_file() for name in required):
-            self.skipTest("build the game preset with make bundle first")
+            self.skipTest("build the release preset with make bundle first")
         patchelf = _patchelf()
         if not Path(patchelf).is_file():
             self.skipTest("patchelf is missing")

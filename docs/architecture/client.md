@@ -5,7 +5,7 @@
 Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/libbof3_game`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
 
 ```sh
-build/linux-debug/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
+build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
 ```
 
 | Flag                          | Values / effect                                                                  |
@@ -122,13 +122,13 @@ With `BOF3_DISC` set, select archives from one texture edition. Add one `--mod` 
 ```sh
 make game
 packs="/path/to/your/packs"
-build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.zip" --mod "$packs/faithful-menus-01.zip"
+build/linux-release/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.zip" --mod "$packs/faithful-menus-01.zip"
 ```
 
 For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys. Pass the catalog alone for verification. The default loads only the textures. Add `--profile` **before the catalog** to include the edition’s display archive and render replacement detail at 4×. The client’s own `--profile DIR` argument still selects a save directory.
 
 ```sh
-python3 games/bof3/tools/edition.py --profile "$packs/catalog.json" build/linux-game/bin/openbof --disc "$BOF3_DISC"
+python3 games/bof3/tools/edition.py --profile "$packs/catalog.json" build/linux-release/bin/openbof --disc "$BOF3_DISC"
 ```
 
 A v1 texture ZIP archive has a root `mod.toml` with `api_version = 1`, `textures = true`, a name and an ID equal to the filename stem. Place RGB or RGBA PNGs under `media/render/<width>x<height>-<hash>.png`. Use the native dimensions in the key and exactly four times those dimensions in the image. The hash is 16 lowercase hex digits of FNV-1a64 over the native decoded RGBA bytes, including the palette choice and original mask bit. A raw, tightly packed 4× RGBA8 file with the same stem and `.rgba` extension wins over a PNG in the same pack.
@@ -239,6 +239,6 @@ python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
 
 For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
 
-Run `python3 -B games/bof3/tools/replay.py new-game --reference-bin /path/to/reference` with `BOF3_DISC` set to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-debug JOBS=4`.
+Run `python3 -B games/bof3/tools/replay.py new-game --reference-bin /path/to/reference` with `BOF3_DISC` set to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-dev JOBS=4`.
 
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.

@@ -8,7 +8,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 
-const buildDir = path.resolve(process.argv[2] || "build/wasm-dev");
+const buildDir = path.resolve(process.argv[2] || "build/wasm");
 const headlessJs = path.join(buildDir, "bin", "openbof_headless.js");
 const headlessWasm = path.join(buildDir, "bin", "openbof_headless.wasm");
 const webJs = path.join(buildDir, "web", "openbof_web.js");

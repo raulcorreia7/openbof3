@@ -4,7 +4,7 @@ An independent, clean-room C++23 game engine, public SDK, standalone sandbox, an
 
 ## Start without a disc
 
-Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/abi/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the game or graphics dependencies, run `make test PRESET=linux-sdk`.
+Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/abi/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the game or graphics dependencies, configure `linux-release` with `-DENGINE_BUILD_BOF3=OFF -DENGINE_BUILD_CLIENT=OFF`.
 
 Run `make gameplay` for the independent C++23 rules library. Link [OpenBOF::Gameplay](sdk/abi/README.md#standalone-gameplay-rules) for stats, combat and field rules. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the library, builds an external consumer and runs the benchmark.
 
@@ -16,7 +16,7 @@ Pass a directory with one USA CUE alongside its BIN tracks, the CUE itself, Trac
 
 ```sh
 make build
-build/linux-debug/bin/openbof \
+build/linux-dev/bin/openbof \
   --disc "$HOME/Downloads/Breath of Fire III (USA)" \
   --save-dir "$HOME/.local/share/openbof-saves" \
   --widescreen on \
@@ -31,16 +31,16 @@ You can also launch directly through Make with `make run DISC="/path/to/game.cue
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
-| Command             | Result                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make build`        | Build the playable SDL GPU game (`openbof`, `openbof-launcher`, `bof3_game`, `bof3_importer`, `bof3_disc_provider`) for `PRESET` (`linux-debug`). |
-| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                                                                   |
-| `make game`         | Build the optimized release game client (`linux-game`).                                                                                           |
-| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                                                |
-| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                                         |
-| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                                   |
-| `make headless`     | Build `build/linux-headless/bin/host_headless` and modules without SDL GPU windowing.                                                             |
-| `make run-headless` | Launch the headless simulation host (`build/linux-headless/bin/host_headless`).                                                                   |
+| Command             | Result                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make build`        | Build the playable SDL GPU game (`openbof`, `openbof-launcher`, `bof3_game`, `bof3_importer`, `bof3_disc_provider`) for `PRESET` (`linux-dev`). |
+| `make dev`          | Build the fast `linux-dev` preset (`openbof`, `host_headless`, modules, tests).                                                                 |
+| `make game`         | Build the optimized release game client (`linux-release`).                                                                                      |
+| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                                              |
+| `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                                       |
+| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                                 |
+| `make headless`     | Build `build/linux-dev/bin/host_headless` and modules (pass `CMAKE_ARGS="-DENGINE_RHI_BACKEND=null"` to build without SDL GPU).                 |
+| `make run-headless` | Launch the headless simulation host (`build/linux-dev/bin/host_headless`).                                                                      |
 
 Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [texture archives](docs/architecture/client.md#replace-textures) for replacement textures.
 
@@ -70,7 +70,7 @@ make setup
 make build JOBS=4
 ```
 
-For the headless SDK alone, use `make setup PRESET=linux-sdk` and `make build PRESET=linux-sdk`. It requires neither the game module nor a disc.
+For the headless SDK alone, run `make sdk` (or pass `CMAKE_ARGS="-DENGINE_BUILD_BOF3=OFF -DENGINE_BUILD_CLIENT=OFF"` to `make setup` / `make build`). It requires neither the game module nor a disc.
 
 The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMake and pkg-config [discover installed libraries](cmake/SystemPackages.cmake) without fetching packages during a normal build. Run `make vendors` to check the pinned files and license notices offline. For optional upstream archive verification, see [source provenance](docs/PROVENANCE.md). To use an existing local prefix, set `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`, then run `make doctor` and `make build` directly.
 
@@ -90,16 +90,16 @@ Run these commands from the checkout root.
 
 ```sh
 # Include the codec corpus when you have extracted the USA disc.
-BOF3_DISC_DIR="$PWD/build/disc/usa" make test PRESET=linux-debug
+BOF3_DISC_DIR="$PWD/build/disc/usa" make test
 
 # Configure, build, and run all tests (headless audio/display isolated)
-make test PRESET=linux-debug
+make test
 
 # Format check (clang-format, dprint, ruff)
 make format CHECK=1
 
 # Full static analysis gate (layer hygiene, ast-grep, docs links, ruff, clang-tidy)
-make lint PRESET=linux-debug
+make lint
 
 # Run ASan, leak detection, UBSan and the threaded test selection
 make asan
@@ -114,7 +114,7 @@ make bench
 make bench ARCHIVE=/path/to/example.zip READERS=4
 
 # Verify every public FILE_SET HEADERS header compiles standalone
-cmake --build --preset linux-debug --target all_verify_interface_header_sets
+make headers
 ```
 
 `make fuzz` runs 5,000 deterministic trials per available [domain](tests/properties) under the sanitizers. The full build checks virtual files, pack ordering, world snapshots, EMI edits, gameplay and display output. Each trial starts from its own domain and seed. Failures print a replay command. Ordinary CTest runs 50 trials per domain. These checks generate structured operations and compare results with a reference model or an invariant.
@@ -124,7 +124,7 @@ cmake --build --preset linux-debug --target all_verify_interface_header_sets
 Set `BOF3_DISC` for the full suite to include the offscreen GPU input and screenshot test.
 
 ```sh
-make test PRESET=linux-debug JOBS=4
+make test JOBS=4
 ```
 
 ## Architecture

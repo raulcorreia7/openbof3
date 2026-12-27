@@ -19,7 +19,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
-        "--openbof-bin", type=Path, default=Path("build/linux-debug/bin/openbof")
+        "--openbof-bin", type=Path, default=Path("build/linux-dev/bin/openbof")
     )
     parser.add_argument(
         "--reference-bin",

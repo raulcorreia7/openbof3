@@ -141,7 +141,7 @@ The [converter](../../games/bof3/tools/field_pack.py) reads `assets/entries.toml
 - Actor appearance edits in a fixed campaign archive preserve IDs and script sections. Each changed row must reference a local palette, page 7, 9, 11 or 13, a vertical texture offset divisible by 8 and mode 1 through 4. Preview the result in motion. A valid texture offset can still crop a sprite.
 - [Field placement](../../games/bof3/assets/import/field_placement.cpp) requires a unique area module and matching area number. The game reads the original disc executable once per load to locate the setup. It walks the original instructions, checks in-bounds positions, supported facing values and scene changes within the same script section, then rebuilds those operands on a copy. The executable counts toward the original archive budget.
 - A [direct exit](../../games/bof3/assets/import/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
-- To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_FIELD_PACK` to the converted pack when running `ctest --test-dir build/linux-debug -R bof3_field_pack -V`.
+- To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_FIELD_PACK` to the converted pack when running `ctest --test-dir build/linux-dev -R bof3_field_pack -V`.
 
 ### Disc mount importer
 

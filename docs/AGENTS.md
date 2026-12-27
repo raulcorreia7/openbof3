@@ -40,8 +40,8 @@ OpenBOF developer and modder guide. Branch, worktree, upstream and engineering r
 ```sh
 make format CHECK=1
 make hygiene
-make lint PRESET=linux-debug
-make test PRESET=linux-debug
-make test PRESET=linux-headless
-BOF3_DISC="/path/to/Breath of Fire III (USA).cue" make test PRESET=linux-debug JOBS=4
+make lint PRESET=linux-dev
+make test PRESET=linux-dev
+make headers
+BOF3_DISC="/path/to/Breath of Fire III (USA).cue" make test PRESET=linux-dev JOBS=4
 ```

@@ -65,8 +65,8 @@ def _update_diagrams(
     layers: dict[str, str],
     edges: dict[str, list[str]],
 ) -> None:
-    if args.build.name != "linux-game" or "bof3_importer" not in edges:
-        parser.error("use the linux-game preset for the published diagrams")
+    if args.build.name != "linux-release" or "bof3_importer" not in edges:
+        parser.error("use the linux-release preset for the published diagrams")
     unknown = set(layers.values()).difference(*SECTIONS.values())
     if unknown:
         parser.error(f"unassigned layers {sorted(unknown)}")

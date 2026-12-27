@@ -1,14 +1,14 @@
 # Cross-platform static analysis driver (ruff, ast-grep, docs, Luau, clang-tidy).
 # Usage:
 #   cmake -DSELF_TEST=1 -P cmake/Lint.cmake
-#   cmake -DBUILD_DIR=build/linux-debug [-DJOBS=N] [-DTIDY_JOBS=N] [-DCHANGED_ONLY=1] [-DDIFF_BASE=origin/main] [-DROOT=<dir>] -P cmake/Lint.cmake
+#   cmake -DBUILD_DIR=build/linux-dev [-DJOBS=N] [-DTIDY_JOBS=N] [-DCHANGED_ONLY=1] [-DDIFF_BASE=origin/main] [-DROOT=<dir>] -P cmake/Lint.cmake
 
 if(NOT DEFINED ROOT)
 	get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 endif()
 get_filename_component(ROOT "${ROOT}" ABSOLUTE)
 if(NOT DEFINED BUILD_DIR)
-	set(BUILD_DIR "${ROOT}/build/linux-debug")
+	set(BUILD_DIR "${ROOT}/build/linux-dev")
 elseif(NOT IS_ABSOLUTE "${BUILD_DIR}")
 	get_filename_component(BUILD_DIR "${ROOT}/${BUILD_DIR}" ABSOLUTE)
 endif()

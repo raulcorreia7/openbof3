@@ -158,7 +158,7 @@ The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau)
 A pack with `type = "total_conversion"` boots directly on `host_headless` with zero BOF3 assets or disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml) or scaffold one with `tools/scaffold.py`):
 
 ```sh
-./build/linux-debug/bin/host_headless \
+./build/linux-dev/bin/host_headless \
   --pack sdk/tests/external \
   --game ./path/to/libyour_game.so \
   --ticks 120 --verify-zero-alloc --verify-formats

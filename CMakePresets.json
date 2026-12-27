@@ -19,18 +19,7 @@
       "cacheVariables": {
         "BUILD_TESTING": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "ENABLE_STRICT_WARNINGS": "ON"
-      }
-    },
-    {
-      "name": "linux-sdk",
-      "displayName": "Headless engine and game SDK",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "ENGINE_BUILD_BOF3": "OFF",
-        "ENGINE_BUILD_CLIENT": "OFF"
       }
     },
     {
@@ -48,35 +37,12 @@
       }
     },
     {
-      "name": "linux-debug",
-      "displayName": "Linux Debug (Ninja)",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_PCH": "ON",
-        "ENGINE_SPLIT_DWARF": "ON"
-      }
-    },
-    {
-      "name": "linux-headless",
-      "displayName": "Linux Headless Simulation (Ninja, null RHI)",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
-        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
-        "ENGINE_PCH": "ON",
-        "ENGINE_SPLIT_DWARF": "ON",
-        "ENGINE_RHI_BACKEND": "null"
-      }
-    },
-    {
       "name": "linux-release",
       "displayName": "Linux RelWithDebInfo (Ninja)",
       "inherits": "linux-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON"
       }
     },
     {
@@ -109,15 +75,6 @@
         "ENGINE_RHI_BACKEND": "null",
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"
-      }
-    },
-    {
-      "name": "linux-game",
-      "displayName": "Linux native game client",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "OFF"
       }
     },
     {
@@ -156,15 +113,6 @@
       }
     },
     {
-      "name": "macos-headless",
-      "displayName": "macOS Headless Simulation (Ninja, null RHI)",
-      "inherits": "macos-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_RHI_BACKEND": "null"
-      }
-    },
-    {
       "name": "windows-base",
       "hidden": true,
       "generator": "Ninja",
@@ -198,24 +146,18 @@
       }
     },
     {
-      "name": "windows-headless",
-      "displayName": "Windows Headless Simulation (Ninja, null RHI)",
-      "inherits": "windows-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_RHI_BACKEND": "null"
-      }
-    },
-    {
-      "name": "wasm-base",
-      "hidden": true,
+      "name": "wasm",
+      "displayName": "WebAssembly (Emscripten WebGL2, -O2)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
+      "binaryDir": "${sourceDir}/build/wasm",
       "toolchainFile": "${sourceDir}/cmake/EmscriptenToolchain.cmake",
       "environment": {
         "EM_CACHE": "${sourceDir}/build/.em_cache"
       },
       "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O2 -DNDEBUG",
         "BUILD_TESTING": "OFF",
         "ENABLE_STRICT_WARNINGS": "ON",
         "ENABLE_SLANG": "OFF",
@@ -225,44 +167,12 @@
         "ENGINE_BUILD_CLIENT": "OFF",
         "ENGINE_BUILD_WEB": "ON"
       }
-    },
-    {
-      "name": "wasm-dev",
-      "displayName": "WebAssembly Dev (Emscripten WebGL2, -O1 -g1)",
-      "inherits": "wasm-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_C_FLAGS_DEBUG": "-O1 -g1",
-        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g1"
-      }
-    },
-    {
-      "name": "wasm-release",
-      "displayName": "WebAssembly Release (Emscripten WebGL2, -O3 + wasm-opt)",
-      "inherits": "wasm-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
-        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG"
-      }
     }
   ],
   "buildPresets": [
     {
-      "name": "linux-sdk",
-      "configurePreset": "linux-sdk"
-    },
-    {
       "name": "linux-dev",
       "configurePreset": "linux-dev"
-    },
-    {
-      "name": "linux-debug",
-      "configurePreset": "linux-debug"
-    },
-    {
-      "name": "linux-headless",
-      "configurePreset": "linux-headless"
     },
     {
       "name": "linux-release",
@@ -277,25 +187,12 @@
       "configurePreset": "linux-tsan"
     },
     {
-      "name": "linux-game",
-      "configurePreset": "linux-game",
-      "targets": [
-        "host_desktop",
-        "bof3_game",
-        "bof3_importer"
-      ]
-    },
-    {
       "name": "macos-dev",
       "configurePreset": "macos-dev"
     },
     {
       "name": "macos-release",
       "configurePreset": "macos-release"
-    },
-    {
-      "name": "macos-headless",
-      "configurePreset": "macos-headless"
     },
     {
       "name": "windows-dev",
@@ -306,16 +203,8 @@
       "configurePreset": "windows-release"
     },
     {
-      "name": "windows-headless",
-      "configurePreset": "windows-headless"
-    },
-    {
-      "name": "wasm-dev",
-      "configurePreset": "wasm-dev"
-    },
-    {
-      "name": "wasm-release",
-      "configurePreset": "wasm-release"
+      "name": "wasm",
+      "configurePreset": "wasm"
     }
   ],
   "testPresets": [
@@ -338,24 +227,9 @@
       }
     },
     {
-      "name": "linux-sdk",
-      "inherits": "linux-test-base",
-      "configurePreset": "linux-sdk"
-    },
-    {
       "name": "linux-dev",
       "inherits": "linux-test-base",
       "configurePreset": "linux-dev"
-    },
-    {
-      "name": "linux-debug",
-      "inherits": "linux-test-base",
-      "configurePreset": "linux-debug"
-    },
-    {
-      "name": "linux-headless",
-      "inherits": "linux-test-base",
-      "configurePreset": "linux-headless"
     },
     {
       "name": "linux-release",
@@ -376,93 +250,6 @@
       "name": "linux-tsan",
       "inherits": "linux-test-base",
       "configurePreset": "linux-tsan"
-    }
-  ],
-  "workflowPresets": [
-    {
-      "name": "linux-debug",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "linux-debug"
-        },
-        {
-          "type": "build",
-          "name": "linux-debug"
-        },
-        {
-          "type": "test",
-          "name": "linux-debug"
-        }
-      ]
-    },
-    {
-      "name": "linux-release",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "linux-release"
-        },
-        {
-          "type": "build",
-          "name": "linux-release"
-        },
-        {
-          "type": "test",
-          "name": "linux-release"
-        }
-      ]
-    },
-    {
-      "name": "linux-asan",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "linux-asan"
-        },
-        {
-          "type": "build",
-          "name": "linux-asan"
-        },
-        {
-          "type": "test",
-          "name": "linux-asan"
-        }
-      ]
-    },
-    {
-      "name": "linux-tsan",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "linux-tsan"
-        },
-        {
-          "type": "build",
-          "name": "linux-tsan"
-        },
-        {
-          "type": "test",
-          "name": "linux-tsan"
-        }
-      ]
-    },
-    {
-      "name": "linux-headless",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "linux-headless"
-        },
-        {
-          "type": "build",
-          "name": "linux-headless"
-        },
-        {
-          "type": "test",
-          "name": "linux-headless"
-        }
-      ]
     }
   ]
 }

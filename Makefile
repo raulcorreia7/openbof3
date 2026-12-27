@@ -5,12 +5,9 @@ SHELL := bash
 .DEFAULT_GOAL := help
 
 PRESET ?= linux-dev
-GAME_PRESET ?= linux-game
 RELEASE_PRESET ?= linux-release
-HEADLESS_PRESET ?= linux-headless
 BUILD_DIR = build/$(PRESET)
-GAME_BUILD_DIR = build/$(GAME_PRESET)
-HEADLESS_BUILD_DIR = build/$(HEADLESS_PRESET)
+RELEASE_BUILD_DIR = build/$(RELEASE_PRESET)
 BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
 ifeq ($(origin JOBS),undefined)
@@ -56,9 +53,9 @@ help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-game | linux-sdk | linux-dev | linux-debug | linux-headless | linux-release | linux-asan | linux-tsan"
+	@echo "Presets:   linux-dev | linux-release | linux-asan | linux-tsan | macos-{dev,release} | windows-{dev,release} | wasm"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
-	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), HEADLESS_PRESET=$(HEADLESS_PRESET), GAME_PRESET=$(GAME_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
+	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
 	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
 
 doctor: ## Check the selected build and optional WASM toolchain without installing packages.
@@ -90,21 +87,22 @@ build: $(BUILD_DIR)/build.ninja ## Build the playable game client, module, and i
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
-game: ## Build the optimized native game client, module, and importer (GAME_PRESET).
-	$(MAKE) build PRESET=$(GAME_PRESET)
+game: ## Build the optimized native game client, module, and importer (RELEASE_PRESET).
+	$(MAKE) build PRESET=$(RELEASE_PRESET)
 
-headless: $(HEADLESS_BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules (HEADLESS_PRESET).
-	cmake --build --preset $(HEADLESS_PRESET) --target host_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
+headless: $(BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules for PRESET.
+	cmake --build --preset $(PRESET) --target host_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
-headers: build/linux-debug/build.ninja ## Verify interface header sets using linux-debug.
-	cmake --build --preset linux-debug --target all_verify_interface_header_sets -j $(JOBS) -- -l $(LOAD_LIMIT)
+headers: $(RELEASE_BUILD_DIR)/build.ninja ## Verify interface header sets using RELEASE_PRESET.
+	cmake --build --preset $(RELEASE_PRESET) --target all_verify_interface_header_sets -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 tests: $(BUILD_DIR)/build.ninja ## Build all targets and tests for PRESET.
 	cmake --build --preset $(PRESET) -j $(JOBS) -- -l $(LOAD_LIMIT)
 
-sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
-	cmake --build --preset linux-sdk --target host_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
-	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
+sdk: ## Install the headless runtime and C module SDK into build/sdk.
+	cmake --preset $(RELEASE_PRESET) -B build/sdk-build -DENGINE_BUILD_BOF3=OFF -DENGINE_BUILD_CLIENT=OFF -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=OFF
+	cmake --build build/sdk-build --target host_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
+	cmake --install build/sdk-build --component GameSDK --prefix "$(CURDIR)/build/sdk"
 
 ffi: dev ## Build and test the coarse C11 openbof_ffi library.
 	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS) -- -l $(LOAD_LIMIT)
@@ -129,8 +127,8 @@ gameplay: ## Check, install, consume and benchmark the standalone rules library 
 	ctest --test-dir build/gameplay/consumer --output-on-failure -j $(JOBS) --test-load $(LOAD_LIMIT)
 	$(if $(filter 0 false no,$(BENCH)),,build/gameplay/gameplay_bench)
 
-bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
-	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --game --jobs $(JOBS)
+bundle: $(RELEASE_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
+	python3 -B tools/package_linux.py "$(RELEASE_BUILD_DIR)" "$(BUNDLE_DIR)" --game --jobs $(JOBS)
 
 extract: ## Extract the USA CUE, CHD, or data track into build/disc/usa.
 	@test -n "$$ENGINE_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
@@ -170,7 +168,7 @@ run-dev: dev ## Launch the native client in --dev-mode (pass DISC/BOF3_DISC).
 	./build/linux-dev/bin/openbof --dev-mode --disc $(DISC_PATH) $(ARGS)
 
 run-headless: headless ## Launch the headless simulation host (pass ARGS).
-	./$(HEADLESS_BUILD_DIR)/bin/host_headless $(ARGS)
+	./$(BUILD_DIR)/bin/host_headless $(ARGS)
 
 test: tests ## Run CTest for PRESET (headless isolated; passes DISC/BOF3_DISC when set).
 	$(HEADLESS_ENV) SDL_VIDEO_DRIVER=offscreen SDL_VIDEODRIVER=offscreen ctest --preset $(PRESET) -j $(JOBS) --test-load $(LOAD_LIMIT) --output-on-failure
@@ -216,9 +214,9 @@ test-steamdeck: build/linux-dev/build.ninja ## Verify Steam Deck RSS budget and 
 	python3 -B tools/check_target_profile.py --profile steamdeck --max-glibc $(GLIBC_MAX_VERSION) --elf-dir build/linux-dev/bin --elf-dir build/linux-dev/lib
 
 ##@ Check
-graph: ## Refresh the first-party dependency diagrams from the campaign build.
-	cmake --preset linux-game
-	python3 tools/dependencies.py build/linux-game --write
+graph: ## Refresh the first-party dependency diagrams from the release build.
+	cmake --preset $(RELEASE_PRESET)
+	python3 -B tools/dependencies.py "$(RELEASE_BUILD_DIR)" --write
 
 hygiene: ## Run static layer-hygiene verification (fast, no build).
 	cmake -DROOT=$(CURDIR) -P $(CURDIR)/cmake/CheckLayerHygiene.cmake

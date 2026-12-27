@@ -35,7 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--disc", type=Path, default=os.getenv("BOF3_DISC"))
     parser.add_argument("--cards", type=Path)
-    parser.add_argument("--build", type=Path, default=ROOT / "build/linux-game")
+    parser.add_argument("--build", type=Path, default=ROOT / "build/linux-release")
     parser.add_argument(
         "--reference-bin",
         type=Path,

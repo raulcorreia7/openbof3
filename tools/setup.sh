@@ -36,10 +36,10 @@ case "$os_name" in
     Linux)
         if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null; then
             packages=(base-devel git cmake ninja pkgconf python zlib zstd opus dav1d)
-            if [[ $preset != linux-sdk ]]; then
+            if [[ " $* " != *"ENGINE_BUILD_CLIENT=OFF"* ]]; then
                 packages+=(sdl3 shaderc harfbuzz freetype2)
             fi
-            if [[ $preset == linux-game ]]; then packages+=(python-yaml); fi
+            if [[ $preset == linux-release ]]; then packages+=(python-yaml); fi
             if missing=$(pacman -T "${packages[@]}"); then
                 packages=()
             elif [[ -n $missing ]]; then
@@ -52,11 +52,11 @@ case "$os_name" in
         elif [[ -f /etc/debian_version ]] && command -v apt-get >/dev/null; then
             candidates=(build-essential git cmake ninja-build pkg-config python3
                 zlib1g-dev libzstd-dev libopus-dev libdav1d-dev)
-            if [[ $preset != linux-sdk ]]; then
+            if [[ " $* " != *"ENGINE_BUILD_CLIENT=OFF"* ]]; then
                 candidates+=(libsdl3-dev libshaderc-dev
                     libharfbuzz-dev libfreetype-dev)
             fi
-            if [[ $preset == linux-game ]]; then candidates+=(python3-yaml); fi
+            if [[ $preset == linux-release ]]; then candidates+=(python3-yaml); fi
             for package in "${candidates[@]}"; do
                 if [[ $(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) != installed ]]; then
                     packages+=("$package")
@@ -66,11 +66,11 @@ case "$os_name" in
         elif [[ -f /etc/fedora-release ]] && command -v dnf >/dev/null; then
             candidates=(gcc-c++ git cmake ninja-build pkgconf-pkg-config python3
                 zlib-devel libzstd-devel opus-devel libdav1d-devel)
-            if [[ $preset != linux-sdk ]]; then
+            if [[ " $* " != *"ENGINE_BUILD_CLIENT=OFF"* ]]; then
                 candidates+=(SDL3-devel libshaderc-devel
                     harfbuzz-devel freetype-devel)
             fi
-            if [[ $preset == linux-game ]]; then candidates+=(python3-pyyaml); fi
+            if [[ $preset == linux-release ]]; then candidates+=(python3-pyyaml); fi
             for package in "${candidates[@]}"; do
                 if ! rpm -q "$package" >/dev/null 2>&1; then
                     packages+=("$package")
@@ -84,7 +84,7 @@ case "$os_name" in
     Darwin)
         if command -v brew >/dev/null; then
             candidates=(cmake ninja pkg-config python zlib zstd opus dav1d)
-            if [[ $preset != linux-sdk && $preset != macos-sdk ]]; then
+            if [[ " $* " != *"ENGINE_BUILD_CLIENT=OFF"* ]]; then
                 candidates+=(sdl3 shaderc harfbuzz freetype)
             fi
             for package in "${candidates[@]}"; do

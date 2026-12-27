@@ -6,13 +6,13 @@ The engine builds without a game. The C module SDK and the gameplay and video li
 
 Each arrow points from a CMake target to a first-party library it requires. Rounded nodes continue in another section. The diagrams omit a direct link when another visible path already reaches the same library. The command-line tool prints every direct link. A target with no outgoing edge in its own section has no first-party link dependency. The [configure check](../../cmake/CheckDependencyGraph.cmake) follows aliases, object libraries and both branches of conditional link expressions. It rejects unclassified production targets under `engine`, `sdk` and `games`, disallowed layer edges and cycles. The [include check](../../cmake/CheckLayerHygiene.cmake) separately protects portable headers and source files.
 
-The diagrams show the `linux-game` configuration. They omit third-party libraries, tests, build ordering and runtime module loads. The graphical host opens `game.so` and `bof3_importer.so` dynamically.
+The diagrams show the `linux-release` configuration. They omit third-party libraries, tests, build ordering and runtime module loads. The graphical host opens `game.so` and `bof3_importer.so` dynamically.
 
 Use `make graph` to refresh these diagrams. To inspect just the dependencies of one target, configure the desired preset and run the [graph tool](../../tools/dependencies.py).
 
 ```sh
-cmake --preset linux-sdk
-python3 tools/dependencies.py build/linux-sdk --target host_headless
+cmake --preset linux-release
+python3 tools/dependencies.py build/linux-release --target host_headless
 ```
 
 ### Module and folder boundaries
