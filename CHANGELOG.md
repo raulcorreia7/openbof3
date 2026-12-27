@@ -10,6 +10,17 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-27
+
+### Fixed
+
+- **Engine and CI**
+  - Replaced ternary `std::optional<std::string_view>` initialization in
+    `engine/modding/data_loader.cpp` with explicit null checks to avoid GCC 14 `-O2`
+    `-Wmaybe-uninitialized` false positives.
+  - Passed `-DENABLE_STRICT_WARNINGS=OFF` to the release packaging configure step in
+    `.github/workflows/release.yml` while keeping `-Werror` strict on PR CI (`check.yml`).
+
 ## [1.0.0-rc.2] - 2026-12-27
 
 ### Fixed

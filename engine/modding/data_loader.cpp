@@ -70,7 +70,10 @@ constexpr core::usize kMaxDataFileBytes = core::usize{16u} << 20u;
     if (const auto* arr = doc->AsArray()) {
         for (const auto& item : *arr) {
             const auto* id_val = item.find("id");
-            const auto id_str = id_val != nullptr ? id_val->AsString() : std::nullopt;
+            if (id_val == nullptr) {
+                return std::unexpected(full_path + ": array prototype missing non-empty string 'id'");
+            }
+            const auto id_str = id_val->AsString();
             if (!id_str || id_str->empty()) {
                 return std::unexpected(full_path + ": array prototype missing non-empty string 'id'");
             }
@@ -92,10 +95,13 @@ constexpr core::usize kMaxDataFileBytes = core::usize{16u} << 20u;
     const auto* id_val = entry.find("id");
     const auto* op_val = entry.find("op");
     const auto* field_val = entry.find("path");
-    const auto cat = cat_val != nullptr ? cat_val->AsString() : std::nullopt;
-    const auto id = id_val != nullptr ? id_val->AsString() : std::nullopt;
-    const auto op_str = op_val != nullptr ? op_val->AsString() : std::nullopt;
-    const auto field = field_val != nullptr ? field_val->AsString() : std::nullopt;
+    if (cat_val == nullptr || id_val == nullptr || op_val == nullptr || field_val == nullptr) {
+        return std::unexpected(core::Str{path} + ": patch entry requires string fields category, id, op, path");
+    }
+    const auto cat = cat_val->AsString();
+    const auto id = id_val->AsString();
+    const auto op_str = op_val->AsString();
+    const auto field = field_val->AsString();
     if (!cat || !id || !op_str || !field) {
         return std::unexpected(core::Str{path} + ": patch entry requires string fields category, id, op, path");
     }
