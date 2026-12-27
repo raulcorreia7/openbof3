@@ -71,7 +71,12 @@ def stage_files(build: Path, stage: Path, include_game: bool) -> None:
         copy_file(notice, stage / "notices" / notice.name)
     if not include_game:
         return
-    for target in ("bin/openbof", "lib/game.so", "lib/bof3_importer.so"):
+    for target in (
+        "bin/openbof",
+        "bin/openbof-launcher",
+        "lib/game.so",
+        "lib/bof3_importer.so",
+    ):
         copy_file(build / target, stage / target)
     for library in sorted((build / "lib").glob("libengine*.so*")):
         destination = stage / "lib" / library.name
@@ -244,7 +249,9 @@ def main() -> None:
     try:
         targets = ["host_headless"]
         if args.game:
-            targets.extend(["host_desktop", "bof3_game", "bof3_importer"])
+            targets.extend(
+                ["host_desktop", "host_launcher", "bof3_game", "bof3_importer"]
+            )
         subprocess.run(
             [
                 "cmake",
