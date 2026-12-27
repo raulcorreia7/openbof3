@@ -18,7 +18,6 @@ constexpr f32 kSelectedBobPx = 2.0f;
 constexpr f32 kUnselectedAlpha = 0.72f;
 constexpr usize kObserveCellIndex = 7u;
 constexpr usize kTacticalCellStart = 8u;
-constexpr usize kMaxPartySlots = 3u;
 constexpr usize kRootMenuRows = 3u;
 constexpr sdk::ColorRGBA kBattleApLineColor{0.42f, 0.18f, 0.88f, 1.0f};
 
