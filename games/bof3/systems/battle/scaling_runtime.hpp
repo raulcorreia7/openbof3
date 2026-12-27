@@ -18,7 +18,7 @@ namespace bof3::battle {
 
 struct ScalingRuntimeState {
     sim::scaling::ScalingConfig config = sim::scaling::DefaultScalingConfig();
-    sim::scaling::ScaleCurve active_curve = sim::scaling::ScaleCurve::Balanced;
+    sim::scaling::ScaleCurve active_curve = sim::scaling::ScaleCurve::Off;
     ::core::i32 dragon_tier = 0;
     bool loaded_from_vfs = false;
     bool vanilla_caps = false;

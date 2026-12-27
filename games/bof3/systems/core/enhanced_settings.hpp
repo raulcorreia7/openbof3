@@ -25,14 +25,14 @@ inline constexpr i32 kMaxRewardMultPct = 1000;
 inline constexpr u32 kDefaultToastTicks = 120u;
 
 struct EnhancedSettings {
-    u32 party_limit = 0u;         // 0 = unlimited active party, 3 = classic cap.
+    u32 party_limit = 3u;         // 3 = classic active party + reserve; 0 = unlimited active party.
     i32 encounter_rate_pct = 100; // 0 = disabled, 25..400%.
     i32 exp_mult_pct = 100;       // 25..1000%.
     i32 currency_mult_pct = 100;  // 25..1000%.
     bool auto_battle = false;
-    bool auto_save_enabled = true;
+    bool auto_save_enabled = false;
     bool show_dragon_tier_badge = true;
-    bool show_boss_hp_bar = true;
+    bool show_boss_hp_bar = false;
     bool vanilla_caps = false;
 
     constexpr void Clamp() noexcept {

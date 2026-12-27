@@ -91,6 +91,9 @@ void AppendPartyMemberEntity(sim::EntityStore& reg, party::PartyRoster& roster, 
     for (const sim::Entity e : roster.active_members) {
         if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
     }
+    for (const sim::Entity e : roster.reserve_members) {
+        if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
+    }
     const sim::Entity e = reg.create();
     CharacterIdentity ident{};
     ident.character_id = char_id;
@@ -197,10 +200,13 @@ void ShellHost::ApplyStoryPartySetup(u32 preset_id) {
     const i64 era_level = (m_active_scenario_id >= story::kScenarioIdAdultTimeskip) ? 18 : 1;
     if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
         const auto& p = kCompanionPresets[preset_id];
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level);
+        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level,
+                                m_enhanced.party_limit);
     } else if (preset_id >= kCompanionPresets.size()) {
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdNina, "Nina", "nina", era_level);
-        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdGarr, "Garr", "garr", era_level);
+        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdNina, "Nina", "nina", era_level,
+                                m_enhanced.party_limit);
+        AppendPartyMemberEntity(m_world.Registry(), m_roster, m_catalog_view, kCharIdGarr, "Garr", "garr", era_level,
+                                m_enhanced.party_limit);
     }
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {
         SyncFieldPartyForms(*field);

@@ -308,11 +308,12 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         enh.Clamp();
         return WriteBufferReply(std::format("ok: {}={}", verb, *pct), out_reply, capacity, out_size);
     }
-    if (verb == "auto_battle" || verb == "autosave" || verb == "vanilla") {
+    if (verb == "auto_battle" || verb == "autosave" || verb == "boss_hp_bar" || verb == "vanilla") {
         bool flag = false;
         if (!ParseBoolToken(NextToken(rest), flag)) return false;
         if (verb == "auto_battle") host.EnhancedSettings().auto_battle = flag;
         if (verb == "autosave") host.EnhancedSettings().auto_save_enabled = flag;
+        if (verb == "boss_hp_bar") host.EnhancedSettings().show_boss_hp_bar = flag;
         if (verb == "vanilla") host.ApplyEnhancedVanillaCaps(flag);
         return WriteBufferReply(std::format("ok: {}={}", verb, flag ? "on" : "off"), out_reply, capacity, out_size);
     }
@@ -365,8 +366,8 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         return WriteBufferReply(
             "commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
             "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
-            "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave vanilla achievements "
-            "dev_room exit_dev_room area_script",
+            "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla "
+            "achievements dev_room exit_dev_room area_script",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {

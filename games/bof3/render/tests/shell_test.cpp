@@ -2715,4 +2715,59 @@ TEST_CASE("bof3_shell: Wave 4 Dev Room covers all 35 story bosses, 7-hero Nina t
     CHECK(reached_1000);
 }
 
+TEST_CASE("bof3_shell: default game runs pure classic with scaling, auto-save, and modern overlays strictly opt-in") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    CHECK(host.ScalingState().active_curve == sim::scaling::ScaleCurve::Off);
+    CHECK_FALSE(host.ScalingState().IsActive());
+    CHECK(host.EnhancedSettings().party_limit == 3u);
+    CHECK_FALSE(host.EnhancedSettings().auto_save_enabled);
+    CHECK_FALSE(host.EnhancedSettings().show_boss_hp_bar);
+    CHECK_FALSE(host.EnhancedSettings().auto_battle);
+
+    // Entering Field does not trigger an Auto-Saved toast or draw a DT badge on default Off/DT0.
+    host.Tick(&svc, 1.0 / 30.0);
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{10.0f, 0.0f, 14.0f});
+    CHECK_FALSE(host.Toast().Active());
+    ui::UiDrawBatch field_overlays{};
+    host.AppendScenePhaseHudOverlays(field_overlays);
+    CHECK(field_overlays.quads.empty());
+    CHECK(field_overlays.labels.empty());
+
+    // Entering a boss battle spawns unmodified raw Enemy stats and draws zero modern boss HP bar until opted in.
+    Enemy boss{};
+    boss.id = 1u;
+    boss.name = "Gary";
+    boss.hp = 400;
+    boss.ap = 60u;
+    boss.pwr = 25;
+    boss.def = 15;
+    boss.agl = 12;
+    boss.intellect = 14u;
+    boss.level = 10u;
+    boss.boss = true;
+    const std::array<Enemy, 1> foes{boss};
+    host.EnterBattle(1u, foes, true);
+    const auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    REQUIRE_FALSE(battle->enemies.empty());
+    const auto stats = host.Registry().get<party::ResolvedAttributes>(battle->enemies[0]);
+    CHECK(stats.max_hp == 400);
+    CHECK(stats.max_ap == 60);
+    CHECK(stats.power == 25);
+    CHECK(stats.defense == 15);
+    CHECK(stats.agility == 12);
+    CHECK(stats.intelligence == 14);
+    CHECK(stats.level == 10);
+
+    ui::UiDrawBatch battle_overlays{};
+    host.AppendScenePhaseHudOverlays(battle_overlays);
+    CHECK(battle_overlays.quads.empty());
+    CHECK(battle_overlays.labels.empty());
+}
+
 } // namespace
