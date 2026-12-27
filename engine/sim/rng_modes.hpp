@@ -42,6 +42,18 @@ public:
     [[nodiscard]] f64 NextUnit() noexcept;
     [[nodiscard]] u64 Range(u64 min_inc, u64 max_inc) noexcept;
 
+    [[nodiscard]] core::usize Index(core::usize count) noexcept {
+        return count == 0u ? 0u : static_cast<core::usize>(Range(0u, static_cast<u64>(count - 1u)));
+    }
+
+    [[nodiscard]] i32 RangeI32(i32 min_inc, i32 max_inc) noexcept {
+        if (max_inc <= min_inc) return min_inc;
+        const u64 span = static_cast<u64>(static_cast<core::i64>(max_inc) - static_cast<core::i64>(min_inc));
+        return static_cast<i32>(static_cast<core::i64>(min_inc) + static_cast<core::i64>(Range(0u, span)));
+    }
+
+    [[nodiscard]] u32 RangeU32(u32 min_inc, u32 max_inc) noexcept { return static_cast<u32>(Range(min_inc, max_inc)); }
+
     // Evaluates a [0, 100] percent check. Modern/Lucky apply 2RN True Hit smoothing;
     // Lucky adds a mild player-favorable bias when `favored` is true.
     [[nodiscard]] bool RollPercent(i32 pct, bool favored = false) noexcept;

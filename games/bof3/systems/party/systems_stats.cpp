@@ -238,7 +238,7 @@ ResolvedAttributes ComputeResolvedAttributes(const sim::EntityStore& reg, sim::E
     std::ranges::sort(mods, [](const StatModifier& a, const StatModifier& b) { return a.priority < b.priority; });
 
     const auto stat_span = Span<const StatModifier>{mods.data(), mods.size()};
-    const auto kind_count = static_cast<usize>(StatKind::Count);
+    const auto kind_count = ::core::ToIndex(StatKind::Count);
     for (usize i = 0u; i < kind_count; ++i) {
         const auto kind = static_cast<StatKind>(i);
         const f64 final_value = ApplyModifiersForStat(base->get(kind), kind, stat_span);

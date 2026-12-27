@@ -296,7 +296,7 @@ void RetailUiPresenter::DrawBackdrop(UiDrawBatch& out, WindowSkin skin, const Vi
     const f32 strip_w = sz.x > 0u ? static_cast<f32>(sz.x) : kBackdropStripPx;
     const f32 min_x = canvas.VisibleMinX();
     const f32 max_x = canvas.VisibleMaxX();
-    const i32 start_idx = static_cast<i32>(std::floor(min_x / strip_w));
+    const i32 start_idx = ::core::math::FloorI32(min_x / strip_w);
     const i32 end_idx = static_cast<i32>(std::ceil(max_x / strip_w));
     for (i32 idx = start_idx; idx < end_idx; ++idx) {
         const f32 tile_x = static_cast<f32>(idx) * strip_w;

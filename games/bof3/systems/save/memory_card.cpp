@@ -442,17 +442,17 @@ void ExportRetailParty(const SaveGame& game, RetailSaveData& sd) noexcept {
         rc.character_id = static_cast<u8>(pm.character_id);
         rc.level = static_cast<u8>(std::min<u32>(pm.level, kRetailMaxLevel));
         rc.exp = static_cast<u32>(pm.exp);
-        rc.hp = static_cast<u16>(std::clamp<i64>(pm.hp, 0, kRetailMaxU16));
-        rc.stats.max_hp = static_cast<u16>(std::clamp<i64>(pm.max_hp, 1, kRetailMaxU16));
-        rc.ap = static_cast<u16>(std::clamp<i64>(pm.ap, 0, kRetailMaxU16));
-        rc.stats.max_ap = static_cast<u16>(std::clamp<i64>(pm.max_ap, 1, kRetailMaxU16));
-        rc.stats.power = static_cast<u16>(std::clamp<i64>(pm.power, 0, kRetailMaxU16));
-        rc.stats.defense = static_cast<u16>(std::clamp<i64>(pm.defense, 0, kRetailMaxU16));
-        rc.stats.agility = static_cast<u16>(std::clamp<i64>(pm.agility, 0, kRetailMaxU16));
-        rc.stats.intelligence = static_cast<u16>(std::clamp<i64>(pm.intelligence, 0, kRetailMaxU16));
-        rc.willpower = static_cast<u8>(std::clamp<i64>(pm.willpower, 0, kRetailMaxU8));
+        rc.hp = ::core::ClampTo<u16>(pm.hp, i64{0}, i64{kRetailMaxU16});
+        rc.stats.max_hp = ::core::ClampTo<u16>(pm.max_hp, i64{1}, i64{kRetailMaxU16});
+        rc.ap = ::core::ClampTo<u16>(pm.ap, i64{0}, i64{kRetailMaxU16});
+        rc.stats.max_ap = ::core::ClampTo<u16>(pm.max_ap, i64{1}, i64{kRetailMaxU16});
+        rc.stats.power = ::core::ClampTo<u16>(pm.power, i64{0}, i64{kRetailMaxU16});
+        rc.stats.defense = ::core::ClampTo<u16>(pm.defense, i64{0}, i64{kRetailMaxU16});
+        rc.stats.agility = ::core::ClampTo<u16>(pm.agility, i64{0}, i64{kRetailMaxU16});
+        rc.stats.intelligence = ::core::ClampTo<u16>(pm.intelligence, i64{0}, i64{kRetailMaxU16});
+        rc.willpower = ::core::ClampTo<u8>(pm.willpower, i64{0}, i64{kRetailMaxU8});
         rc.status = static_cast<u16>(pm.status_mask & kRetailU16Mask);
-        rc.fatigue = static_cast<u8>(std::clamp<i32>(pm.fatigue, 0, kRetailMaxFatigue));
+        rc.fatigue = ::core::ClampTo<u8>(pm.fatigue, i32{0}, i32{kRetailMaxFatigue});
         rc.master_id = pm.master_id;
         rc.master_level = pm.master_level;
         if (pm.equip_slots.size() >= kRetailEquipSlots) {
@@ -468,7 +468,7 @@ void ExportRetailParty(const SaveGame& game, RetailSaveData& sd) noexcept {
 }
 
 void ExportRetailInventory(const Inventory& inv, RetailSaveData& sd) noexcept {
-    sd.zenny = static_cast<u32>(std::clamp<i64>(inv.zenny, 0, kRetailMaxU32));
+    sd.zenny = ::core::ClampTo<u32>(inv.zenny, i64{0}, i64{kRetailMaxU32});
     std::array<usize, kRetailInvCats> next_slot{};
     for (const auto& st : inv.stacks) {
         if (st.category >= kRetailInvCats || st.quantity <= 0) continue;

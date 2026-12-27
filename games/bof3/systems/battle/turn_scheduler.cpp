@@ -36,9 +36,9 @@ void TurnScheduler::Reset(bool preemptive, bool ambush) noexcept {
 i8 TurnScheduler::RollAgilityJitter(sim::DeterministicRng& rng, sim::RngMode mode) noexcept {
     if (mode == sim::RngMode::Original) {
         // Range(0, 15) is inclusive [0, 15] -> subtract 7 -> [-7, +8].
-        return static_cast<i8>(static_cast<i32>(rng.Range(0u, kOriginalJitterSpan)) - kOriginalJitterBias);
+        return ::core::SaturateCast<i8>(rng.RangeI32(0, static_cast<i32>(kOriginalJitterSpan)) - kOriginalJitterBias);
     }
-    return static_cast<i8>(static_cast<i32>(rng.Range(0u, kModernJitterSpan)) - kModernJitterBias);
+    return ::core::SaturateCast<i8>(rng.RangeI32(0, static_cast<i32>(kModernJitterSpan)) - kModernJitterBias);
 }
 
 u8 TurnScheduler::CommandToRetailType(ActionKind kind) noexcept {
@@ -48,7 +48,7 @@ u8 TurnScheduler::CommandToRetailType(ActionKind kind) noexcept {
 }
 
 u16 TurnScheduler::PriorityMultiplier(i64 level) noexcept {
-    const auto clamped = static_cast<u8>(std::clamp<i64>(level, 1, kMaxRetailLevel));
+    const u8 clamped = ::core::ClampTo<u8>(level, i64{1}, kMaxRetailLevel);
     for (usize i = 0u; i < kPartyLevelThresholds.size(); ++i) {
         if (clamped < kPartyLevelThresholds[i]) return kPartyPriorityMultipliers[i];
     }
@@ -74,9 +74,9 @@ void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> com
 bool TurnScheduler::QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility, i64 max_opponent_agility,
                                        sim::RngMode rng_mode) noexcept {
     if (avg_opponent_agility <= 0) return false;
-    const auto clamped_actor = static_cast<i32>(std::min<i64>(actor_agility, std::numeric_limits<i32>::max()));
-    const auto clamped_avg = static_cast<i32>(std::min<i64>(avg_opponent_agility, std::numeric_limits<i32>::max()));
-    const auto clamped_max = static_cast<i32>(std::min<i64>(max_opponent_agility, std::numeric_limits<i32>::max()));
+    const i32 clamped_actor = ::core::SaturateCast<i32>(actor_agility);
+    const i32 clamped_avg = ::core::SaturateCast<i32>(avg_opponent_agility);
+    const i32 clamped_max = ::core::SaturateCast<i32>(max_opponent_agility);
     if (rng_mode == sim::RngMode::Lucky) {
         const i64 softened_avg = (avg_opponent_agility * kLuckyExTurnNum) / kLuckyExTurnDen;
         return actor_agility >= 2 * softened_avg && actor_agility >= max_opponent_agility;
@@ -107,14 +107,14 @@ i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const Tur
                                          sim::DeterministicRng& rng) const noexcept {
     if (c.is_ally) {
         const TurnOrder::PartyInput pi{
-            .agility = static_cast<u16>(std::clamp<i64>(c.agility, 0, kMaxRetailAgility)),
+            .agility = ::core::ClampTo<u16>(c.agility, i64{0}, kMaxRetailAgility),
             .multiplier = PriorityMultiplier(c.level),
             .command_type = CommandToRetailType(c.command_kind),
             .ability_type = c.ability_type,
         };
-        return static_cast<i64>(m_rules.party_speed(pi)) + std::max<i64>(0, c.agility - kMaxRetailAgility);
+        return i64{m_rules.party_speed(pi)} + std::max<i64>(0, c.agility - kMaxRetailAgility);
     }
-    return c.agility + static_cast<i64>(RollAgilityJitter(rng, opts.rng_mode));
+    return c.agility + RollAgilityJitter(rng, opts.rng_mode);
 }
 
 void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_agi_sum, i64 enemy_count,

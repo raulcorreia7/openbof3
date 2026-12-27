@@ -445,7 +445,7 @@ ActionOutcome CombatResolver::ResolveAttack(sim::EntityStore& reg, sim::Entity a
     const f64 eff_accuracy = attacker_blind ? (atk->accuracy * kBlindAccuracyScale) : atk->accuracy;
     for (u8 h = 0u; h < ctx.hits; ++h) {
         const bool guaranteed = m_damage_rules.status_blocks_hit(ctx.target_status);
-        const i32 hit_pct = static_cast<i32>(std::clamp(eff_accuracy - def->evasion, kMinHitPct, kMaxHitPct));
+        const i32 hit_pct = ::core::ClampTo<i32>(eff_accuracy - def->evasion, kMinHitPct, kMaxHitPct);
         if (!guaranteed && !rng.RollPercent(hit_pct, !ctx.target_is_ally)) {
             bool fainted = false;
             ApplyDamageAndEvents(reg, actor, target, 0, false, true, bus, fainted);

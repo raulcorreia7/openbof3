@@ -17,9 +17,11 @@ constexpr i32 kPhysicalCritBasePct = 6;
 constexpr i32 kLuckyCritBonusPct = 3;
 constexpr i32 kMaxRetailStat = 32767;
 constexpr i64 kMaxRetailInt = 65535;
-constexpr i64 kCritBonusDiv = 4;
+constexpr i32 kCritBonusDiv = 4;
 constexpr usize kHolyResistIndex = 5u;
+constexpr i32 kPercentFullI32 = 100;
 constexpr i64 kPercentFull = 100;
+constexpr u8 kPercentFullU8 = 100u;
 constexpr i64 kMagicScaleUnit = 100;
 constexpr i64 kMagicRateDivisor = 10000;
 constexpr i64 kMagicDefDivisor = 5;
@@ -29,12 +31,12 @@ constexpr i64 kStatusThresholdMax = 100;
 constexpr i64 kStatusRateBase = 100;
 constexpr i64 kStatusRateMin = 25;
 constexpr i64 kDefaultAgility = 10;
+constexpr f64 kDefaultAgilityF64 = 10.0;
 constexpr u8 kDefaultEscapeGuaranteedAttempt = 3u;
 constexpr i64 kLowHpThresholdDiv = 4;
 constexpr i64 kMaxAgiDiff = 1000;
 constexpr u64 kMaxEscapeRoll = 63u;
-constexpr u64 kBaseDamageRollMax = 7u;
-constexpr u64 kMaxRandomStyle = 1u;
+constexpr i32 kMaxRandomStyle = 1;
 
 constexpr auto kRetailDamageBandDivisors =
     std::to_array<u8>({0x0Au, 0x0Bu, 0x0Cu, 0x0Du, 0x0Eu, 0x0Fu, 0x10u, 0x12u, 0x14u});
@@ -75,7 +77,7 @@ constexpr std::array<FormationLayout3D, kFormationCount> kFormations{{
 }
 
 [[nodiscard]] i32 ElementModPercent(u16 elements, const ElementalAffinity* aff) noexcept {
-    if (aff == nullptr || (elements & kBattleElementMask) == 0u) return static_cast<i32>(kPercentFull);
+    if (aff == nullptr || (elements & kBattleElementMask) == 0u) return kPercentFullI32;
     std::array<u8, kElementRankCount> ranks{};
     ranks.fill(kDefaultElementRank);
     for (usize i = 0u; i < kElementRankCount; ++i) ranks[i] = aff->resistance[i];
@@ -93,7 +95,7 @@ void ApplyChainFormation(sim::EntityStore& reg, Span<const sim::Entity> party_sl
                          core::StrID source) {
     if (party_slots.empty()) return;
     const auto* lead = reg.try_get<party::BaseAttributes>(party_slots[0]);
-    const f64 lead_agi = lead != nullptr ? static_cast<f64>(lead->agility) : static_cast<f64>(kDefaultAgility);
+    const f64 lead_agi = lead != nullptr ? static_cast<f64>(lead->agility) : kDefaultAgilityF64;
     for (const sim::Entity e : party_slots) {
         AttachPercentStatMod(reg, e, source, party::StatKind::Defense, spec.party_def_pct);
         party::AttachModifier(reg, e,
@@ -143,13 +145,13 @@ void ApplyMagicFormation(sim::EntityStore& reg, Span<const sim::Entity> party_sl
 } // namespace
 
 const FormationLayout3D& CombatResolver::FormationSpec(FormationId id) noexcept {
-    const auto idx = static_cast<usize>(id);
+    const usize idx = ::core::ToIndex(id);
     return kFormations[idx < kFormationCount ? idx : 0u];
 }
 
 StrView CombatResolver::FormationName(FormationId id) noexcept {
     constexpr std::array<StrView, kFormationCount> kNames{"Normal", "Attack", "Defense", "Chain", "Magic", "Refuge"};
-    const auto idx = static_cast<usize>(id);
+    const usize idx = ::core::ToIndex(id);
     return idx < kNames.size() ? kNames[idx] : "Normal";
 }
 
@@ -258,7 +260,7 @@ namespace {
 
 [[nodiscard]] i32 ResolvePhysicalCritChance(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                             bool target_is_ally, const CombatOptions& opts) noexcept {
-    const i32 base_crit = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate)));
+    const i32 base_crit = std::max(kPhysicalCritBasePct, ::core::math::RoundI32(atk.crit_rate));
     const i32 rng_bonus = opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0;
     if (opts.scaling != nullptr && opts.scaling->IsActive()) {
         return extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility,
@@ -283,7 +285,7 @@ namespace {
     req.defender.intelligence = def.intelligence;
     req.primary_axis = sim::scaling::AbilityStatAxis::Power;
     req.skill_pwr_scaling = kDefaultSkillPwrScaling;
-    req.enemy_base_level = static_cast<i32>(std::max<i64>(1, atk.level));
+    req.enemy_base_level = ::core::SaturateCast<i32>(std::max<i64>(1, atk.level));
     req.enemy_effective_level = req.enemy_base_level;
     req.is_party = !target_is_ally;
     req.party_avg_level = opts.party_avg_level;
@@ -300,7 +302,7 @@ namespace {
     const i64 pwr = std::max<i64>(1, atk.power);
     const i64 def_val = atk_flags.skip_def_reduction ? 0 : std::max<i64>(0, def.defense / kDefenseMitigationDiv);
     i64 dmg = std::max<i64>(1, pwr - def_val);
-    const i64 mult = kRetailPhysicalMultipliers[static_cast<usize>(rng.Range(0u, kBaseDamageRollMax))];
+    const i64 mult = kRetailPhysicalMultipliers[rng.Index(kRetailPhysicalMultipliers.size())];
     dmg = std::max<i64>(1, (dmg * mult) / kMultDenom);
     if (charging) dmg *= 2;
     const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
@@ -331,15 +333,15 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
                                        const CombatFlags& def_flags, const CombatOptions& opts,
                                        sim::DeterministicRng& rng, bool& out_crit) const noexcept {
     out_crit = false;
-    const auto low_roll = static_cast<i32>(rng.Range(0u, 1u));
+    const i32 low_roll = rng.RangeI32(0, 1);
     if (!opts.vanilla_caps &&
         (atk.power > kMaxRetailStat || def.defense > kMaxRetailStat || atk.level > kMaxRetailStat)) {
         return RollPhysicalDamageUnlocked(atk, def, charging, guarding, formation, target_is_ally, atk_flags, def_flags,
                                           opts, rng, out_crit);
     }
 
-    const auto raw_power = static_cast<i32>(std::clamp<i64>(atk.power, 1, kMaxRetailStat));
-    const auto raw_def = static_cast<i32>(std::clamp<i64>(def.defense, 0, kMaxRetailStat));
+    const i32 raw_power = ::core::ClampTo<i32>(atk.power, i64{1}, i64{kMaxRetailStat});
+    const i32 raw_def = ::core::ClampTo<i32>(def.defense, i64{0}, i64{kMaxRetailStat});
 
     i32 base_raw = 0;
     if (target_is_ally) {
@@ -348,9 +350,9 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
             .defense = raw_def,
             .party_defense = party_defense,
             .skip_reduction = atk_flags.skip_def_reduction,
-            .attacker_level = static_cast<i32>(std::clamp<i64>(atk.level, 1, kMaxRetailStat)),
+            .attacker_level = ::core::ClampTo<i32>(atk.level, i64{1}, i64{kMaxRetailStat}),
             .band_divisors = kRetailDamageBandDivisors,
-            .random_style = static_cast<i32>(rng.Range(0u, kMaxRandomStyle)),
+            .random_style = rng.RangeI32(0, kMaxRandomStyle),
             .random_low = low_roll,
         });
     } else {
@@ -362,13 +364,13 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
         });
     }
 
-    const i32 mult = kRetailPhysicalMultipliers[static_cast<usize>(rng.Range(0u, kBaseDamageRollMax))];
+    const i32 mult = kRetailPhysicalMultipliers[rng.Index(kRetailPhysicalMultipliers.size())];
     i32 dmg = m_damage_rules.scale_damage(BattleScaleDamageInput{
         .damage = base_raw,
         .multiplier = mult,
         .elements = 0u,
-        .element_modifier = static_cast<i32>(kPercentFull),
-        .holy_rate = static_cast<i32>(kPercentFull),
+        .element_modifier = kPercentFullI32,
+        .holy_rate = kPercentFullI32,
     });
     dmg = m_damage_rules.family_damage(BattleFamilyDamageInput{
         .damage = dmg,
@@ -382,8 +384,7 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     const i32 pre_crit_dmg = dmg;
     const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
-        const i32 crit_bonus =
-            m_damage_rules.base_damage({raw_power, raw_def, true, low_roll}) / static_cast<i32>(kCritBonusDiv);
+        const i32 crit_bonus = m_damage_rules.base_damage({raw_power, raw_def, true, low_roll}) / kCritBonusDiv;
         dmg = m_damage_rules.critical_damage(BattleCriticalInput{.damage = dmg, .bonus = crit_bonus});
         out_crit = true;
     }
@@ -398,8 +399,7 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     dmg = m_damage_rules.immune_damage(BattleImmuneInput{.damage = dmg, .immune = def_flags.damage_immune});
     if (def_flags.damage_immune) return 0;
 
-    const i64 scaled =
-        ApplyPhysicalScalingPlan(std::max<i64>(1, static_cast<i64>(dmg)), atk, def, target_is_ally, opts);
+    const i64 scaled = ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
     return ClampDamage(scaled, opts.vanilla_caps);
 }
 
@@ -416,15 +416,15 @@ i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_i
         opts.vanilla_caps ? std::clamp<i64>(target_int, 0, kMaxRetailInt) : std::max<i64>(0, target_int);
 
     const f64 scaled = static_cast<f64>(clamped_power) * static_cast<f64>(eff_caster_int + kMagicScaleUnit);
-    i64 damage = static_cast<i64>(std::llround(scaled));
+    i64 damage = ::core::math::RoundI64(scaled);
 
     const i64 mdef_mult = std::max<i64>(kMagicDefMinPct, kPercentFull - (eff_target_int / kMagicDefDivisor));
     damage = (damage * mdef_mult) / kPercentFull;
 
     const i32 elem_mod = ElementModPercent(elements, affinity);
-    damage = (damage * static_cast<i64>(elem_mod)) / kPercentFull;
+    damage = (damage * elem_mod) / kPercentFull;
 
-    const i64 rate = kRetailMagicRates[static_cast<usize>(rng.Range(0u, kBaseDamageRollMax))];
+    const i64 rate = kRetailMagicRates[rng.Index(kRetailMagicRates.size())];
     damage = (damage * rate) / kMagicRateDivisor;
 
     if (target_is_ally && formation == FormationId::Defense && damage > 0) damage -= damage >> 2;
@@ -442,8 +442,8 @@ bool CombatResolver::RollStatusHit(i64 caster_int, i64 target_int, u8 status_res
     const usize rank = std::min<usize>(status_resist_rank, kRetailStatusResistRates.size() - 1u);
     const i64 resist = kRetailStatusResistRates[rank];
     if (resist <= 0) return false;
-    const i64 pct = std::clamp<i64>((threshold * rate * resist) / kMagicRateDivisor, 0, kPercentFull);
-    return rng.RollPercent(static_cast<i32>(pct), false);
+    const i32 pct = ::core::ClampTo<i32>((threshold * rate * resist) / kMagicRateDivisor, i64{0}, kPercentFull);
+    return rng.RollPercent(pct, false);
 }
 
 EscapeOutcome CombatResolver::AttemptEscape(const sim::EntityStore& reg, Span<const sim::Entity> allies,
@@ -454,12 +454,12 @@ EscapeOutcome CombatResolver::AttemptEscape(const sim::EntityStore& reg, Span<co
     if (is_scripted) return out;
     if (attempt_number >= kDefaultEscapeGuaranteedAttempt || preemptive) {
         out.escaped = true;
-        out.chance = static_cast<u8>(kPercentFull);
+        out.chance = kPercentFullU8;
         return out;
     }
     const i64 party_agi = AvgTeamAgility(reg, allies);
     const i64 enemy_agi = AvgTeamAgility(reg, enemies);
-    const auto diff = static_cast<i32>(std::clamp<i64>(party_agi - enemy_agi, -kMaxAgiDiff, kMaxAgiDiff));
+    const i32 diff = ::core::ClampTo<i32>(party_agi - enemy_agi, -kMaxAgiDiff, kMaxAgiDiff);
     const bool low_hp = TeamLowHp(reg, allies);
     const u8 eff_attempt = (opts.fixes != nullptr && opts.fixes->fix_escape_attempt_overflow && attempt_number >= 2u)
                                ? 2u

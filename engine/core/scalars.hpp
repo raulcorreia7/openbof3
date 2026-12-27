@@ -1,8 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
+#include <utility>
 
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
@@ -71,5 +75,24 @@ static_assert(sizeof(f32) == kExpected32BitBytes && std::numeric_limits<f32>::is
 static_assert(sizeof(f64) == kExpected64BitBytes && std::numeric_limits<f64>::is_iec559);
 static_assert(sizeof(b8) == 1 && sizeof(b32) == kExpected32BitBytes);
 static_assert(sizeof(byte) == 1 && sizeof(c8) == 1 && sizeof(c32) == kExpected32BitBytes);
+
+// Safe, explicit domain conversion helpers (zero runtime overhead, -Wconversion clean).
+template <class Enum>
+    requires std::is_enum_v<Enum>
+[[nodiscard]] constexpr usize ToIndex(Enum value) noexcept {
+    return static_cast<usize>(std::to_underlying(value));
+}
+
+template <std::integral To, class From>
+    requires(std::integral<From> || std::floating_point<From>)
+[[nodiscard]] constexpr To ClampTo(From value, std::type_identity_t<From> lo, std::type_identity_t<From> hi) noexcept {
+    return static_cast<To>(std::clamp(value, lo, hi));
+}
+
+template <std::integral To, std::integral From> [[nodiscard]] constexpr To SaturateCast(From value) noexcept {
+    if (std::cmp_less(value, std::numeric_limits<To>::min())) return std::numeric_limits<To>::min();
+    if (std::cmp_greater(value, std::numeric_limits<To>::max())) return std::numeric_limits<To>::max();
+    return static_cast<To>(value);
+}
 
 } // namespace core

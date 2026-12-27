@@ -17,13 +17,13 @@ constexpr usize kInitialPayloadReserve = 4096u;
 
 template <typename T> void WriteUIntArray(Writer& w, StrView key, const std::vector<T>& vec) {
     w.Key(key).BeginArray();
-    for (const T v : vec) w.value(static_cast<u64>(v));
+    for (const T v : vec) w.value(v);
     w.EndArray();
 }
 
 template <typename T, usize N> void WriteUIntFixed(Writer& w, StrView key, const std::array<T, N>& arr) {
     w.Key(key).BeginArray();
-    for (const T v : arr) w.value(static_cast<u64>(v));
+    for (const T v : arr) w.value(v);
     w.EndArray();
 }
 
@@ -32,7 +32,7 @@ void WriteFlagsJson(Writer& w, const FlagBank& f) {
     w.Key("scenario_rows").BeginArray();
     for (const auto& row : f.scenario_rows) {
         w.BeginArray();
-        for (const u8 v : row) w.value(static_cast<u32>(v));
+        for (const u8 v : row) w.value(v);
         w.EndArray();
     }
     w.EndArray();
@@ -47,7 +47,7 @@ void WriteFlagsJson(Writer& w, const FlagBank& f) {
     WriteUIntArray(w, "masters_apprenticed", f.masters_apprenticed);
     w.Key("extended_flags_size").value(static_cast<u64>(f.extended_flags.size()));
     w.Key("extended_flags_set").BeginArray();
-    for (const usize bit : f.extended_flags) w.value(static_cast<u64>(bit));
+    for (const usize bit : f.extended_flags) w.value(bit);
     w.EndArray();
     w.EndObject();
 }
@@ -58,7 +58,7 @@ void WritePartyJson(Writer& w, const std::vector<PartyMember>& party) {
         w.BeginObject();
         w.Key("character_id").value(m.character_id);
         w.Key("name").value(m.name);
-        w.Key("age_stage").value(static_cast<u32>(m.age_stage));
+        w.Key("age_stage").value(m.age_stage);
         w.Key("joined").value(m.joined);
         w.Key("active").value(m.active);
         w.Key("is_leader").value(m.is_leader);
@@ -75,14 +75,14 @@ void WritePartyJson(Writer& w, const std::vector<PartyMember>& party) {
         w.Key("willpower").value(m.willpower);
         w.Key("status_mask").value(m.status_mask);
         w.Key("fatigue").value(m.fatigue);
-        w.Key("master_id").value(static_cast<u32>(m.master_id));
-        w.Key("master_level").value(static_cast<u32>(m.master_level));
+        w.Key("master_id").value(m.master_id);
+        w.Key("master_level").value(m.master_level);
         WriteUIntArray(w, "equip_slots", m.equip_slots);
         WriteUIntArray(w, "learned_abilities", m.learned_abilities);
         WriteUIntArray(w, "learned_enemy_skills", m.learned_enemy_skills);
         WriteUIntArray(w, "spliced_genes", m.spliced_genes);
         w.Key("dragon_transformed").value(m.dragon_transformed);
-        w.Key("dragon_form_id").value(static_cast<u32>(m.dragon_form_id));
+        w.Key("dragon_form_id").value(m.dragon_form_id);
         w.EndObject();
     }
     w.EndArray();
@@ -90,25 +90,25 @@ void WritePartyJson(Writer& w, const std::vector<PartyMember>& party) {
 
 void WriteFieldJson(Writer& w, const FieldState& f) {
     w.Key("field").BeginObject();
-    w.Key("area_id").value(static_cast<u32>(f.area_id));
+    w.Key("area_id").value(f.area_id);
     w.Key("area_slug").value(f.area_slug);
     w.Key("player_x_fixed").value(f.player_x_fixed);
     w.Key("player_y_fixed").value(f.player_y_fixed);
     w.Key("player_z_fixed").value(f.player_z_fixed);
-    w.Key("player_facing").value(static_cast<u32>(f.player_facing));
+    w.Key("player_facing").value(f.player_facing);
     w.Key("camera_yaw_deg").value(f.camera_yaw_deg);
-    w.Key("camera_angle_12bit").value(static_cast<u32>(f.camera_angle_12bit));
+    w.Key("camera_angle_12bit").value(f.camera_angle_12bit);
     w.Key("encounter_gauge").value(f.encounter_gauge);
     w.Key("step_counter").value(f.step_counter);
-    w.Key("return_area_id").value(static_cast<u32>(f.return_area_id));
+    w.Key("return_area_id").value(f.return_area_id);
     w.Key("return_x_fixed").value(f.return_x_fixed);
     w.Key("return_y_fixed").value(f.return_y_fixed);
-    w.Key("return_pending").value(static_cast<u32>(f.return_pending));
+    w.Key("return_pending").value(f.return_pending);
     w.Key("actors").BeginArray();
     for (const auto& a : f.actors) {
         w.BeginObject()
             .Key("actor_id")
-            .value(static_cast<u32>(a.actor_id))
+            .value(a.actor_id)
             .Key("x_fixed")
             .value(a.x_fixed)
             .Key("y_fixed")
@@ -116,11 +116,11 @@ void WriteFieldJson(Writer& w, const FieldState& f) {
             .Key("z_fixed")
             .value(a.z_fixed)
             .Key("facing")
-            .value(static_cast<u32>(a.facing))
+            .value(a.facing)
             .Key("anim_id")
-            .value(static_cast<u32>(a.anim_id))
+            .value(a.anim_id)
             .Key("state")
-            .value(static_cast<u32>(a.state))
+            .value(a.state)
             .Key("visible")
             .value(a.visible)
             .EndObject();
@@ -131,12 +131,12 @@ void WriteFieldJson(Writer& w, const FieldState& f) {
 void WriteBattleAndVmJson(Writer& w, const BattleState& b, const ScriptVmState& vm) {
     w.Key("battle").BeginObject();
     w.Key("in_battle").value(b.in_battle);
-    w.Key("encounter_id").value(static_cast<u32>(b.encounter_id));
+    w.Key("encounter_id").value(b.encounter_id);
     w.Key("turn_number").value(b.turn_number);
-    w.Key("phase").value(static_cast<u32>(b.phase));
-    w.Key("active_actor_index").value(static_cast<u32>(b.active_actor_index));
-    w.Key("command_cursor").value(static_cast<u32>(b.command_cursor));
-    w.Key("target_cursor").value(static_cast<u32>(b.target_cursor));
+    w.Key("phase").value(b.phase);
+    w.Key("active_actor_index").value(b.active_actor_index);
+    w.Key("command_cursor").value(b.command_cursor);
+    w.Key("target_cursor").value(b.target_cursor);
     w.Key("pending_exp").value(b.pending_exp);
     w.Key("pending_zenny").value(b.pending_zenny);
     WriteUIntArray(w, "pending_drops", b.pending_drops);
@@ -145,7 +145,7 @@ void WriteBattleAndVmJson(Writer& w, const BattleState& b, const ScriptVmState& 
     for (const auto& e : b.enemies) {
         w.BeginObject()
             .Key("enemy_id")
-            .value(static_cast<u32>(e.enemy_id))
+            .value(e.enemy_id)
             .Key("name")
             .value(e.name)
             .Key("hp")
@@ -159,7 +159,7 @@ void WriteBattleAndVmJson(Writer& w, const BattleState& b, const ScriptVmState& 
             .Key("status_mask")
             .value(e.status_mask)
             .Key("ai_phase")
-            .value(static_cast<u32>(e.ai_phase))
+            .value(e.ai_phase)
             .Key("alive")
             .value(e.alive)
             .EndObject();
@@ -167,10 +167,10 @@ void WriteBattleAndVmJson(Writer& w, const BattleState& b, const ScriptVmState& 
     w.EndArray().EndObject();
 
     w.Key("vm").BeginObject();
-    w.Key("scenario_id").value(static_cast<u32>(vm.scenario_id));
-    w.Key("scene_step").value(static_cast<u32>(vm.scene_step));
-    w.Key("scene_substep").value(static_cast<u32>(vm.scene_substep));
-    w.Key("scene_event_timer").value(static_cast<u32>(vm.scene_event_timer));
+    w.Key("scenario_id").value(vm.scenario_id);
+    w.Key("scene_step").value(vm.scene_step);
+    w.Key("scene_substep").value(vm.scene_substep);
+    w.Key("scene_event_timer").value(vm.scene_event_timer);
     w.Key("script_vars").BeginArray();
     for (const i32 sv : vm.script_vars) w.value(sv);
     w.EndArray();
@@ -475,30 +475,30 @@ void WriteProgressionAndInventoryJson(Writer& w, const Progression& p, const Inv
         .Key("fishing_sessions")
         .value(p.fishing_sessions)
         .Key("fishing_rank")
-        .value(static_cast<u32>(p.fishing_rank))
+        .value(p.fishing_rank)
         .Key("master_battle_streak")
-        .value(static_cast<u32>(p.master_battle_streak))
+        .value(p.master_battle_streak)
         .Key("fairy_count")
-        .value(static_cast<i32>(p.fairy_count))
+        .value(p.fairy_count)
         .Key("fairy_culture")
-        .value(static_cast<u32>(p.fairy_culture))
+        .value(p.fairy_culture)
         .Key("fairy_job_progress")
-        .value(static_cast<u32>(p.fairy_job_progress))
+        .value(p.fairy_job_progress)
         .Key("desert_clock")
-        .value(static_cast<u32>(p.desert.clock))
+        .value(p.desert.clock)
         .Key("desert_days")
-        .value(static_cast<u32>(p.desert.days))
+        .value(p.desert.days)
         .Key("desert_reserve")
-        .value(static_cast<u32>(p.desert.reserve))
+        .value(p.desert.reserve)
         .EndObject();
 
     w.Key("inventory").BeginObject().Key("zenny").value(inv.zenny).Key("stacks").BeginArray();
     for (const auto& st : inv.stacks) {
         w.BeginObject()
             .Key("item_id")
-            .value(static_cast<u32>(st.item_id))
+            .value(st.item_id)
             .Key("category")
-            .value(static_cast<u32>(st.category))
+            .value(st.category)
             .Key("quantity")
             .value(st.quantity)
             .EndObject();
@@ -516,8 +516,8 @@ Str ToJSON(const SaveGame& game) {
     w.BeginObject();
     w.Key("format").value("bof3_save_json");
     w.Key("version").value(kWorldSnapshotVersion);
-    w.Key("game_mode").value(static_cast<u32>(game.game_mode));
-    w.Key("return_mode").value(static_cast<u32>(game.return_mode));
+    w.Key("game_mode").value(game.game_mode);
+    w.Key("return_mode").value(game.return_mode);
     w.Key("hero_name").value(game.hero_name);
     w.Key("tick_count").value(game.tick_count);
     w.Key("save_count").value(game.save_count);
@@ -525,13 +525,13 @@ Str ToJSON(const SaveGame& game) {
     w.Key("play_clock")
         .BeginObject()
         .Key("hours")
-        .value(static_cast<u32>(game.play_clock.hours))
+        .value(game.play_clock.hours)
         .Key("minutes")
-        .value(static_cast<u32>(game.play_clock.minutes))
+        .value(game.play_clock.minutes)
         .Key("seconds")
-        .value(static_cast<u32>(game.play_clock.seconds))
+        .value(game.play_clock.seconds)
         .Key("thirtieths")
-        .value(static_cast<u32>(game.play_clock.thirtieths))
+        .value(game.play_clock.thirtieths)
         .EndObject();
 
     w.Key("rng")
@@ -541,27 +541,27 @@ Str ToJSON(const SaveGame& game) {
         .Key("sideband_seed")
         .value(game.rng.sideband_seed)
         .Key("rng_mode")
-        .value(static_cast<u32>(game.rng.rng_mode))
+        .value(game.rng.rng_mode)
         .EndObject();
 
     w.Key("config")
         .BeginObject()
         .Key("message_speed")
-        .value(static_cast<i32>(game.config.message_speed))
+        .value(game.config.message_speed)
         .Key("window_style")
-        .value(static_cast<u32>(game.config.window_style))
+        .value(game.config.window_style)
         .Key("window_clut")
-        .value(static_cast<u32>(game.config.window_clut))
+        .value(game.config.window_clut)
         .Key("mono_sound")
         .value(game.config.mono_sound)
         .Key("autorun")
         .value(game.config.autorun)
         .Key("controller_preset")
-        .value(static_cast<u32>(game.config.controller_preset))
+        .value(game.config.controller_preset)
         .Key("widescreen")
         .value(game.config.widescreen)
         .Key("ui_backend")
-        .value(static_cast<u32>(game.config.ui_backend))
+        .value(game.config.ui_backend)
         .EndObject();
 
     WriteFlagsJson(w, game.flags);

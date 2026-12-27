@@ -436,7 +436,7 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
     constexpr usize kAwayOctantLeft = 7u;
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
-    const i32 cam_oct = static_cast<i32>(std::lround(field_scene.controller.Camera().YawRadians() / kFacingOctantRad));
+    const i32 cam_oct = ::core::math::RoundI32(field_scene.controller.Camera().YawRadians() / kFacingOctantRad);
     for (usize i = 0u; i < party.size(); ++i) {
         if (!party[i].active) continue;
         const auto rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);

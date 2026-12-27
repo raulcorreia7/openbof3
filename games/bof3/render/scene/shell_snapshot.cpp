@@ -315,7 +315,7 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_tick_count = snap.tick_count;
     m_save_count = snap.save_count;
     m_chapter = snap.progression.chapter;
-    m_message_speed = static_cast<u8>(std::clamp<i32>(snap.config.message_speed, 0, 2));
+    m_message_speed = ::core::ClampTo<u8>(snap.config.message_speed, 0, 2);
     m_window_style = snap.config.window_style;
     m_window_clut = snap.config.window_clut;
     m_mono_sound = snap.config.mono_sound;

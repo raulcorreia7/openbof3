@@ -60,7 +60,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
         total += std::max<u32>(1u, w);
     }
     if (total == 0u) return FirstLiving(reg, allies);
-    u32 roll = static_cast<u32>(rng.Range(0u, static_cast<u64>(total - 1u)));
+    u32 roll = rng.RangeU32(0u, total - 1u);
     for (usize i = 0u; i < allies.size(); ++i) {
         if (!IsLiving(reg, allies[i])) continue;
         const u32 w = std::max<u32>(1u, i < weights.size() ? weights[i] : 4u);
@@ -98,7 +98,7 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
         if (IsLiving(reg, e)) pool.push_back(e);
     }
     if (pool.empty()) return sim::kNullEntity;
-    const auto idx = static_cast<usize>(rng.Range(0u, static_cast<u64>(pool.size() - 1u)));
+    const auto idx = rng.Index(pool.size());
     return pool[idx];
 }
 

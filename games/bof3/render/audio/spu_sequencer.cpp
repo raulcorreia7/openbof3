@@ -122,18 +122,16 @@ void SPUSynth::TriggerSeqNoteOn(u8 ch, u8 note, u8 velocity) noexcept {
     const i32 vol_scale =
         (static_cast<i32>(velocity) * static_cast<i32>(m_seq.chan_vol[ch]) * prog.volume) / (kMaxMidiVal * kMaxMidiVal);
     const f32 pan_norm = static_cast<f32>(m_seq.chan_pan[ch]) / static_cast<f32>(kMaxMidiVal);
-    const auto vl =
-        static_cast<i16>(std::clamp(static_cast<i32>(static_cast<f32>(vol_scale) * (1.0f - pan_norm) *
-                                                     static_cast<f32>(kEnvMax) / static_cast<f32>(kMaxMidiVal)),
-                                    0, kEnvMax));
-    const auto vr =
-        static_cast<i16>(std::clamp(static_cast<i32>(static_cast<f32>(vol_scale) * pan_norm *
-                                                     static_cast<f32>(kEnvMax) / static_cast<f32>(kMaxMidiVal)),
-                                    0, kEnvMax));
+    const auto vl = ::core::ClampTo<i16>(static_cast<i32>(static_cast<f32>(vol_scale) * (1.0f - pan_norm) *
+                                                          static_cast<f32>(kEnvMax) / static_cast<f32>(kMaxMidiVal)),
+                                         0, kEnvMax);
+    const auto vr = ::core::ClampTo<i16>(static_cast<i32>(static_cast<f32>(vol_scale) * pan_norm *
+                                                          static_cast<f32>(kEnvMax) / static_cast<f32>(kMaxMidiVal)),
+                                         0, kEnvMax);
     VoiceParams vp{};
     vp.start_addr = prog.sample_addr;
     vp.loop_addr = prog.loop_addr;
-    vp.pitch = static_cast<u16>(std::clamp(pitch_f, 1.0, static_cast<f64>(kPitchMax)));
+    vp.pitch = ::core::ClampTo<u16>(pitch_f, 1.0, static_cast<f64>(kPitchMax));
     vp.vol_left = vl;
     vp.vol_right = vr;
     vp.adsr1 = prog.adsr1;

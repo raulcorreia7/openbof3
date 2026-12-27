@@ -65,7 +65,7 @@ thread_local bool g_tls_personal_flag = false;
     if (area == nullptr) return false;
     return std::ranges::any_of(area->placements, [cx, cz](const Placement& p) noexcept {
         if (!p.blocks_walk) return false;
-        return static_cast<i32>(std::floor(p.position.x)) == cx && static_cast<i32>(std::floor(p.position.y)) == cz;
+        return ::core::math::FloorI32(p.position.x) == cx && ::core::math::FloorI32(p.position.y) == cz;
     });
 }
 
@@ -105,13 +105,13 @@ void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 
             const f64 walk_y = SampleWalkmeshHeight(area, precise.x, precise.z);
             m_party[0].position_precise.y = walk_y;
             m_party[0].position.y = static_cast<f32>(walk_y);
-            m_party[0].height_fixed = static_cast<i32>(std::lround(walk_y * static_cast<f64>(kTileHeightScale)));
+            m_party[0].height_fixed = ::core::math::RoundI32(walk_y * static_cast<f64>(kTileHeightScale));
         } else {
-            m_party[0].height_fixed = SampleCellHeightFixed(area, static_cast<i32>(std::floor(pos_f32.x)),
-                                                            static_cast<i32>(std::floor(pos_f32.z)));
+            m_party[0].height_fixed =
+                SampleCellHeightFixed(area, ::core::math::FloorI32(pos_f32.x), ::core::math::FloorI32(pos_f32.z));
         }
     } else {
-        m_party[0].height_fixed = static_cast<i32>(std::lround(precise.y * static_cast<f64>(kTileHeightScale)));
+        m_party[0].height_fixed = ::core::math::RoundI32(precise.y * static_cast<f64>(kTileHeightScale));
     }
     for (usize i = 1u; i < m_party_count; ++i) {
         m_party[i].position_precise = m_party[0].position_precise;
@@ -242,8 +242,8 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
 
     m_party[0].facing = static_cast<u8>(facing);
     const Vec2 dir = kFacingDirVec[static_cast<usize>(facing)];
-    const i32 target_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir.x));
-    const i32 target_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir.y));
+    const i32 target_cx = ::core::math::FloorI32(m_party[0].position.x + dir.x);
+    const i32 target_cz = ::core::math::FloorI32(m_party[0].position.z + dir.y);
     const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
     const u32 rate = input.dash ? kDashRate : kWalkRate;
 

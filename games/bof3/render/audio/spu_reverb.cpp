@@ -98,7 +98,7 @@ constexpr usize kRevVLIn = 30u;
 constexpr usize kRevVRIn = 31u;
 
 [[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
-    return static_cast<i16>(std::clamp(value, kI16Min, kI16Max));
+    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
 }
 
 [[nodiscard]] constexpr i32 SpuS16(u16 value) noexcept {

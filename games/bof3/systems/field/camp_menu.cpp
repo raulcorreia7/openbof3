@@ -60,7 +60,7 @@ constexpr StrID kSkillInkKey = "item.skill_ink"_id;
         return false;
     }
     if (slot == EquipSlot::Acc1 || slot == EquipSlot::Acc2) {
-        return item.slot == static_cast<u32>(EquipSlot::Acc1) || item.slot == static_cast<u32>(EquipSlot::Acc2);
+        return item.slot == std::to_underlying(EquipSlot::Acc1) || item.slot == std::to_underlying(EquipSlot::Acc2);
     }
     return item.slot == static_cast<u32>(slot);
 }

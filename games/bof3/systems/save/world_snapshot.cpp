@@ -28,8 +28,12 @@ constexpr u64 kMsPerHour = 3600000u;
 constexpr u64 kMsPerMinute = 60000u;
 constexpr u64 kMsPerSecond = 1000u;
 
+void PutCount(std::vector<byte>& out, usize count) {
+    AppendLe<u32>(out, static_cast<u32>(count));
+}
+
 void PutBool(std::vector<byte>& out, bool v) {
-    out.push_back(byte{static_cast<u8>(v ? 1u : 0u)});
+    out.push_back(byte{u8{v}});
 }
 
 void PutI32(std::vector<byte>& out, i32 v) {
@@ -153,7 +157,7 @@ void PutBitset(std::vector<byte>& out, const DynamicBitset& bs) {
     AppendLe<u32>(out, static_cast<u32>(bs.size()));
     AppendLe<u32>(out, static_cast<u32>(bs.Count()));
     for (const usize bit : bs) {
-        AppendLe<u32>(out, static_cast<u32>(bit));
+        PutCount(out, bit);
     }
 }
 

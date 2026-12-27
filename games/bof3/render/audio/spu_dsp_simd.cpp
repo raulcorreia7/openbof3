@@ -47,7 +47,7 @@ constexpr u32 kMainShift = 15u;
 constexpr f32 kInvInt16F = 1.0f / 32768.0f;
 
 [[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
-    return static_cast<i16>(std::clamp(value, kI16Min, kI16Max));
+    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
 }
 
 #if BOF3_SPU_SIMD_X86_ATTR || BOF3_SPU_SIMD_MSVC

@@ -116,8 +116,8 @@ void PushCircleOutOfCell(DVec2& pos, f64 radius, f64 min_x, f64 max_x, f64 min_z
 
 void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, i32 actor_height_fixed,
                               i32 max_step) noexcept {
-    const i32 base_cx = static_cast<i32>(std::floor(pos.x));
-    const i32 base_cz = static_cast<i32>(std::floor(pos.y));
+    const i32 base_cx = ::core::math::FloorI32(pos.x);
+    const i32 base_cz = ::core::math::FloorI32(pos.y);
     for (u32 pass = 0u; pass < kWallResolvePasses; ++pass) {
         for (i32 dz = -1; dz <= 1; ++dz) {
             for (i32 dx = -1; dx <= 1; ++dx) {
@@ -203,7 +203,7 @@ i32 RockHeightHook(void* ctx, i32 fx, i32 fy) {
     if (!InAreaBounds(*rc->area, cx, cy)) return 0;
     const usize idx = static_cast<usize>(cy) * rc->area->width + static_cast<usize>(cx);
     if (idx < rc->area->corner_heights.size()) {
-        return static_cast<i32>(std::lround(rc->area->corner_heights[idx][0] * FieldController::kTileHeightScale));
+        return ::core::math::RoundI32(rc->area->corner_heights[idx][0] * FieldController::kTileHeightScale);
     }
     return 0;
 }
@@ -247,15 +247,15 @@ i32 FieldController::SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz)
     if (!InAreaBounds(area, cx, cz)) return 0;
     const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
     if (idx < area.corner_heights.size()) {
-        return static_cast<i32>(std::lround(area.corner_heights[idx][0] * kTileHeightScale));
+        return ::core::math::RoundI32(area.corner_heights[idx][0] * kTileHeightScale);
     }
     return 0;
 }
 
 f64 FieldController::SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept {
     if (area.width == 0u || area.height == 0u || area.corner_heights.empty()) return 0.0;
-    const i32 cx = std::clamp(static_cast<i32>(std::floor(x)), 0, static_cast<i32>(area.width) - 1);
-    const i32 cz = std::clamp(static_cast<i32>(std::floor(z)), 0, static_cast<i32>(area.height) - 1);
+    const i32 cx = std::clamp(::core::math::FloorI32(x), 0, static_cast<i32>(area.width) - 1);
+    const i32 cz = std::clamp(::core::math::FloorI32(z), 0, static_cast<i32>(area.height) - 1);
     const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
     if (idx >= area.corner_heights.size()) return 0.0;
     const auto& corners = area.corner_heights[idx];
@@ -316,7 +316,7 @@ void FieldController::StepContinuousMovement(sim::SimWorld& world, const FieldMa
     if (finite_grid) {
         const f64 new_y = SampleWalkmeshHeight(area, curr_xz.x, curr_xz.y);
         m_party[0].position_precise.y = new_y;
-        m_party[0].height_fixed = static_cast<i32>(std::lround(new_y * static_cast<f64>(kTileHeightScale)));
+        m_party[0].height_fixed = ::core::math::RoundI32(new_y * static_cast<f64>(kTileHeightScale));
     }
     m_party[0].position =
         Vec3{static_cast<f32>(m_party[0].position_precise.x), static_cast<f32>(m_party[0].position_precise.y),
@@ -335,10 +335,10 @@ void FieldController::StepContinuousMovement(sim::SimWorld& world, const FieldMa
 bool FieldController::TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z) const noexcept {
     RockMapContext ctx{.area = &area};
     const Vec2 dir = kFacingDirVec[direction & kFacingMask];
-    const i32 fx = static_cast<i32>(std::lround(rock_pos.x * static_cast<f32>(RockCollision::kFixedOne)));
-    const i32 fy = static_cast<i32>(std::lround(rock_pos.y * static_cast<f32>(RockCollision::kFixedOne)));
-    const i32 step_x = static_cast<i32>(std::lround(dir.x * static_cast<f32>(RockCollision::kHalfFixed)));
-    const i32 step_y = static_cast<i32>(std::lround(dir.y * static_cast<f32>(RockCollision::kHalfFixed)));
+    const i32 fx = ::core::math::RoundI32(rock_pos.x * static_cast<f32>(RockCollision::kFixedOne));
+    const i32 fy = ::core::math::RoundI32(rock_pos.y * static_cast<f32>(RockCollision::kFixedOne));
+    const i32 step_x = ::core::math::RoundI32(dir.x * static_cast<f32>(RockCollision::kHalfFixed));
+    const i32 step_y = ::core::math::RoundI32(dir.y * static_cast<f32>(RockCollision::kHalfFixed));
 
     const RockCollision::AheadQuery query{
         .point =
@@ -371,8 +371,8 @@ WalkStep::Facing FieldController::ResolveUnstableCellExit(const FieldMap& area, 
         .open = [](WalkStep::Facing f) -> bool {
             if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr || f >= WalkStep::Facing::None) return false;
             const Vec2 d = kFacingDirVec[static_cast<usize>(f)];
-            const i32 nx = static_cast<i32>(std::floor(g_tls_col_probe_pos.x + d.x));
-            const i32 nz = static_cast<i32>(std::floor(g_tls_col_probe_pos.y + d.y));
+            const i32 nx = ::core::math::FloorI32(g_tls_col_probe_pos.x + d.x);
+            const i32 nz = ::core::math::FloorI32(g_tls_col_probe_pos.y + d.y);
             return FieldController::ClassifyCellTerrain(*g_tls_col_area, nx, nz) == WalkStep::Terrain::Open;
         },
         .neighbor = [](WalkStep::Facing f) -> CellWalk::Point {
@@ -381,14 +381,14 @@ WalkStep::Facing FieldController::ResolveUnstableCellExit(const FieldMap& area, 
         },
         .sample = [](CellWalk::Point p, WalkStep::Facing) -> CellWalk::Step {
             if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr) return {};
-            const i32 h = FieldController::SampleCellHeightFixed(*g_tls_col_area, static_cast<i32>(std::floor(p.x)),
-                                                                 static_cast<i32>(std::floor(p.y)));
+            const i32 h = FieldController::SampleCellHeightFixed(*g_tls_col_area, ::core::math::FloorI32(p.x),
+                                                                 ::core::math::FloorI32(p.y));
             return CellWalk::Step{.rise = h, .active = h > 0};
         },
         .floor = [](CellWalk::Point p) -> i32 {
             if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr) return 0;
-            return FieldController::SampleCellHeightFixed(*g_tls_col_area, static_cast<i32>(std::floor(p.x)),
-                                                          static_cast<i32>(std::floor(p.y)));
+            return FieldController::SampleCellHeightFixed(*g_tls_col_area, ::core::math::FloorI32(p.x),
+                                                          ::core::math::FloorI32(p.y));
         },
     };
     return m_cell_walk.choose(start_facing, actor_height, m_walk_step.rules.max_step, terrain);

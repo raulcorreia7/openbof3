@@ -63,7 +63,7 @@ alignas(32) constexpr std::array<f32, StudioHdReverb::kVelvetTaps> kVelvetSigns 
 };
 
 [[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
-    return static_cast<i16>(std::clamp(value, kI16Min, kI16Max));
+    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
 }
 
 [[nodiscard]] inline f32 FlushDenormal(f32 x) noexcept {

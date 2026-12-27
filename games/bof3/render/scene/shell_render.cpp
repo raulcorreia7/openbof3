@@ -774,7 +774,7 @@ void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
         const f32 wrapped =
             std::fmod(std::fmod(deg, static_cast<f32>(kFullCircleDeg)) + static_cast<f32>(kFullCircleDeg),
                       static_cast<f32>(kFullCircleDeg));
-        yaw_int = static_cast<i32>(std::lround(wrapped)) % kFullCircleDeg;
+        yaw_int = ::core::math::RoundI32(wrapped) % kFullCircleDeg;
     } else if (const auto* wm = std::get_if<WorldMapScene>(&m_scene)) {
         pos = wm->controller.LeaderPosition();
         location = "world";
