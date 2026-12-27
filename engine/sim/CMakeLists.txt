@@ -161,6 +161,12 @@ if(BUILD_TESTING)
 	engine_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	engine_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	engine_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)
+		set_target_properties(${_mod} PROPERTIES
+			LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests"
+			RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests"
+		)
+	endforeach()
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)
 			target_compile_options(${_mod} PRIVATE -fvisibility=hidden -fvisibility-inlines-hidden)

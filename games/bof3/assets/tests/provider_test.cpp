@@ -25,12 +25,11 @@ TEST_CASE("bof3_disc_provider: C11 SdkMountProviderApi probe and error paths") {
     CHECK_FALSE(mount_err.has_value());
 }
 
-TEST_CASE("bof3_disc_provider: game.so carries zero link dependency on disc provider or importer") {
+TEST_CASE("bof3_disc_provider: game.so carries zero link dependency on importer") {
     REQUIRE(std::filesystem::exists(BOF3_GAME_MODULE_PATH));
     std::ifstream in(BOF3_GAME_MODULE_PATH, std::ios::binary);
     REQUIRE(in.good());
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    CHECK(bytes.find("bof3_disc_provider.so") == std::string::npos);
     CHECK(bytes.find("bof3_importer.so") == std::string::npos);
 }
 

@@ -97,9 +97,6 @@ add_subdirectory(engine/modding)
 if(ENGINE_BUILD_BOF3 OR ENGINE_BUILD_GAMEPLAY)
 	add_subdirectory(games/bof3)
 endif()
-if(ENGINE_BUILD_BOF3)
-	add_subdirectory(providers/bof3_disc)
-endif()
 if(ENGINE_BUILD_CONTENT)
 	add_subdirectory(sdk/ffi)
 	if(TARGET sdk_ffi_c_test)
@@ -152,12 +149,12 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	)
 	if(ENGINE_BUILD_BOF3)
 		set(content_adapter bof3_importer)
-		add_dependencies(host_desktop bof3_game bof3_importer bof3_disc_provider)
+		add_dependencies(host_desktop bof3_game bof3_importer)
 		target_compile_definitions(host_desktop PRIVATE
 			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
 			DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
-			DEFAULT_PROVIDER_PATH="$<TARGET_FILE_NAME:bof3_disc_provider>"
-			DEFAULT_PROFILE_NAME="libbof3_game"
+			DEFAULT_PROVIDER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
+			DEFAULT_PROFILE_NAME="bof3"
 		)
 		if(BUILD_TESTING)
 			find_package(Python3 REQUIRED COMPONENTS Interpreter)

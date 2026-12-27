@@ -80,9 +80,6 @@ target_include_directories(bof3_game PRIVATE "${_games_root}")
 target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	add_custom_command(TARGET bof3_game POST_BUILD
-		COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_NAME:bof3_game>"
-			"$<TARGET_FILE_DIR:bof3_game>/libbof3_game.so" VERBATIM)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
