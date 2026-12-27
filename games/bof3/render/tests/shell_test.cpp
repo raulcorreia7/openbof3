@@ -2277,9 +2277,13 @@ TEST_CASE("bof3_shell: Dev Room enforces blocking-area/cutscene refusal, zero en
         FAIL("missing dev room placement");
         return dev_map->placements.front();
     };
-    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9002u))); // Nina PartyKeeper
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9002u))); // Nina PartyKeeper (7-hero unlimited)
+    CHECK(host.Roster().ActiveCount() == 7u);
+    CHECK(host.Roster().ReserveCount() == 0u);
+    dev_field->dialogue_box.Close();
+    REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9002u))); // Nina PartyKeeper (3-hero classic toggle)
     CHECK(host.Roster().ActiveCount() == 3u);
-    CHECK(host.Roster().ReserveCount() >= 4u);
+    CHECK(host.Roster().ReserveCount() == 4u);
     dev_field->dialogue_box.Close();
 
     REQUIRE(host.HandleDevRoomInteract(*dev_field, find_placement(9003u))); // Bunyan LevelMentor
@@ -2654,6 +2658,61 @@ TEST_CASE(
     host.Tick(&svc, 1.0 / 30.0);
     CHECK(host.Toast().Active());
     host.RenderExtract(&svc, 0.5);
+}
+
+TEST_CASE("bof3_shell: Wave 4 Dev Room covers all 35 story bosses, 7-hero Nina toggle, and Bunyan Lv 999 mentoring") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    // Verify all 35 registered story boss overlays are present in DevRoomEntities().
+    const auto entities = DevRoomEntities();
+    constexpr std::array<u16, 35u> kAllStoryBossIds{
+        1u,  2u,  4u,  7u,  8u,  12u, 13u, 14u, 15u, 17u, 18u, 21u, 22u, 23u, 24u, 25u, 28u, 29u,
+        30u, 31u, 32u, 33u, 34u, 35u, 36u, 37u, 38u, 40u, 42u, 49u, 50u, 51u, 52u, 54u, 55u,
+    };
+    for (const u16 boss_id : kAllStoryBossIds) {
+        bool found = false;
+        for (const auto& spec : entities) {
+            if (spec.role == DevRoomEntityRole::BossFight && spec.encounter_id == boss_id) {
+                found = true;
+                break;
+            }
+        }
+        INFO("missing story boss_id=", boss_id);
+        CHECK(found);
+    }
+
+    // Enter Dev Room from non-blocking area, then verify Nina 7<->3 toggle and Bunyan Lv 250 / Lv 999.
+    host.EnterField(10u, "area010", Vec3{6.0f, 0.0f, 6.0f});
+    REQUIRE(host.TryEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(IsDevRoomArea(field->area_id));
+
+    Placement nina{};
+    nina.id = 9002u;
+    REQUIRE(host.HandleDevRoomInteract(*field, nina));
+    CHECK(host.Roster().ActiveCount() == 7u);
+    REQUIRE(host.HandleDevRoomInteract(*field, nina));
+    CHECK(host.Roster().ActiveCount() == 3u);
+    REQUIRE(host.HandleDevRoomInteract(*field, nina));
+    CHECK(host.Roster().ActiveCount() == 7u);
+
+    Placement bunyan{};
+    bunyan.id = 9003u;
+    bool reached_250 = false;
+    bool reached_999 = false;
+    for (int i = 0; i < 8; ++i) {
+        REQUIRE(host.HandleDevRoomInteract(*field, bunyan));
+        const i64 lvl = host.Registry().get<party::BaseAttributes>(host.Roster().active_members[0]).level;
+        if (lvl == 250) reached_250 = true;
+        if (lvl == 999) reached_999 = true;
+    }
+    CHECK(reached_250);
+    CHECK(reached_999);
 }
 
 } // namespace

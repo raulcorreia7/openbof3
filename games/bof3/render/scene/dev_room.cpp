@@ -21,267 +21,12 @@ constexpr u32 kTotalDragonGenes = 18u;
 constexpr i64 kDevRoomZennyGrant = 50000;
 constexpr u32 kBlockingStepLimit = 4u;
 
-constexpr std::array<i64, 5u> kDevRoomLevelTiers{1, 15, 35, 60, 99};
+constexpr std::array<i64, 7u> kDevRoomLevelTiers{1, 15, 35, 60, 99, 250, 999};
 constexpr std::array<sim::scaling::ScaleCurve, 5u> kDevRoomCurves{
     sim::scaling::ScaleCurve::Balanced,  sim::scaling::ScaleCurve::Dynamic, sim::scaling::ScaleCurve::Challenge,
     sim::scaling::ScaleCurve::Overdrive, sim::scaling::ScaleCurve::Off,
 };
 constexpr std::array<i32, 5u> kDevRoomDragonTiers{0, 5, 10, 15, 20};
-
-constexpr std::array<DevRoomEntitySpec, 27u> kDevRoomEntities{{
-    // Central Hub: diegetic characters & shrine (walk up and talk; no custom modal menus).
-    {9001u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::ReturnKeeper,
-     0u,
-     {24.0f, 24.0f},
-     "Return Gatekeeper",
-     "Ready to return to your adventure?",
-     0xFFD9B84Cu,
-     0xFF34495Eu},
-    {9002u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::PartyKeeper,
-     0u,
-     {20.0f, 19.0f},
-     "Nina",
-     "I gathered the whole party and tended everyone's wounds!",
-     0xFF70A8F0u,
-     0xFFF4E49Au},
-    {9003u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::LevelMentor,
-     0u,
-     {28.0f, 19.0f},
-     "Bunyan",
-     "Let's sharpen your training tier!",
-     0xFF8C6239u,
-     0xFF4F8A4Bu},
-    {9004u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::GeneArchivist,
-     0u,
-     {20.0f, 22.0f},
-     "Deis",
-     "All Dragon Genes are now awakened in your pack.",
-     0xFF9B59B6u,
-     0xFFF1C40Fu},
-    {9005u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::ScalingHerald,
-     0u,
-     {28.0f, 22.0f},
-     "Garr",
-     "Testing your mettle against a new trial.",
-     0xFF9E3B33u,
-     0xFFD8D8D8u},
-    {9006u,
-     DevRoomChamber::CentralHub,
-     DevRoomEntityRole::HealShrine,
-     0u,
-     {24.0f, 16.0f},
-     "Camp Brazier",
-     "Warmth restores everyone's HP and AP.",
-     0xFFF39C12u,
-     0xFFE74C3Cu},
-
-    // North Wing: Prologue & Act I Boss Hall (walk-in, fight in-place).
-    {9101u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     1u,
-     {19.0f, 5.0f},
-     "Gary & Mogu",
-     "Dauna Mine foreman duo.",
-     0xFFC0392Bu,
-     0xFFF39C12u},
-    {9102u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     3u,
-     {24.0f, 4.0f},
-     "Nue",
-     "Beast of Mt. Glaus.",
-     0xFF8E44ADu,
-     0xFFD2B4DEu},
-    {9103u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     13u,
-     {29.0f, 5.0f},
-     "Balio & Sunder",
-     "Horse-brother enforcers.",
-     0xFF2980B9u,
-     0xFFE67E22u},
-    {9104u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     17u,
-     {19.0f, 10.0f},
-     "Stallion",
-     "Fused colossus.",
-     0xFFD35400u,
-     0xFFF7DC6Fu},
-    {9105u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     21u,
-     {24.0f, 9.0f},
-     "Dolphin",
-     "Guardian of the tidal caves.",
-     0xFF1ABC9Cu,
-     0xFFA3E4D7u},
-    {9106u,
-     DevRoomChamber::NorthAct1Bosses,
-     DevRoomEntityRole::BossFight,
-     26u,
-     {29.0f, 10.0f},
-     "Garr (Arena)",
-     "Contest of Champions bout.",
-     0xFF922B21u,
-     0xFFE5E7E9u},
-
-    // East Wing: Adult Era & Mid-Game Boss Hall.
-    {9201u,
-     DevRoomChamber::EastMidGameBosses,
-     DevRoomEntityRole::BossFight,
-     34u,
-     {36.0f, 16.0f},
-     "Mikba",
-     "Syndicate boss & Weretiger clash.",
-     0xFFB03A2Eu,
-     0xFF5DADE2u},
-    {9202u,
-     DevRoomChamber::EastMidGameBosses,
-     DevRoomEntityRole::BossFight,
-     38u,
-     {42.0f, 16.0f},
-     "Elder",
-     "Guardian of Angel Tower.",
-     0xFF7D6608u,
-     0xFFF9E79Fu},
-    {9203u,
-     DevRoomChamber::EastMidGameBosses,
-     DevRoomEntityRole::BossFight,
-     41u,
-     {39.0f, 20.0f},
-     "Dragon Lord",
-     "Ancient dragon trial.",
-     0xFF1F618Du,
-     0xFFF4D03Fu},
-    {9204u,
-     DevRoomChamber::EastMidGameBosses,
-     DevRoomEntityRole::BossFight,
-     46u,
-     {36.0f, 24.0f},
-     "Chimera",
-     "Laboratory apex construct.",
-     0xFF196F3Du,
-     0xFF82E0AAu},
-    {9205u,
-     DevRoomChamber::EastMidGameBosses,
-     DevRoomEntityRole::BossFight,
-     49u,
-     {42.0f, 24.0f},
-     "Archmage",
-     "Master of forbidden spells.",
-     0xFF5B2C6Fu,
-     0xFFBB8FCEu},
-
-    // West Wing: Endgame & Secret Boss Sanctum.
-    {9301u,
-     DevRoomChamber::WestEndgameBosses,
-     DevRoomEntityRole::BossFight,
-     52u,
-     {6.0f, 16.0f},
-     "Teepo",
-     "Dragon Lord of Eden.",
-     0xFF2874A6u,
-     0xFFAED6F1u},
-    {9302u,
-     DevRoomChamber::WestEndgameBosses,
-     DevRoomEntityRole::BossFight,
-     55u,
-     {12.0f, 16.0f},
-     "Myria",
-     "Goddess of Destruction.",
-     0xFFE5E8E8u,
-     0xFFD4AC0Du},
-    {9303u,
-     DevRoomChamber::WestEndgameBosses,
-     DevRoomEntityRole::BossFight,
-     101u,
-     {6.0f, 24.0f},
-     "Berserkr",
-     "Desert superboss.",
-     0xFF943126u,
-     0xFFF5B041u},
-    {9304u,
-     DevRoomChamber::WestEndgameBosses,
-     DevRoomEntityRole::BossFight,
-     102u,
-     {12.0f, 24.0f},
-     "Goo King",
-     "Crowned monarch of oozes.",
-     0xFF2ECC71u,
-     0xFFF1C40Fu},
-
-    // South Wing: Enemy & Combat Training Arena.
-    {9401u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     201u,
-     {19.0f, 30.0f},
-     "Eye Goo",
-     "Training slime.",
-     0xFF3498DBu,
-     0xFFEBF5FBu},
-    {9402u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     202u,
-     {24.0f, 30.0f},
-     "Ripper",
-     "Fast forest predator.",
-     0xFFE67E22u,
-     0xFFFDEBD0u},
-    {9403u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     203u,
-     {29.0f, 30.0f},
-     "Gob Squad",
-     "Three-foe pack drill.",
-     0xFF27AE60u,
-     0xFFD5F5E3u},
-    {9404u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     204u,
-     {19.0f, 35.0f},
-     "Zombie",
-     "Undead status drill.",
-     0xFF7F8C8Du,
-     0xFF58D68Du},
-    {9405u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     205u,
-     {24.0f, 35.0f},
-     "Bolt Lord",
-     "Elemental caster drill.",
-     0xFFF1C40Fu,
-     0xFF2C3E50u},
-    {9406u,
-     DevRoomChamber::SouthEnemyArena,
-     DevRoomEntityRole::EnemyFight,
-     206u,
-     {29.0f, 35.0f},
-     "Guard Platoon",
-     "Armored defense drill.",
-     0xFF566573u,
-     0xFFEC7063u},
-}};
 
 struct RoomRect {
     u32 x0 = 0u;
@@ -432,7 +177,7 @@ void RecruitAllDevRoomHeroes(ShellHost& host) {
         reg.emplace<party::Vitals>(e, party::Vitals{.hp = res.max_hp, .ap = res.max_ap});
         reg.emplace<party::CharacterProgression>(e);
         reg.emplace<party::EquipmentLoadout>(e);
-        (void)party::AddPartyMember(roster, e, roster.ActiveCount() < 3u);
+        (void)party::AddPartyMember(roster, e, true);
     }
 }
 
@@ -551,17 +296,6 @@ StrView DevRoomVerdictReason(DevRoomEntryVerdict verdict) noexcept {
     return "blocked";
 }
 
-Span<const DevRoomEntitySpec> DevRoomEntities() noexcept {
-    return kDevRoomEntities;
-}
-
-const DevRoomEntitySpec* FindDevRoomEntity(u32 placement_id) noexcept {
-    for (const auto& spec : kDevRoomEntities) {
-        if (spec.placement_id == placement_id) return &spec;
-    }
-    return nullptr;
-}
-
 void BuildDevRoomFieldMap(FieldMap& out_map) {
     out_map = {};
     out_map.area_id = Str{kDevRoomAreaSlug};
@@ -583,9 +317,10 @@ void BuildDevRoomFieldMap(FieldMap& out_map) {
         CarveRoomRect(out_map, room);
     }
 
-    out_map.placements.reserve(kDevRoomEntities.size());
-    out_map.messages.reserve(kDevRoomEntities.size());
-    for (const auto& spec : kDevRoomEntities) {
+    const auto entities = DevRoomEntities();
+    out_map.placements.reserve(entities.size());
+    out_map.messages.reserve(entities.size());
+    for (const auto& spec : entities) {
         const usize msg_idx = out_map.messages.size();
         out_map.messages.emplace_back(spec.dialogue);
         Placement p{};
@@ -684,13 +419,28 @@ bool ShellHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
                             kExitChoices);
         return true;
     }
-    case DevRoomEntityRole::PartyKeeper:
+    case DevRoomEntityRole::PartyKeeper: {
+        const usize before_total = m_roster.active_members.size() + m_roster.reserve_members.size();
+        const usize before_active = m_roster.active_members.size();
         RecruitAllDevRoomHeroes(*this);
+        if (before_total >= 7u && before_active > 3u) {
+            SetPartyLimit(3u);
+        } else {
+            m_enhanced.party_limit = 0u;
+            while (!m_roster.reserve_members.empty()) {
+                m_roster.active_members.push_back(m_roster.reserve_members.front());
+                m_roster.reserve_members.erase(m_roster.reserve_members.begin());
+            }
+            bof3::core::OnPartyStateAchievements(m_achievements, m_roster.active_members.size(), 1, m_tick_count);
+        }
         HealPartyFull(*this);
         SyncFieldPartyForms(field);
         PlaySfxCue(sfx::kSpell);
-        OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue);
+        const StrView msg = m_roster.active_members.size() > 3u ? StrView{"All 7 heroes active and healed!"}
+                                                                : StrView{"Classic 3-hero party active and healed!"};
+        OpenDevRoomDialogue(field, m_hero_name, spec->name, msg);
         return true;
+    }
     case DevRoomEntityRole::LevelMentor: {
         m_dev_room_level_tier = static_cast<u8>((m_dev_room_level_tier + 1u) % kDevRoomLevelTiers.size());
         const i64 lvl = kDevRoomLevelTiers[m_dev_room_level_tier];

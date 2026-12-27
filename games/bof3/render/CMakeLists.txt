@@ -20,6 +20,7 @@ add_library(bof3_render STATIC
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
 	scene/dev_room.cpp
+	scene/dev_room_roster.cpp
 	scene/scene_host.cpp
 	scene/session.cpp
 	scene/shell_battle.cpp
