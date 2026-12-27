@@ -444,8 +444,10 @@ void AppendBossHpBarOverlay(const ShellHost& host, const ui::RetailUiPresenter& 
                                   ? StrView{battle->enemy_defs.front().name}
                                   : StrView{"Boss"};
     const auto hp_line = FormatStack("{} {}/{}", boss_name, vit->hp, res->max_hp);
-    (void)presenter.DrawText(batch, canvas, kBossRect.x + 6.0f, kBossRect.y + 3.0f, kSmallPx, hp_line.View(),
-                             kWhiteColor, kOverlayTextLayer, viewport_w, viewport_h);
+    constexpr f32 kBossTextPadX = 6.0f;
+    constexpr f32 kBossTextPadY = 3.0f;
+    (void)presenter.DrawText(batch, canvas, kBossRect.x + kBossTextPadX, kBossRect.y + kBossTextPadY, kSmallPx,
+                             hp_line.View(), kWhiteColor, kOverlayTextLayer, viewport_w, viewport_h);
 }
 
 } // namespace
@@ -460,20 +462,22 @@ void ShellHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
     constexpr f32 kSmallPx = 7.5f;
 
+    constexpr f32 kBadgePadX = 6.0f;
+    constexpr f32 kBadgePadY = 4.0f;
     if (plan.allow_dragon_tier_badge && m_enhanced.show_dragon_tier_badge &&
         (m_scaling_state.dragon_tier > 0 || m_scaling_state.active_curve != sim::scaling::ScaleCurve::Off)) {
         constexpr ui::ChromeRect kDtRect{258.0f, 6.0f, 56.0f, 16.0f};
         m_ui_presenter.DrawWindow(batch, skin, canvas, kDtRect, kOverlayWinLayer);
         const auto dt_label = FormatStack("DT {}", m_scaling_state.dragon_tier);
-        (void)m_ui_presenter.DrawText(batch, canvas, kDtRect.x + 6.0f, kDtRect.y + 4.0f, kSmallPx, dt_label.View(),
-                                      kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+        (void)m_ui_presenter.DrawText(batch, canvas, kDtRect.x + kBadgePadX, kDtRect.y + kBadgePadY, kSmallPx,
+                                      dt_label.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
     }
 
     if (plan.allow_gameplay_notices && m_toast.Active()) {
         constexpr ui::ChromeRect kToastRect{76.0f, 6.0f, 168.0f, 16.0f};
         m_ui_presenter.DrawWindow(batch, skin, canvas, kToastRect, kOverlayWinLayer);
-        (void)m_ui_presenter.DrawText(batch, canvas, kToastRect.x + 6.0f, kToastRect.y + 4.0f, kSmallPx, m_toast.View(),
-                                      kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+        (void)m_ui_presenter.DrawText(batch, canvas, kToastRect.x + kBadgePadX, kToastRect.y + kBadgePadY, kSmallPx,
+                                      m_toast.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
     }
 
     if (plan.allow_gameplay_hud && m_enhanced.show_boss_hp_bar) {

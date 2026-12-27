@@ -541,8 +541,11 @@ ActionOutcome CombatResolver::ResolveItem(sim::EntityStore& reg, const GameConte
                                                   : sim::scaling::ItemEffectKind::HealHp;
         req.user_int = user_res != nullptr ? user_res->intelligence : 0;
         req.target_hp = tgt_vit != nullptr ? tgt_vit->hp : 0;
-        req.target_max_pool =
-            tgt_res != nullptr ? (kind == ItemEffectKind::HealAp ? tgt_res->max_ap : tgt_res->max_hp) : magnitude;
+        i64 max_pool = magnitude;
+        if (tgt_res != nullptr) {
+            max_pool = kind == ItemEffectKind::HealAp ? tgt_res->max_ap : tgt_res->max_hp;
+        }
+        req.target_max_pool = max_pool;
         req.healing_int_scaling = static_cast<i32>(kPercentFull);
         req.is_party = tgt_comb != nullptr && tgt_comb->is_ally;
         req.party_avg_level = opts.party_avg_level;

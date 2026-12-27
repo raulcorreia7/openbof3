@@ -323,9 +323,17 @@ int RunHeadlessHost(const HostOptions& opts) {
 } // namespace
 
 int main(int argc, char** argv) {
-    HostOptions opts{};
-    if (const auto exit_code = headless::ParseHostOptions(argc, argv, opts)) {
-        return *exit_code;
+    try {
+        HostOptions opts{};
+        if (const auto exit_code = headless::ParseHostOptions(argc, argv, opts)) {
+            return *exit_code;
+        }
+        return RunHeadlessHost(opts);
+    } catch (const std::exception& ex) {
+        std::cerr << "headless: fatal error: " << ex.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "headless: unknown fatal error\n";
+        return 1;
     }
-    return RunHeadlessHost(opts);
 }

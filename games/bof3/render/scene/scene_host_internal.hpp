@@ -738,7 +738,7 @@ private:
 
 // Cross-TU internal helpers shared across games/bof3/render/scene/ translation units.
 void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
-                     u32 w, u32 h, ByteSpan rgba);
+                     u32 w, u32 h, ByteSpan bytes);
 void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
                             u64 tex_id, const RenderImage& img);
 void Submit2DAndSprites(const sdk::HostServiceTable* services, ShellRenderScratch& scratch, const ScreenFade& fade);

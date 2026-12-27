@@ -254,7 +254,8 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     if (cfg.encounter_rate >= 0) push_kv("--encounter-rate", std::to_string(cfg.encounter_rate));
     if (cfg.exp_mult >= 0) push_kv("--exp-mult", std::to_string(cfg.exp_mult));
     if (cfg.currency_mult >= 0) push_kv("--currency-mult", std::to_string(cfg.currency_mult));
-    if (cfg.fps > 0u && cfg.fps != 60u) push_kv("--fps", std::to_string(cfg.fps));
+    constexpr u32 kDefaultLauncherFps = 60u;
+    if (cfg.fps > 0u && cfg.fps != kDefaultLauncherFps) push_kv("--fps", std::to_string(cfg.fps));
     if (cfg.scale > 0u) push_kv("--scale", std::to_string(cfg.scale));
     if (cfg.widescreen) args.emplace_back("--widescreen");
     if (cfg.fullscreen) args.emplace_back("--fullscreen");

@@ -28,12 +28,30 @@ constexpr std::array<sim::scaling::ScaleCurve, 5u> kDevRoomCurves{
 };
 constexpr std::array<i32, 5u> kDevRoomDragonTiers{0, 5, 10, 15, 20};
 
+constexpr u32 kDefaultFloorColor = 0xFF38404Cu;
+constexpr u32 kVoidCellColor = 0xFF141820u;
+constexpr Vec4 kDevRoomClearColor{0.06f, 0.08f, 0.12f, 1.0f};
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr u32 kShiftRed = 16u;
+constexpr u32 kShiftGreen = 8u;
+constexpr u32 kShiftAlpha = 24u;
+constexpr u32 kByteMask = 0xFFu;
+constexpr u32 kSpritePadX = 3u;
+constexpr u32 kSpritePadY = 2u;
+constexpr u32 kSpriteHeadBottomY = 9u;
+constexpr u32 kSpriteHeadMarginX = 5u;
+constexpr u32 kSpriteBeltY = 10u;
+constexpr u32 kSpriteTrimRightPad = 4u;
+constexpr usize kFullHeroRosterCount = 7u;
+constexpr usize kClassicActivePartyCount = 3u;
+constexpr u32 kClassicActivePartyLimit = 3u;
+
 struct RoomRect {
     u32 x0 = 0u;
     u32 z0 = 0u;
     u32 x1 = 0u;
     u32 z1 = 0u;
-    u32 floor_color = 0xFF38404Cu;
+    u32 floor_color = kDefaultFloorColor;
 };
 
 constexpr std::array<RoomRect, 9u> kWalkableRooms{{
@@ -52,18 +70,19 @@ RenderImage MakeEntitySprite(u32 primary_rgba, u32 accent_rgba) {
     RenderImage img{};
     img.width = kSpriteW;
     img.height = kSpriteH;
-    img.rgba.resize(usize{kSpriteW} * kSpriteH * 4u, byte{0});
+    img.rgba.resize(usize{kSpriteW} * kSpriteH * kRgbaBytesPerPixel, byte{0});
     auto put = [&](u32 x, u32 y, u32 rgba) {
-        const usize off = (usize{y} * kSpriteW + x) * 4u;
-        img.rgba[off + 0u] = static_cast<byte>((rgba >> 16u) & 0xFFu);
-        img.rgba[off + 1u] = static_cast<byte>((rgba >> 8u) & 0xFFu);
-        img.rgba[off + 2u] = static_cast<byte>(rgba & 0xFFu);
-        img.rgba[off + 3u] = static_cast<byte>((rgba >> 24u) & 0xFFu);
+        const usize off = (usize{y} * kSpriteW + x) * kRgbaBytesPerPixel;
+        img.rgba[off + 0u] = static_cast<byte>((rgba >> kShiftRed) & kByteMask);
+        img.rgba[off + 1u] = static_cast<byte>((rgba >> kShiftGreen) & kByteMask);
+        img.rgba[off + 2u] = static_cast<byte>(rgba & kByteMask);
+        img.rgba[off + kSpritePadX] = static_cast<byte>((rgba >> kShiftAlpha) & kByteMask);
     };
-    for (u32 y = 2u; y < kSpriteH - 2u; ++y) {
-        for (u32 x = 3u; x < kSpriteW - 3u; ++x) {
-            const bool head = (y < 9u && x >= 5u && x < kSpriteW - 5u);
-            const bool trim = (y == 9u || y == 10u || x == 3u || x == kSpriteW - 4u);
+    for (u32 y = kSpritePadY; y < kSpriteH - kSpritePadY; ++y) {
+        for (u32 x = kSpritePadX; x < kSpriteW - kSpritePadX; ++x) {
+            const bool head = (y < kSpriteHeadBottomY && x >= kSpriteHeadMarginX && x < kSpriteW - kSpriteHeadMarginX);
+            const bool trim = (y == kSpriteHeadBottomY || y == kSpriteBeltY || x == kSpritePadX ||
+                               x == kSpriteW - kSpriteTrimRightPad);
             put(x, y, (head || trim) ? accent_rgba : primary_rgba);
         }
     }
@@ -154,15 +173,23 @@ void RecruitAllDevRoomHeroes(ShellHost& host) {
         std::memcpy(ident.name.data(), h.name.data(), n);
         reg.emplace<CharacterIdentity>(e, ident);
         reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u32>(roster.ActiveCount()), .is_ally = true});
-        const auto step = party::GrowthService::QueryStep(host.Catalog(), h.slug, 15);
+        constexpr i64 kSeedLevel = 15;
+        constexpr i64 kSeedMinHp = 120;
+        constexpr i64 kSeedMinAp = 30;
+        constexpr i64 kSeedMinPwr = 24;
+        constexpr i64 kSeedMinDef = 18;
+        constexpr i64 kSeedMinAgl = 20;
+        constexpr i64 kSeedMinInt = 18;
+        constexpr f64 kFullAccuracy = 100.0;
+        const auto step = party::GrowthService::QueryStep(host.Catalog(), h.slug, kSeedLevel);
         party::BaseAttributes base{};
-        base.max_hp = std::max<i64>(120, step.hp);
-        base.max_ap = std::max<i64>(30, step.ap);
-        base.power = std::max<i64>(24, step.power);
-        base.defense = std::max<i64>(18, step.defense);
-        base.agility = std::max<i64>(20, step.agility);
-        base.intelligence = std::max<i64>(18, step.intelligence);
-        base.level = 15;
+        base.max_hp = std::max<i64>(kSeedMinHp, step.hp);
+        base.max_ap = std::max<i64>(kSeedMinAp, step.ap);
+        base.power = std::max<i64>(kSeedMinPwr, step.power);
+        base.defense = std::max<i64>(kSeedMinDef, step.defense);
+        base.agility = std::max<i64>(kSeedMinAgl, step.agility);
+        base.intelligence = std::max<i64>(kSeedMinInt, step.intelligence);
+        base.level = kSeedLevel;
         reg.emplace<party::BaseAttributes>(e, base);
         party::ResolvedAttributes res{};
         res.max_hp = base.max_hp;
@@ -172,7 +199,7 @@ void RecruitAllDevRoomHeroes(ShellHost& host) {
         res.agility = base.agility;
         res.intelligence = base.intelligence;
         res.level = base.level;
-        res.accuracy = 100.0;
+        res.accuracy = kFullAccuracy;
         reg.emplace<party::ResolvedAttributes>(e, res);
         reg.emplace<party::Vitals>(e, party::Vitals{.hp = res.max_hp, .ap = res.max_ap});
         reg.emplace<party::CharacterProgression>(e);
@@ -203,9 +230,15 @@ void ApplyDevRoomPartyLevel(ShellHost& host, i64 target_level) {
     auto& reg = host.Registry();
     auto scale_member = [&](sim::Entity e) {
         if (!reg.valid(e)) return;
-        const i64 hp = 40 + target_level * 22;
-        const i64 ap = 12 + target_level * 6;
-        const i64 stat = 10 + target_level * 4;
+        constexpr i64 kBaseHp = 40;
+        constexpr i64 kHpPerLvl = 22;
+        constexpr i64 kBaseAp = 12;
+        constexpr i64 kApPerLvl = 6;
+        constexpr i64 kBaseStat = 10;
+        constexpr i64 kStatPerLvl = 4;
+        const i64 hp = kBaseHp + target_level * kHpPerLvl;
+        const i64 ap = kBaseAp + target_level * kApPerLvl;
+        const i64 stat = kBaseStat + target_level * kStatPerLvl;
         if (auto* b = reg.try_get<party::BaseAttributes>(e)) {
             b->level = target_level;
             b->max_hp = hp;
@@ -233,6 +266,40 @@ void ApplyDevRoomPartyLevel(ShellHost& host, i64 target_level) {
     for (const sim::Entity e : host.Roster().reserve_members) scale_member(e);
 }
 
+constexpr i32 kBossPartBaseHp = 600;
+constexpr i32 kBossPartHpStep = 180;
+constexpr u32 kBossPartBaseAp = 120u;
+constexpr u32 kBossPartApStep = 8u;
+constexpr i32 kBossPartBasePwr = 28;
+constexpr i32 kBossPartBaseDef = 18;
+constexpr i32 kBossPartBaseAgl = 16;
+constexpr u32 kBossPartBaseInt = 20u;
+constexpr u32 kBossPartMinLvl = 5u;
+constexpr i32 kBossPartBaseXp = 100;
+constexpr i32 kBossPartXpStep = 25;
+constexpr i32 kBossPartBaseMoney = 80;
+constexpr i32 kBossPartMoneyStep = 20;
+constexpr u16 kRipperPackEncounterId = 203u;
+constexpr usize kRipperPackCount = 3u;
+constexpr i32 kSuperBossHp = 2500;
+constexpr i32 kDrillHp = 120;
+constexpr u32 kSuperBossAp = 240u;
+constexpr u32 kDrillAp = 24u;
+constexpr i32 kSuperBossPwr = 65;
+constexpr i32 kDrillPwr = 18;
+constexpr i32 kSuperBossDef = 42;
+constexpr i32 kDrillDef = 12;
+constexpr i32 kSuperBossAgl = 34;
+constexpr i32 kDrillAgl = 14;
+constexpr u32 kSuperBossInt = 48u;
+constexpr u32 kDrillInt = 12u;
+constexpr u32 kSuperBossLvl = 40u;
+constexpr u32 kDrillLvl = 10u;
+constexpr i32 kSuperBossXp = 1200;
+constexpr i32 kDrillXp = 45;
+constexpr i32 kSuperBossMoney = 800;
+constexpr i32 kDrillMoney = 30;
+
 std::vector<Enemy> BuildDevRoomEncounterFoes(const ShellHost& host, const DevRoomEntitySpec& spec) {
     std::vector<Enemy> foes{};
     const bool is_boss = (spec.role == DevRoomEntityRole::BossFight);
@@ -244,35 +311,35 @@ std::vector<Enemy> BuildDevRoomEncounterFoes(const ShellHost& host, const DevRoo
                 foe.id = std::max<u32>(1u, spec.encounter_id);
                 foe.special_id = spec.encounter_id;
                 foe.name = prog->parts[i].name.empty() ? Str{spec.name} : Str{prog->parts[i].name};
-                foe.hp = 600 + enc_i32 * 180;
-                foe.ap = 120u + u32{spec.encounter_id} * 8u;
-                foe.pwr = 28 + enc_i32 * 2;
-                foe.def = 18 + enc_i32;
-                foe.agl = 16 + enc_i32;
-                foe.intellect = 20u + u32{spec.encounter_id};
-                foe.level = std::max<u32>(5u, spec.encounter_id);
-                foe.xp = 100 + enc_i32 * 25;
-                foe.money = 80 + enc_i32 * 20;
+                foe.hp = kBossPartBaseHp + enc_i32 * kBossPartHpStep;
+                foe.ap = kBossPartBaseAp + u32{spec.encounter_id} * kBossPartApStep;
+                foe.pwr = kBossPartBasePwr + enc_i32 * 2;
+                foe.def = kBossPartBaseDef + enc_i32;
+                foe.agl = kBossPartBaseAgl + enc_i32;
+                foe.intellect = kBossPartBaseInt + u32{spec.encounter_id};
+                foe.level = std::max<u32>(kBossPartMinLvl, spec.encounter_id);
+                foe.xp = kBossPartBaseXp + enc_i32 * kBossPartXpStep;
+                foe.money = kBossPartBaseMoney + enc_i32 * kBossPartMoneyStep;
                 foes.push_back(std::move(foe));
             }
             return foes;
         }
     }
-    const usize count = (spec.encounter_id == 203u) ? 3u : 1u;
+    const usize count = (spec.encounter_id == kRipperPackEncounterId) ? kRipperPackCount : 1u;
     for (usize i = 0u; i < count; ++i) {
         Enemy foe{};
         foe.id = std::max<u32>(1u, spec.encounter_id);
         foe.special_id = is_boss ? spec.encounter_id : 0u;
         foe.name = Str{spec.name};
-        foe.hp = is_boss ? 2500 : 120;
-        foe.ap = is_boss ? 240 : 24;
-        foe.pwr = is_boss ? 65 : 18;
-        foe.def = is_boss ? 42 : 12;
-        foe.agl = is_boss ? 34 : 14;
-        foe.intellect = is_boss ? 48 : 12;
-        foe.level = is_boss ? 40u : 10u;
-        foe.xp = is_boss ? 1200 : 45;
-        foe.money = is_boss ? 800 : 30;
+        foe.hp = is_boss ? kSuperBossHp : kDrillHp;
+        foe.ap = is_boss ? kSuperBossAp : kDrillAp;
+        foe.pwr = is_boss ? kSuperBossPwr : kDrillPwr;
+        foe.def = is_boss ? kSuperBossDef : kDrillDef;
+        foe.agl = is_boss ? kSuperBossAgl : kDrillAgl;
+        foe.intellect = is_boss ? kSuperBossInt : kDrillInt;
+        foe.level = is_boss ? kSuperBossLvl : kDrillLvl;
+        foe.xp = is_boss ? kSuperBossXp : kDrillXp;
+        foe.money = is_boss ? kSuperBossMoney : kDrillMoney;
         foes.push_back(std::move(foe));
     }
     return foes;
@@ -306,8 +373,8 @@ void BuildDevRoomFieldMap(FieldMap& out_map) {
     out_map.tiles.assign(total_cells, 0u);
     out_map.cell_flags.assign(total_cells, CellFlags::Blocked);
     out_map.corner_heights.assign(total_cells, {0.0f, 0.0f, 0.0f, 0.0f});
-    out_map.colors.assign(total_cells, 0xFF141820u);
-    out_map.clear_color = Vec4{0.06f, 0.08f, 0.12f, 1.0f};
+    out_map.colors.assign(total_cells, kVoidCellColor);
+    out_map.clear_color = kDevRoomClearColor;
     // Zero random encounters inside the Dev Room.
     out_map.units.clear();
     out_map.formations.clear();
@@ -423,8 +490,8 @@ bool ShellHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
         const usize before_total = m_roster.active_members.size() + m_roster.reserve_members.size();
         const usize before_active = m_roster.active_members.size();
         RecruitAllDevRoomHeroes(*this);
-        if (before_total >= 7u && before_active > 3u) {
-            SetPartyLimit(3u);
+        if (before_total >= kFullHeroRosterCount && before_active > kClassicActivePartyCount) {
+            SetPartyLimit(kClassicActivePartyLimit);
         } else {
             m_enhanced.party_limit = 0u;
             while (!m_roster.reserve_members.empty()) {
@@ -436,8 +503,9 @@ bool ShellHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
         HealPartyFull(*this);
         SyncFieldPartyForms(field);
         PlaySfxCue(sfx::kSpell);
-        const StrView msg = m_roster.active_members.size() > 3u ? StrView{"All 7 heroes active and healed!"}
-                                                                : StrView{"Classic 3-hero party active and healed!"};
+        const StrView msg = m_roster.active_members.size() > kClassicActivePartyCount
+                                ? StrView{"All 7 heroes active and healed!"}
+                                : StrView{"Classic 3-hero party active and healed!"};
         OpenDevRoomDialogue(field, m_hero_name, spec->name, msg);
         return true;
     }

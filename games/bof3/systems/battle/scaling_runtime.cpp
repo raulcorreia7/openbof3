@@ -21,6 +21,10 @@ constexpr ::core::u32 kSplitMixShift3 = 31u;
 constexpr ::core::usize kClassicMaxPackSize = 8u;
 constexpr ::core::u8 kSpawnChanceDenom = 16u;
 constexpr ::core::i64 kClassicDamageCap = 9999;
+constexpr ::core::u64 kPackRngSalt = 0xA5A55A5AF00DFACEULL;
+constexpr ::core::i64 kRewardCeilingDiv = 4;
+constexpr ::core::i32 kNeutralMultPct = 100;
+constexpr ::core::f64 kMaxSafeI64AsDouble = 4611686018427387903.0;
 
 [[nodiscard]] ::core::u64 NextSplitMix64(::core::u64& state) noexcept {
     state += kSplitMixStep;
@@ -115,8 +119,7 @@ constexpr ::core::i64 kClassicDamageCap = 9999;
     const ::core::f64 curve_mult = state.config.Curve(curve).enemy_stat_mult;
     const ::core::f64 scaled = static_cast<::core::f64>(base_value) * lvl_mult * wt_mult * curve_mult;
     if (!std::isfinite(scaled) || scaled <= 1.0) return 1;
-    const ::core::f64 max_i64 = static_cast<::core::f64>(std::numeric_limits<::core::i64>::max() / 2);
-    return static_cast<::core::i64>(std::llround(std::min(scaled, max_i64)));
+    return static_cast<::core::i64>(std::llround(std::min(scaled, kMaxSafeI64AsDouble)));
 }
 
 void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::core::i32 party_avg_level, bool is_boss,
@@ -153,13 +156,13 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
         sim::scaling::RollDynamicReinforcementCount(state.dragon_tier, sim::scaling::kEnemyPackAdaptive, battle_seed);
     if (extra <= 0) return pack;
 
-    ::core::u64 rng_state = battle_seed ^ 0xA5A55A5AF00DFACEULL;
+    ::core::u64 rng_state = battle_seed ^ kPackRngSalt;
     for (::core::i32 i = 0; i < extra; ++i) {
         if (state.vanilla_caps && pack.size() >= kClassicMaxPackSize) break;
         const ::core::usize slot = std::min<::core::usize>(pack.size(), chances.size() - 1u);
         const ::core::u64 roll = NextSplitMix64(rng_state);
         if (static_cast<::core::u8>(roll % kSpawnChanceDenom) >= chances[slot]) continue;
-        const ::core::usize pick = static_cast<::core::usize>(NextSplitMix64(rng_state) % area.units.size());
+        const auto pick = static_cast<::core::usize>(NextSplitMix64(rng_state) % area.units.size());
         pack.push_back(area.units[pick]);
     }
     return pack;
@@ -258,7 +261,8 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
     req.tier = is_boss ? sim::scaling::EnemyEncounterTier::MajorBoss : sim::scaling::EnemyEncounterTier::Normal;
     req.party_avg_level = std::max<::core::i32>(1, party_avg_level);
     req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
-    req.ceiling = state.vanilla_caps ? sim::scaling::kSafeRewardCeiling : std::numeric_limits<::core::i64>::max() / 4;
+    req.ceiling = state.vanilla_caps ? sim::scaling::kSafeRewardCeiling
+                                     : std::numeric_limits<::core::i64>::max() / kRewardCeilingDiv;
     req.config = &state.config;
     return sim::scaling::ScalingSystem::ResolveOnce(sim::scaling::ScalingSystem::BuildRewardPlan(req));
 }
@@ -279,8 +283,8 @@ std::vector<Enemy> BuildScaledRewardDefs(const ScalingRuntimeState& state, ::cor
             money = ScaleBattleReward(state, sim::scaling::RewardKind::EnemyCurrency, money, blvl, elvl,
                                       party_avg_level, is_b);
         }
-        if (exp_mult_pct != 100) xp = (xp * exp_mult_pct) / kPct;
-        if (currency_mult_pct != 100) money = (money * currency_mult_pct) / kPct;
+        if (exp_mult_pct != kNeutralMultPct) xp = (xp * exp_mult_pct) / kPct;
+        if (currency_mult_pct != kNeutralMultPct) money = (money * currency_mult_pct) / kPct;
         def.xp = static_cast<::core::i32>(std::clamp<::core::i64>(xp, 0, std::numeric_limits<::core::i32>::max()));
         def.money =
             static_cast<::core::i32>(std::clamp<::core::i64>(money, 0, std::numeric_limits<::core::i32>::max()));

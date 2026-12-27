@@ -291,13 +291,16 @@ BossEndingDecision Boss013OnEnding(const BossOverlayProgram& program, BossOverla
 
 void Boss024OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     BossSharedOnTick(program, ctx);
+    constexpr f64 kBoss024RegenHpRatio = 0.45;
+    constexpr i32 kBoss024RegenPct = 15;
+    constexpr i32 kBoss024PctDiv = 100;
     const f64 ratio = BossComputeHpRatio(program, ctx);
-    if ((ctx.boss_flags & kBoss024FlagRegenUsed) == 0u && ratio > 0.0 && ratio <= 0.45) {
+    if ((ctx.boss_flags & kBoss024FlagRegenUsed) == 0u && ratio > 0.0 && ratio <= kBoss024RegenHpRatio) {
         ctx.boss_flags |= kBoss024FlagRegenUsed;
         const usize count = std::min<usize>(ctx.part_count, kMaxBossParts);
         for (usize i = 0u; i < count; ++i) {
             if (ctx.parts[i].hp > 0) {
-                const i32 heal = std::max<i32>(1, (ctx.parts[i].max_hp * 15) / 100);
+                const i32 heal = std::max<i32>(1, (ctx.parts[i].max_hp * kBoss024RegenPct) / kBoss024PctDiv);
                 ctx.parts[i].hp = std::min(ctx.parts[i].max_hp, ctx.parts[i].hp + heal);
             }
         }
@@ -378,18 +381,22 @@ BossEndingDecision Boss034OnEnding(const BossOverlayProgram& program, BossOverla
 void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx) {
     // Retail boss055 (Myria): 4-layer body (Lower, Upper, Core, Cast/Holocaust Overlay) and 4 HP phase tiers.
     BossSharedOnTick(program, ctx);
+    constexpr f64 kDesperationHpRatio = 0.15;
+    constexpr f64 kHolocaustHpRatio = 0.45;
+    constexpr f64 kStatusWaveHpRatio = 0.75;
+    constexpr u8 kPhaseTierDesperation = 4u;
     const f64 ratio = BossComputeHpRatio(program, ctx);
-    if (ratio > 0.0 && ratio <= 0.15) {
-        ctx.phase_tier = 4u;
+    if (ratio > 0.0 && ratio <= kDesperationHpRatio) {
+        ctx.phase_tier = kPhaseTierDesperation;
         ctx.boss_flags |=
             kBoss055FlagDesperation | kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
         ctx.allow_signature = true;
         ctx.escalate_aoe = true;
-    } else if (ratio <= 0.45) {
+    } else if (ratio <= kHolocaustHpRatio) {
         ctx.boss_flags |= kBoss055FlagHolocaust | kBoss055FlagStatusWave | kBoss055FlagSanctuary;
         ctx.allow_signature = true;
         ctx.escalate_aoe = true;
-    } else if (ratio <= 0.75) {
+    } else if (ratio <= kStatusWaveHpRatio) {
         ctx.boss_flags |= kBoss055FlagStatusWave | kBoss055FlagSanctuary;
         ctx.allow_signature = true;
     } else {

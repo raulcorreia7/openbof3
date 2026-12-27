@@ -130,7 +130,7 @@ void TriggerAreaEncounter(ShellHost& host, const FieldMap& area) {
     if (foes.empty() && !area.units.empty()) foes.push_back(area.units.front());
     if (!foes.empty()) {
         const i32 avg_lvl = battle::ComputePartyAverageLevel(host.Registry(), host.Roster().active_members);
-        const u64 seed = static_cast<u64>(host.Rng().RawSeed()) ^ (static_cast<u64>(host.TickCount()) << 16u);
+        const u64 seed = static_cast<u64>(host.Rng().RawSeed()) ^ (host.TickCount() << 16u);
         foes = battle::RollDynamicEncounterPack(host.ScalingState(), area, foes, avg_lvl, seed);
         host.EnterBattle(0u, foes, false);
     }
@@ -511,7 +511,8 @@ bool ShellHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     if (m_achievements.TotalCount() == 0u) {
         bof3::core::RegisterBof3Achievements(m_achievements);
     }
-    m_unlocked_scratch.reserve(16u);
+    constexpr usize kInitialUnlockedScratch = 16u;
+    m_unlocked_scratch.reserve(kInitialUnlockedScratch);
     AttachContentFromServices(services);
     EnsureDefaultParty();
     InitializeModdingAndAudio(services);
@@ -685,10 +686,10 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     CheckFieldPortalsAndMusic(field, area);
     if (!IsDevRoomArea(field.area_id) && report.swirl_completed && !area.units.empty() &&
         m_enhanced.encounter_rate_pct > 0) {
-        constexpr i32 kFullEncounterRate = 100;
-        const bool trigger = m_enhanced.encounter_rate_pct >= kFullEncounterRate ||
-                             static_cast<i32>(m_game_rand.Range(0u, static_cast<u32>(kFullEncounterRate - 1))) <
-                                 m_enhanced.encounter_rate_pct;
+        constexpr u32 kFullEncounterRate = 100u;
+        const auto rate_u32 = static_cast<u32>(m_enhanced.encounter_rate_pct);
+        const bool trigger =
+            rate_u32 >= kFullEncounterRate || m_game_rand.Range(0u, kFullEncounterRate - 1u) < rate_u32;
         if (trigger) TriggerAreaEncounter(*this, area);
     }
 }
