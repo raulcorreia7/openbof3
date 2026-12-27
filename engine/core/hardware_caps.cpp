@@ -147,10 +147,26 @@ StrView GpuAccelerationName(GpuAcceleration accel) noexcept {
     return "none";
 }
 
+namespace {
+
+[[nodiscard]] Str ToLowerAscii(StrView text) {
+    Str lower(text);
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower;
+}
+
+[[nodiscard]] bool ContainsAnyToken(StrView lower_a, StrView lower_b, Span<const StrView> tokens) noexcept {
+    return std::ranges::any_of(tokens, [&](StrView tok) {
+        return (!lower_a.empty() && lower_a.find(tok) != StrView::npos) ||
+               (!lower_b.empty() && lower_b.find(tok) != StrView::npos);
+    });
+}
+
+} // namespace
+
 bool IsSoftwareGpuDriverName(StrView name) noexcept {
     if (name.empty()) return false;
-    Str lower(name);
-    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const Str lower = ToLowerAscii(name);
     static constexpr std::array<StrView, 10> kSoftwareTokens{{
         "llvmpipe",
         "lavapipe",
@@ -163,7 +179,79 @@ bool IsSoftwareGpuDriverName(StrView name) noexcept {
         "dummy",
         "null",
     }};
-    return std::ranges::any_of(kSoftwareTokens, [&](StrView tok) { return lower.find(tok) != Str::npos; });
+    return ContainsAnyToken(lower, {}, kSoftwareTokens);
+}
+
+bool IsHandheldGpuAdapterName(StrView name, StrView driver) noexcept {
+    if (name.empty() && driver.empty()) return false;
+    const Str lower_name = ToLowerAscii(name);
+    const Str lower_driver = ToLowerAscii(driver);
+    static constexpr std::array<StrView, 10> kHandheldTokens{{
+        "vangogh",
+        "0405",
+        "aerith",
+        "sepia",
+        "rembrandt",
+        "phoenix",
+        "hawk point",
+        "780m",
+        "680m",
+        "z1 extreme",
+    }};
+    return ContainsAnyToken(lower_name, lower_driver, kHandheldTokens);
+}
+
+bool IsLowPowerIgpuAdapterName(StrView name, StrView driver) noexcept {
+    if (name.empty() && driver.empty()) return false;
+    const Str lower_name = ToLowerAscii(name);
+    const Str lower_driver = ToLowerAscii(driver);
+    static constexpr std::array<StrView, 5> kDiscreteExclusions{{
+        "rtx",
+        "gtx",
+        "rx ",
+        "arc(tm) a",
+        "arc(tm) b",
+    }};
+    if (ContainsAnyToken(lower_name, lower_driver, kDiscreteExclusions)) return false;
+    static constexpr std::array<StrView, 36> kLowPowerTokens{{
+        "hd graphics",
+        "uhd graphics",
+        "iris",
+        "xe graphics",
+        "jasper lake",
+        "alder lake",
+        "celeron",
+        "pentium",
+        "raphael",
+        "mendocino",
+        "granite",
+        "vega 3",
+        "vega 6",
+        "vega 8",
+        "610m",
+        "660m",
+        "740m",
+        "760m",
+        "picasso",
+        "dali",
+        "renoir",
+        "lucienne",
+        "cezanne",
+        "barcelo",
+        "radeon(tm) graphics",
+        "radeon graphics",
+        "geforce gt ",
+        "geforce mx",
+        "mali",
+        "adreno",
+        "powervr",
+        "videocore",
+        "v3d",
+        "panfrost",
+        "lima",
+        "etnaviv",
+    }};
+    return ContainsAnyToken(lower_name, lower_driver, kLowPowerTokens);
 }
 
 u32 RuntimeCapabilities::RecommendedWorkerThreads() const noexcept {

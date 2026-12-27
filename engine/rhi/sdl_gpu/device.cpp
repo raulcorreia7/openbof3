@@ -28,10 +28,13 @@ struct ProbedGpuFeatures {
     u32 shader_formats = 0u;
     bool r8_textures = true;
     bool hdr_float = true;
+    bool r11g11b10_float = false;
     bool depth_mrt = true;
     bool msaa_4x = true;
     bool software_rasterizer = false;
     bool is_swiftshader = false;
+    bool is_handheld_apu = false;
+    bool is_low_power_igpu = false;
 };
 
 struct NegotiatedVulkanState {
@@ -44,10 +47,13 @@ struct NegotiatedVulkanState {
     std::atomic<bool> indirect_draw_first_instance{false};
     std::atomic<bool> r8_textures{true};
     std::atomic<bool> hdr_float{true};
+    std::atomic<bool> r11g11b10_float{false};
     std::atomic<bool> depth_mrt{true};
     std::atomic<bool> msaa_4x{true};
     std::atomic<bool> software_rasterizer{false};
     std::atomic<bool> swiftshader{false};
+    std::atomic<bool> handheld_apu{false};
+    std::atomic<bool> low_power_igpu{false};
     std::atomic<bool> constrained{false};
     std::atomic<u32> max_texture_dim{kDefaultMaxTextureDim};
 
@@ -61,10 +67,13 @@ struct NegotiatedVulkanState {
         indirect_draw_first_instance.store(profile.indirect_draw_first_instance, std::memory_order_relaxed);
         r8_textures.store(probed.r8_textures, std::memory_order_relaxed);
         hdr_float.store(probed.hdr_float, std::memory_order_relaxed);
+        r11g11b10_float.store(probed.r11g11b10_float, std::memory_order_relaxed);
         depth_mrt.store(probed.depth_mrt, std::memory_order_relaxed);
         msaa_4x.store(probed.msaa_4x, std::memory_order_relaxed);
         software_rasterizer.store(probed.software_rasterizer, std::memory_order_relaxed);
         swiftshader.store(probed.is_swiftshader, std::memory_order_relaxed);
+        handheld_apu.store(probed.is_handheld_apu, std::memory_order_relaxed);
+        low_power_igpu.store(probed.is_low_power_igpu, std::memory_order_relaxed);
         constrained.store(is_constrained, std::memory_order_relaxed);
         max_texture_dim.store(probed.is_swiftshader ? kSwiftShaderMaxTextureDim : kDefaultMaxTextureDim,
                               std::memory_order_relaxed);
@@ -80,10 +89,13 @@ struct NegotiatedVulkanState {
         caps.supports_indirect_draw_first_instance = indirect_draw_first_instance.load(std::memory_order_relaxed);
         caps.supports_r8_textures = r8_textures.load(std::memory_order_relaxed);
         caps.supports_hdr_float = hdr_float.load(std::memory_order_relaxed);
+        caps.supports_r11g11b10_float = r11g11b10_float.load(std::memory_order_relaxed);
         caps.supports_depth_mrt = depth_mrt.load(std::memory_order_relaxed);
         caps.supports_msaa_4x = msaa_4x.load(std::memory_order_relaxed);
         caps.is_software_rasterizer = software_rasterizer.load(std::memory_order_relaxed);
         caps.is_swiftshader = swiftshader.load(std::memory_order_relaxed);
+        caps.is_handheld_apu = handheld_apu.load(std::memory_order_relaxed);
+        caps.is_low_power_igpu = low_power_igpu.load(std::memory_order_relaxed);
         caps.is_constrained_backend = constrained.load(std::memory_order_relaxed);
         caps.max_texture_dim = max_texture_dim.load(std::memory_order_relaxed);
     }
@@ -184,6 +196,9 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
                                                    SDL_GPU_TEXTUREUSAGE_SAMPLER);
     out.hdr_float = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D,
                                                  SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    out.r11g11b10_float =
+        SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     out.depth_mrt = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
                                                  SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
     out.msaa_4x = SDL_GPUTextureSupportsSampleCount(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
@@ -205,6 +220,10 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
                               core::IsSoftwareGpuDriverName(reported_driver);
     out.is_swiftshader =
         ContainsSwiftShader(driver_name) || ContainsSwiftShader(adapter_name) || ContainsSwiftShader(reported_driver);
+    const char* steam_deck_env = SDL_getenv("SteamDeck");
+    const bool steam_deck_host = steam_deck_env != nullptr && *steam_deck_env != '\0' && StrView{steam_deck_env} != "0";
+    out.is_handheld_apu = steam_deck_host || core::IsHandheldGpuAdapterName(adapter_name, reported_driver);
+    out.is_low_power_igpu = !out.is_handheld_apu && core::IsLowPowerIgpuAdapterName(adapter_name, reported_driver);
     return out;
 }
 
@@ -261,11 +280,14 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
         probed = ProbeGpuFeatures(m_impl->gpu, m_impl->driver);
         const bool vk10_no_aniso = negotiated.api_major == 1u && negotiated.api_minor == 0u && !negotiated.anisotropy;
-        constrained = vk10_no_aniso || probed.software_rasterizer || !probed.hdr_float;
-        SDL_LogInfo(
-            SDL_LOG_CATEGORY_RENDER, "SDL_GPU driver=%s api=%u.%u aniso=%d hdr=%d msaa4x=%d sw=%d constrained=%d",
-            m_impl->driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
-            probed.hdr_float ? 1 : 0, probed.msaa_4x ? 1 : 0, probed.software_rasterizer ? 1 : 0, constrained ? 1 : 0);
+        constrained = vk10_no_aniso || probed.software_rasterizer || (!probed.hdr_float && !probed.r11g11b10_float);
+        SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
+                    "SDL_GPU driver=%s api=%u.%u aniso=%d hdr=%d r11g11b10=%d msaa4x=%d sw=%d handheld=%d igpu=%d "
+                    "constrained=%d",
+                    m_impl->driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
+                    probed.hdr_float ? 1 : 0, probed.r11g11b10_float ? 1 : 0, probed.msaa_4x ? 1 : 0,
+                    probed.software_rasterizer ? 1 : 0, probed.is_handheld_apu ? 1 : 0,
+                    probed.is_low_power_igpu ? 1 : 0, constrained ? 1 : 0);
     } else {
         m_impl->driver = Str("unavailable");
         probed = ProbeGpuFeatures(nullptr, m_impl->driver);

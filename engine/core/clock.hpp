@@ -50,4 +50,16 @@ private:
     u64 m_frame_count = 0u;
 };
 
+// Sleeps for approximately sleep_ns nanoseconds using OS monotonic/high-resolution timers
+// plus an adaptive EWMA spin-tail margin for low-jitter frametime pacing.
+void SleepPreciseNs(i64 sleep_ns) noexcept;
+
+inline void SleepPreciseUntil(std::chrono::steady_clock::time_point deadline) noexcept {
+    const auto remaining =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - std::chrono::steady_clock::now());
+    if (remaining.count() > 0) {
+        SleepPreciseNs(remaining.count());
+    }
+}
+
 } // namespace core

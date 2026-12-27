@@ -463,6 +463,7 @@ TEST_CASE("renderer: 4:3 Diorama UI isolation, target retirement, and oversized 
 
     Hd2dPostConfig diorama = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
     diorama.diorama_details = true;
+    diorama.bloom.enabled = true;
     renderer.SetPostConfig(diorama);
 
     RenderFrameOutput frame{};

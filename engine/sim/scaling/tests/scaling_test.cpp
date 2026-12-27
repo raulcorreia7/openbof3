@@ -189,6 +189,27 @@ TEST_CASE("sim::scaling: DragonApTurnState round idempotency and non-early rever
     CHECK(ap_state.phase == DragonApTurnPhase::Reverted);
     CHECK(rev.upkeep_cost == 10);
     CHECK(rev.clear_regen_acc);
+
+    // Explicit form reversion marks FormReverted (unresolved for re-transform, suppresses stale regen).
+    ap_state.OnReverted(3);
+    CHECK(ap_state.phase == DragonApTurnPhase::FormReverted);
+    CHECK_FALSE(ap_state.HasResolvedRound(3));
+    const DragonApRegenConsumeResult regen = ap_state.ConsumeRegenHook(3, false, 25);
+    CHECK(regen.handled);
+    CHECK(regen.clear_regen_acc);
+    CHECK(regen.value == 25);
+
+    // Negative cur_ap triggers revert safely without underflow.
+    const DragonApResolution neg = ap_state.ResolveUpkeep(4, -5, 10, 4);
+    CHECK(ap_state.phase == DragonApTurnPhase::Reverted);
+    CHECK(neg.upkeep_cost == 10);
+    CHECK(neg.clear_regen_acc);
+
+    // Uncapped 64-bit AP values (> 32767) are preserved without 16-bit clamping.
+    const DragonApResolution huge = ap_state.ResolveUpkeep(5, 100000, 40000, 10000);
+    CHECK(ap_state.phase == DragonApTurnPhase::Handled);
+    CHECK(huge.upkeep_cost == 50000);
+    CHECK_FALSE(huge.clear_regen_acc);
 }
 
 TEST_CASE("sim::scaling: JRPG-adapted Dragon Trial Director wipe bypass, chain, rest, and chapter") {

@@ -194,7 +194,7 @@ Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
 Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rhi::DeviceCapabilities& caps) noexcept {
     Hd2dPostConfig out = SanitizeHd2dPostConfig(config);
     const rhi::FeatureTier tier = rhi::ClassifyFeatureTier(caps);
-    if (!caps.supports_hdr_float) {
+    if (!rhi::HasHdrTargetSupport(caps)) {
         out.bloom.enabled = false;
         out.bloom_tier = EffectIntensity::Off;
         out.tonemap.exposure_ev = 0.0f;

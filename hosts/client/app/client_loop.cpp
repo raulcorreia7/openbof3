@@ -10,7 +10,6 @@
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
-#include <thread>
 
 namespace client {
 
@@ -122,7 +121,7 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
         PresentDecoupledFrame(fixed_clock, elapsed);
         (void)present_schedule.Advance(Clock::now());
         if (present_schedule.SleepDuration(Clock::now()).count() > 0) {
-            std::this_thread::sleep_until(present_schedule.Deadline());
+            core::SleepPreciseUntil(present_schedule.Deadline());
         }
         return;
     }
@@ -132,7 +131,7 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
         Step({latched, ticks, {}, {}, {}});
     }
     if (schedule.SleepDuration(Clock::now()).count() > 0) {
-        std::this_thread::sleep_until(schedule.Deadline());
+        core::SleepPreciseUntil(schedule.Deadline());
     }
 }
 

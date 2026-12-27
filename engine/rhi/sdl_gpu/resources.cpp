@@ -48,6 +48,8 @@ SDL_GPUTextureFormat detail::ToSdlTextureFormat(TextureFormat fmt) noexcept {
         return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
     case TextureFormat::R8Unorm:
         return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    case TextureFormat::R11G11B10Float:
+        return SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
     }
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }

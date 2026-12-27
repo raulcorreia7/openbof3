@@ -26,6 +26,8 @@ namespace {
         return TextureFormat::R32Uint;
     case SDL_GPU_TEXTUREFORMAT_R8_UNORM:
         return TextureFormat::R8Unorm;
+    case SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT:
+        return TextureFormat::R11G11B10Float;
     default:
         return TextureFormat::RGBA8Unorm;
     }

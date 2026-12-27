@@ -521,7 +521,7 @@ void Client::Open() {
             (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatDxil) != 0u;
         rt_caps.gpu.supports_msl =
             (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatMsl) != 0u;
-        rt_caps.gpu.supports_hdr_float = gpu_caps.supports_hdr_float;
+        rt_caps.gpu.supports_hdr_float = rhi::HasHdrTargetSupport(gpu_caps);
         rt_caps.gpu.supports_depth_d32 = gpu_caps.supports_depth_mrt;
         rt_caps.gpu.supports_r8_textures = gpu_caps.supports_r8_textures;
         rt_caps.gpu.supports_msaa_4x = gpu_caps.supports_msaa_4x;
@@ -530,7 +530,7 @@ void Client::Open() {
         rt_caps.gpu.is_constrained = gpu_caps.is_constrained_backend;
         if (gpu_caps.is_software_rasterizer) {
             rt_caps.gpu.acceleration = core::GpuAcceleration::Software;
-        } else if (gpu_caps.is_constrained_backend) {
+        } else if (gpu_caps.is_constrained_backend || gpu_caps.is_handheld_apu || gpu_caps.is_low_power_igpu) {
             rt_caps.gpu.acceleration = core::GpuAcceleration::Integrated;
         } else {
             rt_caps.gpu.acceleration = core::GpuAcceleration::Hardware;

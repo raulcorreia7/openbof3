@@ -11,7 +11,7 @@ void DragonApTurnState::Reset() noexcept {
 }
 
 void DragonApTurnState::OnReverted(core::i32 current_round) noexcept {
-    phase = DragonApTurnPhase::Reverted;
+    phase = DragonApTurnPhase::FormReverted;
     round = current_round;
     deferred_regen = 0;
     last_upkeep_cost = 0;
@@ -24,7 +24,8 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(core::i32 current_round, cor
     }
     round = current_round;
     deferred_regen = 0;
-    if (base_upkeep > 0 && cur_ap < base_upkeep) {
+    const core::i64 safe_ap = std::max<core::i64>(0, cur_ap);
+    if (base_upkeep > 0 && safe_ap < base_upkeep) {
         phase = DragonApTurnPhase::Reverted;
         last_upkeep_cost = base_upkeep;
         return {.upkeep_cost = base_upkeep, .clear_regen_acc = true};
@@ -32,7 +33,7 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(core::i32 current_round, cor
     phase = DragonApTurnPhase::Handled;
     const core::i64 upkeep = std::max<core::i64>(0, base_upkeep);
     if (ap_delta > 0) {
-        const core::i64 post_ap = std::max<core::i64>(0, cur_ap - upkeep);
+        const core::i64 post_ap = std::max<core::i64>(0, safe_ap - upkeep);
         const core::i64 effective = upkeep + std::min(ap_delta, post_ap);
         last_upkeep_cost = effective;
         return {.upkeep_cost = effective, .clear_regen_acc = false};
@@ -53,7 +54,9 @@ DragonApResolution DragonApTurnState::ResolveUpkeep(core::i32 current_round, cor
 
 DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(core::i32 current_round, bool mid_revert,
                                                                core::i64 base_value) noexcept {
-    if (mid_revert || (phase == DragonApTurnPhase::Reverted && round == current_round)) {
+    const bool reverted_round =
+        round == current_round && (phase == DragonApTurnPhase::Reverted || phase == DragonApTurnPhase::FormReverted);
+    if (mid_revert || reverted_round) {
         return {.handled = true, .clear_regen_acc = true, .value = base_value};
     }
     if (phase == DragonApTurnPhase::Handled && round == current_round) {
