@@ -88,6 +88,7 @@ class PackageLinuxTest(unittest.TestCase):
             for name in (
                 "bin/host_headless",
                 "bin/openbof",
+                "bin/openbof-launcher",
                 "lib/game.so",
                 "lib/bof3_importer.so",
                 "lib/libexternal_game.so",

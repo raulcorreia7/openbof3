@@ -15,7 +15,14 @@ concurrency:
 
 jobs:
   linux-x64:
-    runs-on: ubuntu-26.04
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     timeout-minutes: 45
     env:
       SDL_VIDEO_DRIVER: offscreen
@@ -25,6 +32,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Expose mise shims on self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -d "$HOME/.local/share/mise/shims" ]; then
+            echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+          fi
 
       - name: Validate release version and changelog
         id: meta
@@ -36,10 +50,13 @@ jobs:
           import os, pathlib, re, sys
 
           cmake = pathlib.Path("CMakeLists.txt").read_text(encoding="utf-8")
-          m = re.search(r"project\s*\(\s*OpenBOF\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)", cmake)
+          m = re.search(r"project\s*\(\s*OpenBOF\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", cmake)
           if not m:
               sys.exit("Could not parse project(OpenBOF VERSION ...) from CMakeLists.txt")
-          version = m.group(1)
+          base = m.group(1)
+          pre_m = re.search(r'set\s*\(\s*OPENBOF_VERSION_PRERELEASE\s+"([^"]*)"\s*\)', cmake)
+          pre = pre_m.group(1).strip() if pre_m else ""
+          version = f"{base}-{pre}" if pre else base
 
           ref = os.environ.get("GITHUB_REF", "")
           ref_name = os.environ.get("GITHUB_REF_NAME", "")
@@ -62,17 +79,37 @@ jobs:
 
       - name: Install Linux build tools and libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential git cmake ninja-build ccache pkg-config patchelf python3 python3-yaml \
-            zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
-            libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev \
-            mesa-vulkan-drivers libvulkan1
+          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d || ! command -v patchelf >/dev/null 2>&1; then
+            if command -v apt-get >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                build-essential git cmake ninja-build ccache pkg-config patchelf python3 python3-yaml \
+                zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
+                libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
+                mesa-vulkan-drivers libvulkan1
+            fi
+          fi
+
+      - name: Configure ccache
+        run: |
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          fi
 
       - name: Cache ccache
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.ccache
+          path: .ccache
           key: ccache-${{ runner.os }}-linux-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ runner.os }}-linux-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
@@ -111,7 +148,14 @@ jobs:
   release:
     needs: [linux-x64]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-26.04
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
     permissions:
       contents: write
     timeout-minutes: 10

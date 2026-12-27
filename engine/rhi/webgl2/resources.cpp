@@ -96,6 +96,10 @@ void Device::ResetUploadStats() noexcept {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    if (desc.width == 0u || desc.height == 0u || desc.width > kDefaultMaxTextureDim ||
+        desc.height > kDefaultMaxTextureDim) {
+        return {};
+    }
     GLuint id = 0;
     if (m_impl->has_gl) {
         glGenTextures(1, &id);

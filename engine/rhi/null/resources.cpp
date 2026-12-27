@@ -63,6 +63,10 @@ void Device::ResetUploadStats() noexcept {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    if (desc.width == 0u || desc.height == 0u || desc.width > kDefaultMaxTextureDim ||
+        desc.height > kDefaultMaxTextureDim) {
+        return {};
+    }
     const auto raw = m_impl->textures.Create(detail::TextureRecord{desc, ResourceState::Undefined, {}});
     return TextureHandle{raw.index, raw.generation};
 }

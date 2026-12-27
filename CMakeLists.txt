@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-project(OpenBOF VERSION 0.2.4 LANGUAGES C CXX)
+project(OpenBOF VERSION 1.0.0 LANGUAGES C CXX)
+set(OPENBOF_VERSION_PRERELEASE "rc.1")
+if(OPENBOF_VERSION_PRERELEASE)
+	set(OPENBOF_FULL_VERSION "${PROJECT_VERSION}-${OPENBOF_VERSION_PRERELEASE}")
+else()
+	set(OPENBOF_FULL_VERSION "${PROJECT_VERSION}")
+endif()
 include(cmake/Toolchain.cmake)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -133,7 +139,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_compile_definitions(host_launcher PRIVATE
 		DEFAULT_CLIENT_BINARY="$<TARGET_FILE_NAME:host_desktop>"
 		DEFAULT_APP_NAME="OpenBOF"
-		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
+		DEFAULT_APP_VERSION="${OPENBOF_FULL_VERSION}"
 	)
 	add_dependencies(host_launcher host_desktop)
 	if(BUILD_TESTING)
@@ -145,7 +151,7 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	set_target_properties(host_desktop PROPERTIES OUTPUT_NAME openbof)
 	target_compile_definitions(host_desktop PRIVATE
 		DEFAULT_WINDOW_TITLE="OpenBOF"
-		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
+		DEFAULT_APP_VERSION="${OPENBOF_FULL_VERSION}"
 	)
 	if(ENGINE_BUILD_BOF3)
 		set(content_adapter bof3_importer)

@@ -10,6 +10,61 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-27
+
+### Added
+
+- **Engine and SDK**
+  - Completed the clean-room C++23 v2 engine architecture with `SlotMap`-backed `sim::EntityStore`,
+    strict downward layering (`engine/{core,sim,rhi,platform,client,modding}`, `sdk/`, `games/bof3/`,
+    `hosts/`), verified interface header sets (`CMAKE_VERIFY_INTERFACE_HEADER_SETS`), and portable
+    C11 ABI (`openbof_ffi`).
+  - Added virtual-memory arenas (`VirtualArena`, 2-slot thread-local `ScopedScratch`, bounded
+    `ArenaResource`) and eliminated steady-state per-frame heap allocations across UI batching,
+    frame graph, and scene rendering.
+  - Added runtime-dispatched bit-exact SIMD micro-kernels (SSE2, SSSE3, AVX2, NEON, WASM SIMD128)
+    for SPU ADPCM/Gaussian/Studio HD audio mixing, MDEC 2D IDCT, pixel unpacking, and batch math.
+  - Added `Hd2dPresetId::Diorama` (`--preset diorama`, `--diorama`), `--reduced-motion`, and
+    `--flash-reduction` accessibility options (honored even in `--vanilla` mode), plus friendly
+    gamer-first CLI flags across `openbof` and `openbof-launcher`.
+  - Added `tools/package_linux.py` staging for `bin/openbof-launcher` alongside `bin/openbof`,
+    `bin/host_headless`, `lib/game.so`, `lib/bof3_importer.so`, and standalone SDK examples.
+- **Game and modding**
+  - Delivered the full Breath of Fire III reimplementation with pure 1:1 classic defaults
+    (`ScaleCurve::Off`, `party_limit = 3`, `GameplayFixes::Classic()`, modern overlays opt-in)
+    while removing fixed PS1 ceilings (64-bit stats/HP/AP/currency, uncapped party/level/enemy
+    packs).
+  - Separated opt-in enhanced features into `games/bof3/extras/` (achievements, quick/auto-save,
+    toggleable `GameplayFixes`, diegetic 35-boss walk-in Dev Room, ScenePhase-gated HUD overlays)
+    and modernized `games/bof3/story/` with data-driven typed IDs, waypoints, fluent action
+    builders, and overrideable registries.
+  - Wired `sim::scaling` (Dragon Tier 0 to 20, five overlapping curves, adaptive encounter packs,
+    anti-sponge regen, unified physical/INT crit catch-up, round-idempotent `DragonApTurnState`,
+    and JRPG-adapted Dragon Trial Director with TOML codec) into live battle simulation.
+
+### Changed
+
+- **Build and release**
+  - Simplified CMake presets to `linux-dev`, `linux-release`, `linux-asan`, `linux-tsan`,
+    `macos-*`, `windows-*`, and `wasm`, with `wild` linker, thin archives, PCH, and `ccache`
+    auto-wiring.
+  - Updated `CMakeLists.txt` and `.github/workflows/release.yml` to support SemVer prerelease
+    identifiers (`OPENBOF_VERSION_PRERELEASE`) for release candidates ahead of v1.0.0 sign-off.
+
+### Fixed
+
+- **Renderer and RHI**
+  - Targeted Vulkan 1.1 / SPIR-V 1.3 (`shaderc_env_version_vulkan_1_1`) in `ShaderCache` and bumped
+    cache format version to `3` for broad Vulkan 1.1+ and SwiftShader compatibility.
+  - Added SwiftShader detection and `max_texture_dim` (`8192` on SwiftShader, `16384` default) with
+    `CreateTexture` bounds checks and proportional `ClampRenderExtentToLimit` clamping.
+  - Hardened failed render-target recovery (`RetireHdrTargets`, `RetireOffscreenTargets`,
+    `Texture::resize` state reset, single-attempt HDR failure latch with graceful LDR fallback, and
+    command-list submit-leak prevention).
+- **Gameplay**
+  - Cleared stale spell VFX programs on plain Attack, Defend, and Item turns in battle execution.
+  - Reset transient scenario busy flags and queued actions on `SceneHost::RestoreSnapshot`.
+
 ## [0.2.4] - 2026-12-23
 
 ### Fixed
