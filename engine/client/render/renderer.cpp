@@ -122,7 +122,7 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
                            !frame.retained_mesh_draws.empty();
     if (!has_world) return false;
     return frame.environment.hd_lighting || frame.environment.tonemap != 0u || post.bloom.enabled ||
-           post.vignette.enabled;
+           post.vignette.enabled || post.diorama_details;
 }
 
 } // namespace
@@ -159,7 +159,13 @@ usize Renderer::QuadCapacity() noexcept {
 }
 
 void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
-    if (m_impl) m_impl->post_config = config;
+    if (!m_impl) return;
+    m_impl->post_config = config;
+    m_impl->hdr_failed_extent = {};
+    m_impl->hdr_failed_need_bloom = false;
+    if (!config.bloom.enabled && !config.vignette.enabled && !config.diorama_details) {
+        m_impl->RetireHdrTargets();
+    }
 }
 
 void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
@@ -167,6 +173,8 @@ void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
     if (m_impl->display_config != config) {
         m_impl->display_config = config;
         m_impl->viewport_cache.Invalidate();
+        m_impl->hdr_failed_extent = {};
+        m_impl->hdr_failed_need_bloom = false;
     }
 }
 
@@ -256,6 +264,8 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
     state.bloom_blur_pso = next.bloom_blur_pso;
     state.composite_pso = next.composite_pso;
     state.shader_dir = next_dir;
+    state.hdr_failed_extent = {};
+    state.hdr_failed_need_bloom = false;
     ++state.shader_reload_count;
     state.last_shader_error.clear();
     return true;
@@ -290,7 +300,12 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     state.active_env = frame.environment;
     state.hd_post_active =
         ShouldRunHdPost(frame, state.post_config, state.caps) && state.device.Valid(state.composite_pso);
-    const ViewportPlan plan = ResolveViewport(width, height, !frame.camera.active || frame.camera.allow_widescreen);
+    ViewportPlan plan = ResolveViewport(width, height, !frame.camera.active || frame.camera.allow_widescreen);
+    const UVec2 clamped_extent = ClampRenderExtentToLimit(plan.render_extent, state.caps.max_texture_dim);
+    if (clamped_extent != plan.render_extent) {
+        plan.render_extent = clamped_extent;
+        plan.uses_offscreen_target = true;
+    }
     if (!state.Prepare(frame, plan.render_extent, retained_bridge)) return false;
     auto& device = state.device;
     if (state.window == nullptr) {

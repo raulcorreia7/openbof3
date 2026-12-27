@@ -36,6 +36,8 @@ struct Renderer::Impl {
     detail::UVec2 depth_size{};
     detail::UVec2 hdr_size{};
     detail::UVec2 bloom_size{};
+    detail::UVec2 hdr_failed_extent{};
+    bool hdr_failed_need_bloom = false;
     detail::GlyphAtlas atlas;
     detail::Scene scene;
     std::vector<detail::Texture> images;
@@ -84,6 +86,8 @@ struct Renderer::Impl {
 
     ~Impl();
 
+    void RetireHdrTargets() noexcept;
+    void RetireOffscreenTargets() noexcept;
     bool EnsureSceneColor(detail::UVec2 extent);
     bool EnsureDepth(detail::UVec2 extent);
     bool EnsureHdrTargets(detail::UVec2 extent, bool need_bloom);
@@ -116,8 +120,10 @@ struct Renderer::Impl {
                           bool only_world, bool only_ui);
     bool RenderBloomPasses(detail::CommandListHandle cmd);
     bool RenderCompositePass(detail::CommandListHandle cmd, detail::TextureHandle target, bool use_bloom);
+    bool RenderLdrScenePass(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
+                            DisplayRectPx rect, detail::Vec4 clear);
     bool RenderHdPost(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
-                      detail::Vec4 clear);
+                      detail::Vec4 clear, bool use_bloom);
     bool RenderPresentScalePass(detail::CommandListHandle cmd, detail::TextureHandle target, const ViewportPlan& plan);
     bool Render(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
                 const ViewportPlan& plan, detail::Vec4 clear);

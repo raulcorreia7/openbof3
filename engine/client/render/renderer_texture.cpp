@@ -13,10 +13,15 @@ bool Texture::resize(Device& device, UVec2 extent, bool target) {
     has_hash = false;
     content_hash = 0u;
     content_size = 0u;
-    size = extent;
     handle = device.CreateTexture(
-        {size.x, size.y, 1, TextureFormat::RGBA8Unorm, target ? "capture" : "image", target, !target});
-    return device.Valid(handle);
+        {extent.x, extent.y, 1, TextureFormat::RGBA8Unorm, target ? "capture" : "image", target, !target});
+    if (!device.Valid(handle)) {
+        handle = {};
+        size = {};
+        return false;
+    }
+    size = extent;
+    return true;
 }
 
 bool Texture::Upload(Device& device, const sim::RenderImage& image) {
