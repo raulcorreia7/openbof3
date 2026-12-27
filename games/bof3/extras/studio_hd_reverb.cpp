@@ -36,6 +36,11 @@
 namespace bof3::extras {
 namespace {
 
+constexpr usize kAlign16 = 16u;
+constexpr usize kAlign32 = 32u;
+constexpr usize kFdnCh = 8u;
+constexpr usize kSseHalfCh = 4u;
+
 constexpr i32 kI16Min = -32768;
 constexpr i32 kI16Max = 32767;
 constexpr f32 kHadamardNorm = 0.35355339f; // 1 / sqrt(8)
@@ -110,7 +115,7 @@ struct StudioHdSimdOps {
         st.m_velvet_pos = (st.m_velvet_pos + 1u) & kMask;
     }
 
-    static void AdvanceDelayPointers(StudioHdReverb& st, const std::array<f32, 8>& write_vals) noexcept {
+    static void AdvanceDelayPointers(StudioHdReverb& st, const std::array<f32, kFdnCh>& write_vals) noexcept {
         for (usize i = 0u; i < StudioHdReverb::kLines; ++i) {
             const usize pos = st.m_write_pos[i];
             st.m_delay_buf[i][pos] = write_vals[i];
@@ -119,7 +124,7 @@ struct StudioHdSimdOps {
         }
     }
 
-    static void ReadDelayLines(const StudioHdReverb& st, std::array<f32, 8>& read) noexcept {
+    static void ReadDelayLines(const StudioHdReverb& st, std::array<f32, kFdnCh>& read) noexcept {
         for (usize i = 0u; i < StudioHdReverb::kLines; ++i) {
             read[i] = st.m_delay_buf[i][st.m_write_pos[i]];
         }
@@ -130,14 +135,14 @@ struct StudioHdSimdOps {
         f32 er_l = 0.0f;
         f32 er_r = 0.0f;
         DiffuserVelvet(st, in_l, in_r, damp, er_l, er_r);
-        std::array<f32, 8> read{};
+        std::array<f32, kFdnCh> read{};
         ReadDelayLines(st, read);
-        std::array<f32, 8> mixed = read;
+        std::array<f32, kFdnCh> mixed = read;
         Hadamard8Scalar(mixed);
         const f32 damp_inv = 1.0f - damp;
         const f32 inj_l = in_l + er_l * kVelvetGain;
         const f32 inj_r = in_r + er_r * kVelvetGain;
-        std::array<f32, 8> write_vals{};
+        std::array<f32, kFdnCh> write_vals{};
         for (usize i = 0u; i < StudioHdReverb::kLines; ++i) {
             const f32 inject = ((i & 1u) == 0u) ? inj_l : inj_r;
             const f32 damped = FlushDenormal(mixed[i] * damp_inv + st.m_damp_state[i] * damp);
@@ -170,11 +175,11 @@ struct StudioHdSimdOps {
         f32 er_l = 0.0f;
         f32 er_r = 0.0f;
         DiffuserVelvet(st, in_l, in_r, damp, er_l, er_r);
-        alignas(16) std::array<f32, 8> read{};
+        alignas(kAlign16) std::array<f32, kFdnCh> read{};
         ReadDelayLines(st, read);
 
         const __m128 r0 = _mm_load_ps(read.data());
-        const __m128 r1 = _mm_load_ps(read.data() + 4u);
+        const __m128 r1 = _mm_load_ps(read.data() + kSseHalfCh);
         // Step 1: pairs (0,1), (2,3) and (4,5), (6,7).
         const __m128 p0_a = _mm_shuffle_ps(r0, r0, _MM_SHUFFLE(2, 2, 0, 0));
         const __m128 p0_b = _mm_shuffle_ps(r0, r0, _MM_SHUFFLE(3, 3, 1, 1));
@@ -203,13 +208,13 @@ struct StudioHdSimdOps {
         const __m128 d0 = FlushDenormalSse2(
             _mm_add_ps(_mm_mul_ps(m0, v_dinv), _mm_mul_ps(_mm_load_ps(st.m_damp_state.data()), v_damp)));
         const __m128 d1 = FlushDenormalSse2(
-            _mm_add_ps(_mm_mul_ps(m1, v_dinv), _mm_mul_ps(_mm_load_ps(st.m_damp_state.data() + 4u), v_damp)));
+            _mm_add_ps(_mm_mul_ps(m1, v_dinv), _mm_mul_ps(_mm_load_ps(st.m_damp_state.data() + kSseHalfCh), v_damp)));
         _mm_store_ps(st.m_damp_state.data(), d0);
-        _mm_store_ps(st.m_damp_state.data() + 4u, d1);
+        _mm_store_ps(st.m_damp_state.data() + kSseHalfCh, d1);
 
-        alignas(16) std::array<f32, 8> write_vals{};
+        alignas(kAlign16) std::array<f32, kFdnCh> write_vals{};
         _mm_store_ps(write_vals.data(), FlushDenormalSse2(_mm_add_ps(inj, _mm_mul_ps(d0, v_fb))));
-        _mm_store_ps(write_vals.data() + 4u, FlushDenormalSse2(_mm_add_ps(inj, _mm_mul_ps(d1, v_fb))));
+        _mm_store_ps(write_vals.data() + kSseHalfCh, FlushDenormalSse2(_mm_add_ps(inj, _mm_mul_ps(d1, v_fb))));
         AdvanceDelayPointers(st, write_vals);
 
         const __m128 sum = _mm_add_ps(r0, r1);
@@ -237,7 +242,7 @@ struct StudioHdSimdOps {
         f32 er_l = 0.0f;
         f32 er_r = 0.0f;
         DiffuserVelvet(st, in_l, in_r, damp, er_l, er_r);
-        alignas(32) std::array<f32, 8> read{};
+        alignas(kAlign32) std::array<f32, kFdnCh> read{};
         ReadDelayLines(st, read);
 
         const __m256 r = _mm256_load_ps(read.data());
@@ -265,7 +270,7 @@ struct StudioHdSimdOps {
                                                               _mm256_mul_ps(damp_state, _mm256_set1_ps(damp))));
         _mm256_store_ps(st.m_damp_state.data(), damped);
 
-        alignas(32) std::array<f32, 8> write_vals{};
+        alignas(kAlign32) std::array<f32, kFdnCh> write_vals{};
         _mm256_store_ps(write_vals.data(),
                         FlushDenormalAvx2(_mm256_add_ps(inj, _mm256_mul_ps(damped, _mm256_set1_ps(feedback)))));
         AdvanceDelayPointers(st, write_vals);
@@ -289,13 +294,13 @@ struct StudioHdSimdOps {
         f32 er_l = 0.0f;
         f32 er_r = 0.0f;
         DiffuserVelvet(st, in_l, in_r, damp, er_l, er_r);
-        alignas(16) std::array<f32, 8> read{};
+        alignas(kAlign16) std::array<f32, kFdnCh> read{};
         ReadDelayLines(st, read);
-        std::array<f32, 8> mixed = read;
+        std::array<f32, kFdnCh> mixed = read;
         Hadamard8Scalar(mixed);
 
         const float32x4_t m0 = vld1q_f32(mixed.data());
-        const float32x4_t m1 = vld1q_f32(mixed.data() + 4u);
+        const float32x4_t m1 = vld1q_f32(mixed.data() + kSseHalfCh);
         const float32x4_t v_dinv = vdupq_n_f32(1.0f - damp);
         const float32x4_t v_damp = vdupq_n_f32(damp);
         const float32x4_t v_fb = vdupq_n_f32(feedback);
@@ -307,13 +312,13 @@ struct StudioHdSimdOps {
         const float32x4_t d0 =
             FlushDenormalNeon(vmlaq_f32(vmulq_f32(m0, v_dinv), vld1q_f32(st.m_damp_state.data()), v_damp));
         const float32x4_t d1 =
-            FlushDenormalNeon(vmlaq_f32(vmulq_f32(m1, v_dinv), vld1q_f32(st.m_damp_state.data() + 4u), v_damp));
+            FlushDenormalNeon(vmlaq_f32(vmulq_f32(m1, v_dinv), vld1q_f32(st.m_damp_state.data() + kSseHalfCh), v_damp));
         vst1q_f32(st.m_damp_state.data(), d0);
-        vst1q_f32(st.m_damp_state.data() + 4u, d1);
+        vst1q_f32(st.m_damp_state.data() + kSseHalfCh, d1);
 
-        alignas(16) std::array<f32, 8> write_vals{};
+        alignas(kAlign16) std::array<f32, kFdnCh> write_vals{};
         vst1q_f32(write_vals.data(), FlushDenormalNeon(vmlaq_f32(inj, d0, v_fb)));
-        vst1q_f32(write_vals.data() + 4u, FlushDenormalNeon(vmlaq_f32(inj, d1, v_fb)));
+        vst1q_f32(write_vals.data() + kSseHalfCh, FlushDenormalNeon(vmlaq_f32(inj, d1, v_fb)));
         AdvanceDelayPointers(st, write_vals);
 
         const f32 sum_l = read[0] + read[2] + read[4] + read[6];
@@ -335,9 +340,9 @@ struct StudioHdSimdOps {
         f32 er_l = 0.0f;
         f32 er_r = 0.0f;
         DiffuserVelvet(st, in_l, in_r, damp, er_l, er_r);
-        alignas(16) std::array<f32, 8> read{};
+        alignas(kAlign16) std::array<f32, kFdnCh> read{};
         ReadDelayLines(st, read);
-        std::array<f32, 8> mixed = read;
+        std::array<f32, kFdnCh> mixed = read;
         Hadamard8Scalar(mixed);
 
         const v128_t v_dinv = wasm_f32x4_splat(1.0f - damp);
@@ -350,15 +355,16 @@ struct StudioHdSimdOps {
         const v128_t d0 =
             FlushDenormalWasm(wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(mixed.data()), v_dinv),
                                              wasm_f32x4_mul(wasm_v128_load(st.m_damp_state.data()), v_damp)));
-        const v128_t d1 =
-            FlushDenormalWasm(wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(mixed.data() + 4u), v_dinv),
-                                             wasm_f32x4_mul(wasm_v128_load(st.m_damp_state.data() + 4u), v_damp)));
+        const v128_t d1 = FlushDenormalWasm(
+            wasm_f32x4_add(wasm_f32x4_mul(wasm_v128_load(mixed.data() + kSseHalfCh), v_dinv),
+                           wasm_f32x4_mul(wasm_v128_load(st.m_damp_state.data() + kSseHalfCh), v_damp)));
         wasm_v128_store(st.m_damp_state.data(), d0);
-        wasm_v128_store(st.m_damp_state.data() + 4u, d1);
+        wasm_v128_store(st.m_damp_state.data() + kSseHalfCh, d1);
 
-        alignas(16) std::array<f32, 8> write_vals{};
+        alignas(kAlign16) std::array<f32, kFdnCh> write_vals{};
         wasm_v128_store(write_vals.data(), FlushDenormalWasm(wasm_f32x4_add(inj, wasm_f32x4_mul(d0, v_fb))));
-        wasm_v128_store(write_vals.data() + 4u, FlushDenormalWasm(wasm_f32x4_add(inj, wasm_f32x4_mul(d1, v_fb))));
+        wasm_v128_store(write_vals.data() + kSseHalfCh,
+                        FlushDenormalWasm(wasm_f32x4_add(inj, wasm_f32x4_mul(d1, v_fb))));
         AdvanceDelayPointers(st, write_vals);
 
         const f32 sum_l = read[0] + read[2] + read[4] + read[6];

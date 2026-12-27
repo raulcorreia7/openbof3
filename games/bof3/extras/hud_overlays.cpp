@@ -8,10 +8,15 @@ namespace {
 
 template <class... Args>
 void FormatInto(ExtraHudTextBuf& out, std::format_string<Args...> fmt, Args&&... args) noexcept {
-    const auto res = std::format_to_n(out.data.data(), static_cast<::core::isize>(ExtraHudTextBuf::kCapacity - 1u), fmt,
-                                      std::forward<Args>(args)...);
-    out.length = static_cast<usize>(res.out - out.data.data());
-    out.data[out.length] = '\0';
+    try {
+        const auto res = std::format_to_n(out.data.data(), static_cast<::core::isize>(ExtraHudTextBuf::kCapacity - 1u),
+                                          fmt, std::forward<Args>(args)...);
+        out.length = static_cast<usize>(res.out - out.data.data());
+        out.data[out.length] = '\0';
+    } catch (...) {
+        out.length = 0u;
+        out.data[0] = '\0';
+    }
 }
 
 } // namespace

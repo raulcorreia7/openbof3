@@ -32,6 +32,10 @@
 namespace core::math {
 namespace {
 
+constexpr usize kAlign16 = 16u;
+constexpr usize kSseLanes = 4u;
+constexpr usize kAvxLanes = 8u;
+
 using LerpFn = void (*)(const f32*, const f32*, f32*, usize, f32) noexcept;
 using TransformFn = void (*)(const Mat4&, const Vec3*, Vec3*, usize) noexcept;
 using CullFn = void (*)(const Frustum&, const f32*, const f32*, const f32*, const f32*, u8*, usize) noexcept;
@@ -78,7 +82,7 @@ __attribute__((target("sse2")))
 void LerpF32Sse2(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept {
     const __m128 vt = _mm_set1_ps(t);
     usize i = 0u;
-    for (; i + 4u <= count; i += 4u) {
+    for (; i + kSseLanes <= count; i += kSseLanes) {
         const __m128 va = _mm_loadu_ps(a + i);
         const __m128 vb = _mm_loadu_ps(b + i);
         _mm_storeu_ps(out + i, _mm_add_ps(va, _mm_mul_ps(_mm_sub_ps(vb, va), vt)));
@@ -98,7 +102,7 @@ void TransformPointsMat4Sse2(const Mat4& m, const Vec3* in_pts, Vec3* out_pts, u
         const __m128 res =
             _mm_add_ps(_mm_add_ps(_mm_mul_ps(c0, _mm_set1_ps(in_pts[i].x)), _mm_mul_ps(c1, _mm_set1_ps(in_pts[i].y))),
                        _mm_add_ps(_mm_mul_ps(c2, _mm_set1_ps(in_pts[i].z)), c3));
-        alignas(16) f32 tmp[4];
+        alignas(kAlign16) f32 tmp[kSseLanes];
         _mm_store_ps(tmp, res);
         out_pts[i] = Vec3{tmp[0], tmp[1], tmp[2]};
     }
@@ -111,7 +115,7 @@ void CullSpheresFrustumSse2(const Frustum& frustum, const f32* cx, const f32* cy
                             u8* out_visible, usize count) noexcept {
     const __m128 zero = _mm_setzero_ps();
     usize i = 0u;
-    for (; i + 4u <= count; i += 4u) {
+    for (; i + kSseLanes <= count; i += kSseLanes) {
         const __m128 x = _mm_loadu_ps(cx + i);
         const __m128 y = _mm_loadu_ps(cy + i);
         const __m128 z = _mm_loadu_ps(cz + i);
@@ -125,7 +129,7 @@ void CullSpheresFrustumSse2(const Frustum& frustum, const f32* cx, const f32* cy
             mask = _mm_and_ps(mask, _mm_cmpge_ps(d, neg_r));
         }
         const i32 bits = _mm_movemask_ps(mask);
-        for (usize k = 0u; k < 4u; ++k) out_visible[i + k] = static_cast<u8>((bits >> k) & 1);
+        for (usize k = 0u; k < kSseLanes; ++k) out_visible[i + k] = static_cast<u8>((bits >> k) & 1);
     }
     CullSpheresFrustumScalar(frustum, cx + i, cy + i, cz + i, radius + i, out_visible + i, count - i);
 }
@@ -136,7 +140,7 @@ __attribute__((target("avx2,fma")))
 void LerpF32Avx2Fma(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept {
     const __m256 vt = _mm256_set1_ps(t);
     usize i = 0u;
-    for (; i + 8u <= count; i += 8u) {
+    for (; i + kAvxLanes <= count; i += kAvxLanes) {
         const __m256 va = _mm256_loadu_ps(a + i);
         const __m256 vb = _mm256_loadu_ps(b + i);
         _mm256_storeu_ps(out + i, _mm256_fmadd_ps(_mm256_sub_ps(vb, va), vt, va));
@@ -150,7 +154,7 @@ __attribute__((target("avx2")))
 void LerpF32Avx2(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept {
     const __m256 vt = _mm256_set1_ps(t);
     usize i = 0u;
-    for (; i + 8u <= count; i += 8u) {
+    for (; i + kAvxLanes <= count; i += kAvxLanes) {
         const __m256 va = _mm256_loadu_ps(a + i);
         const __m256 vb = _mm256_loadu_ps(b + i);
         _mm256_storeu_ps(out + i, _mm256_add_ps(va, _mm256_mul_ps(_mm256_sub_ps(vb, va), vt)));
@@ -165,7 +169,7 @@ void CullSpheresFrustumAvx2Fma(const Frustum& frustum, const f32* cx, const f32*
                                u8* out_visible, usize count) noexcept {
     const __m256 zero = _mm256_setzero_ps();
     usize i = 0u;
-    for (; i + 8u <= count; i += 8u) {
+    for (; i + kAvxLanes <= count; i += kAvxLanes) {
         const __m256 x = _mm256_loadu_ps(cx + i);
         const __m256 y = _mm256_loadu_ps(cy + i);
         const __m256 z = _mm256_loadu_ps(cz + i);
@@ -179,7 +183,7 @@ void CullSpheresFrustumAvx2Fma(const Frustum& frustum, const f32* cx, const f32*
             mask = _mm256_and_ps(mask, _mm256_cmp_ps(d, neg_r, _CMP_GE_OQ));
         }
         const i32 bits = _mm256_movemask_ps(mask);
-        for (usize k = 0u; k < 8u; ++k) out_visible[i + k] = static_cast<u8>((bits >> k) & 1);
+        for (usize k = 0u; k < kAvxLanes; ++k) out_visible[i + k] = static_cast<u8>((bits >> k) & 1);
     }
     CullSpheresFrustumScalar(frustum, cx + i, cy + i, cz + i, radius + i, out_visible + i, count - i);
 }
@@ -190,7 +194,7 @@ void CullSpheresFrustumAvx2Fma(const Frustum& frustum, const f32* cx, const f32*
 void LerpF32Neon(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept {
     const float32x4_t vt = vdupq_n_f32(t);
     usize i = 0u;
-    for (; i + 4u <= count; i += 4u) {
+    for (; i + kSseLanes <= count; i += kSseLanes) {
         const float32x4_t va = vld1q_f32(a + i);
         const float32x4_t vb = vld1q_f32(b + i);
         vst1q_f32(out + i, vmlaq_f32(va, vsubq_f32(vb, va), vt));
@@ -203,7 +207,7 @@ void LerpF32Neon(const f32* a, const f32* b, f32* out, usize count, f32 t) noexc
 void LerpF32Wasm(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept {
     const v128_t vt = wasm_f32x4_splat(t);
     usize i = 0u;
-    for (; i + 4u <= count; i += 4u) {
+    for (; i + kSseLanes <= count; i += kSseLanes) {
         const v128_t va = wasm_v128_load(a + i);
         const v128_t vb = wasm_v128_load(b + i);
         wasm_v128_store(out + i, wasm_f32x4_add(va, wasm_f32x4_mul(wasm_f32x4_sub(vb, va), vt)));

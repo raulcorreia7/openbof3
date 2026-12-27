@@ -37,6 +37,12 @@
 namespace bof3::assets::codecs::mdec::detail {
 namespace {
 
+constexpr usize kAlign16 = 16u;
+constexpr usize kAlign32 = 32u;
+constexpr usize kRgb24Stride = 3u;
+constexpr usize kRgba8Stride = 4u;
+constexpr usize kRowPixels = 16u;
+
 using core::byte;
 using core::i16;
 using core::i32;
@@ -56,17 +62,17 @@ constexpr i32 kMaxChannel = 255;
 constexpr u32 kOpaqueAlpha = 0xFF000000u;
 
 struct RowChroma {
-    alignas(16) std::array<i16, kBlockDim> r_hi{};
-    alignas(16) std::array<i16, kBlockDim> r_carry{};
-    alignas(16) std::array<i16, kBlockDim> g_hi{};
-    alignas(16) std::array<i16, kBlockDim> g_carry{};
-    alignas(16) std::array<i16, kBlockDim> b_hi{};
-    alignas(16) std::array<i16, kBlockDim> b_carry{};
+    alignas(kAlign16) std::array<i16, kBlockDim> r_hi{};
+    alignas(kAlign16) std::array<i16, kBlockDim> r_carry{};
+    alignas(kAlign16) std::array<i16, kBlockDim> g_hi{};
+    alignas(kAlign16) std::array<i16, kBlockDim> g_carry{};
+    alignas(kAlign16) std::array<i16, kBlockDim> b_hi{};
+    alignas(kAlign16) std::array<i16, kBlockDim> b_carry{};
 };
 
 void FillRowChroma(const Block& cr, const Block& cb, bool cr_dc, bool cb_dc, i16 cr_val, i16 cb_val, usize c_row,
                    RowChroma& out) noexcept {
-    for (usize qx = 0u; qx < 4u; ++qx) {
+    for (usize qx = 0u; qx < kRgba8Stride; ++qx) {
         const i32 red = cr_dc ? cr_val : cr[c_row + qx];
         const i32 blue = cb_dc ? cb_val : cb[c_row + qx];
         const i32 chr_r = kCrToR * red;
@@ -129,7 +135,7 @@ void ConvertRowRgba8Sse2(byte* dst, const i16* y_row, const RowChroma& rc) noexc
     const __m128i rg = _mm_unpacklo_epi8(r8, g8);
     const __m128i ba = _mm_unpacklo_epi8(b8, a8);
     _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi16(rg, ba));
-    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + 16u), _mm_unpackhi_epi16(rg, ba));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + kRowPixels), _mm_unpackhi_epi16(rg, ba));
 }
 
   #if BOF3_YCBCR_X86_ATTR
@@ -146,7 +152,7 @@ void ConvertYcbcrSubblockRgba8Sse2(byte* base, usize row_stride, const Block& cr
         }
         return;
     }
-    for (usize qy = 0u; qy < 4u; ++qy) {
+    for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
         FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
         byte* row0 = base + qy * 2u * row_stride;
         ConvertRowRgba8Sse2(row0, y_blk.data() + qy * 2u * kBlockDim, rc);
@@ -199,13 +205,13 @@ void ConvertYcbcrSubblockRgba8Avx2(byte* base, usize row_stride, const Block& cr
     RowChroma rc{};
     if (cr_dc && cb_dc) {
         FillRowChroma(cr, cb, true, true, cr_val, cb_val, 0u, rc);
-        for (usize qy = 0u; qy < 4u; ++qy) {
+        for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
             byte* row0 = base + qy * 2u * row_stride;
             ConvertTwoRowsRgba8Avx2(row0, row0 + row_stride, y_blk.data() + qy * 2u * kBlockDim, rc);
         }
         return;
     }
-    for (usize qy = 0u; qy < 4u; ++qy) {
+    for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
         FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
         byte* row0 = base + qy * 2u * row_stride;
         ConvertTwoRowsRgba8Avx2(row0, row0 + row_stride, y_blk.data() + qy * 2u * kBlockDim, rc);
@@ -244,7 +250,7 @@ void ConvertYcbcrSubblockRgba8Neon(byte* base, usize row_stride, const Block& cr
         }
         return;
     }
-    for (usize qy = 0u; qy < 4u; ++qy) {
+    for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
         FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
         byte* row0 = base + qy * 2u * row_stride;
         ConvertRowRgba8Neon(row0, y_blk.data() + qy * 2u * kBlockDim, rc);
@@ -273,7 +279,7 @@ void ConvertYcbcrSubblockRgba8Scalar(byte* base, usize row_stride, const Block& 
                                      bool cb_dc, i16 cr_val, i16 cb_val, usize chroma_offset,
                                      const Block& y_blk) noexcept {
     RowChroma rc{};
-    for (usize qy = 0u; qy < 4u; ++qy) {
+    for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
         if (qy == 0u || !cr_dc || !cb_dc) {
             FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
         }
@@ -285,8 +291,8 @@ void ConvertYcbcrSubblockRgba8Scalar(byte* base, usize row_stride, const Block& 
                 const i32 luma = y_blk[y_row + x];
                 const u32 px = u32{EvalChannelScalar(luma, rc.r_hi[x], rc.r_carry[x])} |
                                (u32{EvalChannelScalar(luma, rc.g_hi[x], rc.g_carry[x])} << 8u) |
-                               (u32{EvalChannelScalar(luma, rc.b_hi[x], rc.b_carry[x])} << 16u) | kOpaqueAlpha;
-                std::memcpy(row + x * 4u, &px, sizeof(px));
+                               (u32{EvalChannelScalar(luma, rc.b_hi[x], rc.b_carry[x])} << kRowPixels) | kOpaqueAlpha;
+                std::memcpy(row + x * kRgba8Stride, &px, sizeof(px));
             }
         }
     }
@@ -303,7 +309,7 @@ void ConvertYcbcrSubblockRgb24Scalar(byte* base, usize row_stride, const Block& 
                                      bool cb_dc, i16 cr_val, i16 cb_val, usize chroma_offset,
                                      const Block& y_blk) noexcept {
     RowChroma rc{};
-    for (usize qy = 0u; qy < 4u; ++qy) {
+    for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
         if (qy == 0u || !cr_dc || !cb_dc) {
             FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
         }
@@ -313,9 +319,9 @@ void ConvertYcbcrSubblockRgb24Scalar(byte* base, usize row_stride, const Block& 
             const usize y_row = y * kBlockDim;
             for (usize x = 0u; x < kBlockDim; ++x) {
                 const i32 luma = y_blk[y_row + x];
-                row[x * 3u] = static_cast<byte>(EvalChannelScalar(luma, rc.r_hi[x], rc.r_carry[x]));
-                row[x * 3u + 1u] = static_cast<byte>(EvalChannelScalar(luma, rc.g_hi[x], rc.g_carry[x]));
-                row[x * 3u + 2u] = static_cast<byte>(EvalChannelScalar(luma, rc.b_hi[x], rc.b_carry[x]));
+                row[x * kRgb24Stride] = static_cast<byte>(EvalChannelScalar(luma, rc.r_hi[x], rc.r_carry[x]));
+                row[x * kRgb24Stride + 1u] = static_cast<byte>(EvalChannelScalar(luma, rc.g_hi[x], rc.g_carry[x]));
+                row[x * kRgb24Stride + 2u] = static_cast<byte>(EvalChannelScalar(luma, rc.b_hi[x], rc.b_carry[x]));
             }
         }
     }
@@ -326,16 +332,16 @@ void ConvertYcbcrSubblockRgb24Simd(byte* base, usize row_stride, const Block& cr
                                    const Block& y_blk) noexcept {
     // Reuse the RGBA8 SIMD kernel into a 256-byte L1 stack buffer when AVX2/SSE2/NEON is active,
     // or directly write RGB24 on scalar.
-    alignas(32) std::array<byte, kBlockSize * 4u> rgba_tmp{};
-    ConvertYcbcrSubblockRgba8Simd(rgba_tmp.data(), kBlockDim * 4u, cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset,
-                                  y_blk);
+    alignas(kAlign32) std::array<byte, kBlockSize * kRgba8Stride> rgba_tmp{};
+    ConvertYcbcrSubblockRgba8Simd(rgba_tmp.data(), kBlockDim * kRgba8Stride, cr, cb, cr_dc, cb_dc, cr_val, cb_val,
+                                  chroma_offset, y_blk);
     for (usize y = 0u; y < kBlockDim; ++y) {
-        const byte* src = rgba_tmp.data() + y * kBlockDim * 4u;
+        const byte* src = rgba_tmp.data() + y * kBlockDim * kRgba8Stride;
         byte* dst = base + y * row_stride;
         for (usize x = 0u; x < kBlockDim; ++x) {
-            dst[x * 3u] = src[x * 4u];
-            dst[x * 3u + 1u] = src[x * 4u + 1u];
-            dst[x * 3u + 2u] = src[x * 4u + 2u];
+            dst[x * kRgb24Stride] = src[x * kRgba8Stride];
+            dst[x * kRgb24Stride + 1u] = src[x * kRgba8Stride + 1u];
+            dst[x * kRgb24Stride + 2u] = src[x * kRgba8Stride + 2u];
         }
     }
 }

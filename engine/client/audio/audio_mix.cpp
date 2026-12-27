@@ -194,9 +194,10 @@ template <u32 kOutCh, u32 kClipCh>
 inline void EmitPitchedFrameFastRt(f32* dst, const f32* clip_pcm, u32 channels, u32 clip_ch, usize idx0, f32 frac,
                                    f32 gl, f32 gr, f32 mono_gain) noexcept {
     if constexpr (kOutCh == 2u && kClipCh == 2u) {
+        constexpr usize kNextRightOffset = 3u;
         const f32* p = clip_pcm + idx0 * 2u;
         dst[0] += (p[0] + (p[2] - p[0]) * frac) * gl;
-        dst[1] += (p[1] + (p[3] - p[1]) * frac) * gr;
+        dst[1] += (p[1] + (p[kNextRightOffset] - p[1]) * frac) * gr;
     } else if constexpr (kOutCh == 2u && kClipCh == 1u) {
         const f32 s0 = clip_pcm[idx0];
         const f32 s = s0 + (clip_pcm[idx0 + 1u] - s0) * frac;
@@ -272,7 +273,12 @@ template <u32 kOutCh, u32 kClipCh, bool kRamping>
 void MixPitchedBoundaryRt(PitchedLoopState& st, f32* out, const f32* clip_pcm, usize clip_frames, u32 channels,
                           u32 clip_ch, u32 f, bool looping) noexcept {
     const auto idx0 = static_cast<usize>(st.pos);
-    const usize idx1 = (idx0 + 1u < clip_frames) ? (idx0 + 1u) : (looping ? 0u : idx0);
+    usize idx1 = idx0;
+    if (idx0 + 1u < clip_frames) {
+        idx1 = idx0 + 1u;
+    } else if (looping) {
+        idx1 = 0u;
+    }
     const f32 frac = static_cast<f32>(st.pos - static_cast<f64>(idx0));
     const usize dst_off = static_cast<usize>(f) * channels;
     const f32 gl =

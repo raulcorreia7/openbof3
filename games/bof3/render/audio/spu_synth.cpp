@@ -9,8 +9,6 @@
 namespace bof3::audio {
 namespace {
 
-constexpr i32 kI16Min = -32768;
-constexpr i32 kI16Max = 32767;
 constexpr u32 kSpuRamMask = static_cast<u32>(kSpuRamBytes - 1u);
 constexpr u32 kAddrShift = 3u;
 constexpr u32 kPitchMax = 0x3FFFu;
@@ -32,7 +30,6 @@ constexpr i32 kEnvRatePivot = 11;
 constexpr i32 kEnvExpPenalty = 8;
 constexpr u32 kEnvShift15 = 15u;
 constexpr u32 kVolShift14 = 14u;
-constexpr u32 kVolShift15 = 15u;
 constexpr u32 kEonMask24 = 0x00FFFFFFu;
 constexpr f32 kInvInt16F = 1.0f / 32768.0f;
 constexpr usize kRenderChunkFrames = 256u;
@@ -49,10 +46,6 @@ constexpr u16 kAdsrRelRateMask = 0x1Fu;
 constexpr u16 kAdsrRate7Mask = 0x7Fu;
 constexpr u16 kAdsrNibbleMask = 0x0Fu;
 constexpr i32 kAdsrRateScale4 = 4;
-
-[[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
-    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
-}
 
 [[nodiscard]] constexpr u32 AdsrDenominator(i32 rate) noexcept {
     return rate < kEnvRateThreshold ? 1u : (1u << ((rate >> 2) - kEnvRatePivot));
@@ -417,11 +410,8 @@ i32 SPUSynth::StepVoiceEnvelope(Voice& v) noexcept {
 
 bool SPUSynth::IsFullyIdle() const noexcept {
     if (m_seq.playing || m_rev.dirty) return false;
-    if (m_xa.pcm_count != 0u || m_xa.sector_ring.size() != 0u) return false;
-    for (const auto& v : m_voices) {
-        if (v.active) return false;
-    }
-    return true;
+    if (m_xa.pcm_count != 0u || !m_xa.sector_ring.empty()) return false;
+    return std::ranges::all_of(m_voices, [](const Voice& v) noexcept { return !v.active; });
 }
 
 void SPUSynth::AdvanceIdleFrames(u32 frames) noexcept {
@@ -473,9 +463,13 @@ struct SustainParams {
 
 void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r, u32 chunk,
                                     bool& any_reverb) noexcept {
-    constexpr usize kMaxChunkPcm = (kRenderChunkFrames * 4u) + 8u;
-    alignas(32) std::array<i16, kMaxChunkPcm> pcm_buf{};
-    alignas(32) std::array<i16, kRenderChunkFrames> env_buf{};
+    constexpr usize kSimdAlign = 32u;
+    constexpr u32 kGaussWinSize = 4u;
+    constexpr u32 kGaussLastTap = 3u;
+    constexpr u32 kPitchIntShift = 16u;
+    constexpr usize kMaxChunkPcm = (kRenderChunkFrames * kGaussWinSize) + (kGaussWinSize * 2u);
+    alignas(kSimdAlign) std::array<i16, kMaxChunkPcm> pcm_buf{};
+    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> env_buf{};
 
     const usize voice_count = m_voices.size();
     for (usize v = 0u; v < voice_count; ++v) {
@@ -490,8 +484,8 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
         pcm_buf[0] = voice.gauss_win[voice.gauss_pos & kGaussWinMask];
         pcm_buf[1] = voice.gauss_win[(voice.gauss_pos + 1u) & kGaussWinMask];
         pcm_buf[2] = voice.gauss_win[(voice.gauss_pos + 2u) & kGaussWinMask];
-        pcm_buf[3] = voice.gauss_win[(voice.gauss_pos + 3u) & kGaussWinMask];
-        u32 pcm_count = 4u;
+        pcm_buf[kGaussLastTap] = voice.gauss_win[(voice.gauss_pos + kGaussLastTap) & kGaussWinMask];
+        u32 pcm_count = kGaussWinSize;
 
         u32 start_pos = voice.pitch_pos;
         u32 cur_pos = voice.pitch_pos;
@@ -511,11 +505,11 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
             }
             while (cur_pos >= kSposUnit) {
                 DecodeVoiceSample(voice);
-                pcm_buf[pcm_count++] = voice.gauss_win[(voice.gauss_pos + 3u) & kGaussWinMask];
+                pcm_buf[pcm_count++] = voice.gauss_win[(voice.gauss_pos + kGaussLastTap) & kGaussWinMask];
                 cur_pos -= kSposUnit;
                 ++rel_base;
             }
-            if (i == 0u) start_pos = (rel_base << 16u) | cur_pos;
+            if (i == 0u) start_pos = (rel_base << kPitchIntShift) | cur_pos;
             cur_pos += pitch_step;
             if (!voice.key_off && voice.env_stage == AdsrStage::Sustain) {
                 env = StepSustainFast(env, env_ctr++, sp);
@@ -561,10 +555,11 @@ void SPUSynth::FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* 
         return;
     }
 
-    alignas(32) std::array<i16, kRenderChunkFrames> rev_in_l;
-    alignas(32) std::array<i16, kRenderChunkFrames> rev_in_r;
-    alignas(32) std::array<i32, kRenderChunkFrames> rev_out_l;
-    alignas(32) std::array<i32, kRenderChunkFrames> rev_out_r;
+    constexpr usize kSimdAlign = 32u;
+    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> rev_in_l;
+    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> rev_in_r;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> rev_out_l;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> rev_out_r;
     const i32 in_or = SpuClampReverbInputSimd(rev_acc_l, rev_acc_r, rev_in_l.data(), rev_in_r.data(), chunk);
     if (in_or != 0) {
         m_rev.dirty = true;

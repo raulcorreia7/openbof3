@@ -44,6 +44,11 @@ namespace client {
 
 namespace {
 
+constexpr usize kSseLanes = 4u;
+constexpr usize kAvxLanes = 8u;
+constexpr u32 kEvenPairMask = 0x3u;
+constexpr u32 kOddPairMask = 0xCu;
+
 using MixStereoFn = void (*)(f32*, const f32*, usize, f32, f32) noexcept;
 using MixMonoFn = void (*)(f32*, const f32*, usize, f32, f32) noexcept;
 using ScaleFn = void (*)(f32*, usize, f32) noexcept;
@@ -94,8 +99,8 @@ u32 CountAudibleFramesStereoScalar(const f32* interleaved, usize frame_count, f3
     for (usize f = 0; f < frame_count; ++f) {
         const f32 l = interleaved[f * 2u];
         const f32 r = interleaved[f * 2u + 1u];
-        const bool l_nz = !(l >= -eps && l <= eps);
-        const bool r_nz = !(r >= -eps && r <= eps);
+        const bool l_nz = (l < -eps || l > eps);
+        const bool r_nz = (r < -eps || r > eps);
         if (l_nz || r_nz) ++audible;
     }
     return audible;
@@ -124,13 +129,13 @@ void MixAddMonoToStereoSse2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT
                             f32 gain_l, f32 gain_r) noexcept {
     const __m128 gains = _mm_set_ps(gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const __m128 m = _mm_loadu_ps(src_mono + f);
         const __m128 m01 = _mm_unpacklo_ps(m, m);
         const __m128 m23 = _mm_unpackhi_ps(m, m);
         const usize idx = f * 2u;
         _mm_storeu_ps(dst + idx, _mm_add_ps(_mm_loadu_ps(dst + idx), _mm_mul_ps(m01, gains)));
-        _mm_storeu_ps(dst + idx + 4u, _mm_add_ps(_mm_loadu_ps(dst + idx + 4u), _mm_mul_ps(m23, gains)));
+        _mm_storeu_ps(dst + idx + kSseLanes, _mm_add_ps(_mm_loadu_ps(dst + idx + kSseLanes), _mm_mul_ps(m23, gains)));
     }
     MixAddMonoToStereoScalar(dst + f * 2u, src_mono + f, frame_count - f, gain_l, gain_r);
 }
@@ -141,7 +146,7 @@ __attribute__((target("sse2")))
 void ScaleBufferSse2(f32* ENGINE_RESTRICT buf, usize sample_count, f32 gain) noexcept {
     const __m128 vg = _mm_set1_ps(gain);
     usize i = 0;
-    for (; i + 4u <= sample_count; i += 4u) {
+    for (; i + kSseLanes <= sample_count; i += kSseLanes) {
         _mm_storeu_ps(buf + i, _mm_mul_ps(_mm_loadu_ps(buf + i), vg));
     }
     ScaleBufferScalar(buf + i, sample_count - i, gain);
@@ -174,7 +179,7 @@ u32 CountAudibleFramesStereoSse2(const f32* interleaved, usize frame_count, f32 
         const __m128 v = _mm_loadu_ps(interleaved + f * 2u);
         const __m128 quiet = _mm_and_ps(_mm_cmpge_ps(v, v_neg), _mm_cmple_ps(v, v_pos));
         const u32 loud_mask = static_cast<u32>(~_mm_movemask_ps(quiet)) & 0xFu;
-        audible += ((loud_mask & 0x3u) != 0u ? 1u : 0u) + ((loud_mask & 0xCu) != 0u ? 1u : 0u);
+        audible += ((loud_mask & kEvenPairMask) != 0u ? 1u : 0u) + ((loud_mask & kOddPairMask) != 0u ? 1u : 0u);
     }
     return audible + CountAudibleFramesStereoScalar(interleaved + f * 2u, frame_count - f, eps);
 }
@@ -186,7 +191,7 @@ void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, 
                       f32 gain_r) noexcept {
     const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const usize idx = f * 2u;
         _mm256_storeu_ps(dst + idx,
                          _mm256_add_ps(_mm256_loadu_ps(dst + idx), _mm256_mul_ps(_mm256_loadu_ps(src + idx), gains)));
@@ -201,7 +206,7 @@ void MixAddStereoAvx2Fma(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT sr
                          f32 gain_r) noexcept {
     const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const usize idx = f * 2u;
         _mm256_storeu_ps(dst + idx, _mm256_fmadd_ps(_mm256_loadu_ps(src + idx), gains, _mm256_loadu_ps(dst + idx)));
     }
@@ -215,7 +220,7 @@ void MixAddMonoToStereoAvx2Fma(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTR
                                f32 gain_l, f32 gain_r) noexcept {
     const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const __m128 m = _mm_loadu_ps(src_mono + f);
         const __m256 m_dup =
             _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_unpacklo_ps(m, m)), _mm_unpackhi_ps(m, m), 1);
@@ -231,7 +236,7 @@ __attribute__((target("avx2")))
 void ScaleBufferAvx2(f32* ENGINE_RESTRICT buf, usize sample_count, f32 gain) noexcept {
     const __m256 vg = _mm256_set1_ps(gain);
     usize i = 0;
-    for (; i + 8u <= sample_count; i += 8u) {
+    for (; i + kAvxLanes <= sample_count; i += kAvxLanes) {
         _mm256_storeu_ps(buf + i, _mm256_mul_ps(_mm256_loadu_ps(buf + i), vg));
     }
     ScaleBufferScalar(buf + i, sample_count - i, gain);
@@ -243,7 +248,7 @@ __attribute__((target("avx2")))
 void DownmixStereoToMonoAvx2(f32* ENGINE_RESTRICT interleaved, usize frame_count, f32 master_gain) noexcept {
     const __m256 half_g = _mm256_set1_ps(0.5f * master_gain);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const usize idx = f * 2u;
         const __m256 v = _mm256_loadu_ps(interleaved + idx);
         const __m256 swapped = _mm256_permute_ps(v, _MM_SHUFFLE(2, 3, 0, 1));
@@ -260,7 +265,7 @@ u32 CountAudibleFramesStereoAvx2(const f32* interleaved, usize frame_count, f32 
     const __m256 v_neg = _mm256_set1_ps(-eps);
     u32 audible = 0u;
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kSseLanes <= frame_count; f += kSseLanes) {
         const __m256 v = _mm256_loadu_ps(interleaved + f * 2u);
         const __m256 quiet = _mm256_and_ps(_mm256_cmp_ps(v, v_neg, _CMP_GE_OQ), _mm256_cmp_ps(v, v_pos, _CMP_LE_OQ));
         const u32 loud = static_cast<u32>(~_mm256_movemask_ps(quiet)) & 0xFFu;
@@ -288,7 +293,7 @@ void MixAddStereoNeon(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, 
 void ScaleBufferNeon(f32* ENGINE_RESTRICT buf, usize sample_count, f32 gain) noexcept {
     const float32x4_t vg = vdupq_n_f32(gain);
     usize i = 0;
-    for (; i + 4u <= sample_count; i += 4u) vst1q_f32(buf + i, vmulq_f32(vld1q_f32(buf + i), vg));
+    for (; i + kSseLanes <= sample_count; i += kSseLanes) vst1q_f32(buf + i, vmulq_f32(vld1q_f32(buf + i), vg));
     ScaleBufferScalar(buf + i, sample_count - i, gain);
 }
 #endif
@@ -309,7 +314,8 @@ void MixAddStereoWasmSimd(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT s
 void ScaleBufferWasmSimd(f32* ENGINE_RESTRICT buf, usize sample_count, f32 gain) noexcept {
     const v128_t vg = wasm_f32x4_splat(gain);
     usize i = 0;
-    for (; i + 4u <= sample_count; i += 4u) wasm_v128_store(buf + i, wasm_f32x4_mul(wasm_v128_load(buf + i), vg));
+    for (; i + kSseLanes <= sample_count; i += kSseLanes)
+        wasm_v128_store(buf + i, wasm_f32x4_mul(wasm_v128_load(buf + i), vg));
     ScaleBufferScalar(buf + i, sample_count - i, gain);
 }
 #endif

@@ -44,6 +44,17 @@ namespace core {
 
 namespace {
 
+constexpr usize kRgb24Bytes = 3u;
+constexpr usize kRgba8Bytes = 4u;
+constexpr usize kSsePixels = 4u;
+constexpr usize kSseRgb24Lookahead = 6u;
+constexpr usize kAvxPixels = 8u;
+constexpr usize kAvxRgb24Lookahead = 10u;
+constexpr u8 kOpaqueAlpha = 0xFFu;
+constexpr u16 kRgb5Mask = 31u;
+constexpr u32 kGreenShift = 5u;
+constexpr u32 kBlueShift = 10u;
+
 // Exact 0-LSB lookup table for floor((v * 255) / 31) across v in [0..31].
 alignas(32) constexpr std::array<u8, 32u> kRgb5To8Exact = {
     0u,   8u,   16u,  24u,  32u,  41u,  49u,  57u,  65u,  74u,  82u,  90u,  98u,  106u, 115u, 123u,
@@ -69,7 +80,7 @@ void UnpackRgb24ToRgba8Scalar(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PI
         dst[d] = src[s];
         dst[d + 1u] = src[s + 1u];
         dst[d + 2u] = src[s + 2u];
-        dst[d + 3u] = 0xFFu;
+        dst[d + kRgb24Bytes] = kOpaqueAlpha;
     }
 }
 
@@ -82,13 +93,13 @@ void UnpackRgb555ToRgba8Scalar(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_
             dst[d] = 0u;
             dst[d + 1u] = 0u;
             dst[d + 2u] = 0u;
-            dst[d + 3u] = 0u;
+            dst[d + kRgb24Bytes] = 0u;
             continue;
         }
-        dst[d] = kRgb5To8Exact[w & 31u];
-        dst[d + 1u] = kRgb5To8Exact[(w >> 5u) & 31u];
-        dst[d + 2u] = kRgb5To8Exact[(w >> 10u) & 31u];
-        dst[d + 3u] = 0xFFu;
+        dst[d] = kRgb5To8Exact[w & kRgb5Mask];
+        dst[d + 1u] = kRgb5To8Exact[(w >> kGreenShift) & kRgb5Mask];
+        dst[d + 2u] = kRgb5To8Exact[(w >> kBlueShift) & kRgb5Mask];
+        dst[d + kRgb24Bytes] = kOpaqueAlpha;
     }
 }
 
@@ -96,7 +107,7 @@ void ExpandClut8ToRgba8Scalar(const u8* ENGINE_PIXEL_RESTRICT indices, const u32
                               u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count) noexcept {
     for (usize i = 0u; i < pixel_count; ++i) {
         const u32 px = palette_rgba[indices[i]];
-        std::memcpy(dst + i * 4u, &px, sizeof(px));
+        std::memcpy(dst + i * kRgba8Bytes, &px, sizeof(px));
     }
 }
 
@@ -124,12 +135,12 @@ void UnpackRgb24ToRgba8Ssse3(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIX
     const __m128i shuf = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
     const __m128i alpha = _mm_set1_epi32(static_cast<i32>(0xFF000000u));
     usize i = 0u;
-    for (; i + 6u <= pixel_count; i += 4u) {
+    for (; i + kSseRgb24Lookahead <= pixel_count; i += kSsePixels) {
         const __m128i in = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i * 3u));
         const __m128i out = _mm_or_si128(_mm_shuffle_epi8(in, shuf), alpha);
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i * 4u), out);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i * kRgba8Bytes), out);
     }
-    UnpackRgb24ToRgba8Scalar(src + i * 3u, dst + i * 4u, pixel_count - i);
+    UnpackRgb24ToRgba8Scalar(src + i * kRgb24Bytes, dst + i * kRgba8Bytes, pixel_count - i);
 }
 
   #if ENGINE_PIXEL_SIMD_X86_ATTR
@@ -142,7 +153,7 @@ void UnpackRgb555ToRgba8Ssse3(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_P
     const __m128i lut_hi = _mm_load_si128(reinterpret_cast<const __m128i*>(kRgb5To8Exact.data() + 16u));
     const __m128i a_opaque = _mm_set1_epi8(static_cast<char>(0xFFu));
     usize i = 0u;
-    for (; i + 8u <= pixel_count; i += 8u) {
+    for (; i + kAvxPixels <= pixel_count; i += kAvxPixels) {
         const __m128i w = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
         const __m128i r5 = _mm_packus_epi16(_mm_and_si128(w, mask5), _mm_setzero_si128());
         const __m128i g5 = _mm_packus_epi16(_mm_and_si128(_mm_srli_epi16(w, 5), mask5), _mm_setzero_si128());
@@ -159,10 +170,10 @@ void UnpackRgb555ToRgba8Ssse3(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_P
             lo = _mm_andnot_si128(_mm_unpacklo_epi16(z16, z16), lo);
             hi = _mm_andnot_si128(_mm_unpackhi_epi16(z16, z16), hi);
         }
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i * 4u), lo);
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (i + 4u) * 4u), hi);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i * kRgba8Bytes), lo);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + (i + kSsePixels) * kRgba8Bytes), hi);
     }
-    UnpackRgb555ToRgba8Scalar(src + i, dst + i * 4u, pixel_count - i, zero_transparent);
+    UnpackRgb555ToRgba8Scalar(src + i, dst + i * kRgba8Bytes, pixel_count - i, zero_transparent);
 }
 
   #if ENGINE_PIXEL_SIMD_X86_ATTR
@@ -173,15 +184,15 @@ void UnpackRgb24ToRgba8Avx2(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXE
     const __m128i shuf = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
     const __m128i alpha = _mm_set1_epi32(static_cast<i32>(0xFF000000u));
     usize i = 0u;
-    for (; i + 10u <= pixel_count; i += 8u) {
+    for (; i + kAvxRgb24Lookahead <= pixel_count; i += kAvxPixels) {
         const __m128i in0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i * 3u));
         const __m128i in1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + (i + 4u) * 3u));
         const __m128i out0 = _mm_or_si128(_mm_shuffle_epi8(in0, shuf), alpha);
         const __m128i out1 = _mm_or_si128(_mm_shuffle_epi8(in1, shuf), alpha);
         const __m256i combined = _mm256_inserti128_si256(_mm256_castsi128_si256(out0), out1, 1);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * 4u), combined);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), combined);
     }
-    UnpackRgb24ToRgba8Scalar(src + i * 3u, dst + i * 4u, pixel_count - i);
+    UnpackRgb24ToRgba8Scalar(src + i * kRgb24Bytes, dst + i * kRgba8Bytes, pixel_count - i);
 }
 
   #if ENGINE_PIXEL_SIMD_X86_ATTR
@@ -191,13 +202,13 @@ void ExpandClut8ToRgba8Avx2(const u8* ENGINE_PIXEL_RESTRICT indices, const u32* 
                             u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count) noexcept {
     const auto* pal = reinterpret_cast<const i32*>(palette_rgba);
     usize i = 0u;
-    for (; i + 8u <= pixel_count; i += 8u) {
+    for (; i + kAvxPixels <= pixel_count; i += kAvxPixels) {
         const __m128i idx8 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(indices + i));
         const __m256i idx32 = _mm256_cvtepu8_epi32(idx8);
         const __m256i gathered = _mm256_i32gather_epi32(pal, idx32, 4);
-        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * 4u), gathered);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), gathered);
     }
-    ExpandClut8ToRgba8Scalar(indices + i, palette_rgba, dst + i * 4u, pixel_count - i);
+    ExpandClut8ToRgba8Scalar(indices + i, palette_rgba, dst + i * kRgba8Bytes, pixel_count - i);
 }
 
 #endif // ENGINE_PIXEL_SIMD_X86_ATTR || ENGINE_PIXEL_SIMD_MSVC_X86
@@ -214,9 +225,9 @@ void UnpackRgb24ToRgba8Neon(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXE
         rgba.val[1] = rgb.val[1];
         rgba.val[2] = rgb.val[2];
         rgba.val[3] = alpha;
-        vst4q_u8(dst + i * 4u, rgba);
+        vst4q_u8(dst + i * kRgba8Bytes, rgba);
     }
-    UnpackRgb24ToRgba8Scalar(src + i * 3u, dst + i * 4u, pixel_count - i);
+    UnpackRgb24ToRgba8Scalar(src + i * kRgb24Bytes, dst + i * kRgba8Bytes, pixel_count - i);
 }
 #endif
 
@@ -225,12 +236,12 @@ void UnpackRgb24ToRgba8Wasm(const u8* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PIXE
                             usize pixel_count) noexcept {
     const v128_t alpha = wasm_u32x4_splat(0xFF000000u);
     usize i = 0u;
-    for (; i + 6u <= pixel_count; i += 4u) {
+    for (; i + kSseRgb24Lookahead <= pixel_count; i += kSsePixels) {
         const v128_t in = wasm_v128_load(src + i * 3u);
         const v128_t shuffled = wasm_i8x16_shuffle(in, alpha, 0, 1, 2, 19, 3, 4, 5, 19, 6, 7, 8, 19, 9, 10, 11, 19);
-        wasm_v128_store(dst + i * 4u, shuffled);
+        wasm_v128_store(dst + i * kRgba8Bytes, shuffled);
     }
-    UnpackRgb24ToRgba8Scalar(src + i * 3u, dst + i * 4u, pixel_count - i);
+    UnpackRgb24ToRgba8Scalar(src + i * kRgb24Bytes, dst + i * kRgba8Bytes, pixel_count - i);
 }
 #endif
 

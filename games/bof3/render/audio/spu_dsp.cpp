@@ -112,7 +112,7 @@ i16 GaussInterpolate(u32 frac_index, i16 s0, i16 s1, i16 s2, i16 s3) noexcept {
 }
 
 const i16* SpuGaussTableData() noexcept {
-    return &kGauss[0][0];
+    return kGauss[0].data();
 }
 
 i32 ReverbFirDot20Scalar(const i16* samples) noexcept {

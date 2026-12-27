@@ -36,6 +36,12 @@
 namespace bof3::audio {
 namespace {
 
+constexpr u32 kLanes4 = 4u;
+constexpr u32 kLanes8 = 8u;
+constexpr usize kLanes4Sz = 4u;
+constexpr usize kLanes8Sz = 8u;
+constexpr u32 kGaussTap3 = 3u;
+
 constexpr i32 kI16Min = -32768;
 constexpr i32 kI16Max = 32767;
 constexpr u32 kSposShift = 16u;
@@ -71,7 +77,7 @@ void MixVoiceBlockSse2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, 
     const __m128i v_vol_r = _mm_set1_epi16(static_cast<i16>(p.vol_r));
     u32 pos = p.pitch_pos;
     u32 i = 0u;
-    for (; i + 4u <= p.frames; i += 4u) {
+    for (; i + kLanes4 <= p.frames; i += kLanes4) {
         const u32 p0 = pos;
         const u32 p1 = p0 + p.pitch_step;
         const u32 p2 = p1 + p.pitch_step;
@@ -143,7 +149,7 @@ void MixVoiceBlockAvx2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, 
     const __m128i v_vol_r = _mm_set1_epi32(p.vol_r);
     u32 pos = p.pitch_pos;
     u32 i = 0u;
-    for (; i + 4u <= p.frames; i += 4u) {
+    for (; i + kLanes4 <= p.frames; i += kLanes4) {
         const u32 p0 = pos;
         const u32 p1 = p0 + p.pitch_step;
         const u32 p2 = p1 + p.pitch_step;
@@ -208,7 +214,7 @@ i32 ClampReverbInputSse2(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in
                          u32 frames) noexcept {
     __m128i acc_or = _mm_setzero_si128();
     u32 i = 0u;
-    for (; i + 8u <= frames; i += 8u) {
+    for (; i + kLanes8 <= frames; i += kLanes8) {
         const __m128i l0 = _mm_srai_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_acc_l + i)), 1);
         const __m128i l1 = _mm_srai_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_acc_l + i + 4u)), 1);
         const __m128i r0 = _mm_srai_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_acc_r + i)), 1);
@@ -231,7 +237,7 @@ i32 ClampReverbInputAvx2(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in
                          u32 frames) noexcept {
     __m256i acc_or = _mm256_setzero_si256();
     u32 i = 0u;
-    for (; i + 8u <= frames; i += 8u) {
+    for (; i + kLanes8 <= frames; i += kLanes8) {
         const __m256i l = _mm256_srai_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_acc_l + i)), 1);
         const __m256i r = _mm256_srai_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_acc_r + i)), 1);
         const __m256i lr = _mm256_permute4x64_epi64(_mm256_packs_epi32(l, r), 0xD8);
@@ -254,7 +260,7 @@ void FinalizeDryChunkSse2(const i32* dry_l, const i32* dry_r, i16* out_interleav
     const __m128i v_ml = _mm_set1_epi16(static_cast<i16>(main_l));
     const __m128i v_mr = _mm_set1_epi16(static_cast<i16>(main_r));
     u32 i = 0u;
-    for (; i + 4u <= frames; i += 4u) {
+    for (; i + kLanes4 <= frames; i += kLanes4) {
         const __m128i ml = _mm_packs_epi32(
             _mm_srai_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dry_l + i)), 1), _mm_setzero_si128());
         const __m128i mr = _mm_packs_epi32(
@@ -279,7 +285,7 @@ void FinalizeDryChunkAvx2(const i32* dry_l, const i32* dry_r, i16* out_interleav
     const __m256i v_ml = _mm256_set1_epi32(main_l);
     const __m256i v_mr = _mm256_set1_epi32(main_r);
     u32 i = 0u;
-    for (; i + 8u <= frames; i += 8u) {
+    for (; i + kLanes8 <= frames; i += kLanes8) {
         const __m256i dl = _mm256_srai_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(dry_l + i)), 1);
         const __m256i dr = _mm256_srai_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(dry_r + i)), 1);
         const __m256i min_v = _mm256_set1_epi32(kI16Min);
@@ -312,7 +318,7 @@ i32 FinalizeWetChunkAvx2(const i32* dry_l, const i32* dry_r, const i32* rev_out_
     const __m256i max_v = _mm256_set1_epi32(kI16Max);
     __m256i out_or = _mm256_setzero_si256();
     u32 i = 0u;
-    for (; i + 8u <= frames; i += 8u) {
+    for (; i + kLanes8 <= frames; i += kLanes8) {
         const __m256i rl = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_out_l + i));
         const __m256i rr = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_out_r + i));
         out_or = _mm256_or_si256(out_or, _mm256_or_si256(rl, rr));
@@ -344,13 +350,13 @@ __attribute__((target("sse2")))
 void ConvertI16ToF32Sse2(const i16* src, f32* dst, usize samples) noexcept {
     const __m128 scale = _mm_set1_ps(kInvInt16F);
     usize i = 0u;
-    for (; i + 8u <= samples; i += 8u) {
+    for (; i + kLanes8Sz <= samples; i += kLanes8Sz) {
         const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
         const __m128i sign = _mm_cmpgt_epi16(_mm_setzero_si128(), s);
         const __m128 f0 = _mm_mul_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(s, sign)), scale);
         const __m128 f1 = _mm_mul_ps(_mm_cvtepi32_ps(_mm_unpackhi_epi16(s, sign)), scale);
         _mm_storeu_ps(dst + i, f0);
-        _mm_storeu_ps(dst + i + 4u, f1);
+        _mm_storeu_ps(dst + i + kLanes4Sz, f1);
     }
     if (i < samples) SpuConvertI16ToF32Scalar(src + i, dst + i, samples - i);
 }
@@ -361,7 +367,7 @@ __attribute__((target("avx2")))
 void ConvertI16ToF32Avx2(const i16* src, f32* dst, usize samples) noexcept {
     const __m256 scale = _mm256_set1_ps(kInvInt16F);
     usize i = 0u;
-    for (; i + 8u <= samples; i += 8u) {
+    for (; i + kLanes8Sz <= samples; i += kLanes8Sz) {
         const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
         const __m256 f = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(s)), scale);
         _mm256_storeu_ps(dst + i, f);
@@ -375,10 +381,10 @@ void ConvertI16ToF32Avx2(const i16* src, f32* dst, usize samples) noexcept {
 void ConvertI16ToF32Neon(const i16* src, f32* dst, usize samples) noexcept {
     const float32x4_t scale = vdupq_n_f32(kInvInt16F);
     usize i = 0u;
-    for (; i + 8u <= samples; i += 8u) {
+    for (; i + kLanes8Sz <= samples; i += kLanes8Sz) {
         const int16x8_t s = vld1q_s16(src + i);
         vst1q_f32(dst + i, vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(s))), scale));
-        vst1q_f32(dst + i + 4u, vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(s))), scale));
+        vst1q_f32(dst + i + kLanes4Sz, vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(s))), scale));
     }
     if (i < samples) SpuConvertI16ToF32Scalar(src + i, dst + i, samples - i);
 }
@@ -387,7 +393,7 @@ i32 ClampReverbInputNeon(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in
                          u32 frames) noexcept {
     int16x8_t acc_or = vdupq_n_s16(0);
     u32 i = 0u;
-    for (; i + 8u <= frames; i += 8u) {
+    for (; i + kLanes8 <= frames; i += kLanes8) {
         const int16x8_t pl = vcombine_s16(vqmovn_s32(vshrq_n_s32(vld1q_s32(rev_acc_l + i), 1)),
                                           vqmovn_s32(vshrq_n_s32(vld1q_s32(rev_acc_l + i + 4u), 1)));
         const int16x8_t pr = vcombine_s16(vqmovn_s32(vshrq_n_s32(vld1q_s32(rev_acc_r + i), 1)),
@@ -406,10 +412,11 @@ i32 ClampReverbInputNeon(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in
 void ConvertI16ToF32Wasm(const i16* src, f32* dst, usize samples) noexcept {
     const v128_t scale = wasm_f32x4_splat(kInvInt16F);
     usize i = 0u;
-    for (; i + 8u <= samples; i += 8u) {
+    for (; i + kLanes8Sz <= samples; i += kLanes8Sz) {
         const v128_t s = wasm_v128_load(src + i);
         wasm_v128_store(dst + i, wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_extend_low_i16x8(s)), scale));
-        wasm_v128_store(dst + i + 4u, wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_extend_high_i16x8(s)), scale));
+        wasm_v128_store(dst + i + kLanes4Sz,
+                        wasm_f32x4_mul(wasm_f32x4_convert_i32x4(wasm_i32x4_extend_high_i16x8(s)), scale));
     }
     if (i < samples) SpuConvertI16ToF32Scalar(src + i, dst + i, samples - i);
 }
@@ -467,7 +474,7 @@ void SpuMixVoiceBlockScalar(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dr
         const u32 base = pos >> kSposShift;
         const u32 frac = (pos >> kGaussFracShift) & kGaussFracMask;
         pos += p.pitch_step;
-        i16 sample = GaussInterpolate(frac, p.pcm[base], p.pcm[base + 1u], p.pcm[base + 2u], p.pcm[base + 3u]);
+        i16 sample = GaussInterpolate(frac, p.pcm[base], p.pcm[base + 1u], p.pcm[base + 2u], p.pcm[base + kGaussTap3]);
         sample = static_cast<i16>((static_cast<i32>(sample) * static_cast<i32>(p.env[i])) >> kEnvShift);
         const i32 vl = (static_cast<i32>(sample) * p.vol_l) >> kVolShift;
         const i32 vr = (static_cast<i32>(sample) * p.vol_r) >> kVolShift;
