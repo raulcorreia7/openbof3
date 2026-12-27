@@ -1,8 +1,6 @@
-#include <bof3/story/childhood/area_childhood.hpp>
-#include <bof3/story/childhood/scena_childhood.hpp>
-#include <bof3/story/data/area_program.hpp>
-#include <bof3/story/data/program_registry.hpp>
-#include <bof3/story/data/scenario_program.hpp>
+#include <bof3/story/areas/area.hpp>
+#include <bof3/story/scenarios/scenario.hpp>
+#include <bof3/story/story_registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <algorithm>

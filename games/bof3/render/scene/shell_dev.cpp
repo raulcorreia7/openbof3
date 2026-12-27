@@ -1,4 +1,4 @@
-#include <bof3/story/data/source_catalog.hpp>
+#include <bof3/story/source_catalog.hpp>
 
 #include "scene_host_internal.hpp"
 

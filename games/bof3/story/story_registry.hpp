@@ -1,6 +1,7 @@
 #pragma once
 
-// [bof3:story.registry] Generic compile-time and runtime story program registry.
+// [bof3:story.registry] Generic deterministic registry for story programs (scenarios, areas, bosses, spells, chars).
+
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -16,8 +17,7 @@ using ::core::Str;
 using ::core::StrView;
 using ::core::u32;
 using ::core::usize;
-// Deterministic, flat-indexed registry for ported retail overlay programs (plchar, scenario, area, battle, boss,
-// bmagic).
+
 template <typename ProgramT> class ProgramRegistry {
 public:
     struct Entry {

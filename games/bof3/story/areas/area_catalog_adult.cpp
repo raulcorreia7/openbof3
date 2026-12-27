@@ -1,5 +1,5 @@
 // [bof3:area.adult] Clean-room adult area descriptors and programs (AREA105..AREA200).
-#include "area_adult_internal.hpp"
+#include <bof3/story/areas/area.hpp>
 
 #include <array>
 
@@ -52,15 +52,7 @@ constexpr AreaCameraRail kREnd{0, 192, 0, 48, kDefaultPitch, kDefaultYaw};
 constexpr AreaCameraRail kRDesert{kDesertOverlayMinX, kDesertOverlayMaxX, kDesertOverlayMinY,
                                   kDesertOverlayMaxY, kDesertPitch,       kDefaultYaw};
 
-struct AdultAreaDescriptor {
-    u32 id;
-    StrView name;
-    StrView display_name;
-    u32 features;
-    AreaCameraRail rail;
-};
-
-constexpr std::array<AdultAreaDescriptor, kAdultAreaCount> kAdultDescriptors{{
+constexpr std::array<AreaDesc, kAdultAreaCount> kAdultDescriptors{{
     {116u, "area116", "Emitai House", kFInterior, kR32I},
     {117u, "area117", "Hidden Factory Entrance", kFDungeon, kR64},
     {118u, "area118", "Hidden Factory Rooms", kFDungeon | kFPalFx, kR64I},
@@ -148,7 +140,7 @@ constexpr std::array<AdultAreaDescriptor, kAdultAreaCount> kAdultDescriptors{{
     {200u, "area200", "End Game Epilogue", kFInterior | kFRails, kREnd},
 }};
 
-[[nodiscard]] const AdultAreaDescriptor* FindDescriptor(u32 area_id) noexcept {
+[[nodiscard]] const AreaDesc* FindDescriptor(u32 area_id) noexcept {
     if (area_id < kAdultAreaMinId || area_id > kAdultAreaMaxId) return nullptr;
     return &kAdultDescriptors[area_id - kAdultAreaMinId];
 }
@@ -181,7 +173,7 @@ void AdultOnTick(AreaScriptContext& ctx) {
         nav.cell_x = ctx.player_cell_x != 0 ? ctx.player_cell_x : kDesertOverlayStartX;
         nav.cell_y = ctx.player_cell_y != 0 ? ctx.player_cell_y : kDesertOverlayStartY;
         nav.camera_yaw = ctx.camera_yaw;
-        internal::EmitDesertCompassOverlay(nav, ctx.prim_emitter);
+        EmitDesertCompassOverlay(nav, ctx.prim_emitter);
     } else if (ctx.area_id == kAreaIdMyriaStationRoom) {
         ctx.triggered_events.push_back(kEventMyriaPulseTick);
     }

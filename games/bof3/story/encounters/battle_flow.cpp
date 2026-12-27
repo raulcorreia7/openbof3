@@ -1,6 +1,5 @@
 // [bof3:batl.overlays] Clean-room battle flow controllers (init, combat step, victory/defeat).
-#include "batl_overlays.hpp"
-
+#include <bof3/story/encounters/battle_flow.hpp>
 #include <bof3/systems/battle/round_end.hpp>
 #include <bof3/systems/battle/status_fade.hpp>
 #include <bof3/systems/party/dragon.hpp>

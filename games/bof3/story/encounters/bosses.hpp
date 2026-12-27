@@ -1,12 +1,11 @@
 #pragma once
 
-// [bof3:boss.program] Clean-room boss encounter program registry (35 encounters, BOSS001..BOSS055)
-// and shared multi-part/phase/hook runtime.
-// Includes multi-part boss bodies (Nue, Balio & Sunder, Stallion, Garr, Mikba, Elder,
-// Dragon Lord, Chimera, Teepo, Myria) and boss034 Berserk Rei Weretiger hook.
+// [bof3:story.bosses] Unified boss encounter registry (35 encounters, BOSS001..BOSS055),
+// multi-part/phase/hook runtime, and prologue Gary & Mogu encounter controller.
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/data/program_registry.hpp>
+#include <bof3/story/encounters/spells.hpp>
+#include <bof3/story/story_registry.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
@@ -21,17 +20,33 @@ using ::core::u16;
 using ::core::u32;
 using ::core::u8;
 using ::core::usize;
+
 inline constexpr usize kBossOverlayCount = 35u;
 inline constexpr usize kMaxBossParts = 16u;
 
-// Dauna Mine prologue floor charring constants (cells (99, 20) and (100, 20)).
+// Dauna Mine prologue (BOSS001) constants.
+inline constexpr u16 kBoss001AbilityWhelpBreath = 0x51u;
+inline constexpr u16 kBoss001WhelpBreathId = 0x51u;
+inline constexpr u16 kBoss001CharSceneRecord = 0x5Fu;
 inline constexpr u16 kBoss001CellGary = 99u;
 inline constexpr u16 kBoss001CellFloor = 100u;
-#ifndef BOF3_BOSS001_CHAR_PALETTE_DECLARED
-  #define BOF3_BOSS001_CHAR_PALETTE_DECLARED
+inline constexpr u16 kBoss001CharCellGary = 99u;
+inline constexpr u16 kBoss001CharCellFloor = 100u;
 inline constexpr u16 kBoss001CharPalette = 20u;
-#endif
-inline constexpr u16 kBoss001WhelpBreathId = 0x51u;
+inline constexpr u16 kBoss001MoguCharTimer = 0x3Cu;
+inline constexpr i32 kBoss001CoordHalf = 0x8000;
+inline constexpr u8 kBoss001BattleResultCharredBit = 4u;
+inline constexpr u8 kBoss001DefeatScenarioStep = 6u;
+inline constexpr u8 kBoss001DefeatScenarioSubStep = 0x32u;
+
+inline constexpr std::array<u8, 12> kBossGaryScripts = {0x19u, 0x99u, 0x1Au, 0x9Au, 0x1Bu, 0x9Bu,
+                                                        0x1Au, 0x9Au, 0x19u, 0x99u, 0x00u, 0x00u};
+inline constexpr std::array<u8, 12> kBossGaryCharredScripts = {0x01u, 0x81u, 0x01u, 0x81u, 0x01u, 0x81u,
+                                                               0x01u, 0x81u, 0x01u, 0x81u, 0x00u, 0x00u};
+inline constexpr std::array<u8, 12> kBossMoguScripts = {0x14u, 0x94u, 0x15u, 0x95u, 0x16u, 0x96u,
+                                                        0x15u, 0x95u, 0x14u, 0x94u, 0x00u, 0x00u};
+inline constexpr std::array<u8, 12> kBossMoguCharredScripts = {0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x80u,
+                                                               0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x00u};
 
 inline constexpr u32 kBoss012FlagBarrierActive = 1u << 0u;
 inline constexpr u32 kBoss013FlagCaptureClamp = 1u << 0u;
@@ -59,6 +74,16 @@ enum class BossOverlayEvent : u8 {
     EffectsLoaded,
     RestartEnd,
     BattleReset,
+};
+
+enum class BossEventMode : u8 {
+    ActionStart = 0,
+    RestartBegin = 1,
+    TurnEnd = 2,
+    Tick = 3,
+    EffectsLoaded = 4,
+    RestartEnd = 5,
+    BattleReset = 6,
 };
 
 struct BossPartDesc {
@@ -126,7 +151,55 @@ struct BossOverlayProgram {
                                     u8 script_var0) = nullptr;
 };
 
-// Shared deduplicated boss overlay lifecycle helpers.
+struct GaryMoguActorState {
+    u8 collapse_step = 0u;
+    i32 pos_y_fixed = 0;
+    i32 pos_z_int = 0;
+    u16 scene_record = 0u;
+    u8 script_id = 0u;
+    bool mirror = true;
+    bool charred = false;
+    bool visible_in_area = false;
+    std::array<u8, 12> active_scripts{};
+};
+
+struct GaryMoguEncounterState {
+    u16 work_timer = 0u;
+    u32 boss_flags = 0u;
+    u8 battle_result = 0u;
+    bool ryu_dragon_form = false;
+    bool force_whelp_breath = false;
+    i32 gary_hp = 100;
+    i32 gary_max_hp = 100;
+    i32 mogu_hp = 100;
+    i32 mogu_max_hp = 100;
+    GaryMoguActorState gary{};
+    GaryMoguActorState mogu{};
+};
+
+struct GaryMoguEndingResult {
+    u8 scenario_step = 0u;
+    u8 scenario_sub_step = 0u;
+    bool end_to_area = true;
+};
+
+class GaryMoguBoss {
+public:
+    static void Reset(GaryMoguEncounterState& state) noexcept;
+    static void OnBattleEvent(GaryMoguEncounterState& state, BossEventMode mode, u8 active_battler, u16 ability_id,
+                              bool reprisal_pending, u8 target_selector) noexcept;
+    static void StepGaryCollapse(GaryMoguEncounterState& state, i32 sampled_height,
+                                 spells::PsxPrimEmitter* emitter = nullptr);
+    static void StepMoguCollapse(GaryMoguEncounterState& state, i32 sampled_height) noexcept;
+    [[nodiscard]] static GaryMoguEndingResult ChooseBattleEnding(const GaryMoguEncounterState& state, u8 current_step,
+                                                                 u8 current_sub_step, bool defeat) noexcept;
+    static void EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept;
+};
+
+using Boss001EncounterState = GaryMoguEncounterState;
+using Boss001Overlay = GaryMoguBoss;
+
+// Shared boss lifecycle helpers and specialized hooks.
 void BossSharedInit(const BossOverlayProgram& program, BossOverlayContext& ctx);
 void BossSharedOnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt,
                        u8 active_battler, u16 ability_id);
@@ -134,9 +207,6 @@ void BossSharedOnTick(const BossOverlayProgram& program, BossOverlayContext& ctx
 [[nodiscard]] BossEndingDecision BossSharedOnEnding(const BossOverlayProgram& program, BossOverlayContext& ctx,
                                                     u8 result_flags, u8 script_var0);
 
-// Specialized retail boss hooks (boss001 floor charring, boss002 Nue retreat/claws,
-// boss012 Amalgam barrier, boss013 Balio & Sunder clamp/capture, boss024 Stallion regen,
-// boss031 Garr duel, boss034 Mikba + Berserk Rei Weretiger, boss055 Myria 4-tier phases).
 void Boss001OnEvent(const BossOverlayProgram& program, BossOverlayContext& ctx, BossOverlayEvent evt, u8 active_battler,
                     u16 ability_id);
 void Boss002OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
@@ -156,10 +226,7 @@ void Boss034OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
                                                  u8 result_flags, u8 script_var0);
 void Boss055OnTick(const BossOverlayProgram& program, BossOverlayContext& ctx);
 
-// Utility to compute total HP ratio across all targetable parts of a boss.
 [[nodiscard]] f64 BossComputeHpRatio(const BossOverlayProgram& program, const BossOverlayContext& ctx) noexcept;
-
-// Registers all 35 retail boss overlays (boss001..boss055) in ProgramRegistry.
 void RegisterAllBossPrograms(ProgramRegistry<BossOverlayProgram>& registry);
 
 } // namespace bof3::story::boss

@@ -1,5 +1,5 @@
-#include <bof3/story/data/bmagic_program.hpp>
-#include <bof3/story/data/boss_program.hpp>
+#include <bof3/story/encounters/bosses.hpp>
+#include <bof3/story/encounters/spells.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -11,6 +11,8 @@ using namespace bof3;
 using namespace bof3::story;
 using namespace bof3::story::spells;
 using namespace bof3::story::boss;
+using bof3::story::PsxPrimEmitter;
+using bof3::story::PsxPrimKind;
 
 constexpr std::array<u32, kBossOverlayCount> kExpectedBossIds{{
     1u,  2u,  4u,  7u,  8u,  12u, 13u, 14u, 15u, 17u, 18u, 21u, 22u, 23u, 24u, 25u, 28u, 29u,

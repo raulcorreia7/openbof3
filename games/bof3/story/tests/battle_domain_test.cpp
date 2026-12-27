@@ -1,7 +1,7 @@
-#include <bof3/story/childhood/bmagic_act1.hpp>
-#include <bof3/story/data/batl_overlays.hpp>
-#include <bof3/story/data/source_catalog.hpp>
-#include <bof3/story/prologue/boss001.hpp>
+#include <bof3/story/encounters/battle_flow.hpp>
+#include <bof3/story/encounters/bosses.hpp>
+#include <bof3/story/encounters/spells.hpp>
+#include <bof3/story/source_catalog.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>

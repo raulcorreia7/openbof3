@@ -1,8 +1,9 @@
 #pragma once
 
-// [bof3:plchar.program] Clean-room player character program descriptors (PLCHAR).
+// [bof3:story.characters] Player character field-party program catalog (PLCHAR).
+
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/data/program_registry.hpp>
+#include <bof3/story/story_registry.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 
 #include <array>
@@ -13,6 +14,7 @@ using ::core::Opt;
 using ::core::StrView;
 using ::core::u32;
 using ::core::usize;
+
 inline constexpr usize kPlCharMemberCount = 3u;
 inline constexpr usize kPlCharProgramCount = 19u;
 
@@ -46,10 +48,7 @@ struct PlCharProgram {
     }
 };
 
-// Registers all 19 retail plchar 3-member field party programs (plp012..plp678).
 void RegisterAllPlCharPrograms(ProgramRegistry<PlCharProgram>& registry);
-
-// Resolves the matching retail plchar program ID for a 3-member party tuple, if registered.
 [[nodiscard]] Opt<u32> FindPlCharProgramId(const ProgramRegistry<PlCharProgram>& registry,
                                            std::array<CharacterForm, kPlCharMemberCount> members) noexcept;
 

@@ -1,5 +1,5 @@
 // [bof3:area.adult_minigames] Clean-room Shisu cooking and Desert of Death navigation logic (SHISU / AREA170).
-#include "area_adult_internal.hpp"
+#include <bof3/story/areas/area.hpp>
 
 #include <algorithm>
 #include <array>
@@ -71,16 +71,12 @@ void EmitStarQuad(PsxPrimEmitter* emitter, const DesertStarPoint& pt) {
 
 } // namespace
 
-namespace internal {
-
 void EmitDesertCompassOverlay(const DesertNavState& nav, PsxPrimEmitter* emitter) {
     const DesertStarCompass compass = ComputeDesertCompass(nav);
     EmitStarQuad(emitter, compass.north_star);
     EmitStarQuad(emitter, compass.evening_star);
     EmitStarQuad(emitter, compass.fake_star);
 }
-
-} // namespace internal
 
 void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) noexcept {
     switch (ingredient) {

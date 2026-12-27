@@ -1,5 +1,5 @@
-#include <bof3/story/adult/area_adult.hpp>
-#include <bof3/story/adult/scena_adult.hpp>
+#include <bof3/story/areas/area.hpp>
+#include <bof3/story/scenarios/scenario.hpp>
 
 #include <algorithm>
 #include <array>

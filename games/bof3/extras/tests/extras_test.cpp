@@ -4,7 +4,7 @@
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/hud_overlays.hpp>
 #include <bof3/extras/studio_hd_reverb.hpp>
-#include <bof3/story/adult/area_adult.hpp>
+#include <bof3/story/areas/area.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
 

@@ -1,5 +1,5 @@
 // [bof3:plchar.programs] Clean-room player character group catalog (PLCHAR).
-#include <bof3/story/data/plchar_program.hpp>
+#include <bof3/story/encounters/characters.hpp>
 
 #include <array>
 
