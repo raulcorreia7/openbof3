@@ -1,6 +1,6 @@
 #include "command_ring.hpp"
 
-#include "battle_contracts.hpp"
+#include "contracts.hpp"
 
 #include <algorithm>
 #include <cmath>

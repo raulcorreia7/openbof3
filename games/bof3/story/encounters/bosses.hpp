@@ -5,7 +5,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/encounters/spells.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 

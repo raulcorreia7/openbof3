@@ -43,7 +43,7 @@ add_library(bof3_systems STATIC
 	field/personal_action_entity.cpp
 	field/shop_controller.cpp
 	world/region_registry.cpp
-	world/world_map_controller.cpp
+	world/map_controller.cpp
 )
 add_library(bof3::systems ALIAS bof3_systems)
 target_compile_features(bof3_systems PUBLIC cxx_std_23)
@@ -90,7 +90,7 @@ target_sources(bof3_systems PUBLIC
 		field/menu_overlay_helpers.hpp
 		field/personal_action_entity.hpp
 		field/shop_controller.hpp
-		world/world_map_controller.hpp
+		world/map_controller.hpp
 )
 target_link_libraries(bof3_systems
 	PUBLIC

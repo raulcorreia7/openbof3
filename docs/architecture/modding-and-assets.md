@@ -26,7 +26,7 @@ The [planner](../../engine/core/vfs/packages.cpp) validates requests before a sc
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/core/zip/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/zip_file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/core/zip/mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
@@ -103,11 +103,11 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 | [RockCollision](../../games/bof3/systems/field/rock_collision.hpp)         | Cell and edge probes, rock and projectile contacts          |
 | [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Cell claims, path probes, pushes, slides and shattering     |
 | [ActorEffects](../../games/bof3/systems/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
-| [BattleDamage](../../games/bof3/systems/battle/battle_damage.hpp)          | Hits, damage rolls, defenses and status effects             |
+| [BattleDamage](../../games/bof3/systems/battle/damage.hpp)                 | Hits, damage rolls, defenses and status effects             |
 | [TurnOrder](../../games/bof3/systems/battle/turn_order.hpp)                | Eligibility, priority, preemptive turns and sorting         |
 | [TurnQueue](../../games/bof3/systems/battle/turn_queue.hpp)                | Cancellation, insertion, attack commands and reprisals      |
 | [RoundEnd](../../games/bof3/systems/battle/round_end.hpp)                  | Recovery, poison and regeneration at the end of a round     |
-| [BattleRewards](../../games/bof3/systems/battle/battle_rewards.hpp)        | Experience grants, eligible recipients and target selection |
+| [BattleRewards](../../games/bof3/systems/battle/rewards.hpp)               | Experience grants, eligible recipients and target selection |
 | [DamageNumbers](../../games/bof3/systems/battle/damage_numbers_policy.hpp) | Damage labels, rolling digits, motion and lifetime          |
 | [StatusFade](../../games/bof3/systems/battle/status_fade.hpp)              | Poison palettes, recovery chances, countdowns and flashes   |
 | [Progression](../../games/bof3/systems/party/progression_rules.hpp)        | Gains, scaling and [campaign limits](#progression-limits)   |
@@ -117,7 +117,7 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP with the same root layout. The v1 texture manifest (`mod.toml`) has a separate contract.
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/scene_host.cpp) handles live dialogue playback cleanly per world.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/host.cpp) handles live dialogue playback cleanly per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/assets/import/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 

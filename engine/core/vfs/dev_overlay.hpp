@@ -4,9 +4,9 @@
 // Depends strictly on engine::io and engine::primitives (no host OS headers).
 
 #include <engine/core/scalars.hpp>
+#include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/overlay.hpp>
 #include <engine/core/vfs/path.hpp>
-#include <engine/core/vfs/vfs_mount.hpp>
-#include <engine/core/vfs/vfs_overlay.hpp>
 
 #include <expected>
 #include <limits>

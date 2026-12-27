@@ -5,7 +5,7 @@
 
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/battle/battle_contracts.hpp>
+#include <bof3/systems/battle/contracts.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>

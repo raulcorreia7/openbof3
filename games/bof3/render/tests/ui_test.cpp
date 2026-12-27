@@ -4,7 +4,7 @@
 #include <bof3/render/ui/view_model_snapshot.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
 #include <engine/core/fs/directory_mount.hpp>
-#include <engine/core/iso/iso_mount.hpp>
+#include <engine/core/iso/mount.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 #include <algorithm>

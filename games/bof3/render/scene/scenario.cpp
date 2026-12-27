@@ -1,4 +1,4 @@
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -164,7 +164,7 @@ void PlayAudioScoreTrack(const sdk::HostServiceTable* services, const GameConten
 
 } // namespace
 
-void ShellHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept {
+void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept {
     auto& st = m_scenario_state;
     st.scenario_id = static_cast<u8>(m_active_scenario_id & kByteMask);
     st.step = static_cast<u8>(m_scene_step & kByteMask);
@@ -179,7 +179,7 @@ void ShellHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_m
     m_scenario_host.actions.clear();
 }
 
-void ShellHost::ApplyStoryPartySetup(u32 preset_id) {
+void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     EnsureDefaultParty();
     struct CompanionPreset {
         u32 char_id;
@@ -213,7 +213,7 @@ void ShellHost::ApplyStoryPartySetup(u32 preset_id) {
     }
 }
 
-bool ShellHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, FieldScene* field) {
+bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, FieldScene* field) {
     switch (act.kind) {
     case story::ScenarioAction::Kind::WarpArea: {
         const u16 dst = static_cast<u16>(act.area_id);
@@ -280,7 +280,7 @@ bool ShellHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
     }
 }
 
-void ShellHost::ExecuteScenarioActions(FieldScene* field) {
+void SceneHost::ExecuteScenarioActions(FieldScene* field) {
     m_scenario_state = m_scenario_host.state;
     m_scene_step = m_scenario_state.step;
     m_story.scene = m_scene_number;
@@ -293,7 +293,7 @@ void ShellHost::ExecuteScenarioActions(FieldScene* field) {
     }
 }
 
-void ShellHost::RunScenarioInit(u32 scenario_id) {
+void SceneHost::RunScenarioInit(u32 scenario_id) {
     m_active_scenario_id = scenario_id;
     m_scene_number = scenario_id;
     m_scene_step = 0u;
@@ -320,7 +320,7 @@ void ShellHost::RunScenarioInit(u32 scenario_id) {
     }
 }
 
-void ShellHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
+void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
     if (const auto* scen = m_scenarios.Find(m_active_scenario_id); scen != nullptr) {
         SyncScenarioHostFromShell(&field, pressed);
         const Vec3 lp = field.controller.Leader().position;

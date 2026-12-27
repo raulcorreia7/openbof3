@@ -1,4 +1,4 @@
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -123,7 +123,7 @@ void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
     field.dialogue_box.Open(req, {.hero_name = hero_name});
 }
 
-void ShellHost::InteractWithChest(FieldScene& field, const Placement& chest) {
+void SceneHost::InteractWithChest(FieldScene& field, const Placement& chest) {
     PlaySfxCue(sfx::kChest);
     extras::OnChestOpenedAchievement(m_achievements, m_tick_count);
     if (const Item* item = FindItemById(m_content, chest.value); item != nullptr) {
@@ -137,7 +137,7 @@ void ShellHost::InteractWithChest(FieldScene& field, const Placement& chest) {
     OpenSimpleDialogue(field, m_hero_name, "Found " + std::to_string(zenny) + " Zenny!");
 }
 
-bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
+bool SceneHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     const Vec3 lp = field.controller.Leader().position;
     const Placement* best = FindBestInteractTarget(area, m_story, lp, field.controller.Leader().facing);
     if (best == nullptr) return false;
@@ -189,7 +189,7 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     return true;
 }
 
-void ShellHost::CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& area) {
+void SceneHost::CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& area) {
     const Vec3 lp = field.controller.Leader().position;
     if (const MusicZone* mz = area.Zone({lp.x, lp.z}); mz != nullptr) {
         const u32 track = mz->Track(m_story, m_chapter);
@@ -218,7 +218,7 @@ void ShellHost::CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& are
     }
 }
 
-void ShellHost::StepFadeTick(f64 fixed_dt) {
+void SceneHost::StepFadeTick(f64 fixed_dt) {
     if (!m_fade.active) return;
     const f32 delta = static_cast<f32>(fixed_dt) * kFadeRatePerSec;
     if (m_fade.fading_out) {
@@ -248,7 +248,7 @@ void ShellHost::StepFadeTick(f64 fixed_dt) {
     }
 }
 
-void ShellHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, f64 fixed_dt) {
+void SceneHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, f64 fixed_dt) {
     EmitMenuNavigationSfx(*this, repeated, pressed);
     dialogue::BoxConfig cfg = field.dialogue_box.Config();
     cfg.message_speed = m_message_speed;
@@ -274,7 +274,7 @@ void ShellHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, 
     }
 }
 
-void ApplyPersonalActionHits(ShellHost& host, FieldScene& field, const FieldMap& area,
+void ApplyPersonalActionHits(SceneHost& host, FieldScene& field, const FieldMap& area,
                              Span<const field::PersonalActionHitResult> hits) {
     constexpr f32 kHitMatchDistSq = 2.5f;
     for (const auto& hit : hits) {

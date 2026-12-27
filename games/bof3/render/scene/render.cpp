@@ -1,6 +1,6 @@
 #include <bof3/render/ui/widgets_render.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 #include "world_map_render.hpp"
 
 #include <algorithm>
@@ -223,7 +223,7 @@ void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unord
     UploadRawCached(services, cache, tex_id, img.width, img.height, ImageBytes(img));
 }
 
-void Submit2DAndSprites(const sdk::HostServiceTable* services, ShellRenderScratch& scratch, const ScreenFade& fade) {
+void Submit2DAndSprites(const sdk::HostServiceTable* services, RenderScratch& scratch, const ScreenFade& fade) {
     if (!sdk::SupportsPlay(services)) return;
     scratch.quads.insert(scratch.quads.end(), scratch.chrome.quads.begin(), scratch.chrome.quads.end());
     scratch.labels.insert(scratch.labels.end(), scratch.chrome.labels.begin(), scratch.chrome.labels.end());
@@ -239,7 +239,7 @@ void Submit2DAndSprites(const sdk::HostServiceTable* services, ShellRenderScratc
 }
 
 void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatch& batch, const ScreenFade& fade,
-                           ShellRenderScratch& scratch) {
+                           RenderScratch& scratch) {
     if (fade.active && fade.alpha > 0.0f) {
         batch.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, fade.alpha}, kFadeOverlayLayer);
     }
@@ -248,7 +248,7 @@ void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatc
 }
 
 void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::PsxPrimEmitter& emitter,
-                                 ShellRenderScratch& scratch) {
+                                 RenderScratch& scratch) {
     if (emitter.PrimitiveCount() == 0u) return;
     emitter.FlushToMeshDraws(scratch.emitter_verts, scratch.emitter_indices, scratch.emitter_draws);
     if (scratch.emitter_draws.empty()) return;
@@ -295,7 +295,7 @@ void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 targe
     }
 }
 
-void MergeUiBatch(const ui::UiDrawBatch& batch, ShellRenderScratch& scratch) {
+void MergeUiBatch(const ui::UiDrawBatch& batch, RenderScratch& scratch) {
     scratch.sprites.insert(scratch.sprites.end(), batch.sprites.begin(), batch.sprites.end());
     scratch.quads.insert(scratch.quads.end(), batch.quads.begin(), batch.quads.end());
     scratch.labels.insert(scratch.labels.end(), batch.labels.begin(), batch.labels.end());
@@ -303,13 +303,13 @@ void MergeUiBatch(const ui::UiDrawBatch& batch, ShellRenderScratch& scratch) {
 
 namespace {} // namespace
 
-ui::WindowSkin ShellHost::ActiveWindowSkin() const noexcept {
+ui::WindowSkin SceneHost::ActiveWindowSkin() const noexcept {
     constexpr u8 kClassicStyleCount = 4u;
     const auto mode = m_window_style >= kClassicStyleCount ? ui::WindowFrameMode::Ornate : ui::WindowFrameMode::Classic;
     return {static_cast<u8>(m_window_style % kClassicStyleCount), mode, m_window_clut};
 }
 
-void ShellHost::RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const {
+void SceneHost::RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     u64 ryu_tex_id = 0u;
@@ -338,7 +338,7 @@ void ShellHost::RenderTitleScene(const sdk::HostServiceTable* services, const Ti
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
+void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
     FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
@@ -420,8 +420,7 @@ namespace {
 }
 
 void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const sim::EntityStore& reg,
-                         const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
-                         ShellRenderScratch& scratch) {
+                         const FieldMap* area, Vec3 arena_center, const BattleScene& battle, RenderScratch& scratch) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const sim::Entity ent = i < battle.enemies.size() ? battle.enemies[i] : sim::kNullEntity;
         const auto* vit = (ent != sim::kNullEntity && reg.valid(ent)) ? reg.try_get<party::Vitals>(ent) : nullptr;
@@ -503,7 +502,7 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
 void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content,
                               const sim::EntityStore& reg, const party::PartyRoster& roster, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
-                              ShellRenderScratch& scratch) {
+                              RenderScratch& scratch) {
     constexpr u64 kBattlePartyTexBase = 0x710000ULL;
     constexpr f32 kBattlePartySpriteW = 1.2f;
     constexpr f32 kBattlePartySpriteH = 1.5f;
@@ -651,7 +650,7 @@ void BuildBattlePartyCards(const sim::EntityStore& reg, const party::PartyRoster
 
 } // namespace
 
-void ShellHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const {
+void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const {
     const Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
     field::FieldCamera battle_cam{};
@@ -732,7 +731,7 @@ void ShellHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-ScenePhase ShellHost::CurrentScenePhase() const noexcept {
+ScenePhase SceneHost::CurrentScenePhase() const noexcept {
     if (m_ending_credits_active) return ScenePhase::Credits;
     if (std::holds_alternative<TitleScene>(m_scene)) return ScenePhase::BootOrFrontend;
     if (const auto* field = std::get_if<FieldScene>(&m_scene); field != nullptr && IsDevRoomArea(field->area_id)) {
@@ -745,7 +744,7 @@ ScenePhase ShellHost::CurrentScenePhase() const noexcept {
     return ScenePhase::Gameplay;
 }
 
-OverlayFramePlan ShellHost::BuildCurrentOverlayPlan(bool dev_overlay_enabled) const noexcept {
+OverlayFramePlan SceneHost::BuildCurrentOverlayPlan(bool dev_overlay_enabled) const noexcept {
     HudVisibilityContext ctx{};
     ctx.phase = CurrentScenePhase();
     ctx.movie_playing = (m_video_stream != 0u);
@@ -757,7 +756,7 @@ OverlayFramePlan ShellHost::BuildCurrentOverlayPlan(bool dev_overlay_enabled) co
     return BuildOverlayFramePlan(ctx);
 }
 
-void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
+void SceneHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
     if (!sdk::SupportsFrameHUD(services)) return;
     const OverlayFramePlan overlay_plan = BuildCurrentOverlayPlan(false);
     u32 title_state = 0u;
@@ -818,7 +817,7 @@ void ShellHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
     (void)services->submit_hud(services->host, &hud);
 }
 
-void ShellHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
+void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
     if (!sdk::SupportsPlay(services)) return;
     if (sdk::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
         (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);

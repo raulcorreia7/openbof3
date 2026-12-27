@@ -39,7 +39,7 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
   - `engine/client/render/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication, compiling GLSL to SPIR-V through `shaderc` (`engine::slang`).
 - **High-Hz fluidity, late-latch input, async Zstd saves, and `/mods/` live-reload**:
   - `core::FrameClock` (monotonic wall-clock clamped at 0.25s), `FixedTimestepClock`, `InterpolateCamera()`, and lock-free `sim::LateInputLatch` ([interpolation.hpp](../../engine/client/render/interpolation.hpp), [host_bridge.hpp](../../engine/sim/host_bridge.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
-  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)) and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/save_archive.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
+  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)) and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/archive.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
   - Client `MakePollingFileWatcher()` ([platform.hpp](../../engine/client/editor/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)

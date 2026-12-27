@@ -1,6 +1,6 @@
 #include <bof3/story/source_catalog.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <charconv>
 #include <cstring>
@@ -34,7 +34,7 @@ namespace {
     return val;
 }
 
-bool ExecOpenDialogue(ShellHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
+bool ExecOpenDialogue(SceneHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
     auto* field = std::get_if<FieldScene>(&host.ActiveScene());
     if (field == nullptr) {
         host.EnterField(kDaunaMineAreaId, "area024");
@@ -58,7 +58,7 @@ bool ExecOpenDialogue(ShellHost& host, StrView rest, char* out_reply, usize capa
     return WriteBufferReply("ok: Dialogue", out_reply, capacity, out_size);
 }
 
-bool ExecEnterBattle(ShellHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
+bool ExecEnterBattle(SceneHost& host, StrView rest, char* out_reply, usize capacity, usize* out_size) {
     const u16 enc = static_cast<u16>(ParseU32(NextToken(rest)).value_or(1u));
     std::vector<Enemy> foes{};
     const FieldMap* area = host.CurrentArea();
@@ -82,7 +82,7 @@ bool ExecEnterBattle(ShellHost& host, StrView rest, char* out_reply, usize capac
     return WriteBufferReply("ok: Battle", out_reply, capacity, out_size);
 }
 
-bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
+bool ExecSceneTransitionCmd(SceneHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
                             usize* out_size) {
     if (verb == "save") {
         const u32 slot = ParseU32(NextToken(rest)).value_or(1u);
@@ -180,7 +180,7 @@ Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roste
 
 } // namespace
 
-bool ShellHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* /*mod_paths*/, usize mod_count) {
+bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* /*mod_paths*/, usize mod_count) {
     m_services = services;
     m_rules_registered = false;
     InitializeModdingAndAudio(services);
@@ -235,7 +235,7 @@ bool ShellHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
     return false;
 }
 
-bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
+bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
     Str json{};
     if (domain_name == "world" || domain_name == "stats") {
         json = std::format(
@@ -292,7 +292,7 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     return false;
 }
 
-[[nodiscard]] bool TryExecEnhancedSettingCmd(ShellHost& host, StrView verb, StrView rest, char* out_reply,
+[[nodiscard]] bool TryExecEnhancedSettingCmd(SceneHost& host, StrView verb, StrView rest, char* out_reply,
                                              usize capacity, usize* out_size) {
     if (verb == "encounter_rate" || verb == "exp_mult" || verb == "currency_mult" || verb == "zenny_mult") {
         const auto pct = ParseU32(NextToken(rest));
@@ -320,7 +320,7 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     return false;
 }
 
-[[nodiscard]] bool TryExecEnhancedCommand(ShellHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
+[[nodiscard]] bool TryExecEnhancedCommand(SceneHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
                                           usize* out_size) {
     if (TryExecEnhancedSettingCmd(host, verb, rest, out_reply, capacity, out_size)) return true;
     if (verb == "party_limit") {
@@ -357,7 +357,7 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     return false;
 }
 
-bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
+bool SceneHost::ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
     StrView rest = command_line;
     const StrView verb = NextToken(rest);
     if (verb.empty()) return false;
@@ -450,7 +450,7 @@ void OpenDevRoomDialogue(FieldScene& field, const Str& hero_name, StrView speake
     field.pending_dialogue_action = action;
 }
 
-StrView ToggleDevRoomPartyKeeper(ShellHost& host, extras::DevRoomActionContext& ctx) {
+StrView ToggleDevRoomPartyKeeper(SceneHost& host, extras::DevRoomActionContext& ctx) {
     auto& roster = host.Roster();
     const usize before_total = roster.active_members.size() + roster.reserve_members.size();
     const usize before_active = roster.active_members.size();
@@ -472,7 +472,7 @@ StrView ToggleDevRoomPartyKeeper(ShellHost& host, extras::DevRoomActionContext& 
 
 } // namespace
 
-bool ShellHost::IsBlockingStoryArea(u16 area_id) const noexcept {
+bool SceneHost::IsBlockingStoryArea(u16 area_id) const noexcept {
     if (area_id == kDaunaMineAreaId && m_active_scenario_id == story::kScenarioIdDaunaMine &&
         m_scene_step < kBlockingStepLimit) {
         return true;
@@ -483,7 +483,7 @@ bool ShellHost::IsBlockingStoryArea(u16 area_id) const noexcept {
     return false;
 }
 
-DevRoomEntryVerdict ShellHost::CanEnterDevRoom() const noexcept {
+DevRoomEntryVerdict SceneHost::CanEnterDevRoom() const noexcept {
     if (m_ending_credits_active || m_fade.active || m_video_stream != 0u) {
         return DevRoomEntryVerdict::BlockedActiveCutscene;
     }
@@ -507,7 +507,7 @@ DevRoomEntryVerdict ShellHost::CanEnterDevRoom() const noexcept {
     return DevRoomEntryVerdict::BlockedNotInGameplay;
 }
 
-DevRoomEntryVerdict ShellHost::TryEnterDevRoom() {
+DevRoomEntryVerdict SceneHost::TryEnterDevRoom() {
     const DevRoomEntryVerdict verdict = CanEnterDevRoom();
     if (verdict != DevRoomEntryVerdict::Allowed) return verdict;
     if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
@@ -533,7 +533,7 @@ DevRoomEntryVerdict ShellHost::TryEnterDevRoom() {
     return DevRoomEntryVerdict::Allowed;
 }
 
-void ShellHost::ExitDevRoom() {
+void SceneHost::ExitDevRoom() {
     const DevRoomReturnSnapshot ret = m_dev_room_return;
     m_dev_room_return.valid = false;
     PlaySfxCue(sfx::kCancel);
@@ -547,7 +547,7 @@ void ShellHost::ExitDevRoom() {
     }
 }
 
-bool ShellHost::HandleDevRoomInteract(FieldScene& field, const Placement& target) {
+bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target) {
     const DevRoomEntitySpec* spec = FindDevRoomEntity(target.id);
     if (spec == nullptr) return false;
     extras::DevRoomActionContext ctx{

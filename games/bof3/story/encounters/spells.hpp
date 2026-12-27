@@ -4,7 +4,7 @@
 // Act 1 spell runner, and 2D PSX primitive emitter contract.
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 

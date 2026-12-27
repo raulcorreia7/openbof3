@@ -7,7 +7,7 @@
 #include <bof3/extras/enhanced_settings.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/story/encounters/bosses.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/party/inventory.hpp>

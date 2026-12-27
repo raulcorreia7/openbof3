@@ -1,7 +1,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/profile.hpp>
 
-#include "physics_internal.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <cmath>

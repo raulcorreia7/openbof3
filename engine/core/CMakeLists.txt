@@ -78,14 +78,14 @@ set(engine_io_sources
 	vfs/source.cpp
 	vfs/name_table.cpp
 	vfs/memory_mount.cpp
-	vfs/vfs_aliases.cpp
-	vfs/vfs_mount.cpp
-	vfs/vfs_overlay.cpp
-	vfs/vfs_text.cpp
+	vfs/aliases.cpp
+	vfs/mount.cpp
+	vfs/overlay.cpp
+	vfs/text.cpp
 	vfs/packages.cpp
 	vfs/dev_overlay.cpp
-	save/save_archive.cpp
-	save/save_archive_codec.cpp
+	save/archive.cpp
+	save/archive_codec.cpp
 )
 engine_library(engine_io
 	ALIAS engine::io
@@ -98,13 +98,13 @@ engine_library(engine_io
 		vfs/path.hpp
 		vfs/source.hpp
 		vfs/vfs.hpp
-		vfs/vfs_alias.hpp
-		vfs/vfs_entry.hpp
-		vfs/vfs_error.hpp
-		vfs/vfs_mount.hpp
-		vfs/vfs_overlay.hpp
-		vfs/vfs_text.hpp
-		save/save_archive.hpp
+		vfs/alias.hpp
+		vfs/entry.hpp
+		vfs/error.hpp
+		vfs/mount.hpp
+		vfs/overlay.hpp
+		vfs/text.hpp
+		save/archive.hpp
 	PUBLIC_LIBS engine::primitives
 )
 
@@ -116,9 +116,9 @@ if(CORE_BUILD_ZIP)
 		ALIAS engine::archive
 		HEADER_BASE "${_engine_root}"
 		SOURCES
-			zip/zip_mount.cpp
+			zip/mount.cpp
 		HEADERS
-			zip/zip_mount.hpp
+			zip/mount.hpp
 		PUBLIC_LIBS engine::io
 		PRIVATE_LIBS minizip::minizip
 	)
@@ -136,14 +136,14 @@ if(CORE_BUILD_PLATFORM)
 		SOURCES
 			fs/directory_mount.cpp
 			fs/files.cpp
-			iso/iso_mount.cpp
+			iso/mount.cpp
 			fs/source_mount.cpp
 			fs/writable_directory.cpp
 			${engine_platform_os_source}
 		HEADERS
 			fs/directory_mount.hpp
 			fs/files.hpp
-			iso/iso_mount.hpp
+			iso/mount.hpp
 			fs/source_mount.hpp
 			fs/writable_directory.hpp
 		PUBLIC_LIBS engine::io
@@ -151,11 +151,11 @@ if(CORE_BUILD_PLATFORM)
 	)
 	if(CORE_BUILD_ZIP)
 		target_sources(engine_platform
-			PRIVATE zip/zip_file_mount.cpp
+			PRIVATE zip/file_mount.cpp
 			PUBLIC
 				FILE_SET HEADERS
 				BASE_DIRS "${_engine_root}"
-				FILES zip/zip_file_mount.hpp
+				FILES zip/file_mount.hpp
 		)
 		target_compile_definitions(engine_platform PRIVATE ENGINE_PLATFORM_HAS_ZIP=1)
 		target_link_libraries(engine_platform PUBLIC engine::archive)
@@ -179,24 +179,24 @@ if(CORE_BUILD_RUNTIME)
 		crash_sanitize.cpp
 		math/batch_simd.cpp
 		math/pixel_simd.cpp
-		zip/zip_writer.cpp
+		zip/writer.cpp
 		hardware_caps.cpp
 		memory/arena.cpp
 		memory/dynamic_bitset.cpp
-		memory/memory_context.cpp
+		memory/context.cpp
 		random/rng.cpp
 		vfs/async_vfs.cpp
 		json/json.cpp
-		json/json_parse.cpp
+		json/parse.cpp
 		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
 		toml/toml.cpp
-		toml/toml_serialize.cpp
+		toml/serialize.cpp
 		achievements.cpp
 		asset_store.cpp
-		format/format_registry.cpp
-		format/format_adapters.cpp
+		format/registry.cpp
+		format/adapters.cpp
 		format/sha256.cpp
 		image/image.cpp
 		image/ktx2.cpp
@@ -205,10 +205,10 @@ if(CORE_BUILD_RUNTIME)
 	)
 	if(EMSCRIPTEN)
 		list(APPEND _engine_core_sources
-			log/log_emscripten.cpp
-			jobs/jobs_emscripten.cpp
+			log/emscripten.cpp
+			jobs/emscripten.cpp
 			video/webm_emscripten.cpp
-			zstd/zstd_codec_emscripten.cpp
+			zstd/codec_emscripten.cpp
 			memory/arena_vm_emscripten.cpp
 			dynlib_emscripten.cpp
 			hardware_caps_emscripten.cpp
@@ -216,10 +216,10 @@ if(CORE_BUILD_RUNTIME)
 	else()
 		list(APPEND _engine_core_sources
 			log/log.cpp
-			log/log_filter.cpp
+			log/filter.cpp
 			jobs/jobs.cpp
-			jobs/jobs_dispatch.cpp
-			zstd/zstd_codec.cpp
+			jobs/dispatch.cpp
+			zstd/codec.cpp
 		)
 		if(ENGINE_ENABLE_AV1)
 			list(APPEND _engine_core_sources
@@ -266,7 +266,7 @@ if(CORE_BUILD_RUNTIME)
 			memory/small_vector.hpp
 			memory/spsc_ring.hpp
 			memory/string_map.hpp
-			memory/memory_context.hpp
+			memory/context.hpp
 			perf_config.hpp
 			profile.hpp
 			clock.hpp
@@ -277,7 +277,7 @@ if(CORE_BUILD_RUNTIME)
 			rules/attribute_set.hpp
 			rules/data_pipeline.hpp
 			rules/patch_operation.hpp
-			rules/rule_pipeline.hpp
+			rules/pipeline.hpp
 			save/mod_bag_codec.hpp
 			toml/toml.hpp
 			achievements.hpp
@@ -286,7 +286,7 @@ if(CORE_BUILD_RUNTIME)
 			format/format.hpp
 			sha256.hpp
 			crash_report.hpp
-			zip/zip_writer.hpp
+			zip/writer.hpp
 			dynlib.hpp
 		PUBLIC_LIBS
 			engine::math

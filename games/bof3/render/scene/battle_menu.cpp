@@ -1,6 +1,6 @@
 #include <bof3/systems/core/events.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <format>
@@ -23,7 +23,7 @@ constexpr u32 kGeneFlagBase = 1024u;
     return v != nullptr && v->hp > 0;
 }
 
-[[nodiscard]] bool ActorHasEnoughAp(const ShellHost& host, const BattleScene& battle, u32 cost) noexcept {
+[[nodiscard]] bool ActorHasEnoughAp(const SceneHost& host, const BattleScene& battle, u32 cost) noexcept {
     const auto& party = host.Roster().active_members;
     if (battle.active_actor_index >= party.size()) return true;
     const auto* v = host.Registry().try_get<party::Vitals>(party[battle.active_actor_index]);
@@ -69,7 +69,7 @@ void PushSubmenuRow(BattleScene& battle, Str label, u32 id, u32 ap_cost, u32 qty
     return false;
 }
 
-void PopulateDragonGeneSubmenu(const ShellHost& host, BattleScene& battle) {
+void PopulateDragonGeneSubmenu(const SceneHost& host, BattleScene& battle) {
     ClearBattleSubmenu(battle);
     battle.submenu_kind = BattleSubmenuKind::DragonGene;
     battle.submenu_title = "Dragon Gene";
@@ -88,7 +88,7 @@ void PopulateDragonGeneSubmenu(const ShellHost& host, BattleScene& battle) {
 
 } // namespace
 
-void PopulateFormationSubmenu(const ShellHost& host, BattleScene& battle) {
+void PopulateFormationSubmenu(const SceneHost& host, BattleScene& battle) {
     ClearBattleSubmenu(battle);
     battle.submenu_kind = BattleSubmenuKind::Formation;
     battle.submenu_title = "Formation";
@@ -106,7 +106,7 @@ void PopulateFormationSubmenu(const ShellHost& host, BattleScene& battle) {
     SyncSubmenuEntryViews(battle);
 }
 
-void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
+void PopulateEquipSubmenu(const SceneHost& host, BattleScene& battle) {
     ClearBattleSubmenu(battle);
     battle.submenu_kind = BattleSubmenuKind::Equip;
     battle.submenu_title = "Equip";
@@ -132,7 +132,7 @@ void PopulateEquipSubmenu(const ShellHost& host, BattleScene& battle) {
 
 namespace {
 
-void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, sim::Entity actor) {
+void ExecuteDragonTransform(SceneHost& host, BattleScene& battle, sim::Entity actor) {
     auto& reg = host.Registry();
     std::array<u8, kMaxBattleParty> other_ids{};
     usize other_count = 0u;
@@ -153,7 +153,7 @@ void ExecuteDragonTransform(ShellHost& host, BattleScene& battle, sim::Entity ac
     host.PlaySfxCue(sfx::kSpell);
 }
 
-void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id) {
+void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id) {
     const auto& party = host.Roster().active_members;
     const sim::Entity actor =
         battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
@@ -177,7 +177,7 @@ void HandleDragonGeneConfirm(ShellHost& host, BattleScene& battle, u32 chosen_id
     }
 }
 
-void ConfirmFormationSubmenu(ShellHost& host, BattleScene& battle, sim::Entity actor, u32 chosen_id) {
+void ConfirmFormationSubmenu(SceneHost& host, BattleScene& battle, sim::Entity actor, u32 chosen_id) {
     if (chosen_id >= kBattleReserveSwapBaseId) {
         const auto res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
         auto& roster = host.Roster();
@@ -196,7 +196,7 @@ void ConfirmFormationSubmenu(ShellHost& host, BattleScene& battle, sim::Entity a
     host.PlaySfxCue(sfx::kConfirm);
 }
 
-void ConfirmEquipSubmenu(ShellHost& host, BattleScene& battle, sim::Entity actor) {
+void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, sim::Entity actor) {
     if (actor != sim::kNullEntity && battle.submenu_cursor < battle.submenu_stack_ids.size()) {
         const auto stack_id = battle.submenu_stack_ids[battle.submenu_cursor];
         if (const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), stack_id); it != nullptr) {
@@ -211,7 +211,7 @@ void ConfirmEquipSubmenu(ShellHost& host, BattleScene& battle, sim::Entity actor
     host.PlaySfxCue(sfx::kConfirm);
 }
 
-void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
+void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
     if (battle.submenu_cursor >= battle.submenu_ids.size()) return;
     const u32 chosen_id = battle.submenu_ids[battle.submenu_cursor];
     const auto& party = host.Roster().active_members;
@@ -272,7 +272,7 @@ void ConfirmBattleSubmenuSelection(ShellHost& host, BattleScene& battle) {
 
 } // namespace
 
-void StepBattleSubmenu(ShellHost& host, BattleScene& battle, u32 repeated, u32 pressed) {
+void StepBattleSubmenu(SceneHost& host, BattleScene& battle, u32 repeated, u32 pressed) {
     const usize count = battle.submenu_entries.size();
     if ((pressed & sdk::kInputCancel) != 0u) {
         ClearBattleSubmenu(battle);
@@ -345,7 +345,7 @@ struct ItemLookupCache {
 
 namespace {
 
-void PopulateItemSubmenu(const ShellHost& host, BattleScene& battle) {
+void PopulateItemSubmenu(const SceneHost& host, BattleScene& battle) {
     for (usize i = 0u; i < host.Inventory().stacks.size(); ++i) {
         const auto& st = host.Inventory().stacks[i];
         if (st.quantity <= 0) continue;
@@ -360,7 +360,7 @@ void PopulateItemSubmenu(const ShellHost& host, BattleScene& battle) {
     }
 }
 
-void AppendDragonFormAbilities(const ShellHost& host, BattleScene& battle, party::DragonSpliceId form) {
+void AppendDragonFormAbilities(const SceneHost& host, BattleScene& battle, party::DragonSpliceId form) {
     const auto& sdef = host.Dragons().Splice(form);
     const usize count = std::min<usize>(sdef.ability_count, party::kDragonMaxAbilities);
     for (usize i = 0u; i < count; ++i) {
@@ -381,7 +381,7 @@ void AppendDragonFormAbilities(const ShellHost& host, BattleScene& battle, party
     }
 }
 
-void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
+void PopulateAbilitySubmenu(const SceneHost& host, BattleScene& battle) {
     const auto& party = host.Roster().active_members;
     const sim::Entity actor =
         battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
@@ -414,7 +414,7 @@ void PopulateAbilitySubmenu(const ShellHost& host, BattleScene& battle) {
 
 } // namespace
 
-void PopulateSubmenu(const ShellHost& host, BattleScene& battle, bool items) {
+void PopulateSubmenu(const SceneHost& host, BattleScene& battle, bool items) {
     ClearBattleSubmenu(battle);
     battle.submenu_is_item = items;
     battle.submenu_kind = items ? BattleSubmenuKind::Item : BattleSubmenuKind::Ability;

@@ -1,6 +1,6 @@
 #include <bof3/story/areas/area.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/story/scenarios/scenario.hpp>
-#include <bof3/story/story_registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <algorithm>

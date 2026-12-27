@@ -3,7 +3,7 @@
 // SimWorld: single owner of the EntityStore, relations, reflection catalog,
 // dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
 
-#include <engine/core/memory/memory_context.hpp>
+#include <engine/core/memory/context.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/events.hpp>

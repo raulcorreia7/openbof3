@@ -3,7 +3,7 @@
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/core/zip/zip_file_mount.hpp>
+#include <engine/core/zip/file_mount.hpp>
 
 #include "catalog.hpp"
 

@@ -3,7 +3,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/fs/source_mount.hpp>
 #include <engine/core/sha256.hpp>
-#include <engine/core/zip/zip_writer.hpp>
+#include <engine/core/zip/writer.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include "area_sprites.hpp"
@@ -163,7 +163,7 @@ std::vector<CookedZipItem> CookZipItemsParallel(std::vector<PendingZipItem> pend
     if (pending.empty()) return {};
     std::vector<CookedZipItem> entries(pending.size());
     std::vector<usize> order(pending.size());
-    std::iota(order.begin(), order.end(), 0u);
+    std::ranges::iota(order, usize{0u});
     // Schedule largest entries first so multi-megabyte shards do not form a tail straggler.
     std::ranges::sort(order, [&](usize a, usize b) { return pending[a].raw.size() > pending[b].raw.size(); });
 

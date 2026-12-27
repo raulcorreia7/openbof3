@@ -5,8 +5,8 @@
 // DivideExperienceAmongSurvivors, and Zenny + item drop deposition into Inventory.
 
 #include <bof3/assets/schema/content.hpp>
-#include <bof3/systems/battle/battle_contracts.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
+#include <bof3/systems/battle/contracts.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/rpg_formulas.hpp>
 #include <bof3/systems/party/inventory.hpp>

@@ -21,9 +21,9 @@ set(_engine_sim_sources
 	rng_modes.cpp
 	rewind.cpp
 	snapshot/snapshot.cpp
-	snapshot/snapshot_binary.cpp
-	snapshot/snapshot_json.cpp
-	snapshot/snapshot_async.cpp
+	snapshot/binary.cpp
+	snapshot/json.cpp
+	snapshot/async.cpp
 	snapshot/save_schema.cpp
 	snapshot/save_schema_codec.cpp
 	module/mod_options.cpp
@@ -49,8 +49,8 @@ set(_engine_sim_sources
 	script/luau_reload.cpp
 	script/luau_dts_emitter.cpp
 	physics/physics.cpp
-	physics/physics_bodies.cpp
-	physics/physics_character.cpp
+	physics/bodies.cpp
+	physics/character.cpp
 	physics/spatial_hash.cpp
 	anim.cpp
 )

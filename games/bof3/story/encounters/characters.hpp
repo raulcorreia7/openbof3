@@ -3,7 +3,7 @@
 // [bof3:story.characters] Player character field-party program catalog (PLCHAR).
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 
 #include <array>

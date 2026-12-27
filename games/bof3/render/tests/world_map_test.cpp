@@ -1,7 +1,7 @@
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/render/scene/world_map_render.hpp>
+#include <bof3/systems/world/map_controller.hpp>
 #include <bof3/systems/world/region_registry.hpp>
-#include <bof3/systems/world/world_map_controller.hpp>
 
 // clang-format off
 #include <bof3/systems/core/game_rand.hpp>

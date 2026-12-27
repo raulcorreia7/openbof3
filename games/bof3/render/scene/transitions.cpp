@@ -1,7 +1,7 @@
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -94,7 +94,7 @@ void SyncFieldPartyPositions(FieldScene& field, bool init_both) noexcept {
 
 } // namespace
 
-void ShellHost::RegisterAllOverlays() {
+void SceneHost::RegisterAllOverlays() {
     story::RegisterAct1ScenarioPrograms(m_scenarios);
     story::RegisterChildhoodScenarios(m_scenarios);
     story::RegisterAdultScenarios(m_scenarios);
@@ -108,7 +108,7 @@ void ShellHost::RegisterAllOverlays() {
     story::RegisterAllPlCharPrograms(m_plchars);
 }
 
-void ShellHost::EnsureDefaultParty() {
+void SceneHost::EnsureDefaultParty() {
     if (m_roster.ActiveCount() > 0u) return;
     auto& reg = m_world.Registry();
     const sim::Entity ryu = reg.create();
@@ -157,7 +157,7 @@ void ShellHost::EnsureDefaultParty() {
     m_inventory.currency = kInitialZenny;
 }
 
-void ShellHost::CaptureReturnLocation() noexcept {
+void SceneHost::CaptureReturnLocation() noexcept {
     if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
         m_return_location.area_id = field->area_id;
         m_return_location.area_slug = field->area_slug;
@@ -167,7 +167,7 @@ void ShellHost::CaptureReturnLocation() noexcept {
     }
 }
 
-void ShellHost::ReturnToField() {
+void SceneHost::ReturnToField() {
     if (m_return_location.valid) {
         EnterField(m_return_location.area_id, m_return_location.area_slug, m_return_location.position);
         if (auto* field = std::get_if<FieldScene>(&m_scene)) {
@@ -178,7 +178,7 @@ void ShellHost::ReturnToField() {
     }
 }
 
-void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec3> target_pos, bool to_world_map) {
+void SceneHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec3> target_pos, bool to_world_map) {
     m_fade.active = true;
     m_fade.fading_out = true;
     m_fade.fade_only = false;
@@ -190,7 +190,7 @@ void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec
     m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
 }
 
-void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
+void SceneHost::PlaySfxCue(u8 cue_id) noexcept {
     constexpr u32 kSfxBasePitch = 0x0C00u;
     constexpr u32 kSfxPitchStep = 0x0120u;
     constexpr i16 kSfxMonoVol = 0x2000;
@@ -226,12 +226,12 @@ void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
     m_spu_synth.KeyOn(static_cast<u32>(cue_id) % kSfxVoiceChannelCount, vp);
 }
 
-void ShellHost::SyncAudioMix() noexcept {
+void SceneHost::SyncAudioMix() noexcept {
     if (!sdk::SupportsAudio(m_services) || m_services->audio->set_volume == nullptr) return;
     (void)m_services->audio->set_volume(m_services->host, 1.0f, 1.0f, 1.0f, m_mono_sound);
 }
 
-void ShellHost::PlayTitleMusic() noexcept {
+void SceneHost::PlayTitleMusic() noexcept {
     if (m_content == nullptr || m_content->score_media_ids.empty()) return;
     if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     const u32 track = m_content->score_media_ids.front();
@@ -240,7 +240,7 @@ void ShellHost::PlayTitleMusic() noexcept {
     m_active_music_track = track;
 }
 
-void ShellHost::PlayBattleMusic(u16 encounter_id) noexcept {
+void SceneHost::PlayBattleMusic(u16 encounter_id) noexcept {
     if (m_content == nullptr || m_content->battle_media_ids.empty()) return;
     if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     u32 track = 0u;
@@ -264,7 +264,7 @@ void ShellHost::PlayBattleMusic(u16 encounter_id) noexcept {
     m_active_music_track = track;
 }
 
-void ShellHost::PlayVictoryMusic() noexcept {
+void SceneHost::PlayVictoryMusic() noexcept {
     if (m_content == nullptr) return;
     if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     u32 track = 0u;
@@ -282,7 +282,7 @@ void ShellHost::PlayVictoryMusic() noexcept {
     m_active_music_track = track;
 }
 
-void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
+void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
     constexpr u32 kAdultScenarioThreshold = 8u;
     constexpr usize kSlotRyu = 0u;
     constexpr usize kSlotNina = 1u;
@@ -336,7 +336,7 @@ void ShellHost::SyncFieldPartyForms(FieldScene& field) const {
     field.controller.SetParty(Span<const CharacterForm>{forms.data(), forms.size()});
 }
 
-void ShellHost::EnterTitle(const io::Vfs* vfs) {
+void SceneHost::EnterTitle(const io::Vfs* vfs) {
     m_memory.ResetScene(true);
     auto& title = m_scene.emplace<TitleScene>();
     title.overlay.Reset(m_hero_name, vfs, &m_spu_synth);
@@ -356,7 +356,7 @@ void ShellHost::EnterTitle(const io::Vfs* vfs) {
     m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
 }
 
-void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_spawn) {
+void SceneHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_spawn) {
     m_memory.ResetScene(true);
     FieldScene field{};
     field.area_id = area_id;
@@ -446,7 +446,7 @@ void InitBattleBossOverlay(const sim::EntityStore& reg,
 
 } // namespace
 
-void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool scripted) {
+void SceneHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool scripted) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
     EnsureDefaultParty();
@@ -496,7 +496,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-void ShellHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept {
+void SceneHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept {
     m_window_style = cfg.window_skin;
     m_message_speed = cfg.message_speed;
     m_mono_sound = !cfg.stereo;
@@ -506,7 +506,7 @@ void ShellHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::Formati
     SyncAudioMix();
 }
 
-void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
+void SceneHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
                           Span<const menu::MasterDollEntry> unlocked_masters) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
@@ -544,7 +544,7 @@ void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-void ShellHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
+void SceneHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     CaptureReturnLocation();
     MenuScene menu_scene{};
     menu_scene.in_dungeon = in_dungeon;
@@ -559,7 +559,7 @@ void ShellHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-void ShellHost::EnterInn(const menu::InnOffer& offer) {
+void SceneHost::EnterInn(const menu::InnOffer& offer) {
     CaptureReturnLocation();
     InnScene inn{};
     inn.controller.Open(offer);
@@ -567,7 +567,7 @@ void ShellHost::EnterInn(const menu::InnOffer& offer) {
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-void ShellHost::EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
+void SceneHost::EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
     CaptureReturnLocation();
     ShopScene shop{};
     shop.controller.Open(store_index, content, cfg);
@@ -575,7 +575,7 @@ void ShellHost::EnterShop(u32 store_index, const GameContent& content, const men
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
+bool SceneHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
                               u16 return_from_area) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
@@ -597,7 +597,7 @@ bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
     return true;
 }
 
-bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
+bool SceneHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
     FishingScene fishing{};
@@ -617,7 +617,7 @@ bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* cata
     return true;
 }
 
-void ShellHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::CatalogView* catalog) {
+void SceneHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::CatalogView* catalog) {
     CaptureReturnLocation();
     m_memory.ResetScene(true);
     FairyVillageScene village{};
@@ -634,7 +634,7 @@ void ShellHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::Catal
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-bool ShellHost::QuickSave() {
+bool SceneHost::QuickSave() {
     if (std::holds_alternative<TitleScene>(m_scene) || std::holds_alternative<BattleScene>(m_scene)) return false;
     if (!SaveToSlot(extras::kQuickSaveSlot)) return false;
     ShowToast("Quick-Saved");
@@ -642,14 +642,14 @@ bool ShellHost::QuickSave() {
     return true;
 }
 
-bool ShellHost::QuickLoad() {
+bool SceneHost::QuickLoad() {
     if (!LoadFromSlot(extras::kQuickSaveSlot)) return false;
     ShowToast("Quick-Loaded");
     PlaySfxCue(sfx::kConfirm);
     return true;
 }
 
-bool ShellHost::SwapPartyMember(usize active_idx, usize reserve_idx) {
+bool SceneHost::SwapPartyMember(usize active_idx, usize reserve_idx) {
     if (active_idx >= m_roster.active_members.size() || reserve_idx >= m_roster.reserve_members.size()) return false;
     std::swap(m_roster.active_members[active_idx], m_roster.reserve_members[reserve_idx]);
     if (active_idx == 0u && !m_roster.active_members.empty()) {
@@ -663,7 +663,7 @@ bool ShellHost::SwapPartyMember(usize active_idx, usize reserve_idx) {
     return true;
 }
 
-void ShellHost::SetPartyLimit(u32 limit) {
+void SceneHost::SetPartyLimit(u32 limit) {
     m_enhanced.party_limit = limit;
     if (limit > 0u) {
         while (m_roster.active_members.size() > limit) {
@@ -679,7 +679,7 @@ void ShellHost::SetPartyLimit(u32 limit) {
     extras::OnPartyStateAchievements(m_achievements, m_roster.active_members.size(), 1, m_tick_count);
 }
 
-void ShellHost::ApplyEnhancedVanillaCaps(bool vanilla) noexcept {
+void SceneHost::ApplyEnhancedVanillaCaps(bool vanilla) noexcept {
     m_enhanced.vanilla_caps = vanilla;
     m_scaling_state.vanilla_caps = vanilla;
 }

@@ -3,7 +3,7 @@
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +65,7 @@ constexpr u8 kMaxEnemyDeathTicks = 240u;
     return party.size();
 }
 
-[[nodiscard]] Vec3 ResolveCombatantWorldPos(const ShellHost& host, const BattleScene& battle,
+[[nodiscard]] Vec3 ResolveCombatantWorldPos(const SceneHost& host, const BattleScene& battle,
                                             sim::Entity entity) noexcept {
     const auto& party = host.Roster().active_members;
     const auto& layout = battle::CombatResolver::FormationSpec(battle.formation);
@@ -83,7 +83,7 @@ constexpr u8 kMaxEnemyDeathTicks = 240u;
     return kDefaultSpellTarget;
 }
 
-void RevertAllActiveDragons(ShellHost& host) {
+void RevertAllActiveDragons(SceneHost& host) {
     auto& reg = host.Registry();
     for (const sim::Entity member : host.Roster().active_members) {
         if (reg.valid(member)) {
@@ -92,7 +92,7 @@ void RevertAllActiveDragons(ShellHost& host) {
     }
 }
 
-void CleanupBattleState(ShellHost& host, BattleScene& battle, party::BattleOutcome outcome) {
+void CleanupBattleState(SceneHost& host, BattleScene& battle, party::BattleOutcome outcome) {
     RevertAllActiveDragons(host);
     auto& reg = host.Registry();
     for (const sim::Entity member : host.Roster().active_members) {
@@ -192,7 +192,7 @@ void SyncBossPartsFromEnemies(const sim::EntityStore& reg, const story::boss::Bo
     }
 }
 
-void StepBossProgram(ShellHost& host, BattleScene& battle) {
+void StepBossProgram(SceneHost& host, BattleScene& battle) {
     if (battle.encounter_id == 1u) {
         story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::Tick, 0u,
                                                  static_cast<u16>(battle.scheduler.RoundNumber()), false, 0u);
@@ -218,7 +218,7 @@ void RefreshEnemyTargetPool(const sim::EntityStore& reg, BattleScene& battle) {
 
 namespace {
 
-[[nodiscard]] u8 ResolveBattlerSlot(const ShellHost& host, const BattleScene& battle, sim::Entity actor) noexcept {
+[[nodiscard]] u8 ResolveBattlerSlot(const SceneHost& host, const BattleScene& battle, sim::Entity actor) noexcept {
     const auto& party = host.Roster().active_members;
     for (usize i = 0u; i < party.size(); ++i) {
         if (party[i] == actor) return static_cast<u8>(i);
@@ -230,7 +230,7 @@ namespace {
     return 0u;
 }
 
-void TriggerTurnActionEffects(ShellHost& host, BattleScene& battle, sim::Entity actor, sim::Entity target,
+void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, sim::Entity actor, sim::Entity target,
                               ActionKind kind, u32 action_id) {
     const u8 battler_slot = ResolveBattlerSlot(host, battle, actor);
     if (battle.encounter_id == 1u) {
@@ -271,7 +271,7 @@ void SnapshotRoundHp(const sim::EntityStore& reg, Span<const sim::Entity> enemie
     }
 }
 
-void BeginExecutePhase(ShellHost& host, BattleScene& battle) {
+void BeginExecutePhase(SceneHost& host, BattleScene& battle) {
     battle.phase = BattlePhase::Execute;
     battle.round_initialized = false;
     battle.exec_actor = sim::kNullEntity;
@@ -283,7 +283,7 @@ void BeginExecutePhase(ShellHost& host, BattleScene& battle) {
     StepBossProgram(host, battle);
 }
 
-void PerformExamineAction(ShellHost& host, BattleScene& battle, sim::Entity target) {
+void PerformExamineAction(SceneHost& host, BattleScene& battle, sim::Entity target) {
     const auto& reg = host.Registry();
     for (usize i = 0u; i < battle.enemies.size() && i < battle.enemy_defs.size(); ++i) {
         if (battle.enemies[i] != target) continue;
@@ -319,7 +319,7 @@ void PerformExamineAction(ShellHost& host, BattleScene& battle, sim::Entity targ
     return {};
 }
 
-void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, sim::Entity caster, u32 ability_id) {
+void TryLearnObservedEnemySkill(SceneHost& host, BattleScene& battle, sim::Entity caster, u32 ability_id) {
     if (ability_id == 0u) return;
     auto& reg = host.Registry();
     const auto* caster_comb = reg.try_get<Combatant>(caster);
@@ -347,7 +347,7 @@ void TryLearnObservedEnemySkill(ShellHost& host, BattleScene& battle, sim::Entit
     }
 }
 
-void CommitPlayerCommand(ShellHost& host, BattleScene& battle, const battle::RingResult& res) {
+void CommitPlayerCommand(SceneHost& host, BattleScene& battle, const battle::RingResult& res) {
     const auto& party = host.Roster().active_members;
     const auto& reg = host.Registry();
     if (battle.active_actor_index >= party.size()) return;
@@ -437,7 +437,7 @@ void EmitHpDeltaPopups(const sim::EntityStore& reg, Span<const sim::Entity> acto
     }
 }
 
-void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
+void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
     battle.level_ups.clear();
     auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
@@ -489,7 +489,7 @@ void ApplyVictoryLevelUps(ShellHost& host, BattleScene& battle) {
     }
 }
 
-void StepDragonUpkeep(ShellHost& host, BattleScene& battle) {
+void StepDragonUpkeep(SceneHost& host, BattleScene& battle) {
     auto& reg = host.Registry();
     for (const sim::Entity m : host.Roster().active_members) {
         if (!reg.valid(m)) continue;
@@ -503,7 +503,7 @@ void StepDragonUpkeep(ShellHost& host, BattleScene& battle) {
     }
 }
 
-void ApplyBattleRoundRegen(ShellHost& host, BattleScene& battle) {
+void ApplyBattleRoundRegen(SceneHost& host, BattleScene& battle) {
     const auto& scaling = host.ScalingState();
     if (!scaling.IsActive()) return;
     auto& reg = host.Registry();
@@ -531,7 +531,7 @@ void ApplyBattleRoundRegen(ShellHost& host, BattleScene& battle) {
     }
 }
 
-void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::CombatOptions& combat_opts) {
+void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::CombatOptions& combat_opts) {
     auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     EmitHpDeltaPopups(reg, battle.enemies, battle.round_prev_enemy_hp, false, battle);
@@ -594,7 +594,7 @@ void FinalizeBattleRound(ShellHost& host, BattleScene& battle, const battle::Com
                                                                                       : kTurnAnimDurationTicks;
 }
 
-void UpdateTurnActionBanner(ShellHost& host, BattleScene& battle, const battle::ScheduledTurn& next, u32 action_id) {
+void UpdateTurnActionBanner(SceneHost& host, BattleScene& battle, const battle::ScheduledTurn& next, u32 action_id) {
     if (next.extra_turn) {
         battle.banner = std::format("{} - EX Turn!", MemberDisplayName(host.Registry(), next.actor));
         host.PlaySfxCue(sfx::kConfirm);
@@ -615,7 +615,7 @@ void UpdateTurnActionBanner(ShellHost& host, BattleScene& battle, const battle::
     }
 }
 
-void BeginNextScheduledTurn(ShellHost& host, BattleScene& battle) {
+void BeginNextScheduledTurn(SceneHost& host, BattleScene& battle) {
     const auto queue = battle.scheduler.Queue();
     const usize cursor = battle.scheduler.Cursor();
     if (cursor >= queue.size()) return;
@@ -639,7 +639,7 @@ void BeginNextScheduledTurn(ShellHost& host, BattleScene& battle) {
     TriggerTurnActionEffects(host, battle, battle.exec_actor, battle.exec_target, battle.exec_kind, action_id);
 }
 
-bool ResolveBattleImpactTick(ShellHost& host, BattleScene& battle, battle::CombatOptions& combat_opts) {
+bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::CombatOptions& combat_opts) {
     auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     host.Bus().FlushType<DamageDealt>();
@@ -687,7 +687,7 @@ bool ResolveBattleImpactTick(ShellHost& host, BattleScene& battle, battle::Comba
     return false;
 }
 
-void StepExecuteBattlePhase(ShellHost& host, BattleScene& battle) {
+void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
     auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     const battle::TurnOrderOptions order_opts{};
@@ -784,7 +784,7 @@ void AdvanceEnemyDeathTimers(const sim::EntityStore& reg, BattleScene& battle) n
     }
 }
 
-void ApplyBattleEndingScenarioVars(ShellHost& host, const BattleScene& battle) noexcept {
+void ApplyBattleEndingScenarioVars(SceneHost& host, const BattleScene& battle) noexcept {
     if (battle.ending_decision.set_sub_step) {
         host.ScenarioState().sub_step = battle.ending_decision.sub_step;
     }
@@ -793,7 +793,7 @@ void ApplyBattleEndingScenarioVars(ShellHost& host, const BattleScene& battle) n
     }
 }
 
-void StepVictoryBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+void StepVictoryBattlePhase(SceneHost& host, BattleScene& battle, bool ack) {
     AdvanceEnemyDeathTimers(host.Registry(), battle);
     if (!ack) return;
     host.PlaySfxCue(sfx::kConfirm);
@@ -808,7 +808,7 @@ void StepVictoryBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
     }
 }
 
-void StepEscapedBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+void StepEscapedBattlePhase(SceneHost& host, BattleScene& battle, bool ack) {
     if (ack || battle.action_ticks == 0u) {
         CleanupBattleState(host, battle, party::BattleOutcome::ReturnToArea);
         host.ReturnToField();
@@ -817,7 +817,7 @@ void StepEscapedBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
     }
 }
 
-void StepDefeatBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
+void StepDefeatBattlePhase(SceneHost& host, BattleScene& battle, bool ack) {
     if (!ack) return;
     const bool to_area = battle.ending_decision.exit == BossEndingExit::ToArea ||
                          (host.SavedReturnLocation().valid && IsDevRoomArea(host.SavedReturnLocation().area_id));
@@ -834,7 +834,7 @@ void StepDefeatBattlePhase(ShellHost& host, BattleScene& battle, bool ack) {
     }
 }
 
-bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed) {
+bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed) {
     const bool ack = (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u;
     switch (battle.phase) {
     case BattlePhase::Victory:
@@ -856,7 +856,7 @@ bool StepNonCommandBattlePhase(ShellHost& host, BattleScene& battle, u32 pressed
     return false;
 }
 
-void AutoCommitRemainingParty(ShellHost& host, BattleScene& battle) {
+void AutoCommitRemainingParty(SceneHost& host, BattleScene& battle) {
     const auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     const sim::Entity target = FirstLiving(reg, battle.enemies);
@@ -870,7 +870,7 @@ void AutoCommitRemainingParty(ShellHost& host, BattleScene& battle) {
     BeginExecutePhase(host, battle);
 }
 
-void HandleCancelledMember(ShellHost& host, BattleScene& battle) {
+void HandleCancelledMember(SceneHost& host, BattleScene& battle) {
     if (battle.committed.empty()) return;
     const sim::Entity prev_actor = battle.committed.back().first;
     battle.committed.pop_back();
@@ -887,7 +887,7 @@ void HandleCancelledMember(ShellHost& host, BattleScene& battle) {
     host.PlaySfxCue(sfx::kCancel);
 }
 
-bool TryAutoCommitBerserkMember(ShellHost& host, BattleScene& battle) {
+bool TryAutoCommitBerserkMember(SceneHost& host, BattleScene& battle) {
     const auto& reg = host.Registry();
     const auto& party = host.Roster().active_members;
     if (battle.active_actor_index >= party.size()) return false;
@@ -916,7 +916,7 @@ bool TryAutoCommitBerserkMember(ShellHost& host, BattleScene& battle) {
 
 } // namespace
 
-void ShellHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f64 fixed_dt) {
+void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f64 fixed_dt) {
     battle.anim_tick += 1u;
     if (battle.hurt_flash_ticks > 0u) --battle.hurt_flash_ticks;
     if (battle.examine_ticks > 0u) --battle.examine_ticks;

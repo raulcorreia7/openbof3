@@ -1,12 +1,12 @@
 #include <engine/core/fs/files.hpp>
 #include <engine/core/fs/source_mount.hpp>
-#include <engine/core/iso/iso_mount.hpp>
+#include <engine/core/iso/mount.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/name_table.hpp>
 
 #ifdef ENGINE_PLATFORM_HAS_ZIP
-  #include <engine/core/zip/zip_file_mount.hpp>
+  #include <engine/core/zip/file_mount.hpp>
 #endif
 
 #include <algorithm>

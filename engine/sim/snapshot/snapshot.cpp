@@ -3,7 +3,7 @@
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
 
-#include "snapshot_format.hpp"
+#include "format.hpp"
 
 #include <algorithm>
 #include <cstring>

@@ -4,7 +4,7 @@
 // declarative ScenarioBeatSpec tables, ending credits, and New Game+ carryover.
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>

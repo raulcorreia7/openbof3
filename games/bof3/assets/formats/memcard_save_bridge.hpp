@@ -4,7 +4,7 @@
 // and the uncapped, versioned io::SaveArchive container (schema = 1).
 
 #include <bof3/assets/formats/memcard.hpp>
-#include <engine/core/save/save_archive.hpp>
+#include <engine/core/save/archive.hpp>
 
 #include <expected>
 #include <span>

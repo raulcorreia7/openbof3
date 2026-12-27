@@ -3,7 +3,7 @@
 // [bof3:story.areas] Unified area descriptors, camera rails, and minigames (AREA000..AREA200).
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/story/story_registry.hpp>
+#include <bof3/story/registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <utility>

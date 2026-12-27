@@ -1,6 +1,6 @@
 #include <bof3/assets/formats/emi.hpp>
 
-#include "ffi_internal.hpp"
+#include "internal.hpp"
 
 #include <cstring>
 

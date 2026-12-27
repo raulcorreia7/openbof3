@@ -1,8 +1,8 @@
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
-#include <engine/core/save/save_archive.hpp>
-#include <engine/core/vfs/vfs_mount.hpp>
+#include <engine/core/save/archive.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <cstring>
 #include <doctest/doctest.h>

@@ -1,6 +1,6 @@
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -259,7 +259,7 @@ void CaptureSceneIntoSnapshot(const sim::EntityStore& reg, const SceneVariant& s
 
 } // namespace
 
-save::WorldSnapshot ShellHost::CaptureSnapshot() const {
+save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     save::WorldSnapshot snap{};
     snap.game_mode = static_cast<u8>(ActiveSceneKind());
     snap.return_mode = static_cast<u8>(SceneKind::Field);
@@ -310,7 +310,7 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     return snap;
 }
 
-bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
+bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_hero_name = snap.hero_name;
     m_tick_count = snap.tick_count;
     m_save_count = snap.save_count;
@@ -372,7 +372,7 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     return true;
 }
 
-void ShellHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
+void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
     auto& reg = m_world.Registry();
     const auto kind = static_cast<SceneKind>(snap.game_mode);
     if (kind == SceneKind::Battle && snap.battle.in_battle) {
@@ -417,19 +417,19 @@ void ShellHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
     }
 }
 
-save::SaveGame ShellHost::BuildSaveGame() const {
+save::SaveGame SceneHost::BuildSaveGame() const {
     save::SaveGame game = CaptureSnapshot();
     game.game_mode = static_cast<u8>(SceneKind::Field);
     return game;
 }
 
-bool ShellHost::ApplySaveGame(const save::SaveGame& game) {
+bool SceneHost::ApplySaveGame(const save::SaveGame& game) {
     save::SaveGame restored = game;
     restored.game_mode = static_cast<u8>(SceneKind::Field);
     return RestoreSnapshot(restored);
 }
 
-bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
+bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
     const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
     if (m_memcards[port_idx].size() != save::kPs1MemCardSize) {
@@ -460,7 +460,7 @@ bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     return true;
 }
 
-bool ShellHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
+bool SceneHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
     const auto idx = static_cast<usize>(slot_1_based - 1u);
     if (port == save::MemoryCardPort::Port1 && m_save_slots[idx].has_value()) {
@@ -476,13 +476,13 @@ bool ShellHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
     return false;
 }
 
-usize ShellHost::Serialize(std::vector<byte>& out_bytes) const {
+usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     const save::WorldSnapshot snap = CaptureSnapshot();
     out_bytes = save::SerializeWorldSnapshot(snap);
     return out_bytes.size();
 }
 
-bool ShellHost::Deserialize(ByteSpan bytes) {
+bool SceneHost::Deserialize(ByteSpan bytes) {
     const auto parsed = save::DeserializeWorldSnapshot(bytes);
     if (!parsed.has_value()) return false;
     return RestoreSnapshot(*parsed);

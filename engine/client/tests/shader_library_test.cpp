@@ -1,6 +1,6 @@
 #include <engine/client/shader_library.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/core/vfs/vfs_mount.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -34,9 +34,9 @@ TEST_CASE("shader_library embeds all built-in shader modules") {
     CHECK(EmbeddedShaderCount() >= 14u);
     CHECK(FindEmbeddedShader("common/scene_header.glsl").has_value());
     CHECK(FindEmbeddedShader("scene/scene.vert").has_value());
-    CHECK(FindEmbeddedShader("scene/scene_world.vert").has_value());
+    CHECK(FindEmbeddedShader("scene/world.vert").has_value());
     CHECK(FindEmbeddedShader("post/present_crt.frag").has_value());
-    CHECK(FindEmbeddedShader("ui/ui_overlay.frag").has_value());
+    CHECK(FindEmbeddedShader("ui/overlay.frag").has_value());
     CHECK_FALSE(FindEmbeddedShader("missing/nope.frag").has_value());
 }
 

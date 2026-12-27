@@ -1,7 +1,7 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/ui_art.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <utility>
 
@@ -86,7 +86,7 @@ void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_coun
 
 } // namespace
 
-bool ShellHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services) {
+bool SceneHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services) {
     std::vector<byte> buf;
     if (!ReadVfsBytes(services, kCookedHeaderPath, kMaxCookedChunkBytes, buf)) return false;
     const auto hdr = DecodeCookedHeader(buf);
@@ -118,7 +118,7 @@ bool ShellHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services
     return true;
 }
 
-void ShellHost::RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept {
+void SceneHost::RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept {
     if (!m_cooked_content || m_cooked_content->load_area_fn != &LoadCookedAreaFromVfsThunk ||
         m_cooked_content->area_source_ctx == nullptr) {
         return;
@@ -126,7 +126,7 @@ void ShellHost::RefreshCookedVfsServices(const sdk::HostServiceTable* services) 
     static_cast<VfsCookedAreaSource*>(m_cooked_content->area_source_ctx)->services = services;
 }
 
-void ShellHost::AttachContentFromServices(const sdk::HostServiceTable* services) {
+void SceneHost::AttachContentFromServices(const sdk::HostServiceTable* services) {
     m_content = nullptr;
     if (sdk::SupportsVFS(services)) {
         if (services->vfs->get_content != nullptr) {
@@ -166,7 +166,7 @@ void ShellHost::AttachContentFromServices(const sdk::HostServiceTable* services)
     }
 }
 
-void ShellHost::HydrateDefaultSpuBank() {
+void SceneHost::HydrateDefaultSpuBank() {
     if (m_spu_bank_loaded) return;
     // Upload a finite one-shot 16-byte PS1 ADPCM impulse block at address 0x0000 (shift=0, filter=0, end=0x01)
     // so headless/SPU-only fallback produces brief non-zero PCM without an infinite sustaining drone.
@@ -177,7 +177,7 @@ void ShellHost::HydrateDefaultSpuBank() {
     m_spu_bank_loaded = true;
 }
 
-void ShellHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services) {
+void SceneHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services) {
     if (!m_rules_registered) {
         bof3::core::RegisterLuauRulePipelines(m_world.Rules());
         m_rules_registered = true;
@@ -190,7 +190,7 @@ void ShellHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services)
     SyncAudioMix();
 }
 
-void ShellHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept {
+void SceneHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept {
     constexpr u32 kEncounterDividend = 256u;
     constexpr u32 kMinEncounterSteps = 8u;
     constexpr u32 kMaxEncounterSteps = 48u;
@@ -206,7 +206,7 @@ void ShellHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, 
     field.controller.SetEncounterZone(base, base / 2u, false);
 }
 
-void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
+void SceneHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
     if (!sdk::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
     const MusicZone* zone = area.Zone(pos);
     if (zone == nullptr) return;
@@ -221,7 +221,7 @@ void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
     }
 }
 
-void ShellHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept {
+void SceneHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept {
     if (m_video_stream == 0u) return;
     if (sdk::SupportsVideo(services) && services->video->close != nullptr) {
         services->video->close(services->host, m_video_stream);
@@ -229,7 +229,7 @@ void ShellHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept
     m_video_stream = 0u;
 }
 
-void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
+void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_current_area = nullptr;
     m_current_area_index = field.area_id;
     m_render.uploaded_stamps.clear();

@@ -28,11 +28,11 @@ engine_library(engine_client
 		editor/platform.cpp
 		editor/input_map.cpp
 		audio/audio.cpp
-		audio/audio_mix.cpp
-		audio/audio_reverb.cpp
+		audio/mix.cpp
+		audio/reverb.cpp
 		audio/decode.cpp
 		audio/sdl_stream.cpp
-		audio/audio_simd.cpp
+		audio/simd.cpp
 		ui/rml_backend.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp

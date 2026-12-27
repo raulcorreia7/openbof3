@@ -20,7 +20,7 @@ add_library(bof3_render STATIC
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
-	scene/scene_host.cpp
+	scene/host.cpp
 	scene/session.cpp
 	scene/battle.cpp
 	scene/battle_menu.cpp
@@ -95,12 +95,12 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_test(NAME bof3_render_tests COMMAND bof3_render_tests)
 	set_tests_properties(bof3_render_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_shell_tests
-		tests/shell_test.cpp
+	add_executable(bof3_scene_tests
+		tests/scene_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
-	target_include_directories(bof3_shell_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-	target_link_libraries(bof3_shell_tests PRIVATE bof3::render engine::test_main engine::warnings)
-	add_test(NAME bof3_shell_tests COMMAND bof3_shell_tests)
-	set_tests_properties(bof3_shell_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	target_include_directories(bof3_scene_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+	target_link_libraries(bof3_scene_tests PRIVATE bof3::render engine::test_main engine::warnings)
+	add_test(NAME bof3_scene_tests COMMAND bof3_scene_tests)
+	set_tests_properties(bof3_scene_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

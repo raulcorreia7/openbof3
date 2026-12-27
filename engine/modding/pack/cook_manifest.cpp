@@ -2,7 +2,7 @@
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
-#include "pack_internal.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

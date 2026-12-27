@@ -3,13 +3,13 @@
 set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_story STATIC
-	scenarios/scenario_runner.cpp
-	scenarios/scenarios_act1.cpp
-	scenarios/scenarios_childhood.cpp
-	scenarios/scenarios_adult.cpp
-	areas/area_catalog.cpp
-	areas/area_catalog_adult.cpp
-	areas/area_minigames.cpp
+	scenarios/runner.cpp
+	scenarios/act1.cpp
+	scenarios/childhood.cpp
+	scenarios/adult.cpp
+	areas/catalog.cpp
+	areas/catalog_adult.cpp
+	areas/minigames.cpp
 	encounters/battle_flow.cpp
 	encounters/bosses_data.cpp
 	encounters/bosses_handlers.cpp
@@ -23,7 +23,7 @@ target_sources(bof3_story PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS "${_games_root}"
 	FILES
-		story_registry.hpp
+		registry.hpp
 		source_catalog.hpp
 		scenarios/scenario.hpp
 		areas/area.hpp

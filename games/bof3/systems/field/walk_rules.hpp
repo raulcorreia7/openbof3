@@ -14,4 +14,4 @@
 #include <bof3/systems/field/walk_step.hpp>
 #include <bof3/systems/field/walk_velocity.hpp>
 #include <bof3/systems/party/ladder_policy.hpp>
-#include <bof3/systems/party/party_modes_policy.hpp>
+#include <bof3/systems/party/modes_policy.hpp>

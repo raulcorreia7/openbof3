@@ -1,7 +1,7 @@
 #include <bof3/render/scene/world_map_render.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -213,7 +213,7 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
     }
 }
 
-void ShellHost::RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const {
+void SceneHost::RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const {
     sim::Entity leader = m_roster.leader;
     if (leader == sim::kNullEntity && !m_roster.active_members.empty()) {
         leader = m_roster.active_members.front();
@@ -262,7 +262,7 @@ void ShellHost::RenderCampScene(const sdk::HostServiceTable* services, const Cam
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const {
+void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const {
     const u64 atlas_tex_id = kAtlasTexBaseId + wm.world_area_id;
     const FieldMap* fm = wm.controller.ActiveFieldMap();
     if (fm != nullptr && fm->atlas_width > 0u && fm->atlas_height > 0u) {
@@ -288,7 +288,7 @@ void ShellHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const {
+void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const {
     m_render.chrome.clear_color = kFishingClearColor;
     ApplyCameraAndEnvironment(services, kFishingCamTarget, kFishingClearColor);
     m_render.emitter.BeginFrame();
@@ -336,7 +336,7 @@ void ShellHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const {
+void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const {
     constexpr usize kMaxVisibleFairies = 5u;
     constexpr usize kFairySpriteStride = 6u;
     constexpr f32 kFairyStartX = 32.0f;
@@ -377,7 +377,7 @@ void ShellHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
     Submit2DAndSprites(services, m_render, m_fade);
 }
 
-void ShellHost::RenderMenuScene(const sdk::HostServiceTable* services, const MenuScene& menu_scene) const {
+void SceneHost::RenderMenuScene(const sdk::HostServiceTable* services, const MenuScene& menu_scene) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     menu::CampMenuConfig cfg = menu_scene.config;
@@ -397,7 +397,7 @@ void ShellHost::RenderMenuScene(const sdk::HostServiceTable* services, const Men
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderInnScene(const sdk::HostServiceTable* services, const InnScene& inn) const {
+void SceneHost::RenderInnScene(const sdk::HostServiceTable* services, const InnScene& inn) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     ui::RenderInn(inn.controller, m_ui_presenter, m_render.ui_batch, m_roster, m_inventory, ActiveWindowSkin(),
@@ -406,7 +406,7 @@ void ShellHost::RenderInnScene(const sdk::HostServiceTable* services, const InnS
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
-void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const ShopScene& shop) const {
+void SceneHost::RenderShopScene(const sdk::HostServiceTable* services, const ShopScene& shop) const {
     ClearWorldDrawState(services);
     m_render.ui_batch.Clear();
     if (m_content != nullptr) {
@@ -419,7 +419,7 @@ void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
 
 namespace {
 
-[[nodiscard]] extras::ExtraHudBossInfo QueryActiveBossHudInfo(const ShellHost& host) noexcept {
+[[nodiscard]] extras::ExtraHudBossInfo QueryActiveBossHudInfo(const SceneHost& host) noexcept {
     const auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
     if (battle == nullptr || battle->enemies.empty()) return {};
     const bool is_boss = host.Bosses().Find(battle->encounter_id) != nullptr ||
@@ -438,7 +438,7 @@ namespace {
 
 } // namespace
 
-void ShellHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
+void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     const OverlayFramePlan plan = BuildCurrentOverlayPlan(false);
     const extras::ExtraHudOverlayLayout layout =
         extras::BuildExtraHudOverlayLayout(plan, m_enhanced, m_scaling_state, m_toast, QueryActiveBossHudInfo(*this));

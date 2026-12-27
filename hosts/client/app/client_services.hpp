@@ -2,7 +2,7 @@
 
 #include <engine/client/hd2d_post.hpp>
 #include <engine/core/asset_store.hpp>
-#include <engine/core/memory/memory_context.hpp>
+#include <engine/core/memory/context.hpp>
 #include <engine/core/random/rng.hpp>
 
 namespace client {
