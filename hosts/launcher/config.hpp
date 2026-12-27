@@ -17,6 +17,10 @@ struct LauncherConfig {
     core::Str vsync{"adaptive"};
     core::Str ui_backend{"overlay"};
     core::i32 dragon_tier = -1;
+    core::i32 party_limit = -1;
+    core::i32 encounter_rate = -1;
+    core::i32 exp_mult = -1;
+    core::i32 currency_mult = -1;
     core::u32 fps = 60u;
     core::u32 scale = 0u;
     bool widescreen = false;
@@ -24,6 +28,8 @@ struct LauncherConfig {
     bool windowed = false;
     bool mute = false;
     bool vanilla = false;
+    bool auto_battle = false;
+    bool no_autosave = false;
     std::vector<core::Str> packs{};
     std::vector<core::Str> mods{};
     std::vector<core::Str> providers{};

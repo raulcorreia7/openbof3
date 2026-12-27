@@ -4,6 +4,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_systems STATIC
 	core/area_cache.cpp
+	core/bof3_achievements.cpp
 	core/catalog_view.cpp
 	core/flag_bank.cpp
 	core/game_rand.cpp
@@ -53,7 +54,9 @@ target_sources(bof3_systems PUBLIC
 	BASE_DIRS "${_games_root}"
 	FILES
 		core/area_cache.hpp
+		core/bof3_achievements.hpp
 		core/catalog_view.hpp
+		core/enhanced_settings.hpp
 		core/flag_bank.hpp
 		core/game_rand.hpp
 		core/play_clock.hpp

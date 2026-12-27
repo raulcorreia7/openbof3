@@ -86,6 +86,10 @@ bool TryParseModeFlag(StrView arg, Options& opts) {
     } else if (arg == "--vanilla" || arg == "--deterministic") {
         opts.vanilla = true;
         opts.fluid = false;
+    } else if (arg == "--auto-battle") {
+        opts.auto_battle = true;
+    } else if (arg == "--no-autosave") {
+        opts.no_autosave = true;
     } else {
         return false;
     }
@@ -163,17 +167,19 @@ u32 ParseRewindFrames(const char* value) {
     return static_cast<u32>(frames);
 }
 
+i32 ParseIntRange(const char* value, long min_val, long max_val, const char* err_msg) {
+    if (value == nullptr || *value == '\0') throw std::invalid_argument(err_msg);
+    char* end = nullptr;
+    const long parsed = std::strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0') || parsed < min_val || parsed > max_val) {
+        throw std::invalid_argument(err_msg);
+    }
+    return static_cast<i32>(parsed);
+}
+
 i32 ParseDragonTier(const char* value) {
     constexpr long kMaxDragonTier = 20;
-    if (value == nullptr || *value == '\0') {
-        throw std::invalid_argument("expected --dragon-tier in [0, 20]");
-    }
-    char* end = nullptr;
-    const long tier = std::strtol(value, &end, 10);
-    if (end == value || (end != nullptr && *end != '\0') || tier < 0 || tier > kMaxDragonTier) {
-        throw std::invalid_argument("expected --dragon-tier in [0, 20]");
-    }
-    return static_cast<i32>(tier);
+    return ParseIntRange(value, 0, kMaxDragonTier, "expected --dragon-tier in [0, 20]");
 }
 
 Str ValidateLogLevel(StrView lvl) {
@@ -243,6 +249,20 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
         opts.present_hz = ParsePresentHz(value, opts.fluid);
     } else if (arg == "--dragon-tier") {
         opts.dragon_tier = ParseDragonTier(value);
+    } else if (arg == "--party-limit") {
+        constexpr long kMaxPartyLimit = 32;
+        opts.party_limit = ParseIntRange(value, 0, kMaxPartyLimit, "expected --party-limit in [0, 32]");
+    } else if (arg == "--encounter-rate") {
+        constexpr long kMaxEncounterRate = 400;
+        opts.encounter_rate = ParseIntRange(value, 0, kMaxEncounterRate, "expected --encounter-rate in [0, 400]");
+    } else if (arg == "--exp-mult") {
+        constexpr long kMinMult = 25;
+        constexpr long kMaxMult = 1000;
+        opts.exp_mult = ParseIntRange(value, kMinMult, kMaxMult, "expected --exp-mult in [25, 1000]");
+    } else if (arg == "--currency-mult") {
+        constexpr long kMinMult = 25;
+        constexpr long kMaxMult = 1000;
+        opts.currency_mult = ParseIntRange(value, kMinMult, kMaxMult, "expected --currency-mult in [25, 1000]");
     } else if (arg == "--rewind-frames") {
         opts.rewind_frames = ParseRewindFrames(value);
     } else if (arg == "--size") {

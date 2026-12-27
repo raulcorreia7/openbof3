@@ -235,6 +235,21 @@ bool LoadHeadlessGameModule(sim::SimWorld& world, sim::GameHost& game_host, io::
     if (opts.dragon_tier >= 0) {
         (void)game_host.ExecDevCommand("dragon_tier " + std::to_string(opts.dragon_tier), ignored_reply);
     }
+    if (opts.party_limit >= 0) {
+        (void)game_host.ExecDevCommand("party_limit " + std::to_string(opts.party_limit), ignored_reply);
+    }
+    if (opts.encounter_rate >= 0) {
+        (void)game_host.ExecDevCommand("encounter_rate " + std::to_string(opts.encounter_rate), ignored_reply);
+    }
+    if (opts.exp_mult >= 0) {
+        (void)game_host.ExecDevCommand("exp_mult " + std::to_string(opts.exp_mult), ignored_reply);
+    }
+    if (opts.currency_mult >= 0) {
+        (void)game_host.ExecDevCommand("currency_mult " + std::to_string(opts.currency_mult), ignored_reply);
+    }
+    if (opts.auto_battle) (void)game_host.ExecDevCommand("auto_battle on", ignored_reply);
+    if (opts.no_autosave) (void)game_host.ExecDevCommand("autosave off", ignored_reply);
+    if (opts.vanilla) (void)game_host.ExecDevCommand("vanilla on", ignored_reply);
     return true;
 }
 

@@ -91,6 +91,8 @@ void ScaleEnemyAttributes(const ScalingRuntimeState& state, const Enemy& def, ::
 
 [[nodiscard]] std::vector<Enemy> BuildScaledRewardDefs(const ScalingRuntimeState& state,
                                                        ::core::Span<const Enemy> enemy_defs,
-                                                       ::core::i32 party_avg_level, bool encounter_is_boss);
+                                                       ::core::i32 party_avg_level, bool encounter_is_boss,
+                                                       ::core::i32 exp_mult_pct = 100,
+                                                       ::core::i32 currency_mult_pct = 100);
 
 } // namespace bof3::battle

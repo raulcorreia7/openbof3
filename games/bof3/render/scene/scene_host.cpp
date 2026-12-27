@@ -508,6 +508,10 @@ ShellHost::~ShellHost() {
 
 bool ShellHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     m_services = services;
+    if (m_achievements.TotalCount() == 0u) {
+        bof3::core::RegisterBof3Achievements(m_achievements);
+    }
+    m_unlocked_scratch.reserve(16u);
     AttachContentFromServices(services);
     EnsureDefaultParty();
     InitializeModdingAndAudio(services);
@@ -679,8 +683,13 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     }
 
     CheckFieldPortalsAndMusic(field, area);
-    if (!IsDevRoomArea(field.area_id) && report.swirl_completed && !area.units.empty()) {
-        TriggerAreaEncounter(*this, area);
+    if (!IsDevRoomArea(field.area_id) && report.swirl_completed && !area.units.empty() &&
+        m_enhanced.encounter_rate_pct > 0) {
+        constexpr i32 kFullEncounterRate = 100;
+        const bool trigger = m_enhanced.encounter_rate_pct >= kFullEncounterRate ||
+                             static_cast<i32>(m_game_rand.Range(0u, static_cast<u32>(kFullEncounterRate - 1))) <
+                                 m_enhanced.encounter_rate_pct;
+        if (trigger) TriggerAreaEncounter(*this, area);
     }
 }
 
@@ -725,6 +734,24 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
                                f64 fixed_dt) {
     ++m_tick_count;
     m_play_seconds += fixed_dt;
+    m_toast.Tick();
+    if (m_achievements.HasPendingUnlocks()) {
+        m_unlocked_scratch.clear();
+        m_achievements.DrainNewlyUnlocked(m_unlocked_scratch);
+        if (!m_unlocked_scratch.empty()) {
+            if (const auto* def = m_achievements.FindDef(m_unlocked_scratch.front())) {
+                std::array<char, bof3::core::HudToastState::kCapacity> buf{};
+                const auto res =
+                    std::format_to_n(buf.data(), static_cast<isize>(buf.size() - 1u), "Unlocked: {}", def->title);
+                ShowToast(StrView{buf.data(), static_cast<usize>(res.out - buf.data())});
+            }
+        }
+    }
+    if ((pressed & sdk::kInputSave) != 0u) {
+        (void)QuickSave();
+    } else if ((pressed & sdk::kInputLoad) != 0u) {
+        (void)QuickLoad();
+    }
     if (m_game_clock.Mode() == bof3::core::TickMode::Gameplay30Hz) {
         m_play_clock.play_clock = bof3::core::PlayClock::Advance(m_play_clock.play_clock);
     }

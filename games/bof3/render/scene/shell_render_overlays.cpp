@@ -393,6 +393,7 @@ void ShellHost::RenderMenuScene(const sdk::HostServiceTable* services, const Men
     };
     ui::RenderCampMenu(menu_scene.camp_menu, m_ui_presenter, m_render.ui_batch, bindings,
                        static_cast<u32>(m_tick_count), static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
+    AppendScenePhaseHudOverlays(m_render.ui_batch);
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
@@ -401,6 +402,7 @@ void ShellHost::RenderInnScene(const sdk::HostServiceTable* services, const InnS
     m_render.ui_batch.Clear();
     ui::RenderInn(inn.controller, m_ui_presenter, m_render.ui_batch, m_roster, m_inventory, ActiveWindowSkin(),
                   static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+    AppendScenePhaseHudOverlays(m_render.ui_batch);
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
 }
 
@@ -411,7 +413,72 @@ void ShellHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
         ui::RenderShop(shop.controller, m_ui_presenter, m_render.ui_batch, *m_content, m_inventory, ActiveWindowSkin(),
                        static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h, &m_world.Registry(), &m_roster);
     }
+    AppendScenePhaseHudOverlays(m_render.ui_batch);
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
+}
+
+namespace {
+
+void AppendBossHpBarOverlay(const ShellHost& host, const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& batch,
+                            const ViewportCanvas& canvas, ui::WindowSkin skin, u32 viewport_w, u32 viewport_h) {
+    const auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    if (battle == nullptr || battle->enemies.empty()) return;
+    const bool is_boss = host.Bosses().Find(battle->encounter_id) != nullptr ||
+                         (!battle->enemy_defs.empty() && battle->enemy_defs.front().boss);
+    if (!is_boss) return;
+    const sim::Entity boss_e = battle->enemies.front();
+    const auto& reg = host.Registry();
+    const auto* vit = reg.valid(boss_e) ? reg.try_get<party::Vitals>(boss_e) : nullptr;
+    const auto* res = reg.valid(boss_e) ? reg.try_get<party::ResolvedAttributes>(boss_e) : nullptr;
+    if (vit == nullptr || res == nullptr || res->max_hp <= 0 || vit->hp <= 0) return;
+
+    constexpr u32 kOverlayWinLayer = ui::kDefaultWindowLayer + 6u;
+    constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
+    constexpr f32 kSmallPx = 7.5f;
+    constexpr ui::ChromeRect kBossRect{70.0f, 24.0f, 180.0f, 20.0f};
+    constexpr ui::ChromeRect kBossBar{76.0f, 36.0f, 168.0f, 4.0f};
+    presenter.DrawWindow(batch, skin, canvas, kBossRect, kOverlayWinLayer);
+    const f32 ratio = std::clamp(static_cast<f32>(vit->hp) / static_cast<f32>(res->max_hp), 0.0f, 1.0f);
+    ui::RetailUiPresenter::DrawGauge(batch, canvas, kBossBar, ratio, kHurtFlashColor, kOverlayWinLayer + 1u);
+    const StrView boss_name = (!battle->enemy_defs.empty() && !battle->enemy_defs.front().name.empty())
+                                  ? StrView{battle->enemy_defs.front().name}
+                                  : StrView{"Boss"};
+    const auto hp_line = FormatStack("{} {}/{}", boss_name, vit->hp, res->max_hp);
+    (void)presenter.DrawText(batch, canvas, kBossRect.x + 6.0f, kBossRect.y + 3.0f, kSmallPx, hp_line.View(),
+                             kWhiteColor, kOverlayTextLayer, viewport_w, viewport_h);
+}
+
+} // namespace
+
+void ShellHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
+    const OverlayFramePlan plan = BuildCurrentOverlayPlan(false);
+    if (!plan.allow_gameplay_hud && !plan.allow_gameplay_notices && !plan.allow_dragon_tier_badge) return;
+
+    const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
+    const ui::WindowSkin skin = ActiveWindowSkin();
+    constexpr u32 kOverlayWinLayer = ui::kDefaultWindowLayer + 6u;
+    constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
+    constexpr f32 kSmallPx = 7.5f;
+
+    if (plan.allow_dragon_tier_badge && m_enhanced.show_dragon_tier_badge &&
+        (m_scaling_state.dragon_tier > 0 || m_scaling_state.active_curve != sim::scaling::ScaleCurve::Off)) {
+        constexpr ui::ChromeRect kDtRect{258.0f, 6.0f, 56.0f, 16.0f};
+        m_ui_presenter.DrawWindow(batch, skin, canvas, kDtRect, kOverlayWinLayer);
+        const auto dt_label = FormatStack("DT {}", m_scaling_state.dragon_tier);
+        (void)m_ui_presenter.DrawText(batch, canvas, kDtRect.x + 6.0f, kDtRect.y + 4.0f, kSmallPx, dt_label.View(),
+                                      kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+    }
+
+    if (plan.allow_gameplay_notices && m_toast.Active()) {
+        constexpr ui::ChromeRect kToastRect{76.0f, 6.0f, 168.0f, 16.0f};
+        m_ui_presenter.DrawWindow(batch, skin, canvas, kToastRect, kOverlayWinLayer);
+        (void)m_ui_presenter.DrawText(batch, canvas, kToastRect.x + 6.0f, kToastRect.y + 4.0f, kSmallPx, m_toast.View(),
+                                      kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+    }
+
+    if (plan.allow_gameplay_hud && m_enhanced.show_boss_hp_bar) {
+        AppendBossHpBarOverlay(*this, m_ui_presenter, batch, canvas, skin, m_viewport_w, m_viewport_h);
+    }
 }
 
 } // namespace bof3::scene

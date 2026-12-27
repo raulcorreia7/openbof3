@@ -280,6 +280,82 @@ bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     return WriteBufferReply(json, out_json, capacity, out_size);
 }
 
+[[nodiscard]] bool ParseBoolToken(StrView s, bool& out) noexcept {
+    if (s == "on" || s == "1" || s == "true") {
+        out = true;
+        return true;
+    }
+    if (s == "off" || s == "0" || s == "false") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool TryExecEnhancedSettingCmd(ShellHost& host, StrView verb, StrView rest, char* out_reply,
+                                             usize capacity, usize* out_size) {
+    if (verb == "encounter_rate" || verb == "exp_mult" || verb == "currency_mult" || verb == "zenny_mult") {
+        const auto pct = ParseU32(NextToken(rest));
+        if (!pct.has_value()) return false;
+        auto& enh = host.EnhancedSettings();
+        if (verb == "encounter_rate") {
+            enh.encounter_rate_pct = static_cast<i32>(*pct);
+        } else if (verb == "exp_mult") {
+            enh.exp_mult_pct = static_cast<i32>(*pct);
+        } else {
+            enh.currency_mult_pct = static_cast<i32>(*pct);
+        }
+        enh.Clamp();
+        return WriteBufferReply(std::format("ok: {}={}", verb, *pct), out_reply, capacity, out_size);
+    }
+    if (verb == "auto_battle" || verb == "autosave" || verb == "vanilla") {
+        bool flag = false;
+        if (!ParseBoolToken(NextToken(rest), flag)) return false;
+        if (verb == "auto_battle") host.EnhancedSettings().auto_battle = flag;
+        if (verb == "autosave") host.EnhancedSettings().auto_save_enabled = flag;
+        if (verb == "vanilla") host.ApplyEnhancedVanillaCaps(flag);
+        return WriteBufferReply(std::format("ok: {}={}", verb, flag ? "on" : "off"), out_reply, capacity, out_size);
+    }
+    return false;
+}
+
+[[nodiscard]] bool TryExecEnhancedCommand(ShellHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
+                                          usize* out_size) {
+    if (TryExecEnhancedSettingCmd(host, verb, rest, out_reply, capacity, out_size)) return true;
+    if (verb == "party_limit") {
+        const auto n = ParseU32(NextToken(rest));
+        if (!n.has_value()) return false;
+        host.SetPartyLimit(*n);
+        return WriteBufferReply(std::format("ok: party_limit={}", *n), out_reply, capacity, out_size);
+    }
+    if (verb == "party_swap") {
+        const auto a = ParseU32(NextToken(rest));
+        const auto b = ParseU32(NextToken(rest));
+        if (!a.has_value() || !b.has_value() || !host.SwapPartyMember(*a, *b)) {
+            return WriteBufferReply("refused: invalid party_swap indices", out_reply, capacity, out_size);
+        }
+        return WriteBufferReply(std::format("ok: party_swap {} {}", *a, *b), out_reply, capacity, out_size);
+    }
+    if (verb == "sort_inventory") {
+        party::SortInventory(host.Inventory(), &host.Registry());
+        return WriteBufferReply("ok: inventory sorted", out_reply, capacity, out_size);
+    }
+    if (verb == "quick_save") {
+        return WriteBufferReply(host.QuickSave() ? "ok: quick_saved" : "refused: quick_save", out_reply, capacity,
+                                out_size);
+    }
+    if (verb == "quick_load") {
+        return WriteBufferReply(host.QuickLoad() ? "ok: quick_loaded" : "refused: quick_load", out_reply, capacity,
+                                out_size);
+    }
+    if (verb == "achievements") {
+        return WriteBufferReply(
+            std::format("achievements: {}/{}", host.Achievements().UnlockedCount(), host.Achievements().TotalCount()),
+            out_reply, capacity, out_size);
+    }
+    return false;
+}
+
 bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
     StrView rest = command_line;
     const StrView verb = NextToken(rest);
@@ -287,8 +363,10 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
 
     if (verb == "help") {
         return WriteBufferReply(
-            "commands: help status trace save load open_menu enter_battle enter_world_map enter_fishing "
-            "enter_fairy_village warp precision difficulty dragon_tier dev_room exit_dev_room area_script",
+            "commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
+            "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
+            "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave vanilla achievements "
+            "dev_room exit_dev_room area_script",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {
@@ -341,6 +419,9 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         if (!idx_opt.has_value()) return false;
         const u8 rc = DispatchAreaScript(static_cast<u8>(*idx_opt));
         return WriteBufferReply(std::format("ok: area_script={} rc={}", *idx_opt, rc), out_reply, capacity, out_size);
+    }
+    if (TryExecEnhancedCommand(*this, verb, rest, out_reply, capacity, out_size)) {
+        return true;
     }
     if (TryExecScalingCommand(m_scaling_state, verb, rest, out_reply, capacity, out_size)) {
         return true;

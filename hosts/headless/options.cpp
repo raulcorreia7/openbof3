@@ -35,6 +35,14 @@ bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
         opts.vanilla = true;
         return true;
     }
+    if (arg == "--auto-battle") {
+        opts.auto_battle = true;
+        return true;
+    }
+    if (arg == "--no-autosave") {
+        opts.no_autosave = true;
+        return true;
+    }
     if (arg == "--verify-zero-alloc") {
         opts.verify_zero_alloc = true;
         return true;
@@ -114,6 +122,26 @@ bool ApplyGameplayValueArg(int argc, char** argv, int& index, HostOptions& opts,
         opts.dragon_tier = parsed_tier;
         return true;
     }
+    auto parse_range = [&](const char* flag, i32 min_v, i32 max_v, i32& dst) -> bool {
+        if (!MatchValueArg(argc, argv, index, flag, value)) return false;
+        i32 parsed = -1;
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+        if (ec != std::errc{} || ptr != value.data() + value.size() || parsed < min_v || parsed > max_v) {
+            std::cerr << "headless: expected " << flag << " in [" << min_v << ", " << max_v << "]\n";
+            exit_code = 2;
+            return true;
+        }
+        dst = parsed;
+        return true;
+    };
+    constexpr i32 kMaxPartyLimit = 32;
+    constexpr i32 kMaxEncounterRate = 400;
+    constexpr i32 kMinMult = 25;
+    constexpr i32 kMaxMult = 1000;
+    if (parse_range("--party-limit", 0, kMaxPartyLimit, opts.party_limit)) return true;
+    if (parse_range("--encounter-rate", 0, kMaxEncounterRate, opts.encounter_rate)) return true;
+    if (parse_range("--exp-mult", kMinMult, kMaxMult, opts.exp_mult)) return true;
+    if (parse_range("--currency-mult", kMinMult, kMaxMult, opts.currency_mult)) return true;
     return false;
 }
 

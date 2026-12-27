@@ -182,6 +182,27 @@ TEST_CASE("hosts/client Options parses gamer-first and developer CLI flags with 
     CHECK(opts.gpu_debug);
     CHECK(opts.update_dir == "/updates");
 
+    // Enhanced gameplay CLI flags parse and validate cleanly.
+    char f_pl[] = "--party-limit";
+    char v_pl[] = "7";
+    char f_er[] = "--encounter-rate";
+    char v_er[] = "50";
+    char f_xp[] = "--exp-mult";
+    char v_xp[] = "200";
+    char f_cu[] = "--currency-mult";
+    char v_cu[] = "150";
+    char f_ab[] = "--auto-battle";
+    char f_na[] = "--no-autosave";
+    char* enh_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, f_pl, v_pl,
+                        f_er, v_er, f_xp, v_xp, f_cu, v_cu, f_ab, f_na};
+    const client::Options enh_opts = client::ParseOptions(17, enh_argv);
+    CHECK(enh_opts.party_limit == 7);
+    CHECK(enh_opts.encounter_rate == 50);
+    CHECK(enh_opts.exp_mult == 200);
+    CHECK(enh_opts.currency_mult == 150);
+    CHECK(enh_opts.auto_battle);
+    CHECK(enh_opts.no_autosave);
+
     // Out-of-range --dragon-tier and invalid --vsync are rejected.
     char bad_tier[] = "21";
     char* bad_tier_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg17, bad_tier};

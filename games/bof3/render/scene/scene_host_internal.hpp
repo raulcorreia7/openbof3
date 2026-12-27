@@ -29,7 +29,9 @@
 #include <bof3/systems/battle/scaling_runtime.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
 #include <bof3/systems/core/area_cache.hpp>
+#include <bof3/systems/core/bof3_achievements.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
+#include <bof3/systems/core/enhanced_settings.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/play_clock.hpp>
@@ -580,6 +582,18 @@ public:
     [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
     [[nodiscard]] battle::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
     [[nodiscard]] const battle::ScalingRuntimeState& ScalingState() const noexcept { return m_scaling_state; }
+    [[nodiscard]] bof3::core::EnhancedSettings& EnhancedSettings() noexcept { return m_enhanced; }
+    [[nodiscard]] const bof3::core::EnhancedSettings& EnhancedSettings() const noexcept { return m_enhanced; }
+    [[nodiscard]] ::core::AchievementRegistry& Achievements() noexcept { return m_achievements; }
+    [[nodiscard]] const ::core::AchievementRegistry& Achievements() const noexcept { return m_achievements; }
+    [[nodiscard]] const bof3::core::HudToastState& Toast() const noexcept { return m_toast; }
+    void ShowToast(StrView msg, u32 ticks = bof3::core::kDefaultToastTicks) noexcept { m_toast.Show(msg, ticks); }
+    bool QuickSave();
+    bool QuickLoad();
+    bool SwapPartyMember(usize active_idx, usize reserve_idx);
+    void SetPartyLimit(u32 limit);
+    void ApplyEnhancedVanillaCaps(bool vanilla) noexcept;
+    void AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const;
 
 private:
     void RegisterAllOverlays();
@@ -701,6 +715,10 @@ private:
     script::ActorScriptHost m_actor_script_host{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
     battle::ScalingRuntimeState m_scaling_state{};
+    bof3::core::EnhancedSettings m_enhanced{};
+    bof3::core::HudToastState m_toast{};
+    ::core::AchievementRegistry m_achievements{};
+    std::vector<::core::StrID> m_unlocked_scratch{};
     DevRoomReturnSnapshot m_dev_room_return{};
     FieldMap m_dev_room_map{};
     u8 m_dev_room_level_tier = 0u;

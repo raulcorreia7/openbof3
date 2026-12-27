@@ -2576,4 +2576,84 @@ TEST_CASE("bof3_shell: live battle spawns scale enemy stats and boss part HP acr
     CHECK(part_hp_dt10 > part_hp_dt0);
 }
 
+TEST_CASE(
+    "bof3_shell: Wave 3 QoL (Quick-Save/Load, SortInventory, PartySwap, Auto-Battle, Achievements, ScenePhase HUD)") {
+    ShellHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+    CHECK(host.Achievements().TotalCount() == 12u);
+
+    // TitleScene blocks gameplay HUD/badges via BuildOverlayFramePlan.
+    const OverlayFramePlan title_plan = host.BuildCurrentOverlayPlan(false);
+    CHECK_FALSE(title_plan.allow_gameplay_hud);
+    CHECK_FALSE(title_plan.allow_dragon_tier_badge);
+    CHECK_FALSE(title_plan.allow_gameplay_notices);
+
+    // Quick-Save & Quick-Load round-trip via dev commands.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{10.0f, 0.0f, 14.0f});
+    host.Inventory().currency = 777;
+    char reply[128]{};
+    usize rlen = 0u;
+    REQUIRE(host.ExecDevCommand("quick_save", reply, sizeof(reply), &rlen));
+    CHECK(StrView(reply, rlen).find("ok:") != StrView::npos);
+    host.Inventory().currency = 1;
+    REQUIRE(host.ExecDevCommand("quick_load", reply, sizeof(reply), &rlen));
+    CHECK(host.Inventory().currency == 777);
+
+    // SortInventory deterministically orders stacks.
+    (void)party::AddStack(host.Inventory(), ::core::StrID("item.0.9"), 1);
+    (void)party::AddStack(host.Inventory(), ::core::StrID("item.0.1"), 2);
+    REQUIRE(host.ExecDevCommand("sort_inventory", reply, sizeof(reply), &rlen));
+    CHECK(host.Inventory().stacks.size() >= 2u);
+
+    // PartyLimit moves excess active members into reserve, and party_swap swaps back.
+    auto& reg = host.Registry();
+    for (u16 cid = 1u; cid < 5u; ++cid) {
+        const sim::Entity m = reg.create();
+        reg.emplace<CharacterIdentity>(m, CharacterIdentity{.character_id = cid});
+        reg.emplace<Combatant>(m, Combatant{.slot = static_cast<u8>(cid), .is_ally = true});
+        reg.emplace<party::Vitals>(m, party::Vitals{.hp = 100, .ap = 20});
+        reg.emplace<party::BaseAttributes>(m, party::BaseAttributes{.level = 10, .max_hp = 100, .power = 50});
+        reg.emplace<party::ResolvedAttributes>(
+            m, party::ResolvedAttributes{.max_hp = 100, .power = 50, .agility = 30, .accuracy = 100.0});
+        host.Roster().active_members.push_back(m);
+    }
+    host.SetPartyLimit(3u);
+    CHECK(host.Roster().active_members.size() == 3u);
+    CHECK(host.Roster().reserve_members.size() == 2u);
+    const sim::Entity before_active0 = host.Roster().active_members[0];
+    const sim::Entity before_reserve0 = host.Roster().reserve_members[0];
+    REQUIRE(host.SwapPartyMember(0u, 0u));
+    CHECK(host.Roster().active_members[0] == before_reserve0);
+    CHECK(host.Roster().reserve_members[0] == before_active0);
+
+    // Auto-Battle + victory achievement + toast notice + ScenePhase-gated Gameplay HUD.
+    REQUIRE(host.ExecDevCommand("auto_battle on", reply, sizeof(reply), &rlen));
+    Enemy slime{};
+    slime.id = 1u;
+    slime.name = "Slime";
+    slime.hp = 5;
+    slime.pwr = 1;
+    slime.def = 0;
+    slime.agl = 1;
+    slime.xp = 20;
+    slime.money = 10;
+    const std::array<Enemy, 1> foes{slime};
+    host.EnterBattle(1u, foes, true);
+    for (int t = 0; t < 120; ++t) {
+        host.Tick(&svc, 1.0 / 30.0);
+        const auto* b = std::get_if<BattleScene>(&host.ActiveScene());
+        if (b != nullptr && b->phase == BattlePhase::Victory) break;
+    }
+    const auto* b_after = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(b_after != nullptr);
+    CHECK(b_after->phase == BattlePhase::Victory);
+    CHECK(host.Achievements().IsUnlocked(::core::StrID(bof3::core::achievement_id::kFirstBattle)));
+    host.Tick(&svc, 1.0 / 30.0);
+    CHECK(host.Toast().Active());
+    host.RenderExtract(&svc, 0.5);
+}
+
 } // namespace

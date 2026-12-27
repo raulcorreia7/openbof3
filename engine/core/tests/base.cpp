@@ -1,3 +1,4 @@
+#include <engine/core/achievements.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/checked.hpp>
 #include <engine/core/hash.hpp>
@@ -216,4 +217,36 @@ TEST_CASE("foundation_base_base") {
     TestReader();
     TestHash();
     TestTypes();
+}
+
+TEST_CASE("core::AchievementRegistry registers, tracks progress, unlocks, and round-trips state") {
+    AchievementRegistry reg{};
+    const StrID id_a("ach.first");
+    const StrID id_b("ach.ten");
+    CHECK(reg.Register(
+        AchievementDef{.id = id_a, .title = "First", .description = "First unlock", .target_progress = 1}));
+    CHECK_FALSE(reg.Register(AchievementDef{.id = id_a, .title = "Dup", .description = "Dup", .target_progress = 1}));
+    CHECK(reg.Register(AchievementDef{.id = id_b, .title = "Ten", .description = "Reach 10", .target_progress = 10}));
+    CHECK(reg.TotalCount() == 2u);
+    CHECK(reg.UnlockedCount() == 0u);
+
+    CHECK_FALSE(reg.Increment(id_b, 4, 10u));
+    CHECK_FALSE(reg.IsUnlocked(id_b));
+    CHECK(reg.Increment(id_b, 6, 20u));
+    CHECK(reg.IsUnlocked(id_b));
+    CHECK(reg.Unlock(id_a, 30u));
+    CHECK(reg.UnlockedCount() == 2u);
+
+    std::vector<StrID> drained{};
+    reg.DrainNewlyUnlocked(drained);
+    CHECK(drained.size() == 2u);
+    CHECK_FALSE(reg.HasPendingUnlocks());
+
+    const auto snap = reg.CaptureState();
+    reg.ResetProgress();
+    CHECK(reg.UnlockedCount() == 0u);
+    reg.RestoreState(snap);
+    CHECK(reg.UnlockedCount() == 2u);
+    CHECK(reg.IsUnlocked(id_a));
+    CHECK(reg.IsUnlocked(id_b));
 }

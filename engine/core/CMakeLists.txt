@@ -192,6 +192,7 @@ if(BASE_BUILD_RUNTIME)
 		save/mod_bag_codec.cpp
 		toml/toml.cpp
 		toml/toml_serialize.cpp
+		achievements.cpp
 		asset_store.cpp
 		format/format_registry.cpp
 		format/format_adapters.cpp
@@ -277,6 +278,7 @@ if(BASE_BUILD_RUNTIME)
 			rules/rule_pipeline.hpp
 			save/mod_bag_codec.hpp
 			toml/toml.hpp
+			achievements.hpp
 			asset_store.hpp
 			format_adapters.hpp
 			format/format.hpp

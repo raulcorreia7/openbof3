@@ -29,9 +29,15 @@ struct HostOptions {
     Str oracle_trace;
     std::vector<Str> providers;
     core::i32 dragon_tier = -1;
+    core::i32 party_limit = -1;
+    core::i32 encounter_rate = -1;
+    core::i32 exp_mult = -1;
+    core::i32 currency_mult = -1;
     core::u64 seed = 0xC0FFEE42ULL;
     u32 ticks = kDefaultHeadlessTicks;
     bool vanilla = false;
+    bool auto_battle = false;
+    bool no_autosave = false;
     bool verify_zero_alloc = false;
     bool verify_formats = false;
     bool physics = false;

@@ -117,4 +117,19 @@ Opt<sim::Entity> UnequipSlot(sim::EntityStore& reg, sim::Entity actor, Inventory
     return std::nullopt;
 }
 
+void SortInventory(Inventory& inventory, const sim::EntityStore* reg) {
+    std::ranges::stable_sort(inventory.stacks, [](const ItemStack& a, const ItemStack& b) noexcept {
+        return a.item_id.hash < b.item_id.hash;
+    });
+    if (reg != nullptr) {
+        std::ranges::stable_sort(inventory.unique_items, [&](sim::Entity a, sim::Entity b) noexcept {
+            const auto* ua = reg->try_get<UniqueItem>(a);
+            const auto* ub = reg->try_get<UniqueItem>(b);
+            if (ua == nullptr || ub == nullptr) return ua != nullptr;
+            if (ua->display_name != ub->display_name) return ua->display_name < ub->display_name;
+            return ua->prototype_id.hash < ub->prototype_id.hash;
+        });
+    }
+}
+
 } // namespace bof3::party

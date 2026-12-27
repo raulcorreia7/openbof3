@@ -343,15 +343,19 @@ void ShellHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
     FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
     m_render.chrome.clear_color = SafeColor(area.clear_color);
+    m_render.ui_batch.Clear();
     if (field.dialogue_box.Active()) {
-        m_render.ui_batch.Clear();
         ui::RenderDialogueBox(field.dialogue_box, m_ui_presenter, m_render.ui_batch, ActiveWindowSkin(),
                               static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+    }
+    AppendScenePhaseHudOverlays(m_render.ui_batch);
+    if (!m_render.ui_batch.sprites.empty() || !m_render.ui_batch.quads.empty() || !m_render.ui_batch.labels.empty()) {
+        const bool had_ui_sprites = !m_render.ui_batch.sprites.empty();
         m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(),
                                 m_render.ui_batch.sprites.end());
         m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
         m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
-        if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
+        if (had_ui_sprites && sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
             (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
         }
     }
@@ -719,6 +723,7 @@ void ShellHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     hud_view.submenu.selected_index = battle.submenu_cursor >= win_start ? (battle.submenu_cursor - win_start) : 0u;
     ui::RenderBattleHud(m_ui_presenter, m_render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
     RenderBattleOverlayWindows(battle, m_content, m_ui_presenter, m_render.ui_batch, skin, m_viewport_w, m_viewport_h);
+    AppendScenePhaseHudOverlays(m_render.ui_batch);
 
     m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(), m_render.ui_batch.sprites.end());
     m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());

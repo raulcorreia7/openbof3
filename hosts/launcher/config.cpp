@@ -47,8 +47,32 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
     tbl.Set(key, toml::Value{std::move(arr)});
 }
 
+[[nodiscard]] Expected<bool, Str> TryApplyIntFlag(StrView flag, StrView val, LauncherConfig& cfg) {
+    i32* dst = nullptr;
+    if (flag == "--dragon-tier") {
+        dst = &cfg.dragon_tier;
+    } else if (flag == "--party-limit") {
+        dst = &cfg.party_limit;
+    } else if (flag == "--encounter-rate") {
+        dst = &cfg.encounter_rate;
+    } else if (flag == "--exp-mult") {
+        dst = &cfg.exp_mult;
+    } else if (flag == "--currency-mult") {
+        dst = &cfg.currency_mult;
+    } else {
+        return false;
+    }
+    const auto parsed = ParseI32(val);
+    if (!parsed) return std::unexpected(Str{"invalid integer for "} + Str{flag} + ": " + Str{val});
+    *dst = *parsed;
+    return true;
+}
+
 [[nodiscard]] Expected<void, Str> ApplyValueFlag(StrView flag, StrView val, LauncherConfig& cfg,
                                                  LauncherCliMeta& meta) {
+    const auto int_res = TryApplyIntFlag(flag, val, cfg);
+    if (!int_res) return std::unexpected(int_res.error());
+    if (*int_res) return {};
     if (flag == "--config") {
         meta.config_path = Str{val};
     } else if (flag == "--client") {
@@ -67,10 +91,6 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
         cfg.vsync = Str{val};
     } else if (flag == "--ui-backend") {
         cfg.ui_backend = Str{val};
-    } else if (flag == "--dragon-tier") {
-        const auto parsed = ParseI32(val);
-        if (!parsed) return std::unexpected(Str{"invalid integer for --dragon-tier: "} + Str{val});
-        cfg.dragon_tier = *parsed;
     } else if (flag == "--fps") {
         const auto parsed = ParseU32(val);
         if (!parsed) return std::unexpected(Str{"invalid integer for --fps: "} + Str{val});
@@ -104,6 +124,10 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
         cfg.mute = true;
     } else if (flag == "--vanilla") {
         cfg.vanilla = true;
+    } else if (flag == "--auto-battle") {
+        cfg.auto_battle = true;
+    } else if (flag == "--no-autosave") {
+        cfg.no_autosave = true;
     } else if (flag == "--save-config") {
         meta.save_config = true;
     } else if (flag == "--print-command") {
@@ -116,6 +140,17 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
         return false;
     }
     return true;
+}
+
+void LoadConfigGameplayFields(const toml::Table& t, LauncherConfig& cfg) {
+    if (auto n = t.GetI64("dragon_tier")) cfg.dragon_tier = static_cast<i32>(*n);
+    if (auto n = t.GetI64("party_limit")) cfg.party_limit = static_cast<i32>(*n);
+    if (auto n = t.GetI64("encounter_rate")) cfg.encounter_rate = static_cast<i32>(*n);
+    if (auto n = t.GetI64("exp_mult")) cfg.exp_mult = static_cast<i32>(*n);
+    if (auto n = t.GetI64("currency_mult")) cfg.currency_mult = static_cast<i32>(*n);
+    if (auto b = t.GetBool("vanilla")) cfg.vanilla = *b;
+    if (auto b = t.GetBool("auto_battle")) cfg.auto_battle = *b;
+    if (auto b = t.GetBool("no_autosave")) cfg.no_autosave = *b;
 }
 
 } // namespace
@@ -138,14 +173,13 @@ core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path)
     if (auto s = t.GetString("difficulty")) cfg.difficulty = Str{*s};
     if (auto s = t.GetString("vsync")) cfg.vsync = Str{*s};
     if (auto s = t.GetString("ui_backend")) cfg.ui_backend = Str{*s};
-    if (auto n = t.GetI64("dragon_tier")) cfg.dragon_tier = static_cast<i32>(*n);
     if (auto n = t.GetI64("fps"); n && *n > 0) cfg.fps = static_cast<u32>(*n);
     if (auto n = t.GetI64("scale"); n && *n >= 0) cfg.scale = static_cast<u32>(*n);
     if (auto b = t.GetBool("widescreen")) cfg.widescreen = *b;
     if (auto b = t.GetBool("fullscreen")) cfg.fullscreen = *b;
     if (auto b = t.GetBool("windowed")) cfg.windowed = *b;
     if (auto b = t.GetBool("mute")) cfg.mute = *b;
-    if (auto b = t.GetBool("vanilla")) cfg.vanilla = *b;
+    LoadConfigGameplayFields(t, cfg);
     ReadStringArray(t, "packs", cfg.packs);
     ReadStringArray(t, "mods", cfg.mods);
     ReadStringArray(t, "providers", cfg.providers);
@@ -162,6 +196,10 @@ core::Expected<void, core::Str> SaveLauncherConfig(core::StrView path, const Lau
     t.Set("vsync", toml::Value{cfg.vsync});
     t.Set("ui_backend", toml::Value{cfg.ui_backend});
     t.Set("dragon_tier", toml::Value{static_cast<i64>(cfg.dragon_tier)});
+    t.Set("party_limit", toml::Value{static_cast<i64>(cfg.party_limit)});
+    t.Set("encounter_rate", toml::Value{static_cast<i64>(cfg.encounter_rate)});
+    t.Set("exp_mult", toml::Value{static_cast<i64>(cfg.exp_mult)});
+    t.Set("currency_mult", toml::Value{static_cast<i64>(cfg.currency_mult)});
     t.Set("fps", toml::Value{static_cast<i64>(cfg.fps)});
     t.Set("scale", toml::Value{static_cast<i64>(cfg.scale)});
     t.Set("widescreen", toml::Value{cfg.widescreen});
@@ -169,6 +207,8 @@ core::Expected<void, core::Str> SaveLauncherConfig(core::StrView path, const Lau
     t.Set("windowed", toml::Value{cfg.windowed});
     t.Set("mute", toml::Value{cfg.mute});
     t.Set("vanilla", toml::Value{cfg.vanilla});
+    t.Set("auto_battle", toml::Value{cfg.auto_battle});
+    t.Set("no_autosave", toml::Value{cfg.no_autosave});
     WriteStringArray(t, "packs", cfg.packs);
     WriteStringArray(t, "mods", cfg.mods);
     WriteStringArray(t, "providers", cfg.providers);
@@ -210,6 +250,10 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     if (!cfg.vsync.empty() && cfg.vsync != "adaptive") push_kv("--vsync", cfg.vsync);
     if (!cfg.ui_backend.empty() && cfg.ui_backend != "overlay") push_kv("--ui-backend", cfg.ui_backend);
     if (cfg.dragon_tier >= 0) push_kv("--dragon-tier", std::to_string(cfg.dragon_tier));
+    if (cfg.party_limit >= 0) push_kv("--party-limit", std::to_string(cfg.party_limit));
+    if (cfg.encounter_rate >= 0) push_kv("--encounter-rate", std::to_string(cfg.encounter_rate));
+    if (cfg.exp_mult >= 0) push_kv("--exp-mult", std::to_string(cfg.exp_mult));
+    if (cfg.currency_mult >= 0) push_kv("--currency-mult", std::to_string(cfg.currency_mult));
     if (cfg.fps > 0u && cfg.fps != 60u) push_kv("--fps", std::to_string(cfg.fps));
     if (cfg.scale > 0u) push_kv("--scale", std::to_string(cfg.scale));
     if (cfg.widescreen) args.emplace_back("--widescreen");
@@ -217,6 +261,8 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     if (cfg.windowed) args.emplace_back("--windowed");
     if (cfg.mute) args.emplace_back("--mute");
     if (cfg.vanilla) args.emplace_back("--vanilla");
+    if (cfg.auto_battle) args.emplace_back("--auto-battle");
+    if (cfg.no_autosave) args.emplace_back("--no-autosave");
     for (const auto& p : cfg.packs) push_kv("--pack", p);
     for (const auto& m : cfg.mods) push_kv("--mod", m);
     for (const auto& pr : cfg.providers) push_kv("--provider", pr);

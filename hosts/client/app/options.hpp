@@ -43,6 +43,8 @@ struct Options {
     bool capture_only = false;
     bool fluid = false;
     bool vanilla = false;
+    bool auto_battle = false;
+    bool no_autosave = false;
     bool dev_mode = false;
     bool editor = false;
     bool gpu_debug = false;
@@ -51,6 +53,10 @@ struct Options {
     bool game_explicit = false;
     bool adapter_explicit = false;
     i32 dragon_tier = -1;
+    i32 party_limit = -1;
+    i32 encounter_rate = -1;
+    i32 exp_mult = -1;
+    i32 currency_mult = -1;
     u32 present_hz = 60u;
     u32 fast_forward = 3u;
     u32 rewind_frames = 0u;

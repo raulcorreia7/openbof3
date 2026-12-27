@@ -371,6 +371,9 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
     }
     m_scene = std::move(field);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+    if (m_enhanced.auto_save_enabled && !IsDevRoomArea(area_id) && m_tick_count > 0u) {
+        if (SaveToSlot(bof3::core::kAutoSaveSlot)) ShowToast("Auto-Saved");
+    }
 }
 
 namespace {
@@ -451,6 +454,7 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     battle.encounter_id = encounter_id;
     battle.scripted = scripted;
     battle.formation = m_battle_formation;
+    battle.auto_battle = m_enhanced.auto_battle;
     battle.enemy_defs.assign(enemies.begin(), enemies.end());
     battle.enemy_death_ticks.assign(battle.enemy_defs.size(), 0u);
     constexpr usize kInitialBattleReserve = 16u;
@@ -628,6 +632,56 @@ void ShellHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::Catal
     village.controller.SetActiveZone(zone);
     m_scene = std::move(village);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+bool ShellHost::QuickSave() {
+    if (std::holds_alternative<TitleScene>(m_scene) || std::holds_alternative<BattleScene>(m_scene)) return false;
+    if (!SaveToSlot(bof3::core::kQuickSaveSlot)) return false;
+    ShowToast("Quick-Saved");
+    PlaySfxCue(sfx::kConfirm);
+    return true;
+}
+
+bool ShellHost::QuickLoad() {
+    if (!LoadFromSlot(bof3::core::kQuickSaveSlot)) return false;
+    ShowToast("Quick-Loaded");
+    PlaySfxCue(sfx::kConfirm);
+    return true;
+}
+
+bool ShellHost::SwapPartyMember(usize active_idx, usize reserve_idx) {
+    if (active_idx >= m_roster.active_members.size() || reserve_idx >= m_roster.reserve_members.size()) return false;
+    std::swap(m_roster.active_members[active_idx], m_roster.reserve_members[reserve_idx]);
+    if (active_idx == 0u && !m_roster.active_members.empty()) {
+        m_roster.leader = m_roster.active_members.front();
+    }
+    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+        SyncFieldPartyForms(*field);
+        SyncFieldPartyPositions(*field, true);
+    }
+    ShowToast("Party Swapped");
+    return true;
+}
+
+void ShellHost::SetPartyLimit(u32 limit) {
+    m_enhanced.party_limit = limit;
+    if (limit > 0u) {
+        while (m_roster.active_members.size() > limit) {
+            const sim::Entity moved = m_roster.active_members.back();
+            m_roster.active_members.pop_back();
+            m_roster.reserve_members.push_back(moved);
+        }
+    }
+    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+        SyncFieldPartyForms(*field);
+        SyncFieldPartyPositions(*field, true);
+    }
+    bof3::core::OnPartyStateAchievements(m_achievements, m_roster.active_members.size(), 1, m_tick_count);
+}
+
+void ShellHost::ApplyEnhancedVanillaCaps(bool vanilla) noexcept {
+    m_enhanced.vanilla_caps = vanilla;
+    m_scaling_state.vanilla_caps = vanilla;
 }
 
 } // namespace bof3::scene

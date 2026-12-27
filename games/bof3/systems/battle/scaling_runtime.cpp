@@ -264,19 +264,26 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
 }
 
 std::vector<Enemy> BuildScaledRewardDefs(const ScalingRuntimeState& state, ::core::Span<const Enemy> enemy_defs,
-                                         ::core::i32 party_avg_level, bool encounter_is_boss) {
+                                         ::core::i32 party_avg_level, bool encounter_is_boss, ::core::i32 exp_mult_pct,
+                                         ::core::i32 currency_mult_pct) {
+    constexpr ::core::i64 kPct = 100;
     std::vector<Enemy> scaled(enemy_defs.begin(), enemy_defs.end());
-    if (!state.IsActive()) return scaled;
     for (Enemy& def : scaled) {
-        const ::core::i32 blvl = static_cast<::core::i32>(std::max<::core::u32>(1u, def.level));
-        const ::core::i32 elvl = ResolveEffectiveEnemyLevel(state, blvl, party_avg_level);
-        const bool is_b = encounter_is_boss || def.boss;
-        def.xp = static_cast<::core::i32>(std::min<::core::i64>(
-            std::numeric_limits<::core::i32>::max(),
-            ScaleBattleReward(state, sim::scaling::RewardKind::EnemyExp, def.xp, blvl, elvl, party_avg_level, is_b)));
-        def.money = static_cast<::core::i32>(std::min<::core::i64>(
-            std::numeric_limits<::core::i32>::max(), ScaleBattleReward(state, sim::scaling::RewardKind::EnemyCurrency,
-                                                                       def.money, blvl, elvl, party_avg_level, is_b)));
+        ::core::i64 xp = def.xp;
+        ::core::i64 money = def.money;
+        if (state.IsActive()) {
+            const ::core::i32 blvl = static_cast<::core::i32>(std::max<::core::u32>(1u, def.level));
+            const ::core::i32 elvl = ResolveEffectiveEnemyLevel(state, blvl, party_avg_level);
+            const bool is_b = encounter_is_boss || def.boss;
+            xp = ScaleBattleReward(state, sim::scaling::RewardKind::EnemyExp, xp, blvl, elvl, party_avg_level, is_b);
+            money = ScaleBattleReward(state, sim::scaling::RewardKind::EnemyCurrency, money, blvl, elvl,
+                                      party_avg_level, is_b);
+        }
+        if (exp_mult_pct != 100) xp = (xp * exp_mult_pct) / kPct;
+        if (currency_mult_pct != 100) money = (money * currency_mult_pct) / kPct;
+        def.xp = static_cast<::core::i32>(std::clamp<::core::i64>(xp, 0, std::numeric_limits<::core::i32>::max()));
+        def.money =
+            static_cast<::core::i32>(std::clamp<::core::i64>(money, 0, std::numeric_limits<::core::i32>::max()));
     }
     return scaled;
 }

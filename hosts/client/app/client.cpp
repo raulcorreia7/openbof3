@@ -366,6 +366,27 @@ void Client::ApplyRuntimeCliOverrides() {
     if (options.dragon_tier >= 0) {
         (void)m_sim.host.ExecDevCommand("dragon_tier " + std::to_string(options.dragon_tier), ignored_reply);
     }
+    if (options.party_limit >= 0) {
+        (void)m_sim.host.ExecDevCommand("party_limit " + std::to_string(options.party_limit), ignored_reply);
+    }
+    if (options.encounter_rate >= 0) {
+        (void)m_sim.host.ExecDevCommand("encounter_rate " + std::to_string(options.encounter_rate), ignored_reply);
+    }
+    if (options.exp_mult >= 0) {
+        (void)m_sim.host.ExecDevCommand("exp_mult " + std::to_string(options.exp_mult), ignored_reply);
+    }
+    if (options.currency_mult >= 0) {
+        (void)m_sim.host.ExecDevCommand("currency_mult " + std::to_string(options.currency_mult), ignored_reply);
+    }
+    if (options.auto_battle) {
+        (void)m_sim.host.ExecDevCommand("auto_battle on", ignored_reply);
+    }
+    if (options.no_autosave) {
+        (void)m_sim.host.ExecDevCommand("autosave off", ignored_reply);
+    }
+    if (options.vanilla) {
+        (void)m_sim.host.ExecDevCommand("vanilla on", ignored_reply);
+    }
 }
 
 void Client::OpenTelemetry() {
