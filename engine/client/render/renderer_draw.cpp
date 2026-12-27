@@ -89,12 +89,42 @@ struct Hd2dCompositeUniforms {
 
 } // namespace
 
+void Renderer::Impl::RetireHdrTargets() noexcept {
+    for (TextureHandle* th : {&hdr_color, &bloom_a, &bloom_b}) {
+        if (*th) {
+            device.DestroyTexture(*th);
+            *th = {};
+        }
+    }
+    hdr_size = {};
+    bloom_size = {};
+}
+
+void Renderer::Impl::RetireOffscreenTargets() noexcept {
+    for (TextureHandle* th : {&scene_color, &depth}) {
+        if (*th) {
+            device.DestroyTexture(*th);
+            *th = {};
+        }
+    }
+    scene_color_size = {};
+    depth_size = {};
+}
+
 bool Renderer::Impl::EnsureSceneColor(UVec2 extent) {
     if (scene_color && scene_color_size == extent) return true;
-    if (scene_color) device.DestroyTexture(scene_color);
-    scene_color_size = extent;
+    if (scene_color) {
+        device.DestroyTexture(scene_color);
+        scene_color = {};
+    }
     scene_color = device.CreateTexture({extent.x, extent.y, 1u, swapchain_format, "scene_color", true, true});
-    return device.Valid(scene_color);
+    if (!device.Valid(scene_color)) {
+        scene_color = {};
+        scene_color_size = {};
+        return false;
+    }
+    scene_color_size = extent;
+    return true;
 }
 
 bool Renderer::Impl::EnsurePresentVertexBuffer() {
@@ -117,38 +147,74 @@ bool Renderer::Impl::EnsurePresentVertexBuffer() {
 
 bool Renderer::Impl::EnsureDepth(UVec2 extent) {
     if (depth && depth_size == extent) return true;
-    if (depth) device.DestroyTexture(depth);
-    depth_size = extent;
+    if (depth) {
+        device.DestroyTexture(depth);
+        depth = {};
+    }
     depth = device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::D32Float, "scene_depth", false, false});
-    return device.Valid(depth);
+    if (!device.Valid(depth)) {
+        depth = {};
+        depth_size = {};
+        return false;
+    }
+    depth_size = extent;
+    return true;
 }
 
 bool Renderer::Impl::EnsureBlackTexture() {
     if (black_tex) return true;
     black_tex = device.CreateTexture({1u, 1u, 1u, TextureFormat::RGBA8Unorm, "black_tex", false, true});
-    if (!device.Valid(black_tex)) return false;
+    if (!device.Valid(black_tex)) {
+        black_tex = {};
+        return false;
+    }
     const std::array<byte, 4> zeros{};
     return device.UploadTextureRgba8(black_tex, ByteSpan{zeros});
 }
 
 bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
-    if (!EnsureBlackTexture()) return false;
+    if (hdr_failed_extent == extent && hdr_failed_need_bloom == need_bloom) return false;
+    auto fail_and_latch = [&]() noexcept {
+        RetireHdrTargets();
+        hdr_failed_extent = extent;
+        hdr_failed_need_bloom = need_bloom;
+        return false;
+    };
+    if (!EnsureBlackTexture()) return fail_and_latch();
     if (!hdr_color || hdr_size != extent) {
-        if (hdr_color) device.DestroyTexture(hdr_color);
-        hdr_size = extent;
+        if (hdr_color) {
+            device.DestroyTexture(hdr_color);
+            hdr_color = {};
+        }
         hdr_color = device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "hdr_color", true, true});
-        if (!device.Valid(hdr_color)) return false;
+        if (!device.Valid(hdr_color)) return fail_and_latch();
+        hdr_size = extent;
     }
-    if (!need_bloom) return true;
+    if (!need_bloom) {
+        for (TextureHandle* th : {&bloom_a, &bloom_b}) {
+            if (*th) {
+                device.DestroyTexture(*th);
+                *th = {};
+            }
+        }
+        bloom_size = {};
+        hdr_failed_extent = {};
+        return true;
+    }
     const UVec2 half{std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
     if (!bloom_a || !bloom_b || bloom_size != half) {
-        if (bloom_a) device.DestroyTexture(bloom_a);
-        if (bloom_b) device.DestroyTexture(bloom_b);
-        bloom_size = half;
+        for (TextureHandle* th : {&bloom_a, &bloom_b}) {
+            if (*th) {
+                device.DestroyTexture(*th);
+                *th = {};
+            }
+        }
         bloom_a = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_a", true, true});
         bloom_b = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_b", true, true});
-        if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return false;
+        if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return fail_and_latch();
+        bloom_size = half;
     }
+    hdr_failed_extent = {};
     return true;
 }
 
@@ -527,10 +593,18 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
     return ok;
 }
 
-bool Renderer::Impl::RenderHdPost(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
+bool Renderer::Impl::RenderLdrScenePass(CommandListHandle cmd, TextureHandle target, UVec2 extent, DisplayRectPx rect,
+                                        Vec4 clear) {
+    const std::array targets{target};
+    device.CmdBeginPass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
+    const bool ok = RenderBatchRange(cmd, extent, rect, false, false, false);
+    device.CmdEndPass(cmd);
+    return ok;
+}
+
+bool Renderer::Impl::RenderHdPost(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
+                                  bool use_bloom) {
     constexpr f32 kDefaultEmissiveGain = 2.5f;
-    const bool use_bloom = post_config.bloom.enabled && device.Valid(bloom_extract_pso) && device.Valid(bloom_blur_pso);
-    if (!EnsureHdrTargets(extent, use_bloom)) return false;
 
     const SceneHdUniforms scene_u{
         Vec4{active_env.ambient_color.x, active_env.ambient_color.y, active_env.ambient_color.z,
@@ -585,33 +659,31 @@ bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 e
     const bool single_present_image = (scene.batches.size() == 1u && scene.batches.front().present_image);
     const bool direct_fast_path =
         single_present_image || (!plan.uses_offscreen_target && filter == PresentationFilter::Nearest);
+    const bool use_bloom = post_config.bloom.enabled && device.Valid(bloom_extract_pso) && device.Valid(bloom_blur_pso);
     if (direct_fast_path) {
-        if (!EnsureDepth(extent)) return false;
-        bool ok = true;
-        if (hd_post_active && !scene.empty() && !single_present_image) {
-            ok = RenderHdPost(cmd, target, extent, clear);
-        } else {
-            const std::array targets{target};
-            device.CmdBeginPass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
-            ok = RenderBatchRange(cmd, extent, plan.present_rect, false, false, false);
-            device.CmdEndPass(cmd);
+        if (!EnsureDepth(extent)) {
+            RetireOffscreenTargets();
+            (void)device.Submit(cmd);
+            return false;
         }
+        const bool run_hdr =
+            hd_post_active && !scene.empty() && !single_present_image && EnsureHdrTargets(extent, use_bloom);
+        const bool ok = run_hdr ? RenderHdPost(cmd, target, extent, clear, use_bloom)
+                                : RenderLdrScenePass(cmd, target, extent, plan.present_rect, clear);
         const auto stats = device.Submit(cmd);
         return ok && stats.pass_count > 0u && (scene.empty() || stats.draw_calls > 0u);
     }
 
     const UVec2 rt_extent = plan.render_extent;
-    if (!EnsureSceneColor(rt_extent) || !EnsureDepth(rt_extent)) return false;
-    bool ok = true;
-    if (hd_post_active && !scene.empty()) {
-        ok = RenderHdPost(cmd, scene_color, rt_extent, clear);
-    } else {
-        const DisplayRectPx rt_rect{0, 0, static_cast<i32>(rt_extent.x), static_cast<i32>(rt_extent.y)};
-        const std::array rt_targets{scene_color};
-        device.CmdBeginPass(cmd, {"scene", rt_targets, depth, true, clear, true, 1.0f});
-        ok = RenderBatchRange(cmd, rt_extent, rt_rect, false, false, false);
-        device.CmdEndPass(cmd);
+    if (!EnsureSceneColor(rt_extent) || !EnsureDepth(rt_extent)) {
+        RetireOffscreenTargets();
+        (void)device.Submit(cmd);
+        return false;
     }
+    const DisplayRectPx rt_rect{0, 0, static_cast<i32>(rt_extent.x), static_cast<i32>(rt_extent.y)};
+    const bool run_hdr = hd_post_active && !scene.empty() && EnsureHdrTargets(rt_extent, use_bloom);
+    bool ok = run_hdr ? RenderHdPost(cmd, scene_color, rt_extent, clear, use_bloom)
+                      : RenderLdrScenePass(cmd, scene_color, rt_extent, rt_rect, clear);
     if (ok) {
         ok = RenderPresentScalePass(cmd, target, plan);
     }

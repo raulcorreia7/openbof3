@@ -316,6 +316,16 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
 
+[[nodiscard]] constexpr UVec2 ClampRenderExtentToLimit(UVec2 extent, u32 max_dim) noexcept {
+    if (max_dim == 0u || (extent.x <= max_dim && extent.y <= max_dim)) return extent;
+    if (extent.x >= extent.y) {
+        const u64 scaled_h = (static_cast<u64>(extent.y) * max_dim) / extent.x;
+        return UVec2{max_dim, static_cast<u32>(std::max<u64>(1u, scaled_h))};
+    }
+    const u64 scaled_w = (static_cast<u64>(extent.x) * max_dim) / extent.y;
+    return UVec2{static_cast<u32>(std::max<u64>(1u, scaled_w)), max_dim};
+}
+
 bool Capture(Device& device, const Texture& target, cstr path);
 
 } // namespace client::detail

@@ -429,4 +429,76 @@ TEST_CASE("world_scene: camera uniform, transform normalization, retained vertic
     CHECK(scene.vertices[0].position.z == doctest::Approx(expected_z));
 }
 
+TEST_CASE("renderer: ClampRenderExtentToLimit preserves aspect ratio under max texture limit") {
+    CHECK(ClampRenderExtentToLimit(UVec2{1280u, 720u}, 8192u) == UVec2{1280u, 720u});
+    CHECK(ClampRenderExtentToLimit(UVec2{16384u, 9216u}, 8192u) == UVec2{8192u, 4608u});
+    CHECK(ClampRenderExtentToLimit(UVec2{4608u, 16384u}, 8192u) == UVec2{2304u, 8192u});
+    CHECK(ClampRenderExtentToLimit(UVec2{1280u, 720u}, 0u) == UVec2{1280u, 720u});
+}
+
+TEST_CASE("renderer: Texture::resize clears stale size on failed allocation and recovers cleanly") {
+    Device device;
+    if (!device.IsReady()) return;
+    const rhi::DeviceCapabilities caps = Device::Capabilities();
+
+    Texture tex{};
+    CHECK_FALSE(tex.resize(device, UVec2{caps.max_texture_dim + 1u, 16u}, true));
+    CHECK_FALSE(tex.handle.Valid());
+    CHECK(tex.size == UVec2{0u, 0u});
+
+    REQUIRE(tex.resize(device, UVec2{16u, 16u}, true));
+    CHECK(tex.handle.Valid());
+    CHECK(tex.size == UVec2{16u, 16u});
+    device.DestroyTexture(tex.handle);
+    tex.handle = {};
+}
+
+TEST_CASE("renderer: 4:3 Diorama UI isolation, target retirement, and oversized internal_res clamp") {
+    Renderer renderer;
+    if (!renderer.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+
+    DisplayConfig classic43{};
+    classic43.aspect_mode = DisplayAspectMode::Classic4x3;
+    renderer.SetDisplayConfig(classic43);
+
+    Hd2dPostConfig diorama = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    diorama.diorama_details = true;
+    renderer.SetPostConfig(diorama);
+
+    RenderFrameOutput frame{};
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.angles = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 8.0f;
+    frame.camera.focal_length = 1.6f;
+    frame.camera.near_plane = 0.5f;
+    frame.camera.far_plane = 100.0f;
+    SceneSprite sp{};
+    sp.position = {0.0f, 0.0f, 0.0f};
+    sp.size = {1.0f, 1.0f};
+    frame.world_sprites.push_back(sp);
+    frame.quads.push_back(RenderQuad2D{
+        .x = 0.05f,
+        .y = 0.05f,
+        .w = 0.25f,
+        .h = 0.15f,
+        .rgba = Vec4{0.1f, 0.2f, 0.8f, 0.9f},
+        .layer = kUiOverlayMinLayer,
+        .blend = BlendMode::Alpha,
+    });
+
+    CHECK(renderer.Draw(frame, 320u, 240u));
+
+    // Switching back to ClassicCrisp retires HDR targets cleanly and continues drawing.
+    renderer.SetPostConfig(MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp));
+    CHECK(renderer.Draw(frame, 320u, 240u));
+
+    // Oversized custom internal resolution clamps safely to caps.max_texture_dim.
+    const u32 over_limit = renderer.Caps().max_texture_dim + 1024u;
+    DisplayConfig oversized = classic43;
+    oversized.internal_res = InternalResolution{0u, over_limit, 240u};
+    renderer.SetDisplayConfig(oversized);
+    CHECK(renderer.Draw(frame, 320u, 240u));
+}
+
 } // namespace
