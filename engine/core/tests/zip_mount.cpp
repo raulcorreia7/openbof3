@@ -2,7 +2,7 @@
 #include <engine/core/fs/files.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
-#include <engine/core/zip/zip_file_mount.hpp>
+#include <engine/core/zip/file_mount.hpp>
 
 #include <array>
 #include <cstdint>

@@ -9,10 +9,12 @@ if(NOT ENGINE_BUILD_BOF3)
 	return()
 endif()
 
-# Strict 4-layer acyclic BOF3 architecture: assets <- systems <- story <- render.
+# Strict acyclic BOF3 architecture: assets <- extras <- systems <- story <- extras/scene <- render.
 add_subdirectory(assets)
+add_subdirectory(extras)
 add_subdirectory(systems)
 add_subdirectory(story)
+add_subdirectory(extras/scene)
 add_subdirectory(render)
 
 if(BUILD_TESTING)

@@ -14,8 +14,8 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/context.hpp>
 #include <engine/core/memory/lru_cache.hpp>
-#include <engine/core/memory/memory_context.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>

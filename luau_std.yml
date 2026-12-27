@@ -1,0 +1,21 @@
+---
+base: luau
+name: luau_std
+
+globals:
+  ecs:
+    any: true
+  data:
+    any: true
+  events:
+    any: true
+  rules:
+    any: true
+  systems:
+    any: true
+  saves:
+    any: true
+  ui:
+    any: true
+  log:
+    any: true

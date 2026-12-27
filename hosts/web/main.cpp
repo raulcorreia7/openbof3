@@ -5,12 +5,12 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <engine/core/zip/zip_file_mount.hpp>
+#include <engine/core/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
 
-#include "web_platform.hpp"
+#include "platform.hpp"
 
 #include <cmath>
 #include <filesystem>

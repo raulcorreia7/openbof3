@@ -47,29 +47,33 @@ struct RecipeRow {
 };
 
 constexpr std::array<RecipeRow, kDragonRecipeCount> kRecipeRows{{
-    {{static_cast<u8>(GeneId::Infinity), static_cast<u8>(GeneId::Trance), static_cast<u8>(GeneId::Radiance)},
+    {{std::to_underlying(GeneId::Infinity), std::to_underlying(GeneId::Trance), std::to_underlying(GeneId::Radiance)},
      DragonSpliceId::TrueKaiser,
      0x00u},
-    {{static_cast<u8>(GeneId::Flame), static_cast<u8>(GeneId::Frost), static_cast<u8>(GeneId::Thunder)},
+    {{std::to_underlying(GeneId::Flame), std::to_underlying(GeneId::Frost), std::to_underlying(GeneId::Thunder)},
      DragonSpliceId::Trygon,
      0x07u},
-    {{static_cast<u8>(GeneId::Miracle), static_cast<u8>(GeneId::Reverse), static_cast<u8>(GeneId::Thorn)},
+    {{std::to_underlying(GeneId::Miracle), std::to_underlying(GeneId::Reverse), std::to_underlying(GeneId::Thorn)},
      DragonSpliceId::Wildfire,
      0x07u},
-    {{static_cast<u8>(GeneId::Infinity), static_cast<u8>(GeneId::Failure), kGeneEmptySlot},
+    {{std::to_underlying(GeneId::Infinity), std::to_underlying(GeneId::Failure), kGeneEmptySlot},
      DragonSpliceId::FailureKaiser,
      0x00u},
-    {{static_cast<u8>(GeneId::Infinity), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::BerserkKaiser, 0x00u},
-    {{static_cast<u8>(GeneId::Failure), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::FailureWhelp, 0x00u},
-    {{static_cast<u8>(GeneId::Fusion), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::Hybrid, 0x00u},
-    {{static_cast<u8>(GeneId::Shadow), static_cast<u8>(GeneId::Trance), kGeneEmptySlot}, DragonSpliceId::Tiamat, 0x00u},
-    {{static_cast<u8>(GeneId::Force), static_cast<u8>(GeneId::Trance), kGeneEmptySlot},
+    {{std::to_underlying(GeneId::Infinity), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::BerserkKaiser, 0x00u},
+    {{std::to_underlying(GeneId::Failure), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::FailureWhelp, 0x00u},
+    {{std::to_underlying(GeneId::Fusion), kGeneEmptySlot, kGeneEmptySlot}, DragonSpliceId::Hybrid, 0x00u},
+    {{std::to_underlying(GeneId::Shadow), std::to_underlying(GeneId::Trance), kGeneEmptySlot},
+     DragonSpliceId::Tiamat,
+     0x00u},
+    {{std::to_underlying(GeneId::Force), std::to_underlying(GeneId::Trance), kGeneEmptySlot},
      DragonSpliceId::Myrmidon,
      0x07u},
-    {{static_cast<u8>(GeneId::Miracle), static_cast<u8>(GeneId::Unknown), kGeneEmptySlot},
+    {{std::to_underlying(GeneId::Miracle), std::to_underlying(GeneId::Unknown), kGeneEmptySlot},
      DragonSpliceId::Mammoth,
      0x07u},
-    {{static_cast<u8>(GeneId::Mutant), static_cast<u8>(GeneId::Unknown), kGeneEmptySlot}, DragonSpliceId::Pygmy, 0x00u},
+    {{std::to_underlying(GeneId::Mutant), std::to_underlying(GeneId::Unknown), kGeneEmptySlot},
+     DragonSpliceId::Pygmy,
+     0x00u},
 }};
 
 struct DragonGeneSeed {
@@ -472,7 +476,7 @@ void DragonCatalog::HydrateFromCatalog(const core::CatalogView& catalog) {
                 const f64 val = core::CatalogView::ReadF64(
                     *rec, kMultKeys[i], static_cast<f64>(splice.multipliers_tenths[i]) / kTenthsScale);
                 splice.multipliers_tenths[i] =
-                    static_cast<u8>(std::clamp<i64>(std::llround(val * kTenthsScale), 0, kMaxMultiplierByte));
+                    ::core::ClampTo<u8>(std::llround(val * kTenthsScale), i64{0}, i64{kMaxMultiplierByte});
             }
         }
     }

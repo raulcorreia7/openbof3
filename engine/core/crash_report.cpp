@@ -1,5 +1,5 @@
 #include <engine/core/crash_report.hpp>
-#include <engine/core/zip/zip_writer.hpp>
+#include <engine/core/zip/writer.hpp>
 
 #include <algorithm>
 #include <chrono>

@@ -31,8 +31,12 @@ public:
     Writer& Key(StrView name);
     Writer& NullValue();
     Writer& value(bool v);
+    Writer& value(i8 v) { return value(i32{v}); }
+    Writer& value(i16 v) { return value(i32{v}); }
     Writer& value(i32 v);
     Writer& value(i64 v);
+    Writer& value(u8 v) { return value(u32{v}); }
+    Writer& value(u16 v) { return value(u32{v}); }
     Writer& value(u32 v);
     Writer& value(u64 v);
     Writer& value(f32 v);

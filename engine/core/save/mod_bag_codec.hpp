@@ -4,7 +4,7 @@
 // SectionKind::ModData sections of io::SaveSlotRecord.
 
 #include <engine/core/memory/mod_bag.hpp>
-#include <engine/core/save/save_archive.hpp>
+#include <engine/core/save/archive.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 

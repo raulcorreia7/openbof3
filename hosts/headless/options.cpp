@@ -2,7 +2,7 @@
 
 #include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/core/zip/zip_file_mount.hpp>
+#include <engine/core/zip/file_mount.hpp>
 #include <engine/modding/pack_planner.hpp>
 
 #include <charconv>

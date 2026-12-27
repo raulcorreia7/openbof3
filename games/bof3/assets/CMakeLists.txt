@@ -6,6 +6,7 @@ add_library(bof3_codecs STATIC
 	codecs/adpcm.cpp
 	codecs/mdec.cpp
 	codecs/mdec_idct.cpp
+	codecs/mdec_ycbcr.cpp
 	codecs/str.cpp
 	codecs/xa.cpp
 )
@@ -25,6 +26,7 @@ target_link_libraries(bof3_codecs
 		engine::io
 		engine::primitives
 	PRIVATE
+		engine::core
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -163,6 +165,7 @@ target_link_libraries(bof3_emi PUBLIC engine::io bof3::formats PRIVATE bof3::gam
 
 add_library(bof3_importer SHARED
 	import/importer_abi.cpp
+	import/mount_provider_abi.cpp
 	import/retail_adapter.cpp
 	import/disc_source.cpp
 	import/disc_source_index.cpp
@@ -227,6 +230,7 @@ target_link_libraries(bof3_importer
 		engine::core
 		bof3::schema
 	PRIVATE
+		engine::game_abi
 		bof3::codecs
 		bof3::emi
 		engine::platform
@@ -305,4 +309,20 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	)
 	add_test(NAME bof3_importer_tests COMMAND bof3_importer_tests)
 	set_tests_properties(bof3_importer_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	add_executable(bof3_mount_provider_tests tests/provider_test.cpp)
+	target_link_libraries(bof3_mount_provider_tests PRIVATE
+		engine::modding
+		engine::core
+		bof3::formats
+		engine::test_main
+		engine::warnings
+	)
+	target_compile_definitions(bof3_mount_provider_tests PRIVATE
+		BOF3_DISC_PROVIDER_PATH="$<TARGET_FILE:bof3_importer>"
+		BOF3_GAME_MODULE_PATH="$<TARGET_FILE:bof3_game>"
+	)
+	add_dependencies(bof3_mount_provider_tests bof3_importer bof3_game)
+	add_test(NAME bof3_mount_provider_tests COMMAND bof3_mount_provider_tests)
+	set_tests_properties(bof3_mount_provider_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

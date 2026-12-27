@@ -70,16 +70,18 @@ inline ByteSpan Entry(const bof3::assets::formats::EmiArchive& archive, u32 addr
     throw std::runtime_error("missing catalog archive entry");
 }
 
+inline constexpr std::array<u8, 32u> kRgb5To8Exact = {
+    0u,   8u,   16u,  24u,  32u,  41u,  49u,  57u,  65u,  74u,  82u,  90u,  98u,  106u, 115u, 123u,
+    131u, 139u, 148u, 156u, 164u, 172u, 180u, 189u, 197u, 205u, 213u, 222u, 230u, 238u, 246u, 255u,
+};
+
 inline void WriteRgb555Rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noexcept {
-    constexpr u32 kChannelBits = 5u;
     constexpr u32 kChannelMask = 31u;
-    constexpr u32 kByteMax = 255u;
-    constexpr u32 kRgbChannels = 3u;
-    for (u32 k = 0; k < kRgbChannels; ++k) {
-        rgba[pixel_offset + k] =
-            static_cast<byte>(((color >> (k * kChannelBits)) & kChannelMask) * kByteMax / kChannelMask);
-    }
-    rgba[pixel_offset + kRgbChannels] = byte{kByteMax};
+    constexpr u8 kOpaqueAlpha = 255u;
+    rgba[pixel_offset + 0u] = static_cast<byte>(kRgb5To8Exact[color & kChannelMask]);
+    rgba[pixel_offset + 1u] = static_cast<byte>(kRgb5To8Exact[(color >> 5u) & kChannelMask]);
+    rgba[pixel_offset + 2u] = static_cast<byte>(kRgb5To8Exact[(color >> 10u) & kChannelMask]);
+    rgba[pixel_offset + 3u] = byte{kOpaqueAlpha};
 }
 
 inline Str CatalogName(ByteSpan bytes) {

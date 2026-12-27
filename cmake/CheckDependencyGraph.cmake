@@ -5,7 +5,7 @@ function(engine_collect_targets directory out)
 	get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
 	foreach(child IN LISTS children)
 		file(RELATIVE_PATH path "${CMAKE_CURRENT_SOURCE_DIR}" "${child}")
-		if(path MATCHES "^(engine|hosts|games|providers|sdk)(/|$)" AND NOT path MATCHES "(^|/)tests(/|$)")
+		if(path MATCHES "^(engine|hosts|games|sdk)(/|$)" AND NOT path MATCHES "(^|/)tests(/|$)")
 			engine_collect_targets("${child}" child_targets)
 			list(APPEND targets ${child_targets})
 		endif()
@@ -87,8 +87,8 @@ function(engine_check_dependency_graph)
 	set(layer_sdk engine_sdk_api engine_sdk_client engine_sdk)
 	set(layer_gameplay bof3_gameplay)
 	set(layer_schema bof3_schema bof3_codecs)
-	set(layer_game bof3_systems bof3_story bof3_render bof3_game)
-	set(layer_adapters bof3_emi bof3_importer bof3_disc_provider)
+	set(layer_game bof3_extras bof3_systems bof3_story bof3_extras_scene bof3_render bof3_game)
+	set(layer_adapters bof3_emi bof3_importer)
 	set(layer_hosts host_headless host_desktop host_web host_launcher host_android_bridge host_android)
 
 	# Siblings cannot rely on each other merely because one is listed first.
@@ -135,8 +135,8 @@ function(engine_check_dependency_graph)
 		get_target_property(kind "${target}" TYPE)
 		get_target_property(directory "${target}" SOURCE_DIR)
 		file(RELATIVE_PATH path "${CMAKE_CURRENT_SOURCE_DIR}" "${directory}")
-		if(path MATCHES "^(engine|hosts|games|providers|sdk)(/|$)" AND NOT kind STREQUAL "UTILITY"
-				AND NOT target MATCHES "(^test_|^base_purity$|_tests?$|_bench(marks)?$)"
+		if(path MATCHES "^(engine|hosts|games|sdk)(/|$)" AND NOT kind STREQUAL "UTILITY"
+				AND NOT target MATCHES "(^test_|^core_purity$|_tests?$|_bench(marks)?$)"
 				AND NOT target IN_LIST present)
 			list(APPEND violations "unclassified target ${target} in ${path}")
 		endif()

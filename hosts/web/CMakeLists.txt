@@ -1,5 +1,5 @@
 add_executable(host_web
-	web_platform.cpp
+	platform.cpp
 	main.cpp
 )
 set_target_properties(host_web PROPERTIES

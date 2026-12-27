@@ -8,7 +8,7 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 
 - **Strict DSO isolation:** Never cross the DSO boundary with `sim::EntityStore` or C++ STL types. Each module owns its internal simulation world and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`), and `GameHost::SaveModuleState` / `RestoreModuleState` drive Play-In-Editor rollback snapshots.
 - **Zero-dependency C++23 wrappers:** [`sdk/abi/include/contract/game_module.hpp`](../../sdk/abi/game_module.hpp) (`namespace contract`, used by `engine/`) and [`sdk/abi/include/sdk/contract.hpp`](../../sdk/abi/contract.hpp) (`namespace sdk`, used by `sdk/` and `games/`) eliminate `Engine*` prefixes from C++ code. Heap allocations route through `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory`.
-- **BOF3 implementation:** [`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp) and [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp) implement the flat `GameModuleContract` contract.
+- **BOF3 implementation:** [`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp) and [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp) implement the flat `GameModuleContract` contract.
 - **Contract verification:** Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp) and [`module_hot_reload_test.cpp`](../../engine/sim/tests/module_hot_reload_test.cpp).
 
 ```text
@@ -72,7 +72,7 @@ sequenceDiagram
 Every step runs in strict order before `DynLib::Close()` unmaps the old code pages:
 
 1. **Module quiesce and state handover:** `GameHost` fires `GameModuleUnloadingEvent`, calls `on_quiesce(&m_services, is_reload)`, and captures `serialize_state()` when `is_reload` is true.
-2. **Unload notification:** Calls `on_unload(&m_services, is_reload)`. For example, [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp) tears down its runtime, presenter cache, uploaded UI texture stamps, and scoped event subscriptions in `SceneHost::Shutdown`.
+2. **Unload notification:** Calls `on_unload(&m_services, is_reload)`. For example, [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp) tears down its runtime, presenter cache, uploaded UI texture stamps, and scoped event subscriptions in `SceneHost::Shutdown`.
 3. **Subscription and storage teardown:** Clears all flat POD event subscriptions (`m_pod_event_subs`) and frees per-activation `m_instance` storage so zero module code pointers remain.
 4. **System teardown:** All `StrID` entries in `m_registered_systems` are removed from `PhaseScheduler`.
 5. **Unmap verification:** `DynLib::Close()` invokes `dlclose()` / `FreeLibrary()` and checks `!GameHost::IsLibraryMapped(old_shadow)`. Reload fails fast if a stray reference pins the old DSO in memory.
@@ -82,7 +82,7 @@ Every step runs in strict order before `DynLib::Close()` unmaps the old code pag
 
 ## Cross-platform dynamic libraries (`.dll` / `.so` / `.dylib`)
 
-Platform loader calls stay isolated inside [`engine/base/include/engine/base/dynlib.hpp`](../../engine/core/dynlib.hpp), [`engine/base/src/dynlib/dynlib_posix.cpp`](../../engine/core/dynlib_posix.cpp), and [`engine/base/src/dynlib/dynlib_win32.cpp`](../../engine/core/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
+Platform loader calls stay isolated inside [`engine/core/dynlib.hpp`](../../engine/core/dynlib.hpp), [`engine/core/dynlib_posix.cpp`](../../engine/core/dynlib_posix.cpp), and [`engine/core/dynlib_win32.cpp`](../../engine/core/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
 
 | Platform | Extension | Load / Unload API                      | Private Shadow Copy                                    | Unmap Verification                                            | Link / Compiler Guard                                                         |
 | -------- | --------- | -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -96,7 +96,7 @@ Platform loader calls stay isolated inside [`engine/base/include/engine/base/dyn
 
 ## Arena memory tiers and cross-boundary ownership
 
-General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `host_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/memory_context.hpp`](../../engine/core/memory/memory_context.hpp)):
+General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `host_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/context.hpp`](../../engine/core/memory/context.hpp)):
 
 | Tier | Type                                  | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
 | ---- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -124,4 +124,4 @@ Simulation state is isolated per world instance without global registries or sha
 2. **Single world instance, zero global registries:** `SimWorld` ([`engine/sim/world.hpp`](../../engine/sim/world.hpp)) groups owned state into segregated nested domain structs (`ECSState`, `RuntimeServices`, `ExecutionState`) holding `sim::EntityStore`, `RelationStore`, `ReflectionCatalog`, `DynamicPodStorage`, `PrefabRegistry`, `EventBus`, `core::MemoryContext`, `ModSaveStore`, `RulePipelineRegistry`, and `PhaseScheduler`. Multiple independent `SimWorld` instances can coexist in the same process (parallel tests, world cloning via `CloneWorld()`, headless servers).
 3. **Explicit per-world reflection and context:** Reflection metadata and world singletons live inside `SimWorld` (`world.Registry().ctx()`, `world.Reflection()`), never in process-wide globals. Verified by [`reflection_snapshot.cpp`](../../engine/sim/tests/reflection_snapshot.cpp).
 4. **Zero mutable file-scope globals in game modules:** All module runtime state lives inside the per-activation `instance_storage` block allocated by `GameHost` and destroyed cleanly in `on_unload`.
-5. **BOF3 module state:** The BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp)) owns a single `sim::SimWorld` with domain state, typed components from [`components.hpp`](../../games/bof3/systems/core/components.hpp), and events from [`events.hpp`](../../games/bof3/systems/core/events.hpp), serializing compact state across `GameHost::ReloadDynamic()` without nested global registries or mutable globals.
+5. **BOF3 module state:** The BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp)) owns a single `sim::SimWorld` with domain state, typed components from [`components.hpp`](../../games/bof3/systems/core/components.hpp), and events from [`events.hpp`](../../games/bof3/systems/core/events.hpp), serializing compact state across `GameHost::ReloadDynamic()` without nested global registries or mutable globals.

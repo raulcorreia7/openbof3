@@ -1,6 +1,6 @@
 #include <bof3/assets/formats/texture.hpp>
 
-#include "ffi_internal.hpp"
+#include "internal.hpp"
 
 #include <cstring>
 #include <limits>

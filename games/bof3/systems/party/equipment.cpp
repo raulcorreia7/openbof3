@@ -7,7 +7,7 @@ namespace {
     // Retail BOF3: Acc1 and Acc2 both accept accessory items (slot index 4 or 5).
     const auto target = static_cast<u32>(slot);
     if (slot == EquipSlot::Acc1 || slot == EquipSlot::Acc2) {
-        return item.slot == static_cast<u32>(EquipSlot::Acc1) || item.slot == static_cast<u32>(EquipSlot::Acc2);
+        return item.slot == std::to_underlying(EquipSlot::Acc1) || item.slot == std::to_underlying(EquipSlot::Acc2);
     }
     return item.slot == target;
 }

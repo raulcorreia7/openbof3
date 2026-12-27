@@ -4,7 +4,7 @@
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/vfs_overlay.hpp>
+#include <engine/core/vfs/overlay.hpp>
 
 namespace client {
 

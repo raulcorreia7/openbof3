@@ -8,7 +8,7 @@
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/rules/attribute_set.hpp>
-#include <engine/core/rules/rule_pipeline.hpp>
+#include <engine/core/rules/pipeline.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -247,24 +247,24 @@ TEST_CASE("rules: RulePipeline Before cancel, Override replace, Modify, and Afte
     };
     core::rules::RulePipeline<EvalCtx> pipe;
     pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::After, 0, [](EvalCtx& c) {
-        c.log.push_back("after");
+        c.log.emplace_back("after");
         return true;
     });
     pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::Modify, 20, [](EvalCtx& c) {
         c.damage += 15;
-        c.log.push_back("modify_late");
+        c.log.emplace_back("modify_late");
         return true;
     });
     pipe.AddHook(core::StrID{"mod.b"}, core::rules::HookPhase::Modify, 10, [](EvalCtx& c) {
         c.damage *= 2;
-        c.log.push_back("modify_early");
+        c.log.emplace_back("modify_early");
         return true;
     });
 
     EvalCtx ctx{};
     const auto out = pipe.Execute(ctx, [](EvalCtx& c) {
         c.damage = 50;
-        c.log.push_back("default");
+        c.log.emplace_back("default");
     });
     CHECK(out == core::rules::PipelineOutcome::Completed);
     CHECK(ctx.damage == 115);
@@ -272,7 +272,7 @@ TEST_CASE("rules: RulePipeline Before cancel, Override replace, Modify, and Afte
 
     pipe.AddHook(core::StrID{"mod.ovr"}, core::rules::HookPhase::Override, 0, [](EvalCtx& c) {
         c.damage = 10;
-        c.log.push_back("override");
+        c.log.emplace_back("override");
         return true;
     });
     EvalCtx ctx2{};

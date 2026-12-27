@@ -3,7 +3,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/checked.hpp>
 #include <engine/core/hash.hpp>
-#include <engine/core/save/save_archive.hpp>
+#include <engine/core/save/archive.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/name_table.hpp>

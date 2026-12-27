@@ -1,0 +1,360 @@
+// [bof3:story.childhood] Childhood chapters: McNeil Manor -> Angel Tower (SCENA02..SCENA07).
+#include <bof3/story/scenarios/scenario.hpp>
+
+#include <array>
+
+namespace bof3::story {
+namespace {
+
+constexpr u16 kFxFirePaletteId = 0x0Cu;
+constexpr u16 kFxPedestalPaletteId = 0x14u;
+constexpr u16 kFxTrapPaletteId = 0x18u;
+constexpr u16 kFxBeaconPaletteId = 0x1Cu;
+constexpr u16 kFxSealPaletteId = 0x20u;
+constexpr u32 kXaTimeskip = 2u;
+
+template <const ScenarioTableSpec& Table> [[nodiscard]] ScenarioProgram MakeTableChapter(StrView slug) {
+    return ScenarioProgram{
+        .scenario_id = Id(Table.chapter),
+        .name = slug,
+        .initial_bgm = Table.bgm,
+        .initial_party = Table.initial_party,
+        .beats = {Table.beats.begin(), Table.beats.end()},
+        .on_init = [](ScenarioHost& host) { InitScenarioTable(host, Table); },
+        .on_frame = [](ScenarioHost& host) { FrameScenarioTable(host, Table); },
+        .probe_position = [](ScenarioHost& host, u16 x, u16 y) { return ProbeScenarioTable(host, Table, x, y); },
+        .dispatch_state = [](ScenarioHost& host, u8 step) { DispatchScenarioTable(host, Table, step); },
+    };
+}
+
+constexpr std::array<ScenarioBeatSpec, 4u> kMcNeilManorBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::McNeilManorArea,
+        .trigger = {54u, 82u},
+        .completion_flag = StoryFlag::ManorApproach,
+        .message_id = 54u,
+        .warp_area = Area::McNeilManorCourtyard,
+        .warp = {49u, 75u},
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::McNeilManor,
+        .alt_trigger_area = Area::McNeilManorCourtyard,
+        .trigger = {60u, 26u},
+        .completion_flag = StoryFlag::AmalgamDefeated,
+        .message_id = 41u,
+        .battle = Encounter::Amalgam,
+        .warp_area = Area::McNeilVillage,
+        .warp = {32u, 22u},
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::CedarWoodsBalioSunder,
+        .alt_trigger_area = Area::McNeilManorRoof,
+        .trigger = {27u, 20u},
+        .completion_flag = StoryFlag::BalioSunderAmbush,
+        .secondary_flag = StoryFlag::ReiTeepoSplit,
+        .message_id = 56u,
+        .battle = Encounter::BalioSunderCapture,
+        .warp_area = Area::CedarWoodsBunyan,
+        .warp = {79u, 26u},
+        .party_preset = PartyPreset::RyuSolo,
+        .palette_id = kFxFirePaletteId,
+        .shake_camera = true,
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::CedarWoodsBunyan,
+        .trigger = {50u, 18u},
+        .completion_flag = StoryFlag::BunyanRecovered,
+        .message_id = 19u,
+        .warp_area = Area::WyndiaWorldMap,
+        .warp = {40u, 53u},
+        .advance_to = Chapter::Wyndia,
+        .fade_out = true,
+    },
+}};
+constexpr ScenarioTableSpec kMcNeilManorTable{
+    .chapter = Chapter::McNeilManor,
+    .bgm = Bgm::McNeilManor,
+    .beats = kMcNeilManorBeats,
+};
+
+constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::WyndiaCastleBasement,
+        .alt_trigger_area = Area::WyndiaCastle,
+        .trigger = {35u, 45u},
+        .completion_flag = StoryFlag::CastleEscaped,
+        .message_id = 32u,
+        .warp_area = Area::WyndiaCastle,
+        .warp = {41u, 39u},
+        .party_preset = PartyPreset::RyuNina,
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::WyndiaLower,
+        .trigger = {24u, 32u},
+        .completion_flag = StoryFlag::HideSeekCleared,
+        .message_id = 47u,
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::WyndianCatacombs,
+        .trigger = {16u, 24u},
+        .completion_flag = StoryFlag::CatacombsCleared,
+        .message_id = 18u,
+        .warp_area = Area::WyndiaBasementTeleporter,
+        .warp = {8u, 8u},
+        .palette_id = kFxPedestalPaletteId,
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::MountBoumoreFirst,
+        .alt_trigger_area = Area::MountBoumoreSecond,
+        .trigger = {28u, 22u},
+        .completion_flag = StoryFlag::BoumoreCrossed,
+        .message_id = 17u,
+        .battle = Encounter::BalioSunderRescue,
+        .warp_area = Area::MomoTowerOutside,
+        .warp = {30u, 36u},
+        .advance_to = Chapter::MomoTower,
+        .shake_camera = true,
+    },
+}};
+constexpr ScenarioTableSpec kWyndiaTable{
+    .chapter = Chapter::Wyndia,
+    .bgm = Bgm::Wyndia,
+    .beats = kWyndiaBeats,
+};
+
+constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::MomoTowerFirstFloor,
+        .alt_trigger_area = Area::MomoTowerOutside,
+        .trigger = {42u, 33u},
+        .completion_flag = StoryFlag::TowerEntered,
+        .message_id = 38u,
+        .party_preset = PartyPreset::RyuNinaMomo,
+        .palette_id = kFxTrapPaletteId,
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::MomoTowerTop,
+        .trigger = {20u, 14u},
+        .completion_flag = StoryFlag::RocketLaunched,
+        .warp_area = Area::RocketLanding,
+        .warp = {14u, 16u},
+        .sfx = Sfx::RocketLaunch,
+        .shake_camera = true,
+        .fade_out = true,
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::Dump,
+        .trigger = {34u, 28u},
+        .completion_flag = StoryFlag::MutantDefeated,
+        .message_id = 11u,
+        .battle = Encounter::Mutant,
+        .warp_area = Area::Plant,
+        .warp = {68u, 33u},
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::Plant,
+        .trigger = {68u, 33u},
+        .completion_flag = StoryFlag::PecoBorn,
+        .message_id = 75u,
+        .warp_area = Area::ContestOuter,
+        .warp = {40u, 60u},
+        .party_preset = PartyPreset::WithPeco,
+        .advance_to = Chapter::Contest,
+    },
+}};
+constexpr ScenarioTableSpec kMomoTowerTable{
+    .chapter = Chapter::MomoTower,
+    .bgm = Bgm::MomoTower,
+    .beats = kMomoTowerBeats,
+};
+
+constexpr std::array<ScenarioBeatSpec, 4u> kContestBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::ContestOuter,
+        .alt_trigger_area = Area::ContestFirstFight,
+        .trigger = {72u, 7u},
+        .completion_flag = StoryFlag::PrelimsCleared,
+        .message_id = 30u,
+        .battle = Encounter::ContestPrelim,
+        .warp_area = Area::ContestFirstFight,
+        .warp = {72u, 7u},
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::ContestEmitaiFight,
+        .trigger = {53u, 7u},
+        .completion_flag = StoryFlag::EmitaiDefeated,
+        .message_id = 32u,
+        .battle = Encounter::ContestEmitai,
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::ContestGarrFight,
+        .trigger = {40u, 20u},
+        .completion_flag = StoryFlag::GarrJoined,
+        .message_id = 34u,
+        .battle = Encounter::ContestGarr,
+        .warp_area = Area::MaekyssGorge,
+        .warp = {29u, 52u},
+        .party_preset = PartyPreset::WithGarr,
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::MaekyssGorge,
+        .trigger = {29u, 52u},
+        .completion_flag = StoryFlag::StallionDefeated,
+        .battle = Encounter::Stallion,
+        .warp_area = Area::RhapalaEntrance,
+        .warp = {44u, 82u},
+        .advance_to = Chapter::Rhapala,
+        .shake_camera = true,
+    },
+}};
+constexpr ScenarioTableSpec kContestTable{
+    .chapter = Chapter::Contest,
+    .bgm = Bgm::Contest,
+    .beats = kContestBeats,
+};
+
+constexpr std::array<ScenarioBeatSpec, 4u> kRhapalaBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::BeydTraining,
+        .alt_trigger_area = Area::RhapalaEntrance,
+        .trigger = {14u, 60u},
+        .completion_flag = StoryFlag::BeydCleared,
+        .message_id = 8u,
+        .battle = Encounter::BeydZigDuel,
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::LighthouseInside,
+        .trigger = {22u, 18u},
+        .completion_flag = StoryFlag::BeaconLit,
+        .message_id = 26u,
+        .palette_id = kFxBeaconPaletteId,
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::LighthouseInside,
+        .trigger = {22u, 10u},
+        .completion_flag = StoryFlag::GazerDefeated,
+        .message_id = 27u,
+        .battle = Encounter::Gazer,
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::MountZubloGisshan,
+        .trigger = {16u, 32u},
+        .completion_flag = StoryFlag::ZubloCleared,
+        .battle = Encounter::Gisshan,
+        .warp_area = Area::UrkanTapa,
+        .warp = {52u, 20u},
+        .advance_to = Chapter::AngelTower,
+        .shake_camera = true,
+    },
+}};
+constexpr ScenarioTableSpec kRhapalaTable{
+    .chapter = Chapter::Rhapala,
+    .bgm = Bgm::Rhapala,
+    .beats = kRhapalaBeats,
+};
+
+constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
+    {
+        .step = 1u,
+        .trigger_area = Area::UrkanTapa,
+        .trigger = {52u, 20u},
+        .completion_flag = StoryFlag::UrkanCleared,
+        .message_id = 16u,
+    },
+    {
+        .step = 2u,
+        .trigger_area = Area::TidalCavesInner,
+        .alt_trigger_area = Area::TidalCavesInnerTidal,
+        .trigger = {24u, 18u},
+        .completion_flag = StoryFlag::DolphinDefeated,
+        .battle = Encounter::Dolphin,
+        .warp_area = Area::TidalCavesInnerTidal,
+        .warp = {24u, 30u},
+    },
+    {
+        .step = 3u,
+        .trigger_area = Area::AngelTowerLower,
+        .trigger = {30u, 24u},
+        .completion_flag = StoryFlag::TowerDoorOpened,
+        .message_id = 16u,
+        .warp_area = Area::AngelTowerGarrFight,
+        .warp = {37u, 28u},
+        .palette_id = kFxSealPaletteId,
+    },
+    {
+        .step = 4u,
+        .trigger_area = Area::AngelTowerGarrFight,
+        .trigger = {37u, 28u},
+        .completion_flag = StoryFlag::ChildhoodComplete,
+        .battle = Encounter::GarrAngelTower,
+        .warp_area = Area::DaunaMineGarr,
+        .warp = {144u, 85u},
+        .party_preset = PartyPreset::RyuSolo,
+        .xa_id = kXaTimeskip,
+        .advance_to = Chapter::AdultTimeskip,
+        .shake_camera = true,
+        .fade_out = true,
+    },
+}};
+constexpr ScenarioTableSpec kAngelTowerTable{
+    .chapter = Chapter::AngelTower,
+    .bgm = Bgm::AngelTower,
+    .beats = kAngelTowerBeats,
+};
+
+} // namespace
+
+ScenarioProgram MakeMcNeilManorChapter() {
+    return MakeTableChapter<kMcNeilManorTable>("scena02");
+}
+ScenarioProgram MakeWyndiaChapter() {
+    return MakeTableChapter<kWyndiaTable>("scena03");
+}
+ScenarioProgram MakeMomoTowerChapter() {
+    return MakeTableChapter<kMomoTowerTable>("scena04");
+}
+ScenarioProgram MakeContestChapter() {
+    return MakeTableChapter<kContestTable>("scena05");
+}
+ScenarioProgram MakeRhapalaChapter() {
+    return MakeTableChapter<kRhapalaTable>("scena06");
+}
+ScenarioProgram MakeAngelTowerChapter() {
+    return MakeTableChapter<kAngelTowerTable>("scena07");
+}
+
+void RegisterChildhoodScenarios(ProgramRegistry<ScenarioProgram>& registry) {
+    const std::array<ScenarioProgram, kChildhoodScenarioCount> programs{{
+        MakeMcNeilManorChapter(),
+        MakeWyndiaChapter(),
+        MakeMomoTowerChapter(),
+        MakeContestChapter(),
+        MakeRhapalaChapter(),
+        MakeAngelTowerChapter(),
+    }};
+    for (const auto& prog : programs) {
+        registry.Register(prog.scenario_id, prog.name, prog);
+    }
+}
+
+} // namespace bof3::story

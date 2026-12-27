@@ -89,7 +89,7 @@ consteval std::array<std::array<i16, kGaussTaps>, kGaussEntries> BuildGaussTable
 alignas(64) constexpr auto kGauss = BuildGaussTable();
 
 [[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
-    return static_cast<i16>(std::clamp(value, kI16Min, kI16Max));
+    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
 }
 
 } // namespace
@@ -109,6 +109,10 @@ i16 GaussInterpolate(u32 frac_index, i16 s0, i16 s1, i16 s2, i16 s3) noexcept {
     acc += (static_cast<i32>(g[2]) * static_cast<i32>(s2)) >> kGaussFractionShift;
     acc += (static_cast<i32>(g[kGaussLastTap]) * static_cast<i32>(s3)) >> kGaussFractionShift;
     return Clamp16(acc);
+}
+
+const i16* SpuGaussTableData() noexcept {
+    return kGauss[0].data();
 }
 
 i32 ReverbFirDot20Scalar(const i16* samples) noexcept {

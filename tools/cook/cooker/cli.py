@@ -14,8 +14,8 @@ from .writers import cook_pack
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="openbof_cook",
-        description="OpenBOF3 deterministic mod asset validator & .zip pack cooker.",
+        prog="cook",
+        description="Deterministic mod asset validator & .zip pack cooker.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

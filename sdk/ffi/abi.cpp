@@ -1,4 +1,4 @@
-#include "ffi_internal.hpp"
+#include "internal.hpp"
 
 extern "C" {
 

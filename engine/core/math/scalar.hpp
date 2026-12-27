@@ -128,6 +128,18 @@ template <std::floating_point T> [[nodiscard]] inline T Fma(T a, T b, T c) noexc
     return std::fma(a, b, c);
 }
 
+template <std::floating_point T> [[nodiscard]] inline i32 RoundI32(T x) noexcept {
+    return static_cast<i32>(std::llround(x));
+}
+
+template <std::floating_point T> [[nodiscard]] inline i64 RoundI64(T x) noexcept {
+    return static_cast<i64>(std::llround(x));
+}
+
+template <std::floating_point T> [[nodiscard]] inline i32 FloorI32(T x) noexcept {
+    return static_cast<i32>(std::floor(x));
+}
+
 } // namespace core::math
 
 namespace core {

@@ -4,6 +4,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_render STATIC
 	audio/reverb_presets.cpp
 	audio/spu_dsp.cpp
+	audio/spu_dsp_simd.cpp
 	audio/spu_reverb.cpp
 	audio/spu_sequencer.cpp
 	audio/spu_synth.cpp
@@ -14,26 +15,24 @@ add_library(bof3_render STATIC
 	ui/retail_ui_presenter.cpp
 	ui/title_overlay.cpp
 	ui/title_overlay_ui_render.cpp
-	ui/ui_camp_widgets_render.cpp
-	ui/ui_widgets_render.cpp
+	ui/camp_widgets_render.cpp
+	ui/widgets_render.cpp
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
-	scene/dev_room.cpp
-	scene/dev_room_roster.cpp
-	scene/scene_host.cpp
+	scene/host.cpp
 	scene/session.cpp
-	scene/shell_battle.cpp
-	scene/shell_battle_menu.cpp
-	scene/shell_content.cpp
-	scene/shell_dev.cpp
-	scene/shell_field_interact.cpp
-	scene/shell_render.cpp
-	scene/shell_render_overlays.cpp
-	scene/shell_render_world.cpp
-	scene/shell_scenario.cpp
-	scene/shell_snapshot.cpp
-	scene/shell_transitions.cpp
+	scene/battle.cpp
+	scene/battle_menu.cpp
+	scene/content.cpp
+	scene/dev.cpp
+	scene/field_interact.cpp
+	scene/render.cpp
+	scene/render_overlays.cpp
+	scene/render_world.cpp
+	scene/scenario.cpp
+	scene/snapshot.cpp
+	scene/transitions.cpp
 	scene/world_map_render.cpp
 )
 add_library(bof3::render ALIAS bof3_render)
@@ -51,18 +50,18 @@ target_sources(bof3_render PUBLIC
 		ui/portrait_atlas.hpp
 		ui/retail_ui_presenter.hpp
 		ui/title_overlay.hpp
-		ui/ui_widgets_render.hpp
+		ui/widgets_render.hpp
 		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp
-		scene/dev_room.hpp
-		scene/scene_phase.hpp
 		scene/session.hpp
 		scene/world_map_render.hpp
 )
 target_link_libraries(bof3_render
 	PUBLIC
 		bof3::codecs
+		bof3::extras
+		bof3::extras_scene
 		bof3::systems
 		bof3::story
 		bof3::schema
@@ -81,9 +80,6 @@ target_include_directories(bof3_game PRIVATE "${_games_root}")
 target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	add_custom_command(TARGET bof3_game POST_BUILD
-		COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_NAME:bof3_game>"
-			"$<TARGET_FILE_DIR:bof3_game>/libbof3_game.so" VERBATIM)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
@@ -99,12 +95,12 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_test(NAME bof3_render_tests COMMAND bof3_render_tests)
 	set_tests_properties(bof3_render_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_shell_tests
-		tests/shell_test.cpp
+	add_executable(bof3_scene_tests
+		tests/scene_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
-	target_include_directories(bof3_shell_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-	target_link_libraries(bof3_shell_tests PRIVATE bof3::render engine::test_main engine::warnings)
-	add_test(NAME bof3_shell_tests COMMAND bof3_shell_tests)
-	set_tests_properties(bof3_shell_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	target_include_directories(bof3_scene_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+	target_link_libraries(bof3_scene_tests PRIVATE bof3::render engine::test_main engine::warnings)
+	add_test(NAME bof3_scene_tests COMMAND bof3_scene_tests)
+	set_tests_properties(bof3_scene_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

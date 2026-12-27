@@ -1,11 +1,13 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/math/batch_simd.hpp>
 #include <engine/core/math/pixel_simd.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 
+#include <cmath>
 #include <doctest/doctest.h>
 
 namespace {
@@ -147,6 +149,109 @@ TEST_CASE("perf_primitives: CpuFeatures and UnpackRgb24ToRgba8 runtime SIMD matc
     CHECK(frame_dst[0] == 0x5Au);
     CHECK(frame_dst[3] == 0xFFu);
     CHECK(frame_dst.back() == 0xFFu);
+}
+
+TEST_CASE("perf_primitives: UnpackRgb555ToRgba8 and ExpandClut8ToRgba8 match scalar 0-LSB across tail lengths") {
+    auto expected_ch = [](u16 v5) -> u8 { return static_cast<u8>((static_cast<u32>(v5) * 255u) / 31u); };
+
+    for (bool zero_transparent : {false, true}) {
+        for (usize count = 0u; count <= 67u; ++count) {
+            std::vector<u16> src(count);
+            for (usize i = 0u; i < count; ++i) {
+                src[i] = (i % 9u == 0u) ? u16{0u} : static_cast<u16>((i * 211u + 17u) & 0xFFFFu);
+            }
+            std::vector<u8> dst(count * 4u, 0xCCu);
+            UnpackRgb555ToRgba8(src.data(), dst.data(), count, zero_transparent);
+            for (usize p = 0u; p < count; ++p) {
+                const u16 w = src[p];
+                if (zero_transparent && w == 0u) {
+                    CHECK(dst[p * 4u + 0u] == 0u);
+                    CHECK(dst[p * 4u + 1u] == 0u);
+                    CHECK(dst[p * 4u + 2u] == 0u);
+                    CHECK(dst[p * 4u + 3u] == 0u);
+                } else {
+                    CHECK(dst[p * 4u + 0u] == expected_ch(static_cast<u16>(w & 31u)));
+                    CHECK(dst[p * 4u + 1u] == expected_ch(static_cast<u16>((w >> 5u) & 31u)));
+                    CHECK(dst[p * 4u + 2u] == expected_ch(static_cast<u16>((w >> 10u) & 31u)));
+                    CHECK(dst[p * 4u + 3u] == 0xFFu);
+                }
+            }
+        }
+    }
+
+    std::vector<u32> palette(256u);
+    for (usize i = 0u; i < 256u; ++i) {
+        palette[i] = (static_cast<u32>((i * 3u) & 0xFFu)) | (static_cast<u32>((i * 5u) & 0xFFu) << 8u) |
+                     (static_cast<u32>((i * 7u) & 0xFFu) << 16u) | (static_cast<u32>((i == 0u ? 0u : 255u)) << 24u);
+    }
+    for (usize count = 0u; count <= 67u; ++count) {
+        std::vector<u8> idx(count);
+        for (usize i = 0u; i < count; ++i) idx[i] = static_cast<u8>((i * 29u + 3u) & 0xFFu);
+        std::vector<u8> dst(count * 4u, 0u);
+        ExpandClut8ToRgba8(idx.data(), palette.data(), dst.data(), count);
+        for (usize p = 0u; p < count; ++p) {
+            u32 got = 0u;
+            std::memcpy(&got, dst.data() + p * 4u, sizeof(u32));
+            CHECK(got == palette[idx[p]]);
+        }
+    }
+}
+
+TEST_CASE("perf_primitives: core::math batch SIMD kernels match scalar across tail lengths") {
+    CHECK(math::MathSimdTargetName() != nullptr);
+
+    const Quat rot = math::QuatFromAxisAngle(Vec3{0.0f, 1.0f, 0.0f}, math::DegToRad(42.0f));
+    const Mat4 xform = math::ComposeTrs(Vec3{3.0f, -2.0f, 5.0f}, rot, Vec3{1.5f, 0.75f, 2.0f});
+    const Frustum frustum{{
+        Plane{Vec3{1.0f, 0.0f, 0.0f}, 10.0f},
+        Plane{Vec3{-1.0f, 0.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, 1.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, -1.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, 0.0f, -1.0f}, -0.1f},
+        Plane{Vec3{0.0f, 0.0f, 1.0f}, 100.0f},
+    }};
+
+    for (usize count = 0u; count <= 67u; ++count) {
+        std::vector<f32> a(count);
+        std::vector<f32> b(count);
+        std::vector<f32> out(count, 0.0f);
+        std::vector<Vec3> pts_in(count);
+        std::vector<Vec3> pts_out(count);
+        std::vector<f32> cx(count);
+        std::vector<f32> cy(count);
+        std::vector<f32> cz(count);
+        std::vector<f32> rad(count);
+        std::vector<u8> vis(count, 255u);
+
+        for (usize i = 0u; i < count; ++i) {
+            const f32 fi = static_cast<f32>(i);
+            a[i] = fi * 0.25f - 3.0f;
+            b[i] = fi * -0.5f + 7.0f;
+            pts_in[i] = Vec3{fi * 0.1f - 2.0f, fi * -0.2f + 1.0f, fi * 0.15f - 4.0f};
+            cx[i] = (i % 3u == 0u) ? 0.0f : (fi - 30.0f);
+            cy[i] = (i % 5u == 0u) ? 0.0f : (fi * 2.0f - 20.0f);
+            cz[i] = (i % 2u == 0u) ? -10.0f : 15.0f;
+            rad[i] = 1.25f;
+        }
+
+        const f32 t = 0.37f;
+        math::LerpF32Batch(a.data(), b.data(), out.data(), count, t);
+        math::TransformPointsMat4Batch(xform, pts_in.data(), pts_out.data(), count);
+        math::CullSpheresFrustumBatch(frustum, cx.data(), cy.data(), cz.data(), rad.data(), vis.data(), count);
+
+        for (usize i = 0u; i < count; ++i) {
+            const f32 exp_lerp = a[i] + (b[i] - a[i]) * t;
+            CHECK(out[i] == doctest::Approx(exp_lerp).epsilon(1e-5f));
+
+            const Vec4 exp_pt = xform * Vec4{pts_in[i].x, pts_in[i].y, pts_in[i].z, 1.0f};
+            CHECK(pts_out[i].x == doctest::Approx(exp_pt.x).epsilon(1e-4f));
+            CHECK(pts_out[i].y == doctest::Approx(exp_pt.y).epsilon(1e-4f));
+            CHECK(pts_out[i].z == doctest::Approx(exp_pt.z).epsilon(1e-4f));
+
+            const u8 exp_vis = frustum.Intersects(Sphere{Vec3{cx[i], cy[i], cz[i]}, rad[i]}) ? u8{1u} : u8{0u};
+            CHECK(vis[i] == exp_vis);
+        }
+    }
 }
 
 } // namespace

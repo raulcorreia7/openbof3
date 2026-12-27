@@ -53,6 +53,7 @@ struct TurnOrderOptions {
     bool preemptive = false;
     bool ambush = false;
     bool use_fast_sort = false;
+    bool fix_agility_ex_turn_tie = false;
 };
 
 struct ScheduledTurn {
@@ -85,16 +86,19 @@ public:
     [[nodiscard]] static u8 CommandToRetailType(ActionKind kind) noexcept;
     [[nodiscard]] static bool QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility, i64 max_opponent_agility,
                                                  sim::RngMode rng_mode = sim::RngMode::Original) noexcept;
+    [[nodiscard]] static bool QualifiesForExTurnExact(i64 actor_agility, i64 opponent_agility_sum, i64 opponent_count,
+                                                      i64 max_opponent_agility,
+                                                      sim::RngMode rng_mode = sim::RngMode::Original) noexcept;
 
 private:
-    static void ComputeOpponentAgiBounds(Span<const RoundCombatantInput> combatants, bool target_allies, i64& out_avg,
-                                         i64& out_max) noexcept;
+    static void ComputeOpponentAgiBounds(Span<const RoundCombatantInput> combatants, bool target_allies, i64& out_sum,
+                                         i64& out_count, i64& out_max) noexcept;
     [[nodiscard]] bool ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
                                               bool ambush_only) const noexcept;
     [[nodiscard]] i64 ComputeBaseInitiative(const RoundCombatantInput& c, const TurnOrderOptions& opts,
                                             sim::DeterministicRng& rng) const noexcept;
-    static void TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_avg_agi, i64 enemy_max_agi,
-                                const TurnOrderOptions& opts, std::vector<ScheduledTurn>& candidates,
+    static void TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_agi_sum, i64 enemy_count,
+                                i64 enemy_max_agi, const TurnOrderOptions& opts, std::vector<ScheduledTurn>& candidates,
                                 std::vector<TurnOrder::Rank>& ranks);
 
     TurnOrder m_rules{};

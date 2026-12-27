@@ -353,3 +353,35 @@ TEST_CASE("bof3::assets::codecs::str StreamDemuxer handles 2336, 2352, and 2048 
         CHECK(frame.header.frame_number == 1u);
     }
 }
+
+TEST_CASE("bof3::assets::codecs::mdec YCbCr SIMD matches scalar 0-LSB across full [-128..127] range") {
+    using namespace bof3::assets::codecs::mdec::detail;
+    Block y_blk{};
+    Block cr_blk{};
+    Block cb_blk{};
+    for (core::usize iter = 0u; iter < 64u; ++iter) {
+        for (core::usize i = 0u; i < kBlockSize; ++i) {
+            y_blk[i] = static_cast<core::i16>(static_cast<core::i32>((iter * 37u + i * 19u) & 0xFFu) - 128);
+            cr_blk[i] = static_cast<core::i16>(static_cast<core::i32>((iter * 53u + i * 11u) & 0xFFu) - 128);
+            cb_blk[i] = static_cast<core::i16>(static_cast<core::i32>((iter * 71u + i * 23u) & 0xFFu) - 128);
+        }
+        const bool cr_dc = (iter & 1u) != 0u;
+        const bool cb_dc = (iter & 2u) != 0u;
+        const core::usize c_off = ((iter & 4u) != 0u ? 32u : 0u) + ((iter & 8u) != 0u ? 4u : 0u);
+        std::array<core::byte, kBlockSize * 4u> rgba_scalar{};
+        std::array<core::byte, kBlockSize * 4u> rgba_simd{};
+        ConvertYcbcrSubblockRgba8Scalar(rgba_scalar.data(), kBlockDim * 4u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
+                                        cb_blk[0], c_off, y_blk);
+        ConvertYcbcrSubblockRgba8Simd(rgba_simd.data(), kBlockDim * 4u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
+                                      cb_blk[0], c_off, y_blk);
+        CHECK(rgba_simd == rgba_scalar);
+
+        std::array<core::byte, kBlockSize * 3u> rgb_scalar{};
+        std::array<core::byte, kBlockSize * 3u> rgb_simd{};
+        ConvertYcbcrSubblockRgb24Scalar(rgb_scalar.data(), kBlockDim * 3u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
+                                        cb_blk[0], c_off, y_blk);
+        ConvertYcbcrSubblockRgb24Simd(rgb_simd.data(), kBlockDim * 3u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
+                                      cb_blk[0], c_off, y_blk);
+        CHECK(rgb_simd == rgb_scalar);
+    }
+}

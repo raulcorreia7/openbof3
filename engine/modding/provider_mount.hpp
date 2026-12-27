@@ -7,7 +7,7 @@
 #include <engine/core/dynlib.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/core/vfs/vfs_mount.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <contract/mount_provider.h>
 #include <memory>

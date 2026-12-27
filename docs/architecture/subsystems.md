@@ -135,8 +135,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    bof3_disc_provider --> bof3_importer
-    bof3_disc_provider --> engine_game_sdk
+    bof3_importer --> engine_game_sdk
     bof3_emi --> bof3_formats
     bof3_emi --> bof3_gameplay
     bof3_emi --> engine_io
@@ -234,7 +233,7 @@ The last column describes acceptance criteria. Keep a plain value type for a sin
 
 ### Performance evidence
 
-The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per trial, then times opening and reading every file. For a reproducible 8 MiB data set, write 256 files of 32 KiB each. Use a single Python random generator seeded with 441, draw 4,096 bytes per file and repeat that block eight times. Run each worker count nine times on the same machine. The following local Linux medians exclude mount time. Checksums matched for all worker counts within each archive.
+The [release benchmark suite](../../benchmarks/main.cpp) measures hot paths across arenas, SIMD math, ECS, SPU audio, MDEC decoding, and scaling (`make bench`). Historical archive scaling medians on an 8 MiB synthetic dataset (256 files of 32 KiB each, excluding mount time, matching checksums across worker counts):
 
 | Archive | One reader | Four readers | Eight readers |
 | ------- | ---------: | -----------: | ------------: |
@@ -258,7 +257,7 @@ These are medians from 41 alternating runs of both versions on one Linux CPU wit
 ## Scalar types
 
 `engine_scalars` is a header-only CMake target. Include
-[`engine/base/scalars.hpp`](../../engine/core/scalars.hpp)
+[`engine/core/scalars.hpp`](../../engine/core/scalars.hpp)
 in independent C++ code. The engine exports the same types through `core`.
 Game code includes [`bof3/rules/types.hpp`](../../games/bof3/assets/schema/types.hpp) and can use
 `i32`, `u64`, `f32`, `f64`, `usize` and `isize` in the `bof3` namespace. The installed
@@ -290,14 +289,14 @@ The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, 
 
 ## Engine Subsystems
 
-### `engine/base`
+### `engine/core`
 
 Portable types, virtual filesystems, memory arenas, threading, cryptography, achievements seam, save archives, and format decoding. Zero SDL3, GPU, or windowing dependencies.
 
 | Component                | Files                                                                                                                                                                                  | Responsibility                                                                                                                                                                                       |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Portable base and VFS    | `engine/base/include/engine/base/{io,archive,platform,paths}/`                                                                                                                         | Fixed-width types, FNV-1a 64-bit hash, versioned pack graph, virtual mounts (memory, dir, ZIP), `io::SaveArchive` (`.mcr`/`.mcd`/`.srm` bridge).                                                     |
-| 4-lifetime arenas        | [`arena.hpp`](../../engine/core/memory/arena.hpp), [`memory_context.hpp`](../../engine/core/memory/memory_context.hpp), [`heap_box.hpp`](../../engine/core/memory/heap_box.hpp)        | Single concrete `core::memory::Arena` (OS VM or fixed buffer), 16-byte `ArenaTemp`, 2-slot TLS `Scratch()`, ping-pong `FrameArena`, `MemoryContext`, `HeapBox<T>`.                                   |
+| Portable core and VFS    | `engine/core/{vfs,zip,fs,save}/`                                                                                                                                                       | Fixed-width types, FNV-1a 64-bit hash, versioned pack graph, virtual mounts (memory, dir, ZIP), `io::SaveArchive` (`.mcr`/`.mcd`/`.srm` bridge).                                                     |
+| 4-lifetime arenas        | [`arena.hpp`](../../engine/core/memory/arena.hpp), [`context.hpp`](../../engine/core/memory/context.hpp), [`heap_box.hpp`](../../engine/core/memory/heap_box.hpp)                      | Single concrete `core::memory::Arena` (OS VM or fixed buffer), 16-byte `ArenaTemp`, 2-slot TLS `Scratch()`, ping-pong `FrameArena`, `MemoryContext`, `HeapBox<T>`.                                   |
 | 4-tier UTF-8 strings     | [`strings.hpp`](../../engine/core/strings.hpp)                                                                                                                                         | `StrId` (8 B FNV-1a), `StrView`/`ZStrView`, `SmallStr<N>`/`ArenaStr`/`Str`, `TextID`, `StringInterner`.                                                                                              |
 | Jobs, clock, RNG, dynlib | [`jobs.hpp`](../../engine/core/jobs/jobs.hpp), [`clock.hpp`](../../engine/core/clock.hpp), [`rng.hpp`](../../engine/core/random/rng.hpp), [`dynlib.hpp`](../../engine/core/dynlib.hpp) | Lock-free worker pool, monotonic `FrameClock` (clamped at 0.25s) and `FixedStepClock`, deterministic `RNGHub`, cross-platform `DynLib`.                                                              |
 | RAII leaf package        | [`raii.hpp`](../../engine/core/raii/raii.hpp)                                                                                                                                          | Zero-dependency `core::raii` (`ScopeExit`, `ScopeFail`, `ScopeSuccess`, `UniqueResource`, `ScopedValue`, `ScopedCounter`).                                                                           |
@@ -316,13 +315,13 @@ Portable types, virtual filesystems, memory arenas, threading, cryptography, ach
 
 - **Lock-free game / RT boundary:** [`AudioEngine`](../../engine/client/audio/audio.hpp) accepts `PlayClip`, `SetListener`, `AttachSynthNode`, and `DetachSynthNode` on the game thread and pushes `AudioCommand` structs into a power-of-two `SpscRingBuffer<AudioCommand, 1024>` (64-byte cache-line aligned acquire/release atomics, TSan-clean).
 - The real-time callback must avoid heap allocations, blocking locks and system calls. Apply the same rule to every registered synth.
-- The client uses miniaudio to decode WAV, FLAC and MP3 to float32 PCM. Vorbis and Opus support depend on installed adapters. The [stereo mixer](../../engine/client/audio/audio_simd.cpp) uses a portable, compiler-vectorizable loop. `AudioSynthNode` supplies the versioned C callback. SDL owns the device stream.
+- The client uses miniaudio to decode WAV, FLAC and MP3 to float32 PCM. Vorbis and Opus support depend on installed adapters. The [stereo mixer](../../engine/client/audio/simd.cpp) uses a portable, compiler-vectorizable loop. `AudioSynthNode` supplies the versioned C callback. SDL owns the device stream.
 
 ### `vfs` (`engine/core/vfs/`, `engine/core/save/`)
 
 - **Layered mounts:** [`AsyncVFS`](../../engine/core/vfs/async_vfs.hpp) wraps `io::Vfs` so every `ReadAsync()` and bounded-chunk `StreamAsync()` runs strictly on `JobSystem` worker threads.
 - **Deterministic provenance:** `AsyncVFS::ResolveProvenance(virtual_path)` returns the highest-priority `pack_id` that owns any path (loose dev folder > mods in topological order > DLC > base pack).
-- **Compression, saves, and hot-reload:** Built-in Zstd helpers (`ZstdCompress` / `ZstdDecompress` with a `256 MiB` default zip-bomb safety cap), [`SaveArchive`](../../engine/core/save/save_archive.hpp), OS-agnostic `IFileWatcher`, and [`AssetSystem`](../../engine/core/asset_store.hpp) (uncapped deduplicating ref-counted residency cache with `Invalidate(asset_id)` for live asset reload).
+- **Compression, saves, and hot-reload:** Built-in Zstd helpers (`ZstdCompress` / `ZstdDecompress` with a `256 MiB` default zip-bomb safety cap), [`SaveArchive`](../../engine/core/save/archive.hpp), OS-agnostic `IFileWatcher`, and [`AssetSystem`](../../engine/core/asset_store.hpp) (uncapped deduplicating ref-counted residency cache with `Invalidate(asset_id)` for live asset reload).
 
 ### `logging` and diagnostics
 
@@ -371,15 +370,15 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 [`games/bof3/CMakeLists.txt`](../../games/bof3/CMakeLists.txt) builds a single flat `GameModuleApi` shared library (`game.so`, see [`client.md`](client.md)):
 
-- **BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp)):** Owns a single `SimWorld` with domain state, all native `GameMode` subsystems (opening flow, field simulation, 3D battle, dragon system, 17 masters, spell timelines, menus, camp, world map, fishing, fairy village, story chapters `SCENA00` to `SCENA19`, save system, and audio), and optional external mod/DLC scripting via [`RulePipelines`](../../games/bof3/systems/core/rule_pipelines.hpp).
+- **BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp)):** Owns a single `SimWorld` with domain state, all native `GameMode` subsystems (opening flow, field simulation, 3D battle, dragon system, 17 masters, spell timelines, menus, camp, world map, fishing, fairy village, story chapters `SCENA00` to `SCENA19`, save system, and audio), and optional external mod/DLC scripting via [`RulePipelines`](../../games/bof3/systems/core/rule_pipelines.hpp).
 
 | Subsystem           | Core Files                                                                                                                                                                                                                                                                                       | Responsibility                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Module Entry        | [`game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`scene_host.cpp`](../../games/bof3/render/scene/scene_host.cpp), [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp), [`shell_render.cpp`](../../games/bof3/render/scene/shell_render.cpp)               | Flat `GameModuleContract` entry point, single-world `SceneHost`, decomposed mode step/render, and hot-reload serialization.        |
+| Module Entry        | [`game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`host.cpp`](../../games/bof3/render/scene/host.cpp), [`content.cpp`](../../games/bof3/render/scene/content.cpp), [`render.cpp`](../../games/bof3/render/scene/render.cpp)                                                   | Flat `GameModuleContract` entry point, single-world `SceneHost`, decomposed mode step/render, and hot-reload serialization.        |
 | `modding`           | [`rule_pipelines.hpp`](../../games/bof3/systems/core/rule_pipelines.hpp), [`rule_pipelines.cpp`](../../games/bof3/systems/core/rule_pipelines.cpp)                                                                                                                                               | Optional external mod/DLC Stage 1/2 VFS Luau runtime, 16 live zero-alloc formula pipelines, and event bridge.                      |
 | `core` & `dialogue` | [`flag_bank.hpp`](../../games/bof3/systems/core/flag_bank.hpp), [`dialogue_box.hpp`](../../games/bof3/systems/field/dialogue_box.hpp)                                                                                                                                                            | Uncapped `FlagBank` and retail dialogue box playback.                                                                              |
 | `title` & `menu`    | [`title_overlay.hpp`](../../games/bof3/render/ui/title_overlay.hpp), [`camp_menu.hpp`](../../games/bof3/systems/field/camp_menu.hpp), [`inn_controller.hpp`](../../games/bof3/systems/field/inn_controller.hpp), [`shop_controller.hpp`](../../games/bof3/systems/field/shop_controller.hpp)     | Title mural/logo, Start menu, Name Entry, Config window, and full camp/inn/shop menus.                                             |
-| `field`             | [`area_presenter.hpp`](../../games/bof3/render/scene/area_presenter.hpp), [`field_controller.hpp`](../../games/bof3/systems/field/field_controller.hpp)                                                                                                                                          | 1:1 retail `FieldCamera` long-lens orbital camera with Hor+ widescreen, walkmesh, triggers, and party trails.                      |
+| `field`             | [`area_presenter.hpp`](../../games/bof3/render/scene/area_presenter.hpp), [`controller.hpp`](../../games/bof3/systems/field/controller.hpp)                                                                                                                                                      | 1:1 retail `FieldCamera` long-lens orbital camera with Hor+ widescreen, walkmesh, triggers, and party trails.                      |
 | `ui`                | [`retail_ui_presenter.hpp`](../../games/bof3/render/ui/retail_ui_presenter.hpp), [`window_chrome.hpp`](../../games/bof3/render/ui/window_chrome.hpp), [`view_model_snapshot.hpp`](../../games/bof3/render/ui/view_model_snapshot.hpp), [`ui_art.hpp`](../../games/bof3/assets/schema/ui_art.hpp) | Retail 320x240 9-slice frames, tapestry backdrops, portraits, icons, and view-model snapshots.                                     |
 | Gameplay Domains    | `games/bof3/{battle,core,dialogue,field,media,menu,minigames,modding,overlays,party,rules,save,script,shell,ui,worldmap}/`                                                                                                                                                                       | Portable C++23 gameplay modules covering `SCENA00` to `SCENA19`, round-based 3D battle, Dragon genes, Masters, Fishing, and Fairy. |
 | Importer            | `games/bof3/importer/`                                                                                                                                                                                                                                                                           | Isolated retail disc, EMI, and memory-card importer library (`bof3_importer`).                                                     |
@@ -392,7 +391,7 @@ Run `make hygiene` for paths and includes. Run `cmake -DSELF_TEST=1 -P cmake/Lin
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Engine             | Keep `bof3` and `openbof3` out of engine paths, source, public symbols and CMake definitions. The root build owns product names, output filenames and compatibility aliases.                                                                                 |
 | SDK                | Keep the public `openbof` namespace and ABI spellings (`sdk::sdk_*`, `openbof_ffi`). Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.                                                           |
-| `engine/base`      | Base targets have no dependencies on higher layers. I/O consumes base types. Archive parsing reads byte sources. Platform implementations own OS access.                                                                                                     |
+| `engine/core`      | Core targets have no dependencies on higher layers. I/O consumes core types. Archive parsing reads byte sources. Platform implementations own OS access.                                                                                                     |
 | Simulation         | Inject inputs, elapsed time and RNG streams. Keep filesystem access, processes, render devices and client namespaces outside the simulation. The async saver measures compression separately from simulation state.                                          |
 | Graphics and sound | Only client implementations, client tests and the `sdl_gpu` backend files may reference SDL symbols. Keep public headers independent. Prepare buffers before device callbacks.                                                                               |
 | Game               | Put game-specific names and rules under `games/bof3`. Keep classic gameplay ceilings in the opt-in pack and fixed storage widths in compatibility adapters. Check shared objects for forbidden dependencies.                                                 |

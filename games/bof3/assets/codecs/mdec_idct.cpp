@@ -1,19 +1,35 @@
+#include <engine/core/hardware_caps.hpp>
+
 #include "mdec_internal.hpp"
 
 #include <bit>
 
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
   #include <immintrin.h>
-  #define BOF3_MDEC_HAS_X86_AVX2_TARGET 1
+  #define BOF3_MDEC_X86_ATTR 1
 #else
-  #define BOF3_MDEC_HAS_X86_AVX2_TARGET 0
+  #define BOF3_MDEC_X86_ATTR 0
 #endif
 
-#if defined(__ARM_NEON) || defined(__aarch64__)
+#if defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+  #include <immintrin.h>
+  #define BOF3_MDEC_MSVC_X86 1
+#else
+  #define BOF3_MDEC_MSVC_X86 0
+#endif
+
+#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
   #include <arm_neon.h>
   #define BOF3_MDEC_HAS_NEON 1
 #else
   #define BOF3_MDEC_HAS_NEON 0
+#endif
+
+#if defined(__wasm_simd128__)
+  #include <wasm_simd128.h>
+  #define BOF3_MDEC_HAS_WASM 1
+#else
+  #define BOF3_MDEC_HAS_WASM 0
 #endif
 
 namespace bof3::assets::codecs::mdec::detail {
@@ -75,23 +91,102 @@ void AccumulateColumnScalar(const Block& coeff, usize col, u32 rows,
     }
 }
 
-#if BOF3_MDEC_HAS_X86_AVX2_TARGET
+#if BOF3_MDEC_X86_ATTR || BOF3_MDEC_MSVC_X86
 
-[[nodiscard]] bool CpuSupportsAvx2() noexcept {
-    static const bool supported = []() noexcept {
-        __builtin_cpu_init();
-        return __builtin_cpu_supports("avx2") != 0;
-    }();
-    return supported;
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("sse2")))
+  #endif
+__m128i MulI16PairToI32Sse2(__m128i a_i16, __m128i b_i16) noexcept {
+    const __m128i lo = _mm_mullo_epi16(a_i16, b_i16);
+    const __m128i hi = _mm_mulhi_epi16(a_i16, b_i16);
+    return _mm_unpacklo_epi16(lo, hi);
 }
 
-__attribute__((target("avx2"))) __m256i WrapSignedAvx2(__m256i val, i32 bits) noexcept {
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("sse2")))
+  #endif
+__m128i WrapSignedSse2(__m128i val, i32 bits) noexcept {
+    const __m128i sign = _mm_set1_epi32(1 << (bits - 1));
+    const __m128i mask = _mm_set1_epi32((1 << bits) - 1);
+    return _mm_sub_epi32(_mm_and_si128(_mm_add_epi32(val, sign), mask), sign);
+}
+
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("sse2")))
+  #endif
+__m128i ClampAndPackRowSse2(__m128i lo, __m128i hi) noexcept {
+    const __m128i bias = _mm_set1_epi32(kIdctBias);
+    const __m128i lo_s = _mm_srai_epi32(_mm_add_epi32(WrapSignedSse2(lo, kIdctHorizontalBits), bias), kIdctOutShift);
+    const __m128i hi_s = _mm_srai_epi32(_mm_add_epi32(WrapSignedSse2(hi, kIdctHorizontalBits), bias), kIdctOutShift);
+    const __m128i packed = _mm_packs_epi32(lo_s, hi_s);
+    return _mm_min_epi16(_mm_max_epi16(packed, _mm_set1_epi16(kSignedByteMin)), _mm_set1_epi16(kSignedByteMax));
+}
+
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("sse2")))
+  #endif
+void Idct2dSse2(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
+    if (nonzero_cols == 1u) {
+        Idct2dSingleColScalar(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
+        return;
+    }
+    __m128i sums_lo[kBlockDim];
+    __m128i sums_hi[kBlockDim];
+    for (usize y = 0u; y < kBlockDim; ++y) {
+        sums_lo[y] = _mm_setzero_si128();
+        sums_hi[y] = _mm_setzero_si128();
+    }
+    u32 cols = nonzero_cols;
+    while (cols != 0u) {
+        const auto col = static_cast<usize>(std::countr_zero(cols));
+        cols &= cols - 1u;
+        const i32* h_row = kHorizBasis.data() + col * kBlockDim;
+        const __m128i h_i16 = _mm_packs_epi32(_mm_load_si128(reinterpret_cast<const __m128i*>(h_row)),
+                                              _mm_load_si128(reinterpret_cast<const __m128i*>(h_row + 4u)));
+        const __m128i h_hi16 = _mm_unpackhi_epi64(h_i16, h_i16);
+        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & kRowBitMask);
+        __m128i v_lo = _mm_setzero_si128();
+        __m128i v_hi = _mm_setzero_si128();
+        while (rows != 0u) {
+            const auto freq = static_cast<usize>(std::countr_zero(rows));
+            rows &= rows - 1u;
+            const __m128i v = _mm_set1_epi16(coeff[freq * kBlockDim + col]);
+            const i32* v_row = kVertBasis.data() + freq * kBlockDim;
+            const __m128i b_i16 = _mm_packs_epi32(_mm_load_si128(reinterpret_cast<const __m128i*>(v_row)),
+                                                  _mm_load_si128(reinterpret_cast<const __m128i*>(v_row + 4u)));
+            v_lo = _mm_add_epi32(v_lo, _mm_srai_epi32(MulI16PairToI32Sse2(v, b_i16), kIdctProductShift));
+            v_hi = _mm_add_epi32(
+                v_hi, _mm_srai_epi32(MulI16PairToI32Sse2(v, _mm_unpackhi_epi64(b_i16, b_i16)), kIdctProductShift));
+        }
+        alignas(kSimdAlign16) std::array<i16, kBlockDim> wrapped{};
+        const __m128i w_lo = WrapSignedSse2(_mm_srai_epi32(v_lo, kIdctVerticalOutShift), kIdctVerticalBits);
+        const __m128i w_hi = WrapSignedSse2(_mm_srai_epi32(v_hi, kIdctVerticalOutShift), kIdctVerticalBits);
+        _mm_store_si128(reinterpret_cast<__m128i*>(wrapped.data()), _mm_packs_epi32(w_lo, w_hi));
+        for (usize y = 0u; y < kBlockDim; ++y) {
+            const __m128i vy = _mm_set1_epi16(wrapped[y]);
+            sums_lo[y] = _mm_add_epi32(sums_lo[y], _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_i16), kIdctProductShift));
+            sums_hi[y] = _mm_add_epi32(sums_hi[y], _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_hi16), kIdctProductShift));
+        }
+    }
+    for (usize y = 0u; y < kBlockDim; ++y) {
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data() + y * kBlockDim),
+                         ClampAndPackRowSse2(sums_lo[y], sums_hi[y]));
+    }
+}
+
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+__m256i WrapSignedAvx2(__m256i val, i32 bits) noexcept {
     const __m256i sign = _mm256_set1_epi32(1 << (bits - 1));
     const __m256i mask = _mm256_set1_epi32((1 << bits) - 1);
     return _mm256_sub_epi32(_mm256_and_si256(_mm256_add_epi32(val, sign), mask), sign);
 }
 
-__attribute__((target("avx2"))) __m128i ClampAndPackRowAvx2(__m256i sum) noexcept {
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+__m128i ClampAndPackRowAvx2(__m256i sum) noexcept {
     const __m256i wrapped = WrapSignedAvx2(sum, kIdctHorizontalBits);
     const __m256i shifted = _mm256_srai_epi32(_mm256_add_epi32(wrapped, _mm256_set1_epi32(kIdctBias)), kIdctOutShift);
     const __m256i clamped = _mm256_min_epi32(_mm256_max_epi32(shifted, _mm256_set1_epi32(kSignedByteMin)),
@@ -101,7 +196,10 @@ __attribute__((target("avx2"))) __m128i ClampAndPackRowAvx2(__m256i sum) noexcep
     return _mm256_castsi256_si128(ordered);
 }
 
-__attribute__((target("avx2"))) void Idct2dSingleColAvx2(const Block& coeff, u32 rows, Block& output) noexcept {
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+void Idct2dSingleColAvx2(const Block& coeff, u32 rows, Block& output) noexcept {
     __m256i vert = _mm256_setzero_si256();
     while (rows != 0u) {
         const auto freq = static_cast<usize>(std::countr_zero(rows));
@@ -121,8 +219,10 @@ __attribute__((target("avx2"))) void Idct2dSingleColAvx2(const Block& coeff, u32
     }
 }
 
-__attribute__((target("avx2"))) void Idct2dAvx2(const Block& coeff, u8 nonzero_cols, u64 col_rows,
-                                                Block& output) noexcept {
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+void Idct2dAvx2(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
     if (nonzero_cols == 1u) {
         Idct2dSingleColAvx2(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
         return;
@@ -168,7 +268,7 @@ __attribute__((target("avx2"))) void Idct2dAvx2(const Block& coeff, u8 nonzero_c
     }
 }
 
-#endif // BOF3_MDEC_HAS_X86_AVX2_TARGET
+#endif // BOF3_MDEC_X86_ATTR || BOF3_MDEC_MSVC_X86
 
 #if BOF3_MDEC_HAS_NEON
 
@@ -189,9 +289,32 @@ int16x8_t ClampAndPackRowNeon(int32x4_t lo, int32x4_t hi) noexcept {
     return vcombine_s16(lo_c, hi_c);
 }
 
+void Idct2dSingleColNeon(const Block& coeff, u32 rows, Block& output) noexcept {
+    int32x4_t v_lo = vdupq_n_s32(0);
+    int32x4_t v_hi = vdupq_n_s32(0);
+    while (rows != 0u) {
+        const auto freq = static_cast<usize>(std::countr_zero(rows));
+        rows &= rows - 1u;
+        const int32x4_t v = vdupq_n_s32(i32{coeff[freq * kBlockDim]});
+        const i32* v_row = kVertBasis.data() + freq * kBlockDim;
+        v_lo = vaddq_s32(v_lo, vshrq_n_s32(vmulq_s32(v, vld1q_s32(v_row)), kIdctProductShift));
+        v_hi = vaddq_s32(v_hi, vshrq_n_s32(vmulq_s32(v, vld1q_s32(v_row + 4u)), kIdctProductShift));
+    }
+    const int32x4_t h0 = vdupq_n_s32(kHorizBasis[0]);
+    const int32x4_t p_lo = vshrq_n_s32(
+        vmulq_s32(WrapSignedNeon(vshrq_n_s32(v_lo, kIdctVerticalOutShift), kIdctVerticalBits), h0), kIdctProductShift);
+    const int32x4_t p_hi = vshrq_n_s32(
+        vmulq_s32(WrapSignedNeon(vshrq_n_s32(v_hi, kIdctVerticalOutShift), kIdctVerticalBits), h0), kIdctProductShift);
+    alignas(kSimdAlign16) std::array<i16, kBlockDim> col_px{};
+    vst1q_s16(col_px.data(), ClampAndPackRowNeon(p_lo, p_hi));
+    for (usize y = 0u; y < kBlockDim; ++y) {
+        vst1q_s16(output.data() + y * kBlockDim, vdupq_n_s16(col_px[y]));
+    }
+}
+
 void Idct2dNeon(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
     if (nonzero_cols == 1u) {
-        Idct2dSingleColScalar(coeff, static_cast<u32>(col_rows & 0xFFu), output);
+        Idct2dSingleColNeon(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
         return;
     }
     std::array<int32x4_t, kBlockDim> sums_lo{};
@@ -207,7 +330,7 @@ void Idct2dNeon(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
         const i32* h_row = kHorizBasis.data() + col * kBlockDim;
         const int32x4_t h_lo = vld1q_s32(h_row);
         const int32x4_t h_hi = vld1q_s32(h_row + 4u);
-        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & 0xFFu);
+        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & kRowBitMask);
         int32x4_t v_lo = vdupq_n_s32(0);
         int32x4_t v_hi = vdupq_n_s32(0);
         while (rows != 0u) {
@@ -218,7 +341,7 @@ void Idct2dNeon(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
             v_lo = vaddq_s32(v_lo, vshrq_n_s32(vmulq_s32(v, vld1q_s32(v_row)), kIdctProductShift));
             v_hi = vaddq_s32(v_hi, vshrq_n_s32(vmulq_s32(v, vld1q_s32(v_row + 4u)), kIdctProductShift));
         }
-        alignas(16) std::array<i32, kBlockDim> wrapped{};
+        alignas(kSimdAlign16) std::array<i32, kBlockDim> wrapped{};
         vst1q_s32(wrapped.data(), WrapSignedNeon(vshrq_n_s32(v_lo, kIdctVerticalOutShift), kIdctVerticalBits));
         vst1q_s32(wrapped.data() + 4u, WrapSignedNeon(vshrq_n_s32(v_hi, kIdctVerticalOutShift), kIdctVerticalBits));
         for (usize y = 0u; y < kBlockDim; ++y) {
@@ -233,6 +356,87 @@ void Idct2dNeon(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
 }
 
 #endif // BOF3_MDEC_HAS_NEON
+
+#if BOF3_MDEC_HAS_WASM
+v128_t WrapSignedWasm(v128_t val, i32 bits) noexcept {
+    const v128_t sign = wasm_i32x4_splat(1 << (bits - 1));
+    const v128_t mask = wasm_i32x4_splat((1 << bits) - 1);
+    return wasm_i32x4_sub(wasm_v128_and(wasm_i32x4_add(val, sign), mask), sign);
+}
+
+void Idct2dWasm(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
+    if (nonzero_cols == 1u) {
+        Idct2dSingleColScalar(coeff, static_cast<u32>(col_rows & kRowBitMask), output);
+        return;
+    }
+    std::array<v128_t, kBlockDim> sums_lo{};
+    std::array<v128_t, kBlockDim> sums_hi{};
+    for (usize y = 0u; y < kBlockDim; ++y) {
+        sums_lo[y] = wasm_i32x4_splat(0);
+        sums_hi[y] = wasm_i32x4_splat(0);
+    }
+    u32 cols = nonzero_cols;
+    while (cols != 0u) {
+        const auto col = static_cast<usize>(std::countr_zero(cols));
+        cols &= cols - 1u;
+        const i32* h_row = kHorizBasis.data() + col * kBlockDim;
+        const v128_t h_lo = wasm_v128_load(h_row);
+        const v128_t h_hi = wasm_v128_load(h_row + 4u);
+        u32 rows = static_cast<u32>((col_rows >> (col * kBlockDim)) & kRowBitMask);
+        v128_t v_lo = wasm_i32x4_splat(0);
+        v128_t v_hi = wasm_i32x4_splat(0);
+        while (rows != 0u) {
+            const auto freq = static_cast<usize>(std::countr_zero(rows));
+            rows &= rows - 1u;
+            const v128_t v = wasm_i32x4_splat(i32{coeff[freq * kBlockDim + col]});
+            const i32* v_row = kVertBasis.data() + freq * kBlockDim;
+            v_lo = wasm_i32x4_add(v_lo, wasm_i32x4_shr(wasm_i32x4_mul(v, wasm_v128_load(v_row)), kIdctProductShift));
+            v_hi =
+                wasm_i32x4_add(v_hi, wasm_i32x4_shr(wasm_i32x4_mul(v, wasm_v128_load(v_row + 4u)), kIdctProductShift));
+        }
+        alignas(kSimdAlign16) std::array<i32, kBlockDim> wrapped{};
+        wasm_v128_store(wrapped.data(), WrapSignedWasm(wasm_i32x4_shr(v_lo, kIdctVerticalOutShift), kIdctVerticalBits));
+        wasm_v128_store(wrapped.data() + 4u,
+                        WrapSignedWasm(wasm_i32x4_shr(v_hi, kIdctVerticalOutShift), kIdctVerticalBits));
+        for (usize y = 0u; y < kBlockDim; ++y) {
+            const v128_t vy = wasm_i32x4_splat(wrapped[y]);
+            sums_lo[y] = wasm_i32x4_add(sums_lo[y], wasm_i32x4_shr(wasm_i32x4_mul(vy, h_lo), kIdctProductShift));
+            sums_hi[y] = wasm_i32x4_add(sums_hi[y], wasm_i32x4_shr(wasm_i32x4_mul(vy, h_hi), kIdctProductShift));
+        }
+    }
+    const v128_t bias = wasm_i32x4_splat(kIdctBias);
+    const v128_t min_v = wasm_i32x4_splat(kSignedByteMin);
+    const v128_t max_v = wasm_i32x4_splat(kSignedByteMax);
+    for (usize y = 0u; y < kBlockDim; ++y) {
+        const v128_t lo = wasm_i32x4_min(
+            wasm_i32x4_max(
+                wasm_i32x4_shr(wasm_i32x4_add(WrapSignedWasm(sums_lo[y], kIdctHorizontalBits), bias), kIdctOutShift),
+                min_v),
+            max_v);
+        const v128_t hi = wasm_i32x4_min(
+            wasm_i32x4_max(
+                wasm_i32x4_shr(wasm_i32x4_add(WrapSignedWasm(sums_hi[y], kIdctHorizontalBits), bias), kIdctOutShift),
+                min_v),
+            max_v);
+        wasm_v128_store(output.data() + y * kBlockDim, wasm_i16x8_narrow_i32x4(lo, hi));
+    }
+}
+#endif
+
+using IdctFn = void (*)(const Block&, u8, u64, Block&) noexcept;
+
+IdctFn SelectIdct() noexcept {
+#if BOF3_MDEC_X86_ATTR || BOF3_MDEC_MSVC_X86
+    const ::core::CpuCapabilities& caps = ::core::CpuFeatures();
+    if (caps.has_avx2) return &Idct2dAvx2;
+    if (caps.has_sse2) return &Idct2dSse2;
+#elif BOF3_MDEC_HAS_NEON
+    return &Idct2dNeon;
+#elif BOF3_MDEC_HAS_WASM
+    return &Idct2dWasm;
+#endif
+    return &Idct2dScalar;
+}
 
 } // namespace
 
@@ -256,16 +460,8 @@ void Idct2dScalar(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& outp
 }
 
 void Idct2d(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
-#if BOF3_MDEC_HAS_X86_AVX2_TARGET
-    if (CpuSupportsAvx2()) {
-        Idct2dAvx2(coeff, nonzero_cols, col_rows, output);
-        return;
-    }
-#elif BOF3_MDEC_HAS_NEON
-    Idct2dNeon(coeff, nonzero_cols, col_rows, output);
-    return;
-#endif
-    Idct2dScalar(coeff, nonzero_cols, col_rows, output);
+    static const IdctFn k_fn = SelectIdct();
+    k_fn(coeff, nonzero_cols, col_rows, output);
 }
 
 } // namespace bof3::assets::codecs::mdec::detail

@@ -2,7 +2,7 @@
 
 ## Start the campaign
 
-Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/libbof3_game`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
+Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/bof3`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
 
 ```sh
 build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
@@ -192,20 +192,20 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/scene_host.cpp). Use distinct save profiles when running two worlds. The [shell test suite](../../games/bof3/render/tests/shell_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_triggers_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/host.cpp). Use distinct save profiles when running two worlds. The [shell test suite](../../games/bof3/render/tests/scene_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_triggers_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`cook.py`](../../tools/cook/cook.py):
 
 ```sh
 build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
-python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.zip
+python3 -B tools/cook/cook.py verify build/bof3_campaign.zip
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`content.cpp`](../../games/bof3/render/scene/content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev/bin/openbof --pack build/bof3_campaign.zip

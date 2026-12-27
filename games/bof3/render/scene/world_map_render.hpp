@@ -2,7 +2,7 @@
 
 #include <bof3/render/scene/area_presenter.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/world/world_map_controller.hpp>
+#include <bof3/systems/world/map_controller.hpp>
 
 namespace bof3::world {
 

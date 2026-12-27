@@ -66,6 +66,19 @@ struct VoiceHandle {
 // Add interleaved stereo frames with independent gains. Source and destination must not overlap.
 void MixAddStereoSimd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
 
+// Add mono frames into interleaved stereo output with independent L/R gains.
+void MixAddMonoToStereoSimd(f32* dst_interleaved, const f32* src_mono, usize frame_count, f32 gain_l,
+                            f32 gain_r) noexcept;
+
+// Scale a contiguous float32 buffer in-place by gain.
+void ScaleBufferSimd(f32* buf, usize sample_count, f32 gain) noexcept;
+
+// Downmix interleaved stereo frames to dual-mono scaled by master_gain.
+void DownmixStereoToMonoSimd(f32* interleaved, usize frame_count, f32 master_gain) noexcept;
+
+// Count interleaved stereo frames where |L| > eps or |R| > eps.
+[[nodiscard]] u32 CountAudibleFramesStereoSimd(const f32* interleaved, usize frame_count, f32 eps) noexcept;
+
 // Name of the mixer implementation used in benchmark reports.
 [[nodiscard]] const char* AudioSimdTargetName() noexcept;
 

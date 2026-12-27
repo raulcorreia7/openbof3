@@ -1,6 +1,6 @@
 #include <bof3/assets/formats/vab.hpp>
 
-#include "ffi_internal.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <array>

@@ -6,6 +6,10 @@
 namespace bof3::script {
 namespace {
 
+inline void AdvancePc(ActorScriptState& st, usize base, usize delta) noexcept {
+    st.pc = static_cast<u16>(base + delta);
+}
+
 constexpr u8 kGroupMask = 0xF0u;
 constexpr u8 kLowNibbleMask = 0x0Fu;
 constexpr u8 kFacingMask = 0x07u;
@@ -169,7 +173,7 @@ void ExecFlowLoop(Span<const u8> code, usize pc, ActorScriptState& state, ActorS
         state.pc = state.pc >= offset ? static_cast<u16>(state.pc - offset) : 0u;
     } else {
         state.loop_count = 0u;
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
     }
 }
 
@@ -180,7 +184,7 @@ void ExecFlowSetPos(Span<const u8> code, usize pc, ActorScriptState& state, Acto
         static_cast<f32>(ReadU8(code, pc + kArgOff3)) + (ReadU8(code, pc + kArgOff4) != 0u ? kHalfCell : 0.0f);
     state.position.x = px;
     state.position.z = pz;
-    state.pc = static_cast<u16>(pc + kLen5);
+    AdvancePc(state, pc, kLen5);
 }
 
 bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& state, ActorScriptHost& host,
@@ -188,7 +192,7 @@ bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& st
     switch (op) {
     case kOpFlowSkipLabel:
         host.RecordModule(ActorScriptModule::FlowJump);
-        state.pc = static_cast<u16>(pc + 2u);
+        AdvancePc(state, pc, 2u);
         return true;
     case kOpFlowEndRewind:
         host.RecordModule(ActorScriptModule::FlowJump);
@@ -199,7 +203,7 @@ bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& st
     case kOpFlowShowBattlers:
         host.RecordModule(ActorScriptModule::FlowRunScript);
         state.show_battlers = ReadU8(code, pc + 1u) != 0u;
-        state.pc = static_cast<u16>(pc + 2u);
+        AdvancePc(state, pc, 2u);
         return true;
     case kOpFlowSetPos:
         ExecFlowSetPos(code, pc, state, host);
@@ -207,15 +211,15 @@ bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& st
     case kOpFlowRunScript:
         host.RecordModule(ActorScriptModule::FlowRunScript);
         state.active_script = ReadU8(code, pc + 1u);
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
         return true;
     case kOpFlowRunTalk:
         host.RecordModule(ActorScriptModule::FlowRunScript);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::RunTalkScript, .param_a = ReadU8(code, pc + 1u)});
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
         return true;
     default:
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     }
 }
@@ -238,7 +242,7 @@ bool ExecFlowWithLabels(Span<const u8> code, u8 op, ActorScriptState& state, Act
     case kOpFlowCallArea:
         host.RecordModule(ActorScriptModule::FlowCallArea);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::CallAreaScript, .param_a = ReadU8(code, pc + 1u)});
-        state.pc = static_cast<u16>(pc + 2u);
+        AdvancePc(state, pc, 2u);
         return true;
     case kOpFlowIfVarEq:
     case kOpFlowIfVarsEq:
@@ -352,58 +356,58 @@ bool ActorScriptVM::ExecStage(Span<const u8> code, u8 op, ActorScriptState& stat
     case kOpStageSetActive:
         host.RecordModule(ActorScriptModule::StageScriptLock);
         state.script_active = true;
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageClearActive:
         host.RecordModule(ActorScriptModule::StageScriptLock);
         state.script_active = false;
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageFadeWhite:
         host.RecordModule(ActorScriptModule::StageFade);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::FadeWhite});
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageFadeBlack:
         host.RecordModule(ActorScriptModule::StageFade);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::FadeBlack});
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageSetTarget:
         host.RecordModule(ActorScriptModule::StageCameraScroll);
         host.camera_target =
             Vec3{static_cast<f32>(ReadU8(code, pc + 1u)), 0.0f, static_cast<f32>(ReadU8(code, pc + 2u))};
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
         return true;
     case kOpStageCamScroll:
         host.RecordModule(ActorScriptModule::StageCameraScroll);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::CameraScroll, .target_pos = host.camera_target});
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageSetRecord:
         host.RecordModule(ActorScriptModule::StageScriptLock);
         state.active_script = ReadU8(code, pc + 1u);
-        state.pc = static_cast<u16>(pc + 2u);
+        AdvancePc(state, pc, 2u);
         out.yielded = true;
         return false;
     case kOpStageTintDark:
         host.RecordModule(ActorScriptModule::StageTint);
         state.tint = Vec3{0.5f, 0.5f, 0.5f};
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageTintLight:
         host.RecordModule(ActorScriptModule::StageTint);
         state.tint = Vec3{1.0f, 1.0f, 1.0f};
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageStartXa:
         host.RecordModule(ActorScriptModule::StageXaAudio);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::StartXa, .param_a = ReadBeU16(code, pc + 1u)});
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
         return true;
     case kOpStageSoundStub:
         host.RecordModule(ActorScriptModule::StageXaAudio);
-        state.pc = static_cast<u16>(pc + kLen3);
+        AdvancePc(state, pc, kLen3);
         return true;
     case kOpStageWaitXa:
         host.RecordModule(ActorScriptModule::StageXaAudio);
@@ -411,17 +415,17 @@ bool ActorScriptVM::ExecStage(Span<const u8> code, u8 op, ActorScriptState& stat
             out.yielded = true;
             return false;
         }
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     case kOpStageSpawnAt:
         host.RecordModule(ActorScriptModule::SpawnHelper);
         host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::SpawnHelper,
                                    .param_a = ReadU8(code, pc + 1u),
                                    .target_pos = state.position});
-        state.pc = static_cast<u16>(pc + 2u);
+        AdvancePc(state, pc, 2u);
         return true;
     default:
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     }
 }
@@ -435,7 +439,7 @@ bool ActorScriptVM::ExecSpawn(Span<const u8> code, u8 op, ActorScriptState& stat
             out.yielded = true;
             return false;
         }
-        state.pc = static_cast<u16>(pc + 1u);
+        AdvancePc(state, pc, 1u);
         return true;
     }
     const u8 helper_type = static_cast<u8>(op & kFacingMask);
@@ -448,7 +452,7 @@ bool ActorScriptVM::ExecSpawn(Span<const u8> code, u8 op, ActorScriptState& stat
         .target_pos =
             Vec3{state.position.x + static_cast<f32>(dx), state.position.y, state.position.z + static_cast<f32>(dy)},
     });
-    state.pc = static_cast<u16>(pc + kLen3);
+    AdvancePc(state, pc, kLen3);
     return true;
 }
 

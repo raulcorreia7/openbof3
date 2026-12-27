@@ -3,7 +3,7 @@
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/field/field_camera.hpp>
+#include <bof3/systems/field/camera.hpp>
 #include <engine/core/random/rng.hpp>
 
 #include <sdk/contract.hpp>

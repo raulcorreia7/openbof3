@@ -1,15 +1,15 @@
 # Pure rules can run in a conversion's own world without the campaign or host.
 include("${CMAKE_CURRENT_LIST_DIR}/../../engine/core/scalars.cmake")
 add_library(bof3_gameplay STATIC
-	systems/core/core_rules.cpp
-	systems/party/party_rules.cpp
+	systems/core/rules.cpp
+	systems/party/rules.cpp
 	systems/party/personal_actions.cpp
 	systems/field/actor_rules.cpp
 	systems/field/dialogue.cpp
 	systems/field/dialogue_eval.cpp
 	systems/field/dialogue_validate.cpp
 	systems/field/walk_rules.cpp
-	systems/battle/battle_rules.cpp
+	systems/battle/rules.cpp
 	systems/battle/bmagic_rules.cpp
 	systems/battle/boss_rules.cpp
 )
@@ -40,7 +40,7 @@ target_sources(bof3_gameplay PUBLIC
 		systems/core/flag_bits.hpp
 		systems/core/setup_script.hpp
 		systems/core/runtime.hpp
-		systems/party/party_state.hpp
+		systems/party/state.hpp
 		systems/party/character_stats.hpp
 		systems/party/progression_rules.hpp
 		systems/party/roster.hpp
@@ -53,9 +53,9 @@ target_sources(bof3_gameplay PUBLIC
 		systems/party/ladder_policy.hpp
 		systems/party/ladder_transit.hpp
 		systems/party/leader_switch.hpp
-		systems/party/party_modes_policy.hpp
+		systems/party/modes_policy.hpp
 		systems/field/dialogue.hpp
-		systems/field/field_requests.hpp
+		systems/field/requests.hpp
 		systems/field/placement.hpp
 		systems/field/movement_step.hpp
 		systems/field/route_wait.hpp
@@ -64,12 +64,12 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/actor_turn.hpp
 		systems/field/block_motion.hpp
 		systems/field/actor_schedule.hpp
-		systems/field/field_contact.hpp
-		systems/field/field_forage.hpp
-		systems/field/field_actor.hpp
-		systems/field/field_actor_rules.hpp
-		systems/field/field_controls.hpp
-		systems/field/field_walk_rules.hpp
+		systems/field/contact.hpp
+		systems/field/forage.hpp
+		systems/field/actor.hpp
+		systems/field/actor_rules.hpp
+		systems/field/controls.hpp
+		systems/field/walk_rules.hpp
 		systems/field/walk_step.hpp
 		systems/field/walk_steering.hpp
 		systems/field/walk_dispatch.hpp
@@ -80,7 +80,7 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/party_walk.hpp
 		systems/field/script_walk.hpp
 		systems/field/walk_velocity.hpp
-		systems/field/field_path.hpp
+		systems/field/path.hpp
 		systems/field/title_choice.hpp
 		systems/field/continue_menu.hpp
 		systems/field/actor_anim_once.hpp
@@ -91,16 +91,16 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/dialogue_pagination.hpp
 		systems/battle/round_end.hpp
 		systems/battle/turn_queue.hpp
-		systems/battle/battle_rewards.hpp
-		systems/battle/battle_damage.hpp
+		systems/battle/rewards.hpp
+		systems/battle/damage.hpp
 		systems/battle/turn_order.hpp
 		systems/battle/status_fade.hpp
 		systems/battle/ability_rules.hpp
-		systems/battle/battle_party.hpp
-		systems/battle/battle_flow.hpp
-		systems/battle/battle_members.hpp
-		systems/battle/battle_selection.hpp
-		systems/battle/battle_turn_vitals.hpp
+		systems/battle/party.hpp
+		systems/battle/flow.hpp
+		systems/battle/members.hpp
+		systems/battle/selection.hpp
+		systems/battle/turn_vitals.hpp
 		systems/battle/bmagic_rules.hpp
 		systems/battle/boss_rules.hpp
 		systems/battle/encounter_layout.hpp
@@ -115,8 +115,8 @@ target_sources(bof3_gameplay PUBLIC
 		systems/battle/examine_command.hpp
 		systems/battle/attack_command.hpp
 		systems/battle/effect_slots.hpp
-		systems/save/save_record.hpp
-		systems/world/world_map_controls.hpp
+		systems/save/record.hpp
+		systems/world/map_controls.hpp
 )
 
 install(TARGETS bof3_gameplay EXPORT OpenBOFGameplayTargets

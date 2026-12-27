@@ -1,6 +1,6 @@
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/battle/battle_members.hpp>
-#include <bof3/systems/battle/battle_party.hpp>
+#include <bof3/systems/battle/members.hpp>
+#include <bof3/systems/battle/party.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/sim/entity_store.hpp>
 

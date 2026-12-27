@@ -1,7 +1,7 @@
 #include <bof3/assets/import/disc_source.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
-#include <bof3/systems/field/field_camera.hpp>
-#include <bof3/systems/field/field_controller.hpp>
+#include <bof3/systems/field/camera.hpp>
+#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/field/personal_action_entity.hpp>
 
 #include <cstdlib>

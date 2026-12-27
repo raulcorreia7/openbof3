@@ -63,7 +63,4 @@ bool EquipUniqueItem(sim::EntityStore& reg, sim::Entity actor, Inventory& invent
 // Unequips slot_id, detaches its stat modifiers, and returns the item entity to inventory.
 Opt<sim::Entity> UnequipSlot(sim::EntityStore& reg, sim::Entity actor, Inventory& inventory, ::core::StrID slot_id);
 
-// Deterministically sorts stackable items by ID hash and unique items by prototype/name.
-void SortInventory(Inventory& inventory, const sim::EntityStore* reg = nullptr);
-
 } // namespace bof3::party

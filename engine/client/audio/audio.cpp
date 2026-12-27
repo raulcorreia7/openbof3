@@ -1,4 +1,4 @@
-#include "audio_internal.hpp"
+#include "internal.hpp"
 
 #include <algorithm>
 #include <cmath>

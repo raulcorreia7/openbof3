@@ -1,4 +1,4 @@
-#include "android_bridge.hpp"
+#include "bridge.hpp"
 
 #include <doctest/doctest.h>
 

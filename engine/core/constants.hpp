@@ -2,7 +2,7 @@
 
 // Shared engine-wide numeric defaults with zero external dependencies.
 // Byte and bit unit constants (kBitsPerByte, kBytesPerKiB, kBytesPerMiB, kBytesPerGiB)
-// live in engine/base/scalars.hpp; kRgbaChannels lives in engine/base/format_adapters.hpp.
+// live in engine/core/scalars.hpp; kRgbaChannels lives in engine/core/format_adapters.hpp.
 
 #include <engine/core/scalars.hpp>
 

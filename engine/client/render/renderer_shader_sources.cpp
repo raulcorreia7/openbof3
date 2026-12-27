@@ -50,20 +50,20 @@ struct PresentVariant {
 
 SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     const Str frag_header{RequireEmbedded("common/scene_header.glsl")};
-    const Str hd_header{RequireEmbedded("scene/scene_hd_header.glsl")};
+    const Str hd_header{RequireEmbedded("scene/hd_header.glsl")};
     const Str world_header = MakeNoPerspectiveHeader(frag_header);
     const Str world_hd_header = MakeNoPerspectiveHeader(hd_header);
     const Str src_normal{RequireEmbedded("scene/scene.frag")};
-    const Str src_cutout{RequireEmbedded("scene/scene_cutout.frag")};
-    const Str src_flash{RequireEmbedded("scene/scene_flash.frag")};
-    const Str src_flash_cutout{RequireEmbedded("scene/scene_flash_cutout.frag")};
-    const Str src_hd_normal{RequireEmbedded("scene/scene_hd.frag")};
-    const Str src_hd_cutout{RequireEmbedded("scene/scene_hd_cutout.frag")};
-    const Str src_hd_flash{RequireEmbedded("scene/scene_hd_flash.frag")};
-    const Str src_hd_flash_cutout{RequireEmbedded("scene/scene_hd_flash_cutout.frag")};
+    const Str src_cutout{RequireEmbedded("scene/cutout.frag")};
+    const Str src_flash{RequireEmbedded("scene/flash.frag")};
+    const Str src_flash_cutout{RequireEmbedded("scene/flash_cutout.frag")};
+    const Str src_hd_normal{RequireEmbedded("scene/hd.frag")};
+    const Str src_hd_cutout{RequireEmbedded("scene/hd_cutout.frag")};
+    const Str src_hd_flash{RequireEmbedded("scene/hd_flash.frag")};
+    const Str src_hd_flash_cutout{RequireEmbedded("scene/hd_flash_cutout.frag")};
     SceneShaderSources out{};
     out.vertex = Str{RequireEmbedded("scene/scene.vert")};
-    out.world_vertex = Str{RequireEmbedded("scene/scene_world.vert")};
+    out.world_vertex = Str{RequireEmbedded("scene/world.vert")};
     // Match legacy screen-space affine interpolation (gl_Position.w == 1.0) while keeping w == cz clipping.
     out.world_frag_normal = world_header + src_normal;
     out.world_frag_cutout = world_header + src_cutout;

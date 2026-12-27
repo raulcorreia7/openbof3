@@ -1,8 +1,8 @@
 #pragma once
 
-#include <engine/core/vfs/vfs_alias.hpp>
-#include <engine/core/vfs/vfs_entry.hpp>
-#include <engine/core/vfs/vfs_error.hpp>
-#include <engine/core/vfs/vfs_mount.hpp>
-#include <engine/core/vfs/vfs_overlay.hpp>
-#include <engine/core/vfs/vfs_text.hpp>
+#include <engine/core/vfs/alias.hpp>
+#include <engine/core/vfs/entry.hpp>
+#include <engine/core/vfs/error.hpp>
+#include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/overlay.hpp>
+#include <engine/core/vfs/text.hpp>

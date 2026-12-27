@@ -34,8 +34,8 @@ engine_library(engine_pack
 	HEADER_BASE "${_staged_inc}"
 	SOURCES
 		pack/pack.cpp
-		pack/pack_toml.cpp
-		pack/pack_resolve.cpp
+		pack/toml.cpp
+		pack/resolve.cpp
 		pack/cook_manifest.cpp
 	HEADERS "${_staged_inc}/sdk/pack.hpp"
 	PUBLIC_LIBS engine::primitives engine::io

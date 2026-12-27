@@ -172,7 +172,11 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("upward include in engine/modding" "-i;-g;!engine/modding/tests/**"
 		"${_inc_re}(openbof3?|games|sdk)/" engine/modding)
 	_rg_check("DAG violation in games/bof3/assets/" "-i;-g;!**/tests/**"
-		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/assets)
+		"${_inc_re}(games/)?bof3/(extras|systems|story|render)/" games/bof3/assets)
+	_rg_check("DAG violation in games/bof3/extras/" "-i;-g;!**/tests/**;-g;!games/bof3/extras/scene/**"
+		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/extras)
+	_rg_check("DAG violation in games/bof3/extras/scene/" "-i;-g;!**/tests/**"
+		"${_inc_re}(games/)?bof3/render/" games/bof3/extras/scene)
 	_rg_check("DAG violation in games/bof3/systems/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/" games/bof3/systems)
 	_rg_check("DAG violation in games/bof3/story/" "-i;-g;!**/tests/**"
@@ -187,7 +191,7 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("forbidden non-clean-room reference" "-i" "${_cleanroom_re}" engine hosts sdk games)
 
 	set(_cleanroom_targets)
-	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile justfile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
+	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
 		if(EXISTS "${ROOT}/${_t}")
 			list(APPEND _cleanroom_targets "${_t}")
 		endif()

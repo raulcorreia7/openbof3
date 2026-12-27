@@ -5,8 +5,8 @@
 // DivideExperienceAmongSurvivors, and Zenny + item drop deposition into Inventory.
 
 #include <bof3/assets/schema/content.hpp>
-#include <bof3/systems/battle/battle_contracts.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
+#include <bof3/systems/battle/contracts.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/core/rpg_formulas.hpp>
 #include <bof3/systems/party/inventory.hpp>
@@ -17,6 +17,11 @@
 
 #include <utility>
 #include <vector>
+
+namespace bof3::extras {
+struct GameplayFixes;
+struct ScalingRuntimeState;
+} // namespace bof3::extras
 
 namespace bof3::battle {
 
@@ -66,16 +71,35 @@ struct ExperienceProgress {
     i64 total_exp = 0;
 };
 
-struct ScalingRuntimeState;
-
 struct CombatOptions {
     bool vanilla_caps = true;
     bool heal_on_undead = true;
     sim::RngMode rng_mode = sim::RngMode::Original;
     bool midas_stone = false;
-    const ScalingRuntimeState* scaling = nullptr;
+    const extras::ScalingRuntimeState* scaling = nullptr;
+    const extras::GameplayFixes* fixes = nullptr;
     ::core::i32 party_avg_level = 1;
 };
+
+struct PendingTurnItemRollback {
+    ::core::StrID item_id{};
+    u32 reserved_count = 0u;
+    bool swapped_equip_mid_turn = false;
+    u32 pre_swap_equip_id = 0u;
+    u32 post_swap_equip_id = 0u;
+};
+
+struct ItemCancelOutcome {
+    u32 restored_item_count = 0u;
+    u32 active_equip_id = 0u;
+    bool equip_preserved = true;
+};
+
+// Models cancelling a queued battle item command after swapping equipment mid-turn.
+// fix_item_rollback=false matches classic rollback (reverts the mid-turn equip swap);
+// fix_item_rollback=true preserves the new equipment while restoring the queued consumable.
+[[nodiscard]] ItemCancelOutcome CancelQueuedTurnItem(const PendingTurnItemRollback& pending,
+                                                     bool fix_item_rollback) noexcept;
 
 struct EscapeOutcome {
     bool attempted = false;

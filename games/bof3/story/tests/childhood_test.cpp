@@ -1,8 +1,6 @@
-#include <bof3/story/childhood/area_childhood.hpp>
-#include <bof3/story/childhood/scena_childhood.hpp>
-#include <bof3/story/data/area_program.hpp>
-#include <bof3/story/data/program_registry.hpp>
-#include <bof3/story/data/scenario_program.hpp>
+#include <bof3/story/areas/area.hpp>
+#include <bof3/story/registry.hpp>
+#include <bof3/story/scenarios/scenario.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <algorithm>
@@ -19,33 +17,14 @@ constexpr usize kNameBufLen = 16u;
 constexpr usize kAct1ScenarioCount = 2u;
 
 // Retail Childhood area IDs under test.
-constexpr u32 kAreaMcNeilVillage = 0u;
-constexpr u32 kAreaCedarWoodsBunyan = 8u;
-constexpr u32 kAreaCedarWoodsBalioSunder = 11u;
-constexpr u32 kAreaMcNeilManorArea = 15u;
-constexpr u32 kAreaMcNeilManorCourtyard = 26u;
-constexpr u32 kAreaMcNeilManor = 27u;
-constexpr u32 kAreaDaunaMineGarr = 32u;
-constexpr u32 kAreaMomoTowerFirstFloor = 40u;
-constexpr u32 kAreaWyndiaCastleBasement = 41u;
-constexpr u32 kAreaMomoTowerTop = 48u;
-constexpr u32 kAreaPlant = 49u;
-constexpr u32 kAreaDump = 52u;
-constexpr u32 kAreaRocketLanding = 54u;
-constexpr u32 kAreaWyndianCatacombs = 56u;
-constexpr u32 kAreaMaekyssGorge = 67u;
-constexpr u32 kAreaLighthouseInside = 77u;
-constexpr u32 kAreaContestGarrFight = 80u;
-constexpr u32 kAreaContestEmitaiFight = 81u;
-constexpr u32 kAreaAngelTowerLower = 84u;
-constexpr u32 kAreaAngelTowerGarrFight = 85u;
+constexpr u32 kAreaMomoTowerFirstFloor = Id(Area::MomoTowerFirstFloor);
+constexpr u32 kAreaLighthouseInside = Id(Area::LighthouseInside);
+constexpr u32 kAreaContestGarrFight = Id(Area::ContestGarrFight);
+constexpr u32 kAreaAngelTowerLower = Id(Area::AngelTowerLower);
 constexpr u32 kAreaFishingRhapala = 89u;
-constexpr u32 kAreaMountBoumoreFirst = 99u;
-constexpr u32 kAreaWyndiaBasementTeleporter = 100u;
-constexpr u32 kAreaMountZubloGisshan = 103u;
-constexpr u32 kAreaTidalCavesInner = 106u;
+constexpr u32 kAreaMountZubloGisshan = Id(Area::MountZubloGisshan);
+constexpr u32 kAreaTidalCavesInner = Id(Area::TidalCavesInner);
 
-constexpr u32 kEncounterAmalgam = 12u;
 constexpr u32 kXaTimeskip = 2u;
 constexpr u16 kFxFirePalette = 0x0Cu;
 constexpr u16 kFxPedestalPalette = 0x14u;
@@ -67,9 +46,9 @@ bool HasAction(const ScenarioHost& host, ScenarioAction::Kind kind, u32 param_a 
     });
 }
 
-bool HasWarp(const ScenarioHost& host, u32 area_id) {
-    return std::ranges::any_of(host.actions, [area_id](const ScenarioAction& act) {
-        return act.kind == ScenarioAction::Kind::WarpArea && act.area_id == area_id;
+bool HasWarp(const ScenarioHost& host, Area area) {
+    return std::ranges::any_of(host.actions, [area](const ScenarioAction& act) {
+        return act.kind == ScenarioAction::Kind::WarpArea && act.area_id == Id(area);
     });
 }
 
@@ -79,7 +58,7 @@ TEST_CASE("RegisterChildhoodScenarios registers all SCENA02..07 alongside Act 1 
     RegisterChildhoodScenarios(reg);
 
     CHECK(reg.Count() == kAct1ScenarioCount + kChildhoodScenarioCount);
-    for (u32 id = kChildhoodScenarioMinId; id <= kChildhoodScenarioMaxId; ++id) {
+    for (u32 id = Id(Chapter::McNeilManor); id <= Id(Chapter::AngelTower); ++id) {
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
         CHECK(prog->scenario_id == id);
@@ -97,7 +76,7 @@ TEST_CASE("RegisterChildhoodScenarios registers all SCENA02..07 alongside Act 1 
 TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunyan recovery") {
     ProgramRegistry<ScenarioProgram> reg;
     RegisterChildhoodScenarios(reg);
-    const auto* s2 = reg.Find(kScenarioIdMcNeilManor);
+    const auto* s2 = reg.Find(Chapter::McNeilManor);
     REQUIRE(s2 != nullptr);
 
     PsxPrimEmitter emitter;
@@ -107,43 +86,43 @@ TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunya
     CHECK(HasAction(host, ScenarioAction::Kind::PlayBgm));
 
     // Beat 1: Manor gate approach -> Courtyard warp.
-    host.state.area_id = kAreaMcNeilManorArea;
+    host.state.area_id = Id(Area::McNeilManorArea);
     CHECK(s2->probe_position(host, 54u, 82u) == 0);
     s2->on_frame(host);
     s2->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena02ManorApproach));
-    CHECK(HasWarp(host, kAreaMcNeilManorCourtyard));
+    CHECK(host.HasFlag(StoryFlag::ManorApproach));
+    CHECK(HasWarp(host, Area::McNeilManorCourtyard));
 
     // Beat 2: Amalgam boss -> McNeil Village.
-    host.state.area_id = kAreaMcNeilManor;
+    host.state.area_id = Id(Area::McNeilManor);
     CHECK(s2->probe_position(host, 60u, 26u) == 1);
     host.state.battle_busy = true;
     s2->on_frame(host);
-    CHECK_FALSE(host.TestFlag(kFlagScena02AmalgamDefeated));
+    CHECK_FALSE(host.HasFlag(StoryFlag::AmalgamDefeated));
     host.state.battle_busy = false;
     s2->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena02AmalgamDefeated));
-    CHECK(HasAction(host, ScenarioAction::Kind::StartBattle, kEncounterAmalgam, true));
-    CHECK(HasWarp(host, kAreaMcNeilVillage));
+    CHECK(host.HasFlag(StoryFlag::AmalgamDefeated));
+    CHECK(HasAction(host, ScenarioAction::Kind::StartBattle, Id(Encounter::Amalgam), true));
+    CHECK(HasWarp(host, Area::McNeilVillage));
 
     // Beat 3: Balio & Sunder ambush, fire palette FX, camera shake, Rei/Teepo split.
-    host.state.area_id = kAreaCedarWoodsBalioSunder;
+    host.state.area_id = Id(Area::CedarWoodsBalioSunder);
     CHECK(s2->probe_position(host, 27u, 20u) == 2);
     s2->on_frame(host);
     s2->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena02BalioSunderAmbush));
-    CHECK(host.TestFlag(kFlagScena02ReiTeepoSplit));
+    CHECK(host.HasFlag(StoryFlag::BalioSunderAmbush));
+    CHECK(host.HasFlag(StoryFlag::ReiTeepoSplit));
     CHECK(emitter.CellGetPalette(27u, 20u).value_or(0u) == kFxFirePalette);
     CHECK(HasAction(host, ScenarioAction::Kind::ShakeCamera));
-    CHECK(HasWarp(host, kAreaCedarWoodsBunyan));
+    CHECK(HasWarp(host, Area::CedarWoodsBunyan));
 
     // Beat 4: Bunyan recovery -> advance to SCENA03 Wyndia.
-    host.state.area_id = kAreaCedarWoodsBunyan;
+    host.state.area_id = Id(Area::CedarWoodsBunyan);
     CHECK(s2->probe_position(host, 50u, 18u) == 3);
     s2->on_frame(host);
     s2->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena02BunyanRecovered));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdWyndia, true));
+    CHECK(host.HasFlag(StoryFlag::BunyanRecovered));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Wyndia), true));
 }
 
 TEST_CASE("SCENA03 through SCENA07 drive Wyndia, Momo's Tower, Arena, Rhapala, and Angel Tower timeskip") {
@@ -155,122 +134,122 @@ TEST_CASE("SCENA03 through SCENA07 drive Wyndia, Momo's Tower, Arena, Rhapala, a
     host.prim_emitter = &emitter;
 
     // SCENA03: Wyndia Castle escape, Catacombs pedestal FX, Mt. Boumore -> SCENA04.
-    const auto* s3 = reg.Find(kScenarioIdWyndia);
+    const auto* s3 = reg.Find(Chapter::Wyndia);
     REQUIRE(s3 != nullptr);
     s3->on_init(host);
-    host.state.area_id = kAreaWyndiaCastleBasement;
+    host.state.area_id = Id(Area::WyndiaCastleBasement);
     CHECK(s3->probe_position(host, 35u, 45u) == 0);
     s3->on_frame(host);
     s3->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena03CastleEscaped));
+    CHECK(host.HasFlag(StoryFlag::CastleEscaped));
 
-    host.state.area_id = kAreaWyndianCatacombs;
+    host.state.area_id = Id(Area::WyndianCatacombs);
     CHECK(s3->probe_position(host, 16u, 24u) == 2);
     s3->on_frame(host);
     s3->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena03CatacombsCleared));
+    CHECK(host.HasFlag(StoryFlag::CatacombsCleared));
     CHECK(emitter.CellGetPalette(16u, 24u).value_or(0u) == kFxPedestalPalette);
-    CHECK(HasWarp(host, kAreaWyndiaBasementTeleporter));
+    CHECK(HasWarp(host, Area::WyndiaBasementTeleporter));
 
-    host.state.area_id = kAreaMountBoumoreFirst;
+    host.state.area_id = Id(Area::MountBoumoreFirst);
     CHECK(s3->probe_position(host, 28u, 22u) == 3);
     s3->on_frame(host);
     s3->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena03BoumoreCrossed));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdMomoTower, true));
+    CHECK(host.HasFlag(StoryFlag::BoumoreCrossed));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::MomoTower), true));
 
     // SCENA04: Momo's Tower trap floor, Rocket launch, Dump Mutant, Plant Peco -> SCENA05.
-    const auto* s4 = reg.Find(kScenarioIdMomoTower);
+    const auto* s4 = reg.Find(Chapter::MomoTower);
     REQUIRE(s4 != nullptr);
     s4->on_init(host);
-    host.state.area_id = kAreaMomoTowerFirstFloor;
+    host.state.area_id = Id(Area::MomoTowerFirstFloor);
     CHECK(s4->probe_position(host, 42u, 33u) == 0);
     s4->on_frame(host);
     s4->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena04TowerEntered));
+    CHECK(host.HasFlag(StoryFlag::TowerEntered));
     CHECK(emitter.CellGetPalette(42u, 33u).value_or(0u) == kFxTrapPalette);
 
-    host.state.area_id = kAreaMomoTowerTop;
+    host.state.area_id = Id(Area::MomoTowerTop);
     CHECK(s4->probe_position(host, 20u, 14u) == 1);
     s4->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena04RocketLaunched));
-    CHECK(HasWarp(host, kAreaRocketLanding));
+    CHECK(host.HasFlag(StoryFlag::RocketLaunched));
+    CHECK(HasWarp(host, Area::RocketLanding));
 
-    host.state.area_id = kAreaDump;
+    host.state.area_id = Id(Area::Dump);
     CHECK(s4->probe_position(host, 34u, 28u) == 2);
     s4->on_frame(host);
     s4->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena04MutantDefeated));
-    CHECK(HasWarp(host, kAreaPlant));
+    CHECK(host.HasFlag(StoryFlag::MutantDefeated));
+    CHECK(HasWarp(host, Area::Plant));
 
-    host.state.area_id = kAreaPlant;
+    host.state.area_id = Id(Area::Plant);
     CHECK(s4->probe_position(host, 68u, 33u) == 3);
     s4->on_frame(host);
     s4->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena04PecoBorn));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdContest, true));
+    CHECK(host.HasFlag(StoryFlag::PecoBorn));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Contest), true));
 
     // SCENA05: Arena Emitai, Garr joins, Maekyss Gorge Stallion -> SCENA06.
-    const auto* s5 = reg.Find(kScenarioIdContest);
+    const auto* s5 = reg.Find(Chapter::Contest);
     REQUIRE(s5 != nullptr);
     s5->on_init(host);
-    host.state.area_id = kAreaContestEmitaiFight;
+    host.state.area_id = Id(Area::ContestEmitaiFight);
     CHECK(s5->probe_position(host, 53u, 7u) == 1);
     s5->on_frame(host);
     s5->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena05EmitaiDefeated));
+    CHECK(host.HasFlag(StoryFlag::EmitaiDefeated));
 
-    host.state.area_id = kAreaContestGarrFight;
+    host.state.area_id = Id(Area::ContestGarrFight);
     CHECK(s5->probe_position(host, 40u, 20u) == 2);
     s5->on_frame(host);
     s5->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena05GarrJoined));
-    CHECK(HasWarp(host, kAreaMaekyssGorge));
+    CHECK(host.HasFlag(StoryFlag::GarrJoined));
+    CHECK(HasWarp(host, Area::MaekyssGorge));
 
-    host.state.area_id = kAreaMaekyssGorge;
+    host.state.area_id = Id(Area::MaekyssGorge);
     CHECK(s5->probe_position(host, 29u, 52u) == 3);
     s5->on_frame(host);
     s5->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena05StallionDefeated));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdRhapala, true));
+    CHECK(host.HasFlag(StoryFlag::StallionDefeated));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Rhapala), true));
 
     // SCENA06: Lighthouse beacon, Mt. Zublo Gisshan -> SCENA07.
-    const auto* s6 = reg.Find(kScenarioIdRhapala);
+    const auto* s6 = reg.Find(Chapter::Rhapala);
     REQUIRE(s6 != nullptr);
     s6->on_init(host);
-    host.state.area_id = kAreaLighthouseInside;
+    host.state.area_id = Id(Area::LighthouseInside);
     CHECK(s6->probe_position(host, 22u, 18u) == 1);
     s6->on_frame(host);
     s6->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena06BeaconLit));
+    CHECK(host.HasFlag(StoryFlag::BeaconLit));
     CHECK(emitter.CellGetPalette(22u, 18u).value_or(0u) == kFxBeaconPalette);
 
-    host.state.area_id = kAreaMountZubloGisshan;
+    host.state.area_id = Id(Area::MountZubloGisshan);
     CHECK(s6->probe_position(host, 16u, 32u) == 3);
     s6->on_frame(host);
     s6->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena06ZubloCleared));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdAngelTower, true));
+    CHECK(host.HasFlag(StoryFlag::ZubloCleared));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::AngelTower), true));
 
     // SCENA07: Angel Tower door & Garr duel -> Adult Mine timeskip (SCENA08).
-    const auto* s7 = reg.Find(kScenarioIdAngelTower);
+    const auto* s7 = reg.Find(Chapter::AngelTower);
     REQUIRE(s7 != nullptr);
     s7->on_init(host);
-    host.state.area_id = kAreaAngelTowerLower;
+    host.state.area_id = Id(Area::AngelTowerLower);
     CHECK(s7->probe_position(host, 30u, 24u) == 2);
     s7->on_frame(host);
     s7->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena07TowerDoorOpened));
+    CHECK(host.HasFlag(StoryFlag::TowerDoorOpened));
     CHECK(emitter.CellGetPalette(30u, 24u).value_or(0u) == kFxSealPalette);
 
-    host.state.area_id = kAreaAngelTowerGarrFight;
+    host.state.area_id = Id(Area::AngelTowerGarrFight);
     CHECK(s7->probe_position(host, 37u, 28u) == 3);
     s7->on_frame(host);
     s7->on_frame(host);
-    CHECK(host.TestFlag(kFlagScena07ChildhoodComplete));
-    CHECK(HasWarp(host, kAreaDaunaMineGarr));
+    CHECK(host.HasFlag(StoryFlag::ChildhoodComplete));
+    CHECK(HasWarp(host, Area::DaunaMineGarr));
     CHECK(HasAction(host, ScenarioAction::Kind::StartXa, kXaTimeskip, true));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, kScenarioIdAdultMine, true));
+    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::AdultTimeskip), true));
 }
 
 TEST_CASE("RegisterChildhoodAreas registers all 80 area036..area115 handlers and executes shared FX") {

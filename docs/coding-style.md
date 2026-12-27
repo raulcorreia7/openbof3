@@ -7,10 +7,10 @@ Normative style, naming, and boundary rules for `openbof3`. Code formatting and 
 Dependencies flow strictly downward through the layer DAG owned by [`cmake/CheckDependencyGraph.cmake`](../cmake/CheckDependencyGraph.cmake):
 
 ```text
-engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/
+engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/
 ```
 
-The unified `engine/base/` layer provides modular targets (`engine_scalars`, `engine_paths`, `engine_primitives`, `engine_io`, `engine_archive`, `engine_platform`, `engine_base`) with flat idTech-style namespaces:
+The unified `engine/core/` layer provides modular targets (`engine_scalars`, `engine_paths`, `engine_primitives`, `engine_io`, `engine_archive`, `engine_platform`, `engine_core`) with flat idTech-style namespaces:
 
 - `core`, `io`, `platform`, `rhi`, `slang`, `audio`, `media`, `anim`, `physics`, `nav`, `sim`, `client`
 - `bof3::{retail,data,l10n}` strictly inside `games/bof3/`
@@ -34,7 +34,7 @@ Rust is allowed at the application/consumer layer (CLIs, editors, tools); everyt
 - Do not re-own engine runtime logic in Rust.
 - Do not add Rust toolchains, crates, or build dependencies to `engine/` or `sdk/`.
 - Version C ABI structs with `abi_version` and `struct_size` instead of `V1` or `V2` struct suffixes (`rules/ast-grep/no-version-suffix-api.yml`).
-- Preserve C11 types and layouts in public C headers (`sdk/ffi/include/openbof/ffi.h` v2, `sdk/ffi/include/openbof/editor_host.h` v1, `sdk/abi/include/engine/sim/game_api_abi.h` v1, `sdk/abi/include/sdk/game_api.h`, `engine/base/include/engine/base/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `Engine::Headless`, `engine_game_sdk`, and `engine::game_abi` stable.
+- Preserve C11 types and layouts in public C headers (`sdk/ffi/ffi.h` v2, `sdk/ffi/editor_host.h` v1, `sdk/abi/game_api_abi.h` v1, `sdk/abi/game_api.h`, `engine/core/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `Engine::Headless`, `engine_game_sdk`, and `engine::game_abi` stable.
 
 ## Naming and prefix policy
 
@@ -42,9 +42,9 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 
 - Reserve `bof3_` targets and `bof3::` namespaces strictly for `games/bof3/`, using natural domain namespaces such as `bof3::domain::scenario` instead of cryptic PS1 `sys/` folders.
 - Never place `bof3` or `openbof3` tokens inside `engine/` paths, sources, headers, or CMake files (`cmake/CheckLayerHygiene.cmake`).
-- Use the zero-dependency module contract `<contract/game_module.hpp>` (`namespace contract`, re-exported as `<sdk/contract.hpp>` in `namespace openbof`) and `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory` in `<engine/base/containers/arena.hpp>`. Do not use `Engine*` or `ENGINE_*` prefixes in C++ code; keep C11 `extern "C"` ABI headers compatible for C11 and Rust consumers.
+- Use the zero-dependency module contract `<contract/game_module.hpp>` (`namespace contract`, re-exported as `<sdk/contract.hpp>` in `namespace openbof`) and `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory` in `<engine/core/memory/arena.hpp>`. Do not use `Engine*` or `ENGINE_*` prefixes in C++ code; keep C11 `extern "C"` ABI headers compatible for C11 and Rust consumers.
 - Enforce naming, prefix, namespace, and layer boundaries with the five AST rules in `rules/ast-grep/`: `natural-naming.yml`, `no-engine-prefix-in-cpp.yml`, `canonical-namespaces.yml`, `strict-layer-includes.yml`, and `cross-layer-namespaces.yml`.
-- Use `engine::warnings`, `engine::test_main`, `host_headless`, `host_desktop` (`OUTPUT_NAME openbof`), `sdk::sdk_*`, `openbof_benchmarks`, `engine_layer_hygiene`, and `engine_dependency_graph` for shared infrastructure.
+- Use `engine::warnings`, `engine::test_main`, `host_headless`, `host_desktop` (`OUTPUT_NAME openbof`), `sdk::sdk_*`, `benchmarks`, `engine_layer_hygiene`, and `engine_dependency_graph` for shared infrastructure.
 
 ## Functions, types, files, and arguments
 
@@ -55,14 +55,14 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 - **Members, locals, and parameters:** use `m_lower_case` for private and protected fields (for example `m_sample_rate`, `m_voices`). Public fields, parameters, and local variables use `lower_case`.
 - **Macros:** use `UPPER_CASE`.
 - **Files:** use `snake_case` matching the single domain concept the file owns.
-- **Scalars and vocabulary:** include `<engine/base/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers. Keep `engine/base/math.hpp` as the clean GLM vocabulary seam.
+- **Scalars and vocabulary:** include `<engine/core/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers. Keep `engine/core/math.hpp` as the clean GLM vocabulary seam.
 - **Hot-path containers:** use `ankerl::unordered_dense` on hot paths and `yyjson` for JSON parsing; never use `std::any` (`rules/ast-grep/no-std-any.yml`) or node-based `std::unordered_map` on hot paths (`rules/ast-grep/hot-path-dense-maps.yml`).
 - **Retail caps and numeric widths:** keep C++ gameplay uncapped; do not hardcode classic PS1 array sizes or `999`/`9999999` literals in `games/bof3/include/` or `games/bof3/src/` (`rules/ast-grep/no-retail-caps-in-game-cpp.yml`). Compute in modern wide native types (`f32`, `f64`, `i64`, dynamic containers) unless bit-exact retail parity is explicitly required (for example `--vanilla` or hardware SPU formats).
 
 ## Shift-left and empirical engineering principles
 
 - Catch defects at the earliest cheap gate: compile warnings (`-Werror`), `all_verify_interface_header_sets`, `make hygiene`, `ast-grep`, `clang-tidy`, unit tests, and ASan/UBSan/TSan.
-- Measure hot paths with `openbof_benchmarks` or profilers before optimizing, and keep verified numbers tied to their benchmark configuration and commit.
+- Measure hot paths with `benchmarks` or profilers before optimizing, and keep verified numbers tied to their benchmark configuration and commit.
 - Normalize edge cases into one main path rather than accumulating special-case branches.
 
 ## Formatting and static analysis
@@ -113,5 +113,3 @@ make headers
 python3 tools/check_docs.py
 python3 tools/check_luau.py
 ```
-
-Equivalent `justfile` recipes (`just format 1`, `just hygiene`, `just check-fast`, `just lint`, `just check`) wrap the same cross-platform CMake scripts and tools.

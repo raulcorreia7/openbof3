@@ -1,11 +1,11 @@
 #include <bof3/render/scene/session.hpp>
 
-#include "scene_host_internal.hpp"
+#include "host_internal.hpp"
 
 namespace bof3 {
 
 struct Session::Impl {
-    scene::ShellHost host{};
+    scene::SceneHost host{};
 };
 
 Session::Session() : m_impl(::core::memory::MakeHeapBox<Impl>()) {}

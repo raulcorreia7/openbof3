@@ -643,16 +643,6 @@ template <usize kChannels> void WritePixelLut(byte* dst, i32 luma, const ChromaP
                         c.b_lut[(luma + c.b_hi) & kWrapModMask]);
 }
 
-template <usize kChannels> void WritePixelPairLut(byte* dst, i32 luma0, i32 luma1, const ChromaParams& c) noexcept {
-    if constexpr (kChannels == kRgbaChannels) {
-        const u64 pair = u64{PackRgbaLut(luma0, c)} | (u64{PackRgbaLut(luma1, c)} << 32u);
-        std::memcpy(dst, &pair, sizeof(pair));
-    } else {
-        WritePixelLut<kChannels>(dst, luma0, c);
-        WritePixelLut<kChannels>(dst + kChannels, luma1, c);
-    }
-}
-
 template <usize kChannels> void WriteSubblockSolid(byte* base, usize row_stride, i32 luma, i32 red, i32 blue) noexcept {
     const ChromaParams c = MakeChromaParams(red, blue);
     const u8 r = c.r_lut[(luma + c.r_hi) & kWrapModMask];
@@ -706,39 +696,20 @@ void WriteSubblockFlatLuma(byte* base, usize row_stride, const Block& cr, const 
 template <usize kChannels>
 void WriteSubblock(byte* base, usize row_stride, const Block& cr, const Block& cb, bool cr_dc, bool cb_dc, i16 cr_val,
                    i16 cb_val, usize chroma_offset, const Block& y_blk, bool y_dc, i16 y_val) noexcept {
-    if (cr_dc && cb_dc) {
-        if (y_dc) {
-            WriteSubblockSolid<kChannels>(base, row_stride, y_val, cr_val, cb_val);
-            return;
-        }
-        const ChromaParams c = MakeChromaParams(cr_val, cb_val);
-        for (usize y = 0u; y < kBlockDim; ++y) {
-            byte* row = base + y * row_stride;
-            const usize y_row = y * kBlockDim;
-            for (usize x = 0u; x < kBlockDim; x += 2u) {
-                WritePixelPairLut<kChannels>(row + x * kChannels, y_blk[y_row + x], y_blk[y_row + x + 1u], c);
-            }
-        }
+    if (cr_dc && cb_dc && y_dc) {
+        WriteSubblockSolid<kChannels>(base, row_stride, y_val, cr_val, cb_val);
         return;
     }
     if (y_dc) {
         WriteSubblockFlatLuma<kChannels>(base, row_stride, cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset, y_val);
         return;
     }
-    for (usize qy = 0u; qy < kBlockDim / 2u; ++qy) {
-        byte* row0 = base + qy * 2u * row_stride;
-        byte* row1 = row0 + row_stride;
-        const usize y_row0 = qy * 2u * kBlockDim;
-        const usize y_row1 = y_row0 + kBlockDim;
-        const usize c_row = chroma_offset + qy * kBlockDim;
-        for (usize qx = 0u; qx < kBlockDim / 2u; ++qx) {
-            const ChromaParams c = MakeChromaParams(cr_dc ? cr_val : cr[c_row + qx], cb_dc ? cb_val : cb[c_row + qx]);
-            const usize x0 = qx * 2u;
-            WritePixelPairLut<kChannels>(row0, y_blk[y_row0 + x0], y_blk[y_row0 + x0 + 1u], c);
-            WritePixelPairLut<kChannels>(row1, y_blk[y_row1 + x0], y_blk[y_row1 + x0 + 1u], c);
-            row0 += kChannels * 2u;
-            row1 += kChannels * 2u;
-        }
+    if constexpr (kChannels == kRgbaChannels) {
+        detail::ConvertYcbcrSubblockRgba8Simd(base, row_stride, cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset,
+                                              y_blk);
+    } else {
+        detail::ConvertYcbcrSubblockRgb24Simd(base, row_stride, cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset,
+                                              y_blk);
     }
 }
 

@@ -1,5 +1,5 @@
 #include <bof3/render/scene/world_map_render.hpp>
-#include <bof3/systems/field/field_camera.hpp>
+#include <bof3/systems/field/camera.hpp>
 
 #include <cmath>
 

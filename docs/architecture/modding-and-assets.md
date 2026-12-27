@@ -26,11 +26,11 @@ The [planner](../../engine/core/vfs/packages.cpp) validates requests before a sc
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/core/zip/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/zip_file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/core/zip/mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
-The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent temporary file before replacing the published path. New mounts see the replacement. Existing worlds retain their original file. Other pack writers must also replace the path atomically. Editing the same file in place can invalidate the bytes held by a running world.
+The [cooker](../../tools/cook/cook.py) writes and flushes an adjacent temporary file before replacing the published path. New mounts see the replacement. Existing worlds retain their original file. Other pack writers must also replace the path atomically. Editing the same file in place can invalidate the bytes held by a running world.
 
 ### Publishing data
 
@@ -92,7 +92,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ## Per-world rules
 
-Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/field_controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                                     | Responsibility                                              |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -103,11 +103,11 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 | [RockCollision](../../games/bof3/systems/field/rock_collision.hpp)         | Cell and edge probes, rock and projectile contacts          |
 | [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Cell claims, path probes, pushes, slides and shattering     |
 | [ActorEffects](../../games/bof3/systems/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
-| [BattleDamage](../../games/bof3/systems/battle/battle_damage.hpp)          | Hits, damage rolls, defenses and status effects             |
+| [BattleDamage](../../games/bof3/systems/battle/damage.hpp)                 | Hits, damage rolls, defenses and status effects             |
 | [TurnOrder](../../games/bof3/systems/battle/turn_order.hpp)                | Eligibility, priority, preemptive turns and sorting         |
 | [TurnQueue](../../games/bof3/systems/battle/turn_queue.hpp)                | Cancellation, insertion, attack commands and reprisals      |
 | [RoundEnd](../../games/bof3/systems/battle/round_end.hpp)                  | Recovery, poison and regeneration at the end of a round     |
-| [BattleRewards](../../games/bof3/systems/battle/battle_rewards.hpp)        | Experience grants, eligible recipients and target selection |
+| [BattleRewards](../../games/bof3/systems/battle/rewards.hpp)               | Experience grants, eligible recipients and target selection |
 | [DamageNumbers](../../games/bof3/systems/battle/damage_numbers_policy.hpp) | Damage labels, rolling digits, motion and lifetime          |
 | [StatusFade](../../games/bof3/systems/battle/status_fade.hpp)              | Poison palettes, recovery chances, countdowns and flashes   |
 | [Progression](../../games/bof3/systems/party/progression_rules.hpp)        | Gains, scaling and [campaign limits](#progression-limits)   |
@@ -117,7 +117,7 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP with the same root layout. The v1 texture manifest (`mod.toml`) has a separate contract.
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/scene_host.cpp) handles live dialogue playback cleanly per world.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/host.cpp) handles live dialogue playback cleanly per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/assets/import/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
@@ -147,13 +147,13 @@ The [converter](../../games/bof3/tools/field_pack.py) reads `assets/entries.toml
 
 Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/assets/import/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/assets/import/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
 
-## Source Assets → `openbof_cook` Runtime Packs
+## Source assets to cooked runtime packs
 
 Modders edit open file formats directly instead of proprietary binary containers, while shipping builds load pre-validated cooked packs.
 
 ### Modding-Friendly Source Formats (Baseline)
 
-Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
+Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
 
 | Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -197,9 +197,9 @@ textures.zip/
 
 v1 texture archives instead use a root `mod.toml` with `api_version = 1`, `textures = true` (or `profile = "profile.toml"`), a name, and an ID equal to the file stem. Only `.png` keys are accepted. A display-profile archive may not include `media/render/`.
 
-### Offline Cooker Pipeline (`openbof_cook`)
+### Offline cooker pipeline (`tools/cook/cook.py`)
 
-The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
+The Python cooker CLI lives at [`tools/cook/cook.py`](../../tools/cook/cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); retail format includes remain isolated to `games/bof3/assets/formats/`, `games/bof3/assets/import/`, and `sdk/ffi/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)
@@ -207,7 +207,7 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
  TOML/CSV, *.luau, pack.toml)                 AREA*, XA/VAB/STR)
              \                                       /
               \                                     /
-               +------> [ openbof_cook CLI ] <-----+
+               +------> [ tools/cook/cook.py ] <---+
                           |  1. Validate pack.toml, semver & SchemaDesc
                           |  2. Convert/compress textures -> KTX2 / QOI
                           |  3. Optimize meshes & atlas UV tables
@@ -227,6 +227,6 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 **Core cooking invariants:**
 
-1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
-2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
+1. **Zero runtime retail parsing in cooked builds:** Once `tools/cook/cook.py` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
+2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `tools/cook/cook.py`.
 3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.zip` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.

@@ -57,7 +57,7 @@ def _parse_frames(stdout: str, expected_count: int) -> list[dict[str, str]]:
 
 
 def _cook_and_verify_pack(executable: Path, disc: str, pack_path: Path) -> None:
-    cooker = Path(__file__).resolve().parents[3] / "tools" / "cook" / "openbof_cook.py"
+    cooker = Path(__file__).resolve().parents[3] / "tools" / "cook" / "cook.py"
     _run_checked([str(executable), "--disc", disc, "--cook-pack", str(pack_path)])
     assert pack_path.is_file() and pack_path.stat().st_size > 0, pack_path
     _run_checked([sys.executable, "-B", str(cooker), "verify", str(pack_path)])
