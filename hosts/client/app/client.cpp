@@ -384,6 +384,15 @@ void Client::ApplyRuntimeCliOverrides() {
     if (options.no_autosave) {
         (void)m_sim.host.ExecDevCommand("autosave off", ignored_reply);
     }
+    if (!options.vanilla && (options.diorama || options.preset == "diorama")) {
+        (void)m_sim.host.ExecDevCommand("diorama on", ignored_reply);
+    }
+    if (options.reduced_motion) {
+        (void)m_sim.host.ExecDevCommand("reduced_motion on", ignored_reply);
+    }
+    if (options.flash_reduction) {
+        (void)m_sim.host.ExecDevCommand("flash_reduction on", ignored_reply);
+    }
     if (options.vanilla) {
         (void)m_sim.host.ExecDevCommand("vanilla on", ignored_reply);
     }
@@ -464,7 +473,9 @@ void Client::CloseTelemetry() {
     if (options.preset == "classic") return Hd2dPresetId::ClassicCrisp;
     if (options.preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
     if (options.preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
+    if (options.preset == "diorama") return Hd2dPresetId::Diorama;
     if (options.preset == "handheld") return Hd2dPresetId::HandheldLowPower;
+    if (options.diorama) return Hd2dPresetId::Diorama;
     return (gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer) ? Hd2dPresetId::HandheldLowPower
                                                                                 : Hd2dPresetId::Hd2dBalanced;
 }
@@ -530,7 +541,11 @@ void Client::Open() {
         ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());
     }
     const Hd2dPresetId post_preset = ResolvePostPresetId(options, gpu_caps);
-    m_services.post_config = ResolveEffectivePostConfig(MakeHd2dPostPreset(post_preset), gpu_caps);
+    Hd2dPostConfig post_cfg = MakeHd2dPostPreset(post_preset);
+    post_cfg.diorama_details = !options.vanilla && (post_cfg.diorama_details || options.diorama);
+    post_cfg.reduced_motion = options.reduced_motion;
+    post_cfg.flash_reduction = options.flash_reduction;
+    m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     OpenRmlOverlay();
     OpenStreamAndMedia();
 }

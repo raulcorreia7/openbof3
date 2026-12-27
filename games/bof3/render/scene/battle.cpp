@@ -256,6 +256,10 @@ void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, sim::Entity 
         host.PlaySfxCue(sfx::kSpell);
         return;
     }
+    // Plain attacks/items/defend must not inherit a stale spell program from an earlier cast.
+    battle.active_bmagic_prog = nullptr;
+    battle.bmagic_ctx.finished = true;
+    battle.active_magic.finished = true;
     host.PlaySfxCue(sfx::kHit);
 }
 

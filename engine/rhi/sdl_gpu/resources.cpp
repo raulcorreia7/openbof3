@@ -124,8 +124,12 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    if (desc.width == 0u || desc.height == 0u || desc.width > m_impl->max_texture_dim ||
+        desc.height > m_impl->max_texture_dim) {
+        return {};
+    }
     SDL_GPUTexture* gpu_tex = nullptr;
-    if (m_impl->gpu != nullptr && desc.width > 0u && desc.height > 0u) {
+    if (m_impl->gpu != nullptr) {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = ToSdlTextureFormat(desc.format);

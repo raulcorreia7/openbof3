@@ -36,6 +36,9 @@ struct EnhancedSettings {
     bool show_dragon_tier_badge = true;
     bool show_boss_hp_bar = false;
     bool vanilla_caps = false;
+    bool diorama_details = false;
+    bool reduced_motion = false;
+    bool flash_reduction = false;
     GameplayFixes fixes{};
 
     [[nodiscard]] constexpr GameplayFixes EffectiveFixes() const noexcept { return fixes.Effective(vanilla_caps); }

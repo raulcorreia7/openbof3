@@ -2770,4 +2770,65 @@ TEST_CASE("bof3_shell: default game runs pure classic with scaling, auto-save, a
     CHECK(battle_overlays.labels.empty());
 }
 
+TEST_CASE("bof3_shell: RestoreSnapshot clears transient scenario busy flags and plain attack clears stale spell VFX") {
+    SceneHost host{};
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(svc));
+    REQUIRE(host.Load(&svc, false));
+
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{10.0f, 0.0f, 14.0f});
+    const save::WorldSnapshot snap = host.CaptureSnapshot();
+    host.ScenarioState().message_busy = true;
+    host.ScenarioState().battle_busy = true;
+    host.ScenarioState().fade_busy = true;
+    REQUIRE(host.RestoreSnapshot(snap));
+    CHECK_FALSE(host.ScenarioState().message_busy);
+    CHECK_FALSE(host.ScenarioState().battle_busy);
+    CHECK_FALSE(host.ScenarioState().fade_busy);
+
+    // Plant stale spell state in BattleScene, then execute a plain attack and confirm VFX is cleared.
+    Enemy foe{};
+    foe.id = 2u;
+    foe.name = "Eye Goo";
+    foe.hp = 120;
+    foe.pwr = 8;
+    foe.def = 4;
+    foe.agl = 1;
+    const std::array<Enemy, 1> foes{foe};
+    host.EnterBattle(2u, foes, false);
+
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    REQUIRE_FALSE(battle->enemies.empty());
+    battle->bmagic_ctx.finished = false;
+    battle->active_magic.finished = false;
+
+    sdk::GameInput input{};
+    svc.host = &input;
+    svc.read_input = [](void* h, sdk::GameInput* out) -> bool {
+        *out = *static_cast<sdk::GameInput*>(h);
+        return true;
+    };
+
+    // Confirm Fight -> confirm target -> Execute.
+    REQUIRE(battle->phase == BattlePhase::Command);
+    const u32 sfx_before = host.SfxCueCount();
+    for (int i = 0; i < 12 && battle->phase != BattlePhase::Execute; ++i) {
+        input.pressed_mask = sdk::kInputConfirm;
+        host.Tick(&svc, 1.0 / 30.0);
+        input.pressed_mask = 0u;
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    REQUIRE(battle->phase == BattlePhase::Execute);
+    for (int i = 0; i < 30 && !battle->active_magic.finished; ++i) {
+        input.pressed_mask = 0u;
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    CHECK(host.SfxCueCount() > sfx_before);
+    CHECK(battle->active_bmagic_prog == nullptr);
+    CHECK(battle->bmagic_ctx.finished);
+    CHECK(battle->active_magic.finished);
+}
+
 } // namespace

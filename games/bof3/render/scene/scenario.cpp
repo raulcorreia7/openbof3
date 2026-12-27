@@ -265,7 +265,7 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
                                         static_cast<u16>(act.param_c));
         return false;
     case story::ScenarioAction::Kind::ShakeCamera:
-        if (field != nullptr) {
+        if (field != nullptr && !m_enhanced.reduced_motion) {
             const f32 amp = std::max<f32>(1.0f, static_cast<f32>(act.param_a)) * kCameraShakeOffset;
             const f32 sign = (m_tick_count & 1u) == 0u ? 1.0f : -1.0f;
             const Vec3 cur = field->controller.Camera().Target();

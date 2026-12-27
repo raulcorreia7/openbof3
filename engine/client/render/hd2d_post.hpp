@@ -38,6 +38,7 @@ enum class Hd2dPresetId : u8 {
     Hd2dBalanced,
     Hd2dCinematic,
     HandheldLowPower,
+    Diorama,
 };
 
 enum class Hd2dTonemapMode : u8 {
@@ -140,6 +141,9 @@ struct Hd2dPostConfig {
     EffectIntensity surface_sheen = EffectIntensity::Balanced;
     EffectIntensity water_effects = EffectIntensity::Balanced;
     EffectIntensity scene_detail = EffectIntensity::Balanced;
+    bool diorama_details = false;
+    bool reduced_motion = false;
+    bool flash_reduction = false;
 };
 
 struct Hd2dPassDesc {

@@ -308,12 +308,16 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         enh.Clamp();
         return WriteBufferReply(std::format("ok: {}={}", verb, *pct), out_reply, capacity, out_size);
     }
-    if (verb == "auto_battle" || verb == "autosave" || verb == "boss_hp_bar" || verb == "vanilla") {
+    if (verb == "auto_battle" || verb == "autosave" || verb == "boss_hp_bar" || verb == "vanilla" ||
+        verb == "diorama" || verb == "reduced_motion" || verb == "flash_reduction") {
         bool flag = false;
         if (!ParseBoolToken(NextToken(rest), flag)) return false;
         if (verb == "auto_battle") host.EnhancedSettings().auto_battle = flag;
         if (verb == "autosave") host.EnhancedSettings().auto_save_enabled = flag;
         if (verb == "boss_hp_bar") host.EnhancedSettings().show_boss_hp_bar = flag;
+        if (verb == "diorama") host.EnhancedSettings().diorama_details = flag;
+        if (verb == "reduced_motion") host.EnhancedSettings().reduced_motion = flag;
+        if (verb == "flash_reduction") host.EnhancedSettings().flash_reduction = flag;
         if (verb == "vanilla") host.ApplyEnhancedVanillaCaps(flag);
         return WriteBufferReply(std::format("ok: {}={}", verb, flag ? "on" : "off"), out_reply, capacity, out_size);
     }

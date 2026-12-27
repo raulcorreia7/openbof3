@@ -45,6 +45,9 @@ struct Options {
     bool vanilla = false;
     bool auto_battle = false;
     bool no_autosave = false;
+    bool diorama = false;
+    bool reduced_motion = false;
+    bool flash_reduction = false;
     bool dev_mode = false;
     bool editor = false;
     bool gpu_debug = false;

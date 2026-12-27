@@ -126,6 +126,8 @@ enum class FeatureTier : u8 {
 };
 
 inline constexpr u32 kUltraMinFragmentSamplers = 16u;
+inline constexpr u32 kSwiftShaderMaxTextureDim = 8192u;
+inline constexpr u32 kDefaultMaxTextureDim = 16384u;
 
 [[nodiscard]] constexpr u32 MakeVulkanApiVersion(u32 major, u32 minor, u32 patch = 0u) noexcept {
     constexpr u32 kMajorShift = 22u;
@@ -152,6 +154,8 @@ struct DeviceCapabilities {
     bool supports_msaa_4x = false;
     bool is_constrained_backend = false;
     bool is_software_rasterizer = false;
+    bool is_swiftshader = false;
+    u32 max_texture_dim = kDefaultMaxTextureDim;
     u32 vulkan_api_major = 0;
     u32 vulkan_api_minor = 0;
     bool supports_anisotropy = false;

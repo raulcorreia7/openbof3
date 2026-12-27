@@ -168,4 +168,68 @@ TEST_CASE(
     CHECK(sum_dt15_20 > sum_dt1_4);
 }
 
+TEST_CASE("sim::scaling: DragonApTurnState round idempotency and non-early revert") {
+    DragonApTurnState ap_state{};
+    CHECK_FALSE(ap_state.HasResolvedRound(1));
+
+    // Positive ap_delta clamps to post_ap without reverting early when cur_ap >= base_upkeep.
+    const DragonApResolution res1 = ap_state.ResolveUpkeep(1, 15, 10, 12);
+    CHECK(ap_state.HasResolvedRound(1));
+    CHECK(ap_state.phase == DragonApTurnPhase::Handled);
+    CHECK(res1.upkeep_cost == 15);
+    CHECK_FALSE(res1.clear_regen_acc);
+
+    // Second call for the same round is idempotent.
+    const DragonApResolution dup = ap_state.ResolveUpkeep(1, 0, 10, 99);
+    CHECK(dup.upkeep_cost == 15);
+    CHECK_FALSE(dup.clear_regen_acc);
+
+    // Next round with cur_ap < base_upkeep reverts cleanly.
+    const DragonApResolution rev = ap_state.ResolveUpkeep(2, 5, 10, 0);
+    CHECK(ap_state.phase == DragonApTurnPhase::Reverted);
+    CHECK(rev.upkeep_cost == 10);
+    CHECK(rev.clear_regen_acc);
+}
+
+TEST_CASE("sim::scaling: JRPG-adapted Dragon Trial Director wipe bypass, chain, rest, and chapter") {
+    const ScalingConfig cfg = DefaultScalingConfig();
+    DragonTrialDirectorState state{};
+    state.baseline_tier = 4;
+    state.active_tier = 4;
+
+    // Clean boss win adds boss_clean_delta (Standard: 45) and escalates at >= 60.
+    DirectorBattleSample clean_boss{};
+    clean_boss.turns = 4;
+    clean_boss.avg_party_hp_pct = 85;
+    clean_boss.is_boss = true;
+    StepDragonTrialDirector(state, kDirectorStandard, clean_boss, &cfg);
+    CHECK(state.active_tier == 5);
+    CHECK(state.phase == DirectorPhase::Escalating);
+    CHECK(state.cooldown_battles == kDirectorCooldownBattles);
+
+    // Party wipe bypasses active cooldown immediately and resets dungeon_chain.
+    DirectorBattleSample wipe{};
+    wipe.party_wiped = true;
+    StepDragonTrialDirector(state, kDirectorStandard, wipe, &cfg);
+    CHECK(state.active_tier == 4);
+    CHECK(state.phase == DirectorPhase::Relief);
+    CHECK(state.dungeon_chain == 0);
+
+    // Resting relaxes active_tier toward baseline and resets chain/tension.
+    state.active_tier = 6;
+    state.dungeon_chain = 4;
+    state.tension = 30;
+    OnDirectorPartyRest(state, kDirectorStandard, &cfg);
+    CHECK(state.active_tier == 5);
+    CHECK(state.dungeon_chain == 0);
+    CHECK(state.tension == 0);
+    CHECK(state.phase == DirectorPhase::Relief);
+
+    // Chapter change moves one step toward baseline and resets counters.
+    OnDirectorChapterChange(state, kDirectorStandard, &cfg);
+    CHECK(state.active_tier == 4);
+    CHECK(state.phase == DirectorPhase::Calibrating);
+    CHECK(state.cooldown_battles == 0);
+}
+
 } // namespace
