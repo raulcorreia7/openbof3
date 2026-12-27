@@ -31,6 +31,7 @@ struct ProbedGpuFeatures {
     bool depth_mrt = true;
     bool msaa_4x = true;
     bool software_rasterizer = false;
+    bool is_swiftshader = false;
 };
 
 struct NegotiatedVulkanState {
@@ -46,7 +47,9 @@ struct NegotiatedVulkanState {
     std::atomic<bool> depth_mrt{true};
     std::atomic<bool> msaa_4x{true};
     std::atomic<bool> software_rasterizer{false};
+    std::atomic<bool> swiftshader{false};
     std::atomic<bool> constrained{false};
+    std::atomic<u32> max_texture_dim{kDefaultMaxTextureDim};
 
     void Store(const VulkanDeviceProfile& profile, const ProbedGpuFeatures& probed, bool is_constrained) noexcept {
         api_major.store(profile.api_major, std::memory_order_relaxed);
@@ -61,7 +64,10 @@ struct NegotiatedVulkanState {
         depth_mrt.store(probed.depth_mrt, std::memory_order_relaxed);
         msaa_4x.store(probed.msaa_4x, std::memory_order_relaxed);
         software_rasterizer.store(probed.software_rasterizer, std::memory_order_relaxed);
+        swiftshader.store(probed.is_swiftshader, std::memory_order_relaxed);
         constrained.store(is_constrained, std::memory_order_relaxed);
+        max_texture_dim.store(probed.is_swiftshader ? kSwiftShaderMaxTextureDim : kDefaultMaxTextureDim,
+                              std::memory_order_relaxed);
     }
 
     void ApplyTo(DeviceCapabilities& caps) const noexcept {
@@ -77,7 +83,9 @@ struct NegotiatedVulkanState {
         caps.supports_depth_mrt = depth_mrt.load(std::memory_order_relaxed);
         caps.supports_msaa_4x = msaa_4x.load(std::memory_order_relaxed);
         caps.is_software_rasterizer = software_rasterizer.load(std::memory_order_relaxed);
+        caps.is_swiftshader = swiftshader.load(std::memory_order_relaxed);
         caps.is_constrained_backend = constrained.load(std::memory_order_relaxed);
+        caps.max_texture_dim = max_texture_dim.load(std::memory_order_relaxed);
     }
 };
 
@@ -132,9 +140,27 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
     if (SDL_InitSubSystem(SDL_INIT_VIDEO)) return true;
     const char* user_hint = SDL_GetHint(SDL_HINT_VIDEO_DRIVER);
     if (user_hint != nullptr && *user_hint != '\0') return false;
-    for (const char* fallback : {"offscreen", "dummy"}) {
+    constexpr std::array<const char*, 2> kFallbackDrivers = {"offscreen", "dummy"};
+    return std::ranges::any_of(kFallbackDrivers, [](const char* fallback) noexcept {
         SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, fallback, SDL_HINT_NORMAL);
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO)) return true;
+        return SDL_InitSubSystem(SDL_INIT_VIDEO);
+    });
+}
+
+[[nodiscard]] bool ContainsSwiftShader(StrView text) noexcept {
+    constexpr StrView kNeedle = "swiftshader";
+    if (text.size() < kNeedle.size()) return false;
+    for (usize i = 0; i + kNeedle.size() <= text.size(); ++i) {
+        bool match = true;
+        for (usize j = 0; j < kNeedle.size(); ++j) {
+            char ch = text[i + j];
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+            if (ch != kNeedle[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
     }
     return false;
 }
@@ -177,6 +203,8 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
     out.software_rasterizer = core::IsSoftwareGpuDriverName(driver_name) ||
                               core::IsSoftwareGpuDriverName(adapter_name) ||
                               core::IsSoftwareGpuDriverName(reported_driver);
+    out.is_swiftshader =
+        ContainsSwiftShader(driver_name) || ContainsSwiftShader(adapter_name) || ContainsSwiftShader(reported_driver);
     return out;
 }
 
@@ -243,6 +271,7 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
         probed = ProbeGpuFeatures(nullptr, m_impl->driver);
         constrained = true;
     }
+    m_impl->max_texture_dim = probed.is_swiftshader ? kSwiftShaderMaxTextureDim : kDefaultMaxTextureDim;
     g_negotiated_vulkan.Store(negotiated, probed, constrained);
 }
 

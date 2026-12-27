@@ -26,6 +26,11 @@ struct DragonApTurnState {
     DragonApTurnPhase phase = DragonApTurnPhase::Idle;
     core::i32 round = -1;
     core::i64 deferred_regen = 0;
+    core::i64 last_upkeep_cost = 0;
+
+    [[nodiscard]] constexpr bool HasResolvedRound(core::i32 current_round) const noexcept {
+        return phase != DragonApTurnPhase::Idle && round == current_round;
+    }
 
     void Reset() noexcept;
     void OnReverted(core::i32 current_round) noexcept;
@@ -47,6 +52,7 @@ enum class DirectorPhase : core::u8 {
 struct DirectorBattleSample {
     int turns = 0;
     int avg_party_hp_pct = kPercent;
+    int avg_party_ap_pct = kPercent;
     int ko_count = 0;
     bool party_wiped = false;
     bool escaped_struggle = false;
@@ -62,6 +68,7 @@ struct DragonTrialDirectorState {
     int struggle_streak = 0;
     int cooldown_battles = 0;
     int tension = 0;
+    int dungeon_chain = 0;
 };
 
 [[nodiscard]] int EvalDirectorMomentumBonusPct(int stomp_streak) noexcept;
@@ -76,5 +83,7 @@ void ApplyDirectorBattleOutcome(DragonTrialDirectorState& state, int mode, const
                                 const ScalingConfig* config = nullptr) noexcept;
 void StepDragonTrialDirector(DragonTrialDirectorState& state, int mode, const DirectorBattleSample& sample,
                              const ScalingConfig* config = nullptr) noexcept;
+void OnDirectorPartyRest(DragonTrialDirectorState& state, int mode, const ScalingConfig* config = nullptr) noexcept;
+void OnDirectorChapterChange(DragonTrialDirectorState& state, int mode, const ScalingConfig* config = nullptr) noexcept;
 
 } // namespace sim::scaling

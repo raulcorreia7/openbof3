@@ -85,6 +85,8 @@ StrView Hd2dPresetName(Hd2dPresetId id) noexcept {
         return "hd2d_cinematic";
     case Hd2dPresetId::HandheldLowPower:
         return "handheld_low_power";
+    case Hd2dPresetId::Diorama:
+        return "diorama";
     }
     return "classic_crisp";
 }
@@ -150,6 +152,16 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.light_shafts = EffectIntensity::Off;
         cfg.surface_sheen = EffectIntensity::Off;
         break;
+    case Hd2dPresetId::Diorama:
+        cfg.bloom.enabled = true;
+        cfg.bloom.intensity = kBalancedBloomIntensity;
+        cfg.dof.enabled = true;
+        cfg.tonemap.mode = Hd2dTonemapMode::Agx;
+        cfg.cas.enabled = true;
+        cfg.vignette.enabled = true;
+        cfg.diorama_details = true;
+        SetAllEffects(cfg, LightingQuality::High, EffectIntensity::Balanced);
+        break;
     }
     return cfg;
 }
@@ -193,17 +205,27 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
         out.depth_fog = EffectIntensity::Off;
         out.surface_sheen = EffectIntensity::Off;
         out.ambient_occlusion = LightingQuality::Off;
+        out.diorama_details = false;
     }
     if (tier == rhi::FeatureTier::Basic) {
         out.bloom.enabled = false;
         out.dof.enabled = false;
         out.vignette.enabled = false;
+        out.diorama_details = false;
         SetAllEffects(out, LightingQuality::Off, EffectIntensity::Off);
     } else if (tier == rhi::FeatureTier::Standard) {
         out.bloom.mip_count = std::min(out.bloom.mip_count, kLowPowerBloomMips);
         ClampAllEffects(out, LightingQuality::High, EffectIntensity::Balanced);
     } else {
         ClampAllEffects(out, LightingQuality::Ultra, EffectIntensity::Strong);
+    }
+    if (out.reduced_motion) {
+        out.dof.enabled = false;
+        out.depth_of_field_tier = EffectIntensity::Off;
+    }
+    if (out.flash_reduction) {
+        out.bloom.intensity = std::min(out.bloom.intensity, kDefaultBloomIntensity);
+        out.tonemap.exposure_ev = std::min(out.tonemap.exposure_ev, 0.0f);
     }
     return out;
 }

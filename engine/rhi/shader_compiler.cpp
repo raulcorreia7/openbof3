@@ -15,7 +15,7 @@ namespace rhi {
 namespace {
 
 constexpr u32 kSpirvMagic = 0x07230203u;
-constexpr u32 kShaderCacheFormatVersion = 2u;
+constexpr u32 kShaderCacheFormatVersion = 3u;
 constexpr usize kU64HexDigits = 16u;
 constexpr u64 kNibbleMask = 0xFu;
 constexpr u32 kBitsPerHexDigit = 4u;
@@ -57,7 +57,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     }
 
     shaderc::CompileOptions options;
-    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+    options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
 
     const Str input_name = req.source_path.empty() ? Str("inline.glsl") : req.source_path;
@@ -207,7 +207,7 @@ u64 ShaderCache::ComputeContentHash(const ShaderCompileRequest& req) noexcept {
     FnvMixU64(h, static_cast<u64>(req.target));
     FnvMixU64(h, static_cast<u64>(req.stage));
     FnvMixU64(h, static_cast<u64>(shaderc_target_env_vulkan));
-    FnvMixU64(h, static_cast<u64>(shaderc_env_version_vulkan_1_2));
+    FnvMixU64(h, static_cast<u64>(shaderc_env_version_vulkan_1_1));
     FnvMixU64(h, static_cast<u64>(shaderc_optimization_level_performance));
     FnvMixU64(h, (static_cast<u64>(spv_version) << kSpvVersionShiftBits) | static_cast<u64>(spv_revision));
     return h;

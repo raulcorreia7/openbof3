@@ -90,6 +90,12 @@ bool TryParseModeFlag(StrView arg, Options& opts) {
         opts.auto_battle = true;
     } else if (arg == "--no-autosave") {
         opts.no_autosave = true;
+    } else if (arg == "--diorama") {
+        opts.diorama = true;
+    } else if (arg == "--reduced-motion") {
+        opts.reduced_motion = true;
+    } else if (arg == "--flash-reduction") {
+        opts.flash_reduction = true;
     } else {
         return false;
     }
@@ -288,8 +294,8 @@ bool TryApplyGameplayEnumOption(StrView arg, const char* value, Options& opts) {
     }
     if (arg == "--preset") {
         const Str val = RequireNonEmpty(value, arg);
-        if (val != "classic" && val != "balanced" && val != "hd2d" && val != "handheld") {
-            throw std::invalid_argument("expected --preset classic, balanced, hd2d or handheld");
+        if (val != "classic" && val != "balanced" && val != "hd2d" && val != "handheld" && val != "diorama") {
+            throw std::invalid_argument("expected --preset classic, balanced, hd2d, diorama or handheld");
         }
         opts.preset = val;
         return true;

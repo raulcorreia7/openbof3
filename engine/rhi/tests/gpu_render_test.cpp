@@ -930,4 +930,26 @@ void main() {
     device.DestroyTexture(idx_tex);
 }
 
+TEST_CASE("rhi_gpu: shader compiler emits SPIR-V 1.3 for Vulkan 1.1+ compatibility") {
+    ShaderCache cache;
+    ShaderCompileRequest req{};
+    req.shader_id = StrID{"spirv13_probe"};
+    req.source_path = "spirv13_probe.frag";
+    req.source_code = "#version 450\n"
+                      "layout(location = 0) out vec4 out_color;\n"
+                      "void main() { out_color = vec4(1.0); }\n";
+    req.target = ShaderTarget::SpirV;
+    req.stage = ShaderStage::Fragment;
+
+    const auto compiled = cache.CompileOrLoad(req);
+    REQUIRE(compiled.has_value());
+    REQUIRE(compiled->ir_blob.size() >= sizeof(u32) * 2u);
+    u32 magic = 0u;
+    u32 version = 0u;
+    std::memcpy(&magic, compiled->ir_blob.data(), sizeof(u32));
+    std::memcpy(&version, compiled->ir_blob.data() + sizeof(u32), sizeof(u32));
+    CHECK(magic == 0x07230203u);
+    CHECK(version <= 0x00010300u);
+}
+
 } // namespace

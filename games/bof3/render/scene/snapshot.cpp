@@ -330,6 +330,10 @@ bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
     m_scenario_state.step = static_cast<u8>(m_scene_step & kByteMask);
     m_scenario_state.sub_step = snap.vm.scene_substep;
+    m_scenario_state.message_busy = false;
+    m_scenario_state.battle_busy = false;
+    m_scenario_state.fade_busy = false;
+    m_scenario_host.actions.clear();
     for (usize i = 0u; i < m_scenario_state.script_vars.size() && i < snap.vm.script_vars.size(); ++i) {
         m_scenario_state.script_vars[i] = static_cast<u8>(static_cast<u32>(snap.vm.script_vars[i]) & kByteMask);
     }

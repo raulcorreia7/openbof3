@@ -143,7 +143,11 @@ constexpr auto kCombatBoundsFields = std::make_tuple(
 constexpr auto kDirectorModeFields =
     std::make_tuple(Field("max_drift", &DirectorModeTuning::max_drift, 0, kWorldTierMax),
                     Field("escalate_tension", &DirectorModeTuning::escalate_tension, 10, 500),
-                    Field("stomp_threshold", &DirectorModeTuning::stomp_threshold, 1, 20));
+                    Field("stomp_threshold", &DirectorModeTuning::stomp_threshold, 1, 20),
+                    Field("boss_clean_delta", &DirectorModeTuning::boss_clean_delta, 0, 200),
+                    Field("chain_step_battles", &DirectorModeTuning::chain_step_battles, 0, 30),
+                    Field("chain_tension_bonus", &DirectorModeTuning::chain_tension_bonus, 0, 100),
+                    Field("rest_relax_steps", &DirectorModeTuning::rest_relax_steps, 0, 5));
 
 constexpr auto kEnemyOverrideFields =
     std::make_tuple(Field("hp_mult", &EnemyScalingOverride::hp_mult, 0.05, 50.0),
@@ -232,10 +236,15 @@ template <typename Struct, typename Tuple, core::usize... Is>
     return ok;
 }
 
+constexpr core::usize kEnemyRuleMetaKeyCount = 5U;
+constexpr core::i64 kMaxEnemyTypeId = 255;
+constexpr core::i64 kMaxEncounterIdCount = 512;
+constexpr int kTomlFloatPrecision = 15;
+
 template <typename Struct, typename Tuple>
 [[nodiscard]] bool ParseTableFields(const toml::table& tbl, Struct& target, const Tuple& specs,
                                     std::string_view section, std::string* error_out,
-                                    const std::array<std::string_view, 5>* skip_keys = nullptr,
+                                    const std::array<std::string_view, kEnemyRuleMetaKeyCount>* skip_keys = nullptr,
                                     bool* any_field_applied = nullptr) {
     constexpr core::usize kCount = std::tuple_size_v<Tuple>;
     for (const auto& [k, node] : tbl) {
@@ -334,7 +343,7 @@ template <typename Struct, core::usize N, typename Tuple>
     }
     if (const auto* n = tbl.get("id")) {
         const auto v = n->value<core::i64>();
-        if (!n->is_integer() || !v || *v < 0 || *v > 255) {
+        if (!n->is_integer() || !v || *v < 0 || *v > kMaxEnemyTypeId) {
             SetError(error_out, sec + ".id: expected integer in 0..255");
             return false;
         }
@@ -343,7 +352,7 @@ template <typename Struct, core::usize N, typename Tuple>
     }
     if (const auto* n = tbl.get("encounter_id")) {
         const auto v = n->value<core::i64>();
-        if (!n->is_integer() || !v || *v < 0 || *v >= 512) {
+        if (!n->is_integer() || !v || *v < 0 || *v >= kMaxEncounterIdCount) {
             SetError(error_out, sec + ".encounter_id: expected integer in 0..511");
             return false;
         }
@@ -357,7 +366,7 @@ template <typename Struct, core::usize N, typename Tuple>
             SetError(error_out, sec + ".family: expected 'dragon' or 'demon'");
             return false;
         }
-        rule.family = *fam;
+        rule.family = fam;
         ++target_count;
     }
     if (target_count != 1) {
@@ -370,7 +379,7 @@ template <typename Struct, core::usize N, typename Tuple>
 
 [[nodiscard]] bool ParseEnemyRules(const toml::array& entries, std::vector<ParsedEnemyScalingRule>& out,
                                    std::string* error_out) {
-    constexpr std::array<std::string_view, 5> kMetaKeys = {
+    constexpr std::array<std::string_view, kEnemyRuleMetaKeyCount> kMetaKeys = {
         "all", "id", "encounter_id", "family", "tier",
     };
     for (core::usize i = 0U; i < entries.size(); ++i) {
@@ -391,7 +400,7 @@ template <typename Struct, core::usize N, typename Tuple>
                 SetError(error_out, sec + ".tier: unknown tier name");
                 return false;
             }
-            rule.tier = *t;
+            rule.tier = t;
         }
         bool any_override = false;
         if (!ParseTableFields(*tbl, rule.override_cfg, kEnemyOverrideFields, sec, error_out, &kMetaKeys,
@@ -409,7 +418,7 @@ template <typename Struct, core::usize N, typename Tuple>
 template <typename T> void WriteTomlValue(std::ostringstream& os, const T& val) {
     if constexpr (std::is_floating_point_v<T>) {
         std::ostringstream tmp;
-        tmp << std::setprecision(15) << val;
+        tmp << std::setprecision(kTomlFloatPrecision) << val;
         std::string s = tmp.str();
         if (s.find('.') == std::string::npos && s.find('e') == std::string::npos && s.find('E') == std::string::npos) {
             s += ".0";

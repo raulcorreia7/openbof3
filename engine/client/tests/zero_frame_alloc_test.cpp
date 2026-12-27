@@ -105,4 +105,40 @@ TEST_CASE("zero_frame_alloc_test: hd2d pass planning incurs zero allocs") {
     REQUIRE_MESSAGE(steady_allocs == 0u, "steady-state HD-2D pass planner allocated on heap!");
 }
 
+TEST_CASE("zero_frame_alloc_test: diorama gating and accessibility flags resolve cleanly") {
+    CHECK(Hd2dPresetName(Hd2dPresetId::Diorama) == "diorama");
+    Hd2dPostConfig diorama = MakeHd2dPostPreset(Hd2dPresetId::Diorama);
+    CHECK(diorama.diorama_details);
+
+    rhi::DeviceCapabilities ultra{};
+    ultra.max_fragment_samplers = 16u;
+    ultra.supports_hdr_float = true;
+    ultra.supports_compute = true;
+    ultra.supports_depth_mrt = true;
+    ultra.supports_msaa_4x = true;
+
+    const Hd2dPostConfig ultra_eff = ResolveEffectivePostConfig(diorama, ultra);
+    CHECK(ultra_eff.diorama_details);
+
+    // Basic tier or missing depth MRT disables diorama_details.
+    rhi::DeviceCapabilities basic = ultra;
+    basic.is_software_rasterizer = true;
+    CHECK_FALSE(ResolveEffectivePostConfig(diorama, basic).diorama_details);
+
+    rhi::DeviceCapabilities no_depth = ultra;
+    no_depth.supports_depth_mrt = false;
+    CHECK_FALSE(ResolveEffectivePostConfig(diorama, no_depth).diorama_details);
+
+    // Accessibility flags suppress DoF motion and clamp bloom/exposure.
+    Hd2dPostConfig acc = MakeHd2dPostPreset(Hd2dPresetId::Hd2dCinematic);
+    acc.tonemap.exposure_ev = 2.0f;
+    acc.reduced_motion = true;
+    acc.flash_reduction = true;
+    const Hd2dPostConfig acc_eff = ResolveEffectivePostConfig(acc, ultra);
+    CHECK_FALSE(acc_eff.dof.enabled);
+    CHECK(acc_eff.depth_of_field_tier == EffectIntensity::Off);
+    CHECK(acc_eff.bloom.intensity <= kDefaultBloomIntensity);
+    CHECK(acc_eff.tonemap.exposure_ev <= 0.0f);
+}
+
 } // namespace

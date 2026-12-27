@@ -132,4 +132,22 @@ TEST_CASE("rhi_nextgen: software_rasterizer_clamps_feature_tier_to_basic") {
     CHECK(ClassifyFeatureTier(sw) == FeatureTier::Basic);
 }
 
+TEST_CASE("rhi_nextgen: max_texture_dim guard rejects oversized textures") {
+    Device device;
+    const DeviceCapabilities caps = Device::Capabilities();
+    CHECK(caps.max_texture_dim >= kSwiftShaderMaxTextureDim);
+    if (caps.is_swiftshader) {
+        CHECK(caps.max_texture_dim == kSwiftShaderMaxTextureDim);
+    }
+
+    TextureDesc oversized_desc{};
+    oversized_desc.width = caps.max_texture_dim + 1u;
+    oversized_desc.height = 16u;
+    oversized_desc.format = TextureFormat::RGBA8Unorm;
+    oversized_desc.render_target = false;
+    oversized_desc.sampled = true;
+    const TextureHandle oversized = device.CreateTexture(oversized_desc);
+    CHECK_FALSE(device.Valid(oversized));
+}
+
 } // namespace

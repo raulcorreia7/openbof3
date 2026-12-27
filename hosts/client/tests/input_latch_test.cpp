@@ -193,15 +193,24 @@ TEST_CASE("hosts/client Options parses gamer-first and developer CLI flags with 
     char v_cu[] = "150";
     char f_ab[] = "--auto-battle";
     char f_na[] = "--no-autosave";
-    char* enh_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, f_pl, v_pl,
-                        f_er, v_er, f_xp, v_xp, f_cu, v_cu, f_ab, f_na};
-    const client::Options enh_opts = client::ParseOptions(17, enh_argv);
+    char f_di[] = "--diorama";
+    char f_rm[] = "--reduced-motion";
+    char f_fr[] = "--flash-reduction";
+    char f_pr[] = "--preset";
+    char v_pr[] = "diorama";
+    char* enh_argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, f_pl, v_pl, f_er, v_er,
+                        f_xp, v_xp, f_cu, v_cu, f_ab, f_na, f_di, f_rm, f_fr, f_pr, v_pr};
+    const client::Options enh_opts = client::ParseOptions(22, enh_argv);
     CHECK(enh_opts.party_limit == 7);
     CHECK(enh_opts.encounter_rate == 50);
     CHECK(enh_opts.exp_mult == 200);
     CHECK(enh_opts.currency_mult == 150);
     CHECK(enh_opts.auto_battle);
     CHECK(enh_opts.no_autosave);
+    CHECK(enh_opts.diorama);
+    CHECK(enh_opts.reduced_motion);
+    CHECK(enh_opts.flash_reduction);
+    CHECK(enh_opts.preset == "diorama");
 
     // Out-of-range --dragon-tier and invalid --vsync are rejected.
     char bad_tier[] = "21";
