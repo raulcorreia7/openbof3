@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <thread>
+
+namespace core::detail {
+void CoarseSleepPlatformNs(i64 coarse_ns) noexcept;
+} // namespace core::detail
 
 namespace core {
 
@@ -65,5 +70,59 @@ void FrameClock::Reset(TimePoint now) noexcept {
     m_last = now;
     m_last_dt = 0.0;
 }
+
+#if defined(__EMSCRIPTEN__)
+void SleepPreciseNs(i64 /*sleep_ns*/) noexcept {}
+#else
+namespace {
+
+void SpinUntil(std::chrono::steady_clock::time_point deadline) noexcept {
+    while (std::chrono::steady_clock::now() < deadline) {
+  #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+        __builtin_ia32_pause();
+  #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        __asm__ volatile("yield" ::: "memory");
+  #else
+        std::this_thread::yield();
+  #endif
+    }
+}
+
+} // namespace
+
+void SleepPreciseNs(i64 sleep_ns) noexcept {
+    if (sleep_ns <= 0) return;
+    using Clock = std::chrono::steady_clock;
+  #if defined(_WIN32)
+    constexpr i64 kMinMarginNs = 150'000;
+    constexpr i64 kInitMarginNs = 500'000;
+    constexpr i64 kOvershootPadNs = 100'000;
+  #elif defined(__linux__)
+    constexpr i64 kMinMarginNs = 100'000;
+    constexpr i64 kInitMarginNs = 250'000;
+    constexpr i64 kOvershootPadNs = 50'000;
+  #else
+    constexpr i64 kMinMarginNs = 100'000;
+    constexpr i64 kInitMarginNs = 500'000;
+    constexpr i64 kOvershootPadNs = 50'000;
+  #endif
+    constexpr i64 kMaxMarginNs = 2'000'000;
+    constexpr i64 kEwmaPrevWeight = 7;
+    constexpr i64 kEwmaDivisor = 8;
+
+    thread_local i64 margin_ns = kInitMarginNs;
+    const auto start = Clock::now();
+    const auto deadline = start + std::chrono::nanoseconds(sleep_ns);
+    if (sleep_ns > margin_ns) {
+        const i64 coarse_ns = sleep_ns - margin_ns;
+        const auto target_wake = start + std::chrono::nanoseconds(coarse_ns);
+        detail::CoarseSleepPlatformNs(coarse_ns);
+        const i64 overshoot = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - target_wake).count();
+        const i64 sample = std::clamp(overshoot + kOvershootPadNs, kMinMarginNs, kMaxMarginNs);
+        margin_ns = (margin_ns * kEwmaPrevWeight + sample) / kEwmaDivisor;
+    }
+    SpinUntil(deadline);
+}
+#endif
 
 } // namespace core

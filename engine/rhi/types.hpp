@@ -55,6 +55,7 @@ enum class TextureFormat : u8 {
     R32Uint,
     BGRA8Unorm,
     R8Unorm,
+    R11G11B10Float,
 };
 
 enum class SwapchainComposition : u8 {
@@ -149,12 +150,15 @@ struct DeviceCapabilities {
     bool supports_negative_vertex_offset = false;
     bool supports_r8_textures = false;
     bool supports_hdr_float = false;
+    bool supports_r11g11b10_float = false;
     bool supports_compute = false;
     bool supports_depth_mrt = false;
     bool supports_msaa_4x = false;
     bool is_constrained_backend = false;
     bool is_software_rasterizer = false;
     bool is_swiftshader = false;
+    bool is_handheld_apu = false;
+    bool is_low_power_igpu = false;
     u32 max_texture_dim = kDefaultMaxTextureDim;
     u32 vulkan_api_major = 0;
     u32 vulkan_api_minor = 0;
@@ -179,12 +183,27 @@ struct DeviceCapabilities {
     return "basic";
 }
 
+[[nodiscard]] constexpr bool HasHdrTargetSupport(const DeviceCapabilities& caps) noexcept {
+    return caps.supports_hdr_float || caps.supports_r11g11b10_float;
+}
+
+[[nodiscard]] constexpr TextureFormat SelectHdrTargetFormat(const DeviceCapabilities& caps) noexcept {
+    if (caps.supports_r11g11b10_float &&
+        (caps.is_handheld_apu || caps.is_low_power_igpu || caps.is_constrained_backend || !caps.supports_hdr_float)) {
+        return TextureFormat::R11G11B10Float;
+    }
+    return TextureFormat::RGBA16Float;
+}
+
 [[nodiscard]] constexpr FeatureTier ClassifyFeatureTier(const DeviceCapabilities& caps) noexcept {
     if (caps.is_constrained_backend || caps.is_software_rasterizer ||
-        (!caps.supports_hdr_float && !caps.supports_compute && !caps.supports_depth_mrt)) {
+        (!HasHdrTargetSupport(caps) && !caps.supports_compute && !caps.supports_depth_mrt)) {
         return FeatureTier::Basic;
     }
-    if (caps.supports_hdr_float && caps.supports_compute && caps.supports_depth_mrt) {
+    if (caps.is_handheld_apu || caps.is_low_power_igpu) {
+        return FeatureTier::Standard;
+    }
+    if (HasHdrTargetSupport(caps) && caps.supports_compute && caps.supports_depth_mrt) {
         if (caps.supports_msaa_4x && caps.max_fragment_samplers >= kUltraMinFragmentSamplers) {
             return FeatureTier::Ultra;
         }

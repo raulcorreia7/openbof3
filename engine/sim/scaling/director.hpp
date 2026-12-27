@@ -9,6 +9,7 @@ enum class DragonApTurnPhase : core::u8 {
     Idle = 0,
     Handled = 1,
     Reverted = 2,
+    FormReverted = 3,
 };
 
 struct DragonApResolution {
@@ -29,7 +30,7 @@ struct DragonApTurnState {
     core::i64 last_upkeep_cost = 0;
 
     [[nodiscard]] constexpr bool HasResolvedRound(core::i32 current_round) const noexcept {
-        return phase != DragonApTurnPhase::Idle && round == current_round;
+        return round == current_round && (phase == DragonApTurnPhase::Handled || phase == DragonApTurnPhase::Reverted);
     }
 
     void Reset() noexcept;

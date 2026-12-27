@@ -75,4 +75,25 @@ TEST_CASE("clock: FrameClock clamps spiral-of-death deltas and stays monotonic")
     CHECK(frame_clock.Tick(t0 + 5010ms) == doctest::Approx(0.010));
 }
 
+TEST_CASE("clock: SleepPreciseNs and SleepPreciseUntil honor non-positive and short deadlines") {
+    using Clock = std::chrono::steady_clock;
+    // Non-positive durations and past deadlines must return promptly without blocking.
+    const auto t_nop_start = Clock::now();
+    core::SleepPreciseNs(0);
+    core::SleepPreciseNs(-1000);
+    core::SleepPreciseUntil(t_nop_start - 1ms);
+    CHECK((Clock::now() - t_nop_start) < 50ms);
+
+    // Short positive sleep reaches the requested target duration.
+    const auto t_sleep_start = Clock::now();
+    core::SleepPreciseNs(1'500'000);
+    const auto elapsed_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - t_sleep_start).count();
+    CHECK(elapsed_ns >= 1'000'000);
+    CHECK(elapsed_ns < 250'000'000);
+
+    const auto target = Clock::now() + 2ms;
+    core::SleepPreciseUntil(target);
+    CHECK(Clock::now() >= target);
+}
+
 } // namespace

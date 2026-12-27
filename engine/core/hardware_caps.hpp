@@ -91,5 +91,7 @@ struct RuntimeCapabilities {
 [[nodiscard]] StrView CpuSimdLevelName(CpuSimdLevel level) noexcept;
 [[nodiscard]] StrView GpuAccelerationName(GpuAcceleration accel) noexcept;
 [[nodiscard]] bool IsSoftwareGpuDriverName(StrView name) noexcept;
+[[nodiscard]] bool IsHandheldGpuAdapterName(StrView name, StrView driver = {}) noexcept;
+[[nodiscard]] bool IsLowPowerIgpuAdapterName(StrView name, StrView driver = {}) noexcept;
 
 } // namespace core

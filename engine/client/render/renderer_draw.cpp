@@ -186,7 +186,7 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
             device.DestroyTexture(hdr_color);
             hdr_color = {};
         }
-        hdr_color = device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "hdr_color", true, true});
+        hdr_color = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
         if (!device.Valid(hdr_color)) return fail_and_latch();
         hdr_size = extent;
     }
@@ -209,8 +209,8 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
                 *th = {};
             }
         }
-        bloom_a = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_a", true, true});
-        bloom_b = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_b", true, true});
+        bloom_a = device.CreateTexture({half.x, half.y, 1u, hdr_format, "bloom_a", true, true});
+        bloom_b = device.CreateTexture({half.x, half.y, 1u, hdr_format, "bloom_b", true, true});
         if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return fail_and_latch();
         bloom_size = half;
     }
@@ -436,7 +436,7 @@ PipelineHandle Renderer::Impl::EnsureWorldPipeline(sim::BlendMode blend, bool de
     const auto idx = PipelineIndex(rhi_blend, depth_test, depth_write, solid_flash);
     auto& table = hdr ? world_hd_pipelines : world_pipelines;
     if (table[idx]) return table[idx];
-    const TextureFormat target_fmt = hdr ? TextureFormat::RGBA16Float : swapchain_format;
+    const TextureFormat target_fmt = hdr ? hdr_format : swapchain_format;
     const PipelineHandle pso =
         CreateWorldPipeline(device, world_shaders, target_fmt, rhi_blend, depth_test, depth_write, solid_flash, hdr);
     if (!device.Valid(pso)) return {};

@@ -65,14 +65,14 @@ void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
     };
 }
 
-bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt, PipelineSet& out) {
+bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt,
+                       TextureFormat hdr_fmt, PipelineSet& out) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
     for (const BlendState blend : kBlends) {
         for (const bool dt : {false, true}) {
             for (const bool dw : {false, true}) {
                 for (const bool flash : {false, true}) {
-                    const PipelineHandle pso =
-                        CreateHdPipeline(device, shaders, TextureFormat::RGBA16Float, blend, dt, dw, flash);
+                    const PipelineHandle pso = CreateHdPipeline(device, shaders, hdr_fmt, blend, dt, dw, flash);
                     if (!device.Valid(pso)) return false;
                     out.hd_pipelines[PipelineIndex(blend, dt, dw, flash)] = pso;
                 }
@@ -80,16 +80,16 @@ bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, Text
         }
     }
     out.bloom_extract_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_extract,
-                                                         TextureFormat::RGBA16Float, 1u, 1u, "hd2d_bloom_extract");
-    out.bloom_blur_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_blur,
-                                                      TextureFormat::RGBA16Float, 1u, 1u, "hd2d_bloom_blur");
+                                                         hdr_fmt, 1u, 1u, "hd2d_bloom_extract");
+    out.bloom_blur_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_blur, hdr_fmt,
+                                                      1u, 1u, "hd2d_bloom_blur");
     out.composite_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_hd2d_composite,
                                                      swap_fmt, 2u, 1u, "hd2d_composite");
     return device.Valid(out.bloom_extract_pso) && device.Valid(out.bloom_blur_pso) && device.Valid(out.composite_pso);
 }
 
-bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format, PipelineSet& out,
-                          bool enable_hd) {
+bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                          TextureFormat hdr_fmt, PipelineSet& out, bool enable_hd) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
     for (const BlendState blend : kBlends) {
         for (const bool dt : {false, true}) {
@@ -108,7 +108,7 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
     out.present_pipeline = CreatePipeline(device, shaders, format, BlendState::Alpha, false, false, false, true);
     out.present_target_pipeline = CreatePresentTargetPipeline(device, shaders, format);
     if (!device.Valid(out.present_pipeline) || !device.Valid(out.present_target_pipeline) ||
-        (enable_hd && !CreateHdPipelines(device, shaders, format, out))) {
+        (enable_hd && !CreateHdPipelines(device, shaders, format, hdr_fmt, out))) {
         DestroyPipelineSet(device, out);
         return false;
     }
@@ -117,7 +117,7 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
 
 [[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& post,
                                    const rhi::DeviceCapabilities& caps) noexcept {
-    if (!caps.supports_hdr_float) return false;
+    if (!rhi::HasHdrTargetSupport(caps)) return false;
     const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty() ||
                            !frame.retained_mesh_draws.empty();
     if (!has_world) return false;
@@ -207,8 +207,10 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
         CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
     if (!shaders) return false;
     state->swapchain_format = device.SwapchainFormat(window);
+    state->hdr_format = SelectHdrTargetFormat(state->caps);
     PipelineSet set{};
-    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, set, state->caps.supports_hdr_float)) {
+    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->hdr_format, set,
+                              HasHdrTargetSupport(state->caps))) {
         return false;
     }
     state->pipelines = set.pipelines;
@@ -245,7 +247,8 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
         return false;
     }
     PipelineSet next{};
-    if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, next, state.caps.supports_hdr_float)) {
+    if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, state.hdr_format, next,
+                              HasHdrTargetSupport(state.caps))) {
         state.last_shader_error = "pipeline creation failed";
         return false;
     }

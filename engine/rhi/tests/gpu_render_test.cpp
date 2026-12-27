@@ -323,8 +323,9 @@ TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes
         bool sampled;
         const char* name;
     };
-    const std::array<UnsupportedCase, 4> unsupported{{
+    const std::array<UnsupportedCase, 5> unsupported{{
         {TextureFormat::RGBA16Float, true, true, "fmt_rgba16f"},
+        {TextureFormat::R11G11B10Float, true, true, "fmt_r11g11b10f"},
         {TextureFormat::D32Float, false, false, "fmt_d32f"},
         {TextureFormat::R32Uint, false, true, "fmt_r32u"},
         {TextureFormat::BGRA8Unorm, true, true, "fmt_bgra8"},

@@ -76,6 +76,7 @@ struct Renderer::Impl {
     bool hd_post_active = false;
     PresentationFilter filter = PresentationFilter::Nearest;
     detail::TextureFormat swapchain_format = detail::TextureFormat::RGBA8Unorm;
+    detail::TextureFormat hdr_format = detail::TextureFormat::RGBA16Float;
     detail::Str shader_dir;
     rhi::ShaderCache shader_cache;
     core::JobSystem* jobs = nullptr;

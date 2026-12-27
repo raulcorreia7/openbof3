@@ -24,6 +24,7 @@ DeviceCapabilities Device::Capabilities() noexcept {
     caps.supports_negative_vertex_offset = true;
     caps.supports_r8_textures = true;
     caps.supports_hdr_float = true;
+    caps.supports_r11g11b10_float = true;
     caps.supports_compute = false;
     caps.supports_depth_mrt = false;
     caps.supports_msaa_4x = false;

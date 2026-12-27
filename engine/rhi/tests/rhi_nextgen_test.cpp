@@ -130,6 +130,27 @@ TEST_CASE("rhi_nextgen: software_rasterizer_clamps_feature_tier_to_basic") {
     DeviceCapabilities sw = hw;
     sw.is_software_rasterizer = true;
     CHECK(ClassifyFeatureTier(sw) == FeatureTier::Basic);
+
+    DeviceCapabilities handheld = hw;
+    handheld.is_handheld_apu = true;
+    handheld.supports_r11g11b10_float = true;
+    CHECK(ClassifyFeatureTier(handheld) == FeatureTier::Standard);
+    CHECK(SelectHdrTargetFormat(handheld) == TextureFormat::R11G11B10Float);
+
+    DeviceCapabilities igpu = hw;
+    igpu.is_low_power_igpu = true;
+    igpu.supports_r11g11b10_float = true;
+    CHECK(ClassifyFeatureTier(igpu) == FeatureTier::Standard);
+    CHECK(SelectHdrTargetFormat(igpu) == TextureFormat::R11G11B10Float);
+
+    DeviceCapabilities discrete = hw;
+    discrete.supports_r11g11b10_float = true;
+    CHECK(SelectHdrTargetFormat(discrete) == TextureFormat::RGBA16Float);
+
+    DeviceCapabilities r11_only{};
+    r11_only.supports_r11g11b10_float = true;
+    CHECK(HasHdrTargetSupport(r11_only));
+    CHECK(SelectHdrTargetFormat(r11_only) == TextureFormat::R11G11B10Float);
 }
 
 TEST_CASE("rhi_nextgen: max_texture_dim guard rejects oversized textures") {

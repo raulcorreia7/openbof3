@@ -168,6 +168,27 @@ TEST_CASE("logging_memory: universal_hardware_capability_probing") {
     CHECK_FALSE(IsSoftwareGpuDriverName("Apple M3 Pro"));
     CHECK_FALSE(IsSoftwareGpuDriverName(""));
 
+    // Handheld APU detection covers Steam Deck (VanGogh/Aerith/0405) and Ryzen handhelds.
+    CHECK(IsHandheldGpuAdapterName("AMD Radeon Graphics (RADV VANGOGH)"));
+    CHECK(IsHandheldGpuAdapterName("AMD Custom GPU 0405"));
+    CHECK(IsHandheldGpuAdapterName("AMD Radeon 780M Graphics"));
+    CHECK(IsHandheldGpuAdapterName("AMD Ryzen Z1 Extreme"));
+    CHECK_FALSE(IsHandheldGpuAdapterName("NVIDIA GeForce RTX 4090"));
+    CHECK_FALSE(IsHandheldGpuAdapterName("AMD Radeon RX 7900 XTX"));
+    CHECK_FALSE(IsHandheldGpuAdapterName(""));
+
+    // Low-power iGPU detection excludes discrete RTX/GTX/RX/Arc cards.
+    CHECK(IsLowPowerIgpuAdapterName("Intel(R) UHD Graphics 620"));
+    CHECK(IsLowPowerIgpuAdapterName("Intel(R) Iris(R) Xe Graphics"));
+    CHECK(IsLowPowerIgpuAdapterName("AMD Radeon 660M"));
+    CHECK(IsLowPowerIgpuAdapterName("Mali-G78"));
+    CHECK(IsLowPowerIgpuAdapterName("Adreno (TM) 740"));
+    CHECK_FALSE(IsLowPowerIgpuAdapterName("NVIDIA GeForce RTX 4090"));
+    CHECK_FALSE(IsLowPowerIgpuAdapterName("NVIDIA GeForce GTX 1080"));
+    CHECK_FALSE(IsLowPowerIgpuAdapterName("AMD Radeon RX 7900 XTX"));
+    CHECK_FALSE(IsLowPowerIgpuAdapterName("Intel(R) Arc(TM) A770 Graphics"));
+    CHECK_FALSE(IsLowPowerIgpuAdapterName(""));
+
     RuntimeCapabilities rt{};
     rt.cpu = cpu;
     rt.gpu.driver_name = "vulkan";
