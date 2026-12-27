@@ -579,6 +579,51 @@ TEST_CASE("audio_test: mix_add_stereo_simd_scalar_parity_and_safety") {
     }
 }
 
+TEST_CASE("audio_test: mono_bus_downmix_and_audible_simd_match_scalar_across_tail_lengths") {
+    for (usize frames = 0u; frames <= 67u; ++frames) {
+        std::vector<f32> mono(frames);
+        std::vector<f32> dst_simd(frames * 2u);
+        std::vector<f32> dst_ref(frames * 2u);
+        for (usize i = 0u; i < frames; ++i) {
+            mono[i] = std::sin(static_cast<f32>(i) * 0.21f) * 0.6f;
+            dst_simd[i * 2u] = (i % 5u == 0u) ? 0.0f : std::cos(static_cast<f32>(i) * 0.13f);
+            dst_simd[i * 2u + 1u] = (i % 5u == 0u) ? 0.0f : -std::sin(static_cast<f32>(i) * 0.09f);
+            dst_ref[i * 2u] = dst_simd[i * 2u];
+            dst_ref[i * 2u + 1u] = dst_simd[i * 2u + 1u];
+        }
+        MixAddMonoToStereoSimd(dst_simd.data(), mono.data(), frames, 0.72f, 0.28f);
+        for (usize i = 0u; i < frames; ++i) {
+            dst_ref[i * 2u] += mono[i] * 0.72f;
+            dst_ref[i * 2u + 1u] += mono[i] * 0.28f;
+        }
+        for (usize s = 0u; s < frames * 2u; ++s) {
+            CHECK(std::abs(dst_simd[s] - dst_ref[s]) < 1e-5f);
+        }
+
+        ScaleBufferSimd(dst_simd.data(), frames * 2u, 0.65f);
+        for (f32& s : dst_ref) s *= 0.65f;
+        for (usize s = 0u; s < frames * 2u; ++s) {
+            CHECK(std::abs(dst_simd[s] - dst_ref[s]) < 1e-5f);
+        }
+
+        u32 ref_audible = 0u;
+        for (usize i = 0u; i < frames; ++i) {
+            if (!math::NearZero(dst_ref[i * 2u]) || !math::NearZero(dst_ref[i * 2u + 1u])) ++ref_audible;
+        }
+        CHECK(CountAudibleFramesStereoSimd(dst_ref.data(), frames, math::kEpsilon<f32>) == ref_audible);
+
+        DownmixStereoToMonoSimd(dst_simd.data(), frames, 0.8f);
+        for (usize i = 0u; i < frames; ++i) {
+            const f32 mid = 0.5f * (dst_ref[i * 2u] + dst_ref[i * 2u + 1u]) * 0.8f;
+            dst_ref[i * 2u] = mid;
+            dst_ref[i * 2u + 1u] = mid;
+        }
+        for (usize s = 0u; s < frames * 2u; ++s) {
+            CHECK(std::abs(dst_simd[s] - dst_ref[s]) < 1e-5f);
+        }
+    }
+}
+
 TEST_CASE("audio_test: pitched_constant_pan_and_long_pan_ramp_match_reference_trig") {
     constexpr u32 kSampleRate = 48000u;
     constexpr u32 kClipFrames = 256u;

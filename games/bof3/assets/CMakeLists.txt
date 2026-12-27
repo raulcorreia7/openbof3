@@ -6,6 +6,7 @@ add_library(bof3_codecs STATIC
 	codecs/adpcm.cpp
 	codecs/mdec.cpp
 	codecs/mdec_idct.cpp
+	codecs/mdec_ycbcr.cpp
 	codecs/str.cpp
 	codecs/xa.cpp
 )
@@ -25,6 +26,7 @@ target_link_libraries(bof3_codecs
 		engine::io
 		engine::primitives
 	PRIVATE
+		engine::core
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

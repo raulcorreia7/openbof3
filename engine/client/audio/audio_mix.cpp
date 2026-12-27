@@ -21,13 +21,8 @@ void MixSteadyChunkRt(f32* out_interleaved, const f32* clip_pcm, u32 channels, u
         return;
     }
     if (channels == 2u && clip_ch == 1u) {
-        const f32* src = clip_pcm + frame_cursor;
-        f32* dst = out_interleaved + static_cast<usize>(frames_done) * 2u;
-        for (usize f = 0; f < to_mix; ++f) {
-            const f32 s = src[f];
-            dst[f * 2u] += s * gain_l;
-            dst[f * 2u + 1u] += s * gain_r;
-        }
+        MixAddMonoToStereoSimd(out_interleaved + static_cast<usize>(frames_done) * 2u, clip_pcm + frame_cursor, to_mix,
+                               gain_l, gain_r);
         return;
     }
     const f32 mono_gain = gain * base_scale;
@@ -455,17 +450,16 @@ void MixSynthNodeRt(const AudioSynthNode& synth, MutSpan<f32> scratch, f32* out_
 void ApplyBusMixRt(f32* out_interleaved, usize total_samples, u32 channels, f32 master_bus,
                    bool downmix_mono) noexcept {
     if (downmix_mono && channels == 2u) {
-        for (usize i = 0; i < total_samples; i += 2u) {
-            const f32 mid = 0.5f * (out_interleaved[i] + out_interleaved[i + 1u]) * master_bus;
-            out_interleaved[i] = mid;
-            out_interleaved[i + 1u] = mid;
-        }
+        DownmixStereoToMonoSimd(out_interleaved, total_samples / 2u, master_bus);
     } else if (master_bus != 1.0f) {
-        for (usize i = 0; i < total_samples; ++i) out_interleaved[i] *= master_bus;
+        ScaleBufferSimd(out_interleaved, total_samples, master_bus);
     }
 }
 
 u32 CountAudibleFramesRt(const f32* out_interleaved, usize total_samples, u32 channels) noexcept {
+    if (channels == 2u) {
+        return CountAudibleFramesStereoSimd(out_interleaved, total_samples / 2u, kEpsilon<f32>);
+    }
     u32 audible = 0;
     for (usize i = 0; i < total_samples; i += channels) {
         for (u32 c = 0; c < channels; ++c) {

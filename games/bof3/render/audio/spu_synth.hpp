@@ -15,6 +15,10 @@
 #include <span>
 #include <vector>
 
+namespace bof3::extras {
+class StudioHdReverb;
+}
+
 namespace bof3::audio {
 
 using ::core::byte;
@@ -106,6 +110,44 @@ void DecodeAdpcmBlock(const u8 block[kAdpcmBlockBytes], i16& prev1, i16& prev2, 
 // Scalar and vectorized 20-tap half-band FIR dot products (0-LSB identical).
 [[nodiscard]] i32 ReverbFirDot20Scalar(const i16* samples) noexcept;
 [[nodiscard]] i32 ReverbFirDot20Simd(const i16* samples) noexcept;
+
+// Exact 0-LSB scalar & runtime-dispatched SIMD SPU voice/bus/output micro-kernels.
+struct SpuVoiceMixBlockParams {
+    const i16* pcm = nullptr;
+    const i16* env = nullptr;
+    u32 pitch_pos = 0u;
+    u32 pitch_step = 0u;
+    u32 frames = 0u;
+    i32 vol_l = 0;
+    i32 vol_r = 0;
+    bool eon = false;
+};
+
+void SpuMixVoiceBlockScalar(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept;
+void SpuMixVoiceBlockSimd(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept;
+
+[[nodiscard]] i32 SpuClampReverbInputScalar(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in_l, i16* rev_in_r,
+                                            u32 frames) noexcept;
+[[nodiscard]] i32 SpuClampReverbInputSimd(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in_l, i16* rev_in_r,
+                                          u32 frames) noexcept;
+
+void SpuFinalizeDryChunkScalar(const i32* dry_l, const i32* dry_r, i16* out_interleaved, u32 frames, i32 main_l,
+                               i32 main_r) noexcept;
+void SpuFinalizeDryChunkSimd(const i32* dry_l, const i32* dry_r, i16* out_interleaved, u32 frames, i32 main_l,
+                             i32 main_r) noexcept;
+
+[[nodiscard]] i32 SpuFinalizeWetChunkScalar(const i32* dry_l, const i32* dry_r, const i32* rev_out_l,
+                                            const i32* rev_out_r, i16* out_interleaved, u32 frames, i32 rev_l,
+                                            i32 rev_r, i32 main_l, i32 main_r) noexcept;
+[[nodiscard]] i32 SpuFinalizeWetChunkSimd(const i32* dry_l, const i32* dry_r, const i32* rev_out_l,
+                                          const i32* rev_out_r, i16* out_interleaved, u32 frames, i32 rev_l, i32 rev_r,
+                                          i32 main_l, i32 main_r) noexcept;
+
+void SpuConvertI16ToF32Scalar(const i16* src, f32* dst, usize sample_count) noexcept;
+void SpuConvertI16ToF32Simd(const i16* src, f32* dst, usize sample_count) noexcept;
+
+// Internal pointer to the 256x4 hardware Gaussian table (defined in spu_dsp.cpp).
+[[nodiscard]] const i16* SpuGaussTableData() noexcept;
 
 // Hardware-exact snapshot POD (StudioHd state lives strictly outside this struct).
 struct SpuHardwareSnapshot {
@@ -281,9 +323,8 @@ private:
         i16 vol_right = 0x3FFFu;
     };
 
-    struct StudioHdReverbState;
     struct StudioHdDeleter {
-        void operator()(StudioHdReverbState* ptr) const noexcept;
+        void operator()(extras::StudioHdReverb* ptr) const noexcept;
     };
 
     class RtSpinLock {
@@ -340,7 +381,7 @@ private:
     SequencerState m_seq{};
     XaStreamState m_xa{};
     ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
-    std::unique_ptr<StudioHdReverbState, StudioHdDeleter> m_studio_hd;
+    std::unique_ptr<extras::StudioHdReverb, StudioHdDeleter> m_studio_hd;
     mutable std::atomic_flag m_rt_lock = ATOMIC_FLAG_INIT;
     // Host sample-rate linear resampler state for AudioSynthNode callback.
     f64 m_cb_resample_pos = 0.0;

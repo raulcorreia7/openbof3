@@ -1,3 +1,5 @@
+#include <engine/core/math/batch_simd.hpp>
+#include <engine/core/math/pixel_simd.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/strings.hpp>
 
@@ -197,6 +199,11 @@ void BenchSimd() {
         nb::doNotOptimizeAway(out.data());
     });
 
+    bench.run("core::math::LerpF32Batch (64k floats)", [&] {
+        core::math::LerpF32Batch(a.data(), b_vec.data(), out.data(), kCount, alpha);
+        nb::doNotOptimizeAway(out.data());
+    });
+
 #if defined(ENGINE_HAS_HWY)
     namespace hn = hwy::HWY_NAMESPACE;
     bench.run("Google Highway SIMD lerp (64k floats)", [&] {
@@ -216,4 +223,28 @@ void BenchSimd() {
         nb::doNotOptimizeAway(out.data());
     });
 #endif
+
+    constexpr usize kFramePixels = 320u * 240u;
+    std::vector<u16> rgb555(kFramePixels);
+    std::vector<u8> clut_idx(kFramePixels);
+    std::vector<u32> palette(256u);
+    std::vector<u8> rgba_out(kFramePixels * 4u);
+    for (usize i = 0; i < kFramePixels; ++i) {
+        rgb555[i] = static_cast<u16>((i * 137u) & 0x7FFFu);
+        clut_idx[i] = static_cast<u8>(i & 0xFFu);
+    }
+    for (usize i = 0; i < 256u; ++i) {
+        palette[i] =
+            0xFF000000u | (static_cast<u32>(i) << 16u) | (static_cast<u32>(255u - i) << 8u) | static_cast<u32>(i);
+    }
+
+    bench.run("UnpackRgb555ToRgba8 (320x240)", [&] {
+        core::UnpackRgb555ToRgba8(rgb555.data(), rgba_out.data(), kFramePixels, true);
+        nb::doNotOptimizeAway(rgba_out.data());
+    });
+
+    bench.run("ExpandClut8ToRgba8 (320x240)", [&] {
+        core::ExpandClut8ToRgba8(clut_idx.data(), palette.data(), rgba_out.data(), kFramePixels);
+        nb::doNotOptimizeAway(rgba_out.data());
+    });
 }

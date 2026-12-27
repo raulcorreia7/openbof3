@@ -246,6 +246,74 @@ TEST_CASE("bof3::audio SPUSynth EON 24-bit wet/dry routing and lazy StudioHd FDN
     CHECK(wet_hd_tail > 0);
 }
 
+TEST_CASE("bof3::audio SPU SIMD micro-kernels match scalar with 0-LSB parity across all edge cases") {
+    std::vector<i16> pcm(1200u);
+    for (usize i = 0u; i < pcm.size(); ++i) {
+        if (i % 19u == 0u) {
+            pcm[i] = -32768;
+        } else if (i % 17u == 0u) {
+            pcm[i] = 32767;
+        } else {
+            pcm[i] = static_cast<i16>(static_cast<i32>((i * 4517u + 131u) & 0xFFFFu) - 32768);
+        }
+    }
+    std::vector<i16> env(257u);
+    for (usize i = 0u; i < env.size(); ++i) env[i] = static_cast<i16>((i * 127u) & 0x7FFFu);
+
+    for (const u32 frames : {1u, 3u, 4u, 7u, 8u, 15u, 64u, 255u, 256u}) {
+        for (const bool eon : {false, true}) {
+            std::vector<i32> s_dl(frames, 123), s_dr(frames, -456), s_rl(frames, 78), s_rr(frames, -90);
+            std::vector<i32> v_dl = s_dl, v_dr = s_dr, v_rl = s_rl, v_rr = s_rr;
+            const SpuVoiceMixBlockParams p{
+                .pcm = pcm.data(),
+                .env = env.data(),
+                .pitch_pos = 0x0001'3700u,
+                .pitch_step = 0x0001'5A30u,
+                .frames = frames,
+                .vol_l = 0x3A21,
+                .vol_r = -0x2F10,
+                .eon = eon,
+            };
+            SpuMixVoiceBlockScalar(p, s_dl.data(), s_dr.data(), s_rl.data(), s_rr.data());
+            SpuMixVoiceBlockSimd(p, v_dl.data(), v_dr.data(), v_rl.data(), v_rr.data());
+            CHECK(v_dl == s_dl);
+            CHECK(v_dr == s_dr);
+            CHECK(v_rl == s_rl);
+            CHECK(v_rr == s_rr);
+
+            std::vector<i16> sc_l(frames), sc_r(frames), vc_l(frames), vc_r(frames);
+            const i32 s_or = SpuClampReverbInputScalar(s_rl.data(), s_rr.data(), sc_l.data(), sc_r.data(), frames);
+            const i32 v_or = SpuClampReverbInputSimd(v_rl.data(), v_rr.data(), vc_l.data(), vc_r.data(), frames);
+            CHECK((s_or != 0) == (v_or != 0));
+            CHECK(vc_l == sc_l);
+            CHECK(vc_r == sc_r);
+
+            std::vector<i16> sdry(frames * 2u), vdry(frames * 2u);
+            SpuFinalizeDryChunkScalar(s_dl.data(), s_dr.data(), sdry.data(), frames, 0x3FFF, -0x3800);
+            SpuFinalizeDryChunkSimd(v_dl.data(), v_dr.data(), vdry.data(), frames, 0x3FFF, -0x3800);
+            CHECK(vdry == sdry);
+
+            std::vector<i32> rev_out_l(frames), rev_out_r(frames);
+            for (u32 k = 0u; k < frames; ++k) {
+                rev_out_l[k] = static_cast<i32>(pcm[k]);
+                rev_out_r[k] = static_cast<i32>(pcm[k + 13u]);
+            }
+            std::vector<i16> swet(frames * 2u), vwet(frames * 2u);
+            const i32 sw_or = SpuFinalizeWetChunkScalar(s_dl.data(), s_dr.data(), rev_out_l.data(), rev_out_r.data(),
+                                                        swet.data(), frames, 0x2800, -0x2400, 0x3FFF, 0x3A00);
+            const i32 vw_or = SpuFinalizeWetChunkSimd(v_dl.data(), v_dr.data(), rev_out_l.data(), rev_out_r.data(),
+                                                      vwet.data(), frames, 0x2800, -0x2400, 0x3FFF, 0x3A00);
+            CHECK((sw_or != 0) == (vw_or != 0));
+            CHECK(vwet == swet);
+
+            std::vector<f32> sf32(frames * 2u), vf32(frames * 2u);
+            SpuConvertI16ToF32Scalar(swet.data(), sf32.data(), frames * 2u);
+            SpuConvertI16ToF32Simd(vwet.data(), vf32.data(), frames * 2u);
+            CHECK(vf32 == sf32);
+        }
+    }
+}
+
 TEST_CASE("bof3::audio SPUSynth live SEP sequencer, XA ring buffer, and AudioSynthNode callback") {
     SPUSynth spu;
     const auto block = MakePulseAdpcmBlock(0x12u, 0x06u);

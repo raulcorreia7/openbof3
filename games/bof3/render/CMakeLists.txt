@@ -4,6 +4,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_render STATIC
 	audio/reverb_presets.cpp
 	audio/spu_dsp.cpp
+	audio/spu_dsp_simd.cpp
 	audio/spu_reverb.cpp
 	audio/spu_sequencer.cpp
 	audio/spu_synth.cpp

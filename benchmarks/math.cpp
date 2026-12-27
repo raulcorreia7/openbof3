@@ -1,6 +1,8 @@
 #include <engine/core/math.hpp>
+#include <engine/core/math/batch_simd.hpp>
 
 #include <nanobench.h>
+#include <vector>
 
 void BenchMath() {
     ankerl::nanobench::Bench bench;
@@ -43,5 +45,39 @@ void BenchMath() {
     bench.run("intersect_ray_triangle", [&] {
         const auto hit = IntersectRayTriangle(ray, tri);
         ankerl::nanobench::doNotOptimizeAway(hit);
+    });
+
+    constexpr usize kBatch = 4096u;
+    std::vector<Vec3> pts_in(kBatch);
+    std::vector<Vec3> pts_out(kBatch);
+    std::vector<f32> cx(kBatch);
+    std::vector<f32> cy(kBatch);
+    std::vector<f32> cz(kBatch);
+    std::vector<f32> rad(kBatch, 1.5f);
+    std::vector<u8> vis(kBatch, 0u);
+    for (usize i = 0; i < kBatch; ++i) {
+        const f32 fi = static_cast<f32>(i) * 0.01f;
+        pts_in[i] = Vec3{fi, -fi * 0.5f, 2.0f + fi * 0.25f};
+        cx[i] = fi - 20.0f;
+        cy[i] = (i % 7u) ? 0.5f : 50.0f;
+        cz[i] = -5.0f - static_cast<f32>(i % 20u);
+    }
+    const Frustum frustum{{
+        Plane{Vec3{1.0f, 0.0f, 0.0f}, 10.0f},
+        Plane{Vec3{-1.0f, 0.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, 1.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, -1.0f, 0.0f}, 10.0f},
+        Plane{Vec3{0.0f, 0.0f, -1.0f}, -0.1f},
+        Plane{Vec3{0.0f, 0.0f, 1.0f}, 100.0f},
+    }};
+
+    bench.run("TransformPointsMat4Batch (4k Vec3)", [&] {
+        core::math::TransformPointsMat4Batch(rigid, pts_in.data(), pts_out.data(), kBatch);
+        ankerl::nanobench::doNotOptimizeAway(pts_out.data());
+    });
+
+    bench.run("CullSpheresFrustumBatch (4k spheres)", [&] {
+        core::math::CullSpheresFrustumBatch(frustum, cx.data(), cy.data(), cz.data(), rad.data(), vis.data(), kBatch);
+        ankerl::nanobench::doNotOptimizeAway(vis.data());
     });
 }

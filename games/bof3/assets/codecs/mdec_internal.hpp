@@ -55,4 +55,19 @@ alignas(32) inline constexpr auto kHorizBasis = BuildShiftedBasis<kIdctHorizonta
 void Idct2dScalar(const Block& coeff, core::u8 nonzero_cols, core::u64 col_rows, Block& output) noexcept;
 void Idct2d(const Block& coeff, core::u8 nonzero_cols, core::u64 col_rows, Block& output) noexcept;
 
+// Runtime-dispatched 0-LSB bit-exact 8x8 YCbCr -> RGBA8 / RGB24 subblock converters.
+void ConvertYcbcrSubblockRgba8Scalar(core::byte* base, core::usize row_stride, const Block& cr, const Block& cb,
+                                     bool cr_dc, bool cb_dc, core::i16 cr_val, core::i16 cb_val,
+                                     core::usize chroma_offset, const Block& y_blk) noexcept;
+void ConvertYcbcrSubblockRgba8Simd(core::byte* base, core::usize row_stride, const Block& cr, const Block& cb,
+                                   bool cr_dc, bool cb_dc, core::i16 cr_val, core::i16 cb_val,
+                                   core::usize chroma_offset, const Block& y_blk) noexcept;
+
+void ConvertYcbcrSubblockRgb24Scalar(core::byte* base, core::usize row_stride, const Block& cr, const Block& cb,
+                                     bool cr_dc, bool cb_dc, core::i16 cr_val, core::i16 cb_val,
+                                     core::usize chroma_offset, const Block& y_blk) noexcept;
+void ConvertYcbcrSubblockRgb24Simd(core::byte* base, core::usize row_stride, const Block& cr, const Block& cb,
+                                   bool cr_dc, bool cb_dc, core::i16 cr_val, core::i16 cb_val,
+                                   core::usize chroma_offset, const Block& y_blk) noexcept;
+
 } // namespace bof3::assets::codecs::mdec::detail

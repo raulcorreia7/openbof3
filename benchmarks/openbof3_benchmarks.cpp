@@ -24,6 +24,7 @@ void BenchHashMaps();
 void BenchSimd();
 void BenchAudioSimd();
 void BenchAudioEngineReverb();
+void BenchSpuSynth();
 void BenchSimWorldTick();
 void BenchFrameArenaUiAndBatching();
 void BenchBoundedLruVsUncached();
@@ -55,6 +56,7 @@ int main() {
         BenchSimd();
         BenchAudioSimd();
         BenchAudioEngineReverb();
+        BenchSpuSynth();
         BenchSimWorldTick();
         BenchFrameArenaUiAndBatching();
         BenchBoundedLruVsUncached();
