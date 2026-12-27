@@ -1,11 +1,11 @@
-#include <bof3/render/ui/ui_widgets_render.hpp>
+#include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/core/components.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/progression.hpp>
 #include <bof3/systems/party/stats.hpp>
 
-#include "ui_widgets_internal.hpp"
+#include "widgets_internal.hpp"
 
 #include <algorithm>
 #include <array>

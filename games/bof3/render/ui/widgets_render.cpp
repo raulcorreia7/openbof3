@@ -1,7 +1,7 @@
-#include <bof3/render/ui/ui_widgets_render.hpp>
+#include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/systems/core/components.hpp>
 
-#include "ui_widgets_internal.hpp"
+#include "widgets_internal.hpp"
 
 #include <algorithm>
 #include <array>

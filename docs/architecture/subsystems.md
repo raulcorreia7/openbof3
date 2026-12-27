@@ -135,8 +135,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    bof3_disc_provider --> bof3_importer
-    bof3_disc_provider --> engine_game_sdk
+    bof3_importer --> engine_game_sdk
     bof3_emi --> bof3_formats
     bof3_emi --> bof3_gameplay
     bof3_emi --> engine_io
@@ -258,7 +257,7 @@ These are medians from 41 alternating runs of both versions on one Linux CPU wit
 ## Scalar types
 
 `engine_scalars` is a header-only CMake target. Include
-[`engine/base/scalars.hpp`](../../engine/core/scalars.hpp)
+[`engine/core/scalars.hpp`](../../engine/core/scalars.hpp)
 in independent C++ code. The engine exports the same types through `core`.
 Game code includes [`bof3/rules/types.hpp`](../../games/bof3/assets/schema/types.hpp) and can use
 `i32`, `u64`, `f32`, `f64`, `usize` and `isize` in the `bof3` namespace. The installed
@@ -290,13 +289,13 @@ The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, 
 
 ## Engine Subsystems
 
-### `engine/base`
+### `engine/core`
 
 Portable types, virtual filesystems, memory arenas, threading, cryptography, achievements seam, save archives, and format decoding. Zero SDL3, GPU, or windowing dependencies.
 
 | Component                | Files                                                                                                                                                                                  | Responsibility                                                                                                                                                                                       |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Portable base and VFS    | `engine/base/include/engine/base/{io,archive,platform,paths}/`                                                                                                                         | Fixed-width types, FNV-1a 64-bit hash, versioned pack graph, virtual mounts (memory, dir, ZIP), `io::SaveArchive` (`.mcr`/`.mcd`/`.srm` bridge).                                                     |
+| Portable core and VFS    | `engine/core/{vfs,zip,fs,save}/`                                                                                                                                                           | Fixed-width types, FNV-1a 64-bit hash, versioned pack graph, virtual mounts (memory, dir, ZIP), `io::SaveArchive` (`.mcr`/`.mcd`/`.srm` bridge).                                                     |
 | 4-lifetime arenas        | [`arena.hpp`](../../engine/core/memory/arena.hpp), [`memory_context.hpp`](../../engine/core/memory/memory_context.hpp), [`heap_box.hpp`](../../engine/core/memory/heap_box.hpp)        | Single concrete `core::memory::Arena` (OS VM or fixed buffer), 16-byte `ArenaTemp`, 2-slot TLS `Scratch()`, ping-pong `FrameArena`, `MemoryContext`, `HeapBox<T>`.                                   |
 | 4-tier UTF-8 strings     | [`strings.hpp`](../../engine/core/strings.hpp)                                                                                                                                         | `StrId` (8 B FNV-1a), `StrView`/`ZStrView`, `SmallStr<N>`/`ArenaStr`/`Str`, `TextID`, `StringInterner`.                                                                                              |
 | Jobs, clock, RNG, dynlib | [`jobs.hpp`](../../engine/core/jobs/jobs.hpp), [`clock.hpp`](../../engine/core/clock.hpp), [`rng.hpp`](../../engine/core/random/rng.hpp), [`dynlib.hpp`](../../engine/core/dynlib.hpp) | Lock-free worker pool, monotonic `FrameClock` (clamped at 0.25s) and `FixedStepClock`, deterministic `RNGHub`, cross-platform `DynLib`.                                                              |
@@ -392,7 +391,7 @@ Run `make hygiene` for paths and includes. Run `cmake -DSELF_TEST=1 -P cmake/Lin
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Engine             | Keep `bof3` and `openbof3` out of engine paths, source, public symbols and CMake definitions. The root build owns product names, output filenames and compatibility aliases.                                                                                 |
 | SDK                | Keep the public `openbof` namespace and ABI spellings (`sdk::sdk_*`, `openbof_ffi`). Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.                                                           |
-| `engine/base`      | Base targets have no dependencies on higher layers. I/O consumes base types. Archive parsing reads byte sources. Platform implementations own OS access.                                                                                                     |
+| `engine/core`      | Core targets have no dependencies on higher layers. I/O consumes core types. Archive parsing reads byte sources. Platform implementations own OS access.                                                                                                     |
 | Simulation         | Inject inputs, elapsed time and RNG streams. Keep filesystem access, processes, render devices and client namespaces outside the simulation. The async saver measures compression separately from simulation state.                                          |
 | Graphics and sound | Only client implementations, client tests and the `sdl_gpu` backend files may reference SDL symbols. Keep public headers independent. Prepare buffers before device callbacks.                                                                               |
 | Game               | Put game-specific names and rules under `games/bof3`. Keep classic gameplay ceilings in the opt-in pack and fixed storage widths in compatibility adapters. Check shared objects for forbidden dependencies.                                                 |

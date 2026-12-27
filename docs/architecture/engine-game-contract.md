@@ -82,7 +82,7 @@ Every step runs in strict order before `DynLib::Close()` unmaps the old code pag
 
 ## Cross-platform dynamic libraries (`.dll` / `.so` / `.dylib`)
 
-Platform loader calls stay isolated inside [`engine/base/include/engine/base/dynlib.hpp`](../../engine/core/dynlib.hpp), [`engine/base/src/dynlib/dynlib_posix.cpp`](../../engine/core/dynlib_posix.cpp), and [`engine/base/src/dynlib/dynlib_win32.cpp`](../../engine/core/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
+Platform loader calls stay isolated inside [`engine/core/dynlib.hpp`](../../engine/core/dynlib.hpp), [`engine/core/dynlib_posix.cpp`](../../engine/core/dynlib_posix.cpp), and [`engine/core/dynlib_win32.cpp`](../../engine/core/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
 
 | Platform | Extension | Load / Unload API                      | Private Shadow Copy                                    | Unmap Verification                                            | Link / Compiler Guard                                                         |
 | -------- | --------- | -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |

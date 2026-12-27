@@ -1,8 +1,8 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/field/field_actor_rules.hpp>
-#include <bof3/systems/field/field_walk_rules.hpp>
+#include <bof3/systems/field/actor_rules.hpp>
+#include <bof3/systems/field/walk_rules.hpp>
 
 namespace bof3 {
 

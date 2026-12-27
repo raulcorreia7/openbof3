@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for OpenBOF3 deterministic asset cooker (tools/cook/openbof_cook.py)."""
+"""Unit tests for deterministic asset cooker (tools/cook/cook.py)."""
 
 from __future__ import annotations
 
@@ -346,7 +346,7 @@ class TestOpenBofCook(unittest.TestCase):
             (src / "pack.toml").rename(src / "mod.toml")
             zip = tmp_path / "astral.zip"
 
-            script = Path(__file__).resolve().parents[1] / "openbof_cook.py"
+            script = Path(__file__).resolve().parents[1] / "cook.py"
             p_cook = subprocess.run(
                 [
                     sys.executable,

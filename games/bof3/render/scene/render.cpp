@@ -1,4 +1,4 @@
-#include <bof3/render/ui/ui_widgets_render.hpp>
+#include <bof3/render/ui/widgets_render.hpp>
 
 #include "scene_host_internal.hpp"
 #include "world_map_render.hpp"

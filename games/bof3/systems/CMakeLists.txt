@@ -14,9 +14,9 @@ add_library(bof3_systems STATIC
 	party/growth_table.cpp
 	party/masters.cpp
 	party/progression.cpp
-	party/systems_inventory.cpp
-	party/systems_party.cpp
-	party/systems_stats.cpp
+	party/inventory.cpp
+	party/party.cpp
+	party/stats.cpp
 	save/memory_card.cpp
 	save/ps1_save_data.cpp
 	save/world_snapshot.cpp
@@ -32,10 +32,10 @@ add_library(bof3_systems STATIC
 	field/camp_scene.cpp
 	field/dialogue_box.cpp
 	field/fairy_village_controller.cpp
-	field/field_camera.cpp
-	field/field_collision.cpp
-	field/field_controller.cpp
-	field/field_party_actions.cpp
+	field/camera.cpp
+	field/collision.cpp
+	field/controller.cpp
+	field/party_actions.cpp
 	field/fishing_catalog.cpp
 	field/fishing_controller.cpp
 	field/inn_controller.cpp
@@ -83,8 +83,8 @@ target_sources(bof3_systems PUBLIC
 		field/camp_scene.hpp
 		field/dialogue_box.hpp
 		field/fairy_village_controller.hpp
-		field/field_camera.hpp
-		field/field_controller.hpp
+		field/camera.hpp
+		field/controller.hpp
 		field/fishing_controller.hpp
 		field/inn_controller.hpp
 		field/menu_overlay_helpers.hpp

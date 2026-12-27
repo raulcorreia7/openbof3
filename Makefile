@@ -185,8 +185,8 @@ fuzz: build/linux-asan/build.ninja ## Run reproducible property tests with optio
 
 bench: ## Measure release hot paths.
 	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
-	cmake --build build/bench --target openbof_benchmarks -j $(JOBS) -- -l $(LOAD_LIMIT)
-	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
+	cmake --build build/bench --target benchmarks -j $(JOBS) -- -l $(LOAD_LIMIT)
+	$(HEADLESS_ENV) build/bench/benchmarks/benchmarks
 
 GLIBC_MAX_VERSION ?= 2.41
 RPI3_MAX_RSS_MIB ?= 256

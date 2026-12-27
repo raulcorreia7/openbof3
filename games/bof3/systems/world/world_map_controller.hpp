@@ -9,7 +9,7 @@
 #include <bof3/assets/schema/world_map_content.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <bof3/systems/field/field_camera.hpp>
+#include <bof3/systems/field/camera.hpp>
 #include <bof3/systems/world/region_registry.hpp>
 #include <bof3/systems/world/world_map_controls.hpp>
 #include <engine/sim/event_bus.hpp>

@@ -1,8 +1,8 @@
 #pragma once
 
 // Normative C++23 shorthand types contract (zero external dependencies).
-// Scalar aliases and width invariants live in engine/base/scalars.hpp.
-// Zero-dependency math types live in engine/base/math.hpp.
+// Scalar aliases and width invariants live in engine/core/scalars.hpp.
+// Zero-dependency math types live in engine/core/math.hpp.
 
 #include <engine/core/scalars.hpp>
 

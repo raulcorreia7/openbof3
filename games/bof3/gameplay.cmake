@@ -55,7 +55,7 @@ target_sources(bof3_gameplay PUBLIC
 		systems/party/leader_switch.hpp
 		systems/party/party_modes_policy.hpp
 		systems/field/dialogue.hpp
-		systems/field/field_requests.hpp
+		systems/field/requests.hpp
 		systems/field/placement.hpp
 		systems/field/movement_step.hpp
 		systems/field/route_wait.hpp
@@ -64,12 +64,12 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/actor_turn.hpp
 		systems/field/block_motion.hpp
 		systems/field/actor_schedule.hpp
-		systems/field/field_contact.hpp
-		systems/field/field_forage.hpp
-		systems/field/field_actor.hpp
-		systems/field/field_actor_rules.hpp
-		systems/field/field_controls.hpp
-		systems/field/field_walk_rules.hpp
+		systems/field/contact.hpp
+		systems/field/forage.hpp
+		systems/field/actor.hpp
+		systems/field/actor_rules.hpp
+		systems/field/controls.hpp
+		systems/field/walk_rules.hpp
 		systems/field/walk_step.hpp
 		systems/field/walk_steering.hpp
 		systems/field/walk_dispatch.hpp
@@ -80,7 +80,7 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/party_walk.hpp
 		systems/field/script_walk.hpp
 		systems/field/walk_velocity.hpp
-		systems/field/field_path.hpp
+		systems/field/path.hpp
 		systems/field/title_choice.hpp
 		systems/field/continue_menu.hpp
 		systems/field/actor_anim_once.hpp

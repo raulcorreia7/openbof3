@@ -2,7 +2,7 @@
 
 ## Start the campaign
 
-Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/libbof3_game`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
+Launch the client directly with your USA CUE file (alongside its BIN tracks) or extracted disc folder, or use [make run](../../README.md) with `DISC="/path/to/disc"`. Select **New Game** to enter Dauna Mine. The campaign keeps the default Linux profile at `~/.local/share/bof3`. Pass `--save-dir /path/to/saves` (alias: `--profile`) for a separate pair of cards, and back up the directory before experimenting with saves.
 
 ```sh
 build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/share/openbof-saves" --widescreen on --preset balanced
@@ -198,11 +198,11 @@ The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, i
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`cook.py`](../../tools/cook/cook.py):
 
 ```sh
 build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
-python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.zip
+python3 -B tools/cook/cook.py verify build/bof3_campaign.zip
 ```
 
 Boot the cooked archive directly without `bof3_importer.so` in either host. [`shell_content.cpp`](../../games/bof3/render/scene/shell_content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:

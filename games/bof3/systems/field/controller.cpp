@@ -1,5 +1,5 @@
 #include <bof3/assets/schema/content.hpp>
-#include <bof3/systems/field/field_controller.hpp>
+#include <bof3/systems/field/controller.hpp>
 #include <engine/sim/world.hpp>
 
 #include <algorithm>

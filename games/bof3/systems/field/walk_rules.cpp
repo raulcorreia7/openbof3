@@ -1,7 +1,7 @@
 #include <bof3/systems/field/dialogue_choices.hpp>
 #include <bof3/systems/field/dialogue_menu.hpp>
 #include <bof3/systems/field/dialogue_pagination.hpp>
-#include <bof3/systems/field/field_controls.hpp>
+#include <bof3/systems/field/controls.hpp>
 #include <bof3/systems/field/party_gather.hpp>
 #include <bof3/systems/field/walk_dispatch.hpp>
 

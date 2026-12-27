@@ -1,6 +1,6 @@
 ---
 base: luau
-name: openbof3
+name: luau_std
 
 globals:
   ecs:

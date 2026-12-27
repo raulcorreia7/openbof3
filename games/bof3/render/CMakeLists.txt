@@ -15,24 +15,24 @@ add_library(bof3_render STATIC
 	ui/retail_ui_presenter.cpp
 	ui/title_overlay.cpp
 	ui/title_overlay_ui_render.cpp
-	ui/ui_camp_widgets_render.cpp
-	ui/ui_widgets_render.cpp
+	ui/camp_widgets_render.cpp
+	ui/widgets_render.cpp
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
 	scene/scene_host.cpp
 	scene/session.cpp
-	scene/shell_battle.cpp
-	scene/shell_battle_menu.cpp
-	scene/shell_content.cpp
-	scene/shell_dev.cpp
-	scene/shell_field_interact.cpp
-	scene/shell_render.cpp
-	scene/shell_render_overlays.cpp
-	scene/shell_render_world.cpp
-	scene/shell_scenario.cpp
-	scene/shell_snapshot.cpp
-	scene/shell_transitions.cpp
+	scene/battle.cpp
+	scene/battle_menu.cpp
+	scene/content.cpp
+	scene/dev.cpp
+	scene/field_interact.cpp
+	scene/render.cpp
+	scene/render_overlays.cpp
+	scene/render_world.cpp
+	scene/scenario.cpp
+	scene/snapshot.cpp
+	scene/transitions.cpp
 	scene/world_map_render.cpp
 )
 add_library(bof3::render ALIAS bof3_render)
@@ -50,7 +50,7 @@ target_sources(bof3_render PUBLIC
 		ui/portrait_atlas.hpp
 		ui/retail_ui_presenter.hpp
 		ui/title_overlay.hpp
-		ui/ui_widgets_render.hpp
+		ui/widgets_render.hpp
 		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp

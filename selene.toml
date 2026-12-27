@@ -1,5 +1,5 @@
-std = "openbof3"
-exclude = ["build/**", "third_party/**", "sdk/luau/openbof3.d.luau"]
+std = "luau_std"
+exclude = ["build/**", "third_party/**", "sdk/luau/engine.d.luau"]
 
 [lints]
 empty_if = "deny"

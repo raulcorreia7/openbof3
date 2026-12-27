@@ -10,7 +10,7 @@ see [`docs/AGENTS.md`](docs/AGENTS.md). For fast LLM/agent orientation, see [`ll
 ## Architecture and layer DAG
 
 ```text
-engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
+engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/bof3
 ```
 
 - Thin hosts live in `engine/hosts/client/` (`host_desktop`, output `openbof`) and
@@ -28,12 +28,12 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 
 ## Shared library isolation
 
-- `game.so` (plus its non-Apple Unix compatibility symlink `libbof3_game.so`) and
+- `game.so` and
   `host_headless` must have zero linkage to and zero headers from `libSDL3`,
   `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
   game targets with `-fno-gnu-unique` on non-Apple Unix).
 - All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/importer/`,
-  `sdk/ffi/src/`, and `tools/cook/openbof_cook.py`. `bof3/content/retail/` includes are gated by
+  `sdk/ffi/`, and `tools/cook/cook.py`. Retail includes are gated by
   `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
   `CMakePresets.json`, or `cmake/`.
@@ -43,7 +43,7 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RHI, `simdjson`,
 `spdlog`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
 
-- Use `<engine/base/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
+- Use `<engine/core/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
   imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64`, and related aliases. Preserve C
   types in C headers and the external SDK ABI.
 - **Comments and docstrings:** Explain what a system, symbol, or invariant does in domain terms
@@ -102,15 +102,15 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
 2. `make hygiene`, `python3 tools/check_docs.py`, `python3 tools/check_luau.py`,
    `python3 tools/check_vendor.py`, `dprint check`
 3. `make lint PRESET=linux-debug`
-4. `cmake --build --preset linux-debug --target all_verify_interface_header_sets`
-5. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make test PRESET=linux-debug`
-6. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make test PRESET=linux-headless`
+4. `make headers`
+5. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make test PRESET=linux-dev`
+6. `make headless PRESET=linux-dev`
 7. `BOF3_DISC="$BOF3_DISC" BOF3_DISC_DIR="$BOF3_DISC_DIR" make asan`
 8. Shared-library isolation checks (each must exit 0 with zero matches):
    ```sh
-   ! ldd build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/host_headless \
+   ! ldd build/linux-dev/lib/game.so build/linux-dev/bin/host_headless \
      | grep -E 'libSDL3|bof3_importer\.so|libav'
-   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/host_headless build/linux-debug/lib/bof3_importer.so \
+   ! nm -D build/linux-dev/lib/game.so build/linux-dev/bin/host_headless \
      | grep -E '^[0-9a-fA-F]+ u '
    ```
 9. `make ffi-sdk` and `make game`.

@@ -1,6 +1,6 @@
 #pragma once
 
-// Shallow umbrella header for engine::math (GLM encapsulated inside engine/base/math/*).
+// Shallow umbrella header for engine::math (GLM encapsulated inside engine/core/math/*).
 
 #include <engine/core/math/color.hpp>
 #include <engine/core/math/matrix.hpp>

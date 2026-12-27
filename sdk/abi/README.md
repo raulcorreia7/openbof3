@@ -121,12 +121,12 @@ The source SDK now owns both C headers under [abi/include](.). You can copy the 
 Use [engine_io](../../engine/core/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EntityStore, Luau, a host filesystem or a compression library.
 
 ```sh
-cmake -S engine/base/tests/consumer -B build/io-consumer -G Ninja
+cmake -S engine/core/tests/consumer -B build/io-consumer -G Ninja
 cmake --build build/io-consumer
 ctest --test-dir build/io-consumer --output-on-failure
 ```
 
-With `add_subdirectory(engine/base)`, opt into `BASE_ZIP` for the zlib archive reader and `BASE_BUILD_PLATFORM` for native file adapters. The full engine enables both.
+With `add_subdirectory(engine/core)`, opt into `CORE_BUILD_ZIP` for the zlib archive reader and `CORE_BUILD_PLATFORM` for native file adapters. The full engine enables both.
 
 ### Cross-build checks
 

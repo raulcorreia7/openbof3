@@ -1,4 +1,4 @@
-#include <bof3/systems/field/field_camera.hpp>
+#include <bof3/systems/field/camera.hpp>
 
 #include <algorithm>
 #include <cmath>

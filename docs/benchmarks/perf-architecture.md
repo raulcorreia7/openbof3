@@ -56,9 +56,9 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
 | 16k Stereo Audio Mix-Add (Highway `AVX3_ZEN4`)        |       `6,544.01 ns` / batch |       **`1,357.40 ns`** / batch |           **4.82x faster** |
 | 120 Steady-State Frames (`ZeroFrameAllocations`)      |             `0` heap allocs |             **`0` heap allocs** |    **0 heap allocs/frame** |
 
-## 5. Current Release snapshot (`openbof_benchmarks`)
+## 5. Current Release snapshot (`benchmarks`)
 
-Measured in `linux-release` with the current `engine/base/` and `SDL3/AVX2` audio runtime dispatch:
+Measured in `linux-release` with the current `engine/core/` and `SDL3/AVX2` audio runtime dispatch:
 
 | Benchmark                                                     | Measured (`linux-release`)                                               | Notes                 |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- |

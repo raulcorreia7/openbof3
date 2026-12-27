@@ -39,7 +39,7 @@
 #include <bof3/systems/field/camp_scene.hpp>
 #include <bof3/systems/field/dialogue_box.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
-#include <bof3/systems/field/field_controller.hpp>
+#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
 #include <bof3/systems/field/inn_controller.hpp>
 #include <bof3/systems/field/menu_overlay_helpers.hpp>

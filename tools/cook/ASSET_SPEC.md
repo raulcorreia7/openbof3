@@ -2,7 +2,7 @@
 
 OpenBOF3 mods are authored in plain, human-readable, diff-friendly source formats and cooked into
 deterministic runtime `.zip` archives (standard ZIP containers with embedded `cook_manifest.json`
-and SHA-256 checksums) via `tools/cook/openbof_cook.py`.
+and SHA-256 checksums) via `tools/cook/cook.py`.
 
 ## Source Directory Layout
 
@@ -98,8 +98,8 @@ hp = 120
 ## CLI Usage
 
 ```sh
-python3 tools/cook/openbof_cook.py cook path/to/my_mod -o build/my_mod.zip
-python3 tools/cook/openbof_cook.py verify build/my_mod.zip
-python3 tools/cook/openbof_cook.py inspect build/my_mod.zip --json
-python3 tools/cook/openbof_cook.py extract build/my_mod.zip -o /tmp/unpacked --verify
+python3 tools/cook/cook.py cook path/to/my_mod -o build/my_mod.zip
+python3 tools/cook/cook.py verify build/my_mod.zip
+python3 tools/cook/cook.py inspect build/my_mod.zip --json
+python3 tools/cook/cook.py extract build/my_mod.zip -o /tmp/unpacked --verify
 ```

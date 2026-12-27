@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/field/field_forage.hpp>
+#include <bof3/systems/field/forage.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 #include <engine/core/math.hpp>
