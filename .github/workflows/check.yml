@@ -31,7 +31,7 @@ jobs:
         && vars.SELF_HOSTED_LINUX_RUNNER
         || 'ubuntu-26.04'
       }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       SDL_VIDEO_DRIVER: offscreen
       SDL_AUDIO_DRIVER: dummy
@@ -63,12 +63,12 @@ jobs:
           echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
           echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
           echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
             echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
           else
+            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
             echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
           fi
       - name: Cache ccache
@@ -94,6 +94,7 @@ jobs:
       - name: Configure, build and test
         run: |
           cmake --preset linux-dev \
+            -DENGINE_SPLIT_DWARF=OFF \
             -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
