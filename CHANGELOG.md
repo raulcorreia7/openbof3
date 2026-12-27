@@ -10,6 +10,15 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] - 2026-12-27
+
+### Fixed
+
+- **Engine**
+  - Stored `EntityView` by value inside `EntityEachRange` returned by `EntityView::each()` in
+    `engine/sim/entity_store.hpp`, eliminating a dangling pointer to temporary `EntityView` objects
+    in range-for loops under GCC 15 `-O2 -Werror=dangling-pointer=`.
+
 ## [1.0.0-rc.1] - 2026-12-27
 
 ### Added
