@@ -146,16 +146,16 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("SDL include outside allowed layers"
 		"-i;-g;!engine/client/{render,audio,ui,editor,tests}/**;-g;!engine/platform/sdl/**;-g;!engine/rhi/sdl_gpu/**"
 		"#[ \t]*include[ \t]*[<\"]sdl" engine hosts sdk games)
-	_rg_check("GPU/windowing include in core/sim/headless" "-i"
-		"#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)" engine/core engine/sim hosts/headless)
+	_rg_check("GPU/windowing include in core/sim/net/headless" "-i"
+		"#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)" engine/core engine/sim engine/net hosts/headless)
 	_rg_check("forbidden POSIX I/O header in engine/core/"
 		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!engine/core/hardware_caps_*"
 		"#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]" engine/core)
 	_rg_check("platform header in portable module"
-		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!engine/core/hardware_caps_*;-g;!**/tests/**"
-		"${_inc_re}${_plat_hdr_re}" engine/core engine/sim engine/modding hosts/headless sdk/abi games/bof3/systems)
+		"-i;-g;!engine/core/{fs,iso,tests}/**;-g;!engine/core/memory/arena_vm_*;-g;!engine/core/dynlib_*;-g;!engine/core/hardware_caps_*;-g;!engine/net/udp_posix.cpp;-g;!engine/net/udp_win32.cpp;-g;!**/tests/**"
+		"${_inc_re}${_plat_hdr_re}" engine/core engine/sim engine/net engine/modding hosts/headless sdk/abi games/bof3/systems)
 	_rg_check("direct host file I/O in portable module" "-i;-g;!**/tests/**"
-		"${_inc_re}${_host_io_re}" engine/core/vfs engine/core/save engine/core/raii engine/sim engine/modding/pack sdk/abi)
+		"${_inc_re}${_host_io_re}" engine/core/vfs engine/core/save engine/core/raii engine/sim engine/net engine/modding/pack sdk/abi)
 
 	# 4. Upward includes & games/bof3 DAG (assets <- systems <- story <- render)
 	_rg_check("scalar header depends on higher layer" "-i"
@@ -163,11 +163,13 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("upward include in engine/core/vfs/" "-i"
 		"${_inc_re}engine/core/(fs|iso|zip)/" engine/core/vfs)
 	_rg_check("upward include in engine/core/" "-i;-g;!engine/core/tests/**"
-		"${_inc_re}(engine/(sim|rhi|client)|openbof3?|games|sdk)/" engine/core)
+		"${_inc_re}(engine/(sim|net|rhi|client)|openbof3?|games|sdk)/" engine/core)
 	_rg_check("upward include in engine/sim/" "-i;-g;!engine/sim/tests/**"
-		"${_inc_re}(engine/(rhi|client)|engine/core/(fs|iso|zip)|openbof3?|games|sdk)/" engine/sim)
+		"${_inc_re}(engine/(net|rhi|client)|engine/core/(fs|iso|zip)|openbof3?|games|sdk)/" engine/sim)
+	_rg_check("upward include in engine/net/" "-i;-g;!engine/net/tests/**"
+		"${_inc_re}(engine/(rhi|client)|engine/core/(fs|iso|zip)|openbof3?|games|sdk)/" engine/net)
 	_rg_check("upward include in engine/rhi/" "-i;-g;!engine/rhi/tests/**"
-		"${_inc_re}(engine/(sim|client)|engine/core/(fs|iso|zip)|openbof3?|games|sdk)/" engine/rhi)
+		"${_inc_re}(engine/(sim|net|client)|engine/core/(fs|iso|zip)|openbof3?|games|sdk)/" engine/rhi)
 	_rg_check("upward include in engine/platform or engine/client" "-i"
 		"${_inc_re}(openbof3?|games|sdk)/" engine/platform engine/client)
 	_rg_check("upward include in engine/modding" "-i;-g;!engine/modding/tests/**"
@@ -276,8 +278,8 @@ else()
 	set(_sdl_inc "#[ \t]*include[ \t]*[<\"]sdl")
 	set(_gpu_inc "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)")
 	set(_posix_inc "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
-	set(_no_host_io "^(engine/(core/(bytes|checked|hash|record|scalars|strings|types)[.]hpp$|core/(vfs|save|raii)/|sim/([^/]+[.]hpp$|(world|physics|module|script|snapshot)/|[^/]+[.]cpp$)|modding/pack/)|sdk/abi/)")
-	set(_portable "^(engine/(core/(vfs/|save/|raii/|math/|memory/|format/|json/|toml/|image/|gltf/|video/|markdown/|zstd/|jobs/|log/|random/|[^/]+[.](hpp|cpp)$)|sim/([^/]+[.](hpp|cpp)$|(world|physics|module|script|snapshot)/)|modding/(pack/|data/|package/|host/|runtime/|[^/]+[.](hpp|cpp)$))|hosts/headless/|sdk/abi/|games/bof3/systems/)")
+	set(_no_host_io "^(engine/(core/(bytes|checked|hash|record|scalars|strings|types)[.]hpp$|core/(vfs|save|raii)/|sim/([^/]+[.]hpp$|(world|physics|module|script|snapshot)/|[^/]+[.]cpp$)|net/([^/]+[.](hpp|cpp)$)|modding/pack/)|sdk/abi/)")
+	set(_portable "^(engine/(core/(vfs/|save/|raii/|math/|memory/|format/|json/|toml/|image/|gltf/|video/|markdown/|zstd/|jobs/|log/|random/|[^/]+[.](hpp|cpp)$)|sim/([^/]+[.](hpp|cpp)$|(world|physics|module|script|snapshot)/)|net/([^/]+[.](hpp|cpp)$)|modding/(pack/|data/|package/|host/|runtime/|[^/]+[.](hpp|cpp)$))|hosts/headless/|sdk/abi/|games/bof3/systems/)")
 
 	foreach(file IN LISTS files)
 		file(RELATIVE_PATH path "${ROOT}" "${file}")
@@ -328,7 +330,7 @@ else()
 			message(STATUS "layer-hygiene: SDL include outside allowed layers in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if((path MATCHES "^engine/(core|sim)/" OR path MATCHES "^hosts/headless/") AND text MATCHES "${_gpu_inc}")
+		if((path MATCHES "^engine/(core|sim|net)/" OR path MATCHES "^hosts/headless/") AND text MATCHES "${_gpu_inc}")
 			message(STATUS "layer-hygiene: GPU/windowing include '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
@@ -339,6 +341,7 @@ else()
 			math(EXPR violations "${violations} + 1")
 		endif()
 		if(path MATCHES "${_portable}" AND NOT path MATCHES "^engine/core/(fs/|iso/|memory/arena_vm_|dynlib_|hardware_caps_)"
+				AND NOT path MATCHES "^engine/net/udp_(posix|win32)[.]cpp$"
 				AND text MATCHES "${_inc_re}${_plat_hdr_re}")
 			message(STATUS "layer-hygiene: platform include '${CMAKE_MATCH_0}' in portable module ${path}")
 			math(EXPR violations "${violations} + 1")
@@ -361,10 +364,11 @@ else()
 		endif()
 
 		if((path MATCHES "^engine/core/vfs/" AND text MATCHES "${_inc_re}engine/core/(fs|iso|zip)/")
-				OR (path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/tests/" AND text MATCHES "${_inc_re}engine/(sim|rhi|client)/")
-				OR (path MATCHES "^engine/sim/" AND NOT path MATCHES "^engine/sim/tests/" AND text MATCHES "${_inc_re}(engine/(rhi|client)|engine/core/(fs|iso|zip))/")
-				OR (path MATCHES "^engine/rhi/" AND NOT path MATCHES "^engine/rhi/tests/" AND text MATCHES "${_inc_re}(engine/(sim|client)|engine/core/(fs|iso|zip))/")
-				OR (path MATCHES "^engine/(core|sim|rhi|platform|client)/" AND text MATCHES "${_inc_re}(openbof3?|games|sdk)/")
+				OR (path MATCHES "^engine/core/" AND NOT path MATCHES "^engine/core/tests/" AND text MATCHES "${_inc_re}engine/(sim|net|rhi|client)/")
+				OR (path MATCHES "^engine/sim/" AND NOT path MATCHES "^engine/sim/tests/" AND text MATCHES "${_inc_re}(engine/(net|rhi|client)|engine/core/(fs|iso|zip))/")
+				OR (path MATCHES "^engine/net/" AND NOT path MATCHES "^engine/net/tests/" AND text MATCHES "${_inc_re}(engine/(rhi|client)|engine/core/(fs|iso|zip))/")
+				OR (path MATCHES "^engine/rhi/" AND NOT path MATCHES "^engine/rhi/tests/" AND text MATCHES "${_inc_re}(engine/(sim|net|client)|engine/core/(fs|iso|zip))/")
+				OR (path MATCHES "^engine/(core|sim|net|rhi|platform|client)/" AND text MATCHES "${_inc_re}(openbof3?|games|sdk)/")
 				OR (path MATCHES "^engine/modding/" AND NOT path MATCHES "^engine/modding/tests/" AND text MATCHES "${_inc_re}(openbof3?|games|sdk)/"))
 			message(STATUS "layer-hygiene: upward include '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")

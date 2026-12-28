@@ -1,7 +1,11 @@
+#include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/identity.hpp>
+#include <engine/sim/input_frame.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/runtime.hpp>
 
+#include <array>
 #include <cstring>
 #include <doctest/doctest.h>
 
@@ -178,6 +182,287 @@ TEST_CASE("sim::RewindBuffer: failed RewindTo and StepBack preserve full rewind 
     CHECK_FALSE(rewind.RewindTo(1u, host));
     CHECK(rewind.Size() == before_unloaded_size);
     CHECK(rewind.TotalCompressedBytes() == before_unloaded_bytes);
+}
+
+TEST_CASE("sim::SimulationIdentity: order sensitivity, exclusion of per-user settings, and restore rejection") {
+    const auto sha_a = core::Sha256(core::StrView{"pack-alpha-bytes"});
+    const auto sha_b = core::Sha256(core::StrView{"pack-beta-bytes"});
+    const auto startup = core::Sha256(core::StrView{"startup:hard=1"});
+    const auto runtime_global = core::Sha256(core::StrView{"global:xp_mult=2"});
+    const auto frozen_reg = core::Sha256(core::StrView{"registry:142-protos"});
+
+    const std::array<sim::PackIdentityEntry, 2> order_ab{
+        sim::PackIdentityEntry{.id = "alpha", .sha256 = sha_a},
+        sim::PackIdentityEntry{.id = "beta", .sha256 = sha_b},
+    };
+    const std::array<sim::PackIdentityEntry, 2> order_ba{
+        sim::PackIdentityEntry{.id = "beta", .sha256 = sha_b},
+        sim::PackIdentityEntry{.id = "alpha", .sha256 = sha_a},
+    };
+
+    const auto id_ab = sim::ComputeSimulationIdentity(order_ab, startup, runtime_global, frozen_reg);
+    const auto id_ab_repeat = sim::ComputeSimulationIdentity(order_ab, startup, runtime_global, frozen_reg);
+    const auto id_ba = sim::ComputeSimulationIdentity(order_ba, startup, runtime_global, frozen_reg);
+    const auto id_diff_global =
+        sim::ComputeSimulationIdentity(order_ab, startup, core::Sha256(core::StrView{"global:xp_mult=3"}), frozen_reg);
+    const auto id_diff_reg =
+        sim::ComputeSimulationIdentity(order_ab, startup, runtime_global, core::Sha256(core::StrView{"registry:143"}));
+
+    CHECK_FALSE(id_ab.IsZero());
+    CHECK(id_ab == id_ab_repeat);
+    CHECK(id_ab.ToHex().size() == 64u);
+    CHECK(id_ab != id_ba);
+    CHECK(id_ab != id_diff_global);
+    CHECK(id_ab != id_diff_reg);
+
+    // Per-user local preference changes do not feed ComputeSimulationIdentity, so identity stays identical.
+    sim::SimRuntime runtime;
+    sim::GameHost host{runtime};
+    REQUIRE(host.LoadStatic(&GetRewindTestModule));
+
+    sim::RewindBuffer rewind(sim::RewindConfig{.capacity = 8u});
+    rewind.SetSimulationIdentity(id_ab);
+    g_rewind_state = {42.0f, 10u};
+    REQUIRE(rewind.Push(10u, host));
+
+    // Mismatched expected identity MUST reject restore without mutating host or trimming history.
+    g_rewind_state = {99.0f, 15u};
+    CHECK_FALSE(rewind.RestoreTo(10u, host, id_ba).has_value());
+    CHECK(g_rewind_state.tick == 15u);
+    CHECK(rewind.Size() == 1u);
+
+    // Switching active buffer identity without invalidating also rejects restoring older identity entries.
+    rewind.SetSimulationIdentity(id_ba);
+    CHECK_FALSE(rewind.RewindTo(10u, host));
+    CHECK(g_rewind_state.tick == 15u);
+    CHECK(rewind.Size() == 1u);
+
+    // Explicit matching identity restores cleanly.
+    const auto restored = rewind.RestoreTo(10u, host, id_ab);
+    REQUIRE(restored.has_value());
+    CHECK(restored->restored_tick == 10u);
+    CHECK(restored->identity == id_ab);
+    CHECK(g_rewind_state.tick == 10u);
+
+    // InvalidateHistory clears buffer and bumps history generation (e.g. on prototype commit / ReloadMods).
+    const core::u64 gen_before = rewind.HistoryGeneration();
+    rewind.InvalidateHistory();
+    CHECK(rewind.Empty());
+    CHECK(rewind.HistoryGeneration() == gen_before + 1u);
+    host.Unload();
+}
+
+TEST_CASE("sim::CanonicalInputFrame: quantization, bounded ModGuiAction, and binary round-trip") {
+    CHECK(sim::CanonicalInputFrame::QuantizeAxis(0.0f) == 0);
+    CHECK(sim::CanonicalInputFrame::QuantizeAxis(1.0f) == 32767);
+    CHECK(sim::CanonicalInputFrame::QuantizeAxis(-1.0f) == -32767);
+    CHECK(sim::CanonicalInputFrame::QuantizeAxis(2.5f) == 32767);
+    CHECK(sim::CanonicalInputFrame::DequantizeAxis(16384) == doctest::Approx(0.5f).epsilon(1e-3));
+
+    sim::CanonicalInputFrame frame{};
+    frame.tick = 123u;
+    frame.peer_mask = 0x3u;
+    frame.held_mask = 0x15u;
+    frame.pressed_edges = 0x04u;
+    frame.move_x = sim::CanonicalInputFrame::QuantizeAxis(0.75f);
+    frame.move_y = sim::CanonicalInputFrame::QuantizeAxis(-0.25f);
+    frame.cam_yaw = 1024;
+    frame.cam_pitch = -512;
+    frame.repeat_phase = 2u;
+
+    for (core::u32 i = 0u; i < sim::CanonicalInputFrame::kMaxGuiActions; ++i) {
+        CHECK(frame.PushGuiAction(sim::ModGuiAction{
+            .element_id = 1000u + i,
+            .action_kind = 1u + (i % 3u),
+            .value_i32 = static_cast<core::i32>(i * 10u),
+            .flags = i,
+        }));
+    }
+    CHECK_FALSE(frame.PushGuiAction(sim::ModGuiAction{.element_id = 9999u}));
+    CHECK(frame.GuiActions().size() == sim::CanonicalInputFrame::kMaxGuiActions);
+
+    std::vector<core::byte> encoded{};
+    sim::EncodeInputFrame(frame, encoded);
+
+    sim::CanonicalInputFrame decoded{};
+    REQUIRE(sim::DecodeInputFrame(encoded, decoded));
+    CHECK(decoded == frame);
+
+    // Truncated buffer rejects cleanly.
+    CHECK_FALSE(sim::DecodeInputFrame(core::ByteSpan{encoded.data(), encoded.size() - 1u}, decoded));
+}
+
+TEST_CASE("sim::RewindBuffer: actual restored tick and deterministic rollback replay equivalence") {
+    struct ReplayPod {
+        core::u64 tick = 0u;
+        core::u64 frame_sum = 0u;
+        core::u64 rng_acc = 0u;
+        core::i32 pos_x = 0;
+        core::i32 cam_yaw_acc = 0;
+        core::u32 tap_count = 0u;
+        core::u32 gui_action_sum = 0u;
+    };
+
+    static ReplayPod g_sim{};
+    static core::u32 g_audio_fx_emitted = 0u;
+    static core::u32 g_toast_emitted = 0u;
+
+    auto get_replay_module = []() -> const contract::GameModuleContract* {
+        static const contract::GameModuleContract api{
+            contract::kContractABIVersion,
+            static_cast<core::u32>(sizeof(contract::GameModuleContract)),
+            1u,
+            contract::kModuleFlagStateHandover,
+            "rewind.replay.module",
+            "1.0.0",
+            +[](const contract::HostServiceTable*, bool) { return true; },
+            nullptr,
+            +[](const contract::HostServiceTable*, bool) {},
+            +[](const contract::HostServiceTable*, core::f64) {},
+            nullptr,
+            +[](const contract::HostServiceTable*, const contract::StateWriter* w) {
+                return w->write(w->ctx, 1u, &g_sim, sizeof(g_sim));
+            },
+            +[](const contract::HostServiceTable*, const contract::StateView* v) {
+                if (v->schema_version != 1u || v->size != sizeof(ReplayPod)) return false;
+                std::memcpy(&g_sim, v->data, sizeof(ReplayPod));
+                return true;
+            },
+        };
+        return &api;
+    };
+
+    // Build deterministic 20-tick input timeline containing a short tap, camera yaw turn, and ModGuiAction.
+    std::array<sim::CanonicalInputFrame, 20> timeline{};
+    for (core::u64 t = 0u; t < timeline.size(); ++t) {
+        auto& f = timeline[t];
+        f.tick = t;
+        f.move_x = sim::CanonicalInputFrame::QuantizeAxis(t >= 3u ? 0.5f : 0.0f);
+        if (t == 7u) {
+            f.pressed_edges = sim::HostInputConfirm; // Short tap between snapshots
+        }
+        if (t == 11u) {
+            f.cam_yaw = 2048; // Camera yaw turn
+        }
+        if (t == 14u) {
+            REQUIRE(f.PushGuiAction(sim::ModGuiAction{.element_id = 77u, .action_kind = 2u, .value_i32 = 35}));
+        }
+    }
+
+    auto step_tick = [&](sim::GameHost& host, const sim::CanonicalInputFrame& in) {
+        host.Runtime().Memory().BeginFrame(false);
+        const auto& svc = host.Services();
+        g_sim.tick = in.tick + 1u;
+        g_sim.frame_sum += svc.frame_index(svc.host);
+        g_sim.rng_acc ^= svc.rng_next_u64(svc.host, core::RNGHub::kStreamBattle.hash);
+        g_sim.pos_x += in.move_x / 64;
+        g_sim.cam_yaw_acc += in.cam_yaw;
+        if ((in.pressed_edges & sim::HostInputConfirm) != 0u) {
+            ++g_sim.tap_count;
+            if (!sim::ShouldSuppressSideEffects()) ++g_audio_fx_emitted;
+        }
+        for (const auto& act : in.GuiActions()) {
+            g_sim.gui_action_sum += static_cast<core::u32>(act.value_i32) + act.action_kind;
+            if (!sim::ShouldSuppressSideEffects()) ++g_toast_emitted;
+        }
+        std::array<core::byte, sizeof(core::u64)> mod_val{};
+        core::StoreLe(mod_val.data(), g_sim.rng_acc);
+        host.Runtime().ModSaves().Set("mod.replay", mod_val);
+    };
+
+    const auto identity = sim::ComputeSimulationIdentity(
+        {}, core::Sha256(core::StrView{"s"}), core::Sha256(core::StrView{"g"}), core::Sha256(core::StrView{"r"}));
+
+    // 1. Uninterrupted reference run (ticks 0..20).
+    ReplayPod reference{};
+    core::u64 ref_next_rng = 0u;
+    {
+        sim::SimRuntime runtime;
+        core::RNGHub rng{0xCAFEBABE1234ULL};
+        sim::GameHost host{runtime, nullptr, nullptr, nullptr, &rng};
+        REQUIRE(host.LoadStatic(get_replay_module));
+        g_sim = {};
+        g_audio_fx_emitted = 0u;
+        g_toast_emitted = 0u;
+        for (core::u64 t = 0u; t < timeline.size(); ++t) {
+            step_tick(host, timeline[t]);
+        }
+        reference = g_sim;
+        ref_next_rng = host.Services().rng_next_u64(host.Services().host, core::RNGHub::kStreamBattle.hash);
+        CHECK(g_audio_fx_emitted == 1u);
+        CHECK(g_toast_emitted == 1u);
+        host.Unload();
+    }
+
+    // 2. Rollback + deterministic replay run: snapshot every 5 ticks (0, 5, 10, 15), rewind to target_tick=12
+    //    (must return actual restored_tick == 10 <= 12), replay 10..20 under resimulation suppression!
+    {
+        sim::SimRuntime runtime;
+        core::RNGHub rng{0xCAFEBABE1234ULL};
+        sim::GameHost host{runtime, nullptr, nullptr, nullptr, &rng};
+        REQUIRE(host.LoadStatic(get_replay_module));
+
+        sim::RewindBuffer rewind(sim::RewindConfig{.capacity = 16u});
+        rewind.SetSimulationIdentity(identity);
+
+        g_sim = {};
+        g_audio_fx_emitted = 0u;
+        g_toast_emitted = 0u;
+
+        for (core::u64 t = 0u; t < timeline.size(); ++t) {
+            if (t % 5u == 0u) {
+                sim::HostRewindMetadata meta{};
+                meta.clock_phase = t * 100u;
+                meta.prev_buttons = t > 0u ? timeline[t - 1u].held_mask : 0u;
+                meta.repeat_state = sim::RepeatState{.last_held = meta.prev_buttons, .hold_ticks_q16 = t, .phase = 1u};
+                meta.pending_edges = timeline[t].pressed_edges;
+                REQUIRE(rewind.Push(t, host, meta));
+            }
+            step_tick(host, timeline[t]);
+        }
+
+        const core::u32 audio_before_replay = g_audio_fx_emitted;
+        const core::u32 toast_before_replay = g_toast_emitted;
+
+        // Target tick 12 lies between snapshots 10 and 15 -> actual restored tick MUST be 10!
+        const auto restored = rewind.RestoreExactOrEarlier(12u, host, identity);
+        REQUIRE(restored.has_value());
+        CHECK(restored->restored_tick == 10u);
+        CHECK(restored->restored_tick <= 12u);
+        CHECK(restored->clock_phase == 1000u);
+        CHECK(restored->repeat_state.phase == 1u);
+        CHECK(restored->identity == identity);
+        CHECK_FALSE(restored->host_rng_state.empty());
+        CHECK_FALSE(restored->mod_storage_bytes.empty());
+
+        CHECK_FALSE(sim::IsResimulating());
+        const core::u64 replayed = rewind.ReplayRange(restored->restored_tick, timeline.size(), [&](core::u64 tick) {
+            CHECK(rewind.IsResimulating());
+            CHECK(sim::IsResimulating());
+            CHECK(sim::ShouldSuppressSideEffects());
+            step_tick(host, timeline[tick]);
+        });
+        CHECK(replayed == 10u);
+        CHECK_FALSE(rewind.IsResimulating());
+        CHECK_FALSE(sim::IsResimulating());
+
+        // Side effects MUST have been suppressed during rollback replay.
+        CHECK(g_audio_fx_emitted == audio_before_replay);
+        CHECK(g_toast_emitted == toast_before_replay);
+
+        // Final simulation state, mod storage, and next RNG draw MUST match uninterrupted run bit-for-bit!
+        CHECK(g_sim.tick == reference.tick);
+        CHECK(g_sim.frame_sum == reference.frame_sum);
+        CHECK(g_sim.rng_acc == reference.rng_acc);
+        CHECK(g_sim.pos_x == reference.pos_x);
+        CHECK(g_sim.cam_yaw_acc == reference.cam_yaw_acc);
+        CHECK(g_sim.tap_count == reference.tap_count);
+        CHECK(g_sim.gui_action_sum == reference.gui_action_sum);
+        const core::u64 replay_next_rng =
+            host.Services().rng_next_u64(host.Services().host, core::RNGHub::kStreamBattle.hash);
+        CHECK(replay_next_rng == ref_next_rng);
+        host.Unload();
+    }
 }
 
 } // namespace

@@ -9,6 +9,10 @@ else()
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --install "${ROOT}" --component GameSDK
 	--prefix "${work}/stage" ${install_config_args} COMMAND_ERROR_IS_FATAL ANY)
+if(HAS_EDITOR_FFI)
+	execute_process(COMMAND "${CMAKE_COMMAND}" --install "${ROOT}" --component EditorFFI
+		--prefix "${work}/stage" ${install_config_args} COMMAND_ERROR_IS_FATAL ANY)
+endif()
 file(REMOVE_RECURSE "${work}/relocated")
 file(RENAME "${work}/stage" "${work}/relocated")
 set(platform_args -G "${GENERATOR}")
@@ -24,6 +28,8 @@ endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}/external" -B "${work}/build"
 	${platform_args} ${CONSUMER_PLATFORM}
 	"-DCMAKE_PREFIX_PATH=${work}/relocated" "-DREQUIRE_HOST=${REQUIRE_HOST}"
+	"-DHAS_EDITOR_FFI=${HAS_EDITOR_FFI}"
+	"-DEDITOR_FFI_TEST_SRC=${CMAKE_CURRENT_LIST_DIR}/../ffi/tests/editor_ffi_c_test.c"
 	"-DCMAKE_BUILD_TYPE=${build_config}" "-DCMAKE_CONFIGURATION_TYPES=${build_config}"
 	COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${CMAKE_COMMAND}" --build "${work}/build" --config "${build_config}"
@@ -46,6 +52,16 @@ if(HOST)
 	message("${output}")
 	if(NOT output MATCHES "external cpp game tick")
 		message(FATAL_ERROR "Host never ticked the external C++ game")
+	endif()
+endif()
+if(HAS_EDITOR_FFI AND NOT CROSS)
+	file(READ "${work}/build/editor_proof-${build_config}.txt" editor_proof)
+	file(READ "${work}/build/module_cpp-${build_config}.txt" module)
+	execute_process(COMMAND "${editor_proof}" "${module}" "${CMAKE_CURRENT_LIST_DIR}/external"
+		OUTPUT_VARIABLE proof_out COMMAND_ERROR_IS_FATAL ANY)
+	message("${proof_out}")
+	if(NOT proof_out MATCHES "editor_ffi_c_test: PASS")
+		message(FATAL_ERROR "Installed EditorFFI starter game proof failed")
 	endif()
 endif()
 

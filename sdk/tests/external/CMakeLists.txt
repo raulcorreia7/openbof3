@@ -15,3 +15,12 @@ if(REQUIRE_HOST)
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/host$<$<BOOL:$<CONFIG>>:-$<CONFIG>>.txt"
 		CONTENT "$<TARGET_FILE:Engine::Headless>")
 endif()
+if(HAS_EDITOR_FFI AND EDITOR_FFI_TEST_SRC)
+	find_package(EngineEditorFFI CONFIG REQUIRED)
+	find_package(Threads REQUIRED)
+	add_executable(starter_editor_proof "${EDITOR_FFI_TEST_SRC}")
+	target_compile_features(starter_editor_proof PRIVATE c_std_11)
+	target_link_libraries(starter_editor_proof PRIVATE Engine::EditorFFI Threads::Threads)
+	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/editor_proof$<$<BOOL:$<CONFIG>>:-$<CONFIG>>.txt"
+		CONTENT "$<TARGET_FILE:starter_editor_proof>")
+endif()

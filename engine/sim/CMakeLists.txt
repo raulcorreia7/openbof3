@@ -58,6 +58,8 @@ engine_library(engine_sim
 		scheduler.hpp
 		scaling_math.hpp
 		rng_modes.hpp
+		identity.hpp
+		input_frame.hpp
 		rewind.hpp
 		mod_data.hpp
 		mod_options.hpp

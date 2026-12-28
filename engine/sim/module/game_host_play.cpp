@@ -321,9 +321,20 @@ bool GameHost::QueryDomainJson(StrView domain_name, Str& out_json) const {
 }
 
 bool GameHost::ExecDevCommand(StrView command_line, Str& out_reply) const {
+    constexpr usize kMaxDevCommandReplyBytes = 65536u;
     out_reply.clear();
     if (!contract::ModuleSupportsExecDevCommand(m_game_module_api)) return false;
-    return InvokeStringQuery(m_services, m_game_module_api->exec_dev_command, command_line, out_reply);
+    const contract::StrView in_view{command_line.data(), command_line.size()};
+    usize needed = 0u;
+    out_reply.resize(kMaxDevCommandReplyBytes);
+    // Side-effecting commands must execute at most once; never re-invoke on an oversized reply.
+    if (m_game_module_api->exec_dev_command(&m_services, in_view, out_reply.data(), out_reply.size(), &needed) &&
+        needed <= out_reply.size()) {
+        out_reply.resize(needed);
+        return true;
+    }
+    out_reply.clear();
+    return false;
 }
 
 } // namespace sim

@@ -1,20 +1,202 @@
 #include <engine/core/format/format.hpp>
+#include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/mod_profile.hpp>
 #include <engine/sim/rewind.hpp>
 
 #include <algorithm>
+#include <cstring>
 
 namespace sim {
+
+namespace internal {
+[[nodiscard]] core::RNGHub* LookupObservedHostRng(const GameHost* host) noexcept;
+void SetLogicalFrameIndex(const GameHost& host, core::u64 frame_index);
+} // namespace internal
+
+namespace {
+
+constexpr core::u32 kRewindEnvelopeMagic = 0x5752424Fu; // "OBRW"
+constexpr core::u32 kRewindEnvelopeVersion = 2u;
+constexpr core::u32 kHostRngMagic = 0x474E5248u; // "HRNG"
+constexpr core::u32 kHostRngVersion = 1u;
+constexpr core::u32 kMaxHostRngStreams = 4096u;
+constexpr core::usize kMaxPayloadSectionBytes = core::usize{64} * 1024u * 1024u;
+
+thread_local core::u32 t_resimulation_depth = 0u;
+
+void AppendBytesSection(std::vector<core::byte>& out, core::ByteSpan bytes) {
+    core::AppendLe(out, static_cast<core::u32>(bytes.size()));
+    out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+[[nodiscard]] bool ReadBytesSection(core::ByteReader& reader, std::vector<core::byte>& out) {
+    const auto len = reader.Le<core::u32>();
+    if (!len || *len > kMaxPayloadSectionBytes) return false;
+    const auto slice = reader.Take(*len);
+    if (!slice) return false;
+    out.assign(slice->begin(), slice->end());
+    return true;
+}
+
+[[nodiscard]] bool ParseHostRngStreams(core::ByteSpan bytes, core::u64& out_master_seed,
+                                       std::vector<core::RNGHub::StreamEntry>& out_streams) {
+    core::ByteReader reader(bytes);
+    const auto magic = reader.Le<core::u32>();
+    const auto version = reader.Le<core::u32>();
+    const auto master_seed = reader.Le<core::u64>();
+    const auto count = reader.Le<core::u32>();
+    if (!magic || *magic != kHostRngMagic || !version || *version != kHostRngVersion || !master_seed || !count ||
+        *count > kMaxHostRngStreams) {
+        return false;
+    }
+    constexpr core::usize kEntryBytes = sizeof(core::u64) + core::Xoshiro256PlusPlus::kStateBytes;
+    if (static_cast<core::u64>(*count) * kEntryBytes > reader.Remaining()) return false;
+
+    out_streams.clear();
+    out_streams.reserve(*count);
+    for (core::u32 i = 0u; i < *count; ++i) {
+        const auto id_hash = reader.Le<core::u64>();
+        const auto state_slice = reader.Take(core::Xoshiro256PlusPlus::kStateBytes);
+        if (!id_hash || !state_slice) return false;
+        core::Xoshiro256PlusPlus::SerializedState state{};
+        std::memcpy(state.data(), state_slice->data(), state.size());
+        if (!core::Xoshiro256PlusPlus::FromBytes(core::ByteSpan{state.data(), state.size()})) return false;
+        out_streams.emplace_back(core::StrID{*id_hash}, state);
+    }
+    if (reader.Remaining() != 0u) return false;
+    out_master_seed = *master_seed;
+    return true;
+}
+
+[[nodiscard]] std::vector<core::byte> EncodeSnapshotEnvelope(const RestoredSnapshot& snap) {
+    std::vector<core::byte> out{};
+    constexpr core::usize kHeaderReserve = 128u;
+    out.reserve(kHeaderReserve + snap.module_bytes.size() + snap.host_rng_state.size() + snap.mod_storage_bytes.size());
+
+    core::AppendLe(out, kRewindEnvelopeMagic);
+    core::AppendLe(out, kRewindEnvelopeVersion);
+    core::AppendLe(out, snap.restored_tick);
+    core::AppendLe(out, snap.schema_version);
+    core::AppendLe(out, snap.frame_index);
+    core::AppendLe(out, snap.clock_phase);
+    core::AppendLe(out, snap.prev_buttons);
+    core::AppendLe(out, snap.repeat_state.last_held);
+    core::AppendLe(out, snap.repeat_state.hold_ticks_q16);
+    core::AppendLe(out, snap.repeat_state.phase);
+    core::AppendLe(out, snap.pending_edges);
+    const auto id_bytes = std::as_bytes(std::span{snap.identity.digest});
+    out.insert(out.end(), id_bytes.begin(), id_bytes.end());
+
+    AppendBytesSection(out, snap.module_bytes);
+    AppendBytesSection(out, snap.host_rng_state);
+    AppendBytesSection(out, snap.mod_storage_bytes);
+    return out;
+}
+
+[[nodiscard]] bool DecodeSnapshotEnvelope(core::ByteSpan encoded, RestoredSnapshot& out) {
+    core::ByteReader reader(encoded);
+    const auto magic = reader.Le<core::u32>();
+    const auto version = reader.Le<core::u32>();
+    const auto tick = reader.Le<core::u64>();
+    const auto schema = reader.Le<core::u32>();
+    const auto frame_index = reader.Le<core::u64>();
+    const auto clock_phase = reader.Le<core::u64>();
+    const auto prev_buttons = reader.Le<core::u32>();
+    const auto rep_held = reader.Le<core::u32>();
+    const auto rep_ticks = reader.Le<core::u64>();
+    const auto rep_phase = reader.Le<core::u8>();
+    const auto pending_edges = reader.Le<core::u32>();
+    const auto id_slice = reader.Take(core::kSha256DigestSize);
+    if (!magic || *magic != kRewindEnvelopeMagic || !version || *version != kRewindEnvelopeVersion || !tick ||
+        !schema || !frame_index || !clock_phase || !prev_buttons || !rep_held || !rep_ticks || !rep_phase ||
+        !pending_edges || !id_slice) {
+        return false;
+    }
+
+    RestoredSnapshot parsed{};
+    parsed.restored_tick = *tick;
+    parsed.schema_version = *schema;
+    parsed.frame_index = *frame_index;
+    parsed.clock_phase = *clock_phase;
+    parsed.prev_buttons = *prev_buttons;
+    parsed.repeat_state = RepeatState{.last_held = *rep_held, .hold_ticks_q16 = *rep_ticks, .phase = *rep_phase};
+    parsed.pending_edges = *pending_edges;
+    std::memcpy(parsed.identity.digest.data(), id_slice->data(), core::kSha256DigestSize);
+
+    if (!ReadBytesSection(reader, parsed.module_bytes) || !ReadBytesSection(reader, parsed.host_rng_state) ||
+        !ReadBytesSection(reader, parsed.mod_storage_bytes) || reader.Remaining() != 0u) {
+        return false;
+    }
+    out = std::move(parsed);
+    return true;
+}
+
+} // namespace
+
+std::vector<core::byte> EncodeHostRngState(const core::RNGHub& rng) {
+    const auto streams = rng.SerializeStreams();
+    std::vector<core::byte> out{};
+    constexpr core::usize kEntryBytes = sizeof(core::u64) + core::Xoshiro256PlusPlus::kStateBytes;
+    out.reserve(sizeof(core::u32) * 3u + sizeof(core::u64) + (streams.size() * kEntryBytes));
+
+    core::AppendLe(out, kHostRngMagic);
+    core::AppendLe(out, kHostRngVersion);
+    core::AppendLe(out, rng.MasterSeed());
+    core::AppendLe(out, static_cast<core::u32>(streams.size()));
+    for (const auto& [id, state] : streams) {
+        core::AppendLe(out, id.hash);
+        out.insert(out.end(), state.begin(), state.end());
+    }
+    return out;
+}
+
+bool DecodeHostRngState(core::ByteSpan bytes, core::RNGHub& rng) {
+    core::u64 master_seed = 0u;
+    std::vector<core::RNGHub::StreamEntry> streams{};
+    if (!ParseHostRngStreams(bytes, master_seed, streams)) return false;
+    return rng.DeserializeStreams(master_seed, streams);
+}
+
+bool IsResimulating() noexcept {
+    return t_resimulation_depth > 0u;
+}
+
+ScopedResimulation::ScopedResimulation(RewindBuffer* buffer) noexcept : m_buffer(buffer) {
+    ++t_resimulation_depth;
+    if (m_buffer != nullptr) {
+        m_prev_buffer_flag = m_buffer->IsResimulating();
+        m_buffer->SetResimulating(true);
+    }
+}
+
+ScopedResimulation::~ScopedResimulation() noexcept {
+    if (t_resimulation_depth > 0u) --t_resimulation_depth;
+    if (m_buffer != nullptr) {
+        m_buffer->SetResimulating(m_prev_buffer_flag);
+    }
+}
 
 RewindBuffer::RewindBuffer(RewindConfig config) noexcept : m_config(config) {
     if (m_config.capacity == 0u) m_config.capacity = 1u;
 }
 
-bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
-    auto compressed = core::format::zstd::Compress(raw, m_config.compression_level);
+void RewindBuffer::InvalidateHistory() noexcept {
+    Clear();
+    ++m_history_generation;
+}
+
+bool RewindBuffer::PushSnapshot(const RestoredSnapshot& snapshot) {
+    RestoredSnapshot canonical = snapshot;
+    if (canonical.identity.IsZero() && !m_identity.IsZero()) {
+        canonical.identity = m_identity;
+    }
+
+    const std::vector<core::byte> envelope = EncodeSnapshotEnvelope(canonical);
+    auto compressed = core::format::zstd::Compress(envelope, m_config.compression_level);
     if (!compressed) return false;
 
-    while (!m_entries.empty() && m_entries.back().tick >= tick) {
+    while (!m_entries.empty() && m_entries.back().tick >= canonical.restored_tick) {
         m_total_bytes -= m_entries.back().compressed.size();
         m_entries.pop_back();
     }
@@ -24,25 +206,55 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
     }
 
     m_total_bytes += compressed->size();
-    m_entries.push_back(
-        RewindEntry{.tick = tick, .schema_version = schema_version, .compressed = std::move(*compressed)});
+    m_entries.push_back(RewindEntry{
+        .tick = canonical.restored_tick,
+        .schema_version = canonical.schema_version,
+        .identity = canonical.identity,
+        .compressed = std::move(*compressed),
+    });
     return true;
 }
 
-bool RewindBuffer::PeekEntry(core::u64 tick, core::usize& out_index, core::u32& out_schema_version,
-                             std::vector<core::byte>& out_raw) const {
+bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
+    return PushBytes(tick, schema_version, raw, HostRewindMetadata{});
+}
+
+bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                             const HostRewindMetadata& meta) {
+    RestoredSnapshot snap{};
+    snap.restored_tick = tick;
+    snap.schema_version = schema_version;
+    snap.module_bytes.assign(raw.begin(), raw.end());
+    snap.host_rng_state = meta.host_rng_state;
+    snap.frame_index = meta.frame_index;
+    snap.clock_phase = meta.clock_phase;
+    snap.prev_buttons = meta.prev_buttons;
+    snap.repeat_state = meta.repeat_state;
+    snap.pending_edges = meta.pending_edges;
+    snap.mod_storage_bytes = meta.mod_storage_bytes;
+    snap.identity = meta.identity.IsZero() ? m_identity : meta.identity;
+    return PushSnapshot(snap);
+}
+
+bool RewindBuffer::PeekSnapshot(core::u64 target_tick, const SimulationIdentity& expected_identity,
+                                core::usize& out_index, RestoredSnapshot& out_snapshot) const {
     if (m_entries.empty()) return false;
 
-    const auto it = std::ranges::upper_bound(m_entries, tick, {}, &RewindEntry::tick);
+    const auto it = std::ranges::upper_bound(m_entries, target_tick, {}, &RewindEntry::tick);
     if (it == m_entries.begin()) return false;
     const auto target_it = std::prev(it);
+
+    if (target_it->identity != expected_identity) return false;
 
     auto raw = core::format::zstd::Decompress(target_it->compressed);
     if (!raw) return false;
 
+    RestoredSnapshot decoded{};
+    if (!DecodeSnapshotEnvelope(*raw, decoded)) return false;
+    if (decoded.identity != expected_identity || decoded.restored_tick != target_it->tick) return false;
+
     out_index = static_cast<core::usize>(std::distance(m_entries.begin(), target_it));
-    out_schema_version = target_it->schema_version;
-    out_raw = std::move(*raw);
+    out_snapshot = std::move(decoded);
     return true;
 }
 
@@ -53,10 +265,33 @@ void RewindBuffer::TrimAfter(core::usize keep_index) noexcept {
     }
 }
 
-bool RewindBuffer::RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw) {
+std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick) {
+    return RestoreTo(target_tick, m_identity);
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick,
+                                                        const SimulationIdentity& expected_identity) {
     core::usize target_index = 0u;
-    if (!PeekEntry(tick, target_index, out_schema_version, out_raw)) return false;
+    RestoredSnapshot snap{};
+    if (!PeekSnapshot(target_tick, expected_identity, target_index, snap)) return std::nullopt;
     TrimAfter(target_index);
+    return snap;
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreExactOrEarlier(core::u64 target_tick) {
+    return RestoreTo(target_tick, m_identity);
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreExactOrEarlier(core::u64 target_tick,
+                                                                    const SimulationIdentity& expected_identity) {
+    return RestoreTo(target_tick, expected_identity);
+}
+
+bool RewindBuffer::RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw) {
+    auto restored = RestoreTo(tick, m_identity);
+    if (!restored) return false;
+    out_schema_version = restored->schema_version;
+    out_raw = std::move(restored->module_bytes);
     return true;
 }
 
@@ -67,20 +302,97 @@ bool RewindBuffer::StepBackBytes(core::u32& out_schema_version, std::vector<core
 }
 
 bool RewindBuffer::Push(core::u64 tick, const GameHost& host) {
+    return Push(tick, host, HostRewindMetadata{});
+}
+
+bool RewindBuffer::Push(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta) {
     core::u32 schema_version = 0u;
     std::vector<core::byte> raw{};
     if (!host.SaveModuleState(schema_version, raw)) return false;
-    return PushBytes(tick, schema_version, raw);
+
+    // Querying Services().frame_index both retrieves the logical frame index and observes host's RNGHub pointer.
+    const auto& svc = host.Services();
+    const core::u64 host_frame_index = svc.frame_index != nullptr ? svc.frame_index(svc.host) : 0u;
+
+    HostRewindMetadata enriched = meta;
+    if (enriched.frame_index == 0u) {
+        enriched.frame_index = host_frame_index;
+    }
+    if (enriched.host_rng_state.empty()) {
+        if (const core::RNGHub* rng = internal::LookupObservedHostRng(&host); rng != nullptr) {
+            enriched.host_rng_state = EncodeHostRngState(*rng);
+        }
+    }
+    if (enriched.mod_storage_bytes.empty() && !host.Runtime().ModSaves().blobs.empty()) {
+        enriched.mod_storage_bytes = EncodeModState(host.Runtime().ModSaves(), {});
+    }
+    if (enriched.identity.IsZero()) {
+        enriched.identity = m_identity;
+    }
+    return PushBytes(tick, schema_version, raw, enriched);
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick, GameHost& host) {
+    return RestoreTo(target_tick, host, m_identity);
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick, GameHost& host,
+                                                        const SimulationIdentity& expected_identity) {
+    core::usize target_index = 0u;
+    RestoredSnapshot snap{};
+    if (!PeekSnapshot(target_tick, expected_identity, target_index, snap)) return std::nullopt;
+
+    // Validate auxiliary host state payloads BEFORE mutating live host state.
+    core::u64 rng_master_seed = 0u;
+    std::vector<core::RNGHub::StreamEntry> rng_streams{};
+    const bool has_rng_payload = !snap.host_rng_state.empty();
+    if (has_rng_payload && !ParseHostRngStreams(snap.host_rng_state, rng_master_seed, rng_streams)) {
+        return std::nullopt;
+    }
+
+    ModSaveStore staged_mod_saves{};
+    std::vector<ModSetting> staged_mod_settings{};
+    const bool has_mod_payload = !snap.mod_storage_bytes.empty();
+    if (has_mod_payload && !DecodeModState(snap.mod_storage_bytes, staged_mod_saves, staged_mod_settings)) {
+        return std::nullopt;
+    }
+
+    // Ensure host RNG observation is up to date before restoring.
+    const auto& svc = host.Services();
+    if (svc.frame_index != nullptr) {
+        (void)svc.frame_index(svc.host);
+    }
+
+    if (!host.RestoreModuleState(snap.schema_version, snap.module_bytes)) {
+        return std::nullopt;
+    }
+
+    if (has_rng_payload) {
+        if (core::RNGHub* rng = internal::LookupObservedHostRng(&host); rng != nullptr) {
+            (void)rng->DeserializeStreams(rng_master_seed, rng_streams);
+        }
+    }
+    if (has_mod_payload) {
+        host.Runtime().ModSaves() = std::move(staged_mod_saves);
+    } else {
+        host.Runtime().ModSaves().clear();
+    }
+    internal::SetLogicalFrameIndex(host, snap.frame_index);
+    TrimAfter(target_index);
+    return snap;
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreExactOrEarlier(core::u64 target_tick, GameHost& host) {
+    return RestoreTo(target_tick, host, m_identity);
+}
+
+std::optional<RestoredSnapshot> RewindBuffer::RestoreExactOrEarlier(core::u64 target_tick, GameHost& host,
+                                                                    const SimulationIdentity& expected_identity) {
+    return RestoreTo(target_tick, host, expected_identity);
 }
 
 bool RewindBuffer::RewindTo(core::u64 tick, GameHost& host) {
-    core::usize target_index = 0u;
-    core::u32 schema_version = 0u;
-    std::vector<core::byte> raw{};
-    if (!PeekEntry(tick, target_index, schema_version, raw)) return false;
-    if (!host.RestoreModuleState(schema_version, raw)) return false;
-    TrimAfter(target_index);
-    return true;
+    return RestoreTo(tick, host, m_identity).has_value();
 }
 
 bool RewindBuffer::StepBack(GameHost& host) {

@@ -40,6 +40,7 @@ if(BUILD_TESTING)
 			"-DCLIENT=$<$<TARGET_EXISTS:host_desktop>:$<TARGET_FILE:host_desktop>>"
 			"-DROOT=${PROJECT_BINARY_DIR}"
 			"-DREQUIRE_HOST=$<TARGET_EXISTS:Engine::Headless>"
+			"-DHAS_EDITOR_FFI=$<TARGET_EXISTS:engine_editor_ffi>"
 			"-DCONFIG=$<CONFIG>"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/external.cmake"
 	)
@@ -89,3 +90,92 @@ engine_library(engine_sdk
 	ALIAS sdk::sdk
 	PUBLIC_LIBS sdk::api
 )
+
+set(_editor_ffi_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/editor_ffi_include")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/editor_ffi.h" "${_editor_ffi_staged_inc}/sdk/editor_ffi.h" COPYONLY)
+
+engine_library(engine_editor_ffi
+	TYPE SHARED
+	ALIAS engine::editor_ffi Engine::EditorFFI
+	HEADER_BASE "${_editor_ffi_staged_inc}"
+	SOURCES
+		ffi/editor_session.cpp
+	HEADERS
+		"${_editor_ffi_staged_inc}/sdk/editor_ffi.h"
+	PRIVATE_LIBS
+		engine::sim
+		engine::core
+		engine::platform
+		engine::io
+		engine::primitives
+		engine::game_abi
+	PRIVATE_DEFS
+		ENGINE_EDITOR_FFI_BUILD=1
+)
+set_target_properties(engine_editor_ffi PROPERTIES
+	EXPORT_NAME EditorFFI
+	INTERFACE_COMPILE_FEATURES ""
+	C_VISIBILITY_PRESET hidden
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON
+	INSTALL_RPATH "$ORIGIN"
+	LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+)
+target_link_options(engine_editor_ffi PRIVATE
+	$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
+)
+
+set(ENGINE_EDITOR_FFI_VERSION "1.0.0")
+set(ENGINE_EDITOR_FFI_PC_PREFIX_REL "../..")
+configure_file(
+	"${CMAKE_CURRENT_SOURCE_DIR}/cmake/engine_editor_ffi.pc.in"
+	"${CMAKE_CURRENT_BINARY_DIR}/engine_editor_ffi.pc"
+	@ONLY
+)
+
+install(TARGETS engine_editor_ffi
+	FILE_SET HEADERS DESTINATION include COMPONENT EditorFFI
+	LIBRARY DESTINATION lib COMPONENT EditorFFI
+	ARCHIVE DESTINATION lib COMPONENT EditorFFI
+	RUNTIME DESTINATION bin COMPONENT EditorFFI
+)
+install(FILES cmake/EngineEditorFFIConfig.cmake
+	DESTINATION share/cmake/EngineEditorFFI COMPONENT EditorFFI
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/engine_editor_ffi.pc"
+	DESTINATION lib/pkgconfig COMPONENT EditorFFI
+)
+
+if(BUILD_TESTING)
+	find_package(Threads REQUIRED)
+	add_library(test_editor_ffi_starter_game MODULE tests/external/game.cpp)
+	target_compile_features(test_editor_ffi_starter_game PRIVATE cxx_std_17)
+	set_target_properties(test_editor_ffi_starter_game PROPERTIES
+		CXX_VISIBILITY_PRESET hidden
+		VISIBILITY_INLINES_HIDDEN ON
+		LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests"
+		RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests"
+	)
+	target_link_libraries(test_editor_ffi_starter_game PRIVATE Engine::GameSDK)
+
+	engine_test(sdk_editor_ffi_c_test
+		SOURCES ffi/tests/editor_ffi_c_test.c
+		LIBS engine::editor_ffi Threads::Threads
+		DEFS
+			EDITOR_FFI_TEST_MODULE_PATH="$<TARGET_FILE:test_editor_ffi_starter_game>"
+			EDITOR_FFI_TEST_PACK_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/external"
+		NO_TEST_MAIN
+		NO_WARNINGS
+	)
+	add_dependencies(sdk_editor_ffi_c_test test_editor_ffi_starter_game)
+	set_target_properties(sdk_editor_ffi_c_test PROPERTIES
+		C_STANDARD 11
+		C_STANDARD_REQUIRED ON
+		C_EXTENSIONS OFF
+	)
+	target_compile_options(sdk_editor_ffi_c_test PRIVATE
+		$<$<C_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
+		$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<C_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
+	)
+endif()

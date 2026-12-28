@@ -2,6 +2,7 @@
 #include <bof3/render/scene/session.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 
 #include <array>
 #include <chrono>
@@ -905,6 +906,158 @@ TEST_CASE("session: PsxAngle12 conversion and memory card load syncs scenario fl
     CHECK_FALSE(host.Flags().Test(99u));
     CHECK(host.ScenarioHost().TestFlag(25u));
     CHECK_FALSE(host.ScenarioHost().TestFlag(99u));
+}
+
+TEST_CASE("session: transactional snapshot rollback on corrupt frame, ailment turns, >1024 list, and edge latches") {
+    MockHost mock{};
+    SceneHost src{};
+    REQUIRE(src.Load(&mock.services, false));
+
+    // Populate >1,024 NPCs to confirm dynamic serialization does NOT silently truncate at 1,024.
+    src.EnterField(kSafeFieldAreaId, "area005", Vec3{3.0f, 0.0f, 7.0f});
+    auto* field = std::get_if<FieldScene>(&src.ActiveScene());
+    REQUIRE(field != nullptr);
+    constexpr usize kModdedNpcCount = 1100u;
+    field->npc_states.reserve(kModdedNpcCount);
+    for (usize i = 0u; i < kModdedNpcCount; ++i) {
+        NpcRuntimeState npc{};
+        npc.placement_id = 1000u + static_cast<u32>(i);
+        npc.position = Vec2{static_cast<f32>(i) * 0.25f, 2.0f};
+        npc.prev_position = npc.position;
+        field->npc_states.push_back(npc);
+    }
+
+    // Enter battle and set distinct ailment masks + ailment turn counters on both enemy and ally.
+    Enemy foe = MakeEnemy(601u, "Poison Slime", 90, 18, 10, 12);
+    const std::array<Enemy, 1> foes{foe};
+    src.EnterBattle(21u, foes, false);
+    auto* battle = std::get_if<BattleScene>(&src.ActiveScene());
+    REQUIRE(battle != nullptr);
+    auto* enemy_actor = battle->roster.Find(battle->enemies[0]);
+    auto* ally_actor = battle->roster.Find(battle->allies[0]);
+    REQUIRE(enemy_actor != nullptr);
+    REQUIRE(ally_actor != nullptr);
+
+    enemy_actor->ailments.mask = 0x0015u;
+    enemy_actor->ailments.turns.fill(0u);
+    enemy_actor->ailments.turns[0] = 4u;
+    enemy_actor->ailments.turns[2] = 7u;
+    enemy_actor->ailments.turns[4] = 11u;
+    enemy_actor->ailments.turns[15] = 3u;
+
+    ally_actor->ailments.mask = 0x002Au;
+    ally_actor->ailments.turns.fill(0u);
+    ally_actor->ailments.turns[1] = 5u;
+    ally_actor->ailments.turns[3] = 9u;
+    ally_actor->ailments.turns[5] = 2u;
+    ally_actor->ailments.turns[14] = 6u;
+
+    std::vector<byte> valid_blob{};
+    REQUIRE(src.Serialize(valid_blob) > 0u);
+
+    // 1. Round-trip ailment turn counters AND >1,024 NPC list in suspended FieldScene.
+    SceneHost restored{};
+    REQUIRE(restored.Load(&mock.services, false));
+    REQUIRE(restored.Deserialize(valid_blob));
+    REQUIRE(restored.ActiveSceneKind() == SceneKind::Battle);
+    const auto* rb = std::get_if<BattleScene>(&restored.ActiveScene());
+    REQUIRE(rb != nullptr);
+    const auto* r_enemy = rb->roster.Find(rb->enemies[0]);
+    const auto* r_ally = rb->roster.Find(rb->allies[0]);
+    REQUIRE(r_enemy != nullptr);
+    REQUIRE(r_ally != nullptr);
+    CHECK(r_enemy->ailments.mask == 0x0015u);
+    CHECK(r_enemy->ailments.turns == enemy_actor->ailments.turns);
+    CHECK(r_ally->ailments.mask == 0x002Au);
+    CHECK(r_ally->ailments.turns == ally_actor->ailments.turns);
+
+    // Pop battle to inspect suspended FieldScene's 1,100 NPCs (zero silent truncation at 1,024).
+    REQUIRE(restored.PopScene());
+    const auto* r_field = std::get_if<FieldScene>(&restored.ActiveScene());
+    REQUIRE(r_field != nullptr);
+    CHECK(r_field->npc_states.size() >= kModdedNpcCount);
+    bool found_last_npc = false;
+    for (const auto& st : r_field->npc_states) {
+        if (st.placement_id == 1000u + static_cast<u32>(kModdedNpcCount - 1u)) {
+            found_last_npc = true;
+            CHECK(st.position.x == doctest::Approx(static_cast<f32>(kModdedNpcCount - 1u) * 0.25f));
+            break;
+        }
+    }
+    CHECK(found_last_npc);
+
+    // 2. Transactional rollback on valid-checksum envelope whose frame 1 payload is corrupt!
+    //    Rebuild valid_blob with a truncated last frame payload AND recomputed body_size + FNV-1a checksum.
+    std::vector<byte> corrupt_frame_blob = valid_blob;
+    REQUIRE(corrupt_frame_blob.size() > 24u);
+    // Corrupt the last frame's version/tail bytes by truncating 4 bytes from the body and updating header len + hash.
+    // Specifically, keep frame 0 intact and corrupt the battle frame payload bytes inside the body while keeping
+    // the outer envelope framing valid. We locate the battle frame payload (last bytes of body) and flip its version.
+    constexpr usize kHeaderBytes = 20u; // magic(4) + version(4) + body_size(4) + checksum(8)
+    const u32 body_size = *::core::ReadLe<u32>(ByteSpan{corrupt_frame_blob}, 8u);
+    REQUIRE(body_size + kHeaderBytes == corrupt_frame_blob.size());
+    // Locate "bof3.battle" inside body; immediately after it is u32 payload_len followed by u8 frame_version.
+    const StrView battle_id = kSceneIdBattle;
+    usize battle_id_pos = 0u;
+    for (usize i = kHeaderBytes; i + battle_id.size() + 5u <= corrupt_frame_blob.size(); ++i) {
+        if (std::memcmp(corrupt_frame_blob.data() + i, battle_id.data(), battle_id.size()) == 0) {
+            battle_id_pos = i;
+            break;
+        }
+    }
+    REQUIRE(battle_id_pos >= kHeaderBytes);
+    const usize battle_ver_pos = battle_id_pos + battle_id.size() + sizeof(u32);
+    corrupt_frame_blob[battle_ver_pos] = byte{0xFEu}; // Invalid battle frame version!
+    const u64 new_checksum = ::core::Fnv1a64(ByteSpan{corrupt_frame_blob.data() + kHeaderBytes, body_size});
+    REQUIRE(::core::WriteLe<u64>(std::span<byte>{corrupt_frame_blob}, 12u, new_checksum));
+
+    // Set up a distinct live SceneHost with known state; Deserialize MUST fail with ZERO partial mutation.
+    SceneHost live{};
+    REQUIRE(live.Load(&mock.services, false));
+    live.EnterField(kSafeFieldAreaId, "area005", Vec3{19.0f, 0.0f, 23.0f});
+    live.Flags().Set(42u);
+    live.Flags().Clear(17u);
+    const u64 live_ticks_before = live.TickCount();
+    const u32 live_rng_seed_before = live.Rng().RawSeed();
+
+    CHECK_FALSE(live.Deserialize(corrupt_frame_blob));
+    CHECK(live.ActiveSceneKind() == SceneKind::Field);
+    CHECK(live.SceneStackDepth() == 1u);
+    CHECK(live.TickCount() == live_ticks_before);
+    CHECK(live.Flags().Test(42u));
+    CHECK_FALSE(live.Flags().Test(17u));
+    CHECK(live.Rng().RawSeed() == live_rng_seed_before);
+    const auto* live_field = std::get_if<FieldScene>(&live.ActiveScene());
+    REQUIRE(live_field != nullptr);
+    CHECK(live_field->controller.Leader().position.x == doctest::Approx(19.0f));
+    CHECK(live_field->controller.Leader().position.z == doctest::Approx(23.0f));
+
+    // 3. Pending edge latches survive a mid-accumulator (60 Hz frame in 30 Hz gameplay mode) snapshot!
+    constexpr f64 kHalfStepDt60Hz = 1.0 / 60.0;
+    SceneHost latch_orig{};
+    REQUIRE(latch_orig.Load(&mock.services, false));
+    latch_orig.EnterField(kSafeFieldAreaId, "area005", Vec3{5.0f, 0.0f, 5.0f});
+    // First 60 Hz frame: tap Menu button -> accumulator steps=0, edge is latched in m_latched_pressed!
+    mock.input = {};
+    mock.input.held_mask = sdk::kInputMenu;
+    mock.input.pressed_mask = sdk::kInputMenu;
+    latch_orig.Tick(&mock.services, kHalfStepDt60Hz);
+    CHECK(latch_orig.ActiveSceneKind() == SceneKind::Field); // 0 gameplay steps elapsed yet
+
+    std::vector<byte> latch_blob{};
+    REQUIRE(latch_orig.Serialize(latch_blob) > 0u);
+
+    SceneHost latch_restored{};
+    REQUIRE(latch_restored.Load(&mock.services, false));
+    REQUIRE(latch_restored.Deserialize(latch_blob));
+    CHECK(latch_restored.ActiveSceneKind() == SceneKind::Field);
+
+    // Second 60 Hz frame with buttons released: BOTH original and restored hosts MUST fire the latched Menu tap!
+    mock.input = {};
+    latch_orig.Tick(&mock.services, kHalfStepDt60Hz);
+    latch_restored.Tick(&mock.services, kHalfStepDt60Hz);
+    CHECK(latch_orig.ActiveSceneKind() == SceneKind::Menu);
+    CHECK(latch_restored.ActiveSceneKind() == SceneKind::Menu);
 }
 
 } // namespace

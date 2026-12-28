@@ -51,9 +51,119 @@ constexpr usize kXmlLtGtSkip = 3u;
 constexpr usize kXmlQuotSkip = 5u;
 constexpr usize kXmlNumAposSkip = 4u;
 constexpr usize kXmlNamedAposSkip = 5u;
-constexpr usize kXmlEntryOpenLen = 7u;
+constexpr usize kXmlEntryPrefixLen = 6u;
 constexpr usize kXmlEntryCloseLen = 8u;
 constexpr usize kMinAssetPrefixLen = 2u;
+constexpr u8 kHexAlphaBase = 10u;
+constexpr u8 kNibbleShiftBits = 4u;
+constexpr usize kHexCharsPerByte = 2u;
+
+[[nodiscard]] bool HasControlChars(StrView text) noexcept {
+    return std::ranges::any_of(text, [](c8 ch) noexcept { return static_cast<u8>(ch) < kMinPrintableAscii; });
+}
+
+[[nodiscard]] u8 HexNibbleUnchecked(c8 ch) noexcept {
+    if (IsAsciiDigit(ch)) return static_cast<u8>(ch - '0');
+    if (ch >= 'a' && ch <= 'f') return static_cast<u8>(ch - 'a' + kHexAlphaBase);
+    return static_cast<u8>(ch - 'A' + kHexAlphaBase);
+}
+
+[[nodiscard]] Opt<core::SHA256Digest> ParseSha256Digest(StrView hex) noexcept {
+    if (!IsValidSha256Hex(hex)) return std::nullopt;
+    core::SHA256Digest out{};
+    for (usize i = 0u; i < out.size(); ++i) {
+        const u8 hi = HexNibbleUnchecked(hex[i * kHexCharsPerByte]);
+        const u8 lo = HexNibbleUnchecked(hex[i * kHexCharsPerByte + 1u]);
+        out[i] = static_cast<u8>((hi << kNibbleShiftBits) | lo);
+    }
+    return out;
+}
+
+[[nodiscard]] bool ConstantTimeDigestEqual(const core::SHA256Digest& lhs, const core::SHA256Digest& rhs) noexcept {
+    u8 diff = 0u;
+    for (usize i = 0u; i < lhs.size(); ++i) diff |= static_cast<u8>(lhs[i] ^ rhs[i]);
+    return diff == 0u;
+}
+
+[[nodiscard]] bool IsXmlTagDelimiter(c8 ch) noexcept {
+    return ch == '>' || ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '/';
+}
+
+[[nodiscard]] Opt<usize> FindXmlTagEnd(StrView xml, usize start_pos) noexcept {
+    c8 quote = '\0';
+    for (usize i = start_pos; i < xml.size(); ++i) {
+        const c8 ch = xml[i];
+        if (quote != '\0') {
+            if (ch == quote) quote = '\0';
+        } else if (ch == '"' || ch == '\'') {
+            quote = ch;
+        } else if (ch == '>') {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Opt<StrView> NextAtomEntryBlock(StrView xml, usize& pos) noexcept {
+    while (pos < xml.size()) {
+        const usize start = xml.find("<entry", pos);
+        if (start == StrView::npos) return std::nullopt;
+        const usize after_name = start + kXmlEntryPrefixLen;
+        if (after_name >= xml.size() || !IsXmlTagDelimiter(xml[after_name])) {
+            pos = after_name;
+            continue;
+        }
+        const auto gt = FindXmlTagEnd(xml, after_name);
+        if (!gt) return std::nullopt;
+        if (*gt > after_name && xml[*gt - 1u] == '/') {
+            pos = *gt + 1u;
+            continue;
+        }
+        const usize end = xml.find("</entry>", *gt + 1u);
+        if (end == StrView::npos) return std::nullopt;
+        pos = end + kXmlEntryCloseLen;
+        return xml.substr(*gt + 1u, end - (*gt + 1u));
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Expected<void, Str> ValidateFetchResponse(const UpdateFetchResponse& resp, usize max_bytes,
+                                                        bool allow_custom_source) {
+    if (resp.truncated) return std::unexpected(Str{"update response was truncated"});
+    if (resp.body.size() > max_bytes) {
+        return std::unexpected(std::format("update response exceeded max_bytes limit ({})", max_bytes));
+    }
+    if (resp.expected_size.has_value() && static_cast<u64>(resp.body.size()) != *resp.expected_size) {
+        return std::unexpected(Str{"update response size mismatch"});
+    }
+    for (const Str& hop : resp.redirect_chain) {
+        if (!IsAllowedUpdateUrl(hop, allow_custom_source)) {
+            return std::unexpected(std::format("update redirect URL is not allowed: '{}'", hop));
+        }
+    }
+    if (!resp.final_url.empty() && !IsAllowedUpdateUrl(resp.final_url, allow_custom_source)) {
+        return std::unexpected(std::format("update final URL is not allowed: '{}'", resp.final_url));
+    }
+    return {};
+}
+
+[[nodiscard]] Expected<void, Str> ValidateReleaseUrls(const ReleaseInfo& info, bool allow_custom_source) {
+    if (!info.checksum_url.empty() && !IsAllowedUpdateUrl(info.checksum_url, allow_custom_source)) {
+        return std::unexpected(std::format("release checksum URL is not allowed: '{}'", info.checksum_url));
+    }
+    if (info.matched_asset.has_value() && !IsAllowedUpdateUrl(info.matched_asset->download_url, allow_custom_source)) {
+        return std::unexpected(
+            std::format("release asset download URL is not allowed: '{}'", info.matched_asset->download_url));
+    }
+    for (const ReleaseAsset& asset : info.assets) {
+        if (!IsAllowedUpdateUrl(asset.download_url, allow_custom_source)) {
+            return std::unexpected(std::format("release asset URL is not allowed: '{}'", asset.download_url));
+        }
+    }
+    return {};
+}
+
+using InternalFetchFn = std::function<Expected<UpdateFetchResponse, Str>(StrView url, usize max_bytes)>;
 
 [[nodiscard]] StrView TrimHorizontalSpace(StrView text) noexcept {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1u);
@@ -344,18 +454,18 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
         const usize after_name = start + open_prefix.size();
         if (after_name >= block.size()) return std::nullopt;
         const c8 boundary = block[after_name];
-        if (boundary != '>' && boundary != ' ' && boundary != '\t') {
+        if (!IsXmlTagDelimiter(boundary) || boundary == '/') {
             search_pos = after_name;
             continue;
         }
-        const usize gt = block.find('>', after_name);
-        if (gt == StrView::npos) return std::nullopt;
+        const auto gt = FindXmlTagEnd(block, after_name);
+        if (!gt) return std::nullopt;
         Str close_tag = "</";
         close_tag.append(tag_name);
         close_tag.push_back('>');
-        const usize end = block.find(close_tag, gt + 1u);
+        const usize end = block.find(close_tag, *gt + 1u);
         if (end == StrView::npos) return std::nullopt;
-        return TrimAscii(block.substr(gt + 1u, end - (gt + 1u)));
+        return TrimAscii(block.substr(*gt + 1u, end - (*gt + 1u)));
     }
     return std::nullopt;
 }
@@ -426,16 +536,24 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
 }
 
 [[nodiscard]] bool TryAtomFallback(const UpdateSourceConfig& config, StrView repository, StrView channel,
-                                   StrView download_base, StrView current_version, const UpdateFetchFn& fetch,
+                                   StrView download_base, StrView current_version, const InternalFetchFn& fetch,
                                    UpdateCheckResult& out) {
     const Str atom_url = std::format("https://github.com/{}/releases.atom", repository);
     if (!IsAllowedUpdateUrl(atom_url, config.allow_custom_source)) return false;
-    const UpdateFetchResponse atom_resp = fetch(atom_url, kDefaultMaxMetadataBytes);
-    if (!atom_resp.ok) return false;
-    auto parsed = ParseReleasesAtomXml(atom_resp.body, config.tag_prefix, channel);
+    auto atom_resp = fetch(atom_url, kDefaultMaxMetadataBytes);
+    if (!atom_resp) {
+        out.error = std::move(atom_resp.error());
+        return true;
+    }
+    if (!atom_resp->ok) return false;
+    auto parsed = ParseReleasesAtomXml(atom_resp->body, config.tag_prefix, channel);
     if (!parsed) return false;
     if (parsed->checksum_url.empty() && !download_base.empty()) {
         parsed->checksum_url = std::format("{}{}/SHA256SUMS.txt", download_base, parsed->tag);
+    }
+    if (auto url_ok = ValidateReleaseUrls(*parsed, config.allow_custom_source); !url_ok) {
+        out.error = std::move(url_ok.error());
+        return true;
     }
     out.release = std::move(*parsed);
     out.formatted_changelog = FormatPlayerChangelog(out.release.notes);
@@ -443,6 +561,71 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
     out.used_atom_fallback = true;
     out.ok = true;
     return true;
+}
+
+[[nodiscard]] UpdateCheckResult RunUpdateCheck(const UpdateSourceConfig& config, StrView current_version,
+                                               const InternalFetchFn& fetch) {
+    UpdateCheckResult out{};
+    out.current_version = Str{TrimAscii(current_version)};
+    const Str channel = config.channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(config.channel));
+    if (!IsValidUpdateChannel(channel)) {
+        out.error = std::format("invalid update channel '{}'", channel);
+        return out;
+    }
+    const Str repo = Str{TrimAscii(config.repository)};
+    const Str custom_feed = Str{TrimAscii(config.feed_url)};
+    if (custom_feed.empty() && !IsValidRepositorySlug(repo)) {
+        out.error = std::format("invalid update repository '{}'", repo);
+        return out;
+    }
+    if (!custom_feed.empty() && !config.allow_custom_source) {
+        out.error = "custom feed_url requires allow_custom_source = true";
+        return out;
+    }
+    const Str feed_url = custom_feed.empty() ? DefaultFeedUrl(repo, channel) : custom_feed;
+    const Str download_base = NormalizeDownloadBase(config.download_base, repo);
+    if (!IsAllowedUpdateUrl(feed_url, config.allow_custom_source) ||
+        (!download_base.empty() && !IsAllowedUpdateUrl(download_base, config.allow_custom_source))) {
+        out.error = "update source URL is not allowed";
+        return out;
+    }
+
+    auto resp = fetch(feed_url, kDefaultMaxMetadataBytes);
+    if (!resp) {
+        out.error = std::move(resp.error());
+        return out;
+    }
+    if (ShouldTryAtomFallback(*resp, config, repo)) {
+        if (TryAtomFallback(config, repo, channel, download_base, out.current_version, fetch, out)) return out;
+        out.error =
+            resp->error.empty() ? std::format("release check failed (HTTP {})", resp->status_code) : resp->error;
+        return out;
+    }
+    if (!resp->ok) {
+        out.error =
+            resp->error.empty() ? std::format("release check failed (HTTP {})", resp->status_code) : resp->error;
+        return out;
+    }
+
+    const Str target = ToLowerAscii(TrimAscii(config.target));
+    const StrView target_substr = (target.empty() || target == kDefaultUpdateTarget) ? StrView{} : StrView{target};
+    auto parsed = ParseGitHubReleaseJson(resp->body, target_substr, channel, config.allow_custom_source);
+    if (!parsed) {
+        out.error = std::move(parsed.error());
+        return out;
+    }
+    if (parsed->checksum_url.empty() && !download_base.empty()) {
+        parsed->checksum_url = std::format("{}{}/SHA256SUMS.txt", download_base, parsed->tag);
+    }
+    if (auto url_ok = ValidateReleaseUrls(*parsed, config.allow_custom_source); !url_ok) {
+        out.error = std::move(url_ok.error());
+        return out;
+    }
+    out.release = std::move(*parsed);
+    out.formatted_changelog = FormatPlayerChangelog(out.release.notes);
+    out.update_available = CompareVersions(out.release.version, out.current_version) > 0;
+    out.ok = true;
+    return out;
 }
 
 [[nodiscard]] bool IsSafeRelativePath(StrView raw) noexcept {
@@ -525,7 +708,8 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
     return ValidateComponentDestination(entry);
 }
 
-[[nodiscard]] Expected<ComponentEntry, Str> ParseComponentEntry(const core::toml::Table& table) {
+[[nodiscard]] Expected<ComponentEntry, Str> ParseComponentEntry(const core::toml::Table& table,
+                                                                bool allow_custom_source) {
     ComponentEntry entry{};
     auto id = ReadRequiredTomlString(table, "id");
     if (!id) return std::unexpected(std::move(id.error()));
@@ -544,6 +728,9 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
     if (!version) return std::unexpected(std::move(version.error()));
     if (!url) return std::unexpected(std::move(url.error()));
     if (!sha) return std::unexpected(std::move(sha.error()));
+    if (!IsAllowedUpdateUrl(*url, allow_custom_source)) {
+        return std::unexpected(std::format("component '{}' url is not allowed: '{}'", entry.id, *url));
+    }
     if (!IsValidSha256Hex(*sha)) {
         return std::unexpected(std::format("component '{}' has invalid sha256 digest", entry.id));
     }
@@ -675,22 +862,98 @@ bool IsAllowedUpdateUrl(StrView url, bool allow_custom_source) noexcept {
         return false;
     }
     const StrView after_scheme = url.substr(kHttpsPrefix.size());
-    const usize host_end = after_scheme.find_first_of("/?#");
+    const usize host_end = after_scheme.find_first_of("/?#\\");
     const StrView authority = host_end == StrView::npos ? after_scheme : after_scheme.substr(0u, host_end);
     if (authority.empty() || authority.find('@') != StrView::npos) return false;
     if (allow_custom_source) return true;
-    const Str host = ToLowerAscii(authority);
-    return host == "api.github.com" || host == "github.com" || host == "objects.githubusercontent.com" ||
-           host == "release-assets.githubusercontent.com";
+    return core::EqualsIgnoreCaseAscii(authority, "api.github.com") ||
+           core::EqualsIgnoreCaseAscii(authority, "github.com") ||
+           core::EqualsIgnoreCaseAscii(authority, "objects.githubusercontent.com") ||
+           core::EqualsIgnoreCaseAscii(authority, "release-assets.githubusercontent.com");
 }
 
 bool IsValidSha256Hex(StrView hex) noexcept {
     return hex.size() == kSha256HexLength && std::ranges::all_of(hex, IsAsciiHex);
 }
 
+bool ConstantTimeSha256HexEqual(StrView lhs, StrView rhs) noexcept {
+    const auto left = ParseSha256Digest(lhs);
+    const auto right = ParseSha256Digest(rhs);
+    if (!left || !right) return false;
+    return ConstantTimeDigestEqual(*left, *right);
+}
+
 bool VerifySha256Hex(ByteSpan data, StrView expected_hex) noexcept {
-    if (!IsValidSha256Hex(expected_hex)) return false;
-    return core::Sha256Hex(data) == ToLowerAscii(expected_hex);
+    const auto expected = ParseSha256Digest(expected_hex);
+    if (!expected) return false;
+    const core::SHA256Digest actual = core::Sha256(data);
+    return ConstantTimeDigestEqual(actual, *expected);
+}
+
+Expected<Str, Str> CanonicalizeSignedUpdateMetadata(const SignedUpdateMetadata& metadata) {
+    const StrView version = TrimAscii(metadata.version);
+    const StrView target = TrimAscii(metadata.target_platform);
+    const StrView component = TrimAscii(metadata.component);
+    const StrView sha = TrimAscii(metadata.sha256_digest);
+    if (version.empty() || HasControlChars(version) || !ParseVersion(version)) {
+        return std::unexpected(Str{"signed update metadata has invalid version"});
+    }
+    if (target.empty() || HasControlChars(target)) {
+        return std::unexpected(Str{"signed update metadata has invalid target_platform"});
+    }
+    if (component.empty() || HasControlChars(component)) {
+        return std::unexpected(Str{"signed update metadata has invalid component"});
+    }
+    if (!IsValidSha256Hex(sha)) {
+        return std::unexpected(Str{"signed update metadata has invalid sha256_digest"});
+    }
+    return std::format(
+        "engine-update-v1\nversion={}\ntarget_platform={}\ncomponent={}\nabi_version={}\nsha256_digest={}\n", version,
+        ToLowerAscii(target), component, metadata.abi_version, ToLowerAscii(sha));
+}
+
+Expected<void, Str> VerifySignedUpdateMetadata(const SignedUpdateMetadata& metadata, ByteSpan signature,
+                                               const UpdateSignatureVerifyFn& verify_signature) {
+    if (!verify_signature) {
+        return std::unexpected(Str{"update signature verification disabled: missing trusted verifier"});
+    }
+    if (signature.empty()) {
+        return std::unexpected(Str{"update signature is empty"});
+    }
+    auto canonical = CanonicalizeSignedUpdateMetadata(metadata);
+    if (!canonical) return std::unexpected(std::move(canonical.error()));
+    const ByteSpan canonical_bytes = std::as_bytes(std::span{canonical->data(), canonical->size()});
+    if (!verify_signature(canonical_bytes, signature)) {
+        return std::unexpected(Str{"update cryptographic signature verification failed"});
+    }
+    return {};
+}
+
+Expected<void, Str> ApplyUpdate(const UpdateApplyRequest& request, const UpdateSignatureVerifyFn& verify_signature,
+                                const UpdateApplyCommitFn& commit, Opt<u32> expected_abi_version) {
+    if (!verify_signature) {
+        return std::unexpected(Str{"update apply disabled: missing trusted signature verifier"});
+    }
+    if (!commit) {
+        return std::unexpected(Str{"update apply requires a commit callback"});
+    }
+    if (!ParseVersion(request.current_version) || !ParseVersion(request.metadata.version)) {
+        return std::unexpected(Str{"update apply version is invalid"});
+    }
+    if (CompareVersions(request.metadata.version, request.current_version) <= 0) {
+        return std::unexpected(Str{"update version downgrade or reinstall rejected"});
+    }
+    if (expected_abi_version.has_value() && request.metadata.abi_version != *expected_abi_version) {
+        return std::unexpected(std::format("update abi_version {} does not match expected {}",
+                                           request.metadata.abi_version, *expected_abi_version));
+    }
+    if (auto sig_ok = VerifySignedUpdateMetadata(request.metadata, request.signature, verify_signature); !sig_ok) {
+        return sig_ok;
+    }
+    if (!VerifySha256Hex(request.payload, request.metadata.sha256_digest)) {
+        return std::unexpected(Str{"update payload failed SHA-256 verification"});
+    }
+    return commit(request.metadata, request.payload);
 }
 
 Opt<Str> ParseChecksumForAsset(StrView sums_text, StrView asset_name) {
@@ -710,7 +973,37 @@ Opt<Str> ParseChecksumForAsset(StrView sums_text, StrView asset_name) {
     return std::nullopt;
 }
 
-Expected<ReleaseInfo, Str> ParseGitHubReleaseJson(StrView json, StrView target_substr, StrView channel) {
+Expected<UpdateFetchResponse, Str> FetchBounded(StrView url, usize max_bytes, bool allow_custom_source,
+                                                const UpdateStreamFetchFn& stream_fetch) {
+    if (!stream_fetch) return std::unexpected(Str{"update fetch requires a streaming callback"});
+    if (!IsAllowedUpdateUrl(url, allow_custom_source)) {
+        return std::unexpected(std::format("update fetch URL is not allowed: '{}'", url));
+    }
+    Str streamed_body;
+    usize received = 0u;
+    bool oversized = false;
+    const UpdateChunkFn on_chunk = [&](ByteSpan chunk) -> bool {
+        if (chunk.size() > max_bytes || received > max_bytes - chunk.size()) {
+            oversized = true;
+            return false;
+        }
+        received += chunk.size();
+        streamed_body.append(reinterpret_cast<const c8*>(chunk.data()), chunk.size());
+        return true;
+    };
+    UpdateFetchResponse resp = stream_fetch(url, max_bytes, on_chunk);
+    if (oversized) {
+        return std::unexpected(std::format("update response exceeded max_bytes limit ({})", max_bytes));
+    }
+    if (!streamed_body.empty() && resp.body.empty()) resp.body = std::move(streamed_body);
+    if (auto valid = ValidateFetchResponse(resp, max_bytes, allow_custom_source); !valid) {
+        return std::unexpected(std::move(valid.error()));
+    }
+    return resp;
+}
+
+Expected<ReleaseInfo, Str> ParseGitHubReleaseJson(StrView json, StrView target_substr, StrView channel,
+                                                  bool allow_custom_source) {
     const Str norm_channel = channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(channel));
     auto parsed = core::json::ParseText(json);
     if (!parsed) return std::unexpected(std::format("release JSON parse failed: {}", parsed.error()));
@@ -729,6 +1022,9 @@ Expected<ReleaseInfo, Str> ParseGitHubReleaseJson(StrView json, StrView target_s
     if (const auto title = JsonString(*release, "name")) out.title = Str{*title};
     if (const auto body = JsonString(*release, "body")) out.notes = Str{*body};
     PopulateAssetsFromJson(*release, target_substr, out);
+    if (auto url_ok = ValidateReleaseUrls(out, allow_custom_source); !url_ok) {
+        return std::unexpected(std::move(url_ok.error()));
+    }
     return out;
 }
 
@@ -737,14 +1033,9 @@ Expected<ReleaseInfo, Str> ParseReleasesAtomXml(StrView xml, StrView tag_prefix,
     Opt<ReleaseInfo> fallback;
     usize pos = 0u;
     for (usize count = 0u; count < kMaxAtomEntries; ++count) {
-        const usize start = xml.find("<entry>", pos);
-        if (start == StrView::npos) break;
-        const usize end = xml.find("</entry>", start + kXmlEntryOpenLen);
-        if (end == StrView::npos) break;
-        const StrView entry = xml.substr(start + kXmlEntryOpenLen, end - (start + kXmlEntryOpenLen));
-        pos = end + kXmlEntryCloseLen;
-
-        auto parsed = ParseAtomEntry(entry, tag_prefix, norm_channel);
+        const auto entry = NextAtomEntryBlock(xml, pos);
+        if (!entry) break;
+        auto parsed = ParseAtomEntry(*entry, tag_prefix, norm_channel);
         if (!parsed) continue;
         if (!fallback.has_value()) fallback = *parsed;
         if (norm_channel != "beta" || parsed->prerelease) return std::move(*parsed);
@@ -755,61 +1046,36 @@ Expected<ReleaseInfo, Str> ParseReleasesAtomXml(StrView xml, StrView tag_prefix,
 
 UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, StrView current_version,
                                  const UpdateFetchFn& fetch) {
-    UpdateCheckResult out{};
-    out.current_version = Str{TrimAscii(current_version)};
     if (!fetch) {
+        UpdateCheckResult out{};
+        out.current_version = Str{TrimAscii(current_version)};
         out.error = "update check requires a fetch callback";
         return out;
     }
-    const Str channel = config.channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(config.channel));
-    if (!IsValidUpdateChannel(channel)) {
-        out.error = std::format("invalid update channel '{}'", channel);
-        return out;
-    }
-    const Str repo = Str{TrimAscii(config.repository)};
-    const Str custom_feed = Str{TrimAscii(config.feed_url)};
-    if (custom_feed.empty() && !IsValidRepositorySlug(repo)) {
-        out.error = std::format("invalid update repository '{}'", repo);
-        return out;
-    }
-    if (!custom_feed.empty() && !config.allow_custom_source) {
-        out.error = "custom feed_url requires allow_custom_source = true";
-        return out;
-    }
-    const Str feed_url = custom_feed.empty() ? DefaultFeedUrl(repo, channel) : custom_feed;
-    const Str download_base = NormalizeDownloadBase(config.download_base, repo);
-    if (!IsAllowedUpdateUrl(feed_url, config.allow_custom_source) ||
-        (!download_base.empty() && !IsAllowedUpdateUrl(download_base, config.allow_custom_source))) {
-        out.error = "update source URL is not allowed";
-        return out;
-    }
+    const InternalFetchFn bounded = [&config, &fetch](StrView url,
+                                                      usize max_bytes) -> Expected<UpdateFetchResponse, Str> {
+        UpdateFetchResponse resp = fetch(url, max_bytes);
+        if (auto valid = ValidateFetchResponse(resp, max_bytes, config.allow_custom_source); !valid) {
+            return std::unexpected(std::move(valid.error()));
+        }
+        return resp;
+    };
+    return RunUpdateCheck(config, current_version, bounded);
+}
 
-    const UpdateFetchResponse resp = fetch(feed_url, kDefaultMaxMetadataBytes);
-    if (ShouldTryAtomFallback(resp, config, repo)) {
-        if (TryAtomFallback(config, repo, channel, download_base, out.current_version, fetch, out)) return out;
-        out.error = resp.error.empty() ? std::format("release check failed (HTTP {})", resp.status_code) : resp.error;
+UpdateCheckResult CheckForUpdateStreaming(const UpdateSourceConfig& config, StrView current_version,
+                                          const UpdateStreamFetchFn& stream_fetch) {
+    if (!stream_fetch) {
+        UpdateCheckResult out{};
+        out.current_version = Str{TrimAscii(current_version)};
+        out.error = "update check requires a streaming fetch callback";
         return out;
     }
-    if (!resp.ok) {
-        out.error = resp.error.empty() ? std::format("release check failed (HTTP {})", resp.status_code) : resp.error;
-        return out;
-    }
-
-    const Str target = ToLowerAscii(TrimAscii(config.target));
-    const StrView target_substr = (target.empty() || target == kDefaultUpdateTarget) ? StrView{} : StrView{target};
-    auto parsed = ParseGitHubReleaseJson(resp.body, target_substr, channel);
-    if (!parsed) {
-        out.error = std::move(parsed.error());
-        return out;
-    }
-    if (parsed->checksum_url.empty() && !download_base.empty()) {
-        parsed->checksum_url = std::format("{}{}/SHA256SUMS.txt", download_base, parsed->tag);
-    }
-    out.release = std::move(*parsed);
-    out.formatted_changelog = FormatPlayerChangelog(out.release.notes);
-    out.update_available = CompareVersions(out.release.version, out.current_version) > 0;
-    out.ok = true;
-    return out;
+    const InternalFetchFn bounded = [&config, &stream_fetch](StrView url,
+                                                             usize max_bytes) -> Expected<UpdateFetchResponse, Str> {
+        return FetchBounded(url, max_bytes, config.allow_custom_source, stream_fetch);
+    };
+    return RunUpdateCheck(config, current_version, bounded);
 }
 
 Opt<ComponentKind> ParseComponentKind(StrView text) noexcept {
@@ -821,7 +1087,7 @@ Opt<ComponentKind> ParseComponentKind(StrView text) noexcept {
     return std::nullopt;
 }
 
-Expected<ComponentManifest, Str> ParseComponentManifestToml(StrView toml_text) {
+Expected<ComponentManifest, Str> ParseComponentManifestToml(StrView toml_text, bool allow_custom_source) {
     auto parsed = core::toml::ParseText(toml_text);
     if (!parsed) return std::unexpected(std::format("component manifest TOML error: {}", parsed.error()));
 
@@ -841,7 +1107,7 @@ Expected<ComponentManifest, Str> ParseComponentManifestToml(StrView toml_text) {
     for (const core::toml::Value& item : *components) {
         const core::toml::Table* tbl = item.AsTable();
         if (tbl == nullptr) return std::unexpected(Str{"component entry must be a TOML table"});
-        auto entry = ParseComponentEntry(*tbl);
+        auto entry = ParseComponentEntry(*tbl, allow_custom_source);
         if (!entry) return std::unexpected(std::move(entry.error()));
         out.components.push_back(std::move(*entry));
     }
@@ -850,12 +1116,31 @@ Expected<ComponentManifest, Str> ParseComponentManifestToml(StrView toml_text) {
 
 ComponentUpdatePlan PlanComponentUpdates(const ComponentManifest& manifest, Span<const InstalledComponent> installed,
                                          StrView target_triple, Span<const StrView> selected_ids,
-                                         Span<const ComponentKind> selected_kinds) {
+                                         Span<const ComponentKind> selected_kinds, Opt<u32> expected_abi_version,
+                                         bool allow_custom_source) {
     ComponentUpdatePlan plan{.ok = true, .error = {}, .items = {}};
     const Str lower_target = ToLowerAscii(TrimAscii(target_triple));
 
     for (const ComponentEntry& entry : manifest.components) {
         if (!MatchesComponentFilter(entry, lower_target, selected_ids, selected_kinds)) continue;
+        if (!IsAllowedUpdateUrl(entry.url, allow_custom_source)) {
+            return {.ok = false,
+                    .error = std::format("component '{}' url is not allowed: '{}'", entry.id, entry.url),
+                    .items = {}};
+        }
+        if (entry.kind == ComponentKind::GameModule) {
+            if (!entry.abi_version.has_value()) {
+                return {.ok = false,
+                        .error = std::format("game_module '{}' is missing required abi_version", entry.id),
+                        .items = {}};
+            }
+            if (expected_abi_version.has_value() && *entry.abi_version != *expected_abi_version) {
+                return {.ok = false,
+                        .error = std::format("game_module '{}' abi_version {} is incompatible with expected {}",
+                                             entry.id, *entry.abi_version, *expected_abi_version),
+                        .items = {}};
+            }
+        }
         const auto existing = std::ranges::find(installed, entry.id, &InstalledComponent::id);
         if (existing == installed.end()) {
             plan.items.push_back({.entry = entry, .action = ComponentPlanAction::Install, .installed_version = {}});
@@ -863,7 +1148,7 @@ ComponentUpdatePlan PlanComponentUpdates(const ComponentManifest& manifest, Span
         }
         const i32 cmp = CompareVersions(entry.version, existing->version);
         if (cmp < 0) continue;
-        if (cmp == 0 && ToLowerAscii(existing->sha256) == entry.sha256) continue;
+        if (cmp == 0 && ConstantTimeSha256HexEqual(existing->sha256, entry.sha256)) continue;
         const ComponentPlanAction action = cmp > 0 ? ComponentPlanAction::Upgrade : ComponentPlanAction::Repair;
         plan.items.push_back({.entry = entry, .action = action, .installed_version = existing->version});
     }

@@ -869,7 +869,7 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
         }
     }
     const f64 clamped_dt = (engine_dt > 0.0 && std::isfinite(engine_dt)) ? engine_dt : kDefaultEngineDt;
-    if (pressed == 0u) pressed = held & ~m_prev_buttons;
+    pressed |= (held & ~m_prev_buttons);
     if (repeated == 0u) repeated = m_repeater.Step(held, pressed, clamped_dt);
     m_prev_buttons = held;
 
@@ -880,13 +880,16 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     const auto batch = m_game_clock.Accumulate(clamped_dt);
     if (batch.steps == 0u) return;
 
-    for (u32 step = 0u; step < batch.steps; ++step) {
-        const u32 step_pressed = (step == 0u) ? m_latched_pressed : 0u;
-        const u32 step_repeated = (step == 0u) ? m_latched_repeated : 0u;
-        StepSingleTick(held, step_pressed, step_repeated, move_x, move_y, look_x, look_y, batch.fixed_dt);
-    }
+    const u32 latched_pressed = m_latched_pressed;
+    const u32 latched_repeated = m_latched_repeated;
     m_latched_pressed = 0u;
     m_latched_repeated = 0u;
+
+    for (u32 step = 0u; step < batch.steps; ++step) {
+        const u32 step_pressed = (step == 0u) ? latched_pressed : 0u;
+        const u32 step_repeated = (step == 0u) ? latched_repeated : 0u;
+        StepSingleTick(held, step_pressed, step_repeated, move_x, move_y, look_x, look_y, batch.fixed_dt);
+    }
 }
 
 u32 SceneHost::ActivePartyPresetId() const noexcept {

@@ -7,21 +7,29 @@
 #include "story_audio_subhost.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
 
 namespace bof3::scene {
+
+namespace internal {
+[[nodiscard]] Opt<bool> ValidateBuiltinSceneFramePayload(StrView scene_id, ByteSpan payload);
+} // namespace internal
+
 namespace {
 
 constexpr f32 kFixedScale = 65536.0f;
 constexpr u32 kHandoverMagic = 0x4853424Fu; // "OBSH"
-constexpr u32 kHandoverVersion = 1u;
+constexpr u32 kHandoverLegacyVersion = 1u;
+constexpr u32 kHandoverVersion = 2u;
 constexpr usize kMaxHandoverBytes = usize{16} * 1024u * 1024u;
 constexpr u32 kMaxSerializedStackDepth = 32u;
 constexpr u32 kMaxSceneIdBytes = 256u;
 constexpr u32 kMaxFramePayloadBytes = 4u * 1024u * 1024u;
 constexpr u32 kByteMask = 0xFFu;
+constexpr f64 kClockAlphaGuardEps = 1e-9;
 
 void WriteFieldIntoSnapshot(const FieldScene& field, save::WorldSnapshot& snap) {
     snap.field.area_id = field.area_id;
@@ -122,11 +130,70 @@ struct ParsedStackFrame {
     std::vector<byte> payload{};
 };
 
+struct HandoverInputLatchState {
+    bool present = false;
+    u32 prev_buttons = 0u;
+    u32 latched_pressed = 0u;
+    u32 latched_repeated = 0u;
+    u32 repeater_last_held = 0u;
+    f64 repeater_hold_timer = 0.0;
+    bool repeater_repeating = false;
+    u8 clock_mode = 0u;
+    f64 clock_alpha = 0.0;
+};
+
 struct ParsedHandoverEnvelope {
     save::WorldSnapshot base_snapshot{};
     sim::RngSnapshot battle_rng{};
+    HandoverInputLatchState input_latch{};
     std::vector<ParsedStackFrame> frames{};
 };
+
+void AppendInputLatchState(std::vector<byte>& out, u32 prev_buttons, u32 latched_pressed, u32 latched_repeated,
+                           const InputRepeater& repeater, const bof3::core::GameClock& clock) {
+    ::core::AppendLe(out, prev_buttons);
+    ::core::AppendLe(out, latched_pressed);
+    ::core::AppendLe(out, latched_repeated);
+    ::core::AppendLe(out, repeater.last_held);
+    ::core::AppendLe(out, std::bit_cast<u64>(repeater.hold_timer));
+    ::core::AppendLe(out, static_cast<u8>(repeater.repeating ? 1u : 0u));
+    ::core::AppendLe(out, static_cast<u8>(clock.Mode()));
+    ::core::AppendLe(out, std::bit_cast<u64>(clock.Alpha()));
+}
+
+[[nodiscard]] bool ReadInputLatchState(::core::ByteReader& reader, HandoverInputLatchState& out) noexcept {
+    const auto prev_buttons = reader.Le<u32>();
+    const auto latched_pressed = reader.Le<u32>();
+    const auto latched_repeated = reader.Le<u32>();
+    const auto rep_held = reader.Le<u32>();
+    const auto rep_timer_bits = reader.Le<u64>();
+    const auto rep_flag = reader.Le<u8>();
+    const auto clk_mode = reader.Le<u8>();
+    const auto clk_alpha_bits = reader.Le<u64>();
+    if (!prev_buttons || !latched_pressed || !latched_repeated || !rep_held || !rep_timer_bits || !rep_flag ||
+        !clk_mode || !clk_alpha_bits) {
+        return false;
+    }
+    const f64 hold_timer = std::bit_cast<f64>(*rep_timer_bits);
+    const f64 clock_alpha = std::bit_cast<f64>(*clk_alpha_bits);
+    if (!std::isfinite(hold_timer) || hold_timer < 0.0 ||
+        *clk_mode > static_cast<u8>(bof3::core::TickMode::MovieOrFade60Hz) || !std::isfinite(clock_alpha) ||
+        clock_alpha < 0.0 || clock_alpha > 1.0) {
+        return false;
+    }
+    out = HandoverInputLatchState{
+        .present = true,
+        .prev_buttons = *prev_buttons,
+        .latched_pressed = *latched_pressed,
+        .latched_repeated = *latched_repeated,
+        .repeater_last_held = *rep_held,
+        .repeater_hold_timer = hold_timer,
+        .repeater_repeating = (*rep_flag != 0u),
+        .clock_mode = *clk_mode,
+        .clock_alpha = clock_alpha,
+    };
+    return true;
+}
 
 void AppendRngSnapshot(std::vector<byte>& out, const sim::RngSnapshot& rng) {
     ::core::AppendLe(out, static_cast<u8>(rng.mode));
@@ -181,8 +248,8 @@ void AppendRngSnapshot(std::vector<byte>& out, const sim::RngSnapshot& rng) {
     const auto version = reader.Le<u32>();
     const auto body_size = reader.Le<u32>();
     const auto expected_hash = reader.Le<u64>();
-    if (!magic || *magic != kHandoverMagic || !version || *version != kHandoverVersion || !body_size ||
-        !expected_hash) {
+    if (!magic || *magic != kHandoverMagic || !version ||
+        (*version != kHandoverVersion && *version != kHandoverLegacyVersion) || !body_size || !expected_hash) {
         return false;
     }
     const auto body = reader.Take(*body_size);
@@ -199,7 +266,29 @@ void AppendRngSnapshot(std::vector<byte>& out, const sim::RngSnapshot& rng) {
     out.base_snapshot = *parsed_snap;
 
     if (!ReadRngSnapshot(body_reader, out.battle_rng)) return false;
+    out.input_latch = {};
+    if (*version >= kHandoverVersion && !ReadInputLatchState(body_reader, out.input_latch)) return false;
     return ParseHandoverFrames(body_reader, factory, out.frames);
+}
+
+[[nodiscard]] bool StageAndValidateHandoverFrames(const SceneFactory& factory, Span<const ParsedStackFrame> frames,
+                                                  std::vector<std::unique_ptr<IScene>>& out_created,
+                                                  bool& out_has_custom_frame) {
+    out_created.clear();
+    out_created.reserve(frames.size());
+    out_has_custom_frame = false;
+    for (const auto& f : frames) {
+        const Opt<bool> builtin_valid = internal::ValidateBuiltinSceneFramePayload(f.scene_id, f.payload);
+        if (builtin_valid.has_value()) {
+            if (!*builtin_valid) return false;
+        } else {
+            out_has_custom_frame = true;
+        }
+        auto scene = factory.Create(f.scene_id);
+        if (!scene) return false;
+        out_created.push_back(std::move(scene));
+    }
+    return true;
 }
 
 } // namespace
@@ -306,6 +395,10 @@ void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
                                           static_cast<f32>(snap.field.return_y_fixed) / kFixedScale};
         m_return_location.valid = true;
     }
+    m_prev_buttons = 0u;
+    m_latched_pressed = 0u;
+    m_latched_repeated = 0u;
+    m_repeater = {};
     EnsureDefaultParty();
 }
 
@@ -434,6 +527,7 @@ usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     ::core::AppendLe(body, static_cast<u32>(snap_bytes.size()));
     body.insert(body.end(), snap_bytes.begin(), snap_bytes.end());
     AppendRngSnapshot(body, m_battle_rng.SaveState());
+    AppendInputLatchState(body, m_prev_buttons, m_latched_pressed, m_latched_repeated, m_repeater, m_game_clock);
 
     const u32 depth = static_cast<u32>(std::min<usize>(m_scene_stack.Depth(), kMaxSerializedStackDepth));
     ::core::AppendLe(body, depth);
@@ -476,23 +570,52 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
     if (!ParseHandoverEnvelope(bytes, m_scene_factory, env)) return false;
 
     std::vector<std::unique_ptr<IScene>> created{};
-    created.reserve(env.frames.size());
-    for (const auto& f : env.frames) {
-        auto scene = m_scene_factory.Create(f.scene_id);
-        if (!scene) return false;
-        created.push_back(std::move(scene));
-    }
+    bool has_custom_frame = false;
+    if (!StageAndValidateHandoverFrames(m_scene_factory, env.frames, created, has_custom_frame)) return false;
 
-    RestoreBaseWorldState(env.base_snapshot);
-    m_scene_stack.Clear(*this);
-    for (usize i = 0u; i < created.size(); ++i) {
-        if (!m_scene_stack.Push(*this, std::move(created[i]))) return false;
-        if (!m_scene_stack.Top()->DeserializeFrame(*this, env.frames[i].payload)) return false;
+    std::vector<byte> rollback_blob{};
+    const bool have_rollback = has_custom_frame && (Serialize(rollback_blob) > 0u);
+
+    auto apply_envelope = [&](const ParsedHandoverEnvelope& target,
+                              std::vector<std::unique_ptr<IScene>>& scenes) -> bool {
+        RestoreBaseWorldState(target.base_snapshot);
+        m_scene_stack.Clear(*this);
+        for (usize i = 0u; i < scenes.size(); ++i) {
+            if (!m_scene_stack.Push(*this, std::move(scenes[i]))) return false;
+            if (!m_scene_stack.Top()->DeserializeFrame(*this, target.frames[i].payload)) return false;
+        }
+        m_battle_rng.RestoreState(target.battle_rng);
+        m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(target.base_snapshot.rng.rng_mode));
+        m_game_rand.Reseed(target.base_snapshot.rng.retail_seed);
+        if (target.input_latch.present) {
+            m_prev_buttons = target.input_latch.prev_buttons;
+            m_latched_pressed = target.input_latch.latched_pressed;
+            m_latched_repeated = target.input_latch.latched_repeated;
+            m_repeater.last_held = target.input_latch.repeater_last_held;
+            m_repeater.hold_timer = target.input_latch.repeater_hold_timer;
+            m_repeater.repeating = target.input_latch.repeater_repeating;
+            m_game_clock.Reset();
+            m_game_clock.SetMode(static_cast<bof3::core::TickMode>(target.input_latch.clock_mode));
+            if (target.input_latch.clock_alpha > 0.0 && target.input_latch.clock_alpha < 1.0 - kClockAlphaGuardEps) {
+                (void)m_game_clock.Accumulate(target.input_latch.clock_alpha * m_game_clock.FixedDt());
+            }
+        }
+        SyncScenarioFlagsFromBank();
+        return true;
+    };
+
+    if (!apply_envelope(env, created)) {
+        if (have_rollback) {
+            ParsedHandoverEnvelope rb_env{};
+            std::vector<std::unique_ptr<IScene>> rb_scenes{};
+            bool rb_custom = false;
+            if (ParseHandoverEnvelope(rollback_blob, m_scene_factory, rb_env) &&
+                StageAndValidateHandoverFrames(m_scene_factory, rb_env.frames, rb_scenes, rb_custom)) {
+                (void)apply_envelope(rb_env, rb_scenes);
+            }
+        }
+        return false;
     }
-    m_battle_rng.RestoreState(env.battle_rng);
-    m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(env.base_snapshot.rng.rng_mode));
-    m_game_rand.Reseed(env.base_snapshot.rng.retail_seed);
-    SyncScenarioFlagsFromBank();
     return true;
 }
 
