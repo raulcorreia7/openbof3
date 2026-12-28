@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/scalars.hpp>
+#include <engine/core/types.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 #include <expected>
@@ -38,6 +39,11 @@ struct IsoSectorLayout {
 // Detects the ISO-9660 sector layout (2048, 2336 Mode-2, 2352 Mode-2, or 2352 Mode-1) by probing
 // the Primary Volume Descriptor at logical sector 16.
 [[nodiscard]] std::expected<IsoSectorLayout, io::VfsError> DetectIsoLayout(const io::ByteSource& backing);
+
+// Copies a byte range from a strided optical image backing into contiguous logical sector bytes.
+[[nodiscard]] bool CopyStridedBulk(const io::ByteSource& backing, IsoSectorLayout layout, core::u64 lba,
+                                   core::usize sector_bytes, bool use_subheader, core::u64 offset,
+                                   core::MutByteSpan dst);
 
 // Mounts any ISO-9660 / CD-ROM Mode-2 optical image (.cue, .bin, .iso, .img across 2048/2336/2352
 // sector strides) as a read-only io::Mount. Paths are normalized to lowercase with ";1" version

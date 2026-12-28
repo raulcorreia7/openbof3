@@ -320,8 +320,10 @@ struct IsoIndexer {
     }
 };
 
-[[nodiscard]] bool CopyStridedBulk(const ByteSource& backing, IsoSectorLayout layout, u64 lba, usize sector_bytes,
-                                   bool use_subheader, u64 offset, MutByteSpan dst) {
+} // namespace
+
+bool CopyStridedBulk(const ByteSource& backing, IsoSectorLayout layout, u64 lba, usize sector_bytes, bool use_subheader,
+                     u64 offset, MutByteSpan dst) {
     const usize stride = layout.stride;
     const usize max_sectors = std::max<usize>(usize{1}, kMaxBulkReadBytes / stride);
     const auto first_inner = static_cast<usize>(offset % sector_bytes);
@@ -361,6 +363,8 @@ struct IsoIndexer {
     }
     return true;
 }
+
+namespace {
 
 [[nodiscard]] std::expected<usize, ReadError> ReadIsoSectorRange(const ByteSource& backing, IsoSectorLayout layout,
                                                                  u64 lba, u64 size, usize sector_bytes,

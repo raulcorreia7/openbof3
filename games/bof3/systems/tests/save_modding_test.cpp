@@ -1,10 +1,13 @@
+#include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
+#include <bof3/systems/script/setup_stream_vm.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/save/archive.hpp>
@@ -540,6 +543,95 @@ TEST_CASE("bof3_save MemoryCardBrowser::LoadCard rejects absent/corrupt .mcr wit
     CHECK(corrupt_res.error() == MemoryCardError::CorruptHeader);
     CHECK(browser.LastError(MemoryCardPort::Port1) == MemoryCardError::CorruptHeader);
     CHECK(std::memcmp(browser.CardBytes(MemoryCardPort::Port1).data(), original.data(), original.size()) == 0);
+}
+
+TEST_CASE("Headless Act 1 replay is deterministic and failed mod reload preserves live state") {
+    using bof3::field::FieldController;
+    using bof3::field::FieldInput;
+    using bof3::script::SetupStreamState;
+    using bof3::script::SetupStreamVM;
+    using bof3::script::SetupTestId;
+
+    // Minimal Act 1 Cedar Woods setup stream: check scenario 0 in area 5, emit setup record, advance scenario to 1.
+    const std::vector<u8> act1_stream{
+        0xF0u, static_cast<u8>(SetupTestId::IsScenarioEqual), 0u, 0x01u, 0x10u, 0x20u, 0x30u, 0xFEu, 0xF9u, 1u, 0xFFu,
+    };
+
+    bof3::FieldMap map{};
+    map.width = 12u;
+    map.height = 12u;
+    map.cell_flags.assign(144u, bof3::CellFlags::None);
+    map.corner_heights.assign(144u, {0.0f, 0.0f, 0.0f, 0.0f});
+
+    auto run_act1_replay = [&]() {
+        SetupStreamVM vm{};
+        SetupStreamState st{};
+        st.scenario_id = 0u;
+        st.area_id = 5u;
+        const auto setup_res = vm.Execute(act1_stream, st);
+
+        FieldController ctrl{0x19970911ULL};
+        ctrl.LoadArea(map, Vec3{2.5f, 0.0f, 2.5f}, 5u);
+        ctrl.SetEncounterZone(20u, 10u, false);
+        for (u32 tick = 0u; tick < 24u; ++tick) {
+            FieldInput in{};
+            in.move_x = tick < 12u ? 1 : 0;
+            in.move_y = tick >= 12u ? 1 : 0;
+            (void)ctrl.Tick(map, in);
+        }
+        return std::pair{setup_res.final_scenario_id, ctrl};
+    };
+
+    // Confirm two independent headless Act 1 replays produce bit-identical state.
+    const auto [scen_a, ctrl_a] = run_act1_replay();
+    const auto [scen_b, ctrl_b] = run_act1_replay();
+    CHECK(scen_a == 1u);
+    CHECK(scen_a == scen_b);
+    CHECK(ctrl_a.Leader().position.x == ctrl_b.Leader().position.x);
+    CHECK(ctrl_a.Leader().position.z == ctrl_b.Leader().position.z);
+    CHECK(ctrl_a.Leader().facing == ctrl_b.Leader().facing);
+    CHECK(ctrl_a.StepCount() == ctrl_b.StepCount());
+    CHECK(ctrl_a.EncounterThreshold() == ctrl_b.EncounterThreshold());
+
+    // Live mod baseline paired with the running Act 1 state.
+    sim::SimRuntime runtime{};
+    RegisterLuauRulePipelines(runtime.Rules());
+    sim::LuauHost host{runtime};
+    sim::ModScriptSet live_mod{};
+    live_mod.mod_id = "act1_live_mod";
+    live_mod.control_luau = R"luau(
+saves.set("checkpoint", "cedar_woods_entry")
+rules.add("battle.enemy_stat", "act1_scaling", "resolve", 10, function(val, cancelled)
+    return val * 1.25, cancelled
+end)
+)luau";
+    REQUIRE(host.RunStage2Control(Span<const sim::ModScriptSet>{&live_mod, 1u}).has_value());
+    const f64 baseline_stat = EvaluateLuauRule(&runtime.Rules(), "battle.enemy_stat"_id, 100.0).value;
+    const u64 baseline_gen = host.ReloadGeneration("act1_live_mod");
+    const u64 baseline_save_rev = host.SaveRevision();
+    CHECK(baseline_stat == doctest::Approx(125.0));
+
+    // Failed reload (syntax error) must roll back cleanly without mutating live rules or state.
+    const auto bad_syntax = host.ReloadMod("act1_live_mod", "rules.add( broken");
+    REQUIRE_FALSE(bad_syntax.has_value());
+    CHECK(host.ReloadGeneration("act1_live_mod") == baseline_gen);
+    CHECK(host.SaveRevision() == baseline_save_rev);
+    CHECK(EvaluateLuauRule(&runtime.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(baseline_stat));
+
+    // Failed reload (runtime error after partial mutation) must also roll back completely.
+    const auto bad_runtime = host.ReloadMod("act1_live_mod", R"luau(
+saves.set("checkpoint", "corrupted_state")
+rules.add("battle.enemy_stat", "act1_scaling", "resolve", 10, function(val, cancelled)
+    return 9999, cancelled
+end)
+error("simulated reload failure")
+)luau");
+    REQUIRE_FALSE(bad_runtime.has_value());
+    CHECK(host.ReloadGeneration("act1_live_mod") == baseline_gen);
+    CHECK(host.SaveRevision() == baseline_save_rev);
+    CHECK(EvaluateLuauRule(&runtime.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(baseline_stat));
+    CHECK(ctrl_a.Leader().position.x == ctrl_b.Leader().position.x);
+    CHECK(ctrl_a.StepCount() == ctrl_b.StepCount());
 }
 
 } // namespace

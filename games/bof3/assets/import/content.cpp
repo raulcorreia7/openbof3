@@ -25,8 +25,9 @@ namespace {
 io::Vfs OverlayFiles(Span<const Str> paths) {
     io::Vfs files;
     for (const auto& path : paths) {
-        auto layer =
-            std::filesystem::is_directory(path) ? platform::MakeDirectoryMount(path) : platform::MakeZipMount(path);
+        auto layer = std::filesystem::is_directory(path)
+                         ? platform::MakeDirectoryMount(path)
+                         : platform::MakeZipMount(path, platform::ZipLimits::MovieCapable());
         if (!layer) throw std::runtime_error("cannot mount " + path);
         const auto root = (*layer)->Stat("emi");
         if (!root || !root->directory) throw std::runtime_error("expected emi/ in " + path);

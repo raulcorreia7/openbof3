@@ -1,6 +1,7 @@
 // Emscripten WebGL2 Render Hardware Interface (RHI) backend.
 // Uses real WebGL2 when a browser #canvas is present and degrades cleanly to
 // deterministic state tracking when running headless under Node.js.
+#include "../common/software_state.hpp"
 #include "internal.hpp"
 
 namespace rhi {
@@ -61,15 +62,11 @@ void Device::SetRayQuerySupport(bool supported) noexcept {
 }
 
 u32 Device::BindTextureBindless(TextureHandle h) {
-    const u32 slot = static_cast<u32>(m_impl->bindless_table.size());
-    m_impl->bindless_table.push_back(h.Packed());
-    return slot;
+    return internal::SoftwareBindBindless(*m_impl, h);
 }
 
 u32 Device::BindBufferBindless(BufferHandle h) {
-    const u32 slot = static_cast<u32>(m_impl->bindless_table.size());
-    m_impl->bindless_table.push_back(h.Packed());
-    return slot;
+    return internal::SoftwareBindBindless(*m_impl, h);
 }
 
 usize Device::BindlessSlotCount() const noexcept {

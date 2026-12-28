@@ -120,10 +120,16 @@ public:
     }
 };
 
-// Opens a movie container from in-memory bytes (WebM AV1+Opus backend hidden in format_adapters.cpp).
-// Prefer the std::vector<byte> overload to avoid copying the container buffer.
+// Opens a movie container from a streaming ByteSource (zero full-file buffering) or in-memory bytes
+// (WebM AV1+Opus backend hidden in video/webm.cpp).
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError>
+OpenMovie(std::shared_ptr<const io::ByteSource> source);
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(ByteSpan bytes);
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(std::vector<byte> owned_bytes);
+[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError>
+OpenWebmAv1Movie(std::shared_ptr<const io::ByteSource> source) {
+    return OpenMovie(std::move(source));
+}
 [[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> OpenWebmAv1Movie(ByteSpan bytes) {
     return OpenMovie(bytes);
 }

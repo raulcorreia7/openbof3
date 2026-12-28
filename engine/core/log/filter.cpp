@@ -2,10 +2,30 @@
 #include <engine/core/strings.hpp>
 
 #include <array>
+#if defined(__EMSCRIPTEN__)
+  #include <atomic>
+#endif
 
 namespace core {
 
 namespace {
+
+#if defined(__EMSCRIPTEN__)
+constexpr u8 kInheritLevel = 0xFFu;
+
+struct LevelFilterState {
+    std::atomic<u8> global_level{static_cast<u8>(LogLevel::Info)};
+    std::array<std::atomic<u8>, kLogChannelCount> channel_levels = {
+        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
+        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
+    };
+};
+
+LevelFilterState& GetLevelFilterState() noexcept {
+    static LevelFilterState state{};
+    return state;
+}
+#endif
 
 constexpr std::array<ZStrView, kLogChannelCount> kChannelNames = {
     ZStrView{"engine"}, ZStrView{"rhi"},   ZStrView{"audio"},  ZStrView{"vfs"},      ZStrView{"mods"},
@@ -116,5 +136,64 @@ bool ApplyLogFilter(StrView spec) noexcept {
     }
     return true;
 }
+
+#if defined(__EMSCRIPTEN__)
+void SetLogLevel(LogLevel min_level) noexcept {
+    GetLevelFilterState().global_level.store(static_cast<u8>(min_level), std::memory_order_release);
+}
+
+LogLevel GetLogLevel() noexcept {
+    return static_cast<LogLevel>(GetLevelFilterState().global_level.load(std::memory_order_acquire));
+}
+
+void SetChannelLogLevel(LogChannel channel, LogLevel min_level) noexcept {
+    const auto idx = static_cast<usize>(channel);
+    if (idx < kLogChannelCount) {
+        GetLevelFilterState().channel_levels[idx].store(static_cast<u8>(min_level), std::memory_order_release);
+    }
+}
+
+void ClearChannelLogLevel(LogChannel channel) noexcept {
+    const auto idx = static_cast<usize>(channel);
+    if (idx < kLogChannelCount) {
+        GetLevelFilterState().channel_levels[idx].store(kInheritLevel, std::memory_order_release);
+    }
+}
+
+Opt<LogLevel> GetChannelLogLevel(LogChannel channel) noexcept {
+    const auto idx = static_cast<usize>(channel);
+    if (idx >= kLogChannelCount) return std::nullopt;
+    const u8 raw = GetLevelFilterState().channel_levels[idx].load(std::memory_order_acquire);
+    if (raw == kInheritLevel) return std::nullopt;
+    return static_cast<LogLevel>(raw);
+}
+
+LogLevel EffectiveLogLevel(LogChannel channel) noexcept {
+    LevelFilterState& state = GetLevelFilterState();
+    const auto idx = static_cast<usize>(channel);
+    if (idx < kLogChannelCount) {
+        const u8 raw = state.channel_levels[idx].load(std::memory_order_acquire);
+        if (raw != kInheritLevel) {
+            return static_cast<LogLevel>(raw);
+        }
+    }
+    return static_cast<LogLevel>(state.global_level.load(std::memory_order_acquire));
+}
+
+void ResetLogLevels() noexcept {
+    LevelFilterState& state = GetLevelFilterState();
+    state.global_level.store(static_cast<u8>(LogLevel::Info), std::memory_order_release);
+    for (auto& lvl : state.channel_levels) {
+        lvl.store(kInheritLevel, std::memory_order_release);
+    }
+}
+
+bool ShouldLog(LogChannel channel, LogLevel level) noexcept {
+    if (level == LogLevel::Off) return false;
+    const LogLevel min_level = EffectiveLogLevel(channel);
+    if (min_level == LogLevel::Off) return false;
+    return static_cast<u8>(level) >= static_cast<u8>(min_level);
+}
+#endif
 
 } // namespace core

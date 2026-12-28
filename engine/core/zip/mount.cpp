@@ -1,3 +1,6 @@
+#include <engine/core/bytes.hpp>
+#include <engine/core/checked.hpp>
+#include <engine/core/types.hpp>
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/path.hpp>
 #include <engine/core/zip/mount.hpp>
@@ -22,6 +25,98 @@ constexpr u16 kUnixFileTypeMask = 0170000u;
 constexpr u16 kUnixSymlinkType = 0120000u;
 constexpr u8 kHostSystemUnix = 3u;
 constexpr u8 kHostSystemMacos = 19u;
+constexpr u64 kEocdMinBytes = 22u;
+constexpr u64 kMaxZipCommentBytes = 65535u;
+constexpr u64 kZip64LocatorBytes = 20u;
+constexpr u64 kZip64EocdMinBytes = 56u;
+constexpr u32 kEocdSig = 0x06054B50u;
+constexpr u32 kZip64LocatorSig = 0x07064B50u;
+constexpr u32 kZip64EocdSig = 0x06064B50u;
+constexpr u16 kEocdSentinel16 = 0xFFFFu;
+constexpr u32 kEocdSentinel32 = 0xFFFFFFFFu;
+constexpr usize kStoreVerifyChunkBytes = usize{64} * 1024u;
+
+// Random-access slice that pins its parent ByteSource alive independently of ZipMount.
+class SharedSliceSource final : public io::ByteSource {
+public:
+    SharedSliceSource(std::shared_ptr<const io::ByteSource> parent, u64 offset, u64 size)
+        : m_parent(std::move(parent)), m_slice(*m_parent, offset, size) {}
+
+    [[nodiscard]] u64 size() const noexcept override { return m_slice.size(); }
+
+    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, std::span<std::byte> out) const override {
+        return m_slice.ReadAt(offset, out);
+    }
+
+private:
+    std::shared_ptr<const io::ByteSource> m_parent; // declared first so it outlives m_slice
+    io::SliceSource m_slice;
+};
+
+[[nodiscard]] std::expected<void, VfsError> ReadZip64EocdBounds(const io::ByteSource& source, ByteSpan tail,
+                                                                u64 tail_start, u64 eocd_pos, u64& total_entries,
+                                                                u64& cd_size) {
+    if (eocd_pos < kZip64LocatorBytes) return {};
+    const u64 loc_pos = eocd_pos - kZip64LocatorBytes;
+    std::array<byte, kZip64LocatorBytes> loc{};
+    if (loc_pos >= tail_start && loc_pos + kZip64LocatorBytes <= tail_start + tail.size()) {
+        const auto rel = static_cast<usize>(loc_pos - tail_start);
+        std::copy_n(tail.data() + rel, kZip64LocatorBytes, loc.data());
+    } else if (!io::ReadExact(source, loc_pos, MutByteSpan{loc})) {
+        return std::unexpected(VfsError::Io);
+    }
+    if (ReadLe<u32>(ByteSpan{loc}, 0u) != kZip64LocatorSig) return {};
+
+    const u64 z64_off = ReadLe<u64>(ByteSpan{loc}, 8u).value_or(0u);
+    const auto z64_end = CheckedAdd(z64_off, kZip64EocdMinBytes);
+    if (!z64_end || *z64_end > eocd_pos) return std::unexpected(VfsError::Corrupt);
+
+    std::array<byte, kZip64EocdMinBytes> z64{};
+    if (!io::ReadExact(source, z64_off, MutByteSpan{z64})) return std::unexpected(VfsError::Io);
+    if (ReadLe<u32>(ByteSpan{z64}, 0u) != kZip64EocdSig) return std::unexpected(VfsError::Corrupt);
+
+    const u64 z64_entries = ReadLe<u64>(ByteSpan{z64}, 32u).value_or(0u);
+    const u64 z64_cd_size = ReadLe<u64>(ByteSpan{z64}, 40u).value_or(0u);
+    if (total_entries == kEocdSentinel16 || z64_entries > total_entries) total_entries = z64_entries;
+    if (cd_size == kEocdSentinel32 || z64_cd_size > cd_size) cd_size = z64_cd_size;
+    return {};
+}
+
+// Enforces ZipLimits::max_directory_bytes and max_entries BEFORE minizip-ng allocates cd_mem_stream.
+[[nodiscard]] std::expected<void, VfsError> PrecheckCentralDirectoryBounds(const io::ByteSource& source,
+                                                                           const ZipLimits& limits) {
+    const u64 file_size = source.size();
+    if (file_size < kEocdMinBytes) return std::unexpected(VfsError::Corrupt);
+
+    const u64 tail_len = std::min<u64>(file_size, kEocdMinBytes + kMaxZipCommentBytes);
+    const u64 tail_start = file_size - tail_len;
+    std::vector<byte> tail(static_cast<usize>(tail_len));
+    if (!io::ReadExact(source, tail_start, MutByteSpan{tail})) return std::unexpected(VfsError::Io);
+
+    Opt<usize> eocd_rel;
+    const usize max_rel = static_cast<usize>(tail_len - kEocdMinBytes);
+    for (usize i = max_rel + 1u; i > 0u; --i) {
+        const usize off = i - 1u;
+        if (ReadLe<u32>(ByteSpan{tail}, off) != kEocdSig) continue;
+        const auto comment_len = ReadLe<u16>(ByteSpan{tail}, off + 20u);
+        if (comment_len && static_cast<u64>(off) + kEocdMinBytes + static_cast<u64>(*comment_len) == tail_len) {
+            eocd_rel = off;
+            break;
+        }
+    }
+    if (!eocd_rel) return std::unexpected(VfsError::Corrupt);
+
+    const u64 eocd_pos = tail_start + static_cast<u64>(*eocd_rel);
+    u64 total_entries = ReadLe<u16>(ByteSpan{tail}, *eocd_rel + 10u).value_or(0u);
+    u64 cd_size = ReadLe<u32>(ByteSpan{tail}, *eocd_rel + 12u).value_or(0u);
+    if (auto ok = ReadZip64EocdBounds(source, ByteSpan{tail}, tail_start, eocd_pos, total_entries, cd_size); !ok) {
+        return std::unexpected(ok.error());
+    }
+
+    if (cd_size > static_cast<u64>(limits.max_directory_bytes)) return std::unexpected(VfsError::TooLarge);
+    if (total_entries > static_cast<u64>(limits.max_entries)) return std::unexpected(VfsError::TooLarge);
+    return {};
+}
 
 // minizip-ng parses DOS timestamps via libc mktime(), which mutates global tzname state.
 // Serialize only the tiny header-parse calls; decompression (mz_zip_entry_read) stays fully parallel.
@@ -200,6 +295,10 @@ struct IndexedDirectory {
 
 [[nodiscard]] std::expected<IndexedDirectory, VfsError> IndexArchive(const io::ByteSource& source,
                                                                      const ZipLimits& limits) {
+    if (auto bounds_ok = PrecheckCentralDirectoryBounds(source, limits); !bounds_ok) {
+        return std::unexpected(bounds_ok.error());
+    }
+
     MzReadSession session(source);
     if (session.Open() != MZ_OK) return std::unexpected(VfsError::Corrupt);
 
@@ -248,6 +347,56 @@ struct IndexedDirectory {
     return IndexedDirectory{std::move(*table), std::move(entries)};
 }
 
+[[nodiscard]] std::expected<std::unique_ptr<io::ByteSource>, VfsError>
+OpenStoredEntry(const std::shared_ptr<const io::ByteSource>& source, MzReadSession& session, const IndexedEntry& item) {
+    const u64 data_offset = session.stream.pos;
+    const auto data_end = CheckedAdd(data_offset, item.size);
+    if (!data_end || *data_end > source->size()) {
+        (void)mz_zip_entry_close(session.zip);
+        return std::unexpected(VfsError::Corrupt);
+    }
+
+    // Bounded 64 KiB streaming full-entry CRC32 pre-verification (zero full-file RAM buffer).
+    const usize buf_bytes = static_cast<usize>(std::min<u64>(item.size, static_cast<u64>(kStoreVerifyChunkBytes)));
+    std::vector<std::byte> verify_buf(buf_bytes);
+    u64 remaining = item.size;
+    while (remaining > 0u) {
+        const auto chunk = static_cast<i32>(std::min<u64>(remaining, static_cast<u64>(verify_buf.size())));
+        const i32 got = mz_zip_entry_read(session.zip, verify_buf.data(), chunk);
+        if (got <= 0) {
+            (void)mz_zip_entry_close(session.zip);
+            return std::unexpected(session.stream.error != MZ_OK ? VfsError::Io : VfsError::Corrupt);
+        }
+        remaining -= static_cast<u64>(got);
+    }
+    std::byte spill{};
+    const i32 extra = mz_zip_entry_read(session.zip, &spill, 1);
+    const i32 close_err = mz_zip_entry_close(session.zip);
+    if (extra != 0 || close_err != MZ_OK) return std::unexpected(VfsError::Corrupt);
+    return std::make_unique<SharedSliceSource>(source, data_offset, item.size);
+}
+
+[[nodiscard]] std::expected<std::unique_ptr<io::ByteSource>, VfsError> OpenCompressedEntry(MzReadSession& session,
+                                                                                           const IndexedEntry& item) {
+    std::vector<std::byte> bytes(static_cast<usize>(item.size));
+    usize total_read = 0u;
+    while (total_read < bytes.size()) {
+        const auto chunk = static_cast<i32>(
+            std::min<usize>(bytes.size() - total_read, static_cast<usize>(std::numeric_limits<i32>::max())));
+        const i32 got = mz_zip_entry_read(session.zip, bytes.data() + total_read, chunk);
+        if (got <= 0) {
+            (void)mz_zip_entry_close(session.zip);
+            return std::unexpected(session.stream.error != MZ_OK ? VfsError::Io : VfsError::Corrupt);
+        }
+        total_read += static_cast<usize>(got);
+    }
+    std::byte spill{};
+    const i32 extra = mz_zip_entry_read(session.zip, &spill, 1);
+    const i32 close_err = mz_zip_entry_close(session.zip);
+    if (extra != 0 || close_err != MZ_OK) return std::unexpected(VfsError::Corrupt);
+    return std::make_unique<io::MemorySource>(std::move(bytes));
+}
+
 class ZipMount final : public io::Mount {
 public:
     ZipMount(std::shared_ptr<const io::ByteSource> source, IndexedDirectory directory)
@@ -272,23 +421,10 @@ public:
             if (mz_zip_entry_read_open(session.zip, 0, nullptr) != MZ_OK) return std::unexpected(VfsError::Corrupt);
         }
 
-        std::vector<std::byte> bytes(static_cast<usize>(item.size));
-        usize total_read = 0u;
-        while (total_read < bytes.size()) {
-            const auto chunk = static_cast<i32>(
-                std::min<usize>(bytes.size() - total_read, static_cast<usize>(std::numeric_limits<i32>::max())));
-            const i32 got = mz_zip_entry_read(session.zip, bytes.data() + total_read, chunk);
-            if (got <= 0) {
-                (void)mz_zip_entry_close(session.zip);
-                return std::unexpected(session.stream.error != MZ_OK ? VfsError::Io : VfsError::Corrupt);
-            }
-            total_read += static_cast<usize>(got);
+        if (item.method == MZ_COMPRESS_METHOD_STORE) {
+            return OpenStoredEntry(m_source, session, item);
         }
-        std::byte spill{};
-        const i32 extra = mz_zip_entry_read(session.zip, &spill, 1);
-        const i32 close_err = mz_zip_entry_close(session.zip);
-        if (extra != 0 || close_err != MZ_OK) return std::unexpected(VfsError::Corrupt);
-        return std::make_unique<io::MemorySource>(std::move(bytes));
+        return OpenCompressedEntry(session, item);
     }
 
     std::expected<std::vector<io::DirEntry>, VfsError> List(std::string_view path) const override {

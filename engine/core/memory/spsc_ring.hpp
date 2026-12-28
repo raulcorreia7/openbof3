@@ -2,6 +2,7 @@
 
 // Lock-free single-producer single-consumer ring buffer with STL container queries.
 
+#include <engine/core/platform_constants.hpp>
 #include <engine/core/types.hpp>
 
 #include <array>
@@ -78,11 +79,7 @@ public:
 
 private:
     static constexpr usize kMask = Capacity - 1u;
-#if defined(__APPLE__) && defined(__aarch64__)
-    static constexpr usize kCacheLineBytes = 128u;
-#else
-    static constexpr usize kCacheLineBytes = 64u;
-#endif
+    static constexpr usize kCacheLineBytes = kDestructiveInterferenceBytes;
 
     alignas(kCacheLineBytes) std::atomic<usize> m_write{0};
     alignas(kCacheLineBytes) std::atomic<usize> m_read{0};

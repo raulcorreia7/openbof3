@@ -37,6 +37,16 @@ void PushUnique(std::vector<Str>& out, Str candidate) {
 
 } // namespace
 
+ModulePlatform HostModulePlatform() noexcept {
+#if defined(_WIN32)
+    return ModulePlatform::Windows;
+#elif defined(__APPLE__)
+    return ModulePlatform::MacOS;
+#else
+    return ModulePlatform::Linux;
+#endif
+}
+
 Str FormatModuleFilename(StrView stem, ModulePlatform platform, bool unix_lib_prefix) {
     if (stem.empty()) return {};
     const StrView clean = StripKnownSharedExt(stem, platform);

@@ -24,28 +24,6 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     {-1.0f, 0.0f},
 }};
 
-[[nodiscard]] WalkStep::Facing InputToFacing(i32 mx, i32 my) noexcept {
-    constexpr usize kGridStride = 3u;
-    constexpr std::array<WalkStep::Facing, kGridStride * kGridStride> kTable{
-        WalkStep::Facing::NorthWest, WalkStep::Facing::North, WalkStep::Facing::NorthEast,
-        WalkStep::Facing::West,      WalkStep::Facing::None,  WalkStep::Facing::East,
-        WalkStep::Facing::SouthWest, WalkStep::Facing::South, WalkStep::Facing::SouthEast,
-    };
-    usize col = 1u;
-    if (mx < 0) {
-        col = 0u;
-    } else if (mx > 0) {
-        col = 2u;
-    }
-    usize row = 1u;
-    if (my < 0) {
-        row = 0u;
-    } else if (my > 0) {
-        row = 2u;
-    }
-    return kTable[row * kGridStride + col];
-}
-
 struct EncounterZoneContext {
     sim::DeterministicRng* rng = nullptr;
     u32 party_count = 1u;
@@ -102,6 +80,28 @@ struct RetailWalkContext {
 }
 
 } // namespace
+
+WalkStep::Facing InputToFacing(i32 mx, i32 my) noexcept {
+    constexpr usize kGridStride = 3u;
+    constexpr std::array<WalkStep::Facing, kGridStride * kGridStride> kTable{
+        WalkStep::Facing::NorthWest, WalkStep::Facing::North, WalkStep::Facing::NorthEast,
+        WalkStep::Facing::West,      WalkStep::Facing::None,  WalkStep::Facing::East,
+        WalkStep::Facing::SouthWest, WalkStep::Facing::South, WalkStep::Facing::SouthEast,
+    };
+    usize col = 1u;
+    if (mx < 0) {
+        col = 0u;
+    } else if (mx > 0) {
+        col = 2u;
+    }
+    usize row = 1u;
+    if (my < 0) {
+        row = 0u;
+    } else if (my > 0) {
+        row = 2u;
+    }
+    return kTable[row * kGridStride + col];
+}
 
 FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode, bof3::core::PrecisionPolicy precision)
     : m_precision(precision), m_sim_rng(sim_seed, rng_mode) {

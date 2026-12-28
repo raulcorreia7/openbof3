@@ -213,8 +213,8 @@ function(engine_check_dependency_graph)
 
 	# The shared world and headless host must stay usable without a window or
 	# GPU driver, including when a dependency arrives through an SDK facade.
-	foreach(node IN LISTS layer_game layer_schema layer_adapters layer_sim layer_base layer_content layer_pack layer_package ITEMS host_headless)
-		foreach(dep IN ITEMS engine_client engine_client_fx engine_slang engine_rhi engine_platform_host)
+	foreach(node IN LISTS layer_game layer_schema layer_adapters layer_sim layer_base layer_content layer_pack ITEMS host_headless)
+		foreach(dep IN ITEMS engine_client engine_slang engine_rhi engine_platform_host)
 			if(dep IN_LIST reachable_${node})
 				list(APPEND violations "presentation dependency: ${node} reaches ${dep}")
 			endif()

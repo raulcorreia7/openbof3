@@ -3,6 +3,7 @@
 #include <engine/client/platform.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/paths.hpp>
 
 #include <cstdlib>
 #include <filesystem>
@@ -432,40 +433,10 @@ void ValidateDiscOptions(const Options& opts) {
 
 void ResolveDefaultProfile(Options& opts) {
     if (!opts.profile.empty()) return;
-    const fs::path profile_name =
-        opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME);
-#if defined(_WIN32)
-    for (const char* env_key : {"LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"}) {
-        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
-            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
-            return;
-        }
-    }
-#elif defined(__APPLE__)
-    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(home) / "Library" / "Application Support" / profile_name);
-        return;
-    }
-#elif defined(__ANDROID__)
-    for (const char* env_key : {"XDG_DATA_HOME", "HOME", "TMPDIR"}) {
-        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
-            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
-            return;
-        }
-    }
-    opts.profile = PathToUtf8(fs::path(".") / profile_name);
-    return;
-#else
-    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(xdg) / profile_name);
-        return;
-    }
-    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(home) / ".local" / "share" / profile_name);
-        return;
-    }
-#endif
-    throw std::invalid_argument("specify --config or --profile DIRECTORY");
+    const Str profile_name =
+        PathToUtf8(opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME));
+    opts.profile = platform::DefaultUserDataDir(profile_name);
+    if (opts.profile.empty()) throw std::invalid_argument("specify --config or --profile DIRECTORY");
 }
 
 bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opts) {

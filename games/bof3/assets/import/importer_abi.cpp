@@ -347,7 +347,7 @@ bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, usize error
         return false;
     }
     try {
-        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path));
+        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path), platform::ZipLimits::MovieCapable());
         if (!mount) {
             WriteError(error_buf, error_capacity, "cannot open zip archive");
             return false;

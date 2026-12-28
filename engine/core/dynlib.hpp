@@ -17,15 +17,7 @@ enum class ModulePlatform : u8 {
     MacOS,
 };
 
-[[nodiscard]] constexpr ModulePlatform HostModulePlatform() noexcept {
-#if defined(_WIN32)
-    return ModulePlatform::Windows;
-#elif defined(__APPLE__)
-    return ModulePlatform::MacOS;
-#else
-    return ModulePlatform::Linux;
-#endif
-}
+[[nodiscard]] ModulePlatform HostModulePlatform() noexcept;
 
 [[nodiscard]] constexpr StrView SharedLibExtension(ModulePlatform platform = HostModulePlatform()) noexcept {
     switch (platform) {

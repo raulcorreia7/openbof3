@@ -10,6 +10,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <shared_mutex>
 #include <vector>
 
 namespace core {
@@ -162,12 +163,19 @@ struct MovieResolveOptions {
     bool av1_capable = HasAv1MovieCapability();
 };
 
+struct SemanticCandidate {
+    Str path;
+    StrView extension;
+};
+
 [[nodiscard]] const SemanticNamespaceSpec& GetSemanticNamespaceSpec(SemanticNamespace ns) noexcept;
 [[nodiscard]] Span<const SemanticNamespaceSpec> AllSemanticNamespaceSpecs() noexcept;
 [[nodiscard]] Opt<SemanticNamespace> ClassifySemanticPath(StrView virtual_path) noexcept;
 [[nodiscard]] bool IsSafeConfinedRelativeRef(StrView ref) noexcept;
 [[nodiscard]] Expected<Str, SemanticError> BuildSemanticPath(SemanticNamespace ns, StrView logical_id,
                                                              StrView extension = {});
+[[nodiscard]] Expected<std::vector<SemanticCandidate>, SemanticError>
+BuildSemanticCandidates(SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
 [[nodiscard]] Expected<Str, SemanticError> ResolveConfinedSiblingPath(StrView parent_virtual_path, StrView sibling_ref);
 
 // Resolved asset pinned to its winning mount and generation so dependent sibling files
@@ -187,14 +195,24 @@ struct SemanticResolution {
 // format within that mount, and confines sibling/nested reads to the same mount and generation.
 class SemanticVfs {
 public:
+    SemanticVfs();
+    ~SemanticVfs();
+
+    SemanticVfs(const SemanticVfs&) = delete;
+    SemanticVfs& operator=(const SemanticVfs&) = delete;
+
     io::Vfs::mount_id AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id = {});
     bool RemoveMount(io::Vfs::mount_id id);
     bool BumpGeneration(io::Vfs::mount_id id);
     [[nodiscard]] u64 Generation(io::Vfs::mount_id id) const noexcept;
+    [[nodiscard]] u64 PublishedGeneration() const noexcept;
     [[nodiscard]] io::Vfs BuildVfs() const;
 
     [[nodiscard]] Expected<SemanticResolution, SemanticError> Resolve(SemanticNamespace ns, StrView logical_id,
                                                                       MovieResolveOptions movie_opts = {}) const;
+
+    [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, SemanticError> OpenPrimary(const SemanticResolution& res,
+                                                                                       usize max_bytes = 0u) const;
 
     [[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadPrimary(const SemanticResolution& res,
                                                                          usize max_bytes = 0u) const;
@@ -216,7 +234,15 @@ private:
         std::shared_ptr<const io::Mount> provider;
     };
 
-    std::vector<MountEntry> m_mounts;
+    struct PublishedMounts {
+        u64 published_generation = 0u;
+        std::vector<MountEntry> mounts;
+    };
+
+    [[nodiscard]] std::shared_ptr<const PublishedMounts> CurrentSnapshot() const noexcept;
+
+    mutable std::shared_mutex m_mutex;
+    std::shared_ptr<const PublishedMounts> m_published;
     io::Vfs::mount_id m_next_id = 1u;
     u64 m_next_seq = 1u;
 };

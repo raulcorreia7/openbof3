@@ -3,6 +3,7 @@
 // Single concrete, non-templated Arena + 16-byte ArenaTemp + 2-slot TLS Scratch + FrameArena.
 
 #include <engine/core/memory/heap_box.hpp>
+#include <engine/core/platform_constants.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -30,25 +31,11 @@
 
 namespace core::memory {
 
-#if defined(__EMSCRIPTEN__)
-inline constexpr usize kDefaultVirtualReserve = usize{4} * kBytesPerMiB;
-inline constexpr usize kDefaultVirtualCommitGranularity = usize{64} * kBytesPerKiB;
-inline constexpr usize kDefaultAreaReserveBytes = usize{4} * kBytesPerMiB;
-inline constexpr usize kDefaultScratchReserveBytes = usize{2} * kBytesPerMiB;
-inline constexpr usize kDefaultFrameReservePerBuffer = usize{1} * kBytesPerMiB;
-#elif INTPTR_MAX == INT32_MAX
-inline constexpr usize kDefaultVirtualReserve = usize{16} * kBytesPerMiB;
-inline constexpr usize kDefaultVirtualCommitGranularity = usize{32} * kBytesPerKiB;
-inline constexpr usize kDefaultAreaReserveBytes = usize{8} * kBytesPerMiB;
-inline constexpr usize kDefaultScratchReserveBytes = usize{8} * kBytesPerMiB;
-inline constexpr usize kDefaultFrameReservePerBuffer = usize{4} * kBytesPerMiB;
-#else
-inline constexpr usize kDefaultVirtualReserve = usize{64} * kBytesPerMiB;
-inline constexpr usize kDefaultVirtualCommitGranularity = usize{64} * kBytesPerKiB;
-inline constexpr usize kDefaultAreaReserveBytes = usize{32} * kBytesPerMiB;
-inline constexpr usize kDefaultScratchReserveBytes = usize{32} * kBytesPerMiB;
-inline constexpr usize kDefaultFrameReservePerBuffer = usize{16} * kBytesPerMiB;
-#endif
+using core::kDefaultAreaReserveBytes;
+using core::kDefaultFrameReservePerBuffer;
+using core::kDefaultScratchReserveBytes;
+inline constexpr usize kDefaultVirtualReserve = kDefaultArenaReserveBytes;
+inline constexpr usize kDefaultVirtualCommitGranularity = kDefaultArenaCommitGranularity;
 inline constexpr usize kDefaultScratchRetainBytes = usize{256} * kBytesPerKiB;
 
 enum class MemTag : u8 {
@@ -409,7 +396,6 @@ using memory::AsanPoisonRegion;
 using memory::AsanUnpoisonRegion;
 using memory::FrameArena;
 using memory::IsPowerOfTwo;
-using memory::kDefaultAreaReserveBytes;
 using memory::kDefaultScratchRetainBytes;
 using memory::kDefaultVirtualCommitGranularity;
 using memory::kDefaultVirtualReserve;

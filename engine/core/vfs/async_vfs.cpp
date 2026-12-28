@@ -29,6 +29,19 @@ struct AsyncVFS::Impl {
         flight_cv.notify_all();
     }
 
+    template <class BodyFn> void LaunchOpenJob(io::Vfs snap, StrView path, BodyFn&& body) {
+        Str owned_path(path);
+        {
+            std::scoped_lock lock(flight_mtx);
+            ++in_flight;
+        }
+        jobs.SubmitAsync([this, snap = std::move(snap), owned_path = std::move(owned_path),
+                          fn = std::forward<BodyFn>(body)](u32) mutable {
+            auto guard = core::raii::MakeScopeExit([this]() noexcept { FinishJob(); });
+            fn(snap.Open(owned_path));
+        });
+    }
+
     JobSystem& jobs;
     mutable std::shared_mutex vfs_mtx;
     io::Vfs vfs;
@@ -89,97 +102,62 @@ io::Vfs AsyncVFS::Snapshot() const {
 }
 
 void AsyncVFS::ReadAsync(StrView path, ReadCallback on_complete) {
-    io::Vfs snap = Snapshot();
-    Str owned_path(path);
-
-    {
-        std::scoped_lock lock(m_impl->flight_mtx);
-        ++m_impl->in_flight;
-    }
-
-    m_impl->jobs.SubmitAsync([impl = m_impl.get(), snap = std::move(snap), owned_path = std::move(owned_path),
-                              cb = std::move(on_complete)](u32) mutable {
-        auto guard = core::raii::MakeScopeExit([impl]() noexcept { impl->FinishJob(); });
-
-        auto opened = snap.Open(owned_path);
+    m_impl->LaunchOpenJob(Snapshot(), path, [cb = std::move(on_complete)](auto opened) mutable {
         if (!opened) {
             if (cb) cb(std::unexpected(opened.error()));
             return;
         }
-
         const u64 file_size = (*opened)->size();
         if (file_size > static_cast<u64>(std::numeric_limits<usize>::max())) {
             if (cb) cb(std::unexpected(io::VfsError::TooLarge));
             return;
         }
-
         std::vector<byte> buffer(static_cast<usize>(file_size));
         u64 offset = 0;
         while (offset < file_size) {
             const auto remaining = static_cast<usize>(file_size - offset);
             auto read_res = (*opened)->ReadAt(offset, MutByteSpan{buffer.data() + offset, remaining});
-            if (!read_res) {
-                if (cb) cb(std::unexpected(io::VfsError::Io));
-                return;
-            }
-            if (*read_res == 0) {
+            if (!read_res || *read_res == 0) {
                 if (cb) cb(std::unexpected(io::VfsError::Io));
                 return;
             }
             offset += *read_res;
         }
-
         if (cb) cb(std::move(buffer));
     });
 }
 
 void AsyncVFS::StreamAsync(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done) {
-    io::Vfs snap = Snapshot();
-    Str owned_path(path);
     const usize effective_chunk = chunk_bytes == 0 ? usize{64} * 1024 : chunk_bytes;
-
-    {
-        std::scoped_lock lock(m_impl->flight_mtx);
-        ++m_impl->in_flight;
-    }
-
-    m_impl->jobs.SubmitAsync([impl = m_impl.get(), snap = std::move(snap), owned_path = std::move(owned_path),
-                              effective_chunk, chunk_cb = std::move(on_chunk),
-                              done_cb = std::move(on_done)](u32) mutable {
-        auto guard = core::raii::MakeScopeExit([impl]() noexcept { impl->FinishJob(); });
-
-        auto opened = snap.Open(owned_path);
-        if (!opened) {
-            if (done_cb) done_cb(std::unexpected(opened.error()));
-            return;
-        }
-
-        const u64 total_size = (*opened)->size();
-        const usize buf_size =
-            static_cast<usize>(std::min<u64>(static_cast<u64>(effective_chunk), std::max<u64>(1, total_size)));
-        std::vector<byte> chunk_buf(buf_size);
-
-        u64 offset = 0;
-        while (offset < total_size) {
-            const usize to_read =
-                static_cast<usize>(std::min<u64>(static_cast<u64>(chunk_buf.size()), total_size - offset));
-            auto read_res = (*opened)->ReadAt(offset, MutByteSpan{chunk_buf.data(), to_read});
-            if (!read_res) {
-                if (done_cb) done_cb(std::unexpected(io::VfsError::Io));
+    m_impl->LaunchOpenJob(
+        Snapshot(), path,
+        [effective_chunk, chunk_cb = std::move(on_chunk), done_cb = std::move(on_done)](auto opened) mutable {
+            if (!opened) {
+                if (done_cb) done_cb(std::unexpected(opened.error()));
                 return;
             }
-            if (*read_res == 0) {
-                break;
-            }
-            if (chunk_cb && !chunk_cb(offset, ByteSpan{chunk_buf.data(), *read_res})) {
+            const u64 total_size = (*opened)->size();
+            const usize buf_size =
+                static_cast<usize>(std::min<u64>(static_cast<u64>(effective_chunk), std::max<u64>(1, total_size)));
+            std::vector<byte> chunk_buf(buf_size);
+            u64 offset = 0;
+            while (offset < total_size) {
+                const usize to_read =
+                    static_cast<usize>(std::min<u64>(static_cast<u64>(chunk_buf.size()), total_size - offset));
+                auto read_res = (*opened)->ReadAt(offset, MutByteSpan{chunk_buf.data(), to_read});
+                if (!read_res) {
+                    if (done_cb) done_cb(std::unexpected(io::VfsError::Io));
+                    return;
+                }
+                if (*read_res == 0) break;
+                if (chunk_cb && !chunk_cb(offset, ByteSpan{chunk_buf.data(), *read_res})) {
+                    offset += *read_res;
+                    break;
+                }
                 offset += *read_res;
-                break;
             }
-            offset += *read_res;
-        }
-
-        if (done_cb) done_cb(offset);
-    });
+            if (done_cb) done_cb(offset);
+        });
 }
 
 void AsyncVFS::WaitAll() {

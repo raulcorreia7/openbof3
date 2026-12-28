@@ -37,28 +37,6 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     return cx >= 0 && cz >= 0 && std::cmp_less(cx, area.width) && std::cmp_less(cz, area.height);
 }
 
-[[nodiscard]] WalkStep::Facing InputToFacing(i32 mx, i32 my) noexcept {
-    constexpr usize kGridStride = 3u;
-    constexpr std::array<WalkStep::Facing, kGridStride * kGridStride> kTable{
-        WalkStep::Facing::NorthWest, WalkStep::Facing::North, WalkStep::Facing::NorthEast,
-        WalkStep::Facing::West,      WalkStep::Facing::None,  WalkStep::Facing::East,
-        WalkStep::Facing::SouthWest, WalkStep::Facing::South, WalkStep::Facing::SouthEast,
-    };
-    usize col = 1u;
-    if (mx < 0) {
-        col = 0u;
-    } else if (mx > 0) {
-        col = 2u;
-    }
-    usize row = 1u;
-    if (my < 0) {
-        row = 0u;
-    } else if (my > 0) {
-        row = 2u;
-    }
-    return kTable[row * kGridStride + col];
-}
-
 [[nodiscard]] u8 HeadingToFacing8(f64 dx, f64 dz) noexcept {
     constexpr std::array<u8, 8> kOctantToFacing{3u, 4u, 5u, 6u, 7u, 0u, 1u, 2u};
     f64 angle = std::atan2(dz, dx);

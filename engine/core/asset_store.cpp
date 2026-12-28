@@ -18,6 +18,8 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <shared_mutex>
+#include <type_traits>
 #include <utility>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -399,41 +401,46 @@ constexpr std::array<SemanticNamespaceSpec, kSemanticNamespaceCount> kSemanticSp
     return out;
 }
 
-struct CandidatePath {
-    Str path;
-    StrView extension;
-};
+template <typename MountSpan, typename GetPriority, typename GetProvider, typename MakeResult>
+auto ResolveMountFirst(const MountSpan& mounts, Span<const SemanticCandidate> candidates, GetPriority&& get_priority,
+                       GetProvider&& get_provider, MakeResult&& make_result)
+    -> Expected<std::invoke_result_t<MakeResult, const typename MountSpan::value_type&, const SemanticCandidate&, u64>,
+                SemanticError> {
+    using ResultT =
+        std::invoke_result_t<MakeResult, const typename MountSpan::value_type&, const SemanticCandidate&, u64>;
+    for (usize level_begin = 0u; level_begin < mounts.size();) {
+        const auto level_prio = get_priority(mounts[level_begin]);
+        usize level_end = level_begin + 1u;
+        while (level_end < mounts.size() && get_priority(mounts[level_end]) == level_prio) ++level_end;
 
-[[nodiscard]] Expected<std::vector<CandidatePath>, SemanticError> BuildCandidates(SemanticNamespace ns,
-                                                                                  StrView logical_id) {
-    if (!IsSafeConfinedRelativeRef(logical_id)) {
-        return std::unexpected(SemanticError::InvalidPath);
-    }
-    const auto& spec = GetSemanticNamespaceSpec(ns);
-    StrView id_body = logical_id;
-    if (StartsWithIgnoreCaseAscii(id_body, spec.prefix)) {
-        id_body.remove_prefix(spec.prefix.size());
-    }
-    if (!IsSafeConfinedRelativeRef(id_body)) {
-        return std::unexpected(SemanticError::InvalidPath);
-    }
-
-    for (const StrView ext : spec.extensions) {
-        if (EndsWithIgnoreCaseAscii(id_body, ext)) {
-            auto built = BuildSemanticPath(ns, id_body);
-            if (!built) return std::unexpected(built.error());
-            return std::vector<CandidatePath>{CandidatePath{std::move(*built), ext}};
+        Opt<ResultT> winner;
+        for (usize i = level_begin; i < level_end; ++i) {
+            const auto& entry = mounts[i];
+            const auto& provider = get_provider(entry);
+            if (!provider) continue;
+            for (const auto& cand : candidates) {
+                const auto st = provider->Stat(cand.path);
+                if (!st) {
+                    if (st.error() != io::VfsError::NotFound) return std::unexpected(SemanticError::IoFailed);
+                    continue;
+                }
+                if (st->directory) continue;
+                if (winner.has_value()) return std::unexpected(SemanticError::Ambiguous);
+                winner = make_result(entry, cand, st->size);
+                break; // First supported format match in this winning mount wins.
+            }
         }
+        if (winner.has_value()) return std::move(*winner);
+        level_begin = level_end;
     }
+    return std::unexpected(SemanticError::NotFound);
+}
 
-    std::vector<CandidatePath> out;
-    out.reserve(spec.extensions.size());
-    for (const StrView ext : spec.extensions) {
-        auto built = BuildSemanticPath(ns, id_body, ext);
-        if (!built) return std::unexpected(built.error());
-        out.push_back(CandidatePath{std::move(*built), ext});
+[[nodiscard]] u64 FindMountGeneration(const auto& mounts, io::Vfs::mount_id id) noexcept {
+    for (const auto& e : mounts) {
+        if (e.id == id) return e.generation;
     }
-    return out;
+    return 0u;
 }
 
 [[nodiscard]] Expected<DecodedTextureAsset, SemanticError> DecodeTextureBytes(ByteSpan bytes, StrView path,
@@ -830,6 +837,41 @@ Expected<Str, SemanticError> BuildSemanticPath(SemanticNamespace ns, StrView log
     return std::move(*normalized);
 }
 
+Expected<std::vector<SemanticCandidate>, SemanticError>
+BuildSemanticCandidates(SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts) {
+    if (ns == SemanticNamespace::Movies && !movie_opts.av1_capable) {
+        return std::unexpected(SemanticError::UnsupportedCapability);
+    }
+    if (!IsSafeConfinedRelativeRef(logical_id)) {
+        return std::unexpected(SemanticError::InvalidPath);
+    }
+    const auto& spec = GetSemanticNamespaceSpec(ns);
+    StrView id_body = logical_id;
+    if (StartsWithIgnoreCaseAscii(id_body, spec.prefix)) {
+        id_body.remove_prefix(spec.prefix.size());
+    }
+    if (!IsSafeConfinedRelativeRef(id_body)) {
+        return std::unexpected(SemanticError::InvalidPath);
+    }
+
+    for (const StrView ext : spec.extensions) {
+        if (EndsWithIgnoreCaseAscii(id_body, ext)) {
+            auto built = BuildSemanticPath(ns, id_body);
+            if (!built) return std::unexpected(built.error());
+            return std::vector<SemanticCandidate>{SemanticCandidate{std::move(*built), ext}};
+        }
+    }
+
+    std::vector<SemanticCandidate> out;
+    out.reserve(spec.extensions.size());
+    for (const StrView ext : spec.extensions) {
+        auto built = BuildSemanticPath(ns, id_body, ext);
+        if (!built) return std::unexpected(built.error());
+        out.push_back(SemanticCandidate{std::move(*built), ext});
+    }
+    return out;
+}
+
 Expected<Str, SemanticError> ResolveConfinedSiblingPath(StrView parent_virtual_path, StrView sibling_ref) {
     if (!IsSafeConfinedRelativeRef(sibling_ref)) return std::unexpected(SemanticError::CrossMountEscape);
     const auto norm_parent = io::NormalizePath(parent_virtual_path);
@@ -845,40 +887,70 @@ Expected<Str, SemanticError> ResolveConfinedSiblingPath(StrView parent_virtual_p
     return std::move(*norm_child);
 }
 
+SemanticVfs::SemanticVfs() : m_published(std::make_shared<const PublishedMounts>()) {}
+SemanticVfs::~SemanticVfs() = default;
+
+std::shared_ptr<const SemanticVfs::PublishedMounts> SemanticVfs::CurrentSnapshot() const noexcept {
+    std::shared_lock lock(m_mutex);
+    return m_published;
+}
+
 io::Vfs::mount_id SemanticVfs::AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id) {
+    std::unique_lock lock(m_mutex);
     const io::Vfs::mount_id id = m_next_id++;
-    m_mounts.push_back(MountEntry{id, priority, m_next_seq++, 1u, std::move(pack_id), std::move(provider)});
-    std::ranges::sort(m_mounts, [](const MountEntry& a, const MountEntry& b) noexcept {
+    auto next = std::make_shared<PublishedMounts>(*m_published);
+    ++next->published_generation;
+    next->mounts.push_back(MountEntry{id, priority, m_next_seq++, 1u, std::move(pack_id), std::move(provider)});
+    std::ranges::sort(next->mounts, [](const MountEntry& a, const MountEntry& b) noexcept {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.seq > b.seq;
     });
+    m_published = std::move(next);
     return id;
 }
 
 bool SemanticVfs::RemoveMount(io::Vfs::mount_id id) {
-    return std::erase_if(m_mounts, [id](const MountEntry& e) noexcept { return e.id == id; }) != 0u;
+    std::unique_lock lock(m_mutex);
+    auto next = std::make_shared<PublishedMounts>(*m_published);
+    const usize removed = std::erase_if(next->mounts, [id](const MountEntry& e) noexcept { return e.id == id; });
+    if (removed == 0u) return false;
+    ++next->published_generation;
+    m_published = std::move(next);
+    return true;
 }
 
 bool SemanticVfs::BumpGeneration(io::Vfs::mount_id id) {
-    for (auto& e : m_mounts) {
+    std::unique_lock lock(m_mutex);
+    auto next = std::make_shared<PublishedMounts>(*m_published);
+    bool updated = false;
+    for (auto& e : next->mounts) {
         if (e.id == id) {
             ++e.generation;
-            return true;
+            updated = true;
+            break;
         }
     }
-    return false;
+    if (!updated) return false;
+    ++next->published_generation;
+    m_published = std::move(next);
+    return true;
 }
 
 u64 SemanticVfs::Generation(io::Vfs::mount_id id) const noexcept {
-    for (const auto& e : m_mounts) {
-        if (e.id == id) return e.generation;
-    }
-    return 0u;
+    const auto snap = CurrentSnapshot();
+    return snap ? FindMountGeneration(snap->mounts, id) : 0u;
+}
+
+u64 SemanticVfs::PublishedGeneration() const noexcept {
+    const auto snap = CurrentSnapshot();
+    return snap ? snap->published_generation : 0u;
 }
 
 io::Vfs SemanticVfs::BuildVfs() const {
+    const auto snap = CurrentSnapshot();
     io::Vfs out;
-    for (const auto& e : m_mounts) {
+    if (!snap) return out;
+    for (const auto& e : snap->mounts) {
         (void)out.Add(e.provider, e.priority);
     }
     return out;
@@ -886,38 +958,35 @@ io::Vfs SemanticVfs::BuildVfs() const {
 
 Expected<SemanticResolution, SemanticError> SemanticVfs::Resolve(SemanticNamespace ns, StrView logical_id,
                                                                  MovieResolveOptions movie_opts) const {
-    if (ns == SemanticNamespace::Movies && !movie_opts.av1_capable) {
-        return std::unexpected(SemanticError::UnsupportedCapability);
-    }
-    auto candidates = BuildCandidates(ns, logical_id);
+    auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
     if (!candidates) return std::unexpected(candidates.error());
+    const auto snap = CurrentSnapshot();
+    if (!snap) return std::unexpected(SemanticError::NotFound);
 
-    for (usize level_begin = 0u; level_begin < m_mounts.size();) {
-        const i32 level_prio = m_mounts[level_begin].priority;
-        usize level_end = level_begin + 1u;
-        while (level_end < m_mounts.size() && m_mounts[level_end].priority == level_prio) ++level_end;
+    return ResolveMountFirst(
+        snap->mounts, Span<const SemanticCandidate>{*candidates},
+        [](const MountEntry& e) noexcept { return e.priority; },
+        [](const MountEntry& e) noexcept -> const std::shared_ptr<const io::Mount>& { return e.provider; },
+        [ns](const MountEntry& e, const SemanticCandidate& cand, u64 size) {
+            return SemanticResolution{ns, cand.path, cand.extension, e.id, e.generation, e.pack_id, size, e.provider};
+        });
+}
 
-        Opt<SemanticResolution> winner;
-        for (usize i = level_begin; i < level_end; ++i) {
-            const auto& entry = m_mounts[i];
-            if (!entry.provider) continue;
-            for (const auto& cand : *candidates) {
-                const auto st = entry.provider->Stat(cand.path);
-                if (!st) {
-                    if (st.error() != io::VfsError::NotFound) return std::unexpected(SemanticError::IoFailed);
-                    continue;
-                }
-                if (st->directory) continue;
-                if (winner.has_value()) return std::unexpected(SemanticError::Ambiguous);
-                winner = SemanticResolution{
-                    ns, cand.path, cand.extension, entry.id, entry.generation, entry.pack_id, st->size, entry.provider};
-                break; // First format match in this winning mount wins.
-            }
-        }
-        if (winner.has_value()) return std::move(*winner);
-        level_begin = level_end;
+Expected<std::unique_ptr<io::ByteSource>, SemanticError> SemanticVfs::OpenPrimary(const SemanticResolution& res,
+                                                                                  usize max_bytes) const {
+    if (!res.owner || Generation(res.mount_id) != res.generation) {
+        return std::unexpected(SemanticError::CrossMountEscape);
     }
-    return std::unexpected(SemanticError::NotFound);
+    const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(res.ns).max_asset_bytes : max_bytes;
+    auto opened = res.owner->Open(res.path);
+    if (!opened) {
+        return std::unexpected(opened.error() == io::VfsError::NotFound ? SemanticError::NotFound
+                                                                        : SemanticError::IoFailed);
+    }
+    if (limit > 0u && (*opened)->size() > static_cast<u64>(limit)) {
+        return std::unexpected(SemanticError::BudgetExceeded);
+    }
+    return std::move(*opened);
 }
 
 Expected<std::vector<byte>, SemanticError> SemanticVfs::ReadPrimary(const SemanticResolution& res,
@@ -931,7 +1000,8 @@ Expected<std::vector<byte>, SemanticError> SemanticVfs::ReadPrimary(const Semant
 
 Expected<std::vector<byte>, SemanticError>
 SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibling_ref, usize max_bytes) const {
-    if (!parent.owner || Generation(parent.mount_id) != parent.generation) {
+    const auto snap = CurrentSnapshot();
+    if (!parent.owner || !snap || FindMountGeneration(snap->mounts, parent.mount_id) != parent.generation) {
         return std::unexpected(SemanticError::CrossMountEscape);
     }
     if (!IsSafeConfinedRelativeRef(sibling_ref)) return std::unexpected(SemanticError::CrossMountEscape);
@@ -952,7 +1022,7 @@ SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibli
     const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(parent.ns).max_asset_bytes : max_bytes;
     auto read = ReadBoundedFromMount(*parent.owner, target_path, limit);
     if (!read && read.error() == SemanticError::NotFound) {
-        for (const auto& m : m_mounts) {
+        for (const auto& m : snap->mounts) {
             if (m.id == parent.mount_id || !m.provider) continue;
             const auto other = m.provider->Stat(target_path);
             if (other && !other->directory) return std::unexpected(SemanticError::CrossMountEscape);
@@ -964,8 +1034,9 @@ SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibli
 Expected<SemanticResolution, SemanticError>
 SemanticVfs::ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, StrView ref_path,
                                          SemanticNamespace expected_ns) const {
-    if (overlay_doc.ns != SemanticNamespace::Overlays || !overlay_doc.owner ||
-        Generation(overlay_doc.mount_id) != overlay_doc.generation) {
+    const auto snap = CurrentSnapshot();
+    if (overlay_doc.ns != SemanticNamespace::Overlays || !overlay_doc.owner || !snap ||
+        FindMountGeneration(snap->mounts, overlay_doc.mount_id) != overlay_doc.generation) {
         return std::unexpected(SemanticError::CrossMountEscape);
     }
     if (!IsSafeConfinedRelativeRef(ref_path)) return std::unexpected(SemanticError::CrossMountEscape);
@@ -985,7 +1056,7 @@ SemanticVfs::ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, 
 
     const auto st = overlay_doc.owner->Stat(target_path);
     if (!st || st->directory) {
-        for (const auto& m : m_mounts) {
+        for (const auto& m : snap->mounts) {
             if (m.id == overlay_doc.mount_id || !m.provider) continue;
             const auto other = m.provider->Stat(target_path);
             if (other && !other->directory) return std::unexpected(SemanticError::CrossMountEscape);
@@ -999,23 +1070,31 @@ SemanticVfs::ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, 
 
 Expected<VfsSemanticHit, SemanticError> ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns,
                                                             StrView logical_id, MovieResolveOptions movie_opts) {
-    if (ns == SemanticNamespace::Movies && !movie_opts.av1_capable) {
-        return std::unexpected(SemanticError::UnsupportedCapability);
-    }
-    auto candidates = BuildCandidates(ns, logical_id);
+    auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
     if (!candidates) return std::unexpected(candidates.error());
 
-    for (const auto& cand : *candidates) {
-        const auto res = vfs.Resolve(cand.path);
-        if (!res) {
-            if (res.error() == io::VfsError::Ambiguous) return std::unexpected(SemanticError::Ambiguous);
-            if (res.error() != io::VfsError::NotFound) return std::unexpected(SemanticError::IoFailed);
-            continue;
-        }
-        if (res->info.directory) continue;
-        return VfsSemanticHit{cand.path, cand.extension, res->mount, res->info.size};
+    // Unified mount-first precedence: highest-priority mount wins regardless of extension;
+    // within a winning mount, preferred extension order selects the asset.
+    auto hit = ResolveMountFirst(
+        vfs.Mounts(), Span<const SemanticCandidate>{*candidates},
+        [](const io::Vfs::Slot& s) noexcept { return s.priority; },
+        [](const io::Vfs::Slot& s) noexcept -> const std::shared_ptr<const io::Mount>& { return s.provider; },
+        [](const io::Vfs::Slot& s, const SemanticCandidate& cand, u64 size) {
+            return VfsSemanticHit{cand.path, cand.extension, s.id, size};
+        });
+    if (!hit) return hit;
+
+    // Respect io::Vfs ancestor-file hiding rules if a higher mount hides the winning path.
+    const auto verified = vfs.Resolve(hit->path);
+    if (!verified) {
+        if (verified.error() == io::VfsError::Ambiguous) return std::unexpected(SemanticError::Ambiguous);
+        if (verified.error() == io::VfsError::NotFound) return std::unexpected(SemanticError::NotFound);
+        return std::unexpected(SemanticError::IoFailed);
     }
-    return std::unexpected(SemanticError::NotFound);
+    if (verified->info.directory || verified->mount != hit->mount_id) {
+        return std::unexpected(SemanticError::NotFound);
+    }
+    return hit;
 }
 
 Expected<std::vector<byte>, SemanticError> ReadConfinedVfsSibling(const io::Vfs& vfs, io::Vfs::mount_id owner_mount,

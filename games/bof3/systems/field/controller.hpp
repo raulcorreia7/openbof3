@@ -84,6 +84,8 @@ struct FieldTickReport {
     std::vector<PersonalActionHitResult> personal_hits{};
 };
 
+[[nodiscard]] WalkStep::Facing InputToFacing(i32 mx, i32 my) noexcept;
+
 // Active 1:1 FieldController wiring all 9 retail gameplay rule headers (WalkStep, CellWalk, RockCollision,
 // PartyWalk, PartyGather, PartyJump, leader_switch, EncounterPacing, FieldForage), physical personal-action
 // entities, retail AREA_CAMERA_STEP=22 camera, battle swirl transition, and deterministic RNG.

@@ -1,4 +1,5 @@
 #include <engine/client/interpolation.hpp>
+#include <engine/core/asset_store.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/rewind.hpp>
@@ -6,7 +7,9 @@
 #include "../app/options.hpp"
 #include "../media.hpp"
 
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
@@ -273,4 +276,141 @@ TEST_CASE("hosts/client Media::BindVideoProvider refuses host filesystem fallbac
     const core::u64 handle = runtime.Bridge().video_provider.open(
         runtime.Bridge().video_provider.context, contract::StrView{host_path.data(), host_path.size()});
     CHECK(handle == 0u);
+}
+
+namespace {
+
+std::vector<core::byte> MakePcm16MonoWav(core::u32 sample_rate, core::u32 num_samples, core::i16 amplitude) {
+    const core::u32 data_bytes = num_samples * sizeof(core::i16);
+    const core::u32 riff_size = 36u + data_bytes;
+    std::vector<core::u8> out;
+    out.reserve(44u + data_bytes);
+    auto push_u16 = [&](core::u16 v) {
+        out.push_back(static_cast<core::u8>(v & 0xFFu));
+        out.push_back(static_cast<core::u8>((v >> 8u) & 0xFFu));
+    };
+    auto push_u32 = [&](core::u32 v) {
+        out.push_back(static_cast<core::u8>(v & 0xFFu));
+        out.push_back(static_cast<core::u8>((v >> 8u) & 0xFFu));
+        out.push_back(static_cast<core::u8>((v >> 16u) & 0xFFu));
+        out.push_back(static_cast<core::u8>((v >> 24u) & 0xFFu));
+    };
+    out.insert(out.end(), {'R', 'I', 'F', 'F'});
+    push_u32(riff_size);
+    out.insert(out.end(), {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '});
+    push_u32(16u);
+    push_u16(1u); // PCM
+    push_u16(1u); // mono
+    push_u32(sample_rate);
+    push_u32(sample_rate * 2u);
+    push_u16(2u);
+    push_u16(16u);
+    out.insert(out.end(), {'d', 'a', 't', 'a'});
+    push_u32(data_bytes);
+    for (core::u32 i = 0u; i < num_samples; ++i) {
+        push_u16(static_cast<core::u16>(amplitude));
+    }
+    std::vector<core::byte> bytes(out.size());
+    std::memcpy(bytes.data(), out.data(), out.size());
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("hosts/client Media obeys mount-first audio precedence and streams WebM via ByteSource") {
+    core::JobSystem jobs(1);
+    io::AsyncVFS vfs(jobs);
+
+    // Lower-priority mount has higher-preference extension (.opus); higher-priority mount has .wav.
+    // Production lookup through both core::ResolveSemanticPath and Media::Open MUST pick high-priority WAV!
+    auto base_mount = io::MakeMemoryMount({
+        {"assets/audio/startup.opus", {core::byte{'O'}, core::byte{'P'}, core::byte{'U'}, core::byte{'S'}}},
+    });
+    auto high_mount = io::MakeMemoryMount({
+        {"assets/audio/startup.wav", MakePcm16MonoWav(48000u, 256u, 12000)},
+    });
+    REQUIRE(base_mount.has_value());
+    REQUIRE(high_mount.has_value());
+    vfs.AddMount(*base_mount, 10, "pack.base");
+    vfs.AddMount(*high_mount, 20, "pack.mod");
+
+    const auto hit = core::ResolveSemanticPath(vfs.Snapshot(), core::SemanticNamespace::Audio, "startup");
+    REQUIRE(hit.has_value());
+    CHECK(hit->path == "assets/audio/startup.wav");
+    CHECK(hit->extension == ".wav");
+
+    client::Media media;
+    REQUIRE(media.Open(core::DynLib{}, nullptr, nullptr, nullptr, true, 48000u, &vfs, true));
+    CHECK(media.LoadedClipCount() >= 1u);
+
+#if defined(ENGINE_HAS_AV1)
+    // Verify VideoStreams::CbOpen opens a valid WebM via streaming ByteSource without full-file buffering.
+    class TrackingMovieMount final : public io::Mount {
+    public:
+        explicit TrackingMovieMount(std::vector<core::byte> webm_hdr, core::u64 total_size)
+            : m_hdr(std::move(webm_hdr)), m_size(total_size) {}
+
+        std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+            if (path == "assets/movies/intro.webm") return io::EntryInfo{m_size, false};
+            return std::unexpected(io::VfsError::NotFound);
+        }
+        std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(std::string_view path) const override {
+            if (path != "assets/movies/intro.webm") return std::unexpected(io::VfsError::NotFound);
+            class Source final : public io::ByteSource {
+            public:
+                Source(const std::vector<core::byte>& hdr, core::u64 sz, core::u64& total_read)
+                    : m_hdr(hdr), m_sz(sz), m_total_read(total_read) {}
+                core::u64 size() const noexcept override { return m_sz; }
+                std::expected<core::usize, io::ReadError> ReadAt(core::u64 off,
+                                                                 std::span<std::byte> out) const override {
+                    if (off > m_sz) return std::unexpected(io::ReadError::OutOfRange);
+                    const core::usize n =
+                        static_cast<core::usize>(std::min<core::u64>(static_cast<core::u64>(out.size()), m_sz - off));
+                    m_total_read += static_cast<core::u64>(n);
+                    std::memset(out.data(), 0, n);
+                    if (off < m_hdr.size()) {
+                        const core::usize cp = std::min(n, m_hdr.size() - static_cast<core::usize>(off));
+                        std::memcpy(out.data(), m_hdr.data() + static_cast<core::usize>(off), cp);
+                    }
+                    return n;
+                }
+
+            private:
+                const std::vector<core::byte>& m_hdr;
+                core::u64 m_sz;
+                core::u64& m_total_read;
+            };
+            return std::make_unique<Source>(m_hdr, m_size, total_bytes_read);
+        }
+        std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+            return std::vector<io::DirEntry>{};
+        }
+        mutable core::u64 total_bytes_read = 0u;
+
+    private:
+        std::vector<core::byte> m_hdr;
+        core::u64 m_size;
+    };
+
+    static constexpr core::u8 kWebmPrefix[] = {
+        0x1A, 0x45, 0xDF, 0xA3, 0x85, 0x42, 0x82, 0x82, 'w',  'm',  0x18, 0x53, 0x80, 0x67, 0xFF, 0x16,
+        0x54, 0xAE, 0x6B, 0x96, 0xAE, 0x94, 0xD7, 0x81, 0x01, 0x86, 0x85, 'V',  '_',  'A',  'V',  '1',
+        0xE0, 0x88, 0xB0, 0x82, 0x01, 0x40, 0xBA, 0x82, 0x00, 0xF0, 0x1F, 0x43, 0xB6, 0x75, 0x80,
+    };
+    std::vector<core::byte> hdr_bytes(sizeof(kWebmPrefix));
+    std::memcpy(hdr_bytes.data(), kWebmPrefix, sizeof(kWebmPrefix));
+    constexpr core::u64 kMovieSize = core::u64{80} * core::kBytesPerMiB;
+    auto movie_mount = std::make_shared<TrackingMovieMount>(std::move(hdr_bytes), kMovieSize);
+    vfs.AddMount(movie_mount, 30, "pack.movies");
+
+    sim::SimRuntime runtime;
+    media.BindVideoProvider(runtime.Bridge(), &vfs);
+    constexpr core::StrView kMovieId = "intro";
+    const core::u64 h = runtime.Bridge().video_provider.open(runtime.Bridge().video_provider.context,
+                                                             contract::StrView{kMovieId.data(), kMovieId.size()});
+    REQUIRE(h != 0u);
+    CHECK(movie_mount->total_bytes_read <= core::usize{64} * 1024u);
+    runtime.Bridge().video_provider.close(runtime.Bridge().video_provider.context, h);
+#endif
+    media.Shutdown();
 }

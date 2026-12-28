@@ -11,6 +11,7 @@ namespace core::detail {
                                                                     const ImageDecodeLimits& limits = {});
 [[nodiscard]] Expected<AssetPayload, AssetError> DecodeKtx2(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan raw);
-[[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError> OpenWebmImpl(std::vector<byte> owned);
+[[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError>
+OpenWebmImpl(std::shared_ptr<const io::ByteSource> source);
 
 } // namespace core::detail

@@ -26,23 +26,41 @@ Opt<std::vector<byte>> ReadVfsBytes(const io::Vfs& snap, StrView path, usize max
     return buf;
 }
 
+Opt<std::vector<byte>> ReadMountBytes(const io::Mount& mount, StrView path, usize max_bytes) {
+    const auto st = mount.Stat(path);
+    if (!st || st->directory) return std::nullopt;
+    if (max_bytes > 0u && st->size > static_cast<u64>(max_bytes)) return std::nullopt;
+    auto opened = mount.Open(path);
+    if (!opened) return std::nullopt;
+    std::vector<byte> buf(static_cast<usize>(st->size));
+    if (!buf.empty() && !io::ReadExact(**opened, 0u, std::span<std::byte>{buf})) return std::nullopt;
+    return buf;
+}
+
 Opt<AudioClip> TryDecodeSemanticAudio(const io::Vfs& snap, StrView logical_id, u32 sample_rate, bool& found_any) {
     found_any = false;
     const auto& spec = core::GetSemanticNamespaceSpec(core::SemanticNamespace::Audio);
+    Str tried_path;
     if (const auto hit = core::ResolveSemanticPath(snap, core::SemanticNamespace::Audio, logical_id)) {
         found_any = true;
+        tried_path = hit->path;
         if (const auto bytes = ReadVfsBytes(snap, hit->path, spec.max_asset_bytes)) {
             if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) return std::move(*clip);
         }
     }
-    // Fall back through remaining supported formats in priority order if the primary codec is unavailable.
-    for (const StrView ext : spec.extensions) {
-        const auto built = core::BuildSemanticPath(core::SemanticNamespace::Audio, logical_id, ext);
-        if (!built) continue;
-        const auto bytes = ReadVfsBytes(snap, *built, spec.max_asset_bytes);
-        if (!bytes) continue;
-        found_any = true;
-        if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) return std::move(*clip);
+    // Mount-first capability fallback: if the primary format in the winning mount could not decode,
+    // probe remaining supported extensions within higher-priority mounts before descending.
+    const auto candidates = core::BuildSemanticCandidates(core::SemanticNamespace::Audio, logical_id);
+    if (!candidates) return std::nullopt;
+    for (const auto& slot : snap.Mounts()) {
+        if (!slot.provider) continue;
+        for (const auto& cand : *candidates) {
+            if (cand.path == tried_path) continue;
+            const auto bytes = ReadMountBytes(*slot.provider, cand.path, spec.max_asset_bytes);
+            if (!bytes) continue;
+            found_any = true;
+            if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) return std::move(*clip);
+        }
     }
     return std::nullopt;
 }
@@ -179,9 +197,13 @@ struct Media::VideoStreams {
             } else {
                 resolved_path = Str(path_sv);
             }
-            auto vfs_bytes = ReadVfsBytes(snap, resolved_path, max_movie_bytes);
-            if (!vfs_bytes || vfs_bytes->empty()) return 0u;
-            auto opened = core::OpenWebmAv1Movie(std::move(*vfs_bytes));
+            auto vfs_source = snap.Open(resolved_path);
+            if (!vfs_source || (*vfs_source)->size() == 0u ||
+                (*vfs_source)->size() > static_cast<u64>(max_movie_bytes)) {
+                return 0u;
+            }
+            std::shared_ptr<const io::ByteSource> streaming_source{std::move(*vfs_source)};
+            auto opened = core::OpenWebmAv1Movie(std::move(streaming_source));
             if (!opened) return 0u;
             const u64 handle = self->next_handle++;
             self->active.emplace(handle, Entry{std::move(*opened), {}, 0.0});

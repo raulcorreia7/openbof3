@@ -69,7 +69,7 @@ void NotifyScriptEventHook(Host& host, StrID id, Span<const std::pair<Str, LuauS
     host.script_event_hook(id, fields, immediate);
 }
 
-int EventsEmit(lua_State* state) {
+template <bool Immediate> int DispatchLuaEvent(lua_State* state) {
     auto& host = *GetHost(state);
     const StrID id{CheckedName(state, 1)};
     const int payload_type = lua_type(state, 2);
@@ -77,96 +77,66 @@ int EventsEmit(lua_State* state) {
         if (!ReadEventTable(state, 2, host.pending_event_fields)) {
             host.pending_event_fields.clear();
             luaL_error(state,
-                       "events.emit table payload must map non-empty strings to finite numbers, strings, or booleans");
-        }
-        if (host.pending) {
-            host.pending->structured_events.push_back({id, std::move(host.pending_event_fields), true});
-        } else {
-            host.ConnectStructuredEvents();
-            host.world.EventsBus().Emit<LuauStructuredEvent>(
-                LuauStructuredEvent{id, std::move(host.pending_event_fields), true});
-        }
-        host.pending_event_fields.clear();
-        return 0;
-    }
-    f64 payload = 0.0;
-    const bool has_number = (payload_type != LUA_TNONE && payload_type != LUA_TNIL);
-    if (has_number) {
-        if (!ReadNumber(state, 2, payload)) {
-            luaL_error(state, "events.emit payload must be nil, a finite number, or a table");
-        }
-    }
-    if (host.pending) {
-        host.pending->events.push_back({id, payload});
-        if (host.script_event_hook) {
-            std::vector<std::pair<Str, LuauScalar>> fields;
-            if (has_number) fields.emplace_back("value", LuauScalar{payload});
-            host.pending->hook_events.push_back({id, std::move(fields), true});
-        }
-    } else {
-        host.world.EventsBus().Emit<LuauNamedEvent>(id, payload);
-        if (host.script_event_hook) {
-            host.ConnectScriptHook();
-            std::vector<std::pair<Str, LuauScalar>> fields;
-            if (has_number) fields.emplace_back("value", LuauScalar{payload});
-            host.world.EventsBus().Emit<ScriptHookEvent>(ScriptHookEvent{id, std::move(fields)});
-        }
-    }
-    return 0;
-}
-
-int EventsTrigger(lua_State* state) {
-    auto& host = *GetHost(state);
-    const StrID id{CheckedName(state, 1)};
-    const int payload_type = lua_type(state, 2);
-    if (payload_type == LUA_TTABLE) {
-        if (!ReadEventTable(state, 2, host.pending_event_fields)) {
-            host.pending_event_fields.clear();
-            luaL_error(
-                state,
-                "events.trigger table payload must map non-empty strings to finite numbers, strings, or booleans");
+                       Immediate
+                           ? "events.trigger table payload must map non-empty strings to finite numbers, strings, or "
+                             "booleans"
+                           : "events.emit table payload must map non-empty strings to finite numbers, strings, or "
+                             "booleans");
         }
         std::vector<std::pair<Str, LuauScalar>> fields = std::move(host.pending_event_fields);
         host.pending_event_fields.clear();
         if (host.pending) {
             host.pending->structured_events.push_back({id, std::move(fields), true});
-            return 0;
-        }
-        if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
-            const auto handlers = it->second;
-            for (const auto& handler : handlers) {
-                detail::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
+        } else if constexpr (Immediate) {
+            if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
+                const auto handlers = it->second;
+                for (const auto& handler : handlers) {
+                    detail::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
+                }
             }
+            NotifyScriptEventHook(host, id, fields, true);
+        } else {
+            host.ConnectStructuredEvents();
+            host.world.EventsBus().Emit<LuauStructuredEvent>(LuauStructuredEvent{id, std::move(fields), true});
         }
-        NotifyScriptEventHook(host, id, fields, true);
         return 0;
     }
     f64 payload = 0.0;
     const bool has_number = (payload_type != LUA_TNONE && payload_type != LUA_TNIL);
-    if (has_number) {
-        if (!ReadNumber(state, 2, payload)) {
-            luaL_error(state, "events.trigger payload must be nil, a finite number, or a table");
-        }
+    if (has_number && !ReadNumber(state, 2, payload)) {
+        luaL_error(state, Immediate ? "events.trigger payload must be nil, a finite number, or a table"
+                                    : "events.emit payload must be nil, a finite number, or a table");
     }
+    auto make_hook_fields = [&] {
+        std::vector<std::pair<Str, LuauScalar>> fields;
+        if (has_number) fields.emplace_back("value", LuauScalar{payload});
+        return fields;
+    };
     if (host.pending) {
         host.pending->events.push_back({id, payload});
+        if (host.script_event_hook) host.pending->hook_events.push_back({id, make_hook_fields(), true});
+    } else if constexpr (Immediate) {
+        if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
+            const auto handlers = it->second;
+            for (const auto& handler : handlers) detail::CallOne(host, handler.mod_id, handler.fn_ref, payload);
+        }
+        NotifyScriptEventHook(host, id, make_hook_fields(), true);
+    } else {
+        host.world.EventsBus().Emit<LuauNamedEvent>(id, payload);
         if (host.script_event_hook) {
-            std::vector<std::pair<Str, LuauScalar>> fields;
-            if (has_number) fields.emplace_back("value", LuauScalar{payload});
-            host.pending->hook_events.push_back({id, std::move(fields), true});
-        }
-        return 0;
-    }
-    if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
-        const auto handlers = it->second;
-        for (const auto& handler : handlers) {
-            detail::CallOne(host, handler.mod_id, handler.fn_ref, payload);
+            host.ConnectScriptHook();
+            host.world.EventsBus().Emit<ScriptHookEvent>(ScriptHookEvent{id, make_hook_fields()});
         }
     }
-    std::vector<std::pair<Str, LuauScalar>> fields;
-    if (has_number) fields.emplace_back("value", LuauScalar{payload});
-    NotifyScriptEventHook(host, id, fields, true);
     return 0;
+}
+
+int EventsEmit(lua_State* state) {
+    return DispatchLuaEvent<false>(state);
+}
+
+int EventsTrigger(lua_State* state) {
+    return DispatchLuaEvent<true>(state);
 }
 
 } // namespace

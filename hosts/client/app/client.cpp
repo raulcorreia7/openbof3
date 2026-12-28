@@ -129,8 +129,8 @@ void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
     for (const Str& path : paths) {
         const fs::path fs_path = PathFromUtf8(path);
         std::error_code ec;
-        auto raw =
-            fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+        auto raw = fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
+                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::MovieCapable());
         if (!raw) {
             throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
         }

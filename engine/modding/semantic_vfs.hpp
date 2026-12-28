@@ -3,6 +3,7 @@
 // Semantic VFS lookup status, pack blame conflict diagnostics, negative-cache invalidation,
 // and exclusive Layer 0 TotalConversion isolation.
 
+#include <engine/core/asset_store.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -153,6 +154,21 @@ public:
     [[nodiscard]] LookupResult ResolveWithFallback(core::StrView virtual_path, const HostFallbackFn& fallback,
                                                    const AssetValidatorFn& validator = {},
                                                    core::usize max_bytes = kDefaultMaxSemanticAssetBytes) const;
+
+    // Extensionless semantic-namespace resolution under the single mount-first precedence rule:
+    // highest-priority mount wins regardless of extension; within a mount, preferred extension wins.
+    [[nodiscard]] LookupResult ResolveSemantic(core::SemanticNamespace ns, core::StrView logical_id,
+                                               core::MovieResolveOptions movie_opts = {},
+                                               const AssetValidatorFn& validator = {},
+                                               core::usize max_bytes = 0u) const;
+
+    // Mount-first semantic resolution with host fallback ONLY when status == Missing and TotalConversion
+    // does not block host content fallback.
+    [[nodiscard]] LookupResult ResolveSemanticWithFallback(core::SemanticNamespace ns, core::StrView logical_id,
+                                                           const HostFallbackFn& fallback,
+                                                           core::MovieResolveOptions movie_opts = {},
+                                                           const AssetValidatorFn& validator = {},
+                                                           core::usize max_bytes = 0u) const;
 
     // Returns pack blame for a single virtual path (winner + overridden lower layers).
     [[nodiscard]] core::Opt<ConflictDiagnostic> Blame(core::StrView virtual_path) const;
