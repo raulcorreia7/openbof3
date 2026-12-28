@@ -2,22 +2,6 @@
 
 The engine owns the clock, runtime, assets, devices and module lifetime. A game supplies rules and presentation. Choose the installed SDK for independent modules or embed the source tree to access `sim::SimRuntime` and `core::memory::SlotMap`.
 
-## Scaffold a mod or game in one command
-
-Generate a ready-to-load, F6-hot-reloadable 2-stage strict Luau mod pack or a standalone, F7-hot-reloadable flat C11 `GameModuleApi` game project with [`tools/scaffold.py`](../../tools/scaffold.py):
-
-```sh
-# 2-stage strict Luau mod pack under mods/my-mod (F6 hot-reload)
-python3 tools/scaffold.py mod my-mod --author "Your Name"
-# or: just new-mod my-mod
-
-# Standalone flat C11 GameModuleApi game under games/my-game (F7 hot-reload)
-python3 tools/scaffold.py game my-game
-# or: just new-game my-game
-```
-
-Pass `--out <dir>` to place generated files elsewhere and `--force` to overwrite an existing directory.
-
 ## Build a C or C++ module
 
 From the checkout root, install the Linux host and SDK to a movable directory. Build the [external example](../tests/external) against that directory.
@@ -126,7 +110,7 @@ cmake --build build/io-consumer
 ctest --test-dir build/io-consumer --output-on-failure
 ```
 
-With `add_subdirectory(engine/core)`, opt into `CORE_BUILD_ZIP` for the zlib archive reader and `CORE_BUILD_PLATFORM` for native file adapters. The full engine enables both.
+With `add_subdirectory(engine/core)`, opt into `CORE_BUILD_ZIP` for the zlib archive reader. Add `engine/platform` with `ENGINE_BUILD_PLATFORM` for native file adapters. The full engine enables both.
 
 ### Cross-build checks
 

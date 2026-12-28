@@ -25,9 +25,12 @@ add_library(engine::primitives ALIAS engine_primitives)
 add_library(engine_io INTERFACE)
 target_link_libraries(engine_io INTERFACE $<BUILD_INTERFACE:engine::primitives>)
 add_library(engine::io ALIAS engine_io)
+add_library(engine_platform_os STATIC dummy.c)
+add_library(engine::platform_os ALIAS engine_platform_os)
+target_link_libraries(engine_platform_os PUBLIC engine::primitives)
 add_library(engine_core STATIC dummy.c)
 add_library(engine::core ALIAS engine_core)
-target_link_libraries(engine_core PUBLIC engine::io)
+target_link_libraries(engine_core PUBLIC engine::io engine::platform_os)
 add_library(engine_sim STATIC dummy.c)
 add_library(engine::sim ALIAS engine_sim)
 target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:engine_io>")
@@ -56,8 +59,10 @@ add_library(bof3_emi STATIC dummy.c)
 add_library(host_headless STATIC dummy.c)
 target_link_libraries(host_headless PRIVATE $<TARGET_NAME_IF_EXISTS:bof3_emi>)
 add_library(engine_io INTERFACE)
+add_library(engine_platform_os INTERFACE)
 add_library(engine_platform INTERFACE)
 add_library(engine_archive INTERFACE)
+target_link_libraries(engine_platform_os INTERFACE engine_io)
 target_link_libraries(engine_archive INTERFACE engine_platform)
 target_link_libraries(engine_core PRIVATE engine_archive)
 target_link_libraries(engine_io INTERFACE $<INSTALL_INTERFACE:engine_platform>)
@@ -156,6 +161,7 @@ engine_run_fixture(reverse FAIL
 		"forbidden gameplay base dependency: bof3_gameplay -> engine_core"
 		"host_headless -> bof3_emi"
 		"engine_io -> engine_platform"
+		"engine_platform_os -> engine_io"
 		"engine_archive -> engine_platform"
 		"content_localization -> bof3_formats"
 		"engine_sdk -> bof3_formats"

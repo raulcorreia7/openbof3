@@ -1,9 +1,9 @@
+#include <engine/core/log/log.hpp>
 #include <engine/core/profile.hpp>
 
 #include "renderer_impl.hpp"
 
 #include <array>
-#include <iostream>
 #include <memory>
 #include <utility>
 
@@ -362,7 +362,8 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
         return false;
     }
     state->last_shader_error.clear();
-    std::cout << "SDL_GPU driver=" << device.DriverName() << (window ? " swapchain" : " offscreen") << '\n';
+    ENGINE_LOG_INFO("renderer",
+                    Str{"SDL_GPU driver="} + Str{device.DriverName()} + (window ? " swapchain" : " offscreen"));
     m_impl = std::move(state);
     return true;
 }

@@ -118,13 +118,13 @@ void CommitStaging(ModuleStagingContext& ctx, SimRuntime& runtime) {
 
 namespace {
 
-[[nodiscard]] bool LogAndClose(core::DynLib& lib, StrView message) {
+[[nodiscard]] bool LogAndClose(platform::os::DynLib& lib, StrView message) {
     lib.Close();
     ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
     return false;
 }
 
-[[nodiscard]] bool ResolveModuleSymbol(core::DynLib& lib, cstr entry_symbol,
+[[nodiscard]] bool ResolveModuleSymbol(platform::os::DynLib& lib, cstr entry_symbol,
                                        const contract::GameModuleContract*& mod_api, Str& used_symbol) {
     void* sym = lib.Symbol(entry_symbol);
     if (sym == nullptr) {
@@ -158,14 +158,14 @@ template <typename HandoverT>
 
 void GameHost::CleanupShadowFile() noexcept {
     if (!m_shadow_path.empty()) {
-        core::RemoveLibraryFile(m_shadow_path);
+        platform::os::RemoveLibraryFile(m_shadow_path);
         m_shadow_path.clear();
     }
 }
 
 bool GameHost::OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation, ResolvedModule& out) {
     if (m_shadow_dir.empty()) {
-        auto dir = core::CreatePrivateTempDir("engine_hotreload_");
+        auto dir = platform::os::CreatePrivateTempDir("engine_hotreload_");
         if (!dir.has_value()) {
             ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create private shadow directory");
             return false;
@@ -174,14 +174,15 @@ bool GameHost::OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 
     }
 
     // Each host has a private directory. A failed reload can retry the same generation.
-    const Str shadow = core::CopyLibraryToShadowDir(resolved_source, m_shadow_dir, generation, ++m_shadow_sequence);
+    const Str shadow =
+        platform::os::CopyLibraryToShadowDir(resolved_source, m_shadow_dir, generation, ++m_shadow_sequence);
     if (shadow.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create shadow copy for game module");
         return false;
     }
 
     if (!OpenShadowLibrary(shadow, resolved_source, entry_symbol, out)) {
-        core::RemoveLibraryFile(shadow);
+        platform::os::RemoveLibraryFile(shadow);
         return false;
     }
     return true;
@@ -189,7 +190,7 @@ bool GameHost::OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 
 
 bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol, ResolvedModule& out,
                                  bool is_shadow) {
-    core::DynLib lib;
+    platform::os::DynLib lib;
     if (!lib.Open(shadow_path)) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to open shadow game module library");
         return false;
@@ -219,7 +220,7 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
     m_is_static = false;
     m_module_active = false;
 
-    m_has_source_mtime = core::QueryLibraryMtime(m_source_path, m_source_mtime);
+    m_has_source_mtime = platform::os::QueryLibraryMtime(m_source_path, m_source_mtime);
 
     internal::ModuleStagingContext staging{};
     internal::InitStagingBridge(staging, *this);
@@ -266,7 +267,7 @@ bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol, bool shadow_
     if (m_runtime.Dispatching()) return false;
     if (IsLoaded()) Unload();
 
-    const Str resolved = core::ResolveModulePath(path_or_stem);
+    const Str resolved = platform::os::ResolveModulePath(path_or_stem);
     if (resolved.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "game module path could not be resolved");
         return false;
@@ -333,7 +334,7 @@ void GameHost::Unload() {
     m_dynlib.Close();
     CleanupShadowFile();
     if (!m_shadow_dir.empty()) {
-        core::RemovePrivateTempDir(m_shadow_dir);
+        platform::os::RemovePrivateTempDir(m_shadow_dir);
         m_shadow_dir.clear();
     }
     m_source_path.clear();

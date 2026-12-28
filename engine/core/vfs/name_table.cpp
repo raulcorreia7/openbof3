@@ -9,16 +9,16 @@ using namespace core;
 
 namespace io {
 
-std::expected<NameTable, VfsError> NameTable::Build(const std::vector<std::string_view>& raw_names) {
+core::Expected<NameTable, VfsError> NameTable::Build(const std::vector<core::StrView>& raw_names) {
     NameTable table;
     table.m_files.reserve(raw_names.size());
-    std::set<std::string, std::less<>> seen_dirs;
+    std::set<core::Str, std::less<>> seen_dirs;
     for (usize i = 0; i < raw_names.size(); ++i) {
         auto path = NormalizePath(raw_names[i]);
         if (!path) return std::unexpected(VfsError::InvalidPath);
-        const std::string_view sv(*path);
-        for (auto slash = sv.find('/'); slash != std::string_view::npos; slash = sv.find('/', slash + 1)) {
-            const std::string_view dir = sv.substr(0, slash);
+        const core::StrView sv(*path);
+        for (auto slash = sv.find('/'); slash != core::StrView::npos; slash = sv.find('/', slash + 1)) {
+            const core::StrView dir = sv.substr(0, slash);
             if (!seen_dirs.contains(dir)) {
                 seen_dirs.emplace(dir);
             }
@@ -37,34 +37,34 @@ std::expected<NameTable, VfsError> NameTable::Build(const std::vector<std::strin
     return table;
 }
 
-std::optional<usize> NameTable::find(std::string_view path) const {
+core::Opt<usize> NameTable::find(core::StrView path) const {
     const auto it = std::ranges::lower_bound(m_files, path, {}, &Name::path);
     if (it == m_files.end() || it->path != path) return std::nullopt;
     return it->index;
 }
 
-bool NameTable::IsDirectory(std::string_view path) const {
+bool NameTable::IsDirectory(core::StrView path) const {
     return std::ranges::binary_search(m_dirs, path);
 }
 
-std::expected<std::vector<DirEntry>, VfsError> NameTable::List(std::string_view directory) const {
+core::Expected<std::vector<DirEntry>, VfsError> NameTable::List(core::StrView directory) const {
     if (!directory.empty() && !std::ranges::binary_search(m_dirs, directory))
         return std::unexpected(VfsError::NotFound);
 
-    const std::string prefix = directory.empty() ? std::string() : std::string(directory) + '/';
+    const core::Str prefix = directory.empty() ? core::Str() : core::Str(directory) + '/';
     constexpr char kAfterSlash = static_cast<char>('/' + 1);
-    std::string skip_key;
+    core::Str skip_key;
     std::vector<DirEntry> entries;
 
     auto collect = [&](const auto& items, auto proj, bool is_dir) {
         auto it = prefix.empty() ? items.begin() : std::ranges::lower_bound(items, prefix, {}, proj);
         while (it != items.end()) {
-            const std::string_view full = proj(*it);
+            const core::StrView full = proj(*it);
             if (!full.starts_with(prefix)) break;
-            const std::string_view rest = full.substr(prefix.size());
+            const core::StrView rest = full.substr(prefix.size());
             const auto slash = rest.find('/');
-            if (slash == std::string_view::npos) {
-                entries.push_back({std::string(rest), is_dir});
+            if (slash == core::StrView::npos) {
+                entries.push_back({core::Str(rest), is_dir});
                 ++it;
                 continue;
             }
@@ -74,8 +74,8 @@ std::expected<std::vector<DirEntry>, VfsError> NameTable::List(std::string_view 
         }
     };
 
-    collect(m_files, [](const Name& n) noexcept -> std::string_view { return n.path; }, false);
-    collect(m_dirs, [](const std::string& d) noexcept -> std::string_view { return d; }, true);
+    collect(m_files, [](const Name& n) noexcept -> core::StrView { return n.path; }, false);
+    collect(m_dirs, [](const core::Str& d) noexcept -> core::StrView { return d; }, true);
     std::ranges::sort(entries);
     return entries;
 }

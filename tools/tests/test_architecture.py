@@ -103,6 +103,10 @@ class ArchitectureTests(unittest.TestCase):
                 "std::uint8_t value;",
                 "no-raw-scalars",
             ),
+            "engine/core/dynlib_posix.cpp": (
+                "auto load = &dlopen;",
+                "no-platform-calls",
+            ),
             "engine/core/leak.cpp": (
                 'const char *hero = "Ryu";',
                 "no-game-leaks-in-engine",
@@ -158,8 +162,8 @@ class ArchitectureTests(unittest.TestCase):
             ),
             "engine/platform/sdl/window.cpp": "SDL_Window *window;",
             "engine/rhi/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
-            "engine/core/dynlib_posix.cpp": "auto load = &dlopen;",
-            "engine/core/fs/adapter.cpp": "std::ifstream input;",
+            "engine/platform/posix/dynlib.cpp": "auto load = &dlopen;",
+            "engine/platform/fs/adapter.cpp": "std::ifstream input;",
             "games/sample/simulation.hpp": 'const char *name = "SDL_GPU";',
             "engine/core/scalars.hpp": "using u32 = std::uint32_t;",
             "engine/core/audio_synth.h": "uint32_t frames;",

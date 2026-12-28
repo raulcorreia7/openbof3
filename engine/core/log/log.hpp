@@ -3,7 +3,6 @@
 // Structured per-subsystem logging with runtime global and per-channel log-level filtering.
 // Thread-safe, lock-free fast path on filtered messages, zero heap allocations for <= 512 B lines.
 
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <array>

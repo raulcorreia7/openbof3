@@ -119,12 +119,6 @@ packs="/path/to/your/packs"
 build/linux-release/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.zip" --mod "$packs/faithful-menus-01.zip"
 ```
 
-For a complete edition, use the [catalog launcher](../../games/bof3/tools/edition.py). It verifies sizes, SHA-256 digests, manifests and texture keys. Pass the catalog alone for verification. The default loads only the textures. Add `--profile` **before the catalog** to include the edition’s display archive and render replacement detail at 4×. The client’s own `--profile DIR` argument still selects a save directory.
-
-```sh
-python3 games/bof3/tools/edition.py --profile "$packs/catalog.json" build/linux-release/bin/openbof --disc "$BOF3_DISC"
-```
-
 A v1 texture ZIP archive has a root `mod.toml` with `api_version = 1`, `textures = true`, a name and an ID equal to the filename stem. Place RGB or RGBA PNGs under `media/render/<width>x<height>-<hash>.png`. Use the native dimensions in the key and exactly four times those dimensions in the image. The hash is 16 lowercase hex digits of FNV-1a64 over the native decoded RGBA bytes, including the palette choice and original mask bit. A raw, tightly packed 4× RGBA8 file with the same stem and `.rgba` extension wins over a PNG in the same pack.
 
 A later pack wins for the same key. Missing keys retain the original pixels. F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. Without a display archive the renderer filters each 4×4 block to one native texel.
@@ -192,11 +186,10 @@ The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, i
 
 ### Cooked campaign packs and UI backends
 
-Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)) and verify its manifest and checksums with [`cook.py`](../../tools/cook/cook.py):
+Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)):
 
 ```sh
 build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
-python3 -B tools/cook/cook.py verify build/bof3_campaign.zip
 ```
 
 Boot the cooked archive directly without `bof3_importer.so` in either host. [`content.cpp`](../../games/bof3/render/scene/content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
@@ -212,7 +205,7 @@ Presentation uses the native renderer overlay path by default, with optional Rml
 
 Currently implemented in code:
 
-- `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
+- `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::SupportsSwapchainComposition`, `rhi::Device::ConfigureSwapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::GetSwapchainComposition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `SwapchainFormat` and `AcquireSwapchainTexture` without leaking SDL headers into public interfaces.
 - `client::TonemapOperator`, `client::TonemapParams`, `client::AgxTonemap`, `client::Aces20Tonemap`, and `client::ApplyTonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
 - Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
@@ -220,19 +213,6 @@ Planned / target (not yet wired in runtime presentation):
 
 - Physical HDR monitor calibration and replacement-texture brightmap pack authoring.
 
-## Reproduce the evidence
-
-To stop the Save and Load route at the first Yraall capture, run `python3 games/bof3/tools/replay.py save-and-load --through yraall --capture-only` with `BOF3_DISC` set and both hosts built. This keeps the original commands through tick 48,500. Partial evidence compares both current runs and omits the full recording’s end-of-route card and audio expectations.
-
-Check all bundled recordings without starting either game. To review an existing run, pass one or more explicit evidence files. Both commands work offline.
-
-```sh
-python3 -B games/bof3/tools/replay.py --preflight
-python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
-```
-
-For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
-
-Run `python3 -B games/bof3/tools/replay.py new-game --reference-bin /path/to/reference` with `BOF3_DISC` set to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-dev JOBS=4`.
+## Offscreen verification
 
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.

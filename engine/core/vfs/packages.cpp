@@ -16,9 +16,9 @@ class PackagePlanner {
 public:
     explicit PackagePlanner(const std::vector<Package>& packages) : m_packages(packages) {}
 
-    [[nodiscard]] std::expected<std::vector<PlannedPackage>, PackageProblem>
-    Run(PackageOrder order, std::vector<std::string>* replaced_ids) {
-        std::set<std::string> dropped;
+    [[nodiscard]] core::Expected<std::vector<PlannedPackage>, PackageProblem>
+    Run(PackageOrder order, std::vector<core::Str>* replaced_ids) {
+        std::set<core::Str> dropped;
         const std::vector<core::usize> active = CollectActiveIndices(dropped);
         if (auto dup = IndexActivePackages(active); !dup) return std::unexpected(dup.error());
         for (const auto& [id, index] : m_by_id) {
@@ -36,10 +36,10 @@ public:
     }
 
 private:
-    [[nodiscard]] std::vector<core::usize> CollectActiveIndices(std::set<std::string>& dropped) const {
-        std::set<std::string_view> replaced_targets;
+    [[nodiscard]] std::vector<core::usize> CollectActiveIndices(std::set<core::Str>& dropped) const {
+        std::set<core::StrView> replaced_targets;
         for (const Package& p : m_packages) {
-            for (const std::string& rep : p.replaces) {
+            for (const core::Str& rep : p.replaces) {
                 if (!rep.empty() && rep != p.id) replaced_targets.insert(rep);
             }
         }
@@ -55,8 +55,8 @@ private:
         return active;
     }
 
-    [[nodiscard]] std::expected<void, PackageProblem> IndexActivePackages(const std::vector<core::usize>& active) {
-        std::set<std::string_view> duplicates;
+    [[nodiscard]] core::Expected<void, PackageProblem> IndexActivePackages(const std::vector<core::usize>& active) {
+        std::set<core::StrView> duplicates;
         for (core::usize pos = 0u; pos < active.size(); ++pos) {
             const core::usize idx = active[pos];
             const Package& p = m_packages[idx];
@@ -67,12 +67,12 @@ private:
             }
         }
         if (!duplicates.empty()) {
-            return ProblemErr({PackageProblem::Kind::DuplicateId, std::string(*duplicates.begin()), {}});
+            return ProblemErr({PackageProblem::Kind::DuplicateId, core::Str(*duplicates.begin()), {}});
         }
         return {};
     }
 
-    [[nodiscard]] std::expected<void, PackageProblem> ComputeAllLevels() {
+    [[nodiscard]] core::Expected<void, PackageProblem> ComputeAllLevels() {
         for (const auto& [id, index] : m_by_id) {
             if (auto level = LevelOf(m_packages[index]); !level) {
                 return std::unexpected(level.error());
@@ -85,7 +85,7 @@ private:
         struct RankedEntry {
             core::u32 level = 0u;
             core::u8 tie_break_rank = 0u;
-            std::string_view id{};
+            core::StrView id{};
         };
         std::vector<RankedEntry> ranked;
         ranked.reserve(m_by_id.size());
@@ -96,7 +96,7 @@ private:
         std::vector<PlannedPackage> plan;
         plan.reserve(ranked.size());
         for (const RankedEntry& e : ranked) {
-            plan.push_back(PlannedPackage{std::string(e.id), e.level});
+            plan.push_back(PlannedPackage{core::Str(e.id), e.level});
         }
         return plan;
     }
@@ -118,7 +118,7 @@ private:
         const Package& p = m_packages[active[active_pos]];
         std::vector<core::usize> predecessors;
         predecessors.reserve(p.depends.size() + p.optional_depends.size() + p.after.size());
-        const auto add_predecessor = [&](const std::string& id) {
+        const auto add_predecessor = [&](const core::Str& id) {
             if (const auto found = m_by_id.find(id); found != m_by_id.end()) {
                 predecessors.push_back(m_active_pos.at(found->second));
             }
@@ -134,7 +134,7 @@ private:
         plan.push_back({p.id, *m_levels.at(p.id)});
     }
 
-    [[nodiscard]] std::expected<void, PackageProblem> CheckPackage(const Package& p) const {
+    [[nodiscard]] core::Expected<void, PackageProblem> CheckPackage(const Package& p) const {
         for (const auto& need : p.depends) {
             const auto found = m_by_id.find(need.id);
             if (found == m_by_id.end()) {
@@ -158,7 +158,7 @@ private:
         return {};
     }
 
-    [[nodiscard]] std::expected<core::u32, PackageProblem> LevelOf(const Package& p) {
+    [[nodiscard]] core::Expected<core::u32, PackageProblem> LevelOf(const Package& p) {
         if (const auto known = m_levels.find(p.id); known != m_levels.end()) {
             if (!known->second) return ProblemErr({PackageProblem::Kind::Cycle, p.id, {}});
             return *known->second;
@@ -166,7 +166,7 @@ private:
         m_levels[p.id] = std::nullopt; // on the current path
 
         core::u32 level = 0u;
-        const auto follow = [&](const std::string& id) -> std::expected<void, PackageProblem> {
+        const auto follow = [&](const core::Str& id) -> core::Expected<void, PackageProblem> {
             const auto found = m_by_id.find(id);
             if (found == m_by_id.end()) return {}; // an absent optional/after entry imposes nothing
             const auto below = LevelOf(m_packages[found->second]);
@@ -189,15 +189,15 @@ private:
     }
 
     const std::vector<Package>& m_packages;
-    std::map<std::string, core::usize, std::less<>> m_by_id;
+    std::map<core::Str, core::usize, std::less<>> m_by_id;
     std::map<core::usize, core::usize> m_active_pos;
-    std::map<std::string, std::optional<core::u32>, std::less<>> m_levels;
+    std::map<core::Str, core::Opt<core::u32>, std::less<>> m_levels;
 };
 
 } // namespace internal
 
-std::expected<std::vector<PlannedPackage>, PackageProblem>
-PlanPackages(const std::vector<Package>& packages, PackageOrder order, std::vector<std::string>* replaced_ids) {
+core::Expected<std::vector<PlannedPackage>, PackageProblem>
+PlanPackages(const std::vector<Package>& packages, PackageOrder order, std::vector<core::Str>* replaced_ids) {
     return internal::PackagePlanner(packages).Run(order, replaced_ids);
 }
 

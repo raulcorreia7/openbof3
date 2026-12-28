@@ -3,9 +3,9 @@
 // Single concrete, non-templated Arena + 16-byte ArenaTemp + 2-slot TLS Scratch + FrameArena.
 
 #include <engine/core/memory/heap_box.hpp>
-#include <engine/core/platform_constants.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/platform/constants.hpp>
 
 #include <array>
 #include <bit>
@@ -31,11 +31,11 @@
 
 namespace core::memory {
 
-using core::kDefaultAreaReserveBytes;
-using core::kDefaultFrameReservePerBuffer;
-using core::kDefaultScratchReserveBytes;
-inline constexpr usize kDefaultVirtualReserve = kDefaultArenaReserveBytes;
-inline constexpr usize kDefaultVirtualCommitGranularity = kDefaultArenaCommitGranularity;
+using platform::os::kDefaultAreaReserveBytes;
+using platform::os::kDefaultFrameReservePerBuffer;
+using platform::os::kDefaultScratchReserveBytes;
+inline constexpr usize kDefaultVirtualReserve = platform::os::kDefaultArenaReserveBytes;
+inline constexpr usize kDefaultVirtualCommitGranularity = platform::os::kDefaultArenaCommitGranularity;
 inline constexpr usize kDefaultScratchRetainBytes = usize{256} * kBytesPerKiB;
 
 enum class MemTag : u8 {

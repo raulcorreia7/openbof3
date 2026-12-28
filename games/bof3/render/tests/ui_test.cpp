@@ -4,9 +4,9 @@
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/view_model_snapshot.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
-#include <engine/core/fs/directory_mount.hpp>
-#include <engine/core/iso/mount.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/iso/mount.hpp>
 
 #include "../scene/qol_actions.hpp"
 

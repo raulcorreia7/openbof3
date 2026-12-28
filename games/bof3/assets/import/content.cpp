@@ -1,6 +1,6 @@
 #include <bof3/assets/import/disc_mount.hpp>
-#include <engine/core/fs/directory_mount.hpp>
-#include <engine/core/zip/file_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 
 #include "area_sprites.hpp"
 #include "catalog.hpp"

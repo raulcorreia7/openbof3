@@ -94,12 +94,12 @@ struct Media::Playlist {
     f64 video_position = 0;
     bool video = false;
 
-    bool OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names);
-    bool LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+    bool OpenCatalog(const platform::os::DynLib& adapter, cstr source, std::vector<Str>& names);
+    bool LoadAudioAssets(const platform::os::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                          std::vector<Str>* catalog, bool load_clips = true);
-    bool OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask);
-    bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, core::memory::HeapBox<Movie>& movie_out,
-                             SoundWorld& audio, u32& opening_skip_mask);
+    bool OpenDiscIntro(const platform::os::DynLib& adapter, u32& opening_skip_mask);
+    bool OpenConfiguredMovie(const platform::os::DynLib& adapter, cstr movie_path,
+                             core::memory::HeapBox<Movie>& movie_out, SoundWorld& audio, u32& opening_skip_mask);
     static Track Decode(MediaApi api, void* catalog, u32 id);
     void Update(const sim::RenderFrameOutput& frame);
     static void Mix(void* user, float* output, u32 count, u32 channels, u32);

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/types.hpp>
 
 #include <array>

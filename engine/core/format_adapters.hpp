@@ -1,7 +1,6 @@
 #pragma once
 
 #include <engine/core/asset_store.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <limits>

@@ -176,16 +176,7 @@ using InternalFetchFn = std::function<Expected<UpdateFetchResponse, Str>(StrView
     return text;
 }
 
-[[nodiscard]] bool ParseU32Strict(StrView text, u32& out) noexcept {
-    if (text.empty()) return false;
-    for (const c8 ch : text) {
-        if (!IsAsciiDigit(ch)) return false;
-    }
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && ptr == text.data() + text.size();
-}
-
-[[nodiscard]] bool ParseU64Strict(StrView text, u64& out) noexcept {
+template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrView text, T& out) noexcept {
     if (text.empty()) return false;
     for (const c8 ch : text) {
         if (!IsAsciiDigit(ch)) return false;
@@ -204,8 +195,8 @@ using InternalFetchFn = std::function<Expected<UpdateFetchResponse, Str>(StrView
 [[nodiscard]] i32 ComparePrereleaseSegment(StrView lhs, StrView rhs) noexcept {
     u64 lnum = 0u;
     u64 rnum = 0u;
-    const bool lhs_num = ParseU64Strict(lhs, lnum);
-    const bool rhs_num = ParseU64Strict(rhs, rnum);
+    const bool lhs_num = ParseUnsignedStrict(lhs, lnum);
+    const bool rhs_num = ParseUnsignedStrict(rhs, rnum);
     if (lhs_num && rhs_num) {
         if (lnum != rnum) return lnum < rnum ? -1 : 1;
         return 0;
@@ -784,7 +775,7 @@ Opt<SemanticVersion> ParseVersion(StrView text) {
         if (count >= kMaxVersionParts) return std::nullopt;
         const usize dot = text.find('.', pos);
         const StrView seg = dot == StrView::npos ? text.substr(pos) : text.substr(pos, dot - pos);
-        if (!ParseU32Strict(seg, parts[count])) return std::nullopt;
+        if (!ParseUnsignedStrict(seg, parts[count])) return std::nullopt;
         ++count;
         if (dot == StrView::npos) break;
         pos = dot + 1u;

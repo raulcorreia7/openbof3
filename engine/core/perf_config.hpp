@@ -4,7 +4,7 @@
 // All non-vanilla presentation and async-background optimizations are forced OFF when
 // deterministic_mode or vanilla_mode is enabled.
 
-#include <engine/core/math.hpp>
+#include <engine/core/scalars.hpp>
 
 #include <algorithm>
 

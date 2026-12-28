@@ -2,7 +2,8 @@
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
+#include <engine/core/types.hpp>
 
 #include <array>
 #include <vector>

@@ -149,34 +149,40 @@ std::vector<Enemy> RollDynamicEncounterPack(const ScalingRuntimeState& state, co
     return pack;
 }
 
-::core::i64 ScaleBattleAbilityDamage(const ScalingRuntimeState& state, sim::scaling::AbilityScaleRequest req) noexcept {
-    if (!state.IsActive() || req.value <= 0) return req.value;
+namespace {
+
+template <class Req, class BuildPlanFn>
+[[nodiscard]] ::core::i64 ResolveScaledBattleValue(const ScalingRuntimeState& state, Req req,
+                                                   BuildPlanFn&& build_plan) noexcept {
     req.curve = state.active_curve;
     req.world_tier = state.dragon_tier;
     req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
     req.cap = state.vanilla_caps ? kClassicDamageCap : sim::scaling::kDamageCapUncapped;
     req.config = &state.config;
-    return sim::scaling::ScalingSystem::ResolveOnce(sim::scaling::ScalingSystem::BuildAbilityPlan(req));
+    return sim::scaling::ScalingSystem::ResolveOnce(build_plan(req));
+}
+
+} // namespace
+
+::core::i64 ScaleBattleAbilityDamage(const ScalingRuntimeState& state, sim::scaling::AbilityScaleRequest req) noexcept {
+    if (!state.IsActive() || req.value <= 0) return req.value;
+    return ResolveScaledBattleValue(state, req, [](const sim::scaling::AbilityScaleRequest& r) noexcept {
+        return sim::scaling::ScalingSystem::BuildAbilityPlan(r);
+    });
 }
 
 ::core::i64 ScaleBattleHealAmount(const ScalingRuntimeState& state, sim::scaling::HealScaleRequest req) noexcept {
     if (!state.IsActive() || req.value == 0) return req.value;
-    req.curve = state.active_curve;
-    req.world_tier = state.dragon_tier;
-    req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
-    req.cap = state.vanilla_caps ? kClassicDamageCap : sim::scaling::kDamageCapUncapped;
-    req.config = &state.config;
-    return sim::scaling::ScalingSystem::ResolveOnce(sim::scaling::ScalingSystem::BuildHealPlan(req));
+    return ResolveScaledBattleValue(state, req, [](const sim::scaling::HealScaleRequest& r) noexcept {
+        return sim::scaling::ScalingSystem::BuildHealPlan(r);
+    });
 }
 
 ::core::i64 ScaleBattleItemEffect(const ScalingRuntimeState& state, sim::scaling::ItemScaleRequest req) noexcept {
     if (!state.IsActive() || req.value <= 0) return req.value;
-    req.curve = state.active_curve;
-    req.world_tier = state.dragon_tier;
-    req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
-    req.cap = state.vanilla_caps ? kClassicDamageCap : sim::scaling::kDamageCapUncapped;
-    req.config = &state.config;
-    return sim::scaling::ScalingSystem::ResolveOnce(sim::scaling::ScalingSystem::BuildItemPlan(req));
+    return ResolveScaledBattleValue(state, req, [](const sim::scaling::ItemScaleRequest& r) noexcept {
+        return sim::scaling::ScalingSystem::BuildItemPlan(r);
+    });
 }
 
 ::core::i32 EvaluateUnifiedPhysicalCritPct(const ScalingRuntimeState& state, ::core::i64 raw_chance,

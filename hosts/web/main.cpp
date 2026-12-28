@@ -1,11 +1,11 @@
 #include <engine/core/constants.hpp>
-#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <engine/core/zip/file_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/runtime.hpp>
 

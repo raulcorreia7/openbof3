@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/types.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 namespace io {
@@ -36,7 +36,7 @@ struct ZipLimits {
 // Stored entries stream full-entry CRC32 pre-verification in bounded 64 KiB chunks
 // before returning a random-access sliced ByteSource; compressed entries own their
 // decoded bytes, checked against size and CRC.
-[[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
+[[nodiscard]] core::Expected<std::shared_ptr<const io::Mount>, io::VfsError>
 MakeZipMount(std::shared_ptr<const io::ByteSource> source, ZipLimits limits = {});
 
 } // namespace io

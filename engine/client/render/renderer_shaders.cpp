@@ -1,5 +1,6 @@
 #include <engine/client/shader_library.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/log/log.hpp>
 #include <engine/core/profile.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
@@ -7,7 +8,6 @@
 
 #include <array>
 #include <cstddef>
-#include <iostream>
 
 namespace client::internal {
 
@@ -173,7 +173,7 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             if (error_out) {
                 *error_out = res.error.empty() ? Str{"Scene shader compilation failed"} : res.error;
             }
-            std::cerr << (error_out ? *error_out : Str{"Scene shader compilation failed"}) << '\n';
+            ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : StrView{"Scene shader compilation failed"});
             return std::nullopt;
         }
     }

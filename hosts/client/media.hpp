@@ -1,18 +1,17 @@
 #pragma once
 
 #include <engine/client/audio.hpp>
-#include <engine/core/dynlib.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/platform/dynlib.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-#include <map>
+#include <ankerl/unordered_dense.h>
 #include <vector>
 
 namespace client {
 
 using core::cstr;
-using core::DynLib;
 using core::f64;
 using core::i16;
 using core::Span;
@@ -20,6 +19,7 @@ using core::Str;
 using core::u32;
 using core::u64;
 using core::Vec3;
+using platform::os::DynLib;
 
 enum class MoviePlaybackState : core::u8 {
     Idle = 0,
@@ -35,7 +35,7 @@ public:
     Media(const Media&) = delete;
     Media& operator=(const Media&) = delete;
 
-    [[nodiscard]] bool Open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
+    [[nodiscard]] bool Open(const platform::os::DynLib& adapter, cstr source, cstr movie_path = nullptr,
                             std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0,
                             const io::AsyncVFS* vfs = nullptr, bool capture_pcm = false);
     // A host-owned opening precedes the first game tick. Catalog previews run in the game.
@@ -79,8 +79,8 @@ private:
     core::usize m_last_trigger_count = 0u;
     u32 m_opening_skip_mask = 0;
     std::vector<core::AudioClip> m_clips;
-    std::map<u64, core::AudioClip> m_bank_clips;
-    std::map<u64, VoiceHandle> m_voice_handles;
+    ankerl::unordered_dense::map<u64, core::AudioClip> m_bank_clips;
+    ankerl::unordered_dense::map<u64, VoiceHandle> m_voice_handles;
     Str m_attached_synth_name;
     // Close the callback stream before freeing the immutable clips and movie queue.
     core::memory::HeapBox<client::SoundWorld> m_audio;

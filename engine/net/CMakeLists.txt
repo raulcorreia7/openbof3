@@ -5,17 +5,8 @@ set(_engine_net_sources
 	loopback.cpp
 	input_sync.cpp
 	session.cpp
+	udp_transport.cpp
 )
-
-if(EMSCRIPTEN)
-	list(APPEND _engine_net_sources udp_stub.cpp)
-elseif(WIN32)
-	list(APPEND _engine_net_sources udp_win32.cpp)
-elseif(UNIX)
-	list(APPEND _engine_net_sources udp_posix.cpp)
-else()
-	list(APPEND _engine_net_sources udp_stub.cpp)
-endif()
 
 engine_library(engine_net
 	ALIAS engine::net
@@ -30,12 +21,9 @@ engine_library(engine_net
 		engine::core
 	PRIVATE_LIBS
 		engine::primitives
+		engine::platform_os
 		ankerl::unordered_dense
 )
-
-if(WIN32)
-	target_link_libraries(engine_net PRIVATE ws2_32)
-endif()
 
 if(BUILD_TESTING)
 	engine_test(engine_net_tests

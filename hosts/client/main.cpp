@@ -1,6 +1,6 @@
-#include <engine/core/dynlib.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/dynlib.hpp>
 
 #include "app/client.hpp"
 #include "app/options.hpp"
@@ -15,9 +15,9 @@ using core::PathToUtf8;
 namespace {
 
 int RunCookPack(const Options& options) {
-    Str resolved = core::ResolveModulePath(options.adapter);
+    Str resolved = platform::os::ResolveModulePath(options.adapter);
     if (resolved.empty()) resolved = options.adapter;
-    core::DynLib adapter;
+    platform::os::DynLib adapter;
     if (!adapter.Open(resolved)) {
         throw std::runtime_error("cannot open content adapter " + options.adapter);
     }

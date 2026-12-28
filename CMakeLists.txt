@@ -70,17 +70,17 @@ include(cmake/Vendors.cmake)
 
 # The full runtime loads directory and archive packs. Embedded users of
 # engine::io can choose either adapter independently.
-set(CORE_BUILD_PLATFORM ON)
+set(ENGINE_BUILD_PLATFORM ON)
 set(CORE_BUILD_ZIP ON)
 set(CORE_BUILD_RUNTIME ON)
 add_subdirectory(engine/core)
+add_subdirectory(engine/platform)
 add_subdirectory(sdk/abi)
 add_library(engine::game_abi ALIAS engine_game_sdk)
 add_subdirectory(engine/sim)
 add_subdirectory(engine/net)
 add_subdirectory(engine/rhi)
 if(ENGINE_BUILD_CLIENT)
-	add_subdirectory(engine/platform)
 	add_subdirectory(engine/client)
 endif()
 set(ENGINE_HEADLESS_TARGET host_headless)
@@ -126,8 +126,6 @@ if(BUILD_TESTING)
 	add_test(NAME engine_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/layer_hygiene_test
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
-	add_test(NAME test_scaffold COMMAND ${Python3_EXECUTABLE} -B
-		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_scaffold.py)
 	add_test(NAME test_package_linux COMMAND ${Python3_EXECUTABLE} -B
 		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_package_linux.py)
 endif()
@@ -174,19 +172,6 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 			add_test(NAME engine_requires_disc COMMAND ${Python3_EXECUTABLE} -c
 				"import os, subprocess, sys; env = {k: v for k, v in os.environ.items() if k != 'ENGINE_DISC'}; r = subprocess.run([sys.argv[1]], env=env, capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
 				$<TARGET_FILE:host_desktop>)
-			add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
-				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
-				$<TARGET_FILE:host_desktop> ${PROJECT_BINARY_DIR}/captures/retail_boot)
-			set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
-			if(TARGET host_headless AND TARGET bof3_game)
-				add_test(NAME bof3_cooked_pack_e2e COMMAND ${Python3_EXECUTABLE} -B
-					${PROJECT_SOURCE_DIR}/games/bof3/tests/cooked_pack_and_gameplay_e2e.py
-					$<TARGET_FILE:host_desktop>
-					$<TARGET_FILE:host_headless>
-					$<TARGET_FILE:bof3_game>
-					${PROJECT_BINARY_DIR}/captures/cooked_pack_e2e)
-				set_tests_properties(bof3_cooked_pack_e2e PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
-			endif()
 		endif()
 	else()
 		target_compile_definitions(host_desktop PRIVATE

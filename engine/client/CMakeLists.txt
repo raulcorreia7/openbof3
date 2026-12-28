@@ -207,7 +207,7 @@ endif()
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
-	set(client_test_names interpolation shader_library ui platform display_layout settings menu_registry visual_fx updater)
+	set(client_test_names presentation ui platform settings_menu visual_fx updater)
 	if(TARGET RmlUi::Core)
 		list(APPEND client_test_names rml_backend)
 	endif()

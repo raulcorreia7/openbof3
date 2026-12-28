@@ -1,12 +1,8 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
-#include <expected>
-#include <optional>
-#include <string>
-#include <string_view>
 #include <vector>
 
 namespace io {
@@ -17,23 +13,23 @@ namespace io {
 class NameTable {
 public:
     // Normalizes each raw name; position i of the input is index i in find().
-    static std::expected<NameTable, VfsError> Build(const std::vector<std::string_view>& raw_names);
+    static core::Expected<NameTable, VfsError> Build(const std::vector<core::StrView>& raw_names);
 
     // Normalize alias endpoints and reject duplicate names and cycles before publishing a mount.
-    static std::expected<NameTable, VfsError> BuildAliases(std::vector<PathAlias>& aliases);
+    static core::Expected<NameTable, VfsError> BuildAliases(std::vector<PathAlias>& aliases);
 
-    [[nodiscard]] std::optional<core::usize> find(std::string_view path) const;
-    [[nodiscard]] bool IsDirectory(std::string_view path) const;
-    [[nodiscard]] std::expected<std::vector<DirEntry>, VfsError> List(std::string_view directory) const;
+    [[nodiscard]] core::Opt<core::usize> find(core::StrView path) const;
+    [[nodiscard]] bool IsDirectory(core::StrView path) const;
+    [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const;
 
 private:
     struct Name {
-        std::string path;
+        core::Str path;
         core::usize index;
     };
 
-    std::vector<Name> m_files;       // sorted by path
-    std::vector<std::string> m_dirs; // sorted, without the root
+    std::vector<Name> m_files;     // sorted by path
+    std::vector<core::Str> m_dirs; // sorted, without the root
 };
 
 } // namespace io

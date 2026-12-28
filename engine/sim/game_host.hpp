@@ -5,8 +5,8 @@
 // (zero C++ STL across DLL boundary, versioned serialized state handover, flat POD
 // event bridge, 5-tier arena/TLSF, and structured logging).
 
-#include <engine/core/dynlib.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/platform/dynlib.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -109,7 +109,7 @@ private:
     };
 
     struct ResolvedModule {
-        core::DynLib lib;
+        platform::os::DynLib lib;
         Str shadow;
         Str resolved_source;
         Str entry_symbol;
@@ -202,7 +202,7 @@ private:
     usize m_instance_alignment{};
     bool m_module_active{};
 
-    core::DynLib m_dynlib;
+    platform::os::DynLib m_dynlib;
     Str m_shadow_dir;
     u64 m_shadow_sequence{};
     Str m_shadow_path;

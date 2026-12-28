@@ -3,7 +3,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(EngineCore LANGUAGES CXX)
 endif()
 
-option(CORE_BUILD_PLATFORM "Build the host/platform filesystem adapters" OFF)
 option(CORE_BUILD_ZIP "Build the archive reader over portable byte sources" OFF)
 option(CORE_BUILD_RUNTIME "Build the engine_core shared runtime library" OFF)
 
@@ -66,7 +65,6 @@ engine_library(engine_primitives
 		checked.hpp
 		constants.hpp
 		hash.hpp
-		platform_constants.hpp
 		quad_geometry.hpp
 		record.hpp
 		strings.hpp
@@ -125,44 +123,6 @@ if(CORE_BUILD_ZIP)
 	)
 endif()
 
-if(CORE_BUILD_PLATFORM)
-	if(WIN32)
-		set(engine_platform_os_source fs/windows.cpp fs/windows_files.cpp)
-	else()
-		set(engine_platform_os_source fs/posix.cpp)
-	endif()
-	engine_library(engine_platform
-		ALIAS engine::platform
-		HEADER_BASE "${_engine_root}"
-		SOURCES
-			fs/directory_mount.cpp
-			fs/files.cpp
-			iso/mount.cpp
-			fs/source_mount.cpp
-			fs/writable_directory.cpp
-			${engine_platform_os_source}
-		HEADERS
-			fs/directory_mount.hpp
-			fs/files.hpp
-			iso/mount.hpp
-			fs/source_mount.hpp
-			fs/writable_directory.hpp
-		PUBLIC_LIBS engine::io
-		PRIVATE_LIBS engine::paths
-	)
-	if(CORE_BUILD_ZIP)
-		target_sources(engine_platform
-			PRIVATE zip/file_mount.cpp
-			PUBLIC
-				FILE_SET HEADERS
-				BASE_DIRS "${_engine_root}"
-				FILES zip/file_mount.hpp
-		)
-		target_compile_definitions(engine_platform PRIVATE ENGINE_PLATFORM_HAS_ZIP=1)
-		target_link_libraries(engine_platform PUBLIC engine::archive)
-	endif()
-endif()
-
 if(CORE_BUILD_RUNTIME)
 	find_package(Threads REQUIRED)
 	if(NOT TARGET ZLIB::ZLIB)
@@ -202,23 +162,17 @@ if(CORE_BUILD_RUNTIME)
 		image/image.cpp
 		image/ktx2.cpp
 		image/png_encode.cpp
-		dynlib_common.cpp
+		log/log.cpp
+		log/filter.cpp
 	)
 	if(EMSCRIPTEN)
 		list(APPEND _engine_core_sources
-			log/emscripten.cpp
-			jobs/emscripten.cpp
-			video/webm_emscripten.cpp
-			zstd/codec_emscripten.cpp
-			memory/arena_vm_emscripten.cpp
-			dynlib_emscripten.cpp
-			hardware_caps_emscripten.cpp
-			clock_emscripten.cpp
+			jobs/single_threaded.cpp
+			video/webm_stub.cpp
+			zstd/codec_zlib.cpp
 		)
 	else()
 		list(APPEND _engine_core_sources
-			log/log.cpp
-			log/filter.cpp
 			jobs/jobs.cpp
 			jobs/dispatch.cpp
 			zstd/codec.cpp
@@ -229,12 +183,7 @@ if(CORE_BUILD_RUNTIME)
 				video/webm_demux.cpp
 			)
 		else()
-			list(APPEND _engine_core_sources video/webm_emscripten.cpp)
-		endif()
-		if(WIN32)
-			list(APPEND _engine_core_sources memory/arena_vm_win32.cpp dynlib_win32.cpp hardware_caps_win32.cpp clock_win32.cpp)
-		elseif(UNIX)
-			list(APPEND _engine_core_sources memory/arena_vm_posix.cpp dynlib_posix.cpp hardware_caps_posix.cpp clock_posix.cpp)
+			list(APPEND _engine_core_sources video/webm_stub.cpp)
 		endif()
 	endif()
 
@@ -262,7 +211,6 @@ if(CORE_BUILD_RUNTIME)
 			memory/memory.hpp
 			memory/mod_bag.hpp
 			memory/slot_map.hpp
-			memory/vm.hpp
 			memory/dynamic_bitset.hpp
 			memory/lru_cache.hpp
 			memory/small_vector.hpp
@@ -289,7 +237,6 @@ if(CORE_BUILD_RUNTIME)
 			sha256.hpp
 			crash_report.hpp
 			zip/writer.hpp
-			dynlib.hpp
 		PUBLIC_LIBS
 			engine::math
 			engine::primitives
@@ -305,7 +252,6 @@ if(CORE_BUILD_RUNTIME)
 			stb::stb
 			yyjson::yyjson
 			tomlplusplus::tomlplusplus
-			${CMAKE_DL_LIBS}
 		PRIVATE_DEFS ENGINE_HAS_WUFFS=1
 	)
 
@@ -350,7 +296,7 @@ if(CORE_BUILD_RUNTIME)
 	endif()
 endif()
 
-if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
+if(BUILD_TESTING AND TARGET engine::test_main AND CORE_BUILD_RUNTIME)
 	find_package(Threads REQUIRED)
 	if(NOT CMAKE_CROSSCOMPILING)
 		add_test(NAME core_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
@@ -358,15 +304,6 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 			--build-generator "${CMAKE_GENERATOR}" --build-config "$<CONFIG>"
 			--build-options "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
 			--test-command "${CMAKE_CTEST_COMMAND}" -C "$<CONFIG>" --output-on-failure)
-	endif()
-
-	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		engine_test(core_platform_faults_tests
-			TEST_NAME core_platform_faults
-			SOURCES tests/faults.cpp
-			LIBS engine::platform
-		)
-		target_link_options(core_platform_faults_tests PRIVATE "LINKER:--wrap=readdir,--wrap=fstatat,--wrap=fsync")
 	endif()
 
 	# A host or OS header reached from a primitive or io header resolves to poison and fails that build.
@@ -383,42 +320,20 @@ endif()
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 	engine_test(engine_core_tests
 		SOURCES
-			tests/base.cpp
-			tests/fn_view_test.cpp
-			tests/raii_test.cpp
-			tests/record.cpp
-			tests/source.cpp
-			tests/path.cpp
-			tests/vfs.cpp
-			tests/packages.cpp
-			tests/save_archive.cpp
-			tests/dev_overlay_test.cpp
-			tests/directory_mount.cpp
-			tests/source_mount_test.cpp
-			tests/writable_directory.cpp
-			tests/clock.cpp
-			tests/types_strings.cpp
+			tests/primitives_types_test.cpp
+			tests/vfs_test.cpp
+			tests/runtime_utils_test.cpp
+			tests/codecs_test.cpp
 			tests/arena.cpp
-			tests/spsc_ring.cpp
-			tests/rng.cpp
-			tests/jobs.cpp
 			tests/vfs_assets.cpp
 			tests/format_adapters.cpp
-			tests/sha256.cpp
 			tests/logging_memory.cpp
 			tests/crash_report_test.cpp
 			tests/perf_primitives_test.cpp
-			tests/color_bounds_test.cpp
 			tests/math_test.cpp
-			tests/primitives_test.cpp
 			tests/containers_test.cpp
-			tests/json_toml_test.cpp
-		LIBS engine::core engine::platform engine::paths Threads::Threads
+		LIBS engine::core engine::archive engine::paths Threads::Threads
 	)
-	if(CORE_BUILD_ZIP)
-		target_sources(engine_core_tests PRIVATE tests/zip_mount.cpp)
-		target_link_libraries(engine_core_tests PRIVATE ZLIB::ZLIB)
-	endif()
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_core_tests PRIVATE
 			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"

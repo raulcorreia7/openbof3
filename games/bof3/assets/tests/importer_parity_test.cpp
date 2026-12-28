@@ -20,8 +20,8 @@
 #include <content/localization/text.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/core/bytes.hpp>
-#include <engine/core/fs/files.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/platform/fs/files.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>

@@ -144,8 +144,14 @@ struct FlowBoundary {
     u8 Options() const noexcept { return options; }
     u8 Result() const noexcept { return result; }
     bool EncounterRandom() const noexcept { return encounter == 0u; }
-    bool EmiReady() const noexcept { return const_cast<FlowBoundary*>(this)->emi_reads++, emi_ready != 0u; }
-    bool PadPressed() const noexcept { return const_cast<FlowBoundary*>(this)->pad_reads++, pad_pressed != 0u; }
+    bool EmiReady() const noexcept {
+        const_cast<FlowBoundary*>(this)->emi_reads++;
+        return emi_ready != 0u;
+    }
+    bool PadPressed() const noexcept {
+        const_cast<FlowBoundary*>(this)->pad_reads++;
+        return pad_pressed != 0u;
+    }
     bool WindowEffectIdle() const noexcept { return window_idle != 0u; }
     bool SlotBlocked(u64 i) const noexcept {
         return i >= 3 || !members[i].in_use || (members[i].status & 0x4000u) != 0u;

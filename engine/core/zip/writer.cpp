@@ -51,7 +51,7 @@ struct MzZipWriteGuard {
 
 } // namespace
 
-std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const ZipWriteEntry> entries) {
+core::Expected<std::vector<core::byte>, VfsError> WriteZipBytes(core::Span<ZipWriteEntry> entries) {
     MzZipWriteGuard guard{};
     guard.mem = mz_stream_mem_create();
     if (guard.mem == nullptr) return std::unexpected(VfsError::Io);
@@ -113,7 +113,7 @@ std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const Zi
     }
     mz_stream_mem_get_buffer_length(guard.mem, &len);
     if (len < 0) return std::unexpected(VfsError::Io);
-    std::vector<std::byte> out(static_cast<core::usize>(len));
+    std::vector<core::byte> out(static_cast<core::usize>(len));
     if (len > 0) std::memcpy(out.data(), buf, static_cast<core::usize>(len));
     return out;
 }

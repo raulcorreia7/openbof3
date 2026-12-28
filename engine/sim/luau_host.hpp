@@ -1,6 +1,5 @@
 #pragma once
 
-#include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>

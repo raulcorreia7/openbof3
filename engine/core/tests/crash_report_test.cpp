@@ -1,6 +1,6 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <engine/core/zip/file_mount.hpp>
+#include <engine/core/zip/mount.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -17,6 +17,20 @@ namespace {
 namespace fs = std::filesystem;
 
 using namespace core;
+
+std::expected<std::shared_ptr<const io::Mount>, io::VfsError> MountZipFromDisk(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in.good());
+    std::vector<byte> bytes;
+    in.seekg(0, std::ios::end);
+    const auto sz = in.tellg();
+    in.seekg(0, std::ios::beg);
+    if (sz > 0) {
+        bytes.resize(static_cast<usize>(sz));
+        in.read(reinterpret_cast<char*>(bytes.data()), sz);
+    }
+    return io::MakeZipMount(std::make_shared<io::MemorySource>(std::move(bytes)));
+}
 
 Str ReadZipEntry(const io::Vfs& vfs, StrView name) {
     auto src = vfs.Open(name);
@@ -76,8 +90,8 @@ TEST_CASE("crash_report_test: test_sanitized_bundle_and_forbidden_attachments") 
     AssertNoLeaks(built->issue_markdown, "issue_markdown");
     AssertNoLeaks(built->github_issue_url, "github_issue_url");
 
-    auto zip = platform::MakeZipMount(built->share_zip_path);
-    REQUIRE_MESSAGE(zip.has_value(), "failed to mount share.zip via platform::make_zip_mount");
+    auto zip = MountZipFromDisk(built->share_zip_path);
+    REQUIRE_MESSAGE(zip.has_value(), "failed to mount share.zip via io::MakeZipMount");
     io::Vfs vfs;
     vfs.Add(*zip);
     const auto entries = vfs.List("");
@@ -160,7 +174,7 @@ TEST_CASE("crash_report: rejects_traversal_bundle_id_and_scrubs_space_usernames"
     CHECK(!res->github_issue_url.contains("John"));
     CHECK(!res->github_issue_url.contains("Jane"));
 
-    auto zip = platform::MakeZipMount(res->share_zip_path);
+    auto zip = MountZipFromDisk(res->share_zip_path);
     REQUIRE(zip.has_value());
     io::Vfs vfs;
     vfs.Add(*zip);

@@ -1,10 +1,8 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 
 #include <compare>
-#include <expected>
-#include <string>
 #include <vector>
 
 namespace io {
@@ -17,24 +15,24 @@ struct Version {
 };
 
 struct Dependency {
-    std::string id;
+    core::Str id;
     io::Version minimum;
 };
 
 // A content package as its manifest declares it. Parsing the manifest is the owner's job.
 struct Package {
-    std::string id;
+    core::Str id;
     io::Version version;
     std::vector<Dependency> depends; // must be present, at least this version, and load first
-    std::vector<std::string> after;  // load first if present; orders packages without requiring them
-    std::vector<std::string> conflicts;
+    std::vector<core::Str> after;    // load first if present; orders packages without requiring them
+    std::vector<core::Str> conflicts;
     std::vector<Dependency> optional_depends{}; // if present, must meet minimum version and load first
-    std::vector<std::string> replaces{};        // package IDs superseded and dropped before planning
+    std::vector<core::Str> replaces{};          // package IDs superseded and dropped before planning
     core::u8 tie_break_rank = 0u;               // secondary sort key (level, tie_break_rank, id) for ByLevel
 };
 
 struct PlannedPackage {
-    std::string id;
+    core::Str id;
     core::u32 level; // 0 for packages that depend on nothing; one above the highest package they follow
     auto operator<=>(const PlannedPackage&) const = default;
 };
@@ -42,8 +40,8 @@ struct PlannedPackage {
 struct PackageProblem {
     enum class Kind : core::u8 { DuplicateId, MissingDependency, VersionTooOld, Conflict, Cycle };
     Kind what;
-    std::string package;
-    std::string other;
+    core::Str package;
+    core::Str other;
     auto operator<=>(const PackageProblem&) const = default;
 };
 
@@ -62,8 +60,8 @@ enum class PackageOrder : core::u8 {
 // returned: duplicate ids (the smallest), then each package's dependencies (in order: missing, too
 // old), present optional dependencies (too old), and conflicts, packages taken in id order, then
 // cycles, starting from packages in id order.
-[[nodiscard]] std::expected<std::vector<PlannedPackage>, PackageProblem>
+[[nodiscard]] core::Expected<std::vector<PlannedPackage>, PackageProblem>
 PlanPackages(const std::vector<Package>& packages, PackageOrder order = PackageOrder::ByLevel,
-             std::vector<std::string>* replaced_ids = nullptr);
+             std::vector<core::Str>* replaced_ids = nullptr);
 
 } // namespace io

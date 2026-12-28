@@ -3,10 +3,10 @@
 #include "media/internal.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <chrono>
 #include <format>
 #include <iostream>
-#include <map>
 #include <stdexcept>
 #include <thread>
 
@@ -88,7 +88,7 @@ void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<Aud
     }
 }
 
-bool LoadAdapterAudioClips(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips) {
+bool LoadAdapterAudioClips(const platform::os::DynLib& adapter, cstr source, std::vector<AudioClip>& clips) {
     using OpenAudio = void* (*)(cstr, usize*, char*, usize);
     using GetClip = bool (*)(void*, usize, u32*, u32*, const f32**, usize*);
     using CloseAudio = void (*)(void*);
@@ -127,7 +127,7 @@ bool LoadAdapterAudioClips(const core::DynLib& adapter, cstr source, std::vector
 
 } // namespace
 
-bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+bool Media::Playlist::LoadAudioAssets(const platform::os::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                                       std::vector<Str>* catalog, bool load_clips) {
     if (!source || !*source || !adapter.IsLoaded()) return true;
     if (load_clips && !LoadAdapterAudioClips(adapter, source, clips)) return false;
@@ -135,7 +135,7 @@ bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, 
     return OpenCatalog(adapter, source, catalog ? *catalog : names);
 }
 
-bool Media::Playlist::OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask) {
+bool Media::Playlist::OpenDiscIntro(const platform::os::DynLib& adapter, u32& opening_skip_mask) {
     if (!movie_id) {
         std::cerr << "The content adapter has no supported movie decoder or movie asset.\n";
         return false;
@@ -157,7 +157,7 @@ bool Media::Playlist::OpenDiscIntro(const core::DynLib& adapter, u32& opening_sk
     return true;
 }
 
-bool Media::Playlist::OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path,
+bool Media::Playlist::OpenConfiguredMovie(const platform::os::DynLib& adapter, cstr movie_path,
                                           core::memory::HeapBox<Movie>& movie_out, SoundWorld& audio,
                                           u32& opening_skip_mask) {
     const core::StrView movie = movie_path ? movie_path : "";
@@ -180,7 +180,7 @@ struct Media::VideoStreams {
 
     const io::AsyncVFS* vfs = nullptr;
     u64 next_handle = 1u;
-    std::map<u64, Entry> active;
+    ankerl::unordered_dense::map<u64, Entry> active;
 
     static u64 CbOpen(void* ctx, contract::StrView path) noexcept {
         auto* self = static_cast<VideoStreams*>(ctx);
@@ -240,7 +240,11 @@ struct Media::VideoStreams {
     static void CbClose(void* ctx, u64 handle) noexcept {
         auto* self = static_cast<VideoStreams*>(ctx);
         if (!self || handle == 0u) return;
-        self->active.erase(handle);
+        try {
+            self->active.erase(handle);
+        } catch (...) {
+            return;
+        }
     }
 };
 
@@ -341,8 +345,8 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
     frame.audio_commands.clear();
 }
 
-bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
-                 u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm) {
+bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog,
+                 bool mute_audio, u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm) {
     if (m_audio && m_audio->IsSdlStreamOpen()) return false;
     const bool skip_audio_synth = mute_audio && !capture_pcm;
     m_impl->playlist.skip_audio_decode = skip_audio_synth;

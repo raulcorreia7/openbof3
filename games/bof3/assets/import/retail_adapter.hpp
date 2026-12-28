@@ -8,7 +8,6 @@
 #include <engine/core/asset_store.hpp>
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_synth.h>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <functional>

@@ -10,7 +10,9 @@
 #include <engine/core/types.hpp>
 
 #include <array>
+#include <charconv>
 #include <compare>
+#include <concepts>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -221,6 +223,29 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
         if (ToLowerAscii(lhs[i]) != ToLowerAscii(rhs[i])) return false;
     }
     return true;
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+inline void AppendInt(Str& out, T value, int base = 10) {
+    c8 buf[64];
+    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value, base);
+    if (ec == std::errc{}) out.append(buf, ptr);
+}
+
+template <std::integral T>
+    requires(!std::same_as<std::remove_cv_t<T>, bool>)
+[[nodiscard]] inline Str IntToStr(T value, int base = 10) {
+    Str out;
+    AppendInt(out, value, base);
+    return out;
+}
+
+template <std::floating_point T> inline void AppendFloat(Str& out, T value, int precision = -1) {
+    c8 buf[64];
+    const auto res = precision > 0 ? std::to_chars(buf, buf + sizeof(buf), value, std::chars_format::general, precision)
+                                   : std::to_chars(buf, buf + sizeof(buf), value);
+    if (res.ec == std::errc{}) out.append(buf, res.ptr);
 }
 
 } // namespace core

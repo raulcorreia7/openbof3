@@ -100,7 +100,7 @@ private:
 
 class DynamicProviderMount final : public io::Mount {
 public:
-    DynamicProviderMount(core::DynLib lib, const SdkMountProviderApi* api, void* ctx) noexcept
+    DynamicProviderMount(platform::os::DynLib lib, const SdkMountProviderApi* api, void* ctx) noexcept
         : m_lib(std::move(lib)), m_api(api), m_ctx(ctx) {}
 
     ~DynamicProviderMount() override {
@@ -178,16 +178,16 @@ public:
 
 private:
     mutable std::mutex m_mutex{};
-    core::DynLib m_lib{};
+    platform::os::DynLib m_lib{};
     const SdkMountProviderApi* m_api = nullptr;
     void* m_ctx = nullptr;
 };
 
-core::Expected<std::pair<core::DynLib, const SdkMountProviderApi*>, core::Str>
+core::Expected<std::pair<platform::os::DynLib, const SdkMountProviderApi*>, core::Str>
 OpenProviderLibrary(core::StrView library_path) {
-    core::Str resolved = core::ResolveModulePath(library_path);
+    core::Str resolved = platform::os::ResolveModulePath(library_path);
     if (resolved.empty()) resolved = core::Str{library_path};
-    core::DynLib lib;
+    platform::os::DynLib lib;
     if (!lib.Open(resolved)) {
         return std::unexpected(core::Str{"failed to open mount provider: "} + resolved);
     }
@@ -200,7 +200,7 @@ OpenProviderLibrary(core::StrView library_path) {
     if (!ValidateProviderApi(api)) {
         return std::unexpected(core::Str{"mount provider failed SdkMountProviderApi ABI validation"});
     }
-    return std::pair<core::DynLib, const SdkMountProviderApi*>{std::move(lib), api};
+    return std::pair<platform::os::DynLib, const SdkMountProviderApi*>{std::move(lib), api};
 }
 
 } // namespace
@@ -228,7 +228,7 @@ MountFromProviderApi(const SdkMountProviderApi* api, core::StrView source_path, 
     if (ctx == nullptr) {
         return std::unexpected(core::Str{"mount provider failed to mount source: "} + src);
     }
-    return std::make_shared<DynamicProviderMount>(core::DynLib{}, api, ctx);
+    return std::make_shared<DynamicProviderMount>(platform::os::DynLib{}, api, ctx);
 }
 
 core::Expected<std::shared_ptr<const io::Mount>, core::Str>

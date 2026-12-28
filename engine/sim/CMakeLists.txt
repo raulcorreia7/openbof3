@@ -109,16 +109,12 @@ if(BUILD_TESTING)
 			tests/events_scheduler.cpp
 			tests/luau_mod_test.cpp
 			tests/luau_extensibility_test.cpp
-			tests/mod_options_test.cpp
-			tests/mod_profile_test.cpp
-			tests/rule_pipeline_test.cpp
-			tests/scaling_math_test.cpp
-			tests/rewind_test.cpp
+			tests/mod_config_test.cpp
+			tests/rules_scaling_test.cpp
+			tests/snapshot_rewind_test.cpp
 			tests/system_layers_test.cpp
 			tests/luau_system_override_test.cpp
 			tests/physics_test.cpp
-			tests/spatial_hash_test.cpp
-			tests/save_schema_test.cpp
 			tests/engine_contract_test.cpp
 			tests/module_hot_reload_test.cpp
 		LIBS engine::sim

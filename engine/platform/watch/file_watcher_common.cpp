@@ -1,6 +1,6 @@
 #include <engine/core/utf8.hpp>
 
-#include "file_watcher_internal.hpp"
+#include "watcher_support.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

@@ -26,11 +26,11 @@ The [planner](../../engine/core/vfs/packages.cpp) validates requests before a sc
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/core/zip/mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/zip/file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/core/zip/mount.hpp) takes a shared byte source. The [host adapter](../../engine/platform/zip/file_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
-The [cooker](../../tools/cook/cook.py) writes and flushes an adjacent temporary file before replacing the published path. New mounts see the replacement. Existing worlds retain their original file. Other pack writers must also replace the path atomically. Editing the same file in place can invalidate the bytes held by a running world.
+Pack writers write and flush an adjacent temporary file before replacing the published path. New mounts see the replacement. Existing worlds retain their original file. Editing the same file in place can invalidate the bytes held by a running world.
 
 ### Publishing data
 
@@ -119,15 +119,7 @@ The campaign requires each replacement to have exactly the original length. That
 
 ### Import field pack edits
 
-Use an unmodified USA extraction as the source for conversion. Both directories and ZIP exports are accepted. Set `PACK_DIR` to a new directory for each export.
-
-```sh
-make extract DISC="/path/to/game.cue"
-make field-pack FIELD_PACK="/path/to/field.zip" PACK_ID=orchard.map PACK_DIR=build/packs/orchard
-make run DISC=build/disc/usa ARGS="--mod build/packs/orchard"
-```
-
-The [converter](../../games/bof3/tools/field_pack.py) reads `assets/entries.toml`. Each `[[entries]]` names an uppercase `archive`, a zero-based `entry`, the `sha256` of the original slot without sector padding and a replacement `file`. The optional `assets/catalog.json` must describe the same rows in order, identify `SLUS_004.22` and use version 1. Its addresses, types, sizes and original and replacement hashes must match. Conversion streams one slot at a time and publishes `pack.toml` and the `emi/` files together. The game checks what each payload can change when it opens the pack.
+Use an unmodified USA extraction as the source for field pack overrides (`emi/` layers under a pack directory or ZIP). The game checks what each payload can change when it opens the pack.
 
 - A [field grid](../../games/bof3/assets/import/field_grid.hpp) has 5,000 bytes. Width and height come from the original map. Cell zero uses the high nibble. A final unused low nibble and all trailing bytes must match the original, including in an initially empty grid.
 - A [field map](../../games/bof3/assets/import/field_map_patch.cpp) keeps the same dimensions, descriptor count and height table layout in a campaign. You can edit cell corners, terrain codes the game recognizes, grid indices, tile references and heights. Banks, command lists, objects, cells and padding stay fixed. The comparison importer also accepts rebuilt layouts with matching dimensions.
@@ -135,7 +127,6 @@ The [converter](../../games/bof3/tools/field_pack.py) reads `assets/entries.toml
 - Actor appearance edits in a fixed campaign archive preserve IDs and script sections. Each changed row must reference a local palette, page 7, 9, 11 or 13, a vertical texture offset divisible by 8 and mode 1 through 4. Preview the result in motion. A valid texture offset can still crop a sprite.
 - [Field placement](../../games/bof3/assets/import/field_placement.cpp) requires a unique area module and matching area number. The game reads the original disc executable once per load to locate the setup. It walks the original instructions, checks in-bounds positions, supported facing values and scene changes within the same script section, then rebuilds those operands on a copy. The executable counts toward the original archive budget.
 - A [direct exit](../../games/bof3/assets/import/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
-- To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_FIELD_PACK` to the converted pack when running `ctest --test-dir build/linux-dev -R bof3_field_pack -V`.
 
 ### Disc mount importer
 
@@ -191,36 +182,12 @@ textures.zip/
 
 v1 texture archives instead use a root `mod.toml` with `api_version = 1`, `textures = true` (or `profile = "profile.toml"`), a name, and an ID equal to the file stem. Only `.png` keys are accepted. A display-profile archive may not include `media/render/`.
 
-### Offline cooker pipeline (`tools/cook/cook.py`)
+### Native pack cooking pipeline
 
-The Python cooker CLI lives at [`tools/cook/cook.py`](../../tools/cook/cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); retail format includes remain isolated to `games/bof3/assets/formats/`, `games/bof3/assets/import/`, and `sdk/ffi/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
-
-```text
-Modder Loose Source Tree                     Optional Retail Disc (BOF3)
-(PNG/QOI, WAV/OGG, glTF,                     (SLUS_004.22, *.EMI, SCENA*,
- TOML/CSV, *.luau, pack.toml)                 AREA*, XA/VAB/STR)
-             \                                       /
-              \                                     /
-               +------> [ tools/cook/cook.py ] <---+
-                          |  1. Validate pack.toml, semver & SchemaDesc
-                          |  2. Convert/compress textures -> KTX2 / QOI
-                          |  3. Optimize meshes & atlas UV tables
-                          |  4. Lower retail SCENA/AREA overlays -> data IR
-                          |  5. Pre-compile & validate Luau AST / bytecode
-                          |  6. Deep-merge base TOML & Zstd-compress blobs
-                          |  7. Emit content-addressed TOC + SHA-256 manifest
-                          v
-                Cooked Runtime Pack (.zip)
-                          |
-                          |  Mounted by AsyncVfs (priority < loose dev dir)
-                          v
-             AssetStore (zero-parse worker streaming)
-                          |
-      Dev override: loose folder shadows cooked .zip + IFileWatcher -> AssetStore::invalidate()
-```
+Native pack cooking runs directly via `openbof --disc "$BOF3_DISC" --cook-pack <out.zip>` ([`cook_disc.cpp`](../../games/bof3/assets/import/cook_disc.cpp)); retail format includes remain isolated to `games/bof3/assets/formats/`, `games/bof3/assets/import/`, and `sdk/ffi/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake).
 
 **Core cooking invariants:**
 
-1. **Zero runtime retail parsing in cooked builds:** Once `tools/cook/cook.py` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
-2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `tools/cook/cook.py`.
+1. **Zero runtime retail parsing in cooked builds:** Once `--cook-pack` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
+2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` -> `AssetStore::invalidate()` or F6 script reload without re-cooking.
 3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.zip` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.

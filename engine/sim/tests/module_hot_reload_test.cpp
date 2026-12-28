@@ -157,7 +157,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
 }
 
 TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
-    auto tmp_dir = CreatePrivateTempDir("engine_module_reload_");
+    auto tmp_dir = platform::os::CreatePrivateTempDir("engine_module_reload_");
     REQUIRE(tmp_dir.has_value());
     const std::filesystem::path dir{*tmp_dir};
     struct DirCleanup {
@@ -397,7 +397,7 @@ TEST_CASE("module_hot_reload: capture_failure_candidate_restore_isolation_and_st
     //    without loading v2 while recovering the old module and its captured state.
     const Str pinned_shadow = host.ShadowPath();
     REQUIRE_FALSE(pinned_shadow.empty());
-    core::DynLib external_pin;
+    platform::os::DynLib external_pin;
     REQUIRE(external_pin.Open(pinned_shadow));
     CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
     REQUIRE(host.IsLoaded());

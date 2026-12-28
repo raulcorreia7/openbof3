@@ -2,7 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/types.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 
 #include <array>

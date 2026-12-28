@@ -1,12 +1,10 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/types.hpp>
 
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <functional>
-#include <span>
 #include <vector>
 
 namespace io {
@@ -30,28 +28,27 @@ public:
     // Copies min(out.size(), size() - offset) bytes to the front of out and returns that count,
     // so a read is short only at the end of the source. offset == size() returns 0.
     // On error the contents of out are unspecified.
-    [[nodiscard]] virtual std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
-                                                                       std::span<std::byte> out) const = 0;
+    [[nodiscard]] virtual core::Expected<core::usize, ReadError> ReadAt(core::u64 offset,
+                                                                        core::MutByteSpan out) const = 0;
 };
 
 // Fills all of out or fails. A range outside the source fails before out is touched.
-[[nodiscard]] std::expected<void, ReadError> ReadExact(const ByteSource& source, core::u64 offset,
-                                                       std::span<std::byte> out);
+[[nodiscard]] core::Expected<void, ReadError> ReadExact(const ByteSource& source, core::u64 offset,
+                                                        core::MutByteSpan out);
 
 class MemorySource final : public ByteSource {
 public:
     // Borrows bytes that must outlive the source.
-    explicit MemorySource(std::span<const std::byte> bytes) noexcept;
+    explicit MemorySource(core::ByteSpan bytes) noexcept;
     // Owns the bytes.
-    explicit MemorySource(std::vector<std::byte> bytes) noexcept;
+    explicit MemorySource(std::vector<core::byte> bytes) noexcept;
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
-                                                               std::span<std::byte> out) const override;
+    [[nodiscard]] core::Expected<core::usize, ReadError> ReadAt(core::u64 offset, core::MutByteSpan out) const override;
 
 private:
-    std::vector<std::byte> m_owned;
-    std::span<const std::byte> m_bytes;
+    std::vector<core::byte> m_owned;
+    core::ByteSpan m_bytes;
 };
 
 // A window [offset, offset + size) of a parent source. Throws std::out_of_range if the window
@@ -61,8 +58,7 @@ public:
     SliceSource(const ByteSource& parent, core::u64 offset, core::u64 size);
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
-                                                               std::span<std::byte> out) const override;
+    [[nodiscard]] core::Expected<core::usize, ReadError> ReadAt(core::u64 offset, core::MutByteSpan out) const override;
 
 private:
     const ByteSource& m_parent;
@@ -76,8 +72,7 @@ public:
     explicit CompositeSource(std::vector<std::reference_wrapper<const ByteSource>> parts);
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
-                                                               std::span<std::byte> out) const override;
+    [[nodiscard]] core::Expected<core::usize, ReadError> ReadAt(core::u64 offset, core::MutByteSpan out) const override;
 
 private:
     std::vector<std::reference_wrapper<const ByteSource>> m_parts;

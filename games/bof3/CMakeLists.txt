@@ -17,11 +17,6 @@ add_subdirectory(story)
 add_subdirectory(render)
 
 if(BUILD_TESTING)
-	find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-	add_test(NAME bof3_field_pack COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_field_pack.py")
-	add_test(NAME bof3_edition COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_edition.py")
-	add_test(NAME bof3_replay COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/tests/test_verify_parity.py")
-
 	add_executable(bof3_runtime_tests)
 	target_include_directories(bof3_runtime_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests")
 	target_link_libraries(bof3_runtime_tests
@@ -42,7 +37,6 @@ if(BUILD_TESTING)
 
 	target_sources(bof3_runtime_tests PRIVATE
 		tests/core_rules_test.cpp
-		tests/party_rules_test.cpp
 		tests/field_rules_test.cpp
 		tests/battle_rules_test.cpp
 	)

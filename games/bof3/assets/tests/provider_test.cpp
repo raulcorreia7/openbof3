@@ -1,7 +1,7 @@
 #include <bof3/assets/formats/texture.hpp>
-#include <engine/core/dynlib.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/platform/dynlib.hpp>
 
 #include <array>
 #include <contract/mount_provider.h>
@@ -139,7 +139,7 @@ TEST_CASE("bof3_disc_provider: C11 decode_asset decodes TIM, ADPCM, and XA paylo
 }
 
 TEST_CASE("bof3_disc_provider: C11 v1 tail exports stat_virtual, list_virtual, free_list, and capability bits") {
-    core::DynLib lib;
+    platform::os::DynLib lib;
     REQUIRE(lib.Open(BOF3_DISC_PROVIDER_PATH));
     void* sym = lib.Symbol("engine_get_mount_provider");
     REQUIRE(sym != nullptr);

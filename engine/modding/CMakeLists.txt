@@ -56,16 +56,8 @@ if(BUILD_TESTING)
 		LIBS engine::modding
 	)
 
-	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	engine_test(sdk_pack_tests
 		SOURCES tests/pack_test.cpp
 		LIBS engine::pack engine::core engine::platform
 	)
-
-	if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
-		add_test(
-			NAME engine_cook_tests
-			COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${PROJECT_SOURCE_DIR}/tools/cook/tests -p "test_*.py" -v
-		)
-	endif()
 endif()

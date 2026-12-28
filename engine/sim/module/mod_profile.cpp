@@ -51,30 +51,22 @@ void EndSection(std::vector<byte>& out, usize length_offset, usize payload_offse
     StoreLe(out.data() + length_offset, length);
 }
 
-bool ReadString(ByteReader& ar, Str& out) {
+template <class Container> bool ReadLengthPrefixedBytes(ByteReader& ar, Container& out) {
     const auto length = ar.Le<u64>();
-    if (!length) return false;
-    if (*length > static_cast<u64>(ar.Remaining())) return false;
-
+    if (!length || *length > static_cast<u64>(ar.Remaining())) return false;
     const auto bytes = ar.Take(static_cast<usize>(*length));
     if (!bytes) return false;
-
     out.resize(bytes->size());
     if (!bytes->empty()) std::memcpy(out.data(), bytes->data(), bytes->size());
     return true;
 }
 
+bool ReadString(ByteReader& ar, Str& out) {
+    return ReadLengthPrefixedBytes(ar, out);
+}
+
 bool ReadBlob(ByteReader& ar, std::vector<byte>& out) {
-    const auto length = ar.Le<u64>();
-    if (!length) return false;
-    if (*length > static_cast<u64>(ar.Remaining())) return false;
-
-    const auto bytes = ar.Take(static_cast<usize>(*length));
-    if (!bytes) return false;
-
-    out.resize(bytes->size());
-    if (!bytes->empty()) std::memcpy(out.data(), bytes->data(), bytes->size());
-    return true;
+    return ReadLengthPrefixedBytes(ar, out);
 }
 
 void AppendSaveTable(std::vector<byte>& out, const ModSaveStore& saves) {

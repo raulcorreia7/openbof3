@@ -1,7 +1,7 @@
 #pragma once
 
 #include <engine/client/presentation.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 
 #include <vector>

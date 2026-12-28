@@ -2,16 +2,16 @@
 
 #include <engine/core/crash_report.hpp>
 #include <engine/core/format_adapters.hpp>
-#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/core/zip/file_mount.hpp>
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include <array>
@@ -21,7 +21,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
@@ -200,7 +199,7 @@ constexpr StrView kDefaultFallbackRmlHud =
 #undef ENGINE_COMPAT_STDLIB
 }
 
-void ValidateAdapterCompatToken(const core::DynLib& adapter) {
+void ValidateAdapterCompatToken(const platform::os::DynLib& adapter) {
     using BuildCompatTokenFn = cstr (*)();
     const auto token_fn = reinterpret_cast<BuildCompatTokenFn>(adapter.Symbol("engine_adapter_build_compat_token"));
     if (token_fn == nullptr) return;
@@ -210,7 +209,7 @@ void ValidateAdapterCompatToken(const core::DynLib& adapter) {
     }
 }
 
-void ValidateAdapterContentSchema(const core::DynLib& adapter, u64 schema) {
+void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schema) {
     if (schema == 0u) {
         throw std::runtime_error("content adapter returned invalid zero GameContent schema");
     }
@@ -668,9 +667,9 @@ void Client::OpenGame() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
     if (options.disc.empty()) throw std::runtime_error("game disc is required");
-    Str resolved_adapter = core::ResolveModulePath(options.adapter);
+    Str resolved_adapter = platform::os::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
-    auto adapter_lib = std::make_shared<core::DynLib>();
+    auto adapter_lib = std::make_shared<platform::os::DynLib>();
     if (!adapter_lib->Open(resolved_adapter)) {
         throw std::runtime_error("cannot open content adapter " + options.adapter);
     }
@@ -766,8 +765,12 @@ void Client::PrintFrame() const {
     auto banner = f.status_banner;
     for (auto& ch : banner)
         if (ch <= ' ') ch = '_';
-    std::cout << std::setprecision(kFramePrintPrecision) << "FRAME mode=" << f.active_mode
-              << " area=" << (f.location.empty() ? "-" : f.location) << " x=" << f.position.x << " z=" << f.position.z;
+    Str pos_x;
+    Str pos_z;
+    core::AppendFloat(pos_x, f.position.x, kFramePrintPrecision);
+    core::AppendFloat(pos_z, f.position.z, kFramePrintPrecision);
+    std::cout << "FRAME mode=" << f.active_mode << " area=" << (f.location.empty() ? "-" : f.location) << " x=" << pos_x
+              << " z=" << pos_z;
     for (const auto& [name, value] : f.counters) std::cout << ' ' << name << '=' << value;
     std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing << " xruns=" << m_present.media.XrunCount()
               << " audio=" << m_present.media.RenderedFrames() << " audible=" << m_present.media.AudibleFrames()

@@ -1,8 +1,8 @@
 #pragma once
 
 #include <bof3/assets/schema/ui_art.hpp>
-#include <engine/core/math.hpp>
-#include <engine/core/scalars.hpp>
+#include <engine/core/math/vector.hpp>
+#include <engine/core/types.hpp>
 
 #include <array>
 #include <sdk/host_bridge.hpp>

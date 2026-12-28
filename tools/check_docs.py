@@ -16,7 +16,7 @@ SKIP_FILES: set[str] = set()
 
 def collect_markdown_files() -> list[Path]:
     files: list[Path] = []
-    for extra in ("README.md", "AGENTS.md", "tools/cook/ASSET_SPEC.md"):
+    for extra in ("README.md", "AGENTS.md"):
         path = ROOT / extra
         if path.is_file():
             files.append(path)

@@ -9,7 +9,7 @@ using namespace core;
 
 namespace io {
 
-std::expected<void, ReadError> ReadExact(const ByteSource& source, u64 offset, std::span<std::byte> out) {
+core::Expected<void, ReadError> ReadExact(const ByteSource& source, u64 offset, core::MutByteSpan out) {
     const auto size = source.size();
     if (offset > size || out.size() > size - offset) return std::unexpected(ReadError::OutOfRange);
 
@@ -19,15 +19,15 @@ std::expected<void, ReadError> ReadExact(const ByteSource& source, u64 offset, s
     return {};
 }
 
-MemorySource::MemorySource(std::span<const std::byte> bytes) noexcept : m_bytes(bytes) {}
+MemorySource::MemorySource(core::ByteSpan bytes) noexcept : m_bytes(bytes) {}
 
-MemorySource::MemorySource(std::vector<std::byte> bytes) noexcept : m_owned(std::move(bytes)), m_bytes(m_owned) {}
+MemorySource::MemorySource(std::vector<core::byte> bytes) noexcept : m_owned(std::move(bytes)), m_bytes(m_owned) {}
 
 u64 MemorySource::size() const noexcept {
     return m_bytes.size();
 }
 
-std::expected<usize, ReadError> MemorySource::ReadAt(u64 offset, std::span<std::byte> out) const {
+core::Expected<usize, ReadError> MemorySource::ReadAt(u64 offset, core::MutByteSpan out) const {
     if (offset > m_bytes.size()) return std::unexpected(ReadError::OutOfRange);
 
     const auto available = m_bytes.subspan(static_cast<usize>(offset));
@@ -46,7 +46,7 @@ u64 SliceSource::size() const noexcept {
     return m_size;
 }
 
-std::expected<usize, ReadError> SliceSource::ReadAt(u64 offset, std::span<std::byte> out) const {
+core::Expected<usize, ReadError> SliceSource::ReadAt(u64 offset, core::MutByteSpan out) const {
     if (offset > m_size) return std::unexpected(ReadError::OutOfRange);
 
     const auto wanted = static_cast<usize>(std::min<u64>(out.size(), m_size - offset));
@@ -71,7 +71,7 @@ u64 CompositeSource::size() const noexcept {
     return m_ends.empty() ? 0 : m_ends.back();
 }
 
-std::expected<usize, ReadError> CompositeSource::ReadAt(u64 offset, std::span<std::byte> out) const {
+core::Expected<usize, ReadError> CompositeSource::ReadAt(u64 offset, core::MutByteSpan out) const {
     if (offset > size()) return std::unexpected(ReadError::OutOfRange);
 
     const auto wanted = static_cast<usize>(std::min<u64>(out.size(), size() - offset));

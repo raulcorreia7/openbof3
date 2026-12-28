@@ -1,8 +1,8 @@
-#include <engine/core/dynlib.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/context.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/dynlib.hpp>
 
 #include <array>
 #include <cstring>
@@ -16,6 +16,7 @@
 namespace {
 
 using namespace core;
+using namespace platform::os;
 
 struct CapturedRecord {
     LogChannel channel;

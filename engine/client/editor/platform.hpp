@@ -3,9 +3,11 @@
 // Platform window seams (HeadlessPlatform + SDLWindowPlatform) and polling IFileWatcher for shader/asset hot reload.
 
 #include <engine/client/display_layout.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/platform/image_io.hpp>
+#include <engine/platform/paths.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <array>

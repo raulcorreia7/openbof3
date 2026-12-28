@@ -3,7 +3,9 @@
 // Unified platform host umbrella: OS VM/heap memory, SDL3 windowing,
 // SDL_AudioStream pull-callback AudioOutputDevice, and OS-native FileWatcher.
 
-#include <engine/core/memory/vm.hpp>
+#include <engine/platform/image_io.hpp>
+#include <engine/platform/paths.hpp>
+#include <engine/platform/vm.hpp>
 
 #include <platform/audio_device.hpp>
 #include <platform/file_watcher.hpp>

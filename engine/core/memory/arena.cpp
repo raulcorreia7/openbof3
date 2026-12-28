@@ -1,7 +1,6 @@
 #include <engine/core/checked.hpp>
 #include <engine/core/memory/arena.hpp>
-
-#include "arena_vm.hpp"
+#include <engine/platform/vm.hpp>
 
 #include <algorithm>
 #include <cstdarg>

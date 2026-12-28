@@ -4,7 +4,6 @@
 #include <bof3/systems/battle/ability_rules.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/party/shop_prices.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <algorithm>
