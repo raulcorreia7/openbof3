@@ -18,7 +18,7 @@
 #include <vector>
 
 namespace sim {
-class SimWorld;
+class PhysicsWorld;
 } // namespace sim
 
 namespace bof3 {
@@ -112,7 +112,8 @@ public:
     void TriggerLeaderSwitch();
     void TriggerJump();
 
-    [[nodiscard]] FieldTickReport Tick(sim::SimWorld& world, const FieldMap& area, const FieldInput& input);
+    [[nodiscard]] FieldTickReport Tick(const FieldMap& area, const FieldInput& input,
+                                       const sim::PhysicsWorld* physics = nullptr);
 
     // Continuous barycentric triangle height sampling over FieldMap cell quads (navmesh-ready walkmesh).
     [[nodiscard]] static f64 SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept;
@@ -140,10 +141,10 @@ public:
 private:
     [[nodiscard]] static WalkStep::Terrain ClassifyCellTerrain(const FieldMap& area, i32 cx, i32 cz) noexcept;
     [[nodiscard]] static i32 SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz) noexcept;
-    void StepContinuousMovement(sim::SimWorld& world, const FieldMap& area, const FieldInput& input,
-                                FieldTickReport& report);
+    void StepContinuousMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report,
+                                const sim::PhysicsWorld* physics);
     [[nodiscard]] PartyWalk::Intent EvaluateLeaderIntent(const FieldInput& input);
-    [[nodiscard]] std::vector<PersonalActionHitResult> StepPersonalAction(sim::SimWorld& world, const FieldMap& area,
+    [[nodiscard]] std::vector<PersonalActionHitResult> StepPersonalAction(const FieldMap& area,
                                                                           const FieldInput& input);
     void StepRetailMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report);
     void UpdateFollowerPositions(const FieldTickReport& report);

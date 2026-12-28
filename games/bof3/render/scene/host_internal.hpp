@@ -8,8 +8,6 @@
 #include <bof3/extras/enhanced_settings.hpp>
 #include <bof3/extras/hud_overlays.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
-#include <bof3/extras/scene/dev_room_actions.hpp>
-#include <bof3/extras/scene/qol_actions.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
@@ -54,9 +52,10 @@
 #include <bof3/systems/script/actor_script_vm.hpp>
 #include <bof3/systems/script/setup_stream_vm.hpp>
 #include <bof3/systems/world/map_controller.hpp>
-#include <engine/core/memory/context.hpp>
-#include <engine/sim/event_bus.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
+
+#include "dev_room_actions.hpp"
+#include "qol_actions.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <limits>
@@ -126,7 +125,9 @@ inline constexpr u8 kHit = 8u;
 inline constexpr u8 kSpell = 9u;
 } // namespace sfx
 
-[[nodiscard]] usize ResolvePartySpriteSlot(const sim::EntityStore& reg, sim::Entity entity) noexcept;
+[[nodiscard]] usize ResolvePartySpriteSlot(const CharacterIdentity& id) noexcept;
+[[nodiscard]] usize ResolvePartySpriteSlot(const party::PartyRoster& roster, CharacterId id) noexcept;
+[[nodiscard]] usize ResolvePartySpriteSlot(const battle::BattleRoster& roster, BattlerId id) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
 [[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id);
 
@@ -244,7 +245,7 @@ enum class BattlePhase : u8 {
 
 struct BattlePopupAnim {
     battle::BattleDamagePopup popup{};
-    sim::Entity target = sim::kNullEntity;
+    BattlerId target = kInvalidBattlerId;
     u32 age_ticks = 0u;
     u32 remaining_ticks = 0u;
 };
@@ -284,13 +285,14 @@ struct BattleScene {
     bool auto_battle = false;
     bool targeting_allies = false;
     usize active_actor_index = 0u;
-    sim::Entity exec_actor = sim::kNullEntity;
-    sim::Entity exec_target = sim::kNullEntity;
+    BattlerId exec_actor = kInvalidBattlerId;
+    BattlerId exec_target = kInvalidBattlerId;
     ActionKind exec_kind = ActionKind::Attack;
     u32 exec_turn_ticks = 0u;
-    sim::Entity hurt_flash_entity = sim::kNullEntity;
+    BattlerId hurt_flash_entity = kInvalidBattlerId;
     u32 hurt_flash_ticks = 0u;
     battle::FormationId formation = battle::FormationId::Normal;
+    battle::BattleRoster roster{};
     battle::TurnScheduler scheduler{};
     battle::CommandRing ring{};
     battle::CombatResolver resolver{};
@@ -302,15 +304,16 @@ struct BattleScene {
     const story::spells::SpellProgram* active_bmagic_prog = nullptr;
     mutable story::PsxPrimEmitter vfx_emitter{};
     story::battle::VictoryState end_state{};
-    std::vector<sim::Entity> enemies{};
-    std::vector<sim::Entity> living_enemy_pool{};
+    std::vector<BattlerId> allies{};
+    std::vector<BattlerId> enemies{};
+    std::vector<BattlerId> living_enemy_pool{};
     std::vector<Enemy> enemy_defs{};
     std::vector<u8> enemy_death_ticks{};
-    std::vector<std::pair<sim::Entity, CommandChoice>> committed{};
+    std::vector<std::pair<BattlerId, CommandChoice>> committed{};
     std::vector<BattlePopupAnim> popups{};
     std::vector<BattleLevelUpEntry> level_ups{};
-    std::array<i64, 8u> round_prev_enemy_hp{};
-    std::array<i64, 4u> round_prev_party_hp{};
+    std::vector<i64> round_prev_enemy_hp{};
+    std::vector<i64> round_prev_party_hp{};
     std::array<party::GeneId, party::kDragonMaxGenes> selected_genes{
         party::GeneId::Empty,
         party::GeneId::Empty,
@@ -432,6 +435,11 @@ struct RetainedFieldCache {
 
 struct RenderScratch {
     ankerl::unordered_dense::map<u64, u64> uploaded_stamps{};
+    const void* uploaded_services_host = nullptr;
+    const FieldMap* uploaded_area_ptr = nullptr;
+    u32 uploaded_area_index = std::numeric_limits<u32>::max();
+    const GameContent* uploaded_content_ptr = nullptr;
+    usize uploaded_sprites_size = 0u;
     ui::ChromeDrawBuffer chrome{};
     std::vector<sdk::Quad2D> quads{};
     std::vector<sdk::Triangle2D> tris{};
@@ -457,6 +465,7 @@ struct RenderScratch {
 
     void PreReserve();
     void ResetBatches() noexcept;
+    void ClearTextureCache() noexcept;
     void ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept;
 };
 
@@ -534,9 +543,10 @@ public:
     [[nodiscard]] ScenePhase CurrentScenePhase() const noexcept;
     [[nodiscard]] OverlayFramePlan BuildCurrentOverlayPlan(bool dev_overlay_enabled = false) const noexcept;
 
-    [[nodiscard]] sim::EntityStore& Registry() noexcept { return m_world.Registry(); }
-    [[nodiscard]] const sim::EntityStore& Registry() const noexcept { return m_world.Registry(); }
-    [[nodiscard]] sim::EventBus& Bus() noexcept { return m_bus; }
+    [[nodiscard]] sim::SimRuntime& Runtime() noexcept { return m_runtime; }
+    [[nodiscard]] const sim::SimRuntime& Runtime() const noexcept { return m_runtime; }
+    [[nodiscard]] sim::EventBus& Bus() noexcept { return m_runtime.EventsBus(); }
+    [[nodiscard]] const sim::EventBus& Bus() const noexcept { return m_runtime.EventsBus(); }
     [[nodiscard]] sim::DeterministicRng& BattleRng() noexcept { return m_battle_rng; }
     [[nodiscard]] const bof3::core::GameClock& ClockCadence() const noexcept { return m_game_clock; }
     [[nodiscard]] const ReturnLocation& SavedReturnLocation() const noexcept { return m_return_location; }
@@ -664,10 +674,8 @@ private:
                                  bool hide_field_actors) const;
     void EmitFrameHud(const sdk::HostServiceTable* services) const;
 
-    // Reverse destruction order (#138.4): backing memory/world/content outlive caches, UI, audio, and scenes.
-    ::core::MemoryContext m_memory{};
-    sim::SimWorld m_world{};
-    sim::EventBus m_bus{};
+    // Reverse destruction order (#138.4): backing runtime/memory/content outlive caches, UI, audio, and scenes.
+    sim::SimRuntime m_runtime{};
     std::shared_ptr<GameContent> m_cooked_content{};
     sim::DeterministicRng m_battle_rng{0x19970911ULL, sim::RngMode::Original};
     bof3::core::GameRand m_game_rand{0x19970911u, bof3::core::RngPolicy::RetailClassic};
@@ -757,7 +765,7 @@ private:
 
 // Cross-TU internal helpers shared across games/bof3/render/scene/ translation units.
 void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
-                     u32 w, u32 h, ByteSpan bytes);
+                     u32 w, u32 h, ByteSpan bytes, u64 explicit_stamp = 0u);
 void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
                             u64 tex_id, const RenderImage& img);
 void Submit2DAndSprites(const sdk::HostServiceTable* services, RenderScratch& scratch, const ScreenFade& fade);
@@ -772,8 +780,10 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
                                 const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
                                 u32 viewport_w, u32 viewport_h);
 
-[[nodiscard]] Str MemberDisplayName(const sim::EntityStore& reg, sim::Entity member);
-void RefreshEnemyTargetPool(const sim::EntityStore& reg, BattleScene& battle);
+[[nodiscard]] Str MemberDisplayName(const CharacterIdentity& id);
+[[nodiscard]] Str MemberDisplayName(const party::PartyRoster& roster, CharacterId member);
+[[nodiscard]] Str MemberDisplayName(const battle::BattleRoster& roster, BattlerId member);
+void RefreshEnemyTargetPool(BattleScene& battle);
 void PopulateSubmenu(const SceneHost& host, BattleScene& battle, bool items);
 void PopulateFormationSubmenu(const SceneHost& host, BattleScene& battle);
 void PopulateEquipSubmenu(const SceneHost& host, BattleScene& battle);

@@ -154,7 +154,7 @@ void* GameHost::CbInstanceStorage(void* host, usize size, usize alignment) noexc
 
 bool GameHost::CbReadInput(void* host, contract::GameInput* out) noexcept {
     if (!host || !out) return false;
-    const auto* bridge = static_cast<GameHost*>(host)->m_world.Registry().ctx().find<HostBridge>();
+    const auto* bridge = &static_cast<GameHost*>(host)->m_runtime.Bridge();
     if (!bridge) return false;
     const auto& input = bridge->input;
     *out = {
@@ -181,7 +181,7 @@ bool GameHost::CbDraw2d(void* host, const contract::DrawList2D* frame) noexcept 
     auto& self = *static_cast<GameHost*>(host);
     // A speculative load must not replace the last frame if activation fails.
     if (!self.m_module_active) return false;
-    auto* bridge = self.m_world.Registry().ctx().find<HostBridge>();
+    auto* bridge = &self.m_runtime.Bridge();
     if (!bridge || !bridge->width || !bridge->height) return false;
     auto& output = bridge->frame;
     if (frame->quad_count > bridge->quad_capacity || frame->quad_count > output.quads.max_size()) return false;
@@ -202,7 +202,7 @@ bool GameHost::CbSubmitHud(void* host, const contract::FrameHUD* hud) noexcept {
 
     auto& self = *static_cast<GameHost*>(host);
     if (!self.m_module_active && self.m_game_module_api == nullptr) return false;
-    auto* bridge = self.m_world.Registry().ctx().find<HostBridge>();
+    auto* bridge = &self.m_runtime.Bridge();
     if (!bridge || !bridge->width || !bridge->height) return false;
 
     auto& output = bridge->frame;

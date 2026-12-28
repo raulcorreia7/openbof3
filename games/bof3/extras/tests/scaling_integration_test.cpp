@@ -126,4 +126,22 @@ TEST_CASE("bof3_extras scaling_runtime: unified physical/spell crit catch-up and
     CHECK(exp_dt12 > exp_dt0);
 }
 
+TEST_CASE("bof3_extras scaling_runtime: DragonApTurnPhase::FormReverted bridges upkeep and regen suppression") {
+    DragonApTurnState turn_state{};
+    const auto resolved = ResolveDragonApUpkeep(turn_state, 3, 50, 10, 0, 50);
+    CHECK(resolved.upkeep_cost == 5);
+    CHECK_FALSE(resolved.clear_regen_acc);
+    CHECK(turn_state.phase == DragonApTurnPhase::Handled);
+    CHECK_FALSE(IsDragonFormRevertedThisRound(turn_state, 3));
+
+    NotifyDragonFormReverted(turn_state, 3);
+    CHECK(turn_state.phase == DragonApTurnPhase::FormReverted);
+    CHECK(IsDragonFormRevertedThisRound(turn_state, 3));
+
+    const auto regen = ConsumeDragonApRegenHook(turn_state, 3, false, 12);
+    CHECK(regen.handled);
+    CHECK(regen.clear_regen_acc);
+    CHECK(regen.value == 12);
+}
+
 } // namespace

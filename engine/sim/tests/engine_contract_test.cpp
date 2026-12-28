@@ -145,7 +145,7 @@ const GameModuleApi* GetTruncatedSizeModule() {
 }
 
 TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
 
     CHECK(engine_validate_services_abi(&host.Services()));
@@ -174,7 +174,7 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     CHECK_FALSE(host.LoadStatic(&GetTruncatedSizeModule));
     CHECK_FALSE(host.IsLoaded());
 
-    // Capture flat POD boundary events from static module + engine lifecycle events on SimWorld's EventBus
+    // Capture flat POD boundary events from static module + engine lifecycle events on SimRuntime's EventBus
     std::vector<TelemetryPod> telemetry_events;
     std::vector<Str> loaded_ids;
     std::vector<Str> unloading_ids;
@@ -217,7 +217,7 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     CHECK(telemetry_events[0].tag == 7u);
     CHECK(telemetry_events[0].delta == 42);
 
-    // Scene reset through EngineServices updates SimWorld scene arena + fires SceneResetEvent
+    // Scene reset through EngineServices updates SimRuntime scene arena + fires SceneResetEvent
     u64 reset_gen = 0;
     Str reset_name;
     auto sub_reset = world.EventsBus().Subscribe<SceneResetEvent>([&](const SceneResetEvent& ev) {
@@ -239,7 +239,7 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
 }
 
 TEST_CASE("engine_contract: typed_event_bus_immediate_deferred_and_scoped_lifetime") {
-    SimWorld world;
+    SimRuntime world;
 
     struct MemberListener {
         i32 sum = 0;
@@ -303,7 +303,7 @@ TEST_CASE("engine_contract: typed_event_bus_immediate_deferred_and_scoped_lifeti
 }
 
 TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_back_on_errors") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
 
     auto& dmg_pipe = world.Rules().GetOrCreate<LuauRuleContext>("combat_dmg"_id);
@@ -312,10 +312,6 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     std::vector<ScriptReloadedEvent> reload_events;
     auto sub_reload = world.EventsBus().Subscribe<ScriptReloadedEvent>(
         [&](const ScriptReloadedEvent& ev) { reload_events.push_back(ev); });
-
-    // Seed an EntityStore entity directly in C++ so we verify world state survives every reload/rollback
-    const sim::Entity hero = world.Registry().create();
-    world.Registry().emplace<Transform>(hero, Transform{Vec3{10.0f, 20.0f, 30.0f}});
 
     ModScriptSet mod{};
     mod.mod_id = "battle_mod";
@@ -348,7 +344,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     REQUIRE(dmg_pipe.Execute(c1));
     CHECK(c1.value == doctest::Approx(230.0)); // (100 + 15) * 2
 
-    // 1. Syntax error rollback: must fail without touching v1 rule, system, saves, or EntityStore state.
+    // 1. Syntax error rollback: must fail without touching v1 rule, system, or saves.
     auto bad_syntax = luau.ReloadMod("battle_mod", "function broken( return end");
     CHECK_FALSE(bad_syntax.has_value());
     CHECK(luau.ReloadGeneration("battle_mod") == 0u);
@@ -376,7 +372,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     REQUIRE(reload_events.size() == 2u);
     CHECK_FALSE(reload_events.back().succeeded);
 
-    // Verify v1 rule, v1 system, v1 event handler, v1 UI option, v1 saves, and EntityStore entity are 100% intact!
+    // Verify v1 rule, v1 system, v1 event handler, v1 UI option, and v1 saves are 100% intact!
     LuauRuleContext c_after_rt{100.0, "hit", {}};
     REQUIRE(dmg_pipe.Execute(c_after_rt));
     CHECK(c_after_rt.value == doctest::Approx(230.0));
@@ -384,8 +380,6 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
 
     world.Events().Enqueue(LuauNamedEvent{"battle_ping"_id, 9.0});
     world.Tick(1.0 / 60.0);
-    REQUIRE(world.Registry().valid(hero));
-    CHECK(world.Registry().get<Transform>(hero).position.x == doctest::Approx(10.0f));
 
     // 3. Instruction quota exceeded during reload must also roll back cleanly to v1!
     const Str infinite_loop = R"luau(
@@ -445,11 +439,9 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     LuauRuleContext c_v2{100.0, "hit", {}};
     REQUIRE(dmg_pipe.Execute(c_v2));
     CHECK(c_v2.value == doctest::Approx(280.0)); // (100 + 40) * 2
-    CHECK(world.Registry().valid(hero));
-    CHECK(world.Registry().get<Transform>(hero).position.z == doctest::Approx(30.0f));
 
     // 5. Bounded VFS read rejects scripts above LuauQuotas::max_script_bytes without reloading.
-    SimWorld limited_world;
+    SimRuntime limited_world;
     LuauHost limited{limited_world, LuauQuotas{usize{16} * 1024 * 1024, 50'000, 32}};
     auto oversized_mount = io::MakeMemoryMount({
         {"mods/oversized/control.luau", to_bytes(Str(33, 'x'))},
@@ -470,7 +462,7 @@ TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_co
         return out;
     };
 
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world, quotas};
 
     // Evaluation accepts the exact limit and rejects one byte over before compile or execution.
@@ -609,7 +601,7 @@ const GameModuleApi* GetPlayModule() {
 }
 
 TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
     const EngineServices& host_svc = host.Services();
     CHECK(engine_supports_play(&host_svc));
@@ -666,8 +658,8 @@ TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes")
 }
 
 TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") {
-    SimWorld world_a;
-    SimWorld world_b;
+    SimRuntime world_a;
+    SimRuntime world_b;
     GameHost host_a{world_a};
     GameHost host_b{world_b};
     const auto request = [](const EngineServices& svc, usize size, usize alignment) {
@@ -715,9 +707,9 @@ TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") 
 }
 
 TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
-    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    auto& bridge = world.Bridge();
     bridge.width = 1280u;
     bridge.height = 720u;
     bridge.input.held_mask = ENGINE_INPUT_UP | ENGINE_INPUT_CONFIRM | ENGINE_INPUT_MENU;
@@ -829,18 +821,22 @@ TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
     CHECK_FALSE(svc.draw_2d(svc.host, &list));
     check_unchanged();
 
-    SimWorld bare_world;
+    SimRuntime bare_world;
+    bare_world.Bridge().width = 0u;
+    bare_world.Bridge().height = 0u;
     GameHost bare_host{bare_world};
     REQUIRE(bare_host.LoadStatic(&GetPlayModule));
     EngineGameInput none{};
-    CHECK_FALSE(bare_host.Services().read_input(bare_host.Services().host, &none));
+    REQUIRE(bare_host.Services().read_input(bare_host.Services().host, &none));
+    CHECK(none.width == 0u);
+    CHECK(none.height == 0u);
     CHECK_FALSE(bare_host.Services().draw_2d(bare_host.Services().host, &list));
 }
 
 TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
-    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    auto& bridge = world.Bridge();
     bridge.vfs_provider.context = nullptr;
     bridge.vfs_provider.stat_file = [](void*, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
         const bool found = StrView{path} == "areas/test.bin";
@@ -961,9 +957,9 @@ TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
 }
 
 TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
-    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    auto& bridge = world.Bridge();
 
     // 1. v1.0 GameModuleApi (struct_size == offsetof(GameModuleApi, reload_mods)) must validate and load cleanly.
     static const GameModuleApi v10_module = [] {
@@ -1182,9 +1178,9 @@ TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
 }
 
 TEST_CASE("engine_contract: bounded_texture_and_palette_cache_eviction_and_reupload") {
-    SimWorld world;
+    SimRuntime world;
     GameHost host{world};
-    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    auto& bridge = world.Bridge();
     bridge.texture_cache.max_entries = 4u;
     bridge.texture_cache.max_bytes = 64u;
     bridge.palette_cache.max_entries = 3u;

@@ -67,7 +67,6 @@ FieldMap MakeWalledArena() {
 }
 
 TEST_CASE("precision_parity: RetailParity remains bit-exact with Track 1 16.16 Coord and 12-bit 4096 angles") {
-    sim::SimWorld world{};
     const FieldMap area = MakeParityArena();
     FieldController ctrl{kTestSeed, sim::RngMode::Original};
     REQUIRE(ctrl.Precision().IsRetailParity());
@@ -83,7 +82,7 @@ TEST_CASE("precision_parity: RetailParity remains bit-exact with Track 1 16.16 C
     move_east.camera.right = true;
 
     for (u32 t = 0u; t < kWalkTicksPerCell; ++t) {
-        const auto rep = ctrl.Tick(world, area, move_east);
+        const auto rep = ctrl.Tick(area, move_east);
         CHECK(rep.moved);
     }
 
@@ -122,8 +121,6 @@ TEST_CASE("precision_parity: ModernContinuous stays within <1e-3 tile of RetailP
     const Vec3 spawn{8.0f, 0.0f, 8.0f};
 
     for (const auto& tc : cases) {
-        sim::SimWorld world_retail{};
-        sim::SimWorld world_modern{};
         FieldController retail{kTestSeed, sim::RngMode::Original, PrecisionPolicy::Retail()};
         FieldController modern{kTestSeed, sim::RngMode::Original, PrecisionPolicy::Modern()};
         retail.LoadArea(area, spawn, 3u);
@@ -137,8 +134,8 @@ TEST_CASE("precision_parity: ModernContinuous stays within <1e-3 tile of RetailP
         input.dash = tc.dash;
 
         for (u32 t = 0u; t < tc.ticks; ++t) {
-            (void)retail.Tick(world_retail, area, input);
-            (void)modern.Tick(world_modern, area, input);
+            (void)retail.Tick(area, input);
+            (void)modern.Tick(area, input);
             const f64 dx = modern.Leader().position_precise.x - static_cast<f64>(retail.Leader().position.x);
             const f64 dz = modern.Leader().position_precise.z - static_cast<f64>(retail.Leader().position.z);
             const f64 err = std::hypot(dx, dz);
@@ -148,7 +145,6 @@ TEST_CASE("precision_parity: ModernContinuous stays within <1e-3 tile of RetailP
 }
 
 TEST_CASE("precision_parity: ModernContinuous resolves arbitrary 360-degree analog angles cleanly") {
-    sim::SimWorld world{};
     const FieldMap area = MakeParityArena();
     const std::array<f64, 3> angles_deg{kTestAngleDegA, kTestAngleDegB, kTestAngleDegC};
 
@@ -166,7 +162,7 @@ TEST_CASE("precision_parity: ModernContinuous resolves arbitrary 360-degree anal
         analog.analog_y = static_cast<f32>(dir_z) * kHalfStickScale;
 
         for (u32 t = 0u; t < kAnalogSteps; ++t) {
-            const auto rep = ctrl.Tick(world, area, analog);
+            const auto rep = ctrl.Tick(area, analog);
             CHECK(rep.moved);
         }
 
@@ -187,7 +183,6 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
 
     // 1. Angled approach into vertical wall at x = 10: slides smoothly along +Z without penetrating x >= 10 - radius.
     {
-        sim::SimWorld world{};
         FieldController ctrl{kTestSeed, sim::RngMode::Original, PrecisionPolicy::Modern()};
         ctrl.LoadArea(area, Vec3{9.0f, 0.0f, 3.0f}, 3u);
         ctrl.SetEncounterZone(100u, 0u, false);
@@ -199,7 +194,7 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
 
         f64 prev_z = ctrl.Leader().position_precise.z;
         for (u32 t = 0u; t < kWallSlideTicks; ++t) {
-            (void)ctrl.Tick(world, area, angled);
+            (void)ctrl.Tick(area, angled);
             const DVec3 p = ctrl.Leader().position_precise;
             CHECK(p.x <= static_cast<f64>(kWallCol) - FieldController::kModernActorRadius + kStrictFloatTolerance);
             CHECK(p.z >= prev_z - kStrictFloatTolerance); // Monotonic slide along +Z, zero jitter backwards.
@@ -210,7 +205,6 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
 
     // 2. Inner corner at (x=10, z=10): settles cleanly without tunneling through either wall.
     {
-        sim::SimWorld world{};
         FieldController ctrl{kTestSeed, sim::RngMode::Original, PrecisionPolicy::Modern()};
         ctrl.LoadArea(area, Vec3{9.2f, 0.0f, 9.2f}, 4u);
         ctrl.SetEncounterZone(100u, 0u, false);
@@ -221,7 +215,7 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
         into_corner.dash = true;
 
         for (u32 t = 0u; t < kCornerSlideTicks; ++t) {
-            (void)ctrl.Tick(world, area, into_corner);
+            (void)ctrl.Tick(area, into_corner);
             const DVec3 p = ctrl.Leader().position_precise;
             CHECK(p.x <= static_cast<f64>(kWallCol) - FieldController::kModernActorRadius + kStrictFloatTolerance);
             CHECK(p.z <= static_cast<f64>(kWallRow) - FieldController::kModernActorRadius + kStrictFloatTolerance);
@@ -230,8 +224,7 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
 
     // 3. Box3D PhysicsWorld static obstacle slide in open area.
     {
-        sim::SimWorld world{};
-        auto& physics = world.Registry().ctx().emplace<sim::PhysicsWorld>();
+        sim::PhysicsWorld physics{};
         (void)physics.AddStaticBox(sim::Aabb{.min = Vec3{6.0f, -1.0f, 4.0f}, .max = Vec3{7.0f, 3.0f, 7.0f}});
 
         const FieldMap open_area = MakeParityArena();
@@ -244,7 +237,7 @@ TEST_CASE("precision_parity: ModernContinuous wall-slides without jitter or tunn
         angled.analog_y = 0.6f;
 
         for (u32 t = 0u; t < kWallSlideTicks; ++t) {
-            (void)ctrl.Tick(world, open_area, angled);
+            (void)ctrl.Tick(open_area, angled, &physics);
             const DVec3 p = ctrl.Leader().position_precise;
             const bool inside_box = p.x > 6.0 && p.x < 7.0 && p.z > 4.0 && p.z < 7.0;
             CHECK_FALSE(inside_box);
@@ -281,7 +274,6 @@ TEST_CASE("precision_parity: ModernContinuous samples barycentric walkmesh trian
 }
 
 TEST_CASE("precision_parity: ModernContinuous supports large unbounded coordinates > 65536 without overflow") {
-    sim::SimWorld world{};
     FieldMap unbounded{}; // width == 0, height == 0 -> unbounded continuous space
     unbounded.area_id = "unbounded_overworld";
 
@@ -298,7 +290,7 @@ TEST_CASE("precision_parity: ModernContinuous supports large unbounded coordinat
     move.dash = true;
 
     for (u32 t = 0u; t < kWalkTicksPerCell; ++t) {
-        const auto rep = ctrl.Tick(world, unbounded, move);
+        const auto rep = ctrl.Tick(unbounded, move);
         CHECK(rep.moved);
     }
 

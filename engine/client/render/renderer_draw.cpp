@@ -393,7 +393,7 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     has_world_cam = frame.camera.active;
     active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
     AppendRetainedMeshes(frame);
-    AppendWorldGeometry(scene, frame, size, world_textures);
+    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures);
     if (!BuildSceneCaptions(scene, atlas, frame.labels, size)) return false;
     // A movie decoder can begin with a clear-only frame before the first picture.
     if (scene.empty()) return true;

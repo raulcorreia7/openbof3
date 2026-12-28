@@ -119,9 +119,9 @@ bool ExecSceneTransitionCmd(SceneHost& host, StrView verb, StrView rest, char* o
     return false;
 }
 
-Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roster, const party::Inventory& inv,
-                    const bof3::core::FlagBank& flags, u64 rng_seed, u32 active_scenario_id, u8 scenario_step,
-                    u32 plchar_id, const FieldScene* field, const BattleScene* battle) {
+Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& inv, const bof3::core::FlagBank& flags,
+                    u64 rng_seed, u32 active_scenario_id, u8 scenario_step, u32 plchar_id, const FieldScene* field,
+                    const BattleScene* battle) {
     constexpr u64 kFnvOffset = 14695981039346656037ULL;
     constexpr u64 kFnvPrime = 1099511628211ULL;
     u64 flags_crc = kFnvOffset;
@@ -142,12 +142,19 @@ Str BuildOracleJson(const sim::EntityStore& reg, const party::PartyRoster& roste
             ap_arr.push_back(',');
             xp_arr.push_back(',');
         }
-        const sim::Entity m = roster.active_members[i];
-        const auto* v = reg.try_get<party::Vitals>(m);
-        const auto* p = reg.try_get<party::CharacterProgression>(m);
-        hp_arr += std::to_string(v ? v->hp : 0);
-        ap_arr += std::to_string(v ? v->ap : 0);
-        xp_arr += std::to_string(p ? p->total_exp : 0);
+        const auto* ch = roster.Find(roster.active_members[i]);
+        i64 hp = ch != nullptr ? ch->vitals.hp : 0;
+        i64 ap = ch != nullptr ? ch->vitals.ap : 0;
+        const i64 xp = ch != nullptr ? ch->progression.total_exp : 0;
+        if (battle != nullptr && i < battle->allies.size()) {
+            if (const auto* actor = battle->roster.Find(battle->allies[i])) {
+                hp = actor->vitals.hp;
+                ap = actor->vitals.ap;
+            }
+        }
+        hp_arr += std::to_string(hp);
+        ap_arr += std::to_string(ap);
+        xp_arr += std::to_string(xp);
     }
     hp_arr.push_back(']');
     ap_arr.push_back(']');
@@ -264,12 +271,13 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
     } else if (domain_name == "inventory") {
         json = std::format(R"({{"zenny":{}}})", m_inventory.currency);
     } else if (domain_name == "entities") {
-        const usize count = m_world.Registry().EntityCount();
+        const auto* battle = std::get_if<BattleScene>(&m_scene);
+        const usize count = m_roster.characters.Size() + (battle != nullptr ? battle->roster.Size() : 0u);
         json = std::format(R"({{"count":{}}})", count);
     } else if (domain_name == "oracle") {
-        json = BuildOracleJson(m_world.Registry(), m_roster, m_inventory, m_flags, m_game_rand.RawSeed(),
-                               m_active_scenario_id, m_scenario_state.step, ActivePartyPresetId(),
-                               std::get_if<FieldScene>(&m_scene), std::get_if<BattleScene>(&m_scene));
+        json = BuildOracleJson(m_roster, m_inventory, m_flags, m_game_rand.RawSeed(), m_active_scenario_id,
+                               m_scenario_state.step, ActivePartyPresetId(), std::get_if<FieldScene>(&m_scene),
+                               std::get_if<BattleScene>(&m_scene));
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();
         json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),
@@ -342,7 +350,7 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         return WriteBufferReply(std::format("ok: party_swap {} {}", *a, *b), out_reply, capacity, out_size);
     }
     if (verb == "sort_inventory") {
-        extras::SortInventory(host.Inventory(), &host.Registry());
+        extras::SortInventory(host.Inventory());
         return WriteBufferReply("ok: inventory sorted", out_reply, capacity, out_size);
     }
     if (verb == "quick_save") {
@@ -469,7 +477,7 @@ StrView ToggleDevRoomPartyKeeper(SceneHost& host, extras::DevRoomActionContext& 
         }
         extras::OnPartyStateAchievements(host.Achievements(), roster.active_members.size(), 1, host.TickCount());
     }
-    extras::HealPartyFull(host.Registry(), roster);
+    extras::HealPartyFull(roster);
     return roster.active_members.size() > kClassicActivePartyCount ? StrView{"All 7 heroes active and healed!"}
                                                                    : StrView{"Classic 3-hero party active and healed!"};
 }
@@ -555,7 +563,6 @@ bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
     const DevRoomEntitySpec* spec = FindDevRoomEntity(target.id);
     if (spec == nullptr) return false;
     extras::DevRoomActionContext ctx{
-        .registry = &m_world.Registry(),
         .roster = &m_roster,
         .inventory = &m_inventory,
         .flags = &m_flags,
@@ -603,7 +610,7 @@ bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
         return true;
     }
     case DevRoomEntityRole::HealShrine:
-        extras::HealPartyFull(m_world.Registry(), m_roster);
+        extras::HealPartyFull(m_roster);
         PlaySfxCue(sfx::kSpell);
         OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue);
         return true;

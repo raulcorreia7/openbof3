@@ -14,15 +14,13 @@ using namespace core::literals;
 using Clock = std::chrono::steady_clock;
 
 TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
-    SimWorld world;
+    SimRuntime world;
 
     // Register a C++ system that the Luau mod will replace, and a C++ system it will disable.
     u32 cpp_disabled_runs = 0;
     u32 cpp_replaced_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_disable"_id,
-                                     [&](sim::EntityStore&, f64) { ++cpp_disabled_runs; });
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_replace"_id,
-                                     [&](sim::EntityStore&, f64) { ++cpp_replaced_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_disable"_id, [&](f64) { ++cpp_disabled_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_replace"_id, [&](f64) { ++cpp_replaced_runs; });
 
     // Register a baseline C++ rule on RulePipeline<LuauRuleContext>
     auto& damage_pipe = world.Rules().GetOrCreate<LuauRuleContext>("damage_formula"_id);
@@ -64,32 +62,20 @@ TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
             saves.set("ticks", tostring((tonumber(saves.get("ticks")) or 0) + 1))
         end) == true)
 
-        -- 2. Define custom runtime component in DynamicPodStorage + native Luau vector & buffer
-        assert(ecs.define_component("ModAura", { power = "f64", stacks = "i32" }) == true)
-        local hero = ecs.create()
-        local weapon = ecs.create()
-        ecs.set_transform(hero, vector.create(3, 4, 5))
-        local pos = ecs.get_transform(hero)
+        -- 2. Native Luau vector & buffer primitives
+        local pos = vector.create(3, 4, 5)
         assert(pos.x == 3 and pos.y == 4 and pos.z == 5)
 
         local buf = buffer.create(8)
         buffer.writei32(buf, 0, 1337)
         assert(buffer.readi32(buf, 0) == 1337)
 
-        assert(ecs.set_component(hero, "ModAura", { power = 42.5, stacks = 3 }) == true)
-        local aura = ecs.get_component(hero, "ModAura")
-        assert(aura ~= nil and aura.power == 42.5 and aura.stacks == 3)
-
-        -- 3. Relationship in RelationStore
-        ecs.set_relation(hero, "EquippedIn", weapon, "main_hand")
-        assert(ecs.get_relation(hero, "EquippedIn", "main_hand") == weapon)
-
-        -- 4. Override RulePipeline formula (Before stage adds +25 before C++ *2)
+        -- 3. Override RulePipeline formula (Before stage adds +25 before C++ *2)
         rules.add("damage_formula", "mod_bonus", "before", 5, function(val, cancelled)
             return val + 25, cancelled
         end)
 
-        -- 5. Persist isolated mod save data
+        -- 4. Persist isolated mod save data
         saves.set("quest_stage", "chapter_2")
     )luau";
 
@@ -116,7 +102,7 @@ TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
     REQUIRE_MESSAGE(damage_pipe.Execute(rctx), "damage_formula rule pipeline should not cancel");
     REQUIRE_MESSAGE(std::abs(rctx.value - 250.0) < 1e-6, "Luau RulePipeline override value mismatch");
 
-    // Verify saves.mods["expansion_mod"] persisted in SimWorld::mod_saves()
+    // Verify saves.mods["expansion_mod"] persisted in SimRuntime::ModSaves()
     REQUIRE_MESSAGE(world.ModSaves().get("expansion_mod").has_value(), "saves.mods[expansion_mod] not persisted");
 
     // Live Luau hot-reload (< 5 ms!) preserving saves.mods[mod_id] and updating rule formula
@@ -156,13 +142,13 @@ TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
 
     // Verify .d.luau emitter output parses cleanly with Luau's strict Ast parser!
     const Str dts = LuauHost::EmitDts(world, "Core SDK");
-    REQUIRE_MESSAGE(dts.contains("export type ModAura = {"), "generated .d.luau missing ModAura schema");
+    REQUIRE_MESSAGE(dts.contains("export type RulesApi = {"), "generated .d.luau missing RulesApi schema");
     auto parse_res = LuauHost::ValidateLuauSyntax(dts);
     REQUIRE_MESSAGE(parse_res.has_value(), (parse_res ? "" : parse_res.error().message.c_str()));
 }
 
 TEST_CASE("luau_mod_test: test_sandbox_escapes_and_quotas_blocked") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
 
     // 1. Blocked globals: os, io, loadfile, dofile
@@ -199,13 +185,12 @@ TEST_CASE("luau_mod_test: test_sandbox_escapes_and_quotas_blocked") {
 }
 
 TEST_CASE("Data phases publish only validated records into the live simulator") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     ModScriptSet mod;
     mod.mod_id = "isolated";
     mod.data_luau = R"luau(
         data.extend({{ type = "item", id = "spear", cost = 2 }})
-        ecs.create()
         saves.set("stage", "data")
         rules.add("data_only", "preview", "resolve", 1, function(v, c) return v, c end)
     )luau";
@@ -214,7 +199,6 @@ TEST_CASE("Data phases publish only validated records into the live simulator") 
     const auto scripts = std::span(&mod, 1);
     CHECK_FALSE(luau.RunStage1Data(scripts));
     CHECK_FALSE(luau.Prototypes().find("item", "spear"));
-    CHECK(world.Registry().EntityCount() == 0);
     CHECK_FALSE(world.ModSaves().get("isolated"));
     CHECK_FALSE(world.Rules().find<LuauRuleContext>("data_only"_id));
     mod.data_final_fixes_luau.clear();
@@ -222,13 +206,12 @@ TEST_CASE("Data phases publish only validated records into the live simulator") 
     const auto* spear = luau.Prototypes().find("item", "spear");
     REQUIRE(spear);
     CHECK(spear->numbers.at("cost") == 3);
-    CHECK(world.Registry().EntityCount() == 0);
     CHECK_FALSE(world.ModSaves().get("isolated"));
     CHECK_FALSE(world.Rules().find<LuauRuleContext>("data_only"_id));
 }
 
 TEST_CASE("Luau saves use binary strings, a stable key order and complete records") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     constexpr StrView kWrite = R"luau(
         saves.set("z", "last")
@@ -257,8 +240,8 @@ TEST_CASE("Luau saves use binary strings, a stable key order and complete record
     }
 }
 
-TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
-    SimWorld world;
+TEST_CASE("luau_mod_test: security_kv_overflow_and_teardown_uaf") {
+    SimRuntime world;
 
     // 1. Crafted overflow/truncated KV blob in mod_saves must not crash or loop
     const Str bad_blob = "999999999999999999999999:abc\n3:key100:short";
@@ -270,13 +253,7 @@ TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
         REQUIRE(host.EvalModChunk("evil_mod", "evil.luau",
                                   "events.subscribe('ping', function(x) return x end)\n"
                                   "rules.add('dmg', 'r1', 'resolve', 1, function(v, c) return v + 1, c end)\n"
-                                  "local e = ecs.create()\n"
-                                  "ecs.destroy(e)\n"
-                                  "local t = ecs.get_transform(e)\n"
-                                  "assert(t == nil)\n"
-                                  "ecs.define_component('TmpComp', { hp = 'i32' })\n"
-                                  "assert(ecs.set_component(e, 'TmpComp', { hp = 42 }) == false)\n"
-                                  "assert(ecs.get_component(e, 'TmpComp') == nil)\n")
+                                  "systems.register('Sim', 'tmp_sys', function(dt) end)\n")
                     .has_value());
     }
 
@@ -289,7 +266,7 @@ TEST_CASE("luau_mod_test: security_kv_overflow_teardown_uaf_and_stale_entity") {
 }
 
 TEST_CASE("luau_mod_test: controls use per-mod callbacks and reload safely") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     const StrView source = R"luau(
         ui.toggle { id = "enabled", label = "Enabled", default = true,
@@ -336,7 +313,7 @@ TEST_CASE("luau_mod_test: controls use per-mod callbacks and reload safely") {
 }
 
 TEST_CASE("luau_mod_test: invalid rule results fail atomically and quarantine") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     CHECK_FALSE(luau.TakeRuleError().has_value());
 
@@ -532,7 +509,7 @@ TEST_CASE("luau_mod_test: invalid rule results fail atomically and quarantine") 
 }
 
 TEST_CASE("luau_mod_test: rule quarantine survives failed reload and resets on success") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
 
     const Str mod_id = "reload_rule_mod";
@@ -655,7 +632,7 @@ TEST_CASE("luau_mod_test: event_queue_subscription_lifecycle") {
 }
 
 TEST_CASE("luau_mod_test: luau_event_bridge_subscription_lifecycle") {
-    SimWorld world;
+    SimRuntime world;
     CHECK(world.Events().SubscriptionCount() == 0u);
     const Str source = R"luau(
         events.subscribe("ping", function(payload)
@@ -700,9 +677,9 @@ TEST_CASE("luau_mod_test: luau_event_bridge_subscription_lifecycle") {
 }
 
 TEST_CASE("luau_mod_test: lua_callback_registration_reentrancy_rejected") {
-    SimWorld world;
+    SimRuntime world;
     u32 cpp_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "target_sys"_id, [&](sim::EntityStore&, f64) { ++cpp_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "target_sys"_id, [&](f64) { ++cpp_runs; });
 
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("guard_mod", "control.luau", R"luau(
@@ -785,7 +762,7 @@ TEST_CASE("luau_mod_test: lua_callback_registration_reentrancy_rejected") {
 }
 
 TEST_CASE("luau_mod_test: rules are mod-scoped and native rules survive reload") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
 
     auto* pipe = world.Rules().TryGetOrCreate<LuauRuleContext>("scoped_pipe"_id);
@@ -841,7 +818,7 @@ TEST_CASE("luau_mod_test: rules are mod-scoped and native rules survive reload")
 }
 
 TEST_CASE("luau_mod_test: rules_add validates arguments and reports type mismatch") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
 
     auto* validation_pipe = world.Rules().TryGetOrCreate<LuauRuleContext>("validation_pipe"_id);
@@ -882,7 +859,7 @@ TEST_CASE("luau_mod_test: rules_add validates arguments and reports type mismatc
 }
 
 TEST_CASE("luau_mod_test: callback context is scoped and repeated IDs supersede in place") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("scope", "control.luau", R"luau(
         assert(rules.tag() == nil and rules.param("bonus") == nil)
@@ -919,39 +896,18 @@ TEST_CASE("luau_mod_test: callback context is scoped and repeated IDs supersede 
     CHECK_FALSE(luau.TakeRuleError());
 }
 
-TEST_CASE("luau_mod_test: reload publishes entity, schema, relation, event and save changes together") {
-    SimWorld world;
+TEST_CASE("luau_mod_test: reload publishes event, rule, system, and save changes together") {
+    SimRuntime world;
     LuauHost luau{world};
-    auto& registry = world.Registry();
-    const auto actor = registry.create();
-    const auto target = registry.create();
-    const auto unused = registry.create();
-    registry.destroy(unused);
-    registry.emplace<Transform>(actor, Transform{Vec3{1, 2, 3}});
-    world.Relations().SetExclusive(actor, "ally"_id, target);
     std::vector<f64> heard;
     auto listener =
         world.EventsBus().Subscribe<LuauNamedEvent>([&](const auto& event) { heard.push_back(event.payload); });
-    const auto script = Str("local actor = ") + std::to_string(sim::EntityToRaw(actor)) + R"luau(
-        local target = ecs.get_relation(actor, "ally")
-        assert(ecs.valid(target))
-        local new = ecs.create()
-        ecs.set_transform(actor, vector.create(9,8,7))
-        assert(ecs.get_transform(actor).x == 9)
-        assert(ecs.define_component("Power", {amount = "i32"}))
-        assert(not ecs.define_component("Power", {different = "f64"}))
-        assert(ecs.set_component(new, "Power", {amount = 32}))
-        assert(not ecs.set_component(new, "Power", {amount = 2^31}))
-        assert(ecs.get_component(new, "Power").amount == 32)
-        ecs.destroy(target)
-        assert(not ecs.valid(target))
-        assert(ecs.get_relation(actor, "ally") == nil)
-        ecs.set_relation(actor, "ally", new)
-        assert(ecs.get_relation(actor, "ally") == new)
-        events.emit("created", new)
+    const Str script = R"luau(
+        events.emit("created", 42)
         events.subscribe("created", function() end)
         saves.set("seen", "true")
-        rules.add("published", "watch", "resolve", 0, function(v, c) return v,c end)
+        rules.add("published", "watch", "resolve", 0, function(v, c) return v + 3, c end)
+        systems.register("Sim", "published_sys", function(dt) end)
     )luau";
     const auto failed = luau.ReloadMod("preview", script + "error('discard')");
     REQUIRE_FALSE(failed);
@@ -959,32 +915,28 @@ TEST_CASE("luau_mod_test: reload publishes entity, schema, relation, event and s
     world.Events().Flush();
     CHECK(heard.empty());
     CHECK(world.Events().SubscriptionCount() == 1);
-    CHECK(registry.valid(target));
-    CHECK(registry.get<Transform>(actor).position.x == 1);
-    CHECK(world.Relations().GetExclusive(actor, "ally"_id) == target);
-    CHECK(world.DynamicStorage().FindSchema("Power"_id) == nullptr);
-    CHECK(world.Reflection().find("Power"_id) == nullptr);
     CHECK(world.Rules().find<LuauRuleContext>("published"_id) == nullptr);
+    CHECK_FALSE(world.Scheduler().HasSystem("published_sys"_id));
     CHECK_FALSE(world.ModSaves().get("preview"));
     CHECK(luau.ReloadGeneration("preview") == 0);
+
     REQUIRE(luau.ReloadMod("preview", script));
     world.Events().Flush();
     REQUIRE(heard.size() == 1);
-    const auto created = world.Relations().GetExclusive(actor, "ally"_id);
-    CHECK(registry.valid(created));
-    CHECK(created.index == unused.index);
-    CHECK(EntityToRaw(created) == heard.front());
-    CHECK_FALSE(registry.valid(target));
-    CHECK(registry.get<Transform>(actor).position.x == 9);
-    CHECK(world.DynamicStorage().Has("Power"_id, created));
-    CHECK(world.Reflection().find("Power"_id) != nullptr);
+    CHECK(heard.front() == doctest::Approx(42.0));
+    auto* published = world.Rules().find<LuauRuleContext>("published"_id);
+    REQUIRE(published != nullptr);
+    LuauRuleContext ctx{7.0, "hit", {}};
+    REQUIRE(published->Execute(ctx));
+    CHECK(ctx.value == doctest::Approx(10.0));
+    CHECK(world.Scheduler().HasSystem("published_sys"_id));
     CHECK(world.ModSaves().get("preview").has_value());
     CHECK(luau.ReloadGeneration("preview") == 1);
 }
 
 TEST_CASE("luau_mod_test: teardown during callbacks is safe and unregisters hooks") {
     {
-        SimWorld world;
+        SimRuntime world;
         auto host = std::make_unique<LuauHost>(world);
         REQUIRE(host->EvalModChunk("teardown_mod", "control.luau", R"luau(
             events.subscribe("ping", function(payload) end)
@@ -997,7 +949,7 @@ TEST_CASE("luau_mod_test: teardown during callbacks is safe and unregisters hook
         u32 native_runs = 0;
         world.Scheduler().RegisterSystem(
             SimPhase::Sim, "killer_sys"_id,
-            [&](sim::EntityStore&, f64) {
+            [&](f64) {
                 ++native_runs;
                 host.reset();
             },
@@ -1009,14 +961,14 @@ TEST_CASE("luau_mod_test: teardown during callbacks is safe and unregisters hook
         CHECK(world.Events().SubscriptionCount() == 0u);
         CHECK_FALSE(world.Scheduler().DisableSystem("lua_target"_id));
         CHECK_FALSE(world.Scheduler().UnregisterSystem("lua_target"_id));
-        CHECK(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "lua_target"_id, [](sim::EntityStore&, f64) {}));
+        CHECK(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "lua_target"_id, [](f64) {}));
         auto* rules = world.Rules().TryGetOrCreate<LuauRuleContext>("teardown_pipe"_id);
         REQUIRE(rules != nullptr);
         CHECK(rules->size() == 0u);
     }
 
     {
-        SimWorld world;
+        SimRuntime world;
         auto host = std::make_unique<LuauHost>(world);
         REQUIRE(host->EvalModChunk("rule_teardown_mod", "control.luau", R"luau(
             rules.add("kill_pipe", "lua_rule", "resolve", 0, function(v, c)

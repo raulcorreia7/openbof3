@@ -1,6 +1,7 @@
 #include <engine/client/audio.hpp>
+#include <engine/core/memory/slot_map.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #if defined(ENGINE_BENCH_HAS_SPU)
   #include <bof3/render/audio/spu_synth.hpp>
@@ -204,36 +205,34 @@ void BenchSpuSynth() {
 #endif
 }
 
-void BenchSimWorldTick() {
+void BenchSimRuntimeTick() {
     using namespace core::literals;
-    std::cout << "\n=== 4c. SimWorld::tick Hot Path (256 entities, Transform + PrevTransform + WorldTransform) ===\n";
-    constexpr u32 kEntities = 256u;
-    sim::SimWorld world;
-    auto& reg = world.Registry();
-    for (u32 i = 0; i < kEntities; ++i) {
-        const auto e = reg.create();
+    std::cout << "\n=== 4c. SimRuntime::Tick Hot Path (256 SlotMap actors) ===\n";
+    constexpr u32 kActors = 256u;
+    struct ActorPose {
+        Vec3 position{0.0f};
+        Vec3 prev_position{0.0f};
+    };
+    struct ActorTag {};
+    core::memory::SlotMap<ActorPose, ActorTag> actors;
+    for (u32 i = 0; i < kActors; ++i) {
         const Vec3 pos{static_cast<f32>(i), 1.0f, 2.0f};
-        reg.emplace<sim::Transform>(e, sim::Transform{pos});
-        reg.emplace<sim::PrevTransform>(e, sim::PrevTransform{pos});
-        reg.emplace<sim::WorldTransform>(e);
-        reg.emplace<sim::Name>(e, sim::Name{StrID{"ent_" + std::to_string(i)}});
+        (void)actors.Emplace(ActorPose{pos, pos});
     }
 
-    world.Scheduler().RegisterSystem(sim::SimPhase::Sim, "integrate_pos"_id, [](sim::EntityStore& r, f64 dt) {
+    sim::SimRuntime runtime;
+    runtime.Scheduler().RegisterSystem(sim::SimPhase::Sim, "integrate_pos"_id, [&actors](f64 dt) {
         const f32 step = static_cast<f32>(dt);
-        auto view = r.view<sim::Transform, sim::PrevTransform>();
-        for (const sim::Entity e : view) {
-            auto& tr = view.get<sim::Transform>(e);
-            auto& prev = view.get<sim::PrevTransform>(e);
-            prev.position = tr.position;
-            tr.position.x += step;
+        for (ActorPose& a : actors.Values()) {
+            a.prev_position = a.position;
+            a.position.x += step;
         }
     });
 
     nb::Bench b;
-    b.title("SimWorld::tick (256 Active Entities)").unit("tick").warmup(100).minEpochIterations(2000);
-    b.run("SimWorld::tick 256 entities (Transform+PrevTransform)", [&] {
-        world.Tick(1.0 / 60.0);
-        nb::doNotOptimizeAway(reg.storage<sim::Transform>().size());
+    b.title("SimRuntime::Tick (256 SlotMap Actors)").unit("tick").warmup(100).minEpochIterations(2000);
+    b.run("SimRuntime::Tick 256 SlotMap actors", [&] {
+        runtime.Tick(1.0 / 60.0);
+        nb::doNotOptimizeAway(actors.Size());
     });
 }

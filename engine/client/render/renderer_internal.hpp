@@ -141,14 +141,18 @@ struct WorldShaderBlobs {
 
 struct WorldCameraBasis {
     Vec3 target{0.0f};
+    Vec3 eye{0.0f, 0.0f, 12.0f};
     Vec3 right{1.0f, 0.0f, 0.0f};
     Vec3 up{0.0f, 1.0f, 0.0f};
     Vec3 forward{0.0f, 0.0f, -1.0f};
     f32 distance = 12.0f;
     f32 focal_x = 1.6f;
     f32 focal_y = 1.6f * (4.0f / 3.0f);
+    f32 half_focal_x = 0.8f;
+    f32 half_focal_y = 0.8f * (4.0f / 3.0f);
     f32 near_plane = 0.05f;
     f32 far_plane = 500.0f;
+    f32 inv_depth_span = 500.0f / (500.0f - 0.05f);
 };
 
 inline constexpr usize kMat4ElementCount = 16u;
@@ -315,6 +319,9 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
                        Span<const sim::SceneTexture> uploads);
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
+                                  bool has_cam,
+                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
 
 [[nodiscard]] constexpr UVec2 ClampRenderExtentToLimit(UVec2 extent, u32 max_dim) noexcept {
     if (max_dim == 0u || (extent.x <= max_dim && extent.y <= max_dim)) return extent;

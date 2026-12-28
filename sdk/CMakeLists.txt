@@ -52,7 +52,7 @@ endif()
 include(cmake/game.cmake)
 
 set(_sdk_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
-foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp render.hpp ui.hpp)
+foreach(_h IN ITEMS types.hpp runtime.hpp game_api.hpp host_bridge.hpp render.hpp ui.hpp)
 	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/sdk/${_h}" COPYONLY)
 endforeach()
 
@@ -62,7 +62,7 @@ engine_library(engine_sdk_api
 	HEADER_BASE "${_sdk_staged_inc}"
 	HEADERS
 		"${_sdk_staged_inc}/sdk/types.hpp"
-		"${_sdk_staged_inc}/sdk/ecs.hpp"
+		"${_sdk_staged_inc}/sdk/runtime.hpp"
 		"${_sdk_staged_inc}/sdk/game_api.hpp"
 		"${_sdk_staged_inc}/sdk/host_bridge.hpp"
 	PUBLIC_LIBS Engine::GameSDK engine::sim engine::core engine::primitives

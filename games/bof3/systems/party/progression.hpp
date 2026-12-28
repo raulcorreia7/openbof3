@@ -1,12 +1,10 @@
 #pragma once
 
-// Unified character ECS progression schema merging previously split
-// MemberProgression + SkillBook + ExperienceProgress into one authoritative component
-// so learned skills (innate, master, enemy) and EXP never drop across systems or saves.
+// Unified character progression schema merging EXP, level, class eligibility,
+// and all learned skills (innate, master, enemy) in one value struct.
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <vector>
 
@@ -42,6 +40,8 @@ struct CharacterProgression {
     [[nodiscard]] bool operator==(const CharacterProgression&) const noexcept = default;
 };
 
+using Progression = CharacterProgression;
+
 struct SkillNoteTransferResult {
     bool transferred = false;
     u32 skill_id = 0u;
@@ -49,9 +49,9 @@ struct SkillNoteTransferResult {
     bool was_enemy_skill = false;
 };
 
-// Transfers a learned skill (ability or enemy skill) from one party member's unified
-// CharacterProgression to another, consuming 1 Skill Ink unless `free_transfer` is true.
-SkillNoteTransferResult TransferSkillNote(sim::EntityStore& reg, sim::Entity from_member, sim::Entity to_member,
-                                          u32 skill_id, u32& skill_ink_count, bool free_transfer = false);
+// Transfers a learned skill (ability or enemy skill) from one CharacterProgression
+// to another, consuming 1 Skill Ink unless `free_transfer` is true.
+SkillNoteTransferResult TransferSkillNote(CharacterProgression& from, CharacterProgression& to, u32 skill_id,
+                                          u32& skill_ink_count, bool free_transfer = false);
 
 } // namespace bof3::party

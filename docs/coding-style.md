@@ -20,7 +20,7 @@ Guidelines:
 
 - Keep public interfaces shallow and implementations deep. Pass explicit inputs and outputs instead of reaching into ambient state or hidden globals.
 - Favor flat composition over deep inheritance hierarchies and use narrow, swappable interfaces at backend seams (`engine/rhi`, `engine/slang`, platform, audio).
-- Group related private state or service pointers into segregated nested domain structs (for example `SimWorld`, `Client`, and `sdk::HostServices`) and versioned sub-table pointers instead of wide flat member lists.
+- Group related private state or service pointers into segregated nested domain structs (for example `SimRuntime`, `Client`, and `sdk::HostServices`) and versioned sub-table pointers instead of wide flat member lists.
 - Model lifecycle and mode transitions with explicit state (`enum class State` or `std::variant` with validated transition functions) instead of scattered booleans, flags, or stacked conditionals.
 - Use strict typed interfaces, ABIs, and arguments; prefer clear data structures over clever code unless profiling shows a measurable gain; and normalize edge cases at the seam so callers run one uniform main path (for example `client::ViewportProjection` handles any positive finite aspect ratio with one Hor+ formula).
 - Keep hot-path data contiguous and data-oriented, and avoid heap allocation in steady-state simulation, render, and real-time audio callbacks.
@@ -83,16 +83,14 @@ Isolate platform, vendor, and optional-backend switches inside dedicated adapter
 - Target a soft cyclomatic complexity of `CCN <= 15` for ordinary functions and helpers, with a strict hard ceiling of `CCN < 25` (`lizard -C 24 -w engine hosts sdk games --exclude '*/tests/*'`) reserved for genuinely complex state machines, binary codecs, parsers, and dispatchers. Split large functions along domain boundaries rather than introducing pass-through wrappers.
 - Place tests strictly under the owning module's `tests/` directory, shared game fixtures in `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks in `benchmarks/`.
 
-## `sim::EntityStore` modeling and usage
+## Non-ECS `SlotMap` and `SimRuntime` modeling
 
-Simulation entities live in `sim::EntityStore` ([`engine/sim/entity_store.hpp`](../engine/sim/entity_store.hpp)), backed by generational 64-bit `core::memory::SlotMap` handles, pointer-stable `std::deque` component pools, `ankerl::unordered_dense` sparse indices, and per-entity `ModBag` extension bags. Follow these rules when writing ECS code:
+OpenBOF uses explicit value types and generational handles instead of an ECS registry:
 
-- **Views:** default to `store.view<...>()` for queries. When iteration order matters or a specific pool is smaller/sorted, call `view.use<T>()` (for example `PropagateTransforms` sorts `Parent` by ascending depth and drives `view<const Parent, const Transform>()` with `use<const Parent>()`).
-- **Direct storage hoisting:** outside per-entity loops, hoist `store.storage<T>()` once (`std::as_const(store).storage<T>()` when you want a nullable pointer without creating missing pools), then use `contains(e)` and `get(e)` instead of repeated `try_get` / `emplace_or_replace` calls.
-- **`patch` vs raw reference:** use `store.patch<T>(e, fn)` whenever `on_update<T>` listeners or `DirtySet` trackers must observe a change. Mutating a raw reference skips update signals.
-- **`DirtySet` for reactive tracking:** use `sim::DirtySet` ([`engine/sim/dirty_set.hpp`](../engine/sim/dirty_set.hpp)) to record construct/update/destroy batches and clear them after draining.
-- **`store.ctx()` for world state:** store per-world metadata such as `sim::HierarchyState` in `store.ctx()` instead of globals or side maps.
-- **Do not store views:** construct views on the stack inside the system or function that iterates them; do not persist `EntityView` instances across frames or structural mutations.
+- **`core::memory::SlotMap` for handle-addressed records:** Store long-lived domain objects in `core::memory::SlotMap` ([`engine/core/memory/slot_map.hpp`](../engine/core/memory/slot_map.hpp)) with strongly typed 64-bit generational `SlotHandle` keys and contiguous storage.
+- **`sim::SimRuntime` for per-instance services:** Keep `EventBus`, `core::MemoryContext`, `RulePipelineRegistry`, `PhaseScheduler`, `ModSaveStore`, `HostBridge`, and optional `PhysicsWorld` inside `sim::SimRuntime` ([`engine/sim/runtime.hpp`](../engine/sim/runtime.hpp)) rather than globals or singletons.
+- **Explicit mutation and events:** Mutate domain state through owning methods and emit typed events on `EventQueue` / `EventBus` at phase boundaries instead of relying on implicit reflection hooks.
+- **Plain value types in game systems:** Define game-side handles and value structs in [`games/bof3/systems/core/types.hpp`](../games/bof3/systems/core/types.hpp) and keep per-instance `ModBag` extensions explicit.
 
 ## Comments and documentation
 

@@ -1,4 +1,5 @@
-// [bof3:bmagic.registry] Clean-room battle magic spell program catalog (magic001..magic226).
+// [bof3:bmagic.registry] Battle magic spell program catalog (magic001..magic226).
+// Source: bof3-decomp src/overlays/bmagic/magic001/ .. magic226/
 #include <bof3/story/encounters/spells.hpp>
 
 #include <array>

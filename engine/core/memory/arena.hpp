@@ -118,14 +118,49 @@ public:
     Arena(Arena&& other) noexcept;
     Arena& operator=(Arena&& other) noexcept;
 
-    [[nodiscard]] void* AllocBytesNoZero(usize size, usize alignment = kDefaultAlign) noexcept;
-    [[nodiscard]] void* AllocBytes(usize size, usize alignment = kDefaultAlign) noexcept;
+    [[nodiscard]] inline void* AllocBytesNoZero(usize size, usize alignment = kDefaultAlign) noexcept {
+        if (m_base != nullptr && IsPowerOfTwo(alignment)) [[likely]] {
+            const uptr base_addr = reinterpret_cast<uptr>(m_base);
+            const uptr cur_addr = base_addr + m_pos;
+            const uptr mask = alignment - 1u;
+            const uptr aligned_addr = (cur_addr + mask) & ~mask;
+            const usize aligned_off = static_cast<usize>(aligned_addr - base_addr);
+            if (aligned_addr >= cur_addr && size <= m_committed && aligned_off <= m_committed - size) [[likely]] {
+                byte* const ptr = m_base + aligned_off;
+                AsanUnpoisonRegion(ptr, size);
+                m_pos = aligned_off + size;
+                if (m_pos > m_peak) m_peak = m_pos;
+                m_last_alloc = ptr;
+                return ptr;
+            }
+        }
+        return AllocBytesNoZeroSlow(size, alignment);
+    }
+
+    [[nodiscard]] inline void* AllocBytes(usize size, usize alignment = kDefaultAlign) noexcept {
+        void* const ptr = AllocBytesNoZero(size, alignment);
+        if (ptr != nullptr && size > 0u) std::memset(ptr, 0, size);
+        return ptr;
+    }
+
     [[nodiscard]] void* Calloc(usize count, usize elem_size, usize alignment = kDefaultAlign) noexcept;
     [[nodiscard]] void* ReallocBytesNoZero(void* ptr, usize old_size, usize new_size,
                                            usize alignment = kDefaultAlign) noexcept;
     [[nodiscard]] void* ReallocBytes(void* ptr, usize old_size, usize new_size,
                                      usize alignment = kDefaultAlign) noexcept;
-    bool FreeLast(const void* ptr) noexcept;
+
+    inline bool FreeLast(const void* ptr) noexcept {
+        if (ptr == nullptr || ptr != m_last_alloc || m_base == nullptr) return false;
+        const uptr begin = reinterpret_cast<uptr>(m_base);
+        const uptr addr = reinterpret_cast<uptr>(ptr);
+        if (addr < begin) return false;
+        const auto ptr_off = static_cast<usize>(addr - begin);
+        if (ptr_off > m_pos) return false;
+        AsanPoisonRegion(m_base + ptr_off, m_pos - ptr_off);
+        m_pos = ptr_off;
+        m_last_alloc = nullptr;
+        return true;
+    }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
@@ -221,7 +256,15 @@ public:
     [[nodiscard]] bool empty() const noexcept { return m_pos == 0u; }
     [[nodiscard]] ArenaMark Mark() const noexcept { return m_pos; }
 
-    void PopTo(usize pos) noexcept;
+    inline void PopTo(usize pos) noexcept {
+        if (pos >= m_pos || m_base == nullptr) return;
+        AsanPoisonRegion(m_base + pos, m_pos - pos);
+        m_pos = pos;
+        m_last_alloc = nullptr;
+        if (m_pos == 0u && m_auto_trim_retain > 0u && m_committed > m_auto_trim_retain) [[unlikely]] {
+            Trim(m_auto_trim_retain);
+        }
+    }
     void Rewind(ArenaMark saved) noexcept { PopTo(saved); }
     void Trim(usize retain_bytes = 0u) noexcept;
     void SetAutoTrimRetain(usize retain_bytes) noexcept { m_auto_trim_retain = retain_bytes; }
@@ -258,6 +301,7 @@ private:
         return static_cast<T*>(raw);
     }
 
+    [[nodiscard]] void* AllocBytesNoZeroSlow(usize size, usize alignment) noexcept;
     [[nodiscard]] bool CommitTo(usize end) noexcept;
     [[nodiscard]] void* ReallocInPlace(void* ptr, usize ptr_off, usize old_size, usize new_size,
                                        bool zero_tail) noexcept;

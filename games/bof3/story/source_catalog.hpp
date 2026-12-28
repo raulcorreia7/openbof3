@@ -1,7 +1,8 @@
 #pragma once
 
-// [bof3:source_catalog] Clean-room disc archive catalog (SLUS_004.22 / SCENA00..19 / BOSS001..055 /
+// [bof3:source_catalog] Disc archive catalog (SLUS_004.22 / SCENA00..19 / BOSS001..055 /
 // AREA000..200 / BMAGIC / PLCHAR / COMMU00..05 / WORLD00..04) for runtime `trace` lookups.
+// Source: bof3-decomp src/overlays/{scenario,boss,area,bmagic,plchar,commu,battle}/
 
 #include <bof3/assets/schema/source_ref.hpp>
 

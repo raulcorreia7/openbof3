@@ -1,4 +1,5 @@
 #include <bof3/systems/party/dragon.hpp>
+#include <bof3/systems/party/party.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -405,11 +406,11 @@ constexpr std::array<DragonSpliceSeed, kDragonSpliceCount> kRetailSplices{{
 }
 
 [[nodiscard]] i64 ScaleStatByTenths(i64 base, i32 tenths, sim::RulePipelineRegistry* rules, ::core::FrameArena* arena,
-                                    ::core::StrID stat_tag, sim::Entity actor) {
+                                    ::core::StrID stat_tag, CharacterId actor) {
     f64 effective_tenths = static_cast<f64>(tenths);
     if (rules != nullptr && arena != nullptr) {
         const auto res =
-            core::EvaluateArenaRule(*rules, *arena, "dragon.stat_mult"_id, effective_tenths, stat_tag, {}, actor);
+            core::EvaluateArenaRule(*rules, *arena, "dragon.stat_mult"_id, effective_tenths, stat_tag, {}, actor.Raw());
         effective_tenths = res.value;
     }
     const i64 scaled = static_cast<i64>(std::llround((static_cast<f64>(base) * effective_tenths) / kTenthsDivisor));
@@ -628,53 +629,61 @@ DragonSpliceResult DragonCatalog::ResolveSplice(Span<const GeneId> genes, Span<c
     return out;
 }
 
-DragonSpliceResult DragonCatalog::Transform(sim::EntityStore& reg, sim::Entity actor, Span<const GeneId> genes,
+DragonSpliceResult DragonCatalog::Transform(Character& actor, Span<const GeneId> genes,
                                             Span<const u8> living_other_char_ids, core::GameRand* rng,
-                                            sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
+                                            sim::RulePipelineRegistry* rules, ::core::FrameArena* arena,
+                                            CharacterId actor_id) const {
     const DragonSpliceResult res = ResolveSplice(genes, living_other_char_ids, rng);
-    if (actor == sim::kNullEntity || !reg.valid(actor)) return res;
 
-    auto& base = reg.get_or_emplace<PartyBaseStats>(actor);
-    auto& state = reg.get_or_emplace<ActiveDragonState>(actor);
+    auto& base = actor.base;
+    auto& state = actor.active_dragon;
     if (!state.active) {
-        state.saved_base = base;
+        state.saved_base = PartyBaseStats::FromBase(base);
     }
 
     base.max_hp = ScaleStatByTenths(state.saved_base.max_hp, res.multipliers_tenths[kStatMultHpIdx], rules, arena,
-                                    "hp"_id, actor);
+                                    "hp"_id, actor_id);
     base.power = ScaleStatByTenths(state.saved_base.power, res.multipliers_tenths[kStatMultPwrIdx], rules, arena,
-                                   "power"_id, actor);
+                                   "power"_id, actor_id);
     base.defense = ScaleStatByTenths(state.saved_base.defense, res.multipliers_tenths[kStatMultDefIdx], rules, arena,
-                                     "defense"_id, actor);
+                                     "defense"_id, actor_id);
     base.agility = ScaleStatByTenths(state.saved_base.agility, res.multipliers_tenths[kStatMultAglIdx], rules, arena,
-                                     "agility"_id, actor);
+                                     "agility"_id, actor_id);
     base.intelligence = ScaleStatByTenths(state.saved_base.intelligence, res.multipliers_tenths[kStatMultIntIdx], rules,
-                                          arena, "intelligence"_id, actor);
+                                          arena, "intelligence"_id, actor_id);
 
     state.form = res.form;
     state.ap_per_turn = res.total_ap_cost;
     state.active = true;
     state.controlled = res.controlled;
     state.berserk = res.berserk;
+    actor.dirty_stats = true;
     return res;
 }
 
-DragonUpkeepResult DragonCatalog::StepUpkeep(sim::EntityStore& reg, sim::Entity actor, i64& current_ap,
-                                             sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) {
-    DragonUpkeepResult out{.remaining_ap = current_ap};
-    if (actor == sim::kNullEntity || !reg.valid(actor)) return out;
-    auto* state = reg.try_get<ActiveDragonState>(actor);
-    if (state == nullptr || !state->active) return out;
+DragonSpliceResult DragonCatalog::Transform(PartyRoster& roster, CharacterId actor, Span<const GeneId> genes,
+                                            Span<const u8> living_other_char_ids, core::GameRand* rng,
+                                            sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) const {
+    auto* c = roster.Find(actor);
+    if (c == nullptr) return ResolveSplice(genes, living_other_char_ids, rng);
+    return Transform(*c, genes, living_other_char_ids, rng, rules, arena, actor);
+}
 
-    i64 cost = static_cast<i64>(state->ap_per_turn);
+DragonUpkeepResult DragonCatalog::StepUpkeep(Character& actor, i64& current_ap, sim::RulePipelineRegistry* rules,
+                                             ::core::FrameArena* arena, CharacterId actor_id) {
+    DragonUpkeepResult out{.remaining_ap = current_ap};
+    auto& state = actor.active_dragon;
+    if (!state.active) return out;
+
+    i64 cost = static_cast<i64>(state.ap_per_turn);
     if (rules != nullptr && arena != nullptr) {
-        const auto res =
-            core::EvaluateArenaRule(*rules, *arena, "dragon.ap_drain"_id, static_cast<f64>(cost), {}, {}, actor);
+        const auto res = core::EvaluateArenaRule(*rules, *arena, "dragon.ap_drain"_id, static_cast<f64>(cost), {}, {},
+                                                 actor_id.Raw());
         cost = std::max<i64>(0, static_cast<i64>(std::llround(res.value)));
     }
 
     if (current_ap < cost) {
-        (void)Revert(reg, actor);
+        (void)Revert(actor);
         out.reverted = true;
         out.remaining_ap = current_ap;
         return out;
@@ -687,18 +696,28 @@ DragonUpkeepResult DragonCatalog::StepUpkeep(sim::EntityStore& reg, sim::Entity 
     return out;
 }
 
-bool DragonCatalog::Revert(sim::EntityStore& reg, sim::Entity actor) {
-    if (actor == sim::kNullEntity || !reg.valid(actor)) return false;
-    auto* state = reg.try_get<ActiveDragonState>(actor);
-    if (state == nullptr || !state->active) return false;
-    if (auto* base = reg.try_get<PartyBaseStats>(actor)) {
-        *base = state->saved_base;
-    }
-    state->active = false;
-    state->berserk = false;
-    state->controlled = true;
-    state->ap_per_turn = 0u;
+DragonUpkeepResult DragonCatalog::StepUpkeep(PartyRoster& roster, CharacterId actor, i64& current_ap,
+                                             sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) {
+    auto* c = roster.Find(actor);
+    if (c == nullptr) return DragonUpkeepResult{.remaining_ap = current_ap};
+    return StepUpkeep(*c, current_ap, rules, arena, actor);
+}
+
+bool DragonCatalog::Revert(Character& actor) noexcept {
+    auto& state = actor.active_dragon;
+    if (!state.active) return false;
+    state.saved_base.ApplyTo(actor.base);
+    state.active = false;
+    state.berserk = false;
+    state.controlled = true;
+    state.ap_per_turn = 0u;
+    actor.dirty_stats = true;
     return true;
+}
+
+bool DragonCatalog::Revert(PartyRoster& roster, CharacterId actor) noexcept {
+    auto* c = roster.Find(actor);
+    return c != nullptr ? Revert(*c) : false;
 }
 
 } // namespace bof3::party

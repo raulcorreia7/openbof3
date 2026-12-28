@@ -728,7 +728,7 @@ class ParityTest(unittest.TestCase):
         repo = Path(__file__).resolve().parents[2]
         headless = repo / "build/linux-dev/bin/host_headless"
         game_lib = repo / "build/linux-dev/lib/game.so"
-        pack_dir = repo / "games/bof3/packs/fast_start"
+        pack_dir = repo / "games/bof3/packs/base"
         if not (headless.exists() and game_lib.exists() and pack_dir.exists()):
             return
         t1 = self.out / "oracle_a.jsonl"

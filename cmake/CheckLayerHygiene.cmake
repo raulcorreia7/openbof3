@@ -67,7 +67,8 @@ endforeach()
 set(_engine_game_re "openbof|bof3|bof_|breath of fire|capcom|playstation|psx|psyq|retail|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|frost)([^a-z0-9]|$)|(^|[^a-z0-9])decomp([^a-z]|$)|(^|[^a-z0-9])v?emi([^a-z0-9]|$)")
 set(_sdk_lore_re "breath of fire|capcom|psyq|(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny|psx|frost)([^a-z0-9]|$)")
 set(_ffmpeg_re "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
-set(_cleanroom_re "bof3-decomp|bof3-enhanced|bof3-classic|bof3-studio|decomp/|decompil|direct[ -]port|1:1 port|ported from|rewrite_leaves|sync_rewrite_ledger")
+set(_privacy_re "(^|[^a-z0-9_-])(raulcorreia7/bof3|bof3-studio|remaster-assets|bof3-private|bof3-new|bof3-monorepo|rebof3-simple)([^a-z0-9_-]|$)|/home/[a-z0-9._-]+/|/Users/[a-z0-9._-]+/")
+set(_ecs_re "\\b(EntityStore|ComponentPool|EntityView|DynamicPodStorage|RelationStore|ReflectionCatalog|PrefabRegistry|SimWorld|luau_ecs_bridge)\\b|entity_store[.]hpp|sdk/ecs[.]hpp")
 set(_non_portable_flags "(^|[ \t\"'])-(march|mtune|mavx|mavx2|mavx512)")
 set(_inc_re "#[ \t]*include[ \t]*[<\"]([.]+/)*")
 set(_host_io_re "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
@@ -173,10 +174,8 @@ if(_rg_bin AND count GREATER 64)
 		"${_inc_re}(openbof3?|games|sdk)/" engine/modding)
 	_rg_check("DAG violation in games/bof3/assets/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(extras|systems|story|render)/" games/bof3/assets)
-	_rg_check("DAG violation in games/bof3/extras/" "-i;-g;!**/tests/**;-g;!games/bof3/extras/scene/**"
+	_rg_check("DAG violation in games/bof3/extras/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(systems|story|render)/" games/bof3/extras)
-	_rg_check("DAG violation in games/bof3/extras/scene/" "-i;-g;!**/tests/**"
-		"${_inc_re}(games/)?bof3/render/" games/bof3/extras/scene)
 	_rg_check("DAG violation in games/bof3/systems/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/" games/bof3/systems)
 	_rg_check("DAG violation in games/bof3/story/" "-i;-g;!**/tests/**"
@@ -185,24 +184,25 @@ if(_rg_bin AND count GREATER 64)
 		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*"
 		"${_inc_re}(games/)?bof3/assets/formats/memcard" games/bof3)
 
-	# 5. Zero FFmpeg / EnTT tokens & clean-room hygiene
+	# 5. Zero FFmpeg / EnTT / ECS tokens & public-repo privacy hygiene
 	_rg_check("forbidden FFmpeg token" "-i" "${_ffmpeg_re}" engine hosts sdk games)
 	_rg_check("forbidden EnTT include or symbol" "" "#[ \t]*include[ \t]*[<\"]entt/|\\bentt::" engine hosts sdk games)
-	_rg_check("forbidden non-clean-room reference" "-i" "${_cleanroom_re}" engine hosts sdk games)
+	_rg_check("forbidden ECS include or symbol" "" "${_ecs_re}" engine hosts sdk games)
+	_rg_check("forbidden private repo or local path reference" "-i;-g;!engine/core/tests/crash_report_test.cpp" "${_privacy_re}" engine hosts sdk games)
 
-	set(_cleanroom_targets)
+	set(_privacy_targets)
 	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
 		if(EXISTS "${ROOT}/${_t}")
-			list(APPEND _cleanroom_targets "${_t}")
+			list(APPEND _privacy_targets "${_t}")
 		endif()
 	endforeach()
-	if(_cleanroom_targets)
+	if(_privacy_targets)
 		execute_process(
 			COMMAND "${_rg_bin}" --no-config --files-with-matches -i
 				-g "!build/**" -g "!third_party/**"
 				-g "!cmake/CheckLayerHygiene.cmake" -g "!cmake/tests/layer_hygiene.cmake"
 				-g "!**/tests/fixtures/poison/**"
-				-e "${_cleanroom_re}" ${_cleanroom_targets}
+				-e "${_privacy_re}" ${_privacy_targets}
 			WORKING_DIRECTORY "${ROOT}"
 			OUTPUT_VARIABLE _cr_out
 			RESULT_VARIABLE _cr_rc
@@ -211,7 +211,7 @@ if(_rg_bin AND count GREATER 64)
 			string(STRIP "${_cr_out}" _cr_out)
 			string(REPLACE "\n" ";" _cr_hits "${_cr_out}")
 			foreach(_h IN LISTS _cr_hits)
-				message(STATUS "layer-hygiene: forbidden non-clean-room reference in ${_h}")
+				message(STATUS "layer-hygiene: forbidden private repo or local path reference in ${_h}")
 				math(EXPR violations "${violations} + 1")
 			endforeach()
 		endif()
@@ -371,6 +371,11 @@ else()
 		endif()
 
 		if(path MATCHES "^games/bof3/assets/" AND NOT path MATCHES "/tests/"
+				AND text MATCHES "${_inc_re}(games/)?bof3/(extras|systems|story|render)/")
+			message(STATUS "layer-hygiene: DAG violation '${CMAKE_MATCH_0}' in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(path MATCHES "^games/bof3/extras/" AND NOT path MATCHES "/tests/"
 				AND text MATCHES "${_inc_re}(games/)?bof3/(systems|story|render)/")
 			message(STATUS "layer-hygiene: DAG violation '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
@@ -396,8 +401,13 @@ else()
 			message(STATUS "layer-hygiene: forbidden FFmpeg token '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if(text MATCHES "${_cleanroom_re}")
-			message(STATUS "layer-hygiene: forbidden non-clean-room reference '${CMAKE_MATCH_0}' in ${path}")
+		if(raw_text MATCHES "(^|[^A-Za-z0-9_])(EntityStore|ComponentPool|EntityView|DynamicPodStorage|RelationStore|ReflectionCatalog|PrefabRegistry|SimWorld|luau_ecs_bridge)([^A-Za-z0-9_]|$)"
+				OR text MATCHES "entity_store[.]hpp|sdk/ecs[.]hpp")
+			message(STATUS "layer-hygiene: forbidden ECS include or symbol in ${path}")
+			math(EXPR violations "${violations} + 1")
+		endif()
+		if(text MATCHES "${_privacy_re}")
+			message(STATUS "layer-hygiene: forbidden private repo or local path reference '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 
@@ -518,8 +528,8 @@ foreach(bf IN LISTS build_files)
 		message(STATUS "layer-hygiene: forbidden non-portable CPU flag '${CMAKE_MATCH_0}' in ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()
-	if(btext MATCHES "${_cleanroom_re}")
-		message(STATUS "layer-hygiene: forbidden non-clean-room reference '${CMAKE_MATCH_0}' in ${bpath}")
+	if(btext MATCHES "${_privacy_re}")
+		message(STATUS "layer-hygiene: forbidden private repo or local path reference '${CMAKE_MATCH_0}' in ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 endforeach()

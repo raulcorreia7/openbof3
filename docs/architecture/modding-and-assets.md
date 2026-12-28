@@ -40,7 +40,7 @@ Pack planning lives in [`pack_planner.hpp`](../../engine/modding/pack_planner.hp
 
 ### Progression limits
 
-Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
+By default, native C++23 gameplay runs uncapped. To restore classic console caps (party size, stats, level, gear slots, stacks, zenny, and village food), enable the opt-in [`vanilla_caps`](../../games/bof3/packs/vanilla_caps/pack.toml) pack. Mods can also register a single `progression` prototype named `limits` with any of the following fields set to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
 
 | Field  | Unset             | `0`     | Nonzero value |
 | ------ | ----------------- | ------- | ------------- |
@@ -61,12 +61,6 @@ The data phases run in a temporary world. A successful load publishes frozen pro
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
 On unload the game removes active option references before destroying the runtime.
-
-### Script components
-
-`ecs.define_component` sorts field names before assigning offsets so a different table iteration order gives the same layout. A duplicate component leaves both catalogs unchanged. A declaration accepts `bool`, `i32`, `i64`, `u32`, `u64`, `f32`, `f64`, `strid`, `entity` and `vec3`. Script numbers use double precision, so use only exactly representable numeric IDs.
-
-`ecs.set_component` reads explicit table entries. Omitted fields keep their current values. Unknown names, wrong types, non-finite numbers and integers outside their range reject the whole edit before the storage changes. Relation endpoints must be live entities.
 
 ## Typed Hook & Trigger Registries
 

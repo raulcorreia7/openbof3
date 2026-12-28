@@ -50,7 +50,7 @@ void Client::HandleHostCommands(Command& cmd) {
         ++m_session.shares;
     }
     if ((cmd.input.pressed_mask & InputKeyRewind) && m_sim.rewind.Capacity() > 0u && !m_sim.rewind.Empty()) {
-        (void)m_sim.rewind.StepBack(m_sim.world);
+        (void)m_sim.rewind.StepBack(m_sim.host);
     }
     if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
@@ -108,7 +108,7 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
         TickGame(cmd.input, m_session.tick_seconds, fast, extract);
         if (m_sim.rewind.Capacity() > 0u) {
-            (void)m_sim.rewind.Push(++m_sim.rewind_tick, m_sim.world);
+            (void)m_sim.rewind.Push(++m_sim.rewind_tick, m_sim.host);
         }
     }
     cmd.input.pressed_mask = 0;
@@ -130,19 +130,22 @@ void Client::RunCommandFrames(Command& cmd, bool fast, bool snapshot) {
 
 void Client::Step(Command cmd) {
     if (!cmd.dev_command.empty()) {
-        if (cmd.dev_command == "rewind" || cmd.dev_command.starts_with("rewind ")) {
+        constexpr StrView kRewindPrefix = "rewind ";
+        constexpr StrView kGamePrefix = "game ";
+        if (cmd.dev_command == "rewind" || cmd.dev_command.starts_with(kRewindPrefix)) {
             usize steps = 1u;
-            if (cmd.dev_command.size() > 7u) {
-                const long parsed = std::strtol(cmd.dev_command.c_str() + 7u, nullptr, 10);
+            if (cmd.dev_command.size() > kRewindPrefix.size()) {
+                const long parsed = std::strtol(cmd.dev_command.c_str() + kRewindPrefix.size(), nullptr, 10);
                 if (parsed > 0) steps = static_cast<usize>(parsed);
             }
             steps = std::min(steps, m_sim.rewind.Size());
             for (usize i = 0u; i < steps; ++i) {
-                if (!m_sim.rewind.StepBack(m_sim.world)) break;
+                if (!m_sim.rewind.StepBack(m_sim.host)) break;
             }
-        } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with("game ")) {
+        } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with(kGamePrefix)) {
             Str reply;
-            if (m_sim.host.ExecDevCommand(StrView{cmd.dev_command}.substr(5u), reply) && !reply.empty()) {
+            if (m_sim.host.ExecDevCommand(StrView{cmd.dev_command}.substr(kGamePrefix.size()), reply) &&
+                !reply.empty()) {
                 std::cerr << "DEV " << reply << '\n';
             }
         }

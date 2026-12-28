@@ -214,12 +214,11 @@ public:
 
     bool PushQuad(const UIDrawQuad& quad) noexcept {
         if (m_count >= m_max_quads) return false;
-        if (m_count == m_capacity) {
+        if (m_count == m_capacity) [[unlikely]] {
             const usize next_cap = m_capacity == 0u ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
                                                     : std::min<usize>(m_capacity * kArenaQuadGrowthFactor, m_max_quads);
-            auto* next_buf = m_arena->Alloc<UIDrawQuad>(next_cap);
+            auto* next_buf = m_arena->ReallocNoZero<UIDrawQuad>(m_data, m_capacity, next_cap);
             if (next_buf == nullptr) return false;
-            if (m_count > 0u) std::memcpy(next_buf, m_data, m_count * sizeof(UIDrawQuad));
             m_data = next_buf;
             m_capacity = next_cap;
         }
@@ -229,7 +228,7 @@ public:
 
     [[nodiscard]] StrView CopyText(StrView text) noexcept {
         if (text.empty() || m_arena == nullptr) return {};
-        auto* dst = m_arena->Alloc<char>(text.size());
+        auto* dst = m_arena->AllocNoZero<char>(text.size());
         if (dst == nullptr) return {};
         std::memcpy(dst, text.data(), text.size());
         return StrView{dst, text.size()};
@@ -237,13 +236,12 @@ public:
 
     bool PushLabel(const UIDrawLabel& label) noexcept {
         if (m_label_count >= m_max_quads) return false;
-        if (m_label_count == m_label_capacity) {
+        if (m_label_count == m_label_capacity) [[unlikely]] {
             const usize next_cap = m_label_capacity == 0u
                                        ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
                                        : std::min<usize>(m_label_capacity * kArenaQuadGrowthFactor, m_max_quads);
-            auto* next_buf = m_arena->Alloc<UIDrawLabel>(next_cap);
+            auto* next_buf = m_arena->ReallocNoZero<UIDrawLabel>(m_labels, m_label_capacity, next_cap);
             if (next_buf == nullptr) return false;
-            if (m_label_count > 0u) std::memcpy(next_buf, m_labels, m_label_count * sizeof(UIDrawLabel));
             m_labels = next_buf;
             m_label_capacity = next_cap;
         }

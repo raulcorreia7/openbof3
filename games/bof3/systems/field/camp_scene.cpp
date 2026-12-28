@@ -66,23 +66,22 @@ constexpr u32 kDiarySlotCount = 15u;
     return std::sqrt(dx * dx + dz * dz);
 }
 
-[[nodiscard]] Str CompanionName(const sim::EntityStore& reg, sim::Entity e) {
-    if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
-        const void* nul = std::memchr(id->name.data(), '\0', id->name.size());
+[[nodiscard]] Str CompanionName(const party::PartyRoster& roster, CharacterId id) {
+    if (const auto* ch = roster.Find(id)) {
+        const auto& name = ch->identity.name;
+        const void* nul = std::memchr(name.data(), '\0', name.size());
         const usize raw_len =
-            nul != nullptr ? static_cast<usize>(static_cast<const char*>(nul) - id->name.data()) : id->name.size();
+            nul != nullptr ? static_cast<usize>(static_cast<const char*>(nul) - name.data()) : name.size();
         const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, raw_len);
-        if (len > 0u) return {id->name.data(), len};
+        if (len > 0u) return {name.data(), len};
     }
     return "Ally";
 }
 
 } // namespace
 
-void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const sim::EntityStore& reg,
-                      const party::PartyRoster& roster, Span<const MasterDollEntry> unlocked_masters,
-                      sim::EventBus* bus) {
-    (void)reg;
+void CampScene::Enter(u32 source_area, const FieldMap* camp_emi_map, const party::PartyRoster& roster,
+                      Span<const MasterDollEntry> unlocked_masters, sim::EventBus* bus) {
     m_active = true;
     m_diary_open = false;
     m_diary_slot = 1u;
@@ -115,18 +114,19 @@ void CampScene::SetLeaderPosition(Vec3 pos) noexcept {
 
 void CampScene::RebuildStations(const party::PartyRoster& roster) {
     m_stations.clear();
-    m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityRadius, sim::kNullEntity, 0u, 0u});
-    m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityRadius, sim::kNullEntity, 1u, 0u});
-    m_stations.push_back({CampStationKind::DiaryPedestal, kDiaryPedestalPos, kUtilityRadius, sim::kNullEntity, 2u, 0u});
+    m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityRadius, kInvalidCharacterId, 0u, 0u});
+    m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityRadius, kInvalidCharacterId, 1u, 0u});
     m_stations.push_back(
-        {CampStationKind::ExitDoor, kExitDoorPos, kUtilityRadius, sim::kNullEntity, kExitDoorSlotIndex, 0u});
+        {CampStationKind::DiaryPedestal, kDiaryPedestalPos, kUtilityRadius, kInvalidCharacterId, 2u, 0u});
+    m_stations.push_back(
+        {CampStationKind::ExitDoor, kExitDoorPos, kUtilityRadius, kInvalidCharacterId, kExitDoorSlotIndex, 0u});
 
-    std::vector<sim::Entity> companions{};
-    for (const sim::Entity e : roster.active_members) {
-        if (e != roster.leader) companions.push_back(e);
+    std::vector<CharacterId> companions{};
+    for (const CharacterId id : roster.active_members) {
+        if (id != roster.leader) companions.push_back(id);
     }
-    for (const sim::Entity e : roster.reserve_members) {
-        companions.push_back(e);
+    for (const CharacterId id : roster.reserve_members) {
+        companions.push_back(id);
     }
     const usize count = companions.size();
     for (usize i = 0u; i < count; ++i) {
@@ -138,8 +138,8 @@ void CampScene::RebuildStations(const party::PartyRoster& roster) {
 
     for (usize i = 0u; i < m_master_dolls.size(); ++i) {
         const Vec3 doll_pos{kMasterShelfStartX + static_cast<f32>(i) * kMasterShelfStepX, kMasterShelfY, kMasterShelfZ};
-        m_stations.push_back({CampStationKind::MasterDoll, doll_pos, kDollRadius, sim::kNullEntity, static_cast<u32>(i),
-                              m_master_dolls[i].master_id});
+        m_stations.push_back({CampStationKind::MasterDoll, doll_pos, kDollRadius, kInvalidCharacterId,
+                              static_cast<u32>(i), m_master_dolls[i].master_id});
     }
 }
 
@@ -156,8 +156,7 @@ const CampStation* CampScene::NearestStation() const noexcept {
     return best;
 }
 
-CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::EntityStore& reg,
-                            const party::PartyRoster& roster) {
+CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, party::PartyRoster& roster) {
     if (!m_active) return {};
     m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
 
@@ -179,7 +178,7 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
             m_dialogue.clear();
         } else if ((pressed & sdk::kInputConfirm) != 0u) {
             m_diary_open = false;
-            return {CampAction::SaveDiarySlot, m_dialogue, sim::kNullEntity, 0u, m_diary_slot, m_diary_port_index};
+            return {CampAction::SaveDiarySlot, m_dialogue, kInvalidCharacterId, 0u, m_diary_slot, m_diary_port_index};
         }
         return {};
     }
@@ -193,7 +192,7 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
 
     if ((pressed & sdk::kInputCancel) != 0u) {
         m_active = false;
-        return {CampAction::ExitCamp, {}, sim::kNullEntity, 0u};
+        return {CampAction::ExitCamp, {}, kInvalidCharacterId, 0u};
     }
     if ((pressed & sdk::kInputConfirm) == 0u) return {};
 
@@ -202,12 +201,12 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
 
     switch (station->kind) {
     case CampStationKind::Bed:
-        InnController::RestoreAllMembers(reg, roster);
+        InnController::RestoreAllMembers(roster);
         m_dialogue = "The party rested soundly and recovered.";
-        return {CampAction::Rested, m_dialogue, sim::kNullEntity, 0u};
+        return {CampAction::Rested, m_dialogue, kInvalidCharacterId, 0u};
     case CampStationKind::Companion:
         m_dialogue =
-            std::format("{}: Warm by the fire. Let's keep going tomorrow.", CompanionName(reg, station->companion));
+            std::format("{}: Warm by the fire. Let's keep going tomorrow.", CompanionName(roster, station->companion));
         return {CampAction::Talked, m_dialogue, station->companion, 0u};
     case CampStationKind::MasterDoll: {
         StrView mname = "Master";
@@ -218,18 +217,18 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, sim::En
             }
         }
         m_dialogue = std::format("Master {} doll: Ready to review apprenticeship lessons.", mname);
-        return {CampAction::InspectedMasterDoll, m_dialogue, sim::kNullEntity, station->master_id};
+        return {CampAction::InspectedMasterDoll, m_dialogue, kInvalidCharacterId, station->master_id};
     }
     case CampStationKind::SkillDesk:
         m_dialogue = "Transfer learned enemy skills with Skill Ink.";
-        return {CampAction::OpenSkillNotes, m_dialogue, sim::kNullEntity, 0u};
+        return {CampAction::OpenSkillNotes, m_dialogue, kInvalidCharacterId, 0u};
     case CampStationKind::DiaryPedestal:
         m_diary_open = true;
         m_dialogue = std::format("Diary: Slot {} (Port {}) - Confirm to save.", m_diary_slot, m_diary_port_index + 1u);
-        return {CampAction::OpenDiary, m_dialogue, sim::kNullEntity, 0u, m_diary_slot, m_diary_port_index};
+        return {CampAction::OpenDiary, m_dialogue, kInvalidCharacterId, 0u, m_diary_slot, m_diary_port_index};
     case CampStationKind::ExitDoor:
         m_active = false;
-        return {CampAction::ExitCamp, {}, sim::kNullEntity, 0u};
+        return {CampAction::ExitCamp, {}, kInvalidCharacterId, 0u};
     }
     return {};
 }

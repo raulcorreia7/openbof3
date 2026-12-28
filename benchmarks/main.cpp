@@ -16,20 +16,18 @@
 
 void BenchArena(ankerl::nanobench::Bench& bench);
 void BenchMath();
-void BenchEcs(ankerl::nanobench::Bench& bench);
-void BenchDispatch(ankerl::nanobench::Bench& bench);
-void BenchScriptFields(ankerl::nanobench::Bench& bench);
+void BenchSlotMap(ankerl::nanobench::Bench& bench);
 void BenchAllocators();
 void BenchHashMaps();
 void BenchSimd();
 void BenchAudioSimd();
 void BenchAudioEngineReverb();
 void BenchSpuSynth();
-void BenchSimWorldTick();
+void BenchSimRuntimeTick();
 void BenchFrameArenaUiAndBatching();
 void BenchBoundedLruVsUncached();
 void BenchRhiCoalescedAndDedup();
-void BenchAsyncSnapshotCompression();
+void BenchRewindCompression();
 void BenchMdecAndScaling();
 
 int main() {
@@ -41,27 +39,19 @@ int main() {
             BenchArena(arena_bench);
         }
         {
-            ankerl::nanobench::Bench ecs;
-            BenchEcs(ecs);
-        }
-        {
-            ankerl::nanobench::Bench dispatch;
-            BenchDispatch(dispatch);
-        }
-        {
-            ankerl::nanobench::Bench fields;
-            BenchScriptFields(fields);
+            ankerl::nanobench::Bench slot_bench;
+            BenchSlotMap(slot_bench);
         }
         BenchHashMaps();
         BenchSimd();
         BenchAudioSimd();
         BenchAudioEngineReverb();
         BenchSpuSynth();
-        BenchSimWorldTick();
+        BenchSimRuntimeTick();
         BenchFrameArenaUiAndBatching();
         BenchBoundedLruVsUncached();
         BenchRhiCoalescedAndDedup();
-        BenchAsyncSnapshotCompression();
+        BenchRewindCompression();
         BenchMdecAndScaling();
     } catch (const std::exception& err) {
         std::cerr << "benchmark failed: " << err.what() << '\n';

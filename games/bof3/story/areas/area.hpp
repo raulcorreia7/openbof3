@@ -1,6 +1,7 @@
 #pragma once
 
 // [bof3:story.areas] Unified area descriptors, camera rails, and minigames (AREA000..AREA200).
+// Source: bof3-decomp src/overlays/area/area000/13/ .. area199/13/, src/overlays/area/shared/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/ids.hpp>

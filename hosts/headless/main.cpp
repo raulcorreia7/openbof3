@@ -11,7 +11,7 @@
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/physics.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include "options.hpp"
 
@@ -68,9 +68,9 @@ constexpr int kExitModLoadFailed = 4;
 constexpr int kExitGameLoadFailed = 5;
 constexpr int kExitZeroAllocFailed = 6;
 
-u32 ConfigureGameWorld(sim::SimWorld& world, bool enable_physics) {
+u32 ConfigureGameWorld(sim::SimRuntime& runtime, bool enable_physics) {
     if (!enable_physics) return 0;
-    auto& physics = world.Registry().ctx().emplace<sim::PhysicsWorld>();
+    auto& physics = runtime.EnablePhysics();
     sim::Heightfield hf{};
     hf.width = kSmokeHeightfieldDim;
     hf.depth = kSmokeHeightfieldDim;
@@ -81,8 +81,8 @@ u32 ConfigureGameWorld(sim::SimWorld& world, bool enable_physics) {
     return physics.CreateCharacter(body);
 }
 
-sim::PhysicsWorld* FindPhysics(sim::SimWorld& world, bool enable_physics) noexcept {
-    return enable_physics ? world.Registry().ctx().find<sim::PhysicsWorld>() : nullptr;
+sim::PhysicsWorld* FindPhysics(sim::SimRuntime& runtime, bool enable_physics) noexcept {
+    return enable_physics ? runtime.Physics() : nullptr;
 }
 
 void WriteOracleTraceTick(std::ofstream& out, u32 tick, sim::GameHost& game_host, const sim::PhysicsWorld* physics,
@@ -99,7 +99,7 @@ void WriteOracleTraceTick(std::ofstream& out, u32 tick, sim::GameHost& game_host
         << ",\"body_y\":" << (body ? body->position.y : 0.0f) << "}\n";
 }
 
-u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
+u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
                 const HostOptions& opts, u32 body_id, std::ofstream* oracle_out) {
     constexpr f64 kDt = 1.0 / 60.0;
     [[maybe_unused]] constexpr u32 kWarmupTicks = 10;
@@ -213,10 +213,10 @@ bool MountHeadlessProviders(io::AsyncVFS& vfs, const HostOptions& opts) {
     return true;
 }
 
-bool LoadHeadlessGameModule(sim::SimWorld& world, sim::GameHost& game_host, io::AsyncVFS& vfs,
+bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io::AsyncVFS& vfs,
                             const HostOptions& opts) {
     if (opts.game_lib.empty()) return true;
-    auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
+    auto& bridge = world.Bridge();
     bridge.width = bridge.height = 0;
     if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
     bridge.perf.vanilla_mode = opts.vanilla;
@@ -272,7 +272,7 @@ int RunHeadlessHost(const HostOptions& opts) {
     }
 
     core::RNGHub rng(opts.seed);
-    sim::SimWorld world;
+    sim::SimRuntime world;
     const u32 body_id = ConfigureGameWorld(world, opts.physics);
 
     constexpr sim::LuauQuotas kQuotas{};

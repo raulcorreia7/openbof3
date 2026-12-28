@@ -1,6 +1,5 @@
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/field/controller.hpp>
-#include <engine/sim/world.hpp>
 
 #include <algorithm>
 #include <array>
@@ -352,7 +351,7 @@ void FieldController::StepEncounterCheck(const FieldInput& input, FieldTickRepor
     }
 }
 
-FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area, const FieldInput& input) {
+FieldTickReport FieldController::Tick(const FieldMap& area, const FieldInput& input, const sim::PhysicsWorld* physics) {
     FieldTickReport report{};
     if (m_swirl.Active()) {
         m_swirl.Tick();
@@ -378,12 +377,12 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
         report.gather_active = m_party_gather.active;
     }
 
-    report.personal_hits = StepPersonalAction(world, area, input);
+    report.personal_hits = StepPersonalAction(area, input);
     for (const auto& hit : report.personal_hits) {
         if (hit.pushed_rock) report.pushed_rock = true;
     }
     if (m_precision.IsModernContinuous()) {
-        if (report.leader_intent == PartyWalk::Intent::TryStep) StepContinuousMovement(world, area, input, report);
+        if (report.leader_intent == PartyWalk::Intent::TryStep) StepContinuousMovement(area, input, report, physics);
     } else {
         StepRetailMovement(area, input, report);
     }

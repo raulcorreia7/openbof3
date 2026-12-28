@@ -3,7 +3,7 @@
 #include <engine/core/clock.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <array>
 #include <chrono>
@@ -22,12 +22,8 @@ using namespace core;
 using namespace sim;
 
 void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
-    SimWorld world;
-    auto& reg = world.Registry();
-
-    const sim::Entity mover = reg.create();
-    reg.emplace<Transform>(mover, Transform{Vec3{0.0f, 0.0f, 0.0f}});
-    CapturePrevTransforms(reg);
+    std::array<PoseTrack, 1> tracks{PoseTrack{.id = 1u}};
+    CapturePrevPoses(tracks);
 
     const auto sim_step = std::chrono::nanoseconds(1'000'000'000LL / sim_hz);
     const auto present_step = std::chrono::nanoseconds(1'000'000'000LL / present_hz);
@@ -42,36 +38,36 @@ void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
         arena.swap(false);
         const u64 steps = clock.Advance(present_step);
         for (u64 s = 0; s < steps; ++s) {
-            CapturePrevTransforms(reg);
-            reg.get<Transform>(mover).position.x += 10.0f;
+            CapturePrevPoses(tracks);
+            tracks[0].curr.position.x += 10.0f;
         }
         const f64 alpha = static_cast<f64>(clock.Remainder().count()) / static_cast<f64>(clock.StepDuration().count());
-        const auto presented = PresentInterpolated(reg, alpha, arena.Current());
-        REQUIRE_MESSAGE(presented.size() == 1u, "expected 1 presented entity");
-        const f32 x = presented[0].second.position.x;
+        const auto presented = PresentInterpolated(tracks, alpha, arena.Current());
+        REQUIRE_MESSAGE(presented.size() == 1u, "expected 1 presented pose");
+        const f32 x = presented[0].pose.position.x;
         REQUIRE_MESSAGE(x >= last_x - 1e-4f, "interpolated x moved backwards during continuous motion");
         last_x = x;
     }
-    REQUIRE_MESSAGE(last_x > 0.0f, "entity did not advance during interpolated simulation");
+    REQUIRE_MESSAGE(last_x > 0.0f, "pose did not advance during interpolated simulation");
 
-    // 2. Teleported camera/entity cut: instant snap to x = 1000.0 with ZERO intermediate warp-smear!
-    CapturePrevTransforms(reg);
-    reg.get<Transform>(mover).position.x = 1000.0f;
-    reg.emplace_or_replace<Teleported>(mover);
+    // 2. Teleported camera/actor cut: instant snap to x = 1000.0 with ZERO intermediate warp-smear!
+    CapturePrevPoses(tracks);
+    tracks[0].curr.position.x = 1000.0f;
+    tracks[0].teleported = true;
 
     // Sample at mid-step alpha = 0.25 -> must snap directly to 1000.0 (not 0.25 * 1000)!
     arena.swap(false);
-    const auto snapped = PresentInterpolated(reg, 0.25, arena.Current(), true);
-    REQUIRE_MESSAGE(std::abs(snapped[0].second.position.x - 1000.0f) < 1e-4f,
-                    "Teleported entity exhibited warp-smear instead of instant snap");
-    REQUIRE_MESSAGE(!reg.all_of<Teleported>(mover), "Teleported tag was not cleared after presentation snapshot");
+    const auto snapped = PresentInterpolated(tracks, 0.25, arena.Current(), true);
+    REQUIRE_MESSAGE(std::abs(snapped[0].pose.position.x - 1000.0f) < 1e-4f,
+                    "Teleported pose exhibited warp-smear instead of instant snap");
+    REQUIRE_MESSAGE(!tracks[0].teleported, "teleported flag was not cleared after presentation snapshot");
 
     // 3. Subsequent movement after teleport resumes smooth interpolation cleanly!
-    CapturePrevTransforms(reg);
-    reg.get<Transform>(mover).position.x = 1020.0f;
+    CapturePrevPoses(tracks);
+    tracks[0].curr.position.x = 1020.0f;
     arena.swap(false);
-    const auto resumed = PresentInterpolated(reg, 0.5, arena.Current(), true);
-    REQUIRE_MESSAGE(std::abs(resumed[0].second.position.x - 1010.0f) < 1e-4f,
+    const auto resumed = PresentInterpolated(tracks, 0.5, arena.Current(), true);
+    REQUIRE_MESSAGE(std::abs(resumed[0].pose.position.x - 1010.0f) < 1e-4f,
                     "post-teleport interpolation did not resume smoothly");
 }
 
@@ -181,8 +177,8 @@ TEST_CASE("interpolation_test: hfr_monotonic_presentation_120_to_240Hz") {
         FixedTimestepClock clock{kSimDt, 6u};
         const f64 present_dt = 1.0 / static_cast<f64>(present_hz);
 
-        sim::PrevTransform prev{Vec3{0.0f, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
-        sim::Transform curr{Vec3{kStepX, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+        TransformPose prev{Vec3{0.0f, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+        TransformPose curr{Vec3{kStepX, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
 
         f64 last_alpha = -1.0;
         f32 last_x = -1.0f;
@@ -222,8 +218,8 @@ TEST_CASE("interpolation_test: hfr_monotonic_presentation_120_to_240Hz") {
 }
 
 TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
-    const sim::PrevTransform prev{Vec3{2.0f, 3.0f, 4.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
-    const sim::Transform curr{Vec3{10.0f, 11.0f, 12.0f}, Quat{0.0f, 1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f}};
+    const TransformPose prev{Vec3{2.0f, 3.0f, 4.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+    const TransformPose curr{Vec3{10.0f, 11.0f, 12.0f}, Quat{0.0f, 1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f}};
     const CameraState cam_prev{Vec3{1.0f, 2.0f, 3.0f}, 0.5f, 0.2f, 5.0f, Vec3{0.5f, -0.5f, 0.25f}};
     const CameraState cam_curr{Vec3{9.0f, 6.0f, 7.0f}, 1.5f, 0.4f, 9.0f, Vec3{2.5f, 1.5f, -0.75f}};
 
@@ -257,8 +253,8 @@ TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
 
     // Antipodal quaternions q and -q represent the same orientation: mid-slerp must not flip 360 degrees.
     const Quat q = math::Normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
-    const sim::PrevTransform p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
-    const sim::Transform c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
+    const TransformPose p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
+    const TransformPose c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
     const auto mid_anti = InterpolateTransform(p_anti, c_anti, false, 0.5f);
     CHECK(std::isfinite(mid_anti.rotation.w));
     CHECK(std::abs(math::Dot(q, mid_anti.rotation)) > 0.9999f);

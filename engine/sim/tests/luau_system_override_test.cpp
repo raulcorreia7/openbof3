@@ -12,9 +12,9 @@ using namespace core::literals;
 struct LifecycleProbeEvent {};
 
 TEST_CASE("luau_system_override: competing mods keep order across reload rollback and unload") {
-    SimWorld world;
+    SimRuntime world;
     u32 native_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_target"_id, [&](sim::EntityStore&, f64) { ++native_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_target"_id, [&](f64) { ++native_runs; });
 
     std::vector<f64> ran;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
@@ -82,11 +82,11 @@ TEST_CASE("luau_system_override: competing mods keep order across reload rollbac
 }
 
 TEST_CASE("luau_system_override: stacked disables preserve native enabled states") {
-    SimWorld world;
+    SimRuntime world;
     u32 gate_runs = 0;
     u32 pre_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "gate"_id, [&](sim::EntityStore&, f64) { ++gate_runs; });
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "pre_disabled"_id, [&](sim::EntityStore&, f64) { ++pre_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "gate"_id, [&](f64) { ++gate_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "pre_disabled"_id, [&](f64) { ++pre_runs; });
     REQUIRE(world.Scheduler().DisableSystem("pre_disabled"_id));
 
     std::vector<f64> ran;
@@ -161,9 +161,9 @@ TEST_CASE("luau_system_override: stacked disables preserve native enabled states
 }
 
 TEST_CASE("luau_system_override: register preserves native and foreign systems") {
-    SimWorld world;
+    SimRuntime world;
     u32 native_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_keep"_id, [&](sim::EntityStore&, f64) { ++native_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_keep"_id, [&](f64) { ++native_runs; });
 
     std::vector<f64> ran;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
@@ -211,9 +211,9 @@ TEST_CASE("luau_system_override: register preserves native and foreign systems")
 }
 
 TEST_CASE("luau_system_override: disable and enable reject callback-time mutation") {
-    SimWorld world;
+    SimRuntime world;
     u32 native_runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](sim::EntityStore&, f64) { ++native_runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](f64) { ++native_runs; });
 
     std::vector<f64> ran;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
@@ -268,7 +268,7 @@ TEST_CASE("luau_system_override: disable and enable reject callback-time mutatio
 }
 
 TEST_CASE("luau_system_override: foreign overrides survive owner reload and detach") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<f64> ran;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "ran"_id) ran.push_back(ev.payload);
@@ -338,14 +338,13 @@ TEST_CASE("luau_system_override: foreign overrides survive owner reload and deta
 }
 
 TEST_CASE("luau_system_override: repeat registration updates priority and rejects phase changes") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<f64> order;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "order"_id) order.push_back(ev.payload);
     });
     world.Scheduler().RegisterSystem(
-        SimPhase::Sim, "anchor"_id,
-        [&](sim::EntityStore&, f64) { world.Events().Enqueue(LuauNamedEvent{"order"_id, 50.0}); }, 50);
+        SimPhase::Sim, "anchor"_id, [&](f64) { world.Events().Enqueue(LuauNamedEvent{"order"_id, 50.0}); }, 50);
 
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("mod_prio", "control.luau", R"luau(
@@ -374,7 +373,7 @@ TEST_CASE("luau_system_override: repeat registration updates priority and reject
 }
 
 TEST_CASE("luau_system_override: lifecycle changes rejected during live callbacks") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("stable", "control.luau", R"luau(
         ui.action { id = "probe", label = "Probe", on_press = function() return "probe" end }
@@ -401,7 +400,7 @@ TEST_CASE("luau_system_override: lifecycle changes rejected during live callback
     bool scheduler_dispatching = false;
     bool system_reload_rejected = false;
     bool system_reset_rejected = false;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_lifecycle_probe"_id, [&](sim::EntityStore&, f64) {
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "native_lifecycle_probe"_id, [&](f64) {
         scheduler_dispatching = world.Scheduler().Dispatching();
         auto reload = luau.ReloadMod("stable", "saves.set('bad_reload', 'system')");
         system_reload_rejected = !reload.has_value();
@@ -472,7 +471,7 @@ TEST_CASE("luau_system_override: lifecycle changes rejected during live callback
 }
 
 TEST_CASE("luau_system_override: event handler order survives reload and rollback") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<f64> order;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "order"_id) order.push_back(ev.payload);
@@ -515,7 +514,7 @@ TEST_CASE("luau_system_override: event handler order survives reload and rollbac
 }
 
 TEST_CASE("luau_system_override: failed reload restores override of dormant system") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<f64> ran;
     [[maybe_unused]] auto subscription = world.Events().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "ran"_id) ran.push_back(ev.payload);
@@ -547,8 +546,8 @@ TEST_CASE("luau_system_override: failed reload restores override of dormant syst
     auto failed = luau.ReloadMod("mod_b", R"luau(error("reload failure"))luau");
     REQUIRE_FALSE(failed.has_value());
 
-    REQUIRE(world.Scheduler().TryRegisterSystem(
-        SimPhase::Sim, "dormant_target"_id, [&](sim::EntityStore&, f64) { ran.push_back(1.0); }, 0));
+    REQUIRE(
+        world.Scheduler().TryRegisterSystem(SimPhase::Sim, "dormant_target"_id, [&](f64) { ran.push_back(1.0); }, 0));
     world.Tick(1.0 / 60.0);
     REQUIRE(ran.size() == 1u);
     CHECK(ran[0] == doctest::Approx(2.0));

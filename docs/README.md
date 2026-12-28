@@ -1,7 +1,8 @@
 # OpenBOF documentation index
 
 Source-backed architecture contracts, runtime guides, modding references, and benchmark reports for
-OpenBOF, an independent clean-room C++23 engine and Breath of Fire III reimplementation. Build and
+OpenBOF, an unshackled C++23 engine and Breath of Fire III native refactor (`MITNC-1.0`, grounded in
+CC0 `bof3-decomp` and `bof3-enhanced`). Build and
 quick-start instructions live in [`README.md`](../README.md), agent rules in
 [`AGENTS.md`](../AGENTS.md), and the compact LLM index in [`llms.txt`](../llms.txt).
 
@@ -28,8 +29,8 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
   `pack.toml`, Stage 1/2 Luau examples, `vanilla_caps`, and headless Total Conversions.
 - [`sdk/abi/README.md`](../sdk/abi/README.md): public C/C++23 SDK
   headers shared by `games/bof3/` and community modules.
-- [`sdk/luau/engine.d.luau`](../sdk/luau/engine.d.luau): strict Luau `0.750` type definitions
-  for `ecs`, `data`, `events`, `rules`, `systems`, `saves`, and `ui`.
+- [`sdk/luau/engine.d.luau`](../sdk/luau/engine.d.luau): strict Luau `0.751` type definitions
+  for `data`, `events`, `rules`, `systems`, `saves`, `ui`, `log`, and `game`.
 
 ## Provenance and benchmarks
 

@@ -1,12 +1,13 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/field/forage.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 #include <engine/core/math.hpp>
+#include <engine/core/memory/slot_map.hpp>
 #include <engine/sim/rng_modes.hpp>
-#include <engine/sim/world.hpp>
 
 #include <vector>
 
@@ -31,7 +32,7 @@ enum class PersonalEntityKind : u8 {
 };
 
 struct PersonalActionEntity {
-    sim::Entity entity = sim::kNullEntity;
+    FieldActorId id = kInvalidFieldActorId;
     PersonalEntityKind kind = PersonalEntityKind::None;
     CharacterForm form = CharacterForm::None;
     Vec3 position{0.0f};
@@ -62,29 +63,30 @@ struct PersonalActionProbeContext {
     i32 target_cell_code = 0;
 };
 
-// Manages physical personal-action entities (Ryu slash, Rei lockpick, Teepo kick, Nina/Momo/Peco/Garr actions)
+// Manages physical personal-action actors (Ryu slash, Rei lockpick, Teepo kick, Nina/Momo/Peco/Garr actions)
 // wired through FieldForage, RockCollision, and PersonalActionRules.
 class PersonalActionManager {
 public:
-    PersonalActionEntity* Spawn(sim::SimWorld& world, CharacterForm form, Vec3 leader_pos, u8 facing);
+    PersonalActionEntity* Spawn(CharacterForm form, Vec3 leader_pos, u8 facing);
 
-    std::vector<PersonalActionHitResult> Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
-                                              const RockCollision& rock_rules, const FieldForage& forage_rules,
-                                              const PersonalActionProbeContext& ctx);
+    std::vector<PersonalActionHitResult> Tick(sim::DeterministicRng& rng, const RockCollision& rock_rules,
+                                              const FieldForage& forage_rules, const PersonalActionProbeContext& ctx);
 
-    std::vector<PersonalActionHitResult> Tick(sim::SimWorld& world, sim::DeterministicRng& rng,
-                                              const RockCollision& rock_rules, const FieldForage& forage_rules,
-                                              bool target_locked, i32 target_cell_code);
+    std::vector<PersonalActionHitResult> Tick(sim::DeterministicRng& rng, const RockCollision& rock_rules,
+                                              const FieldForage& forage_rules, bool target_locked,
+                                              i32 target_cell_code);
 
-    void Clear(sim::SimWorld& world);
+    void Clear() noexcept;
 
-    [[nodiscard]] Span<const PersonalActionEntity> ActiveEntities() const noexcept { return m_entities; }
-    [[nodiscard]] bool HasActive() const noexcept { return !m_entities.empty(); }
+    [[nodiscard]] PersonalActionEntity* Find(FieldActorId id) noexcept { return m_entities.Find(id); }
+    [[nodiscard]] const PersonalActionEntity* Find(FieldActorId id) const noexcept { return m_entities.Find(id); }
+    [[nodiscard]] Span<const PersonalActionEntity> ActiveEntities() const noexcept { return m_entities.Values(); }
+    [[nodiscard]] bool HasActive() const noexcept { return !m_entities.Empty(); }
 
     [[nodiscard]] static PersonalEntityKind KindForForm(CharacterForm form) noexcept;
 
 private:
-    std::vector<PersonalActionEntity> m_entities{};
+    ::core::memory::SlotMap<PersonalActionEntity, FieldActorTag> m_entities{};
 };
 
 } // namespace bof3::field

@@ -1,13 +1,15 @@
 #pragma once
 
-// [bof3:story.battle_flow] Clean-room battle flow controllers (setup, round loop, victory screen).
+// [bof3:story.battle_flow] Battle flow controllers (setup, round loop, victory screen).
+// Source: bof3-decomp src/overlays/battle/battle/03/, src/overlays/battle/batl_end/00/,
+// src/overlays/battle/batl_ovr/00/
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/battle_roster.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/battle/turn_scheduler.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <vector>
 
@@ -41,8 +43,8 @@ struct BattleInitState {
 
 class BattleSetup {
 public:
-    [[nodiscard]] static BattleInitState Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
-                                                    const BattleInitRequest& req,
+    [[nodiscard]] static BattleInitState Initialize(bof3::battle::BattleRoster& roster,
+                                                    Span<const BattlerId> party_slots, const BattleInitRequest& req,
                                                     bof3::battle::TurnScheduler& scheduler, sim::DeterministicRng& rng);
 };
 
@@ -57,17 +59,17 @@ struct BattleStepOutcome {
     bool countered = false;
     bool stolen = false;
     u32 turns_executed = 0u;
-    sim::Entity acted_actor = sim::kNullEntity;
+    BattlerId acted_actor = kInvalidBattlerId;
     ActionKind acted_kind = ActionKind::None;
     u32 acted_ability_id = 0u;
 };
 
 struct BattleStepContext {
-    sim::EntityStore& reg;
+    bof3::battle::BattleRoster& roster;
     const GameContent* content = nullptr;
-    Span<const sim::Entity> allies{};
-    Span<const sim::Entity> enemies{};
-    Span<const std::pair<sim::Entity, CommandChoice>> committed{};
+    Span<const BattlerId> allies{};
+    Span<const BattlerId> enemies{};
+    Span<const std::pair<BattlerId, CommandChoice>> committed{};
     bof3::battle::FormationId formation = bof3::battle::FormationId::Normal;
     u8& escape_attempts;
     bool is_scripted = false;
@@ -82,8 +84,8 @@ struct BattleStepContext {
 
 class BattleRound {
 public:
-    static void Begin(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                      Span<const std::pair<sim::Entity, CommandChoice>> committed,
+    static void Begin(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
+                      Span<const BattlerId> enemies, Span<const std::pair<BattlerId, CommandChoice>> committed,
                       const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                       sim::DeterministicRng& rng);
 
@@ -106,11 +108,11 @@ struct VictoryState {
 
 class BattleVictory {
 public:
-    [[nodiscard]] static VictoryState Begin(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
-                                            Span<const sim::Entity> party_entities,
-                                            const bof3::battle::CombatOptions& opts,
+    [[nodiscard]] static VictoryState Begin(bof3::battle::BattleRoster& roster, Span<const Enemy> defeated_enemies,
+                                            Span<const BattlerId> party_actors, const bof3::battle::CombatOptions& opts,
                                             const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                            party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr);
+                                            party::Inventory* inventory = nullptr, sim::EventBus* bus = nullptr,
+                                            party::PartyRoster* party_roster = nullptr);
 
     static bool Advance(VictoryState& state, bool confirm_pressed) noexcept;
 };

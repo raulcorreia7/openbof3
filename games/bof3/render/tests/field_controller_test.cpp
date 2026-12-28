@@ -38,7 +38,6 @@ FieldMap MakeTestArea(u32 width = 12u, u32 height = 12u) {
 
 TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, PartyGather, PartyJump, leader_switch, "
           "EncounterPacing, and FieldForage") {
-    sim::SimWorld world{};
     const FieldMap area = MakeTestArea();
     FieldController ctrl{0x12345678ULL, sim::RngMode::Original};
     const std::array<CharacterForm, 3> party{CharacterForm::RyuChild, CharacterForm::Teepo, CharacterForm::Rei};
@@ -53,7 +52,7 @@ TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, P
     u32 stepped_cells = 0u;
     bool battle_hit = false;
     for (u32 t = 0u; t < 24u; ++t) {
-        const auto rep = ctrl.Tick(world, area, move_east);
+        const auto rep = ctrl.Tick(area, move_east);
         if (rep.stepped_cell) ++stepped_cells;
         if (rep.battle_triggered) {
             battle_hit = true;
@@ -67,7 +66,7 @@ TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, P
     // Advance swirl to completion.
     bool swirl_done = false;
     for (u32 t = 0u; t < 64u; ++t) {
-        const auto rep = ctrl.Tick(world, area, {});
+        const auto rep = ctrl.Tick(area, {});
         if (rep.swirl_completed) {
             swirl_done = true;
             break;
@@ -88,9 +87,9 @@ TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, P
     CHECK(ctrl.Leader().form == CharacterForm::RyuChild);
     FieldInput sw{};
     sw.switch_leader = true;
-    (void)ctrl.Tick(world, area, sw);
+    (void)ctrl.Tick(area, sw);
     for (u32 t = 0u; t < 16u; ++t) {
-        (void)ctrl.Tick(world, area, {});
+        (void)ctrl.Tick(area, {});
     }
     CHECK(ctrl.Leader().form == CharacterForm::Teepo);
 
@@ -99,7 +98,7 @@ TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, P
     act.personal_action = true;
     bool hit_berry_tree = false;
     for (u32 t = 0u; t < 12u; ++t) {
-        const auto rep = ctrl.Tick(world, area, t == 0u ? act : FieldInput{});
+        const auto rep = ctrl.Tick(area, t == 0u ? act : FieldInput{});
         if (!rep.personal_hits.empty()) {
             hit_berry_tree = rep.personal_hits[0].hit_target;
         }
@@ -109,11 +108,11 @@ TEST_CASE("FieldController wires WalkStep, CellWalk, RockCollision, PartyWalk, P
     // PartyJump & PartyGather exercise.
     ctrl.TriggerJump();
     for (u32 t = 0u; t < 32u; ++t) {
-        (void)ctrl.Tick(world, area, {});
+        (void)ctrl.Tick(area, {});
     }
     ctrl.BeginGather(PartyGather::Mode::Walk);
     for (u32 t = 0u; t < 8u; ++t) {
-        (void)ctrl.Tick(world, area, {});
+        (void)ctrl.Tick(area, {});
     }
 }
 
@@ -187,7 +186,6 @@ TEST_CASE("Real-disc Act 1 EMI availability on BOF3_DISC (.cue) and BOF3_DISC_DI
 }
 
 TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, and solid placement collision") {
-    sim::SimWorld world{};
     FieldMap area{};
     area.width = 16u;
     area.height = 16u;
@@ -210,7 +208,7 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
     // 1. Solid placement blocks StepRetailMovement into cell (7, 5).
     FieldInput east_in{};
     east_in.move_x = 1;
-    const auto blocked_rep = ctrl.Tick(world, area, east_in);
+    const auto blocked_rep = ctrl.Tick(area, east_in);
     CHECK(blocked_rep.walk_action == WalkStep::Action::Blocked);
 
     // 2. GarrPush with blocking rock ahead triggers pushed_rock == true; empty space triggers nothing.
@@ -218,7 +216,7 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
     push_in.personal_action = true;
     bool saw_rock_push = false;
     for (int t = 0; t < 12; ++t) {
-        const auto rep = ctrl.Tick(world, area, t == 0 ? push_in : FieldInput{});
+        const auto rep = ctrl.Tick(area, t == 0 ? push_in : FieldInput{});
         if (rep.pushed_rock) saw_rock_push = true;
     }
     CHECK(saw_rock_push);
@@ -226,7 +224,7 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
     ctrl.LoadArea(area, Vec3{2.5f, 0.0f, 2.5f}, 3u);
     bool saw_empty_push = false;
     for (int t = 0; t < 12; ++t) {
-        const auto rep = ctrl.Tick(world, area, t == 0 ? push_in : FieldInput{});
+        const auto rep = ctrl.Tick(area, t == 0 ? push_in : FieldInput{});
         if (rep.pushed_rock) saw_empty_push = true;
     }
     CHECK_FALSE(saw_empty_push);
@@ -236,13 +234,13 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
     for (int t = 0; t < 32; ++t) {
         FieldInput in{};
         in.move_x = 1;
-        (void)ctrl.Tick(world, area, in);
+        (void)ctrl.Tick(area, in);
     }
     const f32 corner_x = ctrl.Leader().position.x;
     for (int t = 0; t < 32; ++t) {
         FieldInput in{};
         in.move_y = 1;
-        (void)ctrl.Tick(world, area, in);
+        (void)ctrl.Tick(area, in);
     }
     // Follower should have advanced past start along the recorded breadcrumb trail.
     CHECK(ctrl.Party()[1].position.x > 3.0f);
@@ -250,7 +248,6 @@ TEST_CASE("FieldController 1:1 personal action probing, breadcrumb followers, an
 }
 
 TEST_CASE("FieldController jump visually elevates leader Y and lands cleanly") {
-    sim::SimWorld world;
     bof3::FieldMap area{};
     area.width = 8u;
     area.height = 8u;
@@ -264,7 +261,7 @@ TEST_CASE("FieldController jump visually elevates leader Y and lands cleanly") {
     for (int i = 0; i < 40; ++i) {
         FieldInput in{};
         in.jump = (i == 0);
-        (void)ctrl.Tick(world, area, in);
+        (void)ctrl.Tick(area, in);
         max_y = std::max(max_y, ctrl.Leader().position.y);
     }
     CHECK(max_y > 0.0f);

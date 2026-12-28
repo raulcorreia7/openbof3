@@ -1,4 +1,7 @@
+#include <bof3/assets/schema/content.hpp>
 #include <bof3/render/ui/view_model_snapshot.hpp>
+#include <bof3/systems/battle/battle_roster.hpp>
+#include <bof3/systems/party/party.hpp>
 
 #include <algorithm>
 
@@ -113,6 +116,37 @@ void ZeroAllocUIViewModel::SetSaveSlot(usize index, const ZeroAllocSaveSlot& slo
 void ZeroAllocUIViewModel::SetSaveSlotCount(usize count) noexcept {
     m_save_slot_count = std::min(count, kMaxSaveBrowserSlots);
     m_dirty_mask |= SnapshotDirtyBit(SnapshotDirty::SaveSlots);
+}
+
+void ZeroAllocUIViewModel::SyncFromPartyRoster(const party::PartyRoster& roster) noexcept {
+    usize slot = 0u;
+    for (const CharacterId id : roster.active_members) {
+        if (slot >= kMaxPartyHudMembers) break;
+        const auto* ch = roster.Find(id);
+        if (ch == nullptr) continue;
+        const StrView name = ch->identity.name[0] != '\0' ? StrView{ch->identity.name.data()} : StrView{"Ryu"};
+        const u32 level = static_cast<u32>(std::max<i64>(1, ch->stats.level > 0 ? ch->stats.level : ch->base.level));
+        SetPartyMember(slot++, name, static_cast<u8>(ch->identity.character_id % kPortraitActorCount), level,
+                       ch->vitals.hp, ch->stats.max_hp, ch->vitals.ap, ch->stats.max_ap, true);
+    }
+    SetPartyCount(slot);
+}
+
+void ZeroAllocUIViewModel::SyncFromBattleRoster(const battle::BattleRoster& roster, Span<const BattlerId> enemies,
+                                                Span<const bof3::Enemy> enemy_defs) noexcept {
+    usize slot = 0u;
+    for (usize i = 0u; i < enemies.size() && slot < kMaxBattleHudEnemies; ++i) {
+        const auto* actor = roster.Find(enemies[i]);
+        if (actor == nullptr) continue;
+        StrView name = "Enemy";
+        if (i < enemy_defs.size() && !enemy_defs[i].name.empty()) {
+            name = enemy_defs[i].name;
+        } else if (actor->identity.name[0] != '\0') {
+            name = StrView{actor->identity.name.data()};
+        }
+        SetEnemy(slot++, name, actor->vitals.hp, actor->stats.max_hp, actor->vitals.Alive());
+    }
+    SetEnemyCount(slot);
 }
 
 usize ZeroAllocUIViewModel::SyncToSink(UIModelSink& sink) noexcept {

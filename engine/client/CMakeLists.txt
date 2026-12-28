@@ -10,8 +10,14 @@ set(_client_core_headers
 	render/interpolation.hpp
 	render/presentation.hpp
 	render/shader_library.hpp
+	render/visual_fx.hpp
+	render/weather_particles.hpp
+	settings/registry.hpp
+	settings/settings.hpp
+	ui/menu_registry.hpp
 	ui/rml_backend.hpp
 	ui/ui.hpp
+	updater/updater.hpp
 )
 
 engine_library(engine_client
@@ -25,6 +31,10 @@ engine_library(engine_client
 		render/shader_library.cpp
 		render/display_layout.cpp
 		render/facial_anim.cpp
+		render/visual_fx.cpp
+		render/weather_particles.cpp
+		settings/registry.cpp
+		settings/toml_io.cpp
 		editor/platform.cpp
 		editor/input_map.cpp
 		audio/audio.cpp
@@ -33,10 +43,13 @@ engine_library(engine_client
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/simd.cpp
+		ui/menu_registry.cpp
 		ui/rml_backend.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
+		updater/updater.cpp
+		updater/pending_update.cpp
 	HEADERS
 		${_client_core_headers}
 	PUBLIC_LIBS
@@ -159,7 +172,7 @@ endif()
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
-	set(client_test_names interpolation shader_library ui platform display_layout)
+	set(client_test_names interpolation shader_library ui platform display_layout settings menu_registry visual_fx updater)
 	if(TARGET RmlUi::Core)
 		list(APPEND client_test_names rml_backend)
 	endif()

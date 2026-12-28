@@ -3,7 +3,7 @@
 // Zero-allocation steady-state 3D spatial hash grid broadphase and DDA raycast queries.
 
 #include <engine/core/bounds.hpp>
-#include <engine/sim/entity_store.hpp>
+#include <engine/core/scalars.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <vector>
@@ -15,9 +15,10 @@ inline constexpr core::u64 kSpatialHashPrimeX = 73856093ULL;
 inline constexpr core::u64 kSpatialHashPrimeY = 19349663ULL;
 inline constexpr core::u64 kSpatialHashPrimeZ = 83492791ULL;
 inline constexpr core::u32 kSpatialRayMaxSteps = 65536u;
+inline constexpr core::u64 kInvalidSpatialId = 0u;
 
 struct SpatialRayHit {
-    Entity entity = kNullEntity;
+    core::u64 id = kInvalidSpatialId;
     core::f32 distance = 0.0f;
 
     constexpr bool operator==(const SpatialRayHit&) const noexcept = default;
@@ -29,19 +30,19 @@ public:
 
     [[nodiscard]] core::f32 CellSize() const noexcept { return m_cell_size; }
 
-    void insert(Entity entity, const core::Bounds& bounds);
-    void Update(Entity entity, const core::Bounds& bounds);
-    void Remove(Entity entity);
+    void insert(core::u64 id, const core::Bounds& bounds);
+    void Update(core::u64 id, const core::Bounds& bounds);
+    void Remove(core::u64 id);
 
-    [[nodiscard]] bool contains(Entity entity) const noexcept { return m_entity_to_slot.contains(entity); }
-    [[nodiscard]] core::usize EntityCount() const noexcept { return m_entity_to_slot.size(); }
+    [[nodiscard]] bool contains(core::u64 id) const noexcept { return m_id_to_slot.contains(id); }
+    [[nodiscard]] core::usize EntryCount() const noexcept { return m_id_to_slot.size(); }
     [[nodiscard]] core::usize CellCount() const noexcept { return m_cells.size(); }
 
     void clear() noexcept;
 
     // Steady-state queries perform zero heap allocations once `out` has sufficient capacity.
-    void QueryAabb(const core::Bounds& box, std::vector<Entity>& out) const;
-    void QuerySphere(const core::Sphere& sphere, std::vector<Entity>& out) const;
+    void QueryAabb(const core::Bounds& box, std::vector<core::u64>& out) const;
+    void QuerySphere(const core::Sphere& sphere, std::vector<core::u64>& out) const;
 
     // Traverses occupied cells with 3D Amanatides-Woo DDA and verifies exact ray-AABB hits.
     // Normalizes ray.dir; max_distance and returned hit distances are in world units, sorted ascending.
@@ -58,7 +59,7 @@ private:
     };
 
     struct Entry {
-        Entity entity = kNullEntity;
+        core::u64 id = kInvalidSpatialId;
         core::Bounds bounds{};
         core::IVec3 min_cell{0};
         core::IVec3 max_cell{0};
@@ -66,7 +67,7 @@ private:
     };
 
     using CellMap = ankerl::unordered_dense::map<core::IVec3, std::vector<core::usize>, CellHash>;
-    using EntityMap = ankerl::unordered_dense::map<Entity, core::usize>;
+    using IdMap = ankerl::unordered_dense::map<core::u64, core::usize>;
 
     [[nodiscard]] core::IVec3 WorldToCell(core::Vec3 p) const noexcept;
     [[nodiscard]] core::u64 NextQueryStamp() const noexcept;
@@ -75,7 +76,7 @@ private:
 
     core::f32 m_cell_size = kDefaultSpatialCellSize;
     CellMap m_cells;
-    EntityMap m_entity_to_slot;
+    IdMap m_id_to_slot;
     std::vector<Entry> m_entries;
     std::vector<core::usize> m_free_slots;
     core::IVec3 m_occupied_min_cell{0};

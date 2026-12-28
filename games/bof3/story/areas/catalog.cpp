@@ -1,4 +1,5 @@
-// [bof3:area.shared] Clean-room shared area tick helpers and Act 1 / Childhood catalogs (AREA000..AREA115).
+// [bof3:area.shared] Shared area tick helpers and Act 1 / Childhood catalogs (AREA000..AREA115).
+// Source: bof3-decomp src/overlays/area/area000/13/ .. area115/, src/overlays/area/shared/
 #include <bof3/story/areas/area.hpp>
 
 #include <array>

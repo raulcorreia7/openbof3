@@ -39,8 +39,8 @@ bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_
     const StrID sys_id{StrView{system_id}};
     const auto phase = static_cast<SimPhase>(phase_raw);
 
-    const bool registered = self.m_world.Scheduler().TryRegisterSystem(
-        phase, sys_id, [fn, user_data](EntityStore&, f64 dt) { fn(dt, user_data); }, priority);
+    const bool registered = self.m_runtime.Scheduler().TryRegisterSystem(
+        phase, sys_id, [fn, user_data](f64 dt) { fn(dt, user_data); }, priority);
     if (!registered) return false;
 
     self.m_registered_systems.push_back(sys_id);
@@ -50,19 +50,19 @@ bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_
 void* GameHost::CbFrameAlloc(void* host_ptr, usize size, usize align) {
     if (host_ptr == nullptr) return nullptr;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    return self.m_world.Memory().FrameAlloc(size, align);
+    return self.m_runtime.Memory().FrameAlloc(size, align);
 }
 
 void* GameHost::CbSceneAlloc(void* host_ptr, usize size, usize align) {
     if (host_ptr == nullptr) return nullptr;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    return self.m_world.Memory().SceneAlloc(size, align);
+    return self.m_runtime.Memory().SceneAlloc(size, align);
 }
 
 void GameHost::CbSceneReset(void* host_ptr, cstr scene_name, bool decommit_excess) {
     if (host_ptr == nullptr) return;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    self.m_world.ResetScene(scene_name != nullptr ? StrView{scene_name} : StrView{}, decommit_excess);
+    self.m_runtime.ResetScene(scene_name != nullptr ? StrView{scene_name} : StrView{}, decommit_excess);
 }
 
 void* GameHost::CbTlsfAlloc(void* host_ptr, usize size, usize align) {
@@ -78,7 +78,7 @@ void GameHost::CbTlsfFree(void* host_ptr, void* ptr) {
 bool GameHost::CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_telemetry) {
     if (host_ptr == nullptr || out_telemetry == nullptr) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    const core::MemoryTelemetry t = self.m_world.Memory().Telemetry();
+    const core::MemoryTelemetry t = self.m_runtime.Memory().Telemetry();
     out_telemetry->frame_index = t.frame_index;
     out_telemetry->frame_used = t.frame_used;
     out_telemetry->frame_committed = t.frame_committed;
@@ -106,7 +106,7 @@ bool GameHost::CbLogShouldEmit(u8 channel, u8 level) {
 bool GameHost::CbEmitEvent(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size) {
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    self.m_world.EventsBus().Emit<PodBoundaryEvent>(MakePodBoundaryEvent(event_type_id, payload, payload_size));
+    self.m_runtime.EventsBus().Emit<PodBoundaryEvent>(MakePodBoundaryEvent(event_type_id, payload, payload_size));
     return true;
 }
 
@@ -114,7 +114,7 @@ bool GameHost::CbTriggerEvent(void* host_ptr, u64 event_type_id, const void* pay
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
     const PodBoundaryEvent ev = MakePodBoundaryEvent(event_type_id, payload, payload_size);
-    self.m_world.EventsBus().Trigger<PodBoundaryEvent>(ev);
+    self.m_runtime.EventsBus().Trigger<PodBoundaryEvent>(ev);
     return true;
 }
 
@@ -136,7 +136,7 @@ void GameHost::CbUnsubscribeEvent(void* host_ptr, contract::EventSubscription ha
 u64 GameHost::CbFrameIndex(void* host_ptr) {
     if (host_ptr == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    return self.m_world.Memory().FrameBuffers().FrameIndex();
+    return self.m_runtime.Memory().FrameBuffers().FrameIndex();
 }
 
 u64 GameHost::CbRngNextU64(void* host_ptr, u64 stream_id) {

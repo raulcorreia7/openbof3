@@ -1,14 +1,14 @@
 #pragma once
 
-// Persistent sandboxed Luau 0.750 scripting host, zero-alloc ECS/reflection bridge,
-// Factorio two-stage mod loader (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
+// Persistent sandboxed Luau 0.750 scripting host, Factorio two-stage mod loader
+// (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
 
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/mod_data.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <functional>
@@ -199,7 +199,7 @@ struct ControlActivation {
 
 class LuauHost {
 public:
-    explicit LuauHost(SimWorld& world, LuauQuotas quotas = {});
+    explicit LuauHost(SimRuntime& runtime, LuauQuotas quotas = {});
     ~LuauHost();
 
     LuauHost(const LuauHost&) = delete;
@@ -247,9 +247,9 @@ public:
     [[nodiscard]] std::vector<LuauOption> Options(StrView mod_id) const;
     [[nodiscard]] Expected<Str, LuauError> ActivateOption(StrView mod_id, StrView id, i32 value = 0);
 
-    // Flushes all live mod save tables into SimWorld::mod_saves().
+    // Flushes all live mod save tables into SimRuntime::ModSaves().
     void PersistModSaves();
-    // Refresh live saves.get() after restoring a world snapshot.
+    // Refresh live saves.get() after restoring a state snapshot.
     void RestoreModSaves();
     // Monotonic count of committed live save changes since construction.
     [[nodiscard]] u64 SaveRevision() const noexcept;
@@ -258,11 +258,11 @@ public:
     [[nodiscard]] const PrototypeDb& Prototypes() const noexcept;
     [[nodiscard]] usize MemoryUsed() const noexcept;
 
-    // Emits strict .d.luau definitions from ReflectionCatalog, RelationStore, and RulePipelineRegistry.
-    [[nodiscard]] static Str EmitDts(const SimWorld& world, StrView module_title = "Engine SDK");
+    // Emits strict .d.luau definitions for the sandbox API.
+    [[nodiscard]] static Str EmitDts(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 
-    // Emits Markdown scripting documentation covering reflected schemas and sandbox APIs.
-    [[nodiscard]] static Str EmitScriptDocsMarkdown(const SimWorld& world, StrView module_title = "Engine SDK");
+    // Emits Markdown scripting documentation covering sandbox APIs.
+    [[nodiscard]] static Str EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 
     // Validates Luau source syntax using Luau's Ast parser.
     [[nodiscard]] static Expected<void, LuauError> ValidateLuauSyntax(StrView source);

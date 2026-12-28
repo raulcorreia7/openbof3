@@ -1,5 +1,5 @@
 #include <bof3/render/ui/widgets_render.hpp>
-#include <bof3/systems/core/components.hpp>
+#include <bof3/systems/core/types.hpp>
 
 #include "widgets_internal.hpp"
 
@@ -109,7 +109,7 @@ void RenderDialogueChoices(const RetailUiPresenter& presenter, UiDrawBatch& out,
 
 void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
                             WindowSkin skin, const SkinPalette& pal, const GameContent& content, const Item& item,
-                            const sim::EntityStore& reg, const party::PartyRoster& roster, u32 viewport_w,
+                            const party::PartyRoster& roster, const party::Inventory& inventory, u32 viewport_w,
                             u32 viewport_h) {
     constexpr ChromeRect kPreviewRect{214.0f, 62.0f, 86.0f, 62.0f};
     constexpr f32 kSmallFontPx = 7.5f;
@@ -122,14 +122,11 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
     const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(item.slot, 5u));
     const usize count = std::min(roster.active_members.size(), kMaxPreviewMembers);
     for (usize i = 0u; i < count; ++i) {
-        const sim::Entity m = roster.active_members[i];
-        if (!reg.valid(m)) continue;
-        StrView name = "Ryu";
-        u32 char_bit = 0u;
-        if (const auto* id = reg.try_get<CharacterIdentity>(m)) {
-            if (id->name[0] != '\0') name = StrView{id->name.data()};
-            if (id->character_id < kMaxCharBit) char_bit = 1u << id->character_id;
-        }
+        const CharacterId m = roster.active_members[i];
+        const auto* ch = roster.Find(m);
+        if (ch == nullptr) continue;
+        StrView name = ch->identity.name[0] != '\0' ? StrView{ch->identity.name.data()} : StrView{"Ryu"};
+        const u32 char_bit = ch->identity.character_id < kMaxCharBit ? (1u << ch->identity.character_id) : 0u;
         const bool ok = menu::CampMenu::IsItemEligible(item, char_bit);
         const f32 ry = kStartY + static_cast<f32>(i) * kStepY;
         if (!ok) {
@@ -137,7 +134,7 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
                                      kDefaultTextLayer + 1u, viewport_w, viewport_h);
             continue;
         }
-        const auto d = menu::CampMenu::PreviewEquipDelta(reg, m, item, slot, &content);
+        const auto d = menu::CampMenu::PreviewEquipDelta(roster, m, item, slot, &content, &inventory);
         const sdk::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
         (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx,
                                  FormatStack("{} P{:+d} D{:+d}", name, d.power, d.defense).View(), col,
@@ -529,7 +526,7 @@ void RenderShopListingsWindow(const RetailUiPresenter& presenter, UiDrawBatch& o
 
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
                 const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
-                u32 viewport_w, u32 viewport_h, const sim::EntityStore* registry, const party::PartyRoster* roster) {
+                u32 viewport_w, u32 viewport_h, const party::PartyRoster* roster) {
     if (!shop.IsOpen()) return;
 
     constexpr f32 kFontPx = 10.0f;
@@ -576,10 +573,10 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
     const auto listings = shop.Listings();
     const usize row = shop.SelectedRow();
     const i64 unit_price = row < listings.size() ? listings[row].unit_price : 0;
-    if (shop.Mode() == menu::ShopMode::Buy && row < listings.size() && registry != nullptr && roster != nullptr) {
+    if (shop.Mode() == menu::ShopMode::Buy && row < listings.size() && roster != nullptr) {
         if (const Item* sel_item = FindItemById(content, listings[row].item_id);
             sel_item != nullptr && sel_item->category != 0u) {
-            RenderShopEquipPreview(presenter, out, c, skin, pal, content, *sel_item, *registry, *roster, viewport_w,
+            RenderShopEquipPreview(presenter, out, c, skin, pal, content, *sel_item, *roster, inventory, viewport_w,
                                    viewport_h);
         }
     }

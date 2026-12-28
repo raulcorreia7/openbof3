@@ -19,7 +19,7 @@ void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry) {
 }
 
 RuleEvalResult EvaluateArenaRule(sim::RulePipelineRegistry& registry, FrameArena& arena, StrID pipeline, f64 base_value,
-                                 StrID tag, Span<const ArenaRuleParam> params, sim::Entity source, sim::Entity target) {
+                                 StrID tag, Span<const ArenaRuleParam> params, u64 source, u64 target) {
     auto* pipe = registry.find<ArenaRuleContext>(pipeline);
     if (pipe == nullptr || pipe->size() == 0u || pipe->Dispatching()) {
         return {.value = base_value, .cancelled = false};

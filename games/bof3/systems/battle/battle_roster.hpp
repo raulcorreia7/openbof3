@@ -1,0 +1,107 @@
+#pragma once
+
+// Unbounded SlotMap-backed battle actor roster (BattleActor / BattleRoster) with
+// party sync helpers and per-actor stat recomputation (zero retail party/enemy caps).
+
+#include <bof3/systems/core/rpg_formulas.hpp>
+#include <bof3/systems/core/types.hpp>
+#include <bof3/systems/party/party.hpp>
+#include <engine/core/memory/mod_bag.hpp>
+#include <engine/core/memory/slot_map.hpp>
+#include <engine/core/memory/small_vector.hpp>
+
+namespace bof3::battle {
+
+using ::core::i64;
+using ::core::Opt;
+using ::core::u32;
+using ::core::u8;
+using ::core::usize;
+
+inline constexpr usize kInlineBattleTeamCapacity = 8u;
+
+struct CombatFlags {
+    bool skip_def_reduction = false;
+    bool demon_weapon = false;
+    bool demon_target = false;
+    bool dragon_weapon = false;
+    bool dragon_target = false;
+    bool damage_immune = false;
+    bool undead = false;
+    bool charging = false;
+    bool can_counter = false;
+    bool stolen = false;
+    u8 reprisal_pct = 0u;
+    u8 combo_hits = 1u;
+};
+
+struct ExperienceProgress {
+    i64 total_exp = 0;
+};
+
+[[nodiscard]] constexpr ElementalAffinity DefaultBattleAffinity() noexcept {
+    ElementalAffinity aff{};
+    aff.resistance.fill(kDefaultElementRank);
+    aff.resistance[kRankIndexHoly] = kDefaultHolyRank;
+    return aff;
+}
+
+// Cache-local battle combatant record owning all per-battler stats, vitals, gear,
+// dragon state, ailments, commands, turn slot, combat flags, and mod properties.
+struct BattleActor {
+    Combatant combatant{};
+    CharacterIdentity identity{};
+    party::BaseAttributes base{};
+    party::ComputedStats stats{};
+    party::Vitals vitals{};
+    party::StatModifierList modifiers{};
+    party::EquipmentLoadout equipment{};
+    DragonForm dragon_form{};
+    party::ActiveDragonState active_dragon{};
+    StatusAilments ailments{};
+    party::PartyCondition condition{};
+    ElementalAffinity affinity = DefaultBattleAffinity();
+    CommandChoice command{};
+    TurnSlot turn{};
+    CombatFlags flags{};
+    ExperienceProgress experience{};
+    Opt<CharacterId> source_character{};
+    bool dirty_stats = true;
+    ::core::memory::ModBag mod_data{};
+};
+
+// Unbounded SlotMap-backed roster of active battle combatants (allies and enemies).
+struct BattleRoster {
+    ::core::memory::SlotMap<BattleActor, BattlerTag> actors{};
+
+    [[nodiscard]] BattlerId CreateActor(BattleActor init = {});
+    bool DestroyActor(BattlerId id) noexcept;
+    void Clear() noexcept { actors.Clear(); }
+
+    [[nodiscard]] BattleActor* Find(BattlerId id) noexcept { return actors.Find(id); }
+    [[nodiscard]] const BattleActor* Find(BattlerId id) const noexcept { return actors.Find(id); }
+    [[nodiscard]] bool Contains(BattlerId id) const noexcept { return actors.Contains(id); }
+    [[nodiscard]] usize Size() const noexcept { return actors.Size(); }
+    [[nodiscard]] bool Empty() const noexcept { return actors.Empty(); }
+
+    // Spawns an ally BattleActor for every active member of `party_roster`, preserving slot order.
+    ::core::SmallVector<BattlerId, kInlineBattleTeamCapacity> SyncFromParty(const party::PartyRoster& party_roster);
+
+    // Copies surviving vitals, ailments, condition, dragon state, and equipment back to `party_roster`.
+    void SyncBackToParty(party::PartyRoster& party_roster) const;
+
+    [[nodiscard]] ::core::SmallVector<BattlerId, kInlineBattleTeamCapacity> LivingAllies() const;
+    [[nodiscard]] ::core::SmallVector<BattlerId, kInlineBattleTeamCapacity> LivingEnemies() const;
+
+    bool RecomputeStats(BattlerId id);
+    usize ResolveAllDirtyStats();
+};
+
+void MarkStatsDirty(BattleActor& actor) noexcept;
+void MarkStatsDirty(BattleRoster& roster, BattlerId id) noexcept;
+void AttachModifier(BattleActor& actor, const party::StatModifier& mod);
+void AttachModifier(BattleRoster& roster, BattlerId id, const party::StatModifier& mod);
+usize DetachModifiersBySource(BattleActor& actor, ::core::StrID source_id);
+usize DetachModifiersBySource(BattleRoster& roster, BattlerId id, ::core::StrID source_id);
+
+} // namespace bof3::battle

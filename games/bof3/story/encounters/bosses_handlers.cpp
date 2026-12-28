@@ -1,4 +1,5 @@
-// [bof3:boss.shared] Clean-room shared boss encounter event and tick handlers (BOSS001..BOSS055).
+// [bof3:boss.shared] Shared boss encounter event and tick handlers (BOSS001..BOSS055).
+// Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/, src/overlays/boss/shared/
 #include <bof3/story/encounters/bosses.hpp>
 
 #include <algorithm>

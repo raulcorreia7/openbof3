@@ -1,9 +1,10 @@
 # OpenBOF3 agent guide
 
-Authoritative guide for OpenBOF, an independent, clean-room C++23 engine and Breath of Fire III
-reimplementation that loads assets at runtime from the user's legally obtained retail PlayStation
-disc image or extracted disc folder (zero copyrighted assets, zero original game code, zero direct
-code porting). For coding style, naming, and interface rules, see
+Authoritative guide for OpenBOF, an unshackled C++23 engine and Breath of Fire III native refactor
+(`MITNC-1.0`, grounded in CC0 `bof3-decomp` and `bof3-enhanced`) with zero PS1 hardware limits and
+an opt-in `vanilla_caps` pack for 1:1 classic parity. Assets load at runtime from the user's legally
+obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets or retail
+binaries ship here. For coding style, naming, and interface rules, see
 [`docs/coding-style.md`](docs/coding-style.md). For branch, worktree, and modder workspace rules,
 see [`docs/AGENTS.md`](docs/AGENTS.md). For fast LLM/agent orientation, see [`llms.txt`](llms.txt).
 
@@ -38,10 +39,12 @@ engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
   `CMakePresets.json`, or `cmake/`.
 
-## C++23, EnTT, Luau, and runtime discipline
+## C++23, Luau, and runtime discipline
 
-Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RHI, `simdjson`,
-`spdlog`, Google Highway (runtime dispatch; never pass `-march`, `-mtune`, or `-mavx*`).
+Stack: C++23, non-ECS `core::memory::SlotMap` and `sim::SimRuntime`, Luau `0.751`, SDL3 platform,
+`SDL_GPU` reference RHI, `yyjson`, `spdlog`, Google Highway (runtime dispatch; never pass `-march`,
+`-mtune`, or `-mavx*`). Client subsystems live in `client::settings::SettingsRegistry`,
+`client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, and `client::updater`.
 
 - Use `<engine/core/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
   imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64`, and related aliases. Preserve C
@@ -70,8 +73,8 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
   prototype freeze -> `control.luau`.
 - **Strict Luau (`tools/check_luau.py`):** Put `--!strict` on line 1 of every `.luau` file; use
   explicit named `type` / `export type` aliases with zero anonymous inline table types, untyped
-  parameters/returns, or `any` escapes. Keep `sdk/luau/openbof3.d.luau` and
-  `engine/sim/src/script/luau_dts_emitter.cpp` in sync.
+  parameters/returns, or `any` escapes. Keep `sdk/luau/engine.d.luau` and
+  `engine/sim/script/luau_dts_emitter.cpp` in sync.
 - **Zero synthetic placeholders:** Render and play real retail disc assets (via `BOF3_DISC`) or
   mod-provided cooked assets only.
 - **Semantic domain names:** Prove each subsystem on the Act 1 vertical slice

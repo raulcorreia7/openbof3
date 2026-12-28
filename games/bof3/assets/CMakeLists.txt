@@ -247,35 +247,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_test(NAME bof3_codecs_tests COMMAND bof3_codecs_tests)
 	set_tests_properties(bof3_codecs_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_formats_tests
-		tests/abilities.cpp
-		tests/actors.cpp
-		tests/animation.cpp
-		tests/area.cpp
-		tests/cells.cpp
-		tests/cues.cpp
-		tests/emi.cpp
-		tests/encounters.cpp
-		tests/font.cpp
-		tests/golden.cpp
-		tests/memcard.cpp
-		tests/messages.cpp
-		tests/module.cpp
-		tests/mounted.cpp
-		tests/packed_sprite.cpp
-		tests/records.cpp
-		tests/registry.cpp
-		tests/reserve.cpp
-		tests/resources.cpp
-		tests/script.cpp
-		tests/sep.cpp
-		tests/sprite.cpp
-		tests/str.cpp
-		tests/text_disc.cpp
-		tests/texture.cpp
-		tests/vab.cpp
-		tests/xa.cpp
-	)
+	add_executable(bof3_formats_tests tests/formats_test.cpp)
 	target_include_directories(bof3_formats_tests PRIVATE tests)
 	target_compile_definitions(bof3_formats_tests PRIVATE OPENBOF_GOLDEN_DIR_ENV="BOF3_GOLDEN_DIR")
 	target_link_libraries(bof3_formats_tests PRIVATE bof3::formats bof3::formats_mounted content::localization engine::platform engine::test_main)
@@ -283,19 +255,9 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	set_tests_properties(bof3_formats_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	add_executable(bof3_importer_tests
-		tests/disc_mount_test.cpp
-		tests/virtual_emi_test.cpp
-		tests/field_grid_test.cpp
-		tests/field_placement_test.cpp
-		tests/field_exits_test.cpp
-		tests/field_map_patch_test.cpp
-		tests/field_animation_test.cpp
-		tests/retail_adapter_test.cpp
-		tests/ui_assets_test.cpp
-		tests/retail_tables_parity_test.cpp
-		tests/areas_enumerating_parity_test.cpp
-		tests/media_overlays_parity_test.cpp
-		tests/world_map_parity_test.cpp
+		tests/importer_mount_test.cpp
+		tests/importer_field_test.cpp
+		tests/importer_parity_test.cpp
 	)
 	target_link_libraries(bof3_importer_tests PRIVATE
 		bof3::emi

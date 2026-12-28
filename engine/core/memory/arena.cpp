@@ -106,7 +106,7 @@ bool Arena::CommitTo(usize end) noexcept {
     return true;
 }
 
-void* Arena::AllocBytesNoZero(usize size, usize alignment) noexcept {
+void* Arena::AllocBytesNoZeroSlow(usize size, usize alignment) noexcept {
     if (m_base == nullptr || !IsPowerOfTwo(alignment)) return nullptr;
     void* ptr = m_base + m_pos;
     usize space = m_reserved - m_pos;
@@ -119,12 +119,6 @@ void* Arena::AllocBytesNoZero(usize size, usize alignment) noexcept {
     m_peak = std::max(m_peak, m_pos);
     m_last_alloc = aligned;
     return aligned;
-}
-
-void* Arena::AllocBytes(usize size, usize alignment) noexcept {
-    void* const ptr = AllocBytesNoZero(size, alignment);
-    if (ptr != nullptr && size > 0u) std::memset(ptr, 0, size);
-    return ptr;
 }
 
 void* Arena::Calloc(usize count, usize elem_size, usize alignment) noexcept {
@@ -181,19 +175,6 @@ void* Arena::ReallocBytes(void* ptr, usize old_size, usize new_size, usize align
     return ReallocBytesImpl(ptr, old_size, new_size, alignment, true);
 }
 
-bool Arena::FreeLast(const void* ptr) noexcept {
-    if (ptr == nullptr || ptr != m_last_alloc || m_base == nullptr) return false;
-    const uptr begin = reinterpret_cast<uptr>(m_base);
-    const uptr addr = reinterpret_cast<uptr>(ptr);
-    if (addr < begin) return false;
-    const auto ptr_off = static_cast<usize>(addr - begin);
-    if (ptr_off > m_pos) return false;
-    AsanPoisonRegion(m_base + ptr_off, m_pos - ptr_off);
-    m_pos = ptr_off;
-    m_last_alloc = nullptr;
-    return true;
-}
-
 ZStrView Arena::DupString(StrView text) noexcept {
     if (text.size() == std::numeric_limits<usize>::max()) return {};
     c8* const dst = PushNoZero<c8>(text.size() + 1u);
@@ -226,16 +207,6 @@ ZStrView Arena::Format(cstr fmt, ...) noexcept {
     if (written < 0) return {};
     dst[len] = '\0';
     return ZStrView{dst, len};
-}
-
-void Arena::PopTo(usize pos) noexcept {
-    if (pos >= m_pos || m_base == nullptr) return;
-    AsanPoisonRegion(m_base + pos, m_pos - pos);
-    m_pos = pos;
-    m_last_alloc = nullptr;
-    if (m_pos == 0u && m_auto_trim_retain > 0u && m_committed > m_auto_trim_retain) {
-        Trim(m_auto_trim_retain);
-    }
 }
 
 void Arena::Trim(usize retain_bytes) noexcept {

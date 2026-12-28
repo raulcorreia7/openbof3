@@ -1,4 +1,6 @@
-// [bof3:batl.overlays] Clean-room battle flow controllers (init, combat step, victory/defeat).
+// [bof3:batl.overlays] Battle flow controllers (init, combat step, victory/defeat).
+// Source: bof3-decomp src/overlays/battle/battle/03/, src/overlays/battle/batl_end/00/,
+// src/overlays/battle/batl_ovr/00/
 #include <bof3/story/encounters/battle_flow.hpp>
 #include <bof3/systems/battle/round_end.hpp>
 #include <bof3/systems/battle/status_fade.hpp>
@@ -32,72 +34,71 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     kBattleStatusParalyzed,
 }};
 
-[[nodiscard]] bool IsLiving(const sim::EntityStore& reg, sim::Entity e) noexcept {
-    if (e == sim::kNullEntity || !reg.valid(e)) return false;
-    const auto* v = reg.try_get<party::Vitals>(e);
-    return v == nullptr || v->Alive();
+[[nodiscard]] bool IsLiving(const bof3::battle::BattleRoster& roster, BattlerId id) noexcept {
+    const bof3::battle::BattleActor* actor = roster.Find(id);
+    return actor != nullptr && actor->vitals.Alive();
 }
 
-[[nodiscard]] bool AnyLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
-    return std::ranges::any_of(team, [&reg](sim::Entity e) { return IsLiving(reg, e); });
+[[nodiscard]] bool AnyLiving(const bof3::battle::BattleRoster& roster, Span<const BattlerId> team) noexcept {
+    return std::ranges::any_of(team, [&roster](BattlerId id) { return IsLiving(roster, id); });
 }
 
-[[nodiscard]] sim::Entity FirstLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
-    for (const sim::Entity e : team) {
-        if (IsLiving(reg, e)) return e;
+[[nodiscard]] BattlerId FirstLiving(const bof3::battle::BattleRoster& roster, Span<const BattlerId> team) noexcept {
+    for (const BattlerId id : team) {
+        if (IsLiving(roster, id)) return id;
     }
-    return team.empty() ? sim::kNullEntity : team.front();
+    return team.empty() ? kInvalidBattlerId : team.front();
 }
 
-[[nodiscard]] sim::Entity PickWeightedPartyTarget(const sim::EntityStore& reg, Span<const sim::Entity> allies,
-                                                  bof3::battle::FormationId formation,
-                                                  sim::DeterministicRng& rng) noexcept {
+[[nodiscard]] BattlerId PickWeightedPartyTarget(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
+                                                bof3::battle::FormationId formation,
+                                                sim::DeterministicRng& rng) noexcept {
     const auto& weights = bof3::battle::CombatResolver::FormationSpec(formation).target_weights;
     u32 total = 0u;
     for (usize i = 0u; i < allies.size(); ++i) {
-        if (!IsLiving(reg, allies[i])) continue;
+        if (!IsLiving(roster, allies[i])) continue;
         const u32 w = i < weights.size() ? weights[i] : 4u;
         total += std::max<u32>(1u, w);
     }
-    if (total == 0u) return FirstLiving(reg, allies);
+    if (total == 0u) return FirstLiving(roster, allies);
     u32 roll = rng.RangeU32(0u, total - 1u);
     for (usize i = 0u; i < allies.size(); ++i) {
-        if (!IsLiving(reg, allies[i])) continue;
+        if (!IsLiving(roster, allies[i])) continue;
         const u32 w = std::max<u32>(1u, i < weights.size() ? weights[i] : 4u);
         if (roll < w) return allies[i];
         roll -= w;
     }
-    return FirstLiving(reg, allies);
+    return FirstLiving(roster, allies);
 }
 
-[[nodiscard]] sim::Entity PickLowestHpLiving(const sim::EntityStore& reg, Span<const sim::Entity> team) noexcept {
-    sim::Entity best = sim::kNullEntity;
+[[nodiscard]] BattlerId PickLowestHpLiving(const bof3::battle::BattleRoster& roster,
+                                           Span<const BattlerId> team) noexcept {
+    BattlerId best = kInvalidBattlerId;
     f64 best_ratio = 2.0;
-    for (const sim::Entity e : team) {
-        if (!IsLiving(reg, e)) continue;
-        const auto* v = reg.try_get<party::Vitals>(e);
-        const auto* r = reg.try_get<party::ResolvedAttributes>(e);
-        const f64 max_hp = static_cast<f64>(std::max<i64>(1, r != nullptr ? r->max_hp : 1));
-        const f64 ratio = static_cast<f64>(v != nullptr ? v->hp : 1) / max_hp;
-        if (best == sim::kNullEntity || ratio < best_ratio) {
-            best = e;
+    for (const BattlerId id : team) {
+        const bof3::battle::BattleActor* actor = roster.Find(id);
+        if (actor == nullptr || !actor->vitals.Alive()) continue;
+        const f64 max_hp = static_cast<f64>(std::max<i64>(1, actor->stats.max_hp));
+        const f64 ratio = static_cast<f64>(actor->vitals.hp) / max_hp;
+        if (!best.Valid() || ratio < best_ratio) {
+            best = id;
             best_ratio = ratio;
         }
     }
     return best;
 }
 
-[[nodiscard]] sim::Entity PickRandomLivingAll(const sim::EntityStore& reg, Span<const sim::Entity> allies,
-                                              Span<const sim::Entity> enemies, sim::DeterministicRng& rng) noexcept {
-    std::vector<sim::Entity> pool{};
+[[nodiscard]] BattlerId PickRandomLivingAll(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
+                                            Span<const BattlerId> enemies, sim::DeterministicRng& rng) noexcept {
+    std::vector<BattlerId> pool{};
     pool.reserve(allies.size() + enemies.size());
-    for (const sim::Entity e : allies) {
-        if (IsLiving(reg, e)) pool.push_back(e);
+    for (const BattlerId id : allies) {
+        if (IsLiving(roster, id)) pool.push_back(id);
     }
-    for (const sim::Entity e : enemies) {
-        if (IsLiving(reg, e)) pool.push_back(e);
+    for (const BattlerId id : enemies) {
+        if (IsLiving(roster, id)) pool.push_back(id);
     }
-    if (pool.empty()) return sim::kNullEntity;
+    if (pool.empty()) return kInvalidBattlerId;
     const auto idx = rng.Index(pool.size());
     return pool[idx];
 }
@@ -110,49 +111,48 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return nullptr;
 }
 
-[[nodiscard]] const Enemy* ResolveEnemyDef(const sim::EntityStore& reg, sim::Entity actor,
+[[nodiscard]] const Enemy* ResolveEnemyDef(const bof3::battle::BattleRoster& roster, BattlerId actor_id,
                                            Span<const Enemy> enemy_defs) noexcept {
-    const auto* comb = reg.try_get<Combatant>(actor);
-    if (comb == nullptr || enemy_defs.empty()) return nullptr;
-    if (comb->slot < enemy_defs.size()) return &enemy_defs[comb->slot];
+    const bof3::battle::BattleActor* actor = roster.Find(actor_id);
+    if (actor == nullptr || enemy_defs.empty()) return nullptr;
+    if (actor->combatant.slot < enemy_defs.size()) return &enemy_defs[actor->combatant.slot];
     for (const auto& def : enemy_defs) {
-        if (def.id == comb->enemy_id) return &def;
+        if (def.id == actor->combatant.enemy_id) return &def;
     }
     return nullptr;
 }
 
-[[nodiscard]] bool ReactionMatches(const sim::EntityStore& reg, sim::Entity actor, Span<const sim::Entity> enemies,
-                                   const Tactics& rx, u32 round_number) noexcept {
+[[nodiscard]] bool ReactionMatches(const bof3::battle::BattleRoster& roster, BattlerId actor_id,
+                                   Span<const BattlerId> enemies, const Tactics& rx, u32 round_number) noexcept {
     if (rx.condition == kReactionCondHpBelow) {
-        const auto* v = reg.try_get<party::Vitals>(actor);
-        const auto* r = reg.try_get<party::ResolvedAttributes>(actor);
-        if (v == nullptr || r == nullptr || r->max_hp <= 0) return false;
-        return (v->hp * kHpPctScale) <= (r->max_hp * static_cast<i64>(rx.value));
+        const bof3::battle::BattleActor* actor = roster.Find(actor_id);
+        if (actor == nullptr || actor->stats.max_hp <= 0) return false;
+        return (actor->vitals.hp * kHpPctScale) <= (actor->stats.max_hp * static_cast<i64>(rx.value));
     }
     if (rx.condition == kReactionCondRoundMod) {
         return rx.value > 0u && (round_number % rx.value) == 0u;
     }
     if (rx.condition == kReactionCondAllyDown) {
         usize living = 0u;
-        for (const sim::Entity e : enemies) {
-            if (IsLiving(reg, e)) ++living;
+        for (const BattlerId id : enemies) {
+            if (IsLiving(roster, id)) ++living;
         }
         return living < enemies.size();
     }
     return false;
 }
 
-[[nodiscard]] CommandChoice SelectEnemyAction(const BattleStepContext& ctx, sim::Entity actor) noexcept {
+[[nodiscard]] CommandChoice SelectEnemyAction(const BattleStepContext& ctx, BattlerId actor_id) noexcept {
     CommandChoice fallback{
         .kind = ActionKind::Attack,
-        .target = PickWeightedPartyTarget(ctx.reg, ctx.allies, ctx.formation, ctx.rng),
+        .target = PickWeightedPartyTarget(ctx.roster, ctx.allies, ctx.formation, ctx.rng),
     };
-    const Enemy* def = ResolveEnemyDef(ctx.reg, actor, ctx.enemy_defs);
+    const Enemy* def = ResolveEnemyDef(ctx.roster, actor_id, ctx.enemy_defs);
     if (def == nullptr) return fallback;
 
     const Tactics* active = &def->tactics;
     for (const auto& rx : def->reactions) {
-        if (ReactionMatches(ctx.reg, actor, ctx.enemies, rx, ctx.scheduler.RoundNumber())) {
+        if (ReactionMatches(ctx.roster, actor_id, ctx.enemies, rx, ctx.scheduler.RoundNumber())) {
             active = &rx;
             break;
         }
@@ -170,8 +170,8 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     if (skill_id == 0u) return fallback;
 
     const Ability* ab = LookupAbility(ctx.content, skill_id);
-    if (const auto* vit = ctx.reg.try_get<party::Vitals>(actor);
-        vit != nullptr && ab != nullptr && std::cmp_less(vit->ap, ab->cost)) {
+    if (const bof3::battle::BattleActor* actor = ctx.roster.Find(actor_id);
+        actor != nullptr && ab != nullptr && std::cmp_less(actor->vitals.ap, ab->cost)) {
         return fallback;
     }
     const bool is_heal =
@@ -180,19 +180,19 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return CommandChoice{
         .kind = ActionKind::Ability,
         .action_id = skill_id,
-        .target = is_heal ? PickLowestHpLiving(ctx.reg, ctx.enemies) : fallback.target,
+        .target = is_heal ? PickLowestHpLiving(ctx.roster, ctx.enemies) : fallback.target,
         .target_all = is_aoe,
     };
 }
 
-[[nodiscard]] CommandChoice FindCommittedChoice(Span<const std::pair<sim::Entity, CommandChoice>> committed,
-                                                sim::Entity actor, Span<const sim::Entity> fallback_targets) noexcept {
-    for (const auto& [e, ch] : committed) {
-        if (e == actor) return ch;
+[[nodiscard]] CommandChoice FindCommittedChoice(Span<const std::pair<BattlerId, CommandChoice>> committed,
+                                                BattlerId actor, Span<const BattlerId> fallback_targets) noexcept {
+    for (const auto& [id, ch] : committed) {
+        if (id == actor) return ch;
     }
     CommandChoice fallback{.kind = ActionKind::Attack};
-    for (const sim::Entity t : fallback_targets) {
-        if (t != sim::kNullEntity) {
+    for (const BattlerId t : fallback_targets) {
+        if (t.Valid()) {
             fallback.target = t;
             break;
         }
@@ -200,74 +200,66 @@ constexpr std::array<u16, 4> kRecoverableStatuses{{
     return fallback;
 }
 
-void ApplyAllyRoundEndTurn(const BattleStepContext& ctx, sim::Entity e) {
-    if (!IsLiving(ctx.reg, e)) return;
-    const auto* v = ctx.reg.try_get<party::Vitals>(e);
-    const auto* r = ctx.reg.try_get<party::ResolvedAttributes>(e);
-    if (v == nullptr || r == nullptr) return;
-    const auto* id = ctx.reg.try_get<CharacterIdentity>(e);
-    const auto* dstate = ctx.reg.try_get<party::ActiveDragonState>(e);
-    const auto* equip = ctx.reg.try_get<party::EquipmentLoadout>(e);
-    const auto* st = ctx.reg.try_get<StatusAilments>(e);
+void ApplyAllyRoundEndTurn(const BattleStepContext& ctx, BattlerId id) {
+    const bof3::battle::BattleActor* actor = ctx.roster.Find(id);
+    if (actor == nullptr || !actor->vitals.Alive()) return;
 
     RoundEnd::PartyTurnInput in{};
     in.formation = static_cast<u64>(ctx.formation);
-    in.character_id = id != nullptr ? id->character_id : 0u;
-    in.dragon_form = dstate != nullptr && dstate->active;
-    in.battle_dragon_form = dstate != nullptr ? static_cast<u64>(dstate->form) : 0u;
-    if (equip != nullptr) {
-        in.weapon = equip->Get(party::EquipSlot::Weapon);
-        in.armor = equip->Get(party::EquipSlot::Armor);
-        in.accessory_first = equip->Get(party::EquipSlot::Acc1);
-        in.accessory_second = equip->Get(party::EquipSlot::Acc2);
-    }
-    in.status = static_cast<u16>(st != nullptr ? st->mask : 0u);
-    in.hp = v->hp;
-    in.max_hp = r->max_hp;
+    in.character_id = actor->identity.character_id;
+    in.dragon_form = actor->active_dragon.active || actor->dragon_form.active;
+    in.battle_dragon_form = actor->active_dragon.active ? static_cast<u64>(actor->active_dragon.form)
+                                                        : static_cast<u64>(actor->dragon_form.form_id);
+    in.weapon = actor->equipment.Get(party::EquipSlot::Weapon);
+    in.armor = actor->equipment.Get(party::EquipSlot::Armor);
+    in.accessory_first = actor->equipment.Get(party::EquipSlot::Acc1);
+    in.accessory_second = actor->equipment.Get(party::EquipSlot::Acc2);
+    in.status = static_cast<u16>(actor->ailments.mask);
+    in.hp = actor->vitals.hp;
+    in.max_hp = actor->stats.max_hp;
 
     const auto td = RoundEnd::PartyTurnDefault(in);
     if (td.hp_change != 0) {
         bool fainted = false;
-        bof3::battle::CombatResolver::ApplyDamageAndEvents(ctx.reg, sim::kNullEntity, e, td.hp_change, false, false,
-                                                           ctx.bus, fainted);
+        bof3::battle::CombatResolver::ApplyDamageAndEvents(ctx.roster, kInvalidBattlerId, id, td.hp_change, false,
+                                                           false, ctx.bus, fainted);
     }
 }
 
-void TickCombatantStatusFade(const BattleStepContext& ctx, sim::Entity e) {
-    if (!IsLiving(ctx.reg, e)) return;
-    auto* st = ctx.reg.try_get<StatusAilments>(e);
-    if (st == nullptr || st->mask == 0u) return;
-    const auto* aff = ctx.reg.try_get<ElementalAffinity>(e);
-    const u32 resist = aff != nullptr ? aff->resistance[kStatusResistIndex] : kDefaultElementRank;
+void TickCombatantStatusFade(const BattleStepContext& ctx, BattlerId id) {
+    bof3::battle::BattleActor* actor = ctx.roster.Find(id);
+    if (actor == nullptr || !actor->vitals.Alive() || actor->ailments.mask == 0u) return;
+    const u32 resist = actor->affinity.resistance[kStatusResistIndex];
     constexpr StatusFade kFadeRules{};
     for (const u16 bit : kRecoverableStatuses) {
-        if ((st->mask & bit) == 0u) continue;
+        if ((actor->ailments.mask & bit) == 0u) continue;
         const auto slot = static_cast<usize>(std::countr_zero(static_cast<u32>(bit)));
         if (slot >= StatusAilments::kSlotCount) continue;
-        const u8 counter = st->turns[slot];
+        const u8 counter = actor->ailments.turns[slot];
         const i32 chance_roll = static_cast<i32>(ctx.rng.Range(0u, kStatusChanceRollMax));
         const i32 resist_roll = static_cast<i32>(ctx.rng.Range(0u, kStatusSuccessRollMax));
         const bool recovered =
             kFadeRules.ChancePasses(counter, chance_roll) && kFadeRules.RecoveryPasses(resist, resist_roll);
-        const auto rec = RoundEnd::RecoverStatusDefault(static_cast<u16>(st->mask), counter, bit, recovered);
-        st->mask = rec.status;
-        st->turns[slot] = rec.counter;
+        const auto rec =
+            RoundEnd::RecoverStatusDefault(static_cast<u16>(actor->ailments.mask), counter, bit, recovered);
+        actor->ailments.mask = rec.status;
+        actor->ailments.turns[slot] = rec.counter;
     }
 }
 
-void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const sim::Entity> team, bool is_allies) {
-    for (const sim::Entity e : team) {
-        if (e == sim::kNullEntity || !ctx.reg.valid(e)) continue;
-        if (is_allies) ApplyAllyRoundEndTurn(ctx, e);
-        if (!IsLiving(ctx.reg, e)) continue;
-        if (const auto* st = ctx.reg.try_get<StatusAilments>(e);
-            st != nullptr && (st->mask & kBattleStatusPoisoned) != 0u) {
-            (void)bof3::battle::CombatResolver::ApplyPoisonTick(ctx.reg, e, ctx.bus);
+void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const BattlerId> team, bool is_allies) {
+    for (const BattlerId id : team) {
+        if (!ctx.roster.Contains(id)) continue;
+        if (is_allies) ApplyAllyRoundEndTurn(ctx, id);
+        if (!IsLiving(ctx.roster, id)) continue;
+        if (const bof3::battle::BattleActor* actor = ctx.roster.Find(id);
+            actor != nullptr && (actor->ailments.mask & kBattleStatusPoisoned) != 0u) {
+            (void)bof3::battle::CombatResolver::ApplyPoisonTick(ctx.roster, id, ctx.bus);
         }
-        TickCombatantStatusFade(ctx, e);
-        if (auto* comb = ctx.reg.try_get<Combatant>(e)) {
-            comb->guarding = false;
-            comb->observing = false;
+        TickCombatantStatusFade(ctx, id);
+        if (bof3::battle::BattleActor* actor = ctx.roster.Find(id)) {
+            actor->combatant.guarding = false;
+            actor->combatant.observing = false;
         }
     }
 }
@@ -278,10 +270,10 @@ void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const sim::Entity> team
 
     BattleStepOutcome out{};
     out.round_finished = true;
-    if (!AnyLiving(ctx.reg, ctx.enemies)) {
+    if (!AnyLiving(ctx.roster, ctx.enemies)) {
         out.victory = true;
         out.phase = bof3::battle::RoundPhase::Victory;
-    } else if (!AnyLiving(ctx.reg, ctx.allies)) {
+    } else if (!AnyLiving(ctx.roster, ctx.allies)) {
         out.defeat = true;
         out.phase = bof3::battle::RoundPhase::Defeat;
     } else {
@@ -291,17 +283,17 @@ void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const sim::Entity> team
     return out;
 }
 
-void ApplyTurnOutcome(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                      bool escaped, BattleStepOutcome& out) noexcept {
+void ApplyTurnOutcome(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
+                      Span<const BattlerId> enemies, bool escaped, BattleStepOutcome& out) noexcept {
     if (escaped) {
         out.escaped = true;
         out.round_finished = true;
         out.phase = bof3::battle::RoundPhase::Escaped;
-    } else if (!AnyLiving(reg, enemies)) {
+    } else if (!AnyLiving(roster, enemies)) {
         out.victory = true;
         out.round_finished = true;
         out.phase = bof3::battle::RoundPhase::Victory;
-    } else if (!AnyLiving(reg, allies)) {
+    } else if (!AnyLiving(roster, allies)) {
         out.defeat = true;
         out.round_finished = true;
         out.phase = bof3::battle::RoundPhase::Defeat;
@@ -312,7 +304,7 @@ void ApplyTurnOutcome(const sim::EntityStore& reg, Span<const sim::Entity> allie
 
 } // namespace
 
-BattleInitState BattleSetup::Initialize(sim::EntityStore& reg, Span<const sim::Entity> party_slots,
+BattleInitState BattleSetup::Initialize(bof3::battle::BattleRoster& roster, Span<const BattlerId> party_slots,
                                         const BattleInitRequest& req, bof3::battle::TurnScheduler& scheduler,
                                         sim::DeterministicRng& rng) {
     BattleEntry entry{};
@@ -325,33 +317,31 @@ BattleInitState BattleSetup::Initialize(sim::EntityStore& reg, Span<const sim::E
     rng.Reseed(req.rng_seed);
     scheduler.Reset(req.preemptive, req.ambush);
     scheduler.SetPhase(bof3::battle::RoundPhase::CommandSelect);
-    bof3::battle::CombatResolver::ApplyFormationBonuses(reg, party_slots, req.formation);
+    bof3::battle::CombatResolver::ApplyFormationBonuses(roster, party_slots, req.formation);
     state.ready = entry.ready(true, true, false);
     return state;
 }
 
-void BattleRound::Begin(const sim::EntityStore& reg, Span<const sim::Entity> allies, Span<const sim::Entity> enemies,
-                        Span<const std::pair<sim::Entity, CommandChoice>> committed,
+void BattleRound::Begin(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
+                        Span<const BattlerId> enemies, Span<const std::pair<BattlerId, CommandChoice>> committed,
                         const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                         sim::DeterministicRng& rng) {
     std::vector<bof3::battle::RoundCombatantInput> inputs{};
     inputs.reserve(allies.size() + enemies.size());
 
-    auto append_team = [&](Span<const sim::Entity> team, bool is_ally) {
-        for (const sim::Entity e : team) {
-            if (e == sim::kNullEntity || !reg.valid(e)) continue;
-            const auto* v = reg.try_get<party::Vitals>(e);
-            const auto* r = reg.try_get<party::ResolvedAttributes>(e);
-            const auto* st = reg.try_get<StatusAilments>(e);
-            const CommandChoice ch = FindCommittedChoice(committed, e, is_ally ? enemies : allies);
+    auto append_team = [&](Span<const BattlerId> team, bool is_ally) {
+        for (const BattlerId id : team) {
+            const bof3::battle::BattleActor* actor = roster.Find(id);
+            if (actor == nullptr) continue;
+            const CommandChoice ch = FindCommittedChoice(committed, id, is_ally ? enemies : allies);
             inputs.push_back(bof3::battle::RoundCombatantInput{
-                .entity = e,
+                .actor = id,
                 .is_ally = is_ally,
-                .alive = v == nullptr || v->Alive(),
-                .escaped = false,
-                .status_mask = static_cast<u16>(st != nullptr ? st->mask : 0u),
-                .level = r != nullptr ? r->level : 1,
-                .agility = r != nullptr ? r->agility : kDefaultBattlerAgility,
+                .alive = actor->vitals.Alive(),
+                .escaped = actor->combatant.escaped,
+                .status_mask = static_cast<u16>(actor->ailments.mask),
+                .level = actor->stats.level,
+                .agility = actor->stats.agility > 0 ? actor->stats.agility : kDefaultBattlerAgility,
                 .command_kind = ch.kind,
                 .ability_type = 0u,
             });
@@ -370,14 +360,13 @@ BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
 
     BattleStepOutcome out{};
     out.acted_actor = turn->actor;
-    const auto* v = ctx.reg.try_get<party::Vitals>(turn->actor);
-    if (v != nullptr && !v->Alive()) {
+    const bof3::battle::BattleActor* actor = ctx.roster.Find(turn->actor);
+    if (actor == nullptr || !actor->vitals.Alive()) {
         out.phase = ctx.scheduler.Phase();
         return out;
     }
 
-    const auto* st = ctx.reg.try_get<StatusAilments>(turn->actor);
-    const u32 mask = st != nullptr ? st->mask : 0u;
+    const u32 mask = actor->ailments.mask;
     if ((mask & (kBattleStatusSleeping | kBattleStatusParalyzed)) != 0u) {
         out.phase = ctx.scheduler.Phase();
         return out;
@@ -389,12 +378,12 @@ BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
         choice.kind = ActionKind::Attack;
         choice.action_id = 0u;
         choice.target_all = false;
-        choice.target = PickRandomLivingAll(ctx.reg, ctx.allies, ctx.enemies, ctx.rng);
+        choice.target = PickRandomLivingAll(ctx.roster, ctx.allies, ctx.enemies, ctx.rng);
     }
     if (choice.kind == ActionKind::Escape && turn->is_ally) ++ctx.escape_attempts;
 
     const bof3::battle::ActionOutcome res =
-        ctx.resolver.ResolveAction(ctx.reg, ctx.content, turn->actor, choice, ctx.allies, ctx.enemies, ctx.formation,
+        ctx.resolver.ResolveAction(ctx.roster, ctx.content, turn->actor, choice, ctx.allies, ctx.enemies, ctx.formation,
                                    ctx.escape_attempts, ctx.is_scripted, ctx.opts, ctx.rng, ctx.inventory, ctx.bus);
     out.turns_executed = res.executed ? 1u : 0u;
     out.acted_kind = choice.kind;
@@ -402,18 +391,19 @@ BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
     out.escape_failed = (choice.kind == ActionKind::Escape && !res.escape.escaped);
     out.countered = res.countered;
     out.stolen = res.item_stolen;
-    ApplyTurnOutcome(ctx.reg, ctx.allies, ctx.enemies, res.escape.escaped, out);
+    ApplyTurnOutcome(ctx.roster, ctx.allies, ctx.enemies, res.escape.escaped, out);
     ctx.scheduler.SetPhase(out.phase);
     return out;
 }
 
-VictoryState BattleVictory::Begin(sim::EntityStore& reg, Span<const Enemy> defeated_enemies,
-                                  Span<const sim::Entity> party_entities, const bof3::battle::CombatOptions& opts,
+VictoryState BattleVictory::Begin(bof3::battle::BattleRoster& roster, Span<const Enemy> defeated_enemies,
+                                  Span<const BattlerId> party_actors, const bof3::battle::CombatOptions& opts,
                                   const bof3::battle::CombatResolver& resolver, sim::DeterministicRng& rng,
-                                  party::Inventory* inventory, sim::EventBus* bus) {
+                                  party::Inventory* inventory, sim::EventBus* bus, party::PartyRoster* party_roster) {
     VictoryState state{};
     state.step = VictoryStep::ExpSplit;
-    state.rewards = resolver.AwardVictory(reg, defeated_enemies, party_entities, opts, rng, inventory, bus);
+    state.rewards =
+        resolver.AwardVictory(roster, defeated_enemies, party_actors, opts, rng, inventory, bus, party_roster);
     return state;
 }
 

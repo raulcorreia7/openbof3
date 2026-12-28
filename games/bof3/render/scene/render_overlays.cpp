@@ -214,11 +214,11 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
 }
 
 void SceneHost::RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const {
-    sim::Entity leader = m_roster.leader;
-    if (leader == sim::kNullEntity && !m_roster.active_members.empty()) {
+    CharacterId leader = m_roster.leader;
+    if (!leader.Valid() && !m_roster.active_members.empty()) {
         leader = m_roster.active_members.front();
     }
-    const usize leader_slot = ResolvePartySpriteSlot(m_world.Registry(), leader);
+    const usize leader_slot = ResolvePartySpriteSlot(m_roster, leader);
     const u64 leader_tex = kSpriteTexBaseId + leader_slot;
     if (m_content != nullptr && leader_slot < m_content->sprites.size()) {
         UploadEnemyImageCached(services, m_render.uploaded_stamps, leader_tex, m_content->sprites[leader_slot]);
@@ -382,7 +382,6 @@ void SceneHost::RenderMenuScene(const sdk::HostServiceTable* services, const Men
     m_render.ui_batch.Clear();
     menu::CampMenuConfig cfg = menu_scene.config;
     const menu::CampMenuBindings bindings{
-        .registry = const_cast<sim::EntityStore*>(&m_world.Registry()),
         .roster = const_cast<party::PartyRoster*>(&m_roster),
         .inventory = const_cast<party::Inventory*>(&m_inventory),
         .content = m_content,
@@ -411,7 +410,7 @@ void SceneHost::RenderShopScene(const sdk::HostServiceTable* services, const Sho
     m_render.ui_batch.Clear();
     if (m_content != nullptr) {
         ui::RenderShop(shop.controller, m_ui_presenter, m_render.ui_batch, *m_content, m_inventory, ActiveWindowSkin(),
-                       static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h, &m_world.Registry(), &m_roster);
+                       static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h, &m_roster);
     }
     AppendScenePhaseHudOverlays(m_render.ui_batch);
     SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
@@ -425,15 +424,13 @@ namespace {
     const bool is_boss = host.Bosses().Find(battle->encounter_id) != nullptr ||
                          (!battle->enemy_defs.empty() && battle->enemy_defs.front().boss);
     if (!is_boss) return {};
-    const sim::Entity boss_e = battle->enemies.front();
-    const auto& reg = host.Registry();
-    const auto* vit = reg.valid(boss_e) ? reg.try_get<party::Vitals>(boss_e) : nullptr;
-    const auto* res = reg.valid(boss_e) ? reg.try_get<party::ResolvedAttributes>(boss_e) : nullptr;
-    if (vit == nullptr || res == nullptr || res->max_hp <= 0 || vit->hp <= 0) return {};
+    const auto* boss_actor = battle->roster.Find(battle->enemies.front());
+    if (boss_actor == nullptr || boss_actor->stats.max_hp <= 0 || boss_actor->vitals.hp <= 0) return {};
     const StrView boss_name = (!battle->enemy_defs.empty() && !battle->enemy_defs.front().name.empty())
                                   ? StrView{battle->enemy_defs.front().name}
                                   : StrView{"Boss"};
-    return extras::ExtraHudBossInfo{.active = true, .name = boss_name, .hp = vit->hp, .max_hp = res->max_hp};
+    return extras::ExtraHudBossInfo{
+        .active = true, .name = boss_name, .hp = boss_actor->vitals.hp, .max_hp = boss_actor->stats.max_hp};
 }
 
 } // namespace

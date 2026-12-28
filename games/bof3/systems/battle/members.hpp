@@ -42,7 +42,7 @@ static_assert(std::is_trivially_copyable_v<BattleCharacterLink>);
 static_assert(std::is_trivially_copyable_v<BattleMember>);
 static_assert(std::is_trivially_copyable_v<BattleFormation>);
 
-// Placement and ordering rules shared by the ECS store and standalone fixture.
+// Placement and ordering rules shared by the battle roster and standalone fixture.
 struct BattleMemberRules {
     using Point = EncounterLayout::Point;
 

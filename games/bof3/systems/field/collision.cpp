@@ -1,7 +1,6 @@
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/field/controller.hpp>
 #include <engine/sim/physics.hpp>
-#include <engine/sim/world.hpp>
 
 #include <algorithm>
 #include <array>
@@ -270,8 +269,8 @@ f64 FieldController::SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) no
     return h11 * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u);
 }
 
-void FieldController::StepContinuousMovement(sim::SimWorld& world, const FieldMap& area, const FieldInput& input,
-                                             FieldTickReport& report) {
+void FieldController::StepContinuousMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report,
+                                             const sim::PhysicsWorld* physics) {
     const u32 rate = input.dash ? kDashRate : kWalkRate;
     const DVec2 desired_step = ComputeContinuousDesiredStep(m_walk_step, input, rate, m_party[0]);
     const f64 step_len = std::hypot(desired_step.x, desired_step.y);
@@ -283,7 +282,6 @@ void FieldController::StepContinuousMovement(sim::SimWorld& world, const FieldMa
     const DVec2 start_xz{m_party[0].position_precise.x, m_party[0].position_precise.z};
     DVec2 curr_xz = start_xz;
     const bool finite_grid = area.width > 0u && area.height > 0u;
-    const auto* physics = world.Registry().ctx().find<sim::PhysicsWorld>();
     const u32 substeps = std::max(1u, static_cast<u32>(std::ceil(step_len / kMaxSubstepLength)));
     const DVec2 sub_delta{desired_step.x / static_cast<f64>(substeps), desired_step.y / static_cast<f64>(substeps)};
 

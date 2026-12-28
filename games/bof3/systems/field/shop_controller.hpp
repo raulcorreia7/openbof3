@@ -9,7 +9,6 @@
 #include <bof3/systems/field/camp_menu.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/shop_prices.hpp>
-#include <engine/sim/entity_store.hpp>
 #include <engine/sim/event_bus.hpp>
 
 #include <sdk/contract.hpp>

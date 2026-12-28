@@ -6,16 +6,12 @@
 #include <array>
 #include <cmath>
 #include <numeric>
-#include <string_view>
 
 namespace bof3::scene {
 namespace {
 
-constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr u64 kFnvPrime = 1099511628211ULL;
-constexpr u32 kStampWidthShift = 32u;
-constexpr u32 kStampShiftLeft = 6u;
 constexpr u32 kModelActiveBitShift = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kTilePixels = 16u;
@@ -109,32 +105,6 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     return {w, h};
 }
 
-[[nodiscard]] u64 StampBytes(u32 w, u32 h, ByteSpan bytes) noexcept {
-    const u64 dim = ankerl::unordered_dense::hash<u64>{}((u64{w} << kStampWidthShift) | u64{h});
-    if (bytes.empty()) return dim;
-    const std::string_view sv{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-    const u64 data = ankerl::unordered_dense::hash<std::string_view>{}(sv);
-    return dim ^ (data + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
-}
-
-void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
-                     u32 width, u32 height, ByteSpan bytes) {
-    if (!sdk::SupportsRender(services) || services->render->upload_texture == nullptr) return;
-    if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * kRgbaBytesPerPixel) return;
-    const u64 stamp = StampBytes(width, height, bytes);
-    if (const auto it = cache.find(tex_id); it != cache.end() && it->second == stamp) return;
-    const sdk::TextureUpload tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
-    if (services->render->upload_texture(services->host, &tex)) {
-        cache[tex_id] = stamp;
-    }
-}
-
-void UploadImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
-                       const sim::RenderImage& img) {
-    if (!ValidImage(img)) return;
-    UploadRawCached(services, cache, tex_id, img.width, img.height, ImageBytes(img));
-}
-
 void AppendQuad(std::vector<sdk::MeshVertex>& verts, std::vector<u32>& indices,
                 const std::array<Vec3, kQuadCornerCount>& p, const std::array<Vec2, kQuadCornerCount>& uv,
                 sdk::Float3 normal, sdk::ColorRGBA color) {
@@ -217,23 +187,35 @@ void EmitTerrainQuad(const FieldMap& area, RenderScratch& scratch, u64 atlas_tex
 }
 
 void UploadAreaTextures(const sdk::HostServiceTable* services, const GameContent* content, const FieldMap& area,
-                        u32 area_index, ankerl::unordered_dense::map<u64, u64>& cache) {
+                        u32 area_index, RenderScratch& scratch) {
+    const usize sprite_count = content != nullptr ? content->sprites.size() : 0u;
+    if (scratch.uploaded_services_host == services->host && scratch.uploaded_area_ptr == &area &&
+        scratch.uploaded_area_index == area_index && scratch.uploaded_content_ptr == content &&
+        scratch.uploaded_sprites_size == sprite_count) {
+        return;
+    }
+    auto& cache = scratch.uploaded_stamps;
     if (area.atlas_width > 0u && area.atlas_height > 0u) {
         UploadRawCached(services, cache, kAtlasTexBaseId, area.atlas_width, area.atlas_height,
                         ByteSpan{area.atlas.data(), area.atlas.size()});
     }
     for (usize i = 0u; i < area.model_textures.size(); ++i) {
-        UploadImageCached(services, cache, kModelTexBaseId + i, area.model_textures[i]);
+        UploadEnemyImageCached(services, cache, kModelTexBaseId + i, area.model_textures[i]);
     }
     if (content != nullptr) {
         for (usize i = 0u; i < content->sprites.size(); ++i) {
-            UploadImageCached(services, cache, kSpriteTexBaseId + i, content->sprites[i]);
+            UploadEnemyImageCached(services, cache, kSpriteTexBaseId + i, content->sprites[i]);
         }
     }
     for (const auto& p : area.placements) {
         const u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
-        UploadImageCached(services, cache, tid, p.image);
+        UploadEnemyImageCached(services, cache, tid, p.image);
     }
+    scratch.uploaded_services_host = services->host;
+    scratch.uploaded_area_ptr = &area;
+    scratch.uploaded_area_index = area_index;
+    scratch.uploaded_content_ptr = content;
+    scratch.uploaded_sprites_size = sprite_count;
 }
 
 void ApplyTileAnimations(const FieldMap& area, const FieldStory& story, u32 anim_tick,
@@ -402,7 +384,7 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, RenderScrat
                 content->party_animations[kBattleSpriteBase + slot].attack.Sample(anim_tick);
             frame != nullptr && ValidImage(*frame)) {
             out_tex_id = kPartyAnimTexBase + party_idx;
-            UploadImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
+            UploadEnemyImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
             return frame;
         }
     }
@@ -421,14 +403,14 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, RenderScrat
         if (const sim::RenderImage* frame = content->party_animations[anim_idx].idle.Sample(anim_tick);
             frame != nullptr && ValidImage(*frame)) {
             out_tex_id = kPartyAnimTexBase + party_idx;
-            UploadImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
+            UploadEnemyImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
             return frame;
         }
     }
     return nullptr;
 }
 
-void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent* content, const sim::EntityStore& reg,
+void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent* content,
                        const party::PartyRoster& roster, const FieldMap& area, const FieldScene& field_scene,
                        u32 anim_tick, f32 alpha, RenderScratch& scratch) {
     constexpr usize kRightOctantMin = 1u;
@@ -441,7 +423,7 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
         if (!party[i].active) continue;
         const auto rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
         const bool facing_away = (rel_oct == 0u || rel_oct == 1u || rel_oct == kAwayOctantLeft);
-        const usize slot = (i < roster.active_members.size()) ? ResolvePartySpriteSlot(reg, roster.active_members[i])
+        const usize slot = (i < roster.active_members.size()) ? ResolvePartySpriteSlot(roster, roster.active_members[i])
                                                               : ResolvePartySpriteSlotFromForm(party[i].form);
         const u32 move_mode = std::max<u32>(
             party[i].mode, i < field_scene.party_move_mode.size() ? u32{field_scene.party_move_mode[i]} : 0u);
@@ -534,12 +516,12 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
             ValidImage(p.opened)) {
             active_img = &p.opened;
             tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
-            UploadImageCached(services, scratch.uploaded_stamps, tid, *active_img);
+            UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *active_img);
         } else if (p.motion.Duration() > 0u) {
             if (const sim::RenderImage* frame = p.motion.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
                 active_img = frame;
                 tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
-                UploadImageCached(services, scratch.uploaded_stamps, tid, *active_img);
+                UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *active_img);
             }
         }
         if (!ValidImage(*active_img)) continue;
@@ -563,26 +545,23 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
     }
 }
 
-void BuildFieldSprites(const sdk::HostServiceTable* services, const GameContent* content, const sim::EntityStore& reg,
+void BuildFieldSprites(const sdk::HostServiceTable* services, const GameContent* content,
                        const party::PartyRoster& roster, const FieldMap& area, u32 area_index, const FieldStory& story,
                        const bof3::core::FlagBank& flags, const FieldScene* field_scene, bool hide_field_actors,
                        u32 anim_tick, f32 alpha, RenderScratch& scratch) {
     if (hide_field_actors) return;
     if (field_scene != nullptr) {
-        BuildPartySprites(services, content, reg, roster, area, *field_scene, anim_tick, alpha, scratch);
+        BuildPartySprites(services, content, roster, area, *field_scene, anim_tick, alpha, scratch);
     }
     BuildPlacementSprites(services, area, area_index, story, flags, field_scene, anim_tick, alpha, scratch);
 }
 
 } // namespace
 
-usize ResolvePartySpriteSlot(const sim::EntityStore& reg, sim::Entity entity) noexcept {
-    if (!reg.valid(entity)) return 0u;
-    const auto* id = reg.try_get<CharacterIdentity>(entity);
-    if (id == nullptr) return 0u;
+usize ResolvePartySpriteSlot(const CharacterIdentity& id) noexcept {
     usize len = 0u;
-    while (len < id->name.size() && id->name[len] != '\0') ++len;
-    const StrView name{id->name.data(), len};
+    while (len < id.name.size() && id.name[len] != '\0') ++len;
+    const StrView name{id.name.data(), len};
     constexpr std::array<std::pair<StrView, usize>, kPartySpriteSlotCount> kSlotNames{{
         {"Ryu", 0u},
         {"Nina", 1u},
@@ -595,7 +574,17 @@ usize ResolvePartySpriteSlot(const sim::EntityStore& reg, sim::Entity entity) no
     for (const auto& [canonical, slot] : kSlotNames) {
         if (name == canonical) return slot;
     }
-    return static_cast<usize>(id->character_id % kPartySpriteSlotCount);
+    return static_cast<usize>(id.character_id % kPartySpriteSlotCount);
+}
+
+usize ResolvePartySpriteSlot(const party::PartyRoster& roster, CharacterId id) noexcept {
+    const auto* ch = roster.Find(id);
+    return ch != nullptr ? ResolvePartySpriteSlot(ch->identity) : 0u;
+}
+
+usize ResolvePartySpriteSlot(const battle::BattleRoster& roster, BattlerId id) noexcept {
+    const auto* actor = roster.Find(id);
+    return actor != nullptr ? ResolvePartySpriteSlot(actor->identity) : 0u;
 }
 
 usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept {
@@ -660,6 +649,15 @@ void RenderScratch::ResetBatches() noexcept {
     active_batch_count = 0u;
     last_batch_idx = 0u;
     batch_lookup.clear();
+}
+
+void RenderScratch::ClearTextureCache() noexcept {
+    uploaded_stamps.clear();
+    uploaded_services_host = nullptr;
+    uploaded_area_ptr = nullptr;
+    uploaded_area_index = std::numeric_limits<u32>::max();
+    uploaded_content_ptr = nullptr;
+    uploaded_sprites_size = 0u;
 }
 
 void RenderScratch::ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept {
@@ -905,15 +903,15 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
 
     const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
     const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
-    UploadAreaTextures(services, m_content, area, area_index, m_render.uploaded_stamps);
+    UploadAreaTextures(services, m_content, area, area_index, m_render);
 
     const bool used_retained = TryDrawRetainedField(services, area, area_index, m_story, anim_tick, m_render);
     if (!used_retained) {
         BuildFieldTerrain(area, m_story, anim_tick, m_render);
         BuildFieldModels(area, m_story, m_render);
     }
-    BuildFieldSprites(services, m_content, m_world.Registry(), m_roster, area, area_index, m_story, m_flags,
-                      field_scene, hide_field_actors, anim_tick, interp_alpha, m_render);
+    BuildFieldSprites(services, m_content, m_roster, area, area_index, m_story, m_flags, field_scene, hide_field_actors,
+                      anim_tick, interp_alpha, m_render);
 
     const bool has_retained_meshes = used_retained && !m_render.retained.mesh_handles.empty();
     if (!has_retained_meshes && m_render.active_batch_count == 0u && area.width > 0u && area.height > 0u) {

@@ -7,25 +7,14 @@ if(DEFINED ENGINE_RUNTIME_LIB_TYPE)
 endif()
 
 set(_engine_sim_sources
-	world/world.cpp
-	world/hierarchy.cpp
-	world/relations.cpp
-	world/reflection.cpp
-	world/reflection_json.cpp
-	world/reflection_json_read.cpp
-	world/dynamic_pod_storage.cpp
-	world/prefab.cpp
+	runtime.cpp
 	events.cpp
 	scheduler.cpp
 	scaling_math.cpp
 	rng_modes.cpp
 	rewind.cpp
-	snapshot/snapshot.cpp
-	snapshot/binary.cpp
-	snapshot/json.cpp
-	snapshot/async.cpp
-	snapshot/save_schema.cpp
-	snapshot/save_schema_codec.cpp
+	save_schema.cpp
+	save_schema_codec.cpp
 	module/mod_options.cpp
 	module/mod_options_validation.cpp
 	module/mod_profile.cpp
@@ -38,8 +27,6 @@ set(_engine_sim_sources
 	script/luau_host.cpp
 	script/luau_sandbox.cpp
 	script/luau_prototypes.cpp
-	script/luau_ecs_bridge.cpp
-	script/luau_fields.cpp
 	script/luau_mod_bridge.cpp
 	script/luau_callbacks.cpp
 	script/luau_rules.cpp
@@ -62,14 +49,7 @@ engine_library(engine_sim
 	SOURCES ${_engine_sim_sources}
 	HEADERS
 		sim.hpp
-		entity_store.hpp
-		dirty_set.hpp
-		components.hpp
-		world.hpp
-		hierarchy.hpp
-		relations.hpp
-		reflection.hpp
-		prefab.hpp
+		runtime.hpp
 		connection_group.hpp
 		event_queue.hpp
 		rule_pipeline.hpp
@@ -79,7 +59,6 @@ engine_library(engine_sim
 		scaling_math.hpp
 		rng_modes.hpp
 		rewind.hpp
-		snapshot.hpp
 		mod_data.hpp
 		mod_options.hpp
 		mod_profile.hpp
@@ -124,14 +103,11 @@ endif()
 if(BUILD_TESTING)
 	engine_test(engine_sim_tests
 		SOURCES
-			tests/hierarchy_relations_prefab.cpp
-			tests/reflection_snapshot.cpp
 			tests/events_scheduler.cpp
 			tests/luau_mod_test.cpp
 			tests/luau_extensibility_test.cpp
 			tests/mod_options_test.cpp
 			tests/mod_profile_test.cpp
-			tests/luau_fields_test.cpp
 			tests/rule_pipeline_test.cpp
 			tests/scaling_math_test.cpp
 			tests/rewind_test.cpp

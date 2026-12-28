@@ -7,7 +7,7 @@ add_executable(benchmarks
 	main.cpp
 	arena.cpp
 	math.cpp
-	ecs.cpp
+	slot_map.cpp
 	memory_simd.cpp
 	audio_sim.cpp
 	render_io.cpp

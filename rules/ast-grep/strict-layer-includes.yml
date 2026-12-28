@@ -5,7 +5,7 @@ message: "sdk/abi/** must remain zero-dependency (no engine_core, engine_sim hea
 files:
   - "sdk/abi/*.{h,hpp}"
 ignores:
-  - "sdk/abi/{ecs,game_api,host_bridge,menu_edit,render,types,ui}.hpp"
+  - "sdk/abi/{runtime,game_api,host_bridge,menu_edit,render,types,ui}.hpp"
 rule:
   all:
     - kind: preproc_include

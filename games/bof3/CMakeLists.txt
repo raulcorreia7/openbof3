@@ -9,12 +9,11 @@ if(NOT ENGINE_BUILD_BOF3)
 	return()
 endif()
 
-# Strict acyclic BOF3 architecture: assets <- extras <- systems <- story <- extras/scene <- render.
+# Strict acyclic BOF3 architecture: assets <- extras <- systems <- story <- render.
 add_subdirectory(assets)
 add_subdirectory(extras)
 add_subdirectory(systems)
 add_subdirectory(story)
-add_subdirectory(extras/scene)
 add_subdirectory(render)
 
 if(BUILD_TESTING)
@@ -42,26 +41,11 @@ if(BUILD_TESTING)
 	add_dependencies(bof3_runtime_tests bof3_game)
 
 	target_sources(bof3_runtime_tests PRIVATE
-		tests/area_collision_test.cpp
-		tests/bmagic_rules_test.cpp
-		tests/boss_rules_test.cpp
-		tests/personal_actions_test.cpp
-		tests/field_triggers_test.cpp
-		tests/combat_modifiers_test.cpp
-		tests/dialogue_test.cpp
-		tests/dialogue_menu_test.cpp
-		tests/cooked_content_test.cpp
+		tests/core_rules_test.cpp
+		tests/party_rules_test.cpp
+		tests/field_rules_test.cpp
+		tests/battle_rules_test.cpp
 	)
-	foreach(rule IN ITEMS
-		field_requests placement play_clock scenario_conditions scenario_variables scenario_primitives
-		frame_dispatch
-		rpg_formulas
-		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
-		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
-		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
-		target_sources(bof3_runtime_tests PRIVATE tests/${rule}_test.cpp)
-	endforeach()
-	target_sources(bof3_runtime_tests PRIVATE tests/domain/domain_battle_test.cpp)
 	add_test(NAME bof3_runtime_tests COMMAND bof3_runtime_tests)
 	set_tests_properties(bof3_runtime_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

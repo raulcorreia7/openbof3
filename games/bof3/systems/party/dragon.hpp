@@ -7,14 +7,17 @@
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
-#include <bof3/systems/party/growth_table.hpp>
+#include <bof3/systems/core/types.hpp>
+#include <bof3/systems/party/stats.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 
 namespace bof3::party {
+
+struct Character;
+struct PartyRoster;
 
 using ::core::i32;
 using ::core::i64;
@@ -161,15 +164,22 @@ public:
     [[nodiscard]] DragonSpliceResult ResolveSplice(Span<const GeneId> genes, Span<const u8> living_other_char_ids = {},
                                                    core::GameRand* rng = nullptr) const noexcept;
 
-    DragonSpliceResult Transform(sim::EntityStore& reg, sim::Entity actor, Span<const GeneId> genes,
+    DragonSpliceResult Transform(Character& actor, Span<const GeneId> genes, Span<const u8> living_other_char_ids = {},
+                                 core::GameRand* rng = nullptr, sim::RulePipelineRegistry* rules = nullptr,
+                                 ::core::FrameArena* arena = nullptr, CharacterId actor_id = kInvalidCharacterId) const;
+    DragonSpliceResult Transform(PartyRoster& roster, CharacterId actor, Span<const GeneId> genes,
                                  Span<const u8> living_other_char_ids = {}, core::GameRand* rng = nullptr,
                                  sim::RulePipelineRegistry* rules = nullptr, ::core::FrameArena* arena = nullptr) const;
 
-    static DragonUpkeepResult StepUpkeep(sim::EntityStore& reg, sim::Entity actor, i64& current_ap,
+    static DragonUpkeepResult StepUpkeep(Character& actor, i64& current_ap, sim::RulePipelineRegistry* rules = nullptr,
+                                         ::core::FrameArena* arena = nullptr,
+                                         CharacterId actor_id = kInvalidCharacterId);
+    static DragonUpkeepResult StepUpkeep(PartyRoster& roster, CharacterId actor, i64& current_ap,
                                          sim::RulePipelineRegistry* rules = nullptr,
                                          ::core::FrameArena* arena = nullptr);
 
-    static bool Revert(sim::EntityStore& reg, sim::Entity actor);
+    static bool Revert(Character& actor) noexcept;
+    static bool Revert(PartyRoster& roster, CharacterId actor) noexcept;
 
 private:
     [[nodiscard]] static Opt<DragonSpliceId> MatchRecipe(Span<const GeneId> genes, Span<const u8> living_other_char_ids,

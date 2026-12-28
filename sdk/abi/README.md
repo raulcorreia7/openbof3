@@ -1,6 +1,6 @@
 # Build a game with OpenBOF
 
-The engine owns the clock, world, assets, devices and module lifetime. A game supplies rules and presentation. Choose the installed SDK for independent modules or embed the source tree to access the host’s EntityStore registry.
+The engine owns the clock, runtime, assets, devices and module lifetime. A game supplies rules and presentation. Choose the installed SDK for independent modules or embed the source tree to access `sim::SimRuntime` and `core::memory::SlotMap`.
 
 ## Scaffold a mod or game in one command
 
@@ -118,7 +118,7 @@ Use [CharacterStats](../../games/bof3/systems/party/character_stats.hpp) for 64-
 
 The source SDK now owns both C headers under [abi/include](.). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `sdk/game_api.h` and `engine/sim/game_api_abi.h`.
 
-Use [engine_io](../../engine/core/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EntityStore, Luau, a host filesystem or a compression library.
+Use [engine_io](../../engine/core/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, `sim::SimRuntime`, Luau, a host filesystem or a compression library.
 
 ```sh
 cmake -S engine/core/tests/consumer -B build/io-consumer -G Ninja

@@ -1,4 +1,5 @@
-// [bof3:area.adult] Clean-room adult area descriptors and programs (AREA116..AREA200).
+// [bof3:area.adult] Adult area descriptors and programs (AREA116..AREA200).
+// Source: bof3-decomp src/overlays/area/area116/ .. area199/13/
 #include <bof3/story/areas/area.hpp>
 
 #include <array>

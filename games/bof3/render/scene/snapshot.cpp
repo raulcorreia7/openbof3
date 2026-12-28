@@ -1,5 +1,3 @@
-#include <bof3/systems/party/post_battle_recovery.hpp>
-
 #include "host_internal.hpp"
 
 #include <algorithm>
@@ -11,97 +9,8 @@ namespace bof3::scene {
 namespace {
 
 constexpr f32 kFixedScale = 65536.0f;
-constexpr f64 kDefaultAccuracyPct = 100.0;
-constexpr u64 kMaxSnapshotHours = 99u;
-constexpr u8 kNoMasterSentinel = 0xFFu;
-constexpr u32 kMaxMasterLevelByte = 0xFFu;
 
-[[nodiscard]] Str ReadMemberName(const sim::EntityStore& reg, sim::Entity e) {
-    if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
-        const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, std::strlen(id->name.data()));
-        if (len > 0u) return {id->name.data(), len};
-    }
-    return "Ryu";
-}
-
-void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
-    id.name.fill('\0');
-    const usize n = std::min<usize>(name.size(), CharacterIdentity::kNameCapacity - 1u);
-    std::memcpy(id.name.data(), name.data(), n);
-}
-
-[[nodiscard]] const Item* FindCatalogItemById(const GameContent* content, u32 item_id) noexcept {
-    if (content == nullptr || item_id == 0u) return nullptr;
-    for (const auto& it : content->items) {
-        if (it.id == item_id && it.category != 0u) return &it;
-    }
-    return nullptr;
-}
-
-[[nodiscard]] save::SnapshotPartyMember CapturePartyMember(const sim::EntityStore& reg, sim::Entity e, bool is_leader,
-                                                           bool is_active) {
-    save::SnapshotPartyMember pm{};
-    pm.name = ReadMemberName(reg, e);
-    pm.joined = true;
-    pm.active = is_active;
-    pm.is_leader = is_leader;
-    pm.master_id = kNoMasterSentinel;
-    if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
-        pm.character_id = id->character_id;
-        pm.age_stage = id->age_stage;
-    }
-    if (const auto* v = reg.try_get<party::Vitals>(e)) {
-        pm.hp = v->hp;
-        pm.ap = v->ap;
-    }
-    if (const auto* b = reg.try_get<party::BaseAttributes>(e)) {
-        pm.level = static_cast<u32>(std::max<i64>(1, b->level));
-        pm.max_hp = b->max_hp;
-        pm.max_ap = b->max_ap;
-        pm.power = b->power;
-        pm.defense = b->defense;
-        pm.agility = b->agility;
-        pm.intelligence = b->intelligence;
-    } else if (const auto* r = reg.try_get<party::ResolvedAttributes>(e)) {
-        pm.level = static_cast<u32>(std::max<i64>(1, r->level));
-        pm.max_hp = r->max_hp;
-        pm.max_ap = r->max_ap;
-        pm.power = r->power;
-        pm.defense = r->defense;
-        pm.agility = r->agility;
-        pm.intelligence = r->intelligence;
-    }
-    if (const auto* p = reg.try_get<bof3::party::CharacterProgression>(e)) {
-        pm.exp = static_cast<u64>(std::max<i64>(0, p->total_exp));
-        for (const u32 sid : p->learned_abilities) pm.learned_abilities.push_back(static_cast<u16>(sid));
-    }
-    if (const auto* st = reg.try_get<StatusAilments>(e)) {
-        pm.status_mask = st->mask;
-    }
-    if (const auto* cond = reg.try_get<party::PartyCondition>(e)) {
-        pm.fatigue = cond->fatigue;
-        pm.willpower = cond->willpower;
-    }
-    if (const auto* app = reg.try_get<party::MasterApprenticeship>(e);
-        app != nullptr && app->current_master.has_value()) {
-        pm.master_id = static_cast<u8>(*app->current_master);
-        pm.master_level = static_cast<u8>(std::min<u32>(app->levels_under_master, kMaxMasterLevelByte));
-    }
-    if (const auto* loadout = reg.try_get<party::EquipmentLoadout>(e)) {
-        pm.equip_slots.reserve(party::kRetailEquipSlotCount);
-        for (const u32 eq_id : loadout->slots) pm.equip_slots.push_back(static_cast<u16>(eq_id));
-    }
-    if (const auto* book = reg.try_get<menu::SkillNoteBook>(e)) {
-        for (const u32 sid : book->skill_ids) pm.learned_enemy_skills.push_back(static_cast<u16>(sid));
-    }
-    if (const auto* dstate = reg.try_get<party::ActiveDragonState>(e)) {
-        pm.dragon_transformed = dstate->active;
-        pm.dragon_form_id = static_cast<u16>(dstate->form);
-    }
-    return pm;
-}
-
-void CaptureBattleSnapshot(const sim::EntityStore& reg, const BattleScene& battle, save::WorldSnapshot& snap) {
+void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap) {
     snap.battle.in_battle = true;
     snap.battle.encounter_id = battle.encounter_id;
     snap.battle.turn_number = battle.scheduler.RoundNumber();
@@ -109,128 +18,35 @@ void CaptureBattleSnapshot(const sim::EntityStore& reg, const BattleScene& battl
     snap.battle.command_cursor = static_cast<u8>(battle.ring.PrimarySlot());
     snap.battle.target_cursor = static_cast<u8>(battle.ring.TargetCursor());
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
-        const sim::Entity ee = battle.enemies[i];
-        if (ee == sim::kNullEntity || !reg.valid(ee)) continue;
-        save::SnapshotBattleEnemy se{};
+        const auto* actor = battle.roster.Find(battle.enemies[i]);
+        if (actor == nullptr) continue;
+        save::BattleEnemy se{};
         if (i < battle.enemy_defs.size()) {
             se.enemy_id = static_cast<u16>(battle.enemy_defs[i].id);
             se.name = battle.enemy_defs[i].name;
         }
-        if (const auto* v = reg.try_get<party::Vitals>(ee)) {
-            se.hp = v->hp;
-            se.ap = v->ap;
-            se.alive = v->Alive();
-        }
-        if (const auto* r = reg.try_get<party::ResolvedAttributes>(ee)) {
-            se.max_hp = r->max_hp;
-            se.max_ap = r->max_ap;
-        }
+        se.hp = actor->vitals.hp;
+        se.ap = actor->vitals.ap;
+        se.alive = actor->vitals.Alive();
+        se.max_hp = actor->stats.max_hp;
+        se.max_ap = actor->stats.max_ap;
+        se.status_mask = actor->ailments.mask;
         snap.battle.enemies.push_back(std::move(se));
     }
-}
-
-void RestorePartyMember(sim::EntityStore& reg, party::PartyRoster& roster, party::Inventory& inventory,
-                        const GameContent* content, const save::SnapshotPartyMember& pm, usize slot) {
-    const sim::Entity e = reg.create();
-    CharacterIdentity ident{};
-    ident.character_id = pm.character_id;
-    ident.age_stage = pm.age_stage;
-    ident.joined = pm.joined;
-    WriteMemberName(ident, pm.name);
-    reg.emplace<CharacterIdentity>(e, ident);
-    Combatant comb{};
-    comb.is_ally = true;
-    comb.slot = static_cast<u8>(slot);
-    reg.emplace<Combatant>(e, comb);
-    reg.emplace<party::Vitals>(e, party::Vitals{.hp = pm.hp, .ap = pm.ap});
-
-    party::BaseAttributes base{};
-    base.max_hp = pm.max_hp;
-    base.max_ap = pm.max_ap;
-    base.power = pm.power;
-    base.defense = pm.defense;
-    base.agility = pm.agility;
-    base.intelligence = pm.intelligence;
-    base.level = static_cast<i64>(pm.level);
-    reg.emplace<party::BaseAttributes>(e, base);
-
-    party::ResolvedAttributes attrs{};
-    attrs.max_hp = pm.max_hp;
-    attrs.max_ap = pm.max_ap;
-    attrs.power = pm.power;
-    attrs.defense = pm.defense;
-    attrs.agility = pm.agility;
-    attrs.intelligence = pm.intelligence;
-    attrs.level = static_cast<i64>(pm.level);
-    attrs.accuracy = kDefaultAccuracyPct;
-    reg.emplace<party::ResolvedAttributes>(e, attrs);
-
-    bof3::party::CharacterProgression prog{};
-    prog.total_exp = static_cast<i64>(pm.exp);
-    for (const u16 sid : pm.learned_abilities) prog.learned_abilities.push_back(sid);
-    reg.emplace<bof3::party::CharacterProgression>(e, prog);
-
-    reg.emplace<StatusAilments>(e, StatusAilments{.mask = pm.status_mask});
-    reg.emplace<party::PartyCondition>(e, party::PartyCondition{
-                                              .status_mask = pm.status_mask,
-                                              .fatigue = pm.fatigue,
-                                              .willpower = pm.willpower,
-                                              .joined = pm.joined,
-                                          });
-    if (pm.master_id < party::kMasterCount) {
-        reg.emplace<party::MasterApprenticeship>(e, party::MasterApprenticeship{
-                                                        .current_master = static_cast<party::MasterId>(pm.master_id),
-                                                        .levels_under_master = pm.master_level,
-                                                    });
-    }
-    auto& loadout = reg.emplace<party::EquipmentLoadout>(e);
-    for (usize s = 0u; s < pm.equip_slots.size() && s < party::kRetailEquipSlotCount; ++s) {
-        const u32 eq_id = pm.equip_slots[s];
-        loadout.slots[s] = eq_id;
-        if (const Item* item = FindCatalogItemById(content, eq_id); item != nullptr) {
-            (void)menu::CampMenu::EquipItem(reg, e, inventory, *item, static_cast<menu::EquipSlot>(s), 0u, content);
-        }
-    }
-    if (!pm.learned_enemy_skills.empty()) {
-        auto& book = reg.emplace<menu::SkillNoteBook>(e);
-        for (const u16 sid : pm.learned_enemy_skills) (void)book.AddSkill(sid);
-    }
-    if (pm.dragon_transformed) {
-        party::ActiveDragonState dstate{};
-        dstate.active = true;
-        dstate.form = static_cast<party::DragonSpliceId>(pm.dragon_form_id);
-        reg.emplace<party::ActiveDragonState>(e, dstate);
-    }
-
-    (void)party::AddPartyMember(roster, e, pm.active);
-    if (pm.is_leader) roster.leader = e;
-}
-
-} // namespace
-
-namespace {
-
-void CaptureInventoryStacks(const party::Inventory& inventory, const GameContent* content, save::WorldSnapshot& snap) {
-    snap.inventory.zenny = inventory.currency;
-    if (content == nullptr) return;
-    for (const auto& st : inventory.stacks) {
-        if (st.quantity <= 0) continue;
-        for (const auto& it : content->items) {
-            const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
-            if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
-                snap.inventory.stacks.push_back(save::ItemStack{
-                    .item_id = static_cast<u16>(it.id),
-                    .category = static_cast<u8>(it.category),
-                    .quantity = static_cast<::core::i32>(st.quantity),
-                });
-                break;
-            }
+    // Overlay live mid-battle ally vitals onto the captured party entries so F5 hot-reload preserves HP/AP.
+    for (usize i = 0u; i < battle.allies.size() && i < snap.party.size(); ++i) {
+        if (const auto* actor = battle.roster.Find(battle.allies[i])) {
+            snap.party[i].hp = actor->vitals.hp;
+            snap.party[i].ap = actor->vitals.ap;
+            snap.party[i].status_mask = actor->ailments.mask | actor->condition.status_mask;
+            snap.party[i].dragon_transformed = actor->active_dragon.active || actor->dragon_form.active;
+            snap.party[i].dragon_form_id = actor->active_dragon.active ? static_cast<u16>(actor->active_dragon.form)
+                                                                       : static_cast<u16>(actor->dragon_form.form_id);
         }
     }
 }
 
-void CaptureSceneIntoSnapshot(const sim::EntityStore& reg, const SceneVariant& scene, const ReturnLocation& return_loc,
-                              save::WorldSnapshot& snap) {
+void CaptureSceneIntoSnapshot(const SceneVariant& scene, const ReturnLocation& return_loc, save::WorldSnapshot& snap) {
     if (return_loc.valid) {
         snap.field.return_area_id = return_loc.area_id;
         snap.field.return_x_fixed = static_cast<i32>(std::llround(return_loc.position.x * kFixedScale));
@@ -246,7 +62,7 @@ void CaptureSceneIntoSnapshot(const sim::EntityStore& reg, const SceneVariant& s
         snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
         snap.field.player_facing = field->controller.Leader().facing;
     } else if (const auto* battle = std::get_if<BattleScene>(&scene)) {
-        CaptureBattleSnapshot(reg, *battle, snap);
+        CaptureBattleSnapshot(*battle, snap);
     } else if (return_loc.valid) {
         snap.field.area_id = return_loc.area_id;
         snap.field.area_slug = return_loc.area_slug;
@@ -267,18 +83,12 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     snap.tick_count = m_tick_count;
     snap.save_count = m_save_count;
 
-    snap.play_clock = save::SnapshotPlayClock{
-        .hours = static_cast<u8>(std::min<u64>(m_play_clock.play_clock.hours, kMaxSnapshotHours)),
-        .minutes = m_play_clock.play_clock.minutes,
-        .seconds = m_play_clock.play_clock.seconds,
-        .thirtieths = m_play_clock.play_clock.thirtieths,
-    };
-    snap.rng = save::SnapshotGameRand{
+    save::CaptureFlagsAndClock(m_flags, m_play_clock, nullptr, snap);
+    snap.rng = save::GameRand{
         .retail_seed = m_game_rand.RawSeed(),
         .sideband_seed = 0u,
         .rng_mode = static_cast<u8>(m_game_rand.Policy()),
     };
-    snap.flags.extended_flags = m_flags.Bits();
     snap.progression.chapter = m_chapter;
     snap.config.message_speed = static_cast<::core::i8>(m_message_speed);
     snap.config.window_style = m_window_style;
@@ -293,20 +103,9 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     for (usize i = 0u; i < snap.vm.script_vars.size() && i < m_scenario_state.script_vars.size(); ++i) {
         snap.vm.script_vars[i] = m_scenario_state.script_vars[i];
     }
-    CaptureInventoryStacks(m_inventory, m_content, snap);
-
-    const auto& reg = m_world.Registry();
-    for (const sim::Entity e : m_roster.active_members) {
-        if (e != sim::kNullEntity && reg.valid(e)) {
-            snap.party.push_back(CapturePartyMember(reg, e, e == m_roster.leader, true));
-        }
-    }
-    for (const sim::Entity e : m_roster.reserve_members) {
-        if (e != sim::kNullEntity && reg.valid(e)) {
-            snap.party.push_back(CapturePartyMember(reg, e, false, false));
-        }
-    }
-    CaptureSceneIntoSnapshot(reg, m_scene, m_return_location, snap);
+    save::CaptureInventory(m_inventory, m_content, snap);
+    save::CapturePartyRoster(m_roster, snap);
+    CaptureSceneIntoSnapshot(m_scene, m_return_location, snap);
     return snap;
 }
 
@@ -337,33 +136,12 @@ bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     for (usize i = 0u; i < m_scenario_state.script_vars.size() && i < snap.vm.script_vars.size(); ++i) {
         m_scenario_state.script_vars[i] = static_cast<u8>(static_cast<u32>(snap.vm.script_vars[i]) & kByteMask);
     }
-    m_play_clock.play_clock = bof3::core::PlayClock::Time{
-        .hours = snap.play_clock.hours,
-        .minutes = snap.play_clock.minutes,
-        .seconds = snap.play_clock.seconds,
-        .thirtieths = snap.play_clock.thirtieths,
-    };
+    save::RestoreFlagsAndClock(snap, m_flags, m_play_clock, nullptr);
     m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(snap.rng.rng_mode));
     m_game_rand.Reseed(snap.rng.retail_seed);
-    m_flags.ClearAll();
-    for (const usize bit : snap.flags.extended_flags) {
-        m_flags.Set(static_cast<u32>(bit));
-    }
-    m_inventory.currency = snap.inventory.zenny;
-    m_inventory.stacks.clear();
-    for (const auto& st : snap.inventory.stacks) {
-        if (st.quantity <= 0) continue;
-        const ::core::StrID key(std::format("item.{}.{}", st.category, st.item_id));
-        (void)party::AddStack(m_inventory, key, st.quantity);
-    }
+    save::RestoreInventory(snap, m_inventory);
+    save::RestorePartyRoster(snap, m_roster, m_inventory, m_content);
 
-    auto& reg = m_world.Registry();
-    reg.clear();
-    m_roster = {};
-    for (usize i = 0u; i < snap.party.size(); ++i) {
-        RestorePartyMember(reg, m_roster, m_inventory, m_content, snap.party[i], i);
-    }
-    (void)party::ResolveDirtyStats(reg);
     if (snap.field.return_pending != 0u) {
         m_return_location.area_id = snap.field.return_area_id;
         m_return_location.area_slug = std::format("area{:03d}", snap.field.return_area_id);
@@ -377,7 +155,6 @@ bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
 }
 
 void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
-    auto& reg = m_world.Registry();
     const auto kind = static_cast<SceneKind>(snap.game_mode);
     if (kind == SceneKind::Battle && snap.battle.in_battle) {
         std::vector<Enemy> defs{};
@@ -394,9 +171,10 @@ void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
         if (auto* b = std::get_if<BattleScene>(&m_scene)) {
             b->scheduler.SetPhase(static_cast<battle::RoundPhase>(snap.battle.phase));
             for (usize i = 0u; i < b->enemies.size() && i < snap.battle.enemies.size(); ++i) {
-                if (auto* v = reg.try_get<party::Vitals>(b->enemies[i])) {
-                    v->hp = snap.battle.enemies[i].hp;
-                    v->ap = snap.battle.enemies[i].ap;
+                if (auto* actor = b->roster.Find(b->enemies[i])) {
+                    actor->vitals.hp = snap.battle.enemies[i].hp;
+                    actor->vitals.ap = snap.battle.enemies[i].ap;
+                    actor->ailments.mask = snap.battle.enemies[i].status_mask;
                 }
             }
         }

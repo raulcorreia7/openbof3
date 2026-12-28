@@ -1,4 +1,5 @@
 // [bof3:story.adult] Adult chapters: Timeskip -> Myria Station, Ending Credits, and NG+ (SCENA08..SCENA19).
+// Source: bof3-decomp src/overlays/scenario/scena08/00/ .. scena19/00/
 #include <bof3/story/scenarios/scenario.hpp>
 
 #include <array>

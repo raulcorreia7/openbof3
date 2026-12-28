@@ -8,7 +8,7 @@
 #include <engine/core/dynlib.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <contract/game_module.hpp>
 #include <memory>
@@ -26,7 +26,7 @@ namespace sim {
 
 class GameHost {
 public:
-    explicit GameHost(SimWorld& world, core::JobSystem* jobs = nullptr, core::AssetSystem* assets = nullptr,
+    explicit GameHost(SimRuntime& runtime, core::JobSystem* jobs = nullptr, core::AssetSystem* assets = nullptr,
                       core::StringInterner* interner = nullptr, core::RNGHub* rng = nullptr);
     ~GameHost();
 
@@ -88,8 +88,8 @@ public:
     [[nodiscard]] const Str& ShadowDir() const noexcept { return m_shadow_dir; }
     [[nodiscard]] const contract::HostServiceTable& Services() const noexcept { return m_services; }
     [[nodiscard]] const contract::GameModuleContract* ModuleApi() const noexcept { return m_game_module_api; }
-    [[nodiscard]] SimWorld& World() noexcept { return m_world; }
-    [[nodiscard]] const SimWorld& World() const noexcept { return m_world; }
+    [[nodiscard]] SimRuntime& Runtime() noexcept { return m_runtime; }
+    [[nodiscard]] const SimRuntime& Runtime() const noexcept { return m_runtime; }
 
     // Linux dl_iterate_phdr / Win32 GetModuleHandleW verification that a shared library is no longer mapped.
     [[nodiscard]] static bool IsLibraryMapped(StrView path_substring) noexcept;
@@ -189,7 +189,7 @@ private:
     void QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover = nullptr);
     void CleanupShadowFile() noexcept;
 
-    SimWorld& m_world;
+    SimRuntime& m_runtime;
     core::RNGHub* m_rng = nullptr;
     contract::HostServiceTable m_services{};
     contract::RenderServiceTable m_render_services{};

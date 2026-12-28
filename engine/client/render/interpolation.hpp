@@ -7,7 +7,6 @@
 
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
-#include <engine/sim/components.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
@@ -60,31 +59,40 @@ private:
     std::chrono::nanoseconds m_period;
 };
 
-struct InterpolatedTransform {
+struct TransformPose {
     Vec3 position{0.0f, 0.0f, 0.0f};
     Quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     Vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
-using PresentedTransformEntry = std::pair<sim::Entity, InterpolatedTransform>;
+struct PoseTrack {
+    core::u64 id = 0u;
+    TransformPose prev{};
+    TransformPose curr{};
+    bool teleported = false;
+};
 
-// Captures current Transform into PrevTransform before running a fixed simulation step.
-void CapturePrevTransforms(sim::EntityStore& registry);
+struct PresentedPose {
+    core::u64 id = 0u;
+    TransformPose pose{};
+};
 
-// Interpolates between PrevTransform and Transform at alpha in [0, 1].
+// Captures current poses into prev before running a fixed simulation step.
+void CapturePrevPoses(MutSpan<PoseTrack> tracks) noexcept;
+
+// Interpolates between prev and curr poses at alpha in [0, 1].
 // If `teleported` is true, snaps immediately to `curr` with zero intermediate warp-smear.
-[[nodiscard]] InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const sim::Transform& curr,
-                                                         bool teleported, f32 alpha) noexcept;
+[[nodiscard]] TransformPose InterpolateTransform(const TransformPose& prev, const TransformPose& curr, bool teleported,
+                                                 f32 alpha) noexcept;
 
-// Produces interpolated presentation transforms into a FrameArena/VirtualArena-allocated MutSpan
-// (zero std::vector heap churn). Clears Teleported tags after snapshotting when `clear_teleported` is true.
-[[nodiscard]] MutSpan<PresentedTransformEntry>
-PresentInterpolated(sim::EntityStore& registry, f64 alpha, core::VirtualArena& arena, bool clear_teleported = true);
+// Produces interpolated presentation poses into a FrameArena/VirtualArena-allocated MutSpan
+// (zero std::vector heap churn). Clears `teleported` flags when `clear_teleported` is true.
+[[nodiscard]] MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha,
+                                                         core::VirtualArena& arena, bool clear_teleported = true);
 
 // Overload writing into a caller-provided MutSpan, returning the written prefix subspan.
-[[nodiscard]] MutSpan<PresentedTransformEntry> PresentInterpolated(sim::EntityStore& registry, f64 alpha,
-                                                                   MutSpan<PresentedTransformEntry> out,
-                                                                   bool clear_teleported = true);
+[[nodiscard]] MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha,
+                                                         MutSpan<PresentedPose> out, bool clear_teleported = true);
 
 // Camera pose for decoupled high-Hz presentation interpolation.
 // When `use_orbit_se3` is true, InterpolateCamera performs true SE(3) spherical orbit-arc

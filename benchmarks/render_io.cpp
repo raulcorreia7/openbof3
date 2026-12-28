@@ -5,8 +5,8 @@
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <engine/sim/snapshot.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/sim/rewind.hpp>
+#include <engine/sim/runtime.hpp>
 
 #if defined(__GNUC__) || defined(__clang__)
   #pragma GCC diagnostic push
@@ -132,29 +132,18 @@ void BenchRhiCoalescedAndDedup() {
     dev.DestroyTexture(tex);
 }
 
-void BenchAsyncSnapshotCompression() {
-    std::cout << "\n=== 8. Sync vs Async Zstd Snapshot Compression (256 entities) ===\n";
-    sim::SimWorld world;
-    auto& reg = world.Registry();
-    for (u32 i = 0; i < 256u; ++i) {
-        const auto e = reg.create();
-        reg.emplace<sim::Transform>(e, sim::Transform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
-        reg.emplace<sim::PrevTransform>(e, sim::PrevTransform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
-        reg.emplace<sim::Name>(e, sim::Name{StrID{"actor_" + std::to_string(i)}});
+void BenchRewindCompression() {
+    std::cout << "\n=== 8. RewindBuffer Zstd-2 State Snapshot Compression (32 KiB state) ===\n";
+    std::vector<byte> raw(32u * 1024u, byte{0});
+    for (usize i = 0; i < raw.size(); ++i) {
+        raw[i] = static_cast<byte>((i * 31u + (i >> 4u)) & 0xFFu);
     }
-    const auto raw = sim::SaveWorldBinary(reg, &world.DynamicStorage(), &world.ModSaves());
-    const auto comp = sim::CompressSnapshotBytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, 3);
-    std::cout << "Snapshot size: raw=" << raw.bytes.size() << " B, compressed(SNPZ)=" << comp.bytes.size() << " B ("
-              << (100.0 * static_cast<f64>(comp.bytes.size()) / static_cast<f64>(raw.bytes.size())) << "% of raw)\n";
-
-    JobSystem jobs{1u};
-    sim::AsyncSnapshotSaver saver{jobs};
-
+    sim::RewindBuffer rewind{sim::RewindConfig{.capacity = 64u, .compression_level = -2}};
+    u64 tick = 0u;
     nb::Bench b;
-    b.title("Snapshot Compression Main-Thread Cost").unit("save").warmup(20).minEpochIterations(100);
-
-    b.run("sync Zstd compress (deterministic mode)", [&] { saver.Submit(raw, nullptr, false, 3); });
-
-    b.run("async Zstd compress submit (non-blocking main thread)", [&] { saver.Submit(raw, nullptr, true, 3); });
-    saver.WaitAll();
+    b.title("RewindBuffer Zstd-2 Capture").unit("save").warmup(20).minEpochIterations(200);
+    b.run("RewindBuffer::PushBytes (32 KiB state)", [&] {
+        const bool ok = rewind.PushBytes(++tick, 1u, raw);
+        nb::doNotOptimizeAway(ok);
+    });
 }

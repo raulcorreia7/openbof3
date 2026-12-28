@@ -10,24 +10,21 @@ namespace bof3::scene {
 using namespace ::core::literals;
 namespace {
 
-constexpr usize kMaxBattleParty = 4u;
 constexpr u32 kDragonTransformCommandId = 0xFFFF0001u;
 constexpr u32 kDragonRevertCommandId = 0xFFFF0002u;
 constexpr u32 kDragonConfirmGenesId = 0xFFFF0003u;
 constexpr u32 kBattleReserveSwapBaseId = 0xFFFE0000u;
 constexpr u32 kGeneFlagBase = 1024u;
 
-[[nodiscard]] bool IsAlive(const sim::EntityStore& reg, sim::Entity e) noexcept {
-    if (e == sim::kNullEntity || !reg.valid(e)) return false;
-    const auto* v = reg.try_get<party::Vitals>(e);
-    return v != nullptr && v->hp > 0;
+[[nodiscard]] bool IsAlive(const battle::BattleRoster& roster, BattlerId id) noexcept {
+    const auto* a = roster.Find(id);
+    return a != nullptr && a->vitals.Alive();
 }
 
-[[nodiscard]] bool ActorHasEnoughAp(const SceneHost& host, const BattleScene& battle, u32 cost) noexcept {
-    const auto& party = host.Roster().active_members;
-    if (battle.active_actor_index >= party.size()) return true;
-    const auto* v = host.Registry().try_get<party::Vitals>(party[battle.active_actor_index]);
-    return v == nullptr || std::cmp_greater_equal(v->ap, cost);
+[[nodiscard]] bool ActorHasEnoughAp(const BattleScene& battle, u32 cost) noexcept {
+    if (battle.active_actor_index >= battle.allies.size()) return true;
+    const auto* actor = battle.roster.Find(battle.allies[battle.active_actor_index]);
+    return actor == nullptr || std::cmp_greater_equal(actor->vitals.ap, cost);
 }
 
 void ClearBattleSubmenu(BattleScene& battle) {
@@ -98,8 +95,8 @@ void PopulateFormationSubmenu(const SceneHost& host, BattleScene& battle) {
     }
     const auto& reserves = host.Roster().reserve_members;
     for (usize i = 0u; i < reserves.size(); ++i) {
-        if (!host.Registry().valid(reserves[i])) continue;
-        PushSubmenuRow(battle, std::format("Swap: {}", MemberDisplayName(host.Registry(), reserves[i])),
+        if (!host.Roster().Contains(reserves[i])) continue;
+        PushSubmenuRow(battle, std::format("Swap: {}", MemberDisplayName(host.Roster(), reserves[i])),
                        kBattleReserveSwapBaseId + static_cast<u32>(i), 0u, 0u);
     }
     battle.submenu_cursor = static_cast<usize>(battle.formation);
@@ -110,16 +107,12 @@ void PopulateEquipSubmenu(const SceneHost& host, BattleScene& battle) {
     ClearBattleSubmenu(battle);
     battle.submenu_kind = BattleSubmenuKind::Equip;
     battle.submenu_title = "Equip";
-    const auto& party = host.Roster().active_members;
-    const sim::Entity actor =
-        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
-    if (actor == sim::kNullEntity || host.Content() == nullptr) return;
+    const BattlerId actor_id =
+        battle.active_actor_index < battle.allies.size() ? battle.allies[battle.active_actor_index] : kInvalidBattlerId;
+    const auto* actor = battle.roster.Find(actor_id);
+    if (actor == nullptr || host.Content() == nullptr) return;
     constexpr u32 kMaxCharBitIndex = 32u;
-    u32 char_bit = 0u;
-    if (const auto* id = host.Registry().try_get<CharacterIdentity>(actor);
-        id != nullptr && id->character_id < kMaxCharBitIndex) {
-        char_bit = 1u << id->character_id;
-    }
+    const u32 char_bit = actor->identity.character_id < kMaxCharBitIndex ? (1u << actor->identity.character_id) : 0u;
     for (const auto& st : host.Inventory().stacks) {
         if (st.quantity <= 0) continue;
         const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), st.item_id);
@@ -132,19 +125,32 @@ void PopulateEquipSubmenu(const SceneHost& host, BattleScene& battle) {
 
 namespace {
 
-void ExecuteDragonTransform(SceneHost& host, BattleScene& battle, sim::Entity actor) {
-    auto& reg = host.Registry();
-    std::array<u8, kMaxBattleParty> other_ids{};
-    usize other_count = 0u;
-    for (const sim::Entity m : host.Roster().active_members) {
-        if (m == actor || !IsAlive(reg, m) || other_count >= other_ids.size()) continue;
-        if (const auto* id = reg.try_get<CharacterIdentity>(m)) {
-            other_ids[other_count++] = static_cast<u8>(id->character_id);
+void ExecuteDragonTransform(SceneHost& host, BattleScene& battle, BattlerId actor_id) {
+    auto* actor = battle.roster.Find(actor_id);
+    if (actor == nullptr || !actor->source_character.has_value()) {
+        ClearBattleSubmenu(battle);
+        return;
+    }
+    auto* ch = host.Roster().Find(*actor->source_character);
+    if (ch == nullptr) {
+        ClearBattleSubmenu(battle);
+        return;
+    }
+    ::core::SmallVector<u8, battle::kInlineBattleTeamCapacity> other_ids{};
+    for (const BattlerId mid : battle.allies) {
+        if (mid == actor_id || !IsAlive(battle.roster, mid)) continue;
+        if (const auto* other = battle.roster.Find(mid)) {
+            other_ids.push_back(static_cast<u8>(other->identity.character_id));
         }
     }
     const Span<const party::GeneId> picked{battle.selected_genes.data(), battle.selected_gene_count};
     const auto splice =
-        host.Dragons().Transform(reg, actor, picked, Span<const u8>{other_ids.data(), other_count}, &host.Rng());
+        host.Dragons().Transform(*ch, picked, Span<const u8>{other_ids.data(), other_ids.size()}, &host.Rng());
+    (void)host.Roster().RecomputeStats(*actor->source_character);
+    actor->base = ch->base;
+    actor->active_dragon = ch->active_dragon;
+    actor->dirty_stats = true;
+    (void)battle.roster.RecomputeStats(actor_id);
     const auto& def = host.Dragons().Splice(splice.form);
     battle.banner = std::format("Transformed into {}!", def.name);
     battle.selected_gene_count = 0u;
@@ -154,10 +160,9 @@ void ExecuteDragonTransform(SceneHost& host, BattleScene& battle, sim::Entity ac
 }
 
 void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id) {
-    const auto& party = host.Roster().active_members;
-    const sim::Entity actor =
-        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
-    if (actor == sim::kNullEntity) {
+    const BattlerId actor =
+        battle.active_actor_index < battle.allies.size() ? battle.allies[battle.active_actor_index] : kInvalidBattlerId;
+    if (!actor.Valid()) {
         ClearBattleSubmenu(battle);
         return;
     }
@@ -177,32 +182,80 @@ void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id
     }
 }
 
-void ConfirmFormationSubmenu(SceneHost& host, BattleScene& battle, sim::Entity actor, u32 chosen_id) {
+void SyncSwappedCharacterIntoBattleActor(const party::Character& ch, CharacterId cid, battle::BattleActor& actor) {
+    const u32 slot = actor.combatant.slot;
+    actor.combatant = ch.combatant;
+    actor.combatant.slot = slot;
+    actor.combatant.is_ally = true;
+    actor.combatant.guarding = false;
+    actor.combatant.observing = false;
+    actor.combatant.escaped = false;
+    actor.identity = ch.identity;
+    actor.base = ch.base;
+    actor.stats = ch.stats;
+    actor.vitals = ch.vitals;
+    actor.modifiers = ch.modifiers;
+    actor.equipment = ch.equipment;
+    actor.dragon_form = ch.dragon_form;
+    actor.active_dragon = ch.active_dragon;
+    actor.ailments = ch.ailments;
+    actor.condition = ch.condition;
+    actor.experience.total_exp = ch.progression.total_exp;
+    actor.source_character = cid;
+    actor.dirty_stats = true;
+}
+
+void ConfirmFormationSubmenu(SceneHost& host, BattleScene& battle, BattlerId actor_id, u32 chosen_id) {
     if (chosen_id >= kBattleReserveSwapBaseId) {
         const auto res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
         auto& roster = host.Roster();
-        if (actor != sim::kNullEntity && res_idx < roster.reserve_members.size()) {
-            const sim::Entity incoming = roster.reserve_members[res_idx];
-            if (party::SwapActiveReserve(roster, actor, incoming)) {
-                battle.banner = std::format("Swapped in {}!", MemberDisplayName(host.Registry(), incoming));
+        auto* actor = battle.roster.Find(actor_id);
+        if (actor != nullptr && actor->source_character.has_value() && res_idx < roster.reserve_members.size()) {
+            const CharacterId outgoing = *actor->source_character;
+            const CharacterId incoming = roster.reserve_members[res_idx];
+            if (auto* out_ch = roster.Find(outgoing)) {
+                out_ch->vitals = actor->vitals;
+                out_ch->ailments = actor->ailments;
+                out_ch->condition = actor->condition;
+                out_ch->dragon_form = actor->dragon_form;
+                out_ch->active_dragon = actor->active_dragon;
+                out_ch->equipment = actor->equipment;
+            }
+            if (party::SwapActiveReserve(roster, outgoing, incoming)) {
+                if (const auto* in_ch = roster.Find(incoming)) {
+                    SyncSwappedCharacterIntoBattleActor(*in_ch, incoming, *actor);
+                    (void)battle.roster.RecomputeStats(actor_id);
+                    battle::CombatResolver::ApplyFormationBonuses(battle.roster, battle.allies, battle.formation);
+                }
+                battle.banner = std::format("Swapped in {}!", MemberDisplayName(roster, incoming));
             }
         }
     } else {
         battle.formation = static_cast<battle::FormationId>(chosen_id);
-        battle::CombatResolver::ApplyFormationBonuses(host.Registry(), host.Roster().active_members, battle.formation);
+        battle::CombatResolver::ApplyFormationBonuses(battle.roster, battle.allies, battle.formation);
         battle.banner = std::format("Formation: {}", menu::CampMenu::FormationName(battle.formation));
     }
     ClearBattleSubmenu(battle);
     host.PlaySfxCue(sfx::kConfirm);
 }
 
-void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, sim::Entity actor) {
-    if (actor != sim::kNullEntity && battle.submenu_cursor < battle.submenu_stack_ids.size()) {
+void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, BattlerId actor_id) {
+    auto* actor = battle.roster.Find(actor_id);
+    if (actor != nullptr && actor->source_character.has_value() &&
+        battle.submenu_cursor < battle.submenu_stack_ids.size()) {
         const auto stack_id = battle.submenu_stack_ids[battle.submenu_cursor];
         if (const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), stack_id); it != nullptr) {
             const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(it->slot, 5u));
+            const CharacterId cid = *actor->source_character;
             if (party::RemoveStack(host.Inventory(), stack_id, 1) &&
-                menu::CampMenu::EquipItem(host.Registry(), actor, host.Inventory(), *it, slot)) {
+                menu::CampMenu::EquipItem(host.Roster(), cid, host.Inventory(), *it, slot, 0u, host.Content())) {
+                if (const auto* ch = host.Roster().Find(cid)) {
+                    actor->equipment = ch->equipment;
+                    actor->modifiers = ch->modifiers;
+                    actor->dirty_stats = true;
+                    (void)battle.roster.RecomputeStats(actor_id);
+                    battle::CombatResolver::ApplyFormationBonuses(battle.roster, battle.allies, battle.formation);
+                }
                 battle.banner = std::format("Equipped {}!", it->name);
             }
         }
@@ -214,16 +267,15 @@ void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, sim::Entity actor
 void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
     if (battle.submenu_cursor >= battle.submenu_ids.size()) return;
     const u32 chosen_id = battle.submenu_ids[battle.submenu_cursor];
-    const auto& party = host.Roster().active_members;
-    const sim::Entity actor =
-        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
+    const BattlerId actor_id =
+        battle.active_actor_index < battle.allies.size() ? battle.allies[battle.active_actor_index] : kInvalidBattlerId;
 
     if (battle.submenu_kind == BattleSubmenuKind::Formation) {
-        ConfirmFormationSubmenu(host, battle, actor, chosen_id);
+        ConfirmFormationSubmenu(host, battle, actor_id, chosen_id);
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::Equip) {
-        ConfirmEquipSubmenu(host, battle, actor);
+        ConfirmEquipSubmenu(host, battle, actor_id);
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::DragonGene) {
@@ -233,7 +285,7 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
     if (battle.submenu_kind == BattleSubmenuKind::Item) {
         battle.ring.SetSelectedItem(chosen_id);
         battle.targeting_allies = true;
-        battle.ring.SetTargetPool(party);
+        battle.ring.SetTargetPool(battle.allies);
         battle.submenu_open = false;
         host.PlaySfxCue(sfx::kConfirm);
         return;
@@ -245,8 +297,17 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
         host.PlaySfxCue(sfx::kConfirm);
         return;
     }
-    if (chosen_id == kDragonRevertCommandId && actor != sim::kNullEntity) {
-        (void)party::DragonCatalog::Revert(host.Registry(), actor);
+    if (chosen_id == kDragonRevertCommandId) {
+        if (auto* actor = battle.roster.Find(actor_id); actor != nullptr && actor->source_character.has_value()) {
+            if (auto* ch = host.Roster().Find(*actor->source_character)) {
+                (void)party::DragonCatalog::Revert(*ch);
+                (void)host.Roster().RecomputeStats(*actor->source_character);
+                actor->active_dragon = ch->active_dragon;
+                actor->base = ch->base;
+                actor->dirty_stats = true;
+                (void)battle.roster.RecomputeStats(actor_id);
+            }
+        }
         battle.banner = "Reverted from Dragon form.";
         ClearBattleSubmenu(battle);
         host.PlaySfxCue(sfx::kConfirm);
@@ -254,7 +315,7 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
     }
     const u32 cost =
         battle.submenu_cursor < battle.submenu_ap_costs.size() ? battle.submenu_ap_costs[battle.submenu_cursor] : 0u;
-    if (!ActorHasEnoughAp(host, battle, cost)) {
+    if (!ActorHasEnoughAp(battle, cost)) {
         battle.banner = "Not enough AP!";
         host.PlaySfxCue(sfx::kError);
         return;
@@ -262,9 +323,9 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
     battle.ring.SetSelectedAbility(chosen_id);
     battle.targeting_allies = IsHealingAbility(host.Content(), chosen_id);
     if (battle.targeting_allies) {
-        battle.ring.SetTargetPool(party);
+        battle.ring.SetTargetPool(battle.allies);
     } else {
-        RefreshEnemyTargetPool(host.Registry(), battle);
+        RefreshEnemyTargetPool(battle);
     }
     battle.submenu_open = false;
     host.PlaySfxCue(sfx::kConfirm);
@@ -382,27 +443,26 @@ void AppendDragonFormAbilities(const SceneHost& host, BattleScene& battle, party
 }
 
 void PopulateAbilitySubmenu(const SceneHost& host, BattleScene& battle) {
-    const auto& party = host.Roster().active_members;
-    const sim::Entity actor =
-        battle.active_actor_index < party.size() ? party[battle.active_actor_index] : sim::kNullEntity;
-    if (actor != sim::kNullEntity && host.Registry().valid(actor)) {
-        const auto* dstate = host.Registry().try_get<party::ActiveDragonState>(actor);
-        if (dstate != nullptr && dstate->active) {
+    const BattlerId actor_id =
+        battle.active_actor_index < battle.allies.size() ? battle.allies[battle.active_actor_index] : kInvalidBattlerId;
+    const auto* actor = battle.roster.Find(actor_id);
+    if (actor != nullptr) {
+        if (actor->active_dragon.active) {
             PushSubmenuRow(battle, "Revert", kDragonRevertCommandId, 0u, 0u);
-            AppendDragonFormAbilities(host, battle, dstate->form);
+            AppendDragonFormAbilities(host, battle, actor->active_dragon.form);
             return;
         }
-        const auto* ident = host.Registry().try_get<CharacterIdentity>(actor);
-        if (ident != nullptr && ident->character_id == 0u) {
+        if (actor->identity.character_id == 0u) {
             PushSubmenuRow(battle, "Dragon", kDragonTransformCommandId, 0u, 0u);
         }
     }
-    const auto* notebook = (actor != sim::kNullEntity && host.Registry().valid(actor))
-                               ? host.Registry().try_get<menu::SkillNoteBook>(actor)
-                               : nullptr;
+    const auto* ch = (actor != nullptr && actor->source_character.has_value())
+                         ? host.Roster().Find(*actor->source_character)
+                         : nullptr;
+    const bool filter_skills = (ch != nullptr && ch->progression.TotalSkillCount() > 0u);
     if (host.Content() != nullptr && !host.Content()->abilities.empty()) {
         for (const auto& ab : host.Content()->abilities) {
-            if (notebook != nullptr && !notebook->skill_ids.empty() && !notebook->HasSkill(ab.id)) continue;
+            if (filter_skills && !ch->progression.HasAnySkill(ab.id)) continue;
             PushSubmenuRow(battle, ab.cost > 0u ? std::format("{} ({} AP)", ab.name, ab.cost) : Str{ab.name}, ab.id,
                            ab.cost, 0u);
         }

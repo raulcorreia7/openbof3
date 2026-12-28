@@ -48,10 +48,7 @@ endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_story_tests
-		tests/childhood_test.cpp
-		tests/adult_test.cpp
-		tests/encounters_test.cpp
-		tests/battle_domain_test.cpp
+		tests/story_test.cpp
 	)
 	target_link_libraries(bof3_story_tests PRIVATE bof3::story engine::test_main engine::warnings)
 	add_test(NAME bof3_story_tests COMMAND bof3_story_tests)

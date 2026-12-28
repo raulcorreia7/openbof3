@@ -26,7 +26,9 @@ add_library(bof3_render STATIC
 	scene/battle_menu.cpp
 	scene/content.cpp
 	scene/dev.cpp
+	scene/dev_room_actions.cpp
 	scene/field_interact.cpp
+	scene/qol_actions.cpp
 	scene/render.cpp
 	scene/render_overlays.cpp
 	scene/render_world.cpp
@@ -61,7 +63,6 @@ target_link_libraries(bof3_render
 	PUBLIC
 		bof3::codecs
 		bof3::extras
-		bof3::extras_scene
 		bof3::systems
 		bof3::story
 		bof3::schema
@@ -96,7 +97,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	set_tests_properties(bof3_render_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	add_executable(bof3_scene_tests
-		tests/scene_test.cpp
+		tests/session_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
 	target_include_directories(bof3_scene_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")

@@ -1,6 +1,6 @@
 #include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
-#include <bof3/systems/core/components.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/progression.hpp>
 #include <bof3/systems/party/stats.hpp>
@@ -59,16 +59,17 @@ void RenderCampRow(const CampRenderCtx& ctx, usize idx, StrView text, bool selec
                                  ctx.viewport_h);
 }
 
-void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, sim::Entity member) {
-    if (bindings.registry == nullptr || member == sim::kNullEntity) return;
+void RenderCampStatusTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, CharacterId member) {
+    if (bindings.roster == nullptr || !member.Valid()) return;
+    const auto* ch = bindings.roster->Find(member);
+    if (ch == nullptr) return;
     constexpr usize kRowAglInt = 3u;
     constexpr usize kRowLckAcc = 4u;
     constexpr usize kRowMaster = 5u;
-    const auto attrs = party::ComputeResolvedAttributes(*bindings.registry, member);
-    const auto* prog = bindings.registry->try_get<party::CharacterProgression>(member);
-    const i64 exp = prog != nullptr ? prog->total_exp : 0;
-    const i64 next_exp = prog != nullptr ? prog->exp_to_next : 0;
-    const auto master = party::MasterRoster::CurrentMaster(*bindings.registry, member);
+    const auto attrs = party::ComputeResolvedAttributes(*ch);
+    const i64 exp = ch->progression.total_exp;
+    const i64 next_exp = ch->progression.exp_to_next;
+    const auto master = party::MasterRoster::CurrentMaster(*ch);
     RenderCampRow(ctx, 0u, FormatStack("LV  {}  EXP {}", attrs.level, exp).View(), false);
     RenderCampRow(ctx, 1u, FormatStack("NEXT {}", next_exp).View(), false);
     RenderCampRow(ctx, 2u, FormatStack("PWR {}  DEF {}", attrs.power, attrs.defense).View(), false);
@@ -97,28 +98,25 @@ void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* c
     }
 }
 
-[[nodiscard]] StrView ResolveCampStatusBadge(const sim::EntityStore& reg, sim::Entity ent, u32 tick) noexcept {
+[[nodiscard]] StrView ResolveCampStatusBadge(const party::Character& ch, u32 tick) noexcept {
     constexpr u32 kStatusConfusedBit = 1u << 5u;
     constexpr u32 kStatusPoisonedBit = 1u << 7u;
-    const auto* ail = reg.try_get<StatusAilments>(ent);
-    if (ail == nullptr) return {};
-    const bool poisoned = (ail->mask & kStatusPoisonedBit) != 0u;
-    const bool confused = (ail->mask & kStatusConfusedBit) != 0u;
+    const bool poisoned = (ch.ailments.mask & kStatusPoisonedBit) != 0u;
+    const bool confused = (ch.ailments.mask & kStatusConfusedBit) != 0u;
     if (poisoned && confused) return ((tick >> kStatusBlinkShift) & 1u) != 0u ? "PSN" : "CNF";
     if (poisoned) return "PSN";
     if (confused) return "CNF";
     return {};
 }
 
-[[nodiscard]] f32 ComputeExpBarRatio(const sim::EntityStore& reg, sim::Entity ent) noexcept {
-    const auto* prog = reg.try_get<party::CharacterProgression>(ent);
-    if (prog == nullptr || prog->exp_to_next <= 0) return 0.0f;
-    const i64 denom = prog->total_exp + prog->exp_to_next;
-    return denom > 0 ? std::clamp(static_cast<f32>(prog->total_exp) / static_cast<f32>(denom), 0.0f, 1.0f) : 0.0f;
+[[nodiscard]] f32 ComputeExpBarRatio(const party::Character& ch) noexcept {
+    if (ch.progression.exp_to_next <= 0) return 0.0f;
+    const i64 denom = ch.progression.total_exp + ch.progression.exp_to_next;
+    return denom > 0 ? std::clamp(static_cast<f32>(ch.progression.total_exp) / static_cast<f32>(denom), 0.0f, 1.0f)
+                     : 0.0f;
 }
 
-void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore& reg, sim::Entity ent, usize slot_idx,
-                               bool is_sel) {
+void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const party::Character& ch, usize slot_idx, bool is_sel) {
     constexpr f32 kSmallFontPx = 8.0f;
     constexpr f32 kPartyCardX = 180.0f;
     constexpr f32 kPartyCardY = 64.0f;
@@ -142,20 +140,15 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore&
     ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, {kPartyCardX, cy, kRetailCharWindowW, kRetailCharWindowH},
                              kDefaultWindowLayer);
 
-    u32 char_id = static_cast<u32>(slot_idx);
-    StrView name = "Ryu";
-    if (const auto* id = reg.try_get<CharacterIdentity>(ent)) {
-        char_id = id->character_id;
-        if (id->name[0] != '\0') name = StrView{id->name.data()};
-    }
+    const u32 char_id = ch.identity.character_id;
+    const StrView name = ch.identity.name[0] != '\0' ? StrView{ch.identity.name.data()} : StrView{"Ryu"};
     const PortraitExpressionState expr{.actor = static_cast<PortraitActor>(char_id % kPortraitActorCount)};
     (void)ctx.presenter.DrawPortrait(ctx.out, ctx.canvas, expr, kPartyCardX + kPartyPortraitOffsetX, cy + 2.0f,
                                      kPartyPortraitH, ctx.tick, kDefaultWindowLayer + 2u);
 
-    const auto attrs = party::ComputeResolvedAttributes(reg, ent);
-    const auto* vit = reg.try_get<party::Vitals>(ent);
-    const i64 hp = vit != nullptr ? vit->hp : attrs.max_hp;
-    const i64 ap = vit != nullptr ? vit->ap : attrs.max_ap;
+    const auto attrs = party::ComputeResolvedAttributes(ch);
+    const i64 hp = ch.vitals.hp;
+    const i64 ap = ch.vitals.ap;
     if (is_sel) {
         ctx.presenter.DrawHandCursor(ctx.out, ctx.canvas, kPartyCardX - kPartyCursorOffsetX, cy + kPartyCursorOffsetY,
                                      kPartyCursorPx, ctx.tick, kDefaultCursorLayer);
@@ -165,11 +158,11 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore&
                                  is_sel ? ctx.pal.accent : ctx.pal.text, kDefaultTextLayer, ctx.viewport_w,
                                  ctx.viewport_h);
     RetailUiPresenter::DrawGauge(ctx.out, ctx.canvas, {tx, cy + kPartyExpBarOffsetY, kPartyExpBarW, kPartyExpBarH},
-                                 ComputeExpBarRatio(reg, ent), kExpBarColor, kDefaultGaugeLayer);
+                                 ComputeExpBarRatio(ch), kExpBarColor, kDefaultGaugeLayer);
     (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx, cy + kPartyLevelOffsetY, kSmallFontPx,
                                  FormatStack("LV {}", attrs.level).View(), ctx.pal.text, kDefaultTextLayer,
                                  ctx.viewport_w, ctx.viewport_h);
-    if (const StrView badge = ResolveCampStatusBadge(reg, ent, ctx.tick); !badge.empty()) {
+    if (const StrView badge = ResolveCampStatusBadge(ch, ctx.tick); !badge.empty()) {
         (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, tx + kPartyStatusOffsetX, cy + kPartyLevelOffsetY,
                                      kSmallFontPx, badge, kLowStatColor, kDefaultTextLayer, ctx.viewport_w,
                                      ctx.viewport_h);
@@ -184,26 +177,26 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const sim::EntityStore&
 
 void RenderCampPartyCards(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, usize selected_member) {
     constexpr usize kVisibleCardWindow = 3u;
-    if (bindings.registry == nullptr || bindings.roster == nullptr) return;
+    if (bindings.roster == nullptr) return;
     const usize total = bindings.roster->active_members.size();
     if (total == 0u) return;
     const usize clamped_sel = std::min(selected_member, total - 1u);
     const usize scroll = clamped_sel >= kVisibleCardWindow ? (clamped_sel - kVisibleCardWindow + 1u) : 0u;
     const usize end = std::min(total, scroll + kVisibleCardWindow);
     for (usize i = scroll; i < end; ++i) {
-        RenderSingleCampPartyCard(ctx, *bindings.registry, bindings.roster->active_members[i], i - scroll,
-                                  i == clamped_sel);
+        if (const auto* ch = bindings.roster->Find(bindings.roster->active_members[i])) {
+            RenderSingleCampPartyCard(ctx, *ch, i - scroll, i == clamped_sel);
+        }
     }
 }
 
-[[nodiscard]] StrView EquippedSlotItemName(const sim::EntityStore* reg, sim::Entity member,
-                                           menu::EquipSlot slot) noexcept {
-    if (reg == nullptr || member == sim::kNullEntity || !reg->valid(member)) return "---";
-    const auto* gear = reg->try_get<party::EquippedGear>(member);
-    if (gear == nullptr) return "---";
-    const sim::Entity item_ent = gear->find(menu::CampMenu::EquipSlotId(slot));
-    if (item_ent == sim::kNullEntity || !reg->valid(item_ent)) return "---";
-    const auto* unique = reg->try_get<party::UniqueItem>(item_ent);
+[[nodiscard]] StrView EquippedSlotItemName(const party::PartyRoster* roster, const party::Inventory* inventory,
+                                           CharacterId member, menu::EquipSlot slot) noexcept {
+    if (roster == nullptr || inventory == nullptr || !member.Valid()) return "---";
+    const auto* ch = roster->Find(member);
+    if (ch == nullptr) return "---";
+    const UniqueItemId item_id = ch->unique_gear.Find(menu::CampMenu::EquipSlotId(slot));
+    const auto* unique = inventory->FindUnique(item_id);
     if (unique == nullptr || unique->display_name.empty()) return "---";
     return unique->display_name;
 }
@@ -235,12 +228,11 @@ void RenderCampItemTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
     }
 }
 
-void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, sim::Entity active_member,
+void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, CharacterId active_member,
                         menu::EquipSlot equip_slot, bool picker_open, usize picker_row) {
-    if (picker_open && bindings.registry != nullptr && bindings.inventory != nullptr &&
-        active_member != sim::kNullEntity) {
+    if (picker_open && bindings.roster != nullptr && bindings.inventory != nullptr && active_member.Valid()) {
         const auto candidates = menu::CampMenu::CollectEquipCandidates(
-            *bindings.registry, active_member, *bindings.inventory, bindings.content, equip_slot);
+            *bindings.roster, active_member, *bindings.inventory, bindings.content, equip_slot);
         constexpr usize kMaxPickerRows = 6u;
         const usize count = candidates.size();
         const usize clamped = count > 0u ? std::min(picker_row, count - 1u) : 0u;
@@ -252,8 +244,9 @@ void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
         }
         if (clamped < count) {
             constexpr usize kEquipPreviewRow = 7u;
-            const auto delta = menu::CampMenu::PreviewEquipDelta(
-                *bindings.registry, active_member, *candidates[clamped].first, equip_slot, bindings.content);
+            const auto delta =
+                menu::CampMenu::PreviewEquipDelta(*bindings.roster, active_member, *candidates[clamped].first,
+                                                  equip_slot, bindings.content, bindings.inventory);
             RenderCampRow(ctx, kEquipPreviewRow,
                           FormatStack("Delta P{:+d} D{:+d} A{:+d}", delta.power, delta.defense, delta.agility).View(),
                           false);
@@ -262,40 +255,39 @@ void RenderCampEquipTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
     }
     for (usize i = 0u; i < menu::kRetailEquipSlotCount; ++i) {
         const auto slot = static_cast<menu::EquipSlot>(i);
-        const StrView equipped_name = EquippedSlotItemName(bindings.registry, active_member, slot);
+        const StrView equipped_name = EquippedSlotItemName(bindings.roster, bindings.inventory, active_member, slot);
         RenderCampRow(ctx, i, FormatStack("{}: {}", menu::CampMenu::EquipSlotName(slot), equipped_name).View(),
                       slot == equip_slot, i + 1u);
     }
-    if (bindings.registry != nullptr && bindings.inventory != nullptr && active_member != sim::kNullEntity) {
+    if (bindings.roster != nullptr && bindings.inventory != nullptr && active_member.Valid()) {
         if (const Item* cand = menu::CampMenu::FindFirstEquipCandidate(
-                *bindings.registry, active_member, *bindings.inventory, bindings.content, equip_slot);
+                *bindings.roster, active_member, *bindings.inventory, bindings.content, equip_slot);
             cand != nullptr) {
             constexpr usize kEquipPreviewRow = 7u;
-            const auto delta = menu::CampMenu::PreviewEquipDelta(*bindings.registry, active_member, *cand, equip_slot,
-                                                                 bindings.content);
+            const auto delta = menu::CampMenu::PreviewEquipDelta(*bindings.roster, active_member, *cand, equip_slot,
+                                                                 bindings.content, bindings.inventory);
             RenderCampRow(ctx, kEquipPreviewRow,
                           FormatStack("Next: {} P{:+d} D{:+d}", cand->name, delta.power, delta.defense).View(), false);
         }
     }
 }
 
-void RenderCampSkillTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, sim::Entity active_member,
+void RenderCampSkillTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, CharacterId active_member,
                         usize row) {
     constexpr usize kMaxVisibleRows = 9u;
-    const auto* book =
-        (bindings.registry != nullptr && active_member != sim::kNullEntity && bindings.registry->valid(active_member))
-            ? bindings.registry->try_get<menu::SkillNoteBook>(active_member)
-            : nullptr;
-    if (book == nullptr || book->skill_ids.empty()) {
+    const auto* ch =
+        (bindings.roster != nullptr && active_member.Valid()) ? bindings.roster->Find(active_member) : nullptr;
+    if (ch == nullptr || ch->progression.learned_enemy_skills.empty()) {
         RenderCampRow(ctx, 0u, "No Skills", false);
         return;
     }
-    const usize count = book->skill_ids.size();
+    const auto& skills = ch->progression.learned_enemy_skills;
+    const usize count = skills.size();
     const usize clamped_row = std::min(row, count - 1u);
     const usize scroll = clamped_row >= kMaxVisibleRows ? (clamped_row - kMaxVisibleRows + 1u) : 0u;
     const usize end = std::min(count, scroll + kMaxVisibleRows);
     for (usize i = scroll; i < end; ++i) {
-        const u32 skill_id = book->skill_ids[i];
+        const u32 skill_id = skills[i];
         const Ability* ab = FindAbilityById(bindings.content, skill_id);
         const auto label =
             ab != nullptr ? FormatStack("{} ({} AP)", ab->name, ab->cost) : FormatStack("Skill {}", skill_id);
@@ -304,7 +296,7 @@ void RenderCampSkillTab(const CampRenderCtx& ctx, const menu::CampMenuBindings& 
 }
 
 void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& bindings, const menu::CampMenu& menu,
-                       sim::Entity active_member) {
+                       CharacterId active_member) {
     switch (menu.ActiveTab()) {
     case menu::CampMenuTab::Item:
         RenderCampItemTab(ctx, bindings, menu.SelectedRow());
@@ -414,7 +406,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
 
     presenter.DrawWindow(out, skin, c, {kContentX, kContentY, kContentW, kContentH}, kDefaultWindowLayer);
 
-    RenderCampTabBody(ctx, bindings, camp_menu, camp_menu.ActiveMemberEntity(bindings));
+    RenderCampTabBody(ctx, bindings, camp_menu, camp_menu.ActiveMemberId(bindings));
     RenderCampPartyCards(ctx, bindings, camp_menu.SelectedMemberIndex());
 
     if (!camp_menu.StatusText().empty()) {

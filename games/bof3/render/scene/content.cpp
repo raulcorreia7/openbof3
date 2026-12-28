@@ -179,7 +179,7 @@ void SceneHost::HydrateDefaultSpuBank() {
 
 void SceneHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services) {
     if (!m_rules_registered) {
-        bof3::core::RegisterLuauRulePipelines(m_world.Rules());
+        bof3::core::RegisterLuauRulePipelines(m_runtime.Rules());
         m_rules_registered = true;
     }
     HydrateDefaultSpuBank();
@@ -232,7 +232,7 @@ void SceneHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept
 void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_current_area = nullptr;
     m_current_area_index = field.area_id;
-    m_render.uploaded_stamps.clear();
+    m_render.ClearTextureCache();
     m_ui_presenter.Unload(m_services);
 
     if (IsDevRoomArea(field.area_id)) {

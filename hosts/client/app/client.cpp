@@ -267,14 +267,13 @@ void Client::FlushPcmCapture() {
 void Client::ConfigureBridgeAndPerf() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
-    auto& world = m_sim.world;
     m_session.window_size = options.size;
     bridge.width = options.size.x;
     bridge.height = options.size.y;
     bridge.profile_dir = options.profile;
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
-    if (options.mods.size() > 1) world.Registry().ctx().emplace<ModSources>(ModSources{options.mods});
+    if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
     constexpr i32 kProviderBasePriority = 50;
     constexpr i32 kPackBasePriority = 100;
     constexpr i32 kModBasePriority = 200;
@@ -336,7 +335,7 @@ void Client::OpenRuntimeModule() {
 void Client::OpenStreamAndMedia() {
     const auto& options = m_sim.options;
     const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
-    const auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
+    const auto* stream = m_sim.playback_stream ? &*m_sim.playback_stream : nullptr;
     const bool pack_mode = !options.packs.empty() && options.disc.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);

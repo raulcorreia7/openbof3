@@ -50,13 +50,13 @@ constexpr u64 kMaxGridCellsPerBox = 64u;
            inner.max.y <= outer.max.y && inner.min.z >= outer.min.z && inner.max.z <= outer.max.z;
 }
 
-void GatherStaticCandidates(SpatialHashGrid& grid, Span<const usize> large_indices, std::vector<Entity>& query_entities,
+void GatherStaticCandidates(SpatialHashGrid& grid, Span<const usize> large_indices, std::vector<u64>& query_ids,
                             std::vector<usize>& out_candidates, const core::Bounds& qbox, usize min_index,
                             bool has_min_index) {
-    grid.QueryAabb(qbox, query_entities);
+    grid.QueryAabb(qbox, query_ids);
     out_candidates.clear();
-    for (const Entity e : query_entities) {
-        const auto idx = static_cast<usize>(e.index);
+    for (const u64 id : query_ids) {
+        const auto idx = static_cast<usize>(id - 1u);
         if (!has_min_index || idx > min_index) out_candidates.push_back(idx);
     }
     for (const usize idx : large_indices) {
@@ -191,7 +191,7 @@ void PhysicsWorld::Impl::EnsureStaticGridBuilt(Span<const StaticCollider> static
     for (usize i = 0u; i < static_boxes.size(); ++i) {
         const Aabb& b = static_boxes[i].bounds;
         if (FitsInSpatialGrid(b)) {
-            static_grid.insert(Entity{static_cast<u32>(i), 1u}, core::Bounds{b.min, b.max});
+            static_grid.insert(static_cast<u64>(i) + 1u, core::Bounds{b.min, b.max});
         } else {
             large_static_indices.push_back(i);
         }
@@ -203,7 +203,7 @@ void PhysicsWorld::Impl::ResolveCharacterBoxes(Span<const StaticCollider> static
                                                Vec3 move_delta) {
     Vec3 target = ch.position + Vec3{move_delta.x, 0.0f, move_delta.z};
     core::Bounds qbox = CapsuleQueryBounds(ch, target, kBroadphasePad);
-    GatherStaticCandidates(static_grid, large_static_indices, query_entities, candidate_indices, qbox, 0u, false);
+    GatherStaticCandidates(static_grid, large_static_indices, query_ids, candidate_indices, qbox, 0u, false);
 
     for (usize cursor = 0u; cursor < candidate_indices.size();) {
         const usize idx = candidate_indices[cursor++];
@@ -211,8 +211,7 @@ void PhysicsWorld::Impl::ResolveCharacterBoxes(Span<const StaticCollider> static
         const core::Bounds needed = CapsuleQueryBounds(ch, target, 0.0f);
         if (!BoundsContains(qbox, needed)) {
             qbox = CapsuleQueryBounds(ch, target, kBroadphasePad);
-            GatherStaticCandidates(static_grid, large_static_indices, query_entities, candidate_indices, qbox, idx,
-                                   true);
+            GatherStaticCandidates(static_grid, large_static_indices, query_ids, candidate_indices, qbox, idx, true);
             cursor = 0u;
         }
     }
@@ -223,7 +222,7 @@ void PhysicsWorld::Impl::ResolveCharacterBoxes(Span<const StaticCollider> static
 void PhysicsWorld::Impl::ResolveCharacterGroundBoxes(Span<const StaticCollider> static_boxes, CharacterBody& ch) {
     if (ch.velocity.y > 0.0f) return;
     core::Bounds qbox = GroundQueryBounds(ch, kBroadphasePad);
-    GatherStaticCandidates(static_grid, large_static_indices, query_entities, candidate_indices, qbox, 0u, false);
+    GatherStaticCandidates(static_grid, large_static_indices, query_ids, candidate_indices, qbox, 0u, false);
 
     for (usize cursor = 0u; cursor < candidate_indices.size();) {
         const usize idx = candidate_indices[cursor++];
@@ -231,8 +230,7 @@ void PhysicsWorld::Impl::ResolveCharacterGroundBoxes(Span<const StaticCollider> 
         const core::Bounds needed = GroundQueryBounds(ch, 0.0f);
         if (!BoundsContains(qbox, needed)) {
             qbox = GroundQueryBounds(ch, kBroadphasePad);
-            GatherStaticCandidates(static_grid, large_static_indices, query_entities, candidate_indices, qbox, idx,
-                                   true);
+            GatherStaticCandidates(static_grid, large_static_indices, query_ids, candidate_indices, qbox, idx, true);
             cursor = 0u;
         }
     }

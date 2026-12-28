@@ -6,11 +6,10 @@
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/contracts.hpp>
-#include <bof3/systems/core/components.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/party/stats.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 #include <sdk/contract.hpp>
@@ -57,8 +56,8 @@ enum class FieldMagicKind : u8 {
 
 struct FieldMagicRequest {
     FieldMagicKind kind = FieldMagicKind::None;
-    sim::Entity caster = sim::kNullEntity;
-    sim::Entity target = sim::kNullEntity;
+    CharacterId caster = kInvalidCharacterId;
+    CharacterId target = kInvalidCharacterId;
     u32 ability_id = 0u;
     i64 amount_healed = 0;
 };
@@ -97,7 +96,6 @@ struct CampMenuConfig {
 };
 
 struct CampMenuBindings {
-    sim::EntityStore* registry = nullptr;
     party::PartyRoster* roster = nullptr;
     party::Inventory* inventory = nullptr;
     const GameContent* content = nullptr;
@@ -146,7 +144,7 @@ public:
 
     [[nodiscard]] CampMenuResult Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings);
 
-    [[nodiscard]] sim::Entity ActiveMemberEntity(const CampMenuBindings& bindings) const noexcept {
+    [[nodiscard]] CharacterId ActiveMemberId(const CampMenuBindings& bindings) const noexcept {
         return ActiveMember(bindings);
     }
 
@@ -156,31 +154,32 @@ public:
     [[nodiscard]] static StrView TabName(CampMenuTab tab) noexcept;
     [[nodiscard]] static StrView FormationName(battle::FormationId formation) noexcept;
     [[nodiscard]] static const Item* FindItemByStackId(const GameContent* content, ::core::StrID stack_id);
-    [[nodiscard]] static const Item* FindFirstEquipCandidate(const sim::EntityStore& reg, sim::Entity member,
+    [[nodiscard]] static const Item* FindFirstEquipCandidate(const party::PartyRoster& roster, CharacterId member,
                                                              const party::Inventory& inventory,
                                                              const GameContent* content, EquipSlot slot);
     [[nodiscard]] static std::vector<std::pair<const Item*, ::core::StrID>>
-    CollectEquipCandidates(const sim::EntityStore& reg, sim::Entity member, const party::Inventory& inventory,
+    CollectEquipCandidates(const party::PartyRoster& roster, CharacterId member, const party::Inventory& inventory,
                            const GameContent* content, EquipSlot slot);
     [[nodiscard]] static bool IsItemEligible(const Item& item, u32 char_bit) noexcept;
-    [[nodiscard]] static EquipStatDelta PreviewEquipDelta(const sim::EntityStore& reg, sim::Entity member,
+    [[nodiscard]] static EquipStatDelta PreviewEquipDelta(const party::PartyRoster& roster, CharacterId member,
                                                           const Item& candidate, EquipSlot slot,
-                                                          const GameContent* content) noexcept;
-    static bool EquipItem(sim::EntityStore& reg, sim::Entity member, party::Inventory& inventory, const Item& item,
+                                                          const GameContent* content,
+                                                          const party::Inventory* inventory = nullptr) noexcept;
+    static bool EquipItem(party::PartyRoster& roster, CharacterId member, party::Inventory& inventory, const Item& item,
                           EquipSlot slot, u32 char_bit = 0u, const GameContent* content = nullptr);
-    static bool UnequipItem(sim::EntityStore& reg, sim::Entity member, party::Inventory& inventory, EquipSlot slot,
+    static bool UnequipItem(party::PartyRoster& roster, CharacterId member, party::Inventory& inventory, EquipSlot slot,
                             const GameContent* content = nullptr);
 
     // Field Magic: Cure (HP/status recovery), Warp (fast travel), Escape (exit dungeon).
-    [[nodiscard]] FieldMagicRequest CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power, sim::Entity caster,
-                                                   sim::Entity target, CampMenuBindings& bindings);
+    [[nodiscard]] FieldMagicRequest CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power, CharacterId caster,
+                                                   CharacterId target, CampMenuBindings& bindings);
 
     // Skill Note transfer (consumes 1 Skill Ink unless free_skill_notes is true).
-    static bool TransferSkillNote(sim::EntityStore& reg, party::Inventory& inventory, sim::Entity donor,
-                                  sim::Entity recipient, u32 skill_id, bool free_skill_notes = false);
+    static bool TransferSkillNote(party::PartyRoster& roster, party::Inventory& inventory, CharacterId donor,
+                                  CharacterId recipient, u32 skill_id, bool free_skill_notes = false);
 
 private:
-    [[nodiscard]] sim::Entity ActiveMember(const CampMenuBindings& bindings) const noexcept;
+    [[nodiscard]] CharacterId ActiveMember(const CampMenuBindings& bindings) const noexcept;
     void TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     void TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     CampMenuResult TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings);

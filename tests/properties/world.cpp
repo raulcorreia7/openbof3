@@ -1,103 +1,75 @@
-#include <engine/sim/hierarchy.hpp>
-#include <engine/sim/world.hpp>
+#include <engine/core/memory/gameplay_tags.hpp>
+#include <engine/core/memory/mod_bag.hpp>
+#include <engine/core/memory/slot_map.hpp>
+#include <engine/sim/rewind.hpp>
 
 #include "trial.hpp"
 
 #include <array>
+#include <cstring>
+#include <vector>
 
 namespace {
 
-using namespace sim;
 using namespace core;
-using core::StrID;
+using namespace core::literals;
 
-struct Model {
-    sim::Entity entity = sim::kNullEntity;
-    Transform transform{};
-    StrID name{};
-    sim::Entity parent = sim::kNullEntity;
-    u32 depth = 0u;
-    u32 children = 0u;
-    bool teleported = false;
+struct PropActor {
+    i64 hp = 0;
+    u32 tag = 0u;
 };
 
-[[nodiscard]] bool SameBasis(const Transform& lhs, const Transform& rhs) noexcept {
-    return lhs.position == rhs.position && lhs.scale == rhs.scale && lhs.rotation == rhs.rotation;
-}
+struct PropActorTag {};
 
 } // namespace
 
 namespace properties {
 
-void CheckWorld(Random& random) {
-    std::array<Model, 6> expected{};
-    SimWorld source;
-    auto& registry = source.Registry();
-    const usize count = static_cast<usize>(random.Range(0u, 5u)) + 1u;
-    for (usize i = 0; i < count; ++i) {
-        Model& item = expected[i];
-        item.entity = registry.create();
-        const auto coord = [&random]() { return static_cast<f32>(random.Range(0u, 31u)) - 16.0f; };
-        const Vec3 scale{static_cast<f32>(random.Range(1u, 4u)), static_cast<f32>(random.Range(1u, 4u)),
-                         static_cast<f32>(random.Range(1u, 4u))};
-        item.transform = Transform{Vec3{coord(), coord(), coord()}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, scale};
-        registry.emplace<Transform>(item.entity, item.transform);
-        item.name = StrID{(static_cast<u64>(random.NextU32()) << 32u) | static_cast<u64>(i)};
-        registry.emplace<Name>(item.entity, Name{item.name});
-        item.teleported = (random.NextU32() & 1u) != 0u;
-        if (item.teleported) registry.emplace<Teleported>(item.entity);
-        if (i > 0u && (random.NextU32() & 1u) != 0u) {
-            const auto parent_index = static_cast<usize>(random.Range(0u, static_cast<u64>(i - 1u)));
-            properties::Check(AttachChild(registry, item.entity, expected[parent_index].entity),
-                              "valid hierarchy attach succeeds");
-            item.parent = expected[parent_index].entity;
-            item.depth = expected[parent_index].depth + 1u;
-            expected[parent_index].children += 1u;
+void CheckWorld(Random& rng) {
+    core::memory::SlotMap<PropActor, PropActorTag> actors;
+    std::vector<core::memory::SlotHandle<PropActorTag>> live;
+    std::vector<core::memory::SlotHandle<PropActorTag>> stale;
+    core::memory::ModBag bag;
+    sim::RewindBuffer rewind{sim::RewindConfig{.capacity = 16u}};
+
+    constexpr u64 kSteps = 64u;
+    for (u64 i = 0u; i < kSteps; ++i) {
+        const u32 action = static_cast<u32>(rng.NextU64() % 4u);
+        if (action <= 1u || live.empty()) {
+            const i64 hp = static_cast<i64>(rng.NextU64() % 100000u);
+            const auto h = actors.Emplace(PropActor{hp, static_cast<u32>(i)});
+            Check(actors.Contains(h), "inserted handle must be live");
+            Check(actors.Find(h) != nullptr && actors.Find(h)->hp == hp, "inserted payload must match");
+            live.push_back(h);
+        } else if (action == 2u) {
+            const auto idx = static_cast<usize>(rng.NextU64() % live.size());
+            const auto h = live[idx];
+            Check(actors.Erase(h), "live handle erase must succeed");
+            Check(!actors.Contains(h), "erased handle must not be live");
+            stale.push_back(h);
+            live[idx] = live.back();
+            live.pop_back();
+        } else {
+            const i64 v = static_cast<i64>(rng.NextU64() & 0xFFFFu);
+            bag.SetInt("prop.mod", "counter", v);
+            const auto* got = bag.Find("prop.mod", "counter");
+            Check(got != nullptr && std::holds_alternative<i64>(*got) && std::get<i64>(*got) == v,
+                  "ModBag int round-trip");
+        }
+
+        if (!stale.empty()) {
+            const auto old_h = stale[static_cast<usize>(rng.NextU64() % stale.size())];
+            Check(!actors.Contains(old_h), "stale handle must remain invalid");
+            Check(actors.Find(old_h) == nullptr, "stale handle lookup must return null");
+        }
+
+        if ((i & 7u) == 0u) {
+            std::array<byte, sizeof(u64)> payload{};
+            std::memcpy(payload.data(), &i, sizeof(u64));
+            Check(rewind.PushBytes(i + 1u, 1u, payload), "RewindBuffer push must succeed");
         }
     }
-
-    const auto changed = static_cast<usize>(random.Range(0u, static_cast<u64>(count - 1u)));
-    expected[changed].transform.position.x = static_cast<f32>(random.Range(0u, 15u)) + 100.0f;
-    registry.get<Transform>(expected[changed].entity) = expected[changed].transform;
-    const auto verify = [&](const SimWorld& world, std::string_view label) {
-        const auto& reg = world.Registry();
-        properties::Check(reg.view<Transform>().size() == count, label);
-        properties::Check(reg.view<Name>().size() == count, label);
-        for (usize i = 0; i < count; ++i) {
-            const Model& item = expected[i];
-            properties::Check(reg.valid(item.entity), label);
-            properties::Check(SameBasis(reg.get<Transform>(item.entity), item.transform), label);
-            properties::Check(reg.get<Name>(item.entity).id == item.name, label);
-            properties::Check(reg.all_of<Teleported>(item.entity) == item.teleported, label);
-            if (item.parent == sim::kNullEntity) {
-                properties::Check(!reg.all_of<Parent>(item.entity), label);
-            } else {
-                const Parent& parent = reg.get<Parent>(item.entity);
-                properties::Check(parent.parent == item.parent && parent.depth == item.depth, label);
-            }
-            const bool linked = item.parent != sim::kNullEntity || item.children > 0u;
-            properties::Check(reg.all_of<Children>(item.entity) == linked, label);
-            if (linked) properties::Check(reg.get<Children>(item.entity).count == item.children, label);
-        }
-    };
-    verify(source, "generated world matches reference state");
-
-    const WorldSnapshotBinary snapshot = SaveWorldBinary(source.Registry());
-    properties::Check(!snapshot.bytes.empty(), "snapshot payload is non-empty");
-    properties::Check(SaveWorldBinary(source.Registry()).bytes == snapshot.bytes, "snapshot save is deterministic");
-
-    SimWorld restored;
-    restored.Registry().emplace<Name>(restored.Registry().create(), Name{StrID{0xDEADBEEFULL}});
-    properties::Check(LoadWorldBinary(restored.Registry(), snapshot.bytes), "snapshot load succeeds");
-    properties::Check(restored.Registry().view<Name>().size() == count, "snapshot load replaces existing state");
-    verify(restored, "restored world matches reference state");
-    properties::Check(SaveWorldBinary(restored.Registry()).bytes == snapshot.bytes,
-                      "restored snapshot is byte-identical");
-
-    const Transform original = source.Registry().get<Transform>(expected[0].entity);
-    restored.Registry().get<Transform>(expected[0].entity).position.x += 512.0f;
-    properties::Check(SameBasis(source.Registry().get<Transform>(expected[0].entity), original),
-                      "restored world owns independent component storage");
+    Check(actors.Size() == live.size(), "SlotMap size must match live set");
 }
 
 } // namespace properties

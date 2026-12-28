@@ -40,10 +40,4 @@ template <class T> [[nodiscard]] bool ReadNumber(lua_State* state, int index, T&
     return true;
 }
 
-inline Entity CheckEntity(lua_State* state, int index) {
-    EntityIntegral id{};
-    if (!ReadNumber(state, index, id)) luaL_error(state, "Expected a finite non-negative integer entity id");
-    return EntityFromRaw(id);
-}
-
 } // namespace sim

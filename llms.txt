@@ -1,6 +1,6 @@
 # OpenBOF
 
-> Independent, clean-room C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, standalone sandbox (`games/sandbox`), and Breath of Fire III reimplementation (`games/bof3/{assets,systems,story,extras,render}`) built on a `SlotMap`-backed `sim::EntityStore`, Luau `0.750`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Assets are loaded at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets, zero original game binaries or source, and zero direct code ports ship here.
+> Unshackled C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, standalone sandbox (`games/sandbox`), and Breath of Fire III native refactor (`games/bof3/{assets,systems,story,extras,render}`) published under `MITNC-1.0` and grounded in CC0 `bof3-decomp` and `bof3-enhanced`. Built on a non-ECS architecture with `core::memory::SlotMap`, `sim::SimRuntime`, `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, Luau `0.751`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Zero PS1 hardware limits remain in native C++23; opt into `games/bof3/packs/vanilla_caps/` for 1:1 classic parity. Assets load at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets or retail binaries ship here.
 
 ## Core navigation
 
@@ -22,7 +22,7 @@
 
 - [sdk/abi/README.md](sdk/abi/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`sdk::sdk`, `sdk::sdk::modding`).
 - [sdk/abi/game_api_abi.h](sdk/abi/game_api_abi.h): Flat pure-C game module contract.
-- [sdk/luau/engine.d.luau](sdk/luau/engine.d.luau): Strict Luau `0.750` type definitions.
+- [sdk/luau/engine.d.luau](sdk/luau/engine.d.luau): Strict Luau `0.751` type definitions.
 - [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
 - `sdk/ffi/`: Installs `openbof/ffi.h` (`abi_version = 2`) and `openbof/editor_host.h` (`abi_version = 1`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). Rust is allowed at the application/consumer layer (CLIs, editors, tools); everything below the application layer is C++ exposing a C ABI or C++ ABI.
 

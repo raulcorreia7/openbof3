@@ -25,7 +25,7 @@ void RequireSaves(LuauHost& host, StrView mod_id, StrView check_source) {
 }
 
 TEST_CASE("mod_options_test: defaults, per-mod duplicate ids, visibility, and actions") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost host{world};
     const Str source = R"luau(
         ui.toggle { id = "enabled", label = "Enabled", default = true,
@@ -123,13 +123,13 @@ TEST_CASE("mod_options_test: defaults, per-mod duplicate ids, visibility, and ac
     RequireSaves(host, "alpha", R"luau(assert(saves.get("pinged") == "yes"))luau");
     RequireSaves(host, "beta", R"luau(assert(saves.get("pinged") == nil))luau");
 
-    auto& resource = world.Registry().ctx().emplace<ModOptions>(std::move(options));
-    CHECK(resource.Rows().size() == 16u);
-    CHECK(resource.Visible(a_page));
+    ModOptions moved = std::move(options);
+    CHECK(moved.Rows().size() == 16u);
+    CHECK(moved.Visible(a_page));
 }
 
 TEST_CASE("mod_options_test: restores, invalid edits, and callback failures") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost host{world};
     REQUIRE(host.EvalModChunk("gamma", "ui", R"luau(
         ui.toggle { id = "flag", label = "Flag", default = false,
@@ -248,7 +248,7 @@ TEST_CASE("mod_options_test: restores, invalid edits, and callback failures") {
 
 TEST_CASE("mod_options_test: build validation and activation failures bubble out") {
     {
-        SimWorld world;
+        SimRuntime world;
         LuauHost host{world};
         REQUIRE(host.EvalModChunk("bad_callback", "ui", R"luau(
             ui.toggle { id = "bad", label = "Bad", default = false,
@@ -262,7 +262,7 @@ TEST_CASE("mod_options_test: build validation and activation failures bubble out
     }
 
     {
-        SimWorld world;
+        SimRuntime world;
         LuauHost host{world};
         REQUIRE(host.EvalModChunk("bad_step", "ui", R"luau(
             ui.int { id = "x", label = "X", min = 0, max = 10, step = 3, default = 1 }
@@ -275,7 +275,7 @@ TEST_CASE("mod_options_test: build validation and activation failures bubble out
     }
 
     {
-        SimWorld world;
+        SimRuntime world;
         LuauHost host{world};
         REQUIRE(host.EvalModChunk("bad_equals", "ui", R"luau(
             ui.toggle { id = "src", label = "Source" }
@@ -289,7 +289,7 @@ TEST_CASE("mod_options_test: build validation and activation failures bubble out
     }
 
     {
-        SimWorld world;
+        SimRuntime world;
         LuauHost host{world};
         const std::vector<Str> packs{"dup", "dup"};
         auto built = ModOptions::Build(host, packs);
@@ -299,7 +299,7 @@ TEST_CASE("mod_options_test: build validation and activation failures bubble out
 }
 
 TEST_CASE("mod_options_test: merge_settings updates keyed rows and preserves unrelated settings") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost host{world};
     REQUIRE(host.EvalModChunk("merge", "ui", R"luau(
         ui.toggle { id = "flag", label = "Flag", default = true }
@@ -345,31 +345,8 @@ TEST_CASE("mod_options_test: merge_settings updates keyed rows and preserves unr
     for (const ModSetting& setting : fresh) CHECK(setting.id != "page");
 }
 
-TEST_CASE("mod_options_test: registry context aliases options without owning destruction") {
-    SimWorld world;
-    LuauHost host{world};
-    REQUIRE(host.EvalModChunk("alias", "ui", R"luau(
-        ui.toggle { id = "flag", label = "Flag", default = true }
-    )luau")
-                .has_value());
-    const std::vector<Str> packs{"alias"};
-    auto built = ModOptions::Build(host, packs);
-    REQUIRE_MESSAGE(built.has_value(), (built ? "" : built.error().message.c_str()));
-    ModOptions options = std::move(*built);
-
-    auto& alias = world.Registry().ctx().emplace<ModOptions&>(options);
-    CHECK(&alias == &options);
-    CHECK(world.Registry().ctx().find<ModOptions>() == &options);
-    CHECK(options.Rows().size() == 1u);
-
-    REQUIRE(world.Registry().ctx().erase<ModOptions>());
-    CHECK(world.Registry().ctx().find<ModOptions>() == nullptr);
-    CHECK(options.Rows().size() == 1u);
-    CHECK(options.Rows()[0].option.id == "flag");
-}
-
 TEST_CASE("mod_options_test: revision advances only when an editable value changes") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost host{world};
     REQUIRE(host.EvalModChunk("rev", "ui", R"luau(
         ui.toggle { id = "flag", label = "Flag", default = true }

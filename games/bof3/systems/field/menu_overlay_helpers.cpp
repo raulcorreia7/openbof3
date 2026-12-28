@@ -84,19 +84,19 @@ void MasterMenuController::Open(const party::MasterRoster* roster, party::Master
     m_open = true;
 }
 
-bool MasterMenuController::EnrollMember(sim::EntityStore& reg, sim::Entity member) const {
-    if (!m_open || !reg.valid(member)) return false;
-    party::MasterRoster::Enroll(reg, member, m_active_master);
+bool MasterMenuController::EnrollMember(party::PartyRoster& roster, CharacterId member) const {
+    if (!m_open || !roster.Contains(member)) return false;
+    party::MasterRoster::Enroll(roster, member, m_active_master);
     return true;
 }
 
-bool MasterMenuController::QuitMaster(sim::EntityStore& reg, sim::Entity member) const {
-    if (!m_open || !reg.valid(member)) return false;
-    party::MasterRoster::Quit(reg, member);
+bool MasterMenuController::QuitMaster(party::PartyRoster& roster, CharacterId member) const {
+    if (!m_open || !roster.Contains(member)) return false;
+    party::MasterRoster::Quit(roster, member);
     return true;
 }
 
-MasterStatusView MasterMenuController::InspectMember(const sim::EntityStore& reg, sim::Entity member) const {
+MasterStatusView MasterMenuController::InspectMember(const party::PartyRoster& roster, CharacterId member) const {
     MasterStatusView view{};
     view.master_id = m_active_master;
     if (m_roster != nullptr) {
@@ -104,12 +104,13 @@ MasterStatusView MasterMenuController::InspectMember(const sim::EntityStore& reg
         view.name = rec.name;
         view.stat_deltas = rec.deltas;
         view.special_reward = rec.special_reward;
-        if (const auto* app = reg.try_get<party::MasterApprenticeship>(member);
-            app != nullptr && app->current_master == m_active_master) {
-            view.levels_under_master = app->levels_under_master;
+        if (const auto* ch = roster.Find(member);
+            ch != nullptr && ch->apprenticeship.current_master == m_active_master) {
+            const auto& app = ch->apprenticeship;
+            view.levels_under_master = app.levels_under_master;
             view.special_reward_ready =
-                (rec.special_reward != party::MasterSpecialRewardKind::None && !app->special_reward_claimed &&
-                 app->levels_under_master >= rec.special_reward_levels);
+                (rec.special_reward != party::MasterSpecialRewardKind::None && !app.special_reward_claimed &&
+                 app.levels_under_master >= rec.special_reward_levels);
         }
     }
     return view;
@@ -144,17 +145,19 @@ bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, party::Invent
 
 } // namespace
 
-bool MasterMenuController::ClaimSpecialReward(sim::EntityStore& reg, sim::Entity member, party::Inventory* inventory,
-                                              u32* out_formation_flags) const {
-    if (!m_open || m_roster == nullptr || !reg.valid(member)) return false;
-    auto* app = reg.try_get<party::MasterApprenticeship>(member);
-    if (app == nullptr || app->current_master != m_active_master || app->special_reward_claimed) return false;
+bool MasterMenuController::ClaimSpecialReward(party::PartyRoster& roster, CharacterId member,
+                                              party::Inventory* inventory, u32* out_formation_flags) const {
+    if (!m_open || m_roster == nullptr) return false;
+    auto* ch = roster.Find(member);
+    if (ch == nullptr) return false;
+    auto& app = ch->apprenticeship;
+    if (app.current_master != m_active_master || app.special_reward_claimed) return false;
     const auto& rec = m_roster->Get(m_active_master);
     if (rec.special_reward == party::MasterSpecialRewardKind::None ||
-        app->levels_under_master < rec.special_reward_levels) {
+        app.levels_under_master < rec.special_reward_levels) {
         return false;
     }
-    app->special_reward_claimed = true;
+    app.special_reward_claimed = true;
     return GrantMasterSpecialReward(rec.special_reward, inventory, out_formation_flags);
 }
 
@@ -167,10 +170,10 @@ void SkillInkMenuController::Open(bool free_skill_ink) noexcept {
     m_open = true;
 }
 
-bool SkillInkMenuController::TransferSkill(sim::EntityStore& reg, party::Inventory& inventory, sim::Entity donor,
-                                           sim::Entity recipient, u32 skill_id) const {
+bool SkillInkMenuController::TransferSkill(party::PartyRoster& roster, party::Inventory& inventory, CharacterId donor,
+                                           CharacterId recipient, u32 skill_id) const {
     if (!m_open) return false;
-    return menu::CampMenu::TransferSkillNote(reg, inventory, donor, recipient, skill_id, m_free_skill_ink);
+    return menu::CampMenu::TransferSkillNote(roster, inventory, donor, recipient, skill_id, m_free_skill_ink);
 }
 
 bool SkillInkMenuController::SwapPartySlots(party::PartyRoster& roster, usize slot_a, usize slot_b) const {

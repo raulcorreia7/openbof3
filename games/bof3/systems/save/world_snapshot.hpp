@@ -3,6 +3,8 @@
 // [bof3:save-game] Abstracted BOF3 SaveGame domain model, OBWS binary snapshot,
 // JSON serializer, zstd-compressed OBSV ArchiveFormat, and isolated MemoryCardFormat boundary.
 
+#include <bof3/systems/core/play_clock.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/memory/dynamic_bitset.hpp>
 #include <engine/core/save/archive.hpp>
@@ -11,6 +13,19 @@
 
 #include <array>
 #include <vector>
+
+namespace bof3 {
+struct GameContent;
+struct ScenarioState;
+namespace core {
+class Flags;
+} // namespace core
+namespace party {
+struct Character;
+struct Inventory;
+struct PartyRoster;
+} // namespace party
+} // namespace bof3
 
 namespace bof3::save {
 
@@ -300,6 +315,24 @@ struct MemoryCardFormat {
 // Abstracted save/load entry points with magic-sniffing (OBSV / OBWS / JSON '{' / .mcr 'MC' / PS1 'SC' / raw 0x10B0).
 [[nodiscard]] Expected<std::vector<byte>, SaveError> Save(const SaveGame& game, Format format = Format::Archive);
 [[nodiscard]] Expected<SaveGame, SaveError> Load(ByteSpan bytes);
+
+// Direct non-ECS capture/restore bridges between live PartyRoster/Inventory/Flags/PlayClock/ScenarioState
+// and SaveGame (OBWS binary, OBSV zstd archive, JSON, and PS1 .mcr round-trip).
+[[nodiscard]] PartyMember CapturePartyMember(const party::Character& ch, bool is_leader, bool is_active);
+CharacterId RestorePartyMember(const PartyMember& pm, party::PartyRoster& roster, party::Inventory& inventory,
+                               const GameContent* content, usize slot);
+
+void CapturePartyRoster(const party::PartyRoster& roster, SaveGame& out_game);
+void RestorePartyRoster(const SaveGame& game, party::PartyRoster& out_roster, party::Inventory& out_inventory,
+                        const GameContent* content = nullptr);
+
+void CaptureInventory(const party::Inventory& inventory, const GameContent* content, SaveGame& out_game);
+void RestoreInventory(const SaveGame& game, party::Inventory& out_inventory);
+
+void CaptureFlagsAndClock(const bof3::core::Flags& flags, const bof3::core::PlayClock::State& clock,
+                          const ScenarioState* scenario, SaveGame& out_game);
+void RestoreFlagsAndClock(const SaveGame& game, bof3::core::Flags& out_flags, bof3::core::PlayClock::State& out_clock,
+                          ScenarioState* out_scenario = nullptr);
 
 // Deprecated aliases retained during Wave 9.5 scene transition.
 using SnapshotError = SaveError;

@@ -6,7 +6,7 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 
 [`GameHost`](../../engine/sim/module/game_host.cpp) loads dynamic and static game modules through the single flat versioned C11 contract in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/game_api_abi.h), exported via `engine_game_module_get_api` ([`sdk/abi/include/sdk/game_api.h`](../../sdk/abi/game_api.h)):
 
-- **Strict DSO isolation:** Never cross the DSO boundary with `sim::EntityStore` or C++ STL types. Each module owns its internal simulation world and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`), and `GameHost::SaveModuleState` / `RestoreModuleState` drive Play-In-Editor rollback snapshots.
+- **Strict DSO isolation:** Never cross the DSO boundary with `sim::SimRuntime` or C++ STL types. Each module owns its internal simulation runtime and hands over state via versioned binary buffers (`serialize_state` / `deserialize_state`), and `GameHost::SaveModuleState` / `RestoreModuleState` drive Play-In-Editor rollback snapshots.
 - **Zero-dependency C++23 wrappers:** [`sdk/abi/include/contract/game_module.hpp`](../../sdk/abi/game_module.hpp) (`namespace contract`, used by `engine/`) and [`sdk/abi/include/sdk/contract.hpp`](../../sdk/abi/contract.hpp) (`namespace sdk`, used by `sdk/` and `games/`) eliminate `Engine*` prefixes from C++ code. Heap allocations route through `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory`.
 - **BOF3 implementation:** [`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp) and [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp) implement the flat `GameModuleContract` contract.
 - **Contract verification:** Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp) and [`module_hot_reload_test.cpp`](../../engine/sim/tests/module_hot_reload_test.cpp).
@@ -14,7 +14,7 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 ```text
 +-------------------------------------------------------------------------+
 | Host Process (host_desktop / host_headless)                        |
-|  Owns: SimWorld (sim::EntityStore + EventBus + MemoryContext),          |
+|  Owns: SimRuntime (EventBus + MemoryContext + RulePipelineRegistry),    |
 |        AsyncVFS, AssetSystem, JobSystem, RNGHub,                        |
 |        RHI Device, AudioEngine, GameHost                                |
 +------------------------------------+------------------------------------+
@@ -26,7 +26,7 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 | Game Module (game.so / game.dll / game.dylib)                           |
 |  Exports: engine_game_module_get_api                                    |
 |  Rules:   zero global mutable state, zero SDL/RHI/importer linkage,     |
-|           isolated ECS and versioned binary state handover              |
+|           isolated runtime state and versioned binary state handover    |
 +-------------------------------------------------------------------------+
 ```
 
@@ -34,12 +34,12 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 
 Implemented in [`sdk/abi/include/engine/sim/game_api_abi.h`](../../sdk/abi/game_api_abi.h) and wired by [`GameHost`](../../engine/sim/module/game_host.cpp), preserving the `abi_version` + `struct_size` prefix without version-suffixed struct names (enforced by [`rules/ast-grep/no-version-suffix-api.yml`](../../rules/ast-grep/no-version-suffix-api.yml)):
 
-| Struct           | Implemented Fields / Callbacks                                                                                                                                                                         | Contract                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `EngineServices` | `abi_version`, `struct_size`, `capability_flags`, `host`, `heap_alloc`/`heap_free`, `frame_alloc`, `scene_alloc`/`scene_reset`, `tlsf_alloc`/`tlsf_free`, `memory_telemetry`                           | Routes cross-DSO allocations directly to `SimWorld::Memory()` arenas, TLSF, or engine heap.                                            |
-| `EngineServices` | `log_write`, `log_should_emit`, `emit_event`, `trigger_event`, `subscribe_event`, `unsubscribe_event`, `frame_index`, `rng_next_u64`                                                                   | Exposes structured logging, flat POD `EventBus` marshaling, frame index, and `RNGHub`.                                                 |
-| `EngineServices` | `instance_storage`, `read_input`, `draw_2d`, `register_system`, `submit_hud`, `render`, `audio`, `vfs`, `ui`                                                                                           | Optional versioned sub-tables for per-activation storage, input, 2D/3D rendering, audio, VFS, UI, and system scheduling.               |
-| `GameModuleApi`  | `abi_version`, `struct_size`, `state_schema_version`, `flags`, `game_id`, `game_version`, `on_load`, `on_quiesce`, `on_unload`, `on_tick`, `on_render_extract`, `serialize_state`, `deserialize_state` | Owns internal ECS; splits simulation tick from interpolated render extraction and hands over versioned binary state across hot-reload. |
+| Struct           | Implemented Fields / Callbacks                                                                                                                                                                         | Contract                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EngineServices` | `abi_version`, `struct_size`, `capability_flags`, `host`, `heap_alloc`/`heap_free`, `frame_alloc`, `scene_alloc`/`scene_reset`, `tlsf_alloc`/`tlsf_free`, `memory_telemetry`                           | Routes cross-DSO allocations directly to `SimRuntime::Memory()` arenas, TLSF, or engine heap.                                                       |
+| `EngineServices` | `log_write`, `log_should_emit`, `emit_event`, `trigger_event`, `subscribe_event`, `unsubscribe_event`, `frame_index`, `rng_next_u64`                                                                   | Exposes structured logging, flat POD `EventBus` marshaling, frame index, and `RNGHub`.                                                              |
+| `EngineServices` | `instance_storage`, `read_input`, `draw_2d`, `register_system`, `submit_hud`, `render`, `audio`, `vfs`, `ui`                                                                                           | Optional versioned sub-tables for per-activation storage, input, 2D/3D rendering, audio, VFS, UI, and system scheduling.                            |
+| `GameModuleApi`  | `abi_version`, `struct_size`, `state_schema_version`, `flags`, `game_id`, `game_version`, `on_load`, `on_quiesce`, `on_unload`, `on_tick`, `on_render_extract`, `serialize_state`, `deserialize_state` | Owns internal simulation state; splits simulation tick from interpolated render extraction and hands over versioned binary state across hot-reload. |
 
 ## Hot-reload lifecycle
 
@@ -50,7 +50,7 @@ sequenceDiagram
     participant Host as Host Loop
     participant GH as GameHost
     participant Old as Game Module (Gen N)
-    participant World as SimWorld
+    participant World as SimRuntime
     participant New as Game Module (Gen N+1)
 
     Host->>GH: ReloadDynamic(path)
@@ -98,15 +98,15 @@ Platform loader calls stay isolated inside [`engine/core/dynlib.hpp`](../../engi
 
 General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `host_headless --verify-zero-alloc`). Memory is partitioned into four arena lifetimes ([`engine/core/memory/arena.hpp`](../../engine/core/memory/arena.hpp), [`engine/core/memory/context.hpp`](../../engine/core/memory/context.hpp)):
 
-| Tier | Type                                  | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
-| ---- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1    | `VirtualArena`                        | Process / subsystem permanent or rewind   | OS VM reserve (`256 MiB` 64-bit, `32 MiB` 32-bit), `64 KiB` on-demand commit                                   | `StringInterner`, permanent tables, `std::pmr`       |
-| 2    | `ScratchGuard` (`AcquireScratch`)     | Function scope (RAII mark/rewind)         | Two thread-local arenas plus stable overflow slots for deeper nesting                                          | Parsers, temporary path/string builds, query sorting |
-| 3    | `FrameArena` (`SimWorld::FrameArena`) | Single tick/frame (ping-pong A/B swap)    | Two `VirtualArena` buffers (`32 MiB` standalone default; `8 MiB` in `MemoryContextConfig`)                     | Per-frame render lists, transient commands           |
-| 4a   | `AreaArena` (`SimWorld::SceneArena`)  | Area / map / scene load to unload reset   | `VirtualArena` (`64 MiB` standalone default; `16 MiB` in `MemoryContextConfig`); `Reset(decommit_excess=true)` | Field geometry, area scripts, encounter scratch      |
-| 4b   | `PoolArena<T>`                        | Explicit entity/resource lifecycle        | Contiguous slot array + freelist returning 64-bit generational `Handle<T>`                                     | RHI resources, stable handle-addressed objects       |
-| 5    | `core::HeapAlloc` / `core::HeapFree`  | Unbounded / long-lived dynamic storage    | Aligned engine heap (`system` or `mimalloc` via `OPENBOF3_ALLOCATOR`)                                          | Cross-DSO buffers, growable containers               |
-| Aux  | `TlsfPool`                            | Fixed-budget arbitrary alloc/free in O(1) | Two-Level Segregated Fit (`30` FL × `16` SL bitmaps, `32 B` min block)                                         | Streaming caches, GPU staging, audio sub-pools       |
+| Tier | Type                                    | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
+| ---- | --------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 1    | `VirtualArena`                          | Process / subsystem permanent or rewind   | OS VM reserve (`256 MiB` 64-bit, `32 MiB` 32-bit), `64 KiB` on-demand commit                                   | `StringInterner`, permanent tables, `std::pmr`       |
+| 2    | `ScratchGuard` (`AcquireScratch`)       | Function scope (RAII mark/rewind)         | Two thread-local arenas plus stable overflow slots for deeper nesting                                          | Parsers, temporary path/string builds, query sorting |
+| 3    | `FrameArena` (`SimRuntime::FrameArena`) | Single tick/frame (ping-pong A/B swap)    | Two `VirtualArena` buffers (`32 MiB` standalone default; `8 MiB` in `MemoryContextConfig`)                     | Per-frame render lists, transient commands           |
+| 4a   | `AreaArena` (`SimRuntime::SceneArena`)  | Area / map / scene load to unload reset   | `VirtualArena` (`64 MiB` standalone default; `16 MiB` in `MemoryContextConfig`); `Reset(decommit_excess=true)` | Field geometry, area scripts, encounter scratch      |
+| 4b   | `PoolArena<T>`                          | Explicit entity/resource lifecycle        | Contiguous slot array + freelist returning 64-bit generational `Handle<T>`                                     | RHI resources, stable handle-addressed objects       |
+| 5    | `core::HeapAlloc` / `core::HeapFree`    | Unbounded / long-lived dynamic storage    | Aligned engine heap (`system` or `mimalloc` via `OPENBOF3_ALLOCATOR`)                                          | Cross-DSO buffers, growable containers               |
+| Aux  | `TlsfPool`                              | Fixed-budget arbitrary alloc/free in O(1) | Two-Level Segregated Fit (`30` FL × `16` SL bitmaps, `32 B` min block)                                         | Streaming caches, GPU staging, audio sub-pools       |
 
 ### Arena ownership and lifetime
 
@@ -116,12 +116,12 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 - For C++23 PMR containers, `ArenaMemoryResource resource{arena}` binds the concrete allocator directly. Pass a named `ArenaRef` when a caller selects the allocation policy at runtime. Both forms borrow their arguments. The overflow resource receives its allocations back with the original size and alignment.
 - Objects allocated in one module and freed in another must use `services->heap_alloc` and `services->heap_free` to keep both sides on the same heap.
 
-## Zero-global `sim::EntityStore` state rules
+## Zero-global `sim::SimRuntime` state rules
 
-Simulation state is isolated per world instance without global registries or shared mutable singletons:
+Simulation state is isolated per runtime instance without global registries or shared mutable singletons:
 
-1. **SlotMap-backed entity store:** `sim::EntityStore` ([`engine/sim/entity_store.hpp`](../../engine/sim/entity_store.hpp)) uses generational 64-bit `SlotHandle` IDs, pointer-stable `std::deque`-backed `ComponentPool<T>` storages, `ankerl::unordered_dense` sparse indices, and per-entity `ModBag` extension storage.
-2. **Single world instance, zero global registries:** `SimWorld` ([`engine/sim/world.hpp`](../../engine/sim/world.hpp)) groups owned state into segregated nested domain structs (`ECSState`, `RuntimeServices`, `ExecutionState`) holding `sim::EntityStore`, `RelationStore`, `ReflectionCatalog`, `DynamicPodStorage`, `PrefabRegistry`, `EventBus`, `core::MemoryContext`, `ModSaveStore`, `RulePipelineRegistry`, and `PhaseScheduler`. Multiple independent `SimWorld` instances can coexist in the same process (parallel tests, world cloning via `CloneWorld()`, headless servers).
-3. **Explicit per-world reflection and context:** Reflection metadata and world singletons live inside `SimWorld` (`world.Registry().ctx()`, `world.Reflection()`), never in process-wide globals. Verified by [`reflection_snapshot.cpp`](../../engine/sim/tests/reflection_snapshot.cpp).
+1. **Generational handle storage:** Game domains use `core::memory::SlotMap` ([`engine/core/memory/slot_map.hpp`](../../engine/core/memory/slot_map.hpp)) with generational 64-bit `SlotHandle` IDs, contiguous storage, and per-instance `ModBag` extension storage.
+2. **Single runtime instance, zero global registries:** `SimRuntime` ([`engine/sim/runtime.hpp`](../../engine/sim/runtime.hpp)) owns `EventBus`, `core::MemoryContext`, `ModSaveStore`, `RulePipelineRegistry`, `PhaseScheduler`, `HostBridge`, and optional `PhysicsWorld`. Multiple independent `SimRuntime` instances can coexist in the same process (parallel tests, headless servers).
+3. **Explicit per-runtime contracts:** Runtime services and callbacks flow through `SimRuntime` and `EngineServices`, never process-wide globals. Verified by [`engine_contract_test.cpp`](../../engine/sim/tests/engine_contract_test.cpp).
 4. **Zero mutable file-scope globals in game modules:** All module runtime state lives inside the per-activation `instance_storage` block allocated by `GameHost` and destroyed cleanly in `on_unload`.
-5. **BOF3 module state:** The BOF3 module ([`games/bof3/shell/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/shell/scene_host.cpp`](../../games/bof3/render/scene/host.cpp)) owns a single `sim::SimWorld` with domain state, typed components from [`components.hpp`](../../games/bof3/systems/core/components.hpp), and events from [`events.hpp`](../../games/bof3/systems/core/events.hpp), serializing compact state across `GameHost::ReloadDynamic()` without nested global registries or mutable globals.
+5. **BOF3 module state:** The BOF3 module ([`games/bof3/render/scene/game_module.cpp`](../../games/bof3/render/scene/game_module.cpp), [`games/bof3/render/scene/host.cpp`](../../games/bof3/render/scene/host.cpp)) owns a single `sim::SimRuntime` with domain state, strongly typed handles and plain value types from [`types.hpp`](../../games/bof3/systems/core/types.hpp), and events from [`events.hpp`](../../games/bof3/systems/core/events.hpp), serializing compact state across `GameHost::ReloadDynamic()` without nested global registries or mutable globals.

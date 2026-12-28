@@ -2,6 +2,7 @@
 
 // [bof3:story.spells] Unified battle magic spell registry (124 spells, magic001..magic226),
 // Act 1 spell runner, and 2D PSX primitive emitter contract.
+// Source: bof3-decomp src/overlays/bmagic/magic001/ .. magic226/, src/overlays/bmagic/shared/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/ids.hpp>

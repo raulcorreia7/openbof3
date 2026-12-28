@@ -65,23 +65,31 @@ constexpr StrID kSkillInkKey = "item.skill_ink"_id;
     return item.slot == static_cast<u32>(slot);
 }
 
-[[nodiscard]] u32 MemberCharBit(const sim::EntityStore& reg, sim::Entity member) noexcept {
+[[nodiscard]] const Item* FindItemById(const GameContent* content, u32 item_id) noexcept {
+    if (content == nullptr || item_id == 0u) return nullptr;
+    for (const Item& it : content->items) {
+        if (it.id == item_id && it.category != kCategoryConsumable) return &it;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] u32 MemberCharBit(const party::PartyRoster& roster, CharacterId member) noexcept {
     constexpr u32 kMaxCharBitShift = 32u;
-    if (const auto* id = reg.try_get<CharacterIdentity>(member); id != nullptr && id->character_id < kMaxCharBitShift) {
-        return 1u << id->character_id;
+    if (const auto* ch = roster.Find(member); ch != nullptr && ch->identity.character_id < kMaxCharBitShift) {
+        return 1u << ch->identity.character_id;
     }
     return 0u;
 }
 
-[[nodiscard]] sim::Entity FindSkillRecipient(const sim::EntityStore& reg, const party::PartyRoster* roster,
-                                             sim::Entity donor, u32 skill_id) noexcept {
-    if (roster == nullptr) return sim::kNullEntity;
-    sim::Entity fallback = sim::kNullEntity;
-    for (const sim::Entity candidate : roster->active_members) {
-        if (candidate == donor || !reg.valid(candidate)) continue;
-        const auto* book = reg.try_get<SkillNoteBook>(candidate);
-        if (book == nullptr || !book->HasSkill(skill_id)) return candidate;
-        if (fallback == sim::kNullEntity) fallback = candidate;
+[[nodiscard]] CharacterId FindSkillRecipient(const party::PartyRoster& roster, CharacterId donor,
+                                             u32 skill_id) noexcept {
+    CharacterId fallback = kInvalidCharacterId;
+    for (const CharacterId candidate : roster.active_members) {
+        if (candidate == donor) continue;
+        const auto* ch = roster.Find(candidate);
+        if (ch == nullptr) continue;
+        if (!ch->progression.HasAnySkill(skill_id)) return candidate;
+        if (!fallback.Valid()) fallback = candidate;
     }
     return fallback;
 }
@@ -194,11 +202,11 @@ const Item* CampMenu::FindItemByStackId(const GameContent* content, StrID stack_
 }
 
 std::vector<std::pair<const Item*, StrID>>
-CampMenu::CollectEquipCandidates(const sim::EntityStore& reg, sim::Entity member, const party::Inventory& inventory,
-                                 const GameContent* content, EquipSlot slot) {
+CampMenu::CollectEquipCandidates(const party::PartyRoster& roster, CharacterId member,
+                                 const party::Inventory& inventory, const GameContent* content, EquipSlot slot) {
     std::vector<std::pair<const Item*, StrID>> out{};
-    if (content == nullptr || member == sim::kNullEntity || !reg.valid(member)) return out;
-    const u32 char_bit = MemberCharBit(reg, member);
+    if (content == nullptr || !roster.Contains(member)) return out;
+    const u32 char_bit = MemberCharBit(roster, member);
     for (const auto& stack : inventory.stacks) {
         if (stack.quantity <= 0) continue;
         const Item* item = FindItemByStackId(content, stack.item_id);
@@ -209,10 +217,10 @@ CampMenu::CollectEquipCandidates(const sim::EntityStore& reg, sim::Entity member
     return out;
 }
 
-const Item* CampMenu::FindFirstEquipCandidate(const sim::EntityStore& reg, sim::Entity member,
+const Item* CampMenu::FindFirstEquipCandidate(const party::PartyRoster& roster, CharacterId member,
                                               const party::Inventory& inventory, const GameContent* content,
                                               EquipSlot slot) {
-    const auto candidates = CollectEquipCandidates(reg, member, inventory, content, slot);
+    const auto candidates = CollectEquipCandidates(roster, member, inventory, content, slot);
     return candidates.empty() ? nullptr : candidates.front().first;
 }
 
@@ -221,8 +229,9 @@ bool CampMenu::IsItemEligible(const Item& item, u32 char_bit) noexcept {
     return (item.eligible & char_bit) != 0u;
 }
 
-EquipStatDelta CampMenu::PreviewEquipDelta(const sim::EntityStore& reg, sim::Entity member, const Item& candidate,
-                                           EquipSlot slot, const GameContent* content) noexcept {
+EquipStatDelta CampMenu::PreviewEquipDelta(const party::PartyRoster& roster, CharacterId member, const Item& candidate,
+                                           EquipSlot slot, const GameContent* content,
+                                           const party::Inventory* inventory) noexcept {
     EquipStatDelta delta{
         .power = candidate.pwr,
         .defense = candidate.def,
@@ -230,113 +239,118 @@ EquipStatDelta CampMenu::PreviewEquipDelta(const sim::EntityStore& reg, sim::Ent
         .intelligence = candidate.intl,
         .eligible = true,
     };
-    if (member == sim::kNullEntity || !reg.valid(member)) return delta;
-    if (const auto* gear = reg.try_get<party::EquippedGear>(member)) {
-        const sim::Entity cur = gear->find(EquipSlotId(slot));
-        if (cur != sim::kNullEntity && reg.valid(cur)) {
-            if (const auto* u = reg.try_get<party::UniqueItem>(cur)) {
-                if (const Item* old_item = FindItemByProto(content, u->prototype_id)) {
-                    delta.power -= old_item->pwr;
-                    delta.defense -= old_item->def;
-                    delta.agility -= old_item->agl;
-                    delta.intelligence -= old_item->intl;
-                }
-            }
+    const auto* ch = roster.Find(member);
+    if (ch == nullptr) return delta;
+    const Item* old_item = nullptr;
+    if (inventory != nullptr) {
+        const UniqueItemId cur = ch->unique_gear.Find(EquipSlotId(slot));
+        if (const auto* u = inventory->FindUnique(cur)) {
+            old_item = FindItemByProto(content, u->prototype_id);
         }
+    }
+    if (old_item == nullptr) {
+        const u32 eq_id = ch->equipment.Get(static_cast<party::EquipSlot>(static_cast<u8>(slot)));
+        old_item = FindItemById(content, eq_id);
+    }
+    if (old_item != nullptr) {
+        delta.power -= old_item->pwr;
+        delta.defense -= old_item->def;
+        delta.agility -= old_item->agl;
+        delta.intelligence -= old_item->intl;
     }
     return delta;
 }
 
 namespace {
 
-void ReturnUniqueToInventoryStack(const sim::EntityStore& reg, sim::Entity old_item, party::Inventory& inventory,
-                                  const GameContent* content) {
-    if (old_item == sim::kNullEntity || !reg.valid(old_item)) return;
-    const auto* u = reg.try_get<party::UniqueItem>(old_item);
+void ReturnUniqueToInventoryStack(UniqueItemId old_item, party::Inventory& inventory, const GameContent* content) {
+    const auto* u = inventory.FindUnique(old_item);
     if (u == nullptr) return;
-    if (const Item* matched = FindItemByProto(content, u->prototype_id); matched != nullptr) {
+    const StrID proto_id = u->prototype_id;
+    if (const Item* matched = FindItemByProto(content, proto_id); matched != nullptr) {
         const StrID stack_key(std::format("item.{}.{}", matched->category, matched->id));
         (void)party::AddStack(inventory, stack_key, 1);
-    } else if (u->prototype_id.hash != 0u) {
-        (void)party::AddStack(inventory, u->prototype_id, 1);
+    } else if (!proto_id.empty()) {
+        (void)party::AddStack(inventory, proto_id, 1);
     }
-}
-
-void SyncEquipmentLoadoutSlot(sim::EntityStore& reg, sim::Entity member, EquipSlot slot, u32 item_id) {
-    auto& loadout = reg.get_or_emplace<party::EquipmentLoadout>(member);
-    loadout.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), item_id);
+    for (usize i = 0u; i < inventory.carried_unique_items.size(); ++i) {
+        if (inventory.carried_unique_items[i] == old_item) {
+            inventory.carried_unique_items.erase(inventory.carried_unique_items.begin() + static_cast<isize>(i));
+            break;
+        }
+    }
+    (void)inventory.unique_items.Erase(old_item);
 }
 
 } // namespace
 
-bool CampMenu::EquipItem(sim::EntityStore& reg, sim::Entity member, party::Inventory& inventory, const Item& item,
+bool CampMenu::EquipItem(party::PartyRoster& roster, CharacterId member, party::Inventory& inventory, const Item& item,
                          EquipSlot slot, u32 char_bit, const GameContent* content) {
-    if (member == sim::kNullEntity || !reg.valid(member)) return false;
-    if (!IsItemEligible(item, char_bit)) return false;
+    auto* ch = roster.Find(member);
+    if (ch == nullptr || !IsItemEligible(item, char_bit)) return false;
 
     const StrID slot_id = EquipSlotId(slot);
-    if (const auto removed = party::UnequipSlot(reg, member, inventory, slot_id); removed.has_value()) {
-        ReturnUniqueToInventoryStack(reg, *removed, inventory, content);
+    if (const auto removed = party::UnequipSlot(*ch, inventory, slot_id); removed.has_value()) {
+        ReturnUniqueToInventoryStack(*removed, inventory, content);
     }
 
-    const sim::Entity item_ent = party::CreateUniqueItem(reg, inventory,
-                                                         party::UniqueItem{
-                                                             .prototype_id = StrID(item.name),
-                                                             .display_name = item.name,
-                                                             .item_level = 1,
-                                                         });
-    const auto add_mod = [&](party::StatKind stat, i32 val) {
-        if (val != 0) {
-            party::AttachModifier(reg, item_ent,
-                                  party::StatModifier{
-                                      .source_id = slot_id,
-                                      .stat = stat,
-                                      .op = party::ModifierOp::Flat,
-                                      .value = static_cast<f64>(val),
-                                  });
-        }
-    };
-    add_mod(party::StatKind::Power, item.pwr);
-    add_mod(party::StatKind::Defense, item.def);
-    add_mod(party::StatKind::Agility, item.agl);
-    add_mod(party::StatKind::Intelligence, item.intl);
-
-    const bool ok = party::EquipUniqueItem(reg, member, inventory, slot_id, item_ent);
-    if (ok) SyncEquipmentLoadoutSlot(reg, member, slot, item.id);
+    const UniqueItemId item_id = party::CreateUniqueItem(inventory, party::UniqueItem{
+                                                                        .prototype_id = StrID(item.name),
+                                                                        .display_name = item.name,
+                                                                        .item_level = 1,
+                                                                    });
+    const bool ok = party::EquipUniqueItem(*ch, inventory, slot_id, item_id);
+    if (ok) {
+        const auto add_mod = [&](party::StatKind stat, i32 val) {
+            if (val != 0) {
+                party::AttachModifier(*ch, party::StatModifier{
+                                               .source_id = slot_id,
+                                               .stat = stat,
+                                               .op = party::ModifierOp::Flat,
+                                               .value = static_cast<f64>(val),
+                                           });
+            }
+        };
+        add_mod(party::StatKind::Power, item.pwr);
+        add_mod(party::StatKind::Defense, item.def);
+        add_mod(party::StatKind::Agility, item.agl);
+        add_mod(party::StatKind::Intelligence, item.intl);
+        ch->equipment.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), item.id);
+    }
     return ok;
 }
 
-bool CampMenu::UnequipItem(sim::EntityStore& reg, sim::Entity member, party::Inventory& inventory, EquipSlot slot,
+bool CampMenu::UnequipItem(party::PartyRoster& roster, CharacterId member, party::Inventory& inventory, EquipSlot slot,
                            const GameContent* content) {
-    if (member == sim::kNullEntity || !reg.valid(member)) return false;
-    const auto removed = party::UnequipSlot(reg, member, inventory, EquipSlotId(slot));
+    auto* ch = roster.Find(member);
+    if (ch == nullptr) return false;
+    const auto removed = party::UnequipSlot(*ch, inventory, EquipSlotId(slot));
     if (!removed.has_value()) return false;
-    ReturnUniqueToInventoryStack(reg, *removed, inventory, content);
-    SyncEquipmentLoadoutSlot(reg, member, slot, party::kEmptyEquipItemId);
+    ReturnUniqueToInventoryStack(*removed, inventory, content);
+    ch->equipment.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), party::kEmptyEquipItemId);
     return true;
 }
 
 namespace {
 
-i64 ApplyFieldCure(sim::EntityStore& reg, sim::Entity target, i64 heal_power) noexcept {
-    if (target == sim::kNullEntity || !reg.valid(target)) return 0;
-    auto* tv = reg.try_get<party::Vitals>(target);
-    if (tv == nullptr) return 0;
-    const auto* stats = reg.try_get<party::ResolvedAttributes>(target);
-    const i64 max_hp = stats != nullptr ? stats->max_hp : tv->hp + heal_power;
-    const i64 before = tv->hp;
-    tv->hp = std::min(max_hp, tv->hp + std::max<i64>(1, heal_power));
-    return tv->hp - before;
+i64 ApplyFieldCure(party::PartyRoster& roster, CharacterId target, i64 heal_power) noexcept {
+    auto* ch = roster.Find(target);
+    if (ch == nullptr) return 0;
+    const i64 max_hp = ch->stats.max_hp > 0 ? ch->stats.max_hp : ch->vitals.hp + heal_power;
+    const i64 before = ch->vitals.hp;
+    ch->vitals.hp = std::min(max_hp, ch->vitals.hp + std::max<i64>(1, heal_power));
+    return ch->vitals.hp - before;
 }
 
 } // namespace
 
-FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power, sim::Entity caster,
-                                           sim::Entity target, CampMenuBindings& bindings) {
+FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64 heal_power, CharacterId caster,
+                                           CharacterId target, CampMenuBindings& bindings) {
     FieldMagicRequest req{};
-    if (bindings.registry == nullptr || caster == sim::kNullEntity || !bindings.registry->valid(caster)) return req;
-    auto* caster_vitals = bindings.registry->try_get<party::Vitals>(caster);
-    if (caster_vitals != nullptr && std::cmp_less(caster_vitals->ap, ap_cost)) {
+    if (bindings.roster == nullptr) return req;
+    auto* caster_ch = bindings.roster->Find(caster);
+    if (caster_ch == nullptr) return req;
+    if (std::cmp_less(caster_ch->vitals.ap, ap_cost)) {
         m_status = "Not enough AP.";
         return req;
     }
@@ -345,26 +359,26 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
         return req;
     }
 
-    if (caster_vitals != nullptr) caster_vitals->ap -= static_cast<i64>(ap_cost);
+    caster_ch->vitals.ap -= static_cast<i64>(ap_cost);
     req.kind = kind;
     req.caster = caster;
-    req.target = target != sim::kNullEntity ? target : caster;
+    req.target = target.Valid() ? target : caster;
 
     if (kind == FieldMagicKind::Cure) {
-        req.amount_healed = ApplyFieldCure(*bindings.registry, req.target, heal_power);
+        req.amount_healed = ApplyFieldCure(*bindings.roster, req.target, heal_power);
         m_status = std::format("Restored {} HP.", req.amount_healed);
     } else if (kind == FieldMagicKind::Purify) {
-        if (auto* st = bindings.registry->try_get<StatusAilments>(req.target)) {
-            st->mask = 0u;
+        if (auto* target_ch = bindings.roster->Find(req.target)) {
+            target_ch->ailments.mask = 0u;
+            target_ch->condition.status_mask = party::kStatusNone;
         }
         m_status = "Cured status ailments.";
     } else if (kind == FieldMagicKind::Revive) {
-        if (auto* tv = bindings.registry->try_get<party::Vitals>(req.target); tv != nullptr && tv->hp <= 0) {
-            const auto* stats = bindings.registry->try_get<party::ResolvedAttributes>(req.target);
-            const i64 max_hp = stats != nullptr ? stats->max_hp : std::max<i64>(2, heal_power);
-            tv->hp = std::max<i64>(1, max_hp / kReviveHpDivisor);
-            req.amount_healed = tv->hp;
-            m_status = std::format("Revived with {} HP.", tv->hp);
+        if (auto* target_ch = bindings.roster->Find(req.target); target_ch != nullptr && target_ch->vitals.hp <= 0) {
+            const i64 max_hp = target_ch->stats.max_hp > 0 ? target_ch->stats.max_hp : std::max<i64>(2, heal_power);
+            target_ch->vitals.hp = std::max<i64>(1, max_hp / kReviveHpDivisor);
+            req.amount_healed = target_ch->vitals.hp;
+            m_status = std::format("Revived with {} HP.", target_ch->vitals.hp);
         } else {
             m_status = "Target is already conscious.";
         }
@@ -378,23 +392,25 @@ FieldMagicRequest CampMenu::CastFieldMagic(FieldMagicKind kind, u32 ap_cost, i64
     return req;
 }
 
-bool CampMenu::TransferSkillNote(sim::EntityStore& reg, party::Inventory& inventory, sim::Entity donor,
-                                 sim::Entity recipient, u32 skill_id, bool free_skill_notes) {
-    if (donor == sim::kNullEntity || recipient == sim::kNullEntity || donor == recipient) return false;
-    if (!reg.valid(donor) || !reg.valid(recipient)) return false;
-    auto* donor_book = reg.try_get<SkillNoteBook>(donor);
-    if (donor_book == nullptr || !donor_book->HasSkill(skill_id)) return false;
-    auto& dest_book = reg.get_or_emplace<SkillNoteBook>(recipient);
-    if (dest_book.HasSkill(skill_id)) return false;
+bool CampMenu::TransferSkillNote(party::PartyRoster& roster, party::Inventory& inventory, CharacterId donor,
+                                 CharacterId recipient, u32 skill_id, bool free_skill_notes) {
+    if (!donor.Valid() || !recipient.Valid() || donor == recipient) return false;
+    const auto* donor_ch = roster.Find(donor);
+    auto* recipient_ch = roster.Find(recipient);
+    if (donor_ch == nullptr || recipient_ch == nullptr) return false;
+    if (!donor_ch->progression.HasAnySkill(skill_id) || recipient_ch->progression.HasAnySkill(skill_id)) return false;
 
     if (!free_skill_notes) {
         if (!party::RemoveStack(inventory, kSkillInkKey, 1)) return false;
     }
-    return dest_book.AddSkill(skill_id);
+    if (donor_ch->progression.HasEnemySkill(skill_id)) {
+        return recipient_ch->progression.AddEnemySkill(skill_id);
+    }
+    return recipient_ch->progression.AddAbility(skill_id);
 }
 
-sim::Entity CampMenu::ActiveMember(const CampMenuBindings& bindings) const noexcept {
-    if (bindings.roster == nullptr || bindings.roster->active_members.empty()) return sim::kNullEntity;
+CharacterId CampMenu::ActiveMember(const CampMenuBindings& bindings) const noexcept {
+    if (bindings.roster == nullptr || bindings.roster->active_members.empty()) return kInvalidCharacterId;
     const usize idx = std::min(m_member_index, bindings.roster->active_members.size() - 1u);
     return bindings.roster->active_members[idx];
 }
@@ -405,10 +421,10 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (m_row >= count) m_row = count - 1u;
     if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
     if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
-    if ((pressed & sdk::kInputConfirm) == 0u || m_row >= count) return;
+    if ((pressed & sdk::kInputConfirm) == 0u || m_row >= count || bindings.roster == nullptr) return;
 
-    const sim::Entity member = ActiveMember(bindings);
-    if (member == sim::kNullEntity || bindings.registry == nullptr || !bindings.registry->valid(member)) return;
+    auto* ch = bindings.roster->Find(ActiveMember(bindings));
+    if (ch == nullptr) return;
 
     const StrID item_id = bindings.inventory->stacks[m_row].item_id;
     const Item* item = FindItemByStackId(bindings.content, item_id);
@@ -419,11 +435,8 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (!party::RemoveStack(*bindings.inventory, item_id, 1)) return;
 
     const i64 heal = (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kDefaultItemHeal;
-    if (auto* v = bindings.registry->try_get<party::Vitals>(member)) {
-        const auto* r = bindings.registry->try_get<party::ResolvedAttributes>(member);
-        const i64 max_hp = r != nullptr ? r->max_hp : v->hp + heal;
-        v->hp = std::min(max_hp, v->hp + heal);
-    }
+    const i64 max_hp = ch->stats.max_hp > 0 ? ch->stats.max_hp : ch->vitals.hp + heal;
+    ch->vitals.hp = std::min(max_hp, ch->vitals.hp + heal);
     m_status = item != nullptr ? std::format("Used {}.", item->name) : Str{"Used item."};
     if (!bindings.inventory->stacks.empty() && m_row >= bindings.inventory->stacks.size()) {
         m_row = bindings.inventory->stacks.size() - 1u;
@@ -432,11 +445,11 @@ void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
 
 namespace {
 
-bool ApplyEquipCandidate(CampMenuBindings& bindings, sim::Entity member, EquipSlot slot, const Item& candidate,
+bool ApplyEquipCandidate(CampMenuBindings& bindings, CharacterId member, EquipSlot slot, const Item& candidate,
                          StrID stack_id, Str& out_status) {
-    const u32 char_bit = MemberCharBit(*bindings.registry, member);
+    const u32 char_bit = MemberCharBit(*bindings.roster, member);
     if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
-        CampMenu::EquipItem(*bindings.registry, member, *bindings.inventory, candidate, slot, char_bit,
+        CampMenu::EquipItem(*bindings.roster, member, *bindings.inventory, candidate, slot, char_bit,
                             bindings.content)) {
         out_status = std::format("Equipped {}.", candidate.name);
         return true;
@@ -444,10 +457,10 @@ bool ApplyEquipCandidate(CampMenuBindings& bindings, sim::Entity member, EquipSl
     return false;
 }
 
-void TickEquipPicker(CampMenuBindings& bindings, sim::Entity member, EquipSlot slot, u32 repeated, u32 pressed,
+void TickEquipPicker(CampMenuBindings& bindings, CharacterId member, EquipSlot slot, u32 repeated, u32 pressed,
                      bool& picker_open, usize& picker_row, Str& status) {
     const auto candidates =
-        CampMenu::CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, slot);
+        CampMenu::CollectEquipCandidates(*bindings.roster, member, *bindings.inventory, bindings.content, slot);
     if (candidates.empty()) {
         picker_open = false;
         return;
@@ -466,9 +479,9 @@ void TickEquipPicker(CampMenuBindings& bindings, sim::Entity member, EquipSlot s
 } // namespace
 
 void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
-    if (bindings.registry == nullptr || bindings.inventory == nullptr) return;
-    const sim::Entity member = ActiveMember(bindings);
-    if (member == sim::kNullEntity || !bindings.registry->valid(member)) return;
+    if (bindings.roster == nullptr || bindings.inventory == nullptr) return;
+    const CharacterId member = ActiveMember(bindings);
+    if (!bindings.roster->Contains(member)) return;
 
     if (m_equip_picker_open) {
         TickEquipPicker(bindings, member, m_equip_slot, repeated, pressed, m_equip_picker_open, m_equip_picker_row,
@@ -484,7 +497,7 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
 
     if ((pressed & sdk::kInputConfirm) != 0u && bindings.content != nullptr) {
         const auto candidates =
-            CollectEquipCandidates(*bindings.registry, member, *bindings.inventory, bindings.content, m_equip_slot);
+            CollectEquipCandidates(*bindings.roster, member, *bindings.inventory, bindings.content, m_equip_slot);
         if (candidates.empty()) {
             m_status = "No gear for slot.";
             return;
@@ -503,7 +516,7 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
     }
 
     if ((pressed & sdk::kInputMenu) != 0u) {
-        if (UnequipItem(*bindings.registry, member, *bindings.inventory, m_equip_slot, bindings.content)) {
+        if (UnequipItem(*bindings.roster, member, *bindings.inventory, m_equip_slot, bindings.content)) {
             m_status = std::format("Unequipped {}.", EquipSlotName(m_equip_slot));
         }
     }
@@ -511,20 +524,18 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
 
 namespace {
 
-[[nodiscard]] sim::Entity PickFieldHealTarget(const CampMenuBindings& bindings, sim::Entity caster,
+[[nodiscard]] CharacterId PickFieldHealTarget(const CampMenuBindings& bindings, CharacterId caster,
                                               bool prefer_ko) noexcept {
-    if (bindings.registry == nullptr || bindings.roster == nullptr) return caster;
-    sim::Entity best = caster;
+    if (bindings.roster == nullptr) return caster;
+    CharacterId best = caster;
     f64 worst_ratio = 2.0;
-    for (const sim::Entity m : bindings.roster->active_members) {
-        if (m == sim::kNullEntity || !bindings.registry->valid(m)) continue;
-        const auto* v = bindings.registry->try_get<party::Vitals>(m);
-        if (v == nullptr) continue;
-        if (prefer_ko && v->hp <= 0) return m;
-        if (!prefer_ko && v->hp > 0) {
-            const auto* r = bindings.registry->try_get<party::ResolvedAttributes>(m);
-            const f64 max_hp = static_cast<f64>(std::max<i64>(1, r != nullptr ? r->max_hp : 1));
-            const f64 ratio = static_cast<f64>(v->hp) / max_hp;
+    for (const CharacterId m : bindings.roster->active_members) {
+        const auto* ch = bindings.roster->Find(m);
+        if (ch == nullptr) continue;
+        if (prefer_ko && ch->vitals.hp <= 0) return m;
+        if (!prefer_ko && ch->vitals.hp > 0) {
+            const f64 max_hp = static_cast<f64>(std::max<i64>(1, ch->stats.max_hp));
+            const f64 ratio = static_cast<f64>(ch->vitals.hp) / max_hp;
             if (ratio < worst_ratio) {
                 worst_ratio = ratio;
                 best = m;
@@ -534,12 +545,12 @@ namespace {
     return best;
 }
 
-[[nodiscard]] i64 ComputeFieldCurePower(const sim::EntityStore* reg, sim::Entity caster,
+[[nodiscard]] i64 ComputeFieldCurePower(const party::PartyRoster* roster, CharacterId caster,
                                         const GameContent* content) noexcept {
     i64 caster_int = 0;
-    if (reg != nullptr && caster != sim::kNullEntity && reg->valid(caster)) {
-        if (const auto* r = reg->try_get<party::ResolvedAttributes>(caster)) {
-            caster_int = std::max<i64>(0, r->intelligence);
+    if (roster != nullptr) {
+        if (const auto* ch = roster->Find(caster)) {
+            caster_int = std::max<i64>(0, ch->stats.intelligence);
         }
     }
     if (content != nullptr) {
@@ -559,13 +570,11 @@ namespace {
     return kCureDefaultHeal;
 }
 
-[[nodiscard]] sim::Entity PickFieldStatusTarget(const CampMenuBindings& bindings, sim::Entity caster) noexcept {
-    if (bindings.registry == nullptr || bindings.roster == nullptr) return caster;
-    for (const sim::Entity m : bindings.roster->active_members) {
-        if (m == sim::kNullEntity || !bindings.registry->valid(m)) continue;
-        if (const auto* st = bindings.registry->try_get<StatusAilments>(m); st != nullptr && st->mask != 0u) {
-            return m;
-        }
+[[nodiscard]] CharacterId PickFieldStatusTarget(const CampMenuBindings& bindings, CharacterId caster) noexcept {
+    if (bindings.roster == nullptr) return caster;
+    for (const CharacterId m : bindings.roster->active_members) {
+        const auto* ch = bindings.roster->Find(m);
+        if (ch != nullptr && ch->ailments.mask != 0u) return m;
     }
     return caster;
 }
@@ -576,10 +585,10 @@ CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& 
     if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + kFieldMagicRowCount - 1u) % kFieldMagicRowCount;
     if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % kFieldMagicRowCount;
     if ((pressed & sdk::kInputConfirm) != 0u) {
-        const sim::Entity caster = ActiveMember(bindings);
+        const CharacterId caster = ActiveMember(bindings);
         if (m_row == 0u) {
-            const sim::Entity target = PickFieldHealTarget(bindings, caster, false);
-            const i64 power = ComputeFieldCurePower(bindings.registry, caster, bindings.content);
+            const CharacterId target = PickFieldHealTarget(bindings, caster, false);
+            const i64 power = ComputeFieldCurePower(bindings.roster, caster, bindings.content);
             (void)CastFieldMagic(FieldMagicKind::Cure, kCureDefaultApCost, power, caster, target, bindings);
         } else if (m_row == 1u) {
             const FieldMagicRequest r =
@@ -596,10 +605,10 @@ CampMenuResult CampMenu::TickMagic(u32 repeated, u32 pressed, CampMenuBindings& 
                 return CampMenuResult::EscapeRequested;
             }
         } else if (m_row == kFieldMagicRowPurify) {
-            const sim::Entity target = PickFieldStatusTarget(bindings, caster);
+            const CharacterId target = PickFieldStatusTarget(bindings, caster);
             (void)CastFieldMagic(FieldMagicKind::Purify, kPurifyDefaultApCost, 0, caster, target, bindings);
         } else if (m_row == kFieldMagicRowRevive) {
-            const sim::Entity target = PickFieldHealTarget(bindings, caster, true);
+            const CharacterId target = PickFieldHealTarget(bindings, caster, true);
             (void)CastFieldMagic(FieldMagicKind::Revive, kReviveDefaultApCost, 0, caster, target, bindings);
         }
     }
@@ -618,33 +627,34 @@ void CampMenu::TickFormation(u32 repeated, u32 pressed, CampMenuBindings& bindin
 }
 
 void CampMenu::TickSkill(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
-    if (bindings.registry == nullptr) return;
-    const sim::Entity donor = ActiveMember(bindings);
-    if (donor == sim::kNullEntity || !bindings.registry->valid(donor)) return;
-    const auto* book = bindings.registry->try_get<SkillNoteBook>(donor);
-    if (book == nullptr || book->skill_ids.empty()) {
+    if (bindings.roster == nullptr) return;
+    const CharacterId donor = ActiveMember(bindings);
+    const auto* donor_ch = bindings.roster->Find(donor);
+    if (donor_ch == nullptr) return;
+    const auto& skills = donor_ch->progression.learned_enemy_skills;
+    if (skills.empty()) {
         m_row = 0u;
         return;
     }
 
-    const usize count = book->skill_ids.size();
+    const usize count = skills.size();
     if (m_row >= count) m_row = count - 1u;
     if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
     if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
     if ((pressed & sdk::kInputConfirm) == 0u) return;
 
-    const u32 skill_id = book->skill_ids[m_row];
-    const sim::Entity recipient = FindSkillRecipient(*bindings.registry, bindings.roster, donor, skill_id);
-    if (recipient == sim::kNullEntity || bindings.inventory == nullptr) {
+    const u32 skill_id = skills[m_row];
+    const CharacterId recipient = FindSkillRecipient(*bindings.roster, donor, skill_id);
+    if (!recipient.Valid() || bindings.inventory == nullptr) {
         m_status = "Need Skill Ink or recipient.";
         return;
     }
-    if (const auto* dest = bindings.registry->try_get<SkillNoteBook>(recipient);
-        dest != nullptr && dest->HasSkill(skill_id)) {
+    if (const auto* dest = bindings.roster->Find(recipient);
+        dest != nullptr && dest->progression.HasAnySkill(skill_id)) {
         m_status = "Already learned.";
         return;
     }
-    if (TransferSkillNote(*bindings.registry, *bindings.inventory, donor, recipient, skill_id,
+    if (TransferSkillNote(*bindings.roster, *bindings.inventory, donor, recipient, skill_id,
                           bindings.free_skill_notes)) {
         m_status = "Skill transferred.";
     } else {

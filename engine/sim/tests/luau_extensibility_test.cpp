@@ -12,7 +12,7 @@ using namespace sim;
 using namespace core::literals;
 
 TEST_CASE("luau_extensibility: data get, ids, and categories expose shallow immutable copies") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
 
     ModScriptSet mod_a{};
@@ -62,14 +62,12 @@ TEST_CASE("luau_extensibility: data get, ids, and categories expose shallow immu
 }
 
 TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollback") {
-    SimWorld world;
+    SimRuntime world;
     std::vector<Str> trace;
     world.Scheduler().RegisterSystem(
         SimPhase::Sim, "core_step"_id,
-        [&](sim::EntityStore&, f64 dt) { trace.push_back("core:" + std::to_string(static_cast<i32>(dt * 100.0))); },
-        50);
-    world.Scheduler().RegisterSystem(
-        SimPhase::Sim, "late_step"_id, [&](sim::EntityStore&, f64) { trace.emplace_back("late"); }, 100);
+        [&](f64 dt) { trace.push_back("core:" + std::to_string(static_cast<i32>(dt * 100.0))); }, 50);
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "late_step"_id, [&](f64) { trace.emplace_back("late"); }, 100);
 
     {
         LuauHost luau{world};
@@ -159,9 +157,9 @@ TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollb
 }
 
 TEST_CASE("luau_extensibility: systems wrap rejects expired next callback") {
-    SimWorld world;
+    SimRuntime world;
     u32 runs = 0;
-    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](sim::EntityStore&, f64) { ++runs; });
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "target"_id, [&](f64) { ++runs; });
 
     LuauHost luau{world};
     REQUIRE(luau.EvalModChunk("expire_mod", "control.luau", R"luau(
@@ -187,7 +185,7 @@ TEST_CASE("luau_extensibility: systems wrap rejects expired next callback") {
 }
 
 TEST_CASE("luau_extensibility: rules remove and execute create custom pipelines on demand") {
-    SimWorld world;
+    SimRuntime world;
     auto& base_pipe = world.Rules().GetOrCreate<LuauRuleContext>("shared_formula"_id);
     base_pipe.AddRule("native_base"_id, RuleStage::Resolve, 0, [](LuauRuleContext& ctx, bool&) { ctx.value *= 2.0; });
 
@@ -227,7 +225,7 @@ TEST_CASE("luau_extensibility: rules remove and execute create custom pipelines 
 }
 
 TEST_CASE("luau_extensibility: structured events emit, trigger, DispatchEvent, and SetScriptEventHook") {
-    SimWorld world;
+    SimRuntime world;
     LuauHost luau{world};
 
     std::vector<std::pair<StrID, bool>> observed;
@@ -301,8 +299,8 @@ TEST_CASE("luau_extensibility: structured events emit, trigger, DispatchEvent, a
     REQUIRE(luau.EvalModChunk("ev_a", "chk2", "assert(saves.get('last_kind') == 'ice:55:true')").has_value());
 }
 
-TEST_CASE("luau_extensibility: ecs has_component, remove_component, query, and RegisterHostFunction") {
-    SimWorld world;
+TEST_CASE("luau_extensibility: RegisterHostFunction binds, enforces read-only, survives Reset, and unregisters") {
+    SimRuntime world;
     LuauHost luau{world};
 
     luau.RegisterHostFunction(
@@ -315,25 +313,9 @@ TEST_CASE("luau_extensibility: ecs has_component, remove_component, query, and R
             return std::vector<LuauScalar>{*a + *b, Str(mod_id)};
         });
 
-    REQUIRE(luau.EvalModChunk("ecs_mod", "control.luau", R"luau(
-        assert(ecs.define_component("TagBadge", { rank = "i32" }) == true)
-        local e1 = ecs.create()
-        local e2 = ecs.create()
-        assert(ecs.has_component(e1, "TagBadge") == false)
-        assert(ecs.set_component(e1, "TagBadge", { rank = 1 }) == true)
-        assert(ecs.set_component(e2, "TagBadge", { rank = 2 }) == true)
-        assert(ecs.has_component(e1, "TagBadge") == true)
-
-        local found = ecs.query("TagBadge")
-        assert(#found == 2)
-
-        assert(ecs.remove_component(e1, "TagBadge") == true)
-        assert(ecs.remove_component(e1, "TagBadge") == false)
-        assert(ecs.has_component(e1, "TagBadge") == false)
-        assert(#ecs.query("TagBadge") == 1)
-
+    REQUIRE(luau.EvalModChunk("host_fn_mod", "control.luau", R"luau(
         local sum, owner = mathx.add_and_tag(19, 23)
-        assert(sum == 42 and owner == "ecs_mod")
+        assert(sum == 42 and owner == "host_fn_mod")
 
         local ok_err = pcall(function() mathx.add_and_tag(1) end)
         assert(not ok_err)
@@ -357,20 +339,18 @@ TEST_CASE("luau_extensibility: ecs has_component, remove_component, query, and R
     CHECK_FALSE(luau.EvalModChunk("after_rm", "chk", "return mathx.add_and_tag(1, 2)").has_value());
 }
 
-TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown renders reflected schemas and sandbox APIs") {
-    SimWorld world;
-    LuauHost luau{world};
-    REQUIRE(luau.EvalModChunk("doc_mod", "control.luau", R"luau(
-        assert(ecs.define_component("HeroStats", { hp = "i64", speed = "f32" }) == true)
-    )luau")
-                .has_value());
-
+TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown renders sandbox APIs") {
+    SimRuntime world;
     const Str md = LuauHost::EmitScriptDocsMarkdown(world, "Test SDK");
     CHECK(md.find("# Test SDK scripting reference") != Str::npos);
+    CHECK(md.find("## Simulation phases") != Str::npos);
+    CHECK(md.find("## Rule stages") != Str::npos);
     CHECK(md.find("## Sandbox globals") != Str::npos);
-    CHECK(md.find("### `HeroStats`") != Str::npos);
-    CHECK(md.find("| `hp` | `number` |") != Str::npos);
-    CHECK(md.find("| `speed` | `number` |") != Str::npos);
+    CHECK(md.find("| `data` |") != Str::npos);
+    CHECK(md.find("| `events` |") != Str::npos);
+    CHECK(md.find("| `rules` |") != Str::npos);
+    CHECK(md.find("| `systems` |") != Str::npos);
+    CHECK(md.find("| `saves` |") != Str::npos);
 }
 
 } // namespace

@@ -188,7 +188,7 @@ void Client::Run() {
 void Client::ResetInputBindings() {
     auto& bindings = m_present.window.ActionMap();
     bindings.ResetDefaults();
-    const auto* defaults = m_sim.world.Registry().ctx().find<InputDefaults>();
+    const auto* defaults = m_sim.input_defaults ? &*m_sim.input_defaults : nullptr;
     if (defaults && !bindings.LoadToml(defaults->bindings)) throw std::runtime_error("invalid game controls");
 }
 

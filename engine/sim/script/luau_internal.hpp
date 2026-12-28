@@ -28,14 +28,8 @@ struct ScriptHookEvent {
 };
 
 struct LuauHost::Impl : luau_sandbox::QuotaState {
-    SimWorld& world;
+    SimRuntime& world;
     LuauReload* pending{};
-    std::vector<byte> component_patch;
-    [[nodiscard]] bool Valid(Entity entity) const {
-        return pending ? pending->Valid(entity) : world.Registry().valid(entity);
-    }
-    [[nodiscard]] DynamicPodStorage& Storage() { return pending ? pending->Storage() : world.DynamicStorage(); }
-    [[nodiscard]] RelationStore& Relations() { return pending ? pending->Relations() : world.Relations(); }
 
     lua_State* l = nullptr;
     PrototypeDb prototypes{};
@@ -149,7 +143,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     u32 callback_dispatch_depth = 0;
     std::shared_ptr<std::atomic<bool>> alive_token = std::make_shared<std::atomic<bool>>(true);
 
-    explicit Impl(SimWorld& w, LuauQuotas q);
+    explicit Impl(SimRuntime& w, LuauQuotas q);
     ~Impl();
 
     ModRuntime& EnsureModRuntime(StrView mod_id);
@@ -163,7 +157,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
     bool EnsureTrampoline(StrID system_id);
-    void RunWrappedSystem(StrID system_id, EntityStore& reg, f64 dt, const SystemFn& base);
+    void RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base);
     void AttachHostTables(int env_ref);
     void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);
@@ -191,13 +185,8 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     return static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
 
-int EcsDefineComponent(lua_State* state);
-int EcsSetComponent(lua_State* state);
-int EcsGetComponent(lua_State* state);
-
 using LuauLibrary = std::initializer_list<std::pair<cstr, lua_CFunction>>;
 void PushLibTable(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions);
-void RegisterLuauEcsBridge(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauCallbacks(lua_State* state, LuauHost::Impl* host);
 

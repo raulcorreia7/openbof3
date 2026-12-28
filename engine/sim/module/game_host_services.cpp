@@ -59,7 +59,7 @@ constexpr f32 kMaxColorComponent = 16.0f;
     if (!host) return nullptr;
     auto& self = *static_cast<GameHost*>(host);
     if (require_active && !self.IsLoaded()) return nullptr;
-    return self.World().Registry().ctx().find<HostBridge>();
+    return &self.Runtime().Bridge();
 }
 
 [[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {

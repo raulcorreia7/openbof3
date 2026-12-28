@@ -1,10 +1,9 @@
 #pragma once
 
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/core/components.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/entity_store.hpp>
 
 #include <array>
 
@@ -71,8 +70,8 @@ struct PortalEntered {
 };
 
 struct InteractionTriggered {
-    sim::Entity actor = sim::kNullEntity;
-    sim::Entity target = sim::kNullEntity;
+    FieldActorId actor = kInvalidFieldActorId;
+    FieldActorId target = kInvalidFieldActorId;
     u32 placement_id = 0u;
 };
 
@@ -107,28 +106,28 @@ struct BattleStarted {
 };
 
 struct CommandCommitted {
-    sim::Entity actor = sim::kNullEntity;
+    BattlerId actor = kInvalidBattlerId;
     CommandChoice choice{};
 };
 
 struct TurnStarted {
-    sim::Entity actor = sim::kNullEntity;
+    BattlerId actor = kInvalidBattlerId;
     bool extra_turn = false;
 };
 
 struct ActionExecuted {
-    sim::Entity actor = sim::kNullEntity;
+    BattlerId actor = kInvalidBattlerId;
     u32 action_id = 0u;
 };
 
 struct SpellCast {
-    sim::Entity caster = sim::kNullEntity;
+    BattlerId caster = kInvalidBattlerId;
     u32 spell_id = 0u;
 };
 
 struct DamageDealt {
-    sim::Entity attacker = sim::kNullEntity;
-    sim::Entity defender = sim::kNullEntity;
+    BattlerId attacker = kInvalidBattlerId;
+    BattlerId defender = kInvalidBattlerId;
     i64 amount = 0;
     bool critical = false;
     bool healed = false;
@@ -136,18 +135,18 @@ struct DamageDealt {
 };
 
 struct CombatantFainted {
-    sim::Entity actor = sim::kNullEntity;
+    BattlerId actor = kInvalidBattlerId;
     bool is_ally = false;
 };
 
 struct DragonTransformed {
-    sim::Entity actor = sim::kNullEntity;
+    BattlerId actor = kInvalidBattlerId;
     u32 form_id = 0u;
     bool active = false;
 };
 
 struct BossPhaseChanged {
-    sim::Entity boss = sim::kNullEntity;
+    BattlerId boss = kInvalidBattlerId;
     u32 previous = 0u;
     u32 current = 0u;
 };
@@ -161,7 +160,7 @@ struct BattleEnded {
 };
 
 struct LevelGained {
-    sim::Entity member = sim::kNullEntity;
+    CharacterId member = kInvalidCharacterId;
     i64 new_level = 1;
 };
 
