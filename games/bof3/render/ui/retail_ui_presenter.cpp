@@ -52,6 +52,21 @@ constexpr sdk::ColorRGBA kMouthColor{0.22f, 0.08f, 0.08f, 0.78f};
     return {c.X(r.x), c.Y(r.y), c.W(r.w), c.H(r.h)};
 }
 
+[[nodiscard]] ChromeRect ToPixelSnappedNorm(const ViewportCanvas& c, ChromeRect r, u32 viewport_w,
+                                            u32 viewport_h) noexcept {
+    const f32 vw = static_cast<f32>(viewport_w);
+    const f32 vh = static_cast<f32>(viewport_h);
+    const f32 x = std::round(c.X(r.x) * vw) / vw;
+    const f32 y = std::round(c.Y(r.y) * vh) / vh;
+    const f32 w = std::max(1.0f, std::round(c.W(r.w) * vw)) / vw;
+    const f32 h = std::max(1.0f, std::round(c.H(r.h) * vh)) / vh;
+    return {x, y, w, h};
+}
+
+[[nodiscard]] constexpr sdk::ColorRGBA ToSdkColor(core::Vec4 v) noexcept {
+    return {v.x, v.y, v.z, v.w};
+}
+
 [[nodiscard]] f32 OscillatePx(u32 tick, u32 period, f32 amplitude) noexcept {
     if (period == 0u) return 0.0f;
     const f32 phase = static_cast<f32>(tick % period) / static_cast<f32>(period);
@@ -468,8 +483,9 @@ u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, 
             const Vec2 uv0{static_cast<f32>(col_x) * inv_w, static_cast<f32>(row_y) * inv_h};
             const Vec2 uv1{static_cast<f32>(col_x + gm.width) * inv_w,
                            static_cast<f32>(row_y + kFontCellHeightPx) * inv_h};
-            out.PushSprite(
-                MakeScreenSprite(latin_tex, ToNorm(canvas, {pen_x, ly, gw, height_px}), ink, layer, uv0, uv1, false));
+            out.PushSprite(MakeScreenSprite(
+                latin_tex, ToPixelSnappedNorm(canvas, {pen_x, ly, gw, height_px}, viewport_w, viewport_h), ink, layer,
+                uv0, uv1, false));
             ++emitted;
             pen_x += static_cast<f32>(gm.advance) * scale;
         } else {
@@ -556,37 +572,94 @@ void RetailUiPresenter::DrawTabs(UiDrawBatch& out, WindowSkin skin, const Viewpo
     const SkinPalette pal = LookupSkinPalette(skin);
     const f32 usable_w = std::max(0.0f, logical_rect.w - 2.0f * kTabInsetX);
     const f32 tab_w = usable_w / static_cast<f32>(titles.size());
+    constexpr f32 kTabUnderlineH = 1.5f;
+    constexpr f32 kTabUnderlinePadX = 2.0f;
+    constexpr f32 kTabUnderlineOffsetY = 2.5f;
     for (usize i = 0u; i < titles.size(); ++i) {
         const bool active = (i == active_index);
-        const f32 tx = logical_rect.x + kTabInsetX + static_cast<f32>(i) * tab_w;
+        const f32 slot_x = logical_rect.x + kTabInsetX + static_cast<f32>(i) * tab_w;
+        const f32 text_w = MeasureProportionalTextPx(m_font_metrics, titles[i], kTabFontPx);
+        const f32 tx = slot_x + std::max(0.0f, (tab_w - text_w) * 0.5f);
         const f32 ty = logical_rect.y + (logical_rect.h - kTabFontPx) * 0.5f;
+        if (active) {
+            const f32 uw = std::max(4.0f, tab_w - 2.0f * kTabUnderlinePadX);
+            out.PushQuad(ToNorm(canvas, {slot_x + kTabUnderlinePadX,
+                                         logical_rect.y + logical_rect.h - kTabUnderlineOffsetY, uw, kTabUnderlineH}),
+                         pal.accent, layer + 1u);
+        }
         DrawText(out, canvas, tx, ty, kTabFontPx, titles[i], active ? pal.accent : pal.text, layer + 2u, viewport_w,
                  viewport_h);
     }
 }
 
+f32 RetailUiPresenter::MeasureButtonGlyphPx(sim::InputActionGlyph action, f32 height_px) const noexcept {
+    constexpr f32 kGlyphTextRatio = 0.72f;
+    constexpr f32 kBadgePadX = 5.0f;
+    const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(m_glyph_family, action);
+    const f32 text_px = std::max(5.0f, height_px * kGlyphTextRatio);
+    const f32 text_w = MeasureProportionalTextPx(m_font_metrics, spec.text, text_px);
+    return std::max(height_px + 2.0f, text_w + kBadgePadX);
+}
+
+f32 RetailUiPresenter::DrawButtonGlyph(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px,
+                                       sim::InputActionGlyph action, u32 layer, u32 viewport_w, u32 viewport_h) const {
+    if (height_px <= 0.0f) return 0.0f;
+    constexpr f32 kGlyphTextRatio = 0.72f;
+    constexpr f32 kBorderPx = 0.75f;
+    const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(m_glyph_family, action);
+    const f32 text_px = std::max(5.0f, height_px * kGlyphTextRatio);
+    const f32 text_w = MeasureProportionalTextPx(m_font_metrics, spec.text, text_px);
+    const f32 badge_w = MeasureButtonGlyphPx(action, height_px);
+    const sdk::ColorRGBA border = ToSdkColor(spec.border_rgba);
+    const sdk::ColorRGBA bg = ToSdkColor(spec.bg_rgba);
+    const sdk::ColorRGBA fg = ToSdkColor(spec.fg_rgba);
+    if (spec.shape == sim::GlyphBadgeShape::Keycap) {
+        constexpr sdk::ColorRGBA kKeycapLip{0.06f, 0.08f, 0.12f, 0.95f};
+        out.PushQuad(ToNorm(canvas, {lx, ly + 1.0f, badge_w, height_px}), kKeycapLip, layer);
+    }
+    out.PushQuad(ToNorm(canvas, {lx, ly, badge_w, height_px}), border, layer);
+    out.PushQuad(ToNorm(canvas, {lx + kBorderPx, ly + kBorderPx, std::max(1.0f, badge_w - 2.0f * kBorderPx),
+                                 std::max(1.0f, height_px - 2.0f * kBorderPx)}),
+                 bg, layer + 1u);
+    const f32 tx = lx + std::max(1.0f, (badge_w - text_w) * 0.5f);
+    const f32 ty = ly + (height_px - text_px) * 0.5f;
+    (void)DrawText(out, canvas, tx, ty, text_px, spec.text, fg, layer + 2u, viewport_w, viewport_h);
+    return badge_w;
+}
+
 void RetailUiPresenter::DrawFooterHints(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas,
                                         Span<const FooterHint> hints, u32 layer, u32 viewport_w, u32 viewport_h) const {
     if (hints.empty()) return;
-    constexpr ChromeRect kFooterRect{16.0f, 224.0f, 288.0f, 12.0f};
+    constexpr ChromeRect kFooterRect{20.0f, 222.0f, 280.0f, 14.0f};
     constexpr f32 kHintFontPx = 7.0f;
+    constexpr f32 kBadgeHeightPx = 9.0f;
     constexpr f32 kPadX = 6.0f;
-    constexpr f32 kPadY = 2.5f;
+    constexpr f32 kButtonLabelGapPx = 3.0f;
     constexpr f32 kGapPx = 8.0f;
     constexpr f32 kMinItemWidthPx = 8.0f;
     DrawWindow(out, skin, canvas, kFooterRect, layer);
     const SkinPalette pal = LookupSkinPalette(skin);
     f32 x = kFooterRect.x + kPadX;
-    const f32 y = kFooterRect.y + kPadY;
+    const f32 text_y = kFooterRect.y + (kFooterRect.h - kHintFontPx) * 0.5f;
+    const f32 badge_y = kFooterRect.y + (kFooterRect.h - kBadgeHeightPx) * 0.5f;
     const f32 max_x = kFooterRect.x + kFooterRect.w - kPadX;
     for (const FooterHint& hint : hints) {
         if (x >= max_x) break;
         if (!hint.button.empty()) {
-            (void)DrawText(out, canvas, x, y, kHintFontPx, hint.button, pal.accent, layer + 2u, viewport_w, viewport_h);
-            x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.button, kHintFontPx)) + 2.0f;
+            if (const auto action = sim::ParsePromptGlyphToken(hint.button)) {
+                const f32 bw = DrawButtonGlyph(out, canvas, x, badge_y, kBadgeHeightPx, *action, layer + 1u, viewport_w,
+                                               viewport_h);
+                x += bw + kButtonLabelGapPx;
+            } else {
+                (void)DrawText(out, canvas, x, text_y, kHintFontPx, hint.button, pal.accent, layer + 2u, viewport_w,
+                               viewport_h);
+                x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.button, kHintFontPx)) +
+                     kButtonLabelGapPx;
+            }
         }
         if (!hint.label.empty() && x < max_x) {
-            (void)DrawText(out, canvas, x, y, kHintFontPx, hint.label, pal.text, layer + 2u, viewport_w, viewport_h);
+            (void)DrawText(out, canvas, x, text_y, kHintFontPx, hint.label, pal.text, layer + 2u, viewport_w,
+                           viewport_h);
             x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.label, kHintFontPx)) + kGapPx;
         }
     }

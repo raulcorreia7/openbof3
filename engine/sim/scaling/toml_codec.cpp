@@ -1,4 +1,5 @@
 #include <engine/core/strings.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
 #include <array>
@@ -7,7 +8,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <toml++/toml.hpp>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -191,10 +191,10 @@ void SetError(std::string* error_out, std::string msg) {
 }
 
 template <typename T>
-[[nodiscard]] bool ReadTypedNode(const toml::node& node, T& out, T min_val, T max_val, std::string_view section,
+[[nodiscard]] bool ReadTypedNode(const core::toml::Value& node, T& out, T min_val, T max_val, std::string_view section,
                                  std::string_view key, std::string* error_out) {
     if constexpr (std::is_floating_point_v<T>) {
-        const auto val = node.value<double>();
+        const auto val = node.AsF64();
         if (!val || !std::isfinite(*val)) {
             SetError(error_out, std::string(section) + "." + std::string(key) + ": expected finite number");
             return false;
@@ -206,11 +206,11 @@ template <typename T>
         out = static_cast<T>(*val);
         return true;
     } else {
-        if (!node.is_integer()) {
+        if (!node.IsI64()) {
             SetError(error_out, std::string(section) + "." + std::string(key) + ": expected integer");
             return false;
         }
-        const auto val = node.value<core::i64>();
+        const auto val = node.AsI64();
         if (!val || *val < static_cast<core::i64>(min_val) || *val > static_cast<core::i64>(max_val)) {
             SetError(error_out, std::string(section) + "." + std::string(key) + ": integer out of range");
             return false;
@@ -221,9 +221,9 @@ template <typename T>
 }
 
 template <typename Struct, typename Tuple, core::usize... Is>
-[[nodiscard]] bool TryApplyFieldImpl(std::string_view key, const toml::node& node, Struct& target, const Tuple& specs,
-                                     std::string_view section, bool& matched, std::string* error_out,
-                                     std::index_sequence<Is...>) {
+[[nodiscard]] bool TryApplyFieldImpl(std::string_view key, const core::toml::Value& node, Struct& target,
+                                     const Tuple& specs, std::string_view section, bool& matched,
+                                     std::string* error_out, std::index_sequence<Is...>) {
     bool ok = true;
     auto check_one = [&](const auto& spec) {
         if (spec.key == key) {
@@ -238,16 +238,14 @@ template <typename Struct, typename Tuple, core::usize... Is>
 constexpr core::usize kEnemyRuleMetaKeyCount = 5U;
 constexpr core::i64 kMaxEnemyTypeId = 255;
 constexpr core::i64 kMaxEncounterIdCount = 512;
-constexpr int kTomlFloatPrecision = 15;
 
 template <typename Struct, typename Tuple>
-[[nodiscard]] bool ParseTableFields(const toml::table& tbl, Struct& target, const Tuple& specs,
+[[nodiscard]] bool ParseTableFields(const core::toml::Table& tbl, Struct& target, const Tuple& specs,
                                     std::string_view section, std::string* error_out,
                                     const std::array<std::string_view, kEnemyRuleMetaKeyCount>* skip_keys = nullptr,
                                     bool* any_field_applied = nullptr) {
     constexpr core::usize kCount = std::tuple_size_v<Tuple>;
-    for (const auto& [k, node] : tbl) {
-        const std::string_view key = k.str();
+    for (const auto& [key, node] : tbl.entries) {
         if (skip_keys != nullptr) {
             bool skipped = false;
             for (const std::string_view sk : *skip_keys) {
@@ -266,7 +264,7 @@ template <typename Struct, typename Tuple>
             return false;
         }
         if (!matched) {
-            SetError(error_out, std::string(section) + ": unknown key '" + std::string(key) + "'");
+            SetError(error_out, std::string(section) + ": unknown key '" + key + "'");
             return false;
         }
         if (any_field_applied != nullptr) {
@@ -277,12 +275,11 @@ template <typename Struct, typename Tuple>
 }
 
 template <typename Struct, core::usize N, typename Tuple>
-[[nodiscard]] bool ParseNamedSubtables(const toml::table& parent,
+[[nodiscard]] bool ParseNamedSubtables(const core::toml::Table& parent,
                                        const std::array<std::pair<std::string_view, core::usize>, N>& names,
                                        std::array<Struct, N>& targets, const Tuple& specs, std::string_view parent_name,
                                        std::string* error_out) {
-    for (const auto& [k, node] : parent) {
-        const std::string_view sub_name = k.str();
+    for (const auto& [sub_name, node] : parent.entries) {
         std::optional<core::usize> found_idx;
         for (const auto& [known_name, idx] : names) {
             if (known_name == sub_name) {
@@ -291,15 +288,15 @@ template <typename Struct, core::usize N, typename Tuple>
             }
         }
         if (!found_idx) {
-            SetError(error_out, std::string(parent_name) + ": unknown subsection '" + std::string(sub_name) + "'");
+            SetError(error_out, std::string(parent_name) + ": unknown subsection '" + sub_name + "'");
             return false;
         }
-        const auto* sub_tbl = node.as_table();
+        const auto* sub_tbl = node.AsTable();
         if (sub_tbl == nullptr) {
-            SetError(error_out, std::string(parent_name) + "." + std::string(sub_name) + ": expected table");
+            SetError(error_out, std::string(parent_name) + "." + sub_name + ": expected table");
             return false;
         }
-        const std::string sec_label = std::string(parent_name) + "." + std::string(sub_name);
+        const std::string sec_label = std::string(parent_name) + "." + sub_name;
         if (!ParseTableFields(*sub_tbl, targets[*found_idx], specs, sec_label, error_out)) {
             return false;
         }
@@ -326,11 +323,11 @@ template <typename Struct, core::usize N, typename Tuple>
     return std::nullopt;
 }
 
-[[nodiscard]] bool ParseEnemyRuleTarget(const toml::table& tbl, const std::string& sec, ParsedEnemyScalingRule& rule,
-                                        std::string* error_out) {
+[[nodiscard]] bool ParseEnemyRuleTarget(const core::toml::Table& tbl, const std::string& sec,
+                                        ParsedEnemyScalingRule& rule, std::string* error_out) {
     int target_count = 0;
-    if (const auto* n = tbl.get("all")) {
-        const auto b = n->value<bool>();
+    if (const auto* n = tbl.find("all")) {
+        const auto b = n->AsBool();
         if (!b) {
             SetError(error_out, sec + ".all: expected boolean");
             return false;
@@ -340,26 +337,26 @@ template <typename Struct, core::usize N, typename Tuple>
             ++target_count;
         }
     }
-    if (const auto* n = tbl.get("id")) {
-        const auto v = n->value<core::i64>();
-        if (!n->is_integer() || !v || *v < 0 || *v > kMaxEnemyTypeId) {
+    if (const auto* n = tbl.find("id")) {
+        const auto v = n->AsI64();
+        if (!n->IsI64() || !v || *v < 0 || *v > kMaxEnemyTypeId) {
             SetError(error_out, sec + ".id: expected integer in 0..255");
             return false;
         }
         rule.enemy_type = static_cast<core::u8>(*v);
         ++target_count;
     }
-    if (const auto* n = tbl.get("encounter_id")) {
-        const auto v = n->value<core::i64>();
-        if (!n->is_integer() || !v || *v < 0 || *v >= kMaxEncounterIdCount) {
+    if (const auto* n = tbl.find("encounter_id")) {
+        const auto v = n->AsI64();
+        if (!n->IsI64() || !v || *v < 0 || *v >= kMaxEncounterIdCount) {
             SetError(error_out, sec + ".encounter_id: expected integer in 0..511");
             return false;
         }
         rule.encounter_id = static_cast<int>(*v);
         ++target_count;
     }
-    if (const auto* n = tbl.get("family")) {
-        const auto s = n->value<std::string_view>();
+    if (const auto* n = tbl.find("family")) {
+        const auto s = n->AsString();
         const auto fam = s ? ParseFamilyName(*s) : std::nullopt;
         if (!fam) {
             SetError(error_out, sec + ".family: expected 'dragon' or 'demon'");
@@ -376,13 +373,13 @@ template <typename Struct, core::usize N, typename Tuple>
     return true;
 }
 
-[[nodiscard]] bool ParseEnemyRules(const toml::array& entries, std::vector<ParsedEnemyScalingRule>& out,
+[[nodiscard]] bool ParseEnemyRules(const core::toml::Array& entries, std::vector<ParsedEnemyScalingRule>& out,
                                    std::string* error_out) {
     constexpr std::array<std::string_view, kEnemyRuleMetaKeyCount> kMetaKeys = {
         "all", "id", "encounter_id", "family", "tier",
     };
     for (core::usize i = 0U; i < entries.size(); ++i) {
-        const auto* tbl = entries[i].as_table();
+        const auto* tbl = entries[i].AsTable();
         const std::string sec = "enemies[" + std::to_string(i) + "]";
         if (tbl == nullptr) {
             SetError(error_out, sec + ": expected table");
@@ -392,8 +389,8 @@ template <typename Struct, core::usize N, typename Tuple>
         if (!ParseEnemyRuleTarget(*tbl, sec, rule, error_out)) {
             return false;
         }
-        if (const auto* n = tbl->get("tier")) {
-            const auto s = n->value<std::string_view>();
+        if (const auto* n = tbl->find("tier")) {
+            const auto s = n->AsString();
             const auto t = s ? ParseTierName(*s) : std::nullopt;
             if (!t) {
                 SetError(error_out, sec + ".tier: unknown tier name");
@@ -414,55 +411,38 @@ template <typename Struct, core::usize N, typename Tuple>
     return true;
 }
 
-template <typename T> void WriteTomlValue(core::Str& out, const T& val) {
+template <typename T> [[nodiscard]] core::toml::Value MakeTomlValue(const T& val) {
     if constexpr (std::is_floating_point_v<T>) {
-        const core::usize start = out.size();
-        core::AppendFloat(out, val, kTomlFloatPrecision);
-        const core::StrView num = core::StrView{out}.substr(start);
-        if (num.find('.') == core::StrView::npos && num.find('e') == core::StrView::npos &&
-            num.find('E') == core::StrView::npos) {
-            out += ".0";
-        }
+        return core::toml::Value{static_cast<core::f64>(val)};
     } else if constexpr (std::is_same_v<std::remove_cvref_t<T>, bool>) {
-        out += val ? "true" : "false";
-    } else if constexpr (std::is_integral_v<T>) {
-        core::AppendInt(out, val);
+        return core::toml::Value{val};
     } else {
-        out += val;
+        return core::toml::Value{static_cast<core::i64>(val)};
     }
 }
 
 template <typename Struct, typename Tuple, core::usize... Is>
-void WriteTableFieldsImpl(core::Str& out, const Struct& src, const Tuple& specs, std::index_sequence<Is...>) {
-    auto write_one = [&](const auto& spec) {
-        out.append(spec.key);
-        out.append(" = ");
-        WriteTomlValue(out, src.*(spec.member));
-        out.push_back('\n');
-    };
+void WriteTableFieldsImpl(core::toml::Table& dst, const Struct& src, const Tuple& specs, std::index_sequence<Is...>) {
+    auto write_one = [&](const auto& spec) { dst.Set(spec.key, MakeTomlValue(src.*(spec.member))); };
     (write_one(std::get<Is>(specs)), ...);
 }
 
 template <typename Struct, typename Tuple>
-void WriteSection(core::Str& out, std::string_view header, const Struct& src, const Tuple& specs) {
-    out.push_back('[');
-    out.append(header);
-    out.append("]\n");
-    WriteTableFieldsImpl(out, src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
-    out.push_back('\n');
+void WriteSection(core::toml::Table& root, std::string_view header, const Struct& src, const Tuple& specs) {
+    WriteTableFieldsImpl(root.EnsureTable(header), src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
 }
 
-[[nodiscard]] bool ParseTopLevelSection(std::string_view section, const toml::node& node, ParsedScalingBundle& parsed,
-                                        std::string* error_out) {
+[[nodiscard]] bool ParseTopLevelSection(std::string_view section, const core::toml::Value& node,
+                                        ParsedScalingBundle& parsed, std::string* error_out) {
     if (section == "enemies") {
-        const auto* arr = node.as_array();
+        const auto* arr = node.AsArray();
         if (arr == nullptr) {
             SetError(error_out, "enemies: expected array of tables");
             return false;
         }
         return ParseEnemyRules(*arr, parsed.enemy_rules, error_out);
     }
-    const auto* tbl = node.as_table();
+    const auto* tbl = node.AsTable();
     if (tbl == nullptr) {
         SetError(error_out, std::string(section) + ": expected table");
         return false;
@@ -496,19 +476,17 @@ void WriteSection(core::Str& out, std::string_view header, const Struct& src, co
 
 bool ParseScalingConfigTOML(std::string_view toml_text, const ScalingConfig& base_config,
                             ParsedScalingBundle& out_bundle, std::string* error_out) {
-    toml::table root;
-    try {
-        root = toml::parse(toml_text);
-    } catch (const toml::parse_error& err) {
-        SetError(error_out, std::string("TOML parse error: ") + std::string(err.description()));
+    const auto parsed_root = core::toml::ParseText(toml_text);
+    if (!parsed_root) {
+        SetError(error_out, std::string("TOML parse error: ") + parsed_root.error());
         return false;
     }
 
     ParsedScalingBundle parsed{};
     parsed.config = base_config;
 
-    for (const auto& [k, node] : root) {
-        if (!ParseTopLevelSection(k.str(), node, parsed, error_out)) {
+    for (const auto& [k, node] : parsed_root->entries) {
+        if (!ParseTopLevelSection(k, node, parsed, error_out)) {
             return false;
         }
     }
@@ -552,20 +530,20 @@ void ApplyParsedScalingBundle(const ParsedScalingBundle& bundle, bool reset_enem
 }
 
 std::string SerializeScalingConfigTOML(const ScalingConfig& config) {
-    core::Str out = "# Generated scaling configuration\n\n";
-    WriteSection(out, "dragon_tier", config.dragon_tier, kDragonTierFields);
+    core::toml::Table root;
+    WriteSection(root, "dragon_tier", config.dragon_tier, kDragonTierFields);
     for (const auto& [name, idx] : kCurveNames) {
-        WriteSection(out, "curves." + core::Str(name), config.curves[idx], kScaleCurveFields);
+        WriteSection(root, "curves." + core::Str(name), config.curves[idx], kScaleCurveFields);
     }
     for (const auto& [name, idx] : kTierNames) {
-        WriteSection(out, "enemy_tiers." + core::Str(name), config.enemy_tiers[idx], kEnemyTierFields);
+        WriteSection(root, "enemy_tiers." + core::Str(name), config.enemy_tiers[idx], kEnemyTierFields);
     }
-    WriteSection(out, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
-    WriteSection(out, "combat", config.combat, kCombatBoundsFields);
+    WriteSection(root, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
+    WriteSection(root, "combat", config.combat, kCombatBoundsFields);
     for (const auto& [name, idx] : kDirectorNames) {
-        WriteSection(out, "director." + core::Str(name), config.director[idx], kDirectorModeFields);
+        WriteSection(root, "director." + core::Str(name), config.director[idx], kDirectorModeFields);
     }
-    return out;
+    return "# Generated scaling configuration\n\n" + core::toml::Serialize(root);
 }
 
 } // namespace sim::scaling

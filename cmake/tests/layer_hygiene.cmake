@@ -99,6 +99,8 @@ openbof_forbidden_fixture(cv_in_public_header "engine/core/bad.hpp" "#pragma onc
 openbof_forbidden_fixture(sstream_in_public_header "engine/client/bad.hpp" "#pragma once\n#include <sstream>\n")
 openbof_forbidden_fixture(iostream_in_engine_tu "engine/client/bad.cpp" "#include <iostream>\n")
 openbof_forbidden_fixture(sstream_in_engine_tu "engine/core/bad.cpp" "#include <sstream>\n")
+openbof_forbidden_fixture(tomlpp_outside_core "engine/client/bad_toml.cpp" "#include <toml++/toml.hpp>\n")
+openbof_forbidden_fixture(yyjson_outside_core "engine/modding/bad_json.cpp" "#include <yyjson.h>\n")
 openbof_forbidden_fixture(sdl_in_sim "engine/sim/display.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(filesystem_in_sim "engine/sim/paths.cpp" "#include <filesystem>\n")
 openbof_forbidden_fixture(fstream_in_sim "engine/sim/loader.cpp" "#include <fstream>\n")

@@ -275,6 +275,32 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
           ENGINE_EDITOR_OK);
     CHECK(strcmp(vfs_reply, override_text) == 0);
 
+    /* Non-destructive Studio override-pack export writes a mountable .zip containing pack.toml + overrides. */
+    const char* custom_asset = "{\"custom_type\":\"studio_widget\",\"power\":42}\n";
+    CHECK(engine_editor_vfs_put_override(attached, "assets/custom/widget.json", (const uint8_t*)custom_asset,
+                                         strlen(custom_asset)) == ENGINE_EDITOR_OK);
+    const char* exported_zip = "editor_ffi_test_override_pack.zip";
+    (void)remove(exported_zip);
+    CHECK(engine_editor_export_override_pack(attached, "studio.override", "Studio Override", "1.0.0", exported_zip) ==
+          ENGINE_EDITOR_OK);
+    engine_editor_config_t exported_cfg = cfg;
+    exported_cfg.pack_path = exported_zip;
+    engine_editor_session_t* exported_session = NULL;
+    CHECK(engine_editor_create_standalone(&exported_cfg, &exported_session) == ENGINE_EDITOR_OK);
+    CHECK(exported_session != NULL);
+    uint8_t exported_buf[512];
+    size_t exported_len = 0U;
+    CHECK(engine_editor_vfs_read(exported_session, "assets/custom/widget.json", exported_buf, sizeof(exported_buf),
+                                 &exported_len) == ENGINE_EDITOR_OK);
+    CHECK(exported_len == strlen(custom_asset));
+    CHECK(memcmp(exported_buf, custom_asset, exported_len) == 0);
+    CHECK(engine_editor_vfs_read(exported_session, "pack.toml", exported_buf, sizeof(exported_buf), &exported_len) ==
+          ENGINE_EDITOR_OK);
+    CHECK(exported_len > 0U);
+    engine_editor_destroy(exported_session);
+    (void)remove(exported_zip);
+    CHECK(engine_editor_vfs_clear_override(attached, "assets/custom/widget.json") == ENGINE_EDITOR_OK);
+
     /* Clearing override removes it atomically from the live mount stack. */
     CHECK(engine_editor_vfs_clear_override(attached, "data/live.txt") == ENGINE_EDITOR_OK);
     CHECK(engine_editor_vfs_read(attached, "data/live.txt", vfs_buf, sizeof(vfs_buf), &vfs_len) ==

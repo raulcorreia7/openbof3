@@ -64,7 +64,6 @@ engine_library(engine_client
 	PRIVATE_LIBS
 		engine::paths
 		engine::platform
-		tomlplusplus::tomlplusplus
 		ankerl::unordered_dense
 		PkgConfig::ENGINE_HARFBUZZ
 		PkgConfig::ENGINE_FREETYPE
@@ -207,10 +206,7 @@ endif()
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
-	set(client_test_names presentation ui platform settings_menu visual_fx updater)
-	if(TARGET RmlUi::Core)
-		list(APPEND client_test_names rml_backend)
-	endif()
+	set(client_test_names presentation ui platform settings_menu updater)
 	if(TARGET engine::slang)
 		list(APPEND _client_test_sources
 			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp

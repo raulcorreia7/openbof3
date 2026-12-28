@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
 
 #include <cstddef>
@@ -30,23 +31,23 @@ inline u8 Octet(Bytes bytes, usize offset) {
 }
 
 inline u16 Read16(Bytes bytes, usize offset) {
-    if (offset > bytes.size() || bytes.size() - offset < 2) throw std::runtime_error("truncated little-endian word");
-    return std::to_integer<u32>(bytes[offset]) | (std::to_integer<u32>(bytes[offset + 1]) << kBitsPerByte);
+    const auto value = ::core::ReadLe<u16>(bytes, offset);
+    if (!value) throw std::runtime_error("truncated little-endian word");
+    return *value;
 }
 
 inline u32 Read32(Bytes bytes, usize offset) {
-    auto low = Read16(bytes, offset);
-    return low | (u32{Read16(bytes, offset + 2)} << kBitsPerHalfword);
+    const auto value = ::core::ReadLe<u32>(bytes, offset);
+    if (!value) throw std::runtime_error("truncated little-endian word");
+    return *value;
 }
 
 inline void Put16(Buffer& out, u16 word) {
-    out.push_back(static_cast<std::byte>(word));
-    out.push_back(static_cast<std::byte>(word >> kBitsPerByte));
+    ::core::AppendLe<u16>(out, word);
 }
 
 inline void Put32(Buffer& out, u32 word) {
-    Put16(out, static_cast<u16>(word));
-    Put16(out, static_cast<u16>(word >> kBitsPerHalfword));
+    ::core::AppendLe<u32>(out, word);
 }
 
 } // namespace bof3::assets::formats::wire

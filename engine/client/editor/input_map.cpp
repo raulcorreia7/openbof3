@@ -1,9 +1,9 @@
 #include <engine/client/platform.hpp>
+#include <engine/core/toml/toml.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <iterator>
-#include <toml++/toml.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
   #include <SDL3/SDL.h>
@@ -193,63 +193,44 @@ std::vector<std::pair<u32, Str>> InputActionMap::SummaryLabels() const {
     return out;
 }
 
-namespace {
-
-void AppendTomlQuoted(Str& out, StrView text) {
-    out.push_back('"');
-    for (const c8 ch : text) {
-        if (ch == '\\' || ch == '"') out.push_back('\\');
-        out.push_back(ch);
-    }
-    out.push_back('"');
-}
-
-} // namespace
-
 Str InputActionMap::SerializeToml() const {
-    Str out = "[keyboard]\n";
+    core::toml::Table keyboard;
     for (const auto& [bit, name] : kActionNames) {
-        out.append(name);
-        out.append(" = [");
-        bool first = true;
+        core::toml::Array keys;
         for (const auto& [sc, b] : m_key_bindings) {
-            if (b != bit) continue;
-            if (!first) out.append(", ");
-            first = false;
-            AppendTomlQuoted(out, ScancodeName(sc));
+            if (b == bit) keys.emplace_back(core::toml::Value{ScancodeName(sc)});
         }
-        out.append("]\n");
+        keyboard.Set(name, core::toml::Value{std::move(keys)});
     }
-    return out;
+    core::toml::Table root;
+    root.Set("keyboard", core::toml::Value{std::move(keyboard)});
+    return core::toml::Serialize(root);
 }
 
 bool InputActionMap::LoadToml(StrView content) {
-    try {
-        const auto document = toml::parse(content);
-        const auto* keyboard = document["keyboard"].as_table();
-        if (!keyboard) return false;
-        auto updated = *this;
-        bool changed = false;
-        for (const auto& [key, value] : *keyboard) {
-            const u32 bit = ActionBitFromName(key.str());
-            if (!bit) continue;
-            const auto* codes = value.as_array();
-            if (!codes) return false;
-            updated.ClearKeyBindings(bit);
-            for (const auto& entry : *codes) {
-                const auto name = entry.value<StrView>();
-                if (!name) return false;
-                const auto code = ScancodeFromName(*name);
-                if (!code) return false;
-                updated.AddKeyBinding(code, bit);
-            }
-            changed = true;
+    const auto document = core::toml::ParseText(content);
+    if (!document) return false;
+    const auto* keyboard = document->GetTable("keyboard");
+    if (keyboard == nullptr) return false;
+    auto updated = *this;
+    bool changed = false;
+    for (const auto& [key, value] : keyboard->entries) {
+        const u32 bit = ActionBitFromName(key);
+        if (!bit) continue;
+        const auto* codes = value.AsArray();
+        if (codes == nullptr) return false;
+        updated.ClearKeyBindings(bit);
+        for (const auto& entry : *codes) {
+            const auto name = entry.AsString();
+            if (!name) return false;
+            const auto code = ScancodeFromName(*name);
+            if (!code) return false;
+            updated.AddKeyBinding(code, bit);
         }
-        if (changed) *this = std::move(updated);
-        return changed;
-    } catch (const toml::parse_error&) {
-        return false;
+        changed = true;
     }
+    if (changed) *this = std::move(updated);
+    return changed;
 }
 
 } // namespace client

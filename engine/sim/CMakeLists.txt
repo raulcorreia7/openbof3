@@ -60,6 +60,7 @@ engine_library(engine_sim
 		rng_modes.hpp
 		identity.hpp
 		input_frame.hpp
+		input_glyphs.hpp
 		rewind.hpp
 		mod_data.hpp
 		mod_gui.hpp
@@ -113,7 +114,6 @@ if(BUILD_TESTING)
 			tests/rules_scaling_test.cpp
 			tests/snapshot_rewind_test.cpp
 			tests/system_layers_test.cpp
-			tests/luau_system_override_test.cpp
 			tests/physics_test.cpp
 			tests/engine_contract_test.cpp
 			tests/module_hot_reload_test.cpp

@@ -54,6 +54,7 @@ flowchart LR
     engine_core --> engine_io
     engine_core --> engine_math
     engine_core --> engine_platform_os
+    engine_core --> engine_text_codecs
     engine_io --> engine_primitives
     engine_math --> engine_scalars
     engine_modding --> engine_sim
@@ -73,9 +74,11 @@ flowchart LR
     engine_scalars
     engine_scaling --> engine_scalars
     engine_scaling_toml --> engine_scaling
+    engine_scaling_toml --> engine_text_codecs
     engine_sim --> engine_core
     engine_sim --> engine_game_sdk
     engine_slang --> engine_core
+    engine_text_codecs --> engine_primitives
     host_android_bridge --> engine_core
     host_desktop --> engine_client
     host_desktop --> engine_modding
@@ -99,6 +102,7 @@ flowchart LR
     engine_game_sdk
     engine_pack --> engine_io
     engine_pack --> engine_primitives
+    engine_pack --> engine_text_codecs
     engine_sdk --> engine_pack
     engine_sdk --> engine_sdk_api
     engine_sdk_api --> engine_core
@@ -113,6 +117,7 @@ flowchart LR
     engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_sim(["engine_sim"])
+    engine_text_codecs(["engine_text_codecs"])
 ```
 
 ### Game modules and standalone libraries
@@ -153,6 +158,7 @@ flowchart LR
     bof3_emi --> bof3_gameplay
     bof3_emi --> engine_io
     bof3_formats --> content_localization
+    bof3_formats --> engine_primitives
     bof3_formats_mounted --> bof3_formats
     bof3_formats_mounted --> engine_io
     bof3_importer --> bof3_codecs
@@ -163,6 +169,7 @@ flowchart LR
     bof3_importer --> engine_paths
     bof3_importer --> engine_platform
     content_data --> engine_scalars
+    content_data --> engine_text_codecs
     content_localization --> engine_scalars
     openbof_ffi --> bof3_formats
     bof3_codecs(["bof3_codecs"])
@@ -173,7 +180,9 @@ flowchart LR
     engine_io(["engine_io"])
     engine_paths(["engine_paths"])
     engine_platform(["engine_platform"])
+    engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
+    engine_text_codecs(["engine_text_codecs"])
 ```
 
 <!-- /dependencies -->

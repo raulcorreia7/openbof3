@@ -99,7 +99,7 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
     }
     SyncViewportForFrame();
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    if (m_present.rml_ui.IsInitialized()) {
+    if (m_present.rml_ui.IsInitialized() && !m_present.media.PlayingMovie()) {
         if (m_present.rml_viewport != m_session.window_size) {
             m_present.rml_viewport = m_session.window_size;
             m_present.rml_frame.InvalidateCache();

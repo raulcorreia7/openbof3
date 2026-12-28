@@ -2,11 +2,14 @@
 #include <engine/core/json/json.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/utf8.hpp>
 #include <engine/core/vfs/dev_overlay.hpp>
 #include <engine/core/vfs/path.hpp>
 #include <engine/core/vfs/text.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/core/zip/writer.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/files.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -1054,6 +1057,77 @@ engine_editor_status_t engine_editor_vfs_clear_override(engine_editor_session_t*
     return internal::GuardedCall(session, [&]() -> engine_editor_status_t {
         const core::StrView view = path != nullptr ? core::StrView{path} : core::StrView{};
         return internal::MutateVfsOverride(*session, view, nullptr, 0u, true);
+    });
+}
+
+engine_editor_status_t engine_editor_export_override_pack(const engine_editor_session_t* session, const char* pack_id,
+                                                          const char* pack_name, const char* pack_version,
+                                                          const char* out_zip_path) {
+    const auto st = internal::CheckSession(session);
+    if (st != ENGINE_EDITOR_OK) return st;
+    if (pack_id == nullptr || pack_id[0] == '\0' || pack_version == nullptr || pack_version[0] == '\0' ||
+        out_zip_path == nullptr || out_zip_path[0] == '\0') {
+        return internal::SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid override pack export arguments");
+    }
+    const core::StrView id_view{pack_id};
+    const bool valid_id = std::ranges::all_of(id_view, [](char ch) noexcept {
+        return core::IsAsciiAlpha(ch) || core::IsAsciiDigit(ch) || ch == '_' || ch == '-' || ch == '.';
+    });
+    if (!valid_id) {
+        return internal::SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid pack_id characters");
+    }
+    return internal::GuardedCall(session, [&]() -> engine_editor_status_t {
+        const core::StrView name_view =
+            (pack_name != nullptr && pack_name[0] != '\0') ? core::StrView{pack_name} : id_view;
+        core::toml::Table manifest;
+        manifest.Set("schema_version", core::toml::Value{core::i64{1}});
+        manifest.Set("format_version", core::toml::Value{core::i64{1}});
+        manifest.Set("id", core::toml::Value{core::Str{id_view}});
+        manifest.Set("name", core::toml::Value{core::Str{name_view}});
+        manifest.Set("version", core::toml::Value{core::Str{pack_version}});
+        manifest.Set("kind", core::toml::Value{core::Str{"mod"}});
+        manifest.Set("sdk_api_version", core::toml::Value{core::Str{"1.0.0"}});
+        const core::Str manifest_toml = core::toml::Serialize(manifest);
+
+        const core::Str prototypes_toml = internal::ExportPrototypesToml(session->luau->Prototypes());
+        const auto vfs_state = internal::LoadVfsState(*session);
+
+        std::vector<std::pair<core::Str, core::ByteSpan>> ordered;
+        bool has_manifest_override = false;
+        bool has_proto_override = false;
+        if (vfs_state) {
+            ordered.reserve(vfs_state->overrides.size() + 2u);
+            for (const auto& [path, data] : vfs_state->overrides) {
+                if (path == "pack.toml") has_manifest_override = true;
+                if (path == "data/prototypes.toml") has_proto_override = true;
+                ordered.emplace_back(path, core::ByteSpan{data.data(), data.size()});
+            }
+        }
+        if (!has_manifest_override) {
+            ordered.emplace_back(
+                core::Str{"pack.toml"},
+                core::ByteSpan{reinterpret_cast<const core::byte*>(manifest_toml.data()), manifest_toml.size()});
+        }
+        if (!has_proto_override && !prototypes_toml.empty()) {
+            ordered.emplace_back(
+                core::Str{"data/prototypes.toml"},
+                core::ByteSpan{reinterpret_cast<const core::byte*>(prototypes_toml.data()), prototypes_toml.size()});
+        }
+        std::ranges::sort(ordered, {}, &std::pair<core::Str, core::ByteSpan>::first);
+
+        std::vector<io::ZipWriteEntry> entries;
+        entries.reserve(ordered.size());
+        for (const auto& [path, span] : ordered) {
+            entries.push_back(io::ZipWriteEntry{path, span, io::ZipCompression::Deflate});
+        }
+        const auto zip_bytes = io::WriteZipBytes(entries);
+        if (!zip_bytes) {
+            return internal::SetError(session, ENGINE_EDITOR_IO_ERROR, "failed to encode override pack zip");
+        }
+        platform::ReplaceFile(core::PathFromUtf8(out_zip_path),
+                              core::StrView{reinterpret_cast<const char*>(zip_bytes->data()), zip_bytes->size()});
+        internal::ClearError(session);
+        return ENGINE_EDITOR_OK;
     });
 }
 

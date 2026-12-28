@@ -235,9 +235,7 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
     constexpr f32 kGameOverFontPx = 11.0f;
     constexpr u32 kOverlayLayerOffset = 3u;
     constexpr ui::ChromeRect kDefRect{64.0f, 84.0f, 192.0f, 56.0f};
-    constexpr f32 kDefTitleX = 114.0f;
     constexpr f32 kDefTitleY = 98.0f;
-    constexpr f32 kDefPromptX = 84.0f;
     constexpr f32 kDefPromptY = 118.0f;
 
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
@@ -258,11 +256,17 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
                                  canvas, pal,     viewport_w, viewport_h, ui::kDefaultTextLayer + kOverlayLayerOffset};
         RenderBattleVictoryWindow(ctx);
     } else if (battle.phase == BattlePhase::Defeat) {
+        constexpr StrView kDefTitle = "Game Over";
+        constexpr StrView kDefPrompt = "Press Confirm to Return";
+        const f32 title_w = ui::MeasureProportionalTextPx(presenter.FontMetrics(), kDefTitle, kGameOverFontPx);
+        const f32 prompt_w = ui::MeasureProportionalTextPx(presenter.FontMetrics(), kDefPrompt, kSmallFontPx);
+        const f32 title_x = kDefRect.x + std::max(8.0f, (kDefRect.w - title_w) * 0.5f);
+        const f32 prompt_x = kDefRect.x + std::max(8.0f, (kDefRect.w - prompt_w) * 0.5f);
         presenter.DrawWindow(out, skin, canvas, kDefRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
-        (void)presenter.DrawText(out, canvas, kDefTitleX, kDefTitleY, kGameOverFontPx, "Game Over", kHurtFlashColor,
+        (void)presenter.DrawText(out, canvas, title_x, kDefTitleY, kGameOverFontPx, kDefTitle, kHurtFlashColor,
                                  ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, canvas, kDefPromptX, kDefPromptY, kSmallFontPx, "Press Confirm to Return",
-                                 pal.text, ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, canvas, prompt_x, kDefPromptY, kSmallFontPx, kDefPrompt, pal.text,
+                                 ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
     }
 }
 
@@ -360,25 +364,35 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                               kMinigameHudRect, ui::kDefaultWindowLayer);
+    const field::FishingPhase phase = fishing.controller.Phase();
     const f32 tension = std::clamp(fishing.controller.Tension(), 0.0f, 1.0f);
+    const bool line_in_water =
+        (phase == field::FishingPhase::CastRadar || phase == field::FishingPhase::UnderwaterWait ||
+         phase == field::FishingPhase::HookedReel);
     const auto tension_pct = static_cast<u32>(std::lround(tension * kPercentScale));
     const auto depth_pct =
         static_cast<u32>(std::lround(std::clamp(fishing.controller.LureDepth(), 0.0f, 1.0f) * kPercentScale));
-    const auto line = FormatStack("Spot {} {} R#{} L#{} D:{}% Fish:{} T:{}%", fishing.controller.ActiveSpot() + 1u,
-                                  FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.SelectedRodId(),
-                                  fishing.controller.SelectedLureId(), depth_pct,
-                                  fishing.controller.ActiveFish().size(), tension_pct);
+    const auto line = line_in_water
+                          ? FormatStack("Spot {} {} R#{} L#{} D:{}% Fish:{} T:{}%",
+                                        fishing.controller.ActiveSpot() + 1u, FishingPhaseLabel(phase),
+                                        fishing.controller.SelectedRodId(), fishing.controller.SelectedLureId(),
+                                        depth_pct, fishing.controller.ActiveFish().size(), tension_pct)
+                          : FormatStack("Spot {} {} R#{} L#{} Fish:{}", fishing.controller.ActiveSpot() + 1u,
+                                        FishingPhaseLabel(phase), fishing.controller.SelectedRodId(),
+                                        fishing.controller.SelectedLureId(), fishing.controller.ActiveFish().size());
     (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
                                                   kMinigameHudRect.x + kHudTextPaddingX,
                                                   kMinigameHudRect.y + kHudTextPaddingY, kCompactHudFontPx, line.View(),
                                                   kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
-    StrView fish_prompt = "Confirm: Next";
-    if (fishing.controller.Phase() == field::FishingPhase::CastRadar) {
+    StrView fish_prompt = "Select";
+    if (phase == field::FishingPhase::CastRadar) {
         fish_prompt = "Cast";
-    } else if (fishing.controller.Phase() == field::FishingPhase::UnderwaterWait) {
+    } else if (phase == field::FishingPhase::UnderwaterWait) {
         fish_prompt = "Tech Rhythm";
-    } else if (fishing.controller.Phase() == field::FishingPhase::HookedReel) {
+    } else if (phase == field::FishingPhase::HookedReel) {
         fish_prompt = "Reel / Slack";
+    } else if (phase == field::FishingPhase::CatchCard) {
+        fish_prompt = "Continue";
     }
     const std::array<ui::RetailUiPresenter::FooterHint, 2> fish_hints{{
         {"[X]", fish_prompt},
@@ -398,8 +412,10 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     constexpr f32 kFishY = 164.0f;
     constexpr f32 kFishW = 24.0f;
     constexpr f32 kFishH = 16.0f;
-    ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
-                                     kTensionGaugeColor, ui::kDefaultGaugeLayer);
+    if (phase == field::FishingPhase::HookedReel || tension > 0.0f) {
+        ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
+                                         kTensionGaugeColor, ui::kDefaultGaugeLayer);
+    }
     (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Angler, 0u, canvas,
                                                        kAnglerRect, kWhiteColor, ui::kDefaultWindowLayer + 2u);
     (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Lures, 0u, canvas,
@@ -548,29 +564,31 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
     constexpr f32 kSmallPx = 7.5f;
     constexpr f32 kBadgePadX = 6.0f;
-    constexpr f32 kBadgePadY = 4.0f;
     constexpr f32 kBossTextPadY = 3.0f;
 
     if (layout.show_encounter_badge) {
         const ui::ChromeRect rect{layout.encounter_rect.x, layout.encounter_rect.y, layout.encounter_rect.w,
                                   layout.encounter_rect.h};
+        const f32 text_y = rect.y + (rect.h - kSmallPx) * 0.5f;
         m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
-        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, text_y, kSmallPx,
                                                       layout.encounter_text.View(), kWhiteColor, kOverlayTextLayer,
                                                       m_viewport_w, m_viewport_h);
     }
 
     if (layout.show_dt_badge) {
         const ui::ChromeRect rect{layout.dt_rect.x, layout.dt_rect.y, layout.dt_rect.w, layout.dt_rect.h};
+        const f32 text_y = rect.y + (rect.h - kSmallPx) * 0.5f;
         m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
-        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, text_y, kSmallPx,
                                                       layout.dt_text.View(), kWhiteColor, kOverlayTextLayer,
                                                       m_viewport_w, m_viewport_h);
     }
     if (layout.show_toast) {
         const ui::ChromeRect rect{layout.toast_rect.x, layout.toast_rect.y, layout.toast_rect.w, layout.toast_rect.h};
+        const f32 text_y = rect.y + (rect.h - kSmallPx) * 0.5f;
         m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
-        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, text_y, kSmallPx,
                                                       layout.toast_text, kWhiteColor, kOverlayTextLayer, m_viewport_w,
                                                       m_viewport_h);
     }

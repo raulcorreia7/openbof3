@@ -204,12 +204,16 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
         }
     }
     const bool start_sel = (m_config_row == kConfigRowCount - 1u);
-    (void)presenter.DrawText(out, c, detail::kConfigStartX, detail::kConfigStartY, detail::kFontPx, "Start",
+    constexpr StrView kStartLabel = "Start";
+    const f32 start_w = ui::MeasureProportionalTextPx(presenter.FontMetrics(), kStartLabel, detail::kFontPx);
+    const f32 start_x = detail::kConfigWindowRect.x + std::max(8.0f, (detail::kConfigWindowRect.w - start_w) * 0.5f);
+    (void)presenter.DrawText(out, c, start_x, detail::kConfigStartY, detail::kFontPx, kStartLabel,
                              start_sel ? sel_lbl : idle_lbl, detail::kLayerText, viewport_w, viewport_h);
     const f32 cy = start_sel ? detail::kConfigCursorStartY
                              : (detail::kConfigRowStartY + static_cast<f32>(m_config_row) * detail::kConfigRowStepY +
                                 detail::kConfigCursorRowOffsetY);
-    presenter.DrawHandCursor(out, c, start_sel ? detail::kConfigCursorStartX : detail::kConfigCursorRowX, cy,
+    constexpr f32 kStartCursorGapPx = 20.0f;
+    presenter.DrawHandCursor(out, c, start_sel ? (start_x - kStartCursorGapPx) : detail::kConfigCursorRowX, cy,
                              detail::kFontPx, m_tick, detail::kLayerCursor);
 }
 

@@ -4,6 +4,7 @@
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
 // SDL_Gamepad input seam, and DebugHUDRegistry.
 
+#include <engine/core/math/primitives_2d.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/strings.hpp>
@@ -47,12 +48,7 @@ enum class FlexAlign : u8 {
     Stretch,
 };
 
-struct UIRect {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 w = 0.0f;
-    f32 h = 0.0f;
-};
+using UIRect = core::Rect;
 
 struct UIStyle {
     FlexDirection direction = FlexDirection::Row;
@@ -125,6 +121,13 @@ struct GlyphBitmap {
     std::vector<u8> coverage;
 };
 
+struct FontMetrics {
+    f32 ascent = 0.0f;
+    f32 descent = 0.0f;
+    f32 line_height = 0.0f;
+    f32 x_height = 0.0f;
+};
+
 class TextShaper {
 public:
     TextShaper();
@@ -134,7 +137,10 @@ public:
     TextShaper& operator=(const TextShaper&) = delete;
 
     [[nodiscard]] bool LoadFontFile(StrView ttf_path, u32 pixel_size = kDefaultFontPixelSizePx);
+    [[nodiscard]] bool LoadFontMemory(core::ByteSpan font_bytes, u32 pixel_size = kDefaultFontPixelSizePx);
     [[nodiscard]] bool AddFallbackFont(StrView ttf_path);
+    [[nodiscard]] bool AddFallbackFontMemory(core::ByteSpan font_bytes);
+    [[nodiscard]] FontMetrics Metrics() const noexcept;
     [[nodiscard]] Opt<GlyphBitmap> RasterizeGlyph(u32 glyph_id, u32 font_index = 0) const;
     [[nodiscard]] ShapedRun ShapeUtf8(StrView utf8_text, bool rtl = false) const;
 

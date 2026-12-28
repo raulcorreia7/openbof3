@@ -29,7 +29,7 @@ engine_library(engine_scaling_toml
 	PUBLIC_LIBS
 		engine::scaling
 	PRIVATE_LIBS
-		tomlplusplus::tomlplusplus
+		engine::text_codecs
 )
 
 if(BUILD_TESTING)

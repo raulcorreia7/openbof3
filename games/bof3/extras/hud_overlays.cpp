@@ -26,12 +26,13 @@ ExtraHudOverlayLayout BuildExtraHudOverlayLayout(const OverlayFramePlan& plan, c
                                                  const ExtraHudBossInfo& boss,
                                                  const ExtraHudEncounterInfo& encounter) noexcept {
     ExtraHudOverlayLayout out{};
-    if (plan.allow_dragon_tier_badge && settings.show_dragon_tier_badge &&
+    const bool enhanced_allowed = !settings.vanilla_caps;
+    if (enhanced_allowed && plan.allow_dragon_tier_badge && settings.show_dragon_tier_badge &&
         (scaling.dragon_tier > 0 || scaling.active_curve != sim::scaling::ScaleCurve::Off)) {
         out.show_dt_badge = true;
         FormatInto(out.dt_text, "DT {}", scaling.dragon_tier);
     }
-    if (plan.allow_gameplay_hud && encounter.enabled && encounter.active) {
+    if (enhanced_allowed && plan.allow_gameplay_hud && encounter.enabled && encounter.active) {
         out.show_encounter_badge = true;
         out.encounter_danger_ratio = std::clamp(encounter.danger_ratio, 0.0f, 1.0f);
         constexpr f32 kEncounterDangerThreshold = 0.8f;
@@ -47,7 +48,8 @@ ExtraHudOverlayLayout BuildExtraHudOverlayLayout(const OverlayFramePlan& plan, c
         out.show_toast = true;
         out.toast_text = toast.View();
     }
-    if (plan.allow_gameplay_hud && settings.show_boss_hp_bar && boss.active && boss.max_hp > 0 && boss.hp > 0) {
+    if (enhanced_allowed && plan.allow_gameplay_hud && settings.show_boss_hp_bar && boss.active && boss.max_hp > 0 &&
+        boss.hp > 0) {
         out.show_boss_bar = true;
         out.boss_hp_ratio = std::clamp(static_cast<f32>(boss.hp) / static_cast<f32>(boss.max_hp), 0.0f, 1.0f);
         const StrView name = boss.name.empty() ? StrView{"Boss"} : boss.name;

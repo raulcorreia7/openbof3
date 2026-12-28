@@ -215,7 +215,20 @@ f32 MeasureProportionalTextPx(const BitmapFontMetrics& metrics, StrView text, f3
     while (!cursor.empty()) {
         const char ch = cursor.front();
         const auto cell = NextRetailGlyphCell(cursor);
-        if (!cell) break;
+        if (!cell) {
+            if (ch == ':') {
+                StrView dot = ".";
+                if (const auto dot_cell = NextRetailGlyphCell(dot)) {
+                    width += static_cast<f32>(metrics.glyphs[*dot_cell].advance) * scale;
+                } else {
+                    width += static_cast<f32>(metrics.space_advance) * scale;
+                }
+            } else {
+                width += static_cast<f32>(metrics.space_advance) * scale;
+            }
+            prev_ascii = '\0';
+            continue;
+        }
         if (prev_ascii != '\0') {
             width += BitmapFontMetrics::KerningPx(prev_ascii, ch) * scale;
         }

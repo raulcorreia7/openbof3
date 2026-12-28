@@ -154,6 +154,11 @@ ENGINE_EDITOR_API engine_editor_status_t engine_editor_vfs_put_override(engine_e
 ENGINE_EDITOR_API engine_editor_status_t engine_editor_vfs_clear_override(engine_editor_session_t* session,
                                                                           const char* path);
 
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_export_override_pack(const engine_editor_session_t* session,
+                                                                            const char* pack_id, const char* pack_name,
+                                                                            const char* pack_version,
+                                                                            const char* out_zip_path);
+
 ENGINE_EDITOR_API engine_editor_status_t engine_editor_get_camera(const engine_editor_session_t* session,
                                                                   engine_editor_camera_t* out_camera);
 

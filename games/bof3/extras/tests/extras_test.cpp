@@ -69,6 +69,16 @@ TEST_CASE("bof3_extras DevRoom map, roster, and HUD overlay planner are self-con
     CHECK(layout.toast_text == "Saved!");
     CHECK(layout.show_boss_bar);
     CHECK(layout.boss_hp_ratio == doctest::Approx(0.5f));
+
+    // Vanilla mode hides enhanced HUD badges while still allowing active gameplay notices.
+    settings.vanilla_caps = true;
+    const auto vanilla_layout =
+        BuildExtraHudOverlayLayout(plan, settings, scaling, toast, ExtraHudBossInfo{true, "Myria", 5000, 10000},
+                                   ExtraHudEncounterInfo{true, true, 100u, 0.5f});
+    CHECK_FALSE(vanilla_layout.show_dt_badge);
+    CHECK_FALSE(vanilla_layout.show_encounter_badge);
+    CHECK_FALSE(vanilla_layout.show_boss_bar);
+    CHECK(vanilla_layout.show_toast);
 }
 
 TEST_CASE("bof3_extras RewardOptions defaults, toggles, level locks, and clamping") {
