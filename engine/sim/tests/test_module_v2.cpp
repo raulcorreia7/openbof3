@@ -177,6 +177,59 @@ const GameModuleApi kModuleApi{
     &ModDeserializeState,
 };
 
+bool FailingRestoreOnLoad(const EngineServices* services, bool) {
+    if (!engine_validate_services_abi(services)) return false;
+    // Attempt to mutate render, audio, UI, and HUD during staging; must never leak to live bridge on failure.
+    if (services->render != nullptr) {
+        const EngineCamera bad_cam{{999.0f, 999.0f, 999.0f},
+                                   {0.0f, 0.0f, 0.0f},
+                                   {0.0f, 0.0f, 0.0f, 1.0f},
+                                   99.0f,
+                                   2.0f,
+                                   0.1f,
+                                   500.0f,
+                                   77u,
+                                   true};
+        (void)services->render->set_camera(services->host, &bad_cam);
+        static const u8 pixels[4] = {0xAAu, 0xBBu, 0xCCu, 0xFFu};
+        const EngineTexture tex{9999u, 1u, 1u, pixels, sizeof(pixels), true};
+        (void)services->render->upload_texture(services->host, &tex);
+    }
+    if (services->audio != nullptr) {
+        (void)services->audio->play_music(services->host, 9999u, 1.0f, true);
+    }
+    if (services->ui != nullptr) {
+        (void)services->ui->show_screen(services->host, "corrupted_candidate_screen");
+    }
+    if (services->submit_hud != nullptr) {
+        EngineFrameHud hud{};
+        hud.active_mode = "CORRUPTED_CANDIDATE";
+        hud.status_banner = "SHOULD_NOT_LEAK";
+        (void)services->submit_hud(services->host, &hud);
+    }
+    return true;
+}
+
+bool FailingRestoreDeserialize(const EngineServices*, const EngineStateView*) {
+    return false;
+}
+
+const GameModuleApi kFailingRestoreApi{
+    ENGINE_CONTRACT_ABI_VERSION,
+    static_cast<u32>(sizeof(GameModuleApi)),
+    2u,
+    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
+    "contract.module.rev2.fail_restore",
+    "2.0.0",
+    &FailingRestoreOnLoad,
+    nullptr,
+    &ModOnUnload,
+    &ModOnTick,
+    nullptr,
+    &ModSerializeState,
+    &FailingRestoreDeserialize,
+};
+
 } // namespace
 
 extern "C" {
@@ -185,5 +238,13 @@ __attribute__((visibility("default")))
 #endif
 const GameModuleApi* engine_game_module_get_api(void) {
     return &kModuleApi;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((visibility("default")))
+#endif
+const GameModuleApi*
+engine_game_module_get_failing_restore_api(void) { // NOLINT(readability-identifier-naming) -- C11 ABI test export
+    return &kFailingRestoreApi;
 }
 }

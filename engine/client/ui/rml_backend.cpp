@@ -9,7 +9,6 @@
 
 #if defined(ENGINE_HAS_RMLUI)
   #include <RmlUi/Core.h>
-  #include <fstream>
 #endif
 
 namespace client {
@@ -17,6 +16,17 @@ namespace client {
 #if defined(ENGINE_HAS_RMLUI)
 
 namespace {
+
+constexpr core::u8 kWhiteChannel = 255u;
+constexpr core::u32 kDefaultFontSizePx = 16u;
+constexpr core::i32 kMinFontSizePx = 6;
+constexpr core::i32 kMaxFontSizePx = 256;
+constexpr float kFontAscentRatio = 0.80f;
+constexpr float kFontDescentRatio = 0.20f;
+constexpr float kFontLineSpacingRatio = 1.25f;
+constexpr float kFontUnderlinePosRatio = 0.12f;
+constexpr float kFontUnderlineThicknessRatio = 0.06f;
+constexpr int kQuadBottomLeftIndex = 3;
 
 struct StoredGeometry {
     std::vector<RmlVertex> vertices{};
@@ -120,7 +130,8 @@ public:
 
     Rml::TextureHandle LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String&) override {
         texture_dimensions = Rml::Vector2i{1, 1};
-        StoredTexture tex{.width = 1, .height = 1, .rgba = {255u, 255u, 255u, 255u}};
+        StoredTexture tex{
+            .width = 1, .height = 1, .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel}};
         const core::u64 id = m_next_texture_id++;
         m_textures.emplace(id, std::move(tex));
         return static_cast<Rml::TextureHandle>(id);
@@ -165,27 +176,27 @@ public:
 
     bool LoadFontFace(const Rml::String& file_name, int, bool, Rml::Style::FontWeight) override {
         if (file_name.empty()) return false;
-        m_loaded_font = m_shaper.LoadFontFile(file_name, 16u);
+        m_loaded_font = m_shaper.LoadFontFile(file_name, kDefaultFontSizePx);
         return m_loaded_font;
     }
 
     Rml::FontFaceHandle GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight,
                                           int size) override {
-        const core::i32 clamped = std::clamp(size, 6, 256);
+        const core::i32 clamped = std::clamp(size, kMinFontSizePx, kMaxFontSizePx);
         const auto existing = m_size_to_handle.find(clamped);
         if (existing != m_size_to_handle.end()) return existing->second;
 
         FaceRecord rec{};
         rec.size_px = clamped;
         rec.metrics.size = clamped;
-        rec.metrics.ascent = static_cast<float>(clamped) * 0.80f;
-        rec.metrics.descent = static_cast<float>(clamped) * 0.20f;
-        rec.metrics.line_spacing = static_cast<float>(clamped) * 1.25f;
+        rec.metrics.ascent = static_cast<float>(clamped) * kFontAscentRatio;
+        rec.metrics.descent = static_cast<float>(clamped) * kFontDescentRatio;
+        rec.metrics.line_spacing = static_cast<float>(clamped) * kFontLineSpacingRatio;
         rec.metrics.x_height = static_cast<float>(clamped) * 0.50f;
-        rec.metrics.underline_position = static_cast<float>(clamped) * 0.12f;
-        rec.metrics.underline_thickness = std::max(1.0f, static_cast<float>(clamped) * 0.06f);
+        rec.metrics.underline_position = static_cast<float>(clamped) * kFontUnderlinePosRatio;
+        rec.metrics.underline_thickness = std::max(1.0f, static_cast<float>(clamped) * kFontUnderlineThicknessRatio);
 
-        const Rml::FontFaceHandle handle = static_cast<Rml::FontFaceHandle>(m_next_face_id++);
+        const auto handle = static_cast<Rml::FontFaceHandle>(m_next_face_id++);
         m_faces.emplace(handle, rec);
         m_size_to_handle.emplace(clamped, handle);
         return handle;
@@ -223,7 +234,7 @@ public:
             Rml::Vertex{{x1, y1}, colour, {1.0f, 1.0f}},
             Rml::Vertex{{x0, y1}, colour, {0.0f, 1.0f}},
         };
-        mesh.indices = {0, 1, 2, 0, 2, 3};
+        mesh.indices = {0, 1, 2, 0, 2, kQuadBottomLeftIndex};
 
         Rml::TexturedMesh textured{};
         textured.mesh = std::move(mesh);
@@ -276,21 +287,11 @@ public:
     void SetLoader(RmlFileLoader loader) noexcept { m_loader = loader; }
 
     Rml::FileHandle Open(const Rml::String& path) override {
+        if (m_loader.read == nullptr) return 0;
         core::Str data{};
         const core::Str normalized = NormalizePath(path);
-        bool ok = false;
-        if (m_loader.read != nullptr) {
-            ok = m_loader.read(m_loader.ctx, normalized, data);
-        }
-        if (!ok) {
-            std::ifstream in(normalized, std::ios::binary);
-            if (in.good()) {
-                data.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                ok = true;
-            }
-        }
-        if (!ok) return 0;
-        const Rml::FileHandle handle = static_cast<Rml::FileHandle>(m_next_handle++);
+        if (!m_loader.read(m_loader.ctx, normalized, data)) return 0;
+        const auto handle = static_cast<Rml::FileHandle>(m_next_handle++);
         m_open_files.emplace(handle, OpenFile{std::move(data), 0u});
         return handle;
     }
@@ -456,7 +457,7 @@ void RmlUiHost::AdvanceClock(core::f64 dt_seconds) noexcept {
     if (m_impl != nullptr) m_impl->system.Advance(dt_seconds);
 }
 
-bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
+bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) const {
     if (!IsInitialized()) return false;
     return Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
 }
@@ -485,7 +486,7 @@ void RmlUiHost::UnloadAllDocuments() {
 
 core::i32 RmlUiHost::MeasureTextWidth(core::StrView text, core::i32 font_size_px) const {
     if (!m_impl) return 0;
-    return m_impl->font.MeasureUtf8(text, std::clamp(font_size_px, 6, 256));
+    return m_impl->font.MeasureUtf8(text, std::clamp(font_size_px, kMinFontSizePx, kMaxFontSizePx));
 }
 
 void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
@@ -516,7 +517,7 @@ bool RmlUiHost::IsInitialized() const noexcept {
 }
 void RmlUiHost::Resize(core::i32, core::i32) {}
 void RmlUiHost::AdvanceClock(core::f64) noexcept {}
-bool RmlUiHost::LoadFontFace(core::StrView, bool) {
+bool RmlUiHost::LoadFontFace(core::StrView, bool) const {
     return false;
 }
 bool RmlUiHost::LoadDocument(core::StrView) {
@@ -541,6 +542,7 @@ void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width
     const core::f32 inv_w = 1.0f / static_cast<core::f32>(viewport_width);
     const core::f32 inv_h = 1.0f / static_cast<core::f32>(viewport_height);
     constexpr core::f32 kInvByte = 1.0f / 255.0f;
+    constexpr core::usize kVerticesPerTriangle = 3u;
 
     const auto to_vec4 = [](const RmlVertex& v) noexcept {
         return core::Vec4{static_cast<core::f32>(v.r) * kInvByte, static_cast<core::f32>(v.g) * kInvByte,
@@ -548,11 +550,11 @@ void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width
     };
 
     for (const RmlDrawCommand& cmd : rml_frame.commands) {
-        if (cmd.index_count < 3u || cmd.vertex_count == 0u) continue;
+        if (cmd.index_count < kVerticesPerTriangle || cmd.vertex_count == 0u) continue;
         if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) continue;
         if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) continue;
 
-        for (core::usize i = 0u; i + 2u < cmd.index_count; i += 3u) {
+        for (core::usize i = 0u; i + 2u < cmd.index_count; i += kVerticesPerTriangle) {
             const core::u32 ia = rml_frame.indices[cmd.index_offset + i];
             const core::u32 ib = rml_frame.indices[cmd.index_offset + i + 1u];
             const core::u32 ic = rml_frame.indices[cmd.index_offset + i + 2u];

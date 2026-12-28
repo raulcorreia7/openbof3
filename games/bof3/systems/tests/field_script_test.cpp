@@ -846,4 +846,97 @@ TEST_CASE("ActorScriptVM resolves 4KB label jumps, first duplicate label, and tr
     CHECK(st.pc == static_cast<u16>(p20 + 2u));
 }
 
+TEST_CASE("ActorScriptVM ignores 0x0A operand bytes as labels and bounds kOpAppTurnTo and ExecVar fuel") {
+    // 0x0D (SetPos: 5 bytes) contains 0x0A 0x42 in its operands; real label 0x42 comes afterwards.
+    const std::vector<u8> label_code{
+        0x01u, 0x40u, 0x42u,               // Jump to label 0x42 (pc 0..2)
+        0x0Du, 0x0Au, 0x42u, 0x00u, 0x00u, // SetPos with operand bytes 0x0A, 0x42 (pc 3..7)
+        0x0Au, 0x42u,                      // Real label 0x42 (pc 8..9 -> target pc 10)
+        0xA0u, 0x77u,                      // Set var0 = 0x77 (pc 10..11)
+        0xE5u,                             // End (pc 12)
+    };
+    CHECK(ActorScriptVM::FindLabel(label_code, 0x42u) == 10u);
+    ActorScriptHost host{};
+    ActorScriptState st{};
+    const auto out = ActorScriptVM::Step(label_code, st, host);
+    CHECK(out.ended);
+    CHECK(host.vars[0] == 0x77u);
+
+    // kOpAppTurnTo with delta == 0 or unreachable parity completes cleanly within kMaxTurnSteps.
+    const std::vector<u8> turn_zero_code{0xC8u, 0x03u, 0x00u, 0xE5u};
+    ActorScriptState turn_st{};
+    turn_st.direction = 0u;
+    const auto turn_out = ActorScriptVM::Step(turn_zero_code, turn_st, host);
+    CHECK(turn_out.ended);
+    CHECK(turn_st.direction == 3u);
+
+    const std::vector<u8> turn_parity_code{0xC8u, 0x01u, 0x02u, 0xE5u};
+    ActorScriptState parity_st{};
+    parity_st.direction = 0u;
+    bool parity_ended = false;
+    for (u32 t = 0u; t < ActorScriptState::kMaxTurnSteps + 4u && !parity_ended; ++t) {
+        parity_ended = ActorScriptVM::Step(turn_parity_code, parity_st, host).ended;
+    }
+    CHECK(parity_ended);
+    CHECK(parity_st.direction == 1u);
+
+    // ExecVar WaitEq (0xA1) with never-matching var and sub_op 3 (0xA3) both exhaust fuel and advance cleanly.
+    const std::vector<u8> var_stall_code{0xA1u, 0x99u, 0xA3u, 0xE5u};
+    ActorScriptHost wait_host{};
+    ActorScriptState wait_st{};
+    bool wait_ended = false;
+    for (u32 t = 0u; t < ActorScriptState::kMaxVarWaitTicks * 2u + 8u && !wait_ended; ++t) {
+        wait_ended = ActorScriptVM::Step(var_stall_code, wait_st, wait_host).ended;
+    }
+    CHECK(wait_ended);
+}
+
+TEST_CASE("CampMenu equip failure preserves inventory stack and MasterMenuController sets FormationId bits") {
+    party::PartyRoster roster{};
+    const CharacterId ryu = CreateMember(roster, "Ryu", 80, 100, 20, 30);
+    roster.Find(ryu)->identity.character_id = 0u;
+
+    GameContent content{};
+    Item nina_rod{};
+    nina_rod.name = "Nina Rod";
+    nina_rod.id = 77u;
+    nina_rod.category = 1u;
+    nina_rod.slot = static_cast<u32>(EquipSlot::Weapon);
+    nina_rod.eligible = 1u << 1u; // Nina only, not Ryu (bit 0).
+    content.items.push_back(nina_rod);
+
+    party::Inventory inv{};
+    const StrID stack_id("item.1.77");
+    REQUIRE(party::AddStack(inv, stack_id, 1) == 1);
+
+    // Direct EquipItem on ineligible character must fail and leave inventory untouched.
+    CHECK_FALSE(CampMenu::EquipItem(roster, ryu, inv, nina_rod, EquipSlot::Weapon, 1u << 0u, &content));
+    CHECK(party::StackCount(inv, stack_id) == 1);
+
+    // MasterMenuController special rewards unlock exact FormationId enum bits.
+    party::MasterRoster masters{};
+    MasterMenuController master_menu{};
+    u32 formation_flags = 0u;
+
+    master_menu.Open(&masters, party::MasterId::Bais);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK((formation_flags & (1u << static_cast<u32>(battle::FormationId::Attack))) != 0u);
+
+    formation_flags = 0u;
+    master_menu.Open(&masters, party::MasterId::Lee);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Chain)));
+
+    formation_flags = 0u;
+    master_menu.Open(&masters, party::MasterId::Wynn);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Refuge)));
+}
+
 } // namespace

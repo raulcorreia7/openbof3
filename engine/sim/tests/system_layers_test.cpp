@@ -455,4 +455,142 @@ TEST_CASE("system_layers: set_priority reorders active systems") {
     CHECK(order[1] == "b");
 }
 
+TEST_CASE("system_layers: stress override growth, removal, and mid-tick retirement under ASan") {
+    PhaseScheduler scheduler;
+    constexpr usize kSystemCount = 128u;
+    constexpr usize kExtraLayers = 64u;
+    std::vector<StrID> sys_ids;
+    sys_ids.reserve(kSystemCount);
+    std::vector<u32> base_hits(kSystemCount, 0u);
+    std::vector<u32> override_hits(kSystemCount, 0u);
+
+    // Grow m_overrides across 128 systems to force repeated reallocations while keeping cached pointers valid.
+    for (usize i = 0u; i < kSystemCount; ++i) {
+        const std::string sys_name = "stress.sys." + std::to_string(i);
+        const StrID sid{StrView{sys_name}};
+        sys_ids.push_back(sid);
+        auto payload = std::make_shared<std::string>("base_" + std::to_string(i));
+        REQUIRE(scheduler.TryRegisterSystem(
+            SimPhase::Sim, sid,
+            [&, i, payload](f64) {
+                CHECK(!payload->empty());
+                ++base_hits[i];
+            },
+            static_cast<i32>(i)));
+        const std::string owner_name = "owner.init." + std::to_string(i);
+        const StrID owner{StrView{owner_name}};
+        auto ovr_payload = std::make_shared<std::string>("ovr_" + std::to_string(i));
+        REQUIRE(scheduler.SetOverride(
+            sid, owner, 10u,
+            [&, i, ovr_payload](f64) {
+                CHECK(!ovr_payload->empty());
+                ++override_hits[i];
+            },
+            true));
+    }
+
+    // Grow a single system's override layer vector to force inner vector reallocations and removals.
+    const StrID target = sys_ids[0];
+    u32 winner_hits = 0u;
+    for (usize k = 0u; k < kExtraLayers; ++k) {
+        const std::string owner_name = "owner.extra." + std::to_string(k);
+        const StrID owner{StrView{owner_name}};
+        auto cap = std::make_shared<std::vector<int>>(16u, static_cast<int>(k));
+        REQUIRE(scheduler.SetOverride(
+            target, owner, 20u + static_cast<u64>(k),
+            [&winner_hits, k, cap](f64) {
+                CHECK(cap->front() == static_cast<int>(k));
+                ++winner_hits;
+            },
+            true));
+    }
+    // Erase overrides from front/middle systems to force m_overrides vector shifts.
+    for (usize i = 1u; i < kSystemCount; i += 2u) {
+        const std::string owner_name = "owner.init." + std::to_string(i);
+        const StrID owner{StrView{owner_name}};
+        CHECK(scheduler.RemoveOverride(sys_ids[i], owner));
+    }
+    // Remove half of the extra layers on sys_ids[0], leaving the highest remaining layer active.
+    for (usize k = 0u; k < kExtraLayers; k += 2u) {
+        const std::string owner_name = "owner.extra." + std::to_string(k);
+        const StrID owner{StrView{owner_name}};
+        CHECK(scheduler.RemoveOverride(target, owner));
+    }
+
+    scheduler.Tick(1.0 / 60.0);
+    CHECK(winner_hits == 1u);
+    CHECK(base_hits[0] == 0u);
+    for (usize i = 1u; i < kSystemCount; ++i) {
+        if (i % 2u == 1u) {
+            CHECK(base_hits[i] == 1u);
+            CHECK(override_hits[i] == 0u);
+        } else {
+            CHECK(base_hits[i] == 0u);
+            CHECK(override_hits[i] == 1u);
+        }
+    }
+
+    // Mid-tick retirement: self-retiring override, shifting remaining winner in FinishTick,
+    // cross-retiring a later system, and self-retiring a system holding heap captures.
+    const StrID s_self = "retire.self"_id;
+    const StrID s_victim = "retire.victim"_id;
+    const StrID s_shift = "retire.shift"_id;
+    const StrID o_low = "retire.o_low"_id;
+    const StrID o_high = "retire.o_high"_id;
+    u32 self_runs = 0u;
+    u32 victim_runs = 0u;
+    u32 shift_high_runs = 0u;
+    u32 shift_base_runs = 0u;
+
+    REQUIRE(scheduler.TryRegisterSystem(SimPhase::PostSim, s_self, [&](f64) { ++self_runs; }, 1));
+    REQUIRE(scheduler.SetOverride(
+        s_self, o_high, 100u,
+        [&, keep = std::make_shared<std::string>("alive")](f64) {
+            ++self_runs;
+            scheduler.RetireOverride(s_self, o_high);
+            scheduler.RetireOverride(s_shift, o_low);
+            scheduler.RetireSystem(s_victim);
+            CHECK(*keep == "alive");
+        },
+        true));
+    REQUIRE(scheduler.TryRegisterSystem(SimPhase::PostSim, s_victim, [&](f64) { ++victim_runs; }, 2));
+    REQUIRE(scheduler.TryRegisterSystem(SimPhase::PostSim, s_shift, [&](f64) { ++shift_base_runs; }, 3));
+    REQUIRE(scheduler.SetOverride(s_shift, o_low, 10u, [](f64) {}, true));
+    REQUIRE(scheduler.SetOverride(
+        s_shift, o_high, 50u,
+        [&, keep = std::make_shared<std::string>("shift_high")](f64) {
+            CHECK(*keep == "shift_high");
+            ++shift_high_runs;
+        },
+        true));
+
+    scheduler.Tick(1.0 / 60.0);
+    CHECK(self_runs == 1u);
+    CHECK(victim_runs == 0u);
+    CHECK(shift_high_runs == 1u);
+    CHECK(shift_base_runs == 0u);
+    CHECK_FALSE(scheduler.HasSystem(s_victim));
+
+    // Next tick verifies FinishTick re-resolved s_shift after erasing o_low from layers[0].
+    scheduler.Tick(1.0 / 60.0);
+    CHECK(self_runs == 2u);
+    CHECK(shift_high_runs == 2u);
+    CHECK(shift_base_runs == 0u);
+
+    // Exception thrown mid-tick after retirement still runs FinishTick cleanly.
+    const StrID s_throw = "retire.throw"_id;
+    REQUIRE(scheduler.TryRegisterSystem(
+        SimPhase::PreSim, s_throw,
+        [&](f64) {
+            scheduler.RetireSystem(s_throw);
+            throw std::runtime_error("boom");
+        },
+        0));
+    CHECK_THROWS_AS(scheduler.Tick(1.0 / 60.0), std::runtime_error);
+    CHECK_FALSE(scheduler.Dispatching());
+    CHECK_FALSE(scheduler.HasSystem(s_throw));
+    scheduler.Tick(1.0 / 60.0);
+    CHECK(shift_high_runs == 3u);
+}
+
 } // namespace

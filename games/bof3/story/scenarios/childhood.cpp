@@ -17,7 +17,7 @@ constexpr u32 kXaTimeskip = 2u;
 template <const ScenarioTableSpec& Table> [[nodiscard]] ScenarioProgram MakeTableChapter(StrView slug) {
     return ScenarioProgram{
         .scenario_id = Id(Table.chapter),
-        .name = slug,
+        .name = Str{slug},
         .initial_bgm = Table.bgm,
         .initial_party = Table.initial_party,
         .beats = {Table.beats.begin(), Table.beats.end()},

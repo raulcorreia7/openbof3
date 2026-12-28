@@ -8,6 +8,8 @@
 
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 
 TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and triggers into GameInput") {
     sim::SimRuntime runtime;
@@ -244,4 +246,31 @@ TEST_CASE("hosts/client Options parses gamer-first and developer CLI flags with 
         ::unsetenv("ENGINE_DISC");
     }
 #endif
+}
+
+TEST_CASE("hosts/client Media::BindVideoProvider refuses host filesystem fallback on VFS miss") {
+    const auto tmp = std::filesystem::temp_directory_path() / "engine_video_fallback_probe.webm";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << "not-a-virtual-path-payload";
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove(p, ec);
+        }
+    } cleanup{tmp};
+
+    core::JobSystem jobs(1);
+    io::AsyncVFS empty_vfs(jobs);
+    sim::SimRuntime runtime;
+    client::Media media;
+    media.BindVideoProvider(runtime.Bridge(), &empty_vfs);
+
+    const core::Str host_path = tmp.string();
+    REQUIRE(runtime.Bridge().video_provider.open != nullptr);
+    const core::u64 handle = runtime.Bridge().video_provider.open(
+        runtime.Bridge().video_provider.context, contract::StrView{host_path.data(), host_path.size()});
+    CHECK(handle == 0u);
 }

@@ -43,4 +43,12 @@ LoadMountProvider(core::StrView library_path, core::StrView source_path, const v
 [[nodiscard]] core::Expected<DecodedProviderAsset, core::Str>
 DecodeWithMountProvider(core::StrView library_path, core::StrView format_id, core::ByteSpan raw);
 
+// Wraps an in-process SdkMountProviderApi table with full v1 prefix-size and capability validation.
+[[nodiscard]] core::Expected<std::shared_ptr<const io::Mount>, core::Str>
+MountFromProviderApi(const SdkMountProviderApi* api, core::StrView source_path, const void* host_services = nullptr);
+
+// Invokes an in-process provider's optional decode_asset callback with prefix-size validation.
+[[nodiscard]] core::Expected<DecodedProviderAsset, core::Str>
+DecodeWithProviderApi(const SdkMountProviderApi* api, core::StrView format_id, core::ByteSpan raw);
+
 } // namespace modding

@@ -170,6 +170,59 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
 // Process-wide singleton interner owned by libengine_base.
 [[nodiscard]] StringInterner& GlobalInterner() noexcept;
 
+// Concrete UTF-8 ASCII character and slice helpers (locale-independent).
+[[nodiscard]] constexpr bool IsAsciiSpace(c8 ch) noexcept {
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\v' || ch == '\f' || ch == '\r';
+}
+
+[[nodiscard]] constexpr bool IsAsciiDigit(c8 ch) noexcept {
+    return ch >= '0' && ch <= '9';
+}
+
+[[nodiscard]] constexpr bool IsAsciiAlpha(c8 ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+[[nodiscard]] constexpr bool IsAsciiHex(c8 ch) noexcept {
+    return IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+
+[[nodiscard]] constexpr c8 ToLowerAscii(c8 ch) noexcept {
+    return (ch >= 'A' && ch <= 'Z') ? static_cast<c8>(ch + ('a' - 'A')) : ch;
+}
+
+[[nodiscard]] constexpr c8 ToUpperAscii(c8 ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') ? static_cast<c8>(ch - ('a' - 'A')) : ch;
+}
+
+[[nodiscard]] inline Str ToLowerAscii(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const c8 ch : text) out.push_back(ToLowerAscii(ch));
+    return out;
+}
+
+[[nodiscard]] inline Str ToUpperAscii(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const c8 ch : text) out.push_back(ToUpperAscii(ch));
+    return out;
+}
+
+[[nodiscard]] constexpr StrView TrimAscii(StrView text) noexcept {
+    while (!text.empty() && IsAsciiSpace(text.front())) text.remove_prefix(1u);
+    while (!text.empty() && IsAsciiSpace(text.back())) text.remove_suffix(1u);
+    return text;
+}
+
+[[nodiscard]] constexpr bool EqualsIgnoreCaseAscii(StrView lhs, StrView rhs) noexcept {
+    if (lhs.size() != rhs.size()) return false;
+    for (usize i = 0u; i < lhs.size(); ++i) {
+        if (ToLowerAscii(lhs[i]) != ToLowerAscii(rhs[i])) return false;
+    }
+    return true;
+}
+
 } // namespace core
 
 template <> struct std::hash<core::StrID> {

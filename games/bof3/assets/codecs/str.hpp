@@ -67,7 +67,7 @@ public:
     [[nodiscard]] ::core::u32 SectorsRead() const noexcept { return m_sectors_read; }
     [[nodiscard]] ::core::u32 FramesDemuxed() const noexcept { return m_frames_demuxed; }
     [[nodiscard]] ::core::u32 AudioSectorsDemuxed() const noexcept { return m_audio_sectors_demuxed; }
-    [[nodiscard]] ::core::usize PeakBitstreamBytes() const noexcept { return m_frame_buffer.capacity(); }
+    [[nodiscard]] ::core::usize PeakBitstreamBytes() const noexcept { return m_frame_cap; }
 
     // Advances sector-by-sector until the next complete video frame bitstream is assembled.
     // Interleaved XA audio sectors encountered along the way are delivered to audio_sink.
@@ -112,7 +112,9 @@ private:
     ::core::usize m_read_cap = 0u;
     ::core::usize m_read_pos = 0u;
     ::core::usize m_read_valid = 0u;
-    std::vector<::core::byte> m_frame_buffer;
+    std::unique_ptr<::core::byte[]> m_frame_buf;
+    ::core::usize m_frame_cap = 0u;
+    ::core::usize m_frame_size = 0u;
     ::core::u32 m_sectors_read = 0u;
     ::core::u32 m_frames_demuxed = 0u;
     ::core::u32 m_audio_sectors_demuxed = 0u;

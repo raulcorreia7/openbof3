@@ -2,6 +2,7 @@
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/messages.hpp>
 #include <bof3/assets/formats/texture.hpp>
+#include <bof3/assets/import/importer_abi.h>
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/content.hpp>
 #include <content/localization/text.hpp>
@@ -32,6 +33,9 @@ void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, c
                         bool has_overlays, bof3::GameContent& content, std::shared_ptr<const DiscSource> reader = {});
 [[nodiscard]] bool LoadLazyAreaEncoded(const bof3::GameContent& content, u32 area_index,
                                        std::shared_ptr<const std::vector<byte>>& out_bytes, Str* error = nullptr);
+[[nodiscard]] bool ImporterChunkExists(const Bof3ImporterHandle* handle, StrView chunk_path) noexcept;
+[[nodiscard]] bool ImporterStatChunk(Bof3ImporterHandle* handle, StrView chunk_path, u64& out_size);
+[[nodiscard]] std::vector<Str> ImporterListChunks(const Bof3ImporterHandle* handle, StrView prefix);
 std::vector<bof3::Item> LoadItems(const CatalogSource& disc);
 std::vector<bof3::Ability> LoadAbilities(const CatalogSource& disc);
 std::vector<bof3::Shop> LoadStores(const CatalogSource& disc);

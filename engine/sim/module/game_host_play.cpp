@@ -8,6 +8,10 @@
 
 namespace sim {
 
+namespace internal {
+[[nodiscard]] HostBridge* ActiveStagingBridge(const GameHost* host) noexcept;
+} // namespace internal
+
 namespace {
 
 bool ValidColor(contract::ColorRGBA color) noexcept {
@@ -201,8 +205,11 @@ bool GameHost::CbSubmitHud(void* host, const contract::FrameHUD* hud) noexcept {
     if (!host || !hud || !ValidHudHeader(*hud)) return false;
 
     auto& self = *static_cast<GameHost*>(host);
-    if (!self.m_module_active && self.m_game_module_api == nullptr) return false;
-    auto* bridge = &self.m_runtime.Bridge();
+    HostBridge* bridge = internal::ActiveStagingBridge(&self);
+    if (!bridge) {
+        if (!self.m_module_active) return false;
+        bridge = &self.m_runtime.Bridge();
+    }
     if (!bridge || !bridge->width || !bridge->height) return false;
 
     auto& output = bridge->frame;

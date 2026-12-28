@@ -462,15 +462,21 @@ bool StepRouteNonMove(ByteSpan stream, usize& pc, u32 op, RouteDecoderState& sta
     return false;
 }
 
-void StepRouteMove(ByteSpan executable, usize directions_offset, u32 op, RouteDecoderState& state) noexcept {
+bool StepRouteMove(ByteSpan executable, usize directions_offset, u32 op, RouteDecoderState& state) noexcept {
     const u32 steps = op & 7u;
     if (!steps) {
         state.saw_turn_or_wait = true;
-        return;
+        return true;
     }
     state.in_pause_run = false;
     const auto direction = (op - kRouteOpMoveMin) >> 3u;
-    const auto* delta = executable.data() + directions_offset + kDirectionEntryBytes * direction;
+    constexpr u32 kDirectionCount = 8u;
+    if (direction >= kDirectionCount) return false;
+    const usize entry_offset = directions_offset + kDirectionEntryBytes * static_cast<usize>(direction);
+    if (entry_offset > executable.size() || executable.size() - entry_offset < kDirectionEntryBytes) {
+        return false;
+    }
+    const auto* delta = executable.data() + entry_offset;
     const i32 ticks = (direction == 2u || direction == 6u) ? 32 : 16;
     const auto axis = [&](usize offset) {
         const auto displacement = std::bit_cast<i32>(core::LoadLe<u32>(delta + offset));
@@ -478,6 +484,7 @@ void StepRouteMove(ByteSpan executable, usize directions_offset, u32 op, RouteDe
     };
     state.pos += Vec2{axis(0u), axis(kDirectionYOffset)} * static_cast<f32>(steps);
     state.path.push_back(state.pos);
+    return true;
 }
 
 void CommitRoute(Placement& npc, u32 speed, bool loops, RouteDecoderState& state) {
@@ -495,15 +502,22 @@ void CommitRoute(Placement& npc, u32 speed, bool loops, RouteDecoderState& state
 
 Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan header) noexcept {
     using core::LoadLe;
+    constexpr usize kRouteIndexRowOffset = 16u;
+    constexpr usize kRouteDirHeaderOffset = 16u;
+    if (row.size() <= kRouteIndexRowOffset || header.size() < kRouteDirHeaderOffset + kRouteDirectoryEntryBytes) {
+        return std::nullopt;
+    }
     const auto family = std::to_integer<u32>(row[0]) >> 4u;
     if (family == 1u || family > kMaxRouteFamily || row[kActorSpeedByteOffset] == byte{}) return std::nullopt;
-    const auto directory = LoadLe<u32>(header.data() + 16u);
-    if (!directory) return std::nullopt;
+    const auto directory = LoadLe<u32>(header.data() + kRouteDirHeaderOffset);
     constexpr u32 kBase = bof3::assets::formats::kUsaAddresses.modules[6];
-    const usize entry =
-        static_cast<usize>(directory - kBase) + kRouteDirectoryEntryBytes * std::to_integer<usize>(row[16]);
-    if (entry + kRouteDirectoryEntryBytes > module.size()) return std::nullopt;
-    const usize program = LoadLe<u32>(module.data() + entry) - kBase;
+    if (directory < kBase) return std::nullopt;
+    const usize entry = static_cast<usize>(directory - kBase) +
+                        kRouteDirectoryEntryBytes * std::to_integer<usize>(row[kRouteIndexRowOffset]);
+    if (entry > module.size() || module.size() - entry < kRouteDirectoryEntryBytes) return std::nullopt;
+    const u32 raw_program = LoadLe<u32>(module.data() + entry);
+    if (raw_program < kBase) return std::nullopt;
+    const auto program = static_cast<usize>(raw_program - kBase);
     if (program >= module.size()) return std::nullopt;
     return program;
 }
@@ -533,7 +547,7 @@ void DecodeRoute(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header,
         if (StepRouteNonMove(stream, pc, op, state)) continue;
         if (op < kRouteOpMoveMin || op >= kRouteOpWaitMin) return;
         ++pc;
-        StepRouteMove(executable, kDirectionsOffset, op, state);
+        if (!StepRouteMove(executable, kDirectionsOffset, op, state)) return;
     }
 }
 

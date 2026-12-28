@@ -31,7 +31,7 @@ TEST_CASE("android_host: BuildAndroidClientArgs maps SAF URI and scaling flags")
     params.mute = false;
 
     const auto args = android_host::BuildAndroidClientArgs(params);
-    REQUIRE(args.size() >= 9u);
+    REQUIRE(args.size() >= 11u);
     CHECK(args[0] == "android_client");
     CHECK(args[1] == "--disc");
     CHECK(args[2] == "saf:/provider/disc");
@@ -40,6 +40,8 @@ TEST_CASE("android_host: BuildAndroidClientArgs maps SAF URI and scaling flags")
     CHECK(args[6] == "dynamic");
     CHECK(args[7] == "--dragon-tier");
     CHECK(args[8] == "8");
+    CHECK(args[9] == "--widescreen");
+    CHECK(args[10] == "on");
 }
 
 } // namespace

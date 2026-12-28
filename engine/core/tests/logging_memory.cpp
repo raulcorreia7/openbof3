@@ -336,4 +336,23 @@ TEST_CASE("logging_memory: five_tier_memory_context_frame_scratch_and_scene_rese
     CHECK((reinterpret_cast<uptr>(h) % 64u) == 0u);
     MemoryContext::HeapFree(h);
 }
+
+TEST_CASE("logging_memory: create_private_temp_dir_rejects_traversal_prefixes") {
+    CHECK_FALSE(CreatePrivateTempDir("../escape_").has_value());
+    CHECK_FALSE(CreatePrivateTempDir("/tmp/abs_").has_value());
+    CHECK_FALSE(CreatePrivateTempDir("sub/dir_").has_value());
+    CHECK_FALSE(CreatePrivateTempDir("..").has_value());
+    CHECK_FALSE(CreatePrivateTempDir("foo..bar_").has_value());
+    CHECK_FALSE(CreatePrivateTempDir(".").has_value());
+    CHECK_FALSE(CreatePrivateTempDir(StrView("bad\0prefix", 10)).has_value());
+#if defined(_WIN32)
+    CHECK_FALSE(CreatePrivateTempDir("sub\\dir_").has_value());
+    CHECK_FALSE(CreatePrivateTempDir("C:drive_").has_value());
+#endif
+
+    const auto ok = CreatePrivateTempDir("engine_safe_tmp_");
+    REQUIRE(ok.has_value());
+    CHECK(std::filesystem::is_directory(core::PathFromUtf8(*ok)));
+    RemovePrivateTempDir(*ok);
+}
 } // namespace

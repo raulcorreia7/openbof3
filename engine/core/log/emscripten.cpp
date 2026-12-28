@@ -1,5 +1,6 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/raii/unique_resource.hpp>
+#include <engine/core/strings.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -39,28 +40,6 @@ struct LogState {
 LogState& GetLogState() noexcept {
     static LogState state{};
     return state;
-}
-
-[[nodiscard]] bool ascii_iequals(StrView a, StrView b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        char ca = a[i];
-        char cb = b[i];
-        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
-        if (ca != cb) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] StrView trim_ascii(StrView sv) noexcept {
-    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {
-        sv.remove_prefix(1);
-    }
-    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r' || sv.back() == '\n')) {
-        sv.remove_suffix(1);
-    }
-    return sv;
 }
 
 [[nodiscard]] u64 monotonic_now_ns() noexcept {
@@ -106,11 +85,11 @@ bool parse_filter_token(StrView token, Opt<LogLevel>& next_global,
         next_global = *lvl;
         return true;
     }
-    const StrView key = trim_ascii(token.substr(0, eq));
-    const StrView val = trim_ascii(token.substr(eq + 1));
+    const StrView key = TrimAscii(token.substr(0, eq));
+    const StrView val = TrimAscii(token.substr(eq + 1));
     const auto lvl = ParseLogLevel(val);
     if (!lvl) return false;
-    if (ascii_iequals(key, "all") || key == "*") {
+    if (EqualsIgnoreCaseAscii(key, "all") || key == "*") {
         next_global = *lvl;
         return true;
     }
@@ -146,9 +125,9 @@ ZStrView LogLevelName(LogLevel level) noexcept {
 }
 
 Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
-    const StrView trimmed = trim_ascii(name);
+    const StrView trimmed = TrimAscii(name);
     for (usize i = 0; i < kLogChannelCount; ++i) {
-        if (ascii_iequals(trimmed, kChannelNames[i].View())) {
+        if (EqualsIgnoreCaseAscii(trimmed, kChannelNames[i].View())) {
             return static_cast<LogChannel>(i);
         }
     }
@@ -156,13 +135,13 @@ Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
 }
 
 Opt<LogLevel> ParseLogLevel(StrView name) noexcept {
-    const StrView trimmed = trim_ascii(name);
-    if (ascii_iequals(trimmed, "trace")) return LogLevel::Trace;
-    if (ascii_iequals(trimmed, "debug")) return LogLevel::Debug;
-    if (ascii_iequals(trimmed, "info")) return LogLevel::Info;
-    if (ascii_iequals(trimmed, "warn") || ascii_iequals(trimmed, "warning")) return LogLevel::Warn;
-    if (ascii_iequals(trimmed, "error")) return LogLevel::Error;
-    if (ascii_iequals(trimmed, "off") || ascii_iequals(trimmed, "none")) return LogLevel::Off;
+    const StrView trimmed = TrimAscii(name);
+    if (EqualsIgnoreCaseAscii(trimmed, "trace")) return LogLevel::Trace;
+    if (EqualsIgnoreCaseAscii(trimmed, "debug")) return LogLevel::Debug;
+    if (EqualsIgnoreCaseAscii(trimmed, "info")) return LogLevel::Info;
+    if (EqualsIgnoreCaseAscii(trimmed, "warn") || EqualsIgnoreCaseAscii(trimmed, "warning")) return LogLevel::Warn;
+    if (EqualsIgnoreCaseAscii(trimmed, "error")) return LogLevel::Error;
+    if (EqualsIgnoreCaseAscii(trimmed, "off") || EqualsIgnoreCaseAscii(trimmed, "none")) return LogLevel::Off;
     return std::nullopt;
 }
 
@@ -242,7 +221,7 @@ void ResetLogLevels() noexcept {
 }
 
 bool ApplyLogFilter(StrView spec) noexcept {
-    const StrView trimmed = trim_ascii(spec);
+    const StrView trimmed = TrimAscii(spec);
     if (trimmed.empty()) return false;
 
     Opt<LogLevel> next_global{};
@@ -253,7 +232,7 @@ bool ApplyLogFilter(StrView spec) noexcept {
     while (pos <= trimmed.size()) {
         usize end = trimmed.find_first_of(",;", pos);
         if (end == StrView::npos) end = trimmed.size();
-        const StrView token = trim_ascii(trimmed.substr(pos, end - pos));
+        const StrView token = TrimAscii(trimmed.substr(pos, end - pos));
         if (!token.empty()) {
             parsed_any = true;
             if (!parse_filter_token(token, next_global, next_channels)) return false;

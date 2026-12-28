@@ -34,6 +34,14 @@ constexpr u32 kCureStatusMask = static_cast<u32>(kBattleStatusParalyzed | kBattl
     return !text.empty() && text.find(token) != StrView::npos;
 }
 
+[[nodiscard]] bool IsSupportiveAbility(const Ability& ability) noexcept {
+    if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) return true;
+    const StrView name = ability.name;
+    return ContainsToken(name, "Purify") || ContainsToken(name, "Remedy") || ContainsToken(name, "Esuna") ||
+           ContainsToken(name, "Might") || ContainsToken(name, "Protect") || ContainsToken(name, "Shield") ||
+           ContainsToken(name, "Speed") || ContainsToken(name, "Barrier");
+}
+
 [[nodiscard]] u32 ResolveStatusAilmentBit(const Ability& ability) noexcept {
     const StrView name = ability.name;
     if (ContainsToken(name, "Sleep") || ContainsToken(name, "Snooze")) return kBattleStatusSleeping;
@@ -361,7 +369,15 @@ struct AttackContext {
 void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, const AttackContext& ctx,
                        FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
                        ActionOutcome& out) {
-    if (!out.hit || out.fainted || !ctx.def_flags.can_counter) return;
+    constexpr u16 kCounterBlockedStatus =
+        static_cast<u16>(kBattleStatusSleeping | kBattleStatusParalyzed | BattleSelection::kStatusPetrified |
+                         BattleSelection::kStatusEgg | BattleSelection::kStatusKo);
+    const BattleActor* def_actor = roster.Find(ctx.target);
+    const u16 live_status = static_cast<u16>(def_actor != nullptr ? def_actor->ailments.mask : 0u);
+    if (!out.hit || out.fainted || !ctx.def_flags.can_counter || def_actor == nullptr || !def_actor->vitals.Alive() ||
+        ((ctx.target_status | live_status) & kCounterBlockedStatus) != 0u) {
+        return;
+    }
     i32 chance = static_cast<i32>(ctx.def_flags.reprisal_pct);
     if (ctx.target_is_ally && formation == FormationId::Attack && ctx.def_comb.slot == 0u) {
         chance = std::min<i32>(static_cast<i32>(kPercentFull), chance * 2);
@@ -380,7 +396,12 @@ void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, con
 bool ConsumeBattleItem(party::Inventory* inventory, const Item* item) {
     if (inventory == nullptr || item == nullptr) return false;
     const ::core::StrID stack_id = MakeDropStackId(item->category, item->id);
-    return party::StackCount(*inventory, stack_id) > 0 && party::RemoveStack(*inventory, stack_id, 1);
+    if (party::StackCount(*inventory, stack_id) > 0 && party::RemoveStack(*inventory, stack_id, 1)) return true;
+    if (!item->name.empty()) {
+        const ::core::StrID name_id(item->name);
+        return party::StackCount(*inventory, name_id) > 0 && party::RemoveStack(*inventory, name_id, 1);
+    }
+    return false;
 }
 
 void ApplyHealApItem(BattleRoster& roster, BattlerId target, i64 magnitude, ActionOutcome& out) noexcept {
@@ -482,7 +503,8 @@ ActionOutcome CombatResolver::ResolveMagic(BattleRoster& roster, const GameConte
 
     const party::ResolvedAttributes atk = caster->stats;
     const bool is_ally = caster->combatant.is_ally;
-    const Span<const BattlerId> side_targets = is_ally ? enemies : allies;
+    const bool target_own_side = IsSupportiveAbility(ability);
+    const Span<const BattlerId> side_targets = (is_ally == target_own_side) ? allies : enemies;
     const Span<const BattlerId> targets = choice.target_all ? side_targets : Span<const BattlerId>{&choice.target, 1u};
 
     extras::AoeCritPresentationLatch crit_latch{};
@@ -503,7 +525,10 @@ ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameConten
     if (target_actor == nullptr) return out;
 
     const Item* item = FindItem(content, choice.action_id);
-    out.item_consumed = ConsumeBattleItem(inventory, item);
+    if (inventory == nullptr || !ConsumeBattleItem(inventory, item)) {
+        return ActionOutcome{.executed = false};
+    }
+    out.item_consumed = true;
 
     i64 magnitude =
         (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kFallbackItemMagnitude;

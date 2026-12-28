@@ -1,5 +1,6 @@
 #include <engine/core/raii/unique_resource.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -22,16 +23,6 @@ constexpr usize kSha256HexLen = 64u;
 constexpr StrView kSha256Prefix = "sha256:";
 constexpr usize kMaxCookManifestBytes = usize{64} * kBytesPerMiB;
 
-[[nodiscard]] StrView Trim(StrView sv) noexcept {
-    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {
-        sv.remove_prefix(1);
-    }
-    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r' || sv.back() == '\n')) {
-        sv.remove_suffix(1);
-    }
-    return sv;
-}
-
 [[nodiscard]] bool IsLowerHex64(StrView s) noexcept {
     if (s.size() != kSha256HexLen) return false;
     return std::ranges::all_of(s, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
@@ -48,7 +39,7 @@ constexpr usize kMaxCookManifestBytes = usize{64} * kBytesPerMiB;
 }
 
 [[nodiscard]] Expected<SemVerConstraint, Str> ParseSingleConstraint(StrView tok) {
-    tok = Trim(tok);
+    tok = TrimAscii(tok);
     if (tok.empty()) return std::unexpected(Str{"empty semver constraint"});
     SemVerOp op = SemVerOp::Ge;
     if (tok.starts_with(">=")) {
@@ -73,7 +64,7 @@ constexpr usize kMaxCookManifestBytes = usize{64} * kBytesPerMiB;
         op = SemVerOp::Tilde;
         tok.remove_prefix(1);
     }
-    auto ver = ParseSemVer(Trim(tok));
+    auto ver = ParseSemVer(TrimAscii(tok));
     if (!ver) return std::unexpected(std::move(ver.error()));
     return SemVerConstraint{op, *ver};
 }
@@ -235,7 +226,13 @@ struct GraphNode {
 }
 
 [[nodiscard]] Expected<void, Str> ParseManifestScalars(const toml::table& sec, PackManifest& m) {
-    if (const auto fv = sec["format_version"].value<i64>()) m.format_version = static_cast<u32>(*fv);
+    if (const auto* fv_node = sec.get("format_version")) {
+        const auto fv = fv_node->value<i64>();
+        if (!fv || *fv != 1) {
+            return std::unexpected(Str{"unsupported pack 'format_version'; expected 1"});
+        }
+        m.format_version = 1u;
+    }
     const auto id = sec["id"].value<Str>();
     if (!id || id->empty()) return std::unexpected(Str{"pack manifest requires non-empty 'id'"});
     m.id = *id;
@@ -245,12 +242,14 @@ struct GraphNode {
         if (!v) return std::unexpected(std::move(v.error()));
         m.version = *v;
     }
-    if (const auto sdk_str = sec["requires_sdk"].value<Str>()) {
+    const auto sdk_str = sec["sdk_api_version"].value<Str>().or_else([&] { return sec["requires_sdk"].value<Str>(); });
+    if (sdk_str) {
         auto v = ParseSemVer(*sdk_str);
         if (!v) return std::unexpected(std::move(v.error()));
         m.sdk_api_version = *v;
     }
-    if (const auto kind_str = sec["type"].value<Str>()) {
+    const auto kind_str = sec["kind"].value<Str>().or_else([&] { return sec["type"].value<Str>(); });
+    if (kind_str) {
         auto k = ParsePackKind(*kind_str);
         if (!k) return std::unexpected(std::move(k.error()));
         m.kind = *k;
@@ -278,7 +277,7 @@ struct GraphNode {
             if (sha_val == nullptr || !yyjson_is_str(sha_val)) continue;
             sha = StrView{yyjson_get_str(sha_val), yyjson_get_len(sha_val)};
         } else {
-            return std::unexpected(Str{"invalid cook_manifest.json v2 entry"});
+            return std::unexpected(Str{"invalid cook_manifest.json entry"});
         }
         const StrView path{yyjson_get_str(key), yyjson_get_len(key)};
         if (auto ok = VerifyOneCookEntry(mount, path, sha); !ok) return ok;
@@ -291,11 +290,11 @@ struct GraphNode {
     usize max = 0;
     yyjson_val* item = nullptr;
     yyjson_arr_foreach(arr, idx, max, item) {
-        if (!yyjson_is_obj(item)) return std::unexpected(Str{"invalid cook_manifest.json v2 entry"});
+        if (!yyjson_is_obj(item)) return std::unexpected(Str{"invalid cook_manifest.json entry"});
         yyjson_val* path_val = yyjson_obj_get(item, "path");
         yyjson_val* sha_val = yyjson_obj_get(item, "sha256");
         if (path_val == nullptr || !yyjson_is_str(path_val) || sha_val == nullptr || !yyjson_is_str(sha_val)) {
-            return std::unexpected(Str{"cook_manifest.json v2 array entry requires path and sha256"});
+            return std::unexpected(Str{"cook_manifest.json array entry requires path and sha256"});
         }
         const StrView path{yyjson_get_str(path_val), yyjson_get_len(path_val)};
         const StrView sha{yyjson_get_str(sha_val), yyjson_get_len(sha_val)};
@@ -367,15 +366,20 @@ bool SemVerRange::Satisfies(SemVer candidate) const noexcept {
 }
 
 Expected<SemVer, Str> ParseSemVer(StrView text) {
-    text = Trim(text);
+    text = TrimAscii(text);
     const usize d1 = text.find('.');
-    if (d1 == StrView::npos) return std::unexpected(Str{"semver requires major.minor.patch"});
+    if (d1 == StrView::npos) return std::unexpected(Str{"semver requires major.minor[.patch]"});
     const usize d2 = text.find('.', d1 + 1);
-    if (d2 == StrView::npos || text.find('.', d2 + 1) != StrView::npos) {
-        return std::unexpected(Str{"semver requires major.minor.patch"});
+    if (d2 != StrView::npos && text.find('.', d2 + 1) != StrView::npos) {
+        return std::unexpected(Str{"semver requires major.minor[.patch]"});
     }
     auto maj = ParseU32(text.substr(0, d1));
     if (!maj) return std::unexpected(std::move(maj.error()));
+    if (d2 == StrView::npos) {
+        auto min = ParseU32(text.substr(d1 + 1));
+        if (!min) return std::unexpected(std::move(min.error()));
+        return SemVer{*maj, *min, 0u};
+    }
     auto min = ParseU32(text.substr(d1 + 1, d2 - d1 - 1));
     if (!min) return std::unexpected(std::move(min.error()));
     auto pat = ParseU32(text.substr(d2 + 1));
@@ -388,7 +392,7 @@ Str FormatSemVer(SemVer ver) {
 }
 
 Expected<SemVerRange, Str> ParseSemVerRange(StrView text) {
-    text = Trim(text);
+    text = TrimAscii(text);
     SemVerRange range{};
     if (text.empty() || text == "*") return range;
     usize pos = 0;
@@ -405,15 +409,15 @@ Expected<SemVerRange, Str> ParseSemVerRange(StrView text) {
 }
 
 Expected<PackDependency, Str> PackPlanner::ParseDependencySpec(StrView spec) {
-    spec = Trim(spec);
+    spec = TrimAscii(spec);
     if (spec.empty()) return std::unexpected(Str{"empty dependency spec"});
     PackDependency dep{};
     if (spec.front() == '?') {
         dep.kind = DependencyKind::Optional;
-        spec = Trim(spec.substr(1));
+        spec = TrimAscii(spec.substr(1));
     } else if (spec.front() == '!') {
         dep.kind = DependencyKind::Incompatible;
-        spec = Trim(spec.substr(1));
+        spec = TrimAscii(spec.substr(1));
     }
     const usize sp = spec.find_first_of(" \t");
     if (sp == StrView::npos) {
@@ -509,7 +513,7 @@ Expected<void, Str> PackPlanner::VerifyContentDigest(const io::Mount& mount, Str
     return {};
 }
 
-Expected<void, Str> PackPlanner::VerifyCookManifestV2(const io::Mount& mount, StrView cook_manifest_json) {
+Expected<void, Str> PackPlanner::VerifyCookManifest(const io::Mount& mount, StrView cook_manifest_json) {
     if (cook_manifest_json.empty() || cook_manifest_json.size() > kMaxCookManifestBytes) {
         return std::unexpected(Str{"cook_manifest.json empty or oversized"});
     }
@@ -526,10 +530,10 @@ Expected<void, Str> PackPlanner::VerifyCookManifestV2(const io::Mount& mount, St
         return std::unexpected(Str{"invalid cook_manifest.json"});
     }
     yyjson_val* fv = yyjson_obj_get(root, "format_version");
-    const bool valid_v2 = (fv != nullptr) && ((yyjson_is_uint(fv) && yyjson_get_uint(fv) == 2u) ||
-                                              (yyjson_is_sint(fv) && yyjson_get_sint(fv) == 2));
-    if (!valid_v2) {
-        return std::unexpected(Str{"cook_manifest.json requires format_version = 2"});
+    const bool valid_v1 = (fv != nullptr) && ((yyjson_is_uint(fv) && yyjson_get_uint(fv) == 1u) ||
+                                              (yyjson_is_sint(fv) && yyjson_get_sint(fv) == 1));
+    if (!valid_v1) {
+        return std::unexpected(Str{"cook_manifest.json requires format_version = 1"});
     }
     yyjson_val* entries = yyjson_obj_get(root, "entries");
     if (entries == nullptr) return {};
@@ -571,7 +575,7 @@ Expected<std::vector<MountedPackInfo>, PackProblem> PackPlanner::MountResolved(i
                 }
             }
             if (auto cook = io::ReadText(*input.mount, "cook_manifest.json", kMaxCookManifestBytes)) {
-                if (auto ok = VerifyCookManifestV2(*input.mount, *cook); !ok) {
+                if (auto ok = VerifyCookManifest(*input.mount, *cook); !ok) {
                     return std::unexpected(
                         PackProblem{PackProblemKind::DigestMismatch, entry.id, {}, std::move(ok.error())});
                 }

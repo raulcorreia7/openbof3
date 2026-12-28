@@ -1,4 +1,5 @@
 #include <bof3/assets/codecs/mdec.hpp>
+#include <engine/core/bytes.hpp>
 
 #include "mdec_internal.hpp"
 
@@ -315,11 +316,6 @@ static_assert([] {
         return slot.bits == entry.bits && slot.size == entry.size;
     });
 }());
-
-[[nodiscard]] u16 ReadLe16(ByteSpan data, usize off) noexcept {
-    return static_cast<u16>(std::to_integer<u8>(data[off]) |
-                            (static_cast<u16>(std::to_integer<u8>(data[off + 1u])) << kByteBits));
-}
 
 [[nodiscard]] i32 SignExtend10(u32 v) noexcept {
     return (v & kSignBit10) != 0u ? static_cast<i32>(v | ~kMask10) : static_cast<i32>(v & kMask10);
@@ -769,8 +765,8 @@ std::expected<void, std::string_view> DecodeImpl(ByteSpan bytes, u16 width, u16 
     if (width == 0u || height == 0u) return std::unexpected("invalid MDEC dimensions");
     if (output.size() != usize{width} * height * kChannels) return std::unexpected("MDEC output buffer size mismatch");
     if (bytes.size() < kHeaderBytes) return std::unexpected("truncated MDEC frame");
-    const u16 qscale = ReadLe16(bytes, kQscaleOffset);
-    const u16 version = ReadLe16(bytes, kVersionOffset);
+    const u16 qscale = core::LoadLe<u16>(bytes.data() + kQscaleOffset);
+    const u16 version = core::LoadLe<u16>(bytes.data() + kVersionOffset);
     if (qscale > kMaxQscale) return std::unexpected("invalid MDEC quantizer");
     if (version != kVersion2 && version != kVersion3) return std::unexpected("unsupported MDEC bitstream version");
 

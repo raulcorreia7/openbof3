@@ -1,5 +1,6 @@
 #include <engine/sim/save_schema.hpp>
 
+#include <array>
 #include <doctest/doctest.h>
 #include <string_view>
 #include <vector>
@@ -33,13 +34,13 @@ TEST_CASE("save_schema encodes deterministically regardless of insertion order")
     REQUIRE(b.UpsertRecord(SaveRecord{"party.roster", 1u, Payload("roster")}).has_value());
     REQUIRE(b.UpsertRecord(SaveRecord{"world.flags", 2u, Payload("flags")}).has_value());
 
-    const auto bytes_a = EncodeSaveV2(a);
-    const auto bytes_b = EncodeSaveV2(b);
+    const auto bytes_a = EncodeSave(a);
+    const auto bytes_b = EncodeSave(b);
     REQUIRE(bytes_a.has_value());
     REQUIRE(bytes_b.has_value());
     CHECK(*bytes_a == *bytes_b);
 
-    const auto decoded = DecodeSaveV2(*bytes_a);
+    const auto decoded = DecodeSave(*bytes_a);
     REQUIRE(decoded.has_value());
     CHECK(decoded->magic == kSaveSchemaMagic);
     CHECK(decoded->schema == kSaveSchemaVersion);
@@ -114,45 +115,89 @@ TEST_CASE("save_schema diffs missing, changed, and added mods deterministically"
 TEST_CASE("save_schema reports all encode and decode errors") {
     SaveEnvelope bad_magic;
     bad_magic.magic = {'N', 'O', 'P', 'E'};
-    CHECK(EncodeSaveV2(bad_magic) == std::unexpected(SaveSchemaError::BadMagic));
+    CHECK(EncodeSave(bad_magic) == std::unexpected(SaveSchemaError::BadMagic));
 
     SaveEnvelope bad_schema;
     bad_schema.schema = 99u;
-    CHECK(EncodeSaveV2(bad_schema) == std::unexpected(SaveSchemaError::UnsupportedSchema));
+    CHECK(EncodeSave(bad_schema) == std::unexpected(SaveSchemaError::UnsupportedSchema));
 
     SaveEnvelope dup_mod;
     dup_mod.mods = {SaveModRef{"dup", "1.0", "a"}, SaveModRef{"dup", "1.0", "b"}};
-    CHECK(EncodeSaveV2(dup_mod) == std::unexpected(SaveSchemaError::DuplicateMod));
+    CHECK(EncodeSave(dup_mod) == std::unexpected(SaveSchemaError::DuplicateMod));
 
     SaveEnvelope bad_mod;
     bad_mod.mods = {SaveModRef{"", "1.0", "a"}};
-    CHECK(EncodeSaveV2(bad_mod) == std::unexpected(SaveSchemaError::InvalidModRef));
+    CHECK(EncodeSave(bad_mod) == std::unexpected(SaveSchemaError::InvalidModRef));
 
     SaveEnvelope dup_key;
     dup_key.records = {SaveRecord{"k", 1u, {}}, SaveRecord{"k", 2u, {}}};
-    CHECK(EncodeSaveV2(dup_key) == std::unexpected(SaveSchemaError::DuplicateKey));
+    CHECK(EncodeSave(dup_key) == std::unexpected(SaveSchemaError::DuplicateKey));
 
     SaveEnvelope valid;
     valid.created_at = 42u;
     REQUIRE(valid.UpsertRecord(SaveRecord{"slot.0", 1u, Payload("hello")}).has_value());
-    const auto encoded = EncodeSaveV2(valid);
+    const auto encoded = EncodeSave(valid);
     REQUIRE(encoded.has_value());
 
-    CHECK(DecodeSaveV2(*encoded, encoded->size() - 1u) == std::unexpected(SaveSchemaError::SizeLimitExceeded));
-    CHECK(DecodeSaveV2(ByteSpan{encoded->data(), 2u}) == std::unexpected(SaveSchemaError::Truncated));
-    CHECK(DecodeSaveV2(ByteSpan{encoded->data(), 40u}) == std::unexpected(SaveSchemaError::Truncated));
-    CHECK(DecodeSaveV2(ByteSpan{encoded->data(), encoded->size() - 4u}) ==
+    CHECK(DecodeSave(*encoded, encoded->size() - 1u) == std::unexpected(SaveSchemaError::SizeLimitExceeded));
+    CHECK(DecodeSave(ByteSpan{encoded->data(), 2u}) == std::unexpected(SaveSchemaError::Truncated));
+    CHECK(DecodeSave(ByteSpan{encoded->data(), 40u}) == std::unexpected(SaveSchemaError::Truncated));
+    CHECK(DecodeSave(ByteSpan{encoded->data(), encoded->size() - 4u}) ==
           std::unexpected(SaveSchemaError::ChecksumMismatch));
 
     auto tampered_magic = *encoded;
     tampered_magic[0] = byte{'X'};
-    CHECK(DecodeSaveV2(tampered_magic) == std::unexpected(SaveSchemaError::BadMagic));
+    CHECK(DecodeSave(tampered_magic) == std::unexpected(SaveSchemaError::BadMagic));
 
     auto tampered_schema = *encoded;
     tampered_schema[4] = byte{9u};
-    CHECK(DecodeSaveV2(tampered_schema) == std::unexpected(SaveSchemaError::UnsupportedSchema));
+    CHECK(DecodeSave(tampered_schema) == std::unexpected(SaveSchemaError::UnsupportedSchema));
 
     auto tampered_body = *encoded;
     tampered_body[12] = static_cast<byte>(static_cast<u8>(tampered_body[12]) ^ u8{1u});
-    CHECK(DecodeSaveV2(tampered_body) == std::unexpected(SaveSchemaError::ChecksumMismatch));
+    CHECK(DecodeSave(tampered_body) == std::unexpected(SaveSchemaError::ChecksumMismatch));
+}
+
+TEST_CASE("save_schema matches frozen OBS1 v1 golden fixture and rejects legacy v2/corrupt inputs") {
+    static constexpr std::array<u8, 123u> kGoldenObs1 = {
+        0x4Fu, 0x42u, 0x53u, 0x31u, 0x01u, 0x00u, 0x00u, 0x00u, 0x00u, 0xF1u, 0x53u, 0x65u, 0x00u, 0x00u, 0x00u, 0x00u,
+        0x39u, 0x30u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, 0x00u, 0x00u, 0x00u, 0x0Au, 0x00u, 0x00u, 0x00u,
+        0x70u, 0x61u, 0x63u, 0x6Bu, 0x2Eu, 0x61u, 0x6Cu, 0x70u, 0x68u, 0x61u, 0x05u, 0x00u, 0x00u, 0x00u, 0x31u, 0x2Eu,
+        0x30u, 0x2Eu, 0x30u, 0x05u, 0x00u, 0x00u, 0x00u, 0x73u, 0x68u, 0x61u, 0x5Fu, 0x61u, 0x01u, 0x00u, 0x00u, 0x00u,
+        0x0Cu, 0x00u, 0x00u, 0x00u, 0x70u, 0x61u, 0x72u, 0x74u, 0x79u, 0x2Eu, 0x72u, 0x6Fu, 0x73u, 0x74u, 0x65u, 0x72u,
+        0x07u, 0x00u, 0x00u, 0x00u, 0x03u, 0x00u, 0x00u, 0x00u, 0x61u, 0x62u, 0x63u, 0x50u, 0xCDu, 0xABu, 0xC0u, 0x3Bu,
+        0xADu, 0xF2u, 0x05u, 0xCFu, 0xE3u, 0xE9u, 0x30u, 0x37u, 0xC4u, 0x33u, 0x7Du, 0xB9u, 0x2Eu, 0x11u, 0xB2u, 0x6Bu,
+        0x6Cu, 0x1Fu, 0xC8u, 0x57u, 0x3Bu, 0xEBu, 0x54u, 0x25u, 0x91u, 0x58u, 0x72u,
+    };
+
+    std::vector<byte> expected(kGoldenObs1.size());
+    for (usize i = 0u; i < kGoldenObs1.size(); ++i) expected[i] = static_cast<byte>(kGoldenObs1[i]);
+
+    SaveEnvelope env;
+    env.created_at = 1700000000ULL;
+    env.play_seconds = 12345ULL;
+    env.mods.push_back(SaveModRef{"pack.alpha", "1.0.0", "sha_a"});
+    REQUIRE(env.UpsertRecord(SaveRecord{"party.roster", 7u, Payload("abc")}).has_value());
+    const auto encoded = EncodeSave(env);
+    REQUIRE(encoded.has_value());
+    CHECK(*encoded == expected);
+
+    const auto decoded = DecodeSave(expected);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->magic == std::array<u8, 4>{'O', 'B', 'S', '1'});
+    CHECK(decoded->schema == 1u);
+    CHECK(decoded->created_at == 1700000000ULL);
+    CHECK(decoded->play_seconds == 12345ULL);
+    REQUIRE(decoded->mods.size() == 1u);
+    CHECK(decoded->mods[0] == SaveModRef{"pack.alpha", "1.0.0", "sha_a"});
+    REQUIRE(decoded->records.size() == 1u);
+    CHECK(decoded->records[0] == SaveRecord{"party.roster", 7u, Payload("abc")});
+
+    // Reject legacy OBS2 magic and schema version 2.
+    auto legacy_magic = expected;
+    legacy_magic[3] = byte{'2'};
+    CHECK(DecodeSave(legacy_magic) == std::unexpected(SaveSchemaError::BadMagic));
+    auto legacy_schema = expected;
+    legacy_schema[4] = byte{2u};
+    CHECK(DecodeSave(legacy_schema) == std::unexpected(SaveSchemaError::UnsupportedSchema));
 }

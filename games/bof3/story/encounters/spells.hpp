@@ -255,7 +255,7 @@ struct SpellProgram;
 
 struct SpellProgram {
     u16 magic_id = 0u;
-    StrView name{};
+    Str name{};
     SpellCategory category = SpellCategory::Elemental;
     SpellPattern pattern = SpellPattern::RingBurst;
     PsxAbrMode abr = PsxAbrMode::Additive;

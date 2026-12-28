@@ -300,24 +300,32 @@ bool CampMenu::EquipItem(party::PartyRoster& roster, CharacterId member, party::
                                                                         .item_level = 1,
                                                                     });
     const bool ok = party::EquipUniqueItem(*ch, inventory, slot_id, item_id);
-    if (ok) {
-        const auto add_mod = [&](party::StatKind stat, i32 val) {
-            if (val != 0) {
-                party::AttachModifier(*ch, party::StatModifier{
-                                               .source_id = slot_id,
-                                               .stat = stat,
-                                               .op = party::ModifierOp::Flat,
-                                               .value = static_cast<f64>(val),
-                                           });
+    if (!ok) {
+        for (usize i = 0u; i < inventory.carried_unique_items.size(); ++i) {
+            if (inventory.carried_unique_items[i] == item_id) {
+                inventory.carried_unique_items.erase(inventory.carried_unique_items.begin() + static_cast<isize>(i));
+                break;
             }
-        };
-        add_mod(party::StatKind::Power, item.pwr);
-        add_mod(party::StatKind::Defense, item.def);
-        add_mod(party::StatKind::Agility, item.agl);
-        add_mod(party::StatKind::Intelligence, item.intl);
-        ch->equipment.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), item.id);
+        }
+        (void)inventory.unique_items.Erase(item_id);
+        return false;
     }
-    return ok;
+    const auto add_mod = [&](party::StatKind stat, i32 val) {
+        if (val != 0) {
+            party::AttachModifier(*ch, party::StatModifier{
+                                           .source_id = slot_id,
+                                           .stat = stat,
+                                           .op = party::ModifierOp::Flat,
+                                           .value = static_cast<f64>(val),
+                                       });
+        }
+    };
+    add_mod(party::StatKind::Power, item.pwr);
+    add_mod(party::StatKind::Defense, item.def);
+    add_mod(party::StatKind::Agility, item.agl);
+    add_mod(party::StatKind::Intelligence, item.intl);
+    ch->equipment.Set(static_cast<party::EquipSlot>(static_cast<u8>(slot)), item.id);
+    return true;
 }
 
 bool CampMenu::UnequipItem(party::PartyRoster& roster, CharacterId member, party::Inventory& inventory, EquipSlot slot,
@@ -448,12 +456,18 @@ namespace {
 bool ApplyEquipCandidate(CampMenuBindings& bindings, CharacterId member, EquipSlot slot, const Item& candidate,
                          StrID stack_id, Str& out_status) {
     const u32 char_bit = MemberCharBit(*bindings.roster, member);
-    if (party::RemoveStack(*bindings.inventory, stack_id, 1) &&
-        CampMenu::EquipItem(*bindings.roster, member, *bindings.inventory, candidate, slot, char_bit,
+    if (!bindings.roster->Contains(member) || !CampMenu::IsItemEligible(candidate, char_bit)) {
+        return false;
+    }
+    if (!party::RemoveStack(*bindings.inventory, stack_id, 1)) {
+        return false;
+    }
+    if (CampMenu::EquipItem(*bindings.roster, member, *bindings.inventory, candidate, slot, char_bit,
                             bindings.content)) {
         out_status = std::format("Equipped {}.", candidate.name);
         return true;
     }
+    (void)party::AddStack(*bindings.inventory, stack_id, 1);
     return false;
 }
 

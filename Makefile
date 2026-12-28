@@ -82,6 +82,8 @@ dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev prese
 build: $(BUILD_DIR)/build.ninja ## Build the playable game client, launcher, module, and importer for PRESET.
 	cmake --build --preset $(PRESET) --target host_desktop host_launcher bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
+all: tests ## Build all targets and tests for PRESET.
+
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
 

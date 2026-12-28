@@ -4,8 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace sim {
+
+namespace internal {
+[[nodiscard]] HostBridge* ActiveStagingBridge(const GameHost* host) noexcept;
+} // namespace internal
+
 namespace {
 
 constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
@@ -58,8 +64,39 @@ constexpr f32 kMaxColorComponent = 16.0f;
 [[nodiscard]] HostBridge* FindActiveBridge(void* host, bool require_active = true) noexcept {
     if (!host) return nullptr;
     auto& self = *static_cast<GameHost*>(host);
+    if (auto* staged = internal::ActiveStagingBridge(&self)) return staged;
     if (require_active && !self.IsLoaded()) return nullptr;
     return &self.Runtime().Bridge();
+}
+
+[[nodiscard]] HostBridge* FindProviderBridge(void* host) noexcept {
+    if (!host) return nullptr;
+    return &static_cast<GameHost*>(host)->Runtime().Bridge();
+}
+
+[[nodiscard]] bool ComputeTextureUploadBytes(const contract::TextureUpload& texture, usize& out_expected) noexcept {
+    constexpr u64 kRgbaBytesPerPixel = 4u;
+    u64 bpp = 0u;
+    if (texture.format == contract::kTextureFormatR8Indexed) {
+        bpp = 1u;
+    } else if (texture.format == contract::kTextureFormatRGBA8) {
+        bpp = kRgbaBytesPerPixel;
+    }
+    if (bpp == 0u) return false;
+    const u64 max_bytes = static_cast<u64>(std::min<u64>(kMaxTextureBytes, std::numeric_limits<usize>::max()));
+    u64 row_bytes = static_cast<u64>(texture.width) * bpp;
+    if (texture.row_pitch_align > 1u) {
+        const u64 align = static_cast<u64>(texture.row_pitch_align);
+        if (row_bytes > std::numeric_limits<u64>::max() - (align - 1u)) return false;
+        const u64 blocks = (row_bytes + align - 1u) / align;
+        if (blocks > max_bytes / align) return false;
+        row_bytes = blocks * align;
+    }
+    if (row_bytes == 0u || row_bytes > max_bytes) return false;
+    const u64 height = static_cast<u64>(texture.height);
+    if (height > max_bytes / row_bytes) return false;
+    out_expected = static_cast<usize>(row_bytes * height);
+    return true;
 }
 
 [[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {
@@ -209,21 +246,10 @@ void EvictPalettesForInsert(std::vector<std::pair<u64, std::vector<u32>>>& palet
 bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !texture || texture->id == 0u || texture->width == 0u || texture->height == 0u) return false;
-    constexpr usize kRgbaBytesPerPixel = 4u;
-    usize bpp = 0u;
-    if (texture->format == contract::kTextureFormatR8Indexed) {
-        bpp = 1u;
-    } else if (texture->format == contract::kTextureFormatRGBA8) {
-        bpp = kRgbaBytesPerPixel;
+    usize expected = 0u;
+    if (!ComputeTextureUploadBytes(*texture, expected) || !texture->rgba8 || texture->byte_count != expected) {
+        return false;
     }
-    if (bpp == 0u) return false;
-    usize row_bytes = static_cast<usize>(texture->width) * bpp;
-    if (texture->row_pitch_align > 1u) {
-        const auto align = static_cast<usize>(texture->row_pitch_align);
-        row_bytes = ((row_bytes + align - 1u) / align) * align;
-    }
-    const usize expected = row_bytes * static_cast<usize>(texture->height);
-    if (!texture->rgba8 || texture->byte_count != expected || expected > kMaxTextureBytes) return false;
     try {
         auto& textures = bridge->frame.textures;
         auto& cache = bridge->texture_cache;
@@ -630,7 +656,7 @@ bool GameHost::CbAttachSynth(void* host, cstr name, contract::AudioSynthFn fn, v
 }
 
 bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !out || !bridge->vfs_provider.stat_file) return false;
     *out = {};
     return bridge->vfs_provider.stat_file(bridge->vfs_provider.context, path, &out->size, &out->is_directory,
@@ -638,20 +664,20 @@ bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexce
 }
 
 bool GameHost::CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !out_size || (capacity > 0 && !out) || !bridge->vfs_provider.read_file) return false;
     *out_size = 0u;
     return bridge->vfs_provider.read_file(bridge->vfs_provider.context, path, out, capacity, out_size);
 }
 
 bool GameHost::CbPrefetchFile(void* host, cstr path) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !bridge->vfs_provider.prefetch_file) return false;
     return bridge->vfs_provider.prefetch_file(bridge->vfs_provider.context, path);
 }
 
 bool GameHost::CbGetContent(void* host, u64* out_schema, const void** out_data) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || !out_schema || !out_data) return false;
     *out_schema = bridge->content.schema;
     *out_data = bridge->content.data.get();
@@ -740,20 +766,20 @@ bool GameHost::CbRumble(void* host, const contract::RumblePulse* pulse) noexcept
 }
 
 u64 GameHost::CbVideoOpen(void* host, contract::StrView path) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || !path.utf8 || path.size == 0u || !bridge->video_provider.open) return 0u;
     return bridge->video_provider.open(bridge->video_provider.context, path);
 }
 
 bool GameHost::CbVideoReadFrame(void* host, u64 stream_handle, contract::VideoFrame* out_frame) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || stream_handle == 0u || !out_frame || !bridge->video_provider.read_frame) return false;
     *out_frame = {};
     return bridge->video_provider.read_frame(bridge->video_provider.context, stream_handle, out_frame);
 }
 
 void GameHost::CbVideoClose(void* host, u64 stream_handle) noexcept {
-    auto* bridge = FindActiveBridge(host, false);
+    auto* bridge = FindProviderBridge(host);
     if (!bridge || stream_handle == 0u || !bridge->video_provider.close) return;
     bridge->video_provider.close(bridge->video_provider.context, stream_handle);
 }

@@ -128,7 +128,7 @@ SortAndValidateByKey(const std::vector<T>& items, KeyFn key_of, SaveSchemaError 
 
 } // namespace
 
-Expected<std::vector<byte>, SaveSchemaError> EncodeSaveV2(const SaveEnvelope& envelope) {
+Expected<std::vector<byte>, SaveSchemaError> EncodeSave(const SaveEnvelope& envelope) {
     if (envelope.magic != kSaveSchemaMagic) return std::unexpected(SaveSchemaError::BadMagic);
     if (envelope.schema != kSaveSchemaVersion) return std::unexpected(SaveSchemaError::UnsupportedSchema);
 
@@ -168,7 +168,7 @@ Expected<std::vector<byte>, SaveSchemaError> EncodeSaveV2(const SaveEnvelope& en
     return out;
 }
 
-Expected<SaveEnvelope, SaveSchemaError> DecodeSaveV2(ByteSpan encoded, u64 max_bytes) {
+Expected<SaveEnvelope, SaveSchemaError> DecodeSave(ByteSpan encoded, u64 max_bytes) {
     if (static_cast<u64>(encoded.size()) > max_bytes) return std::unexpected(SaveSchemaError::SizeLimitExceeded);
     if (encoded.size() < kSaveSchemaMagic.size()) return std::unexpected(SaveSchemaError::Truncated);
 

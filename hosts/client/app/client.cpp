@@ -186,6 +186,57 @@ constexpr StrView kDefaultFallbackRmlHud =
     "background-color: rgba(16,24,40,180); border-width: 1px; border-color: #6080b0; color: #ffffff; }</style></head>"
     "<body><div class=\"hud\">HUD Ready</div></body></rml>";
 
+[[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
+#if defined(__clang__)
+  #define ENGINE_COMPAT_COMPILER "clang"
+#elif defined(__GNUC__)
+  #define ENGINE_COMPAT_COMPILER "gcc"
+#elif defined(_MSC_VER)
+  #define ENGINE_COMPAT_COMPILER "msvc"
+#else
+  #define ENGINE_COMPAT_COMPILER "unknown"
+#endif
+#if defined(_LIBCPP_VERSION)
+  #define ENGINE_COMPAT_STDLIB "libcxx"
+#elif defined(__GLIBCXX__)
+  #define ENGINE_COMPAT_STDLIB "libstdcxx"
+#elif defined(_MSC_VER)
+  #define ENGINE_COMPAT_STDLIB "msvcstl"
+#else
+  #define ENGINE_COMPAT_STDLIB "unknown"
+#endif
+    constexpr usize kPointerBytes64Bit = 8u;
+    return sizeof(void*) == kPointerBytes64Bit
+               ? StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-64"}
+               : StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-32"};
+#undef ENGINE_COMPAT_COMPILER
+#undef ENGINE_COMPAT_STDLIB
+}
+
+void ValidateAdapterCompatToken(const core::DynLib& adapter) {
+    using BuildCompatTokenFn = cstr (*)();
+    const auto token_fn = reinterpret_cast<BuildCompatTokenFn>(adapter.Symbol("engine_adapter_build_compat_token"));
+    if (token_fn == nullptr) return;
+    const cstr adapter_token = token_fn();
+    if (adapter_token == nullptr || StrView{adapter_token} != HostBuildCompatToken()) {
+        throw std::runtime_error("content adapter build-compatibility token mismatch");
+    }
+}
+
+void ValidateAdapterContentSchema(const core::DynLib& adapter, u64 schema) {
+    if (schema == 0u) {
+        throw std::runtime_error("content adapter returned invalid zero GameContent schema");
+    }
+    using ContentSchemaFn = u64 (*)();
+    const auto schema_fn = reinterpret_cast<ContentSchemaFn>(adapter.Symbol("engine_adapter_content_schema"));
+    if (schema_fn != nullptr) {
+        const u64 expected = schema_fn();
+        if (expected == 0u || schema != expected) {
+            throw std::runtime_error("content adapter GameContent schema mismatch");
+        }
+    }
+}
+
 } // namespace
 
 struct Client::PcmCapture {
@@ -341,7 +392,7 @@ void Client::OpenStreamAndMedia() {
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
-    if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
+    if (!m_present.media.Open(*m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
 }
@@ -581,10 +632,14 @@ void Client::OpenGame() {
     if (options.disc.empty()) throw std::runtime_error("game disc is required");
     Str resolved_adapter = core::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
-    if (!m_adapter.Open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
+    auto adapter_lib = std::make_shared<core::DynLib>();
+    if (!adapter_lib->Open(resolved_adapter)) {
+        throw std::runtime_error("cannot open content adapter " + options.adapter);
+    }
+    ValidateAdapterCompatToken(*adapter_lib);
     using LoadContentC11 =
         bool (*)(cstr, const cstr*, usize, u64*, const void**, void**, void (**)(void*), char*, usize);
-    const auto load_c11 = reinterpret_cast<LoadContentC11>(m_adapter.Symbol("engine_adapter_load_content"));
+    const auto load_c11 = reinterpret_cast<LoadContentC11>(adapter_lib->Symbol("engine_adapter_load_content"));
     if (!load_c11) throw std::runtime_error("content adapter does not export engine_adapter_load_content");
     std::vector<cstr> mod_ptrs;
     if (!options.vanilla) {
@@ -601,10 +656,24 @@ void Client::OpenGame() {
                   &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
         throw std::runtime_error("cannot load disc content: " + Str{err_buf});
     }
+    if (raw_data == nullptr || raw_handle == nullptr || release_fn == nullptr || schema == 0u) {
+        if (release_fn != nullptr && raw_handle != nullptr) release_fn(raw_handle);
+        throw std::runtime_error("content adapter returned incomplete GameContent payload or schema");
+    }
+    try {
+        ValidateAdapterContentSchema(*adapter_lib, schema);
+    } catch (...) {
+        release_fn(raw_handle);
+        throw;
+    }
     bridge.content.schema = schema;
-    bridge.content.data = std::shared_ptr<const void>(raw_data, [raw_handle, release_fn](const void*) {
-        if (release_fn && raw_handle) release_fn(raw_handle);
-    });
+    // Pin the importer DSO alive through the final area callback and library-owned release.
+    bridge.content.data = std::shared_ptr<const void>(
+        raw_data, [adapter_pin = adapter_lib, raw_handle, release_fn](const void*) noexcept {
+            release_fn(raw_handle);
+            (void)adapter_pin;
+        });
+    m_adapter = std::move(adapter_lib);
     const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
     if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
@@ -676,6 +745,7 @@ void Client::Close() {
     m_present.rml_ui.Shutdown();
     m_present.media.Shutdown();
     m_sim.host.Unload();
+    m_sim.bridge.content = {};
 }
 
 } // namespace client

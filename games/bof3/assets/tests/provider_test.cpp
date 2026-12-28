@@ -1,8 +1,10 @@
 #include <bof3/assets/formats/texture.hpp>
+#include <engine/core/dynlib.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/modding/provider_mount.hpp>
 
 #include <array>
+#include <contract/mount_provider.h>
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -134,6 +136,37 @@ TEST_CASE("bof3_disc_provider: C11 decode_asset decodes TIM, ADPCM, and XA paylo
     CHECK_FALSE(modding::DecodeWithMountProvider(BOF3_DISC_PROVIDER_PATH, "unknown_fmt", adpcm_blk).has_value());
     std::array<std::byte, 5> trunc{};
     CHECK_FALSE(modding::DecodeWithMountProvider(BOF3_DISC_PROVIDER_PATH, "adpcm", trunc).has_value());
+}
+
+TEST_CASE("bof3_disc_provider: C11 v1 tail exports stat_virtual, list_virtual, free_list, and capability bits") {
+    core::DynLib lib;
+    REQUIRE(lib.Open(BOF3_DISC_PROVIDER_PATH));
+    void* sym = lib.Symbol("engine_get_mount_provider");
+    REQUIRE(sym != nullptr);
+    const auto get_api = reinterpret_cast<SdkGetMountProviderFn>(sym);
+    const SdkMountProviderApi* api = get_api();
+    REQUIRE(api != nullptr);
+    CHECK(api->abi_version == MOUNT_PROVIDER_ABI_VERSION);
+    REQUIRE(api->struct_size >= sizeof(SdkMountProviderApi));
+    CHECK((api->capabilities & (MOUNT_PROVIDER_CAP_STAT | MOUNT_PROVIDER_CAP_LIST)) ==
+          (MOUNT_PROVIDER_CAP_STAT | MOUNT_PROVIDER_CAP_LIST));
+    REQUIRE(api->stat_virtual != nullptr);
+    REQUIRE(api->list_virtual != nullptr);
+    REQUIRE(api->free_list != nullptr);
+
+    // Null/invalid context arguments fail cleanly without crashing.
+    core::u64 out_size = 999u;
+    CHECK_FALSE(api->stat_virtual(nullptr, "cooked/bof3/header.bin", 22u, &out_size));
+    CHECK(out_size == 0u);
+
+    char** out_paths = reinterpret_cast<char**>(core::uptr{1});
+    core::usize out_count = 7u;
+    CHECK_FALSE(api->list_virtual(nullptr, "cooked/", 7u, &out_paths, &out_count));
+    CHECK(out_paths == nullptr);
+    CHECK(out_count == 0u);
+
+    // free_list with null pointer is a safe no-op.
+    api->free_list(nullptr, nullptr, 0u);
 }
 
 } // namespace

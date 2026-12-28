@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <mutex>
+#include <shared_mutex>
 #include <utility>
 
 namespace sim::scaling {
@@ -14,11 +16,19 @@ constexpr core::usize kEnemyTypeOverrideSlots = 256U;
 constexpr core::usize kEncounterOverrideSlots = 512U;
 constexpr core::usize kFamilyOverrideSlots = 8U;
 
-EnemyScalingOverride s_global_enemy_override{};
-std::array<EnemyScalingOverride, kEnemyTypeOverrideSlots> s_enemy_type_overrides{};
-std::array<EnemyScalingOverride, kEncounterOverrideSlots> s_encounter_overrides{};
-std::array<EnemyScalingOverride, kFamilyOverrideSlots> s_family_overrides{};
-std::atomic<bool> s_has_enemy_overrides{false};
+struct EnemyOverrideStore {
+    std::shared_mutex mutex{};
+    std::atomic<bool> has_overrides{false};
+    EnemyScalingOverride global_override{};
+    std::array<EnemyScalingOverride, kEnemyTypeOverrideSlots> enemy_type_overrides{};
+    std::array<EnemyScalingOverride, kEncounterOverrideSlots> encounter_overrides{};
+    std::array<EnemyScalingOverride, kFamilyOverrideSlots> family_overrides{};
+};
+
+EnemyOverrideStore& OverrideStore() noexcept {
+    static EnemyOverrideStore store{};
+    return store;
+}
 
 [[nodiscard]] bool WantsBossPressure(bool is_boss, bool level_changed, int world_tier, ScaleCurve curve,
                                      EnemyStatKind kind) noexcept {
@@ -31,15 +41,19 @@ std::atomic<bool> s_has_enemy_overrides{false};
 void SetGlobalEnemyScalingOverride(const EnemyScalingOverride& override_cfg) noexcept {
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
-    s_global_enemy_override = entry;
-    s_has_enemy_overrides.store(true, std::memory_order_release);
+    auto& store = OverrideStore();
+    std::unique_lock lock(store.mutex);
+    store.global_override = entry;
+    store.has_overrides.store(true, std::memory_order_release);
 }
 
 void SetEnemyTypeScalingOverride(core::u8 enemy_type, const EnemyScalingOverride& override_cfg) noexcept {
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
-    s_enemy_type_overrides[enemy_type] = entry;
-    s_has_enemy_overrides.store(true, std::memory_order_release);
+    auto& store = OverrideStore();
+    std::unique_lock lock(store.mutex);
+    store.enemy_type_overrides[enemy_type] = entry;
+    store.has_overrides.store(true, std::memory_order_release);
 }
 
 void SetEncounterScalingOverride(int encounter_id, const EnemyScalingOverride& override_cfg) noexcept {
@@ -48,8 +62,10 @@ void SetEncounterScalingOverride(int encounter_id, const EnemyScalingOverride& o
     }
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
-    s_encounter_overrides[static_cast<core::usize>(encounter_id)] = entry;
-    s_has_enemy_overrides.store(true, std::memory_order_release);
+    auto& store = OverrideStore();
+    std::unique_lock lock(store.mutex);
+    store.encounter_overrides[static_cast<core::usize>(encounter_id)] = entry;
+    store.has_overrides.store(true, std::memory_order_release);
 }
 
 void SetFamilyScalingOverride(EnemyFamily family, const EnemyScalingOverride& override_cfg) noexcept {
@@ -59,33 +75,42 @@ void SetFamilyScalingOverride(EnemyFamily family, const EnemyScalingOverride& ov
     }
     EnemyScalingOverride entry = override_cfg;
     entry.active = true;
-    s_family_overrides[idx] = entry;
-    s_has_enemy_overrides.store(true, std::memory_order_release);
+    auto& store = OverrideStore();
+    std::unique_lock lock(store.mutex);
+    store.family_overrides[idx] = entry;
+    store.has_overrides.store(true, std::memory_order_release);
 }
 
 void ResetEnemyScalingOverrides() noexcept {
-    s_global_enemy_override = EnemyScalingOverride{};
-    s_enemy_type_overrides.fill(EnemyScalingOverride{});
-    s_encounter_overrides.fill(EnemyScalingOverride{});
-    s_family_overrides.fill(EnemyScalingOverride{});
-    s_has_enemy_overrides.store(false, std::memory_order_release);
+    auto& store = OverrideStore();
+    std::unique_lock lock(store.mutex);
+    store.global_override = EnemyScalingOverride{};
+    store.enemy_type_overrides.fill(EnemyScalingOverride{});
+    store.encounter_overrides.fill(EnemyScalingOverride{});
+    store.family_overrides.fill(EnemyScalingOverride{});
+    store.has_overrides.store(false, std::memory_order_release);
 }
 
 EnemyScalingOverride ResolveEnemyScalingOverride(int enemy_type, int encounter_id, EnemyFamily family) noexcept {
     EnemyScalingOverride combined{};
-    if (!s_has_enemy_overrides.load(std::memory_order_acquire)) {
+    auto& store = OverrideStore();
+    if (!store.has_overrides.load(std::memory_order_acquire)) {
         return combined;
     }
-    combined.Compose(s_global_enemy_override);
+    std::shared_lock lock(store.mutex);
+    if (!store.has_overrides.load(std::memory_order_relaxed)) {
+        return combined;
+    }
+    combined.Compose(store.global_override);
     const auto fam_idx = static_cast<core::usize>(family);
     if (family != EnemyFamily::None && fam_idx < kFamilyOverrideSlots) {
-        combined.Compose(s_family_overrides[fam_idx]);
+        combined.Compose(store.family_overrides[fam_idx]);
     }
     if (std::cmp_greater_equal(enemy_type, 0) && std::cmp_less(enemy_type, kEnemyTypeOverrideSlots)) {
-        combined.Compose(s_enemy_type_overrides[static_cast<core::usize>(enemy_type)]);
+        combined.Compose(store.enemy_type_overrides[static_cast<core::usize>(enemy_type)]);
     }
     if (std::cmp_greater_equal(encounter_id, 0) && std::cmp_less(encounter_id, kEncounterOverrideSlots)) {
-        combined.Compose(s_encounter_overrides[static_cast<core::usize>(encounter_id)]);
+        combined.Compose(store.encounter_overrides[static_cast<core::usize>(encounter_id)]);
     }
     return combined;
 }

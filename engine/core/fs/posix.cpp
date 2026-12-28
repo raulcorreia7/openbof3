@@ -11,6 +11,13 @@
 #include <sys/stat.h>
 #include <system_error>
 
+#if defined(__linux__)
+  #include <sys/syscall.h>
+  #if __has_include(<linux/openat2.h>)
+    #include <linux/openat2.h>
+  #endif
+#endif
+
 using namespace core;
 
 namespace platform::backend {
@@ -64,6 +71,7 @@ io::VfsError ErrorOf(int error) {
     case EACCES:
     case EPERM:
     case ELOOP:
+    case EXDEV:
     case ENOTDIR:
     case EISDIR:
         return io::VfsError::Denied;
@@ -73,6 +81,61 @@ io::VfsError ErrorOf(int error) {
 }
 
 namespace {
+constexpr usize kInitialFdLinkBytes = 256u;
+constexpr int kMaxFdLinkAttempts = 4;
+
+[[nodiscard]] bool IsSafeComponent(std::string_view name) noexcept {
+    return !name.empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\0');
+}
+
+#if defined(__linux__)
+bool ReadFdPath(int fd, std::string& out) {
+    const std::string link = "/proc/self/fd/" + std::to_string(fd);
+    out.assign(kInitialFdLinkBytes, '\0');
+    for (int attempt = 0; attempt < kMaxFdLinkAttempts; ++attempt) {
+        const ssize_t n = ::readlink(link.c_str(), out.data(), out.size());
+        if (n < 0) return false;
+        if (static_cast<usize>(n) < out.size()) {
+            out.resize(static_cast<usize>(n));
+            return true;
+        }
+        out.resize(out.size() * 2u);
+    }
+    return false;
+}
+
+bool IsWithinRootFd(int root_fd, int child_fd) {
+    std::string root_path;
+    std::string child_path;
+    if (!ReadFdPath(root_fd, root_path) || !ReadFdPath(child_fd, child_path)) return true;
+    if (root_path == "/") return child_path.starts_with('/');
+    return child_path.size() > root_path.size() && child_path.starts_with(root_path) &&
+           child_path[root_path.size()] == '/';
+}
+#endif
+
+// Opens a single validated component beneath dirfd, confining traversal to dirfd and refusing symlinks.
+int OpenAtRooted(int dirfd, const char* name, int flags, mode_t mode = 0) {
+#if defined(__linux__) && defined(SYS_openat2) && defined(RESOLVE_BENEATH)
+    open_how how{};
+    how.flags = static_cast<decltype(how.flags)>(static_cast<unsigned int>(flags | O_NOFOLLOW));
+    how.mode = (flags & O_CREAT) != 0 ? static_cast<decltype(how.mode)>(mode) : 0u;
+    how.resolve = static_cast<decltype(how.resolve)>(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS);
+    const long fd = ::syscall(SYS_openat2, dirfd, name, &how, sizeof(how));
+    if (fd >= 0 || errno != ENOSYS) return static_cast<int>(fd);
+#endif
+    const int fallback_fd = (flags & O_CREAT) != 0 ? ::openat(dirfd, name, flags | O_NOFOLLOW, mode)
+                                                   : ::openat(dirfd, name, flags | O_NOFOLLOW);
+#if defined(__linux__)
+    if (fallback_fd >= 0 && !IsWithinRootFd(dirfd, fallback_fd)) {
+        ::close(fallback_fd);
+        errno = EXDEV;
+        return -1;
+    }
+#endif
+    return fallback_fd;
+}
+
 // Why name in directory could not be opened as a directory. With O_NOFOLLOW both a link and an
 // ordinary file give ENOTDIR or ELOOP: a link is refused, while a file just means that nothing
 // lies below it, as in every other mount.
@@ -100,21 +163,28 @@ std::expected<directory_handle, io::VfsError> OpenDirectory(const directory_hand
                                                             bool create) {
     Descriptor current(::fcntl(root.get(), F_DUPFD_CLOEXEC, 0));
     if (current.get() < 0) return std::unexpected(ErrorOf(errno));
-    while (!relative.empty()) {
-        const auto slash = relative.find('/');
-        const std::string name(relative.substr(0, slash));
-        relative.remove_prefix(slash == std::string_view::npos ? relative.size() : slash + 1);
+    if (relative.empty()) return current;
 
-        Descriptor next(::openat(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
+    usize start = 0;
+    for (;;) {
+        const auto slash = relative.find('/', start);
+        const auto end = slash == std::string_view::npos ? relative.size() : slash;
+        const std::string_view component = relative.substr(start, end - start);
+        if (!IsSafeComponent(component)) return std::unexpected(io::VfsError::Denied);
+        const std::string name(component);
+
+        Descriptor next(OpenAtRooted(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
         if (next.get() < 0 && errno == ENOENT && create) {
             if (::mkdirat(current.get(), name.c_str(), kDirModeOwnerOnly) != 0 && errno != EEXIST)
                 return std::unexpected(ErrorOf(errno));
-            next = Descriptor(::openat(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
+            next = Descriptor(OpenAtRooted(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
         }
         if (next.get() < 0 && !create && (errno == ENOTDIR || errno == ELOOP))
             return std::unexpected(NotADirectory(current.get(), name.c_str(), errno));
         if (next.get() < 0) return std::unexpected(ErrorOf(errno));
         current = std::move(next);
+        if (slash == std::string_view::npos) break;
+        start = slash + 1;
     }
     return current;
 }
@@ -149,25 +219,30 @@ std::expected<void, io::VfsError> ForEachEntry(const directory_handle& parent, c
 }
 
 namespace {
-std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenAt(int directory, std::string_view name) {
-    Descriptor file(::openat(directory, std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRegularFromFd(int raw_fd) {
+    Descriptor file(raw_fd);
     if (file.get() < 0) return std::unexpected(ErrorOf(errno));
     struct stat status{};
     if (::fstat(file.get(), &status) != 0) return std::unexpected(ErrorOf(errno));
     if (!S_ISREG(status.st_mode) || status.st_size < 0) return std::unexpected(io::VfsError::Denied);
     return std::make_unique<FileSource>(OpenedFile{std::move(file), static_cast<u64>(status.st_size)});
 }
+
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenAt(int directory, std::string_view name) {
+    return OpenRegularFromFd(::openat(directory, std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
+}
 } // namespace
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFile(const directory_handle& parent,
                                                                       std::string_view name) {
-    return OpenAt(parent.get(), name);
+    if (!IsSafeComponent(name)) return std::unexpected(io::VfsError::Denied);
+    return OpenRegularFromFd(OpenAtRooted(parent.get(), std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
 }
 
 namespace {
 std::expected<Descriptor, i32> CreateEntry(int directory, const std::string& name) {
-    Descriptor fd(
-        ::openat(directory, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, kFileModeOwnerOnly));
+    Descriptor fd(OpenAtRooted(directory, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                               kFileModeOwnerOnly));
     if (fd.get() < 0) return std::unexpected(static_cast<i32>(errno));
     return fd;
 }
@@ -201,6 +276,7 @@ std::expected<void, i32> RenameEntry(int directory, std::string_view from, std::
 } // namespace
 
 std::expected<EntryStatus, io::VfsError> StatEntry(const directory_handle& parent, std::string_view name) {
+    if (!IsSafeComponent(name)) return std::unexpected(io::VfsError::Denied);
     struct stat status{};
     if (::fstatat(parent.get(), std::string(name).c_str(), &status, AT_SYMLINK_NOFOLLOW) != 0)
         return std::unexpected(ErrorOf(errno));
@@ -235,6 +311,7 @@ std::expected<void, i32> ReplaceAt(int directory, std::string_view name, std::st
 
 std::expected<void, io::VfsError> ReplaceFileContents(const directory_handle& directory, std::string_view name,
                                                       std::string_view temporary, std::span<const byte> bytes) {
+    if (!IsSafeComponent(name) || !IsSafeComponent(temporary)) return std::unexpected(io::VfsError::Denied);
     return ReplaceAt(directory.get(), name, temporary, bytes).transform_error(ErrorOf);
 }
 
@@ -243,6 +320,7 @@ std::expected<void, io::VfsError> FlushDirectory(const directory_handle& directo
 }
 
 std::expected<void, io::VfsError> RemoveEntry(const directory_handle& directory, std::string_view name) {
+    if (!IsSafeComponent(name)) return std::unexpected(io::VfsError::Denied);
     if (::unlinkat(directory.get(), std::string(name).c_str(), 0) != 0) return std::unexpected(ErrorOf(errno));
     return {};
 }

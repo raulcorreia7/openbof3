@@ -46,7 +46,11 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr u32 kWorldSnapshotMagic = 0x5357424Fu; // "OBWS"
-inline constexpr u32 kWorldSnapshotVersion = 3u;
+inline constexpr u32 kWorldSnapshotVersion = 1u;
+inline constexpr usize kMaxWorldSnapshotBytes = usize{16} * 1024u * 1024u;
+inline constexpr usize kMaxSaveDecodeBudgetBytes = usize{32} * 1024u * 1024u;
+inline constexpr usize kMaxExtendedFlagBits = 1'048'576u; // 128 KiB bitmap max
+inline constexpr usize kMaxSaveJsonDepth = 32u;
 
 enum class Format : u8 {
     Binary = 0,
@@ -129,6 +133,7 @@ struct PartyMember {
     i32 fatigue = 0;
     u8 master_id = 0u;
     u8 master_level = 0u;
+    bool master_special_reward_claimed = false;
     std::vector<u16> equip_slots{}; // Weapon, Shield, Helm, Armor, Acc1, Acc2 (+ modded slots)
     std::vector<u16> learned_abilities{};
     std::vector<u16> learned_enemy_skills{};

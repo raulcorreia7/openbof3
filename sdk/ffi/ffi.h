@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define OPENBOF_FFI_ABI_VERSION UINT32_C(2)
+#define OPENBOF_FFI_ABI_VERSION UINT32_C(1)
 
 #define OPENBOF_MEMCARD_SIZE ((size_t)131072)
 #define OPENBOF_MEMCARD_FRAME_SIZE ((size_t)128)

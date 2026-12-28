@@ -99,6 +99,49 @@ TEST_CASE("perf_primitives: BoundedLRUCache enforces O(1) MRU and dual entry+byt
     CHECK(st.evictions == 1u);
 }
 
+TEST_CASE("perf_primitives: BoundedLRUCache tombstone cleanup and overflow-safe byte accounting") {
+    // Fixed-capacity churn must clean tombstones in place without unbounded hash table doubling.
+    BoundedLRUCache<u32, u32> churn{16u, 0u};
+    const usize initial_table_cap = churn.TableCapacity();
+    for (u32 i = 0u; i < 20000u; ++i) {
+        CHECK(churn.Put(i, i * 3u));
+    }
+    CHECK(churn.size() == 16u);
+    CHECK(churn.TableCapacity() == initial_table_cap);
+    for (u32 i = 20000u - 16u; i < 20000u; ++i) {
+        REQUIRE(churn.find(i) != nullptr);
+        CHECK(*churn.find(i) == i * 3u);
+    }
+    CHECK_FALSE(churn.contains(0u));
+
+    // Overflow-safe m_bytes_used + byte_cost on insertion when near usize::max().
+    constexpr usize kMaxUsize = std::numeric_limits<usize>::max();
+    BoundedLRUCache<u32, u32> bounded{4u, kMaxUsize};
+    CHECK(bounded.Put(1u, 10u, kMaxUsize - 100u));
+    CHECK(bounded.Put(2u, 20u, 200u));
+    CHECK_FALSE(bounded.contains(1u));
+    CHECK(bounded.contains(2u));
+    CHECK(bounded.BytesUsed() == 200u);
+
+    // Overflow-safe m_bytes_used + byte_cost on replacement when existing + new cost would wrap usize.
+    bounded.clear();
+    CHECK(bounded.Put(1u, 10u, kMaxUsize - 100u));
+    CHECK(bounded.Put(2u, 20u, 50u));
+    CHECK(bounded.BytesUsed() == kMaxUsize - 50u);
+    CHECK(bounded.Put(2u, 25u, 200u));
+    CHECK_FALSE(bounded.contains(1u));
+    REQUIRE(bounded.find(2u) != nullptr);
+    CHECK(*bounded.find(2u) == 25u);
+    CHECK(bounded.BytesUsed() == 200u);
+
+    // Overflow-safe accounting even with unbounded max_bytes == 0.
+    BoundedLRUCache<u32, u32> unbounded{4u, 0u};
+    CHECK(unbounded.Put(1u, 10u, kMaxUsize - 10u));
+    CHECK(unbounded.Put(2u, 20u, 100u));
+    CHECK_FALSE(unbounded.contains(1u));
+    CHECK(unbounded.BytesUsed() == 100u);
+}
+
 TEST_CASE("perf_primitives: AsyncTextureDecoder decodes off-thread with Wuffs/stb and invalidates cleanly") {
     JobSystem jobs{2u};
     AsyncTextureDecoder decoder{jobs, 16u, usize{1024} * 1024};

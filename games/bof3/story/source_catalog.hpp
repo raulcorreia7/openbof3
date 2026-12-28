@@ -5,6 +5,7 @@
 // Source: bof3-decomp src/overlays/{scenario,boss,area,bmagic,plchar,commu,battle}/
 
 #include <bof3/assets/schema/source_ref.hpp>
+#include <engine/core/strings.hpp>
 
 #include <array>
 #include <optional>
@@ -14,48 +15,29 @@
 namespace bof3 {
 namespace internal {
 
-[[nodiscard]] constexpr char AsciiLower(char c) noexcept {
-    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
-[[nodiscard]] constexpr bool EqualsIgnoreCase(core::StrView a, core::StrView b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (core::usize i = 0u; i < a.size(); ++i) {
-        if (AsciiLower(a[i]) != AsciiLower(b[i])) return false;
-    }
-    return true;
-}
-
 [[nodiscard]] constexpr bool ContainsIgnoreCase(core::StrView haystack, core::StrView needle) noexcept {
     if (needle.empty()) return true;
     if (needle.size() > haystack.size()) return false;
     const core::usize limit = haystack.size() - needle.size();
     for (core::usize i = 0u; i <= limit; ++i) {
-        bool matched = true;
-        for (core::usize j = 0u; j < needle.size(); ++j) {
-            if (AsciiLower(haystack[i + j]) != AsciiLower(needle[j])) {
-                matched = false;
-                break;
-            }
-        }
-        if (matched) return true;
+        if (::core::EqualsIgnoreCaseAscii(haystack.substr(i, needle.size()), needle)) return true;
     }
     return false;
 }
 
 [[nodiscard]] constexpr bool MatchesKind(const SourceRef& ref, core::StrView kind) noexcept {
-    if (EqualsIgnoreCase(kind, "scenario") || EqualsIgnoreCase(kind, "scena")) {
+    if (::core::EqualsIgnoreCaseAscii(kind, "scenario") || ::core::EqualsIgnoreCaseAscii(kind, "scena")) {
         return ContainsIgnoreCase(ref.old_module, "SCENA");
     }
-    if (EqualsIgnoreCase(kind, "boss")) return ContainsIgnoreCase(ref.old_module, "BOSS");
-    if (EqualsIgnoreCase(kind, "area")) return ContainsIgnoreCase(ref.old_module, "AREA");
-    if (EqualsIgnoreCase(kind, "bmagic") || EqualsIgnoreCase(kind, "magic")) {
+    if (::core::EqualsIgnoreCaseAscii(kind, "boss")) return ContainsIgnoreCase(ref.old_module, "BOSS");
+    if (::core::EqualsIgnoreCaseAscii(kind, "area")) return ContainsIgnoreCase(ref.old_module, "AREA");
+    if (::core::EqualsIgnoreCaseAscii(kind, "bmagic") || ::core::EqualsIgnoreCaseAscii(kind, "magic")) {
         return ContainsIgnoreCase(ref.old_module, "BMAGIC") || ContainsIgnoreCase(ref.old_module, "MAGIC");
     }
-    if (EqualsIgnoreCase(kind, "plchar")) return ContainsIgnoreCase(ref.old_module, "PLCHAR");
-    if (EqualsIgnoreCase(kind, "commu")) return ContainsIgnoreCase(ref.old_module, "COMMU");
-    if (EqualsIgnoreCase(kind, "world")) return ContainsIgnoreCase(ref.old_module, "WORLD");
-    if (EqualsIgnoreCase(kind, "exe") || EqualsIgnoreCase(kind, "slus")) {
+    if (::core::EqualsIgnoreCaseAscii(kind, "plchar")) return ContainsIgnoreCase(ref.old_module, "PLCHAR");
+    if (::core::EqualsIgnoreCaseAscii(kind, "commu")) return ContainsIgnoreCase(ref.old_module, "COMMU");
+    if (::core::EqualsIgnoreCaseAscii(kind, "world")) return ContainsIgnoreCase(ref.old_module, "WORLD");
+    if (::core::EqualsIgnoreCaseAscii(kind, "exe") || ::core::EqualsIgnoreCaseAscii(kind, "slus")) {
         return ContainsIgnoreCase(ref.old_module, "SLUS_004.22");
     }
     return false;
@@ -272,7 +254,7 @@ inline constexpr std::array<SourceRef, 92> kSourceCatalog{{
 
 [[nodiscard]] constexpr std::optional<SourceRef> FindSourceByID(core::StrView id) noexcept {
     for (const auto& ref : internal::kSourceCatalog) {
-        if (internal::EqualsIgnoreCase(ref.id, id)) return ref;
+        if (::core::EqualsIgnoreCaseAscii(ref.id, id)) return ref;
     }
     return std::nullopt;
 }
@@ -288,7 +270,7 @@ inline constexpr std::array<SourceRef, 92> kSourceCatalog{{
 [[nodiscard]] constexpr std::optional<SourceRef> FindSourceByModule(core::StrView module_name) noexcept {
     if (module_name.empty()) return std::nullopt;
     for (const auto& ref : internal::kSourceCatalog) {
-        if (internal::EqualsIgnoreCase(ref.old_module, module_name)) return ref;
+        if (::core::EqualsIgnoreCaseAscii(ref.old_module, module_name)) return ref;
     }
     return std::nullopt;
 }

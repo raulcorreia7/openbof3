@@ -2,6 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 
+#include <algorithm>
 #include <span>
 
 namespace bof3 {
@@ -72,11 +73,15 @@ struct BattleSelection {
     using MemberFn = CommandMember (*)(const State&, std::span<const u8>, usize, u8) noexcept;
 
     [[nodiscard]] static const Combatant* MemberAt(const State& state, u8 slot) noexcept {
-        return static_cast<usize>(slot) < state.party.size() ? &state.party[static_cast<usize>(slot)] : nullptr;
+        return slot < kPartySlots && static_cast<usize>(slot) < state.party.size()
+                   ? &state.party[static_cast<usize>(slot)]
+                   : nullptr;
     }
 
     [[nodiscard]] static const Combatant* EnemyAt(const State& state, u8 index) noexcept {
-        return static_cast<usize>(index) < state.enemies.size() ? &state.enemies[static_cast<usize>(index)] : nullptr;
+        return index < kEnemySlots && static_cast<usize>(index) < state.enemies.size()
+                   ? &state.enemies[static_cast<usize>(index)]
+                   : nullptr;
     }
 
     [[nodiscard]] static bool BlockedDefault(const State& state, u8 slot) noexcept {
@@ -124,11 +129,12 @@ struct BattleSelection {
             }
             return kNone;
         }
-        for (i8 index = static_cast<i8>(slot); index >= static_cast<i8>(kEnemyBase); --index) {
+        const u8 clamped = slot < kCombatants ? slot : static_cast<u8>(kCombatants - 1u);
+        for (i8 index = static_cast<i8>(clamped); index >= static_cast<i8>(kEnemyBase); --index) {
             const auto candidate = static_cast<u8>(index);
             if (!rules.blocked(state, candidate)) return candidate;
         }
-        const i8 wrap = static_cast<i8>(slot);
+        const i8 wrap = static_cast<i8>(clamped);
         for (i8 index = static_cast<i8>(kCombatants - 1u); wrap < index; --index) {
             const auto candidate = static_cast<u8>(index);
             if (!rules.blocked(state, candidate)) return candidate;
@@ -175,9 +181,10 @@ struct BattleSelection {
         if (!rules.can_command) return 0;
 
         usize count = 0;
-        for (usize i = 0; i < state.party.size() && i < order.size(); ++i) {
+        const usize party_limit =
+            std::min<usize>(std::min<usize>(state.party.size(), order.size()), static_cast<usize>(kPartySlots));
+        for (usize i = 0; i < party_limit; ++i) {
             const auto slot = static_cast<u8>(i);
-            if (slot == kNone) break;
             const Combatant& member = state.party[i];
             if (state.preemptive_turn && (member.action_flags & kActionPreemptiveTurn) == 0u) continue;
             if (!rules.can_command(state, slot)) continue;
@@ -214,7 +221,7 @@ struct BattleSelection {
                 const u8 slot = order[index];
                 if (slot == kNone) continue;
                 current = slot;
-                if (static_cast<usize>(slot) >= state.party.size()) continue;
+                if (slot >= kPartySlots || static_cast<usize>(slot) >= state.party.size()) continue;
                 const Combatant& member = state.party[slot];
                 if ((member.status & kStatusConfused) != 0u) continue;
                 if ((member.action_flags & kCommandBlockingActions) != 0u) continue;

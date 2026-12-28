@@ -672,4 +672,121 @@ TEST_CASE("format_adapters: configurable_image_decode_limits") {
     CHECK(accepted->rgba8[last + 3u] == byte{0xFFu});
 }
 
+#if defined(ENGINE_HAS_AV1)
+TEST_CASE("format_adapters: webm_ebml_bounds_and_wrap_rejection") {
+    auto to_bytes = [](std::span<const u8> raw) {
+        std::vector<byte> out(raw.size());
+        std::memcpy(out.data(), raw.data(), raw.size());
+        return out;
+    };
+
+    // 1. EBML header with unknown size (0xFF) must be rejected.
+    static constexpr u8 kUnknownEbmlHdr[] = {
+        0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0x42, 0x82, 0x82, 'w', 'm', 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kUnknownEbmlHdr)).has_value());
+
+    // 2. EBML header with 8-byte VINT size near u64 max (wrap/OOB skip) must be rejected.
+    static constexpr u8 kHugeEbmlHdr[] = {
+        0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kHugeEbmlHdr)).has_value());
+
+    // 3. Child element header crossing parent Tracks wire-byte end (would underflow te - ts) must be rejected.
+    static constexpr u8 kCrossParentTracks[] = {
+        // EBML header (size 5)
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        // Segment (unknown size)
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        // Tracks declaring size 1 byte (0x81), but contains a 2-byte TrackEntry header followed by trailing bytes.
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0x81,
+        0xAE,
+        0x85,
+        0xD7,
+        0x81,
+        0x01,
+        0x86,
+        0x81,
+        'V',
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kCrossParentTracks)).has_value());
+
+    // 4. Valid Tracks followed by a Cluster whose SimpleBlock claims wire bytes past buffer end must be rejected.
+    static constexpr u8 kTruncatedClusterBlock[] = {
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0x96,
+        0xAE,
+        0x94,
+        0xD7,
+        0x81,
+        0x01,
+        0x86,
+        0x85,
+        'V',
+        '_',
+        'A',
+        'V',
+        '1',
+        0xE0,
+        0x88,
+        0xB0,
+        0x82,
+        0x01,
+        0x40,
+        0xBA,
+        0x82,
+        0x00,
+        0xF0,
+        // Cluster (unknown size) + SimpleBlock claiming 0x7E (126) bytes when only 4 remain.
+        0x1F,
+        0x43,
+        0xB6,
+        0x75,
+        0xFF,
+        0xA3,
+        0xFE,
+        0x81,
+        0x00,
+        0x00,
+        0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kTruncatedClusterBlock)).has_value());
+}
+#endif
+
 } // namespace

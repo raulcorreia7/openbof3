@@ -1263,4 +1263,57 @@ TEST_CASE("engine_contract: bounded_texture_and_palette_cache_eviction_and_reupl
     host.Unload();
 }
 
+TEST_CASE("engine_contract: texture_upload_rejects_pitch_rounding_and_64bit_mul_overflow") {
+    SimRuntime world;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const contract::HostServices svc{&host.Services()};
+    const std::array<u8, 64> dummy{};
+
+    // 64-bit multiplication wraparound: (0x80000000 * 4) * 0x80000000 == 2^64 == 0 (mod 2^64).
+    EngineTexture wrap_zero{};
+    wrap_zero.id = 1001u;
+    wrap_zero.width = 0x80000000u;
+    wrap_zero.height = 0x80000000u;
+    wrap_zero.rgba8 = dummy.data();
+    wrap_zero.byte_count = 0u;
+    wrap_zero.format = ENGINE_TEXTURE_FORMAT_RGBA8;
+    CHECK_FALSE(svc.Render().UploadTexture(wrap_zero));
+
+    // 64-bit multiplication wraparound to small non-zero value.
+    EngineTexture wrap_small{};
+    wrap_small.id = 1002u;
+    wrap_small.width = 0x80000001u;
+    wrap_small.height = 0x80000000u;
+    wrap_small.rgba8 = dummy.data();
+    wrap_small.byte_count = 0u;
+    wrap_small.format = ENGINE_TEXTURE_FORMAT_RGBA8;
+    CHECK_FALSE(svc.Render().UploadTexture(wrap_small));
+
+    // Pitch alignment rounding pushes row size over kMaxTextureBytes (256 MiB).
+    EngineTexture pitch_over{};
+    pitch_over.id = 1003u;
+    pitch_over.width = 0x10000000u; // 256M * 1 bpp = 256 MiB; +1 byte with align > 1 exceeds cap.
+    pitch_over.height = 1u;
+    pitch_over.rgba8 = dummy.data();
+    pitch_over.byte_count = 64u;
+    pitch_over.format = ENGINE_TEXTURE_FORMAT_R8_INDEXED;
+    pitch_over.row_pitch_align = 256u;
+    pitch_over.width = 0x10000001u;
+    CHECK_FALSE(svc.Render().UploadTexture(pitch_over));
+
+    // Valid aligned R8_INDEXED upload succeeds cleanly (width=5, align=4 -> row=8, height=2 -> 16 bytes).
+    EngineTexture valid_aligned{};
+    valid_aligned.id = 1004u;
+    valid_aligned.width = 5u;
+    valid_aligned.height = 2u;
+    valid_aligned.rgba8 = dummy.data();
+    valid_aligned.byte_count = 16u;
+    valid_aligned.format = ENGINE_TEXTURE_FORMAT_R8_INDEXED;
+    valid_aligned.row_pitch_align = 4u;
+    CHECK(svc.Render().UploadTexture(valid_aligned));
+
+    host.Unload();
+}
+
 } // namespace

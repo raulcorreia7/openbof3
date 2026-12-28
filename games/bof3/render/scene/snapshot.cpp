@@ -224,12 +224,12 @@ bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
 
     save::RetailSaveData sd{};
     std::memcpy(&sd, raw->data(), save::kRetailSaveBlockSize);
-    save::Obs2Extension obs2{};
-    obs2.version = save::kObs2Version;
-    obs2.area_slug = game.field.area_slug;
-    obs2.hero_full_name = game.hero_name;
+    save::ObsExtension obs{};
+    obs.version = save::kObsExtensionVersion;
+    obs.area_slug = game.field.area_slug;
+    obs.hero_full_name = game.hero_name;
     const auto written =
-        save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
+        save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs);
     if (!written.has_value()) return false;
 
     ++m_save_count;
@@ -237,7 +237,7 @@ bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
         m_save_slots[static_cast<usize>(slot_1_based - 1u)] = std::move(game);
     }
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
-        title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);
+        [[maybe_unused]] const auto loaded = title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);
     }
     return true;
 }

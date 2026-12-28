@@ -85,7 +85,7 @@ public:
     void Resize(core::i32 viewport_width, core::i32 viewport_height);
     void AdvanceClock(core::f64 dt_seconds) noexcept;
 
-    [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false);
+    [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false) const;
     [[nodiscard]] bool LoadDocument(core::StrView document_path);
     [[nodiscard]] bool LoadDocumentFromMemory(core::StrView rml_markup);
     void UnloadAllDocuments();

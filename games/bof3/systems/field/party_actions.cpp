@@ -31,8 +31,10 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     return cx >= 0 && cz >= 0 && std::cmp_less(cx, area.width) && std::cmp_less(cz, area.height);
 }
 
-thread_local const FieldMap* g_tls_act_area = nullptr;
-thread_local FieldController* g_tls_act_ctrl = nullptr;
+struct JumpContext {
+    FieldController* ctrl = nullptr;
+    const FieldMap* area = nullptr;
+};
 
 } // namespace
 
@@ -79,67 +81,74 @@ void FieldController::StepLeaderSwitch() {
 
 void FieldController::StepJump(const FieldMap& area) {
     if (!m_jump_active) return;
-    g_tls_act_ctrl = this;
-    g_tls_act_area = &area;
+    JumpContext ctx{.ctrl = this, .area = &area};
 
     const PartyJump::Effects fx{
+        .ctx = &ctx,
         .begin =
-            [](u32) {
-                if (g_tls_act_ctrl != nullptr) g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Launch;
+            [](void* raw, u32) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c != nullptr && c->ctrl != nullptr) c->ctrl->m_jump_phase = PartyJump::Phase::Launch;
             },
-        .animation = []() -> i32 { return 1; },
-        .approach = []() -> PartyJump::Approach {
-            if (g_tls_act_ctrl == nullptr) return {0.0, 0.0, 1u, 1u};
-            const Vec2 d = kFacingDirVec[g_tls_act_ctrl->m_party[0].facing & kFacingMask];
+        .animation = [](void*) -> i32 { return 1; },
+        .approach = [](void* raw) -> PartyJump::Approach {
+            auto* c = static_cast<JumpContext*>(raw);
+            if (c == nullptr || c->ctrl == nullptr) return {0.0, 0.0, 1u, 1u};
+            const Vec2 d = kFacingDirVec[c->ctrl->m_party[0].facing & kFacingMask];
             return {static_cast<f64>(d.x), static_cast<f64>(d.y), 2u, 1u};
         },
         .launch =
-            [](PartyJump::Flight f) {
-                if (g_tls_act_ctrl == nullptr) return;
-                g_tls_act_ctrl->m_jump_vz = static_cast<i32>(f.rise);
-                g_tls_act_ctrl->m_jump_remaining = f.ticks;
-                g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Travel;
+            [](void* raw, PartyJump::Flight f) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c == nullptr || c->ctrl == nullptr) return;
+                c->ctrl->m_jump_vz = static_cast<i32>(f.rise);
+                c->ctrl->m_jump_remaining = f.ticks;
+                c->ctrl->m_jump_phase = PartyJump::Phase::Travel;
             },
         .travel =
-            [](bool drop, u32 rem) {
-                if (g_tls_act_ctrl == nullptr) return;
-                const Vec2 d = kFacingDirVec[g_tls_act_ctrl->m_party[0].facing & kFacingMask];
-                g_tls_act_ctrl->m_party[0].position.x += d.x * kCellFractionPerTickBase;
-                g_tls_act_ctrl->m_party[0].position.z += d.y * kCellFractionPerTickBase;
-                g_tls_act_ctrl->m_jump_remaining = rem;
-                if (drop) g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Fall;
+            [](void* raw, bool drop, u32 rem) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c == nullptr || c->ctrl == nullptr) return;
+                const Vec2 d = kFacingDirVec[c->ctrl->m_party[0].facing & kFacingMask];
+                c->ctrl->m_party[0].position.x += d.x * kCellFractionPerTickBase;
+                c->ctrl->m_party[0].position.z += d.y * kCellFractionPerTickBase;
+                c->ctrl->m_jump_remaining = rem;
+                if (drop) c->ctrl->m_jump_phase = PartyJump::Phase::Fall;
             },
         .fall =
-            []() {
-                if (g_tls_act_ctrl == nullptr) return;
-                g_tls_act_ctrl->m_jump_vz += g_tls_act_ctrl->m_party_jump.rules.gravity;
-                g_tls_act_ctrl->m_party[0].height_fixed += g_tls_act_ctrl->m_jump_vz;
-                const f32 wy =
-                    static_cast<f32>(g_tls_act_ctrl->m_party[0].height_fixed) / static_cast<f32>(kTileHeightScale);
-                g_tls_act_ctrl->m_party[0].position.y = wy;
-                g_tls_act_ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
+            [](void* raw) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c == nullptr || c->ctrl == nullptr) return;
+                c->ctrl->m_jump_vz += c->ctrl->m_party_jump.rules.gravity;
+                c->ctrl->m_party[0].height_fixed += c->ctrl->m_jump_vz;
+                const f32 wy = static_cast<f32>(c->ctrl->m_party[0].height_fixed) / static_cast<f32>(kTileHeightScale);
+                c->ctrl->m_party[0].position.y = wy;
+                c->ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
             },
-        .height = []() -> PartyJump::Height {
-            if (g_tls_act_ctrl == nullptr || g_tls_act_area == nullptr) return {0, 0, 0};
-            const auto& pos = g_tls_act_ctrl->m_party[0].position;
-            const i32 floor = FieldController::SampleCellHeightFixed(
-                *g_tls_act_area, static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.z)));
-            return {g_tls_act_ctrl->m_party[0].height_fixed, floor, g_tls_act_ctrl->m_jump_vz};
+        .height = [](void* raw) -> PartyJump::Height {
+            auto* c = static_cast<JumpContext*>(raw);
+            if (c == nullptr || c->ctrl == nullptr || c->area == nullptr) return {0, 0, 0};
+            const auto& pos = c->ctrl->m_party[0].position;
+            const i32 floor = FieldController::SampleCellHeightFixed(*c->area, static_cast<i32>(std::floor(pos.x)),
+                                                                     static_cast<i32>(std::floor(pos.z)));
+            return {c->ctrl->m_party[0].height_fixed, floor, c->ctrl->m_jump_vz};
         },
         .land =
-            [](i32 floor, bool) {
-                if (g_tls_act_ctrl == nullptr) return;
-                g_tls_act_ctrl->m_party[0].height_fixed = floor;
+            [](void* raw, i32 floor, bool) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c == nullptr || c->ctrl == nullptr) return;
+                c->ctrl->m_party[0].height_fixed = floor;
                 const f32 wy = static_cast<f32>(floor) / static_cast<f32>(kTileHeightScale);
-                g_tls_act_ctrl->m_party[0].position.y = wy;
-                g_tls_act_ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
-                g_tls_act_ctrl->m_jump_phase = PartyJump::Phase::Land;
+                c->ctrl->m_party[0].position.y = wy;
+                c->ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
+                c->ctrl->m_jump_phase = PartyJump::Phase::Land;
             },
-        .animate = [](bool) {},
-        .walk = []() -> i32 { return 0; },
+        .animate = [](void*, bool) {},
+        .walk = [](void*) -> i32 { return 0; },
         .release =
-            []() {
-                if (g_tls_act_ctrl != nullptr) g_tls_act_ctrl->m_jump_active = false;
+            [](void* raw) {
+                auto* c = static_cast<JumpContext*>(raw);
+                if (c != nullptr && c->ctrl != nullptr) c->ctrl->m_jump_active = false;
             },
     };
     m_party_jump.update(m_party_jump.rules, m_jump_phase, m_jump_remaining, fx);

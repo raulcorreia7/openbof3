@@ -2,11 +2,11 @@
 
 #include <engine/core/bytes.hpp>
 #include <engine/core/fs/files.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <sstream>
 #include <vector>
@@ -17,36 +17,26 @@ using core::PathFromUtf8;
 using core::PathToUtf8;
 
 Str Lowercase(StrView text) {
-    Str result(text);
-    for (char& ch : result) {
-        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    return result;
+    return core::ToLowerAscii(text);
 }
 
 namespace {
-[[nodiscard]] StrView TrimAscii(StrView s) noexcept {
-    while (!s.empty() && std::isspace(static_cast<u8>(s.front()))) s.remove_prefix(1u);
-    while (!s.empty() && std::isspace(static_cast<u8>(s.back()))) s.remove_suffix(1u);
-    return s;
-}
-
 [[nodiscard]] Opt<Str> ParseCueFileLine(StrView line) {
     constexpr StrView kFileKeyword = "file";
-    const StrView trimmed = TrimAscii(line);
+    const StrView trimmed = core::TrimAscii(line);
     if (trimmed.size() < kFileKeyword.size() + 1u ||
-        Lowercase(trimmed.substr(0u, kFileKeyword.size())) != kFileKeyword ||
-        !std::isspace(static_cast<u8>(trimmed[kFileKeyword.size()]))) {
+        !core::EqualsIgnoreCaseAscii(trimmed.substr(0u, kFileKeyword.size()), kFileKeyword) ||
+        !core::IsAsciiSpace(trimmed[kFileKeyword.size()])) {
         return std::nullopt;
     }
-    const StrView rest = TrimAscii(trimmed.substr(kFileKeyword.size()));
+    const StrView rest = core::TrimAscii(trimmed.substr(kFileKeyword.size()));
     if (rest.empty()) return std::nullopt;
     if (rest.front() == '"') {
         const usize q2 = rest.find('"', 1u);
         return (q2 != StrView::npos && q2 > 1u) ? Opt<Str>{Str(rest.substr(1u, q2 - 1u))} : std::nullopt;
     }
     usize end = 0u;
-    while (end < rest.size() && !std::isspace(static_cast<u8>(rest[end]))) ++end;
+    while (end < rest.size() && !core::IsAsciiSpace(rest[end])) ++end;
     return end > 0u ? Opt<Str>{Str(rest.substr(0u, end))} : std::nullopt;
 }
 

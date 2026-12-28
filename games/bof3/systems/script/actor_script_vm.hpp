@@ -53,10 +53,15 @@ enum class ActorScriptModule : u8 {
 };
 
 struct ActorScriptState {
+    static constexpr u16 kMaxTurnSteps = 8u;
+    static constexpr u16 kMaxVarWaitTicks = 256u;
+
     u64 actor_id = 0u;
     u16 pc = 0u;
     u16 loop_count = 0u;
     u16 wait_ticks = 0u;
+    u16 turn_steps = 0u;
+    u16 var_wait_ticks = 0u;
     u8 route_wait = 0u;
     u8 direction = 5u;
     u8 active_script = 0u;

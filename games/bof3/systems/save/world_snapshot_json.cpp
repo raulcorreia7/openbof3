@@ -13,6 +13,50 @@ using ::core::json::Writer;
 
 constexpr usize kInitialPayloadReserve = 4096u;
 
+struct JsonBudget {
+    usize used = 0u;
+    usize limit = kMaxSaveDecodeBudgetBytes;
+
+    [[nodiscard]] bool Charge(usize bytes) noexcept {
+        if (bytes > limit - used) return false;
+        used += bytes;
+        return true;
+    }
+
+    [[nodiscard]] bool ChargeArray(usize count, usize elem_size) noexcept {
+        if (elem_size == 0u) return true;
+        if (count > (limit - used) / elem_size) return false;
+        used += count * elem_size;
+        return true;
+    }
+};
+
+[[nodiscard]] bool WithinJsonDepthLimit(StrView text, usize max_depth) noexcept {
+    usize depth = 0u;
+    bool in_string = false;
+    bool escaped = false;
+    for (const char ch : text) {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch == '\\') {
+                escaped = true;
+            } else if (ch == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        if (ch == '"') {
+            in_string = true;
+        } else if (ch == '{' || ch == '[') {
+            if (++depth > max_depth) return false;
+        } else if ((ch == '}' || ch == ']') && depth > 0u) {
+            --depth;
+        }
+    }
+    return true;
+}
+
 // --- JSON serialization helpers ---
 
 template <typename T> void WriteUIntArray(Writer& w, StrView key, const std::vector<T>& vec) {
@@ -77,6 +121,7 @@ void WritePartyJson(Writer& w, const std::vector<PartyMember>& party) {
         w.Key("fatigue").value(m.fatigue);
         w.Key("master_id").value(m.master_id);
         w.Key("master_level").value(m.master_level);
+        w.Key("master_special_reward_claimed").value(m.master_special_reward_claimed);
         WriteUIntArray(w, "equip_slots", m.equip_slots);
         WriteUIntArray(w, "learned_abilities", m.learned_abilities);
         WriteUIntArray(w, "learned_enemy_skills", m.learned_enemy_skills);
@@ -202,21 +247,28 @@ void ReadBool(const Value& obj, StrView key, bool& out) noexcept {
     }
 }
 
-void ReadStr(const Value& obj, StrView key, Str& out) {
+[[nodiscard]] bool ReadStr(const Value& obj, StrView key, Str& out, JsonBudget& budget) {
     if (const auto* v = obj.find(key)) {
-        if (const auto s = v->AsString()) out = Str{*s};
+        if (const auto s = v->AsString()) {
+            if (!budget.Charge(s->size())) return false;
+            out = Str{*s};
+        }
     }
+    return true;
 }
 
-template <typename T> void ReadUIntVec(const Value& obj, StrView key, std::vector<T>& out) {
+template <typename T>
+[[nodiscard]] bool ReadUIntVec(const Value& obj, StrView key, std::vector<T>& out, JsonBudget& budget) {
     out.clear();
     const auto* v = obj.find(key);
     const auto* arr = v ? v->AsArray() : nullptr;
-    if (!arr) return;
+    if (!arr) return true;
+    if (!budget.ChargeArray(arr->size(), sizeof(T))) return false;
     out.reserve(arr->size());
     for (const auto& elem : *arr) {
         if (const auto u = elem.AsU64()) out.push_back(static_cast<T>(*u));
     }
+    return true;
 }
 
 template <typename T, usize N> void ReadUIntFixed(const Value& obj, StrView key, std::array<T, N>& out) noexcept {
@@ -229,9 +281,9 @@ template <typename T, usize N> void ReadUIntFixed(const Value& obj, StrView key,
     }
 }
 
-void ReadFlagsJson(const Value& root, FlagBank& f) {
+[[nodiscard]] bool ReadFlagsJson(const Value& root, FlagBank& f, JsonBudget& budget) {
     const auto* obj = root.find("flags");
-    if (!obj || !obj->IsObject()) return;
+    if (!obj || !obj->IsObject()) return true;
     if (const auto* rows = obj->find("scenario_rows"); rows && rows->AsArray()) {
         const auto& arr = *rows->AsArray();
         const usize rcount = std::min(f.scenario_rows.size(), arr.size());
@@ -251,10 +303,15 @@ void ReadFlagsJson(const Value& root, FlagBank& f) {
     ReadUIntFixed(*obj, "identified_enemies", f.identified_enemies);
     ReadUIntFixed(*obj, "learned_abilities", f.learned_abilities);
     ReadUInt(*obj, "found_genes", f.found_genes);
-    ReadUIntVec(*obj, "masters_met", f.masters_met);
-    ReadUIntVec(*obj, "masters_apprenticed", f.masters_apprenticed);
+    if (!ReadUIntVec(*obj, "masters_met", f.masters_met, budget) ||
+        !ReadUIntVec(*obj, "masters_apprenticed", f.masters_apprenticed, budget)) {
+        return false;
+    }
     u64 ext_size = 0u;
     ReadUInt(*obj, "extended_flags_size", ext_size);
+    if (ext_size > kMaxExtendedFlagBits) return false;
+    const usize bitmap_bytes = (static_cast<usize>(ext_size) + 7u) / 8u;
+    if (!budget.Charge(bitmap_bytes)) return false;
     f.extended_flags.clear();
     f.extended_flags.resize(static_cast<usize>(ext_size), false);
     if (const auto* set_v = obj->find("extended_flags_set"); set_v && set_v->AsArray()) {
@@ -264,19 +321,21 @@ void ReadFlagsJson(const Value& root, FlagBank& f) {
             }
         }
     }
+    return true;
 }
 
-void ReadPartyJson(const Value& root, std::vector<PartyMember>& party) {
+[[nodiscard]] bool ReadPartyJson(const Value& root, std::vector<PartyMember>& party, JsonBudget& budget) {
     party.clear();
     const auto* arr_v = root.find("party");
     const auto* arr = arr_v ? arr_v->AsArray() : nullptr;
-    if (!arr) return;
+    if (!arr) return true;
+    if (!budget.ChargeArray(arr->size(), sizeof(PartyMember))) return false;
     party.reserve(arr->size());
     for (const auto& mv : *arr) {
         if (!mv.IsObject()) continue;
         PartyMember m{};
         ReadUInt(mv, "character_id", m.character_id);
-        ReadStr(mv, "name", m.name);
+        if (!ReadStr(mv, "name", m.name, budget)) return false;
         ReadUInt(mv, "age_stage", m.age_stage);
         ReadBool(mv, "joined", m.joined);
         ReadBool(mv, "active", m.active);
@@ -296,21 +355,25 @@ void ReadPartyJson(const Value& root, std::vector<PartyMember>& party) {
         ReadInt(mv, "fatigue", m.fatigue);
         ReadUInt(mv, "master_id", m.master_id);
         ReadUInt(mv, "master_level", m.master_level);
-        ReadUIntVec(mv, "equip_slots", m.equip_slots);
-        ReadUIntVec(mv, "learned_abilities", m.learned_abilities);
-        ReadUIntVec(mv, "learned_enemy_skills", m.learned_enemy_skills);
-        ReadUIntVec(mv, "spliced_genes", m.spliced_genes);
+        ReadBool(mv, "master_special_reward_claimed", m.master_special_reward_claimed);
+        if (!ReadUIntVec(mv, "equip_slots", m.equip_slots, budget) ||
+            !ReadUIntVec(mv, "learned_abilities", m.learned_abilities, budget) ||
+            !ReadUIntVec(mv, "learned_enemy_skills", m.learned_enemy_skills, budget) ||
+            !ReadUIntVec(mv, "spliced_genes", m.spliced_genes, budget)) {
+            return false;
+        }
         ReadBool(mv, "dragon_transformed", m.dragon_transformed);
         ReadUInt(mv, "dragon_form_id", m.dragon_form_id);
         party.push_back(std::move(m));
     }
+    return true;
 }
 
-void ReadFieldJson(const Value& root, FieldState& f) {
+[[nodiscard]] bool ReadFieldJson(const Value& root, FieldState& f, JsonBudget& budget) {
     const auto* obj = root.find("field");
-    if (!obj || !obj->IsObject()) return;
+    if (!obj || !obj->IsObject()) return true;
     ReadUInt(*obj, "area_id", f.area_id);
-    ReadStr(*obj, "area_slug", f.area_slug);
+    if (!ReadStr(*obj, "area_slug", f.area_slug, budget)) return false;
     ReadInt(*obj, "player_x_fixed", f.player_x_fixed);
     ReadInt(*obj, "player_y_fixed", f.player_y_fixed);
     ReadInt(*obj, "player_z_fixed", f.player_z_fixed);
@@ -327,6 +390,7 @@ void ReadFieldJson(const Value& root, FieldState& f) {
     ReadUInt(*obj, "return_pending", f.return_pending);
     f.actors.clear();
     if (const auto* actors = obj->find("actors"); actors && actors->AsArray()) {
+        if (!budget.ChargeArray(actors->AsArray()->size(), sizeof(FieldActor))) return false;
         for (const auto& av : *actors->AsArray()) {
             if (!av.IsObject()) continue;
             FieldActor a{};
@@ -341,9 +405,10 @@ void ReadFieldJson(const Value& root, FieldState& f) {
             f.actors.push_back(a);
         }
     }
+    return true;
 }
 
-void ReadBattleAndVmJson(const Value& root, BattleState& b, ScriptVmState& vm) {
+[[nodiscard]] bool ReadBattleAndVmJson(const Value& root, BattleState& b, ScriptVmState& vm, JsonBudget& budget) {
     if (const auto* obj = root.find("battle"); obj && obj->IsObject()) {
         ReadBool(*obj, "in_battle", b.in_battle);
         ReadUInt(*obj, "encounter_id", b.encounter_id);
@@ -354,15 +419,18 @@ void ReadBattleAndVmJson(const Value& root, BattleState& b, ScriptVmState& vm) {
         ReadUInt(*obj, "target_cursor", b.target_cursor);
         ReadUInt(*obj, "pending_exp", b.pending_exp);
         ReadUInt(*obj, "pending_zenny", b.pending_zenny);
-        ReadUIntVec(*obj, "pending_drops", b.pending_drops);
-        ReadUIntVec(*obj, "turn_queue", b.turn_queue);
+        if (!ReadUIntVec(*obj, "pending_drops", b.pending_drops, budget) ||
+            !ReadUIntVec(*obj, "turn_queue", b.turn_queue, budget)) {
+            return false;
+        }
         b.enemies.clear();
         if (const auto* enemies = obj->find("enemies"); enemies && enemies->AsArray()) {
+            if (!budget.ChargeArray(enemies->AsArray()->size(), sizeof(BattleEnemy))) return false;
             for (const auto& ev : *enemies->AsArray()) {
                 if (!ev.IsObject()) continue;
                 BattleEnemy e{};
                 ReadUInt(ev, "enemy_id", e.enemy_id);
-                ReadStr(ev, "name", e.name);
+                if (!ReadStr(ev, "name", e.name, budget)) return false;
                 ReadInt(ev, "hp", e.hp);
                 ReadInt(ev, "max_hp", e.max_hp);
                 ReadInt(ev, "ap", e.ap);
@@ -388,16 +456,17 @@ void ReadBattleAndVmJson(const Value& root, BattleState& b, ScriptVmState& vm) {
         }
         ReadUInt(*vmo, "vm_pc", vm.vm_pc);
         ReadUInt(*vmo, "vm_wait_ticks", vm.vm_wait_ticks);
-        ReadUIntVec(*vmo, "vm_call_stack", vm.vm_call_stack);
+        if (!ReadUIntVec(*vmo, "vm_call_stack", vm.vm_call_stack, budget)) return false;
         ReadUInt(*vmo, "active_dialogue_id", vm.active_dialogue_id);
         ReadUInt(*vmo, "active_dialogue_cursor", vm.active_dialogue_cursor);
     }
+    return true;
 }
 
-void ReadMetaAndInventoryJson(const Value& root, SaveGame& game) {
+[[nodiscard]] bool ReadMetaAndInventoryJson(const Value& root, SaveGame& game, JsonBudget& budget) {
     ReadUInt(root, "game_mode", game.game_mode);
     ReadUInt(root, "return_mode", game.return_mode);
-    ReadStr(root, "hero_name", game.hero_name);
+    if (!ReadStr(root, "hero_name", game.hero_name, budget)) return false;
     ReadUInt(root, "tick_count", game.tick_count);
     ReadUInt(root, "save_count", game.save_count);
     if (const auto* clk = root.find("play_clock"); clk && clk->IsObject()) {
@@ -441,6 +510,7 @@ void ReadMetaAndInventoryJson(const Value& root, SaveGame& game) {
         ReadInt(*inv, "zenny", game.inventory.zenny);
         game.inventory.stacks.clear();
         if (const auto* stacks = inv->find("stacks"); stacks && stacks->AsArray()) {
+            if (!budget.ChargeArray(stacks->AsArray()->size(), sizeof(ItemStack))) return false;
             for (const auto& sv : *stacks->AsArray()) {
                 if (!sv.IsObject()) continue;
                 ItemStack st{};
@@ -450,9 +520,12 @@ void ReadMetaAndInventoryJson(const Value& root, SaveGame& game) {
                 game.inventory.stacks.push_back(st);
             }
         }
-        ReadUIntVec(*inv, "vital_items", game.inventory.vital_items);
-        ReadUIntVec(*inv, "ability_stock", game.inventory.ability_stock);
+        if (!ReadUIntVec(*inv, "vital_items", game.inventory.vital_items, budget) ||
+            !ReadUIntVec(*inv, "ability_stock", game.inventory.ability_stock, budget)) {
+            return false;
+        }
     }
+    return true;
 }
 
 } // namespace
@@ -574,15 +647,28 @@ Str ToJSON(const SaveGame& game) {
 }
 
 Expected<SaveGame, SaveError> FromJSON(StrView json_text) {
+    if (json_text.size() > kMaxWorldSnapshotBytes || !WithinJsonDepthLimit(json_text, kMaxSaveJsonDepth)) {
+        return std::unexpected(SaveError::Malformed);
+    }
     auto parsed = ::core::json::ParseText(json_text);
     if (!parsed || !parsed->IsObject()) return std::unexpected(SaveError::Malformed);
     const Value& root = *parsed;
+    if (const auto* fmt = root.find("format")) {
+        const auto fmt_str = fmt->AsString();
+        if (!fmt_str || *fmt_str != "bof3_save_json") return std::unexpected(SaveError::InvalidMagic);
+    }
+    const auto* ver = root.find("version");
+    const auto ver_num = ver != nullptr ? ver->AsU64() : std::nullopt;
+    if (!ver_num) return std::unexpected(SaveError::Malformed);
+    if (*ver_num != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
+
+    JsonBudget budget{};
     SaveGame game{};
-    ReadMetaAndInventoryJson(root, game);
-    ReadFlagsJson(root, game.flags);
-    ReadPartyJson(root, game.party);
-    ReadFieldJson(root, game.field);
-    ReadBattleAndVmJson(root, game.battle, game.vm);
+    if (!ReadMetaAndInventoryJson(root, game, budget) || !ReadFlagsJson(root, game.flags, budget) ||
+        !ReadPartyJson(root, game.party, budget) || !ReadFieldJson(root, game.field, budget) ||
+        !ReadBattleAndVmJson(root, game.battle, game.vm, budget)) {
+        return std::unexpected(SaveError::Malformed);
+    }
     return game;
 }
 

@@ -78,7 +78,7 @@ void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
     }
 }
 
-void SyncFieldPartyPositions(FieldScene& field, bool init_both) noexcept {
+void SyncFieldPartyPositions(FieldScene& field, bool init_both) {
     const auto party = field.controller.Party();
     const usize count = party.size();
     field.curr_party_pos.resize(count);
@@ -346,7 +346,7 @@ void SceneHost::EnterTitle(const io::Vfs* vfs) {
     for (usize p = 0u; p < save::kPs1MemCardPortCount; ++p) {
         if (m_memcards[p].size() == save::kPs1MemCardSize) {
             const auto port = p == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
-            title.overlay.MemoryCards().LoadCard(port, m_memcards[p]);
+            [[maybe_unused]] const auto loaded = title.overlay.MemoryCards().LoadCard(port, m_memcards[p]);
         }
     }
     PlayTitleMusic();

@@ -371,4 +371,49 @@ TEST_CASE("spatial_hash: zero steady-state heap allocations over 120 query frame
 #endif
 }
 
+TEST_CASE("spatial_hash: huge finite AABB is cell-span capped without OOM and remains queryable") {
+    SpatialHashGrid grid{1.0f};
+    constexpr u64 kGiantId = 777u;
+    constexpr u64 kSmallId = 778u;
+
+    // 2e6 x 2e6 x 2e6 world units at cell_size=1.0 would otherwise attempt 8e18 cell inserts.
+    const Bounds giant{Vec3{-1.0e6f, -1.0e6f, -1.0e6f}, Vec3{1.0e6f, 1.0e6f, 1.0e6f}};
+    grid.insert(kGiantId, giant);
+    CHECK(grid.contains(kGiantId));
+    CHECK(grid.EntryCount() == 1u);
+    CHECK(grid.CellCount() == 0u);
+
+    std::vector<u64> hits;
+    grid.QueryAabb(MakeBox(Vec3{5.0f, 5.0f, 5.0f}, Vec3{1.0f}), hits);
+    REQUIRE(hits.size() == 1u);
+    CHECK(hits[0] == kGiantId);
+
+    grid.QuerySphere(Sphere{Vec3{-100.0f, 20.0f, 30.0f}, 2.0f}, hits);
+    REQUIRE(hits.size() == 1u);
+    CHECK(hits[0] == kGiantId);
+
+    std::vector<SpatialRayHit> ray_hits;
+    grid.Raycast(Ray{Vec3{0.0f, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, 100.0f, ray_hits);
+    REQUIRE(ray_hits.size() == 1u);
+    CHECK(ray_hits[0].id == kGiantId);
+
+    // Combining oversized and normal entries returns each matching id once without duplicates.
+    grid.insert(kSmallId, MakeBox(Vec3{5.0f, 5.0f, 5.0f}, Vec3{0.5f}));
+    CHECK(grid.CellCount() <= sim::kSpatialMaxCellsPerEntry);
+    grid.QueryAabb(MakeBox(Vec3{5.0f, 5.0f, 5.0f}, Vec3{1.0f}), hits);
+    SortIds(hits);
+    CHECK(hits == std::vector<u64>{kGiantId, kSmallId});
+
+    // Shrinking the oversized box transitions it cleanly into cell buckets, then removing clears everything.
+    grid.Update(kGiantId, MakeBox(Vec3{10.0f, 0.0f, 0.0f}, Vec3{0.5f}));
+    CHECK(grid.CellCount() > 0u);
+    grid.QueryAabb(MakeBox(Vec3{5.0f, 5.0f, 5.0f}, Vec3{1.0f}), hits);
+    CHECK(hits == std::vector<u64>{kSmallId});
+
+    grid.Remove(kGiantId);
+    grid.Remove(kSmallId);
+    CHECK(grid.EntryCount() == 0u);
+    CHECK(grid.CellCount() == 0u);
+}
+
 } // namespace

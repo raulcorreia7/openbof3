@@ -1,4 +1,5 @@
 #include <engine/client/settings/registry.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -497,30 +498,6 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
     return out;
 }
 
-[[nodiscard]] StrView TrimAscii(StrView text) noexcept {
-    while (!text.empty() &&
-           (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
-        text.remove_prefix(1u);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
-        text.remove_suffix(1u);
-    }
-    return text;
-}
-
-[[nodiscard]] Str LowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const core::c8 ch : text) {
-        if (ch >= 'A' && ch <= 'Z') {
-            out.push_back(static_cast<core::c8>(ch - 'A' + 'a'));
-        } else {
-            out.push_back(ch);
-        }
-    }
-    return out;
-}
-
 [[nodiscard]] bool SetError(Str* out_error, Str message) {
     if (out_error != nullptr) *out_error = std::move(message);
     return false;
@@ -535,7 +512,7 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
 }
 
 [[nodiscard]] Opt<bool> ParseBoolToken(StrView text) {
-    const Str lower = LowerAscii(TrimAscii(text));
+    const Str lower = core::ToLowerAscii(core::TrimAscii(text));
     if (lower == "true" || lower == "1" || lower == "on" || lower == "yes") return true;
     if (lower == "false" || lower == "0" || lower == "off" || lower == "no") return false;
     return std::nullopt;
@@ -578,7 +555,7 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
 }
 
 [[nodiscard]] Str UnquoteToken(StrView token) {
-    const StrView trimmed = TrimAscii(token);
+    const StrView trimmed = core::TrimAscii(token);
     if (trimmed.size() >= 2u && trimmed.front() == '"' && trimmed.back() == '"') {
         return Str{trimmed.substr(1u, trimmed.size() - 2u)};
     }
@@ -591,7 +568,7 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
     }
     StrView inner = trimmed;
     if (inner.size() >= 2u && inner.front() == '[' && inner.back() == ']') {
-        inner = TrimAscii(inner.substr(1u, inner.size() - 2u));
+        inner = core::TrimAscii(inner.substr(1u, inner.size() - 2u));
     }
     std::vector<Str> items;
     while (!inner.empty()) {
@@ -599,7 +576,7 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
         const StrView piece = comma == StrView::npos ? inner : inner.substr(0u, comma);
         items.push_back(UnquoteToken(piece));
         if (comma == StrView::npos) break;
-        inner = TrimAscii(inner.substr(comma + 1u));
+        inner = core::TrimAscii(inner.substr(comma + 1u));
     }
     spec.set_string_list(out, std::move(items));
     return true;
@@ -646,7 +623,7 @@ i32 NormalizeSettingInt(const SettingSpec& spec, i64 raw) noexcept {
 }
 
 Opt<i32> MatchChoiceToken(const SettingSpec& spec, StrView text) noexcept {
-    const Str lower = LowerAscii(TrimAscii(text));
+    const Str lower = core::ToLowerAscii(core::TrimAscii(text));
     for (const SettingChoice& opt : spec.choices) {
         if (opt.config_name == lower) return opt.value;
     }
@@ -751,7 +728,7 @@ bool SettingsRegistry::Apply(ClientSettings& settings, StrView assignment, Str* 
     if (eq == StrView::npos) {
         return SetError(out_error, std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
     }
-    const StrView key = TrimAscii(assignment.substr(0u, eq));
+    const StrView key = core::TrimAscii(assignment.substr(0u, eq));
     if (IsRetiredSettingKey(key)) {
         return SetError(out_error, std::format(R"(retired video setting "{}" is no longer supported)", key));
     }
@@ -759,7 +736,7 @@ bool SettingsRegistry::Apply(ClientSettings& settings, StrView assignment, Str* 
     if (spec == nullptr) {
         return SetError(out_error, std::format(R"(unknown setting "{}")", key));
     }
-    const StrView trimmed_val = TrimAscii(assignment.substr(eq + 1u));
+    const StrView trimmed_val = core::TrimAscii(assignment.substr(eq + 1u));
     if (!ApplyParsedAssignment(*spec, trimmed_val, settings, out_error)) {
         return false;
     }

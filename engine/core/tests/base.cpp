@@ -51,17 +51,52 @@ template <class To>
 concept castable = requires { CheckedCast<To>(1); };
 template <class T>
 concept addable = requires(T v) { CheckedAdd(v, v); };
+template <class T>
+concept multipliable = requires(T v) { CheckedMul(v, v); };
+template <class T>
+concept saturatable = requires(T v) {
+    SaturatingAdd(v, v);
+    SaturatingSub(v, v);
+    SaturatingMul(v, v);
+};
 
 void TestChecked() {
     static_assert(castable<signed char> && castable<unsigned short> && castable<i64>);
     static_assert(!castable<char> && !castable<bool> && !castable<char8_t> && !castable<wchar_t>);
     static_assert(addable<u16> && !addable<bool> && !addable<char16_t> && !addable<int>);
+    static_assert(multipliable<u32> && !multipliable<i32> && !multipliable<bool> && !multipliable<char>);
+    static_assert(saturatable<i64> && saturatable<u64> && !saturatable<bool> && !saturatable<char>);
     CHECK((CheckedCast<signed char>(-128) == static_cast<signed char>(-128) && !CheckedCast<unsigned char>(256)));
 
     constexpr auto kU32Max = std::numeric_limits<u32>::max();
+    constexpr auto kI64Max = std::numeric_limits<i64>::max();
+    constexpr auto kI64Min = std::numeric_limits<i64>::min();
+    constexpr auto kU64Max = std::numeric_limits<u64>::max();
     static_assert(CheckedAdd<u32>(kU32Max - 1, 1) == kU32Max);
     static_assert(!CheckedAdd<u32>(kU32Max, 1));
-    CHECK(!CheckedAdd<u64>(std::numeric_limits<u64>::max(), 1));
+    CHECK(!CheckedAdd<u64>(kU64Max, 1));
+
+    static_assert(CheckedMul<u32>(0u, kU32Max) == 0u);
+    static_assert(CheckedMul<u32>(kU32Max, 1u) == kU32Max);
+    static_assert(!CheckedMul<u32>(kU32Max, 2u));
+    CHECK(CheckedMul<u64>(u64{1} << 32, u64{1} << 31) == (u64{1} << 63));
+    CHECK(!CheckedMul<u64>(u64{1} << 32, u64{1} << 32));
+
+    static_assert(SaturatingAdd<i64>(kI64Max, 1) == kI64Max);
+    static_assert(SaturatingAdd<i64>(kI64Max, kI64Max) == kI64Max);
+    static_assert(SaturatingAdd<i64>(kI64Min, -1) == kI64Min);
+    static_assert(SaturatingAdd<i64>(kI64Min, kI64Min) == kI64Min);
+    static_assert(SaturatingAdd<u64>(kU64Max, 1u) == kU64Max);
+    static_assert(SaturatingSub<i64>(kI64Min, 1) == kI64Min);
+    static_assert(SaturatingSub<i64>(kI64Max, -1) == kI64Max);
+    static_assert(SaturatingSub<i64>(kI64Min, kI64Max) == kI64Min);
+    static_assert(SaturatingSub<i64>(kI64Max, kI64Min) == kI64Max);
+    static_assert(SaturatingSub<u64>(0u, 1u) == 0u);
+    static_assert(SaturatingMul<i64>(kI64Min, -1) == kI64Max);
+    static_assert(SaturatingMul<i64>(kI64Min, kI64Min) == kI64Max);
+    static_assert(SaturatingMul<i64>(kI64Max, -2) == kI64Min);
+    static_assert(SaturatingMul<i64>(kI64Max, 2) == kI64Max);
+    static_assert(SaturatingMul<u64>(kU64Max, 2u) == kU64Max);
 
     CHECK(CheckedAlignUp<u64>(0, 2048) == 0u);
     CHECK(CheckedAlignUp<u64>(1, 2048) == 2048u);
@@ -249,4 +284,16 @@ TEST_CASE("core::AchievementRegistry registers, tracks progress, unlocks, and ro
     CHECK(reg.UnlockedCount() == 2u);
     CHECK(reg.IsUnlocked(id_a));
     CHECK(reg.IsUnlocked(id_b));
+
+    // Boundary saturation (Audit #9): INT64_MAX target + large delta must not signed-overflow.
+    const StrID id_max("ach.max");
+    constexpr i64 kI64Max = std::numeric_limits<i64>::max();
+    CHECK(reg.Register(
+        AchievementDef{.id = id_max, .title = "Max", .description = "Boundary", .target_progress = kI64Max}));
+    CHECK_FALSE(reg.Increment(id_max, kI64Max - 5, 40u));
+    CHECK(reg.Increment(id_max, kI64Max, 50u));
+    const auto max_prog = reg.Progress(id_max);
+    REQUIRE(max_prog.has_value());
+    CHECK(max_prog->current == kI64Max);
+    CHECK(max_prog->unlocked);
 }

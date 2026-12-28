@@ -10,8 +10,19 @@ namespace bof3 {
 using namespace ::core;
 namespace {
 
+using internal::CookedReader;
+
 constexpr u64 kHeaderMagic = 0x3130544e'4333424fULL; // "OB3CNT01" LE
 constexpr u32 kFormatVersion = 1u;
+constexpr usize kMinProtoCategoryWireBytes = 8u;
+constexpr usize kMinProtoRecordWireBytes = 24u;
+constexpr usize kMinWorldRegionWireBytes = 48u;
+constexpr usize kMinWorldLandmarkWireBytes = 48u;
+constexpr usize kMinTacticsWireBytes = 24u;
+constexpr usize kMinAbilityWireBytes = 32u;
+constexpr usize kMinItemWireBytes = 48u;
+constexpr usize kMinEnemyWireBytes = 64u;
+constexpr usize kMinAreaManifestWireBytes = 12u;
 
 void WriteItem(std::vector<byte>& out, const Item& item) {
     internal::WriteStr(out, item.name);
@@ -31,7 +42,7 @@ void WriteItem(std::vector<byte>& out, const Item& item) {
     AppendLe<u32>(out, item.flags);
 }
 
-bool ReadItem(ByteReader& r, Item& item) {
+bool ReadItem(CookedReader& r, Item& item) {
     return internal::ReadStr(r, item.name) && internal::ReadU32(r, item.id) && internal::ReadU32(r, item.category) &&
            internal::ReadI32(r, item.price) && internal::ReadI32(r, item.pwr) && internal::ReadI32(r, item.def) &&
            internal::ReadI32(r, item.agl) && internal::ReadU32(r, item.slot) && internal::ReadU32(r, item.eligible) &&
@@ -52,7 +63,7 @@ void WriteAbility(std::vector<byte>& out, const Ability& ab) {
     internal::WriteStr(out, ab.description);
 }
 
-bool ReadAbility(ByteReader& r, Ability& ab) {
+bool ReadAbility(CookedReader& r, Ability& ab) {
     return internal::ReadStr(r, ab.name) && internal::ReadU32(r, ab.id) && internal::ReadU32(r, ab.cost) &&
            internal::ReadU32(r, ab.power) && internal::ReadU32(r, ab.elements) && internal::ReadU32(r, ab.type) &&
            internal::ReadU32(r, ab.flags) && internal::ReadU32(r, ab.ability_flags) &&
@@ -66,7 +77,7 @@ void WriteLoot(std::vector<byte>& out, const Loot& l) {
     AppendLe<u32>(out, l.flags);
 }
 
-bool ReadLoot(ByteReader& r, Loot& l) noexcept {
+bool ReadLoot(CookedReader& r, Loot& l) noexcept {
     return internal::ReadU32(r, l.id) && internal::ReadU32(r, l.category) && internal::ReadU32(r, l.rate) &&
            internal::ReadU32(r, l.flags);
 }
@@ -80,18 +91,18 @@ void WriteTactics(std::vector<byte>& out, const Tactics& t) {
     AppendLe<u32>(out, t.value);
 }
 
-bool ReadTactics(ByteReader& r, Tactics& t) {
+bool ReadTactics(CookedReader& r, Tactics& t) {
     return internal::ReadU32(r, t.pattern) && internal::ReadU32Vec(r, t.skills) && internal::ReadU32(r, t.condition) &&
            internal::ReadU32(r, t.modifier) && internal::ReadU32(r, t.mask) && internal::ReadU32(r, t.value);
 }
 
-bool ReadEnemyCore(ByteReader& r, Enemy& e) {
+bool ReadEnemyCore(CookedReader& r, Enemy& e) {
     return internal::ReadStr(r, e.name) && internal::ReadU32(r, e.id) && internal::ReadI32(r, e.hp) &&
            internal::ReadI32(r, e.pwr) && internal::ReadI32(r, e.def) && internal::ReadI32(r, e.agl) &&
            internal::ReadI32(r, e.xp) && internal::ReadI32(r, e.money);
 }
 
-bool ReadEnemyMeta(ByteReader& r, Enemy& e) {
+bool ReadEnemyMeta(CookedReader& r, Enemy& e) {
     return internal::ReadU32(r, e.level) && internal::ReadU32(r, e.ap) && internal::ReadU32(r, e.intellect) &&
            ReadLoot(r, e.drop) && ReadLoot(r, e.steal) && internal::ReadU32Vec(r, e.skills) &&
            internal::ReadU8Vec(r, e.resistances) && internal::ReadBool(r, e.boss) &&
@@ -134,9 +145,9 @@ void WritePrototypeDb(std::vector<byte>& out, const sim::PrototypeDb& db) {
 }
 
 template <class ValT, class ReadValFn>
-bool ReadNamedMap(ByteReader& r, ankerl::unordered_dense::map<Str, ValT>& out, ReadValFn read_val) {
+bool ReadNamedMap(CookedReader& r, ankerl::unordered_dense::map<Str, ValT>& out, ReadValFn read_val) {
     u32 n = 0u;
-    if (!internal::ReadCount<u32>(r, n)) return false;
+    if (!internal::ReadCount<std::pair<Str, ValT>>(r, n, internal::kMaxReasonableCount, sizeof(u32) + 1u)) return false;
     for (u32 i = 0u; i < n; ++i) {
         Str k;
         ValT v{};
@@ -146,7 +157,7 @@ bool ReadNamedMap(ByteReader& r, ankerl::unordered_dense::map<Str, ValT>& out, R
     return true;
 }
 
-bool ReadPrototypeRecord(ByteReader& r, const Str& cat, sim::PrototypeRecord& rec) {
+bool ReadPrototypeRecord(CookedReader& r, const Str& cat, sim::PrototypeRecord& rec) {
     rec.category = cat;
     if (!internal::ReadStr(r, rec.id)) return false;
     if (!ReadNamedMap(r, rec.numbers, internal::ReadF64) || !ReadNamedMap(r, rec.strings, internal::ReadStr) ||
@@ -154,7 +165,7 @@ bool ReadPrototypeRecord(ByteReader& r, const Str& cat, sim::PrototypeRecord& re
         return false;
     }
     if (!internal::ReadStrVec(r, rec.writers) || !internal::ReadOptUsize(r, rec.replacement)) return false;
-    return ReadNamedMap(r, rec.edits, [](ByteReader& reader, usize& v) {
+    return ReadNamedMap(r, rec.edits, [](CookedReader& reader, usize& v) {
         u64 raw = 0u;
         if (!internal::ReadU64(reader, raw)) return false;
         v = static_cast<usize>(raw);
@@ -162,14 +173,20 @@ bool ReadPrototypeRecord(ByteReader& r, const Str& cat, sim::PrototypeRecord& re
     });
 }
 
-bool ReadPrototypeDb(ByteReader& r, sim::PrototypeDb& db) {
+bool ReadPrototypeDb(CookedReader& r, sim::PrototypeDb& db) {
     bool frozen = false;
     u32 nc = 0u;
-    if (!internal::ReadBool(r, frozen) || !internal::ReadCount<u32>(r, nc)) return false;
+    if (!internal::ReadBool(r, frozen) ||
+        !internal::ReadCount<Str>(r, nc, internal::kMaxReasonableCount, kMinProtoCategoryWireBytes)) {
+        return false;
+    }
     for (u32 ci = 0u; ci < nc; ++ci) {
         Str cat;
         u32 ni = 0u;
-        if (!internal::ReadStr(r, cat) || !internal::ReadCount<u32>(r, ni)) return false;
+        if (!internal::ReadStr(r, cat) || !internal::ReadCount<sim::PrototypeRecord>(
+                                              r, ni, internal::kMaxReasonableCount, kMinProtoRecordWireBytes)) {
+            return false;
+        }
         for (u32 ii = 0u; ii < ni; ++ii) {
             sim::PrototypeRecord rec{};
             if (!ReadPrototypeRecord(r, cat, rec)) return false;
@@ -197,16 +214,18 @@ void WriteWorldMap(std::vector<byte>& out, const WorldMapContent& wm) {
     }
 }
 
-bool ReadWorldMap(ByteReader& r, WorldMapContent& wm) {
+bool ReadWorldMap(CookedReader& r, WorldMapContent& wm) {
+    using RegionT = decltype(wm.regions)::value_type;
     u32 nr = 0u;
-    if (!internal::ReadCount<u32>(r, nr)) return false;
+    if (!internal::ReadCount<RegionT>(r, nr, internal::kMaxReasonableCount, kMinWorldRegionWireBytes)) return false;
     wm.regions.resize(nr);
     for (auto& reg : wm.regions) {
+        using LandmarkT = decltype(reg.landmarks)::value_type;
         u64 area = 0u;
         u64 title = 0u;
         u32 nl = 0u;
         if (!internal::ReadU64(r, area) || !internal::ReadU64(r, title) || !internal::ReadRenderImage(r, reg.marker) ||
-            !internal::ReadCount<u32>(r, nl)) {
+            !internal::ReadCount<LandmarkT>(r, nl, internal::kMaxReasonableCount, kMinWorldLandmarkWireBytes)) {
             return false;
         }
         reg.area = static_cast<usize>(area);
@@ -227,13 +246,16 @@ bool ReadWorldMap(ByteReader& r, WorldMapContent& wm) {
     return true;
 }
 
-bool ReadShopEntry(ByteReader& r, Shop& shop) {
-    return internal::ReadVec(r, shop.slots, [](ByteReader& reader, std::pair<u32, u32>& slot) {
-        return internal::ReadU32(reader, slot.first) && internal::ReadU32(reader, slot.second);
-    });
+bool ReadShopEntry(CookedReader& r, Shop& shop) {
+    return internal::ReadVec(
+        r, shop.slots,
+        [](CookedReader& reader, std::pair<u32, u32>& slot) {
+            return internal::ReadU32(reader, slot.first) && internal::ReadU32(reader, slot.second);
+        },
+        sizeof(u32) * 2u);
 }
 
-bool ReadAreaManifestEntry(ByteReader& r, AreaEntry& ae) {
+bool ReadAreaManifestEntry(CookedReader& r, AreaEntry& ae) {
     return internal::ReadStr(r, ae.area_id) && internal::ReadStr(r, ae.emi_path) && internal::ReadU32(r, ae.index);
 }
 
@@ -266,10 +288,10 @@ void WriteEnemy(std::vector<byte>& out, const Enemy& e) {
     for (const Tactics& rx : e.reactions) WriteTactics(out, rx);
 }
 
-bool ReadEnemy(ByteReader& r, Enemy& e) {
+bool ReadEnemy(CookedReader& r, Enemy& e) {
     if (!ReadEnemyCore(r, e) || !ReadEnemyMeta(r, e)) return false;
     u32 nr = 0u;
-    if (!ReadCount<u32>(r, nr)) return false;
+    if (!ReadCount<Tactics>(r, nr, kMaxReasonableCount, kMinTacticsWireBytes)) return false;
     e.reactions.resize(nr);
     for (Tactics& rx : e.reactions) {
         if (!ReadTactics(r, rx)) return false;
@@ -298,7 +320,7 @@ std::vector<byte> EncodeCookedHeader(const CookedContentHeader& hdr) {
 }
 
 Expected<CookedContentHeader, Str> DecodeCookedHeader(ByteSpan bytes) {
-    ByteReader r(bytes);
+    CookedReader r(bytes);
     u64 magic = 0u;
     u32 version = 0u;
     CookedContentHeader hdr{};
@@ -352,14 +374,16 @@ std::vector<byte> EncodeCookedCatalog(const GameContent& content) {
 }
 
 Expected<void, Str> DecodeCookedCatalog(ByteSpan bytes, GameContent& out) {
-    ByteReader r(bytes);
+    CookedReader r(bytes);
     if (!internal::ReadStrVec(r, out.system_messages) || !ReadPrototypeDb(r, out.Catalog()) ||
         !ReadWorldMap(r, out.world_map)) {
         return std::unexpected(Str{"corrupt cooked catalog header"});
     }
-    if (!internal::ReadVec(r, out.abilities, ReadAbility) || !internal::ReadVec(r, out.stores, ReadShopEntry) ||
-        !internal::ReadVec(r, out.items, ReadItem) || !internal::ReadVec(r, out.enemy_catalog, internal::ReadEnemy) ||
-        !internal::ReadVec(r, out.area_manifest, ReadAreaManifestEntry)) {
+    if (!internal::ReadVec(r, out.abilities, ReadAbility, kMinAbilityWireBytes) ||
+        !internal::ReadVec(r, out.stores, ReadShopEntry, sizeof(u32)) ||
+        !internal::ReadVec(r, out.items, ReadItem, kMinItemWireBytes) ||
+        !internal::ReadVec(r, out.enemy_catalog, internal::ReadEnemy, kMinEnemyWireBytes) ||
+        !internal::ReadVec(r, out.area_manifest, ReadAreaManifestEntry, kMinAreaManifestWireBytes)) {
         return std::unexpected(Str{"corrupt cooked catalog table"});
     }
     if (!internal::ReadStrVec(r, out.scores) || !internal::ReadU32Vec(r, out.score_media_ids) ||

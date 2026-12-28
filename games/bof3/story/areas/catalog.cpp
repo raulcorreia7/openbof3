@@ -163,8 +163,8 @@ void RegisterAct1AreaPrograms(ProgramRegistry<AreaProgram>& registry) {
     for (const auto& desc : kAct1Descriptors) {
         AreaProgram prog{};
         prog.area_id = desc.id;
-        prog.name = desc.name;
-        prog.display_name = desc.display_name;
+        prog.name = Str{desc.name};
+        prog.display_name = Str{desc.display_name};
         prog.features = desc.features;
         prog.default_rail = desc.rail;
         prog.on_area_script = desc.id == Id(Area::DaunaMineWhelp) ? OnDaunaWhelpChamberScript : RunDefaultAreaScript;
@@ -363,8 +363,8 @@ void RegisterChildhoodAreas(ProgramRegistry<AreaProgram>& registry) {
     for (const auto& desc : kChildhoodDescriptors) {
         AreaProgram prog{};
         prog.area_id = desc.id;
-        prog.name = desc.name;
-        prog.display_name = desc.display_name;
+        prog.name = Str{desc.name};
+        prog.display_name = Str{desc.display_name};
         prog.features = desc.features;
         prog.default_rail = desc.rail;
         prog.on_enter = ChildhoodOnEnter;

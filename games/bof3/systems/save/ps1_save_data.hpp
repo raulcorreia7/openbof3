@@ -29,9 +29,9 @@ inline constexpr usize kRetailSaveImageSize = 0x1E00u;
 inline constexpr usize kRetailSaveChecksumOffset = 0x070u;
 inline constexpr usize kRetailSaveFrameChecksumOffset = kRetailSaveHeaderSize + kRetailSaveChecksumOffset; // 0x270
 inline constexpr usize kPs1MemCardBlockBytes = 8192u;
-inline constexpr usize kObs2ExtensionOffset = 0x1E00u; // Lies cleanly past retail SAVE_IMAGE_SIZE
-inline constexpr u32 kObs2Magic = 0x3253424Fu;         // "OBS2"
-inline constexpr u32 kObs2Version = 1u;
+inline constexpr usize kObsExtensionOffset = 0x1E00u;  // Lies cleanly past retail SAVE_IMAGE_SIZE
+inline constexpr u32 kObsExtensionMagic = 0x3153424Fu; // "OBS1"
+inline constexpr u32 kObsExtensionVersion = 1u;
 
 #pragma pack(push, 1)
 
@@ -296,10 +296,10 @@ static_assert(offsetof(RetailSaveData, summary) == 0xCA0u);
 static_assert(offsetof(RetailSaveData, fairy_jobs) == 0xCF0u);
 static_assert(offsetof(RetailSaveData, fairy_saved_names) == 0xF10u);
 
-// Optional OBS2 modern extension stored in the tail of the 8192-byte PS1 block (0x1E00..0x1FFF).
+// Optional OBS modern extension stored in the tail of the 8192-byte PS1 block (0x1E00..0x1FFF).
 // Retail PS1 hardware ignores bytes past 0x12B0, preserving bidirectional .mcr compatibility.
-struct Obs2Extension {
-    u32 version = kObs2Version;
+struct ObsExtension {
+    u32 version = kObsExtensionVersion;
     u32 flags = 0u;
     u64 active_mod_hash = 0u;
     u32 sideband_rng_seed = 0u;
@@ -313,18 +313,18 @@ enum class RetailSaveError : u8 {
     InvalidSize,
     InvalidHeaderMagic,
     ChecksumMismatch,
-    InvalidObs2Magic,
-    Obs2ChecksumMismatch,
-    Obs2TooLarge,
+    InvalidObsMagic,
+    ObsChecksumMismatch,
+    ObsTooLarge,
 };
 
 struct DecodedPs1SaveBlock {
     Ps1SaveFileHeader header{};
     RetailSaveData data{};
-    Opt<Obs2Extension> obs2{};
+    Opt<ObsExtension> obs{};
 };
 
-// Castagnoli CRC-32C for OBS2 and WorldSnapshot integrity.
+// Castagnoli CRC-32C for OBS extension and WorldSnapshot integrity.
 [[nodiscard]] u32 Crc32c(ByteSpan bytes) noexcept;
 
 // Computes the exact retail PS1 16-bit additive checksum over SaveData (with checksum field zeroed).
@@ -337,12 +337,11 @@ void FinalizeRetailSaveData(RetailSaveData& data) noexcept;
 // Builds a standard retail "SC" PS1 save block header with Shift-JIS title.
 [[nodiscard]] Ps1SaveFileHeader BuildRetailSaveHeader(StrView ascii_title) noexcept;
 
-// Encodes a RetailSaveData (+ optional OBS2 extension) into an 8192-byte PS1 memory-card block.
+// Encodes a RetailSaveData (+ optional OBS extension) into an 8192-byte PS1 memory-card block.
 [[nodiscard]] Expected<std::array<byte, kPs1MemCardBlockBytes>, RetailSaveError>
-EncodePs1SaveBlock(const RetailSaveData& data, StrView title = "BREATH OF FIRE III",
-                   const Obs2Extension* obs2 = nullptr);
+EncodePs1SaveBlock(const RetailSaveData& data, StrView title = "BREATH OF FIRE III", const ObsExtension* obs = nullptr);
 
-// Decodes and verifies an 8192-byte (or 0x12B0-byte) PS1 save block + optional OBS2 extension.
+// Decodes and verifies an 8192-byte (or 0x12B0-byte) PS1 save block + optional OBS extension.
 [[nodiscard]] Expected<DecodedPs1SaveBlock, RetailSaveError> DecodePs1SaveBlock(ByteSpan block_bytes);
 
 } // namespace bof3::save

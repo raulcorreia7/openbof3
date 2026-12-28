@@ -324,4 +324,99 @@ TEST_CASE("module_hot_reload: direct_load_skips_shadow_copy_until_reload") {
     CHECK_FALSE(GameHost::IsLibraryMapped(rev2_shadow));
 }
 
+TEST_CASE("module_hot_reload: capture_failure_candidate_restore_isolation_and_still_mapped_dso") {
+    SimRuntime world;
+    GameHost host{world};
+    auto& bridge = world.Bridge();
+    bridge.width = 1280u;
+    bridge.height = 720u;
+
+    std::vector<PongPod> pongs;
+    u32 unload_events = 0u;
+    auto sub_pod = world.EventsBus().Subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
+        if (ev.type_id == kEventPongId && ev.payload.size() == sizeof(PongPod)) {
+            PongPod p{};
+            std::memcpy(&p, ev.payload.data(), sizeof(p));
+            pongs.push_back(p);
+        }
+    });
+    auto sub_unload = world.EventsBus().Subscribe<GameModuleUnloadingEvent>(
+        [&](const GameModuleUnloadingEvent&) { ++unload_events; });
+
+    REQUIRE(host.LoadDynamic(TEST_MODULE_V1_PATH));
+    host.Tick(1.0 / 60.0);
+    host.Tick(1.0 / 60.0); // ticks = 2, score = 110
+
+    // Seed live bridge state to verify failed staging candidate never mutates live bridge.
+    bridge.frame.active_mode = "LIVE_MODE";
+    bridge.frame.status_banner = "LIVE_BANNER";
+    bridge.frame.camera.active = true;
+    bridge.frame.camera.cut_epoch = 12u;
+    bridge.frame.camera.target = Vec3{1.0f, 2.0f, 3.0f};
+    bridge.frame.textures.clear();
+    bridge.frame.audio_commands.clear();
+    bridge.frame.ui_commands.show_screens.clear();
+
+    // 1. State capture failure MUST abort reload before unloading old module, preserving live instance!
+    REQUIRE(host.TriggerPodEvent(kEventFailNextSerializeId, QueryStatsPod{}));
+    const u32 unloads_before = unload_events;
+    CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
+    CHECK(unload_events == unloads_before);
+    REQUIRE(host.IsLoaded());
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK(host.ReloadGeneration() == 1u);
+    REQUIRE(host.TriggerPodEvent(kEventPingId, PingPod{1})); // score 110 + 10 = 120
+    world.EventsBus().Flush();
+    REQUIRE(pongs.size() == 1u);
+    CHECK(pongs.back().module_rev == 1u);
+    CHECK(pongs.back().score == 120);
+    CHECK(pongs.back().ticks == 2u);
+
+    // 2. Candidate restore failure: failing candidate attempts render/audio/UI/HUD writes during staging.
+    //    Live bridge MUST remain completely untouched and old module rolls back cleanly with state intact!
+    CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_V2_PATH, kFailingRestoreEntrySymbol));
+    REQUIRE(host.IsLoaded());
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK(host.ReloadGeneration() == 1u);
+    CHECK(bridge.frame.active_mode == "LIVE_MODE");
+    CHECK(bridge.frame.status_banner == "LIVE_BANNER");
+    CHECK(bridge.frame.camera.cut_epoch == 12u);
+    CHECK(bridge.frame.camera.target.x == doctest::Approx(1.0f));
+    CHECK(bridge.frame.textures.empty());
+    CHECK(bridge.frame.audio_commands.empty());
+    CHECK(bridge.frame.ui_commands.show_screens.empty());
+
+    REQUIRE(host.TriggerPodEvent(kEventPingId, PingPod{1})); // score 120 + 10 = 130
+    world.EventsBus().Flush();
+    REQUIRE(pongs.size() == 2u);
+    CHECK(pongs.back().module_rev == 1u);
+    CHECK(pongs.back().score == 130);
+    CHECK(pongs.back().ticks == 2u);
+
+    // 3. Still-mapped DSO: pinning the old shadow library prevents unmap; reload MUST be rejected cleanly
+    //    without loading v2 while recovering the old module and its captured state.
+    const Str pinned_shadow = host.ShadowPath();
+    REQUIRE_FALSE(pinned_shadow.empty());
+    core::DynLib external_pin;
+    REQUIRE(external_pin.Open(pinned_shadow));
+    CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
+    REQUIRE(host.IsLoaded());
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK(host.ReloadGeneration() == 1u);
+    REQUIRE(host.TriggerPodEvent(kEventPingId, PingPod{1})); // score 130 + 10 = 140
+    world.EventsBus().Flush();
+    REQUIRE(pongs.size() == 3u);
+    CHECK(pongs.back().module_rev == 1u);
+    CHECK(pongs.back().score == 140);
+
+    // Once external pin releases, reload to rev2 succeeds cleanly and migrates state.
+    external_pin.Close();
+    REQUIRE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
+    CHECK(host.ActiveGameId() == "contract.module.rev2");
+    CHECK(host.ReloadGeneration() == 2u);
+    CHECK_FALSE(GameHost::IsLibraryMapped(pinned_shadow));
+
+    host.Unload();
+}
+
 } // namespace

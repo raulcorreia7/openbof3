@@ -105,8 +105,19 @@ struct CharacterInput {
     f32 jump_speed = 8.0f;
 };
 
+struct RigidBodySnapshot {
+    u32 id = 0;
+    RigidBodyDesc desc{};
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    core::Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
+    Vec3 linear_velocity{0.0f, 0.0f, 0.0f};
+    Vec3 angular_velocity{0.0f, 0.0f, 0.0f};
+    bool awake = true;
+};
+
 struct PhysicsSnapshot {
     std::vector<CharacterBody> characters;
+    std::vector<RigidBodySnapshot> rigid_bodies;
     u64 tick_index = 0;
 };
 

@@ -11,9 +11,9 @@ constexpr u32 kCrc32cPoly = 0x82F63B78u;
 constexpr usize kCrcTableSize = 256u;
 constexpr u32 kBitsPerByte = 8u;
 constexpr u32 kByteMask = 0xFFu;
-constexpr usize kObs2VersionOffset = 4u;
-constexpr usize kObs2LengthOffset = 8u;
-constexpr usize kObs2CrcOffset = 12u;
+constexpr usize kObsVersionOffset = 4u;
+constexpr usize kObsLengthOffset = 8u;
+constexpr usize kObsCrcOffset = 12u;
 constexpr u8 kSjisAlphaLead = 0x82u;
 constexpr u8 kSjisUpperBase = 0x60u;
 constexpr u8 kSjisLowerBase = 0x81u;
@@ -23,9 +23,9 @@ constexpr u8 kSjisSpaceTrail = 0x40u;
 constexpr u32 kChecksumMask16 = 0xFFFFu;
 constexpr usize kPartyOrderCount = 3u;
 constexpr u8 kIconDisplayThreeFrames = 0x13u;
-constexpr usize kObs2MaxBytes = kPs1MemCardBlockBytes - kObs2ExtensionOffset; // 512 bytes
-constexpr usize kObs2HeaderBytes = sizeof(u32) * 4u; // magic, version, payload_len, payload_crc32c
-constexpr usize kMaxSjisChars = 31u;                 // 62 bytes + NUL terminator in 64-byte title field
+constexpr usize kObsMaxBytes = kPs1MemCardBlockBytes - kObsExtensionOffset; // 512 bytes
+constexpr usize kObsHeaderBytes = sizeof(u32) * 4u; // magic, version, payload_len, payload_crc32c
+constexpr usize kMaxSjisChars = 31u;                // 62 bytes + NUL terminator in 64-byte title field
 
 [[nodiscard]] consteval std::array<u32, kCrcTableSize> MakeCrc32cTable() noexcept {
     std::array<u32, kCrcTableSize> table{};
@@ -81,7 +81,7 @@ void PutStr(std::vector<byte>& out, StrView s) {
     return true;
 }
 
-[[nodiscard]] std::vector<byte> SerializeObs2Payload(const Obs2Extension& ext) {
+[[nodiscard]] std::vector<byte> SerializeObsPayload(const ObsExtension& ext) {
     std::vector<byte> out;
     core::AppendLe<u32>(out, ext.flags);
     core::AppendLe<u64>(out, ext.active_mod_hash);
@@ -95,9 +95,10 @@ void PutStr(std::vector<byte>& out, StrView s) {
     return out;
 }
 
-[[nodiscard]] Opt<Obs2Extension> DeserializeObs2Payload(ByteSpan payload, u32 version) {
+[[nodiscard]] Opt<ObsExtension> DeserializeObsPayload(ByteSpan payload, u32 version) {
+    if (version != kObsExtensionVersion) return std::nullopt;
     core::ByteReader r{payload};
-    Obs2Extension ext{};
+    ObsExtension ext{};
     ext.version = version;
     const auto flags = r.Le<u32>();
     const auto mod_hash = r.Le<u64>();
@@ -108,7 +109,7 @@ void PutStr(std::vector<byte>& out, StrView s) {
     ext.sideband_rng_seed = *rng_seed;
     if (!GetStr(r, ext.area_slug) || !GetStr(r, ext.hero_full_name)) return std::nullopt;
     const auto mod_count = r.Le<u16>();
-    if (!mod_count) return std::nullopt;
+    if (!mod_count || static_cast<usize>(*mod_count) > r.Remaining() / sizeof(u16)) return std::nullopt;
     ext.enabled_mods.resize(*mod_count);
     for (u16 i = 0u; i < *mod_count; ++i) {
         if (!GetStr(r, ext.enabled_mods[i])) return std::nullopt;
@@ -168,7 +169,7 @@ Ps1SaveFileHeader BuildRetailSaveHeader(StrView ascii_title) noexcept {
 }
 
 Expected<std::array<byte, kPs1MemCardBlockBytes>, RetailSaveError>
-EncodePs1SaveBlock(const RetailSaveData& data, StrView title, const Obs2Extension* obs2) {
+EncodePs1SaveBlock(const RetailSaveData& data, StrView title, const ObsExtension* obs) {
     RetailSaveData copy = data;
     FinalizeRetailSaveData(copy);
 
@@ -177,18 +178,18 @@ EncodePs1SaveBlock(const RetailSaveData& data, StrView title, const Obs2Extensio
     std::memcpy(block.data(), &hdr, sizeof(hdr));
     std::memcpy(block.data() + kRetailSaveHeaderSize, &copy, sizeof(copy));
 
-    if (obs2 != nullptr) {
-        const std::vector<byte> payload = SerializeObs2Payload(*obs2);
-        if (kObs2HeaderBytes + payload.size() > kObs2MaxBytes) {
-            return std::unexpected(RetailSaveError::Obs2TooLarge);
+    if (obs != nullptr) {
+        const std::vector<byte> payload = SerializeObsPayload(*obs);
+        if (payload.size() > kObsMaxBytes - kObsHeaderBytes) {
+            return std::unexpected(RetailSaveError::ObsTooLarge);
         }
-        byte* ext_dst = block.data() + kObs2ExtensionOffset;
-        core::StoreLe<u32>(ext_dst + 0u, kObs2Magic);
-        core::StoreLe<u32>(ext_dst + kObs2VersionOffset, obs2->version);
-        core::StoreLe<u32>(ext_dst + kObs2LengthOffset, static_cast<u32>(payload.size()));
-        core::StoreLe<u32>(ext_dst + kObs2CrcOffset, Crc32c(payload));
+        byte* ext_dst = block.data() + kObsExtensionOffset;
+        core::StoreLe<u32>(ext_dst + 0u, kObsExtensionMagic);
+        core::StoreLe<u32>(ext_dst + kObsVersionOffset, obs->version);
+        core::StoreLe<u32>(ext_dst + kObsLengthOffset, static_cast<u32>(payload.size()));
+        core::StoreLe<u32>(ext_dst + kObsCrcOffset, Crc32c(payload));
         if (!payload.empty()) {
-            std::memcpy(ext_dst + kObs2HeaderBytes, payload.data(), payload.size());
+            std::memcpy(ext_dst + kObsHeaderBytes, payload.data(), payload.size());
         }
     }
     return block;
@@ -210,26 +211,27 @@ Expected<DecodedPs1SaveBlock, RetailSaveError> DecodePs1SaveBlock(ByteSpan block
         return std::unexpected(RetailSaveError::ChecksumMismatch);
     }
 
-    if (block_bytes.size() >= kObs2ExtensionOffset + kObs2HeaderBytes) {
-        const byte* ext_src = block_bytes.data() + kObs2ExtensionOffset;
+    if (block_bytes.size() >= kObsExtensionOffset + kObsHeaderBytes) {
+        const byte* ext_src = block_bytes.data() + kObsExtensionOffset;
         const u32 magic = core::LoadLe<u32>(ext_src + 0u);
-        if (magic == kObs2Magic) {
-            const u32 version = core::LoadLe<u32>(ext_src + kObs2VersionOffset);
-            const u32 payload_len = core::LoadLe<u32>(ext_src + kObs2LengthOffset);
-            const u32 expected_crc = core::LoadLe<u32>(ext_src + kObs2CrcOffset);
-            if (kObs2HeaderBytes + payload_len > kObs2MaxBytes ||
-                kObs2ExtensionOffset + kObs2HeaderBytes + payload_len > block_bytes.size()) {
-                return std::unexpected(RetailSaveError::Obs2TooLarge);
+        if (magic == kObsExtensionMagic) {
+            const u32 version = core::LoadLe<u32>(ext_src + kObsVersionOffset);
+            const u32 payload_len = core::LoadLe<u32>(ext_src + kObsLengthOffset);
+            const u32 expected_crc = core::LoadLe<u32>(ext_src + kObsCrcOffset);
+            const usize remaining = block_bytes.size() - kObsExtensionOffset - kObsHeaderBytes;
+            if (static_cast<usize>(payload_len) > kObsMaxBytes - kObsHeaderBytes ||
+                static_cast<usize>(payload_len) > remaining) {
+                return std::unexpected(RetailSaveError::ObsTooLarge);
             }
-            const ByteSpan payload{ext_src + kObs2HeaderBytes, payload_len};
+            const ByteSpan payload{ext_src + kObsHeaderBytes, static_cast<usize>(payload_len)};
             if (Crc32c(payload) != expected_crc) {
-                return std::unexpected(RetailSaveError::Obs2ChecksumMismatch);
+                return std::unexpected(RetailSaveError::ObsChecksumMismatch);
             }
-            auto parsed = DeserializeObs2Payload(payload, version);
+            auto parsed = DeserializeObsPayload(payload, version);
             if (!parsed) {
-                return std::unexpected(RetailSaveError::InvalidObs2Magic);
+                return std::unexpected(RetailSaveError::InvalidObsMagic);
             }
-            out.obs2 = std::move(*parsed);
+            out.obs = std::move(*parsed);
         }
     }
     return out;

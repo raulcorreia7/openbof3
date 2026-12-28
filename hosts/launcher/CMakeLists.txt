@@ -12,6 +12,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(host_launcher_tests
 		tests/launcher_test.cpp
 		config.cpp
+		process.cpp
 	)
 	target_include_directories(host_launcher_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_link_libraries(host_launcher_tests PRIVATE engine::core engine::test_main engine::warnings)

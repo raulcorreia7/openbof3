@@ -155,7 +155,7 @@ static size_t BuildTim(uint8_t* out, uint32_t flags, const uint16_t* clut_words,
 }
 
 static int TestAbiAndMemcardRoundtrip(void) {
-    CHECK(OPENBOF_FFI_ABI_VERSION == UINT32_C(2));
+    CHECK(OPENBOF_FFI_ABI_VERSION == UINT32_C(1));
     CHECK(openbof_ffi_abi_version() == OPENBOF_FFI_ABI_VERSION);
 
     int rc = 1;

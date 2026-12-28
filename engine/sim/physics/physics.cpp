@@ -175,13 +175,22 @@ void PhysicsWorld::Step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
 }
 
 PhysicsSnapshot PhysicsWorld::Snapshot() const {
-    return PhysicsSnapshot{m_characters, m_tick_index};
+    PhysicsSnapshot snap{};
+    snap.characters = m_characters;
+    snap.tick_index = m_tick_index;
+    if (m_impl) {
+        m_impl->SnapshotRigidBodies(snap.rigid_bodies);
+    }
+    return snap;
 }
 
 void PhysicsWorld::Restore(const PhysicsSnapshot& snap) {
     m_characters = snap.characters;
     // Characters are append-only and snapshots retain creation order.
     m_next_char_id = m_characters.empty() ? 1u : m_characters.back().id + 1u;
+    if (m_impl) {
+        m_impl->RestoreRigidBodies(snap.rigid_bodies, m_next_box_id);
+    }
     m_tick_index = snap.tick_index;
 }
 
@@ -194,6 +203,9 @@ u64 PhysicsWorld::StateHash() const noexcept {
         FnvMixBytes(h, &ch.velocity, sizeof(ch.velocity));
         const u8 g = ch.grounded ? 1u : 0u;
         FnvMixBytes(h, &g, sizeof(g));
+    }
+    if (m_impl) {
+        m_impl->HashRigidBodies(h);
     }
     return h;
 }

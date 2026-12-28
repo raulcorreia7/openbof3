@@ -35,6 +35,7 @@ enum class MemoryCardPort : u8 {
 
 enum class MemoryCardError : u8 {
     None = 0,
+    CardNotFound,
     InvalidCardSize,
     CorruptHeader,
     InvalidSlot,
@@ -50,7 +51,7 @@ struct MemoryCardSlotInfo {
     bool occupied = false;
     bool corrupt = false;
     bool is_bof3_save = false;
-    bool has_obs2 = false;
+    bool has_obs = false;
     Str filename{};
     u32 size_bytes = 0u;
     RetailSaveSlotSummary summary{};
@@ -65,13 +66,13 @@ struct MemoryCardSlotInfo {
 // Builds the retail BOF3 PS1 filename for slot 1..15 (e.g. "BASCUS-94228BOF300" .. "BASCUS-94228BOF314").
 [[nodiscard]] Str FormatRetailSlotFilename(u32 slot_1_based, StrView prefix = kDefaultRetailProductPrefix);
 
-// Writes a byte-exact RetailSaveData (+ optional OBS2 extension) into a specific slot (1..15) of a PS1 .mcr image.
+// Writes a byte-exact RetailSaveData (+ optional OBS extension) into a specific slot (1..15) of a PS1 .mcr image.
 [[nodiscard]] Expected<u32, MemoryCardError>
 WriteRetailSaveToCard(MutByteSpan card, u32 slot_1_based, const RetailSaveData& data,
-                      StrView title = "BREATH OF FIRE III", const Obs2Extension* obs2 = nullptr,
+                      StrView title = "BREATH OF FIRE III", const ObsExtension* obs = nullptr,
                       StrView product_prefix = kDefaultRetailProductPrefix);
 
-// Reads and verifies a RetailSaveData (+ optional OBS2 extension) from slot 1..15 of a PS1 .mcr image.
+// Reads and verifies a RetailSaveData (+ optional OBS extension) from slot 1..15 of a PS1 .mcr image.
 [[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> ReadRetailSaveFromCard(ByteSpan card, u32 slot_1_based);
 
 // Deletes slot 1..15 from a PS1 .mcr image (marks directory frame free and updates XOR checksum).
@@ -86,8 +87,11 @@ class MemoryCardBrowser {
 public:
     MemoryCardBrowser();
 
-    void LoadCard(MemoryCardPort port, std::vector<byte> card_bytes);
+    // Validates card bytes before replacing the port image. Empty input returns CardNotFound;
+    // wrong-size or corrupt input returns InvalidCardSize / CorruptHeader without overwriting existing data.
+    Expected<void, MemoryCardError> LoadCard(MemoryCardPort port, std::vector<byte> card_bytes);
     void FormatCard(MemoryCardPort port);
+    [[nodiscard]] MemoryCardError LastError(MemoryCardPort port) const noexcept;
     [[nodiscard]] ByteSpan CardBytes(MemoryCardPort port) const noexcept;
     [[nodiscard]] MutByteSpan MutableCardBytes(MemoryCardPort port) noexcept;
 
@@ -102,9 +106,8 @@ public:
     [[nodiscard]] const std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>& ActiveSlots() const noexcept;
     [[nodiscard]] const MemoryCardSlotInfo& SelectedSlotInfo() const noexcept;
 
-    [[nodiscard]] Expected<u32, MemoryCardError> SaveToSelected(const RetailSaveData& data,
-                                                                StrView title = "BREATH OF FIRE III",
-                                                                const Obs2Extension* obs2 = nullptr);
+    [[nodiscard]] Expected<u32, MemoryCardError>
+    SaveToSelected(const RetailSaveData& data, StrView title = "BREATH OF FIRE III", const ObsExtension* obs = nullptr);
     [[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> LoadFromSelected() const;
     [[nodiscard]] Expected<void, MemoryCardError> DeleteSelected();
 
@@ -113,6 +116,7 @@ private:
 
     std::array<std::vector<byte>, kPs1MemCardPortCount> m_cards{};
     std::array<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, kPs1MemCardPortCount> m_slots{};
+    std::array<MemoryCardError, kPs1MemCardPortCount> m_last_errors{};
     MemoryCardPort m_active_port = MemoryCardPort::Port1;
     u32 m_selected_slot = 1u;
 };

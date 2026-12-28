@@ -1,8 +1,120 @@
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace sim {
+
+namespace internal {
+
+struct ModuleStagingContext {
+    const GameHost* host = nullptr;
+    HostBridge bridge{};
+    std::vector<PodBoundaryEvent> pending_pod_events{};
+    ModuleStagingContext* prev = nullptr;
+};
+
+namespace {
+thread_local ModuleStagingContext* t_staging_head = nullptr;
+} // namespace
+
+[[nodiscard]] HostBridge* ActiveStagingBridge(const GameHost* host) noexcept {
+    for (auto* cur = t_staging_head; cur != nullptr; cur = cur->prev) {
+        if (cur->host == host) return &cur->bridge;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool BufferStagedPodEvent(const GameHost* host, PodBoundaryEvent&& ev) {
+    for (auto* cur = t_staging_head; cur != nullptr; cur = cur->prev) {
+        if (cur->host == host) {
+            cur->pending_pod_events.push_back(std::move(ev));
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool IsStagingHost(const GameHost* host) noexcept {
+    return ActiveStagingBridge(host) != nullptr;
+}
+
+void InitStagingBridge(ModuleStagingContext& ctx, const GameHost& host) {
+    const auto& live = host.Runtime().Bridge();
+    ctx.host = &host;
+    ctx.bridge.width = live.width;
+    ctx.bridge.height = live.height;
+    ctx.bridge.quad_capacity = live.quad_capacity;
+    ctx.bridge.next_retained_mesh_id = live.next_retained_mesh_id;
+    ctx.bridge.texture_cache.max_entries = live.texture_cache.max_entries;
+    ctx.bridge.texture_cache.max_bytes = live.texture_cache.max_bytes;
+    ctx.bridge.palette_cache.max_entries = live.palette_cache.max_entries;
+    ctx.prev = t_staging_head;
+    t_staging_head = &ctx;
+}
+
+void PopStaging(ModuleStagingContext& ctx) noexcept {
+    if (t_staging_head == &ctx) {
+        t_staging_head = ctx.prev;
+        ctx.prev = nullptr;
+    }
+}
+
+void CommitStagingRender(HostBridge& staged, HostBridge& live) {
+    if (!staged.frame.textures.empty()) {
+        for (auto& tex : staged.frame.textures) {
+            live.frame.textures.push_back(std::move(tex));
+        }
+        live.texture_cache.Reset();
+    }
+    if (!staged.frame.palettes.empty()) {
+        for (auto& pal : staged.frame.palettes) {
+            live.frame.palettes.push_back(std::move(pal));
+        }
+        live.palette_cache.Reset();
+    }
+    if (!staged.retained_meshes.empty()) {
+        for (auto& [id, mesh] : staged.retained_meshes) {
+            live.retained_meshes.insert_or_assign(id, std::move(mesh));
+        }
+        live.next_retained_mesh_id = std::max(live.next_retained_mesh_id, staged.next_retained_mesh_id);
+    }
+    if (staged.frame.camera.active) {
+        live.frame.camera = staged.frame.camera;
+    }
+}
+
+void CommitStagingAudioAndUi(HostBridge& staged, HostBridge& live) {
+    for (auto& bank : staged.frame.audio_banks) live.frame.audio_banks.push_back(std::move(bank));
+    for (auto& synth : staged.frame.audio_synths) live.frame.audio_synths.push_back(std::move(synth));
+    for (auto& cmd : staged.frame.audio_commands) live.frame.audio_commands.push_back(cmd);
+    for (auto& s : staged.frame.ui_commands.show_screens) live.frame.ui_commands.show_screens.push_back(std::move(s));
+    for (auto& s : staged.frame.ui_commands.hide_screens) live.frame.ui_commands.hide_screens.push_back(std::move(s));
+    for (auto& b : staged.frame.ui_commands.bindings) live.frame.ui_commands.bindings.push_back(std::move(b));
+    for (auto& n : staged.frame.ui_commands.notifications) live.frame.ui_commands.notifications.push_back(std::move(n));
+    if (!staged.frame.active_mode.empty() || !staged.frame.status_banner.empty() || !staged.frame.location.empty() ||
+        !staged.frame.triangles.empty() || !staged.frame.labels.empty() || !staged.frame.counters.empty()) {
+        live.frame.triangles = std::move(staged.frame.triangles);
+        live.frame.labels = std::move(staged.frame.labels);
+        live.frame.counters = std::move(staged.frame.counters);
+        live.frame.active_mode = std::move(staged.frame.active_mode);
+        live.frame.status_banner = std::move(staged.frame.status_banner);
+        live.frame.location = std::move(staged.frame.location);
+        live.frame.position = staged.frame.position;
+    }
+}
+
+void CommitStaging(ModuleStagingContext& ctx, SimRuntime& runtime) {
+    CommitStagingRender(ctx.bridge, runtime.Bridge());
+    CommitStagingAudioAndUi(ctx.bridge, runtime.Bridge());
+    for (auto& ev : ctx.pending_pod_events) {
+        runtime.EventsBus().Emit<PodBoundaryEvent>(std::move(ev));
+    }
+}
+
+} // namespace internal
 
 namespace {
 
@@ -31,9 +143,11 @@ template <typename HandoverT>
 [[nodiscard]] bool RestoreHandoverState(const contract::GameModuleContract* mod_api,
                                         const contract::HostServiceTable& services, bool is_reload,
                                         const HandoverT* handover) {
-    if (!is_reload || handover == nullptr || !handover->present || mod_api == nullptr ||
-        mod_api->deserialize_state == nullptr) {
+    if (!is_reload || handover == nullptr || !handover->present) {
         return true;
+    }
+    if (mod_api == nullptr || mod_api->deserialize_state == nullptr) {
+        return false;
     }
     const contract::StateView view{handover->schema_version, 0u,
                                    handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
@@ -103,25 +217,41 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
     m_active_entry_symbol = std::move(mod.entry_symbol);
     m_game_module_api = mod.module_api;
     m_is_static = false;
+    m_module_active = false;
 
     m_has_source_mtime = core::QueryLibraryMtime(m_source_path, m_source_mtime);
 
-    auto abort_activation = [&](StrView message) {
+    internal::ModuleStagingContext staging{};
+    internal::InitStagingBridge(staging, *this);
+    auto pop_staging = core::raii::MakeScopeExit([&staging] { internal::PopStaging(staging); });
+
+    auto abort_activation = [&](StrView message, bool call_unload) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
-        QuiesceAndSnapshot(false);
+        if (call_unload && m_game_module_api != nullptr && m_game_module_api->on_unload != nullptr) {
+            m_game_module_api->on_unload(&m_services, false);
+        }
+        m_pod_event_subs.clear();
+        m_instance.reset();
+        for (const StrID sys_id : m_registered_systems) {
+            (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
+        }
+        m_registered_systems.clear();
+        m_game_module_api = nullptr;
         m_dynlib.Close();
         CleanupShadowFile();
         return false;
     };
 
     if (m_game_module_api->on_load != nullptr && !m_game_module_api->on_load(&m_services, is_reload)) {
-        return abort_activation("game module on_load returned false");
+        return abort_activation("game module on_load returned false", false);
     }
 
     if (!RestoreHandoverState(m_game_module_api, m_services, is_reload, handover)) {
-        return abort_activation("game module deserialize_state returned false");
+        return abort_activation("game module deserialize_state returned false", true);
     }
 
+    internal::PopStaging(staging);
+    internal::CommitStaging(staging, m_runtime);
     m_module_active = true;
     if (activation != Activation::Rollback) ++m_reload_generation;
     const Str loaded_id(ActiveGameId());
@@ -167,12 +297,26 @@ bool GameHost::LoadStatic(contract::GameModuleEntryFn get_module_fn) {
     m_has_source_mtime = false;
     m_game_module_api = mod_api;
     m_is_static = true;
+    m_module_active = false;
     ++m_reload_generation;
 
+    internal::ModuleStagingContext staging{};
+    internal::InitStagingBridge(staging, *this);
+    auto pop_staging = core::raii::MakeScopeExit([&staging] { internal::PopStaging(staging); });
+
     if (m_game_module_api->on_load != nullptr && !m_game_module_api->on_load(&m_services, false)) {
-        Unload();
+        m_pod_event_subs.clear();
+        m_instance.reset();
+        for (const StrID sys_id : m_registered_systems) {
+            (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
+        }
+        m_registered_systems.clear();
+        m_game_module_api = nullptr;
+        m_is_static = false;
         return false;
     }
+    internal::PopStaging(staging);
+    internal::CommitStaging(staging, m_runtime);
     m_module_active = true;
 
     const Str loaded_id(ActiveGameId());

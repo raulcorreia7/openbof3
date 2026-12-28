@@ -1,8 +1,8 @@
 #include <engine/core/hardware_caps.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <thread>
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -148,12 +148,6 @@ StrView GpuAccelerationName(GpuAcceleration accel) noexcept {
 }
 
 namespace {
-
-[[nodiscard]] Str ToLowerAscii(StrView text) {
-    Str lower(text);
-    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return lower;
-}
 
 [[nodiscard]] bool ContainsAnyToken(StrView lower_a, StrView lower_b, Span<const StrView> tokens) noexcept {
     return std::ranges::any_of(tokens, [&](StrView tok) {

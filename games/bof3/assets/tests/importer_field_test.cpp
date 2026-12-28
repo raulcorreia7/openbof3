@@ -8,6 +8,8 @@
 #include <bof3/assets/import/field_grid.hpp>
 #include <bof3/assets/import/field_map_patch.hpp>
 #include <bof3/assets/import/field_placement.hpp>
+#include <bof3/assets/import/field_routes.hpp>
+#include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/bytes.hpp>
 
@@ -1319,4 +1321,79 @@ TEST_CASE("Field animation validates show steps, boundaries, and all 200 USA are
         CHECK(found == 1);
     }
     CHECK((records == 13487 && steps == 65816));
+}
+
+TEST_CASE("Cooked schema decoders reject truncated high-count blobs without OOM") {
+    // 16-byte truncated FieldMap claiming 16M bytes for area_id string.
+    std::vector<byte> bad_area(16u, byte{0});
+    StoreLe<u32>(bad_area.data(), 16u * 1024u * 1024u - 1u);
+    CHECK_FALSE(DecodeFieldMap(bad_area).has_value());
+
+    // Truncated CookedCatalog claiming 10M system messages in 8 bytes.
+    std::vector<byte> bad_cat(8u, byte{0});
+    StoreLe<u32>(bad_cat.data(), 10u * 1024u * 1024u);
+    GameContent out_content{};
+    CHECK_FALSE(DecodeCookedCatalog(bad_cat, out_content).has_value());
+
+    // Dense RenderImageTable claiming 1M images in 9 bytes.
+    std::vector<byte> bad_dense(9u, byte{0});
+    bad_dense[0] = byte{0}; // sparse = false
+    StoreLe<u32>(bad_dense.data() + 1u, 1024u * 1024u);
+    CHECK_FALSE(DecodeRenderImageTable(bad_dense).has_value());
+
+    // Sparse RenderImageTable claiming excessive total slots (> 65536).
+    std::vector<byte> bad_sparse(9u, byte{0});
+    bad_sparse[0] = byte{1}; // sparse = true
+    StoreLe<u32>(bad_sparse.data() + 1u, 1000000u);
+    CHECK_FALSE(DecodeRenderImageTable(bad_sparse).has_value());
+
+    // BattleAnimationShard claiming 1000 populated entries in 12 bytes.
+    std::vector<byte> bad_shard(12u, byte{0});
+    StoreLe<u32>(bad_shard.data() + 0u, 2000u);
+    StoreLe<u32>(bad_shard.data() + 4u, 1000u);
+    std::vector<BattleAnimation> anims{};
+    CHECK_FALSE(DecodeBattleAnimationShard(bad_shard, anims).has_value());
+
+    // Valid FieldMap round-trip still succeeds cleanly.
+    FieldMap valid{};
+    valid.area_id = "area024";
+    valid.display_name = "Dauna Mine";
+    valid.width = 2u;
+    valid.height = 2u;
+    const auto encoded = EncodeFieldMap(valid);
+    const auto decoded = DecodeFieldMap(encoded);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->area_id == "area024");
+    CHECK(decoded->width == 2u);
+}
+
+TEST_CASE("DecodeRoute rejects malformed row, header, base addresses, and truncated executables without OOB") {
+    Placement npc{};
+    npc.position = Vec2{4.0f, 4.0f};
+
+    // Short row (< 17 bytes) and short header (< 20 bytes) are rejected cleanly.
+    std::vector<byte> short_row(8u, byte{0});
+    std::vector<byte> short_header(8u, byte{0});
+    std::vector<byte> module(64u, byte{0});
+    std::vector<byte> exe(64u, byte{0});
+    DecodeRoute(npc, short_row, module, short_header, exe);
+    CHECK(npc.waypoints.empty());
+
+    // Header directory below kBase must not unsigned-underflow.
+    std::vector<byte> row(20u, byte{0});
+    row[0] = byte{0x20};  // family 2
+    row[11] = byte{0x01}; // speed index 1
+    row[16] = byte{0x00}; // script index 0
+    std::vector<byte> header(32u, byte{0});
+    StoreLe<u32>(header.data() + 16u, 0x00001000u); // < kUsaAddresses.modules[6]
+    DecodeRoute(npc, row, module, header, exe);
+    CHECK(npc.waypoints.empty());
+
+    // Valid directory/program pointing to a move op with truncated executable throws speed table error cleanly.
+    const u32 base = kUsaAddresses.modules[6];
+    StoreLe<u32>(header.data() + 16u, base + 8u);
+    StoreLe<u32>(module.data() + 8u, base + 16u);
+    module[16] = byte{0x11}; // move direction 0, 1 step
+    module[17] = byte{0xFF}; // end
+    CHECK_THROWS(DecodeRoute(npc, row, module, header, exe));
 }

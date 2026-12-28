@@ -152,8 +152,8 @@ void OnDefaultAreaTick(AreaScriptContext& ctx);
 
 struct AreaProgram {
     u32 area_id = 0u;
-    StrView name{};
-    StrView display_name{};
+    Str name{};
+    Str display_name{};
     u32 features = 0u;
     AreaCameraRail default_rail{};
     void (*on_enter)(AreaScriptContext& ctx) = OnDefaultAreaEnter;

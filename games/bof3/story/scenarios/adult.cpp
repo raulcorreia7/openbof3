@@ -602,10 +602,10 @@ i32 ProbeNewGamePlus(ScenarioHost& host, u16 x, u16 y) {
 
 [[nodiscard]] ScenarioProgram MakeCustomChapter(Chapter chapter, StrView slug, void (*on_init)(ScenarioHost&),
                                                 void (*on_frame)(ScenarioHost&), i32 (*probe)(ScenarioHost&, u16, u16),
-                                                void (*dispatch)(ScenarioHost&, u8)) noexcept {
+                                                void (*dispatch)(ScenarioHost&, u8)) {
     return ScenarioProgram{
         .scenario_id = Id(chapter),
-        .name = slug,
+        .name = Str{slug},
         .on_init = on_init,
         .on_frame = on_frame,
         .probe_position = probe,
@@ -615,51 +615,51 @@ i32 ProbeNewGamePlus(ScenarioHost& host, u16 x, u16 y) {
 
 } // namespace
 
-ScenarioProgram MakeAdultTimeskipChapter() noexcept {
+ScenarioProgram MakeAdultTimeskipChapter() {
     return MakeCustomChapter(Chapter::AdultTimeskip, "scena08", InitAdultTimeskip, TickChapter<DispatchAdultTimeskip>,
                              ProbeAdultTimeskip, DispatchAdultTimeskip);
 }
-ScenarioProgram MakeHiddenFactoryChapter() noexcept {
+ScenarioProgram MakeHiddenFactoryChapter() {
     return MakeCustomChapter(Chapter::HiddenFactory, "scena09", InitHiddenFactory, TickChapter<DispatchHiddenFactory>,
                              ProbeHiddenFactory, DispatchHiddenFactory);
 }
-ScenarioProgram MakeSeaAndGuildChapter() noexcept {
+ScenarioProgram MakeSeaAndGuildChapter() {
     return MakeCustomChapter(Chapter::SeaAndGuild, "scena10", InitSeaAndGuild, TickChapter<DispatchSeaAndGuild>,
                              ProbeSeaAndGuild, DispatchSeaAndGuild);
 }
-ScenarioProgram MakeShisuVoyageChapter() noexcept {
+ScenarioProgram MakeShisuVoyageChapter() {
     return MakeCustomChapter(Chapter::ShisuVoyage, "scena11", InitShisuVoyage, TickChapter<DispatchShisuVoyage>,
                              ProbeShisuVoyage, DispatchShisuVoyage);
 }
-ScenarioProgram MakeBlackShipChapter() noexcept {
+ScenarioProgram MakeBlackShipChapter() {
     return MakeCustomChapter(Chapter::BlackShip, "scena12", InitBlackShip, TickChapter<DispatchBlackShip>,
                              ProbeBlackShip, DispatchBlackShip);
 }
-ScenarioProgram MakeDragnierChapter() noexcept {
+ScenarioProgram MakeDragnierChapter() {
     return MakeCustomChapter(Chapter::Dragnier, "scena13", InitDragnier, TickChapter<DispatchDragnier>, ProbeDragnier,
                              DispatchDragnier);
 }
-ScenarioProgram MakeDesertCaerXhanChapter() noexcept {
+ScenarioProgram MakeDesertCaerXhanChapter() {
     return MakeCustomChapter(Chapter::DesertCaerXhan, "scena14", InitDesertCaerXhan,
                              TickChapter<DispatchDesertCaerXhan>, ProbeDesertCaerXhan, DispatchDesertCaerXhan);
 }
-ScenarioProgram MakeMyriaStationChapter() noexcept {
+ScenarioProgram MakeMyriaStationChapter() {
     return MakeCustomChapter(Chapter::MyriaStation, "scena15", InitMyriaStation, TickChapter<DispatchMyriaStation>,
                              ProbeMyriaStation, DispatchMyriaStation);
 }
-ScenarioProgram MakeAdultTransitionChapter() noexcept {
+ScenarioProgram MakeAdultTransitionChapter() {
     return MakeCustomChapter(Chapter::AdultTransition, "scena16", InitAdultTransition,
                              TickChapter<DispatchAdultTransition>, ProbeAdultTransition, DispatchAdultTransition);
 }
-ScenarioProgram MakeEndingCreditsChapter() noexcept {
+ScenarioProgram MakeEndingCreditsChapter() {
     return MakeCustomChapter(Chapter::EndingCredits, "scena17", InitEndingCredits, TickChapter<DispatchEndingCredits>,
                              ProbeEndingCredits, DispatchEndingCredits);
 }
-ScenarioProgram MakePostGameRematchChapter() noexcept {
+ScenarioProgram MakePostGameRematchChapter() {
     return MakeCustomChapter(Chapter::PostGameRematch, "scena18", InitPostGameRematch,
                              TickChapter<DispatchPostGameRematch>, ProbePostGameRematch, DispatchPostGameRematch);
 }
-ScenarioProgram MakeNewGamePlusChapter() noexcept {
+ScenarioProgram MakeNewGamePlusChapter() {
     return MakeCustomChapter(Chapter::NewGamePlus, "scena19", InitNewGamePlus, TickChapter<DispatchNewGamePlus>,
                              ProbeNewGamePlus, DispatchNewGamePlus);
 }

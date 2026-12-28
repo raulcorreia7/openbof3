@@ -24,6 +24,52 @@ template <unsigned_integer T> [[nodiscard]] constexpr std::optional<T> CheckedAd
     return static_cast<T>(lhs + rhs);
 }
 
+template <unsigned_integer T> [[nodiscard]] constexpr std::optional<T> CheckedMul(T lhs, T rhs) noexcept {
+    if (lhs == 0 || rhs == 0) return T{0};
+    if (lhs > std::numeric_limits<T>::max() / rhs) return std::nullopt;
+    return static_cast<T>(lhs * rhs);
+}
+
+template <integer T> [[nodiscard]] constexpr T SaturatingAdd(T lhs, T rhs) noexcept {
+    constexpr T kMax = std::numeric_limits<T>::max();
+    if constexpr (std::is_signed_v<T>) {
+        constexpr T kMin = std::numeric_limits<T>::min();
+        if (rhs > 0 && lhs > kMax - rhs) return kMax;
+        if (rhs < 0 && lhs < kMin - rhs) return kMin;
+        return static_cast<T>(lhs + rhs);
+    } else {
+        return lhs > kMax - rhs ? kMax : static_cast<T>(lhs + rhs);
+    }
+}
+
+template <integer T> [[nodiscard]] constexpr T SaturatingSub(T lhs, T rhs) noexcept {
+    constexpr T kMin = std::numeric_limits<T>::min();
+    if constexpr (std::is_signed_v<T>) {
+        constexpr T kMax = std::numeric_limits<T>::max();
+        if (rhs > 0 && lhs < kMin + rhs) return kMin;
+        if (rhs < 0 && lhs > kMax + rhs) return kMax;
+        return static_cast<T>(lhs - rhs);
+    } else {
+        return lhs < rhs ? T{0} : static_cast<T>(lhs - rhs);
+    }
+}
+
+template <integer T> [[nodiscard]] constexpr T SaturatingMul(T lhs, T rhs) noexcept {
+    if (lhs == 0 || rhs == 0) return T{0};
+    constexpr T kMax = std::numeric_limits<T>::max();
+    if constexpr (std::is_signed_v<T>) {
+        constexpr T kMin = std::numeric_limits<T>::min();
+        if (lhs > 0) {
+            if (rhs > 0) return lhs > kMax / rhs ? kMax : static_cast<T>(lhs * rhs);
+            return rhs < kMin / lhs ? kMin : static_cast<T>(lhs * rhs);
+        }
+        if (rhs > 0) return lhs < kMin / rhs ? kMin : static_cast<T>(lhs * rhs);
+        return lhs < kMax / rhs ? kMax : static_cast<T>(lhs * rhs);
+    } else {
+        return lhs > kMax / rhs ? kMax : static_cast<T>(lhs * rhs);
+    }
+}
+
 // Rounds up to any nonzero alignment, so callers need not prove a power of two.
 template <unsigned_integer T> [[nodiscard]] constexpr std::optional<T> CheckedAlignUp(T value, T alignment) noexcept {
     if (alignment == 0) return std::nullopt;

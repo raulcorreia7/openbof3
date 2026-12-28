@@ -9,7 +9,7 @@ namespace {
 
 using namespace ::core;
 
-inline constexpr u32 kSessionStateSchemaVersion = 2u;
+inline constexpr u32 kSessionStateSchemaVersion = 1u;
 
 struct InstanceSlot {
     std::optional<bof3::Session> session{};

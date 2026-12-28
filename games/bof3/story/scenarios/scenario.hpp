@@ -326,7 +326,7 @@ struct ScenarioEffectQuad {
 
 struct ScenarioProgram {
     u32 scenario_id = 0u;
-    StrView name{};
+    Str name{};
     Bgm initial_bgm = Bgm::None;
     PartyPreset initial_party = PartyPreset::None;
     std::vector<ScenarioBeatSpec> beats{};
@@ -396,25 +396,25 @@ void RegisterAdultScenarios(ProgramRegistry<ScenarioProgram>& registry);
 void RegisterAllScenarioPrograms(ProgramRegistry<ScenarioProgram>& registry);
 
 // Organic chapter constructors.
-[[nodiscard]] ScenarioProgram MakeDaunaMineChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeCedarWoodsChapter() noexcept;
+[[nodiscard]] ScenarioProgram MakeDaunaMineChapter();
+[[nodiscard]] ScenarioProgram MakeCedarWoodsChapter();
 [[nodiscard]] ScenarioProgram MakeMcNeilManorChapter();
 [[nodiscard]] ScenarioProgram MakeWyndiaChapter();
 [[nodiscard]] ScenarioProgram MakeMomoTowerChapter();
 [[nodiscard]] ScenarioProgram MakeContestChapter();
 [[nodiscard]] ScenarioProgram MakeRhapalaChapter();
 [[nodiscard]] ScenarioProgram MakeAngelTowerChapter();
-[[nodiscard]] ScenarioProgram MakeAdultTimeskipChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeHiddenFactoryChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeSeaAndGuildChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeShisuVoyageChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeBlackShipChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeDragnierChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeDesertCaerXhanChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeMyriaStationChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeAdultTransitionChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeEndingCreditsChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakePostGameRematchChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeNewGamePlusChapter() noexcept;
+[[nodiscard]] ScenarioProgram MakeAdultTimeskipChapter();
+[[nodiscard]] ScenarioProgram MakeHiddenFactoryChapter();
+[[nodiscard]] ScenarioProgram MakeSeaAndGuildChapter();
+[[nodiscard]] ScenarioProgram MakeShisuVoyageChapter();
+[[nodiscard]] ScenarioProgram MakeBlackShipChapter();
+[[nodiscard]] ScenarioProgram MakeDragnierChapter();
+[[nodiscard]] ScenarioProgram MakeDesertCaerXhanChapter();
+[[nodiscard]] ScenarioProgram MakeMyriaStationChapter();
+[[nodiscard]] ScenarioProgram MakeAdultTransitionChapter();
+[[nodiscard]] ScenarioProgram MakeEndingCreditsChapter();
+[[nodiscard]] ScenarioProgram MakePostGameRematchChapter();
+[[nodiscard]] ScenarioProgram MakeNewGamePlusChapter();
 
 } // namespace bof3::story

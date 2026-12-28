@@ -117,10 +117,18 @@ bool ExecAppearanceScaleOrTurn(Span<const u8> code, u8 op, usize pc, ActorScript
         const u8 target = ReadU8(code, pc + 1u) & kFacingMask;
         const i8 delta = static_cast<i8>(ReadU8(code, pc + 2u));
         if (state.direction != target) {
+            if (delta == 0 || state.turn_steps >= ActorScriptState::kMaxTurnSteps) {
+                state.direction = target;
+                state.turn_steps = 0u;
+                AdvancePc(state, pc, kLen3);
+                return true;
+            }
+            ++state.turn_steps;
             state.direction = static_cast<u8>((static_cast<i32>(state.direction) + delta) & kFacingMask);
             out.yielded = true;
             return false;
         }
+        state.turn_steps = 0u;
         AdvancePc(state, pc, kLen3);
         return true;
     }
@@ -162,22 +170,37 @@ bool ActorScriptVM::ExecVar(Span<const u8> code, u8 op, ActorScriptState& state,
     switch (sub_op) {
     case 0u:
         host.vars[var_idx] = imm;
+        state.var_wait_ticks = 0u;
         AdvancePc(state, pc, 2u);
         return true;
     case 1u:
         if (host.vars[var_idx] != imm) {
-            out.yielded = true;
-            return false;
+            if (state.var_wait_ticks < ActorScriptState::kMaxVarWaitTicks) {
+                ++state.var_wait_ticks;
+                out.yielded = true;
+                return false;
+            }
+            state.var_wait_ticks = 0u;
+            AdvancePc(state, pc, 2u);
+            return true;
         }
+        state.var_wait_ticks = 0u;
         AdvancePc(state, pc, 2u);
         return true;
     case 2u:
         host.vars[var_idx] = static_cast<u8>(host.vars[var_idx] + 1u);
+        state.var_wait_ticks = 0u;
         AdvancePc(state, pc, 1u);
         return true;
     default:
-        out.yielded = true;
-        return false;
+        if (state.var_wait_ticks < ActorScriptState::kMaxVarWaitTicks) {
+            ++state.var_wait_ticks;
+            out.yielded = true;
+            return false;
+        }
+        state.var_wait_ticks = 0u;
+        AdvancePc(state, pc, 1u);
+        return true;
     }
 }
 

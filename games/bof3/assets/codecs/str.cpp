@@ -1,4 +1,5 @@
 #include <bof3/assets/codecs/str.hpp>
+#include <engine/core/bytes.hpp>
 
 #include <algorithm>
 #include <array>
@@ -27,29 +28,13 @@ constexpr usize kFrameQscaleOffset = 20u;
 constexpr usize kFrameMagicOffset = 22u;
 constexpr usize kFrameVersionOffset = 26u;
 constexpr usize kSubheaderCopyOffset = 4u;
-constexpr usize kByteIndex3 = 3u;
 constexpr usize kMagicBytes = 4u;
 constexpr usize kReadAheadSectors = 256u;
-constexpr u32 kByteShift8 = 8u;
-constexpr u32 kByteShift16 = 16u;
-constexpr u32 kByteShift24 = 24u;
 
 constexpr std::array<byte, 12> kCdSyncPattern = {
     byte{0x00}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
     byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x00},
 };
-
-[[nodiscard]] u16 ReadLe16(ByteSpan data, usize off) noexcept {
-    return static_cast<u16>(static_cast<u16>(std::to_integer<u8>(data[off])) |
-                            (static_cast<u16>(std::to_integer<u8>(data[off + 1u])) << kByteShift8));
-}
-
-[[nodiscard]] u32 ReadLe32(ByteSpan data, usize off) noexcept {
-    return static_cast<u32>(std::to_integer<u8>(data[off])) |
-           (static_cast<u32>(std::to_integer<u8>(data[off + 1u])) << kByteShift8) |
-           (static_cast<u32>(std::to_integer<u8>(data[off + 2u])) << kByteShift16) |
-           (static_cast<u32>(std::to_integer<u8>(data[off + kByteIndex3])) << kByteShift24);
-}
 
 [[nodiscard]] SectorFraming DetectFraming(const io::ByteSource& source) noexcept {
     const u64 total = source.size();
@@ -60,7 +45,7 @@ constexpr std::array<byte, 12> kCdSyncPattern = {
     }
     if (total >= kIsoSectorBytes && total % kIsoSectorBytes == 0u &&
         io::ReadExact(source, 0u, std::span{head}.first(kMagicBytes)).has_value() &&
-        ReadLe32(head, 0u) == kSectorMagic) {
+        core::LoadLe<u32>(head.data()) == kSectorMagic) {
         return SectorFraming::Iso2048;
     }
     return SectorFraming::Mode22336;
@@ -83,7 +68,7 @@ void StreamDemuxer::Clear() noexcept {
     m_assembly = FrameAssembly{};
     m_read_pos = 0u;
     m_read_valid = 0u;
-    m_frame_buffer.clear();
+    m_frame_size = 0u;
     m_sectors_read = 0u;
     m_frames_demuxed = 0u;
     m_audio_sectors_demuxed = 0u;
@@ -140,46 +125,58 @@ bool StreamDemuxer::ReadNextSector(std::span<byte, kSectorBytes> out_sector) noe
 
 bool StreamDemuxer::ProcessVideoSector(ByteSpan data, VideoFrameView& out_frame) noexcept {
     if (data.size() < kVideoHeaderBytes + kChunkPayloadBytes) return false;
-    if (ReadLe32(data, 0u) != kSectorMagic) return false;
+    if (core::LoadLe<u32>(data.data()) != kSectorMagic) return false;
 
-    const u16 chunk_idx = ReadLe16(data, kChunkIndexOffset);
-    const u16 chunk_cnt = ReadLe16(data, kChunkCountOffset);
+    const u16 chunk_idx = core::LoadLe<u16>(data.data() + kChunkIndexOffset);
+    const u16 chunk_cnt = core::LoadLe<u16>(data.data() + kChunkCountOffset);
     if (chunk_cnt == 0u) return false;
 
     if (chunk_idx == 0u) {
-        const u32 frame_size = ReadLe32(data, kFrameSizeOffset);
+        const u32 frame_size = core::LoadLe<u32>(data.data() + kFrameSizeOffset);
         if (frame_size == 0u || frame_size > kMaxFrameBytes) return false;
-        if (ReadLe16(data, kFrameMagicOffset) != kFrameMagic) return false;
+        if (core::LoadLe<u16>(data.data() + kFrameMagicOffset) != kFrameMagic) return false;
 
         m_assembly.header = FrameHeader{
-            ReadLe32(data, kFrameNumberOffset),
+            core::LoadLe<u32>(data.data() + kFrameNumberOffset),
             frame_size,
-            ReadLe16(data, kFrameWidthOffset),
-            ReadLe16(data, kFrameHeightOffset),
-            ReadLe16(data, kFrameQscaleOffset),
-            ReadLe16(data, kFrameVersionOffset),
+            core::LoadLe<u16>(data.data() + kFrameWidthOffset),
+            core::LoadLe<u16>(data.data() + kFrameHeightOffset),
+            core::LoadLe<u16>(data.data() + kFrameQscaleOffset),
+            core::LoadLe<u16>(data.data() + kFrameVersionOffset),
             chunk_cnt,
         };
         m_assembly.expected_chunk = 0u;
         m_assembly.total_chunks = chunk_cnt;
-        m_frame_buffer.clear();
-        if (m_frame_buffer.capacity() < frame_size) m_frame_buffer.reserve(frame_size);
-    } else if (chunk_idx != m_assembly.expected_chunk || chunk_cnt != m_assembly.total_chunks) {
+        m_frame_size = 0u;
+        if (m_frame_cap < frame_size) {
+            std::unique_ptr<byte[]> next(new (std::nothrow) byte[frame_size]);
+            if (!next) {
+                m_assembly = FrameAssembly{};
+                return false;
+            }
+            m_frame_buf = std::move(next);
+            m_frame_cap = frame_size;
+        }
+    } else if (chunk_idx != m_assembly.expected_chunk || chunk_cnt != m_assembly.total_chunks ||
+               m_frame_buf == nullptr || m_assembly.header.frame_size > m_frame_cap) {
         m_assembly = FrameAssembly{};
-        m_frame_buffer.clear();
+        m_frame_size = 0u;
         return false;
     }
 
-    const usize remaining = m_assembly.header.frame_size - m_frame_buffer.size();
+    const usize remaining =
+        m_frame_size <= m_assembly.header.frame_size ? (m_assembly.header.frame_size - m_frame_size) : 0u;
     const usize copy_len = std::min<usize>(kChunkPayloadBytes, remaining);
-    const ByteSpan chunk = data.subspan(kVideoHeaderBytes, copy_len);
-    m_frame_buffer.insert(m_frame_buffer.end(), chunk.begin(), chunk.end());
+    if (copy_len > 0u) {
+        std::memcpy(m_frame_buf.get() + m_frame_size, data.data() + kVideoHeaderBytes, copy_len);
+        m_frame_size += copy_len;
+    }
     ++m_assembly.expected_chunk;
 
     if (m_assembly.expected_chunk != m_assembly.total_chunks) return false;
 
     ++m_frames_demuxed;
-    out_frame = VideoFrameView{m_assembly.header, ByteSpan{m_frame_buffer}};
+    out_frame = VideoFrameView{m_assembly.header, ByteSpan{m_frame_buf.get(), m_frame_size}};
     m_assembly = FrameAssembly{};
     return true;
 }
@@ -188,7 +185,7 @@ bool StreamDemuxer::FeedSector(ByteSpan sector_2336, VideoFrameView& out_frame, 
     if (sector_2336.size() < kSectorBytes) return false;
     ++m_sectors_read;
 
-    if (ReadLe32(sector_2336, 0u) == kSectorMagic) {
+    if (core::LoadLe<u32>(sector_2336.data()) == kSectorMagic) {
         return ProcessVideoSector(sector_2336, out_frame);
     }
 

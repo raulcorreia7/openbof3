@@ -1,6 +1,6 @@
 #pragma once
 
-// Canonical save schema v2 envelope with deterministic little-endian binary codec,
+// Canonical save schema v1 envelope with deterministic little-endian binary codec,
 // SHA-256 integrity digest (backed by Wuffs), string-ID keyed records, and mod diffing.
 
 #include <engine/core/strings.hpp>
@@ -24,8 +24,8 @@ using core::u8;
 using core::usize;
 
 inline constexpr usize kSaveSchemaMagicSize = 4;
-inline constexpr std::array<u8, kSaveSchemaMagicSize> kSaveSchemaMagic = {'O', 'B', 'S', '2'};
-inline constexpr u32 kSaveSchemaVersion = 2U;
+inline constexpr std::array<u8, kSaveSchemaMagicSize> kSaveSchemaMagic = {'O', 'B', 'S', '1'};
+inline constexpr u32 kSaveSchemaVersion = 1U;
 inline constexpr u64 kDefaultMaxSaveBytes = 256ULL * 1024ULL * 1024ULL;
 
 enum class SaveSchemaError : u8 {
@@ -103,10 +103,10 @@ struct SaveEnvelope {
 [[nodiscard]] SaveModDiffReport DiffMods(Span<SaveModRef> saved_mods, Span<SaveModRef> active_mods);
 
 // Encodes canonically (mods sorted by pack_id, records sorted by id) with a trailing SHA-256 digest.
-[[nodiscard]] Expected<std::vector<byte>, SaveSchemaError> EncodeSaveV2(const SaveEnvelope& envelope);
+[[nodiscard]] Expected<std::vector<byte>, SaveSchemaError> EncodeSave(const SaveEnvelope& envelope);
 
 // Verifies magic, schema version, bounds, trailing SHA-256 digest, and unique sorted IDs.
-[[nodiscard]] Expected<SaveEnvelope, SaveSchemaError> DecodeSaveV2(ByteSpan encoded,
-                                                                   u64 max_bytes = kDefaultMaxSaveBytes);
+[[nodiscard]] Expected<SaveEnvelope, SaveSchemaError> DecodeSave(ByteSpan encoded,
+                                                                 u64 max_bytes = kDefaultMaxSaveBytes);
 
 } // namespace sim

@@ -12,6 +12,9 @@
 
 #include <array>
 #include <doctest/doctest.h>
+#include <limits>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -50,6 +53,112 @@ TEST_CASE("containers: SmallVector inline, heap spill, erase, and non-trivial ty
     moved.clear();
     CHECK(moved.empty());
     CHECK(moved.MaxSize() > 1000u);
+}
+
+struct TrackedSmallVecObj {
+    static inline int live = 0;
+    static inline int fail_after = -1;
+    int val = 0;
+
+    static void Tick() {
+        if (fail_after == 0) throw std::runtime_error("boom");
+        if (fail_after > 0) --fail_after;
+    }
+    explicit TrackedSmallVecObj(int v = 0) : val(v) {
+        Tick();
+        ++live;
+    }
+    TrackedSmallVecObj(const TrackedSmallVecObj& o) : val(o.val) {
+        Tick();
+        ++live;
+    }
+    TrackedSmallVecObj(TrackedSmallVecObj&& o) noexcept(
+        false) // NOLINT(bugprone-exception-escape,performance-noexcept-move-constructor) -- intentionally throwing move
+               // ctor for exception-safety test
+        : val(o.val) {
+        Tick();
+        ++live;
+    }
+    TrackedSmallVecObj& operator=(const TrackedSmallVecObj&) = default;
+    TrackedSmallVecObj& operator=(TrackedSmallVecObj&&) = default;
+    ~TrackedSmallVecObj() noexcept { --live; }
+};
+
+void VerifySmallVectorLeakSafety() {
+    TrackedSmallVecObj::live = 0;
+    TrackedSmallVecObj::fail_after = -1;
+    {
+        TrackedSmallVecObj seed{7};
+        TrackedSmallVecObj::fail_after = 2;
+        CHECK_THROWS_AS((core::SmallVector<TrackedSmallVecObj, 2>(5u, seed)), std::runtime_error);
+        CHECK(TrackedSmallVecObj::live == 1);
+
+        TrackedSmallVecObj::fail_after = -1;
+        core::SmallVector<TrackedSmallVecObj, 2> vec;
+        vec.emplace_back(1);
+        vec.emplace_back(2);
+        CHECK(TrackedSmallVecObj::live == 3);
+
+        TrackedSmallVecObj::fail_after = 1;
+        CHECK_THROWS_AS(vec.reserve(8u), std::runtime_error);
+        CHECK(vec.size() == 2u);
+        CHECK(vec[0].val == 1);
+        CHECK(vec[1].val == 2);
+        CHECK(TrackedSmallVecObj::live == 3);
+
+        TrackedSmallVecObj::fail_after = 1;
+        CHECK_THROWS_AS((core::SmallVector<TrackedSmallVecObj, 2>(vec)), std::runtime_error);
+        CHECK(TrackedSmallVecObj::live == 3);
+
+        TrackedSmallVecObj::fail_after = 1;
+        CHECK_THROWS_AS(vec.append(std::span<const TrackedSmallVecObj>{vec.data(), vec.size()}), std::runtime_error);
+        CHECK(vec.size() == 2u);
+        CHECK(TrackedSmallVecObj::live == 3);
+    }
+    TrackedSmallVecObj::fail_after = -1;
+    CHECK(TrackedSmallVecObj::live == 0);
+}
+
+void VerifySmallVectorSelfAppend() {
+    const std::string long_a(64u, 'A');
+    const std::string long_b(64u, 'B');
+    core::SmallVector<std::string, 2> self;
+    self.push_back(long_a);
+    self.push_back(long_b);
+    REQUIRE(self.IsInline());
+
+    self.push_back(self[0]);
+    CHECK_FALSE(self.IsInline());
+    REQUIRE(self.size() == 3u);
+    CHECK(self[0] == long_a);
+    CHECK(self[1] == long_b);
+    CHECK(self[2] == long_a);
+
+    while (self.size() < self.capacity()) self.push_back(self[0]);
+    const usize prev_size = self.size();
+    self.emplace_back(self[1]);
+    REQUIRE(self.size() == prev_size + 1u);
+    CHECK(self.back() == long_b);
+
+    const std::vector<std::string> snapshot(self.begin(), self.end());
+    self.append(std::span<const std::string>{self.data(), self.size()});
+    REQUIRE(self.size() == snapshot.size() * 2u);
+    for (usize i = 0u; i < snapshot.size(); ++i) {
+        CHECK(self[i] == snapshot[i]);
+        CHECK(self[i + snapshot.size()] == snapshot[i]);
+    }
+
+    const usize target = self.capacity() + 5u;
+    self.resize(target, self[0]);
+    REQUIRE(self.size() == target);
+    CHECK(self.back() == long_a);
+}
+
+TEST_CASE("containers: SmallVector capacity overflow, exception leak safety, and self-append") {
+    core::SmallVector<u64, 2> caps;
+    CHECK_THROWS_AS(caps.reserve(caps.MaxSize() + 1u), std::length_error);
+    VerifySmallVectorLeakSafety();
+    VerifySmallVectorSelfAppend();
 }
 
 TEST_CASE("containers: BitSet ops, popcount, and bit iteration") {
@@ -238,6 +347,27 @@ TEST_CASE("rules: AttributeSet modifier stacking, duration expiry, override, and
     CHECK(attrs.Resolve(stat_pwr, 100) == 120);
     CHECK(attrs.RemoveBySource(src_sword) == 1u);
     CHECK(attrs.Resolve(stat_pwr, 100) == 100);
+
+    // Boundary saturation (Audit #9): INT64_MAX / INT64_MIN modifiers must not trigger signed overflow UB.
+    constexpr i64 kI64Max = std::numeric_limits<i64>::max();
+    constexpr i64 kI64Min = std::numeric_limits<i64>::min();
+    attrs.Clear();
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::FlatAdd, DurationPolicy::Permanent, kI64Max});
+    CHECK(attrs.Resolve(stat_pwr, 10) == kI64Max);
+    attrs.Clear();
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::FlatAdd, DurationPolicy::Permanent, kI64Min});
+    CHECK(attrs.Resolve(stat_pwr, -10) == kI64Min);
+    attrs.Clear();
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::PercentAdd, DurationPolicy::Permanent, kI64Max});
+    attrs.AddModifier({src_buff, stat_pwr, ModifierOp::PercentAdd, DurationPolicy::Permanent, kI64Max});
+    CHECK(attrs.Resolve(stat_pwr, 100) > 0);
+    attrs.Clear();
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::Multiply, DurationPolicy::Permanent, kModifierScaleUnit});
+    CHECK(attrs.Resolve(stat_pwr, kI64Max) == kI64Max);
+    attrs.Clear();
+    attrs.AddModifier({src_sword, stat_pwr, ModifierOp::Multiply, DurationPolicy::Permanent, kI64Min});
+    attrs.AddModifier({src_buff, stat_pwr, ModifierOp::Multiply, DurationPolicy::Permanent, -1});
+    CHECK(attrs.Resolve(stat_pwr, kI64Max) >= 0);
 }
 
 TEST_CASE("rules: RulePipeline Before cancel, Override replace, Modify, and After ordering") {

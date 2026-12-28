@@ -431,4 +431,77 @@ TEST_CASE("session: steady-state zero heap allocations across Title, Field, and 
     CHECK(mock.hud_calls >= kSteadyStateFrames * 3u);
 }
 
+TEST_CASE("session: BattleScene active spell survives SpellRegistry Upsert reallocation and Remove without UAF") {
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    std::vector<Enemy> foes{Enemy{.name = "Eye Goo", .id = 1u, .hp = 200, .pwr = 5, .def = 5, .agl = 5}};
+    host.EnterBattle(1u, foes, false);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+
+    // Start an active registered spell VFX in bmagic_ctx.
+    constexpr u16 kSpellId = 1u;
+    const auto* prog = host.Spells().Find(kSpellId);
+    REQUIRE(prog != nullptr);
+    story::spells::BeginSpell(battle->bmagic_ctx, *prog, Vec3{0.0f}, Vec3{2.0f, 0.0f, 0.0f}, &battle->vfx_emitter);
+    battle->bmagic_ctx.magic_id = kSpellId;
+    CHECK_FALSE(battle->bmagic_ctx.finished);
+
+    // Force ProgramRegistry reallocation via many Upserts while the spell is mid-cast.
+    for (u32 id = 5000u; id < 5256u; ++id) {
+        host.Spells().Upsert(id, "mod_spell", story::spells::SpellProgram{.magic_id = static_cast<u16>(id)});
+    }
+    host.Tick(&mock.services, kStepDt30Hz);
+    CHECK(battle->bmagic_ctx.tick >= 1u);
+
+    // Removing the active spell mid-animation terminates it cleanly without UAF.
+    REQUIRE(host.Spells().Remove(kSpellId));
+    host.Tick(&mock.services, kStepDt30Hz);
+    CHECK(battle->bmagic_ctx.finished);
+    CHECK(battle->bmagic_ctx.magic_id == 0u);
+}
+
+TEST_CASE("session: SaveToSlot/LoadFromSlot round-trips cleanly with v1 ObsExtension") {
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+    host.EnterField(kSafeFieldAreaId, "area005", Vec3{4.0f, 0.0f, 6.0f});
+    host.Inventory().currency = 4321;
+
+    REQUIRE(host.SaveToSlot(1u, save::MemoryCardPort::Port1));
+    host.Inventory().currency = 0;
+    REQUIRE(host.LoadFromSlot(1u, save::MemoryCardPort::Port1));
+    CHECK(host.Inventory().currency == 4321);
+}
+
+TEST_CASE("session: Battle equip submenu failure does not delete item from inventory") {
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    std::vector<Enemy> foes{Enemy{.name = "Eye Goo", .id = 1u, .hp = 100, .pwr = 5, .def = 5, .agl = 5}};
+    host.EnterBattle(1u, foes, false);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+
+    // Seed an inventory stack and simulate confirming equip when active actor has no matching content item.
+    const ::core::StrID stack_id("item.1.999");
+    REQUIRE(party::AddStack(host.Inventory(), stack_id, 1) == 1);
+    battle->submenu_open = true;
+    battle->submenu_kind = BattleSubmenuKind::Equip;
+    battle->submenu_labels.emplace_back("Test Sword x1");
+    battle->submenu_entries.emplace_back(battle->submenu_labels.back());
+    battle->submenu_ids.push_back(999u);
+    battle->submenu_ap_costs.push_back(0u);
+    battle->submenu_quantities.push_back(1u);
+    battle->submenu_stack_ids.push_back(stack_id);
+    battle->submenu_cursor = 0u;
+
+    StepBattleSubmenu(host, *battle, 0u, sdk::kInputConfirm);
+    CHECK_FALSE(battle->submenu_open);
+    CHECK(party::StackCount(host.Inventory(), stack_id) == 1);
+}
+
 } // namespace

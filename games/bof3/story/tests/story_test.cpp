@@ -1,6 +1,7 @@
 #include <bof3/story/areas/area.hpp>
 #include <bof3/story/encounters/battle_flow.hpp>
 #include <bof3/story/encounters/bosses.hpp>
+#include <bof3/story/encounters/characters.hpp>
 #include <bof3/story/encounters/spells.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/story/scenarios/scenario.hpp>
@@ -1268,6 +1269,120 @@ TEST_CASE("bof3_battle: Unbounded BattleRoster syncs 5 allies & 10 enemies witho
     big_roster.SyncBackToParty(party_roster);
     CHECK(party_roster.Find(party_roster.active_members[0])->vitals.hp == 42);
     CHECK(party_roster.Find(party_roster.active_members[0])->ailments.mask == kBattleStatusPoisoned);
+}
+
+TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, sleeping/paralyzed foes never counter") {
+    BattleRoster roster{};
+    const BattlerId ryu = SpawnBattler(roster, true, 0u, 100, 30, 30, 15, 15, 25, 0u);
+    const BattlerId nina = SpawnBattler(roster, true, 1u, 100, 30, 20, 12, 14, 30, 1u);
+    const BattlerId foe = SpawnBattler(roster, false, 0u, 100, 20, 25, 10, 10, 10, 1u);
+    roster.Find(ryu)->vitals.hp = 40;
+    roster.Find(nina)->vitals.hp = 40;
+    roster.Find(foe)->vitals.hp = 50;
+
+    GameContent content{};
+    Ability heal_ab{};
+    heal_ab.name = "Heal All";
+    heal_ab.id = 1u;
+    heal_ab.cost = 4u;
+    heal_ab.power = 30u;
+    heal_ab.flags = 1u;
+    content.abilities.push_back(std::move(heal_ab));
+
+    Ability prot_ab{};
+    prot_ab.name = "Protect All";
+    prot_ab.id = 2u;
+    prot_ab.cost = 4u;
+    content.abilities.push_back(std::move(prot_ab));
+
+    Item herb{};
+    herb.name = "Herb";
+    herb.id = 1u;
+    herb.category = 0u;
+    herb.magnitude = 40u;
+    content.items.push_back(std::move(herb));
+
+    const std::array<BattlerId, 2> allies{ryu, nina};
+    const std::array<BattlerId, 1> enemies{foe};
+    sim::DeterministicRng rng(0x5555ULL, sim::RngMode::Original);
+
+    // 1. AoE Heal heals allies and leaves enemy HP untouched.
+    const auto heal_out = CombatResolver::ResolveMagic(
+        roster, &content, nina, CommandChoice{.kind = ActionKind::Ability, .action_id = 1u, .target_all = true}, allies,
+        enemies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(heal_out.healed);
+    CHECK(roster.Find(ryu)->vitals.hp > 40);
+    CHECK(roster.Find(nina)->vitals.hp > 40);
+    CHECK(roster.Find(foe)->vitals.hp == 50);
+
+    // 2. AoE Buff buffs allies and does not buff enemy defense.
+    const i64 ryu_def_before = roster.Find(ryu)->stats.defense;
+    const i64 foe_def_before = roster.Find(foe)->stats.defense;
+    const auto buff_out = CombatResolver::ResolveMagic(
+        roster, &content, nina, CommandChoice{.kind = ActionKind::Ability, .action_id = 2u, .target_all = true}, allies,
+        enemies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(buff_out.buff_applied);
+    CHECK(roster.Find(ryu)->stats.defense > ryu_def_before);
+    CHECK(roster.Find(foe)->stats.defense == foe_def_before);
+
+    // 3. Battle item with empty inventory (or null inventory) refuses to execute (no infinite free items).
+    party::Inventory empty_inv{};
+    roster.Find(ryu)->vitals.hp = 25;
+    const auto no_stock = CombatResolver::ResolveItem(
+        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
+        FormationId::Normal, CombatOptions{}, rng, &empty_inv);
+    CHECK_FALSE(no_stock.executed);
+    CHECK_FALSE(no_stock.item_consumed);
+    CHECK(roster.Find(ryu)->vitals.hp == 25);
+
+    const auto null_inv = CombatResolver::ResolveItem(
+        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
+        FormationId::Normal, CombatOptions{}, rng, nullptr);
+    CHECK_FALSE(null_inv.executed);
+    CHECK(roster.Find(ryu)->vitals.hp == 25);
+
+    // 4. Sleeping and paralyzed enemies with 100% counter never counter physical attacks.
+    CombatResolver resolver{};
+    roster.Find(foe)->flags.can_counter = true;
+    roster.Find(foe)->flags.reprisal_pct = 100u;
+
+    roster.Find(foe)->vitals.hp = 100;
+    roster.Find(foe)->ailments.mask = kBattleStatusSleeping;
+    const auto sleep_atk = resolver.ResolveAttack(roster, ryu, foe, allies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(sleep_atk.hit);
+    CHECK_FALSE(sleep_atk.countered);
+
+    roster.Find(foe)->vitals.hp = 100;
+    roster.Find(foe)->ailments.mask = kBattleStatusParalyzed;
+    const auto para_atk = resolver.ResolveAttack(roster, ryu, foe, allies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(para_atk.hit);
+    CHECK_FALSE(para_atk.countered);
+}
+
+TEST_CASE("ProgramRegistry program entries own their names after temporary source strings expire") {
+    ProgramRegistry<ScenarioProgram> scenarios;
+    ProgramRegistry<AreaProgram> areas;
+    ProgramRegistry<spells::SpellProgram> spells_reg;
+    ProgramRegistry<boss::BossEncounter> bosses;
+    ProgramRegistry<FieldPartyPreset> presets;
+
+    {
+        Str tmp_name = "dynamic_mod_entry_name_beyond_sso_capacity_1234567890";
+        Str tmp_disp = "Dynamic Mod Display Name Beyond SSO Capacity 0987654321";
+        scenarios.Upsert(900u, tmp_name, ScenarioProgram{.scenario_id = 900u, .name = tmp_name});
+        areas.Upsert(900u, tmp_name, AreaProgram{.area_id = 900u, .name = tmp_name, .display_name = tmp_disp});
+        spells_reg.Upsert(900u, tmp_name, spells::SpellProgram{.magic_id = 900u, .name = tmp_name});
+        bosses.Upsert(900u, tmp_name, boss::BossEncounter{.boss_id = 900u, .name = tmp_name, .display_name = tmp_disp});
+        presets.Upsert(900u, tmp_name, FieldPartyPreset{.id = 900u, .name = tmp_name});
+        tmp_name.assign(tmp_name.size(), 'X');
+        tmp_disp.assign(tmp_disp.size(), 'Y');
+    }
+
+    CHECK(scenarios.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+    CHECK(areas.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
+    CHECK(spells_reg.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+    CHECK(bosses.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
+    CHECK(presets.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
 }
 
 } // namespace

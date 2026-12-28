@@ -11,6 +11,7 @@ namespace platform {
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> backend::OpenRelative(const directory_handle& root,
                                                                                    std::string_view path) {
+    if (path.empty() || path.front() == '/') return std::unexpected(io::VfsError::Denied);
     const auto [parent, name] = Split(path);
     if (parent.empty()) return OpenFile(root, name);
     auto directory = OpenDirectory(root, parent);

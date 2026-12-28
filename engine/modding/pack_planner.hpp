@@ -81,7 +81,7 @@ struct PackDependency {
 };
 
 struct PackManifest {
-    u32 format_version = 2u;
+    u32 format_version = 1u;
     Str id;
     SemVer version{};
     SemVer sdk_api_version{1, 0, 0};
@@ -156,10 +156,10 @@ public:
     // Verifies mount contents against expected "sha256:<64-hex>" content_digest.
     [[nodiscard]] static Expected<void, Str> VerifyContentDigest(const io::Mount& mount, StrView expected_digest);
 
-    // Verifies every file listed in cook_manifest.json (format_version = 2) entries against its SHA-256 digest.
-    [[nodiscard]] static Expected<void, Str> VerifyCookManifestV2(const io::Mount& mount, StrView cook_manifest_json);
+    // Verifies every file listed in cook_manifest.json (format_version = 1) entries against its SHA-256 digest.
+    [[nodiscard]] static Expected<void, Str> VerifyCookManifest(const io::Mount& mount, StrView cook_manifest_json);
 
-    // Resolves packs, optionally verifies content_digest and cook_manifest.json v2, and mounts them into AsyncVFS
+    // Resolves packs, optionally verifies content_digest and cook_manifest.json, and mounts them into AsyncVFS
     // in deterministic topological order.
     [[nodiscard]] static Expected<std::vector<MountedPackInfo>, PackProblem>
     MountResolved(io::AsyncVFS& vfs, Span<const PackMountInput> inputs, SemVer current_sdk_version = {1, 0, 0},

@@ -78,7 +78,8 @@ bool ApplyFieldMessageControl(DecodedFieldMessage& result, Str& current, bool& s
         return true;
     }
     if (selecting && op.code == TextCode::Box) {
-        remaining = std::to_integer<usize>(op.operand.value()) & kChoiceCountMask;
+        if (!op.operand.has_value()) return false;
+        remaining = std::to_integer<usize>(*op.operand) & kChoiceCountMask;
         return true;
     }
     if (op.code == TextCode::End || op.code == TextCode::BoxEnd) {

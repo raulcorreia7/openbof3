@@ -3,6 +3,8 @@
 #include <engine/core/fs/writable_directory.hpp>
 #include <engine/core/types.hpp>
 
+#include "../fs/backend.hpp"
+
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fixtures/temporary_directory.hpp>
@@ -232,4 +234,55 @@ TEST_CASE("foundation_host_files") {
 #endif
     CHECK_THROWS_AS(ReplaceFile(root / "slots", "invalid"), std::runtime_error);
     CHECK(ReadFile(path, 8) == "new data");
+}
+
+TEST_CASE("foundation_host_writable_directory_path_confinement") {
+    const fixtures::TemporaryDirectory temporary;
+    const auto root = temporary.Path();
+    fs::create_directories(root / "outside");
+    std::ofstream(root / "outside/secret") << "top-secret";
+
+    auto saves = platform::WritableDirectory::OpenRoot(root / "store");
+    REQUIRE(saves);
+    auto& store = **saves;
+    REQUIRE(store.Replace("sub/inside.sav", Bytes("ok")).has_value());
+
+    // WritableDirectory enforces NormalizePath on Stat, Open, and List.
+    CHECK(store.Stat("../outside/secret") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Open("../outside/secret") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.List("../outside") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Stat("/etc/passwd") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Open("/etc/passwd") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.List("/etc") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Stat(".") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Open(".") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.List(".") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Stat("") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.Open("") == std::unexpected(VfsError::InvalidPath));
+    CHECK(store.List("sub/") == std::unexpected(VfsError::InvalidPath));
+
+    auto st = store.Stat("SUB/INSIDE.SAV;1");
+    REQUIRE(st.has_value());
+    CHECK(st->size == 2u);
+    auto opened = store.Open("SUB/INSIDE.SAV;1");
+    REQUIRE(opened.has_value());
+    CHECK((*opened)->size() == 2u);
+
+    // Backend rooted primitives reject .., ., empty segments, and absolute paths directly.
+    auto root_handle = platform::backend::OpenRoot(root / "store", platform::backend::RootAccess::Read);
+    REQUIRE(root_handle.has_value());
+    CHECK(platform::backend::OpenDirectory(*root_handle, "..") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenDirectory(*root_handle, ".") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenDirectory(*root_handle, "sub//nested") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenDirectory(*root_handle, "sub/") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenDirectory(*root_handle, "/etc") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenFile(*root_handle, "../outside/secret") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenFile(*root_handle, "/etc/passwd") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenFile(*root_handle, ".") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenRelative(*root_handle, "/sub/inside.sav") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenRelative(*root_handle, "sub//inside.sav") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenRelative(*root_handle, "sub/./inside.sav") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::OpenRelative(*root_handle, "sub/../sub/inside.sav") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::StatEntry(*root_handle, "../outside/secret") == std::unexpected(VfsError::Denied));
+    CHECK(platform::backend::StatEntry(*root_handle, "/etc/passwd") == std::unexpected(VfsError::Denied));
 }

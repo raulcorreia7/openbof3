@@ -5,6 +5,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -15,6 +16,7 @@ namespace core {} // namespace core
 namespace core::detail {
 
 [[nodiscard]] u32& TlsThreadIndex() noexcept;
+[[nodiscard]] const void*& TlsThreadOwner() noexcept;
 
 struct WorkChunk {
     TaskSet* task = nullptr;
@@ -44,6 +46,8 @@ struct PinnedQueue {
 namespace core {
 
 struct JobSystem::Impl {
+    static constexpr u32 kForeignThreadSlot = std::numeric_limits<u32>::max();
+
     u32 num_workers = 1;
     std::vector<std::unique_ptr<detail::WorkerQueue>> queues;
     std::vector<std::unique_ptr<detail::PinnedQueue>> pinned_queues;
@@ -59,6 +63,8 @@ struct JobSystem::Impl {
     explicit Impl(u32 requested_workers);
     ~Impl();
 
+    [[nodiscard]] u32 LocalThreadSlot() const noexcept;
+    [[nodiscard]] bool HasPendingPinned(u32 thread_slot) const noexcept;
     bool PopLocalChunk(u32 queue_idx, detail::WorkChunk& out);
     bool StealChunk(u32 start_queue, detail::WorkChunk& out);
     bool PopPinned(u32 thread_idx, PinnedTask*& out);

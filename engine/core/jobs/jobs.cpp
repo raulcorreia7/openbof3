@@ -11,6 +11,11 @@ u32& TlsThreadIndex() noexcept {
     return index;
 }
 
+const void*& TlsThreadOwner() noexcept {
+    thread_local const void* owner = nullptr;
+    return owner;
+}
+
 } // namespace core::detail
 
 namespace core {
@@ -55,6 +60,22 @@ JobSystem::Impl::~Impl() {
     for (std::thread& t : workers) {
         if (t.joinable()) t.join();
     }
+}
+
+u32 JobSystem::Impl::LocalThreadSlot() const noexcept {
+    const void* const owner = detail::TlsThreadOwner();
+    if (owner == this) {
+        const u32 idx = detail::TlsThreadIndex();
+        return idx < pinned_queues.size() ? idx : kForeignThreadSlot;
+    }
+    if (owner == nullptr && detail::TlsThreadIndex() == 0u) {
+        return 0u;
+    }
+    return kForeignThreadSlot;
+}
+
+bool JobSystem::Impl::HasPendingPinned(u32 thread_slot) const noexcept {
+    return thread_slot < pinned_queues.size() && pending_pinned[thread_slot].load(std::memory_order_acquire) > 0u;
 }
 
 bool JobSystem::Impl::PopLocalChunk(u32 queue_idx, detail::WorkChunk& out) {
@@ -108,20 +129,21 @@ bool JobSystem::Impl::TryExecuteOne(u32 thread_idx) {
 
     detail::WorkChunk chunk{};
     bool got = false;
-    if (thread_idx > 0 && thread_idx <= num_workers) {
-        const u32 own_q = thread_idx - 1;
+    if (thread_idx > 0u && thread_idx <= num_workers) {
+        const u32 own_q = thread_idx - 1u;
         got = PopLocalChunk(own_q, chunk);
-        if (!got && num_workers > 1) {
-            got = StealChunk((own_q + 1) % num_workers, chunk);
+        if (!got && num_workers > 1u) {
+            got = StealChunk((own_q + 1u) % num_workers, chunk);
         }
-    } else {
-        got = StealChunk(0, chunk);
+    } else if (num_workers > 0u) {
+        got = StealChunk(0u, chunk);
     }
 
     if (!got) return false;
 
+    const u32 exec_tid = thread_idx <= num_workers ? thread_idx : 0u;
     if (chunk.task != nullptr) {
-        chunk.task->ExecuteRange(chunk.start, chunk.end, thread_idx);
+        chunk.task->ExecuteRange(chunk.start, chunk.end, exec_tid);
         const u32 prev = chunk.task->m_remaining_chunks.fetch_sub(1, std::memory_order_acq_rel);
         if (prev == 1) {
             {
@@ -130,12 +152,15 @@ bool JobSystem::Impl::TryExecuteOne(u32 thread_idx) {
             state_cv.notify_all();
         }
     } else if (chunk.detached_fn) {
-        chunk.detached_fn(thread_idx);
+        chunk.detached_fn(exec_tid);
     }
     return true;
 }
 
 void JobSystem::Impl::WorkerLoop(u32 worker_idx) {
+    const void* const prev_owner = detail::TlsThreadOwner();
+    const u32 prev_idx = detail::TlsThreadIndex();
+    detail::TlsThreadOwner() = this;
     detail::TlsThreadIndex() = worker_idx;
     for (;;) {
         if (TryExecuteOne(worker_idx)) {
@@ -152,7 +177,8 @@ void JobSystem::Impl::WorkerLoop(u32 worker_idx) {
             break;
         }
     }
-    detail::TlsThreadIndex() = 0;
+    detail::TlsThreadOwner() = prev_owner;
+    detail::TlsThreadIndex() = prev_idx;
 }
 
 JobSystem::JobSystem(u32 worker_count) : m_impl(std::make_unique<Impl>(worker_count)) {}

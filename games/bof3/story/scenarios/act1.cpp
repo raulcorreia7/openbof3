@@ -314,7 +314,7 @@ i32 ProbeCedarWoods(ScenarioHost& host, u16 x, u16 y) {
 
 } // namespace
 
-ScenarioProgram MakeDaunaMineChapter() noexcept {
+ScenarioProgram MakeDaunaMineChapter() {
     return ScenarioProgram{
         .scenario_id = Id(Chapter::DaunaMine),
         .name = "scena00",
@@ -325,7 +325,7 @@ ScenarioProgram MakeDaunaMineChapter() noexcept {
     };
 }
 
-ScenarioProgram MakeCedarWoodsChapter() noexcept {
+ScenarioProgram MakeCedarWoodsChapter() {
     return ScenarioProgram{
         .scenario_id = Id(Chapter::CedarWoods),
         .name = "scena01",

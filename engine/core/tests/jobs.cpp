@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <doctest/doctest.h>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -146,6 +147,72 @@ TEST_CASE("jobs: test_log_and_trace_macros") {
     }
     SetTraceHooks(nullptr, nullptr);
     REQUIRE_MESSAGE((g_trace_begins.load() == 2u && g_trace_ends.load() == 2u), "TraceZone hooks mismatch");
+}
+
+TEST_CASE("jobs: test_u32_range_no_wrap_and_foreign_tls_safety") {
+    // 1. Large u32 set_size near UINT32_MAX must partition without u32 overflow or start > end wrap.
+    JobSystem jobs{4};
+    constexpr u32 kMaxU32 = std::numeric_limits<u32>::max();
+    struct RangeSumTask final : TaskSet {
+        u32 max_threads = 0;
+        std::atomic<u64> covered{0};
+        std::atomic<bool> invalid{false};
+        RangeSumTask(u32 count, u32 min_chunk, u32 threads) noexcept
+            : TaskSet(count, min_chunk), max_threads(threads) {}
+        void ExecuteRange(u32 start, u32 end, u32 tid) override {
+            if (start >= end || end > set_size || tid >= max_threads) {
+                invalid.store(true, std::memory_order_relaxed);
+                return;
+            }
+            covered.fetch_add(u64{end} - u64{start}, std::memory_order_relaxed);
+        }
+    };
+
+    RangeSumTask multi_chunk{kMaxU32, 0x4000'0000u, jobs.TotalThreads()};
+    jobs.AddTaskSet(&multi_chunk);
+    jobs.WaitForTask(&multi_chunk);
+    CHECK_FALSE(multi_chunk.invalid.load());
+    CHECK(multi_chunk.covered.load() == u64{kMaxU32});
+
+    RangeSumTask single_chunk{kMaxU32, kMaxU32, jobs.TotalThreads()};
+    jobs.AddTaskSet(&single_chunk);
+    jobs.WaitForTask(&single_chunk);
+    CHECK_FALSE(single_chunk.invalid.load());
+    CHECK(single_chunk.covered.load() == u64{kMaxU32});
+
+    // 2. Workers of a larger JobSystem (TLS index > inner.TotalThreads()) calling into a smaller JobSystem
+    //    must not OOB-index inner's pending_pinned array or pass out-of-range thread indices.
+    JobSystem outer{6};
+    JobSystem inner{1};
+    std::atomic<bool> foreign_failed{false};
+
+    outer.ParallelFor(24u, 1u, [&](u32 start, u32 end, u32) {
+        for (u32 i = start; i < end; ++i) {
+            std::atomic<u32> sum{0};
+            inner.ParallelFor(16u, 4u, [&](u32 s, u32 e, u32 tid) {
+                if (tid >= inner.TotalThreads()) {
+                    foreign_failed.store(true, std::memory_order_relaxed);
+                }
+                sum.fetch_add(e - s, std::memory_order_relaxed);
+            });
+            if (sum.load() != 16u) {
+                foreign_failed.store(true, std::memory_order_relaxed);
+            }
+
+            struct InnerPinned final : PinnedTask {
+                std::atomic<bool> ran{false};
+                InnerPinned() : PinnedTask(1u) {}
+                void Execute() override { ran.store(true, std::memory_order_release); }
+            };
+            InnerPinned pinned{};
+            inner.AddPinnedTask(&pinned);
+            inner.WaitForPinnedTask(&pinned);
+            if (!pinned.ran.load(std::memory_order_acquire)) {
+                foreign_failed.store(true, std::memory_order_relaxed);
+            }
+        }
+    });
+    CHECK_FALSE(foreign_failed.load());
 }
 
 } // namespace

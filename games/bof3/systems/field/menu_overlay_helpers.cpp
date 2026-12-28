@@ -8,7 +8,9 @@ using namespace ::core;
 namespace {
 
 constexpr u32 kAccessoryShopCategory = 3u;
-constexpr u32 kRefugeFormationBit = 3u;
+constexpr u32 kAttackFormationBit = static_cast<u32>(battle::FormationId::Attack);
+constexpr u32 kChainFormationBit = static_cast<u32>(battle::FormationId::Chain);
+constexpr u32 kRefugeFormationBit = static_cast<u32>(battle::FormationId::Refuge);
 constexpr u32 kShisuBaseToppingScore = 15u;
 constexpr u32 kShisuToppingMultiplier = 5u;
 
@@ -129,10 +131,10 @@ bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, party::Invent
         }
         return true;
     case party::MasterSpecialRewardKind::UnlockAttackFormation:
-        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 1u);
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kAttackFormationBit);
         return true;
     case party::MasterSpecialRewardKind::UnlockChainFormation:
-        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 2u);
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kChainFormationBit);
         return true;
     case party::MasterSpecialRewardKind::UnlockRefugeFormation:
         if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kRefugeFormationBit);

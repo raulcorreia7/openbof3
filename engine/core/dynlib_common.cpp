@@ -1,4 +1,5 @@
 #include <engine/core/dynlib.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 
 #include <algorithm>
@@ -11,18 +12,10 @@ using core::PathToUtf8;
 
 namespace {
 
-[[nodiscard]] constexpr c8 AsciiLower(c8 value) noexcept {
-    return value >= 'A' && value <= 'Z' ? static_cast<c8>(value - 'A' + 'a') : value;
-}
-
 [[nodiscard]] bool HasExtension(StrView name, StrView ext, ModulePlatform platform) noexcept {
     if (name.size() < ext.size()) return false;
     if (platform != ModulePlatform::Windows) return name.ends_with(ext);
-    const StrView tail = name.substr(name.size() - ext.size());
-    for (usize index = 0; index < ext.size(); ++index) {
-        if (AsciiLower(tail[index]) != AsciiLower(ext[index])) return false;
-    }
-    return true;
+    return EqualsIgnoreCaseAscii(name.substr(name.size() - ext.size()), ext);
 }
 
 [[nodiscard]] StrView StripKnownSharedExt(StrView name, ModulePlatform platform) noexcept {

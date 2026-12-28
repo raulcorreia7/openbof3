@@ -1,7 +1,7 @@
 #include <bof3/render/ui/fmv_stage.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 
 namespace bof3::ui::title {
@@ -10,32 +10,16 @@ namespace {
 constexpr u32 kSkipInputMask = sim::HostInputConfirm | sim::HostInputMenu;
 constexpr usize kRgbaBytes = 4u;
 
-[[nodiscard]] core::Str ToLowerAscii(StrView s) {
-    core::Str out(s);
-    for (char& ch : out) {
-        ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
-    }
-    return out;
-}
-
-[[nodiscard]] core::Str ToUpperAscii(StrView s) {
-    core::Str out(s);
-    for (char& ch : out) {
-        ch = static_cast<char>(std::toupper(static_cast<u8>(ch)));
-    }
-    return out;
-}
-
 } // namespace
 
 bool FmvStage::OpenFromVfs(const io::Vfs& vfs, StrView vfs_path, audio::SPUSynth* audio_sink) {
     Close();
     auto src = vfs.Open(vfs_path);
     if (!src) {
-        src = vfs.Open(ToLowerAscii(vfs_path));
+        src = vfs.Open(core::ToLowerAscii(vfs_path));
     }
     if (!src) {
-        src = vfs.Open(ToUpperAscii(vfs_path));
+        src = vfs.Open(core::ToUpperAscii(vfs_path));
     }
     if (!src || !*src) {
         m_status = FmvStatus::Unavailable;

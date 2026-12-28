@@ -268,4 +268,35 @@ TEST_CASE("FieldController jump visually elevates leader Y and lands cleanly") {
     CHECK(ctrl.Leader().position.y == doctest::Approx(0.0f).epsilon(0.05f));
 }
 
+TEST_CASE("FieldController has zero thread_local cross-instance interference when interleaved") {
+    const FieldMap open_area = MakeTestArea();
+    FieldMap blocked_area = MakeTestArea();
+    blocked_area.cell_flags[5u * blocked_area.width + 5u] = CellFlags::Blocked;
+
+    FieldController a{0x1111ULL, sim::RngMode::Original};
+    FieldController b{0x2222ULL, sim::RngMode::Original};
+    a.LoadArea(open_area, {4.0f, 5.0f, 5.0f}, 3u);
+    b.LoadArea(blocked_area, {4.0f, 5.0f, 5.0f}, 3u);
+    a.SetEncounterZone(20u, 8u, false);
+    b.SetEncounterZone(40u, 4u, false);
+
+    FieldInput east{};
+    east.move_x = 1;
+    FieldInput jump{};
+    jump.jump = true;
+    for (int t = 0; t < 20; ++t) {
+        const auto ra = a.Tick(open_area, east);
+        const auto rb = b.Tick(blocked_area, t == 0 ? jump : east);
+        if (t == 0) {
+            CHECK(ra.moved);
+            CHECK(rb.jump_active);
+        }
+        CHECK(a.ResolveUnstableCellExit(open_area, {4.0f, 5.0f}, 0, WalkStep::Facing::East) == WalkStep::Facing::East);
+        CHECK(b.ResolveUnstableCellExit(blocked_area, {4.0f, 5.0f}, 0, WalkStep::Facing::East) !=
+              WalkStep::Facing::East);
+    }
+    CHECK(a.Leader().position.x > 4.5f);
+    CHECK(a.EncounterThreshold() != b.EncounterThreshold());
+}
+
 } // namespace

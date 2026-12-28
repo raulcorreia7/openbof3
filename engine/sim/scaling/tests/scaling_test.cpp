@@ -5,9 +5,12 @@
 #include <engine/sim/scaling/plan.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
+#include <atomic>
 #include <doctest/doctest.h>
 #include <limits>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -251,6 +254,70 @@ TEST_CASE("sim::scaling: JRPG-adapted Dragon Trial Director wipe bypass, chain, 
     CHECK(state.active_tier == 4);
     CHECK(state.phase == DirectorPhase::Calibrating);
     CHECK(state.cooldown_battles == 0);
+}
+
+TEST_CASE("sim::scaling: concurrent active config and enemy override reads/writes are race-free") {
+    struct CleanupGuard {
+        ~CleanupGuard() {
+            ResetActiveScalingConfig();
+            ResetEnemyScalingOverrides();
+        }
+    } cleanup{};
+
+    std::atomic<bool> stop{false};
+    std::atomic<core::u64> reads_completed{0u};
+
+    std::thread writer([&] {
+        for (int i = 0; i < 400; ++i) {
+            ScalingConfig cfg = DefaultScalingConfig();
+            cfg.combat.max_non_guaranteed_crit_pct = (i % 2 == 0) ? 40 : 45;
+            SetActiveScalingConfig(cfg);
+
+            EnemyScalingOverride ovr{};
+            ovr.hp_mult = (i % 2 == 0) ? 1.25 : 1.5;
+            ovr.power_mult = 1.1;
+            SetGlobalEnemyScalingOverride(ovr);
+            SetEnemyTypeScalingOverride(static_cast<core::u8>(i % 8), ovr);
+            SetEncounterScalingOverride(i % 16, ovr);
+            SetFamilyScalingOverride(EnemyFamily::Dragon, ovr);
+            if (i % 10 == 0) {
+                ResetEnemyScalingOverrides();
+                ResetActiveScalingConfig();
+            }
+        }
+        stop.store(true, std::memory_order_release);
+    });
+
+    std::vector<std::thread> readers;
+    readers.reserve(4u);
+    for (int t = 0; t < 4; ++t) {
+        readers.emplace_back([&, t] {
+            while (!stop.load(std::memory_order_acquire)) {
+                const ScalingConfig& active = ActiveScalingConfig();
+                const core::i32 cap = active.combat.max_non_guaranteed_crit_pct;
+                CHECK((cap == 40 || cap == 45));
+
+                const EnemyScalingOverride resolved = ResolveEnemyScalingOverride(t, t, EnemyFamily::Dragon);
+                CHECK(resolved.hp_mult >= 1.0);
+
+                EnemyStatScaleRequest req{};
+                req.value = 200;
+                req.kind = EnemyStatKind::Hp;
+                req.base_level = 10;
+                req.effective_level = 20;
+                req.curve = ScaleCurve::Dynamic;
+                req.enemy_type = t;
+                req.encounter_id = t;
+                req.family = EnemyFamily::Dragon;
+                CHECK(ScaleEnemyStat(req) >= 200);
+                reads_completed.fetch_add(1u, std::memory_order_relaxed);
+            }
+        });
+    }
+
+    writer.join();
+    for (auto& r : readers) r.join();
+    CHECK(reads_completed.load(std::memory_order_relaxed) > 0u);
 }
 
 } // namespace

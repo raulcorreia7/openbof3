@@ -62,9 +62,26 @@ public:
     }
 
     [[nodiscard]] usize capacity() const noexcept { return m_buckets.size(); }
+    [[nodiscard]] usize Tombstones() const noexcept { return m_tombstones; }
+
+    [[nodiscard]] static usize MaxLoadForCapacity(usize cap) noexcept {
+        return (cap / kLRURehashLoadDenominator) * kLRURehashLoadNumerator +
+               ((cap % kLRURehashLoadDenominator) * kLRURehashLoadNumerator) / kLRURehashLoadDenominator;
+    }
+
     [[nodiscard]] bool NeedsRehash(usize live_count) const noexcept {
-        return (live_count + m_tombstones + 1u) * kLRURehashLoadDenominator >=
-               m_buckets.size() * kLRURehashLoadNumerator;
+        const usize max_load = MaxLoadForCapacity(m_buckets.size());
+        return live_count >= max_load || m_tombstones >= max_load - live_count;
+    }
+
+    // Grows only when live occupancy itself exceeds the load factor; otherwise cleans up tombstones in place.
+    [[nodiscard]] usize TargetRehashCapacity(usize live_count) const noexcept {
+        const usize cap = m_buckets.size();
+        if (live_count >= MaxLoadForCapacity(cap)) {
+            constexpr usize kMaxPow2 = usize{1} << (std::numeric_limits<usize>::digits - 1);
+            return cap < kMaxPow2 ? cap * 2u : cap;
+        }
+        return cap;
     }
 
     template <class KeyMatch> [[nodiscard]] usize FindBucket(u64 h, usize live_count, KeyMatch&& match) const {
@@ -166,7 +183,7 @@ public:
     explicit BoundedLRUCache(usize max_entries = detail::kLRUDefaultMaxEntries,
                              usize max_bytes = detail::kLRUDefaultMaxBytes)
         : m_max_entries(std::max<usize>(1u, max_entries)), m_max_bytes(max_bytes),
-          m_table(std::max<usize>(detail::kLRUMinTableCapacity, m_max_entries * 2u)) {
+          m_table(InitialTableCapacity(m_max_entries)) {
         m_slots.reserve(std::min<usize>(m_max_entries, detail::kLRUInitialReserveCap));
     }
 
@@ -199,24 +216,26 @@ public:
 
         const u32 existing = LookupSlot(key);
         if (existing != kInvalid) {
+            MoveToFront(existing);
+            while (m_count > 1u &&
+                   WouldExceedBudget(m_bytes_used - m_slots[existing].byte_cost, byte_cost, m_max_bytes)) {
+                EvictTail();
+            }
             Slot& s = m_slots[existing];
-            m_bytes_used -= s.byte_cost;
+            m_bytes_used = (m_bytes_used - s.byte_cost) + byte_cost;
             s.value = std::move(value);
             s.byte_cost = byte_cost;
-            m_bytes_used += byte_cost;
-            MoveToFront(existing);
             EvictIfNeeded();
             return true;
         }
 
         // Ensure room before allocating a new slot if already at capacity.
-        while (m_count >= m_max_entries ||
-               (m_max_bytes > 0u && m_bytes_used + byte_cost > m_max_bytes && m_count > 0u)) {
+        while (m_count >= m_max_entries || (m_count > 0u && WouldExceedBudget(m_bytes_used, byte_cost, m_max_bytes))) {
             EvictTail();
         }
 
         if (m_table.NeedsRehash(m_count)) {
-            Rehash(m_table.capacity() * 2u);
+            Rehash(m_table.TargetRehashCapacity(m_count));
         }
 
         const u32 idx = AllocateSlot();
@@ -269,6 +288,7 @@ public:
     [[nodiscard]] usize BytesUsed() const noexcept { return m_bytes_used; }
     [[nodiscard]] usize MaxBytes() const noexcept { return m_max_bytes; }
     [[nodiscard]] usize MaxEntries() const noexcept { return m_max_entries; }
+    [[nodiscard]] usize TableCapacity() const noexcept { return m_table.capacity(); }
 
     [[nodiscard]] LRUCacheStats Stats() const noexcept {
         return LRUCacheStats{m_count, m_max_entries, m_bytes_used, m_max_bytes, m_hits, m_misses, m_evictions};
@@ -281,6 +301,17 @@ public:
     }
 
 private:
+    [[nodiscard]] static usize InitialTableCapacity(usize max_entries) noexcept {
+        constexpr usize kHalfMax = std::numeric_limits<usize>::max() / 2u;
+        const usize doubled = max_entries > kHalfMax ? detail::kLRUInitialReserveCap * 2u : max_entries * 2u;
+        return std::max<usize>(detail::kLRUMinTableCapacity, doubled);
+    }
+
+    [[nodiscard]] static bool WouldExceedBudget(usize current_bytes, usize add_bytes, usize max_bytes) noexcept {
+        if (add_bytes > std::numeric_limits<usize>::max() - current_bytes) return true;
+        return max_bytes > 0u && current_bytes + add_bytes > max_bytes;
+    }
+
     struct Slot {
         Key key{};
         Value value{};

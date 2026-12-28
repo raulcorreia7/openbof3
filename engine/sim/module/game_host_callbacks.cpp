@@ -6,6 +6,11 @@
 
 namespace sim {
 
+namespace internal {
+[[nodiscard]] bool BufferStagedPodEvent(const GameHost* host, PodBoundaryEvent&& ev);
+[[nodiscard]] bool IsStagingHost(const GameHost* host) noexcept;
+} // namespace internal
+
 namespace {
 
 [[nodiscard]] core::LogChannel ClampLogChannel(u8 channel) noexcept {
@@ -106,13 +111,18 @@ bool GameHost::CbLogShouldEmit(u8 channel, u8 level) {
 bool GameHost::CbEmitEvent(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size) {
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    self.m_runtime.EventsBus().Emit<PodBoundaryEvent>(MakePodBoundaryEvent(event_type_id, payload, payload_size));
+    PodBoundaryEvent ev = MakePodBoundaryEvent(event_type_id, payload, payload_size);
+    if (internal::IsStagingHost(&self)) {
+        return internal::BufferStagedPodEvent(&self, std::move(ev));
+    }
+    self.m_runtime.EventsBus().Emit<PodBoundaryEvent>(std::move(ev));
     return true;
 }
 
 bool GameHost::CbTriggerEvent(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size) {
     if (host_ptr == nullptr || (payload_size > 0 && payload == nullptr)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
+    if (internal::IsStagingHost(&self)) return false;
     const PodBoundaryEvent ev = MakePodBoundaryEvent(event_type_id, payload, payload_size);
     self.m_runtime.EventsBus().Trigger<PodBoundaryEvent>(ev);
     return true;

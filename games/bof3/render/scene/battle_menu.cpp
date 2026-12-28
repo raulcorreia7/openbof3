@@ -240,28 +240,38 @@ void ConfirmFormationSubmenu(SceneHost& host, BattleScene& battle, BattlerId act
 }
 
 void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, BattlerId actor_id) {
+    bool equipped = false;
     auto* actor = battle.roster.Find(actor_id);
     if (actor != nullptr && actor->source_character.has_value() &&
         battle.submenu_cursor < battle.submenu_stack_ids.size()) {
         const auto stack_id = battle.submenu_stack_ids[battle.submenu_cursor];
         if (const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), stack_id); it != nullptr) {
+            constexpr u32 kMaxCharBitIndex = 32u;
+            const u32 char_bit =
+                actor->identity.character_id < kMaxCharBitIndex ? (1u << actor->identity.character_id) : 0u;
             const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(it->slot, 5u));
             const CharacterId cid = *actor->source_character;
-            if (party::RemoveStack(host.Inventory(), stack_id, 1) &&
-                menu::CampMenu::EquipItem(host.Roster(), cid, host.Inventory(), *it, slot, 0u, host.Content())) {
-                if (const auto* ch = host.Roster().Find(cid)) {
-                    actor->equipment = ch->equipment;
-                    actor->modifiers = ch->modifiers;
-                    actor->dirty_stats = true;
-                    (void)battle.roster.RecomputeStats(actor_id);
-                    battle::CombatResolver::ApplyFormationBonuses(battle.roster, battle.allies, battle.formation);
+            if (menu::CampMenu::IsItemEligible(*it, char_bit) && host.Roster().Contains(cid) &&
+                party::RemoveStack(host.Inventory(), stack_id, 1)) {
+                if (menu::CampMenu::EquipItem(host.Roster(), cid, host.Inventory(), *it, slot, char_bit,
+                                              host.Content())) {
+                    if (const auto* ch = host.Roster().Find(cid)) {
+                        actor->equipment = ch->equipment;
+                        actor->modifiers = ch->modifiers;
+                        actor->dirty_stats = true;
+                        (void)battle.roster.RecomputeStats(actor_id);
+                        battle::CombatResolver::ApplyFormationBonuses(battle.roster, battle.allies, battle.formation);
+                    }
+                    battle.banner = std::format("Equipped {}!", it->name);
+                    equipped = true;
+                } else {
+                    (void)party::AddStack(host.Inventory(), stack_id, 1);
                 }
-                battle.banner = std::format("Equipped {}!", it->name);
             }
         }
     }
     ClearBattleSubmenu(battle);
-    host.PlaySfxCue(sfx::kConfirm);
+    host.PlaySfxCue(equipped ? sfx::kConfirm : sfx::kError);
 }
 
 void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {

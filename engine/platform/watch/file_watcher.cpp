@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -116,6 +118,77 @@ void DeduplicateEvents(std::vector<io::FileChangeEvent>& events) {
 }
 
 } // namespace
+
+namespace internal {
+
+bool ParseWin32NotifyBuffer(std::span<const u8> buffer, u64 now_ns, std::vector<io::FileChangeEvent>& out_events) {
+    constexpr usize kHeaderBytes = 3u * sizeof(u32);
+    constexpr u32 kActionRemoved = 2u;
+    constexpr u32 kActionRenamedOld = 4u;
+    usize offset = 0u;
+    while (offset < buffer.size()) {
+        if (buffer.size() - offset < kHeaderBytes) return false;
+        u32 next_entry_offset = 0u;
+        u32 action = 0u;
+        u32 file_name_length = 0u;
+        std::memcpy(&next_entry_offset, buffer.data() + offset, sizeof(u32));
+        std::memcpy(&action, buffer.data() + offset + sizeof(u32), sizeof(u32));
+        std::memcpy(&file_name_length, buffer.data() + offset + 2u * sizeof(u32), sizeof(u32));
+
+        const usize remaining_name_bytes = buffer.size() - offset - kHeaderBytes;
+        if (file_name_length > remaining_name_bytes || (file_name_length % sizeof(char16_t)) != 0u) {
+            return false;
+        }
+
+        const usize char_count = file_name_length / sizeof(char16_t);
+        std::u16string u16_name(char_count, u'\0');
+        if (file_name_length > 0u) {
+            std::memcpy(u16_name.data(), buffer.data() + offset + kHeaderBytes, file_name_length);
+        }
+        Str rel = GenericPathToUtf8(std::filesystem::path(u16_name));
+        std::ranges::replace(rel, '\\', '/');
+        if (!rel.empty()) {
+            const auto kind = io::ClassifyWatchedPath(rel);
+            const bool removed = action == kActionRemoved || action == kActionRenamedOld;
+            out_events.push_back(io::FileChangeEvent{std::move(rel), now_ns, kind, removed});
+        }
+
+        if (next_entry_offset == 0u) break;
+        if (next_entry_offset < kHeaderBytes + file_name_length || next_entry_offset > buffer.size() - offset) {
+            return false;
+        }
+        offset += next_entry_offset;
+    }
+    return true;
+}
+
+void RescanWatchedRoot(StrView root_dir, u64 now_ns, std::vector<Str>& known_files,
+                       std::vector<io::FileChangeEvent>& out_events) {
+    namespace fs = std::filesystem;
+    const fs::path root = PathFromUtf8(root_dir);
+    std::vector<Str> current;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; it != end;
+         it.increment(ec)) {
+        if (ec) break;
+        const auto st = it->symlink_status(ec);
+        if (ec || fs::is_symlink(st) || !fs::is_regular_file(st)) continue;
+        const fs::path rel = it->path().lexically_relative(root);
+        if (!IsSafeRelativePath(rel)) continue;
+        Str rel_str = GenericPathToUtf8(rel);
+        out_events.push_back(io::FileChangeEvent{rel_str, now_ns, io::ClassifyWatchedPath(rel_str), false});
+        current.push_back(std::move(rel_str));
+    }
+    std::ranges::sort(current);
+    for (const Str& old_rel : known_files) {
+        if (!std::ranges::binary_search(current, old_rel)) {
+            out_events.push_back(io::FileChangeEvent{old_rel, now_ns, io::ClassifyWatchedPath(old_rel), true});
+        }
+    }
+    known_files.swap(current);
+}
+
+} // namespace internal
 
 #if defined(__linux__)
 
@@ -299,11 +372,16 @@ struct FileWatcher::Impl {
                                            FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE;
     static constexpr usize kBufBytes = 16384u;
 
+    static_assert(offsetof(FILE_NOTIFY_INFORMATION, FileName) == 3u * sizeof(u32));
+    static_assert(FILE_ACTION_REMOVED == 2u && FILE_ACTION_RENAMED_OLD_NAME == 4u);
+
     struct WatchHandle {
         HANDLE dir = INVALID_HANDLE_VALUE;
         HANDLE event = nullptr;
         OVERLAPPED overlapped{};
-        std::vector<u8> buffer;
+        alignas(DWORD) std::array<u8, kBufBytes> buffer{};
+        Str root_utf8;
+        std::vector<Str> known_files;
         bool active = false;
     };
 
@@ -315,13 +393,74 @@ struct FileWatcher::Impl {
     explicit Impl(u64 debounce_ms) : debounce_ns(SaturatingDebounceNs(debounce_ms)) {}
     ~Impl() { Stop(); }
 
-    void ArmWatch(WatchHandle& w) {
-        ResetEvent(w.event);
-        w.overlapped = OVERLAPPED{};
-        w.overlapped.hEvent = w.event;
-        DWORD bytes = 0;
-        w.active = ReadDirectoryChangesW(w.dir, w.buffer.data(), static_cast<DWORD>(w.buffer.size()), TRUE,
-                                         kNotifyFilter, &bytes, &w.overlapped, nullptr) != 0;
+    static void SnapshotKnownFiles(const std::filesystem::path& root, std::vector<Str>& out) {
+        out.clear();
+        std::error_code ec;
+        for (std::filesystem::recursive_directory_iterator
+                 it(root, std::filesystem::directory_options::skip_permission_denied, ec),
+             end;
+             it != end; it.increment(ec)) {
+            if (ec) break;
+            const auto st = it->symlink_status(ec);
+            if (ec || std::filesystem::is_symlink(st) || !std::filesystem::is_regular_file(st)) continue;
+            const auto rel = it->path().lexically_relative(root);
+            if (!IsSafeRelativePath(rel)) continue;
+            out.push_back(GenericPathToUtf8(rel));
+        }
+        std::ranges::sort(out);
+    }
+
+    static void SyncKnownFilesFromRange(std::vector<Str>& known, std::span<const io::FileChangeEvent> added) {
+        for (const auto& ev : added) {
+            const auto pos = std::ranges::lower_bound(known, ev.path);
+            if (ev.removed) {
+                if (pos != known.end() && *pos == ev.path) known.erase(pos);
+            } else if (pos == known.end() || *pos != ev.path) {
+                known.insert(pos, ev.path);
+            }
+        }
+    }
+
+    static void CancelAndClose(WatchHandle& w) noexcept {
+        if (w.dir != INVALID_HANDLE_VALUE) {
+            if (w.active) {
+                const BOOL cancelled = CancelIoEx(w.dir, &w.overlapped);
+                if (cancelled != 0 || GetLastError() != ERROR_NOT_FOUND) {
+                    DWORD transferred = 0;
+                    (void)GetOverlappedResult(w.dir, &w.overlapped, &transferred, TRUE);
+                }
+                w.active = false;
+            }
+            CloseHandle(w.dir);
+            w.dir = INVALID_HANDLE_VALUE;
+        }
+        if (w.event != nullptr) {
+            CloseHandle(w.event);
+            w.event = nullptr;
+        }
+    }
+
+    bool ArmWatch(WatchHandle& w, u64 now_ns) {
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            ResetEvent(w.event);
+            w.overlapped = OVERLAPPED{};
+            w.overlapped.hEvent = w.event;
+            DWORD bytes = 0;
+            const BOOL ok = ReadDirectoryChangesW(w.dir, w.buffer.data(), static_cast<DWORD>(w.buffer.size()), TRUE,
+                                                  kNotifyFilter, &bytes, &w.overlapped, nullptr);
+            if (ok != 0) {
+                w.active = true;
+                return true;
+            }
+            if (GetLastError() == ERROR_NOTIFY_ENUM_DIR) {
+                internal::RescanWatchedRoot(w.root_utf8, now_ns, w.known_files, pending);
+                continue;
+            }
+            w.active = false;
+            return false;
+        }
+        w.active = false;
+        return false;
     }
 
     bool WatchDirectory(StrView directory) {
@@ -339,36 +478,48 @@ struct FileWatcher::Impl {
             CloseHandle(w->dir);
             return false;
         }
-        w->buffer.resize(kBufBytes);
-        ArmWatch(*w);
-        if (!w->active) {
-            CloseHandle(w->event);
-            CloseHandle(w->dir);
+        w->root_utf8 = PathToUtf8(root);
+        SnapshotKnownFiles(root, w->known_files);
+        const u64 now = NowNs();
+        if (!ArmWatch(*w, now)) {
+            CancelAndClose(*w);
             return false;
         }
         watches.push_back(std::move(w));
-        last_poll_ns = NowNs();
+        last_poll_ns = now;
         return true;
+    }
+
+    void PollWatch(WatchHandle& w, u64 now) {
+        if (!w.active && !ArmWatch(w, now)) return;
+        DWORD bytes = 0;
+        if (!GetOverlappedResult(w.dir, &w.overlapped, &bytes, FALSE)) {
+            const DWORD err = GetLastError();
+            if (err == ERROR_IO_INCOMPLETE) return;
+            w.active = false;
+            if (err == ERROR_NOTIFY_ENUM_DIR) {
+                internal::RescanWatchedRoot(w.root_utf8, now, w.known_files, pending);
+                (void)ArmWatch(w, now);
+            }
+            return;
+        }
+        w.active = false;
+        const usize count = std::min<usize>(static_cast<usize>(bytes), w.buffer.size());
+        const usize before = pending.size();
+        if (count == 0u ||
+            !internal::ParseWin32NotifyBuffer(std::span<const u8>{w.buffer.data(), count}, now, pending)) {
+            pending.resize(before);
+            internal::RescanWatchedRoot(w.root_utf8, now, w.known_files, pending);
+        } else {
+            SyncKnownFilesFromRange(w.known_files, std::span<const io::FileChangeEvent>{pending}.subspan(before));
+        }
+        (void)ArmWatch(w, now);
     }
 
     std::vector<io::FileChangeEvent> PollChanges() {
         const u64 now = NowNs();
         for (auto& w : watches) {
-            if (!w->active) continue;
-            DWORD bytes = 0;
-            if (!GetOverlappedResult(w->dir, &w->overlapped, &bytes, FALSE)) continue;
-            usize offset = 0u;
-            while (offset < bytes) {
-                const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(w->buffer.data() + offset);
-                const std::wstring wname(info->FileName, info->FileNameLength / sizeof(wchar_t));
-                const Str rel = GenericPathToUtf8(std::filesystem::path(wname));
-                const bool removed =
-                    info->Action == FILE_ACTION_REMOVED || info->Action == FILE_ACTION_RENAMED_OLD_NAME;
-                pending.push_back(io::FileChangeEvent{rel, now, io::ClassifyWatchedPath(rel), removed});
-                if (info->NextEntryOffset == 0u) break;
-                offset += info->NextEntryOffset;
-            }
-            ArmWatch(*w);
+            PollWatch(*w, now);
         }
         if (pending.empty() || WithinDebounceWindow(debounce_ns, last_poll_ns, now)) return {};
         last_poll_ns = now;
@@ -380,11 +531,7 @@ struct FileWatcher::Impl {
 
     void Stop() {
         for (auto& w : watches) {
-            if (w->dir != INVALID_HANDLE_VALUE) {
-                CancelIo(w->dir);
-                CloseHandle(w->dir);
-            }
-            if (w->event != nullptr) CloseHandle(w->event);
+            CancelAndClose(*w);
         }
         watches.clear();
         pending.clear();

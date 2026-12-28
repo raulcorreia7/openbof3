@@ -37,7 +37,7 @@ bool ReadEbmlId(ByteSpan data, usize pos, u32& out_id, usize& out_len) noexcept 
         mask >>= 1u;
         ++len;
     }
-    if (len > kEbmlMaxIdBytes || pos + len > data.size()) return false;
+    if (len > kEbmlMaxIdBytes || len > data.size() - pos) return false;
     u32 id = 0;
     for (usize i = 0; i < len; ++i) {
         id = (id << kBitsPerByte) | static_cast<u8>(data[pos + i]);
@@ -57,7 +57,7 @@ bool ReadEbmlVint(ByteSpan data, usize pos, u64& out_val, usize& out_len, bool* 
         mask >>= 1u;
         ++len;
     }
-    if (len > kEbmlMaxVintBytes || pos + len > data.size()) return false;
+    if (len > kEbmlMaxVintBytes || len > data.size() - pos) return false;
     u64 val = static_cast<u64>(first & static_cast<u8>(mask - 1u));
     u64 all_ones = static_cast<u64>(mask - 1u);
     for (usize i = 1; i < len; ++i) {
@@ -79,7 +79,34 @@ bool ReadEbmlElem(ByteSpan data, usize pos, EbmlElem& out) noexcept {
     return true;
 }
 
+bool IsMasterElement(u32 id) noexcept {
+    return id == kEbmlIdSegment || id == kEbmlIdTracks || id == kEbmlIdCluster || id == kEbmlIdTrackEntry ||
+           id == kEbmlIdVideo || id == kEbmlIdAudio || id == kEbmlIdBlockGroup;
+}
+
+// Reads an EBML element strictly within [pos, limit), rejecting any size that overflows usize
+// or extends past the enclosing wire-byte boundary.
+bool ReadBoundedEbmlElem(ByteSpan data, usize pos, usize limit, EbmlElem& out, usize& out_start,
+                         usize& out_end) noexcept {
+    if (limit > data.size() || pos >= limit) return false;
+    if (!ReadEbmlElem(data.first(limit), pos, out)) return false;
+    if (out.header_len > limit - pos) return false;
+    const usize data_start = pos + out.header_len;
+    const usize remaining = limit - data_start;
+    if (out.unknown_size) {
+        if (!IsMasterElement(out.id)) return false;
+        out_start = data_start;
+        out_end = limit;
+        return true;
+    }
+    if (out.data_size > static_cast<u64>(remaining)) return false;
+    out_start = data_start;
+    out_end = data_start + static_cast<usize>(out.data_size);
+    return true;
+}
+
 u64 ReadEbmlUint(ByteSpan payload) noexcept {
+    if (payload.size() > sizeof(u64)) return 0u;
     u64 v = 0;
     for (const byte b : payload) {
         v = (v << kBitsPerByte) | static_cast<u8>(b);
@@ -103,31 +130,28 @@ f64 ReadEbmlFloat(ByteSpan payload) noexcept {
     return 0.0;
 }
 
-usize EbmlElemEnd(usize limit, usize data_start, const EbmlElem& el) noexcept {
-    return el.unknown_size ? limit : std::min(limit, data_start + static_cast<usize>(el.data_size));
-}
-
-void ParseVideoElement(ByteSpan payload, u32& pw, u32& ph) noexcept {
+bool ParseVideoElement(ByteSpan payload, u32& pw, u32& ph) noexcept {
     usize vp = 0;
     while (vp < payload.size()) {
         EbmlElem vel{};
-        if (!ReadEbmlElem(payload, vp, vel)) break;
-        const usize vs = vp + vel.header_len;
-        const usize ve = EbmlElemEnd(payload.size(), vs, vel);
+        usize vs = 0;
+        usize ve = 0;
+        if (!ReadBoundedEbmlElem(payload, vp, payload.size(), vel, vs, ve)) return false;
         const ByteSpan vpl = payload.subspan(vs, ve - vs);
         if (vel.id == kEbmlIdPixelWidth) pw = static_cast<u32>(ReadEbmlUint(vpl));
         if (vel.id == kEbmlIdPixelHeight) ph = static_cast<u32>(ReadEbmlUint(vpl));
         vp = ve;
     }
+    return true;
 }
 
-void ParseAudioElement(ByteSpan payload, u32& sample_rate, u32& channels) noexcept {
+bool ParseAudioElement(ByteSpan payload, u32& sample_rate, u32& channels) noexcept {
     usize ap = 0;
     while (ap < payload.size()) {
         EbmlElem ael{};
-        if (!ReadEbmlElem(payload, ap, ael)) break;
-        const usize as = ap + ael.header_len;
-        const usize ae = EbmlElemEnd(payload.size(), as, ael);
+        usize as = 0;
+        usize ae = 0;
+        if (!ReadBoundedEbmlElem(payload, ap, payload.size(), ael, as, ae)) return false;
         const ByteSpan apl = payload.subspan(as, ae - as);
         if (ael.id == kEbmlIdSamplingFreq) {
             const f64 sr = ReadEbmlFloat(apl);
@@ -138,6 +162,7 @@ void ParseAudioElement(ByteSpan payload, u32& sample_rate, u32& channels) noexce
         }
         ap = ae;
     }
+    return true;
 }
 
 void ApplyTrackEntry(const Str& codec_id, u64 track_num, u32 pw, u32 ph, u64 default_duration_ns, u32 sample_rate,
@@ -159,7 +184,7 @@ void ApplyTrackEntry(const Str& codec_id, u64 track_num, u32 pw, u32 ph, u64 def
     }
 }
 
-void ParseTrackEntry(ByteSpan buf, WebmParsed& out) {
+bool ParseTrackEntry(ByteSpan buf, WebmParsed& out) {
     u64 track_num = 0;
     Str codec_id;
     u32 pw = 0;
@@ -171,9 +196,9 @@ void ParseTrackEntry(ByteSpan buf, WebmParsed& out) {
     usize pos = 0;
     while (pos < buf.size()) {
         EbmlElem el{};
-        if (!ReadEbmlElem(buf, pos, el)) break;
-        const usize data_start = pos + el.header_len;
-        const usize data_end = EbmlElemEnd(buf.size(), data_start, el);
+        usize data_start = 0;
+        usize data_end = 0;
+        if (!ReadBoundedEbmlElem(buf, pos, buf.size(), el, data_start, data_end)) return false;
         const ByteSpan payload = buf.subspan(data_start, data_end - data_start);
 
         if (el.id == kEbmlIdTrackNumber) {
@@ -183,18 +208,19 @@ void ParseTrackEntry(ByteSpan buf, WebmParsed& out) {
         } else if (el.id == kEbmlIdDefaultDuration) {
             default_duration_ns = ReadEbmlUint(payload);
         } else if (el.id == kEbmlIdVideo) {
-            ParseVideoElement(payload, pw, ph);
+            if (!ParseVideoElement(payload, pw, ph)) return false;
         } else if (el.id == kEbmlIdAudio) {
-            ParseAudioElement(payload, sample_rate, channels);
+            if (!ParseAudioElement(payload, sample_rate, channels)) return false;
         }
         pos = data_end;
     }
 
     ApplyTrackEntry(codec_id, track_num, pw, ph, default_duration_ns, sample_rate, channels, out);
+    return true;
 }
 
 void CollectBlockPacket(ByteSpan root, usize block_off, usize block_len, WebmParsed& out) {
-    if (block_len < kEbmlMinBlockBytes || block_off + block_len > root.size()) return;
+    if (block_off > root.size() || block_len < kEbmlMinBlockBytes || block_len > root.size() - block_off) return;
     const ByteSpan blk = root.subspan(block_off, block_len);
     u64 track_num = 0;
     usize trk_len = 0;
@@ -213,48 +239,51 @@ void CollectBlockPacket(ByteSpan root, usize block_off, usize block_len, WebmPar
     }
 }
 
-void ParseTracksElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
+bool ParseTracksElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize tp = start;
     while (tp < end) {
         EbmlElem tel{};
-        if (!ReadEbmlElem(data, tp, tel)) break;
-        const usize ts = tp + tel.header_len;
-        const usize te = EbmlElemEnd(end, ts, tel);
+        usize ts = 0;
+        usize te = 0;
+        if (!ReadBoundedEbmlElem(data, tp, end, tel, ts, te)) return false;
         if (tel.id == kEbmlIdTrackEntry) {
-            ParseTrackEntry(data.subspan(ts, te - ts), out);
+            if (!ParseTrackEntry(data.subspan(ts, te - ts), out)) return false;
         }
         tp = te;
     }
+    return true;
 }
 
-void ParseBlockGroup(ByteSpan data, usize start, usize end, WebmParsed& out) {
+bool ParseBlockGroup(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize bp = start;
     while (bp < end) {
         EbmlElem bel{};
-        if (!ReadEbmlElem(data, bp, bel)) break;
-        const usize bs = bp + bel.header_len;
-        const usize be = EbmlElemEnd(end, bs, bel);
+        usize bs = 0;
+        usize be = 0;
+        if (!ReadBoundedEbmlElem(data, bp, end, bel, bs, be)) return false;
         if (bel.id == kEbmlIdBlock) {
             CollectBlockPacket(data, bs, be - bs, out);
         }
         bp = be;
     }
+    return true;
 }
 
-void ParseClusterElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
+bool ParseClusterElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize cp = start;
     while (cp < end) {
         EbmlElem cel{};
-        if (!ReadEbmlElem(data, cp, cel)) break;
-        const usize cs = cp + cel.header_len;
-        const usize ce = EbmlElemEnd(end, cs, cel);
+        usize cs = 0;
+        usize ce = 0;
+        if (!ReadBoundedEbmlElem(data, cp, end, cel, cs, ce)) return false;
         if (cel.id == kEbmlIdSimpleBlock) {
             CollectBlockPacket(data, cs, ce - cs, out);
         } else if (cel.id == kEbmlIdBlockGroup) {
-            ParseBlockGroup(data, cs, ce, out);
+            if (!ParseBlockGroup(data, cs, ce, out)) return false;
         }
         cp = ce;
     }
+    return true;
 }
 
 } // namespace
@@ -262,24 +291,31 @@ void ParseClusterElement(ByteSpan data, usize start, usize end, WebmParsed& out)
 bool ParseWebmContainer(ByteSpan data, WebmParsed& out) {
     if (data.size() < kEbmlMinContainerBytes) return false;
     EbmlElem ebml{};
-    if (!ReadEbmlElem(data, 0u, ebml) || ebml.id != kEbmlIdHeader) return false;
-    usize pos = ebml.header_len + static_cast<usize>(ebml.data_size);
+    usize ebml_start = 0;
+    usize ebml_end = 0;
+    if (!ReadBoundedEbmlElem(data, 0u, data.size(), ebml, ebml_start, ebml_end) || ebml.id != kEbmlIdHeader) {
+        return false;
+    }
+    usize pos = ebml_end;
     if (pos >= data.size()) return false;
 
     EbmlElem seg{};
-    if (!ReadEbmlElem(data, pos, seg) || seg.id != kEbmlIdSegment) return false;
-    pos += seg.header_len;
-    const usize seg_end = EbmlElemEnd(data.size(), pos, seg);
+    usize seg_start = 0;
+    usize seg_end = 0;
+    if (!ReadBoundedEbmlElem(data, pos, data.size(), seg, seg_start, seg_end) || seg.id != kEbmlIdSegment) {
+        return false;
+    }
+    pos = seg_start;
 
     while (pos < seg_end) {
         EbmlElem el{};
-        if (!ReadEbmlElem(data, pos, el)) break;
-        const usize start = pos + el.header_len;
-        const usize end = EbmlElemEnd(seg_end, start, el);
+        usize start = 0;
+        usize end = 0;
+        if (!ReadBoundedEbmlElem(data, pos, seg_end, el, start, end)) return false;
         if (el.id == kEbmlIdTracks) {
-            ParseTracksElement(data, start, end, out);
+            if (!ParseTracksElement(data, start, end, out)) return false;
         } else if (el.id == kEbmlIdCluster) {
-            ParseClusterElement(data, start, end, out);
+            if (!ParseClusterElement(data, start, end, out)) return false;
         }
         pos = end;
     }

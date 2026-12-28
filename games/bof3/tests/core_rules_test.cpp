@@ -238,16 +238,22 @@ TEST_CASE("Scenario primitives cover flag bits, overlapping copy, bounded string
     for (usize i = 0; i < 258; ++i) long_src[i] = static_cast<u8>('A' + (i % 26));
     std::array<u8, 260> str_dst{};
     str_dst.fill(0xCC);
-    story::CopyString(str_dst.data(), long_src.data(), 256); // wraps to 0
+    story::CopyString(str_dst.data(), long_src.data(), 0); // limit <= 0 is a no-op
+    CHECK(str_dst[0] == 0xCCu);
+    story::CopyString(str_dst.data(), long_src.data(), 1); // NUL only, never writes past limit
     CHECK(str_dst[0] == 0u);
     CHECK(str_dst[1] == 0xCCu);
-    story::CopyString(str_dst.data(), long_src.data(), 259); // wraps to 3
+    str_dst.fill(0xCC);
+    story::CopyString(str_dst.data(), long_src.data(), 4); // copies 3 bytes + NUL within 4-byte buffer
     CHECK(str_dst[0] == 'A');
     CHECK(str_dst[2] == 'C');
     CHECK(str_dst[3] == 0u);
-    story::CopyString(str_dst.data(), long_src.data(), 255);
-    CHECK(std::memcmp(str_dst.data(), long_src.data(), 255) == 0);
-    CHECK(str_dst[255] == 0u);
+    CHECK(str_dst[4] == 0xCCu);
+    str_dst.fill(0xCC);
+    story::CopyString(str_dst.data(), long_src.data(), 255); // copies 254 bytes + NUL within 255-byte buffer
+    CHECK(std::memcmp(str_dst.data(), long_src.data(), 254) == 0);
+    CHECK(str_dst[254] == 0u);
+    CHECK(str_dst[255] == 0xCCu);
 
     const std::array<u8, 1> empty{0x00};
     const std::array<u8, 9> controls{0x12, 0x99, 0x13, 0x00, 0x15, 0x00, 0x41, 0x00, 0x42};

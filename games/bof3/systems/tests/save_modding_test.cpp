@@ -1,7 +1,12 @@
+#include <bof3/systems/core/flag_bank.hpp>
+#include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/party/party.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/save/archive.hpp>
 #include <engine/core/vfs/mount.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -182,13 +187,13 @@ TEST_CASE("bof3_save RetailSaveData matches exact 0x10B0 layout and PS1 additive
     CHECK_FALSE(VerifyRetailSaveChecksum(sd));
 }
 
-TEST_CASE("bof3_save bidirectional .mcr round-trip with OBS2 extension and PS1 slot format") {
+TEST_CASE("bof3_save bidirectional .mcr round-trip with OBS1 extension and PS1 slot format") {
     auto card = MakeBlankMemoryCard();
     REQUIRE(ValidateMemoryCard(card));
 
     const RetailSaveData sd = MakeSampleRetailSave(24u, 7777u, 12u, 5u);
-    const Obs2Extension obs2{
-        .version = kObs2Version,
+    const ObsExtension obs{
+        .version = kObsExtensionVersion,
         .flags = 0x05u,
         .active_mod_hash = 0xCAFEBABE12345678ull,
         .sideband_rng_seed = 987654u,
@@ -197,7 +202,7 @@ TEST_CASE("bof3_save bidirectional .mcr round-trip with OBS2 extension and PS1 s
         .enabled_mods = {"base", "enhanced_modern"},
     };
 
-    const auto written = WriteRetailSaveToCard(card, 1u, sd, "BREATH OF FIRE III", &obs2);
+    const auto written = WriteRetailSaveToCard(card, 1u, sd, "BREATH OF FIRE III", &obs);
     REQUIRE(written.has_value());
     CHECK(*written == 1u);
     CHECK(ValidateMemoryCard(card));
@@ -206,7 +211,7 @@ TEST_CASE("bof3_save bidirectional .mcr round-trip with OBS2 extension and PS1 s
     REQUIRE(slots.has_value());
     CHECK((*slots)[0].occupied);
     CHECK((*slots)[0].is_bof3_save);
-    CHECK((*slots)[0].has_obs2);
+    CHECK((*slots)[0].has_obs);
     CHECK((*slots)[0].filename == "BASCUS-94228BOF300");
     CHECK((*slots)[0].summary.level == 12u);
 
@@ -215,15 +220,15 @@ TEST_CASE("bof3_save bidirectional .mcr round-trip with OBS2 extension and PS1 s
     CHECK(decoded->header.magic[0] == 'S');
     CHECK(decoded->header.magic[1] == 'C');
     CHECK(std::memcmp(&decoded->data, &sd, sizeof(RetailSaveData)) == 0);
-    REQUIRE(decoded->obs2.has_value());
-    CHECK(decoded->obs2->active_mod_hash == obs2.active_mod_hash);
-    CHECK(decoded->obs2->area_slug == "area024");
-    CHECK(decoded->obs2->enabled_mods.size() == 2u);
+    REQUIRE(decoded->obs.has_value());
+    CHECK(decoded->obs->active_mod_hash == obs.active_mod_hash);
+    CHECK(decoded->obs->area_slug == "area024");
+    CHECK(decoded->obs->enabled_mods.size() == 2u);
 
     const ByteSpan retail_only{card.data() + kPs1MemCardBlockBytes, kRetailSaveFileSize};
     const auto retail_decoded = DecodePs1SaveBlock(retail_only);
     REQUIRE(retail_decoded.has_value());
-    CHECK_FALSE(retail_decoded->obs2.has_value());
+    CHECK_FALSE(retail_decoded->obs.has_value());
     CHECK(retail_decoded->data.zenny == 7777u);
 }
 
@@ -423,6 +428,118 @@ TEST_CASE("packs/enhanced_modern applies evicted -10% scaling, WorldTier, 2RN, p
     const std::array<std::pair<StrView, f64>, 2u> regen_params{{{"max_pool", 500.0}, {"regen_pct", 2.0}}};
     CHECK(EvaluateLuauRule(&runtime.Rules(), "battle.turn_regen"_id, 200.0, {}, regen_params).value ==
           doctest::Approx(210.0));
+}
+
+TEST_CASE("bof3_save v1 unification, master-reward persistence, and Audit #31 bounds") {
+    CHECK(kWorldSnapshotVersion == 1u);
+    CHECK(kObsExtensionVersion == 1u);
+
+    // Master special reward claimed flag survives capture -> OBWS/JSON -> restore.
+    bof3::party::PartyRoster roster{};
+    bof3::party::Inventory inv{};
+    bof3::party::Character ryu{};
+    ryu.identity.character_id = 0u;
+    ryu.identity.joined = true;
+    ryu.base.level = 10;
+    ryu.apprenticeship.current_master = bof3::party::MasterId::Bais;
+    ryu.apprenticeship.levels_under_master = 3u;
+    ryu.apprenticeship.special_reward_claimed = true;
+    const auto ryu_id = roster.CreateCharacter(ryu);
+    REQUIRE(roster.AddMember(ryu_id, true));
+    REQUIRE(roster.SetLeader(ryu_id));
+
+    SaveGame game{};
+    CapturePartyRoster(roster, game);
+    REQUIRE(game.party.size() == 1u);
+    CHECK(game.party[0].master_special_reward_claimed);
+
+    const auto bin = SerializeSaveGame(game);
+    CHECK(::core::LoadLe<u32>(bin.data() + 4u) == 1u);
+    const auto from_bin = DeserializeSaveGame(bin);
+    REQUIRE(from_bin.has_value());
+    REQUIRE(from_bin->party.size() == 1u);
+    CHECK(from_bin->party[0].master_special_reward_claimed);
+
+    // Reject legacy OBWS version 3 and 2.
+    auto old_v3 = bin;
+    ::core::StoreLe<u32>(old_v3.data() + 4u, 3u);
+    CHECK(DeserializeSaveGame(old_v3).error() == SaveError::UnsupportedVersion);
+    auto old_v2 = bin;
+    ::core::StoreLe<u32>(old_v2.data() + 4u, 2u);
+    CHECK(DeserializeSaveGame(old_v2).error() == SaveError::UnsupportedVersion);
+
+    const auto from_json = FromJSON(ToJSON(game));
+    REQUIRE(from_json.has_value());
+    REQUIRE(from_json->party.size() == 1u);
+    CHECK(from_json->party[0].master_special_reward_claimed);
+
+    bof3::party::PartyRoster restored_roster{};
+    bof3::party::Inventory restored_inv{};
+    RestorePartyRoster(*from_bin, restored_roster, restored_inv);
+    REQUIRE(restored_roster.ActiveCount() == 1u);
+    const auto* restored_ryu = restored_roster.Find(restored_roster.active_members[0]);
+    REQUIRE(restored_ryu != nullptr);
+    CHECK(restored_ryu->apprenticeship.special_reward_claimed);
+    CHECK(restored_ryu->apprenticeship.current_master == bof3::party::MasterId::Bais);
+    CHECK(restored_ryu->apprenticeship.levels_under_master == 3u);
+
+    // JSON negative fixtures: wrong version, excessive nesting depth, oversized extended_flags_size.
+    CHECK(FromJSON(R"({"format":"bof3_save_json","version":3})").error() == SaveError::UnsupportedVersion);
+    CHECK(FromJSON(R"({"format":"bof3_save_json","version":2})").error() == SaveError::UnsupportedVersion);
+    CHECK(FromJSON(R"({"format":"bof3_save_json"})").error() == SaveError::Malformed);
+    CHECK(FromJSON(R"({"format":"bof3_save_json","version":1,"flags":{"extended_flags_size":999999999}})").error() ==
+          SaveError::Malformed);
+    Str deep_json;
+    deep_json.append(40u, '[');
+    deep_json.append(40u, ']');
+    CHECK(FromJSON(deep_json).error() == SaveError::Malformed);
+
+    // OBWS negative fixture: truncated/inflated payload with valid CRC returns Malformed.
+    std::vector<byte> bad_payload(64u, byte{0u});
+    std::vector<byte> bad_obws;
+    ::core::AppendLe<u32>(bad_obws, kWorldSnapshotMagic);
+    ::core::AppendLe<u32>(bad_obws, kWorldSnapshotVersion);
+    ::core::AppendLe<u32>(bad_obws, static_cast<u32>(bad_payload.size()));
+    ::core::AppendLe<u32>(bad_obws, ::core::Crc32(ByteSpan{bad_payload}));
+    bad_obws.insert(bad_obws.end(), bad_payload.begin(), bad_payload.end());
+    CHECK(DeserializeSaveGame(bad_obws).error() == SaveError::Malformed);
+
+    // OBS1 u32 length wrap guard in DecodePs1SaveBlock.
+    const RetailSaveData sd = MakeSampleRetailSave(24u, 1000u, 5u, 1u);
+    auto block = EncodePs1SaveBlock(sd, "BREATH OF FIRE III");
+    REQUIRE(block.has_value());
+    ::core::StoreLe<u32>(block->data() + kObsExtensionOffset + 0u, kObsExtensionMagic);
+    ::core::StoreLe<u32>(block->data() + kObsExtensionOffset + 4u, kObsExtensionVersion);
+    ::core::StoreLe<u32>(block->data() + kObsExtensionOffset + 8u, 0xFFFFFFF0u);
+    CHECK(DecodePs1SaveBlock(*block).error() == RetailSaveError::ObsTooLarge);
+}
+
+TEST_CASE("bof3_save MemoryCardBrowser::LoadCard rejects absent/corrupt .mcr without wiping existing card") {
+    MemoryCardBrowser browser{};
+    const RetailSaveData sd = MakeSampleRetailSave(24u, 4321u, 10u, 2u);
+    REQUIRE(browser.SaveToSelected(sd).has_value());
+    const std::vector<byte> original(browser.CardBytes(MemoryCardPort::Port1).begin(),
+                                     browser.CardBytes(MemoryCardPort::Port1).end());
+
+    const auto absent = browser.LoadCard(MemoryCardPort::Port1, {});
+    REQUIRE_FALSE(absent.has_value());
+    CHECK(absent.error() == MemoryCardError::CardNotFound);
+    CHECK(browser.LastError(MemoryCardPort::Port1) == MemoryCardError::CardNotFound);
+    CHECK(std::memcmp(browser.CardBytes(MemoryCardPort::Port1).data(), original.data(), original.size()) == 0);
+
+    const auto wrong_size = browser.LoadCard(MemoryCardPort::Port1, std::vector<byte>(128u, byte{0u}));
+    REQUIRE_FALSE(wrong_size.has_value());
+    CHECK(wrong_size.error() == MemoryCardError::InvalidCardSize);
+    CHECK(browser.LastError(MemoryCardPort::Port1) == MemoryCardError::InvalidCardSize);
+    CHECK(std::memcmp(browser.CardBytes(MemoryCardPort::Port1).data(), original.data(), original.size()) == 0);
+
+    auto corrupt = MakeBlankMemoryCard();
+    corrupt[0] = byte{'X'};
+    const auto corrupt_res = browser.LoadCard(MemoryCardPort::Port1, corrupt);
+    REQUIRE_FALSE(corrupt_res.has_value());
+    CHECK(corrupt_res.error() == MemoryCardError::CorruptHeader);
+    CHECK(browser.LastError(MemoryCardPort::Port1) == MemoryCardError::CorruptHeader);
+    CHECK(std::memcmp(browser.CardBytes(MemoryCardPort::Port1).data(), original.data(), original.size()) == 0);
 }
 
 } // namespace

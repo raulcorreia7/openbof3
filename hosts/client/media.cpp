@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
-#include <fstream>
 #include <iostream>
 #include <map>
 #include <stdexcept>
@@ -146,22 +145,10 @@ struct Media::VideoStreams {
         if (!self || !path.utf8 || path.size == 0u) return 0u;
         try {
             const StrView path_sv{path.utf8, path.size};
-            std::vector<byte> raw;
-            if (self->vfs != nullptr) {
-                if (auto vfs_bytes = ReadVfsBytes(*self->vfs, path_sv)) {
-                    raw = std::move(*vfs_bytes);
-                }
-            }
-            if (raw.empty()) {
-                std::ifstream in(Str{path_sv}, std::ios::binary | std::ios::ate);
-                if (!in) return 0u;
-                const auto sz = in.tellg();
-                if (sz <= 0) return 0u;
-                raw.resize(static_cast<usize>(sz));
-                in.seekg(0, std::ios::beg);
-                if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return 0u;
-            }
-            auto opened = core::OpenWebmAv1Movie(std::move(raw));
+            if (self->vfs == nullptr) return 0u;
+            auto vfs_bytes = ReadVfsBytes(*self->vfs, path_sv);
+            if (!vfs_bytes || vfs_bytes->empty()) return 0u;
+            auto opened = core::OpenWebmAv1Movie(std::move(*vfs_bytes));
             if (!opened) return 0u;
             const u64 handle = self->next_handle++;
             self->active.emplace(handle, Entry{std::move(*opened), {}, 0.0});

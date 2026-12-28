@@ -51,12 +51,13 @@ struct WalkStep {
     // The scenario and cell hooks may move the target. Each terrain provider
     // consumes the latest target, even on a failed link or a blocked step.
     struct Effects {
-        Hit (*probe)(u32 ticks, u32 distance, bool camera);
-        Height (*sample)(bool stage);
-        Link (*link)(bool stage);
-        void (*read_floor)();
-        bool (*set_palette)();
-        void (*play_exit)(bool sound);
+        void* ctx = nullptr;
+        Hit (*probe)(void* ctx, u32 ticks, u32 distance, bool camera);
+        Height (*sample)(void* ctx, bool stage);
+        Link (*link)(void* ctx, bool stage);
+        void (*read_floor)(void* ctx);
+        bool (*set_palette)(void* ctx);
+        void (*play_exit)(void* ctx, bool sound);
     };
 
     struct Decision {
@@ -76,17 +77,17 @@ struct WalkStep {
         if (!ticks) return {Action::Blocked};
         const auto distance = u64{ticks} * input.rate * (input.wide ? 2u : 1u);
         if (distance > std::numeric_limits<u32>::max()) return {Action::Blocked};
-        const auto hit = effect.probe(ticks, static_cast<u32>(distance), input.camera);
+        const auto hit = effect.probe(effect.ctx, ticks, static_cast<u32>(distance), input.camera);
         if (hit != Hit::Clear) return {hit == Hit::Interrupted ? Action::Interrupted : Action::Blocked};
 
         switch (input.terrain) {
         case Terrain::Wall:
             return {Action::Blocked};
         case Terrain::Exit: {
-            const auto height = effect.sample(true);
-            const auto link = effect.link(false);
+            const auto height = effect.sample(effect.ctx, true);
+            const auto link = effect.link(effect.ctx, false);
             if (height.step && height.floor > rule.max_step) {
-                if (link.found && link.leader) effect.play_exit(effect.set_palette());
+                if (link.found && link.leader) effect.play_exit(effect.ctx, effect.set_palette(effect.ctx));
                 return {Action::Exit, link.found && link.leader ? Entry::Immediate : Entry::None, true};
             }
             const auto delta = static_cast<i64>(height.actor) - height.floor;
@@ -95,14 +96,14 @@ struct WalkStep {
             return {Action::Walk, link.found ? Entry::Walking : Entry::None};
         }
         case Terrain::Step: {
-            const auto height = effect.sample(false);
+            const auto height = effect.sample(effect.ctx, false);
             if (height.step && height.floor > rule.max_step) return {Action::Blocked, Entry::None, true, true};
-            if (height.step) effect.read_floor();
+            if (height.step) effect.read_floor(effect.ctx);
             return {Action::Walk};
         }
         case Terrain::Ladder:
         case Terrain::Passage:
-            if (!effect.link(true).found) return {Action::Blocked};
+            if (!effect.link(effect.ctx, true).found) return {Action::Blocked};
             if (input.terrain == Terrain::Ladder) return {Action::Ladder, Entry::Ladder};
             return {Action::Passage, Entry::Passage};
         case Terrain::Jump:

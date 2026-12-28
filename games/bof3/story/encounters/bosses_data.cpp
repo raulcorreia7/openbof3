@@ -17,21 +17,47 @@ constexpr u8 kTwoParts = 2u;
 constexpr u8 kThreeParts = 3u;
 constexpr u8 kFourParts = 4u;
 
-constexpr BossPartDesc Part(StrView name, u16 scene_record = 0u, u8 script_id = 0u) noexcept {
+struct BossPartSpec {
+    StrView name{};
+    u16 scene_record = 0u;
+    u8 script_id = 0u;
+    bool targetable = true;
+    bool overlay_layer = false;
+};
+
+struct BossSpec {
+    u32 boss_id = 0u;
+    StrView name{};
+    StrView display_name{};
+    u8 part_count = 1u;
+    std::array<BossPartSpec, kMaxBossParts> parts{};
+    bool has_retreat_hp = false;
+    bool has_weretiger_hook = false;
+    bool has_floor_charring = false;
+    bool has_spin_defeat = false;
+    bool emits_overlay_prims = false;
+    u16 restore_scene_record = 0u;
+    decltype(BossEncounter::on_init) on_init = InitBoss;
+    decltype(BossEncounter::on_event) on_event = OnBossEvent;
+    decltype(BossEncounter::on_tick) on_tick = TickBoss;
+    decltype(BossEncounter::on_ending) on_ending = DecideBossEnding;
+};
+
+constexpr BossPartSpec Part(StrView name, u16 scene_record = 0u, u8 script_id = 0u) noexcept {
     return {.name = name, .scene_record = scene_record, .script_id = script_id, .targetable = true};
 }
 
-constexpr BossPartDesc OverlayPart(StrView name, u8 script_id = 1u) noexcept {
+constexpr BossPartSpec OverlayPart(StrView name, u8 script_id = 1u) noexcept {
     return {.name = name, .script_id = script_id, .targetable = false, .overlay_layer = true};
 }
 
-constexpr BossPartDesc LayerPart(StrView name, u8 script_id = 0u) noexcept {
+constexpr BossPartSpec LayerPart(StrView name, u8 script_id = 0u) noexcept {
     return {.name = name, .script_id = script_id, .targetable = false, .overlay_layer = false};
 }
 
 // All 35 boss encounter program definitions (BOSS001..BOSS055).
 // Default lifecycle hooks (InitBoss, OnBossEvent, TickBoss, DecideBossEnding) are inherited automatically.
-constexpr std::array<BossEncounter, kBossCount> kAllBosses{{
+constexpr std::array<BossSpec, kBossCount> kAllBossSpecs{{
     // boss001: Gary & Mogu (Dauna Mine prologue, floor charring)
     {
         .boss_id = 1u,
@@ -386,11 +412,41 @@ constexpr std::array<BossEncounter, kBossCount> kAllBosses{{
     },
 }};
 
+[[nodiscard]] BossEncounter ToBossEncounter(const BossSpec& spec) {
+    BossEncounter prog{
+        .boss_id = spec.boss_id,
+        .name = Str{spec.name},
+        .display_name = Str{spec.display_name},
+        .part_count = spec.part_count,
+        .parts = {},
+        .has_retreat_hp = spec.has_retreat_hp,
+        .has_weretiger_hook = spec.has_weretiger_hook,
+        .has_floor_charring = spec.has_floor_charring,
+        .has_spin_defeat = spec.has_spin_defeat,
+        .emits_overlay_prims = spec.emits_overlay_prims,
+        .restore_scene_record = spec.restore_scene_record,
+        .on_init = spec.on_init,
+        .on_event = spec.on_event,
+        .on_tick = spec.on_tick,
+        .on_ending = spec.on_ending,
+    };
+    for (usize i = 0u; i < kMaxBossParts; ++i) {
+        prog.parts[i] = BossPartDesc{
+            .name = Str{spec.parts[i].name},
+            .scene_record = spec.parts[i].scene_record,
+            .script_id = spec.parts[i].script_id,
+            .targetable = spec.parts[i].targetable,
+            .overlay_layer = spec.parts[i].overlay_layer,
+        };
+    }
+    return prog;
+}
+
 } // namespace
 
 void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry) {
-    for (const BossEncounter& prog : kAllBosses) {
-        registry.Register(prog.boss_id, prog.name, prog);
+    for (const BossSpec& spec : kAllBossSpecs) {
+        registry.Register(spec.boss_id, spec.name, ToBossEncounter(spec));
     }
 }
 

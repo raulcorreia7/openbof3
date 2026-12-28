@@ -1,4 +1,5 @@
 #include <engine/core/log/log.hpp>
+#include <engine/core/strings.hpp>
 
 #include <array>
 
@@ -10,28 +11,6 @@ constexpr std::array<ZStrView, kLogChannelCount> kChannelNames = {
     ZStrView{"engine"}, ZStrView{"rhi"},   ZStrView{"audio"},  ZStrView{"vfs"},      ZStrView{"mods"},
     ZStrView{"game"},   ZStrView{"field"}, ZStrView{"battle"}, ZStrView{"scenario"}, ZStrView{"hotreload"},
 };
-
-[[nodiscard]] bool AsciiIequals(StrView a, StrView b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        char ca = a[i];
-        char cb = b[i];
-        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
-        if (ca != cb) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] StrView TrimAscii(StrView sv) noexcept {
-    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r' || sv.front() == '\n')) {
-        sv.remove_prefix(1);
-    }
-    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r' || sv.back() == '\n')) {
-        sv.remove_suffix(1);
-    }
-    return sv;
-}
 
 bool ParseFilterToken(StrView token, Opt<LogLevel>& next_global,
                       std::array<Opt<LogLevel>, kLogChannelCount>& next_channels) noexcept {
@@ -46,7 +25,7 @@ bool ParseFilterToken(StrView token, Opt<LogLevel>& next_global,
     const StrView rhs = TrimAscii(token.substr(eq + 1));
     const auto lvl = ParseLogLevel(rhs);
     if (!lvl) return false;
-    if (lhs == "*" || AsciiIequals(lhs, "all") || AsciiIequals(lhs, "default")) {
+    if (lhs == "*" || EqualsIgnoreCaseAscii(lhs, "all") || EqualsIgnoreCaseAscii(lhs, "default")) {
         next_global = lvl;
         return true;
     }
@@ -87,7 +66,7 @@ ZStrView LogLevelName(LogLevel level) noexcept {
 Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
     const StrView trimmed = TrimAscii(name);
     for (usize i = 0; i < kLogChannelCount; ++i) {
-        if (AsciiIequals(trimmed, kChannelNames[i].View())) {
+        if (EqualsIgnoreCaseAscii(trimmed, kChannelNames[i].View())) {
             return static_cast<LogChannel>(i);
         }
     }
@@ -96,12 +75,12 @@ Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
 
 Opt<LogLevel> ParseLogLevel(StrView name) noexcept {
     const StrView trimmed = TrimAscii(name);
-    if (AsciiIequals(trimmed, "trace")) return LogLevel::Trace;
-    if (AsciiIequals(trimmed, "debug")) return LogLevel::Debug;
-    if (AsciiIequals(trimmed, "info")) return LogLevel::Info;
-    if (AsciiIequals(trimmed, "warn") || AsciiIequals(trimmed, "warning")) return LogLevel::Warn;
-    if (AsciiIequals(trimmed, "error")) return LogLevel::Error;
-    if (AsciiIequals(trimmed, "off") || AsciiIequals(trimmed, "none")) return LogLevel::Off;
+    if (EqualsIgnoreCaseAscii(trimmed, "trace")) return LogLevel::Trace;
+    if (EqualsIgnoreCaseAscii(trimmed, "debug")) return LogLevel::Debug;
+    if (EqualsIgnoreCaseAscii(trimmed, "info")) return LogLevel::Info;
+    if (EqualsIgnoreCaseAscii(trimmed, "warn") || EqualsIgnoreCaseAscii(trimmed, "warning")) return LogLevel::Warn;
+    if (EqualsIgnoreCaseAscii(trimmed, "error")) return LogLevel::Error;
+    if (EqualsIgnoreCaseAscii(trimmed, "off") || EqualsIgnoreCaseAscii(trimmed, "none")) return LogLevel::Off;
     return std::nullopt;
 }
 

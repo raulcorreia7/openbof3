@@ -29,7 +29,7 @@ enum class PackKind : u8 {
     TotalConversion,
 };
 
-inline constexpr u32 kPackFormatVersion = 2u;
+inline constexpr u32 kPackFormatVersion = 1u;
 
 struct PackManifest {
     u32 format_version = 1u;
@@ -78,7 +78,7 @@ struct PackPlan {
     std::vector<Str> replaced_ids;
 };
 
-inline constexpr u32 kCookManifestFormatVersion = 2u;
+inline constexpr u32 kCookManifestFormatVersion = 1u;
 
 struct CookManifest {
     u32 format_version = 0u;
@@ -87,11 +87,11 @@ struct CookManifest {
 
 [[nodiscard]] Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text);
 
-// Parses cook_manifest.json (format_version = 1 or 2) and validates alias paths, uniqueness, and acyclicity.
-// For format_version = 2, optional entries sha256 fields are validated as 64 lowercase hex characters.
+// Parses cook_manifest.json (format_version = 1) and validates alias paths, uniqueness, acyclicity,
+// and optional entries sha256 fields as 64 lowercase hex characters.
 [[nodiscard]] Expected<CookManifest, PackError> ParseCookManifest(StrView json_text);
 
-// Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1 or 2).
+// Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1).
 // Returns provider unchanged when cook_manifest.json is absent or defines no aliases.
 // Reads at most min(limit, 64 MiB) bytes.
 [[nodiscard]] Expected<std::shared_ptr<const io::Mount>, PackError>

@@ -20,10 +20,11 @@ struct CellWalk {
         bool active{};
     };
     struct Terrain {
-        bool (*open)(Facing);
-        Point (*neighbor)(Facing);
-        Step (*sample)(Point, Facing);
-        i32 (*floor)(Point);
+        const void* ctx = nullptr;
+        bool (*open)(const void* ctx, Facing);
+        Point (*neighbor)(const void* ctx, Facing);
+        Step (*sample)(const void* ctx, Point, Facing);
+        i32 (*floor)(const void* ctx, Point);
     };
     struct Fall {
         Facing facing{};
@@ -34,16 +35,16 @@ struct CellWalk {
         constexpr auto kDirections = static_cast<u32>(Facing::None);
         for (u32 i = 0; i < kDirections; ++i) {
             const auto next = static_cast<Facing>((static_cast<u32>(start) + i) % kDirections);
-            if (terrain.open(next)) return next;
+            if (terrain.open(terrain.ctx, next)) return next;
         }
         auto best = start;
         i32 lowest = height;
         for (auto facing : {Facing::North, Facing::East, Facing::South, Facing::West}) {
-            const auto point = terrain.neighbor(facing);
-            const auto step = terrain.sample(point, Facing::North);
+            const auto point = terrain.neighbor(terrain.ctx, facing);
+            const auto step = terrain.sample(terrain.ctx, point, Facing::North);
             // The rejection probe and the candidate read have separate effects.
-            if (step.active && step.rise > limit && height < terrain.floor(point)) continue;
-            const auto floor = terrain.floor(point);
+            if (step.active && step.rise > limit && height < terrain.floor(terrain.ctx, point)) continue;
+            const auto floor = terrain.floor(terrain.ctx, point);
             if (floor < lowest) {
                 best = facing;
                 lowest = floor;
@@ -63,7 +64,7 @@ struct CellWalk {
         const f64 edge = along + (wide ? 1.0 : 0.5);
         const auto raised = [&](f64 offset, Facing direction) {
             const f64 side = std::floor(across) + offset;
-            const auto step = terrain.sample(east ? Point{edge, side} : Point{side, edge}, direction);
+            const auto step = terrain.sample(terrain.ctx, east ? Point{edge, side} : Point{side, edge}, direction);
             return step.active && step.rise > limit;
         };
         if (!raised(0, facing)) return false;

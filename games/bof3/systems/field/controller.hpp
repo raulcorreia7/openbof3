@@ -99,7 +99,7 @@ public:
     static constexpr usize kFollowerTrailSpacing = 5u;
 
     explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original,
-                             bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail()) noexcept;
+                             bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail());
 
     void SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept;
     [[nodiscard]] bof3::core::PrecisionPolicy Precision() const noexcept { return m_precision; }

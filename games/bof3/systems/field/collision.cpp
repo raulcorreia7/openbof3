@@ -223,9 +223,10 @@ i32 RockHeightProbeHook(void*, i32, i32, u32) {
     return 0;
 }
 
-thread_local const FieldMap* g_tls_col_area = nullptr;
-thread_local const FieldController* g_tls_col_ctrl = nullptr;
-thread_local Vec2 g_tls_col_probe_pos{0.0f};
+struct UnstableExitContext {
+    const FieldMap* area = nullptr;
+    Vec2 probe_pos{0.0f};
+};
 
 } // namespace
 
@@ -361,31 +362,35 @@ bool FieldController::TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direct
 
 WalkStep::Facing FieldController::ResolveUnstableCellExit(const FieldMap& area, Vec2 pos, i32 actor_height,
                                                           WalkStep::Facing start_facing) const noexcept {
-    g_tls_col_area = &area;
-    g_tls_col_ctrl = this;
-    g_tls_col_probe_pos = pos;
+    const UnstableExitContext ctx{.area = &area, .probe_pos = pos};
 
     const CellWalk::Terrain terrain{
-        .open = [](WalkStep::Facing f) -> bool {
-            if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr || f >= WalkStep::Facing::None) return false;
+        .ctx = &ctx,
+        .open = [](const void* raw, WalkStep::Facing f) -> bool {
+            const auto* c = static_cast<const UnstableExitContext*>(raw);
+            if (c == nullptr || c->area == nullptr || f >= WalkStep::Facing::None) return false;
             const Vec2 d = kFacingDirVec[static_cast<usize>(f)];
-            const i32 nx = ::core::math::FloorI32(g_tls_col_probe_pos.x + d.x);
-            const i32 nz = ::core::math::FloorI32(g_tls_col_probe_pos.y + d.y);
-            return FieldController::ClassifyCellTerrain(*g_tls_col_area, nx, nz) == WalkStep::Terrain::Open;
+            const i32 nx = ::core::math::FloorI32(c->probe_pos.x + d.x);
+            const i32 nz = ::core::math::FloorI32(c->probe_pos.y + d.y);
+            return FieldController::ClassifyCellTerrain(*c->area, nx, nz) == WalkStep::Terrain::Open;
         },
-        .neighbor = [](WalkStep::Facing f) -> CellWalk::Point {
+        .neighbor = [](const void* raw, WalkStep::Facing f) -> CellWalk::Point {
+            const auto* c = static_cast<const UnstableExitContext*>(raw);
+            const Vec2 base = c != nullptr ? c->probe_pos : Vec2{0.0f};
             const Vec2 d = f < WalkStep::Facing::None ? kFacingDirVec[static_cast<usize>(f)] : Vec2{0.0f};
-            return {static_cast<f64>(g_tls_col_probe_pos.x + d.x), static_cast<f64>(g_tls_col_probe_pos.y + d.y)};
+            return {static_cast<f64>(base.x + d.x), static_cast<f64>(base.y + d.y)};
         },
-        .sample = [](CellWalk::Point p, WalkStep::Facing) -> CellWalk::Step {
-            if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr) return {};
-            const i32 h = FieldController::SampleCellHeightFixed(*g_tls_col_area, ::core::math::FloorI32(p.x),
+        .sample = [](const void* raw, CellWalk::Point p, WalkStep::Facing) -> CellWalk::Step {
+            const auto* c = static_cast<const UnstableExitContext*>(raw);
+            if (c == nullptr || c->area == nullptr) return {};
+            const i32 h = FieldController::SampleCellHeightFixed(*c->area, ::core::math::FloorI32(p.x),
                                                                  ::core::math::FloorI32(p.y));
             return CellWalk::Step{.rise = h, .active = h > 0};
         },
-        .floor = [](CellWalk::Point p) -> i32 {
-            if (g_tls_col_area == nullptr || g_tls_col_ctrl == nullptr) return 0;
-            return FieldController::SampleCellHeightFixed(*g_tls_col_area, ::core::math::FloorI32(p.x),
+        .floor = [](const void* raw, CellWalk::Point p) -> i32 {
+            const auto* c = static_cast<const UnstableExitContext*>(raw);
+            if (c == nullptr || c->area == nullptr) return 0;
+            return FieldController::SampleCellHeightFixed(*c->area, ::core::math::FloorI32(p.x),
                                                           ::core::math::FloorI32(p.y));
         },
     };

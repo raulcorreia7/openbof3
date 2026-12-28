@@ -6,6 +6,7 @@
 #include <engine/core/vfs/async_vfs.hpp>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace platform {
@@ -64,5 +65,17 @@ private:
 [[nodiscard]] std::unique_ptr<io::IFileWatcher> MakePollingFileWatcher(u64 debounce_ms = kDefaultFileWatcherDebounceMs);
 [[nodiscard]] std::unique_ptr<io::IFileWatcher> OpenDirectoryWatcher(StrView directory,
                                                                      u64 debounce_ms = kDefaultFileWatcherDebounceMs);
+
+namespace internal {
+// Parses a Win32 ReadDirectoryChangesW FILE_NOTIFY_INFORMATION buffer with strict bounds checks.
+// Returns false if any record header, FileNameLength, or NextEntryOffset is truncated or out of bounds.
+[[nodiscard]] bool ParseWin32NotifyBuffer(std::span<const u8> buffer, u64 now_ns,
+                                          std::vector<io::FileChangeEvent>& out_events);
+
+// Rescans a watched directory root after notification buffer overflow (e.g. ERROR_NOTIFY_ENUM_DIR),
+// emitting modification events for existing regular files and removal events for vanished files.
+void RescanWatchedRoot(StrView root_dir, u64 now_ns, std::vector<Str>& known_files,
+                       std::vector<io::FileChangeEvent>& out_events);
+} // namespace internal
 
 } // namespace platform

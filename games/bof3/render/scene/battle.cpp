@@ -256,11 +256,13 @@ void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, BattlerId ac
     const Vec3 dst = ResolveCombatantWorldPos(battle, target);
     if (kind == ActionKind::Ability || kind == ActionKind::Dragon) {
         const u32 spell_id = std::max<u32>(1u, action_id);
+        battle.active_bmagic_prog = nullptr;
         if (const auto* prog = host.Spells().Find(spell_id); prog != nullptr && prog->on_tick != nullptr) {
-            battle.active_bmagic_prog = prog;
             story::spells::BeginSpell(battle.bmagic_ctx, *prog, origin, dst, &battle.vfx_emitter);
+            battle.bmagic_ctx.magic_id = static_cast<u16>(spell_id);
         } else {
-            battle.active_bmagic_prog = nullptr;
+            battle.bmagic_ctx.magic_id = 0u;
+            battle.bmagic_ctx.finished = true;
             story::spells::ChildhoodSpells::Begin(battle.active_magic, static_cast<u16>(spell_id), 0, 0, 0, 0);
         }
         host.PlaySfxCue(sfx::kSpell);
@@ -268,6 +270,7 @@ void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, BattlerId ac
     }
     // Plain attacks/items/defend must not inherit a stale spell program from an earlier cast.
     battle.active_bmagic_prog = nullptr;
+    battle.bmagic_ctx.magic_id = 0u;
     battle.bmagic_ctx.finished = true;
     battle.active_magic.finished = true;
     host.PlaySfxCue(sfx::kHit);
@@ -733,12 +736,15 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
         return;
     }
 
-    const bool spell_active = (battle.active_bmagic_prog != nullptr && !battle.bmagic_ctx.finished) ||
+    const bool spell_active = (battle.bmagic_ctx.magic_id != 0u && !battle.bmagic_ctx.finished &&
+                               host.Spells().Find(battle.bmagic_ctx.magic_id) != nullptr) ||
                               (!battle.active_magic.finished && battle.active_magic.magic_id != 0u);
     const bool capped = (battle.execute_elapsed_ticks >= kBattleMaxSpellWaitTicks);
     if ((battle.exec_turn_ticks == 0u && !spell_active) || capped) {
         if (capped) {
             battle.active_bmagic_prog = nullptr;
+            battle.bmagic_ctx.magic_id = 0u;
+            battle.bmagic_ctx.finished = true;
             battle.active_magic.finished = true;
         }
         if (battle.scheduler.HasRemainingTurns()) {
@@ -778,11 +784,21 @@ void ForwardLegacySpellPrims(const story::spells::PsxPrimEmitter& src, story::Ps
     }
 }
 
-void StepActiveBattleVfx(BattleScene& battle) {
-    if (battle.active_bmagic_prog != nullptr && !battle.bmagic_ctx.finished) {
-        battle.bmagic_ctx.prim_emitter = &battle.vfx_emitter;
-        const auto mres = battle.active_bmagic_prog->on_tick(*battle.active_bmagic_prog, battle.bmagic_ctx);
-        if (mres.finished) battle.active_bmagic_prog = nullptr;
+void StepActiveBattleVfx(const SceneHost& host, BattleScene& battle) {
+    battle.active_bmagic_prog = nullptr;
+    if (battle.bmagic_ctx.magic_id != 0u && !battle.bmagic_ctx.finished) {
+        const auto* prog = host.Spells().Find(battle.bmagic_ctx.magic_id);
+        if (prog != nullptr && prog->on_tick != nullptr) {
+            battle.bmagic_ctx.prim_emitter = &battle.vfx_emitter;
+            const auto mres = prog->on_tick(*prog, battle.bmagic_ctx);
+            if (mres.finished) {
+                battle.bmagic_ctx.finished = true;
+                battle.bmagic_ctx.magic_id = 0u;
+            }
+        } else {
+            battle.bmagic_ctx.finished = true;
+            battle.bmagic_ctx.magic_id = 0u;
+        }
     } else if (!battle.active_magic.finished && battle.active_magic.magic_id != 0u) {
         story::spells::PsxPrimEmitter legacy_prims{};
         (void)story::spells::ChildhoodSpells::StepTick(battle.active_magic, legacy_prims);
@@ -933,7 +949,7 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     if (battle.examine_ticks > 0u) --battle.examine_ticks;
     TickPopups(battle.popups);
     battle.vfx_emitter.BeginFrame();
-    StepActiveBattleVfx(battle);
+    StepActiveBattleVfx(*this, battle);
 
     if (StepNonCommandBattlePhase(*this, battle, pressed)) return;
 

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
@@ -118,4 +119,85 @@ TEST_CASE("platform::HeadlessWindowHost initializes and shuts down cleanly") {
     host.PollEvents();
     host.Shutdown();
     CHECK(host.ShouldClose());
+}
+
+TEST_CASE("platform::FileWatcher Win32 notify parser bounds checks and overflow rescan") {
+    auto append_record = [](std::vector<u8>& buf, u32 next_offset, u32 action, u32 name_bytes,
+                            std::u16string_view name) {
+        const usize start = buf.size();
+        const usize raw_len = 12u + name.size() * sizeof(char16_t);
+        const usize total = next_offset > raw_len ? next_offset : raw_len;
+        buf.resize(start + total, 0u);
+        std::memcpy(buf.data() + start, &next_offset, sizeof(u32));
+        std::memcpy(buf.data() + start + 4u, &action, sizeof(u32));
+        std::memcpy(buf.data() + start + 8u, &name_bytes, sizeof(u32));
+        if (!name.empty()) {
+            std::memcpy(buf.data() + start + 12u, name.data(), name.size() * sizeof(char16_t));
+        }
+    };
+
+    // Valid two-record batch normalizes backslashes and classifies actions.
+    std::vector<u8> valid_buf;
+    const std::u16string n1 = u"sub\\a.luau";
+    const std::u16string n2 = u"b.png";
+    const u32 n1_bytes = static_cast<u32>(n1.size() * sizeof(char16_t));
+    const u32 n2_bytes = static_cast<u32>(n2.size() * sizeof(char16_t));
+    const u32 rec1_stride = (12u + n1_bytes + 3u) & ~3u;
+    append_record(valid_buf, rec1_stride, 3u, n1_bytes, n1);
+    append_record(valid_buf, 0u, 2u, n2_bytes, n2);
+
+    std::vector<io::FileChangeEvent> events;
+    REQUIRE(platform::internal::ParseWin32NotifyBuffer(valid_buf, 100u, events));
+    REQUIRE(events.size() == 2u);
+    CHECK(events[0].path == "sub/a.luau");
+    CHECK_FALSE(events[0].removed);
+    CHECK(events[0].kind == io::WatchAssetKind::Script);
+    CHECK(events[1].path == "b.png");
+    CHECK(events[1].removed);
+    CHECK(events[1].kind == io::WatchAssetKind::Texture);
+
+    // Truncated header (< 12 bytes) is rejected.
+    std::vector<u8> short_hdr(8u, 0u);
+    events.clear();
+    CHECK_FALSE(platform::internal::ParseWin32NotifyBuffer(short_hdr, 100u, events));
+
+    // FileNameLength exceeding remaining buffer bytes is rejected without OOB read.
+    std::vector<u8> oob_name;
+    append_record(oob_name, 0u, 3u, 64u, u"ok");
+    events.clear();
+    CHECK_FALSE(platform::internal::ParseWin32NotifyBuffer(oob_name, 100u, events));
+
+    // Odd FileNameLength (misaligned UTF-16 byte count) is rejected.
+    std::vector<u8> odd_name;
+    append_record(odd_name, 0u, 3u, 3u, u"ab");
+    events.clear();
+    CHECK_FALSE(platform::internal::ParseWin32NotifyBuffer(odd_name, 100u, events));
+
+    // NextEntryOffset smaller than record length or past buffer end is rejected.
+    std::vector<u8> bad_step;
+    append_record(bad_step, 4u, 3u, 4u, u"ab");
+    events.clear();
+    CHECK_FALSE(platform::internal::ParseWin32NotifyBuffer(bad_step, 100u, events));
+
+    std::vector<u8> oob_step;
+    append_record(oob_step, 999u, 3u, 4u, u"ab");
+    oob_step.resize(16u);
+    events.clear();
+    CHECK_FALSE(platform::internal::ParseWin32NotifyBuffer(oob_step, 100u, events));
+
+    // Overflow rescan (ERROR_NOTIFY_ENUM_DIR recovery) emits current files and removed vanished files.
+    TempDirGuard tmp("rescan");
+    WriteTextFile(tmp.dir / "kept.luau", "return 1\n");
+    WriteTextFile(tmp.dir / "added.luau", "return 2\n");
+    std::vector<Str> known{"gone.luau", "kept.luau"};
+    events.clear();
+    platform::internal::RescanWatchedRoot(tmp.dir.string(), 200u, known, events);
+    const auto has = [&](StrView path, bool removed) {
+        return std::ranges::any_of(
+            events, [&](const io::FileChangeEvent& ev) { return ev.path == path && ev.removed == removed; });
+    };
+    CHECK(has("kept.luau", false));
+    CHECK(has("added.luau", false));
+    CHECK(has("gone.luau", true));
+    CHECK(known == std::vector<Str>{"added.luau", "kept.luau"});
 }
