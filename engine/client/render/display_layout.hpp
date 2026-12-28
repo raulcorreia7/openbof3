@@ -1,7 +1,5 @@
 #pragma once
 
-// Pure, zero-allocation multi-device widescreen, safe-area, and HiDPI layout solver.
-
 #include <engine/client/interpolation.hpp>
 #include <engine/client/presentation.hpp>
 #include <engine/core/constants.hpp>
@@ -163,7 +161,6 @@ enum class PresentTargetKind : u8 {
     return ResolveViewportPlan(display, config, CanUseWideDisplay(config, target, camera_allow_widescreen));
 }
 
-// Caches the last ResolveViewportPlan result and recomputes only when an input changes.
 struct ViewportPlanCache {
     DisplayInput input{};
     DisplayConfig config{};
@@ -187,11 +184,9 @@ struct ViewportPlanCache {
     void Invalidate() noexcept { valid = false; }
 };
 
-// Resolves explicit UI isolation rect and native-width logical canvas (zero overscan in Classic4x3ZeroOverscan).
 [[nodiscard]] UiIsolationPlan ResolveUiIsolationPlan(const ViewportPlan& plan, UiIsolationMode mode,
                                                      u32 base_logical_height = kBaseLogicalHeightPx) noexcept;
 
-// Hit-test coordinate mapping between physical/drawable screen pixels and logical UI coordinates.
 [[nodiscard]] LogicalHitCoord ScreenToLogical(Vec2 screen_px, const DisplayRectPx& active_rect,
                                               Vec2 logical_size) noexcept;
 [[nodiscard]] LogicalHitCoord ScreenToLogical(Vec2 screen_px, const ViewportPlan& plan,
@@ -199,8 +194,6 @@ struct ViewportPlanCache {
                                               u32 base_logical_height = kBaseLogicalHeightPx) noexcept;
 [[nodiscard]] Vec2 LogicalToScreen(Vec2 logical_pos, const DisplayRectPx& active_rect, Vec2 logical_size) noexcept;
 
-// Computes undistorted {focal_x, focal_y} for a render viewport aspect ratio using
-// Hor+ (aspect >= reference_aspect) and Vert+ (aspect < reference_aspect, clamped to kMaxVertPlusVfovRad).
 [[nodiscard]] Vec2 ResolveSceneCameraFocals(f32 base_focal, f32 render_aspect,
                                             f32 reference_aspect = kStandard4x3Aspect) noexcept;
 

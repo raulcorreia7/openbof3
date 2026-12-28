@@ -252,7 +252,6 @@ void MergeRuns(Span<const T> src, core::MutSpan<T> dst, usize run_width, Less le
     }
 }
 
-// Zero-heap-allocation stable merge-sort backed by thread-local ScratchArena.
 template <typename T, typename Less> void ScratchMergeSort(core::MutSpan<T> items, Less less) noexcept {
     const usize n = items.size();
     if (n <= 1u) return;
@@ -444,7 +443,6 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
     const f32 inv_w = 1.0f / view_w;
     const f32 inv_h = 1.0f / view_h;
 
-    // 1. Collect up to 3 local lights from VisualFxSystem and brightest active WeatherParticlePool sparks.
     for (const LocalLightSlot& light : fx.LocalLights()) {
         if (!light.active || local_lights.count >= kSceneMaxLocalLights) continue;
         const usize slot = local_lights.count++;
@@ -464,7 +462,6 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
         }
     }
 
-    // 2. Emit up to 6 pose-following contact shadow quads on layer 1 (world floor).
     constexpr f32 kShadowYAspect = 0.45f;
     constexpr f32 kMaxShadowAlpha = 0.52f;
     for (const ShadowCasterDesc& caster : fx.ShadowCasters()) {
@@ -478,7 +475,6 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
         Rect(Vec2{cx - rx, cy - ry}, Vec2{rx * 2.0f, ry * 2.0f}, Vec4{0.0f, 0.0f, 0.0f, alpha});
     }
 
-    // 3. Emit active WeatherParticlePool quads (all 28 SDF kinds) into zero-heap ScratchArena.
     if (pool.ActiveCount() == 0u) return;
     const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
     core::ScratchGuard scratch = core::AcquireScratch();

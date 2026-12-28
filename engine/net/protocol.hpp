@@ -1,9 +1,5 @@
 #pragma once
 
-// Portable deterministic network wire framing, HMAC-SHA-256 authentication,
-// anti-replay protection, admission limits, fragmentation, and reliable ordered delivery.
-// Zero OS headers: socket I/O is isolated in udp_{posix,win32,stub}.cpp.
-
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/scalars.hpp>
@@ -125,7 +121,6 @@ struct DecodedDatagram {
     return a == b || SeqGreater(a, b);
 }
 
-// Pragmatic C++23 little-endian wire reader/writer over bounded byte buffers.
 class WireWriter {
 public:
     explicit WireWriter(MutByteSpan out) noexcept : m_out(out) {}
@@ -183,7 +178,7 @@ private:
     core::ByteReader m_reader;
 };
 
-// 64-packet sliding anti-replay window. Verify Check() before HMAC and call Accept() ONLY after HMAC passes.
+// Verify Check() before HMAC and call Accept() ONLY after HMAC passes.
 class ReplayWindow {
 public:
     [[nodiscard]] bool Check(u64 nonce, u64 max_nonce) const noexcept;
@@ -199,7 +194,6 @@ private:
     u64 m_seen_mask = 0u;
 };
 
-// Computes 16-byte truncated HMAC-SHA-256 over (session_id, peer_id, direction, header[24B], payload, nonce[8B]).
 [[nodiscard]] std::array<u8, kAuthTagBytes> ComputeDatagramAuthTag(const AuthContext& auth, ByteSpan wire_header_bytes,
                                                                    ByteSpan payload, u64 nonce);
 
@@ -213,7 +207,6 @@ EncodeDatagramVec(const WireHeader& header, ByteSpan payload, const AuthContext*
 [[nodiscard]] Expected<DecodedDatagram, PacketError>
 DecodeDatagram(ByteSpan datagram, bool require_auth, const AuthContext* auth = nullptr, ReplayWindow* replay = nullptr);
 
-// Deterministic token-bucket packet and byte rate limiter (virtual clock ms).
 struct RateLimitConfig {
     u64 packets_per_sec = 240u;
     u64 burst_packets = 64u;
@@ -238,7 +231,6 @@ private:
     bool m_initialized = false;
 };
 
-// 32-packet sliding receive window for ACK tracking and duplicate dropping across u16 wraparound.
 class AckTracker {
 public:
     void Reset() noexcept {
@@ -247,7 +239,6 @@ public:
         m_remote_ack_bits = 0u;
     }
 
-    // Returns true if `seq` is new (not a duplicate and within the 32-packet window), false to drop.
     [[nodiscard]] bool RecordReceived(u16 seq) noexcept;
 
     [[nodiscard]] bool HasRemote() const noexcept { return m_has_remote; }
@@ -269,7 +260,6 @@ private:
     u32 m_remote_ack_bits = 0u;
 };
 
-// Bounded per-peer fragment reassembler (<= kMaxPendingReassemblies, <= kMaxFragments, timeout kReassemblyTimeoutMs).
 class FragmentReassembler {
 public:
     void PruneExpired(u64 now_ms) noexcept;
@@ -291,28 +281,22 @@ private:
     std::vector<PendingMessage> m_pending{};
 };
 
-// Reliable ordered message channel with fragmentation, exponential backoff (100ms..1000ms),
-// 32-packet duplicate drop window, and ordered delivery across u16 sequence wraparound.
 class ReliableOrderedChannel {
 public:
     explicit ReliableOrderedChannel(usize max_payload_bytes = kMaxAuthPayloadBytes) noexcept;
 
     void Reset(u16 initial_seq = 0u) noexcept;
 
-    // Queues a reliable ordered message (auto-fragmented up to kMaxFragments). Returns assigned msg_id.
     [[nodiscard]] Expected<u16, PacketError> QueueMessage(ByteSpan message, u8 extra_flags = 0u);
 
-    // Produces datagrams ready for immediate send or exponential-backoff retransmission.
     [[nodiscard]] std::vector<std::vector<byte>> PollOutgoing(u64 now_ms, const AuthContext* auth = nullptr);
 
-    // Builds an ack-only datagram carrying current ack/ack_bits when no data packet is pending.
     [[nodiscard]] Expected<std::vector<byte>, PacketError> BuildAckOnly(const AuthContext* auth = nullptr);
 
-    // Processes an incoming wire datagram: validates CRC/HMAC/replay BEFORE mutating seq/ack.
+    // Validates CRC/HMAC/replay before mutating seq/ack.
     [[nodiscard]] PacketError ReceiveDatagram(ByteSpan datagram, u64 now_ms, bool require_auth,
                                               const AuthContext* auth = nullptr);
 
-    // Pops next in-order completed reliable message, if available.
     [[nodiscard]] Opt<std::vector<byte>> PopDelivered();
 
     [[nodiscard]] usize InFlightCount() const noexcept { return m_in_flight.size(); }

@@ -1,8 +1,5 @@
 #pragma once
 
-// Non-owning read-only CatalogView over GameContent and sim::PrototypeDb, plus deterministic
-// StableIdRegistry and retail baseline PrototypeDb seeding for Stage 1 Luau modding.
-
 #include <bof3/assets/schema/content.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -23,12 +20,10 @@ using ::core::StrView;
 using ::core::u32;
 using ::core::usize;
 
-// Deterministic, load-order-independent mapping between PrototypeDb string IDs and numeric IDs.
-// Retail numeric IDs stay in their original range (< kCustomIdBase); custom mod IDs hash into
-// [kCustomIdBase, kCustomIdBase + kCustomIdSpan) so removing an unrelated mod never shifts IDs.
+// Custom mod IDs hash into [kCustomIdBase, kCustomIdBase + kCustomIdSpan) so they fit in u16 saves and stay
+// load-order-independent when unrelated mods are removed.
 class StableIdRegistry {
 public:
-    // Retail IDs stay < kCustomIdBase; custom mod IDs stay in [0x4000, 0xF000) so they fit losslessly in u16 saves.
     static constexpr u32 kCustomIdBase = 0x4000u;
     static constexpr u32 kCustomIdSpan = 0xB000u;
 
@@ -81,8 +76,6 @@ public:
     [[nodiscard]] Span<const Ability> Abilities() const noexcept;
     [[nodiscard]] Span<const Enemy> Enemies() const noexcept;
 
-    // Live PrototypeDb-aware resolution (overlays frozen PrototypeDb patches and custom mod records
-    // on top of retail GameContent baselines, falling back cleanly when unmodified).
     [[nodiscard]] Opt<Ability> ResolveAbility(u32 ability_id) const;
     [[nodiscard]] Opt<Item> ResolveItem(u32 item_id) const;
     [[nodiscard]] Opt<Enemy> ResolveEnemy(u32 enemy_id) const;
@@ -109,16 +102,11 @@ private:
     const StableIdRegistry* m_ids = nullptr;
 };
 
-// Seeds PrototypeDb with retail baseline records for abilities, items, equipment, shops, enemies,
-// encounters, dragon genes/splices, masters, and any existing GameContent::Catalog() entries.
 void SeedRetailPrototypes(const GameContent* content, sim::PrototypeDb& out_db, StableIdRegistry* ids = nullptr);
 
-// Serializes a baseline PrototypeDb into a deterministic Stage-1 Luau seed script (`bof3.retail_baseline`)
-// so user mods can patch existing retail records via `data.patch(...)` or extend via `data.extend(...)`.
 [[nodiscard]] sim::ModScriptSet BuildRetailSeedScript(const sim::PrototypeDb& baseline);
 
-// Runs Luau Stage 1 Data over `baseline` followed by `ordered_mods` atomically.
-// On failure, `host.Prototypes()` and `ids` remain completely untouched.
+// Atomic: leaves host.Prototypes() and ids untouched on failure.
 [[nodiscard]] Expected<void, sim::LuauError> RunStage1WithRetailSeed(sim::LuauHost& host,
                                                                      const sim::PrototypeDb& baseline,
                                                                      Span<const sim::ModScriptSet> ordered_mods,

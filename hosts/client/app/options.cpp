@@ -5,10 +5,10 @@
 #include <engine/core/utf8.hpp>
 #include <engine/platform/paths.hpp>
 
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 
 namespace client {
@@ -198,9 +198,19 @@ Str ValidateLogLevel(StrView lvl) {
 UVec2 ParseSize(const char* value) {
     constexpr u32 kRgbaBytesPerPixel = 4u;
     UVec2 size{};
-    std::istringstream dims{value};
-    char separator = 0;
-    if (!(dims >> size.x >> separator >> size.y) || separator != 'x' || !dims.eof() || !size.x || !size.y ||
+    if (!value) throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    StrView text{value};
+    while (!text.empty() && core::IsAsciiSpace(text.front())) text.remove_prefix(1u);
+    const usize x_pos = text.find('x');
+    if (x_pos == StrView::npos || x_pos == 0u || x_pos + 1u >= text.size()) {
+        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    }
+    const StrView w_part = text.substr(0u, x_pos);
+    const StrView h_part = text.substr(x_pos + 1u);
+    const auto [w_end, w_ec] = std::from_chars(w_part.data(), w_part.data() + w_part.size(), size.x);
+    const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
+    if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
+        h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
         static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
         throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }

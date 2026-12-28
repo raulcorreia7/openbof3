@@ -506,8 +506,6 @@ void AppendLuauRecord(Str& out, const sim::PrototypeRecord& rec) {
 
 } // namespace internal
 
-// --- StableIdRegistry ---
-
 u32 StableIdRegistry::DeterministicCustomId(StrView category, StrView str_id) noexcept {
     const u64 h = internal::HashCategoryAndId(category, str_id);
     return kCustomIdBase + static_cast<u32>(h % kCustomIdSpan);
@@ -542,7 +540,7 @@ void StableIdRegistry::RegisterFromCatalog(const sim::PrototypeDb& db) {
     for (const Str& cat : categories) {
         auto ids = db.Ids(cat);
         std::ranges::sort(ids);
-        // Pass 1: reserve all explicit retail numeric IDs first.
+        // Reserve explicit retail numeric IDs before hashing custom mod IDs.
         for (const Str& id : ids) {
             const auto* rec = db.find(cat, id);
             if (rec == nullptr) continue;
@@ -550,7 +548,6 @@ void StableIdRegistry::RegisterFromCatalog(const sim::PrototypeDb& db) {
                 (void)Register(cat, id, num);
             }
         }
-        // Pass 2: assign deterministic hash IDs to custom mod records.
         for (const Str& id : ids) {
             if (!FindNumericId(cat, id).has_value()) {
                 (void)Register(cat, id, {});
@@ -583,8 +580,6 @@ usize StableIdRegistry::Count(StrView category) const noexcept {
 void StableIdRegistry::Clear() noexcept {
     m_categories.clear();
 }
-
-// --- CatalogView ---
 
 const sim::PrototypeRecord* CatalogView::FindRecord(StrView category, StrView id) const noexcept {
     if (m_catalog == nullptr || category.empty() || id.empty()) return nullptr;
@@ -813,8 +808,6 @@ i64 CatalogView::ReadNestedI64(const sim::PrototypeRecord& rec, u32 table_node_i
     }
     return static_cast<i64>(std::llround(field->number_value));
 }
-
-// --- Retail PrototypeDb Seeding ---
 
 void SeedRetailPrototypes(const GameContent* content, sim::PrototypeDb& out_db, StableIdRegistry* ids) {
     if (content != nullptr) {

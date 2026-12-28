@@ -16,7 +16,6 @@ constexpr f32 kIntensityStrong = 1.28f;
 constexpr f32 kMaxCustomImpulsePeak = 0.24f;
 constexpr f32 kMaxPresetImpulseScale = 1.35f;
 
-// Viewport mapping and culling bounds.
 constexpr f32 kCullMarginNorm = 0.06f;
 constexpr f32 kNormXMin = 0.04f;
 constexpr f32 kNormXMax = 0.96f;
@@ -24,7 +23,6 @@ constexpr f32 kNormYMin = 0.06f;
 constexpr f32 kNormYMax = 0.94f;
 constexpr f32 kMinTrajectoryDistSq = 4.0f;
 
-// Impact pulse clamps.
 constexpr u32 kRgbMask = 0xFFFFFFu;
 constexpr f32 kMinPulseIntensity = 0.001f;
 constexpr f32 kMinPulseDurationSec = 0.01f;
@@ -37,7 +35,6 @@ constexpr f32 kPulseDurationMaxSec = 2.0f;
 constexpr f32 kPulseDecayPowerMin = 0.5f;
 constexpr f32 kPulseDecayPowerMax = 6.0f;
 
-// Local light impulse tuning.
 constexpr f32 kMinPresetImpulseScale = 0.01f;
 constexpr f32 kMinCustomImpulsePeak = 0.01f;
 constexpr f32 kFallbackImpulseRadius = 42.0f;
@@ -45,7 +42,6 @@ constexpr f32 kFallbackImpulsePeakBase = 0.16f;
 constexpr f32 kFallbackImpulseDurationSec = 0.22f;
 constexpr f32 kMinCustomImpulseRadius = 28.0f;
 
-// Cascade (beam and glimmer) tuning.
 struct CascadeLayerTuning {
     ParticleKind kind;
     f32 spread_x;
@@ -63,7 +59,6 @@ constexpr CascadeLayerTuning kGlimmerTuning{
 constexpr f32 kGlimmerEmissiveScale = 0.90f;
 constexpr f32 kGlimmerAlpha = 0.76f;
 
-// Sustained mote and micro presence tuning.
 constexpr f32 kMoteSpreadX = 0.032f;
 constexpr f32 kMoteSpreadY = 0.028f;
 constexpr f32 kMoteSize = 0.62f;
@@ -71,7 +66,6 @@ constexpr f32 kPresenceDrag = 1.6f;
 constexpr f32 kPresenceAlpha = 0.62f;
 constexpr f32 kPresenceGravity = -0.10f;
 
-// Active spell stream tuning.
 struct StreamAccentTuning {
     f32 spread_x;
     f32 spread_y;
@@ -92,7 +86,6 @@ constexpr f32 kAccentEmissive = 0.74f;
 constexpr f32 kAccentGravity = -0.14f;
 constexpr f32 kAccentDrag = 2.4f;
 
-// Elemental signatures (7 elements + neutral).
 constexpr f32 kHintNone = 0.0f;
 constexpr f32 kHintFire = 1.0f;
 constexpr f32 kHintIce = 2.0f;
@@ -182,7 +175,6 @@ constexpr std::array<ElementalVisualSignature, 8u> kElementSignatures = {{
                                        PigmentPair{0xDCB8FFu, 0x6268E8u}, kArcaneGravity, kDefaultElementEmissive}),
 }};
 
-// Tiered aura specifications.
 constexpr f32 kTransformShaderKind = 3.0f;
 constexpr f32 kWardShaderKind = 2.0f;
 constexpr f32 kStanceShaderKind = 1.5f;

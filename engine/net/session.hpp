@@ -1,8 +1,5 @@
 #pragma once
 
-// Session handshake (LobbyHello/LobbyWelcome/LobbyReject) with simulation-identity verification,
-// per-peer admission caps, and bounded chunked XOR+zstd snapshot delta transfer channel.
-
 #include <engine/core/scalars.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
@@ -141,28 +138,22 @@ struct DecodedState {
     std::vector<byte> state_bytes{};
 };
 
-// Bounded chunked XOR+zstd state delta channel with pre-allocation caps and atomic commit.
 class DeltaChannel {
 public:
     explicit DeltaChannel(i32 zstd_level = -2) noexcept : m_zstd_level(zstd_level) {}
 
     void Clear() noexcept;
 
-    // Stores a known state baseline at `tick` (bounded ring of kMaxBaselineHistory entries).
     void RecordBaseline(u64 tick, ByteSpan state_bytes);
     [[nodiscard]] bool HasBaseline(u64 tick) const noexcept;
 
-    // Encodes a target state into <= 1146B chunk messages (<= 1100B data + 46B meta <= 1152B auth payload).
-    // Uses XOR+zstd delta when `acked_baseline_tick` is present in local baseline history; falls back to full.
+    // Falls back to full state if acked_baseline_tick is absent from local history.
     [[nodiscard]] Expected<std::vector<std::vector<byte>>, DeltaError>
     EncodeStateChunks(u64 target_tick, ByteSpan target_state, Opt<u64> acked_baseline_tick = std::nullopt);
 
-    // Parses metadata only (useful for inspection and pre-allocation cap tests).
     [[nodiscard]] static Expected<DeltaChunkHeader, DeltaError> ParseChunkHeader(ByteSpan chunk_message);
 
-    // Feeds one chunk message. Enforces compressed/decompressed caps pre-alloc.
-    // Returns completed DecodedState on final valid chunk; atomically rejects corrupt/oversized transfers
-    // without modifying CommittedState() or CommittedTick().
+    // Enforces size caps pre-alloc and commits atomically on final valid chunk.
     [[nodiscard]] Expected<Opt<DecodedState>, DeltaError> ReceiveChunk(ByteSpan chunk_message);
 
     [[nodiscard]] ByteSpan CommittedState() const noexcept { return m_committed_state; }

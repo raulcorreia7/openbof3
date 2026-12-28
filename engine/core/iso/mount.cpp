@@ -12,10 +12,8 @@
 #include <array>
 #include <cstring>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -109,10 +107,13 @@ struct IsoEntry {
     if (!ReadExact(source, 0u, std::as_writable_bytes(std::span{text})).has_value()) return std::nullopt;
     if (text.find('\0') != std::string::npos) return std::nullopt;
 
-    std::istringstream lines(text);
-    std::string line;
-    while (std::getline(lines, line)) {
+    std::string_view remaining = text;
+    while (!remaining.empty()) {
+        const usize nl = remaining.find('\n');
+        const std::string_view line = nl == std::string_view::npos ? remaining : remaining.substr(0u, nl);
         if (auto track = ParseCueFileLine(line)) return track;
+        if (nl == std::string_view::npos) break;
+        remaining.remove_prefix(nl + 1u);
     }
     return std::nullopt;
 }
@@ -252,7 +253,7 @@ struct IsoIndexer {
     IsoSectorLayout layout;
     u64 total_sectors = 0u;
     std::vector<IsoEntry> pending_dirs;
-    std::unordered_set<u32> seen_dirs;
+    std::vector<u32> seen_dirs;
     std::vector<IsoEntry> files;
 
     [[nodiscard]] bool AddEntry(IsoEntry entry, bool is_dir) {
@@ -262,7 +263,10 @@ struct IsoIndexer {
             files.push_back(std::move(entry));
             return true;
         }
-        if (sector_count == 0u || !seen_dirs.insert(entry.lba).second) return false;
+        if (sector_count == 0u) return false;
+        const auto pos = std::ranges::lower_bound(seen_dirs, entry.lba);
+        if (pos != seen_dirs.end() && *pos == entry.lba) return false;
+        seen_dirs.insert(pos, entry.lba);
         pending_dirs.push_back(std::move(entry));
         return true;
     }

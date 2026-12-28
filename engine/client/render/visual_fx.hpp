@@ -1,8 +1,5 @@
 #pragma once
 
-// Visual FX system: elemental signatures, tiered actor auras, visual motifs,
-// 4-slot impact pulse ring, 3-slot local light tracker, and pose-following shadow casters.
-
 #include <engine/client/render/weather_particles.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/scalars.hpp>
@@ -55,7 +52,6 @@ inline constexpr f32 kDefaultAuraBeamStrength = 0.45f;
 inline constexpr u32 kDefaultAuraStartRgb = 0xFFE694u;
 inline constexpr u32 kDefaultAuraEndRgb = 0xF08C34u;
 
-// Element bitmask constants (game-agnostic bit flags).
 inline constexpr u16 kElementBitFire = 1u << 0u;
 inline constexpr u16 kElementBitIce = 1u << 1u;
 inline constexpr u16 kElementBitThunder = 1u << 2u;
@@ -64,7 +60,6 @@ inline constexpr u16 kElementBitWind = 1u << 4u;
 inline constexpr u16 kElementBitHoly = 1u << 5u;
 inline constexpr u16 kElementBitArcane = (1u << 6u) | (1u << 7u) | (1u << 8u);
 
-// Actor aura flag bitmask constants.
 inline constexpr u16 kAuraFlagActive = 1u << 0u;
 inline constexpr u16 kAuraFlagTransform = 1u << 1u;
 inline constexpr u16 kAuraFlagWard = 1u << 2u;
@@ -115,7 +110,6 @@ enum class VisualMotifKind : u8 {
     CombatProcedural = 5,
 };
 
-// 25 animated procedural combat motifs covering physical, elemental, support, status, and shift effects.
 enum class CombatMotifId : u8 {
     SlashArc = 0,
     ClawRend = 1,
@@ -292,7 +286,6 @@ struct VisualDispatchResult {
     bool wave_triggered = false;
 };
 
-// Pigment palettes and elemental / aura resolvers.
 [[nodiscard]] PigmentPair ResolveTransformPigment(u8 form_index) noexcept;
 [[nodiscard]] PigmentPair ResolveStatBuffPigment(u8 stat_index) noexcept;
 [[nodiscard]] ElementalVisualSignature ResolveElementalSignature(ElementKind element) noexcept;
@@ -349,7 +342,6 @@ struct CombatMotifParams {
     bool has_trajectory = false;
 };
 
-// Intensity scaling, viewport coordinate mapping, and pulse envelope math.
 [[nodiscard]] f32 VisualIntensityScale(i32 level) noexcept;
 [[nodiscard]] VisualViewportCoord MapScreenToVisualCoord(f32 screen_x, f32 screen_y,
                                                          f32 viewport_w = kDefaultVisualViewportW,
@@ -360,7 +352,6 @@ struct CombatMotifParams {
 [[nodiscard]] f32 EvaluateImpactPulseEnvelope(f32 elapsed_sec, f32 duration_sec, f32 attack_sec = kImpactPulseAttackSec,
                                               f32 decay_power = kImpactPulseDecayPower) noexcept;
 
-// Motif builders (5 core families + all 25 animated procedural combat motifs).
 [[nodiscard]] VisualMotifDesc MakeBurstMotif(const VisualViewportCoord& anchor,
                                              const ParticleEmitParams& primary) noexcept;
 [[nodiscard]] VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor,
@@ -374,8 +365,6 @@ struct CombatMotifParams {
 [[nodiscard]] StrView CombatMotifName(CombatMotifId id) noexcept;
 [[nodiscard]] VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept;
 
-// Zero-allocation Visual FX runtime managing motifs, 4-slot impact pulse ring,
-// 3-slot local lights, and pose-following shadow caster descriptors.
 class VisualFxSystem final {
 public:
     void SetPolicy(const VisualFxPolicy& policy) noexcept;

@@ -26,13 +26,11 @@ constexpr u32 kRedShift = 16u;
 constexpr u32 kGreenShift = 8u;
 constexpr u32 kDecimalBase = 10u;
 
-// Xorshift32 parameters and 24-bit mantissa normalization.
 constexpr u32 kRngShiftA = 13u;
 constexpr u32 kRngShiftB = 17u;
 constexpr u32 kRngShiftC = 5u;
 constexpr f32 kInv24BitRange = 1.0f / 16777216.0f;
 
-// Particle bit flags.
 constexpr u8 kParticleFlagVelocityAligned = 1u << 0u;
 constexpr u8 kParticleFlagWorldAnchored = 1u << 1u;
 constexpr u8 kParticleFlagOklabShift = 1u << 2u;
@@ -40,7 +38,6 @@ constexpr u8 kParticleFlagAnimatedLifetime = 1u << 3u;
 constexpr f32 kAnimatedKindFracBase = 0.125f;
 constexpr f32 kAnimatedKindFracSpan = 0.25f;
 
-// Emission and simulation constants.
 constexpr f32 kFrontLayerChance = 0.35f;
 constexpr f32 kEmitMinSizeScale = 0.25f;
 constexpr f32 kEmitDefaultSize = 6.0f;
@@ -109,7 +106,6 @@ constexpr f32 kLightIntensityMin = 0.02f;
 constexpr f32 kLightRadiusBase = 28.0f;
 constexpr f32 kLightRadiusSizeScale = 2.5f;
 
-// IEC 61966-2-1 sRGB transfer constants.
 constexpr f32 kSrgbLinearCut = 0.04045f;
 constexpr f32 kLinearSrgbCut = 0.0031308f;
 constexpr f32 kSrgbLinearDiv = 12.92f;
@@ -251,7 +247,6 @@ constexpr f32 kLeafG = 0.80f;
 constexpr f32 kLeafB = 0.36f;
 constexpr f32 kLeafAlpha = 0.58f;
 
-// Ambient spawn rates (particles/sec at intensity = 1.0).
 constexpr f32 kRateRain = 140.0f;
 constexpr f32 kRateStorm = 260.0f;
 constexpr f32 kRateSnow = 42.0f;
@@ -1216,7 +1211,6 @@ usize WeatherParticlePool::FillParticleVertices(MutSpan<WeatherParticleVertex> o
         return 0u;
     }
     usize written = 0u;
-    // Depth-ordered two-pass emission: Effect first, then EffectFront.
     EmitLayer(static_cast<u8>(ParticleLayer::Effect), out, written, view_w, view_h);
     EmitLayer(static_cast<u8>(ParticleLayer::EffectFront), out, written, view_w, view_h);
     return written;

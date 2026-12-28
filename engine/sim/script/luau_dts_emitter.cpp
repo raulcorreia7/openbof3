@@ -2,7 +2,6 @@
 
 #include <Luau/Allocator.h>
 #include <Luau/Parser.h>
-#include <sstream>
 
 namespace sim {
 
@@ -251,52 +250,47 @@ export type UiApi = {
 
 Str LuauHost::EmitDts(const SimRuntime& runtime, StrView module_title) {
     (void)runtime;
-    std::ostringstream out;
-    out << "--!strict\n";
-    out << "-- Generated Luau 0.751 type definitions for " << module_title << "\n\n";
-    out << "export type StrID = number\n";
-    out << "export type StrId = StrID\n";
-    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
+    Str out;
+    out += "--!strict\n-- Generated Luau 0.751 type definitions for ";
+    out += module_title;
+    out += "\n\nexport type StrID = number\nexport type StrId = StrID\n";
+    out += "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
-    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
-
-    out << kLuauCoreApiTypes;
-    out << "return {}\n";
-    return out.str();
+    out += "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
+    out += kLuauCoreApiTypes;
+    out += "return {}\n";
+    return out;
 }
 
 Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title) {
     (void)runtime;
-    std::ostringstream out;
-    out << "# " << module_title << " scripting reference\n\n";
-    out << "Generated from the live Luau 0.751 sandbox API.\n\n";
-    out << "## Simulation phases\n\n";
-    out << "`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
-    out << "## Rule stages\n\n";
-    out << "`before`, `resolve`, `after`.\n\n";
-    out << "## Sandbox globals\n\n";
-    out << "| Global | Purpose |\n";
-    out << "| --- | --- |\n";
-    out << "| `data` | Stage-0/1 prototype registration, recursive deep-merge patch, `data.raw`, and numeric registry "
+    Str out;
+    out += "# ";
+    out += module_title;
+    out += " scripting reference\n\nGenerated from the live Luau 0.751 sandbox API.\n\n";
+    out += "## Simulation phases\n\n`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
+    out += "## Rule stages\n\n`before`, `resolve`, `after`.\n\n";
+    out += "## Sandbox globals\n\n| Global | Purpose |\n| --- | --- |\n";
+    out += "| `data` | Stage-0/1 prototype registration, recursive deep-merge patch, `data.raw`, and numeric registry "
            "lookup |\n";
-    out << "| `settings` | Read-only frozen `settings.startup` and `settings.global` values (isolated from per-user "
+    out += "| `settings` | Read-only frozen `settings.startup` and `settings.global` values (isolated from per-user "
            "settings) |\n";
-    out << "| `util` | Deterministic utility helpers (`deepcopy`) |\n";
-    out << "| `script` | Stage-2 lifecycle hooks (`on_init`, read-only `on_load`, `on_configuration_changed`, "
+    out += "| `util` | Deterministic utility helpers (`deepcopy`) |\n";
+    out += "| `script` | Stage-2 lifecycle hooks (`on_init`, read-only `on_load`, `on_configuration_changed`, "
            "`on_nth_tick`) |\n";
-    out << "| `remote` | Bounded cross-mod RPC interfaces (`add_interface`, `remove_interface`, `call`, `interfaces`) "
+    out += "| `remote` | Bounded cross-mod RPC interfaces (`add_interface`, `remove_interface`, `call`, `interfaces`) "
            "|\n";
-    out << "| `commands` | Mod console commands (`add_command`, `remove_command`) |\n";
-    out << "| `storage` | Per-mod bounded versioned structured save table |\n";
-    out << "| `gui` | Pure-data `ModGuiTree` nodes and generation-checked event hooks |\n";
-    out << "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
-    out << "| `rules` | Ordered rule pipeline registration and execution |\n";
-    out << "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
-    out << "| `saves` | Legacy per-mod flat key-value persistence |\n";
-    out << "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
-    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
+    out += "| `commands` | Mod console commands (`add_command`, `remove_command`) |\n";
+    out += "| `storage` | Per-mod bounded versioned structured save table |\n";
+    out += "| `gui` | Pure-data `ModGuiTree` nodes and generation-checked event hooks |\n";
+    out += "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
+    out += "| `rules` | Ordered rule pipeline registration and execution |\n";
+    out += "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
+    out += "| `saves` | Legacy per-mod flat key-value persistence |\n";
+    out += "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
+    out += "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
            "|\n";
-    return out.str();
+    return out;
 }
 
 Expected<void, LuauError> LuauHost::ValidateLuauSyntax(StrView source) {

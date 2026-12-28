@@ -1,9 +1,5 @@
 #pragma once
 
-// Pure-data mod GUI tree owned by simulation scripts.
-// Client UI layers read ModGuiTree snapshots and emit ModGuiEvent payloads tagged
-// with (owner_mod, reload_generation); engine/sim never depends on client or UI toolkits.
-
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>

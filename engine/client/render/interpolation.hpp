@@ -1,10 +1,5 @@
 #pragma once
 
-// 60..360+ Hz presentation interpolation from fixed-step 30/60 Hz simulation ticks,
-// with zero-allocation FrameArena MutSpan snapshots, true SE(3) spherical orbit-arc
-// quaternion SLERP around camera target, instant snap on Teleported/cut_epoch cuts,
-// and discrete sprite cel flips.
-
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -78,27 +73,19 @@ struct PresentedPose {
     TransformPose pose{};
 };
 
-// Captures current poses into prev before running a fixed simulation step.
 void CapturePrevPoses(MutSpan<PoseTrack> tracks) noexcept;
 
-// Interpolates between prev and curr poses at alpha in [0, 1].
-// If `teleported` is true, snaps immediately to `curr` with zero intermediate warp-smear.
+// Snaps immediately to curr when teleported is true.
 [[nodiscard]] TransformPose InterpolateTransform(const TransformPose& prev, const TransformPose& curr, bool teleported,
                                                  f32 alpha) noexcept;
 
-// Produces interpolated presentation poses into a FrameArena/VirtualArena-allocated MutSpan
-// (zero std::vector heap churn). Clears `teleported` flags when `clear_teleported` is true.
 [[nodiscard]] MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha,
                                                          core::VirtualArena& arena, bool clear_teleported = true);
 
-// Overload writing into a caller-provided MutSpan, returning the written prefix subspan.
 [[nodiscard]] MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha,
                                                          MutSpan<PresentedPose> out, bool clear_teleported = true);
 
-// Camera pose for decoupled high-Hz presentation interpolation.
-// When `use_orbit_se3` is true, InterpolateCamera performs true SE(3) spherical orbit-arc
-// quaternion SLERP around `target` (preserving constant orbit radius with zero chord shrinkage).
-// Any change in `cut_epoch` snaps immediately to `curr`.
+// When use_orbit_se3 is true, SLERPs around target to preserve orbit radius. cut_epoch changes snap.
 struct CameraState {
     Vec3 position{0.0f, 0.0f, 0.0f};
     f32 yaw_rad = 0.0f;
@@ -111,12 +98,9 @@ struct CameraState {
     bool use_orbit_se3 = false;
 };
 
-// Shortest-arc angular + SE(3) spherical orbit-arc camera interpolation;
-// snaps immediately when `teleported` is true or `prev.cut_epoch != curr.cut_epoch`.
 [[nodiscard]] CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, bool teleported,
                                             f32 alpha) noexcept;
 
-// Sprite presentation pose with smooth spatial interpolation and discrete cel flips.
 struct SpriteCelState {
     Vec3 position{0.0f, 0.0f, 0.0f};
     Vec2 scale{1.0f, 1.0f};
@@ -127,12 +111,9 @@ struct SpriteCelState {
     bool skip_motion_interp = false;
 };
 
-// Interpolates sprite position/scale smoothly while flipping cel_index and flip flags discretely.
-// Snaps immediately on `teleported`, `prev.cut_epoch != curr.cut_epoch`, or `skip_motion_interp`.
 [[nodiscard]] SpriteCelState InterpolateSpriteCel(const SpriteCelState& prev, const SpriteCelState& curr,
                                                   bool teleported, f32 alpha) noexcept;
 
-// Translucent / scrolling-UV surface record (waterfalls, rivers, haze) with explicit motion opt-out.
 struct ScrollingSurfaceState {
     Vec3 position{0.0f, 0.0f, 0.0f};
     Vec2 uv_offset{0.0f, 0.0f};
@@ -142,7 +123,6 @@ struct ScrollingSurfaceState {
     bool skip_motion_interp = false;
 };
 
-// Interpolates translucent scrolling-UV surfaces across [0, 1) UV wrap seams unless `skip_motion_interp` is set.
 [[nodiscard]] ScrollingSurfaceState InterpolateScrollingSurface(const ScrollingSurfaceState& prev,
                                                                 const ScrollingSurfaceState& curr, bool teleported,
                                                                 f32 alpha) noexcept;
@@ -152,9 +132,6 @@ inline constexpr f32 kDefaultGuardBandMargin = 0.1f;
 inline constexpr f32 kDefaultCullNearZ = 0.05f;
 inline constexpr f32 kDefaultCullFarZ = 1000.0f;
 
-// Hor+ projection parameters for any positive finite viewport aspect ratio.
-// Guard-band margins are fractional extensions applied to frustum half-slopes,
-// so horizontal world-space margin scales naturally with aspect ratio.
 struct ViewportProjection {
     f32 aspect_ratio = kBaseAspectRatio;
     f32 vertical_fov_rad = 1.0f;
@@ -163,18 +140,12 @@ struct ViewportProjection {
     f32 guard_band_margin_y = kDefaultGuardBandMargin;
 };
 
-// Computes a Hor+ projection keeping vertical FOV constant across all positive finite
-// aspects (portrait, square, standard, wide, ultrawide, and arbitrary resize).
-// Zero or non-finite dimensions fall back to kBaseAspectRatio.
 [[nodiscard]] ViewportProjection ComputeViewportProjection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
                                                            f32 guard_band = kDefaultGuardBandMargin) noexcept;
 
-// Tests a sphere in right-handed view space (-Z forward) against the frustum expanded
-// by guard_band_margin_x and guard_band_margin_y.
 [[nodiscard]] bool IsSphereVisible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius,
                                    f32 near_z = kDefaultCullNearZ, f32 far_z = kDefaultCullFarZ) noexcept;
 
-// Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
 struct StepResult {
     u32 sim_ticks = 0u;
     f64 alpha = 0.0;
@@ -203,8 +174,6 @@ private:
     f64 m_accumulator = 0.0;
 };
 
-// Lock-free late-latch input buffer: captures freshest platform input right before tick/present
-// when enabled; cleanly bypassed in deterministic/vanilla modes.
 using LateLatchInput = sim::LateInputLatch;
 
 } // namespace client

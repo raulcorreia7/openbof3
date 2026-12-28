@@ -1,8 +1,5 @@
 #pragma once
 
-// Declarative mod widget layout, rendering into ArenaUIDrawList on OverlayBand::ModWidgets,
-// hit-tested pointer and keyboard/gamepad interaction, and generation-scoped invalidation.
-
 #include <engine/client/ui/overlay_stack.hpp>
 #include <engine/client/ui/ui.hpp>
 #include <engine/core/scalars.hpp>

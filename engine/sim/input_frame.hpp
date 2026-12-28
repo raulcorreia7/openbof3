@@ -1,8 +1,5 @@
 #pragma once
 
-// Canonical deterministic per-tick input frame for fixed-step simulation,
-// rollback replay, and lockstep synchronization.
-
 #include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>

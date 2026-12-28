@@ -1,8 +1,5 @@
 #pragma once
 
-// Transport-agnostic release updater, Atom XML fallback, pending update staging,
-// SHA-256 verification, and component manifest planning.
-
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -192,14 +189,12 @@ struct ComponentUpdatePlan {
     std::vector<ComponentPlanItem> items;
 };
 
-// Version parsing, comparison, and player-facing changelog formatting.
 [[nodiscard]] core::Opt<SemanticVersion> ParseVersion(core::StrView text);
 [[nodiscard]] core::i32 CompareVersions(const SemanticVersion& lhs, const SemanticVersion& rhs) noexcept;
 [[nodiscard]] core::i32 CompareVersions(core::StrView lhs, core::StrView rhs) noexcept;
 [[nodiscard]] core::Str StripVersionBuildMetadata(core::StrView version);
 [[nodiscard]] core::Str FormatPlayerChangelog(core::StrView raw_notes, core::usize max_chars = 0u);
 
-// Channel, URL, and SHA-256 verification helpers.
 [[nodiscard]] bool IsValidUpdateChannel(core::StrView channel) noexcept;
 [[nodiscard]] bool IsValidRepositorySlug(core::StrView repository) noexcept;
 [[nodiscard]] bool IsAllowedUpdateUrl(core::StrView url, bool allow_custom_source) noexcept;
@@ -208,7 +203,6 @@ struct ComponentUpdatePlan {
 [[nodiscard]] bool VerifySha256Hex(core::ByteSpan data, core::StrView expected_hex) noexcept;
 [[nodiscard]] core::Opt<core::Str> ParseChecksumForAsset(core::StrView sums_text, core::StrView asset_name);
 
-// Canonical signed metadata verification and mandatory fail-closed apply.
 [[nodiscard]] core::Expected<core::Str, core::Str>
 CanonicalizeSignedUpdateMetadata(const SignedUpdateMetadata& metadata);
 [[nodiscard]] core::Expected<void, core::Str>
@@ -219,7 +213,6 @@ VerifySignedUpdateMetadata(const SignedUpdateMetadata& metadata, core::ByteSpan 
                                                           const UpdateApplyCommitFn& commit,
                                                           core::Opt<core::u32> expected_abi_version = std::nullopt);
 
-// Release feed parsing and transport-agnostic update check (with HTTP 403 Atom XML fallback).
 [[nodiscard]] core::Expected<UpdateFetchResponse, core::Str> FetchBounded(core::StrView url, core::usize max_bytes,
                                                                           bool allow_custom_source,
                                                                           const UpdateStreamFetchFn& stream_fetch);
@@ -233,7 +226,6 @@ ParseReleasesAtomXml(core::StrView xml, core::StrView tag_prefix = "v", core::St
 [[nodiscard]] UpdateCheckResult CheckForUpdateStreaming(const UpdateSourceConfig& config, core::StrView current_version,
                                                         const UpdateStreamFetchFn& stream_fetch);
 
-// Component manifest parsing and update planning.
 [[nodiscard]] core::Opt<ComponentKind> ParseComponentKind(core::StrView text) noexcept;
 [[nodiscard]] core::Expected<ComponentManifest, core::Str> ParseComponentManifestToml(core::StrView toml_text,
                                                                                       bool allow_custom_source = false);
@@ -243,7 +235,6 @@ PlanComponentUpdates(const ComponentManifest& manifest, core::Span<const Install
                      core::Span<const ComponentKind> selected_kinds = {},
                      core::Opt<core::u32> expected_abi_version = std::nullopt, bool allow_custom_source = false);
 
-// Pending next-launch update staging records (pending_update.toml) and fail-closed apply.
 [[nodiscard]] core::Str SerializePendingUpdateToml(const PendingUpdateRecord& record);
 [[nodiscard]] core::Expected<PendingUpdateRecord, core::Str> ParsePendingUpdateToml(core::StrView toml_text);
 [[nodiscard]] core::Expected<void, core::Str> ValidatePendingUpdate(const PendingUpdateRecord& record);

@@ -1,8 +1,5 @@
 #pragma once
 
-// Deterministic lockstep and rollback input synchronization, redundant input bundles,
-// and 128-tick checkpoint hash ring for exact-tick desync detection.
-
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 #include <engine/net/protocol.hpp>
@@ -77,16 +74,12 @@ public:
 
     void Reset() noexcept;
 
-    // Records local input at `frame.tick + input_delay_ticks` and returns a redundant trailing bundle.
     [[nodiscard]] Expected<std::vector<byte>, PacketError> SubmitLocalInput(NetInputFrame frame);
 
-    // Processes an incoming redundant input bundle from `peer_index` and tracks earliest misprediction.
     [[nodiscard]] PacketError ReceiveRemoteBundle(u8 peer_index, ByteSpan bundle);
 
-    // Produces confirmed or predicted inputs for `tick` across all active peers.
     void BuildTickInputs(u64 tick, std::array<NetInputFrame, kMaxPeers>& out_frames);
 
-    // Marks `tick` as simulated and records optional periodic checkpoint hash into the 128-tick ring.
     void MarkTickSimulated(u64 tick) noexcept;
     void AcknowledgeRollback(u64 rewind_tick) noexcept;
 

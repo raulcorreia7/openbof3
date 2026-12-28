@@ -1,8 +1,5 @@
 #pragma once
 
-// Portable datagram transport interface, trust policy, deterministic loopback fault simulator,
-// and UDP transport factory. Zero OS socket headers in this header.
-
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 #include <engine/net/protocol.hpp>
@@ -126,7 +123,6 @@ public:
     void AdvanceMs(u64 delta_ms);
     [[nodiscard]] u64 NowMs() const noexcept;
 
-    // Directly injects a raw datagram for targeted fault tests (bypassing SendTo size cap if desired).
     void InjectRawPacket(Endpoint from, Endpoint to, ByteSpan datagram, u64 delay_ms = 0u);
 
     [[nodiscard]] u64 DroppedByLoss() const noexcept;

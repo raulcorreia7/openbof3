@@ -1,7 +1,6 @@
 #include "archive_internal.hpp"
 
 #include <algorithm>
-#include <unordered_set>
 
 namespace io {
 namespace {
@@ -39,11 +38,13 @@ bool RemoveSectionImpl(std::vector<SaveSection>& sections, std::string_view ns, 
 namespace io::detail {
 
 Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSlotRecord>& slots) {
-    std::unordered_set<std::string_view> seen;
+    std::vector<std::string_view> seen;
     seen.reserve(slots.size());
     for (const SaveSlotRecord& slot : slots) {
         if (slot.id.empty()) return std::unexpected(SaveArchiveError::InvalidSection);
-        if (!seen.insert(slot.id).second) return std::unexpected(SaveArchiveError::DuplicateSlotID);
+        const auto pos = std::ranges::lower_bound(seen, slot.id);
+        if (pos != seen.end() && *pos == slot.id) return std::unexpected(SaveArchiveError::DuplicateSlotID);
+        seen.insert(pos, slot.id);
     }
     return {};
 }

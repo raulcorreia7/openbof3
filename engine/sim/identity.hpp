@@ -1,9 +1,6 @@
 #pragma once
 
-// Canonical deterministic SimulationIdentity digest over ordered resolved packs,
-// startup settings, runtime-global settings, and frozen registry state.
-// Intentionally excludes runtime-per-user local preferences so presentation-only
-// user changes never invalidate simulation replay or rollback history.
+// Excludes runtime-per-user settings so presentation-only changes never invalidate replay or rollback.
 
 #include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
@@ -51,12 +48,6 @@ inline void AppendDigest(std::vector<core::byte>& out, const core::SHA256Digest&
 
 } // namespace internal
 
-// Computes the order-sensitive simulation identity digest over:
-//   1. Ordered resolved pack list [(id, sha256)]
-//   2. Startup settings digest
-//   3. Runtime-global settings digest
-//   4. Frozen registry map digest
-// Runtime-per-user local settings are excluded by construction.
 [[nodiscard]] inline SimulationIdentity ComputeSimulationIdentity(
     core::Span<const PackIdentityEntry> ordered_packs, const core::SHA256Digest& startup_settings_digest,
     const core::SHA256Digest& runtime_global_settings_digest, const core::SHA256Digest& frozen_registry_digest) {
@@ -82,8 +73,6 @@ inline void AppendDigest(std::vector<core::byte>& out, const core::SHA256Digest&
     return SimulationIdentity{.digest = core::Sha256(core::ByteSpan{payload})};
 }
 
-// Convenience overload hashing canonical byte slices for startup settings,
-// runtime-global settings, and frozen registry state via core::Sha256.
 [[nodiscard]] inline SimulationIdentity ComputeSimulationIdentity(core::Span<const PackIdentityEntry> ordered_packs,
                                                                   core::ByteSpan startup_settings_bytes,
                                                                   core::ByteSpan runtime_global_settings_bytes,

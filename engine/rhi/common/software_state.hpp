@@ -1,7 +1,5 @@
 #pragma once
 
-// Shared state, resource, pipeline, and command helpers for software/stub RHI backends.
-
 #include <engine/core/hash.hpp>
 #include <engine/rhi/rhi.hpp>
 
