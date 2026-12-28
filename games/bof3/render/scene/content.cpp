@@ -180,14 +180,57 @@ void SceneHost::AttachContentFromServices(const sdk::HostServiceTable* services)
     }
 
     if (m_content != nullptr) {
-        m_catalog_view = bof3::core::CatalogView(*m_content);
         const usize latin_idx = std::to_underlying(UIArt::Latin);
         if (latin_idx < m_content->art.size()) {
             m_render_subhost->font_metrics = ui::BuildFontMetrics(m_content->art[latin_idx]);
         }
-    } else {
-        m_catalog_view = {};
     }
+    HydrateCatalogSubsystems();
+}
+
+void SceneHost::BuildRetailBaselineCatalog(sim::PrototypeDb& out_db, bof3::core::StableIdRegistry& out_ids) const {
+    out_db.clear();
+    out_ids.Clear();
+    bof3::core::SeedRetailPrototypes(m_content, out_db, &out_ids);
+
+    story::ProgramRegistry<story::boss::BossEncounter> baseline_bosses{};
+    story::boss::RegisterAllBosses(baseline_bosses);
+    story::boss::SeedBossPrototypes(baseline_bosses, out_db, &out_ids);
+
+    story::ProgramRegistry<story::spells::SpellProgram> baseline_spells{};
+    story::spells::RegisterAllSpells(baseline_spells);
+    story::spells::SeedSpellPrototypes(baseline_spells, out_db, &out_ids);
+}
+
+void SceneHost::CommitLiveCatalog(sim::PrototypeDb catalog, bof3::core::StableIdRegistry ids) {
+    if (!catalog.Frozen()) catalog.Freeze();
+    m_story_audio->live_catalog = std::move(catalog);
+    m_story_audio->stable_ids = std::move(ids);
+    if (m_content != nullptr) {
+        m_catalog_view = bof3::core::CatalogView(*m_content, m_story_audio->live_catalog, &m_story_audio->stable_ids);
+    } else {
+        m_catalog_view = bof3::core::CatalogView(m_story_audio->live_catalog, &m_story_audio->stable_ids);
+    }
+
+    m_story_audio->dragons = party::DragonCatalog{};
+    m_story_audio->dragons.HydrateFromCatalog(m_catalog_view);
+    m_story_audio->masters = party::MasterRoster{};
+    m_story_audio->masters.HydrateFromCatalog(m_catalog_view);
+
+    m_story_audio->bosses.Clear();
+    story::boss::RegisterAllBosses(m_story_audio->bosses);
+    story::boss::HydrateFromCatalog(m_story_audio->bosses, m_story_audio->live_catalog, &m_story_audio->stable_ids);
+
+    m_story_audio->bmagic.Clear();
+    story::spells::RegisterAllSpells(m_story_audio->bmagic);
+    story::spells::HydrateFromCatalog(m_story_audio->bmagic, m_story_audio->live_catalog, &m_story_audio->stable_ids);
+}
+
+void SceneHost::HydrateCatalogSubsystems() {
+    sim::PrototypeDb baseline{};
+    bof3::core::StableIdRegistry ids{};
+    BuildRetailBaselineCatalog(baseline, ids);
+    CommitLiveCatalog(std::move(baseline), std::move(ids));
 }
 
 void SceneHost::HydrateDefaultSpuBank() {

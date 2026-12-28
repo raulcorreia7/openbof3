@@ -101,16 +101,37 @@ template <class SignedDistFn>
     return out_count;
 }
 
-[[nodiscard]] core::usize ClipTriangleToScissor(const ClipVertex& a, const ClipVertex& b, const ClipVertex& c,
-                                                core::f32 sx0, core::f32 sy0, core::f32 sx1, core::f32 sy1,
+struct ScissorRectF {
+    core::f32 x0 = 0.0f;
+    core::f32 y0 = 0.0f;
+    core::f32 x1 = 0.0f;
+    core::f32 y1 = 0.0f;
+};
+
+struct ClipTriangle {
+    ClipVertex a{};
+    ClipVertex b{};
+    ClipVertex c{};
+};
+
+struct TriangleEmitContext {
+    core::f32 inv_w = 1.0f;
+    core::f32 inv_h = 1.0f;
+    core::u32 tex_slot = 0u;
+    core::f32 tex_w = 1.0f;
+    core::f32 tex_h = 1.0f;
+    core::u32 layer = 0u;
+};
+
+[[nodiscard]] core::usize ClipTriangleToScissor(const ClipTriangle& tri, const ScissorRectF& scissor,
                                                 std::array<ClipVertex, kMaxClippedVerts>& out) noexcept {
-    std::array<ClipVertex, kMaxClippedVerts> buf_a{a, b, c};
+    std::array<ClipVertex, kMaxClippedVerts> buf_a{tri.a, tri.b, tri.c};
     std::array<ClipVertex, kMaxClippedVerts> buf_b{};
     core::usize n = ClipPolygonHalfPlane(buf_a, kVerticesPerTriangle, buf_b,
-                                         [sx0](const ClipVertex& v) noexcept { return v.x - sx0; });
-    n = ClipPolygonHalfPlane(buf_b, n, buf_a, [sx1](const ClipVertex& v) noexcept { return sx1 - v.x; });
-    n = ClipPolygonHalfPlane(buf_a, n, buf_b, [sy0](const ClipVertex& v) noexcept { return v.y - sy0; });
-    n = ClipPolygonHalfPlane(buf_b, n, out, [sy1](const ClipVertex& v) noexcept { return sy1 - v.y; });
+                                         [&scissor](const ClipVertex& v) noexcept { return v.x - scissor.x0; });
+    n = ClipPolygonHalfPlane(buf_b, n, buf_a, [&scissor](const ClipVertex& v) noexcept { return scissor.x1 - v.x; });
+    n = ClipPolygonHalfPlane(buf_a, n, buf_b, [&scissor](const ClipVertex& v) noexcept { return v.y - scissor.y0; });
+    n = ClipPolygonHalfPlane(buf_b, n, out, [&scissor](const ClipVertex& v) noexcept { return scissor.y1 - v.y; });
     return n;
 }
 
@@ -147,23 +168,21 @@ void AppendUnpremultipliedImage(const RmlTexture& tex, core::u32 layer, sim::Ren
     out_frame.images.push_back(std::move(img));
 }
 
-void EmitTriangleToFrame(const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc, core::f32 inv_w,
-                         core::f32 inv_h, core::u32 tex_slot, core::f32 tex_w, core::f32 tex_h, core::u32 layer,
-                         sim::RenderFrameOutput& out_frame) {
+void EmitTriangleToFrame(const ClipTriangle& src, const TriangleEmitContext& ctx, sim::RenderFrameOutput& out_frame) {
     sim::RenderTriangle tri{};
-    tri.a = core::Vec2{va.x * inv_w, va.y * inv_h};
-    tri.b = core::Vec2{vb.x * inv_w, vb.y * inv_h};
-    tri.c = core::Vec2{vc.x * inv_w, vc.y * inv_h};
-    tri.rgba = va.rgba;
-    tri.rgba_b = vb.rgba;
-    tri.rgba_c = vc.rgba;
+    tri.a = core::Vec2{src.a.x * ctx.inv_w, src.a.y * ctx.inv_h};
+    tri.b = core::Vec2{src.b.x * ctx.inv_w, src.b.y * ctx.inv_h};
+    tri.c = core::Vec2{src.c.x * ctx.inv_w, src.c.y * ctx.inv_h};
+    tri.rgba = src.a.rgba;
+    tri.rgba_b = src.b.rgba;
+    tri.rgba_c = src.c.rgba;
     tri.has_vertex_colors = true;
-    tri.layer = layer;
-    tri.texture = tex_slot;
-    if (tex_slot != 0u) {
-        tri.uv_a = core::Vec2{va.u * tex_w, va.v * tex_h};
-        tri.uv_b = core::Vec2{vb.u * tex_w, vb.v * tex_h};
-        tri.uv_c = core::Vec2{vc.u * tex_w, vc.v * tex_h};
+    tri.layer = ctx.layer;
+    tri.texture = ctx.tex_slot;
+    if (ctx.tex_slot != 0u) {
+        tri.uv_a = core::Vec2{src.a.u * ctx.tex_w, src.a.v * ctx.tex_h};
+        tri.uv_b = core::Vec2{src.b.u * ctx.tex_w, src.b.v * ctx.tex_h};
+        tri.uv_c = core::Vec2{src.c.u * ctx.tex_w, src.c.v * ctx.tex_h};
     }
     out_frame.triangles.push_back(tri);
 }
@@ -1224,8 +1243,15 @@ void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& 
         }
     }
 
-    const core::f32 inv_w = 1.0f / static_cast<core::f32>(viewport_width);
-    const core::f32 inv_h = 1.0f / static_cast<core::f32>(viewport_height);
+    const TriangleEmitContext emit_ctx{
+        .inv_w = 1.0f / static_cast<core::f32>(viewport_width),
+        .inv_h = 1.0f / static_cast<core::f32>(viewport_height),
+        .tex_slot = tex_slot,
+        .tex_w = tex_w,
+        .tex_h = tex_h,
+        .layer = layer,
+    };
+    const ScissorRectF scissor_rect{scissor.x0, scissor.y0, scissor.x1, scissor.y1};
     const auto make_clip = [&cmd](const RmlVertex& v) noexcept {
         return ClipVertex{
             .x = v.x + cmd.translate_x,
@@ -1242,19 +1268,19 @@ void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& 
         const core::u32 ic = rml_frame.indices[cmd.index_offset + i + 2u];
         if (ia >= cmd.vertex_count || ib >= cmd.vertex_count || ic >= cmd.vertex_count) continue;
 
-        const ClipVertex ca = make_clip(rml_frame.vertices[cmd.vertex_offset + ia]);
-        const ClipVertex cb = make_clip(rml_frame.vertices[cmd.vertex_offset + ib]);
-        const ClipVertex cc = make_clip(rml_frame.vertices[cmd.vertex_offset + ic]);
+        const ClipTriangle src{
+            .a = make_clip(rml_frame.vertices[cmd.vertex_offset + ia]),
+            .b = make_clip(rml_frame.vertices[cmd.vertex_offset + ib]),
+            .c = make_clip(rml_frame.vertices[cmd.vertex_offset + ic]),
+        };
         if (!scissor.enabled) {
-            EmitTriangleToFrame(ca, cb, cc, inv_w, inv_h, tex_slot, tex_w, tex_h, layer, out_frame);
+            EmitTriangleToFrame(src, emit_ctx, out_frame);
             continue;
         }
         std::array<ClipVertex, kMaxClippedVerts> clipped{};
-        const core::usize clipped_n =
-            ClipTriangleToScissor(ca, cb, cc, scissor.x0, scissor.y0, scissor.x1, scissor.y1, clipped);
+        const core::usize clipped_n = ClipTriangleToScissor(src, scissor_rect, clipped);
         for (core::usize k = 1u; k + 1u < clipped_n; ++k) {
-            EmitTriangleToFrame(clipped[0], clipped[k], clipped[k + 1u], inv_w, inv_h, tex_slot, tex_w, tex_h, layer,
-                                out_frame);
+            EmitTriangleToFrame(ClipTriangle{clipped[0], clipped[k], clipped[k + 1u]}, emit_ctx, out_frame);
         }
     }
 }

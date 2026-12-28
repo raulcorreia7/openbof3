@@ -1,30 +1,25 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/raii/unique_resource.hpp>
-#include <engine/core/strings.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <mutex>
 
+// Reuse canonical level/channel names, parsers, filter logic, and level atomics.
+#if !defined(__EMSCRIPTEN__)
+  #define __EMSCRIPTEN__ 1
+  #include "filter.cpp"
+  #undef __EMSCRIPTEN__
+#else
+  #include "filter.cpp"
+#endif
+
 namespace core {
 
 namespace {
 
-constexpr u8 kInheritLevel = 0xFFu;
-
-constexpr std::array<ZStrView, kLogChannelCount> kChannelNames = {
-    ZStrView{"engine"}, ZStrView{"rhi"},   ZStrView{"audio"},  ZStrView{"vfs"},      ZStrView{"mods"},
-    ZStrView{"game"},   ZStrView{"field"}, ZStrView{"battle"}, ZStrView{"scenario"}, ZStrView{"hotreload"},
-};
-
-struct LogState {
-    std::atomic<u8> global_level{static_cast<u8>(LogLevel::Info)};
-    std::array<std::atomic<u8>, kLogChannelCount> channel_levels = {
-        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
-        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
-    };
-
+struct LogSinkState {
     std::atomic<u64> log_sequence{0};
     std::mutex sink_mutex;
     StructuredLogSink structured_sink = nullptr;
@@ -37,8 +32,8 @@ struct LogState {
     raii::UniqueResource<std::FILE*, FileCloser> log_file{};
 };
 
-LogState& GetLogState() noexcept {
-    static LogState state{};
+LogSinkState& GetLogSinkState() noexcept {
+    static LogSinkState state{};
     return state;
 }
 
@@ -58,7 +53,7 @@ void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView me
     const ZStrView ch_name = LogChannelName(channel);
     const ZStrView lvl_name = LogLevelName(level);
     const ZStrView cat = category.empty() ? ch_name : category;
-    LogState& state = GetLogState();
+    LogSinkState& state = GetLogSinkState();
     const u64 seq = state.log_sequence.fetch_add(1, std::memory_order_relaxed);
 
     std::lock_guard lock(state.sink_mutex);
@@ -76,184 +71,31 @@ void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView me
     }
 }
 
-bool parse_filter_token(StrView token, Opt<LogLevel>& next_global,
-                        std::array<Opt<LogLevel>, kLogChannelCount>& next_channels) noexcept {
-    const usize eq = token.find('=');
-    if (eq == StrView::npos) {
-        const auto lvl = ParseLogLevel(token);
-        if (!lvl) return false;
-        next_global = *lvl;
-        return true;
-    }
-    const StrView key = TrimAscii(token.substr(0, eq));
-    const StrView val = TrimAscii(token.substr(eq + 1));
-    const auto lvl = ParseLogLevel(val);
-    if (!lvl) return false;
-    if (EqualsIgnoreCaseAscii(key, "all") || key == "*") {
-        next_global = *lvl;
-        return true;
-    }
-    const auto ch = ParseLogChannel(key);
-    if (!ch) return false;
-    next_channels[static_cast<usize>(*ch)] = *lvl;
-    return true;
-}
-
 } // namespace
 
-ZStrView LogChannelName(LogChannel channel) noexcept {
-    const auto idx = static_cast<usize>(channel);
-    return idx < kLogChannelCount ? kChannelNames[idx] : ZStrView{"engine"};
-}
-
-ZStrView LogLevelName(LogLevel level) noexcept {
-    switch (level) {
-    case LogLevel::Trace:
-        return ZStrView{"trace"};
-    case LogLevel::Debug:
-        return ZStrView{"debug"};
-    case LogLevel::Info:
-        return ZStrView{"info"};
-    case LogLevel::Warn:
-        return ZStrView{"warn"};
-    case LogLevel::Error:
-        return ZStrView{"error"};
-    case LogLevel::Off:
-        return ZStrView{"off"};
-    }
-    return ZStrView{"info"};
-}
-
-Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
-    const StrView trimmed = TrimAscii(name);
-    for (usize i = 0; i < kLogChannelCount; ++i) {
-        if (EqualsIgnoreCaseAscii(trimmed, kChannelNames[i].View())) {
-            return static_cast<LogChannel>(i);
-        }
-    }
-    return std::nullopt;
-}
-
-Opt<LogLevel> ParseLogLevel(StrView name) noexcept {
-    const StrView trimmed = TrimAscii(name);
-    if (EqualsIgnoreCaseAscii(trimmed, "trace")) return LogLevel::Trace;
-    if (EqualsIgnoreCaseAscii(trimmed, "debug")) return LogLevel::Debug;
-    if (EqualsIgnoreCaseAscii(trimmed, "info")) return LogLevel::Info;
-    if (EqualsIgnoreCaseAscii(trimmed, "warn") || EqualsIgnoreCaseAscii(trimmed, "warning")) return LogLevel::Warn;
-    if (EqualsIgnoreCaseAscii(trimmed, "error")) return LogLevel::Error;
-    if (EqualsIgnoreCaseAscii(trimmed, "off") || EqualsIgnoreCaseAscii(trimmed, "none")) return LogLevel::Off;
-    return std::nullopt;
-}
-
 void SetStructuredLogSink(StructuredLogSink sink, void* user_data) noexcept {
-    LogState& state = GetLogState();
+    LogSinkState& state = GetLogSinkState();
     std::lock_guard lock(state.sink_mutex);
     state.structured_sink = sink;
     state.structured_sink_ud = sink != nullptr ? user_data : nullptr;
 }
 
 bool SetLogFile(StrView path) noexcept {
-    LogState& state = GetLogState();
+    LogSinkState& state = GetLogSinkState();
     std::lock_guard lock(state.sink_mutex);
     state.log_file.Reset();
     if (path.empty()) return true;
     const Str path_str(path);
     std::FILE* f = std::fopen(path_str.c_str(), "ab");
     if (f == nullptr) return false;
-    state.log_file = raii::MakeUniqueResource(f, LogState::FileCloser{});
+    state.log_file = raii::MakeUniqueResource(f, LogSinkState::FileCloser{});
     return true;
 }
 
 void CloseLogFile() noexcept {
-    LogState& state = GetLogState();
+    LogSinkState& state = GetLogSinkState();
     std::lock_guard lock(state.sink_mutex);
     state.log_file.Reset();
-}
-
-void SetLogLevel(LogLevel min_level) noexcept {
-    GetLogState().global_level.store(static_cast<u8>(min_level), std::memory_order_release);
-}
-
-LogLevel GetLogLevel() noexcept {
-    return static_cast<LogLevel>(GetLogState().global_level.load(std::memory_order_acquire));
-}
-
-void SetChannelLogLevel(LogChannel channel, LogLevel min_level) noexcept {
-    const auto idx = static_cast<usize>(channel);
-    if (idx < kLogChannelCount) {
-        GetLogState().channel_levels[idx].store(static_cast<u8>(min_level), std::memory_order_release);
-    }
-}
-
-void ClearChannelLogLevel(LogChannel channel) noexcept {
-    const auto idx = static_cast<usize>(channel);
-    if (idx < kLogChannelCount) {
-        GetLogState().channel_levels[idx].store(kInheritLevel, std::memory_order_release);
-    }
-}
-
-Opt<LogLevel> GetChannelLogLevel(LogChannel channel) noexcept {
-    const auto idx = static_cast<usize>(channel);
-    if (idx >= kLogChannelCount) return std::nullopt;
-    const u8 raw = GetLogState().channel_levels[idx].load(std::memory_order_acquire);
-    if (raw == kInheritLevel) return std::nullopt;
-    return static_cast<LogLevel>(raw);
-}
-
-LogLevel EffectiveLogLevel(LogChannel channel) noexcept {
-    LogState& state = GetLogState();
-    const auto idx = static_cast<usize>(channel);
-    if (idx < kLogChannelCount) {
-        const u8 raw = state.channel_levels[idx].load(std::memory_order_acquire);
-        if (raw != kInheritLevel) {
-            return static_cast<LogLevel>(raw);
-        }
-    }
-    return static_cast<LogLevel>(state.global_level.load(std::memory_order_acquire));
-}
-
-void ResetLogLevels() noexcept {
-    LogState& state = GetLogState();
-    state.global_level.store(static_cast<u8>(LogLevel::Info), std::memory_order_release);
-    for (auto& lvl : state.channel_levels) {
-        lvl.store(kInheritLevel, std::memory_order_release);
-    }
-}
-
-bool ApplyLogFilter(StrView spec) noexcept {
-    const StrView trimmed = TrimAscii(spec);
-    if (trimmed.empty()) return false;
-
-    Opt<LogLevel> next_global{};
-    std::array<Opt<LogLevel>, kLogChannelCount> next_channels{};
-
-    usize pos = 0;
-    bool parsed_any = false;
-    while (pos <= trimmed.size()) {
-        usize end = trimmed.find_first_of(",;", pos);
-        if (end == StrView::npos) end = trimmed.size();
-        const StrView token = TrimAscii(trimmed.substr(pos, end - pos));
-        if (!token.empty()) {
-            parsed_any = true;
-            if (!parse_filter_token(token, next_global, next_channels)) return false;
-        }
-        if (end == trimmed.size()) break;
-        pos = end + 1;
-    }
-
-    if (!parsed_any) return false;
-    if (next_global) SetLogLevel(*next_global);
-    for (usize i = 0; i < kLogChannelCount; ++i) {
-        if (next_channels[i]) SetChannelLogLevel(static_cast<LogChannel>(i), *next_channels[i]);
-    }
-    return true;
-}
-
-bool ShouldLog(LogChannel channel, LogLevel level) noexcept {
-    if (level == LogLevel::Off) return false;
-    const LogLevel min_level = EffectiveLogLevel(channel);
-    if (min_level == LogLevel::Off) return false;
-    return static_cast<u8>(level) >= static_cast<u8>(min_level);
 }
 
 void LogEmit(LogChannel channel, LogLevel level, StrView message, cstr file, u32 line) noexcept {

@@ -47,12 +47,14 @@ int EvalDragonTrialTargetLevel(int base_level, int party_avg_level, int world_ti
 }
 
 core::i64 EvalTrueHit2RN(core::i64 pct) noexcept {
+    constexpr core::i64 kHalfPercent = kPercent / 2;
+    constexpr core::i64 kQuarterPercent = kPercent / 4;
     const core::i64 p = std::clamp<core::i64>(pct, 0, kPercent);
-    if (p <= 50) {
-        return ((p * p) + 25) / 50;
+    if (p <= kHalfPercent) {
+        return ((p * p) + kQuarterPercent) / kHalfPercent;
     }
     const core::i64 inv = kPercent - p;
-    return kPercent - (((inv * inv) + 25) / 50);
+    return kPercent - (((inv * inv) + kQuarterPercent) / kHalfPercent);
 }
 
 core::i64 EvalTrueHitAboveHalf(core::i64 pct) noexcept {
@@ -205,14 +207,15 @@ std::array<core::u8, kEncounterSlotCount> ApplySpawnChanceDelta(int delta) noexc
         const int mag = std::min(-delta, kMaxDeltaMag);
         for (core::usize i = 1U; i < chances.size(); ++i) {
             const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
-            chances[i] = static_cast<core::u8>(std::clamp(base - (mag * kShrinkStep[i]), 0, 0x10));
+            chances[i] =
+                static_cast<core::u8>(std::clamp(base - (mag * kShrinkStep[i]), 0, static_cast<int>(kFullChance)));
         }
         return chances;
     }
     const int boost = std::min<int>(delta, kMaxDeltaMag);
     for (core::usize i = kBoostSlotStart; i < chances.size(); ++i) {
         const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
-        chances[i] = static_cast<core::u8>(std::clamp(base + (boost * 2), 0, 0x10));
+        chances[i] = static_cast<core::u8>(std::clamp(base + (boost * 2), 0, static_cast<int>(kFullChance)));
     }
     return chances;
 }
@@ -229,9 +232,10 @@ std::array<core::u8, kEncounterSlotCount> ComputeEncounterSpawnChances(int /*sca
         const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
         if (wt == 0) return kClassicEncounterSpawnChances;
         constexpr core::usize kTaperSlotStart = 3u;
+        constexpr core::u8 kFullChance = 0x10u;
         constexpr std::array<int, 5u> kAdaptiveSlotCeilings{14, 13, 11, 9, 7};
         std::array<core::u8, kEncounterSlotCount> chances = kClassicEncounterSpawnChances;
-        chances[0] = 0x10u;
+        chances[0] = kFullChance;
         const double frac = static_cast<double>(wt) / static_cast<double>(kWorldTierMax);
         for (core::usize i = kTaperSlotStart; i < chances.size(); ++i) {
             const int base = static_cast<int>(kClassicEncounterSpawnChances[i]);
@@ -270,21 +274,37 @@ int RollDynamicReinforcementCount(int world_tier, int enemy_pack_scaling, core::
     const int wt = std::clamp(world_tier, kWorldTierMin, kWorldTierMax);
     if (wt <= 0) return 0;
 
-    core::u64 z = (battle_seed ^ (static_cast<core::u64>(wt) * kSplitMixGamma)) + kSplitMixGamma;
-    z = (z ^ (z >> 30u)) * kSplitMixMul1;
-    z = (z ^ (z >> 27u)) * kSplitMixMul2;
-    const core::u64 roll = (z ^ (z >> 31u)) % 100u;
+    constexpr unsigned kSplitMixShift1 = 30u;
+    constexpr unsigned kSplitMixShift2 = 27u;
+    constexpr unsigned kSplitMixShift3 = 31u;
+    constexpr int kWtBand1Max = 4;
+    constexpr int kWtBand2Max = 9;
+    constexpr int kWtBand3Max = 14;
+    constexpr core::usize kThresholdCount = 3u;
+    constexpr int kMaxTierReinforcements = 3;
+    constexpr std::array<core::u64, kThresholdCount> kBand1Thresholds{55u, 90u, 100u};
+    constexpr std::array<core::u64, kThresholdCount> kBand2Thresholds{30u, 75u, 95u};
+    constexpr std::array<core::u64, kThresholdCount> kBand3Thresholds{20u, 55u, 85u};
+    constexpr std::array<core::u64, kThresholdCount> kBand4Thresholds{15u, 40u, 75u};
 
-    if (wt <= 4) {
-        return roll < 55u ? 0 : (roll < 90u ? 1 : 2);
+    core::u64 z = (battle_seed ^ (static_cast<core::u64>(wt) * kSplitMixGamma)) + kSplitMixGamma;
+    z = (z ^ (z >> kSplitMixShift1)) * kSplitMixMul1;
+    z = (z ^ (z >> kSplitMixShift2)) * kSplitMixMul2;
+    const core::u64 roll = (z ^ (z >> kSplitMixShift3)) % static_cast<core::u64>(kPercent);
+
+    if (wt <= kWtBand1Max) {
+        if (roll < kBand1Thresholds[0]) return 0;
+        return roll < kBand1Thresholds[1] ? 1 : 2;
     }
-    if (wt <= 9) {
-        return roll < 30u ? 0 : (roll < 75u ? 1 : (roll < 95u ? 2 : 3));
-    }
-    if (wt <= 14) {
-        return roll < 20u ? 0 : (roll < 55u ? 1 : (roll < 85u ? 2 : 3));
-    }
-    return roll < 15u ? 0 : (roll < 40u ? 1 : (roll < 75u ? 2 : 3));
+    const auto pick_count = [roll](const std::array<core::u64, kThresholdCount>& thresholds) noexcept {
+        if (roll < thresholds[0]) return 0;
+        if (roll < thresholds[1]) return 1;
+        if (roll < thresholds[2]) return 2;
+        return kMaxTierReinforcements;
+    };
+    if (wt <= kWtBand2Max) return pick_count(kBand2Thresholds);
+    if (wt <= kWtBand3Max) return pick_count(kBand3Thresholds);
+    return pick_count(kBand4Thresholds);
 }
 
 int FieldRegenPresetPercent(int mode, bool& matched) noexcept {
@@ -497,7 +517,7 @@ core::i32 PartyEdgePercent(core::i32 setting_pct) noexcept {
     if (setting_pct <= 0) {
         return 0;
     }
-    const core::i64 mag = static_cast<core::i64>(setting_pct);
+    const auto mag = static_cast<core::i64>(setting_pct);
     constexpr core::i64 kHalf = kPercent / 2;
     if (mag > (std::numeric_limits<core::i64>::max() - kHalf) / kPartyEdgeMaxPct) {
         return kPartyEdgeMaxPct;
@@ -537,13 +557,14 @@ core::i64 ApplyPartyDrainEdge(core::i64 sym_val, bool is_party, core::i32 settin
 }
 
 core::i64 ApplyLearnRatePercent(core::i64 denom, core::i32 pct) noexcept {
+    constexpr core::i64 kMaxLearnDenom = 255;
     if (pct <= 0) {
         return 0;
     }
     if (pct == kPercent) {
-        return denom <= 0 ? 0 : std::clamp<core::i64>(denom, 1, 255);
+        return denom <= 0 ? 0 : std::clamp<core::i64>(denom, 1, kMaxLearnDenom);
     }
-    const core::i64 wide = static_cast<core::i64>(pct);
+    const auto wide = static_cast<core::i64>(pct);
     if (denom <= 0) {
         return 0;
     }
@@ -551,7 +572,7 @@ core::i64 ApplyLearnRatePercent(core::i64 denom, core::i32 pct) noexcept {
     const core::i64 num = denom > (std::numeric_limits<core::i64>::max() - half) / kPercent
                               ? std::numeric_limits<core::i64>::max()
                               : ((denom * kPercent) + half);
-    return std::clamp<core::i64>(num / wide, 1, 255);
+    return std::clamp<core::i64>(num / wide, 1, kMaxLearnDenom);
 }
 
 core::i64 ApplyEscapeRatePercent(core::i64 value, core::i32 pct) noexcept {
@@ -697,13 +718,17 @@ core::i64 EvalLearnDenomSchedule(core::i64 denom, int attempts, int guarantee_at
 }
 
 core::i64 EvalLearnDenomSmooth(core::i64 denom, int attempts) noexcept {
+    constexpr int kSmoothGuaranteeAttempts = 4;
+    constexpr int kSmoothMaxShift = 7;
     const core::i64 start = std::min<core::i64>(denom, std::max<core::i64>(1, ((denom * 2) + 2) / 3));
-    return EvalLearnDenomSchedule(denom, attempts, 4, start, 7);
+    return EvalLearnDenomSchedule(denom, attempts, kSmoothGuaranteeAttempts, start, kSmoothMaxShift);
 }
 
 core::i64 EvalLearnDenomPity(core::i64 denom, int attempts) noexcept {
+    constexpr int kPityGuaranteeAttempts = 3;
+    constexpr int kPityMaxShift = 3;
     const core::i64 start = std::min<core::i64>(std::max<core::i64>(1, (denom + 1) / 2), 8);
-    return EvalLearnDenomSchedule(denom, attempts, 3, start, 3);
+    return EvalLearnDenomSchedule(denom, attempts, kPityGuaranteeAttempts, start, kPityMaxShift);
 }
 
 core::i64 EvalLearnDenomFast(core::i64 denom, int attempts) noexcept {

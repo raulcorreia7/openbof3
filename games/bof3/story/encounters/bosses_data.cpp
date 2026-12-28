@@ -1,8 +1,11 @@
 // [bof3:boss.registry] Boss encounter catalog (BOSS001..BOSS055).
 // Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/
 #include <bof3/story/encounters/bosses.hpp>
+#include <engine/core/checked.hpp>
 
+#include <algorithm>
 #include <array>
+#include <format>
 
 namespace bof3::story::boss {
 namespace {
@@ -447,6 +450,156 @@ constexpr std::array<BossSpec, kBossCount> kAllBossSpecs{{
 void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry) {
     for (const BossSpec& spec : kAllBossSpecs) {
         registry.Register(spec.boss_id, spec.name, ToBossEncounter(spec));
+    }
+}
+
+namespace {
+
+using bof3::core::CatalogView;
+using bof3::core::StableIdRegistry;
+
+[[nodiscard]] u32 ResolveBossNumericId(const ProgramRegistry<BossEncounter>& registry, const sim::PrototypeRecord& rec,
+                                       const StableIdRegistry* ids) noexcept {
+    if (const u32 explicit_id = CatalogView::ReadU32(rec, "boss_id", 0u); explicit_id != 0u) return explicit_id;
+    if (const u32 idx = CatalogView::ReadU32(rec, "index", 0u); idx != 0u) return idx;
+    if (const BossEncounter* by_name = registry.FindByName(rec.id); by_name != nullptr && by_name->boss_id != 0u) {
+        return by_name->boss_id;
+    }
+    if (ids != nullptr) {
+        if (const auto mapped = ids->FindNumericId("boss", rec.id); mapped.has_value()) return *mapped;
+    }
+    return StableIdRegistry::DeterministicCustomId("boss", rec.id);
+}
+
+void ApplyBossPartOverrides(const sim::PrototypeRecord& rec, BossEncounter& target) {
+    for (usize i = 0u; i < target.part_count && i < kMaxBossParts; ++i) {
+        const Str prefix = std::format("part_{}_", i);
+        const StrView pname = CatalogView::ReadStr(rec, prefix + "name");
+        if (!pname.empty()) target.parts[i].name = Str{pname};
+        if (rec.numbers.contains(prefix + "scene_record")) {
+            target.parts[i].scene_record =
+                static_cast<u16>(CatalogView::ReadU32(rec, prefix + "scene_record", target.parts[i].scene_record));
+        }
+        if (rec.numbers.contains(prefix + "script_id")) {
+            target.parts[i].script_id =
+                static_cast<u8>(CatalogView::ReadU32(rec, prefix + "script_id", target.parts[i].script_id));
+        }
+        if (rec.flags.contains(prefix + "targetable")) {
+            target.parts[i].targetable = CatalogView::ReadBool(rec, prefix + "targetable", target.parts[i].targetable);
+        }
+        if (rec.flags.contains(prefix + "overlay_layer")) {
+            target.parts[i].overlay_layer =
+                CatalogView::ReadBool(rec, prefix + "overlay_layer", target.parts[i].overlay_layer);
+        }
+    }
+}
+
+void ApplyBossPrototypeRecord(const sim::PrototypeRecord& rec, BossEncounter& target) {
+    const StrView disp = CatalogView::ReadStr(rec, "display_name");
+    const StrView fallback_name = CatalogView::ReadStr(rec, "name");
+    if (!disp.empty()) {
+        target.display_name = Str{disp};
+    } else if (!fallback_name.empty()) {
+        target.display_name = Str{fallback_name};
+    }
+    if (rec.numbers.contains("part_count")) {
+        const u32 count = CatalogView::ReadU32(rec, "part_count", target.part_count);
+        target.part_count = static_cast<u8>(std::clamp<u32>(count, 1u, static_cast<u32>(kMaxBossParts)));
+    }
+    if (rec.numbers.contains("restore_scene_record")) {
+        target.restore_scene_record =
+            static_cast<u16>(CatalogView::ReadU32(rec, "restore_scene_record", target.restore_scene_record));
+    }
+    if (rec.flags.contains("has_retreat_hp")) {
+        target.has_retreat_hp = CatalogView::ReadBool(rec, "has_retreat_hp", target.has_retreat_hp);
+    }
+    if (rec.flags.contains("has_weretiger_hook")) {
+        target.has_weretiger_hook = CatalogView::ReadBool(rec, "has_weretiger_hook", target.has_weretiger_hook);
+    }
+    if (rec.flags.contains("has_floor_charring")) {
+        target.has_floor_charring = CatalogView::ReadBool(rec, "has_floor_charring", target.has_floor_charring);
+    }
+    if (rec.flags.contains("has_spin_defeat")) {
+        target.has_spin_defeat = CatalogView::ReadBool(rec, "has_spin_defeat", target.has_spin_defeat);
+    }
+    if (rec.flags.contains("emits_overlay_prims")) {
+        target.emits_overlay_prims = CatalogView::ReadBool(rec, "emits_overlay_prims", target.emits_overlay_prims);
+    }
+    const StrView hook = CatalogView::ReadStr(rec, "script_hook");
+    if (!hook.empty()) target.script_hook_id = ::core::StrID{hook};
+    ApplyBossPartOverrides(rec, target);
+}
+
+} // namespace
+
+void SeedBossPrototypes(const ProgramRegistry<BossEncounter>& registry, sim::PrototypeDb& out_db,
+                        StableIdRegistry* ids) {
+    for (const auto& entry : registry.Entries()) {
+        const Str& key = entry.name.empty() ? std::format("boss{:03d}", entry.id) : entry.name;
+        if (out_db.find("boss", key) == nullptr) {
+            const BossEncounter& prog = entry.program;
+            sim::PrototypeRecord rec{};
+            rec.category = "boss";
+            rec.id = key;
+            rec.numbers["boss_id"] = prog.boss_id;
+            rec.numbers["index"] = prog.boss_id;
+            rec.numbers["part_count"] = prog.part_count;
+            rec.numbers["restore_scene_record"] = prog.restore_scene_record;
+            rec.strings["name"] = prog.name;
+            rec.strings["display_name"] = prog.display_name;
+            rec.flags["has_retreat_hp"] = prog.has_retreat_hp;
+            rec.flags["has_weretiger_hook"] = prog.has_weretiger_hook;
+            rec.flags["has_floor_charring"] = prog.has_floor_charring;
+            rec.flags["has_spin_defeat"] = prog.has_spin_defeat;
+            rec.flags["emits_overlay_prims"] = prog.emits_overlay_prims;
+            for (usize i = 0u; i < prog.part_count && i < kMaxBossParts; ++i) {
+                const Str pfx = std::format("part_{}_", i);
+                rec.strings[pfx + "name"] = prog.parts[i].name;
+                rec.numbers[pfx + "scene_record"] = prog.parts[i].scene_record;
+                rec.numbers[pfx + "script_id"] = prog.parts[i].script_id;
+                rec.flags[pfx + "targetable"] = prog.parts[i].targetable;
+                rec.flags[pfx + "overlay_layer"] = prog.parts[i].overlay_layer;
+            }
+            out_db.Upsert(std::move(rec), "bof3.retail_baseline");
+        }
+        if (ids != nullptr) {
+            (void)ids->Register("boss", key, entry.id);
+        }
+    }
+}
+
+void HydrateFromCatalog(ProgramRegistry<BossEncounter>& registry, const sim::PrototypeDb& db,
+                        const StableIdRegistry* ids) {
+    if (registry.Count() == 0u) RegisterAllBosses(registry);
+
+    for (const Str& id : db.Ids("enemy")) {
+        const auto* rec = db.find("enemy", id);
+        if (rec == nullptr || !CatalogView::ReadBool(*rec, "boss", false)) continue;
+        const u32 boss_id = CatalogView::ReadU32(*rec, "boss_id", CatalogView::ReadU32(*rec, "special_id", 0u));
+        if (boss_id == 0u) continue;
+        if (BossEncounter* existing = registry.FindMutable(boss_id)) {
+            const StrView name = CatalogView::ReadStr(*rec, "name");
+            if (!name.empty()) existing->display_name = Str{name};
+        }
+    }
+
+    for (const Str& id : db.Ids("boss")) {
+        const auto* rec = db.find("boss", id);
+        if (rec == nullptr) continue;
+        const u32 boss_id = ResolveBossNumericId(registry, *rec, ids);
+        if (BossEncounter* existing = registry.FindMutable(boss_id)) {
+            ApplyBossPrototypeRecord(*rec, *existing);
+            continue;
+        }
+        BossEncounter custom{};
+        custom.boss_id = boss_id;
+        custom.name = rec->id;
+        custom.display_name = rec->id;
+        custom.part_count = 1u;
+        custom.parts[0] = BossPartDesc{.name = rec->id, .targetable = true};
+        ApplyBossPrototypeRecord(*rec, custom);
+        if (custom.parts[0].name.empty()) custom.parts[0].name = custom.display_name;
+        (void)registry.Upsert(boss_id, rec->id, std::move(custom));
     }
 }
 

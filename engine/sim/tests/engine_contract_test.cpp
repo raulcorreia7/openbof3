@@ -1316,4 +1316,67 @@ TEST_CASE("engine_contract: texture_upload_rejects_pitch_rounding_and_64bit_mul_
     host.Unload();
 }
 
+TEST_CASE("engine_contract: exec_dev_command_executes_exactly_once_on_oversized_reply") {
+    struct CounterState {
+        u32 invocations = 0u;
+    };
+    static CounterState g_counter{};
+    g_counter = {};
+
+    static const GameModuleApi stateful_cmd_module = [] {
+        GameModuleApi api{};
+        api.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+        api.struct_size = static_cast<u32>(sizeof(GameModuleApi));
+        api.state_schema_version = 1u;
+        api.flags = ENGINE_GAME_MODULE_FLAG_NONE;
+        api.game_id = "stateful.cmd.once";
+        api.game_version = "1.0.0";
+        api.on_load = [](const EngineServices* services, bool) -> bool {
+            return engine_validate_services_abi(services);
+        };
+        api.exec_dev_command = [](const EngineServices*, EngineStrView cmd, char* out, usize cap,
+                                  usize* out_size) -> bool {
+            if (!out_size) return false;
+            const StrView text{cmd.utf8, cmd.size};
+            ++g_counter.invocations;
+            if (text == "inc_8k") {
+                constexpr usize kSize = 8192u;
+                *out_size = kSize;
+                if (cap < kSize || !out) return true;
+                std::memset(out, 'A', kSize);
+                return true;
+            }
+            if (text == "inc_huge") {
+                constexpr usize kHuge = 131072u;
+                *out_size = kHuge;
+                if (cap < kHuge || !out) return true;
+                std::memset(out, 'B', kHuge);
+                return true;
+            }
+            return false;
+        };
+        return api;
+    }();
+
+    SimRuntime world;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &stateful_cmd_module; }));
+
+    // 8 KiB reply (larger than the legacy 4 KiB query buffer) succeeds in a single invocation.
+    Str reply{};
+    REQUIRE(host.ExecDevCommand("inc_8k", reply));
+    CHECK(reply.size() == 8192u);
+    CHECK(reply.front() == 'A');
+    CHECK(reply.back() == 'A');
+    CHECK(g_counter.invocations == 1u);
+
+    // 128 KiB oversized reply must fail cleanly WITHOUT re-invoking the command a second time.
+    Str huge_reply{};
+    CHECK_FALSE(host.ExecDevCommand("inc_huge", huge_reply));
+    CHECK(huge_reply.empty());
+    CHECK(g_counter.invocations == 2u);
+
+    host.Unload();
+}
+
 } // namespace

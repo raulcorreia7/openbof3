@@ -87,6 +87,12 @@ struct SkillNoteBook {
     }
 };
 
+struct CampCursorMemory {
+    std::array<usize, static_cast<usize>(CampMenuTab::Count)> tab_rows{};
+    usize last_tab = 0u;
+    usize last_member = 0u;
+};
+
 struct CampMenuConfig {
     u8 window_skin = 0u;
     u8 message_speed = 1u;
@@ -103,6 +109,7 @@ struct CampMenuBindings {
     bool in_dungeon = false;
     bool free_skill_notes = false;
     bool allow_dev_room = false;
+    CampCursorMemory* cursor_memory = nullptr;
 };
 
 enum class CampMenuResult : u8 {
@@ -132,15 +139,20 @@ public:
     [[nodiscard]] EquipSlot SelectedEquipSlot() const noexcept { return m_equip_slot; }
     [[nodiscard]] bool IsEquipPickerOpen() const noexcept { return m_equip_picker_open; }
     [[nodiscard]] usize EquipPickerRow() const noexcept { return m_equip_picker_row; }
+    [[nodiscard]] bool IsItemTargetOpen() const noexcept { return m_item_target_open; }
+    [[nodiscard]] usize ItemTargetRow() const noexcept { return m_item_target_row; }
+    [[nodiscard]] const CampCursorMemory& CursorMemory() const noexcept { return m_cursor_memory; }
     [[nodiscard]] battle::FormationId SelectedFormation() const noexcept { return m_formation; }
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
     [[nodiscard]] const FieldMagicRequest& LastFieldMagic() const noexcept { return m_last_magic; }
     [[nodiscard]] CampMenuSfx LastSfx() const noexcept { return m_last_sfx; }
 
+    void RestoreCursorMemory(const CampCursorMemory& memory) noexcept;
     void SelectTab(CampMenuTab tab) noexcept;
-    void SelectMember(usize index) noexcept { m_member_index = index; }
+    void SelectMember(usize index) noexcept;
     void SelectEquipSlot(EquipSlot slot) noexcept { m_equip_slot = slot; }
     void SetFormation(battle::FormationId formation) noexcept { m_formation = formation; }
+    bool QuickHeal(CampMenuBindings& bindings);
 
     [[nodiscard]] CampMenuResult Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings);
 
@@ -180,7 +192,14 @@ public:
 
 private:
     [[nodiscard]] CharacterId ActiveMember(const CampMenuBindings& bindings) const noexcept;
+    void ResetSubmenus() noexcept;
+    void SyncMemoryFromBindings(const CampMenuBindings& bindings) noexcept;
+    void SyncMemoryToBindings(const CampMenuBindings& bindings) const noexcept;
+    void RecordMemory(const CampMenuBindings& bindings) noexcept;
+    CampMenuResult HandleCancel(const CampMenuBindings& bindings) noexcept;
+    void SwitchTab(CampMenuTab next_tab, const CampMenuBindings& bindings) noexcept;
     void TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings);
+    void TickItemTarget(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     void TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     CampMenuResult TickMagic(u32 repeated, u32 pressed, CampMenuBindings& bindings);
     void TickFormation(u32 repeated, u32 pressed, CampMenuBindings& bindings);
@@ -193,6 +212,10 @@ private:
     EquipSlot m_equip_slot = EquipSlot::Weapon;
     bool m_equip_picker_open = false;
     usize m_equip_picker_row = 0u;
+    bool m_item_target_open = false;
+    usize m_item_target_row = 0u;
+    bool m_needs_memory_restore = false;
+    CampCursorMemory m_cursor_memory{};
     battle::FormationId m_formation = battle::FormationId::Normal;
     bool m_open = false;
     CampMenuSfx m_last_sfx = CampMenuSfx::None;

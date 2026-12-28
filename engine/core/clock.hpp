@@ -50,8 +50,16 @@ private:
     u64 m_frame_count = 0u;
 };
 
-// Sleeps for approximately sleep_ns nanoseconds using OS monotonic/high-resolution timers
-// plus an adaptive EWMA spin-tail margin for low-jitter frametime pacing.
+enum class SleepPacingMode : u8 {
+    OsBlocking = 0u, // Pure OS-blocking deadline sleep (zero busy-spin; ideal for power-saving/handheld).
+    LowLatency = 1u, // OS-blocking coarse sleep + adaptive EWMA spin-tail for sub-0.1ms desktop jitter.
+};
+
+void SetSleepPacingMode(SleepPacingMode mode) noexcept;
+[[nodiscard]] SleepPacingMode GetSleepPacingMode() noexcept;
+
+// Sleeps for approximately sleep_ns nanoseconds using OS monotonic/high-resolution timers.
+// Defaults to pure OS-blocking sleep (zero busy-spin); LowLatency mode enables an adaptive spin-tail.
 void SleepPreciseNs(i64 sleep_ns) noexcept;
 
 inline void SleepPreciseUntil(std::chrono::steady_clock::time_point deadline) noexcept {

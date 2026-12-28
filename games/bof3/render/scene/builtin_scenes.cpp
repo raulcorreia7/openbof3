@@ -15,9 +15,11 @@ namespace bof3::scene {
 namespace {
 
 constexpr u32 kMaxFrameStringBytes = 4096u;
-constexpr u32 kMaxFrameListCount = 1024u;
+constexpr u32 kMaxFrameDynamicListCount = 65536u;
 constexpr u8 kFieldFrameVersion = 1u;
-constexpr u8 kBattleFrameVersion = 1u;
+constexpr u8 kBattleFrameVersion = 3u;
+constexpr u8 kBattleFrameV2Version = 2u;
+constexpr u8 kBattleFrameLegacyVersion = 1u;
 constexpr u8 kSimpleFrameVersion = 1u;
 constexpr u8 kBattleFlagExecEffects = 1u << 0u;
 constexpr u8 kBattleFlagRoundInit = 1u << 1u;
@@ -48,12 +50,63 @@ void AppendI64(std::vector<byte>& out, i64 value) {
     ::core::AppendLe(out, static_cast<u64>(value));
 }
 
-void AppendStr(std::vector<byte>& out, StrView text) {
-    const u32 len = static_cast<u32>(std::min<usize>(text.size(), kMaxFrameStringBytes));
+[[nodiscard]] bool AppendBoundedCount(std::vector<byte>& out, usize count) {
+    if (count > kMaxFrameDynamicListCount) return false;
+    ::core::AppendLe(out, static_cast<u32>(count));
+    return true;
+}
+
+[[nodiscard]] bool ReadBoundedCount(::core::ByteReader& reader, usize min_elem_bytes, u32& out_count) noexcept {
+    const auto count = reader.Le<u32>();
+    if (!count || *count > kMaxFrameDynamicListCount) return false;
+    if (min_elem_bytes > 0u && static_cast<u64>(*count) * static_cast<u64>(min_elem_bytes) > reader.Remaining()) {
+        return false;
+    }
+    out_count = *count;
+    return true;
+}
+
+template <std::unsigned_integral T> [[nodiscard]] bool AppendIntegralList(std::vector<byte>& out, Span<const T> items) {
+    if (!AppendBoundedCount(out, items.size())) return false;
+    for (const T value : items) ::core::AppendLe(out, value);
+    return true;
+}
+
+template <std::unsigned_integral T>
+[[nodiscard]] bool ReadIntegralList(::core::ByteReader& reader, std::vector<T>& out) {
+    u32 count = 0u;
+    if (!ReadBoundedCount(reader, sizeof(T), count)) return false;
+    out.resize(count);
+    for (u32 i = 0u; i < count; ++i) {
+        const auto val = reader.Le<T>();
+        if (!val) return false;
+        out[i] = *val;
+    }
+    return true;
+}
+
+void AppendAilmentTurns(std::vector<byte>& out, const std::array<u8, StatusAilments::kSlotCount>& turns) {
+    for (const u8 t : turns) ::core::AppendLe(out, t);
+}
+
+[[nodiscard]] bool ReadAilmentTurns(::core::ByteReader& reader,
+                                    std::array<u8, StatusAilments::kSlotCount>& out) noexcept {
+    for (u8& t : out) {
+        const auto val = reader.Le<u8>();
+        if (!val) return false;
+        t = *val;
+    }
+    return true;
+}
+
+[[nodiscard]] bool AppendStr(std::vector<byte>& out, StrView text) {
+    if (text.size() > kMaxFrameStringBytes) return false;
+    const u32 len = static_cast<u32>(text.size());
     ::core::AppendLe(out, len);
     const usize offset = out.size();
     out.resize(offset + len);
     if (len > 0u) std::memcpy(out.data() + offset, text.data(), len);
+    return true;
 }
 
 [[nodiscard]] bool ReadF32(::core::ByteReader& reader, f32& out) noexcept {
@@ -110,8 +163,8 @@ void AppendLoot(std::vector<byte>& out, const Loot& loot) {
     return true;
 }
 
-void AppendEnemyDef(std::vector<byte>& out, const Enemy& e) {
-    AppendStr(out, e.name);
+[[nodiscard]] bool AppendEnemyDef(std::vector<byte>& out, const Enemy& e) {
+    if (!AppendStr(out, e.name)) return false;
     ::core::AppendLe(out, e.id);
     AppendI32(out, e.hp);
     AppendI32(out, e.pwr);
@@ -128,36 +181,7 @@ void AppendEnemyDef(std::vector<byte>& out, const Enemy& e) {
     ::core::AppendLe(out, e.action_flags);
     AppendLoot(out, e.drop);
     AppendLoot(out, e.steal);
-    const u32 skill_count = static_cast<u32>(std::min<usize>(e.skills.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, skill_count);
-    for (u32 i = 0u; i < skill_count; ++i) ::core::AppendLe(out, e.skills[i]);
-    const u32 res_count = static_cast<u32>(std::min<usize>(e.resistances.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, res_count);
-    for (u32 i = 0u; i < res_count; ++i) ::core::AppendLe(out, e.resistances[i]);
-}
-
-[[nodiscard]] bool ReadU32List(::core::ByteReader& reader, std::vector<u32>& out) {
-    const auto count = reader.Le<u32>();
-    if (!count || *count > kMaxFrameListCount) return false;
-    out.resize(*count);
-    for (u32 i = 0u; i < *count; ++i) {
-        const auto val = reader.Le<u32>();
-        if (!val) return false;
-        out[i] = *val;
-    }
-    return true;
-}
-
-[[nodiscard]] bool ReadU8List(::core::ByteReader& reader, std::vector<u8>& out) {
-    const auto count = reader.Le<u32>();
-    if (!count || *count > kMaxFrameListCount) return false;
-    out.resize(*count);
-    for (u32 i = 0u; i < *count; ++i) {
-        const auto val = reader.Le<u8>();
-        if (!val) return false;
-        out[i] = *val;
-    }
-    return true;
+    return AppendIntegralList<u32>(out, e.skills) && AppendIntegralList<u8>(out, e.resistances);
 }
 
 [[nodiscard]] bool ReadEnemyDef(::core::ByteReader& reader, Enemy& out) {
@@ -183,8 +207,8 @@ void AppendEnemyDef(std::vector<byte>& out, const Enemy& e) {
     out.special_id = *special_id;
     out.sprite_id = *sprite_id;
     out.action_flags = *action_flags;
-    return ReadLoot(reader, out.drop) && ReadLoot(reader, out.steal) && ReadU32List(reader, out.skills) &&
-           ReadU8List(reader, out.resistances);
+    return ReadLoot(reader, out.drop) && ReadLoot(reader, out.steal) && ReadIntegralList<u32>(reader, out.skills) &&
+           ReadIntegralList<u8>(reader, out.resistances);
 }
 
 void AppendBattleEnemyRuntime(std::vector<byte>& out, const BattleScene& battle, usize index) {
@@ -199,6 +223,8 @@ void AppendBattleEnemyRuntime(std::vector<byte>& out, const BattleScene& battle,
     const i64 intel = actor != nullptr ? actor->stats.intelligence : 0;
     const i64 level = actor != nullptr ? actor->stats.level : 1;
     const u32 ailments = actor != nullptr ? actor->ailments.mask : 0u;
+    const std::array<u8, StatusAilments::kSlotCount> zero_turns{};
+    const auto& ailment_turns = actor != nullptr ? actor->ailments.turns : zero_turns;
     u8 flags = 0u;
     if (actor != nullptr && actor->combatant.guarding) flags |= kActorFlagGuarding;
     if (actor != nullptr && actor->combatant.observing) flags |= kActorFlagObserving;
@@ -213,6 +239,7 @@ void AppendBattleEnemyRuntime(std::vector<byte>& out, const BattleScene& battle,
     AppendI64(out, intel);
     AppendI64(out, level);
     ::core::AppendLe(out, ailments);
+    AppendAilmentTurns(out, ailment_turns);
     ::core::AppendLe(out, flags);
     ::core::AppendLe(out, death_ticks);
 }
@@ -228,21 +255,26 @@ struct EnemyRuntimeRecord {
     i64 intel = 0;
     i64 level = 1;
     u32 ailments = 0u;
+    std::array<u8, StatusAilments::kSlotCount> ailment_turns{};
     u8 flags = 0u;
     u8 death_ticks = 0u;
 };
 
-[[nodiscard]] bool ReadBattleEnemyRuntime(::core::ByteReader& reader, EnemyRuntimeRecord& rec) noexcept {
+[[nodiscard]] bool ReadBattleEnemyRuntime(::core::ByteReader& reader, u8 frame_version,
+                                          EnemyRuntimeRecord& rec) noexcept {
     if (!ReadI64(reader, rec.hp) || !ReadI64(reader, rec.ap) || !ReadI64(reader, rec.max_hp) ||
         !ReadI64(reader, rec.max_ap) || !ReadI64(reader, rec.pwr) || !ReadI64(reader, rec.def) ||
         !ReadI64(reader, rec.agl) || !ReadI64(reader, rec.intel) || !ReadI64(reader, rec.level)) {
         return false;
     }
     const auto ail = reader.Le<u32>();
+    if (!ail) return false;
+    rec.ailments = *ail;
+    rec.ailment_turns.fill(0u);
+    if (frame_version >= kBattleFrameV2Version && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
     const auto flg = reader.Le<u8>();
     const auto dt = reader.Le<u8>();
-    if (!ail || !flg || !dt) return false;
-    rec.ailments = *ail;
+    if (!flg || !dt) return false;
     rec.flags = *flg;
     rec.death_ticks = *dt;
     return true;
@@ -250,9 +282,11 @@ struct EnemyRuntimeRecord {
 
 void AppendBattleAllyRuntime(std::vector<byte>& out, const BattleScene& battle, usize index) {
     const auto* actor = index < battle.allies.size() ? battle.roster.Find(battle.allies[index]) : nullptr;
+    const std::array<u8, StatusAilments::kSlotCount> zero_turns{};
     AppendI64(out, actor != nullptr ? actor->vitals.hp : 0);
     AppendI64(out, actor != nullptr ? actor->vitals.ap : 0);
     ::core::AppendLe(out, actor != nullptr ? actor->ailments.mask : 0u);
+    AppendAilmentTurns(out, actor != nullptr ? actor->ailments.turns : zero_turns);
     ::core::AppendLe(out, actor != nullptr ? actor->condition.status_mask : 0u);
     u8 flags = 0u;
     if (actor != nullptr && actor->combatant.guarding) flags |= kActorFlagGuarding;
@@ -262,39 +296,59 @@ void AppendBattleAllyRuntime(std::vector<byte>& out, const BattleScene& battle, 
     ::core::AppendLe(out, flags);
     ::core::AppendLe(out, actor != nullptr ? static_cast<u16>(actor->active_dragon.form) : u16{0u});
     ::core::AppendLe(out, actor != nullptr ? static_cast<u16>(actor->active_dragon.ap_per_turn) : u16{0u});
+    const sim::scaling::DragonApTurnState turn_state =
+        index < battle.dragon_ap_turns.size() ? battle.dragon_ap_turns[index] : sim::scaling::DragonApTurnState{};
+    ::core::AppendLe(out, static_cast<u8>(turn_state.phase));
+    AppendI32(out, turn_state.round);
+    AppendI64(out, turn_state.deferred_regen);
+    AppendI64(out, turn_state.last_upkeep_cost);
 }
 
 struct AllyRuntimeRecord {
     i64 hp = 0;
     i64 ap = 0;
     u32 ailments = 0u;
+    std::array<u8, StatusAilments::kSlotCount> ailment_turns{};
     u32 cond_mask = 0u;
     u8 flags = 0u;
     u16 dragon_form = 0u;
     u16 dragon_ap_per_turn = 0u;
+    sim::scaling::DragonApTurnState dragon_ap_turn{};
 };
 
-[[nodiscard]] bool ReadBattleAllyRuntime(::core::ByteReader& reader, AllyRuntimeRecord& rec) noexcept {
+[[nodiscard]] bool ReadBattleAllyRuntime(::core::ByteReader& reader, u8 frame_version,
+                                         AllyRuntimeRecord& rec) noexcept {
     if (!ReadI64(reader, rec.hp) || !ReadI64(reader, rec.ap)) return false;
     const auto ail = reader.Le<u32>();
+    if (!ail) return false;
+    rec.ailments = *ail;
+    rec.ailment_turns.fill(0u);
+    if (frame_version >= kBattleFrameV2Version && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
     const auto cm = reader.Le<u32>();
     const auto flg = reader.Le<u8>();
     const auto df = reader.Le<u16>();
     const auto dap = reader.Le<u16>();
-    if (!ail || !cm || !flg || !df || !dap) return false;
-    rec.ailments = *ail;
+    if (!cm || !flg || !df || !dap) return false;
     rec.cond_mask = *cm;
     rec.flags = *flg;
     rec.dragon_form = *df;
     rec.dragon_ap_per_turn = *dap;
+    rec.dragon_ap_turn = {};
+    if (frame_version >= kBattleFrameVersion) {
+        const auto phase = reader.Le<u8>();
+        if (!phase || *phase > static_cast<u8>(sim::scaling::DragonApTurnPhase::FormReverted)) return false;
+        rec.dragon_ap_turn.phase = static_cast<sim::scaling::DragonApTurnPhase>(*phase);
+        if (!ReadI32(reader, rec.dragon_ap_turn.round) || !ReadI64(reader, rec.dragon_ap_turn.deferred_regen) ||
+            !ReadI64(reader, rec.dragon_ap_turn.last_upkeep_cost)) {
+            return false;
+        }
+    }
     return true;
 }
 
-void AppendCommittedCommands(std::vector<byte>& out, const BattleScene& battle) {
-    const u32 count = static_cast<u32>(std::min<usize>(battle.committed.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, count);
-    for (u32 i = 0u; i < count; ++i) {
-        const auto& [actor_id, choice] = battle.committed[i];
+[[nodiscard]] bool AppendCommittedCommands(std::vector<byte>& out, const BattleScene& battle) {
+    if (!AppendBoundedCount(out, battle.committed.size())) return false;
+    for (const auto& [actor_id, choice] : battle.committed) {
         u32 ally_idx = 0u;
         for (usize a = 0u; a < battle.allies.size(); ++a) {
             if (battle.allies[a] == actor_id) {
@@ -326,6 +380,7 @@ void AppendCommittedCommands(std::vector<byte>& out, const BattleScene& battle) 
         ::core::AppendLe(out, target_idx);
         ::core::AppendLe(out, static_cast<u8>(choice.target_all ? 1u : 0u));
     }
+    return true;
 }
 
 struct CommittedCommandRecord {
@@ -338,10 +393,11 @@ struct CommittedCommandRecord {
 };
 
 [[nodiscard]] bool ReadCommittedCommands(::core::ByteReader& reader, std::vector<CommittedCommandRecord>& out) {
-    const auto count = reader.Le<u32>();
-    if (!count || *count > kMaxFrameListCount) return false;
-    out.resize(*count);
-    for (u32 i = 0u; i < *count; ++i) {
+    constexpr usize kMinCommandBytes = sizeof(u32) * 3u + sizeof(u8) * 3u;
+    u32 count = 0u;
+    if (!ReadBoundedCount(reader, kMinCommandBytes, count)) return false;
+    out.resize(count);
+    for (u32 i = 0u; i < count; ++i) {
         const auto aidx = reader.Le<u32>();
         const auto kind = reader.Le<u8>();
         const auto aid = reader.Le<u32>();
@@ -354,10 +410,10 @@ struct CommittedCommandRecord {
     return true;
 }
 
-void SerializeFieldStatePayload(const FieldScene& field, std::vector<byte>& out) {
+[[nodiscard]] bool SerializeFieldStatePayload(const FieldScene& field, std::vector<byte>& out) {
     ::core::AppendLe(out, kFieldFrameVersion);
     ::core::AppendLe(out, field.area_id);
-    AppendStr(out, field.area_slug);
+    if (!AppendStr(out, field.area_slug)) return false;
     const DVec3 pos = field.controller.Leader().position_precise;
     AppendF64(out, pos.x);
     AppendF64(out, pos.y);
@@ -367,10 +423,8 @@ void SerializeFieldStatePayload(const FieldScene& field, std::vector<byte>& out)
     AppendF64(out, field.controller.Camera().PitchRadiansF64());
     ::core::AppendLe(out, field.active_music_zone_track);
     ::core::AppendLe(out, field.active_encounter_rate);
-    const u32 npc_count = static_cast<u32>(std::min<usize>(field.npc_states.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, npc_count);
-    for (u32 i = 0u; i < npc_count; ++i) {
-        const auto& st = field.npc_states[i];
+    if (!AppendBoundedCount(out, field.npc_states.size())) return false;
+    for (const auto& st : field.npc_states) {
         ::core::AppendLe(out, st.placement_id);
         ::core::AppendLe(out, st.placement_index);
         AppendF32(out, st.position.x);
@@ -386,6 +440,7 @@ void SerializeFieldStatePayload(const FieldScene& field, std::vector<byte>& out)
         ::core::AppendLe(out, st.script_state.pc);
         ::core::AppendLe(out, st.script_state.direction);
     }
+    return true;
 }
 
 struct NpcFrameRecord {
@@ -400,10 +455,11 @@ struct NpcFrameRecord {
 };
 
 [[nodiscard]] bool ReadNpcFrameRecords(::core::ByteReader& reader, std::vector<NpcFrameRecord>& out) {
-    const auto npc_count = reader.Le<u32>();
-    if (!npc_count || *npc_count > kMaxFrameListCount) return false;
-    out.resize(*npc_count);
-    for (u32 i = 0u; i < *npc_count; ++i) {
+    constexpr usize kMinNpcBytes = sizeof(u32) * 3u + sizeof(f32) * 3u + sizeof(u8) * 2u + sizeof(u16);
+    u32 npc_count = 0u;
+    if (!ReadBoundedCount(reader, kMinNpcBytes, npc_count)) return false;
+    out.resize(npc_count);
+    for (u32 i = 0u; i < npc_count; ++i) {
         auto& r = out[i];
         const auto pid = reader.Le<u32>();
         const auto pidx = reader.Le<u32>();
@@ -457,40 +513,59 @@ void ApplyRestoredNpcRecords(FieldScene& field, Span<const NpcFrameRecord> npcs)
     }
 }
 
-[[nodiscard]] bool DeserializeFieldStatePayload(SceneHost& host, FieldScene& field, ByteSpan payload) {
-    ::core::ByteReader reader(payload);
-    const auto ver = reader.Le<u8>();
-    const auto area_id = reader.Le<u16>();
+struct DecodedFieldFrame {
+    u16 area_id = 0u;
     Str area_slug{};
     f64 lx = 0.0;
     f64 ly = 0.0;
     f64 lz = 0.0;
-    if (!ver || *ver != kFieldFrameVersion || !area_id || !ReadStr(reader, area_slug) || !ReadF64(reader, lx) ||
-        !ReadF64(reader, ly) || !ReadF64(reader, lz)) {
+    u8 facing = 0u;
+    f64 yaw_rad = 0.0;
+    f64 pitch_rad = 0.0;
+    u32 music_track = 0u;
+    u32 enc_rate = 0u;
+    std::vector<NpcFrameRecord> npcs{};
+};
+
+[[nodiscard]] bool DecodeFieldStatePayload(ByteSpan payload, DecodedFieldFrame& out) {
+    ::core::ByteReader reader(payload);
+    const auto ver = reader.Le<u8>();
+    const auto area_id = reader.Le<u16>();
+    if (!ver || *ver != kFieldFrameVersion || !area_id || !ReadStr(reader, out.area_slug) || !ReadF64(reader, out.lx) ||
+        !ReadF64(reader, out.ly) || !ReadF64(reader, out.lz)) {
         return false;
     }
     const auto facing = reader.Le<u8>();
-    f64 yaw_rad = 0.0;
-    f64 pitch_rad = 0.0;
-    const auto music_track_ok = facing && ReadF64(reader, yaw_rad) && ReadF64(reader, pitch_rad);
+    const auto music_track_ok = facing && ReadF64(reader, out.yaw_rad) && ReadF64(reader, out.pitch_rad);
     const auto music_track = music_track_ok ? reader.Le<u32>() : Opt<u32>{};
     const auto enc_rate = music_track ? reader.Le<u32>() : Opt<u32>{};
-    std::vector<NpcFrameRecord> npcs{};
-    if (!enc_rate || !ReadNpcFrameRecords(reader, npcs)) return false;
-
-    field.area_id = *area_id;
-    field.area_slug = area_slug.empty() ? std::format("area{:03d}", *area_id) : std::move(area_slug);
-    const Vec3 spawn_f32{static_cast<f32>(lx), static_cast<f32>(ly), static_cast<f32>(lz)};
-    host.PrepareRestoredFieldScene(field, spawn_f32);
-    field.controller.SetLeaderFacing(*facing);
-    field.controller.Camera().ResetPrecise(DVec3{lx, ly, lz}, yaw_rad, pitch_rad);
-    field.active_music_zone_track = *music_track;
-    field.active_encounter_rate = *enc_rate;
-    ApplyRestoredNpcRecords(field, npcs);
+    if (!enc_rate || !ReadNpcFrameRecords(reader, out.npcs) || reader.Remaining() != 0u) return false;
+    out.area_id = *area_id;
+    out.facing = *facing;
+    out.music_track = *music_track;
+    out.enc_rate = *enc_rate;
     return true;
 }
 
-void SerializeBattleStatePayload(const BattleScene& battle, std::vector<byte>& out) {
+[[nodiscard]] bool DeserializeFieldStatePayload(SceneHost& host, FieldScene& field, ByteSpan payload) {
+    DecodedFieldFrame decoded{};
+    if (!DecodeFieldStatePayload(payload, decoded)) return false;
+
+    field.area_id = decoded.area_id;
+    field.area_slug =
+        decoded.area_slug.empty() ? std::format("area{:03d}", decoded.area_id) : std::move(decoded.area_slug);
+    const Vec3 spawn_f32{static_cast<f32>(decoded.lx), static_cast<f32>(decoded.ly), static_cast<f32>(decoded.lz)};
+    host.PrepareRestoredFieldScene(field, spawn_f32);
+    field.controller.SetLeaderFacing(decoded.facing);
+    field.controller.Camera().ResetPrecise(DVec3{decoded.lx, decoded.ly, decoded.lz}, decoded.yaw_rad,
+                                           decoded.pitch_rad);
+    field.active_music_zone_track = decoded.music_track;
+    field.active_encounter_rate = decoded.enc_rate;
+    ApplyRestoredNpcRecords(field, decoded.npcs);
+    return true;
+}
+
+[[nodiscard]] bool SerializeBattleStatePayload(const BattleScene& battle, std::vector<byte>& out) {
     ::core::AppendLe(out, kBattleFrameVersion);
     ::core::AppendLe(out, battle.encounter_id);
     ::core::AppendLe(out, static_cast<u8>(battle.scripted ? 1u : 0u));
@@ -515,21 +590,20 @@ void SerializeBattleStatePayload(const BattleScene& battle, std::vector<byte>& o
     AppendI64(out, battle.end_state.rewards.total_xp);
     AppendI64(out, battle.end_state.rewards.total_zenny);
 
-    const u32 enemy_count = static_cast<u32>(std::min<usize>(battle.enemy_defs.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, enemy_count);
-    for (u32 i = 0u; i < enemy_count; ++i) {
-        AppendEnemyDef(out, battle.enemy_defs[i]);
+    if (!AppendBoundedCount(out, battle.enemy_defs.size())) return false;
+    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        if (!AppendEnemyDef(out, battle.enemy_defs[i])) return false;
         AppendBattleEnemyRuntime(out, battle, i);
     }
-    const u32 ally_count = static_cast<u32>(std::min<usize>(battle.allies.size(), kMaxFrameListCount));
-    ::core::AppendLe(out, ally_count);
-    for (u32 i = 0u; i < ally_count; ++i) {
+    if (!AppendBoundedCount(out, battle.allies.size())) return false;
+    for (usize i = 0u; i < battle.allies.size(); ++i) {
         AppendBattleAllyRuntime(out, battle, i);
     }
-    AppendCommittedCommands(out, battle);
+    return AppendCommittedCommands(out, battle);
 }
 
 struct BattleHeaderRecord {
+    u8 frame_version = kBattleFrameVersion;
     u16 encounter_id = 0u;
     bool scripted = false;
     u8 escape_attempts = 0u;
@@ -564,11 +638,13 @@ struct BattleHeaderRecord {
     const auto rpri = reader.Le<u8>();
     const auto rtgt = reader.Le<u8>();
     const auto vstep = reader.Le<u8>();
-    if (!ver || *ver != kBattleFrameVersion || !enc || !scr || !esc || !ph || !rph || !rnum || !atick || !actt ||
-        !exect || !flg || !aidx || !form || !rpri || !rtgt || !vstep) {
+    if (!ver || (*ver != kBattleFrameVersion && *ver != kBattleFrameV2Version && *ver != kBattleFrameLegacyVersion) ||
+        !enc || !scr || !esc || !ph || !rph || !rnum || !atick || !actt || !exect || !flg || !aidx || !form || !rpri ||
+        !rtgt || !vstep) {
         return false;
     }
     if (!ReadI64(reader, h.victory_xp) || !ReadI64(reader, h.victory_zenny)) return false;
+    h.frame_version = *ver;
     h.encounter_id = *enc;
     h.scripted = (*scr != 0u);
     h.escape_attempts = *esc;
@@ -610,17 +686,21 @@ void ApplyRestoredBattleActors(BattleScene& battle, Span<const EnemyRuntimeRecor
             actor->base.intelligence = rec.intel;
             actor->base.level = rec.level;
             actor->ailments.mask = rec.ailments;
+            actor->ailments.turns = rec.ailment_turns;
             actor->combatant.guarding = (rec.flags & kActorFlagGuarding) != 0u;
             actor->combatant.observing = (rec.flags & kActorFlagObserving) != 0u;
             actor->dirty_stats = false;
         }
     }
+    battle.dragon_ap_turns.assign(battle.allies.size(), sim::scaling::DragonApTurnState{});
     for (usize i = 0u; i < battle.allies.size() && i < ally_recs.size(); ++i) {
         const auto& rec = ally_recs[i];
+        battle.dragon_ap_turns[i] = rec.dragon_ap_turn;
         if (auto* actor = battle.roster.Find(battle.allies[i])) {
             actor->vitals.hp = rec.hp;
             actor->vitals.ap = rec.ap;
             actor->ailments.mask = rec.ailments;
+            actor->ailments.turns = rec.ailment_turns;
             actor->condition.status_mask = rec.cond_mask;
             actor->combatant.guarding = (rec.flags & kActorFlagGuarding) != 0u;
             actor->combatant.observing = (rec.flags & kActorFlagObserving) != 0u;
@@ -649,28 +729,47 @@ void ApplyRestoredBattleActors(BattleScene& battle, Span<const EnemyRuntimeRecor
     RefreshEnemyTargetPool(battle);
 }
 
-[[nodiscard]] bool DeserializeBattleStatePayload(SceneHost& host, BattleScene& battle, ByteSpan payload) {
-    ::core::ByteReader reader(payload);
-    BattleHeaderRecord h{};
-    if (!ReadBattleHeader(reader, h)) return false;
-
-    const auto enemy_count = reader.Le<u32>();
-    if (!enemy_count || *enemy_count > kMaxFrameListCount) return false;
-    std::vector<Enemy> defs(*enemy_count);
-    std::vector<EnemyRuntimeRecord> enemy_recs(*enemy_count);
-    for (u32 i = 0u; i < *enemy_count; ++i) {
-        if (!ReadEnemyDef(reader, defs[i]) || !ReadBattleEnemyRuntime(reader, enemy_recs[i])) return false;
-    }
-    const auto ally_count = reader.Le<u32>();
-    if (!ally_count || *ally_count > kMaxFrameListCount) return false;
-    std::vector<AllyRuntimeRecord> ally_recs(*ally_count);
-    for (u32 i = 0u; i < *ally_count; ++i) {
-        if (!ReadBattleAllyRuntime(reader, ally_recs[i])) return false;
-    }
+struct DecodedBattleFrame {
+    BattleHeaderRecord header{};
+    std::vector<Enemy> enemy_defs{};
+    std::vector<EnemyRuntimeRecord> enemy_recs{};
+    std::vector<AllyRuntimeRecord> ally_recs{};
     std::vector<CommittedCommandRecord> committed_recs{};
-    if (!ReadCommittedCommands(reader, committed_recs)) return false;
+};
 
-    host.PopulateBattleSceneState(battle, h.encounter_id, defs, h.scripted);
+[[nodiscard]] bool DecodeBattleStatePayload(ByteSpan payload, DecodedBattleFrame& out) {
+    ::core::ByteReader reader(payload);
+    if (!ReadBattleHeader(reader, out.header)) return false;
+
+    constexpr usize kMinEnemyBytes = sizeof(u32) + sizeof(i64) * 9u + sizeof(u32) + sizeof(u8) * 2u;
+    u32 enemy_count = 0u;
+    if (!ReadBoundedCount(reader, kMinEnemyBytes, enemy_count)) return false;
+    out.enemy_defs.resize(enemy_count);
+    out.enemy_recs.resize(enemy_count);
+    for (u32 i = 0u; i < enemy_count; ++i) {
+        if (!ReadEnemyDef(reader, out.enemy_defs[i]) ||
+            !ReadBattleEnemyRuntime(reader, out.header.frame_version, out.enemy_recs[i])) {
+            return false;
+        }
+    }
+
+    constexpr usize kMinAllyBytes = sizeof(i64) * 2u + sizeof(u32) * 2u + sizeof(u8) + sizeof(u16) * 2u;
+    u32 ally_count = 0u;
+    if (!ReadBoundedCount(reader, kMinAllyBytes, ally_count)) return false;
+    out.ally_recs.resize(ally_count);
+    for (u32 i = 0u; i < ally_count; ++i) {
+        if (!ReadBattleAllyRuntime(reader, out.header.frame_version, out.ally_recs[i])) return false;
+    }
+    if (!ReadCommittedCommands(reader, out.committed_recs)) return false;
+    return reader.Remaining() == 0u;
+}
+
+[[nodiscard]] bool DeserializeBattleStatePayload(SceneHost& host, BattleScene& battle, ByteSpan payload) {
+    DecodedBattleFrame decoded{};
+    if (!DecodeBattleStatePayload(payload, decoded)) return false;
+
+    const auto& h = decoded.header;
+    host.PopulateBattleSceneState(battle, h.encounter_id, decoded.enemy_defs, h.scripted);
     battle.escape_attempts = h.escape_attempts;
     battle.phase = h.phase;
     battle.scheduler.SetPhase(h.round_phase);
@@ -687,8 +786,15 @@ void ApplyRestoredBattleActors(BattleScene& battle, Span<const EnemyRuntimeRecor
     battle.end_state.step = static_cast<story::battle::VictoryStep>(h.victory_step);
     battle.end_state.rewards.total_xp = h.victory_xp;
     battle.end_state.rewards.total_zenny = h.victory_zenny;
-    ApplyRestoredBattleActors(battle, enemy_recs, ally_recs, committed_recs);
+    ApplyRestoredBattleActors(battle, decoded.enemy_recs, decoded.ally_recs, decoded.committed_recs);
     return true;
+}
+
+[[nodiscard]] bool ValidateExactVersionPayload(ByteSpan payload, usize extra_bytes) noexcept {
+    ::core::ByteReader reader(payload);
+    const auto ver = reader.Le<u8>();
+    if (!ver || *ver != kSimpleFrameVersion) return false;
+    return reader.Remaining() == extra_bytes;
 }
 
 template <typename StateT, SceneKind KindV> class BuiltinSceneNodeBase : public IScene {
@@ -777,9 +883,7 @@ public:
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& host, ByteSpan payload) override {
-        ::core::ByteReader reader(payload);
-        const auto ver = reader.Le<u8>();
-        if (!ver || *ver != kSimpleFrameVersion) return false;
+        if (!ValidateExactVersionPayload(payload, 0u)) return false;
         if (auto* st = std::get_if<TitleScene>(&host.ActiveScene())) {
             st->overlay.Reset(host.HeroName(), nullptr, host.SpuSynth());
         }
@@ -839,8 +943,7 @@ public:
     [[nodiscard]] bool SerializeFrame(const SceneHost& host, std::vector<byte>& out) const override {
         const auto* st = ResolveState(host);
         if (st == nullptr) return false;
-        SerializeFieldStatePayload(*st, out);
-        return true;
+        return SerializeFieldStatePayload(*st, out);
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& host, ByteSpan payload) override {
@@ -880,8 +983,7 @@ public:
     [[nodiscard]] bool SerializeFrame(const SceneHost& host, std::vector<byte>& out) const override {
         const auto* st = ResolveState(host);
         if (st == nullptr) return false;
-        SerializeBattleStatePayload(*st, out);
-        return true;
+        return SerializeBattleStatePayload(*st, out);
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& host, ByteSpan payload) override {
@@ -917,7 +1019,7 @@ public:
         ::core::ByteReader reader(payload);
         const auto ver = reader.Le<u8>();
         const auto ret_area = reader.Le<u16>();
-        if (!ver || *ver != kSimpleFrameVersion || !ret_area) return false;
+        if (!ver || *ver != kSimpleFrameVersion || !ret_area || reader.Remaining() != 0u) return false;
         if (auto* st = ResolveActiveState(host)) {
             st->return_area_id = *ret_area;
             st->scene.Enter(*ret_area, host.CurrentArea(), host.Roster(), {});
@@ -954,7 +1056,7 @@ public:
         const auto ver = reader.Le<u8>();
         const auto in_dung = reader.Le<u8>();
         const auto tab = reader.Le<u8>();
-        if (!ver || *ver != kSimpleFrameVersion || !in_dung || !tab) return false;
+        if (!ver || *ver != kSimpleFrameVersion || !in_dung || !tab || reader.Remaining() != 0u) return false;
         if (auto* st = ResolveActiveState(host)) {
             st->in_dungeon = (*in_dung != 0u);
             st->config.window_skin = host.WindowStyle();
@@ -987,9 +1089,7 @@ public:
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& host, ByteSpan payload) override {
-        ::core::ByteReader reader(payload);
-        const auto ver = reader.Le<u8>();
-        if (!ver || *ver != kSimpleFrameVersion) return false;
+        if (!ValidateExactVersionPayload(payload, 0u)) return false;
         if (auto* st = ResolveActiveState(host)) st->controller.Open(menu::InnOffer{});
         return true;
     }
@@ -1015,9 +1115,7 @@ public:
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& /*host*/, ByteSpan payload) override {
-        ::core::ByteReader reader(payload);
-        const auto ver = reader.Le<u8>();
-        return ver.has_value() && *ver == kSimpleFrameVersion;
+        return ValidateExactVersionPayload(payload, 0u);
     }
 };
 
@@ -1047,7 +1145,7 @@ public:
         ::core::ByteReader reader(payload);
         const auto ver = reader.Le<u8>();
         const auto area_id = reader.Le<u16>();
-        if (!ver || *ver != kSimpleFrameVersion || !area_id) return false;
+        if (!ver || *ver != kSimpleFrameVersion || !area_id || reader.Remaining() != 0u) return false;
         if (auto* st = ResolveActiveState(host)) {
             st->world_area_id = *area_id;
             const WorldMapContent* wm_content = host.Content() != nullptr ? &host.Content()->world_map : nullptr;
@@ -1083,7 +1181,7 @@ public:
         ::core::ByteReader reader(payload);
         const auto ver = reader.Le<u8>();
         const auto spot = reader.Le<u32>();
-        if (!ver || *ver != kSimpleFrameVersion || !spot) return false;
+        if (!ver || *ver != kSimpleFrameVersion || !spot || reader.Remaining() != 0u) return false;
         if (auto* st = ResolveActiveState(host)) {
             st->spot_index = *spot;
             if (host.Catalog().HasCatalog()) st->controller.HydrateFromCatalog(host.Catalog());
@@ -1121,7 +1219,7 @@ public:
         const auto ver = reader.Le<u8>();
         const auto zone = reader.Le<u8>();
         const auto cursor = reader.Le<u32>();
-        if (!ver || *ver != kSimpleFrameVersion || !zone || !cursor) return false;
+        if (!ver || *ver != kSimpleFrameVersion || !zone || !cursor || reader.Remaining() != 0u) return false;
         if (auto* st = ResolveActiveState(host)) {
             st->zone = static_cast<field::CommuZone>(*zone % field::kCommuOverlayCount);
             st->fairy_cursor = *cursor;
@@ -1156,9 +1254,7 @@ public:
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& /*host*/, ByteSpan payload) override {
-        ::core::ByteReader reader(payload);
-        const auto ver = reader.Le<u8>();
-        return ver.has_value() && *ver == kSimpleFrameVersion;
+        return ValidateExactVersionPayload(payload, 0u);
     }
 };
 
@@ -1187,13 +1283,43 @@ public:
     }
 
     [[nodiscard]] bool DeserializeFrame(SceneHost& /*host*/, ByteSpan payload) override {
-        ::core::ByteReader reader(payload);
-        const auto ver = reader.Le<u8>();
-        return ver.has_value() && *ver == kSimpleFrameVersion;
+        return ValidateExactVersionPayload(payload, 0u);
     }
 };
 
 } // namespace
+
+namespace internal {
+
+[[nodiscard]] Opt<bool> ValidateBuiltinSceneFramePayload(StrView scene_id, ByteSpan payload) {
+    if (scene_id == kSceneIdField || scene_id == kSceneIdDevRoom) {
+        DecodedFieldFrame decoded{};
+        return DecodeFieldStatePayload(payload, decoded);
+    }
+    if (scene_id == kSceneIdBattle) {
+        DecodedBattleFrame decoded{};
+        return DecodeBattleStatePayload(payload, decoded);
+    }
+    if (scene_id == kSceneIdTitle || scene_id == kSceneIdInn || scene_id == kSceneIdShop ||
+        scene_id == kSceneIdGameOver || scene_id == kSceneIdBattleVictory) {
+        return ValidateExactVersionPayload(payload, 0u);
+    }
+    if (scene_id == kSceneIdCamp || scene_id == kSceneIdWorldMap) {
+        return ValidateExactVersionPayload(payload, sizeof(u16));
+    }
+    if (scene_id == kSceneIdMenu) {
+        return ValidateExactVersionPayload(payload, sizeof(u8) * 2u);
+    }
+    if (scene_id == kSceneIdFishing) {
+        return ValidateExactVersionPayload(payload, sizeof(u32));
+    }
+    if (scene_id == kSceneIdFairyVillage) {
+        return ValidateExactVersionPayload(payload, sizeof(u8) + sizeof(u32));
+    }
+    return std::nullopt;
+}
+
+} // namespace internal
 
 void RegisterBuiltinScenes(SceneFactory& factory) {
     (void)factory.Upsert(kSceneIdTitle, kBuiltinPackId, 0u, [] { return std::make_unique<TitleSceneNode>(); });

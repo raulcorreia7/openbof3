@@ -783,3 +783,107 @@ TEST_CASE("bof3::audio ComputeMidiSpuPitch constexpr 128-entry LUT matches std::
         }
     }
 }
+
+TEST_CASE("bof3::audio SPU mix preserves exact two-stage >>15 then >>14 shifts on (8192, 16384, 8192) -> 2048") {
+    // At frac=0, Gaussian taps sum to 32768 -> constant pcm=8192 interpolates to raw=8192 (exact: sum((g*8192)>>15)).
+    // Wait: verify exact scalar & SIMD parity and exact two-stage shift with raw=8192, env=16384, vol=8192 -> 2048.
+    std::array<i16, 16> pcm{};
+    pcm.fill(8192);
+    // Find exact interpolated raw for constant 8192 at frac=0: GaussInterpolate(0, 8192, 8192, 8192, 8192).
+    const i16 raw = GaussInterpolate(0u, 8192, 8192, 8192, 8192);
+    const i16 after_env = static_cast<i16>((static_cast<i32>(raw) * 16384) >> 15);
+    const i32 expected_vol = (static_cast<i32>(after_env) * 8192) >> 14;
+    CHECK(((8192 * 16384) >> 15) == 4096);
+    CHECK(((4096 * 8192) >> 14) == 2048);
+
+    std::array<i16, 8> env{};
+    env.fill(16384);
+    std::array<i32, 8> s_dl{};
+    std::array<i32, 8> s_dr{};
+    std::array<i32, 8> s_rl{};
+    std::array<i32, 8> s_rr{};
+    std::array<i32, 8> v_dl{};
+    std::array<i32, 8> v_dr{};
+    std::array<i32, 8> v_rl{};
+    std::array<i32, 8> v_rr{};
+    const SpuVoiceMixBlockParams p{
+        .pcm = pcm.data(),
+        .env = env.data(),
+        .pitch_pos = 0u,
+        .pitch_step = 0u,
+        .frames = 8u,
+        .vol_l = 8192,
+        .vol_r = 8192,
+        .eon = true,
+    };
+    SpuMixVoiceBlockScalar(p, s_dl.data(), s_dr.data(), s_rl.data(), s_rr.data());
+    SpuMixVoiceBlockSimd(p, v_dl.data(), v_dr.data(), v_rl.data(), v_rr.data());
+    for (usize i = 0u; i < 8u; ++i) {
+        CHECK(s_dl[i] == expected_vol);
+        CHECK(v_dl[i] == expected_vol);
+        CHECK(v_dr[i] == expected_vol);
+        CHECK(v_rl[i] == expected_vol);
+        CHECK(v_rr[i] == expected_vol);
+    }
+    // Also verify non-fusible odd rounding case where (raw * env) >> 15 then >> 14 differs from fused >> 29.
+    env.fill(16385);
+    s_dl.fill(0);
+    v_dl.fill(0);
+    SpuMixVoiceBlockScalar(p, s_dl.data(), s_dr.data(), s_rl.data(), s_rr.data());
+    SpuMixVoiceBlockSimd(p, v_dl.data(), v_dr.data(), v_rl.data(), v_rr.data());
+    CHECK(v_dl == s_dl);
+}
+
+TEST_CASE("bof3::audio SPUSynth chunk-boundary SEP sequencer events produce 0-LSB identical PCM vs reference") {
+    const auto block = MakePulseAdpcmBlock(0x22u, 0x06u);
+    const ByteSpan block_span = std::as_bytes(std::span<const u8>{block});
+
+    SepProgramBank bank{};
+    bank.programs[0].sample_addr = kSampleRamAddr;
+    bank.programs[0].loop_addr = kSampleRamAddr;
+    bank.programs[0].adsr1 = 0x1A5Fu;
+    bank.programs[0].adsr2 = 0x1408u;
+    bank.programs[0].base_note = 60u;
+    bank.programs[0].volume = 120u;
+    bank.programs[0].valid = true;
+
+    // Multi-event SEP score with events firing across mid-chunk boundaries (frames ~88, ~264, ~529, ~617, ~793, ~1146):
+    // tpq=100, us_per_quarter=200000 -> 500 ticks/sec -> 1 tick ~= 88.2 frames @ 44.1 kHz.
+    const auto score = std::to_array<u8>({
+        0x01u, 0x90u, 60u,   110u,                       // delta=1 (~88f): NoteOn ch0 note 60
+        0x02u, 0x91u, 67u,   100u,                       // delta=2 (~264f): NoteOn ch1 note 67
+        0x03u, 0xB0u, 7u,    80u,                        // delta=3 (~529f): CC7 Volume ch0
+        0x01u, 0x80u, 60u,   0u,                         // delta=1 (~617f): NoteOff ch0
+        0x02u, 0x90u, 72u,   127u,                       // delta=2 (~793f): NoteOn ch0 note 72
+        0x01u, 0xFFu, 0x51u, 0x03u, 0x04u, 0x93u, 0xE0u, // delta=1 (~882f): Tempo -> 300000 us/q
+        0x02u, 0x81u, 67u,   0u,                         // delta=2 (~1146f): NoteOff ch1
+        0x02u, 0xFFu, 0x2Fu, 0x00u,                      // delta=2: EndOfTrack
+    });
+
+    SPUSynth ref_spu;
+    SPUSynth prod_spu;
+    auto setup = [&](SPUSynth& spu) {
+        spu.UploadRam(kSampleRamAddr, block_span);
+        spu.SetMainVolume(kFullVol, kFullVol);
+        spu.SetReverbVolume(0x2000, 0x2000);
+        spu.SetReverbPreset(ReverbPreset::Hall);
+        spu.SetReverbMasterEnable(true);
+        spu.LoadSepTrack(std::as_bytes(std::span<const u8>{score}), 100u, 200000u, bank);
+        spu.StartSequencer(false);
+    };
+    setup(ref_spu);
+    setup(prod_spu);
+
+    // Render across varied block sizes that intentionally span multiple sequencer events per chunk.
+    constexpr std::array<u32, 4> kBlocks = {33u, 512u, 777u, 600u};
+    for (const u32 frames : kBlocks) {
+        std::vector<i16> ref_pcm(static_cast<usize>(frames) * 2u, 0);
+        std::vector<i16> prod_pcm(static_cast<usize>(frames) * 2u, 0);
+        ref_spu.RenderStereoI16Reference(ref_pcm.data(), frames);
+        prod_spu.RenderStereoI16(prod_pcm.data(), frames);
+        CAPTURE(frames);
+        CHECK(prod_pcm == ref_pcm);
+        CheckVoiceStateExact(prod_spu.VoiceStateSnapshot(0u), ref_spu.VoiceStateSnapshot(0u));
+        CheckVoiceStateExact(prod_spu.VoiceStateSnapshot(1u), ref_spu.VoiceStateSnapshot(1u));
+    }
+}

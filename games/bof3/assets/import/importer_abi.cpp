@@ -2,6 +2,7 @@
 #include <bof3/assets/import/importer_abi.h>
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
+#include <engine/core/memory/string_map.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/file_mount.hpp>
 
@@ -12,7 +13,6 @@
 #include <filesystem>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 extern "C" bool engine_load_content_with_mods(const char* source, core::Span<const core::Str> paths,
@@ -147,7 +147,7 @@ struct bof3_importer_handle {
     sim::ContentPackage package;
     std::vector<byte> last_chunk;
     std::shared_ptr<const std::vector<byte>> active_chunk;
-    std::unordered_map<Str, u64> stat_cache;
+    core::StringMap<u64> stat_cache;
 };
 
 namespace bof3::assets::import {
@@ -347,7 +347,7 @@ bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, usize error
         return false;
     }
     try {
-        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path));
+        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path), platform::ZipLimits::MovieCapable());
         if (!mount) {
             WriteError(error_buf, error_capacity, "cannot open zip archive");
             return false;

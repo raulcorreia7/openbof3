@@ -23,18 +23,18 @@ bool CanEquipItem(const Item& item, EquipSlot slot, u32 character_class_bit) noe
 EquipPreview PreviewEquip(const core::CatalogView& catalog, const EquipmentLoadout& loadout, EquipSlot slot,
                           u32 item_id, u32 character_class_bit) noexcept {
     EquipPreview out{};
-    const Item* candidate = catalog.FindItem(item_id);
-    if (candidate == nullptr) return out;
+    const auto candidate = catalog.ResolveItem(item_id);
+    if (!candidate.has_value()) return out;
 
     out.slot_matches = ItemMatchesSlot(*candidate, slot);
     out.eligible = CanEquipItem(*candidate, slot, character_class_bit);
 
     const u32 current_id = loadout.Get(slot);
-    const Item* current = current_id != kEmptyEquipItemId ? catalog.FindItem(current_id) : nullptr;
-    const i32 old_pwr = current != nullptr ? current->pwr : 0;
-    const i32 old_def = current != nullptr ? current->def : 0;
-    const i32 old_agl = current != nullptr ? current->agl : 0;
-    const i32 old_int = current != nullptr ? current->intl : 0;
+    const auto current = current_id != kEmptyEquipItemId ? catalog.ResolveItem(current_id) : Opt<Item>{};
+    const i32 old_pwr = current.has_value() ? current->pwr : 0;
+    const i32 old_def = current.has_value() ? current->def : 0;
+    const i32 old_agl = current.has_value() ? current->agl : 0;
+    const i32 old_int = current.has_value() ? current->intl : 0;
 
     out.delta = EquipStatBonus{
         .power = candidate->pwr - old_pwr,
@@ -48,8 +48,8 @@ EquipPreview PreviewEquip(const core::CatalogView& catalog, const EquipmentLoado
 Opt<u32> EquipItem(EquipmentLoadout& loadout, const core::CatalogView& catalog, EquipSlot slot, u32 item_id,
                    u32 character_class_bit) {
     if (slot == EquipSlot::Count) return {};
-    const Item* candidate = catalog.FindItem(item_id);
-    if (candidate == nullptr || !CanEquipItem(*candidate, slot, character_class_bit)) return {};
+    const auto candidate = catalog.ResolveItem(item_id);
+    if (!candidate.has_value() || !CanEquipItem(*candidate, slot, character_class_bit)) return {};
 
     const u32 previous = loadout.Get(slot);
     loadout.Set(slot, item_id);
@@ -68,7 +68,7 @@ EquipStatBonus ComputeEquipTotals(const core::CatalogView& catalog, const Equipm
     for (usize i = 0u; i < kRetailEquipSlotCount; ++i) {
         const u32 item_id = loadout.slots[i];
         if (item_id == kEmptyEquipItemId) continue;
-        if (const Item* item = catalog.FindItem(item_id)) {
+        if (const auto item = catalog.ResolveItem(item_id)) {
             total.power += item->pwr;
             total.defense += item->def;
             total.agility += item->agl;

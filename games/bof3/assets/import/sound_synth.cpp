@@ -162,7 +162,7 @@ usize EstimateMusicFrames(ByteSpan score, f64 samples_per_tick) noexcept {
             if (kind == kMidiStatusNoteOn && value != 0u) started = true;
             if (kind == kMidiStatusControl && arg == kMidiCcReverb && value != 0u) reverb_used = true;
         }
-        const usize base_frames = static_cast<usize>(frame);
+        const auto base_frames = static_cast<usize>(frame);
         return reverb_used ? (base_frames + kReverbTailFrames) : base_frames;
     } catch (...) {
         return 0u;

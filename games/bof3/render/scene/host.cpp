@@ -407,6 +407,7 @@ SceneHost::SceneHost()
     RegisterBuiltinScenes(m_scene_factory);
     HydrateDefaultSpuBank();
     RegisterAllOverlays();
+    HydrateCatalogSubsystems();
     EnsureDefaultParty();
     EnterTitle(nullptr);
 }
@@ -454,6 +455,12 @@ const bof3::party::DragonCatalog& SceneHost::Dragons() const noexcept {
 }
 const bof3::party::MasterRoster& SceneHost::Masters() const noexcept {
     return m_story_audio->masters;
+}
+const bof3::core::StableIdRegistry& SceneHost::StableIds() const noexcept {
+    return m_story_audio->stable_ids;
+}
+const sim::PrototypeDb& SceneHost::LivePrototypes() const noexcept {
+    return m_story_audio->live_catalog;
 }
 audio::SPUSynth* SceneHost::SpuSynth() noexcept {
     return &m_story_audio->spu_synth;
@@ -659,10 +666,14 @@ void SceneHost::StepMenuScene(MenuScene& menu_scene, const SceneTickInput& in) {
                                     &menu_scene.config,
                                     menu_scene.in_dungeon,
                                     false,
-                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed};
+                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed,
+                                    &m_camp_cursor_memory};
     const auto res = menu_scene.camp_menu.Tick(in.repeated, in.pressed, bindings);
     EmitCampMenuSfx(*this, menu_scene.camp_menu.LastSfx());
     ApplyMenuConfig(menu_scene.config, menu_scene.camp_menu.SelectedFormation());
+    if (m_cursor_memory) {
+        m_camp_cursor_memory = menu_scene.camp_menu.CursorMemory();
+    }
     if (res == menu::CampMenuResult::EnterDevRoom) {
         (void)TryEnterDevRoom();
     } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
@@ -680,6 +691,7 @@ void SceneHost::StepInnScene(InnScene& inn, const SceneTickInput& in) {
 
 void SceneHost::StepShopScene(ShopScene& shop, const SceneTickInput& in) {
     EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    shop.controller.SetCatalog(&m_catalog_view);
     if (m_content != nullptr) shop.controller.Tick(in.repeated, in.pressed, *m_content, m_inventory);
     if (!shop.controller.IsOpen()) ReturnToField();
 }
@@ -869,7 +881,7 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
         }
     }
     const f64 clamped_dt = (engine_dt > 0.0 && std::isfinite(engine_dt)) ? engine_dt : kDefaultEngineDt;
-    if (pressed == 0u) pressed = held & ~m_prev_buttons;
+    pressed |= (held & ~m_prev_buttons);
     if (repeated == 0u) repeated = m_repeater.Step(held, pressed, clamped_dt);
     m_prev_buttons = held;
 
@@ -880,13 +892,16 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     const auto batch = m_game_clock.Accumulate(clamped_dt);
     if (batch.steps == 0u) return;
 
-    for (u32 step = 0u; step < batch.steps; ++step) {
-        const u32 step_pressed = (step == 0u) ? m_latched_pressed : 0u;
-        const u32 step_repeated = (step == 0u) ? m_latched_repeated : 0u;
-        StepSingleTick(held, step_pressed, step_repeated, move_x, move_y, look_x, look_y, batch.fixed_dt);
-    }
+    const u32 latched_pressed = m_latched_pressed;
+    const u32 latched_repeated = m_latched_repeated;
     m_latched_pressed = 0u;
     m_latched_repeated = 0u;
+
+    for (u32 step = 0u; step < batch.steps; ++step) {
+        const u32 step_pressed = (step == 0u) ? latched_pressed : 0u;
+        const u32 step_repeated = (step == 0u) ? latched_repeated : 0u;
+        StepSingleTick(held, step_pressed, step_repeated, move_x, move_y, look_x, look_y, batch.fixed_dt);
+    }
 }
 
 u32 SceneHost::ActivePartyPresetId() const noexcept {

@@ -357,7 +357,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
     constexpr f32 kContentX = 20.0f;
     constexpr f32 kContentY = 64.0f;
     constexpr f32 kContentW = 140.0f;
-    constexpr f32 kContentH = 150.0f;
+    constexpr f32 kContentH = 144.0f;
     constexpr f32 kMetaWinH = 18.0f;
     constexpr f32 kTextPadX = 6.0f;
     constexpr f32 kTextPadY = 4.5f;
@@ -413,6 +413,13 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
         presenter.DrawWindow(out, skin, c, kStatusBarRect, kDefaultWindowLayer + 2u);
         (void)presenter.DrawText(out, c, kStatusBarTextX, kStatusBarTextY, kSmallFontPx, camp_menu.StatusText(),
                                  pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    } else {
+        const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
+            {"[L1/R1]", "Tab"},
+            {"[X]", "Confirm"},
+            {"[O]", "Close"},
+        });
+        presenter.DrawFooterHints(out, skin, c, hints, kDefaultWindowLayer + 2u, viewport_w, viewport_h);
     }
 }
 

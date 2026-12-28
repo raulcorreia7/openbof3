@@ -1,8 +1,5 @@
 #pragma once
 
-// Visual FX system: elemental signatures, tiered actor auras, visual motifs,
-// 4-slot impact pulse ring, 3-slot local light tracker, and pose-following shadow casters.
-
 #include <engine/client/render/weather_particles.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/scalars.hpp>
@@ -28,6 +25,7 @@ using core::Vec3;
 inline constexpr usize kImpactPulseSlotCount = 4u;
 inline constexpr usize kMaxLocalLightSlots = 3u;
 inline constexpr usize kMaxShadowCasterSlots = 6u;
+inline constexpr usize kCombatMotifCount = 25u;
 inline constexpr usize kTransformPaletteCount = 26u;
 inline constexpr usize kStatBuffPaletteCount = 4u;
 
@@ -54,7 +52,6 @@ inline constexpr f32 kDefaultAuraBeamStrength = 0.45f;
 inline constexpr u32 kDefaultAuraStartRgb = 0xFFE694u;
 inline constexpr u32 kDefaultAuraEndRgb = 0xF08C34u;
 
-// Element bitmask constants (game-agnostic bit flags).
 inline constexpr u16 kElementBitFire = 1u << 0u;
 inline constexpr u16 kElementBitIce = 1u << 1u;
 inline constexpr u16 kElementBitThunder = 1u << 2u;
@@ -63,7 +60,6 @@ inline constexpr u16 kElementBitWind = 1u << 4u;
 inline constexpr u16 kElementBitHoly = 1u << 5u;
 inline constexpr u16 kElementBitArcane = (1u << 6u) | (1u << 7u) | (1u << 8u);
 
-// Actor aura flag bitmask constants.
 inline constexpr u16 kAuraFlagActive = 1u << 0u;
 inline constexpr u16 kAuraFlagTransform = 1u << 1u;
 inline constexpr u16 kAuraFlagWard = 1u << 2u;
@@ -111,6 +107,35 @@ enum class VisualMotifKind : u8 {
     SustainedMote = 2,
     ActiveSpellStream = 3,
     MicroPresence = 4,
+    CombatProcedural = 5,
+};
+
+enum class CombatMotifId : u8 {
+    SlashArc = 0,
+    ClawRend = 1,
+    HeavySlam = 2,
+    ParryFlash = 3,
+    CriticalBurst = 4,
+    FireBurst = 5,
+    InfernoPillar = 6,
+    IceNova = 7,
+    ThunderStrike = 8,
+    WindCyclone = 9,
+    EarthQuake = 10,
+    TidalSurge = 11,
+    HolyRadiance = 12,
+    DarkVoid = 13,
+    BreathStream = 14,
+    HealBloom = 15,
+    RevivePillar = 16,
+    StatBuffAura = 17,
+    WardBarrier = 18,
+    StanceFocus = 19,
+    VenomCloud = 20,
+    StatusSpiral = 21,
+    SonicPulse = 22,
+    DrainSiphon = 23,
+    TransformShift = 24,
 };
 
 enum class VisualLuminanceTier : u8 {
@@ -261,45 +286,85 @@ struct VisualDispatchResult {
     bool wave_triggered = false;
 };
 
-// Pigment palettes and elemental / aura resolvers.
 [[nodiscard]] PigmentPair ResolveTransformPigment(u8 form_index) noexcept;
 [[nodiscard]] PigmentPair ResolveStatBuffPigment(u8 stat_index) noexcept;
 [[nodiscard]] ElementalVisualSignature ResolveElementalSignature(ElementKind element) noexcept;
 [[nodiscard]] ElementalVisualSignature ResolveElementalSignature(u16 element_mask) noexcept;
 [[nodiscard]] ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexcept;
 
-// Intensity scaling, viewport coordinate mapping, and pulse envelope math.
+struct OptionalCoordSpec {
+    i16 raw_x = 0;
+    i16 raw_y = 0;
+    i16 unset_sentinel = -1;
+    f32 viewport_w = kDefaultVisualViewportW;
+    f32 viewport_h = kDefaultVisualViewportH;
+    f32 fallback_x = kDefaultViewportCenterX;
+    f32 fallback_y = kDefaultViewportCenterY;
+};
+
+struct PillarMotifSpec {
+    PigmentPair pigment{};
+    usize beam_count = 2u;
+    usize glimmer_count = 3u;
+    f32 beam_alpha = kDefaultBeamAlpha;
+    f32 emissive = kDefaultCascadeEmissive;
+    bool world_anchored = false;
+};
+
+struct SustainedMoteSpec {
+    ParticleKind kind = ParticleKind::AuraMote;
+    PigmentPair pigment{};
+    f32 gravity = kDefaultElementGravity;
+    f32 speed = 0.08f;
+    f32 life_sec = 0.75f;
+    f32 alpha_scale = 0.65f;
+    f32 emissive = 0.45f;
+};
+
+struct MicroPresenceSpec {
+    ParticleKind kind = ParticleKind::HolyMote;
+    usize count = 2u;
+    f32 spread_x = 0.04f;
+    f32 spread_y = 0.04f;
+    f32 speed = 0.10f;
+    f32 size = 0.75f;
+    f32 life_sec = 0.55f;
+    f32 emissive = 0.50f;
+    u32 color_rgb = kDefaultWhiteRgb;
+};
+
+struct CombatMotifParams {
+    VisualViewportCoord anchor{};
+    VisualViewportCoord origin{};
+    i32 level = 2;
+    f32 intensity = 1.0f;
+    u8 pigment_hint = 0u;
+    bool has_trajectory = false;
+};
+
 [[nodiscard]] f32 VisualIntensityScale(i32 level) noexcept;
 [[nodiscard]] VisualViewportCoord MapScreenToVisualCoord(f32 screen_x, f32 screen_y,
                                                          f32 viewport_w = kDefaultVisualViewportW,
                                                          f32 viewport_h = kDefaultVisualViewportH) noexcept;
-[[nodiscard]] VisualViewportCoord MapOptionalScreenToVisualCoord(i16 raw_x, i16 raw_y, i16 unset_sentinel,
-                                                                 f32 viewport_w = kDefaultVisualViewportW,
-                                                                 f32 viewport_h = kDefaultVisualViewportH,
-                                                                 f32 fallback_x = kDefaultViewportCenterX,
-                                                                 f32 fallback_y = kDefaultViewportCenterY) noexcept;
+[[nodiscard]] VisualViewportCoord MapOptionalScreenToVisualCoord(const OptionalCoordSpec& spec) noexcept;
 [[nodiscard]] f32 ComputeVisualTrajectoryAngle(const VisualViewportCoord& from, const VisualViewportCoord& to,
                                                f32 fallback_rad) noexcept;
 [[nodiscard]] f32 EvaluateImpactPulseEnvelope(f32 elapsed_sec, f32 duration_sec, f32 attack_sec = kImpactPulseAttackSec,
                                               f32 decay_power = kImpactPulseDecayPower) noexcept;
 
-// Motif builders (5 motif families).
 [[nodiscard]] VisualMotifDesc MakeBurstMotif(const VisualViewportCoord& anchor,
                                              const ParticleEmitParams& primary) noexcept;
-[[nodiscard]] VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor, PigmentPair pigment,
-                                                        usize beam_count, usize glimmer_count, f32 beam_alpha,
-                                                        f32 emissive, bool world_anchored = false) noexcept;
-[[nodiscard]] VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor, ParticleKind kind,
-                                                     PigmentPair pigment, f32 gravity, f32 speed, f32 life_sec,
-                                                     f32 alpha_scale, f32 emissive) noexcept;
+[[nodiscard]] VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor,
+                                                        const PillarMotifSpec& spec) noexcept;
+[[nodiscard]] VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor,
+                                                     const SustainedMoteSpec& spec) noexcept;
 [[nodiscard]] VisualMotifDesc MakeActiveSpellStreamMotif(const VisualViewportCoord& anchor, u16 element_mask, i32 level,
                                                          bool spell_active) noexcept;
-[[nodiscard]] VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, ParticleKind kind, usize count,
-                                                     f32 spread_x, f32 spread_y, f32 speed, f32 size, f32 life_sec,
-                                                     f32 emissive, u32 color_rgb) noexcept;
+[[nodiscard]] VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor,
+                                                     const MicroPresenceSpec& spec) noexcept;
+[[nodiscard]] StrView CombatMotifName(CombatMotifId id) noexcept;
+[[nodiscard]] VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept;
 
-// Zero-allocation Visual FX runtime managing motifs, 4-slot impact pulse ring,
-// 3-slot local lights, and pose-following shadow caster descriptors.
 class VisualFxSystem final {
 public:
     void SetPolicy(const VisualFxPolicy& policy) noexcept;

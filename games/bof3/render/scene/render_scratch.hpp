@@ -120,6 +120,8 @@ struct SceneRenderSubHost {
     RenderScratch scratch{};
 };
 
+[[nodiscard]] sdk::ColorRGBA ClampSafeColor(Vec4 c) noexcept;
+[[nodiscard]] sdk::Float2 ComputeSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w, f32 fallback_h) noexcept;
 void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
                      u32 w, u32 h, ByteSpan bytes, u64 explicit_stamp = 0u);
 void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,

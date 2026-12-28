@@ -8,6 +8,7 @@
 #include <bof3/story/encounters/spells.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>
@@ -240,5 +241,9 @@ void TickMyriaFinal(const BossEncounter& program, BossState& ctx);
 
 [[nodiscard]] f64 BossHpRatio(const BossEncounter& program, const BossState& ctx) noexcept;
 void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry);
+void SeedBossPrototypes(const ProgramRegistry<BossEncounter>& registry, sim::PrototypeDb& out_db,
+                        bof3::core::StableIdRegistry* ids = nullptr);
+void HydrateFromCatalog(ProgramRegistry<BossEncounter>& registry, const sim::PrototypeDb& db,
+                        const bof3::core::StableIdRegistry* ids = nullptr);
 
 } // namespace bof3::story::boss

@@ -56,6 +56,30 @@ constexpr f32 kInvInt16F = 1.0f / 32768.0f;
     return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
 }
 
+void MixVoiceBlockScalarWithTable(const SpuVoiceMixBlockParams& p, const i16* gauss, i32* dry_l, i32* dry_r, i32* rev_l,
+                                  i32* rev_r) noexcept {
+    u32 pos = p.pitch_pos;
+    for (u32 i = 0u; i < p.frames; ++i) {
+        const u32 base = pos >> kSposShift;
+        const u32 frac = ((pos >> kGaussFracShift) & kGaussFracMask) << 2u;
+        pos += p.pitch_step;
+        const i32 s0 = (i32{gauss[frac]} * i32{p.pcm[base]}) >> kEnvShift;
+        const i32 s1 = (i32{gauss[frac + 1u]} * i32{p.pcm[base + 1u]}) >> kEnvShift;
+        const i32 s2 = (i32{gauss[frac + 2u]} * i32{p.pcm[base + 2u]}) >> kEnvShift;
+        const i32 s3 = (i32{gauss[frac + kGaussTap3]} * i32{p.pcm[base + kGaussTap3]}) >> kEnvShift;
+        i16 sample = Clamp16(s0 + s1 + s2 + s3);
+        sample = static_cast<i16>((static_cast<i32>(sample) * static_cast<i32>(p.env[i])) >> kEnvShift);
+        const i32 vl = (static_cast<i32>(sample) * p.vol_l) >> kVolShift;
+        const i32 vr = (static_cast<i32>(sample) * p.vol_r) >> kVolShift;
+        dry_l[i] += vl;
+        dry_r[i] += vr;
+        if (p.eon) {
+            rev_l[i] += vl;
+            rev_r[i] += vr;
+        }
+    }
+}
+
 #if BOF3_SPU_SIMD_X86_ATTR || BOF3_SPU_SIMD_MSVC
 
   #if BOF3_SPU_SIMD_X86_ATTR
@@ -70,8 +94,8 @@ __m128i MulI16ToI32Sse2(__m128i a4_i16, __m128i b4_i16) noexcept {
   #if BOF3_SPU_SIMD_X86_ATTR
 __attribute__((target("sse2")))
   #endif
-void MixVoiceBlockSse2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
-    const i16* const gauss = SpuGaussTableData();
+void MixVoiceBlockSse2(const SpuVoiceMixBlockParams& p, const i16* gauss, i32* dry_l, i32* dry_r, i32* rev_l,
+                       i32* rev_r) noexcept {
     const __m128i ones = _mm_set1_epi16(1);
     const __m128i v_vol_l = _mm_set1_epi16(static_cast<i16>(p.vol_l));
     const __m128i v_vol_r = _mm_set1_epi16(static_cast<i16>(p.vol_r));
@@ -135,67 +159,90 @@ void MixVoiceBlockSse2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, 
         tail.env = p.env + i;
         tail.pitch_pos = pos;
         tail.frames = p.frames - i;
-        SpuMixVoiceBlockScalar(tail, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
+        MixVoiceBlockScalarWithTable(tail, gauss, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
     }
+}
+
+  #if BOF3_SPU_SIMD_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    __m256i LoadQuad4TapsAvx2(const i16* base, u32 o0, u32 o1, u32 o2, u32 o3) noexcept {
+    const __m128i lo = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(base + o0)),
+                                          _mm_loadl_epi64(reinterpret_cast<const __m128i*>(base + o1)));
+    const __m128i hi = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(base + o2)),
+                                          _mm_loadl_epi64(reinterpret_cast<const __m128i*>(base + o3)));
+    return _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1);
+}
+
+  #if BOF3_SPU_SIMD_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    __m256i GaussPairSum4Avx2(__m256i g, __m256i s, __m256i ones) noexcept {
+    const __m256i taps = _mm256_or_si256(_mm256_slli_epi16(_mm256_mulhi_epi16(g, s), 1),
+                                         _mm256_srli_epi16(_mm256_mullo_epi16(g, s), 15));
+    return _mm256_madd_epi16(taps, ones);
 }
 
   #if BOF3_SPU_SIMD_X86_ATTR
 __attribute__((target("avx2")))
   #endif
-void MixVoiceBlockAvx2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
-    const i16* const gauss = SpuGaussTableData();
+void MixVoiceBlockAvx2(const SpuVoiceMixBlockParams& p, const i16* gauss, i32* dry_l, i32* dry_r, i32* rev_l,
+                       i32* rev_r) noexcept {
     const __m256i ones = _mm256_set1_epi16(1);
-    const __m128i v_vol_l = _mm_set1_epi32(p.vol_l);
-    const __m128i v_vol_r = _mm_set1_epi32(p.vol_r);
+    const __m256i v_vol_l = _mm256_set1_epi32(p.vol_l);
+    const __m256i v_vol_r = _mm256_set1_epi32(p.vol_r);
+    const __m256i v_min16 = _mm256_set1_epi32(kI16Min);
+    const __m256i v_max16 = _mm256_set1_epi32(kI16Max);
+    const u32 step = p.pitch_step;
     u32 pos = p.pitch_pos;
     u32 i = 0u;
-    for (; i + kLanes4 <= p.frames; i += kLanes4) {
+    for (; i + kLanes8 <= p.frames; i += kLanes8) {
         const u32 p0 = pos;
-        const u32 p1 = p0 + p.pitch_step;
-        const u32 p2 = p1 + p.pitch_step;
-        const u32 p3 = p2 + p.pitch_step;
-        pos = p3 + p.pitch_step;
+        const u32 p1 = p0 + step;
+        const u32 p2 = p1 + step;
+        const u32 p3 = p2 + step;
+        const u32 p4 = p3 + step;
+        const u32 p5 = p4 + step;
+        const u32 p6 = p5 + step;
+        const u32 p7 = p6 + step;
+        pos = p7 + step;
 
-        const __m128i s01 =
-            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p.pcm + (p0 >> kSposShift))),
-                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p.pcm + (p1 >> kSposShift))));
-        const __m128i s23 =
-            _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p.pcm + (p2 >> kSposShift))),
-                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p.pcm + (p3 >> kSposShift))));
-        const __m128i g01 = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
-                                                   gauss + (((p0 >> kGaussFracShift) & kGaussFracMask) << 2u))),
-                                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
-                                                   gauss + (((p1 >> kGaussFracShift) & kGaussFracMask) << 2u))));
-        const __m128i g23 = _mm_unpacklo_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(
-                                                   gauss + (((p2 >> kGaussFracShift) & kGaussFracMask) << 2u))),
-                                               _mm_loadl_epi64(reinterpret_cast<const __m128i*>(
-                                                   gauss + (((p3 >> kGaussFracShift) & kGaussFracMask) << 2u))));
+        const __m256i s0123 =
+            LoadQuad4TapsAvx2(p.pcm, p0 >> kSposShift, p1 >> kSposShift, p2 >> kSposShift, p3 >> kSposShift);
+        const __m256i g0123 = LoadQuad4TapsAvx2(
+            gauss, ((p0 >> kGaussFracShift) & kGaussFracMask) << 2u, ((p1 >> kGaussFracShift) & kGaussFracMask) << 2u,
+            ((p2 >> kGaussFracShift) & kGaussFracMask) << 2u, ((p3 >> kGaussFracShift) & kGaussFracMask) << 2u);
+        const __m256i s4567 =
+            LoadQuad4TapsAvx2(p.pcm, p4 >> kSposShift, p5 >> kSposShift, p6 >> kSposShift, p7 >> kSposShift);
+        const __m256i g4567 = LoadQuad4TapsAvx2(
+            gauss, ((p4 >> kGaussFracShift) & kGaussFracMask) << 2u, ((p5 >> kGaussFracShift) & kGaussFracMask) << 2u,
+            ((p6 >> kGaussFracShift) & kGaussFracMask) << 2u, ((p7 >> kGaussFracShift) & kGaussFracMask) << 2u);
 
-        const __m256i s = _mm256_inserti128_si256(_mm256_castsi128_si256(s01), s23, 1);
-        const __m256i g = _mm256_inserti128_si256(_mm256_castsi128_si256(g01), g23, 1);
-        const __m256i taps = _mm256_or_si256(_mm256_slli_epi16(_mm256_mulhi_epi16(g, s), 1),
-                                             _mm256_srli_epi16(_mm256_mullo_epi16(g, s), 15));
-        const __m256i pairs = _mm256_madd_epi16(taps, ones);
-        const __m256i sums = _mm256_hadd_epi32(pairs, pairs);
-        const __m128i lo_s = _mm256_castsi256_si128(sums);
-        const __m128i hi_s = _mm256_extracti128_si256(sums, 1);
-        const __m128i sum4 = _mm_unpacklo_epi64(lo_s, hi_s);
-        const __m128i clamped_i32 = _mm_cvtepi16_epi32(_mm_packs_epi32(sum4, sum4));
+        const __m256i pairs0123 = GaussPairSum4Avx2(g0123, s0123, ones);
+        const __m256i pairs4567 = GaussPairSum4Avx2(g4567, s4567, ones);
+        // Horizontal 2-way sum per frame without hadd: shuffle even/odd pairs then permute4x64.
+        const __m256i even = _mm256_castps_si256(
+            _mm256_shuffle_ps(_mm256_castsi256_ps(pairs0123), _mm256_castsi256_ps(pairs4567), _MM_SHUFFLE(2, 0, 2, 0)));
+        const __m256i odd = _mm256_castps_si256(
+            _mm256_shuffle_ps(_mm256_castsi256_ps(pairs0123), _mm256_castsi256_ps(pairs4567), _MM_SHUFFLE(3, 1, 3, 1)));
+        const __m256i sum8 = _mm256_permute4x64_epi64(_mm256_add_epi32(even, odd), 0xD8);
+        const __m256i clamped = _mm256_min_epi32(_mm256_max_epi32(sum8, v_min16), v_max16);
 
-        const __m128i v_env = _mm_cvtepi16_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(p.env + i)));
-        const __m128i samp = _mm_srai_epi32(_mm_mullo_epi32(clamped_i32, v_env), kEnvShift);
-        const __m128i vl = _mm_srai_epi32(_mm_mullo_epi32(samp, v_vol_l), kVolShift);
-        const __m128i vr = _mm_srai_epi32(_mm_mullo_epi32(samp, v_vol_r), kVolShift);
+        // Preserve BOTH exact shifts: (raw * env) >> 15 then (sample * vol) >> 14.
+        const __m256i v_env = _mm256_cvtepi16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p.env + i)));
+        const __m256i samp = _mm256_srai_epi32(_mm256_mullo_epi32(clamped, v_env), kEnvShift);
+        const __m256i vl = _mm256_srai_epi32(_mm256_mullo_epi32(samp, v_vol_l), kVolShift);
+        const __m256i vr = _mm256_srai_epi32(_mm256_mullo_epi32(samp, v_vol_r), kVolShift);
 
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dry_l + i),
-                         _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dry_l + i)), vl));
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dry_r + i),
-                         _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dry_r + i)), vr));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dry_l + i),
+                            _mm256_add_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(dry_l + i)), vl));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dry_r + i),
+                            _mm256_add_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(dry_r + i)), vr));
         if (p.eon) {
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(rev_l + i),
-                             _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_l + i)), vl));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(rev_r + i),
-                             _mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_r + i)), vr));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(rev_l + i),
+                                _mm256_add_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_l + i)), vl));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(rev_r + i),
+                                _mm256_add_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(rev_r + i)), vr));
         }
     }
     if (i < p.frames) {
@@ -203,7 +250,7 @@ void MixVoiceBlockAvx2(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, 
         tail.env = p.env + i;
         tail.pitch_pos = pos;
         tail.frames = p.frames - i;
-        SpuMixVoiceBlockScalar(tail, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
+        MixVoiceBlockScalarWithTable(tail, gauss, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
     }
 }
 
@@ -413,12 +460,59 @@ void ConvertI16ToF32Avx2(const i16* src, f32* dst, usize samples) noexcept {
     if (i < samples) SpuConvertI16ToF32Scalar(src + i, dst + i, samples - i);
 }
 
+  #if BOF3_SPU_SIMD_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+void ResampleStereoLinearAvx2(const i16* src, usize src_frames, f32* out, u32 out_frames, f64 step, f64& pos,
+                              usize& src_idx) noexcept {
+    if (src_frames < 2u) return;
+    const __m256 scale = _mm256_set1_ps(kInvInt16F);
+    const auto* const src32 = reinterpret_cast<const i32*>(src);
+    const usize max_idx = src_frames - 2u;
+    const auto advance_one = [&](usize& out_idx, f32& out_t) noexcept {
+        while (pos >= 1.0 && src_idx < max_idx) {
+            ++src_idx;
+            pos -= 1.0;
+        }
+        out_idx = src_idx;
+        out_t = static_cast<f32>(pos);
+        pos += step;
+    };
+    u32 i = 0u;
+    for (; i + kLanes4 <= out_frames; i += kLanes4) {
+        usize idx0 = 0u;
+        usize idx1 = 0u;
+        usize idx2 = 0u;
+        usize idx3 = 0u;
+        f32 t0 = 0.0f;
+        f32 t1 = 0.0f;
+        f32 t2 = 0.0f;
+        f32 t3 = 0.0f;
+        advance_one(idx0, t0);
+        advance_one(idx1, t1);
+        advance_one(idx2, t2);
+        advance_one(idx3, t3);
+
+        const __m128i prev_i16 = _mm_setr_epi32(src32[idx0], src32[idx1], src32[idx2], src32[idx3]);
+        const __m128i curr_i16 = _mm_setr_epi32(src32[idx0 + 1u], src32[idx1 + 1u], src32[idx2 + 1u], src32[idx3 + 1u]);
+        const __m256 v_prev = _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(prev_i16));
+        const __m256 v_curr = _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(curr_i16));
+        const __m256 v_t = _mm256_setr_ps(t0, t0, t1, t1, t2, t2, t3, t3);
+        const __m256 v_lerp = _mm256_add_ps(v_prev, _mm256_mul_ps(_mm256_sub_ps(v_curr, v_prev), v_t));
+        _mm256_storeu_ps(out + static_cast<usize>(i) * 2u, _mm256_mul_ps(v_lerp, scale));
+    }
+    if (i < out_frames) {
+        SpuResampleStereoLinearScalar(src, src_frames, out + static_cast<usize>(i) * 2u, out_frames - i, step, pos,
+                                      src_idx);
+    }
+}
+
 #endif // BOF3_SPU_SIMD_X86_ATTR || BOF3_SPU_SIMD_MSVC
 
 #if BOF3_SPU_SIMD_NEON
   #if defined(__aarch64__) || defined(_M_ARM64)
-void MixVoiceBlockNeon(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
-    const i16* const gauss = SpuGaussTableData();
+void MixVoiceBlockNeon(const SpuVoiceMixBlockParams& p, const i16* gauss, i32* dry_l, i32* dry_r, i32* rev_l,
+                       i32* rev_r) noexcept {
     const int16x4_t v_vol_l = vdup_n_s16(static_cast<i16>(p.vol_l));
     const int16x4_t v_vol_r = vdup_n_s16(static_cast<i16>(p.vol_r));
     u32 pos = p.pitch_pos;
@@ -462,7 +556,7 @@ void MixVoiceBlockNeon(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, 
         tail.env = p.env + i;
         tail.pitch_pos = pos;
         tail.frames = p.frames - i;
-        SpuMixVoiceBlockScalar(tail, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
+        MixVoiceBlockScalarWithTable(tail, gauss, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
     }
 }
 
@@ -563,17 +657,18 @@ void ConvertI16ToF32Wasm(const i16* src, f32* dst, usize samples) noexcept {
 #endif
 
 struct SpuSimdTable {
-    void (*mix_voice)(const SpuVoiceMixBlockParams&, i32*, i32*, i32*, i32*) noexcept;
+    SpuMixVoiceBlockFn mix_voice;
     i32 (*clamp_rev)(const i32*, const i32*, i16*, i16*, u32) noexcept;
     void (*finalize_dry)(const i32*, const i32*, i16*, u32, i32, i32) noexcept;
     i32 (*finalize_wet)(const i32*, const i32*, const i32*, const i32*, i16*, u32, i32, i32, i32, i32) noexcept;
     void (*i16_to_f32)(const i16*, f32*, usize) noexcept;
+    void (*resample_stereo)(const i16*, usize, f32*, u32, f64, f64&, usize&) noexcept;
 };
 
 SpuSimdTable SelectSpuSimd() noexcept {
     SpuSimdTable t{
-        &SpuMixVoiceBlockScalar,    &SpuClampReverbInputScalar, &SpuFinalizeDryChunkScalar,
-        &SpuFinalizeWetChunkScalar, &SpuConvertI16ToF32Scalar,
+        &MixVoiceBlockScalarWithTable, &SpuClampReverbInputScalar, &SpuFinalizeDryChunkScalar,
+        &SpuFinalizeWetChunkScalar,    &SpuConvertI16ToF32Scalar,  &SpuResampleStereoLinearScalar,
     };
 #if BOF3_SPU_SIMD_X86_ATTR || BOF3_SPU_SIMD_MSVC
     const ::core::CpuCapabilities& caps = ::core::CpuFeatures();
@@ -583,6 +678,7 @@ SpuSimdTable SelectSpuSimd() noexcept {
         t.finalize_dry = &FinalizeDryChunkAvx2;
         t.finalize_wet = &FinalizeWetChunkAvx2;
         t.i16_to_f32 = &ConvertI16ToF32Avx2;
+        t.resample_stereo = &ResampleStereoLinearAvx2;
         return t;
     }
     if (caps.has_sse2) {
@@ -615,26 +711,42 @@ const SpuSimdTable& ActiveSpuSimd() noexcept {
 } // namespace
 
 void SpuMixVoiceBlockScalar(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
-    u32 pos = p.pitch_pos;
-    for (u32 i = 0u; i < p.frames; ++i) {
-        const u32 base = pos >> kSposShift;
-        const u32 frac = (pos >> kGaussFracShift) & kGaussFracMask;
-        pos += p.pitch_step;
-        i16 sample = GaussInterpolate(frac, p.pcm[base], p.pcm[base + 1u], p.pcm[base + 2u], p.pcm[base + kGaussTap3]);
-        sample = static_cast<i16>((static_cast<i32>(sample) * static_cast<i32>(p.env[i])) >> kEnvShift);
-        const i32 vl = (static_cast<i32>(sample) * p.vol_l) >> kVolShift;
-        const i32 vr = (static_cast<i32>(sample) * p.vol_r) >> kVolShift;
-        dry_l[i] += vl;
-        dry_r[i] += vr;
-        if (p.eon) {
-            rev_l[i] += vl;
-            rev_r[i] += vr;
-        }
-    }
+    MixVoiceBlockScalarWithTable(p, SpuGaussTableData(), dry_l, dry_r, rev_l, rev_r);
 }
 
 void SpuMixVoiceBlockSimd(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
-    ActiveSpuSimd().mix_voice(p, dry_l, dry_r, rev_l, rev_r);
+    ActiveSpuSimd().mix_voice(p, SpuGaussTableData(), dry_l, dry_r, rev_l, rev_r);
+}
+
+SpuMixVoiceBlockFn ActiveSpuMixVoiceFn() noexcept {
+    return ActiveSpuSimd().mix_voice;
+}
+
+void SpuResampleStereoLinearScalar(const i16* src_interleaved, usize src_frames, f32* out_interleaved, u32 out_frames,
+                                   f64 step, f64& pos, usize& src_idx) noexcept {
+    if (src_frames < 2u) return;
+    const usize max_idx = src_frames - 2u;
+    for (u32 i = 0u; i < out_frames; ++i) {
+        while (pos >= 1.0 && src_idx < max_idx) {
+            ++src_idx;
+            pos -= 1.0;
+        }
+        const i16 prev_l = src_interleaved[src_idx * 2u];
+        const i16 prev_r = src_interleaved[src_idx * 2u + 1u];
+        const i16 curr_l = src_interleaved[(src_idx + 1u) * 2u];
+        const i16 curr_r = src_interleaved[(src_idx + 1u) * 2u + 1u];
+        const f32 t = static_cast<f32>(pos);
+        const f32 l = static_cast<f32>(prev_l) + static_cast<f32>(curr_l - prev_l) * t;
+        const f32 r = static_cast<f32>(prev_r) + static_cast<f32>(curr_r - prev_r) * t;
+        out_interleaved[static_cast<usize>(i) * 2u] = l * kInvInt16F;
+        out_interleaved[static_cast<usize>(i) * 2u + 1u] = r * kInvInt16F;
+        pos += step;
+    }
+}
+
+void SpuResampleStereoLinearSimd(const i16* src_interleaved, usize src_frames, f32* out_interleaved, u32 out_frames,
+                                 f64 step, f64& pos, usize& src_idx) noexcept {
+    ActiveSpuSimd().resample_stereo(src_interleaved, src_frames, out_interleaved, out_frames, step, pos, src_idx);
 }
 
 i32 SpuClampReverbInputScalar(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in_l, i16* rev_in_r,

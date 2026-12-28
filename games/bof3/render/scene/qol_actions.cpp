@@ -3,6 +3,8 @@
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
+#include <format>
 
 namespace bof3::extras {
 namespace {
@@ -11,19 +13,58 @@ namespace {
     return std::ranges::find(list, id) != list.end();
 }
 
+struct SortKey {
+    bool known = false;
+    ::core::u32 category = 0u;
+    ::core::StrView display_name{};
+    ::core::u32 item_id = 0u;
+    ::core::u64 hash = 0u;
+};
+
+[[nodiscard]] bool SortKeyLess(const SortKey& a, const SortKey& b) noexcept {
+    if (a.known != b.known) return a.known;
+    if (a.category != b.category) return a.category < b.category;
+    if (a.display_name != b.display_name) return a.display_name < b.display_name;
+    if (a.item_id != b.item_id) return a.item_id < b.item_id;
+    return a.hash < b.hash;
+}
+
 } // namespace
 
-void SortInventory(party::Inventory& inventory) {
-    std::ranges::stable_sort(inventory.stacks, [](const party::ItemStack& a, const party::ItemStack& b) noexcept {
-        return a.item_id.hash < b.item_id.hash;
+void SortInventory(party::Inventory& inventory, const GameContent* content) {
+    ankerl::unordered_dense::map<::core::u64, const Item*> lookup{};
+    if (content != nullptr) {
+        lookup.reserve(content->items.size() * 2u);
+        for (const Item& item : content->items) {
+            const ::core::StrID stack_key(std::format("item.{}.{}", item.category, item.id));
+            lookup.try_emplace(stack_key.hash, &item);
+            lookup.try_emplace(::core::StrID(item.name).hash, &item);
+        }
+    }
+    const auto resolve_stack = [&](const party::ItemStack& s) noexcept -> SortKey {
+        if (const auto it = lookup.find(s.item_id.hash); it != lookup.end()) {
+            return SortKey{true, it->second->category, it->second->name, it->second->id, s.item_id.hash};
+        }
+        return SortKey{false, 0u, {}, 0u, s.item_id.hash};
+    };
+    std::ranges::stable_sort(inventory.stacks, [&](const party::ItemStack& a, const party::ItemStack& b) noexcept {
+        return SortKeyLess(resolve_stack(a), resolve_stack(b));
     });
+    const auto resolve_unique = [&](UniqueItemId id) noexcept -> SortKey {
+        const auto* u = inventory.FindUnique(id);
+        if (u == nullptr) return SortKey{false, ~0u, {}, ~0u, ~0ULL};
+        if (const auto it = lookup.find(u->prototype_id.hash); it != lookup.end()) {
+            return SortKey{true, it->second->category, u->display_name, it->second->id, u->prototype_id.hash};
+        }
+        return SortKey{true, ~0u, u->display_name, 0u, u->prototype_id.hash};
+    };
     std::ranges::stable_sort(inventory.carried_unique_items, [&](UniqueItemId a, UniqueItemId b) noexcept {
-        const auto* ua = inventory.FindUnique(a);
-        const auto* ub = inventory.FindUnique(b);
-        if (ua == nullptr || ub == nullptr) return ua != nullptr;
-        if (ua->display_name != ub->display_name) return ua->display_name < ub->display_name;
-        return ua->prototype_id.hash < ub->prototype_id.hash;
+        return SortKeyLess(resolve_unique(a), resolve_unique(b));
     });
+}
+
+void SortInventory(party::Inventory& inventory) {
+    SortInventory(inventory, nullptr);
 }
 
 bool CanSwapPartyMember(const party::PartyRoster& roster, CharacterId candidate, party::PartyChangeMode mode) noexcept {

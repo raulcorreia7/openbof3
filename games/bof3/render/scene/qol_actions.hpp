@@ -11,7 +11,8 @@
 
 namespace bof3::extras {
 
-// Deterministically sorts inventory stacks by StrID hash and unique items by display name.
+// Deterministically sorts inventory stacks and unique items by (category, display_name, item_id).
+void SortInventory(party::Inventory& inventory, const GameContent* content);
 void SortInventory(party::Inventory& inventory);
 
 // Opt-in party-swap-anywhere checks & swap helper.

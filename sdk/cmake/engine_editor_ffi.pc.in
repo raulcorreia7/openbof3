@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@ENGINE_EDITOR_FFI_PC_PREFIX_REL@
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: engine_editor_ffi
+Description: Independent C11 Studio Editor FFI
+Version: @ENGINE_EDITOR_FFI_VERSION@
+Libs: -L${libdir} -Wl,-rpath,${libdir} -lengine_editor_ffi
+Cflags: -I${includedir}

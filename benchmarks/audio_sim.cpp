@@ -1,6 +1,7 @@
 #include <engine/client/audio.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
 #if defined(ENGINE_BENCH_HAS_SPU)
@@ -234,5 +235,51 @@ void BenchSimRuntimeTick() {
     b.run("SimRuntime::Tick 256 SlotMap actors", [&] {
         runtime.Tick(1.0 / 60.0);
         nb::doNotOptimizeAway(actors.Size());
+    });
+
+    // 4e. Luau system tick, wrapped system chain, StrID event dispatch, and generational host-fn hotpath.
+    std::cout << "\n=== 4e. Luau Hotpath (System Tick, Wrap Chain, Event Dispatch, HostFn) ===\n";
+    sim::SimRuntime luau_world;
+    f64 host_sink = 0.0;
+    luau_world.Scheduler().RegisterSystem(sim::SimPhase::Sim, "native_step"_id, [&](f64 dt) { host_sink += dt; });
+
+    sim::LuauHost luau{luau_world};
+    luau.RegisterHostFunction(
+        "bench", "accum",
+        [&](StrView, Span<const sim::LuauScalar> args) -> Expected<std::vector<sim::LuauScalar>, Str> {
+            if (!args.empty()) {
+                if (const auto* n = std::get_if<f64>(args.data())) host_sink += *n;
+            }
+            return std::vector<sim::LuauScalar>{host_sink};
+        });
+    (void)luau.EvalModChunk("bench_mod", "control.luau", R"luau(
+        local acc = 0
+        systems.register("Sim", "luau_step", function(dt)
+            acc = acc + dt
+            bench.accum(dt)
+        end, 10)
+        systems.wrap("native_step", function(dt, next_fn)
+            next_fn(dt)
+        end)
+        events.subscribe("bench_ev", function(ev)
+            acc = acc + ev.delta
+        end)
+    )luau");
+    (void)luau.EvalModChunk("bench_mod2", "control.luau", R"luau(
+        systems.wrap("native_step", function(dt, next_fn)
+            next_fn(dt)
+        end)
+    )luau");
+
+    const std::pair<StrView, sim::LuauScalar> ev_fields[]{{"delta", 1.0}};
+    nb::Bench lb;
+    lb.title("Luau System/Wrap/Event Hotpath").unit("op").warmup(50).minEpochIterations(1000);
+    lb.run("Luau SimRuntime::Tick (sys + 2x wrap + host_fn)", [&] {
+        luau_world.Tick(1.0 / 60.0);
+        nb::doNotOptimizeAway(host_sink);
+    });
+    lb.run("Luau DispatchEvent StrID (structured)", [&] {
+        luau.DispatchEvent("bench_ev"_id, ev_fields);
+        nb::doNotOptimizeAway(host_sink);
     });
 }

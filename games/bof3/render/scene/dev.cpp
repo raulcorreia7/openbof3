@@ -1,4 +1,5 @@
 #include <bof3/story/source_catalog.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/vfs/packages.hpp>
@@ -7,6 +8,7 @@
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <charconv>
 #include <cstring>
@@ -367,10 +369,60 @@ struct StagedModReload {
     bool has_locales = false;
     extras::ScalingRuntimeState scaling{};
     ::core::StringMap<Str> locale_entries{};
+    std::vector<sim::ModScriptSet> mod_scripts{};
 };
 
+[[nodiscard]] bool StageOptionalScriptFile(const sdk::HostServiceTable* services, StrView path, Str& dst) {
+    const ReloadReadStatus st = ReadReloadVfsText(services, path, dst);
+    return st != ReloadReadStatus::Error;
+}
+
+[[nodiscard]] bool StageOptionalModScripts(const sdk::HostServiceTable* services, StrView mod_path, StrView mod_id,
+                                           std::vector<sim::ModScriptSet>& out_scripts) {
+    const Str prefix = mod_path.empty() ? Str{} : (Str{mod_path} + "/");
+    sim::ModScriptSet set{};
+    if (!mod_id.empty()) {
+        set.mod_id = Str{mod_id};
+    } else if (!mod_path.empty()) {
+        set.mod_id = Str{mod_path};
+    } else {
+        set.mod_id = Str{"root_mod"};
+    }
+    if (!StageOptionalScriptFile(services, prefix + "scripts/data.luau", set.data_luau) ||
+        !StageOptionalScriptFile(services, prefix + "scripts/data-updates.luau", set.data_updates_luau) ||
+        !StageOptionalScriptFile(services, prefix + "scripts/data-final-fixes.luau", set.data_final_fixes_luau) ||
+        !StageOptionalScriptFile(services, prefix + "scripts/control.luau", set.control_luau)) {
+        return false;
+    }
+    if (!set.data_luau.empty() || !set.data_updates_luau.empty() || !set.data_final_fixes_luau.empty() ||
+        !set.control_luau.empty()) {
+        out_scripts.push_back(std::move(set));
+    }
+    return true;
+}
+
+void OrderScriptsByPlan(const std::vector<io::PlannedPackage>& planned, std::vector<sim::ModScriptSet>& scripts) {
+    if (planned.empty() || scripts.size() <= 1u) return;
+    std::vector<sim::ModScriptSet> ordered{};
+    ordered.reserve(scripts.size());
+    std::vector<bool> moved(scripts.size(), false);
+    for (const io::PlannedPackage& pkg : planned) {
+        for (usize i = 0u; i < scripts.size(); ++i) {
+            if (!moved[i] && !scripts[i].mod_id.empty() && scripts[i].mod_id == pkg.id) {
+                ordered.push_back(std::move(scripts[i]));
+                moved[i] = true;
+            }
+        }
+    }
+    for (usize i = 0u; i < scripts.size(); ++i) {
+        if (!moved[i] && !scripts[i].mod_id.empty()) ordered.push_back(std::move(scripts[i]));
+    }
+    scripts = std::move(ordered);
+}
+
 [[nodiscard]] bool StageOneManifest(const sdk::HostServiceTable* services, StrView mod_path,
-                                    std::vector<io::Package>& packages, Str& active_tc_id) {
+                                    std::vector<io::Package>& packages, Str& active_tc_id, Str& out_pkg_id) {
+    out_pkg_id.clear();
     const Str prefix = mod_path.empty() ? Str{} : (Str{mod_path} + "/");
     Str manifest_text{};
     ReloadReadStatus st = ReadReloadVfsText(services, prefix + "pack.toml", manifest_text);
@@ -388,6 +440,7 @@ struct StagedModReload {
         if (!active_tc_id.empty()) return false;
         active_tc_id = pkg.id;
     }
+    out_pkg_id = pkg.id;
     packages.push_back(std::move(pkg));
     return true;
 }
@@ -426,15 +479,23 @@ struct StagedModReload {
         if (mod_paths[i].utf8 == nullptr) return false;
         const StrView mod_path{mod_paths[i].utf8, mod_paths[i].size};
         if (!ValidateModPathToken(mod_path) || !seen_paths.emplace(mod_path).second) return false;
-        if (!StageOneManifest(services, mod_path, packages, active_tc_id)) return false;
+        Str pkg_id{};
+        if (!StageOneManifest(services, mod_path, packages, active_tc_id, pkg_id)) return false;
         if (!StageOptionalScaling(services, Str{mod_path} + "/data/scaling.toml", out)) return false;
         if (!StageOptionalLocale(services, Str{mod_path} + "/locales/en.toml", out)) return false;
+        if (!StageOptionalModScripts(services, mod_path, pkg_id, out.mod_scripts)) return false;
     }
 
     if (packages.empty()) {
-        if (!StageOneManifest(services, {}, packages, active_tc_id)) return false;
+        Str root_pkg_id{};
+        if (!StageOneManifest(services, {}, packages, active_tc_id, root_pkg_id)) return false;
+        if (mod_count == 0u && !StageOptionalModScripts(services, {}, root_pkg_id, out.mod_scripts)) return false;
     }
-    if (!packages.empty() && !io::PlanPackages(packages).has_value()) return false;
+    if (!packages.empty()) {
+        auto plan = io::PlanPackages(packages);
+        if (!plan.has_value()) return false;
+        OrderScriptsByPlan(*plan, out.mod_scripts);
+    }
     if (!StageOptionalScaling(services, "data/scaling.toml", out)) return false;
     if (!StageOptionalLocale(services, "locales/en.toml", out)) return false;
     out.has_total_conversion = !active_tc_id.empty();
@@ -449,6 +510,27 @@ bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
         return false;
     }
 
+    if (!m_rules_registered) {
+        bof3::core::RegisterLuauRulePipelines(m_runtime.Rules());
+        m_rules_registered = true;
+    }
+
+    std::unique_ptr<sim::LuauHost> candidate_luau{};
+    bof3::core::StableIdRegistry staged_ids{};
+    if (!staged.mod_scripts.empty()) {
+        sim::PrototypeDb baseline{};
+        BuildRetailBaselineCatalog(baseline, staged_ids);
+        candidate_luau = std::make_unique<sim::LuauHost>(m_runtime);
+        if (!bof3::core::RunStage1WithRetailSeed(*candidate_luau, baseline, staged.mod_scripts, &staged_ids)) {
+            return false;
+        }
+        sim::ControlActivation activation{};
+        activation.previous = m_story_audio->luau_host.get();
+        if (!candidate_luau->RunStage2Control(staged.mod_scripts, activation)) {
+            return false;
+        }
+    }
+
     // Commit atomically: invalidate changed AND removed assets (including negative caches) after validation succeeds.
     m_services = services;
     m_area_cache.Clear();
@@ -457,19 +539,24 @@ bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
     m_render_subhost->scratch.ClearTextureCache();
     m_render_subhost->scratch.ReleaseRetainedMeshes(services);
     m_render_subhost->ui_presenter.Unload(services);
-    m_rules_registered = false;
     m_scaling_state = staged.has_scaling ? staged.scaling : extras::ScalingRuntimeState{};
 
     if (staged.has_total_conversion) {
         // Exclusive Layer 0 TotalConversion reset: clear catalogs/caches and block silent fallback to retail content.
         m_content = nullptr;
         m_catalog_view = {};
-        if (AttachCookedContentFromVfs(services) && m_content != nullptr) {
-            m_catalog_view = bof3::core::CatalogView(*m_content);
-        }
+        (void)AttachCookedContentFromVfs(services);
     } else {
         AttachContentFromServices(services);
         if (staged.has_scaling) m_scaling_state = staged.scaling;
+    }
+
+    if (candidate_luau) {
+        m_story_audio->luau_host = std::move(candidate_luau);
+        CommitLiveCatalog(m_story_audio->luau_host->Prototypes(), std::move(staged_ids));
+    } else {
+        m_story_audio->luau_host.reset();
+        HydrateCatalogSubsystems();
     }
 
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {

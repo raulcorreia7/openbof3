@@ -125,6 +125,7 @@ void CleanupBattleState(SceneHost& host, BattleScene& battle, party::BattleOutco
     battle.allies.clear();
     battle.enemies.clear();
     battle.living_enemy_pool.clear();
+    battle.dragon_ap_turns.clear();
 }
 
 [[nodiscard]] StrView MemberGrowthSlug(const battle::BattleRoster& roster, BattlerId member) noexcept {
@@ -165,18 +166,27 @@ void TickPopups(std::vector<BattlePopupAnim>& popups) noexcept {
     popups.resize(write);
 }
 
-void PushPopup(std::vector<BattlePopupAnim>& popups, BattlerId target, usize slot, i64 amount, bool heal, bool crit,
-               bool miss, bool is_party = false) {
+struct PopupSpec {
+    BattlerId target = kInvalidBattlerId;
+    usize slot = 0u;
+    i64 amount = 0;
+    bool heal = false;
+    bool crit = false;
+    bool miss = false;
+    bool is_party = false;
+};
+
+void PushPopup(std::vector<BattlePopupAnim>& popups, const PopupSpec& spec) {
     if (popups.size() >= kMaxBattlePopups) popups.erase(popups.begin());
     BattlePopupAnim anim{};
-    anim.target = target;
+    anim.target = spec.target;
     anim.popup.logical_x =
-        (is_party ? kPopupPartyBaseX : kPopupBaseX) + static_cast<f32>(slot % kPopupColumnMod) * kPopupStepX;
-    anim.popup.logical_y = is_party ? kPopupPartyY : kPopupBaseY;
-    anim.popup.amount = amount;
-    anim.popup.heal = heal;
-    anim.popup.critical = crit;
-    anim.popup.miss = miss;
+        (spec.is_party ? kPopupPartyBaseX : kPopupBaseX) + static_cast<f32>(spec.slot % kPopupColumnMod) * kPopupStepX;
+    anim.popup.logical_y = spec.is_party ? kPopupPartyY : kPopupBaseY;
+    anim.popup.amount = spec.amount;
+    anim.popup.heal = spec.heal;
+    anim.popup.critical = spec.crit;
+    anim.popup.miss = spec.miss;
     anim.remaining_ticks = kPopupLifetimeTicks;
     popups.push_back(anim);
 }
@@ -247,22 +257,28 @@ namespace {
     return 0u;
 }
 
-void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, BattlerId actor, BattlerId target, ActionKind kind,
-                              u32 action_id) {
-    const u8 battler_slot = ResolveBattlerSlot(battle, actor);
+struct TurnActionEffectDesc {
+    BattlerId actor = kInvalidBattlerId;
+    BattlerId target = kInvalidBattlerId;
+    ActionKind kind = ActionKind::Attack;
+    u32 action_id = 0u;
+};
+
+void TriggerTurnActionEffects(SceneHost& host, BattleScene& battle, const TurnActionEffectDesc& desc) {
+    const u8 battler_slot = ResolveBattlerSlot(battle, desc.actor);
     if (battle.encounter_id == 1u) {
         story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEvent::ActionStart, battler_slot,
-                                                 static_cast<u16>(action_id), false, 0u);
+                                                 static_cast<u16>(desc.action_id), false, 0u);
     }
     if (const auto* bprog = host.Bosses().Find(battle.encounter_id); bprog != nullptr && bprog->on_event != nullptr) {
         battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
         bprog->on_event(*bprog, battle.boss_ctx, story::boss::BossEvent::ActionStart, battler_slot,
-                        static_cast<u16>(action_id));
+                        static_cast<u16>(desc.action_id));
     }
-    const Vec3 origin = ResolveCombatantWorldPos(battle, actor);
-    const Vec3 dst = ResolveCombatantWorldPos(battle, target);
-    if (kind == ActionKind::Ability || kind == ActionKind::Dragon) {
-        const u32 spell_id = std::max<u32>(1u, action_id);
+    const Vec3 origin = ResolveCombatantWorldPos(battle, desc.actor);
+    const Vec3 dst = ResolveCombatantWorldPos(battle, desc.target);
+    if (desc.kind == ActionKind::Ability || desc.kind == ActionKind::Dragon) {
+        const u32 spell_id = std::max<u32>(1u, desc.action_id);
         battle.active_bmagic_prog = nullptr;
         if (const auto* prog = host.Spells().Find(spell_id); prog != nullptr && prog->on_tick != nullptr) {
             story::spells::BeginSpell(battle.bmagic_ctx, *prog, origin, dst, &battle.vfx_emitter);
@@ -452,7 +468,7 @@ void EmitDamageEventPopups(Span<const DamageDealt> events, Span<const BattlerId>
         }
         if (!matched) continue;
         const bool show_crit = crit_latch.Consume(ev.critical);
-        PushPopup(battle.popups, ev.defender, slot, ev.amount, ev.healed, show_crit, ev.missed, is_party);
+        PushPopup(battle.popups, PopupSpec{ev.defender, slot, ev.amount, ev.healed, show_crit, ev.missed, is_party});
         if (!ev.missed && !ev.healed && ev.amount > 0) {
             battle.hurt_flash_entity = ev.defender;
             battle.hurt_flash_ticks = kHurtFlashDurationTicks;
@@ -475,11 +491,11 @@ void EmitHpDeltaPopups(const battle::BattleRoster& roster, Span<const BattlerId>
         if (const auto* actor = roster.Find(actors[i])) {
             const i64 delta = prev_hp[i] - actor->vitals.hp;
             if (delta > 0) {
-                PushPopup(battle.popups, actors[i], i, delta, false, false, false, is_party);
+                PushPopup(battle.popups, PopupSpec{actors[i], i, delta, false, false, false, is_party});
                 battle.hurt_flash_entity = actors[i];
                 battle.hurt_flash_ticks = kHurtFlashDurationTicks;
             } else if (delta < 0) {
-                PushPopup(battle.popups, actors[i], i, -delta, true, false, false, is_party);
+                PushPopup(battle.popups, PopupSpec{actors[i], i, -delta, true, false, false, is_party});
             }
             prev_hp[i] = actor->vitals.hp;
         }
@@ -533,19 +549,57 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
     }
 }
 
-void StepDragonUpkeep(SceneHost& host, BattleScene& battle) {
-    for (const BattlerId aid : battle.allies) {
-        auto* actor = battle.roster.Find(aid);
-        if (actor == nullptr || !actor->active_dragon.active || !actor->source_character.has_value()) continue;
-        auto* ch = host.Roster().Find(*actor->source_character);
-        if (ch == nullptr) continue;
-        const auto res = party::DragonCatalog::StepUpkeep(*ch, actor->vitals.ap);
-        actor->active_dragon = ch->active_dragon;
-        if (res.reverted) {
-            actor->base = ch->base;
-            actor->dirty_stats = true;
+void RevertSingleDragonActor(SceneHost& host, BattleScene& battle, BattlerId aid, battle::BattleActor& actor) {
+    if (actor.source_character.has_value()) {
+        if (auto* ch = host.Roster().Find(*actor.source_character)) {
+            (void)party::DragonCatalog::Revert(*ch);
+            actor.active_dragon = ch->active_dragon;
+            actor.base = ch->base;
+            actor.dirty_stats = true;
             (void)battle.roster.RecomputeStats(aid);
+            return;
+        }
+    }
+    actor.active_dragon.saved_base.ApplyTo(actor.base);
+    actor.active_dragon.active = false;
+    actor.active_dragon.berserk = false;
+    actor.active_dragon.controlled = true;
+    actor.active_dragon.ap_per_turn = 0u;
+    actor.dirty_stats = true;
+    (void)battle.roster.RecomputeStats(aid);
+}
+
+// Single owner of Dragon AP upkeep per actor per round, guarded by DragonApTurnState
+// so upkeep is never double-charged and post-revert AP regen hooks stay suppressed.
+void StepDragonUpkeep(SceneHost& host, BattleScene& battle) {
+    if (battle.dragon_ap_turns.size() < battle.allies.size()) {
+        battle.dragon_ap_turns.resize(battle.allies.size());
+    }
+    const i32 current_round = static_cast<i32>(battle.scheduler.RoundNumber());
+    for (usize i = 0u; i < battle.allies.size(); ++i) {
+        const BattlerId aid = battle.allies[i];
+        auto* actor = battle.roster.Find(aid);
+        if (actor == nullptr || !actor->active_dragon.active) continue;
+        auto& turn_state = battle.dragon_ap_turns[i];
+        if (turn_state.HasResolvedRound(current_round) ||
+            extras::IsDragonFormRevertedThisRound(turn_state, current_round)) {
+            continue;
+        }
+        const i64 base_upkeep = static_cast<i64>(actor->active_dragon.ap_per_turn);
+        const auto resolved =
+            extras::ResolveDragonApUpkeep(turn_state, current_round, actor->vitals.ap, base_upkeep, 0);
+        if (turn_state.phase == sim::scaling::DragonApTurnPhase::Reverted) {
+            RevertSingleDragonActor(host, battle, aid, *actor);
+            extras::NotifyDragonFormReverted(turn_state, current_round);
             battle.banner = "Dragon form reverted!";
+            continue;
+        }
+        actor->vitals.ap = std::max<i64>(0, actor->vitals.ap - resolved.upkeep_cost);
+        if (actor->source_character.has_value()) {
+            if (auto* ch = host.Roster().Find(*actor->source_character)) {
+                ch->vitals.ap = actor->vitals.ap;
+                ch->active_dragon = actor->active_dragon;
+            }
         }
     }
 }
@@ -679,7 +733,8 @@ void BeginNextScheduledTurn(SceneHost& host, BattleScene& battle) {
     UpdateTurnActionBanner(host, battle, next, action_id);
     battle.exec_turn_ticks = EffectiveTurnDuration(battle);
     battle.execute_elapsed_ticks = 0u;
-    TriggerTurnActionEffects(host, battle, battle.exec_actor, battle.exec_target, battle.exec_kind, action_id);
+    TriggerTurnActionEffects(host, battle,
+                             TurnActionEffectDesc{battle.exec_actor, battle.exec_target, battle.exec_kind, action_id});
 }
 
 bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::CombatOptions& combat_opts) {

@@ -88,6 +88,9 @@ void SyncFieldPartyPositions(FieldScene& field, bool init_both) {
     if (init_both || field.prev_party_pos.size() != count) {
         field.prev_party_pos.resize(count);
     }
+    if (field.party_move_mode.size() > count) {
+        field.party_move_mode.resize(count);
+    }
     for (usize i = 0u; i < count; ++i) {
         const Vec3 p = party[i].position;
         field.curr_party_pos[i] = p;
@@ -95,9 +98,12 @@ void SyncFieldPartyPositions(FieldScene& field, bool init_both) {
     }
 }
 
-void SpawnBattleEnemyActors(BattleScene& battle, const extras::ScalingRuntimeState& scaling, i32 party_avg_level,
-                            bool encounter_is_boss) {
+void SpawnBattleEnemyActors(BattleScene& battle, const bof3::core::CatalogView& catalog,
+                            const extras::ScalingRuntimeState& scaling, i32 party_avg_level, bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        if (catalog.HasCatalog()) {
+            battle.enemy_defs[i] = catalog.OverlayEnemy(battle.enemy_defs[i]);
+        }
         const Enemy& def = battle.enemy_defs[i];
         battle::BattleActor actor{};
         actor.combatant = Combatant{
@@ -373,8 +379,15 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
     const bool adult_era = (m_active_scenario_id >= kAdultScenarioThreshold);
     const bool whelp_solo = (m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
                              m_roster.ActiveCount() <= 1u && field.area_id == kDaunaMineAreaId);
+    const bool wyndia_prison_solo = (m_active_scenario_id == story::Id(story::Chapter::Wyndia) &&
+                                     !m_flags.Test(story::Id(story::StoryFlag::CastleEscaped)) &&
+                                     (field.area_id == story::Id(story::Area::WyndiaCastle) ||
+                                      field.area_id == story::Id(story::Area::WyndiaCastleBasement)));
+    const bool solo_leader_only =
+        whelp_solo || wyndia_prison_solo || m_roster.ActiveCount() <= 1u || m_enhanced.party_limit == 1u;
     ::core::SmallVector<CharacterForm, field::kFieldPartyInlineCap> forms{};
     for (const CharacterId cid : m_roster.active_members) {
+        if (solo_leader_only && !forms.empty()) break;
         const usize slot = ResolvePartySpriteSlot(m_roster, cid);
         CharacterForm form = CharacterForm::RyuChild;
         switch (slot) {
@@ -498,6 +511,7 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     battle.submenu_stack_ids.reserve(kInitialBattleReserve);
 
     battle.resolver.SetActiveField(m_current_area);
+    battle.resolver.SetCatalog(&m_catalog_view);
     const auto synced_allies = battle.roster.SyncFromParty(m_roster);
     battle.allies.assign(synced_allies.begin(), synced_allies.end());
     for (const BattlerId aid : battle.allies) {
@@ -509,7 +523,7 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     }
     const i32 party_avg_level = extras::ComputePartyAverageLevel(m_roster);
     const bool encounter_is_boss = m_story_audio->bosses.Find(encounter_id) != nullptr;
-    SpawnBattleEnemyActors(battle, m_scaling_state, party_avg_level, encounter_is_boss);
+    SpawnBattleEnemyActors(battle, m_catalog_view, m_scaling_state, party_avg_level, encounter_is_boss);
 
     story::battle::BattleInitRequest ini_req{};
     ini_req.scripted = scripted;
@@ -597,6 +611,9 @@ void SceneHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     menu_scene.config.vibration = m_vibration;
     menu_scene.camp_menu.SetFormation(m_battle_formation);
     menu_scene.camp_menu.Open(tab);
+    if (m_cursor_memory) {
+        menu_scene.camp_menu.RestoreCursorMemory(m_camp_cursor_memory);
+    }
     if (ActiveSceneKind() == SceneKind::Menu) {
         (void)ReplaceScene(MakeMenuSceneNode(std::move(menu_scene)));
     } else {
@@ -620,7 +637,7 @@ void SceneHost::EnterInn(const menu::InnOffer& offer) {
 void SceneHost::EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
     CaptureReturnLocation();
     ShopScene shop{};
-    shop.controller.Open(store_index, content, cfg);
+    shop.controller.Open(store_index, content, cfg, nullptr, &m_catalog_view);
     if (ActiveSceneKind() == SceneKind::Shop) {
         (void)ReplaceScene(MakeShopSceneNode(std::move(shop)));
     } else {

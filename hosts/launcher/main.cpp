@@ -60,52 +60,60 @@ core::Str ResolveClientPath(core::StrView explicit_path, core::StrView argv0) {
 } // namespace
 
 int main(int argc, char** argv) {
-    launcher::LauncherConfig cfg{};
-    launcher::LauncherCliMeta meta{};
-    if (auto pre = launcher::ParseLauncherCli(argc, argv, cfg, meta); !pre) {
-        std::cerr << pre.error() << '\n';
-        return 2;
-    }
-    if (meta.show_help) {
-        PrintHelp();
-        return 0;
-    }
-    if (meta.show_version) {
-        std::cout << DEFAULT_APP_NAME << " Launcher " << DEFAULT_APP_VERSION << '\n';
-        return 0;
-    }
-    if (!meta.config_path.empty() && std::filesystem::exists(core::PathFromUtf8(meta.config_path))) {
-        auto loaded = launcher::LoadLauncherConfig(meta.config_path);
-        if (!loaded) {
-            std::cerr << loaded.error() << '\n';
+    try {
+        launcher::LauncherConfig cfg{};
+        launcher::LauncherCliMeta meta{};
+        if (auto pre = launcher::ParseLauncherCli(argc, argv, cfg, meta); !pre) {
+            std::cerr << pre.error() << '\n';
             return 2;
         }
-        cfg = std::move(*loaded);
-        if (auto re = launcher::ParseLauncherCli(argc, argv, cfg, meta); !re) {
-            std::cerr << re.error() << '\n';
-            return 2;
+        if (meta.show_help) {
+            PrintHelp();
+            return 0;
         }
-    }
-    if (meta.save_config && !meta.config_path.empty()) {
-        if (auto saved = launcher::SaveLauncherConfig(meta.config_path, cfg); !saved) {
-            std::cerr << saved.error() << '\n';
-            return 2;
+        if (meta.show_version) {
+            std::cout << DEFAULT_APP_NAME << " Launcher " << DEFAULT_APP_VERSION << '\n';
+            return 0;
         }
-    }
-    const core::Str client_bin = ResolveClientPath(meta.client_path, argc > 0 ? argv[0] : "");
-    const auto args = launcher::BuildClientArgs(cfg, client_bin);
-    if (meta.print_command) {
-        for (core::usize i = 0u; i < args.size(); ++i) {
-            if (i > 0u) std::cout << ' ';
-            std::cout << args[i];
+        if (!meta.config_path.empty() && std::filesystem::exists(core::PathFromUtf8(meta.config_path))) {
+            auto loaded = launcher::LoadLauncherConfig(meta.config_path);
+            if (!loaded) {
+                std::cerr << loaded.error() << '\n';
+                return 2;
+            }
+            cfg = std::move(*loaded);
+            if (auto re = launcher::ParseLauncherCli(argc, argv, cfg, meta); !re) {
+                std::cerr << re.error() << '\n';
+                return 2;
+            }
         }
-        std::cout << '\n';
-        return 0;
-    }
-    auto rc = launcher::SpawnAndWait(args);
-    if (!rc) {
-        std::cerr << rc.error() << '\n';
+        if (meta.save_config && !meta.config_path.empty()) {
+            if (auto saved = launcher::SaveLauncherConfig(meta.config_path, cfg); !saved) {
+                std::cerr << saved.error() << '\n';
+                return 2;
+            }
+        }
+        const core::Str client_bin = ResolveClientPath(meta.client_path, argc > 0 ? argv[0] : "");
+        const auto args = launcher::BuildClientArgs(cfg, client_bin);
+        if (meta.print_command) {
+            for (core::usize i = 0u; i < args.size(); ++i) {
+                if (i > 0u) std::cout << ' ';
+                std::cout << args[i];
+            }
+            std::cout << '\n';
+            return 0;
+        }
+        auto rc = launcher::SpawnAndWait(args);
+        if (!rc) {
+            std::cerr << rc.error() << '\n';
+            return 1;
+        }
+        return *rc;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "Launcher failed with unknown exception\n";
         return 1;
     }
-    return *rc;
 }

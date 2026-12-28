@@ -157,7 +157,8 @@ MutSpan<PresentedPose> PresentInterpolated(MutSpan<PoseTrack> tracks, f64 alpha,
     const usize count = std::min(tracks.size(), out.size());
     for (usize i = 0u; i < count; ++i) {
         PoseTrack& track = tracks[i];
-        out[i] = PresentedPose{track.id, InterpolateTransform(track.prev, track.curr, track.teleported, t)};
+        const bool snap = track.teleported || track.skip_motion_interp;
+        out[i] = PresentedPose{track.id, InterpolateTransform(track.prev, track.curr, snap, t)};
         if (clear_teleported) track.teleported = false;
     }
     return out.subspan(0u, count);
@@ -202,13 +203,52 @@ CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, 
 
 SpriteCelState InterpolateSpriteCel(const SpriteCelState& prev, const SpriteCelState& curr, bool teleported,
                                     f32 alpha) noexcept {
-    if (teleported || prev.cut_epoch != curr.cut_epoch) return curr;
+    if (teleported || prev.cut_epoch != curr.cut_epoch || prev.skip_motion_interp || curr.skip_motion_interp) {
+        return curr;
+    }
     const f32 t = SanitizeAlpha(alpha);
     const bool step_cel = t >= 1.0f;
     return SpriteCelState{
-        math::Lerp(prev.position, curr.position, t), math::Lerp(prev.scale, curr.scale, t),
-        step_cel ? curr.cel_index : prev.cel_index,  step_cel ? curr.flip_x : prev.flip_x,
-        step_cel ? curr.flip_y : prev.flip_y,        curr.cut_epoch,
+        math::Lerp(prev.position, curr.position, t),
+        math::Lerp(prev.scale, curr.scale, t),
+        step_cel ? curr.cel_index : prev.cel_index,
+        step_cel ? curr.flip_x : prev.flip_x,
+        step_cel ? curr.flip_y : prev.flip_y,
+        curr.cut_epoch,
+        false,
+    };
+}
+
+namespace {
+
+[[nodiscard]] f32 LerpWrappedUnitUv(f32 prev_uv, f32 curr_uv, f32 t) noexcept {
+    f32 delta = curr_uv - prev_uv;
+    if (delta > 0.5f) {
+        delta -= 1.0f;
+    } else if (delta < -0.5f) {
+        delta += 1.0f;
+    }
+    f32 out = prev_uv + (delta * t);
+    out -= std::floor(out);
+    return out;
+}
+
+} // namespace
+
+ScrollingSurfaceState InterpolateScrollingSurface(const ScrollingSurfaceState& prev, const ScrollingSurfaceState& curr,
+                                                  bool teleported, f32 alpha) noexcept {
+    if (teleported || prev.cut_epoch != curr.cut_epoch || prev.skip_motion_interp || curr.skip_motion_interp) {
+        return curr;
+    }
+    const f32 t = SanitizeAlpha(alpha);
+    return ScrollingSurfaceState{
+        .position = math::Lerp(prev.position, curr.position, t),
+        .uv_offset = Vec2{LerpWrappedUnitUv(prev.uv_offset.x, curr.uv_offset.x, t),
+                          LerpWrappedUnitUv(prev.uv_offset.y, curr.uv_offset.y, t)},
+        .alpha = std::lerp(prev.alpha, curr.alpha, t),
+        .cut_epoch = curr.cut_epoch,
+        .translucent = curr.translucent,
+        .skip_motion_interp = false,
     };
 }
 

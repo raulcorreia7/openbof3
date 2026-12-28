@@ -57,9 +57,6 @@ constexpr u8 kAbrQuarterAdditive = 3u;
 constexpr u32 kQuadIndexLast = 3u;
 constexpr f32 kPartySpriteHeight = 1.5f;
 constexpr f32 kPlacementSpriteHeight = 1.4f;
-constexpr f32 kPsxPixelsPerTile = 28.444444f;
-constexpr f32 kMinSpriteWorldSize = 0.45f;
-constexpr f32 kMaxSpriteWorldSize = 4.5f;
 constexpr usize kWhelpFieldBaseSlot = 43u;
 constexpr usize kInitialScratchQuads = 256u;
 constexpr usize kInitialScratchLabels = 128u;
@@ -78,11 +75,6 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     kFacingOctantRad,
     2.0f * kFacingOctantRad,
 }};
-
-[[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
-    const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
-    return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
-}
 
 [[nodiscard]] u8 BlendFromAbr(bool semi, u8 abr) noexcept {
     if (!semi) return sdk::kBlendAlpha;
@@ -113,16 +105,6 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     const ByteSpan span = ImageBytes(img);
     return img.width > 0u && img.height > 0u &&
            span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
-}
-
-[[nodiscard]] sdk::Float2 ComputePsxSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
-                                                    f32 fallback_h) noexcept {
-    if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
-    const f32 w =
-        std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    const f32 h =
-        std::clamp(static_cast<f32>(img->height) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    return {w, h};
 }
 
 void AppendQuad(std::vector<sdk::MeshVertex>& verts, std::vector<u32>& indices,
@@ -513,7 +495,7 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
                 ? pos.y
                 : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z}));
         const bool flip_x = (rel_oct >= kRightOctantMin && rel_oct <= kRightOctantMax);
-        const sdk::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPartySpriteHeight);
+        const sdk::Float2 world_size = ComputeSpriteWorldSize(active_img, 1.0f, kPartySpriteHeight);
         scratch.sprites.push_back(sdk::SpriteDraw{{pos.x, y, pos.z},
                                                   world_size,
                                                   {0.5f, 1.0f},
@@ -595,7 +577,7 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
         }
         if (!ValidImage(*active_img)) continue;
         const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
-        const sdk::Float2 world_size = ComputePsxSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight);
+        const sdk::Float2 world_size = ComputeSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight);
         scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, y, ppos.y},
                                                   world_size,
                                                   {0.5f, 1.0f},
@@ -1118,7 +1100,7 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
     }
 
     if (services->render->set_environment != nullptr) {
-        const sdk::SceneEnvironment env{SafeColor(area.clear_color),
+        const sdk::SceneEnvironment env{ClampSafeColor(area.clear_color),
                                         {0.58f, 0.62f, 0.68f, 1.0f},
                                         {kModelLightDir.x, kModelLightDir.y, kModelLightDir.z},
                                         {1.0f, 0.96f, 0.88f, 1.0f},

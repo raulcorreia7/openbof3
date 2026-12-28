@@ -2,7 +2,6 @@
 
 #include <Luau/Allocator.h>
 #include <Luau/Parser.h>
-#include <sstream>
 
 namespace sim {
 
@@ -13,6 +12,8 @@ export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
 export type PrototypePatch = { [string]: PrototypeValue }
+export type PrototypeCategoryMap = { [string]: PrototypeTable }
+export type PrototypeRawMap = { read [string]: PrototypeCategoryMap }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
 export type EventPayload = number | EventPayloadTable
@@ -28,6 +29,121 @@ export type PrototypeList = {
     read [number]: Prototype,
 }
 
+export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
+export type SettingValue = boolean | number | string
+export type SettingEntry = {
+    read value: SettingValue,
+}
+export type SettingReadMap = {
+    read [string]: SettingEntry,
+}
+
+export type SettingsApi = {
+    read startup: SettingReadMap,
+    read global: SettingReadMap,
+}
+
+export type UtilApi = {
+    deepcopy: <T>(value: T) -> T,
+}
+
+export type StorageValue = ScalarValue | StorageArray | StorageTable
+export type StorageArray = { StorageValue }
+export type StorageTable = { [string]: StorageValue }
+
+export type ModVersionChange = {
+    read old_version: string?,
+    read new_version: string?,
+}
+export type ModChangesMap = { [string]: ModVersionChange }
+export type ConfigurationChangeEvent = {
+    read mod_changes: ModChangesMap,
+    read mod_startup_settings_changed: boolean,
+}
+export type NthTickEvent = {
+    read tick: number,
+    read nth_tick: number,
+}
+
+export type LifecycleCallback = () -> ()
+export type ConfigurationChangedCallback = (event: ConfigurationChangeEvent) -> ()
+export type NthTickCallback = (event: NthTickEvent) -> ()
+
+export type ScriptApi = {
+    on_init: (fn: LifecycleCallback?) -> (),
+    on_load: (fn: LifecycleCallback?) -> (),
+    on_configuration_changed: (fn: ConfigurationChangedCallback?) -> (),
+    on_nth_tick: (interval: number, fn: NthTickCallback?) -> (),
+}
+
+export type RemoteValue = ScalarValue | RemoteTable | RemoteArray
+export type RemoteArray = { RemoteValue }
+export type RemoteTable = { [string]: RemoteValue }
+export type RemoteFn = (...RemoteValue) -> ...RemoteValue
+export type RemoteInterfaceMap = { [string]: RemoteFn }
+export type RemoteMethodAllowlist = { [string]: boolean }
+export type RemoteInterfacesTable = { [string]: RemoteMethodAllowlist }
+
+export type RemoteApi = {
+    add_interface: (name: string, methods: RemoteInterfaceMap) -> (),
+    remove_interface: (name: string) -> boolean,
+    call: (name: string, fnName: string, ...RemoteValue) -> ...RemoteValue,
+    interfaces: () -> RemoteInterfacesTable,
+}
+
+export type CommandInvocation = {
+    read name: string,
+    read parameter: string,
+}
+export type CommandCallback = (command: CommandInvocation) -> string?
+
+export type CommandsApi = {
+    add_command: (name: string, help: string, fn: CommandCallback) -> (),
+    remove_command: (name: string) -> boolean,
+}
+
+export type GuiAnchor = "top" | "left" | "center" | "right" | "screen"
+export type GuiNodeType = "frame" | "flow" | "label" | "button" | "slider" | "progress_bar" | "table" | "scroll_pane"
+export type GuiClearTarget = number | string
+
+export type GuiNodeProps = {
+    name: string?,
+    caption: string?,
+    tooltip: string?,
+    style: string?,
+    value: number?,
+    min_value: number?,
+    max_value: number?,
+    column_count: number?,
+    visible: boolean?,
+    enabled: boolean?,
+    horizontal: boolean?,
+}
+
+export type GuiNodeSpec = GuiNodeProps & {
+    type: GuiNodeType,
+}
+
+export type GuiEvent = {
+    read node_id: number,
+    read owner_mod: string,
+    read reload_generation: number,
+    read value: number,
+    read text: string,
+}
+
+export type GuiEventHandler = (event: GuiEvent) -> ()
+
+export type GuiApi = {
+    root: (anchor: GuiAnchor) -> number,
+    add: (parent: number, spec: GuiNodeSpec) -> number,
+    set: (id: number, props: GuiNodeProps) -> boolean,
+    destroy: (id: number) -> boolean,
+    clear: (target: GuiClearTarget?) -> (),
+    on_click: (fn: GuiEventHandler?) -> (),
+    on_value_changed: (fn: GuiEventHandler?) -> (),
+}
+
 export type EventHandler = (payload: EventPayload) -> ()
 export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
 export type SystemCallback = (dt: number) -> ()
@@ -39,6 +155,7 @@ export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
 export type DataApi = {
+    read raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
@@ -46,6 +163,7 @@ export type DataApi = {
     get: (category: string, id: string) -> PrototypeTable?,
     ids: (category: string) -> StringList,
     categories: () -> StringList,
+    numeric_id: (category: string, id: string) -> number?,
 }
 
 export type EventsApi = {
@@ -132,41 +250,47 @@ export type UiApi = {
 
 Str LuauHost::EmitDts(const SimRuntime& runtime, StrView module_title) {
     (void)runtime;
-    std::ostringstream out;
-    out << "--!strict\n";
-    out << "-- Generated Luau type definitions for " << module_title << "\n\n";
-    out << "export type StrID = number\n";
-    out << "export type StrId = StrID\n";
-    out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
+    Str out;
+    out += "--!strict\n-- Generated Luau 0.751 type definitions for ";
+    out += module_title;
+    out += "\n\nexport type StrID = number\nexport type StrId = StrID\n";
+    out += "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
-    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
-
-    out << kLuauCoreApiTypes;
-    out << "return {}\n";
-    return out.str();
+    out += "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
+    out += kLuauCoreApiTypes;
+    out += "return {}\n";
+    return out;
 }
 
 Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title) {
     (void)runtime;
-    std::ostringstream out;
-    out << "# " << module_title << " scripting reference\n\n";
-    out << "Generated from the live sandbox API.\n\n";
-    out << "## Simulation phases\n\n";
-    out << "`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
-    out << "## Rule stages\n\n";
-    out << "`before`, `resolve`, `after`.\n\n";
-    out << "## Sandbox globals\n\n";
-    out << "| Global | Purpose |\n";
-    out << "| --- | --- |\n";
-    out << "| `data` | Stage-1 prototype registration, patching, removal, and lookup |\n";
-    out << "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
-    out << "| `rules` | Ordered rule pipeline registration and execution |\n";
-    out << "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
-    out << "| `saves` | Per-mod isolated key-value persistence |\n";
-    out << "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
-    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
+    Str out;
+    out += "# ";
+    out += module_title;
+    out += " scripting reference\n\nGenerated from the live Luau 0.751 sandbox API.\n\n";
+    out += "## Simulation phases\n\n`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
+    out += "## Rule stages\n\n`before`, `resolve`, `after`.\n\n";
+    out += "## Sandbox globals\n\n| Global | Purpose |\n| --- | --- |\n";
+    out += "| `data` | Stage-0/1 prototype registration, recursive deep-merge patch, `data.raw`, and numeric registry "
+           "lookup |\n";
+    out += "| `settings` | Read-only frozen `settings.startup` and `settings.global` values (isolated from per-user "
+           "settings) |\n";
+    out += "| `util` | Deterministic utility helpers (`deepcopy`) |\n";
+    out += "| `script` | Stage-2 lifecycle hooks (`on_init`, read-only `on_load`, `on_configuration_changed`, "
+           "`on_nth_tick`) |\n";
+    out += "| `remote` | Bounded cross-mod RPC interfaces (`add_interface`, `remove_interface`, `call`, `interfaces`) "
            "|\n";
-    return out.str();
+    out += "| `commands` | Mod console commands (`add_command`, `remove_command`) |\n";
+    out += "| `storage` | Per-mod bounded versioned structured save table |\n";
+    out += "| `gui` | Pure-data `ModGuiTree` nodes and generation-checked event hooks |\n";
+    out += "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
+    out += "| `rules` | Ordered rule pipeline registration and execution |\n";
+    out += "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
+    out += "| `saves` | Legacy per-mod flat key-value persistence |\n";
+    out += "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
+    out += "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
+           "|\n";
+    return out;
 }
 
 Expected<void, LuauError> LuauHost::ValidateLuauSyntax(StrView source) {

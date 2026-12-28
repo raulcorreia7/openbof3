@@ -20,6 +20,11 @@ namespace rhi {
 class ShaderCache;
 }
 
+namespace client {
+class VisualFxSystem;
+class WeatherParticlePool;
+} // namespace client
+
 namespace client::internal {
 
 using core::byte;
@@ -234,24 +239,55 @@ struct RetainedDrawItem {
 
 inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
 
-PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                              TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                              bool solid_flash, bool present_nearest = false);
-PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                BlendState blend_state, bool solid_flash, bool alpha_mask = false);
-PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, TextureFormat format,
-                                  TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                                  bool hdr);
+struct PipelineCreateDesc {
+    TextureFormat color_format = TextureFormat::RGBA8Unorm;
+    TextureFormat depth_format = TextureFormat::D32Float;
+    BlendState blend_state = BlendState::Alpha;
+    bool depth_test = false;
+    bool depth_write = false;
+    bool solid_flash = false;
+    bool present_nearest = false;
+    bool alpha_mask = false;
+    bool hdr = false;
+};
+
+struct FullscreenPostPipelineDesc {
+    Span<const byte> vertex_spirv{};
+    Span<const byte> fragment_spirv{};
+    TextureFormat format = TextureFormat::RGBA8Unorm;
+    u32 num_samplers = 1u;
+    u32 num_fragment_uniforms = 1u;
+    cstr debug_name = "post_pass";
+};
+
+struct SceneBeginDesc {
+    i32 layer = 0;
+    TextureHandle image{};
+    sim::BlendMode blend = sim::BlendMode::Alpha;
+    bool depth_test = false;
+    bool depth_write = false;
+    bool solid_flash = false;
+    bool indexed_quads = false;
+    TextureHandle brightmap{};
+    bool has_scissor = false;
+    ScissorRect scissor{};
+};
+
+inline constexpr usize kSceneMaxLocalLights = 3u;
+
+struct SceneLocalLightBlock {
+    std::array<Vec4, kSceneMaxLocalLights> pos_radius{};
+    std::array<Vec4, kSceneMaxLocalLights> color_intensity{};
+    u32 count = 0u;
+};
+
+PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg);
+PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg);
+PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, const PipelineCreateDesc& cfg);
 PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format);
-PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                                bool solid_flash);
-PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
-                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
-                                   bool depth_write, bool solid_flash, bool hdr);
-PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
-                                            Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
-                                            u32 num_fragment_uniforms, cstr debug_name);
+PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg);
+PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, const PipelineCreateDesc& cfg);
+PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg);
 
 struct TextureAssetKey {
     u64 asset_id = 0u;
@@ -361,10 +397,16 @@ struct Scene {
     std::vector<Batch> static_batches;
     std::vector<RetainedDrawItem> retained_draws;
     std::vector<ProjectedSprite> projected_sprites;
+    SceneLocalLightBlock local_lights{};
     u64 cached_static_hash = 0u;
+    u64 cached_static_handle_hash = 0u;
+    u64 static_geometry_generation = 0u;
+    u64 cached_static_generation = 0u;
+    u64 static_hash_skips = 0u;
     usize cached_static_count = 0u;
     u32 next_batch_order = 0u;
     bool static_vb_dirty = true;
+    bool static_geometry_dirty = true;
 
     struct Caption {
         Str text;
@@ -375,14 +417,17 @@ struct Scene {
     [[nodiscard]] bool Empty() const noexcept {
         return vertices.empty() && static_vertices.empty() && quad_vertices.empty() && retained_draws.empty();
     }
-    void Begin(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
-               bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false,
-               TextureHandle brightmap = {}, bool has_scissor = false, ScissorRect scissor = {});
+    void MarkStaticGeometryDirty() noexcept {
+        static_geometry_dirty = true;
+        ++static_geometry_generation;
+    }
+    void Begin(const SceneBeginDesc& desc);
     void BeginQuads(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                     bool has_scissor = false, ScissorRect scissor = {});
     void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
+    void AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport);
 };
 
 void SortSceneBatches(Scene& scene);

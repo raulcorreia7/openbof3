@@ -8,6 +8,7 @@
 #include <bof3/story/ids.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>
@@ -314,5 +315,9 @@ void BeginSpell(SpellState& ctx, const SpellProgram& program, Vec3 origin, Vec3 
                 ::bof3::story::PsxPrimEmitter* emitter) noexcept;
 
 void RegisterAllSpells(ProgramRegistry<SpellProgram>& registry);
+void SeedSpellPrototypes(const ProgramRegistry<SpellProgram>& registry, sim::PrototypeDb& out_db,
+                         bof3::core::StableIdRegistry* ids = nullptr);
+void HydrateFromCatalog(ProgramRegistry<SpellProgram>& registry, const sim::PrototypeDb& db,
+                        const bof3::core::StableIdRegistry* ids = nullptr);
 
 } // namespace bof3::story::spells

@@ -138,7 +138,9 @@ usize StatModifierList::RemoveBySource(core::StrID source_id) noexcept {
         }
         ++write;
     }
-    items.resize(write);
+    while (items.size() > write) {
+        items.pop_back();
+    }
     return removed;
 }
 

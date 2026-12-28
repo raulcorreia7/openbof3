@@ -66,6 +66,7 @@ engine_library(engine_primitives
 		checked.hpp
 		constants.hpp
 		hash.hpp
+		platform_constants.hpp
 		quad_geometry.hpp
 		record.hpp
 		strings.hpp

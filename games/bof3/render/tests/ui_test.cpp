@@ -1,3 +1,4 @@
+#include <bof3/extras/hud_overlays.hpp>
 #include <bof3/render/ui/bitmap_font.hpp>
 #include <bof3/render/ui/portrait_atlas.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
@@ -7,11 +8,14 @@
 #include <engine/core/iso/mount.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
+#include "../scene/qol_actions.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -22,7 +26,7 @@
 
 using namespace bof3;
 using namespace bof3::ui;
-using namespace core;
+using namespace ::core;
 
 namespace {
 
@@ -423,4 +427,87 @@ TEST_CASE("bof3_ui DrawWindow groups edge sprites by texture and PushLabel prese
         CHECK(StrView{ui_labels.labels[i].text} == expected);
         CHECK(StrView{chrome_labels.labels[i].text} == expected);
     }
+}
+
+TEST_CASE("M4U SortInventory sorts by (category, display_name, item_id) instead of FNV hash") {
+    GameContent content{};
+    Item sword{};
+    sword.id = 10u;
+    sword.category = 1u;
+    sword.name = "Alpha Blade";
+    Item herb{};
+    herb.id = 2u;
+    herb.category = 0u;
+    herb.name = "Herb";
+    Item antidote{};
+    antidote.id = 1u;
+    antidote.category = 0u;
+    antidote.name = "Antidote";
+    content.items = {sword, herb, antidote};
+
+    const StrID id_sword(std::format("item.{}.{}", sword.category, sword.id));
+    const StrID id_herb(std::format("item.{}.{}", herb.category, herb.id));
+    const StrID id_antidote(std::format("item.{}.{}", antidote.category, antidote.id));
+
+    party::Inventory inv{};
+    party::AddStack(inv, id_sword, 1);
+    party::AddStack(inv, id_herb, 3);
+    party::AddStack(inv, id_antidote, 2);
+
+    extras::SortInventory(inv, &content);
+    REQUIRE(inv.stacks.size() == 3u);
+    CHECK(inv.stacks[0].item_id == id_antidote);
+    CHECK(inv.stacks[1].item_id == id_herb);
+    CHECK(inv.stacks[2].item_id == id_sword);
+}
+
+TEST_CASE("M4U zero-overlap HUD layout rects, encounter badge, footer hints, and 320x240 pointer hit-testing") {
+    const extras::OverlayFramePlan plan = extras::BuildOverlayFramePlan(extras::HudVisibilityContext{
+        .phase = extras::ScenePhase::Gameplay,
+        .battle_active = true,
+    });
+    extras::EnhancedSettings settings{};
+    settings.show_dragon_tier_badge = true;
+    settings.show_boss_hp_bar = true;
+    extras::ScalingRuntimeState scaling{};
+    scaling.dragon_tier = 2;
+    extras::HudToastState toast{};
+    toast.Show("Saved!");
+    const extras::ExtraHudBossInfo boss{.active = true, .name = "Garr", .hp = 400, .max_hp = 1000};
+    const extras::ExtraHudEncounterInfo enc{
+        .enabled = true, .active = true, .encounter_rate_pct = 150u, .danger_ratio = 0.4f};
+
+    const auto layout = extras::BuildExtraHudOverlayLayout(plan, settings, scaling, toast, boss, enc);
+    CHECK(layout.show_boss_bar);
+    CHECK(layout.show_encounter_badge);
+    CHECK(layout.show_toast);
+    CHECK(layout.show_dt_badge);
+    // Boss bar must clear header bar (y=18, h=19 -> bottom=37).
+    CHECK(layout.boss_rect.y >= 42.0f);
+    // Top row badges must not overlap horizontally.
+    CHECK(layout.encounter_rect.x + layout.encounter_rect.w <= layout.toast_rect.x);
+    CHECK(layout.toast_rect.x + layout.toast_rect.w <= layout.dt_rect.x);
+
+    // 4:3 and 16:9 widescreen pointer hit-testing.
+    constexpr std::array<RetailUiPresenter::HitRect, 2> kHits{{
+        {.id = 1u, .logical_rect = {20.0f, 64.0f, 100.0f, 40.0f}},
+        {.id = 2u, .logical_rect = {160.0f, 120.0f, 80.0f, 30.0f}},
+    }};
+    CHECK(RetailUiPresenter::HitTestScreen(kHits, 140.0f, 160.0f, 640u, 480u) == 1u);
+    CHECK(RetailUiPresenter::HitTestScreen(kHits, 400.0f, 270.0f, 640u, 480u) == 2u);
+    Vec2 wide_center{};
+    REQUIRE(RetailUiPresenter::ScreenToLogical320x240(640.0f, 360.0f, 1280u, 720u, wide_center));
+    CHECK(wide_center.x == doctest::Approx(160.0f));
+    CHECK(wide_center.y == doctest::Approx(120.0f));
+    CHECK(RetailUiPresenter::HitTestScreen(kHits, 640.0f, 360.0f, 1280u, 720u) == 2u);
+
+    // DrawFooterHints emits textured chrome + glyphs.
+    const auto art = MakeSyntheticUIArt();
+    MockRenderHost host{};
+    RetailUiPresenter presenter{};
+    REQUIRE(presenter.Upload(&host.services, art));
+    UiDrawBatch batch{};
+    constexpr std::array<RetailUiPresenter::FooterHint, 2> kHints{{{"[L1/R1]", "Tab"}, {"[O]", "Back"}}};
+    presenter.DrawFooterHints(batch, SkinFromIndex(4u, 0u), RetailUiPresenter::MakeCanvas(640u, 480u), kHints);
+    CHECK(!batch.sprites.empty());
 }

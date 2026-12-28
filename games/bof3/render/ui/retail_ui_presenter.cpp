@@ -565,6 +565,63 @@ void RetailUiPresenter::DrawTabs(UiDrawBatch& out, WindowSkin skin, const Viewpo
     }
 }
 
+void RetailUiPresenter::DrawFooterHints(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas,
+                                        Span<const FooterHint> hints, u32 layer, u32 viewport_w, u32 viewport_h) const {
+    if (hints.empty()) return;
+    constexpr ChromeRect kFooterRect{16.0f, 224.0f, 288.0f, 12.0f};
+    constexpr f32 kHintFontPx = 7.0f;
+    constexpr f32 kPadX = 6.0f;
+    constexpr f32 kPadY = 2.5f;
+    constexpr f32 kGapPx = 8.0f;
+    constexpr f32 kMinItemWidthPx = 8.0f;
+    DrawWindow(out, skin, canvas, kFooterRect, layer);
+    const SkinPalette pal = LookupSkinPalette(skin);
+    f32 x = kFooterRect.x + kPadX;
+    const f32 y = kFooterRect.y + kPadY;
+    const f32 max_x = kFooterRect.x + kFooterRect.w - kPadX;
+    for (const FooterHint& hint : hints) {
+        if (x >= max_x) break;
+        if (!hint.button.empty()) {
+            (void)DrawText(out, canvas, x, y, kHintFontPx, hint.button, pal.accent, layer + 2u, viewport_w, viewport_h);
+            x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.button, kHintFontPx)) + 2.0f;
+        }
+        if (!hint.label.empty() && x < max_x) {
+            (void)DrawText(out, canvas, x, y, kHintFontPx, hint.label, pal.text, layer + 2u, viewport_w, viewport_h);
+            x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.label, kHintFontPx)) + kGapPx;
+        }
+    }
+}
+
+bool RetailUiPresenter::ScreenToLogical320x240(f32 screen_x, f32 screen_y, u32 viewport_w, u32 viewport_h,
+                                               Vec2& out_logical) noexcept {
+    if (viewport_w == 0u || viewport_h == 0u) return false;
+    const ViewportCanvas c = MakeCanvas(viewport_w, viewport_h);
+    if (c.width <= 0.0f || c.height <= 0.0f) return false;
+    const f32 norm_x = screen_x / static_cast<f32>(viewport_w);
+    const f32 norm_y = screen_y / static_cast<f32>(viewport_h);
+    out_logical.x = ((norm_x - c.origin_x) / c.width) * c.logical_width;
+    out_logical.y = ((norm_y - c.origin_y) / c.height) * c.logical_height;
+    return out_logical.x >= c.VisibleMinX() && out_logical.x <= c.VisibleMaxX() && out_logical.y >= 0.0f &&
+           out_logical.y <= c.logical_height;
+}
+
+::core::Opt<u32> RetailUiPresenter::HitTestLogical(Span<const HitRect> rects, Vec2 logical_pos) noexcept {
+    for (const HitRect& hr : rects) {
+        const auto& r = hr.logical_rect;
+        if (logical_pos.x >= r.x && logical_pos.x < r.x + r.w && logical_pos.y >= r.y && logical_pos.y < r.y + r.h) {
+            return hr.id;
+        }
+    }
+    return {};
+}
+
+::core::Opt<u32> RetailUiPresenter::HitTestScreen(Span<const HitRect> rects, f32 screen_x, f32 screen_y, u32 viewport_w,
+                                                  u32 viewport_h) noexcept {
+    Vec2 logical{};
+    if (!ScreenToLogical320x240(screen_x, screen_y, viewport_w, viewport_h, logical)) return {};
+    return HitTestLogical(rects, logical);
+}
+
 bool RetailUiPresenter::DrawCommandIcon(UiDrawBatch& out, usize icon_index, const ViewportCanvas& canvas,
                                         ChromeRect logical_rect, sdk::ColorRGBA tint, u32 layer) const {
     const u64 tex = CommandIconTextureId(icon_index);

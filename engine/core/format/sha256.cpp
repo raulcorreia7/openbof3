@@ -157,4 +157,83 @@ Str Sha256Hex(StrView text) {
     return FormatSha256Hex(Sha256(text));
 }
 
+namespace {
+
+void SecureZeroBytes(MutSpan<u8> bytes) noexcept {
+    volatile u8* ptr = bytes.data();
+    for (usize i = 0u; i < bytes.size(); ++i) {
+        ptr[i] = 0u;
+    }
+}
+
+[[nodiscard]] ByteSpan AsU8Bytes(Span<u8> bytes) noexcept {
+    return ByteSpan{reinterpret_cast<const byte*>(bytes.data()), bytes.size()};
+}
+
+} // namespace
+
+SHA256Digest HmacSha256(ByteSpan key, ByteSpan data) {
+    constexpr u8 kIpadByte = 0x36u;
+    constexpr u8 kOpadByte = 0x5Cu;
+
+    std::array<u8, kSha256BlockSize> key_block{};
+    if (key.size() > kSha256BlockSize) {
+        const SHA256Digest hashed_key = Sha256(key);
+        for (usize i = 0u; i < kSha256DigestSize; ++i) {
+            key_block[i] = hashed_key[i];
+        }
+    } else {
+        for (usize i = 0u; i < key.size(); ++i) {
+            key_block[i] = static_cast<u8>(key[i]);
+        }
+    }
+
+    std::array<u8, kSha256BlockSize> ipad{};
+    std::array<u8, kSha256BlockSize> opad{};
+    for (usize i = 0u; i < kSha256BlockSize; ++i) {
+        ipad[i] = static_cast<u8>(key_block[i] ^ kIpadByte);
+        opad[i] = static_cast<u8>(key_block[i] ^ kOpadByte);
+    }
+
+    SHA256Hasher inner{};
+    inner.Update(AsU8Bytes(ipad));
+    inner.Update(data);
+    const SHA256Digest inner_digest = inner.Finalize();
+
+    SHA256Hasher outer{};
+    outer.Update(AsU8Bytes(opad));
+    outer.Update(AsU8Bytes(inner_digest));
+    const SHA256Digest digest = outer.Finalize();
+
+    SecureZeroBytes(key_block);
+    SecureZeroBytes(ipad);
+    SecureZeroBytes(opad);
+    return digest;
+}
+
+Str HmacSha256Hex(ByteSpan key, ByteSpan data) {
+    return FormatSha256Hex(HmacSha256(key, data));
+}
+
+bool ConstantTimeEqual(ByteSpan a, ByteSpan b) noexcept {
+    if (a.size() != b.size()) return false;
+    u8 diff = 0u;
+    for (usize i = 0u; i < a.size(); ++i) {
+        diff = static_cast<u8>(diff | (static_cast<u8>(a[i]) ^ static_cast<u8>(b[i])));
+    }
+    const volatile u8 sink = diff;
+    return sink == 0u;
+}
+
+bool VerifyHmacSha256(ByteSpan key, ByteSpan data, const SHA256Digest& expected) {
+    const SHA256Digest computed = HmacSha256(key, data);
+    return ConstantTimeEqual(AsU8Bytes(computed), AsU8Bytes(expected));
+}
+
+bool VerifyHmacSha256(ByteSpan key, ByteSpan data, ByteSpan expected_tag) {
+    if (expected_tag.empty() || expected_tag.size() > kSha256DigestSize) return false;
+    const SHA256Digest computed = HmacSha256(key, data);
+    return ConstantTimeEqual(AsU8Bytes(computed).subspan(0u, expected_tag.size()), expected_tag);
+}
+
 } // namespace core

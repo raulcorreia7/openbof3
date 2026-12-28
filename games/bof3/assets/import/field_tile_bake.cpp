@@ -154,18 +154,25 @@ void WriteBakedPixel(byte* row_ptr, u32 x, const DecodedPixel& px, std::array<u3
     ++count;
 }
 
-[[nodiscard]] std::array<u8, 32u> BuildChannelLightLut(u32 light) noexcept {
+constexpr usize kChannelLutSize = 32u;
+constexpr u32 kAbrMask = 3u;
+constexpr u32 kIndexed4PixelMask = 3u;
+constexpr u32 kIndexed4BitsPerPixel = 4u;
+constexpr u32 kIndexed4ValueMask = 15u;
+constexpr u32 kOrientationMask = 7u;
+
+[[nodiscard]] std::array<u8, kChannelLutSize> BuildChannelLightLut(u32 light) noexcept {
     constexpr u32 kChannelMax = 31u;
     constexpr u32 kMaxByte = 255u;
     constexpr u32 kNeutralLight = 128u;
-    std::array<u8, 32u> lut{};
+    std::array<u8, kChannelLutSize> lut{};
     for (u32 raw = 0u; raw <= kChannelMax; ++raw) {
         lut[raw] = static_cast<u8>(std::min(kMaxByte, (raw * kMaxByte * light) / (kChannelMax * kNeutralLight)));
     }
     return lut;
 }
 
-[[nodiscard]] DecodedPixel DecodeTilePixelFast(u16 color, const std::array<u8, 32u>& light_lut, bool semi,
+[[nodiscard]] DecodedPixel DecodeTilePixelFast(u16 color, const std::array<u8, kChannelLutSize>& light_lut, bool semi,
                                                u32 abr) noexcept {
     constexpr u16 kStpBit = 0x8000u;
     constexpr u32 kChannelMask = 31u;
@@ -176,7 +183,7 @@ void WriteBakedPixel(byte* row_ptr, u32 x, const DecodedPixel& px, std::array<u3
     const u8 g = light_lut[(color >> 5u) & kChannelMask];
     const u8 b = light_lut[(color >> 10u) & kChannelMask];
     if (!semi || (color & kStpBit) == 0u) return {r, g, b, kMaxAlpha};
-    if ((abr & 3u) == 0u) return {r, g, b, kHalfAlpha};
+    if ((abr & kAbrMask) == 0u) return {r, g, b, kHalfAlpha};
     if (std::max({r, g, b}) == 0u) return {};
     return {r, g, b, kMaxAlpha};
 }
@@ -215,7 +222,7 @@ u32 BakeTileFast(const TextureQuad& quad, u32 orientation, u32 bank, u32 clut, u
     const auto decode_and_write = [&](u32 x, u32 u, u32 word) noexcept {
         u16 color = 0u;
         if constexpr (Indexed4) {
-            color = fixed_strip[(word >> ((u & 3u) * 4u)) & 15u];
+            color = fixed_strip[(word >> ((u & kIndexed4PixelMask) * kIndexed4BitsPerPixel)) & kIndexed4ValueMask];
         } else {
             const u32 index = (word >> ((u & 1u) * 8u)) & 255u;
             color = lut.strips[index >> kPaletteStripShift][index & kPaletteStripMask];
@@ -223,7 +230,7 @@ u32 BakeTileFast(const TextureQuad& quad, u32 orientation, u32 bank, u32 clut, u
         WriteBakedPixel(row_ptr, x, DecodeTilePixelFast(color, light_lut, semi, abr), sum, count);
     };
 
-    if (!HasCopy && UnitRect && (orientation & 7u) == 0u) {
+    if (!HasCopy && UnitRect && (orientation & kOrientationMask) == 0u) {
         const u32 u0 = quad[0].u;
         const u32 v0 = quad[0].v;
         for (u32 y = 0u; y < kTileSize; ++y) {

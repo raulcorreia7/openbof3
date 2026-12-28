@@ -92,8 +92,14 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, T
         for (const bool dt : {false, true}) {
             for (const bool dw : {false, true}) {
                 for (const bool flash : {false, true}) {
-                    const PipelineHandle pso =
-                        CreateHdPipeline(device, shaders, hdr_fmt, depth_fmt, blend, dt, dw, flash);
+                    const PipelineHandle pso = CreateHdPipeline(device, shaders,
+                                                                PipelineCreateDesc{.color_format = hdr_fmt,
+                                                                                   .depth_format = depth_fmt,
+                                                                                   .blend_state = blend,
+                                                                                   .depth_test = dt,
+                                                                                   .depth_write = dw,
+                                                                                   .solid_flash = flash,
+                                                                                   .hdr = true});
                     if (!device.Valid(pso)) {
                         DestroyHdHandles(device, out);
                         return false;
@@ -103,12 +109,15 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, T
             }
         }
     }
-    out.bloom_extract_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_extract,
-                                                         hdr_fmt, 1u, 1u, "hd2d_bloom_extract");
-    out.bloom_blur_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_blur, hdr_fmt,
-                                                      1u, 1u, "hd2d_bloom_blur");
-    out.composite_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_hd2d_composite,
-                                                     swap_fmt, 2u, 1u, "hd2d_composite");
+    out.bloom_extract_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, hdr_fmt, 1u, 1u,
+                                           "hd2d_bloom_extract"});
+    out.bloom_blur_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, hdr_fmt, 1u, 1u,
+                                           "hd2d_bloom_blur"});
+    out.composite_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, swap_fmt, 2u, 1u,
+                                           "hd2d_composite"});
     if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
         DestroyHdHandles(device, out);
         return false;
@@ -128,8 +137,13 @@ bool CreateUiPipelines(Device& device, const CompiledSceneShaders& shaders, Text
     for (const BlendState blend : kUiBlends) {
         for (const bool flash : {false, true}) {
             const usize idx = UiPipelineIndex(blend, flash);
-            out.ui_pipelines[idx] = CreateUiPipeline(device, shaders, swap_fmt, blend, flash, false);
-            out.ui_mask_pipelines[idx] = CreateUiPipeline(device, shaders, swap_fmt, blend, flash, true);
+            out.ui_pipelines[idx] = CreateUiPipeline(
+                device, shaders,
+                PipelineCreateDesc{.color_format = swap_fmt, .blend_state = blend, .solid_flash = flash});
+            out.ui_mask_pipelines[idx] = CreateUiPipeline(
+                device, shaders,
+                PipelineCreateDesc{
+                    .color_format = swap_fmt, .blend_state = blend, .solid_flash = flash, .alpha_mask = true});
             if (!device.Valid(out.ui_pipelines[idx]) || !device.Valid(out.ui_mask_pipelines[idx])) return false;
         }
     }
@@ -143,7 +157,13 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
         for (const bool dt : {false, true}) {
             for (const bool dw : {false, true}) {
                 for (const bool flash : {false, true}) {
-                    const PipelineHandle pso = CreatePipeline(device, shaders, format, depth_fmt, blend, dt, dw, flash);
+                    const PipelineHandle pso = CreatePipeline(device, shaders,
+                                                              PipelineCreateDesc{.color_format = format,
+                                                                                 .depth_format = depth_fmt,
+                                                                                 .blend_state = blend,
+                                                                                 .depth_test = dt,
+                                                                                 .depth_write = dw,
+                                                                                 .solid_flash = flash});
                     if (!device.Valid(pso)) {
                         DestroyPipelineSet(device, out);
                         return false;
@@ -154,7 +174,8 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
         }
     }
     out.present_pipeline =
-        CreatePipeline(device, shaders, format, depth_fmt, BlendState::Alpha, false, false, false, true);
+        CreatePipeline(device, shaders,
+                       PipelineCreateDesc{.color_format = format, .depth_format = depth_fmt, .present_nearest = true});
     out.present_target_pipeline = CreatePresentTargetPipeline(device, shaders, format);
     if (!device.Valid(out.present_pipeline) || !device.Valid(out.present_target_pipeline) ||
         !CreateUiPipelines(device, shaders, format, out)) {
@@ -260,6 +281,7 @@ bool Renderer::Impl::RebuildSwapchainFormatResources(TextureFormat next_format) 
         scene_color_size = {};
     }
     RetireHdrTargets();
+    InvalidateSceneColorCache();
     hdr_failed_extent = {};
     hdr_failed_need_bloom = false;
     return true;
@@ -276,6 +298,7 @@ void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
     if (!m_impl) return;
     m_impl->raw_post_config = config;
     m_impl->post_config = ResolveEffectivePostConfig(config, m_impl->caps);
+    m_impl->InvalidateSceneColorCache();
     m_impl->hdr_failed_extent = {};
     m_impl->hdr_failed_need_bloom = false;
     if (!m_impl->post_config.bloom.enabled && !m_impl->post_config.vignette.enabled &&
@@ -289,6 +312,7 @@ void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
     if (m_impl->display_config != config) {
         m_impl->display_config = config;
         m_impl->viewport_cache.Invalidate();
+        m_impl->InvalidateSceneColorCache();
         m_impl->hdr_failed_extent = {};
         m_impl->hdr_failed_need_bloom = false;
     }
@@ -363,6 +387,7 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
     DestroyPipelineSet(state.device, old);
     AssignPipelineSet(state, next, *shaders);
     state.shader_dir = next_dir;
+    state.InvalidateSceneColorCache();
     state.hdr_failed_extent = {};
     state.hdr_failed_need_bloom = false;
     ++state.shader_reload_count;
@@ -389,6 +414,46 @@ core::StrView Renderer::DriverName() const noexcept {
 
 bool Renderer::AnisotropyEnabled() const noexcept {
     return m_impl && m_impl->anisotropy_enabled;
+}
+
+VisualFxSystem& Renderer::VisualFx() noexcept {
+    static VisualFxSystem fallback_fx{};
+    return m_impl ? m_impl->visual_fx : fallback_fx;
+}
+
+const VisualFxSystem& Renderer::VisualFx() const noexcept {
+    static const VisualFxSystem empty_fx{};
+    return m_impl ? m_impl->visual_fx : empty_fx;
+}
+
+WeatherParticlePool& Renderer::WeatherParticles() noexcept {
+    static WeatherParticlePool fallback_pool{};
+    return m_impl ? m_impl->weather_particles : fallback_pool;
+}
+
+const WeatherParticlePool& Renderer::WeatherParticles() const noexcept {
+    static const WeatherParticlePool empty_pool{};
+    return m_impl ? m_impl->weather_particles : empty_pool;
+}
+
+void Renderer::StepVisualFx(f32 dt_sec, Vec2 cam_delta_norm) noexcept {
+    if (!m_impl || dt_sec <= 0.0f) return;
+    const bool had_fx = m_impl->visual_fx.ActiveLocalLightCount() > 0u ||
+                        m_impl->visual_fx.ActiveImpactPulseCount() > 0u || m_impl->weather_particles.ActiveCount() > 0u;
+    m_impl->visual_fx.Step(dt_sec);
+    m_impl->weather_particles.Step(dt_sec, WeatherPreset::Clear, 0.0f, cam_delta_norm.x, cam_delta_norm.y);
+    if (had_fx || m_impl->weather_particles.ActiveCount() > 0u) {
+        ++m_impl->fx_epoch;
+        m_impl->InvalidateSceneColorCache();
+    }
+}
+
+u64 Renderer::SceneColorCacheHits() const noexcept {
+    return m_impl ? m_impl->scene_color_cache_hits : 0u;
+}
+
+u64 Renderer::SceneColorCacheMisses() const noexcept {
+    return m_impl ? m_impl->scene_color_cache_misses : 0u;
 }
 
 bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path,

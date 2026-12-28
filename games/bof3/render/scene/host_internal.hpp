@@ -178,6 +178,8 @@ public:
     void CaptureReturnLocation() noexcept;
     [[nodiscard]] const bof3::party::DragonCatalog& Dragons() const noexcept;
     [[nodiscard]] const bof3::party::MasterRoster& Masters() const noexcept;
+    [[nodiscard]] const bof3::core::StableIdRegistry& StableIds() const noexcept;
+    [[nodiscard]] const sim::PrototypeDb& LivePrototypes() const noexcept;
     [[nodiscard]] bool EndingCreditsActive() const noexcept { return m_ending_credits_active; }
     [[nodiscard]] u32 EndingCreditsTicks() const noexcept { return m_ending_credits_ticks; }
     [[nodiscard]] party::PartyRoster& Roster() noexcept { return m_roster; }
@@ -228,6 +230,8 @@ public:
     [[nodiscard]] u8 WindowStyle() const noexcept { return m_window_style; }
     [[nodiscard]] u8 MessageSpeed() const noexcept { return m_message_speed; }
     [[nodiscard]] bool MonoSound() const noexcept { return m_mono_sound; }
+    [[nodiscard]] const menu::CampCursorMemory& CampCursorMemory() const noexcept { return m_camp_cursor_memory; }
+    [[nodiscard]] menu::CampCursorMemory& CampCursorMemory() noexcept { return m_camp_cursor_memory; }
     [[nodiscard]] u32 SfxCueCount() const noexcept { return m_sfx_cue_count; }
     [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
     [[nodiscard]] extras::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
@@ -303,6 +307,9 @@ private:
     void AttachContentFromServices(const sdk::HostServiceTable* services);
     [[nodiscard]] bool AttachCookedContentFromVfs(const sdk::HostServiceTable* services);
     void RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept;
+    void BuildRetailBaselineCatalog(sim::PrototypeDb& out_db, bof3::core::StableIdRegistry& out_ids) const;
+    void CommitLiveCatalog(sim::PrototypeDb catalog, bof3::core::StableIdRegistry ids);
+    void HydrateCatalogSubsystems();
     void InitializeModdingAndAudio(const sdk::HostServiceTable* services);
     void PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept;
     void CloseVideoStream(const sdk::HostServiceTable* services) noexcept;
@@ -334,6 +341,7 @@ private:
     u8 m_message_speed = 1u;
     bool m_mono_sound = false;
     bool m_cursor_memory = false;
+    menu::CampCursorMemory m_camp_cursor_memory{};
     bool m_vibration = true;
     bof3::core::FlagBank m_flags{};
     bof3::core::AreaCache m_area_cache{};

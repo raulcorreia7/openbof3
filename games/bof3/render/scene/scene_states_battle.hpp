@@ -10,6 +10,7 @@
 #include <bof3/systems/battle/turn_scheduler.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/party/dragon.hpp>
+#include <engine/sim/scaling/director.hpp>
 
 #include "scene_types.hpp"
 
@@ -68,6 +69,7 @@ struct BattleScene {
     std::vector<BattleLevelUpEntry> level_ups{};
     std::vector<i64> round_prev_enemy_hp{};
     std::vector<i64> round_prev_party_hp{};
+    std::vector<sim::scaling::DragonApTurnState> dragon_ap_turns{};
     std::array<party::GeneId, party::kDragonMaxGenes> selected_genes{
         party::GeneId::Empty,
         party::GeneId::Empty,

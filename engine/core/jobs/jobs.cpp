@@ -23,12 +23,12 @@ namespace core {
 JobSystem::Impl::Impl(u32 requested_workers) {
     constexpr u32 kMaxAutoWorkers = 16u;
     if (requested_workers == 0) {
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-        num_workers = 0u;
-#else
-        const u32 hw = std::thread::hardware_concurrency();
-        num_workers = std::clamp(hw > 1u ? hw - 1u : 1u, 1u, kMaxAutoWorkers);
-#endif
+        if constexpr (kDefaultWorkerThreadsHint == 0u) {
+            num_workers = 0u;
+        } else {
+            const u32 hw = std::thread::hardware_concurrency();
+            num_workers = std::clamp(hw > 1u ? hw - 1u : 1u, 1u, kMaxAutoWorkers);
+        }
     } else {
         num_workers = requested_workers;
     }

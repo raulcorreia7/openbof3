@@ -8,13 +8,20 @@
 #include <bof3/story/encounters/characters.hpp>
 #include <bof3/story/encounters/spells.hpp>
 #include <bof3/story/scenarios/scenario.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/party/dragon.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/script/actor_script_vm.hpp>
+#include <engine/sim/luau_host.hpp>
+
+#include <memory>
 
 namespace bof3::scene {
 
 struct SceneStoryAudioSubHost {
+    sim::PrototypeDb live_catalog{};
+    bof3::core::StableIdRegistry stable_ids{};
+    std::unique_ptr<sim::LuauHost> luau_host{};
     bof3::party::MasterRoster masters{};
     bof3::party::DragonCatalog dragons{};
     story::ProgramRegistry<story::ScenarioProgram> scenarios{};

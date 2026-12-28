@@ -70,6 +70,69 @@ RenderImage MakeEntitySprite(u32 primary_rgba, u32 accent_rgba) {
     return img;
 }
 
+[[nodiscard]] bool HasRenderPixels(const RenderImage& img) noexcept {
+    return img.width > 0u && img.height > 0u && (!img.rgba.empty() || !img.view.empty());
+}
+
+[[nodiscard]] Opt<u32> FindSanctuaryDiscArea(const GameContent& content) noexcept {
+    constexpr std::array<StrView, 4u> kSanctuaryCandidates{{"dev_room", "sanctuary", "area018", "area039"}};
+    for (const StrView slug : kSanctuaryCandidates) {
+        if (const auto idx = content.FindAreaIndex(slug); idx.has_value()) {
+            return idx;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Opt<RenderImage> FindDiscEntitySprite(const GameContent* content, const DevRoomEntitySpec& spec,
+                                                    usize entity_index) {
+    if (content == nullptr) return std::nullopt;
+    if (spec.role == DevRoomEntityRole::BossFight || spec.role == DevRoomEntityRole::EnemyFight) {
+        for (const auto& foe : content->enemy_catalog) {
+            const bool matched = (spec.encounter_id != 0u && foe.special_id == spec.encounter_id) ||
+                                 (!spec.name.empty() && foe.name == spec.name);
+            if (matched && foe.sprite_id < content->enemies.size() &&
+                HasRenderPixels(content->enemies[foe.sprite_id])) {
+                return content->enemies[foe.sprite_id];
+            }
+        }
+        if (!content->enemies.empty()) {
+            const usize slot = (spec.encounter_id != 0u ? spec.encounter_id : entity_index) % content->enemies.size();
+            if (HasRenderPixels(content->enemies[slot])) return content->enemies[slot];
+        }
+    }
+    if (!content->sprites.empty()) {
+        const usize slot = entity_index % content->sprites.size();
+        if (HasRenderPixels(content->sprites[slot])) return content->sprites[slot];
+    }
+    return std::nullopt;
+}
+
+void PopulateSanctuaryPlacements(FieldMap& out_map, const GameContent* content) {
+    const auto entities = DevRoomEntities();
+    out_map.placements.clear();
+    out_map.messages.clear();
+    out_map.placements.reserve(entities.size());
+    out_map.messages.reserve(entities.size());
+    for (usize i = 0u; i < entities.size(); ++i) {
+        const auto& spec = entities[i];
+        const usize msg_idx = out_map.messages.size();
+        out_map.messages.emplace_back(spec.dialogue);
+        Placement p{};
+        p.id = spec.placement_id;
+        p.kind = PlacementKind::Actor;
+        p.position = spec.tile_pos;
+        p.blocks_walk = true;
+        p.message_index = msg_idx;
+        if (auto disc_img = FindDiscEntitySprite(content, spec, i); disc_img.has_value()) {
+            p.image = std::move(*disc_img);
+        } else {
+            p.image = MakeEntitySprite(spec.primary_rgba, spec.accent_rgba);
+        }
+        out_map.placements.push_back(std::move(p));
+    }
+}
+
 void CarveRoomRect(FieldMap& map, const RoomRect& r) {
     for (u32 z = r.z0; z < r.z1 && z < map.height; ++z) {
         for (u32 x = r.x0; x < r.x1 && x < map.width; ++x) {
@@ -105,41 +168,40 @@ StrView DevRoomVerdictReason(DevRoomEntryVerdict verdict) noexcept {
     return "blocked";
 }
 
-void BuildDevRoomFieldMap(FieldMap& out_map) {
+void BuildDevRoomFieldMap(FieldMap& out_map, const GameContent* content) {
     out_map = {};
+    bool loaded_disc_map = false;
+    if (content != nullptr) {
+        if (const auto area_idx = FindSanctuaryDiscArea(*content); area_idx.has_value()) {
+            FieldMap disc_map{};
+            if (content->LoadArea(*area_idx, disc_map) && disc_map.width > 0u && disc_map.height > 0u) {
+                out_map = std::move(disc_map);
+                loaded_disc_map = true;
+            }
+        }
+    }
     out_map.area_id = Str{kDevRoomAreaSlug};
     out_map.display_name = "Dev Hall";
-    out_map.width = kDevRoomMapWidth;
-    out_map.height = kDevRoomMapHeight;
-    const usize total_cells = usize{kDevRoomMapWidth} * kDevRoomMapHeight;
-    out_map.tiles.assign(total_cells, 0u);
-    out_map.cell_flags.assign(total_cells, CellFlags::Blocked);
-    out_map.corner_heights.assign(total_cells, {0.0f, 0.0f, 0.0f, 0.0f});
-    out_map.colors.assign(total_cells, kVoidCellColor);
-    out_map.clear_color = kDevRoomClearColor;
     out_map.units.clear();
     out_map.formations.clear();
     out_map.formation_weights.clear();
 
-    for (const auto& room : kWalkableRooms) {
-        CarveRoomRect(out_map, room);
+    if (!loaded_disc_map) {
+        out_map.width = kDevRoomMapWidth;
+        out_map.height = kDevRoomMapHeight;
+        const usize total_cells = usize{kDevRoomMapWidth} * kDevRoomMapHeight;
+        out_map.tiles.assign(total_cells, 0u);
+        out_map.cell_flags.assign(total_cells, CellFlags::Blocked);
+        out_map.corner_heights.assign(total_cells, {0.0f, 0.0f, 0.0f, 0.0f});
+        out_map.colors.assign(total_cells, kVoidCellColor);
+        out_map.clear_color = kDevRoomClearColor;
+
+        for (const auto& room : kWalkableRooms) {
+            CarveRoomRect(out_map, room);
+        }
     }
 
-    const auto entities = DevRoomEntities();
-    out_map.placements.reserve(entities.size());
-    out_map.messages.reserve(entities.size());
-    for (const auto& spec : entities) {
-        const usize msg_idx = out_map.messages.size();
-        out_map.messages.emplace_back(spec.dialogue);
-        Placement p{};
-        p.id = spec.placement_id;
-        p.kind = PlacementKind::Actor;
-        p.position = spec.tile_pos;
-        p.blocks_walk = true;
-        p.message_index = msg_idx;
-        p.image = MakeEntitySprite(spec.primary_rgba, spec.accent_rgba);
-        out_map.placements.push_back(std::move(p));
-    }
+    PopulateSanctuaryPlacements(out_map, content);
 }
 
 } // namespace bof3::extras

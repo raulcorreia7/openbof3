@@ -14,6 +14,7 @@ public:
     [[nodiscard]] bool HasSystem(StrID id) const;
     [[nodiscard]] bool RegisterSystem(StrID id);
     const ModSaveStore* restored{};
+    ModSaveStore staged_saves{};
 
     std::vector<LuauNamedEvent> events;
     struct PendingStructuredEvent {

@@ -48,8 +48,8 @@
             <span class="ui-badge">Haptics: {{settings.haptics_enabled}}</span>
         </div>
         <div id="section-system" class="ui-actions-row">
-            <span id="system-accessibility" class="ui-badge">Accessibility</span>
-            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="auto" nav-right="auto">Backend: {{settings.backend_name}}</button>
+            <button id="system-accessibility" class="ui-badge ui-touch-target" nav-up="tab-system" nav-down="settings-backend-switch" nav-left="auto" nav-right="settings-backend-switch">Accessibility</button>
+            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="system-accessibility" nav-right="auto">Backend: {{settings.backend_name}}</button>
         </div>
     </div>
 </body>

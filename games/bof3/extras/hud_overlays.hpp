@@ -93,18 +93,30 @@ struct ExtraHudBossInfo {
     i64 max_hp = 0;
 };
 
+struct ExtraHudEncounterInfo {
+    bool enabled = false;
+    bool active = false;
+    u32 encounter_rate_pct = 100u;
+    f32 danger_ratio = 0.0f;
+};
+
 struct ExtraHudOverlayLayout {
     bool show_dt_badge = false;
     ExtraHudRect dt_rect{258.0f, 6.0f, 56.0f, 16.0f};
     ExtraHudTextBuf dt_text{};
+
+    bool show_encounter_badge = false;
+    ExtraHudRect encounter_rect{6.0f, 6.0f, 64.0f, 16.0f};
+    f32 encounter_danger_ratio = 0.0f;
+    ExtraHudTextBuf encounter_text{};
 
     bool show_toast = false;
     ExtraHudRect toast_rect{76.0f, 6.0f, 168.0f, 16.0f};
     StrView toast_text{};
 
     bool show_boss_bar = false;
-    ExtraHudRect boss_rect{70.0f, 24.0f, 180.0f, 20.0f};
-    ExtraHudRect boss_gauge_rect{76.0f, 36.0f, 168.0f, 4.0f};
+    ExtraHudRect boss_rect{70.0f, 42.0f, 180.0f, 20.0f};
+    ExtraHudRect boss_gauge_rect{76.0f, 54.0f, 168.0f, 4.0f};
     f32 boss_hp_ratio = 0.0f;
     ExtraHudTextBuf boss_text{};
 };
@@ -112,7 +124,7 @@ struct ExtraHudOverlayLayout {
 [[nodiscard]] ExtraHudOverlayLayout BuildExtraHudOverlayLayout(const OverlayFramePlan& plan,
                                                                const EnhancedSettings& settings,
                                                                const ScalingRuntimeState& scaling,
-                                                               const HudToastState& toast,
-                                                               const ExtraHudBossInfo& boss) noexcept;
+                                                               const HudToastState& toast, const ExtraHudBossInfo& boss,
+                                                               const ExtraHudEncounterInfo& encounter = {}) noexcept;
 
 } // namespace bof3::extras

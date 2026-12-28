@@ -10,6 +10,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <system_error>
+#include <unistd.h>
 
 #if defined(__linux__)
   #include <sys/syscall.h>
@@ -21,6 +22,10 @@
 using namespace core;
 
 namespace platform::backend {
+Descriptor::~Descriptor() noexcept {
+    if (m_fd >= 0) ::close(m_fd);
+}
+
 namespace {
 constexpr int kOpenFlags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW;
 constexpr mode_t kDirModeOwnerOnly = 0700;

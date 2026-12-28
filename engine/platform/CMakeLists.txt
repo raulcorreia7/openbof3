@@ -4,9 +4,11 @@ set(_platform_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
 if(WIN32)
 	set(_platform_watch_os_source watch/file_watcher_win32.cpp)
 	set(_platform_fonts_os_source system_fonts_win32.cpp)
+	set(_platform_paths_os_source paths_win32.cpp)
 else()
 	set(_platform_watch_os_source watch/file_watcher_posix.cpp)
 	set(_platform_fonts_os_source system_fonts_posix.cpp)
+	set(_platform_paths_os_source paths_posix.cpp)
 endif()
 
 engine_library(engine_platform_host
@@ -18,7 +20,9 @@ engine_library(engine_platform_host
 		watch/file_watcher_common.cpp
 		${_platform_watch_os_source}
 		${_platform_fonts_os_source}
+		${_platform_paths_os_source}
 	HEADERS
+		paths.hpp
 		platform.hpp
 		system_fonts.hpp
 		sdl/window.hpp

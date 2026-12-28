@@ -2,6 +2,7 @@
 
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include <algorithm>
@@ -517,12 +518,23 @@ ExamineReport CombatResolver::BuildExamineReport(const BattleRoster& roster, con
     if (actor == nullptr) return r;
     r.valid = true;
     r.target = target;
+    core::CatalogView fallback_view{};
+    if (m_catalog == nullptr && content != nullptr) {
+        fallback_view = core::CatalogView{*content};
+    }
+    const core::CatalogView& view = m_catalog != nullptr ? *m_catalog : fallback_view;
     const Enemy* enemy_def = FindEnemyDef(content, actor->combatant.enemy_id);
     if (enemy_def != nullptr) {
-        r.name = enemy_def->name;
-        r.level = static_cast<i64>(enemy_def->level);
-        r.drop = enemy_def->drop;
-        r.steal = enemy_def->steal;
+        const Enemy merged = view.OverlayEnemy(*enemy_def);
+        r.name = merged.name;
+        r.level = static_cast<i64>(merged.level);
+        r.drop = merged.drop;
+        r.steal = merged.steal;
+    } else if (const auto resolved = view.ResolveEnemy(actor->combatant.enemy_id)) {
+        r.name = resolved->name;
+        r.level = static_cast<i64>(resolved->level);
+        r.drop = resolved->drop;
+        r.steal = resolved->steal;
     }
     r.hp = actor->vitals.hp;
     r.ap = actor->vitals.ap;

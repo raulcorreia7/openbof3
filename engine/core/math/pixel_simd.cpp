@@ -267,6 +267,34 @@ void UnpackRgb555ToRgba8Avx2(const u16* ENGINE_PIXEL_RESTRICT src, u8* ENGINE_PI
     }
 }
 
+  #if ENGINE_PIXEL_SIMD_X86_ATTR
+__attribute__((target("avx2")))
+  #endif
+void ExpandClut8ToRgba8Avx2(const u8* ENGINE_PIXEL_RESTRICT indices, const u32* ENGINE_PIXEL_RESTRICT palette_rgba,
+                            u8* ENGINE_PIXEL_RESTRICT dst, usize pixel_count) noexcept {
+    constexpr usize kDualAvxPixels = kAvxPixels * 2u;
+    const auto* const pal = reinterpret_cast<const i32*>(palette_rgba);
+    usize i = 0u;
+    for (; i + kDualAvxPixels <= pixel_count; i += kDualAvxPixels) {
+        const __m128i idx16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(indices + i));
+        const __m256i idx_lo = _mm256_cvtepu8_epi32(idx16);
+        const __m256i idx_hi = _mm256_cvtepu8_epi32(_mm_srli_si128(idx16, 8));
+        const __m256i rgba_lo = _mm256_i32gather_epi32(pal, idx_lo, static_cast<int>(kRgba8Bytes));
+        const __m256i rgba_hi = _mm256_i32gather_epi32(pal, idx_hi, static_cast<int>(kRgba8Bytes));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), rgba_lo);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + (i + kAvxPixels) * kRgba8Bytes), rgba_hi);
+    }
+    for (; i + kAvxPixels <= pixel_count; i += kAvxPixels) {
+        const __m128i idx8 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(indices + i));
+        const __m256i idx32 = _mm256_cvtepu8_epi32(idx8);
+        const __m256i rgba = _mm256_i32gather_epi32(pal, idx32, static_cast<int>(kRgba8Bytes));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + i * kRgba8Bytes), rgba);
+    }
+    if (i < pixel_count) {
+        ExpandClut8ToRgba8Scalar(indices + i, palette_rgba, dst + i * kRgba8Bytes, pixel_count - i);
+    }
+}
+
 #endif // ENGINE_PIXEL_SIMD_X86_ATTR || ENGINE_PIXEL_SIMD_MSVC_X86
 
 #if ENGINE_PIXEL_SIMD_NEON
@@ -306,7 +334,7 @@ PixelDispatch SelectPixelDispatch() noexcept {
 #if ENGINE_PIXEL_SIMD_X86_ATTR || ENGINE_PIXEL_SIMD_MSVC_X86
     const CpuCapabilities& caps = CpuFeatures();
     if (caps.has_avx2) {
-        return {&UnpackRgb24ToRgba8Avx2, &UnpackRgb555ToRgba8Avx2, &ExpandClut8ToRgba8Scalar, "CPU/AVX2"};
+        return {&UnpackRgb24ToRgba8Avx2, &UnpackRgb555ToRgba8Avx2, &ExpandClut8ToRgba8Avx2, "CPU/AVX2"};
     }
     if (caps.has_ssse3) {
         return {&UnpackRgb24ToRgba8Ssse3, &UnpackRgb555ToRgba8Ssse3, &ExpandClut8ToRgba8Scalar, "CPU/SSSE3"};

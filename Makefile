@@ -44,7 +44,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk editor-ffi gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -111,6 +111,30 @@ ffi: dev ## Build and test the coarse C11 openbof_ffi library.
 ffi-sdk: dev ## Install the coarse C11 openbof_ffi SDK package into build/ffi-sdk.
 	cmake --build --preset linux-dev --target openbof_ffi -j $(JOBS) -- -l $(LOAD_LIMIT)
 	cmake --install build/linux-dev --component FFI --prefix "$(CURDIR)/build/ffi-sdk"
+
+editor-ffi: ## Build, install, and verify the independent C11 engine_editor_ffi package without BOF3/client/content.
+	cmake -S . -B build/editor-ffi -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DENGINE_BUILD_BOF3=OFF -DENGINE_BUILD_CLIENT=OFF -DENGINE_BUILD_CONTENT=OFF \
+		-DCMAKE_VERIFY_INTERFACE_HEADER_SETS=OFF \
+		$(if $(shell command -v ccache 2>/dev/null),-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache,)
+	cmake --build build/editor-ffi --target engine_editor_ffi host_headless -j $(JOBS) -- -l $(LOAD_LIMIT)
+	rm -rf "$(CURDIR)/build/editor-ffi/install" "$(CURDIR)/build/editor-ffi/consumer"
+	cmake --install build/editor-ffi --component GameSDK --prefix "$(CURDIR)/build/editor-ffi/install"
+	cmake --install build/editor-ffi --component EditorFFI --prefix "$(CURDIR)/build/editor-ffi/install"
+	mkdir -p "$(CURDIR)/build/editor-ffi/consumer"
+	c++ -std=c++17 -shared -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
+		-I"$(CURDIR)/build/editor-ffi/install/include" \
+		sdk/tests/external/game.cpp -o "$(CURDIR)/build/editor-ffi/consumer/libstarter_game.so"
+	cc -std=c11 -Wall -Wextra -Wconversion -Wsign-conversion -Werror \
+		-I"$(CURDIR)/build/editor-ffi/install/include" \
+		sdk/ffi/tests/editor_ffi_c_test.c \
+		-L"$(CURDIR)/build/editor-ffi/install/lib" \
+		-Wl,-rpath,"$(CURDIR)/build/editor-ffi/install/lib" \
+		-lengine_editor_ffi -pthread \
+		-o "$(CURDIR)/build/editor-ffi/consumer/editor_ffi_consumer"
+	$(HEADLESS_ENV) "$(CURDIR)/build/editor-ffi/consumer/editor_ffi_consumer" \
+		"$(CURDIR)/build/editor-ffi/consumer/libstarter_game.so" \
+		"$(CURDIR)/sdk/tests/external"
 
 BENCH ?= 1
 

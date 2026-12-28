@@ -3,6 +3,7 @@
 #include <engine/core/fs/source_mount.hpp>
 #include <engine/core/iso/mount.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/platform_constants.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -26,11 +27,7 @@ using disc_src::SectorFile;
 using io::ByteSource;
 using io::ReadExact;
 
-#if defined(__EMSCRIPTEN__)
-constexpr bool kConstrainedMemory = true;
-#else
-constexpr bool kConstrainedMemory = (sizeof(void*) == 4u);
-#endif
+using core::kConstrainedMemory;
 constexpr usize kDefaultCacheEntries = kConstrainedMemory ? 64u : 128u;
 constexpr usize kDefaultCacheBytes = (kConstrainedMemory ? usize{8} : usize{16}) * 1024u * 1024u;
 

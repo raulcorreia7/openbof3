@@ -494,7 +494,7 @@ TEST_CASE("SemanticVfs: LookupStatus {Found, Missing, Masked, Invalid, Unsupport
     });
     auto corrupt = std::make_shared<const CorruptAssetMount>();
 
-    SemanticVfs svfs;
+    modding::SemanticVfs svfs;
     core::StringSet masks;
     masks.emplace("assets/masked.png");
     svfs.Publish({
@@ -609,7 +609,7 @@ TEST_CASE("SemanticVfs: LookupStatus {Found, Missing, Masked, Invalid, Unsupport
                                                            });
     CHECK(reset_count == 5u);
 
-    SemanticVfs tc_vfs;
+    modding::SemanticVfs tc_vfs;
     (void)PackPlanner::PublishSemanticVfs(tc_vfs, *tc_staged);
     CHECK(tc_vfs.IsTotalConversionActive());
     CHECK(tc_vfs.Resolve("assets/tc_only.bin").status == LookupStatus::Found);
@@ -620,6 +620,47 @@ TEST_CASE("SemanticVfs: LookupStatus {Found, Missing, Masked, Invalid, Unsupport
     const auto blocked = tc_vfs.ResolveWithFallback("assets/host_only.bin", host_fallback);
     CHECK(blocked.status == LookupStatus::Masked);
     CHECK(fallback_calls == fallback_before);
+
+    // 9. Mount-first extensionless semantic lookup: high-priority WAV beats lower-priority Opus,
+    // masks stop lower mounts, negative cache invalidates cleanly, and AV1 capability fallback returns Unsupported.
+    auto audio_base = MakeMount({
+        {"assets/audio/startup.opus", "BASE_OPUS"},
+        {"assets/audio/masked_bgm.opus", "BASE_MASKED_OPUS"},
+        {"assets/movies/intro.webm", "BASE_WEBM"},
+    });
+    auto audio_mod = MakeMount({
+        {"assets/audio/startup.wav", "MOD_WAV"},
+    });
+    modding::SemanticVfs sem_vfs;
+    core::StringSet sem_masks;
+    sem_masks.emplace("assets/audio/masked_bgm.opus");
+    sem_vfs.Publish({
+        SemanticLayer{"core.base", 10, audio_base, {}, false, true},
+        SemanticLayer{"mod.audio", 20, audio_mod, sem_masks, false, false},
+    });
+
+    const auto sem_audio = sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "startup");
+    CHECK(sem_audio.status == LookupStatus::Found);
+    CHECK(sem_audio.owner_pack_id == "mod.audio");
+    CHECK(sem_audio.canonical_path == "assets/audio/startup.wav");
+
+    const auto sem_masked = sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Audio, "masked_bgm", host_fallback);
+    CHECK(sem_masked.status == LookupStatus::Masked);
+    CHECK(sem_masked.owner_pack_id == "mod.audio");
+
+    const auto sem_missing = sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "nonexistent");
+    CHECK(sem_missing.status == LookupStatus::Missing);
+    CHECK(sem_vfs.NegativeCacheSize() > 0u);
+    const std::array<StrView, 1> inv_wav{"assets/audio/nonexistent.wav"};
+    sem_vfs.InvalidatePaths(inv_wav);
+
+    const auto av1_off = sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Movies, "intro", host_fallback,
+                                                             MovieResolveOptions{.av1_capable = false});
+    CHECK(av1_off.status == LookupStatus::Unsupported);
+    const auto av1_on =
+        sem_vfs.ResolveSemantic(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = true});
+    CHECK(av1_on.status == LookupStatus::Found);
+    CHECK(av1_on.canonical_path == "assets/movies/intro.webm");
 }
 
 TEST_CASE(

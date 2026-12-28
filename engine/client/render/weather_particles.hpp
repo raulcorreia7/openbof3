@@ -1,8 +1,5 @@
 #pragma once
 
-// Zero-allocation fixed SOA weather particle pool, Oklab color grading,
-// depth-ordered billboard vertex emission, dynamic particle lights, and TOML preset parsing.
-
 #include <engine/core/math.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/scalars.hpp>
@@ -165,6 +162,16 @@ struct WeatherParticleVertex {
     f32 emissive = 0.0f;
 };
 
+struct QuadEmitSpec {
+    Vec2 center{};
+    Vec2 half_size{};
+    Vec2 dir{1.0f, 0.0f};
+    Vec3 rgb{1.0f, 1.0f, 1.0f};
+    f32 alpha = 1.0f;
+    f32 kind = 0.0f;
+    f32 emissive = 0.0f;
+};
+
 struct ParticleLight {
     u32 id = 0u;
     LightSpace space = LightSpace::Screen;
@@ -185,8 +192,6 @@ struct OklabTriplet {
     f32 b = 0.0f;
 };
 
-// Exact Bjorn Ottosson 3x3 linear-RGB <-> LMS <-> Oklab transforms with signed cbrt
-// and corrected blue-channel M coefficient (-0.7034186147f).
 [[nodiscard]] Vec3 LinearRgbToLms(Vec3 linear_rgb) noexcept;
 [[nodiscard]] Vec3 LmsToLinearRgb(Vec3 lms) noexcept;
 [[nodiscard]] OklabTriplet LinearRgbToOklab(Vec3 linear_rgb) noexcept;
@@ -198,7 +203,6 @@ struct OklabTriplet {
 [[nodiscard]] Vec3 UnpackRgb24(u32 rgb) noexcept;
 [[nodiscard]] u32 PackRgb24(Vec3 srgb) noexcept;
 
-// Name lookup, defaults, and schema=1 TOML preset parser.
 [[nodiscard]] Opt<WeatherPreset> FindWeatherPreset(StrView name) noexcept;
 [[nodiscard]] StrView WeatherPresetName(WeatherPreset preset) noexcept;
 [[nodiscard]] Opt<ParticleKind> FindParticleKind(StrView name) noexcept;
@@ -206,7 +210,6 @@ struct OklabTriplet {
 [[nodiscard]] WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset, f32 intensity = 1.0f) noexcept;
 [[nodiscard]] bool ParseWeatherPresetsToml(StrView text, WeatherPresetTable& out);
 
-// Fixed-capacity SOA particle pool with zero heap allocations in steady state.
 class WeatherParticlePool final {
 public:
     void Seed(u32 seed) noexcept;
@@ -224,11 +227,8 @@ public:
               f32 cam_dy_norm = 0.0f) noexcept;
     void Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm = 0.0f, f32 cam_dy_norm = 0.0f) noexcept;
 
-    // Writes depth-ordered billboard quad vertices (Effect first, then EffectFront).
-    // Returns vertex count (multiple of 4). Zero heap allocations.
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;
 
-    // Extracts up to kMaxWeatherParticleLights brightest emissive sparks. Zero heap allocations.
     [[nodiscard]] usize FillParticleLights(MutSpan<ParticleLight> out, f32 logical_view_w = 0.0f) noexcept;
 
     [[nodiscard]] WeatherConfig ResolveAreaConfig(const WeatherPresetTable& table, u16 area_id) const noexcept;

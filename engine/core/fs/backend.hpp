@@ -12,27 +12,22 @@
 #include <string_view>
 #include <utility>
 
-#if !defined(_WIN32)
-  #include <unistd.h>
-#endif
-
 namespace platform::backend {
 #if defined(_WIN32)
 // Each node pins the directory and its ancestors against rename while a lookup runs.
 struct directory_node;
 using directory_handle = std::shared_ptr<const directory_node>;
 #else
+// Destructor defined in posix.cpp so backend.hpp avoids pulling in <unistd.h>.
 class Descriptor {
 public:
     explicit Descriptor(int fd = -1) noexcept : m_fd(fd) {}
     Descriptor(Descriptor&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
     Descriptor& operator=(Descriptor&& other) noexcept {
-        std::swap(m_fd, other.m_fd);
+        if (this != &other) std::swap(m_fd, other.m_fd);
         return *this;
     }
-    ~Descriptor() {
-        if (m_fd >= 0) ::close(m_fd);
-    }
+    ~Descriptor() noexcept;
     [[nodiscard]] int get() const noexcept { return m_fd; }
     [[nodiscard]] int Release() noexcept { return std::exchange(m_fd, -1); }
 

@@ -20,6 +20,9 @@ struct RenderFrameOutput;
 
 namespace client {
 
+class VisualFxSystem;
+class WeatherParticlePool;
+
 // Keep the native window alive until the renderer has released the swapchain.
 class Renderer {
 public:
@@ -48,6 +51,14 @@ public:
     [[nodiscard]] const rhi::DeviceCapabilities& Caps() const noexcept;
     [[nodiscard]] core::StrView DriverName() const noexcept;
     [[nodiscard]] bool AnisotropyEnabled() const noexcept;
+
+    [[nodiscard]] VisualFxSystem& VisualFx() noexcept;
+    [[nodiscard]] const VisualFxSystem& VisualFx() const noexcept;
+    [[nodiscard]] WeatherParticlePool& WeatherParticles() noexcept;
+    [[nodiscard]] const WeatherParticlePool& WeatherParticles() const noexcept;
+    void StepVisualFx(f32 dt_sec, core::Vec2 cam_delta_norm = {}) noexcept;
+    [[nodiscard]] u64 SceneColorCacheHits() const noexcept;
+    [[nodiscard]] u64 SceneColorCacheMisses() const noexcept;
 
 private:
     struct Impl;

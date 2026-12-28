@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/platform_constants.hpp>
 
 #include <atomic>
 #include <condition_variable>
@@ -25,11 +26,7 @@ struct WorkChunk {
     AsyncTaskFn detached_fn{};
 };
 
-#if defined(__APPLE__) && defined(__aarch64__)
-inline constexpr usize kJobCacheLineBytes = 128u;
-#else
-inline constexpr usize kJobCacheLineBytes = 64u;
-#endif
+inline constexpr usize kJobCacheLineBytes = kDestructiveInterferenceBytes;
 
 struct alignas(kJobCacheLineBytes) WorkerQueue {
     std::mutex mutex;

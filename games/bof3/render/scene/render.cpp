@@ -182,21 +182,6 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     return cam_target;
 }
 
-[[nodiscard]] sdk::Float2 ComputeBattleSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w,
-                                                       f32 fallback_h) noexcept {
-    if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
-    const f32 w =
-        std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    const f32 h =
-        std::clamp(static_cast<f32>(img->height) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    return {w, h};
-}
-
-[[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
-    const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
-    return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
-}
-
 [[nodiscard]] ByteSpan ImageBytes(const sim::RenderImage& img) noexcept {
     return img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
 }
@@ -217,6 +202,20 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 }
 
 } // namespace
+
+sdk::Float2 ComputeSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w, f32 fallback_h) noexcept {
+    if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
+    const f32 w =
+        std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
+    const f32 h =
+        std::clamp(static_cast<f32>(img->height) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
+    return {w, h};
+}
+
+sdk::ColorRGBA ClampSafeColor(Vec4 c) noexcept {
+    const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+    return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
+}
 
 void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
                      u32 width, u32 height, ByteSpan bytes, u64 explicit_stamp) {
@@ -358,7 +357,7 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
     FlushEmitterAndSubmitMeshes(services, m_render_subhost->scratch.emitter, m_render_subhost->scratch);
-    m_render_subhost->scratch.chrome.clear_color = SafeColor(area.clear_color);
+    m_render_subhost->scratch.chrome.clear_color = ClampSafeColor(area.clear_color);
     m_render_subhost->scratch.ui_batch.Clear();
     if (field.dialogue_box.Active()) {
         ui::RenderDialogueBox(field.dialogue_box, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch,
@@ -474,7 +473,7 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
         UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *sampled.image);
         const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
         const sdk::Float2 world_sz =
-            ComputeBattleSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
+            ComputeSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
         scratch.sprites.push_back(sdk::SpriteDraw{{epos.x, epos.y, epos.z},
                                                   world_sz,
                                                   {0.5f, 1.0f},
@@ -580,8 +579,7 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
             (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
             ppos.y += kVictoryHopHeight;
         }
-        const sdk::Float2 world_sz =
-            ComputeBattleSpriteWorldSize(sampled.image, kBattlePartySpriteW, kBattlePartySpriteH);
+        const sdk::Float2 world_sz = ComputeSpriteWorldSize(sampled.image, kBattlePartySpriteW, kBattlePartySpriteH);
         scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
                                                   world_sz,
                                                   {0.5f, 1.0f},

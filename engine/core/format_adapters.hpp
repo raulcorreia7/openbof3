@@ -1,11 +1,5 @@
 #pragma once
 
-// Standard modder-first & 100% permissive FormatAdapters:
-//   - Textures: PNG/JPEG/BMP/GIF/TGA/WebP/QOI (Wuffs memory-safe decoder) + guarded stb_image exotic fallback,
-//               KTX2 (GPU-ready container + level index + RGBA8 decode)
-//   - Video:    IMovieSource (WebM AV1+Opus via system dav1d + libopus; alongside adapter streams)
-//   - Data:     TOML, JSON, CSV
-
 #include <engine/core/asset_store.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
@@ -97,7 +91,6 @@ struct DecodedCSV {
 
 namespace core {
 
-// 100% permissive royalty-free movie codec hierarchy.
 enum class MovieCodec : u8 {
     Av1Webm = 0,
     AdapterStream,
@@ -120,10 +113,14 @@ public:
     }
 };
 
-// Opens a movie container from in-memory bytes (WebM AV1+Opus backend hidden in format_adapters.cpp).
-// Prefer the std::vector<byte> overload to avoid copying the container buffer.
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError>
+OpenMovie(std::shared_ptr<const io::ByteSource> source);
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(ByteSpan bytes);
 [[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(std::vector<byte> owned_bytes);
+[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError>
+OpenWebmAv1Movie(std::shared_ptr<const io::ByteSource> source) {
+    return OpenMovie(std::move(source));
+}
 [[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> OpenWebmAv1Movie(ByteSpan bytes) {
     return OpenMovie(bytes);
 }
@@ -132,7 +129,6 @@ OpenWebmAv1Movie(std::vector<byte> owned_bytes) {
     return OpenMovie(std::move(owned_bytes));
 }
 
-// Active link-time backend identifiers (for diagnostics and tests).
 [[nodiscard]] cstr ImageDecoderBackendName() noexcept;
 [[nodiscard]] cstr Ktx2DecoderBackendName() noexcept;
 
@@ -140,12 +136,9 @@ OpenWebmAv1Movie(std::vector<byte> owned_bytes) {
 
 namespace core {
 
-// Registers all standard FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, WebM/AV1+Opus, TOML, JSON, CSV).
 void RegisterStandardFormatAdapters(FormatRegistry& registry);
 void RegisterStandardFormatAdapters(AssetSystem& store);
 
-// Off-thread Wuffs image texture decoder with a bounded O(1) LRU cache
-// and in-flight request deduplication.
 struct AsyncTextureCacheStats {
     usize cached_textures = 0;
     usize cached_bytes = 0;
@@ -168,17 +161,12 @@ public:
     AsyncTextureDecoder(const AsyncTextureDecoder&) = delete;
     AsyncTextureDecoder& operator=(const AsyncTextureDecoder&) = delete;
 
-    // Queues an off-thread PNG decode if not already cached or in flight.
-    // Returns true if a new decode job was scheduled.
     bool PrefetchPng(StrID asset_id, std::vector<byte> encoded_png);
 
-    // Non-blocking lookup; returns decoded image if resident in the bounded LRU cache.
     [[nodiscard]] std::shared_ptr<const DecodedImage> TryGet(StrID asset_id);
 
-    // Waits until any in-flight decode for `asset_id` finishes (or returns cached entry immediately).
     [[nodiscard]] std::shared_ptr<const DecodedImage> WaitFor(StrID asset_id);
 
-    // Invalidates a cached entry (e.g. on live-reload of a mod texture).
     bool Invalidate(StrID asset_id);
 
     void clear();

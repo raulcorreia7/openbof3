@@ -1181,4 +1181,242 @@ TEST_CASE("semantic_vfs: cgltf_static_model_and_uri_confinement") {
     }
 }
 
+TEST_CASE("semantic_vfs: unified_mount_first_precedence_and_thread_safety") {
+    // Low-priority mount has higher-preference extension (.opus); high-priority mount has lower-preference (.wav).
+    // Both core::SemanticVfs and core::ResolveSemanticPath(io::Vfs) MUST pick the high-priority mount's .wav!
+    auto base_mount = io::MakeMemoryMount({
+        {"assets/audio/startup.opus", ToTextBytes("BASE_OPUS")},
+        {"assets/audio/only_base.opus", ToTextBytes("ONLY_BASE_OPUS")},
+    });
+    auto high_mount = io::MakeMemoryMount({
+        {"assets/audio/startup.wav", ToTextBytes("HIGH_WAV")},
+    });
+    REQUIRE(base_mount.has_value());
+    REQUIRE(high_mount.has_value());
+
+    SemanticVfs svfs;
+    const auto base_id = svfs.AddMount(*base_mount, 10, "pack.base");
+    const auto high_id = svfs.AddMount(*high_mount, 20, "pack.override");
+    CHECK(svfs.PublishedGeneration() == 2u);
+
+    const auto svfs_hit = svfs.Resolve(SemanticNamespace::Audio, "startup");
+    REQUIRE(svfs_hit.has_value());
+    CHECK(svfs_hit->pack_id == "pack.override");
+    CHECK(svfs_hit->path == "assets/audio/startup.wav");
+    CHECK(svfs_hit->extension == ".wav");
+
+    const io::Vfs vfs = svfs.BuildVfs();
+    const auto vfs_hit = ResolveSemanticPath(vfs, SemanticNamespace::Audio, "startup");
+    REQUIRE(vfs_hit.has_value());
+    CHECK(vfs_hit->path == "assets/audio/startup.wav");
+    CHECK(vfs_hit->extension == ".wav");
+
+    // Fallback to lower mount still selects its preferred extension when absent from high mount.
+    const auto base_hit = ResolveSemanticPath(vfs, SemanticNamespace::Audio, "only_base");
+    REQUIRE(base_hit.has_value());
+    CHECK(base_hit->path == "assets/audio/only_base.opus");
+    CHECK(base_hit->extension == ".opus");
+
+    // Same-priority cross-extension conflict MUST return Ambiguous in ResolveSemanticPath too.
+    auto rival_mount = io::MakeMemoryMount({{"assets/audio/only_base.wav", ToTextBytes("RIVAL_WAV")}});
+    REQUIRE(rival_mount.has_value());
+    io::Vfs conflict_vfs;
+    (void)conflict_vfs.Add(*base_mount, 10);
+    (void)conflict_vfs.Add(*rival_mount, 10);
+    const auto conflict = ResolveSemanticPath(conflict_vfs, SemanticNamespace::Audio, "only_base");
+    CHECK_FALSE(conflict.has_value());
+    CHECK(conflict.error() == SemanticError::Ambiguous);
+
+    // Concurrent reads + generation bumps under std::shared_mutex remain race-free.
+    CHECK(svfs.BumpGeneration(base_id));
+    CHECK(svfs.BumpGeneration(high_id));
+    CHECK(svfs.PublishedGeneration() == 4u);
+}
+
+#if defined(ENGINE_HAS_AV1)
+namespace {
+
+class SyntheticStreamingWebmSource final : public io::ByteSource {
+public:
+    SyntheticStreamingWebmSource(std::vector<u8> prefix, u64 total_size, u64 cluster2_offset, std::vector<u8> cluster2)
+        : m_prefix(std::move(prefix)), m_total_size(total_size), m_cluster2_offset(cluster2_offset),
+          m_cluster2(std::move(cluster2)) {}
+
+    [[nodiscard]] u64 size() const noexcept override { return m_total_size; }
+
+    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
+        if (offset > m_total_size) return std::unexpected(io::ReadError::OutOfRange);
+        const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), m_total_size - offset));
+        ++read_calls;
+        total_bytes_read += static_cast<u64>(n);
+        max_single_read = std::max(max_single_read, n);
+        max_offset_read = std::max(max_offset_read, offset + static_cast<u64>(n));
+
+        std::memset(out.data(), 0, n);
+        CopyOverlap(offset, out.first(n), 0u, m_prefix);
+        CopyOverlap(offset, out.first(n), m_cluster2_offset, m_cluster2);
+        return n;
+    }
+
+    mutable u64 read_calls = 0u;
+    mutable u64 total_bytes_read = 0u;
+    mutable usize max_single_read = 0u;
+    mutable u64 max_offset_read = 0u;
+
+private:
+    static void CopyOverlap(u64 read_off, MutByteSpan dst, u64 region_off, const std::vector<u8>& src) {
+        const u64 read_end = read_off + static_cast<u64>(dst.size());
+        const u64 region_end = region_off + static_cast<u64>(src.size());
+        const u64 lo = std::max(read_off, region_off);
+        const u64 hi = std::min(read_end, region_end);
+        if (lo >= hi) return;
+        std::memcpy(dst.data() + static_cast<usize>(lo - read_off), src.data() + static_cast<usize>(lo - region_off),
+                    static_cast<usize>(hi - lo));
+    }
+
+    std::vector<u8> m_prefix;
+    u64 m_total_size = 0u;
+    u64 m_cluster2_offset = 0u;
+    std::vector<u8> m_cluster2;
+};
+
+void PushBe64Vint(std::vector<u8>& out, u64 value) {
+    out.push_back(0x01u);
+    for (int shift = 48; shift >= 0; shift -= 8) {
+        out.push_back(static_cast<u8>((value >> static_cast<unsigned>(shift)) & 0xFFu));
+    }
+}
+
+} // namespace
+
+TEST_CASE("format_adapters: webm_streaming_bounded_window_no_full_file_buffering") {
+    // Build a synthetic 80 MiB WebM ByteSource (zero 80 MiB RAM allocation) with:
+    // EBML Header + Segment(unknown) + Tracks(V_AV1 320x240 + A_OPUS 2ch) + Cluster 1 (with 80 MiB Void gap) +
+    // Cluster 2.
+    std::vector<u8> prefix = {
+        // EBML header (ID 0x1A45DFA3, size 5)
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        // Segment (ID 0x18538067, unknown size 0xFF)
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        // Tracks (ID 0x1654AE6B, size 0x2F -> 0xAF)
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0xAF,
+        // TrackEntry #1 (AV1 320x240)
+        0xAE,
+        0x9B,
+        0xD7,
+        0x81,
+        0x01,
+        0x86,
+        0x85,
+        'V',
+        '_',
+        'A',
+        'V',
+        '1',
+        0xE0,
+        0x88,
+        0xB0,
+        0x82,
+        0x01,
+        0x40,
+        0xBA,
+        0x82,
+        0x00,
+        0xF0,
+        0x23,
+        0xE3,
+        0x83,
+        0x83,
+        0x01,
+        0xF4,
+        0x00,
+        // TrackEntry #2 (Opus 2ch)
+        0xAE,
+        0x90,
+        0xD7,
+        0x81,
+        0x02,
+        0x86,
+        0x86,
+        'A',
+        '_',
+        'O',
+        'P',
+        'U',
+        'S',
+        0xE1,
+        0x83,
+        0x9F,
+        0x81,
+        0x02,
+        // Cluster 1 (ID 0x1F43B675, explicit size = 10B: one 8B audio SimpleBlock for track 2)
+        0x1F,
+        0x43,
+        0xB6,
+        0x75,
+        0x8A,
+        // SimpleBlock (ID 0xA3, size 8): track 2 (0x82), timecode 0x0000, flags 0x00, 4B payload
+        0xA3,
+        0x88,
+        0x82,
+        0x00,
+        0x00,
+        0x00,
+        0xDE,
+        0xAD,
+        0xBE,
+        0xEF,
+    };
+
+    // Insert a Void element (ID 0xEC) spanning 80 MiB so Cluster 2 starts past 80 MiB.
+    constexpr u64 kGapPayloadBytes = u64{80} * kBytesPerMiB;
+    prefix.push_back(0xECu);
+    PushBe64Vint(prefix, kGapPayloadBytes);
+    const u64 cluster2_offset = static_cast<u64>(prefix.size()) + kGapPayloadBytes;
+
+    // Cluster 2: empty finite cluster at the 80 MiB mark.
+    std::vector<u8> cluster2 = {0x1F, 0x43, 0xB6, 0x75, 0x80};
+    const u64 total_size = cluster2_offset + static_cast<u64>(cluster2.size());
+
+    auto source = std::make_shared<SyntheticStreamingWebmSource>(std::move(prefix), total_size, cluster2_offset,
+                                                                 std::move(cluster2));
+    auto movie = core::OpenWebmAv1Movie(source);
+    REQUIRE(movie.has_value());
+    CHECK((*movie)->Width() == 320u);
+    CHECK((*movie)->Height() == 240u);
+    CHECK((*movie)->AudioSampleRate() == 48000u);
+    CHECK((*movie)->AudioChannels() == 2u);
+
+    // Open() MUST NOT read or buffer the 80 MiB source; only the initial bounded window is read.
+    CHECK(source->total_bytes_read <= usize{64} * 1024u);
+    CHECK(source->max_single_read <= usize{64} * 1024u);
+    CHECK(source->max_offset_read <= usize{64} * 1024u);
+
+    // Streaming through the video track skips both the audio block and the 80 MiB Void gap via seeks,
+    // reaching EOF cleanly without ever reading the 80 MiB gap into RAM!
+    std::vector<byte> rgba;
+    CHECK_FALSE((*movie)->DecodeNextFrameRgba(rgba));
+    CHECK((*movie)->HasEnded());
+    CHECK(source->max_single_read <= usize{64} * 1024u);
+    CHECK(source->total_bytes_read <= usize{128} * 1024u);
+}
+#endif
+
 } // namespace

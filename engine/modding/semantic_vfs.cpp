@@ -3,6 +3,7 @@
 #include <engine/modding/semantic_vfs.hpp>
 
 #include <algorithm>
+#include <array>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -48,6 +49,7 @@ namespace internal {
 
 struct PriorityClaim {
     const SemanticLayer* layer = nullptr;
+    Str canonical_path{};
     bool masked = false;
     u64 file_size = 0u;
     Opt<Str> invalid_reason{};
@@ -55,7 +57,7 @@ struct PriorityClaim {
 
 [[nodiscard]] PriorityClaim ProbeLayer(const SemanticLayer& layer, StrView canonical_path) {
     if (layer.masked_paths.contains(canonical_path)) {
-        return PriorityClaim{&layer, true, 0u, std::nullopt};
+        return PriorityClaim{&layer, Str{canonical_path}, true, 0u, std::nullopt};
     }
     if (layer.mount == nullptr) {
         return PriorityClaim{};
@@ -65,6 +67,7 @@ struct PriorityClaim {
         if (st.error() == io::VfsError::NotFound) return PriorityClaim{};
         return PriorityClaim{
             &layer,
+            Str{canonical_path},
             false,
             0u,
             Str{"mount '"} + layer.pack_id + "' failed stat: " + Str{io::VfsErrorName(st.error())},
@@ -73,17 +76,35 @@ struct PriorityClaim {
     if (st->directory) {
         return PriorityClaim{
             &layer,
+            Str{canonical_path},
             false,
             0u,
             Str{"mount '"} + layer.pack_id + "' resolves path as directory, not file",
         };
     }
-    return PriorityClaim{&layer, false, st->size, std::nullopt};
+    return PriorityClaim{&layer, Str{canonical_path}, false, st->size, std::nullopt};
 }
 
-[[nodiscard]] LookupResult FinalizeWinningClaim(const PriorityClaim& claim, const Str& canonical_path,
-                                                const AssetValidatorFn& validator, usize max_bytes) {
+// Mount-first candidate probe within a single layer: prefers the first unmasked supported candidate;
+// remembers any mask so a masking layer still blocks lower layers when no replacement file exists.
+[[nodiscard]] PriorityClaim ProbeLayerCandidates(const SemanticLayer& layer, Span<const SemanticCandidate> candidates) {
+    PriorityClaim masked_claim{};
+    for (const auto& cand : candidates) {
+        PriorityClaim claim = ProbeLayer(layer, cand.path);
+        if (claim.layer == nullptr) continue;
+        if (claim.masked) {
+            if (masked_claim.layer == nullptr) masked_claim = std::move(claim);
+            continue;
+        }
+        return claim;
+    }
+    return masked_claim;
+}
+
+[[nodiscard]] LookupResult FinalizeWinningClaim(const PriorityClaim& claim, const AssetValidatorFn& validator,
+                                                usize max_bytes) {
     const SemanticLayer& layer = *claim.layer;
+    const Str& canonical_path = claim.canonical_path;
     if (claim.invalid_reason.has_value()) {
         return LookupResult{LookupStatus::Invalid, canonical_path, layer.pack_id, layer.priority, {},
                             *claim.invalid_reason};
@@ -120,14 +141,15 @@ struct PriorityClaim {
     return LookupResult{LookupStatus::Found, canonical_path, layer.pack_id, layer.priority, std::move(*bytes), {}};
 }
 
-[[nodiscard]] LookupResult ResolveAcrossLayers(const std::vector<SemanticLayer>& layers, const Str& canonical_path,
-                                               const AssetValidatorFn& validator, usize max_bytes) {
+[[nodiscard]] LookupResult ResolveCandidatesAcrossLayers(const std::vector<SemanticLayer>& layers,
+                                                         Span<const SemanticCandidate> candidates,
+                                                         const AssetValidatorFn& validator, usize max_bytes) {
     usize i = 0u;
     while (i < layers.size()) {
         const i32 level_priority = layers[i].priority;
         std::vector<PriorityClaim> claims;
         while (i < layers.size() && layers[i].priority == level_priority) {
-            PriorityClaim claim = ProbeLayer(layers[i], canonical_path);
+            PriorityClaim claim = ProbeLayerCandidates(layers[i], candidates);
             if (claim.layer != nullptr) claims.push_back(std::move(claim));
             ++i;
         }
@@ -135,7 +157,7 @@ struct PriorityClaim {
         if (claims.size() > 1u) {
             return LookupResult{
                 LookupStatus::Invalid,
-                canonical_path,
+                claims.front().canonical_path,
                 claims.front().layer->pack_id,
                 level_priority,
                 {},
@@ -143,9 +165,16 @@ struct PriorityClaim {
                     claims[1].layer->pack_id + "'",
             };
         }
-        return FinalizeWinningClaim(claims.front(), canonical_path, validator, max_bytes);
+        return FinalizeWinningClaim(claims.front(), validator, max_bytes);
     }
-    return LookupResult{LookupStatus::Missing, canonical_path, {}, 0, {}, {}};
+    const Str fallback_path = candidates.empty() ? Str{} : candidates.front().path;
+    return LookupResult{LookupStatus::Missing, fallback_path, {}, 0, {}, {}};
+}
+
+[[nodiscard]] LookupResult ResolveAcrossLayers(const std::vector<SemanticLayer>& layers, const Str& canonical_path,
+                                               const AssetValidatorFn& validator, usize max_bytes) {
+    const std::array<SemanticCandidate, 1u> single{SemanticCandidate{canonical_path, {}}};
+    return ResolveCandidatesAcrossLayers(layers, single, validator, max_bytes);
 }
 
 [[nodiscard]] Opt<ConflictDiagnostic> BuildBlameForPath(const std::vector<SemanticLayer>& layers,
@@ -261,6 +290,87 @@ LookupResult SemanticVfs::ResolveWithFallback(StrView virtual_path, const HostFa
     if (auto host_bytes = fallback(res.canonical_path)) {
         return LookupResult{
             LookupStatus::Found, res.canonical_path, Str{"<host_content>"}, 0, std::move(*host_bytes), {}};
+    }
+    return res;
+}
+
+LookupResult SemanticVfs::ResolveSemantic(SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts,
+                                          const AssetValidatorFn& validator, usize max_bytes) const {
+    auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
+    if (!candidates) {
+        const LookupStatus status = candidates.error() == SemanticError::UnsupportedCapability
+                                        ? LookupStatus::Unsupported
+                                        : LookupStatus::Invalid;
+        const Str reason = candidates.error() == SemanticError::UnsupportedCapability
+                               ? Str{"unsupported capability for semantic namespace"}
+                               : Str{"invalid semantic path"};
+        return LookupResult{status, Str{logical_id}, {}, 0, {}, reason};
+    }
+    const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(ns).max_asset_bytes : max_bytes;
+
+    std::shared_ptr<const PublishedStack> snap;
+    {
+        std::shared_lock lock(m_mutex);
+        snap = m_stack;
+        if (!validator && !candidates->empty()) {
+            bool all_missing = true;
+            for (const auto& cand : *candidates) {
+                const auto it = m_negative_cache.find(cand.path);
+                if (it == m_negative_cache.end() || it->second.status != LookupStatus::Missing) {
+                    all_missing = false;
+                    break;
+                }
+            }
+            if (all_missing) {
+                return LookupResult{LookupStatus::Missing, candidates->front().path, {}, 0, {}, {}};
+            }
+        }
+    }
+
+    LookupResult res = internal::ResolveCandidatesAcrossLayers(snap->layers, *candidates, validator, limit);
+    if (!validator && (res.status == LookupStatus::Missing || res.status == LookupStatus::Masked)) {
+        std::unique_lock lock(m_mutex);
+        if (m_stack == snap) {
+            if (res.status == LookupStatus::Missing) {
+                for (const auto& cand : *candidates) {
+                    m_negative_cache.insert_or_assign(cand.path,
+                                                      NegativeEntry{LookupStatus::Missing, {}, 0, res.diagnostic});
+                }
+            } else {
+                m_negative_cache.insert_or_assign(
+                    res.canonical_path,
+                    NegativeEntry{res.status, res.owner_pack_id, res.owner_priority, res.diagnostic});
+            }
+        }
+    }
+    return res;
+}
+
+LookupResult SemanticVfs::ResolveSemanticWithFallback(SemanticNamespace ns, StrView logical_id,
+                                                      const HostFallbackFn& fallback, MovieResolveOptions movie_opts,
+                                                      const AssetValidatorFn& validator, usize max_bytes) const {
+    LookupResult res = ResolveSemantic(ns, logical_id, movie_opts, validator, max_bytes);
+    if (res.status != LookupStatus::Missing) {
+        return res;
+    }
+    const auto snap = CurrentStack();
+    if (snap != nullptr && (snap->isolation.active || snap->isolation.block_host_content_fallback)) {
+        return LookupResult{
+            LookupStatus::Masked,
+            res.canonical_path,
+            snap->isolation.total_conversion_id,
+            0,
+            {},
+            Str{"total conversion '"} + snap->isolation.total_conversion_id + "' blocks host content fallback",
+        };
+    }
+    if (!fallback) return res;
+    auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
+    if (!candidates) return res;
+    for (const auto& cand : *candidates) {
+        if (auto host_bytes = fallback(cand.path)) {
+            return LookupResult{LookupStatus::Found, cand.path, Str{"<host_content>"}, 0, std::move(*host_bytes), {}};
+        }
     }
     return res;
 }

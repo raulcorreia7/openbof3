@@ -1108,4 +1108,215 @@ TEST_CASE("Field bridge elevation heights[], typed Heal lookup, and Inoculation 
     CHECK(dup.result == InoculationResult::AlreadyInoculated);
 }
 
+TEST_CASE("M4U CampMenu: L1/R1 tabs, Left/Right config/equip, cursor_memory, picker reset, item target & QuickHeal") {
+    GameContent content{};
+    Item herb{};
+    herb.id = 1u;
+    herb.category = 0u;
+    herb.name = "Herb";
+    herb.magnitude = 30u;
+    Item wisdom{};
+    wisdom.id = 2u;
+    wisdom.category = 0u;
+    wisdom.name = "Wisdom Seed";
+    wisdom.magnitude = 15u;
+    Item antidote{};
+    antidote.id = 3u;
+    antidote.category = 0u;
+    antidote.name = "Antidote";
+    antidote.magnitude = 0u;
+    Item ammonia{};
+    ammonia.id = 4u;
+    ammonia.category = 0u;
+    ammonia.name = "Ammonia";
+    ammonia.magnitude = 0u;
+    Item sword_a{};
+    sword_a.id = 10u;
+    sword_a.category = 1u;
+    sword_a.slot = 0u;
+    sword_a.name = "Iron Sword";
+    sword_a.pwr = 8;
+    Item sword_b{};
+    sword_b.id = 11u;
+    sword_b.category = 1u;
+    sword_b.slot = 0u;
+    sword_b.name = "Silver Sword";
+    sword_b.pwr = 14;
+    content.items = {herb, wisdom, antidote, ammonia, sword_a, sword_b};
+
+    party::PartyRoster roster{};
+    const CharacterId ryu = CreateMember(roster, "Ryu", 80, 100, 10, 30);
+    const CharacterId nina = CreateMember(roster, "Nina", 0, 80, 5, 40);
+    roster.Find(ryu)->ailments = StatusAilments{.mask = 0x80u};
+    party::Inventory inv{};
+    const StrID id_herb = ShopController::ItemStackId(0u, 1u);
+    const StrID id_wisdom = ShopController::ItemStackId(0u, 2u);
+    const StrID id_antidote = ShopController::ItemStackId(0u, 3u);
+    const StrID id_ammonia = ShopController::ItemStackId(0u, 4u);
+    party::AddStack(inv, id_herb, 2);
+    party::AddStack(inv, id_wisdom, 1);
+    party::AddStack(inv, id_antidote, 1);
+    party::AddStack(inv, id_ammonia, 1);
+    party::AddStack(inv, ShopController::ItemStackId(1u, 10u), 1);
+    party::AddStack(inv, ShopController::ItemStackId(1u, 11u), 1);
+
+    CampMenuConfig cfg{.window_skin = 0u, .message_speed = 1u, .cursor_memory = true};
+    CampCursorMemory mem{};
+    CampMenuBindings bindings{
+        .roster = &roster, .inventory = &inv, .content = &content, .config = &cfg, .cursor_memory = &mem};
+
+    CampMenu menu{};
+    menu.Open(CampMenuTab::Item);
+
+    // Move to row 2 (Antidote), switch to Equip via R1, verify cursor_memory saves row 2.
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    (void)menu.Tick(sdk::kInputDown, 0u, bindings);
+    CHECK(menu.SelectedRow() == 2u);
+    (void)menu.Tick(0u, sdk::kInputNext, bindings);
+    CHECK(menu.ActiveTab() == CampMenuTab::Equip);
+
+    // Open multi-candidate equip picker, then switch tab via L1 -> picker must reset & Item row restored.
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
+    CHECK(menu.IsEquipPickerOpen());
+    (void)menu.Tick(0u, sdk::kInputPrevious, bindings);
+    CHECK(menu.ActiveTab() == CampMenuTab::Item);
+    CHECK_FALSE(menu.IsEquipPickerOpen());
+    CHECK(menu.EquipPickerRow() == 0u);
+    CHECK(menu.SelectedRow() == 2u);
+
+    // Closing and reopening a fresh CampMenu restores cursor_memory row.
+    (void)menu.Tick(0u, sdk::kInputCancel, bindings);
+    CHECK_FALSE(menu.IsOpen());
+    CampMenu reopened{};
+    reopened.Open(CampMenuTab::Item);
+    (void)reopened.Tick(0u, 0u, bindings);
+    CHECK(reopened.SelectedRow() == 2u);
+
+    // Type-aware Antidote cures Ryu's poison via target-select sub-state.
+    (void)reopened.Tick(0u, sdk::kInputConfirm, bindings);
+    CHECK(reopened.IsItemTargetOpen());
+    (void)reopened.Tick(0u, sdk::kInputConfirm, bindings);
+    CHECK_FALSE(reopened.IsItemTargetOpen());
+    CHECK(roster.Find(ryu)->ailments.mask == 0u);
+
+    // Revive Nina with Ammonia using target select (row 2 after Antidote removed).
+    (void)reopened.Tick(0u, sdk::kInputConfirm, bindings);
+    (void)reopened.Tick(sdk::kInputDown, 0u, bindings);
+    (void)reopened.Tick(0u, sdk::kInputConfirm, bindings);
+    CHECK(roster.Find(nina)->vitals.hp == 40);
+
+    // QuickHeal heals most-injured living ally (Nina 40/80 vs Ryu 80/100).
+    CHECK(reopened.QuickHeal(bindings));
+    CHECK(roster.Find(nina)->vitals.hp == 70);
+
+    // Equip Left/Right switches active member and resets submenus.
+    reopened.SelectTab(CampMenuTab::Equip);
+    CHECK(reopened.SelectedMemberIndex() == 0u);
+    (void)reopened.Tick(0u, sdk::kInputRight, bindings);
+    CHECK(reopened.SelectedMemberIndex() == 1u);
+    (void)reopened.Tick(0u, sdk::kInputLeft, bindings);
+    CHECK(reopened.SelectedMemberIndex() == 0u);
+
+    // Config Left decrements (-1 wrap) and Right increments (+1).
+    reopened.SelectTab(CampMenuTab::Config);
+    (void)reopened.Tick(0u, sdk::kInputLeft, bindings);
+    CHECK(cfg.window_skin == 3u);
+    (void)reopened.Tick(0u, sdk::kInputRight, bindings);
+    CHECK(cfg.window_skin == 0u);
+    (void)reopened.Tick(sdk::kInputDown, 0u, bindings);
+    (void)reopened.Tick(0u, sdk::kInputLeft, bindings);
+    CHECK(cfg.message_speed == 0u);
+    (void)reopened.Tick(0u, sdk::kInputRight, bindings);
+    CHECK(cfg.message_speed == 1u);
+}
+
+TEST_CASE("M4U Shop L1/R1 +/-10 max-affordable clamp, offer_equip prompt, and Inn repeated/skip") {
+    GameContent content{};
+    Item herb{};
+    herb.id = 1u;
+    herb.name = "Herb";
+    herb.category = 0u;
+    herb.price = 10;
+    Item blade{};
+    blade.id = 2u;
+    blade.name = "Dirk";
+    blade.category = 1u;
+    blade.slot = 0u;
+    blade.price = 25;
+    blade.pwr = 5;
+    content.items = {herb, blade};
+    Shop store{};
+    store.slots = {{0u, 1u}, {1u, 2u}};
+    content.stores.push_back(store);
+
+    party::Inventory inv{};
+    inv.currency = 150;
+    ShopController shop{};
+    shop.Open(0u, content, ShopConfig{.offers_equip_on_buy = true});
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Root -> Buy
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy -> Quantity (Herb, 10Z each, max 15)
+    CHECK(shop.Quantity() == 1u);
+    shop.Tick(0u, sdk::kInputNext, content, inv); // +10 -> 11
+    CHECK(shop.Quantity() == 11u);
+    shop.Tick(0u, sdk::kInputNext, content, inv); // clamp to max affordable 15
+    CHECK(shop.Quantity() == 15u);
+    shop.Tick(0u, sdk::kInputPrevious, content, inv); // -10 -> 5
+    CHECK(shop.Quantity() == 5u);
+    shop.Tick(0u, sdk::kInputCancel, content, inv); // back to Buy list
+
+    // Buy Dirk and verify buy-and-equip prompt triggers & equips on Confirm.
+    party::PartyRoster roster{};
+    const CharacterId ryu = CreateMember(roster, "Ryu", 50, 100, 10, 20);
+    shop.Tick(sdk::kInputDown, 0u, content, inv);
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Quantity
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Confirm
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy Dirk
+    CHECK(shop.IsEquipPromptOpen());
+    shop.Tick(0u, sdk::kInputConfirm, content, inv, &roster);
+    CHECK_FALSE(shop.IsEquipPromptOpen());
+    CHECK(roster.Find(ryu)->unique_gear.Find(CampMenu::EquipSlotId(EquipSlot::Weapon)).Valid());
+
+    // Inn accepts repeated mask for Yes/No toggle and supports skippable rest beat.
+    InnController inn{};
+    inn.Open(InnOffer{.base_cost = 10u});
+    (void)inn.Tick(sdk::kInputDown, 0u, roster, inv);
+    CHECK_FALSE(inn.SelectedYes());
+    (void)inn.Tick(sdk::kInputUp, 0u, roster, inv);
+    CHECK(inn.SelectedYes());
+    CHECK(inn.Tick(0u, sdk::kInputConfirm, roster, inv) == InnOutcome::Rested);
+    CHECK(inn.Mode() == InnMode::Resting);
+    CHECK(inn.RestTicksRemaining() == InnController::kRestTransitionTicks);
+    (void)inn.Tick(0u, sdk::kInputConfirm, roster, inv);
+    CHECK(inn.Mode() == InnMode::Result);
+}
+
+TEST_CASE("M4U DialogueBox: Instant speed, dt-based pause timer, and UTF-8 codepoint wrapping") {
+    DialogueBox box{};
+    box.SetConfig(BoxConfig{.max_chars_per_line = 8u, .max_lines_per_page = 3u, .message_speed = 3u});
+    RetailMessageRequest req{};
+    req.raw_text = "Café résumé naïve!";
+    box.Open(req);
+    (void)box.Tick(1.0 / 60.0, 0u, 0u);
+    CHECK(box.State() == BoxState::WaitPage);
+    CHECK(box.VisiblePageText().find('\xEF') == Str::npos);
+    CHECK(box.VisiblePageText().find("Café") != Str::npos);
+    CHECK(box.VisiblePageText().find("résumé") != Str::npos);
+
+    // Pause duration is frame-rate independent in seconds (12 ticks @ 60Hz = 0.2s).
+    DialogueBox pause_box{};
+    pause_box.SetConfig(BoxConfig{.max_chars_per_line = 38u, .max_lines_per_page = 3u, .message_speed = 3u});
+    RetailMessageRequest pause_req{};
+    pause_req.raw_text = "Hi[pause:12]Bye";
+    pause_box.Open(pause_req);
+    (void)pause_box.Tick(1.0 / 60.0, 0u, 0u);
+    CHECK(pause_box.State() == BoxState::Paused);
+    (void)pause_box.Tick(0.10, 0u, 0u);
+    CHECK(pause_box.State() == BoxState::Paused);
+    (void)pause_box.Tick(0.15, 0u, 0u);
+    CHECK(pause_box.State() == BoxState::Typing);
+    (void)pause_box.Tick(1.0 / 60.0, 0u, 0u);
+    CHECK(pause_box.State() == BoxState::WaitPage);
+    CHECK(pause_box.VisiblePageText() == "HiBye");
+}
+
 } // namespace

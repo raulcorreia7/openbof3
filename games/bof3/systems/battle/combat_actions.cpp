@@ -1,4 +1,5 @@
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include "combat_resolver.hpp"
@@ -241,20 +242,18 @@ constexpr i64 kDragonStatTenthsDiv = 10;
     return true;
 }
 
-[[nodiscard]] const Ability* FindAbility(const GameContent* content, u32 id) noexcept {
-    if (content == nullptr) return nullptr;
-    for (const Ability& a : content->abilities) {
-        if (a.id == id) return &a;
-    }
-    return nullptr;
+[[nodiscard]] core::CatalogView ResolveCombatCatalog(const GameContent* content, const CombatOptions& opts) noexcept {
+    if (opts.catalog != nullptr) return *opts.catalog;
+    if (content != nullptr) return core::CatalogView{*content};
+    return {};
 }
 
-[[nodiscard]] const Item* FindItem(const GameContent* content, u32 id) noexcept {
-    if (content == nullptr) return nullptr;
-    for (const Item& item : content->items) {
-        if (item.id == id) return &item;
-    }
-    return nullptr;
+[[nodiscard]] ::core::Opt<Ability> ResolveCombatAbility(const GameContent* content, const CombatOptions& opts, u32 id) {
+    return ResolveCombatCatalog(content, opts).ResolveAbility(id);
+}
+
+[[nodiscard]] ::core::Opt<Item> ResolveCombatItem(const GameContent* content, const CombatOptions& opts, u32 id) {
+    return ResolveCombatCatalog(content, opts).ResolveItem(id);
 }
 
 [[nodiscard]] u32 ComputePartyDefenseAvg(const BattleRoster& roster, Span<const BattlerId> allies, i64 target_defense,
@@ -333,19 +332,15 @@ void ResolveOffensiveItemEffect(BattleRoster& roster, BattlerId actor, BattlerId
     out.hits_landed = 1u;
 }
 
-[[nodiscard]] const Enemy* LookupEnemyForSteal(const FieldMap* active_field, const GameContent* content,
-                                               u32 enemy_id) noexcept {
+[[nodiscard]] ::core::Opt<Enemy> LookupEnemyForSteal(const FieldMap* active_field, const GameContent* content,
+                                                     const CombatOptions& opts, u32 enemy_id) {
+    const core::CatalogView view = ResolveCombatCatalog(content, opts);
     if (active_field != nullptr) {
         for (const Enemy& e : active_field->units) {
-            if (e.id == enemy_id) return &e;
+            if (e.id == enemy_id) return view.OverlayEnemy(e);
         }
     }
-    if (content != nullptr) {
-        for (const Enemy& e : content->enemy_catalog) {
-            if (e.id == enemy_id) return &e;
-        }
-    }
-    return nullptr;
+    return view.ResolveEnemy(enemy_id);
 }
 
 [[nodiscard]] u8 NormalizeStealRateRank(u32 raw_rate) noexcept {
@@ -357,15 +352,15 @@ void ResolveOffensiveItemEffect(BattleRoster& roster, BattlerId actor, BattlerId
 }
 
 [[nodiscard]] bool TryApplyStealSpell(BattleRoster& roster, const FieldMap* active_field, const GameContent* content,
-                                      BattlerId target, const Ability& ability, const party::ResolvedAttributes& atk,
-                                      const party::ResolvedAttributes& def, sim::DeterministicRng& rng,
-                                      party::Inventory* inventory, ActionOutcome& out) {
+                                      const CombatOptions& opts, BattlerId target, const Ability& ability,
+                                      const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
+                                      sim::DeterministicRng& rng, party::Inventory* inventory, ActionOutcome& out) {
     if (ability.id != kAbilityPilfer && ability.id != kAbilitySteal) return false;
     BattleActor* target_actor = roster.Find(target);
     if (target_actor == nullptr || target_actor->combatant.is_ally) return true;
     if (target_actor->flags.stolen) return true;
-    const Enemy* edef = LookupEnemyForSteal(active_field, content, target_actor->combatant.enemy_id);
-    if (edef == nullptr || edef->steal.id == 0u) return true;
+    const auto edef = LookupEnemyForSteal(active_field, content, opts, target_actor->combatant.enemy_id);
+    if (!edef.has_value() || edef->steal.id == 0u) return true;
     const u8 rank = NormalizeStealRateRank(edef->steal.rate);
     if (CombatResolver::RollPilferSuccess(atk.agility, def.agility, rank, rng)) {
         target_actor->flags.stolen = true;
@@ -493,7 +488,7 @@ void ApplyMagicOnTarget(BattleRoster& roster, BattlerId actor, BattlerId target,
     const party::ResolvedAttributes def = def_actor->stats;
 
     if (TryApplySelfSpecialSkill(roster, actor, target, ability, opts, out)) return;
-    if (TryApplyStealSpell(roster, active_field, content, target, ability, atk, def, rng, inventory, out)) return;
+    if (TryApplyStealSpell(roster, active_field, content, opts, target, ability, atk, def, rng, inventory, out)) return;
     if (TryApplyCureStatusSpell(roster, target, ability, out)) return;
     if (TryApplyStatModifierSpell(roster, target, ability, out)) return;
     if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u || IsHealAbilityId(ability.id)) {
@@ -774,7 +769,7 @@ ActionOutcome CombatResolver::ResolveMagic(BattleRoster& roster, const GameConte
         return out;
     }
     Ability ability{};
-    if (const Ability* found = FindAbility(content, choice.action_id)) {
+    if (const auto found = ResolveCombatAbility(content, opts, choice.action_id)) {
         ability = *found;
     } else {
         ability.id = choice.action_id;
@@ -851,7 +846,8 @@ ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameConten
     BattleActor* target_actor = roster.Find(target);
     if (target_actor == nullptr) return out;
 
-    const Item* item = FindItem(content, choice.action_id);
+    const auto resolved_item = ResolveCombatItem(content, opts, choice.action_id);
+    const Item* item = resolved_item.has_value() ? &*resolved_item : nullptr;
     if (inventory == nullptr || !ConsumeBattleItem(inventory, item)) {
         return ActionOutcome{.executed = false};
     }
@@ -912,21 +908,25 @@ ActionOutcome CombatResolver::ResolveAction(BattleRoster& roster, const GameCont
         acting->flags.examine_target = choice.target;
     }
 
+    CombatOptions effective_opts = opts;
+    if (effective_opts.catalog == nullptr && m_catalog != nullptr) {
+        effective_opts.catalog = m_catalog;
+    }
     ActionOutcome res{};
     switch (choice.kind) {
     case ActionKind::Attack:
-        res = ResolveAttack(roster, actor, choice.target, allies, formation, opts, rng, bus);
+        res = ResolveAttack(roster, actor, choice.target, allies, formation, effective_opts, rng, bus);
         break;
     case ActionKind::Ability:
-        res = ResolveMagic(roster, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
-                           m_active_field);
+        res = ResolveMagic(roster, content, actor, choice, allies, enemies, formation, effective_opts, rng, bus,
+                           inventory, m_active_field);
         break;
     case ActionKind::Dragon:
-        res = ResolveDragon(roster, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
-                            m_active_field);
+        res = ResolveDragon(roster, content, actor, choice, allies, enemies, formation, effective_opts, rng, bus,
+                            inventory, m_active_field);
         break;
     case ActionKind::Item:
-        res = ResolveItem(roster, content, actor, choice, formation, opts, rng, inventory, bus);
+        res = ResolveItem(roster, content, actor, choice, formation, effective_opts, rng, inventory, bus);
         break;
     case ActionKind::Defend:
     case ActionKind::Observe:
@@ -943,8 +943,8 @@ ActionOutcome CombatResolver::ResolveAction(BattleRoster& roster, const GameCont
     case ActionKind::Escape:
         res = ActionOutcome{
             .executed = true,
-            .escape =
-                AttemptEscape(roster, allies, enemies, escape_attempts, is_scripted, false, opts, rng, &m_formulas),
+            .escape = AttemptEscape(roster, allies, enemies, escape_attempts, is_scripted, false, effective_opts, rng,
+                                    &m_formulas),
         };
         break;
     case ActionKind::None:

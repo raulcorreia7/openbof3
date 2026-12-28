@@ -1,4 +1,5 @@
 #include <engine/core/hardware_caps.hpp>
+#include <engine/core/platform_constants.hpp>
 #include <engine/core/strings.hpp>
 
 #include <algorithm>
@@ -92,11 +93,7 @@ CpuCapabilities ProbeCpuCapabilities() noexcept {
     caps.has_wasm_simd128 = true;
 #endif
 
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    caps.jit_wx_allowed = false;
-#else
-    caps.jit_wx_allowed = true;
-#endif
+    caps.jit_wx_allowed = kJitWxAllowedDefault;
 
     caps.simd_level = ResolveHighestSimd(caps);
     return caps;

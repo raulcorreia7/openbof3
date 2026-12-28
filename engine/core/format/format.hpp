@@ -65,6 +65,11 @@ namespace core::format::video {
 using core::IMovieSource;
 using core::MovieCodec;
 
+[[nodiscard]] inline core::Expected<std::unique_ptr<IMovieSource>, core::AssetError>
+OpenMovie(std::shared_ptr<const io::ByteSource> source) {
+    return core::OpenMovie(std::move(source));
+}
+
 [[nodiscard]] inline core::Expected<std::unique_ptr<IMovieSource>, core::AssetError> OpenMovie(core::ByteSpan bytes) {
     return core::OpenMovie(bytes);
 }
@@ -72,6 +77,11 @@ using core::MovieCodec;
 [[nodiscard]] inline core::Expected<std::unique_ptr<IMovieSource>, core::AssetError>
 OpenMovie(std::vector<core::byte> owned_bytes) {
     return core::OpenMovie(std::move(owned_bytes));
+}
+
+[[nodiscard]] inline core::Expected<std::unique_ptr<IMovieSource>, core::AssetError>
+OpenWebmAv1Movie(std::shared_ptr<const io::ByteSource> source) {
+    return core::OpenWebmAv1Movie(std::move(source));
 }
 
 [[nodiscard]] inline core::Expected<std::unique_ptr<IMovieSource>, core::AssetError>

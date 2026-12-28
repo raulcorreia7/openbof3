@@ -1,4 +1,5 @@
 #include <engine/core/fs/files.hpp>
+#include <engine/core/iso/mount.hpp>
 #include <engine/core/utf8.hpp>
 
 #include "disc_index.hpp"
@@ -7,9 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstring>
 #include <limits>
-#include <memory>
 #include <utility>
 
 namespace bof3::assets::import::disc_src {
@@ -19,8 +18,6 @@ using core::PathToUtf8;
 using disc::kSectorBytes;
 using disc::Lowercase;
 using io::ReadExact;
-
-constexpr usize kMaxBulkReadBytes = 2u * core::kBytesPerMiB;
 
 Str KeyOf(const fs::path& path) {
     auto key = Lowercase(PathToUtf8(path));
@@ -105,46 +102,6 @@ u64 SectorFile::size() const noexcept {
     return m_size;
 }
 
-[[nodiscard]] bool CopyStridedSectors(const ByteSource& source, disc::SectorLayout layout, u64 lba, u64 offset,
-                                      MutByteSpan out) {
-    const usize stride = layout.stride;
-    const usize max_sectors = std::max<usize>(usize{1}, kMaxBulkReadBytes / stride);
-    const auto first_inner = static_cast<usize>(offset % kSectorBytes);
-    const usize first_avail = kSectorBytes - first_inner;
-    const usize total_sectors =
-        1u + (out.size() > first_avail ? (out.size() - first_avail - 1u) / kSectorBytes + 1u : 0u);
-    auto raw = std::make_unique_for_overwrite<byte[]>(std::min(total_sectors, max_sectors) * stride);
-
-    usize remaining_sectors = total_sectors;
-    while (!out.empty()) {
-        const auto inner = static_cast<usize>(offset % kSectorBytes);
-        const u64 batch_pos = layout.Offset(lba + offset / kSectorBytes) + inner;
-        const usize avail = kSectorBytes - inner;
-        if (out.size() <= avail) return ReadExact(source, batch_pos, out).has_value();
-
-        const usize batch_sectors = std::min(remaining_sectors, max_sectors);
-        const usize last_idx = batch_sectors - 1u;
-        const usize batch_logical = std::min(out.size(), avail + last_idx * kSectorBytes);
-        const usize last_len = batch_logical - (avail + (last_idx - 1u) * kSectorBytes);
-        const usize raw_bytes = last_idx * stride + last_len - inner;
-        if (!ReadExact(source, batch_pos, MutByteSpan{raw.get(), raw_bytes}).has_value()) return false;
-
-        std::memcpy(out.data(), raw.get(), avail);
-        out = out.subspan(avail);
-        offset += avail;
-        usize raw_off = stride - inner;
-        for (usize s = 1u; s < batch_sectors; ++s) {
-            const usize take = std::min(out.size(), kSectorBytes);
-            std::memcpy(out.data(), raw.get() + raw_off, take);
-            out = out.subspan(take);
-            offset += take;
-            raw_off += stride;
-        }
-        remaining_sectors -= batch_sectors;
-    }
-    return true;
-}
-
 Expected<usize, ReadError> SectorFile::ReadAt(u64 offset, MutByteSpan out) const {
     if (offset > m_size) return std::unexpected(ReadError::OutOfRange);
     const auto count = static_cast<usize>(std::min<u64>(m_size - offset, out.size()));
@@ -157,7 +114,8 @@ Expected<usize, ReadError> SectorFile::ReadAt(u64 offset, MutByteSpan out) const
         if (!ReadExact(*m_source, first_pos, out)) return std::unexpected(ReadError::SourceFailed);
         return count;
     }
-    if (!CopyStridedSectors(*m_source, m_layout, m_lba, offset, out)) {
+    const platform::IsoSectorLayout iso_layout{m_layout.stride, m_layout.data_offset};
+    if (!platform::CopyStridedBulk(*m_source, iso_layout, m_lba, kSectorBytes, false, offset, out)) {
         return std::unexpected(ReadError::SourceFailed);
     }
     return count;

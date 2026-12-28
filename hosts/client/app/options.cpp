@@ -3,11 +3,12 @@
 #include <engine/client/platform.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/paths.hpp>
 
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 
 namespace client {
@@ -16,7 +17,6 @@ namespace {
 
 using core::PathFromUtf8;
 using core::PathToUtf8;
-namespace fs = std::filesystem;
 
 PresentationFilter PresentationFilter(StrView name) {
     if (name == "nearest") return PresentationFilter::Nearest;
@@ -197,9 +197,19 @@ Str ValidateLogLevel(StrView lvl) {
 UVec2 ParseSize(const char* value) {
     constexpr u32 kRgbaBytesPerPixel = 4u;
     UVec2 size{};
-    std::istringstream dims{value};
-    char separator = 0;
-    if (!(dims >> size.x >> separator >> size.y) || separator != 'x' || !dims.eof() || !size.x || !size.y ||
+    if (!value) throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    StrView text{value};
+    while (!text.empty() && core::IsAsciiSpace(text.front())) text.remove_prefix(1u);
+    const usize x_pos = text.find('x');
+    if (x_pos == StrView::npos || x_pos == 0u || x_pos + 1u >= text.size()) {
+        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    }
+    const StrView w_part = text.substr(0u, x_pos);
+    const StrView h_part = text.substr(x_pos + 1u);
+    const auto [w_end, w_ec] = std::from_chars(w_part.data(), w_part.data() + w_part.size(), size.x);
+    const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
+    if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
+        h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
         static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
         throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }
@@ -432,40 +442,10 @@ void ValidateDiscOptions(const Options& opts) {
 
 void ResolveDefaultProfile(Options& opts) {
     if (!opts.profile.empty()) return;
-    const fs::path profile_name =
-        opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME);
-#if defined(_WIN32)
-    for (const char* env_key : {"LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"}) {
-        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
-            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
-            return;
-        }
-    }
-#elif defined(__APPLE__)
-    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(home) / "Library" / "Application Support" / profile_name);
-        return;
-    }
-#elif defined(__ANDROID__)
-    for (const char* env_key : {"XDG_DATA_HOME", "HOME", "TMPDIR"}) {
-        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
-            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
-            return;
-        }
-    }
-    opts.profile = PathToUtf8(fs::path(".") / profile_name);
-    return;
-#else
-    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(xdg) / profile_name);
-        return;
-    }
-    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        opts.profile = PathToUtf8(PathFromUtf8(home) / ".local" / "share" / profile_name);
-        return;
-    }
-#endif
-    throw std::invalid_argument("specify --config or --profile DIRECTORY");
+    const Str profile_name =
+        PathToUtf8(opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME));
+    opts.profile = platform::DefaultUserDataDir(profile_name);
+    if (opts.profile.empty()) throw std::invalid_argument("specify --config or --profile DIRECTORY");
 }
 
 bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opts) {

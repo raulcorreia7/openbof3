@@ -144,7 +144,15 @@ TEST_CASE("visual_fx_test: in_view_culling_and_vanilla_disabled_early_out") {
     CHECK_FALSE(offscreen.in_view);
 
     VisualMotifDesc offscreen_motif =
-        MakeMicroPresenceMotif(offscreen, ParticleKind::HolyMote, 4u, 0.04f, 0.04f, 0.1f, 1.0f, 0.6f, 0.8f, 0xFFFFFFu);
+        MakeMicroPresenceMotif(offscreen, MicroPresenceSpec{.kind = ParticleKind::HolyMote,
+                                                            .count = 4u,
+                                                            .spread_x = 0.04f,
+                                                            .spread_y = 0.04f,
+                                                            .speed = 0.1f,
+                                                            .size = 1.0f,
+                                                            .life_sec = 0.6f,
+                                                            .emissive = 0.8f,
+                                                            .color_rgb = 0xFFFFFFu});
     offscreen_motif.luminance = VisualLuminanceTier::ElementalGlow;
     offscreen_motif.custom_impulse_peak = 0.2f;
     offscreen_motif.trigger_wave = true;
@@ -160,7 +168,12 @@ TEST_CASE("visual_fx_test: in_view_culling_and_vanilla_disabled_early_out") {
     // Enable vanilla_disabled -> early-out even for in-view motifs.
     const VisualViewportCoord onscreen = fx.MapScreen(160.0f, 120.0f);
     CHECK(onscreen.in_view);
-    VisualMotifDesc onscreen_motif = MakePillarAndGlimmerMotif(onscreen, {0xFFE890u, 0xFF8833u}, 3u, 4u, 0.4f, 0.8f);
+    VisualMotifDesc onscreen_motif =
+        MakePillarAndGlimmerMotif(onscreen, PillarMotifSpec{.pigment = {0xFFE890u, 0xFF8833u},
+                                                            .beam_count = 3u,
+                                                            .glimmer_count = 4u,
+                                                            .beam_alpha = 0.4f,
+                                                            .emissive = 0.8f});
     onscreen_motif.luminance = VisualLuminanceTier::RadiantUltimate;
     onscreen_motif.custom_impulse_peak = 0.2f;
     onscreen_motif.trigger_wave = true;

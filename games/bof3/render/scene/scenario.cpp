@@ -92,20 +92,50 @@ BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story
     return foes;
 }
 
-void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::CatalogView& catalog, u32 char_id,
-                                StrView name, StrView slug, i64 level = 1, usize max_active_party = 0u) {
+struct CompanionJoinSpec {
+    u32 char_id = 0u;
+    StrView name{};
+    StrView slug{};
+    i64 level = 1;
+    usize max_active_party = 0u;
+};
+
+[[nodiscard]] bool TryPromoteReserveMember(party::PartyRoster& roster, u32 char_id, usize max_active_party) {
+    for (usize i = 0u; i < roster.reserve_members.size(); ++i) {
+        const CharacterId cid = roster.reserve_members[i];
+        const auto* ch = roster.Find(cid);
+        if (ch == nullptr || ch->identity.character_id != char_id) continue;
+        if (max_active_party == 0u || roster.ActiveCount() < max_active_party) {
+            roster.reserve_members.erase(roster.reserve_members.begin() + static_cast<::core::isize>(i));
+            roster.active_members.push_back(cid);
+        }
+        return true;
+    }
+    return false;
+}
+
+void SidelineFollowersToReserve(party::PartyRoster& roster) {
+    if (roster.active_members.size() <= 1u) return;
+    while (roster.active_members.size() > 1u) {
+        const CharacterId moved = roster.active_members.back();
+        roster.active_members.pop_back();
+        roster.reserve_members.push_back(moved);
+    }
+    roster.leader = roster.active_members.front();
+}
+
+void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::CatalogView& catalog,
+                                const CompanionJoinSpec& spec) {
     for (const CharacterId cid : roster.active_members) {
-        if (const auto* ch = roster.Find(cid); ch != nullptr && ch->identity.character_id == char_id) return;
+        if (const auto* ch = roster.Find(cid); ch != nullptr && ch->identity.character_id == spec.char_id) return;
     }
-    for (const CharacterId cid : roster.reserve_members) {
-        if (const auto* ch = roster.Find(cid); ch != nullptr && ch->identity.character_id == char_id) return;
-    }
+    if (TryPromoteReserveMember(roster, spec.char_id, spec.max_active_party)) return;
     party::Character ch{};
-    ch.identity.character_id = char_id;
+    ch.identity.character_id = spec.char_id;
     ch.identity.joined = true;
     ch.identity.name.fill('\0');
-    const usize n = std::min<usize>(name.size(), CharacterIdentity::kNameCapacity - 1u);
-    std::memcpy(ch.identity.name.data(), name.data(), n);
+    const usize n = std::min<usize>(spec.name.size(), CharacterIdentity::kNameCapacity - 1u);
+    std::memcpy(ch.identity.name.data(), spec.name.data(), n);
     ch.combatant.slot = static_cast<u32>(roster.ActiveCount());
     ch.combatant.is_ally = true;
     constexpr i64 kDefaultMemberHp = 45;
@@ -116,14 +146,14 @@ void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::Ca
     constexpr i64 kDefaultMemberInt = 9;
     constexpr f64 kDefaultMemberAccuracy = 100.0;
 
-    const auto step = party::GrowthService::QueryStep(catalog, slug, std::max<i64>(1, level));
+    const auto step = party::GrowthService::QueryStep(catalog, spec.slug, std::max<i64>(1, spec.level));
     ch.base.max_hp = step.hp > 0 ? step.hp : kDefaultMemberHp;
     ch.base.max_ap = step.ap > 0 ? step.ap : kDefaultMemberAp;
     ch.base.power = step.power > 0 ? step.power : kDefaultMemberPwr;
     ch.base.defense = step.defense > 0 ? step.defense : kDefaultMemberDef;
     ch.base.agility = step.agility > 0 ? step.agility : kDefaultMemberAgl;
     ch.base.intelligence = step.intelligence > 0 ? step.intelligence : kDefaultMemberInt;
-    ch.base.level = std::max<i64>(1, level);
+    ch.base.level = std::max<i64>(1, spec.level);
     ch.base.accuracy = kDefaultMemberAccuracy;
 
     ch.stats.max_hp = ch.base.max_hp;
@@ -140,7 +170,7 @@ void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::Ca
     ch.dirty_stats = false;
 
     const CharacterId cid = roster.CreateCharacter(std::move(ch));
-    const bool join_active = (max_active_party == 0u) || (roster.ActiveCount() < max_active_party);
+    const bool join_active = (spec.max_active_party == 0u) || (roster.ActiveCount() < spec.max_active_party);
     (void)roster.AddMember(cid, join_active);
 }
 
@@ -210,24 +240,34 @@ void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     constexpr std::array<CompanionPreset, kPartySpriteSlotCount> kCompanionPresets{{
         {0u, "Ryu", "ryu"},
         {2u, "Rei", "rei"},
-        {3u, "Teepo", "teepo"},
         {1u, "Nina", "nina"},
         {4u, "Momo", "momo"},
-        {6u, "Garr", "garr"},
         {5u, "Peco", "peco"},
+        {6u, "Garr", "garr"},
+        {3u, "Teepo", "teepo"},
     }};
     constexpr u32 kCharIdNina = 1u;
     constexpr u32 kCharIdGarr = 6u;
+    const bool wyndia_unreleased_solo = (m_active_scenario_id == story::Id(story::Chapter::Wyndia) &&
+                                         !m_flags.Test(story::Id(story::StoryFlag::CastleEscaped)) &&
+                                         preset_id == story::Id(story::PartyPreset::RyuSolo));
+    const bool solo_split = (preset_id == 0u) || (preset_id == story::Id(story::PartyPreset::WhelpSolo)) ||
+                            wyndia_unreleased_solo ||
+                            (preset_id == story::Id(story::PartyPreset::RyuSolo) &&
+                             (m_active_scenario_id == story::Id(story::Chapter::McNeilManor) ||
+                              m_active_scenario_id == story::Id(story::Chapter::AngelTower)));
     const i64 era_level = (m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip)) ? 18 : 1;
-    if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
+    if (solo_split) {
+        SidelineFollowersToReserve(m_roster);
+    } else if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
         const auto& p = kCompanionPresets[preset_id];
-        AppendPartyMemberCharacter(m_roster, m_catalog_view, p.char_id, p.name, p.slug, era_level,
-                                   m_enhanced.party_limit);
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{p.char_id, p.name, p.slug, era_level, m_enhanced.party_limit});
     } else if (preset_id >= kCompanionPresets.size()) {
-        AppendPartyMemberCharacter(m_roster, m_catalog_view, kCharIdNina, "Nina", "nina", era_level,
-                                   m_enhanced.party_limit);
-        AppendPartyMemberCharacter(m_roster, m_catalog_view, kCharIdGarr, "Garr", "garr", era_level,
-                                   m_enhanced.party_limit);
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{kCharIdNina, "Nina", "nina", era_level, m_enhanced.party_limit});
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{kCharIdGarr, "Garr", "garr", era_level, m_enhanced.party_limit});
     }
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {
         SyncFieldPartyForms(*field);
@@ -306,6 +346,23 @@ void SceneHost::ExecuteScenarioActions(FieldScene* field) {
     m_scene_step = m_scenario_state.step;
     m_story.scene = m_scene_number;
     m_story.step = m_scene_step;
+    // #4100 guard: if Wyndia Castle case 22 entry state is stuck with no active dialogue or fade, release cleanly.
+    constexpr u8 kWyndiaStuckEntrySubStep = 22u;
+    constexpr u8 kWyndiaReleasedSubStep = 23u;
+    constexpr u8 kWyndiaReleaseScriptVar = 0x51u;
+    const bool dialogue_busy = field != nullptr && field->dialogue_box.Active();
+    if (m_active_scenario_id == story::Id(story::Chapter::Wyndia) &&
+        m_scenario_state.sub_step == kWyndiaStuckEntrySubStep && !dialogue_busy && !m_fade.active) {
+        m_scenario_state.script_vars[0] = kWyndiaReleaseScriptVar;
+        m_scenario_state.sub_step = kWyndiaReleasedSubStep;
+        m_scenario_state.script_active = false;
+        m_story_audio->scenario_host.state = m_scenario_state;
+        m_fade.active = true;
+        m_fade.fading_out = false;
+        m_fade.fade_only = true;
+        m_fade.alpha = 1.0f;
+        m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
+    }
     if (m_story_audio->scenario_host.actions.empty()) return;
 
     const auto actions = m_story_audio->scenario_host.actions;

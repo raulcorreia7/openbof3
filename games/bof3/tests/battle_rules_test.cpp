@@ -3,7 +3,9 @@
 // damage numbers, bmagic rules, boss rules, combat modifiers, and domain battle commands.
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/extras/dev_room.hpp>
 #include <bof3/extras/gameplay_fixes.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/battle/attack_command.hpp>
 #include <bof3/systems/battle/battle_roster.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
@@ -1246,6 +1248,182 @@ TEST_CASE("Retail Examine skill learning, Dragon transform/upkeep, status auto-r
         resolver.ResolveAttack(roster, ryu_id, foe_id, allies, FormationId::Normal, CombatOptions{}, rng);
     CHECK(wake_hit.hit);
     CHECK((roster.Find(foe_id)->ailments.mask & kBattleStatusConfused) == 0u);
+}
+
+TEST_CASE("StatusFade retail parity pins exact recovery outcomes and subsequent RNG draws") {
+    using namespace bof3::battle;
+
+    // 1. Sleep-only with counter=1 consumes exactly 2 RNG draws and uses || (chance OR resist).
+    BattleRoster roster{};
+    BattleActor actor{};
+    actor.combatant = {.slot = 0u, .is_ally = true};
+    actor.vitals = {.hp = 100, .ap = 20};
+    actor.stats = {.level = 10, .max_hp = 100, .max_ap = 20};
+    actor.ailments.mask = kBattleStatusSleeping;
+    actor.ailments.turns.fill(1u);
+    actor.affinity.resistance.fill(0u);
+    const BattlerId aid = roster.CreateActor(actor);
+
+    constexpr u64 kPinnedSeed = 0x13579BDFULL;
+    sim::DeterministicRng rng{kPinnedSeed, sim::RngMode::Original};
+    sim::DeterministicRng oracle{kPinnedSeed, sim::RngMode::Original};
+    const i32 expected_chance_roll = static_cast<i32>(oracle.Range(0u, 99u));
+    const i32 expected_resist_roll = static_cast<i32>(oracle.Range(0u, 9999u));
+    const u64 expected_next_draw = oracle.Range(0u, 9999u);
+
+    constexpr StatusFade kFade{};
+    const bool expected_rec = kFade.RollRecovery(1u, 0u, expected_chance_roll, expected_resist_roll);
+    const u32 rec_mask = CombatResolver::TickRoundEndStatusRecovery(roster, aid, rng);
+    CHECK(((rec_mask & kBattleStatusSleeping) != 0u) == expected_rec);
+    CHECK(rng.Range(0u, 9999u) == expected_next_draw);
+
+    // 2. Blind + Paralyzed ONLY: never auto-recover AND consume ZERO RNG draws!
+    auto* a = roster.Find(aid);
+    REQUIRE(a != nullptr);
+    a->ailments.mask = kBattleStatusBlind | kBattleStatusParalyzed;
+    a->ailments.turns.fill(3u);
+    sim::DeterministicRng rng_bp{kPinnedSeed, sim::RngMode::Original};
+    sim::DeterministicRng oracle_bp{kPinnedSeed, sim::RngMode::Original};
+    CHECK(CombatResolver::TickRoundEndStatusRecovery(roster, aid, rng_bp) == 0u);
+    CHECK(a->ailments.mask == (kBattleStatusBlind | kBattleStatusParalyzed));
+    CHECK(rng_bp.Range(0u, 9999u) == oracle_bp.Range(0u, 9999u));
+
+    // 3. Sleep + Confusion BOTH active: consumes exactly 4 RNG draws (2 per status) and pins subsequent RNG draw.
+    a->ailments.mask = kBattleStatusSleeping | kBattleStatusConfused;
+    a->ailments.turns.fill(2u);
+    a->affinity.resistance[6] = 6u; // 100% resist recovery pass via ||
+    sim::DeterministicRng rng_both{kPinnedSeed, sim::RngMode::Original};
+    sim::DeterministicRng oracle_both{kPinnedSeed, sim::RngMode::Original};
+    for (int i = 0; i < 2; ++i) {
+        (void)oracle_both.Range(0u, 99u);
+        (void)oracle_both.Range(0u, 9999u);
+    }
+    const u64 expected_after_both = oracle_both.Range(0u, 9999u);
+    const u32 both_rec = CombatResolver::TickRoundEndStatusRecovery(roster, aid, rng_both);
+    CHECK(both_rec == (kBattleStatusSleeping | kBattleStatusConfused));
+    CHECK(a->ailments.mask == 0u);
+    CHECK(rng_both.Range(0u, 9999u) == expected_after_both);
+
+    // 4. counter == 0 never recovers Sleep, even with max resistance, while still consuming 2 draws.
+    a->ailments.mask = kBattleStatusSleeping;
+    a->ailments.turns.fill(0u);
+    sim::DeterministicRng rng_zero{kPinnedSeed, sim::RngMode::Original};
+    sim::DeterministicRng oracle_zero{kPinnedSeed, sim::RngMode::Original};
+    (void)oracle_zero.Range(0u, 99u);
+    (void)oracle_zero.Range(0u, 9999u);
+    CHECK(CombatResolver::TickRoundEndStatusRecovery(roster, aid, rng_zero) == 0u);
+    CHECK((a->ailments.mask & kBattleStatusSleeping) != 0u);
+    CHECK(rng_zero.Range(0u, 9999u) == oracle_zero.Range(0u, 9999u));
+}
+
+TEST_CASE("Single-owner Dragon AP upkeep prevents double-charging and restores cleanly across rewind") {
+    using namespace bof3::extras;
+    using namespace sim::scaling;
+
+    struct DragonTurnSnapshot {
+        i64 ap = 0;
+        bool dragon_active = false;
+        DragonApTurnState turn_state{};
+    };
+
+    auto step_single_owner_upkeep = [](i64& ap, bool& dragon_active, i64 upkeep_per_turn, DragonApTurnState& state,
+                                       i32 round) {
+        if (!dragon_active) return;
+        if (state.HasResolvedRound(round) || IsDragonFormRevertedThisRound(state, round)) return;
+        const auto res = ResolveDragonApUpkeep(state, round, ap, upkeep_per_turn, 0);
+        if (state.phase == DragonApTurnPhase::Reverted) {
+            dragon_active = false;
+            NotifyDragonFormReverted(state, round);
+            return;
+        }
+        ap = std::max<i64>(0, ap - res.upkeep_cost);
+    };
+
+    i64 ap = 14;
+    bool dragon_active = true;
+    constexpr i64 kUpkeepCost = 10;
+    DragonApTurnState turn_state{};
+
+    // Round 1: charged once (14 -> 4); a duplicate call in Round 1 MUST NOT double-charge.
+    step_single_owner_upkeep(ap, dragon_active, kUpkeepCost, turn_state, 1);
+    CHECK(ap == 4);
+    CHECK(dragon_active);
+    CHECK(turn_state.HasResolvedRound(1));
+    step_single_owner_upkeep(ap, dragon_active, kUpkeepCost, turn_state, 1);
+    CHECK(ap == 4);
+    CHECK(dragon_active);
+
+    // Capture pre-Round-2 snapshot for rewind verification.
+    const DragonTurnSnapshot pre_round2{ap, dragon_active, turn_state};
+
+    // Round 2: AP (4) < upkeep (10) -> reverts form, transitions to FormReverted, suppresses regen hook.
+    step_single_owner_upkeep(ap, dragon_active, kUpkeepCost, turn_state, 2);
+    CHECK_FALSE(dragon_active);
+    CHECK(ap == 4);
+    CHECK(IsDragonFormRevertedThisRound(turn_state, 2));
+    const auto regen = ConsumeDragonApRegenHook(turn_state, 2, false, 8);
+    CHECK(regen.handled);
+    CHECK(regen.clear_regen_acc);
+
+    // Rewind to pre-Round-2 snapshot: active dragon form and Round 1 guard are restored cleanly.
+    ap = pre_round2.ap;
+    dragon_active = pre_round2.dragon_active;
+    turn_state = pre_round2.turn_state;
+    CHECK(dragon_active);
+    CHECK(ap == 4);
+    CHECK(turn_state.HasResolvedRound(1));
+    CHECK_FALSE(turn_state.HasResolvedRound(2));
+
+    // Re-running Round 1 after rewind still does NOT double-charge; re-running Round 2 reproduces exact revert!
+    step_single_owner_upkeep(ap, dragon_active, kUpkeepCost, turn_state, 1);
+    CHECK(ap == 4);
+    CHECK(dragon_active);
+    step_single_owner_upkeep(ap, dragon_active, kUpkeepCost, turn_state, 2);
+    CHECK_FALSE(dragon_active);
+    CHECK(IsDragonFormRevertedThisRound(turn_state, 2));
+}
+
+TEST_CASE("DevRoom Sanctuary prefers disc-backed VFS assets when present and keeps procedural fallback") {
+    using namespace bof3::extras;
+
+    // 1. Disc-free fixture builds procedural 48x40 Sanctuary with procedural 16x24 sprites.
+    FieldMap procedural{};
+    BuildDevRoomFieldMap(procedural, nullptr);
+    CHECK(procedural.width == kDevRoomMapWidth);
+    CHECK(procedural.height == kDevRoomMapHeight);
+    REQUIRE(procedural.placements.size() == DevRoomEntities().size());
+    CHECK(procedural.placements[0].image.width == 16u);
+    CHECK(procedural.placements[0].image.height == 24u);
+
+    // 2. Disc-backed content prefers retail/VFS Sanctuary area and disc sprites cleanly.
+    GameContent disc{};
+    FieldMap disc_sanctuary{};
+    disc_sanctuary.area_id = "area018";
+    disc_sanctuary.width = 32u;
+    disc_sanctuary.height = 28u;
+    disc_sanctuary.tiles.assign(32u * 28u, 1u);
+    disc_sanctuary.cell_flags.assign(32u * 28u, CellFlags::None);
+    disc_sanctuary.atlas.assign(64u, ::core::byte{0x77});
+    disc_sanctuary.atlas_width = 4u;
+    disc_sanctuary.atlas_height = 4u;
+    disc.areas.push_back(disc_sanctuary);
+    disc.area_manifest.push_back(AreaEntry{"area018", "emi/area/area018", 0u});
+
+    sim::RenderImage disc_npc{};
+    disc_npc.width = 24u;
+    disc_npc.height = 32u;
+    disc_npc.rgba.assign(24u * 32u * 4u, ::core::byte{0xAA});
+    disc.sprites.push_back(disc_npc);
+
+    FieldMap backed{};
+    BuildDevRoomFieldMap(backed, &disc);
+    CHECK(backed.width == 32u);
+    CHECK(backed.height == 28u);
+    CHECK(backed.atlas_width == 4u);
+    CHECK(backed.units.empty());
+    REQUIRE(backed.placements.size() == DevRoomEntities().size());
+    CHECK(backed.placements[0].image.width == 24u);
+    CHECK(backed.placements[0].image.height == 32u);
 }
 
 } // namespace

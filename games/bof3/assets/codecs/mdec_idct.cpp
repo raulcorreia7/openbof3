@@ -43,8 +43,9 @@ using core::u8;
 using core::usize;
 
 constexpr u32 kRowBitMask = 0xFFu;
+#if BOF3_MDEC_HAS_NEON || BOF3_MDEC_HAS_WASM
 constexpr usize kSimdAlign16 = 16u;
-constexpr usize kSimdAlign32 = 32u;
+#endif
 
 void Idct2dSingleColScalar(const Block& coeff, u32 rows, Block& output) noexcept {
     std::array<i32, kBlockDim> vert{};
@@ -123,6 +124,14 @@ __m128i ClampAndPackRowSse2(__m128i lo, __m128i hi) noexcept {
 }
 
   #if BOF3_MDEC_X86_ATTR
+__attribute__((target("sse2"), always_inline)) inline
+  #endif
+    void AccumRowSse2(__m128i vy, __m128i h_i16, __m128i h_hi16, __m128i& sum_lo, __m128i& sum_hi) noexcept {
+    sum_lo = _mm_add_epi32(sum_lo, _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_i16), kIdctProductShift));
+    sum_hi = _mm_add_epi32(sum_hi, _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_hi16), kIdctProductShift));
+}
+
+  #if BOF3_MDEC_X86_ATTR
 __attribute__((target("sse2")))
   #endif
 void Idct2dSse2(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output) noexcept {
@@ -158,15 +167,28 @@ void Idct2dSse2(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
             v_hi = _mm_add_epi32(
                 v_hi, _mm_srai_epi32(MulI16PairToI32Sse2(v, _mm_unpackhi_epi64(b_i16, b_i16)), kIdctProductShift));
         }
-        alignas(kSimdAlign16) std::array<i16, kBlockDim> wrapped{};
+        // Register-only 16-bit lane broadcasts (zero stack STLF stall).
         const __m128i w_lo = WrapSignedSse2(_mm_srai_epi32(v_lo, kIdctVerticalOutShift), kIdctVerticalBits);
         const __m128i w_hi = WrapSignedSse2(_mm_srai_epi32(v_hi, kIdctVerticalOutShift), kIdctVerticalBits);
-        _mm_store_si128(reinterpret_cast<__m128i*>(wrapped.data()), _mm_packs_epi32(w_lo, w_hi));
-        for (usize y = 0u; y < kBlockDim; ++y) {
-            const __m128i vy = _mm_set1_epi16(wrapped[y]);
-            sums_lo[y] = _mm_add_epi32(sums_lo[y], _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_i16), kIdctProductShift));
-            sums_hi[y] = _mm_add_epi32(sums_hi[y], _mm_srai_epi32(MulI16PairToI32Sse2(vy, h_hi16), kIdctProductShift));
-        }
+        const __m128i w16 = _mm_packs_epi32(w_lo, w_hi);
+        const __m128i w16_hi = _mm_unpackhi_epi64(w16, w16);
+        constexpr usize kRow3 = 3u;
+        constexpr usize kRow4 = 4u;
+        constexpr usize kRow5 = 5u;
+        constexpr usize kRow6 = 6u;
+        constexpr usize kRow7 = 7u;
+        AccumRowSse2(_mm_shufflelo_epi16(w16, _MM_SHUFFLE(0, 0, 0, 0)), h_i16, h_hi16, sums_lo[0], sums_hi[0]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16, _MM_SHUFFLE(1, 1, 1, 1)), h_i16, h_hi16, sums_lo[1], sums_hi[1]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16, _MM_SHUFFLE(2, 2, 2, 2)), h_i16, h_hi16, sums_lo[2], sums_hi[2]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16, _MM_SHUFFLE(3, 3, 3, 3)), h_i16, h_hi16, sums_lo[kRow3], sums_hi[kRow3]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16_hi, _MM_SHUFFLE(0, 0, 0, 0)), h_i16, h_hi16, sums_lo[kRow4],
+                     sums_hi[kRow4]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16_hi, _MM_SHUFFLE(1, 1, 1, 1)), h_i16, h_hi16, sums_lo[kRow5],
+                     sums_hi[kRow5]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16_hi, _MM_SHUFFLE(2, 2, 2, 2)), h_i16, h_hi16, sums_lo[kRow6],
+                     sums_hi[kRow6]);
+        AccumRowSse2(_mm_shufflelo_epi16(w16_hi, _MM_SHUFFLE(3, 3, 3, 3)), h_i16, h_hi16, sums_lo[kRow7],
+                     sums_hi[kRow7]);
     }
     for (usize y = 0u; y < kBlockDim; ++y) {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data() + y * kBlockDim),
@@ -197,6 +219,13 @@ __m128i ClampAndPackRowAvx2(__m256i sum) noexcept {
 }
 
   #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    void StoreBroadcastI16RowAvx2(i16* dst, __m128i v_dup_lo) noexcept {
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_unpacklo_epi64(v_dup_lo, v_dup_lo));
+}
+
+  #if BOF3_MDEC_X86_ATTR
 __attribute__((target("avx2")))
   #endif
 void Idct2dSingleColAvx2(const Block& coeff, u32 rows, Block& output) noexcept {
@@ -211,12 +240,29 @@ void Idct2dSingleColAvx2(const Block& coeff, u32 rows, Block& output) noexcept {
     const __m256i wrapped = WrapSignedAvx2(_mm256_srai_epi32(vert, kIdctVerticalOutShift), kIdctVerticalBits);
     const __m256i h_prod =
         _mm256_srai_epi32(_mm256_mullo_epi32(wrapped, _mm256_set1_epi32(kHorizBasis[0])), kIdctProductShift);
-    alignas(kSimdAlign16) std::array<i16, kBlockDim> col_px{};
-    _mm_store_si128(reinterpret_cast<__m128i*>(col_px.data()), ClampAndPackRowAvx2(h_prod));
-    for (usize y = 0u; y < kBlockDim; ++y) {
-        const __m128i row_px = _mm_set1_epi16(col_px[y]);
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data() + y * kBlockDim), row_px);
-    }
+    // Register-only 16-bit lane broadcasts (zero col_px stack STLF stall).
+    const __m128i px_lo = ClampAndPackRowAvx2(h_prod);
+    const __m128i px_hi = _mm_unpackhi_epi64(px_lo, px_lo);
+    constexpr usize kRow3 = 3u;
+    constexpr usize kRow4 = 4u;
+    constexpr usize kRow5 = 5u;
+    constexpr usize kRow6 = 6u;
+    constexpr usize kRow7 = 7u;
+    StoreBroadcastI16RowAvx2(output.data() + 0u * kBlockDim, _mm_shufflelo_epi16(px_lo, _MM_SHUFFLE(0, 0, 0, 0)));
+    StoreBroadcastI16RowAvx2(output.data() + 1u * kBlockDim, _mm_shufflelo_epi16(px_lo, _MM_SHUFFLE(1, 1, 1, 1)));
+    StoreBroadcastI16RowAvx2(output.data() + 2u * kBlockDim, _mm_shufflelo_epi16(px_lo, _MM_SHUFFLE(2, 2, 2, 2)));
+    StoreBroadcastI16RowAvx2(output.data() + kRow3 * kBlockDim, _mm_shufflelo_epi16(px_lo, _MM_SHUFFLE(3, 3, 3, 3)));
+    StoreBroadcastI16RowAvx2(output.data() + kRow4 * kBlockDim, _mm_shufflelo_epi16(px_hi, _MM_SHUFFLE(0, 0, 0, 0)));
+    StoreBroadcastI16RowAvx2(output.data() + kRow5 * kBlockDim, _mm_shufflelo_epi16(px_hi, _MM_SHUFFLE(1, 1, 1, 1)));
+    StoreBroadcastI16RowAvx2(output.data() + kRow6 * kBlockDim, _mm_shufflelo_epi16(px_hi, _MM_SHUFFLE(2, 2, 2, 2)));
+    StoreBroadcastI16RowAvx2(output.data() + kRow7 * kBlockDim, _mm_shufflelo_epi16(px_hi, _MM_SHUFFLE(3, 3, 3, 3)));
+}
+
+  #if BOF3_MDEC_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    void AccumRowAvx2(__m256i& sum, __m256i vy, __m256i h_vec) noexcept {
+    sum = _mm256_add_epi32(sum, _mm256_srai_epi32(_mm256_mullo_epi32(vy, h_vec), kIdctProductShift));
 }
 
   #if BOF3_MDEC_X86_ATTR
@@ -254,13 +300,23 @@ void Idct2dAvx2(const Block& coeff, u8 nonzero_cols, u64 col_rows, Block& output
                 _mm256_load_si256(reinterpret_cast<const __m256i*>(kVertBasis.data() + freq * kBlockDim));
             vert = _mm256_add_epi32(vert, _mm256_srai_epi32(_mm256_mullo_epi32(v, basis), kIdctProductShift));
         }
-        alignas(kSimdAlign32) std::array<i32, kBlockDim> wrapped{};
-        _mm256_store_si256(reinterpret_cast<__m256i*>(wrapped.data()),
-                           WrapSignedAvx2(_mm256_srai_epi32(vert, kIdctVerticalOutShift), kIdctVerticalBits));
-        for (usize y = 0u; y < kBlockDim; ++y) {
-            const __m256i vy = _mm256_set1_epi32(wrapped[y]);
-            sums[y] = _mm256_add_epi32(sums[y], _mm256_srai_epi32(_mm256_mullo_epi32(vy, h_vec), kIdctProductShift));
-        }
+        // Register-only lane broadcasts via permute2x128 + shuffle_epi32 (zero stack STLF stall).
+        const __m256i wrapped = WrapSignedAvx2(_mm256_srai_epi32(vert, kIdctVerticalOutShift), kIdctVerticalBits);
+        const __m256i w_lo = _mm256_permute2x128_si256(wrapped, wrapped, 0x00);
+        const __m256i w_hi = _mm256_permute2x128_si256(wrapped, wrapped, 0x11);
+        constexpr usize kRow3 = 3u;
+        constexpr usize kRow4 = 4u;
+        constexpr usize kRow5 = 5u;
+        constexpr usize kRow6 = 6u;
+        constexpr usize kRow7 = 7u;
+        AccumRowAvx2(sums[0], _mm256_shuffle_epi32(w_lo, _MM_SHUFFLE(0, 0, 0, 0)), h_vec);
+        AccumRowAvx2(sums[1], _mm256_shuffle_epi32(w_lo, _MM_SHUFFLE(1, 1, 1, 1)), h_vec);
+        AccumRowAvx2(sums[2], _mm256_shuffle_epi32(w_lo, _MM_SHUFFLE(2, 2, 2, 2)), h_vec);
+        AccumRowAvx2(sums[kRow3], _mm256_shuffle_epi32(w_lo, _MM_SHUFFLE(3, 3, 3, 3)), h_vec);
+        AccumRowAvx2(sums[kRow4], _mm256_shuffle_epi32(w_hi, _MM_SHUFFLE(0, 0, 0, 0)), h_vec);
+        AccumRowAvx2(sums[kRow5], _mm256_shuffle_epi32(w_hi, _MM_SHUFFLE(1, 1, 1, 1)), h_vec);
+        AccumRowAvx2(sums[kRow6], _mm256_shuffle_epi32(w_hi, _MM_SHUFFLE(2, 2, 2, 2)), h_vec);
+        AccumRowAvx2(sums[kRow7], _mm256_shuffle_epi32(w_hi, _MM_SHUFFLE(3, 3, 3, 3)), h_vec);
     }
 
     for (usize y = 0u; y < kBlockDim; ++y) {

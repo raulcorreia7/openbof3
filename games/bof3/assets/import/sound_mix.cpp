@@ -240,7 +240,7 @@ template <bool kDynamicCc, bool kWriteReverb> void MixFlatSpan(MixState& st, usi
     f32* const out = st.out;
     f32* const rev = st.rev;
     for (usize f = 0u; f < frames; ++f) {
-        const usize index = static_cast<usize>(cursor);
+        const auto index = static_cast<usize>(cursor);
         const f32 a = pcm[index];
         const f32 b = pcm[index + 1u];
         const usize i = start_i + f * 2u;
@@ -285,11 +285,13 @@ bool MixAdsrSpan(MixState& st, AdsrState& adsr, bool releasing, usize start_i, u
     const f32 release_mul = std::max(0.0f, 1.0f - local_adsr.release_step);
     for (usize f = 0u; f < frames; ++f) {
         if (local_adsr.stage == AdsrStage::Sustain) {
-            local_adsr.level =
-                local_adsr.sustain_dec
-                    ? (local_adsr.sustain_exp ? local_adsr.level * sustain_keep
-                                              : std::max(0.0f, local_adsr.level - local_adsr.sustain_step))
-                    : StepIncrease(local_adsr.level, local_adsr.sustain_step, local_adsr.sustain_exp);
+            if (!local_adsr.sustain_dec) {
+                local_adsr.level = StepIncrease(local_adsr.level, local_adsr.sustain_step, local_adsr.sustain_exp);
+            } else if (local_adsr.sustain_exp) {
+                local_adsr.level *= sustain_keep;
+            } else {
+                local_adsr.level = std::max(0.0f, local_adsr.level - local_adsr.sustain_step);
+            }
         } else if (local_adsr.stage == AdsrStage::Release) {
             local_adsr.level = local_adsr.release_exp ? local_adsr.level * release_mul
                                                       : std::max(0.0f, local_adsr.level - local_adsr.release_step);

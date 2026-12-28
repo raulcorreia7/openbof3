@@ -51,6 +51,116 @@ void ReplaceAll(Str& target, StrView needle, StrView replacement) {
     }
 }
 
+[[nodiscard]] char32_t DecodeUtf8(StrView s, usize& pos) noexcept {
+    constexpr u8 kAsciiLimit = 0x80u;
+    constexpr u8 kContMask = 0xC0u;
+    constexpr u8 kContTag = 0x80u;
+    constexpr u32 kContPayloadMask = 0x3Fu;
+    constexpr u32 kContShift = 6u;
+    constexpr u8 kLead2Mask = 0xE0u;
+    constexpr u8 kLead2Tag = 0xC0u;
+    constexpr u32 kLead2PayloadMask = 0x1Fu;
+    constexpr u8 kLead3Mask = 0xF0u;
+    constexpr u8 kLead3Tag = 0xE0u;
+    constexpr u32 kLead3PayloadMask = 0x0Fu;
+    constexpr u32 kLead3Shift = 12u;
+    constexpr usize kSeq3Bytes = 3u;
+    constexpr u8 kLead4Mask = 0xF8u;
+    constexpr u8 kLead4Tag = 0xF0u;
+    constexpr u32 kLead4PayloadMask = 0x07u;
+    constexpr u32 kLead4Shift = 18u;
+    constexpr usize kSeq4Bytes = 4u;
+    constexpr char32_t kReplacementChar = 0xFFFDu;
+
+    if (pos >= s.size()) return 0u;
+    const auto b0 = static_cast<u8>(s[pos]);
+    if (b0 < kAsciiLimit) {
+        ++pos;
+        return static_cast<char32_t>(b0);
+    }
+    if ((b0 & kLead2Mask) == kLead2Tag && pos + 1u < s.size()) {
+        const auto b1 = static_cast<u8>(s[pos + 1u]);
+        if ((b1 & kContMask) == kContTag) {
+            pos += 2u;
+            return static_cast<char32_t>(((b0 & kLead2PayloadMask) << kContShift) | (b1 & kContPayloadMask));
+        }
+    } else if ((b0 & kLead3Mask) == kLead3Tag && pos + 2u < s.size()) {
+        const auto b1 = static_cast<u8>(s[pos + 1u]);
+        const auto b2 = static_cast<u8>(s[pos + 2u]);
+        if ((b1 & kContMask) == kContTag && (b2 & kContMask) == kContTag) {
+            pos += kSeq3Bytes;
+            return static_cast<char32_t>(((b0 & kLead3PayloadMask) << kLead3Shift) |
+                                         ((b1 & kContPayloadMask) << kContShift) | (b2 & kContPayloadMask));
+        }
+    } else if ((b0 & kLead4Mask) == kLead4Tag && pos + kSeq3Bytes < s.size()) {
+        const auto b1 = static_cast<u8>(s[pos + 1u]);
+        const auto b2 = static_cast<u8>(s[pos + 2u]);
+        const auto b3 = static_cast<u8>(s[pos + kSeq3Bytes]);
+        if ((b1 & kContMask) == kContTag && (b2 & kContMask) == kContTag && (b3 & kContMask) == kContTag) {
+            pos += kSeq4Bytes;
+            return static_cast<char32_t>(((b0 & kLead4PayloadMask) << kLead4Shift) |
+                                         ((b1 & kContPayloadMask) << kLead3Shift) |
+                                         ((b2 & kContPayloadMask) << kContShift) | (b3 & kContPayloadMask));
+        }
+    }
+    ++pos;
+    return kReplacementChar;
+}
+
+[[nodiscard]] usize CountUtf8Codepoints(StrView s) noexcept {
+    usize pos = 0u;
+    usize count = 0u;
+    while (pos < s.size()) {
+        (void)DecodeUtf8(s, pos);
+        ++count;
+    }
+    return count;
+}
+
+[[nodiscard]] usize Utf8ByteOffset(StrView s, usize cp_index) noexcept {
+    usize pos = 0u;
+    usize idx = 0u;
+    while (pos < s.size() && idx < cp_index) {
+        (void)DecodeUtf8(s, pos);
+        ++idx;
+    }
+    return pos;
+}
+
+[[nodiscard]] std::vector<Str> WrapSegmentUtf8(StrView seg, usize limit) {
+    std::vector<Str> out;
+    if (seg.empty()) {
+        out.emplace_back();
+        return out;
+    }
+    usize cur_byte = 0u;
+    while (cur_byte < seg.size()) {
+        usize scan = cur_byte;
+        usize cps = 0u;
+        usize last_space_byte = StrView::npos;
+        while (scan < seg.size() && cps < limit) {
+            if (seg[scan] == ' ') last_space_byte = scan;
+            (void)DecodeUtf8(seg, scan);
+            ++cps;
+        }
+        if (scan >= seg.size()) {
+            out.emplace_back(seg.substr(cur_byte));
+            break;
+        }
+        if (seg[scan] == ' ') {
+            out.emplace_back(seg.substr(cur_byte, scan - cur_byte));
+            cur_byte = scan + 1u;
+        } else if (last_space_byte != StrView::npos && last_space_byte > cur_byte) {
+            out.emplace_back(seg.substr(cur_byte, last_space_byte - cur_byte));
+            cur_byte = last_space_byte + 1u;
+        } else {
+            out.emplace_back(seg.substr(cur_byte, scan - cur_byte));
+            cur_byte = scan;
+        }
+    }
+    return out;
+}
+
 [[nodiscard]] std::vector<Str> WrapLines(StrView text, usize max_chars) {
     std::vector<Str> out;
     const usize limit = std::max<usize>(max_chars, 1u);
@@ -58,26 +168,8 @@ void ReplaceAll(Str& target, StrView needle, StrView replacement) {
     while (start < text.size()) {
         const usize nl = text.find('\n', start);
         const StrView seg = nl == StrView::npos ? text.substr(start) : text.substr(start, nl - start);
-        if (seg.empty()) {
-            out.emplace_back();
-        } else {
-            usize cur = 0u;
-            while (cur < seg.size()) {
-                if (seg.size() - cur <= limit) {
-                    out.emplace_back(seg.substr(cur));
-                    break;
-                }
-                usize cut = seg.rfind(' ', cur + limit);
-                if (cut == StrView::npos || cut <= cur) {
-                    cut = cur + limit;
-                    out.emplace_back(seg.substr(cur, cut - cur));
-                    cur = cut;
-                } else {
-                    out.emplace_back(seg.substr(cur, cut - cur));
-                    cur = cut + 1u;
-                }
-            }
-        }
+        auto wrapped = WrapSegmentUtf8(seg, limit);
+        for (auto& line : wrapped) out.push_back(std::move(line));
         if (nl == StrView::npos) break;
         start = nl + 1u;
     }
@@ -88,7 +180,7 @@ void ReplaceAll(Str& target, StrView needle, StrView replacement) {
 [[nodiscard]] usize PageCharCount(const DialoguePage& page) noexcept {
     usize total = 0u;
     for (const auto& line : page.lines) {
-        total += line.size();
+        total += CountUtf8Codepoints(line);
     }
     return total;
 }
@@ -166,7 +258,7 @@ DialogueBox::ParsedMeta DialogueBox::ParseTags(StrView expanded, i32 default_por
                     continue;
                 }
                 if (tag.starts_with("pause:")) {
-                    meta.pause_pos.push_back(static_cast<u32>(meta.clean_text.size()));
+                    meta.pause_pos.push_back(static_cast<u32>(CountUtf8Codepoints(meta.clean_text)));
                     meta.pause_dur.push_back(ParseU32(tag.substr(kPauseTagLen), kDefaultPauseTicks));
                     i = close + 1u;
                     continue;
@@ -197,7 +289,7 @@ void DialogueBox::BuildPages(const ParsedMeta& meta) {
         usize page_chars = 0u;
         for (usize j = start; j < end; ++j) {
             page.lines.push_back(lines[j]);
-            page_chars += lines[j].size();
+            page_chars += CountUtf8Codepoints(lines[j]);
         }
         for (usize p = 0u; p < meta.pause_pos.size(); ++p) {
             const u32 pos = meta.pause_pos[p];
@@ -225,7 +317,7 @@ void DialogueBox::EnterPage(usize index) noexcept {
     m_revealed = 0u;
     m_next_pause_idx = 0u;
     m_char_accum = 0.0;
-    m_pause_remaining = 0u;
+    m_pause_remaining_sec = 0.0;
     m_portrait_id = page.portrait_id;
     m_mood = page.mood;
     m_mood_dirty = true;
@@ -365,15 +457,17 @@ namespace {
 void ApplyRevealedChar(const std::vector<Str>& lines, usize char_idx, SpeechViseme& last_viseme, FacialCue& cue) {
     usize rem = char_idx;
     for (const auto& line : lines) {
-        if (rem < line.size()) {
-            const auto cp = static_cast<char32_t>(static_cast<u8>(line[rem]));
+        const usize line_cps = CountUtf8Codepoints(line);
+        if (rem < line_cps) {
+            usize byte_pos = Utf8ByteOffset(line, rem);
+            const char32_t cp = DecodeUtf8(line, byte_pos);
             last_viseme = DialogueBox::ClassifyViseme(cp);
             cue.codepoint = cp;
             cue.viseme = last_viseme;
             cue.syllable_pulse = (last_viseme != SpeechViseme::Silence);
             return;
         }
-        rem -= line.size();
+        rem -= line_cps;
     }
 }
 
@@ -383,38 +477,53 @@ void StepChoiceCursor(u32 repeated_mask, usize choice_count, usize& cursor) noex
     if ((repeated_mask & DialogueBox::kInputDown) != 0u) cursor = (cursor + 1u) % choice_count;
 }
 
-void StepTypingChars(const DialoguePage& page, f64 dt_sec, u8 speed, usize page_chars, f64& char_accum, usize& revealed,
-                     usize& next_pause_idx, u32& pause_remaining, SpeechViseme& last_viseme, BoxState& state,
-                     FacialCue& cue) {
-    char_accum += std::max(0.0, dt_sec) * static_cast<f64>(DialogueBox::SpeedCharsPerSecond(speed));
-    while (char_accum >= 1.0 && revealed < page_chars) {
-        char_accum -= 1.0;
-        ++revealed;
-        ApplyRevealedChar(page.lines, revealed - 1u, last_viseme, cue);
-        if (next_pause_idx < page.pause_positions.size() && revealed == page.pause_positions[next_pause_idx]) {
-            pause_remaining = page.pause_ticks[next_pause_idx];
-            ++next_pause_idx;
-            state = BoxState::Paused;
+struct TypingAdvanceState {
+    usize page_chars = 0u;
+    f64 char_accum = 0.0;
+    usize revealed = 0u;
+    usize next_pause_idx = 0u;
+    f64 pause_remaining_sec = 0.0;
+    SpeechViseme last_viseme = SpeechViseme::Silence;
+    BoxState state = BoxState::Typing;
+};
+
+void StepTypingChars(const DialoguePage& page, f64 dt_sec, u8 speed, TypingAdvanceState& st, FacialCue& cue) {
+    const bool instant = (speed >= DialogueBox::kInstantMessageSpeed);
+    if (!instant) {
+        st.char_accum += std::max(0.0, dt_sec) * static_cast<f64>(DialogueBox::SpeedCharsPerSecond(speed));
+    }
+    while ((instant || st.char_accum >= 1.0) && st.revealed < st.page_chars) {
+        if (!instant) st.char_accum -= 1.0;
+        ++st.revealed;
+        ApplyRevealedChar(page.lines, st.revealed - 1u, st.last_viseme, cue);
+        if (st.next_pause_idx < page.pause_positions.size() && st.revealed == page.pause_positions[st.next_pause_idx]) {
+            st.pause_remaining_sec =
+                static_cast<f64>(page.pause_ticks[st.next_pause_idx]) / DialogueBox::kPauseTickRateHz;
+            ++st.next_pause_idx;
+            st.state = BoxState::Paused;
             return;
         }
     }
-    if (revealed >= page_chars) state = BoxState::WaitPage;
+    if (st.revealed >= st.page_chars) st.state = BoxState::WaitPage;
 }
 
-void AdvanceTypingOrPaused(const DialoguePage& page, bool confirm, f64 dt_sec, u8 speed, usize page_chars,
-                           f64& char_accum, usize& revealed, usize& next_pause_idx, u32& pause_remaining,
-                           SpeechViseme& last_viseme, BoxState& state, FacialCue& cue) {
-    if (confirm) {
-        revealed = page_chars;
-        pause_remaining = 0u;
-        state = BoxState::WaitPage;
-    } else if (state == BoxState::Paused) {
-        if (pause_remaining > 0u) --pause_remaining;
-        if (pause_remaining == 0u) state = BoxState::Typing;
-    } else {
-        StepTypingChars(page, dt_sec, speed, page_chars, char_accum, revealed, next_pause_idx, pause_remaining,
-                        last_viseme, state, cue);
+void AdvanceTypingOrPaused(const DialoguePage& page, bool instant_skip, f64 dt_sec, u8 speed, TypingAdvanceState& st,
+                           FacialCue& cue) {
+    if (instant_skip) {
+        st.revealed = st.page_chars;
+        st.pause_remaining_sec = 0.0;
+        st.state = BoxState::WaitPage;
+        return;
     }
+    if (st.state == BoxState::Paused) {
+        st.pause_remaining_sec -= std::max(0.0, dt_sec);
+        if (st.pause_remaining_sec <= 0.0) {
+            st.pause_remaining_sec = 0.0;
+            st.state = BoxState::Typing;
+        }
+        return;
+    }
+    StepTypingChars(page, dt_sec, speed, st, cue);
 }
 
 } // namespace
@@ -433,11 +542,26 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim
 
     const bool confirm = (pressed_mask & kInputConfirm) != 0u;
     const bool cancel = (pressed_mask & kInputCancel) != 0u;
+    const bool fast_forward = (repeated_mask & kInputFastForward) != 0u;
 
     if (m_state == BoxState::Typing || m_state == BoxState::Paused) {
-        AdvanceTypingOrPaused(m_pages[m_page_index], confirm, dt_sec, m_config.message_speed, m_page_chars,
-                              m_char_accum, m_revealed, m_next_pause_idx, m_pause_remaining, m_last_viseme, m_state,
-                              cue);
+        TypingAdvanceState st{
+            .page_chars = m_page_chars,
+            .char_accum = m_char_accum,
+            .revealed = m_revealed,
+            .next_pause_idx = m_next_pause_idx,
+            .pause_remaining_sec = m_pause_remaining_sec,
+            .last_viseme = m_last_viseme,
+            .state = m_state,
+        };
+        const u8 eff_speed = fast_forward ? kInstantMessageSpeed : m_config.message_speed;
+        AdvanceTypingOrPaused(m_pages[m_page_index], confirm, dt_sec, eff_speed, st, cue);
+        m_char_accum = st.char_accum;
+        m_revealed = st.revealed;
+        m_next_pause_idx = st.next_pause_idx;
+        m_pause_remaining_sec = st.pause_remaining_sec;
+        m_last_viseme = st.last_viseme;
+        m_state = st.state;
         return cue;
     }
     if (m_state == BoxState::WaitPage && confirm) {
@@ -470,9 +594,11 @@ Str DialogueBox::VisiblePageText() const {
     for (usize i = 0u; i < page.lines.size(); ++i) {
         if (rem == 0u) break;
         if (i > 0u) out.push_back('\n');
-        const usize take = std::min(rem, page.lines[i].size());
-        out.append(page.lines[i], 0u, take);
-        rem -= take;
+        const usize line_cps = CountUtf8Codepoints(page.lines[i]);
+        const usize take_cps = std::min(rem, line_cps);
+        const usize take_bytes = Utf8ByteOffset(page.lines[i], take_cps);
+        out.append(page.lines[i], 0u, take_bytes);
+        rem -= take_cps;
     }
     return out;
 }

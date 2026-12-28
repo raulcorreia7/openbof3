@@ -1,4 +1,6 @@
+#include <engine/client/settings/registry.hpp>
 #include <engine/client/ui.hpp>
+#include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_stack.hpp>
 
 #include <algorithm>
@@ -341,6 +343,368 @@ TEST_CASE("ui_test: owning notification queue dedup, capacity bounds, TTL, and g
     // TTL tick expires remaining notification.
     CHECK(queue.Tick(2.5f) == 1u);
     CHECK(queue.Empty());
+}
+
+TEST_CASE("ui_test: mod_gui_renderer layout, OverlayBand::ModWidgets draw, and input blocking") {
+    using client::ui::ModGuiRenderer;
+    using client::ui::ModWidgetKind;
+    using client::ui::ModWidgetNode;
+    using client::ui::OverlayBand;
+    using client::ui::OverlayBandBaseLayer;
+    using client::ui::OverlayEntry;
+    using client::ui::OverlayStack;
+
+    const std::array<ModWidgetNode, 8> widgets{{
+        ModWidgetNode{.id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Frame,
+                      .caption = "Panel"},
+        ModWidgetNode{.id = "row_flow",
+                      .parent_id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Flow,
+                      .height = 40.0f},
+        ModWidgetNode{.id = "title_lbl",
+                      .parent_id = "row_flow",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Label,
+                      .caption = "Gain"},
+        ModWidgetNode{.id = "apply_btn",
+                      .parent_id = "row_flow",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Button,
+                      .caption = "Apply",
+                      .width = 120.0f,
+                      .height = 32.0f},
+        ModWidgetNode{.id = "gain_slider",
+                      .parent_id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Slider,
+                      .caption = "Volume",
+                      .value = 25.0,
+                      .min_value = 0.0,
+                      .max_value = 100.0,
+                      .height = 24.0f},
+        ModWidgetNode{.id = "load_bar",
+                      .parent_id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::ProgressBar,
+                      .caption = "Progress",
+                      .value = 0.5,
+                      .min_value = 0.0,
+                      .max_value = 1.0,
+                      .height = 20.0f},
+        ModWidgetNode{.id = "stats_table",
+                      .parent_id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Table,
+                      .caption = "Stats",
+                      .height = 60.0f},
+        ModWidgetNode{.id = "list_scroll",
+                      .parent_id = "root_frame",
+                      .owner_pack = "pack_alpha",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::ScrollPane,
+                      .height = 60.0f},
+    }};
+
+    core::VirtualArena arena{core::kBytesPerMiB};
+    ArenaUIDrawList draw_list{arena};
+    OverlayStack overlays;
+    ModGuiRenderer renderer;
+
+    renderer.LayoutAndRender(widgets, 800.0f, 600.0f, overlays, draw_list);
+    CHECK(renderer.WidgetCount() == widgets.size());
+    CHECK(renderer.InputAllowed());
+    CHECK(draw_list.Count() > 0u);
+    CHECK(draw_list.LabelCount() > 0u);
+
+    const core::u32 mod_base_layer = OverlayBandBaseLayer(OverlayBand::ModWidgets);
+    for (const UIDrawQuad& quad : draw_list.Quads()) {
+        CHECK(quad.layer >= mod_base_layer);
+        CHECK(quad.layer < mod_base_layer + client::ui::kOverlayBandLayerStride);
+    }
+    for (const UIDrawLabel& label : draw_list.Labels()) {
+        CHECK(label.layer >= mod_base_layer);
+        CHECK(!label.text.empty());
+    }
+
+    const auto mod_entries = overlays.EntriesInBand(OverlayBand::ModWidgets);
+    REQUIRE(mod_entries.size() == 1u);
+    CHECK(mod_entries[0]->owner_pack_id == client::ui::OwnerPackIdFromName("pack_alpha"));
+    CHECK(mod_entries[0]->generation == 1u);
+
+    // Blocking DevTools overlay suppresses input on OverlayBand::ModWidgets.
+    REQUIRE(overlays.PushOverlay(OverlayEntry{
+        .id = "devtools_block", .band = OverlayBand::DevTools, .visible = true, .blocks_lower_input = true}));
+    draw_list.Reset();
+    arena.Reset();
+    renderer.LayoutAndRender(widgets, 800.0f, 600.0f, overlays, draw_list);
+    CHECK_FALSE(renderer.InputAllowed());
+    const auto btn_rect = renderer.FindWidgetRect("apply_btn");
+    REQUIRE(btn_rect.has_value());
+    CHECK_FALSE(
+        renderer.HandlePointerDown(btn_rect->x + btn_rect->w * 0.5f, btn_rect->y + btn_rect->h * 0.5f).has_value());
+}
+
+TEST_CASE("ui_test: mod_gui_renderer hit-testing, slider drag, confirm, and stale generation rejection") {
+    using client::ui::ModGuiRenderer;
+    using client::ui::ModWidgetEvent;
+    using client::ui::ModWidgetEventKind;
+    using client::ui::ModWidgetKind;
+    using client::ui::ModWidgetNode;
+    using client::ui::OverlayBand;
+    using client::ui::OverlayStack;
+
+    const std::array<ModWidgetNode, 5> gen1_widgets{{
+        ModWidgetNode{
+            .id = "panel_a", .owner_pack = "pack_a", .generation = 1u, .kind = ModWidgetKind::Frame, .height = 160.0f},
+        ModWidgetNode{.id = "btn_ok",
+                      .parent_id = "panel_a",
+                      .owner_pack = "pack_a",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Button,
+                      .caption = "OK",
+                      .height = 36.0f},
+        ModWidgetNode{.id = "btn_disabled",
+                      .parent_id = "panel_a",
+                      .owner_pack = "pack_a",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Button,
+                      .caption = "Disabled",
+                      .height = 36.0f,
+                      .enabled = false},
+        ModWidgetNode{.id = "slider_vol",
+                      .parent_id = "panel_a",
+                      .owner_pack = "pack_a",
+                      .generation = 1u,
+                      .kind = ModWidgetKind::Slider,
+                      .caption = "Vol",
+                      .value = 0.0,
+                      .min_value = 0.0,
+                      .max_value = 100.0,
+                      .height = 32.0f},
+        ModWidgetNode{.id = "panel_b",
+                      .owner_pack = "pack_b",
+                      .generation = 5u,
+                      .kind = ModWidgetKind::Button,
+                      .caption = "Other",
+                      .height = 36.0f},
+    }};
+
+    core::VirtualArena arena{core::kBytesPerMiB};
+    ArenaUIDrawList draw_list{arena};
+    OverlayStack overlays;
+    ModGuiRenderer renderer;
+
+    renderer.LayoutAndRender(gen1_widgets, 640.0f, 480.0f, overlays, draw_list);
+
+    const auto btn_rect = renderer.FindWidgetRect("btn_ok");
+    const auto dis_rect = renderer.FindWidgetRect("btn_disabled");
+    const auto slider_rect = renderer.FindWidgetRect("slider_vol");
+    REQUIRE(btn_rect.has_value());
+    REQUIRE(dis_rect.has_value());
+    REQUIRE(slider_rect.has_value());
+
+    // Button click emits Click event.
+    const auto click_ev = renderer.HandlePointerDown(btn_rect->x + 10.0f, btn_rect->y + 10.0f);
+    REQUIRE(click_ev.has_value());
+    CHECK(click_ev->kind == ModWidgetEventKind::Click);
+    CHECK(click_ev->widget_id == "btn_ok");
+    CHECK(click_ev->owner_pack == "pack_a");
+    CHECK(click_ev->generation == 1u);
+    CHECK(renderer.IsEventCurrent(*click_ev));
+
+    // Disabled button ignores clicks.
+    CHECK_FALSE(renderer.HandlePointerDown(dis_rect->x + 10.0f, dis_rect->y + 10.0f).has_value());
+
+    // Slider press at 25%, drag to 75%, drag past right edge clamps to 100%, release stops drag.
+    const auto slide_down = renderer.HandlePointerDown(slider_rect->x + slider_rect->w * 0.25f, slider_rect->y + 8.0f);
+    REQUIRE(slide_down.has_value());
+    CHECK(slide_down->kind == ModWidgetEventKind::ValueChanged);
+    CHECK(slide_down->widget_id == "slider_vol");
+    CHECK(slide_down->numeric_value == doctest::Approx(25.0).epsilon(0.5));
+
+    const auto slide_drag =
+        renderer.HandlePointerMove(slider_rect->x + slider_rect->w * 0.75f, slider_rect->y + 200.0f);
+    REQUIRE(slide_drag.has_value());
+    CHECK(slide_drag->numeric_value == doctest::Approx(75.0).epsilon(0.5));
+
+    const auto slide_clamp = renderer.HandlePointerMove(slider_rect->x + slider_rect->w * 2.0f, slider_rect->y + 8.0f);
+    REQUIRE(slide_clamp.has_value());
+    CHECK(slide_clamp->numeric_value == doctest::Approx(100.0));
+
+    renderer.HandlePointerUp();
+    CHECK_FALSE(renderer.HandlePointerMove(slider_rect->x + slider_rect->w * 0.1f, slider_rect->y + 8.0f).has_value());
+    CHECK(renderer.WidgetValue("slider_vol").value_or(-1.0) == doctest::Approx(100.0));
+
+    // Keyboard/gamepad focus + confirm on Button emits Click.
+    REQUIRE(renderer.SetFocus("btn_ok"));
+    const auto confirm_ev = renderer.HandleConfirm();
+    REQUIRE(confirm_ev.has_value());
+    CHECK(confirm_ev->kind == ModWidgetEventKind::Click);
+    CHECK(confirm_ev->widget_id == "btn_ok");
+
+    // Invalidate pack_a to generation 2: stale gen-1 events and widgets rejected; pack_b untouched.
+    renderer.InvalidateOwner("pack_a", 2u, &overlays);
+    CHECK_FALSE(renderer.IsOwnerCurrent("pack_a", 1u));
+    CHECK(renderer.IsOwnerCurrent("pack_a", 2u));
+    CHECK_FALSE(renderer.IsEventCurrent(*click_ev));
+    CHECK_FALSE(renderer.IsEventCurrent(*slide_down));
+    CHECK_FALSE(renderer.HandlePointerDown(btn_rect->x + 10.0f, btn_rect->y + 10.0f).has_value());
+    CHECK_FALSE(renderer.HandleConfirm().has_value());
+    CHECK(renderer.FindWidgetRect("btn_ok") == std::nullopt);
+    CHECK(renderer.FindWidgetRect("panel_b").has_value());
+    CHECK(overlays.EntriesInBand(OverlayBand::ModWidgets).size() == 1u);
+
+    // Late stale gen-1 snapshot is dropped completely.
+    draw_list.Reset();
+    arena.Reset();
+    renderer.LayoutAndRender(gen1_widgets, 640.0f, 480.0f, overlays, draw_list);
+    CHECK(renderer.FindWidgetRect("btn_ok") == std::nullopt);
+    CHECK(renderer.FindWidgetRect("panel_b").has_value());
+
+    // Gen-2 reload succeeds and emits gen-2 events while gen-1 event remains rejected.
+    const std::array<ModWidgetNode, 1> gen2_widgets{{
+        ModWidgetNode{.id = "btn_ok_v2",
+                      .owner_pack = "pack_a",
+                      .generation = 2u,
+                      .kind = ModWidgetKind::Button,
+                      .caption = "OK v2",
+                      .height = 36.0f},
+    }};
+    draw_list.Reset();
+    arena.Reset();
+    renderer.LayoutAndRender(gen2_widgets, 640.0f, 480.0f, overlays, draw_list);
+    const auto v2_rect = renderer.FindWidgetRect("btn_ok_v2");
+    REQUIRE(v2_rect.has_value());
+    const auto v2_click = renderer.HandlePointerDown(v2_rect->x + 10.0f, v2_rect->y + 10.0f);
+    REQUIRE(v2_click.has_value());
+    CHECK(v2_click->generation == 2u);
+    CHECK(renderer.IsEventCurrent(*v2_click));
+    CHECK_FALSE(renderer.IsEventCurrent(*click_ev));
+}
+
+TEST_CASE("ui_test: settings_registry SyncOwnedModSettings round-trip, bounds, atomicity, and removal") {
+    using namespace client::settings;
+
+    SettingsRegistry registry = SettingsRegistry::WithBuiltins();
+    const usize builtin_count = registry.RegisteredSpecs().size();
+
+    // Pre-load user TOML before the mod registers its schema so values sit in preserved_unknown_toml.
+    constexpr StrView kUserToml = R"toml(
+schema_version = 1
+
+[pack_alpha]
+enabled = true
+intensity = 150
+gain = 2.5
+mode = "turbo"
+legacy_flag = true
+)toml";
+
+    ClientSettings settings{};
+    Str err;
+    REQUIRE_MESSAGE(ParseSettingsToml(kUserToml, registry, settings, &err), err);
+    REQUIRE(settings.preserved_unknown_toml.size() == 5u);
+
+    const std::array<ModSettingDescriptor, 5> gen1_specs{{
+        ModSettingDescriptor{.key = "enabled", .kind = SettingKind::Bool, .default_value = false},
+        ModSettingDescriptor{
+            .key = "intensity",
+            .kind = SettingKind::IntRange,
+            .default_value = i32{50},
+            .min_int = 0,
+            .max_int = 100,
+        },
+        ModSettingDescriptor{
+            .key = "gain",
+            .kind = SettingKind::FloatRange,
+            .default_value = 0.5f,
+            .min_float = 0.0f,
+            .max_float = 1.0f,
+        },
+        ModSettingDescriptor{
+            .key = "mode",
+            .kind = SettingKind::Choice,
+            .default_value = i32{0},
+            .allowed_values = {SettingChoice{"normal", "Normal", 0}, SettingChoice{"turbo", "Turbo", 1}},
+        },
+        ModSettingDescriptor{.key = "legacy_flag", .kind = SettingKind::Bool, .default_value = false},
+    }};
+
+    REQUIRE(registry.SyncOwnedModSettings("pack_alpha", 1u, gen1_specs, &settings));
+    CHECK(registry.RegisteredSpecs().size() == builtin_count + 5u);
+    CHECK(settings.preserved_unknown_toml.empty());
+
+    CHECK(ReadSettingBool(*registry.Find("pack_alpha.enabled"), settings) == true);
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.intensity"), settings) == 100);
+    CHECK(ReadSettingFloat(*registry.Find("pack_alpha.gain"), settings).value_or(-1.0f) == doctest::Approx(1.0f));
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.mode"), settings) == 1);
+    CHECK(ReadSettingBool(*registry.Find("pack_alpha.legacy_flag"), settings) == true);
+
+    // Invalid batch (collides with builtin video.fullscreen) fails atomically without removing gen-1 specs.
+    const std::array<ModSettingDescriptor, 2> bad_batch{{
+        ModSettingDescriptor{.key = "enabled", .kind = SettingKind::Bool},
+        ModSettingDescriptor{.key = "fullscreen", .kind = SettingKind::Bool, .section = "video"},
+    }};
+    CHECK_FALSE(registry.SyncOwnedModSettings("pack_alpha", 2u, bad_batch, &settings));
+    CHECK(registry.RegisteredSpecs().size() == builtin_count + 5u);
+    REQUIRE(registry.Find("pack_alpha.legacy_flag") != nullptr);
+    CHECK(registry.Find("pack_alpha.legacy_flag")->generation == 1u);
+
+    // Gen-2 sync removes legacy_flag, tightens intensity max to 80, restricts mode choices, preserves enabled/gain.
+    const std::array<ModSettingDescriptor, 4> gen2_specs{{
+        ModSettingDescriptor{.key = "enabled", .kind = SettingKind::Bool, .default_value = false},
+        ModSettingDescriptor{
+            .key = "intensity",
+            .kind = SettingKind::IntRange,
+            .default_value = i32{40},
+            .min_int = 0,
+            .max_int = 80,
+        },
+        ModSettingDescriptor{
+            .key = "gain",
+            .kind = SettingKind::FloatRange,
+            .default_value = 0.5f,
+            .min_float = 0.0f,
+            .max_float = 1.0f,
+        },
+        ModSettingDescriptor{
+            .key = "mode",
+            .kind = SettingKind::Choice,
+            .default_value = i32{0},
+            .allowed_values = {SettingChoice{"normal", "Normal", 0}, SettingChoice{"eco", "Eco", 2}},
+        },
+    }};
+    REQUIRE(registry.SyncOwnedModSettings("pack_alpha", 2u, gen2_specs, &settings));
+    CHECK(registry.RegisteredSpecs().size() == builtin_count + 4u);
+    CHECK(registry.Find("pack_alpha.legacy_flag") == nullptr);
+    CHECK(registry.Find("pack_alpha.intensity")->generation == 2u);
+    CHECK(ReadSettingBool(*registry.Find("pack_alpha.enabled"), settings) == true);
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.intensity"), settings) == 80);
+    CHECK(ReadSettingFloat(*registry.Find("pack_alpha.gain"), settings).value_or(-1.0f) == doctest::Approx(1.0f));
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.mode"), settings) == 0);
+
+    // TOML round-trip preserves synced mod settings cleanly.
+    const Str serialized = SerializeSettingsToml(settings, registry);
+    ClientSettings roundtripped{};
+    REQUIRE_MESSAGE(ParseSettingsToml(serialized, registry, roundtripped, &err), err);
+    CHECK(ReadSettingBool(*registry.Find("pack_alpha.enabled"), roundtripped) == true);
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.intensity"), roundtripped) == 80);
+    CHECK(ReadSettingInt(*registry.Find("pack_alpha.mode"), roundtripped) == 0);
+
+    // Syncing an empty span removes all specs owned by pack_alpha, leaving builtins intact.
+    REQUIRE(registry.SyncOwnedModSettings("pack_alpha", 3u, {}));
+    CHECK(registry.RegisteredSpecs().size() == builtin_count);
+    CHECK(registry.Find("pack_alpha.enabled") == nullptr);
 }
 
 } // namespace

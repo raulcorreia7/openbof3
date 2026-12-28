@@ -1,5 +1,7 @@
 #include <engine/client/platform.hpp>
+#include <engine/client/render/visual_fx.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/core/memory/arena.hpp>
 #include <engine/core/quad_geometry.hpp>
 
 #include "renderer_internal.hpp"
@@ -94,13 +96,41 @@ void PushTriangleVertices(std::vector<Vertex>& out, const sim::RenderTriangle& t
     out.push_back({Vec3{tri.c, tri.z_c}, textured ? tri.uv_c : kWhite, color_c});
 }
 
-bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const Texture> images, usize& out_count,
-                         u64& out_hash) noexcept {
+struct StaticScanResult {
+    usize count = 0u;
+    u64 vertex_hash = 0u;
+    u64 handle_hash = 0u;
+};
+
+[[nodiscard]] constexpr u64 MixHandleHash(u64 acc, TextureHandle handle) noexcept {
+    constexpr u64 kPrime = 0x100000001b3ULL;
+    return (acc ^ handle.Packed()) * kPrime;
+}
+
+bool ValidateStaticTrianglesFast(Span<const sim::RenderTriangle> triangles, Span<const Texture> images,
+                                 usize& out_count, u64& out_handle_hash) noexcept {
+    constexpr u64 kSeed = 0xcbf29ce484222325ULL;
+    out_count = 0u;
+    u64 handle_hash = kSeed;
+    for (const auto& tri : triangles) {
+        if (tri.texture > images.size()) return false;
+        if (!IsStaticTerrain(tri)) continue;
+        ++out_count;
+        handle_hash = MixHandleHash(handle_hash, images[tri.texture - 1].handle);
+    }
+    out_handle_hash = out_count == 0u ? 0u : handle_hash;
+    return true;
+}
+
+bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const Texture> images,
+                         StaticScanResult& out) noexcept {
     constexpr usize kBatchSize = 16u;
     constexpr u64 kStaticHashSeed = 0x9e3779b97f4a7c15ULL;
+    constexpr u64 kHandleSeed = 0xcbf29ce484222325ULL;
     std::array<PackedStaticTri, kBatchSize> batch{};
     usize buffered = 0u;
     u64 hash = kStaticHashSeed;
+    u64 handle_hash = kHandleSeed;
     const auto flush = [&]() noexcept {
         if (buffered == 0u) return;
         const u64 chunk = ankerl::unordered_dense::detail::hash_bytes(batch.data(), buffered * sizeof(PackedStaticTri));
@@ -108,36 +138,45 @@ bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const T
         buffered = 0u;
     };
 
-    out_count = 0u;
+    out.count = 0u;
     for (const auto& tri : triangles) {
         if (tri.texture > images.size()) return false;
         if (!IsStaticTerrain(tri)) continue;
-        ++out_count;
-        PackStaticTriangle(batch[buffered++], images[tri.texture - 1].handle, tri);
+        ++out.count;
+        const TextureHandle h = images[tri.texture - 1].handle;
+        handle_hash = MixHandleHash(handle_hash, h);
+        PackStaticTriangle(batch[buffered++], h, tri);
         if (buffered == kBatchSize) flush();
     }
     flush();
-    out_hash = out_count == 0u ? 0u : hash;
+    out.vertex_hash = out.count == 0u ? 0u : hash;
+    out.handle_hash = out.count == 0u ? 0u : handle_hash;
     return true;
 }
 
 void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles, Span<const Texture> images,
-                        usize static_tri_count, u64 static_hash) {
-    if (static_tri_count == 0u) {
+                        const StaticScanResult& scan) {
+    if (scan.count == 0u) {
         scene.static_batches.clear();
         scene.static_vertices.clear();
         scene.cached_static_count = 0u;
         scene.cached_static_hash = 0u;
+        scene.cached_static_handle_hash = 0u;
+        scene.cached_static_generation = scene.static_geometry_generation;
         scene.static_vb_dirty = false;
+        scene.static_geometry_dirty = false;
         return;
     }
-    if (static_tri_count == scene.cached_static_count && static_hash == scene.cached_static_hash) {
+    if (scan.count == scene.cached_static_count && scan.vertex_hash == scene.cached_static_hash) {
+        scene.cached_static_handle_hash = scan.handle_hash;
+        scene.cached_static_generation = scene.static_geometry_generation;
         scene.static_vb_dirty = false;
+        scene.static_geometry_dirty = false;
         return;
     }
     scene.static_batches.clear();
     scene.static_vertices.clear();
-    scene.static_vertices.reserve(static_tri_count * kTriangleVertexCount);
+    scene.static_vertices.reserve(scan.count * kTriangleVertexCount);
     for (const auto& tri : triangles) {
         if (!IsStaticTerrain(tri)) continue;
         const TextureHandle tex = images[tri.texture - 1].handle;
@@ -159,19 +198,88 @@ void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles,
         PushTriangleVertices(scene.static_vertices, tri, true);
         scene.static_batches.back().count += kTriangleVertexCount;
     }
-    scene.cached_static_count = static_tri_count;
-    scene.cached_static_hash = static_hash;
+    scene.cached_static_count = scan.count;
+    scene.cached_static_hash = scan.vertex_hash;
+    scene.cached_static_handle_hash = scan.handle_hash;
+    scene.cached_static_generation = scene.static_geometry_generation;
     scene.static_vb_dirty = true;
+    scene.static_geometry_dirty = false;
 }
 
 void AppendDynamicTriangles(Scene& scene, Span<const sim::RenderTriangle> triangles, Span<const Texture> images) {
     for (const auto& tri : triangles) {
         if (IsStaticTerrain(tri)) continue;
         const bool textured = tri.texture != 0u;
-        scene.Begin(static_cast<i32>(tri.layer), textured ? images[tri.texture - 1].handle : TextureHandle{}, tri.blend,
-                    tri.depth_test, tri.depth_write, tri.solid_flash);
+        scene.Begin(SceneBeginDesc{
+            .layer = static_cast<i32>(tri.layer),
+            .image = textured ? images[tri.texture - 1].handle : TextureHandle{},
+            .blend = tri.blend,
+            .depth_test = tri.depth_test,
+            .depth_write = tri.depth_write,
+            .solid_flash = tri.solid_flash,
+        });
         PushTriangleVertices(scene.vertices, tri, textured);
         scene.batches.back().count += kTriangleVertexCount;
+    }
+}
+
+template <typename T, typename Less> void InsertionSortRange(core::MutSpan<T> items, Less less) noexcept {
+    for (usize i = 1u; i < items.size(); ++i) {
+        T key = items[i];
+        usize j = i;
+        while (j > 0u && less(key, items[j - 1u])) {
+            items[j] = items[j - 1u];
+            --j;
+        }
+        items[j] = key;
+    }
+}
+
+template <typename T, typename Less>
+void MergeRuns(Span<const T> src, core::MutSpan<T> dst, usize run_width, Less less) noexcept {
+    const usize n = src.size();
+    for (usize left = 0u; left < n; left += run_width * 2u) {
+        const usize mid = std::min(left + run_width, n);
+        const usize right = std::min(left + run_width * 2u, n);
+        usize i = left;
+        usize j = mid;
+        usize k = left;
+        while (i < mid && j < right) {
+            dst[k++] = less(src[j], src[i]) ? src[j++] : src[i++];
+        }
+        while (i < mid) dst[k++] = src[i++];
+        while (j < right) dst[k++] = src[j++];
+    }
+}
+
+template <typename T, typename Less> void ScratchMergeSort(core::MutSpan<T> items, Less less) noexcept {
+    const usize n = items.size();
+    if (n <= 1u) return;
+    constexpr usize kSmallRun = 16u;
+    if (n <= kSmallRun) {
+        InsertionSortRange(items, less);
+        return;
+    }
+    core::ScratchGuard scratch = core::AcquireScratch();
+    core::MutSpan<T> tmp = scratch.Arena().AllocSpanNoZero<T>(n);
+    if (tmp.size() != n) {
+        InsertionSortRange(items, less);
+        return;
+    }
+    for (usize start = 0u; start < n; start += kSmallRun) {
+        InsertionSortRange(items.subspan(start, std::min(kSmallRun, n - start)), less);
+    }
+    bool in_tmp = false;
+    for (usize width = kSmallRun; width < n; width *= 2u) {
+        if (!in_tmp) {
+            MergeRuns(Span<const T>{items.data(), n}, tmp, width, less);
+        } else {
+            MergeRuns(Span<const T>{tmp.data(), n}, items, width, less);
+        }
+        in_tmp = !in_tmp;
+    }
+    if (in_tmp) {
+        std::copy(tmp.begin(), tmp.end(), items.begin());
     }
 }
 
@@ -207,26 +315,25 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
 
 } // namespace
 
-void Scene::Begin(i32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
-                  bool solid_flash, bool indexed_quads, TextureHandle brightmap, bool has_scissor,
-                  ScissorRect scissor) {
-    const bool use_nearest = static_cast<bool>(image);
-    const usize start = indexed_quads ? quad_vertices.size() : vertices.size();
+void Scene::Begin(const SceneBeginDesc& desc) {
+    const bool use_nearest = static_cast<bool>(desc.image);
+    const usize start = desc.indexed_quads ? quad_vertices.size() : vertices.size();
     Batch candidate{};
-    candidate.layer = layer;
-    candidate.image = image;
-    candidate.brightmap = brightmap;
+    candidate.layer = desc.layer;
+    candidate.image = desc.image;
+    candidate.brightmap = desc.brightmap;
     candidate.start = start;
     candidate.count = 0u;
-    candidate.indexed_quads = indexed_quads;
-    candidate.blend = blend;
-    candidate.depth_test = depth_test;
-    candidate.depth_write = depth_write;
-    candidate.solid_flash = solid_flash;
+    candidate.indexed_quads = desc.indexed_quads;
+    candidate.blend = desc.blend;
+    candidate.depth_test = desc.depth_test;
+    candidate.depth_write = desc.depth_write;
+    candidate.solid_flash = desc.solid_flash;
     candidate.use_nearest_sampler = use_nearest;
-    candidate.has_scissor = has_scissor;
-    candidate.scissor = scissor;
-    candidate.reorderable_opaque = IsReorderableOpaqueBatch(blend, depth_test, depth_write, solid_flash, false);
+    candidate.has_scissor = desc.has_scissor;
+    candidate.scissor = desc.scissor;
+    candidate.reorderable_opaque =
+        IsReorderableOpaqueBatch(desc.blend, desc.depth_test, desc.depth_write, desc.solid_flash, false);
     if (!batches.empty() && CanMergeAdjacentBatches(batches.back(), candidate)) {
         return;
     }
@@ -235,7 +342,14 @@ void Scene::Begin(i32 layer, TextureHandle image, sim::BlendMode blend, bool dep
 }
 
 void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, bool has_scissor, ScissorRect scissor) {
-    Begin(layer, image, blend, false, false, false, true, {}, has_scissor, scissor);
+    Begin(SceneBeginDesc{
+        .layer = layer,
+        .image = image,
+        .blend = blend,
+        .indexed_quads = true,
+        .has_scissor = has_scissor,
+        .scissor = scissor,
+    });
 }
 
 void Scene::Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent) {
@@ -288,10 +402,24 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     next_batch_order = 0u;
 
     usize static_tri_count = 0u;
-    u64 static_hash = 0u;
-    if (!ScanStaticTriangles(frame.triangles, images, static_tri_count, static_hash)) return false;
-
-    RebuildStaticCache(*this, frame.triangles, images, static_tri_count, static_hash);
+    const bool can_skip_hash =
+        !static_geometry_dirty && cached_static_generation == static_geometry_generation && cached_static_count > 0u;
+    bool reused_static_fast = false;
+    if (can_skip_hash) {
+        u64 fast_handle_hash = 0u;
+        if (!ValidateStaticTrianglesFast(frame.triangles, images, static_tri_count, fast_handle_hash)) return false;
+        if (static_tri_count == cached_static_count && fast_handle_hash == cached_static_handle_hash) {
+            static_vb_dirty = false;
+            ++static_hash_skips;
+            reused_static_fast = true;
+        }
+    }
+    if (!reused_static_fast) {
+        StaticScanResult scan{};
+        if (!ScanStaticTriangles(frame.triangles, images, scan)) return false;
+        static_tri_count = scan.count;
+        RebuildStaticCache(*this, frame.triangles, images, scan);
+    }
     for (Batch sb : static_batches) {
         sb.order = next_batch_order++;
         batches.push_back(sb);
@@ -308,9 +436,69 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     return true;
 }
 
+void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport) {
+    local_lights = {};
+    const f32 view_w = static_cast<f32>(std::max(1u, viewport.x));
+    const f32 view_h = static_cast<f32>(std::max(1u, viewport.y));
+    const f32 inv_w = 1.0f / view_w;
+    const f32 inv_h = 1.0f / view_h;
+
+    for (const LocalLightSlot& light : fx.LocalLights()) {
+        if (!light.active || local_lights.count >= kSceneMaxLocalLights) continue;
+        const usize slot = local_lights.count++;
+        local_lights.pos_radius[slot] = Vec4{light.position.x, light.position.y, light.position.z, light.radius};
+        local_lights.color_intensity[slot] =
+            Vec4{light.linear_color.x, light.linear_color.y, light.linear_color.z, light.intensity};
+    }
+    if (local_lights.count < kSceneMaxLocalLights && pool.HasActiveLights()) {
+        std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
+        const usize pcount = pool.FillParticleLights(plights, view_w);
+        for (usize i = 0u; i < pcount && local_lights.count < kSceneMaxLocalLights; ++i) {
+            const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
+            const usize slot = local_lights.count++;
+            local_lights.pos_radius[slot] = Vec4{plights[i].x, plights[i].y, plights[i].view_z, plights[i].radius};
+            local_lights.color_intensity[slot] = Vec4{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y),
+                                                      core::SrgbToLinear(srgb.z), plights[i].intensity};
+        }
+    }
+
+    constexpr f32 kShadowYAspect = 0.45f;
+    constexpr f32 kMaxShadowAlpha = 0.52f;
+    for (const ShadowCasterDesc& caster : fx.ShadowCasters()) {
+        if (!caster.active || caster.radius <= 0.0f) continue;
+        const f32 rx = caster.radius * inv_w;
+        const f32 ry = caster.radius * kShadowYAspect * inv_h;
+        const f32 cx = caster.foot_pos.x * inv_w;
+        const f32 cy = caster.foot_pos.y * inv_h;
+        const f32 alpha = std::clamp(caster.opacity, 0.0f, 1.0f) * kMaxShadowAlpha;
+        BeginQuads(1, {}, sim::BlendMode::Alpha);
+        Rect(Vec2{cx - rx, cy - ry}, Vec2{rx * 2.0f, ry * 2.0f}, Vec4{0.0f, 0.0f, 0.0f, alpha});
+    }
+
+    if (pool.ActiveCount() == 0u) return;
+    const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
+    core::ScratchGuard scratch = core::AcquireScratch();
+    core::MutSpan<WeatherParticleVertex> pverts = scratch.Arena().AllocSpanNoZero<WeatherParticleVertex>(max_verts);
+    if (pverts.size() < kVerticesPerWeatherParticle) return;
+    const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
+    constexpr i32 kParticleLayer = 6;
+    for (usize i = 0u; i + core::kQuadVertexCount <= written; i += core::kQuadVertexCount) {
+        const WeatherParticleVertex& v0 = pverts[i];
+        const sim::BlendMode blend = v0.emissive > 0.25f ? sim::BlendMode::Additive : sim::BlendMode::Alpha;
+        BeginQuads(kParticleLayer, {}, blend);
+        for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
+            const WeatherParticleVertex& pv = pverts[i + c];
+            quad_vertices.push_back(
+                Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite, Vec4{pv.r, pv.g, pv.b, pv.a}});
+        }
+        batches.back().count += core::kQuadVertexCount;
+    }
+}
+
 void SortSceneBatches(Scene& scene) {
-    // Preserve full 32-bit signed (layer, suborder, stable submission order) across all draws.
-    std::ranges::stable_sort(scene.batches, {}, [](const Batch& batch) noexcept { return batch.layer; });
+    // Preserve full 32-bit signed (layer, suborder, stable submission order) using zero-heap ScratchMergeSort.
+    ScratchMergeSort(core::MutSpan<Batch>{scene.batches},
+                     [](const Batch& a, const Batch& b) noexcept { return a.layer < b.layer; });
 
     // Reorder ONLY maximal contiguous explicitly reorderable opaque runs within each layer.
     // Translucent, fade, and UI draws act as strict ordering barriers.
@@ -326,12 +514,13 @@ void SortSceneBatches(Scene& scene) {
             ++j;
         }
         if (j - i > 1u) {
-            std::ranges::stable_sort(scene.batches.begin() + static_cast<core::isize>(i),
-                                     scene.batches.begin() + static_cast<core::isize>(j), {},
-                                     [](const Batch& b) noexcept {
-                                         return std::tuple{b.suborder,       !b.use_static_vb,     b.blend,
-                                                           b.image.Packed(), b.brightmap.Packed(), b.order};
-                                     });
+            ScratchMergeSort(core::MutSpan<Batch>{scene.batches.data() + i, j - i},
+                             [](const Batch& a, const Batch& b) noexcept {
+                                 return std::tuple{a.suborder,       !a.use_static_vb,     a.blend,
+                                                   a.image.Packed(), a.brightmap.Packed(), a.order} <
+                                        std::tuple{b.suborder,       !b.use_static_vb,     b.blend,
+                                                   b.image.Packed(), b.brightmap.Packed(), b.order};
+                             });
         }
         i = j;
     }

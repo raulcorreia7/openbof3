@@ -41,4 +41,13 @@ private:
 [[nodiscard]] Str Sha256Hex(ByteSpan data);
 [[nodiscard]] Str Sha256Hex(StrView text);
 
+// RFC 2104 HMAC-SHA-256 and constant-time digest/tag verification.
+inline constexpr usize kSha256BlockSize = 64u;
+
+[[nodiscard]] SHA256Digest HmacSha256(ByteSpan key, ByteSpan data);
+[[nodiscard]] Str HmacSha256Hex(ByteSpan key, ByteSpan data);
+[[nodiscard]] bool ConstantTimeEqual(ByteSpan a, ByteSpan b) noexcept;
+[[nodiscard]] bool VerifyHmacSha256(ByteSpan key, ByteSpan data, const SHA256Digest& expected);
+[[nodiscard]] bool VerifyHmacSha256(ByteSpan key, ByteSpan data, ByteSpan expected_tag);
+
 } // namespace core

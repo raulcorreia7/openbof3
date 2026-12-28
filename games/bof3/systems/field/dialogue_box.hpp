@@ -92,7 +92,7 @@ enum class BoxState : u8 {
 struct BoxConfig {
     usize max_chars_per_line = kDefaultMaxCharsPerLine;
     usize max_lines_per_page = kDefaultMaxLinesPerPage;
-    u8 message_speed = 1u; // 0: Slow, 1: Normal, 2: Fast
+    u8 message_speed = 1u; // 0: Slow, 1: Normal, 2: Fast, 3+: Instant
 };
 
 // Portrait-wired DialogueBox consuming retail script text, speakers, choices, and portrait/facial IDs,
@@ -102,10 +102,13 @@ public:
     static constexpr f32 kSlowCharsPerSec = 18.0f;
     static constexpr f32 kNormalCharsPerSec = 36.0f;
     static constexpr f32 kFastCharsPerSec = 72.0f;
+    static constexpr u8 kInstantMessageSpeed = 3u;
+    static constexpr f64 kPauseTickRateHz = 60.0;
     static constexpr u32 kInputUp = 1u << 0u;
     static constexpr u32 kInputDown = 1u << 1u;
     static constexpr u32 kInputConfirm = 1u << 4u;
     static constexpr u32 kInputCancel = 1u << 5u;
+    static constexpr u32 kInputFastForward = 1u << 6u;
 
     void SetConfig(const BoxConfig& config) noexcept { m_config = config; }
     [[nodiscard]] const BoxConfig& Config() const noexcept { return m_config; }
@@ -176,7 +179,7 @@ private:
     usize m_revealed = 0u;
     usize m_next_pause_idx = 0u;
     f64 m_char_accum = 0.0;
-    u32 m_pause_remaining = 0u;
+    f64 m_pause_remaining_sec = 0.0;
     usize m_choice_cursor = 0u;
     i32 m_last_choice = -1;
     i32 m_last_choice_action_id = -1;

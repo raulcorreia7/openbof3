@@ -1,4 +1,4 @@
-#include <engine/core/scalars.hpp>
+#include <engine/core/platform_constants.hpp>
 
 #include <cerrno>
 #include <time.h> // NOLINT(modernize-deprecated-headers)
@@ -16,10 +16,7 @@ namespace {
 constexpr u64 kBytesPerMibU64 = 1024u * 1024u;
 constexpr u32 kMinCacheLineBytes = 32u;
 constexpr u32 kMaxCacheLineBytes = 256u;
-constexpr u32 kDefaultCacheLineBytes = 64u;
-#if defined(__APPLE__) && (defined(__aarch64__) || defined(_M_ARM64))
-constexpr u32 kArm64DefaultCacheLineBytes = 128u;
-#endif
+constexpr u32 kDefaultCacheLineBytes = static_cast<u32>(kDestructiveInterferenceBytes);
 } // namespace
 
 u32 QueryHostCacheLineBytes() noexcept {
@@ -30,11 +27,7 @@ u32 QueryHostCacheLineBytes() noexcept {
         line_size <= kMaxCacheLineBytes) {
         return static_cast<u32>(line_size);
     }
-  #if defined(__aarch64__) || defined(_M_ARM64)
-    return kArm64DefaultCacheLineBytes;
-  #else
     return kDefaultCacheLineBytes;
-  #endif
 #elif defined(_SC_LEVEL1_DCACHE_LINESIZE)
     const long line_size = sysconf(_SC_LEVEL1_DCACHE_LINESIZE);
     if (std::cmp_greater_equal(line_size, kMinCacheLineBytes) && std::cmp_less_equal(line_size, kMaxCacheLineBytes)) {

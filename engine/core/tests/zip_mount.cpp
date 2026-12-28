@@ -458,6 +458,169 @@ void TestZstdMethod93(const fs::path& root) {
     CHECK(bad_read.error() == VfsError::Corrupt);
 }
 #endif
+
+// Synthetic zero-RAM-backing ByteSource holding a single valid STORE entry of arbitrary size (e.g. 70 MiB),
+// with optional single-byte corruption at a chosen payload offset and ReadAt tracking.
+class SyntheticStoreZipSource final : public io::ByteSource {
+public:
+    SyntheticStoreZipSource(std::string entry_name, u64 payload_size, u8 fill_byte,
+                            Opt<u64> corrupt_payload_offset = std::nullopt, Opt<u32> fake_eocd_cd_size = std::nullopt)
+        : m_payload_size(payload_size), m_fill_byte(fill_byte), m_corrupt_offset(corrupt_payload_offset) {
+        u32 crc = 0u;
+        {
+            std::array<u8, 65536> blk{};
+            blk.fill(fill_byte);
+            u64 rem = payload_size;
+            while (rem > 0u) {
+                const auto chunk = static_cast<uInt>(std::min<u64>(rem, blk.size()));
+                crc = static_cast<u32>(::crc32(crc, blk.data(), chunk));
+                rem -= chunk;
+            }
+        }
+
+        const auto name_len = static_cast<u16>(entry_name.size());
+        const auto sz32 = static_cast<u32>(payload_size);
+        Push32(m_local_hdr, 0x04034B50u);
+        Push16(m_local_hdr, 20u);
+        Push16(m_local_hdr, 0x0800u);
+        Push16(m_local_hdr, 0u); // STORE
+        Push16(m_local_hdr, 0u);
+        Push16(m_local_hdr, 0x0021u);
+        Push32(m_local_hdr, crc);
+        Push32(m_local_hdr, sz32);
+        Push32(m_local_hdr, sz32);
+        Push16(m_local_hdr, name_len);
+        Push16(m_local_hdr, 0u);
+        m_local_hdr.insert(m_local_hdr.end(), entry_name.begin(), entry_name.end());
+
+        m_payload_offset = m_local_hdr.size();
+        m_cd_offset = m_payload_offset + payload_size;
+
+        Push32(m_tail, 0x02014B50u);
+        Push16(m_tail, 20u);
+        Push16(m_tail, 20u);
+        Push16(m_tail, 0x0800u);
+        Push16(m_tail, 0u); // STORE
+        Push16(m_tail, 0u);
+        Push16(m_tail, 0x0021u);
+        Push32(m_tail, crc);
+        Push32(m_tail, sz32);
+        Push32(m_tail, sz32);
+        Push16(m_tail, name_len);
+        Push16(m_tail, 0u);
+        Push16(m_tail, 0u);
+        Push16(m_tail, 0u);
+        Push16(m_tail, 0u);
+        Push32(m_tail, 0u);
+        Push32(m_tail, 0u);
+        m_tail.insert(m_tail.end(), entry_name.begin(), entry_name.end());
+
+        const auto actual_cd_sz = static_cast<u32>(m_tail.size());
+        const u32 eocd_cd_sz = fake_eocd_cd_size.value_or(actual_cd_sz);
+        Push32(m_tail, 0x06054B50u);
+        Push16(m_tail, 0u);
+        Push16(m_tail, 0u);
+        Push16(m_tail, 1u);
+        Push16(m_tail, 1u);
+        Push32(m_tail, eocd_cd_sz);
+        Push32(m_tail, static_cast<u32>(m_cd_offset));
+        Push16(m_tail, 0u);
+
+        m_total_size = m_cd_offset + static_cast<u64>(m_tail.size());
+    }
+
+    [[nodiscard]] u64 size() const noexcept override { return m_total_size; }
+    [[nodiscard]] u64 CdOffset() const noexcept { return m_cd_offset; }
+
+    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, std::span<std::byte> out) const override {
+        if (offset > m_total_size) return std::unexpected(io::ReadError::OutOfRange);
+        const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), m_total_size - offset));
+        max_single_read = std::max(max_single_read, n);
+        total_bytes_read += static_cast<u64>(n);
+        if (offset < m_cd_offset + (m_tail.size() - 22u) && offset + n > m_cd_offset) {
+            saw_cd_read = true;
+        }
+
+        std::memset(out.data(), m_fill_byte, n);
+        CopyRegion(offset, out.first(n), 0u, m_local_hdr);
+        CopyRegion(offset, out.first(n), m_cd_offset, m_tail);
+        if (m_corrupt_offset) {
+            const u64 bad_pos = m_payload_offset + *m_corrupt_offset;
+            if (bad_pos >= offset && bad_pos < offset + static_cast<u64>(n)) {
+                out[static_cast<usize>(bad_pos - offset)] ^= std::byte{0xFFu};
+            }
+        }
+        return n;
+    }
+
+    mutable usize max_single_read = 0u;
+    mutable u64 total_bytes_read = 0u;
+    mutable bool saw_cd_read = false;
+
+private:
+    static void CopyRegion(u64 read_off, std::span<std::byte> dst, u64 reg_off, const std::vector<u8>& src) {
+        const u64 lo = std::max(read_off, reg_off);
+        const u64 hi = std::min(read_off + static_cast<u64>(dst.size()), reg_off + static_cast<u64>(src.size()));
+        if (lo >= hi) return;
+        std::memcpy(dst.data() + static_cast<usize>(lo - read_off), src.data() + static_cast<usize>(lo - reg_off),
+                    static_cast<usize>(hi - lo));
+    }
+
+    std::vector<u8> m_local_hdr;
+    std::vector<u8> m_tail;
+    u64 m_payload_offset = 0u;
+    u64 m_payload_size = 0u;
+    u64 m_cd_offset = 0u;
+    u64 m_total_size = 0u;
+    u8 m_fill_byte = 0u;
+    Opt<u64> m_corrupt_offset;
+};
+
+void TestHardeningDirectoryBudgetAndStreamingStore(const fs::path& root) {
+    // (a) max_directory_bytes enforced BEFORE allocating central-directory memory.
+    MakeZip(root / "cd_budget.zip", {{"a.txt", "alpha", true}, {"b.txt", "beta", true}});
+    CHECK(platform::MakeZipMount(root / "cd_budget.zip", {.max_directory_bytes = 32u}) ==
+          std::unexpected(VfsError::TooLarge));
+
+    auto huge_cd_src = std::make_shared<SyntheticStoreZipSource>("movie.webm", 128u * 1024u, 0x5Au, std::nullopt,
+                                                                 u32{128u * 1024u * 1024u});
+    CHECK(io::MakeZipMount(huge_cd_src, {.max_directory_bytes = usize{64} * 1024u}) ==
+          std::unexpected(VfsError::TooLarge));
+    CHECK(huge_cd_src->total_bytes_read <= usize{65557});
+
+    // (b) 64+ MiB movie limit support: default 64 MiB rejects a 70 MiB STORE entry; MovieCapable (256 MiB) accepts it.
+    constexpr u64 kLargeMovieBytes = u64{70} * core::kBytesPerMiB;
+    auto large_movie_src =
+        std::make_shared<SyntheticStoreZipSource>("assets/movies/intro.webm", kLargeMovieBytes, 0xA5u);
+    CHECK(io::MakeZipMount(large_movie_src) == std::unexpected(VfsError::TooLarge));
+
+    auto movie_mount = io::MakeZipMount(large_movie_src, io::ZipLimits::MovieCapable());
+    REQUIRE(movie_mount.has_value());
+    CHECK((*movie_mount)->Stat("assets/movies/intro.webm")->size == kLargeMovieBytes);
+
+    // (c) Streaming STORE entry reads: bounded 64 KiB CRC32 pre-verification + random-access sliced ByteSource.
+    large_movie_src->max_single_read = 0u;
+    auto opened = (*movie_mount)->Open("assets/movies/intro.webm");
+    REQUIRE(opened.has_value());
+    CHECK((*opened)->size() == kLargeMovieBytes);
+    CHECK(large_movie_src->max_single_read <= usize{64} * 1024u);
+
+    std::array<std::byte, 16> sample{};
+    CHECK((*opened)->ReadAt(0u, sample) == 16u);
+    CHECK(sample[0] == std::byte{0xA5u});
+    CHECK((*opened)->ReadAt(kLargeMovieBytes - 16u, sample) == 16u);
+    CHECK(sample[15] == std::byte{0xA5u});
+    CHECK((*opened)->ReadAt(u64{35} * core::kBytesPerMiB, sample) == 16u);
+    CHECK(sample[7] == std::byte{0xA5u});
+
+    // (d) Corrupt byte in a skipped range of a STORE entry MUST be rejected at Open() before any byte is observed.
+    constexpr u64 kSkippedTestBytes = u64{512} * 1024u;
+    auto corrupt_mid_src = std::make_shared<SyntheticStoreZipSource>("assets/movies/corrupt.webm", kSkippedTestBytes,
+                                                                     0x3Cu, u64{256} * 1024u);
+    auto corrupt_mount = io::MakeZipMount(corrupt_mid_src);
+    REQUIRE(corrupt_mount.has_value());
+    CHECK((*corrupt_mount)->Open("assets/movies/corrupt.webm") == std::unexpected(VfsError::Corrupt));
+}
 } // namespace
 
 TEST_CASE("foundation_host_zip_mount") {
@@ -472,4 +635,5 @@ TEST_CASE("foundation_host_zip_mount") {
 #if !defined(__EMSCRIPTEN__)
     TestZstdMethod93(root);
 #endif
+    TestHardeningDirectoryBudgetAndStreamingStore(root);
 }

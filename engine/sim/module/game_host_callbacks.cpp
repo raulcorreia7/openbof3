@@ -2,13 +2,71 @@
 #include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <cstring>
+#include <mutex>
 
 namespace sim {
 
 namespace internal {
 [[nodiscard]] bool BufferStagedPodEvent(const GameHost* host, PodBoundaryEvent&& ev);
 [[nodiscard]] bool IsStagingHost(const GameHost* host) noexcept;
+
+namespace {
+
+struct HostRewindBinding {
+    const SimRuntime* runtime = nullptr;
+    core::RNGHub* rng = nullptr;
+    bool has_frame_override = false;
+    u64 logical_frame_base = 0u;
+    u64 arena_frame_base = 0u;
+};
+
+struct HostBindingTable {
+    std::mutex mutex{};
+    ankerl::unordered_dense::map<const GameHost*, HostRewindBinding> entries{};
+};
+
+HostBindingTable& Bindings() noexcept {
+    static HostBindingTable table{};
+    return table;
+}
+
+void ObserveHostRng(const GameHost& host, core::RNGHub* rng) {
+    auto& table = Bindings();
+    const std::scoped_lock lock{table.mutex};
+    auto& slot = table.entries[&host];
+    if (slot.runtime != &host.Runtime()) {
+        slot = HostRewindBinding{.runtime = &host.Runtime(), .rng = rng};
+    } else {
+        slot.rng = rng;
+    }
+}
+
+} // namespace
+
+[[nodiscard]] core::RNGHub* LookupObservedHostRng(const GameHost* host) noexcept {
+    if (host == nullptr) return nullptr;
+    auto& table = Bindings();
+    const std::scoped_lock lock{table.mutex};
+    const auto it = table.entries.find(host);
+    if (it == table.entries.end() || it->second.runtime != &host->Runtime()) return nullptr;
+    return it->second.rng;
+}
+
+void SetLogicalFrameIndex(const GameHost& host, u64 frame_index) {
+    const u64 arena_frame = host.Runtime().Memory().FrameBuffers().FrameIndex();
+    auto& table = Bindings();
+    const std::scoped_lock lock{table.mutex};
+    auto& slot = table.entries[&host];
+    if (slot.runtime != &host.Runtime()) {
+        slot = HostRewindBinding{.runtime = &host.Runtime()};
+    }
+    slot.has_frame_override = true;
+    slot.logical_frame_base = frame_index;
+    slot.arena_frame_base = arena_frame;
+}
+
 } // namespace internal
 
 namespace {
@@ -146,12 +204,22 @@ void GameHost::CbUnsubscribeEvent(void* host_ptr, contract::EventSubscription ha
 u64 GameHost::CbFrameIndex(void* host_ptr) {
     if (host_ptr == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    return self.m_runtime.Memory().FrameBuffers().FrameIndex();
+    internal::ObserveHostRng(self, self.m_rng);
+    const u64 arena_frame = self.m_runtime.Memory().FrameBuffers().FrameIndex();
+    auto& table = internal::Bindings();
+    const std::scoped_lock lock{table.mutex};
+    const auto it = table.entries.find(&self);
+    if (it != table.entries.end() && it->second.runtime == &self.m_runtime && it->second.has_frame_override) {
+        const u64 delta = arena_frame >= it->second.arena_frame_base ? (arena_frame - it->second.arena_frame_base) : 0u;
+        return it->second.logical_frame_base + delta;
+    }
+    return arena_frame;
 }
 
 u64 GameHost::CbRngNextU64(void* host_ptr, u64 stream_id) {
     if (host_ptr == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
+    internal::ObserveHostRng(self, self.m_rng);
     if (self.m_rng == nullptr) return 0u;
     const StrID id = stream_id != 0u ? StrID{stream_id} : core::RNGHub::kStreamBattle;
     return self.m_rng->Stream(id).NextU64();

@@ -1,13 +1,12 @@
 #pragma once
 
-// Persistent sandboxed Luau 0.750 scripting host, Factorio two-stage mod loader
-// (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
-
 #include <engine/core/math.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/identity.hpp>
 #include <engine/sim/mod_data.hpp>
+#include <engine/sim/mod_gui.hpp>
 #include <engine/sim/runtime.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -28,6 +27,7 @@ using core::Expected;
 using core::f64;
 using core::FrameArena;
 using core::i32;
+using core::i64;
 using core::Opt;
 using core::Span;
 using core::Str;
@@ -51,10 +51,117 @@ struct LuauQuotas {
 
 struct ModScriptSet {
     Str mod_id;
+    Str version;
+    core::SHA256Digest content_sha256{};
+    Str settings_luau;
+    Str settings_updates_luau;
+    Str settings_final_fixes_luau;
     Str data_luau;
     Str data_updates_luau;
     Str data_final_fixes_luau;
     Str control_luau;
+};
+
+enum class ModSettingScope : u8 {
+    Startup = 0,
+    RuntimeGlobal = 1,
+    RuntimePerUser = 2,
+};
+
+enum class ModSettingKind : u8 {
+    Bool = 0,
+    Int = 1,
+    Double = 2,
+    String = 3,
+};
+
+using ModSettingValue = std::variant<bool, i64, f64, Str>;
+using ModSettingValues = ankerl::unordered_dense::map<Str, ModSettingValue>;
+
+struct ModSettingSpec {
+    Str id;
+    Str owner_mod;
+    ModSettingScope scope = ModSettingScope::Startup;
+    ModSettingKind kind = ModSettingKind::Bool;
+    ModSettingValue default_value{false};
+    Opt<f64> min_value{};
+    Opt<f64> max_value{};
+    std::vector<Str> allowed_values{};
+    Str order{};
+};
+
+struct ModSettingsStore {
+    std::vector<ModSettingSpec> specs{};
+    ModSettingValues startup_values{};
+    ModSettingValues runtime_global_values{};
+    ModSettingValues runtime_per_user_values{};
+    bool startup_frozen = false;
+
+    [[nodiscard]] const ModSettingSpec* FindSpec(StrView id) const noexcept;
+    [[nodiscard]] const ModSettingValue* FindStartup(StrView id) const noexcept;
+    [[nodiscard]] const ModSettingValue* FindRuntimeGlobal(StrView id) const noexcept;
+    [[nodiscard]] const ModSettingValue* FindRuntimePerUser(StrView id) const noexcept;
+    [[nodiscard]] std::vector<core::byte> CanonicalStartupBytes() const;
+    [[nodiscard]] std::vector<core::byte> CanonicalRuntimeGlobalBytes() const;
+    void Clear() noexcept;
+};
+
+struct PrototypeCollision {
+    Str category;
+    Str id;
+    Str previous_owner;
+    Str new_owner;
+};
+
+struct PrototypeRegistryEntry {
+    Str category;
+    Str string_id;
+    u32 numeric_id = 0u;
+    bool active = true;
+};
+
+class PrototypeDb;
+
+class PrototypeRegistryMap {
+public:
+    void SyncFromPrototypes(const PrototypeDb& db);
+
+    [[nodiscard]] Opt<u32> FindNumericId(StrView category, StrView string_id) const noexcept;
+    [[nodiscard]] Opt<StrView> FindStringId(StrView category, u32 numeric_id) const noexcept;
+    [[nodiscard]] bool IsActive(StrView category, StrView string_id) const noexcept;
+    [[nodiscard]] usize ActiveCount() const noexcept;
+    [[nodiscard]] usize TotalCount() const noexcept;
+    [[nodiscard]] std::vector<PrototypeRegistryEntry> Entries() const;
+    [[nodiscard]] std::vector<core::byte> CanonicalBytes() const;
+    [[nodiscard]] core::SHA256Digest Digest() const;
+    void Clear() noexcept;
+
+private:
+    struct CategoryTable {
+        u32 next_id = 1u;
+        ankerl::unordered_dense::map<Str, u32> str_to_num{};
+        ankerl::unordered_dense::map<u32, Str> num_to_str{};
+        ankerl::unordered_dense::map<Str, bool> active{};
+    };
+
+    ankerl::unordered_dense::map<Str, CategoryTable> m_categories{};
+};
+
+struct ModChangeEntry {
+    Str mod_id;
+    Opt<Str> old_version{};
+    Opt<Str> new_version{};
+};
+
+struct ConfigurationChangeData {
+    std::vector<ModChangeEntry> mod_changes{};
+    bool startup_settings_changed = false;
+};
+
+struct ModCommandInfo {
+    Str name;
+    Str help;
+    Str owner_mod;
 };
 
 enum class PrototypeNodeKind : u8 {
@@ -84,7 +191,6 @@ struct PrototypeTableEntry {
     u32 value_node = 0u;
 };
 
-// Contiguous flat arena storing nested tables and arrays inside a PrototypeRecord without node-based maps.
 struct PrototypeTree {
     std::vector<PrototypeNode> nodes{};
     std::vector<u32> array_items{};
@@ -130,7 +236,6 @@ struct PrototypeRecord {
     [[nodiscard]] const PrototypeNode* FindNested(StrView field) const noexcept;
 };
 
-// Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
 class PrototypeDb {
 public:
     PrototypeDb();
@@ -148,6 +253,7 @@ public:
     [[nodiscard]] std::vector<Str> Categories() const;
     [[nodiscard]] std::vector<Str> Ids(StrView category) const;
     [[nodiscard]] usize TotalCount() const noexcept;
+    [[nodiscard]] Span<const PrototypeCollision> Collisions() const noexcept;
     void Freeze() noexcept;
     [[nodiscard]] bool Frozen() const noexcept;
     void clear();
@@ -157,7 +263,6 @@ private:
     core::HeapBox<Impl> m_impl;
 };
 
-// Zero-alloc inline/FrameArena-backed tag for LuauRuleContext.
 class RuleTag {
 public:
     static constexpr usize kInlineCapacity = 64u;
@@ -184,7 +289,6 @@ private:
     core::VirtualArena* m_arena = nullptr;
 };
 
-// Zero-alloc inline/FrameArena-backed key/value parameter list for LuauRuleContext.
 class RuleParamList {
 public:
     static constexpr usize kInlineEntries = 16u;
@@ -232,14 +336,12 @@ private:
     usize m_key_used = 0;
 };
 
-// Shared C++/Luau rule context for RulePipeline<LuauRuleContext> (zero heap allocations).
 struct LuauRuleContext {
     f64 value = 0.0;
     RuleTag tag{};
     RuleParamList params{};
 };
 
-// Generic named event for EventQueue <-> Luau bridge.
 struct LuauNamedEvent {
     StrID name{};
     f64 payload = 0.0;
@@ -266,66 +368,86 @@ public:
     LuauHost(const LuauHost&) = delete;
     LuauHost& operator=(const LuauHost&) = delete;
 
-    // Discard script environments and their registrations, keeping the world and quotas.
     void Reset();
 
-    // Exposes a sandboxed host function inside every mod environment under table_name.fn_name.
     void RegisterHostFunction(StrView table_name, StrView fn_name, LuauHostFn fn);
 
-    // Associates a read-only VFS mount with a mod_id for cycle-checked intra-pack require().
     void SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount);
 
-    // Observes events emitted or triggered by scripts via events.emit / events.trigger.
     void SetScriptEventHook(ScriptEventHook hook);
 
-    // Dispatches a structured event immediately to all Luau subscribers without invoking ScriptEventHook.
+    // Does not invoke ScriptEventHook.
     void DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields);
 
-    // Evaluates a sandboxed Luau chunk inside a mod's isolated environment.
     [[nodiscard]] Expected<void, LuauError> EvalModChunk(StrView mod_id, StrView chunk_name, StrView source);
 
-    // Factorio Stage 1 (Data): runs data.luau -> data-updates.luau -> data-final-fixes.luau in pack order.
-    [[nodiscard]] Expected<void, LuauError> RunStage1Data(Span<const ModScriptSet> ordered_mods);
+    // Startup settings freeze before Stage 1; reading user values during Stage 0 is forbidden.
+    [[nodiscard]] Expected<void, LuauError> RunStage0Settings(Span<const ModScriptSet> ordered_mods,
+                                                              const ModSettingValues& user_overrides = {});
 
-    // Factorio Stage 2 (Runtime): runs control.luau per pack with isolated saves.mods[mod_id].
+    [[nodiscard]] Expected<void, LuauError> RunStage1Data(Span<const ModScriptSet> ordered_mods);
+    [[nodiscard]] Expected<void, LuauError> RunStage1Data(const PrototypeDb& base_prototypes,
+                                                          Span<const ModScriptSet> ordered_mods);
+
     [[nodiscard]] Expected<void, LuauError> RunStage2Control(Span<const ModScriptSet> ordered_mods,
                                                              const ControlActivation& activation = {});
 
-    // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
-    // Transactional: safely rolls back to the previous live environment, hooks, rules, and saves on syntax or runtime
-    // error.
+    // Atomic: leaves live state untouched on failure.
+    [[nodiscard]] Expected<void, LuauError> RunAllStagesAtomic(const PrototypeDb& base_prototypes,
+                                                               Span<const ModScriptSet> ordered_mods,
+                                                               const ModSettingValues& setting_values = {},
+                                                               const ControlActivation& activation = {});
+
+    // Transactional single-mod reload preserving saves.mods[mod_id] and world state.
     [[nodiscard]] Expected<void, LuauError> ReloadMod(StrView mod_id, StrView new_control_source);
 
-    // Reload from an explicit mount table. No host paths or persistent I/O state.
     [[nodiscard]] Expected<void, LuauError> ReloadModFromFile(StrView mod_id, const io::Vfs& files, StrView path);
 
     [[nodiscard]] u64 ReloadGeneration(StrView mod_id) const noexcept;
 
-    // Returns and clears the oldest diagnostic from a failed or quarantined Luau rule.
+    [[nodiscard]] Expected<void, LuauError> DispatchOnInit();
+    [[nodiscard]] Expected<void, LuauError> DispatchOnLoad();
+    [[nodiscard]] Expected<void, LuauError> DispatchOnConfigurationChanged(const ConfigurationChangeData& diff);
+    [[nodiscard]] const ConfigurationChangeData& LastConfigurationChange() const noexcept;
+
+    [[nodiscard]] u64 CurrentTick() const noexcept;
+    void SetCurrentTick(u64 tick) noexcept;
+
+    [[nodiscard]] Expected<Str, LuauError> ExecuteCommand(StrView name, StrView arg = {});
+    [[nodiscard]] std::vector<ModCommandInfo> Commands() const;
+
+    [[nodiscard]] const ModGuiTree& GuiTree() const noexcept;
+    [[nodiscard]] Expected<bool, LuauError> DispatchGuiEvent(const ModGuiEvent& event);
+
+    [[nodiscard]] const ModSettingsStore& Settings() const noexcept;
+    [[nodiscard]] Expected<void, LuauError> SetRuntimeGlobalSetting(StrView id, ModSettingValue value);
+    [[nodiscard]] Expected<void, LuauError> SetRuntimePerUserSetting(StrView id, ModSettingValue value);
+    [[nodiscard]] const PrototypeRegistryMap& RegistryMap() const noexcept;
+    [[nodiscard]] const SimulationIdentity& Identity() const noexcept;
+
+    void SeedRng(u64 seed) noexcept;
+
     [[nodiscard]] Opt<LuauError> TakeRuleError();
 
     // A copy keeps menu state independent of registry references across script reload.
     [[nodiscard]] std::vector<LuauOption> Options(StrView mod_id) const;
     [[nodiscard]] Expected<Str, LuauError> ActivateOption(StrView mod_id, StrView id, i32 value = 0);
 
-    // Flushes all live mod save tables into SimRuntime::ModSaves().
     void PersistModSaves();
-    // Refresh live saves.get() after restoring a state snapshot.
+    [[nodiscard]] Expected<void, LuauError> TryPersistModSaves();
+    [[nodiscard]] Expected<std::vector<core::byte>, LuauError> SerializeModStorage(StrView mod_id) const;
+    // Refresh live saves.get() and storage after restoring a state snapshot.
     void RestoreModSaves();
-    // Monotonic count of committed live save changes since construction.
     [[nodiscard]] u64 SaveRevision() const noexcept;
 
     [[nodiscard]] PrototypeDb& Prototypes() noexcept;
     [[nodiscard]] const PrototypeDb& Prototypes() const noexcept;
     [[nodiscard]] usize MemoryUsed() const noexcept;
 
-    // Emits strict .d.luau definitions for the sandbox API.
     [[nodiscard]] static Str EmitDts(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 
-    // Emits Markdown scripting documentation covering sandbox APIs.
     [[nodiscard]] static Str EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 
-    // Validates Luau source syntax using Luau's Ast parser.
     [[nodiscard]] static Expected<void, LuauError> ValidateLuauSyntax(StrView source);
 
     struct Impl;

@@ -37,7 +37,14 @@ public:
         bool operator==(const Overlap&) const = default;
     };
 
+    struct Slot {
+        mount_id id;
+        core::i64 priority; // wider than the explicit range so automatic levels cannot overflow
+        std::shared_ptr<const Mount> provider;
+    };
+
     [[nodiscard]] bool empty() const noexcept { return m_slots.empty(); }
+    [[nodiscard]] std::span<const Slot> Mounts() const noexcept { return m_slots; }
 
     mount_id Add(std::shared_ptr<const Mount> provider, core::i32 priority);
     // Above every current mount, so a later mount wins. Automatic levels may rise past INT32_MAX.
@@ -79,11 +86,6 @@ public:
     [[nodiscard]] std::expected<std::vector<Overlap>, VfsError> Overlaps() const;
 
 private:
-    struct Slot {
-        mount_id id;
-        core::i64 priority; // wider than the explicit range so automatic levels cannot overflow
-        std::shared_ptr<const Mount> provider;
-    };
     struct Claim;
     std::expected<Resolution, VfsError> ResolveCanonical(const std::string& path) const;
 

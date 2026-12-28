@@ -43,6 +43,7 @@ constexpr ui::ChromeRect kMinigameHudRect{16.0f, 14.0f, 288.0f, 28.0f};
 constexpr f32 kHudTextPaddingX = 8.0f;
 constexpr f32 kHudTextPaddingY = 8.0f;
 constexpr f32 kHudTextHeightPx = 9.0f;
+constexpr f32 kCompactHudFontPx = 7.5f;
 
 [[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
     if (c.r == 0.0f && c.g == 0.0f && c.b == 0.0f) return kWorldClearColor;
@@ -108,11 +109,96 @@ constexpr f32 kHudTextHeightPx = 9.0f;
     return FormatStack<kStackTextCap>("Skill #{}", skill_id);
 }
 
-void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* content,
-                               const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
-                               const ViewportCanvas& canvas, const ui::SkinPalette& pal, u32 viewport_w,
-                               u32 viewport_h) {
+struct VictoryDrawCtx {
+    const BattleScene& battle;
+    const GameContent* content = nullptr;
+    const ui::RetailUiPresenter& presenter;
+    ui::UiDrawBatch& out;
+    ui::WindowSkin skin{};
+    const ViewportCanvas& canvas;
+    const ui::SkinPalette& pal;
+    u32 viewport_w = 0u;
+    u32 viewport_h = 0u;
+    u32 text_layer = 0u;
+};
+
+void RenderBattleVictoryLevelUps(const VictoryDrawCtx& ctx) {
     constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kBodyFontPx = 9.0f;
+    constexpr f32 kTitleFontPx = 10.0f;
+    constexpr f32 kVicTextX = 56.0f;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicLevelStartY = 90.0f;
+    constexpr f32 kVicLevelStepY = 22.0f;
+    constexpr f32 kVicGainOffsetY = 10.0f;
+    constexpr f32 kVicSkillY = 144.0f;
+    constexpr usize kMaxLevelUpLines = 2u;
+    constexpr u32 kPagePeriodTicks = 90u;
+
+    const auto& level_ups = ctx.battle.level_ups;
+    const usize pages = std::max<usize>(1u, (level_ups.size() + kMaxLevelUpLines - 1u) / kMaxLevelUpLines);
+    const usize page = pages > 1u ? ((ctx.battle.anim_tick / kPagePeriodTicks) % pages) : 0u;
+    const usize start = page * kMaxLevelUpLines;
+    const usize end = std::min(level_ups.size(), start + kMaxLevelUpLines);
+    const auto title = pages > 1u ? FormatStack("Level Up! ({}/{})", page + 1u, pages) : FormatStack("Level Up!");
+    (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicTitleY, kTitleFontPx, title.View(), ctx.pal.accent,
+                                 ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+    StackText<kStackTextCap> learned_skill{};
+    for (usize i = start; i < end; ++i) {
+        const auto& lu = level_ups[i];
+        const f32 base_y = kVicLevelStartY + static_cast<f32>(i - start) * kVicLevelStepY;
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, base_y, kBodyFontPx,
+                                     FormatStack("{} LV {} -> {}", lu.name, lu.previous_level, lu.new_level).View(),
+                                     ctx.pal.accent, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+        const auto gains = FormatStack("HP+{} AP+{} P+{} D+{} A+{} I+{}", lu.hp_gain, lu.ap_gain, lu.pwr_gain,
+                                       lu.def_gain, lu.agl_gain, lu.int_gain);
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, base_y + kVicGainOffsetY, kSmallFontPx,
+                                     gains.View(), ctx.pal.text, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+        if (learned_skill.len == 0u && !lu.unlocked_skills.empty()) {
+            const auto skill_name = ResolveBattleSkillName(ctx.content, lu.unlocked_skills[0]);
+            learned_skill = FormatStack("Learned {}!", skill_name.View());
+        }
+    }
+    if (learned_skill.len > 0u) {
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicSkillY, kSmallFontPx, learned_skill.View(),
+                                     ctx.pal.accent, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+    }
+}
+
+void RenderBattleVictoryDrops(const VictoryDrawCtx& ctx) {
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kBodyFontPx = 9.0f;
+    constexpr f32 kTitleFontPx = 10.0f;
+    constexpr f32 kVicTextX = 56.0f;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicBodyY = 92.0f;
+    constexpr f32 kVicDropStartY = 108.0f;
+    constexpr f32 kVicDropStepY = 12.0f;
+    constexpr usize kMaxDropLines = 2u;
+    constexpr u32 kPagePeriodTicks = 90u;
+
+    const auto& drops = ctx.battle.end_state.rewards.drops;
+    const usize pages = std::max<usize>(1u, (drops.size() + kMaxDropLines - 1u) / kMaxDropLines);
+    const usize page = pages > 1u ? ((ctx.battle.anim_tick / kPagePeriodTicks) % pages) : 0u;
+    const usize start = page * kMaxDropLines;
+    const usize end = std::min(drops.size(), start + kMaxDropLines);
+    const auto spoils_title =
+        pages > 1u ? FormatStack("Spoils of Battle ({}/{})", page + 1u, pages) : FormatStack("Spoils of Battle");
+    (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicTitleY, kTitleFontPx, spoils_title.View(),
+                                 ctx.pal.accent, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+    (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicBodyY, kBodyFontPx,
+                                 FormatStack("Zenny: +{} Z", ctx.battle.end_state.rewards.total_zenny).View(),
+                                 ctx.pal.text, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+    for (usize i = start; i < end; ++i) {
+        const f32 dy = kVicDropStartY + static_cast<f32>(i - start) * kVicDropStepY;
+        const auto drop_name = ResolveBattleDropName(ctx.content, drops[i].first);
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, dy, kSmallFontPx,
+                                     FormatStack("Found: {}!", drop_name.View()).View(), ctx.pal.accent, ctx.text_layer,
+                                     ctx.viewport_w, ctx.viewport_h);
+    }
+}
+
+void RenderBattleVictoryWindow(const VictoryDrawCtx& ctx) {
     constexpr f32 kBodyFontPx = 9.0f;
     constexpr f32 kTitleFontPx = 10.0f;
     constexpr u32 kOverlayLayerOffset = 3u;
@@ -120,63 +206,21 @@ void RenderBattleVictoryWindow(const BattleScene& battle, const GameContent* con
     constexpr f32 kVicTextX = 56.0f;
     constexpr f32 kVicTitleY = 70.0f;
     constexpr f32 kVicBodyY = 92.0f;
-    constexpr f32 kVicDropStartY = 108.0f;
-    constexpr f32 kVicDropStepY = 12.0f;
-    constexpr usize kMaxDropLines = 2u;
-    constexpr f32 kVicLevelStartY = 90.0f;
-    constexpr f32 kVicLevelStepY = 22.0f;
-    constexpr f32 kVicGainOffsetY = 10.0f;
-    constexpr f32 kVicSkillY = 144.0f;
-    constexpr usize kMaxLevelUpLines = 2u;
-    const u32 text_layer = ui::kDefaultTextLayer + kOverlayLayerOffset;
 
-    presenter.DrawWindow(out, skin, canvas, kVicRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
-    if (battle.end_state.step == story::battle::VictoryStep::ExpSplit) {
-        (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Victory!", pal.accent, text_layer,
-                                 viewport_w, viewport_h);
-        (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
-                                 FormatStack("EXP Gained: {}", battle.end_state.rewards.total_xp).View(), pal.text,
-                                 text_layer, viewport_w, viewport_h);
+    ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, kVicRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
+    if (ctx.battle.end_state.step == story::battle::VictoryStep::ExpSplit) {
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Victory!",
+                                     ctx.pal.accent, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
+        (void)ctx.presenter.DrawText(ctx.out, ctx.canvas, kVicTextX, kVicBodyY, kBodyFontPx,
+                                     FormatStack("EXP Gained: {}", ctx.battle.end_state.rewards.total_xp).View(),
+                                     ctx.pal.text, ctx.text_layer, ctx.viewport_w, ctx.viewport_h);
         return;
     }
-    if (battle.end_state.step == story::battle::VictoryStep::LevelUp) {
-        (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Level Up!", pal.accent, text_layer,
-                                 viewport_w, viewport_h);
-        StackText<kStackTextCap> learned_skill{};
-        for (usize i = 0u; i < std::min<usize>(battle.level_ups.size(), kMaxLevelUpLines); ++i) {
-            const auto& lu = battle.level_ups[i];
-            const f32 base_y = kVicLevelStartY + static_cast<f32>(i) * kVicLevelStepY;
-            (void)presenter.DrawText(out, canvas, kVicTextX, base_y, kBodyFontPx,
-                                     FormatStack("{} LV {} -> {}", lu.name, lu.previous_level, lu.new_level).View(),
-                                     pal.accent, text_layer, viewport_w, viewport_h);
-            const auto gains = FormatStack("HP+{} AP+{} P+{} D+{} A+{} I+{}", lu.hp_gain, lu.ap_gain, lu.pwr_gain,
-                                           lu.def_gain, lu.agl_gain, lu.int_gain);
-            (void)presenter.DrawText(out, canvas, kVicTextX, base_y + kVicGainOffsetY, kSmallFontPx, gains.View(),
-                                     pal.text, text_layer, viewport_w, viewport_h);
-            if (learned_skill.len == 0u && !lu.unlocked_skills.empty()) {
-                const auto skill_name = ResolveBattleSkillName(content, lu.unlocked_skills[0]);
-                learned_skill = FormatStack("Learned {}!", skill_name.View());
-            }
-        }
-        if (learned_skill.len > 0u) {
-            (void)presenter.DrawText(out, canvas, kVicTextX, kVicSkillY, kSmallFontPx, learned_skill.View(), pal.accent,
-                                     text_layer, viewport_w, viewport_h);
-        }
+    if (ctx.battle.end_state.step == story::battle::VictoryStep::LevelUp) {
+        RenderBattleVictoryLevelUps(ctx);
         return;
     }
-    (void)presenter.DrawText(out, canvas, kVicTextX, kVicTitleY, kTitleFontPx, "Spoils of Battle", pal.accent,
-                             text_layer, viewport_w, viewport_h);
-    (void)presenter.DrawText(out, canvas, kVicTextX, kVicBodyY, kBodyFontPx,
-                             FormatStack("Zenny: +{} Z", battle.end_state.rewards.total_zenny).View(), pal.text,
-                             text_layer, viewport_w, viewport_h);
-    const auto& drops = battle.end_state.rewards.drops;
-    for (usize i = 0u; i < std::min<usize>(drops.size(), kMaxDropLines); ++i) {
-        const f32 dy = kVicDropStartY + static_cast<f32>(i) * kVicDropStepY;
-        const auto drop_name = ResolveBattleDropName(content, drops[i].first);
-        (void)presenter.DrawText(out, canvas, kVicTextX, dy, kSmallFontPx,
-                                 FormatStack("Found: {}!", drop_name.View()).View(), pal.accent, text_layer, viewport_w,
-                                 viewport_h);
-    }
+    RenderBattleVictoryDrops(ctx);
 }
 
 } // namespace
@@ -202,9 +246,17 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
         presenter.DrawWindow(out, skin, canvas, kExamineRect, ui::kDefaultWindowLayer + 2u);
         (void)presenter.DrawText(out, canvas, kExamineTextX, kExamineTextY, kSmallFontPx, battle.examine_report,
                                  pal.accent, ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        if (battle.examine_report.find("Skill") != Str::npos || battle.examine_report.find("Learn") != Str::npos) {
+            constexpr f32 kLearnTextX = 246.0f;
+            constexpr f32 kLearnFontPx = 7.0f;
+            (void)presenter.DrawText(out, canvas, kLearnTextX, kExamineTextY, kLearnFontPx, "[LEARN]", kWhiteColor,
+                                     ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
+        }
     }
     if (battle.phase == BattlePhase::Victory) {
-        RenderBattleVictoryWindow(battle, content, presenter, out, skin, canvas, pal, viewport_w, viewport_h);
+        const VictoryDrawCtx ctx{battle, content, presenter,  out,        skin,
+                                 canvas, pal,     viewport_w, viewport_h, ui::kDefaultTextLayer + kOverlayLayerOffset};
+        RenderBattleVictoryWindow(ctx);
     } else if (battle.phase == BattlePhase::Defeat) {
         presenter.DrawWindow(out, skin, canvas, kDefRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
         (void)presenter.DrawText(out, canvas, kDefTitleX, kDefTitleY, kGameOverFontPx, "Game Over", kHurtFlashColor,
@@ -310,13 +362,31 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
                                               kMinigameHudRect, ui::kDefaultWindowLayer);
     const f32 tension = std::clamp(fishing.controller.Tension(), 0.0f, 1.0f);
     const auto tension_pct = static_cast<u32>(std::lround(tension * kPercentScale));
-    const auto line =
-        FormatStack("Spot {}  {}  Fish:{}  Tension:{}%", fishing.controller.ActiveSpot() + 1u,
-                    FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.ActiveFish().size(), tension_pct);
+    const auto depth_pct =
+        static_cast<u32>(std::lround(std::clamp(fishing.controller.LureDepth(), 0.0f, 1.0f) * kPercentScale));
+    const auto line = FormatStack("Spot {} {} R#{} L#{} D:{}% Fish:{} T:{}%", fishing.controller.ActiveSpot() + 1u,
+                                  FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.SelectedRodId(),
+                                  fishing.controller.SelectedLureId(), depth_pct,
+                                  fishing.controller.ActiveFish().size(), tension_pct);
     (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
                                                   kMinigameHudRect.x + kHudTextPaddingX,
-                                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(),
+                                                  kMinigameHudRect.y + kHudTextPaddingY, kCompactHudFontPx, line.View(),
                                                   kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+    StrView fish_prompt = "Confirm: Next";
+    if (fishing.controller.Phase() == field::FishingPhase::CastRadar) {
+        fish_prompt = "Cast";
+    } else if (fishing.controller.Phase() == field::FishingPhase::UnderwaterWait) {
+        fish_prompt = "Tech Rhythm";
+    } else if (fishing.controller.Phase() == field::FishingPhase::HookedReel) {
+        fish_prompt = "Reel / Slack";
+    }
+    const std::array<ui::RetailUiPresenter::FooterHint, 2> fish_hints{{
+        {"[X]", fish_prompt},
+        {"[Menu]", "Exit"},
+    }};
+    m_render_subhost->ui_presenter.DrawFooterHints(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                                   fish_hints, ui::kDefaultWindowLayer + 2u, m_viewport_w,
+                                                   m_viewport_h);
     constexpr ui::ChromeRect kTensionGaugeRect{22.0f, 34.0f, 120.0f, 5.0f};
     constexpr sdk::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
     constexpr ui::ChromeRect kAnglerRect{24.0f, 140.0f, 44.0f, 56.0f};
@@ -376,6 +446,22 @@ void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
                                                   kMinigameHudRect.x + kHudTextPaddingX,
                                                   kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(),
                                                   kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+    u32 completed_expeditions = 0u;
+    for (const auto& exp : village.controller.ActiveExpeditions()) {
+        if (exp.completed) ++completed_expeditions;
+    }
+    if (completed_expeditions > 0u) {
+        constexpr ui::ChromeRect kReadyBadgeRect{206.0f, 46.0f, 98.0f, 16.0f};
+        constexpr f32 kReadyBadgePadX = 6.0f;
+        constexpr f32 kReadyBadgePadY = 4.0f;
+        m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                                  kReadyBadgeRect, ui::kDefaultWindowLayer + 2u);
+        (void)m_render_subhost->ui_presenter.DrawText(
+            m_render_subhost->scratch.ui_batch, canvas, kReadyBadgeRect.x + kReadyBadgePadX,
+            kReadyBadgeRect.y + kReadyBadgePadY, kCompactHudFontPx,
+            FormatStack("EXP READY: {}", completed_expeditions).View(),
+            ui::LookupSkinPalette(ActiveWindowSkin()).accent, ui::kDefaultTextLayer + 2u, m_viewport_w, m_viewport_h);
+    }
     const usize fairy_vis = std::min<usize>(std::max<usize>(1u, village.controller.FairyCount()), kMaxVisibleFairies);
     for (usize fi = 0u; fi < fairy_vis; ++fi) {
         (void)m_render_subhost->ui_presenter.DrawArtSprite(
@@ -454,7 +540,7 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     const OverlayFramePlan plan = BuildCurrentOverlayPlan(false);
     const extras::ExtraHudOverlayLayout layout =
         extras::BuildExtraHudOverlayLayout(plan, m_enhanced, m_scaling_state, m_toast, QueryActiveBossHudInfo(*this));
-    if (!layout.show_dt_badge && !layout.show_toast && !layout.show_boss_bar) return;
+    if (!layout.show_dt_badge && !layout.show_encounter_badge && !layout.show_toast && !layout.show_boss_bar) return;
 
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     const ui::WindowSkin skin = ActiveWindowSkin();
@@ -464,6 +550,15 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     constexpr f32 kBadgePadX = 6.0f;
     constexpr f32 kBadgePadY = 4.0f;
     constexpr f32 kBossTextPadY = 3.0f;
+
+    if (layout.show_encounter_badge) {
+        const ui::ChromeRect rect{layout.encounter_rect.x, layout.encounter_rect.y, layout.encounter_rect.w,
+                                  layout.encounter_rect.h};
+        m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+                                                      layout.encounter_text.View(), kWhiteColor, kOverlayTextLayer,
+                                                      m_viewport_w, m_viewport_h);
+    }
 
     if (layout.show_dt_badge) {
         const ui::ChromeRect rect{layout.dt_rect.x, layout.dt_rect.y, layout.dt_rect.w, layout.dt_rect.h};
