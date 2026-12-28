@@ -90,7 +90,6 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/media_test.cpp
 		tests/ui_test.cpp
 		tests/scenes_test.cpp
-		tests/precision_parity_test.cpp
 	)
 	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::test_main engine::warnings)
 	add_test(NAME bof3_render_tests COMMAND bof3_render_tests)

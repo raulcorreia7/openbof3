@@ -1,4 +1,5 @@
 #include <engine/core/crash_report.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/core/zip/writer.hpp>
 
 #include <algorithm>
@@ -14,7 +15,6 @@ namespace {
 constexpr usize kMaxBundleIdLength = 128u;
 constexpr usize kFixedZipEntryCount = 3u;
 constexpr usize kIssueMarkdownReserveBytes = 256u;
-constexpr usize kCrashMetaReserveBytes = 160u;
 
 [[nodiscard]] bool IsValidBundleId(StrView id) noexcept {
     if (id.empty() || id.size() > kMaxBundleIdLength || id == "." || id == ".." || id.contains("..")) return false;
@@ -109,20 +109,13 @@ struct SanitizedReportFields {
 }
 
 [[nodiscard]] Str BuildCrashMetaToml(const SanitizedReportFields& f) {
-    Str meta;
-    meta.reserve(kCrashMetaReserveBytes);
-    meta += "bundle_id = \"";
-    meta += f.bundle_id;
-    meta += "\"\napp_name = \"";
-    meta += f.app_name;
-    meta += "\"\napp_version = \"";
-    meta += f.app_version;
-    meta += "\"\nplatform = \"";
-    meta += f.platform;
-    meta += "\"\nomitted_attachments = ";
-    AppendInt(meta, f.omitted);
-    meta += '\n';
-    return meta;
+    toml::Table meta;
+    meta.Set("bundle_id", toml::Value{f.bundle_id});
+    meta.Set("app_name", toml::Value{f.app_name});
+    meta.Set("app_version", toml::Value{f.app_version});
+    meta.Set("platform", toml::Value{f.platform});
+    meta.Set("omitted_attachments", toml::Value{static_cast<i64>(f.omitted)});
+    return toml::Serialize(meta);
 }
 
 [[nodiscard]] SanitizedReportFields SanitizeReportInput(StrView bundle_id, const CrashReportInput& input) {

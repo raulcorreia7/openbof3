@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bof3/assets/schema/ui_art.hpp>
+#include <engine/core/math/primitives_2d.hpp>
 #include <engine/core/strings.hpp>
 
 #include <deque>
@@ -49,12 +50,7 @@ struct SkinPalette {
     sdk::ColorRGBA backdrop;
 };
 
-struct ChromeRect {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 w = 0.0f;
-    f32 h = 0.0f;
-};
+using ChromeRect = ::core::Rect;
 
 inline constexpr sdk::ColorRGBA kDefaultClearColor{0.03f, 0.04f, 0.08f, 1.0f};
 inline constexpr u32 kDefaultBackdropLayer = 4u;

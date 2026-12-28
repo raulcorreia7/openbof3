@@ -46,26 +46,11 @@ inline bool ValidDirectoryState(u32 state) noexcept {
     return masked == kBlockStateInUseMask || masked == kMemcardStateFree;
 }
 
-inline constexpr u32 kByteMask = 0xFFU;
-inline constexpr u32 kBitsPerByte = 8U;
-inline constexpr u32 kBytesPerWord = 4U;
-
-inline void WriteLe16(std::byte* dst, u16 value) noexcept {
-    dst[0] = static_cast<std::byte>(value & kByteMask);
-    dst[1] = static_cast<std::byte>((value >> kBitsPerByte) & kByteMask);
-}
-
-inline void WriteLe32(std::byte* dst, u32 value) noexcept {
-    for (u32 i = 0; i < kBytesPerWord; ++i) {
-        dst[i] = static_cast<std::byte>((value >> (i * kBitsPerByte)) & kByteMask);
-    }
-}
-
 inline void WriteDirFrame(std::byte* frame, u32 state, u32 size, u16 next, std::string_view name) noexcept {
     std::memset(frame, 0, kMemcardFrameSize);
-    WriteLe32(frame, state);
-    WriteLe32(frame + kDirSizeOffset, size);
-    WriteLe16(frame + kDirNextOffset, next);
+    ::core::StoreLe<u32>(frame, state);
+    ::core::StoreLe<u32>(frame + kDirSizeOffset, size);
+    ::core::StoreLe<u16>(frame + kDirNextOffset, next);
     const usize copy_size = std::min(name.size(), kMemcardSlotNameBytes);
     if (copy_size > 0U) {
         std::memcpy(frame + kDirNameOffset, name.data(), copy_size);

@@ -10,7 +10,7 @@ if(ENGINE_CONTENT_DATA)
 			data/addon.hpp
 			data/campaign.hpp
 		PUBLIC_LIBS engine::scalars
-		PRIVATE_LIBS yyjson::yyjson
+		PRIVATE_LIBS engine::text_codecs
 		NO_WARNINGS
 	)
 endif()

@@ -5,6 +5,7 @@
 
 #include <bof3/extras/enhanced_settings.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
+#include <engine/core/math/primitives_2d.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -71,12 +72,7 @@ struct OverlayFramePlan {
     return plan;
 }
 
-struct ExtraHudRect {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 w = 0.0f;
-    f32 h = 0.0f;
-};
+using ExtraHudRect = ::core::Rect;
 
 struct ExtraHudTextBuf {
     static constexpr usize kCapacity = 96u;

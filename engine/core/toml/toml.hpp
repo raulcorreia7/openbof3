@@ -19,6 +19,7 @@ struct Table {
     std::vector<std::pair<Str, Value>> entries;
 
     [[nodiscard]] const Value* find(StrView key) const noexcept;
+    [[nodiscard]] Value* find(StrView key) noexcept;
     [[nodiscard]] Opt<bool> GetBool(StrView key) const noexcept;
     [[nodiscard]] Opt<i64> GetI64(StrView key) const noexcept;
     [[nodiscard]] Opt<f64> GetF64(StrView key) const noexcept;
@@ -27,6 +28,8 @@ struct Table {
     [[nodiscard]] const Table* GetTable(StrView key) const noexcept;
 
     void Set(StrView key, Value val);
+    [[nodiscard]] Table& EnsureTable(StrView dotted_path);
+    void MergeFrom(const Table& src);
 };
 
 struct Value {
@@ -47,6 +50,7 @@ struct Value {
     [[nodiscard]] Opt<StrView> AsString() const noexcept;
     [[nodiscard]] const Array* AsArray() const noexcept;
     [[nodiscard]] const Table* AsTable() const noexcept;
+    [[nodiscard]] Table* AsTable() noexcept;
 };
 
 [[nodiscard]] Expected<Table, Str> ParseText(StrView text);

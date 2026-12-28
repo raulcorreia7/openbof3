@@ -27,9 +27,6 @@ engine_library(engine_modding
 		engine::primitives
 		engine::game_abi
 		ankerl::unordered_dense
-	PRIVATE_LIBS
-		tomlplusplus::tomlplusplus
-		yyjson::yyjson
 )
 
 _modding_stage_header(pack/pack.hpp sdk/pack.hpp)
@@ -43,7 +40,7 @@ engine_library(engine_pack
 		pack/cook_manifest.cpp
 	HEADERS "${_staged_inc}/sdk/pack.hpp"
 	PUBLIC_LIBS engine::primitives engine::io
-	PRIVATE_LIBS ankerl::unordered_dense tomlplusplus::tomlplusplus yyjson::yyjson
+	PRIVATE_LIBS ankerl::unordered_dense engine::text_codecs
 )
 
 if(TARGET engine_sdk)

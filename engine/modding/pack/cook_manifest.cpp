@@ -1,4 +1,4 @@
-#include <engine/core/raii/unique_resource.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -8,7 +8,6 @@
 #include <ankerl/unordered_dense.h>
 #include <memory>
 #include <utility>
-#include <yyjson.h>
 
 namespace sdk {
 
@@ -18,29 +17,20 @@ constexpr usize kMaxCookManifestBytes = usize{64} * 1024u * 1024u;
 constexpr usize kMaxCookJsonDepth = 64u;
 
 // Metadata can contain nested objects, including fields this reader does not use yet.
-[[nodiscard]] bool ValidMetadata(yyjson_val* value, usize depth = 0u) {
-    if (value == nullptr || depth > kMaxCookJsonDepth) return false;
-    if (yyjson_is_obj(value)) {
+[[nodiscard]] bool ValidMetadata(const core::json::Value& value, usize depth = 0u) {
+    if (depth > kMaxCookJsonDepth) return false;
+    if (const auto* obj = value.AsObject()) {
         ankerl::unordered_dense::set<StrView> seen;
-        seen.reserve(yyjson_obj_size(value));
-        usize idx = 0;
-        usize max = 0;
-        yyjson_val* key = nullptr;
-        yyjson_val* val = nullptr;
-        yyjson_obj_foreach(value, idx, max, key, val) {
-            const StrView k{yyjson_get_str(key), yyjson_get_len(key)};
+        seen.reserve(obj->size());
+        for (const auto& [k, val] : *obj) {
             if (k.contains('\0') || !seen.insert(k).second || !ValidMetadata(val, depth + 1u)) return false;
         }
-    } else if (yyjson_is_arr(value)) {
-        usize idx = 0;
-        usize max = 0;
-        yyjson_val* item = nullptr;
-        yyjson_arr_foreach(value, idx, max, item) {
+    } else if (const auto* arr = value.AsArray()) {
+        for (const auto& item : *arr) {
             if (!ValidMetadata(item, depth + 1u)) return false;
         }
-    } else if (yyjson_is_str(value)) {
-        const StrView str{yyjson_get_str(value), yyjson_get_len(value)};
-        return !str.contains('\0');
+    } else if (const auto str = value.AsString()) {
+        return !str->contains('\0');
     }
     return true;
 }
@@ -67,38 +57,30 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return "failed to apply cook_manifest.json aliases";
 }
 
-[[nodiscard]] bool ValidCookEntrySha256(yyjson_val* entry) {
-    yyjson_val* sha_val = yyjson_obj_get(entry, "sha256");
+[[nodiscard]] bool ValidCookEntrySha256(const core::json::Value& entry) {
+    const auto* sha_val = entry.find("sha256");
     if (sha_val == nullptr) return true;
-    if (!yyjson_is_str(sha_val)) return false;
-    return detail::IsSha256Hex(StrView{yyjson_get_str(sha_val), yyjson_get_len(sha_val)});
+    const auto sha = sha_val->AsString();
+    return sha && detail::IsSha256Hex(*sha);
 }
 
-[[nodiscard]] Expected<void, PackError> ValidateCookEntries(yyjson_val* root) {
-    yyjson_val* entries = yyjson_obj_get(root, "entries");
+[[nodiscard]] Expected<void, PackError> ValidateCookEntries(const core::json::Value& root) {
+    const auto* entries = root.find("entries");
     if (entries == nullptr) return {};
 
-    if (yyjson_is_arr(entries)) {
-        usize idx = 0;
-        usize max = 0;
-        yyjson_val* item = nullptr;
-        yyjson_arr_foreach(entries, idx, max, item) {
-            if (!yyjson_is_obj(item) || !ValidCookEntrySha256(item)) {
+    if (const auto* arr = entries->AsArray()) {
+        for (const auto& item : *arr) {
+            if (!item.IsObject() || !ValidCookEntrySha256(item)) {
                 return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
         }
         return {};
     }
-    if (yyjson_is_obj(entries)) {
-        usize idx = 0;
-        usize max = 0;
-        yyjson_val* key = nullptr;
-        yyjson_val* val = nullptr;
-        yyjson_obj_foreach(entries, idx, max, key, val) {
+    if (const auto* obj = entries->AsObject()) {
+        for (const auto& [key, val] : *obj) {
             (void)key;
-            const bool ok =
-                (yyjson_is_str(val) && detail::IsSha256Hex(StrView{yyjson_get_str(val), yyjson_get_len(val)})) ||
-                (yyjson_is_obj(val) && ValidCookEntrySha256(val));
+            const auto str = val.AsString();
+            const bool ok = (str && detail::IsSha256Hex(*str)) || (val.IsObject() && ValidCookEntrySha256(val));
             if (!ok) {
                 return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
@@ -108,21 +90,19 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
 
-[[nodiscard]] Expected<std::vector<io::PathAlias>, PackError> ParseCookAliases(yyjson_val* root) {
+[[nodiscard]] Expected<std::vector<io::PathAlias>, PackError> ParseCookAliases(const core::json::Value& root) {
     std::vector<io::PathAlias> out;
-    yyjson_val* aliases = yyjson_obj_get(root, "aliases");
-    if (aliases == nullptr) return out;
-    if (!yyjson_is_obj(aliases)) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
-    out.reserve(yyjson_obj_size(aliases));
-    usize idx = 0;
-    usize max = 0;
-    yyjson_val* key = nullptr;
-    yyjson_val* val = nullptr;
-    yyjson_obj_foreach(aliases, idx, max, key, val) {
-        if (!yyjson_is_str(val)) {
+    const auto* aliases_val = root.find("aliases");
+    if (aliases_val == nullptr) return out;
+    const auto* aliases = aliases_val->AsObject();
+    if (aliases == nullptr) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
+    out.reserve(aliases->size());
+    for (const auto& [key, val] : *aliases) {
+        const auto target = val.AsString();
+        if (!target) {
             return std::unexpected(PackError{"cook_manifest.json alias target must be a string"});
         }
-        out.push_back({Str{yyjson_get_str(key), yyjson_get_len(key)}, Str{yyjson_get_str(val), yyjson_get_len(val)}});
+        out.push_back({key, Str{*target}});
     }
     return out;
 }
@@ -138,40 +118,27 @@ Expected<CookManifest, PackError> ReadManifest(StrView json_text) {
         return std::unexpected(PackError{"cook_manifest.json contains embedded NUL byte"});
     }
 
-    yyjson_read_err err{};
-    auto doc = core::raii::MakeUniqueResource(
-        yyjson_read_opts(const_cast<char*>(json_text.data()), json_text.size(), YYJSON_READ_NOFLAG, nullptr, &err),
-        [](yyjson_doc* d) noexcept { yyjson_doc_free(d); });
-    if (!doc) {
-        return std::unexpected(
-            PackError{Str("invalid cook_manifest.json: ") + (err.msg != nullptr ? err.msg : "parse error")});
+    const auto parsed = core::json::ParseText(json_text);
+    if (!parsed) {
+        return std::unexpected(PackError{Str("invalid cook_manifest.json: ") + parsed.error()});
     }
-    yyjson_val* root = yyjson_doc_get_root(doc.Get());
-    if (root == nullptr || !yyjson_is_obj(root)) {
+    if (!parsed->IsObject()) {
         return std::unexpected(PackError{"invalid cook_manifest.json: root must be an object"});
     }
-    if (!ValidMetadata(root)) {
+    if (!ValidMetadata(*parsed)) {
         return std::unexpected(PackError{"cook_manifest.json contains a duplicate key or embedded NUL"});
     }
-    yyjson_val* fv = yyjson_obj_get(root, "format_version");
-    i64 version = 0;
-    bool has_version = false;
-    if (fv != nullptr && yyjson_is_uint(fv)) {
-        version = static_cast<i64>(yyjson_get_uint(fv));
-        has_version = true;
-    } else if (fv != nullptr && yyjson_is_sint(fv)) {
-        version = static_cast<i64>(yyjson_get_sint(fv));
-        has_version = true;
-    }
-    if (!has_version || std::cmp_not_equal(version, kCookManifestFormatVersion)) {
+    const auto* fv = parsed->find("format_version");
+    const auto version = (fv != nullptr && (fv->IsInt() || fv->IsUint())) ? fv->AsI64() : std::nullopt;
+    if (!version || std::cmp_not_equal(*version, kCookManifestFormatVersion)) {
         return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1"});
     }
-    if (auto entries_ok = ValidateCookEntries(root); !entries_ok) {
+    if (auto entries_ok = ValidateCookEntries(*parsed); !entries_ok) {
         return std::unexpected(entries_ok.error());
     }
-    auto aliases = ParseCookAliases(root);
+    auto aliases = ParseCookAliases(*parsed);
     if (!aliases) return std::unexpected(aliases.error());
-    return CookManifest{.format_version = static_cast<u32>(version), .aliases = std::move(*aliases)};
+    return CookManifest{.format_version = static_cast<u32>(*version), .aliases = std::move(*aliases)};
 }
 
 } // namespace

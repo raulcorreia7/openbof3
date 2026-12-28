@@ -99,7 +99,7 @@ add_library(bof3_formats STATIC
 )
 add_library(bof3::formats ALIAS bof3_formats)
 target_compile_features(bof3_formats PUBLIC cxx_std_23)
-target_link_libraries(bof3_formats PUBLIC engine::scalars content::localization)
+target_link_libraries(bof3_formats PUBLIC engine::scalars engine::primitives content::localization)
 target_compile_options(bof3_formats PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(bof3_formats PUBLIC
 	FILE_SET HEADERS

@@ -50,6 +50,11 @@ const Value* Table::find(StrView key) const noexcept {
     return it == entries.end() ? nullptr : &it->second;
 }
 
+Value* Table::find(StrView key) noexcept {
+    const auto it = std::ranges::find_if(entries, [key](const auto& entry) { return entry.first == key; });
+    return it == entries.end() ? nullptr : &it->second;
+}
+
 Opt<bool> Table::GetBool(StrView key) const noexcept {
     const Value* v = find(key);
     return v != nullptr ? v->AsBool() : std::nullopt;
@@ -89,6 +94,36 @@ void Table::Set(StrView key, Value val) {
     }
 }
 
+Table& Table::EnsureTable(StrView dotted_path) {
+    Table* current = this;
+    usize pos = 0u;
+    while (pos <= dotted_path.size()) {
+        const usize dot = dotted_path.find('.', pos);
+        const StrView part = dotted_path.substr(pos, dot == StrView::npos ? StrView::npos : dot - pos);
+        Value* existing = current->find(part);
+        if (existing == nullptr || !existing->IsTable()) {
+            current->Set(part, Value{Table{}});
+            existing = current->find(part);
+        }
+        current = existing->AsTable();
+        if (dot == StrView::npos) break;
+        pos = dot + 1u;
+    }
+    return *current;
+}
+
+void Table::MergeFrom(const Table& src) {
+    for (const auto& [k, v] : src.entries) {
+        if (const Table* src_tbl = v.AsTable()) {
+            if (Value* existing = find(k); existing != nullptr && existing->IsTable()) {
+                existing->AsTable()->MergeFrom(*src_tbl);
+                continue;
+            }
+        }
+        Set(k, v);
+    }
+}
+
 Opt<bool> Value::AsBool() const noexcept {
     if (const auto* b = std::get_if<bool>(&data)) return *b;
     return std::nullopt;
@@ -115,6 +150,10 @@ const Array* Value::AsArray() const noexcept {
 }
 
 const Table* Value::AsTable() const noexcept {
+    return std::get_if<Table>(&data);
+}
+
+Table* Value::AsTable() noexcept {
     return std::get_if<Table>(&data);
 }
 

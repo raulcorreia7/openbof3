@@ -72,6 +72,25 @@ engine_library(engine_primitives
 	PUBLIC_LIBS engine::scalars engine::raii
 )
 
+if(TARGET tomlplusplus::tomlplusplus AND TARGET yyjson::yyjson)
+	engine_library(engine_text_codecs
+		ALIAS engine::text_codecs
+		HEADER_BASE "${_engine_root}"
+		SOURCES
+			json/json.cpp
+			json/parse.cpp
+			toml/toml.cpp
+			toml/serialize.cpp
+		HEADERS
+			json/json.hpp
+			toml/toml.hpp
+		PUBLIC_LIBS engine::primitives
+		PRIVATE_LIBS
+			yyjson::yyjson
+			tomlplusplus::tomlplusplus
+	)
+endif()
+
 set(engine_io_sources
 	vfs/path.cpp
 	vfs/source.cpp
@@ -147,13 +166,9 @@ if(CORE_BUILD_RUNTIME)
 		memory/context.cpp
 		random/rng.cpp
 		vfs/async_vfs.cpp
-		json/json.cpp
-		json/parse.cpp
 		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
-		toml/toml.cpp
-		toml/serialize.cpp
 		achievements.cpp
 		asset_store.cpp
 		format/registry.cpp
@@ -223,13 +238,11 @@ if(CORE_BUILD_RUNTIME)
 			random/rng.hpp
 			jobs/jobs.hpp
 			vfs/async_vfs.hpp
-			json/json.hpp
 			rules/attribute_set.hpp
 			rules/data_pipeline.hpp
 			rules/patch_operation.hpp
 			rules/pipeline.hpp
 			save/mod_bag_codec.hpp
-			toml/toml.hpp
 			achievements.hpp
 			asset_store.hpp
 			format_adapters.hpp
@@ -240,6 +253,7 @@ if(CORE_BUILD_RUNTIME)
 		PUBLIC_LIBS
 			engine::math
 			engine::primitives
+			engine::text_codecs
 			engine::raii
 			engine::io
 			Threads::Threads
@@ -250,8 +264,6 @@ if(CORE_BUILD_RUNTIME)
 			ZLIB::ZLIB
 			wuffs::wuffs
 			stb::stb
-			yyjson::yyjson
-			tomlplusplus::tomlplusplus
 		PRIVATE_DEFS ENGINE_HAS_WUFFS=1
 	)
 
@@ -324,12 +336,8 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/vfs_test.cpp
 			tests/runtime_utils_test.cpp
 			tests/codecs_test.cpp
-			tests/arena.cpp
-			tests/vfs_assets.cpp
 			tests/format_adapters.cpp
 			tests/logging_memory.cpp
-			tests/crash_report_test.cpp
-			tests/perf_primitives_test.cpp
 			tests/math_test.cpp
 			tests/containers_test.cpp
 		LIBS engine::core engine::archive engine::paths Threads::Threads

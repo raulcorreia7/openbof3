@@ -1,7 +1,8 @@
 #include <engine/core/checked.hpp>
-#include <engine/core/raii/unique_resource.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/core/vfs/path.hpp>
 #include <engine/modding/pack_planner.hpp>
 
@@ -9,9 +10,7 @@
 #include <ankerl/unordered_dense.h>
 #include <charconv>
 #include <set>
-#include <toml++/toml.hpp>
 #include <utility>
-#include <yyjson.h>
 
 namespace modding {
 
@@ -147,37 +146,37 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
     return {};
 }
 
-[[nodiscard]] Expected<void, Str> ParseStringArray(const toml::table& tbl, StrView key, std::vector<Str>& out) {
-    const auto* node = tbl.get(key);
+[[nodiscard]] Expected<void, Str> ParseStringArray(const core::toml::Table& tbl, StrView key, std::vector<Str>& out) {
+    const auto* node = tbl.find(key);
     if (node == nullptr) return {};
-    const auto* arr = node->as_array();
+    const auto* arr = node->AsArray();
     if (arr == nullptr) return std::unexpected(Str{"'"} + Str(key) + "' must be an array of strings");
     for (const auto& elem : *arr) {
-        const auto* sv = elem.as_string();
-        if (sv == nullptr) return std::unexpected(Str{"'"} + Str(key) + "' elements must be strings");
-        out.push_back(sv->get());
+        const auto sv = elem.AsString();
+        if (!sv) return std::unexpected(Str{"'"} + Str(key) + "' elements must be strings");
+        out.emplace_back(*sv);
     }
     return {};
 }
 
-[[nodiscard]] Expected<void, Str> ParseDependenciesNode(const toml::table& root, const toml::table& section,
+[[nodiscard]] Expected<void, Str> ParseDependenciesNode(const core::toml::Table& root, const core::toml::Table& section,
                                                         std::vector<PackDependency>& out) {
-    if (const auto* deps_arr = section.get("dependencies")) {
-        if (const auto* arr = deps_arr->as_array()) {
+    if (const auto* deps_arr = section.find("dependencies")) {
+        if (const auto* arr = deps_arr->AsArray()) {
             for (const auto& elem : *arr) {
-                const auto* sv = elem.as_string();
-                if (sv == nullptr) return std::unexpected(Str{"dependencies array elements must be strings"});
-                auto dep = PackPlanner::ParseDependencySpec(sv->get());
+                const auto sv = elem.AsString();
+                if (!sv) return std::unexpected(Str{"dependencies array elements must be strings"});
+                auto dep = PackPlanner::ParseDependencySpec(*sv);
                 if (!dep) return std::unexpected(std::move(dep.error()));
                 out.push_back(std::move(*dep));
             }
         }
     }
-    if (const auto* deps_tbl = root.get_as<toml::table>("dependencies")) {
-        for (const auto& [k, v] : *deps_tbl) {
-            const auto* sv = v.as_string();
-            if (sv == nullptr) return std::unexpected(Str{"[dependencies] values must be version range strings"});
-            const Str combined = Str(k.str()) + " " + sv->get();
+    if (const auto* deps_tbl = root.GetTable("dependencies")) {
+        for (const auto& [k, v] : deps_tbl->entries) {
+            const auto sv = v.AsString();
+            if (!sv) return std::unexpected(Str{"[dependencies] values must be version range strings"});
+            const Str combined = k + " " + Str(*sv);
             auto dep = PackPlanner::ParseDependencySpec(combined);
             if (!dep) return std::unexpected(std::move(dep.error()));
             out.push_back(std::move(*dep));
@@ -193,85 +192,79 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
     return c.major == 0u && c.minor == 0u && c.patch == version.patch;
 }
 
-[[nodiscard]] Expected<void, Str> ParseManifestScalars(const toml::table& sec, PackManifest& m) {
-    if (const auto* fv_node = sec.get("format_version")) {
-        const auto fv = fv_node->value<i64>();
+[[nodiscard]] Expected<void, Str> ParseManifestScalars(const core::toml::Table& sec, PackManifest& m) {
+    if (const auto* fv_node = sec.find("format_version")) {
+        const auto fv = fv_node->AsI64();
         if (!fv || *fv != 1) {
             return std::unexpected(Str{"unsupported pack 'format_version'; expected 1"});
         }
         m.format_version = 1u;
     }
-    const auto id = sec["id"].value<Str>();
+    const auto id = sec.GetString("id");
     if (!id || id->empty()) return std::unexpected(Str{"pack manifest requires non-empty 'id'"});
-    m.id = *id;
+    m.id = Str(*id);
 
-    if (const auto ver_str = sec["version"].value<Str>()) {
+    if (const auto ver_str = sec.GetString("version")) {
         auto v = ParseSemVer(*ver_str);
         if (!v) return std::unexpected(std::move(v.error()));
         m.version = *v;
     }
-    const auto sdk_str = sec["sdk_api_version"].value<Str>().or_else([&] { return sec["requires_sdk"].value<Str>(); });
+    const auto sdk_str = sec.GetString("sdk_api_version").or_else([&] { return sec.GetString("requires_sdk"); });
     if (sdk_str) {
         auto v = ParseSemVer(*sdk_str);
         if (!v) return std::unexpected(std::move(v.error()));
         m.sdk_api_version = *v;
     }
-    const auto kind_str = sec["kind"].value<Str>().or_else([&] { return sec["type"].value<Str>(); });
+    const auto kind_str = sec.GetString("kind").or_else([&] { return sec.GetString("type"); });
     if (kind_str) {
         auto k = ParsePackKind(*kind_str);
         if (!k) return std::unexpected(std::move(k.error()));
         m.kind = *k;
     }
-    if (const auto digest = sec["content_digest"].value<Str>()) {
-        if (!digest->starts_with(kSha256Prefix) || !IsLowerHex64(StrView{*digest}.substr(kSha256Prefix.size()))) {
+    if (const auto digest = sec.GetString("content_digest")) {
+        if (!digest->starts_with(kSha256Prefix) || !IsLowerHex64(digest->substr(kSha256Prefix.size()))) {
             return std::unexpected(Str{"invalid content_digest format"});
         }
-        m.content_digest = *digest;
+        m.content_digest = Str(*digest);
     }
     return {};
 }
 
-[[nodiscard]] Expected<void, Str> VerifyCookEntriesObject(const io::Mount& mount, yyjson_val* obj) {
-    usize idx = 0u;
-    usize max = 0u;
-    yyjson_val* key = nullptr;
-    yyjson_val* val = nullptr;
-    yyjson_obj_foreach(obj, idx, max, key, val) {
+[[nodiscard]] Expected<void, Str> VerifyCookEntriesObject(const io::Mount& mount,
+                                                          const core::json::Value::Object& obj) {
+    for (const auto& [path, val] : obj) {
         StrView sha;
-        if (yyjson_is_str(val)) {
-            sha = StrView{yyjson_get_str(val), yyjson_get_len(val)};
-        } else if (yyjson_is_obj(val)) {
-            yyjson_val* sha_val = yyjson_obj_get(val, "sha256");
+        if (const auto s = val.AsString()) {
+            sha = *s;
+        } else if (val.IsObject()) {
+            const auto* sha_val = val.find("sha256");
             if (sha_val == nullptr) continue;
-            if (!yyjson_is_str(sha_val)) return std::unexpected(Str{"invalid cook_manifest.json entry sha256"});
-            sha = StrView{yyjson_get_str(sha_val), yyjson_get_len(sha_val)};
+            const auto sha_str = sha_val->AsString();
+            if (!sha_str) return std::unexpected(Str{"invalid cook_manifest.json entry sha256"});
+            sha = *sha_str;
         } else {
             return std::unexpected(Str{"invalid cook_manifest.json entry"});
         }
-        const StrView path{yyjson_get_str(key), yyjson_get_len(key)};
         if (auto ok = VerifyOneCookEntry(mount, path, sha); !ok) return ok;
     }
     return {};
 }
 
-[[nodiscard]] Expected<void, Str> VerifyCookEntriesArray(const io::Mount& mount, yyjson_val* arr) {
-    usize idx = 0u;
-    usize max = 0u;
-    yyjson_val* item = nullptr;
-    yyjson_arr_foreach(arr, idx, max, item) {
-        if (!yyjson_is_obj(item)) return std::unexpected(Str{"invalid cook_manifest.json entry"});
-        yyjson_val* path_val = yyjson_obj_get(item, "path");
-        yyjson_val* sha_val = yyjson_obj_get(item, "sha256");
-        if (path_val == nullptr || !yyjson_is_str(path_val)) {
+[[nodiscard]] Expected<void, Str> VerifyCookEntriesArray(const io::Mount& mount, const core::json::Value::Array& arr) {
+    for (const auto& item : arr) {
+        if (!item.IsObject()) return std::unexpected(Str{"invalid cook_manifest.json entry"});
+        const auto* path_val = item.find("path");
+        const auto* sha_val = item.find("sha256");
+        const auto path = path_val != nullptr ? path_val->AsString() : std::nullopt;
+        if (!path) {
             return std::unexpected(Str{"cook_manifest.json array entry requires string path"});
         }
         if (sha_val == nullptr) continue;
-        if (!yyjson_is_str(sha_val)) {
+        const auto sha = sha_val->AsString();
+        if (!sha) {
             return std::unexpected(Str{"cook_manifest.json array entry sha256 must be string"});
         }
-        const StrView path{yyjson_get_str(path_val), yyjson_get_len(path_val)};
-        const StrView sha{yyjson_get_str(sha_val), yyjson_get_len(sha_val)};
-        if (auto ok = VerifyOneCookEntry(mount, path, sha); !ok) return ok;
+        if (auto ok = VerifyOneCookEntry(mount, *path, *sha); !ok) return ok;
     }
     return {};
 }
@@ -604,14 +597,13 @@ Expected<PackDependency, Str> PackPlanner::ParseDependencySpec(StrView spec) {
 }
 
 Expected<PackManifest, Str> PackPlanner::ParseManifestToml(StrView toml_text) {
-    toml::table root;
-    try {
-        root = toml::parse(toml_text);
-    } catch (const toml::parse_error& e) {
-        return std::unexpected(Str{"pack manifest TOML parse error: "} + Str(e.description()));
+    auto parsed = core::toml::ParseText(toml_text);
+    if (!parsed) {
+        return std::unexpected(Str{"pack manifest TOML parse error: "} + parsed.error());
     }
-    const toml::table* sec = root.get_as<toml::table>("pack");
-    if (sec == nullptr) sec = root.get_as<toml::table>("mod");
+    const core::toml::Table& root = *parsed;
+    const core::toml::Table* sec = root.GetTable("pack");
+    if (sec == nullptr) sec = root.GetTable("mod");
     if (sec == nullptr) sec = &root;
 
     PackManifest m{};
@@ -712,22 +704,15 @@ Expected<void, Str> PackPlanner::VerifyCookManifest(const io::Mount& mount, StrV
     if (cook_manifest_json.empty() || cook_manifest_json.size() > internal::kMaxCookManifestBytes) {
         return std::unexpected(Str{"cook_manifest.json empty or oversized"});
     }
-    yyjson_read_err err{};
-    auto doc =
-        core::raii::MakeUniqueResource(yyjson_read_opts(const_cast<char*>(cook_manifest_json.data()),
-                                                        cook_manifest_json.size(), YYJSON_READ_NOFLAG, nullptr, &err),
-                                       [](yyjson_doc* d) noexcept { yyjson_doc_free(d); });
-    if (!doc) return std::unexpected(Str{"invalid cook_manifest.json"});
-    yyjson_val* root = yyjson_doc_get_root(doc.Get());
-    if (root == nullptr || !yyjson_is_obj(root)) return std::unexpected(Str{"invalid cook_manifest.json"});
-    yyjson_val* fv = yyjson_obj_get(root, "format_version");
-    const bool valid_v1 = (fv != nullptr) && ((yyjson_is_uint(fv) && yyjson_get_uint(fv) == 1u) ||
-                                              (yyjson_is_sint(fv) && yyjson_get_sint(fv) == 1));
-    if (!valid_v1) return std::unexpected(Str{"cook_manifest.json requires format_version = 1"});
-    yyjson_val* entries = yyjson_obj_get(root, "entries");
+    const auto root = core::json::ParseText(cook_manifest_json);
+    if (!root || !root->IsObject()) return std::unexpected(Str{"invalid cook_manifest.json"});
+    const auto* fv = root->find("format_version");
+    const auto version = (fv != nullptr && (fv->IsInt() || fv->IsUint())) ? fv->AsI64() : std::nullopt;
+    if (!version || *version != 1) return std::unexpected(Str{"cook_manifest.json requires format_version = 1"});
+    const auto* entries = root->find("entries");
     if (entries == nullptr) return {};
-    if (yyjson_is_obj(entries)) return internal::VerifyCookEntriesObject(mount, entries);
-    if (yyjson_is_arr(entries)) return internal::VerifyCookEntriesArray(mount, entries);
+    if (const auto* obj = entries->AsObject()) return internal::VerifyCookEntriesObject(mount, *obj);
+    if (const auto* arr = entries->AsArray()) return internal::VerifyCookEntriesArray(mount, *arr);
     return std::unexpected(Str{"cook_manifest.json entries must be object or array"});
 }
 

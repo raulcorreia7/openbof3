@@ -17,21 +17,21 @@ namespace {
     return std::unexpected(PackError{"unknown pack kind: " + Str(text)});
 }
 
-[[nodiscard]] Expected<StrView, PackError> ReadStringWithFallback(const toml::table& section, StrView primary,
+[[nodiscard]] Expected<StrView, PackError> ReadStringWithFallback(const core::toml::Table& section, StrView primary,
                                                                   StrView fallback, StrView error_msg) {
-    if (const auto value = section[primary].value<StrView>()) return *value;
-    if (const auto value = section[fallback].value<StrView>()) return *value;
+    if (const auto value = section.GetString(primary)) return *value;
+    if (const auto value = section.GetString(fallback)) return *value;
     return std::unexpected(PackError{Str(error_msg)});
 }
 
-[[nodiscard]] Expected<io::Version, PackError> ParseRequiredSdkVersion(const toml::table& section) {
+[[nodiscard]] Expected<io::Version, PackError> ParseRequiredSdkVersion(const core::toml::Table& section) {
     auto sdk_ver_str = ReadStringWithFallback(section, "sdk_api_version", "requires_sdk",
                                               "pack manifest missing required 'sdk_api_version' / 'requires_sdk'");
     if (!sdk_ver_str) return std::unexpected(sdk_ver_str.error());
     return detail::ParseSemver(*sdk_ver_str, "sdk_api_version");
 }
 
-[[nodiscard]] Expected<PackKind, PackError> ParseRequiredPackKind(const toml::table& section) {
+[[nodiscard]] Expected<PackKind, PackError> ParseRequiredPackKind(const core::toml::Table& section) {
     auto kind_str = ReadStringWithFallback(section, "kind", "type", "pack manifest missing required 'kind' / 'type'");
     if (!kind_str) return std::unexpected(kind_str.error());
     return ParsePackKind(*kind_str);
@@ -41,24 +41,25 @@ namespace {
     return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
 }
 
-[[nodiscard]] Expected<u32, PackError> ParseFormatVersion(const toml::table& root, const toml::table& section) {
-    const toml::node* node = section.get("format_version");
+[[nodiscard]] Expected<u32, PackError> ParseFormatVersion(const core::toml::Table& root,
+                                                          const core::toml::Table& section) {
+    const core::toml::Value* node = section.find("format_version");
     if (node == nullptr && &root != &section) {
-        node = root.get("format_version");
+        node = root.find("format_version");
     }
     if (node == nullptr) return kPackFormatVersion;
 
-    const toml::value<i64>* integer = node->as_integer();
-    if (integer == nullptr) {
+    const auto integer = node->AsI64();
+    if (!integer) {
         return std::unexpected(PackError{"'format_version' must be integer 1"});
     }
-    if (std::cmp_not_equal(integer->get(), kPackFormatVersion)) {
+    if (std::cmp_not_equal(*integer, kPackFormatVersion)) {
         return std::unexpected(PackError{"unsupported pack 'format_version'; expected 1"});
     }
     return kPackFormatVersion;
 }
 
-[[nodiscard]] Expected<std::vector<Str>, PackError> ParseCapabilities(const toml::table& tbl) {
+[[nodiscard]] Expected<std::vector<Str>, PackError> ParseCapabilities(const core::toml::Table& tbl) {
     auto caps = detail::ParseStringArray(tbl, "capabilities");
     if (!caps) return std::unexpected(caps.error());
 
@@ -75,11 +76,11 @@ namespace {
     return caps;
 }
 
-[[nodiscard]] Expected<Str, PackError> ParseContentDigest(const toml::table& tbl) {
-    const toml::node* node = tbl.get("content_digest");
+[[nodiscard]] Expected<Str, PackError> ParseContentDigest(const core::toml::Table& tbl) {
+    const core::toml::Value* node = tbl.find("content_digest");
     if (node == nullptr) return Str{};
 
-    const auto digest = node->value<StrView>();
+    const auto digest = node->AsString();
     constexpr StrView kPrefix = "sha256:";
     if (!digest || !digest->starts_with(kPrefix) || !detail::IsSha256Hex(digest->substr(kPrefix.size()))) {
         return std::unexpected(PackError{"'content_digest' must be 'sha256:' followed by 64 lowercase hex chars"});
@@ -87,8 +88,8 @@ namespace {
     return Str(*digest);
 }
 
-[[nodiscard]] Expected<void, PackError> ParsePackRelations(const toml::table& root, const toml::table& section,
-                                                           PackManifest& manifest) {
+[[nodiscard]] Expected<void, PackError> ParsePackRelations(const core::toml::Table& root,
+                                                           const core::toml::Table& section, PackManifest& manifest) {
     auto deps = detail::ParseDependencies(root, section);
     if (!deps) return std::unexpected(deps.error());
 
@@ -111,24 +112,23 @@ namespace {
 } // namespace
 
 Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text) {
-    toml::table root;
-    try {
-        root = toml::parse(toml_text);
-    } catch (const toml::parse_error& err) {
-        return std::unexpected(PackError{Str(err.description())});
+    auto parsed = core::toml::ParseText(toml_text);
+    if (!parsed) {
+        return std::unexpected(PackError{std::move(parsed.error())});
     }
+    const core::toml::Table& root = *parsed;
 
-    const toml::table* section = &root;
-    if (const toml::table* pack_tbl = root["pack"].as_table()) {
+    const core::toml::Table* section = &root;
+    if (const core::toml::Table* pack_tbl = root.GetTable("pack")) {
         section = pack_tbl;
     }
 
-    const auto id = (*section)["id"].value<StrView>();
+    const auto id = section->GetString("id");
     if (!id || id->empty()) {
         return std::unexpected(PackError{"pack manifest missing required non-empty 'id'"});
     }
 
-    const auto ver_str = (*section)["version"].value<StrView>();
+    const auto ver_str = section->GetString("version");
     if (!ver_str) {
         return std::unexpected(PackError{"pack manifest missing required 'version'"});
     }

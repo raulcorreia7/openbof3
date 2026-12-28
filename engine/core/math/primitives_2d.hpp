@@ -61,6 +61,18 @@ struct Rect {
     }
 };
 
+struct IRect {
+    i32 x = 0;
+    i32 y = 0;
+    i32 w = 0;
+    i32 h = 0;
+
+    constexpr bool operator==(const IRect&) const noexcept = default;
+    [[nodiscard]] constexpr bool empty() const noexcept { return w <= 0 || h <= 0; }
+    [[nodiscard]] constexpr i32 Right() const noexcept { return x + w; }
+    [[nodiscard]] constexpr i32 Bottom() const noexcept { return y + h; }
+};
+
 struct Segment2D {
     Vec2 a{};
     Vec2 b{};
@@ -109,6 +121,7 @@ struct Quad2D {
 
 namespace core {
 
+using ::IRect;
 using ::kBoundsDouble;
 using ::kBoundsHalf;
 using ::kTriangleCentroidScale;

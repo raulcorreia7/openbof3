@@ -190,7 +190,7 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("forbidden FFmpeg token" "-i" "${_ffmpeg_re}" engine hosts sdk games)
 	_rg_check("forbidden EnTT include or symbol" "" "#[ \t]*include[ \t]*[<\"]entt/|\\bentt::" engine hosts sdk games)
 	_rg_check("forbidden ECS include or symbol" "" "${_ecs_re}" engine hosts sdk games)
-	_rg_check("forbidden private repo or local path reference" "-i;-g;!engine/core/tests/crash_report_test.cpp" "${_privacy_re}" engine hosts sdk games)
+	_rg_check("forbidden private repo or local path reference" "-i;-g;!engine/core/tests/runtime_utils_test.cpp" "${_privacy_re}" engine hosts sdk games)
 
 	set(_privacy_targets)
 	foreach(_t IN ITEMS docs tools cmake .github README.md AGENTS.md llms.txt CHANGELOG.md Makefile CMakeLists.txt CMakePresets.json dprint.json sdk/abi/README.md)
@@ -235,9 +235,15 @@ if(_rg_bin AND count GREATER 64)
 		"#[ \t]*include[ \t]*<(fstream|iostream|sstream|condition_variable)>" engine hosts sdk games)
 	_rg_check("forbidden iostream/iomanip include in engine" "-g;!**/tests/**"
 		"#[ \t]*include[ \t]*<(iostream|iomanip)>" engine)
-	_rg_check("forbidden sstream include in engine outside toml_formatter adapters"
-		"-g;!**/tests/**;-g;!engine/core/toml/serialize.cpp;-g;!engine/client/settings/toml_io.cpp;-g;!engine/modding/pack/toml.cpp"
+	_rg_check("forbidden sstream include in engine outside core/toml/serialize.cpp"
+		"-g;!**/tests/**;-g;!engine/core/toml/serialize.cpp"
 		"#[ \t]*include[ \t]*<sstream>" engine)
+	_rg_check("forbidden direct toml++ include outside engine/core/toml/"
+		"-g;!**/tests/**;-g;!engine/core/toml/**"
+		"#[ \t]*include[ \t]*[<\"]toml\\+\\+/" engine hosts sdk games)
+	_rg_check("forbidden direct yyjson include outside engine/core/json/"
+		"-g;!**/tests/**;-g;!engine/core/json/**"
+		"#[ \t]*include[ \t]*[<\"]yyjson\\.h[>\"]" engine hosts sdk games)
 
 	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media.cpp"
 		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_internal|internal)[.]hpp[>\"]"
@@ -436,10 +442,18 @@ else()
 				math(EXPR violations "${violations} + 1")
 			endif()
 			if(NOT path STREQUAL "engine/core/toml/serialize.cpp"
-					AND NOT path STREQUAL "engine/client/settings/toml_io.cpp"
-					AND NOT path STREQUAL "engine/modding/pack/toml.cpp"
 					AND raw_text MATCHES "#[ \t]*include[ \t]*<sstream>")
 				message(STATUS "layer-hygiene: forbidden sstream include in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+		endif()
+		if(NOT path MATCHES "(^|/)tests/")
+			if(NOT path MATCHES "^engine/core/toml/" AND raw_text MATCHES "#[ \t]*include[ \t]*[<\"]toml[+][+]/")
+				message(STATUS "layer-hygiene: forbidden direct toml++ include in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+			if(NOT path MATCHES "^engine/core/json/" AND raw_text MATCHES "#[ \t]*include[ \t]*[<\"]yyjson[.]h[>\"]")
+				message(STATUS "layer-hygiene: forbidden direct yyjson include in ${path}")
 				math(EXPR violations "${violations} + 1")
 			endif()
 		endif()
