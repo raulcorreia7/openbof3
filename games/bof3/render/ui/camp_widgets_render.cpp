@@ -414,6 +414,18 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
         presenter.DrawWindow(out, skin, c, kStatusBarRect, kDefaultWindowLayer + 2u);
         (void)presenter.DrawText(out, c, kStatusBarTextX, kStatusBarTextY, kSmallFontPx, camp_menu.StatusText(),
                                  pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
+    } else if (camp_menu.IsEquipPickerOpen()) {
+        const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
+            {"[X]", "Equip"},
+            {"[O]", "Back"},
+        });
+        presenter.DrawFooterHints(out, skin, c, hints, kDefaultWindowLayer + 2u, viewport_w, viewport_h);
+    } else if (camp_menu.ActiveTab() == menu::CampMenuTab::Status) {
+        const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
+            {"[L1/R1]", "Tab"},
+            {"[O]", "Close"},
+        });
+        presenter.DrawFooterHints(out, skin, c, hints, kDefaultWindowLayer + 2u, viewport_w, viewport_h);
     } else {
         const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
             {"[L1/R1]", "Tab"},

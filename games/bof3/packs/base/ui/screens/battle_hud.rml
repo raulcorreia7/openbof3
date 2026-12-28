@@ -44,7 +44,7 @@
         </div>
     </div>
 
-    <div id="battle-dragon-genes" class="ui-panel">
+    <div id="battle-dragon-genes" class="ui-panel" data-if="battle.dragon_genes.size > 0">
         <div class="ui-panel-header">Dragon Gene Splicing</div>
         <div class="ui-roster-grid">
             <button data-for="gene : battle.dragon_genes" class="ui-badge ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>

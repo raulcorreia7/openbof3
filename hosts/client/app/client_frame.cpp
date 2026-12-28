@@ -64,7 +64,7 @@ void Client::HandleHostCommands(Command& cmd) {
 }
 
 void Client::RenderRmlOverlay() {
-    if (!m_present.rml_ui.IsInitialized()) return;
+    if (!m_present.rml_ui.IsInitialized() || m_present.media.PlayingMovie()) return;
     const i32 width = static_cast<i32>(m_session.window_size.x);
     const i32 height = static_cast<i32>(m_session.window_size.y);
     if (m_present.rml_viewport != m_session.window_size) {

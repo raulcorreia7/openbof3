@@ -3,6 +3,7 @@
 #include <bof3/render/ui/portrait_atlas.hpp>
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/view_model_snapshot.hpp>
+#include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
@@ -532,4 +533,20 @@ TEST_CASE("M4U zero-overlap HUD layout rects, encounter badge, footer hints, and
             CHECK(q.x + q.w <= max_x + 1e-4f);
         }
     }
+
+    // Context-aware prompts: Camp Status tab omits inapplicable Confirm badge (fewer quads than Item tab).
+    menu::CampMenu camp_item{};
+    camp_item.Open(menu::CampMenuTab::Item);
+    menu::CampMenu camp_status{};
+    camp_status.Open(menu::CampMenuTab::Status);
+    party::PartyRoster roster{};
+    party::Inventory inv{};
+    menu::CampMenuConfig cfg{};
+    menu::CampMenuBindings bindings{.roster = &roster, .inventory = &inv, .config = &cfg};
+    presenter.SetGlyphFamily(sim::InputGlyphFamily::DualSymbols);
+    UiDrawBatch item_batch{};
+    UiDrawBatch status_batch{};
+    RenderCampMenu(camp_item, presenter, item_batch, bindings, 0u, 0u, 640u, 480u);
+    RenderCampMenu(camp_status, presenter, status_batch, bindings, 0u, 0u, 640u, 480u);
+    CHECK(status_batch.quads.size() < item_batch.quads.size());
 }

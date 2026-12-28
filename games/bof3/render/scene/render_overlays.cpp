@@ -364,25 +364,35 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                               kMinigameHudRect, ui::kDefaultWindowLayer);
+    const field::FishingPhase phase = fishing.controller.Phase();
     const f32 tension = std::clamp(fishing.controller.Tension(), 0.0f, 1.0f);
+    const bool line_in_water =
+        (phase == field::FishingPhase::CastRadar || phase == field::FishingPhase::UnderwaterWait ||
+         phase == field::FishingPhase::HookedReel);
     const auto tension_pct = static_cast<u32>(std::lround(tension * kPercentScale));
     const auto depth_pct =
         static_cast<u32>(std::lround(std::clamp(fishing.controller.LureDepth(), 0.0f, 1.0f) * kPercentScale));
-    const auto line = FormatStack("Spot {} {} R#{} L#{} D:{}% Fish:{} T:{}%", fishing.controller.ActiveSpot() + 1u,
-                                  FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.SelectedRodId(),
-                                  fishing.controller.SelectedLureId(), depth_pct,
-                                  fishing.controller.ActiveFish().size(), tension_pct);
+    const auto line = line_in_water
+                          ? FormatStack("Spot {} {} R#{} L#{} D:{}% Fish:{} T:{}%",
+                                        fishing.controller.ActiveSpot() + 1u, FishingPhaseLabel(phase),
+                                        fishing.controller.SelectedRodId(), fishing.controller.SelectedLureId(),
+                                        depth_pct, fishing.controller.ActiveFish().size(), tension_pct)
+                          : FormatStack("Spot {} {} R#{} L#{} Fish:{}", fishing.controller.ActiveSpot() + 1u,
+                                        FishingPhaseLabel(phase), fishing.controller.SelectedRodId(),
+                                        fishing.controller.SelectedLureId(), fishing.controller.ActiveFish().size());
     (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
                                                   kMinigameHudRect.x + kHudTextPaddingX,
                                                   kMinigameHudRect.y + kHudTextPaddingY, kCompactHudFontPx, line.View(),
                                                   kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
-    StrView fish_prompt = "Confirm: Next";
-    if (fishing.controller.Phase() == field::FishingPhase::CastRadar) {
+    StrView fish_prompt = "Select";
+    if (phase == field::FishingPhase::CastRadar) {
         fish_prompt = "Cast";
-    } else if (fishing.controller.Phase() == field::FishingPhase::UnderwaterWait) {
+    } else if (phase == field::FishingPhase::UnderwaterWait) {
         fish_prompt = "Tech Rhythm";
-    } else if (fishing.controller.Phase() == field::FishingPhase::HookedReel) {
+    } else if (phase == field::FishingPhase::HookedReel) {
         fish_prompt = "Reel / Slack";
+    } else if (phase == field::FishingPhase::CatchCard) {
+        fish_prompt = "Continue";
     }
     const std::array<ui::RetailUiPresenter::FooterHint, 2> fish_hints{{
         {"[X]", fish_prompt},
@@ -402,8 +412,10 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     constexpr f32 kFishY = 164.0f;
     constexpr f32 kFishW = 24.0f;
     constexpr f32 kFishH = 16.0f;
-    ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
-                                     kTensionGaugeColor, ui::kDefaultGaugeLayer);
+    if (phase == field::FishingPhase::HookedReel || tension > 0.0f) {
+        ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
+                                         kTensionGaugeColor, ui::kDefaultGaugeLayer);
+    }
     (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Angler, 0u, canvas,
                                                        kAnglerRect, kWhiteColor, ui::kDefaultWindowLayer + 2u);
     (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Lures, 0u, canvas,

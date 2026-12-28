@@ -623,9 +623,15 @@ void RenderShopEquipPromptAndFooter(const RetailUiPresenter& presenter, UiDrawBa
         presenter.DrawWindow(out, skin, c, kStatusRect, kDefaultWindowLayer + 1u);
         (void)presenter.DrawText(out, c, kStatusTextX, kStatusTextY, kFontPx, shop.StatusText(), pal.accent,
                                  kDefaultTextLayer + 1u, viewport_w, viewport_h);
-    } else {
+    } else if (shop.Mode() == menu::ShopMode::Quantity && !shop.IsEquipPromptOpen()) {
         const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
             {"[L1/R1]", "+/-10"},
+            {"[X]", "Confirm"},
+            {"[O]", "Back"},
+        });
+        presenter.DrawFooterHints(out, skin, c, hints, kDefaultWindowLayer + 1u, viewport_w, viewport_h);
+    } else {
+        const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
             {"[X]", "Confirm"},
             {"[O]", "Back"},
         });
