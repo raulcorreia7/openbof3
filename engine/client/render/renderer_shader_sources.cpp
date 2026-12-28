@@ -2,9 +2,17 @@
 
 #include <engine/client/shader_library.hpp>
 
-namespace client::detail {
+namespace client::internal {
 
 namespace {
+
+constexpr StrView kMaskBody = "void main() {\n    pixel = vec4(tint.rgb, tint.a * sample_image(uv).r);\n}\n";
+constexpr StrView kMaskCutoutBody = "void main() {\n    vec4 s = vec4(tint.rgb, tint.a * sample_image(uv).r);\n"
+                                    "    if (s.a < 0.5) discard;\n    pixel = s;\n}\n";
+constexpr StrView kHdMaskBody =
+    "void main() {\n    out_hdr = shade_hd_lit(vec4(tint.rgb, tint.a * sample_albedo(uv).r), uv);\n}\n";
+constexpr StrView kHdMaskCutoutBody = "void main() {\n    vec4 s = vec4(tint.rgb, tint.a * sample_albedo(uv).r);\n"
+                                      "    if (s.a < 0.5) discard;\n    out_hdr = shade_hd_lit(s, uv);\n}\n";
 
 struct PresentVariant {
     StrID id{};
@@ -64,7 +72,6 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     SceneShaderSources out{};
     out.vertex = Str{RequireEmbedded("scene/scene.vert")};
     out.world_vertex = Str{RequireEmbedded("scene/world.vert")};
-    // Match legacy screen-space affine interpolation (gl_Position.w == 1.0) while keeping w == cz clipping.
     out.world_frag_normal = world_header + src_normal;
     out.world_frag_cutout = world_header + src_cutout;
     out.world_frag_flash = world_header + src_flash;
@@ -77,10 +84,14 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     out.frag_cutout = frag_header + src_cutout;
     out.frag_flash = frag_header + src_flash;
     out.frag_flash_cutout = frag_header + src_flash_cutout;
+    out.frag_mask = frag_header + Str{kMaskBody};
+    out.frag_mask_cutout = frag_header + Str{kMaskCutoutBody};
     out.frag_hd_normal = hd_header + src_hd_normal;
     out.frag_hd_cutout = hd_header + src_hd_cutout;
     out.frag_hd_flash = hd_header + src_hd_flash;
     out.frag_hd_flash_cutout = hd_header + src_hd_flash_cutout;
+    out.frag_hd_mask = hd_header + Str{kHdMaskBody};
+    out.frag_hd_mask_cutout = hd_header + Str{kHdMaskCutoutBody};
     out.fullscreen_vert = Str{RequireEmbedded("post/fullscreen.vert")};
     out.frag_bloom_extract = Str{RequireEmbedded("post/hd2d_bloom_extract.frag")};
     out.frag_bloom_blur = Str{RequireEmbedded("post/hd2d_bloom_blur.frag")};
@@ -97,4 +108,4 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     return out;
 }
 
-} // namespace client::detail
+} // namespace client::internal

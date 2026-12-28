@@ -34,10 +34,7 @@ constexpr bool kConstrainedMemory = (sizeof(void*) == 4u);
 constexpr usize kDefaultCacheEntries = kConstrainedMemory ? 64u : 128u;
 constexpr usize kDefaultCacheBytes = (kConstrainedMemory ? usize{8} : usize{16}) * 1024u * 1024u;
 
-struct CachedFile {
-    std::unique_ptr<byte[]> bytes;
-    usize size = 0u;
-};
+using SharedBytes = std::shared_ptr<const std::vector<byte>>;
 
 } // namespace
 
@@ -49,7 +46,7 @@ struct DiscSource::State {
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
-    core::BoundedLRUCache<Str, CachedFile> file_lru{kDefaultCacheEntries, kDefaultCacheBytes};
+    core::BoundedLRUCache<Str, SharedBytes> file_lru{kDefaultCacheEntries, kDefaultCacheBytes};
 };
 
 DiscSource::DiscSource() : m_state(std::make_shared<State>()) {}
@@ -199,18 +196,51 @@ Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenStream(StrView path) 
     return std::move(*opened);
 }
 
-Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_path, usize max_bytes) const {
+Expected<SharedBytes, Str> DiscSource::ReadFileShared(StrView normalized_path) const {
     if (!IsOpen()) return std::unexpected(Str("disc reader is not open"));
     const Str key = Lowercase(normalized_path);
     usize cache_limit = 0u;
     if (m_state) {
         std::scoped_lock lock(m_state->mtx);
-        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && hit->bytes != nullptr) {
-            const usize take = std::min(hit->size, max_bytes);
-            if (take == 0u) return std::vector<byte>{};
-            return std::vector<byte>(hit->bytes.get(), hit->bytes.get() + take);
+        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && *hit != nullptr) {
+            return *hit;
         }
         cache_limit = m_state->file_lru.Stats().max_bytes;
+    }
+
+    auto file = OpenFile(key);
+    if (!file) return std::unexpected(file.error());
+    const u64 file_size = (*file)->size();
+    const auto count = static_cast<usize>(file_size);
+    auto buffer = std::make_shared<std::vector<byte>>(count);
+    if (count > 0u && !ReadExact(**file, 0u, *buffer)) {
+        return std::unexpected("short disc file read: " + key);
+    }
+    SharedBytes shared = std::move(buffer);
+    if (m_state && (cache_limit == 0u || count <= cache_limit)) {
+        std::scoped_lock lock(m_state->mtx);
+        (void)m_state->file_lru.Put(key, shared, count);
+    }
+    return shared;
+}
+
+Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_path, usize max_bytes) const {
+    if (!IsOpen()) return std::unexpected(Str("disc reader is not open"));
+    const Str key = Lowercase(normalized_path);
+    SharedBytes cached;
+    usize cache_limit = 0u;
+    if (m_state) {
+        std::scoped_lock lock(m_state->mtx);
+        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && *hit != nullptr) {
+            cached = *hit;
+        } else {
+            cache_limit = m_state->file_lru.Stats().max_bytes;
+        }
+    }
+    if (cached != nullptr) {
+        const usize take = std::min(cached->size(), max_bytes);
+        if (take == 0u) return std::vector<byte>{};
+        return std::vector<byte>(cached->data(), cached->data() + take);
     }
 
     auto file = OpenFile(key);
@@ -219,14 +249,16 @@ Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_p
     const auto count = static_cast<usize>(std::min<u64>(file_size, max_bytes));
     if (count == 0u) return std::vector<byte>{};
     if (count == file_size && (cache_limit == 0u || count <= cache_limit)) {
-        auto raw = std::make_unique_for_overwrite<byte[]>(count);
-        if (!ReadExact(**file, 0u, MutByteSpan{raw.get(), count})) {
+        auto buffer = std::make_shared<std::vector<byte>>(count);
+        if (!ReadExact(**file, 0u, *buffer)) {
             return std::unexpected("short disc file read: " + key);
         }
-        std::vector<byte> out(raw.get(), raw.get() + count);
-        std::scoped_lock lock(m_state->mtx);
-        (void)m_state->file_lru.Put(key, CachedFile{std::move(raw), count}, count);
-        return out;
+        SharedBytes shared = std::move(buffer);
+        {
+            std::scoped_lock lock(m_state->mtx);
+            (void)m_state->file_lru.Put(key, shared, count);
+        }
+        return *shared;
     }
 
     std::vector<byte> data(count);
@@ -235,7 +267,9 @@ Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_p
 }
 
 Expected<std::vector<byte>, Str> DiscSource::ReadFile(StrView normalized_path) const {
-    return ReadFilePrefix(normalized_path, std::numeric_limits<usize>::max());
+    auto shared = ReadFileShared(normalized_path);
+    if (!shared) return std::unexpected(std::move(shared.error()));
+    return **shared;
 }
 
 void DiscSource::ReadFileAsync(StrView normalized_path, core::JobSystem& jobs,
@@ -256,7 +290,7 @@ void DiscSource::PrefetchFiles(Span<const StrView> normalized_paths, core::JobSy
             if (m_state->file_lru.contains(key)) continue;
         }
         jobs.SubmitAsync([source = *this, key = std::move(key)](u32) {
-            if (auto result = source.ReadFile(key); !result) {
+            if (auto result = source.ReadFileShared(key); !result) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Engine, result.error());
             }
         });

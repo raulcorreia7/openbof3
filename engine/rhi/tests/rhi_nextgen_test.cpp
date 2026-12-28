@@ -171,4 +171,103 @@ TEST_CASE("rhi_nextgen: max_texture_dim guard rejects oversized textures") {
     CHECK_FALSE(device.Valid(oversized));
 }
 
+TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_compute_samplers") {
+    // ColorAttachmentDesc / DepthAttachmentDesc default cycle = false; safe cycling only when dead & non-swapchain.
+    const ColorAttachmentDesc default_color{};
+    const DepthAttachmentDesc default_depth{};
+    CHECK_FALSE(default_color.cycle);
+    CHECK_FALSE(default_depth.cycle);
+    CHECK_FALSE(ResolveAttachmentCycle(false, LoadOp::Clear, false));
+    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::Load, false));
+    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::Clear, true));
+    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::DontCare, true));
+    CHECK(ResolveAttachmentCycle(true, LoadOp::Clear, false));
+    CHECK(ResolveAttachmentCycle(true, LoadOp::DontCare, false));
+
+    // Depth, sRGB, and HDR target format helpers.
+    CHECK(IsDepthTextureFormat(TextureFormat::D32Float));
+    CHECK(IsDepthTextureFormat(TextureFormat::D24Unorm));
+    CHECK_FALSE(IsDepthTextureFormat(TextureFormat::RGBA8Unorm));
+    CHECK(IsSrgbTextureFormat(TextureFormat::RGBA8UnormSrgb));
+    CHECK(IsSrgbTextureFormat(TextureFormat::BGRA8UnormSrgb));
+    CHECK_FALSE(IsSrgbTextureFormat(TextureFormat::RGBA8Unorm));
+    CHECK(NeedsShaderSrgbEncode(TextureFormat::RGBA8Unorm));
+    CHECK(NeedsShaderSrgbEncode(TextureFormat::BGRA8Unorm));
+    CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::RGBA8UnormSrgb));
+    CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::BGRA8UnormSrgb));
+    CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::RGBA16Float));
+
+    DeviceCapabilities no_hdr{};
+    CHECK(SelectHdrTargetFormat(no_hdr) == TextureFormat::RGBA8Unorm);
+    DeviceCapabilities r11_with_rgba16{};
+    r11_with_rgba16.supports_r11g11b10_float = true;
+    r11_with_rgba16.supports_hdr_float = true;
+    r11_with_rgba16.is_handheld_apu = true;
+    CHECK(SelectHdrTargetFormat(r11_with_rgba16, false) == TextureFormat::R11G11B10Float);
+    CHECK(SelectHdrTargetFormat(r11_with_rgba16, true) == TextureFormat::RGBA16Float);
+
+    // Backend shader format intersection fails cleanly when disjoint.
+    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatMsl, DeviceCapabilities::kShaderFormatSpirv) == 0u);
+    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatDxil, DeviceCapabilities::kShaderFormatSpirv) == 0u);
+    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatSpirv | DeviceCapabilities::kShaderFormatDxil,
+                                 DeviceCapabilities::kShaderFormatDxil) == DeviceCapabilities::kShaderFormatDxil);
+    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatMsl,
+                                 DeviceCapabilities::kShaderFormatSpirv | DeviceCapabilities::kShaderFormatMsl) ==
+          DeviceCapabilities::kShaderFormatMsl);
+
+    Device device;
+    CHECK(device.CachedCapabilities().max_fragment_samplers == Device::Capabilities().max_fragment_samplers);
+
+    // SDL_GPU forbids combining SAMPLER with COMPUTE_STORAGE_READ.
+    TextureDesc invalid_storage{};
+    invalid_storage.width = 8u;
+    invalid_storage.height = 8u;
+    invalid_storage.format = TextureFormat::RGBA8Unorm;
+    invalid_storage.render_target = false;
+    invalid_storage.sampled = true;
+    invalid_storage.storage = true;
+    invalid_storage.storage_read = true;
+    CHECK_FALSE(device.Valid(device.CreateTexture(invalid_storage)));
+
+    TextureDesc valid_sampled_write = invalid_storage;
+    valid_sampled_write.storage_read = false;
+    const TextureHandle sw_tex = device.CreateTexture(valid_sampled_write);
+    REQUIRE(device.Valid(sw_tex));
+
+    const SamplerHandle smp = device.CreateSampler(SamplerDesc{false, false});
+    REQUIRE(device.Valid(smp));
+
+    // Compute sampler binding & compute uniform validation.
+    const CommandListHandle cmd = device.BeginCommandList();
+    CHECK_FALSE(device.CmdBindComputeSampler(cmd, sw_tex, smp, 0u)); // outside compute pass
+    REQUIRE(device.CmdBeginComputePass(cmd, ComputePassDesc{"compute_sampler_pass"}));
+    if (Device::Backend() == RHIBackendKind::Null) {
+        CHECK(device.CmdBindComputeSampler(cmd, sw_tex, smp, 0u));
+        const std::array<byte, 16> udata{};
+        CHECK(device.CmdPushComputeUniform(cmd, 0u, udata));
+    }
+    device.CmdEndComputePass(cmd);
+    (void)device.Submit(cmd);
+
+    // Destination-offset dirty-row upload retains unchanged pixels.
+    const TextureHandle patch_tex =
+        device.CreateTexture({4u, 4u, 1u, TextureFormat::RGBA8Unorm, "patch_tex", false, true});
+    REQUIRE(device.Valid(patch_tex));
+    const std::vector<byte> init_pixels(4u * 4u * 4u, byte{0x11u});
+    REQUIRE(device.UploadTextureRgba8(patch_tex, init_pixels));
+    const std::vector<byte> dirty_row(4u * 1u * 4u, byte{0xEEu});
+    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, TextureRegionUpload{0u, 2u, 4u, 1u}, dirty_row));
+    std::vector<byte> readback;
+    REQUIRE(device.DownloadTextureRgba8(patch_tex, readback));
+    REQUIRE(readback.size() == init_pixels.size());
+    CHECK(readback[0u] == byte{0x11u});           // row 0 retained
+    CHECK(readback[1u * 4u * 4u] == byte{0x11u}); // row 1 retained
+    CHECK(readback[2u * 4u * 4u] == byte{0xEEu}); // row 2 updated
+    CHECK(readback[3u * 4u * 4u] == byte{0x11u}); // row 3 retained
+
+    device.DestroyTexture(patch_tex);
+    device.DestroySampler(smp);
+    device.DestroyTexture(sw_tex);
+}
+
 } // namespace

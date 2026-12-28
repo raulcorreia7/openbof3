@@ -705,4 +705,194 @@ TEST_CASE("audio_test: pitched_constant_pan_and_long_pan_ramp_match_reference_tr
     CHECK(max_ramp_diff < 1e-6f);
 }
 
+struct ConstSynthState {
+    f32 left = 0.0f;
+    f32 right = 0.0f;
+};
+
+extern "C" void ConstSynthRender(void* userdata, float* out_interleaved, u32 frames, u32 channels, u32) {
+    const auto* st = static_cast<const ConstSynthState*>(userdata);
+    for (u32 f = 0u; f < frames; ++f) {
+        out_interleaved[static_cast<usize>(f) * channels] = st->left;
+        if (channels > 1u) out_interleaved[static_cast<usize>(f) * channels + 1u] = st->right;
+    }
+}
+
+AudioSynthNode MakeConstSynthNode(const char* id, ConstSynthState& state) noexcept {
+    AudioSynthNode node{};
+    node.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
+    node.struct_size = static_cast<u32>(sizeof(AudioSynthNode));
+    node.node_id = id;
+    node.userdata = &state;
+    node.render_fn = &ConstSynthRender;
+    return node;
+}
+
+TEST_CASE("audio_test: multi_bus_synth_nodes_mix_concurrently_without_overwriting") {
+    SoundWorld eng{48000u, 2u, 16u, 256u};
+    ConstSynthState movie_st{0.10f, 0.05f};
+    ConstSynthState playlist_st{0.20f, 0.15f};
+    ConstSynthState game_st{0.30f, 0.25f};
+
+    const SynthBusHandle movie_bus = eng.AttachSynthBus(MakeConstSynthNode("movie", movie_st));
+    const SynthBusHandle playlist_bus = eng.AttachSynthBus(MakeConstSynthNode("playlist", playlist_st));
+    SynthBusHandle game_bus{};
+    REQUIRE(eng.AttachSynthNode(MakeConstSynthNode("game_synth", game_st), &game_bus));
+    REQUIRE(movie_bus.Valid());
+    REQUIRE(playlist_bus.Valid());
+    REQUIRE(game_bus.Valid());
+
+    std::vector<f32> buf(128u * 2u, 0.0f);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_rt_allocs.store(0, std::memory_order_release);
+    g_in_rt_audio = true;
+#endif
+    eng.RenderAudioFrames(buf.data(), 128u, 2u);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_in_rt_audio = false;
+    REQUIRE(g_rt_allocs.load(std::memory_order_acquire) == 0u);
+#endif
+    CHECK(eng.ActiveSynthBusCount() == 3u);
+    CHECK(std::abs(buf[0] - 0.60f) < 1e-5f);
+    CHECK(std::abs(buf[1] - 0.45f) < 1e-5f);
+
+    // Re-attaching the same logical node_id replaces in-place without leaking bus slots.
+    ConstSynthState movie_v2{0.05f, 0.02f};
+    const SynthBusHandle movie_bus_v2 = eng.AttachSynthBus(MakeConstSynthNode("movie", movie_v2));
+    REQUIRE(movie_bus_v2.Valid());
+    REQUIRE(eng.SetSynthBusGain(playlist_bus, 0.5f));
+    eng.RenderAudioFrames(buf.data(), 128u, 2u);
+    CHECK(eng.ActiveSynthBusCount() == 3u);
+    CHECK(std::abs(buf[0] - (0.05f + 0.10f + 0.30f)) < 1e-5f);
+    CHECK(std::abs(buf[1] - (0.02f + 0.075f + 0.25f)) < 1e-5f);
+
+    // Detaching one bus leaves the other two buses running cleanly.
+    REQUIRE(eng.DetachSynthBus(movie_bus_v2));
+    eng.RenderAudioFrames(buf.data(), 128u, 2u);
+    CHECK(eng.ActiveSynthBusCount() == 2u);
+    CHECK(std::abs(buf[0] - (0.10f + 0.30f)) < 1e-5f);
+    CHECK(std::abs(buf[1] - (0.075f + 0.25f)) < 1e-5f);
+
+    // DetachSynthNode() detaches all buses.
+    REQUIRE(eng.DetachSynthNode());
+    eng.RenderAudioFrames(buf.data(), 128u, 2u);
+    CHECK(eng.ActiveSynthBusCount() == 0u);
+    CHECK(std::abs(buf[0]) < 1e-6f);
+    CHECK(std::abs(buf[1]) < 1e-6f);
+}
+
+TEST_CASE("audio_test: stop_voice_and_stop_all_deterministic_cleanup") {
+    AudioClip clip_a{};
+    clip_a.sample_rate = 48000u;
+    clip_a.channels = 1u;
+    clip_a.pcm_interleaved.assign(256u, 0.5f);
+
+    AudioClip clip_b{};
+    clip_b.sample_rate = 48000u;
+    clip_b.channels = 1u;
+    clip_b.pcm_interleaved.assign(256u, 0.25f);
+
+    SoundWorld eng{48000u, 2u, 16u, 256u};
+    ConstSynthState synth_st{0.1f, 0.1f};
+    REQUIRE(eng.AttachSynthNode(MakeConstSynthNode("persist_bus", synth_st)));
+    eng.SetReverbEnabled(true);
+
+    const VoiceHandle h1 = eng.PlayVoice(&clip_a, Vec3{0.0f}, 1.0f, true);
+    const VoiceHandle h2 = eng.PlayVoice(&clip_b, Vec3{0.0f}, 1.0f, true);
+    REQUIRE(h1.Valid());
+    REQUIRE(h2.Valid());
+
+    std::vector<f32> buf(256u * 2u, 0.0f);
+    eng.RenderAudioFrames(buf.data(), 256u, 2u);
+    CHECK(eng.MeterSnapshot().active_voices == 2u);
+
+    // StopVoice removes h1 while h2 continues playing.
+    CHECK_FALSE(eng.StopVoice(VoiceHandle{}));
+    REQUIRE(eng.StopVoice(h1));
+    eng.RenderAudioFrames(buf.data(), 256u, 2u);
+    CHECK(eng.MeterSnapshot().active_voices == 1u);
+
+    // StopAll stops all voices and resets reverb delay lines deterministically.
+    eng.SetReverbEnabled(false);
+    REQUIRE(eng.StopAll(false));
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_rt_allocs.store(0, std::memory_order_release);
+    g_in_rt_audio = true;
+#endif
+    eng.RenderAudioFrames(buf.data(), 256u, 2u);
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_in_rt_audio = false;
+    REQUIRE(g_rt_allocs.load(std::memory_order_acquire) == 0u);
+#endif
+    const AudioMeterSnapshot snap = eng.MeterSnapshot();
+    CHECK(snap.active_voices == 0u);
+    for (const f32 lvl : snap.voice_levels) CHECK(lvl == 0.0f);
+    // Synth bus remains attached when detach_synths == false.
+    CHECK(eng.ActiveSynthBusCount() == 1u);
+    CHECK(std::abs(buf[0] - 0.1f) < 1e-5f);
+
+    // StopAll(true) also detaches synth buses cleanly.
+    REQUIRE(eng.StopAll(true));
+    eng.RenderAudioFrames(buf.data(), 256u, 2u);
+    CHECK(eng.ActiveSynthBusCount() == 0u);
+    for (const f32 s : buf) CHECK(std::abs(s) < 1e-6f);
+}
+
+TEST_CASE("audio_test: lock_free_rt_trace_ring_drain_and_lost_counter") {
+    SoundWorld eng{48000u, 2u, 16u, 256u};
+    ConstSynthState synth_st{0.2f, 0.2f};
+    REQUIRE(eng.AttachSynthNode(MakeConstSynthNode("trace_bus", synth_st)));
+    eng.SetTraceEnabled(true);
+    CHECK(eng.TraceEnabled());
+
+    std::vector<f32> buf(64u * 2u, 0.0f);
+    constexpr usize kInitialBlocks = 8u;
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_rt_allocs.store(0, std::memory_order_release);
+    g_in_rt_audio = true;
+#endif
+    for (usize i = 0u; i < kInitialBlocks; ++i) {
+        eng.RenderAudioFrames(buf.data(), 64u, 2u);
+    }
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_in_rt_audio = false;
+    REQUIRE(g_rt_allocs.load(std::memory_order_acquire) == 0u);
+#endif
+
+    std::array<AudioTraceEvent, 32> drained{};
+    const usize got = eng.DrainTraceEvents(drained);
+    REQUIRE(got == kInitialBlocks);
+    CHECK(eng.LostTraceEvents() == 0u);
+    for (usize i = 0u; i < got; ++i) {
+        CHECK(drained[i].frames == 64u);
+        CHECK(drained[i].active_synth_buses == 1u);
+        CHECK(drained[i].start_us > 0u);
+    }
+
+    // Overflow bounded SPSC trace ring without draining: lost counter tracks exact drops.
+    constexpr usize kExtraOverCapacity = 37u;
+    constexpr usize kOverflowBlocks = kAudioTraceRingCapacity + kExtraOverCapacity;
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_rt_allocs.store(0, std::memory_order_release);
+    g_in_rt_audio = true;
+#endif
+    for (usize i = 0u; i < kOverflowBlocks; ++i) {
+        eng.RenderAudioFrames(buf.data(), 32u, 2u);
+    }
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    g_in_rt_audio = false;
+    REQUIRE(g_rt_allocs.load(std::memory_order_acquire) == 0u);
+#endif
+
+    constexpr usize kUsableRing = kAudioTraceRingCapacity - 1u;
+    CHECK(eng.LostTraceEvents() == (kOverflowBlocks - kUsableRing));
+
+    std::vector<AudioTraceEvent> full_drain(kAudioTraceRingCapacity);
+    const usize drained_overflow = eng.DrainTraceEvents(full_drain);
+    CHECK(drained_overflow == kUsableRing);
+    CHECK(eng.DrainTraceEvents(full_drain) == 0u);
+    eng.ResetLostTraceEvents();
+    CHECK(eng.LostTraceEvents() == 0u);
+}
+
 } // namespace

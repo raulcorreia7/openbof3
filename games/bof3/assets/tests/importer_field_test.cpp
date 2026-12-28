@@ -9,6 +9,7 @@
 #include <bof3/assets/import/field_map_patch.hpp>
 #include <bof3/assets/import/field_placement.hpp>
 #include <bof3/assets/import/field_routes.hpp>
+#include <bof3/assets/import/streams.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/bytes.hpp>
@@ -19,6 +20,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fixtures/temporary_directory.hpp>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <optional>
@@ -1396,4 +1400,93 @@ TEST_CASE("DecodeRoute rejects malformed row, header, base addresses, and trunca
     module[16] = byte{0x11}; // move direction 0, 1 step
     module[17] = byte{0xFF}; // end
     CHECK_THROWS(DecodeRoute(npc, row, module, header, exe));
+}
+
+TEST_CASE("DiscSource::ReadFileShared shares cached LRU buffers and IndexStreams probes prefix-bounded sectors") {
+    const fixtures::TemporaryDirectory temp{};
+    const auto write_bin = [](const std::filesystem::path& p, const std::vector<byte>& data) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream out(p, std::ios::binary);
+        if (!data.empty()) {
+            out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        }
+    };
+    const auto str_bytes = [](std::string_view s) {
+        std::vector<byte> out(s.size());
+        for (usize i = 0u; i < s.size(); ++i) out[i] = static_cast<byte>(s[i]);
+        return out;
+    };
+
+    write_bin(temp.Path() / "SYSTEM.CNF", str_bytes("BOOT = cdrom:\\SLUS_004.22;1\r\n"));
+    write_bin(temp.Path() / "SLUS_004.22", str_bytes("PS-X EXE"));
+    write_bin(temp.Path() / "bin/area001.emi", str_bytes("payload-bytes-0123456789"));
+
+    // Build two 2336-byte Mode-2 XA .str files:
+    // 1) movie.str: 120 sectors, sector 0 is video -> IndexStreams stops on sector 0 and emits TrackKind::Movie.
+    // 2) audio.str: 120 sectors, channels 1 & 3 in sectors 0..15, channel 99 at sector 100 (beyond 64-sector prefix).
+    constexpr usize kXaSectorBytes = bof3::assets::codecs::xa::kSectorBytes;
+    constexpr usize kTotalSectors = 120u;
+    const auto make_sector = [](u8 channel, u8 submode, u8 coding) {
+        std::vector<byte> sec(kXaSectorBytes, byte{0});
+        // Valid 8-byte XA subheader: [file, channel, submode, coding] repeated twice.
+        sec[0] = byte{1u};
+        sec[1] = byte{channel};
+        sec[2] = byte{submode};
+        sec[3] = byte{coding};
+        sec[4] = byte{1u};
+        sec[5] = byte{channel};
+        sec[6] = byte{submode};
+        sec[7] = byte{coding};
+        return sec;
+    };
+
+    std::vector<byte> movie_bytes;
+    movie_bytes.reserve(kTotalSectors * kXaSectorBytes);
+    const auto video_sec = make_sector(0u, 0x02u, 0x00u); // video submode bit (0x02)
+    for (usize s = 0u; s < kTotalSectors; ++s) {
+        movie_bytes.insert(movie_bytes.end(), video_sec.begin(), video_sec.end());
+    }
+    write_bin(temp.Path() / "logo/movie.str", movie_bytes);
+
+    std::vector<byte> audio_bytes;
+    audio_bytes.reserve(kTotalSectors * kXaSectorBytes);
+    const auto ch1_sec = make_sector(1u, 0x04u, 0x01u); // audio submode bit (0x04), stereo 37.8kHz
+    const auto ch3_sec = make_sector(3u, 0x04u, 0x01u);
+    const auto ch99_sec = make_sector(99u, 0x04u, 0x01u);
+    for (usize s = 0u; s < kTotalSectors; ++s) {
+        const auto& src = (s == 100u) ? ch99_sec : ((s % 2u == 0u) ? ch1_sec : ch3_sec);
+        audio_bytes.insert(audio_bytes.end(), src.begin(), src.end());
+    }
+    write_bin(temp.Path() / "bin/sce_xa/audio.str", audio_bytes);
+
+    DiscSource disc{};
+    REQUIRE(disc.Open(temp.Path().string()).has_value());
+
+    // ReadFileShared caches a shared_ptr<const std::vector<byte>> and returns the exact same allocation on hit.
+    const auto first = disc.ReadFileShared("bin/area001.emi");
+    REQUIRE(first.has_value());
+    REQUIRE(*first != nullptr);
+    const auto second = disc.ReadFileShared("BIN/AREA001.EMI");
+    REQUIRE(second.has_value());
+    CHECK(first->get() == second->get());
+    CHECK((*first)->size() == 24u);
+    CHECK(disc.CacheStats().hits >= 1u);
+
+    // IndexStreams detects video movie and prefix-bounded XA channels without scanning sector 100.
+    std::vector<Track> tracks{};
+    IndexStreams(disc, tracks);
+    bool found_movie = false;
+    bool found_ch1 = false;
+    bool found_ch3 = false;
+    bool found_ch99 = false;
+    for (const auto& t : tracks) {
+        if (t.path == "logo/movie.str" && t.kind == TrackKind::Movie) found_movie = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 1u) found_ch1 = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 3u) found_ch3 = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 99u) found_ch99 = true;
+    }
+    CHECK(found_movie);
+    CHECK(found_ch1);
+    CHECK(found_ch3);
+    CHECK_FALSE(found_ch99);
 }

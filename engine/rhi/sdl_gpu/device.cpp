@@ -11,7 +11,7 @@
 
 namespace rhi {
 
-using namespace detail;
+using namespace internal;
 
 namespace {
 
@@ -29,6 +29,9 @@ struct ProbedGpuFeatures {
     bool r8_textures = true;
     bool hdr_float = true;
     bool r11g11b10_float = false;
+    bool supports_d32_float = true;
+    bool supports_d24_unorm = false;
+    TextureFormat preferred_depth_format = TextureFormat::D32Float;
     bool depth_mrt = true;
     bool msaa_4x = true;
     bool software_rasterizer = false;
@@ -48,6 +51,9 @@ struct NegotiatedVulkanState {
     std::atomic<bool> r8_textures{true};
     std::atomic<bool> hdr_float{true};
     std::atomic<bool> r11g11b10_float{false};
+    std::atomic<bool> supports_d32_float{true};
+    std::atomic<bool> supports_d24_unorm{false};
+    std::atomic<u8> preferred_depth_format{static_cast<u8>(TextureFormat::D32Float)};
     std::atomic<bool> depth_mrt{true};
     std::atomic<bool> msaa_4x{true};
     std::atomic<bool> software_rasterizer{false};
@@ -68,6 +74,9 @@ struct NegotiatedVulkanState {
         r8_textures.store(probed.r8_textures, std::memory_order_relaxed);
         hdr_float.store(probed.hdr_float, std::memory_order_relaxed);
         r11g11b10_float.store(probed.r11g11b10_float, std::memory_order_relaxed);
+        supports_d32_float.store(probed.supports_d32_float, std::memory_order_relaxed);
+        supports_d24_unorm.store(probed.supports_d24_unorm, std::memory_order_relaxed);
+        preferred_depth_format.store(static_cast<u8>(probed.preferred_depth_format), std::memory_order_relaxed);
         depth_mrt.store(probed.depth_mrt, std::memory_order_relaxed);
         msaa_4x.store(probed.msaa_4x, std::memory_order_relaxed);
         software_rasterizer.store(probed.software_rasterizer, std::memory_order_relaxed);
@@ -90,6 +99,10 @@ struct NegotiatedVulkanState {
         caps.supports_r8_textures = r8_textures.load(std::memory_order_relaxed);
         caps.supports_hdr_float = hdr_float.load(std::memory_order_relaxed);
         caps.supports_r11g11b10_float = r11g11b10_float.load(std::memory_order_relaxed);
+        caps.supports_d32_float = supports_d32_float.load(std::memory_order_relaxed);
+        caps.supports_d24_unorm = supports_d24_unorm.load(std::memory_order_relaxed);
+        caps.preferred_depth_format =
+            static_cast<TextureFormat>(preferred_depth_format.load(std::memory_order_relaxed));
         caps.supports_depth_mrt = depth_mrt.load(std::memory_order_relaxed);
         caps.supports_msaa_4x = msaa_4x.load(std::memory_order_relaxed);
         caps.is_software_rasterizer = software_rasterizer.load(std::memory_order_relaxed);
@@ -101,8 +114,6 @@ struct NegotiatedVulkanState {
     }
 };
 
-// Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
-// 1.1/1.2/1.3 features) only when adding rendering passes that consume them, and gate on caps.
 constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
     {1u, 3u, true, false, false, false},
     {1u, 1u, true, false, false, false},
@@ -177,32 +188,7 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
     return false;
 }
 
-[[nodiscard]] ProbedGpuFeatures ProbeGpuFeatures(SDL_GPUDevice* gpu, StrView driver_name) noexcept {
-    ProbedGpuFeatures out{};
-    if (gpu == nullptr) {
-        out.r8_textures = false;
-        out.hdr_float = false;
-        out.depth_mrt = false;
-        out.msaa_4x = false;
-        out.software_rasterizer = true;
-        return out;
-    }
-    const SDL_GPUShaderFormat fmts = SDL_GetGPUShaderFormats(gpu);
-    if ((fmts & SDL_GPU_SHADERFORMAT_SPIRV) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatSpirv;
-    if ((fmts & SDL_GPU_SHADERFORMAT_DXIL) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatDxil;
-    if ((fmts & SDL_GPU_SHADERFORMAT_MSL) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatMsl;
-
-    out.r8_textures = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTURETYPE_2D,
-                                                   SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    out.hdr_float = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D,
-                                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    out.r11g11b10_float =
-        SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT, SDL_GPU_TEXTURETYPE_2D,
-                                     SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
-    out.depth_mrt = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
-                                                 SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
-    out.msaa_4x = SDL_GPUTextureSupportsSampleCount(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
-
+void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedGpuFeatures& out) noexcept {
     StrView adapter_name;
     StrView reported_driver;
 #if defined(SDL_PROP_GPU_DEVICE_NAME_STRING)
@@ -224,12 +210,99 @@ constexpr SDL_GPUShaderFormat kAllShaderFormats =
     const bool steam_deck_host = steam_deck_env != nullptr && *steam_deck_env != '\0' && StrView{steam_deck_env} != "0";
     out.is_handheld_apu = steam_deck_host || core::IsHandheldGpuAdapterName(adapter_name, reported_driver);
     out.is_low_power_igpu = !out.is_handheld_apu && core::IsLowPowerIgpuAdapterName(adapter_name, reported_driver);
+}
+
+[[nodiscard]] ProbedGpuFeatures ProbeGpuFeatures(SDL_GPUDevice* gpu, StrView driver_name) noexcept {
+    ProbedGpuFeatures out{};
+    if (gpu == nullptr) {
+        out.r8_textures = false;
+        out.hdr_float = false;
+        out.supports_d32_float = false;
+        out.supports_d24_unorm = false;
+        out.depth_mrt = false;
+        out.msaa_4x = false;
+        out.software_rasterizer = true;
+        return out;
+    }
+    const SDL_GPUShaderFormat fmts = SDL_GetGPUShaderFormats(gpu);
+    if ((fmts & SDL_GPU_SHADERFORMAT_SPIRV) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatSpirv;
+    if ((fmts & SDL_GPU_SHADERFORMAT_DXIL) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatDxil;
+    if ((fmts & SDL_GPU_SHADERFORMAT_MSL) != 0u) out.shader_formats |= DeviceCapabilities::kShaderFormatMsl;
+
+    out.r8_textures = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTURETYPE_2D,
+                                                   SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    out.hdr_float = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                                 SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    out.r11g11b10_float =
+        SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    out.supports_d32_float = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                                          SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+    out.supports_d24_unorm = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D,
+                                                          SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+    out.depth_mrt = out.supports_d32_float || out.supports_d24_unorm;
+    out.preferred_depth_format = out.supports_d32_float ? TextureFormat::D32Float : TextureFormat::D24Unorm;
+    out.msaa_4x = SDL_GPUTextureSupportsSampleCount(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
+
+    ProbeAdapterClassification(gpu, driver_name, out);
     return out;
 }
 
 [[nodiscard]] bool PreferPlatformDefaultGpuDriver() noexcept {
     const char* hint = SDL_GetHint(SDL_HINT_GPU_DRIVER);
     return hint != nullptr && *hint != '\0' && StrView{hint} != "vulkan";
+}
+
+[[nodiscard]] DeviceCapabilities BuildDeviceCapabilities() noexcept {
+    DeviceCapabilities caps{};
+    caps.max_fragment_samplers = kSdlMaxFragmentSamplers;
+    caps.max_vertex_uniform_slots = kSdlMaxUniformSlots;
+    caps.max_fragment_uniform_slots = kSdlMaxUniformSlots;
+    caps.max_uniform_slot_bytes = kSdlMaxUniformBytes;
+    caps.supports_instanced_draw = true;
+    caps.supports_negative_vertex_offset = true;
+    caps.supports_r8_textures = true;
+    caps.supports_hdr_float = true;
+    caps.supports_compute = true;
+    caps.supports_depth_mrt = true;
+    caps.supports_msaa_4x = true;
+    caps.is_constrained_backend = false;
+    g_negotiated_vulkan.ApplyTo(caps);
+    caps.supports_async_compute = false;
+    return caps;
+}
+
+[[nodiscard]] SDL_GPUDevice* AcquireBestGpuDevice(bool debug_mode, VulkanDeviceProfile& out_profile) noexcept {
+    out_profile = VulkanDeviceProfile{.api_major = 0u};
+    SDL_GPUDevice* gpu = nullptr;
+    if (!PreferPlatformDefaultGpuDriver()) {
+        for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
+            gpu = TryCreateGpuDevice(profile);
+            if (gpu != nullptr) {
+                out_profile = profile;
+                return gpu;
+            }
+        }
+    }
+    gpu = SDL_CreateGPUDevice(kAllShaderFormats, debug_mode, nullptr);
+    if (gpu == nullptr) {
+        gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, nullptr);
+    }
+    if (gpu != nullptr) {
+        out_profile.anisotropy = true;
+    }
+    return gpu;
+}
+
+void LogGpuDeviceSummary(const Str& driver, const VulkanDeviceProfile& negotiated, const ProbedGpuFeatures& probed,
+                         bool constrained) noexcept {
+    SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
+                "SDL_GPU driver=%s api=%u.%u aniso=%d hdr=%d r11g11b10=%d d32=%d d24=%d msaa4x=%d sw=%d "
+                "handheld=%d igpu=%d constrained=%d",
+                driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
+                probed.hdr_float ? 1 : 0, probed.r11g11b10_float ? 1 : 0, probed.supports_d32_float ? 1 : 0,
+                probed.supports_d24_unorm ? 1 : 0, probed.msaa_4x ? 1 : 0, probed.software_rasterizer ? 1 : 0,
+                probed.is_handheld_apu ? 1 : 0, probed.is_low_power_igpu ? 1 : 0, constrained ? 1 : 0);
 }
 
 } // namespace
@@ -247,59 +320,44 @@ void Device::ConfigureDevicePreferences(StrView driver, bool debug_mode) noexcep
 Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->video_inited = InitVideoWithFallback();
     const bool debug_mode = g_gpu_debug_mode.load(std::memory_order_relaxed);
-    VulkanDeviceProfile negotiated{.api_major = 0u};
-    if (!PreferPlatformDefaultGpuDriver()) {
-        for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
-            m_impl->gpu = TryCreateGpuDevice(profile);
-            if (m_impl->gpu != nullptr) {
-                negotiated = profile;
-                break;
-            }
-        }
-    }
-    // Fall back to any native SDL3 GPU backend (D3D12 / Metal / Vulkan / MoltenVK / WARP).
-    if (m_impl->gpu == nullptr) {
-        m_impl->gpu = SDL_CreateGPUDevice(kAllShaderFormats, debug_mode, nullptr);
-        if (m_impl->gpu == nullptr) {
-            m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, debug_mode, nullptr);
-        }
-        if (m_impl->gpu != nullptr) {
-            negotiated.anisotropy = true;
-        }
-    }
+    m_impl->track_frame_hash = kDefaultSdlGpuTrackFrameHash || debug_mode;
+
+    VulkanDeviceProfile negotiated{};
+    m_impl->gpu = AcquireBestGpuDevice(debug_mode, negotiated);
     m_impl->vulkan_api_major = negotiated.api_major;
     m_impl->vulkan_api_minor = negotiated.api_minor;
     m_impl->anisotropy_supported = negotiated.anisotropy;
     m_impl->depth_clamping_supported = negotiated.depth_clamping;
     m_impl->clip_distance_supported = negotiated.clip_distance;
     m_impl->indirect_draw_first_instance_supported = negotiated.indirect_draw_first_instance;
-    bool constrained = false;
+
+    bool constrained = true;
     ProbedGpuFeatures probed{};
     if (m_impl->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
+        m_impl->supported_sdl_shader_formats = SDL_GetGPUShaderFormats(m_impl->gpu);
         probed = ProbeGpuFeatures(m_impl->gpu, m_impl->driver);
         const bool vk10_no_aniso = negotiated.api_major == 1u && negotiated.api_minor == 0u && !negotiated.anisotropy;
         constrained = vk10_no_aniso || probed.software_rasterizer || (!probed.hdr_float && !probed.r11g11b10_float);
-        SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
-                    "SDL_GPU driver=%s api=%u.%u aniso=%d hdr=%d r11g11b10=%d msaa4x=%d sw=%d handheld=%d igpu=%d "
-                    "constrained=%d",
-                    m_impl->driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
-                    probed.hdr_float ? 1 : 0, probed.r11g11b10_float ? 1 : 0, probed.msaa_4x ? 1 : 0,
-                    probed.software_rasterizer ? 1 : 0, probed.is_handheld_apu ? 1 : 0,
-                    probed.is_low_power_igpu ? 1 : 0, constrained ? 1 : 0);
+        LogGpuDeviceSummary(m_impl->driver, negotiated, probed, constrained);
     } else {
         m_impl->driver = Str("unavailable");
         probed = ProbeGpuFeatures(nullptr, m_impl->driver);
-        constrained = true;
     }
     m_impl->max_texture_dim = probed.is_swiftshader ? kSwiftShaderMaxTextureDim : kDefaultMaxTextureDim;
     g_negotiated_vulkan.Store(negotiated, probed, constrained);
+    m_impl->cached_caps = BuildDeviceCapabilities();
 }
 
 Device::~Device() {
     if (m_impl == nullptr) return;
     if (m_impl->gpu != nullptr) {
+        m_impl->DrainAllInFlightTransfers();
+        for (SDL_GPUTransferBuffer* tb : m_impl->pending_transient_bufs) {
+            if (tb != nullptr) SDL_ReleaseGPUTransferBuffer(m_impl->gpu, tb);
+        }
+        m_impl->pending_transient_bufs.clear();
         if (m_impl->staging_buf != nullptr) {
             if (m_impl->staging_mapped != nullptr) {
                 SDL_UnmapGPUTransferBuffer(m_impl->gpu, m_impl->staging_buf);
@@ -332,22 +390,11 @@ RHIBackendKind Device::Backend() noexcept {
 }
 
 DeviceCapabilities Device::Capabilities() noexcept {
-    DeviceCapabilities caps{};
-    caps.max_fragment_samplers = kSdlMaxFragmentSamplers;
-    caps.max_vertex_uniform_slots = kSdlMaxUniformSlots;
-    caps.max_fragment_uniform_slots = kSdlMaxUniformSlots;
-    caps.max_uniform_slot_bytes = kSdlMaxUniformBytes;
-    caps.supports_instanced_draw = true;
-    caps.supports_negative_vertex_offset = true;
-    caps.supports_r8_textures = true;
-    caps.supports_hdr_float = true;
-    caps.supports_compute = true;
-    caps.supports_depth_mrt = true;
-    caps.supports_msaa_4x = true;
-    caps.is_constrained_backend = false;
-    g_negotiated_vulkan.ApplyTo(caps);
-    caps.supports_async_compute = false;
-    return caps;
+    return BuildDeviceCapabilities();
+}
+
+const DeviceCapabilities& Device::CachedCapabilities() const noexcept {
+    return m_impl->cached_caps;
 }
 
 StrView Device::DriverName() const noexcept {

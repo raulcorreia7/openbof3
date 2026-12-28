@@ -56,7 +56,52 @@ enum class TextureFormat : u8 {
     BGRA8Unorm,
     R8Unorm,
     R11G11B10Float,
+    RGBA8UnormSrgb,
+    BGRA8UnormSrgb,
+    D24Unorm,
 };
+
+[[nodiscard]] constexpr bool IsDepthTextureFormat(TextureFormat fmt) noexcept {
+    return fmt == TextureFormat::D32Float || fmt == TextureFormat::D24Unorm;
+}
+
+[[nodiscard]] constexpr bool IsSrgbTextureFormat(TextureFormat fmt) noexcept {
+    return fmt == TextureFormat::RGBA8UnormSrgb || fmt == TextureFormat::BGRA8UnormSrgb;
+}
+
+[[nodiscard]] constexpr bool NeedsShaderSrgbEncode(TextureFormat target_fmt) noexcept {
+    switch (target_fmt) {
+    case TextureFormat::RGBA8Unorm:
+    case TextureFormat::BGRA8Unorm:
+    case TextureFormat::RGB10A2Unorm:
+        return true;
+    case TextureFormat::RGBA8UnormSrgb:
+    case TextureFormat::BGRA8UnormSrgb:
+    case TextureFormat::RGBA16Float:
+    case TextureFormat::R11G11B10Float:
+    case TextureFormat::D32Float:
+    case TextureFormat::D24Unorm:
+    case TextureFormat::R32Uint:
+    case TextureFormat::R8Unorm:
+        return false;
+    }
+    return true;
+}
+
+enum class LoadOp : u8 {
+    Load = 0,
+    Clear,
+    DontCare,
+};
+
+enum class StoreOp : u8 {
+    Store = 0,
+    DontCare,
+};
+
+[[nodiscard]] constexpr bool ResolveAttachmentCycle(bool requested_cycle, LoadOp load_op, bool is_swapchain) noexcept {
+    return requested_cycle && load_op != LoadOp::Load && !is_swapchain;
+}
 
 enum class SwapchainComposition : u8 {
     SDR = 0,
@@ -101,6 +146,7 @@ enum class BlendState : u8 {
     Additive = 1,
     Subtractive = 2,
     QuarterAdditive = 3,
+    PremultipliedAlpha = 4,
 };
 
 struct ScissorRect {
@@ -167,7 +213,18 @@ struct DeviceCapabilities {
     bool supports_clip_distance = false;
     bool supports_indirect_draw_first_instance = false;
     bool supports_async_compute = false;
+    bool supports_d32_float = true;
+    bool supports_d24_unorm = false;
+    TextureFormat preferred_depth_format = TextureFormat::D32Float;
 };
+
+[[nodiscard]] constexpr u32 SelectShaderFormatMask(u32 device_formats, u32 available_formats) noexcept {
+    const u32 common = device_formats & available_formats;
+    if ((common & DeviceCapabilities::kShaderFormatSpirv) != 0u) return DeviceCapabilities::kShaderFormatSpirv;
+    if ((common & DeviceCapabilities::kShaderFormatDxil) != 0u) return DeviceCapabilities::kShaderFormatDxil;
+    if ((common & DeviceCapabilities::kShaderFormatMsl) != 0u) return DeviceCapabilities::kShaderFormatMsl;
+    return 0u;
+}
 
 [[nodiscard]] constexpr StrView FeatureTierName(FeatureTier tier) noexcept {
     switch (tier) {
@@ -187,12 +244,19 @@ struct DeviceCapabilities {
     return caps.supports_hdr_float || caps.supports_r11g11b10_float;
 }
 
-[[nodiscard]] constexpr TextureFormat SelectHdrTargetFormat(const DeviceCapabilities& caps) noexcept {
+[[nodiscard]] constexpr TextureFormat SelectHdrTargetFormat(const DeviceCapabilities& caps,
+                                                            bool needs_alpha = false) noexcept {
+    if (!HasHdrTargetSupport(caps)) {
+        return TextureFormat::RGBA8Unorm;
+    }
+    if (needs_alpha) {
+        return caps.supports_hdr_float ? TextureFormat::RGBA16Float : TextureFormat::RGBA8Unorm;
+    }
     if (caps.supports_r11g11b10_float &&
         (caps.is_handheld_apu || caps.is_low_power_igpu || caps.is_constrained_backend || !caps.supports_hdr_float)) {
         return TextureFormat::R11G11B10Float;
     }
-    return TextureFormat::RGBA16Float;
+    return caps.supports_hdr_float ? TextureFormat::RGBA16Float : TextureFormat::R11G11B10Float;
 }
 
 [[nodiscard]] constexpr FeatureTier ClassifyFeatureTier(const DeviceCapabilities& caps) noexcept {
@@ -237,6 +301,12 @@ struct UploadStats {
     u64 uploads_skipped_dedup = 0;
     u64 staging_submits = 0;
     u64 bytes_uploaded = 0;
+    u64 retained_staging_bytes = 0;
+    u64 peak_staging_bytes = 0;
+    u64 driver_managed_bytes = 0;
+    u64 in_flight_staging_bytes = 0;
+    u64 staging_wait_count = 0;
+    u64 uploads_rejected = 0;
 };
 
 } // namespace rhi

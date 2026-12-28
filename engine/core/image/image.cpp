@@ -136,8 +136,8 @@ wuffs_base__image_decoder* InitWuffsDecoderForFourcc(ThreadWuffsScratch& tls, i3
     }
 }
 
-Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageWuffs(ByteSpan raw, const ImageDecodeLimits& limits,
-                                                                     bool& recognized_by_wuffs) {
+Expected<DecodedImage, AssetError> DecodeImageWuffs(ByteSpan raw, const ImageDecodeLimits& limits,
+                                                    bool& recognized_by_wuffs) {
     recognized_by_wuffs = false;
     auto* raw_ptr = const_cast<u8*>(reinterpret_cast<const u8*>(raw.data()));
     const i32 fourcc = wuffs_base__magic_number_guess_fourcc(wuffs_base__make_slice_u8(raw_ptr, raw.size()), true);
@@ -171,15 +171,15 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageWuffs(ByteSpan ra
     });
     tls.workbuf.resize(static_cast<usize>(wb_range.max_incl));
 
-    auto img = std::make_shared<DecodedImage>();
-    img->width = w;
-    img->height = h;
-    img->channels = kRgbaChannels;
-    img->rgba8.assign(static_cast<usize>(w) * static_cast<usize>(h) * kRgbaChannels, byte{0});
+    DecodedImage img{};
+    img.width = w;
+    img.height = h;
+    img.channels = kRgbaChannels;
+    img.rgba8.resize(static_cast<usize>(w) * static_cast<usize>(h) * kRgbaChannels);
 
     wuffs_base__pixel_buffer pixbuf{};
     status = wuffs_base__pixel_buffer__set_from_slice(
-        &pixbuf, &dst_pixcfg, wuffs_base__make_slice_u8(reinterpret_cast<u8*>(img->rgba8.data()), img->rgba8.size()));
+        &pixbuf, &dst_pixcfg, wuffs_base__make_slice_u8(reinterpret_cast<u8*>(img.rgba8.data()), img.rgba8.size()));
     if (!wuffs_base__status__is_ok(&status)) return std::unexpected(AssetError::DecodeFailed);
 
     wuffs_base__frame_config frame_cfg{};
@@ -194,8 +194,7 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageWuffs(ByteSpan ra
     return img;
 }
 
-Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageStbFallback(ByteSpan raw,
-                                                                           const ImageDecodeLimits& limits) {
+Expected<DecodedImage, AssetError> DecodeImageStbFallback(ByteSpan raw, const ImageDecodeLimits& limits) {
     // Strictly guarded fallback for exotic formats Wuffs does not handle (e.g., PNM/PPM/PGM, PSD, HDR, PIC):
     // enforce INT_MAX length and stbi_info_from_memory dimension/pixel caps BEFORE stbi_load_from_memory.
     if (raw.size() > static_cast<usize>(std::numeric_limits<int>::max())) {
@@ -222,18 +221,18 @@ Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageStbFallback(ByteS
         return std::unexpected(AssetError::DecodeFailed);
     }
 
-    auto img = std::make_shared<DecodedImage>();
-    img->width = static_cast<u32>(w);
-    img->height = static_cast<u32>(h);
-    img->channels = kRgbaChannels;
+    DecodedImage img{};
+    img.width = static_cast<u32>(w);
+    img.height = static_cast<u32>(h);
+    img.channels = kRgbaChannels;
     const usize byte_count = static_cast<usize>(w) * static_cast<usize>(h) * kRgbaChannels;
-    img->rgba8.resize(byte_count);
-    std::memcpy(img->rgba8.data(), pixels, byte_count);
+    img.rgba8.resize(byte_count);
+    std::memcpy(img.rgba8.data(), pixels, byte_count);
     stbi_image_free(pixels);
     return img;
 }
 
-Expected<std::shared_ptr<DecodedImage>, AssetError> DecodeImageRgba8(ByteSpan raw, const ImageDecodeLimits& limits) {
+Expected<DecodedImage, AssetError> DecodeImageRgba8(ByteSpan raw, const ImageDecodeLimits& limits) {
     if (raw.empty()) return std::unexpected(AssetError::DecodeFailed);
 
     bool recognized_by_wuffs = false;
@@ -258,7 +257,7 @@ Expected<AssetPayload, AssetError> DecodeImagePayload(StrID fmt, ByteSpan raw, c
     }
     AssetPayload out{};
     out.format = fmt;
-    out.custom = std::move(*img);
+    out.custom = std::make_shared<DecodedImage>(std::move(*img));
     return out;
 }
 
@@ -271,9 +270,7 @@ Expected<AssetPayload, AssetError> DecodePng(ByteSpan raw) {
 namespace core {
 
 Expected<DecodedImage, AssetError> DecodeImage(ByteSpan raw, const ImageDecodeLimits& limits) {
-    auto payload = detail::DecodeImagePayload(kFormatImage, raw, limits);
-    if (!payload.has_value()) return std::unexpected(payload.error());
-    return *std::static_pointer_cast<const DecodedImage>(payload->custom);
+    return detail::DecodeImageRgba8(raw, limits);
 }
 
 } // namespace core

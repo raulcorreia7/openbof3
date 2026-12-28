@@ -188,9 +188,38 @@ void TestHash() {
 
     static_assert(Crc32Str("") == 0x00000000u);
     static_assert(Crc32Str("123456789") == 0xCBF43926u);
+    static_assert(Crc32Str("The quick brown fox jumps over the lazy dog") == 0x414FA339u);
     const std::string_view vec("123456789");
     const auto crc_part = Crc32(std::span(vec.substr(0, 4)));
     CHECK(Crc32Update(crc_part, std::span(vec.substr(4))) == 0xCBF43926u);
+
+    // Differential check of slicing-by-8 Crc32 across lengths 0..64, unaligned slices, and chunked updates.
+    auto ref_crc32 = [](std::span<const u8> data) noexcept -> u32 {
+        u32 crc = 0xFFFFFFFFu;
+        for (const u8 b : data) {
+            crc ^= b;
+            for (u32 bit = 0u; bit < 8u; ++bit) {
+                crc = (crc & 1u) != 0u ? ((crc >> 1u) ^ 0xEDB88320u) : (crc >> 1u);
+            }
+        }
+        return ~crc;
+    };
+    std::vector<u8> payload(257u);
+    for (usize i = 0u; i < payload.size(); ++i) payload[i] = static_cast<u8>((i * 73u + 19u) & 0xFFu);
+    for (usize len = 0u; len <= 64u; ++len) {
+        const auto slice = std::span<const u8>(payload.data() + (len & 7u), len);
+        CHECK(Crc32(slice) == ref_crc32(slice));
+    }
+    const auto full = std::span<const u8>(payload);
+    const u32 expected_full = ref_crc32(full);
+    CHECK(Crc32(full) == expected_full);
+    u32 streamed = 0u;
+    for (usize off = 0u; off < payload.size();) {
+        const usize step = std::min<usize>(payload.size() - off, 13u);
+        streamed = Crc32Update(streamed, full.subspan(off, step));
+        off += step;
+    }
+    CHECK(streamed == expected_full);
 }
 
 void TestScalarTypeSizes() {

@@ -18,6 +18,21 @@ constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kSpriteLayer = 4u;
 constexpr u64 kEnemyTexBaseId = 0x400000ULL;
 constexpr u64 kFmvTexId = 0x800000ULL;
+constexpr u64 kAnimFrameTexNamespace = 0xA000'0000'0000'0000ULL;
+constexpr u32 kAnimTexKindShift = 56u;
+constexpr u32 kAnimTexSpriteShift = 24u;
+constexpr u32 kAnimTexClipShift = 20u;
+constexpr u32 kAnimTexFrameShift = 8u;
+constexpr u64 kAnimTexKindMask = 0xFu;
+constexpr u64 kAnimTexSpriteMask = 0xFFFF'FFFFu;
+constexpr u64 kAnimTexClipMask = 0xFu;
+constexpr u64 kAnimTexFrameMask = 0xFFFu;
+constexpr u64 kAnimTexGenMask = 0xFFu;
+constexpr u32 kAnimKindBattleEnemy = 3u;
+constexpr u32 kAnimKindBattleParty = 4u;
+constexpr u8 kAnimClipStatic = 0u;
+constexpr u8 kAnimClipIdle = 1u;
+constexpr u8 kAnimClipAttack = 2u;
 constexpr u32 kFadeOverlayLayer = 100u;
 constexpr usize kBattleSubmenuPageSize = 8u;
 constexpr i32 kFullCircleDeg = 360;
@@ -350,14 +365,7 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
     }
     AppendScenePhaseHudOverlays(m_render.ui_batch);
     if (!m_render.ui_batch.sprites.empty() || !m_render.ui_batch.quads.empty() || !m_render.ui_batch.labels.empty()) {
-        const bool had_ui_sprites = !m_render.ui_batch.sprites.empty();
-        m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(),
-                                m_render.ui_batch.sprites.end());
-        m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
-        m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
-        if (had_ui_sprites && sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
-            (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
-        }
+        MergeUiBatch(m_render.ui_batch, m_render);
     }
     if (const f32 swirl_flash = field.controller.Swirl().FlashAlpha(); swirl_flash > 0.0f) {
         m_render.quads.push_back(
@@ -381,29 +389,48 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
         (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kCreditsFinX, kCreditsFinY, kCreditsFinFontPx,
                                       "- Fin -", kCreditsAccent, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
         MergeUiBatch(m_render.ui_batch, m_render);
-        if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
-            (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
-        }
     }
-    if (m_fade.active && m_fade.alpha > 0.0f) {
-        m_render.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f, m_fade.alpha}, kFadeOverlayLayer});
-    }
-    if (sdk::SupportsPlay(services)) {
-        const sdk::DrawList2D draw{m_render.chrome.clear_color, m_render.quads.data(), m_render.quads.size()};
-        (void)services->draw_2d(services->host, &draw);
-    }
+    Submit2DAndSprites(services, m_render, m_fade);
 }
 
 namespace {
 
-[[nodiscard]] const sim::RenderImage* SampleBattleEnemyFrame(const GameContent& content, u32 sprite_id, bool is_acting,
-                                                             u32 anim_tick) noexcept {
+struct SampledAnimFrame {
+    const sim::RenderImage* image = nullptr;
+    u32 sprite_id = 0u;
+    u8 clip_id = kAnimClipStatic;
+    u16 frame_idx = 0u;
+};
+
+[[nodiscard]] constexpr u64 MakeBattleAnimTextureId(u32 kind, u32 sprite_id, u8 clip_id, u16 frame_idx,
+                                                    u8 generation) noexcept {
+    return kAnimFrameTexNamespace | ((u64{kind} & kAnimTexKindMask) << kAnimTexKindShift) |
+           ((u64{sprite_id} & kAnimTexSpriteMask) << kAnimTexSpriteShift) |
+           ((u64{clip_id} & kAnimTexClipMask) << kAnimTexClipShift) |
+           ((u64{frame_idx} & kAnimTexFrameMask) << kAnimTexFrameShift) | (u64{generation} & kAnimTexGenMask);
+}
+
+[[nodiscard]] u8 ContentGenerationTag(const GameContent& content) noexcept {
+    const u64 h = ankerl::unordered_dense::hash<u64>{}(static_cast<u64>(reinterpret_cast<uptr>(&content)) ^
+                                                       (u64{content.enemies.size()} << 16u) ^
+                                                       u64{content.party_animations.size()});
+    return static_cast<u8>(h & kAnimTexGenMask);
+}
+
+[[nodiscard]] SampledAnimFrame SampleBattleEnemyFrame(const GameContent& content, u32 sprite_id, bool is_acting,
+                                                      u32 anim_tick) noexcept {
     if (sprite_id < content.enemy_animations.size()) {
         const auto& clip =
             is_acting ? content.enemy_animations[sprite_id].attack : content.enemy_animations[sprite_id].idle;
-        if (const sim::RenderImage* img = clip.Sample(anim_tick); img != nullptr) return img;
+        if (const sim::RenderImage* img = clip.Sample(anim_tick); img != nullptr) {
+            const auto frame_idx = static_cast<u16>(img - clip.frames.data());
+            return {img, sprite_id, is_acting ? kAnimClipAttack : kAnimClipIdle, frame_idx};
+        }
     }
-    return sprite_id < content.enemies.size() ? &content.enemies[sprite_id] : nullptr;
+    if (sprite_id < content.enemies.size()) {
+        return {&content.enemies[sprite_id], sprite_id, kAnimClipStatic, 0u};
+    }
+    return {};
 }
 
 [[nodiscard]] sdk::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
@@ -421,6 +448,7 @@ namespace {
 
 void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                          Vec3 arena_center, const BattleScene& battle, RenderScratch& scratch) {
+    const u8 gen = ContentGenerationTag(content);
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const BattlerId eid = i < battle.enemies.size() ? battle.enemies[i] : kInvalidBattlerId;
         const auto* actor = battle.roster.Find(eid);
@@ -433,12 +461,16 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
         const bool is_targeted = (!battle.targeting_allies && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
                                   (battle.ring.TargetAll() || battle.ring.SelectedTarget() == eid));
         const u32 sprite_id = battle.enemy_defs[i].sprite_id;
-        const sim::RenderImage* img = SampleBattleEnemyFrame(content, sprite_id, is_acting, battle.anim_tick);
-        if (img == nullptr) continue;
-        const u64 tid = kEnemyTexBaseId + sprite_id;
-        UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *img);
+        const SampledAnimFrame sampled = SampleBattleEnemyFrame(content, sprite_id, is_acting, battle.anim_tick);
+        if (sampled.image == nullptr) continue;
+        const u64 tid = sampled.clip_id == kAnimClipStatic
+                            ? (kEnemyTexBaseId + sprite_id)
+                            : MakeBattleAnimTextureId(kAnimKindBattleEnemy, sampled.sprite_id, sampled.clip_id,
+                                                      sampled.frame_idx, gen);
+        UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *sampled.image);
         const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
-        const sdk::Float2 world_sz = ComputeBattleSpriteWorldSize(img, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
+        const sdk::Float2 world_sz =
+            ComputeBattleSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
         scratch.sprites.push_back(sdk::SpriteDraw{{epos.x, epos.y, epos.z},
                                                   world_sz,
                                                   {0.5f, 1.0f},
@@ -475,37 +507,41 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
     return kBattleSpriteBase + base_slot;
 }
 
-[[nodiscard]] const sim::RenderImage* SampleBattlePartyFrame(const GameContent& content, usize battle_slot,
-                                                             usize fallback_slot, bool attacking,
-                                                             u32 anim_tick) noexcept {
-    const auto sample_anim = [&](usize idx) noexcept -> const sim::RenderImage* {
-        if (idx >= content.party_animations.size()) return nullptr;
+[[nodiscard]] SampledAnimFrame SampleBattlePartyFrame(const GameContent& content, usize battle_slot,
+                                                      usize fallback_slot, bool attacking, u32 anim_tick) noexcept {
+    const auto sample_anim = [&](usize idx) noexcept -> SampledAnimFrame {
+        if (idx >= content.party_animations.size()) return {};
         const auto& anim = content.party_animations[idx];
-        const sim::RenderImage* frame = (attacking ? anim.attack : anim.idle).Sample(anim_tick);
-        if (frame != nullptr && ValidImage(*frame)) return frame;
-        if (attacking) {
-            frame = anim.idle.Sample(anim_tick);
-            if (frame != nullptr && ValidImage(*frame)) return frame;
+        const auto& primary = attacking ? anim.attack : anim.idle;
+        if (const sim::RenderImage* frame = primary.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+            const auto frame_idx = static_cast<u16>(frame - primary.frames.data());
+            return {frame, static_cast<u32>(idx), attacking ? kAnimClipAttack : kAnimClipIdle, frame_idx};
         }
-        return nullptr;
+        if (attacking) {
+            if (const sim::RenderImage* frame = anim.idle.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+                const auto frame_idx = static_cast<u16>(frame - anim.idle.frames.data());
+                return {frame, static_cast<u32>(idx), kAnimClipIdle, frame_idx};
+            }
+        }
+        return {};
     };
-    if (const sim::RenderImage* frame = sample_anim(battle_slot); frame != nullptr) return frame;
+    if (const auto sampled = sample_anim(battle_slot); sampled.image != nullptr) return sampled;
     if (battle_slot < content.sprites.size() && ValidImage(content.sprites[battle_slot])) {
-        return &content.sprites[battle_slot];
+        return {&content.sprites[battle_slot], static_cast<u32>(battle_slot), kAnimClipStatic, 0u};
     }
-    if (const sim::RenderImage* frame = sample_anim(kBattleSpriteBase + fallback_slot); frame != nullptr) return frame;
+    if (const auto sampled = sample_anim(kBattleSpriteBase + fallback_slot); sampled.image != nullptr) return sampled;
     if (fallback_slot < content.sprites.size() && ValidImage(content.sprites[fallback_slot])) {
-        return &content.sprites[fallback_slot];
+        return {&content.sprites[fallback_slot], static_cast<u32>(fallback_slot), kAnimClipStatic, 0u};
     }
-    return nullptr;
+    return {};
 }
 
 void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               RenderScratch& scratch) {
-    constexpr u64 kBattlePartyTexBase = 0x710000ULL;
     constexpr f32 kBattlePartySpriteW = 1.2f;
     constexpr f32 kBattlePartySpriteH = 1.5f;
+    const u8 gen = ContentGenerationTag(content);
     const usize count = battle.allies.size();
     for (usize i = 0u; i < count; ++i) {
         const BattlerId aid = battle.allies[i];
@@ -518,11 +554,14 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
         const bool is_hurt = (battle.hurt_flash_entity == aid && battle.hurt_flash_ticks > 0u);
         const bool is_guarding = actor->combatant.guarding;
         const bool alive = actor->vitals.Alive();
-        const sim::RenderImage* pimg =
+        const SampledAnimFrame sampled =
             SampleBattlePartyFrame(content, battle_slot, base_slot, is_acting, battle.anim_tick);
-        if (pimg == nullptr) continue;
-        const u64 ptid = kBattlePartyTexBase + i;
-        UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *pimg);
+        if (sampled.image == nullptr) continue;
+        const u64 ptid = sampled.clip_id == kAnimClipStatic
+                             ? (kSpriteTexBaseId + sampled.sprite_id)
+                             : MakeBattleAnimTextureId(kAnimKindBattleParty, sampled.sprite_id, sampled.clip_id,
+                                                       sampled.frame_idx, gen);
+        UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *sampled.image);
         sdk::ColorRGBA tint = kWhiteColor;
         if (!alive) {
             tint = kKoTintColor;
@@ -537,7 +576,8 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
             (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
             ppos.y += kVictoryHopHeight;
         }
-        const sdk::Float2 world_sz = ComputeBattleSpriteWorldSize(pimg, kBattlePartySpriteW, kBattlePartySpriteH);
+        const sdk::Float2 world_sz =
+            ComputeBattleSpriteWorldSize(sampled.image, kBattlePartySpriteW, kBattlePartySpriteH);
         scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
                                                   world_sz,
                                                   {0.5f, 1.0f},

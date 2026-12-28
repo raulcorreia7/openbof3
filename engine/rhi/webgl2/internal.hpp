@@ -12,7 +12,7 @@
 
 namespace rhi {} // namespace rhi
 
-namespace rhi::detail {
+namespace rhi::internal {
 
 inline constexpr u32 kWebGL2MaxFragmentSamplers = 8u;
 inline constexpr u32 kWebGL2MaxUniformSlots = 4u;
@@ -69,21 +69,22 @@ struct CommandListRecord {
     FrameStats stats{};
 };
 
-} // namespace rhi::detail
+} // namespace rhi::internal
 
 namespace rhi {
 
 struct Device::Impl {
+    DeviceCapabilities cached_caps{};
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE gl_ctx = 0;
     bool has_gl = false;
     bool ray_queries_supported = false;
     u64 async_fence_value = 0;
 
-    detail::ResourcePool<detail::BufferRecord> buffers;
-    detail::ResourcePool<detail::TextureRecord> textures;
-    detail::ResourcePool<detail::PipelineRecord> pipelines;
-    detail::ResourcePool<detail::SamplerRecord> samplers;
-    detail::ResourcePool<detail::CommandListRecord> cmd_lists;
+    internal::ResourcePool<internal::BufferRecord> buffers;
+    internal::ResourcePool<internal::TextureRecord> textures;
+    internal::ResourcePool<internal::PipelineRecord> pipelines;
+    internal::ResourcePool<internal::SamplerRecord> samplers;
+    internal::ResourcePool<internal::CommandListRecord> cmd_lists;
 
     std::vector<u64> bindless_table;
     ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;

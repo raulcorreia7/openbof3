@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/checked.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/rhi/rhi.hpp>
 
@@ -8,12 +9,20 @@
 #include <optional>
 #include <utility>
 
-namespace rhi::detail {
+namespace rhi::internal {
+
+#if defined(NDEBUG)
+inline constexpr bool kDefaultSdlGpuTrackFrameHash = false;
+#else
+inline constexpr bool kDefaultSdlGpuTrackFrameHash = true;
+#endif
 
 inline constexpr u64 kIndexedDrawHashTag = 0xD1Du;
 inline constexpr u64 kBarrierHashTag = 0xB1u;
 inline constexpr u64 kIndexBindHashTag = 0x1D3Cu;
 inline constexpr u64 kComputePassHashTag = 0xC09Fu;
+inline constexpr u64 kComputeSamplerHashTag = 0xC5A9u;
+inline constexpr u64 kComputeUniformHashTag = 0xC055u;
 inline constexpr u64 kIndirectDispatchHashTag = 0x1D15u;
 inline constexpr u64 kAsyncSyncHashTag = 0xA57Cu;
 inline constexpr u32 kHighWordShiftBits = 32u;
@@ -23,6 +32,21 @@ inline constexpr f32 kMaxSamplerAnisotropy = 16.0f;
 inline constexpr u32 kDispatchGroupYShiftBits = 21u;
 inline constexpr u32 kDispatchGroupZShiftBits = 42u;
 inline constexpr u32 kIndirectDispatchAlignBytes = 4u;
+inline constexpr u32 kRgbaBytesPerPixel = 4u;
+inline constexpr u32 kR8BytesPerPixel = 1u;
+
+[[nodiscard]] constexpr bool ValidTextureRegion(const TextureDesc& desc, const TextureRegionUpload& region,
+                                                u32 bytes_per_pixel, usize byte_len) noexcept {
+    if (region.width == 0u || region.height == 0u || bytes_per_pixel == 0u) return false;
+    const auto end_x = core::CheckedAdd(region.dst_x, region.width);
+    const auto end_y = core::CheckedAdd(region.dst_y, region.height);
+    if (!end_x || !end_y || *end_x > desc.width || *end_y > desc.height) return false;
+    const auto pixels = core::CheckedMul(u64{region.width}, u64{region.height});
+    if (!pixels) return false;
+    const auto expected = core::CheckedMul(*pixels, u64{bytes_per_pixel});
+    if (!expected || *expected > std::numeric_limits<u32>::max()) return false;
+    return byte_len == static_cast<usize>(*expected);
+}
 
 [[nodiscard]] constexpr SamplerDesc ResolveSamplerDesc(const SamplerDesc& desc, bool supports_anisotropy) noexcept {
     SamplerDesc resolved = desc;
@@ -115,8 +139,10 @@ struct IndexedRange {
     return IndexedRange{static_cast<u32>(start), static_cast<u32>(vertex), static_cast<u32>(total - vertex)};
 }
 
-inline void RecordIndexedDraw(FrameStats& stats, u32 count, u32 instances, u32 first, i32 base) noexcept {
+inline void RecordIndexedDraw(FrameStats& stats, u32 count, u32 instances, u32 first, i32 base,
+                              bool track_hash = true) noexcept {
     ++stats.draw_calls;
+    if (!track_hash) return;
     FnvMixU64(stats.frame_hash, kIndexedDrawHashTag ^ ((u64{count} << kHighWordShiftBits) | instances));
     FnvMixU64(stats.frame_hash, (u64{first} << kHighWordShiftBits) | static_cast<u32>(base));
 }
@@ -127,13 +153,15 @@ template <class CommandListT> inline void ClearIndexBinding(CommandListT& cl) no
 }
 
 template <class CommandListT, class TexturePoolT>
-inline void ValidateAndRecordBarrier(CommandListT* cl, TexturePoolT& textures, const Barrier& barrier) noexcept {
+inline void ValidateAndRecordBarrier(CommandListT* cl, TexturePoolT& textures, const Barrier& barrier,
+                                     bool track_hash = true) noexcept {
     if (cl == nullptr) return;
     using TexHandle = typename TexturePoolT::HandleType;
     if (auto* tex = textures.get(TexHandle{barrier.texture.index, barrier.texture.generation})) {
         tex->state = barrier.after;
     }
     ++cl->stats.barrier_count;
+    if (!track_hash) return;
     FnvMixU64(cl->stats.frame_hash, kBarrierHashTag);
     FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
     FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
@@ -141,7 +169,7 @@ inline void ValidateAndRecordBarrier(CommandListT* cl, TexturePoolT& textures, c
 
 template <class CommandListT, class BufferPoolT>
 [[nodiscard]] inline auto ValidateBindVertexBuffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf, u32 slot,
-                                                   u32 offset) noexcept
+                                                   u32 offset, bool track_hash = true) noexcept
     -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
     if (cl == nullptr || !cl->in_pass) return nullptr;
     using BufHandle = typename BufferPoolT::HandleType;
@@ -153,7 +181,9 @@ template <class CommandListT, class BufferPoolT>
         }
         return nullptr;
     }
-    FnvMixU64(cl->stats.frame_hash, buf.Packed() ^ (u64{slot} << kHighWordShiftBits) ^ u64{offset});
+    if (track_hash) {
+        FnvMixU64(cl->stats.frame_hash, buf.Packed() ^ (u64{slot} << kHighWordShiftBits) ^ u64{offset});
+    }
     if (slot == 0u) {
         cl->bound_vb = buf;
         cl->bound_vb_offset = offset;
@@ -163,7 +193,8 @@ template <class CommandListT, class BufferPoolT>
 
 template <class CommandListT, class BufferPoolT, class ExtraCheck>
 [[nodiscard]] inline auto ValidateBindIndexBuffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
-                                                  IndexFormat format, u32 offset, ExtraCheck&& extra_valid) noexcept
+                                                  IndexFormat format, u32 offset, ExtraCheck&& extra_valid,
+                                                  bool track_hash = true) noexcept
     -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
     if (cl == nullptr || !cl->in_pass) return nullptr;
     using BufHandle = typename BufferPoolT::HandleType;
@@ -175,15 +206,17 @@ template <class CommandListT, class BufferPoolT, class ExtraCheck>
     cl->bound_ib = buf;
     cl->bound_ib_format = format;
     cl->bound_ib_offset = offset;
-    FnvMixU64(cl->stats.frame_hash,
-              kIndexBindHashTag ^ buf.Packed() ^ (static_cast<u64>(format) << kIndexFormatShiftBits) ^ u64{offset});
+    if (track_hash) {
+        FnvMixU64(cl->stats.frame_hash,
+                  kIndexBindHashTag ^ buf.Packed() ^ (static_cast<u64>(format) << kIndexFormatShiftBits) ^ u64{offset});
+    }
     return rec;
 }
 
 template <class CommandListT, class PipelinePoolT, class BufferPoolT, class DrawFn>
 [[nodiscard]] inline bool ValidateAndRecordIndexedDraw(CommandListT* cl, PipelinePoolT& pipelines, BufferPoolT& buffers,
                                                        u32 index_count, u32 instance_count, u32 first_index,
-                                                       i32 vertex_offset, DrawFn&& draw_fn) {
+                                                       i32 vertex_offset, DrawFn&& draw_fn, bool track_hash = true) {
     if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
     using PipeHandle = typename PipelinePoolT::HandleType;
     using BufHandle = typename BufferPoolT::HandleType;
@@ -195,8 +228,8 @@ template <class CommandListT, class PipelinePoolT, class BufferPoolT, class Draw
                                            cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
     if (!range) return false;
     if (!draw_fn(*pso, *vb, *ib, *range)) return false;
-    RecordIndexedDraw(cl->stats, index_count, instance_count, first_index, vertex_offset);
+    RecordIndexedDraw(cl->stats, index_count, instance_count, first_index, vertex_offset, track_hash);
     return true;
 }
 
-} // namespace rhi::detail
+} // namespace rhi::internal

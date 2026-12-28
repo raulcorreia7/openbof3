@@ -6,6 +6,7 @@
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/file_mount.hpp>
@@ -13,13 +14,15 @@
 #include <engine/modding/provider_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <mutex>
 #include <stdexcept>
 
 namespace client {
@@ -243,40 +246,94 @@ struct Client::PcmCapture {
     std::ofstream stream{};
 };
 
+constexpr usize kTraceNameMaxBytes = 64u;
+constexpr usize kTraceRingCapacity = 2048u;
+constexpr usize kMaxTraceProducerLanes = 16u;
+constexpr i64 kNanosecondsPerMicrosecond = 1000;
+constexpr StrView kDefaultTraceZoneName = "zone";
+
 struct TraceEventRecord {
-    Str name{};
+    std::array<char, kTraceNameMaxBytes> name{};
     i64 ts_us = 0;
+    u32 tid = 1u;
     char phase = 'B';
 };
 
+struct TraceProducerLane {
+    std::atomic<bool> claimed{false};
+    u32 tid = 1u;
+    core::SPSCRingBuffer<TraceEventRecord, kTraceRingCapacity> ring{};
+};
+
 struct TraceSinkState {
-    std::mutex mu{};
-    std::vector<TraceEventRecord> events{};
-    std::chrono::steady_clock::time_point origin{};
-    bool active = false;
+    std::array<TraceProducerLane, kMaxTraceProducerLanes> lanes{};
+    std::atomic<u64> lost_events{0u};
+    std::atomic<i64> origin_ns{0};
+    std::atomic<bool> active{false};
 };
 
 TraceSinkState g_trace_sink{};
 
+[[nodiscard]] TraceProducerLane* AcquireTraceLane() noexcept {
+    thread_local TraceProducerLane* tls_lane = nullptr;
+    if (tls_lane != nullptr) return tls_lane;
+    for (usize i = 0u; i < kMaxTraceProducerLanes; ++i) {
+        if (!g_trace_sink.lanes[i].claimed.exchange(true, std::memory_order_acq_rel)) {
+            g_trace_sink.lanes[i].tid = static_cast<u32>(i + 1u);
+            tls_lane = &g_trace_sink.lanes[i];
+            return tls_lane;
+        }
+    }
+    return nullptr;
+}
+
+void PushTraceEventRt(cstr name, char phase) noexcept {
+    if (!g_trace_sink.active.load(std::memory_order_acquire)) return;
+    TraceProducerLane* lane = AcquireTraceLane();
+    if (lane == nullptr) {
+        g_trace_sink.lost_events.fetch_add(1u, std::memory_order_relaxed);
+        return;
+    }
+    TraceEventRecord rec{};
+    if (name != nullptr) {
+        const usize len = std::min(std::strlen(name), kTraceNameMaxBytes - 1u);
+        std::memcpy(rec.name.data(), name, len);
+        rec.name[len] = '\0';
+    } else if (phase == 'B') {
+        std::memcpy(rec.name.data(), kDefaultTraceZoneName.data(), kDefaultTraceZoneName.size());
+        rec.name[kDefaultTraceZoneName.size()] = '\0';
+    }
+    const i64 now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+    rec.ts_us = (now_ns - g_trace_sink.origin_ns.load(std::memory_order_relaxed)) / kNanosecondsPerMicrosecond;
+    rec.tid = lane->tid;
+    rec.phase = phase;
+    if (!lane->ring.Push(rec)) {
+        g_trace_sink.lost_events.fetch_add(1u, std::memory_order_relaxed);
+    }
+}
+
+void DrainTraceSink(std::vector<TraceEventRecord>& out) {
+    TraceEventRecord rec{};
+    for (auto& lane : g_trace_sink.lanes) {
+        if (!lane.claimed.load(std::memory_order_acquire)) continue;
+        while (lane.ring.Pop(rec)) {
+            out.push_back(rec);
+        }
+    }
+}
+
 void OnTraceBegin(cstr name) {
-    const std::scoped_lock lock(g_trace_sink.mu);
-    if (!g_trace_sink.active) return;
-    const auto now = std::chrono::steady_clock::now();
-    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
-    g_trace_sink.events.push_back(TraceEventRecord{name != nullptr ? Str{name} : Str{"zone"}, us, 'B'});
+    PushTraceEventRt(name, 'B');
 }
 
 void OnTraceEnd() {
-    const std::scoped_lock lock(g_trace_sink.mu);
-    if (!g_trace_sink.active) return;
-    const auto now = std::chrono::steady_clock::now();
-    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
-    g_trace_sink.events.push_back(TraceEventRecord{{}, us, 'E'});
+    PushTraceEventRt(nullptr, 'E');
 }
 
 struct Client::Telemetry {
     std::ofstream frametime_csv{};
     Str trace_path{};
+    std::vector<TraceEventRecord> drained_events{};
     u64 frame_index = 0u;
     bool trace_installed = false;
 };
@@ -463,10 +520,13 @@ void Client::OpenTelemetry() {
         }
     }
     if (!options.trace_file.empty()) {
-        const std::scoped_lock lock(g_trace_sink.mu);
-        g_trace_sink.events.clear();
-        g_trace_sink.origin = std::chrono::steady_clock::now();
-        g_trace_sink.active = true;
+        g_trace_sink.active.store(false, std::memory_order_release);
+        for (auto& lane : g_trace_sink.lanes) lane.ring.clear();
+        g_trace_sink.lost_events.store(0u, std::memory_order_release);
+        g_trace_sink.origin_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                     std::memory_order_release);
+        g_trace_sink.active.store(true, std::memory_order_release);
+        m_session.telemetry->drained_events.clear();
         m_session.telemetry->trace_path = options.trace_file;
         m_session.telemetry->trace_installed = true;
         core::SetTraceHooks(&OnTraceBegin, &OnTraceEnd);
@@ -474,7 +534,9 @@ void Client::OpenTelemetry() {
 }
 
 void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) const {
-    if (!m_session.telemetry || !m_session.telemetry->frametime_csv.is_open()) return;
+    if (!m_session.telemetry) return;
+    if (m_session.telemetry->trace_installed) DrainTraceSink(m_session.telemetry->drained_events);
+    if (!m_session.telemetry->frametime_csv.is_open()) return;
     constexpr int kFrameTimePrecision = 3;
     const auto elapsed = std::chrono::steady_clock::now() - start;
     const f64 ms = std::chrono::duration<f64, std::milli>(elapsed).count();
@@ -490,22 +552,25 @@ void Client::CloseTelemetry() {
     }
     if (m_session.telemetry->trace_installed) {
         core::SetTraceHooks(nullptr, nullptr);
-        std::vector<TraceEventRecord> snapshot;
-        {
-            const std::scoped_lock lock(g_trace_sink.mu);
-            g_trace_sink.active = false;
-            snapshot.swap(g_trace_sink.events);
+        g_trace_sink.active.store(false, std::memory_order_release);
+        DrainTraceSink(m_session.telemetry->drained_events);
+        const u64 lost = g_trace_sink.lost_events.load(std::memory_order_acquire);
+        if (lost > 0u) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                               "trace ring dropped " + std::to_string(lost) + " telemetry events");
         }
+        const auto& snapshot = m_session.telemetry->drained_events;
         std::ofstream trace_out(PathFromUtf8(m_session.telemetry->trace_path), std::ios::out | std::ios::trunc);
         if (trace_out) {
             trace_out << R"({"traceEvents":[)";
             for (usize i = 0u; i < snapshot.size(); ++i) {
                 if (i > 0u) trace_out << ',';
-                trace_out << R"({"name":")" << snapshot[i].name << R"(","ph":")" << snapshot[i].phase << R"(","ts":)"
-                          << snapshot[i].ts_us << R"(,"pid":1,"tid":1})";
+                trace_out << R"({"name":")" << snapshot[i].name.data() << R"(","ph":")" << snapshot[i].phase
+                          << R"(","ts":)" << snapshot[i].ts_us << R"(,"pid":1,"tid":)" << snapshot[i].tid << '}';
             }
-            trace_out << "]}\n";
+            trace_out << R"(],"lostTraceEvents":)" << lost << "}\n";
         }
+        m_session.telemetry->drained_events.clear();
         m_session.telemetry->trace_installed = false;
     }
     m_session.telemetry.reset();

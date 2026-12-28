@@ -322,22 +322,12 @@ void DrawNineSliceInterior(UiDrawBatch& out, const ViewportCanvas& canvas, Windo
     const f32 u0_px = static_cast<f32>(style) * kSwatchPx + kUvInsetPx;
     const f32 u_span_px = kSwatchPx - 2.0f * kUvInsetPx;
     const f32 v_span_px = kSwatchPx - 2.0f * kUvInsetPx;
-    const u32 cols = static_cast<u32>(std::ceil(logical_rect.w / kSwatchPx));
-    const u32 rows = static_cast<u32>(std::ceil(logical_rect.h / kSwatchPx));
-    for (u32 r = 0u; r < rows; ++r) {
-        const f32 ry = logical_rect.y + static_cast<f32>(r) * kSwatchPx;
-        const f32 rh = std::min(kSwatchPx, logical_rect.y + logical_rect.h - ry);
-        const f32 v0 = kUvInsetPx * inv_h;
-        const f32 v1 = (kUvInsetPx + v_span_px * (rh / kSwatchPx)) * inv_h;
-        for (u32 col = 0u; col < cols; ++col) {
-            const f32 rx = logical_rect.x + static_cast<f32>(col) * kSwatchPx;
-            const f32 rw = std::min(kSwatchPx, logical_rect.x + logical_rect.w - rx);
-            const f32 u0 = u0_px * inv_w;
-            const f32 u1 = (u0_px + u_span_px * (rw / kSwatchPx)) * inv_w;
-            out.PushSprite(MakeScreenSprite(window_swatch, ToNorm(canvas, {rx, ry, rw, rh}),
-                                            {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer, {u0, v0}, {u1, v1}, false));
-        }
-    }
+    const f32 u0 = u0_px * inv_w;
+    const f32 u1 = (u0_px + u_span_px) * inv_w;
+    const f32 v0 = kUvInsetPx * inv_h;
+    const f32 v1 = (kUvInsetPx + v_span_px) * inv_h;
+    out.PushSprite(MakeScreenSprite(window_swatch, ToNorm(canvas, logical_rect), {1.0f, 1.0f, 1.0f, kSwatchAlpha},
+                                    layer, {u0, v0}, {u1, v1}, false));
 }
 
 } // namespace
@@ -366,39 +356,21 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
     const f32 c_uv1 = (kCornerPx - kUvInsetPx) / kCornerPx;
 
     const f32 h_start = fx0 + corner;
-    const f32 h_end = fx1 - corner;
-    const auto emit_h_edge = [&](u64 edge_tex, f32 y) {
-        const u32 h_tiles = static_cast<u32>(std::ceil((h_end - h_start) / kEdgePx));
-        for (u32 i = 0u; i < h_tiles; ++i) {
-            const f32 ex = h_start + static_cast<f32>(i) * kEdgePx;
-            const f32 ew = std::min(kEdgePx, h_end - ex);
-            if (ew <= 0.0f) break;
-            const f32 eu1 = e_uv0 + (e_uv1 - e_uv0) * (ew / kEdgePx);
-            out.PushSprite(MakeScreenSprite(edge_tex, ToNorm(canvas, {ex, y, ew, kEdgePx}), kFrameTint, border,
-                                            {e_uv0, e_uv0}, {eu1, e_uv1}, false));
-        }
-    };
-    if (h_end > h_start) {
-        emit_h_edge(tex.edge_top, fy0);
-        emit_h_edge(tex.edge_bottom, fy1 - kEdgePx);
+    const f32 h_span = (fx1 - corner) - h_start;
+    if (h_span > 0.0f) {
+        out.PushSprite(MakeScreenSprite(tex.edge_top, ToNorm(canvas, {h_start, fy0, h_span, kEdgePx}), kFrameTint,
+                                        border, {e_uv0, e_uv0}, {e_uv1, e_uv1}, false));
+        out.PushSprite(MakeScreenSprite(tex.edge_bottom, ToNorm(canvas, {h_start, fy1 - kEdgePx, h_span, kEdgePx}),
+                                        kFrameTint, border, {e_uv0, e_uv0}, {e_uv1, e_uv1}, false));
     }
 
     const f32 v_start = fy0 + corner;
-    const f32 v_end = fy1 - corner;
-    const auto emit_v_edge = [&](u64 edge_tex, f32 x) {
-        const u32 v_tiles = static_cast<u32>(std::ceil((v_end - v_start) / kEdgePx));
-        for (u32 i = 0u; i < v_tiles; ++i) {
-            const f32 ey = v_start + static_cast<f32>(i) * kEdgePx;
-            const f32 eh = std::min(kEdgePx, v_end - ey);
-            if (eh <= 0.0f) break;
-            const f32 ev1 = e_uv0 + (e_uv1 - e_uv0) * (eh / kEdgePx);
-            out.PushSprite(MakeScreenSprite(edge_tex, ToNorm(canvas, {x, ey, kEdgePx, eh}), kFrameTint, border,
-                                            {e_uv0, e_uv0}, {e_uv1, ev1}, false));
-        }
-    };
-    if (v_end > v_start) {
-        emit_v_edge(tex.edge_left, fx0);
-        emit_v_edge(tex.edge_right, fx1 - kEdgePx);
+    const f32 v_span = (fy1 - corner) - v_start;
+    if (v_span > 0.0f) {
+        out.PushSprite(MakeScreenSprite(tex.edge_left, ToNorm(canvas, {fx0, v_start, kEdgePx, v_span}), kFrameTint,
+                                        border, {e_uv0, e_uv0}, {e_uv1, e_uv1}, false));
+        out.PushSprite(MakeScreenSprite(tex.edge_right, ToNorm(canvas, {fx1 - kEdgePx, v_start, kEdgePx, v_span}),
+                                        kFrameTint, border, {e_uv0, e_uv0}, {e_uv1, e_uv1}, false));
     }
 
     out.PushSprite(MakeScreenSprite(tex.corner_tl, ToNorm(canvas, {fx0, fy0, corner, corner}), kFrameTint, border,

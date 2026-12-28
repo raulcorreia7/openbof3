@@ -8,25 +8,33 @@
 #include "disc_index.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 
 namespace bof3::assets::import {
 
-// Iterates canonical 2336-byte Mode-2 subheader+payload sectors through io::Vfs / io::ByteSource.
-template <class Visit> void Sectors(const DiscSource& source, const DiscFileEntry& file, Visit visit) {
+// 891 raw 2352-byte sectors fit within the 2 MiB bulk read cap in IsoMount (one pread per batch).
+inline constexpr u64 kDefaultStreamChunkSectors = 891u;
+
+// Iterates up to max_sector_count canonical 2336-byte Mode-2 subheader+payload sectors through io::Vfs.
+// If `visit(ByteSpan)` returns `bool`, returning `false` stops iteration immediately.
+template <class Visit>
+void SectorsBounded(const DiscSource& source, const DiscFileEntry& file, u64 max_sector_count, u64 chunk_sectors,
+                    Visit visit) {
     auto stream = source.OpenStream(file.path);
     if (!stream) return;
     const u64 stream_size = (*stream)->size();
     constexpr usize kSectorBytes = assets::codecs::xa::kSectorBytes;
     if (stream_size < kSectorBytes || stream_size % kSectorBytes != 0u) return;
 
-    const u64 max_sectors = std::min<u64>(file.size / disc::kSectorBytes, stream_size / kSectorBytes);
+    const u64 available = std::min<u64>(file.size / disc::kSectorBytes, stream_size / kSectorBytes);
+    const u64 max_sectors = std::min<u64>(available, max_sector_count);
     if (max_sectors == 0u) return;
 
-    // 891 raw 2352-byte sectors fit within the 2 MiB bulk read cap in IsoMount (one pread per batch).
-    constexpr u64 kChunkSectors = 891u;
-    const auto chunk_cap = static_cast<usize>(std::min<u64>(max_sectors, kChunkSectors));
+    const u64 clamped_chunk = std::max<u64>(1u, chunk_sectors);
+    const auto chunk_cap = static_cast<usize>(std::min<u64>(max_sectors, clamped_chunk));
     auto buffer = std::make_unique_for_overwrite<byte[]>(chunk_cap * kSectorBytes);
     for (u64 i = 0u; i < max_sectors;) {
         const auto batch = static_cast<usize>(std::min<u64>(max_sectors - i, chunk_cap));
@@ -34,10 +42,20 @@ template <class Visit> void Sectors(const DiscSource& source, const DiscFileEntr
             throw std::runtime_error("short XA sector read");
         }
         for (usize s = 0u; s < batch; ++s) {
-            visit(ByteSpan{buffer.get() + s * kSectorBytes, kSectorBytes});
+            const ByteSpan sector{buffer.get() + s * kSectorBytes, kSectorBytes};
+            if constexpr (std::is_convertible_v<decltype(visit(sector)), bool>) {
+                if (!visit(sector)) return;
+            } else {
+                visit(sector);
+            }
         }
         i += batch;
     }
+}
+
+// Iterates all canonical 2336-byte Mode-2 subheader+payload sectors through io::Vfs / io::ByteSource.
+template <class Visit> void Sectors(const DiscSource& source, const DiscFileEntry& file, Visit visit) {
+    SectorsBounded(source, file, std::numeric_limits<u64>::max(), kDefaultStreamChunkSectors, std::move(visit));
 }
 
 enum class TrackKind : u8 { Music, Xa, Movie, Sample };

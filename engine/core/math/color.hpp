@@ -5,7 +5,74 @@
 #include <engine/core/math/scalar.hpp>
 #include <engine/core/math/vector.hpp>
 
+#include <array>
 #include <cmath>
+
+namespace core::math::internal {
+
+inline constexpr usize kSrgbLutSize = 256u;
+inline constexpr f64 kSrgbLutInvMax = 1.0 / 255.0;
+inline constexpr f64 kSrgbThresholdF64 = 0.04045;
+inline constexpr f64 kSrgbLinearSlopeF64 = 12.92;
+inline constexpr f64 kSrgbOffsetF64 = 0.055;
+inline constexpr f64 kSrgbScaleF64 = 1.055;
+inline constexpr f64 kSrgbGammaFracF64 = 0.4;
+inline constexpr f64 kSqrt2F64 = 1.4142135623730950488;
+inline constexpr f64 kInvSqrt2F64 = 0.7071067811865475244;
+inline constexpr f64 kLn2F64 = 0.6931471805599453094;
+inline constexpr u32 kLnSeriesTerms = 14u;
+inline constexpr u32 kExpSeriesTerms = 24u;
+
+[[nodiscard]] consteval f64 ComputeLnF64(f64 v) noexcept {
+    i32 exp2 = 0;
+    while (v < kInvSqrt2F64) {
+        v *= 2.0;
+        --exp2;
+    }
+    while (v > kSqrt2F64) {
+        v *= 0.5;
+        ++exp2;
+    }
+    const f64 y = (v - 1.0) / (v + 1.0);
+    const f64 y2 = y * y;
+    f64 term = y;
+    f64 sum = 0.0;
+    for (u32 n = 0u; n < kLnSeriesTerms; ++n) {
+        sum += term / static_cast<f64>(2u * n + 1u);
+        term *= y2;
+    }
+    return 2.0 * sum + static_cast<f64>(exp2) * kLn2F64;
+}
+
+[[nodiscard]] consteval f64 ComputeExpF64(f64 x) noexcept {
+    f64 sum = 1.0;
+    f64 term = 1.0;
+    for (u32 n = 1u; n <= kExpSeriesTerms; ++n) {
+        term *= x / static_cast<f64>(n);
+        sum += term;
+    }
+    return sum;
+}
+
+[[nodiscard]] consteval std::array<f32, kSrgbLutSize> BuildSrgbU8ToLinearLut() noexcept {
+    std::array<f32, kSrgbLutSize> lut{};
+    lut[0] = 0.0f;
+    lut[kSrgbLutSize - 1u] = 1.0f;
+    for (usize i = 1u; i < kSrgbLutSize - 1u; ++i) {
+        const f64 s = static_cast<f64>(i) * kSrgbLutInvMax;
+        if (s <= kSrgbThresholdF64) {
+            lut[i] = static_cast<f32>(s / kSrgbLinearSlopeF64);
+        } else {
+            const f64 base = (s + kSrgbOffsetF64) / kSrgbScaleF64;
+            lut[i] = static_cast<f32>(base * base * ComputeExpF64(kSrgbGammaFracF64 * ComputeLnF64(base)));
+        }
+    }
+    return lut;
+}
+
+inline constexpr std::array<f32, kSrgbLutSize> kSrgbU8ToLinearLut = BuildSrgbU8ToLinearLut();
+
+} // namespace core::math::internal
 
 namespace core::math::detail {
 
@@ -169,11 +236,11 @@ struct LinearColor {
         };
     }
 
-    [[nodiscard]] static LinearColor FromColor32(Color c) noexcept {
+    [[nodiscard]] static constexpr LinearColor FromColor32(Color c) noexcept {
         return LinearColor{
-            SrgbToLinear(static_cast<f32>(c.r) * math::detail::kInvByteScale),
-            SrgbToLinear(static_cast<f32>(c.g) * math::detail::kInvByteScale),
-            SrgbToLinear(static_cast<f32>(c.b) * math::detail::kInvByteScale),
+            math::internal::kSrgbU8ToLinearLut[c.r],
+            math::internal::kSrgbU8ToLinearLut[c.g],
+            math::internal::kSrgbU8ToLinearLut[c.b],
             static_cast<f32>(c.a) * math::detail::kInvByteScale,
         };
     }

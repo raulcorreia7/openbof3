@@ -10,57 +10,119 @@
 
 namespace rhi {
 
-using namespace detail;
-using detail::FnvMixU64;
+using namespace internal;
+using internal::FnvMixU64;
 
 namespace {
 
 constexpr usize kMaxColorTargets = 8u;
 constexpr u64 kScissorHashTag = 0x5C15u;
 
-bool BuildColorTargets(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
-                       std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out, u32& out_count) {
-    out_count = 0u;
-    if (desc.color_targets.size() > out.size()) return false;
-    for (const TextureHandle th : desc.color_targets) {
-        auto* rec = textures.get(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation});
-        if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
-            rec->desc.format == TextureFormat::D32Float) {
-            return false;
-        }
-        SDL_GPUColorTargetInfo ci{};
-        ci.texture = rec->gpu_tex;
-        ci.clear_color = SDL_FColor{desc.clear_value.x, desc.clear_value.y, desc.clear_value.z, desc.clear_value.w};
-        ci.load_op = desc.clear_color ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-        ci.store_op = SDL_GPU_STOREOP_STORE;
-        out[out_count++] = ci;
+[[nodiscard]] SDL_GPULoadOp ToSdlLoadOp(LoadOp op) noexcept {
+    switch (op) {
+    case LoadOp::Load:
+        return SDL_GPU_LOADOP_LOAD;
+    case LoadOp::Clear:
+        return SDL_GPU_LOADOP_CLEAR;
+    case LoadOp::DontCare:
+        return SDL_GPU_LOADOP_DONT_CARE;
     }
-    return true;
+    return SDL_GPU_LOADOP_LOAD;
 }
 
-bool BuildDepthTarget(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
-                      SDL_GPUDepthStencilTargetInfo& out, TextureRecord*& out_rec) {
-    out_rec = nullptr;
-    if (!desc.depth_target) return true;
-    out_rec = textures.get(
-        detail::ResourcePool<TextureRecord>::HandleType{desc.depth_target.index, desc.depth_target.generation});
-    if (out_rec == nullptr || out_rec->gpu_tex == nullptr || out_rec->desc.format != TextureFormat::D32Float) {
+[[nodiscard]] SDL_GPUStoreOp ToSdlStoreOp(StoreOp op) noexcept {
+    switch (op) {
+    case StoreOp::Store:
+        return SDL_GPU_STOREOP_STORE;
+    case StoreOp::DontCare:
+        return SDL_GPU_STOREOP_DONT_CARE;
+    }
+    return SDL_GPU_STOREOP_STORE;
+}
+
+bool FillColorAttachmentInfo(internal::ResourcePool<TextureRecord>& textures, const ColorAttachmentDesc& attach,
+                             SDL_GPUColorTargetInfo& out) noexcept {
+    auto* rec = textures.get(
+        internal::ResourcePool<TextureRecord>::HandleType{attach.texture.index, attach.texture.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
+        IsDepthTextureFormat(rec->desc.format)) {
         return false;
     }
-    out.texture = out_rec->gpu_tex;
-    out.clear_depth = desc.clear_depth_value;
-    out.load_op = desc.clear_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
-    out.store_op = SDL_GPU_STOREOP_DONT_CARE;
-    out.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-    out.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    out = SDL_GPUColorTargetInfo{};
+    out.texture = rec->gpu_tex;
+    out.clear_color =
+        SDL_FColor{attach.clear_value.x, attach.clear_value.y, attach.clear_value.z, attach.clear_value.w};
+    out.load_op = ToSdlLoadOp(attach.load_op);
+    out.store_op = ToSdlStoreOp(attach.store_op);
+    out.cycle = ResolveAttachmentCycle(attach.cycle, attach.load_op, rec->is_swapchain);
     return true;
 }
 
-void InvalidatePassTargets(detail::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
-                           TextureRecord* depth_rec) {
+bool BuildColorTargets(internal::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
+                       std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out, u32& out_count) noexcept {
+    out_count = 0u;
+    if (!desc.color_attachments.empty()) {
+        if (desc.color_attachments.size() > out.size()) return false;
+        for (const ColorAttachmentDesc& attach : desc.color_attachments) {
+            if (!FillColorAttachmentInfo(textures, attach, out[out_count++])) return false;
+        }
+        return true;
+    }
+    if (desc.color_targets.size() > out.size()) return false;
+    const LoadOp load_op = desc.clear_color ? LoadOp::Clear : LoadOp::Load;
     for (const TextureHandle th : desc.color_targets) {
-        if (auto* rec = textures.get(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation})) {
-            InvalidateTextureContent(*rec);
+        const ColorAttachmentDesc legacy{th, load_op, StoreOp::Store, desc.clear_value, false};
+        if (!FillColorAttachmentInfo(textures, legacy, out[out_count++])) return false;
+    }
+    return true;
+}
+
+bool BuildDepthTarget(internal::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
+                      SDL_GPUDepthStencilTargetInfo& out, TextureRecord*& out_rec) noexcept {
+    out_rec = nullptr;
+    DepthAttachmentDesc attach{};
+    if (desc.depth_attachment.has_value()) {
+        attach = *desc.depth_attachment;
+    } else if (desc.depth_target) {
+        attach.texture = desc.depth_target;
+        attach.load_op = desc.clear_depth ? LoadOp::Clear : LoadOp::Load;
+        attach.store_op = StoreOp::DontCare;
+        attach.clear_depth = desc.clear_depth_value;
+        attach.cycle = false;
+    } else {
+        return true;
+    }
+    if (!attach.texture) return true;
+    out_rec = textures.get(
+        internal::ResourcePool<TextureRecord>::HandleType{attach.texture.index, attach.texture.generation});
+    if (out_rec == nullptr || out_rec->gpu_tex == nullptr || !IsDepthTextureFormat(out_rec->desc.format)) {
+        return false;
+    }
+    out = SDL_GPUDepthStencilTargetInfo{};
+    out.texture = out_rec->gpu_tex;
+    out.clear_depth = attach.clear_depth;
+    out.load_op = ToSdlLoadOp(attach.load_op);
+    out.store_op = ToSdlStoreOp(attach.store_op);
+    out.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    out.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+    out.cycle = ResolveAttachmentCycle(attach.cycle, attach.load_op, false);
+    return true;
+}
+
+void InvalidatePassTargets(internal::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
+                           TextureRecord* depth_rec) noexcept {
+    if (!desc.color_attachments.empty()) {
+        for (const ColorAttachmentDesc& attach : desc.color_attachments) {
+            if (auto* rec = textures.get(internal::ResourcePool<TextureRecord>::HandleType{
+                    attach.texture.index, attach.texture.generation})) {
+                InvalidateTextureContent(*rec);
+            }
+        }
+    } else {
+        for (const TextureHandle th : desc.color_targets) {
+            if (auto* rec = textures.get(internal::ResourcePool<TextureRecord>::HandleType{th.index, th.generation})) {
+                InvalidateTextureContent(*rec);
+            }
         }
     }
     if (depth_rec != nullptr) {
@@ -73,31 +135,38 @@ void InvalidatePassTargets(detail::ResourcePool<TextureRecord>& textures, const 
 CommandListHandle Device::BeginCommandList(QueueKind queue) {
     CommandListRecord rec{};
     rec.queue = queue;
-    rec.stats.frame_hash = core::kFnv1a64OffsetBasis;
+    rec.track_frame_hash = m_impl->track_frame_hash;
+    rec.stats.frame_hash = rec.track_frame_hash ? core::kFnv1a64OffsetBasis : 0u;
     const auto raw = m_impl->cmd_lists.Create(std::move(rec));
     return CommandListHandle{raw.index, raw.generation};
 }
 
 void Device::CmdBarrier(CommandListHandle cmd, const Barrier& barrier) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    detail::ValidateAndRecordBarrier(cl, m_impl->textures, barrier);
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    internal::ValidateAndRecordBarrier(cl, m_impl->textures, barrier, cl != nullptr && cl->track_frame_hash);
 }
 
 void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->in_compute_pass) CmdEndComputePass(cmd);
     if (cl->async_work_pending) {
         ++cl->stats.async_queue_syncs;
         cl->async_work_pending = false;
-        FnvMixU64(cl->stats.frame_hash, kAsyncSyncHashTag ^ cl->stats.async_fence_value);
+        if (cl->track_frame_hash) {
+            FnvMixU64(cl->stats.frame_hash, kAsyncSyncHashTag ^ cl->stats.async_fence_value);
+        }
     }
     if (cl->render_pass != nullptr) {
         SDL_EndGPURenderPass(cl->render_pass);
         cl->render_pass = nullptr;
     }
+    const bool has_colors = !desc.color_attachments.empty() || !desc.color_targets.empty();
+    const bool has_depth = (desc.depth_attachment.has_value() && desc.depth_attachment->texture.Valid()) ||
+                           static_cast<bool>(desc.depth_target);
     cl->in_pass = true;
-    cl->pass_requested_native = !desc.color_targets.empty() || static_cast<bool>(desc.depth_target);
+    cl->pass_requested_native = has_colors || has_depth;
+    cl->pass_has_depth_target = false;
     cl->has_gpu_pipeline_bound = false;
     cl->bound_pipeline = {};
     cl->bound_vb = {};
@@ -105,9 +174,11 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     cl->bound_ib = {};
     cl->bound_ib_offset = 0u;
     ++cl->stats.pass_count;
-    FnvMixU64(cl->stats.frame_hash, core::HashStr64(desc.debug_name));
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, core::HashStr64(desc.debug_name));
+    }
 
-    if (m_impl->gpu == nullptr || desc.color_targets.empty()) return;
+    if (m_impl->gpu == nullptr || !has_colors) return;
 
     std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
     u32 color_count = 0u;
@@ -123,19 +194,22 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     if (cl->cmd_buf == nullptr) return;
     cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
     if (cl->render_pass != nullptr) {
+        cl->pass_has_depth_target = (depth_rec != nullptr);
         InvalidatePassTargets(m_impl->textures, desc, depth_rec);
     }
 }
 
 void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.x));
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.y));
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.width));
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.height));
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.min_depth));
-    FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.x));
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.y));
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.width));
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.height));
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.min_depth));
+        FnvMixU64(cl->stats.frame_hash, std::bit_cast<u32>(viewport.max_depth));
+    }
     if (cl->render_pass != nullptr) {
         const SDL_GPUViewport vp{viewport.x,      viewport.y,         viewport.width,
                                  viewport.height, viewport.min_depth, viewport.max_depth};
@@ -144,19 +218,21 @@ void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
 }
 
 bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass || !detail::ValidScissorRect(scissor)) return false;
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || !internal::ValidScissorRect(scissor)) return false;
     if (cl->pass_requested_native && cl->render_pass == nullptr) return false;
-    if (const auto* pso = m_impl->pipelines.get(
-            detail::ResourcePool<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+    if (const auto* pso = m_impl->pipelines.get(internal::ResourcePool<PipelineRecord>::HandleType{
+            cl->bound_pipeline.index, cl->bound_pipeline.generation});
         pso != nullptr && !pso->is_logical && cl->render_pass == nullptr) {
         return false;
     }
-    FnvMixU64(cl->stats.frame_hash, kScissorHashTag);
-    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(static_cast<u32>(scissor.x)) << kHighWordShiftBits) |
-                                        static_cast<u64>(static_cast<u32>(scissor.y)));
-    FnvMixU64(cl->stats.frame_hash,
-              (static_cast<u64>(scissor.width) << kHighWordShiftBits) | static_cast<u64>(scissor.height));
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, kScissorHashTag);
+        FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(static_cast<u32>(scissor.x)) << kHighWordShiftBits) |
+                                            static_cast<u64>(static_cast<u32>(scissor.y)));
+        FnvMixU64(cl->stats.frame_hash,
+                  (static_cast<u64>(scissor.width) << kHighWordShiftBits) | static_cast<u64>(scissor.height));
+    }
     if (cl->render_pass != nullptr) {
         const SDL_Rect rect{scissor.x, scissor.y, static_cast<int>(scissor.width), static_cast<int>(scissor.height)};
         SDL_SetGPUScissor(cl->render_pass, &rect);
@@ -165,7 +241,7 @@ bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
 }
 
 void Device::CmdEndPass(CommandListHandle cmd) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->render_pass != nullptr) {
         SDL_EndGPURenderPass(cl->render_pass);
@@ -173,11 +249,12 @@ void Device::CmdEndPass(CommandListHandle cmd) {
     }
     cl->has_gpu_pipeline_bound = false;
     cl->pass_requested_native = false;
+    cl->pass_has_depth_target = false;
     cl->in_pass = false;
 }
 
 FrameStats Device::Submit(CommandListHandle cmd) {
-    const auto h = detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation};
+    const auto h = internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = m_impl->cmd_lists.get(h)) {
         if (cl->in_compute_pass) CmdEndComputePass(cmd);
@@ -193,16 +270,28 @@ FrameStats Device::Submit(CommandListHandle cmd) {
             cl->render_pass = nullptr;
         }
         if (cl->cmd_buf != nullptr) {
-            if (!SDL_SubmitGPUCommandBuffer(cl->cmd_buf)) cl->stats = {};
+            // Never cancel a command buffer after swapchain acquire; always submit cleanly.
+            if (cl->has_staged_uploads) {
+                SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cl->cmd_buf);
+                if (fence != nullptr) {
+                    m_impl->TrackSubmittedTransferFence(fence, std::move(cl->transient_transfer_bufs),
+                                                        cl->staged_bytes);
+                } else {
+                    cl->stats = {};
+                }
+            } else if (!SDL_SubmitGPUCommandBuffer(cl->cmd_buf)) {
+                cl->stats = {};
+            }
             cl->cmd_buf = nullptr;
         }
         for (const TextureHandle th : cl->transient_swapchain_handles) {
-            (void)m_impl->textures.destroy(detail::ResourcePool<TextureRecord>::HandleType{th.index, th.generation});
+            (void)m_impl->textures.destroy(internal::ResourcePool<TextureRecord>::HandleType{th.index, th.generation});
         }
         cl->transient_swapchain_handles.clear();
         out = cl->stats;
     }
     (void)m_impl->cmd_lists.destroy(h);
+    m_impl->RetireCompletedTransfers();
     return out;
 }
 

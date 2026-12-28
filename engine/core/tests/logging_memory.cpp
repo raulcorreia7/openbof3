@@ -136,17 +136,24 @@ TEST_CASE("logging_memory: structured_channels_and_runtime_filtering") {
     CHECK(EffectiveLogLevel(LogChannel::HotReload) == LogLevel::Warn);
     CHECK_FALSE(ShouldLog(LogChannel::HotReload, LogLevel::Info));
 
-    // Verify file sink writes structured records and closes cleanly.
+    // Verify file sink flushes Warn/Error immediately and flushes buffered Info on CloseLogFile.
     SetStructuredLogSink(nullptr, nullptr);
     ResetLogLevels();
     const fixtures::TemporaryDirectory temporary;
     const auto log_path = temporary.Path() / "record.log";
     REQUIRE(SetLogFile(log_path.string()));
+    ENGINE_LOG_CH_WARN(LogChannel::Engine, "immediate_warn_probe");
+    {
+        std::ifstream ifs(log_path);
+        const Str contents((std::istreambuf_iterator<char>(ifs)), {});
+        CHECK(contents.contains("[engine] immediate_warn_probe"));
+    }
     ENGINE_LOG_CH_INFO(LogChannel::Engine, "file_sink_probe");
     CloseLogFile();
     {
         std::ifstream ifs(log_path);
         const Str contents((std::istreambuf_iterator<char>(ifs)), {});
+        CHECK(contents.contains("[engine] immediate_warn_probe"));
         CHECK(contents.contains("[engine] file_sink_probe"));
     }
 }

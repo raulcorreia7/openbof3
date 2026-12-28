@@ -349,6 +349,24 @@ TEST_CASE("foundation_io_vfs: incremental_directory_dedup") {
     const auto leaf_entries = table.List("deep/a/b/c");
     REQUIRE(leaf_entries.has_value());
     CHECK(leaf_entries->size() == 100u);
+
+    // Binary-search prefix & subtree skipping handles ASCII neighbors around '/' ('-', '.', '0', '_').
+    auto edge = MakeMemoryMount({
+        {"a-1", Text("1")},
+        {"a.txt", Text("2")},
+        {"a/sub/deep/f1", Text("3")},
+        {"a/sub/deep/f2", Text("4")},
+        {"a/top", Text("5")},
+        {"a0", Text("6")},
+        {"a_2", Text("7")},
+    });
+    REQUIRE(edge.has_value());
+    Vfs edge_vfs;
+    edge_vfs.Add(*edge);
+    CHECK(Lists(edge_vfs.List(""), {{"a", true}, {"a-1", false}, {"a.txt", false}, {"a0", false}, {"a_2", false}}));
+    CHECK(Lists(edge_vfs.List("a"), {{"sub", true}, {"top", false}}));
+    CHECK(Lists(edge_vfs.List("a/sub"), {{"deep", true}}));
+    CHECK(Lists(edge_vfs.List("a/sub/deep"), {{"f1", false}, {"f2", false}}));
 }
 
 TEST_CASE("foundation_io_vfs: aliases_override_isolation_priorities_leases_and_validation") {

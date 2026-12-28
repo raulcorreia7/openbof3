@@ -2,7 +2,7 @@
 
 #include "renderer_internal.hpp"
 
-namespace client::detail {
+namespace client::internal {
 
 struct SceneShaderSources {
     Str vertex;
@@ -19,11 +19,15 @@ struct SceneShaderSources {
     Str frag_cutout;
     Str frag_flash;
     Str frag_flash_cutout;
+    Str frag_mask;
+    Str frag_mask_cutout;
     Str frag_present;
     Str frag_hd_normal;
     Str frag_hd_cutout;
     Str frag_hd_flash;
     Str frag_hd_flash_cutout;
+    Str frag_hd_mask;
+    Str frag_hd_mask_cutout;
     Str fullscreen_vert;
     Str frag_bloom_extract;
     Str frag_bloom_blur;
@@ -34,4 +38,4 @@ struct SceneShaderSources {
 
 [[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);
 
-} // namespace client::detail
+} // namespace client::internal

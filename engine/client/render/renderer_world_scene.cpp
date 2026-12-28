@@ -9,7 +9,7 @@
 #include <limits>
 #include <vector>
 
-namespace client::detail {
+namespace client::internal {
 namespace {
 
 constexpr f32 kReferenceAspect = 4.0f / 3.0f;
@@ -153,6 +153,11 @@ struct ClipVertex {
     return rgba;
 }
 
+[[nodiscard]] constexpr ScissorRect ToRhiScissor(const sim::SceneScissorRect& s) noexcept {
+    return ScissorRect{std::max(0, s.x), std::max(0, s.y), static_cast<u32>(std::max(0, s.w)),
+                       static_cast<u32>(std::max(0, s.h))};
+}
+
 void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc,
                       const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, TextureHandle brightmap,
                       const sim::SceneMesh& mesh) {
@@ -163,7 +168,8 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
         !ProjectCameraSpacePoint(cam, vc.cam_pos, pc)) {
         return;
     }
-    scene.begin(mesh.layer, tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash, false, brightmap);
+    scene.Begin(static_cast<i32>(mesh.layer), tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash, false,
+                brightmap, mesh.scissor.enabled, ToRhiScissor(mesh.scissor));
     scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
     scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
     scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
@@ -211,11 +217,13 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
     out.color = TintBlend(sprite.color, sprite.blend);
     out.tex = tex;
     out.brightmap = LookupWorldTexture(textures, sprite.brightmap_id, nullptr);
-    out.layer = sprite.layer;
+    out.layer = static_cast<i32>(sprite.layer);
     out.blend = sprite.blend;
     out.depth_test = sprite.depth_test;
     out.depth_write = sprite.depth_write;
     out.flash = sprite.flash;
+    out.has_scissor = sprite.scissor.enabled;
+    out.scissor = ToRhiScissor(sprite.scissor);
 
     if (!sprite.world_space || !has_cam) {
         const f32 x0 = sprite.position.x - sprite.pivot.x * sprite.size.x;
@@ -280,13 +288,14 @@ void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const Ca
 }
 
 struct SpriteSortKey {
-    u32 layer = 0u;
+    i32 layer = 0;
     f32 sort_depth = 0.0f;
     u32 index = 0u;
 };
 
 void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
-    scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap);
+    scene.Begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap,
+                sp.has_scissor, sp.scissor);
     scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
     scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
     scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
@@ -388,12 +397,10 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
         if (src.rgba8.size() != expected || expected > std::numeric_limits<u32>::max()) return false;
         ++valid_count;
         auto& slot = cache[src.id];
-        if (slot.texture.handle && slot.revision == src.revision && slot.texture.size.x == src.width &&
-            slot.texture.size.y == src.height) {
-            continue;
+        if (!slot.texture.UploadAsset(device, TextureAssetKey{src.id, src.revision}, {src.width, src.height},
+                                      ByteSpan{src.rgba8}, TextureFormat::RGBA8Unorm)) {
+            return false;
         }
-        if (!slot.texture.resize(device, {src.width, src.height}, false)) return false;
-        if (!device.UploadTextureRgba8(slot.texture.handle, ByteSpan{src.rgba8})) return false;
         slot.revision = src.revision;
         slot.nearest = src.nearest;
     }
@@ -433,4 +440,4 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
     AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures);
 }
 
-} // namespace client::detail
+} // namespace client::internal

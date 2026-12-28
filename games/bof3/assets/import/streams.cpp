@@ -28,6 +28,10 @@ constexpr u32 kCdDoubleSpeedSectorsPerSec = 150u;
 constexpr u64 kMovieRgbaBudgetBytes = 256u * 1024u * 1024u;
 constexpr usize kRgbaChannels = assets::codecs::mdec::kRgbaChannels;
 constexpr usize kXaChannelCount = 256u;
+// PS1 CD-ROM XA interleaves up to 32 channels in fixed-stride cycles from sector 0;
+// 64 sectors covers >= 2 full 32-channel cycles (~149 KiB max) while stopping immediately on video.
+constexpr u64 kStreamIndexProbeSectors = 64u;
+constexpr u64 kStreamIndexProbeChunkSectors = 16u;
 constexpr f32 kPcmNorm = 32768.0f;
 
 // GAME + 0x12c98 calls the XA player with scenario cue 9. SLUS + 0xcd744
@@ -35,9 +39,9 @@ constexpr f32 kPcmNorm = 32768.0f;
 // The player ends 150 physical sectors before the following cue boundary.
 u32 GeneDuration(const DiscSource& disc, const DiscFileEntry& file) {
     using core::ReadLe;
-    const auto exe = disc.ReadFile("slus_004.22");
+    const auto exe = disc.ReadFileShared("slus_004.22");
     if (!exe) throw std::runtime_error(exe.error());
-    const ByteSpan data{*exe};
+    const ByteSpan data{**exe};
     const auto number = ReadLe<u32>(data, 0xed230);
     if (!number || (file.lba != 0u && DiscSector(data, *number) != file.lba)) {
         throw std::runtime_error("scenario XA file mismatch");
@@ -129,11 +133,15 @@ void IndexStreams(const DiscSource& disc, std::vector<Track>& tracks) {
     for (const auto& file : disc.ListFiles(".str")) {
         std::array<bool, kXaChannelCount> channels{};
         bool video = false;
-        Sectors(disc, file, [&](ByteSpan raw) {
+        SectorsBounded(disc, file, kStreamIndexProbeSectors, kStreamIndexProbeChunkSectors, [&](ByteSpan raw) -> bool {
             const auto header = assets::codecs::xa::ParseHeader(raw);
-            if (!header) return;
-            if (header->IsVideo()) video = true;
+            if (!header) return true;
+            if (header->IsVideo()) {
+                video = true;
+                return false;
+            }
             if (header->IsAudio()) channels[header->channel] = true;
+            return true;
         });
         if (video) {
             tracks.push_back({file.path, 0u, 1u, TrackKind::Movie});

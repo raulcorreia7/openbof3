@@ -250,29 +250,4 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<sdk::MeshVertex>& out_vertices
     }
 }
 
-[[nodiscard]] usize AppendPrimGeometry(const PsxPrimitive& prim, std::vector<sdk::MeshVertex>& out_vertices,
-                                       std::vector<u32>& out_indices) {
-    const u32 base_vertex = static_cast<u32>(out_vertices.size());
-    const usize vert_count = prim.kind == PsxPrimKind::PolyG3 ? kTriVertCount : kQuadVertCount;
-    for (usize i = 0u; i < vert_count; ++i) {
-        out_vertices.push_back(MakeMeshVertex(prim.verts[i], prim.semi_transparent, prim.abr));
-    }
-    out_indices.push_back(base_vertex);
-    out_indices.push_back(base_vertex + 1u);
-    out_indices.push_back(base_vertex + 2u);
-    if (prim.kind != PsxPrimKind::PolyG3) {
-        out_indices.push_back(base_vertex + 1u);
-        out_indices.push_back(base_vertex + kQuadBrOffset);
-        out_indices.push_back(base_vertex + 2u);
-    }
-    return vert_count;
-}
-
-[[nodiscard]] bool CanMergeMeshDraw(const sdk::MeshDraw& prev, const PsxPrimitive& prim, u8 blend,
-                                    bool depth_write) noexcept {
-    return prev.texture_id == prim.texture_id && prev.layer == prim.layer && prev.blend == blend &&
-           prev.depth_write == depth_write && prev.abr_mode == static_cast<u8>(prim.abr) &&
-           prev.semi_transparent == prim.semi_transparent;
-}
-
 } // namespace bof3::story

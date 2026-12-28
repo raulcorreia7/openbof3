@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <new>
 
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
   #include <immintrin.h>
@@ -212,34 +213,52 @@ void PrepareChannelPtrs(i16* delay_base, u32 cursor, u32 base, u32 span, u32 ch,
     p.m_apf2 = ComputeTapPtr(delay_base, cursor, base, span, apf2, 0, safe_pairs);
 }
 
-[[nodiscard]] i16 StepNetworkPtrs(const ReverbTapPtrs& p, const std::array<u16, kReverbRegisterCount>& r, u32 ch,
-                                  i32 in_sample, usize sample_off, bool write_enabled) noexcept {
-    const i32 vin = Rmul(in_sample, SpuS16((ch == 0u) ? r[kRevVLIn] : r[kRevVRIn]));
-    const i32 vwall = SpuS16(r[kRevVWall]);
-    const i32 iir = SpuS16(r[kRevVIir]);
-    const i32 iir_prev = static_cast<i16>((kIirComplementBase - r[kRevVIir]) & kIirEvenMask);
-    const i32 vapf1 = SpuS16(r[kRevVApf1]);
-    const i32 vapf2 = SpuS16(r[kRevVApf2]);
+struct ReverbCoeffs {
+    i32 v_in_l = 0;
+    i32 v_in_r = 0;
+    i32 v_wall = 0;
+    i32 v_iir = 0;
+    i32 v_iir_prev = 0;
+    i32 v_apf1 = 0;
+    i32 v_apf2 = 0;
+    std::array<i32, kCombCount> v_comb{};
+};
+
+[[nodiscard]] ReverbCoeffs MakeReverbCoeffs(const std::array<u16, kReverbRegisterCount>& r) noexcept {
+    return ReverbCoeffs{
+        .v_in_l = SpuS16(r[kRevVLIn]),
+        .v_in_r = SpuS16(r[kRevVRIn]),
+        .v_wall = SpuS16(r[kRevVWall]),
+        .v_iir = SpuS16(r[kRevVIir]),
+        .v_iir_prev = static_cast<i16>((kIirComplementBase - r[kRevVIir]) & kIirEvenMask),
+        .v_apf1 = SpuS16(r[kRevVApf1]),
+        .v_apf2 = SpuS16(r[kRevVApf2]),
+        .v_comb = {SpuS16(r[kRevVComb1]), SpuS16(r[kRevVComb2]), SpuS16(r[kRevVComb3]), SpuS16(r[kRevVComb4])},
+    };
+}
+
+[[nodiscard]] i16 StepNetworkPtrs(const ReverbTapPtrs& p, const ReverbCoeffs& k, u32 ch, i32 in_sample,
+                                  usize sample_off, bool write_enabled) noexcept {
+    const i32 vin = Rmul(in_sample, (ch == 0u) ? k.v_in_l : k.v_in_r);
 
     if (write_enabled) {
-        const i32 a = Clamp16((vin + Rmul(p.d_same[sample_off], vwall)) >> 1);
-        p.m_same[sample_off] = Clamp16((Rmul(a, iir) + Rmul(p.m_same_prev[sample_off], iir_prev)) >> 1);
-        const i32 b = Clamp16((vin + Rmul(p.d_diff[sample_off], vwall)) >> 1);
-        p.m_diff[sample_off] = Clamp16((Rmul(b, iir) + Rmul(p.m_diff_prev[sample_off], iir_prev)) >> 1);
+        const i32 a = Clamp16((vin + Rmul(p.d_same[sample_off], k.v_wall)) >> 1);
+        p.m_same[sample_off] = Clamp16((Rmul(a, k.v_iir) + Rmul(p.m_same_prev[sample_off], k.v_iir_prev)) >> 1);
+        const i32 b = Clamp16((vin + Rmul(p.d_diff[sample_off], k.v_wall)) >> 1);
+        p.m_diff[sample_off] = Clamp16((Rmul(b, k.v_iir) + Rmul(p.m_diff_prev[sample_off], k.v_iir_prev)) >> 1);
     }
 
     const i32 fa = p.d_apf1[sample_off];
-    const i32 comb_sum = Rmul(p.m_comb[0][sample_off], SpuS16(r[kRevVComb1])) +
-                         Rmul(p.m_comb[1][sample_off], SpuS16(r[kRevVComb2])) +
-                         Rmul(p.m_comb[2][sample_off], SpuS16(r[kRevVComb3])) +
-                         Rmul(p.m_comb[kCombLastIdx][sample_off], SpuS16(r[kRevVComb4]));
-    const i32 ma = Clamp16((comb_sum + Rmul(fa, -vapf1)) >> 1);
+    const i32 comb_sum = Rmul(p.m_comb[0][sample_off], k.v_comb[0]) + Rmul(p.m_comb[1][sample_off], k.v_comb[1]) +
+                         Rmul(p.m_comb[2][sample_off], k.v_comb[2]) +
+                         Rmul(p.m_comb[kCombLastIdx][sample_off], k.v_comb[kCombLastIdx]);
+    const i32 ma = Clamp16((comb_sum + Rmul(fa, -k.v_apf1)) >> 1);
     if (write_enabled) p.m_apf1[sample_off] = static_cast<i16>(ma);
 
     const i32 fb = p.d_apf2[sample_off];
-    const i32 mb = Clamp16((2 * fa + Rmul(ma, vapf1) + Rmul(fb, -vapf2)) >> 1);
+    const i32 mb = Clamp16((2 * fa + Rmul(ma, k.v_apf1) + Rmul(fb, -k.v_apf2)) >> 1);
     if (write_enabled) p.m_apf2[sample_off] = static_cast<i16>(mb);
-    return Clamp16((2 * fb + Rmul(mb, vapf2)) >> 1);
+    return Clamp16((2 * fb + Rmul(mb, k.v_apf2)) >> 1);
 }
 
 void AdvanceCursor(u32& cursor, u32 base, u32 pairs) noexcept {
@@ -259,30 +278,62 @@ void SPUSynth::StudioHdDeleter::operator()(extras::StudioHdReverb* ptr) const no
     core::HeapFree(ptr);
 }
 
-SPUSynth::SPUSynth() : m_voices(kSpuVoiceCount), m_voice_eon(kSpuVoiceCount, 0u) {
+void SPUSynth::DeleteStudioHd(void* ptr) noexcept {
+    StudioHdDeleter{}(static_cast<extras::StudioHdReverb*>(ptr));
+}
+
+SPUSynth::SPUSynth() : m_rt_sample_bank(new SampleBank()), m_voices(kSpuVoiceCount), m_voice_eon(kSpuVoiceCount, 0u) {
     m_rev.delay_buf.assign(kSpuRamBytes / 2u, static_cast<i16>(0));
     ResetUnlocked();
 }
 
-SPUSynth::~SPUSynth() = default;
+SPUSynth::~SPUSynth() {
+    SpuCommand cmd{};
+    while (m_cmd_ring.Pop(cmd)) {
+        if (cmd.payload != nullptr && cmd.deleter != nullptr) {
+            cmd.deleter(cmd.payload);
+        }
+    }
+    ReclaimRetiredResources();
+    delete m_rt_sample_bank;
+    m_rt_sample_bank = nullptr;
+}
 
 void SPUSynth::ReserveReverbDelaySamples(usize sample_count) {
-    RtSpinLock lock{m_rt_lock};
     const usize target = std::max(sample_count, kSpuRamBytes / 2u);
-    if (target > m_rev.delay_buf.size()) {
-        m_rev.delay_buf.resize(target, static_cast<i16>(0));
+    if (target <= m_producer_reverb_delay_samples) return;
+    auto* payload = new (std::nothrow) ReverbDelayPayload{};
+    if (payload == nullptr) {
+        m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+        return;
     }
+    payload->delay_buf.resize(target, static_cast<i16>(0));
+    m_producer_reverb_delay_samples = target;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::ResizeReverbDelay;
+    cmd.payload = payload;
+    cmd.deleter = &SPUSynth::DeleteReverbDelay;
+    (void)PushAllocatingCommand(cmd);
 }
 
 void SPUSynth::SetReverbQuality(ReverbQuality quality) {
-    RtSpinLock lock{m_rt_lock};
-    m_reverb_quality = quality;
-    if (quality == ReverbQuality::StudioHd && !m_studio_hd) {
+    m_producer_reverb_quality = quality;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetReverbQuality;
+    cmd.arg_a = static_cast<u32>(quality);
+    if (quality == ReverbQuality::StudioHd && !m_studio_hd_allocated.load(std::memory_order_acquire)) {
         void* raw = core::HeapAlloc(sizeof(extras::StudioHdReverb), alignof(extras::StudioHdReverb));
         if (raw != nullptr) {
-            m_studio_hd.reset(std::construct_at(static_cast<extras::StudioHdReverb*>(raw)));
+            auto* hd = std::construct_at(static_cast<extras::StudioHdReverb*>(raw));
+            cmd.payload = hd;
+            cmd.deleter = &SPUSynth::DeleteStudioHd;
+            if (PushAllocatingCommand(cmd)) {
+                m_studio_hd_allocated.store(true, std::memory_order_release);
+            }
+            return;
         }
     }
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::ResetStudioHd() noexcept {
@@ -336,6 +387,7 @@ i16 SPUSynth::StepReverbNetworkScalar(u32 ch, i32 input) noexcept {
 
 void SPUSynth::ProcessHardwareReverbBlockReference(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
                                                    u32 frames) noexcept {
+    DrainCommandsRt();
     const u32 base = (static_cast<u32>(m_hw.reverb_work_addr) << kAddrShift) & kSpuRamMask;
     for (u32 i = 0u; i < frames; ++i) {
         const u32 n = m_hw.ticks;
@@ -363,7 +415,7 @@ struct ReverbChunkContext {
     std::array<std::array<i16, kReverbInputRingSize>, 2>* in_half_r = nullptr;
     std::array<std::array<i16, kReverbOutputRingSize * 2u>, 2>* out_ring = nullptr;
     std::array<u32, 2>* out_ticks = nullptr;
-    const std::array<u16, kReverbRegisterCount>* regs = nullptr;
+    ReverbCoeffs coeffs{};
     const std::array<ReverbTapPtrs, 2>* ptrs = nullptr;
     const i16* in_l = nullptr;
     const i16* in_r = nullptr;
@@ -390,7 +442,7 @@ __attribute__((always_inline)) inline u32 RunReverbChunkLoop(ReverbChunkContext&
              static_cast<i64>(
                  FirFn(&(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
             (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], *c.regs, 0u, ds0, p, c.write_enabled);
+        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
         c.out_l[i0] =
             Clamp16(FirFn((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask)) >>
@@ -406,7 +458,7 @@ __attribute__((always_inline)) inline u32 RunReverbChunkLoop(ReverbChunkContext&
              static_cast<i64>(
                  FirFn(&(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
             (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], *c.regs, 1u, ds1, p, c.write_enabled);
+        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
         c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
         c.out_r[i1] =
@@ -456,7 +508,7 @@ u32 ReverbChunkSse2(ReverbChunkContext& c) noexcept {
              static_cast<i64>(FirDot20InlineSse2(
                  &(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
             (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], *c.regs, 0u, ds0, p, c.write_enabled);
+        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
         c.out_l[i0] = Clamp16(
             FirDot20InlineSse2((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask)) >>
@@ -472,7 +524,7 @@ u32 ReverbChunkSse2(ReverbChunkContext& c) noexcept {
              static_cast<i64>(FirDot20InlineSse2(
                  &(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
             (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], *c.regs, 1u, ds1, p, c.write_enabled);
+        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
         c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
         c.out_r[i1] = Clamp16(
@@ -516,7 +568,7 @@ u32 ReverbChunkAvx2(ReverbChunkContext& c) noexcept {
                  &(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask], t01,
                  t2))) >>
             (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], *c.regs, 0u, ds0, p, c.write_enabled);
+        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
         c.out_l[i0] = Clamp16(
             FirDot20InlineAvx2((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask),
@@ -534,7 +586,7 @@ u32 ReverbChunkAvx2(ReverbChunkContext& c) noexcept {
                  &(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask], t01,
                  t2))) >>
             (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], *c.regs, 1u, ds1, p, c.write_enabled);
+        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
         WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
         c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
         c.out_r[i1] = Clamp16(
@@ -605,7 +657,7 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
         .in_half_r = &m_rev.in_half_r,
         .out_ring = &m_rev.out_ring,
         .out_ticks = &m_rev.out_ticks,
-        .regs = &m_hw.reverb_regs,
+        .coeffs = MakeReverbCoeffs(m_hw.reverb_regs),
         .ptrs = &ptrs,
         .in_l = in_l,
         .in_r = in_r,
@@ -623,6 +675,7 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
 
 void SPUSynth::ProcessHardwareReverbBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
                                           u32 frames) noexcept {
+    DrainCommandsRt();
     u32 pos = 0u;
     if ((m_hw.ticks & 1u) != 0u && pos < frames) {
         ProcessHardwareReverbBlockReference(in_l + pos, in_r + pos, out_l + pos, out_r + pos, 1u);

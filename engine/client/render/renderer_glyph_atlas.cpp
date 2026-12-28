@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace client::detail {
+namespace client::internal {
 namespace {
 
 void BuildPlatformFontCandidates(std::vector<Str>& primary, std::vector<Str>& fallbacks) {
@@ -80,8 +80,9 @@ bool GlyphAtlas::Load(cstr path) {
     return true;
 }
 
-Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
-    const u64 key = (u64{font_index} << 32u) | u64{id};
+Opt<Glyph> GlyphAtlas::Find(u32 id, u32 font_index) {
+    constexpr u32 kFontIndexShift = 32u;
+    const u64 key = (u64{font_index} << kFontIndexShift) | u64{id};
     if (auto it = m_glyphs.find(key); it != m_glyphs.end()) return it->second;
     const auto bitmap = shaper.RasterizeGlyph(id, font_index);
     if (!bitmap || bitmap->width >= kWidth) return std::nullopt;
@@ -90,16 +91,19 @@ Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
         m_y = m_bottom;
     }
     m_bottom = std::max(m_bottom, m_y + bitmap->height + 1);
-    // Keep a transparent border around glyphs for linear filtering.
     if (m_bottom > m_height) {
         m_height = std::bit_ceil(m_bottom);
-        m_pixels.resize(static_cast<usize>(kWidth) * m_height, Pixel{kWhiteChannel, kWhiteChannel, kWhiteChannel, 0});
+        m_pixels.resize(static_cast<usize>(kWidth) * m_height, 0u);
+        m_full_upload = true;
     }
-    constexpr usize kAlphaIndex = 3u;
     for (u32 row = 0; row < bitmap->height; ++row) {
         for (u32 col = 0; col < bitmap->width; ++col) {
-            m_pixels[(m_y + row) * kWidth + m_x + col][kAlphaIndex] = bitmap->coverage[row * bitmap->width + col];
+            m_pixels[(m_y + row) * kWidth + m_x + col] = bitmap->coverage[row * bitmap->width + col];
         }
+    }
+    if (bitmap->height > 0u) {
+        m_dirty_y_min = std::min(m_dirty_y_min, m_y);
+        m_dirty_y_max = std::max(m_dirty_y_max, m_y + bitmap->height);
     }
     const Glyph glyph{{m_x, m_y}, {bitmap->width, bitmap->height}, {bitmap->left, -bitmap->top}};
     m_x += bitmap->width + 1;
@@ -110,14 +114,44 @@ Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
 
 bool GlyphAtlas::Upload(Device& device) {
     if (!m_dirty) return true;
-    // A single white texel lets solid shapes share draw calls with text.
-    constexpr usize kAlphaIndex = 3u;
-    m_pixels.front()[kAlphaIndex] = kWhiteChannel;
-    if (!texture.resize(device, {kWidth, m_height}, false) ||
-        !device.UploadTextureRgba8(texture.handle, std::as_bytes(std::span{m_pixels})))
-        return false;
+    // A single full-coverage texel at (0, 0) lets solid shapes share draw calls with text.
+    m_pixels.front() = kWhiteChannel;
+    m_use_r8_format = device.CachedCapabilities().supports_r8_textures;
+    const TextureFormat target_fmt = m_use_r8_format ? TextureFormat::R8Unorm : TextureFormat::RGBA8Unorm;
+    const bool needs_realloc =
+        !texture.handle || texture.size != UVec2{kWidth, m_height} || texture.format != target_fmt;
+    if (needs_realloc) {
+        if (!texture.Resize(device, {kWidth, m_height}, false, target_fmt)) return false;
+        m_full_upload = true;
+    }
+
+    bool ok = false;
+    if (m_use_r8_format) {
+        if (m_full_upload || m_dirty_y_min >= m_dirty_y_max || m_dirty_y_max > m_height) {
+            ok = device.UploadTextureR8(texture.handle, std::as_bytes(std::span{m_pixels}));
+        } else {
+            // Destination-offset dirty-row upload retains unchanged glyphs without full atlas re-upload.
+            const u32 dirty_rows = m_dirty_y_max - m_dirty_y_min;
+            const usize byte_offset = static_cast<usize>(m_dirty_y_min) * kWidth;
+            const usize byte_count = static_cast<usize>(dirty_rows) * kWidth;
+            const rhi::TextureRegionUpload region{0u, m_dirty_y_min, kWidth, dirty_rows};
+            ok = device.UploadTextureRegionR8(texture.handle, region,
+                                              std::as_bytes(std::span{m_pixels}.subspan(byte_offset, byte_count)));
+        }
+    } else {
+        constexpr usize kRgbaChannels = 4u;
+        std::vector<u8> rgba(m_pixels.size() * kRgbaChannels, kWhiteChannel);
+        for (usize i = 0u; i < m_pixels.size(); ++i) {
+            rgba[i * kRgbaChannels + 3u] = m_pixels[i];
+        }
+        ok = device.UploadTextureRgba8(texture.handle, std::as_bytes(std::span{rgba}));
+    }
+    if (!ok) return false;
     m_dirty = false;
+    m_full_upload = false;
+    m_dirty_y_min = m_height;
+    m_dirty_y_max = 0u;
     return true;
 }
 
-} // namespace client::detail
+} // namespace client::internal

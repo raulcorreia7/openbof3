@@ -83,18 +83,21 @@ namespace {
 bool WorldMapController::IsTilePassable(Vec2 pos, WorldVehicle vehicle) const noexcept {
     if (!WithinWorldBounds(m_field_map, pos)) return false;
     if (vehicle == WorldVehicle::Air) return true;
-    if (m_field_map == nullptr || m_field_map->width == 0u || m_field_map->height == 0u ||
-        m_field_map->cell_flags.empty()) {
+    if (m_field_map == nullptr || m_field_map->width == 0u || m_field_map->height == 0u) {
         return true;
     }
     const u32 tx = std::min(m_field_map->width - 1u, static_cast<u32>(std::floor(pos.x)));
     const u32 tz = std::min(m_field_map->height - 1u, static_cast<u32>(std::floor(pos.y)));
     const usize idx = static_cast<usize>(tz) * m_field_map->width + tx;
-    if (idx >= m_field_map->cell_flags.size()) return true;
-    const bool blocked = HasFlag(m_field_map->cell_flags[idx], CellFlags::Blocked);
+    const bool blocked =
+        idx < m_field_map->cell_flags.size() && HasFlag(m_field_map->cell_flags[idx], CellFlags::Blocked);
     if (vehicle == WorldVehicle::Ship || vehicle == WorldVehicle::BlackShip) {
-        return (m_spec != nullptr && m_spec->is_sea_crossing) || !blocked ||
-               SampleFieldHeight(pos) <= kShipWaterHeightMax;
+        const bool has_heights = !m_field_map->corner_heights.empty();
+        const bool is_water = has_heights && SampleFieldHeight(pos) <= kShipWaterHeightMax;
+        if (m_spec != nullptr && m_spec->is_sea_crossing) {
+            return !blocked && (!has_heights || is_water);
+        }
+        return is_water;
     }
     return !blocked;
 }

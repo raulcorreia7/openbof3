@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <mutex>
 #include <numeric>
 
 namespace bof3::scene {
@@ -26,6 +28,22 @@ constexpr u32 kSpriteLayer = 4u;
 constexpr u64 kModelTexBaseId = 0x200000ULL;
 constexpr u64 kPlacementTexBaseId = 0x500000ULL;
 constexpr u32 kAreaModelTexShift = 16u;
+constexpr u64 kAnimFrameTexNamespace = 0xA000'0000'0000'0000ULL;
+constexpr u32 kAnimTexKindShift = 56u;
+constexpr u32 kAnimTexSpriteShift = 24u;
+constexpr u32 kAnimTexClipShift = 20u;
+constexpr u32 kAnimTexFrameShift = 8u;
+constexpr u64 kAnimTexKindMask = 0xFu;
+constexpr u64 kAnimTexSpriteMask = 0xFFFF'FFFFu;
+constexpr u64 kAnimTexClipMask = 0xFu;
+constexpr u64 kAnimTexFrameMask = 0xFFFu;
+constexpr u64 kAnimTexGenMask = 0xFFu;
+constexpr u32 kAnimKindFieldParty = 1u;
+constexpr u32 kAnimKindPlacement = 2u;
+constexpr u8 kAnimClipIdle = 1u;
+constexpr u8 kAnimClipAttack = 2u;
+constexpr u8 kAnimClipOpened = 3u;
+constexpr u32 kPlacementIdLowMask = 0xFFFFu;
 constexpr usize kCornerBL = 2u;
 constexpr usize kCornerBR = 3u;
 constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
@@ -186,6 +204,42 @@ void EmitTerrainQuad(const FieldMap& area, RenderScratch& scratch, u64 atlas_tex
     ++scratch.last_geometry_count;
 }
 
+[[nodiscard]] constexpr u64 MakeAnimFrameTextureId(u32 kind, u32 sprite_id, u8 clip_id, u16 frame_idx,
+                                                   u8 generation) noexcept {
+    return kAnimFrameTexNamespace | ((u64{kind} & kAnimTexKindMask) << kAnimTexKindShift) |
+           ((u64{sprite_id} & kAnimTexSpriteMask) << kAnimTexSpriteShift) |
+           ((u64{clip_id} & kAnimTexClipMask) << kAnimTexClipShift) |
+           ((u64{frame_idx} & kAnimTexFrameMask) << kAnimTexFrameShift) | (u64{generation} & kAnimTexGenMask);
+}
+
+[[nodiscard]] u8 ContentGenerationTag(const GameContent* content) noexcept {
+    if (content == nullptr) return 0u;
+    const u64 h = ankerl::unordered_dense::hash<u64>{}(static_cast<u64>(reinterpret_cast<uptr>(content)) ^
+                                                       (u64{content->sprites.size()} << kAreaModelTexShift) ^
+                                                       u64{content->party_animations.size()});
+    return static_cast<u8>(h & kAnimTexGenMask);
+}
+
+[[nodiscard]] u8 AreaGenerationTag(const FieldMap& area, u32 area_index) noexcept {
+    const u64 h =
+        ankerl::unordered_dense::hash<u64>{}(static_cast<u64>(reinterpret_cast<uptr>(&area)) ^
+                                             (u64{area_index} << kAreaModelTexShift) ^ u64{area.placements.size()});
+    return static_cast<u8>(h & kAnimTexGenMask);
+}
+
+[[nodiscard]] u64 StampAreaBuffer(u32 area_index, u32 w, u32 h, ByteSpan bytes) noexcept {
+    u64 hash = kFnvOffsetBasis;
+    const auto mix = [&](u64 v) noexcept {
+        hash ^= v;
+        hash *= kFnvPrime;
+    };
+    mix(u64{area_index});
+    mix((u64{w} << kModelActiveBitShift) | u64{h});
+    mix(static_cast<u64>(reinterpret_cast<uptr>(bytes.data())));
+    mix(static_cast<u64>(bytes.size()));
+    return hash == 0u ? 1u : hash;
+}
+
 void UploadAreaTextures(const sdk::HostServiceTable* services, const GameContent* content, const FieldMap& area,
                         u32 area_index, RenderScratch& scratch) {
     const usize sprite_count = content != nullptr ? content->sprites.size() : 0u;
@@ -196,13 +250,20 @@ void UploadAreaTextures(const sdk::HostServiceTable* services, const GameContent
     }
     auto& cache = scratch.uploaded_stamps;
     if (area.atlas_width > 0u && area.atlas_height > 0u) {
-        UploadRawCached(services, cache, kAtlasTexBaseId, area.atlas_width, area.atlas_height,
-                        ByteSpan{area.atlas.data(), area.atlas.size()});
+        const ByteSpan atlas_bytes{area.atlas.data(), area.atlas.size()};
+        UploadRawCached(services, cache, kAtlasTexBaseId, area.atlas_width, area.atlas_height, atlas_bytes,
+                        StampAreaBuffer(area_index, area.atlas_width, area.atlas_height, atlas_bytes));
     }
     for (usize i = 0u; i < area.model_textures.size(); ++i) {
-        UploadEnemyImageCached(services, cache, kModelTexBaseId + i, area.model_textures[i]);
+        const auto& mt = area.model_textures[i];
+        if (!ValidImage(mt)) continue;
+        const ByteSpan mt_bytes = ImageBytes(mt);
+        UploadRawCached(services, cache, kModelTexBaseId + i, mt.width, mt.height, mt_bytes,
+                        StampAreaBuffer(area_index, mt.width, mt.height, mt_bytes));
     }
-    if (content != nullptr) {
+    if (content != nullptr &&
+        (scratch.uploaded_services_host != services->host || scratch.uploaded_content_ptr != content ||
+         scratch.uploaded_sprites_size != sprite_count)) {
         for (usize i = 0u; i < content->sprites.size(); ++i) {
             UploadEnemyImageCached(services, cache, kSpriteTexBaseId + i, content->sprites[i]);
         }
@@ -372,18 +433,20 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, RenderScrat
 }
 
 [[nodiscard]] const sim::RenderImage* ResolvePartyActiveSprite(const sdk::HostServiceTable* services,
-                                                               const GameContent* content, usize slot, usize party_idx,
+                                                               const GameContent* content, usize slot,
                                                                CharacterForm form, u32 move_mode, bool facing_away,
                                                                bool personal_anim, u32 anim_tick,
                                                                RenderScratch& scratch, u64& out_tex_id) {
-    constexpr u64 kPartyAnimTexBase = 0x700000ULL;
     out_tex_id = 0u;
     if (content == nullptr) return nullptr;
+    const u8 gen = ContentGenerationTag(content);
     if (personal_anim && (kBattleSpriteBase + slot) < content->party_animations.size()) {
-        if (const sim::RenderImage* frame =
-                content->party_animations[kBattleSpriteBase + slot].attack.Sample(anim_tick);
-            frame != nullptr && ValidImage(*frame)) {
-            out_tex_id = kPartyAnimTexBase + party_idx;
+        const usize anim_idx = kBattleSpriteBase + slot;
+        const auto& clip = content->party_animations[anim_idx].attack;
+        if (const sim::RenderImage* frame = clip.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+            const auto frame_idx = static_cast<u16>(frame - clip.frames.data());
+            out_tex_id = MakeAnimFrameTextureId(kAnimKindFieldParty, static_cast<u32>(anim_idx), kAnimClipAttack,
+                                                frame_idx, gen);
             UploadEnemyImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
             return frame;
         }
@@ -400,9 +463,11 @@ void BuildFieldModels(const FieldMap& area, const FieldStory& story, RenderScrat
         const usize anim_idx = (kBattleSpriteBase + slot < content->party_animations.size())
                                    ? (kBattleSpriteBase + slot)
                                    : (slot % content->party_animations.size());
-        if (const sim::RenderImage* frame = content->party_animations[anim_idx].idle.Sample(anim_tick);
-            frame != nullptr && ValidImage(*frame)) {
-            out_tex_id = kPartyAnimTexBase + party_idx;
+        const auto& clip = content->party_animations[anim_idx].idle;
+        if (const sim::RenderImage* frame = clip.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+            const auto frame_idx = static_cast<u16>(frame - clip.frames.data());
+            out_tex_id =
+                MakeAnimFrameTextureId(kAnimKindFieldParty, static_cast<u32>(anim_idx), kAnimClipIdle, frame_idx, gen);
             UploadEnemyImageCached(services, scratch.uploaded_stamps, out_tex_id, *frame);
             return frame;
         }
@@ -429,7 +494,7 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
             party[i].mode, i < field_scene.party_move_mode.size() ? u32{field_scene.party_move_mode[i]} : 0u);
         u64 tex_id = 0u;
         const sim::RenderImage* active_img = ResolvePartyActiveSprite(
-            services, content, slot, i, party[i].form, move_mode, facing_away,
+            services, content, slot, party[i].form, move_mode, facing_away,
             i == 0u && field_scene.controller.IsPersonalActionActive(), anim_tick, scratch, tex_id);
         Vec3 pos = party[i].position;
         if (i < field_scene.prev_party_pos.size() && i < field_scene.curr_party_pos.size()) {
@@ -501,7 +566,7 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
     constexpr u32 kChestFlagBase = 512u;
     constexpr u32 kChestFlagsPerArea = 32u;
     constexpr u32 kChestSlotMask = 31u;
-    constexpr u64 kDynamicPlacementTexBase = 0x600000ULL;
+    const u8 area_gen = AreaGenerationTag(area, area_index);
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
         const auto& p = area.placements[idx];
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
@@ -510,17 +575,19 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
         ResolvePlacementPose(p, idx, field_scene, alpha, ppos, pflip);
 
         const sim::RenderImage* active_img = &p.image;
+        const u32 packed_sprite = (area_index << kAreaModelTexShift) | (p.id & kPlacementIdLowMask);
         u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
         if (p.kind == PlacementKind::Chest &&
             flags.Test(kChestFlagBase + (area_index * kChestFlagsPerArea + (p.id & kChestSlotMask))) &&
             ValidImage(p.opened)) {
             active_img = &p.opened;
-            tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
+            tid = MakeAnimFrameTextureId(kAnimKindPlacement, packed_sprite, kAnimClipOpened, 0u, area_gen);
             UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *active_img);
         } else if (p.motion.Duration() > 0u) {
             if (const sim::RenderImage* frame = p.motion.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
+                const auto frame_idx = static_cast<u16>(frame - p.motion.frames.data());
                 active_img = frame;
-                tid = kDynamicPlacementTexBase + (u64{area_index} << kAreaModelTexShift) + p.id;
+                tid = MakeAnimFrameTextureId(kAnimKindPlacement, packed_sprite, kAnimClipIdle, frame_idx, area_gen);
                 UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *active_img);
             }
         }
@@ -660,7 +727,59 @@ void RenderScratch::ClearTextureCache() noexcept {
     uploaded_sprites_size = 0u;
 }
 
+namespace {
+
+struct AnimatedTerrainCache {
+    const FieldMap* area_ptr = nullptr;
+    u32 area_index = std::numeric_limits<u32>::max();
+    u64 patch_sig = 0u;
+    u64 anim_gate_sig = 0u;
+    u32 last_anim_tick = std::numeric_limits<u32>::max();
+    bool valid = false;
+    std::vector<u32> last_slot_remap{};
+    std::vector<MeshBatch> batches{};
+    std::vector<sdk::MeshDraw> draws{};
+    usize geom_count = 0u;
+};
+
+struct AnimatedTerrainCacheStore {
+    std::mutex mutex;
+    ankerl::unordered_dense::map<const RenderScratch*, std::unique_ptr<AnimatedTerrainCache>> entries;
+};
+
+AnimatedTerrainCacheStore& GetAnimatedTerrainStore() noexcept {
+    static AnimatedTerrainCacheStore store{};
+    return store;
+}
+
+AnimatedTerrainCache& AcquireAnimatedTerrainCache(const RenderScratch& scratch) {
+    auto& store = GetAnimatedTerrainStore();
+    std::lock_guard lock(store.mutex);
+    auto& entry = store.entries[&scratch];
+    if (!entry) entry = std::make_unique<AnimatedTerrainCache>();
+    return *entry;
+}
+
+void EraseAnimatedTerrainCache(const RenderScratch& scratch) noexcept {
+    auto& store = GetAnimatedTerrainStore();
+    std::lock_guard lock(store.mutex);
+    store.entries.erase(&scratch);
+}
+
+[[nodiscard]] u64 ComputeAnimGateSignature(const FieldMap& area, const FieldStory& story) noexcept {
+    u64 hash = kFnvOffsetBasis;
+    for (const auto& anim : area.animations) {
+        if (anim.gate_kind != TileAnimGate::LocalFlag) continue;
+        hash ^= story.Test(anim.gate_flag, area.initial_chapter, 0u) ? 1ULL : 0ULL;
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+} // namespace
+
 void RenderScratch::ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept {
+    EraseAnimatedTerrainCache(*this);
     if (services != nullptr && services->host == retained.services_host && sdk::SupportsRender(services) &&
         services->render->destroy_mesh != nullptr) {
         for (const u64 handle : retained.mesh_handles) {
@@ -847,28 +966,76 @@ bool BuildRetainedFieldCache(const sdk::HostServiceTable* services, const FieldM
     return true;
 }
 
-void BuildAnimatedFieldTerrain(const FieldMap& area, const FieldStory& story, u32 anim_tick, RenderScratch& scratch) {
-    const auto& cache = scratch.retained;
-    if (cache.animated_cell_indices.empty() && cache.animated_geom_indices.empty()) return;
+void BuildAnimatedFieldTerrain(const FieldMap& area, const FieldStory& story, u32 anim_tick, u64 patch_sig,
+                               RenderScratch& scratch) {
+    const auto& retained = scratch.retained;
+    if (retained.animated_cell_indices.empty() && retained.animated_geom_indices.empty()) return;
     const u32 cols = area.atlas_width / kTilePixels;
     const u32 rows = area.atlas_height / kTilePixels;
     const u32 total_slots = cols * rows;
     if (total_slots == 0u) return;
-    const u64 atlas_id = kAtlasTexBaseId;
+
+    AnimatedTerrainCache& anim_cache = AcquireAnimatedTerrainCache(scratch);
+    const u64 gate_sig = ComputeAnimGateSignature(area, story);
+    const bool same_context = anim_cache.valid && anim_cache.area_ptr == &area &&
+                              anim_cache.area_index == retained.area_index && anim_cache.patch_sig == patch_sig &&
+                              anim_cache.anim_gate_sig == gate_sig;
+    if (same_context && anim_cache.last_anim_tick == anim_tick) {
+        scratch.last_geometry_count += anim_cache.geom_count;
+        scratch.meshes.assign(anim_cache.draws.begin(), anim_cache.draws.end());
+        return;
+    }
+
     scratch.slot_remap.resize(total_slots);
     std::ranges::iota(scratch.slot_remap, 0u);
     ApplyTileAnimations(area, story, anim_tick, scratch.slot_remap);
+    if (same_context && scratch.slot_remap == anim_cache.last_slot_remap) {
+        anim_cache.last_anim_tick = anim_tick;
+        scratch.last_geometry_count += anim_cache.geom_count;
+        scratch.meshes.assign(anim_cache.draws.begin(), anim_cache.draws.end());
+        return;
+    }
 
-    const auto& active_grid = cache.patched_grid.empty() ? area.grid : cache.patched_grid;
-    const auto& active_heights = cache.patched_heights.empty() ? area.corner_heights : cache.patched_heights;
-    for (const u32 idx : cache.animated_cell_indices) {
+    const u64 atlas_id = kAtlasTexBaseId;
+    const usize geom_before = scratch.last_geometry_count;
+    const auto& active_grid = retained.patched_grid.empty() ? area.grid : retained.patched_grid;
+    const auto& active_heights = retained.patched_heights.empty() ? area.corner_heights : retained.patched_heights;
+    for (const u32 idx : retained.animated_cell_indices) {
         EmitTerrainCell(area, scratch, atlas_id, cols, rows, total_slots, active_grid, active_heights, idx);
     }
-    for (const u32 gi : cache.animated_geom_indices) {
+    for (const u32 gi : retained.animated_geom_indices) {
         const auto& q = area.geometry[gi];
         EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, q.vertices, q.texture, q.semi_transparent,
                         q.abr);
     }
+
+    anim_cache.area_ptr = &area;
+    anim_cache.area_index = retained.area_index;
+    anim_cache.patch_sig = patch_sig;
+    anim_cache.anim_gate_sig = gate_sig;
+    anim_cache.last_anim_tick = anim_tick;
+    anim_cache.last_slot_remap = scratch.slot_remap;
+    anim_cache.geom_count = scratch.last_geometry_count - geom_before;
+    anim_cache.batches.resize(scratch.active_batch_count);
+    anim_cache.draws.clear();
+    anim_cache.draws.reserve(scratch.active_batch_count);
+    for (usize i = 0u; i < scratch.active_batch_count; ++i) {
+        auto& dst = anim_cache.batches[i];
+        const auto& src = scratch.batches[i];
+        dst.texture_id = src.texture_id;
+        dst.layer = src.layer;
+        dst.blend = src.blend;
+        dst.depth_write = src.depth_write;
+        dst.vertices = src.vertices;
+        dst.indices = src.indices;
+        if (dst.vertices.empty() || dst.indices.empty()) continue;
+        anim_cache.draws.push_back(sdk::MeshDraw{dst.vertices.data(), dst.vertices.size(), dst.indices.data(),
+                                                 dst.indices.size(), dst.texture_id, 0u, dst.layer, dst.blend, true,
+                                                 dst.depth_write, false, false});
+    }
+    anim_cache.valid = true;
+    scratch.meshes.assign(anim_cache.draws.begin(), anim_cache.draws.end());
+    scratch.ResetBatches();
 }
 
 bool TryDrawRetainedField(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
@@ -884,7 +1051,7 @@ bool TryDrawRetainedField(const sdk::HostServiceTable* services, const FieldMap&
     }
     scratch.last_geometry_count = scratch.retained.static_geometry_count;
     scratch.last_model_count = scratch.retained.static_model_count;
-    BuildAnimatedFieldTerrain(area, story, anim_tick, scratch);
+    BuildAnimatedFieldTerrain(area, story, anim_tick, patch_sig, scratch);
     (void)services->render->draw_retained_meshes(services->host, scratch.retained.draws.data(),
                                                  scratch.retained.draws.size());
     return true;
@@ -914,7 +1081,8 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
                       anim_tick, interp_alpha, m_render);
 
     const bool has_retained_meshes = used_retained && !m_render.retained.mesh_handles.empty();
-    if (!has_retained_meshes && m_render.active_batch_count == 0u && area.width > 0u && area.height > 0u) {
+    if (!has_retained_meshes && m_render.active_batch_count == 0u && m_render.meshes.empty() && area.width > 0u &&
+        area.height > 0u) {
         const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
         const auto stats =
             m_area_presenter.Present(area, camera, m_render.emitter,
@@ -926,7 +1094,7 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
             (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
         }
     } else {
-        m_render.meshes.reserve(m_render.active_batch_count);
+        m_render.meshes.reserve(m_render.meshes.size() + m_render.active_batch_count);
         for (usize i = 0u; i < m_render.active_batch_count; ++i) {
             const auto& batch = m_render.batches[i];
             if (batch.vertices.empty() || batch.indices.empty()) continue;
@@ -956,9 +1124,6 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
     if (services->render->set_camera != nullptr) {
         const auto cam = camera.ToCameraView(true, field_scene != nullptr ? &field_scene->controller.Swirl() : nullptr);
         (void)services->render->set_camera(services->host, &cam);
-    }
-    if (services->render->draw_sprites != nullptr) {
-        (void)services->render->draw_sprites(services->host, m_render.sprites.data(), m_render.sprites.size());
     }
 }
 

@@ -5,7 +5,9 @@
 
 namespace rhi {
 
-Device::Device() : m_impl(std::make_unique<Impl>()) {}
+Device::Device() : m_impl(std::make_unique<Impl>()) {
+    m_impl->cached_caps = Capabilities();
+}
 
 Device::~Device() = default;
 
@@ -17,10 +19,10 @@ RHIBackendKind Device::Backend() noexcept {
 
 DeviceCapabilities Device::Capabilities() noexcept {
     DeviceCapabilities caps{};
-    caps.max_fragment_samplers = detail::kWebGL2MaxFragmentSamplers;
-    caps.max_vertex_uniform_slots = detail::kWebGL2MaxUniformSlots;
-    caps.max_fragment_uniform_slots = detail::kWebGL2MaxUniformSlots;
-    caps.max_uniform_slot_bytes = detail::kWebGL2MaxUniformBytes;
+    caps.max_fragment_samplers = internal::kWebGL2MaxFragmentSamplers;
+    caps.max_vertex_uniform_slots = internal::kWebGL2MaxUniformSlots;
+    caps.max_fragment_uniform_slots = internal::kWebGL2MaxUniformSlots;
+    caps.max_uniform_slot_bytes = internal::kWebGL2MaxUniformBytes;
     caps.supports_instanced_draw = true;
     caps.supports_negative_vertex_offset = false;
     caps.supports_r8_textures = true;
@@ -31,7 +33,14 @@ DeviceCapabilities Device::Capabilities() noexcept {
     caps.supports_msaa_4x = false;
     caps.is_constrained_backend = true;
     caps.supports_async_compute = false;
+    caps.supports_d32_float = false;
+    caps.supports_d24_unorm = true;
+    caps.preferred_depth_format = TextureFormat::D24Unorm;
     return caps;
+}
+
+const DeviceCapabilities& Device::CachedCapabilities() const noexcept {
+    return m_impl->cached_caps;
 }
 
 StrView Device::DriverName() const noexcept {

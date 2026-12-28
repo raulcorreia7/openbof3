@@ -7,9 +7,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
-namespace client::detail {
+namespace client::internal {
 
 namespace {
 
@@ -134,20 +135,19 @@ void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles,
         if (!IsStaticTerrain(tri)) continue;
         const TextureHandle tex = images[tri.texture - 1].handle;
         if (scene.static_batches.empty() || !SameStaticBatch(scene.static_batches.back(), tex, tri)) {
-            scene.static_batches.push_back({1u,
-                                            tex,
-                                            {},
-                                            scene.static_vertices.size(),
-                                            0u,
-                                            true,
-                                            false,
-                                            tri.blend,
-                                            tri.depth_test,
-                                            tri.depth_write,
-                                            tri.solid_flash,
-                                            false,
-                                            0u,
-                                            {}});
+            Batch sb{};
+            sb.layer = 1;
+            sb.image = tex;
+            sb.start = scene.static_vertices.size();
+            sb.use_static_vb = true;
+            sb.blend = tri.blend;
+            sb.depth_test = tri.depth_test;
+            sb.depth_write = tri.depth_write;
+            sb.solid_flash = tri.solid_flash;
+            sb.use_nearest_sampler = static_cast<bool>(tex);
+            sb.reorderable_opaque =
+                IsReorderableOpaqueBatch(tri.blend, tri.depth_test, tri.depth_write, tri.solid_flash, false);
+            scene.static_batches.push_back(sb);
         }
         PushTriangleVertices(scene.static_vertices, tri, true);
         scene.static_batches.back().count += kTriangleVertexCount;
@@ -161,8 +161,8 @@ void AppendDynamicTriangles(Scene& scene, Span<const sim::RenderTriangle> triang
     for (const auto& tri : triangles) {
         if (IsStaticTerrain(tri)) continue;
         const bool textured = tri.texture != 0u;
-        scene.begin(tri.layer, textured ? images[tri.texture - 1].handle : TextureHandle{}, tri.blend, tri.depth_test,
-                    tri.depth_write, tri.solid_flash);
+        scene.Begin(static_cast<i32>(tri.layer), textured ? images[tri.texture - 1].handle : TextureHandle{}, tri.blend,
+                    tri.depth_test, tri.depth_write, tri.solid_flash);
         PushTriangleVertices(scene.vertices, tri, textured);
         scene.batches.back().count += kTriangleVertexCount;
     }
@@ -177,29 +177,22 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
     for (usize i = 0; i < images.size(); ++i) {
         const auto& image = frame_images[i];
         if (image.w == 0 || image.h == 0) continue;
-        // A screen image uses one triangle so sampling at texel boundaries is continuous
-        // over the entire viewport. Preserve geometry for layered or clipped images.
         if (CanPresentFullscreen(images.size(), image)) {
             const auto fullscreen = core::FullscreenTriangle();
-            scene.batches.push_back({image.layer,
-                                     images[i].handle,
-                                     {},
-                                     scene.vertices.size(),
-                                     fullscreen.size(),
-                                     false,
-                                     false,
-                                     sim::BlendMode::Alpha,
-                                     false,
-                                     false,
-                                     false,
-                                     true,
-                                     scene.next_batch_order++,
-                                     Vec4{image.x, image.y, image.w, image.h}});
+            Batch b{};
+            b.layer = static_cast<i32>(image.layer);
+            b.image = images[i].handle;
+            b.start = scene.vertices.size();
+            b.count = fullscreen.size();
+            b.present_image = true;
+            b.order = scene.next_batch_order++;
+            b.viewport_rect = Vec4{image.x, image.y, image.w, image.h};
+            scene.batches.push_back(b);
             for (const auto& v : fullscreen) {
                 scene.vertices.push_back({Vec3{v.x, v.y, 0.0f}, Vec2{v.u, v.v}, Vec4{1.0f}});
             }
         } else {
-            scene.BeginQuads(image.layer, images[i].handle);
+            scene.BeginQuads(static_cast<i32>(image.layer), images[i].handle);
             scene.Rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
         }
     }
@@ -207,33 +200,35 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
 
 } // namespace
 
-void Scene::begin(u32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
-                  bool solid_flash, bool indexed_quads, TextureHandle brightmap) {
-    if (!batches.empty() && !batches.back().use_static_vb && !batches.back().present_image &&
-        batches.back().indexed_quads == indexed_quads && batches.back().layer == layer &&
-        batches.back().image == image && batches.back().brightmap == brightmap && batches.back().blend == blend &&
-        batches.back().depth_test == depth_test && batches.back().depth_write == depth_write &&
-        batches.back().solid_flash == solid_flash)
-        return;
+void Scene::Begin(i32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
+                  bool solid_flash, bool indexed_quads, TextureHandle brightmap, bool has_scissor,
+                  ScissorRect scissor) {
+    const bool use_nearest = static_cast<bool>(image);
     const usize start = indexed_quads ? quad_vertices.size() : vertices.size();
-    batches.push_back({layer,
-                       image,
-                       brightmap,
-                       start,
-                       0u,
-                       false,
-                       indexed_quads,
-                       blend,
-                       depth_test,
-                       depth_write,
-                       solid_flash,
-                       false,
-                       next_batch_order++,
-                       {}});
+    Batch candidate{};
+    candidate.layer = layer;
+    candidate.image = image;
+    candidate.brightmap = brightmap;
+    candidate.start = start;
+    candidate.count = 0u;
+    candidate.indexed_quads = indexed_quads;
+    candidate.blend = blend;
+    candidate.depth_test = depth_test;
+    candidate.depth_write = depth_write;
+    candidate.solid_flash = solid_flash;
+    candidate.use_nearest_sampler = use_nearest;
+    candidate.has_scissor = has_scissor;
+    candidate.scissor = scissor;
+    candidate.reorderable_opaque = IsReorderableOpaqueBatch(blend, depth_test, depth_write, solid_flash, false);
+    if (!batches.empty() && CanMergeAdjacentBatches(batches.back(), candidate)) {
+        return;
+    }
+    candidate.order = next_batch_order++;
+    batches.push_back(candidate);
 }
 
-void Scene::BeginQuads(u32 layer, TextureHandle image, sim::BlendMode blend) {
-    begin(layer, image, blend, false, false, false, true);
+void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, bool has_scissor, ScissorRect scissor) {
+    Begin(layer, image, blend, false, false, false, true, {}, has_scissor, scissor);
 }
 
 void Scene::Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent) {
@@ -255,12 +250,12 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     const f32 available = std::max(0.0f, 0.99f - label.x) * viewport.x;
     const f32 scale = std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, run.total_advance_x));
     const Vec2 origin{label.x * viewport.x, label.y * viewport.y + 0.85f * kFontSize * scale};
-    BeginQuads(label.layer);
+    BeginQuads(static_cast<i32>(label.layer));
     const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > 0.35f;
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
         Vec2 pen = origin;
         for (const auto& shaped : run.glyphs) {
-            const auto glyph = atlas.find(shaped.glyph_id, shaped.font_index);
+            const auto glyph = atlas.Find(shaped.glyph_id, shaped.font_index);
             if (!glyph) return false;
             const Vec2 offset{shaped.x_offset, -shaped.y_offset};
             const Vec2 pos = pen + (offset + glyph->bearing) * scale;
@@ -285,7 +280,6 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     quad_vertices.clear();
     next_batch_order = 0u;
 
-    // Separate static terrain layer (layer == 1, textured) for cached static GPU VB reuse.
     usize static_tri_count = 0u;
     u64 static_hash = 0u;
     if (!ScanStaticTriangles(frame.triangles, images, static_tri_count, static_hash)) return false;
@@ -300,19 +294,66 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     quad_vertices.reserve(frame.quads.size() * core::kQuadVertexCount);
     AppendDynamicTriangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
-        BeginQuads(quad.layer, {}, quad.blend);
+        BeginQuads(static_cast<i32>(quad.layer), {}, quad.blend);
         Rect({quad.x, quad.y}, {quad.w, quad.h}, ApplyBlendColor(quad.rgba, quad.blend));
     }
     AppendImages(*this, frame.images, images);
     return true;
 }
 
+void SortSceneBatches(Scene& scene) {
+    // Preserve full 32-bit signed (layer, suborder, stable submission order) across all draws.
+    std::ranges::stable_sort(scene.batches, {}, [](const Batch& batch) noexcept { return batch.layer; });
+
+    // Reorder ONLY maximal contiguous explicitly reorderable opaque runs within each layer.
+    // Translucent, fade, and UI draws act as strict ordering barriers.
+    usize i = 0u;
+    while (i < scene.batches.size()) {
+        if (!scene.batches[i].reorderable_opaque) {
+            ++i;
+            continue;
+        }
+        const i32 layer = scene.batches[i].layer;
+        usize j = i + 1u;
+        while (j < scene.batches.size() && scene.batches[j].layer == layer && scene.batches[j].reorderable_opaque) {
+            ++j;
+        }
+        if (j - i > 1u) {
+            std::ranges::stable_sort(scene.batches.begin() + static_cast<core::isize>(i),
+                                     scene.batches.begin() + static_cast<core::isize>(j), {},
+                                     [](const Batch& b) noexcept {
+                                         return std::tuple{b.suborder,       !b.use_static_vb,     b.blend,
+                                                           b.image.Packed(), b.brightmap.Packed(), b.order};
+                                     });
+        }
+        i = j;
+    }
+}
+
+void MergeAdjacentCompatibleBatches(Scene& scene) {
+    if (scene.batches.size() < 2u) return;
+    usize write_idx = 0u;
+    for (usize read_idx = 1u; read_idx < scene.batches.size(); ++read_idx) {
+        Batch& dst = scene.batches[write_idx];
+        const Batch& src = scene.batches[read_idx];
+        if (CanMergeAdjacentBatches(dst, src)) {
+            dst.count += src.count;
+        } else {
+            ++write_idx;
+            if (write_idx != read_idx) {
+                scene.batches[write_idx] = src;
+            }
+        }
+    }
+    scene.batches.resize(write_idx + 1u);
+}
+
 bool Capture(Device& device, const Texture& target, cstr path) {
     std::vector<byte> pixels;
-    // A fade or a disabled display can produce an entirely black frame.
-    const auto expected = static_cast<usize>(target.size.x) * target.size.y * 4u;
+    constexpr usize kRgbaBytesPerPixel = 4u;
+    const auto expected = static_cast<usize>(target.size.x) * target.size.y * kRgbaBytesPerPixel;
     return device.DownloadTextureRgba8(target.handle, pixels) && pixels.size() == expected &&
            SavePngRgba8(path, target.size.x, target.size.y, pixels);
 }
 
-} // namespace client::detail
+} // namespace client::internal

@@ -153,17 +153,32 @@ SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* sdl_win
     return out;
 }
 
+namespace {
+
+void AddFullscreenPostPass(FrameGraph& fg, StrView pass_name, FGResourceHandle src, FGResourceHandle dst,
+                           bool side_effect, rhi::PipelineHandle pso) {
+    fg.AddPass(pass_name, {{src, FGAccess::Read}, {dst, FGAccess::Write}}, side_effect,
+               fg.AllocCallback([pass_name, pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                   dev.CmdBeginPass(cmd, rhi::RenderPassDesc{pass_name, {}, {}, false, Vec4{0.0f}});
+                   if (pso.Valid()) dev.CmdBindPipeline(cmd, pso);
+                   dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
+                   dev.CmdEndPass(cmd);
+               }));
+}
+
+} // namespace
+
 void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
-    const FGResourceHandle hdr_color = fg.CreateTexture(
-        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA16Float, "hdr_color"});
-    const FGResourceHandle scene_depth = fg.CreateTexture(
-        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::D32Float, "scene_depth"});
-    const FGResourceHandle ldr_capture = fg.CreateTexture(
-        rhi::TextureDesc{scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA8Unorm, "ldr_capture"});
+    const FGResourceHandle hdr_color = fg.CreateTexture(rhi::TextureDesc{
+        scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA16Float, "hdr_color", true, true});
+    const FGResourceHandle scene_depth = fg.CreateTexture(rhi::TextureDesc{
+        scene.target_width, scene.target_height, 1, rhi::TextureFormat::D32Float, "scene_depth", false, false});
+    const FGResourceHandle post_intermediate = fg.CreateTexture(rhi::TextureDesc{
+        scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA8Unorm, "ldr_capture", true, true});
 
     core::VirtualArena& arena = fg.ActiveArena();
 
-    // Pass 1: 3D Terrain Mesh Pass (arena-backed mesh span, zero heap allocations).
+    // Stage 1: 3D Terrain Mesh Pass (arena-backed mesh span, zero heap allocations).
     const Span<const MeshInstance> terrain_span =
         !scene.terrain_meshes.empty()
             ? arena.Clone(Span<const MeshInstance>{scene.terrain_meshes.data(), scene.terrain_meshes.size()})
@@ -178,7 +193,7 @@ void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
                    dev.CmdEndPass(cmd);
                }));
 
-    // Pass 2: Depth-Sorted HD-2D Billboard Sprites (sorted in arena memory, zero heap allocations).
+    // Stage 2: Depth-Sorted HD-2D Billboard Sprites (sorted in arena memory, zero heap allocations).
     const u32 sprite_count = static_cast<u32>(scene.billboard_sprites.size());
     if (sprite_count > 1u) {
         MutSpan<SpriteInstance> sorted_sprites =
@@ -187,27 +202,36 @@ void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
             return a.camera_depth > b.camera_depth;
         });
     }
-
     const rhi::PipelineHandle sprite_pso = scene.sprite_pipeline;
     fg.AddPass("hd2d_billboard_sprites", {{hdr_color, FGAccess::ReadWrite}, {scene_depth, FGAccess::Read}}, false,
                fg.AllocCallback([sprite_count, sprite_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
                    dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"hd2d_billboard_sprites", {}, {}, false, Vec4{0.0f}});
                    if (sprite_pso.Valid()) dev.CmdBindPipeline(cmd, sprite_pso);
-                   if (sprite_count > 0u) {
-                       dev.CmdDraw(cmd, kBillboardQuadVertices, sprite_count);
-                   }
+                   if (sprite_count > 0u) dev.CmdDraw(cmd, kBillboardQuadVertices, sprite_count);
                    dev.CmdEndPass(cmd);
                }));
 
-    // Pass 3: HDR Tone-Mapping Post-Pass -> Offscreen Capture Target
-    const rhi::PipelineHandle agx_pso = scene.agx_pipeline;
-    fg.AddPass("agx_tonemap_capture", {{hdr_color, FGAccess::Read}, {ldr_capture, FGAccess::Write}}, true,
-               fg.AllocCallback([agx_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
-                   dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"agx_tonemap_capture", {}, {}, false, Vec4{0.0f}});
-                   if (agx_pso.Valid()) dev.CmdBindPipeline(cmd, agx_pso);
-                   dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u); // full-screen triangle
-                   dev.CmdEndPass(cmd);
-               }));
+    // Stage 3: HDR Tone-Mapping -> Sampleable Intermediate before optional Mod Post & Write-Only Swapchain.
+    const bool has_mod_post = scene.mod_post_pipeline.Valid();
+    const bool has_swapchain = scene.swapchain_target.Valid();
+    AddFullscreenPostPass(fg, "agx_tonemap_capture", hdr_color, post_intermediate, !has_mod_post && !has_swapchain,
+                          scene.agx_pipeline);
+
+    FGResourceHandle final_sampleable = post_intermediate;
+    if (has_mod_post) {
+        const FGResourceHandle mod_post_out = fg.CreateTexture(rhi::TextureDesc{
+            scene.target_width, scene.target_height, 1, rhi::TextureFormat::RGBA8Unorm, "mod_post_output", true, true});
+        AddFullscreenPostPass(fg, "mod_post_pass", post_intermediate, mod_post_out, !has_swapchain,
+                              scene.mod_post_pipeline);
+        final_sampleable = mod_post_out;
+    }
+    if (has_swapchain) {
+        const rhi::TextureDesc swap_desc{
+            scene.target_width, scene.target_height, 1u, scene.swapchain_format, "swapchain", true, false};
+        const FGResourceHandle swap_res =
+            fg.ImportTexture(scene.swapchain_target, swap_desc, rhi::ResourceState::RenderTarget);
+        AddFullscreenPostPass(fg, "present_swapchain", final_sampleable, swap_res, true, scene.present_pipeline);
+    }
 }
 
 } // namespace client

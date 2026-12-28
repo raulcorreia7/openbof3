@@ -5,6 +5,7 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 tonemap;
     vec4 bloom_vignette;
     vec4 fade_flash;
+    vec4 output_params; // x = 1.0 for UNORM SDR shader sRGB encode, 0.0 for SRGB/HDR linear output
 } u_post;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
@@ -71,7 +72,9 @@ void main() {
         mapped *= vig;
     }
 
-    vec3 srgb = pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2));
-    srgb = mix(srgb, u_post.fade_flash.rgb, clamp(u_post.fade_flash.a, 0.0, 1.0));
-    out_color = vec4(srgb, 1.0);
+    vec3 out_rgb = u_post.output_params.x > 0.5
+        ? pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2))
+        : max(mapped, vec3(0.0));
+    out_rgb = mix(out_rgb, u_post.fade_flash.rgb, clamp(u_post.fade_flash.a, 0.0, 1.0));
+    out_color = vec4(out_rgb, 1.0);
 }

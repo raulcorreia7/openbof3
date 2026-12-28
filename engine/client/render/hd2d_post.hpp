@@ -165,12 +165,21 @@ struct Hd2dPassPlan {
     u32 source_height_px = 0u;
 };
 
+[[nodiscard]] constexpr u32 ResolveBloomDownsampleDivisor(const rhi::DeviceCapabilities& caps) noexcept {
+    constexpr u32 kHalfResDivisor = 2u;
+    constexpr u32 kQuarterResDivisor = 4u;
+    return (caps.is_handheld_apu || caps.is_low_power_igpu) ? kQuarterResDivisor : kHalfResDivisor;
+}
+
 [[nodiscard]] StrView Hd2dPresetName(Hd2dPresetId id) noexcept;
 [[nodiscard]] StrView Hd2dTonemapModeName(Hd2dTonemapMode mode) noexcept;
 [[nodiscard]] Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept;
 [[nodiscard]] Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept;
 [[nodiscard]] Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config,
                                                         const rhi::DeviceCapabilities& caps) noexcept;
-[[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px) noexcept;
+[[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
+                                          u32 bloom_divisor = 2u) noexcept;
+[[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
+                                          const rhi::DeviceCapabilities& caps) noexcept;
 
 } // namespace client

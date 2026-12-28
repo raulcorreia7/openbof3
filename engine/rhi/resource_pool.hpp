@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace rhi::detail {
+namespace rhi::internal {
 
 template <class T> class ResourcePool {
 public:
@@ -95,4 +95,4 @@ private:
     core::usize m_alive_count = 0u;
 };
 
-} // namespace rhi::detail
+} // namespace rhi::internal

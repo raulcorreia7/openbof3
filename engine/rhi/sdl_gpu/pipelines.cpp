@@ -9,8 +9,8 @@
 
 namespace rhi {
 
-using namespace detail;
-using detail::FnvMixU64;
+using namespace internal;
+using internal::FnvMixU64;
 
 namespace {
 
@@ -27,26 +27,26 @@ namespace {
 }
 
 [[nodiscard]] bool SupportsGraphicsPipeline(const DeviceCapabilities& caps, const GraphicsPipelineDesc& desc) noexcept {
-    return !desc.vertex_spirv.empty() && !desc.fragment_spirv.empty() &&
-           desc.num_fragment_samplers <= caps.max_fragment_samplers &&
+    return desc.num_fragment_samplers <= caps.max_fragment_samplers &&
            desc.num_vertex_uniform_buffers <= caps.max_vertex_uniform_slots &&
            desc.num_fragment_uniform_buffers <= caps.max_fragment_uniform_slots;
 }
 
-[[nodiscard]] SDL_GPUShader* CreateSdlShader(SDL_GPUDevice* gpu, ByteSpan spirv, const Str& entry,
+[[nodiscard]] SDL_GPUShader* CreateSdlShader(SDL_GPUDevice* gpu, const SelectedShaderBlob& blob, const Str& entry,
                                              SDL_GPUShaderStage stage, u32 num_samplers, u32 num_uniform_buffers) {
+    if (blob.format == SDL_GPU_SHADERFORMAT_INVALID || blob.code.empty()) return nullptr;
     SDL_GPUShaderCreateInfo info{};
-    info.code_size = spirv.size();
-    info.code = reinterpret_cast<const Uint8*>(spirv.data());
+    info.code_size = blob.code.size();
+    info.code = reinterpret_cast<const Uint8*>(blob.code.data());
     info.entrypoint = entry.empty() ? "main" : entry.c_str();
-    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.format = blob.format;
     info.stage = stage;
     info.num_samplers = num_samplers;
     info.num_uniform_buffers = num_uniform_buffers;
     return SDL_CreateGPUShader(gpu, &info);
 }
 
-void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) noexcept {
+void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state, TextureFormat color_format) noexcept {
     bs.enable_blend = true;
     bs.color_blend_op = SDL_GPU_BLENDOP_ADD;
     bs.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
@@ -56,6 +56,13 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) no
     case BlendState::Alpha:
         bs.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        break;
+    case BlendState::PremultipliedAlpha:
+        // RmlUi emits premultiplied colors: out = src + (1 - src_a) * dst.
+        bs.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        bs.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         break;
     case BlendState::Additive:
     case BlendState::QuarterAdditive:
@@ -70,19 +77,49 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) no
         bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         break;
     }
+    if (color_format == TextureFormat::R11G11B10Float) {
+        // R11G11B10_UFLOAT has no destination alpha channel.
+        bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        bs.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    }
 }
 
-[[nodiscard]] u64 ComputeGraphicsShaderHash(const GraphicsPipelineDesc& desc) noexcept {
+[[nodiscard]] u64 ComputeGraphicsShaderHash(const GraphicsPipelineDesc& desc, const SelectedShaderBlob& vs,
+                                            const SelectedShaderBlob& fs) noexcept {
     constexpr u64 kDepthWriteBit = 4u;
     constexpr u32 kDepthFormatShift = 3u;
-    u64 h = core::Fnv1a64(desc.vertex_spirv);
-    FnvMixU64(h, core::Fnv1a64(desc.fragment_spirv));
+    u64 h = core::Fnv1a64(vs.code);
+    FnvMixU64(h, core::Fnv1a64(fs.code));
+    FnvMixU64(h, static_cast<u64>(desc.color_format));
     FnvMixU64(h, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     FnvMixU64(h, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
                      (desc.enable_depth_write ? kDepthWriteBit : 0u) |
                      (static_cast<u64>(desc.depth_format) << kDepthFormatShift));
     FnvMixU64(h, desc.instance_stride);
     return h;
+}
+
+struct VertexLayoutStorage {
+    std::array<SDL_GPUVertexBufferDescription, 2> vb_descs{};
+    Uint32 vb_count = 0u;
+    std::vector<SDL_GPUVertexAttribute> attrs{};
+};
+
+VertexLayoutStorage BuildVertexLayout(const GraphicsPipelineDesc& desc) {
+    VertexLayoutStorage out{};
+    if (desc.vertex_stride > 0u) {
+        out.vb_descs[out.vb_count++] =
+            SDL_GPUVertexBufferDescription{0u, desc.vertex_stride, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0u};
+    }
+    if (desc.instance_stride > 0u) {
+        out.vb_descs[out.vb_count++] =
+            SDL_GPUVertexBufferDescription{1u, desc.instance_stride, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0u};
+    }
+    out.attrs.reserve(desc.vertex_attributes.size());
+    for (const auto& a : desc.vertex_attributes) {
+        out.attrs.push_back(SDL_GPUVertexAttribute{a.location, a.buffer_slot, ToSdlVertexFormat(a.format), a.offset});
+    }
+    return out;
 }
 
 } // namespace
@@ -111,52 +148,31 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
     }
 
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw =
-        m_impl->pipelines.Create(PipelineRecord{desc, key, std::move(blob), nullptr, nullptr, 0u, true, false, idx});
+    const auto raw = m_impl->pipelines.Create(
+        PipelineRecord{desc, key, std::move(blob), nullptr, nullptr, 0u, true, false, idx, false});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;
 }
 
-namespace {
-
-struct VertexLayoutStorage {
-    std::array<SDL_GPUVertexBufferDescription, 2> vb_descs{};
-    Uint32 vb_count = 0u;
-    std::vector<SDL_GPUVertexAttribute> attrs{};
-};
-
-VertexLayoutStorage BuildVertexLayout(const GraphicsPipelineDesc& desc) {
-    VertexLayoutStorage out{};
-    if (desc.vertex_stride > 0u) {
-        out.vb_descs[out.vb_count++] =
-            SDL_GPUVertexBufferDescription{0u, desc.vertex_stride, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0u};
-    }
-    if (desc.instance_stride > 0u) {
-        out.vb_descs[out.vb_count++] =
-            SDL_GPUVertexBufferDescription{1u, desc.instance_stride, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0u};
-    }
-    out.attrs.reserve(desc.vertex_attributes.size());
-    for (const auto& a : desc.vertex_attributes) {
-        out.attrs.push_back(SDL_GPUVertexAttribute{a.location, a.buffer_slot, ToSdlVertexFormat(a.format), a.offset});
-    }
-    return out;
-}
-
-} // namespace
-
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
-    if (m_impl->gpu == nullptr || !SupportsGraphicsPipeline(Capabilities(), desc)) {
+    if (m_impl->gpu == nullptr || !SupportsGraphicsPipeline(m_impl->cached_caps, desc)) {
+        return PipelineHandle{};
+    }
+    const SelectedShaderBlob vs_blob = IntersectShaderFormat(m_impl->supported_sdl_shader_formats, desc.vertex_spirv,
+                                                             desc.vertex_dxil, desc.vertex_msl);
+    const SelectedShaderBlob fs_blob = IntersectShaderFormat(m_impl->supported_sdl_shader_formats, desc.fragment_spirv,
+                                                             desc.fragment_dxil, desc.fragment_msl);
+    if (vs_blob.format == SDL_GPU_SHADERFORMAT_INVALID || fs_blob.format == SDL_GPU_SHADERFORMAT_INVALID) {
         return PipelineHandle{};
     }
 
-    SDL_GPUShader* vs = CreateSdlShader(m_impl->gpu, desc.vertex_spirv, desc.vertex_entry, SDL_GPU_SHADERSTAGE_VERTEX,
-                                        0u, desc.num_vertex_uniform_buffers);
+    SDL_GPUShader* vs = CreateSdlShader(m_impl->gpu, vs_blob, desc.vertex_entry, SDL_GPU_SHADERSTAGE_VERTEX, 0u,
+                                        desc.num_vertex_uniform_buffers);
     if (vs == nullptr) return PipelineHandle{};
 
-    SDL_GPUShader* fs =
-        CreateSdlShader(m_impl->gpu, desc.fragment_spirv, desc.fragment_entry, SDL_GPU_SHADERSTAGE_FRAGMENT,
-                        desc.num_fragment_samplers, desc.num_fragment_uniform_buffers);
+    SDL_GPUShader* fs = CreateSdlShader(m_impl->gpu, fs_blob, desc.fragment_entry, SDL_GPU_SHADERSTAGE_FRAGMENT,
+                                        desc.num_fragment_samplers, desc.num_fragment_uniform_buffers);
     if (fs == nullptr) {
         SDL_ReleaseGPUShader(m_impl->gpu, vs);
         return PipelineHandle{};
@@ -165,7 +181,7 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     const VertexLayoutStorage layout = BuildVertexLayout(desc);
     SDL_GPUColorTargetDescription color_target{};
     color_target.format = ToSdlTextureFormat(desc.color_format);
-    if (desc.enable_blend) FillBlendState(color_target.blend_state, desc.blend_state);
+    if (desc.enable_blend) FillBlendState(color_target.blend_state, desc.blend_state, desc.color_format);
 
     SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
     pipe_info.vertex_shader = vs;
@@ -196,10 +212,18 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     if (gpu_pipe == nullptr) return PipelineHandle{};
 
     PipelineDesc pd{core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name},
-                    ComputeGraphicsShaderHash(desc), desc.debug_name};
+                    ComputeGraphicsShaderHash(desc, vs_blob, fs_blob), desc.debug_name};
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw = m_impl->pipelines.Create(
-        PipelineRecord{pd, ComputePsoKey(pd, Backend()), {}, gpu_pipe, nullptr, desc.vertex_stride, false, false, idx});
+    const auto raw = m_impl->pipelines.Create(PipelineRecord{pd,
+                                                             ComputePsoKey(pd, Backend()),
+                                                             {},
+                                                             gpu_pipe,
+                                                             nullptr,
+                                                             desc.vertex_stride,
+                                                             false,
+                                                             false,
+                                                             idx,
+                                                             desc.has_depth_target});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;
@@ -220,7 +244,7 @@ void Device::DestroyPipeline(PipelineHandle h) {
 }
 
 bool Device::Valid(PipelineHandle h) const noexcept {
-    return m_impl->pipelines.Alive(detail::ResourcePool<PipelineRecord>::HandleType{h.index, h.generation});
+    return m_impl->pipelines.Alive(internal::ResourcePool<PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
@@ -259,11 +283,11 @@ void Device::DestroySampler(SamplerHandle h) {
 }
 
 bool Device::Valid(SamplerHandle h) const noexcept {
-    return m_impl->samplers.Alive(detail::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
+    return m_impl->samplers.Alive(internal::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
 }
 
 Opt<SamplerDesc> Device::GetSamplerDesc(SamplerHandle h) const noexcept {
-    const auto* rec = m_impl->samplers.get(detail::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
+    const auto* rec = m_impl->samplers.get(internal::ResourcePool<SamplerRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr) return std::nullopt;
     return rec->desc;
 }
@@ -292,7 +316,7 @@ bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
 
 Opt<PsoCacheEntry> Device::ExportPsoCache(PipelineHandle pso) const {
     const auto* rec =
-        m_impl->pipelines.get(detail::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation});
+        m_impl->pipelines.get(internal::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation});
     if (rec == nullptr) return std::nullopt;
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }

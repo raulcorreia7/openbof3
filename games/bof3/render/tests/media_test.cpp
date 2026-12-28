@@ -596,3 +596,185 @@ TEST_CASE("bof3::audio SPUSynth 48 kHz chunked callback matches single-frame ref
     }
     CHECK(max_diff == 0.0f);
 }
+
+namespace {
+
+void CheckVoiceStateExact(const VoiceDebugState& a, const VoiceDebugState& b) {
+    CHECK(a.active == b.active);
+    CHECK(a.cur_addr == b.cur_addr);
+    CHECK(a.loop_addr == b.loop_addr);
+    CHECK(a.hist1 == b.hist1);
+    CHECK(a.hist2 == b.hist2);
+    CHECK(a.gauss_taps == b.gauss_taps);
+    CHECK(a.block_flags == b.block_flags);
+    CHECK(a.sample_idx == b.sample_idx);
+    CHECK(a.needs_decode == b.needs_decode);
+    CHECK(a.pitch_pos == b.pitch_pos);
+    CHECK(a.pitch == b.pitch);
+    CHECK(a.env_vol == b.env_vol);
+    CHECK(a.env_counter == b.env_counter);
+    CHECK(a.env_stage == b.env_stage);
+    CHECK(a.key_off == b.key_off);
+}
+
+} // namespace
+
+TEST_CASE("bof3::audio SPUSynth scalar vs bulk/SIMD PCM and final voice state parity across boundaries") {
+    constexpr std::array<u32, 5> kChunkSequence = {7u, 64u, 256u, 300u, 513u};
+    constexpr std::array<u16, 5> kBoundaryPitches = {0x0000u, 0x0800u, 0x1000u, 0x1337u, 0x3FFFu};
+
+    // Build 4-block ADPCM stream for one-shot end (no repeat) and 3-block looping stream.
+    std::array<u8, kAdpcmBlockBytes * 4u> oneshot_stream{};
+    for (usize b = 0u; b < 4u; ++b) {
+        const u8 flags = (b == 3u) ? 0x01u : 0x00u; // End without repeat on block 3.
+        const auto blk = MakePulseAdpcmBlock(static_cast<u8>(0x11u + b), flags);
+        std::memcpy(oneshot_stream.data() + b * kAdpcmBlockBytes, blk.data(), kAdpcmBlockBytes);
+    }
+
+    std::array<u8, kAdpcmBlockBytes * 3u> loop_stream{};
+    for (usize b = 0u; b < 3u; ++b) {
+        const u8 flags = (b == 0u) ? 0x04u : ((b == 2u) ? 0x03u : 0x00u); // LoopStart -> End|Repeat.
+        const auto blk = MakePulseAdpcmBlock(static_cast<u8>(0x21u + b), flags);
+        std::memcpy(loop_stream.data() + b * kAdpcmBlockBytes, blk.data(), kAdpcmBlockBytes);
+    }
+
+    auto verify_scenario = [&](ByteSpan stream_bytes, u16 pitch, u16 adsr1, u16 adsr2, bool trigger_keyoff) {
+        SPUSynth ref_spu;
+        SPUSynth acc_spu;
+        ref_spu.UploadRam(kSampleRamAddr, stream_bytes);
+        acc_spu.UploadRam(kSampleRamAddr, stream_bytes);
+        ref_spu.SetMainVolume(kFullVol, kFullVol);
+        acc_spu.SetMainVolume(kFullVol, kFullVol);
+
+        VoiceParams vp{};
+        vp.start_addr = kSampleRamAddr;
+        vp.loop_addr = kSampleRamAddr;
+        vp.pitch = pitch;
+        vp.vol_left = kFullVol;
+        vp.vol_right = static_cast<i16>(kFullVol / 2);
+        vp.adsr1 = adsr1;
+        vp.adsr2 = adsr2;
+        ref_spu.KeyOn(kVoice0, vp);
+        acc_spu.KeyOn(kVoice0, vp);
+
+        for (usize step = 0u; step < kChunkSequence.size(); ++step) {
+            if (trigger_keyoff && step == 2u) {
+                ref_spu.KeyOff(kVoice0);
+                acc_spu.KeyOff(kVoice0);
+            }
+            const u32 frames = kChunkSequence[step];
+            std::vector<i16> ref_pcm(static_cast<usize>(frames) * 2u, 0);
+            std::vector<i16> acc_pcm(static_cast<usize>(frames) * 2u, 0);
+            ref_spu.RenderStereoI16Reference(ref_pcm.data(), frames);
+            acc_spu.RenderStereoI16(acc_pcm.data(), frames);
+            CAPTURE(pitch);
+            CAPTURE(step);
+            CAPTURE(frames);
+            CAPTURE(trigger_keyoff);
+            CHECK(acc_pcm == ref_pcm);
+            CheckVoiceStateExact(acc_spu.VoiceStateSnapshot(kVoice0), ref_spu.VoiceStateSnapshot(kVoice0));
+        }
+    };
+
+    const ByteSpan oneshot_span = std::as_bytes(std::span<const u8>{oneshot_stream});
+    const ByteSpan loop_span = std::as_bytes(std::span<const u8>{loop_stream});
+    for (const u16 pitch : kBoundaryPitches) {
+        // One-shot end boundary (no repeat), fast sustain.
+        verify_scenario(oneshot_span, pitch, kFastAttackAdsr1, 0x000Fu, false);
+        // Looping repeat boundary across multi-block chunks + sustained envelope.
+        verify_scenario(loop_span, pitch, kFastAttackAdsr1, 0x000Fu, false);
+        // Attack -> Decay -> Sustain -> KeyOff -> Release -> Off transition.
+        verify_scenario(loop_span, pitch, 0x1A5Fu, 0x1408u, true);
+    }
+}
+
+TEST_CASE("bof3::audio SPUSynth lock-free SPSC queue bounded full, guaranteed stops, non-RT reclaim, and drain ack") {
+    const auto block = MakePulseAdpcmBlock(0x11u, 0x06u);
+    const ByteSpan block_span = std::as_bytes(std::span<const u8>{block});
+
+    // 1. Bounded queue-full behavior + guaranteed stop-command delivery when ring is 100% full.
+    {
+        SPUSynth spu;
+        spu.UploadRam(kSampleRamAddr, block_span);
+
+        SepProgramBank bank{};
+        bank.programs[0].sample_addr = kSampleRamAddr;
+        bank.programs[0].loop_addr = kSampleRamAddr;
+        bank.programs[0].adsr1 = kFastAttackAdsr1;
+        bank.programs[0].adsr2 = kFastReleaseAdsr2;
+        bank.programs[0].valid = true;
+        const std::array<u8, 12> score = {0x00u, 0x90u, 60u, 127u, 48u, 0x80u, 60u, 0u, 0x00u, 0xFFu, 0x2Fu, 0x00u};
+        spu.LoadSepTrack(std::as_bytes(std::span<const u8>{score}), 48u, 500000u, bank);
+        spu.StartSequencer(true);
+
+        VoiceParams vp{};
+        vp.start_addr = kSampleRamAddr;
+        vp.loop_addr = kSampleRamAddr;
+        vp.adsr1 = kFastAttackAdsr1;
+        vp.adsr2 = 0x000Fu;
+        spu.KeyOn(kVoice0, vp);
+
+        // Drain initial setup so voice 0 and sequencer are active on RT.
+        std::array<i16, 128> tmp{};
+        spu.RenderStereoI16(tmp.data(), 64u);
+        CHECK(spu.VoiceStateSnapshot(kVoice0).active);
+        CHECK(spu.IsSequencerPlaying());
+
+        // Saturate command ring beyond capacity without rendering.
+        for (usize i = 0u; i < kSpuCommandRingCapacity + 64u; ++i) {
+            spu.SetVoicePitch(kVoice0, 0x1000u);
+        }
+        CHECK(spu.DroppedCommandCount() >= 64u);
+
+        // Issue stop commands while ring is completely full: guaranteed delivery must still apply!
+        spu.KeyOff(kVoice0);
+        spu.StopSequencer();
+        spu.RenderStereoI16(tmp.data(), 64u);
+        CHECK(spu.VoiceStateSnapshot(kVoice0).key_off);
+        CHECK_FALSE(spu.IsSequencerPlaying());
+    }
+
+    // 2. Non-RT reclamation and drain acknowledgement before unload with concurrent RT thread.
+    {
+        SPUSynth spu;
+        const AudioSynthNode node = spu.AsSynthNode();
+        std::atomic<bool> stop_rt{false};
+        std::thread rt_thread([&]() {
+            std::array<f32, 512> buf{};
+            while (!stop_rt.load(std::memory_order_acquire)) {
+                node.render_fn(node.userdata, buf.data(), 256u, 2u, kSpuSampleRateHz);
+            }
+        });
+
+        for (u32 i = 0u; i < 16u; ++i) {
+            const u32 addr = spu.AddSample(block_span);
+            CHECK(addr >= kSpuRamBytes);
+        }
+        spu.ReserveVoices(40u);
+        spu.StopAllVoices();
+
+        const bool drained = spu.WaitForDrain(500u);
+        CHECK(drained);
+        CHECK(spu.AcknowledgedDrainSeq() >= 1u);
+        CHECK(spu.PendingReclaimCount() == 0u);
+
+        stop_rt.store(true, std::memory_order_release);
+        rt_thread.join();
+    }
+}
+
+TEST_CASE("bof3::audio ComputeMidiSpuPitch constexpr 128-entry LUT matches std::pow across all MIDI notes") {
+    constexpr std::array<u8, 5> kBaseNotes = {0u, 36u, 60u, 84u, 127u};
+    for (const u8 base_note : kBaseNotes) {
+        for (u32 note = 0u; note < kMidiNoteCount; ++note) {
+            const f64 semitones = static_cast<f64>(static_cast<i32>(note) - static_cast<i32>(base_note));
+            const u16 ref_pitch = ::core::ClampTo<u16>(4096.0 * std::pow(2.0, semitones / 12.0), 1.0, 16383.0);
+            const u16 lut_pitch = ComputeMidiSpuPitch(static_cast<u8>(note), base_note);
+            CAPTURE(base_note);
+            CAPTURE(note);
+            CAPTURE(ref_pitch);
+            CAPTURE(lut_pitch);
+            CHECK(lut_pitch == ref_pitch);
+        }
+    }
+}

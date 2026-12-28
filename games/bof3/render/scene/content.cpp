@@ -84,6 +84,27 @@ void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_coun
     }
 }
 
+void ExecuteAreaSetupLists(FieldScene& field, const FieldMap& area, u32 scene_number, u32 scene_step,
+                           const bof3::core::FlagBank& flags, story::ScenarioState& scenario_state) {
+    field.setup_records_executed = 0u;
+    if (area.setup_lists.empty()) return;
+    constexpr u32 kByteMask = 0xFFu;
+    script::SetupStreamState setup_state{};
+    setup_state.scenario_id = static_cast<u8>(scene_number & kByteMask);
+    setup_state.scenario_state = static_cast<u8>(scene_step & kByteMask);
+    setup_state.area_id = field.area_id;
+    setup_state.script_vars = scenario_state.script_vars;
+    for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
+        setup_state.event_flags[bit] = flags.Test(bit);
+    }
+    for (const auto& list : area.setup_lists) {
+        if (list.empty()) continue;
+        const auto res = field.setup_vm.Execute(list, setup_state);
+        field.setup_records_executed += res.records_executed;
+    }
+    scenario_state.script_vars = setup_state.script_vars;
+}
+
 } // namespace
 
 bool SceneHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services) {
@@ -232,8 +253,12 @@ void SceneHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept
 void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_current_area = nullptr;
     m_current_area_index = field.area_id;
-    m_render.ClearTextureCache();
-    m_ui_presenter.Unload(m_services);
+    const void* active_host = m_services != nullptr ? m_services->host : nullptr;
+    if (m_render.uploaded_services_host != nullptr &&
+        (m_render.uploaded_services_host != active_host || m_render.uploaded_content_ptr != m_content)) {
+        m_render.ClearTextureCache();
+        m_ui_presenter.Unload(m_services);
+    }
 
     if (IsDevRoomArea(field.area_id)) {
         if (m_dev_room_map.width == 0u) BuildDevRoomFieldMap(m_dev_room_map);
@@ -280,24 +305,7 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     field.controller.SetPrecisionPolicy(m_precision);
     field.controller.LoadArea(*m_current_area, final_spawn, sp.direction);
 
-    field.setup_records_executed = 0u;
-    if (!m_current_area->setup_lists.empty()) {
-        constexpr u32 kByteMask = 0xFFu;
-        script::SetupStreamState setup_state{};
-        setup_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
-        setup_state.scenario_state = static_cast<u8>(m_scene_step & kByteMask);
-        setup_state.area_id = field.area_id;
-        setup_state.script_vars = m_scenario_state.script_vars;
-        for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
-            setup_state.event_flags[bit] = m_flags.Test(bit);
-        }
-        for (const auto& list : m_current_area->setup_lists) {
-            if (list.empty()) continue;
-            const auto res = field.setup_vm.Execute(list, setup_state);
-            field.setup_records_executed += res.records_executed;
-        }
-        m_scenario_state.script_vars = setup_state.script_vars;
-    }
+    ExecuteAreaSetupLists(field, *m_current_area, m_scene_number, m_scene_step, m_flags, m_scenario_state);
 
     if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr) {
         story::AreaScriptContext actx{};
@@ -308,6 +316,27 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
 
     PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});
     ApplyZoneEncounterRate(field, *m_current_area, {final_spawn.x, final_spawn.z});
+}
+
+void ExecuteAreaSetupLists(FieldScene& field, const FieldMap& area, u32 scene_number, u32 scene_step,
+                           const bof3::core::FlagBank& flags, story::ScenarioState& scenario_state) {
+    field.setup_records_executed = 0u;
+    if (area.setup_lists.empty()) return;
+    constexpr u32 kByteMask = 0xFFu;
+    script::SetupStreamState setup_state{};
+    setup_state.scenario_id = static_cast<u8>(scene_number & kByteMask);
+    setup_state.scenario_state = static_cast<u8>(scene_step & kByteMask);
+    setup_state.area_id = field.area_id;
+    setup_state.script_vars = scenario_state.script_vars;
+    for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
+        setup_state.event_flags[bit] = flags.Test(bit);
+    }
+    for (const auto& list : area.setup_lists) {
+        if (list.empty()) continue;
+        const auto res = field.setup_vm.Execute(list, setup_state);
+        field.setup_records_executed += res.records_executed;
+    }
+    scenario_state.script_vars = setup_state.script_vars;
 }
 
 } // namespace bof3::scene
