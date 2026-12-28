@@ -200,6 +200,8 @@ void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedG
         if (prop_drv != nullptr) reported_driver = prop_drv;
   #endif
     }
+#else
+    (void)gpu;
 #endif
     out.software_rasterizer = core::IsSoftwareGpuDriverName(driver_name) ||
                               core::IsSoftwareGpuDriverName(adapter_name) ||
