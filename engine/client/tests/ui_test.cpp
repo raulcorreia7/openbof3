@@ -4,11 +4,13 @@
 #include <engine/client/ui/overlay_stack.hpp>
 #include <engine/client/ui/rml_backend.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <engine/sim/input_glyphs.hpp>
 
 #include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -124,6 +126,26 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
 
     const auto letter = shaper.ShapeUtf8("A");
     REQUIRE(letter.glyphs.size() == 1);
+    const FontMetrics fm = shaper.Metrics();
+    CHECK(fm.ascent > 0.0f);
+    CHECK(fm.descent > 0.0f);
+    CHECK(fm.line_height >= fm.ascent);
+    CHECK(fm.x_height > 0.0f);
+
+    // Load the same TTF from memory (VFS/zip font path) and verify shaping + rasterization.
+    {
+        std::ifstream in(font_path, std::ios::binary);
+        REQUIRE(in.good());
+        const std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE(!raw.empty());
+        TextShaper mem_shaper;
+        REQUIRE(mem_shaper.LoadFontMemory(core::ByteSpan{reinterpret_cast<const core::byte*>(raw.data()), raw.size()},
+                                          24u));
+        const ShapedRun mem_run = mem_shaper.ShapeUtf8("Engine Font");
+        CHECK(!mem_run.glyphs.empty());
+        CHECK(mem_run.total_advance_x > 0.0f);
+        CHECK(mem_shaper.Metrics().ascent > 0.0f);
+    }
     const auto raster = shaper.RasterizeGlyph(letter.glyphs.front().glyph_id, letter.glyphs.front().font_index);
     REQUIRE(raster.has_value());
     CHECK(raster->coverage.size() == static_cast<usize>(raster->width) * raster->height);
@@ -1024,6 +1046,58 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
     sim::RenderFrameOutput out_dirty{};
     CHECK_FALSE(client::EmitRmlOverlayFrame(host, cache, 800, 400, false, 900u, out_dirty));
     host.Shutdown();
+}
+
+TEST_CASE("rml_backend: LoadDefaultSystemFonts loads real proportional TTF/OTF fonts") {
+    REQUIRE(client::RmlUiHost::IsAvailable());
+    client::RmlUiHost host;
+    REQUIRE(host.Initialize(800, 600, "sysfont_ctx"));
+    REQUIRE(host.LoadDefaultSystemFonts());
+    // Real proportional font renders "iii" strictly narrower than "WWW" (unlike fixed-width fallback).
+    const core::i32 narrow = host.MeasureTextWidth("iii", 16);
+    const core::i32 wide = host.MeasureTextWidth("WWW", 16);
+    CHECK(narrow > 0);
+    CHECK(wide > narrow);
+    host.Shutdown();
+}
+
+TEST_CASE("ui_test: input_glyphs resolve controller/keyboard families and Flexbox handles tight SpaceBetween") {
+    using namespace sim;
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::DualSymbols, InputActionGlyph::Confirm).text == "X");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::DualSymbols, InputActionGlyph::Cancel).text == "O");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::Xbox, InputActionGlyph::Confirm).text == "A");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::Xbox, InputActionGlyph::ShoulderPair).text == "LB/RB");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::Nintendo, InputActionGlyph::Confirm).text == "B");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::Keyboard, InputActionGlyph::Start).text == "ENTER");
+    CHECK(ResolveButtonGlyph(InputGlyphFamily::Keyboard, InputActionGlyph::Confirm).shape == GlyphBadgeShape::Keycap);
+
+    CHECK(DetectGlyphFamilyFromDeviceName("") == InputGlyphFamily::Keyboard);
+    CHECK(DetectGlyphFamilyFromDeviceName("Sony DualSense Wireless Controller") == InputGlyphFamily::DualSymbols);
+    CHECK(DetectGlyphFamilyFromDeviceName("Nintendo Switch Pro Controller") == InputGlyphFamily::Nintendo);
+    CHECK(DetectGlyphFamilyFromDeviceName("Xbox Series X Controller") == InputGlyphFamily::Xbox);
+    CHECK(ParseGlyphFamily("xbox") == InputGlyphFamily::Xbox);
+    CHECK(ParseGlyphFamily("nintendo") == InputGlyphFamily::Nintendo);
+    CHECK(ParseGlyphFamily("dualsense") == InputGlyphFamily::DualSymbols);
+    CHECK(ParsePromptGlyphToken("[L1/R1]") == InputActionGlyph::ShoulderPair);
+    CHECK(ParsePromptGlyphToken("[X]") == InputActionGlyph::Confirm);
+    CHECK(ParsePromptGlyphToken("[O]") == InputActionGlyph::Cancel);
+    CHECK(ParsePromptGlyphToken("[Menu]") == InputActionGlyph::Menu);
+
+    // SpaceBetween under tight viewport never produces negative gaps or sibling overlap.
+    client::UINode row{};
+    row.style.direction = client::FlexDirection::Row;
+    row.style.justify = client::FlexJustify::SpaceBetween;
+    row.style.gap = 8.0f;
+    client::UINode a{};
+    a.style.width = 120.0f;
+    client::UINode b{};
+    b.style.width = 120.0f;
+    client::UINode c{};
+    c.style.width = 0.0f; // auto-sized mixed with fixed siblings
+    row.children = {a, b, c};
+    client::ComputeFlexboxLayout(row, 200.0f, 40.0f);
+    CHECK(row.children[0].computed.x + row.children[0].computed.w <= row.children[1].computed.x + 0.01f);
+    CHECK(row.children[1].computed.x + row.children[1].computed.w <= row.children[2].computed.x + 0.01f);
 }
 
 } // namespace

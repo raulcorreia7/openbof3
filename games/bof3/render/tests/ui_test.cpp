@@ -501,13 +501,35 @@ TEST_CASE("M4U zero-overlap HUD layout rects, encounter badge, footer hints, and
     CHECK(wide_center.y == doctest::Approx(120.0f));
     CHECK(RetailUiPresenter::HitTestScreen(kHits, 640.0f, 360.0f, 1280u, 720u) == 2u);
 
-    // DrawFooterHints emits textured chrome + glyphs.
+    // MeasureProportionalTextPx never early-breaks on ':', '[', ']', '%', or '#'.
     const auto art = MakeSyntheticUIArt();
+    const BitmapFontMetrics fm = BuildFontMetrics(art[std::to_underlying(UIArt::Latin)]);
+    CHECK(MeasureProportionalTextPx(fm, "00:12:34", 10.0f) > MeasureProportionalTextPx(fm, "00", 10.0f));
+    CHECK(MeasureProportionalTextPx(fm, "[L1/R1]", 10.0f) > MeasureProportionalTextPx(fm, "L1", 10.0f));
+    CHECK(MeasureProportionalTextPx(fm, "ENC 100%", 10.0f) > MeasureProportionalTextPx(fm, "ENC 100", 10.0f));
+
+    // DrawFooterHints emits crisp button glyph badges across controller & keyboard families within [20, 300].
     MockRenderHost host{};
     RetailUiPresenter presenter{};
     REQUIRE(presenter.Upload(&host.services, art));
-    UiDrawBatch batch{};
-    constexpr std::array<RetailUiPresenter::FooterHint, 2> kHints{{{"[L1/R1]", "Tab"}, {"[O]", "Back"}}};
-    presenter.DrawFooterHints(batch, SkinFromIndex(4u, 0u), RetailUiPresenter::MakeCanvas(640u, 480u), kHints);
-    CHECK(!batch.sprites.empty());
+    constexpr std::array<RetailUiPresenter::FooterHint, 3> kHints{{
+        {"[L1/R1]", "Tab"},
+        {"[X]", "Confirm"},
+        {"[O]", "Back"},
+    }};
+    for (const sim::InputGlyphFamily family : {sim::InputGlyphFamily::DualSymbols, sim::InputGlyphFamily::Xbox,
+                                               sim::InputGlyphFamily::Nintendo, sim::InputGlyphFamily::Keyboard}) {
+        presenter.SetGlyphFamily(family);
+        UiDrawBatch batch{};
+        const ViewportCanvas canvas = RetailUiPresenter::MakeCanvas(1280u, 720u);
+        presenter.DrawFooterHints(batch, SkinFromIndex(4u, 0u), canvas, kHints, kDefaultWindowLayer + 2u, 1280u, 720u);
+        CHECK(!batch.sprites.empty());
+        CHECK(!batch.quads.empty()); // button glyph badge frames/fills
+        const f32 min_x = canvas.X(17.0f);
+        const f32 max_x = canvas.X(303.0f);
+        for (const auto& q : batch.quads) {
+            CHECK(q.x >= min_x - 1e-4f);
+            CHECK(q.x + q.w <= max_x + 1e-4f);
+        }
+    }
 }

@@ -8,6 +8,7 @@
 #include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/input_glyphs.hpp>
 
 #include <array>
 #include <sdk/contract.hpp>
@@ -87,6 +88,12 @@ public:
     [[nodiscard]] UVec2 TextureSize(UIArt art_slot, usize offset = 0u) const noexcept;
     [[nodiscard]] NineSliceTextures NineSlice(WindowSkin skin) const noexcept;
     [[nodiscard]] const BitmapFontMetrics& FontMetrics() const noexcept { return m_font_metrics; }
+    void SetGlyphFamily(sim::InputGlyphFamily family) noexcept { m_glyph_family = family; }
+    [[nodiscard]] sim::InputGlyphFamily GlyphFamily() const noexcept { return m_glyph_family; }
+    [[nodiscard]] f32 MeasureButtonGlyphPx(sim::InputActionGlyph action, f32 height_px) const noexcept;
+    f32 DrawButtonGlyph(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px,
+                        sim::InputActionGlyph action, u32 layer = kDefaultTextLayer, u32 viewport_w = 640u,
+                        u32 viewport_h = 480u) const;
     [[nodiscard]] u64 PortraitTextureId(PortraitActor actor) const noexcept;
     [[nodiscard]] u64 CommandIconTextureId(usize icon_index) const noexcept;
 
@@ -160,6 +167,7 @@ private:
 
     std::array<TextureSlot, std::to_underlying(UIArt::Count)> m_textures{};
     BitmapFontMetrics m_font_metrics{};
+    sim::InputGlyphFamily m_glyph_family = sim::InputGlyphFamily::DualSymbols;
     u32 m_uploaded_count = 0u;
 };
 

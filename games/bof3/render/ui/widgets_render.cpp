@@ -180,18 +180,18 @@ void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatc
     constexpr f32 kFontPx = 9.0f;
     constexpr f32 kCursorPx = 8.0f;
     constexpr f32 kQtyTextX = 220.0f;
-    constexpr f32 kQtyLabelY = 133.0f;
-    constexpr f32 kQtyTotalY = 148.0f;
+    constexpr f32 kQtyLabelY = 131.0f;
+    constexpr f32 kQtyTotalY = 145.0f;
     constexpr f32 kConfirmCursorX = 218.0f;
-    constexpr f32 kConfirmYesCursorY = 174.0f;
-    constexpr f32 kConfirmNoCursorY = 186.0f;
+    constexpr f32 kConfirmYesCursorY = 170.0f;
+    constexpr f32 kConfirmNoCursorY = 181.0f;
     constexpr f32 kConfirmTextX = 236.0f;
-    constexpr f32 kConfirmYesTextY = 173.0f;
-    constexpr f32 kConfirmNoTextY = 185.0f;
+    constexpr f32 kConfirmYesTextY = 169.0f;
+    constexpr f32 kConfirmNoTextY = 180.0f;
     constexpr u32 kConfirmLayerOffset = 3u;
 
     if (mode == menu::ShopMode::Quantity || mode == menu::ShopMode::Confirm) {
-        constexpr ChromeRect kQtyRect{214.0f, 128.0f, 86.0f, 38.0f};
+        constexpr ChromeRect kQtyRect{214.0f, 126.0f, 86.0f, 34.0f};
         presenter.DrawWindow(out, skin, c, kQtyRect, kDefaultWindowLayer + 2u);
         (void)presenter.DrawText(out, c, kQtyTextX, kQtyLabelY, kFontPx, FormatStack("Qty {}", quantity).View(),
                                  pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
@@ -200,7 +200,7 @@ void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatc
                                  kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
     if (mode == menu::ShopMode::Confirm) {
-        constexpr ChromeRect kConfirmRect{214.0f, 170.0f, 86.0f, 30.0f};
+        constexpr ChromeRect kConfirmRect{214.0f, 166.0f, 86.0f, 28.0f};
         presenter.DrawWindow(out, skin, c, kConfirmRect, kDefaultWindowLayer + kConfirmLayerOffset);
         presenter.DrawHandCursor(out, c, kConfirmCursorX, confirm_yes ? kConfirmYesCursorY : kConfirmNoCursorY,
                                  kCursorPx, tick, kDefaultCursorLayer + kConfirmLayerOffset);
@@ -269,8 +269,12 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
     const f32 pill_x = center_lx - kPillW * 0.5f;
     const f32 pill_y = center_ly + kRingRadiusPx + kPillGapY;
     presenter.DrawWindow(out, skin, c, {pill_x, pill_y, kPillW, kPillH}, kDefaultWindowLayer);
-    (void)presenter.DrawText(out, c, pill_x + kPillPadX, pill_y + kPillPadY, kFontPx, ring.ActiveLabel(), pal.accent,
-                             kDefaultTextLayer, viewport_w, viewport_h);
+    const StrView active_label = ring.ActiveLabel();
+    const f32 label_w = MeasureProportionalTextPx(presenter.FontMetrics(), active_label, kFontPx);
+    const f32 label_x = pill_x + std::max(kPillPadX * 0.4f, (kPillW - label_w) * 0.5f);
+    const f32 label_y = pill_y + std::max(kPillPadY * 0.5f, (kPillH - kFontPx) * 0.5f);
+    (void)presenter.DrawText(out, c, label_x, label_y, kFontPx, active_label, pal.accent, kDefaultTextLayer, viewport_w,
+                             viewport_h);
 }
 
 void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
@@ -374,8 +378,11 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
                                  kDefaultTextLayer, viewport_w, viewport_h);
         if (!card.status_tag.empty()) {
             constexpr f32 kCardStatusOffsetX = 32.0f;
-            (void)presenter.DrawText(out, c, cx + kCardStatusOffsetX, cy + kCardNameOffsetY, kSmallFontPx,
-                                     card.status_tag, kLowStatColor, kDefaultTextLayer, viewport_w, viewport_h);
+            const f32 name_end_x =
+                kCardPadX + MeasureProportionalTextPx(presenter.FontMetrics(), card.name, kSmallFontPx) + 2.0f;
+            const f32 status_x = cx + std::max(kCardStatusOffsetX, name_end_x);
+            (void)presenter.DrawText(out, c, status_x, cy + kCardNameOffsetY, kSmallFontPx, card.status_tag,
+                                     kLowStatColor, kDefaultTextLayer, viewport_w, viewport_h);
         }
 
         const f32 hp_ratio = card.max_hp > 0 ? static_cast<f32>(card.hp) / static_cast<f32>(card.max_hp) : 0.0f;
@@ -570,8 +577,11 @@ void RenderShopListingsWindow(const RetailUiPresenter& presenter, UiDrawBatch& o
                                       {1.0f, 1.0f, 1.0f, 1.0f}, kDefaultTextLayer);
         (void)presenter.DrawText(out, c, kListTextX, ry, kFontPx, FindItemName(content, entry.item_id),
                                  sel ? pal.accent : pal.text, kDefaultTextLayer, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, kListPriceX, ry, kFontPx, FormatStack("{}Z", entry.unit_price).View(),
-                                 pal.text, kDefaultTextLayer, viewport_w, viewport_h);
+        const auto price_buf = FormatStack("{}Z", entry.unit_price);
+        const f32 price_w = MeasureProportionalTextPx(presenter.FontMetrics(), price_buf.View(), kFontPx);
+        const f32 price_x = std::max(kListPriceX - 10.0f, kListRect.x + kListRect.w - 8.0f - price_w);
+        (void)presenter.DrawText(out, c, price_x, ry, kFontPx, price_buf.View(), pal.text, kDefaultTextLayer,
+                                 viewport_w, viewport_h);
     }
 }
 
@@ -581,7 +591,7 @@ void RenderShopEquipPromptAndFooter(const RetailUiPresenter& presenter, UiDrawBa
                                     WindowSkin skin, const SkinPalette& pal, const menu::ShopController& shop, u32 tick,
                                     u32 viewport_w, u32 viewport_h) {
     constexpr f32 kFontPx = 10.0f;
-    constexpr ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
+    constexpr ChromeRect kStatusRect{20.0f, 204.0f, 280.0f, 18.0f};
     constexpr f32 kStatusTextX = 28.0f;
     constexpr f32 kStatusTextY = 208.0f;
     if (shop.IsEquipPromptOpen()) {

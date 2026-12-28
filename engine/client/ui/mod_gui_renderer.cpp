@@ -27,6 +27,7 @@ inline constexpr Vec4 kTableBgColor{0.08f, 0.10f, 0.14f, 0.92f};
 inline constexpr Vec4 kScrollTrackColor{0.18f, 0.21f, 0.27f, 0.75f};
 inline constexpr Vec4 kButtonBgColor{0.20f, 0.30f, 0.45f, 0.95f};
 inline constexpr Vec4 kButtonFocusColor{0.32f, 0.48f, 0.70f, 1.0f};
+inline constexpr Vec4 kFocusRingColor{1.0f, 0.88f, 0.40f, 1.0f};
 inline constexpr Vec4 kButtonDisabledColor{0.16f, 0.18f, 0.21f, 0.65f};
 inline constexpr Vec4 kTrackBgColor{0.15f, 0.17f, 0.22f, 0.95f};
 inline constexpr Vec4 kSliderFillColor{0.30f, 0.60f, 0.90f, 1.0f};
@@ -158,7 +159,20 @@ void PushLabelHelper(ArenaUIDrawList& draw_list, const UIRect& rect, core::StrVi
     });
 }
 
-void DrawBarWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool with_thumb,
+void DrawFocusRing(ArenaUIDrawList& draw_list, const UIRect& rect, core::u32 layer) {
+    constexpr core::f32 kRingPx = 1.0f;
+    if (rect.w <= 0.0f || rect.h <= 0.0f) return;
+    (void)draw_list.PushQuad(
+        UIDrawQuad{.rect = UIRect{rect.x, rect.y, rect.w, kRingPx}, .rgba = kFocusRingColor, .layer = layer});
+    (void)draw_list.PushQuad(UIDrawQuad{
+        .rect = UIRect{rect.x, rect.y + rect.h - kRingPx, rect.w, kRingPx}, .rgba = kFocusRingColor, .layer = layer});
+    (void)draw_list.PushQuad(
+        UIDrawQuad{.rect = UIRect{rect.x, rect.y, kRingPx, rect.h}, .rgba = kFocusRingColor, .layer = layer});
+    (void)draw_list.PushQuad(UIDrawQuad{
+        .rect = UIRect{rect.x + rect.w - kRingPx, rect.y, kRingPx, rect.h}, .rgba = kFocusRingColor, .layer = layer});
+}
+
+void DrawBarWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool with_thumb, bool focused,
                    ArenaUIDrawList& draw_list) {
     const core::f32 ratio = NormalizedRatio(node.value, node.min_value, node.max_value);
     (void)draw_list.PushQuad(UIDrawQuad{.rect = rect, .rgba = kTrackBgColor, .layer = layer});
@@ -172,6 +186,7 @@ void DrawBarWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 laye
                                              std::max(rect.x, rect.x + rect.w - kSliderThumbWidth));
         const UIRect thumb_rect{thumb_x, rect.y, std::min(kSliderThumbWidth, rect.w), rect.h};
         (void)draw_list.PushQuad(UIDrawQuad{.rect = thumb_rect, .rgba = kThumbColor, .layer = layer + 1u});
+        if (focused && node.enabled) DrawFocusRing(draw_list, rect, layer + 1u);
     }
     PushLabelHelper(draw_list, rect, node.caption, node.enabled ? kTextColor : kTextDisabledColor, layer + 1u);
 }
@@ -272,15 +287,16 @@ void ModGuiRenderer::EmitSingleWidget(const ModWidgetNode& node, const UIRect& r
             bg = internal::kButtonFocusColor;
         }
         (void)draw_list.PushQuad(UIDrawQuad{.rect = rect, .rgba = bg, .layer = layer});
+        if (focused && node.enabled) internal::DrawFocusRing(draw_list, rect, layer + 1u);
         internal::PushLabelHelper(draw_list, rect, node.caption,
                                   node.enabled ? internal::kTextColor : internal::kTextDisabledColor, layer + 1u);
         return;
     }
     case ModWidgetKind::Slider:
-        internal::DrawBarWidget(node, rect, layer, true, draw_list);
+        internal::DrawBarWidget(node, rect, layer, true, focused, draw_list);
         return;
     case ModWidgetKind::ProgressBar:
-        internal::DrawBarWidget(node, rect, layer, false, draw_list);
+        internal::DrawBarWidget(node, rect, layer, false, false, draw_list);
         return;
     }
 }

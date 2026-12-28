@@ -41,12 +41,14 @@ namespace {
     std::vector<f32> base_main(count, 0.0f);
     f32 fixed_main = 0.0f;
     f32 total_grow = 0.0f;
+    usize auto_count = 0u;
     for (usize i = 0; i < count; ++i) {
         const UIStyle& cs = children[i].style;
         const f32 basis = is_row ? cs.width : cs.height;
         base_main[i] = basis > 0.0f ? basis : 0.0f;
         fixed_main += base_main[i];
         total_grow += cs.flex_grow;
+        if (base_main[i] == 0.0f && cs.flex_grow <= 0.0f) ++auto_count;
     }
 
     const f32 remaining = std::max(0.0f, main_avail - fixed_main - total_gap);
@@ -57,8 +59,8 @@ namespace {
         f32 sz = base_main[i];
         if (total_grow > 0.0f && cs.flex_grow > 0.0f) {
             sz += remaining * (cs.flex_grow / total_grow);
-        } else if (sz == 0.0f && total_grow == 0.0f) {
-            sz = (main_avail - total_gap) / static_cast<f32>(count);
+        } else if (sz == 0.0f && total_grow == 0.0f && auto_count > 0u) {
+            sz = remaining / static_cast<f32>(auto_count);
         }
         const f32 min_m = is_row ? cs.min_width : cs.min_height;
         const f32 max_m = is_row ? cs.max_width : cs.max_height;
@@ -94,7 +96,7 @@ void ResolveJustify(FlexJustify justify, f32 main_avail, f32 sum_main, f32 total
         break;
     case FlexJustify::SpaceBetween:
         cursor = 0.0f;
-        if (count > 1) gap = (main_avail - sum_main) / static_cast<f32>(count - 1);
+        if (count > 1) gap = std::max(0.0f, (main_avail - sum_main) / static_cast<f32>(count - 1));
         break;
     }
 }

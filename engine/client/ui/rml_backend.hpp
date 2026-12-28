@@ -125,6 +125,7 @@ public:
     [[nodiscard]] core::u64 ContentGeneration() const noexcept;
 
     [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false);
+    [[nodiscard]] bool LoadDefaultSystemFonts(core::StrView primary_override = {});
     [[nodiscard]] bool LoadDocument(core::StrView document_path);
     [[nodiscard]] bool LoadDocumentFromMemory(core::StrView rml_markup);
     void UnloadAllDocuments();

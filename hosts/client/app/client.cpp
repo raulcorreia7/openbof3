@@ -645,6 +645,7 @@ void Client::OpenRmlOverlay() {
                                      static_cast<i32>(m_session.window_size.y), "client_hud")) {
         return;
     }
+    (void)m_present.rml_ui.LoadDefaultSystemFonts(options.font);
     m_present.rml_viewport = m_session.window_size;
     if (!options.ui_rml.empty()) {
         if (m_present.rml_ui.LoadDocument(options.ui_rml)) return;

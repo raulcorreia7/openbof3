@@ -25,6 +25,10 @@ body {
 }
 
 .ui-touch-target {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     min-width: var(--touch-min-size);
     min-height: var(--touch-min-size);
     padding: var(--space-sm) var(--space-md);
@@ -196,6 +200,7 @@ body {
 
 .ui-confirm-modal {
     width: var(--modal-width);
+    margin: auto;
     padding: var(--space-xl);
     background-color: var(--color-surface);
     border-width: var(--border-bevel);
@@ -229,6 +234,10 @@ body {
 }
 
 .ui-cta-focal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     background-color: var(--color-cta-bg);
     color: var(--color-cta-text);
     border-width: var(--border-bevel);
@@ -285,6 +294,38 @@ body {
 .ui-actions-row {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-sm);
     margin-top: var(--space-md);
+}
+
+.ui-glyph-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: var(--font-size-xs);
+    font-weight: var(--tier-cta-weight);
+    padding: var(--space-xs) var(--space-sm);
+    border-width: var(--border-thin);
+    border-color: var(--color-border-outer);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface-alt);
+    color: var(--color-text);
+}
+
+.ui-keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-size: var(--font-size-xs);
+    font-weight: var(--tier-cta-weight);
+    padding: var(--space-xs) var(--space-sm);
+    border-width: var(--border-bevel);
+    border-color: var(--color-border-inner);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    color: var(--color-text);
 }

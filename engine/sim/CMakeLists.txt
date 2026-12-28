@@ -60,6 +60,7 @@ engine_library(engine_sim
 		rng_modes.hpp
 		identity.hpp
 		input_frame.hpp
+		input_glyphs.hpp
 		rewind.hpp
 		mod_data.hpp
 		mod_gui.hpp

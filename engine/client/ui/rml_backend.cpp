@@ -1,6 +1,7 @@
 #include <engine/client/ui/rml_backend.hpp>
 #include <engine/client/ui/ui.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/platform/system_fonts.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <utility>
 
@@ -597,6 +599,11 @@ private:
 
 class RmlFontBackend final : public Rml::FontEngineInterface {
 public:
+    struct FontSource {
+        core::Str path{};
+        std::vector<core::byte> bytes{};
+    };
+
     struct FaceRecord {
         core::i32 size_px = kDefaultFontSizePx;
         Rml::FontMetrics metrics{};
@@ -604,14 +611,26 @@ public:
         bool loaded_font = false;
     };
 
+    void SetFileLoader(RmlFileLoader loader) noexcept { m_file_loader = loader; }
+
     bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face, Rml::Style::FontWeight) override {
         if (file_name.empty()) return false;
         TextShaper probe{};
-        if (!probe.LoadFontFile(file_name, static_cast<core::u32>(kDefaultFontSizePx))) return false;
-        if (!fallback_face || m_primary_font_path.empty()) {
-            m_primary_font_path = core::Str{file_name};
-        } else if (std::ranges::find(m_fallback_font_paths, file_name) == m_fallback_font_paths.end()) {
-            m_fallback_font_paths.emplace_back(file_name);
+        FontSource source{.path = core::Str{file_name}, .bytes = {}};
+        if (!probe.LoadFontFile(file_name, static_cast<core::u32>(kDefaultFontSizePx))) {
+            core::Str raw{};
+            if (m_file_loader.read == nullptr || !m_file_loader.read(m_file_loader.ctx, file_name, raw) ||
+                raw.empty()) {
+                return false;
+            }
+            const auto span = core::ByteSpan{reinterpret_cast<const core::byte*>(raw.data()), raw.size()};
+            if (!probe.LoadFontMemory(span, static_cast<core::u32>(kDefaultFontSizePx))) return false;
+            source.bytes.assign(span.begin(), span.end());
+        }
+        if (!fallback_face || m_primary_font.path.empty()) {
+            m_primary_font = std::move(source);
+        } else if (std::ranges::find(m_fallback_fonts, source.path, &FontSource::path) == m_fallback_fonts.end()) {
+            m_fallback_fonts.push_back(std::move(source));
         }
         for (auto& [handle, rec] : m_faces) {
             (void)handle;
@@ -690,16 +709,20 @@ public:
     }
 
     void Reset() {
-        m_primary_font_path.clear();
-        m_fallback_font_paths.clear();
+        m_file_loader = {};
+        m_primary_font = {};
+        m_fallback_fonts.clear();
         m_next_face_id = 1u;
         m_faces.clear();
         m_size_to_handle.clear();
         m_atlas.Reset();
     }
 
-    [[nodiscard]] core::i32 MeasureUtf8(core::StrView text, core::i32 size_px) const {
+    [[nodiscard]] core::i32 MeasureUtf8(core::StrView text, core::i32 size_px) {
         if (text.empty()) return 0;
+        if (!m_primary_font.path.empty() && !m_size_to_handle.contains(size_px)) {
+            (void)GetFontFaceHandle({}, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, size_px);
+        }
         const auto it = m_size_to_handle.find(size_px);
         if (it != m_size_to_handle.end()) {
             const auto face_it = m_faces.find(it->second);
@@ -717,12 +740,24 @@ public:
 private:
     void ConfigureFaceShaper(FaceRecord& rec) {
         rec.loaded_font = false;
-        if (m_primary_font_path.empty()) return;
+        if (m_primary_font.path.empty()) return;
         if (!rec.shaper) rec.shaper = std::make_unique<TextShaper>();
-        if (!rec.shaper->LoadFontFile(m_primary_font_path, static_cast<core::u32>(rec.size_px))) return;
-        for (const core::Str& fb : m_fallback_font_paths) {
-            (void)rec.shaper->AddFallbackFont(fb);
+        const auto sz = static_cast<core::u32>(rec.size_px);
+        const bool ok = m_primary_font.bytes.empty() ? rec.shaper->LoadFontFile(m_primary_font.path, sz)
+                                                     : rec.shaper->LoadFontMemory(m_primary_font.bytes, sz);
+        if (!ok) return;
+        for (const FontSource& fb : m_fallback_fonts) {
+            if (fb.bytes.empty()) {
+                (void)rec.shaper->AddFallbackFont(fb.path);
+            } else {
+                (void)rec.shaper->AddFallbackFontMemory(fb.bytes);
+            }
         }
+        const FontMetrics fm = rec.shaper->Metrics();
+        if (fm.ascent > 0.0f) rec.metrics.ascent = fm.ascent;
+        if (fm.descent > 0.0f) rec.metrics.descent = fm.descent;
+        if (fm.line_height > 0.0f) rec.metrics.line_spacing = fm.line_height;
+        if (fm.x_height > 0.0f) rec.metrics.x_height = fm.x_height;
         rec.loaded_font = true;
     }
 
@@ -795,8 +830,9 @@ private:
         return static_cast<core::i32>(std::lround(pen_x - position.x));
     }
 
-    core::Str m_primary_font_path{};
-    std::vector<core::Str> m_fallback_font_paths{};
+    RmlFileLoader m_file_loader{};
+    FontSource m_primary_font{};
+    std::vector<FontSource> m_fallback_fonts{};
     core::u64 m_next_face_id = 1u;
     ankerl::unordered_dense::map<Rml::FontFaceHandle, FaceRecord> m_faces{};
     ankerl::unordered_dense::map<core::i32, Rml::FontFaceHandle> m_size_to_handle{};
@@ -969,10 +1005,14 @@ public:
     ScopedHostBindings(RmlGlobalRuntime& runtime, RmlFileLoader loader, core::f64 elapsed) noexcept
         : m_runtime(runtime) {
         m_runtime.files.SetLoader(loader);
+        m_runtime.font.SetFileLoader(loader);
         m_runtime.system.SetElapsed(elapsed);
     }
 
-    ~ScopedHostBindings() noexcept { m_runtime.files.SetLoader(RmlFileLoader{}); }
+    ~ScopedHostBindings() noexcept {
+        m_runtime.files.SetLoader(RmlFileLoader{});
+        m_runtime.font.SetFileLoader(RmlFileLoader{});
+    }
 
     ScopedHostBindings(const ScopedHostBindings&) = delete;
     ScopedHostBindings& operator=(const ScopedHostBindings&) = delete;
@@ -1099,6 +1139,30 @@ bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     return ok;
 }
 
+bool RmlUiHost::LoadDefaultSystemFonts(core::StrView primary_override) {
+    if (!IsInitialized()) return false;
+    const platform::SystemFontPaths font_paths = platform::DefaultSystemFontPaths();
+    core::Str loaded_primary{};
+    if (!primary_override.empty() && LoadFontFace(primary_override, false)) {
+        loaded_primary = core::Str{primary_override};
+    } else {
+        for (const core::Str& candidate : font_paths.primary) {
+            if (LoadFontFace(candidate, false)) {
+                loaded_primary = candidate;
+                break;
+            }
+        }
+    }
+    if (loaded_primary.empty()) return false;
+    std::error_code ec;
+    for (const core::Str& fb : font_paths.fallbacks) {
+        if (fb == loaded_primary) continue;
+        if (!std::filesystem::exists(fb, ec) || ec) continue;
+        (void)LoadFontFace(fb, true);
+    }
+    return true;
+}
+
 bool RmlUiHost::LoadDocument(core::StrView document_path) {
     if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
     auto& runtime = internal::GlobalRmlRuntime();
@@ -1179,6 +1243,9 @@ core::u64 RmlUiHost::ContentGeneration() const noexcept {
     return 0u;
 }
 bool RmlUiHost::LoadFontFace(core::StrView, bool) {
+    return false;
+}
+bool RmlUiHost::LoadDefaultSystemFonts(core::StrView) {
     return false;
 }
 bool RmlUiHost::LoadDocument(core::StrView) {

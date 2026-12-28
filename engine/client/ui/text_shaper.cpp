@@ -93,11 +93,12 @@ struct TextShaper::Impl {
     struct FontEntry {
         FT_Face ft_face = nullptr;
         hb_font_t* hb_font = nullptr;
+        std::vector<core::byte> owned_bytes{};
     };
 
     FT_Library ft_lib = nullptr;
     std::vector<FontEntry> fonts;
-    u32 pixel_size = kDefaultFontPixelSize;
+    u32 pixel_size = kDefaultFontPixelSizePx;
 
     Impl() { (void)FT_Init_FreeType(&ft_lib); }
 
@@ -111,17 +112,12 @@ struct TextShaper::Impl {
                 FT_Done_Face(entry.ft_face);
                 entry.ft_face = nullptr;
             }
+            entry.owned_bytes.clear();
         }
         fonts.clear();
     }
 
-    [[nodiscard]] bool AppendFont(StrView ttf_path) {
-        if (ft_lib == nullptr || ttf_path.empty()) return false;
-        const Str path_str(ttf_path);
-        FT_Face face = nullptr;
-        if (FT_New_Face(ft_lib, path_str.c_str(), 0, &face) != 0) {
-            return false;
-        }
+    [[nodiscard]] bool FinishFace(FT_Face face, std::vector<core::byte> owned_bytes) {
         if (FT_Set_Pixel_Sizes(face, 0, pixel_size) != 0) {
             FT_Done_Face(face);
             return false;
@@ -131,8 +127,29 @@ struct TextShaper::Impl {
             FT_Done_Face(face);
             return false;
         }
-        fonts.push_back(FontEntry{face, hb});
+        fonts.push_back(FontEntry{face, hb, std::move(owned_bytes)});
         return true;
+    }
+
+    [[nodiscard]] bool AppendFont(StrView ttf_path) {
+        if (ft_lib == nullptr || ttf_path.empty()) return false;
+        const Str path_str(ttf_path);
+        FT_Face face = nullptr;
+        if (FT_New_Face(ft_lib, path_str.c_str(), 0, &face) != 0) {
+            return false;
+        }
+        return FinishFace(face, {});
+    }
+
+    [[nodiscard]] bool AppendFontMemory(core::ByteSpan font_bytes) {
+        if (ft_lib == nullptr || font_bytes.empty()) return false;
+        std::vector<core::byte> copy(font_bytes.begin(), font_bytes.end());
+        FT_Face face = nullptr;
+        const auto* raw = reinterpret_cast<const FT_Byte*>(copy.data());
+        if (FT_New_Memory_Face(ft_lib, raw, static_cast<FT_Long>(copy.size()), 0, &face) != 0) {
+            return false;
+        }
+        return FinishFace(face, std::move(copy));
     }
 
     [[nodiscard]] bool FontSupports(u32 font_index, u32 cp) const noexcept {
@@ -167,14 +184,58 @@ bool TextShaper::LoadFontFile(StrView ttf_path, u32 pixel_size) {
     return m_impl->AppendFont(ttf_path);
 }
 
+bool TextShaper::LoadFontMemory(core::ByteSpan font_bytes, u32 pixel_size) {
+    if (m_impl->ft_lib == nullptr || font_bytes.empty()) return false;
+    m_impl->ClearFonts();
+    m_impl->pixel_size = pixel_size;
+    return m_impl->AppendFontMemory(font_bytes);
+}
+
 bool TextShaper::AddFallbackFont(StrView ttf_path) {
     return m_impl->AppendFont(ttf_path);
+}
+
+bool TextShaper::AddFallbackFontMemory(core::ByteSpan font_bytes) {
+    return m_impl->AppendFontMemory(font_bytes);
+}
+
+FontMetrics TextShaper::Metrics() const noexcept {
+    constexpr f32 kDefaultAscentRatio = 0.80f;
+    constexpr f32 kDefaultDescentRatio = 0.20f;
+    constexpr f32 kDefaultLineHeightRatio = 1.25f;
+    constexpr f32 kDefaultXHeightRatio = 0.50f;
+    const f32 px = static_cast<f32>(std::max(1u, m_impl->pixel_size));
+    FontMetrics out{
+        .ascent = px * kDefaultAscentRatio,
+        .descent = px * kDefaultDescentRatio,
+        .line_height = px * kDefaultLineHeightRatio,
+        .x_height = px * kDefaultXHeightRatio,
+    };
+    if (m_impl->fonts.empty() || m_impl->fonts.front().ft_face == nullptr ||
+        m_impl->fonts.front().ft_face->size == nullptr) {
+        return out;
+    }
+    FT_Face face = m_impl->fonts.front().ft_face;
+    const FT_Size_Metrics& sm = face->size->metrics;
+    const f32 asc = static_cast<f32>(sm.ascender) / kFreeTypeFixedUnit;
+    const f32 desc = static_cast<f32>(-sm.descender) / kFreeTypeFixedUnit;
+    const f32 height = static_cast<f32>(sm.height) / kFreeTypeFixedUnit;
+    if (asc > 0.0f) out.ascent = asc;
+    if (desc > 0.0f) out.descent = desc;
+    if (height > 0.0f) out.line_height = height;
+    const FT_UInt x_idx = FT_Get_Char_Index(face, static_cast<FT_ULong>('x'));
+    if (x_idx != 0u && FT_Load_Glyph(face, x_idx, FT_LOAD_NO_BITMAP) == 0) {
+        const f32 xh = static_cast<f32>(face->glyph->metrics.height) / kFreeTypeFixedUnit;
+        if (xh > 0.0f) out.x_height = xh;
+    }
+    return out;
 }
 
 Opt<GlyphBitmap> TextShaper::RasterizeGlyph(u32 glyph_id, u32 font_index) const {
     if (font_index >= m_impl->fonts.size()) return std::nullopt;
     FT_Face face = m_impl->fonts[font_index].ft_face;
-    if (face == nullptr || FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP) != 0) {
+    if (face == nullptr ||
+        FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_NORMAL) != 0) {
         return std::nullopt;
     }
     const auto& bitmap = face->glyph->bitmap;

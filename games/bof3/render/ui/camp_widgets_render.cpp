@@ -119,6 +119,7 @@ void RenderCampConfigTab(const CampRenderCtx& ctx, const menu::CampMenuConfig* c
 void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const party::Character& ch, usize slot_idx, bool is_sel) {
     constexpr f32 kSmallFontPx = 8.0f;
     constexpr f32 kPartyCardX = 180.0f;
+    constexpr f32 kPartyCardW = 120.0f;
     constexpr f32 kPartyCardY = 64.0f;
     constexpr f32 kPartyCardStepY = 52.0f;
     constexpr f32 kPartyPortraitOffsetX = 80.0f;
@@ -137,7 +138,7 @@ void RenderSingleCampPartyCard(const CampRenderCtx& ctx, const party::Character&
     constexpr f32 kPartyCursorPx = 8.5f;
 
     const f32 cy = kPartyCardY + static_cast<f32>(slot_idx) * kPartyCardStepY;
-    ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, {kPartyCardX, cy, kRetailCharWindowW, kRetailCharWindowH},
+    ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, {kPartyCardX, cy, kPartyCardW, kRetailCharWindowH},
                              kDefaultWindowLayer);
 
     const u32 char_id = ch.identity.character_id;
@@ -366,7 +367,7 @@ void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& pr
     constexpr u32 kSecondsPerMinute = 60u;
     constexpr ChromeRect kStatusBarRect{20.0f, 220.0f, 280.0f, 16.0f};
     constexpr f32 kStatusBarTextX = 28.0f;
-    constexpr f32 kStatusBarTextY = 223.0f;
+    constexpr f32 kStatusBarTextY = 224.0f;
 
     const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const u8 style = bindings.config != nullptr ? bindings.config->window_skin : 0u;

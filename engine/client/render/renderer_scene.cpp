@@ -370,7 +370,9 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     if (run.glyphs.empty()) return false;
     const f32 available = std::max(0.0f, 0.99f - label.x) * viewport.x;
     const f32 scale = std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, run.total_advance_x));
-    const Vec2 origin{label.x * viewport.x, label.y * viewport.y + 0.85f * kFontSize * scale};
+    const FontMetrics fm = atlas.shaper.Metrics();
+    const f32 ascent_px = fm.ascent > 0.0f ? fm.ascent : (0.85f * static_cast<f32>(kFontSize));
+    const Vec2 origin{label.x * viewport.x, label.y * viewport.y + ascent_px * scale};
     BeginQuads(static_cast<i32>(label.layer));
     const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > 0.35f;
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
@@ -388,9 +390,9 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
         }
         return true;
     };
-    constexpr f32 kShadowOffsetPx = 1.5f;
+    const f32 shadow_px = std::max(1.0f, std::round(scale));
     constexpr f32 kShadowAlphaScale = 0.88f;
-    if (shadowed && !emit_run({kShadowOffsetPx, kShadowOffsetPx}, {0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale}))
+    if (shadowed && !emit_run({shadow_px, shadow_px}, {0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale}))
         return false;
     return emit_run({0.0f, 0.0f}, label.rgba);
 }
