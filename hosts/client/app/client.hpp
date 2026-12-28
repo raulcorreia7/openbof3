@@ -3,7 +3,7 @@
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/client/renderer.hpp>
-#include <engine/client/ui/rml_backend.hpp>
+#include <engine/client/ui/overlay_host.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/rewind.hpp>
@@ -39,14 +39,14 @@ private:
     void OpenTelemetry();
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
-    void OpenRmlOverlay();
+    void OpenOverlay();
     void OpenStreamAndMedia();
     void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
     [[nodiscard]] bool IsPcmCaptureOpen() const noexcept;
     void WritePcmCapture(core::Span<const core::i16> samples);
     void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
-    void RenderRmlOverlay();
+    void RenderOverlay();
     void PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, core::cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
     void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
@@ -88,9 +88,9 @@ private:
         Media media{};
         SDLWindowPlatform window{};
         Renderer renderer{};
-        RmlUiHost rml_ui{};
-        RmlFrameOutput rml_frame{};
-        core::UVec2 rml_viewport{0u, 0u};
+        std::unique_ptr<IOverlayHost> overlay_host{};
+        OverlayFrameOutput overlay_frame{};
+        core::UVec2 overlay_viewport{0u, 0u};
     };
 
     struct PcmCapture;

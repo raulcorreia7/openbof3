@@ -878,6 +878,11 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
             look_y = in.look_y;
             if (in.width > 0u) m_viewport_w = in.width;
             if (in.height > 0u) m_viewport_h = in.height;
+            constexpr u8 kMaxGlyphFamily = static_cast<u8>(sim::InputGlyphFamily::Nintendo);
+            if (in.input_glyph_family <= kMaxGlyphFamily) {
+                m_render_subhost->ui_presenter.SetGlyphFamily(
+                    static_cast<sim::InputGlyphFamily>(in.input_glyph_family));
+            }
         }
     }
     const f64 clamped_dt = (engine_dt > 0.0 && std::isfinite(engine_dt)) ? engine_dt : kDefaultEngineDt;

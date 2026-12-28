@@ -9,6 +9,7 @@
 #include <engine/platform/image_io.hpp>
 #include <engine/platform/paths.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <engine/sim/input_glyphs.hpp>
 
 #include <array>
 #include <memory>
@@ -194,6 +195,9 @@ public:
     // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).
     void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
     [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_host.CurrentMouseState(); }
+    [[nodiscard]] sim::InputGlyphFamily ActiveInputGlyphFamily() const noexcept {
+        return sim::DetectGlyphFamilyFromDeviceName(m_host.ActiveGamepadName());
+    }
     [[nodiscard]] bool ConsumeEditorTogglePressed() noexcept;
 
     [[nodiscard]] InputActionMap& ActionMap() noexcept { return m_action_map; }

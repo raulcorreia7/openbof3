@@ -27,7 +27,7 @@ struct Options {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, profile, config, pcm_out, log_file,
-        log_level = "info", movie, font, shader_dir, cook_pack, compare_golden, ui_backend = "overlay", ui_rml,
+        log_level = "info", movie, font, shader_dir, cook_pack, compare_golden, ui_backend = "overlay", ui_document,
         precision = "retail", renderer = "auto", preset, difficulty, vsync = "adaptive", trace_file, frametime_log,
         update_dir;
     std::vector<Str> packs;

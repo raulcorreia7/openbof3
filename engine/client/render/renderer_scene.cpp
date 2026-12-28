@@ -438,7 +438,8 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     return true;
 }
 
-void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport) {
+void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
+                             const WorldLightingState* lighting) {
     local_lights = {};
     const f32 view_w = static_cast<f32>(std::max(1u, viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, viewport.y));
@@ -466,13 +467,53 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
 
     constexpr f32 kShadowYAspect = 0.45f;
     constexpr f32 kMaxShadowAlpha = 0.52f;
+    constexpr f32 kCastBaseWidthRatio = 0.72f;
+    constexpr f32 kCastTipWidthRatio = 0.45f;
+    constexpr f32 kMinShadowOpacity = 0.01f;
+    const auto emit_cast_quad = [&](Vec2 foot_px, f32 radius_px, Vec2 dir_2d, f32 length_px, Vec4 color) {
+        const Vec2 perp{-dir_2d.y, dir_2d.x};
+        const Vec2 base_l = foot_px - perp * (radius_px * kCastBaseWidthRatio);
+        const Vec2 base_r = foot_px + perp * (radius_px * kCastBaseWidthRatio);
+        const Vec2 tip_c = foot_px + dir_2d * length_px;
+        const Vec2 tip_l = tip_c - perp * (radius_px * kCastTipWidthRatio);
+        const Vec2 tip_r = tip_c + perp * (radius_px * kCastTipWidthRatio);
+        BeginQuads(1, {}, sim::BlendMode::Alpha);
+        quad_vertices.push_back({Vec3{base_l.x * inv_w, base_l.y * inv_h, 0.0f}, kWhite, color});
+        quad_vertices.push_back({Vec3{base_r.x * inv_w, base_r.y * inv_h, 0.0f}, kWhite, color});
+        quad_vertices.push_back({Vec3{tip_r.x * inv_w, tip_r.y * inv_h, 0.0f}, kWhite, color});
+        quad_vertices.push_back({Vec3{tip_l.x * inv_w, tip_l.y * inv_h, 0.0f}, kWhite, color});
+        batches.back().count += core::kQuadVertexCount;
+    };
+
     for (const ShadowCasterDesc& caster : fx.ShadowCasters()) {
         if (!caster.active || caster.radius <= 0.0f) continue;
+        const Vec2 foot_px{caster.foot_pos.x, caster.foot_pos.y};
+        const f32 caster_opacity = std::clamp(caster.opacity, 0.0f, 1.0f);
+        if (lighting != nullptr && lighting->shadows_enabled) {
+            const f32 height_px = caster.height > 0.0f ? caster.height : caster.radius * 2.0f;
+            const CharacterShadowProjection proj = SolveCharacterShadow(foot_px, caster.radius, height_px, *lighting);
+            if (proj.contact_opacity > kMinShadowOpacity) {
+                const f32 rx = caster.radius * inv_w;
+                const f32 ry = caster.radius * kShadowYAspect * inv_h;
+                BeginQuads(1, {}, sim::BlendMode::Alpha);
+                Rect(Vec2{foot_px.x * inv_w - rx, foot_px.y * inv_h - ry}, Vec2{rx * 2.0f, ry * 2.0f},
+                     Vec4{proj.shadow_tint, proj.contact_opacity * caster_opacity});
+            }
+            if (proj.cast_opacity > kMinShadowOpacity && proj.cast_length_px > 1.0f) {
+                emit_cast_quad(foot_px, caster.radius, proj.cast_dir_2d, proj.cast_length_px,
+                               Vec4{proj.shadow_tint, proj.cast_opacity * caster_opacity});
+            }
+            if (proj.has_secondary && proj.secondary_opacity > kMinShadowOpacity && proj.secondary_length_px > 1.0f) {
+                emit_cast_quad(foot_px, caster.radius, proj.secondary_dir_2d, proj.secondary_length_px,
+                               Vec4{proj.shadow_tint, proj.secondary_opacity * caster_opacity});
+            }
+            continue;
+        }
         const f32 rx = caster.radius * inv_w;
         const f32 ry = caster.radius * kShadowYAspect * inv_h;
-        const f32 cx = caster.foot_pos.x * inv_w;
-        const f32 cy = caster.foot_pos.y * inv_h;
-        const f32 alpha = std::clamp(caster.opacity, 0.0f, 1.0f) * kMaxShadowAlpha;
+        const f32 cx = foot_px.x * inv_w;
+        const f32 cy = foot_px.y * inv_h;
+        const f32 alpha = caster_opacity * kMaxShadowAlpha;
         BeginQuads(1, {}, sim::BlendMode::Alpha);
         Rect(Vec2{cx - rx, cy - ry}, Vec2{rx * 2.0f, ry * 2.0f}, Vec4{0.0f, 0.0f, 0.0f, alpha});
     }
@@ -484,6 +525,7 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
     if (pverts.size() < kVerticesPerWeatherParticle) return;
     const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
     constexpr i32 kParticleLayer = 6;
+    constexpr Vec3 kParticleNormal{0.0f, 0.0f, 1.0f};
     for (usize i = 0u; i + core::kQuadVertexCount <= written; i += core::kQuadVertexCount) {
         const WeatherParticleVertex& v0 = pverts[i];
         const sim::BlendMode blend = v0.emissive > 0.25f ? sim::BlendMode::Additive : sim::BlendMode::Alpha;
@@ -491,7 +533,7 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
         for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
             const WeatherParticleVertex& pv = pverts[i + c];
             quad_vertices.push_back(
-                Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite, Vec4{pv.r, pv.g, pv.b, pv.a}});
+                Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite, Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
         }
         batches.back().count += core::kQuadVertexCount;
     }

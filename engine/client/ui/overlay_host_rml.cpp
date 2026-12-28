@@ -1,4 +1,4 @@
-#include <engine/client/ui/rml_backend.hpp>
+#include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/ui.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/platform/system_fonts.hpp>
@@ -56,7 +56,7 @@ struct ClipVertex {
     core::Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
-[[nodiscard]] core::Vec4 UnpremultiplyVertexColor(const RmlVertex& v) noexcept {
+[[nodiscard]] core::Vec4 UnpremultiplyVertexColor(const OverlayVertex& v) noexcept {
     const core::f32 a = static_cast<core::f32>(v.a) * kInvByte;
     if (a <= 0.0f) return core::Vec4{0.0f, 0.0f, 0.0f, 0.0f};
     const core::f32 inv_a = 1.0f / a;
@@ -137,7 +137,7 @@ struct TriangleEmitContext {
     return n;
 }
 
-void AppendUnpremultipliedImage(const RmlTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+void AppendUnpremultipliedImage(const OverlayTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
     sim::RenderImage img{};
     img.width = static_cast<core::u32>(std::max(0, tex.width));
     img.height = static_cast<core::u32>(std::max(0, tex.height));
@@ -192,7 +192,7 @@ void EmitTriangleToFrame(const ClipTriangle& src, const TriangleEmitContext& ctx
 #if defined(ENGINE_HAS_RMLUI)
 
 struct StoredGeometry {
-    std::vector<RmlVertex> vertices{};
+    std::vector<OverlayVertex> vertices{};
     std::vector<core::u32> indices{};
 };
 
@@ -455,10 +455,10 @@ private:
 
 class RmlRenderBackend final : public Rml::RenderInterface {
 public:
-    void BeginFrame(RmlFrameOutput& out_frame) noexcept {
+    void BeginFrame(OverlayFrameOutput& out_frame) noexcept {
         m_frame = &out_frame;
         m_frame->ClearFrame();
-        m_scissor = RmlScissorRect{};
+        m_scissor = OverlayScissorRect{};
     }
 
     void EndFrame(core::i32 viewport_w, core::i32 viewport_h, core::u64 content_generation) {
@@ -476,7 +476,7 @@ public:
 
     void Reset() {
         m_frame = nullptr;
-        m_scissor = RmlScissorRect{};
+        m_scissor = OverlayScissorRect{};
         m_next_geometry_id = 1u;
         m_next_texture_id = 1u;
         m_geometries.clear();
@@ -488,7 +488,7 @@ public:
         StoredGeometry geom{};
         geom.vertices.reserve(vertices.size());
         for (const Rml::Vertex& v : vertices) {
-            geom.vertices.push_back(RmlVertex{
+            geom.vertices.push_back(OverlayVertex{
                 .x = v.position.x,
                 .y = v.position.y,
                 .u = v.tex_coord.x,
@@ -515,7 +515,7 @@ public:
         if (it == m_geometries.end()) return;
 
         const StoredGeometry& geom = it->second;
-        RmlDrawCommand cmd{};
+        OverlayDrawCommand cmd{};
         cmd.geometry_id = static_cast<core::u64>(geometry);
         cmd.texture_id = static_cast<core::u64>(texture);
         cmd.translate_x = translation.x;
@@ -572,13 +572,13 @@ public:
     }
 
 private:
-    void CollectReferencedTextures(RmlFrameOutput& out_frame) const {
+    void CollectReferencedTextures(OverlayFrameOutput& out_frame) const {
         ankerl::unordered_dense::set<core::u64> seen{};
-        for (const RmlDrawCommand& cmd : out_frame.commands) {
+        for (const OverlayDrawCommand& cmd : out_frame.commands) {
             if (cmd.texture_id == 0u || !seen.insert(cmd.texture_id).second) continue;
             const auto it = m_textures.find(cmd.texture_id);
             if (it == m_textures.end()) continue;
-            out_frame.textures.push_back(RmlTexture{
+            out_frame.textures.push_back(OverlayTexture{
                 .id = cmd.texture_id,
                 .width = it->second.width,
                 .height = it->second.height,
@@ -588,8 +588,8 @@ private:
         }
     }
 
-    RmlFrameOutput* m_frame = nullptr;
-    RmlScissorRect m_scissor{};
+    OverlayFrameOutput* m_frame = nullptr;
+    OverlayScissorRect m_scissor{};
     core::u64 m_next_geometry_id = 1u;
     core::u64 m_next_texture_id = 1u;
     core::u64 m_next_texture_revision = 1u;
@@ -611,7 +611,7 @@ public:
         bool loaded_font = false;
     };
 
-    void SetFileLoader(RmlFileLoader loader) noexcept { m_file_loader = loader; }
+    void SetFileLoader(OverlayFileLoader loader) noexcept { m_file_loader = loader; }
 
     bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face, Rml::Style::FontWeight) override {
         if (file_name.empty()) return false;
@@ -830,7 +830,7 @@ private:
         return static_cast<core::i32>(std::lround(pen_x - position.x));
     }
 
-    RmlFileLoader m_file_loader{};
+    OverlayFileLoader m_file_loader{};
     FontSource m_primary_font{};
     std::vector<FontSource> m_fallback_fonts{};
     core::u64 m_next_face_id = 1u;
@@ -851,7 +851,7 @@ private:
 
 class RmlFileBackend final : public Rml::FileInterface {
 public:
-    void SetLoader(RmlFileLoader loader) noexcept { m_loader = loader; }
+    void SetLoader(OverlayFileLoader loader) noexcept { m_loader = loader; }
 
     void Reset() {
         m_loader = {};
@@ -943,12 +943,12 @@ private:
         return out;
     }
 
-    RmlFileLoader m_loader{};
+    OverlayFileLoader m_loader{};
     core::u64 m_next_handle = 1u;
     ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files{};
 };
 
-// Coordinates process-wide Rml::Initialise / Rml::Shutdown across multiple RmlUiHost instances
+// Coordinates process-wide Rml::Initialise / Rml::Shutdown across multiple OverlayHost instances
 // so destroying one host never tears down global interfaces still used by another live host.
 struct RmlGlobalRuntime {
     std::mutex mutex{};
@@ -1002,7 +1002,7 @@ struct RmlGlobalRuntime {
 
 class ScopedHostBindings {
 public:
-    ScopedHostBindings(RmlGlobalRuntime& runtime, RmlFileLoader loader, core::f64 elapsed) noexcept
+    ScopedHostBindings(RmlGlobalRuntime& runtime, OverlayFileLoader loader, core::f64 elapsed) noexcept
         : m_runtime(runtime) {
         m_runtime.files.SetLoader(loader);
         m_runtime.font.SetFileLoader(loader);
@@ -1010,8 +1010,8 @@ public:
     }
 
     ~ScopedHostBindings() noexcept {
-        m_runtime.files.SetLoader(RmlFileLoader{});
-        m_runtime.font.SetFileLoader(RmlFileLoader{});
+        m_runtime.files.SetLoader(OverlayFileLoader{});
+        m_runtime.font.SetFileLoader(OverlayFileLoader{});
     }
 
     ScopedHostBindings(const ScopedHostBindings&) = delete;
@@ -1027,8 +1027,8 @@ private:
 
 #if defined(ENGINE_HAS_RMLUI)
 
-struct RmlUiHost::Impl {
-    RmlFileLoader file_loader{};
+struct OverlayHost::Impl {
+    OverlayFileLoader file_loader{};
     Rml::String context_name{};
     Rml::Context* context = nullptr;
     core::f64 elapsed = 0.0;
@@ -1038,27 +1038,27 @@ struct RmlUiHost::Impl {
     bool initialized = false;
 };
 
-RmlUiHost::RmlUiHost() : m_impl(std::make_unique<Impl>()) {}
+OverlayHost::OverlayHost() : m_impl(std::make_unique<Impl>()) {}
 
-RmlUiHost::~RmlUiHost() {
+OverlayHost::~OverlayHost() {
     Shutdown();
 }
 
-bool RmlUiHost::IsAvailable() noexcept {
+bool OverlayHost::IsAvailable() noexcept {
     return true;
 }
 
-core::u64 RmlUiHost::ActiveHostCount() noexcept {
+core::u64 OverlayHost::ActiveHostCount() noexcept {
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     return runtime.active_hosts;
 }
 
-void RmlUiHost::SetFileLoader(RmlFileLoader loader) noexcept {
+void OverlayHost::SetFileLoader(OverlayFileLoader loader) noexcept {
     if (m_impl) m_impl->file_loader = loader;
 }
 
-bool RmlUiHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, core::StrView context_name) {
+bool OverlayHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, core::StrView context_name) {
     if (m_impl->initialized) Shutdown();
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
@@ -1084,7 +1084,7 @@ bool RmlUiHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, 
     return true;
 }
 
-void RmlUiHost::Shutdown() noexcept {
+void OverlayHost::Shutdown() noexcept {
     if (!m_impl || !m_impl->initialized) return;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
@@ -1100,11 +1100,11 @@ void RmlUiHost::Shutdown() noexcept {
     runtime.ReleaseLocked();
 }
 
-bool RmlUiHost::IsInitialized() const noexcept {
+bool OverlayHost::IsInitialized() const noexcept {
     return m_impl != nullptr && m_impl->initialized;
 }
 
-void RmlUiHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
+void OverlayHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     const core::i32 w = std::max(1, viewport_width);
     const core::i32 h = std::max(1, viewport_height);
@@ -1117,19 +1117,19 @@ void RmlUiHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     ++m_impl->content_generation;
 }
 
-void RmlUiHost::AdvanceClock(core::f64 dt_seconds) noexcept {
+void OverlayHost::AdvanceClock(core::f64 dt_seconds) noexcept {
     if (m_impl != nullptr && dt_seconds > 0.0) m_impl->elapsed += dt_seconds;
 }
 
-void RmlUiHost::MarkContentDirty() noexcept {
+void OverlayHost::MarkContentDirty() noexcept {
     if (m_impl != nullptr) ++m_impl->content_generation;
 }
 
-core::u64 RmlUiHost::ContentGeneration() const noexcept {
+core::u64 OverlayHost::ContentGeneration() const noexcept {
     return m_impl != nullptr ? m_impl->content_generation : 0u;
 }
 
-bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
+bool OverlayHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     if (!IsInitialized()) return false;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
@@ -1139,7 +1139,7 @@ bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     return ok;
 }
 
-bool RmlUiHost::LoadDefaultSystemFonts(core::StrView primary_override) {
+bool OverlayHost::LoadDefaultSystemFonts(core::StrView primary_override) {
     if (!IsInitialized()) return false;
     const platform::SystemFontPaths font_paths = platform::DefaultSystemFontPaths();
     core::Str loaded_primary{};
@@ -1163,7 +1163,7 @@ bool RmlUiHost::LoadDefaultSystemFonts(core::StrView primary_override) {
     return true;
 }
 
-bool RmlUiHost::LoadDocument(core::StrView document_path) {
+bool OverlayHost::LoadDocument(core::StrView document_path) {
     if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
@@ -1175,19 +1175,32 @@ bool RmlUiHost::LoadDocument(core::StrView document_path) {
     return true;
 }
 
-bool RmlUiHost::LoadDocumentFromMemory(core::StrView rml_markup) {
+bool OverlayHost::LoadDocumentFromMemory(core::StrView document_markup) {
     if (!IsInitialized() || m_impl->context == nullptr) return false;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
-    Rml::ElementDocument* doc = m_impl->context->LoadDocumentFromMemory(Rml::String{rml_markup});
+    Rml::ElementDocument* doc = m_impl->context->LoadDocumentFromMemory(Rml::String{document_markup});
     if (doc == nullptr) return false;
     doc->Show();
     ++m_impl->content_generation;
     return true;
 }
 
-void RmlUiHost::UnloadAllDocuments() {
+bool OverlayHost::LoadDefaultDocument() {
+    if (!IsInitialized()) return false;
+    if (LoadDocument("ui/screens/field_hud.rml")) return true;
+    if (LoadDocument("ui/screens/settings_and_mods.rml")) return true;
+    constexpr core::StrView kDefaultFallbackHudMarkup =
+        "<rml><head><style>body { width: 100%; height: 100%; } "
+        ".hud { position: fixed; top: 8px; left: 8px; width: 220px; height: 28px; "
+        "background-color: rgba(16,24,40,180); border-width: 1px; border-color: #6080b0; color: #ffffff; "
+        "}</style></head>"
+        "<body><div class=\"hud\">HUD Ready</div></body></rml>";
+    return LoadDocumentFromMemory(kDefaultFallbackHudMarkup);
+}
+
+void OverlayHost::UnloadAllDocuments() {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
@@ -1196,14 +1209,14 @@ void RmlUiHost::UnloadAllDocuments() {
     ++m_impl->content_generation;
 }
 
-core::i32 RmlUiHost::MeasureTextWidth(core::StrView text, core::i32 font_size_px) const {
+core::i32 OverlayHost::MeasureTextWidth(core::StrView text, core::i32 font_size_px) const {
     if (!m_impl) return 0;
     auto& runtime = internal::GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     return runtime.font.MeasureUtf8(text, std::clamp(font_size_px, internal::kMinFontSizePx, internal::kMaxFontSizePx));
 }
 
-void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
+void OverlayHost::UpdateAndRender(OverlayFrameOutput& out_frame) {
     out_frame.ClearFrame();
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = internal::GlobalRmlRuntime();
@@ -1218,47 +1231,50 @@ void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
 
 #else
 
-struct RmlUiHost::Impl {};
+struct OverlayHost::Impl {};
 
-RmlUiHost::RmlUiHost() : m_impl(std::make_unique<Impl>()) {}
-RmlUiHost::~RmlUiHost() = default;
-bool RmlUiHost::IsAvailable() noexcept {
+OverlayHost::OverlayHost() : m_impl(std::make_unique<Impl>()) {}
+OverlayHost::~OverlayHost() = default;
+bool OverlayHost::IsAvailable() noexcept {
     return false;
 }
-core::u64 RmlUiHost::ActiveHostCount() noexcept {
+core::u64 OverlayHost::ActiveHostCount() noexcept {
     return 0u;
 }
-void RmlUiHost::SetFileLoader(RmlFileLoader) noexcept {}
-bool RmlUiHost::Initialize(core::i32, core::i32, core::StrView) {
+void OverlayHost::SetFileLoader(OverlayFileLoader) noexcept {}
+bool OverlayHost::Initialize(core::i32, core::i32, core::StrView) {
     return false;
 }
-void RmlUiHost::Shutdown() noexcept {}
-bool RmlUiHost::IsInitialized() const noexcept {
+void OverlayHost::Shutdown() noexcept {}
+bool OverlayHost::IsInitialized() const noexcept {
     return false;
 }
-void RmlUiHost::Resize(core::i32, core::i32) {}
-void RmlUiHost::AdvanceClock(core::f64) noexcept {}
-void RmlUiHost::MarkContentDirty() noexcept {}
-core::u64 RmlUiHost::ContentGeneration() const noexcept {
+void OverlayHost::Resize(core::i32, core::i32) {}
+void OverlayHost::AdvanceClock(core::f64) noexcept {}
+void OverlayHost::MarkContentDirty() noexcept {}
+core::u64 OverlayHost::ContentGeneration() const noexcept {
     return 0u;
 }
-bool RmlUiHost::LoadFontFace(core::StrView, bool) {
+bool OverlayHost::LoadFontFace(core::StrView, bool) {
     return false;
 }
-bool RmlUiHost::LoadDefaultSystemFonts(core::StrView) {
+bool OverlayHost::LoadDefaultSystemFonts(core::StrView) {
     return false;
 }
-bool RmlUiHost::LoadDocument(core::StrView) {
+bool OverlayHost::LoadDocument(core::StrView) {
     return false;
 }
-bool RmlUiHost::LoadDocumentFromMemory(core::StrView) {
+bool OverlayHost::LoadDocumentFromMemory(core::StrView) {
     return false;
 }
-void RmlUiHost::UnloadAllDocuments() {}
-core::i32 RmlUiHost::MeasureTextWidth(core::StrView, core::i32) const {
+bool OverlayHost::LoadDefaultDocument() {
+    return false;
+}
+void OverlayHost::UnloadAllDocuments() {}
+core::i32 OverlayHost::MeasureTextWidth(core::StrView, core::i32) const {
     return 0;
 }
-void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
+void OverlayHost::UpdateAndRender(OverlayFrameOutput& out_frame) {
     out_frame.ClearFrame();
 }
 
@@ -1275,7 +1291,7 @@ struct ClampedScissor {
     bool empty = false;
 };
 
-[[nodiscard]] ClampedScissor ClampScissorRect(const RmlScissorRect& scissor, core::i32 viewport_width,
+[[nodiscard]] ClampedScissor ClampScissorRect(const OverlayScissorRect& scissor, core::i32 viewport_width,
                                               core::i32 viewport_height) noexcept {
     if (!scissor.enabled) {
         return ClampedScissor{
@@ -1288,9 +1304,10 @@ struct ClampedScissor {
     return ClampedScissor{x0, y0, x1, y1, true, x1 <= x0 || y1 <= y0};
 }
 
-void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& cmd,
-                         const ankerl::unordered_dense::map<core::u64, core::u32>& tex_slots, core::i32 viewport_width,
-                         core::i32 viewport_height, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+void EmitOverlayCommandQuads(const OverlayFrameOutput& rml_frame, const OverlayDrawCommand& cmd,
+                             const ankerl::unordered_dense::map<core::u64, core::u32>& tex_slots,
+                             core::i32 viewport_width, core::i32 viewport_height, core::u32 layer,
+                             sim::RenderFrameOutput& out_frame) {
     if (cmd.index_count < kVerticesPerTriangle || cmd.vertex_count == 0u) return;
     if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) return;
     if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) return;
@@ -1319,7 +1336,7 @@ void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& 
         .layer = layer,
     };
     const ScissorRectF scissor_rect{scissor.x0, scissor.y0, scissor.x1, scissor.y1};
-    const auto make_clip = [&cmd](const RmlVertex& v) noexcept {
+    const auto make_clip = [&cmd](const OverlayVertex& v) noexcept {
         return ClipVertex{
             .x = v.x + cmd.translate_x,
             .y = v.y + cmd.translate_y,
@@ -1354,28 +1371,33 @@ void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& 
 
 } // namespace internal
 
-void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width, core::i32 viewport_height,
-                       core::u32 layer, sim::RenderFrameOutput& out_frame) {
+std::unique_ptr<IOverlayHost> CreateOverlayHost() {
+    return std::make_unique<OverlayHost>();
+}
+
+void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
+                           core::u32 layer, sim::RenderFrameOutput& out_frame) {
     if (viewport_width <= 0 || viewport_height <= 0) return;
 
     ankerl::unordered_dense::map<core::u64, core::u32> tex_slots{};
-    for (const RmlTexture& tex : rml_frame.textures) {
+    for (const OverlayTexture& tex : overlay_frame.textures) {
         if (tex.id == 0u || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty()) continue;
         internal::AppendUnpremultipliedImage(tex, layer, out_frame);
         tex_slots.emplace(tex.id, static_cast<core::u32>(out_frame.images.size()));
     }
 
-    for (const RmlDrawCommand& cmd : rml_frame.commands) {
-        internal::EmitRmlCommandQuads(rml_frame, cmd, tex_slots, viewport_width, viewport_height, layer, out_frame);
+    for (const OverlayDrawCommand& cmd : overlay_frame.commands) {
+        internal::EmitOverlayCommandQuads(overlay_frame, cmd, tex_slots, viewport_width, viewport_height, layer,
+                                          out_frame);
     }
 }
 
-bool EmitRmlOverlayFrame(RmlUiHost& host, RmlFrameOutput& cache, core::i32 viewport_width, core::i32 viewport_height,
-                         bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,
+                      core::i32 viewport_height, bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame) {
     if (!host.IsInitialized() || viewport_width <= 0 || viewport_height <= 0) return false;
     const core::u64 generation = host.ContentGeneration();
     if (cache.IsCacheValidFor(viewport_width, viewport_height, has_focus, generation)) {
-        EmitRmlFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
+        EmitOverlayFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
         return true;
     }
     if (cache.cached_viewport_width != viewport_width || cache.cached_viewport_height != viewport_height) {
@@ -1384,7 +1406,7 @@ bool EmitRmlOverlayFrame(RmlUiHost& host, RmlFrameOutput& cache, core::i32 viewp
     cache.InvalidateCache();
     host.UpdateAndRender(cache);
     cache.cached_has_focus = has_focus;
-    EmitRmlFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
+    EmitOverlayFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
     return false;
 }
 

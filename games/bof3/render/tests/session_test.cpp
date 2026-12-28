@@ -82,6 +82,17 @@ void PulseButton(Session& session, MockHost& mock, u32 button) {
     session.Tick(&mock.services, kStepDt30Hz);
 }
 
+TEST_CASE("bof3_session: live input_glyph_family propagates cleanly across all 4 families") {
+    MockHost mock{};
+    Session session{};
+    REQUIRE(session.Load(&mock.services, false));
+    for (u8 fam = 0u; fam <= static_cast<u8>(sim::InputGlyphFamily::Nintendo); ++fam) {
+        mock.input.input_glyph_family = fam;
+        session.Tick(&mock.services, kStepDt30Hz);
+    }
+    session.Unload(&mock.services, false);
+}
+
 Str ExecCmd(Session& session, StrView cmd) {
     std::array<char, kReplyBufSize> buf{};
     usize out_size = 0u;

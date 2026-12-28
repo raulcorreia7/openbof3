@@ -39,7 +39,7 @@ void PrintHelp() {
               << "  --windowed            Launch windowed\n"
               << "  --mute                Mute audio\n"
               << "  --vanilla             Disable mods and extras\n"
-              << "  --ui-backend MODE     overlay | rml\n"
+              << "  --ui-backend MODE     overlay | document\n"
               << "  --pack PATH           Mount content pack (repeatable)\n"
               << "  --mod PATH            Mount mod pack (repeatable)\n"
               << "  --provider LIB=SRC    Mount C11 asset provider (repeatable)\n"

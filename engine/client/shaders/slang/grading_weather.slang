@@ -163,16 +163,18 @@ public float evalCellularCaustics(float2 wp, float t)
     return clamp(pow(c0 * 0.62 + c1 * 0.58, 1.65), 0.0, 1.0);
 }
 
-public float3 evalWaterSurface(Sampler2D sceneTex, Sampler2D maskTex, float4 srcRect,
-                               float4 maskRect, float2 cameraScroll, float2 p, float t,
-                               float3 base, float2 maskToSrc, bool linearInput)
+public float3 evalWaterSurfaceLit(Sampler2D sceneTex, Sampler2D maskTex, float4 srcRect,
+                                  float4 maskRect, float2 cameraScroll, float2 p, float t,
+                                  float3 base, float2 maskToSrc, bool linearInput,
+                                  float3 sunDirIn, float3 skyReflectIn, float wetness)
 {
     float wMask = evalWaterSurfaceMask(base);
     if (wMask <= 0.002)
         return base;
 
     float2 wp = p + cameraScroll;
-    float3 waveN = evalWaterWaveNormal(wp, t, 2.6);
+    float rippleScale = 2.6 * (1.0 + clamp(wetness, 0.0, 1.0) * 0.55);
+    float3 waveN = evalWaterWaveNormal(wp, t, rippleScale);
 
     static const float2 taps[8] = {
         float2(2.0, 0.0), float2(-2.0, 0.0), float2(0.0, 2.0), float2(0.0, -2.0),
@@ -208,12 +210,11 @@ public float3 evalWaterSurface(Sampler2D sceneTex, Sampler2D maskTex, float4 src
     float3 viewDir = float3(0.0, 0.0, 1.0);
     float ndv = clamp(dot(waveN, viewDir), 0.0, 1.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 4.0);
-    float3 sunDir = normalize(float3(0.35, -0.45, 0.82));
+    float3 sunDir = length(sunDirIn) > 0.001 ? normalize(sunDirIn) : normalize(float3(0.35, -0.45, 0.82));
     float3 halfVec = normalize(sunDir + viewDir);
     float spec = pow(max(dot(waveN, halfVec), 0.0), 40.0);
-    float3 skyReflect = float3(0.28, 0.42, 0.56);
     float3 glint =
-        (skyReflect * fresnel * 0.48 + float3(0.92, 0.96, 1.0) * spec * 0.28) * bankMask;
+        (skyReflectIn * fresnel * 0.48 + float3(0.92, 0.96, 1.0) * spec * 0.28) * bankMask;
 
     float foamNoise = evalCellularCaustics(wp * 1.85 - float2(t * 0.20, t * 0.14), t * 0.7);
     float foam = shoreBand * smoothstep(0.25, 0.78, foamNoise + 0.35 * sin(t * 1.8 + wp.x * 0.12));
@@ -240,6 +241,15 @@ public float3 evalWaterSurface(Sampler2D sceneTex, Sampler2D maskTex, float4 src
         }
     }
     return lerp(base, outCol, wMask);
+}
+
+public float3 evalWaterSurface(Sampler2D sceneTex, Sampler2D maskTex, float4 srcRect,
+                               float4 maskRect, float2 cameraScroll, float2 p, float t,
+                               float3 base, float2 maskToSrc, bool linearInput)
+{
+    return evalWaterSurfaceLit(sceneTex, maskTex, srcRect, maskRect, cameraScroll, p, t, base,
+                               maskToSrc, linearInput, float3(0.35, -0.45, 0.82),
+                               float3(0.28, 0.42, 0.56), 0.0);
 }
 
 public float3 evalPlanarReflection(Sampler2D sceneTex, Sampler2D maskTex, float4 srcRect,

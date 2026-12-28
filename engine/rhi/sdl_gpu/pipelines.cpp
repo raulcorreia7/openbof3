@@ -58,7 +58,7 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state, Te
         bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         break;
     case BlendState::PremultipliedAlpha:
-        // RmlUi emits premultiplied colors: out = src + (1 - src_a) * dst.
+        // Overlay documents emit premultiplied colors: out = src + (1 - src_a) * dst.
         bs.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         bs.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
         bs.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;

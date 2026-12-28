@@ -24,7 +24,7 @@ build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/
 | `--mute`                      | Mute all audio output (alias: `--mute-audio`)                                    |
 | `--vanilla`                   | Force strict vanilla deterministic mode                                          |
 
-Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend rml`, `--ui-rml`, `--provider`) are listed by `--help-all`. Passing `--ui-backend rml` enables the VFS-backed RmlUi overlay loader (`ui/screens/field_hud.rml` with stylesheet resolution). For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick oracle dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
+Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend document`, `--ui-document`, `--provider`) are listed by `--help-all`. Passing `--ui-backend document` enables the backend-agnostic `IOverlayHost` / `OverlayHost` VFS document loader with stylesheet resolution. For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick oracle dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
 | Control           | Keyboard                         | Controller                          |
 | ----------------- | -------------------------------- | ----------------------------------- |
@@ -199,7 +199,7 @@ build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
 build/linux-dev/bin/host_headless --pack build/bof3_campaign.zip --game build/linux-dev/lib/game.so --ticks 60
 ```
 
-Presentation uses the native renderer overlay path by default, with optional RmlUi HUD documents (`--ui-backend rml` or `--ui-rml PATH`) and the in-engine editor workspace (`--editor`).
+Presentation uses the native renderer overlay path by default, with optional overlay HUD documents (`--ui-backend document` or `--ui-document PATH`) and the in-engine editor workspace (`--editor`).
 
 ### HDR and companion brightmap status
 

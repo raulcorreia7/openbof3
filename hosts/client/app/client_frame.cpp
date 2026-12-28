@@ -63,25 +63,25 @@ void Client::HandleHostCommands(Command& cmd) {
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
 }
 
-void Client::RenderRmlOverlay() {
-    if (!m_present.rml_ui.IsInitialized() || m_present.media.PlayingMovie()) return;
+void Client::RenderOverlay() {
+    if (!m_present.overlay_host || !m_present.overlay_host->IsInitialized() || m_present.media.PlayingMovie()) return;
     const i32 width = static_cast<i32>(m_session.window_size.x);
     const i32 height = static_cast<i32>(m_session.window_size.y);
-    if (m_present.rml_viewport != m_session.window_size) {
-        m_present.rml_ui.Resize(width, height);
-        m_present.rml_viewport = m_session.window_size;
-        m_present.rml_frame.InvalidateCache();
+    if (m_present.overlay_viewport != m_session.window_size) {
+        m_present.overlay_host->Resize(width, height);
+        m_present.overlay_viewport = m_session.window_size;
+        m_present.overlay_frame.InvalidateCache();
     }
-    m_present.rml_ui.AdvanceClock(m_session.tick_seconds);
-    m_present.rml_ui.UpdateAndRender(m_present.rml_frame);
-    m_present.rml_frame.cached_has_focus = m_present.window.HasFocus();
-    EmitRmlFrameQuads(m_present.rml_frame, width, height, kDefaultRmlOverlayLayer, m_sim.bridge.frame);
+    m_present.overlay_host->AdvanceClock(m_session.tick_seconds);
+    m_present.overlay_host->UpdateAndRender(m_present.overlay_frame);
+    m_present.overlay_frame.cached_has_focus = m_present.window.HasFocus();
+    EmitOverlayFrameQuads(m_present.overlay_frame, width, height, kDefaultOverlayLayer, m_sim.bridge.frame);
 }
 
 void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
     SyncViewportForFrame();
     if (extract_game && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    RenderRmlOverlay();
+    RenderOverlay();
     if (take_screenshot) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
@@ -91,7 +91,7 @@ void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_scree
 }
 
 void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Clock::time_point frame_start) {
-    RenderRmlOverlay();
+    RenderOverlay();
     if (snapshot && last) Screenshot();
     m_present.renderer.SetPostConfig(m_services.post_config);
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/client/render/world_lighting.hpp>
 #include <engine/client/renderer.hpp>
 #include <engine/client/ui.hpp>
 #include <engine/core/quad_geometry.hpp>
@@ -65,6 +66,7 @@ struct Vertex {
     Vec3 position;
     Vec2 texel;
     Vec4 color;
+    Vec3 normal{0.0f, 1.0f, 0.0f};
 };
 
 inline constexpr usize kMaxBufferBytes = std::numeric_limits<u32>::max();
@@ -427,7 +429,8 @@ struct Scene {
     void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
-    void AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport);
+    void AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
+                          const WorldLightingState* lighting = nullptr);
 };
 
 void SortSceneBatches(Scene& scene);
@@ -453,7 +456,8 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
                                   bool has_cam,
-                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
+                                  const WorldLightingState* lighting = nullptr);
 
 [[nodiscard]] constexpr UVec2 ClampRenderExtentToLimit(UVec2 extent, u32 max_dim) noexcept {
     if (max_dim == 0u || (extent.x <= max_dim && extent.y <= max_dim)) return extent;

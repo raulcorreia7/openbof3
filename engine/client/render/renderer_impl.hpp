@@ -96,6 +96,9 @@ struct Renderer::Impl {
     bool anisotropy_enabled = false;
     VisualFxSystem visual_fx{};
     WeatherParticlePool weather_particles{};
+    WorldLightingState world_lighting{};
+    WeatherConfig active_weather{};
+    f32 anim_time_sec = 0.0f;
     internal::u64 fx_epoch = 0u;
     internal::u64 scene_color_cache_key = 0u;
     internal::u64 scene_color_cache_hits = 0u;

@@ -262,7 +262,7 @@ struct Config {
     bool autorun = false;
     u8 controller_preset = 0u;
     bool widescreen = false;
-    u8 ui_backend = 0u; // 0 = retail, 1 = rml
+    u8 ui_backend = 0u; // 0 = retail, 1 = document
     bool operator==(const Config&) const noexcept = default;
 };
 

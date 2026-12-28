@@ -70,6 +70,7 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 
     platform.PollEvents();
     CHECK(!platform.ShouldClose());
+    CHECK(platform.ActiveInputGlyphFamily() == sim::InputGlyphFamily::Keyboard);
 
     // Push synthetic key down (Confirm = Return)
     SDL_Event key_ev{};

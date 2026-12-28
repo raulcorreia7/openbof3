@@ -1000,7 +1000,7 @@ void main() {
     pd.enable_blend = true;
     pd.blend_state = BlendState::PremultipliedAlpha;
     pd.has_depth_target = false;
-    pd.debug_name = "rml_premul_pso";
+    pd.debug_name = "overlay_premul_pso";
     const PipelineHandle pso_premul = device.CreateGraphicsPipeline(pd);
     REQUIRE(device.Valid(pso_premul));
 

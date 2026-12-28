@@ -114,6 +114,39 @@ float2 shadowDirection(float2 p, int flags, float2 radMax, float2 invRadSize, ou
         localDir.y *= 0.55;
         dir = lerp(dir, localDir, strength * 0.92);
     }
+    // Couple active dynamic local lights (torches, spells, fireflies) into shadow direction
+    // and sprite cast shear so characters react smoothly to nearby world light sources.
+    int localCount = clamp(int(traceParams.x + 0.5), 0, 3);
+    float2 localPull = float2(0.0, 0.0);
+    float localWeightSum = 0.0;
+    for (int i = 0; i < localCount; ++i)
+    {
+        float4 lp = localPosZR[i];
+        float lint = localParams[i].x;
+        if (lp.w <= 0.0 || lint <= 0.001)
+            continue;
+        float2 away = p - lp.xy;
+        float dist = length(away);
+        float reach = lp.w * 2.2;
+        if (dist <= 0.5 || dist >= reach)
+            continue;
+        float t = 1.0 - dist / reach;
+        float w = t * t * min(lint, 2.0);
+        float2 ldir = away / dist;
+        ldir.y *= 0.55;
+        localPull += ldir * w;
+        localWeightSum += w;
+    }
+    if (localWeightSum > 0.001)
+    {
+        float blend = clamp(localWeightSum / (localWeightSum + 0.85), 0.0, 0.85);
+        float2 avgLocal = localPull / max(length(localPull), 1e-4);
+        dir = lerp(dir, avgLocal, blend);
+        spriteCast = lerp(spriteCast,
+                          float2(avgLocal.x * 0.60, 0.54 * abs(avgLocal.x) + avgLocal.y * 0.87) * shadowLen,
+                          blend * 0.72);
+        strength = max(strength, blend);
+    }
     return dir;
 }
 

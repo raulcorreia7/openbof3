@@ -39,6 +39,7 @@ TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and tr
 
     // Verify end-to-end delivery into contract::GameInput via GameHost's C11 read_input service.
     bridge.input = latched;
+    bridge.input.input_glyph_family = 2u; // Xbox
     contract::GameInput game_in{};
     const auto& svc = host.Services();
     REQUIRE(svc.read_input != nullptr);
@@ -52,6 +53,7 @@ TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and tr
     CHECK(game_in.look_y == doctest::Approx(-0.6f));
     CHECK(game_in.trigger_l == doctest::Approx(0.85f));
     CHECK(game_in.trigger_r == doctest::Approx(0.35f));
+    CHECK(game_in.input_glyph_family == 2u);
 
     // Second latch clears edge accumulators while preserving held/analog state.
     const sim::InputSnapshot next = latch.Latch(true);
@@ -102,19 +104,19 @@ TEST_CASE("hosts/client Media::Update drains audio_triggers once per frame witho
     media.Shutdown();
 }
 
-TEST_CASE("hosts/client Options parses --rewind-frames and --ui-rml and RewindBuffer steps back world state") {
+TEST_CASE("hosts/client Options parses --rewind-frames and --ui-document and RewindBuffer steps back world state") {
     char arg0[] = "host_desktop";
     char arg1[] = "--standalone";
     char arg2[] = "--game";
     char arg3[] = "dummy.so";
     char arg4[] = "--rewind-frames";
     char arg5[] = "60";
-    char arg6[] = "--ui-rml";
-    char arg7[] = "hud.rml";
+    char arg6[] = "--ui-document";
+    char arg7[] = "hud.doc";
     char* argv[] = {arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7};
     const client::Options opts = client::ParseOptions(8, argv);
     CHECK(opts.rewind_frames == 60u);
-    CHECK(opts.ui_rml == "hud.rml");
+    CHECK(opts.ui_document == "hud.doc");
 
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = opts.rewind_frames}};
     const std::array<core::byte, 4> snap1{core::byte{1}, core::byte{2}, core::byte{3}, core::byte{4}};

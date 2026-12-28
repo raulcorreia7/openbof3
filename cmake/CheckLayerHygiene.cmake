@@ -244,6 +244,12 @@ if(_rg_bin AND count GREATER 64)
 	_rg_check("forbidden direct yyjson include outside engine/core/json/"
 		"-g;!**/tests/**;-g;!engine/core/json/**"
 		"#[ \t]*include[ \t]*[<\"]yyjson\\.h[>\"]" engine hosts sdk games)
+	_rg_check("forbidden direct RmlUi include outside engine/client/ui/overlay_host_rml.cpp"
+		"-i;-g;!engine/client/ui/overlay_host_rml.cpp"
+		"#[ \t]*include[ \t]*[<\"]RmlUi/" engine hosts sdk games)
+	_rg_check("forbidden RmlUi backend symbol outside engine/client/ui/overlay_host_rml.cpp"
+		"-g;!engine/client/ui/overlay_host_rml.cpp"
+		"\\b(RmlUi|RmlUiHost|RmlFrameOutput|RmlVertex|RmlScissorRect|RmlTexture|RmlDrawCommand|RmlFileLoader|OpenRmlOverlay|RenderRmlOverlay|EmitRmlFrameQuads|EmitRmlOverlayFrame|rml_backend)\\b" engine hosts sdk games)
 
 	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media.cpp"
 		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_internal|internal)[.]hpp[>\"]"
@@ -454,6 +460,16 @@ else()
 			endif()
 			if(NOT path MATCHES "^engine/core/json/" AND raw_text MATCHES "#[ \t]*include[ \t]*[<\"]yyjson[.]h[>\"]")
 				message(STATUS "layer-hygiene: forbidden direct yyjson include in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+		endif()
+		if(NOT path STREQUAL "engine/client/ui/overlay_host_rml.cpp")
+			if(text MATCHES "#[ \t]*include[ \t]*[<\"]rmlui/")
+				message(STATUS "layer-hygiene: forbidden direct RmlUi include in ${path}")
+				math(EXPR violations "${violations} + 1")
+			endif()
+			if(raw_text MATCHES "(^|[^A-Za-z0-9_])(RmlUi|RmlUiHost|RmlFrameOutput|RmlVertex|RmlScissorRect|RmlTexture|RmlDrawCommand|RmlFileLoader|OpenRmlOverlay|RenderRmlOverlay|EmitRmlFrameQuads|EmitRmlOverlayFrame|rml_backend)([^A-Za-z0-9_]|$)")
+				message(STATUS "layer-hygiene: forbidden RmlUi backend symbol in ${path}")
 				math(EXPR violations "${violations} + 1")
 			endif()
 		endif()

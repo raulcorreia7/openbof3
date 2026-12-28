@@ -38,8 +38,14 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
     bridge.input = !options.standalone && m_present.media.PlayingMovie() ? InputSnapshot{} : input;
+    if (!options.offscreen) {
+        bridge.input.input_glyph_family = static_cast<u8>(m_present.window.ActiveInputGlyphFamily());
+    }
     m_sim.runtime.BeginFrame(dt);
     m_sim.host.Tick(dt);
+    if (!options.offscreen && !options.vanilla) {
+        m_present.renderer.StepVisualFx(static_cast<f32>(dt));
+    }
     const bool update_media = !options.standalone || !options.packs.empty() || m_sim.playback_stream.has_value();
     ProcessPlaybackStream(fast);
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);

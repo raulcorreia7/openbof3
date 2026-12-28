@@ -80,6 +80,7 @@ struct InputSnapshot {
     u32 released_mask = HostInputNone;
     u32 repeated_mask = HostInputNone;
     std::vector<contract::ActionState> actions{};
+    u8 input_glyph_family = 0u;
 };
 
 // Lock-free atomic late-latch input buffer preserving short taps, repeats, analog sticks, and triggers

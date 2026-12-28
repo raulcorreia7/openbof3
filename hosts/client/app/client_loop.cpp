@@ -99,14 +99,14 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
     }
     SyncViewportForFrame();
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    if (m_present.rml_ui.IsInitialized() && !m_present.media.PlayingMovie()) {
-        if (m_present.rml_viewport != m_session.window_size) {
-            m_present.rml_viewport = m_session.window_size;
-            m_present.rml_frame.InvalidateCache();
+    if (m_present.overlay_host && m_present.overlay_host->IsInitialized() && !m_present.media.PlayingMovie()) {
+        if (m_present.overlay_viewport != m_session.window_size) {
+            m_present.overlay_viewport = m_session.window_size;
+            m_present.overlay_frame.InvalidateCache();
         }
-        (void)EmitRmlOverlayFrame(m_present.rml_ui, m_present.rml_frame, static_cast<i32>(m_session.window_size.x),
-                                  static_cast<i32>(m_session.window_size.y), m_present.window.HasFocus(),
-                                  kDefaultRmlOverlayLayer, m_sim.bridge.frame);
+        (void)EmitOverlayFrame(*m_present.overlay_host, m_present.overlay_frame,
+                               static_cast<i32>(m_session.window_size.x), static_cast<i32>(m_session.window_size.y),
+                               m_present.window.HasFocus(), kDefaultOverlayLayer, m_sim.bridge.frame);
     }
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr,
@@ -185,7 +185,7 @@ void Client::Run() {
         }
         if (size != m_session.window_size) {
             m_session.window_size = size;
-            m_present.rml_frame.InvalidateCache();
+            m_present.overlay_frame.InvalidateCache();
             SyncViewportForFrame();
         }
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);

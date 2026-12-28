@@ -104,6 +104,7 @@ struct ClipVertex {
     Vec3 cam_pos{0.0f};
     Vec2 uv{0.0f};
     Vec4 color{1.0f};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
 };
 
 [[nodiscard]] Vec3 WorldToCameraSpace(const CameraBasis& cam, Vec3 world_pos) noexcept {
@@ -123,7 +124,8 @@ struct ClipVertex {
 }
 
 [[nodiscard]] ClipVertex LerpClipVertex(const ClipVertex& a, const ClipVertex& b, f32 t) noexcept {
-    return {a.cam_pos + (b.cam_pos - a.cam_pos) * t, a.uv + (b.uv - a.uv) * t, a.color + (b.color - a.color) * t};
+    return {a.cam_pos + (b.cam_pos - a.cam_pos) * t, a.uv + (b.uv - a.uv) * t, a.color + (b.color - a.color) * t,
+            a.normal + (b.normal - a.normal) * t};
 }
 
 [[nodiscard]] usize ClipTriangleNearPlane(const std::array<ClipVertex, kTriVertCount>& tri, f32 near_z,
@@ -180,9 +182,9 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
         .has_scissor = mesh.scissor.enabled,
         .scissor = ToRhiScissor(mesh.scissor),
     });
-    scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
-    scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
-    scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
+    scene.vertices.push_back({pa, va.uv * uv_scale, va.color, va.normal});
+    scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color, vb.normal});
+    scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color, vc.normal});
     scene.batches.back().count += kTriangleVertexCount;
 }
 
@@ -190,9 +192,9 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
                   const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, TextureHandle brightmap,
                   const sim::SceneMesh& mesh) {
     const std::array<ClipVertex, kTriVertCount> tri{{
-        {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend)},
-        {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend)},
-        {WorldToCameraSpace(cam, c.position), c.uv, TintBlend(c.color, mesh.blend)},
+        {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend), a.normal},
+        {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend), b.normal},
+        {WorldToCameraSpace(cam, c.position), c.uv, TintBlend(c.color, mesh.blend), c.normal},
     }};
     const bool all_beyond_far =
         tri[0].cam_pos.z > cam.far_plane && tri[1].cam_pos.z > cam.far_plane && tri[2].cam_pos.z > cam.far_plane;
@@ -304,6 +306,7 @@ struct SpriteSortKey {
 };
 
 void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
+    constexpr Vec3 kSpriteBillboardNormal{0.0f, 0.35f, 0.94f};
     scene.Begin(SceneBeginDesc{
         .layer = sp.layer,
         .image = sp.tex,
@@ -316,17 +319,73 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
         .has_scissor = sp.has_scissor,
         .scissor = sp.scissor,
     });
-    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-    scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
-    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-    scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
+    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color, kSpriteBillboardNormal});
+    scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color, kSpriteBillboardNormal});
+    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color, kSpriteBillboardNormal});
+    scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color, kSpriteBillboardNormal});
+    scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color, kSpriteBillboardNormal});
+    scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color, kSpriteBillboardNormal});
     scene.batches.back().count += kQuadIndexCount;
 }
 
+void EmitDirectedShadowQuad(Scene& scene, Vec2 foot_px, f32 radius_px, Vec2 dir_2d, f32 length_px, Vec4 color,
+                            UVec2 viewport) {
+    const f32 inv_w = 1.0f / static_cast<f32>(std::max(1u, viewport.x));
+    const f32 inv_h = 1.0f / static_cast<f32>(std::max(1u, viewport.y));
+    const Vec2 perp{-dir_2d.y, dir_2d.x};
+    const f32 half_w = radius_px * 0.72f;
+    const f32 tip_w = radius_px * 0.45f;
+    const Vec2 base_l = foot_px - perp * half_w;
+    const Vec2 base_r = foot_px + perp * half_w;
+    const Vec2 tip_c = foot_px + dir_2d * length_px;
+    const Vec2 tip_l = tip_c - perp * tip_w;
+    const Vec2 tip_r = tip_c + perp * tip_w;
+    scene.BeginQuads(1, {}, sim::BlendMode::Alpha);
+    scene.quad_vertices.push_back({Vec3{base_l.x * inv_w, base_l.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
+    scene.quad_vertices.push_back({Vec3{base_r.x * inv_w, base_r.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
+    scene.quad_vertices.push_back({Vec3{tip_r.x * inv_w, tip_r.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
+    scene.quad_vertices.push_back({Vec3{tip_l.x * inv_w, tip_l.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
+    scene.batches.back().count += core::kQuadVertexCount;
+}
+
+void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected, const WorldLightingState& lighting) {
+    constexpr f32 kContactYAspect = 0.42f;
+    constexpr f32 kMinSpritePx = 4.0f;
+    constexpr f32 kSpriteRadiusScale = 0.45f;
+    constexpr f32 kMinShadowOpacity = 0.01f;
+    const f32 view_w = static_cast<f32>(std::max(1u, lighting.viewport.x));
+    const f32 view_h = static_cast<f32>(std::max(1u, lighting.viewport.y));
+    const f32 inv_w = 1.0f / view_w;
+    const f32 inv_h = 1.0f / view_h;
+    for (const ProjectedSprite& sp : projected) {
+        if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer || sp.blend != sim::BlendMode::Alpha || sp.flash) continue;
+        const f32 width_px = std::abs(sp.br.x - sp.bl.x) * view_w;
+        const f32 height_px = std::abs(sp.bl.y - sp.tl.y) * view_h;
+        if (width_px < kMinSpritePx || height_px < kMinSpritePx) continue;
+        const Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, 0.5f * (sp.bl.y + sp.br.y) * view_h};
+        const f32 radius_px = width_px * kSpriteRadiusScale;
+        const CharacterShadowProjection proj = SolveCharacterShadow(foot_px, radius_px, height_px, lighting);
+        if (proj.contact_opacity > kMinShadowOpacity) {
+            const f32 rx = radius_px * inv_w;
+            const f32 ry = radius_px * kContactYAspect * inv_h;
+            const Vec4 c{proj.shadow_tint, proj.contact_opacity};
+            scene.BeginQuads(1, {}, sim::BlendMode::Alpha);
+            scene.Rect(Vec2{foot_px.x * inv_w - rx, foot_px.y * inv_h - ry}, Vec2{rx * 2.0f, ry * 2.0f}, c);
+        }
+        if (proj.cast_opacity > kMinShadowOpacity && proj.cast_length_px > 1.0f) {
+            EmitDirectedShadowQuad(scene, foot_px, radius_px, proj.cast_dir_2d, proj.cast_length_px,
+                                   Vec4{proj.shadow_tint, proj.cast_opacity}, lighting.viewport);
+        }
+        if (proj.has_secondary && proj.secondary_opacity > kMinShadowOpacity && proj.secondary_length_px > 1.0f) {
+            EmitDirectedShadowQuad(scene, foot_px, radius_px, proj.secondary_dir_2d, proj.secondary_length_px,
+                                   Vec4{proj.shadow_tint, proj.secondary_opacity}, lighting.viewport);
+        }
+    }
+}
+
 void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
-                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
+                        const WorldLightingState* lighting) {
     auto& projected = scene.projected_sprites;
     projected.clear();
     if (projected.capacity() < sprites.size()) {
@@ -339,6 +398,9 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, cons
         }
     }
     if (projected.empty()) return;
+    if (has_cam && lighting != nullptr && lighting->shadows_enabled && !lighting->has_explicit_shadow_casters) {
+        EmitSpriteWorldShadows(scene, projected, *lighting);
+    }
     scene.vertices.reserve(scene.vertices.size() + projected.size() * kQuadIndexCount);
     if (projected.size() == 1u) {
         EmitProjectedSprite(scene, projected.front());
@@ -395,7 +457,7 @@ void FillRetainedMeshVertices(const sim::SceneMesh& mesh, std::vector<Vertex>& o
     out.resize(mesh.vertices.size());
     for (usize i = 0u; i < mesh.vertices.size(); ++i) {
         const auto& src = mesh.vertices[i];
-        out[i] = Vertex{src.position, src.uv, TintBlend(src.color, mesh.blend)};
+        out[i] = Vertex{src.position, src.uv, TintBlend(src.color, mesh.blend), src.normal};
     }
 }
 
@@ -444,12 +506,13 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
 
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
                                   bool has_cam,
-                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
+                                  const WorldLightingState* lighting) {
     if (has_cam && !frame.world_meshes.empty()) {
         AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
     if (!frame.world_sprites.empty()) {
-        AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures);
+        AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures, lighting);
     }
 }
 
@@ -457,7 +520,7 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
     const bool has_cam = frame.camera.active;
     const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
-    AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures);
+    AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures, nullptr);
 }
 
 } // namespace client::internal

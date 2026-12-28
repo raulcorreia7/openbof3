@@ -21,7 +21,7 @@ TEST_CASE("launcher: TOML config round-trip preserves all gamer-first fields") {
     cfg.preset = "crt";
     cfg.difficulty = "challenge";
     cfg.vsync = "on";
-    cfg.ui_backend = "rml";
+    cfg.ui_backend = "document";
     cfg.dragon_tier = 12;
     cfg.fps = 120u;
     cfg.scale = 3u;
@@ -64,7 +64,7 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
 
     std::vector<std::string> raw_args = {
         "launcher", "--difficulty", "overdrive", "--dragon-tier=15", "--widescreen", "--fullscreen", "--scale",
-        "3",        "--ui-backend", "rml",       "--print-command",
+        "3",        "--ui-backend", "document",  "--print-command",
     };
     std::vector<char*> argv{};
     argv.reserve(raw_args.size());
@@ -78,7 +78,7 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     CHECK(cfg.widescreen);
     CHECK(cfg.fullscreen);
     CHECK(cfg.scale == 3u);
-    CHECK(cfg.ui_backend == "rml");
+    CHECK(cfg.ui_backend == "document");
 
     const auto args = launcher::BuildClientArgs(cfg, "/bin/client");
     REQUIRE(!args.empty());
@@ -98,7 +98,7 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     CHECK(has_pair("--internal-res", "3"));
     CHECK(has_pair("--scale", "integer"));
     CHECK(has("--fullscreen"));
-    CHECK(has_pair("--ui-backend", "rml"));
+    CHECK(has_pair("--ui-backend", "document"));
 }
 
 TEST_CASE("launcher: Win32 CreateProcessW argument quoting escapes spaces, quotes, and backslashes") {
