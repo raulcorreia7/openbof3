@@ -1003,6 +1003,189 @@ bool SettingsRegistry::Apply(ClientSettings& settings, StrView assignment, Str* 
     return true;
 }
 
+namespace internal {
+
+[[nodiscard]] DynamicSettingValue NormalizeDefaultForSpec(const SettingSpec& spec, const DynamicSettingValue& raw) {
+    switch (spec.kind) {
+    case SettingKind::Bool:
+        if (const auto* b = std::get_if<bool>(&raw)) return *b;
+        return false;
+    case SettingKind::IntRange: {
+        const i64 val = std::get_if<i32>(&raw) != nullptr ? static_cast<i64>(*std::get_if<i32>(&raw))
+                                                          : static_cast<i64>(spec.int_min);
+        return NormalizeSettingInt(spec, val);
+    }
+    case SettingKind::FloatRange: {
+        const f32 val = std::get_if<f32>(&raw) != nullptr ? *std::get_if<f32>(&raw) : spec.float_min;
+        return std::isfinite(val) ? std::clamp(val, spec.float_min, spec.float_max) : spec.float_min;
+    }
+    case SettingKind::Choice:
+        if (const auto* i = std::get_if<i32>(&raw)) {
+            if (const Opt<i32> matched = MatchChoiceValue(spec, static_cast<i64>(*i))) return *matched;
+        }
+        if (const auto* s = std::get_if<Str>(&raw)) {
+            if (const Opt<i32> matched = MatchChoiceToken(spec, *s)) return *matched;
+        }
+        return spec.choices.empty() ? i32{0} : spec.choices.front().value;
+    case SettingKind::String:
+        if (const auto* s = std::get_if<Str>(&raw)) return *s;
+        return Str{};
+    case SettingKind::StringList:
+        if (const auto* sv = std::get_if<std::vector<Str>>(&raw)) return *sv;
+        return std::vector<Str>{};
+    }
+    return std::monostate{};
+}
+
+[[nodiscard]] bool BuildModSettingSpec(StrView owner_pack, u32 owner_pack_id, u64 generation,
+                                       const ModSettingDescriptor& desc, SettingSpec& out) {
+    if (desc.key.empty()) return false;
+    if (desc.kind == SettingKind::IntRange && desc.min_int > desc.max_int) return false;
+    if (desc.kind == SettingKind::FloatRange &&
+        (!std::isfinite(desc.min_float) || !std::isfinite(desc.max_float) || desc.min_float > desc.max_float)) {
+        return false;
+    }
+    if (desc.kind == SettingKind::Choice && desc.allowed_values.empty()) return false;
+
+    SettingSpec spec{};
+    if (!desc.section.empty()) {
+        spec.section = desc.section;
+        spec.key = desc.key;
+        spec.id = desc.section + "." + desc.key;
+    } else if (const usize dot = desc.key.find('.'); dot != StrView::npos) {
+        spec.id = desc.key;
+        spec.section = desc.key.substr(0u, dot);
+        spec.key = desc.key.substr(dot + 1u);
+    } else {
+        spec.section = Str{owner_pack};
+        spec.key = desc.key;
+        spec.id = Str{owner_pack} + "." + desc.key;
+    }
+    if (spec.id.empty() || spec.key.empty()) return false;
+
+    spec.kind = desc.kind;
+    spec.label = desc.label;
+    spec.help = desc.help;
+    spec.int_min = desc.min_int;
+    spec.int_max = desc.max_int;
+    spec.int_step = std::max(1, desc.step_int);
+    spec.float_min = desc.min_float;
+    spec.float_max = desc.max_float;
+    spec.float_step = (std::isfinite(desc.step_float) && desc.step_float > 0.0f) ? desc.step_float : kDefaultFloatStep;
+    spec.choices = desc.allowed_values;
+    spec.default_value = NormalizeDefaultForSpec(spec, desc.default_value);
+    spec.owner_pack_id = owner_pack_id;
+    spec.generation = generation;
+    out = std::move(spec);
+    return true;
+}
+
+[[nodiscard]] bool BuildModSettingSpecs(StrView owner_pack, u32 owner_pack_id, u64 generation,
+                                        Span<const ModSettingDescriptor> specs, const SettingsRegistry& registry,
+                                        std::vector<SettingSpec>& out) {
+    out.clear();
+    out.reserve(specs.size());
+    for (const ModSettingDescriptor& desc : specs) {
+        SettingSpec spec{};
+        if (!BuildModSettingSpec(owner_pack, owner_pack_id, generation, desc, spec)) return false;
+        if (std::ranges::find(out, spec.id, &SettingSpec::id) != out.end()) return false;
+        if (const SettingSpec* existing = registry.Find(spec.id);
+            existing != nullptr && existing->owner_pack_id != owner_pack_id) {
+            return false;
+        }
+        out.push_back(std::move(spec));
+    }
+    return true;
+}
+
+[[nodiscard]] DynamicSettingValue CoerceUnknownToml(const SettingSpec& spec, const UnknownTomlValue& raw) {
+    switch (spec.kind) {
+    case SettingKind::Bool:
+        if (const auto* b = std::get_if<bool>(&raw)) return *b;
+        break;
+    case SettingKind::IntRange:
+        if (const auto* i = std::get_if<i64>(&raw)) return NormalizeSettingInt(spec, *i);
+        break;
+    case SettingKind::FloatRange:
+        if (const auto* f = std::get_if<f64>(&raw); f != nullptr && std::isfinite(*f)) {
+            return std::clamp(static_cast<f32>(*f), spec.float_min, spec.float_max);
+        }
+        if (const auto* i = std::get_if<i64>(&raw)) {
+            return std::clamp(static_cast<f32>(*i), spec.float_min, spec.float_max);
+        }
+        break;
+    case SettingKind::Choice:
+        if (const auto* i = std::get_if<i64>(&raw)) {
+            if (const Opt<i32> matched = MatchChoiceValue(spec, *i)) return *matched;
+        }
+        if (const auto* s = std::get_if<Str>(&raw)) {
+            if (const Opt<i32> matched = MatchChoiceToken(spec, *s)) return *matched;
+        }
+        break;
+    case SettingKind::String:
+        if (const auto* s = std::get_if<Str>(&raw)) return *s;
+        break;
+    case SettingKind::StringList:
+        if (const auto* sv = std::get_if<std::vector<Str>>(&raw)) return *sv;
+        break;
+    }
+    return NormalizeDefaultForSpec(spec, spec.default_value);
+}
+
+void ReconcileDynamicSettingValue(const SettingSpec& spec, ClientSettings& settings) {
+    const auto dyn_it = std::ranges::find(settings.dynamic_values, spec.id, &DynamicSettingEntry::id);
+    if (dyn_it != settings.dynamic_values.end()) {
+        dyn_it->value = NormalizeDefaultForSpec(spec, dyn_it->value);
+        return;
+    }
+    const StrView section = SettingConfigSection(spec);
+    const StrView key = SettingConfigKey(spec);
+    const auto unk_it =
+        std::ranges::find_if(settings.preserved_unknown_toml, [section, key](const UnknownTomlEntry& e) {
+            return e.section == section && e.key == key;
+        });
+    if (unk_it == settings.preserved_unknown_toml.end()) return;
+    StoreDynamicValue(settings, spec.id, CoerceUnknownToml(spec, unk_it->value));
+    settings.preserved_unknown_toml.erase(unk_it);
+}
+
+} // namespace internal
+
+bool SettingsRegistry::SyncOwnedModSettings(StrView owner_pack, u64 generation, Span<const ModSettingDescriptor> specs,
+                                            ClientSettings* settings) {
+    if (owner_pack.empty()) return false;
+    const u32 owner_pack_id = SettingOwnerPackId(owner_pack);
+
+    std::vector<SettingSpec> built;
+    if (!internal::BuildModSettingSpecs(owner_pack, owner_pack_id, generation, specs, *this, built)) {
+        return false;
+    }
+
+    std::vector<u64> existing_generations;
+    for (const auto& spec : m_owned_specs) {
+        if (spec == nullptr || spec->owner_pack_id != owner_pack_id) continue;
+        if (std::ranges::find(existing_generations, spec->generation) == existing_generations.end()) {
+            existing_generations.push_back(spec->generation);
+        }
+    }
+    for (const u64 old_gen : existing_generations) {
+        (void)RemoveByOwner(owner_pack_id, old_gen);
+    }
+
+    for (SettingSpec& spec : built) {
+        (void)RegisterOwnedSpec(std::move(spec), owner_pack_id, generation);
+    }
+
+    if (settings != nullptr) {
+        for (const SettingSpec* spec : m_specs) {
+            if (spec != nullptr && spec->owner_pack_id == owner_pack_id && spec->generation == generation) {
+                internal::ReconcileDynamicSettingValue(*spec, *settings);
+            }
+        }
+    }
+    return true;
+}
+
 Span<const SettingSpec> BuiltinSettingSpecs() noexcept {
     return internal::GetBuiltinTables().specs;
 }

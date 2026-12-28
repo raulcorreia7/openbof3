@@ -350,23 +350,31 @@ TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown and EmitDts match implemen
     CHECK(md.find("## Rule stages") != Str::npos);
     CHECK(md.find("## Sandbox globals") != Str::npos);
     CHECK(md.find("| `data` |") != Str::npos);
+    CHECK(md.find("| `settings` |") != Str::npos);
+    CHECK(md.find("| `util` |") != Str::npos);
+    CHECK(md.find("| `script` |") != Str::npos);
+    CHECK(md.find("| `remote` |") != Str::npos);
+    CHECK(md.find("| `commands` |") != Str::npos);
+    CHECK(md.find("| `storage` |") != Str::npos);
+    CHECK(md.find("| `gui` |") != Str::npos);
     CHECK(md.find("| `events` |") != Str::npos);
     CHECK(md.find("| `rules` |") != Str::npos);
     CHECK(md.find("| `systems` |") != Str::npos);
     CHECK(md.find("| `saves` |") != Str::npos);
-    CHECK(md.find("| `script` |") == Str::npos);
-    CHECK(md.find("| `remote` |") == Str::npos);
 
     const Str dts = LuauHost::EmitDts(world, "Test SDK");
     REQUIRE(LuauHost::ValidateLuauSyntax(dts).has_value());
+    CHECK(dts.find("Luau 0.751") != Str::npos);
     CHECK(dts.find("export type DataApi = {") != Str::npos);
+    CHECK(dts.find("read raw: PrototypeRawMap") != Str::npos);
+    CHECK(dts.find("export type SettingsApi = {") != Str::npos);
+    CHECK(dts.find("export type UtilApi = {") != Str::npos);
+    CHECK(dts.find("export type ScriptApi = {") != Str::npos);
+    CHECK(dts.find("export type RemoteApi = {") != Str::npos);
+    CHECK(dts.find("export type CommandsApi = {") != Str::npos);
+    CHECK(dts.find("export type StorageTable =") != Str::npos);
+    CHECK(dts.find("export type GuiApi = {") != Str::npos);
     CHECK(dts.find("export type SystemsApi = {") != Str::npos);
-    CHECK(dts.find("raw: PrototypeRawMap") == Str::npos);
-    CHECK(dts.find("ScriptApi") == Str::npos);
-    CHECK(dts.find("RemoteApi") == Str::npos);
-    CHECK(dts.find("SettingsApi") == Str::npos);
-    CHECK(dts.find("StorageMap") == Str::npos);
-    CHECK(dts.find("GameApi") == Str::npos);
 }
 
 TEST_CASE("luau_extensibility: Stage 1 supports safe require, host functions, nested prototypes, rebuild, and freeze") {
@@ -584,6 +592,520 @@ TEST_CASE("luau_extensibility: systems.replace and systems.wrap compose and set_
     REQUIRE(trace.size() == 2u);
     CHECK(trace[0] == "native_alpha");
     CHECK(trace[1] == "native_beta");
+}
+
+TEST_CASE("luau_extensibility: Stage 0 settings forbid reads, freeze startup, and isolate runtime-per-user") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    // Reading settings during Stage 0 must fail cleanly.
+    ModScriptSet bad_stage0{};
+    bad_stage0.mod_id = "bad_s0";
+    bad_stage0.settings_luau = R"luau(
+        local _ = settings.startup
+    )luau";
+    auto bad_res = luau.RunStage0Settings(Span<const ModScriptSet>{&bad_stage0, 1u});
+    REQUIRE_FALSE(bad_res.has_value());
+    CHECK(bad_res.error().message.contains("Stage 0"));
+
+    ModScriptSet mod_a{};
+    mod_a.mod_id = "pack_a";
+    mod_a.version = "1.0.0";
+    mod_a.settings_luau = R"luau(
+        data.extend({
+            { type = "bool-setting", id = "hard_mode", scope = "startup", default_value = false, order = "a" },
+            { type = "int-setting", id = "xp_mult", scope = "startup", default_value = 2, min_value = 1, max_value = 10, order = "b" },
+            { type = "double-setting", id = "drop_rate", scope = "runtime-global", default_value = 1.0, min_value = 0.5, max_value = 5.0, order = "c" },
+            { type = "string-setting", id = "hud_theme", scope = "runtime-per-user", default_value = "amber", allowed_values = { "amber", "slate" }, order = "d" },
+        })
+    )luau";
+    mod_a.settings_updates_luau = R"luau(
+        assert(data.patch("int-setting", "xp_mult", { default_value = 3 }) == true)
+    )luau";
+    mod_a.settings_final_fixes_luau = R"luau(
+        local rec = data.get("int-setting", "xp_mult")
+        assert(rec ~= nil and rec.default_value == 3)
+    )luau";
+    mod_a.data_luau = R"luau(
+        assert(settings.startup["hard_mode"].value == true)
+        assert(settings.startup["xp_mult"].value == 5)
+        -- Stage 1 must not read runtime-global or runtime-per-user settings or mutate startup.
+        local ok_global = pcall(function() return settings.global end)
+        assert(not ok_global)
+        local ok_user = pcall(function() return settings.player end)
+        assert(not ok_user)
+        local ok_mut = pcall(function() settings.startup["xp_mult"].value = 99 end)
+        assert(not ok_mut)
+
+        data.extend({
+            { type = "rule_cfg", id = "difficulty", mult = settings.startup["xp_mult"].value, hard = settings.startup["hard_mode"].value },
+        })
+    )luau";
+    mod_a.control_luau = R"luau(
+        assert(settings.startup["hard_mode"].value == true)
+        assert(settings.global["drop_rate"].value == 2.5)
+        local ok_user = pcall(function() return settings.player end)
+        assert(not ok_user)
+        local ok_per_user = pcall(function() return settings.per_user end)
+        assert(not ok_per_user)
+        commands.add_command("read_drop", "read drop_rate", function()
+            return tostring(settings.global["drop_rate"].value)
+        end)
+    )luau";
+
+    ModSettingValues overrides;
+    overrides["hard_mode"] = true;
+    overrides["xp_mult"] = i64{5};
+    overrides["drop_rate"] = 2.5;
+    overrides["hud_theme"] = Str{"slate"};
+
+    PrototypeDb base{};
+    const std::array<ModScriptSet, 1> mods{mod_a};
+    auto res = luau.RunAllStagesAtomic(base, mods, overrides);
+    REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
+
+    CHECK(luau.Settings().startup_frozen);
+    REQUIRE(luau.Settings().FindStartup("xp_mult") != nullptr);
+    CHECK(std::get<i64>(*luau.Settings().FindStartup("xp_mult")) == 5);
+    REQUIRE(luau.Settings().FindRuntimePerUser("hud_theme") != nullptr);
+    CHECK(std::get<Str>(*luau.Settings().FindRuntimePerUser("hud_theme")) == "slate");
+    const auto* cfg = luau.Prototypes().find("rule_cfg", "difficulty");
+    REQUIRE(cfg != nullptr);
+    CHECK(cfg->numbers.at("mult") == doctest::Approx(5.0));
+    CHECK(cfg->flags.at("hard"));
+
+    // Mutating runtime-per-user MUST NOT change SimulationIdentity.
+    const SimulationIdentity id_before = luau.Identity();
+    CHECK_FALSE(id_before.IsZero());
+    REQUIRE(luau.SetRuntimePerUserSetting("hud_theme", Str{"amber"}).has_value());
+    CHECK(luau.Identity() == id_before);
+    CHECK_FALSE(luau.SetRuntimePerUserSetting("hud_theme", Str{"invalid_theme"}).has_value());
+
+    // Mutating runtime-global MUST update SimulationIdentity and be visible in control scripts.
+    REQUIRE(luau.SetRuntimeGlobalSetting("drop_rate", 4.0).has_value());
+    CHECK(luau.Identity() != id_before);
+    auto cmd_out = luau.ExecuteCommand("read_drop");
+    REQUIRE(cmd_out.has_value());
+    CHECK(*cmd_out == "4");
+}
+
+TEST_CASE("luau_extensibility: Stage 1 base seed, data.raw, util.deepcopy, deep-merge, collisions, registry, and "
+          "atomic rollback") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    // Seed base defaults before Stage 1 runs.
+    PrototypeDb base{};
+    PrototypeRecord base_sword{};
+    base_sword.category = "weapon";
+    base_sword.id = "steel_blade";
+    base_sword.numbers["power"] = 20.0;
+    base_sword.strings["rarity"] = "common";
+    {
+        PrototypeTree& t = base_sword.tree;
+        u32 atk_off = 0u, atk_len = 0u, crit_off = 0u, crit_len = 0u;
+        t.AppendString("atk", atk_off, atk_len);
+        t.AppendString("crit", crit_off, crit_len);
+        t.nodes.push_back(PrototypeNode{.kind = PrototypeNodeKind::Number, .number_value = 10.0});
+        t.nodes.push_back(PrototypeNode{.kind = PrototypeNodeKind::Number, .number_value = 5.0});
+        t.table_entries.push_back(PrototypeTableEntry{atk_off, atk_len, 0u});
+        t.table_entries.push_back(PrototypeTableEntry{crit_off, crit_len, 1u});
+        t.nodes.push_back(PrototypeNode{.kind = PrototypeNodeKind::Table, .child_offset = 0u, .child_count = 2u});
+        base_sword.nested["stats"] = 2u;
+    }
+    base.Upsert(std::move(base_sword), "base");
+
+    ModScriptSet mod_a{};
+    mod_a.mod_id = "pack_a";
+    mod_a.version = "1.0.0";
+    mod_a.data_luau = R"luau(
+        -- data.raw exposes seeded base defaults as read/clone views.
+        local sword = data.raw.weapon.steel_blade
+        assert(sword ~= nil and sword.power == 20 and sword.stats.atk == 10 and sword.stats.crit == 5)
+        -- util.deepcopy creates an independent clone (including nested tables).
+        local clone = util.deepcopy(sword)
+        clone.id = "mythril_blade"
+        clone.power = 55
+        clone.stats.atk = 35
+        data.extend({ clone })
+
+        -- data.raw is read-only.
+        local ok_ro = pcall(function() data.raw.weapon = {} end)
+        assert(not ok_ro)
+
+        -- Iterating data.raw sees categories.
+        local seen_weapon = false
+        for cat, items in data.raw do
+            if cat == "weapon" and items.mythril_blade ~= nil then
+                seen_weapon = true
+            end
+        end
+        assert(seen_weapon)
+    )luau";
+    mod_a.data_updates_luau = R"luau(
+        -- Recursive data.patch deep-merge preserves sibling nested keys (crit = 5) while updating atk.
+        assert(data.patch("weapon", "steel_blade", { stats = { atk = 25, bonus = 3 } }) == true)
+    )luau";
+    mod_a.data_final_fixes_luau = R"luau(
+        local s = data.get("weapon", "steel_blade")
+        assert(s ~= nil and s.stats.atk == 25 and s.stats.crit == 5 and s.stats.bonus == 3)
+        -- Overwriting an existing prototype logs a collision diagnostic.
+        data.extend({ { type = "weapon", id = "mythril_blade", power = 60 } })
+    )luau";
+    mod_a.control_luau = R"luau(
+        assert(data.numeric_id("weapon", "steel_blade") ~= nil)
+        assert(data.numeric_id("weapon", "mythril_blade") ~= nil)
+        commands.add_command("ver", "version", function() return "v1" end)
+        gui.add(gui.root("top"), { type = "label", caption = "v1_hud" })
+    )luau";
+
+    const std::array<ModScriptSet, 1> mods_v1{mod_a};
+    auto r1 = luau.RunAllStagesAtomic(base, mods_v1);
+    REQUIRE_MESSAGE(r1.has_value(), (r1 ? "" : r1.error().message.c_str()));
+
+    REQUIRE(luau.Prototypes().Collisions().size() == 1u);
+    CHECK(luau.Prototypes().Collisions()[0].category == "weapon");
+    CHECK(luau.Prototypes().Collisions()[0].id == "mythril_blade");
+    CHECK(luau.Prototypes().Collisions()[0].previous_owner == "pack_a");
+
+    const Opt<u32> steel_id = luau.RegistryMap().FindNumericId("weapon", "steel_blade");
+    const Opt<u32> mythril_id = luau.RegistryMap().FindNumericId("weapon", "mythril_blade");
+    REQUIRE(steel_id.has_value());
+    REQUIRE(mythril_id.has_value());
+    CHECK(*steel_id != *mythril_id);
+    const SimulationIdentity v1_identity = luau.Identity();
+
+    // Failing in Stage 2 Control MUST leave ALL v1 state (prototypes, settings, registry, identity, commands, GUI) 100%
+    // untouched!
+    ModScriptSet broken_v2 = mod_a;
+    broken_v2.version = "2.0.0";
+    broken_v2.data_final_fixes_luau = R"luau(
+        data.extend({ { type = "weapon", id = "phantom_blade", power = 999 } })
+    )luau";
+    broken_v2.control_luau = R"luau(
+        commands.add_command("ver", "version", function() return "v2_BROKEN" end)
+        gui.add(gui.root("top"), { type = "label", caption = "BROKEN_HUD" })
+        error("stage2 boom")
+    )luau";
+    const std::array<ModScriptSet, 1> mods_broken{broken_v2};
+    auto r_fail = luau.RunAllStagesAtomic(base, mods_broken);
+    REQUIRE_FALSE(r_fail.has_value());
+    CHECK(luau.Prototypes().find("weapon", "phantom_blade") == nullptr);
+    CHECK(luau.Identity() == v1_identity);
+    CHECK(luau.RegistryMap().FindNumericId("weapon", "phantom_blade") == std::nullopt);
+    CHECK(luau.ExecuteCommand("ver").value_or("") == "v1");
+    REQUIRE(luau.GuiTree().OwnedNodeCount("pack_a") == 1u);
+    CHECK(luau.GuiTree().OwnedNodes("pack_a")[0]->caption == "v1_hud");
+
+    // Removing pack_a preserves its tombstoned numeric IDs; re-adding restores the exact same numeric IDs!
+    const std::vector<ModScriptSet> empty_mods{};
+    REQUIRE(luau.RunAllStagesAtomic(base, empty_mods).has_value());
+    CHECK(luau.GuiTree().OwnedNodeCount("pack_a") == 0u);
+    CHECK(luau.RegistryMap().FindNumericId("weapon", "mythril_blade") == mythril_id);
+    CHECK_FALSE(luau.RegistryMap().IsActive("weapon", "mythril_blade"));
+    CHECK(luau.RegistryMap().IsActive("weapon", "steel_blade"));
+
+    REQUIRE(luau.RunAllStagesAtomic(base, mods_v1).has_value());
+    CHECK(luau.RegistryMap().FindNumericId("weapon", "mythril_blade") == mythril_id);
+    CHECK(luau.RegistryMap().IsActive("weapon", "mythril_blade"));
+}
+
+TEST_CASE("luau_extensibility: Stage 2 script lifecycle hooks (on_init, read-only on_load, on_configuration_changed, "
+          "on_nth_tick)") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    ModScriptSet mod{};
+    mod.mod_id = "life_mod";
+    mod.version = "1.0.0";
+    mod.control_luau = R"luau(
+        local runtime_cache = 0
+        script.on_init(function()
+            storage.initialized = true
+            storage.nested = { count = 7 }
+        end)
+        script.on_load(function()
+            -- Reading storage is allowed in on_load.
+            runtime_cache = storage.nested.count
+            -- Mutations during on_load MUST be blocked!
+            local ok_storage = pcall(function() storage.initialized = false end)
+            assert(not ok_storage, "storage mutation must fail in on_load")
+            local ok_nested = pcall(function() storage.nested.count = 99 end)
+            assert(not ok_nested, "nested storage mutation must fail in on_load")
+            local ok_saves = pcall(function() saves.set("bad", "1") end)
+            assert(not ok_saves, "saves.set must fail in on_load")
+            local ok_ev = pcall(function() events.emit("bad", 1) end)
+            assert(not ok_ev, "events.emit must fail in on_load")
+            local ok_gui = pcall(function() gui.add(gui.root("top"), { type = "label" }) end)
+            assert(not ok_gui, "gui.add must fail in on_load")
+        end)
+        script.on_configuration_changed(function(ev)
+            local ch = ev.mod_changes["life_mod"]
+            if ch ~= nil then
+                storage.migration = (ch.old_version or "none") .. "->" .. (ch.new_version or "none")
+            end
+            storage.startup_changed = ev.mod_startup_settings_changed
+        end)
+        script.on_nth_tick(3, function(ev)
+            storage.nth_hits = (storage.nth_hits or 0) + 1
+            storage.last_tick = ev.tick
+        end)
+        commands.add_command("probe", "probe state", function()
+            return tostring(runtime_cache) .. ":" .. tostring(storage.nth_hits or 0) .. ":" .. tostring(storage.last_tick or 0) .. ":" .. tostring(storage.migration or "")
+        end)
+    )luau";
+
+    PrototypeDb base{};
+    const std::array<ModScriptSet, 1> v1{mod};
+    REQUIRE(luau.RunAllStagesAtomic(base, v1).has_value());
+    REQUIRE(luau.DispatchOnInit().has_value());
+    REQUIRE(luau.DispatchOnLoad().has_value());
+
+    // Advance 7 ticks: on_nth_tick(3) fires on ticks 3 and 6 (2 hits, last_tick = 6).
+    for (int i = 0; i < 7; ++i) world.Tick(1.0 / 60.0);
+    CHECK(luau.CurrentTick() == 7u);
+
+    // Dispatch configuration changed event with version upgrade diff.
+    ConfigurationChangeData diff{};
+    diff.mod_changes.push_back(ModChangeEntry{"life_mod", Str{"1.0.0"}, Str{"1.1.0"}});
+    diff.startup_settings_changed = true;
+    REQUIRE(luau.DispatchOnConfigurationChanged(diff).has_value());
+
+    auto probe = luau.ExecuteCommand("probe");
+    REQUIRE(probe.has_value());
+    CHECK(*probe == "7:2:6:1.0.0->1.1.0");
+}
+
+TEST_CASE("luau_extensibility: bounded versioned storage codec and backwards-compatible legacy KV decode") {
+    SimRuntime world;
+    // 1. Seed a legacy flat KV blob directly in SimRuntime::ModSaves().
+    const Str legacy_blob = "3:key5:value\n";
+    world.ModSaves().Set("legacy_mod", std::as_bytes(std::span(legacy_blob)));
+
+    {
+        LuauHost luau{world};
+        REQUIRE(luau.EvalModChunk("legacy_mod", "read_legacy", R"luau(
+            assert(saves.get("key") == "value")
+            assert(storage.key == "value")
+            -- Upgrade to structured storage with nested tables, arrays, bools, and numbers.
+            storage.stats = { hp = 120, mp = 45.5, alive = true }
+            storage.bag = { "herb", "tonic", "elixir" }
+        )luau")
+                    .has_value());
+        REQUIRE(luau.TryPersistModSaves().has_value());
+    }
+
+    // 2. Round-trip into a brand new LuauHost sharing world.ModSaves().
+    {
+        LuauHost luau2{world};
+        REQUIRE(luau2
+                    .EvalModChunk("legacy_mod", "verify_roundtrip", R"luau(
+            assert(saves.get("key") == "value")
+            assert(storage.key == "value")
+            assert(storage.stats.hp == 120 and storage.stats.mp == 45.5 and storage.stats.alive == true)
+            assert(#storage.bag == 3 and storage.bag[1] == "herb" and storage.bag[3] == "elixir")
+        )luau")
+                    .has_value());
+    }
+
+    // 3. Enforce depth <= 16, nodes <= 4096, bytes <= 256 KiB, and reject functions/cycles.
+    {
+        LuauHost luau3{world};
+        REQUIRE(luau3
+                    .EvalModChunk("deep_mod", "deep", R"luau(
+            local cur = storage
+            for i = 1, 20 do
+                cur.next = {}
+                cur = cur.next
+            end
+        )luau")
+                    .has_value());
+        auto deep_err = luau3.SerializeModStorage("deep_mod");
+        REQUIRE_FALSE(deep_err.has_value());
+        CHECK(deep_err.error().message.contains("depth"));
+
+        REQUIRE(luau3
+                    .EvalModChunk("big_mod", "big", R"luau(
+            storage.blob = string.rep("x", 300000)
+        )luau")
+                    .has_value());
+        auto size_err = luau3.SerializeModStorage("big_mod");
+        REQUIRE_FALSE(size_err.has_value());
+        CHECK(size_err.error().message.contains("256 KiB"));
+
+        REQUIRE(luau3
+                    .EvalModChunk("fn_mod", "fn", R"luau(
+            storage.bad = function() return 1 end
+        )luau")
+                    .has_value());
+        auto fn_err = luau3.SerializeModStorage("fn_mod");
+        REQUIRE_FALSE(fn_err.has_value());
+    }
+}
+
+TEST_CASE("luau_extensibility: remote RPC allowlist, marshaling isolation, recursion depth <= 8, and deterministic "
+          "math.random") {
+    SimRuntime world;
+    LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
+
+    REQUIRE(luau.EvalModChunk("provider", "control.luau", R"luau(
+        remote.add_interface("calc", {
+            add_and_tag = function(tbl, delta)
+                tbl.value = tbl.value + delta
+                return { total = tbl.value, ok = true }
+            end,
+            recurse = function(n)
+                if n <= 0 then return 0 end
+                return 1 + remote.call("calc", "recurse", n - 1)
+            end,
+            spin = function()
+                while true do end
+            end,
+        })
+    )luau")
+                .has_value());
+
+    REQUIRE(luau.EvalModChunk("caller", "control.luau", R"luau(
+        local ifaces = remote.interfaces()
+        assert(ifaces.calc ~= nil and ifaces.calc.add_and_tag == true)
+
+        -- Table marshaling clones inputs so provider mutations do not leak back to caller.
+        local payload = { value = 10 }
+        local res = remote.call("calc", "add_and_tag", payload, 5)
+        assert(res.total == 15 and res.ok == true)
+        assert(payload.value == 10, "remote.call must marshal table copies")
+
+        -- Non-allowlisted method and function args must be rejected.
+        assert(not pcall(function() remote.call("calc", "hidden_method") end))
+        assert(not pcall(function() remote.call("calc", "add_and_tag", function() end, 1) end))
+
+        -- Recursion depth <= 8 succeeds for depth 8 and fails for depth 9.
+        assert(remote.call("calc", "recurse", 7) == 7)
+        local ok_deep = pcall(function() remote.call("calc", "recurse", 9) end)
+        assert(not ok_deep, "remote.call recursion depth > 8 must fail")
+
+        -- Cross-mod remove_interface is denied.
+        assert(remote.remove_interface("calc") == false)
+    )luau")
+                .has_value());
+
+    // Instruction quota is enforced across remote.call and terminates the caller chunk cleanly.
+    auto spin_res = luau.EvalModChunk("caller", "spin_check.luau", R"luau(
+        remote.call("calc", "spin")
+    )luau");
+    REQUIRE_FALSE(spin_res.has_value());
+    CHECK(spin_res.error().message.contains("quota"));
+    // Host remains healthy after quota termination.
+    REQUIRE(luau.EvalModChunk("caller", "after_spin.luau", R"luau(
+        assert(remote.call("calc", "recurse", 2) == 2)
+    )luau")
+                .has_value());
+
+    // Deterministic math.random & blocked math.randomseed/os/io.
+    SimRuntime w1;
+    SimRuntime w2;
+    LuauHost h1{w1};
+    LuauHost h2{w2};
+    h1.SeedRng(123456789ULL);
+    h2.SeedRng(123456789ULL);
+    constexpr StrView kRngScript = R"luau(
+        assert(os == nil and io == nil and math.randomseed == nil)
+        local out = {}
+        for i = 1, 8 do
+            table.insert(out, tostring(math.random(1, 10000)))
+        end
+        table.insert(out, tostring(math.random()))
+        saves.set("seq", table.concat(out, ","))
+    )luau";
+    REQUIRE(h1.EvalModChunk("rng", "rng.luau", kRngScript).has_value());
+    REQUIRE(h2.EvalModChunk("rng", "rng.luau", kRngScript).has_value());
+    REQUIRE(w1.ModSaves().get("rng").has_value());
+    REQUIRE(w2.ModSaves().get("rng").has_value());
+    CHECK(std::ranges::equal(*w1.ModSaves().get("rng"), *w2.ModSaves().get("rng")));
+}
+
+TEST_CASE("luau_extensibility: pure-data ModGuiTree, generation-checked events, and auto-teardown on reload") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    const Str v1 = R"luau(
+        local top = gui.root("top")
+        local frame = gui.add(top, { type = "frame", name = "hud", caption = "Panel" })
+        local flow = gui.add(frame, { type = "flow", horizontal = true })
+        local lbl = gui.add(flow, { type = "label", caption = "Ready" })
+        local btn = gui.add(flow, { type = "button", name = "go", caption = "Go" })
+        local sld = gui.add(flow, { type = "slider", value = 0.5, min_value = 0, max_value = 1 })
+        local bar = gui.add(flow, { type = "progress_bar", value = 0.25 })
+        local tbl = gui.add(frame, { type = "table", column_count = 3 })
+        local scr = gui.add(frame, { type = "scroll_pane" })
+        assert(gui.set(lbl, { caption = "Updated" }) == true)
+        assert(gui.destroy(scr) == true)
+        gui.on_click(function(ev)
+            saves.set("clicked", tostring(ev.node_id) .. "@gen" .. tostring(ev.reload_generation))
+        end)
+        gui.on_value_changed(function(ev)
+            saves.set("slider", tostring(ev.value))
+        end)
+        saves.set("btn_id", tostring(btn))
+        saves.set("sld_id", tostring(sld))
+        saves.set("bar_id", tostring(bar))
+        saves.set("tbl_id", tostring(tbl))
+    )luau";
+
+    REQUIRE(luau.EvalModChunk("gui_mod", "control.luau", v1).has_value());
+    CHECK(luau.GuiTree().OwnedNodeCount("gui_mod") == 7u);
+    const auto nodes_v1 = luau.GuiTree().OwnedNodes("gui_mod");
+    u64 btn_id = 0u;
+    u64 sld_id = 0u;
+    for (const ModGuiNode* n : nodes_v1) {
+        if (n->type == ModGuiNodeType::Button) btn_id = n->id;
+        if (n->type == ModGuiNodeType::Slider) sld_id = n->id;
+        CHECK(n->reload_generation == 0u);
+    }
+    REQUIRE(btn_id != 0u);
+    REQUIRE(sld_id != 0u);
+
+    auto click_ok = luau.DispatchGuiEvent(ModGuiEvent{btn_id, "gui_mod", 0u, ModGuiEventKind::Click, 0.0, ""});
+    REQUIRE(click_ok.has_value());
+    CHECK(*click_ok == true);
+    auto val_ok = luau.DispatchGuiEvent(ModGuiEvent{sld_id, "gui_mod", 0u, ModGuiEventKind::ValueChanged, 0.75, ""});
+    REQUIRE(val_ok.has_value());
+    CHECK(*val_ok == true);
+    REQUIRE(luau.EvalModChunk("gui_mod", "chk1", "assert(saves.get('slider') == '0.75')").has_value());
+
+    // Failed reload rolls back GUI tree cleanly.
+    CHECK_FALSE(
+        luau.ReloadMod("gui_mod", "gui.add(gui.root('top'), { type = 'label' }); error('gui boom')").has_value());
+    CHECK(luau.GuiTree().OwnedNodeCount("gui_mod") == 7u);
+    CHECK(luau.GuiTree().Find(btn_id) != nullptr);
+
+    // Successful reload auto-tears down old nodes and bumps reload_generation to 1.
+    REQUIRE(luau.ReloadMod("gui_mod", R"luau(
+        local btn2 = gui.add(gui.root("center"), { type = "button", caption = "New" })
+        gui.on_click(function(ev)
+            saves.set("clicked_v2", tostring(ev.node_id) .. "@gen" .. tostring(ev.reload_generation))
+        end)
+    )luau")
+                .has_value());
+    CHECK(luau.ReloadGeneration("gui_mod") == 1u);
+    CHECK(luau.GuiTree().OwnedNodeCount("gui_mod") == 1u);
+    CHECK(luau.GuiTree().Find(btn_id) == nullptr);
+
+    // Stale generation-0 GUI events MUST be rejected cleanly!
+    const u64 btn2_id = luau.GuiTree().OwnedNodes("gui_mod")[0]->id;
+    auto stale_old_node = luau.DispatchGuiEvent(ModGuiEvent{btn_id, "gui_mod", 0u, ModGuiEventKind::Click, 0.0, ""});
+    REQUIRE(stale_old_node.has_value());
+    CHECK(*stale_old_node == false);
+    auto stale_new_node_old_gen =
+        luau.DispatchGuiEvent(ModGuiEvent{btn2_id, "gui_mod", 0u, ModGuiEventKind::Click, 0.0, ""});
+    REQUIRE(stale_new_node_old_gen.has_value());
+    CHECK(*stale_new_node_old_gen == false);
+
+    // Current generation-1 event dispatches cleanly.
+    auto fresh_click = luau.DispatchGuiEvent(ModGuiEvent{btn2_id, "gui_mod", 1u, ModGuiEventKind::Click, 0.0, ""});
+    REQUIRE(fresh_click.has_value());
+    CHECK(*fresh_click == true);
+    REQUIRE(luau.EvalModChunk("gui_mod", "chk2", "assert(saves.get('clicked_v2') ~= nil)").has_value());
 }
 
 } // namespace

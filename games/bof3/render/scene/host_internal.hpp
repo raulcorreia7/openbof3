@@ -178,6 +178,8 @@ public:
     void CaptureReturnLocation() noexcept;
     [[nodiscard]] const bof3::party::DragonCatalog& Dragons() const noexcept;
     [[nodiscard]] const bof3::party::MasterRoster& Masters() const noexcept;
+    [[nodiscard]] const bof3::core::StableIdRegistry& StableIds() const noexcept;
+    [[nodiscard]] const sim::PrototypeDb& LivePrototypes() const noexcept;
     [[nodiscard]] bool EndingCreditsActive() const noexcept { return m_ending_credits_active; }
     [[nodiscard]] u32 EndingCreditsTicks() const noexcept { return m_ending_credits_ticks; }
     [[nodiscard]] party::PartyRoster& Roster() noexcept { return m_roster; }
@@ -303,6 +305,9 @@ private:
     void AttachContentFromServices(const sdk::HostServiceTable* services);
     [[nodiscard]] bool AttachCookedContentFromVfs(const sdk::HostServiceTable* services);
     void RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept;
+    void BuildRetailBaselineCatalog(sim::PrototypeDb& out_db, bof3::core::StableIdRegistry& out_ids) const;
+    void CommitLiveCatalog(sim::PrototypeDb catalog, bof3::core::StableIdRegistry ids);
+    void HydrateCatalogSubsystems();
     void InitializeModdingAndAudio(const sdk::HostServiceTable* services);
     void PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept;
     void CloseVideoStream(const sdk::HostServiceTable* services) noexcept;

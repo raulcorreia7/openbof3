@@ -1,5 +1,5 @@
 --!strict
--- Engine SDK Luau 0.750 strict ambient type definitions for luau-lsp and mods.
+-- Engine SDK Luau 0.751 strict ambient type definitions for luau-lsp and mods.
 -- Keep strictly in sync with engine/sim/script/luau_dts_emitter.cpp.
 
 export type StrID = number
@@ -12,6 +12,8 @@ export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
 export type PrototypePatch = { [string]: PrototypeValue }
+export type PrototypeCategoryMap = { [string]: PrototypeTable }
+export type PrototypeRawMap = { read [string]: PrototypeCategoryMap }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
 export type EventPayload = number | EventPayloadTable
@@ -27,6 +29,121 @@ export type PrototypeList = {
     read [number]: Prototype,
 }
 
+export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
+export type SettingValue = boolean | number | string
+export type SettingEntry = {
+    read value: SettingValue,
+}
+export type SettingReadMap = {
+    read [string]: SettingEntry,
+}
+
+export type SettingsApi = {
+    read startup: SettingReadMap,
+    read global: SettingReadMap,
+}
+
+export type UtilApi = {
+    deepcopy: <T>(value: T) -> T,
+}
+
+export type StorageValue = ScalarValue | StorageArray | StorageTable
+export type StorageArray = { StorageValue }
+export type StorageTable = { [string]: StorageValue }
+
+export type ModVersionChange = {
+    read old_version: string?,
+    read new_version: string?,
+}
+export type ModChangesMap = { [string]: ModVersionChange }
+export type ConfigurationChangeEvent = {
+    read mod_changes: ModChangesMap,
+    read mod_startup_settings_changed: boolean,
+}
+export type NthTickEvent = {
+    read tick: number,
+    read nth_tick: number,
+}
+
+export type LifecycleCallback = () -> ()
+export type ConfigurationChangedCallback = (event: ConfigurationChangeEvent) -> ()
+export type NthTickCallback = (event: NthTickEvent) -> ()
+
+export type ScriptApi = {
+    on_init: (fn: LifecycleCallback?) -> (),
+    on_load: (fn: LifecycleCallback?) -> (),
+    on_configuration_changed: (fn: ConfigurationChangedCallback?) -> (),
+    on_nth_tick: (interval: number, fn: NthTickCallback?) -> (),
+}
+
+export type RemoteValue = ScalarValue | RemoteTable | RemoteArray
+export type RemoteArray = { RemoteValue }
+export type RemoteTable = { [string]: RemoteValue }
+export type RemoteFn = (...RemoteValue) -> ...RemoteValue
+export type RemoteInterfaceMap = { [string]: RemoteFn }
+export type RemoteMethodAllowlist = { [string]: boolean }
+export type RemoteInterfacesTable = { [string]: RemoteMethodAllowlist }
+
+export type RemoteApi = {
+    add_interface: (name: string, methods: RemoteInterfaceMap) -> (),
+    remove_interface: (name: string) -> boolean,
+    call: (name: string, fnName: string, ...RemoteValue) -> ...RemoteValue,
+    interfaces: () -> RemoteInterfacesTable,
+}
+
+export type CommandInvocation = {
+    read name: string,
+    read parameter: string,
+}
+export type CommandCallback = (command: CommandInvocation) -> string?
+
+export type CommandsApi = {
+    add_command: (name: string, help: string, fn: CommandCallback) -> (),
+    remove_command: (name: string) -> boolean,
+}
+
+export type GuiAnchor = "top" | "left" | "center" | "right" | "screen"
+export type GuiNodeType = "frame" | "flow" | "label" | "button" | "slider" | "progress_bar" | "table" | "scroll_pane"
+export type GuiClearTarget = number | string
+
+export type GuiNodeProps = {
+    name: string?,
+    caption: string?,
+    tooltip: string?,
+    style: string?,
+    value: number?,
+    min_value: number?,
+    max_value: number?,
+    column_count: number?,
+    visible: boolean?,
+    enabled: boolean?,
+    horizontal: boolean?,
+}
+
+export type GuiNodeSpec = GuiNodeProps & {
+    type: GuiNodeType,
+}
+
+export type GuiEvent = {
+    read node_id: number,
+    read owner_mod: string,
+    read reload_generation: number,
+    read value: number,
+    read text: string,
+}
+
+export type GuiEventHandler = (event: GuiEvent) -> ()
+
+export type GuiApi = {
+    root: (anchor: GuiAnchor) -> number,
+    add: (parent: number, spec: GuiNodeSpec) -> number,
+    set: (id: number, props: GuiNodeProps) -> boolean,
+    destroy: (id: number) -> boolean,
+    clear: (target: GuiClearTarget?) -> (),
+    on_click: (fn: GuiEventHandler?) -> (),
+    on_value_changed: (fn: GuiEventHandler?) -> (),
+}
+
 export type EventHandler = (payload: EventPayload) -> ()
 export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
 export type SystemCallback = (dt: number) -> ()
@@ -38,6 +155,7 @@ export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
 export type DataApi = {
+    read raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
@@ -45,6 +163,7 @@ export type DataApi = {
     get: (category: string, id: string) -> PrototypeTable?,
     ids: (category: string) -> StringList,
     categories: () -> StringList,
+    numeric_id: (category: string, id: string) -> number?,
 }
 
 export type EventsApi = {
@@ -126,6 +245,13 @@ export type UiApi = {
 }
 
 declare data: DataApi
+declare settings: SettingsApi
+declare util: UtilApi
+declare script: ScriptApi
+declare remote: RemoteApi
+declare commands: CommandsApi
+declare storage: StorageTable
+declare gui: GuiApi
 declare events: EventsApi
 declare rules: RulesApi
 declare systems: SystemsApi

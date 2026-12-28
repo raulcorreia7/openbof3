@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+namespace bof3::core {
+class CatalogView;
+} // namespace bof3::core
+
 namespace bof3::extras {
 struct GameplayFixes;
 struct ScalingRuntimeState;
@@ -148,6 +152,7 @@ struct CombatOptions {
     bool midas_stone = false;
     const extras::ScalingRuntimeState* scaling = nullptr;
     const extras::GameplayFixes* fixes = nullptr;
+    const core::CatalogView* catalog = nullptr;
     const party::DragonCatalog* dragon_catalog = nullptr;
     std::array<party::GeneId, party::kDragonMaxGenes> dragon_genes{
         party::GeneId::Empty,
@@ -236,6 +241,8 @@ public:
     explicit CombatResolver(const CombatFormulas& formulas) noexcept : m_formulas(formulas) {}
 
     void SetActiveField(const FieldMap* field) noexcept { m_active_field = field; }
+    void SetCatalog(const core::CatalogView* catalog) noexcept { m_catalog = catalog; }
+    [[nodiscard]] const core::CatalogView* Catalog() const noexcept { return m_catalog; }
     void SetFormulas(const CombatFormulas& formulas) noexcept { m_formulas = formulas; }
     [[nodiscard]] const CombatFormulas& Formulas() const noexcept { return m_formulas; }
 
@@ -359,6 +366,7 @@ private:
 
     CombatFormulas m_formulas{};
     const FieldMap* m_active_field = nullptr;
+    const core::CatalogView* m_catalog = nullptr;
 };
 
 } // namespace bof3::battle

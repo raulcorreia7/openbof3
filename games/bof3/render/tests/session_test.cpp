@@ -1060,4 +1060,84 @@ TEST_CASE("session: transactional snapshot rollback on corrupt frame, ailment tu
     CHECK(latch_restored.ActiveSceneKind() == SceneKind::Menu);
 }
 
+TEST_CASE("session: SceneHost ReloadMods hydrates live Dragons/Masters/Bosses/Spells and rolls back bad control.luau") {
+    struct VfsMockHost : MockHost {
+        sdk::VFSServiceTable vfs{};
+        ankerl::unordered_dense::map<Str, Str> files{};
+
+        VfsMockHost() {
+            vfs.abi_version = sdk::kContractABIVersion;
+            vfs.struct_size = static_cast<u32>(sizeof(sdk::VFSServiceTable));
+            vfs.stat_file = [](void* h, const char* path, sdk::FileStat* out) -> bool {
+                auto* self = static_cast<VfsMockHost*>(h);
+                if (path == nullptr || out == nullptr) return false;
+                const auto it = self->files.find(Str{path});
+                sdk::FileStat st{};
+                if (it == self->files.end()) {
+                    st.exists = false;
+                    *out = st;
+                    return true;
+                }
+                st.exists = true;
+                st.is_directory = false;
+                st.size = static_cast<u64>(it->second.size());
+                *out = st;
+                return true;
+            };
+            vfs.read_file = [](void* h, const char* path, u8* buf, usize cap, usize* out_size) -> bool {
+                auto* self = static_cast<VfsMockHost*>(h);
+                const auto it = self->files.find(Str{path});
+                if (it == self->files.end()) return false;
+                const usize n = std::min(cap, it->second.size());
+                if (n > 0u) std::memcpy(buf, it->second.data(), n);
+                if (out_size != nullptr) *out_size = n;
+                return true;
+            };
+            services.capability_flags |= sdk::kServiceCapVFS;
+            services.vfs = &vfs;
+        }
+    };
+
+    VfsMockHost mock{};
+    mock.files["mods/pack_a/pack.toml"] = "[pack]\nid = \"pack_a\"\nversion = \"1.0.0\"\n";
+    mock.files["mods/pack_a/scripts/data.luau"] = R"luau(
+assert(data.patch("dragon_gene", "flame", { ap_cost = 9 }))
+assert(data.patch("master", "bunyan", { pwr_mod = 7 }))
+assert(data.patch("boss", "boss001", { display_name = "Modded Gary & Mogu" }))
+assert(data.patch("spell", "magic001", { total_ticks = 42 }))
+)luau";
+    mock.files["mods/pack_a/scripts/control.luau"] = R"luau(
+saves.set("status", "ok")
+)luau";
+
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+    CHECK(host.Dragons().Gene(party::GeneId::Flame).ap_cost == 5u);
+    CHECK(host.Masters().Get(party::MasterId::Bunyan).deltas.power == 2);
+
+    const StrView mod_a{"mods/pack_a"};
+    const sdk::StrView mod_views[1]{{mod_a.data(), mod_a.size()}};
+    REQUIRE(host.ReloadMods(&mock.services, mod_views, 1u));
+    CHECK(host.Dragons().Gene(party::GeneId::Flame).ap_cost == 9u);
+    CHECK(host.Masters().Get(party::MasterId::Bunyan).deltas.power == 7);
+    REQUIRE(host.Bosses().Find(1u) != nullptr);
+    CHECK(host.Bosses().Find(1u)->display_name == "Modded Gary & Mogu");
+    REQUIRE(host.Spells().Find(1u) != nullptr);
+    CHECK(host.Spells().Find(1u)->total_ticks == 42u);
+
+    // Inject broken control.luau and verify ReloadMods fails atomically, preserving live hydrated state.
+    mock.files["mods/pack_a/scripts/data.luau"] = R"luau(
+assert(data.patch("dragon_gene", "flame", { ap_cost = 99 }))
+assert(data.patch("master", "bunyan", { pwr_mod = 99 }))
+)luau";
+    mock.files["mods/pack_a/scripts/control.luau"] = R"luau(
+error("forced control failure")
+)luau";
+    CHECK_FALSE(host.ReloadMods(&mock.services, mod_views, 1u));
+    CHECK(host.Dragons().Gene(party::GeneId::Flame).ap_cost == 9u);
+    CHECK(host.Masters().Get(party::MasterId::Bunyan).deltas.power == 7);
+    CHECK(host.Bosses().Find(1u)->display_name == "Modded Gary & Mogu");
+    CHECK(host.Spells().Find(1u)->total_ticks == 42u);
+}
+
 } // namespace

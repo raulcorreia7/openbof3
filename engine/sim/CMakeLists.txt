@@ -62,6 +62,7 @@ engine_library(engine_sim
 		input_frame.hpp
 		rewind.hpp
 		mod_data.hpp
+		mod_gui.hpp
 		mod_options.hpp
 		mod_profile.hpp
 		game_host.hpp

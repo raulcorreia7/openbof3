@@ -1,6 +1,9 @@
 #include "shop_controller.hpp"
 
+#include <bof3/systems/core/catalog_view.hpp>
+
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <format>
 
 namespace bof3::menu {
@@ -13,11 +16,10 @@ constexpr u32 kCategoryArmor = 2u;
 constexpr u32 kCategoryAccessory = 3u;
 constexpr u32 kCategoryConsumable = 0u;
 
-[[nodiscard]] const Item* FindCatalogItem(const GameContent& content, u32 item_id) noexcept {
-    for (const Item& it : content.items) {
-        if (it.id == item_id) return &it;
-    }
-    return nullptr;
+[[nodiscard]] core::CatalogView ResolveShopCatalog(const GameContent& content,
+                                                   const core::CatalogView* bound) noexcept {
+    if (bound != nullptr) return *bound;
+    return core::CatalogView{content};
 }
 
 [[nodiscard]] bool MatchesTab(const Item& item, ShopTab tab) noexcept {
@@ -54,9 +56,11 @@ core::StrID ShopController::ItemStackId(u32 category, u32 item_id) {
     return core::StrID(key);
 }
 
-void ShopController::Open(u32 store_index, const GameContent& content, const ShopConfig& config, sim::EventBus* bus) {
+void ShopController::Open(u32 store_index, const GameContent& content, const ShopConfig& config, sim::EventBus* bus,
+                          const core::CatalogView* catalog) {
     m_store_index = store_index;
     m_config = config;
+    if (catalog != nullptr) m_catalog = catalog;
     m_mode = ShopMode::Root;
     m_tab = ShopTab::All;
     m_side = ShopSide::Buy;
@@ -87,14 +91,15 @@ void ShopController::SetTab(ShopTab tab, const GameContent& content) {
 
 void ShopController::RebuildBuyListings(const GameContent& content) {
     m_listings.clear();
-    if (m_store_index >= content.stores.size()) return;
-    const Shop& store = content.stores[m_store_index];
-    for (const auto& [category, item_id] : store.slots) {
-        const Item* item = FindCatalogItem(content, item_id);
-        if (item == nullptr || !MatchesTab(*item, m_tab)) continue;
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    const auto store = view.ResolveShop(m_store_index);
+    if (!store.has_value()) return;
+    for (const auto& [category, item_id] : store->slots) {
+        const auto item = view.ResolveItem(item_id);
+        if (!item.has_value() || !MatchesTab(*item, m_tab)) continue;
         m_listings.push_back(ShopListing{
             .item_id = item->id,
-            .category = category,
+            .category = category != 0u ? category : item->category,
             .slot = item->slot,
             .unit_price = ComputeUnitPrice(*item, ShopSide::Buy, m_config),
             .offer_equip = m_config.offers_equip_on_buy && item->category != kCategoryConsumable,
@@ -104,24 +109,41 @@ void ShopController::RebuildBuyListings(const GameContent& content) {
 
 void ShopController::RebuildSellListings(const GameContent& content, const party::Inventory& inventory) {
     m_listings.clear();
-    for (const Item& item : content.items) {
-        if (!MatchesTab(item, m_tab)) continue;
-        const core::StrID stack_id = ItemStackId(item.category, item.id);
-        if (party::StackCount(inventory, stack_id) <= 0) continue;
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    ankerl::unordered_dense::set<u32> seen{};
+    auto try_add = [&](const Item& resolved) {
+        if (!seen.insert(resolved.id).second || !MatchesTab(resolved, m_tab)) return;
+        const core::StrID stack_id = ItemStackId(resolved.category, resolved.id);
+        if (party::StackCount(inventory, stack_id) <= 0) return;
         m_listings.push_back(ShopListing{
-            .item_id = item.id,
-            .category = item.category,
-            .slot = item.slot,
-            .unit_price = ComputeUnitPrice(item, ShopSide::Sell, m_config),
+            .item_id = resolved.id,
+            .category = resolved.category,
+            .slot = resolved.slot,
+            .unit_price = ComputeUnitPrice(resolved, ShopSide::Sell, m_config),
             .offer_equip = false,
         });
+    };
+    for (const Item& base : content.items) {
+        if (const auto resolved = view.ResolveItem(base.id)) try_add(*resolved);
+    }
+    if (const sim::PrototypeDb* db = view.Prototypes()) {
+        for (const StrView cat : {"item", "equipment"}) {
+            for (const Str& id : db->Ids(cat)) {
+                const u32 num_id = view.StableIds() != nullptr
+                                       ? view.StableIds()->FindNumericId(cat, id).value_or(
+                                             core::StableIdRegistry::DeterministicCustomId(cat, id))
+                                       : core::StableIdRegistry::DeterministicCustomId(cat, id);
+                if (const auto resolved = view.ResolveItem(num_id)) try_add(*resolved);
+            }
+        }
     }
 }
 
 bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory) {
     if (quantity == 0u) return false;
-    const Item* item = FindCatalogItem(content, item_id);
-    if (item == nullptr) return false;
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    const auto item = view.ResolveItem(item_id);
+    if (!item.has_value()) return false;
     const i64 total_cost = ComputeUnitPrice(*item, ShopSide::Buy, m_config) * static_cast<i64>(quantity);
     if (inventory.currency < total_cost) {
         m_status = "Not enough Zenny.";
@@ -136,8 +158,9 @@ bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& conte
 
 bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory) {
     if (quantity == 0u) return false;
-    const Item* item = FindCatalogItem(content, item_id);
-    if (item == nullptr) return false;
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    const auto item = view.ResolveItem(item_id);
+    if (!item.has_value()) return false;
     const core::StrID stack_id = ItemStackId(item->category, item->id);
     if (!party::RemoveStack(inventory, stack_id, static_cast<i64>(quantity))) {
         m_status = "Not enough items to sell.";

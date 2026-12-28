@@ -14,6 +14,10 @@
 #include <sdk/contract.hpp>
 #include <vector>
 
+namespace bof3::core {
+class CatalogView;
+} // namespace bof3::core
+
 namespace bof3::menu {
 
 using ::core::i64;
@@ -56,7 +60,9 @@ struct ShopConfig {
 
 class ShopController {
 public:
-    void Open(u32 store_index, const GameContent& content, const ShopConfig& config = {}, sim::EventBus* bus = nullptr);
+    void Open(u32 store_index, const GameContent& content, const ShopConfig& config = {}, sim::EventBus* bus = nullptr,
+              const core::CatalogView* catalog = nullptr);
+    void SetCatalog(const core::CatalogView* catalog) noexcept { m_catalog = catalog; }
     void Close() noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_mode != ShopMode::Closed; }
@@ -99,6 +105,7 @@ private:
     bool m_confirm_yes = true;
     std::vector<ShopListing> m_listings{};
     Str m_status{};
+    const core::CatalogView* m_catalog = nullptr;
 };
 
 } // namespace bof3::menu

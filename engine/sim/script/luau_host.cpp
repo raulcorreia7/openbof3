@@ -1,4 +1,5 @@
 #include <engine/core/log/log.hpp>
+#include <engine/core/random/rng.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 #include "luau_callbacks_internal.hpp"
@@ -11,6 +12,9 @@
 namespace sim {
 
 namespace {
+
+constexpr StrID kNthTickSystemId{"__luau_nth_tick__"};
+constexpr cstr kRngRegistryKey = "__luau_rng_state__";
 
 bool LuauSafeRequireImpl(lua_State* l, LuauHost::Impl* host, StrView path) {
     if (host == nullptr || host->current_mod_id.empty()) {
@@ -87,7 +91,7 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
     constexpr int kReturnStackHeadroom = 4;
     lua_checkstack(state, static_cast<int>(res->size()) + kReturnStackHeadroom);
     for (const auto& scalar : *res) {
-        detail::PushLuauScalar(state, scalar);
+        internal::PushLuauScalar(state, scalar);
     }
     return static_cast<int>(res->size());
 }
@@ -162,6 +166,14 @@ void LuauHost::Impl::ClearControls() {
     event_bridge.Reset();
     structured_event_bridge.Reset();
     script_hook_bridge.Reset();
+    if (nth_tick_system_registered) {
+        world.Scheduler().RetireSystem(kNthTickSystemId);
+        nth_tick_system_registered = false;
+    }
+    nth_tick_handlers.clear();
+    remote_interfaces.clear();
+    commands.clear();
+    gui_tree.ClearAll();
     const StrID wrap_owner{"__luau_wrap__"};
     for (const auto& [sys_id, _] : wrap_override_systems) {
         world.Scheduler().RetireOverride(sys_id, wrap_owner);
@@ -179,6 +191,55 @@ void LuauHost::Impl::ClearControls() {
     system_wrappers.clear();
     mods.clear();
     rule_errors.clear();
+}
+
+void LuauHost::Impl::SyncNthTickSystem() {
+    const bool needed = !nth_tick_handlers.empty();
+    if (needed && !nth_tick_system_registered) {
+        const bool ok = world.Scheduler().TryRegisterSystem(
+            SimPhase::Sim, kNthTickSystemId,
+            [this, alive = alive_token](f64) {
+                if (!alive->load(std::memory_order_acquire)) return;
+                ++current_tick;
+                DispatchNthTick(current_tick);
+            },
+            0);
+        nth_tick_system_registered = ok;
+    } else if (!needed && nth_tick_system_registered) {
+        world.Scheduler().RetireSystem(kNthTickSystemId);
+        nth_tick_system_registered = false;
+    }
+}
+
+void LuauHost::Impl::DispatchNthTick(u64 tick) {
+    if (!l || nth_tick_handlers.empty()) return;
+    const auto snapshot = nth_tick_handlers;
+    for (const NthTickHandlerRef& h : snapshot) {
+        if (h.interval == 0u || (tick % h.interval) != 0u) continue;
+        lua_getref(l, h.fn_ref);
+        lua_createtable(l, 0, 2);
+        lua_pushnumber(l, static_cast<f64>(tick));
+        lua_setfield(l, -2, "tick");
+        lua_pushnumber(l, static_cast<f64>(h.interval));
+        lua_setfield(l, -2, "nth_tick");
+        if (CallLuaRef(h.mod_id, h.fn_ref, 1, 0) != 0) {
+            if (lua_type(l, -1) == LUA_TSTRING) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
+                                   Str("script.on_nth_tick error in '") + h.mod_id + "': " + lua_tostring(l, -1));
+            }
+            lua_pop(l, 1);
+        }
+    }
+}
+
+void LuauHost::Impl::RecomputeIdentity() {
+    std::vector<PackIdentityEntry> entries;
+    entries.reserve(active_pack_digests.size());
+    for (const auto& [id, digest] : active_pack_digests) {
+        entries.push_back(PackIdentityEntry{id, digest});
+    }
+    identity = ComputeSimulationIdentity(entries, settings.CanonicalStartupBytes(),
+                                         settings.CanonicalRuntimeGlobalBytes(), registry_map.CanonicalBytes());
 }
 
 u64 LuauHost::Impl::SystemOrderFor(ModRuntime& rt) noexcept {
@@ -244,6 +305,8 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
             ++it;
         }
     }
+    std::erase_if(nth_tick_handlers, [mod_id](const NthTickHandlerRef& h) { return h.mod_id == mod_id; });
+    SyncNthTickSystem();
 }
 
 void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
@@ -305,6 +368,19 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
         for (const auto& [event_id, fn_ref] : rt.registered_events) {
             AddEventHandler(event_id, EventHandlerRef{mod_key, fn_ref, order, seq++});
         }
+    }
+
+    if (!rt.nth_tick_refs.empty()) {
+        const Str mod_key(mod_id);
+        const u64 order = SystemOrderFor(rt);
+        u64 seq = 0;
+        for (const auto& [interval, fn_ref] : rt.nth_tick_refs) {
+            nth_tick_handlers.push_back(NthTickHandlerRef{mod_key, interval, fn_ref, order, seq++});
+        }
+        std::ranges::sort(nth_tick_handlers, [](const NthTickHandlerRef& a, const NthTickHandlerRef& b) {
+            return std::tie(a.mod_order, a.interval, a.seq) < std::tie(b.mod_order, b.interval, b.seq);
+        });
+        SyncNthTickSystem();
     }
 }
 
@@ -368,8 +444,22 @@ void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
     for (const auto& event : rt.registered_events) lua_unref(l, event.second);
     for (const auto& option : rt.option_callbacks) lua_unref(l, option.second);
     for (const auto& mod_ref : rt.require_cache) lua_unref(l, mod_ref.second);
+    for (const auto& nth : rt.nth_tick_refs) lua_unref(l, nth.second);
+    for (const auto& iface : rt.registered_remotes) {
+        for (const auto& [_, fn_ref] : iface.methods) lua_unref(l, fn_ref);
+    }
+    for (const auto& cmd : rt.registered_commands) lua_unref(l, cmd.fn_ref);
+    if (rt.on_init_ref != LUA_NOREF) rt.on_init_ref = lua_unref(l, rt.on_init_ref);
+    if (rt.on_load_ref != LUA_NOREF) rt.on_load_ref = lua_unref(l, rt.on_load_ref);
+    if (rt.on_config_changed_ref != LUA_NOREF) rt.on_config_changed_ref = lua_unref(l, rt.on_config_changed_ref);
+    if (rt.gui_click_ref != LUA_NOREF) rt.gui_click_ref = lua_unref(l, rt.gui_click_ref);
+    if (rt.gui_value_changed_ref != LUA_NOREF) rt.gui_value_changed_ref = lua_unref(l, rt.gui_value_changed_ref);
+    if (rt.storage_ref != LUA_NOREF) rt.storage_ref = lua_unref(l, rt.storage_ref);
     rt.require_cache.clear();
     rt.require_stack.clear();
+    rt.nth_tick_refs.clear();
+    rt.registered_remotes.clear();
+    rt.registered_commands.clear();
     rt.env_ref = lua_unref(l, rt.env_ref);
 }
 
@@ -454,6 +544,27 @@ const PrototypeDb& LuauHost::Prototypes() const noexcept {
 
 usize LuauHost::MemoryUsed() const noexcept {
     return m_impl->bytes_allocated;
+}
+
+void LuauHost::SeedRng(u64 seed) noexcept {
+    if (!m_impl->l) return;
+    lua_getfield(m_impl->l, LUA_REGISTRYINDEX, kRngRegistryKey);
+    if (auto* rng = static_cast<core::Xoshiro256PlusPlus*>(lua_touserdata(m_impl->l, -1))) {
+        *rng = core::Xoshiro256PlusPlus(seed);
+    }
+    lua_pop(m_impl->l, 1);
+}
+
+const ModSettingsStore& LuauHost::Settings() const noexcept {
+    return m_impl->settings;
+}
+
+const PrototypeRegistryMap& LuauHost::RegistryMap() const noexcept {
+    return m_impl->registry_map;
+}
+
+const SimulationIdentity& LuauHost::Identity() const noexcept {
+    return m_impl->identity;
 }
 
 } // namespace sim

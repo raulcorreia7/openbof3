@@ -71,6 +71,28 @@ struct SettingSpec {
     u16 builtin_binding = kDynamicSettingBinding;
 };
 
+struct ModSettingDescriptor {
+    Str key{};
+    SettingKind kind = SettingKind::Bool;
+    Str section{};
+    Str label{};
+    Str help{};
+    DynamicSettingValue default_value{};
+    i32 min_int = 0;
+    i32 max_int = 0;
+    i32 step_int = 1;
+    f32 min_float = 0.0f;
+    f32 max_float = 1.0f;
+    f32 step_float = kDefaultFloatStep;
+    std::vector<SettingChoice> allowed_values{};
+};
+
+[[nodiscard]] constexpr u32 SettingOwnerPackId(StrView owner_pack) noexcept {
+    if (owner_pack.empty()) return kBuiltinSettingOwnerPackId;
+    const u32 hash = static_cast<u32>(core::HashStr64(owner_pack) & 0xFFFF'FFFFULL);
+    return hash == kBuiltinSettingOwnerPackId ? 1u : hash;
+}
+
 [[nodiscard]] constexpr i64 SettingHardIntMin(const SettingSpec& spec) noexcept {
     return spec.has_hard_int_bounds ? spec.hard_int_min : static_cast<i64>(spec.int_min);
 }
@@ -143,6 +165,8 @@ public:
     [[nodiscard]] Span<const SettingSpec* const> RegisteredSpecs() const noexcept override;
     bool RegisterSpec(const SettingSpec& spec) override;
     bool RegisterOwnedSpec(SettingSpec spec, u32 owner_pack_id, u64 generation) override;
+    bool SyncOwnedModSettings(StrView owner_pack, u64 generation, Span<const ModSettingDescriptor> specs,
+                              ClientSettings* settings = nullptr);
     void RegisterSchema(Span<const SettingSpec> specs) override;
     usize RemoveByOwner(u32 owner_pack_id, u64 generation) override;
     u64 Subscribe(StrView prefix_or_id, SettingChangedCallback callback) override;

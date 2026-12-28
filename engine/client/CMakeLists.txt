@@ -15,6 +15,7 @@ set(_client_core_headers
 	settings/registry.hpp
 	settings/settings.hpp
 	ui/menu_registry.hpp
+	ui/mod_gui_renderer.hpp
 	ui/overlay_stack.hpp
 	ui/rml_backend.hpp
 	ui/ui.hpp
@@ -45,6 +46,7 @@ engine_library(engine_client
 		audio/sdl_stream.cpp
 		audio/simd.cpp
 		ui/menu_registry.cpp
+		ui/mod_gui_renderer.cpp
 		ui/overlay_stack.cpp
 		ui/rml_backend.cpp
 		ui/ui.cpp

@@ -27,12 +27,30 @@ struct ScriptHookEvent {
     std::vector<std::pair<Str, LuauScalar>> fields;
 };
 
+enum class LuauStage : u8 {
+    Control = 0,
+    Settings = 1,
+    Data = 2,
+};
+
 struct LuauHost::Impl : luau_sandbox::QuotaState {
     SimRuntime& world;
     LuauReload* pending{};
 
     lua_State* l = nullptr;
+    LuauStage stage = LuauStage::Control;
+    bool in_on_load = false;
+    u32 remote_call_depth = 0u;
     PrototypeDb prototypes{};
+    ModSettingsStore settings{};
+    PrototypeRegistryMap registry_map{};
+    SimulationIdentity identity{};
+    ConfigurationChangeData last_config_change{};
+    ankerl::unordered_dense::map<Str, Str> active_mod_versions{};
+    std::vector<std::pair<Str, core::SHA256Digest>> active_pack_digests{};
+    ModGuiTree gui_tree{};
+    u64 current_tick = 0u;
+    bool nth_tick_system_registered = false;
     // Luau validation errors can longjmp out of a C callback.
     std::vector<PrototypeRecord> pending_prototypes;
     // First diagnostics from newly quarantined rules, consumed by LuauHost::take_rule_error().
@@ -95,14 +113,35 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         bool quarantined = false;
     };
 
+    struct SavedRemoteInterface {
+        Str name;
+        ankerl::unordered_dense::map<Str, int> methods;
+    };
+
+    struct SavedCommand {
+        Str name;
+        Str help;
+        int fn_ref = LUA_NOREF;
+    };
+
     // Per-mod isolated environment registry refs and tracked C++ hooks for clean transactional hot-reload
     struct ModRuntime {
         int env_ref = LUA_NOREF;
+        int storage_ref = LUA_NOREF;
         u64 reload_generation = 0;
         u64 system_order = 0;
         bool save_dirty = false;
+        bool has_structured_storage = false;
         ankerl::unordered_dense::map<Str, Str, ModKeyHash, std::equal_to<>> save_kv;
         bool save_valid = true;
+        int on_init_ref = LUA_NOREF;
+        int on_load_ref = LUA_NOREF;
+        int on_config_changed_ref = LUA_NOREF;
+        int gui_click_ref = LUA_NOREF;
+        int gui_value_changed_ref = LUA_NOREF;
+        std::vector<std::pair<u64, int>> nth_tick_refs;
+        std::vector<SavedRemoteInterface> registered_remotes;
+        std::vector<SavedCommand> registered_commands;
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
         std::vector<SavedSystemWrapper> system_wrappers;
@@ -115,6 +154,25 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         ankerl::unordered_dense::map<Str, int> option_callbacks;
         ankerl::unordered_dense::map<Str, int> require_cache;
         std::vector<Str> require_stack;
+    };
+
+    struct RemoteInterface {
+        Str owner_mod;
+        ankerl::unordered_dense::map<Str, int> methods;
+    };
+
+    struct RegisteredCommand {
+        Str owner_mod;
+        Str help;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct NthTickHandlerRef {
+        Str mod_id;
+        u64 interval = 1u;
+        int fn_ref = LUA_NOREF;
+        u64 mod_order = 0u;
+        u64 seq = 0u;
     };
 
     struct EventHandlerRef {
@@ -130,6 +188,9 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
     ankerl::unordered_dense::map<StrID, bool> wrap_override_systems;
     ankerl::unordered_dense::map<StrID, i32> base_system_priorities;
+    ankerl::unordered_dense::map<Str, RemoteInterface> remote_interfaces;
+    ankerl::unordered_dense::map<Str, RegisteredCommand> commands;
+    std::vector<NthTickHandlerRef> nth_tick_handlers;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
     ankerl::unordered_dense::map<Str, std::shared_ptr<const io::Mount>, ModKeyHash, std::equal_to<>> mod_mounts;
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
@@ -155,6 +216,13 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     Expected<void, LuauError> CompileAndRun(StrView mod_id, StrView chunk_name, StrView source);
     void LoadModSaveFromWorld(StrView mod_id, ModRuntime& rt);
     bool PersistSingleModSave(StrView mod_id, ModRuntime& rt);
+    [[nodiscard]] Expected<std::vector<core::byte>, LuauError> EncodeModSave(StrView mod_id,
+                                                                             const ModRuntime& rt) const;
+    [[nodiscard]] Expected<void, LuauError> PersistSingleModSaveChecked(StrView mod_id, ModRuntime& rt);
+    void SetStorageReadOnly(int storage_ref, bool readonly) const;
+    void SyncNthTickSystem();
+    void DispatchNthTick(u64 tick);
+    void RecomputeIdentity();
     u64 SystemOrderFor(ModRuntime& rt) noexcept;
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
@@ -173,16 +241,25 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void ConnectScriptHook();
     void ClearControls();
     void UnrefModRuntime(ModRuntime& rt) const;
-    int Invoke(StrView mod_id, int nargs, int nresults, bool callback = false,
-               const LuauRuleContext* context = nullptr);
+    int Invoke(StrView mod_id, int nargs, int nresults, bool callback = false, const LuauRuleContext* context = nullptr,
+               bool preserve_quota = false);
     int CallLuaRef(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context = nullptr);
     struct Script {
         StrView mod_id;
         StrView source;
     };
+    struct AtomicStageState {
+        PrototypeDb prototypes{};
+        ModSettingsStore settings{};
+        PrototypeRegistryMap registry_map{};
+        SimulationIdentity identity{};
+        ankerl::unordered_dense::map<Str, Str> mod_versions{};
+        std::vector<std::pair<Str, core::SHA256Digest>> pack_digests{};
+        bool startup_settings_changed = false;
+    };
     class Batch;
     Expected<void, LuauError> Activate(Span<const Script> scripts, const ControlActivation& activation,
-                                       bool reload = false);
+                                       bool reload = false, Opt<AtomicStageState> atomic_state = std::nullopt);
     // Lifecycle changes must reject before detaching refs or moving a runtime whose callbacks are live.
     [[nodiscard]] bool CallbacksLive() const noexcept;
 };
@@ -191,9 +268,17 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     return static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
 
+inline void PushStrView(lua_State* state, StrView text) {
+    lua_pushlstring(state, text.empty() ? "" : text.data(), text.size());
+}
+
 using LuauLibrary = std::initializer_list<std::pair<cstr, lua_CFunction>>;
 void PushLibTable(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions);
 void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauCallbacks(lua_State* state, LuauHost::Impl* host);
+[[nodiscard]] Expected<void, LuauError> ValidateModSettingValue(const ModSettingSpec& spec,
+                                                                const ModSettingValue& value);
+[[nodiscard]] Expected<ModSettingsStore, LuauError>
+BuildModSettingsFromPrototypes(const PrototypeDb& settings_db, const ModSettingValues& user_overrides);
 
 } // namespace sim

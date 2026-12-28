@@ -69,10 +69,14 @@ GrowthStep GrowthService::ReadCatalogRow(const sim::PrototypeRecord& rec) {
     step.step_exp = core::CatalogView::ReadI64(rec, "step");
     step.hp = core::CatalogView::ReadI32(rec, "hp");
     step.ap = core::CatalogView::ReadI32(rec, "ap");
-    step.power = core::CatalogView::ReadI32(rec, "pwr");
-    step.defense = core::CatalogView::ReadI32(rec, "def");
-    step.agility = core::CatalogView::ReadI32(rec, "agl");
-    step.intelligence = core::CatalogView::ReadI32(rec, "intel");
+    step.power =
+        rec.numbers.contains("pwr") ? core::CatalogView::ReadI32(rec, "pwr") : core::CatalogView::ReadI32(rec, "power");
+    step.defense = rec.numbers.contains("def") ? core::CatalogView::ReadI32(rec, "def")
+                                               : core::CatalogView::ReadI32(rec, "defense");
+    step.agility = rec.numbers.contains("agl") ? core::CatalogView::ReadI32(rec, "agl")
+                                               : core::CatalogView::ReadI32(rec, "agility");
+    step.intelligence = rec.numbers.contains("intel") ? core::CatalogView::ReadI32(rec, "intel")
+                                                      : core::CatalogView::ReadI32(rec, "int");
     for (u8 i = 0u; i < 2u; ++i) {
         const u32 skill = core::CatalogView::ReadU32(rec, "skill_" + std::to_string(i));
         if (skill != 0u) step.skills[step.skill_count++] = skill;
@@ -117,10 +121,10 @@ GrowthStep GrowthService::ExtrapolatePost99(const GrowthStep& row99, i64 level) 
 
 GrowthStep GrowthService::QueryStep(const core::CatalogView& catalog, StrView char_slug, i64 level) {
     const i64 target = std::max<i64>(1, level);
+    if (const auto* rec = catalog.FindGrowthRow(char_slug, target)) {
+        return ReadCatalogRow(*rec);
+    }
     if (target <= kRetailMaxLevel) {
-        if (const auto* rec = catalog.FindGrowthRow(char_slug, target)) {
-            return ReadCatalogRow(*rec);
-        }
         return FallbackStep(target);
     }
 

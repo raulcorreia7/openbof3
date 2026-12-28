@@ -95,9 +95,12 @@ void SyncFieldPartyPositions(FieldScene& field, bool init_both) {
     }
 }
 
-void SpawnBattleEnemyActors(BattleScene& battle, const extras::ScalingRuntimeState& scaling, i32 party_avg_level,
-                            bool encounter_is_boss) {
+void SpawnBattleEnemyActors(BattleScene& battle, const bof3::core::CatalogView& catalog,
+                            const extras::ScalingRuntimeState& scaling, i32 party_avg_level, bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        if (catalog.HasCatalog()) {
+            battle.enemy_defs[i] = catalog.OverlayEnemy(battle.enemy_defs[i]);
+        }
         const Enemy& def = battle.enemy_defs[i];
         battle::BattleActor actor{};
         actor.combatant = Combatant{
@@ -498,6 +501,7 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     battle.submenu_stack_ids.reserve(kInitialBattleReserve);
 
     battle.resolver.SetActiveField(m_current_area);
+    battle.resolver.SetCatalog(&m_catalog_view);
     const auto synced_allies = battle.roster.SyncFromParty(m_roster);
     battle.allies.assign(synced_allies.begin(), synced_allies.end());
     for (const BattlerId aid : battle.allies) {
@@ -509,7 +513,7 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     }
     const i32 party_avg_level = extras::ComputePartyAverageLevel(m_roster);
     const bool encounter_is_boss = m_story_audio->bosses.Find(encounter_id) != nullptr;
-    SpawnBattleEnemyActors(battle, m_scaling_state, party_avg_level, encounter_is_boss);
+    SpawnBattleEnemyActors(battle, m_catalog_view, m_scaling_state, party_avg_level, encounter_is_boss);
 
     story::battle::BattleInitRequest ini_req{};
     ini_req.scripted = scripted;
@@ -620,7 +624,7 @@ void SceneHost::EnterInn(const menu::InnOffer& offer) {
 void SceneHost::EnterShop(u32 store_index, const GameContent& content, const menu::ShopConfig& cfg) {
     CaptureReturnLocation();
     ShopScene shop{};
-    shop.controller.Open(store_index, content, cfg);
+    shop.controller.Open(store_index, content, cfg, nullptr, &m_catalog_view);
     if (ActiveSceneKind() == SceneKind::Shop) {
         (void)ReplaceScene(MakeShopSceneNode(std::move(shop)));
     } else {

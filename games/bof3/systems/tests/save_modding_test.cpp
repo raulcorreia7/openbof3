@@ -1,8 +1,15 @@
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/battle/combat_resolver.hpp>
+#include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <bof3/systems/field/controller.hpp>
+#include <bof3/systems/field/shop_controller.hpp>
+#include <bof3/systems/party/dragon.hpp>
+#include <bof3/systems/party/equipment.hpp>
+#include <bof3/systems/party/growth_table.hpp>
+#include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
@@ -11,7 +18,12 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/save/archive.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/packages.hpp>
+#include <engine/core/vfs/source.hpp>
+#include <engine/core/zip/mount.hpp>
+#include <engine/core/zip/writer.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -632,6 +644,472 @@ error("simulated reload failure")
     CHECK(EvaluateLuauRule(&runtime.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(baseline_stat));
     CHECK(ctrl_a.Leader().position.x == ctrl_b.Leader().position.x);
     CHECK(ctrl_a.StepCount() == ctrl_b.StepCount());
+}
+
+namespace {
+
+[[nodiscard]] std::shared_ptr<const io::Mount>
+MakeInMemoryZipPack(std::initializer_list<std::pair<StrView, StrView>> files) {
+    std::vector<io::ZipWriteEntry> entries{};
+    entries.reserve(files.size());
+    for (const auto& [path, text] : files) {
+        entries.push_back(io::ZipWriteEntry{
+            .path = path,
+            .data = ByteSpan{reinterpret_cast<const byte*>(text.data()), text.size()},
+            .compression = io::ZipCompression::Deflate,
+        });
+    }
+    auto zip_bytes = io::WriteZipBytes(entries);
+    REQUIRE(zip_bytes.has_value());
+    auto source = std::make_shared<io::MemorySource>(std::move(*zip_bytes));
+    auto mount = io::MakeZipMount(std::move(source));
+    REQUIRE(mount.has_value());
+    return std::move(*mount);
+}
+
+[[nodiscard]] Str ReadOptionalMountText(const io::Mount& mount, StrView path) {
+    auto opened = mount.Open(path);
+    if (!opened.has_value()) return {};
+    const u64 sz = (*opened)->size();
+    Str out(static_cast<usize>(sz), '\0');
+    if (sz > 0u) {
+        auto ok = io::ReadExact(**opened, 0u, std::span<byte>{reinterpret_cast<byte*>(out.data()), out.size()});
+        REQUIRE(ok.has_value());
+    }
+    return out;
+}
+
+[[nodiscard]] io::Package ParsePackManifest(const io::Mount& mount) {
+    const Str toml_text = ReadOptionalMountText(mount, "pack.toml");
+    REQUIRE_FALSE(toml_text.empty());
+    auto parsed = ::core::toml::ParseText(toml_text);
+    REQUIRE(parsed.has_value());
+    const auto* sec = parsed->GetTable("pack");
+    REQUIRE(sec != nullptr);
+    io::Package pkg{};
+    pkg.id = Str{sec->GetString("id").value()};
+    pkg.version = io::Version{1u, 0u, 0u};
+    if (const auto* after = sec->find("load_after"); after != nullptr && after->AsArray() != nullptr) {
+        for (const auto& elem : *after->AsArray()) {
+            pkg.after.emplace_back(elem.AsString().value());
+        }
+    }
+    return pkg;
+}
+
+[[nodiscard]] sim::ModScriptSet ReadZipModScripts(StrView mod_id, const io::Mount& mount) {
+    sim::ModScriptSet set{};
+    set.mod_id = Str{mod_id};
+    set.data_luau = ReadOptionalMountText(mount, "scripts/data.luau");
+    set.data_updates_luau = ReadOptionalMountText(mount, "scripts/data-updates.luau");
+    set.data_final_fixes_luau = ReadOptionalMountText(mount, "scripts/data-final-fixes.luau");
+    set.control_luau = ReadOptionalMountText(mount, "scripts/control.luau");
+    return set;
+}
+
+[[nodiscard]] bof3::GameContent MakeRetailE2eBaselineContent() {
+    bof3::GameContent content{};
+    content.abilities.push_back(bof3::Ability{
+        .name = "Flare",
+        .id = 1u,
+        .cost = 4u,
+        .power = 24u,
+        .elements = 1u,
+        .type = 0u,
+        .flags = 0u,
+        .ability_flags = 0u,
+    });
+    content.items.push_back(bof3::Item{
+        .name = "Herb",
+        .id = 1u,
+        .category = 0u,
+        .price = 10,
+        .pwr = 0,
+        .def = 0,
+        .agl = 0,
+        .slot = 0u,
+        .eligible = 0u,
+        .effect = 1u,
+        .magnitude = 50u,
+    });
+    content.items.push_back(bof3::Item{
+        .name = "Iron Sword",
+        .id = 2u,
+        .category = 1u,
+        .price = 120,
+        .pwr = 14,
+        .def = 0,
+        .agl = 0,
+        .slot = static_cast<u32>(bof3::party::EquipSlot::Weapon),
+        .eligible = 0x01u,
+    });
+    content.stores.push_back(bof3::Shop{.slots = {{0u, 1u}, {1u, 2u}}});
+    content.enemy_catalog.push_back(bof3::Enemy{
+        .name = "Goblin",
+        .id = 10u,
+        .hp = 45,
+        .pwr = 10,
+        .def = 4,
+        .agl = 7,
+        .xp = 12,
+        .money = 20,
+        .level = 3u,
+    });
+    sim::PrototypeRecord growth_ryu2{};
+    growth_ryu2.category = "growth";
+    growth_ryu2.id = "ryu_2";
+    growth_ryu2.numbers["exp"] = 100.0;
+    growth_ryu2.numbers["step"] = 100.0;
+    growth_ryu2.numbers["hp"] = 10.0;
+    growth_ryu2.numbers["ap"] = 3.0;
+    growth_ryu2.numbers["pwr"] = 2.0;
+    growth_ryu2.numbers["def"] = 2.0;
+    growth_ryu2.numbers["agl"] = 1.0;
+    growth_ryu2.numbers["intel"] = 1.0;
+    content.Catalog().Upsert(std::move(growth_ryu2));
+    return content;
+}
+
+} // namespace
+
+TEST_CASE("E2E two-pack zip PrototypeDb hydration, atomic control rollback, and pack removal old-save safety") {
+    using namespace bof3::battle;
+    using namespace bof3::menu;
+    using namespace bof3::party;
+
+    const bof3::GameContent retail_content = MakeRetailE2eBaselineContent();
+
+    // Capture a pre-mod retail save before any packs are loaded.
+    SaveGame pre_mod_save{};
+    pre_mod_save.hero_name = "Ryu";
+    pre_mod_save.inventory.zenny = 2000;
+    pre_mod_save.inventory.stacks.push_back({.item_id = 1u, .category = 0u, .quantity = 3});
+    pre_mod_save.party.push_back(PartyMember{
+        .character_id = 0u,
+        .name = "Ryu",
+        .joined = true,
+        .active = true,
+        .is_leader = true,
+        .level = 6u,
+        .exp = 500u,
+        .hp = 70,
+        .max_hp = 80,
+        .ap = 30,
+        .max_ap = 30,
+        .power = 18,
+        .defense = 12,
+        .agility = 10,
+        .intelligence = 15,
+        .equip_slots = {2u, 0u, 0u, 0u, 0u, 0u},
+        .learned_abilities = {1u},
+    });
+    const auto pre_mod_bytes = SerializeSaveGame(pre_mod_save);
+
+    // 1. Seed retail defaults into PrototypeDb BEFORE Stage 1 Data patches run.
+    sim::PrototypeDb retail_baseline{};
+    StableIdRegistry baseline_ids{};
+    SeedRetailPrototypes(&retail_content, retail_baseline, &baseline_ids);
+    CHECK(retail_baseline.find("ability", "ability_1") != nullptr);
+    CHECK(retail_baseline.find("item", "item_1") != nullptr);
+    CHECK(retail_baseline.find("equipment", "equip_2") != nullptr);
+    CHECK(retail_baseline.find("shop", "shop_0") != nullptr);
+    CHECK(retail_baseline.find("enemy", "enemy_10") != nullptr);
+    CHECK(retail_baseline.find("dragon_gene", "flame") != nullptr);
+    CHECK(retail_baseline.find("master", "bunyan") != nullptr);
+
+    // 2. Build two ordered .zip packs (pack_a + pack_b overriding pack_a in data-updates.luau).
+    const auto pack_a_zip = MakeInMemoryZipPack({
+        {"pack.toml", "[pack]\nid = \"pack_a\"\nversion = \"1.0.0\"\n"},
+        {"scripts/data.luau", R"luau(
+assert(data.patch("ability", "ability_1", { power = 60, ap_cost = 2 }))
+assert(data.patch("item", "item_1", { price = 25, magnitude = 120 }))
+assert(data.patch("equipment", "equip_2", { price = 250, pwr_bonus = 35 }))
+assert(data.patch("enemy", "enemy_10", { hp = 180, pwr = 25 }))
+assert(data.patch("dragon_gene", "flame", { ap_cost = 6 }))
+assert(data.patch("master", "bunyan", { pwr_mod = 4 }))
+assert(data.patch("growth", "ryu_2", { hp = 24, pwr = 5 }))
+data.extend({
+    { type = "ability", id = "pack_a:solar_flare", name = "Solar Flare", ap_cost = 6, power = 85, elements = 1 },
+    { type = "item", id = "pack_a:sun_elixir", name = "Sun Elixir", category = 0, price = 300, magnitude = 250 },
+    { type = "equipment", id = "pack_a:solar_blade", name = "Solar Blade", category = 1, slot = 0, eligible = 1, price = 800, pwr_bonus = 50 },
+    { type = "enemy", id = "pack_a:ember_wisp", name = "Ember Wisp", hp = 140, pwr = 22, def = 8, agl = 14, level = 7 },
+})
+assert(data.patch("shop", "shop_0", {
+    stock_count = 4,
+    category_0 = 0, item_0 = 1,
+    category_1 = 1, item_1 = 2,
+    category_2 = 0, item_2 = "pack_a:sun_elixir",
+    category_3 = 1, item_3 = "pack_a:solar_blade",
+}))
+)luau"},
+        {"scripts/control.luau", R"luau(
+saves.set("pack_a_loaded", "yes")
+rules.add("battle.enemy_stat", "pack_a_boost", "resolve", 10, function(val, cancelled)
+    return val * 1.1, cancelled
+end)
+)luau"},
+    });
+
+    const auto pack_b_zip = MakeInMemoryZipPack({
+        {"pack.toml", "[pack]\nid = \"pack_b\"\nversion = \"1.0.0\"\nload_after = [\"pack_a\"]\n"},
+        {"scripts/data-updates.luau", R"luau(
+assert(data.patch("ability", "ability_1", { power = 90, ap_cost = 3 }))
+assert(data.patch("ability", "pack_a:solar_flare", { power = 120, ap_cost = 8 }))
+assert(data.patch("equipment", "pack_a:solar_blade", { pwr_bonus = 75, price = 950 }))
+assert(data.patch("dragon_gene", "flame", { ap_cost = 8 }))
+assert(data.patch("master", "bunyan", { pwr_mod = 6 }))
+data.extend({
+    { type = "item", id = "pack_b:moon_tonic", name = "Moon Tonic", category = 0, price = 500, magnitude = 400 },
+    { type = "ability", id = "pack_b:lunar_beam", name = "Lunar Beam", ap_cost = 9, power = 110, elements = 2 },
+})
+)luau"},
+        {"scripts/control.luau", R"luau(
+saves.set("pack_b_loaded", "yes")
+)luau"},
+    });
+
+    // Plan pack load order from zip manifests (feed reversed to verify dependency ordering).
+    const std::vector<io::Package> manifest_pkgs{ParsePackManifest(*pack_b_zip), ParsePackManifest(*pack_a_zip)};
+    const auto plan = io::PlanPackages(manifest_pkgs);
+    REQUIRE(plan.has_value());
+    REQUIRE(plan->size() == 2u);
+    CHECK((*plan)[0].id == "pack_a");
+    CHECK((*plan)[1].id == "pack_b");
+
+    const std::array<sim::ModScriptSet, 2u> two_packs{
+        ReadZipModScripts("pack_a", *pack_a_zip),
+        ReadZipModScripts("pack_b", *pack_b_zip),
+    };
+
+    sim::SimRuntime runtime{};
+    RegisterLuauRulePipelines(runtime.Rules());
+    sim::LuauHost luau{runtime};
+    StableIdRegistry two_pack_ids{};
+    const auto s1_res = RunStage1WithRetailSeed(luau, retail_baseline, two_packs, &two_pack_ids);
+    const Str s1_err = s1_res ? Str{} : s1_res.error().message;
+    REQUIRE_MESSAGE(s1_res.has_value(), s1_err);
+    const auto s2_res = luau.RunStage2Control(two_packs);
+    const Str s2_err = s2_res ? Str{} : s2_res.error().message;
+    REQUIRE_MESSAGE(s2_res.has_value(), s2_err);
+    REQUIRE(luau.Prototypes().Frozen());
+
+    const CatalogView live_view{retail_content, luau.Prototypes(), &two_pack_ids};
+    const u32 solar_flare_id = two_pack_ids.FindNumericId("ability", "pack_a:solar_flare").value();
+    const u32 solar_blade_id = two_pack_ids.FindNumericId("equipment", "pack_a:solar_blade").value();
+    const u32 sun_elixir_id = two_pack_ids.FindNumericId("item", "pack_a:sun_elixir").value();
+    const u32 ember_wisp_id = two_pack_ids.FindNumericId("enemy", "pack_a:ember_wisp").value();
+    const u32 moon_tonic_id = two_pack_ids.FindNumericId("item", "pack_b:moon_tonic").value();
+    const u32 lunar_beam_id = two_pack_ids.FindNumericId("ability", "pack_b:lunar_beam").value();
+    CHECK(solar_flare_id >= StableIdRegistry::kCustomIdBase);
+    CHECK(solar_blade_id >= StableIdRegistry::kCustomIdBase);
+
+    // Verify Dragons, Masters, and Growth hydration from live frozen PrototypeDb.
+    DragonCatalog dragons{};
+    dragons.HydrateFromCatalog(live_view);
+    CHECK(dragons.Gene(GeneId::Flame).ap_cost == 8u);
+
+    MasterRoster masters{};
+    masters.HydrateFromCatalog(live_view);
+    CHECK(masters.Get(MasterId::Bunyan).deltas.power == 6);
+
+    const GrowthStep ryu_lv2 = GrowthService::QueryStep(live_view, "ryu", 2);
+    CHECK(ryu_lv2.hp == 24);
+    CHECK(ryu_lv2.power == 5);
+
+    // Verify Equipment reads live PrototypeDb overrides and custom weapons.
+    EquipmentLoadout loadout{};
+    REQUIRE(EquipItem(loadout, live_view, bof3::party::EquipSlot::Weapon, 2u, 0x01u).has_value());
+    CHECK(ComputeEquipTotals(live_view, loadout).power == 35);
+    const EquipPreview blade_preview =
+        PreviewEquip(live_view, loadout, bof3::party::EquipSlot::Weapon, solar_blade_id, 0x01u);
+    CHECK(blade_preview.eligible);
+    CHECK(blade_preview.delta.power == 40); // 75 - 35
+    REQUIRE(EquipItem(loadout, live_view, bof3::party::EquipSlot::Weapon, solar_blade_id, 0x01u).has_value());
+    CHECK(ComputeEquipTotals(live_view, loadout).power == 75);
+
+    // Verify ShopController reads live PrototypeDb item prices and custom shop stock.
+    ShopController shop{};
+    shop.Open(0u, retail_content, {}, nullptr, &live_view);
+    REQUIRE(shop.Listings().size() == 4u);
+    CHECK(shop.Listings()[0].unit_price == 25);
+    CHECK(shop.Listings()[1].unit_price == 250);
+    CHECK(shop.Listings()[2].item_id == sun_elixir_id);
+    CHECK(shop.Listings()[2].unit_price == 300);
+    CHECK(shop.Listings()[3].item_id == solar_blade_id);
+    CHECK(shop.Listings()[3].unit_price == 950);
+
+    bof3::party::Inventory inv{};
+    inv.currency = 3000;
+    REQUIRE(shop.BuyItem(solar_blade_id, 1u, retail_content, inv));
+    CHECK(inv.currency == 2050);
+    REQUIRE(shop.BuyItem(sun_elixir_id, 1u, retail_content, inv));
+    CHECK(inv.currency == 1750);
+    REQUIRE(shop.BuyItem(1u, 1u, retail_content, inv));
+    CHECK(inv.currency == 1725);
+
+    // Verify CombatResolver reads live PrototypeDb spell power/AP cost, item effects, and enemy HP.
+    const auto resolved_goblin = live_view.ResolveEnemy(10u);
+    REQUIRE(resolved_goblin.has_value());
+    CHECK(resolved_goblin->hp == 180);
+    const auto resolved_wisp = live_view.ResolveEnemy(ember_wisp_id);
+    REQUIRE(resolved_wisp.has_value());
+    CHECK(resolved_wisp->hp == 140);
+
+    BattleRoster battle_roster{};
+    BattleActor ryu_actor{};
+    ryu_actor.combatant = {.slot = 0u, .is_ally = true};
+    ryu_actor.stats = {.level = 6,
+                       .max_hp = 400,
+                       .max_ap = 40,
+                       .power = 20,
+                       .defense = 10,
+                       .agility = 10,
+                       .intelligence = 20,
+                       .accuracy = 100.0};
+    ryu_actor.vitals = {.hp = 50, .ap = 40};
+    const bof3::BattlerId ryu_b = battle_roster.CreateActor(ryu_actor);
+
+    BattleActor foe_actor{};
+    foe_actor.combatant = {.slot = 0u, .enemy_id = 10u, .is_ally = false};
+    foe_actor.stats = {.level = 3,
+                       .max_hp = resolved_goblin->hp,
+                       .max_ap = 0,
+                       .power = resolved_goblin->pwr,
+                       .defense = resolved_goblin->def,
+                       .agility = resolved_goblin->agl,
+                       .intelligence = 5};
+    foe_actor.vitals = {.hp = resolved_goblin->hp, .ap = 0};
+    const bof3::BattlerId foe_b = battle_roster.CreateActor(foe_actor);
+
+    const std::array<bof3::BattlerId, 1u> allies{ryu_b};
+    const std::array<bof3::BattlerId, 1u> enemies{foe_b};
+    sim::DeterministicRng rng{12345u};
+    CombatResolver resolver{};
+    resolver.SetCatalog(&live_view);
+    CombatOptions opts{.vanilla_caps = false, .catalog = &live_view};
+
+    // Retail Flare patched by pack_b to ap_cost=3, power=90.
+    const auto flare_out =
+        resolver.ResolveAction(battle_roster, &retail_content, ryu_b,
+                               bof3::CommandChoice{.kind = bof3::ActionKind::Ability, .action_id = 1u, .target = foe_b},
+                               allies, enemies, FormationId::Normal, 0u, false, opts, rng, &inv);
+    CHECK(flare_out.hit);
+    CHECK(battle_roster.Find(ryu_b)->vitals.ap == 37);
+    CHECK(flare_out.total_amount >= 80);
+
+    // Custom pack_a:solar_flare overridden by pack_b to ap_cost=8, power=120.
+    const auto solar_out = resolver.ResolveAction(
+        battle_roster, &retail_content, ryu_b,
+        bof3::CommandChoice{.kind = bof3::ActionKind::Ability, .action_id = solar_flare_id, .target = foe_b}, allies,
+        enemies, FormationId::Normal, 0u, false, opts, rng, &inv);
+    CHECK(solar_out.hit);
+    CHECK(battle_roster.Find(ryu_b)->vitals.ap == 29);
+    CHECK(solar_out.total_amount > flare_out.total_amount);
+
+    // Patched Herb heals 120 HP; custom Sun Elixir heals 250 HP.
+    const auto herb_out =
+        resolver.ResolveAction(battle_roster, &retail_content, ryu_b,
+                               bof3::CommandChoice{.kind = bof3::ActionKind::Item, .action_id = 1u, .target = ryu_b},
+                               allies, enemies, FormationId::Normal, 0u, false, opts, rng, &inv);
+    CHECK(herb_out.item_consumed);
+    CHECK(battle_roster.Find(ryu_b)->vitals.hp == 170);
+
+    const auto elixir_out = resolver.ResolveAction(
+        battle_roster, &retail_content, ryu_b,
+        bof3::CommandChoice{.kind = bof3::ActionKind::Item, .action_id = sun_elixir_id, .target = ryu_b}, allies,
+        enemies, FormationId::Normal, 0u, false, opts, rng, &inv);
+    CHECK(elixir_out.item_consumed);
+    CHECK(battle_roster.Find(ryu_b)->vitals.hp == 400);
+
+    // 3. Failed control.luau reload must preserve previous live catalog & BOF3 state (atomic rollback).
+    const u64 gen_before = luau.ReloadGeneration("pack_b");
+    const auto failed_ctrl = luau.ReloadMod("pack_b", R"luau(
+saves.set("pack_b_loaded", "corrupted")
+rules.add("battle.enemy_stat", "bad_rule", "resolve", 20, function(val, c) return 99999, c end)
+error("boom during control reload")
+)luau");
+    CHECK_FALSE(failed_ctrl.has_value());
+    CHECK(luau.ReloadGeneration("pack_b") == gen_before);
+    CHECK(EvaluateLuauRule(&runtime.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(110.0));
+    CHECK(live_view.ResolveAbility(1u)->power == 90u);
+    CHECK(live_view.ResolveItem(solar_blade_id)->pwr == 75);
+    CHECK(dragons.Gene(GeneId::Flame).ap_cost == 8u);
+    CHECK(masters.Get(MasterId::Bunyan).deltas.power == 6);
+
+    // Capture a modded save referencing pack_a AND pack_b custom IDs before removing pack_b.
+    REQUIRE(solar_blade_id <= 0xFFFFu);
+    REQUIRE(solar_flare_id <= 0xFFFFu);
+    REQUIRE(lunar_beam_id <= 0xFFFFu);
+    REQUIRE(moon_tonic_id <= 0xFFFFu);
+    SaveGame modded_save = pre_mod_save;
+    modded_save.party[0].equip_slots[0] = static_cast<u16>(solar_blade_id);
+    modded_save.party[0].learned_abilities = {1u, static_cast<u16>(solar_flare_id), static_cast<u16>(lunar_beam_id)};
+    modded_save.inventory.stacks.push_back({.item_id = static_cast<u16>(moon_tonic_id), .category = 0u, .quantity = 2});
+    const auto modded_bytes = SerializeSaveGame(modded_save);
+
+    // 4. Remove pack_b -> reload with only pack_a.zip, verifying stable IDs & clean old-save load.
+    const std::array<sim::ModScriptSet, 1u> only_pack_a{ReadZipModScripts("pack_a", *pack_a_zip)};
+    sim::SimRuntime runtime_after{};
+    RegisterLuauRulePipelines(runtime_after.Rules());
+    sim::LuauHost luau_after{runtime_after};
+    StableIdRegistry ids_after{};
+    REQUIRE(RunStage1WithRetailSeed(luau_after, retail_baseline, only_pack_a, &ids_after).has_value());
+    REQUIRE(luau_after.RunStage2Control(only_pack_a).has_value());
+
+    // Deterministic custom IDs for pack_a MUST NOT shift when pack_b is removed.
+    CHECK(ids_after.FindNumericId("ability", "pack_a:solar_flare") == solar_flare_id);
+    CHECK(ids_after.FindNumericId("equipment", "pack_a:solar_blade") == solar_blade_id);
+    CHECK(ids_after.FindNumericId("item", "pack_a:sun_elixir") == sun_elixir_id);
+    CHECK_FALSE(ids_after.FindNumericId("item", "pack_b:moon_tonic").has_value());
+    CHECK_FALSE(ids_after.FindNumericId("ability", "pack_b:lunar_beam").has_value());
+
+    const CatalogView view_after{retail_content, luau_after.Prototypes(), &ids_after};
+    CHECK(view_after.ResolveAbility(1u)->power == 60u);
+    CHECK(view_after.ResolveAbility(1u)->cost == 2u);
+    CHECK(view_after.ResolveItem(solar_blade_id)->pwr == 50);
+    CHECK_FALSE(view_after.ResolveItem(moon_tonic_id).has_value());
+    CHECK_FALSE(view_after.ResolveAbility(lunar_beam_id).has_value());
+
+    DragonCatalog dragons_after{};
+    dragons_after.HydrateFromCatalog(view_after);
+    CHECK(dragons_after.Gene(GeneId::Flame).ap_cost == 6u);
+    MasterRoster masters_after{};
+    masters_after.HydrateFromCatalog(view_after);
+    CHECK(masters_after.Get(MasterId::Bunyan).deltas.power == 4);
+
+    // Load the pre-mod retail save cleanly under pack_a.
+    const auto restored_pre = DeserializeSaveGame(pre_mod_bytes);
+    REQUIRE(restored_pre.has_value());
+    PartyRoster pre_roster{};
+    bof3::party::Inventory pre_inv{};
+    RestorePartyRoster(*restored_pre, pre_roster, pre_inv);
+    RestoreInventory(*restored_pre, pre_inv);
+    REQUIRE(pre_roster.ActiveCount() == 1u);
+    const Character* pre_ryu = pre_roster.Find(pre_roster.active_members[0]);
+    REQUIRE(pre_ryu != nullptr);
+    CHECK(pre_ryu->progression.level == 6);
+    CHECK(pre_ryu->progression.HasAbility(1u));
+    CHECK(pre_inv.currency == 2000);
+    CHECK(StackCount(pre_inv, ShopController::ItemStackId(0u, 1u)) == 3);
+    CHECK(ComputeEquipTotals(view_after, pre_ryu->equipment).power == 35);
+
+    // Load the save that referenced removed pack_b without crashing or corrupting party/inventory/skills.
+    const auto restored_mod = DeserializeSaveGame(modded_bytes);
+    REQUIRE(restored_mod.has_value());
+    PartyRoster mod_roster{};
+    bof3::party::Inventory mod_inv{};
+    RestorePartyRoster(*restored_mod, mod_roster, mod_inv);
+    RestoreInventory(*restored_mod, mod_inv);
+    REQUIRE(mod_roster.ActiveCount() == 1u);
+    const Character* mod_ryu = mod_roster.Find(mod_roster.active_members[0]);
+    REQUIRE(mod_ryu != nullptr);
+    CHECK(mod_ryu->progression.level == 6);
+    CHECK(mod_ryu->progression.HasAbility(1u));
+    CHECK(mod_ryu->progression.HasAbility(solar_flare_id));
+    CHECK(mod_ryu->equipment.Get(bof3::party::EquipSlot::Weapon) == solar_blade_id);
+    CHECK(ComputeEquipTotals(view_after, mod_ryu->equipment).power == 50);
+    CHECK(mod_inv.currency == 2000);
+    CHECK(StackCount(mod_inv, ShopController::ItemStackId(0u, 1u)) == 3);
 }
 
 } // namespace

@@ -1518,4 +1518,83 @@ TEST_CASE("Table chapters execute runtime-edited ScenarioProgram::beats and expo
     CHECK(spell_prog.userdata == &hook_cookie);
 }
 
+TEST_CASE("story_bosses_and_spells: HydrateFromCatalog overrides retail entries, registers customs, keeps defaults") {
+    ProgramRegistry<BossEncounter> bosses{};
+    RegisterAllBosses(bosses);
+    ProgramRegistry<SpellProgram> spells{};
+    RegisterAllSpells(spells);
+
+    sim::PrototypeDb db{};
+    bof3::core::StableIdRegistry ids{};
+    SeedBossPrototypes(bosses, db, &ids);
+    SeedSpellPrototypes(spells, db, &ids);
+
+    // Patch retail boss001 (Gary & Mogu) and add a custom mod boss.
+    sim::PrototypeRecord boss_patch{};
+    boss_patch.strings["display_name"] = "Empowered Gary & Mogu";
+    boss_patch.flags["has_retreat_hp"] = true;
+    REQUIRE(db.Patch("boss", "boss001", boss_patch, "test_mod"));
+
+    sim::PrototypeRecord custom_boss{};
+    custom_boss.category = "boss";
+    custom_boss.id = "test_mod:solar_wyrm";
+    custom_boss.strings["display_name"] = "Solar Wyrm";
+    custom_boss.numbers["part_count"] = 2.0;
+    custom_boss.strings["part_0_name"] = "Wyrm Core";
+    custom_boss.strings["part_1_name"] = "Wyrm Wings";
+    db.Upsert(custom_boss, "test_mod");
+
+    // Patch retail magic001 and add a custom mod spell via "ability".
+    sim::PrototypeRecord spell_patch{};
+    spell_patch.numbers["total_ticks"] = 44.0;
+    spell_patch.numbers["impact_tick"] = 20.0;
+    spell_patch.numbers["tint_r"] = 120.0;
+    REQUIRE(db.Patch("spell", "magic001", spell_patch, "test_mod"));
+
+    sim::PrototypeRecord custom_spell{};
+    custom_spell.category = "ability";
+    custom_spell.id = "test_mod:nova_burst";
+    custom_spell.strings["name"] = "Nova Burst";
+    custom_spell.numbers["total_ticks"] = 40.0;
+    custom_spell.numbers["impact_tick"] = 18.0;
+    db.Upsert(custom_spell, "test_mod");
+
+    ids.RegisterFromCatalog(db);
+    db.Freeze();
+
+    HydrateFromCatalog(bosses, db, &ids);
+    HydrateFromCatalog(spells, db, &ids);
+
+    const auto* gary = bosses.Find(1u);
+    REQUIRE(gary != nullptr);
+    CHECK(gary->display_name == "Empowered Gary & Mogu");
+    CHECK(gary->has_retreat_hp);
+    CHECK(gary->has_floor_charring); // Unmodified retail default preserved.
+
+    const auto* nue = bosses.Find(2u);
+    REQUIRE(nue != nullptr);
+    CHECK(nue->display_name == "Nue"); // Untouched retail boss stays default.
+
+    const u32 wyrm_id = ids.FindNumericId("boss", "test_mod:solar_wyrm").value();
+    const auto* wyrm = bosses.Find(wyrm_id);
+    REQUIRE(wyrm != nullptr);
+    CHECK(wyrm->display_name == "Solar Wyrm");
+    CHECK(wyrm->part_count == 2u);
+    CHECK(wyrm->parts[1].name == "Wyrm Wings");
+
+    const auto* flare = spells.Find(1u);
+    REQUIRE(flare != nullptr);
+    CHECK(flare->total_ticks == 44u);
+    CHECK(flare->impact_tick == 20u);
+    CHECK(flare->tint_r == 120u);
+    CHECK(flare->has_palette_fade); // Unmodified retail default preserved.
+
+    const u32 nova_id = ids.FindNumericId("ability", "test_mod:nova_burst").value();
+    const auto* nova = spells.Find(nova_id);
+    REQUIRE(nova != nullptr);
+    CHECK(nova->name == "Nova Burst");
+    CHECK(nova->total_ticks == 40u);
+    CHECK(nova->impact_tick == 18u);
+}
+
 } // namespace

@@ -407,6 +407,7 @@ SceneHost::SceneHost()
     RegisterBuiltinScenes(m_scene_factory);
     HydrateDefaultSpuBank();
     RegisterAllOverlays();
+    HydrateCatalogSubsystems();
     EnsureDefaultParty();
     EnterTitle(nullptr);
 }
@@ -454,6 +455,12 @@ const bof3::party::DragonCatalog& SceneHost::Dragons() const noexcept {
 }
 const bof3::party::MasterRoster& SceneHost::Masters() const noexcept {
     return m_story_audio->masters;
+}
+const bof3::core::StableIdRegistry& SceneHost::StableIds() const noexcept {
+    return m_story_audio->stable_ids;
+}
+const sim::PrototypeDb& SceneHost::LivePrototypes() const noexcept {
+    return m_story_audio->live_catalog;
 }
 audio::SPUSynth* SceneHost::SpuSynth() noexcept {
     return &m_story_audio->spu_synth;
@@ -680,6 +687,7 @@ void SceneHost::StepInnScene(InnScene& inn, const SceneTickInput& in) {
 
 void SceneHost::StepShopScene(ShopScene& shop, const SceneTickInput& in) {
     EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    shop.controller.SetCatalog(&m_catalog_view);
     if (m_content != nullptr) shop.controller.Tick(in.repeated, in.pressed, *m_content, m_inventory);
     if (!shop.controller.IsOpen()) ReturnToField();
 }
