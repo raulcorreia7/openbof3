@@ -152,6 +152,12 @@ Start with the [documentation index](docs/README.md) for engine contracts, the S
   meaningful batch is ready; avoid one-change minor or patch releases unless urgent (security, data
   loss, or a critical regression). Keep versions and changelogs coherent.
 
+## Credits
+
+OpenBOF builds on the Breath of Fire III decompilation and reverse-engineering work by BOF3
+community contributors, including Raúl Correia (`@raulcorreia7`), Kevin Kline (`@kerokline`),
+`masentow`, and Landon Hobbs (`@landonhobbs9-bit`).
+
 ## License
 
 MITNC-1.0. See [LICENSE](LICENSE). Third-party dependencies keep their own licenses; see
