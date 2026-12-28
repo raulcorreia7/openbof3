@@ -2,6 +2,7 @@
 #include <bof3/render/ui/widgets_render.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -221,21 +222,22 @@ void SceneHost::RenderCampScene(const sdk::HostServiceTable* services, const Cam
     const usize leader_slot = ResolvePartySpriteSlot(m_roster, leader);
     const u64 leader_tex = kSpriteTexBaseId + leader_slot;
     if (m_content != nullptr && leader_slot < m_content->sprites.size()) {
-        UploadEnemyImageCached(services, m_render.uploaded_stamps, leader_tex, m_content->sprites[leader_slot]);
+        UploadEnemyImageCached(services, m_render_subhost->scratch.uploaded_stamps, leader_tex,
+                               m_content->sprites[leader_slot]);
     }
-    camp.scene.BuildRenderBatch(m_render.camp_batch, leader_tex);
+    camp.scene.BuildRenderBatch(m_render_subhost->scratch.camp_batch, leader_tex);
     if (sdk::SupportsRender(services)) {
         if (services->render->set_camera != nullptr) {
-            (void)services->render->set_camera(services->host, &m_render.camp_batch.camera);
+            (void)services->render->set_camera(services->host, &m_render_subhost->scratch.camp_batch.camera);
         }
         if (services->render->set_environment != nullptr) {
-            (void)services->render->set_environment(services->host, &m_render.camp_batch.environment);
+            (void)services->render->set_environment(services->host, &m_render_subhost->scratch.camp_batch.environment);
         }
-        if (!m_render.camp_batch.vertices.empty() && services->render->draw_meshes != nullptr) {
-            const sdk::MeshDraw mesh{m_render.camp_batch.vertices.data(),
-                                     m_render.camp_batch.vertices.size(),
-                                     m_render.camp_batch.indices.data(),
-                                     m_render.camp_batch.indices.size(),
+        if (!m_render_subhost->scratch.camp_batch.vertices.empty() && services->render->draw_meshes != nullptr) {
+            const sdk::MeshDraw mesh{m_render_subhost->scratch.camp_batch.vertices.data(),
+                                     m_render_subhost->scratch.camp_batch.vertices.size(),
+                                     m_render_subhost->scratch.camp_batch.indices.data(),
+                                     m_render_subhost->scratch.camp_batch.indices.size(),
                                      0u,
                                      0u,
                                      1u,
@@ -246,69 +248,75 @@ void SceneHost::RenderCampScene(const sdk::HostServiceTable* services, const Cam
                                      false};
             (void)services->render->draw_meshes(services->host, &mesh, 1u);
         }
-        m_render.sprites.assign(m_render.camp_batch.sprites.begin(), m_render.camp_batch.sprites.end());
+        m_render_subhost->scratch.sprites.assign(m_render_subhost->scratch.camp_batch.sprites.begin(),
+                                                 m_render_subhost->scratch.camp_batch.sprites.end());
     }
     if (!camp.scene.ActiveDialogue().empty()) {
-        m_render.ui_batch.Clear();
+        m_render_subhost->scratch.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
-        m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kCampDialogueRect,
-                                  ui::kDefaultWindowLayer);
-        (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kCampDialogueRect.x + kHudTextPaddingX,
-                                      kCampDialogueRect.y + kHudTextPaddingY, kHudTextHeightPx,
-                                      camp.scene.ActiveDialogue(), kWhiteColor, ui::kDefaultTextLayer, m_viewport_w,
-                                      m_viewport_h);
-        MergeUiBatch(m_render.ui_batch, m_render);
+        m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                                  kCampDialogueRect, ui::kDefaultWindowLayer);
+        (void)m_render_subhost->ui_presenter.DrawText(
+            m_render_subhost->scratch.ui_batch, canvas, kCampDialogueRect.x + kHudTextPaddingX,
+            kCampDialogueRect.y + kHudTextPaddingY, kHudTextHeightPx, camp.scene.ActiveDialogue(), kWhiteColor,
+            ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
-    Submit2DAndSprites(services, m_render, m_fade);
+    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }
 
 void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const {
     const u64 atlas_tex_id = kAtlasTexBaseId + wm.world_area_id;
     const FieldMap* fm = wm.controller.ActiveFieldMap();
     if (fm != nullptr && fm->atlas_width > 0u && fm->atlas_height > 0u) {
-        UploadRawCached(services, m_render.uploaded_stamps, atlas_tex_id, fm->atlas_width, fm->atlas_height,
-                        ByteSpan{fm->atlas.data(), fm->atlas.size()});
+        UploadRawCached(services, m_render_subhost->scratch.uploaded_stamps, atlas_tex_id, fm->atlas_width,
+                        fm->atlas_height, ByteSpan{fm->atlas.data(), fm->atlas.size()});
     }
     const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
-    (void)world::RenderWorldMap(wm.controller, m_area_presenter, m_render.emitter,
+    (void)world::RenderWorldMap(wm.controller, m_render_subhost->area_presenter, m_render_subhost->scratch.emitter,
                                 {.frame_count = m_tick_count,
                                  .aspect_ratio = aspect,
                                  .allow_widescreen = true,
                                  .atlas_texture_id = atlas_tex_id});
     const sdk::ColorRGBA clear = fm != nullptr ? SafeColor(fm->clear_color) : kWorldClearColor;
-    m_render.chrome.clear_color = clear;
+    m_render_subhost->scratch.chrome.clear_color = clear;
     ApplyCameraAndEnvironment(services, wm.controller.LeaderPosition(), clear);
-    const auto draws = m_area_presenter.LastMeshDraws();
-    m_render.meshes.assign(draws.begin(), draws.end());
-    if (m_render.emitter.PrimitiveCount() > 0u) {
-        FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
+    const auto draws = m_render_subhost->area_presenter.LastMeshDraws();
+    m_render_subhost->scratch.meshes.assign(draws.begin(), draws.end());
+    if (m_render_subhost->scratch.emitter.PrimitiveCount() > 0u) {
+        FlushEmitterAndSubmitMeshes(services, m_render_subhost->scratch.emitter, m_render_subhost->scratch);
     } else if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
-        (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
+        (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.meshes.data(),
+                                            m_render_subhost->scratch.meshes.size());
     }
-    Submit2DAndSprites(services, m_render, m_fade);
+    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }
 
 void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const {
-    m_render.chrome.clear_color = kFishingClearColor;
+    m_render_subhost->scratch.chrome.clear_color = kFishingClearColor;
     ApplyCameraAndEnvironment(services, kFishingCamTarget, kFishingClearColor);
-    m_render.emitter.BeginFrame();
-    (void)fishing.controller.Render(m_render.emitter);
-    m_render.emitter.FlushToMeshDraws(m_render.emitter_verts, m_render.emitter_indices, m_render.emitter_draws);
+    m_render_subhost->scratch.emitter.BeginFrame();
+    (void)fishing.controller.Render(m_render_subhost->scratch.emitter);
+    m_render_subhost->scratch.emitter.FlushToMeshDraws(m_render_subhost->scratch.emitter_verts,
+                                                       m_render_subhost->scratch.emitter_indices,
+                                                       m_render_subhost->scratch.emitter_draws);
     if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
-        (void)services->render->draw_meshes(services->host, m_render.emitter_draws.data(),
-                                            m_render.emitter_draws.size());
+        (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.emitter_draws.data(),
+                                            m_render_subhost->scratch.emitter_draws.size());
     }
-    m_render.ui_batch.Clear();
+    m_render_subhost->scratch.ui_batch.Clear();
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
-    m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kMinigameHudRect, ui::kDefaultWindowLayer);
+    m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                              kMinigameHudRect, ui::kDefaultWindowLayer);
     const f32 tension = std::clamp(fishing.controller.Tension(), 0.0f, 1.0f);
     const auto tension_pct = static_cast<u32>(std::lround(tension * kPercentScale));
     const auto line =
         FormatStack("Spot {}  {}  Fish:{}  Tension:{}%", fishing.controller.ActiveSpot() + 1u,
                     FishingPhaseLabel(fishing.controller.Phase()), fishing.controller.ActiveFish().size(), tension_pct);
-    (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kMinigameHudRect.x + kHudTextPaddingX,
-                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(), kWhiteColor,
-                                  ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+    (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
+                                                  kMinigameHudRect.x + kHudTextPaddingX,
+                                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(),
+                                                  kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     constexpr ui::ChromeRect kTensionGaugeRect{22.0f, 34.0f, 120.0f, 5.0f};
     constexpr sdk::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
     constexpr ui::ChromeRect kAnglerRect{24.0f, 140.0f, 44.0f, 56.0f};
@@ -320,20 +328,21 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     constexpr f32 kFishY = 164.0f;
     constexpr f32 kFishW = 24.0f;
     constexpr f32 kFishH = 16.0f;
-    ui::RetailUiPresenter::DrawGauge(m_render.ui_batch, canvas, kTensionGaugeRect, tension, kTensionGaugeColor,
-                                     ui::kDefaultGaugeLayer);
-    (void)m_ui_presenter.DrawArtSprite(m_render.ui_batch, UIArt::Angler, 0u, canvas, kAnglerRect, kWhiteColor,
-                                       ui::kDefaultWindowLayer + 2u);
-    (void)m_ui_presenter.DrawArtSprite(m_render.ui_batch, UIArt::Lures, 0u, canvas, kLureRect, kWhiteColor,
-                                       ui::kDefaultWindowLayer + 2u);
+    ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
+                                     kTensionGaugeColor, ui::kDefaultGaugeLayer);
+    (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Angler, 0u, canvas,
+                                                       kAnglerRect, kWhiteColor, ui::kDefaultWindowLayer + 2u);
+    (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Lures, 0u, canvas,
+                                                       kLureRect, kWhiteColor, ui::kDefaultWindowLayer + 2u);
     const usize fish_count = std::min<usize>(fishing.controller.ActiveFish().size(), kMaxFishIcons);
     for (usize fi = 0u; fi < fish_count; ++fi) {
-        (void)m_ui_presenter.DrawArtSprite(m_render.ui_batch, UIArt::Fish, fi * kFishSpriteStride, canvas,
-                                           {kFishStartX + static_cast<f32>(fi) * kFishStepX, kFishY, kFishW, kFishH},
-                                           kWhiteColor, ui::kDefaultWindowLayer + 2u);
+        (void)m_render_subhost->ui_presenter.DrawArtSprite(
+            m_render_subhost->scratch.ui_batch, UIArt::Fish, fi * kFishSpriteStride, canvas,
+            {kFishStartX + static_cast<f32>(fi) * kFishStepX, kFishY, kFishW, kFishH}, kWhiteColor,
+            ui::kDefaultWindowLayer + 2u);
     }
-    MergeUiBatch(m_render.ui_batch, m_render);
-    Submit2DAndSprites(services, m_render, m_fade);
+    MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
+    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }
 
 void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const {
@@ -345,41 +354,45 @@ void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
     constexpr f32 kFairyW = 28.0f;
     constexpr f32 kFairyH = 32.0f;
     constexpr ui::ChromeRect kJobIconRect{264.0f, 158.0f, 28.0f, 28.0f};
-    m_render.chrome.clear_color = kVillageClearColor;
+    m_render_subhost->scratch.chrome.clear_color = kVillageClearColor;
     ApplyCameraAndEnvironment(services, kVillageCamTarget, kVillageClearColor);
-    m_render.emitter.BeginFrame();
-    (void)village.controller.Render(m_render.emitter);
-    m_render.emitter.FlushToMeshDraws(m_render.emitter_verts, m_render.emitter_indices, m_render.emitter_draws);
+    m_render_subhost->scratch.emitter.BeginFrame();
+    (void)village.controller.Render(m_render_subhost->scratch.emitter);
+    m_render_subhost->scratch.emitter.FlushToMeshDraws(m_render_subhost->scratch.emitter_verts,
+                                                       m_render_subhost->scratch.emitter_indices,
+                                                       m_render_subhost->scratch.emitter_draws);
     if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
-        (void)services->render->draw_meshes(services->host, m_render.emitter_draws.data(),
-                                            m_render.emitter_draws.size());
+        (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.emitter_draws.data(),
+                                            m_render_subhost->scratch.emitter_draws.size());
     }
-    m_render.ui_batch.Clear();
+    m_render_subhost->scratch.ui_batch.Clear();
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
-    m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kMinigameHudRect, ui::kDefaultWindowLayer);
+    m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                              kMinigameHudRect, ui::kDefaultWindowLayer);
     const auto line =
         FormatStack("Zone:{}  Food:{}  Culture:{}  Fairies:{}", CommuZoneLabel(village.controller.ActiveZone()),
                     village.controller.FoodStock(), village.controller.Culture(), village.controller.FairyCount());
-    (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kMinigameHudRect.x + kHudTextPaddingX,
-                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(), kWhiteColor,
-                                  ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+    (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
+                                                  kMinigameHudRect.x + kHudTextPaddingX,
+                                                  kMinigameHudRect.y + kHudTextPaddingY, kHudTextHeightPx, line.View(),
+                                                  kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     const usize fairy_vis = std::min<usize>(std::max<usize>(1u, village.controller.FairyCount()), kMaxVisibleFairies);
     for (usize fi = 0u; fi < fairy_vis; ++fi) {
-        (void)m_ui_presenter.DrawArtSprite(
-            m_render.ui_batch, UIArt::Fairies, fi * kFairySpriteStride, canvas,
+        (void)m_render_subhost->ui_presenter.DrawArtSprite(
+            m_render_subhost->scratch.ui_batch, UIArt::Fairies, fi * kFairySpriteStride, canvas,
             {kFairyStartX + static_cast<f32>(fi) * kFairyStepX, kFairyY, kFairyW, kFairyH}, kWhiteColor,
             ui::kDefaultWindowLayer + 2u);
     }
-    (void)m_ui_presenter.DrawArtSprite(m_render.ui_batch, UIArt::Jobs,
-                                       static_cast<usize>(village.controller.ActiveZone()), canvas, kJobIconRect,
-                                       kWhiteColor, ui::kDefaultWindowLayer + 2u);
-    MergeUiBatch(m_render.ui_batch, m_render);
-    Submit2DAndSprites(services, m_render, m_fade);
+    (void)m_render_subhost->ui_presenter.DrawArtSprite(m_render_subhost->scratch.ui_batch, UIArt::Jobs,
+                                                       static_cast<usize>(village.controller.ActiveZone()), canvas,
+                                                       kJobIconRect, kWhiteColor, ui::kDefaultWindowLayer + 2u);
+    MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
+    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }
 
 void SceneHost::RenderMenuScene(const sdk::HostServiceTable* services, const MenuScene& menu_scene) const {
     ClearWorldDrawState(services);
-    m_render.ui_batch.Clear();
+    m_render_subhost->scratch.ui_batch.Clear();
     menu::CampMenuConfig cfg = menu_scene.config;
     const menu::CampMenuBindings bindings{
         .roster = const_cast<party::PartyRoster*>(&m_roster),
@@ -390,30 +403,32 @@ void SceneHost::RenderMenuScene(const sdk::HostServiceTable* services, const Men
         .free_skill_notes = false,
         .allow_dev_room = (CanEnterDevRoom() == DevRoomEntryVerdict::Allowed),
     };
-    ui::RenderCampMenu(menu_scene.camp_menu, m_ui_presenter, m_render.ui_batch, bindings,
-                       static_cast<u32>(m_tick_count), static_cast<u32>(m_play_seconds), m_viewport_w, m_viewport_h);
-    AppendScenePhaseHudOverlays(m_render.ui_batch);
-    SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
+    ui::RenderCampMenu(menu_scene.camp_menu, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch,
+                       bindings, static_cast<u32>(m_tick_count), static_cast<u32>(m_play_seconds), m_viewport_w,
+                       m_viewport_h);
+    AppendScenePhaseHudOverlays(m_render_subhost->scratch.ui_batch);
+    SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
 }
 
 void SceneHost::RenderInnScene(const sdk::HostServiceTable* services, const InnScene& inn) const {
     ClearWorldDrawState(services);
-    m_render.ui_batch.Clear();
-    ui::RenderInn(inn.controller, m_ui_presenter, m_render.ui_batch, m_roster, m_inventory, ActiveWindowSkin(),
-                  static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
-    AppendScenePhaseHudOverlays(m_render.ui_batch);
-    SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
+    m_render_subhost->scratch.ui_batch.Clear();
+    ui::RenderInn(inn.controller, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch, m_roster,
+                  m_inventory, ActiveWindowSkin(), static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+    AppendScenePhaseHudOverlays(m_render_subhost->scratch.ui_batch);
+    SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
 }
 
 void SceneHost::RenderShopScene(const sdk::HostServiceTable* services, const ShopScene& shop) const {
     ClearWorldDrawState(services);
-    m_render.ui_batch.Clear();
+    m_render_subhost->scratch.ui_batch.Clear();
     if (m_content != nullptr) {
-        ui::RenderShop(shop.controller, m_ui_presenter, m_render.ui_batch, *m_content, m_inventory, ActiveWindowSkin(),
-                       static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h, &m_roster);
+        ui::RenderShop(shop.controller, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch, *m_content,
+                       m_inventory, ActiveWindowSkin(), static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h,
+                       &m_roster);
     }
-    AppendScenePhaseHudOverlays(m_render.ui_batch);
-    SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
+    AppendScenePhaseHudOverlays(m_render_subhost->scratch.ui_batch);
+    SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
 }
 
 namespace {
@@ -452,27 +467,28 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
 
     if (layout.show_dt_badge) {
         const ui::ChromeRect rect{layout.dt_rect.x, layout.dt_rect.y, layout.dt_rect.w, layout.dt_rect.h};
-        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
-        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
-                                      layout.dt_text.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w,
-                                      m_viewport_h);
+        m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+                                                      layout.dt_text.View(), kWhiteColor, kOverlayTextLayer,
+                                                      m_viewport_w, m_viewport_h);
     }
     if (layout.show_toast) {
         const ui::ChromeRect rect{layout.toast_rect.x, layout.toast_rect.y, layout.toast_rect.w, layout.toast_rect.h};
-        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
-        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
-                                      layout.toast_text, kWhiteColor, kOverlayTextLayer, m_viewport_w, m_viewport_h);
+        m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBadgePadY, kSmallPx,
+                                                      layout.toast_text, kWhiteColor, kOverlayTextLayer, m_viewport_w,
+                                                      m_viewport_h);
     }
     if (layout.show_boss_bar) {
         const ui::ChromeRect rect{layout.boss_rect.x, layout.boss_rect.y, layout.boss_rect.w, layout.boss_rect.h};
         const ui::ChromeRect gauge{layout.boss_gauge_rect.x, layout.boss_gauge_rect.y, layout.boss_gauge_rect.w,
                                    layout.boss_gauge_rect.h};
-        m_ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
+        m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
         ui::RetailUiPresenter::DrawGauge(batch, canvas, gauge, layout.boss_hp_ratio, kHurtFlashColor,
                                          kOverlayWinLayer + 1u);
-        (void)m_ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBossTextPadY, kSmallPx,
-                                      layout.boss_text.View(), kWhiteColor, kOverlayTextLayer, m_viewport_w,
-                                      m_viewport_h);
+        (void)m_render_subhost->ui_presenter.DrawText(batch, canvas, rect.x + kBadgePadX, rect.y + kBossTextPadY,
+                                                      kSmallPx, layout.boss_text.View(), kWhiteColor, kOverlayTextLayer,
+                                                      m_viewport_w, m_viewport_h);
     }
 }
 

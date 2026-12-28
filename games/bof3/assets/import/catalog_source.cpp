@@ -47,4 +47,22 @@ bof3::assets::formats::EmiArchive CatalogSource::Archive(StrView path) const {
     return std::move(resolved->archive);
 }
 
+core::Opt<sim::RenderImage> TryLoadSemanticTextureImage(const core::SemanticVfs& semantic_vfs, StrView logical_id) {
+    auto tex = core::LoadSemanticTexture(semantic_vfs, logical_id);
+    if (!tex || tex->width == 0u || tex->height == 0u || tex->rgba8.empty()) return std::nullopt;
+    sim::RenderImage out{};
+    out.width = tex->width;
+    out.height = tex->height;
+    out.rgba = std::move(tex->rgba8);
+    return out;
+}
+
+sim::RenderImage LoadSemanticTextureOrFallback(const core::SemanticVfs* semantic_vfs, StrView logical_id,
+                                               const std::function<sim::RenderImage()>& retail_fallback) {
+    if (semantic_vfs != nullptr) {
+        if (auto image = TryLoadSemanticTextureImage(*semantic_vfs, logical_id)) return std::move(*image);
+    }
+    return retail_fallback ? retail_fallback() : sim::RenderImage{};
+}
+
 } // namespace bof3::assets::import

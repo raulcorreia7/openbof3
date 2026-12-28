@@ -162,6 +162,15 @@ void LuauHost::Impl::ClearControls() {
     event_bridge.Reset();
     structured_event_bridge.Reset();
     script_hook_bridge.Reset();
+    const StrID wrap_owner{"__luau_wrap__"};
+    for (const auto& [sys_id, _] : wrap_override_systems) {
+        world.Scheduler().RetireOverride(sys_id, wrap_owner);
+    }
+    wrap_override_systems.clear();
+    for (const auto& [sys_id, orig_prio] : base_system_priorities) {
+        (void)world.Scheduler().SetPriority(sys_id, orig_prio);
+    }
+    base_system_priorities.clear();
     for (auto& [mod_id, rt] : mods) {
         DetachModHooks(mod_id, rt);
         UnrefModRuntime(rt);
@@ -191,6 +200,7 @@ void LuauHost::Impl::AddEventHandler(StrID event_id, EventHandlerRef handler) {
 
 void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     const StrID owner{mod_id};
+    const StrID wrap_owner{"__luau_wrap__"};
     for (auto it = system_wrappers.begin(); it != system_wrappers.end();) {
         std::erase_if(it->second, [mod_id](const SystemWrapperRef& w) { return w.mod_id == mod_id; });
         if (it->second.empty()) {
@@ -202,8 +212,21 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     for (const SavedSystemOverride& override : rt.system_overrides) {
         world.Scheduler().RetireOverride(override.id, owner);
     }
+    for (const SavedSystemWrapper& wrap : rt.system_wrappers) {
+        SyncWrapOverride(wrap.id, mod_id);
+    }
+    for (const SavedSystemOverride& override : rt.system_overrides) {
+        SyncWrapOverride(override.id, mod_id);
+    }
+    for (const SavedPriorityOverride& prio : rt.priority_overrides) {
+        SyncSystemPriority(prio.id, mod_id);
+    }
     for (const SavedSystem& sys : rt.registered_systems) {
         wrapped_systems.erase(sys.id);
+        if (wrap_override_systems.erase(sys.id) > 0u) {
+            world.Scheduler().RetireOverride(sys.id, wrap_owner);
+        }
+        base_system_priorities.erase(sys.id);
         world.Scheduler().RetireSystem(sys.id);
     }
 
@@ -244,16 +267,28 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
         }
     }
 
-    for (const SavedPriorityOverride& prio : rt.priority_overrides) {
-        (void)world.Scheduler().SetPriority(prio.id, prio.priority);
-    }
-
     if (!rt.system_wrappers.empty()) {
         const Str mod_key(mod_id);
         for (const SavedSystemWrapper& wrap : rt.system_wrappers) {
             AddSystemWrapper(wrap.id, SystemWrapperRef{mod_key, wrap.fn_ref, wrap.mod_order, wrap.seq});
             (void)EnsureTrampoline(wrap.id);
         }
+    }
+
+    for (const SavedSystem& sys : rt.registered_systems) {
+        if (std::ranges::find(failed_base, sys.id) != failed_base.end()) continue;
+        SyncWrapOverride(sys.id);
+        SyncSystemPriority(sys.id);
+    }
+    for (const SavedSystemOverride& override : rt.system_overrides) {
+        if (std::ranges::find(failed_base, override.id) != failed_base.end()) continue;
+        SyncWrapOverride(override.id);
+    }
+    for (const SavedSystemWrapper& wrap : rt.system_wrappers) {
+        SyncWrapOverride(wrap.id);
+    }
+    for (const SavedPriorityOverride& prio : rt.priority_overrides) {
+        SyncSystemPriority(prio.id);
     }
 
     for (const SavedRule& rule : rt.registered_rules) {

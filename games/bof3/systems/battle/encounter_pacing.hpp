@@ -76,9 +76,10 @@ struct EncounterPacing {
         bool halve{};
     };
     struct Providers {
-        u32 (*random)();
-        u32 (*party_size)();
-        bool (*equipped)(u32 slot, bool mantle);
+        void* ctx = nullptr;
+        u32 (*random)(void* ctx);
+        u32 (*party_size)(void* ctx);
+        bool (*equipped)(void* ctx, u32 slot, bool mantle);
     };
     struct Approach {
         u32 distance{}, threshold{};

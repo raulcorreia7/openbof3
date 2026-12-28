@@ -81,6 +81,121 @@ constexpr u32 kByteMask = 0xFFu;
 constexpr usize kSetupOpcodeGroupCount = 16u;
 constexpr u32 kSetupOpcodeGroupShift = 4u;
 constexpr i32 kSetupIfHeaderBytes = 3;
+constexpr u32 kMaxSetupScriptSteps = 4096u;
+constexpr u32 kMaxSetupRecursionDepth = 32u;
+
+u8* SkipSetupIfBounded(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths, u32& fuel,
+                       u32 depth) noexcept;
+u8* SkipSetupIfChainBounded(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths, u32& fuel,
+                            u32 depth) noexcept;
+
+u8* SkipSetupBranchBounded(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths, u32& fuel,
+                           u32 depth) noexcept {
+    if (script == nullptr || fuel == 0u || depth >= kMaxSetupRecursionDepth) {
+        return script;
+    }
+    --fuel;
+    switch (static_cast<SetupControl>(script[0])) {
+    case SetupControl::If:
+    case SetupControl::IfNot:
+        return SkipSetupIfBounded(script, opcode_lengths, fuel, depth + 1u);
+    case SetupControl::IfChain:
+        return SkipSetupIfChainBounded(script, opcode_lengths, fuel, depth + 1u);
+    case SetupControl::SetScenarioIdByte:
+        return script + 2;
+    case SetupControl::SetScenarioID:
+        return script + 1;
+    default:
+        return script;
+    }
+}
+
+u8* SkipSetupIfBounded(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths, u32& fuel,
+                       u32 depth) noexcept {
+    if (script == nullptr) {
+        return nullptr;
+    }
+    u8* cursor = script + kSetupIfHeaderBytes;
+    while (fuel > 0u) {
+        --fuel;
+        const u8 opcode = *cursor;
+        if (opcode == static_cast<u8>(SetupControl::BlockEnd)) {
+            return cursor + 1;
+        }
+        if (opcode == static_cast<u8>(SetupControl::StreamEnd)) {
+            return cursor;
+        }
+        if (opcode >= static_cast<u8>(SetupControl::If)) {
+            if (opcode == static_cast<u8>(SetupControl::BlockElse)) {
+                ++cursor;
+            } else if (opcode < static_cast<u8>(SetupControl::BlockElse)) {
+                u8* next = SkipSetupBranchBounded(cursor, opcode_lengths, fuel, depth);
+                if (next == cursor) {
+                    return cursor;
+                }
+                cursor = next;
+                if (*cursor == static_cast<u8>(SetupControl::BlockElse)) {
+                    ++cursor;
+                }
+            } else {
+                return cursor;
+            }
+        } else {
+            const u8 step = opcode_lengths[opcode >> kSetupOpcodeGroupShift];
+            if (step == 0u) {
+                return cursor;
+            }
+            cursor += step;
+        }
+    }
+    return cursor;
+}
+
+u8* SkipSetupIfChainBounded(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths, u32& fuel,
+                            u32 depth) noexcept {
+    if (script == nullptr) {
+        return nullptr;
+    }
+    u8* cursor = script + 2;
+    while (fuel > 0u) {
+        --fuel;
+        const u8 opcode = *cursor;
+        if (opcode >= static_cast<u8>(SetupControl::If)) {
+            switch (static_cast<SetupControl>(opcode)) {
+            case SetupControl::ChainEnd:
+                return cursor + 1;
+            case SetupControl::ChainElseIf:
+                cursor += 2;
+                break;
+            case SetupControl::ChainElse:
+            case SetupControl::ChainBranchEnd:
+                ++cursor;
+                break;
+            case SetupControl::If:
+            case SetupControl::IfNot:
+            case SetupControl::IfChain:
+            case SetupControl::SetScenarioIdByte:
+            case SetupControl::SetScenarioID: {
+                u8* next = SkipSetupBranchBounded(cursor, opcode_lengths, fuel, depth);
+                if (next == cursor) {
+                    return cursor;
+                }
+                cursor = next;
+                break;
+            }
+            default:
+                return cursor;
+            }
+        } else {
+            const u8 step = opcode_lengths[opcode >> kSetupOpcodeGroupShift];
+            if (step == 0u) {
+                return cursor;
+            }
+            cursor += step;
+        }
+    }
+    return cursor;
+}
 
 } // namespace
 
@@ -119,9 +234,12 @@ void CopyBytesForward(u8* dest, const u8* src, i32 count) noexcept {
 }
 
 void CopyString(u8* dest, const u8* src, i32 limit) noexcept {
-    const u32 count = static_cast<u32>(limit) & 0xFFu;
-    u32 index = 0u;
-    while (index < count) {
+    if (dest == nullptr || src == nullptr || limit <= 0) {
+        return;
+    }
+    const auto max_chars = static_cast<usize>(limit - 1);
+    usize index = 0u;
+    while (index < max_chars) {
         const u8 byte = src[index];
         if (byte == 0u) {
             break;
@@ -157,73 +275,27 @@ i32 CountCommandGlyphs(const u8* command_stream) noexcept {
 }
 
 u8* SkipSetupBranch(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
-    switch (static_cast<SetupControl>(script[0])) {
-    case SetupControl::If:
-    case SetupControl::IfNot:
-        return SkipSetupIf(script, opcode_lengths);
-    case SetupControl::IfChain:
-        return SkipSetupIfChain(script, opcode_lengths);
-    case SetupControl::SetScenarioIdByte:
-        return script + 2;
-    case SetupControl::SetScenarioID:
-        return script + 1;
-    default:
-        return script;
-    }
+    u32 fuel = kMaxSetupScriptSteps;
+    return SkipSetupBranchBounded(script, opcode_lengths, fuel, 0u);
 }
 
 u8* SkipSetupIf(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
-    u8* cursor = script + kSetupIfHeaderBytes;
-    u8 opcode = *cursor;
-    while (opcode != static_cast<u8>(SetupControl::BlockEnd)) {
-        if (opcode >= static_cast<u8>(SetupControl::If)) {
-            if (opcode < static_cast<u8>(SetupControl::BlockElse)) {
-                cursor = SkipSetupBranch(cursor, opcode_lengths);
-            }
-            if (*cursor == static_cast<u8>(SetupControl::BlockElse)) {
-                ++cursor;
-            }
-        } else {
-            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
-        }
-        opcode = *cursor;
-    }
-    return cursor + 1;
+    u32 fuel = kMaxSetupScriptSteps;
+    return SkipSetupIfBounded(script, opcode_lengths, fuel, 0u);
 }
 
 u8* SkipSetupIfChain(u8* script, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
-    u8* cursor = script + 2;
-    while (true) {
-        const u8 opcode = *cursor;
-        if (opcode >= static_cast<u8>(SetupControl::If)) {
-            switch (static_cast<SetupControl>(opcode)) {
-            case SetupControl::ChainEnd:
-                return cursor + 1;
-            case SetupControl::ChainElseIf:
-                cursor += 2;
-                break;
-            case SetupControl::ChainElse:
-            case SetupControl::ChainBranchEnd:
-                ++cursor;
-                break;
-            case SetupControl::If:
-            case SetupControl::IfNot:
-            case SetupControl::IfChain:
-            case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioID:
-                cursor = SkipSetupBranch(cursor, opcode_lengths);
-                break;
-            default:
-                break;
-            }
-        } else {
-            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
-        }
-    }
+    u32 fuel = kMaxSetupScriptSteps;
+    return SkipSetupIfChainBounded(script, opcode_lengths, fuel, 0u);
 }
 
 u8* SkipSetupChainBody(u8* cursor, std::span<const u8, kSetupOpcodeGroupCount> opcode_lengths) noexcept {
-    while (true) {
+    if (cursor == nullptr) {
+        return nullptr;
+    }
+    u32 fuel = kMaxSetupScriptSteps;
+    while (fuel > 0u) {
+        --fuel;
         const u8 opcode = *cursor;
         if (opcode >= static_cast<u8>(SetupControl::If)) {
             switch (static_cast<SetupControl>(opcode)) {
@@ -231,9 +303,14 @@ u8* SkipSetupChainBody(u8* cursor, std::span<const u8, kSetupOpcodeGroupCount> o
             case SetupControl::IfNot:
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioID:
-                cursor = SkipSetupBranch(cursor, opcode_lengths);
+            case SetupControl::SetScenarioID: {
+                u8* next = SkipSetupBranchBounded(cursor, opcode_lengths, fuel, 0u);
+                if (next == cursor) {
+                    return cursor;
+                }
+                cursor = next;
                 break;
+            }
             case SetupControl::ChainElseIf:
                 return cursor;
             case SetupControl::ChainBranchEnd:
@@ -242,16 +319,26 @@ u8* SkipSetupChainBody(u8* cursor, std::span<const u8, kSetupOpcodeGroupCount> o
                 ++cursor;
                 break;
             default:
-                break;
+                return cursor;
             }
         } else {
-            cursor += opcode_lengths[opcode >> kSetupOpcodeGroupShift];
+            const u8 step = opcode_lengths[opcode >> kSetupOpcodeGroupShift];
+            if (step == 0u) {
+                return cursor;
+            }
+            cursor += step;
         }
     }
+    return cursor;
 }
 
 u8* RunSetupChainBody(u8* cursor, SetupCallback run_branch, SetupCallback run_record) {
-    while (true) {
+    if (cursor == nullptr || run_branch == nullptr || run_record == nullptr) {
+        return cursor;
+    }
+    u32 fuel = kMaxSetupScriptSteps;
+    while (fuel > 0u) {
+        --fuel;
         const u8 opcode = *cursor;
         if (opcode >= static_cast<u8>(SetupControl::If)) {
             switch (static_cast<SetupControl>(opcode)) {
@@ -259,9 +346,14 @@ u8* RunSetupChainBody(u8* cursor, SetupCallback run_branch, SetupCallback run_re
             case SetupControl::IfNot:
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioID:
-                cursor = run_branch(cursor);
+            case SetupControl::SetScenarioID: {
+                u8* next = run_branch(cursor);
+                if (next == nullptr || next <= cursor) {
+                    return cursor;
+                }
+                cursor = next;
                 break;
+            }
             case SetupControl::ChainElseIf:
                 cursor += 2;
                 break;
@@ -271,12 +363,17 @@ u8* RunSetupChainBody(u8* cursor, SetupCallback run_branch, SetupCallback run_re
                 ++cursor;
                 break;
             default:
-                break;
+                return cursor;
             }
         } else {
-            cursor = run_record(cursor);
+            u8* next = run_record(cursor);
+            if (next == nullptr || next <= cursor) {
+                return cursor;
+            }
+            cursor = next;
         }
     }
+    return cursor;
 }
 
 void ReturnToStart(Host& h) noexcept {

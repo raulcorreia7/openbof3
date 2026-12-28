@@ -42,6 +42,8 @@ inline constexpr u32 kDefaultAudioChannels = 2u;
 inline constexpr usize kDefaultInitialVoiceCapacity = 256u;
 inline constexpr u32 kDefaultAudioBlockFrames = 2048u;
 inline constexpr usize kAudioCommandRingCapacity = 1024u;
+inline constexpr usize kAudioTraceRingCapacity = 1024u;
+inline constexpr usize kMaxSynthBuses = 8u;
 inline constexpr usize kVoiceMeterSlots = 24u;
 
 struct AudioMeterSnapshot {
@@ -50,12 +52,28 @@ struct AudioMeterSnapshot {
     bool reverb_enabled = false;
 };
 
+struct AudioTraceEvent {
+    u64 start_us = 0u;
+    u32 duration_us = 0u;
+    u32 frames = 0u;
+    u32 active_voices = 0u;
+    u32 active_synth_buses = 0u;
+};
+
 struct VoiceHandle {
     u32 id = 0;
 
     [[nodiscard]] constexpr bool Valid() const noexcept { return id != 0u; }
     [[nodiscard]] explicit constexpr operator bool() const noexcept { return Valid(); }
     [[nodiscard]] constexpr bool operator==(const VoiceHandle&) const noexcept = default;
+};
+
+struct SynthBusHandle {
+    u32 id = 0u;
+
+    [[nodiscard]] constexpr bool Valid() const noexcept { return id != 0u; }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return Valid(); }
+    [[nodiscard]] constexpr bool operator==(const SynthBusHandle&) const noexcept = default;
 };
 
 // Decodes WAV / FLAC / OGG / MP3 from memory into interleaved float32 PCM via miniaudio.
@@ -103,14 +121,30 @@ public:
     // Sets a playing voice's pitch playback ratio (clamped to [0.0625, 8.0]) or immediate stereo pan (-1..+1).
     [[nodiscard]] bool SetVoicePitchRatio(VoiceHandle h, f32 pitch_ratio) noexcept;
     [[nodiscard]] bool SetVoicePan(VoiceHandle h, f32 pan) noexcept;
+    // Stops a single voice or all active voices (with deterministic reverb/state cleanup).
+    [[nodiscard]] bool StopVoice(VoiceHandle h) noexcept;
+    [[nodiscard]] bool StopAll(bool detach_synths = false) noexcept;
     // Toggles the pre-allocated stereo feedback comb reverb send with a click-free wet ramp.
     void SetReverbEnabled(bool enabled) noexcept;
     [[nodiscard]] bool ReverbEnabled() const noexcept { return m_reverb_enabled.load(std::memory_order_acquire); }
     [[nodiscard]] bool SetListener(Vec3 position, Vec3 right_axis) noexcept;
-    [[nodiscard]] bool AttachSynthNode(const AudioSynthNode& node) noexcept;
+    // Multi-bus synth/stream API: concurrent buses mix additively without overwriting distinct node IDs.
+    [[nodiscard]] bool AttachSynthNode(const AudioSynthNode& node, SynthBusHandle* out_handle = nullptr) noexcept;
+    [[nodiscard]] SynthBusHandle AttachSynthBus(const AudioSynthNode& node, f32 gain = 1.0f) noexcept;
+    [[nodiscard]] bool DetachSynthBus(SynthBusHandle handle) noexcept;
+    [[nodiscard]] bool SetSynthBusGain(SynthBusHandle handle, f32 gain) noexcept;
     [[nodiscard]] bool DetachSynthNode() noexcept;
+    [[nodiscard]] u32 ActiveSynthBusCount() const noexcept {
+        return m_active_synth_bus_count.load(std::memory_order_acquire);
+    }
     // Lock-free atomic master/SFX bus gains and mono downmix toggle (safe to call from game thread).
     void SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
+    // Lock-free RT audio telemetry ring buffer (bounded SPSC, non-RT drain).
+    void SetTraceEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool TraceEnabled() const noexcept { return m_trace_enabled.load(std::memory_order_acquire); }
+    [[nodiscard]] usize DrainTraceEvents(MutSpan<AudioTraceEvent> out) noexcept;
+    [[nodiscard]] u64 LostTraceEvents() const noexcept { return m_lost_trace_events.load(std::memory_order_acquire); }
+    void ResetLostTraceEvents() noexcept { m_lost_trace_events.store(0u, std::memory_order_release); }
 
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
     void RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
@@ -143,15 +177,20 @@ private:
         SetListener,
         AttachSynth,
         DetachSynth,
+        DetachSynthBus,
+        SetSynthBusGain,
         SetVoiceAutoVol,
         SetVoiceAutoPan,
         SetVoicePitchRatio,
         SetVoicePan,
+        StopVoice,
+        StopAll,
     };
 
     struct AudioCommand {
         CmdKind kind = CmdKind::PlayVoice;
         VoiceHandle handle{};
+        SynthBusHandle bus_handle{};
         const AudioClip* clip = nullptr;
         Vec3 pos{0.0f};
         Vec3 right{1.0f, 0.0f, 0.0f};
@@ -159,7 +198,15 @@ private:
         f32 target_value = 0.0f;
         f32 duration_sec = 0.0f;
         bool looping = false;
+        bool detach_synths = false;
         AudioSynthNode synth{};
+    };
+
+    struct SynthBusSlot {
+        bool active = false;
+        SynthBusHandle handle{};
+        AudioSynthNode node{};
+        f32 gain = 1.0f;
     };
 
     struct Voice {
@@ -193,11 +240,18 @@ private:
     };
 
     [[nodiscard]] VoiceHandle AllocateVoiceHandle() noexcept;
+    [[nodiscard]] SynthBusHandle AllocateSynthBusHandle() noexcept;
     void DrainCommandsRt() noexcept;
+    void ResetReverbStateRt() noexcept;
+    void StopAllRt(bool detach_synths) noexcept;
+    void RecordTraceEventRt(u64 start_us, u32 duration_us, u32 frames, u32 active_voices,
+                            u32 active_synth_buses) noexcept;
     void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
     SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> m_cmd_ring{};
+    SPSCRingBuffer<AudioTraceEvent, kAudioTraceRingCapacity> m_trace_ring{};
     std::atomic<u32> m_next_voice_id{1};
+    std::atomic<u32> m_next_bus_id{1u};
     std::atomic<u64> m_xrun_count{0};
     std::atomic<u64> m_rendered_frames{0};
     std::atomic<u64> m_audible_frames{0};
@@ -205,18 +259,22 @@ private:
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
     std::atomic<bool> m_reverb_enabled{false};
+    std::atomic<bool> m_pending_stop_all{false};
+    std::atomic<bool> m_pending_stop_detach_synths{false};
+    std::atomic<bool> m_trace_enabled{false};
+    std::atomic<u64> m_lost_trace_events{0u};
     std::array<std::atomic<f32>, kVoiceMeterSlots> m_voice_levels{};
     std::atomic<u32> m_active_voice_count{0u};
+    std::atomic<u32> m_active_synth_bus_count{0u};
     std::unique_ptr<platform::AudioOutputDevice> m_output_device;
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
     ReverbCombState m_reverb{};
-    AudioSynthNode m_active_synth{};
+    std::array<SynthBusSlot, kMaxSynthBuses> m_synth_buses{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;
     Vec3 m_listener_pos{0.0f};
     Vec3 m_listener_right{1.0f, 0.0f, 0.0f};
-    bool m_has_synth = false;
 };
 
 } // namespace client

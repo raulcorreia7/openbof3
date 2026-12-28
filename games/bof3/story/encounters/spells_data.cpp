@@ -41,30 +41,37 @@ constexpr SpellTint kHoly{kMax, kMax, kHigh};
 constexpr SpellTint kDark{kMid, kDim, kMax};
 constexpr SpellTint kPoison{kMid, kMax, kLow};
 
-constexpr SpellProgram MakeSpell(u16 id, StrView name, Cat category, Pat pattern, Abr abr, SpellTiming timing,
-                                 SpellTint tint, Flg flags = Flg::None,
-                                 SpellStepResult (*on_tick)(const SpellProgram&,
-                                                            SpellState&) = StepDefaultSpell) noexcept {
-    return SpellProgram{
+struct SpellSpec {
+    u16 magic_id = 0u;
+    StrView name{};
+    Cat category = Cat::Elemental;
+    Pat pattern = Pat::RingBurst;
+    Abr abr = Abr::Additive;
+    SpellTiming timing{};
+    SpellTint tint{};
+    Flg flags = Flg::None;
+    SpellStepResult (*on_tick)(const SpellProgram&, SpellState&) = StepDefaultSpell;
+};
+
+constexpr SpellSpec MakeSpell(u16 id, StrView name, Cat category, Pat pattern, Abr abr, SpellTiming timing,
+                              SpellTint tint, Flg flags = Flg::None,
+                              SpellStepResult (*on_tick)(const SpellProgram&,
+                                                         SpellState&) = StepDefaultSpell) noexcept {
+    return SpellSpec{
         .magic_id = id,
         .name = name,
         .category = category,
         .pattern = pattern,
         .abr = abr,
-        .total_ticks = timing.total_ticks,
-        .impact_tick = timing.impact_tick,
-        .tint_r = tint.r,
-        .tint_g = tint.g,
-        .tint_b = tint.b,
-        .has_palette_fade = HasSpellFlag(flags, Flg::PaletteFade),
-        .has_camera_shake = HasSpellFlag(flags, Flg::CameraShake),
-        .uses_dragon_archive = HasSpellFlag(flags, Flg::DragonArchive),
+        .timing = timing,
+        .tint = tint,
+        .flags = flags,
         .on_tick = on_tick,
     };
 }
 
 // Complete 124-entry battle magic spell catalog.
-constexpr std::array<SpellProgram, kSpellCount> kAllSpells{{
+constexpr std::array<SpellSpec, kSpellCount> kAllSpellSpecs{{
     // Act 1 core spells (magic001..magic021)
     MakeSpell(1u, "magic001", Cat::Elemental, Pat::RingBurst, Abr::Additive, kMed, kFire, Flg::PaletteFade),
     MakeSpell(2u, "magic002", Cat::Elemental, Pat::RingBurst, Abr::Additive, kMed, kIce),
@@ -228,11 +235,30 @@ constexpr std::array<SpellProgram, kSpellCount> kAllSpells{{
               Flg::PaletteFade | Flg::CameraShake, StepBossSignature),
 }};
 
+[[nodiscard]] SpellProgram ToSpellProgram(const SpellSpec& spec) {
+    return SpellProgram{
+        .magic_id = spec.magic_id,
+        .name = Str{spec.name},
+        .category = spec.category,
+        .pattern = spec.pattern,
+        .abr = spec.abr,
+        .total_ticks = spec.timing.total_ticks,
+        .impact_tick = spec.timing.impact_tick,
+        .tint_r = spec.tint.r,
+        .tint_g = spec.tint.g,
+        .tint_b = spec.tint.b,
+        .has_palette_fade = HasSpellFlag(spec.flags, Flg::PaletteFade),
+        .has_camera_shake = HasSpellFlag(spec.flags, Flg::CameraShake),
+        .uses_dragon_archive = HasSpellFlag(spec.flags, Flg::DragonArchive),
+        .on_tick = spec.on_tick,
+    };
+}
+
 } // namespace
 
 void RegisterAllSpells(ProgramRegistry<SpellProgram>& registry) {
-    for (const SpellProgram& prog : kAllSpells) {
-        registry.Register(prog.magic_id, prog.name, prog);
+    for (const SpellSpec& spec : kAllSpellSpecs) {
+        registry.Register(spec.magic_id, spec.name, ToSpellProgram(spec));
     }
 }
 

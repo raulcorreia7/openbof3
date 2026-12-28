@@ -6,7 +6,7 @@
 
 namespace rhi {
 
-using detail::FnvMixU64;
+using internal::FnvMixU64;
 
 namespace {
 
@@ -37,6 +37,10 @@ void ApplyGlBlendState(bool enable_blend, BlendState blend_state) noexcept {
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         break;
+    case BlendState::PremultipliedAlpha:
+        glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        break;
     case BlendState::Additive:
     case BlendState::QuarterAdditive:
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -49,7 +53,7 @@ void ApplyGlBlendState(bool enable_blend, BlendState blend_state) noexcept {
     }
 }
 
-void BindGlVertexAttributesForSlot(const detail::PipelineRecord& pso, GLuint gl_buf, u32 slot, u32 offset) noexcept {
+void BindGlVertexAttributesForSlot(const internal::PipelineRecord& pso, GLuint gl_buf, u32 slot, u32 offset) noexcept {
     const u32 stride = slot == 0u ? pso.vertex_stride : pso.instance_stride;
     if (gl_buf == 0u || stride == 0u) return;
     glBindBuffer(GL_ARRAY_BUFFER, gl_buf);
@@ -64,18 +68,18 @@ void BindGlVertexAttributesForSlot(const detail::PipelineRecord& pso, GLuint gl_
     }
 }
 
-bool push_uniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
-                  ByteSpan data) noexcept {
+bool PushGlUniform(internal::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
+                   ByteSpan data) noexcept {
     if (cl == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) return false;
-    FnvMixU64(cl->stats.frame_hash,
-              tag ^ (u64{slot} << 32u) ^ ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size()));
+    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << internal::kHighWordShiftBits) ^
+                                        ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size()));
     return true;
 }
 
 } // namespace
 
 CommandListHandle Device::BeginCommandList(QueueKind queue) {
-    detail::CommandListRecord rec{};
+    internal::CommandListRecord rec{};
     rec.queue = queue;
     rec.stats.frame_hash = core::kFnv1a64OffsetBasis;
     const auto raw = m_impl->cmd_lists.Create(rec);
@@ -83,20 +87,20 @@ CommandListHandle Device::BeginCommandList(QueueKind queue) {
 }
 
 void Device::CmdBarrier(CommandListHandle cmd, const Barrier& barrier) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    detail::ValidateAndRecordBarrier(cl, m_impl->textures, barrier);
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    internal::ValidateAndRecordBarrier(cl, m_impl->textures, barrier, true);
 }
 
 void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->in_compute_pass) CmdEndComputePass(cmd);
     if (cl->async_work_pending) {
         ++cl->stats.async_queue_syncs;
         cl->async_work_pending = false;
-        FnvMixU64(cl->stats.frame_hash, detail::kAsyncSyncHashTag ^ cl->stats.async_fence_value);
+        FnvMixU64(cl->stats.frame_hash, internal::kAsyncSyncHashTag ^ cl->stats.async_fence_value);
     }
     cl->in_pass = true;
     cl->bound_pipeline = {};
@@ -123,8 +127,8 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
 }
 
 void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return;
     if (m_impl->has_gl) {
         glViewport(static_cast<GLint>(viewport.x), static_cast<GLint>(viewport.y), static_cast<GLsizei>(viewport.width),
@@ -139,27 +143,28 @@ void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {
 }
 
 bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass || !detail::ValidScissorRect(scissor)) return false;
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || !internal::ValidScissorRect(scissor)) return false;
     if (m_impl->has_gl) {
         glEnable(GL_SCISSOR_TEST);
         glScissor(scissor.x, scissor.y, static_cast<GLsizei>(scissor.width), static_cast<GLsizei>(scissor.height));
     }
     FnvMixU64(cl->stats.frame_hash, kScissorTag);
+    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(static_cast<u32>(scissor.x)) << internal::kHighWordShiftBits) |
+                                        static_cast<u64>(static_cast<u32>(scissor.y)));
     FnvMixU64(cl->stats.frame_hash,
-              (static_cast<u64>(static_cast<u32>(scissor.x)) << 32u) | static_cast<u64>(static_cast<u32>(scissor.y)));
-    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(scissor.width) << 32u) | static_cast<u64>(scissor.height));
+              (static_cast<u64>(scissor.width) << internal::kHighWordShiftBits) | static_cast<u64>(scissor.height));
     return true;
 }
 
 void Device::CmdBindPipeline(CommandListHandle cmd, PipelineHandle pso) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_pipeline = pso;
     if (const auto* rec = m_impl->pipelines.get(
-            detail::ResourcePool<detail::PipelineRecord>::HandleType{pso.index, pso.generation})) {
+            internal::ResourcePool<internal::PipelineRecord>::HandleType{pso.index, pso.generation})) {
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
         if (m_impl->has_gl) {
             ApplyGlBlendState(rec->enable_blend, rec->blend_state);
@@ -168,9 +173,9 @@ void Device::CmdBindPipeline(CommandListHandle cmd, PipelineHandle pso) {
 }
 
 void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    const auto* rec = detail::ValidateBindVertexBuffer(cl, m_impl->buffers, buf, slot, offset);
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const auto* rec = internal::ValidateBindVertexBuffer(cl, m_impl->buffers, buf, slot, offset, true);
     if (rec == nullptr) {
         if (cl != nullptr && slot == 1u) {
             cl->bound_instance_vb = {};
@@ -183,7 +188,7 @@ void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 sl
         cl->bound_instance_vb_offset = offset;
     }
     if (m_impl->has_gl) {
-        if (const auto* pso = m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{
+        if (const auto* pso = m_impl->pipelines.get(internal::ResourcePool<internal::PipelineRecord>::HandleType{
                 cl->bound_pipeline.index, cl->bound_pipeline.generation})) {
             BindGlVertexAttributesForSlot(*pso, rec->gl_id, slot, offset);
         }
@@ -191,10 +196,10 @@ void Device::CmdBindVertexBuffer(CommandListHandle cmd, BufferHandle buf, u32 sl
 }
 
 bool Device::CmdBindIndexBuffer(CommandListHandle cmd, BufferHandle buf, IndexFormat format, u32 offset) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    const auto* rec = detail::ValidateBindIndexBuffer(cl, m_impl->buffers, buf, format, offset,
-                                                      [](const detail::BufferRecord&) noexcept { return true; });
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const auto* rec = internal::ValidateBindIndexBuffer(
+        cl, m_impl->buffers, buf, format, offset, [](const internal::BufferRecord&) noexcept { return true; }, true);
     if (rec == nullptr) return false;
     if (m_impl->has_gl && rec->gl_id != 0u) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, rec->gl_id);
@@ -203,24 +208,24 @@ bool Device::CmdBindIndexBuffer(CommandListHandle cmd, BufferHandle buf, IndexFo
 }
 
 bool Device::CmdPushVertexUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    const DeviceCapabilities caps = Capabilities();
-    return push_uniform(cl, caps.max_vertex_uniform_slots, caps.max_uniform_slot_bytes, kVertexUniformTag, slot, data);
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities& caps = m_impl->cached_caps;
+    return PushGlUniform(cl, caps.max_vertex_uniform_slots, caps.max_uniform_slot_bytes, kVertexUniformTag, slot, data);
 }
 
 bool Device::CmdPushFragmentUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    const DeviceCapabilities caps = Capabilities();
-    return push_uniform(cl, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes, kFragmentUniformTag, slot,
-                        data);
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities& caps = m_impl->cached_caps;
+    return PushGlUniform(cl, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes, kFragmentUniformTag, slot,
+                         data);
 }
 
 bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass || slot >= detail::kWebGL2MaxFragmentSamplers || !Valid(texture) ||
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_pass || slot >= internal::kWebGL2MaxFragmentSamplers || !Valid(texture) ||
         !Valid(sampler)) {
         return false;
     }
@@ -231,11 +236,11 @@ bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture
 }
 
 void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
-    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << internal::kHighWordShiftBits) | u64{instance_count});
     if (m_impl->has_gl) {
         glDrawArraysInstanced(GL_TRIANGLES, 0, static_cast<GLsizei>(vertex_count),
                               static_cast<GLsizei>(instance_count));
@@ -244,14 +249,14 @@ void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count
 
 bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
                             i32 vertex_offset) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const bool has_gl = m_impl->has_gl;
-    return detail::ValidateAndRecordIndexedDraw(
+    return internal::ValidateAndRecordIndexedDraw(
         cl, m_impl->pipelines, m_impl->buffers, index_count, instance_count, first_index, vertex_offset,
         [has_gl, cl, index_count, instance_count,
-         first_index](const detail::PipelineRecord&, const detail::BufferRecord&, const detail::BufferRecord& ib,
-                      const detail::IndexedRange&) noexcept {
+         first_index](const internal::PipelineRecord&, const internal::BufferRecord&, const internal::BufferRecord& ib,
+                      const internal::IndexedRange&) noexcept {
             if (has_gl) {
                 const GLenum gl_type = cl->bound_ib_format == IndexFormat::Uint16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
                 const auto byte_off =
@@ -260,12 +265,13 @@ bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance
                                         reinterpret_cast<const void*>(byte_off), static_cast<GLsizei>(instance_count));
             }
             return true;
-        });
+        },
+        true);
 }
 
 bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     if (cl->in_pass) CmdEndPass(cmd);
     if (cl->in_compute_pass) CmdEndComputePass(cmd);
@@ -273,53 +279,74 @@ bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& d
     cl->compute_queue = desc.queue;
     cl->bound_compute_pipeline = {};
     ++cl->stats.compute_pass_count;
-    FnvMixU64(cl->stats.frame_hash, detail::kComputePassHashTag ^ core::HashStr64(desc.debug_name));
+    FnvMixU64(cl->stats.frame_hash, internal::kComputePassHashTag ^ core::HashStr64(desc.debug_name));
     FnvMixU64(cl->stats.frame_hash, static_cast<u64>(desc.queue));
     return true;
 }
 
 void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_compute_pipeline = pso;
     if (const auto* rec = m_impl->pipelines.get(
-            detail::ResourcePool<detail::PipelineRecord>::HandleType{pso.index, pso.generation})) {
+            internal::ResourcePool<internal::PipelineRecord>::HandleType{pso.index, pso.generation})) {
         FnvMixU64(cl->stats.frame_hash, rec->cache_key);
     }
 }
 
+bool Device::CmdBindComputeSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const auto* tex = m_impl->textures.get(
+        internal::ResourcePool<internal::TextureRecord>::HandleType{texture.index, texture.generation});
+    if (cl == nullptr || !cl->in_compute_pass || slot >= internal::kWebGL2MaxFragmentSamplers || tex == nullptr ||
+        !tex->desc.sampled || !Valid(sampler)) {
+        return false;
+    }
+    FnvMixU64(cl->stats.frame_hash, internal::kComputeSamplerHashTag ^ texture.Packed() ^ sampler.Packed() ^ u64{slot});
+    return true;
+}
+
+bool Device::CmdPushComputeUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities& caps = m_impl->cached_caps;
+    return PushGlUniform(cl, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes,
+                         internal::kComputeUniformHashTag, slot, data);
+}
+
 void Device::CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
     if (cl->in_compute_pass && cl->compute_queue == QueueKind::AsyncCompute) {
         ++cl->stats.async_compute_dispatches;
     }
-    FnvMixU64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << detail::kDispatchGroupYShiftBits) ^
-                                        (u64{group_z} << detail::kDispatchGroupZShiftBits));
+    FnvMixU64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << internal::kDispatchGroupYShiftBits) ^
+                                        (u64{group_z} << internal::kDispatchGroupZShiftBits));
 }
 
 bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass || !Valid(cl->bound_compute_pipeline)) return false;
-    const auto* buf =
-        m_impl->buffers.get(detail::ResourcePool<detail::BufferRecord>::HandleType{buffer.index, buffer.generation});
-    if (buf == nullptr || !detail::ValidIndirectDispatchBuffer(buf->desc, offset)) return false;
+    const auto* buf = m_impl->buffers.get(
+        internal::ResourcePool<internal::BufferRecord>::HandleType{buffer.index, buffer.generation});
+    if (buf == nullptr || !internal::ValidIndirectDispatchBuffer(buf->desc, offset)) return false;
     ++cl->stats.dispatch_calls;
     ++cl->stats.indirect_dispatch_calls;
     if (cl->compute_queue == QueueKind::AsyncCompute) {
         ++cl->stats.async_compute_dispatches;
     }
-    FnvMixU64(cl->stats.frame_hash, detail::kIndirectDispatchHashTag ^ buffer.Packed() ^ u64{offset});
+    FnvMixU64(cl->stats.frame_hash, internal::kIndirectDispatchHashTag ^ buffer.Packed() ^ u64{offset});
     return true;
 }
 
 void Device::CmdEndComputePass(CommandListHandle cmd) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass) return;
     if (cl->compute_queue == QueueKind::AsyncCompute) {
         cl->stats.async_fence_value = ++m_impl->async_fence_value;
@@ -330,14 +357,14 @@ void Device::CmdEndComputePass(CommandListHandle cmd) {
 }
 
 void Device::CmdEndPass(CommandListHandle cmd) {
-    auto* cl =
-        m_impl->cmd_lists.get(detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(
+        internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->in_pass = false;
 }
 
 FrameStats Device::Submit(CommandListHandle cmd) {
-    const auto h = detail::ResourcePool<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation};
+    const auto h = internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = m_impl->cmd_lists.get(h)) {
         if (cl->in_compute_pass) CmdEndComputePass(cmd);

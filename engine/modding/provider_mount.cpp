@@ -1,5 +1,8 @@
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/modding/provider_mount.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -9,14 +12,69 @@ namespace modding {
 namespace {
 
 constexpr core::cstr kMountProviderSymbol = "engine_get_mount_provider";
+constexpr core::usize kMountProviderMinStructSize =
+    offsetof(SdkMountProviderApi, free_bytes) + sizeof(SdkMountProviderApi::free_bytes);
+
+[[nodiscard]] bool HasProviderField(const SdkMountProviderApi* api, core::usize end_offset) noexcept {
+    return api != nullptr && static_cast<core::usize>(api->struct_size) >= end_offset;
+}
 
 [[nodiscard]] bool ValidateProviderApi(const SdkMountProviderApi* api) noexcept {
     if (api == nullptr) return false;
     if (api->abi_version != MOUNT_PROVIDER_ABI_VERSION) return false;
-    if (api->struct_size < sizeof(SdkMountProviderApi)) return false;
+    if (static_cast<core::usize>(api->struct_size) < kMountProviderMinStructSize) return false;
     return api->provider_id != nullptr && api->provider_id[0] != '\0' && api->probe != nullptr &&
            api->mount != nullptr && api->unmount != nullptr && api->exists != nullptr && api->read_virtual != nullptr &&
            api->free_bytes != nullptr;
+}
+
+[[nodiscard]] bool SupportsDecodeAsset(const SdkMountProviderApi* api) noexcept {
+    constexpr core::usize kDecodeEnd =
+        offsetof(SdkMountProviderApi, decode_asset) + sizeof(SdkMountProviderApi::decode_asset);
+    constexpr core::usize kFreeDecodedEnd =
+        offsetof(SdkMountProviderApi, free_decoded_asset) + sizeof(SdkMountProviderApi::free_decoded_asset);
+    return HasProviderField(api, kDecodeEnd) && HasProviderField(api, kFreeDecodedEnd) &&
+           api->decode_asset != nullptr && api->free_decoded_asset != nullptr;
+}
+
+[[nodiscard]] core::u64 ReadProviderCapabilities(const SdkMountProviderApi* api) noexcept {
+    constexpr core::usize kCapabilitiesEnd =
+        offsetof(SdkMountProviderApi, capabilities) + sizeof(SdkMountProviderApi::capabilities);
+    return HasProviderField(api, kCapabilitiesEnd) ? api->capabilities : 0u;
+}
+
+[[nodiscard]] bool SupportsStatVirtual(const SdkMountProviderApi* api) noexcept {
+    constexpr core::usize kStatEnd =
+        offsetof(SdkMountProviderApi, stat_virtual) + sizeof(SdkMountProviderApi::stat_virtual);
+    return (ReadProviderCapabilities(api) & MOUNT_PROVIDER_CAP_STAT) != 0u && HasProviderField(api, kStatEnd) &&
+           api->stat_virtual != nullptr;
+}
+
+[[nodiscard]] bool SupportsListVirtual(const SdkMountProviderApi* api) noexcept {
+    constexpr core::usize kListEnd =
+        offsetof(SdkMountProviderApi, list_virtual) + sizeof(SdkMountProviderApi::list_virtual);
+    constexpr core::usize kFreeListEnd =
+        offsetof(SdkMountProviderApi, free_list) + sizeof(SdkMountProviderApi::free_list);
+    return (ReadProviderCapabilities(api) & MOUNT_PROVIDER_CAP_LIST) != 0u && HasProviderField(api, kListEnd) &&
+           HasProviderField(api, kFreeListEnd) && api->list_virtual != nullptr && api->free_list != nullptr;
+}
+
+void AppendChildEntry(std::string_view raw_path, std::string_view prefix, std::vector<io::DirEntry>& out) {
+    while (!raw_path.empty() && raw_path.front() == '/') raw_path.remove_prefix(1u);
+    while (!prefix.empty() && prefix.front() == '/') prefix.remove_prefix(1u);
+    while (!prefix.empty() && prefix.back() == '/') prefix.remove_suffix(1u);
+    if (!prefix.empty()) {
+        if (raw_path.size() <= prefix.size() || !raw_path.starts_with(prefix) || raw_path[prefix.size()] != '/') {
+            return;
+        }
+        raw_path.remove_prefix(prefix.size() + 1u);
+    }
+    if (raw_path.empty()) return;
+    const core::usize slash = raw_path.find('/');
+    const bool is_dir = slash != std::string_view::npos;
+    const std::string_view name = is_dir ? raw_path.substr(0u, slash) : raw_path;
+    if (name.empty()) return;
+    out.push_back(io::DirEntry{.name = std::string{name}, .directory = is_dir});
 }
 
 class MemoryByteSource final : public io::ByteSource {
@@ -56,6 +114,13 @@ public:
     [[nodiscard]] std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
         if (m_api == nullptr || m_ctx == nullptr) return std::unexpected(io::VfsError::Io);
         std::scoped_lock lock(m_mutex);
+        if (SupportsStatVirtual(m_api)) {
+            core::u64 sz = 0u;
+            if (!m_api->stat_virtual(m_ctx, path.data(), path.size(), &sz)) {
+                return std::unexpected(io::VfsError::NotFound);
+            }
+            return io::EntryInfo{.size = sz, .directory = false};
+        }
         if (!m_api->exists(m_ctx, path.data(), path.size())) {
             return std::unexpected(io::VfsError::NotFound);
         }
@@ -85,8 +150,30 @@ public:
         return std::make_unique<MemoryByteSource>(std::move(copy));
     }
 
-    [[nodiscard]] std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
-        return std::vector<io::DirEntry>{};
+    [[nodiscard]] std::expected<std::vector<io::DirEntry>, io::VfsError>
+    List(std::string_view directory) const override {
+        if (m_api == nullptr || m_ctx == nullptr) return std::unexpected(io::VfsError::Io);
+        if (!SupportsListVirtual(m_api)) return std::vector<io::DirEntry>{};
+        std::scoped_lock lock(m_mutex);
+        char** raw_paths = nullptr;
+        core::usize count = 0u;
+        if (!m_api->list_virtual(m_ctx, directory.data(), directory.size(), &raw_paths, &count)) {
+            return std::vector<io::DirEntry>{};
+        }
+        auto free_guard = core::raii::MakeScopeExit([this, raw_paths, count] {
+            if (raw_paths != nullptr) m_api->free_list(m_ctx, raw_paths, count);
+        });
+        std::vector<io::DirEntry> entries{};
+        entries.reserve(count);
+        for (core::usize i = 0u; i < count; ++i) {
+            if (raw_paths != nullptr && raw_paths[i] != nullptr) {
+                AppendChildEntry(raw_paths[i], directory, entries);
+            }
+        }
+        std::ranges::sort(entries);
+        const auto [dup_first, dup_last] = std::ranges::unique(entries);
+        entries.erase(dup_first, dup_last);
+        return entries;
     }
 
 private:
@@ -129,6 +216,22 @@ core::Expected<LoadedProviderInfo, core::Str> ProbeMountProvider(core::StrView l
 }
 
 core::Expected<std::shared_ptr<const io::Mount>, core::Str>
+MountFromProviderApi(const SdkMountProviderApi* api, core::StrView source_path, const void* host_services) {
+    if (!ValidateProviderApi(api)) {
+        return std::unexpected(core::Str{"mount provider failed SdkMountProviderApi ABI validation"});
+    }
+    const core::Str src{source_path};
+    if (!api->probe(src.c_str())) {
+        return std::unexpected(core::Str{"mount provider rejected source path: "} + src);
+    }
+    void* ctx = api->mount(src.c_str(), host_services);
+    if (ctx == nullptr) {
+        return std::unexpected(core::Str{"mount provider failed to mount source: "} + src);
+    }
+    return std::make_shared<DynamicProviderMount>(core::DynLib{}, api, ctx);
+}
+
+core::Expected<std::shared_ptr<const io::Mount>, core::Str>
 LoadMountProvider(core::StrView library_path, core::StrView source_path, const void* host_services) {
     auto opened = OpenProviderLibrary(library_path);
     if (!opened) return std::unexpected(std::move(opened.error()));
@@ -144,15 +247,15 @@ LoadMountProvider(core::StrView library_path, core::StrView source_path, const v
     return std::make_shared<DynamicProviderMount>(std::move(opened->first), api, ctx);
 }
 
-core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::StrView library_path,
-                                                                        core::StrView format_id, core::ByteSpan raw) {
+core::Expected<DecodedProviderAsset, core::Str> DecodeWithProviderApi(const SdkMountProviderApi* api,
+                                                                      core::StrView format_id, core::ByteSpan raw) {
     if (format_id.empty() || raw.empty()) {
         return std::unexpected(core::Str{"mount provider decode requires non-empty format_id and raw bytes"});
     }
-    auto opened = OpenProviderLibrary(library_path);
-    if (!opened) return std::unexpected(std::move(opened.error()));
-    const SdkMountProviderApi* api = opened->second;
-    if (api->decode_asset == nullptr || api->free_decoded_asset == nullptr) {
+    if (!ValidateProviderApi(api)) {
+        return std::unexpected(core::Str{"mount provider failed SdkMountProviderApi ABI validation"});
+    }
+    if (!SupportsDecodeAsset(api)) {
         return std::unexpected(core::Str{"mount provider does not implement decode_asset"});
     }
     const core::Str fmt{format_id};
@@ -176,6 +279,16 @@ core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::St
     }
     api->free_decoded_asset(nullptr, &decoded);
     return out;
+}
+
+core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::StrView library_path,
+                                                                        core::StrView format_id, core::ByteSpan raw) {
+    if (format_id.empty() || raw.empty()) {
+        return std::unexpected(core::Str{"mount provider decode requires non-empty format_id and raw bytes"});
+    }
+    auto opened = OpenProviderLibrary(library_path);
+    if (!opened) return std::unexpected(std::move(opened.error()));
+    return DecodeWithProviderApi(opened->second, format_id, raw);
 }
 
 } // namespace modding

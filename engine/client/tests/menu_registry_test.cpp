@@ -435,4 +435,71 @@ TEST_CASE("menu_registry: search cache invalidation on version and revision bump
     CHECK(registry.SearchCacheRebuilds() == 4u);
 }
 
+TEST_CASE("menu_registry: ID deduplication, generation-scoped removal, and query invalidation on reload") {
+    MenuContext ctx;
+    PageRegistry registry = MakeSearchFixture(ctx);
+
+    // Register gen-1 contributions for pack 11.
+    registry.Contribute(
+        MenuContribution{
+            .id = "pack11.shader_tweak",
+            .page_id = "graphics.gamma",
+            .title = "Legacy Bloom Filter",
+            .order = kOrderFirst,
+            .build = [](PageBuilder& b, MenuContext&) { b.Action("Legacy Bloom Filter", []() {}); },
+        },
+        11u, 1u);
+    registry.Contribute(
+        MenuContribution{
+            .id = "pack11.retired_only",
+            .page_id = "graphics.gamma",
+            .title = "Retired Bloom Knob",
+            .order = kOrderSecond,
+            .build = [](PageBuilder& b, MenuContext&) { b.Action("Retired Bloom Knob", []() {}); },
+        },
+        11u, 1u);
+
+    // Warm search cache with gen-1 results.
+    const auto gen1_hits = registry.Search("bloom", ctx);
+    CHECK(registry.SearchCacheRebuilds() == 1u);
+    CHECK(std::ranges::any_of(gen1_hits, [](const SearchHit& h) { return h.title == "Legacy Bloom Filter"; }));
+    CHECK(std::ranges::any_of(gen1_hits, [](const SearchHit& h) { return h.title == "Retired Bloom Knob"; }));
+
+    // Hot-reload gen 2 re-registers pack11.shader_tweak: must deduplicate in-place (zero duplicate rows!)
+    // and invalidate cached search queries before replacement.
+    registry.Contribute(
+        MenuContribution{
+            .id = "pack11.shader_tweak",
+            .page_id = "graphics.gamma",
+            .title = "Modern Bloom Filter",
+            .order = kOrderFirst,
+            .build = [](PageBuilder& b, MenuContext&) { b.Action("Modern Bloom Filter", []() {}); },
+        },
+        11u, 2u);
+    CHECK(registry.ContributionCount() == 2u);
+
+    const BuiltPage pre_retire_page = registry.BuildPage("graphics.gamma", ctx);
+    CHECK(pre_retire_page.rows.size() == 2u);
+    CHECK(pre_retire_page.rows[0].label == "Modern Bloom Filter");
+
+    // Retiring gen 1 removes pack11.retired_only but NEVER removes pack11.shader_tweak (now gen 2).
+    CHECK(registry.RemoveByOwner(11u, 1u) == 1u);
+    CHECK(registry.FindContribution("pack11.retired_only") == nullptr);
+    const MenuContribution* survivor = registry.FindContribution("pack11.shader_tweak");
+    REQUIRE(survivor != nullptr);
+    CHECK(survivor->generation == 2u);
+    CHECK(survivor->title == "Modern Bloom Filter");
+
+    // Cached search queries reflect the replacement and retirement immediately.
+    const auto gen2_hits = registry.Search("bloom", ctx);
+    CHECK(registry.SearchCacheRebuilds() == 2u);
+    CHECK(std::ranges::any_of(gen2_hits, [](const SearchHit& h) { return h.title == "Modern Bloom Filter"; }));
+    CHECK(std::ranges::none_of(gen2_hits, [](const SearchHit& h) { return h.title == "Legacy Bloom Filter"; }));
+    CHECK(std::ranges::none_of(gen2_hits, [](const SearchHit& h) { return h.title == "Retired Bloom Knob"; }));
+
+    const BuiltPage post_retire_page = registry.BuildPage("graphics.gamma", ctx);
+    REQUIRE(post_retire_page.rows.size() == 1u);
+    CHECK(post_retire_page.rows[0].label == "Modern Bloom Filter");
+}
+
 } // namespace

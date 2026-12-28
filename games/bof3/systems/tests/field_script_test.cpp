@@ -1,6 +1,7 @@
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/systems/field/camp_menu.hpp>
 #include <bof3/systems/field/camp_scene.hpp>
+#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/field/dialogue_box.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
@@ -844,6 +845,267 @@ TEST_CASE("ActorScriptVM resolves 4KB label jumps, first duplicate label, and tr
     CHECK(out.ended);
     CHECK(host.vars[0] == 4u);
     CHECK(st.pc == static_cast<u16>(p20 + 2u));
+}
+
+TEST_CASE("ActorScriptVM ignores 0x0A operand bytes as labels and bounds kOpAppTurnTo and ExecVar fuel") {
+    // 0x0D (SetPos: 5 bytes) contains 0x0A 0x42 in its operands; real label 0x42 comes afterwards.
+    const std::vector<u8> label_code{
+        0x01u, 0x40u, 0x42u,               // Jump to label 0x42 (pc 0..2)
+        0x0Du, 0x0Au, 0x42u, 0x00u, 0x00u, // SetPos with operand bytes 0x0A, 0x42 (pc 3..7)
+        0x0Au, 0x42u,                      // Real label 0x42 (pc 8..9 -> target pc 10)
+        0xA0u, 0x77u,                      // Set var0 = 0x77 (pc 10..11)
+        0xE5u,                             // End (pc 12)
+    };
+    CHECK(ActorScriptVM::FindLabel(label_code, 0x42u) == 10u);
+    ActorScriptHost host{};
+    ActorScriptState st{};
+    const auto out = ActorScriptVM::Step(label_code, st, host);
+    CHECK(out.ended);
+    CHECK(host.vars[0] == 0x77u);
+
+    // kOpAppTurnTo with delta == 0 or unreachable parity completes cleanly within kMaxTurnSteps.
+    const std::vector<u8> turn_zero_code{0xC8u, 0x03u, 0x00u, 0xE5u};
+    ActorScriptState turn_st{};
+    turn_st.direction = 0u;
+    const auto turn_out = ActorScriptVM::Step(turn_zero_code, turn_st, host);
+    CHECK(turn_out.ended);
+    CHECK(turn_st.direction == 3u);
+
+    const std::vector<u8> turn_parity_code{0xC8u, 0x01u, 0x02u, 0xE5u};
+    ActorScriptState parity_st{};
+    parity_st.direction = 0u;
+    bool parity_ended = false;
+    for (u32 t = 0u; t < ActorScriptState::kMaxTurnSteps + 4u && !parity_ended; ++t) {
+        parity_ended = ActorScriptVM::Step(turn_parity_code, parity_st, host).ended;
+    }
+    CHECK(parity_ended);
+    CHECK(parity_st.direction == 1u);
+
+    // ExecVar WaitEq (0xA1) with never-matching var and sub_op 3 (0xA3) both exhaust fuel and advance cleanly.
+    const std::vector<u8> var_stall_code{0xA1u, 0x99u, 0xA3u, 0xE5u};
+    ActorScriptHost wait_host{};
+    ActorScriptState wait_st{};
+    bool wait_ended = false;
+    for (u32 t = 0u; t < ActorScriptState::kMaxVarWaitTicks * 2u + 8u && !wait_ended; ++t) {
+        wait_ended = ActorScriptVM::Step(var_stall_code, wait_st, wait_host).ended;
+    }
+    CHECK(wait_ended);
+}
+
+TEST_CASE("CampMenu equip failure preserves inventory stack and MasterMenuController sets FormationId bits") {
+    party::PartyRoster roster{};
+    const CharacterId ryu = CreateMember(roster, "Ryu", 80, 100, 20, 30);
+    roster.Find(ryu)->identity.character_id = 0u;
+
+    GameContent content{};
+    Item nina_rod{};
+    nina_rod.name = "Nina Rod";
+    nina_rod.id = 77u;
+    nina_rod.category = 1u;
+    nina_rod.slot = static_cast<u32>(EquipSlot::Weapon);
+    nina_rod.eligible = 1u << 1u; // Nina only, not Ryu (bit 0).
+    content.items.push_back(nina_rod);
+
+    party::Inventory inv{};
+    const StrID stack_id("item.1.77");
+    REQUIRE(party::AddStack(inv, stack_id, 1) == 1);
+
+    // Direct EquipItem on ineligible character must fail and leave inventory untouched.
+    CHECK_FALSE(CampMenu::EquipItem(roster, ryu, inv, nina_rod, EquipSlot::Weapon, 1u << 0u, &content));
+    CHECK(party::StackCount(inv, stack_id) == 1);
+
+    // MasterMenuController special rewards unlock exact FormationId enum bits.
+    party::MasterRoster masters{};
+    MasterMenuController master_menu{};
+    u32 formation_flags = 0u;
+
+    master_menu.Open(&masters, party::MasterId::Bais);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK((formation_flags & (1u << static_cast<u32>(battle::FormationId::Attack))) != 0u);
+
+    formation_flags = 0u;
+    master_menu.Open(&masters, party::MasterId::Lee);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Chain)));
+
+    formation_flags = 0u;
+    master_menu.Open(&masters, party::MasterId::Wynn);
+    REQUIRE(master_menu.EnrollMember(roster, ryu));
+    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
+    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
+    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Refuge)));
+}
+
+TEST_CASE("ActorScriptVM and SetupStreamVM invoke optional opcode, event, record, and branch hooks") {
+    // 1. ActorScriptVM: custom opcode override, yield, and event suppression hook.
+    struct ActorHookState {
+        u32 opcodes_seen = 0u;
+        u32 custom_handled = 0u;
+        u32 suppressed_se = 0u;
+        u32 observed_bgm = 0u;
+    } actor_cb{};
+
+    const std::vector<u8> actor_code{
+        0xB0u, 0x07u, // PlaySe(7) -> suppressed by on_event hook
+        0x7Eu, 0x2Au, // Custom mod opcode -> handled & yields via on_opcode hook
+        0xB4u, 0x05u, // PlayBgm(5) -> observed and passed through
+        0xE5u,        // End
+    };
+
+    ActorScriptHost host{};
+    host.hooks.userdata = &actor_cb;
+    host.hooks.on_opcode = [](void* ud, Span<const u8> code, u8 op, ActorScriptState& st, ActorScriptHost& h,
+                              ActorStepOutcome&) -> ActorHookDecision {
+        auto* cb = static_cast<ActorHookState*>(ud);
+        ++cb->opcodes_seen;
+        if (op == 0x7Eu) {
+            h.vars[0] = (st.pc + 1u < code.size()) ? code[st.pc + 1u] : 0u;
+            st.pc = static_cast<u16>(st.pc + 2u);
+            ++cb->custom_handled;
+            return ActorHookDecision::Yield;
+        }
+        return ActorHookDecision::Continue;
+    };
+    host.hooks.on_event = [](void* ud, const ActorScriptEvent& ev, ActorScriptHost&) -> ActorHookDecision {
+        auto* cb = static_cast<ActorHookState*>(ud);
+        if (ev.kind == ActorScriptEvent::Kind::PlaySe) {
+            ++cb->suppressed_se;
+            return ActorHookDecision::Handled;
+        }
+        if (ev.kind == ActorScriptEvent::Kind::PlayBgm) ++cb->observed_bgm;
+        return ActorHookDecision::Continue;
+    };
+
+    ActorScriptState st{};
+    const ActorStepOutcome first = ActorScriptVM::Step(actor_code, st, host);
+    CHECK(first.yielded);
+    CHECK_FALSE(first.ended);
+    CHECK(actor_cb.custom_handled == 1u);
+    CHECK(actor_cb.suppressed_se == 1u);
+    CHECK(host.vars[0] == 0x2Au);
+    CHECK(host.events.empty());
+
+    const ActorStepOutcome second = ActorScriptVM::Step(actor_code, st, host);
+    CHECK(second.ended);
+    CHECK(actor_cb.observed_bgm == 1u);
+    REQUIRE(host.events.size() == 1u);
+    CHECK(host.events[0].kind == ActorScriptEvent::Kind::PlayBgm);
+    CHECK(host.events[0].param_a == 5u);
+
+    // 2. SetupStreamVM: record hook (suppresses custom opcode & mutates state), branch hook, scenario change hook.
+    struct SetupHookState {
+        u32 handled_custom = 0u;
+        u32 branches_seen = 0u;
+        bool last_branch_result = false;
+        u8 old_scenario = 0u;
+        u8 new_scenario = 0u;
+    } setup_cb{};
+
+    SetupStreamVM vm{};
+    vm.SetHooks(SetupStreamHooks{
+        .userdata = &setup_cb,
+        .on_record = [](void* ud, const SetupRecord& rec, SetupStreamState& s) -> SetupHookDecision {
+            auto* cb = static_cast<SetupHookState*>(ud);
+            if (rec.opcode == 0x20u) {
+                ++cb->handled_custom;
+                s.script_vars[1] = rec.payload.empty() ? 0u : rec.payload[0];
+                return SetupHookDecision::Handled;
+            }
+            return SetupHookDecision::Continue;
+        },
+        .on_branch =
+            [](void* ud, u8, u8, bool res, const SetupStreamState&) {
+                auto* cb = static_cast<SetupHookState*>(ud);
+                ++cb->branches_seen;
+                cb->last_branch_result = res;
+            },
+        .on_scenario_change =
+            [](void* ud, u8 old_id, u8 new_id, SetupStreamState&) {
+                auto* cb = static_cast<SetupHookState*>(ud);
+                cb->old_scenario = old_id;
+                cb->new_scenario = new_id;
+            },
+    });
+
+    const std::vector<u8> stream{
+        static_cast<u8>(story::SetupControl::If),
+        static_cast<u8>(SetupTestId::IsScenarioEqual),
+        3u,
+        0x20u,
+        0x55u,
+        0x00u,
+        0x00u, // Handled by on_record hook -> sets script_vars[1] = 0x55, omitted from records
+        0x10u,
+        0x01u,
+        0x02u,
+        0x03u, // Passed through to result.records
+        static_cast<u8>(story::SetupControl::SetScenarioIdByte),
+        7u,
+        static_cast<u8>(story::SetupControl::BlockEnd),
+        static_cast<u8>(story::SetupControl::StreamEnd),
+    };
+
+    SetupStreamState sstate{};
+    sstate.scenario_id = 3u;
+    const SetupStreamResult sres = vm.Execute(stream, sstate);
+    CHECK(sres.records_executed == 2u);
+    REQUIRE(sres.records.size() == 1u);
+    CHECK(sres.records[0].opcode == 0x10u);
+    CHECK(sstate.script_vars[1] == 0x55u);
+    CHECK(setup_cb.handled_custom == 1u);
+    CHECK(setup_cb.branches_seen == 1u);
+    CHECK(setup_cb.last_branch_result);
+    CHECK(setup_cb.old_scenario == 3u);
+    CHECK(setup_cb.new_scenario == 7u);
+    CHECK(sres.final_scenario_id == 7u);
+}
+
+TEST_CASE("Field bridge elevation heights[], typed Heal lookup, and Inoculation clinic parity") {
+    // 1. Bridge elevation lifted_corner_heights selects ground vs elevated bridge surface by actor Y.
+    FieldMap bridge_map{};
+    bridge_map.width = 4u;
+    bridge_map.height = 4u;
+    bridge_map.corner_heights.assign(16u, {0.0f, 0.0f, 0.0f, 0.0f});
+    bridge_map.lifted_corner_heights.assign(16u, {0.0f, 0.0f, 0.0f, 0.0f});
+    bridge_map.lifted_corner_heights[usize{1u} * 4u + 1u] = {2.0f, 2.0f, 2.0f, 2.0f};
+    CHECK(FieldController::SampleWalkmeshHeight(bridge_map, 1.5, 1.5, 0.1) == doctest::Approx(0.0));
+    CHECK(FieldController::SampleWalkmeshHeight(bridge_map, 1.5, 1.5, 1.8) == doctest::Approx(2.0));
+    CHECK(FieldController::SampleCellHeightFixed(bridge_map, 1, 1, 0) == 0);
+    CHECK(FieldController::SampleCellHeightFixed(bridge_map, 1, 1, 240) == 256);
+
+    // 2. CampMenu field magic resolves Heal by typed retail ID (70) regardless of localized name.
+    party::PartyRoster roster{};
+    const CharacterId ryu = CreateMember(roster, "Ryu", 20, 100, 30, 30);
+    roster.Find(ryu)->base.level = 12;
+    GameContent localized_content{};
+    Ability heal_fr{};
+    heal_fr.name = "Soin";
+    heal_fr.id = 70u;
+    heal_fr.cost = 3u;
+    heal_fr.power = 40u;
+    localized_content.abilities.push_back(std::move(heal_fr));
+    party::Inventory inv{.currency = 150};
+    CampMenuBindings bindings{.roster = &roster, .inventory = &inv, .content = &localized_content};
+    CampMenu menu{};
+    menu.Open(CampMenuTab::Magic);
+    (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
+    CHECK(roster.Find(ryu)->vitals.hp > 20);
+
+    // 3. InoculationMenuController quotes level * 10Z, enforces single inoculation, and boosts resistance.
+    u8 inoc_bits = 0u;
+    CHECK(InoculationMenuController::QuoteCost(*roster.Find(ryu)) == 120);
+    const auto applied = InoculationMenuController::ApplyInoculation(roster, inv, ryu, 0u, inoc_bits);
+    CHECK(applied.result == InoculationResult::Applied);
+    CHECK(applied.cost_zenny == 120);
+    CHECK(inv.currency == 30);
+    CHECK(inoc_bits == 1u);
+    CHECK(roster.Find(ryu)->affinity.resistance[0] == 1u);
+    const auto dup = InoculationMenuController::ApplyInoculation(roster, inv, ryu, 1u, inoc_bits);
+    CHECK(dup.result == InoculationResult::AlreadyInoculated);
 }
 
 } // namespace

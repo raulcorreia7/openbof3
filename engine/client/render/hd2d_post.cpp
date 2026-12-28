@@ -31,8 +31,9 @@ constexpr u32 kLowPowerBloomMips = 2u;
     return std::clamp(value, lo, hi);
 }
 
-[[nodiscard]] u32 HalfDim(u32 dim) noexcept {
-    return std::max(kMinTargetDimPx, (dim + 1u) / 2u);
+[[nodiscard]] u32 DownsampleDim(u32 dim, u32 divisor) noexcept {
+    const u32 safe_div = std::max(kMinTargetDimPx, divisor);
+    return std::max(kMinTargetDimPx, (dim + safe_div - 1u) / safe_div);
 }
 
 [[nodiscard]] LightingQuality ClampLightingQuality(LightingQuality value, LightingQuality max_allowed) noexcept {
@@ -230,22 +231,22 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
     return out;
 }
 
-Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px) noexcept {
+Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px, u32 bloom_divisor) {
     Hd2dPassPlan plan{};
     plan.source_width_px = width_px;
     plan.source_height_px = height_px;
     if (width_px == 0u || height_px == 0u) return plan;
 
     const Hd2dPostConfig safe = SanitizeHd2dPostConfig(config);
-    const u32 half_w = HalfDim(width_px);
-    const u32 half_h = HalfDim(height_px);
+    const u32 bloom_w = DownsampleDim(width_px, bloom_divisor);
+    const u32 bloom_h = DownsampleDim(height_px, bloom_divisor);
 
     if (safe.bloom.enabled && safe.bloom.intensity > 0.0f) {
         plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::BloomExtract, "hd2d_bloom_extract", "post_bloom_extract",
-                                           half_w, half_h, true, safe.bloom.threshold_ev, safe.bloom.intensity,
+                                           bloom_w, bloom_h, true, safe.bloom.threshold_ev, safe.bloom.intensity,
                                            safe.bloom.scatter, static_cast<f32>(safe.bloom.mip_count)});
-        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::BloomBlur, "hd2d_bloom_blur", "post_bloom_blur", half_w,
-                                           half_h, true, safe.bloom.scatter, static_cast<f32>(safe.bloom.mip_count),
+        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::BloomBlur, "hd2d_bloom_blur", "post_bloom_blur", bloom_w,
+                                           bloom_h, true, safe.bloom.scatter, static_cast<f32>(safe.bloom.mip_count),
                                            0.0f, 0.0f});
     }
 
@@ -271,6 +272,12 @@ Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 heig
     }
 
     return plan;
+}
+
+Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
+                            const rhi::DeviceCapabilities& caps) {
+    const Hd2dPostConfig effective = ResolveEffectivePostConfig(config, caps);
+    return PlanHd2dPasses(effective, width_px, height_px, ResolveBloomDownsampleDivisor(caps));
 }
 
 } // namespace client

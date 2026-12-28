@@ -20,6 +20,9 @@ inline constexpr u64 kEventPingId = 0x1001ULL;
 inline constexpr u64 kEventPongId = 0x1002ULL;
 inline constexpr u64 kEventQueryStatsId = 0x1003ULL;
 inline constexpr u64 kEventStatsReportId = 0x1004ULL;
+inline constexpr u64 kEventFailNextSerializeId = 0x1005ULL;
+
+inline constexpr const char* kFailingRestoreEntrySymbol = "engine_game_module_get_failing_restore_api";
 
 struct PingPod {
     i32 amount = 0;

@@ -125,4 +125,59 @@ TEST_CASE("sim::RewindBuffer: GameHost push, rewind, and step-back") {
     host.Unload();
 }
 
+TEST_CASE("sim::RewindBuffer: failed RewindTo and StepBack preserve full rewind history") {
+    sim::SimRuntime runtime;
+    sim::GameHost host{runtime};
+    REQUIRE(host.LoadStatic(&GetRewindTestModule));
+
+    g_rewind_state = {};
+    sim::RewindBuffer rewind(sim::RewindConfig{.capacity = 8u, .compression_level = -2});
+
+    // Push valid ticks 1..4, then inject an incompatible schema at tick 5 and valid tick 6.
+    for (core::u64 tick = 1u; tick <= 4u; ++tick) {
+        g_rewind_state = {static_cast<core::f32>(tick) * 10.0f, tick};
+        REQUIRE(rewind.Push(tick, host));
+    }
+    const RewindStatePod bad_state{50.0f, 5u};
+    REQUIRE(
+        rewind.PushBytes(5u, 999u, core::ByteSpan{reinterpret_cast<const core::byte*>(&bad_state), sizeof(bad_state)}));
+    g_rewind_state = {60.0f, 6u};
+    REQUIRE(rewind.Push(6u, host));
+
+    const core::usize orig_size = rewind.Size();
+    const core::usize orig_bytes = rewind.TotalCompressedBytes();
+    const auto orig_oldest = rewind.OldestTick();
+    const auto orig_latest = rewind.LatestTick();
+    REQUIRE(orig_size == 6u);
+
+    // StepBack targets tick 5 (schema 999 -> deserialize_state returns false): full history MUST remain intact!
+    CHECK_FALSE(rewind.StepBack(host));
+    CHECK(rewind.Size() == orig_size);
+    CHECK(rewind.TotalCompressedBytes() == orig_bytes);
+    CHECK(rewind.OldestTick() == orig_oldest);
+    CHECK(rewind.LatestTick() == orig_latest);
+    CHECK(g_rewind_state.tick == 6u);
+
+    // Direct RewindTo(5) also fails without trimming tick 6!
+    CHECK_FALSE(rewind.RewindTo(5u, host));
+    CHECK(rewind.Size() == orig_size);
+    CHECK(rewind.TotalCompressedBytes() == orig_bytes);
+    CHECK(rewind.LatestTick() == orig_latest);
+
+    // Valid RewindTo(3) succeeds and trims ticks 4..6 only AFTER restore succeeds.
+    REQUIRE(rewind.RewindTo(3u, host));
+    CHECK(rewind.Size() == 3u);
+    CHECK(*rewind.LatestTick() == 3u);
+    CHECK(g_rewind_state.tick == 3u);
+    CHECK(g_rewind_state.x == doctest::Approx(30.0f));
+
+    // Unloaded host rejects restore and preserves remaining ticks 1..3.
+    host.Unload();
+    const core::usize before_unloaded_size = rewind.Size();
+    const core::usize before_unloaded_bytes = rewind.TotalCompressedBytes();
+    CHECK_FALSE(rewind.RewindTo(1u, host));
+    CHECK(rewind.Size() == before_unloaded_size);
+    CHECK(rewind.TotalCompressedBytes() == before_unloaded_bytes);
+}
+
 } // namespace

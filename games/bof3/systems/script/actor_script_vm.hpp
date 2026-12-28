@@ -53,10 +53,15 @@ enum class ActorScriptModule : u8 {
 };
 
 struct ActorScriptState {
+    static constexpr u16 kMaxTurnSteps = 8u;
+    static constexpr u16 kMaxVarWaitTicks = 256u;
+
     u64 actor_id = 0u;
     u16 pc = 0u;
     u16 loop_count = 0u;
     u16 wait_ticks = 0u;
+    u16 turn_steps = 0u;
+    u16 var_wait_ticks = 0u;
     u8 route_wait = 0u;
     u8 direction = 5u;
     u8 active_script = 0u;
@@ -100,6 +105,24 @@ struct ActorScriptEvent {
     Vec3 target_pos{0.0f};
 };
 
+struct ActorScriptHost;
+struct ActorStepOutcome;
+
+enum class ActorHookDecision : u8 {
+    Continue = 0, // Proceed with built-in opcode dispatch or event recording.
+    Handled = 1,  // Hook handled the opcode or event; skip default handling.
+    Yield = 2,    // Hook handled the opcode and yields the VM for this tick.
+};
+
+struct ActorScriptHooks {
+    void* userdata = nullptr;
+    // Invoked before built-in dispatch for each opcode at state.pc.
+    ActorHookDecision (*on_opcode)(void* userdata, Span<const u8> bytecode, u8 op, ActorScriptState& state,
+                                   ActorScriptHost& host, ActorStepOutcome& out) = nullptr;
+    // Invoked when an ActorScriptEvent is emitted; returning Handled suppresses appending to host.events.
+    ActorHookDecision (*on_event)(void* userdata, const ActorScriptEvent& ev, ActorScriptHost& host) = nullptr;
+};
+
 struct ActorScriptHost {
     std::array<u8, kActorScriptVarCount> vars{};
     Vec3 camera_target{0.0f};
@@ -113,10 +136,16 @@ struct ActorScriptHost {
     bool party_slot_moving = false;
     bool scroll_locked = false;
     story::PsxPrimEmitter* prim_emitter = nullptr;
+    ActorScriptHooks hooks{};
     std::vector<ActorScriptEvent> events{};
     std::array<u32, kActorScriptModuleCount> module_hits{};
 
-    void Emit(ActorScriptEvent ev) { events.push_back(ev); }
+    void Emit(ActorScriptEvent ev) {
+        if (hooks.on_event != nullptr && hooks.on_event(hooks.userdata, ev, *this) == ActorHookDecision::Handled) {
+            return;
+        }
+        events.push_back(ev);
+    }
     void RecordModule(ActorScriptModule mod) noexcept { ++module_hits[static_cast<usize>(mod)]; }
 };
 

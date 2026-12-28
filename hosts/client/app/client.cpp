@@ -6,6 +6,7 @@
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/zip/file_mount.hpp>
@@ -13,13 +14,15 @@
 #include <engine/modding/provider_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <mutex>
 #include <stdexcept>
 
 namespace client {
@@ -87,86 +90,70 @@ void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
 }
 
-void ClassifyVfsMount(const Str& path, std::vector<modding::PackMountInput>& planned,
-                      std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>>& unmanifested) {
-    constexpr usize kMaxManifestBytes = 16u << 20;
-    const fs::path fs_path = PathFromUtf8(path);
-    std::error_code ec;
-    const auto raw =
-        fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
-    if (!raw) {
-        ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                           "failed to mount " + path + ": " + Str{io::VfsErrorName(raw.error())});
+void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
+                                std::vector<modding::MountStageInput>& out) {
+    if (!specs.empty()) {
+        for (const StrView spec : specs) {
+            const usize eq = spec.find('=');
+            if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
+                throw std::runtime_error("malformed --provider spec: " + Str{spec});
+            }
+            const StrView lib = spec.substr(0u, eq);
+            const StrView src = spec.substr(eq + 1u);
+            auto mount = modding::LoadMountProvider(lib, src);
+            if (!mount) {
+                throw std::runtime_error("failed to mount provider " + Str{lib} + ": " + mount.error());
+            }
+            out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
+                                                   std::move(*mount)});
+        }
         return;
     }
-    auto manifest_text = io::ReadText(**raw, "pack.toml", kMaxManifestBytes);
-    if (!manifest_text || manifest_text->empty()) {
-        manifest_text = io::ReadText(**raw, "mod.toml", kMaxManifestBytes);
-    }
-    if (manifest_text && !manifest_text->empty()) {
-        if (auto parsed = modding::PackPlanner::ParseManifestToml(*manifest_text)) {
-            planned.push_back(modding::PackMountInput{std::move(*parsed), *raw});
-            return;
-        }
-    }
-    unmanifested.emplace_back(*raw, path);
-}
-
-void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
-    std::vector<modding::PackMountInput> planned;
-    std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>> unmanifested;
-    for (const Str& path : paths) {
-        ClassifyVfsMount(path, planned, unmanifested);
-    }
-    if (!planned.empty()) {
-        const auto mounted = modding::PackPlanner::MountResolved(vfs, planned, modding::SemVer{1, 0, 0}, false);
-        if (!mounted) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "PackPlanner::MountResolved failed for " +
-                                                             mounted.error().pack_id + ": " + mounted.error().detail);
-            for (usize i = 0u; i < planned.size(); ++i) {
-                vfs.AddMount(planned[i].mount, base_priority + static_cast<i32>(i), planned[i].manifest.id);
-            }
-        }
-    }
-    for (usize i = 0u; i < unmanifested.size(); ++i) {
-        vfs.AddMount(unmanifested[i].first, base_priority + static_cast<i32>(planned.size() + i),
-                     unmanifested[i].second);
-    }
-}
-
-void MountProviders(io::AsyncVFS& vfs, Span<const Str> specs, i32 base_priority) {
-    for (usize i = 0u; i < specs.size(); ++i) {
-        const StrView spec = specs[i];
-        const usize eq = spec.find('=');
-        if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "ignoring malformed --provider spec: " + Str{spec});
-            continue;
-        }
-        const StrView lib = spec.substr(0u, eq);
-        const StrView src = spec.substr(eq + 1u);
-        auto mount = modding::LoadMountProvider(lib, src);
-        if (!mount) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "failed to mount provider " + Str{lib} + ": " + mount.error());
-            continue;
-        }
-        vfs.AddMount(*mount, base_priority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
-    }
-}
-
-void MountDefaultProvider(io::AsyncVFS& vfs, StrView disc_path, i32 priority) {
 #ifdef DEFAULT_PROVIDER_PATH
     constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
-    if (kDefaultProvider.empty() || disc_path.empty()) return;
+    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return;
     const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
     if (!probed || !probed->probed) return;
     if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
-        vfs.AddMount(*mount, priority, Str{"provider:default"});
+        out.push_back(
+            modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:default"}, std::move(*mount)});
     }
 #else
-    (void)vfs;
     (void)disc_path;
-    (void)priority;
+    (void)standalone;
 #endif
+}
+
+void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
+                            std::vector<modding::MountStageInput>& out) {
+    for (const Str& path : paths) {
+        const fs::path fs_path = PathFromUtf8(path);
+        std::error_code ec;
+        auto raw =
+            fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+        if (!raw) {
+            throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
+        }
+        out.push_back(modding::MountStageInput{kind, path, std::move(*raw)});
+    }
+}
+
+void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
+    std::vector<modding::MountStageInput> inputs;
+    CollectProviderStageInputs(options.providers, options.disc, options.standalone, inputs);
+    CollectPathStageInputs(options.packs, modding::MountLayerKind::DeclaredPack, inputs);
+    if (!options.vanilla) {
+        CollectPathStageInputs(options.mods, modding::MountLayerKind::DeclaredPack, inputs);
+    }
+    CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
+    if (inputs.empty()) return;
+
+    auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
+    if (!staged) {
+        throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
+                                 "': " + staged.error().detail);
+    }
+    (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
 }
 
 constexpr usize kMaxRmlDocBytes = usize{4u} << 20u;
@@ -186,46 +173,151 @@ constexpr StrView kDefaultFallbackRmlHud =
     "background-color: rgba(16,24,40,180); border-width: 1px; border-color: #6080b0; color: #ffffff; }</style></head>"
     "<body><div class=\"hud\">HUD Ready</div></body></rml>";
 
+[[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
+#if defined(__clang__)
+  #define ENGINE_COMPAT_COMPILER "clang"
+#elif defined(__GNUC__)
+  #define ENGINE_COMPAT_COMPILER "gcc"
+#elif defined(_MSC_VER)
+  #define ENGINE_COMPAT_COMPILER "msvc"
+#else
+  #define ENGINE_COMPAT_COMPILER "unknown"
+#endif
+#if defined(_LIBCPP_VERSION)
+  #define ENGINE_COMPAT_STDLIB "libcxx"
+#elif defined(__GLIBCXX__)
+  #define ENGINE_COMPAT_STDLIB "libstdcxx"
+#elif defined(_MSC_VER)
+  #define ENGINE_COMPAT_STDLIB "msvcstl"
+#else
+  #define ENGINE_COMPAT_STDLIB "unknown"
+#endif
+    constexpr usize kPointerBytes64Bit = 8u;
+    return sizeof(void*) == kPointerBytes64Bit
+               ? StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-64"}
+               : StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-32"};
+#undef ENGINE_COMPAT_COMPILER
+#undef ENGINE_COMPAT_STDLIB
+}
+
+void ValidateAdapterCompatToken(const core::DynLib& adapter) {
+    using BuildCompatTokenFn = cstr (*)();
+    const auto token_fn = reinterpret_cast<BuildCompatTokenFn>(adapter.Symbol("engine_adapter_build_compat_token"));
+    if (token_fn == nullptr) return;
+    const cstr adapter_token = token_fn();
+    if (adapter_token == nullptr || StrView{adapter_token} != HostBuildCompatToken()) {
+        throw std::runtime_error("content adapter build-compatibility token mismatch");
+    }
+}
+
+void ValidateAdapterContentSchema(const core::DynLib& adapter, u64 schema) {
+    if (schema == 0u) {
+        throw std::runtime_error("content adapter returned invalid zero GameContent schema");
+    }
+    using ContentSchemaFn = u64 (*)();
+    const auto schema_fn = reinterpret_cast<ContentSchemaFn>(adapter.Symbol("engine_adapter_content_schema"));
+    if (schema_fn != nullptr) {
+        const u64 expected = schema_fn();
+        if (expected == 0u || schema != expected) {
+            throw std::runtime_error("content adapter GameContent schema mismatch");
+        }
+    }
+}
+
 } // namespace
 
 struct Client::PcmCapture {
     std::ofstream stream{};
 };
 
+constexpr usize kTraceNameMaxBytes = 64u;
+constexpr usize kTraceRingCapacity = 2048u;
+constexpr usize kMaxTraceProducerLanes = 16u;
+constexpr i64 kNanosecondsPerMicrosecond = 1000;
+constexpr StrView kDefaultTraceZoneName = "zone";
+
 struct TraceEventRecord {
-    Str name{};
+    std::array<char, kTraceNameMaxBytes> name{};
     i64 ts_us = 0;
+    u32 tid = 1u;
     char phase = 'B';
 };
 
+struct TraceProducerLane {
+    std::atomic<bool> claimed{false};
+    u32 tid = 1u;
+    core::SPSCRingBuffer<TraceEventRecord, kTraceRingCapacity> ring{};
+};
+
 struct TraceSinkState {
-    std::mutex mu{};
-    std::vector<TraceEventRecord> events{};
-    std::chrono::steady_clock::time_point origin{};
-    bool active = false;
+    std::array<TraceProducerLane, kMaxTraceProducerLanes> lanes{};
+    std::atomic<u64> lost_events{0u};
+    std::atomic<i64> origin_ns{0};
+    std::atomic<bool> active{false};
 };
 
 TraceSinkState g_trace_sink{};
 
+[[nodiscard]] TraceProducerLane* AcquireTraceLane() noexcept {
+    thread_local TraceProducerLane* tls_lane = nullptr;
+    if (tls_lane != nullptr) return tls_lane;
+    for (usize i = 0u; i < kMaxTraceProducerLanes; ++i) {
+        if (!g_trace_sink.lanes[i].claimed.exchange(true, std::memory_order_acq_rel)) {
+            g_trace_sink.lanes[i].tid = static_cast<u32>(i + 1u);
+            tls_lane = &g_trace_sink.lanes[i];
+            return tls_lane;
+        }
+    }
+    return nullptr;
+}
+
+void PushTraceEventRt(cstr name, char phase) noexcept {
+    if (!g_trace_sink.active.load(std::memory_order_acquire)) return;
+    TraceProducerLane* lane = AcquireTraceLane();
+    if (lane == nullptr) {
+        g_trace_sink.lost_events.fetch_add(1u, std::memory_order_relaxed);
+        return;
+    }
+    TraceEventRecord rec{};
+    if (name != nullptr) {
+        const usize len = std::min(std::strlen(name), kTraceNameMaxBytes - 1u);
+        std::memcpy(rec.name.data(), name, len);
+        rec.name[len] = '\0';
+    } else if (phase == 'B') {
+        std::memcpy(rec.name.data(), kDefaultTraceZoneName.data(), kDefaultTraceZoneName.size());
+        rec.name[kDefaultTraceZoneName.size()] = '\0';
+    }
+    const i64 now_ns = std::chrono::steady_clock::now().time_since_epoch().count();
+    rec.ts_us = (now_ns - g_trace_sink.origin_ns.load(std::memory_order_relaxed)) / kNanosecondsPerMicrosecond;
+    rec.tid = lane->tid;
+    rec.phase = phase;
+    if (!lane->ring.Push(rec)) {
+        g_trace_sink.lost_events.fetch_add(1u, std::memory_order_relaxed);
+    }
+}
+
+void DrainTraceSink(std::vector<TraceEventRecord>& out) {
+    TraceEventRecord rec{};
+    for (auto& lane : g_trace_sink.lanes) {
+        if (!lane.claimed.load(std::memory_order_acquire)) continue;
+        while (lane.ring.Pop(rec)) {
+            out.push_back(rec);
+        }
+    }
+}
+
 void OnTraceBegin(cstr name) {
-    const std::scoped_lock lock(g_trace_sink.mu);
-    if (!g_trace_sink.active) return;
-    const auto now = std::chrono::steady_clock::now();
-    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
-    g_trace_sink.events.push_back(TraceEventRecord{name != nullptr ? Str{name} : Str{"zone"}, us, 'B'});
+    PushTraceEventRt(name, 'B');
 }
 
 void OnTraceEnd() {
-    const std::scoped_lock lock(g_trace_sink.mu);
-    if (!g_trace_sink.active) return;
-    const auto now = std::chrono::steady_clock::now();
-    const i64 us = std::chrono::duration_cast<std::chrono::microseconds>(now - g_trace_sink.origin).count();
-    g_trace_sink.events.push_back(TraceEventRecord{{}, us, 'E'});
+    PushTraceEventRt(nullptr, 'E');
 }
 
 struct Client::Telemetry {
     std::ofstream frametime_csv{};
     Str trace_path{};
+    std::vector<TraceEventRecord> drained_events{};
     u64 frame_index = 0u;
     bool trace_installed = false;
 };
@@ -274,18 +366,7 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
-    constexpr i32 kProviderBasePriority = 50;
-    constexpr i32 kPackBasePriority = 100;
-    constexpr i32 kModBasePriority = 200;
-    constexpr i32 kAssetDirBasePriority = 300;
-    if (!options.providers.empty()) {
-        MountProviders(m_core.vfs, options.providers, kProviderBasePriority);
-    } else if (!options.disc.empty() && !options.standalone) {
-        MountDefaultProvider(m_core.vfs, options.disc, kProviderBasePriority);
-    }
-    MountVfsEntries(m_core.vfs, options.packs, kPackBasePriority);
-    MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
-    MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
+    StageAndPublishHostMounts(m_core.vfs, options);
     BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
     core::RuntimePerfConfig perf_cfg =
@@ -341,7 +422,7 @@ void Client::OpenStreamAndMedia() {
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
-    if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
+    if (!m_present.media.Open(*m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
 }
@@ -412,10 +493,13 @@ void Client::OpenTelemetry() {
         }
     }
     if (!options.trace_file.empty()) {
-        const std::scoped_lock lock(g_trace_sink.mu);
-        g_trace_sink.events.clear();
-        g_trace_sink.origin = std::chrono::steady_clock::now();
-        g_trace_sink.active = true;
+        g_trace_sink.active.store(false, std::memory_order_release);
+        for (auto& lane : g_trace_sink.lanes) lane.ring.clear();
+        g_trace_sink.lost_events.store(0u, std::memory_order_release);
+        g_trace_sink.origin_ns.store(std::chrono::steady_clock::now().time_since_epoch().count(),
+                                     std::memory_order_release);
+        g_trace_sink.active.store(true, std::memory_order_release);
+        m_session.telemetry->drained_events.clear();
         m_session.telemetry->trace_path = options.trace_file;
         m_session.telemetry->trace_installed = true;
         core::SetTraceHooks(&OnTraceBegin, &OnTraceEnd);
@@ -423,7 +507,9 @@ void Client::OpenTelemetry() {
 }
 
 void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) const {
-    if (!m_session.telemetry || !m_session.telemetry->frametime_csv.is_open()) return;
+    if (!m_session.telemetry) return;
+    if (m_session.telemetry->trace_installed) DrainTraceSink(m_session.telemetry->drained_events);
+    if (!m_session.telemetry->frametime_csv.is_open()) return;
     constexpr int kFrameTimePrecision = 3;
     const auto elapsed = std::chrono::steady_clock::now() - start;
     const f64 ms = std::chrono::duration<f64, std::milli>(elapsed).count();
@@ -439,22 +525,25 @@ void Client::CloseTelemetry() {
     }
     if (m_session.telemetry->trace_installed) {
         core::SetTraceHooks(nullptr, nullptr);
-        std::vector<TraceEventRecord> snapshot;
-        {
-            const std::scoped_lock lock(g_trace_sink.mu);
-            g_trace_sink.active = false;
-            snapshot.swap(g_trace_sink.events);
+        g_trace_sink.active.store(false, std::memory_order_release);
+        DrainTraceSink(m_session.telemetry->drained_events);
+        const u64 lost = g_trace_sink.lost_events.load(std::memory_order_acquire);
+        if (lost > 0u) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                               "trace ring dropped " + std::to_string(lost) + " telemetry events");
         }
+        const auto& snapshot = m_session.telemetry->drained_events;
         std::ofstream trace_out(PathFromUtf8(m_session.telemetry->trace_path), std::ios::out | std::ios::trunc);
         if (trace_out) {
             trace_out << R"({"traceEvents":[)";
             for (usize i = 0u; i < snapshot.size(); ++i) {
                 if (i > 0u) trace_out << ',';
-                trace_out << R"({"name":")" << snapshot[i].name << R"(","ph":")" << snapshot[i].phase << R"(","ts":)"
-                          << snapshot[i].ts_us << R"(,"pid":1,"tid":1})";
+                trace_out << R"({"name":")" << snapshot[i].name.data() << R"(","ph":")" << snapshot[i].phase
+                          << R"(","ts":)" << snapshot[i].ts_us << R"(,"pid":1,"tid":)" << snapshot[i].tid << '}';
             }
-            trace_out << "]}\n";
+            trace_out << R"(],"lostTraceEvents":)" << lost << "}\n";
         }
+        m_session.telemetry->drained_events.clear();
         m_session.telemetry->trace_installed = false;
     }
     m_session.telemetry.reset();
@@ -581,10 +670,14 @@ void Client::OpenGame() {
     if (options.disc.empty()) throw std::runtime_error("game disc is required");
     Str resolved_adapter = core::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
-    if (!m_adapter.Open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
+    auto adapter_lib = std::make_shared<core::DynLib>();
+    if (!adapter_lib->Open(resolved_adapter)) {
+        throw std::runtime_error("cannot open content adapter " + options.adapter);
+    }
+    ValidateAdapterCompatToken(*adapter_lib);
     using LoadContentC11 =
         bool (*)(cstr, const cstr*, usize, u64*, const void**, void**, void (**)(void*), char*, usize);
-    const auto load_c11 = reinterpret_cast<LoadContentC11>(m_adapter.Symbol("engine_adapter_load_content"));
+    const auto load_c11 = reinterpret_cast<LoadContentC11>(adapter_lib->Symbol("engine_adapter_load_content"));
     if (!load_c11) throw std::runtime_error("content adapter does not export engine_adapter_load_content");
     std::vector<cstr> mod_ptrs;
     if (!options.vanilla) {
@@ -601,10 +694,24 @@ void Client::OpenGame() {
                   &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
         throw std::runtime_error("cannot load disc content: " + Str{err_buf});
     }
+    if (raw_data == nullptr || raw_handle == nullptr || release_fn == nullptr || schema == 0u) {
+        if (release_fn != nullptr && raw_handle != nullptr) release_fn(raw_handle);
+        throw std::runtime_error("content adapter returned incomplete GameContent payload or schema");
+    }
+    try {
+        ValidateAdapterContentSchema(*adapter_lib, schema);
+    } catch (...) {
+        release_fn(raw_handle);
+        throw;
+    }
     bridge.content.schema = schema;
-    bridge.content.data = std::shared_ptr<const void>(raw_data, [raw_handle, release_fn](const void*) {
-        if (release_fn && raw_handle) release_fn(raw_handle);
-    });
+    // Pin the importer DSO alive through the final area callback and library-owned release.
+    bridge.content.data = std::shared_ptr<const void>(
+        raw_data, [adapter_pin = adapter_lib, raw_handle, release_fn](const void*) noexcept {
+            release_fn(raw_handle);
+            (void)adapter_pin;
+        });
+    m_adapter = std::move(adapter_lib);
     const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
     if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
@@ -676,6 +783,7 @@ void Client::Close() {
     m_present.rml_ui.Shutdown();
     m_present.media.Shutdown();
     m_sim.host.Unload();
+    m_sim.bridge.content = {};
 }
 
 } // namespace client

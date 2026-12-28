@@ -31,7 +31,8 @@ void ToggleFlagBit(void* bits, u8 bit_index) noexcept;
 // Front-to-back byte copy; no-op when count <= 0. Preserves overlapping forward propagation.
 void CopyBytesForward(u8* dest, const u8* src, i32 count) noexcept;
 
-// Copies at most (limit & 0xFF) bytes from src to dest, stopping at NUL, and always NUL-terminates dest.
+// Copies at most (limit - 1) non-NUL bytes from src into dest[0..limit-1] and NUL-terminates dest.
+// No-op when dest or src is null, or limit <= 0.
 void CopyString(u8* dest, const u8* src, i32 limit) noexcept;
 
 // Counts visible glyphs in an encoded item/ability name (up to 12 raw bytes),

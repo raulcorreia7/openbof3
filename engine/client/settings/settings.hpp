@@ -7,6 +7,7 @@
 #include <engine/core/strings.hpp>
 
 #include <array>
+#include <variant>
 #include <vector>
 
 namespace client::settings {
@@ -462,6 +463,28 @@ struct DebugSettings {
     [[nodiscard]] bool operator==(const DebugSettings&) const noexcept = default;
 };
 
+// Owning value for dynamically registered mod/runtime settings.
+using DynamicSettingValue = std::variant<std::monostate, bool, i32, f32, Str, std::vector<Str>>;
+
+struct DynamicSettingEntry {
+    Str id{};
+    DynamicSettingValue value{};
+
+    [[nodiscard]] bool operator==(const DynamicSettingEntry&) const noexcept = default;
+};
+
+// Owning value for preserving unknown TOML entries across load/save round-trips.
+using UnknownTomlValue =
+    std::variant<bool, i64, f64, Str, std::vector<Str>, std::vector<i64>, std::vector<f64>, std::vector<bool>>;
+
+struct UnknownTomlEntry {
+    Str section{};
+    Str key{};
+    UnknownTomlValue value{false};
+
+    [[nodiscard]] bool operator==(const UnknownTomlEntry&) const noexcept = default;
+};
+
 // Top-level client settings composed of independent domain slices.
 struct ClientSettings {
     VideoSettings video{};
@@ -471,6 +494,8 @@ struct ClientSettings {
     ModSettings mods{};
     AssistSettings assist{};
     DebugSettings debug{};
+    std::vector<DynamicSettingEntry> dynamic_values{};
+    std::vector<UnknownTomlEntry> preserved_unknown_toml{};
 
     [[nodiscard]] bool operator==(const ClientSettings&) const noexcept = default;
 };

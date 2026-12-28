@@ -373,3 +373,67 @@ TEST_CASE("platform::MakeSourceMount and MountSourceIntoVfs support ISO, ZIP, ex
     CHECK(ReadAllMount(**hybrid_single, "data/base.txt") == "image-base");
     CHECK(ReadAllMount(**hybrid_single, "data/override.txt") == "loose-new");
 }
+
+TEST_CASE("platform::MakeIsoMount rejects non-cue masquerading and CUE path escapes") {
+    const fixtures::TemporaryDirectory temp;
+    const fs::path root = temp.Path();
+    const fs::path outside_iso = root / "outside/target.bin";
+    const fs::path inside_dir = root / "cue_dir";
+    const fs::path inside_iso = inside_dir / "disc.bin";
+    const fs::path sub_iso = inside_dir / "sub/track.bin";
+
+    const auto image_bytes = BuildSyntheticImage({{"DATA/OK.TXT", "safe", false}}, SectorFormat::Iso2048);
+    WriteBinaryFile(outside_iso, image_bytes);
+    WriteBinaryFile(inside_iso, image_bytes);
+    WriteBinaryFile(sub_iso, image_bytes);
+
+    // Non-.cue file <= 64 KiB containing a FILE directive must never be parsed as a CUE sheet.
+    const fs::path fake_cue = inside_dir / "not_a_cue.txt";
+    WriteTextFile(fake_cue, "FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2048\n");
+    CHECK(platform::MakeIsoMount(fake_cue) == std::unexpected(VfsError::Corrupt));
+    CHECK(platform::ResolveCueTrackPath(fake_cue) == std::unexpected(VfsError::InvalidPath));
+
+    // Parent traversal, absolute paths, dot segments, and empty segments must be rejected.
+    const fs::path traversal_cue = inside_dir / "traversal.cue";
+    WriteTextFile(traversal_cue, "FILE \"../outside/target.bin\" BINARY\n");
+    CHECK(platform::MakeIsoMount(traversal_cue) == std::unexpected(VfsError::InvalidPath));
+    CHECK(platform::ResolveCueTrackPath(traversal_cue) == std::unexpected(VfsError::InvalidPath));
+
+    const fs::path abs_cue = inside_dir / "absolute.cue";
+    WriteTextFile(abs_cue, "FILE \"/etc/passwd\" BINARY\n");
+    CHECK(platform::MakeIsoMount(abs_cue) == std::unexpected(VfsError::InvalidPath));
+    CHECK(platform::ResolveCueTrackPath(abs_cue) == std::unexpected(VfsError::InvalidPath));
+
+    const fs::path dot_cue = inside_dir / "dot.cue";
+    WriteTextFile(dot_cue, "FILE \"./disc.bin\" BINARY\n");
+    CHECK(platform::MakeIsoMount(dot_cue) == std::unexpected(VfsError::InvalidPath));
+
+    const fs::path empty_seg_cue = inside_dir / "empty_seg.cue";
+    WriteTextFile(empty_seg_cue, "FILE \"sub//track.bin\" BINARY\n");
+    CHECK(platform::MakeIsoMount(empty_seg_cue) == std::unexpected(VfsError::InvalidPath));
+
+    // Symlinked track file and symlinked subdirectory inside the CUE directory must be denied.
+    std::error_code ec;
+    fs::create_symlink(outside_iso, inside_dir / "sym_track.bin", ec);
+    if (!ec) {
+        const fs::path sym_file_cue = inside_dir / "sym_file.cue";
+        WriteTextFile(sym_file_cue, "FILE \"sym_track.bin\" BINARY\n");
+        CHECK(platform::MakeIsoMount(sym_file_cue) == std::unexpected(VfsError::Denied));
+        CHECK(platform::ResolveCueTrackPath(sym_file_cue) == std::unexpected(VfsError::Denied));
+    }
+    ec.clear();
+    fs::create_directory_symlink(root / "outside", inside_dir / "sym_sub", ec);
+    if (!ec) {
+        const fs::path sym_dir_cue = inside_dir / "sym_dir.cue";
+        WriteTextFile(sym_dir_cue, "FILE \"sym_sub/target.bin\" BINARY\n");
+        CHECK(platform::MakeIsoMount(sym_dir_cue) == std::unexpected(VfsError::Denied));
+        CHECK(platform::ResolveCueTrackPath(sym_dir_cue) == std::unexpected(VfsError::Denied));
+    }
+
+    // Legitimate relative subdirectory CUE reference with mixed case and backslashes succeeds.
+    const fs::path valid_sub_cue = inside_dir / "valid_sub.cue";
+    WriteTextFile(valid_sub_cue, "FILE \"SUB\\TRACK.BIN\" BINARY\n");
+    auto mounted = platform::MakeIsoMount(valid_sub_cue);
+    REQUIRE(mounted.has_value());
+    CHECK(ReadAllMount(**mounted, "data/ok.txt") == "safe");
+}

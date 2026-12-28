@@ -109,11 +109,34 @@ public:
 
     [[nodiscard]] FGCompileResult Compile();
     [[nodiscard]] rhi::FrameStats Execute(rhi::Device& device);
+    void ExecuteInto(rhi::Device& device, rhi::CommandListHandle cmd);
+    void ReleaseTransientTextures(rhi::Device& device) noexcept;
+    [[nodiscard]] usize TransientPoolSize() const noexcept { return m_transient_pool.size(); }
 
     [[nodiscard]] rhi::TextureHandle PhysicalTexture(FGResourceHandle h) const noexcept;
     void Reset();
 
 private:
+    struct TexturePoolKey {
+        u32 width = 1;
+        u32 height = 1;
+        u32 mip_levels = 1;
+        rhi::TextureFormat format = rhi::TextureFormat::RGBA8Unorm;
+        bool render_target = true;
+        bool sampled = true;
+        bool storage = false;
+        bool storage_read = false;
+
+        constexpr bool operator==(const TexturePoolKey&) const noexcept = default;
+    };
+
+    struct PooledTexture {
+        TexturePoolKey key{};
+        rhi::TextureHandle handle{};
+        u64 last_used_frame = 0;
+        bool in_use = false;
+    };
+
     struct ResourceNode {
         rhi::TextureDesc desc;
         u32 first_pass = ~0u;
@@ -131,6 +154,9 @@ private:
         rhi::ResourceState after = rhi::ResourceState::Common;
     };
 
+    void AcquirePhysicalTextures(rhi::Device& device);
+    void ReleaseSlotReservations(rhi::Device& device) noexcept;
+
     core::VirtualArena* m_bound_arena = nullptr;
     core::VirtualArena m_owned_arena;
     std::vector<ResourceNode> m_resources;
@@ -139,6 +165,9 @@ private:
     FGCompileResult m_compiled{};
     std::vector<PassBarrier> m_barriers;
     std::vector<rhi::TextureHandle> m_physical_textures;
+    std::vector<PooledTexture> m_transient_pool;
+    rhi::Device* m_pool_device = nullptr;
+    u64 m_execute_frame = 0;
     bool m_is_compiled = false;
 };
 
@@ -168,6 +197,10 @@ struct Hd2dSceneSubmission {
     rhi::PipelineHandle agx_pipeline{};
     u32 target_width = kDefaultHd2dTargetWidth;
     u32 target_height = kDefaultHd2dTargetHeight;
+    rhi::PipelineHandle mod_post_pipeline{};
+    rhi::PipelineHandle present_pipeline{};
+    rhi::TextureHandle swapchain_target{};
+    rhi::TextureFormat swapchain_format = rhi::TextureFormat::RGBA8Unorm;
 };
 
 enum class TonemapOperator : u8 {

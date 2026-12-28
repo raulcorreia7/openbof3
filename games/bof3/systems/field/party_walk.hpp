@@ -12,8 +12,10 @@ struct PartyWalk {
     enum class Intent : u8 { Wait, TryStep, Turn, Release, Camera, Gather, Observe };
     using Probe = i32 (*)();
     struct Leader {
-        i32 (*request)(u32);
-        Probe turning, input;
+        void* ctx = nullptr;
+        i32 (*request)(void* ctx, u32);
+        i32 (*turning)(void* ctx);
+        i32 (*input)(void* ctx);
     };
     struct Follower {
         i32 (*request)(u32);
@@ -28,10 +30,10 @@ struct PartyWalk {
         using enum FieldRoutine::Request;
         constexpr FieldRoutine::Request kPriority[] = {Interact, Switch, Menu, Personal, Look, Scene};
         for (auto action : kPriority) {
-            if (probe.request(action)) return Intent::Wait;
+            if (probe.request(probe.ctx, action)) return Intent::Wait;
         }
-        if (probe.turning()) return Intent::Turn;
-        return probe.input() ? Intent::TryStep : Intent::Release;
+        if (probe.turning(probe.ctx)) return Intent::Turn;
+        return probe.input(probe.ctx) ? Intent::TryStep : Intent::Release;
     };
     Intent (*follower)(Locks, Follower) = [](Locks lock, Follower probe) {
         if (lock.camera) return Intent::Camera;

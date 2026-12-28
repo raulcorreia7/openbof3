@@ -118,7 +118,8 @@ usize SetupStreamVM::SkipRecord(Span<const u8> stream, usize pc) const noexcept 
     return std::min(stream.size(), pc + std::max<u8>(len, 1u));
 }
 
-usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamResult& out) const {
+usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamState& state,
+                                SetupStreamResult& out) const {
     if (pc >= stream.size()) {
         return stream.size();
     }
@@ -129,8 +130,11 @@ usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamResu
     if (next > pc + 1u) {
         rec.payload.assign(stream.begin() + static_cast<isize>(pc + 1u), stream.begin() + static_cast<isize>(next));
     }
-    out.records.push_back(std::move(rec));
     ++out.records_executed;
+    if (m_hooks.on_record != nullptr && m_hooks.on_record(m_hooks.userdata, rec, state) == SetupHookDecision::Handled) {
+        return next;
+    }
+    out.records.push_back(std::move(rec));
     return next;
 }
 
@@ -200,7 +204,11 @@ usize SetupStreamVM::RunIfBlock(Span<const u8> stream, usize pc, bool negate, Se
     }
     const u8 test_code = stream[pc + 1u];
     const u8 arg = stream[pc + 2u];
-    const bool cond = EvaluateRawTest(test_code, arg, state) != negate;
+    const bool raw_cond = EvaluateRawTest(test_code, arg, state);
+    if (m_hooks.on_branch != nullptr) {
+        m_hooks.on_branch(m_hooks.userdata, test_code, arg, raw_cond, state);
+    }
+    const bool cond = raw_cond != negate;
     ++out.branches_evaluated;
 
     usize cursor = pc + kIfHeaderBytes;
@@ -222,7 +230,7 @@ usize SetupStreamVM::RunIfBlock(Span<const u8> stream, usize pc, bool negate, Se
         if (cur >= kControlIf) {
             cursor = active ? RunBranch(stream, cursor, state, out) : SkipBranch(stream, cursor);
         } else {
-            cursor = active ? EmitRecord(stream, cursor, out) : SkipRecord(stream, cursor);
+            cursor = active ? EmitRecord(stream, cursor, state, out) : SkipRecord(stream, cursor);
         }
     }
     return cursor;
@@ -250,9 +258,17 @@ usize SetupStreamVM::RunIfChain(Span<const u8> stream, usize pc, SetupStreamStat
             }
             const u8 arg = stream[cursor + 1u];
             cursor += 2u;
-            if (!matched && EvaluateRawTest(test_code, arg, state)) {
-                matched = true;
-                running_branch = true;
+            if (!matched) {
+                const bool raw_cond = EvaluateRawTest(test_code, arg, state);
+                if (m_hooks.on_branch != nullptr) {
+                    m_hooks.on_branch(m_hooks.userdata, test_code, arg, raw_cond, state);
+                }
+                if (raw_cond) {
+                    matched = true;
+                    running_branch = true;
+                } else {
+                    running_branch = false;
+                }
             } else {
                 running_branch = false;
             }
@@ -275,7 +291,7 @@ usize SetupStreamVM::RunIfChain(Span<const u8> stream, usize pc, SetupStreamStat
         if (cur >= kControlIf) {
             cursor = running_branch ? RunBranch(stream, cursor, state, out) : SkipBranch(stream, cursor);
         } else {
-            cursor = running_branch ? EmitRecord(stream, cursor, out) : SkipRecord(stream, cursor);
+            cursor = running_branch ? EmitRecord(stream, cursor, state, out) : SkipRecord(stream, cursor);
         }
     }
     return cursor;
@@ -295,7 +311,11 @@ usize SetupStreamVM::RunBranch(Span<const u8> stream, usize pc, SetupStreamState
         return RunIfChain(stream, pc, state, out);
     case kControlSetScenarioIdByte:
         if (pc + 1u < stream.size()) {
+            const u8 old_id = state.scenario_id;
             state.scenario_id = stream[pc + 1u];
+            if (m_hooks.on_scenario_change != nullptr) {
+                m_hooks.on_scenario_change(m_hooks.userdata, old_id, state.scenario_id, state);
+            }
             return pc + 2u;
         }
         return stream.size();
@@ -315,7 +335,7 @@ SetupStreamResult SetupStreamVM::Execute(Span<const u8> stream, SetupStreamState
             break;
         }
         if (op < kControlIf) {
-            pc = EmitRecord(stream, pc, result);
+            pc = EmitRecord(stream, pc, state, result);
         } else {
             pc = RunBranch(stream, pc, state, result);
         }

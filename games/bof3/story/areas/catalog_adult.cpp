@@ -15,6 +15,7 @@ constexpr u32 kEventDesertSkyTick = 0x3189u;
 constexpr u32 kEventMyriaPulseTick = 0x3174u;
 constexpr u32 kEventFishingTick = 0x2000u;
 constexpr u32 kFrameByteMask = 0xFFu;
+constexpr i32 kDesertFixedCellShift = 8;
 
 constexpr Cell kShisuCell{14u, 10u};
 constexpr u16 kShisuPaletteId = 0x1Eu;
@@ -121,6 +122,19 @@ constexpr std::array<AreaDesc, kAdultAreaCount> kAdultDescriptors{{
 
 void AdultOnEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterAdultPrefix | ctx.area_id);
+    if (ctx.area_id == Id(Area::DesertOfDeath) && !ctx.desert_nav.initialized) {
+        ctx.desert_nav = DesertNavState{};
+        if (ctx.player_cell_x != 0) {
+            ctx.desert_nav.cell_x = ctx.player_cell_x;
+            ctx.desert_nav.pos_x_fixed = ctx.player_cell_x << kDesertFixedCellShift;
+        }
+        if (ctx.player_cell_y != 0) {
+            ctx.desert_nav.cell_y = ctx.player_cell_y;
+            ctx.desert_nav.pos_y_fixed = ctx.player_cell_y << kDesertFixedCellShift;
+        }
+        ctx.desert_nav.camera_yaw = ctx.camera_yaw;
+        ctx.desert_nav.initialized = true;
+    }
     if (ctx.program != nullptr) {
         ApplyCameraRail(ctx, ctx.program->default_rail);
         return;
@@ -160,11 +174,18 @@ void AdultOnTick(AreaScriptContext& ctx) {
         EmitShisuParchSpinFx(spin_state, ctx.prim_emitter);
     } else if (ctx.area_id == Id(Area::DesertOfDeath)) {
         ctx.triggered_events.push_back(kEventDesertSkyTick);
-        DesertNavState nav{};
-        nav.cell_x = ctx.player_cell_x != 0 ? ctx.player_cell_x : static_cast<i32>(kDesert.start.x);
-        nav.cell_y = ctx.player_cell_y != 0 ? ctx.player_cell_y : static_cast<i32>(kDesert.start.y);
-        nav.camera_yaw = ctx.camera_yaw;
-        EmitDesertCompassOverlay(nav, ctx.prim_emitter);
+        if (!ctx.desert_nav.initialized) {
+            ctx.desert_nav.cell_x = ctx.player_cell_x != 0 ? ctx.player_cell_x : static_cast<i32>(kDesert.start.x);
+            ctx.desert_nav.cell_y = ctx.player_cell_y != 0 ? ctx.player_cell_y : static_cast<i32>(kDesert.start.y);
+            ctx.desert_nav.pos_x_fixed = ctx.desert_nav.cell_x << kDesertFixedCellShift;
+            ctx.desert_nav.pos_y_fixed = ctx.desert_nav.cell_y << kDesertFixedCellShift;
+            ctx.desert_nav.initialized = true;
+        }
+        ctx.desert_nav.camera_yaw = ctx.camera_yaw;
+        StepDesertNavigation(ctx.desert_nav, 0, 0, 1u, nullptr);
+        ctx.player_cell_x = ctx.desert_nav.cell_x;
+        ctx.player_cell_y = ctx.desert_nav.cell_y;
+        EmitDesertCompassOverlay(ctx.desert_nav, ctx.prim_emitter);
     } else if (ctx.area_id == Id(Area::MyriaStationRoom)) {
         ctx.triggered_events.push_back(kEventMyriaPulseTick);
     }
@@ -198,8 +219,8 @@ void RegisterAdultAreas(ProgramRegistry<AreaProgram>& registry) {
     for (const auto& desc : kAdultDescriptors) {
         AreaProgram prog{};
         prog.area_id = desc.id;
-        prog.name = desc.name;
-        prog.display_name = desc.display_name;
+        prog.name = Str{desc.name};
+        prog.display_name = Str{desc.display_name};
         prog.features = desc.features;
         prog.default_rail = desc.rail;
         prog.on_enter = AdultOnEnter;

@@ -3,7 +3,6 @@
 #include <engine/core/scalars.hpp>
 
 #include <compare>
-#include <cstdint>
 #include <expected>
 #include <string>
 #include <vector>
@@ -29,6 +28,9 @@ struct Package {
     std::vector<Dependency> depends; // must be present, at least this version, and load first
     std::vector<std::string> after;  // load first if present; orders packages without requiring them
     std::vector<std::string> conflicts;
+    std::vector<Dependency> optional_depends{}; // if present, must meet minimum version and load first
+    std::vector<std::string> replaces{};        // package IDs superseded and dropped before planning
+    core::u8 tie_break_rank = 0u;               // secondary sort key (level, tie_break_rank, id) for ByLevel
 };
 
 struct PlannedPackage {
@@ -46,19 +48,22 @@ struct PackageProblem {
 };
 
 enum class PackageOrder : core::u8 {
-    ByLevel,   // Default: sorted by (level, id) for deterministic level-based VFS priority.
-    ByRequest, // Dependencies and after first; caller input order breaks ties (last listed wins).
+    ByLevel,   // Default: sorted by (level, tie_break_rank, id) for deterministic level-based VFS priority.
+    ByRequest, // Dependencies, optional_depends, and after first; caller input order breaks ties (last listed wins).
 };
 
-// Orders packages by their declared dependencies. With by_level (default), packages are sorted by
-// (level, id) so mounting at a VFS priority derived from level overrides predecessors while
-// same-level overlaps stay explicit. With by_request, dependencies and after entries still precede
-// their dependents. Each request brings its prerequisites forward in request order.
-// The level always records dependency depth. Use plan position for by_request mount priority.
+// Orders packages by their declared dependencies. Replaced package IDs are filtered out first and,
+// when replaced_ids is non-null, recorded in sorted order. With ByLevel (default), active packages
+// are sorted by (level, tie_break_rank, id) so mounting at a VFS priority derived from level
+// overrides predecessors while same-level overlaps stay explicit. With ByRequest, dependencies,
+// present optional_depends, and after entries still precede their dependents; each request brings
+// its prerequisites forward in request order.
 // Problems are checked in three phases, and the first problem of the first failing phase is
 // returned: duplicate ids (the smallest), then each package's dependencies (in order: missing, too
-// old) and conflicts, packages taken in id order, then cycles, starting from packages in id order.
+// old), present optional dependencies (too old), and conflicts, packages taken in id order, then
+// cycles, starting from packages in id order.
 [[nodiscard]] std::expected<std::vector<PlannedPackage>, PackageProblem>
-PlanPackages(const std::vector<Package>& packages, PackageOrder order = PackageOrder::ByLevel);
+PlanPackages(const std::vector<Package>& packages, PackageOrder order = PackageOrder::ByLevel,
+             std::vector<std::string>* replaced_ids = nullptr);
 
 } // namespace io

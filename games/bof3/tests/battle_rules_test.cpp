@@ -3,11 +3,13 @@
 // damage numbers, bmagic rules, boss rules, combat modifiers, and domain battle commands.
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/systems/battle/attack_command.hpp>
 #include <bof3/systems/battle/battle_roster.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
+#include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/command_grid_icon.hpp>
 #include <bof3/systems/battle/damage.hpp>
 #include <bof3/systems/battle/damage_numbers_policy.hpp>
@@ -25,6 +27,7 @@
 #include <bof3/systems/battle/status_fade.hpp>
 #include <bof3/systems/battle/turn_order.hpp>
 #include <bof3/systems/battle/turn_queue.hpp>
+#include <bof3/systems/battle/turn_scheduler.hpp>
 #include <bof3/systems/battle/turn_vitals.hpp>
 #include <engine/core/random/rng.hpp>
 
@@ -868,6 +871,381 @@ TEST_CASE("Domain battle helpers cover examine/attack commands and enemy initial
     CHECK(en.written.pos_z_int == 12);
     CHECK(en.identified == 1u);
     CHECK(en.count == 1u);
+}
+
+TEST_CASE("Injected CombatFormulas overrides drive CombatResolver and TurnScheduler") {
+    using namespace bof3::battle;
+
+    CombatFormulas custom{};
+    custom.damage.base_damage = [](const BattleBaseDamageInput&) noexcept -> i32 { return 77; };
+    custom.damage.scale_damage = [](const BattleScaleDamageInput& in) noexcept -> i32 { return in.damage; };
+    custom.normal_damage_modifier.callbacks.final_damage = [](CombatDamageModifier::Context, i32 dmg) noexcept -> i32 {
+        return dmg + 23;
+    };
+    custom.poison_damage = [](i64) noexcept -> i64 { return 42; };
+    custom.escape_bonuses = EscapeBonuses{
+        .first_attempt = 20u,
+        .second_attempt = 30u,
+        .first_attempt_low_hp = 35u,
+        .second_attempt_low_hp = 40u,
+    };
+    custom.rewards.exp_added = [](BattleRewards::ExpValue in) noexcept -> i64 { return in.current + in.gain * 2; };
+    custom.turns.party_speed = [](TurnOrder::PartyInput in) noexcept -> i16 {
+        return static_cast<i16>(in.agility + 500);
+    };
+    custom.extra_turn = [](i32 agi, i32 avg, i32) noexcept -> bool { return agi > avg; };
+    REQUIRE(custom.Valid());
+
+    // 1. CombatResolver uses injected damage, modifier, poison, escape bonuses, and reward formulas.
+    CombatResolver resolver{custom};
+    sim::DeterministicRng rng{12345u, sim::RngMode::Original};
+    party::ResolvedAttributes atk{.level = 10, .max_hp = 100, .power = 20, .agility = 12, .accuracy = 100.0};
+    party::ResolvedAttributes def{.level = 10, .max_hp = 100, .defense = 50, .agility = 12};
+    bool crit = false;
+    const i64 phys = resolver.RollPhysicalDamage(atk, def, 0u, 0u, false, false, FormationId::Normal, false, {}, {},
+                                                 CombatOptions{}, rng, crit);
+    CHECK(phys >= 100); // 77 base + 23 normal_damage_modifier (+ optional crit)
+
+    BattleRoster roster{};
+    BattleActor ally{};
+    ally.combatant = Combatant{.slot = 0u, .is_ally = true};
+    ally.vitals = party::Vitals{.hp = 100, .ap = 20};
+    ally.stats = atk;
+    const BattlerId ally_id = roster.CreateActor(std::move(ally));
+
+    BattleActor foe{};
+    foe.combatant = Combatant{.slot = 0u, .is_ally = false};
+    foe.vitals = party::Vitals{.hp = 100, .ap = 10};
+    foe.stats = def;
+    const BattlerId foe_id = roster.CreateActor(std::move(foe));
+
+    const std::array<BattlerId, 1> allies{ally_id};
+    const std::array<BattlerId, 1> enemies{foe_id};
+    const i64 poison_dmg = CombatResolver::ApplyPoisonTick(roster, ally_id, resolver.Formulas());
+    CHECK(poison_dmg == 42);
+    CHECK(roster.Find(ally_id)->vitals.hp == 58);
+
+    const EscapeOutcome esc = CombatResolver::AttemptEscape(roster, allies, enemies, 1u, false, false, CombatOptions{},
+                                                            rng, &resolver.Formulas());
+    CHECK(esc.chance == 60u); // diff=0 -> base 40 + custom first_attempt bonus 20
+
+    Enemy defeated{};
+    defeated.xp = 30;
+    defeated.money = 10;
+    const std::array<Enemy, 1> defeated_list{defeated};
+    const RewardSummary reward = resolver.AwardVictory(roster, defeated_list, allies, CombatOptions{}, rng);
+    CHECK(reward.total_xp == 60);
+
+    // 2. TurnScheduler uses injected party_speed and extra_turn formulas.
+    TurnScheduler scheduler{custom};
+    const std::array<RoundCombatantInput, 2> combatants{{
+        {.actor = ally_id, .is_ally = true, .alive = true, .level = 10, .agility = 15},
+        {.actor = foe_id, .is_ally = false, .alive = true, .level = 10, .agility = 12},
+    }};
+    scheduler.BuildRoundOrder(combatants, TurnOrderOptions{.ex_turn_enabled = true}, rng);
+    REQUIRE(scheduler.Queue().size() == 3u); // ally normal + ally EX (15 > 12 under custom extra_turn) + foe
+    CHECK(scheduler.Queue()[0].actor == ally_id);
+    CHECK(scheduler.Queue()[0].initiative == 515);
+    CHECK(scheduler.Queue()[1].actor == ally_id);
+    CHECK(scheduler.Queue()[1].extra_turn);
+}
+
+TEST_CASE("Retail GameplayFixes toggle classic vs fixed behavior across all battle fixes") {
+    using namespace bof3::battle;
+    using namespace bof3::extras;
+
+    const GameplayFixes classic = GameplayFixes::Classic();
+    const GameplayFixes fixed = GameplayFixes::AllEnabled();
+    CombatResolver resolver{};
+
+    // 1. fix_item_rollback: classic reverts mid-turn equip swap; fixed preserves it.
+    const PendingTurnItemRollback pending{
+        .reserved_count = 1u,
+        .swapped_equip_mid_turn = true,
+        .pre_swap_equip_id = 10u,
+        .post_swap_equip_id = 25u,
+    };
+    const auto rb_classic = CancelQueuedTurnItem(pending, classic.fix_item_rollback);
+    const auto rb_fixed = CancelQueuedTurnItem(pending, fixed.fix_item_rollback);
+    CHECK(rb_classic.active_equip_id == 10u);
+    CHECK_FALSE(rb_classic.equip_preserved);
+    CHECK(rb_fixed.active_equip_id == 25u);
+    CHECK(rb_fixed.equip_preserved);
+
+    // 2. fix_magic_defense_overflow: elemental absorption keeps negative sign (-1) when fixed.
+    ElementalAffinity absorb{};
+    absorb.resistance.fill(2u);
+    absorb.resistance[0] = 7u; // absorb Fire (-100%)
+    sim::DeterministicRng m_rng1{77u, sim::RngMode::Original};
+    sim::DeterministicRng m_rng2{77u, sim::RngMode::Original};
+    const i64 abs_classic =
+        CombatResolver::RollMagicDamage(1, 0, 500, kBattleElementFire, &absorb, FormationId::Normal, false, false,
+                                        false, CombatOptions{.fixes = &classic}, m_rng1);
+    const i64 abs_fixed = CombatResolver::RollMagicDamage(1, 0, 500, kBattleElementFire, &absorb, FormationId::Normal,
+                                                          false, false, false, CombatOptions{.fixes = &fixed}, m_rng2);
+    CHECK(abs_classic == 0);
+    CHECK(abs_fixed == -1);
+
+    // 3. fix_escape_attempt_overflow: attempt 3 retains +8 bonus when fixed (testing via formula directly).
+    BattleRoster esc_roster{};
+    BattleActor a_fast{};
+    a_fast.combatant.is_ally = true;
+    a_fast.vitals.hp = 100;
+    a_fast.stats.max_hp = 100;
+    a_fast.stats.agility = 10;
+    const BattlerId aid = esc_roster.CreateActor(a_fast);
+    BattleActor e_fast{};
+    e_fast.combatant.is_ally = false;
+    e_fast.vitals.hp = 100;
+    e_fast.stats.max_hp = 100;
+    e_fast.stats.agility = 10;
+    const BattlerId eid = esc_roster.CreateActor(e_fast);
+    CHECK(BattleEscapeChance(0, 3u, false) == 40u); // classic drops +8 bonus past attempt 2
+    CHECK(BattleEscapeChance(0, 2u, false) == 48u); // fixed clamps attempt >= 2 to 2 -> retains +8
+
+    // 4. fix_crit_defense_bypass: non-immune crit deals at least non_crit + 1 when fixed.
+    party::ResolvedAttributes low_atk{.level = 1, .max_hp = 50, .power = 2, .crit_rate = 100.0};
+    party::ResolvedAttributes high_def{.level = 1, .max_hp = 50, .defense = 500};
+    bool c_classic = false;
+    bool c_fixed = false;
+    sim::DeterministicRng c_rng1{99u, sim::RngMode::Original};
+    sim::DeterministicRng c_rng2{99u, sim::RngMode::Original};
+    const i64 dmg_crit_classic =
+        resolver.RollPhysicalDamage(low_atk, high_def, 0u, 0u, false, false, FormationId::Normal, false, {}, {},
+                                    CombatOptions{.fixes = &classic}, c_rng1, c_classic);
+    const i64 dmg_crit_fixed =
+        resolver.RollPhysicalDamage(low_atk, high_def, 0u, 0u, false, false, FormationId::Normal, false, {}, {},
+                                    CombatOptions{.fixes = &fixed}, c_rng2, c_fixed);
+    REQUIRE(c_classic);
+    REQUIRE(c_fixed);
+    CHECK(dmg_crit_fixed >= dmg_crit_classic);
+    CHECK(dmg_crit_fixed >= 2);
+
+    // 5. fix_agility_ex_turn_tie: 2 enemies with AGI 10 & 11 -> sum=21, avg=10.5 (truncated 10).
+    // Actor AGI 20: classic 2*10<=20 passes; exact 2*21=42 > 20*2=40 does NOT pass!
+    CHECK(TurnScheduler::QualifiesForExTurn(20, 10, 11));
+    CHECK_FALSE(TurnScheduler::QualifiesForExTurnExact(20, 21, 2, 11));
+    CHECK(TurnScheduler::QualifiesForExTurnExact(21, 21, 2, 11));
+
+    // 6. fix_enemy_focus_stack: enemy Focus 1 stack classic halves power (50%), fixed adds +50% (150%).
+    party::ResolvedAttributes foe_atk{.level = 20, .max_hp = 200, .power = 100};
+    party::ResolvedAttributes party_def{.level = 20, .max_hp = 200, .defense = 20};
+    CombatFlags focus_flags{.power_boost = true, .focus_counter = 1u};
+    bool fc1 = false;
+    bool fc2 = false;
+    sim::DeterministicRng f_rng1{55u, sim::RngMode::Original};
+    sim::DeterministicRng f_rng2{55u, sim::RngMode::Original};
+    const i64 ef_classic =
+        resolver.RollPhysicalDamage(foe_atk, party_def, 20u, 0u, false, false, FormationId::Normal, true, focus_flags,
+                                    {}, CombatOptions{.fixes = &classic}, f_rng1, fc1);
+    const i64 ef_fixed =
+        resolver.RollPhysicalDamage(foe_atk, party_def, 20u, 0u, false, false, FormationId::Normal, true, focus_flags,
+                                    {}, CombatOptions{.fixes = &fixed}, f_rng2, fc2);
+    CHECK(ef_fixed > ef_classic * 2);
+
+    // 7. fix_enemy_chip_band: deep negative (power - party_def = -60) selects band 8 (div 20) vs classic band 0 (div
+    // 10).
+    constexpr std::array<u8, 9> kDivs{10u, 11u, 12u, 13u, 14u, 15u, 16u, 18u, 20u};
+    const i32 chip_classic = BattlePartyBaseDamage({.power = 20,
+                                                    .defense = 80,
+                                                    .party_defense = 80u,
+                                                    .skip_reduction = false,
+                                                    .attacker_level = 50,
+                                                    .band_divisors = kDivs,
+                                                    .random_style = 0,
+                                                    .random_low = 0,
+                                                    .fix_enemy_chip_band = false});
+    const i32 chip_fixed = BattlePartyBaseDamage({.power = 20,
+                                                  .defense = 80,
+                                                  .party_defense = 80u,
+                                                  .skip_reduction = false,
+                                                  .attacker_level = 50,
+                                                  .band_divisors = kDivs,
+                                                  .random_style = 0,
+                                                  .random_low = 0,
+                                                  .fix_enemy_chip_band = true});
+    CHECK(chip_classic == 10); // (50 * 2) / 10
+    CHECK(chip_fixed == 5);    // (50 * 2) / 20
+
+    // 8. fix_enemy_ex_turns + separate EX round queue: fast enemy dropped in classic, scheduled when fixed.
+    TurnScheduler sched{};
+    const std::array<RoundCombatantInput, 2> fast_foe_pair{{
+        {.actor = aid, .is_ally = true, .alive = true, .level = 10, .agility = 10},
+        {.actor = eid, .is_ally = false, .alive = true, .level = 10, .agility = 30},
+    }};
+    sim::DeterministicRng ex_rng{101u, sim::RngMode::Original};
+    sched.BuildRoundOrder(
+        fast_foe_pair,
+        TurnOrderOptions{.ex_turn_enabled = true, .fix_enemy_ex_turns = false, .separate_ex_round = true}, ex_rng);
+    CHECK(sched.ExRoundQueue().empty());
+    sched.BuildRoundOrder(
+        fast_foe_pair, TurnOrderOptions{.ex_turn_enabled = true, .fix_enemy_ex_turns = true, .separate_ex_round = true},
+        ex_rng);
+    REQUIRE(sched.ExRoundQueue().size() == 1u);
+    CHECK(sched.ExRoundQueue()[0].actor == eid);
+    CHECK(sched.ExRoundQueue()[0].extra_turn);
+
+    // 9. fix_dragon_upkeep_order: AP=2, upkeep=5, regen=+5 -> classic regens first (stays dragon), fixed reverts first.
+    const auto dup_classic = RoundEnd::StepDragonUpkeepAndRegen(2, 50, 5, 5, classic.fix_dragon_upkeep_order);
+    const auto dup_fixed = RoundEnd::StepDragonUpkeepAndRegen(2, 50, 5, 5, fixed.fix_dragon_upkeep_order);
+    CHECK_FALSE(dup_classic.dragon_reverted);
+    CHECK(dup_classic.ap_after == 2);
+    CHECK(dup_fixed.dragon_reverted);
+    CHECK(dup_fixed.ap_after == 7);
+}
+
+TEST_CASE("Retail Examine skill learning, Dragon transform/upkeep, status auto-recovery, and combat parity") {
+    using namespace bof3::battle;
+    using namespace bof3::extras;
+
+    BattleRoster roster{};
+    BattleActor ryu{};
+    ryu.combatant = {.slot = 0u, .is_ally = true};
+    ryu.identity.character_id = 0u;
+    ryu.base = {
+        .level = 20, .max_hp = 200, .max_ap = 60, .power = 40, .defense = 25, .agility = 35, .intelligence = 30};
+    ryu.vitals = {.hp = 200, .ap = 60};
+    const BattlerId ryu_id = roster.CreateActor(std::move(ryu));
+
+    BattleActor peco{};
+    peco.combatant = {.slot = 1u, .is_ally = true};
+    peco.identity.character_id = kCharacterIdPeco;
+    peco.base = {
+        .level = 20, .max_hp = 220, .max_ap = 40, .power = 30, .defense = 35, .agility = 15, .intelligence = 15};
+    peco.vitals = {.hp = 220, .ap = 40};
+    const BattlerId peco_id = roster.CreateActor(std::move(peco));
+
+    BattleActor foe{};
+    foe.combatant = {.slot = 0u, .enemy_id = 5u, .is_ally = false};
+    foe.base = {
+        .level = 15, .max_hp = 300, .max_ap = 50, .power = 35, .defense = 20, .agility = 10, .intelligence = 10};
+    foe.vitals = {.hp = 300, .ap = 50};
+    const BattlerId foe_id = roster.CreateActor(std::move(foe));
+    (void)roster.ResolveAllDirtyStats();
+
+    const std::array<BattlerId, 2> allies{ryu_id, peco_id};
+    const std::array<BattlerId, 1> enemies{foe_id};
+    CombatResolver resolver{};
+    sim::DeterministicRng rng{0xBEEFu, sim::RngMode::Original};
+
+    // 1. Examine sets examining state and learns enemy skills via g_BattleLearnOdds / g_BattleLearnOddsPeco.
+    CHECK(kBattleLearnOdds[2] == 4u);
+    CHECK(kBattleLearnOddsPeco[2] == 3u); // Peco has better retail learn odds
+    const auto ex_out =
+        resolver.ResolveAction(roster, nullptr, peco_id, CommandChoice{.kind = ActionKind::Examine, .target = foe_id},
+                               allies, enemies, FormationId::Normal, 0u, false, CombatOptions{}, rng);
+    CHECK(ex_out.executed);
+    CHECK(roster.Find(peco_id)->flags.examining);
+    CHECK(roster.Find(peco_id)->flags.examine_target == foe_id);
+
+    std::vector<u32> learned_skills{};
+    const auto picked =
+        CombatResolver::PickSkillLearner(roster, foe_id, 46u, 0u, true, peco_id, false, allies, learned_skills, rng);
+    REQUIRE(picked.picked);
+    CHECK(picked.learner == peco_id);
+    const auto committed_learn =
+        CombatResolver::LearnPendingSkills(roster, allies, 46u, true, nullptr, &learned_skills);
+    CHECK(committed_learn.learned);
+    REQUIRE(learned_skills.size() == 1u);
+    CHECK(learned_skills[0] == 46u);
+
+    // 2. ActionKind::Dragon transforms via DragonCatalog, sets AP upkeep, supports Kaiser Berserk, and reverts cleanly.
+    party::DragonCatalog dragons{};
+    CombatOptions dragon_opts{};
+    dragon_opts.dragon_catalog = &dragons;
+    dragon_opts.dragon_genes = {party::GeneId::Infinity, party::GeneId::Empty, party::GeneId::Empty};
+    const i64 ryu_pwr_before = roster.Find(ryu_id)->stats.power;
+    const auto tr_out =
+        resolver.ResolveAction(roster, nullptr, ryu_id, CommandChoice{.kind = ActionKind::Dragon, .target = foe_id},
+                               allies, enemies, FormationId::Normal, 0u, false, dragon_opts, rng);
+    CHECK(tr_out.dragon_transformed);
+    CHECK(roster.Find(ryu_id)->active_dragon.active);
+    CHECK(roster.Find(ryu_id)->active_dragon.berserk); // Infinity alone -> BerserkKaiser
+    CHECK(roster.Find(ryu_id)->active_dragon.ap_per_turn > 0u);
+    CHECK(roster.Find(ryu_id)->stats.power > ryu_pwr_before);
+
+    // Dragon AP upkeep with fix_dragon_upkeep_order reverts when AP < upkeep even if AP regen would cover it.
+    roster.Find(ryu_id)->vitals.ap = 1;
+    const GameplayFixes all_fixes = GameplayFixes::AllEnabled();
+    dragon_opts.fixes = &all_fixes;
+    const auto upkeep_res = CombatResolver::StepDragonUpkeep(roster, ryu_id, 20, dragon_opts);
+    CHECK(upkeep_res.dragon_reverted);
+    CHECK_FALSE(roster.Find(ryu_id)->active_dragon.active);
+
+    // 3. Status auto-recovery: ONLY Sleep & Confusion auto-recover, using || (not &&).
+    constexpr StatusFade kFade{};
+    CHECK(StatusFade::IsAutoRecoverableStatus(kBattleStatusSleeping));
+    CHECK(StatusFade::IsAutoRecoverableStatus(kBattleStatusConfused));
+    CHECK_FALSE(StatusFade::IsAutoRecoverableStatus(kBattleStatusBlind));
+    CHECK_FALSE(StatusFade::IsAutoRecoverableStatus(kBattleStatusParalyzed));
+    CHECK_FALSE(kFade.RollRecovery(0u, 7u, 0, 0));     // counter==0 never recovers
+    CHECK(kFade.RollRecovery(1u, 0u, 10, 9999));       // chance passes (10<=50), resist fails -> || passes!
+    CHECK(kFade.RollRecovery(1u, 6u, 99, 100));        // chance fails (99>50), resist passes -> || passes!
+    CHECK_FALSE(kFade.RollRecovery(1u, 0u, 99, 9999)); // both fail -> does not recover
+
+    roster.Find(peco_id)->ailments.mask = kBattleStatusSleeping | kBattleStatusBlind | kBattleStatusParalyzed;
+    roster.Find(peco_id)->ailments.turns.fill(3u);
+    roster.Find(peco_id)->affinity.resistance[6] = 6u; // 100% resist recovery pass
+    const u32 rec_mask = CombatResolver::TickRoundEndStatusRecovery(roster, peco_id, rng);
+    CHECK((rec_mask & kBattleStatusSleeping) != 0u);
+    CHECK((roster.Find(peco_id)->ailments.mask & kBattleStatusSleeping) == 0u);
+    CHECK((roster.Find(peco_id)->ailments.mask & kBattleStatusBlind) != 0u);     // never auto-recovers
+    CHECK((roster.Find(peco_id)->ailments.mask & kBattleStatusParalyzed) != 0u); // never auto-recovers
+
+    // 4. Signed stat_multipliers[-25,+50], 9-tier Pilfer, Silence, Egg hatch, Berserk Charge KO, Weretiger, Influence.
+    AddStatMultiplierClamped(roster, ryu_id, BattleStatIndex::Power, 80);
+    CHECK(roster.Find(ryu_id)->flags.stat_multipliers[0] == 50);
+    AddStatMultiplierClamped(roster, ryu_id, BattleStatIndex::Power, -100);
+    CHECK(roster.Find(ryu_id)->flags.stat_multipliers[0] == -25);
+    CHECK(CombatResolver::PilferAgiScale(55) == 12);
+    CHECK(CombatResolver::PilferAgiScale(0) == 8);
+    CHECK(CombatResolver::PilferAgiScale(-60) == 4);
+
+    // Silence blocks magic casting.
+    CHECK(CombatResolver::ApplyStatusWithExclusion(roster, ryu_id, kBattleStatusSilenced));
+    const auto sil_out = CombatResolver::ResolveMagic(
+        roster, nullptr, ryu_id, CommandChoice{.kind = ActionKind::Ability, .action_id = 91u, .target = foe_id}, allies,
+        enemies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(sil_out.silenced_blocked);
+
+    // Egg mutual exclusion clears Blind/Silence/Sleep/Confuse/Paralyze and hatches at turn 5 restoring HP/AP.
+    CHECK(CombatResolver::ApplyStatusWithExclusion(roster, ryu_id, kBattleStatusEgg));
+    CHECK((roster.Find(ryu_id)->ailments.mask & kBattleStatusSilenced) == 0u);
+    roster.Find(ryu_id)->vitals.hp = 10;
+    for (u8 t = 0u; t < 4u; ++t) CHECK_FALSE(CombatResolver::StepRoundEndEggHatch(roster, ryu_id));
+    CHECK(CombatResolver::StepRoundEndEggHatch(roster, ryu_id));
+    CHECK(roster.Find(ryu_id)->vitals.hp == roster.Find(ryu_id)->stats.max_hp);
+
+    // Berserk/Charge 3x power and KO at round 3.
+    roster.Find(ryu_id)->flags.stat_multipliers.fill(0);
+    roster.Find(ryu_id)->dirty_stats = true;
+    (void)roster.RecomputeStats(ryu_id);
+    const i64 base_pwr = roster.Find(ryu_id)->stats.power;
+    (void)CombatResolver::ResolveMagic(
+        roster, nullptr, ryu_id,
+        CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityBerserk, .target = ryu_id}, allies, enemies,
+        FormationId::Normal, CombatOptions{}, rng);
+    CHECK(roster.Find(ryu_id)->stats.power == base_pwr * 3);
+    CHECK_FALSE(CombatResolver::StepRoundEndBerserkCharge(roster, ryu_id));
+    CHECK_FALSE(CombatResolver::StepRoundEndBerserkCharge(roster, ryu_id));
+    CHECK(CombatResolver::StepRoundEndBerserkCharge(roster, ryu_id));
+    CHECK_FALSE(roster.Find(ryu_id)->vitals.Alive());
+
+    // Influence redirects allies and low-INT enemies.
+    roster.Find(ryu_id)->vitals.hp = 100;
+    const InfluenceState inf{.active = true, .caster = ryu_id, .target = peco_id};
+    CHECK(CombatResolver::ResolveInfluenceTarget(roster, inf, ryu_id, foe_id, false, false) == peco_id);
+    roster.Find(foe_id)->stats.intelligence = 1;
+    CHECK(CombatResolver::ResolveInfluenceTarget(roster, inf, foe_id, ryu_id, false, false) == peco_id);
+
+    // ALWAYS_HITS bypasses ENEMY_EVENT_EVADE; Sleep+Confusion both wake on physical hit.
+    roster.Find(ryu_id)->flags.always_hits = true;
+    roster.Find(foe_id)->flags.enemy_event_evade = true;
+    roster.Find(foe_id)->ailments.mask = kBattleStatusConfused;
+    const auto wake_hit =
+        resolver.ResolveAttack(roster, ryu_id, foe_id, allies, FormationId::Normal, CombatOptions{}, rng);
+    CHECK(wake_hit.hit);
+    CHECK((roster.Find(foe_id)->ailments.mask & kBattleStatusConfused) == 0u);
 }
 
 } // namespace

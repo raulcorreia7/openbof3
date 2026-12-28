@@ -1,10 +1,13 @@
+#include <bof3/systems/battle/selection.hpp>
 #include <bof3/systems/core/area_cache.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
+#include <bof3/systems/core/flag_bits.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/core/setup_script.hpp>
 #include <bof3/systems/core/tick_cadence.hpp>
 #include <bof3/systems/party/dragon.hpp>
 #include <bof3/systems/party/equipment.hpp>
@@ -12,6 +15,7 @@
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/party/progression.hpp>
+#include <bof3/systems/world/map_controller.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include <array>
@@ -501,6 +505,135 @@ TEST_CASE("DragonCatalog hydrates from CatalogView and resolves all 18 genes and
     CHECK(turn2.reverted);
     CHECK(roster.Find(ryu)->base.max_hp == 200);
     CHECK(roster.Find(ryu)->base.power == 50);
+}
+
+TEST_CASE("story::CopyString never overflows destination buffer and setup script loops respect step fuel") {
+    std::array<u8, 6> src{'H', 'e', 'l', 'l', 'o', 0u};
+    std::array<u8, 6> dst{};
+    dst.fill(0xAAu);
+
+    // limit = 4 means dst[0..3] capacity: copies 3 chars + NUL at dst[3], sentinel dst[4] untouched.
+    bof3::story::CopyString(dst.data(), src.data(), 4);
+    CHECK(dst[0] == 'H');
+    CHECK(dst[1] == 'e');
+    CHECK(dst[2] == 'l');
+    CHECK(dst[3] == 0u);
+    CHECK(dst[4] == 0xAAu);
+
+    // limit <= 0 or null pointers are safe no-ops.
+    dst.fill(0xBBu);
+    bof3::story::CopyString(dst.data(), src.data(), 0);
+    CHECK(dst[0] == 0xBBu);
+    bof3::story::CopyString(dst.data(), src.data(), -5);
+    CHECK(dst[0] == 0xBBu);
+    bof3::story::CopyString(nullptr, src.data(), 4);
+
+    // Malformed setup scripts (unknown control opcode 0xF2, StreamEnd 0xFF, zero-length opcode) terminate cleanly.
+    constexpr std::array<u8, 16> kZeroLens{};
+    std::array<u8, 8> malformed_if{0xF0u, 0x01u, 0x02u, 0xF2u, 0x00u, 0x00u, 0x00u, 0x00u};
+    CHECK(bof3::story::SkipSetupIf(malformed_if.data(), kZeroLens) == malformed_if.data() + 3u);
+
+    std::array<u8, 8> malformed_chain{0xF4u, 0x01u, 0xFFu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+    CHECK(bof3::story::SkipSetupIfChain(malformed_chain.data(), kZeroLens) == malformed_chain.data() + 2u);
+
+    std::array<u8, 8> zero_len_body{0x10u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
+    CHECK(bof3::story::SkipSetupChainBody(zero_len_body.data(), kZeroLens) == zero_len_body.data());
+
+    // Non-advancing RunSetupChainBody callback terminates cleanly instead of infinite-looping.
+    auto stall_cb = [](u8* p) -> u8* { return p; };
+    CHECK(bof3::story::RunSetupChainBody(zero_len_body.data(), stall_cb, stall_cb) == zero_len_body.data());
+}
+
+TEST_CASE("BattleSelection bounds party slots below kPartySlots and never aliases into enemy array") {
+    BattleSelection sel{};
+    // 4-member party where slot 3 is KO'd, while enemy 0 is alive and fast.
+    std::array<BattleSelection::Combatant, 4> party{{
+        {.present = true, .status = 0u, .action_flags = 0u, .agility = 10u},
+        {.present = true, .status = 0u, .action_flags = 0u, .agility = 25u},
+        {.present = true, .status = 0u, .action_flags = 0u, .agility = 15u},
+        {.present = false, .status = BattleSelection::kStatusKo, .action_flags = 0u, .agility = 99u},
+    }};
+    std::array<BattleSelection::Combatant, 2> enemies{{
+        {.present = true, .status = 0u, .action_flags = 0u, .agility = 50u},
+        {.present = true, .status = 0u, .action_flags = 0u, .agility = 40u},
+    }};
+    const BattleSelection::State st{.party = party, .enemies = enemies};
+
+    std::array<u8, 4> order{};
+    const usize count = sel.build_command_order(st, order, sel);
+    REQUIRE(count == 3u);
+    CHECK(order[0] == 1u);
+    CHECK(order[1] == 2u);
+    CHECK(order[2] == 0u);
+    CHECK(order[3] == BattleSelection::kNone);
+
+    // NextCommandMemberDefault ignores bogus party slot >= kPartySlots.
+    const std::array<u8, 2> bad_order{3u, 0u};
+    const auto next = sel.next_command_member(st, bad_order, 0u, 0u);
+    CHECK_FALSE(next.finished);
+    CHECK(next.member == 0u);
+
+    // Out-of-range slot in TargetPrevDefault does not wrap signed i8.
+    CHECK(sel.target_prev(st, 200u, sel) == 4u);
+}
+
+TEST_CASE("WorldMapController enforces water-tile navigability for ships and blocks dry land") {
+    constexpr u32 kW = 16u;
+    constexpr u32 kH = 16u;
+    FieldMap map{};
+    map.width = kW;
+    map.height = kH;
+    const usize cells = usize{kW} * kH;
+    map.corner_heights.assign(cells, {0.5f, 0.5f, 0.5f, 0.5f});
+    map.cell_flags.assign(cells, CellFlags::None);
+    // Left half (x < 8): water at height 0.0 (blocked for Walk). Right half (x >= 8): dry land at height 0.5.
+    for (u32 z = 0u; z < kH; ++z) {
+        for (u32 x = 0u; x < 8u; ++x) {
+            const usize idx = usize{z} * kW + x;
+            map.corner_heights[idx] = {0.0f, 0.0f, 0.0f, 0.0f};
+            map.cell_flags[idx] = CellFlags::Blocked;
+        }
+    }
+    // Mountain at (12, 8): elevated and blocked.
+    map.corner_heights[usize{8u} * kW + 12u] = {2.0f, 2.0f, 2.0f, 2.0f};
+    map.cell_flags[usize{8u} * kW + 12u] = CellFlags::Blocked;
+
+    bof3::world::WorldMapController wm{};
+    REQUIRE(wm.EnterRegion(16u, &map, nullptr));
+
+    // Walk passes dry land, rejects water and mountains; Air passes all in-bounds tiles.
+    CHECK(wm.IsTilePassable({9.5f, 8.5f}, bof3::world::WorldVehicle::Walk));
+    CHECK_FALSE(wm.IsTilePassable({4.5f, 8.5f}, bof3::world::WorldVehicle::Walk));
+    CHECK_FALSE(wm.IsTilePassable({12.5f, 8.5f}, bof3::world::WorldVehicle::Walk));
+    CHECK(wm.IsTilePassable({12.5f, 8.5f}, bof3::world::WorldVehicle::Air));
+
+    // Ship and BlackShip pass water tiles and strictly reject dry land and mountains.
+    for (const auto ship : {bof3::world::WorldVehicle::Ship, bof3::world::WorldVehicle::BlackShip}) {
+        CHECK(wm.IsTilePassable({4.5f, 8.5f}, ship));
+        CHECK_FALSE(wm.IsTilePassable({9.5f, 8.5f}, ship));
+        CHECK_FALSE(wm.IsTilePassable({12.5f, 8.5f}, ship));
+    }
+
+    // Moving a ship stays on water and refuses to sail across the shoreline onto dry land.
+    wm.SetVehicle(bof3::world::WorldVehicle::Ship);
+    wm.SetPosition({6.5f, 8.5f});
+    (void)wm.Step({.move_x = 1.0f, .encounter_rate_scale = 0.0f}, 0.1);
+    CHECK(wm.LeaderPosition().x == doctest::Approx(7.5f));
+    (void)wm.Step({.move_x = 1.0f, .encounter_rate_scale = 0.0f}, 0.1);
+    CHECK(wm.LeaderPosition().x == doctest::Approx(7.5f));
+
+    // Sea-crossing region (area 104): open water passable, blocked reefs and elevated islands rejected.
+    FieldMap sea{};
+    sea.width = kW;
+    sea.height = kH;
+    sea.corner_heights.assign(cells, {0.0f, 0.0f, 0.0f, 0.0f});
+    sea.cell_flags.assign(cells, CellFlags::None);
+    sea.cell_flags[usize{4u} * kW + 4u] = CellFlags::Blocked;           // reef
+    sea.corner_heights[usize{6u} * kW + 6u] = {0.8f, 0.8f, 0.8f, 0.8f}; // dry island
+    REQUIRE(wm.EnterRegion(104u, &sea, nullptr));
+    CHECK(wm.IsTilePassable({2.5f, 2.5f}, bof3::world::WorldVehicle::BlackShip));
+    CHECK_FALSE(wm.IsTilePassable({4.5f, 4.5f}, bof3::world::WorldVehicle::BlackShip));
+    CHECK_FALSE(wm.IsTilePassable({6.5f, 6.5f}, bof3::world::WorldVehicle::BlackShip));
 }
 
 } // namespace

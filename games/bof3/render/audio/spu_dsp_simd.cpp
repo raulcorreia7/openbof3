@@ -306,6 +306,44 @@ void FinalizeDryChunkAvx2(const i32* dry_l, const i32* dry_r, i16* out_interleav
 }
 
   #if BOF3_SPU_SIMD_X86_ATTR
+__attribute__((target("sse2")))
+  #endif
+i32 FinalizeWetChunkSse2(const i32* dry_l, const i32* dry_r, const i32* rev_out_l, const i32* rev_out_r,
+                         i16* out_interleaved, u32 frames, i32 rev_l, i32 rev_r, i32 main_l, i32 main_r) noexcept {
+    const __m128i v_rl = _mm_set1_epi16(static_cast<i16>(rev_l));
+    const __m128i v_rr = _mm_set1_epi16(static_cast<i16>(rev_r));
+    const __m128i v_ml = _mm_set1_epi16(static_cast<i16>(main_l));
+    const __m128i v_mr = _mm_set1_epi16(static_cast<i16>(main_r));
+    __m128i out_or = _mm_setzero_si128();
+    u32 i = 0u;
+    for (; i + kLanes4 <= frames; i += kLanes4) {
+        const __m128i rl32 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_out_l + i));
+        const __m128i rr32 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rev_out_r + i));
+        out_or = _mm_or_si128(out_or, _mm_or_si128(rl32, rr32));
+        const __m128i rl16 = _mm_packs_epi32(rl32, _mm_setzero_si128());
+        const __m128i rr16 = _mm_packs_epi32(rr32, _mm_setzero_si128());
+        const __m128i wl = _mm_srai_epi32(MulI16ToI32Sse2(rl16, v_rl), kVolShift);
+        const __m128i wr = _mm_srai_epi32(MulI16ToI32Sse2(rr16, v_rr), kVolShift);
+        const __m128i ml = _mm_packs_epi32(
+            _mm_srai_epi32(_mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dry_l + i)), wl), 1),
+            _mm_setzero_si128());
+        const __m128i mr = _mm_packs_epi32(
+            _mm_srai_epi32(_mm_add_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(dry_r + i)), wr), 1),
+            _mm_setzero_si128());
+        const __m128i ol = _mm_packs_epi32(_mm_srai_epi32(MulI16ToI32Sse2(ml, v_ml), kMainShift), _mm_setzero_si128());
+        const __m128i or_v =
+            _mm_packs_epi32(_mm_srai_epi32(MulI16ToI32Sse2(mr, v_mr), kMainShift), _mm_setzero_si128());
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out_interleaved + static_cast<usize>(i) * 2u),
+                         _mm_unpacklo_epi16(ol, or_v));
+    }
+    const i32 vec_nz = _mm_movemask_epi8(_mm_cmpeq_epi8(out_or, _mm_setzero_si128())) != 0xFFFF ? 1 : 0;
+    const i32 tail_or = SpuFinalizeWetChunkScalar(dry_l + i, dry_r + i, rev_out_l + i, rev_out_r + i,
+                                                  out_interleaved + static_cast<usize>(i) * 2u, frames - i, rev_l,
+                                                  rev_r, main_l, main_r);
+    return vec_nz | tail_or;
+}
+
+  #if BOF3_SPU_SIMD_X86_ATTR
 __attribute__((target("avx2")))
   #endif
 i32 FinalizeWetChunkAvx2(const i32* dry_l, const i32* dry_r, const i32* rev_out_l, const i32* rev_out_r,
@@ -378,6 +416,108 @@ void ConvertI16ToF32Avx2(const i16* src, f32* dst, usize samples) noexcept {
 #endif // BOF3_SPU_SIMD_X86_ATTR || BOF3_SPU_SIMD_MSVC
 
 #if BOF3_SPU_SIMD_NEON
+  #if defined(__aarch64__) || defined(_M_ARM64)
+void MixVoiceBlockNeon(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept {
+    const i16* const gauss = SpuGaussTableData();
+    const int16x4_t v_vol_l = vdup_n_s16(static_cast<i16>(p.vol_l));
+    const int16x4_t v_vol_r = vdup_n_s16(static_cast<i16>(p.vol_r));
+    u32 pos = p.pitch_pos;
+    u32 i = 0u;
+    for (; i + kLanes4 <= p.frames; i += kLanes4) {
+        const u32 p0 = pos;
+        const u32 p1 = p0 + p.pitch_step;
+        const u32 p2 = p1 + p.pitch_step;
+        const u32 p3 = p2 + p.pitch_step;
+        pos = p3 + p.pitch_step;
+
+        const int32x4_t t0 = vshrq_n_s32(vmull_s16(vld1_s16(gauss + (((p0 >> kGaussFracShift) & kGaussFracMask) << 2u)),
+                                                   vld1_s16(p.pcm + (p0 >> kSposShift))),
+                                         kEnvShift);
+        const int32x4_t t1 = vshrq_n_s32(vmull_s16(vld1_s16(gauss + (((p1 >> kGaussFracShift) & kGaussFracMask) << 2u)),
+                                                   vld1_s16(p.pcm + (p1 >> kSposShift))),
+                                         kEnvShift);
+        const int32x4_t t2 = vshrq_n_s32(vmull_s16(vld1_s16(gauss + (((p2 >> kGaussFracShift) & kGaussFracMask) << 2u)),
+                                                   vld1_s16(p.pcm + (p2 >> kSposShift))),
+                                         kEnvShift);
+        const int32x4_t t3 = vshrq_n_s32(vmull_s16(vld1_s16(gauss + (((p3 >> kGaussFracShift) & kGaussFracMask) << 2u)),
+                                                   vld1_s16(p.pcm + (p3 >> kSposShift))),
+                                         kEnvShift);
+
+        const int32x4_t sum4 = vpaddq_s32(vpaddq_s32(t0, t1), vpaddq_s32(t2, t3));
+        const int16x4_t clamped = vqmovn_s32(sum4);
+        const int16x4_t v_env = vld1_s16(p.env + i);
+        const int16x4_t samp = vqmovn_s32(vshrq_n_s32(vmull_s16(clamped, v_env), kEnvShift));
+        const int32x4_t vl = vshrq_n_s32(vmull_s16(samp, v_vol_l), kVolShift);
+        const int32x4_t vr = vshrq_n_s32(vmull_s16(samp, v_vol_r), kVolShift);
+
+        vst1q_s32(dry_l + i, vaddq_s32(vld1q_s32(dry_l + i), vl));
+        vst1q_s32(dry_r + i, vaddq_s32(vld1q_s32(dry_r + i), vr));
+        if (p.eon) {
+            vst1q_s32(rev_l + i, vaddq_s32(vld1q_s32(rev_l + i), vl));
+            vst1q_s32(rev_r + i, vaddq_s32(vld1q_s32(rev_r + i), vr));
+        }
+    }
+    if (i < p.frames) {
+        SpuVoiceMixBlockParams tail = p;
+        tail.env = p.env + i;
+        tail.pitch_pos = pos;
+        tail.frames = p.frames - i;
+        SpuMixVoiceBlockScalar(tail, dry_l + i, dry_r + i, rev_l + i, rev_r + i);
+    }
+}
+
+void FinalizeDryChunkNeon(const i32* dry_l, const i32* dry_r, i16* out_interleaved, u32 frames, i32 main_l,
+                          i32 main_r) noexcept {
+    const int16x4_t v_ml = vdup_n_s16(static_cast<i16>(main_l));
+    const int16x4_t v_mr = vdup_n_s16(static_cast<i16>(main_r));
+    u32 i = 0u;
+    for (; i + kLanes8 <= frames; i += kLanes8) {
+        const int16x4_t ml0 = vqmovn_s32(vshrq_n_s32(vld1q_s32(dry_l + i), 1));
+        const int16x4_t ml1 = vqmovn_s32(vshrq_n_s32(vld1q_s32(dry_l + i + kLanes4), 1));
+        const int16x4_t mr0 = vqmovn_s32(vshrq_n_s32(vld1q_s32(dry_r + i), 1));
+        const int16x4_t mr1 = vqmovn_s32(vshrq_n_s32(vld1q_s32(dry_r + i + kLanes4), 1));
+        const int16x4_t ol0 = vqmovn_s32(vshrq_n_s32(vmull_s16(ml0, v_ml), kMainShift));
+        const int16x4_t ol1 = vqmovn_s32(vshrq_n_s32(vmull_s16(ml1, v_ml), kMainShift));
+        const int16x4_t or0 = vqmovn_s32(vshrq_n_s32(vmull_s16(mr0, v_mr), kMainShift));
+        const int16x4_t or1 = vqmovn_s32(vshrq_n_s32(vmull_s16(mr1, v_mr), kMainShift));
+        const int16x8x2_t out_pair = {{vcombine_s16(ol0, ol1), vcombine_s16(or0, or1)}};
+        vst2q_s16(out_interleaved + static_cast<usize>(i) * 2u, out_pair);
+    }
+    if (i < frames) {
+        SpuFinalizeDryChunkScalar(dry_l + i, dry_r + i, out_interleaved + static_cast<usize>(i) * 2u, frames - i,
+                                  main_l, main_r);
+    }
+}
+
+i32 FinalizeWetChunkNeon(const i32* dry_l, const i32* dry_r, const i32* rev_out_l, const i32* rev_out_r,
+                         i16* out_interleaved, u32 frames, i32 rev_l, i32 rev_r, i32 main_l, i32 main_r) noexcept {
+    const int32x4_t v_rl = vdupq_n_s32(rev_l);
+    const int32x4_t v_rr = vdupq_n_s32(rev_r);
+    const int16x4_t v_ml = vdup_n_s16(static_cast<i16>(main_l));
+    const int16x4_t v_mr = vdup_n_s16(static_cast<i16>(main_r));
+    int32x4_t out_or = vdupq_n_s32(0);
+    u32 i = 0u;
+    for (; i + kLanes4 <= frames; i += kLanes4) {
+        const int32x4_t rl = vld1q_s32(rev_out_l + i);
+        const int32x4_t rr = vld1q_s32(rev_out_r + i);
+        out_or = vorrq_s32(out_or, vorrq_s32(rl, rr));
+        const int32x4_t wl = vshrq_n_s32(vmulq_s32(rl, v_rl), kVolShift);
+        const int32x4_t wr = vshrq_n_s32(vmulq_s32(rr, v_rr), kVolShift);
+        const int16x4_t ml = vqmovn_s32(vshrq_n_s32(vaddq_s32(vld1q_s32(dry_l + i), wl), 1));
+        const int16x4_t mr = vqmovn_s32(vshrq_n_s32(vaddq_s32(vld1q_s32(dry_r + i), wr), 1));
+        const int16x4_t ol = vqmovn_s32(vshrq_n_s32(vmull_s16(ml, v_ml), kMainShift));
+        const int16x4_t or_v = vqmovn_s32(vshrq_n_s32(vmull_s16(mr, v_mr), kMainShift));
+        const int16x4x2_t out_pair = {{ol, or_v}};
+        vst2_s16(out_interleaved + static_cast<usize>(i) * 2u, out_pair);
+    }
+    const i32 vec_nz = vmaxvq_u32(vreinterpretq_u32_s32(out_or)) != 0u ? 1 : 0;
+    const i32 tail_or = SpuFinalizeWetChunkScalar(dry_l + i, dry_r + i, rev_out_l + i, rev_out_r + i,
+                                                  out_interleaved + static_cast<usize>(i) * 2u, frames - i, rev_l,
+                                                  rev_r, main_l, main_r);
+    return vec_nz | tail_or;
+}
+  #endif // defined(__aarch64__) || defined(_M_ARM64)
+
 void ConvertI16ToF32Neon(const i16* src, f32* dst, usize samples) noexcept {
     const float32x4_t scale = vdupq_n_f32(kInvInt16F);
     usize i = 0u;
@@ -449,10 +589,16 @@ SpuSimdTable SelectSpuSimd() noexcept {
         t.mix_voice = &MixVoiceBlockSse2;
         t.clamp_rev = &ClampReverbInputSse2;
         t.finalize_dry = &FinalizeDryChunkSse2;
+        t.finalize_wet = &FinalizeWetChunkSse2;
         t.i16_to_f32 = &ConvertI16ToF32Sse2;
         return t;
     }
 #elif BOF3_SPU_SIMD_NEON
+  #if defined(__aarch64__) || defined(_M_ARM64)
+    t.mix_voice = &MixVoiceBlockNeon;
+    t.finalize_dry = &FinalizeDryChunkNeon;
+    t.finalize_wet = &FinalizeWetChunkNeon;
+  #endif
     t.clamp_rev = &ClampReverbInputNeon;
     t.i16_to_f32 = &ConvertI16ToF32Neon;
 #elif BOF3_SPU_SIMD_WASM

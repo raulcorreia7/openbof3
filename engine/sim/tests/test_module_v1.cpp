@@ -26,8 +26,10 @@ struct ModuleInstance {
     std::vector<UnitCounters> units;
     i64 score = 100;
     u32 ticks = 0;
+    bool fail_next_serialize = false;
     EngineEventSubHandle ping_sub = 0;
     EngineEventSubHandle query_sub = 0;
+    EngineEventSubHandle fail_ser_sub = 0;
 
     void OnInternalPing(const InternalPing& ev) {
         score += static_cast<i64>(ev.amount) * 10;
@@ -64,6 +66,11 @@ void CbOnQueryStats(u64 event_type_id, const void*, usize, void*) {
     g_mod->services->trigger_event(g_mod->services->host, kEventStatsReportId, &rep, sizeof(rep));
 }
 
+void CbOnFailNextSerialize(u64 event_type_id, const void*, usize, void*) {
+    if (!g_mod || event_type_id != kEventFailNextSerializeId) return;
+    g_mod->fail_next_serialize = true;
+}
+
 bool ModOnLoad(const EngineServices* services, bool is_reload) {
     if (!engine_validate_services_abi(services)) return false;
 
@@ -87,6 +94,8 @@ bool ModOnLoad(const EngineServices* services, bool is_reload) {
     g_mod->services = services;
     g_mod->ping_sub = services->subscribe_event(services->host, kEventPingId, &CbOnPing, nullptr);
     g_mod->query_sub = services->subscribe_event(services->host, kEventQueryStatsId, &CbOnQueryStats, nullptr);
+    g_mod->fail_ser_sub =
+        services->subscribe_event(services->host, kEventFailNextSerializeId, &CbOnFailNextSerialize, nullptr);
 
     if (!is_reload) {
         g_mod->units.reserve(kUnitCount);
@@ -105,6 +114,7 @@ void ModOnUnload(const EngineServices* services, bool) {
     if (g_mod && services != nullptr && services->unsubscribe_event != nullptr) {
         services->unsubscribe_event(services->host, g_mod->ping_sub);
         services->unsubscribe_event(services->host, g_mod->query_sub);
+        services->unsubscribe_event(services->host, g_mod->fail_ser_sub);
     }
     g_mod.reset();
 }
@@ -120,6 +130,10 @@ void ModOnTick(const EngineServices*, double) {
 
 bool ModSerializeState(const EngineServices*, const EngineStateWriter* writer) {
     if (!g_mod || writer == nullptr || writer->write == nullptr) return false;
+    if (g_mod->fail_next_serialize) {
+        g_mod->fail_next_serialize = false;
+        return false;
+    }
     SnapshotRev1 snap{};
     snap.magic = kStateMagic;
     snap.entity_count = static_cast<u32>(g_mod->units.size());

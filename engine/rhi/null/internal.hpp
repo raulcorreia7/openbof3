@@ -10,7 +10,7 @@
 
 namespace rhi {} // namespace rhi
 
-namespace rhi::detail {
+namespace rhi::internal {
 
 inline constexpr u32 kNullMaxFragmentSamplers = 8u;
 inline constexpr u32 kNullMaxUniformSlots = 4u;
@@ -59,16 +59,17 @@ struct CommandListRecord {
     FrameStats stats{};
 };
 
-} // namespace rhi::detail
+} // namespace rhi::internal
 
 namespace rhi {
 
 struct Device::Impl {
-    detail::ResourcePool<detail::BufferRecord> buffers;
-    detail::ResourcePool<detail::TextureRecord> textures;
-    detail::ResourcePool<detail::PipelineRecord> pipelines;
-    detail::ResourcePool<detail::SamplerRecord> samplers;
-    detail::ResourcePool<detail::CommandListRecord> cmd_lists;
+    DeviceCapabilities cached_caps{};
+    internal::ResourcePool<internal::BufferRecord> buffers;
+    internal::ResourcePool<internal::TextureRecord> textures;
+    internal::ResourcePool<internal::PipelineRecord> pipelines;
+    internal::ResourcePool<internal::SamplerRecord> samplers;
+    internal::ResourcePool<internal::CommandListRecord> cmd_lists;
     bool ray_queries_supported = false;
     u64 async_fence_value = 0;
 

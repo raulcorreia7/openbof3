@@ -235,10 +235,26 @@ void DialogueBox::EnterPage(usize index) noexcept {
 void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens& tokens, sim::EventBus* bus) {
     m_area_index = request.area_index;
     m_message_index = request.message_index;
+    m_tokens = tokens;
     m_speaker = request.speaker;
+    m_speaker_key = request.speaker_key;
+    m_message_key = request.message_key;
     m_choices = request.choices;
+    m_choice_keys = request.choice_keys;
+    m_choice_action_ids.clear();
+    m_choice_action_ids.reserve(m_choices.size());
+    for (usize i = 0u; i < m_choices.size(); ++i) {
+        const i32 action_id = i < request.choice_action_ids.size() ? request.choice_action_ids[i] : static_cast<i32>(i);
+        m_choice_action_ids.push_back(action_id);
+    }
+    m_speaker_lease = {};
+    m_message_lease = {};
+    m_choice_leases.assign(m_choices.size(), {});
     m_choice_cursor = 0u;
     m_last_choice = -1;
+    m_last_choice_action_id = -1;
+    m_default_portrait_id = request.portrait_id;
+    m_default_mood = request.mood;
     m_allow_cancel = request.allow_cancel;
     m_last_viseme = SpeechViseme::Silence;
 
@@ -255,14 +271,89 @@ void DialogueBox::Close() noexcept {
     m_state = BoxState::Closed;
     m_pages.clear();
     m_choices.clear();
+    m_choice_keys.clear();
+    m_choice_action_ids.clear();
+    m_speaker_lease = {};
+    m_message_lease = {};
+    m_choice_leases.clear();
     m_revealed = 0u;
     m_page_chars = 0u;
     m_last_viseme = SpeechViseme::Silence;
     m_mood_dirty = false;
 }
 
+i32 DialogueBox::SelectedChoiceActionId() const noexcept {
+    if (m_choice_cursor >= m_choice_action_ids.size()) return -1;
+    return m_choice_action_ids[m_choice_cursor];
+}
+
+bool DialogueBox::RefreshLiveText(const modding::MessageTable& table) {
+    if (!Active()) return false;
+    bool refreshed = false;
+
+    if (!m_speaker_key.empty()) {
+        if (auto lease = table.Lookup(m_speaker_key)) {
+            m_speaker = ExpandTokens(lease.text, m_tokens);
+            m_speaker_lease = std::move(lease);
+            refreshed = true;
+        }
+    }
+
+    const Str fallback_msg_key = "area." + std::to_string(m_area_index) + ".msg." + std::to_string(m_message_index);
+    const StrView msg_key = !m_message_key.empty() ? StrView{m_message_key} : StrView{fallback_msg_key};
+    if (auto lease = table.Lookup(msg_key)) {
+        const BoxState saved_state = m_state;
+        const usize saved_page = m_page_index;
+        const usize saved_revealed = m_revealed;
+        const usize saved_cursor = m_choice_cursor;
+
+        const Str expanded = ExpandTokens(lease.text, m_tokens);
+        const ParsedMeta meta = ParseTags(expanded, m_default_portrait_id, m_default_mood);
+        BuildPages(meta);
+        m_page_index = std::min(saved_page, m_pages.empty() ? 0u : m_pages.size() - 1u);
+        const auto& page = m_pages[m_page_index];
+        m_page_chars = PageCharCount(page);
+        if (saved_state == BoxState::WaitPage || saved_state == BoxState::Choosing) {
+            m_revealed = m_page_chars;
+        } else {
+            m_revealed = std::min(saved_revealed, m_page_chars);
+        }
+        m_next_pause_idx = 0u;
+        while (m_next_pause_idx < page.pause_positions.size() && page.pause_positions[m_next_pause_idx] <= m_revealed) {
+            ++m_next_pause_idx;
+        }
+        m_portrait_id = page.portrait_id;
+        m_mood = page.mood;
+        m_state = saved_state;
+        m_choice_cursor = m_choices.empty() ? 0u : std::min(saved_cursor, m_choices.size() - 1u);
+        m_message_lease = std::move(lease);
+        refreshed = true;
+    }
+
+    if (m_choice_leases.size() < m_choices.size()) {
+        m_choice_leases.resize(m_choices.size());
+    }
+    for (usize i = 0u; i < m_choices.size(); ++i) {
+        const Str fallback_choice_key = fallback_msg_key + ".choice." + std::to_string(i);
+        const StrView choice_key = (i < m_choice_keys.size() && !m_choice_keys[i].empty())
+                                       ? StrView{m_choice_keys[i]}
+                                       : StrView{fallback_choice_key};
+        if (auto lease = table.Lookup(choice_key)) {
+            m_choices[i] = ExpandTokens(lease.text, m_tokens);
+            m_choice_leases[i] = std::move(lease);
+            refreshed = true;
+        }
+    }
+    return refreshed;
+}
+
 void DialogueBox::FinishDialogue(i32 choice, sim::EventBus* bus) {
     m_last_choice = choice;
+    if (choice >= 0 && static_cast<usize>(choice) < m_choice_action_ids.size()) {
+        m_last_choice_action_id = m_choice_action_ids[static_cast<usize>(choice)];
+    } else {
+        m_last_choice_action_id = choice;
+    }
     m_state = BoxState::Closed;
     if (bus != nullptr) {
         bus->Emit<DialogueFinished>(DialogueFinished{.message_index = m_message_index, .choice = choice});

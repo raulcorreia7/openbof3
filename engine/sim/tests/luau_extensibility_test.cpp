@@ -1,3 +1,4 @@
+#include <engine/core/vfs/vfs.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include <algorithm>
@@ -139,21 +140,23 @@ TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollb
         REQUIRE(trace.size() == 6u);
         CHECK(trace[2] == "a_before");
 
-        // Successful reload without wrap detaches wrap_a cleanly.
+        // Successful reload without wrap or set_priority detaches wrap_a and resets late_step priority cleanly.
         REQUIRE(luau.ReloadMod("wrap_a", "saves.set('idle', '1')").has_value());
         trace.clear();
         world.Tick(0.1);
         REQUIRE(trace.size() == 4u);
-        CHECK(trace[1] == "b_before");
-        CHECK(trace[2] == "core:10");
-        CHECK(trace[3] == "b_after");
+        CHECK(trace[0] == "b_before");
+        CHECK(trace[1] == "core:10");
+        CHECK(trace[2] == "b_after");
+        CHECK(trace[3] == "late");
     }
 
-    // After LuauHost teardown, the trampoline remains safe and invokes the base C++ system directly.
+    // After LuauHost teardown, the trampoline invokes the base C++ system directly and native priority is restored.
     trace.clear();
     world.Tick(0.1);
     REQUIRE(trace.size() == 2u);
-    CHECK(trace[1] == "core:10");
+    CHECK(trace[0] == "core:10");
+    CHECK(trace[1] == "late");
 }
 
 TEST_CASE("luau_extensibility: systems wrap rejects expired next callback") {
@@ -339,7 +342,7 @@ TEST_CASE("luau_extensibility: RegisterHostFunction binds, enforces read-only, s
     CHECK_FALSE(luau.EvalModChunk("after_rm", "chk", "return mathx.add_and_tag(1, 2)").has_value());
 }
 
-TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown renders sandbox APIs") {
+TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown and EmitDts match implemented sandbox APIs") {
     SimRuntime world;
     const Str md = LuauHost::EmitScriptDocsMarkdown(world, "Test SDK");
     CHECK(md.find("# Test SDK scripting reference") != Str::npos);
@@ -351,6 +354,236 @@ TEST_CASE("luau_extensibility: EmitScriptDocsMarkdown renders sandbox APIs") {
     CHECK(md.find("| `rules` |") != Str::npos);
     CHECK(md.find("| `systems` |") != Str::npos);
     CHECK(md.find("| `saves` |") != Str::npos);
+    CHECK(md.find("| `script` |") == Str::npos);
+    CHECK(md.find("| `remote` |") == Str::npos);
+
+    const Str dts = LuauHost::EmitDts(world, "Test SDK");
+    REQUIRE(LuauHost::ValidateLuauSyntax(dts).has_value());
+    CHECK(dts.find("export type DataApi = {") != Str::npos);
+    CHECK(dts.find("export type SystemsApi = {") != Str::npos);
+    CHECK(dts.find("raw: PrototypeRawMap") == Str::npos);
+    CHECK(dts.find("ScriptApi") == Str::npos);
+    CHECK(dts.find("RemoteApi") == Str::npos);
+    CHECK(dts.find("SettingsApi") == Str::npos);
+    CHECK(dts.find("StorageMap") == Str::npos);
+    CHECK(dts.find("GameApi") == Str::npos);
+}
+
+TEST_CASE("luau_extensibility: Stage 1 supports safe require, host functions, nested prototypes, rebuild, and freeze") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    luau.RegisterHostFunction("pack_math", "scale",
+                              [](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+                                  if (args.size() < 2u) return std::unexpected(Str{"need two numbers"});
+                                  const auto* a = std::get_if<f64>(args.data());
+                                  const auto* b = std::get_if<f64>(&args[1]);
+                                  if (a == nullptr || b == nullptr) return std::unexpected(Str{"args must be numbers"});
+                                  return std::vector<LuauScalar>{*a * *b};
+                              });
+
+    const auto to_bytes = [](StrView text) {
+        const auto span = std::as_bytes(std::span(text.data(), text.size()));
+        return std::vector<core::byte>(span.begin(), span.end());
+    };
+    auto pack_a_mount = io::MakeMemoryMount({
+        {"scripts/helpers/loot.luau",
+         to_bytes("return { make_drop = function(id, rate) return { id = id, rate = rate } end }")},
+        {"scripts/helpers/locale.luau",
+         to_bytes("return { en = { greeting = 'Hello!' }, es = { greeting = 'Hola!' } }")},
+    });
+    REQUIRE(pack_a_mount.has_value());
+    luau.SetModMount("pack_a", *pack_a_mount);
+
+    ModScriptSet mod_a{};
+    mod_a.mod_id = "pack_a";
+    mod_a.data_luau = R"luau(
+        local loot = require("helpers.loot")
+        local locale = require("helpers/locale")
+        -- Traversal and escaping paths remain blocked in Stage 1.
+        local ok_parent = pcall(function() require("../secret") end)
+        assert(not ok_parent)
+        local ok_dot = pcall(function() require("./helpers/loot") end)
+        assert(not ok_dot)
+
+        local scaled_rate = pack_math.scale(25, 2)
+        data.extend({
+            {
+                type = "encounter",
+                id = "slime_pack",
+                xp = 12,
+                dialogue = { "Goo!", "Squish!" },
+                drops = { loot.make_drop("herb", scaled_rate), loot.make_drop("tonic", 10) },
+                locale = locale,
+            },
+        })
+    )luau";
+    mod_a.data_updates_luau = R"luau(
+        local rec = data.get("encounter", "slime_pack")
+        assert(rec ~= nil)
+        assert(rec.dialogue[1] == "Goo!" and rec.dialogue[2] == "Squish!")
+        assert(rec.drops[1].id == "herb" and rec.drops[1].rate == 50)
+        assert(rec.locale.en.greeting == "Hello!" and rec.locale.es.greeting == "Hola!")
+        -- Mutating the returned nested copy does not corrupt stored prototype data.
+        rec.drops[1].rate = 999
+        local fresh = data.get("encounter", "slime_pack")
+        assert(fresh ~= nil and fresh.drops[1].rate == 50)
+
+        assert(data.patch("encounter", "slime_pack", {
+            dialogue = { "Goo!", "Squish!", "Pop!" },
+        }) == true)
+    )luau";
+    mod_a.control_luau = R"luau(
+        local ok_extend = pcall(function()
+            data.extend({ { type = "encounter", id = "late_illegal" } })
+        end)
+        assert(not ok_extend, "data.extend must fail once frozen for Stage 2")
+        events.subscribe("probe_frozen", function()
+            local ok_cb = pcall(function()
+                data.patch("encounter", "slime_pack", { xp = 99 })
+            end)
+            assert(not ok_cb, "data.patch must remain frozen during runtime callbacks")
+            saves.set("frozen_ok", "yes")
+        end)
+    )luau";
+
+    ModScriptSet mod_b{};
+    mod_b.mod_id = "pack_b";
+    mod_b.data_luau = R"luau(
+        data.extend({ { type = "item", id = "removable_item", cost = 5 } })
+    )luau";
+
+    const std::vector<ModScriptSet> both{mod_a, mod_b};
+    auto s1 = luau.RunStage1Data(both);
+    REQUIRE_MESSAGE(s1.has_value(), (s1 ? "" : s1.error().message.c_str()));
+    CHECK(luau.Prototypes().Frozen());
+    CHECK(luau.Prototypes().find("item", "removable_item") != nullptr);
+
+    const PrototypeRecord* enc = luau.Prototypes().find("encounter", "slime_pack");
+    REQUIRE(enc != nullptr);
+    const PrototypeNode* dialogue = enc->FindNested("dialogue");
+    REQUIRE(dialogue != nullptr);
+    REQUIRE(dialogue->kind == PrototypeNodeKind::Array);
+    const auto lines = enc->tree.ArrayItems(*dialogue);
+    REQUIRE(lines.size() == 3u);
+    CHECK(enc->tree.NodeString(*enc->tree.NodeAt(lines[2])) == "Pop!");
+
+    const Opt<u32> drops_idx = enc->FindNestedIndex("drops");
+    REQUIRE(drops_idx.has_value());
+    const auto drop_items = enc->tree.ArrayItems(*enc->tree.NodeAt(*drops_idx));
+    REQUIRE(drop_items.size() == 2u);
+    const PrototypeNode* first_rate = enc->tree.FindField(drop_items[0], "rate");
+    REQUIRE(first_rate != nullptr);
+    CHECK(first_rate->number_value == doctest::Approx(50.0));
+
+    // Stage 2 control sees frozen prototypes both at load time and during runtime callbacks.
+    REQUIRE(luau.RunStage2Control(both).has_value());
+    world.Events().Enqueue(LuauNamedEvent{"probe_frozen"_id, 0.0});
+    world.Events().Flush();
+    REQUIRE(luau.EvalModChunk("pack_a", "chk", "assert(saves.get('frozen_ok') == 'yes')").has_value());
+
+    // Failing Stage 1 rolls back cleanly, preserving previous prototypes intact.
+    ModScriptSet broken = mod_a;
+    broken.data_final_fixes_luau = "error('stage1 boom')";
+    const std::vector<ModScriptSet> broken_list{broken};
+    CHECK_FALSE(luau.RunStage1Data(broken_list).has_value());
+    CHECK(luau.Prototypes().find("item", "removable_item") != nullptr);
+    CHECK(luau.Prototypes().Frozen());
+
+    // Rebuilding Stage 1 without pack_b starts fresh and cleanly removes pack_b's prototypes.
+    const std::vector<ModScriptSet> only_a{mod_a};
+    auto rebuilt = luau.RunStage1Data(only_a);
+    REQUIRE_MESSAGE(rebuilt.has_value(), (rebuilt ? "" : rebuilt.error().message.c_str()));
+    CHECK(luau.Prototypes().Frozen());
+    CHECK(luau.Prototypes().find("encounter", "slime_pack") != nullptr);
+    CHECK(luau.Prototypes().find("item", "removable_item") == nullptr);
+}
+
+TEST_CASE("luau_extensibility: systems.replace and systems.wrap compose and set_priority resets on reload") {
+    SimRuntime world;
+    std::vector<Str> trace;
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "alpha"_id, [&](f64) { trace.emplace_back("native_alpha"); }, 50);
+    world.Scheduler().RegisterSystem(SimPhase::Sim, "beta"_id, [&](f64) { trace.emplace_back("native_beta"); }, 100);
+
+    LuauHost luau{world};
+    luau.RegisterHostFunction("probe", "mark",
+                              [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+                                  if (!args.empty()) {
+                                      if (const auto* s = std::get_if<Str>(args.data())) trace.push_back(*s);
+                                  }
+                                  return std::vector<LuauScalar>{};
+                              });
+
+    // Replace first, then wrap: wrapper must run around the active replacement instead of being bypassed.
+    REQUIRE(luau.EvalModChunk("rep_mod", "control.luau", R"luau(
+        assert(systems.replace("alpha", function(dt)
+            probe.mark("rep_alpha")
+        end) == true)
+        assert(systems.set_priority("beta", 10) == true)
+    )luau")
+                .has_value());
+    REQUIRE(luau.EvalModChunk("wrap_mod", "control.luau", R"luau(
+        assert(systems.wrap("alpha", function(dt, next_fn)
+            probe.mark("wrap_before")
+            next_fn(dt)
+            probe.mark("wrap_after")
+        end) == true)
+        assert(systems.set_priority("beta", 20) == true)
+    )luau")
+                .has_value());
+
+    world.Tick(1.0 / 60.0);
+    REQUIRE(trace.size() == 4u);
+    CHECK(trace[0] == "native_beta");
+    CHECK(trace[1] == "wrap_before");
+    CHECK(trace[2] == "rep_alpha");
+    CHECK(trace[3] == "wrap_after");
+    CHECK(world.Scheduler().Priority("beta"_id) == 20);
+
+    // Reloading rep_mod without replace or set_priority falls back to native_alpha wrapped by wrap_mod,
+    // while wrap_mod's priority (20) still applies to beta.
+    REQUIRE(luau.ReloadMod("rep_mod", "saves.set('idle', '1')").has_value());
+    trace.clear();
+    world.Tick(1.0 / 60.0);
+    REQUIRE(trace.size() == 4u);
+    CHECK(trace[0] == "native_beta");
+    CHECK(trace[1] == "wrap_before");
+    CHECK(trace[2] == "native_alpha");
+    CHECK(trace[3] == "wrap_after");
+    CHECK(world.Scheduler().Priority("beta"_id) == 20);
+
+    // Now replace AFTER wrap is already installed: wrapper must re-bind around the new replacement.
+    REQUIRE(luau.ReloadMod("rep_mod", R"luau(
+        assert(systems.replace("alpha", function(dt)
+            probe.mark("rep_alpha_v2")
+        end) == true)
+    )luau")
+                .has_value());
+    trace.clear();
+    world.Tick(1.0 / 60.0);
+    REQUIRE(trace.size() == 4u);
+    CHECK(trace[0] == "native_beta");
+    CHECK(trace[1] == "wrap_before");
+    CHECK(trace[2] == "rep_alpha_v2");
+    CHECK(trace[3] == "wrap_after");
+
+    // Reloading wrap_mod without wrap or set_priority removes wrap and restores beta's native priority (100).
+    REQUIRE(luau.ReloadMod("wrap_mod", "saves.set('idle', '1')").has_value());
+    CHECK(world.Scheduler().Priority("beta"_id) == 100);
+    trace.clear();
+    world.Tick(1.0 / 60.0);
+    REQUIRE(trace.size() == 2u);
+    CHECK(trace[0] == "rep_alpha_v2");
+    CHECK(trace[1] == "native_beta");
+
+    // Reset restores both native_alpha and native priority cleanly.
+    luau.Reset();
+    CHECK(world.Scheduler().Priority("beta"_id) == 100);
+    trace.clear();
+    world.Tick(1.0 / 60.0);
+    REQUIRE(trace.size() == 2u);
+    CHECK(trace[0] == "native_alpha");
+    CHECK(trace[1] == "native_beta");
 }
 
 } // namespace

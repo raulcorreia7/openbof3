@@ -1,15 +1,26 @@
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(_platform_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
 
+if(WIN32)
+	set(_platform_watch_os_source watch/file_watcher_win32.cpp)
+	set(_platform_fonts_os_source system_fonts_win32.cpp)
+else()
+	set(_platform_watch_os_source watch/file_watcher_posix.cpp)
+	set(_platform_fonts_os_source system_fonts_posix.cpp)
+endif()
+
 engine_library(engine_platform_host
 	ALIAS engine::platform_host
 	HEADER_BASE "${_engine_root}"
 	SOURCES
 		sdl/window.cpp
 		sdl/audio_device.cpp
-		watch/file_watcher.cpp
+		watch/file_watcher_common.cpp
+		${_platform_watch_os_source}
+		${_platform_fonts_os_source}
 	HEADERS
 		platform.hpp
+		system_fonts.hpp
 		sdl/window.hpp
 		sdl/audio_device.hpp
 		watch/file_watcher.hpp

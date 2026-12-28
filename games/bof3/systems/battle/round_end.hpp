@@ -9,9 +9,15 @@ namespace bof3 {
 // replace a rule without sharing mutable battle state.
 struct RoundEnd {
     static constexpr u16 kStatusUnknown0 = 1u << 0;
+    static constexpr u16 kStatusSilenced = 1u << 4;
     static constexpr u16 kStatusConfused = 1u << 5;
     static constexpr u16 kStatusSleeping = 1u << 6;
     static constexpr u16 kStatusPoisoned = 1u << 7;
+    static constexpr u16 kStatusEgg = 1u << 11;
+    static constexpr u16 kAutoRecoverMask = static_cast<u16>(kStatusConfused | kStatusSleeping);
+    static constexpr u8 kEggHatchTurns = 5u;
+    static constexpr u8 kChargeKoTurns = 3u;
+    static constexpr u16 kEggCureMask = 0x8FFu;
 
     static constexpr u8 kHitHp = 1u << 0;
     static constexpr u8 kHitAp = 1u << 1;
@@ -57,6 +63,41 @@ struct RoundEnd {
 
         friend constexpr bool operator==(const TurnDamage&, const TurnDamage&) noexcept = default;
     };
+
+    struct DragonUpkeepOrderOutcome {
+        bool upkeep_ran_first{};
+        bool dragon_reverted{};
+        i64 ap_after{};
+
+        friend constexpr bool operator==(const DragonUpkeepOrderOutcome&,
+                                         const DragonUpkeepOrderOutcome&) noexcept = default;
+    };
+
+    // Retail Battle_RunRoundEnd runs turn regen BEFORE dragon AP upkeep (fix_dragon_upkeep_order=false),
+    // allowing AP regen to mask a dragon revert. Setting fix_dragon_upkeep_order=true runs dragon AP
+    // upkeep first so insufficient AP reverts the dragon before turn regen restores AP.
+    [[nodiscard]] static constexpr DragonUpkeepOrderOutcome
+    StepDragonUpkeepAndRegen(i64 current_ap, i64 max_ap, i64 upkeep_cost, i64 ap_regen,
+                             bool fix_dragon_upkeep_order) noexcept {
+        const i64 cap = max_ap > 0 ? max_ap : current_ap + (ap_regen > 0 ? ap_regen : 0);
+        const i64 cost = upkeep_cost > 0 ? upkeep_cost : 0;
+        auto clamp_ap = [cap](i64 v) noexcept -> i64 {
+            if (v < 0) return 0;
+            return v > cap ? cap : v;
+        };
+        if (fix_dragon_upkeep_order) {
+            if (current_ap < cost) {
+                return {.upkeep_ran_first = true, .dragon_reverted = true, .ap_after = clamp_ap(current_ap + ap_regen)};
+            }
+            return {
+                .upkeep_ran_first = true, .dragon_reverted = false, .ap_after = clamp_ap(current_ap - cost + ap_regen)};
+        }
+        const i64 after_regen = clamp_ap(current_ap + ap_regen);
+        if (after_regen < cost) {
+            return {.upkeep_ran_first = false, .dragon_reverted = true, .ap_after = after_regen};
+        }
+        return {.upkeep_ran_first = false, .dragon_reverted = false, .ap_after = clamp_ap(after_regen - cost)};
+    }
 
     struct PartyTurnInput {
         u64 formation{};

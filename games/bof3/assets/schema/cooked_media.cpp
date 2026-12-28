@@ -7,6 +7,11 @@ namespace bof3 {
 using namespace ::core;
 namespace internal {
 
+constexpr usize kMinRenderImageWireBytes = 32u;
+constexpr usize kMinBattleStepWireBytes = 8u;
+constexpr usize kMinSparseRenderImageWireBytes = 36u;
+constexpr usize kMinBattleAnimShardEntryWireBytes = 28u;
+
 void WriteRenderImage(std::vector<byte>& out, const sim::RenderImage& img) {
     WriteF32(out, img.x);
     WriteF32(out, img.y);
@@ -19,7 +24,7 @@ void WriteRenderImage(std::vector<byte>& out, const sim::RenderImage& img) {
     WriteBytes(out, src);
 }
 
-bool ReadRenderImage(ByteReader& r, sim::RenderImage& img) {
+bool ReadRenderImage(CookedReader& r, sim::RenderImage& img) {
     img.view = {};
     return ReadF32(r, img.x) && ReadF32(r, img.y) && ReadF32(r, img.w) && ReadF32(r, img.h) && ReadU32(r, img.width) &&
            ReadU32(r, img.height) && ReadU32(r, img.layer) && ReadBytes(r, img.rgba);
@@ -36,16 +41,16 @@ void WriteClip(std::vector<byte>& out, const BattleClip& clip) {
     }
 }
 
-bool ReadClip(ByteReader& r, BattleClip& clip) {
+bool ReadClip(CookedReader& r, BattleClip& clip) {
     if (!ReadU32(r, clip.loop_start)) return false;
     u32 nf = 0u;
-    if (!ReadCount<u32>(r, nf)) return false;
+    if (!ReadCount<sim::RenderImage>(r, nf, kMaxReasonableCount, kMinRenderImageWireBytes)) return false;
     clip.frames.resize(nf);
     for (sim::RenderImage& img : clip.frames) {
         if (!ReadRenderImage(r, img)) return false;
     }
     u32 ns = 0u;
-    if (!ReadCount<u32>(r, ns)) return false;
+    if (!ReadCount<BattleStep>(r, ns, kMaxReasonableCount, kMinBattleStepWireBytes)) return false;
     clip.steps.resize(ns);
     for (BattleStep& step : clip.steps) {
         if (!ReadU32(r, step.end_tick) || !ReadU32(r, step.frame)) return false;
@@ -86,12 +91,14 @@ std::vector<byte> EncodeRenderImageTable(Span<const sim::RenderImage> images, bo
 }
 
 Expected<std::vector<sim::RenderImage>, Str> DecodeRenderImageTable(ByteSpan bytes) {
-    ByteReader r(bytes);
+    internal::CookedReader r(bytes);
     bool sparse = false;
     u32 total = 0u;
-    if (!internal::ReadBool(r, sparse) || !internal::ReadCount<u32>(r, total)) {
-        return std::unexpected(Str{"corrupt image table header"});
-    }
+    if (!internal::ReadBool(r, sparse)) return std::unexpected(Str{"corrupt image table header"});
+    const bool ok_total = sparse ? internal::ReadCount<sim::RenderImage>(r, total, internal::kMaxSparseTableSlots, 0u)
+                                 : internal::ReadCount<sim::RenderImage>(r, total, internal::kMaxReasonableCount,
+                                                                         internal::kMinRenderImageWireBytes);
+    if (!ok_total) return std::unexpected(Str{"corrupt image table header"});
     std::vector<sim::RenderImage> out(total);
     if (!sparse) {
         for (sim::RenderImage& img : out) {
@@ -100,7 +107,9 @@ Expected<std::vector<sim::RenderImage>, Str> DecodeRenderImageTable(ByteSpan byt
         return out;
     }
     u32 populated = 0u;
-    if (!internal::ReadCount<u32>(r, populated)) return std::unexpected(Str{"corrupt sparse image count"});
+    if (!internal::ReadCount<sim::RenderImage>(r, populated, total, internal::kMinSparseRenderImageWireBytes)) {
+        return std::unexpected(Str{"corrupt sparse image count"});
+    }
     for (u32 i = 0u; i < populated; ++i) {
         u32 slot = 0u;
         if (!internal::ReadU32(r, slot) || slot >= total || !internal::ReadRenderImage(r, out[slot])) {
@@ -135,10 +144,11 @@ std::vector<std::vector<byte>> EncodeBattleAnimationShards(Span<const BattleAnim
 }
 
 Expected<void, Str> DecodeBattleAnimationShard(ByteSpan bytes, std::vector<BattleAnimation>& out) {
-    ByteReader r(bytes);
+    internal::CookedReader r(bytes);
     u32 total = 0u;
     u32 count = 0u;
-    if (!internal::ReadCount<u32>(r, total) || !internal::ReadCount<u32>(r, count)) {
+    if (!internal::ReadCount<BattleAnimation>(r, total, internal::kMaxSparseTableSlots, 0u) ||
+        !internal::ReadCount<BattleAnimation>(r, count, total, internal::kMinBattleAnimShardEntryWireBytes)) {
         return std::unexpected(Str{"corrupt animation shard"});
     }
     if (out.size() < total) out.resize(total);

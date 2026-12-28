@@ -1,4 +1,5 @@
 #include <engine/client/ui/menu_registry.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -18,36 +19,6 @@ inline constexpr core::usize kHaystackSeparators = 5u;
 
 [[nodiscard]] bool TabVisible(const TabSpec& tab, const MenuContext& context) {
     return !tab.visible || tab.visible(context);
-}
-
-[[nodiscard]] bool IsAsciiSpace(core::c8 ch) noexcept {
-    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
-}
-
-[[nodiscard]] core::c8 ToLowerAsciiChar(core::c8 ch) noexcept {
-    if (ch >= 'A' && ch <= 'Z') {
-        return static_cast<core::c8>(ch + ('a' - 'A'));
-    }
-    return ch;
-}
-
-[[nodiscard]] core::Str LowerAscii(core::StrView text) {
-    core::Str out;
-    out.reserve(text.size());
-    for (const core::c8 ch : text) {
-        out.push_back(ToLowerAsciiChar(ch));
-    }
-    return out;
-}
-
-[[nodiscard]] core::StrView TrimAscii(core::StrView text) noexcept {
-    while (!text.empty() && IsAsciiSpace(text.front())) {
-        text.remove_prefix(1u);
-    }
-    while (!text.empty() && IsAsciiSpace(text.back())) {
-        text.remove_suffix(1u);
-    }
-    return text;
 }
 
 [[nodiscard]] bool ContainsToken(const core::Str& haystack, core::StrView token) noexcept {
@@ -81,7 +52,7 @@ void AppendLowerField(core::Str& dst, core::StrView src, core::u32& off, core::u
     }
     off = static_cast<core::u32>(dst.size());
     for (const core::c8 ch : src) {
-        dst.push_back(ToLowerAsciiChar(ch));
+        dst.push_back(core::ToLowerAscii(ch));
     }
     len = static_cast<core::u32>(dst.size()) - off;
 }
@@ -114,11 +85,11 @@ template <typename CachedEntry> [[nodiscard]] CachedEntry MakeCachedSearchEntry(
     std::vector<core::StrView> tokens;
     core::usize pos = 0u;
     while (pos < query_lower.size()) {
-        while (pos < query_lower.size() && IsAsciiSpace(query_lower[pos])) {
+        while (pos < query_lower.size() && core::IsAsciiSpace(query_lower[pos])) {
             ++pos;
         }
         const core::usize start = pos;
-        while (pos < query_lower.size() && !IsAsciiSpace(query_lower[pos])) {
+        while (pos < query_lower.size() && !core::IsAsciiSpace(query_lower[pos])) {
             ++pos;
         }
         if (pos > start) {
@@ -500,6 +471,9 @@ void PageRegistry::InvalidateSearchCache() noexcept {
     ++m_version;
     m_search_cache.valid = false;
     m_search_cache.has_last_query = false;
+    m_search_cache.entries.clear();
+    m_search_cache.last_query.clear();
+    m_search_cache.last_hits.clear();
 }
 
 void PageRegistry::AddTab(TabSpec spec) {
@@ -525,7 +499,36 @@ void PageRegistry::AddPage(PageSpec spec) {
 void PageRegistry::Contribute(MenuContribution contribution) {
     InvalidateSearchCache();
     contribution.sequence = m_next_sequence++;
+    if (!contribution.id.empty()) {
+        const auto it = std::ranges::find(m_contributions, contribution.id, &MenuContribution::id);
+        if (it != m_contributions.end()) {
+            *it = std::move(contribution);
+            return;
+        }
+    }
     m_contributions.push_back(std::move(contribution));
+}
+
+void PageRegistry::Contribute(MenuContribution contribution, core::u32 owner_pack_id, core::u64 generation) {
+    contribution.owner_pack_id = owner_pack_id;
+    contribution.generation = generation;
+    Contribute(std::move(contribution));
+}
+
+core::usize PageRegistry::RemoveByOwner(core::u32 owner_pack_id, core::u64 generation) {
+    const auto matches = [owner_pack_id, generation](const auto& item) noexcept {
+        return item.owner_pack_id == owner_pack_id && item.generation == generation;
+    };
+    const bool any_match = std::ranges::any_of(m_tabs, matches) || std::ranges::any_of(m_pages, matches) ||
+                           std::ranges::any_of(m_contributions, matches);
+    if (!any_match) return 0u;
+
+    InvalidateSearchCache();
+    core::usize removed = 0u;
+    removed += std::erase_if(m_contributions, matches);
+    removed += std::erase_if(m_pages, matches);
+    removed += std::erase_if(m_tabs, matches);
+    return removed;
 }
 
 void PageRegistry::ApplyContributor(IMenuContributor& contributor, MenuContext& context) {
@@ -772,8 +775,8 @@ std::vector<SearchHit> PageRegistry::Search(core::StrView query, const MenuConte
     if (m_search_cache.has_last_query && m_search_cache.last_query == query) {
         return m_search_cache.last_hits;
     }
-    const core::Str query_lower = LowerAscii(query);
-    const core::StrView trimmed_query = TrimAscii(query_lower);
+    const core::Str query_lower = core::ToLowerAscii(query);
+    const core::StrView trimmed_query = core::TrimAscii(query_lower);
     const std::vector<core::StrView> tokens = QueryTokenViews(trimmed_query);
     std::vector<std::pair<core::usize, core::i32>> scored;
     scored.reserve(m_search_cache.entries.size());

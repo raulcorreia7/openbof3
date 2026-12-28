@@ -1,4 +1,5 @@
 #include <engine/client/updater/updater.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/toml/toml.hpp>
 
 #include <algorithm>
@@ -13,33 +14,12 @@ using core::c8;
 using core::Expected;
 using core::Str;
 using core::StrView;
+using core::ToLowerAscii;
+using core::TrimAscii;
 using core::u8;
 using core::usize;
 
 constexpr u8 kMinPrintableAscii = 0x20u;
-constexpr u8 kAsciiCaseDelta = static_cast<u8>('a' - 'A');
-
-[[nodiscard]] constexpr c8 ToLowerAsciiChar(c8 ch) noexcept {
-    return (ch >= 'A' && ch <= 'Z') ? static_cast<c8>(static_cast<u8>(ch) + kAsciiCaseDelta) : ch;
-}
-
-[[nodiscard]] Str LowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const c8 ch : text) out.push_back(ToLowerAsciiChar(ch));
-    return out;
-}
-
-[[nodiscard]] StrView TrimAscii(StrView text) noexcept {
-    while (!text.empty() &&
-           (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
-        text.remove_prefix(1u);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
-        text.remove_suffix(1u);
-    }
-    return text;
-}
 
 [[nodiscard]] bool ContainsPathTraversal(StrView path) noexcept {
     usize pos = 0u;
@@ -105,11 +85,11 @@ Str SerializePendingUpdateToml(const PendingUpdateRecord& record) {
     table.Set("tag", core::toml::Value{record.tag});
     table.Set("staging_dir", core::toml::Value{record.staging_dir});
     table.Set("backup_dir", core::toml::Value{record.backup_dir});
-    table.Set("archive_sha256", core::toml::Value{LowerAscii(record.archive_sha256)});
+    table.Set("archive_sha256", core::toml::Value{ToLowerAscii(record.archive_sha256)});
     table.Set("apply_on_next_launch", core::toml::Value{record.apply_on_next_launch});
     table.Set("forced", core::toml::Value{record.forced});
-    table.Set("channel",
-              core::toml::Value{LowerAscii(record.channel.empty() ? kDefaultUpdateChannel : StrView{record.channel})});
+    table.Set("channel", core::toml::Value{
+                             ToLowerAscii(record.channel.empty() ? kDefaultUpdateChannel : StrView{record.channel})});
     return core::toml::Serialize(table);
 }
 
@@ -130,10 +110,10 @@ Expected<PendingUpdateRecord, Str> ParsePendingUpdateToml(StrView toml_text) {
     out.tag = Str{parsed->GetString("tag").value_or(StrView{})};
     out.staging_dir = Str{*staging_dir};
     out.backup_dir = Str{*backup_dir};
-    out.archive_sha256 = LowerAscii(*archive_sha256);
+    out.archive_sha256 = ToLowerAscii(*archive_sha256);
     out.apply_on_next_launch = parsed->GetBool("apply_on_next_launch").value_or(false);
     out.forced = parsed->GetBool("forced").value_or(false);
-    out.channel = LowerAscii(parsed->GetString("channel").value_or(kDefaultUpdateChannel));
+    out.channel = ToLowerAscii(parsed->GetString("channel").value_or(kDefaultUpdateChannel));
     return out;
 }
 

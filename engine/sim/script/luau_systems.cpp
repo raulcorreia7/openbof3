@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <new>
 #include <ranges>
@@ -14,6 +15,9 @@ namespace {
 
 using Host = LuauHost::Impl;
 using Runtime = Host::ModRuntime;
+
+constexpr StrID kWrapOverrideOwner{"__luau_wrap__"};
+constexpr u64 kWrapOverrideOrder = std::numeric_limits<u64>::max();
 
 SimPhase CheckedPhase(lua_State* state) {
     const auto name = CheckedName(state, 1);
@@ -94,6 +98,7 @@ int SystemsWrap(lua_State* state) {
     if (!host.pending) {
         host.AddSystemWrapper(id, Host::SystemWrapperRef{Str(host.current_mod_id), ref, order, seq});
         (void)host.EnsureTrampoline(id);
+        host.SyncWrapOverride(id);
     }
     lua_pushboolean(state, 1);
     return 1;
@@ -104,23 +109,17 @@ int SystemsSetPriority(lua_State* state) {
     const StrID id{CheckedName(state, 1)};
     const i32 priority = detail::CheckedPriority(state, 2);
     auto& rt = host.EnsureModRuntime(host.current_mod_id);
-    bool ok = false;
-    if (host.pending) {
-        ok = host.pending->HasSystem(id);
-    } else {
-        ok = host.world.Scheduler().SetPriority(id, priority);
-    }
+    const bool ok = host.pending ? host.pending->HasSystem(id) : host.world.Scheduler().HasSystem(id);
     if (ok) {
-        if (auto own = std::ranges::find(rt.registered_systems, id, &Host::SavedSystem::id);
-            own != rt.registered_systems.end()) {
-            own->priority = priority;
-        }
+        host.SystemOrderFor(rt);
+        if (!host.pending) host.RecordBasePriority(id);
         auto pit = std::ranges::find(rt.priority_overrides, id, &Host::SavedPriorityOverride::id);
         if (pit == rt.priority_overrides.end()) {
             rt.priority_overrides.push_back({id, priority});
         } else {
             pit->priority = priority;
         }
+        if (!host.pending) host.SyncSystemPriority(id);
     }
     lua_pushboolean(state, ok ? 1 : 0);
     return 1;
@@ -246,6 +245,81 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& b
     InvokeWrapChain(state, dt);
 }
 
+Opt<SystemFn> LuauHost::Impl::FindActiveReplacement(StrID system_id, StrView exclude_mod) const {
+    const SystemFn* best = nullptr;
+    u64 best_order = 0u;
+    StrID best_owner{};
+    for (const auto& [mod_id, rt] : mods) {
+        if (!exclude_mod.empty() && mod_id == exclude_mod) continue;
+        const auto it = std::ranges::find(rt.system_overrides, system_id, &SavedSystemOverride::id);
+        if (it == rt.system_overrides.end() || !it->replacement) continue;
+        const StrID owner{mod_id};
+        if (best == nullptr || rt.system_order > best_order || (rt.system_order == best_order && owner > best_owner)) {
+            best = &it->replacement;
+            best_order = rt.system_order;
+            best_owner = owner;
+        }
+    }
+    return best != nullptr ? Opt<SystemFn>{*best} : std::nullopt;
+}
+
+void LuauHost::Impl::SyncWrapOverride(StrID system_id, StrView exclude_mod) {
+    const auto wit = system_wrappers.find(system_id);
+    const bool has_wrappers = (wit != system_wrappers.end() && !wit->second.empty());
+    const bool has_replacement = has_wrappers && FindActiveReplacement(system_id, exclude_mod).has_value();
+    if (has_replacement && world.Scheduler().HasSystem(system_id)) {
+        auto trampoline = [this, alive = alive_token, system_id](f64 dt) {
+            if (!alive->load(std::memory_order_acquire)) return;
+            if (auto rep = FindActiveReplacement(system_id)) {
+                RunWrappedSystem(system_id, dt, *rep);
+            }
+        };
+        if (world.Scheduler().SetOverride(system_id, kWrapOverrideOwner, kWrapOverrideOrder, std::move(trampoline),
+                                          std::nullopt)) {
+            wrap_override_systems.insert_or_assign(system_id, true);
+        }
+        return;
+    }
+    if (wrap_override_systems.erase(system_id) > 0u) {
+        world.Scheduler().RetireOverride(system_id, kWrapOverrideOwner);
+    }
+}
+
+void LuauHost::Impl::RecordBasePriority(StrID system_id) {
+    if (base_system_priorities.contains(system_id)) return;
+    if (const Opt<i32> orig = world.Scheduler().Priority(system_id)) {
+        base_system_priorities.emplace(system_id, *orig);
+    }
+}
+
+void LuauHost::Impl::SyncSystemPriority(StrID system_id, StrView exclude_mod) {
+    bool found = false;
+    i32 best_priority = 0;
+    u64 best_order = 0u;
+    StrID best_owner{};
+    for (const auto& [mod_id, rt] : mods) {
+        if (!exclude_mod.empty() && mod_id == exclude_mod) continue;
+        const auto it = std::ranges::find(rt.priority_overrides, system_id, &SavedPriorityOverride::id);
+        if (it == rt.priority_overrides.end()) continue;
+        const StrID owner{mod_id};
+        if (!found || rt.system_order > best_order || (rt.system_order == best_order && owner > best_owner)) {
+            found = true;
+            best_priority = it->priority;
+            best_order = rt.system_order;
+            best_owner = owner;
+        }
+    }
+    if (found) {
+        RecordBasePriority(system_id);
+        (void)world.Scheduler().SetPriority(system_id, best_priority);
+        return;
+    }
+    if (const auto it = base_system_priorities.find(system_id); it != base_system_priorities.end()) {
+        (void)world.Scheduler().SetPriority(system_id, it->second);
+        base_system_priorities.erase(it);
+    }
+}
+
 } // namespace sim
 
 namespace sim::detail {
@@ -279,6 +353,7 @@ bool ApplySystemOverride(Host& host, Runtime& rt, StrID id, bool enabled, int re
         if (ref != LUA_NOREF) lua_unref(host.l, it->fn_ref);
         *it = std::move(update);
     }
+    if (!host.pending) host.SyncWrapOverride(id);
     return true;
 }
 

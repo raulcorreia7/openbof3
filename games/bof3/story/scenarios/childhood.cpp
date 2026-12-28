@@ -14,17 +14,13 @@ constexpr u16 kFxBeaconPaletteId = 0x1Cu;
 constexpr u16 kFxSealPaletteId = 0x20u;
 constexpr u32 kXaTimeskip = 2u;
 
-template <const ScenarioTableSpec& Table> [[nodiscard]] ScenarioProgram MakeTableChapter(StrView slug) {
+[[nodiscard]] ScenarioProgram MakeTableChapter(StrView slug, const ScenarioTableSpec& table) {
     return ScenarioProgram{
-        .scenario_id = Id(Table.chapter),
-        .name = slug,
-        .initial_bgm = Table.bgm,
-        .initial_party = Table.initial_party,
-        .beats = {Table.beats.begin(), Table.beats.end()},
-        .on_init = [](ScenarioHost& host) { InitScenarioTable(host, Table); },
-        .on_frame = [](ScenarioHost& host) { FrameScenarioTable(host, Table); },
-        .probe_position = [](ScenarioHost& host, u16 x, u16 y) { return ProbeScenarioTable(host, Table, x, y); },
-        .dispatch_state = [](ScenarioHost& host, u8 step) { DispatchScenarioTable(host, Table, step); },
+        .scenario_id = Id(table.chapter),
+        .name = Str{slug},
+        .initial_bgm = table.bgm,
+        .initial_party = table.initial_party,
+        .beats = {table.beats.begin(), table.beats.end()},
     };
 }
 
@@ -326,22 +322,22 @@ constexpr ScenarioTableSpec kAngelTowerTable{
 } // namespace
 
 ScenarioProgram MakeMcNeilManorChapter() {
-    return MakeTableChapter<kMcNeilManorTable>("scena02");
+    return MakeTableChapter("scena02", kMcNeilManorTable);
 }
 ScenarioProgram MakeWyndiaChapter() {
-    return MakeTableChapter<kWyndiaTable>("scena03");
+    return MakeTableChapter("scena03", kWyndiaTable);
 }
 ScenarioProgram MakeMomoTowerChapter() {
-    return MakeTableChapter<kMomoTowerTable>("scena04");
+    return MakeTableChapter("scena04", kMomoTowerTable);
 }
 ScenarioProgram MakeContestChapter() {
-    return MakeTableChapter<kContestTable>("scena05");
+    return MakeTableChapter("scena05", kContestTable);
 }
 ScenarioProgram MakeRhapalaChapter() {
-    return MakeTableChapter<kRhapalaTable>("scena06");
+    return MakeTableChapter("scena06", kRhapalaTable);
 }
 ScenarioProgram MakeAngelTowerChapter() {
-    return MakeTableChapter<kAngelTowerTable>("scena07");
+    return MakeTableChapter("scena07", kAngelTowerTable);
 }
 
 void RegisterChildhoodScenarios(ProgramRegistry<ScenarioProgram>& registry) {

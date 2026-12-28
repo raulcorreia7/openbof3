@@ -1,9 +1,12 @@
 #include <bof3/systems/party/growth_table.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -12,6 +15,7 @@ namespace bof3::scene {
 namespace {
 
 constexpr u32 kByteMask = 0xFFu;
+constexpr u32 kBitsPerWord = 64u;
 constexpr f32 kCameraShakeOffset = 0.25f;
 constexpr i32 kFallbackBossHp = 90;
 constexpr i32 kFallbackBossPwr = 14;
@@ -165,7 +169,22 @@ void PlayAudioScoreTrack(const sdk::HostServiceTable* services, const GameConten
 
 } // namespace
 
-void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept {
+void SceneHost::SyncScenarioFlagsFromBank() {
+    auto& dst = m_story_audio->scenario_host.flags;
+    dst.clear();
+    const Span<const u64> words = m_flags.Words();
+    for (usize word_idx = 0u; word_idx < words.size(); ++word_idx) {
+        u64 bits = words[word_idx];
+        while (bits != 0u) {
+            const u32 bit = static_cast<u32>(std::countr_zero(bits));
+            const u32 flag_id = static_cast<u32>(word_idx * kBitsPerWord + bit);
+            dst.emplace_back(flag_id, true);
+            bits &= (bits - 1u);
+        }
+    }
+}
+
+void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) {
     auto& st = m_scenario_state;
     st.scenario_id = static_cast<u8>(m_active_scenario_id & kByteMask);
     st.step = static_cast<u8>(m_scene_step & kByteMask);
@@ -175,9 +194,10 @@ void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_m
     st.fade_busy = m_fade.active;
     st.message_busy = field != nullptr && field->dialogue_box.Active();
     st.battle_busy = ActiveSceneKind() == SceneKind::Battle;
-    m_scenario_host.state = st;
-    m_scenario_host.prim_emitter = &m_render.emitter;
-    m_scenario_host.actions.clear();
+    m_story_audio->scenario_host.state = st;
+    m_story_audio->scenario_host.prim_emitter = &m_render_subhost->scratch.emitter;
+    m_story_audio->scenario_host.actions.clear();
+    SyncScenarioFlagsFromBank();
 }
 
 void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
@@ -225,7 +245,7 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         return true;
     }
     case story::ScenarioAction::Kind::StartBattle: {
-        const auto foes = BuildScenarioBattleFoes(m_current_area, m_bosses, m_content, act.param_a);
+        const auto foes = BuildScenarioBattleFoes(m_current_area, m_story_audio->bosses, m_content, act.param_a);
         EnterBattle(static_cast<u16>(act.param_a), foes, true);
         return true;
     }
@@ -262,8 +282,8 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         ApplyStoryPartySetup(act.param_a);
         return false;
     case story::ScenarioAction::Kind::SetCellPalette:
-        m_render.emitter.CellSetPalette(static_cast<u16>(act.param_a), static_cast<u16>(act.param_b),
-                                        static_cast<u16>(act.param_c));
+        m_render_subhost->scratch.emitter.CellSetPalette(static_cast<u16>(act.param_a), static_cast<u16>(act.param_b),
+                                                         static_cast<u16>(act.param_c));
         return false;
     case story::ScenarioAction::Kind::ShakeCamera:
         if (field != nullptr && !m_enhanced.reduced_motion) {
@@ -282,13 +302,13 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
 }
 
 void SceneHost::ExecuteScenarioActions(FieldScene* field) {
-    m_scenario_state = m_scenario_host.state;
+    m_scenario_state = m_story_audio->scenario_host.state;
     m_scene_step = m_scenario_state.step;
     m_story.scene = m_scene_number;
     m_story.step = m_scene_step;
-    if (m_scenario_host.actions.empty()) return;
+    if (m_story_audio->scenario_host.actions.empty()) return;
 
-    const auto actions = m_scenario_host.actions;
+    const auto actions = m_story_audio->scenario_host.actions;
     for (const auto& act : actions) {
         if (ExecuteSingleScenarioAction(act, field)) return;
     }
@@ -315,14 +335,14 @@ void SceneHost::RunScenarioInit(u32 scenario_id) {
         SyncFieldPartyForms(*field);
     }
     SyncScenarioHostFromShell(field, 0u);
-    if (const auto* scen = m_scenarios.Find(scenario_id); scen != nullptr) {
-        scen->Init(m_scenario_host);
+    if (const auto* scen = m_story_audio->scenarios.Find(scenario_id); scen != nullptr) {
+        scen->Init(m_story_audio->scenario_host);
         ExecuteScenarioActions(field);
     }
 }
 
 void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
-    if (const auto* scen = m_scenarios.Find(m_active_scenario_id); scen != nullptr) {
+    if (const auto* scen = m_story_audio->scenarios.Find(m_active_scenario_id); scen != nullptr) {
         SyncScenarioHostFromShell(&field, pressed);
         const Vec3 lp = field.controller.Leader().position;
         const auto tx = static_cast<u16>(std::max(0.0f, std::floor(lp.x)));
@@ -330,23 +350,27 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
         if (tx != field.last_probe_tile_x || tz != field.last_probe_tile_z) {
             field.last_probe_tile_x = tx;
             field.last_probe_tile_z = tz;
-            (void)scen->Probe(m_scenario_host, tx, tz);
+            (void)scen->Probe(m_story_audio->scenario_host, tx, tz);
         }
-        scen->Tick(m_scenario_host);
+        scen->Tick(m_story_audio->scenario_host);
         ExecuteScenarioActions(&field);
         if (!std::holds_alternative<FieldScene>(m_scene)) return;
     }
-    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr) {
+    if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
         const Vec3 lp = field.controller.Leader().position;
         story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
         actx.frame_count = static_cast<u32>(m_tick_count);
         actx.player_cell_x = static_cast<i32>(std::floor(lp.x));
         actx.player_cell_y = static_cast<i32>(std::floor(lp.z));
-        actx.prim_emitter = &m_render.emitter;
+        actx.prim_emitter = &m_render_subhost->scratch.emitter;
         area_prog->Tick(actx);
         if (actx.camera_locked) {
-            field.controller.Camera().Reset(lp, actx.camera_yaw, actx.camera_pitch);
+            const PsxAngle12 yaw{actx.camera_yaw};
+            const PsxAngle12 pitch{actx.camera_pitch};
+            field.controller.Camera().ResetPrecise(
+                DVec3{static_cast<f64>(lp.x), static_cast<f64>(lp.y), static_cast<f64>(lp.z)}, yaw.ToRadians(),
+                pitch.ToRadians());
         }
     }
 }

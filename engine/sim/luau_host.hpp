@@ -33,7 +33,9 @@ using core::Span;
 using core::Str;
 using core::StrID;
 using core::StrView;
+using core::u32;
 using core::u64;
+using core::u8;
 using core::usize;
 using core::VirtualArena;
 
@@ -55,18 +57,77 @@ struct ModScriptSet {
     Str control_luau;
 };
 
+enum class PrototypeNodeKind : u8 {
+    Nil = 0,
+    Bool,
+    Number,
+    String,
+    Array,
+    Table,
+};
+
+struct PrototypeNode {
+    PrototypeNodeKind kind = PrototypeNodeKind::Nil;
+    bool bool_value = false;
+    f64 number_value = 0.0;
+    // Byte slice into PrototypeTree::string_pool for String nodes.
+    u32 str_offset = 0u;
+    u32 str_length = 0u;
+    // Element slice into PrototypeTree::array_items (Array) or PrototypeTree::table_entries (Table).
+    u32 child_offset = 0u;
+    u32 child_count = 0u;
+};
+
+struct PrototypeTableEntry {
+    u32 key_offset = 0u;
+    u32 key_length = 0u;
+    u32 value_node = 0u;
+};
+
+// Contiguous flat arena storing nested tables and arrays inside a PrototypeRecord without node-based maps.
+struct PrototypeTree {
+    std::vector<PrototypeNode> nodes{};
+    std::vector<u32> array_items{};
+    std::vector<PrototypeTableEntry> table_entries{};
+    Str string_pool{};
+
+    void Clear() noexcept {
+        nodes.clear();
+        array_items.clear();
+        table_entries.clear();
+        string_pool.clear();
+    }
+
+    [[nodiscard]] bool Empty() const noexcept { return nodes.empty(); }
+    [[nodiscard]] StrView ReadString(u32 offset, u32 length) const noexcept;
+    [[nodiscard]] StrView NodeString(const PrototypeNode& node) const noexcept;
+    [[nodiscard]] StrView EntryKey(const PrototypeTableEntry& entry) const noexcept;
+    [[nodiscard]] const PrototypeNode* NodeAt(u32 index) const noexcept;
+    [[nodiscard]] Span<const u32> ArrayItems(const PrototypeNode& node) const noexcept;
+    [[nodiscard]] Span<const PrototypeTableEntry> TableEntries(const PrototypeNode& node) const noexcept;
+    [[nodiscard]] const PrototypeNode* FindField(u32 table_node_index, StrView key) const noexcept;
+    [[nodiscard]] Opt<u32> FindFieldIndex(u32 table_node_index, StrView key) const noexcept;
+    void AppendString(StrView text, u32& out_offset, u32& out_length);
+    [[nodiscard]] u32 CloneSubtreeFrom(const PrototypeTree& src, u32 src_node_index);
+};
+
 struct PrototypeRecord {
     Str category;
     Str id;
     ankerl::unordered_dense::map<Str, f64> numbers;
     ankerl::unordered_dense::map<Str, Str> strings;
     ankerl::unordered_dense::map<Str, bool> flags;
+    // Top-level nested table/array fields map field name -> root node index in `tree`.
+    ankerl::unordered_dense::map<Str, u32> nested;
+    PrototypeTree tree{};
 
     // Indices into writers record the last pack that replaced this row or patched a field.
     std::vector<Str> writers;
     Opt<usize> replacement;
     ankerl::unordered_dense::map<Str, usize> edits;
     [[nodiscard]] StrView Writer(StrView field) const;
+    [[nodiscard]] Opt<u32> FindNestedIndex(StrView field) const noexcept;
+    [[nodiscard]] const PrototypeNode* FindNested(StrView field) const noexcept;
 };
 
 // Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.

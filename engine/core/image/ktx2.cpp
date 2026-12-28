@@ -1,4 +1,5 @@
 #include <engine/core/bytes.hpp>
+#include <engine/core/checked.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 
@@ -10,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace core::detail {
 
@@ -30,6 +32,10 @@ constexpr u32 kVkFormatB8G8R8A8Srgb = 50u;
 constexpr u8 kRgbChannels = 3u;
 constexpr u32 kCubemapFaceCount = 6u;
 constexpr u32 kMaxSupercompressionScheme = 3u;
+constexpr u32 kKtx2SupercompNone = 0u;
+constexpr u32 kKtx2SupercompZstd = 2u;
+constexpr u32 kMaxKtx2Layers = 2048u;
+constexpr u64 kMaxKtx2TotalUncompressedBytes = kDefaultMaxImagePixels * u64{kRgbaChannels};
 constexpr usize kKtx2MagicBytes = 12u;
 constexpr usize kKtx2HeaderBytes = 80u;
 constexpr usize kKtx2LevelEntryBytes = 24u;
@@ -68,12 +74,6 @@ struct KTX2UncompressedLayout {
     }
 }
 
-[[nodiscard]] bool CheckedMulU64(u64 a, u64 b, u64& out) noexcept {
-    if (a != 0u && b > std::numeric_limits<u64>::max() / a) return false;
-    out = a * b;
-    return true;
-}
-
 [[nodiscard]] bool Ktx2ExpectedLevelBytes(const DecodedKTX2Header& hdr, u32 level, u32 channels, u64& out) noexcept {
     const u64 width = std::max<u64>(1u, static_cast<u64>(hdr.pixel_width) >> level);
     const u64 height = std::max<u64>(1u, static_cast<u64>(hdr.pixel_height) >> level);
@@ -81,13 +81,13 @@ struct KTX2UncompressedLayout {
     const u64 layers = std::max(1u, hdr.layer_count);
     const u64 faces = std::max(1u, hdr.face_count);
 
-    u64 total = width;
-    if (!CheckedMulU64(total, height, total) || !CheckedMulU64(total, depth, total) ||
-        !CheckedMulU64(total, layers, total) || !CheckedMulU64(total, faces, total) ||
-        !CheckedMulU64(total, channels, total)) {
-        return false;
-    }
-    out = total;
+    auto total = core::CheckedMul(width, height);
+    if (total) total = core::CheckedMul(*total, depth);
+    if (total) total = core::CheckedMul(*total, layers);
+    if (total) total = core::CheckedMul(*total, faces);
+    if (total) total = core::CheckedMul(*total, static_cast<u64>(channels));
+    if (!total) return false;
+    out = *total;
     return true;
 }
 
@@ -112,20 +112,65 @@ void ExpandKtx2Rgba8(ByteSpan source, u64 pixel_count, KTX2UncompressedLayout la
 }
 [[nodiscard]] bool ValidateKtx2Header(const DecodedKTX2Header& hdr) noexcept {
     const u32 max_dimension = std::max({hdr.pixel_width, hdr.pixel_height, hdr.pixel_depth});
-    return ImageDimensionsAllowed(hdr.pixel_width, hdr.pixel_height) &&
-           (hdr.face_count <= 1u || hdr.face_count == kCubemapFaceCount) &&
+    return ImageDimensionsAllowed(hdr.pixel_width, hdr.pixel_height) && hdr.pixel_depth <= kDefaultMaxImageDimension &&
+           hdr.layer_count <= kMaxKtx2Layers && (hdr.face_count <= 1u || hdr.face_count == kCubemapFaceCount) &&
            hdr.supercompression_scheme <= kMaxSupercompressionScheme &&
            !std::cmp_greater(hdr.level_count, std::bit_width(max_dimension));
 }
 
+[[nodiscard]] bool ValidateKtx2LevelEntry(const DecodedKTX2Header& hdr, u32 level_index, KTX2UncompressedLayout layout,
+                                          const DecodedKTX2Level& lvl, usize level_table_end, usize raw_size,
+                                          u64& total_uncompressed) noexcept {
+    if (lvl.byte_offset < level_table_end || lvl.byte_offset > raw_size || lvl.byte_length == 0u ||
+        lvl.byte_length > raw_size - lvl.byte_offset) {
+        return false;
+    }
+    if (hdr.supercompression_scheme == kKtx2SupercompNone && lvl.uncompressed_byte_length != lvl.byte_length) {
+        return false;
+    }
+    if (hdr.supercompression_scheme == kKtx2SupercompZstd &&
+        (lvl.uncompressed_byte_length == 0u || lvl.uncompressed_byte_length > kMaxKtx2TotalUncompressedBytes)) {
+        return false;
+    }
+    if (hdr.supercompression_scheme == kKtx2SupercompNone || hdr.supercompression_scheme == kKtx2SupercompZstd) {
+        const auto next_total = core::CheckedAdd(total_uncompressed, lvl.uncompressed_byte_length);
+        if (!next_total || *next_total > kMaxKtx2TotalUncompressedBytes) return false;
+        total_uncompressed = *next_total;
+        if (layout.channels != 0u) {
+            u64 expected_bytes = 0u;
+            if (!Ktx2ExpectedLevelBytes(hdr, level_index, layout.channels, expected_bytes) ||
+                lvl.uncompressed_byte_length != expected_bytes ||
+                (hdr.supercompression_scheme == kKtx2SupercompNone && lvl.byte_length != expected_bytes)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] bool ValidateKtx2LevelNonOverlap(const std::vector<DecodedKTX2Level>& levels) {
+    if (levels.size() <= 1u) return true;
+    std::vector<std::pair<u64, u64>> spans;
+    spans.reserve(levels.size());
+    for (const auto& lvl : levels) {
+        const auto end = core::CheckedAdd(lvl.byte_offset, lvl.byte_length);
+        if (!end) return false;
+        spans.emplace_back(lvl.byte_offset, *end);
+    }
+    std::ranges::sort(spans);
+    for (usize i = 1u; i < spans.size(); ++i) {
+        if (spans[i].first < spans[i - 1u].second) return false;
+    }
+    return true;
+}
+
 [[nodiscard]] bool ParseKtx2Levels(ByteSpan raw, DecodedKTX2Header& hdr, KTX2UncompressedLayout layout) {
-    const bool validate_level_sizes =
-        layout.channels != 0u && (hdr.supercompression_scheme == 0u || hdr.supercompression_scheme == 2u);
     const u32 level_entries = std::max(1u, hdr.level_count);
     if (level_entries > (raw.size() - kKtx2HeaderBytes) / kKtx2LevelEntryBytes) return false;
     const usize level_table_end = kKtx2HeaderBytes + static_cast<usize>(level_entries) * kKtx2LevelEntryBytes;
 
     hdr.levels.reserve(level_entries);
+    u64 total_uncompressed = 0u;
     for (u32 i = 0; i < level_entries; ++i) {
         const usize off = kKtx2HeaderBytes + static_cast<usize>(i) * kKtx2LevelEntryBytes;
         const DecodedKTX2Level lvl{
@@ -133,21 +178,12 @@ void ExpandKtx2Rgba8(ByteSpan source, u64 pixel_count, KTX2UncompressedLayout la
             core::LoadLe<u64>(raw.data() + off + 8u),
             core::LoadLe<u64>(raw.data() + off + 16u),
         };
-        if (lvl.byte_offset < level_table_end || lvl.byte_offset > raw.size() || lvl.byte_length == 0 ||
-            lvl.byte_length > raw.size() - lvl.byte_offset) {
+        if (!ValidateKtx2LevelEntry(hdr, i, layout, lvl, level_table_end, raw.size(), total_uncompressed)) {
             return false;
-        }
-        if (validate_level_sizes) {
-            u64 expected_bytes = 0;
-            if (!Ktx2ExpectedLevelBytes(hdr, i, layout.channels, expected_bytes) ||
-                lvl.uncompressed_byte_length != expected_bytes ||
-                (hdr.supercompression_scheme == 0u && lvl.byte_length != expected_bytes)) {
-                return false;
-            }
         }
         hdr.levels.push_back(lvl);
     }
-    return true;
+    return ValidateKtx2LevelNonOverlap(hdr.levels);
 }
 
 [[nodiscard]] bool DecodeKtx2Level0Rgba8(ByteSpan raw, DecodedKTX2Header& hdr, KTX2UncompressedLayout layout) {

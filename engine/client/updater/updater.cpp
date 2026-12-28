@@ -1,6 +1,7 @@
 #include <engine/client/updater/updater.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/toml/toml.hpp>
 
 #include <algorithm>
@@ -19,10 +20,14 @@ using core::c8;
 using core::Expected;
 using core::i32;
 using core::i64;
+using core::IsAsciiDigit;
+using core::IsAsciiHex;
 using core::Opt;
 using core::Span;
 using core::Str;
 using core::StrView;
+using core::ToLowerAscii;
+using core::TrimAscii;
 using core::u32;
 using core::u64;
 using core::u8;
@@ -41,7 +46,6 @@ constexpr usize kMaxComponentIdChars = 64u;
 constexpr u8 kMinPrintableAscii = 0x20u;
 constexpr u8 kUtf8ContMask = 0xC0u;
 constexpr u8 kUtf8ContTag = 0x80u;
-constexpr u8 kAsciiCaseDelta = static_cast<u8>('a' - 'A');
 constexpr usize kXmlAmpSkip = 4u;
 constexpr usize kXmlLtGtSkip = 3u;
 constexpr usize kXmlQuotSkip = 5u;
@@ -50,35 +54,6 @@ constexpr usize kXmlNamedAposSkip = 5u;
 constexpr usize kXmlEntryOpenLen = 7u;
 constexpr usize kXmlEntryCloseLen = 8u;
 constexpr usize kMinAssetPrefixLen = 2u;
-
-[[nodiscard]] constexpr bool IsAsciiDigit(c8 ch) noexcept {
-    return ch >= '0' && ch <= '9';
-}
-
-[[nodiscard]] constexpr bool IsAsciiHex(c8 ch) noexcept {
-    return IsAsciiDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-}
-
-[[nodiscard]] constexpr c8 ToLowerAsciiChar(c8 ch) noexcept {
-    return (ch >= 'A' && ch <= 'Z') ? static_cast<c8>(static_cast<u8>(ch) + kAsciiCaseDelta) : ch;
-}
-
-[[nodiscard]] Str LowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const c8 ch : text) out.push_back(ToLowerAsciiChar(ch));
-    return out;
-}
-
-[[nodiscard]] constexpr bool IsAsciiSpace(c8 ch) noexcept {
-    return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
-}
-
-[[nodiscard]] StrView TrimAscii(StrView text) noexcept {
-    while (!text.empty() && IsAsciiSpace(text.front())) text.remove_prefix(1u);
-    while (!text.empty() && IsAsciiSpace(text.back())) text.remove_suffix(1u);
-    return text;
-}
 
 [[nodiscard]] StrView TrimHorizontalSpace(StrView text) noexcept {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1u);
@@ -299,7 +274,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
     const core::json::Value* assets_val = release_obj.find("assets");
     const auto* assets = assets_val != nullptr ? assets_val->AsArray() : nullptr;
     if (assets == nullptr) return;
-    const Str lower_target = LowerAscii(target_substr);
+    const Str lower_target = ToLowerAscii(target_substr);
     for (const core::json::Value& item : *assets) {
         const auto name = JsonString(item, "name");
         const auto url = JsonString(item, "browser_download_url");
@@ -310,7 +285,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
             .download_url = Str{*url},
             .size = size_val != nullptr ? size_val->AsU64().value_or(0u) : 0u,
         };
-        const Str lower_name = LowerAscii(asset.name);
+        const Str lower_name = ToLowerAscii(asset.name);
         if (out.checksum_url.empty() && (lower_name == "sha256sums.txt" || lower_name == "sha256sums")) {
             out.checksum_url = asset.download_url;
         }
@@ -517,7 +492,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
         return std::unexpected(std::format("component '{}' has unsafe destination '{}'", entry.id, entry.destination));
     }
     if (entry.kind == ComponentKind::Mod) {
-        if (entry.destination.find_first_of("/\\") != Str::npos || !LowerAscii(entry.destination).ends_with(".pk4")) {
+        if (entry.destination.find_first_of("/\\") != Str::npos || !ToLowerAscii(entry.destination).ends_with(".pk4")) {
             return std::unexpected(std::format("mod component '{}' destination must be a .pk4 filename", entry.id));
         }
     }
@@ -525,7 +500,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
 }
 
 [[nodiscard]] Expected<void, Str> ParseOptionalComponentFields(const core::toml::Table& table, ComponentEntry& entry) {
-    if (const auto target = table.GetString("target")) entry.target = LowerAscii(TrimAscii(*target));
+    if (const auto target = table.GetString("target")) entry.target = ToLowerAscii(TrimAscii(*target));
     if (const core::toml::Value* abi_val = table.find("abi_version"); abi_val != nullptr) {
         const auto abi = abi_val->AsI64();
         if (!abi || *abi <= 0 || !std::in_range<u32>(*abi)) {
@@ -574,7 +549,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
     }
     entry.version = std::move(*version);
     entry.url = std::move(*url);
-    entry.sha256 = LowerAscii(*sha);
+    entry.sha256 = ToLowerAscii(*sha);
     if (auto opt_res = ParseOptionalComponentFields(table, entry); !opt_res) {
         return std::unexpected(std::move(opt_res.error()));
     }
@@ -680,7 +655,7 @@ Str FormatPlayerChangelog(StrView raw_notes, usize max_chars) {
 }
 
 bool IsValidUpdateChannel(StrView channel) noexcept {
-    const Str lower = LowerAscii(TrimAscii(channel));
+    const Str lower = ToLowerAscii(TrimAscii(channel));
     return lower == "stable" || lower == "beta" || lower == "dev" || lower == "prerelease";
 }
 
@@ -704,7 +679,7 @@ bool IsAllowedUpdateUrl(StrView url, bool allow_custom_source) noexcept {
     const StrView authority = host_end == StrView::npos ? after_scheme : after_scheme.substr(0u, host_end);
     if (authority.empty() || authority.find('@') != StrView::npos) return false;
     if (allow_custom_source) return true;
-    const Str host = LowerAscii(authority);
+    const Str host = ToLowerAscii(authority);
     return host == "api.github.com" || host == "github.com" || host == "objects.githubusercontent.com" ||
            host == "release-assets.githubusercontent.com";
 }
@@ -715,7 +690,7 @@ bool IsValidSha256Hex(StrView hex) noexcept {
 
 bool VerifySha256Hex(ByteSpan data, StrView expected_hex) noexcept {
     if (!IsValidSha256Hex(expected_hex)) return false;
-    return core::Sha256Hex(data) == LowerAscii(expected_hex);
+    return core::Sha256Hex(data) == ToLowerAscii(expected_hex);
 }
 
 Opt<Str> ParseChecksumForAsset(StrView sums_text, StrView asset_name) {
@@ -730,13 +705,13 @@ Opt<Str> ParseChecksumForAsset(StrView sums_text, StrView asset_name) {
         if (name_pos == StrView::npos) continue;
         StrView file = line.substr(name_pos);
         if (file.starts_with('*')) file.remove_prefix(1u);
-        if (file == asset_name && IsValidSha256Hex(hash)) return LowerAscii(hash);
+        if (file == asset_name && IsValidSha256Hex(hash)) return ToLowerAscii(hash);
     }
     return std::nullopt;
 }
 
 Expected<ReleaseInfo, Str> ParseGitHubReleaseJson(StrView json, StrView target_substr, StrView channel) {
-    const Str norm_channel = channel.empty() ? Str{kDefaultUpdateChannel} : LowerAscii(TrimAscii(channel));
+    const Str norm_channel = channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(channel));
     auto parsed = core::json::ParseText(json);
     if (!parsed) return std::unexpected(std::format("release JSON parse failed: {}", parsed.error()));
 
@@ -758,7 +733,7 @@ Expected<ReleaseInfo, Str> ParseGitHubReleaseJson(StrView json, StrView target_s
 }
 
 Expected<ReleaseInfo, Str> ParseReleasesAtomXml(StrView xml, StrView tag_prefix, StrView channel) {
-    const Str norm_channel = channel.empty() ? Str{kDefaultUpdateChannel} : LowerAscii(TrimAscii(channel));
+    const Str norm_channel = channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(channel));
     Opt<ReleaseInfo> fallback;
     usize pos = 0u;
     for (usize count = 0u; count < kMaxAtomEntries; ++count) {
@@ -786,7 +761,7 @@ UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, StrView curre
         out.error = "update check requires a fetch callback";
         return out;
     }
-    const Str channel = config.channel.empty() ? Str{kDefaultUpdateChannel} : LowerAscii(TrimAscii(config.channel));
+    const Str channel = config.channel.empty() ? Str{kDefaultUpdateChannel} : ToLowerAscii(TrimAscii(config.channel));
     if (!IsValidUpdateChannel(channel)) {
         out.error = std::format("invalid update channel '{}'", channel);
         return out;
@@ -820,7 +795,7 @@ UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, StrView curre
         return out;
     }
 
-    const Str target = LowerAscii(TrimAscii(config.target));
+    const Str target = ToLowerAscii(TrimAscii(config.target));
     const StrView target_substr = (target.empty() || target == kDefaultUpdateTarget) ? StrView{} : StrView{target};
     auto parsed = ParseGitHubReleaseJson(resp.body, target_substr, channel);
     if (!parsed) {
@@ -838,7 +813,7 @@ UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, StrView curre
 }
 
 Opt<ComponentKind> ParseComponentKind(StrView text) noexcept {
-    const Str lower = LowerAscii(TrimAscii(text));
+    const Str lower = ToLowerAscii(TrimAscii(text));
     if (lower == "engine") return ComponentKind::Engine;
     if (lower == "game_module" || lower == "game-module" || lower == "module") return ComponentKind::GameModule;
     if (lower == "assets" || lower == "asset") return ComponentKind::Assets;
@@ -857,7 +832,7 @@ Expected<ComponentManifest, Str> ParseComponentManifestToml(StrView toml_text) {
         }
         out.schema = static_cast<i32>(*schema);
     }
-    if (const auto channel = parsed->GetString("channel")) out.channel = LowerAscii(TrimAscii(*channel));
+    if (const auto channel = parsed->GetString("channel")) out.channel = ToLowerAscii(TrimAscii(*channel));
 
     const core::toml::Array* components = parsed->GetArray("components");
     if (components == nullptr) return out;
@@ -877,7 +852,7 @@ ComponentUpdatePlan PlanComponentUpdates(const ComponentManifest& manifest, Span
                                          StrView target_triple, Span<const StrView> selected_ids,
                                          Span<const ComponentKind> selected_kinds) {
     ComponentUpdatePlan plan{.ok = true, .error = {}, .items = {}};
-    const Str lower_target = LowerAscii(TrimAscii(target_triple));
+    const Str lower_target = ToLowerAscii(TrimAscii(target_triple));
 
     for (const ComponentEntry& entry : manifest.components) {
         if (!MatchesComponentFilter(entry, lower_target, selected_ids, selected_kinds)) continue;
@@ -888,7 +863,7 @@ ComponentUpdatePlan PlanComponentUpdates(const ComponentManifest& manifest, Span
         }
         const i32 cmp = CompareVersions(entry.version, existing->version);
         if (cmp < 0) continue;
-        if (cmp == 0 && LowerAscii(existing->sha256) == entry.sha256) continue;
+        if (cmp == 0 && ToLowerAscii(existing->sha256) == entry.sha256) continue;
         const ComponentPlanAction action = cmp > 0 ? ComponentPlanAction::Upgrade : ComponentPlanAction::Repair;
         plan.items.push_back({.entry = entry, .action = action, .installed_version = existing->version});
     }

@@ -1,15 +1,20 @@
 // SDL_GPU buffer and texture resource creation, destruction, and upload enqueue.
+#include <engine/core/checked.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "internal.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace rhi {
 
-using namespace detail;
+using namespace internal;
 
 namespace {
+
+constexpr u32 kIndexStride16Bytes = 2u;
+constexpr u32 kIndexStride32Bytes = 4u;
 
 [[nodiscard]] SDL_GPUBufferUsageFlags ToSdlBufferUsage(BufferUsage usage) noexcept {
     switch (usage) {
@@ -30,22 +35,41 @@ namespace {
     return SDL_GPU_BUFFERUSAGE_VERTEX;
 }
 
+[[nodiscard]] SDL_GPUTextureUsageFlags BuildSdlTextureUsage(const TextureDesc& desc) noexcept {
+    if (IsDepthTextureFormat(desc.format)) {
+        return SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    }
+    SDL_GPUTextureUsageFlags usage = 0u;
+    if (desc.render_target) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    if (desc.sampled) usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    if (desc.storage) usage |= SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+    if (desc.storage_read) usage |= SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ;
+    if (usage == 0u) usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    return usage;
+}
+
 } // namespace
 
-SDL_GPUTextureFormat detail::ToSdlTextureFormat(TextureFormat fmt) noexcept {
+SDL_GPUTextureFormat internal::ToSdlTextureFormat(TextureFormat fmt) noexcept {
     switch (fmt) {
     case TextureFormat::RGBA8Unorm:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    case TextureFormat::RGBA8UnormSrgb:
+        return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
     case TextureFormat::RGBA16Float:
         return SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
     case TextureFormat::RGB10A2Unorm:
         return SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;
     case TextureFormat::D32Float:
         return SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    case TextureFormat::D24Unorm:
+        return SDL_GPU_TEXTUREFORMAT_D24_UNORM;
     case TextureFormat::R32Uint:
         return SDL_GPU_TEXTUREFORMAT_R32_UINT;
     case TextureFormat::BGRA8Unorm:
         return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+    case TextureFormat::BGRA8UnormSrgb:
+        return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
     case TextureFormat::R8Unorm:
         return SDL_GPU_TEXTUREFORMAT_R8_UNORM;
     case TextureFormat::R11G11B10Float:
@@ -54,13 +78,13 @@ SDL_GPUTextureFormat detail::ToSdlTextureFormat(TextureFormat fmt) noexcept {
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }
 
-void detail::InvalidateBufferContent(BufferRecord& rec) noexcept {
+void internal::InvalidateBufferContent(BufferRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
 }
 
-void detail::InvalidateTextureContent(TextureRecord& rec) noexcept {
+void internal::InvalidateTextureContent(TextureRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
@@ -68,8 +92,7 @@ void detail::InvalidateTextureContent(TextureRecord& rec) noexcept {
 
 BufferHandle Device::CreateBuffer(const BufferDesc& desc) {
     if (desc.usage == BufferUsage::Index) {
-        constexpr u32 kIndexStride32Bytes = 4u;
-        if ((desc.stride != 2u && desc.stride != kIndexStride32Bytes) || desc.size == 0u ||
+        if ((desc.stride != kIndexStride16Bytes && desc.stride != kIndexStride32Bytes) || desc.size == 0u ||
             (desc.size % desc.stride) != 0u) {
             return {};
         }
@@ -100,27 +123,54 @@ void Device::DestroyBuffer(BufferHandle h) {
 }
 
 bool Device::Valid(BufferHandle h) const noexcept {
-    return m_impl->buffers.Alive(detail::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
+    return m_impl->buffers.Alive(internal::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
     if (m_impl->gpu == nullptr || data.empty()) return false;
-    auto* rec = m_impl->buffers.get(detail::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
+    if (data.size() > kMaxSingleUploadBytes) {
+        ++m_impl->upload_stats.uploads_rejected;
+        return false;
+    }
+    auto* rec = m_impl->buffers.get(internal::ResourcePool<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
 
-    const u64 hash = detail::ContentHash64(data);
+    const u64 hash = internal::ContentHash64(data);
     if (rec->has_content && rec->content_size == data.size() && rec->content_hash == hash) {
         ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;
     }
 
-    u32 off = 0u;
-    if (!m_impl->AppendStagingBytes(data, off)) return false;
+    // Chunk oversized buffer uploads to stay within the 16 MiB retained staging cap.
+    usize offset = 0u;
+    while (offset < data.size()) {
+        const usize chunk_len = std::min<usize>(data.size() - offset, Impl::kMaxRetainedStagingBytes);
+        u32 staging_off = 0u;
+        SDL_GPUTransferBuffer* src_buf = nullptr;
+        if (!m_impl->AppendStagingBytes(data.subspan(offset, chunk_len), staging_off, src_buf)) {
+            InvalidateBufferContent(*rec);
+            return false;
+        }
+        const bool cycle_dst = (offset == 0u && chunk_len == data.size());
+        m_impl->pending_uploads.push_back(PendingUpload{false,
+                                                        h,
+                                                        {},
+                                                        src_buf,
+                                                        staging_off,
+                                                        static_cast<u32>(chunk_len),
+                                                        static_cast<u32>(offset),
+                                                        0u,
+                                                        0u,
+                                                        0u,
+                                                        0u,
+                                                        cycle_dst,
+                                                        0u});
+        offset += chunk_len;
+    }
     rec->content_hash = hash;
     rec->content_size = data.size();
     rec->has_content = true;
 
-    m_impl->pending_uploads.push_back(PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, true});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();
 }
@@ -128,6 +178,10 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
     if (desc.width == 0u || desc.height == 0u || desc.width > m_impl->max_texture_dim ||
         desc.height > m_impl->max_texture_dim) {
+        return {};
+    }
+    // SDL_GPUTextureUsageFlags explicitly forbids combining SAMPLER with COMPUTE_STORAGE_READ.
+    if (!IsDepthTextureFormat(desc.format) && desc.sampled && desc.storage_read) {
         return {};
     }
     SDL_GPUTexture* gpu_tex = nullptr;
@@ -140,18 +194,7 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
         info.layer_count_or_depth = 1u;
         info.num_levels = desc.mip_levels > 0u ? desc.mip_levels : 1u;
         info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        if (desc.format == TextureFormat::D32Float) {
-            info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-        } else {
-            SDL_GPUTextureUsageFlags usage = 0u;
-            if (desc.render_target) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-            if (desc.sampled) usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
-            if (desc.storage) {
-                usage |= SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
-            }
-            if (usage == 0u) usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-            info.usage = usage;
-        }
+        info.usage = BuildSdlTextureUsage(desc);
         gpu_tex = SDL_CreateGPUTexture(m_impl->gpu, &info);
     }
     if (gpu_tex == nullptr) return {};
@@ -163,7 +206,7 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
 }
 
 void Device::DestroyTexture(TextureHandle h) {
-    const auto raw = detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation};
+    const auto raw = internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation};
     if (auto* rec = m_impl->textures.get(raw)) {
         if (rec->owns_gpu_tex) {
             if (m_impl->gpu != nullptr && rec->gpu_tex != nullptr) {
@@ -177,47 +220,91 @@ void Device::DestroyTexture(TextureHandle h) {
 }
 
 bool Device::Valid(TextureHandle h) const noexcept {
-    return m_impl->textures.Alive(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
+    return m_impl->textures.Alive(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
 }
 
 ResourceState Device::TextureState(TextureHandle h) const noexcept {
-    const auto* rec = m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
+    const auto* rec = m_impl->textures.get(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
 bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
     if (m_impl->gpu == nullptr) return false;
-    auto* rec = m_impl->textures.get(detail::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
+    auto* rec = m_impl->textures.get(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || rec->desc.format != format) return false;
-    const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
-    const u64 pixels = u64{rec->desc.width} * rec->desc.height;
-    if (pixels == 0u || pixels > std::numeric_limits<u32>::max() / bytes_per_pixel) return false;
-    const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
-    if (bytes.size() != expected) return false;
+    const u32 bpp = format == TextureFormat::R8Unorm ? kR8BytesPerPixel : kRgbaBytesPerPixel;
+    const TextureRegionUpload full{0u, 0u, rec->desc.width, rec->desc.height};
+    if (!ValidTextureRegion(rec->desc, full, bpp, bytes.size())) return false;
+    if (bytes.size() > kMaxSingleUploadBytes) {
+        ++m_impl->upload_stats.uploads_rejected;
+        return false;
+    }
 
-    const u64 hash = detail::ContentHash64(bytes);
-    if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
+    const u64 hash = internal::ContentHash64(bytes);
+    if (rec->has_content && rec->content_size == bytes.size() && rec->content_hash == hash) {
         ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;
     }
 
     u32 off = 0u;
     u32 pixels_per_row = rec->desc.width;
-    if (!m_impl->AppendStagingTexture(bytes, rec->desc.width, rec->desc.height, bytes_per_pixel, off, pixels_per_row)) {
+    SDL_GPUTransferBuffer* src_buf = nullptr;
+    if (!m_impl->AppendStagingTexture(bytes, rec->desc.width, rec->desc.height, bpp, off, pixels_per_row, src_buf)) {
         return false;
     }
     rec->content_hash = hash;
-    rec->content_size = expected;
+    rec->content_size = bytes.size();
     rec->has_content = true;
 
     m_impl->pending_uploads.push_back(PendingUpload{true,
                                                     {},
                                                     h,
+                                                    src_buf,
                                                     off,
-                                                    static_cast<u32>(expected),
+                                                    static_cast<u32>(bytes.size()),
+                                                    0u,
+                                                    0u,
+                                                    0u,
                                                     rec->desc.width,
                                                     rec->desc.height,
                                                     rec->desc.mip_levels == 1u,
+                                                    pixels_per_row});
+    if (m_impl->upload_batch_active) return true;
+    return m_impl->FlushUploads();
+}
+
+bool Device::UploadPixelRegion(TextureHandle h, TextureFormat format, const TextureRegionUpload& region,
+                               ByteSpan bytes) {
+    if (m_impl->gpu == nullptr) return false;
+    auto* rec = m_impl->textures.get(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr || rec->desc.format != format) return false;
+    const u32 bpp = format == TextureFormat::R8Unorm ? kR8BytesPerPixel : kRgbaBytesPerPixel;
+    if (!ValidTextureRegion(rec->desc, region, bpp, bytes.size())) return false;
+    if (bytes.size() > kMaxSingleUploadBytes) {
+        ++m_impl->upload_stats.uploads_rejected;
+        return false;
+    }
+
+    u32 off = 0u;
+    u32 pixels_per_row = region.width;
+    SDL_GPUTransferBuffer* src_buf = nullptr;
+    if (!m_impl->AppendStagingTexture(bytes, region.width, region.height, bpp, off, pixels_per_row, src_buf)) {
+        return false;
+    }
+    // Partial destination-offset upload must retain unchanged pixels (cycle_dst = false) and invalidate full hash.
+    InvalidateTextureContent(*rec);
+    m_impl->pending_uploads.push_back(PendingUpload{true,
+                                                    {},
+                                                    h,
+                                                    src_buf,
+                                                    off,
+                                                    static_cast<u32>(bytes.size()),
+                                                    0u,
+                                                    region.dst_x,
+                                                    region.dst_y,
+                                                    region.width,
+                                                    region.height,
+                                                    false,
                                                     pixels_per_row});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();

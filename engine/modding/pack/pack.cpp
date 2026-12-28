@@ -46,17 +46,16 @@ namespace {
     if (node == nullptr && &root != &section) {
         node = root.get("format_version");
     }
-    if (node == nullptr) return 1u;
+    if (node == nullptr) return kPackFormatVersion;
 
     const toml::value<i64>* integer = node->as_integer();
     if (integer == nullptr) {
-        return std::unexpected(PackError{"'format_version' must be an integer (1 or 2)"});
+        return std::unexpected(PackError{"'format_version' must be integer 1"});
     }
-    const i64 value = integer->get();
-    if (value != 1 && value != 2) {
-        return std::unexpected(PackError{"unsupported pack 'format_version'; expected 1 or 2"});
+    if (std::cmp_not_equal(integer->get(), kPackFormatVersion)) {
+        return std::unexpected(PackError{"unsupported pack 'format_version'; expected 1"});
     }
-    return static_cast<u32>(value);
+    return kPackFormatVersion;
 }
 
 [[nodiscard]] Expected<std::vector<Str>, PackError> ParseCapabilities(const toml::table& tbl) {
@@ -109,23 +108,6 @@ namespace {
     return {};
 }
 
-[[nodiscard]] Expected<void, PackError> ParsePackV2Fields(const toml::table& root, const toml::table& section,
-                                                          PackManifest& manifest) {
-    auto format_version = ParseFormatVersion(root, section);
-    if (!format_version) return std::unexpected(format_version.error());
-
-    auto capabilities = ParseCapabilities(section);
-    if (!capabilities) return std::unexpected(capabilities.error());
-
-    auto content_digest = ParseContentDigest(section);
-    if (!content_digest) return std::unexpected(content_digest.error());
-
-    manifest.format_version = *format_version;
-    manifest.capabilities = std::move(*capabilities);
-    manifest.content_digest = std::move(*content_digest);
-    return {};
-}
-
 } // namespace
 
 Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text) {
@@ -168,9 +150,16 @@ Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text) {
     if (auto rel = ParsePackRelations(root, *section, manifest); !rel) {
         return std::unexpected(rel.error());
     }
-    if (auto v2 = ParsePackV2Fields(root, *section, manifest); !v2) {
-        return std::unexpected(v2.error());
-    }
+    auto format_version = ParseFormatVersion(root, *section);
+    if (!format_version) return std::unexpected(format_version.error());
+    auto capabilities = ParseCapabilities(*section);
+    if (!capabilities) return std::unexpected(capabilities.error());
+    auto content_digest = ParseContentDigest(*section);
+    if (!content_digest) return std::unexpected(content_digest.error());
+
+    manifest.format_version = *format_version;
+    manifest.capabilities = std::move(*capabilities);
+    manifest.content_digest = std::move(*content_digest);
     return manifest;
 }
 

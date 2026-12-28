@@ -1,13 +1,15 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/fs/files.hpp>
 #include <engine/core/iso/mount.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/name_table.hpp>
 
+#include "../fs/backend.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <optional>
 #include <sstream>
@@ -79,29 +81,15 @@ struct IsoEntry {
     bool mode2_stream = false;
 };
 
-[[nodiscard]] std::string LowercaseAscii(std::string_view text) {
-    std::string out(text);
-    for (char& ch : out) {
-        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    return out;
-}
-
-[[nodiscard]] std::string_view TrimAscii(std::string_view text) noexcept {
-    while (!text.empty() && std::isspace(static_cast<u8>(text.front()))) text.remove_prefix(1u);
-    while (!text.empty() && std::isspace(static_cast<u8>(text.back()))) text.remove_suffix(1u);
-    return text;
-}
-
 [[nodiscard]] std::optional<std::string> ParseCueFileLine(std::string_view line) {
     constexpr std::string_view kFileKeyword = "file";
-    const std::string_view trimmed = TrimAscii(line);
+    const std::string_view trimmed = core::TrimAscii(line);
     if (trimmed.size() < kFileKeyword.size() + 1u ||
-        LowercaseAscii(trimmed.substr(0u, kFileKeyword.size())) != kFileKeyword ||
-        !std::isspace(static_cast<u8>(trimmed[kFileKeyword.size()]))) {
+        !core::EqualsIgnoreCaseAscii(trimmed.substr(0u, kFileKeyword.size()), kFileKeyword) ||
+        !core::IsAsciiSpace(trimmed[kFileKeyword.size()])) {
         return std::nullopt;
     }
-    const std::string_view rest = TrimAscii(trimmed.substr(kFileKeyword.size()));
+    const std::string_view rest = core::TrimAscii(trimmed.substr(kFileKeyword.size()));
     if (rest.empty()) return std::nullopt;
     if (rest.front() == '"') {
         const usize q2 = rest.find('"', 1u);
@@ -109,7 +97,7 @@ struct IsoEntry {
         return std::nullopt;
     }
     usize end = 0u;
-    while (end < rest.size() && !std::isspace(static_cast<u8>(rest[end]))) ++end;
+    while (end < rest.size() && !core::IsAsciiSpace(rest[end])) ++end;
     if (end == 0u) return std::nullopt;
     return std::string(rest.substr(0u, end));
 }
@@ -129,35 +117,86 @@ struct IsoEntry {
     return std::nullopt;
 }
 
-[[nodiscard]] std::optional<fs::path> FindChildCaseInsensitive(const fs::path& folder, const fs::path& name) {
-    std::error_code ec;
-    auto direct = folder / name;
-    if (fs::exists(direct, ec)) return direct;
-    const std::string wanted = LowercaseAscii(PathToUtf8(name));
-    std::optional<fs::path> match;
-    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-        if (LowercaseAscii(PathToUtf8(it->path().filename())) != wanted) continue;
-        if (match) return std::nullopt;
-        match = it->path();
+struct ResolvedCueTarget {
+    backend::directory_handle parent_dir;
+    std::string filename;
+    fs::path full_path;
+};
+
+[[nodiscard]] std::expected<std::vector<std::string>, VfsError> ParseCueRelativeComponents(std::string_view raw) {
+    if (raw.empty() || raw.contains('\0') || raw.contains(':')) return std::unexpected(VfsError::InvalidPath);
+    std::string normalized(raw);
+    std::ranges::replace(normalized, '\\', '/');
+    if (normalized.front() == '/' || normalized.back() == '/') return std::unexpected(VfsError::InvalidPath);
+
+    std::vector<std::string> parts;
+    usize start = 0u;
+    for (;;) {
+        const usize slash = normalized.find('/', start);
+        const usize end = slash == std::string::npos ? normalized.size() : slash;
+        const std::string_view part = std::string_view{normalized}.substr(start, end - start);
+        if (part.empty() || part == "." || part == "..") return std::unexpected(VfsError::InvalidPath);
+        parts.emplace_back(part);
+        if (slash == std::string::npos) break;
+        start = slash + 1u;
     }
-    return ec ? std::nullopt : match;
+    return parts;
 }
 
-[[nodiscard]] std::optional<fs::path> ResolveCueTarget(const fs::path& cue_path, std::string name) {
-    std::ranges::replace(name, '\\', '/');
-    const fs::path relative = PathFromUtf8(name);
-    if (relative.empty()) return std::nullopt;
-    const fs::path root = cue_path.has_parent_path() ? cue_path.parent_path() : fs::path(".");
-    std::error_code ec;
-    if (fs::path exact = root / relative; fs::is_regular_file(exact, ec)) return exact;
-    fs::path current = root;
-    for (const auto& part : relative) {
-        const auto next = FindChildCaseInsensitive(current, part);
-        if (!next) return FindChildCaseInsensitive(root, relative.filename());
-        current = *next;
+[[nodiscard]] std::expected<std::string, VfsError>
+FindChildCaseInsensitiveRooted(const backend::directory_handle& dir, std::string_view wanted, bool want_dir) {
+    if (const auto exact = backend::StatEntry(dir, wanted); exact) {
+        if (exact->reparse) return std::unexpected(VfsError::Denied);
+        if (want_dir ? exact->directory : exact->regular) return std::string(wanted);
+        return std::unexpected(VfsError::Denied);
+    } else if (exact.error() != VfsError::NotFound) {
+        return std::unexpected(exact.error());
     }
-    if (!fs::is_regular_file(current, ec)) return std::nullopt;
-    return current;
+
+    const std::string lowered = core::ToLowerAscii(wanted);
+    std::optional<std::string> match;
+    bool saw_reparse = false;
+    const auto walked = backend::ForEachEntry(
+        dir, [&](std::string_view entry_name, const backend::EntryStatus& status) -> std::expected<void, VfsError> {
+            if (!core::EqualsIgnoreCaseAscii(entry_name, lowered)) return {};
+            if (status.reparse) {
+                saw_reparse = true;
+                return {};
+            }
+            if (!(want_dir ? status.directory : status.regular)) return {};
+            if (match) return std::unexpected(VfsError::Ambiguous);
+            match = std::string(entry_name);
+            return {};
+        });
+    if (!walked) return std::unexpected(walked.error());
+    if (match) return *match;
+    if (saw_reparse) return std::unexpected(VfsError::Denied);
+    return std::unexpected(VfsError::NotFound);
+}
+
+[[nodiscard]] std::expected<ResolvedCueTarget, VfsError> ResolveCueTarget(const fs::path& cue_path,
+                                                                          std::string_view name) {
+    auto parts = ParseCueRelativeComponents(name);
+    if (!parts) return std::unexpected(parts.error());
+
+    const fs::path root = cue_path.has_parent_path() ? cue_path.parent_path() : fs::path(".");
+    auto current = backend::OpenRoot(root, backend::RootAccess::Read);
+    if (!current) return std::unexpected(current.error());
+
+    fs::path resolved_path = root;
+    for (usize i = 0u; i + 1u < parts->size(); ++i) {
+        auto matched = FindChildCaseInsensitiveRooted(*current, (*parts)[i], true);
+        if (!matched) return std::unexpected(matched.error());
+        auto next = backend::OpenDirectory(*current, *matched);
+        if (!next) return std::unexpected(next.error());
+        current = std::move(*next);
+        resolved_path /= PathFromUtf8(*matched);
+    }
+
+    auto leaf = FindChildCaseInsensitiveRooted(*current, parts->back(), false);
+    if (!leaf) return std::unexpected(leaf.error());
+    resolved_path /= PathFromUtf8(*leaf);
+    return ResolvedCueTarget{std::move(*current), std::move(*leaf), std::move(resolved_path)};
 }
 
 [[nodiscard]] std::expected<PvdInfo, VfsError> ProbePvd(const ByteSource& backing) {
@@ -252,7 +291,7 @@ struct IsoIndexer {
 
         std::string full_path(parent);
         if (!full_path.empty()) full_path += '/';
-        full_path += LowercaseAscii(name);
+        full_path += core::ToLowerAscii(name);
 
         const auto lba = ReadLe<u32>(data, kDirExtentLbaOffset);
         const auto size = ReadLe<u32>(data, kDirDataLengthOffset);
@@ -431,13 +470,16 @@ std::expected<IsoSectorLayout, VfsError> DetectIsoLayout(const ByteSource& backi
 }
 
 std::expected<fs::path, VfsError> ResolveCueTrackPath(const fs::path& cue_path) {
+    if (!core::EqualsIgnoreCaseAscii(PathToUtf8(cue_path.extension()), ".cue")) {
+        return std::unexpected(VfsError::InvalidPath);
+    }
     auto file = OpenFileSource(cue_path);
     if (!file) return std::unexpected(file.error());
     auto track_name = ParseCueFirstTrack(**file);
     if (!track_name) return std::unexpected(VfsError::Corrupt);
-    auto resolved = ResolveCueTarget(cue_path, std::move(*track_name));
-    if (!resolved) return std::unexpected(VfsError::NotFound);
-    return *resolved;
+    auto resolved = ResolveCueTarget(cue_path, *track_name);
+    if (!resolved) return std::unexpected(resolved.error());
+    return std::move(resolved->full_path);
 }
 
 std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(std::shared_ptr<const ByteSource> backing,
@@ -475,19 +517,17 @@ std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(std::shared_p
 }
 
 std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(const fs::path& path) {
-    const std::string ext = LowercaseAscii(PathToUtf8(path.extension()));
-    fs::path image_path = path;
-    auto file = OpenFileSource(image_path);
+    const std::string ext = core::ToLowerAscii(PathToUtf8(path.extension()));
+    auto file = OpenFileSource(path);
     if (!file) return std::unexpected(file.error());
 
-    if (auto track_name = ParseCueFirstTrack(**file)) {
-        auto resolved = ResolveCueTarget(image_path, std::move(*track_name));
-        if (!resolved) return std::unexpected(VfsError::NotFound);
-        image_path = std::move(*resolved);
-        file = OpenFileSource(image_path);
+    if (ext == ".cue") {
+        auto track_name = ParseCueFirstTrack(**file);
+        if (!track_name) return std::unexpected(VfsError::Corrupt);
+        auto resolved = ResolveCueTarget(path, *track_name);
+        if (!resolved) return std::unexpected(resolved.error());
+        file = backend::OpenFile(resolved->parent_dir, resolved->filename);
         if (!file) return std::unexpected(file.error());
-    } else if (ext == ".cue") {
-        return std::unexpected(VfsError::Corrupt);
     }
 
     std::shared_ptr<const ByteSource> shared_backing(std::move(*file));

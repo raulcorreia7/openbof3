@@ -1,4 +1,6 @@
+#include <engine/client/shader_library.hpp>
 #include <engine/core/quad_geometry.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include "../render/renderer_internal.hpp"
 
@@ -11,7 +13,7 @@
 namespace {
 
 using namespace client;
-using namespace client::detail;
+using namespace client::internal;
 using namespace core;
 using namespace sim;
 
@@ -39,7 +41,7 @@ TEST_CASE("renderer: quad_capacity reflects 4-vertex indexed quad budget") {
 
 TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expansion") {
     Scene scene;
-    CHECK(scene.empty());
+    CHECK(scene.Empty());
 
     RenderFrameOutput frame;
     const Vec4 q0_color{0.2f, 0.4f, 0.6f, 0.8f};
@@ -60,7 +62,7 @@ TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expans
                                        .blend = BlendMode::QuarterAdditive});
 
     REQUIRE(scene.Geometry(frame, {}));
-    CHECK_FALSE(scene.empty());
+    CHECK_FALSE(scene.Empty());
     CHECK(scene.vertices.empty());
     CHECK(scene.static_vertices.empty());
     CHECK(scene.quad_vertices.size() == kTwoQuads * core::kQuadVertexCount);
@@ -120,9 +122,7 @@ TEST_CASE("scene: dynamic triangles and quads on same layer stay separate and or
     CHECK(scene.quad_vertices.size() == kTwoQuads * core::kQuadVertexCount);
 
     REQUIRE(scene.batches.size() == 2u);
-    std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
-        return std::tuple{batch.layer, !batch.depth_write, !batch.use_static_vb, batch.order};
-    });
+    SortSceneBatches(scene);
     CHECK_FALSE(scene.batches[0].indexed_quads);
     CHECK(scene.batches[0].count == kTriangleVertexCount);
     CHECK(scene.batches[1].indexed_quads);
@@ -436,21 +436,191 @@ TEST_CASE("renderer: ClampRenderExtentToLimit preserves aspect ratio under max t
     CHECK(ClampRenderExtentToLimit(UVec2{1280u, 720u}, 0u) == UVec2{1280u, 720u});
 }
 
-TEST_CASE("renderer: Texture::resize clears stale size on failed allocation and recovers cleanly") {
+TEST_CASE("renderer: Texture::Resize clears stale size on failed allocation and recovers cleanly") {
     Device device;
     if (!device.IsReady()) return;
     const rhi::DeviceCapabilities caps = Device::Capabilities();
 
     Texture tex{};
-    CHECK_FALSE(tex.resize(device, UVec2{caps.max_texture_dim + 1u, 16u}, true));
+    CHECK_FALSE(tex.Resize(device, UVec2{caps.max_texture_dim + 1u, 16u}, true));
     CHECK_FALSE(tex.handle.Valid());
     CHECK(tex.size == UVec2{0u, 0u});
 
-    REQUIRE(tex.resize(device, UVec2{16u, 16u}, true));
+    REQUIRE(tex.Resize(device, UVec2{16u, 16u}, true));
     CHECK(tex.handle.Valid());
     CHECK(tex.size == UVec2{16u, 16u});
     device.DestroyTexture(tex.handle);
     tex.handle = {};
+}
+
+TEST_CASE("scene: alternating translucent + fade ordering, 32-bit layers, and opaque-only range sort") {
+    Scene scene;
+    const auto make_batch = [&](i32 layer, u32 order, bool opaque, u32 tex_idx,
+                                sim::BlendMode blend = BlendMode::Alpha) {
+        Batch b{};
+        b.layer = layer;
+        b.image = TextureHandle{tex_idx, 1u};
+        b.start = static_cast<usize>(order) * 3u;
+        b.count = 3u;
+        b.blend = blend;
+        b.depth_test = opaque;
+        b.depth_write = opaque;
+        b.use_nearest_sampler = true;
+        b.reorderable_opaque = IsReorderableOpaqueBatch(blend, opaque, opaque, false, false);
+        b.order = order;
+        return b;
+    };
+
+    // 1. Alternating translucent + opaque + fade on the SAME layer (layer 20 > 15 to prove no 4-bit truncation!):
+    //    Translucent(0) -> Opaque(1) -> Translucent(2) -> Fade(3) -> Translucent(4).
+    //    Exact submission order MUST be preserved; opaque(1) must NOT jump ahead of translucent(0),
+    //    and fade(3) must stay strictly between translucent(2) and translucent(4).
+    scene.batches = {
+        make_batch(20, 0u, false, 1u, BlendMode::Alpha),
+        make_batch(20, 1u, true, 2u, BlendMode::Alpha),
+        make_batch(20, 2u, false, 3u, BlendMode::Additive),
+        make_batch(20, 3u, false, 0u, BlendMode::Alpha), // screen fade
+        make_batch(20, 4u, false, 4u, BlendMode::Alpha),
+    };
+    SortSceneBatches(scene);
+    REQUIRE(scene.batches.size() == 5u);
+    CHECK(scene.batches[0].order == 0u);
+    CHECK(scene.batches[1].order == 1u);
+    CHECK(scene.batches[2].order == 2u);
+    CHECK(scene.batches[3].order == 3u);
+    CHECK(scene.batches[4].order == 4u);
+
+    // 2. Full signed 32-bit layers (negative, >15, >1000) sort accurately without 4-bit wrap.
+    scene.batches = {
+        make_batch(1024, 0u, false, 1u),
+        make_batch(-5, 1u, false, 2u),
+        make_batch(16, 2u, false, 3u),
+        make_batch(0, 3u, false, 4u),
+    };
+    SortSceneBatches(scene);
+    CHECK(scene.batches[0].layer == -5);
+    CHECK(scene.batches[1].layer == 0);
+    CHECK(scene.batches[2].layer == 16);
+    CHECK(scene.batches[3].layer == 1024);
+
+    // 3. Contiguous reorderable opaque run groups identical textures WITHOUT crossing a translucent barrier.
+    scene.batches = {
+        make_batch(1, 0u, true, 10u), make_batch(1, 1u, true, 20u),
+        make_batch(1, 2u, true, 10u), make_batch(1, 3u, false, 99u), // translucent barrier
+        make_batch(1, 4u, true, 10u),
+    };
+    SortSceneBatches(scene);
+    CHECK(scene.batches[0].image.index == 10u);
+    CHECK(scene.batches[1].image.index == 10u);
+    CHECK(scene.batches[2].image.index == 20u);
+    CHECK(scene.batches[3].order == 3u);
+    CHECK(scene.batches[4].order == 4u);
+}
+
+TEST_CASE("scene: adjacent UI draw merging compares full state (pipeline, texture, sampler, blend, scissor)") {
+    Scene scene;
+    const auto make_ui = [&](usize start, TextureHandle tex, bool nearest, sim::BlendMode blend, bool has_sc,
+                             ScissorRect sc, bool flash = false) {
+        Batch b{};
+        b.layer = kUiOverlayMinLayer;
+        b.image = tex;
+        b.start = start;
+        b.count = core::kQuadVertexCount;
+        b.indexed_quads = true;
+        b.blend = blend;
+        b.solid_flash = flash;
+        b.use_nearest_sampler = nearest;
+        b.has_scissor = has_sc;
+        b.scissor = sc;
+        return b;
+    };
+    const TextureHandle t1{1u, 1u};
+    const TextureHandle t2{2u, 1u};
+    const ScissorRect sc_a{0, 0, 100u, 100u};
+    const ScissorRect sc_b{10, 10, 80u, 80u};
+
+    // Compatible adjacent UI draws merge; any difference in texture, sampler, blend, flash, or scissor splits.
+    scene.batches = {
+        make_ui(0u, t1, true, BlendMode::Alpha, true, sc_a),
+        make_ui(4u, t1, true, BlendMode::Alpha, true, sc_a),            // merges into [0]
+        make_ui(8u, t1, false, BlendMode::Alpha, true, sc_a),           // different sampler
+        make_ui(12u, t1, false, BlendMode::Additive, true, sc_a),       // different blend
+        make_ui(16u, t2, false, BlendMode::Additive, true, sc_a),       // different texture
+        make_ui(20u, t2, false, BlendMode::Additive, true, sc_b),       // different scissor
+        make_ui(24u, t2, false, BlendMode::Additive, true, sc_b, true), // different pipeline (flash)
+    };
+    MergeAdjacentCompatibleBatches(scene);
+    REQUIRE(scene.batches.size() == 6u);
+    CHECK(scene.batches[0].start == 0u);
+    CHECK(scene.batches[0].count == 2u * core::kQuadVertexCount);
+    CHECK(scene.batches[1].use_nearest_sampler == false);
+    CHECK(scene.batches[2].blend == BlendMode::Additive);
+    CHECK(scene.batches[3].image == t2);
+    CHECK(scene.batches[4].scissor.x == 10);
+    CHECK(scene.batches[5].solid_flash);
+}
+
+TEST_CASE("renderer: texture cache keys by (asset_id, generation) instead of raw address") {
+    Device device;
+    if (!device.IsReady()) return;
+
+    Texture tex{};
+    std::vector<byte> buf(4u * 4u * 4u, byte{0x33u});
+    device.ResetUploadStats();
+
+    // First upload with (asset_id=7, gen=1) uploads once.
+    REQUIRE(tex.UploadAsset(device, TextureAssetKey{7u, 1u}, {4u, 4u}, ByteSpan{buf}));
+    CHECK(device.GetUploadStats().texture_uploads == 1u);
+
+    // Same (asset_id, generation) hits cache with zero upload / zero hashing.
+    REQUIRE(tex.UploadAsset(device, TextureAssetKey{7u, 1u}, {4u, 4u}, ByteSpan{buf}));
+    CHECK(device.GetUploadStats().texture_uploads == 1u);
+
+    // Mutate buffer IN PLACE at the EXACT same address & size, bump generation -> MUST re-upload!
+    buf[0] = byte{0x99u};
+    REQUIRE(tex.UploadAsset(device, TextureAssetKey{7u, 2u}, {4u, 4u}, ByteSpan{buf}));
+    CHECK(device.GetUploadStats().texture_uploads == 2u);
+
+    // RenderImage::view at the same address & size with mutated pixels must also upload (no pointer-ABA skip).
+    sim::RenderImage img{};
+    img.width = 4u;
+    img.height = 4u;
+    img.view = ByteSpan{buf};
+    buf[0] = byte{0xAAu};
+    REQUIRE(tex.Upload(device, img));
+    CHECK(device.GetUploadStats().texture_uploads == 3u);
+    buf[0] = byte{0xBBu};
+    REQUIRE(tex.Upload(device, img));
+    CHECK(device.GetUploadStats().texture_uploads == 4u);
+
+    device.DestroyTexture(tex.handle);
+    tex.handle = {};
+}
+
+TEST_CASE("hd2d_post: software rasterizer culls HDR/bloom and UMA selects quarter-res bloom") {
+    rhi::DeviceCapabilities discrete{};
+    discrete.supports_hdr_float = true;
+    discrete.supports_compute = true;
+    discrete.supports_depth_mrt = true;
+    CHECK(ResolveBloomDownsampleDivisor(discrete) == 2u);
+
+    rhi::DeviceCapabilities uma = discrete;
+    uma.is_handheld_apu = true;
+    CHECK(ResolveBloomDownsampleDivisor(uma) == 4u);
+
+    rhi::DeviceCapabilities sw = discrete;
+    sw.is_software_rasterizer = true;
+
+    const Hd2dPostConfig balanced = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    const Hd2dPassPlan uma_plan = PlanHd2dPasses(balanced, 1280u, 720u, uma);
+    REQUIRE(!uma_plan.passes.empty());
+    CHECK(uma_plan.passes.front().kind == Hd2dPassKind::BloomExtract);
+    CHECK(uma_plan.passes.front().target_width_px == 320u);
+    CHECK(uma_plan.passes.front().target_height_px == 180u);
+
+    const Hd2dPostConfig sw_eff = ResolveEffectivePostConfig(balanced, sw);
+    CHECK_FALSE(sw_eff.bloom.enabled);
+    CHECK_FALSE(sw_eff.diorama_details);
 }
 
 TEST_CASE("renderer: 4:3 Diorama UI isolation, target retirement, and oversized internal_res clamp") {
@@ -500,6 +670,138 @@ TEST_CASE("renderer: 4:3 Diorama UI isolation, target retirement, and oversized 
     oversized.internal_res = InternalResolution{0u, over_limit, 240u};
     renderer.SetDisplayConfig(oversized);
     CHECK(renderer.Draw(frame, 320u, 240u));
+}
+
+TEST_CASE("shader_library: assets_shaders_precedence_and_post_pass_validation") {
+    auto to_bytes = [](StrView text) {
+        return std::vector<byte>{reinterpret_cast<const byte*>(text.data()),
+                                 reinterpret_cast<const byte*>(text.data() + text.size())};
+    };
+
+    const StrView key = "scene/scene.frag";
+    const StrView embedded = FindEmbeddedShader(key).value_or(StrView{});
+    REQUIRE(!embedded.empty());
+
+    auto mount = io::MakeMemoryMount({
+        {"assets/shaders/scene/scene.frag", to_bytes("// semantic override\n")},
+        {"shaders/scene/scene.frag", to_bytes("// legacy override\n")},
+        {"shaders/post/present_linear.frag", to_bytes("// legacy fallback\n")},
+        {"assets/shaders/post/custom_a.frag", to_bytes("// pass a\n")},
+        {"assets/shaders/post/custom_b.frag", to_bytes("// pass b\n")},
+        {"assets/shaders/post_pass.toml", to_bytes(R"(
+[[passes]]
+id = "pass_b"
+shader = "post/custom_b.frag"
+after = "pass_a"
+before = "before_ui"
+budget_ms = 0.75
+render_targets = 1
+
+[[passes]]
+id = "pass_a"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.0
+render_targets = 2
+)")},
+    });
+    REQUIRE(mount.has_value());
+    io::Vfs vfs;
+    vfs.Add(*mount);
+
+    // 1. assets/shaders/<id> wins over legacy shaders/<id>, and legacy fallback still works.
+    ShaderResolveResult resolved{};
+    CHECK(ResolveShaderSource(ShaderResolveRequest{key, {}, &vfs, embedded}, resolved));
+    CHECK(resolved.overridden);
+    CHECK(resolved.path == "assets/shaders/scene/scene.frag");
+    CHECK(resolved.source == "// semantic override\n");
+
+    CHECK(ResolveShaderSource(ShaderResolveRequest{"post/present_linear.frag", {}, &vfs, embedded}, resolved));
+    CHECK(resolved.overridden);
+    CHECK(resolved.path == "shaders/post/present_linear.frag");
+    CHECK(resolved.source == "// legacy fallback\n");
+
+    // 2. Valid post_pass.toml sorts topologically (pass_a before pass_b) and tracks aggregate budget.
+    Str err;
+    const auto manifest = LoadValidatedPostPassManifest(vfs, "post_pass.toml", {}, &err);
+    REQUIRE_MESSAGE(manifest.has_value(), err);
+    CHECK(manifest->path == "assets/shaders/post_pass.toml");
+    REQUIRE(manifest->ordered_passes.size() == 2u);
+    CHECK(manifest->ordered_passes[0].id == "pass_a");
+    CHECK(manifest->ordered_passes[1].id == "pass_b");
+    CHECK(manifest->total_budget_ms == doctest::Approx(1.75f));
+    CHECK(manifest->total_render_targets == 3u);
+
+    // 3. Reject missing anchors.
+    const auto bad_anchor = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "bloom_mod"
+shader = "post/custom_a.frag"
+anchor = "missing_anchor"
+budget_ms = 0.5
+)");
+    CHECK_FALSE(bad_anchor.has_value());
+    CHECK(bad_anchor.error() == PostPassValidationError::MissingAnchor);
+
+    // 4. Reject dependency cycles (2-node and self-loop).
+    const auto cycle = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "a"
+shader = "post/custom_a.frag"
+after = "b"
+budget_ms = 0.5
+
+[[passes]]
+id = "b"
+shader = "post/custom_b.frag"
+after = "a"
+budget_ms = 0.5
+)");
+    CHECK_FALSE(cycle.has_value());
+    CHECK(cycle.error() == PostPassValidationError::DependencyCycle);
+
+    const auto self_cycle = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "self"
+shader = "post/custom_a.frag"
+after = "self"
+budget_ms = 0.25
+)");
+    CHECK_FALSE(self_cycle.has_value());
+    CHECK(self_cycle.error() == PostPassValidationError::DependencyCycle);
+
+    // 5. Reject over-budget passes (single pass > 2ms and total > 4ms).
+    const auto over_single = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "heavy"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 2.5
+)");
+    CHECK_FALSE(over_single.has_value());
+    CHECK(over_single.error() == PostPassValidationError::BudgetExceeded);
+
+    const auto over_total = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "p1"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+
+[[passes]]
+id = "p2"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+
+[[passes]]
+id = "p3"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+)");
+    CHECK_FALSE(over_total.has_value());
+    CHECK(over_total.error() == PostPassValidationError::BudgetExceeded);
 }
 
 } // namespace

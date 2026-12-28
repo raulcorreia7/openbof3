@@ -20,11 +20,11 @@ EncounterPacing::Threshold EncounterPacing::DefaultArm(u32 base, u32 cap, u32 pr
                                                        Providers providers) {
     if (!base) return {};
     if (keep && previous) return {std::min(base, previous)};
-    u32 steps = base + std::min(cap, providers.random());
-    const u32 count = providers.party_size();
+    u32 steps = base + std::min(cap, providers.random(providers.ctx));
+    const u32 count = providers.party_size(providers.ctx);
     const auto worn = [&](bool mantle) {
         for (u32 i = 0; i < count; ++i) {
-            if (providers.equipped(i, mantle)) return true;
+            if (providers.equipped(providers.ctx, i, mantle)) return true;
         }
         return false;
     };

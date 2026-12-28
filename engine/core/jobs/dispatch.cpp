@@ -17,43 +17,47 @@ JobTraceHooks g_trace_hooks{};
 } // namespace
 
 void JobSystem::AddTaskSet(TaskSet* task) {
-    if (task == nullptr || task->set_size == 0) return;
+    if (task == nullptr || task->set_size == 0u) return;
 
+    const u32 self = m_impl->LocalThreadSlot();
     if (m_impl->num_workers == 0u) {
         task->m_remaining_chunks.store(0u, std::memory_order_release);
-        task->ExecuteRange(0u, task->set_size, detail::TlsThreadIndex());
+        task->ExecuteRange(0u, task->set_size, self <= m_impl->num_workers ? self : 0u);
         return;
     }
 
-    const u32 min_r = task->min_range == 0 ? 1u : task->min_range;
-    const u32 total_threads_count = TotalThreads();
-    const u32 max_chunks = std::max(1u, total_threads_count * 4u);
-    const u32 chunk_size = std::max(min_r, (task->set_size + max_chunks - 1u) / max_chunks);
-    const u32 num_chunks = (task->set_size + chunk_size - 1u) / chunk_size;
+    const u64 set_size = task->set_size;
+    const u64 min_r = task->min_range == 0u ? 1ull : u64{task->min_range};
+    const u64 total_threads_count = TotalThreads();
+    const u64 max_chunks = std::max<u64>(1ull, total_threads_count * 4ull);
+    const u64 chunk_size = std::max<u64>(min_r, (set_size + max_chunks - 1ull) / max_chunks);
+    const u64 num_chunks_u64 = (set_size + chunk_size - 1ull) / chunk_size;
+    const auto num_chunks = static_cast<u32>(num_chunks_u64);
 
     task->m_remaining_chunks.store(num_chunks, std::memory_order_release);
 
-    const u32 self = detail::TlsThreadIndex();
-    for (u32 i = 0; i < num_chunks; ++i) {
-        const u32 start = i * chunk_size;
-        const u32 end = std::min(task->set_size, start + chunk_size);
+    for (u64 i = 0u; i < num_chunks_u64; ++i) {
+        const u64 start_u64 = i * chunk_size;
+        const u64 end_u64 = std::min<u64>(set_size, start_u64 + chunk_size);
+        const auto start = static_cast<u32>(start_u64);
+        const auto end = static_cast<u32>(end_u64);
         const u32 target_q =
-            (self > 0 && self <= m_impl->num_workers && num_chunks == 1)
-                ? (self - 1)
-                : (m_impl->next_push_queue.fetch_add(1, std::memory_order_relaxed) % m_impl->num_workers);
+            (self > 0u && self <= m_impl->num_workers && num_chunks == 1u)
+                ? (self - 1u)
+                : (m_impl->next_push_queue.fetch_add(1u, std::memory_order_relaxed) % m_impl->num_workers);
 
         detail::WorkerQueue& q = *m_impl->queues[target_q];
         {
             std::scoped_lock lock(q.mutex);
             q.chunks.push_back(detail::WorkChunk{task, start, end, {}});
-            m_impl->pending_chunks.fetch_add(1, std::memory_order_release);
+            m_impl->pending_chunks.fetch_add(1u, std::memory_order_release);
         }
     }
 
     {
         std::scoped_lock lock(m_impl->state_mtx);
     }
-    if (num_chunks == 1) {
+    if (num_chunks == 1u) {
         m_impl->state_cv.notify_one();
     } else {
         m_impl->state_cv.notify_all();
@@ -63,7 +67,8 @@ void JobSystem::AddTaskSet(TaskSet* task) {
 void JobSystem::SubmitAsync(AsyncTaskFn fn) {
     if (!fn) return;
     if (m_impl->num_workers == 0u) {
-        fn(detail::TlsThreadIndex());
+        const u32 self = m_impl->LocalThreadSlot();
+        fn(self <= m_impl->num_workers ? self : 0u);
         return;
     }
     const u32 target_q = m_impl->next_push_queue.fetch_add(1, std::memory_order_relaxed) % m_impl->num_workers;
@@ -81,17 +86,16 @@ void JobSystem::SubmitAsync(AsyncTaskFn fn) {
 
 void JobSystem::WaitForTask(const TaskSet* task) {
     if (task == nullptr) return;
-    const u32 self = detail::TlsThreadIndex();
+    const u32 self = m_impl->LocalThreadSlot();
 
-    while (task->m_remaining_chunks.load(std::memory_order_acquire) > 0) {
+    while (task->m_remaining_chunks.load(std::memory_order_acquire) > 0u) {
         if (m_impl->TryExecuteOne(self)) {
             continue;
         }
         std::unique_lock lock(m_impl->state_mtx);
         m_impl->state_cv.wait(lock, [this, task, self] {
-            return task->m_remaining_chunks.load(std::memory_order_acquire) == 0 ||
-                   m_impl->pending_chunks.load(std::memory_order_acquire) > 0 ||
-                   m_impl->pending_pinned[self].load(std::memory_order_acquire) > 0 ||
+            return task->m_remaining_chunks.load(std::memory_order_acquire) == 0u ||
+                   m_impl->pending_chunks.load(std::memory_order_acquire) > 0u || m_impl->HasPendingPinned(self) ||
                    m_impl->stopping.load(std::memory_order_acquire);
         });
     }
@@ -115,7 +119,7 @@ void JobSystem::AddPinnedTask(PinnedTask* task) {
 }
 
 void JobSystem::RunPinnedTasks() {
-    const u32 self = detail::TlsThreadIndex();
+    const u32 self = m_impl->LocalThreadSlot();
     PinnedTask* task = nullptr;
     while (m_impl->PopPinned(self, task)) {
         task->Execute();
@@ -129,7 +133,7 @@ void JobSystem::RunPinnedTasks() {
 
 void JobSystem::WaitForPinnedTask(const PinnedTask* task) {
     if (task == nullptr) return;
-    const u32 self = detail::TlsThreadIndex();
+    const u32 self = m_impl->LocalThreadSlot();
 
     while (!task->m_completed.load(std::memory_order_acquire)) {
         RunPinnedTasks();
@@ -139,8 +143,7 @@ void JobSystem::WaitForPinnedTask(const PinnedTask* task) {
         std::unique_lock lock(m_impl->state_mtx);
         m_impl->state_cv.wait(lock, [this, task, self] {
             return task->m_completed.load(std::memory_order_acquire) ||
-                   m_impl->pending_chunks.load(std::memory_order_acquire) > 0 ||
-                   m_impl->pending_pinned[self].load(std::memory_order_acquire) > 0 ||
+                   m_impl->pending_chunks.load(std::memory_order_acquire) > 0u || m_impl->HasPendingPinned(self) ||
                    m_impl->stopping.load(std::memory_order_acquire);
         });
     }

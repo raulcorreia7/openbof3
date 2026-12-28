@@ -30,7 +30,10 @@ struct LogState {
     std::FILE* file_handle = nullptr;
 
     ~LogState() {
+        std::lock_guard lock(output_mutex);
+        std::fflush(stderr);
         if (file_handle != nullptr) {
+            std::fflush(file_handle);
             std::fclose(file_handle);
             file_handle = nullptr;
         }
@@ -53,16 +56,21 @@ void WriteToFileAndStderr(LogState& state, const LogRecord& rec, ZStrView catego
     const int lvl_len = static_cast<int>(rec.level_name.size());
     const int cat_len = static_cast<int>(cat.size());
     const int msg_len = static_cast<int>(rec.message.size());
+    const bool flush_now = static_cast<u8>(rec.level) >= static_cast<u8>(LogLevel::Warn);
 
     std::lock_guard lock(state.output_mutex);
     std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", lvl_len, rec.level_name.data(), cat_len, cat.data(), msg_len,
                  rec.message.data());
-    std::fflush(stderr);
+    if (flush_now) {
+        std::fflush(stderr);
+    }
 
     if (state.file_handle != nullptr) {
         std::fprintf(state.file_handle, "[%.*s] [%.*s] %.*s\n", lvl_len, rec.level_name.data(), cat_len, cat.data(),
                      msg_len, rec.message.data());
-        std::fflush(state.file_handle);
+        if (flush_now) {
+            std::fflush(state.file_handle);
+        }
     }
 }
 
@@ -129,6 +137,7 @@ bool SetLogFile(StrView path) noexcept {
     LogState& state = GetLogState();
     std::lock_guard lock(state.output_mutex);
     if (state.file_handle != nullptr) {
+        std::fflush(state.file_handle);
         std::fclose(state.file_handle);
         state.file_handle = nullptr;
     }
@@ -146,6 +155,7 @@ bool SetLogFile(StrView path) noexcept {
 void CloseLogFile() noexcept {
     LogState& state = GetLogState();
     std::lock_guard lock(state.output_mutex);
+    std::fflush(stderr);
     if (state.file_handle != nullptr) {
         std::fflush(state.file_handle);
         std::fclose(state.file_handle);

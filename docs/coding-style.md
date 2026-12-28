@@ -34,7 +34,7 @@ Rust is allowed at the application/consumer layer (CLIs, editors, tools); everyt
 - Do not re-own engine runtime logic in Rust.
 - Do not add Rust toolchains, crates, or build dependencies to `engine/` or `sdk/`.
 - Version C ABI structs with `abi_version` and `struct_size` instead of `V1` or `V2` struct suffixes (`rules/ast-grep/no-version-suffix-api.yml`).
-- Preserve C11 types and layouts in public C headers (`sdk/ffi/ffi.h` v2, `sdk/ffi/editor_host.h` v1, `sdk/abi/game_api_abi.h` v1, `sdk/abi/game_api.h`, `engine/core/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `Engine::Headless`, `engine_game_sdk`, and `engine::game_abi` stable.
+- Preserve C11 types and layouts in public C headers (`sdk/ffi/ffi.h` v1, `sdk/abi/game_api_abi.h` v1, `sdk/abi/mount_provider.h` v1, `sdk/abi/game_api.h`, `engine/core/audio_synth.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `Engine::Headless`, `engine_game_sdk`, and `engine::game_abi` stable.
 
 ## Naming and prefix policy
 

@@ -4,7 +4,7 @@
 
 namespace rhi {
 
-using detail::FnvMixU64;
+using internal::FnvMixU64;
 
 u64 Device::ComputePsoKey(const PipelineDesc& desc, RHIBackendKind backend_kind) noexcept {
     u64 h = core::kFnv1a64OffsetBasis;
@@ -27,12 +27,12 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
         m_impl->pso_cache.emplace(key, blob);
     }
     const auto raw = m_impl->pipelines.Create(
-        detail::PipelineRecord{desc, key, std::move(blob), 0u, 0u, false, BlendState::Alpha, {}, false});
+        internal::PipelineRecord{desc, key, std::move(blob), 0u, 0u, false, BlendState::Alpha, {}, false});
     return PipelineHandle{raw.index, raw.generation};
 }
 
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
-    const DeviceCapabilities caps = Capabilities();
+    const DeviceCapabilities& caps = m_impl->cached_caps;
     if (desc.num_fragment_samplers > caps.max_fragment_samplers ||
         desc.num_vertex_uniform_buffers > caps.max_vertex_uniform_slots ||
         desc.num_fragment_uniform_buffers > caps.max_fragment_uniform_slots) {
@@ -45,8 +45,8 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     FnvMixU64(pd.shader_hash, desc.instance_stride);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = CreatePipeline(pd);
-    if (auto* rec =
-            m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
+    if (auto* rec = m_impl->pipelines.get(
+            internal::ResourcePool<internal::PipelineRecord>::HandleType{h.index, h.generation})) {
         rec->vertex_stride = desc.vertex_stride;
         rec->instance_stride = desc.instance_stride;
         rec->enable_blend = desc.enable_blend;
@@ -59,22 +59,23 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
 PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
     PipelineDesc pd{};
     pd.shader_id = core::StrID{desc.debug_name.empty() ? "compute" : desc.debug_name};
-    pd.shader_hash = detail::ComputePipelineShaderHash(desc);
+    pd.shader_hash = internal::ComputePipelineShaderHash(desc);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = CreatePipeline(pd);
-    if (auto* rec =
-            m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
+    if (auto* rec = m_impl->pipelines.get(
+            internal::ResourcePool<internal::PipelineRecord>::HandleType{h.index, h.generation})) {
         rec->is_compute = true;
     }
     return h;
 }
 
 void Device::DestroyPipeline(PipelineHandle h) {
-    (void)m_impl->pipelines.destroy(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation});
+    (void)m_impl->pipelines.destroy(
+        internal::ResourcePool<internal::PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::Valid(PipelineHandle h) const noexcept {
-    return m_impl->pipelines.Alive(detail::ResourcePool<detail::PipelineRecord>::HandleType{h.index, h.generation});
+    return m_impl->pipelines.Alive(internal::ResourcePool<internal::PipelineRecord>::HandleType{h.index, h.generation});
 }
 
 bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
@@ -85,7 +86,7 @@ bool Device::LoadPsoCache(const PsoCacheEntry& entry) {
 
 Opt<PsoCacheEntry> Device::ExportPsoCache(PipelineHandle pso) const {
     const auto* rec =
-        m_impl->pipelines.get(detail::ResourcePool<detail::PipelineRecord>::HandleType{pso.index, pso.generation});
+        m_impl->pipelines.get(internal::ResourcePool<internal::PipelineRecord>::HandleType{pso.index, pso.generation});
     if (rec == nullptr) return std::nullopt;
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }

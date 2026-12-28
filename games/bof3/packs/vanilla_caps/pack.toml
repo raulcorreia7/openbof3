@@ -1,9 +1,10 @@
 [pack]
+format_version = 1
 id = "bof3.vanilla_caps"
 version = "1.0.0"
-requires_sdk = "1.0.0"
+sdk_api_version = "1.0"
 type = "mod"
 title = "Classic Retail Caps Compatibility Pack"
 
 [dependencies]
-"bof3.base" = "0.1.0"
+"bof3.base" = "1.0.0"

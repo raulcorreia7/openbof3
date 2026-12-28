@@ -1,7 +1,10 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/ui_art.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <utility>
 
@@ -84,6 +87,27 @@ void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_coun
     }
 }
 
+void ExecuteAreaSetupLists(FieldScene& field, const FieldMap& area, u32 scene_number, u32 scene_step,
+                           const bof3::core::FlagBank& flags, story::ScenarioState& scenario_state) {
+    field.setup_records_executed = 0u;
+    if (area.setup_lists.empty()) return;
+    constexpr u32 kByteMask = 0xFFu;
+    script::SetupStreamState setup_state{};
+    setup_state.scenario_id = static_cast<u8>(scene_number & kByteMask);
+    setup_state.scenario_state = static_cast<u8>(scene_step & kByteMask);
+    setup_state.area_id = field.area_id;
+    setup_state.script_vars = scenario_state.script_vars;
+    for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
+        setup_state.event_flags[bit] = flags.Test(bit);
+    }
+    for (const auto& list : area.setup_lists) {
+        if (list.empty()) continue;
+        const auto res = field.setup_vm.Execute(list, setup_state);
+        field.setup_records_executed += res.records_executed;
+    }
+    scenario_state.script_vars = setup_state.script_vars;
+}
+
 } // namespace
 
 bool SceneHost::AttachCookedContentFromVfs(const sdk::HostServiceTable* services) {
@@ -159,7 +183,7 @@ void SceneHost::AttachContentFromServices(const sdk::HostServiceTable* services)
         m_catalog_view = bof3::core::CatalogView(*m_content);
         const usize latin_idx = std::to_underlying(UIArt::Latin);
         if (latin_idx < m_content->art.size()) {
-            m_font_metrics = ui::BuildFontMetrics(m_content->art[latin_idx]);
+            m_render_subhost->font_metrics = ui::BuildFontMetrics(m_content->art[latin_idx]);
         }
     } else {
         m_catalog_view = {};
@@ -173,7 +197,7 @@ void SceneHost::HydrateDefaultSpuBank() {
     constexpr std::array<u8, audio::kAdpcmBlockBytes> kDefaultAdpcmBlock{
         0x00u, 0x01u, 0x36u, 0x67u, 0x76u, 0x63u, 0x0Du, 0xA9u, 0x9Au, 0xADu, 0x03u, 0x67u, 0x76u, 0x30u, 0xDAu, 0x9Au,
     };
-    m_spu_synth.UploadRam(0u, std::as_bytes(std::span<const u8>{kDefaultAdpcmBlock}));
+    m_story_audio->spu_synth.UploadRam(0u, std::as_bytes(std::span<const u8>{kDefaultAdpcmBlock}));
     m_spu_bank_loaded = true;
 }
 
@@ -185,7 +209,7 @@ void SceneHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services)
     HydrateDefaultSpuBank();
     if (!m_spu_attached && sdk::SupportsAudio(services)) {
         const sdk::HostServices host_svc{services};
-        m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_spu_synth);
+        m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_story_audio->spu_synth);
     }
     SyncAudioMix();
 }
@@ -232,8 +256,13 @@ void SceneHost::CloseVideoStream(const sdk::HostServiceTable* services) noexcept
 void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_current_area = nullptr;
     m_current_area_index = field.area_id;
-    m_render.ClearTextureCache();
-    m_ui_presenter.Unload(m_services);
+    const void* active_host = m_services != nullptr ? m_services->host : nullptr;
+    auto& render = m_render_subhost->scratch;
+    if (render.uploaded_services_host != nullptr &&
+        (render.uploaded_services_host != active_host || render.uploaded_content_ptr != m_content)) {
+        render.ClearTextureCache();
+        m_render_subhost->ui_presenter.Unload(m_services);
+    }
 
     if (IsDevRoomArea(field.area_id)) {
         if (m_dev_room_map.width == 0u) BuildDevRoomFieldMap(m_dev_room_map);
@@ -280,29 +309,12 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     field.controller.SetPrecisionPolicy(m_precision);
     field.controller.LoadArea(*m_current_area, final_spawn, sp.direction);
 
-    field.setup_records_executed = 0u;
-    if (!m_current_area->setup_lists.empty()) {
-        constexpr u32 kByteMask = 0xFFu;
-        script::SetupStreamState setup_state{};
-        setup_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
-        setup_state.scenario_state = static_cast<u8>(m_scene_step & kByteMask);
-        setup_state.area_id = field.area_id;
-        setup_state.script_vars = m_scenario_state.script_vars;
-        for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
-            setup_state.event_flags[bit] = m_flags.Test(bit);
-        }
-        for (const auto& list : m_current_area->setup_lists) {
-            if (list.empty()) continue;
-            const auto res = field.setup_vm.Execute(list, setup_state);
-            field.setup_records_executed += res.records_executed;
-        }
-        m_scenario_state.script_vars = setup_state.script_vars;
-    }
+    ExecuteAreaSetupLists(field, *m_current_area, m_scene_number, m_scene_step, m_flags, m_scenario_state);
 
-    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr) {
+    if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
         story::AreaScriptContext actx{};
         actx.area_id = field.area_id;
-        actx.prim_emitter = &m_render.emitter;
+        actx.prim_emitter = &m_render_subhost->scratch.emitter;
         area_prog->Enter(actx);
     }
 

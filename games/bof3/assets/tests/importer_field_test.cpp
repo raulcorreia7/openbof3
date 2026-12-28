@@ -2,14 +2,20 @@
 #include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/script.hpp>
+#include <bof3/assets/import/catalog_source.hpp>
 #include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/import/field_animation.hpp>
 #include <bof3/assets/import/field_exits.hpp>
 #include <bof3/assets/import/field_grid.hpp>
 #include <bof3/assets/import/field_map_patch.hpp>
 #include <bof3/assets/import/field_placement.hpp>
+#include <bof3/assets/import/field_routes.hpp>
+#include <bof3/assets/import/streams.hpp>
+#include <bof3/assets/import/virtual_emi.hpp>
+#include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +23,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fixtures/temporary_directory.hpp>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <optional>
@@ -1319,4 +1328,256 @@ TEST_CASE("Field animation validates show steps, boundaries, and all 200 USA are
         CHECK(found == 1);
     }
     CHECK((records == 13487 && steps == 65816));
+}
+
+TEST_CASE("Cooked schema decoders reject truncated high-count blobs without OOM") {
+    // 16-byte truncated FieldMap claiming 16M bytes for area_id string.
+    std::vector<byte> bad_area(16u, byte{0});
+    StoreLe<u32>(bad_area.data(), 16u * 1024u * 1024u - 1u);
+    CHECK_FALSE(DecodeFieldMap(bad_area).has_value());
+
+    // Truncated CookedCatalog claiming 10M system messages in 8 bytes.
+    std::vector<byte> bad_cat(8u, byte{0});
+    StoreLe<u32>(bad_cat.data(), 10u * 1024u * 1024u);
+    GameContent out_content{};
+    CHECK_FALSE(DecodeCookedCatalog(bad_cat, out_content).has_value());
+
+    // Dense RenderImageTable claiming 1M images in 9 bytes.
+    std::vector<byte> bad_dense(9u, byte{0});
+    bad_dense[0] = byte{0}; // sparse = false
+    StoreLe<u32>(bad_dense.data() + 1u, 1024u * 1024u);
+    CHECK_FALSE(DecodeRenderImageTable(bad_dense).has_value());
+
+    // Sparse RenderImageTable claiming excessive total slots (> 65536).
+    std::vector<byte> bad_sparse(9u, byte{0});
+    bad_sparse[0] = byte{1}; // sparse = true
+    StoreLe<u32>(bad_sparse.data() + 1u, 1000000u);
+    CHECK_FALSE(DecodeRenderImageTable(bad_sparse).has_value());
+
+    // BattleAnimationShard claiming 1000 populated entries in 12 bytes.
+    std::vector<byte> bad_shard(12u, byte{0});
+    StoreLe<u32>(bad_shard.data() + 0u, 2000u);
+    StoreLe<u32>(bad_shard.data() + 4u, 1000u);
+    std::vector<BattleAnimation> anims{};
+    CHECK_FALSE(DecodeBattleAnimationShard(bad_shard, anims).has_value());
+
+    // Valid FieldMap round-trip still succeeds cleanly.
+    FieldMap valid{};
+    valid.area_id = "area024";
+    valid.display_name = "Dauna Mine";
+    valid.width = 2u;
+    valid.height = 2u;
+    const auto encoded = EncodeFieldMap(valid);
+    const auto decoded = DecodeFieldMap(encoded);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->area_id == "area024");
+    CHECK(decoded->width == 2u);
+}
+
+TEST_CASE("DecodeRoute rejects malformed row, header, base addresses, and truncated executables without OOB") {
+    Placement npc{};
+    npc.position = Vec2{4.0f, 4.0f};
+
+    // Short row (< 17 bytes) and short header (< 20 bytes) are rejected cleanly.
+    std::vector<byte> short_row(8u, byte{0});
+    std::vector<byte> short_header(8u, byte{0});
+    std::vector<byte> module(64u, byte{0});
+    std::vector<byte> exe(64u, byte{0});
+    DecodeRoute(npc, short_row, module, short_header, exe);
+    CHECK(npc.waypoints.empty());
+
+    // Header directory below kBase must not unsigned-underflow.
+    std::vector<byte> row(20u, byte{0});
+    row[0] = byte{0x20};  // family 2
+    row[11] = byte{0x01}; // speed index 1
+    row[16] = byte{0x00}; // script index 0
+    std::vector<byte> header(32u, byte{0});
+    StoreLe<u32>(header.data() + 16u, 0x00001000u); // < kUsaAddresses.modules[6]
+    DecodeRoute(npc, row, module, header, exe);
+    CHECK(npc.waypoints.empty());
+
+    // Valid directory/program pointing to a move op with truncated executable throws speed table error cleanly.
+    const u32 base = kUsaAddresses.modules[6];
+    StoreLe<u32>(header.data() + 16u, base + 8u);
+    StoreLe<u32>(module.data() + 8u, base + 16u);
+    module[16] = byte{0x11}; // move direction 0, 1 step
+    module[17] = byte{0xFF}; // end
+    CHECK_THROWS(DecodeRoute(npc, row, module, header, exe));
+}
+
+TEST_CASE("DiscSource::ReadFileShared shares cached LRU buffers and IndexStreams probes prefix-bounded sectors") {
+    const fixtures::TemporaryDirectory temp{};
+    const auto write_bin = [](const std::filesystem::path& p, const std::vector<byte>& data) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream out(p, std::ios::binary);
+        if (!data.empty()) {
+            out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        }
+    };
+    const auto str_bytes = [](std::string_view s) {
+        std::vector<byte> out(s.size());
+        for (usize i = 0u; i < s.size(); ++i) out[i] = static_cast<byte>(s[i]);
+        return out;
+    };
+
+    write_bin(temp.Path() / "SYSTEM.CNF", str_bytes("BOOT = cdrom:\\SLUS_004.22;1\r\n"));
+    write_bin(temp.Path() / "SLUS_004.22", str_bytes("PS-X EXE"));
+    write_bin(temp.Path() / "bin/area001.emi", str_bytes("payload-bytes-0123456789"));
+
+    // Build two 2336-byte Mode-2 XA .str files:
+    // 1) movie.str: 120 sectors, sector 0 is video -> IndexStreams stops on sector 0 and emits TrackKind::Movie.
+    // 2) audio.str: 120 sectors, channels 1 & 3 in sectors 0..15, channel 99 at sector 100 (beyond 64-sector prefix).
+    constexpr usize kXaSectorBytes = bof3::assets::codecs::xa::kSectorBytes;
+    constexpr usize kTotalSectors = 120u;
+    const auto make_sector = [](u8 channel, u8 submode, u8 coding) {
+        std::vector<byte> sec(kXaSectorBytes, byte{0});
+        // Valid 8-byte XA subheader: [file, channel, submode, coding] repeated twice.
+        sec[0] = byte{1u};
+        sec[1] = byte{channel};
+        sec[2] = byte{submode};
+        sec[3] = byte{coding};
+        sec[4] = byte{1u};
+        sec[5] = byte{channel};
+        sec[6] = byte{submode};
+        sec[7] = byte{coding};
+        return sec;
+    };
+
+    std::vector<byte> movie_bytes;
+    movie_bytes.reserve(kTotalSectors * kXaSectorBytes);
+    const auto video_sec = make_sector(0u, 0x02u, 0x00u); // video submode bit (0x02)
+    for (usize s = 0u; s < kTotalSectors; ++s) {
+        movie_bytes.insert(movie_bytes.end(), video_sec.begin(), video_sec.end());
+    }
+    write_bin(temp.Path() / "logo/movie.str", movie_bytes);
+
+    std::vector<byte> audio_bytes;
+    audio_bytes.reserve(kTotalSectors * kXaSectorBytes);
+    const auto ch1_sec = make_sector(1u, 0x04u, 0x01u); // audio submode bit (0x04), stereo 37.8kHz
+    const auto ch3_sec = make_sector(3u, 0x04u, 0x01u);
+    const auto ch99_sec = make_sector(99u, 0x04u, 0x01u);
+    for (usize s = 0u; s < kTotalSectors; ++s) {
+        const auto* src = &ch3_sec;
+        if (s == 100u) {
+            src = &ch99_sec;
+        } else if (s % 2u == 0u) {
+            src = &ch1_sec;
+        }
+        audio_bytes.insert(audio_bytes.end(), src->begin(), src->end());
+    }
+    write_bin(temp.Path() / "bin/sce_xa/audio.str", audio_bytes);
+
+    DiscSource disc{};
+    REQUIRE(disc.Open(temp.Path().string()).has_value());
+
+    // ReadFileShared caches a shared_ptr<const std::vector<byte>> and returns the exact same allocation on hit.
+    const auto first = disc.ReadFileShared("bin/area001.emi");
+    REQUIRE(first.has_value());
+    REQUIRE(*first != nullptr);
+    const auto second = disc.ReadFileShared("BIN/AREA001.EMI");
+    REQUIRE(second.has_value());
+    CHECK(first->get() == second->get());
+    CHECK((*first)->size() == 24u);
+    CHECK(disc.CacheStats().hits >= 1u);
+
+    // IndexStreams detects video movie and prefix-bounded XA channels without scanning sector 100.
+    std::vector<Track> tracks{};
+    IndexStreams(disc, tracks);
+    bool found_movie = false;
+    bool found_ch1 = false;
+    bool found_ch3 = false;
+    bool found_ch99 = false;
+    for (const auto& t : tracks) {
+        if (t.path == "logo/movie.str" && t.kind == TrackKind::Movie) found_movie = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 1u) found_ch1 = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 3u) found_ch3 = true;
+        if (t.path == "bin/sce_xa/audio.str" && t.kind == TrackKind::Xa && t.index == 99u) found_ch99 = true;
+    }
+    CHECK(found_movie);
+    CHECK(found_ch1);
+    CHECK(found_ch3);
+    CHECK_FALSE(found_ch99);
+}
+
+TEST_CASE("semantic_vfs: bof3_texture_movie_fallback_and_raw_virtual_emi") {
+    static constexpr u8 kRed1x1Png[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
+        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    };
+    const Bytes png_bytes{reinterpret_cast<const byte*>(kRed1x1Png),
+                          reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png)};
+    const auto str_bytes = [](StrView s) {
+        return Bytes{reinterpret_cast<const byte*>(s.data()), reinterpret_cast<const byte*>(s.data() + s.size())};
+    };
+
+    auto sem_mount = io::MakeMemoryMount({
+        {"assets/textures/title_mural.png", png_bytes},
+        {"assets/movies/opening.webm", str_bytes("WEBM_OPENING")},
+    });
+    REQUIRE(sem_mount.has_value());
+    core::SemanticVfs svfs;
+    (void)svfs.AddMount(*sem_mount, 10, "pack.hd");
+
+    // 1. Semantic texture wins when present; falls back cleanly to retail TIM/EMI callback when absent.
+    bool retail_called = false;
+    const auto retail_fallback = [&]() {
+        retail_called = true;
+        sim::RenderImage img{};
+        img.width = 2u;
+        img.height = 1u;
+        img.rgba = {byte{0x10}, byte{0x20}, byte{0x30}, byte{0xFF}, byte{0x40}, byte{0x50}, byte{0x60}, byte{0xFF}};
+        return img;
+    };
+
+    const auto hd_img = LoadSemanticTextureOrFallback(&svfs, "title_mural", retail_fallback);
+    CHECK_FALSE(retail_called);
+    CHECK(hd_img.width == 1u);
+    CHECK(hd_img.height == 1u);
+    REQUIRE(hd_img.rgba.size() == 4u);
+    CHECK(hd_img.rgba[0] == byte{0xFF});
+
+    const auto fallback_img = LoadSemanticTextureOrFallback(&svfs, "unreplaced_tim", retail_fallback);
+    CHECK(retail_called);
+    CHECK(fallback_img.width == 2u);
+    CHECK(fallback_img.rgba[0] == byte{0x10});
+
+    // 2. Semantic movie resolves WebM when AV1 is enabled, falling back cleanly to retail .str when off.
+    const fixtures::TemporaryDirectory temp;
+    const auto write_bin = [](const std::filesystem::path& p, const Bytes& data) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream out(p, std::ios::binary);
+        REQUIRE(out.good());
+        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    write_bin(temp.Path() / "SYSTEM.CNF", str_bytes("BOOT = cdrom:\\SLUS_004.22;1\r\n"));
+    write_bin(temp.Path() / "SLUS_004.22", str_bytes("PS-X EXE"));
+    write_bin(temp.Path() / "logo/movie.str", Bytes(bof3::assets::codecs::xa::kSectorBytes, byte{0}));
+
+    DiscSource disc{};
+    REQUIRE(disc.Open(temp.Path().string()).has_value());
+
+    const auto mv_av1 =
+        ResolveMovieAsset(&svfs, "opening", disc, "logo/movie.str", core::MovieResolveOptions{.av1_capable = true});
+    REQUIRE(mv_av1.has_value());
+    CHECK(mv_av1->kind == ResolvedMovieAsset::SourceKind::SemanticWebm);
+    CHECK(mv_av1->path == "assets/movies/opening.webm");
+
+    const auto mv_fallback =
+        ResolveMovieAsset(&svfs, "opening", disc, "logo/movie.str", core::MovieResolveOptions{.av1_capable = false});
+    REQUIRE(mv_fallback.has_value());
+    CHECK(mv_fallback->kind == ResolvedMovieAsset::SourceKind::RetailStr);
+    CHECK(mv_fallback->path == "logo/movie.str");
+
+    // 3. virtual_emi.cpp remains strictly a raw emi/<archive>/<slot>.bin slot adapter,
+    // ignoring semantic assets/ namespaces without modifying the base archive.
+    const AreaFixture fixture = MakeAreaFixture();
+    const EmiArchive base = ParseEmi(fixture.archive);
+    const io::Vfs raw_vfs = svfs.BuildVfs();
+    const auto resolved_emi = ResolvePolicyVirtualEmi(base, raw_vfs, "bin/world00/area001.emi");
+    REQUIRE(resolved_emi.has_value());
+    CHECK(resolved_emi->overlay_bytes == 0u);
+    CHECK(resolved_emi->archive.entries.size() == base.entries.size());
+    CHECK(resolved_emi->archive.entries[0].payload == base.entries[0].payload);
 }

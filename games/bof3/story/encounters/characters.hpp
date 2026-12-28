@@ -21,7 +21,7 @@ inline constexpr usize kFieldPartyPresetCount = 19u;
 
 struct FieldPartyPreset {
     u32 id = 0u;
-    StrView name{};
+    Str name{};
     std::array<CharacterForm, kPartyGroupSlots> members{};
 
     [[nodiscard]] FieldTurnProfile RouteProfileForSlot(usize slot) const noexcept {

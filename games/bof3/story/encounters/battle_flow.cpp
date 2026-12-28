@@ -254,7 +254,7 @@ void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const BattlerId> team, 
         if (!IsLiving(ctx.roster, id)) continue;
         if (const bof3::battle::BattleActor* actor = ctx.roster.Find(id);
             actor != nullptr && (actor->ailments.mask & kBattleStatusPoisoned) != 0u) {
-            (void)bof3::battle::CombatResolver::ApplyPoisonTick(ctx.roster, id, ctx.bus);
+            (void)bof3::battle::CombatResolver::ApplyPoisonTick(ctx.roster, id, ctx.resolver.Formulas(), ctx.bus);
         }
         TickCombatantStatusFade(ctx, id);
         if (bof3::battle::BattleActor* actor = ctx.roster.Find(id)) {

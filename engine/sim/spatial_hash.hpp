@@ -15,6 +15,7 @@ inline constexpr core::u64 kSpatialHashPrimeX = 73856093ULL;
 inline constexpr core::u64 kSpatialHashPrimeY = 19349663ULL;
 inline constexpr core::u64 kSpatialHashPrimeZ = 83492791ULL;
 inline constexpr core::u32 kSpatialRayMaxSteps = 65536u;
+inline constexpr core::u64 kSpatialMaxCellsPerEntry = 4096u;
 inline constexpr core::u64 kInvalidSpatialId = 0u;
 
 struct SpatialRayHit {
@@ -64,6 +65,7 @@ private:
         core::IVec3 min_cell{0};
         core::IVec3 max_cell{0};
         mutable core::u64 query_stamp = 0u;
+        bool oversized = false;
     };
 
     using CellMap = ankerl::unordered_dense::map<core::IVec3, std::vector<core::usize>, CellHash>;
@@ -73,12 +75,15 @@ private:
     [[nodiscard]] core::u64 NextQueryStamp() const noexcept;
     void LinkSlot(core::usize slot, const core::IVec3& min_c, const core::IVec3& max_c);
     void UnlinkSlot(core::usize slot, const core::IVec3& min_c, const core::IVec3& max_c);
+    void LinkOversized(core::usize slot);
+    void UnlinkOversized(core::usize slot) noexcept;
 
     core::f32 m_cell_size = kDefaultSpatialCellSize;
     CellMap m_cells;
     IdMap m_id_to_slot;
     std::vector<Entry> m_entries;
     std::vector<core::usize> m_free_slots;
+    std::vector<core::usize> m_oversized_slots;
     core::IVec3 m_occupied_min_cell{0};
     core::IVec3 m_occupied_max_cell{0};
     bool m_has_occupied_bounds = false;

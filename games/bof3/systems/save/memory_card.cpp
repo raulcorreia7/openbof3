@@ -121,14 +121,14 @@ Str FormatRetailSlotFilename(u32 slot_1_based, StrView prefix) {
 }
 
 Expected<u32, MemoryCardError> WriteRetailSaveToCard(MutByteSpan card, u32 slot_1_based, const RetailSaveData& data,
-                                                     StrView title, const Obs2Extension* obs2, StrView product_prefix) {
+                                                     StrView title, const ObsExtension* obs, StrView product_prefix) {
     if (card.size() != kPs1MemCardSize) return std::unexpected(MemoryCardError::InvalidCardSize);
     if (!ValidateMemoryCard(card)) return std::unexpected(MemoryCardError::CorruptHeader);
     if (slot_1_based < 1u || slot_1_based > kPs1MemCardSlotCount) {
         return std::unexpected(MemoryCardError::InvalidSlot);
     }
 
-    auto encoded = EncodePs1SaveBlock(data, title, obs2);
+    auto encoded = EncodePs1SaveBlock(data, title, obs);
     if (!encoded) return std::unexpected(MemoryCardError::InvalidSaveData);
 
     const Str filename = FormatRetailSlotFilename(slot_1_based, product_prefix);
@@ -208,7 +208,7 @@ Expected<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, MemoryCardError> 
         auto decoded = DecodePs1SaveBlock(blk);
         if (decoded) {
             info.is_bof3_save = true;
-            info.has_obs2 = decoded->obs2.has_value();
+            info.has_obs = decoded->obs.has_value();
             info.summary = decoded->data.summary;
         } else {
             info.corrupt = true;
@@ -222,18 +222,35 @@ MemoryCardBrowser::MemoryCardBrowser() {
     FormatCard(MemoryCardPort::Port2);
 }
 
-void MemoryCardBrowser::LoadCard(MemoryCardPort port, std::vector<byte> card_bytes) {
-    if (card_bytes.size() == kPs1MemCardSize && ValidateMemoryCard(card_bytes)) {
-        m_cards[PortIdx(port)] = std::move(card_bytes);
-    } else {
-        m_cards[PortIdx(port)] = MakeBlankMemoryCard();
+Expected<void, MemoryCardError> MemoryCardBrowser::LoadCard(MemoryCardPort port, std::vector<byte> card_bytes) {
+    const usize idx = PortIdx(port);
+    if (card_bytes.empty()) {
+        m_last_errors[idx] = MemoryCardError::CardNotFound;
+        return std::unexpected(MemoryCardError::CardNotFound);
     }
+    if (card_bytes.size() != kPs1MemCardSize) {
+        m_last_errors[idx] = MemoryCardError::InvalidCardSize;
+        return std::unexpected(MemoryCardError::InvalidCardSize);
+    }
+    if (!ValidateMemoryCard(card_bytes)) {
+        m_last_errors[idx] = MemoryCardError::CorruptHeader;
+        return std::unexpected(MemoryCardError::CorruptHeader);
+    }
+    m_cards[idx] = std::move(card_bytes);
+    m_last_errors[idx] = MemoryCardError::None;
     RefreshPort(port);
+    return {};
 }
 
 void MemoryCardBrowser::FormatCard(MemoryCardPort port) {
-    m_cards[PortIdx(port)] = MakeBlankMemoryCard();
+    const usize idx = PortIdx(port);
+    m_cards[idx] = MakeBlankMemoryCard();
+    m_last_errors[idx] = MemoryCardError::None;
     RefreshPort(port);
+}
+
+MemoryCardError MemoryCardBrowser::LastError(MemoryCardPort port) const noexcept {
+    return m_last_errors[PortIdx(port)];
 }
 
 ByteSpan MemoryCardBrowser::CardBytes(MemoryCardPort port) const noexcept {
@@ -272,8 +289,8 @@ const MemoryCardSlotInfo& MemoryCardBrowser::SelectedSlotInfo() const noexcept {
 }
 
 Expected<u32, MemoryCardError> MemoryCardBrowser::SaveToSelected(const RetailSaveData& data, StrView title,
-                                                                 const Obs2Extension* obs2) {
-    auto res = WriteRetailSaveToCard(MutableCardBytes(m_active_port), m_selected_slot, data, title, obs2);
+                                                                 const ObsExtension* obs) {
+    auto res = WriteRetailSaveToCard(MutableCardBytes(m_active_port), m_selected_slot, data, title, obs);
     if (res) RefreshPort(m_active_port);
     return res;
 }
@@ -372,7 +389,7 @@ void ImportRetailInventory(const RetailSaveData& sd, Inventory& inv) {
     }
 }
 
-[[nodiscard]] SaveGame FromRetailSaveData(const RetailSaveData& sd, const Opt<Obs2Extension>& obs2) {
+[[nodiscard]] SaveGame FromRetailSaveData(const RetailSaveData& sd, const Opt<ObsExtension>& obs) {
     SaveGame game{};
     game.hero_name = DecodeRetailName(sd.characters[0].name);
     if (game.hero_name.empty()) game.hero_name = "Ryu";
@@ -425,10 +442,10 @@ void ImportRetailInventory(const RetailSaveData& sd, Inventory& inv) {
     ImportRetailParty(sd, game);
     ImportRetailInventory(sd, game.inventory);
 
-    if (obs2) {
-        if (!obs2->area_slug.empty()) game.field.area_slug = obs2->area_slug;
-        if (!obs2->hero_full_name.empty()) game.hero_name = obs2->hero_full_name;
-        game.rng.sideband_seed = obs2->sideband_rng_seed;
+    if (obs) {
+        if (!obs->area_slug.empty()) game.field.area_slug = obs->area_slug;
+        if (!obs->hero_full_name.empty()) game.hero_name = obs->hero_full_name;
+        game.rng.sideband_seed = obs->sideband_rng_seed;
     }
     return game;
 }
@@ -555,11 +572,11 @@ Expected<SaveGame, SaveError> MemoryCardFormat::ImportMemoryCard(ByteSpan mcr_by
     if (slot_1_based != 0u) {
         const auto decoded = ReadRetailSaveFromCard(mcr_bytes, slot_1_based);
         if (!decoded) return std::unexpected(SaveError::SlotNotFound);
-        return FromRetailSaveData(decoded->data, decoded->obs2);
+        return FromRetailSaveData(decoded->data, decoded->obs);
     }
     for (u32 slot = 1u; slot <= kPs1MemCardSlotCount; ++slot) {
         const auto decoded = ReadRetailSaveFromCard(mcr_bytes, slot);
-        if (decoded) return FromRetailSaveData(decoded->data, decoded->obs2);
+        if (decoded) return FromRetailSaveData(decoded->data, decoded->obs);
     }
     return std::unexpected(SaveError::SlotNotFound);
 }
@@ -568,13 +585,13 @@ Expected<std::vector<byte>, SaveError> MemoryCardFormat::ExportMemoryCard(const 
                                                                           StrView title) {
     auto card = MakeBlankMemoryCard();
     const RetailSaveData sd = ToRetailSaveData(game);
-    Obs2Extension obs2{};
-    obs2.version = kObs2Version;
-    obs2.sideband_rng_seed = static_cast<u32>(game.rng.sideband_seed & kRetailU32Mask);
-    obs2.area_slug = game.field.area_slug;
-    obs2.hero_full_name = game.hero_name;
+    ObsExtension obs{};
+    obs.version = kObsExtensionVersion;
+    obs.sideband_rng_seed = static_cast<u32>(game.rng.sideband_seed & kRetailU32Mask);
+    obs.area_slug = game.field.area_slug;
+    obs.hero_full_name = game.hero_name;
 
-    const auto written = WriteRetailSaveToCard(card, slot_1_based, sd, title, &obs2);
+    const auto written = WriteRetailSaveToCard(card, slot_1_based, sd, title, &obs);
     if (!written) return std::unexpected(SaveError::Malformed);
     return card;
 }
@@ -591,7 +608,7 @@ Expected<SaveGame, SaveError> MemoryCardFormat::ImportPs1Block(ByteSpan block_by
         return std::unexpected(decoded.error() == RetailSaveError::ChecksumMismatch ? SaveError::ChecksumMismatch
                                                                                     : SaveError::Malformed);
     }
-    return FromRetailSaveData(decoded->data, decoded->obs2);
+    return FromRetailSaveData(decoded->data, decoded->obs);
 }
 
 Expected<std::vector<byte>, SaveError> MemoryCardFormat::ExportRawPs1Block(const SaveGame& game) {

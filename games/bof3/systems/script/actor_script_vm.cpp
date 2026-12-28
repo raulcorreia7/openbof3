@@ -103,6 +103,87 @@ constexpr std::array<Vec2, kFacingCount> kFacingStepVec{{
 
 constexpr usize kLabelTableSize = 256u;
 constexpr usize kMaxIndexedBytecodeSize = 65535u;
+constexpr usize kLen4 = 4u;
+constexpr usize kLen6 = 6u;
+constexpr usize kLen7 = 7u;
+
+constexpr u8 kOpSoundB0 = 0xB0u;
+constexpr u8 kOpSoundB5 = 0xB5u;
+constexpr u8 kOpSoundB8 = 0xB8u;
+constexpr u8 kOpSoundB9 = 0xB9u;
+constexpr u8 kOpSoundBA = 0xBAu;
+constexpr u8 kOpSoundBB = 0xBBu;
+constexpr u8 kOpSoundBC = 0xBCu;
+constexpr u8 kOpSoundBD = 0xBDu;
+constexpr u8 kOpSoundBE = 0xBEu;
+
+constexpr u8 kOpAppC0 = 0xC0u;
+constexpr u8 kOpAppC1 = 0xC1u;
+constexpr u8 kOpAppC2 = 0xC2u;
+constexpr u8 kOpAppC3 = 0xC3u;
+constexpr u8 kOpAppC4 = 0xC4u;
+constexpr u8 kOpAppC6 = 0xC6u;
+constexpr u8 kOpAppC8 = 0xC8u;
+constexpr u8 kOpAppCC = 0xCCu;
+constexpr u8 kOpAppCD = 0xCDu;
+constexpr u8 kOpAppCE = 0xCEu;
+
+constexpr u8 kOpWaitDE = 0xDEu;
+constexpr u8 kOpCtrlE0 = 0xE0u;
+constexpr u8 kOpCtrlE1 = 0xE1u;
+constexpr u8 kOpCtrlE2 = 0xE2u;
+constexpr u8 kOpMotionF6 = 0xF6u;
+constexpr u8 kOpMotionF7 = 0xF7u;
+constexpr u8 kOpMotionF8 = 0xF8u;
+
+[[nodiscard]] usize FlowOrStageLength(u8 op) noexcept {
+    if ((op & kGroupMask) == kGrpFlow) {
+        if (op == kOpFlowJump || op == kOpFlowLoop || op == kOpFlowRunScript || op == kOpFlowRunTalk) return kLen3;
+        if (op == kOpFlowCallArea || op == kOpFlowSkipLabel || op == kOpFlowShowBattlers) return 2u;
+        if (op >= kOpFlowIfVarEq && op <= kOpFlowIfVarsMask) return kLen7;
+        if (op == kOpFlowSetPos) return kLen5;
+        return 1u;
+    }
+    if (op == kOpStageSetRecord || op == kOpStageSpawnAt) return 2u;
+    if (op == kOpStageSetTarget || op == kOpStageStartXa || op == kOpStageSoundStub) return kLen3;
+    return 1u;
+}
+
+[[nodiscard]] usize SoundOrAppLength(u8 op) noexcept {
+    if ((op & kGroupMask) == kGrpSound) {
+        if ((op >= kOpSoundB0 && op <= kOpSoundB5) || op == kOpSoundBE) return 2u;
+        if (op == kOpSoundB9) return kLen3;
+        if (op == kOpSoundB8 || op == kOpSoundBC || op == kOpSoundBD) return kLen4;
+        if (op == kOpSoundBA || op == kOpSoundBB) return kLen5;
+        return 1u;
+    }
+    if (op == kOpAppC0) return kLen5;
+    if (op == kOpAppC1 || op == kOpAppC2 || op == kOpAppC6) return kLen4;
+    if (op == kOpAppC3 || op == kOpAppC4) return kLen6;
+    if (op == kOpAppC8) return kLen3;
+    if (op == kOpAppCC || op == kOpAppCD || op == kOpAppCE) return 1u;
+    return 2u;
+}
+
+[[nodiscard]] usize InstructionLength(u8 op) noexcept {
+    const u8 group = op & kGroupMask;
+    if (group == kGrpFlow || group == kGrpStage) return FlowOrStageLength(op);
+    if (group == kGrpSpawn) return op == kOpSpawnWaitAlive ? 1u : kLen3;
+    if (group == kGrpVar) return (op & kVarIndexMask) <= 1u ? 2u : 1u;
+    if (group == kGrpSound || group == kGrpAppearance) return SoundOrAppLength(op);
+    if (group == kGrpWait) return op == kOpWaitDE ? 2u : 1u;
+    if (group == kGrpControl) {
+        if (op == kOpCtrlE0) return 2u;
+        if (op == kOpCtrlE1 || op == kOpCtrlE2) return kLen3;
+        return 1u;
+    }
+    if (group == kGrpMotion) {
+        if (op == kOpMotionF6 || op == kOpMotionF8) return 2u;
+        if (op == kOpMotionF7) return kLen4;
+        return 1u;
+    }
+    return 1u;
+}
 
 struct LabelTable {
     std::array<u16, kLabelTableSize> offsets; // Filled lazily on first label jump.
@@ -115,17 +196,20 @@ struct LabelTable {
         if (code.size() < 2u || code.size() > kMaxIndexedBytecodeSize) return;
         usable = true;
         offsets.fill(0u);
-        const u8* const base = code.data();
-        const u8* cur = base;
-        const u8* const end = base + code.size() - 1u;
-        while (cur < end) {
-            const auto* hit = static_cast<const u8*>(std::memchr(cur, kOpFlowSkipLabel, static_cast<usize>(end - cur)));
-            if (hit == nullptr) break;
-            const u8 lbl = hit[1];
-            if (offsets[lbl] == 0u) {
-                offsets[lbl] = static_cast<u16>(static_cast<usize>(hit - base) + 2u);
+        usize pc = 0u;
+        while (pc < code.size()) {
+            const u8 op = code[pc];
+            if (op == kOpFlowSkipLabel) {
+                if (pc + 1u < code.size()) {
+                    const u8 lbl = code[pc + 1u];
+                    if (offsets[lbl] == 0u) {
+                        offsets[lbl] = static_cast<u16>(pc + 2u);
+                    }
+                }
+                pc += 2u;
+                continue;
             }
-            cur = hit + 1;
+            pc += InstructionLength(op);
         }
     }
 
@@ -292,16 +376,17 @@ bool ActorScriptVM::DispatchOp(Span<const u8> bytecode, u8 op, ActorScriptState&
 
 Opt<u16> ActorScriptVM::FindLabel(Span<const u8> bytecode, u8 label_id) noexcept {
     if (bytecode.size() < 2u) return std::nullopt;
-    const u8* const base = bytecode.data();
-    const u8* cur = base;
-    const u8* const end = base + bytecode.size() - 1u;
-    while (cur < end) {
-        const auto* hit = static_cast<const u8*>(std::memchr(cur, kOpFlowSkipLabel, static_cast<usize>(end - cur)));
-        if (hit == nullptr) return std::nullopt;
-        if (hit[1] == label_id) {
-            return static_cast<u16>(static_cast<usize>(hit - base) + 2u);
+    usize pc = 0u;
+    while (pc < bytecode.size()) {
+        const u8 op = bytecode[pc];
+        if (op == kOpFlowSkipLabel) {
+            if (pc + 1u < bytecode.size() && bytecode[pc + 1u] == label_id) {
+                return static_cast<u16>(pc + 2u);
+            }
+            pc += 2u;
+            continue;
         }
-        cur = hit + 1;
+        pc += InstructionLength(op);
     }
     return std::nullopt;
 }
@@ -472,6 +557,21 @@ ActorStepOutcome ActorScriptVM::Step(Span<const u8> bytecode, ActorScriptState& 
     while (state.pc < bytecode.size() && out.ops_executed < kMaxOpsPerTick) {
         const u8 op = bytecode[state.pc];
         ++out.ops_executed;
+        if (host.hooks.on_opcode != nullptr) {
+            const ActorHookDecision decision =
+                host.hooks.on_opcode(host.hooks.userdata, bytecode, op, state, host, out);
+            if (decision == ActorHookDecision::Yield) {
+                out.yielded = true;
+                break;
+            }
+            if (decision == ActorHookDecision::Handled) {
+                if (state.ended) {
+                    out.ended = true;
+                    break;
+                }
+                continue;
+            }
+        }
         const bool cont = ((op & kGroupMask) == kGrpFlow) ? ExecFlowWithLabels(bytecode, op, state, host, out, labels)
                                                           : DispatchOp(bytecode, op, state, host, out);
         if (!cont) break;

@@ -14,6 +14,8 @@ extern "C" {
 #endif
 
 #define MOUNT_PROVIDER_ABI_VERSION 1u
+#define MOUNT_PROVIDER_CAP_STAT (UINT64_C(1) << 0)
+#define MOUNT_PROVIDER_CAP_LIST (UINT64_C(1) << 1)
 
 typedef struct SdkDecodedAsset {
     uint32_t struct_size;
@@ -44,6 +46,12 @@ typedef struct SdkMountProviderApi {
     bool (*decode_asset)(void* mount_ctx, const char* format_id, const uint8_t* raw, size_t raw_len,
                          SdkDecodedAsset* out_asset);
     void (*free_decoded_asset)(void* mount_ctx, SdkDecodedAsset* asset);
+
+    /* Optional v1 tail extensions (guarded by struct_size + capabilities bits). */
+    uint64_t capabilities;
+    bool (*stat_virtual)(void* mount_ctx, const char* virtual_path, size_t path_len, uint64_t* out_size);
+    bool (*list_virtual)(void* mount_ctx, const char* prefix, size_t prefix_len, char*** out_paths, size_t* out_count);
+    void (*free_list)(void* mount_ctx, char** paths, size_t count);
 } SdkMountProviderApi;
 
 typedef const SdkMountProviderApi* (*SdkGetMountProviderFn)(void);

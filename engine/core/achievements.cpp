@@ -1,4 +1,5 @@
 #include <engine/core/achievements.hpp>
+#include <engine/core/checked.hpp>
 
 #include <algorithm>
 
@@ -30,7 +31,7 @@ bool AchievementRegistry::Increment(StrID id, i64 delta, u64 tick) {
     if (delta <= 0) return false;
     AchievementEntry* entry = FindEntryMutable(id);
     if (entry == nullptr || entry->progress.unlocked) return false;
-    const i64 next = entry->progress.current + delta;
+    const i64 next = SaturatingAdd<i64>(entry->progress.current, delta);
     entry->progress.current = std::min(next, entry->def.target_progress);
     if (entry->progress.current >= entry->def.target_progress) {
         entry->progress.unlocked = true;

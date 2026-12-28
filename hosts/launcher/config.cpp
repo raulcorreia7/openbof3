@@ -153,6 +153,19 @@ void LoadConfigGameplayFields(const toml::Table& t, LauncherConfig& cfg) {
     if (auto b = t.GetBool("no_autosave")) cfg.no_autosave = *b;
 }
 
+void AppendClientToggleArgs(const LauncherConfig& cfg, std::vector<Str>& args) {
+    if (cfg.widescreen) {
+        args.emplace_back("--widescreen");
+        args.emplace_back("on");
+    }
+    if (cfg.fullscreen) args.emplace_back("--fullscreen");
+    if (cfg.windowed) args.emplace_back("--windowed");
+    if (cfg.mute) args.emplace_back("--mute");
+    if (cfg.vanilla) args.emplace_back("--vanilla");
+    if (cfg.auto_battle) args.emplace_back("--auto-battle");
+    if (cfg.no_autosave) args.emplace_back("--no-autosave");
+}
+
 } // namespace
 
 core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path) {
@@ -255,15 +268,14 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     if (cfg.exp_mult >= 0) push_kv("--exp-mult", std::to_string(cfg.exp_mult));
     if (cfg.currency_mult >= 0) push_kv("--currency-mult", std::to_string(cfg.currency_mult));
     constexpr u32 kDefaultLauncherFps = 60u;
+    constexpr u32 kMaxInternalResScale = 8u;
     if (cfg.fps > 0u && cfg.fps != kDefaultLauncherFps) push_kv("--fps", std::to_string(cfg.fps));
-    if (cfg.scale > 0u) push_kv("--scale", std::to_string(cfg.scale));
-    if (cfg.widescreen) args.emplace_back("--widescreen");
-    if (cfg.fullscreen) args.emplace_back("--fullscreen");
-    if (cfg.windowed) args.emplace_back("--windowed");
-    if (cfg.mute) args.emplace_back("--mute");
-    if (cfg.vanilla) args.emplace_back("--vanilla");
-    if (cfg.auto_battle) args.emplace_back("--auto-battle");
-    if (cfg.no_autosave) args.emplace_back("--no-autosave");
+    if (cfg.scale > 0u) {
+        const u32 clamped = cfg.scale > kMaxInternalResScale ? kMaxInternalResScale : cfg.scale;
+        push_kv("--internal-res", std::to_string(clamped));
+        push_kv("--scale", "integer");
+    }
+    AppendClientToggleArgs(cfg, args);
     for (const auto& p : cfg.packs) push_kv("--pack", p);
     for (const auto& m : cfg.mods) push_kv("--mod", m);
     for (const auto& pr : cfg.providers) push_kv("--provider", pr);

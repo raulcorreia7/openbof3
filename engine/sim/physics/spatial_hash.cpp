@@ -72,8 +72,11 @@ void QueryRange(const auto& cells, const auto& entries, const IVec3& lo, const I
                 std::vector<u64>& out) {
     if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) return;
     if (RangeVolume(lo, hi) > entries.size()) {
-        for (const auto& e : entries)
-            if (e.id != kInvalidSpatialId && matches(e.bounds)) out.push_back(e.id);
+        for (const auto& e : entries) {
+            if (e.id == kInvalidSpatialId || e.query_stamp == stamp) continue;
+            e.query_stamp = stamp;
+            if (matches(e.bounds)) out.push_back(e.id);
+        }
         return;
     }
     ForEachCell(lo, hi, [&](const IVec3& c) {
@@ -81,6 +84,17 @@ void QueryRange(const auto& cells, const auto& entries, const IVec3& lo, const I
             if (matches(e.bounds)) out.push_back(e.id);
         });
     });
+}
+
+template <typename Pred>
+void QueryOversized(const std::vector<usize>& oversized_slots, const auto& entries, u64 stamp, Pred&& matches,
+                    std::vector<u64>& out) {
+    for (const usize slot : oversized_slots) {
+        const auto& e = entries[slot];
+        if (e.id == kInvalidSpatialId || e.query_stamp == stamp) continue;
+        e.query_stamp = stamp;
+        if (matches(e.bounds)) out.push_back(e.id);
+    }
 }
 [[nodiscard]] bool ClipRay(const DVec3& o, const DVec3& d, const IVec3& lo, const IVec3& hi, f64 cs, f64 md, f64& t0,
                            f64& t1) noexcept {
@@ -163,6 +177,17 @@ void SpatialHashGrid::UnlinkSlot(usize slot, const IVec3& min_c, const IVec3& ma
     });
 }
 
+void SpatialHashGrid::LinkOversized(usize slot) {
+    m_oversized_slots.push_back(slot);
+}
+
+void SpatialHashGrid::UnlinkOversized(usize slot) noexcept {
+    if (const auto pos = std::ranges::find(m_oversized_slots, slot); pos != m_oversized_slots.end()) {
+        *pos = m_oversized_slots.back();
+        m_oversized_slots.pop_back();
+    }
+}
+
 void SpatialHashGrid::insert(u64 id, const Bounds& bounds) {
     if (id == kInvalidSpatialId || !IsFiniteAabb(bounds)) return;
     Update(id, bounds);
@@ -177,7 +202,8 @@ void SpatialHashGrid::Update(u64 id, const Bounds& bounds) {
     }
     const IVec3 min_c = WorldToCell(bounds.min);
     const IVec3 max_c = WorldToCell(bounds.max);
-    const Entry next{id, bounds, min_c, max_c, 0u};
+    const bool oversized = RangeVolume(min_c, max_c) > kSpatialMaxCellsPerEntry;
+    const Entry next{id, bounds, min_c, max_c, 0u, oversized};
     if (it == m_id_to_slot.end()) {
         usize slot = m_entries.size();
         if (m_free_slots.empty())
@@ -187,65 +213,90 @@ void SpatialHashGrid::Update(u64 id, const Bounds& bounds) {
             m_free_slots.pop_back();
             m_entries[slot] = next;
         }
-        LinkSlot(slot, min_c, max_c);
+        if (oversized)
+            LinkOversized(slot);
+        else
+            LinkSlot(slot, min_c, max_c);
         m_id_to_slot.emplace(id, slot);
         return;
     }
     Entry& e = m_entries[it->second];
-    if (min_c == e.min_cell && max_c == e.max_cell) {
+    if (oversized && e.oversized) {
         e.bounds = bounds;
         return;
     }
-    UnlinkSlot(it->second, e.min_cell, e.max_cell);
+    if (!oversized && !e.oversized && min_c == e.min_cell && max_c == e.max_cell) {
+        e.bounds = bounds;
+        return;
+    }
+    if (e.oversized)
+        UnlinkOversized(it->second);
+    else
+        UnlinkSlot(it->second, e.min_cell, e.max_cell);
     e = next;
-    LinkSlot(it->second, min_c, max_c);
+    if (oversized)
+        LinkOversized(it->second);
+    else
+        LinkSlot(it->second, min_c, max_c);
+    if (m_cells.empty()) m_has_occupied_bounds = false;
 }
 
 void SpatialHashGrid::Remove(u64 id) {
     const auto it = m_id_to_slot.find(id);
     if (it == m_id_to_slot.end()) return;
     Entry& e = m_entries[it->second];
-    UnlinkSlot(it->second, e.min_cell, e.max_cell);
+    if (e.oversized)
+        UnlinkOversized(it->second);
+    else
+        UnlinkSlot(it->second, e.min_cell, e.max_cell);
     e.id = kInvalidSpatialId;
     e.query_stamp = 0u;
+    e.oversized = false;
     m_free_slots.push_back(it->second);
     m_id_to_slot.erase(it);
-    if (m_id_to_slot.empty()) m_has_occupied_bounds = false;
+    if (m_cells.empty()) m_has_occupied_bounds = false;
 }
 void SpatialHashGrid::clear() noexcept {
     m_cells.clear();
     m_id_to_slot.clear();
     m_entries.clear();
     m_free_slots.clear();
+    m_oversized_slots.clear();
     m_occupied_min_cell = m_occupied_max_cell = IVec3{0};
     m_has_occupied_bounds = false;
     m_query_stamp = 0u;
 }
 void SpatialHashGrid::QueryAabb(const Bounds& box, std::vector<u64>& out) const {
     out.clear();
-    if (!m_has_occupied_bounds || !IsFiniteAabb(box)) return;
-    QueryRange(
-        m_cells, m_entries, math::Max(WorldToCell(box.min), m_occupied_min_cell),
-        math::Min(WorldToCell(box.max), m_occupied_max_cell), NextQueryStamp(),
-        [&](const Bounds& b) { return b.Intersects(box); }, out);
+    if ((!m_has_occupied_bounds && m_oversized_slots.empty()) || !IsFiniteAabb(box)) return;
+    const u64 stamp = NextQueryStamp();
+    const auto matches = [&](const Bounds& b) { return b.Intersects(box); };
+    if (m_has_occupied_bounds) {
+        QueryRange(m_cells, m_entries, math::Max(WorldToCell(box.min), m_occupied_min_cell),
+                   math::Min(WorldToCell(box.max), m_occupied_max_cell), stamp, matches, out);
+    }
+    QueryOversized(m_oversized_slots, m_entries, stamp, matches, out);
 }
 void SpatialHashGrid::QuerySphere(const Sphere& sphere, std::vector<u64>& out) const {
     out.clear();
-    if (!m_has_occupied_bounds || !(sphere.radius >= 0.0f) || !std::isfinite(sphere.radius) ||
-        !IsFiniteVec3(sphere.center))
+    if ((!m_has_occupied_bounds && m_oversized_slots.empty()) || !(sphere.radius >= 0.0f) ||
+        !std::isfinite(sphere.radius) || !IsFiniteVec3(sphere.center))
         return;
     const Bounds box{sphere.center - Vec3{sphere.radius}, sphere.center + Vec3{sphere.radius}};
     if (!IsFiniteAabb(box)) return;
-    QueryRange(
-        m_cells, m_entries, math::Max(WorldToCell(box.min), m_occupied_min_cell),
-        math::Min(WorldToCell(box.max), m_occupied_max_cell), NextQueryStamp(),
-        [&](const Bounds& b) { return sphere.Intersects(b); }, out);
+    const u64 stamp = NextQueryStamp();
+    const auto matches = [&](const Bounds& b) { return sphere.Intersects(b); };
+    if (m_has_occupied_bounds) {
+        QueryRange(m_cells, m_entries, math::Max(WorldToCell(box.min), m_occupied_min_cell),
+                   math::Min(WorldToCell(box.max), m_occupied_max_cell), stamp, matches, out);
+    }
+    QueryOversized(m_oversized_slots, m_entries, stamp, matches, out);
 }
 
 void SpatialHashGrid::Raycast(const Ray& ray, f32 max_distance, std::vector<SpatialRayHit>& out) const {
     out.clear();
-    if (!m_has_occupied_bounds || !(max_distance >= 0.0f) || !std::isfinite(max_distance) ||
-        !IsFiniteVec3(ray.origin) || !IsFiniteVec3(ray.dir)) {
+    if ((!m_has_occupied_bounds && m_oversized_slots.empty()) || !(max_distance >= 0.0f) ||
+        !std::isfinite(max_distance) || !IsFiniteVec3(ray.origin) || !IsFiniteVec3(ray.dir)) {
         return;
     }
     const DVec3 raw_dir{ray.dir};
@@ -253,21 +304,32 @@ void SpatialHashGrid::Raycast(const Ray& ray, f32 max_distance, std::vector<Spat
     if (!(len_sq > kRayMinDirLenSq) || !std::isfinite(len_sq)) return;
     const DVec3 orig{ray.origin};
     const DVec3 dir = raw_dir / std::sqrt(len_sq);
-    const auto cs = static_cast<f64>(m_cell_size);
-    f64 t0 = 0.0;
-    f64 t1 = 0.0;
-    if (!ClipRay(orig, dir, m_occupied_min_cell, m_occupied_max_cell, cs, max_distance, t0, t1)) return;
     const Ray unit{ray.origin, Vec3{dir}};
-    const f64 t_limit = t1 + kRayDistEps * std::max(1.0, cs);
-    DDAState dda = InitDda(orig, dir, cs, std::max(0.0, t0 - kRayClipPad * cs));
     const u64 stamp = NextQueryStamp();
-    for (u32 step = 0u; step < kSpatialRayMaxSteps; ++step) {
-        VisitCell(m_cells, m_entries, dda.cell, stamp, [&](const Entry& e) {
-            if (const Opt<f32> t = IntersectRayAabb(unit, e.bounds); t.has_value() && *t <= max_distance) {
-                out.push_back(SpatialRayHit{e.id, *t});
+    if (m_has_occupied_bounds) {
+        const auto cs = static_cast<f64>(m_cell_size);
+        f64 t0 = 0.0;
+        f64 t1 = 0.0;
+        if (ClipRay(orig, dir, m_occupied_min_cell, m_occupied_max_cell, cs, max_distance, t0, t1)) {
+            const f64 t_limit = t1 + kRayDistEps * std::max(1.0, cs);
+            DDAState dda = InitDda(orig, dir, cs, std::max(0.0, t0 - kRayClipPad * cs));
+            for (u32 step = 0u; step < kSpatialRayMaxSteps; ++step) {
+                VisitCell(m_cells, m_entries, dda.cell, stamp, [&](const Entry& e) {
+                    if (const Opt<f32> t = IntersectRayAabb(unit, e.bounds); t.has_value() && *t <= max_distance) {
+                        out.push_back(SpatialRayHit{e.id, *t});
+                    }
+                });
+                if (!StepDda(dda, t_limit, m_occupied_min_cell, m_occupied_max_cell)) break;
             }
-        });
-        if (!StepDda(dda, t_limit, m_occupied_min_cell, m_occupied_max_cell)) break;
+        }
+    }
+    for (const usize slot : m_oversized_slots) {
+        const Entry& e = m_entries[slot];
+        if (e.id == kInvalidSpatialId || e.query_stamp == stamp) continue;
+        e.query_stamp = stamp;
+        if (const Opt<f32> t = IntersectRayAabb(unit, e.bounds); t.has_value() && *t <= max_distance) {
+            out.push_back(SpatialRayHit{e.id, *t});
+        }
     }
     std::ranges::sort(out, [](const SpatialRayHit& a, const SpatialRayHit& b) {
         return (a.distance != b.distance) ? (a.distance < b.distance) : (a.id < b.id);

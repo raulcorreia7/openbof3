@@ -99,7 +99,7 @@ public:
     static constexpr usize kFollowerTrailSpacing = 5u;
 
     explicit FieldController(u64 sim_seed = 0x19970911ULL, sim::RngMode rng_mode = sim::RngMode::Original,
-                             bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail()) noexcept;
+                             bof3::core::PrecisionPolicy precision = bof3::core::PrecisionPolicy::Retail());
 
     void SetPrecisionPolicy(bof3::core::PrecisionPolicy policy) noexcept;
     [[nodiscard]] bof3::core::PrecisionPolicy Precision() const noexcept { return m_precision; }
@@ -117,6 +117,10 @@ public:
 
     // Continuous barycentric triangle height sampling over FieldMap cell quads (navmesh-ready walkmesh).
     [[nodiscard]] static f64 SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept;
+    // Elevation-aware walkmesh height sampling supporting split-layer / bridge heights[].
+    [[nodiscard]] static f64 SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z, f64 actor_y) noexcept;
+    [[nodiscard]] static i32 SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz,
+                                                   i32 actor_height_fixed) noexcept;
 
     // Evaluates rock push collision using 1:1 RockCollision rules against the active FieldMap.
     [[nodiscard]] bool TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z = 0) const noexcept;

@@ -126,6 +126,7 @@ Expected<void, LuauError> LuauHost::Impl::Activate(Span<const Script> scripts, c
 
 Expected<void, LuauError> LuauHost::RunStage2Control(Span<const ModScriptSet> ordered_mods,
                                                      const ControlActivation& activation) {
+    m_impl->prototypes.Freeze();
     std::vector<Impl::Script> scripts;
     scripts.reserve(ordered_mods.size());
     for (const auto& mod : ordered_mods) {
@@ -160,7 +161,9 @@ Expected<void, LuauError> LuauHost::RunStage1Data(Span<const ModScriptSet> order
         return std::unexpected(LuauError{"Cannot load data during dispatch"});
     SimRuntime scratch;
     Impl data{scratch, m_impl->quotas};
-    data.prototypes = m_impl->prototypes;
+    // Rebuild cleanly from a fresh PrototypeDb while exposing safe host functions and pack mounts for require().
+    data.host_functions = m_impl->host_functions;
+    data.mod_mounts = m_impl->mod_mounts;
     struct Phase {
         Str ModScriptSet::* source;
         cstr file;
@@ -177,6 +180,7 @@ Expected<void, LuauError> LuauHost::RunStage1Data(Span<const ModScriptSet> order
             if (auto result = data.CompileAndRun(mod.mod_id, mod.mod_id + phase.file, source); !result) return result;
         }
     }
+    data.prototypes.Freeze();
     m_impl->prototypes = std::move(data.prototypes);
     return {};
 }

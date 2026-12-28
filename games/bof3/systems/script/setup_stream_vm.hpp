@@ -73,12 +73,30 @@ struct SetupStreamResult {
     std::vector<SetupRecord> records{};
 };
 
+enum class SetupHookDecision : u8 {
+    Continue = 0, // Proceed with default VM record emission.
+    Handled = 1,  // Hook handled the record; suppress appending to SetupStreamResult::records.
+};
+
+struct SetupStreamHooks {
+    void* userdata = nullptr;
+    // Invoked before emitting a non-control setup record; returning Handled suppresses appending to result.records.
+    SetupHookDecision (*on_record)(void* userdata, const SetupRecord& record, SetupStreamState& state) = nullptr;
+    // Invoked whenever a branch condition test is evaluated.
+    void (*on_branch)(void* userdata, u8 test_code, u8 arg, bool result, const SetupStreamState& state) = nullptr;
+    // Invoked whenever SetScenarioIdByte changes state.scenario_id.
+    void (*on_scenario_change)(void* userdata, u8 old_scenario_id, u8 new_scenario_id,
+                               SetupStreamState& state) = nullptr;
+};
+
 // Complete 21-test retail Area Setup Stream VM (17 g_AreaScriptTests + 4 g_ScriptFlowOperandHandlers).
 class SetupStreamVM {
 public:
     SetupStreamVM() noexcept;
 
     void SetOpcodeLengths(std::array<u8, kSetupOpcodeGroupCount> lengths) noexcept { m_opcode_lengths = lengths; }
+    void SetHooks(SetupStreamHooks hooks) noexcept { m_hooks = hooks; }
+    [[nodiscard]] const SetupStreamHooks& Hooks() const noexcept { return m_hooks; }
 
     [[nodiscard]] static bool EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept;
     [[nodiscard]] static bool EvaluateRawTest(u8 test_code, u8 arg, SetupStreamState& state) noexcept;
@@ -94,9 +112,10 @@ private:
     usize SkipIfBody(Span<const u8> stream, usize pc) const noexcept;
     usize SkipChainBody(Span<const u8> stream, usize pc) const noexcept;
     usize SkipRecord(Span<const u8> stream, usize pc) const noexcept;
-    usize EmitRecord(Span<const u8> stream, usize pc, SetupStreamResult& out) const;
+    usize EmitRecord(Span<const u8> stream, usize pc, SetupStreamState& state, SetupStreamResult& out) const;
 
     std::array<u8, kSetupOpcodeGroupCount> m_opcode_lengths{};
+    SetupStreamHooks m_hooks{};
 };
 
 } // namespace bof3::script

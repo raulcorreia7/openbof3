@@ -52,17 +52,30 @@ std::expected<std::vector<DirEntry>, VfsError> NameTable::List(std::string_view 
         return std::unexpected(VfsError::NotFound);
 
     const std::string prefix = directory.empty() ? std::string() : std::string(directory) + '/';
-    const auto child = [&](std::string_view path) -> std::optional<std::string_view> {
-        if (!path.starts_with(prefix)) return std::nullopt;
-        path.remove_prefix(prefix.size());
-        return path.find('/') == std::string_view::npos ? std::optional(path) : std::nullopt;
+    constexpr char kAfterSlash = static_cast<char>('/' + 1);
+    std::string skip_key;
+    std::vector<DirEntry> entries;
+
+    auto collect = [&](const auto& items, auto proj, bool is_dir) {
+        auto it = prefix.empty() ? items.begin() : std::ranges::lower_bound(items, prefix, {}, proj);
+        while (it != items.end()) {
+            const std::string_view full = proj(*it);
+            if (!full.starts_with(prefix)) break;
+            const std::string_view rest = full.substr(prefix.size());
+            const auto slash = rest.find('/');
+            if (slash == std::string_view::npos) {
+                entries.push_back({std::string(rest), is_dir});
+                ++it;
+                continue;
+            }
+            skip_key.assign(full.substr(0u, prefix.size() + slash + 1u));
+            skip_key.back() = kAfterSlash;
+            it = std::ranges::lower_bound(it, items.end(), skip_key, {}, proj);
+        }
     };
 
-    std::vector<DirEntry> entries;
-    for (const auto& file : m_files)
-        if (const auto leaf = child(file.path)) entries.push_back({std::string(*leaf), false});
-    for (const auto& dir : m_dirs)
-        if (const auto leaf = child(dir)) entries.push_back({std::string(*leaf), true});
+    collect(m_files, [](const Name& n) noexcept -> std::string_view { return n.path; }, false);
+    collect(m_dirs, [](const std::string& d) noexcept -> std::string_view { return d; }, true);
     std::ranges::sort(entries);
     return entries;
 }

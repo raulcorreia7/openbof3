@@ -1,4 +1,5 @@
 #include <engine/client/settings/registry.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -11,7 +12,41 @@
 #include <vector>
 
 namespace client::settings {
-namespace {
+namespace internal {
+
+struct BuiltinChoiceDef {
+    StrView config_name{};
+    StrView label{};
+    i32 value = 0;
+};
+
+struct BuiltinAccessor {
+    bool (*get_bool)(const ClientSettings&) = nullptr;
+    void (*set_bool)(ClientSettings&, bool) = nullptr;
+    i32 (*get_int)(const ClientSettings&) = nullptr;
+    void (*set_int)(ClientSettings&, i32) = nullptr;
+    f32 (*get_float)(const ClientSettings&) = nullptr;
+    void (*set_float)(ClientSettings&, f32) = nullptr;
+    Str (*get_string)(const ClientSettings&) = nullptr;
+    void (*set_string)(ClientSettings&, StrView) = nullptr;
+    std::vector<Str> (*get_string_list)(const ClientSettings&) = nullptr;
+    void (*set_string_list)(ClientSettings&, std::vector<Str>) = nullptr;
+};
+
+struct BuiltinDef {
+    StrView id{};
+    SettingKind kind = SettingKind::Bool;
+    bool has_hard_int_bounds = false;
+    i32 int_min = 0;
+    i32 int_max = 0;
+    i64 hard_int_min = 0;
+    i64 hard_int_max = 0;
+    f32 float_min = 0.0f;
+    f32 float_max = 1.0f;
+    IntNormalizerKind int_normalizer = IntNormalizerKind::Clamp;
+    Span<const BuiltinChoiceDef> choices{};
+    BuiltinAccessor accessor{};
+};
 
 constexpr std::array<StrView, 14u> kRetiredVideoKeys = {
     "shadow_maps",           "gi_bounce",        "environment_light",  "mist",
@@ -20,7 +55,7 @@ constexpr std::array<StrView, 14u> kRetiredVideoKeys = {
     "spell_geometry_polish", "light_shafts",
 };
 
-constexpr std::array<SettingChoice, 9u> kInternalResChoices = {{
+constexpr std::array<BuiltinChoiceDef, 9u> kInternalResChoices = {{
     {"auto", "Auto", static_cast<i32>(kAutoInternalRes)},
     {"1x", "1x", 1},
     {"2x", "2x", 2},
@@ -32,7 +67,7 @@ constexpr std::array<SettingChoice, 9u> kInternalResChoices = {{
     {"8x", "8x", 8},
 }};
 
-constexpr std::array<SettingChoice, 5u> kAspectChoices = {{
+constexpr std::array<BuiltinChoiceDef, 5u> kAspectChoices = {{
     {"fit", "Fit", static_cast<i32>(AspectMode::Fit)},
     {"fit_crt", "Fit CRT", static_cast<i32>(AspectMode::FitCrt)},
     {"stretch", "Stretch", static_cast<i32>(AspectMode::Stretch)},
@@ -40,7 +75,7 @@ constexpr std::array<SettingChoice, 5u> kAspectChoices = {{
     {"fill", "Fill", static_cast<i32>(AspectMode::Fill)},
 }};
 
-constexpr std::array<SettingChoice, 6u> kWidescreenChoices = {{
+constexpr std::array<BuiltinChoiceDef, 6u> kWidescreenChoices = {{
     {"off", "Off", static_cast<i32>(WidescreenMode::Off)},
     {"auto", "Auto", static_cast<i32>(WidescreenMode::Auto)},
     {"16x10", "16:10", static_cast<i32>(WidescreenMode::Aspect16x10)},
@@ -49,13 +84,13 @@ constexpr std::array<SettingChoice, 6u> kWidescreenChoices = {{
     {"32x9", "32:9", static_cast<i32>(WidescreenMode::Aspect32x9)},
 }};
 
-constexpr std::array<SettingChoice, 3u> kHdrChoices = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kHdrChoices = {{
     {"off", "Off", static_cast<i32>(HdrMode::Off)},
     {"auto", "Auto", static_cast<i32>(HdrMode::Auto)},
     {"on", "On", static_cast<i32>(HdrMode::On)},
 }};
 
-constexpr std::array<SettingChoice, 5u> kTonemapChoices = {{
+constexpr std::array<BuiltinChoiceDef, 5u> kTonemapChoices = {{
     {"none", "None", static_cast<i32>(TonemapMode::None)},
     {"reinhard", "Reinhard", static_cast<i32>(TonemapMode::Reinhard)},
     {"aces", "ACES", static_cast<i32>(TonemapMode::Aces)},
@@ -63,14 +98,14 @@ constexpr std::array<SettingChoice, 5u> kTonemapChoices = {{
     {"pbr_neutral", "PBR Neutral", static_cast<i32>(TonemapMode::PbrNeutral)},
 }};
 
-constexpr std::array<SettingChoice, 4u> kPostAaChoices = {{
+constexpr std::array<BuiltinChoiceDef, 4u> kPostAaChoices = {{
     {"none", "None", static_cast<i32>(PostAaMode::None)},
     {"fxaa", "FXAA", static_cast<i32>(PostAaMode::Fxaa)},
     {"cmaa2", "CMAA2", static_cast<i32>(PostAaMode::Cmaa2)},
     {"smaa", "SMAA", static_cast<i32>(PostAaMode::Smaa)},
 }};
 
-constexpr std::array<SettingChoice, 5u> kQualityChoices = {{
+constexpr std::array<BuiltinChoiceDef, 5u> kQualityChoices = {{
     {"off", "Off", 0},
     {"low", "Low", 1},
     {"medium", "Medium", 2},
@@ -78,46 +113,46 @@ constexpr std::array<SettingChoice, 5u> kQualityChoices = {{
     {"ultra", "Ultra", 4},
 }};
 
-constexpr std::array<SettingChoice, 4u> kEffectTierChoices = {{
+constexpr std::array<BuiltinChoiceDef, 4u> kEffectTierChoices = {{
     {"off", "Off", 0},
     {"subtle", "Subtle", 1},
     {"balanced", "Balanced", 2},
     {"strong", "Strong", 3},
 }};
 
-constexpr std::array<SettingChoice, 3u> kVsyncChoices = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kVsyncChoices = {{
     {"off", "Off", kVsyncOff},
     {"on", "On", kVsyncOn},
     {"auto", "Auto", kVsyncAuto},
 }};
 
-constexpr std::array<SettingChoice, 4u> kMotionChoices = {{
+constexpr std::array<BuiltinChoiceDef, 4u> kMotionChoices = {{
     {"off", "Off", static_cast<i32>(MotionInterpolationMode::Off)},
     {"standard", "Standard", static_cast<i32>(MotionInterpolationMode::Standard)},
     {"smooth", "Smooth", static_cast<i32>(MotionInterpolationMode::Smooth)},
     {"ultra", "Ultra", static_cast<i32>(MotionInterpolationMode::Ultra)},
 }};
 
-constexpr std::array<SettingChoice, 3u> kAudioLatencyChoices = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kAudioLatencyChoices = {{
     {"low", "Low", 0},
     {"balanced", "Balanced", 1},
     {"safe", "Safe", 2},
 }};
 
-constexpr std::array<SettingChoice, 3u> kFastForwardAudioChoices = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kFastForwardAudioChoices = {{
     {"time_stretch", "Time Stretch", kFastForwardAudioTimeStretch},
     {"pitch_shift", "Pitch Shift", kFastForwardAudioPitchShift},
     {"mute", "Mute", kFastForwardAudioMute},
 }};
 
-constexpr std::array<SettingChoice, 4u> kRngChoices = {{
+constexpr std::array<BuiltinChoiceDef, 4u> kRngChoices = {{
     {"classic", "Classic", static_cast<i32>(RngMode::Classic)},
     {"smooth", "Smooth", static_cast<i32>(RngMode::Smooth)},
     {"lucky", "Lucky", static_cast<i32>(RngMode::Lucky)},
     {"deterministic", "Deterministic", static_cast<i32>(RngMode::Deterministic)},
 }};
 
-constexpr std::array<SettingChoice, 3u> kMetricsHudChoices = {{
+constexpr std::array<BuiltinChoiceDef, 3u> kMetricsHudChoices = {{
     {"off", "Off", kMetricsHudOff},
     {"simple", "Simple", kMetricsHudSimple},
     {"detailed", "Detailed", kMetricsHudDetailed},
@@ -131,79 +166,80 @@ constexpr std::array<SettingChoice, 3u> kMetricsHudChoices = {{
                               static_cast<i64>(kMaxExplicitFrameLimitFps));
 }
 
-template <auto Slice, auto Member> constexpr SettingSpec MakeSliceBool(StrView id) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::Bool;
-    spec.get_bool = [](const ClientSettings& s) -> bool { return (s.*Slice).*Member; };
-    spec.set_bool = [](ClientSettings& s, bool v) { (s.*Slice).*Member = v; };
-    return spec;
+template <auto Slice, auto Member> constexpr BuiltinDef MakeSliceBool(StrView id) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::Bool;
+    def.accessor.get_bool = [](const ClientSettings& s) -> bool { return (s.*Slice).*Member; };
+    def.accessor.set_bool = [](ClientSettings& s, bool v) { (s.*Slice).*Member = v; };
+    return def;
 }
 
 template <auto Slice, auto Member>
-constexpr SettingSpec MakeSliceInt(StrView id, i32 min_val, i32 max_val, i32 (*normalizer)(i64) = nullptr) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::IntRange;
-    spec.int_min = min_val;
-    spec.int_max = max_val;
-    spec.normalize_int = normalizer;
-    spec.get_int = [](const ClientSettings& s) -> i32 { return static_cast<i32>((s.*Slice).*Member); };
-    spec.set_int = [](ClientSettings& s, i32 v) {
+constexpr BuiltinDef MakeSliceInt(StrView id, i32 min_val, i32 max_val,
+                                  IntNormalizerKind normalizer = IntNormalizerKind::Clamp) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::IntRange;
+    def.int_min = min_val;
+    def.int_max = max_val;
+    def.int_normalizer = normalizer;
+    def.accessor.get_int = [](const ClientSettings& s) -> i32 { return static_cast<i32>((s.*Slice).*Member); };
+    def.accessor.set_int = [](ClientSettings& s, i32 v) {
         using FieldType = std::remove_cvref_t<decltype((s.*Slice).*Member)>;
         (s.*Slice).*Member = static_cast<FieldType>(v);
     };
-    return spec;
+    return def;
 }
 
 template <auto Slice, auto Member>
-constexpr SettingSpec MakeSliceChoice(StrView id, Span<const SettingChoice> choices, bool hard_bounds = false,
-                                      i64 hard_min = 0, i64 hard_max = 0) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::Choice;
-    spec.choices = choices;
-    spec.has_hard_int_bounds = hard_bounds;
-    spec.hard_int_min = hard_min;
-    spec.hard_int_max = hard_max;
-    spec.get_int = [](const ClientSettings& s) -> i32 { return static_cast<i32>((s.*Slice).*Member); };
-    spec.set_int = [](ClientSettings& s, i32 v) {
+constexpr BuiltinDef MakeSliceChoice(StrView id, Span<const BuiltinChoiceDef> choices, bool hard_bounds = false,
+                                     i64 hard_min = 0, i64 hard_max = 0) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::Choice;
+    def.choices = choices;
+    def.has_hard_int_bounds = hard_bounds;
+    def.hard_int_min = hard_min;
+    def.hard_int_max = hard_max;
+    def.accessor.get_int = [](const ClientSettings& s) -> i32 { return static_cast<i32>((s.*Slice).*Member); };
+    def.accessor.set_int = [](ClientSettings& s, i32 v) {
         using FieldType = std::remove_cvref_t<decltype((s.*Slice).*Member)>;
         (s.*Slice).*Member = static_cast<FieldType>(v);
     };
-    return spec;
+    return def;
 }
 
-template <auto Slice, auto Member> constexpr SettingSpec MakeSliceFloat(StrView id, f32 min_val, f32 max_val) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::FloatRange;
-    spec.float_min = min_val;
-    spec.float_max = max_val;
-    spec.get_float = [](const ClientSettings& s) -> f32 { return (s.*Slice).*Member; };
-    spec.set_float = [](ClientSettings& s, f32 v) { (s.*Slice).*Member = v; };
-    return spec;
+template <auto Slice, auto Member> constexpr BuiltinDef MakeSliceFloat(StrView id, f32 min_val, f32 max_val) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::FloatRange;
+    def.float_min = min_val;
+    def.float_max = max_val;
+    def.accessor.get_float = [](const ClientSettings& s) -> f32 { return (s.*Slice).*Member; };
+    def.accessor.set_float = [](ClientSettings& s, f32 v) { (s.*Slice).*Member = v; };
+    return def;
 }
 
-template <auto Slice, auto Member> constexpr SettingSpec MakeSliceString(StrView id) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::String;
-    spec.get_string = [](const ClientSettings& s) -> Str { return (s.*Slice).*Member; };
-    spec.set_string = [](ClientSettings& s, StrView v) { (s.*Slice).*Member = Str{v}; };
-    return spec;
+template <auto Slice, auto Member> constexpr BuiltinDef MakeSliceString(StrView id) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::String;
+    def.accessor.get_string = [](const ClientSettings& s) -> Str { return (s.*Slice).*Member; };
+    def.accessor.set_string = [](ClientSettings& s, StrView v) { (s.*Slice).*Member = Str{v}; };
+    return def;
 }
 
-template <auto Slice, auto Member> constexpr SettingSpec MakeSliceStringList(StrView id) noexcept {
-    SettingSpec spec{};
-    spec.id = id;
-    spec.kind = SettingKind::StringList;
-    spec.get_string_list = [](const ClientSettings& s) -> std::vector<Str> { return (s.*Slice).*Member; };
-    spec.set_string_list = [](ClientSettings& s, std::vector<Str> v) { (s.*Slice).*Member = std::move(v); };
-    return spec;
+template <auto Slice, auto Member> constexpr BuiltinDef MakeSliceStringList(StrView id) noexcept {
+    BuiltinDef def{};
+    def.id = id;
+    def.kind = SettingKind::StringList;
+    def.accessor.get_string_list = [](const ClientSettings& s) -> std::vector<Str> { return (s.*Slice).*Member; };
+    def.accessor.set_string_list = [](ClientSettings& s, std::vector<Str> v) { (s.*Slice).*Member = std::move(v); };
+    return def;
 }
 
-constexpr std::array<SettingSpec, 53u> kVideoSpecs = {{
+constexpr std::array<BuiltinDef, 53u> kVideoSpecs = {{
     MakeSliceChoice<&ClientSettings::video, &VideoSettings::internal_res>(
         "video.internal_res", kInternalResChoices, true, 0, static_cast<i64>(kMaxInternalResSetting)),
     MakeSliceInt<&ClientSettings::video, &VideoSettings::window_width>("video.window_width", 0,
@@ -266,15 +302,15 @@ constexpr std::array<SettingSpec, 53u> kVideoSpecs = {{
     MakeSliceChoice<&ClientSettings::video, &VideoSettings::surface_sheen>("video.surface_sheen", kEffectTierChoices),
     MakeSliceChoice<&ClientSettings::video, &VideoSettings::depth_of_field>("video.depth_of_field", kEffectTierChoices),
     MakeSliceChoice<&ClientSettings::video, &VideoSettings::vsync_mode>("video.vsync_mode", kVsyncChoices),
-    MakeSliceInt<&ClientSettings::video, &VideoSettings::frame_limit>("video.frame_limit", kFrameLimitUnlimited,
-                                                                      kMaxExplicitFrameLimitFps, &NormalizeFrameLimit),
+    MakeSliceInt<&ClientSettings::video, &VideoSettings::frame_limit>(
+        "video.frame_limit", kFrameLimitUnlimited, kMaxExplicitFrameLimitFps, IntNormalizerKind::FrameLimit),
     MakeSliceBool<&ClientSettings::video, &VideoSettings::decoupled_render>("video.decoupled_render"),
     MakeSliceBool<&ClientSettings::video, &VideoSettings::precise_geometry>("video.precise_geometry"),
     MakeSliceChoice<&ClientSettings::video, &VideoSettings::motion_interpolation>("video.motion_interpolation",
                                                                                   kMotionChoices),
 }};
 
-constexpr std::array<SettingSpec, 14u> kAudioSpecs = {{
+constexpr std::array<BuiltinDef, 14u> kAudioSpecs = {{
     MakeSliceFloat<&ClientSettings::audio, &AudioSettings::volume>("audio.volume", kMinAudioVolume, kMaxAudioVolume),
     MakeSliceFloat<&ClientSettings::audio, &AudioSettings::music_volume>("audio.music_volume", kMinAudioVolume,
                                                                          kMaxAudioVolume),
@@ -298,7 +334,7 @@ constexpr std::array<SettingSpec, 14u> kAudioSpecs = {{
     MakeSliceString<&ClientSettings::audio, &AudioSettings::audio_device>("audio.audio_device"),
 }};
 
-constexpr std::array<SettingSpec, 39u> kGameplaySpecs = {{
+constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
     MakeSliceInt<&ClientSettings::gameplay, &GameplaySettings::fast_forward_speed>(
         "gameplay.fast_forward_speed", 0, static_cast<i32>(kMaxFastForwardSpeed)),
     MakeSliceBool<&ClientSettings::gameplay, &GameplaySettings::fast_forward_toggle>("gameplay.fast_forward_toggle"),
@@ -354,7 +390,7 @@ constexpr std::array<SettingSpec, 39u> kGameplaySpecs = {{
     MakeSliceString<&ClientSettings::gameplay, &GameplaySettings::save_slot2>("gameplay.save_slot2"),
 }};
 
-constexpr std::array<SettingSpec, 6u> kUiSpecs = {{
+constexpr std::array<BuiltinDef, 6u> kUiSpecs = {{
     MakeSliceBool<&ClientSettings::ui, &UiSettings::flash_reduction>("ui.flash_reduction"),
     MakeSliceChoice<&ClientSettings::ui, &UiSettings::metrics_hud_mode>("ui.metrics_hud_mode", kMetricsHudChoices),
     MakeSliceInt<&ClientSettings::ui, &UiSettings::hud_opacity>("ui.hud_opacity", kMinHudOpacity, kMaxHudOpacity),
@@ -364,7 +400,7 @@ constexpr std::array<SettingSpec, 6u> kUiSpecs = {{
                                                                      kMaxUiScalePercent),
 }};
 
-constexpr std::array<SettingSpec, 24u> kModSpecs = {{
+constexpr std::array<BuiltinDef, 24u> kModSpecs = {{
     MakeSliceBool<&ClientSettings::mods, &ModSettings::achievements_enabled>("mods.achievements_enabled"),
     MakeSliceBool<&ClientSettings::mods, &ModSettings::achievements_hardcore>("mods.achievements_hardcore"),
     MakeSliceBool<&ClientSettings::mods, &ModSettings::achievements_notifications>("mods.achievements_notifications"),
@@ -393,7 +429,7 @@ constexpr std::array<SettingSpec, 24u> kModSpecs = {{
     MakeSliceStringList<&ClientSettings::mods, &ModSettings::mod_catalog_urls>("mods.mod_catalog_urls"),
 }};
 
-constexpr std::array<SettingSpec, 45u> kAssistSpecs = {{
+constexpr std::array<BuiltinDef, 45u> kAssistSpecs = {{
     MakeSliceBool<&ClientSettings::assist, &AssistSettings::no_random_encounters>("assist.no_random_encounters"),
     MakeSliceBool<&ClientSettings::assist, &AssistSettings::fast_run>("assist.fast_run"),
     MakeSliceInt<&ClientSettings::assist, &AssistSettings::fast_run_speed>(
@@ -474,7 +510,7 @@ constexpr std::array<SettingSpec, 45u> kAssistSpecs = {{
     MakeSliceInt<&ClientSettings::assist, &AssistSettings::level_lock>("assist.level_lock", 0, kUnlockedMaxLevel),
 }};
 
-constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
+constexpr std::array<BuiltinDef, 5u> kDebugSpecs = {{
     MakeSliceString<&ClientSettings::debug, &DebugSettings::log_level>("debug.log_level"),
     MakeSliceString<&ClientSettings::debug, &DebugSettings::log_channels>("debug.log_channels"),
     MakeSliceBool<&ClientSettings::debug, &DebugSettings::debug_vram>("debug.debug_vram"),
@@ -482,11 +518,41 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
     MakeSliceBool<&ClientSettings::debug, &DebugSettings::developer_mode>("debug.developer_mode"),
 }};
 
-[[nodiscard]] std::vector<SettingSpec> BuildBuiltinSchema() {
-    std::vector<SettingSpec> out;
-    out.reserve(kVideoSpecs.size() + kAudioSpecs.size() + kGameplaySpecs.size() + kUiSpecs.size() + kModSpecs.size() +
-                kAssistSpecs.size() + kDebugSpecs.size());
-    const auto append = [&out](Span<const SettingSpec> slice) { out.insert(out.end(), slice.begin(), slice.end()); };
+struct BuiltinTables {
+    std::vector<SettingSpec> specs{};
+    std::vector<BuiltinAccessor> accessors{};
+};
+
+[[nodiscard]] BuiltinTables BuildBuiltinTables() {
+    BuiltinTables tables{};
+    const usize total = kVideoSpecs.size() + kAudioSpecs.size() + kGameplaySpecs.size() + kUiSpecs.size() +
+                        kModSpecs.size() + kAssistSpecs.size() + kDebugSpecs.size();
+    tables.specs.reserve(total);
+    tables.accessors.reserve(total);
+
+    const auto append = [&tables](Span<const BuiltinDef> slice) {
+        for (const BuiltinDef& def : slice) {
+            SettingSpec spec{};
+            spec.id = Str{def.id};
+            spec.kind = def.kind;
+            spec.has_hard_int_bounds = def.has_hard_int_bounds;
+            spec.int_min = def.int_min;
+            spec.int_max = def.int_max;
+            spec.hard_int_min = def.hard_int_min;
+            spec.hard_int_max = def.hard_int_max;
+            spec.float_min = def.float_min;
+            spec.float_max = def.float_max;
+            spec.int_normalizer = def.int_normalizer;
+            spec.choices.reserve(def.choices.size());
+            for (const BuiltinChoiceDef& ch : def.choices) {
+                spec.choices.push_back(SettingChoice{Str{ch.config_name}, Str{ch.label}, ch.value});
+            }
+            spec.builtin_binding = static_cast<u16>(tables.accessors.size() + 1u);
+            tables.accessors.push_back(def.accessor);
+            tables.specs.push_back(std::move(spec));
+        }
+    };
+
     append(kVideoSpecs);
     append(kAudioSpecs);
     append(kGameplaySpecs);
@@ -494,31 +560,33 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
     append(kModSpecs);
     append(kAssistSpecs);
     append(kDebugSpecs);
-    return out;
+    return tables;
 }
 
-[[nodiscard]] StrView TrimAscii(StrView text) noexcept {
-    while (!text.empty() &&
-           (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
-        text.remove_prefix(1u);
-    }
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n')) {
-        text.remove_suffix(1u);
-    }
-    return text;
+[[nodiscard]] const BuiltinTables& GetBuiltinTables() noexcept {
+    static const BuiltinTables tables = BuildBuiltinTables();
+    return tables;
 }
 
-[[nodiscard]] Str LowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const core::c8 ch : text) {
-        if (ch >= 'A' && ch <= 'Z') {
-            out.push_back(static_cast<core::c8>(ch - 'A' + 'a'));
-        } else {
-            out.push_back(ch);
-        }
+[[nodiscard]] const BuiltinAccessor* FindBuiltinAccessor(u16 binding) noexcept {
+    if (binding == kDynamicSettingBinding) return nullptr;
+    const auto& accessors = GetBuiltinTables().accessors;
+    const auto idx = static_cast<usize>(binding - 1u);
+    return idx < accessors.size() ? &accessors[idx] : nullptr;
+}
+
+[[nodiscard]] const DynamicSettingValue* FindDynamicValue(const ClientSettings& settings, StrView id) noexcept {
+    const auto it = std::ranges::find(settings.dynamic_values, id, &DynamicSettingEntry::id);
+    return it == settings.dynamic_values.end() ? nullptr : &it->value;
+}
+
+void StoreDynamicValue(ClientSettings& settings, StrView id, DynamicSettingValue value) {
+    const auto it = std::ranges::find(settings.dynamic_values, id, &DynamicSettingEntry::id);
+    if (it != settings.dynamic_values.end()) {
+        it->value = std::move(value);
+        return;
     }
-    return out;
+    settings.dynamic_values.push_back(DynamicSettingEntry{Str{id}, std::move(value)});
 }
 
 [[nodiscard]] bool SetError(Str* out_error, Str message) {
@@ -535,26 +603,29 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
 }
 
 [[nodiscard]] Opt<bool> ParseBoolToken(StrView text) {
-    const Str lower = LowerAscii(TrimAscii(text));
+    const Str lower = core::ToLowerAscii(core::TrimAscii(text));
     if (lower == "true" || lower == "1" || lower == "on" || lower == "yes") return true;
     if (lower == "false" || lower == "0" || lower == "off" || lower == "no") return false;
     return std::nullopt;
 }
 
 [[nodiscard]] bool ApplyChoiceText(const SettingSpec& spec, StrView trimmed, ClientSettings& out, Str* out_error) {
-    if (spec.set_int == nullptr) return SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
     if (const Opt<i32> named = MatchChoiceToken(spec, trimmed)) {
-        spec.set_int(out, *named);
-        return true;
+        return WriteSettingInt(spec, out, *named)
+                   ? true
+                   : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
     }
     if (const Opt<i64> num = ParseStrictI64(trimmed)) {
         if (const Opt<i32> matched = MatchChoiceValue(spec, *num)) {
-            spec.set_int(out, *matched);
-            return true;
+            return WriteSettingInt(spec, out, *matched)
+                       ? true
+                       : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
         }
         if (spec.has_hard_int_bounds) {
-            spec.set_int(out, core::ClampTo<i32>(*num, spec.hard_int_min, spec.hard_int_max));
-            return true;
+            const i32 clamped = core::ClampTo<i32>(*num, spec.hard_int_min, spec.hard_int_max);
+            return WriteSettingInt(spec, out, clamped)
+                       ? true
+                       : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
         }
         return SetError(out_error, std::format(R"(invalid choice "{}" for "{}")", trimmed, spec.id));
     }
@@ -562,7 +633,7 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
 }
 
 [[nodiscard]] bool ApplyFloatText(const SettingSpec& spec, StrView trimmed, ClientSettings& out, Str* out_error) {
-    if (trimmed.empty() || spec.set_float == nullptr) {
+    if (trimmed.empty()) {
         return SetError(out_error, std::format(R"(expected number for "{}" (got "{}"))", spec.id, trimmed));
     }
     const Str buf{trimmed};
@@ -573,12 +644,13 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
         return SetError(out_error, std::format(R"(expected finite number for "{}" (got "{}"))", spec.id, trimmed));
     }
     const f32 clamped = std::clamp(static_cast<f32>(parsed), spec.float_min, spec.float_max);
-    spec.set_float(out, clamped);
-    return true;
+    return WriteSettingFloat(spec, out, clamped)
+               ? true
+               : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
 }
 
 [[nodiscard]] Str UnquoteToken(StrView token) {
-    const StrView trimmed = TrimAscii(token);
+    const StrView trimmed = core::TrimAscii(token);
     if (trimmed.size() >= 2u && trimmed.front() == '"' && trimmed.back() == '"') {
         return Str{trimmed.substr(1u, trimmed.size() - 2u)};
     }
@@ -586,12 +658,9 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
 }
 
 [[nodiscard]] bool ApplyStringListText(const SettingSpec& spec, StrView trimmed, ClientSettings& out, Str* out_error) {
-    if (spec.set_string_list == nullptr) {
-        return SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
-    }
     StrView inner = trimmed;
     if (inner.size() >= 2u && inner.front() == '[' && inner.back() == ']') {
-        inner = TrimAscii(inner.substr(1u, inner.size() - 2u));
+        inner = core::TrimAscii(inner.substr(1u, inner.size() - 2u));
     }
     std::vector<Str> items;
     while (!inner.empty()) {
@@ -599,54 +668,55 @@ constexpr std::array<SettingSpec, 5u> kDebugSpecs = {{
         const StrView piece = comma == StrView::npos ? inner : inner.substr(0u, comma);
         items.push_back(UnquoteToken(piece));
         if (comma == StrView::npos) break;
-        inner = TrimAscii(inner.substr(comma + 1u));
+        inner = core::TrimAscii(inner.substr(comma + 1u));
     }
-    spec.set_string_list(out, std::move(items));
-    return true;
+    return WriteSettingStringList(spec, out, std::move(items))
+               ? true
+               : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
 }
 
 [[nodiscard]] bool ApplyParsedAssignment(const SettingSpec& spec, StrView trimmed, ClientSettings& out,
                                          Str* out_error) {
     switch (spec.kind) {
     case SettingKind::Bool: {
-        if (spec.set_bool == nullptr) return SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
         const Opt<bool> value = ParseBoolToken(trimmed);
         if (!value) return SetError(out_error, std::format(R"(invalid boolean "{}" for "{}")", trimmed, spec.id));
-        spec.set_bool(out, *value);
-        return true;
+        return WriteSettingBool(spec, out, *value)
+                   ? true
+                   : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
     }
     case SettingKind::Choice:
         return ApplyChoiceText(spec, trimmed, out, out_error);
     case SettingKind::IntRange: {
-        if (spec.set_int == nullptr) return SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
         const Opt<i64> num = ParseStrictI64(trimmed);
         if (!num) return SetError(out_error, std::format(R"(expected integer for "{}" (got "{}"))", spec.id, trimmed));
-        spec.set_int(out, NormalizeSettingInt(spec, *num));
-        return true;
+        return WriteSettingInt(spec, out, NormalizeSettingInt(spec, *num))
+                   ? true
+                   : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
     }
     case SettingKind::FloatRange:
         return ApplyFloatText(spec, trimmed, out, out_error);
     case SettingKind::String:
-        if (spec.set_string == nullptr) {
-            return SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
-        }
-        spec.set_string(out, UnquoteToken(trimmed));
-        return true;
+        return WriteSettingString(spec, out, UnquoteToken(trimmed))
+                   ? true
+                   : SetError(out_error, std::format(R"(setting "{}" is read-only)", spec.id));
     case SettingKind::StringList:
         return ApplyStringListText(spec, trimmed, out, out_error);
     }
     return SetError(out_error, std::format(R"(unsupported setting kind for "{}")", spec.id));
 }
 
-} // namespace
+} // namespace internal
 
 i32 NormalizeSettingInt(const SettingSpec& spec, i64 raw) noexcept {
-    if (spec.normalize_int != nullptr) return spec.normalize_int(raw);
+    if (spec.int_normalizer == IntNormalizerKind::FrameLimit) {
+        return internal::NormalizeFrameLimit(raw);
+    }
     return core::ClampTo<i32>(raw, SettingHardIntMin(spec), SettingHardIntMax(spec));
 }
 
 Opt<i32> MatchChoiceToken(const SettingSpec& spec, StrView text) noexcept {
-    const Str lower = LowerAscii(TrimAscii(text));
+    const Str lower = core::ToLowerAscii(core::TrimAscii(text));
     for (const SettingChoice& opt : spec.choices) {
         if (opt.config_name == lower) return opt.value;
     }
@@ -667,8 +737,124 @@ StrView ChoiceConfigName(const SettingSpec& spec, i32 value) noexcept {
     return {};
 }
 
+Opt<bool> ReadSettingBool(const SettingSpec& spec, const ClientSettings& settings) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        return acc->get_bool != nullptr ? Opt<bool>{acc->get_bool(settings)} : std::nullopt;
+    }
+    if (spec.kind != SettingKind::Bool) return std::nullopt;
+    if (const auto* stored = internal::FindDynamicValue(settings, spec.id)) {
+        if (const auto* v = std::get_if<bool>(stored)) return *v;
+    }
+    if (const auto* def = std::get_if<bool>(&spec.default_value)) return *def;
+    return false;
+}
+
+bool WriteSettingBool(const SettingSpec& spec, ClientSettings& settings, bool value) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        if (acc->set_bool == nullptr) return false;
+        acc->set_bool(settings, value);
+        return true;
+    }
+    if (spec.kind != SettingKind::Bool) return false;
+    internal::StoreDynamicValue(settings, spec.id, value);
+    return true;
+}
+
+Opt<i32> ReadSettingInt(const SettingSpec& spec, const ClientSettings& settings) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        return acc->get_int != nullptr ? Opt<i32>{acc->get_int(settings)} : std::nullopt;
+    }
+    if (spec.kind != SettingKind::IntRange && spec.kind != SettingKind::Choice) return std::nullopt;
+    if (const auto* stored = internal::FindDynamicValue(settings, spec.id)) {
+        if (const auto* v = std::get_if<i32>(stored)) return *v;
+    }
+    if (const auto* def = std::get_if<i32>(&spec.default_value)) return *def;
+    if (spec.kind == SettingKind::Choice && !spec.choices.empty()) return spec.choices.front().value;
+    return spec.int_min;
+}
+
+bool WriteSettingInt(const SettingSpec& spec, ClientSettings& settings, i32 value) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        if (acc->set_int == nullptr) return false;
+        acc->set_int(settings, value);
+        return true;
+    }
+    if (spec.kind != SettingKind::IntRange && spec.kind != SettingKind::Choice) return false;
+    internal::StoreDynamicValue(settings, spec.id, value);
+    return true;
+}
+
+Opt<f32> ReadSettingFloat(const SettingSpec& spec, const ClientSettings& settings) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        return acc->get_float != nullptr ? Opt<f32>{acc->get_float(settings)} : std::nullopt;
+    }
+    if (spec.kind != SettingKind::FloatRange) return std::nullopt;
+    if (const auto* stored = internal::FindDynamicValue(settings, spec.id)) {
+        if (const auto* v = std::get_if<f32>(stored)) return *v;
+    }
+    if (const auto* def = std::get_if<f32>(&spec.default_value)) return *def;
+    return spec.float_min;
+}
+
+bool WriteSettingFloat(const SettingSpec& spec, ClientSettings& settings, f32 value) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        if (acc->set_float == nullptr) return false;
+        acc->set_float(settings, value);
+        return true;
+    }
+    if (spec.kind != SettingKind::FloatRange) return false;
+    internal::StoreDynamicValue(settings, spec.id, value);
+    return true;
+}
+
+Opt<Str> ReadSettingString(const SettingSpec& spec, const ClientSettings& settings) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        return acc->get_string != nullptr ? Opt<Str>{acc->get_string(settings)} : std::nullopt;
+    }
+    if (spec.kind != SettingKind::String) return std::nullopt;
+    if (const auto* stored = internal::FindDynamicValue(settings, spec.id)) {
+        if (const auto* v = std::get_if<Str>(stored)) return *v;
+    }
+    if (const auto* def = std::get_if<Str>(&spec.default_value)) return *def;
+    return Str{};
+}
+
+bool WriteSettingString(const SettingSpec& spec, ClientSettings& settings, StrView value) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        if (acc->set_string == nullptr) return false;
+        acc->set_string(settings, value);
+        return true;
+    }
+    if (spec.kind != SettingKind::String) return false;
+    internal::StoreDynamicValue(settings, spec.id, Str{value});
+    return true;
+}
+
+Opt<std::vector<Str>> ReadSettingStringList(const SettingSpec& spec, const ClientSettings& settings) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        return acc->get_string_list != nullptr ? Opt<std::vector<Str>>{acc->get_string_list(settings)} : std::nullopt;
+    }
+    if (spec.kind != SettingKind::StringList) return std::nullopt;
+    if (const auto* stored = internal::FindDynamicValue(settings, spec.id)) {
+        if (const auto* v = std::get_if<std::vector<Str>>(stored)) return *v;
+    }
+    if (const auto* def = std::get_if<std::vector<Str>>(&spec.default_value)) return *def;
+    return std::vector<Str>{};
+}
+
+bool WriteSettingStringList(const SettingSpec& spec, ClientSettings& settings, std::vector<Str> value) {
+    if (const auto* acc = internal::FindBuiltinAccessor(spec.builtin_binding)) {
+        if (acc->set_string_list == nullptr) return false;
+        acc->set_string_list(settings, std::move(value));
+        return true;
+    }
+    if (spec.kind != SettingKind::StringList) return false;
+    internal::StoreDynamicValue(settings, spec.id, std::move(value));
+    return true;
+}
+
 Span<const StrView> RetiredVideoKeys() noexcept {
-    return kRetiredVideoKeys;
+    return internal::kRetiredVideoKeys;
 }
 
 bool IsRetiredSettingKey(StrView key) noexcept {
@@ -679,7 +865,7 @@ bool IsRetiredSettingKey(StrView key) noexcept {
     } else if (key.starts_with(kAtmoPrefix)) {
         key.remove_prefix(kAtmoPrefix.size());
     }
-    return std::ranges::find(kRetiredVideoKeys, key) != kRetiredVideoKeys.end();
+    return std::ranges::find(internal::kRetiredVideoKeys, key) != internal::kRetiredVideoKeys.end();
 }
 
 SettingsRegistry::SettingsRegistry(Span<const SettingSpec> initial_schema) {
@@ -688,6 +874,21 @@ SettingsRegistry::SettingsRegistry(Span<const SettingSpec> initial_schema) {
 
 SettingsRegistry SettingsRegistry::WithBuiltins() {
     return SettingsRegistry{BuiltinSettingSpecs()};
+}
+
+SettingSpec* SettingsRegistry::FindMutable(StrView id) noexcept {
+    for (const auto& spec : m_owned_specs) {
+        if (spec != nullptr && spec->id == id) return spec.get();
+    }
+    return nullptr;
+}
+
+void SettingsRegistry::RebuildSpecIndex() {
+    m_specs.clear();
+    m_specs.reserve(m_owned_specs.size());
+    for (const auto& spec : m_owned_specs) {
+        if (spec != nullptr) m_specs.push_back(spec.get());
+    }
 }
 
 const SettingSpec* SettingsRegistry::Find(StrView id) const noexcept {
@@ -711,8 +912,25 @@ Span<const SettingSpec* const> SettingsRegistry::RegisteredSpecs() const noexcep
 }
 
 bool SettingsRegistry::RegisterSpec(const SettingSpec& spec) {
-    if (spec.id.empty() || Find(spec.id) != nullptr) return false;
-    m_specs.push_back(&spec);
+    return RegisterOwnedSpec(spec, spec.owner_pack_id, spec.generation);
+}
+
+bool SettingsRegistry::RegisterOwnedSpec(SettingSpec spec, u32 owner_pack_id, u64 generation) {
+    if (spec.id.empty()) return false;
+    spec.owner_pack_id = owner_pack_id;
+    spec.generation = generation;
+    if (SettingSpec* existing = FindMutable(spec.id); existing != nullptr) {
+        if (owner_pack_id != kBuiltinSettingOwnerPackId && existing->owner_pack_id == owner_pack_id &&
+            generation > existing->generation) {
+            *existing = std::move(spec);
+            return true;
+        }
+        return false;
+    }
+    auto owned = std::make_unique<SettingSpec>(std::move(spec));
+    const SettingSpec* raw_ptr = owned.get();
+    m_owned_specs.push_back(std::move(owned));
+    m_specs.push_back(raw_ptr);
     return true;
 }
 
@@ -722,13 +940,31 @@ void SettingsRegistry::RegisterSchema(Span<const SettingSpec> specs) {
     }
 }
 
+usize SettingsRegistry::RemoveByOwner(u32 owner_pack_id, u64 generation) {
+    const usize removed = std::erase_if(m_owned_specs, [owner_pack_id, generation](const auto& spec) noexcept {
+        return spec != nullptr && spec->owner_pack_id == owner_pack_id && spec->generation == generation;
+    });
+    if (removed > 0u) RebuildSpecIndex();
+    (void)std::erase_if(m_observers, [owner_pack_id, generation](const Observer& obs) noexcept {
+        return obs.owner_pack_id == owner_pack_id && obs.generation == generation;
+    });
+    return removed;
+}
+
 u64 SettingsRegistry::Subscribe(StrView prefix_or_id, SettingChangedCallback callback) {
+    return SubscribeOwned(prefix_or_id, std::move(callback), kBuiltinSettingOwnerPackId, kBuiltinSettingGeneration);
+}
+
+u64 SettingsRegistry::SubscribeOwned(StrView prefix_or_id, SettingChangedCallback callback, u32 owner_pack_id,
+                                     u64 generation) {
     if (!callback) return 0u;
     const u64 token = m_next_token++;
     m_observers.push_back(Observer{
         .token = token,
         .prefix_or_id = Str{prefix_or_id},
         .callback = std::move(callback),
+        .owner_pack_id = owner_pack_id,
+        .generation = generation,
     });
     return token;
 }
@@ -749,18 +985,18 @@ void SettingsRegistry::NotifyChanged(StrView setting_id) const {
 bool SettingsRegistry::Apply(ClientSettings& settings, StrView assignment, Str* out_error) const {
     const usize eq = assignment.find('=');
     if (eq == StrView::npos) {
-        return SetError(out_error, std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
+        return internal::SetError(out_error, std::format(R"(expected KEY=VALUE (got "{}"))", assignment));
     }
-    const StrView key = TrimAscii(assignment.substr(0u, eq));
+    const StrView key = core::TrimAscii(assignment.substr(0u, eq));
     if (IsRetiredSettingKey(key)) {
-        return SetError(out_error, std::format(R"(retired video setting "{}" is no longer supported)", key));
+        return internal::SetError(out_error, std::format(R"(retired video setting "{}" is no longer supported)", key));
     }
     const SettingSpec* spec = Find(key);
     if (spec == nullptr) {
-        return SetError(out_error, std::format(R"(unknown setting "{}")", key));
+        return internal::SetError(out_error, std::format(R"(unknown setting "{}")", key));
     }
-    const StrView trimmed_val = TrimAscii(assignment.substr(eq + 1u));
-    if (!ApplyParsedAssignment(*spec, trimmed_val, settings, out_error)) {
+    const StrView trimmed_val = core::TrimAscii(assignment.substr(eq + 1u));
+    if (!internal::ApplyParsedAssignment(*spec, trimmed_val, settings, out_error)) {
         return false;
     }
     NotifyChanged(spec->id);
@@ -768,8 +1004,7 @@ bool SettingsRegistry::Apply(ClientSettings& settings, StrView assignment, Str* 
 }
 
 Span<const SettingSpec> BuiltinSettingSpecs() noexcept {
-    static const std::vector<SettingSpec> specs = BuildBuiltinSchema();
-    return specs;
+    return internal::GetBuiltinTables().specs;
 }
 
 ISettingsRegistry& DefaultSettingsRegistry() noexcept {

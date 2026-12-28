@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <platform/audio_device.hpp>
 
@@ -13,6 +14,69 @@ constexpr usize kMinVoiceCapacity = 16u;
 constexpr f32 kMaxVoiceRampDurationSec = 3600.0f;
 constexpr f32 kMinVoicePitchRatio = 0.0625f;
 constexpr f32 kMaxVoicePitchRatio = 8.0f;
+constexpr f32 kMaxBusGain = 2.0f;
+
+[[nodiscard]] bool SameSynthIdentityRt(const AudioSynthNode& a, const AudioSynthNode& b) noexcept {
+    const bool a_has_id = a.node_id != nullptr && a.node_id[0] != '\0';
+    const bool b_has_id = b.node_id != nullptr && b.node_id[0] != '\0';
+    if (a_has_id && b_has_id) return std::strcmp(a.node_id, b.node_id) == 0;
+    return !a_has_id && !b_has_id && a.render_fn == b.render_fn && a.userdata == b.userdata;
+}
+
+template <typename SlotT, usize N>
+[[nodiscard]] u32 CountActiveSynthBusesRt(const std::array<SlotT, N>& buses) noexcept {
+    u32 count = 0u;
+    for (const SlotT& slot : buses) {
+        if (slot.active) ++count;
+    }
+    return count;
+}
+
+template <typename SlotT, usize N, typename CmdT>
+void AttachSynthCmdRt(std::array<SlotT, N>& buses, const CmdT& cmd) noexcept {
+    for (SlotT& slot : buses) {
+        if (slot.active && SameSynthIdentityRt(slot.node, cmd.synth)) {
+            slot.handle = cmd.bus_handle;
+            slot.node = cmd.synth;
+            slot.gain = cmd.gain;
+            return;
+        }
+    }
+    for (SlotT& slot : buses) {
+        if (slot.active) continue;
+        slot.active = true;
+        slot.handle = cmd.bus_handle;
+        slot.node = cmd.synth;
+        slot.gain = cmd.gain;
+        return;
+    }
+}
+
+template <typename SlotT, usize N>
+void DetachSynthBusCmdRt(std::array<SlotT, N>& buses, SynthBusHandle handle) noexcept {
+    for (SlotT& slot : buses) {
+        if (!slot.active || slot.handle != handle) continue;
+        slot = SlotT{};
+        return;
+    }
+}
+
+template <typename SlotT, usize N>
+void SetSynthBusGainCmdRt(std::array<SlotT, N>& buses, SynthBusHandle handle, f32 gain) noexcept {
+    for (SlotT& slot : buses) {
+        if (!slot.active || slot.handle != handle) continue;
+        slot.gain = gain;
+        return;
+    }
+}
+
+template <typename VoiceT> void StopVoiceCmdRt(MutSpan<VoiceT> voices, VoiceHandle handle) noexcept {
+    for (VoiceT& v : voices) {
+        if (!v.active || v.handle != handle) continue;
+        v = VoiceT{};
+        return;
+    }
+}
 
 u32 DurationToRampFrames(f32 duration_sec, u32 sample_rate) noexcept {
     if (duration_sec <= 0.0f || sample_rate == 0u) return 0u;
@@ -66,7 +130,7 @@ void AutoPanCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos, Ve
     for (VoiceT& v : voices) {
         if (!v.active || v.handle != cmd.handle) continue;
         if (!v.use_manual_pan) {
-            v.pan = detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
+            v.pan = internal::ComputeSpatialPan(v.pos, listener_pos, listener_right);
             v.use_manual_pan = true;
         }
         ConfigureRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames, cmd.target_value, cmd.duration_sec,
@@ -112,6 +176,12 @@ VoiceHandle SoundWorld::AllocateVoiceHandle() noexcept {
     u32 id = m_next_voice_id.fetch_add(1u, std::memory_order_relaxed);
     if (id == 0u) id = m_next_voice_id.fetch_add(1u, std::memory_order_relaxed);
     return VoiceHandle{id};
+}
+
+SynthBusHandle SoundWorld::AllocateSynthBusHandle() noexcept {
+    u32 id = m_next_bus_id.fetch_add(1u, std::memory_order_relaxed);
+    if (id == 0u) id = m_next_bus_id.fetch_add(1u, std::memory_order_relaxed);
+    return SynthBusHandle{id};
 }
 
 bool SoundWorld::PlayClip(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping,
@@ -174,6 +244,24 @@ bool SoundWorld::SetVoicePan(VoiceHandle h, f32 pan) noexcept {
     return m_cmd_ring.Push(cmd);
 }
 
+bool SoundWorld::StopVoice(VoiceHandle h) noexcept {
+    if (!h.Valid()) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::StopVoice;
+    cmd.handle = h;
+    return m_cmd_ring.Push(cmd);
+}
+
+bool SoundWorld::StopAll(bool detach_synths) noexcept {
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::StopAll;
+    cmd.detach_synths = detach_synths;
+    if (m_cmd_ring.Push(cmd)) return true;
+    if (detach_synths) m_pending_stop_detach_synths.store(true, std::memory_order_release);
+    m_pending_stop_all.store(true, std::memory_order_release);
+    return true;
+}
+
 void SoundWorld::SetReverbEnabled(bool enabled) noexcept {
     m_reverb_enabled.store(enabled, std::memory_order_release);
 }
@@ -186,14 +274,42 @@ bool SoundWorld::SetListener(Vec3 position, Vec3 right_axis) noexcept {
     return m_cmd_ring.Push(cmd);
 }
 
-bool SoundWorld::AttachSynthNode(const AudioSynthNode& node) noexcept {
+bool SoundWorld::AttachSynthNode(const AudioSynthNode& node, SynthBusHandle* out_handle) noexcept {
+    const SynthBusHandle handle = AttachSynthBus(node, 1.0f);
+    if (!handle.Valid()) return false;
+    if (out_handle != nullptr) *out_handle = handle;
+    return true;
+}
+
+SynthBusHandle SoundWorld::AttachSynthBus(const AudioSynthNode& node, f32 gain) noexcept {
     if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNode) ||
-        node.render_fn == nullptr) {
-        return false;
+        node.render_fn == nullptr || !std::isfinite(gain)) {
+        return SynthBusHandle{};
     }
+    const SynthBusHandle handle = AllocateSynthBusHandle();
     AudioCommand cmd{};
     cmd.kind = CmdKind::AttachSynth;
+    cmd.bus_handle = handle;
+    cmd.gain = std::clamp(gain, 0.0f, kMaxBusGain);
     cmd.synth = node;
+    if (!m_cmd_ring.Push(cmd)) return SynthBusHandle{};
+    return handle;
+}
+
+bool SoundWorld::DetachSynthBus(SynthBusHandle handle) noexcept {
+    if (!handle.Valid()) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::DetachSynthBus;
+    cmd.bus_handle = handle;
+    return m_cmd_ring.Push(cmd);
+}
+
+bool SoundWorld::SetSynthBusGain(SynthBusHandle handle, f32 gain) noexcept {
+    if (!handle.Valid() || !std::isfinite(gain)) return false;
+    AudioCommand cmd{};
+    cmd.kind = CmdKind::SetSynthBusGain;
+    cmd.bus_handle = handle;
+    cmd.gain = std::clamp(gain, 0.0f, kMaxBusGain);
     return m_cmd_ring.Push(cmd);
 }
 
@@ -204,9 +320,59 @@ bool SoundWorld::DetachSynthNode() noexcept {
 }
 
 void SoundWorld::SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
-    m_master_gain.store(std::clamp(master_gain, 0.0f, 2.0f), std::memory_order_relaxed);
-    m_sfx_gain.store(std::clamp(sfx_gain, 0.0f, 2.0f), std::memory_order_relaxed);
+    m_master_gain.store(std::clamp(master_gain, 0.0f, kMaxBusGain), std::memory_order_relaxed);
+    m_sfx_gain.store(std::clamp(sfx_gain, 0.0f, kMaxBusGain), std::memory_order_relaxed);
     m_mono.store(mono, std::memory_order_relaxed);
+}
+
+void SoundWorld::SetTraceEnabled(bool enabled) noexcept {
+    m_trace_enabled.store(enabled, std::memory_order_release);
+}
+
+usize SoundWorld::DrainTraceEvents(MutSpan<AudioTraceEvent> out) noexcept {
+    usize count = 0u;
+    AudioTraceEvent ev{};
+    while (count < out.size() && m_trace_ring.Pop(ev)) {
+        out[count++] = ev;
+    }
+    return count;
+}
+
+void SoundWorld::ResetReverbStateRt() noexcept {
+    m_reverb.delay_l.fill(0.0f);
+    m_reverb.delay_r.fill(0.0f);
+    m_reverb.lp_l = 0.0f;
+    m_reverb.lp_r = 0.0f;
+    m_reverb.cursor = 0u;
+    m_reverb.wet = 0.0f;
+    m_reverb.active = false;
+}
+
+void SoundWorld::StopAllRt(bool detach_synths) noexcept {
+    for (Voice& v : m_voices) v = Voice{};
+    for (usize i = 0u; i < kVoiceMeterSlots; ++i) {
+        m_voice_levels[i].store(0.0f, std::memory_order_relaxed);
+    }
+    m_active_voice_count.store(0u, std::memory_order_relaxed);
+    ResetReverbStateRt();
+    if (detach_synths) {
+        for (SynthBusSlot& slot : m_synth_buses) slot = SynthBusSlot{};
+        m_active_synth_bus_count.store(0u, std::memory_order_release);
+    }
+}
+
+void SoundWorld::RecordTraceEventRt(u64 start_us, u32 duration_us, u32 frames, u32 active_voices,
+                                    u32 active_synth_buses) noexcept {
+    const AudioTraceEvent ev{
+        .start_us = start_us,
+        .duration_us = duration_us,
+        .frames = frames,
+        .active_voices = active_voices,
+        .active_synth_buses = active_synth_buses,
+    };
+    if (!m_trace_ring.Push(ev)) {
+        m_lost_trace_events.fetch_add(1u, std::memory_order_relaxed);
+    }
 }
 
 void SoundWorld::DrainCommandsRt() noexcept {
@@ -221,12 +387,19 @@ void SoundWorld::DrainCommandsRt() noexcept {
             m_listener_right = cmd.right;
             break;
         case CmdKind::AttachSynth:
-            m_active_synth = cmd.synth;
-            m_has_synth = true;
+            AttachSynthCmdRt(m_synth_buses, cmd);
+            m_active_synth_bus_count.store(CountActiveSynthBusesRt(m_synth_buses), std::memory_order_release);
             break;
         case CmdKind::DetachSynth:
-            m_has_synth = false;
-            m_active_synth = AudioSynthNode{};
+            for (SynthBusSlot& slot : m_synth_buses) slot = SynthBusSlot{};
+            m_active_synth_bus_count.store(0u, std::memory_order_release);
+            break;
+        case CmdKind::DetachSynthBus:
+            DetachSynthBusCmdRt(m_synth_buses, cmd.bus_handle);
+            m_active_synth_bus_count.store(CountActiveSynthBusesRt(m_synth_buses), std::memory_order_release);
+            break;
+        case CmdKind::SetSynthBusGain:
+            SetSynthBusGainCmdRt(m_synth_buses, cmd.bus_handle, cmd.gain);
             break;
         case CmdKind::SetVoiceAutoVol:
             AutoVolCmdRt(MutSpan<Voice>{m_voices}, cmd, m_sample_rate);
@@ -240,7 +413,16 @@ void SoundWorld::DrainCommandsRt() noexcept {
         case CmdKind::SetVoicePan:
             SetPanCmdRt(MutSpan<Voice>{m_voices}, cmd);
             break;
+        case CmdKind::StopVoice:
+            StopVoiceCmdRt(MutSpan<Voice>{m_voices}, cmd.handle);
+            break;
+        case CmdKind::StopAll:
+            StopAllRt(cmd.detach_synths);
+            break;
         }
+    }
+    if (m_pending_stop_all.exchange(false, std::memory_order_acq_rel)) {
+        StopAllRt(m_pending_stop_detach_synths.exchange(false, std::memory_order_acq_rel));
     }
 }
 

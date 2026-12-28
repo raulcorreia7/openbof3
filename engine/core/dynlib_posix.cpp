@@ -13,6 +13,9 @@
 namespace core {
 
 Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
+    if (prefix.contains('/') || prefix.contains("..") || prefix.contains('\0') || prefix == ".") {
+        return std::unexpected(Str("invalid temp directory prefix"));
+    }
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
     if (ec) {

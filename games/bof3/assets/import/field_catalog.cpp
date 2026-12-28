@@ -4,12 +4,15 @@
 #include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 
 #include "catalog.hpp"
 #include "field_tile_bake.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
+#include <condition_variable>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -176,7 +179,22 @@ std::vector<FieldMap> FieldCatalog(const CatalogSource& disc) {
     return areas;
 }
 
+[[nodiscard]] usize EstimateFieldMapBytes(const FieldMap& area) noexcept {
+    usize total = sizeof(FieldMap) + area.atlas.size() + area.geometry.size() * sizeof(bof3::MapQuad) +
+                  area.corner_heights.size() * sizeof(std::array<f32, bof3::kQuadCornerCount>) +
+                  area.grid.size() * sizeof(u16) + area.cell_flags.size() * sizeof(bof3::CellFlags);
+    for (const auto& tex : area.model_textures) total += tex.rgba.size();
+    for (const auto& p : area.placements) total += p.image.rgba.size() + p.opened.rgba.size();
+    return std::max<usize>(1u, total);
+}
+
 struct LazyAreaSource {
+    struct InFlightDecode {
+        std::shared_ptr<const FieldMap> result;
+        Str error;
+        bool done = false;
+    };
+
     std::shared_ptr<const DiscSource> reader;
     io::Vfs files;
     std::vector<DiscFileEntry> index;
@@ -186,10 +204,14 @@ struct LazyAreaSource {
     std::vector<byte> executable;
     std::vector<byte> battle_module;
     mutable std::mutex mutex;
+    mutable std::condition_variable cv;
+    mutable core::BoundedLRUCache<u32, std::shared_ptr<const FieldMap>> decoded_cache{kLazyAreaCacheEntries,
+                                                                                      kLazyAreaCacheBytes};
     mutable core::BoundedLRUCache<u32, std::shared_ptr<const std::vector<byte>>> encoded_cache{kLazyAreaCacheEntries,
                                                                                                kLazyAreaCacheBytes};
+    mutable ankerl::unordered_dense::map<u32, std::shared_ptr<InFlightDecode>> in_flight;
 
-    [[nodiscard]] FieldMap DecodeLocked(u32 area_index) const {
+    [[nodiscard]] FieldMap DecodeUncached(u32 area_index) const {
         const io::Vfs* overlay_ptr = has_overlays ? &overlays : nullptr;
         const CatalogSource disc =
             reader ? CatalogSource(*reader, overlay_ptr) : CatalogSource(files, index, overlay_ptr);
@@ -200,22 +222,72 @@ struct LazyAreaSource {
         return decoded;
     }
 
-    bool Decode(u32 area_index, FieldMap& out, Str* error) const noexcept {
+    bool LoadDecoded(u32 area_index, std::shared_ptr<const FieldMap>& out_map, Str* error) const noexcept {
         if (area_index >= area_files.size()) {
             if (error != nullptr) *error = "area index out of range";
             return false;
         }
         try {
-            std::lock_guard lock(mutex);
-            if (auto* hit = encoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
-                auto decoded = bof3::DecodeFieldMap(**hit);
-                if (decoded) {
-                    out = std::move(*decoded);
+            std::shared_ptr<InFlightDecode> flight;
+            std::shared_ptr<const std::vector<byte>> cached_encoded;
+            {
+                std::unique_lock lock(mutex);
+                if (auto* hit = decoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
+                    out_map = *hit;
                     return true;
                 }
+                if (const auto it = in_flight.find(area_index); it != in_flight.end()) {
+                    auto pending = it->second;
+                    cv.wait(lock, [&] { return pending->done; });
+                    if (pending->result != nullptr) {
+                        out_map = pending->result;
+                        return true;
+                    }
+                    if (error != nullptr) *error = pending->error;
+                    return false;
+                }
+                if (auto* enc_hit = encoded_cache.find(area_index); enc_hit != nullptr && *enc_hit != nullptr) {
+                    cached_encoded = *enc_hit;
+                }
+                flight = std::make_shared<InFlightDecode>();
+                in_flight.emplace(area_index, flight);
             }
-            out = DecodeLocked(area_index);
-            return true;
+
+            std::shared_ptr<const FieldMap> shared_result;
+            Str decode_error;
+            auto finish_guard = core::raii::MakeScopeExit([&] {
+                {
+                    std::lock_guard lock(mutex);
+                    if (shared_result != nullptr) {
+                        const usize cost = EstimateFieldMapBytes(*shared_result);
+                        if (cost <= kLazyAreaCacheBytes) (void)decoded_cache.Put(area_index, shared_result, cost);
+                    }
+                    flight->result = shared_result;
+                    flight->error = decode_error;
+                    flight->done = true;
+                    in_flight.erase(area_index);
+                }
+                cv.notify_all();
+            });
+
+            try {
+                if (cached_encoded != nullptr) {
+                    if (auto decoded = bof3::DecodeFieldMap(*cached_encoded); decoded) {
+                        shared_result = std::make_shared<const FieldMap>(std::move(*decoded));
+                        out_map = shared_result;
+                        return true;
+                    }
+                }
+                shared_result = std::make_shared<const FieldMap>(DecodeUncached(area_index));
+                out_map = shared_result;
+                return true;
+            } catch (const std::exception& e) {
+                decode_error = e.what();
+            } catch (...) {
+                decode_error = "unknown error decoding area";
+            }
+            if (error != nullptr) *error = decode_error;
+            return false;
         } catch (const std::exception& e) {
             if (error != nullptr) *error = e.what();
             return false;
@@ -225,29 +297,42 @@ struct LazyAreaSource {
         }
     }
 
+    bool Decode(u32 area_index, FieldMap& out, Str* error) const noexcept {
+        std::shared_ptr<const FieldMap> shared;
+        if (!LoadDecoded(area_index, shared, error)) return false;
+        out = *shared;
+        return true;
+    }
+
     bool LoadEncoded(u32 area_index, std::shared_ptr<const std::vector<byte>>& out_bytes, Str* error) const noexcept {
         if (area_index >= area_files.size()) {
             if (error != nullptr) *error = "area index out of range";
             return false;
         }
-        try {
+        {
             std::lock_guard lock(mutex);
             if (auto* hit = encoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
                 out_bytes = *hit;
                 return true;
             }
-            const FieldMap decoded = DecodeLocked(area_index);
-            auto encoded = bof3::EncodeFieldMap(decoded);
+        }
+        std::shared_ptr<const FieldMap> decoded;
+        if (!LoadDecoded(area_index, decoded, error)) return false;
+        try {
+            auto encoded = bof3::EncodeFieldMap(*decoded);
             const usize cost = encoded.size();
             auto shared = std::make_shared<const std::vector<byte>>(std::move(encoded));
-            if (cost <= kLazyAreaCacheBytes) (void)encoded_cache.Put(area_index, shared, cost);
+            if (cost <= kLazyAreaCacheBytes) {
+                std::lock_guard lock(mutex);
+                (void)encoded_cache.Put(area_index, shared, cost);
+            }
             out_bytes = std::move(shared);
             return true;
         } catch (const std::exception& e) {
             if (error != nullptr) *error = e.what();
             return false;
         } catch (...) {
-            if (error != nullptr) *error = "unknown error decoding area";
+            if (error != nullptr) *error = "unknown error encoding area";
             return false;
         }
     }

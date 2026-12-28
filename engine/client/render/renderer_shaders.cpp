@@ -9,11 +9,17 @@
 #include <cstddef>
 #include <iostream>
 
-namespace client::detail {
+namespace client::internal {
 
 using namespace rhi;
 
 namespace {
+
+constexpr std::array<VertexAttributeDesc, 3> kSceneVertexAttributes{{
+    {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
+    {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
+    {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
+}};
 
 bool CompileStage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
                   StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
@@ -49,7 +55,7 @@ bool CompileStageResult(rhi::ShaderCache& cache, const ShaderStageSpec& spec, St
     return out.ok;
 }
 
-constexpr usize kSceneStageCount = 23u;
+constexpr usize kSceneStageCount = 27u;
 
 std::array<ShaderStageSpec, kSceneStageCount> BuildStageSpecs(const SceneShaderSources& src) noexcept {
     return {{
@@ -71,11 +77,16 @@ std::array<ShaderStageSpec, kSceneStageCount> BuildStageSpecs(const SceneShaderS
         {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, rhi::ShaderStage::Fragment},
         {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, rhi::ShaderStage::Fragment},
         {"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", src.frag_flash_cutout, rhi::ShaderStage::Fragment},
+        {"scene_mask.fs"_id, "scene_mask.frag", src.frag_mask, rhi::ShaderStage::Fragment},
+        {"scene_mask_cutout.fs"_id, "scene_mask_cutout.frag", src.frag_mask_cutout, rhi::ShaderStage::Fragment},
         {src.present_id, src.present_path, src.frag_present, rhi::ShaderStage::Fragment},
         {"scene_hd.fs"_id, "scene_hd.frag", src.frag_hd_normal, rhi::ShaderStage::Fragment},
         {"scene_hd_cutout.fs"_id, "scene_hd_cutout.frag", src.frag_hd_cutout, rhi::ShaderStage::Fragment},
         {"scene_hd_flash.fs"_id, "scene_hd_flash.frag", src.frag_hd_flash, rhi::ShaderStage::Fragment},
         {"scene_hd_flash_cutout.fs"_id, "scene_hd_flash_cutout.frag", src.frag_hd_flash_cutout,
+         rhi::ShaderStage::Fragment},
+        {"scene_hd_mask.fs"_id, "scene_hd_mask.frag", src.frag_hd_mask, rhi::ShaderStage::Fragment},
+        {"scene_hd_mask_cutout.fs"_id, "scene_hd_mask_cutout.frag", src.frag_hd_mask_cutout,
          rhi::ShaderStage::Fragment},
         {"fullscreen.vs"_id, "fullscreen.vert", src.fullscreen_vert, rhi::ShaderStage::Vertex},
         {"hd2d_bloom_extract.fs"_id, "hd2d_bloom_extract.frag", src.frag_bloom_extract, rhi::ShaderStage::Fragment},
@@ -101,11 +112,15 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
         &out.frag_cutout,
         &out.frag_flash,
         &out.frag_flash_cutout,
+        &out.frag_mask,
+        &out.frag_mask_cutout,
         &out.frag_present,
         &out.frag_hd_normal,
         &out.frag_hd_cutout,
         &out.frag_hd_flash,
         &out.frag_hd_flash_cutout,
+        &out.frag_hd_mask,
+        &out.frag_hd_mask_cutout,
         &out.fullscreen_vert,
         &out.frag_bloom_extract,
         &out.frag_bloom_blur,
@@ -117,9 +132,24 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     return out;
 }
 
+[[nodiscard]] cstr SceneBlendDebugName(BlendState blend_state, bool present_nearest) noexcept {
+    if (present_nearest) return "scene_present";
+    switch (blend_state) {
+    case BlendState::Alpha:
+        return "scene_alpha";
+    case BlendState::PremultipliedAlpha:
+        return "scene_premul";
+    case BlendState::Additive:
+    case BlendState::QuarterAdditive:
+        return "scene_additive";
+    case BlendState::Subtractive:
+        return "scene_subtractive";
+    }
+    return "scene_alpha";
+}
+
 } // namespace
 
-// Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
                                               StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
@@ -151,15 +181,9 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     return PackCompiledStages(results);
 }
 
-// Use texel coordinates so extending the atlas leaves previously built vertices intact.
 PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                              BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                              bool present_nearest) {
-    const std::array<VertexAttributeDesc, 3> attributes{{
-        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
-        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
-        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
-    }};
+                              TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                              bool solid_flash, bool present_nearest) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
     if (present_nearest) {
@@ -170,7 +194,7 @@ PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shader
         desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
     }
     desc.vertex_stride = sizeof(Vertex);
-    desc.vertex_attributes = attributes;
+    desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = format;
     desc.enable_blend = true;
     desc.blend_state = blend_state;
@@ -178,33 +202,66 @@ PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shader
     desc.enable_depth_test = depth_test;
     desc.enable_depth_write = depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = TextureFormat::D32Float;
-    switch (blend_state) {
-    case BlendState::Alpha:
-        desc.debug_name = present_nearest ? "scene_present" : "scene_alpha";
-        break;
-    case BlendState::Additive:
-    case BlendState::QuarterAdditive:
-        desc.debug_name = "scene_additive";
-        break;
-    case BlendState::Subtractive:
-        desc.debug_name = "scene_subtractive";
-        break;
+    desc.depth_format = depth_format;
+    desc.debug_name = SceneBlendDebugName(blend_state, present_nearest);
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                                BlendState blend_state, bool solid_flash, bool alpha_mask) {
+    GraphicsPipelineDesc desc{};
+    desc.vertex_spirv = shaders.vertex;
+    if (alpha_mask) {
+        desc.fragment_spirv = shaders.frag_mask;
+    } else {
+        desc.fragment_spirv = solid_flash ? shaders.frag_flash : shaders.frag_normal;
     }
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = kSceneVertexAttributes;
+    desc.color_format = format;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.num_fragment_samplers = 1u;
+    desc.enable_depth_test = false;
+    desc.enable_depth_write = false;
+    desc.has_depth_target = false;
+    desc.debug_name = alpha_mask ? "ui_overlay_mask" : "ui_overlay";
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, TextureFormat format,
+                                  TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                                  bool hdr) {
+    GraphicsPipelineDesc desc{};
+    desc.vertex_spirv = shaders.vertex;
+    if (hdr) {
+        desc.fragment_spirv = depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
+        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_uniform_buffers = 1u;
+        desc.debug_name = "scene_hd_mask";
+    } else {
+        desc.fragment_spirv = depth_write ? shaders.frag_mask_cutout : shaders.frag_mask;
+        desc.num_fragment_samplers = 1u;
+        desc.debug_name = "scene_mask";
+    }
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = kSceneVertexAttributes;
+    desc.color_format = format;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = depth_format;
     return device.CreateGraphicsPipeline(desc);
 }
 
 PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format) {
-    const std::array<VertexAttributeDesc, 3> attributes{{
-        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
-        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
-        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
-    }};
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
     desc.fragment_spirv = shaders.frag_present;
     desc.vertex_stride = sizeof(Vertex);
-    desc.vertex_attributes = attributes;
+    desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = format;
     desc.enable_blend = false;
     desc.num_fragment_samplers = 1u;
@@ -216,12 +273,8 @@ PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneSh
 }
 
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash) {
-    const std::array<VertexAttributeDesc, 3> attributes{{
-        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
-        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
-        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
-    }};
+                                TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                                bool solid_flash) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
     if (solid_flash) {
@@ -230,7 +283,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
         desc.fragment_spirv = depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
     }
     desc.vertex_stride = sizeof(Vertex);
-    desc.vertex_attributes = attributes;
+    desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = format;
     desc.enable_blend = true;
     desc.blend_state = blend_state;
@@ -239,19 +292,14 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.enable_depth_test = depth_test;
     desc.enable_depth_write = depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = TextureFormat::D32Float;
+    desc.depth_format = depth_format;
     desc.debug_name = "scene_hd";
     return device.CreateGraphicsPipeline(desc);
 }
 
 PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
-                                   BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                                   bool hdr) {
-    const std::array<VertexAttributeDesc, 3> attributes{{
-        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
-        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
-        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
-    }};
+                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
+                                   bool depth_write, bool solid_flash, bool hdr) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
     if (hdr) {
@@ -274,14 +322,14 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
     }
     desc.num_vertex_uniform_buffers = 1u;
     desc.vertex_stride = sizeof(Vertex);
-    desc.vertex_attributes = attributes;
+    desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = format;
     desc.enable_blend = true;
     desc.blend_state = blend_state;
     desc.enable_depth_test = depth_test;
     desc.enable_depth_write = depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = TextureFormat::D32Float;
+    desc.depth_format = depth_format;
     return device.CreateGraphicsPipeline(desc);
 }
 
@@ -303,4 +351,4 @@ PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> ver
     return device.CreateGraphicsPipeline(desc);
 }
 
-} // namespace client::detail
+} // namespace client::internal

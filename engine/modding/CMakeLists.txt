@@ -9,13 +9,17 @@ engine_library(engine_modding
 	HEADER_BASE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 	SOURCES
 		data_loader.cpp
+		message_table.cpp
 		pack_planner.cpp
 		provider_mount.cpp
+		semantic_vfs.cpp
 	HEADERS
 		data_loader.hpp
+		message_table.hpp
 		modding.hpp
 		pack_planner.hpp
 		provider_mount.hpp
+		semantic_vfs.hpp
 	PUBLIC_LIBS
 		engine::sim
 		engine::core

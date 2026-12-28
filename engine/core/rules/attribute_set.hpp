@@ -4,6 +4,7 @@
 // source tracking, and deterministic evaluation order:
 //   Override -> (Base + sum(FlatAdd)) * (1 + sum(PercentAdd)/10000) * prod(Multiply/10000).
 
+#include <engine/core/checked.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -13,6 +14,13 @@
 namespace core::rules {
 
 inline constexpr i64 kModifierScaleUnit = 10000; // 10000 == 100.00% (1.0x)
+
+[[nodiscard]] constexpr i64 MulDivModifierScale(i64 value, i64 factor) noexcept {
+    if (value == 0 || factor == 0) return 0;
+    if (factor == kModifierScaleUnit) return value;
+    if (value == kModifierScaleUnit) return factor;
+    return core::SaturatingMul<i64>(value, factor) / kModifierScaleUnit;
+}
 
 enum class ModifierOp : u8 {
     FlatAdd,
@@ -94,13 +102,13 @@ public:
             if (mod.stat_id != stat_id) continue;
             switch (mod.op) {
             case ModifierOp::FlatAdd:
-                flat_sum += mod.value;
+                flat_sum = core::SaturatingAdd<i64>(flat_sum, mod.value);
                 break;
             case ModifierOp::PercentAdd:
-                pct_sum += mod.value;
+                pct_sum = core::SaturatingAdd<i64>(pct_sum, mod.value);
                 break;
             case ModifierOp::Multiply:
-                mult_num = has_mult ? (mult_num * mod.value) / kModifierScaleUnit : mod.value;
+                mult_num = has_mult ? MulDivModifierScale(mult_num, mod.value) : mod.value;
                 has_mult = true;
                 break;
             case ModifierOp::Override:
@@ -113,13 +121,13 @@ public:
             }
         }
 
-        i64 result = has_override ? override_value : (base + flat_sum);
+        i64 result = has_override ? override_value : core::SaturatingAdd<i64>(base, flat_sum);
         if (!has_override) {
             if (pct_sum != 0) {
-                result = (result * (kModifierScaleUnit + pct_sum)) / kModifierScaleUnit;
+                result = MulDivModifierScale(result, core::SaturatingAdd<i64>(kModifierScaleUnit, pct_sum));
             }
             if (has_mult) {
-                result = (result * mult_num) / kModifierScaleUnit;
+                result = MulDivModifierScale(result, mult_num);
             }
         }
         if (bounds.enabled) {

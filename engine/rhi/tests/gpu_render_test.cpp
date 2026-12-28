@@ -953,4 +953,131 @@ TEST_CASE("rhi_gpu: shader compiler emits SPIR-V 1.3 for Vulkan 1.1+ compatibili
     CHECK(version <= 0x00010300u);
 }
 
+TEST_CASE("GPU: premultiplied_alpha_dirty_row_upload_single_cb_and_load_preservation") {
+    REQUIRE(Device::Backend() == RHIBackendKind::SDLGPU);
+    Device device;
+    REQUIRE_MESSAGE(device.IsReady(), "GPU device initialization failed on this host");
+
+    const DeviceCapabilities& caps = device.CachedCapabilities();
+    CHECK((caps.supports_d32_float || caps.supports_d24_unorm));
+    CHECK(IsDepthTextureFormat(caps.preferred_depth_format));
+
+    const Str vs_glsl{R"(#version 450
+layout(location = 0) in vec2 in_pos;
+layout(location = 1) in vec4 in_color;
+layout(location = 0) out vec4 v_color;
+void main() {
+    gl_Position = vec4(in_pos, 0.0, 1.0);
+    v_color = in_color;
+}
+)"};
+    const Str fs_glsl{R"(#version 450
+layout(location = 0) in vec4 v_color;
+layout(location = 0) out vec4 frag_color;
+void main() {
+    frag_color = v_color;
+}
+)"};
+
+    ShaderCache cache;
+    const auto vs = cache.CompileOrLoad(
+        {"gpu.premul.vs"_id, "premul.vert", vs_glsl, "main", ShaderTarget::SpirV, ShaderStage::Vertex});
+    const auto fs = cache.CompileOrLoad(
+        {"gpu.premul.fs"_id, "premul.frag", fs_glsl, "main", ShaderTarget::SpirV, ShaderStage::Fragment});
+    REQUIRE(vs.has_value());
+    REQUIRE(fs.has_value());
+
+    const std::array<VertexAttributeDesc, 2> attrs{{
+        {0u, 0u, VertexFormat::Float2, 0u},
+        {1u, 0u, VertexFormat::Float4, sizeof(f32) * 2u},
+    }};
+    GraphicsPipelineDesc pd{};
+    pd.vertex_spirv = vs->ir_blob;
+    pd.fragment_spirv = fs->ir_blob;
+    pd.vertex_stride = sizeof(ColorVertex);
+    pd.vertex_attributes = attrs;
+    pd.color_format = TextureFormat::RGBA8Unorm;
+    pd.enable_blend = true;
+    pd.blend_state = BlendState::PremultipliedAlpha;
+    pd.has_depth_target = false;
+    pd.debug_name = "rml_premul_pso";
+    const PipelineHandle pso_premul = device.CreateGraphicsPipeline(pd);
+    REQUIRE(device.Valid(pso_premul));
+
+    // Premultiplied source: rgb = (0.4, 0.2, 0.0), a = 0.5 over dst (100, 120, 140)/255.
+    // Result = src_rgb + (1 - 0.5) * dst_rgb = (102 + 50, 51 + 60, 0 + 70) = (152, 111, 70).
+    const std::array<ColorVertex, 3> tri{{
+        {-1.0f, -1.0f, 0.4f, 0.2f, 0.0f, 0.5f},
+        {3.0f, -1.0f, 0.4f, 0.2f, 0.0f, 0.5f},
+        {-1.0f, 3.0f, 0.4f, 0.2f, 0.0f, 0.5f},
+    }};
+    const BufferHandle vb = device.CreateBuffer({sizeof(tri), sizeof(ColorVertex), "premul_vb", BufferUsage::Vertex});
+    const TextureHandle rt = device.CreateTexture({16u, 16u, 1u, TextureFormat::RGBA8Unorm, "premul_rt", true, true});
+    REQUIRE(device.Valid(vb));
+    REQUIRE(device.Valid(rt));
+
+    // Single-CB upload recording strictly BEFORE the first render pass.
+    device.ResetUploadStats();
+    const CommandListHandle cmd = device.BeginCommandList();
+    device.BeginUploadBatch(cmd);
+    REQUIRE(device.UploadBuffer(vb, std::as_bytes(std::span{tri})));
+    REQUIRE(device.EndUploadBatch(cmd));
+
+    const std::array<ColorAttachmentDesc, 1> clear_attach{{
+        ColorAttachmentDesc{rt, LoadOp::Clear, StoreOp::Store,
+                            Vec4{100.0f / 255.0f, 120.0f / 255.0f, 140.0f / 255.0f, 1.0f}, true},
+    }};
+    RenderPassDesc clear_pass{};
+    clear_pass.debug_name = "premul_clear";
+    clear_pass.color_attachments = clear_attach;
+    device.CmdBeginPass(cmd, clear_pass);
+    device.CmdEndPass(cmd);
+
+    // Second pass uses LoadOp::Load with cycle=true requested: ResolveAttachmentCycle must force cycle=false
+    // so the clear color is preserved before premultiplied alpha blending!
+    const std::array<ColorAttachmentDesc, 1> load_attach{{
+        ColorAttachmentDesc{rt, LoadOp::Load, StoreOp::Store, Vec4{0.0f}, true},
+    }};
+    RenderPassDesc draw_pass{};
+    draw_pass.debug_name = "premul_blend";
+    draw_pass.color_attachments = load_attach;
+    device.CmdBeginPass(cmd, draw_pass);
+    device.CmdBindPipeline(cmd, pso_premul);
+    device.CmdBindVertexBuffer(cmd, vb, 0u, 0u);
+    device.CmdDraw(cmd, 3u, 1u);
+    device.CmdEndPass(cmd);
+    const FrameStats stats = device.Submit(cmd);
+    CHECK(stats.pass_count == 2u);
+    CHECK(stats.draw_calls == 1u);
+
+    const UploadStats up_stats = device.GetUploadStats();
+    CHECK(up_stats.retained_staging_bytes > 0u);
+    CHECK(up_stats.retained_staging_bytes <= 16u * 1024u * 1024u);
+    CHECK(up_stats.peak_staging_bytes >= up_stats.retained_staging_bytes);
+
+    std::vector<byte> rgba;
+    REQUIRE(device.DownloadTextureRgba8(rt, rgba));
+    const usize px = (8u * 16u + 8u) * 4u;
+    CHECK(ApproxU8(rgba[px + 0u], 152u, 3));
+    CHECK(ApproxU8(rgba[px + 1u], 111u, 3));
+    CHECK(ApproxU8(rgba[px + 2u], 70u, 3));
+
+    // Destination-offset dirty-row upload on real GPU retains unchanged rows.
+    const std::vector<byte> base_img(16u * 16u * 4u, byte{0x22u});
+    REQUIRE(device.UploadTextureRgba8(rt, base_img));
+    const std::vector<byte> dirty_band(16u * 2u * 4u, byte{0xCCu});
+    REQUIRE(device.UploadTextureRegionRgba8(rt, TextureRegionUpload{0u, 4u, 16u, 2u}, dirty_band));
+    std::vector<byte> patched;
+    REQUIRE(device.DownloadTextureRgba8(rt, patched));
+    CHECK(patched[0u] == byte{0x22u});
+    CHECK(patched[(3u * 16u) * 4u] == byte{0x22u});
+    CHECK(patched[(4u * 16u) * 4u] == byte{0xCCu});
+    CHECK(patched[(5u * 16u) * 4u] == byte{0xCCu});
+    CHECK(patched[(6u * 16u) * 4u] == byte{0x22u});
+
+    device.DestroyPipeline(pso_premul);
+    device.DestroyBuffer(vb);
+    device.DestroyTexture(rt);
+}
+
 } // namespace

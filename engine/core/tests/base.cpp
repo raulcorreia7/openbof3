@@ -51,17 +51,52 @@ template <class To>
 concept castable = requires { CheckedCast<To>(1); };
 template <class T>
 concept addable = requires(T v) { CheckedAdd(v, v); };
+template <class T>
+concept multipliable = requires(T v) { CheckedMul(v, v); };
+template <class T>
+concept saturatable = requires(T v) {
+    SaturatingAdd(v, v);
+    SaturatingSub(v, v);
+    SaturatingMul(v, v);
+};
 
 void TestChecked() {
     static_assert(castable<signed char> && castable<unsigned short> && castable<i64>);
     static_assert(!castable<char> && !castable<bool> && !castable<char8_t> && !castable<wchar_t>);
     static_assert(addable<u16> && !addable<bool> && !addable<char16_t> && !addable<int>);
+    static_assert(multipliable<u32> && !multipliable<i32> && !multipliable<bool> && !multipliable<char>);
+    static_assert(saturatable<i64> && saturatable<u64> && !saturatable<bool> && !saturatable<char>);
     CHECK((CheckedCast<signed char>(-128) == static_cast<signed char>(-128) && !CheckedCast<unsigned char>(256)));
 
     constexpr auto kU32Max = std::numeric_limits<u32>::max();
+    constexpr auto kI64Max = std::numeric_limits<i64>::max();
+    constexpr auto kI64Min = std::numeric_limits<i64>::min();
+    constexpr auto kU64Max = std::numeric_limits<u64>::max();
     static_assert(CheckedAdd<u32>(kU32Max - 1, 1) == kU32Max);
     static_assert(!CheckedAdd<u32>(kU32Max, 1));
-    CHECK(!CheckedAdd<u64>(std::numeric_limits<u64>::max(), 1));
+    CHECK(!CheckedAdd<u64>(kU64Max, 1));
+
+    static_assert(CheckedMul<u32>(0u, kU32Max) == 0u);
+    static_assert(CheckedMul<u32>(kU32Max, 1u) == kU32Max);
+    static_assert(!CheckedMul<u32>(kU32Max, 2u));
+    CHECK(CheckedMul<u64>(u64{1} << 32, u64{1} << 31) == (u64{1} << 63));
+    CHECK(!CheckedMul<u64>(u64{1} << 32, u64{1} << 32));
+
+    static_assert(SaturatingAdd<i64>(kI64Max, 1) == kI64Max);
+    static_assert(SaturatingAdd<i64>(kI64Max, kI64Max) == kI64Max);
+    static_assert(SaturatingAdd<i64>(kI64Min, -1) == kI64Min);
+    static_assert(SaturatingAdd<i64>(kI64Min, kI64Min) == kI64Min);
+    static_assert(SaturatingAdd<u64>(kU64Max, 1u) == kU64Max);
+    static_assert(SaturatingSub<i64>(kI64Min, 1) == kI64Min);
+    static_assert(SaturatingSub<i64>(kI64Max, -1) == kI64Max);
+    static_assert(SaturatingSub<i64>(kI64Min, kI64Max) == kI64Min);
+    static_assert(SaturatingSub<i64>(kI64Max, kI64Min) == kI64Max);
+    static_assert(SaturatingSub<u64>(0u, 1u) == 0u);
+    static_assert(SaturatingMul<i64>(kI64Min, -1) == kI64Max);
+    static_assert(SaturatingMul<i64>(kI64Min, kI64Min) == kI64Max);
+    static_assert(SaturatingMul<i64>(kI64Max, -2) == kI64Min);
+    static_assert(SaturatingMul<i64>(kI64Max, 2) == kI64Max);
+    static_assert(SaturatingMul<u64>(kU64Max, 2u) == kU64Max);
 
     CHECK(CheckedAlignUp<u64>(0, 2048) == 0u);
     CHECK(CheckedAlignUp<u64>(1, 2048) == 2048u);
@@ -153,9 +188,38 @@ void TestHash() {
 
     static_assert(Crc32Str("") == 0x00000000u);
     static_assert(Crc32Str("123456789") == 0xCBF43926u);
+    static_assert(Crc32Str("The quick brown fox jumps over the lazy dog") == 0x414FA339u);
     const std::string_view vec("123456789");
     const auto crc_part = Crc32(std::span(vec.substr(0, 4)));
     CHECK(Crc32Update(crc_part, std::span(vec.substr(4))) == 0xCBF43926u);
+
+    // Differential check of slicing-by-8 Crc32 across lengths 0..64, unaligned slices, and chunked updates.
+    auto ref_crc32 = [](std::span<const u8> data) noexcept -> u32 {
+        u32 crc = 0xFFFFFFFFu;
+        for (const u8 b : data) {
+            crc ^= b;
+            for (u32 bit = 0u; bit < 8u; ++bit) {
+                crc = (crc & 1u) != 0u ? ((crc >> 1u) ^ 0xEDB88320u) : (crc >> 1u);
+            }
+        }
+        return ~crc;
+    };
+    std::vector<u8> payload(257u);
+    for (usize i = 0u; i < payload.size(); ++i) payload[i] = static_cast<u8>((i * 73u + 19u) & 0xFFu);
+    for (usize len = 0u; len <= 64u; ++len) {
+        const auto slice = std::span<const u8>(payload.data() + (len & 7u), len);
+        CHECK(Crc32(slice) == ref_crc32(slice));
+    }
+    const auto full = std::span<const u8>(payload);
+    const u32 expected_full = ref_crc32(full);
+    CHECK(Crc32(full) == expected_full);
+    u32 streamed = 0u;
+    for (usize off = 0u; off < payload.size();) {
+        const usize step = std::min<usize>(payload.size() - off, 13u);
+        streamed = Crc32Update(streamed, full.subspan(off, step));
+        off += step;
+    }
+    CHECK(streamed == expected_full);
 }
 
 void TestScalarTypeSizes() {
@@ -249,4 +313,16 @@ TEST_CASE("core::AchievementRegistry registers, tracks progress, unlocks, and ro
     CHECK(reg.UnlockedCount() == 2u);
     CHECK(reg.IsUnlocked(id_a));
     CHECK(reg.IsUnlocked(id_b));
+
+    // Boundary saturation (Audit #9): INT64_MAX target + large delta must not signed-overflow.
+    const StrID id_max("ach.max");
+    constexpr i64 kI64Max = std::numeric_limits<i64>::max();
+    CHECK(reg.Register(
+        AchievementDef{.id = id_max, .title = "Max", .description = "Boundary", .target_progress = kI64Max}));
+    CHECK_FALSE(reg.Increment(id_max, kI64Max - 5, 40u));
+    CHECK(reg.Increment(id_max, kI64Max, 50u));
+    const auto max_prog = reg.Progress(id_max);
+    REQUIRE(max_prog.has_value());
+    CHECK(max_prog->current == kI64Max);
+    CHECK(max_prog->unlocked);
 }

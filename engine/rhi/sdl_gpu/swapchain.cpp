@@ -7,21 +7,28 @@
 
 namespace rhi {
 
-using namespace detail;
+using namespace internal;
 
 namespace {
 
 [[nodiscard]] TextureFormat FromSdlTextureFormat(SDL_GPUTextureFormat fmt) noexcept {
     switch (fmt) {
+    case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
+        return TextureFormat::RGBA8Unorm;
+    case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB:
+        return TextureFormat::RGBA8UnormSrgb;
     case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
-    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
         return TextureFormat::BGRA8Unorm;
+    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
+        return TextureFormat::BGRA8UnormSrgb;
     case SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT:
         return TextureFormat::RGBA16Float;
     case SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM:
         return TextureFormat::RGB10A2Unorm;
     case SDL_GPU_TEXTUREFORMAT_D32_FLOAT:
         return TextureFormat::D32Float;
+    case SDL_GPU_TEXTUREFORMAT_D24_UNORM:
+        return TextureFormat::D24Unorm;
     case SDL_GPU_TEXTUREFORMAT_R32_UINT:
         return TextureFormat::R32Uint;
     case SDL_GPU_TEXTUREFORMAT_R8_UNORM:
@@ -128,7 +135,7 @@ bool Device::AcquireSwapchainTexture(CommandListHandle cmd, void* sdl_window, Te
     out_w = 0;
     out_h = 0;
     if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     if (cl->cmd_buf == nullptr) {
         cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
@@ -141,16 +148,20 @@ bool Device::AcquireSwapchainTexture(CommandListHandle cmd, void* sdl_window, Te
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(cl->cmd_buf, static_cast<SDL_Window*>(sdl_window), &swap_tex, &w, &h)) {
         return false;
     }
-    // A minimized window can acquire successfully without a texture.
+    // A minimized or occluded window can acquire cleanly with a null texture; still submit CB.
     if (swap_tex == nullptr || w == 0u || h == 0u) return true;
 
+    cl->acquired_swapchain = true;
     TextureDesc desc{};
     desc.width = w;
     desc.height = h;
     desc.format = SwapchainFormat(sdl_window);
+    desc.render_target = true;
     desc.sampled = false;
     desc.debug_name = "swapchain";
-    const auto raw = m_impl->textures.Create(TextureRecord{desc, ResourceState::RenderTarget, swap_tex, false, 0u});
+    TextureRecord rec{desc, ResourceState::RenderTarget, swap_tex, false, 0u};
+    rec.is_swapchain = true;
+    const auto raw = m_impl->textures.Create(std::move(rec));
     out_tex = TextureHandle{raw.index, raw.generation};
     out_w = w;
     out_h = h;

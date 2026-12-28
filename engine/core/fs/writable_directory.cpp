@@ -33,7 +33,9 @@ WritableDirectory::WritableDirectory(std::unique_ptr<State> root, WritableLimits
 WritableDirectory::~WritableDirectory() = default;
 
 std::expected<io::EntryInfo, VfsError> WritableDirectory::Stat(std::string_view path) const {
-    const auto [parent_path, name] = backend::Split(path);
+    const auto canonical = io::NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    const auto [parent_path, name] = backend::Split(*canonical);
     const auto parent = backend::OpenDirectory(m_state->root, parent_path);
     if (!parent) return std::unexpected(parent.error());
     const auto status = backend::StatEntry(*parent, name);
@@ -45,14 +47,22 @@ std::expected<io::EntryInfo, VfsError> WritableDirectory::Stat(std::string_view 
 }
 
 std::expected<std::unique_ptr<io::ByteSource>, VfsError> WritableDirectory::Open(std::string_view path) const {
-    auto source = backend::OpenRelative(m_state->root, path);
+    const auto canonical = io::NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    auto source = backend::OpenRelative(m_state->root, *canonical);
     if (!source) return std::unexpected(source.error());
     if ((*source)->size() > m_limits.max_file_size) return std::unexpected(VfsError::TooLarge);
     return source;
 }
 
 std::expected<std::vector<io::DirEntry>, VfsError> WritableDirectory::List(std::string_view directory) const {
-    auto opened = backend::OpenDirectory(m_state->root, directory);
+    std::string canonical;
+    if (!directory.empty()) {
+        const auto normalized = io::NormalizePath(directory);
+        if (!normalized) return std::unexpected(VfsError::InvalidPath);
+        canonical = *normalized;
+    }
+    auto opened = backend::OpenDirectory(m_state->root, canonical);
     if (!opened) return std::unexpected(opened.error());
     std::vector<io::DirEntry> entries;
     const auto walked = backend::ForEachEntry(

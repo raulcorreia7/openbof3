@@ -10,8 +10,7 @@
 namespace client {
 
 using namespace rhi;
-
-using namespace detail;
+using namespace internal;
 
 namespace {
 
@@ -28,7 +27,11 @@ constexpr f32 kCrispPixelAnisotropy = 1.0f;
 
 struct PipelineSet {
     std::array<PipelineHandle, kScenePipelineCount> pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> mask_pipelines{};
+    std::array<PipelineHandle, kUiPipelineCount> ui_pipelines{};
+    std::array<PipelineHandle, kUiPipelineCount> ui_mask_pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> hd_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> hd_mask_pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> world_pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> world_hd_pipelines{};
     PipelineHandle present_pipeline{};
@@ -36,6 +39,8 @@ struct PipelineSet {
     PipelineHandle bloom_extract_pso{};
     PipelineHandle bloom_blur_pso{};
     PipelineHandle composite_pso{};
+    bool hd_ready = false;
+    TextureFormat resolved_hdr_format = TextureFormat::RGBA8Unorm;
 };
 
 void DestroyHandle(Device& device, PipelineHandle& pso) noexcept {
@@ -45,16 +50,25 @@ void DestroyHandle(Device& device, PipelineHandle& pso) noexcept {
     }
 }
 
-void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
-    for (PipelineHandle& pso : set.pipelines) DestroyHandle(device, pso);
+void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.hd_pipelines) DestroyHandle(device, pso);
-    for (PipelineHandle& pso : set.world_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.hd_mask_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_pipelines) DestroyHandle(device, pso);
-    DestroyHandle(device, set.present_pipeline);
-    DestroyHandle(device, set.present_target_pipeline);
     DestroyHandle(device, set.bloom_extract_pso);
     DestroyHandle(device, set.bloom_blur_pso);
     DestroyHandle(device, set.composite_pso);
+    set.hd_ready = false;
+}
+
+void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
+    for (PipelineHandle& pso : set.pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.mask_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.ui_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.ui_mask_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.world_pipelines) DestroyHandle(device, pso);
+    DestroyHandle(device, set.present_pipeline);
+    DestroyHandle(device, set.present_target_pipeline);
+    DestroyHdHandles(device, set);
 }
 
 [[nodiscard]] WorldShaderBlobs ExtractWorldShaders(const CompiledSceneShaders& shaders) {
@@ -65,15 +79,25 @@ void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
     };
 }
 
-bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt,
-                       TextureFormat hdr_fmt, PipelineSet& out) {
+[[nodiscard]] MaskShaderBlobs ExtractMaskShaders(const CompiledSceneShaders& shaders) {
+    return MaskShaderBlobs{
+        shaders.vertex, shaders.frag_mask, shaders.frag_mask_cutout, shaders.frag_hd_mask, shaders.frag_hd_mask_cutout,
+    };
+}
+
+bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt,
+                          TextureFormat depth_fmt, TextureFormat hdr_fmt, PipelineSet& out) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
     for (const BlendState blend : kBlends) {
         for (const bool dt : {false, true}) {
             for (const bool dw : {false, true}) {
                 for (const bool flash : {false, true}) {
-                    const PipelineHandle pso = CreateHdPipeline(device, shaders, hdr_fmt, blend, dt, dw, flash);
-                    if (!device.Valid(pso)) return false;
+                    const PipelineHandle pso =
+                        CreateHdPipeline(device, shaders, hdr_fmt, depth_fmt, blend, dt, dw, flash);
+                    if (!device.Valid(pso)) {
+                        DestroyHdHandles(device, out);
+                        return false;
+                    }
                     out.hd_pipelines[PipelineIndex(blend, dt, dw, flash)] = pso;
                 }
             }
@@ -85,17 +109,41 @@ bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, Text
                                                       1u, 1u, "hd2d_bloom_blur");
     out.composite_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_hd2d_composite,
                                                      swap_fmt, 2u, 1u, "hd2d_composite");
-    return device.Valid(out.bloom_extract_pso) && device.Valid(out.bloom_blur_pso) && device.Valid(out.composite_pso);
+    if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
+        DestroyHdHandles(device, out);
+        return false;
+    }
+    out.hd_ready = true;
+    out.resolved_hdr_format = hdr_fmt;
+    return true;
+}
+
+bool CreateUiPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt, PipelineSet& out) {
+    constexpr std::array kUiBlends{
+        BlendState::Alpha,
+        BlendState::Additive,
+        BlendState::Subtractive,
+        BlendState::PremultipliedAlpha,
+    };
+    for (const BlendState blend : kUiBlends) {
+        for (const bool flash : {false, true}) {
+            const usize idx = UiPipelineIndex(blend, flash);
+            out.ui_pipelines[idx] = CreateUiPipeline(device, shaders, swap_fmt, blend, flash, false);
+            out.ui_mask_pipelines[idx] = CreateUiPipeline(device, shaders, swap_fmt, blend, flash, true);
+            if (!device.Valid(out.ui_pipelines[idx]) || !device.Valid(out.ui_mask_pipelines[idx])) return false;
+        }
+    }
+    return true;
 }
 
 bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                          TextureFormat hdr_fmt, PipelineSet& out, bool enable_hd) {
+                          TextureFormat depth_fmt, const DeviceCapabilities& caps, PipelineSet& out) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
     for (const BlendState blend : kBlends) {
         for (const bool dt : {false, true}) {
             for (const bool dw : {false, true}) {
                 for (const bool flash : {false, true}) {
-                    const PipelineHandle pso = CreatePipeline(device, shaders, format, blend, dt, dw, flash);
+                    const PipelineHandle pso = CreatePipeline(device, shaders, format, depth_fmt, blend, dt, dw, flash);
                     if (!device.Valid(pso)) {
                         DestroyPipelineSet(device, out);
                         return false;
@@ -105,32 +153,73 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
             }
         }
     }
-    out.present_pipeline = CreatePipeline(device, shaders, format, BlendState::Alpha, false, false, false, true);
+    out.present_pipeline =
+        CreatePipeline(device, shaders, format, depth_fmt, BlendState::Alpha, false, false, false, true);
     out.present_target_pipeline = CreatePresentTargetPipeline(device, shaders, format);
     if (!device.Valid(out.present_pipeline) || !device.Valid(out.present_target_pipeline) ||
-        (enable_hd && !CreateHdPipelines(device, shaders, format, hdr_fmt, out))) {
+        !CreateUiPipelines(device, shaders, format, out)) {
         DestroyPipelineSet(device, out);
         return false;
+    }
+    // Probe HDR pipeline creation with clean fallback: preferred HDR -> RGBA16Float -> LDR-only.
+    if (HasHdrTargetSupport(caps) && !caps.is_software_rasterizer && ClassifyFeatureTier(caps) != FeatureTier::Basic) {
+        const TextureFormat primary_hdr = SelectHdrTargetFormat(caps, false);
+        if (!TryCreateHdPipelines(device, shaders, format, depth_fmt, primary_hdr, out)) {
+            if (primary_hdr != TextureFormat::RGBA16Float && caps.supports_hdr_float) {
+                (void)TryCreateHdPipelines(device, shaders, format, depth_fmt, TextureFormat::RGBA16Float, out);
+            }
+        }
     }
     return true;
 }
 
-[[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& post,
-                                   const rhi::DeviceCapabilities& caps) noexcept {
-    if (!rhi::HasHdrTargetSupport(caps)) return false;
+template <class StateT> void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShaders& shaders) {
+    state.pipelines = next.pipelines;
+    state.mask_pipelines = {};
+    state.ui_pipelines = next.ui_pipelines;
+    state.ui_mask_pipelines = next.ui_mask_pipelines;
+    state.hd_pipelines = next.hd_pipelines;
+    state.hd_mask_pipelines = {};
+    state.world_pipelines = {};
+    state.world_hd_pipelines = {};
+    state.world_shaders = ExtractWorldShaders(shaders);
+    state.mask_shaders = ExtractMaskShaders(shaders);
+    state.present_pipeline = next.present_pipeline;
+    state.present_target_pipeline = next.present_target_pipeline;
+    state.bloom_extract_pso = next.bloom_extract_pso;
+    state.bloom_blur_pso = next.bloom_blur_pso;
+    state.composite_pso = next.composite_pso;
+    state.hd_pipelines_ready = next.hd_ready;
+    if (next.hd_ready) {
+        state.hdr_format = next.resolved_hdr_format;
+    }
+}
+
+template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const StateT& state) noexcept {
+    return PipelineSet{
+        state.pipelines,        state.mask_pipelines,          state.ui_pipelines,      state.ui_mask_pipelines,
+        state.hd_pipelines,     state.hd_mask_pipelines,       state.world_pipelines,   state.world_hd_pipelines,
+        state.present_pipeline, state.present_target_pipeline, state.bloom_extract_pso, state.bloom_blur_pso,
+        state.composite_pso,    state.hd_pipelines_ready,      state.hdr_format};
+}
+
+[[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& effective_post,
+                                   const rhi::DeviceCapabilities& caps, bool hd_ready) noexcept {
+    if (!hd_ready || caps.is_software_rasterizer || rhi::ClassifyFeatureTier(caps) == rhi::FeatureTier::Basic ||
+        !rhi::HasHdrTargetSupport(caps)) {
+        return false;
+    }
     const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty() ||
                            !frame.retained_mesh_draws.empty();
     if (!has_world) return false;
-    return frame.environment.hd_lighting || frame.environment.tonemap != 0u || post.bloom.enabled ||
-           post.vignette.enabled || post.diorama_details;
+    return frame.environment.hd_lighting || frame.environment.tonemap != 0u || effective_post.bloom.enabled ||
+           effective_post.vignette.enabled || effective_post.diorama_details;
 }
 
 } // namespace
 
 Renderer::Impl::~Impl() {
-    PipelineSet set{pipelines,          hd_pipelines,     world_pipelines,
-                    world_hd_pipelines, present_pipeline, present_target_pipeline,
-                    bloom_extract_pso,  bloom_blur_pso,   composite_pso};
+    PipelineSet set = CollectPipelineSet(*this);
     DestroyPipelineSet(device, set);
     DestroyRetainedMeshBuffers();
     for (auto& [id, slot] : world_textures) {
@@ -149,21 +238,48 @@ Renderer::Impl::~Impl() {
     if (window != nullptr) device.ReleaseWindow(window);
 }
 
+bool Renderer::Impl::RebuildSwapchainFormatResources(TextureFormat next_format) {
+    Str error;
+    const auto shaders = CompileSceneShaders(filter, shader_cache, shader_dir, &error, jobs);
+    if (!shaders) {
+        last_shader_error = error.empty() ? Str{"shader compilation failed"} : std::move(error);
+        return false;
+    }
+    PipelineSet next{};
+    if (!CreateScenePipelines(device, *shaders, next_format, depth_format, caps, next)) {
+        last_shader_error = "swapchain format pipeline rebuild failed";
+        return false;
+    }
+    PipelineSet old = CollectPipelineSet(*this);
+    DestroyPipelineSet(device, old);
+    AssignPipelineSet(*this, next, *shaders);
+    swapchain_format = next_format;
+    if (scene_color) {
+        device.DestroyTexture(scene_color);
+        scene_color = {};
+        scene_color_size = {};
+    }
+    RetireHdrTargets();
+    hdr_failed_extent = {};
+    hdr_failed_need_bloom = false;
+    return true;
+}
+
 Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
 usize Renderer::QuadCapacity() noexcept {
-    // The device accepts 32-bit vertex and index buffer byte counts. One quad emits
-    // 4 shared vertices and draws 6 uint32 indices from the shared index buffer.
     return kMaxIndexedQuadCapacity;
 }
 
 void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
     if (!m_impl) return;
-    m_impl->post_config = config;
+    m_impl->raw_post_config = config;
+    m_impl->post_config = ResolveEffectivePostConfig(config, m_impl->caps);
     m_impl->hdr_failed_extent = {};
     m_impl->hdr_failed_need_bloom = false;
-    if (!config.bloom.enabled && !config.vignette.enabled && !config.diorama_details) {
+    if (!m_impl->post_config.bloom.enabled && !m_impl->post_config.vignette.enabled &&
+        !m_impl->post_config.diorama_details) {
         m_impl->RetireHdrTargets();
     }
 }
@@ -202,27 +318,19 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
         state->shader_cache = rhi::ShaderCache{Str{shader_cache_dir}};
     }
     state->jobs = jobs;
-    state->caps = Device::Capabilities();
+    state->caps = device.CachedCapabilities();
+    state->depth_format = state->caps.preferred_depth_format;
+    state->post_config = ResolveEffectivePostConfig(state->raw_post_config, state->caps);
     const auto shaders =
         CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
     if (!shaders) return false;
     state->swapchain_format = device.SwapchainFormat(window);
-    state->hdr_format = SelectHdrTargetFormat(state->caps);
+    state->hdr_format = SelectHdrTargetFormat(state->caps, false);
     PipelineSet set{};
-    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->hdr_format, set,
-                              HasHdrTargetSupport(state->caps))) {
+    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->depth_format, state->caps, set)) {
         return false;
     }
-    state->pipelines = set.pipelines;
-    state->hd_pipelines = set.hd_pipelines;
-    state->world_pipelines = {};
-    state->world_hd_pipelines = {};
-    state->world_shaders = ExtractWorldShaders(*shaders);
-    state->present_pipeline = set.present_pipeline;
-    state->present_target_pipeline = set.present_target_pipeline;
-    state->bloom_extract_pso = set.bloom_extract_pso;
-    state->bloom_blur_pso = set.bloom_blur_pso;
-    state->composite_pso = set.composite_pso;
+    AssignPipelineSet(*state, set, *shaders);
     state->linear = device.CreateSampler(MakeLinear2DSamplerDesc());
     state->nearest = device.CreateSampler(MakePixelSamplerDesc());
     state->anisotropy_enabled = false;
@@ -247,25 +355,13 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
         return false;
     }
     PipelineSet next{};
-    if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, state.hdr_format, next,
-                              HasHdrTargetSupport(state.caps))) {
+    if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, state.depth_format, state.caps, next)) {
         state.last_shader_error = "pipeline creation failed";
         return false;
     }
-    PipelineSet old{state.pipelines,          state.hd_pipelines,     state.world_pipelines,
-                    state.world_hd_pipelines, state.present_pipeline, state.present_target_pipeline,
-                    state.bloom_extract_pso,  state.bloom_blur_pso,   state.composite_pso};
+    PipelineSet old = CollectPipelineSet(state);
     DestroyPipelineSet(state.device, old);
-    state.pipelines = next.pipelines;
-    state.hd_pipelines = next.hd_pipelines;
-    state.world_pipelines = {};
-    state.world_hd_pipelines = {};
-    state.world_shaders = ExtractWorldShaders(*shaders);
-    state.present_pipeline = next.present_pipeline;
-    state.present_target_pipeline = next.present_target_pipeline;
-    state.bloom_extract_pso = next.bloom_extract_pso;
-    state.bloom_blur_pso = next.bloom_blur_pso;
-    state.composite_pso = next.composite_pso;
+    AssignPipelineSet(state, next, *shaders);
     state.shader_dir = next_dir;
     state.hdr_failed_extent = {};
     state.hdr_failed_need_bloom = false;
@@ -298,33 +394,71 @@ bool Renderer::AnisotropyEnabled() const noexcept {
 bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path,
                     const sim::HostBridge* retained_bridge) {
     ENGINE_PROFILE_ZONE_NAMED("renderer_draw");
-    if (!m_impl || width == 0 || height == 0 || (m_impl->window != nullptr && png_path != nullptr)) return false;
+    if (!m_impl || (m_impl->window != nullptr && png_path != nullptr)) return false;
     auto& state = *m_impl;
-    state.active_env = frame.environment;
-    state.hd_post_active =
-        ShouldRunHdPost(frame, state.post_config, state.caps) && state.device.Valid(state.composite_pso);
-    ViewportPlan plan = ResolveViewport(width, height, !frame.camera.active || frame.camera.allow_widescreen);
-    const UVec2 clamped_extent = ClampRenderExtentToLimit(plan.render_extent, state.caps.max_texture_dim);
-    if (clamped_extent != plan.render_extent) {
-        plan.render_extent = clamped_extent;
-        plan.uses_offscreen_target = true;
-    }
-    if (!state.Prepare(frame, plan.render_extent, retained_bridge)) return false;
     auto& device = state.device;
+    state.active_env = frame.environment;
+    state.hd_post_active = ShouldRunHdPost(frame, state.post_config, state.caps, state.hd_pipelines_ready) &&
+                           device.Valid(state.composite_pso);
+    const bool allow_wide = !frame.camera.active || frame.camera.allow_widescreen;
+
+    // Offscreen / windowless capture path.
     if (state.window == nullptr) {
-        if (!state.offscreen.resize(device, {width, height}, true)) return false;
-        if (!state.Render(device.BeginCommandList(), state.offscreen.handle, {width, height}, plan, frame.clear_color))
+        if (width == 0u || height == 0u) return false;
+        ViewportPlan plan = ResolveViewport(width, height, allow_wide);
+        const UVec2 clamped = ClampRenderExtentToLimit(plan.render_extent, state.caps.max_texture_dim);
+        if (clamped != plan.render_extent) {
+            plan.render_extent = clamped;
+            plan.uses_offscreen_target = true;
+        }
+        const auto cmd = device.BeginCommandList();
+        if (!state.Prepare(cmd, frame, plan.render_extent, retained_bridge)) {
+            (void)device.Submit(cmd);
             return false;
+        }
+        if (!state.offscreen.Resize(device, {width, height}, true)) {
+            (void)device.Submit(cmd);
+            return false;
+        }
+        if (!state.Render(cmd, state.offscreen.handle, {width, height}, plan, frame.clear_color)) return false;
         return png_path == nullptr || Capture(device, state.offscreen, png_path);
     }
+
+    // Windowed path: acquire swapchain BEFORE Prepare(), handle ok+null (minimized) cleanly,
+    // rebuild dependent targets/pipelines on format change, and recompute viewport from acquired extent.
     const auto cmd = device.BeginCommandList();
     TextureHandle target{};
-    const bool acquired = device.AcquireSwapchainTexture(cmd, state.window, target, width, height);
-    if (!acquired || !target) {
+    u32 swap_w = 0u;
+    u32 swap_h = 0u;
+    const bool acquired = device.AcquireSwapchainTexture(cmd, state.window, target, swap_w, swap_h);
+    if (!acquired) {
         (void)device.Submit(cmd);
-        return acquired;
+        return false;
     }
-    return state.Render(cmd, target, {width, height}, plan, frame.clear_color);
+    if (!target || swap_w == 0u || swap_h == 0u) {
+        (void)device.Submit(cmd);
+        return true;
+    }
+    const TextureFormat current_fmt = device.SwapchainFormat(state.window);
+    if (current_fmt != state.swapchain_format) {
+        if (!state.RebuildSwapchainFormatResources(current_fmt)) {
+            (void)device.Submit(cmd);
+            return false;
+        }
+        state.hd_post_active = ShouldRunHdPost(frame, state.post_config, state.caps, state.hd_pipelines_ready) &&
+                               device.Valid(state.composite_pso);
+    }
+    ViewportPlan plan = ResolveViewport(swap_w, swap_h, allow_wide);
+    const UVec2 clamped = ClampRenderExtentToLimit(plan.render_extent, state.caps.max_texture_dim);
+    if (clamped != plan.render_extent) {
+        plan.render_extent = clamped;
+        plan.uses_offscreen_target = true;
+    }
+    if (!state.Prepare(cmd, frame, plan.render_extent, retained_bridge)) {
+        (void)device.Submit(cmd);
+        return false;
+    }
+    return state.Render(cmd, target, {swap_w, swap_h}, plan, frame.clear_color);
 }
 
 void Renderer::DrainRetiredMeshes(sim::HostBridge& bridge) noexcept {

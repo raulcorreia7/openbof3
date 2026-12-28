@@ -58,7 +58,10 @@ std::vector<core::Str> BuildAndroidClientArgs(const AndroidLaunchParams& params)
         args.emplace_back("--dragon-tier");
         args.emplace_back(std::to_string(params.dragon_tier));
     }
-    if (params.widescreen) args.emplace_back("--widescreen");
+    if (params.widescreen) {
+        args.emplace_back("--widescreen");
+        args.emplace_back("on");
+    }
     if (params.mute) args.emplace_back("--mute");
     if (params.vanilla) args.emplace_back("--vanilla");
     return args;

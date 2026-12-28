@@ -343,8 +343,8 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
   },
   "cooker": "test-cooker",
   "domain": "sprites",
-  "entries": [
-    {"compression": "stored", "kind": "texture", "meta": {}, "path": "assets/textures/sprites/bank_a/s0.png", "sha256": "00", "size": 12}
+    "entries": [
+    {"compression": "stored", "kind": "texture", "meta": {}, "path": "assets/textures/sprites/bank_a/s0.png", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "size": 12}
   ],
   "format_version": 1,
   "pack": {"id": "demo.sprites", "load_after": ["demo.base"], "version": "1.0.0"},
@@ -381,6 +381,7 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "cooker": "\uD800"})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json(["not", "an", "object"])json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"entries": []})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "aliases": {}})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 3, "aliases": {}})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 0, "aliases": {}})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": -1, "aliases": {}})json").has_value());
@@ -602,12 +603,12 @@ TEST_CASE("pack_test: wrap_pack_mount_bounds_manifest_read_by_limit") {
     CHECK(too_small.error().message == "cook_manifest.json exceeds maximum supported size");
 }
 
-TEST_CASE("pack_test: pack_manifest_v2_fields_and_validation") {
+TEST_CASE("pack_test: pack_manifest_v1_fields_and_validation") {
     const PackManifest v1_default = MustParse(R"toml(
 [pack]
-id = "legacy.pack"
+id = "default.pack"
 version = "1.0.0"
-sdk_api_version = "1.0.0"
+sdk_api_version = "1.0"
 kind = "mod"
 )toml");
     CHECK(v1_default.format_version == 1u);
@@ -615,50 +616,51 @@ kind = "mod"
     CHECK(v1_default.content_digest.empty());
 
     const Str digest_hex(64u, 'a');
-    const Str v2_toml = Str(R"toml(
+    const Str v1_toml = Str(R"toml(
 [pack]
-format_version = 2
+format_version = 1
 id = "modern.pack"
-version = "2.1.0"
-sdk_api_version = "1.0.0"
+version = "1.0.0"
+sdk_api_version = "1.0"
 kind = "mod"
-capabilities = ["audio.dsp", "ui_theme-v2", "save.slots"]
+capabilities = ["audio.dsp", "ui_theme-v1", "save.slots"]
 content_digest = "sha256:)toml") +
                         digest_hex + "\"\n";
-    const PackManifest v2 = MustParse(v2_toml);
-    CHECK(v2.format_version == 2u);
-    REQUIRE(v2.capabilities.size() == 3u);
-    CHECK(v2.capabilities[0] == "audio.dsp");
-    CHECK(v2.capabilities[1] == "ui_theme-v2");
-    CHECK(v2.capabilities[2] == "save.slots");
-    CHECK(v2.content_digest == "sha256:" + digest_hex);
+    const PackManifest v1 = MustParse(v1_toml);
+    CHECK(v1.format_version == 1u);
+    REQUIRE(v1.capabilities.size() == 3u);
+    CHECK(v1.capabilities[0] == "audio.dsp");
+    CHECK(v1.capabilities[1] == "ui_theme-v1");
+    CHECK(v1.capabilities[2] == "save.slots");
+    CHECK(v1.content_digest == "sha256:" + digest_hex);
 
     // format_version at root above [pack] is also accepted.
     const PackManifest root_ver = MustParse(R"toml(
-format_version = 2
+format_version = 1
 [pack]
 id = "root.ver"
 version = "1.0.0"
-sdk_api_version = "1.0.0"
+sdk_api_version = "1.0"
 kind = "mod"
 )toml");
-    CHECK(root_ver.format_version == 2u);
+    CHECK(root_ver.format_version == 1u);
 
-    // Reject invalid format_version values and types.
+    // Reject invalid format_version values and types (including legacy 2).
     const auto base = StrView(R"toml(
 [pack]
 id = "bad.pack"
 version = "1.0.0"
-sdk_api_version = "1.0.0"
+sdk_api_version = "1.0"
 kind = "mod"
 )toml");
     CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = 0\n").has_value());
+    CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = 2\n").has_value());
     CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = 3\n").has_value());
     CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = -1\n").has_value());
-    CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = \"2\"\n").has_value());
-    CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = 2.0\n").has_value());
+    CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = \"1\"\n").has_value());
+    CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = 1.0\n").has_value());
     CHECK_FALSE(ParsePackManifest(Str(base) + "format_version = true\n").has_value());
-    CHECK_FALSE(ParsePackManifest("format_version = 3\n" + Str(base)).has_value());
+    CHECK_FALSE(ParsePackManifest("format_version = 2\n" + Str(base)).has_value());
 
     // Reject invalid or duplicate capabilities.
     CHECK_FALSE(ParsePackManifest(Str(base) + "capabilities = \"audio\"\n").has_value());
@@ -678,39 +680,91 @@ kind = "mod"
     CHECK_FALSE(ParsePackManifest(Str(base) + "content_digest = \"sha256:" + digest_hex + "0\"\n").has_value());
 }
 
-TEST_CASE("pack_test: cook_manifest_format_version_2_entries_validation") {
+TEST_CASE("pack_test: cook_manifest_format_version_1_entries_validation") {
     const Str h1(64u, '0');
     const Str h2(64u, 'f');
 
-    const auto minimal_v2 = ParseCookManifest(R"json({"format_version": 2})json");
-    REQUIRE(minimal_v2.has_value());
-    CHECK(minimal_v2->format_version == 2u);
+    const auto minimal_v1 = ParseCookManifest(R"json({"format_version": 1})json");
+    REQUIRE(minimal_v1.has_value());
+    CHECK(minimal_v1->format_version == 1u);
 
-    const auto array_entries_v2 = ParseCookManifest(
-        R"json({"format_version": 2, "aliases": {"b.png": "a.png"}, "entries": [{"path": "a.png", "sha256": ")json" +
+    const auto array_entries_v1 = ParseCookManifest(
+        R"json({"format_version": 1, "aliases": {"b.png": "a.png"}, "entries": [{"path": "a.png", "sha256": ")json" +
         h1 + R"json("}, {"path": "c.png"}]})json");
-    REQUIRE_MESSAGE(array_entries_v2.has_value(), (array_entries_v2 ? "" : array_entries_v2.error().message.c_str()));
-    CHECK(array_entries_v2->format_version == 2u);
-    REQUIRE(array_entries_v2->aliases.size() == 1u);
+    REQUIRE_MESSAGE(array_entries_v1.has_value(), (array_entries_v1 ? "" : array_entries_v1.error().message.c_str()));
+    CHECK(array_entries_v1->format_version == 1u);
+    REQUIRE(array_entries_v1->aliases.size() == 1u);
 
-    const auto obj_entries_v2 =
-        ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": ")json" + h1 +
+    const auto obj_entries_v1 =
+        ParseCookManifest(R"json({"format_version": 1, "entries": {"a.png": ")json" + h1 +
                           R"json(", "b.png": {"sha256": ")json" + h2 + R"json("}, "c.png": {}}})json");
-    REQUIRE_MESSAGE(obj_entries_v2.has_value(), (obj_entries_v2 ? "" : obj_entries_v2.error().message.c_str()));
-    CHECK(obj_entries_v2->format_version == 2u);
+    REQUIRE_MESSAGE(obj_entries_v1.has_value(), (obj_entries_v1 ? "" : obj_entries_v1.error().message.c_str()));
+    CHECK(obj_entries_v1->format_version == 1u);
 
-    // Reject invalid v2 entries and digests.
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": "bad"})json").has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": null})json").has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [123]})json").has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [{"sha256": "00"}]})json").has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [{"sha256": ")json" + Str(64u, 'A') +
+    // Reject invalid entries and digests.
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": "bad"})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": null})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": [123]})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": [{"sha256": "00"}]})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": [{"sha256": ")json" + Str(64u, 'A') +
                                   R"json("}]})json")
                     .has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json").has_value());
-    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": 42}})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": {"a.png": "short"}})json").has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 1, "entries": {"a.png": 42}})json").has_value());
     CHECK_FALSE(
-        ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": {"sha256": 42}}})json").has_value());
+        ParseCookManifest(R"json({"format_version": 1, "entries": {"a.png": {"sha256": 42}}})json").has_value());
+}
+
+TEST_CASE("pack_test: exclusive_layer0_total_conversion_and_unified_kind_tie_breaking") {
+    const PackManifest base = MustParse(R"toml(
+[pack]
+id = "base_game"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "base"
+)toml");
+
+    const PackManifest tc_one = MustParse(R"toml(
+[pack]
+id = "tc.one"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "total_conversion"
+)toml");
+
+    const PackManifest tc_two = MustParse(R"toml(
+[pack]
+id = "tc.two"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "total_conversion"
+)toml");
+
+    const PackManifest mod_after_tc = MustParse(R"toml(
+[pack]
+id = "aaa.mod_on_tc"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+)toml");
+
+    // Exclusive Layer 0 TC auto-suppresses Base even without an explicit replaces entry, and sorts before same-level
+    // Mod.
+    const std::vector<PackManifest> tc_with_base{mod_after_tc, base, tc_one};
+    const auto tc_plan = ResolvePackLoadOrder(tc_with_base, io::Version{1, 0, 0});
+    REQUIRE(tc_plan.has_value());
+    REQUIRE(tc_plan->replaced_ids.size() == 1u);
+    CHECK(tc_plan->replaced_ids[0] == "base_game");
+    REQUIRE(tc_plan->order.size() == 2u);
+    CHECK(tc_plan->order[0].id == "tc.one");
+    CHECK(tc_plan->order[0].kind == PackKind::TotalConversion);
+    CHECK(tc_plan->order[1].id == "aaa.mod_on_tc");
+
+    // Multiple active TotalConversion packs are rejected as a Conflict.
+    const std::vector<PackManifest> dual_tc{tc_one, tc_two};
+    const auto dual_res = ResolvePackLoadOrder(dual_tc, io::Version{1, 0, 0});
+    REQUIRE_FALSE(dual_res.has_value());
+    CHECK(dual_res.error().kind == PackProblemKind::Conflict);
 }
 
 } // namespace

@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 extern "C" bool engine_load_content_with_mods(const char* source, core::Span<const core::Str> paths,
@@ -58,20 +59,38 @@ struct MediaTrackHandle {
     bool loop = false;
 };
 
+constexpr u64 kCookedHeaderByteSize = sizeof(u64) + sizeof(u32) + sizeof(u64) + sizeof(u32) + sizeof(u32);
+constexpr u64 kRenderImageFixedBytes = sizeof(f32) * 4u + sizeof(u32) * 4u;
+
 bool ParseAreaChunkIndex(StrView path, u32& out_index) noexcept {
     constexpr StrView kPrefix{"cooked/bof3/areas/"};
+    constexpr StrView kAreaPrefix{"area_"};
     constexpr StrView kSuffix{".bin"};
     if (!path.starts_with(kPrefix) || !path.ends_with(kSuffix)) return false;
-    const StrView digits = path.substr(kPrefix.size(), path.size() - kPrefix.size() - kSuffix.size());
+    StrView digits = path.substr(kPrefix.size(), path.size() - kPrefix.size() - kSuffix.size());
+    if (digits.starts_with(kAreaPrefix)) digits.remove_prefix(kAreaPrefix.size());
     if (digits.empty()) return false;
     constexpr u32 kDecimalRadix = 10u;
-    u32 val = 0u;
+    u64 val = 0u;
     for (const char ch : digits) {
         if (ch < '0' || ch > '9') return false;
-        val = val * kDecimalRadix + static_cast<u32>(ch - '0');
+        val = val * kDecimalRadix + static_cast<u64>(ch - '0');
+        if (val > std::numeric_limits<u32>::max()) return false;
     }
-    out_index = val;
+    out_index = static_cast<u32>(val);
     return true;
+}
+
+[[nodiscard]] u64 ComputeRenderImageTableSize(Span<const sim::RenderImage> images, bool sparse) noexcept {
+    u64 total = sizeof(u8) + sizeof(u32);
+    if (sparse) total += sizeof(u32);
+    for (const sim::RenderImage& img : images) {
+        const u64 pixels = static_cast<u64>(img.view.empty() ? img.rgba.size() : img.view.size());
+        if (sparse && pixels == 0u && img.width == 0u) continue;
+        if (sparse) total += sizeof(u32);
+        total += kRenderImageFixedBytes + pixels;
+    }
+    return total;
 }
 
 bool EncodeRequestedChunk(const bof3::GameContent& content, StrView path, std::vector<byte>& out_bytes,
@@ -128,7 +147,95 @@ struct bof3_importer_handle {
     sim::ContentPackage package;
     std::vector<byte> last_chunk;
     std::shared_ptr<const std::vector<byte>> active_chunk;
+    std::unordered_map<Str, u64> stat_cache;
 };
+
+namespace bof3::assets::import {
+
+bool ImporterChunkExists(const Bof3ImporterHandle* handle, StrView chunk_path) noexcept {
+    if (handle == nullptr || handle->package.schema != bof3::GameContent::kSchema || !handle->package.data) {
+        return false;
+    }
+    if (chunk_path == bof3::kCookedHeaderPath || chunk_path == bof3::kCookedCatalogPath ||
+        chunk_path == bof3::kCookedSpritesPath || chunk_path == bof3::kCookedArtPath ||
+        chunk_path == bof3::kCookedEnemiesPath) {
+        return true;
+    }
+    u32 area_idx = 0u;
+    if (ParseAreaChunkIndex(chunk_path, area_idx)) {
+        const auto& content = *static_cast<const bof3::GameContent*>(handle->package.data.get());
+        return area_idx < content.AreaCount();
+    }
+    return false;
+}
+
+bool ImporterStatChunk(Bof3ImporterHandle* handle, StrView chunk_path, u64& out_size) {
+    out_size = 0u;
+    if (!ImporterChunkExists(handle, chunk_path)) return false;
+    if (chunk_path == bof3::kCookedHeaderPath) {
+        out_size = kCookedHeaderByteSize;
+        return true;
+    }
+    const Str key{chunk_path};
+    if (const auto it = handle->stat_cache.find(key); it != handle->stat_cache.end()) {
+        out_size = it->second;
+        return true;
+    }
+    const auto& content = *static_cast<const bof3::GameContent*>(handle->package.data.get());
+    if (chunk_path == bof3::kCookedSpritesPath) {
+        out_size = ComputeRenderImageTableSize(content.sprites, false);
+        handle->stat_cache.emplace(key, out_size);
+        return true;
+    }
+    if (chunk_path == bof3::kCookedArtPath) {
+        out_size = ComputeRenderImageTableSize(content.art, false);
+        handle->stat_cache.emplace(key, out_size);
+        return true;
+    }
+    if (chunk_path == bof3::kCookedEnemiesPath) {
+        out_size = ComputeRenderImageTableSize(content.enemies, true);
+        handle->stat_cache.emplace(key, out_size);
+        return true;
+    }
+    u32 area_idx = 0u;
+    if (ParseAreaChunkIndex(chunk_path, area_idx) && content.area_source_ctx != nullptr) {
+        std::shared_ptr<const std::vector<byte>> encoded;
+        Str err;
+        if (!LoadLazyAreaEncoded(content, area_idx, encoded, &err)) return false;
+        out_size = static_cast<u64>(encoded->size());
+        handle->stat_cache.emplace(key, out_size);
+        return true;
+    }
+    std::vector<byte> encoded;
+    Str err;
+    if (!EncodeRequestedChunk(content, chunk_path, encoded, err)) return false;
+    out_size = static_cast<u64>(encoded.size());
+    handle->stat_cache.emplace(key, out_size);
+    return true;
+}
+
+std::vector<Str> ImporterListChunks(const Bof3ImporterHandle* handle, StrView prefix) {
+    std::vector<Str> out;
+    if (handle == nullptr || handle->package.schema != bof3::GameContent::kSchema || !handle->package.data) {
+        return out;
+    }
+    const auto& content = *static_cast<const bof3::GameContent*>(handle->package.data.get());
+    const auto push_if = [&](Str path) {
+        if (prefix.empty() || path.starts_with(prefix)) out.push_back(std::move(path));
+    };
+    push_if(Str{bof3::kCookedHeaderPath});
+    push_if(Str{bof3::kCookedCatalogPath});
+    push_if(Str{bof3::kCookedSpritesPath});
+    push_if(Str{bof3::kCookedArtPath});
+    push_if(Str{bof3::kCookedEnemiesPath});
+    const usize area_count = content.AreaCount();
+    for (usize i = 0u; i < area_count; ++i) {
+        push_if(bof3::CookedAreaPath(static_cast<u32>(i)));
+    }
+    return out;
+}
+
+} // namespace bof3::assets::import
 
 extern "C" {
 
@@ -180,6 +287,7 @@ bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path
                 return false;
             }
             handle->active_chunk = std::move(encoded);
+            handle->stat_cache[Str{path_view}] = static_cast<u64>(handle->active_chunk->size());
             out_view->data =
                 handle->active_chunk->empty() ? nullptr : reinterpret_cast<const u8*>(handle->active_chunk->data());
             out_view->size = handle->active_chunk->size();
@@ -191,6 +299,7 @@ bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path
             WriteError(error_buf, error_capacity, err);
             return false;
         }
+        handle->stat_cache[Str{path_view}] = static_cast<u64>(handle->last_chunk.size());
         out_view->data = handle->last_chunk.empty() ? nullptr : reinterpret_cast<const u8*>(handle->last_chunk.data());
         out_view->size = handle->last_chunk.size();
         return true;

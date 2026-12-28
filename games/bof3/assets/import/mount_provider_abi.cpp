@@ -5,6 +5,8 @@
 #include <bof3/assets/import/importer_abi.h>
 #include <engine/core/scalars.hpp>
 
+#include "catalog.hpp"
+
 #include <array>
 #include <contract/mount_provider.h>
 #include <cstdlib>
@@ -19,6 +21,7 @@ namespace {
 using core::i16;
 using core::u16;
 using core::u32;
+using core::u64;
 using core::u8;
 using core::usize;
 
@@ -266,11 +269,66 @@ bool ProviderReadVirtual(void* mount_ctx, const char* virtual_path, usize path_l
 }
 
 bool ProviderExists(void* mount_ctx, const char* virtual_path, usize path_len) {
-    u8* raw = nullptr;
-    usize len = 0u;
-    if (!ProviderReadVirtual(mount_ctx, virtual_path, path_len, &raw, &len)) return false;
-    std::free(raw);
-    return true;
+    auto* ctx = static_cast<DiscProviderContext*>(mount_ctx);
+    if (ctx == nullptr || ctx->importer == nullptr || virtual_path == nullptr || path_len == 0u) return false;
+    return bof3::assets::import::ImporterChunkExists(ctx->importer, std::string_view{virtual_path, path_len});
+}
+
+bool ProviderStatVirtual(void* mount_ctx, const char* virtual_path, usize path_len, u64* out_size) {
+    if (out_size != nullptr) *out_size = 0u;
+    auto* ctx = static_cast<DiscProviderContext*>(mount_ctx);
+    if (ctx == nullptr || ctx->importer == nullptr || virtual_path == nullptr || path_len == 0u ||
+        out_size == nullptr) {
+        return false;
+    }
+    try {
+        u64 sz = 0u;
+        if (!bof3::assets::import::ImporterStatChunk(ctx->importer, std::string_view{virtual_path, path_len}, sz)) {
+            return false;
+        }
+        *out_size = sz;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void ProviderFreeList(void*, char** paths, usize count) {
+    if (paths == nullptr) return;
+    for (usize i = 0u; i < count; ++i) {
+        std::free(paths[i]);
+    }
+    std::free(static_cast<void*>(paths));
+}
+
+bool ProviderListVirtual(void* mount_ctx, const char* prefix, usize prefix_len, char*** out_paths, usize* out_count) {
+    if (out_paths != nullptr) *out_paths = nullptr;
+    if (out_count != nullptr) *out_count = 0u;
+    auto* ctx = static_cast<DiscProviderContext*>(mount_ctx);
+    if (ctx == nullptr || ctx->importer == nullptr || out_paths == nullptr || out_count == nullptr) return false;
+    if (prefix_len > 0u && prefix == nullptr) return false;
+    try {
+        const std::string_view pfx = prefix_len > 0u ? std::string_view{prefix, prefix_len} : std::string_view{};
+        const auto listed = bof3::assets::import::ImporterListChunks(ctx->importer, pfx);
+        if (listed.empty()) return true;
+        auto** arr = static_cast<char**>(std::calloc(listed.size(), sizeof(char*)));
+        if (arr == nullptr) return false;
+        for (usize i = 0u; i < listed.size(); ++i) {
+            auto* copy = static_cast<char*>(std::malloc(listed[i].size() + 1u));
+            if (copy == nullptr) {
+                ProviderFreeList(mount_ctx, arr, i);
+                return false;
+            }
+            if (!listed[i].empty()) std::memcpy(copy, listed[i].data(), listed[i].size());
+            copy[listed[i].size()] = '\0';
+            arr[i] = copy;
+        }
+        *out_paths = arr;
+        *out_count = listed.size();
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 void ProviderFreeBytes(void*, u8* bytes) {
@@ -316,6 +374,10 @@ constexpr SdkMountProviderApi kProviderApi{
     &ProviderFreeBytes,
     &ProviderDecodeAsset,
     &ProviderFreeDecodedAsset,
+    MOUNT_PROVIDER_CAP_STAT | MOUNT_PROVIDER_CAP_LIST,
+    &ProviderStatVirtual,
+    &ProviderListVirtual,
+    &ProviderFreeList,
 };
 
 } // namespace

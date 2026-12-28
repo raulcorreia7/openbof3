@@ -74,7 +74,7 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return detail::IsSha256Hex(StrView{yyjson_get_str(sha_val), yyjson_get_len(sha_val)});
 }
 
-[[nodiscard]] Expected<void, PackError> ValidateCookEntriesV2(yyjson_val* root) {
+[[nodiscard]] Expected<void, PackError> ValidateCookEntries(yyjson_val* root) {
     yyjson_val* entries = yyjson_obj_get(root, "entries");
     if (entries == nullptr) return {};
 
@@ -84,7 +84,7 @@ constexpr usize kMaxCookJsonDepth = 64u;
         yyjson_val* item = nullptr;
         yyjson_arr_foreach(entries, idx, max, item) {
             if (!yyjson_is_obj(item) || !ValidCookEntrySha256(item)) {
-                return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
+                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
         }
         return {};
@@ -100,7 +100,7 @@ constexpr usize kMaxCookJsonDepth = 64u;
                 (yyjson_is_str(val) && detail::IsSha256Hex(StrView{yyjson_get_str(val), yyjson_get_len(val)})) ||
                 (yyjson_is_obj(val) && ValidCookEntrySha256(val));
             if (!ok) {
-                return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
+                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
         }
         return {};
@@ -163,13 +163,11 @@ Expected<CookManifest, PackError> ReadManifest(StrView json_text) {
         version = static_cast<i64>(yyjson_get_sint(fv));
         has_version = true;
     }
-    if (!has_version || (version != 1 && version != 2)) {
-        return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1 or 2"});
+    if (!has_version || std::cmp_not_equal(version, kCookManifestFormatVersion)) {
+        return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1"});
     }
-    if (version == 2) {
-        if (auto entries_ok = ValidateCookEntriesV2(root); !entries_ok) {
-            return std::unexpected(entries_ok.error());
-        }
+    if (auto entries_ok = ValidateCookEntries(root); !entries_ok) {
+        return std::unexpected(entries_ok.error());
     }
     auto aliases = ParseCookAliases(root);
     if (!aliases) return std::unexpected(aliases.error());

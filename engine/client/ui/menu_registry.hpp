@@ -161,6 +161,8 @@ struct TabSpec {
     core::Str root_page{};
     core::usize icon_id = 0u;
     core::i32 order = 0;
+    core::u32 owner_pack_id = 0u;
+    core::u64 generation = 0u;
     std::function<bool(const MenuContext&)> visible{};
 };
 
@@ -176,6 +178,8 @@ struct PageSpec {
     core::Str keywords{};
     PageLayoutKind layout = PageLayoutKind::List;
     core::i32 order = 0;
+    core::u32 owner_pack_id = 0u;
+    core::u64 generation = 0u;
     bool apply_changes_on_action = true;
     bool advanced_disclosure = false;
     std::function<bool(const MenuContext&)> visible{};
@@ -193,6 +197,8 @@ struct MenuContribution {
     core::Str synonyms{};
     core::Str terms{};
     core::Str owner{};
+    core::u32 owner_pack_id = 0u;
+    core::u64 generation = 0u;
     core::i32 order = 0;
     core::u64 sequence = 0u;
     std::function<bool(const MenuContext&)> visible{};
@@ -271,6 +277,8 @@ public:
     void AddTab(TabSpec spec);
     void AddPage(PageSpec spec);
     void Contribute(MenuContribution contribution);
+    void Contribute(MenuContribution contribution, core::u32 owner_pack_id, core::u64 generation);
+    core::usize RemoveByOwner(core::u32 owner_pack_id, core::u64 generation);
     void ApplyContributor(IMenuContributor& contributor, MenuContext& context);
     void Clear();
 

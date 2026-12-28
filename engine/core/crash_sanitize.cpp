@@ -1,4 +1,5 @@
 #include <engine/core/crash_report.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -28,6 +29,8 @@ void ReplaceAllInplace(Str& text, StrView needle, StrView replacement) {
 constexpr StrView kHomePlaceholder = "<HOME>";
 constexpr usize kWindowsUsersPrefixLen = 9u; // "<drive>:\Users\"
 constexpr usize kWindowsUsersTrailingSepIdx = 8u;
+constexpr usize kWindowsUsersWordOffset = 3u;
+constexpr usize kWindowsUsersWordLen = 5u;
 constexpr usize kMaxAttachmentFilenameLen = 128u;
 constexpr usize kPercentEncodeReserveNum = 3u;
 constexpr usize kPercentEncodeReserveDen = 2u;
@@ -50,22 +53,12 @@ void ScrubUnixHomePrefix(Str& text, StrView prefix) {
     }
 }
 
-[[nodiscard]] bool IsAsciiAlpha(char c) noexcept {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-}
-
 [[nodiscard]] bool MatchesWindowsUsersPrefix(StrView slice) noexcept {
     if (slice.size() < kWindowsUsersPrefixLen || !IsAsciiAlpha(slice[0]) || slice[1] != ':' || !IsPathSep(slice[2]) ||
         !IsPathSep(slice[kWindowsUsersTrailingSepIdx])) {
         return false;
     }
-    static constexpr StrView kUsers = "users";
-    for (usize i = 0; i < kUsers.size(); ++i) {
-        const char ch = slice[3u + i];
-        const char lower = (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
-        if (lower != kUsers[i]) return false;
-    }
-    return true;
+    return EqualsIgnoreCaseAscii(slice.substr(kWindowsUsersWordOffset, kWindowsUsersWordLen), "users");
 }
 
 void ScrubWindowsUsersPaths(Str& text) {
@@ -84,15 +77,6 @@ void ScrubWindowsUsersPaths(Str& text) {
         }
         ++pos;
     }
-}
-
-[[nodiscard]] Str ToLowerAscii(StrView in) {
-    Str out;
-    out.reserve(in.size());
-    for (const char c : in) {
-        out.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c);
-    }
-    return out;
 }
 
 } // namespace

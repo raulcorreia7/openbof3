@@ -31,47 +31,48 @@ struct PartyJump {
         i32 position, floor, speed;
     };
     struct Effects {
-        void (*begin)(u32 grade);
-        i32 (*animation)();
-        Approach (*approach)();
-        void (*launch)(Flight);
-        void (*travel)(bool drop, u32 ticks);
-        void (*fall)();
-        Height (*height)();
-        void (*land)(i32 floor, bool hard);
-        void (*animate)(bool respect_lock);
-        i32 (*walk)();
-        void (*release)();
+        void* ctx = nullptr;
+        void (*begin)(void* ctx, u32 grade);
+        i32 (*animation)(void* ctx);
+        Approach (*approach)(void* ctx);
+        void (*launch)(void* ctx, Flight);
+        void (*travel)(void* ctx, bool drop, u32 ticks);
+        void (*fall)(void* ctx);
+        Height (*height)(void* ctx);
+        void (*land)(void* ctx, i32 floor, bool hard);
+        void (*animate)(void* ctx, bool respect_lock);
+        i32 (*walk)(void* ctx);
+        void (*release)(void* ctx);
     };
 
     void (*update)(Rules, Phase, u32, Effects) = [](Rules rule, Phase phase, u32 remaining, Effects effect) {
         switch (phase) {
         case Phase::Start:
-            effect.begin(rule.speed_grade);
+            effect.begin(effect.ctx, rule.speed_grade);
             break;
         case Phase::Launch: {
-            if (!effect.animation()) return;
-            const auto flight = effect.approach();
+            if (!effect.animation(effect.ctx)) return;
+            const auto flight = effect.approach(effect.ctx);
             if (!flight.rate || flight.rate > rule.distance) return;
             const f64 speed = static_cast<f64>(flight.rate) * flight.size;
             const auto size = static_cast<i64>(flight.size);
-            effect.launch({flight.x * speed, flight.y * speed, rule.lift * size, rule.gravity * size,
-                           rule.distance / flight.rate, flight.rate * Rules::kCameraSpeedPerRate});
+            effect.launch(effect.ctx, {flight.x * speed, flight.y * speed, rule.lift * size, rule.gravity * size,
+                                       rule.distance / flight.rate, flight.rate * Rules::kCameraSpeedPerRate});
             break;
         }
         case Phase::Travel:
-            effect.travel(!remaining, remaining ? remaining - 1 : 0);
-            effect.animate(false);
+            effect.travel(effect.ctx, !remaining, remaining ? remaining - 1 : 0);
+            effect.animate(effect.ctx, false);
             break;
         case Phase::Fall: {
-            effect.fall();
-            const auto height = effect.height();
-            if (height.position < height.floor) effect.land(height.floor, height.speed < rule.hard_landing);
-            effect.animate(true);
+            effect.fall(effect.ctx);
+            const auto height = effect.height(effect.ctx);
+            if (height.position < height.floor) effect.land(effect.ctx, height.floor, height.speed < rule.hard_landing);
+            effect.animate(effect.ctx, true);
             break;
         }
         case Phase::Land:
-            if (effect.animation() && !effect.walk()) effect.release();
+            if (effect.animation(effect.ctx) && !effect.walk(effect.ctx)) effect.release(effect.ctx);
             break;
         }
     };

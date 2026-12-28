@@ -4,25 +4,27 @@
 
 #include "internal.hpp"
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 
 namespace rhi {
 
-using namespace detail;
-using detail::FnvMixU64;
+using namespace internal;
+using internal::FnvMixU64;
 
 namespace {
 
 constexpr usize kMaxComputeStorageBindings = 8u;
 
-bool CollectStorageTextureBindings(detail::ResourcePool<TextureRecord>& textures, Span<const StorageTextureBinding> src,
+bool CollectStorageTextureBindings(internal::ResourcePool<TextureRecord>& textures,
+                                   Span<const StorageTextureBinding> src,
                                    std::array<SDL_GPUStorageTextureReadWriteBinding, kMaxComputeStorageBindings>& dst,
                                    u32& out_count) noexcept {
     if (src.size() > dst.size()) return false;
     out_count = 0u;
     for (const StorageTextureBinding& b : src) {
         auto* rec =
-            textures.get(detail::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation});
+            textures.get(internal::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation});
         if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.storage) return false;
         SDL_GPUStorageTextureReadWriteBinding binding{};
         binding.texture = rec->gpu_tex;
@@ -34,13 +36,13 @@ bool CollectStorageTextureBindings(detail::ResourcePool<TextureRecord>& textures
     return true;
 }
 
-bool CollectStorageBufferBindings(detail::ResourcePool<BufferRecord>& buffers, Span<const StorageBufferBinding> src,
+bool CollectStorageBufferBindings(internal::ResourcePool<BufferRecord>& buffers, Span<const StorageBufferBinding> src,
                                   std::array<SDL_GPUStorageBufferReadWriteBinding, kMaxComputeStorageBindings>& dst,
                                   u32& out_count) noexcept {
     if (src.size() > dst.size()) return false;
     out_count = 0u;
     for (const StorageBufferBinding& b : src) {
-        auto* rec = buffers.get(detail::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation});
+        auto* rec = buffers.get(internal::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation});
         if (rec == nullptr || rec->gpu_buf == nullptr || rec->desc.usage != BufferUsage::StorageWrite) return false;
         SDL_GPUStorageBufferReadWriteBinding binding{};
         binding.buffer = rec->gpu_buf;
@@ -50,17 +52,17 @@ bool CollectStorageBufferBindings(detail::ResourcePool<BufferRecord>& buffers, S
     return true;
 }
 
-void InvalidateComputeBindings(detail::ResourcePool<TextureRecord>& textures,
-                               detail::ResourcePool<BufferRecord>& buffers, const ComputePassDesc& desc) noexcept {
+void InvalidateComputeBindings(internal::ResourcePool<TextureRecord>& textures,
+                               internal::ResourcePool<BufferRecord>& buffers, const ComputePassDesc& desc) noexcept {
     for (const StorageTextureBinding& b : desc.storage_textures) {
-        if (auto* rec =
-                textures.get(detail::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation})) {
+        if (auto* rec = textures.get(
+                internal::ResourcePool<TextureRecord>::HandleType{b.texture.index, b.texture.generation})) {
             InvalidateTextureContent(*rec);
         }
     }
     for (const StorageBufferBinding& b : desc.storage_buffers) {
         if (auto* rec =
-                buffers.get(detail::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation})) {
+                buffers.get(internal::ResourcePool<BufferRecord>::HandleType{b.buffer.index, b.buffer.generation})) {
             InvalidateBufferContent(*rec);
         }
     }
@@ -69,16 +71,20 @@ void InvalidateComputeBindings(detail::ResourcePool<TextureRecord>& textures,
 } // namespace
 
 PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
-    if (m_impl->gpu == nullptr || desc.spirv.empty() || desc.threadcount_x == 0u || desc.threadcount_y == 0u ||
-        desc.threadcount_z == 0u) {
+    if (m_impl->gpu == nullptr || desc.threadcount_x == 0u || desc.threadcount_y == 0u || desc.threadcount_z == 0u) {
+        return {};
+    }
+    const SelectedShaderBlob shader_blob =
+        IntersectShaderFormat(m_impl->supported_sdl_shader_formats, desc.spirv, desc.dxil, desc.msl);
+    if (shader_blob.format == SDL_GPU_SHADERFORMAT_INVALID || shader_blob.code.empty()) {
         return {};
     }
 
     SDL_GPUComputePipelineCreateInfo info{};
-    info.code_size = desc.spirv.size();
-    info.code = reinterpret_cast<const Uint8*>(desc.spirv.data());
+    info.code_size = shader_blob.code.size();
+    info.code = reinterpret_cast<const Uint8*>(shader_blob.code.data());
     info.entrypoint = desc.entry.empty() ? "main" : desc.entry.c_str();
-    info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+    info.format = shader_blob.format;
     info.num_samplers = desc.num_samplers;
     info.num_readonly_storage_textures = desc.num_readonly_storage_textures;
     info.num_readonly_storage_buffers = desc.num_readonly_storage_buffers;
@@ -99,14 +105,15 @@ PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
     const u64 key = ComputePsoKey(pd, Backend());
 
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw = m_impl->pipelines.Create(PipelineRecord{pd, key, {}, nullptr, gpu_pipe, 0u, false, true, idx});
+    const auto raw =
+        m_impl->pipelines.Create(PipelineRecord{pd, key, {}, nullptr, gpu_pipe, 0u, false, true, idx, false});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;
 }
 
 bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     std::array<SDL_GPUStorageTextureReadWriteBinding, kMaxComputeStorageBindings> tex_bindings{};
     std::array<SDL_GPUStorageBufferReadWriteBinding, kMaxComputeStorageBindings> buf_bindings{};
@@ -124,8 +131,10 @@ bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& d
     cl->bound_compute_pipeline = {};
     cl->has_gpu_compute_pipeline_bound = false;
     ++cl->stats.compute_pass_count;
-    FnvMixU64(cl->stats.frame_hash, kComputePassHashTag ^ core::HashStr64(desc.debug_name));
-    FnvMixU64(cl->stats.frame_hash, static_cast<u64>(desc.queue));
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, kComputePassHashTag ^ core::HashStr64(desc.debug_name));
+        FnvMixU64(cl->stats.frame_hash, static_cast<u64>(desc.queue));
+    }
 
     if (m_impl->gpu == nullptr) return true;
     if (cl->cmd_buf == nullptr) {
@@ -143,13 +152,15 @@ bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& d
 }
 
 void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     cl->bound_compute_pipeline = pso;
     cl->has_gpu_compute_pipeline_bound = false;
     if (const auto* rec =
-            m_impl->pipelines.get(detail::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation})) {
-        FnvMixU64(cl->stats.frame_hash, rec->cache_key);
+            m_impl->pipelines.get(internal::ResourcePool<PipelineRecord>::HandleType{pso.index, pso.generation})) {
+        if (cl->track_frame_hash) {
+            FnvMixU64(cl->stats.frame_hash, rec->cache_key);
+        }
         if (cl->compute_pass != nullptr && rec->is_compute && rec->gpu_compute_pipeline != nullptr) {
             SDL_BindGPUComputePipeline(cl->compute_pass, rec->gpu_compute_pipeline);
             cl->has_gpu_compute_pipeline_bound = true;
@@ -157,11 +168,54 @@ void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
     }
 }
 
+bool Device::CmdBindComputeSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_compute_pass || slot >= m_impl->cached_caps.max_fragment_samplers) {
+        return false;
+    }
+    const auto* tex =
+        m_impl->textures.get(internal::ResourcePool<TextureRecord>::HandleType{texture.index, texture.generation});
+    const auto* smp =
+        m_impl->samplers.get(internal::ResourcePool<SamplerRecord>::HandleType{sampler.index, sampler.generation});
+    if (tex == nullptr || !tex->desc.sampled || tex->gpu_tex == nullptr || smp == nullptr ||
+        smp->gpu_sampler == nullptr) {
+        return false;
+    }
+    if (cl->compute_pass != nullptr) {
+        if (!cl->has_gpu_compute_pipeline_bound) return false;
+        SDL_GPUTextureSamplerBinding binding{tex->gpu_tex, smp->gpu_sampler};
+        SDL_BindGPUComputeSamplers(cl->compute_pass, slot, &binding, 1u);
+    }
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, kComputeSamplerHashTag ^ texture.Packed() ^ sampler.Packed() ^ u64{slot});
+    }
+    return true;
+}
+
+bool Device::CmdPushComputeUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    const DeviceCapabilities& caps = m_impl->cached_caps;
+    if (cl == nullptr || m_impl->gpu == nullptr || data.empty() || slot >= caps.max_fragment_uniform_slots ||
+        data.size() > caps.max_uniform_slot_bytes) {
+        return false;
+    }
+    if (cl->cmd_buf == nullptr) {
+        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
+        if (cl->cmd_buf == nullptr) return false;
+    }
+    SDL_PushGPUComputeUniformData(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
+    if (cl->track_frame_hash) {
+        const u64 data_hash = ankerl::unordered_dense::detail::hash_bytes(data.data(), data.size());
+        FnvMixU64(cl->stats.frame_hash, kComputeUniformHashTag ^ (u64{slot} << kHighWordShiftBits) ^ data_hash);
+    }
+    return true;
+}
+
 bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass || !Valid(cl->bound_compute_pipeline)) return false;
     const auto* buf =
-        m_impl->buffers.get(detail::ResourcePool<BufferRecord>::HandleType{buffer.index, buffer.generation});
+        m_impl->buffers.get(internal::ResourcePool<BufferRecord>::HandleType{buffer.index, buffer.generation});
     if (buf == nullptr || !ValidIndirectDispatchBuffer(buf->desc, offset)) return false;
     if (cl->compute_pass != nullptr && cl->has_gpu_compute_pipeline_bound && buf->gpu_buf != nullptr) {
         SDL_DispatchGPUComputeIndirect(cl->compute_pass, buf->gpu_buf, offset);
@@ -171,12 +225,14 @@ bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32
     if (cl->compute_queue == QueueKind::AsyncCompute) {
         ++cl->stats.async_compute_dispatches;
     }
-    FnvMixU64(cl->stats.frame_hash, kIndirectDispatchHashTag ^ buffer.Packed() ^ u64{offset});
+    if (cl->track_frame_hash) {
+        FnvMixU64(cl->stats.frame_hash, kIndirectDispatchHashTag ^ buffer.Packed() ^ u64{offset});
+    }
     return true;
 }
 
 void Device::CmdEndComputePass(CommandListHandle cmd) {
-    auto* cl = m_impl->cmd_lists.get(detail::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_compute_pass) return;
     if (cl->compute_pass != nullptr) {
         SDL_EndGPUComputePass(cl->compute_pass);

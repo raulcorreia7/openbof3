@@ -1,5 +1,7 @@
 #include "config.hpp"
+#include "process.hpp"
 
+#include <algorithm>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
@@ -61,10 +63,11 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     launcher::LauncherCliMeta meta{};
 
     std::vector<std::string> raw_args = {
-        "launcher",     "--difficulty", "overdrive", "--dragon-tier=15", "--widescreen",
-        "--fullscreen", "--ui-backend", "rml",       "--print-command",
+        "launcher", "--difficulty", "overdrive", "--dragon-tier=15", "--widescreen", "--fullscreen", "--scale",
+        "3",        "--ui-backend", "rml",       "--print-command",
     };
     std::vector<char*> argv{};
+    argv.reserve(raw_args.size());
     for (auto& s : raw_args) argv.push_back(s.data());
 
     const auto parsed = launcher::ParseLauncherCli(static_cast<int>(argv.size()), argv.data(), cfg, meta);
@@ -74,25 +77,45 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     CHECK(cfg.dragon_tier == 15);
     CHECK(cfg.widescreen);
     CHECK(cfg.fullscreen);
+    CHECK(cfg.scale == 3u);
     CHECK(cfg.ui_backend == "rml");
 
     const auto args = launcher::BuildClientArgs(cfg, "/bin/client");
     REQUIRE(!args.empty());
     CHECK(args.front() == "/bin/client");
     const auto has = [&](core::StrView tok) {
-        for (const auto& a : args) {
-            if (a == tok) return true;
+        return std::ranges::any_of(args, [&](const auto& a) { return a == tok; });
+    };
+    const auto has_pair = [&](core::StrView key, core::StrView val) {
+        for (core::usize i = 0u; i + 1u < args.size(); ++i) {
+            if (args[i] == key && args[i + 1u] == val) return true;
         }
         return false;
     };
-    CHECK(has("--difficulty"));
-    CHECK(has("overdrive"));
-    CHECK(has("--dragon-tier"));
-    CHECK(has("15"));
-    CHECK(has("--widescreen"));
+    CHECK(has_pair("--difficulty", "overdrive"));
+    CHECK(has_pair("--dragon-tier", "15"));
+    CHECK(has_pair("--widescreen", "on"));
+    CHECK(has_pair("--internal-res", "3"));
+    CHECK(has_pair("--scale", "integer"));
     CHECK(has("--fullscreen"));
-    CHECK(has("--ui-backend"));
-    CHECK(has("rml"));
+    CHECK(has_pair("--ui-backend", "rml"));
+}
+
+TEST_CASE("launcher: Win32 CreateProcessW argument quoting escapes spaces, quotes, and backslashes") {
+    CHECK(launcher::QuoteWindowsArg("plain") == "plain");
+    CHECK(launcher::QuoteWindowsArg("") == "\"\"");
+    CHECK(launcher::QuoteWindowsArg("C:\\Program Files\\EngineClient\\client.exe") ==
+          "\"C:\\Program Files\\EngineClient\\client.exe\"");
+    CHECK(launcher::QuoteWindowsArg("C:\\my dir\\") == "\"C:\\my dir\\\\\"");
+    CHECK(launcher::QuoteWindowsArg("say \"hi\"") == "\"say \\\"hi\\\"\"");
+    CHECK(launcher::QuoteWindowsArg("a\\\"b") == "\"a\\\\\\\"b\"");
+    CHECK(launcher::QuoteWindowsArg("tab\there") == "\"tab\there\"");
+
+    const std::vector<core::Str> cmd = {
+        R"(C:\My Games\engine_client.exe)", "--disc", R"(D:\Game Discs\Alpha\)", "--widescreen", "on",
+    };
+    CHECK(launcher::BuildWindowsCommandLine(cmd) ==
+          R"("C:\My Games\engine_client.exe" --disc "D:\Game Discs\Alpha\\" --widescreen on)");
 }
 
 TEST_CASE("launcher: ValidateDiscSource accepts directories and disc image extensions") {

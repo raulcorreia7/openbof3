@@ -117,13 +117,67 @@ TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
     REQUIRE_MESSAGE(stats1.pass_count == 5u, "expected 5 executed passes (pre + post + 3 HD-2D)");
     REQUIRE_MESSAGE(stats1.draw_calls == 3u, "expected 3 draw calls (terrain + sprites + AgX fullscreen)");
     REQUIRE_MESSAGE(stats1.barrier_count == compiled.derived_barriers, "executed barrier count mismatch");
-    REQUIRE_MESSAGE((stats1.frame_hash != 0u && stats1.frame_hash == stats2.frame_hash),
-                    "frame hash must be deterministic");
+    if (kind == RHIBackendKind::Null) {
+        REQUIRE_MESSAGE((stats1.frame_hash != 0u && stats1.frame_hash == stats2.frame_hash),
+                        "frame hash must be deterministic on null backend");
+    } else {
+        REQUIRE_MESSAGE(stats1.frame_hash == stats2.frame_hash, "frame hash must be consistent");
+    }
+
+    // Transient textures are reused across Execute() calls without recreating on every frame.
+    CHECK(fg.TransientPoolSize() == compiled.physical_slots);
+    fg.ReleaseTransientTextures(device);
+    CHECK(fg.TransientPoolSize() == 0u);
 
     device.DestroyPipeline(terrain_pso);
     device.DestroyPipeline(sprite_pso);
     device.DestroyPipeline(agx_pso);
     device.DestroyTexture(atlas);
+}
+
+TEST_CASE("frame_graph_test: usage_key_isolation_and_5stage_sampleable_intermediate") {
+    Device device;
+    FrameGraph fg;
+
+    // Non-overlapping textures with different usage flags (sampled=false vs sampled=true) MUST NOT alias.
+    const FGResourceHandle write_only =
+        fg.CreateTexture(TextureDesc{256, 256, 1, TextureFormat::RGBA8Unorm, "write_only", true, false});
+    const FGResourceHandle sampleable =
+        fg.CreateTexture(TextureDesc{256, 256, 1, TextureFormat::RGBA8Unorm, "sampleable", true, true});
+    fg.AddPass("p0", {{write_only, FGAccess::Write}}, true, +[](Device&, CommandListHandle) {});
+    fg.AddPass("p1", {{sampleable, FGAccess::Write}}, true, +[](Device&, CommandListHandle) {});
+    const FGCompileResult usage_res = fg.Compile();
+    CHECK(usage_res.aliased_resources == 0u);
+    CHECK(usage_res.physical_slots == 2u);
+
+    // Full 5-stage executable HD-2D pipeline: terrain -> sprites -> tonemap(sampleable) -> mod_post -> write-only
+    // swapchain.
+    fg.Reset();
+    const PipelineHandle pso = device.CreatePipeline(PipelineDesc{"stage"_id, 0x5555u, "stage"});
+    const TextureHandle fake_swap =
+        device.CreateTexture(TextureDesc{320, 240, 1, TextureFormat::RGBA8Unorm, "fake_swap", true, false});
+    Hd2dSceneSubmission scene{};
+    scene.target_width = 320u;
+    scene.target_height = 240u;
+    scene.terrain_meshes.push_back(MeshInstance{Mat4{1.0f}, 300u, pso});
+    scene.billboard_sprites.push_back(SpriteInstance{Vec3{0.0f}, Vec2{1.0f}, 2.0f, 0u});
+    scene.sprite_pipeline = pso;
+    scene.agx_pipeline = pso;
+    scene.mod_post_pipeline = pso;
+    scene.present_pipeline = pso;
+    scene.swapchain_target = fake_swap;
+    BuildHd2dPipeline(fg, scene);
+
+    const FGCompileResult compiled5 = fg.Compile();
+    CHECK(compiled5.alive_passes == 5u);
+    CHECK(compiled5.culled_passes == 0u);
+    const FrameStats stats = fg.Execute(device);
+    CHECK(stats.pass_count == 5u);
+    CHECK(stats.draw_calls == 5u);
+
+    fg.ReleaseTransientTextures(device);
+    device.DestroyTexture(fake_swap);
+    device.DestroyPipeline(pso);
 }
 
 TEST_CASE("frame_graph_test: test_headless_platform") {

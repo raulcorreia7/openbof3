@@ -55,6 +55,8 @@ public:
     bool WrapSystem(StrID id, WrapSystemFn wrapper);
     // Updates the priority of an active system and marks its phase for re-sorting.
     bool SetPriority(StrID id, i32 priority);
+    // Returns the current priority of an active system, or empty if unregistered.
+    [[nodiscard]] Opt<i32> Priority(StrID id) const noexcept;
 
     // Function and enabled state inherit independently. Highest (order, owner) wins.
     bool SetOverride(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled);

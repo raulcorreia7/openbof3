@@ -4,6 +4,7 @@
 #include <bof3/systems/core/events.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/modding/message_table.hpp>
 #include <engine/sim/event_bus.hpp>
 
 #include <vector>
@@ -66,6 +67,10 @@ struct RetailMessageRequest {
     i32 portrait_id = -1;
     PortraitMood mood = PortraitMood::Neutral;
     bool allow_cancel = false;
+    Str speaker_key{};
+    Str message_key{};
+    std::vector<Str> choice_keys{};
+    std::vector<i32> choice_action_ids{};
 };
 
 struct DialoguePage {
@@ -113,6 +118,10 @@ public:
     void Open(const RetailMessageRequest& request, const DialogueTokens& tokens = {}, sim::EventBus* bus = nullptr);
     void Close() noexcept;
 
+    // Refreshes active localized speaker, body pages, and choice labels from an immutable MessageTable
+    // without resetting choice action IDs, re-firing events, or leaving dangling views.
+    bool RefreshLiveText(const modding::MessageTable& table);
+
     FacialCue Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim::EventBus* bus = nullptr);
 
     [[nodiscard]] bool Active() const noexcept { return m_state != BoxState::Closed; }
@@ -126,7 +135,12 @@ public:
     [[nodiscard]] usize RevealedChars() const noexcept { return m_revealed; }
     [[nodiscard]] usize SelectedChoice() const noexcept { return m_choice_cursor; }
     [[nodiscard]] i32 LastChoice() const noexcept { return m_last_choice; }
+    [[nodiscard]] i32 SelectedChoiceActionId() const noexcept;
+    [[nodiscard]] i32 LastChoiceActionId() const noexcept { return m_last_choice_action_id; }
     [[nodiscard]] Span<const Str> Choices() const noexcept { return m_choices; }
+    [[nodiscard]] Span<const i32> ChoiceActionIds() const noexcept { return m_choice_action_ids; }
+    [[nodiscard]] const modding::MessageLease& ActiveMessageLease() const noexcept { return m_message_lease; }
+    [[nodiscard]] Span<const modding::MessageLease> ChoiceLeases() const noexcept { return m_choice_leases; }
     [[nodiscard]] Str VisiblePageText() const;
 
 private:
@@ -144,9 +158,17 @@ private:
     void FinishDialogue(i32 choice, sim::EventBus* bus);
 
     BoxConfig m_config{};
+    DialogueTokens m_tokens{};
     Str m_speaker{};
+    Str m_speaker_key{};
+    Str m_message_key{};
     std::vector<DialoguePage> m_pages{};
     std::vector<Str> m_choices{};
+    std::vector<Str> m_choice_keys{};
+    std::vector<i32> m_choice_action_ids{};
+    modding::MessageLease m_speaker_lease{};
+    modding::MessageLease m_message_lease{};
+    std::vector<modding::MessageLease> m_choice_leases{};
     u32 m_area_index = 0u;
     usize m_message_index = 0u;
     usize m_page_index = 0u;
@@ -157,6 +179,9 @@ private:
     u32 m_pause_remaining = 0u;
     usize m_choice_cursor = 0u;
     i32 m_last_choice = -1;
+    i32 m_last_choice_action_id = -1;
+    i32 m_default_portrait_id = -1;
+    PortraitMood m_default_mood = PortraitMood::Neutral;
     i32 m_portrait_id = -1;
     PortraitMood m_mood = PortraitMood::Neutral;
     SpeechViseme m_last_viseme = SpeechViseme::Silence;

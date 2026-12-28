@@ -385,3 +385,45 @@ TEST_CASE("bof3::assets::codecs::mdec YCbCr SIMD matches scalar 0-LSB across ful
         CHECK(rgb_simd == rgb_scalar);
     }
 }
+
+TEST_CASE("bof3::assets::codecs::str StreamDemuxer handles multi-chunk and malformed sectors without throwing") {
+    const auto bs = MakeValidMdecV2Bitstream(16u, 16u, 1u, 128u);
+    str::StreamDemuxer demux;
+    str::VideoFrameView frame{};
+
+    // Oversized frame_size (> kMaxFrameBytes) must fail cleanly under noexcept.
+    auto oversized = MakeStrVideoSector2336(1u, 16u, 16u, bs);
+    PutLe32(oversized, xa::kSubheaderBytes + 12u, static_cast<u32>(str::kMaxFrameBytes + 1u));
+    CHECK_FALSE(demux.FeedSector(oversized, frame));
+    CHECK(demux.FramesDemuxed() == 0u);
+
+    // Zero chunk count must fail cleanly.
+    auto zero_chunks = MakeStrVideoSector2336(2u, 16u, 16u, bs);
+    PutLe16(zero_chunks, xa::kSubheaderBytes + 6u, 0u);
+    CHECK_FALSE(demux.FeedSector(zero_chunks, frame));
+
+    // Orphaned non-zero chunk_idx without a leading chunk 0 must fail cleanly.
+    auto orphan = MakeStrVideoSector2336(3u, 16u, 16u, bs);
+    PutLe16(orphan, xa::kSubheaderBytes + 4u, 1u);
+    PutLe16(orphan, xa::kSubheaderBytes + 6u, 2u);
+    CHECK_FALSE(demux.FeedSector(orphan, frame));
+
+    // Valid 2-chunk frame assembles cleanly into reusable non-throwing buffer.
+    constexpr usize kTwoChunkBytes = str::kChunkPayloadBytes + 64u;
+    std::vector<byte> payload(kTwoChunkBytes, byte{0x5A});
+    auto chunk0 = MakeStrVideoSector2336(4u, 16u, 16u, ByteSpan{payload}.first(str::kChunkPayloadBytes));
+    PutLe16(chunk0, xa::kSubheaderBytes + 4u, 0u);
+    PutLe16(chunk0, xa::kSubheaderBytes + 6u, 2u);
+    PutLe32(chunk0, xa::kSubheaderBytes + 12u, static_cast<u32>(kTwoChunkBytes));
+
+    auto chunk1 = MakeStrVideoSector2336(4u, 16u, 16u, ByteSpan{payload}.subspan(str::kChunkPayloadBytes));
+    PutLe16(chunk1, xa::kSubheaderBytes + 4u, 1u);
+    PutLe16(chunk1, xa::kSubheaderBytes + 6u, 2u);
+    PutLe32(chunk1, xa::kSubheaderBytes + 12u, static_cast<u32>(kTwoChunkBytes));
+
+    CHECK_FALSE(demux.FeedSector(chunk0, frame));
+    REQUIRE(demux.FeedSector(chunk1, frame));
+    CHECK(frame.header.frame_number == 4u);
+    CHECK(frame.bitstream.size() == kTwoChunkBytes);
+    CHECK(demux.PeakBitstreamBytes() >= kTwoChunkBytes);
+}

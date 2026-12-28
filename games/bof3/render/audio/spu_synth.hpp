@@ -47,6 +47,11 @@ inline constexpr usize kXaSectorRingCapacity = 64u;
 inline constexpr usize kXaPcmRingFrames = 8192u;
 inline constexpr usize kSepMaxPrograms = 128u;
 inline constexpr usize kSepChannelCount = 16u;
+inline constexpr usize kMidiNoteCount = 128u;
+inline constexpr usize kSpuCommandRingCapacity = 1024u;
+inline constexpr usize kSpuReclaimRingCapacity = 256u;
+inline constexpr usize kSpuMaxInFlightReclaims = 192u;
+inline constexpr usize kSpuVoiceMirrorCapacity = 128u;
 
 enum class AdsrStage : u8 {
     Attack = 0u,
@@ -107,6 +112,9 @@ void DecodeAdpcmBlock(const u8 block[kAdpcmBlockBytes], i16& prev1, i16& prev2, 
 // Exact 4-point PS1 Gaussian interpolation using the 512-entry hardware table.
 [[nodiscard]] i16 GaussInterpolate(u32 frac_index, i16 s0, i16 s1, i16 s2, i16 s3) noexcept;
 
+// Constexpr 128-entry MIDI pitch LUT computation (zero RT std::pow calls).
+[[nodiscard]] u16 ComputeMidiSpuPitch(u8 note, u8 base_note) noexcept;
+
 // Scalar and vectorized 20-tap half-band FIR dot products (0-LSB identical).
 [[nodiscard]] i32 ReverbFirDot20Scalar(const i16* samples) noexcept;
 [[nodiscard]] i32 ReverbFirDot20Simd(const i16* samples) noexcept;
@@ -163,6 +171,25 @@ struct SpuHardwareSnapshot {
     std::array<u16, kReverbRegisterCount> reverb_regs{};
 };
 
+// Observable voice state snapshot for scalar-vs-accelerated boundary parity verification.
+struct VoiceDebugState {
+    bool active = false;
+    u32 cur_addr = 0u;
+    u32 loop_addr = 0u;
+    i16 hist1 = 0;
+    i16 hist2 = 0;
+    std::array<i16, 4> gauss_taps{};
+    u8 block_flags = 0u;
+    u8 sample_idx = 0u;
+    bool needs_decode = false;
+    u32 pitch_pos = 0u;
+    u16 pitch = 0u;
+    i32 env_vol = 0;
+    u32 env_counter = 0u;
+    AdsrStage env_stage = AdsrStage::Off;
+    bool key_off = false;
+};
+
 // Streaming 44.1 kHz unbounded C++23 PS1 SPU synthesizer with:
 // - Growable SampleBank (>512 KiB ADPCM uploads) + pre-reserved dynamic voice pool (>24 voices)
 // - Bit-exact ADPCM + 4-point Gaussian interpolation + 4-stage ADSR
@@ -182,41 +209,60 @@ public:
     void UploadRam(u32 byte_addr, ByteSpan data);
     [[nodiscard]] u32 AddSample(ByteSpan adpcm_bytes);
     [[nodiscard]] ByteSpan Ram() const noexcept;
-    [[nodiscard]] SampleBank& Samples() noexcept { return m_sample_bank; }
-    [[nodiscard]] const SampleBank& Samples() const noexcept { return m_sample_bank; }
+    [[nodiscard]] SampleBank& Samples() noexcept { return m_producer_sample_bank; }
+    [[nodiscard]] const SampleBank& Samples() const noexcept { return m_producer_sample_bank; }
 
     // Dynamic voice pool (default 24 hardware voices; pre-reserve outside RT thread for 0 RT allocs).
     void ReserveVoices(usize count);
-    [[nodiscard]] usize VoiceCount() const noexcept { return m_voices.size(); }
+    [[nodiscard]] usize VoiceCount() const noexcept { return m_producer_voice_count; }
 
-    // Voice controls.
+    // Voice controls (lock-free SPSC command queue; stop commands have guaranteed delivery).
     void KeyOn(u32 voice, const VoiceParams& params) noexcept;
     void KeyOff(u32 voice) noexcept;
+    void StopAllVoices() noexcept;
     void SetVoiceVolume(u32 voice, i16 vol_left, i16 vol_right) noexcept;
     void SetVoicePitch(u32 voice, u16 pitch) noexcept;
     void SetVoiceReverb(u32 voice, bool enabled) noexcept;
     [[nodiscard]] bool IsVoiceActive(u32 voice) const noexcept;
     [[nodiscard]] i32 VoiceEnvelopeLevel(u32 voice) const noexcept;
+    [[nodiscard]] VoiceDebugState VoiceStateSnapshot(u32 voice) noexcept;
 
     // Mixer & reverb controls.
     void SetMainVolume(i16 left, i16 right) noexcept;
     void SetReverbVolume(i16 left, i16 right) noexcept;
     void SetEonMask(u32 mask_24bit) noexcept;
-    [[nodiscard]] u32 EonMask() const noexcept { return m_hw.eon_mask; }
+    [[nodiscard]] u32 EonMask() const noexcept { return m_eon_mask_atomic.load(std::memory_order_acquire); }
     void SetReverbPreset(ReverbPreset preset) noexcept;
     void SetReverbRegisters(const ReverbRegisterSet& regs) noexcept;
     void SetReverbMasterEnable(bool enabled) noexcept;
     void SetReverbQuality(ReverbQuality quality);
     void ReserveReverbDelaySamples(usize sample_count);
-    [[nodiscard]] usize ReverbDelaySamples() const noexcept { return m_rev.delay_buf.size(); }
-    [[nodiscard]] ReverbQuality CurrentReverbQuality() const noexcept { return m_reverb_quality; }
-    [[nodiscard]] bool HasStudioHdAllocated() const noexcept { return m_studio_hd != nullptr; }
+    [[nodiscard]] usize ReverbDelaySamples() const noexcept { return m_producer_reverb_delay_samples; }
+    [[nodiscard]] ReverbQuality CurrentReverbQuality() const noexcept { return m_producer_reverb_quality; }
+    [[nodiscard]] bool HasStudioHdAllocated() const noexcept {
+        return m_studio_hd_allocated.load(std::memory_order_acquire);
+    }
+
+    // Non-RT reclamation and drain-acknowledgement protocol before unload.
+    void ReclaimRetiredResources() noexcept;
+    [[nodiscard]] u64 SubmitDrainFence() noexcept;
+    [[nodiscard]] u64 AcknowledgedDrainSeq() const noexcept {
+        return m_acked_drain_seq.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool IsDrainAcknowledged(u64 seq) const noexcept { return AcknowledgedDrainSeq() >= seq; }
+    [[nodiscard]] bool WaitForDrain(u32 timeout_ms = 50u) noexcept;
+    [[nodiscard]] u64 DroppedCommandCount() const noexcept {
+        return m_dropped_commands.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] usize PendingReclaimCount() const noexcept { return m_in_flight_reclaims; }
 
     // Live SEP sequencer (zero RT allocations during Render).
     void LoadSepTrack(ByteSpan score_bytes, u16 ticks_per_quarter, u32 us_per_quarter, const SepProgramBank& bank);
     void StartSequencer(bool loop = true) noexcept;
     void StopSequencer() noexcept;
-    [[nodiscard]] bool IsSequencerPlaying() const noexcept { return m_seq.playing; }
+    [[nodiscard]] bool IsSequencerPlaying() const noexcept {
+        return m_seq_playing_atomic.load(std::memory_order_acquire);
+    }
 
     // Streaming XA ADPCM sector ring buffer (lock-free SPSC producer -> RT audio consumer).
     [[nodiscard]] bool PushXaSector(ByteSpan sector_2336) noexcept;
@@ -227,6 +273,8 @@ public:
     // Renders stereo interleaved frames at exact 44,100 Hz (0 RT heap allocs, 0 mutexes).
     void RenderStereoI16(i16* out_interleaved, u32 frames) noexcept;
     void RenderStereoF32(f32* out_interleaved, u32 frames) noexcept;
+    // Pure scalar frame-by-frame reference renderer for 0-LSB PCM + voice-state parity tests.
+    void RenderStereoI16Reference(i16* out_interleaved, u32 frames) noexcept;
 
     // Exact scalar reference reverb block step (for 0-LSB parity verification).
     void ProcessHardwareReverbBlockReference(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
@@ -327,21 +375,85 @@ private:
         void operator()(extras::StudioHdReverb* ptr) const noexcept;
     };
 
-    class RtSpinLock {
-    public:
-        explicit RtSpinLock(std::atomic_flag& flag) noexcept : m_flag(flag) {
-            while (m_flag.test_and_set(std::memory_order_acquire)) {
-            }
-        }
-        ~RtSpinLock() noexcept { m_flag.clear(std::memory_order_release); }
-        RtSpinLock(const RtSpinLock&) = delete;
-        RtSpinLock& operator=(const RtSpinLock&) = delete;
+    using ReclaimDeleterFn = void (*)(void*) noexcept;
 
-    private:
-        std::atomic_flag& m_flag;
+    struct RetiredResource {
+        void* ptr = nullptr;
+        ReclaimDeleterFn deleter = nullptr;
     };
 
+    enum class CmdKind : u8 {
+        Reset = 0u,
+        SwapSampleBank,
+        ResizeVoices,
+        KeyOn,
+        KeyOff,
+        StopAllVoices,
+        SetVoiceVolume,
+        SetVoicePitch,
+        SetVoiceReverb,
+        SetMainVolume,
+        SetReverbVolume,
+        SetEonMask,
+        SetReverbRegisters,
+        SetReverbMasterEnable,
+        SetReverbQuality,
+        ResizeReverbDelay,
+        LoadSepTrack,
+        StartSequencer,
+        StopSequencer,
+        ClearXaStream,
+        SetXaVolume,
+        DrainFence,
+    };
+
+    struct SpuCommand {
+        CmdKind kind = CmdKind::Reset;
+        u32 voice = 0u;
+        u32 arg_a = 0u;
+        u32 arg_b = 0u;
+        u64 seq = 0u;
+        VoiceParams voice_params{};
+        ReverbRegisterSet reverb_regs{};
+        void* payload = nullptr;
+        ReclaimDeleterFn deleter = nullptr;
+        bool flag = false;
+    };
+
+    struct VoicePoolPayload {
+        std::vector<Voice> voices;
+        std::vector<u8> eon;
+    };
+
+    struct ReverbDelayPayload {
+        std::vector<i16> delay_buf;
+    };
+
+    struct SepTrackPayload {
+        std::vector<u8> score;
+        SepProgramBank bank{};
+        u16 tpq = 480u;
+        u32 us_per_quarter = 500000u;
+    };
+
+    static void DeleteSampleBank(void* ptr) noexcept;
+    static void DeleteVoicePool(void* ptr) noexcept;
+    static void DeleteReverbDelay(void* ptr) noexcept;
+    static void DeleteSepTrack(void* ptr) noexcept;
+    static void DeleteStudioHd(void* ptr) noexcept;
+
+    [[nodiscard]] bool PushCommand(const SpuCommand& cmd) noexcept;
+    [[nodiscard]] bool PushAllocatingCommand(const SpuCommand& cmd) noexcept;
+    void RetireResourceRt(void* ptr, ReclaimDeleterFn deleter) noexcept;
+    void DrainCommandsRt() noexcept;
+    [[nodiscard]] bool ApplyResourceCommandRt(const SpuCommand& cmd) noexcept;
+    [[nodiscard]] bool ApplyVoiceCommandRt(const SpuCommand& cmd) noexcept;
+    void ApplyMixerCommandRt(const SpuCommand& cmd) noexcept;
+    void ApplyGuaranteedStopsRt() noexcept;
+    void PublishVoiceMirrorRt(u32 voice) noexcept;
     void ResetUnlocked() noexcept;
+    void StopAllVoicesUnlocked() noexcept;
+    void ClearXaStreamUnlocked() noexcept;
     void KeyOnUnlocked(u32 voice, const VoiceParams& params) noexcept;
     void KeyOffUnlocked(u32 voice) noexcept;
     void SetVoiceReverbUnlocked(u32 voice, bool enabled) noexcept;
@@ -349,6 +461,7 @@ private:
 
     void DecodeVoiceSample(Voice& v) noexcept;
     static void DecodeAdpcmBlockForVoice(const SampleBank& bank, Voice& v) noexcept;
+    [[nodiscard]] static bool CanBulkPullWithoutEnd(const SampleBank& bank, const Voice& v, u32 exact_adv) noexcept;
     static void PullVoiceSamplesBulk(const SampleBank& bank, Voice& v, i16* pcm_buf, u32& pcm_count,
                                      u32 count) noexcept;
     static void SyncGaussWindowFromPcm(Voice& v, const i16* pcm_buf, u32 pcm_count) noexcept;
@@ -380,7 +493,36 @@ private:
     static void SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
                                     u32 sample_rate) noexcept;
 
-    SampleBank m_sample_bank{};
+    // Producer-owned shadow state (non-RT thread only).
+    SampleBank m_producer_sample_bank{};
+    usize m_producer_voice_count = kSpuVoiceCount;
+    usize m_producer_reverb_delay_samples = kSpuRamBytes / 2u;
+    ReverbQuality m_producer_reverb_quality = ReverbQuality::Hardware;
+    bool m_producer_has_seq_score = false;
+    usize m_in_flight_reclaims = 0u;
+
+    // Lock-free SPSC command (producer -> RT) and non-RT reclamation (RT -> producer) queues.
+    ::core::SPSCRingBuffer<SpuCommand, kSpuCommandRingCapacity> m_cmd_ring{};
+    ::core::SPSCRingBuffer<RetiredResource, kSpuReclaimRingCapacity> m_reclaim_ring{};
+
+    // Guaranteed out-of-band stop delivery & drain-acknowledgement atomics.
+    std::atomic<u64> m_guaranteed_keyoff_mask{0u};
+    std::atomic<bool> m_guaranteed_stop_all{false};
+    std::atomic<bool> m_guaranteed_stop_seq{false};
+    std::atomic<bool> m_guaranteed_clear_xa{false};
+    std::atomic<bool> m_guaranteed_reset{false};
+    std::atomic<u64> m_issued_drain_seq{0u};
+    std::atomic<u64> m_pending_drain_seq{0u};
+    std::atomic<u64> m_acked_drain_seq{0u};
+    std::atomic<u64> m_dropped_commands{0u};
+    std::atomic<u32> m_eon_mask_atomic{0u};
+    std::atomic<bool> m_seq_playing_atomic{false};
+    std::atomic<bool> m_studio_hd_allocated{false};
+    std::array<std::atomic<u8>, kSpuVoiceMirrorCapacity> m_voice_active_mirror{};
+    std::array<std::atomic<i32>, kSpuVoiceMirrorCapacity> m_voice_env_mirror{};
+
+    // RT-owned synthesis state (accessed exclusively by RT consumer after construction).
+    SampleBank* m_rt_sample_bank = nullptr;
     std::vector<Voice> m_voices;
     std::vector<u8> m_voice_eon;
     SpuHardwareSnapshot m_hw{};
@@ -389,7 +531,6 @@ private:
     XaStreamState m_xa{};
     ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
     std::unique_ptr<extras::StudioHdReverb, StudioHdDeleter> m_studio_hd;
-    mutable std::atomic_flag m_rt_lock = ATOMIC_FLAG_INIT;
     // Host sample-rate linear resampler state for AudioSynthNode callback.
     f64 m_cb_resample_pos = 0.0;
     i16 m_cb_prev_l = 0;

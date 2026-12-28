@@ -7,6 +7,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -110,5 +111,249 @@ private:
     struct Impl;
     HeapBox<Impl> m_impl;
 };
+
+// Canonical 11-namespace semantic VFS compatibility matrix.
+enum class SemanticNamespace : u8 {
+    Textures = 0,
+    Sprites,
+    Models,
+    Materials,
+    Shaders,
+    Audio,
+    Fonts,
+    Movies,
+    Locales,
+    Overlays,
+    Data,
+};
+
+inline constexpr usize kSemanticNamespaceCount = 11u;
+
+enum class SemanticError : u8 {
+    None = 0,
+    InvalidPath,
+    NotFound,
+    Ambiguous,
+    UnsupportedCapability,
+    CrossMountEscape,
+    BudgetExceeded,
+    ParseFailed,
+    ValidationFailed,
+    IoFailed,
+};
+
+struct SemanticNamespaceSpec {
+    SemanticNamespace ns = SemanticNamespace::Data;
+    StrView name;
+    StrView prefix;
+    Span<const StrView> extensions;
+    usize max_asset_bytes = 0u;
+};
+
+[[nodiscard]] constexpr bool HasAv1MovieCapability() noexcept {
+#if defined(ENGINE_HAS_AV1)
+    return true;
+#else
+    return false;
+#endif
+}
+
+struct MovieResolveOptions {
+    bool av1_capable = HasAv1MovieCapability();
+};
+
+[[nodiscard]] const SemanticNamespaceSpec& GetSemanticNamespaceSpec(SemanticNamespace ns) noexcept;
+[[nodiscard]] Span<const SemanticNamespaceSpec> AllSemanticNamespaceSpecs() noexcept;
+[[nodiscard]] Opt<SemanticNamespace> ClassifySemanticPath(StrView virtual_path) noexcept;
+[[nodiscard]] bool IsSafeConfinedRelativeRef(StrView ref) noexcept;
+[[nodiscard]] Expected<Str, SemanticError> BuildSemanticPath(SemanticNamespace ns, StrView logical_id,
+                                                             StrView extension = {});
+[[nodiscard]] Expected<Str, SemanticError> ResolveConfinedSiblingPath(StrView parent_virtual_path, StrView sibling_ref);
+
+// Resolved asset pinned to its winning mount and generation so dependent sibling files
+// stay strictly confined to the same pack generation.
+struct SemanticResolution {
+    SemanticNamespace ns = SemanticNamespace::Data;
+    Str path;
+    StrView extension;
+    io::Vfs::mount_id mount_id = 0u;
+    u64 generation = 0u;
+    Str pack_id;
+    u64 size = 0u;
+    std::shared_ptr<const io::Mount> owner;
+};
+
+// Priority-ordered semantic VFS: resolves the winning pack/mount BEFORE selecting a supported
+// format within that mount, and confines sibling/nested reads to the same mount and generation.
+class SemanticVfs {
+public:
+    io::Vfs::mount_id AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id = {});
+    bool RemoveMount(io::Vfs::mount_id id);
+    bool BumpGeneration(io::Vfs::mount_id id);
+    [[nodiscard]] u64 Generation(io::Vfs::mount_id id) const noexcept;
+    [[nodiscard]] io::Vfs BuildVfs() const;
+
+    [[nodiscard]] Expected<SemanticResolution, SemanticError> Resolve(SemanticNamespace ns, StrView logical_id,
+                                                                      MovieResolveOptions movie_opts = {}) const;
+
+    [[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadPrimary(const SemanticResolution& res,
+                                                                         usize max_bytes = 0u) const;
+
+    [[nodiscard]] Expected<std::vector<byte>, SemanticError>
+    ReadConfinedSibling(const SemanticResolution& parent, StrView sibling_ref, usize max_bytes = 0u) const;
+
+    [[nodiscard]] Expected<SemanticResolution, SemanticError>
+    ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, StrView ref_path,
+                                SemanticNamespace expected_ns) const;
+
+private:
+    struct MountEntry {
+        io::Vfs::mount_id id = 0u;
+        i32 priority = 0;
+        u64 seq = 0u;
+        u64 generation = 1u;
+        Str pack_id;
+        std::shared_ptr<const io::Mount> provider;
+    };
+
+    std::vector<MountEntry> m_mounts;
+    io::Vfs::mount_id m_next_id = 1u;
+    u64 m_next_seq = 1u;
+};
+
+struct VfsSemanticHit {
+    Str path;
+    StrView extension;
+    io::Vfs::mount_id mount_id = 0u;
+    u64 size = 0u;
+};
+
+[[nodiscard]] Expected<VfsSemanticHit, SemanticError>
+ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
+
+[[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadConfinedVfsSibling(const io::Vfs& vfs,
+                                                                                io::Vfs::mount_id owner_mount,
+                                                                                StrView parent_virtual_path,
+                                                                                StrView sibling_ref, usize max_bytes);
+
+// Concrete semantic loaders and bounded parsers across the 11 namespaces.
+struct DecodedTextureAsset {
+    Str path;
+    Str pack_id;
+    u32 width = 0u;
+    u32 height = 0u;
+    u32 channels = 4u;
+    u32 mip_count = 1u;
+    u32 vk_format = 0u;
+    bool from_ktx2 = false;
+    std::vector<byte> rgba8;
+};
+
+[[nodiscard]] Expected<DecodedTextureAsset, SemanticError> LoadSemanticTexture(const SemanticVfs& vfs,
+                                                                               StrView logical_id);
+
+struct SpriteFrameMeta {
+    u32 x = 0u;
+    u32 y = 0u;
+    u32 width = 0u;
+    u32 height = 0u;
+    f32 pivot_x = 0.5f;
+    f32 pivot_y = 0.5f;
+    f32 u0 = 0.0f;
+    f32 v0 = 0.0f;
+    f32 u1 = 1.0f;
+    f32 v1 = 1.0f;
+};
+
+struct SpriteMeta {
+    static constexpr f32 kDefaultFps = 12.0f;
+    static constexpr f32 kMaxFps = 240.0f;
+    static constexpr usize kMaxFrames = 4096u;
+
+    f32 fps = kDefaultFps;
+    u32 albedo_width = 0u;
+    u32 albedo_height = 0u;
+    Str brightmap;
+    std::vector<SpriteFrameMeta> frames;
+};
+
+struct DecodedSpriteAsset {
+    DecodedTextureAsset albedo;
+    Opt<DecodedTextureAsset> brightmap;
+    SpriteMeta meta;
+};
+
+[[nodiscard]] Expected<SpriteMeta, SemanticError> ParseSpriteMetaToml(StrView toml_text, u32 albedo_width,
+                                                                      u32 albedo_height);
+[[nodiscard]] Expected<DecodedSpriteAsset, SemanticError> LoadSemanticSprite(const SemanticVfs& vfs,
+                                                                             StrView logical_id);
+
+struct StaticMeshVertex {
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec2 uv{0.0f, 0.0f};
+    Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+};
+
+struct StaticMeshAsset {
+    static constexpr usize kMaxVertices = 500000u;
+    static constexpr usize kMaxIndices = 1500000u;
+    static constexpr usize kMaxBuffers = 64u;
+    static constexpr usize kMaxImages = 64u;
+
+    Str path;
+    Str pack_id;
+    std::vector<StaticMeshVertex> vertices;
+    std::vector<u32> indices;
+    std::vector<Str> image_paths;
+};
+
+[[nodiscard]] Expected<StaticMeshAsset, SemanticError> ParseStaticGlb(ByteSpan glb_bytes);
+[[nodiscard]] Expected<StaticMeshAsset, SemanticError> LoadSemanticModel(const SemanticVfs& vfs, StrView logical_id);
+
+enum class MaterialAlphaMode : u8 {
+    Opaque = 0,
+    Mask,
+    Blend,
+};
+
+struct MaterialAsset {
+    Str albedo;
+    Str normal;
+    Str roughness;
+    Str metallic;
+    Str brightmap;
+    f32 roughness_factor = 1.0f;
+    f32 metallic_factor = 0.0f;
+    f32 alpha_cutoff = 0.5f;
+    MaterialAlphaMode alpha_mode = MaterialAlphaMode::Opaque;
+    bool from_manifest = false;
+};
+
+[[nodiscard]] constexpr MaterialAsset MakeFlatFallbackMaterial() noexcept {
+    return MaterialAsset{};
+}
+
+[[nodiscard]] Expected<MaterialAsset, SemanticError> ParseMaterialToml(StrView toml_text);
+[[nodiscard]] Expected<MaterialAsset, SemanticError> LoadSemanticMaterial(const SemanticVfs& vfs, StrView logical_id);
+
+enum class FontAtlasKind : u8 {
+    ScalarCoverageR8 = 0,
+    MsdfRgbLinear,
+};
+
+struct FontAtlasMeta {
+    FontAtlasKind kind = FontAtlasKind::ScalarCoverageR8;
+    Str atlas_path;
+    u32 atlas_width = 0u;
+    u32 atlas_height = 0u;
+    u32 channels = 1u;
+    bool linear_color = true;
+    f32 px_range = 0.0f;
+    f32 em_size = 0.0f;
+};
+
+[[nodiscard]] Expected<FontAtlasMeta, SemanticError> ParseFontAtlasMetaToml(StrView toml_text);
+[[nodiscard]] Expected<FontAtlasMeta, SemanticError> LoadSemanticFontMeta(const SemanticVfs& vfs, StrView logical_id);
 
 } // namespace core

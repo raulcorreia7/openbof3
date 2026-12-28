@@ -11,6 +11,22 @@ void CoarseSleepPlatformNs(i64 coarse_ns) noexcept;
 
 namespace core {
 
+namespace {
+
+void SpinUntil(std::chrono::steady_clock::time_point deadline) noexcept {
+    while (std::chrono::steady_clock::now() < deadline) {
+#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+        __builtin_ia32_pause();
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        __asm__ volatile("yield" ::: "memory");
+#else
+        std::this_thread::yield();
+#endif
+    }
+}
+
+} // namespace
+
 FixedStepClock::FixedStepClock(std::chrono::nanoseconds step_duration) : m_step_duration(step_duration) {
     if (step_duration <= std::chrono::nanoseconds::zero()) {
         throw std::invalid_argument("fixed step duration must be positive");
@@ -71,46 +87,16 @@ void FrameClock::Reset(TimePoint now) noexcept {
     m_last_dt = 0.0;
 }
 
-#if defined(__EMSCRIPTEN__)
-void SleepPreciseNs(i64 /*sleep_ns*/) noexcept {}
-#else
-namespace {
+namespace internal {
 
-void SpinUntil(std::chrono::steady_clock::time_point deadline) noexcept {
-    while (std::chrono::steady_clock::now() < deadline) {
-  #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
-        __builtin_ia32_pause();
-  #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-        __asm__ volatile("yield" ::: "memory");
-  #else
-        std::this_thread::yield();
-  #endif
-    }
-}
-
-} // namespace
-
-void SleepPreciseNs(i64 sleep_ns) noexcept {
+void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64 overshoot_pad_ns) noexcept {
     if (sleep_ns <= 0) return;
     using Clock = std::chrono::steady_clock;
-  #if defined(_WIN32)
-    constexpr i64 kMinMarginNs = 150'000;
-    constexpr i64 kInitMarginNs = 500'000;
-    constexpr i64 kOvershootPadNs = 100'000;
-  #elif defined(__linux__)
-    constexpr i64 kMinMarginNs = 100'000;
-    constexpr i64 kInitMarginNs = 250'000;
-    constexpr i64 kOvershootPadNs = 50'000;
-  #else
-    constexpr i64 kMinMarginNs = 100'000;
-    constexpr i64 kInitMarginNs = 500'000;
-    constexpr i64 kOvershootPadNs = 50'000;
-  #endif
     constexpr i64 kMaxMarginNs = 2'000'000;
     constexpr i64 kEwmaPrevWeight = 7;
     constexpr i64 kEwmaDivisor = 8;
 
-    thread_local i64 margin_ns = kInitMarginNs;
+    thread_local i64 margin_ns = init_margin_ns;
     const auto start = Clock::now();
     const auto deadline = start + std::chrono::nanoseconds(sleep_ns);
     if (sleep_ns > margin_ns) {
@@ -118,11 +104,12 @@ void SleepPreciseNs(i64 sleep_ns) noexcept {
         const auto target_wake = start + std::chrono::nanoseconds(coarse_ns);
         detail::CoarseSleepPlatformNs(coarse_ns);
         const i64 overshoot = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - target_wake).count();
-        const i64 sample = std::clamp(overshoot + kOvershootPadNs, kMinMarginNs, kMaxMarginNs);
+        const i64 sample = std::clamp(overshoot + overshoot_pad_ns, min_margin_ns, kMaxMarginNs);
         margin_ns = (margin_ns * kEwmaPrevWeight + sample) / kEwmaDivisor;
     }
     SpinUntil(deadline);
 }
-#endif
+
+} // namespace internal
 
 } // namespace core

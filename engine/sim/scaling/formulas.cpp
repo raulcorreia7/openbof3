@@ -1,17 +1,28 @@
 #include "formulas_internal.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 
 namespace sim::scaling {
 namespace {
 constexpr core::i64 kStatCapDivisor = 4;
 constexpr double kConsumableFloor = 0.25;
 
-ScalingConfig s_active_scaling_config = DefaultScalingConfig();
+struct ActiveConfigStore {
+    std::mutex mutex{};
+    std::atomic<core::u64> generation{1u};
+    ScalingConfig config = DefaultScalingConfig();
+};
+
+ActiveConfigStore& ConfigStore() noexcept {
+    static ActiveConfigStore store{};
+    return store;
+}
 
 [[nodiscard]] double EvalDragonTrialProgression(int tier, int party_avg_level, int max_level,
                                                 const ScalingConfig& cfg) noexcept {
@@ -442,7 +453,7 @@ struct EnemyAbilityRatioContext {
 } // namespace
 
 const ScalingConfig& ResolveConfig(const ScalingConfig* cfg) noexcept {
-    return cfg != nullptr ? *cfg : s_active_scaling_config;
+    return cfg != nullptr ? *cfg : ActiveScalingConfig();
 }
 
 double WorldTierEnemyMult(int world_tier, int party_avg_level, int effective_level, int max_level, bool is_boss,
@@ -579,15 +590,27 @@ core::i64 EvalOpposedRatio(double atk, double def, core::i32 slider_pct, core::i
 }
 
 const ScalingConfig& ActiveScalingConfig() noexcept {
-    return s_active_scaling_config;
+    thread_local core::u64 cached_generation = 0u;
+    thread_local ScalingConfig cached_config = DefaultScalingConfig();
+    auto& store = ConfigStore();
+    const core::u64 current_gen = store.generation.load(std::memory_order_acquire);
+    if (cached_generation != current_gen) {
+        std::scoped_lock lock(store.mutex);
+        cached_config = store.config;
+        cached_generation = store.generation.load(std::memory_order_acquire);
+    }
+    return cached_config;
 }
 
 void SetActiveScalingConfig(const ScalingConfig& config) noexcept {
-    s_active_scaling_config = config;
+    auto& store = ConfigStore();
+    std::scoped_lock lock(store.mutex);
+    store.config = config;
+    store.generation.fetch_add(1u, std::memory_order_release);
 }
 
 void ResetActiveScalingConfig() noexcept {
-    s_active_scaling_config = DefaultScalingConfig();
+    SetActiveScalingConfig(DefaultScalingConfig());
 }
 
 // 5. EvalWorldTierProfile: single closed-form base^t struct governing both enemies and party.

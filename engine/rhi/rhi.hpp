@@ -24,6 +24,7 @@ public:
 
     [[nodiscard]] static RHIBackendKind Backend() noexcept;
     [[nodiscard]] static DeviceCapabilities Capabilities() noexcept;
+    [[nodiscard]] const DeviceCapabilities& CachedCapabilities() const noexcept;
     static void ConfigureDevicePreferences(StrView driver, bool debug_mode) noexcept;
     [[nodiscard]] StrView DriverName() const noexcept;
     [[nodiscard]] bool IsReady() const noexcept;
@@ -36,8 +37,11 @@ public:
     [[nodiscard]] bool UploadBuffer(BufferHandle h, ByteSpan data);
 
     // Coalesced staging upload batching (single staging buffer + single GPU copy pass per frame).
+    // Passing a CommandListHandle records uploads into that command buffer strictly before its first render pass.
     void BeginUploadBatch();
+    void BeginUploadBatch(CommandListHandle cmd);
     [[nodiscard]] bool EndUploadBatch();
+    [[nodiscard]] bool EndUploadBatch(CommandListHandle cmd);
     [[nodiscard]] UploadStats GetUploadStats() const noexcept;
     void ResetUploadStats() noexcept;
 
@@ -50,6 +54,12 @@ public:
     }
     [[nodiscard]] bool UploadTextureR8(TextureHandle h, ByteSpan bytes) {
         return UploadPixels(h, TextureFormat::R8Unorm, bytes);
+    }
+    [[nodiscard]] bool UploadTextureRegionRgba8(TextureHandle h, const TextureRegionUpload& region, ByteSpan bytes) {
+        return UploadPixelRegion(h, TextureFormat::RGBA8Unorm, region, bytes);
+    }
+    [[nodiscard]] bool UploadTextureRegionR8(TextureHandle h, const TextureRegionUpload& region, ByteSpan bytes) {
+        return UploadPixelRegion(h, TextureFormat::R8Unorm, region, bytes);
     }
     [[nodiscard]] bool DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba);
 
@@ -99,6 +109,9 @@ public:
                                       u32 first_index = 0, i32 vertex_offset = 0);
     [[nodiscard]] bool CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc);
     void CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso);
+    [[nodiscard]] bool CmdBindComputeSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler,
+                                             u32 slot = 0);
+    [[nodiscard]] bool CmdPushComputeUniform(CommandListHandle cmd, u32 slot, ByteSpan data);
     void CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z);
     [[nodiscard]] bool CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset = 0);
     void CmdEndComputePass(CommandListHandle cmd);
@@ -113,6 +126,7 @@ public:
 
 private:
     bool UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes);
+    bool UploadPixelRegion(TextureHandle h, TextureFormat format, const TextureRegionUpload& region, ByteSpan bytes);
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

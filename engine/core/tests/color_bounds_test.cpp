@@ -65,10 +65,17 @@ TEST_CASE("color: IEC 61966-2-1 sRGB transfer curves and LinearColor conversions
     CHECK(LinearToSrgb(-1.0f) == 0.0f);
     CHECK(LinearToSrgb(3.0f) == 1.0f);
 
+    static_assert(LinearColor::FromColor32(Color32{0u, 0u, 0u, 255u}) == kBlack);
+    static_assert(LinearColor::FromColor32(Color32{255u, 255u, 255u, 255u}) == kWhite);
     for (u32 i = 0u; i <= 255u; ++i) {
         const auto v = static_cast<u8>(i);
         const Color32 src{v, static_cast<u8>(255u - v), v, v};
-        const Color32 round = LinearColor::FromColor32(src).ToColor32();
+        const LinearColor lin = LinearColor::FromColor32(src);
+        CHECK(lin.r == doctest::Approx(SrgbToLinear(static_cast<f32>(v) / 255.0f)).epsilon(1e-6f));
+        CHECK(lin.g == doctest::Approx(SrgbToLinear(static_cast<f32>(255u - v) / 255.0f)).epsilon(1e-6f));
+        CHECK(lin.b == doctest::Approx(SrgbToLinear(static_cast<f32>(v) / 255.0f)).epsilon(1e-6f));
+        CHECK(lin.a == doctest::Approx(static_cast<f32>(v) / 255.0f).epsilon(1e-6f));
+        const Color32 round = lin.ToColor32();
         CHECK(round == src);
     }
 

@@ -19,6 +19,20 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr usize kInlineBattleTeamCapacity = 8u;
+inline constexpr usize kBattleStatMultiplierCount = 8u;
+inline constexpr i8 kBattleStatMultiplierMin = -25;
+inline constexpr i8 kBattleStatMultiplierMax = 50;
+
+enum class BattleStatIndex : u8 {
+    Power = 0,
+    Defense = 1,
+    Agility = 2,
+    Intelligence = 3,
+    Reprisal = 4,
+    Critical = 5,
+    Evasion = 6,
+    Accuracy = 7,
+};
 
 struct CombatFlags {
     bool skip_def_reduction = false;
@@ -31,8 +45,25 @@ struct CombatFlags {
     bool charging = false;
     bool can_counter = false;
     bool stolen = false;
+    bool always_hits = false;
+    bool enemy_event_evade = false;
+    bool death_touch = false;
+    bool power_boost = false;
+    bool meditation = false;
+    bool berserk_charge = false;
+    bool weretiger_active = false;
+    bool examining = false;
+    bool learning_pending = false;
+    bool fused_into_dragon = false;
     u8 reprisal_pct = 0u;
     u8 combo_hits = 1u;
+    u8 focus_counter = 0u;
+    u8 meditation_counter = 0u;
+    u8 charge_counter = 0u;
+    u8 weretiger_turns = 0u;
+    u8 egg_counter = 0u;
+    BattlerId examine_target = kInvalidBattlerId;
+    std::array<i8, kBattleStatMultiplierCount> stat_multipliers{};
 };
 
 struct ExperienceProgress {
@@ -99,6 +130,8 @@ struct BattleRoster {
 
 void MarkStatsDirty(BattleActor& actor) noexcept;
 void MarkStatsDirty(BattleRoster& roster, BattlerId id) noexcept;
+void AddStatMultiplierClamped(BattleActor& actor, BattleStatIndex stat, i16 delta) noexcept;
+void AddStatMultiplierClamped(BattleRoster& roster, BattlerId id, BattleStatIndex stat, i16 delta) noexcept;
 void AttachModifier(BattleActor& actor, const party::StatModifier& mod);
 void AttachModifier(BattleRoster& roster, BattlerId id, const party::StatModifier& mod);
 usize DetachModifiersBySource(BattleActor& actor, ::core::StrID source_id);

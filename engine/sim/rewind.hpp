@@ -49,6 +49,10 @@ public:
     [[nodiscard]] std::optional<core::u64> LatestTick() const noexcept;
 
 private:
+    [[nodiscard]] bool PeekEntry(core::u64 tick, core::usize& out_index, core::u32& out_schema_version,
+                                 std::vector<core::byte>& out_raw) const;
+    void TrimAfter(core::usize keep_index) noexcept;
+
     RewindConfig m_config{};
     std::deque<RewindEntry> m_entries{};
     core::usize m_total_bytes = 0u;

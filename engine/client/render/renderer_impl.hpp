@@ -11,77 +11,86 @@
 namespace client {
 
 struct Renderer::Impl {
-    detail::Device device;
+    internal::Device device;
     void* window = nullptr;
-    std::array<detail::PipelineHandle, 24> pipelines{};
-    std::array<detail::PipelineHandle, 24> hd_pipelines{};
-    std::array<detail::PipelineHandle, 24> world_pipelines{};
-    std::array<detail::PipelineHandle, 24> world_hd_pipelines{};
-    detail::WorldShaderBlobs world_shaders{};
-    detail::PipelineHandle present_pipeline{};
-    detail::PipelineHandle present_target_pipeline{};
-    detail::PipelineHandle bloom_extract_pso{};
-    detail::PipelineHandle bloom_blur_pso{};
-    detail::PipelineHandle composite_pso{};
-    detail::SamplerHandle linear{};
-    detail::SamplerHandle nearest{};
-    detail::Texture offscreen;
-    detail::TextureHandle scene_color{};
-    detail::TextureHandle depth{};
-    detail::TextureHandle hdr_color{};
-    detail::TextureHandle bloom_a{};
-    detail::TextureHandle bloom_b{};
-    detail::TextureHandle black_tex{};
-    detail::UVec2 scene_color_size{};
-    detail::UVec2 depth_size{};
-    detail::UVec2 hdr_size{};
-    detail::UVec2 bloom_size{};
-    detail::UVec2 hdr_failed_extent{};
+    std::array<internal::PipelineHandle, 24> pipelines{};
+    std::array<internal::PipelineHandle, 24> mask_pipelines{};
+    std::array<internal::PipelineHandle, internal::kUiPipelineCount> ui_pipelines{};
+    std::array<internal::PipelineHandle, internal::kUiPipelineCount> ui_mask_pipelines{};
+    std::array<internal::PipelineHandle, 24> hd_pipelines{};
+    std::array<internal::PipelineHandle, 24> hd_mask_pipelines{};
+    std::array<internal::PipelineHandle, 24> world_pipelines{};
+    std::array<internal::PipelineHandle, 24> world_hd_pipelines{};
+    internal::WorldShaderBlobs world_shaders{};
+    internal::MaskShaderBlobs mask_shaders{};
+    internal::PipelineHandle present_pipeline{};
+    internal::PipelineHandle present_target_pipeline{};
+    internal::PipelineHandle bloom_extract_pso{};
+    internal::PipelineHandle bloom_blur_pso{};
+    internal::PipelineHandle composite_pso{};
+    internal::SamplerHandle linear{};
+    internal::SamplerHandle nearest{};
+    internal::Texture offscreen;
+    internal::TextureHandle scene_color{};
+    internal::TextureHandle depth{};
+    internal::TextureHandle hdr_color{};
+    internal::TextureHandle bloom_a{};
+    internal::TextureHandle bloom_b{};
+    internal::TextureHandle black_tex{};
+    internal::UVec2 scene_color_size{};
+    internal::TextureFormat scene_color_format = internal::TextureFormat::RGBA8Unorm;
+    internal::UVec2 depth_size{};
+    internal::TextureFormat depth_format = internal::TextureFormat::D32Float;
+    internal::UVec2 hdr_size{};
+    internal::UVec2 bloom_size{};
+    internal::UVec2 hdr_failed_extent{};
     bool hdr_failed_need_bloom = false;
-    detail::GlyphAtlas atlas;
-    detail::Scene scene;
-    std::vector<detail::Texture> images;
+    bool hd_pipelines_ready = false;
+    internal::GlyphAtlas atlas;
+    internal::Scene scene;
+    std::vector<internal::Texture> images;
     struct GpuRetainedMesh {
-        detail::BufferHandle vb{};
-        detail::BufferHandle ib{};
-        detail::u32 vertex_count = 0u;
-        detail::u32 index_count = 0u;
-        detail::u64 texture_id = 0u;
-        detail::u64 brightmap_id = 0u;
-        detail::u32 layer = 1u;
+        internal::BufferHandle vb{};
+        internal::BufferHandle ib{};
+        internal::u32 vertex_count = 0u;
+        internal::u32 index_count = 0u;
+        internal::u64 texture_id = 0u;
+        internal::u64 brightmap_id = 0u;
+        internal::i32 layer = 1;
         sim::BlendMode blend = sim::BlendMode::Alpha;
         bool depth_test = true;
         bool depth_write = true;
         bool flash = false;
         bool has_indices = false;
     };
-    ankerl::unordered_dense::map<detail::u64, detail::WorldTextureSlot> world_textures;
-    ankerl::unordered_dense::map<detail::u64, GpuRetainedMesh> retained_gpu_meshes;
-    std::vector<detail::Vertex> retained_upload_verts;
-    detail::WorldCameraBasis active_world_cam{};
+    ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> world_textures;
+    ankerl::unordered_dense::map<internal::u64, GpuRetainedMesh> retained_gpu_meshes;
+    std::vector<internal::Vertex> retained_upload_verts;
+    internal::WorldCameraBasis active_world_cam{};
     bool has_world_cam = false;
-    detail::BufferHandle buffer{};
-    detail::usize capacity = 0;
-    detail::BufferHandle present_vb{};
-    detail::BufferHandle quad_buffer{};
-    detail::usize quad_capacity_bytes = 0;
-    detail::BufferHandle quad_index_buffer{};
-    detail::usize quad_index_capacity_quads = 0;
-    detail::BufferHandle static_buffer{};
-    detail::usize static_capacity = 0;
+    internal::BufferHandle buffer{};
+    internal::usize capacity = 0;
+    internal::BufferHandle present_vb{};
+    internal::BufferHandle quad_buffer{};
+    internal::usize quad_capacity_bytes = 0;
+    internal::BufferHandle quad_index_buffer{};
+    internal::usize quad_index_capacity_quads = 0;
+    internal::BufferHandle static_buffer{};
+    internal::usize static_capacity = 0;
+    Hd2dPostConfig raw_post_config{};
     Hd2dPostConfig post_config{};
     DisplayConfig display_config{};
     mutable ViewportPlanCache viewport_cache{};
     sim::SceneEnvironment active_env{};
     bool hd_post_active = false;
     PresentationFilter filter = PresentationFilter::Nearest;
-    detail::TextureFormat swapchain_format = detail::TextureFormat::RGBA8Unorm;
-    detail::TextureFormat hdr_format = detail::TextureFormat::RGBA16Float;
-    detail::Str shader_dir;
+    internal::TextureFormat swapchain_format = internal::TextureFormat::RGBA8Unorm;
+    internal::TextureFormat hdr_format = internal::TextureFormat::RGBA16Float;
+    internal::Str shader_dir;
     rhi::ShaderCache shader_cache;
     core::JobSystem* jobs = nullptr;
-    detail::u64 shader_reload_count = 0;
-    detail::Str last_shader_error;
+    internal::u64 shader_reload_count = 0;
+    internal::Str last_shader_error;
     rhi::DeviceCapabilities caps{};
     bool anisotropy_enabled = false;
 
@@ -89,45 +98,50 @@ struct Renderer::Impl {
 
     void RetireHdrTargets() noexcept;
     void RetireOffscreenTargets() noexcept;
-    bool EnsureSceneColor(detail::UVec2 extent);
-    bool EnsureDepth(detail::UVec2 extent);
-    bool EnsureHdrTargets(detail::UVec2 extent, bool need_bloom);
+    bool RebuildSwapchainFormatResources(internal::TextureFormat next_format);
+    bool EnsureSceneColor(internal::UVec2 extent);
+    bool EnsureDepth(internal::UVec2 extent);
+    bool EnsureHdrTargets(internal::UVec2 extent, bool need_bloom);
     bool EnsureBlackTexture();
     bool EnsurePresentVertexBuffer();
-    bool SyncImages(detail::Span<const sim::RenderImage> frame_images);
-    bool UploadVertexBuffer(detail::BufferHandle& target_buffer, detail::usize& target_capacity,
-                            detail::Span<const detail::Vertex> verts, detail::cstr debug_name);
-    bool EnsureQuadIndexBuffer(detail::usize required_quads);
+    bool SyncImages(internal::Span<const sim::RenderImage> frame_images);
+    bool UploadVertexBuffer(internal::BufferHandle& target_buffer, internal::usize& target_capacity,
+                            internal::Span<const internal::Vertex> verts, internal::cstr debug_name);
+    bool EnsureQuadIndexBuffer(internal::usize required_quads);
     void DestroyRetainedMeshBuffers() noexcept;
     void DrainRetiredMeshes(sim::HostBridge& bridge) noexcept;
-    bool UploadRetainedMesh(detail::u64 handle, const sim::SceneMesh& mesh);
+    bool UploadRetainedMesh(internal::u64 handle, const sim::SceneMesh& mesh);
     bool SyncRetainedMeshes(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge);
     void AppendRetainedMeshes(const sim::RenderFrameOutput& frame);
-    bool PrepareUploads(const sim::RenderFrameOutput& frame, detail::UVec2 size,
+    bool PrepareUploads(const sim::RenderFrameOutput& frame, internal::UVec2 size,
                         const sim::HostBridge* retained_bridge);
-    bool Prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size, const sim::HostBridge* retained_bridge);
-    [[nodiscard]] detail::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                     bool solid_flash, bool hdr = false) const noexcept;
-    [[nodiscard]] detail::PipelineHandle EnsureWorldPipeline(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                             bool solid_flash, bool hdr);
-    bool IssueBatchDraw(detail::CommandListHandle cmd, const detail::Batch& batch,
-                        detail::BufferHandle& bound_index_buffer);
-    bool IssueRetainedDraw(detail::CommandListHandle cmd, const detail::Batch& batch,
-                           detail::BufferHandle& bound_index_buffer);
-    bool DrawBatch(detail::CommandListHandle cmd, const detail::Batch& batch, DisplayRectPx present_dst,
-                   const detail::Viewport& full_viewport, detail::PipelineHandle& bound_pipeline, bool& custom_viewport,
-                   detail::BufferHandle& bound_index_buffer, bool hdr = false);
-    bool RenderBatchRange(detail::CommandListHandle cmd, detail::UVec2 extent, DisplayRectPx present_dst, bool hdr,
-                          bool only_world, bool only_ui);
-    bool RenderBloomPasses(detail::CommandListHandle cmd);
-    bool RenderCompositePass(detail::CommandListHandle cmd, detail::TextureHandle target, bool use_bloom);
-    bool RenderLdrScenePass(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
-                            DisplayRectPx rect, detail::Vec4 clear);
-    bool RenderHdPost(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
-                      detail::Vec4 clear, bool use_bloom);
-    bool RenderPresentScalePass(detail::CommandListHandle cmd, detail::TextureHandle target, const ViewportPlan& plan);
-    bool Render(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
-                const ViewportPlan& plan, detail::Vec4 clear);
+    bool Prepare(internal::CommandListHandle cmd, const sim::RenderFrameOutput& frame, internal::UVec2 size,
+                 const sim::HostBridge* retained_bridge);
+    [[nodiscard]] internal::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                       bool solid_flash, bool hdr, bool alpha_mask, bool depthless_ui);
+    [[nodiscard]] internal::PipelineHandle EnsureWorldPipeline(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                               bool solid_flash, bool hdr);
+    bool IssueBatchDraw(internal::CommandListHandle cmd, const internal::Batch& batch,
+                        internal::BufferHandle& bound_index_buffer);
+    bool IssueRetainedDraw(internal::CommandListHandle cmd, const internal::Batch& batch,
+                           internal::BufferHandle& bound_index_buffer);
+    bool DrawBatch(internal::CommandListHandle cmd, const internal::Batch& batch, DisplayRectPx present_dst,
+                   const internal::Viewport& full_viewport, const internal::ScissorRect& full_scissor,
+                   internal::PipelineHandle& bound_pipeline, bool& custom_viewport, bool& custom_scissor,
+                   internal::BufferHandle& bound_index_buffer, bool& bound_brightmap_active, bool hdr,
+                   bool depthless_ui);
+    bool RenderBatchRange(internal::CommandListHandle cmd, internal::UVec2 extent, DisplayRectPx present_dst, bool hdr,
+                          bool only_world, bool only_ui, bool depthless_ui);
+    bool RenderBloomPasses(internal::CommandListHandle cmd);
+    bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target, bool use_bloom);
+    bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                            DisplayRectPx rect, internal::Vec4 clear);
+    bool RenderHdPost(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                      internal::Vec4 clear, bool use_bloom);
+    bool RenderPresentScalePass(internal::CommandListHandle cmd, internal::TextureHandle target,
+                                const ViewportPlan& plan);
+    bool Render(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                const ViewportPlan& plan, internal::Vec4 clear);
 };
 
 } // namespace client

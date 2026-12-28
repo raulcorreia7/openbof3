@@ -43,6 +43,8 @@ struct PhysicsWorld::Impl {
 #if defined(ENGINE_HAS_BOX3D)
     b3WorldId world = b3_nullWorldId;
     ankerl::unordered_dense::map<u32, b3BodyId> bodies;
+    ankerl::unordered_dense::map<u32, RigidBodyDesc> rigid_descs;
+    std::vector<u32> rigid_body_ids;
     b3BodyId heightfield_body = b3_nullBodyId;
     b3HeightFieldData* heightfield_data = nullptr;
 
@@ -67,11 +69,18 @@ struct PhysicsWorld::Impl {
     Impl& operator=(const Impl&) = delete;
 #else
     ankerl::unordered_dense::map<u32, FallbackBody> bodies;
+    std::vector<u32> rigid_body_ids;
 #endif
 
     void EnsureStaticGridBuilt(Span<const StaticCollider> static_boxes);
     void ResolveCharacterBoxes(Span<const StaticCollider> static_boxes, CharacterBody& ch, Vec3 move_delta);
     void ResolveCharacterGroundBoxes(Span<const StaticCollider> static_boxes, CharacterBody& ch);
+#if defined(ENGINE_HAS_BOX3D)
+    void CreateBox3dRigidBody(u32 id, const RigidBodyDesc& desc);
+#endif
+    void SnapshotRigidBodies(std::vector<RigidBodySnapshot>& out) const;
+    void RestoreRigidBodies(Span<const RigidBodySnapshot> snaps, u32& next_box_id);
+    void HashRigidBodies(u64& hash) const noexcept;
 
     static constexpr usize kBroadphaseThreshold = 16u;
     static constexpr usize kInputMapThreshold = 8u;

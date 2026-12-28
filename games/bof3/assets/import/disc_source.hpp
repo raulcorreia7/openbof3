@@ -52,6 +52,7 @@ public:
     [[nodiscard]] Opt<DiscFileEntry> FindFile(StrView normalized_path) const;
     [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, Str> OpenFile(StrView path) const;
     [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, Str> OpenStream(StrView path) const;
+    [[nodiscard]] Expected<std::shared_ptr<const std::vector<byte>>, Str> ReadFileShared(StrView normalized_path) const;
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFile(StrView normalized_path) const;
     [[nodiscard]] Expected<std::vector<byte>, Str> ReadFilePrefix(StrView normalized_path, usize max_bytes) const;
     [[nodiscard]] Opt<std::filesystem::path> HostPath(StrView normalized_path) const;

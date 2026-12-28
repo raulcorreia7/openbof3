@@ -29,23 +29,34 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
     return true;
 }
 
-bool RewindBuffer::RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw) {
+bool RewindBuffer::PeekEntry(core::u64 tick, core::usize& out_index, core::u32& out_schema_version,
+                             std::vector<core::byte>& out_raw) const {
     if (m_entries.empty()) return false;
 
-    auto it = std::ranges::upper_bound(m_entries, tick, {}, &RewindEntry::tick);
+    const auto it = std::ranges::upper_bound(m_entries, tick, {}, &RewindEntry::tick);
     if (it == m_entries.begin()) return false;
     const auto target_it = std::prev(it);
 
     auto raw = core::format::zstd::Decompress(target_it->compressed);
     if (!raw) return false;
 
+    out_index = static_cast<core::usize>(std::distance(m_entries.begin(), target_it));
     out_schema_version = target_it->schema_version;
     out_raw = std::move(*raw);
+    return true;
+}
 
-    while (m_entries.size() > static_cast<core::usize>(std::distance(m_entries.begin(), target_it)) + 1u) {
+void RewindBuffer::TrimAfter(core::usize keep_index) noexcept {
+    while (m_entries.size() > keep_index + 1u) {
         m_total_bytes -= m_entries.back().compressed.size();
         m_entries.pop_back();
     }
+}
+
+bool RewindBuffer::RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw) {
+    core::usize target_index = 0u;
+    if (!PeekEntry(tick, target_index, out_schema_version, out_raw)) return false;
+    TrimAfter(target_index);
     return true;
 }
 
@@ -63,10 +74,13 @@ bool RewindBuffer::Push(core::u64 tick, const GameHost& host) {
 }
 
 bool RewindBuffer::RewindTo(core::u64 tick, GameHost& host) {
+    core::usize target_index = 0u;
     core::u32 schema_version = 0u;
     std::vector<core::byte> raw{};
-    if (!RestoreBytes(tick, schema_version, raw)) return false;
-    return host.RestoreModuleState(schema_version, raw);
+    if (!PeekEntry(tick, target_index, schema_version, raw)) return false;
+    if (!host.RestoreModuleState(schema_version, raw)) return false;
+    TrimAfter(target_index);
+    return true;
 }
 
 bool RewindBuffer::StepBack(GameHost& host) {

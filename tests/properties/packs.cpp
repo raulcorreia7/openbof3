@@ -4,6 +4,7 @@
 #include <sdk/pack.hpp>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -30,7 +31,7 @@ std::vector<PackManifest> BuildRandomPacks(properties::Random& random) {
         pack.id = PackId(i);
         pack.version = {1, static_cast<u32>(random.Range(0, 2)), 0};
         pack.sdk_api_version = {1, 0, 0};
-        pack.kind = static_cast<PackKind>(random.Range(0, 3));
+        pack.kind = static_cast<PackKind>(random.Range(0, 2));
         if (i == 0) continue;
         const auto target = static_cast<usize>(random.Range(0, i - 1));
         if (random.NextU32() % 3u == 0u)
@@ -81,6 +82,25 @@ void CheckPackProblems(const std::vector<PackManifest>& packs, const Version& ho
     conflicting[0].conflicts.push_back(packs[1].id);
     ExpectPackProblem(conflicting, host_sdk, PackProblemKind::Conflict, packs[0].id, packs[1].id,
                       "declared conflict rejected");
+
+    auto dual_tc = packs;
+    dual_tc[0].kind = PackKind::TotalConversion;
+    dual_tc[1].kind = PackKind::TotalConversion;
+    ExpectPackProblem(dual_tc, host_sdk, PackProblemKind::Conflict, dual_tc[1].id, dual_tc[0].id,
+                      "dual total_conversion rejected");
+}
+
+u8 KindRank(PackKind kind) noexcept {
+    switch (kind) {
+    case PackKind::TotalConversion:
+    case PackKind::Base:
+        return 0u;
+    case PackKind::Dlc:
+        return 1u;
+    case PackKind::Mod:
+        return 2u;
+    }
+    return 2u;
 }
 } // namespace
 
@@ -99,9 +119,11 @@ void properties::CheckPacks(Random& random) {
     properties::Check(RequestPosition(*request_plan, "absent_pack") == count, "absent load_after is optional");
 
     for (usize i = 1; i < count; ++i)
-        properties::Check(std::pair(level_plan->order[i - 1].priority_level, level_plan->order[i - 1].id) <
-                              std::pair(level_plan->order[i].priority_level, level_plan->order[i].id),
-                          "by_level sorts by (level, id)");
+        properties::Check(std::tuple(level_plan->order[i - 1].priority_level, KindRank(level_plan->order[i - 1].kind),
+                                     level_plan->order[i - 1].id) < std::tuple(level_plan->order[i].priority_level,
+                                                                               KindRank(level_plan->order[i].kind),
+                                                                               level_plan->order[i].id),
+                          "by_level sorts by (level, kind, id)");
 
     CheckPlanConstraints(packs, *level_plan, "by_level honors dependencies and load_after");
     CheckPlanConstraints(packs, *request_plan, "by_request honors dependencies and load_after");

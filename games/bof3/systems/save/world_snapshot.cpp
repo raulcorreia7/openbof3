@@ -26,6 +26,10 @@ constexpr usize kHeaderVersionOffset = 4u;
 constexpr usize kHeaderLengthOffset = 8u;
 constexpr usize kHeaderCrcOffset = 12u;
 constexpr usize kInitialPayloadReserve = 4096u;
+constexpr usize kFieldActorWireBytes = 18u;
+constexpr usize kBattleEnemyWireBytes = 44u;
+constexpr usize kPartyMemberMinWireBytes = 124u;
+constexpr usize kItemStackWireBytes = 7u;
 constexpr usize kPs1RawBlockSize = 0x10B0u;
 constexpr usize kPs1MemCardSizeBytes = 128u * 1024u;
 constexpr usize kPs1SaveFileBytes = 0x12B0u;
@@ -33,6 +37,24 @@ constexpr usize kPs1CardBlockBytes = 8192u;
 constexpr u64 kMsPerHour = 3600000u;
 constexpr u64 kMsPerMinute = 60000u;
 constexpr u64 kMsPerSecond = 1000u;
+
+struct DecodeBudget {
+    usize used = 0u;
+    usize limit = kMaxSaveDecodeBudgetBytes;
+
+    [[nodiscard]] bool Charge(usize bytes) noexcept {
+        if (bytes > limit - used) return false;
+        used += bytes;
+        return true;
+    }
+
+    [[nodiscard]] bool ChargeArray(usize count, usize elem_size) noexcept {
+        if (elem_size == 0u) return true;
+        if (count > (limit - used) / elem_size) return false;
+        used += count * elem_size;
+        return true;
+    }
+};
 
 void PutCount(std::vector<byte>& out, usize count) {
     AppendLe<u32>(out, static_cast<u32>(count));
@@ -121,9 +143,9 @@ void PutBytes(std::vector<byte>& out, const void* src, usize len) {
     return true;
 }
 
-[[nodiscard]] bool GetStr(ByteReader& r, Str& out) {
+[[nodiscard]] bool GetStr(ByteReader& r, Str& out, DecodeBudget& budget) {
     u32 len = 0u;
-    if (!GetU32(r, len) || len > r.Remaining()) return false;
+    if (!GetU32(r, len) || len > r.Remaining() || !budget.Charge(len)) return false;
     out.resize(len);
     for (u32 i = 0u; i < len; ++i) {
         u8 ch = 0u;
@@ -147,9 +169,10 @@ template <typename T> void PutVec(std::vector<byte>& out, const std::vector<T>& 
     for (const T x : v) AppendLe<T>(out, x);
 }
 
-template <typename T> [[nodiscard]] bool GetVec(ByteReader& r, std::vector<T>& v) {
+template <typename T> [[nodiscard]] bool GetVec(ByteReader& r, std::vector<T>& v, DecodeBudget& budget) {
     u32 count = 0u;
-    if (!GetU32(r, count) || static_cast<u64>(count) * sizeof(T) > static_cast<u64>(r.Remaining())) return false;
+    if (!GetU32(r, count) || static_cast<usize>(count) > r.Remaining() / sizeof(T)) return false;
+    if (!budget.ChargeArray(count, sizeof(T))) return false;
     v.resize(count);
     for (u32 i = 0u; i < count; ++i) {
         const auto val = r.Le<T>();
@@ -167,11 +190,13 @@ void PutBitset(std::vector<byte>& out, const DynamicBitset& bs) {
     }
 }
 
-[[nodiscard]] bool GetBitset(ByteReader& r, DynamicBitset& bs) {
+[[nodiscard]] bool GetBitset(ByteReader& r, DynamicBitset& bs, DecodeBudget& budget) {
     u32 bit_count = 0u;
     u32 set_count = 0u;
     if (!GetU32(r, bit_count) || !GetU32(r, set_count)) return false;
-    if (set_count > r.Remaining() / sizeof(u32)) return false;
+    if (bit_count > kMaxExtendedFlagBits || static_cast<usize>(set_count) > r.Remaining() / sizeof(u32)) return false;
+    const usize bitmap_bytes = (static_cast<usize>(bit_count) + 7u) / 8u;
+    if (!budget.Charge(bitmap_bytes) || !budget.ChargeArray(set_count, sizeof(u32))) return false;
     bs.clear();
     bs.resize(bit_count, false);
     for (u32 i = 0u; i < set_count; ++i) {
@@ -196,7 +221,7 @@ void PutFlagBank(std::vector<byte>& out, const FlagBank& f) {
     PutBitset(out, f.extended_flags);
 }
 
-[[nodiscard]] bool GetFlagBank(ByteReader& r, FlagBank& f) {
+[[nodiscard]] bool GetFlagBank(ByteReader& r, FlagBank& f, DecodeBudget& budget) {
     for (auto& row : f.scenario_rows) {
         if (!GetBytes(r, row.data(), row.size())) return false;
     }
@@ -213,8 +238,8 @@ void PutFlagBank(std::vector<byte>& out, const FlagBank& f) {
         if (!GetU32(r, w)) return false;
     }
     if (!GetU32(r, f.found_genes)) return false;
-    if (!GetVec(r, f.masters_met) || !GetVec(r, f.masters_apprenticed)) return false;
-    return GetBitset(r, f.extended_flags);
+    if (!GetVec(r, f.masters_met, budget) || !GetVec(r, f.masters_apprenticed, budget)) return false;
+    return GetBitset(r, f.extended_flags, budget);
 }
 
 void PutMember(std::vector<byte>& out, const PartyMember& m) {
@@ -239,6 +264,7 @@ void PutMember(std::vector<byte>& out, const PartyMember& m) {
     PutI32(out, m.fatigue);
     out.push_back(byte{m.master_id});
     out.push_back(byte{m.master_level});
+    PutBool(out, m.master_special_reward_claimed);
     PutVec(out, m.equip_slots);
     PutVec(out, m.learned_abilities);
     PutVec(out, m.learned_enemy_skills);
@@ -253,15 +279,17 @@ void PutMember(std::vector<byte>& out, const PartyMember& m) {
         !GetI64(r, m.willpower)) {
         return false;
     }
-    return GetU32(r, m.status_mask) && GetI32(r, m.fatigue) && GetU8(r, m.master_id) && GetU8(r, m.master_level);
+    return GetU32(r, m.status_mask) && GetI32(r, m.fatigue) && GetU8(r, m.master_id) && GetU8(r, m.master_level) &&
+           GetBool(r, m.master_special_reward_claimed);
 }
 
-[[nodiscard]] bool GetMember(ByteReader& r, PartyMember& m) {
-    if (!GetU32(r, m.character_id) || !GetStr(r, m.name) || !GetU8(r, m.age_stage)) return false;
+[[nodiscard]] bool GetMember(ByteReader& r, PartyMember& m, DecodeBudget& budget) {
+    if (!GetU32(r, m.character_id) || !GetStr(r, m.name, budget) || !GetU8(r, m.age_stage)) return false;
     if (!GetBool(r, m.joined) || !GetBool(r, m.active) || !GetBool(r, m.is_leader)) return false;
     if (!GetU32(r, m.level) || !GetU64(r, m.exp)) return false;
-    if (!GetMemberStats(r, m) || !GetVec(r, m.equip_slots)) return false;
-    if (!GetVec(r, m.learned_abilities) || !GetVec(r, m.learned_enemy_skills) || !GetVec(r, m.spliced_genes)) {
+    if (!GetMemberStats(r, m) || !GetVec(r, m.equip_slots, budget)) return false;
+    if (!GetVec(r, m.learned_abilities, budget) || !GetVec(r, m.learned_enemy_skills, budget) ||
+        !GetVec(r, m.spliced_genes, budget)) {
         return false;
     }
     return GetBool(r, m.dragon_transformed) && GetU16(r, m.dragon_form_id);
@@ -295,9 +323,10 @@ void PutField(std::vector<byte>& out, const FieldState& f) {
     }
 }
 
-[[nodiscard]] bool GetFieldActors(ByteReader& r, std::vector<FieldActor>& actors) {
+[[nodiscard]] bool GetFieldActors(ByteReader& r, std::vector<FieldActor>& actors, DecodeBudget& budget) {
     u32 count = 0u;
-    if (!GetU32(r, count) || count > r.Remaining()) return false;
+    if (!GetU32(r, count) || static_cast<usize>(count) > r.Remaining() / kFieldActorWireBytes) return false;
+    if (!budget.ChargeArray(count, sizeof(FieldActor))) return false;
     actors.resize(count);
     for (auto& a : actors) {
         if (!GetU16(r, a.actor_id) || !GetI32(r, a.x_fixed) || !GetI32(r, a.y_fixed) || !GetI32(r, a.z_fixed)) {
@@ -310,8 +339,8 @@ void PutField(std::vector<byte>& out, const FieldState& f) {
     return true;
 }
 
-[[nodiscard]] bool GetField(ByteReader& r, FieldState& f) {
-    if (!GetU16(r, f.area_id) || !GetStr(r, f.area_slug)) return false;
+[[nodiscard]] bool GetField(ByteReader& r, FieldState& f, DecodeBudget& budget) {
+    if (!GetU16(r, f.area_id) || !GetStr(r, f.area_slug, budget)) return false;
     if (!GetI32(r, f.player_x_fixed) || !GetI32(r, f.player_y_fixed) || !GetI32(r, f.player_z_fixed)) return false;
     if (!GetU8(r, f.player_facing) || !GetF32(r, f.camera_yaw_deg) || !GetU16(r, f.camera_angle_12bit)) return false;
     if (!GetU32(r, f.encounter_gauge) || !GetU32(r, f.step_counter)) return false;
@@ -319,7 +348,7 @@ void PutField(std::vector<byte>& out, const FieldState& f) {
         !GetU8(r, f.return_pending)) {
         return false;
     }
-    return GetFieldActors(r, f.actors);
+    return GetFieldActors(r, f.actors, budget);
 }
 
 void PutBattle(std::vector<byte>& out, const BattleState& b) {
@@ -348,9 +377,10 @@ void PutBattle(std::vector<byte>& out, const BattleState& b) {
     }
 }
 
-[[nodiscard]] bool GetBattleEnemy(ByteReader& r, BattleEnemy& e) {
-    return GetU16(r, e.enemy_id) && GetStr(r, e.name) && GetI64(r, e.hp) && GetI64(r, e.max_hp) && GetI64(r, e.ap) &&
-           GetI64(r, e.max_ap) && GetU32(r, e.status_mask) && GetU8(r, e.ai_phase) && GetBool(r, e.alive);
+[[nodiscard]] bool GetBattleEnemy(ByteReader& r, BattleEnemy& e, DecodeBudget& budget) {
+    return GetU16(r, e.enemy_id) && GetStr(r, e.name, budget) && GetI64(r, e.hp) && GetI64(r, e.max_hp) &&
+           GetI64(r, e.ap) && GetI64(r, e.max_ap) && GetU32(r, e.status_mask) && GetU8(r, e.ai_phase) &&
+           GetBool(r, e.alive);
 }
 
 [[nodiscard]] bool GetBattleHeader(ByteReader& r, BattleState& b) {
@@ -358,15 +388,16 @@ void PutBattle(std::vector<byte>& out, const BattleState& b) {
            GetU8(r, b.active_actor_index) && GetU8(r, b.command_cursor) && GetU8(r, b.target_cursor);
 }
 
-[[nodiscard]] bool GetBattle(ByteReader& r, BattleState& b) {
+[[nodiscard]] bool GetBattle(ByteReader& r, BattleState& b, DecodeBudget& budget) {
     if (!GetBattleHeader(r, b)) return false;
     if (!GetU64(r, b.pending_exp) || !GetU64(r, b.pending_zenny)) return false;
-    if (!GetVec(r, b.pending_drops) || !GetVec(r, b.turn_queue)) return false;
+    if (!GetVec(r, b.pending_drops, budget) || !GetVec(r, b.turn_queue, budget)) return false;
     u32 count = 0u;
-    if (!GetU32(r, count) || count > r.Remaining()) return false;
+    if (!GetU32(r, count) || static_cast<usize>(count) > r.Remaining() / kBattleEnemyWireBytes) return false;
+    if (!budget.ChargeArray(count, sizeof(BattleEnemy))) return false;
     b.enemies.resize(count);
     for (auto& e : b.enemies) {
-        if (!GetBattleEnemy(r, e)) return false;
+        if (!GetBattleEnemy(r, e, budget)) return false;
     }
     return true;
 }
@@ -384,7 +415,7 @@ void PutVm(std::vector<byte>& out, const ScriptVmState& vm) {
     AppendLe<u32>(out, vm.active_dialogue_cursor);
 }
 
-[[nodiscard]] bool GetVm(ByteReader& r, ScriptVmState& vm) {
+[[nodiscard]] bool GetVm(ByteReader& r, ScriptVmState& vm, DecodeBudget& budget) {
     if (!GetU16(r, vm.scenario_id) || !GetU8(r, vm.scene_step) || !GetU8(r, vm.scene_substep) ||
         !GetU16(r, vm.scene_event_timer)) {
         return false;
@@ -393,11 +424,11 @@ void PutVm(std::vector<byte>& out, const ScriptVmState& vm) {
         if (!GetI32(r, v)) return false;
     }
     if (!GetU32(r, vm.vm_pc) || !GetU32(r, vm.vm_wait_ticks)) return false;
-    if (!GetVec(r, vm.vm_call_stack)) return false;
+    if (!GetVec(r, vm.vm_call_stack, budget)) return false;
     return GetU32(r, vm.active_dialogue_id) && GetU32(r, vm.active_dialogue_cursor);
 }
 
-[[nodiscard]] bool GetConfigAndFlags(ByteReader& r, SaveGame& game) {
+[[nodiscard]] bool GetConfigAndFlags(ByteReader& r, SaveGame& game, DecodeBudget& budget) {
     u8 msg_spd = 0u;
     if (!GetU8(r, msg_spd) || !GetU8(r, game.config.window_style) || !GetU8(r, game.config.window_clut) ||
         !GetBool(r, game.config.mono_sound) || !GetBool(r, game.config.autorun) ||
@@ -406,11 +437,11 @@ void PutVm(std::vector<byte>& out, const ScriptVmState& vm) {
         return false;
     }
     game.config.message_speed = static_cast<i8>(msg_spd);
-    return GetFlagBank(r, game.flags);
+    return GetFlagBank(r, game.flags, budget);
 }
 
-[[nodiscard]] bool GetMetaAndConfig(ByteReader& r, SaveGame& game) {
-    if (!GetU8(r, game.game_mode) || !GetU8(r, game.return_mode) || !GetStr(r, game.hero_name) ||
+[[nodiscard]] bool GetMetaAndConfig(ByteReader& r, SaveGame& game, DecodeBudget& budget) {
+    if (!GetU8(r, game.game_mode) || !GetU8(r, game.return_mode) || !GetStr(r, game.hero_name, budget) ||
         !GetU64(r, game.tick_count) || !GetU64(r, game.save_count)) {
         return false;
     }
@@ -421,7 +452,7 @@ void PutVm(std::vector<byte>& out, const ScriptVmState& vm) {
     if (!GetU32(r, game.rng.retail_seed) || !GetU64(r, game.rng.sideband_seed) || !GetU8(r, game.rng.rng_mode)) {
         return false;
     }
-    return GetConfigAndFlags(r, game);
+    return GetConfigAndFlags(r, game, budget);
 }
 
 [[nodiscard]] bool GetProgression(ByteReader& r, Progression& prog) {
@@ -439,24 +470,29 @@ void PutVm(std::vector<byte>& out, const ScriptVmState& vm) {
     return true;
 }
 
-[[nodiscard]] bool GetPartyAndInventory(ByteReader& r, SaveGame& game) {
+[[nodiscard]] bool GetPartyAndInventory(ByteReader& r, SaveGame& game, DecodeBudget& budget) {
     u32 party_count = 0u;
-    if (!GetU32(r, party_count) || party_count > r.Remaining()) return false;
-    game.party.resize(party_count);
-    for (auto& m : game.party) {
-        if (!GetMember(r, m)) return false;
-    }
-    u32 stack_count = 0u;
-    if (!GetI64(r, game.inventory.zenny) || !GetU32(r, stack_count) || stack_count > r.Remaining()) {
+    if (!GetU32(r, party_count) || static_cast<usize>(party_count) > r.Remaining() / kPartyMemberMinWireBytes) {
         return false;
     }
+    if (!budget.ChargeArray(party_count, sizeof(PartyMember))) return false;
+    game.party.resize(party_count);
+    for (auto& m : game.party) {
+        if (!GetMember(r, m, budget)) return false;
+    }
+    u32 stack_count = 0u;
+    if (!GetI64(r, game.inventory.zenny) || !GetU32(r, stack_count) ||
+        static_cast<usize>(stack_count) > r.Remaining() / kItemStackWireBytes) {
+        return false;
+    }
+    if (!budget.ChargeArray(stack_count, sizeof(ItemStack))) return false;
     game.inventory.stacks.resize(stack_count);
     for (auto& st : game.inventory.stacks) {
         if (!GetU16(r, st.item_id) || !GetU8(r, st.category) || !GetI32(r, st.quantity)) {
             return false;
         }
     }
-    return GetVec(r, game.inventory.vital_items) && GetVec(r, game.inventory.ability_stock);
+    return GetVec(r, game.inventory.vital_items, budget) && GetVec(r, game.inventory.ability_stock, budget);
 }
 
 [[nodiscard]] SaveError MapArchiveError(io::SaveArchiveError err) noexcept {
@@ -558,6 +594,7 @@ std::vector<byte> SerializeSaveGame(const SaveGame& game) {
 }
 
 Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes) {
+    if (bytes.size() > kMaxWorldSnapshotBytes) return std::unexpected(SaveError::Malformed);
     if (bytes.size() < kHeaderBytes) return std::unexpected(SaveError::Truncated);
     const u32 magic = ::core::LoadLe<u32>(bytes.data() + 0u);
     const u32 version = ::core::LoadLe<u32>(bytes.data() + kHeaderVersionOffset);
@@ -566,7 +603,7 @@ Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes) {
 
     if (magic != kWorldSnapshotMagic) return std::unexpected(SaveError::InvalidMagic);
     if (version != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
-    if (static_cast<u64>(kHeaderBytes) + static_cast<u64>(payload_len) != static_cast<u64>(bytes.size())) {
+    if (static_cast<usize>(payload_len) != bytes.size() - kHeaderBytes) {
         return std::unexpected(SaveError::Truncated);
     }
 
@@ -574,9 +611,11 @@ Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes) {
     if (::core::Crc32(payload) != expected_crc) return std::unexpected(SaveError::ChecksumMismatch);
 
     ByteReader r{payload};
+    DecodeBudget budget{};
     SaveGame game{};
-    if (!GetMetaAndConfig(r, game) || !GetProgression(r, game.progression) || !GetPartyAndInventory(r, game) ||
-        !GetField(r, game.field) || !GetBattle(r, game.battle) || !GetVm(r, game.vm) || r.Remaining() != 0u) {
+    if (!GetMetaAndConfig(r, game, budget) || !GetProgression(r, game.progression) ||
+        !GetPartyAndInventory(r, game, budget) || !GetField(r, game.field, budget) ||
+        !GetBattle(r, game.battle, budget) || !GetVm(r, game.vm, budget) || r.Remaining() != 0u) {
         return std::unexpected(SaveError::Malformed);
     }
     return game;
@@ -606,6 +645,7 @@ Expected<SaveGame, SaveError> ArchiveFormat::LoadFromSlot(const io::ISaveSlotSto
     if (!rec) return std::unexpected(SaveError::SlotNotFound);
     auto decompressed = io::ZstdDecompress(ByteSpan{rec->payload});
     if (!decompressed) return std::unexpected(SaveError::CompressionError);
+    if (decompressed->size() > kMaxWorldSnapshotBytes) return std::unexpected(SaveError::Malformed);
     return DeserializeSaveGame(ByteSpan{*decompressed});
 }
 
@@ -628,6 +668,7 @@ Expected<SaveGame, SaveError> ArchiveFormat::Decode(ByteSpan archive_bytes, StrV
 
     auto decompressed = io::ZstdDecompress(ByteSpan{target->payload});
     if (!decompressed) return std::unexpected(SaveError::CompressionError);
+    if (decompressed->size() > kMaxWorldSnapshotBytes) return std::unexpected(SaveError::Malformed);
     return DeserializeSaveGame(ByteSpan{*decompressed});
 }
 
@@ -725,6 +766,7 @@ PartyMember CapturePartyMember(const party::Character& ch, bool is_leader, bool 
     pm.status_mask = ch.ailments.mask | ch.condition.status_mask;
     pm.fatigue = ch.condition.fatigue;
     pm.master_id = kNoMasterSentinel;
+    pm.master_special_reward_claimed = ch.apprenticeship.special_reward_claimed;
     if (ch.apprenticeship.current_master.has_value()) {
         pm.master_id = static_cast<u8>(*ch.apprenticeship.current_master);
         pm.master_level = static_cast<u8>(std::min<u32>(ch.apprenticeship.levels_under_master, kMaxMasterLevelByte));
@@ -777,6 +819,7 @@ CharacterId RestorePartyMember(const PartyMember& pm, party::PartyRoster& roster
     ch.condition.fatigue = pm.fatigue;
     ch.condition.willpower = pm.willpower;
     ch.condition.joined = pm.joined;
+    ch.apprenticeship.special_reward_claimed = pm.master_special_reward_claimed;
     if (pm.master_id < party::kMasterCount) {
         ch.apprenticeship.current_master = static_cast<party::MasterId>(pm.master_id);
         ch.apprenticeship.levels_under_master = pm.master_level;
@@ -823,11 +866,14 @@ void CapturePartyRoster(const party::PartyRoster& roster, SaveGame& out_game) {
 
 void RestorePartyRoster(const SaveGame& game, party::PartyRoster& out_roster, party::Inventory& out_inventory,
                         const GameContent* content) {
-    out_roster = {};
+    party::PartyRoster tmp_roster{};
+    party::Inventory tmp_inventory = out_inventory;
     for (usize i = 0u; i < game.party.size(); ++i) {
-        (void)RestorePartyMember(game.party[i], out_roster, out_inventory, content, i);
+        (void)RestorePartyMember(game.party[i], tmp_roster, tmp_inventory, content, i);
     }
-    (void)out_roster.ResolveAllDirtyStats();
+    (void)tmp_roster.ResolveAllDirtyStats();
+    out_roster = std::move(tmp_roster);
+    out_inventory = std::move(tmp_inventory);
 }
 
 void CaptureInventory(const party::Inventory& inventory, const GameContent* content, SaveGame& out_game) {
@@ -851,13 +897,15 @@ void CaptureInventory(const party::Inventory& inventory, const GameContent* cont
 }
 
 void RestoreInventory(const SaveGame& game, party::Inventory& out_inventory) {
-    out_inventory.currency = game.inventory.zenny;
-    out_inventory.stacks.clear();
+    party::Inventory tmp_inventory = out_inventory;
+    tmp_inventory.currency = game.inventory.zenny;
+    tmp_inventory.stacks.clear();
     for (const auto& st : game.inventory.stacks) {
         if (st.quantity <= 0) continue;
         const ::core::StrID key(std::format("item.{}.{}", st.category, st.item_id));
-        (void)party::AddStack(out_inventory, key, st.quantity);
+        (void)party::AddStack(tmp_inventory, key, st.quantity);
     }
+    out_inventory = std::move(tmp_inventory);
 }
 
 void CaptureFlagsAndClock(const bof3::core::Flags& flags, const bof3::core::PlayClock::State& clock,
@@ -883,28 +931,34 @@ void CaptureFlagsAndClock(const bof3::core::Flags& flags, const bof3::core::Play
 
 void RestoreFlagsAndClock(const SaveGame& game, bof3::core::Flags& out_flags, bof3::core::PlayClock::State& out_clock,
                           ScenarioState* out_scenario) {
-    out_flags.ClearAll();
+    bof3::core::Flags tmp_flags = out_flags;
+    tmp_flags.ClearAll();
     for (const usize bit : game.flags.extended_flags) {
-        out_flags.Set(static_cast<u32>(bit));
+        tmp_flags.Set(static_cast<u32>(bit));
     }
-    out_clock.play_clock = bof3::core::PlayClock::Time{
+    bof3::core::PlayClock::State tmp_clock = out_clock;
+    tmp_clock.play_clock = bof3::core::PlayClock::Time{
         .hours = game.play_clock.hours,
         .minutes = game.play_clock.minutes,
         .seconds = game.play_clock.seconds,
         .thirtieths = game.play_clock.thirtieths,
     };
     if (out_scenario != nullptr) {
-        out_scenario->scenario_id = static_cast<i32>(game.vm.scenario_id);
-        out_scenario->step = static_cast<i32>(game.vm.scene_step);
-        out_scenario->sub_step = game.vm.scene_substep;
-        out_scenario->timer = game.vm.scene_event_timer;
-        if (out_scenario->variables.size() < game.vm.script_vars.size()) {
-            out_scenario->variables.resize(game.vm.script_vars.size(), 0);
+        ScenarioState tmp_scenario = *out_scenario;
+        tmp_scenario.scenario_id = static_cast<i32>(game.vm.scenario_id);
+        tmp_scenario.step = static_cast<i32>(game.vm.scene_step);
+        tmp_scenario.sub_step = game.vm.scene_substep;
+        tmp_scenario.timer = game.vm.scene_event_timer;
+        if (tmp_scenario.variables.size() < game.vm.script_vars.size()) {
+            tmp_scenario.variables.resize(game.vm.script_vars.size(), 0);
         }
         for (usize i = 0u; i < game.vm.script_vars.size(); ++i) {
-            out_scenario->variables[i] = game.vm.script_vars[i];
+            tmp_scenario.variables[i] = game.vm.script_vars[i];
         }
+        *out_scenario = std::move(tmp_scenario);
     }
+    out_flags = std::move(tmp_flags);
+    out_clock = tmp_clock;
 }
 
 } // namespace bof3::save

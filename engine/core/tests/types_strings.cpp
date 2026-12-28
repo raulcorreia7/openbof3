@@ -164,4 +164,69 @@ TEST_CASE("types_strings: test_string_interner_multithreaded") {
     REQUIRE_MESSAGE(GlobalInterner().Resolve(gid) == "engine.core.global_test_key", "global_interner resolve failed");
 }
 
+TEST_CASE("types_strings: test_string_interner_hash_collision_no_aliasing") {
+    // 8-byte preimage whose 64-bit FNV-1a hash is exactly 0; appending NULs before "A" produces distinct
+    // strings with identical non-zero 64-bit FNV-1a hashes.
+    const StrView zero_hash("\xd5\x6b\xb9\x53\x42\x87\x08\x36", 8);
+    const StrView s1("\xd5\x6b\xb9\x53\x42\x87\x08\x36"
+                     "A",
+                     9);
+    const StrView s2("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00"
+                     "A",
+                     10);
+    const StrView s3("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00\x00"
+                     "A",
+                     11);
+
+    REQUIRE(HashStr64(zero_hash) == 0u);
+    REQUIRE(HashStr64(s1) != 0u);
+    REQUIRE(HashStr64(s1) == HashStr64(s2));
+    REQUIRE(HashStr64(s2) == HashStr64(s3));
+
+    StringInterner interner{usize{1} * 1024 * 1024};
+    const StrID id1 = interner.Intern(s1);
+    const StrID id2 = interner.Intern(s2);
+    const StrID id3 = interner.Intern(s3);
+    const StrID id0 = interner.Intern(zero_hash);
+
+    CHECK_FALSE(id1.empty());
+    CHECK_FALSE(id2.empty());
+    CHECK_FALSE(id3.empty());
+    CHECK_FALSE(id0.empty());
+    CHECK(id1 != id2);
+    CHECK(id2 != id3);
+    CHECK(id1 != id3);
+    CHECK(id0 != id1);
+
+    CHECK(interner.Resolve(id1).View() == s1);
+    CHECK(interner.Resolve(id2).View() == s2);
+    CHECK(interner.Resolve(id3).View() == s3);
+    CHECK(interner.Resolve(id0).View() == zero_hash);
+
+    // Re-interning colliding strings returns their exact canonical StrIDs idempotently.
+    CHECK(interner.Intern(s1) == id1);
+    CHECK(interner.Intern(s2) == id2);
+    CHECK(interner.Intern(s3) == id3);
+    CHECK(interner.Intern(zero_hash) == id0);
+    CHECK(interner.Count() == 4u);
+}
+
+TEST_CASE("types_strings: ascii helpers") {
+    static_assert(IsAsciiSpace(' ') && IsAsciiSpace('\t') && IsAsciiSpace('\r') && IsAsciiSpace('\n'));
+    static_assert(IsAsciiSpace('\v') && IsAsciiSpace('\f') && !IsAsciiSpace('a'));
+    static_assert(IsAsciiDigit('0') && IsAsciiDigit('9') && !IsAsciiDigit('a'));
+    static_assert(IsAsciiAlpha('a') && IsAsciiAlpha('Z') && !IsAsciiAlpha('5'));
+    static_assert(IsAsciiHex('0') && IsAsciiHex('9') && IsAsciiHex('a') && IsAsciiHex('F') && !IsAsciiHex('g'));
+    static_assert(ToLowerAscii('A') == 'a' && ToLowerAscii('z') == 'z' && ToLowerAscii('!') == '!');
+    static_assert(ToUpperAscii('a') == 'A' && ToUpperAscii('Z') == 'Z' && ToUpperAscii('9') == '9');
+    static_assert(TrimAscii(" \t\r\nhello world \f\v ") == "hello world");
+    static_assert(TrimAscii("   \t\n").empty());
+    static_assert(EqualsIgnoreCaseAscii("EngineCore", "enginecore"));
+    static_assert(!EqualsIgnoreCaseAscii("EngineCore", "engine"));
+    static_assert(!EqualsIgnoreCaseAscii("EngineCore", "enginecorx"));
+
+    CHECK(ToLowerAscii("HeLLo-123\xC3\xA9") == "hello-123\xC3\xA9");
+    CHECK(ToUpperAscii("HeLLo-123\xC3\xA9") == "HELLO-123\xC3\xA9");
+}
+
 } // namespace

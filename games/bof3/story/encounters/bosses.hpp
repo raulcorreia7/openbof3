@@ -93,7 +93,7 @@ enum class BossFlag : u32 {
 }
 
 struct BossPartDesc {
-    StrView name{};
+    Str name{};
     u16 scene_record = 0u;
     u8 script_id = 0u;
     bool targetable = true;
@@ -155,8 +155,8 @@ void TickBoss(const BossEncounter& program, BossState& ctx);
 
 struct BossEncounter {
     u32 boss_id = 0u;
-    StrView name{};
-    StrView display_name{};
+    Str name{};
+    Str display_name{};
     u8 part_count = 1u;
     std::array<BossPartDesc, kMaxBossParts> parts{};
     bool has_retreat_hp = false;
@@ -165,6 +165,8 @@ struct BossEncounter {
     bool has_spin_defeat = false;
     bool emits_overlay_prims = false;
     u16 restore_scene_record = 0u;
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     void (*on_init)(const BossEncounter& program, BossState& ctx) = InitBoss;
     void (*on_event)(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
                      u16 ability_id) = OnBossEvent;

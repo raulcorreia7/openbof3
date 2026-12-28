@@ -7,6 +7,21 @@ namespace bof3 {
 using namespace ::core;
 namespace {
 
+using internal::CookedReader;
+
+constexpr usize kMinFieldClauseWireBytes = 5u;
+constexpr usize kMinMusicZoneWireBytes = 32u;
+constexpr usize kMinMusicVariationWireBytes = 6u;
+constexpr usize kMinTileAnimFrameWireBytes = 8u;
+constexpr usize kMinCellPatchWireBytes = 48u;
+constexpr usize kMinTileAnimWireBytes = 24u;
+constexpr usize kMinAreaModelWireBytes = 8u;
+constexpr usize kMinAreaModelQuadWireBytes = 96u;
+constexpr usize kMinRenderImageWireBytes = 32u;
+constexpr usize kMinMapQuadWireBytes = 56u;
+constexpr usize kMinPlacementWireBytes = 64u;
+constexpr usize kMinEnemyWireBytes = 64u;
+
 void WritePlacement(std::vector<byte>& out, const Placement& p) {
     AppendLe<u64>(out, p.item_proto_id);
     internal::WriteOptUsize(out, p.message_index);
@@ -41,10 +56,10 @@ void WritePlacement(std::vector<byte>& out, const Placement& p) {
     internal::WriteU8(out, p.direction);
 }
 
-bool ReadPlacementRoutes(ByteReader& r, Placement& p) {
+bool ReadPlacementRoutes(CookedReader& r, Placement& p) {
     u32 nw = 0u;
     if (!internal::ReadU64(r, p.item_proto_id) || !internal::ReadOptUsize(r, p.message_index) ||
-        !internal::ReadCount<u32>(r, nw)) {
+        !internal::ReadCount<Vec2>(r, nw, internal::kMaxReasonableCount, sizeof(f32) * 2u)) {
         return false;
     }
     p.waypoints.resize(nw);
@@ -52,7 +67,9 @@ bool ReadPlacementRoutes(ByteReader& r, Placement& p) {
         if (!internal::ReadVec2(r, wp)) return false;
     }
     u32 ng = 0u;
-    if (!internal::ReadCount<u32>(r, ng)) return false;
+    if (!internal::ReadCount<FieldClause>(r, ng, internal::kMaxReasonableCount, kMinFieldClauseWireBytes)) {
+        return false;
+    }
     p.guard.clauses.resize(ng);
     for (FieldClause& cl : p.guard.clauses) {
         if (!internal::ReadU16Vec(r, cl.keys) || !internal::ReadBool(r, cl.negate)) return false;
@@ -60,7 +77,7 @@ bool ReadPlacementRoutes(ByteReader& r, Placement& p) {
     return true;
 }
 
-bool ReadPlacementBody(ByteReader& r, Placement& p) {
+bool ReadPlacementBody(CookedReader& r, Placement& p) {
     return internal::ReadClip(r, p.motion) && internal::ReadRenderImage(r, p.image) &&
            internal::ReadRenderImage(r, p.opened) && internal::ReadU32(r, p.id) && internal::ReadU32(r, p.sprite) &&
            internal::ReadU32(r, p.value) && internal::ReadF32(r, p.speed) && internal::ReadF32(r, p.pause_seconds) &&
@@ -68,7 +85,7 @@ bool ReadPlacementBody(ByteReader& r, Placement& p) {
            internal::ReadVec2(r, p.half_extent);
 }
 
-bool ReadPlacementFlags(ByteReader& r, Placement& p) {
+bool ReadPlacementFlags(CookedReader& r, Placement& p) {
     bool has_model = false;
     if (!internal::ReadBool(r, has_model)) return false;
     if (has_model) {
@@ -89,7 +106,7 @@ bool ReadPlacementFlags(ByteReader& r, Placement& p) {
     return true;
 }
 
-bool ReadPlacement(ByteReader& r, Placement& p) {
+bool ReadPlacement(CookedReader& r, Placement& p) {
     return ReadPlacementRoutes(r, p) && ReadPlacementBody(r, p) && ReadPlacementFlags(r, p);
 }
 
@@ -97,7 +114,7 @@ void WriteCornerArray(std::vector<byte>& out, const std::array<f32, kQuadCornerC
     for (const f32 v : arr) internal::WriteF32(out, v);
 }
 
-bool ReadCornerArray(ByteReader& r, std::array<f32, kQuadCornerCount>& arr) noexcept {
+bool ReadCornerArray(CookedReader& r, std::array<f32, kQuadCornerCount>& arr) noexcept {
     for (f32& v : arr) {
         if (!internal::ReadF32(r, v)) return false;
     }
@@ -177,14 +194,16 @@ void WriteFieldMapGeometry(std::vector<byte>& out, const FieldMap& area) {
     for (const sim::RenderImage& img : area.model_textures) internal::WriteRenderImage(out, img);
 }
 
-bool ReadMusicZones(ByteReader& r, std::vector<MusicZone>& zones) {
+bool ReadMusicZones(CookedReader& r, std::vector<MusicZone>& zones) {
     u32 n = 0u;
-    if (!internal::ReadCount<u32>(r, n)) return false;
+    if (!internal::ReadCount<MusicZone>(r, n, internal::kMaxReasonableCount, kMinMusicZoneWireBytes)) return false;
     zones.resize(n);
     for (MusicZone& z : zones) {
         u32 nv = 0u;
         if (!internal::ReadVec2(r, z.start) || !internal::ReadVec2(r, z.end) || !internal::ReadU32(r, z.room) ||
-            !internal::ReadU32(r, z.music) || !internal::ReadCount<u32>(r, nv)) {
+            !internal::ReadU32(r, z.music) ||
+            !internal::ReadCount<std::pair<u16, u32>>(r, nv, internal::kMaxReasonableCount,
+                                                      kMinMusicVariationWireBytes)) {
             return false;
         }
         z.variations.resize(nv);
@@ -196,7 +215,7 @@ bool ReadMusicZones(ByteReader& r, std::vector<MusicZone>& zones) {
     return true;
 }
 
-bool ReadCellPatchEntry(ByteReader& r, CellPatch& cp) noexcept {
+bool ReadCellPatchEntry(CookedReader& r, CellPatch& cp) noexcept {
     u16 flags_raw = 0u;
     u16 false_flags_raw = 0u;
     if (!internal::ReadU8(r, cp.x) || !internal::ReadU8(r, cp.y) || !internal::ReadU16(r, cp.gate) ||
@@ -212,11 +231,13 @@ bool ReadCellPatchEntry(ByteReader& r, CellPatch& cp) noexcept {
     return true;
 }
 
-bool ReadTileAnimEntry(ByteReader& r, TileAnimation& a) {
+bool ReadTileAnimEntry(CookedReader& r, TileAnimation& a) {
     u32 nf = 0u;
     u8 gk = 0u;
-    if (!internal::ReadU32(r, a.slot) || !internal::ReadU32(r, a.period) || !internal::ReadCount<u32>(r, nf))
+    if (!internal::ReadU32(r, a.slot) || !internal::ReadU32(r, a.period) ||
+        !internal::ReadCount<std::pair<u32, u32>>(r, nf, internal::kMaxReasonableCount, kMinTileAnimFrameWireBytes)) {
         return false;
+    }
     a.frames.resize(nf);
     for (auto& [end_step, slot] : a.frames) {
         if (!internal::ReadU32(r, end_step) || !internal::ReadU32(r, slot)) return false;
@@ -229,15 +250,15 @@ bool ReadTileAnimEntry(ByteReader& r, TileAnimation& a) {
     return true;
 }
 
-bool ReadMapPatchesAndAnims(ByteReader& r, FieldMap& area) {
+bool ReadMapPatchesAndAnims(CookedReader& r, FieldMap& area) {
     u32 np = 0u;
-    if (!internal::ReadCount<u32>(r, np)) return false;
+    if (!internal::ReadCount<CellPatch>(r, np, internal::kMaxReasonableCount, kMinCellPatchWireBytes)) return false;
     area.cell_patches.resize(np);
     for (CellPatch& cp : area.cell_patches) {
         if (!ReadCellPatchEntry(r, cp)) return false;
     }
     u32 na = 0u;
-    if (!internal::ReadCount<u32>(r, na)) return false;
+    if (!internal::ReadCount<TileAnimation>(r, na, internal::kMaxReasonableCount, kMinTileAnimWireBytes)) return false;
     area.animations.resize(na);
     for (TileAnimation& a : area.animations) {
         if (!ReadTileAnimEntry(r, a)) return false;
@@ -245,7 +266,7 @@ bool ReadMapPatchesAndAnims(ByteReader& r, FieldMap& area) {
     return true;
 }
 
-bool ReadAreaModelQuad(ByteReader& r, AreaModelQuad& q) noexcept {
+bool ReadAreaModelQuad(CookedReader& r, AreaModelQuad& q) noexcept {
     for (Vec3& v : q.vertices) {
         if (!internal::ReadVec3(r, v)) return false;
     }
@@ -256,13 +277,15 @@ bool ReadAreaModelQuad(ByteReader& r, AreaModelQuad& q) noexcept {
     return internal::ReadU32(r, q.texture);
 }
 
-bool ReadAreaModels(ByteReader& r, FieldMap& area) {
+bool ReadAreaModels(CookedReader& r, FieldMap& area) {
     u32 nm = 0u;
-    if (!internal::ReadCount<u32>(r, nm)) return false;
+    if (!internal::ReadCount<AreaModel>(r, nm, internal::kMaxReasonableCount, kMinAreaModelWireBytes)) return false;
     area.models.resize(nm);
     for (AreaModel& m : area.models) {
         u32 nq = 0u;
-        if (!internal::ReadCount<u32>(r, nq)) return false;
+        if (!internal::ReadCount<AreaModelQuad>(r, nq, internal::kMaxReasonableCount, kMinAreaModelQuadWireBytes)) {
+            return false;
+        }
         m.quads.resize(nq);
         for (AreaModelQuad& q : m.quads) {
             if (!ReadAreaModelQuad(r, q)) return false;
@@ -273,7 +296,9 @@ bool ReadAreaModels(ByteReader& r, FieldMap& area) {
         }
     }
     u32 nt = 0u;
-    if (!internal::ReadCount<u32>(r, nt)) return false;
+    if (!internal::ReadCount<sim::RenderImage>(r, nt, internal::kMaxReasonableCount, kMinRenderImageWireBytes)) {
+        return false;
+    }
     area.model_textures.resize(nt);
     for (sim::RenderImage& img : area.model_textures) {
         if (!internal::ReadRenderImage(r, img)) return false;
@@ -281,10 +306,10 @@ bool ReadAreaModels(ByteReader& r, FieldMap& area) {
     return true;
 }
 
-bool ReadFieldMapGeometry(ByteReader& r, FieldMap& area) {
+bool ReadFieldMapGeometry(CookedReader& r, FieldMap& area) {
     if (!ReadMusicZones(r, area.music_zones)) return false;
     u32 ng = 0u;
-    if (!internal::ReadCount<u32>(r, ng)) return false;
+    if (!internal::ReadCount<MapQuad>(r, ng, internal::kMaxReasonableCount, kMinMapQuadWireBytes)) return false;
     area.geometry.resize(ng);
     for (MapQuad& q : area.geometry) {
         for (Vec3& v : q.vertices) {
@@ -298,35 +323,36 @@ bool ReadFieldMapGeometry(ByteReader& r, FieldMap& area) {
     return ReadMapPatchesAndAnims(r, area) && internal::ReadU8Vec(r, area.tile_blend) && ReadAreaModels(r, area);
 }
 
-bool ReadFieldMapHeaderAndCells(ByteReader& r, FieldMap& area) {
+bool ReadFieldMapHeaderAndCells(CookedReader& r, FieldMap& area) {
     if (!(internal::ReadStr(r, area.area_id) && internal::ReadStr(r, area.display_name) &&
           internal::ReadU32(r, area.width) && internal::ReadU32(r, area.height) &&
           internal::ReadU32(r, area.decoded_cell_count) && internal::ReadU8Vec(r, area.tiles) &&
           internal::ReadU8Vec(r, area.cell_codes))) {
         return false;
     }
-    const auto read_cf = [](ByteReader& reader, CellFlags& cf) noexcept {
+    const auto read_cf = [](CookedReader& reader, CellFlags& cf) noexcept {
         u16 raw = 0u;
         if (!internal::ReadU16(reader, raw)) return false;
         cf = static_cast<CellFlags>(raw);
         return true;
     };
-    return internal::ReadVec(r, area.setup_lists, internal::ReadU8Vec) &&
-           internal::ReadVec(r, area.corner_heights, ReadCornerArray) &&
-           internal::ReadVec(r, area.lifted_corner_heights, ReadCornerArray) &&
-           internal::ReadVec(r, area.cell_flags, read_cf) && internal::ReadU16Vec(r, area.grid) &&
+    return internal::ReadVec(r, area.setup_lists, internal::ReadU8Vec, sizeof(u32)) &&
+           internal::ReadVec(r, area.corner_heights, ReadCornerArray, sizeof(f32) * kQuadCornerCount) &&
+           internal::ReadVec(r, area.lifted_corner_heights, ReadCornerArray, sizeof(f32) * kQuadCornerCount) &&
+           internal::ReadVec(r, area.cell_flags, read_cf, sizeof(u16)) && internal::ReadU16Vec(r, area.grid) &&
            internal::ReadU32Vec(r, area.colors);
 }
 
-bool ReadFieldMapEntitiesAndEncounters(ByteReader& r, FieldMap& area) {
-    return internal::ReadVec(r, area.placements, ReadPlacement) && internal::ReadStrVec(r, area.messages) &&
-           internal::ReadVec(r, area.message_choices, internal::ReadStrVec) &&
-           internal::ReadVec(r, area.units, internal::ReadEnemy) &&
-           internal::ReadVec(r, area.formations, internal::ReadU32Vec) &&
-           internal::ReadVec(r, area.scripted_formations, internal::ReadU32Vec);
+bool ReadFieldMapEntitiesAndEncounters(CookedReader& r, FieldMap& area) {
+    return internal::ReadVec(r, area.placements, ReadPlacement, kMinPlacementWireBytes) &&
+           internal::ReadStrVec(r, area.messages) &&
+           internal::ReadVec(r, area.message_choices, internal::ReadStrVec, sizeof(u32)) &&
+           internal::ReadVec(r, area.units, internal::ReadEnemy, kMinEnemyWireBytes) &&
+           internal::ReadVec(r, area.formations, internal::ReadU32Vec, sizeof(u32)) &&
+           internal::ReadVec(r, area.scripted_formations, internal::ReadU32Vec, sizeof(u32));
 }
 
-bool ReadFieldMapTail(ByteReader& r, FieldMap& area) {
+bool ReadFieldMapTail(CookedReader& r, FieldMap& area) {
     return internal::ReadU32Vec(r, area.formation_weights) && internal::ReadU32Vec(r, area.scripted_slots) &&
            internal::ReadBytes(r, area.atlas) && internal::ReadU32(r, area.atlas_width) &&
            internal::ReadU32(r, area.atlas_height) && internal::ReadVec4(r, area.clear_color) &&
@@ -379,7 +405,7 @@ std::vector<byte> EncodeFieldMap(const FieldMap& area) {
 }
 
 Expected<FieldMap, Str> DecodeFieldMap(ByteSpan bytes) {
-    ByteReader r(bytes);
+    CookedReader r(bytes);
     FieldMap area{};
     if (!ReadFieldMapHeaderAndCells(r, area)) return std::unexpected(Str{"corrupt field map header"});
     if (!ReadFieldMapEntitiesAndEncounters(r, area)) {

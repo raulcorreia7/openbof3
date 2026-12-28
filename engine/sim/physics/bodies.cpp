@@ -1,3 +1,5 @@
+#include <engine/core/hash.hpp>
+
 #include "internal.hpp"
 
 #include <algorithm>
@@ -5,6 +7,55 @@
 #include <cmath>
 
 namespace sim {
+
+namespace {
+
+void FnvMixBodyBytes(u64& h, const void* ptr, usize len) noexcept {
+    h = core::Fnv1a64Update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
+}
+
+[[nodiscard]] bool RigidBodyDescMatches(const RigidBodyDesc& a, const RigidBodyDesc& b) noexcept {
+    return a.kind == b.kind && a.shape == b.shape && a.half_extents.x == b.half_extents.x &&
+           a.half_extents.y == b.half_extents.y && a.half_extents.z == b.half_extents.z && a.radius == b.radius &&
+           a.half_height == b.half_height && a.density == b.density && a.layer == b.layer;
+}
+
+} // namespace
+
+#if defined(ENGINE_HAS_BOX3D)
+void PhysicsWorld::Impl::CreateBox3dRigidBody(u32 id, const RigidBodyDesc& desc) {
+    if (!b3World_IsValid(world)) return;
+    b3BodyDef bdef = b3DefaultBodyDef();
+    if (desc.kind == BodyKind::Static) {
+        bdef.type = b3_staticBody;
+    } else if (desc.kind == BodyKind::Kinematic) {
+        bdef.type = b3_kinematicBody;
+    } else {
+        bdef.type = b3_dynamicBody;
+    }
+    bdef.position = {desc.position.x, desc.position.y, desc.position.z};
+    bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
+    const b3BodyId bid = b3CreateBody(world, &bdef);
+
+    b3ShapeDef sdef = b3DefaultShapeDef();
+    sdef.density = desc.density;
+    if (desc.shape == ShapeKind::Sphere) {
+        const b3Sphere sphere{{0.0f, 0.0f, 0.0f}, std::max(desc.radius, kMinShapeExtent)};
+        (void)b3CreateSphereShape(bid, &sdef, &sphere);
+    } else if (desc.shape == ShapeKind::Capsule) {
+        const f32 hh = std::max(desc.half_height, kMinShapeExtent);
+        const b3Capsule cap{{0.0f, -hh, 0.0f}, {0.0f, hh, 0.0f}, std::max(desc.radius, kMinShapeExtent)};
+        (void)b3CreateCapsuleShape(bid, &sdef, &cap);
+    } else {
+        const b3BoxHull box = b3MakeBoxHull(std::max(desc.half_extents.x, kMinShapeExtent),
+                                            std::max(desc.half_extents.y, kMinShapeExtent),
+                                            std::max(desc.half_extents.z, kMinShapeExtent));
+        (void)b3CreateHullShape(bid, &sdef, &box.base);
+    }
+    bodies[id] = bid;
+    rigid_descs[id] = desc;
+}
+#endif
 
 #if !defined(ENGINE_HAS_BOX3D)
 namespace {
@@ -91,41 +142,137 @@ u32 PhysicsWorld::CreateRigidBody(const RigidBodyDesc& desc) {
     const u32 id = m_next_box_id++;
 #if defined(ENGINE_HAS_BOX3D)
     if (m_impl && b3World_IsValid(m_impl->world)) {
-        b3BodyDef bdef = b3DefaultBodyDef();
-        if (desc.kind == BodyKind::Static) {
-            bdef.type = b3_staticBody;
-        } else if (desc.kind == BodyKind::Kinematic) {
-            bdef.type = b3_kinematicBody;
-        } else {
-            bdef.type = b3_dynamicBody;
-        }
-        bdef.position = {desc.position.x, desc.position.y, desc.position.z};
-        bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
-        const b3BodyId bid = b3CreateBody(m_impl->world, &bdef);
-
-        b3ShapeDef sdef = b3DefaultShapeDef();
-        sdef.density = desc.density;
-        if (desc.shape == ShapeKind::Sphere) {
-            const b3Sphere sphere{{0.0f, 0.0f, 0.0f}, std::max(desc.radius, kMinShapeExtent)};
-            (void)b3CreateSphereShape(bid, &sdef, &sphere);
-        } else if (desc.shape == ShapeKind::Capsule) {
-            const f32 hh = std::max(desc.half_height, kMinShapeExtent);
-            const b3Capsule cap{{0.0f, -hh, 0.0f}, {0.0f, hh, 0.0f}, std::max(desc.radius, kMinShapeExtent)};
-            (void)b3CreateCapsuleShape(bid, &sdef, &cap);
-        } else {
-            const b3BoxHull box = b3MakeBoxHull(std::max(desc.half_extents.x, kMinShapeExtent),
-                                                std::max(desc.half_extents.y, kMinShapeExtent),
-                                                std::max(desc.half_extents.z, kMinShapeExtent));
-            (void)b3CreateHullShape(bid, &sdef, &box.base);
-        }
-        m_impl->bodies[id] = bid;
+        m_impl->CreateBox3dRigidBody(id, desc);
+        m_impl->rigid_body_ids.push_back(id);
     }
 #else
     if (m_impl) {
         m_impl->bodies[id] = FallbackBody{desc, desc.position, Vec3{0.0f, 0.0f, 0.0f}};
+        m_impl->rigid_body_ids.push_back(id);
     }
 #endif
     return id;
+}
+
+void PhysicsWorld::Impl::SnapshotRigidBodies(std::vector<RigidBodySnapshot>& out) const {
+    out.clear();
+    out.reserve(rigid_body_ids.size());
+#if defined(ENGINE_HAS_BOX3D)
+    for (const u32 id : rigid_body_ids) {
+        const auto bit = bodies.find(id);
+        const auto dit = rigid_descs.find(id);
+        if (bit == bodies.end() || dit == rigid_descs.end() || !b3Body_IsValid(bit->second)) continue;
+        const b3Pos p = b3Body_GetPosition(bit->second);
+        const b3Quat q = b3Body_GetRotation(bit->second);
+        const b3Vec3 lv = b3Body_GetLinearVelocity(bit->second);
+        const b3Vec3 av = b3Body_GetAngularVelocity(bit->second);
+        out.push_back(RigidBodySnapshot{
+            .id = id,
+            .desc = dit->second,
+            .position = Vec3{static_cast<f32>(p.x), static_cast<f32>(p.y), static_cast<f32>(p.z)},
+            .rotation = core::Vec4{q.v.x, q.v.y, q.v.z, q.s},
+            .linear_velocity = Vec3{lv.x, lv.y, lv.z},
+            .angular_velocity = Vec3{av.x, av.y, av.z},
+            .awake = b3Body_IsAwake(bit->second),
+        });
+    }
+#else
+    for (const u32 id : rigid_body_ids) {
+        const auto it = bodies.find(id);
+        if (it == bodies.end()) continue;
+        const FallbackBody& b = it->second;
+        out.push_back(RigidBodySnapshot{
+            .id = id,
+            .desc = b.desc,
+            .position = b.position,
+            .rotation = core::Vec4{0.0f, 0.0f, 0.0f, 1.0f},
+            .linear_velocity = b.velocity,
+            .angular_velocity = Vec3{0.0f, 0.0f, 0.0f},
+            .awake = true,
+        });
+    }
+#endif
+}
+
+void PhysicsWorld::Impl::RestoreRigidBodies(Span<const RigidBodySnapshot> snaps, u32& next_box_id) {
+#if defined(ENGINE_HAS_BOX3D)
+    if (!b3World_IsValid(world)) return;
+    for (const u32 old_id : rigid_body_ids) {
+        const bool keep = std::ranges::any_of(snaps, [old_id](const RigidBodySnapshot& s) { return s.id == old_id; });
+        if (keep) continue;
+        if (const auto it = bodies.find(old_id); it != bodies.end()) {
+            if (b3Body_IsValid(it->second)) b3DestroyBody(it->second);
+            bodies.erase(it);
+        }
+        rigid_descs.erase(old_id);
+    }
+    rigid_body_ids.clear();
+    rigid_body_ids.reserve(snaps.size());
+    for (const RigidBodySnapshot& rs : snaps) {
+        const auto bit = bodies.find(rs.id);
+        const auto dit = rigid_descs.find(rs.id);
+        const bool reusable = bit != bodies.end() && dit != rigid_descs.end() && b3Body_IsValid(bit->second) &&
+                              RigidBodyDescMatches(dit->second, rs.desc);
+        if (!reusable) {
+            if (bit != bodies.end() && b3Body_IsValid(bit->second)) {
+                b3DestroyBody(bit->second);
+            }
+            CreateBox3dRigidBody(rs.id, rs.desc);
+        }
+        const b3BodyId bid = bodies.at(rs.id);
+        b3Body_SetTransform(bid, b3Pos{rs.position.x, rs.position.y, rs.position.z},
+                            b3Quat{b3Vec3{rs.rotation.x, rs.rotation.y, rs.rotation.z}, rs.rotation.w});
+        b3Body_SetLinearVelocity(bid, b3Vec3{rs.linear_velocity.x, rs.linear_velocity.y, rs.linear_velocity.z});
+        b3Body_SetAngularVelocity(bid, b3Vec3{rs.angular_velocity.x, rs.angular_velocity.y, rs.angular_velocity.z});
+        b3Body_SetAwake(bid, rs.awake);
+        rigid_body_ids.push_back(rs.id);
+        next_box_id = std::max(next_box_id, rs.id + 1u);
+    }
+#else
+    bodies.clear();
+    rigid_body_ids.clear();
+    rigid_body_ids.reserve(snaps.size());
+    for (const RigidBodySnapshot& rs : snaps) {
+        bodies[rs.id] = FallbackBody{rs.desc, rs.position, rs.linear_velocity};
+        rigid_body_ids.push_back(rs.id);
+        next_box_id = std::max(next_box_id, rs.id + 1u);
+    }
+#endif
+    std::ranges::sort(rigid_body_ids);
+}
+
+void PhysicsWorld::Impl::HashRigidBodies(u64& h) const noexcept {
+    const usize count = rigid_body_ids.size();
+    FnvMixBodyBytes(h, &count, sizeof(count));
+#if defined(ENGINE_HAS_BOX3D)
+    for (const u32 id : rigid_body_ids) {
+        const auto bit = bodies.find(id);
+        if (bit == bodies.end() || !b3Body_IsValid(bit->second)) continue;
+        const b3Pos p = b3Body_GetPosition(bit->second);
+        const b3Quat q = b3Body_GetRotation(bit->second);
+        const b3Vec3 lv = b3Body_GetLinearVelocity(bit->second);
+        const b3Vec3 av = b3Body_GetAngularVelocity(bit->second);
+        const Vec3 pos{static_cast<f32>(p.x), static_cast<f32>(p.y), static_cast<f32>(p.z)};
+        const core::Vec4 rot{q.v.x, q.v.y, q.v.z, q.s};
+        const Vec3 lin{lv.x, lv.y, lv.z};
+        const Vec3 ang{av.x, av.y, av.z};
+        const u8 awake = b3Body_IsAwake(bit->second) ? 1u : 0u;
+        FnvMixBodyBytes(h, &id, sizeof(id));
+        FnvMixBodyBytes(h, &pos, sizeof(pos));
+        FnvMixBodyBytes(h, &rot, sizeof(rot));
+        FnvMixBodyBytes(h, &lin, sizeof(lin));
+        FnvMixBodyBytes(h, &ang, sizeof(ang));
+        FnvMixBodyBytes(h, &awake, sizeof(awake));
+    }
+#else
+    for (const u32 id : rigid_body_ids) {
+        const auto it = bodies.find(id);
+        if (it == bodies.end()) continue;
+        FnvMixBodyBytes(h, &id, sizeof(id));
+        FnvMixBodyBytes(h, &it->second.position, sizeof(it->second.position));
+        FnvMixBodyBytes(h, &it->second.velocity, sizeof(it->second.velocity));
+    }
+#endif
 }
 
 Opt<Vec3> PhysicsWorld::BodyPosition(u32 body_id) const noexcept {

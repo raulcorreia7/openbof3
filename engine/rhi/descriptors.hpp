@@ -22,6 +22,15 @@ struct TextureDesc {
     bool render_target = true;
     bool sampled = true;
     bool storage = false;
+    // SDL_GPU forbids combining sampled with compute storage read; keep mutually exclusive.
+    bool storage_read = false;
+};
+
+struct TextureRegionUpload {
+    u32 dst_x = 0;
+    u32 dst_y = 0;
+    u32 width = 0;
+    u32 height = 0;
 };
 
 struct PipelineDesc {
@@ -57,6 +66,10 @@ struct GraphicsPipelineDesc {
     bool has_depth_target = false;
     TextureFormat depth_format = TextureFormat::D32Float;
     u32 instance_stride = 0;
+    ByteSpan vertex_dxil{};
+    ByteSpan fragment_dxil{};
+    ByteSpan vertex_msl{};
+    ByteSpan fragment_msl{};
 };
 
 struct SamplerDesc {
@@ -79,6 +92,8 @@ struct ComputePipelineDesc {
     u32 threadcount_y = 1;
     u32 threadcount_z = 1;
     Str debug_name;
+    ByteSpan dxil{};
+    ByteSpan msl{};
 };
 
 struct StorageTextureBinding {
@@ -106,6 +121,22 @@ struct Barrier {
     ResourceState after = ResourceState::Common;
 };
 
+struct ColorAttachmentDesc {
+    TextureHandle texture{};
+    LoadOp load_op = LoadOp::Load;
+    StoreOp store_op = StoreOp::Store;
+    Vec4 clear_value{0.0f, 0.0f, 0.0f, 1.0f};
+    bool cycle = false;
+};
+
+struct DepthAttachmentDesc {
+    TextureHandle texture{};
+    LoadOp load_op = LoadOp::Load;
+    StoreOp store_op = StoreOp::DontCare;
+    f32 clear_depth = 1.0f;
+    bool cycle = false;
+};
+
 struct RenderPassDesc {
     core::StrView debug_name;
     Span<const TextureHandle> color_targets{};
@@ -114,6 +145,8 @@ struct RenderPassDesc {
     Vec4 clear_value{0.0f, 0.0f, 0.0f, 1.0f};
     bool clear_depth = false;
     f32 clear_depth_value = 1.0f;
+    Span<const ColorAttachmentDesc> color_attachments{};
+    Opt<DepthAttachmentDesc> depth_attachment{};
 };
 
 struct PsoCacheEntry {

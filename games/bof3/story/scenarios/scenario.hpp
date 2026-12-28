@@ -160,9 +160,12 @@ struct ScenarioTrigger {
     i32 result = 0;
 };
 
+struct ScenarioProgram;
+
 struct ScenarioHost {
     ScenarioState state{};
     PsxPrimEmitter* prim_emitter = nullptr;
+    const ScenarioProgram* program = nullptr;
     std::vector<ScenarioAction> actions{};
     std::vector<std::pair<u32, bool>> flags{};
 
@@ -304,6 +307,7 @@ struct ScenarioBeatSpec {
     Chapter advance_to = Chapter::None;
     bool shake_camera = false;
     bool fade_out = false;
+    ::core::StrID script_hook_id{};
 };
 
 struct ScenarioTableSpec {
@@ -326,10 +330,12 @@ struct ScenarioEffectQuad {
 
 struct ScenarioProgram {
     u32 scenario_id = 0u;
-    StrView name{};
+    Str name{};
     Bgm initial_bgm = Bgm::None;
     PartyPreset initial_party = PartyPreset::None;
     std::vector<ScenarioBeatSpec> beats{};
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     void (*on_init)(ScenarioHost& host) = nullptr;
     void (*on_frame)(ScenarioHost& host) = nullptr;
     i32 (*probe_position)(ScenarioHost& host, u16 x, u16 y) = nullptr;
@@ -396,25 +402,25 @@ void RegisterAdultScenarios(ProgramRegistry<ScenarioProgram>& registry);
 void RegisterAllScenarioPrograms(ProgramRegistry<ScenarioProgram>& registry);
 
 // Organic chapter constructors.
-[[nodiscard]] ScenarioProgram MakeDaunaMineChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeCedarWoodsChapter() noexcept;
+[[nodiscard]] ScenarioProgram MakeDaunaMineChapter();
+[[nodiscard]] ScenarioProgram MakeCedarWoodsChapter();
 [[nodiscard]] ScenarioProgram MakeMcNeilManorChapter();
 [[nodiscard]] ScenarioProgram MakeWyndiaChapter();
 [[nodiscard]] ScenarioProgram MakeMomoTowerChapter();
 [[nodiscard]] ScenarioProgram MakeContestChapter();
 [[nodiscard]] ScenarioProgram MakeRhapalaChapter();
 [[nodiscard]] ScenarioProgram MakeAngelTowerChapter();
-[[nodiscard]] ScenarioProgram MakeAdultTimeskipChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeHiddenFactoryChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeSeaAndGuildChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeShisuVoyageChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeBlackShipChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeDragnierChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeDesertCaerXhanChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeMyriaStationChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeAdultTransitionChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeEndingCreditsChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakePostGameRematchChapter() noexcept;
-[[nodiscard]] ScenarioProgram MakeNewGamePlusChapter() noexcept;
+[[nodiscard]] ScenarioProgram MakeAdultTimeskipChapter();
+[[nodiscard]] ScenarioProgram MakeHiddenFactoryChapter();
+[[nodiscard]] ScenarioProgram MakeSeaAndGuildChapter();
+[[nodiscard]] ScenarioProgram MakeShisuVoyageChapter();
+[[nodiscard]] ScenarioProgram MakeBlackShipChapter();
+[[nodiscard]] ScenarioProgram MakeDragnierChapter();
+[[nodiscard]] ScenarioProgram MakeDesertCaerXhanChapter();
+[[nodiscard]] ScenarioProgram MakeMyriaStationChapter();
+[[nodiscard]] ScenarioProgram MakeAdultTransitionChapter();
+[[nodiscard]] ScenarioProgram MakeEndingCreditsChapter();
+[[nodiscard]] ScenarioProgram MakePostGameRematchChapter();
+[[nodiscard]] ScenarioProgram MakeNewGamePlusChapter();
 
 } // namespace bof3::story

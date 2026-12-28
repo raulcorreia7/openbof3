@@ -3,8 +3,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <new>
+#include <thread>
 
 namespace bof3::audio {
 namespace {
@@ -79,6 +83,19 @@ void AdvanceSpuReverbCursor(u32& cursor, u16 work_addr, u32 ticks, u32 frames) n
 
 constexpr u32 kHdDecayFrames = 4096u;
 constexpr u32 kHwDecayMarginFrames = 64u;
+constexpr u32 kGuaranteedKeyOffBits = 64u;
+constexpr u32 kMaxBulkScanBlocks = 64u;
+constexpr i32 kI16Min = -32768;
+constexpr i32 kI16Max = 32767;
+
+[[nodiscard]] constexpr i16 Clamp16(i32 value) noexcept {
+    return ::core::ClampTo<i16>(value, kI16Min, kI16Max);
+}
+
+[[nodiscard]] u8 PeekBlockFlags(ByteSpan ram, u32 byte_addr) noexcept {
+    const usize idx = static_cast<usize>(byte_addr) + 1u;
+    return idx < ram.size() ? static_cast<u8>(ram[idx]) : static_cast<u8>(0u);
+}
 
 } // namespace
 
@@ -126,13 +143,103 @@ ByteSpan SampleBank::Bytes() const noexcept {
     return std::as_bytes(std::span<const u8>{m_bytes});
 }
 
+void SPUSynth::DeleteSampleBank(void* ptr) noexcept {
+    delete static_cast<SampleBank*>(ptr);
+}
+
+void SPUSynth::DeleteVoicePool(void* ptr) noexcept {
+    delete static_cast<VoicePoolPayload*>(ptr);
+}
+
+void SPUSynth::DeleteReverbDelay(void* ptr) noexcept {
+    delete static_cast<ReverbDelayPayload*>(ptr);
+}
+
+void SPUSynth::DeleteSepTrack(void* ptr) noexcept {
+    delete static_cast<SepTrackPayload*>(ptr);
+}
+
+void SPUSynth::ReclaimRetiredResources() noexcept {
+    RetiredResource item{};
+    while (m_reclaim_ring.Pop(item)) {
+        if (item.ptr != nullptr && item.deleter != nullptr) {
+            item.deleter(item.ptr);
+        }
+        if (m_in_flight_reclaims > 0u) --m_in_flight_reclaims;
+    }
+}
+
+void SPUSynth::RetireResourceRt(void* ptr, ReclaimDeleterFn deleter) noexcept {
+    (void)m_reclaim_ring.Push(RetiredResource{ptr, deleter});
+}
+
+bool SPUSynth::PushCommand(const SpuCommand& cmd) noexcept {
+    ReclaimRetiredResources();
+    if (m_cmd_ring.Push(cmd)) return true;
+    m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+    return false;
+}
+
+bool SPUSynth::PushAllocatingCommand(const SpuCommand& cmd) noexcept {
+    ReclaimRetiredResources();
+    if (m_in_flight_reclaims >= kSpuMaxInFlightReclaims || !m_cmd_ring.Push(cmd)) {
+        if (cmd.payload != nullptr && cmd.deleter != nullptr) cmd.deleter(cmd.payload);
+        m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+        return false;
+    }
+    ++m_in_flight_reclaims;
+    return true;
+}
+
+u64 SPUSynth::SubmitDrainFence() noexcept {
+    const u64 seq = m_issued_drain_seq.fetch_add(1u, std::memory_order_relaxed) + 1u;
+    m_pending_drain_seq.store(seq, std::memory_order_release);
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::DrainFence;
+    cmd.seq = seq;
+    (void)m_cmd_ring.Push(cmd);
+    return seq;
+}
+
+bool SPUSynth::WaitForDrain(u32 timeout_ms) noexcept {
+    constexpr u32 kInitialYieldSpins = 64u;
+    const u64 seq = SubmitDrainFence();
+    for (u32 spin = 0u; spin < kInitialYieldSpins && !IsDrainAcknowledged(seq); ++spin) {
+        ReclaimRetiredResources();
+        std::this_thread::yield();
+    }
+    for (u32 elapsed_ms = 0u; elapsed_ms < timeout_ms && !IsDrainAcknowledged(seq); ++elapsed_ms) {
+        ReclaimRetiredResources();
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+    ReclaimRetiredResources();
+    return IsDrainAcknowledged(seq);
+}
+
+void SPUSynth::PublishVoiceMirrorRt(u32 voice) noexcept {
+    if (voice >= kSpuVoiceMirrorCapacity || voice >= m_voices.size()) return;
+    m_voice_active_mirror[voice].store(m_voices[voice].active ? 1u : 0u, std::memory_order_relaxed);
+    m_voice_env_mirror[voice].store(m_voices[voice].env_vol, std::memory_order_relaxed);
+}
+
+void SPUSynth::StopAllVoicesUnlocked() noexcept {
+    for (usize i = 0u; i < m_voices.size(); ++i) {
+        m_voices[i] = Voice{};
+        if (i < kSpuVoiceMirrorCapacity) {
+            m_voice_active_mirror[i].store(0u, std::memory_order_relaxed);
+            m_voice_env_mirror[i].store(0, std::memory_order_relaxed);
+        }
+    }
+}
+
 void SPUSynth::ResetUnlocked() noexcept {
-    m_sample_bank.Reset();
-    for (auto& v : m_voices) v = Voice{};
+    if (m_rt_sample_bank != nullptr) m_rt_sample_bank->Reset();
+    StopAllVoicesUnlocked();
     std::ranges::fill(m_voice_eon, static_cast<u8>(0u));
     m_hw = SpuHardwareSnapshot{};
     m_rev.ClearState();
     m_seq.playing = false;
+    m_seq_playing_atomic.store(false, std::memory_order_release);
     m_seq.cursor = 0u;
     m_seq.pending_delta_ticks = 0u;
     m_seq.tick_accum = 0.0;
@@ -142,38 +249,78 @@ void SPUSynth::ResetUnlocked() noexcept {
     m_seq.chan_pan.fill(kDefaultChanPan);
     m_seq.chan_reverb.fill(false);
     m_seq.voice_for_note.fill(-1);
-    ClearXaStream();
+    ClearXaStreamUnlocked();
     m_cb_resample_pos = 0.0;
     m_cb_seeded = false;
     ResetStudioHd();
 }
 
 void SPUSynth::Reset() noexcept {
-    RtSpinLock lock{m_rt_lock};
-    ResetUnlocked();
+    m_producer_sample_bank.Reset();
+    m_eon_mask_atomic.store(0u, std::memory_order_release);
+    m_seq_playing_atomic.store(false, std::memory_order_release);
+    for (usize i = 0u; i < kSpuVoiceMirrorCapacity; ++i) {
+        m_voice_active_mirror[i].store(0u, std::memory_order_relaxed);
+        m_voice_env_mirror[i].store(0, std::memory_order_relaxed);
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::Reset;
+    if (!PushCommand(cmd)) {
+        m_guaranteed_reset.store(true, std::memory_order_release);
+    }
 }
 
 void SPUSynth::UploadRam(u32 byte_addr, ByteSpan data) {
-    RtSpinLock lock{m_rt_lock};
-    m_sample_bank.Upload(byte_addr, data);
+    if (data.empty()) return;
+    m_producer_sample_bank.Upload(byte_addr, data);
+    auto* snapshot = new (std::nothrow) SampleBank(m_producer_sample_bank);
+    if (snapshot == nullptr) {
+        m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+        return;
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SwapSampleBank;
+    cmd.payload = snapshot;
+    cmd.deleter = &SPUSynth::DeleteSampleBank;
+    (void)PushAllocatingCommand(cmd);
 }
 
 u32 SPUSynth::AddSample(ByteSpan adpcm_bytes) {
-    RtSpinLock lock{m_rt_lock};
-    return m_sample_bank.AddSample(adpcm_bytes);
+    const u32 addr = m_producer_sample_bank.AddSample(adpcm_bytes);
+    if (adpcm_bytes.empty()) return addr;
+    auto* snapshot = new (std::nothrow) SampleBank(m_producer_sample_bank);
+    if (snapshot == nullptr) {
+        m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+        return addr;
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SwapSampleBank;
+    cmd.payload = snapshot;
+    cmd.deleter = &SPUSynth::DeleteSampleBank;
+    (void)PushAllocatingCommand(cmd);
+    return addr;
 }
 
 ByteSpan SPUSynth::Ram() const noexcept {
-    return m_sample_bank.Bytes();
+    return m_producer_sample_bank.Bytes();
 }
 
 void SPUSynth::ReserveVoices(usize count) {
-    RtSpinLock lock{m_rt_lock};
     const usize target = std::max(count, kSpuVoiceCount);
-    if (target > m_voices.size()) {
-        m_voices.resize(target);
-        m_voice_eon.resize(target, 0u);
+    if (target <= m_producer_voice_count) return;
+    auto* payload = new (std::nothrow) VoicePoolPayload{};
+    if (payload == nullptr) {
+        m_dropped_commands.fetch_add(1u, std::memory_order_relaxed);
+        return;
     }
+    payload->voices.resize(target);
+    payload->eon.resize(target, 0u);
+    m_producer_voice_count = target;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::ResizeVoices;
+    cmd.payload = payload;
+    cmd.deleter = &SPUSynth::DeleteVoicePool;
+    (void)PushAllocatingCommand(cmd);
 }
 
 void SPUSynth::KeyOnUnlocked(u32 voice, const VoiceParams& params) noexcept {
@@ -194,11 +341,18 @@ void SPUSynth::KeyOnUnlocked(u32 voice, const VoiceParams& params) noexcept {
     v.env_vol = 0;
     v.env_counter = m_hw.ticks;
     for (u32 i = 0u; i < kGaussWinSize; ++i) DecodeVoiceSample(v);
+    PublishVoiceMirrorRt(voice);
 }
 
 void SPUSynth::KeyOn(u32 voice, const VoiceParams& params) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    KeyOnUnlocked(voice, params);
+    if (voice < m_producer_voice_count && voice < kSpuVoiceMirrorCapacity) {
+        m_voice_active_mirror[voice].store(1u, std::memory_order_relaxed);
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::KeyOn;
+    cmd.voice = voice;
+    cmd.voice_params = params;
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::KeyOffUnlocked(u32 voice) noexcept {
@@ -207,21 +361,43 @@ void SPUSynth::KeyOffUnlocked(u32 voice) noexcept {
 }
 
 void SPUSynth::KeyOff(u32 voice) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    KeyOffUnlocked(voice);
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::KeyOff;
+    cmd.voice = voice;
+    if (PushCommand(cmd)) return;
+    if (voice < kGuaranteedKeyOffBits) {
+        m_guaranteed_keyoff_mask.fetch_or(u64{1u} << voice, std::memory_order_release);
+    } else {
+        m_guaranteed_stop_all.store(true, std::memory_order_release);
+    }
+}
+
+void SPUSynth::StopAllVoices() noexcept {
+    for (usize i = 0u; i < kSpuVoiceMirrorCapacity; ++i) {
+        m_voice_active_mirror[i].store(0u, std::memory_order_relaxed);
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::StopAllVoices;
+    if (!PushCommand(cmd)) {
+        m_guaranteed_stop_all.store(true, std::memory_order_release);
+    }
 }
 
 void SPUSynth::SetVoiceVolume(u32 voice, i16 vol_left, i16 vol_right) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    if (voice >= m_voices.size()) return;
-    m_voices[voice].vol_left = vol_left;
-    m_voices[voice].vol_right = vol_right;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetVoiceVolume;
+    cmd.voice = voice;
+    cmd.arg_a = static_cast<u32>(static_cast<u16>(vol_left));
+    cmd.arg_b = static_cast<u32>(static_cast<u16>(vol_right));
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetVoicePitch(u32 voice, u16 pitch) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    if (voice >= m_voices.size()) return;
-    m_voices[voice].pitch = pitch;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetVoicePitch;
+    cmd.voice = voice;
+    cmd.arg_a = static_cast<u32>(pitch);
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetVoiceReverbUnlocked(u32 voice, bool enabled) noexcept {
@@ -237,37 +413,78 @@ void SPUSynth::SetVoiceReverbUnlocked(u32 voice, bool enabled) noexcept {
 }
 
 void SPUSynth::SetVoiceReverb(u32 voice, bool enabled) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    SetVoiceReverbUnlocked(voice, enabled);
+    if (voice < kSpuVoiceCount) {
+        if (enabled) {
+            m_eon_mask_atomic.fetch_or(1u << voice, std::memory_order_release);
+        } else {
+            m_eon_mask_atomic.fetch_and(~(1u << voice), std::memory_order_release);
+        }
+    }
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetVoiceReverb;
+    cmd.voice = voice;
+    cmd.flag = enabled;
+    (void)PushCommand(cmd);
 }
 
 bool SPUSynth::IsVoiceActive(u32 voice) const noexcept {
-    return voice < m_voices.size() && m_voices[voice].active;
+    if (voice >= m_producer_voice_count || voice >= kSpuVoiceMirrorCapacity) return false;
+    return m_voice_active_mirror[voice].load(std::memory_order_relaxed) != 0u;
 }
 
 i32 SPUSynth::VoiceEnvelopeLevel(u32 voice) const noexcept {
-    return voice < m_voices.size() ? m_voices[voice].env_vol : 0;
+    if (voice >= m_producer_voice_count || voice >= kSpuVoiceMirrorCapacity) return 0;
+    return m_voice_env_mirror[voice].load(std::memory_order_relaxed);
+}
+
+VoiceDebugState SPUSynth::VoiceStateSnapshot(u32 voice) noexcept {
+    DrainCommandsRt();
+    VoiceDebugState st{};
+    if (voice >= m_voices.size()) return st;
+    const Voice& v = m_voices[voice];
+    st.active = v.active;
+    st.cur_addr = v.cur_addr;
+    st.loop_addr = v.loop_addr;
+    st.hist1 = v.hist1;
+    st.hist2 = v.hist2;
+    for (u32 k = 0u; k < kGaussWinSize; ++k) {
+        st.gauss_taps[k] = v.gauss_win[(v.gauss_pos + k) & kGaussWinMask];
+    }
+    st.block_flags = v.block_flags;
+    st.sample_idx = v.sample_idx;
+    st.needs_decode = v.needs_decode;
+    st.pitch_pos = v.pitch_pos;
+    st.pitch = v.pitch;
+    st.env_vol = v.env_vol;
+    st.env_counter = v.env_counter;
+    st.env_stage = v.env_stage;
+    st.key_off = v.key_off;
+    return st;
 }
 
 void SPUSynth::SetMainVolume(i16 left, i16 right) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    m_hw.main_vol_l = left;
-    m_hw.main_vol_r = right;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetMainVolume;
+    cmd.arg_a = static_cast<u32>(static_cast<u16>(left));
+    cmd.arg_b = static_cast<u32>(static_cast<u16>(right));
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetReverbVolume(i16 left, i16 right) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    m_hw.rev_vol_l = left;
-    m_hw.rev_vol_r = right;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetReverbVolume;
+    cmd.arg_a = static_cast<u32>(static_cast<u16>(left));
+    cmd.arg_b = static_cast<u32>(static_cast<u16>(right));
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetEonMask(u32 mask_24bit) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    m_hw.eon_mask = mask_24bit & kEonMask24;
-    const usize n = std::min(kSpuVoiceCount, m_voice_eon.size());
-    for (usize i = 0u; i < n; ++i) {
-        m_voice_eon[i] = ((m_hw.eon_mask & (1u << i)) != 0u) ? 1u : 0u;
-    }
+    const u32 masked = mask_24bit & kEonMask24;
+    m_eon_mask_atomic.store(masked, std::memory_order_release);
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetEonMask;
+    cmd.arg_a = masked;
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetReverbPreset(ReverbPreset preset) noexcept {
@@ -282,13 +499,211 @@ void SPUSynth::SetReverbRegistersUnlocked(const ReverbRegisterSet& regs) noexcep
 }
 
 void SPUSynth::SetReverbRegisters(const ReverbRegisterSet& regs) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    SetReverbRegistersUnlocked(regs);
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetReverbRegisters;
+    cmd.reverb_regs = regs;
+    (void)PushCommand(cmd);
 }
 
 void SPUSynth::SetReverbMasterEnable(bool enabled) noexcept {
-    RtSpinLock lock{m_rt_lock};
-    m_hw.reverb_master_enable = enabled;
+    SpuCommand cmd{};
+    cmd.kind = CmdKind::SetReverbMasterEnable;
+    cmd.flag = enabled;
+    (void)PushCommand(cmd);
+}
+
+bool SPUSynth::ApplyResourceCommandRt(const SpuCommand& cmd) noexcept {
+    switch (cmd.kind) {
+    case CmdKind::Reset:
+        ResetUnlocked();
+        return true;
+    case CmdKind::SwapSampleBank: {
+        auto* next_bank = static_cast<SampleBank*>(cmd.payload);
+        SampleBank* prev_bank = m_rt_sample_bank;
+        m_rt_sample_bank = next_bank;
+        RetireResourceRt(prev_bank, cmd.deleter);
+        return true;
+    }
+    case CmdKind::ResizeVoices: {
+        auto* next_pool = static_cast<VoicePoolPayload*>(cmd.payload);
+        if (next_pool != nullptr && next_pool->voices.size() > m_voices.size()) {
+            std::ranges::copy(m_voices, next_pool->voices.begin());
+            std::ranges::copy(m_voice_eon, next_pool->eon.begin());
+            m_voices.swap(next_pool->voices);
+            m_voice_eon.swap(next_pool->eon);
+        }
+        RetireResourceRt(next_pool, cmd.deleter);
+        return true;
+    }
+    case CmdKind::ResizeReverbDelay: {
+        auto* next_delay = static_cast<ReverbDelayPayload*>(cmd.payload);
+        if (next_delay != nullptr && next_delay->delay_buf.size() > m_rev.delay_buf.size()) {
+            std::ranges::copy(m_rev.delay_buf, next_delay->delay_buf.begin());
+            m_rev.delay_buf.swap(next_delay->delay_buf);
+        }
+        RetireResourceRt(next_delay, cmd.deleter);
+        return true;
+    }
+    case CmdKind::SetReverbQuality: {
+        m_reverb_quality = static_cast<ReverbQuality>(cmd.arg_a);
+        if (cmd.payload != nullptr) {
+            auto* hd = static_cast<extras::StudioHdReverb*>(cmd.payload);
+            if (!m_studio_hd) {
+                m_studio_hd.reset(hd);
+                RetireResourceRt(nullptr, nullptr);
+            } else {
+                RetireResourceRt(hd, cmd.deleter);
+            }
+        }
+        return true;
+    }
+    case CmdKind::LoadSepTrack: {
+        auto* next_track = static_cast<SepTrackPayload*>(cmd.payload);
+        if (next_track != nullptr) {
+            m_seq.score.swap(next_track->score);
+            m_seq.bank = next_track->bank;
+            m_seq.tpq = next_track->tpq;
+            m_seq.us_per_quarter = next_track->us_per_quarter;
+            m_seq.cursor = 0u;
+            m_seq.pending_delta_ticks = 0u;
+            m_seq.tick_accum = 0.0;
+            m_seq.running_status = 0u;
+            m_seq.chan_program.fill(0u);
+            m_seq.chan_vol.fill(kDefaultChanVol);
+            m_seq.chan_pan.fill(kDefaultChanPan);
+            m_seq.chan_reverb.fill(false);
+            m_seq.voice_for_note.fill(-1);
+            m_seq.playing = false;
+            m_seq_playing_atomic.store(false, std::memory_order_release);
+        }
+        RetireResourceRt(next_track, cmd.deleter);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+bool SPUSynth::ApplyVoiceCommandRt(const SpuCommand& cmd) noexcept {
+    switch (cmd.kind) {
+    case CmdKind::KeyOn:
+        KeyOnUnlocked(cmd.voice, cmd.voice_params);
+        return true;
+    case CmdKind::KeyOff:
+        KeyOffUnlocked(cmd.voice);
+        return true;
+    case CmdKind::StopAllVoices:
+        StopAllVoicesUnlocked();
+        return true;
+    case CmdKind::SetVoiceVolume:
+        if (cmd.voice < m_voices.size()) {
+            m_voices[cmd.voice].vol_left = static_cast<i16>(static_cast<u16>(cmd.arg_a));
+            m_voices[cmd.voice].vol_right = static_cast<i16>(static_cast<u16>(cmd.arg_b));
+        }
+        return true;
+    case CmdKind::SetVoicePitch:
+        if (cmd.voice < m_voices.size()) m_voices[cmd.voice].pitch = static_cast<u16>(cmd.arg_a);
+        return true;
+    case CmdKind::SetVoiceReverb:
+        SetVoiceReverbUnlocked(cmd.voice, cmd.flag);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void SPUSynth::ApplyMixerCommandRt(const SpuCommand& cmd) noexcept {
+    constexpr u32 kMaxVlqBytes = 4u;
+    constexpr u32 kVlqShiftBits = 7u;
+    constexpr u8 kVlqDataMask = 0x7Fu;
+    constexpr u8 kVlqContinueBit = 0x80u;
+    switch (cmd.kind) {
+    case CmdKind::SetMainVolume:
+        m_hw.main_vol_l = static_cast<i16>(static_cast<u16>(cmd.arg_a));
+        m_hw.main_vol_r = static_cast<i16>(static_cast<u16>(cmd.arg_b));
+        break;
+    case CmdKind::SetReverbVolume:
+        m_hw.rev_vol_l = static_cast<i16>(static_cast<u16>(cmd.arg_a));
+        m_hw.rev_vol_r = static_cast<i16>(static_cast<u16>(cmd.arg_b));
+        break;
+    case CmdKind::SetEonMask: {
+        m_hw.eon_mask = cmd.arg_a & kEonMask24;
+        const usize n = std::min(kSpuVoiceCount, m_voice_eon.size());
+        for (usize i = 0u; i < n; ++i) m_voice_eon[i] = ((m_hw.eon_mask & (1u << i)) != 0u) ? 1u : 0u;
+        break;
+    }
+    case CmdKind::SetReverbRegisters:
+        SetReverbRegistersUnlocked(cmd.reverb_regs);
+        break;
+    case CmdKind::SetReverbMasterEnable:
+        m_hw.reverb_master_enable = cmd.flag;
+        break;
+    case CmdKind::StartSequencer:
+        if (!m_seq.score.empty()) {
+            m_seq.cursor = 0u;
+            m_seq.tick_accum = 0.0;
+            m_seq.running_status = 0u;
+            m_seq.loop = cmd.flag;
+            m_seq.playing = true;
+            u32 delta = 0u;
+            for (u32 i = 0u; i < kMaxVlqBytes && m_seq.cursor < m_seq.score.size(); ++i) {
+                const u8 b = m_seq.score[m_seq.cursor++];
+                delta = (delta << kVlqShiftBits) | static_cast<u32>(b & kVlqDataMask);
+                if ((b & kVlqContinueBit) == 0u) break;
+            }
+            m_seq.pending_delta_ticks = delta;
+            m_seq_playing_atomic.store(true, std::memory_order_release);
+        }
+        break;
+    case CmdKind::StopSequencer:
+        m_seq.playing = false;
+        m_seq_playing_atomic.store(false, std::memory_order_release);
+        break;
+    case CmdKind::ClearXaStream:
+        ClearXaStreamUnlocked();
+        break;
+    case CmdKind::SetXaVolume:
+        m_xa.vol_left = static_cast<i16>(static_cast<u16>(cmd.arg_a));
+        m_xa.vol_right = static_cast<i16>(static_cast<u16>(cmd.arg_b));
+        break;
+    case CmdKind::DrainFence:
+        if (cmd.seq > m_acked_drain_seq.load(std::memory_order_relaxed)) {
+            m_acked_drain_seq.store(cmd.seq, std::memory_order_release);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void SPUSynth::ApplyGuaranteedStopsRt() noexcept {
+    if (m_guaranteed_reset.exchange(false, std::memory_order_acq_rel)) ResetUnlocked();
+    if (m_guaranteed_stop_all.exchange(false, std::memory_order_acq_rel)) StopAllVoicesUnlocked();
+    u64 keyoff_mask = m_guaranteed_keyoff_mask.exchange(0u, std::memory_order_acq_rel);
+    while (keyoff_mask != 0u) {
+        const u32 voice = static_cast<u32>(std::countr_zero(keyoff_mask));
+        KeyOffUnlocked(voice);
+        keyoff_mask &= (keyoff_mask - 1u);
+    }
+    if (m_guaranteed_stop_seq.exchange(false, std::memory_order_acq_rel)) {
+        m_seq.playing = false;
+        m_seq_playing_atomic.store(false, std::memory_order_release);
+    }
+    if (m_guaranteed_clear_xa.exchange(false, std::memory_order_acq_rel)) ClearXaStreamUnlocked();
+}
+
+void SPUSynth::DrainCommandsRt() noexcept {
+    SpuCommand cmd{};
+    while (m_cmd_ring.Pop(cmd)) {
+        if (!ApplyResourceCommandRt(cmd) && !ApplyVoiceCommandRt(cmd)) {
+            ApplyMixerCommandRt(cmd);
+        }
+    }
+    ApplyGuaranteedStopsRt();
+    const u64 target_drain = m_pending_drain_seq.load(std::memory_order_acquire);
+    if (target_drain > m_acked_drain_seq.load(std::memory_order_relaxed)) {
+        m_acked_drain_seq.store(target_drain, std::memory_order_release);
+    }
 }
 
 void SPUSynth::DecodeVoiceSample(Voice& v) noexcept {
@@ -298,22 +713,7 @@ void SPUSynth::DecodeVoiceSample(Voice& v) noexcept {
         v.sample_idx = 0u;
     }
     if (v.needs_decode) {
-        const ByteSpan ram = m_sample_bank.Bytes();
-        const usize bank_sz = std::max<usize>(ram.size(), kAdpcmBlockBytes);
-        if (static_cast<u64>(v.cur_addr) + kAdpcmBlockBytes <= ram.size()) {
-            const auto* raw = reinterpret_cast<const u8*>(ram.data()) + v.cur_addr;
-            v.block_flags = raw[1];
-            DecodeAdpcmBlock(raw, v.hist1, v.hist2, v.samples.data());
-        } else {
-            std::array<u8, kAdpcmBlockBytes> block{};
-            m_sample_bank.ReadBlock(v.cur_addr, block.data());
-            v.block_flags = block[1];
-            DecodeAdpcmBlock(block.data(), v.hist1, v.hist2, v.samples.data());
-        }
-        if ((v.block_flags & kAdpcmFlagLoopStart) != 0u) v.loop_addr = v.cur_addr;
-        const u32 next_addr = v.cur_addr + static_cast<u32>(kAdpcmBlockBytes);
-        v.cur_addr = (next_addr < bank_sz) ? next_addr : static_cast<u32>(next_addr % bank_sz);
-        v.needs_decode = false;
+        DecodeAdpcmBlockForVoice(*m_rt_sample_bank, v);
     }
     v.gauss_win[v.gauss_pos] = v.samples[v.sample_idx++];
     v.gauss_pos = static_cast<u8>((v.gauss_pos + 1u) & kGaussWinMask);
@@ -496,10 +896,60 @@ void SPUSynth::DecodeAdpcmBlockForVoice(const SampleBank& bank, Voice& v) noexce
     v.needs_decode = false;
 }
 
+bool SPUSynth::CanBulkPullWithoutEnd(const SampleBank& bank, const Voice& v, u32 exact_adv) noexcept {
+    const ByteSpan ram = bank.Bytes();
+    const usize bank_sz = std::max<usize>(ram.size(), kAdpcmBlockBytes);
+    u32 safe_samples = 0u;
+    u32 sim_addr = v.cur_addr;
+    u32 sim_loop = v.loop_addr;
+
+    if (!v.needs_decode) {
+        if ((v.block_flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd) return false;
+        safe_samples = static_cast<u32>(kAdpcmBlockSamples) - v.sample_idx;
+        if (safe_samples >= exact_adv) return true;
+        if ((v.block_flags & kAdpcmFlagEnd) != 0u) sim_addr = sim_loop;
+    }
+
+    for (u32 blk = 0u; blk < kMaxBulkScanBlocks && safe_samples < exact_adv; ++blk) {
+        const u8 flags = PeekBlockFlags(ram, sim_addr);
+        if ((flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd) return false;
+        if ((flags & kAdpcmFlagLoopStart) != 0u) sim_loop = sim_addr;
+        safe_samples += static_cast<u32>(kAdpcmBlockSamples);
+        const u32 next_addr = sim_addr + static_cast<u32>(kAdpcmBlockBytes);
+        sim_addr = (next_addr < bank_sz) ? next_addr : static_cast<u32>(next_addr % bank_sz);
+        if ((flags & kAdpcmFlagEnd) != 0u) sim_addr = sim_loop;
+    }
+    return safe_samples >= exact_adv;
+}
+
 void SPUSynth::PullVoiceSamplesBulk(const SampleBank& bank, Voice& v, i16* pcm_buf, u32& pcm_count,
                                     u32 count) noexcept {
+    const ByteSpan ram = bank.Bytes();
+    const usize bank_sz = std::max<usize>(ram.size(), kAdpcmBlockBytes);
     while (count > 0u) {
-        if (v.needs_decode || v.sample_idx >= kAdpcmBlockSamples) {
+        const bool at_block_boundary = v.needs_decode || v.sample_idx >= kAdpcmBlockSamples;
+        if (at_block_boundary && count >= kAdpcmBlockSamples) {
+            if (!v.needs_decode && (v.block_flags & kAdpcmFlagEnd) != 0u) v.cur_addr = v.loop_addr;
+            if (static_cast<u64>(v.cur_addr) + kAdpcmBlockBytes <= ram.size()) {
+                const auto* raw = reinterpret_cast<const u8*>(ram.data()) + v.cur_addr;
+                v.block_flags = raw[1];
+                DecodeAdpcmBlock(raw, v.hist1, v.hist2, pcm_buf + pcm_count);
+            } else {
+                std::array<u8, kAdpcmBlockBytes> block{};
+                bank.ReadBlock(v.cur_addr, block.data());
+                v.block_flags = block[1];
+                DecodeAdpcmBlock(block.data(), v.hist1, v.hist2, pcm_buf + pcm_count);
+            }
+            if ((v.block_flags & kAdpcmFlagLoopStart) != 0u) v.loop_addr = v.cur_addr;
+            const u32 next_addr = v.cur_addr + static_cast<u32>(kAdpcmBlockBytes);
+            v.cur_addr = (next_addr < bank_sz) ? next_addr : static_cast<u32>(next_addr % bank_sz);
+            v.sample_idx = static_cast<u8>(kAdpcmBlockSamples);
+            v.needs_decode = false;
+            pcm_count += static_cast<u32>(kAdpcmBlockSamples);
+            count -= static_cast<u32>(kAdpcmBlockSamples);
+            continue;
+        }
+        if (at_block_boundary) {
             DecodeAdpcmBlockForVoice(bank, v);
         }
         const u32 avail = static_cast<u32>(kAdpcmBlockSamples) - v.sample_idx;
@@ -539,7 +989,7 @@ u32 SPUSynth::StepVoiceChunkFallback(Voice& voice, u32 chunk, u32 pitch_step, i1
         }
         const u32 steps = cur_pos >> kPitchIntShift;
         if (steps > 0u) {
-            PullVoiceSamplesBulk(m_sample_bank, voice, pcm_buf, pcm_count, steps);
+            PullVoiceSamplesBulk(*m_rt_sample_bank, voice, pcm_buf, pcm_count, steps);
             cur_pos &= kPitchFracMask;
             rel_base += steps;
         }
@@ -565,7 +1015,8 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
     constexpr u32 kGaussLastTap = 3u;
     constexpr u32 kPitchIntShift = 16u;
     constexpr u32 kPitchFracMask = kSposUnit - 1u;
-    constexpr usize kMaxChunkPcm = (kRenderChunkFrames * kGaussWinSize) + (kGaussWinSize * 2u);
+    constexpr usize kChunkPcmMargin = 16u;
+    constexpr usize kMaxChunkPcm = (kRenderChunkFrames * kGaussWinSize) + kChunkPcmMargin;
     alignas(kSimdAlign) std::array<i16, kMaxChunkPcm> pcm_buf{};
     alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> env_buf{};
 
@@ -590,23 +1041,29 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
         i32 env = voice.env_vol;
         u32 env_ctr = voice.env_counter;
 
-        const bool sustain_only = !voice.key_off && voice.env_stage == AdsrStage::Sustain;
-        const bool end_no_repeat = (voice.block_flags & (kAdpcmFlagEnd | kAdpcmFlagRepeat)) == kAdpcmFlagEnd;
-        const u32 total_adv = (cur_pos + (pitch_step * chunk)) >> kPitchIntShift;
-        const bool safe_bulk = sustain_only && !end_no_repeat && !voice.needs_decode &&
-                               (static_cast<u32>(voice.sample_idx) + total_adv < kAdpcmBlockSamples);
+        const bool non_releasing =
+            !voice.key_off && voice.env_stage != AdsrStage::Release && voice.env_stage != AdsrStage::Off;
+        const u32 last_start_pos = cur_pos + (pitch_step * (chunk - 1u));
+        const u32 exact_adv = last_start_pos >> kPitchIntShift;
+        const bool safe_bulk = non_releasing && CanBulkPullWithoutEnd(*m_rt_sample_bank, voice, exact_adv);
         if (safe_bulk) {
-            const u32 init_adv = cur_pos >> kPitchIntShift;
             start_pos = cur_pos;
-            if (total_adv > 0u) {
-                PullVoiceSamplesBulk(m_sample_bank, voice, pcm_buf.data(), pcm_count, total_adv);
+            if (exact_adv > 0u) {
+                PullVoiceSamplesBulk(*m_rt_sample_bank, voice, pcm_buf.data(), pcm_count, exact_adv);
             }
-            cur_pos = (cur_pos + (pitch_step * chunk)) & kPitchFracMask;
-            if (init_adv > 0u) {
-                start_pos = (init_adv << kPitchIntShift) | (voice.pitch_pos & kPitchFracMask);
-            }
+            cur_pos = (last_start_pos & kPitchFracMask) + pitch_step;
             active_frames = chunk;
-            FillSustainEnvChunk(env, env_ctr, sp, env_buf.data(), chunk);
+            if (voice.env_stage == AdsrStage::Sustain) {
+                FillSustainEnvChunk(env, env_ctr, sp, env_buf.data(), chunk);
+            } else {
+                voice.env_vol = env;
+                voice.env_counter = env_ctr;
+                for (u32 i = 0u; i < chunk; ++i) {
+                    env_buf[i] = static_cast<i16>(StepVoiceEnvelope(voice));
+                }
+                env = voice.env_vol;
+                env_ctr = voice.env_counter;
+            }
         } else {
             active_frames = StepVoiceChunkFallback(voice, chunk, pitch_step, pcm_buf.data(), pcm_count, env_buf.data(),
                                                    start_pos, cur_pos, env, env_ctr);
@@ -615,6 +1072,7 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
         voice.pitch_pos = cur_pos;
         voice.env_vol = env;
         voice.env_counter = env_ctr;
+        PublishVoiceMirrorRt(static_cast<u32>(v));
 
         if (active_frames > 0u) {
             const SpuVoiceMixBlockParams mix_p{
@@ -683,6 +1141,7 @@ void SPUSynth::FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* 
 }
 
 void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
+    DrainCommandsRt();
     if (out_interleaved == nullptr || frames == 0u) return;
 
     if (IsFullyIdle()) {
@@ -728,7 +1187,58 @@ void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
     }
 }
 
+void SPUSynth::RenderStereoI16Reference(i16* out_interleaved, u32 frames) noexcept {
+    DrainCommandsRt();
+    if (out_interleaved == nullptr || frames == 0u) return;
+
+    const i32 main_l = static_cast<i32>(m_hw.main_vol_l);
+    const i32 main_r = static_cast<i32>(m_hw.main_vol_r);
+    const i32 rev_l = static_cast<i32>(m_hw.rev_vol_l);
+    const i32 rev_r = static_cast<i32>(m_hw.rev_vol_r);
+
+    for (u32 f = 0u; f < frames; ++f) {
+        StepSequencerFrames(1u);
+        PumpXaSectorsRt();
+        i32 dry_l = 0;
+        i32 dry_r = 0;
+        i32 rev_acc_l = 0;
+        i32 rev_acc_r = 0;
+        for (usize v = 0u; v < m_voices.size(); ++v) {
+            Voice& voice = m_voices[v];
+            if (!voice.active) continue;
+            const i16 raw = StepVoiceSample(voice);
+            if (!voice.active) {
+                PublishVoiceMirrorRt(static_cast<u32>(v));
+                continue;
+            }
+            const i32 env = StepVoiceEnvelope(voice);
+            PublishVoiceMirrorRt(static_cast<u32>(v));
+            const i16 samp = static_cast<i16>((static_cast<i32>(raw) * env) >> kEnvShift15);
+            const i32 vl = (static_cast<i32>(samp) * static_cast<i32>(voice.vol_left)) >> kVolShift14;
+            const i32 vr = (static_cast<i32>(samp) * static_cast<i32>(voice.vol_right)) >> kVolShift14;
+            dry_l += vl;
+            dry_r += vr;
+            if (v < m_voice_eon.size() && m_voice_eon[v] != 0u) {
+                rev_acc_l += vl;
+                rev_acc_r += vr;
+            }
+        }
+        const i16 rev_in_l = Clamp16(rev_acc_l >> 1);
+        const i16 rev_in_r = Clamp16(rev_acc_r >> 1);
+        i32 rev_out_l = 0;
+        i32 rev_out_r = 0;
+        ProcessHardwareReverbBlockReference(&rev_in_l, &rev_in_r, &rev_out_l, &rev_out_r, 1u);
+        const i32 wet_l = (rev_out_l * rev_l) >> kVolShift14;
+        const i32 wet_r = (rev_out_r * rev_r) >> kVolShift14;
+        const i32 mix_l = Clamp16((dry_l + wet_l) >> 1);
+        const i32 mix_r = Clamp16((dry_r + wet_r) >> 1);
+        out_interleaved[static_cast<usize>(f) * 2u] = Clamp16((mix_l * main_l) >> kEnvShift15);
+        out_interleaved[static_cast<usize>(f) * 2u + 1u] = Clamp16((mix_r * main_r) >> kEnvShift15);
+    }
+}
+
 void SPUSynth::RenderStereoF32(f32* out_interleaved, u32 frames) noexcept {
+    DrainCommandsRt();
     if (out_interleaved == nullptr || frames == 0u) return;
     if (IsFullyIdle()) {
         std::fill_n(out_interleaved, static_cast<usize>(frames) * 2u, 0.0f);
@@ -797,15 +1307,8 @@ void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 fra
     auto* self = static_cast<SPUSynth*>(userdata);
     if (self == nullptr || out_interleaved == nullptr || frames == 0u || channels != 2u) return;
 
-    // Non-blocking try-acquire: never block the RT audio thread; output silence if main thread is resizing.
-    if (self->m_rt_lock.test_and_set(std::memory_order_acquire)) {
-        std::fill_n(out_interleaved, static_cast<usize>(frames) * channels, 0.0f);
-        return;
-    }
-    struct RtUnlock {
-        std::atomic_flag& flag;
-        ~RtUnlock() noexcept { flag.clear(std::memory_order_release); }
-    } unlock{self->m_rt_lock};
+    // Lock-free SPSC drain: zero spinlocks, zero RT allocations, zero dropout silence on upload.
+    self->DrainCommandsRt();
 
     if (sample_rate == kSpuSampleRateHz || sample_rate == 0u) {
         self->RenderStereoF32(out_interleaved, frames);

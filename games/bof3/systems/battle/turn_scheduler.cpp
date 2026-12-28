@@ -26,7 +26,9 @@ constexpr auto kPartyPriorityMultipliers = std::to_array<u16>({100u, 150u, 200u,
 
 void TurnScheduler::Reset(bool preemptive, bool ambush) noexcept {
     m_queue.clear();
+    m_ex_queue.clear();
     m_cursor = 0u;
+    m_ex_cursor = 0u;
     m_round_number = 0u;
     m_phase = RoundPhase::Intro;
     m_preemptive_pending = preemptive;
@@ -97,7 +99,7 @@ bool TurnScheduler::QualifiesForExTurnExact(i64 actor_agility, i64 opponent_agil
 bool TurnScheduler::ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
                                            bool ambush_only) const noexcept {
     const TurnOrder::Side side = c.is_ally ? TurnOrder::Side::Party : TurnOrder::Side::Enemy;
-    if (!m_rules.able(side, c.alive && !c.escaped, c.status_mask)) return false;
+    if (!m_formulas.turns.able(side, c.alive && !c.escaped, c.status_mask)) return false;
     if (preemptive_only && !c.is_ally) return false;
     if (ambush_only && c.is_ally) return false;
     return true;
@@ -112,26 +114,40 @@ i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const Tur
             .command_type = CommandToRetailType(c.command_kind),
             .ability_type = c.ability_type,
         };
-        return i64{m_rules.party_speed(pi)} + std::max<i64>(0, c.agility - kMaxRetailAgility);
+        return i64{m_formulas.turns.party_speed(pi)} + std::max<i64>(0, c.agility - kMaxRetailAgility);
     }
     return c.agility + RollAgilityJitter(rng, opts.rng_mode);
 }
 
-void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_agi_sum, i64 enemy_count,
-                                    i64 enemy_max_agi, const TurnOrderOptions& opts,
-                                    std::vector<ScheduledTurn>& candidates, std::vector<TurnOrder::Rank>& ranks) {
-    if (!opts.ex_turn_enabled || !c.is_ally) return;
-    const bool qualified =
-        opts.fix_agility_ex_turn_tie
-            ? QualifiesForExTurnExact(c.agility, enemy_agi_sum, enemy_count, enemy_max_agi, opts.rng_mode)
-            : QualifiesForExTurn(c.agility, enemy_count > 0 ? (enemy_agi_sum / enemy_count) : 0, enemy_max_agi,
-                                 opts.rng_mode);
-    if (!qualified) return;
+bool TurnScheduler::CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_agi_sum, i64 opp_count, i64 opp_max_agi,
+                                         const TurnOrderOptions& opts) const noexcept {
+    if (!opts.ex_turn_enabled) return false;
+    // Retail Battle_FlagPreemptiveTurns never increments local_hits for enemies, silently dropping enemy EX-turns.
+    if (!c.is_ally && !opts.fix_enemy_ex_turns) return false;
+    if (opts.fix_agility_ex_turn_tie) {
+        return QualifiesForExTurnExact(c.agility, opp_agi_sum, opp_count, opp_max_agi, opts.rng_mode);
+    }
+    if (opts.rng_mode == sim::RngMode::Lucky) {
+        return QualifiesForExTurn(c.agility, opp_count > 0 ? (opp_agi_sum / opp_count) : 0, opp_max_agi, opts.rng_mode);
+    }
+    if (opp_count > 0 && opp_agi_sum > 0 && m_formulas.extra_turn != nullptr) {
+        const i32 clamped_actor = ::core::SaturateCast<i32>(c.agility);
+        const i32 clamped_avg = ::core::SaturateCast<i32>(opp_agi_sum / opp_count);
+        const i32 clamped_max = ::core::SaturateCast<i32>(opp_max_agi);
+        return m_formulas.extra_turn(clamped_actor, clamped_avg, clamped_max);
+    }
+    return QualifiesForExTurn(c.agility, opp_count > 0 ? (opp_agi_sum / opp_count) : 0, opp_max_agi, opts.rng_mode);
+}
+
+void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 opp_agi_sum, i64 opp_count,
+                                    i64 opp_max_agi, const TurnOrderOptions& opts,
+                                    std::vector<ScheduledTurn>& candidates, std::vector<TurnOrder::Rank>& ranks) const {
+    if (!CheckExTurnQualified(c, opp_agi_sum, opp_count, opp_max_agi, opts)) return;
 
     const usize ex_idx = candidates.size();
     candidates.push_back(ScheduledTurn{
         .actor = c.actor,
-        .is_ally = true,
+        .is_ally = c.is_ally,
         .extra_turn = true,
         .initiative = initiative - 1,
     });
@@ -141,7 +157,9 @@ void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative
 void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, const TurnOrderOptions& opts,
                                     sim::DeterministicRng& rng) {
     m_queue.clear();
+    m_ex_queue.clear();
     m_cursor = 0u;
+    m_ex_cursor = 0u;
     ++m_round_number;
 
     const bool preemptive_only = m_preemptive_pending || opts.preemptive;
@@ -154,8 +172,15 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     i64 enemy_max_agi = 0;
     ComputeOpponentAgiBounds(combatants, false, enemy_agi_sum, enemy_count, enemy_max_agi);
 
+    i64 ally_agi_sum = 0;
+    i64 ally_count = 0;
+    i64 ally_max_agi = 0;
+    ComputeOpponentAgiBounds(combatants, true, ally_agi_sum, ally_count, ally_max_agi);
+
     std::vector<TurnOrder::Rank> ranks{};
     std::vector<ScheduledTurn> candidates{};
+    std::vector<TurnOrder::Rank> ex_ranks{};
+    std::vector<ScheduledTurn> ex_candidates{};
     ranks.reserve(combatants.size() * 2u);
     candidates.reserve(combatants.size() * 2u);
 
@@ -171,19 +196,42 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
         });
         ranks.push_back(TurnOrder::Rank{.value = initiative, .index = idx});
         if (!preemptive_only && !ambush_only) {
-            TryAppendExTurn(c, initiative, enemy_agi_sum, enemy_count, enemy_max_agi, opts, candidates, ranks);
+            const i64 opp_sum = c.is_ally ? enemy_agi_sum : ally_agi_sum;
+            const i64 opp_cnt = c.is_ally ? enemy_count : ally_count;
+            const i64 opp_max = c.is_ally ? enemy_max_agi : ally_max_agi;
+            if (opts.separate_ex_round) {
+                TryAppendExTurn(c, initiative, opp_sum, opp_cnt, opp_max, opts, ex_candidates, ex_ranks);
+            } else {
+                TryAppendExTurn(c, initiative, opp_sum, opp_cnt, opp_max, opts, candidates, ranks);
+            }
         }
     }
 
     if (opts.use_fast_sort) {
         TurnOrder::InitiativeOrder(ranks);
+        TurnOrder::InitiativeOrder(ex_ranks);
     } else {
-        m_rules.sort_ranks(ranks);
+        m_formulas.turns.sort_ranks(ranks);
+        m_formulas.turns.sort_ranks(ex_ranks);
     }
 
     m_queue.reserve(ranks.size());
     for (const TurnOrder::Rank& r : ranks) m_queue.push_back(candidates[r.index]);
-    m_phase = m_queue.empty() ? RoundPhase::RoundEnd : RoundPhase::ExecuteTurn;
+    m_ex_queue.reserve(ex_ranks.size());
+    for (const TurnOrder::Rank& r : ex_ranks) m_ex_queue.push_back(ex_candidates[r.index]);
+    m_phase = (m_queue.empty() && m_ex_queue.empty()) ? RoundPhase::RoundEnd : RoundPhase::ExecuteTurn;
+}
+
+Opt<ScheduledTurn> TurnScheduler::PopNextExTurn(sim::EventBus* bus) noexcept {
+    if (m_ex_cursor >= m_ex_queue.size()) {
+        return std::nullopt;
+    }
+    const ScheduledTurn next = m_ex_queue[m_ex_cursor++];
+    m_phase = RoundPhase::ExecuteTurn;
+    if (bus != nullptr) {
+        bus->Emit<TurnStarted>(TurnStarted{.actor = next.actor, .extra_turn = true});
+    }
+    return next;
 }
 
 Opt<ScheduledTurn> TurnScheduler::PopNextTurn(sim::EventBus* bus) noexcept {

@@ -1,7 +1,10 @@
 #include <bof3/render/scene/world_map_render.hpp>
 #include <bof3/systems/field/camera.hpp>
 
+#include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
+#include <mutex>
 
 namespace bof3::world {
 namespace {
@@ -46,6 +49,92 @@ constexpr i32 kQuestionOtZ = 32;
 constexpr u8 kQuestionR = 255u;
 constexpr u8 kQuestionG = 240u;
 constexpr u8 kQuestionB = 80u;
+constexpr u32 kMaxPlumeMarginCols = 8u;
+constexpr f32 kPlumeAspectScale = 2.0f;
+constexpr usize kMaxRetainedPresenters = 16u;
+
+struct WorldMapTerrainCacheEntry {
+    const FieldMap* field_map = nullptr;
+    u16 world_area_id = 0u;
+    u32 width = 0u;
+    u32 height = 0u;
+    const void* corner_heights_data = nullptr;
+    usize corner_heights_size = 0u;
+    u64 atlas_texture_id = 0u;
+    u32 extra_plume_cols = 0u;
+    const void* cached_verts_data = nullptr;
+    usize cached_verts_size = 0u;
+    field::AreaPresentStats terrain_stats{};
+};
+
+struct WorldMapTerrainCacheStore {
+    std::mutex mutex;
+    ankerl::unordered_dense::map<const field::AreaPresenter*, WorldMapTerrainCacheEntry> entries;
+};
+
+WorldMapTerrainCacheStore& GetWorldMapTerrainStore() noexcept {
+    static WorldMapTerrainCacheStore store{};
+    return store;
+}
+
+[[nodiscard]] u32 ComputeExtraPlumeCols(const field::AreaPresentOptions& options) noexcept {
+    const f32 extra_aspect =
+        options.allow_widescreen ? std::max(0.0f, options.aspect_ratio - field::AreaPresenter::kRetailAspect43) : 0.0f;
+    return std::min<u32>(kMaxPlumeMarginCols, static_cast<u32>(std::ceil(extra_aspect * kPlumeAspectScale)));
+}
+
+[[nodiscard]] bool TryReuseRetainedWorldMapTerrain(const WorldMapController& controller, const FieldMap& fm,
+                                                   const field::AreaPresenter& presenter,
+                                                   const story::PsxPrimEmitter& emitter,
+                                                   const field::AreaPresentOptions& options,
+                                                   field::AreaPresentStats& out_stats) {
+    if (emitter.CellPaletteOverrideCount() != 0u || presenter.LastMeshDraws().empty()) return false;
+    const u32 extra_cols = ComputeExtraPlumeCols(options);
+    const auto last_verts = presenter.LastVertices();
+    auto& store = GetWorldMapTerrainStore();
+    std::lock_guard lock(store.mutex);
+    const auto it = store.entries.find(&presenter);
+    if (it == store.entries.end()) return false;
+    const auto& entry = it->second;
+    const bool match = entry.field_map == &fm && entry.world_area_id == controller.ActiveWorldArea() &&
+                       entry.width == fm.width && entry.height == fm.height &&
+                       entry.corner_heights_data == fm.corner_heights.data() &&
+                       entry.corner_heights_size == fm.corner_heights.size() &&
+                       entry.atlas_texture_id == options.atlas_texture_id && entry.extra_plume_cols == extra_cols &&
+                       entry.cached_verts_data == last_verts.data() && entry.cached_verts_size == last_verts.size();
+    if (!match) return false;
+    out_stats = entry.terrain_stats;
+    return true;
+}
+
+void RecordRetainedWorldMapTerrain(const WorldMapController& controller, const FieldMap& fm,
+                                   const field::AreaPresenter& presenter, const story::PsxPrimEmitter& emitter,
+                                   const field::AreaPresentOptions& options,
+                                   const field::AreaPresentStats& terrain_stats) {
+    auto& store = GetWorldMapTerrainStore();
+    std::lock_guard lock(store.mutex);
+    if (emitter.CellPaletteOverrideCount() != 0u || presenter.LastMeshDraws().empty()) {
+        store.entries.erase(&presenter);
+        return;
+    }
+    if (store.entries.size() >= kMaxRetainedPresenters && !store.entries.contains(&presenter)) {
+        store.entries.clear();
+    }
+    const auto last_verts = presenter.LastVertices();
+    store.entries[&presenter] = WorldMapTerrainCacheEntry{
+        .field_map = &fm,
+        .world_area_id = controller.ActiveWorldArea(),
+        .width = fm.width,
+        .height = fm.height,
+        .corner_heights_data = fm.corner_heights.data(),
+        .corner_heights_size = fm.corner_heights.size(),
+        .atlas_texture_id = options.atlas_texture_id,
+        .extra_plume_cols = ComputeExtraPlumeCols(options),
+        .cached_verts_data = last_verts.data(),
+        .cached_verts_size = last_verts.size(),
+        .terrain_stats = terrain_stats,
+    };
+}
 
 } // namespace
 
@@ -57,7 +146,12 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
     camera.SnapCut(pos);
 
     if (const FieldMap* fm = controller.ActiveFieldMap(); fm != nullptr) {
-        stats.terrain_stats = presenter.Present(*fm, camera, emitter, options);
+        if (TryReuseRetainedWorldMapTerrain(controller, *fm, presenter, emitter, options, stats.terrain_stats)) {
+            emitter.BeginFrame();
+        } else {
+            stats.terrain_stats = presenter.Present(*fm, camera, emitter, options);
+            RecordRetainedWorldMapTerrain(controller, *fm, presenter, emitter, options, stats.terrain_stats);
+        }
     } else {
         emitter.BeginFrame();
     }

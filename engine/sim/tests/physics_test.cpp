@@ -195,4 +195,65 @@ TEST_CASE("physics_test: large broadphase deterministic parity and sorted unique
     CHECK(hits == expected_ids);
 }
 
+TEST_CASE("physics_test: rigid bodies participate in Snapshot, Restore, and StateHash") {
+    constexpr f32 kDt = 1.0f / 60.0f;
+    PhysicsWorld w1;
+    PhysicsWorld w2;
+    (void)w1.AddStaticBox(Aabb{Vec3{-10.0f, -1.0f, -10.0f}, Vec3{10.0f, 0.0f, 10.0f}});
+    (void)w2.AddStaticBox(Aabb{Vec3{-10.0f, -1.0f, -10.0f}, Vec3{10.0f, 0.0f, 10.0f}});
+
+    RigidBodyDesc ball{};
+    ball.kind = BodyKind::Dynamic;
+    ball.shape = ShapeKind::Sphere;
+    ball.position = Vec3{0.0f, 6.0f, 0.0f};
+    ball.radius = 0.5f;
+    const u32 b1 = w1.CreateRigidBody(ball);
+    const u32 b2 = w2.CreateRigidBody(ball);
+    REQUIRE(b1 == b2);
+
+    const u64 h_initial = w1.StateHash();
+    for (int i = 0; i < 30; ++i) {
+        w1.Step(kDt);
+        w2.Step(kDt);
+    }
+    const u64 h_mid = w1.StateHash();
+    CHECK(h_mid != h_initial);
+    CHECK(w1.StateHash() == w2.StateHash());
+
+    const PhysicsSnapshot mid_snap = w1.Snapshot();
+    REQUIRE(mid_snap.rigid_bodies.size() == 1u);
+    CHECK(mid_snap.rigid_bodies[0].id == b1);
+
+    // Spawn an extra rigid body after snapshot and advance further; Restore must remove it and restore b1 state.
+    RigidBodyDesc box{};
+    box.kind = BodyKind::Dynamic;
+    box.shape = ShapeKind::Box;
+    box.position = Vec3{3.0f, 8.0f, 0.0f};
+    const u32 extra_id = w2.CreateRigidBody(box);
+    REQUIRE(w2.BodyPosition(extra_id).has_value());
+
+    for (int i = 0; i < 30; ++i) {
+        w1.Step(kDt);
+        w2.Step(kDt);
+    }
+    CHECK(w1.StateHash() != w2.StateHash());
+
+    w2.Restore(mid_snap);
+    CHECK_FALSE(w2.BodyPosition(extra_id).has_value());
+    CHECK(w2.StateHash() == h_mid);
+    for (int i = 0; i < 30; ++i) {
+        w2.Step(kDt);
+    }
+    CHECK(w2.StateHash() == w1.StateHash());
+    REQUIRE(w1.BodyPosition(b1).has_value());
+    REQUIRE(w2.BodyPosition(b2).has_value());
+    CHECK(w2.BodyPosition(b2)->y == doctest::Approx(w1.BodyPosition(b1)->y));
+
+    // Restoring into a brand-new world reconstructs rigid bodies with identical state hash.
+    PhysicsWorld fresh;
+    fresh.Restore(mid_snap);
+    CHECK(fresh.StateHash() == h_mid);
+    REQUIRE(fresh.BodyPosition(b1).has_value());
+}
+
 } // namespace

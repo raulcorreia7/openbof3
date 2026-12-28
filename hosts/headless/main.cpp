@@ -1,10 +1,13 @@
 #include <engine/core/asset_store.hpp>
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/zip/file_mount.hpp>
+#include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/game_host.hpp>
@@ -18,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <new>
@@ -61,8 +65,6 @@ constexpr u64 kDummyPipelineHash = 0x1234ULL;
 constexpr u32 kSmokeHeightfieldDim = 16;
 constexpr f32 kSmokeBodySpawnXZ = 4.0f;
 constexpr u32 kSmokeDrawVertexCount = 3;
-constexpr i32 kProviderMountPriority = 50;
-constexpr i32 kPackMountPriority = 100;
 constexpr int kExitFormatCheckFailed = 3;
 constexpr int kExitModLoadFailed = 4;
 constexpr int kExitGameLoadFailed = 5;
@@ -87,14 +89,19 @@ sim::PhysicsWorld* FindPhysics(sim::SimRuntime& runtime, bool enable_physics) no
 
 void WriteOracleTraceTick(std::ofstream& out, u32 tick, sim::GameHost& game_host, const sim::PhysicsWorld* physics,
                           u32 body_id, u64 seed) {
-    Str oracle_json{};
-    if (game_host.IsLoaded() && game_host.QueryDomainJson("oracle", oracle_json) && oracle_json.size() >= 2u &&
-        oracle_json.front() == '{' && oracle_json.back() == '}') {
-        out << "{\"tick\":" << tick << ',' << oracle_json.substr(1u) << '\n';
+    if (game_host.IsLoaded()) {
+        Str oracle_json{};
+        if (!game_host.QueryDomainJson("oracle", oracle_json) || oracle_json.size() < 2u ||
+            oracle_json.front() != '{' || oracle_json.back() != '}') {
+            throw std::runtime_error("oracle trace query failed for loaded game module at tick " +
+                                     std::to_string(tick));
+        }
+        out << "{\"tick\":" << tick << R"(,"provenance":"game_module","fallback":false,)" << oracle_json.substr(1u)
+            << '\n';
         return;
     }
     const auto* body = physics ? physics->Character(body_id) : nullptr;
-    out << "{\"tick\":" << tick << ",\"rng\":" << (seed ^ u64{tick})
+    out << "{\"tick\":" << tick << R"(,"provenance":"headless_fallback","fallback":true,"rng":)" << (seed ^ u64{tick})
         << ",\"physics_hash\":" << (physics ? physics->StateHash() : 0u)
         << ",\"body_y\":" << (body ? body->position.y : 0.0f) << "}\n";
 }
@@ -197,20 +204,61 @@ void BindHeadlessVfs(sim::HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.prefetch_file = HeadlessVfsPrefetch;
 }
 
-bool MountHeadlessProviders(io::AsyncVFS& vfs, const HostOptions& opts) {
-    for (usize i = 0u; i < opts.providers.size(); ++i) {
-        const StrView spec = opts.providers[i];
+Str PackKindLabel(modding::PackKind kind) {
+    switch (kind) {
+    case modding::PackKind::Base:
+        return "base";
+    case modding::PackKind::Dlc:
+        return "dlc";
+    case modding::PackKind::Mod:
+        return "mod";
+    case modding::PackKind::TotalConversion:
+        return "total_conversion";
+    }
+    return "mod";
+}
+
+Opt<MountedPack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOptions& opts) {
+    std::vector<modding::MountStageInput> inputs;
+    for (const StrView spec : opts.providers) {
         const usize eq = spec.find('=');
         const StrView lib = spec.substr(0u, eq);
         const StrView src = spec.substr(eq + 1u);
         auto mounted = modding::LoadMountProvider(lib, src);
         if (!mounted) {
             std::cerr << "headless: failed to mount provider " << lib << ": " << mounted.error() << '\n';
-            return false;
+            return std::nullopt;
         }
-        vfs.AddMount(*mounted, kProviderMountPriority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
+        inputs.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
+                                                  std::move(*mounted)});
     }
-    return true;
+
+    const auto fs_path = core::PathFromUtf8(opts.pack_dir);
+    std::error_code ec;
+    const bool is_dir = std::filesystem::is_directory(fs_path, ec);
+    auto pack_mount = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+    if (!pack_mount) {
+        std::cerr << "headless: failed to mount pack: " << io::VfsErrorName(pack_mount.error()) << '\n';
+        return std::nullopt;
+    }
+    inputs.push_back(
+        modding::MountStageInput{modding::MountLayerKind::DeclaredPack, opts.pack_dir, std::move(*pack_mount)});
+
+    auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
+    if (!staged) {
+        std::cerr << "headless: pack staging failed for '" << staged.error().pack_id << "': " << staged.error().detail
+                  << '\n';
+        return std::nullopt;
+    }
+    (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
+
+    for (const modding::StagedMountEntry& entry : staged->entries) {
+        if (entry.layer_kind == modding::MountLayerKind::DeclaredPack && entry.manifest.has_value()) {
+            return MountedPack{entry.mount, entry.manifest->id, PackKindLabel(entry.manifest->kind)};
+        }
+    }
+    std::cerr << "headless: no active pack remained after staging\n";
+    return std::nullopt;
 }
 
 bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io::AsyncVFS& vfs,
@@ -254,13 +302,10 @@ bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io
 }
 
 int RunHeadlessHost(const HostOptions& opts) {
-    const auto packed = headless::MountPackDirs(opts.pack_dir);
-    if (!packed) return 2;
-
     core::JobSystem jobs(2);
     io::AsyncVFS vfs(jobs);
-    if (!MountHeadlessProviders(vfs, opts)) return 2;
-    vfs.AddMount(packed->mount, kPackMountPriority, packed->pack_id);
+    const auto packed = StageAndPublishHeadlessMounts(vfs, opts);
+    if (!packed) return 2;
 
     core::AssetSystem assets(vfs);
     core::FormatRegistry adapters;

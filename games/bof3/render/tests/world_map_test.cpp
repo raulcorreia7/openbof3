@@ -142,6 +142,51 @@ TEST_CASE("Desert camp and Outer Sea crossing rules") {
     CHECK(wm.Step({.pressed_mask = sdk::kInputMenu}, 0.016).action == WorldMapAction::None);
 }
 
+TEST_CASE("RenderWorldMap retains static terrain geometry across steady-state frames and rebuilds on change") {
+    constexpr u32 kWorldW = 96u;
+    constexpr u32 kWorldH = 96u;
+    FieldMap big_map = MakeTestRegionalMap(kWorldW, kWorldH);
+    WorldMapController wm{};
+    REQUIRE(wm.EnterRegion(16u, &big_map, nullptr));
+
+    field::AreaPresenter presenter{};
+    story::PsxPrimEmitter emitter{};
+    const field::AreaPresentOptions opts{
+        .frame_count = 1u, .aspect_ratio = 16.0f / 9.0f, .allow_widescreen = true, .atlas_texture_id = 0x100010ULL};
+
+    const auto s1 = world::RenderWorldMap(wm, presenter, emitter, opts);
+    REQUIRE(s1.terrain_stats.terrain_quads == usize{kWorldW} * kWorldH);
+    const auto* verts_ptr_1 = presenter.LastVertices().data();
+    const usize verts_size_1 = presenter.LastVertices().size();
+    REQUIRE(verts_ptr_1 != nullptr);
+    REQUIRE(verts_size_1 > 0u);
+
+    // Move leader and advance frame_count: static terrain geometry is retained without rebuilding.
+    wm.SetPosition({12.0f, 14.0f});
+    const auto s2 = world::RenderWorldMap(
+        wm, presenter, emitter,
+        {.frame_count = 42u, .aspect_ratio = 16.0f / 9.0f, .allow_widescreen = true, .atlas_texture_id = 0x100010ULL});
+    CHECK(s2.terrain_stats.terrain_quads == usize{kWorldW} * kWorldH);
+    CHECK(presenter.LastVertices().data() == verts_ptr_1);
+    CHECK(presenter.LastVertices().size() == verts_size_1);
+    CHECK(emitter.PrimitiveCount() == 1u);
+
+    // Changing atlas texture ID triggers a rebuild cleanly.
+    const auto s3 = world::RenderWorldMap(
+        wm, presenter, emitter,
+        {.frame_count = 43u, .aspect_ratio = 16.0f / 9.0f, .allow_widescreen = true, .atlas_texture_id = 0x100011ULL});
+    CHECK(s3.terrain_stats.terrain_quads == usize{kWorldW} * kWorldH);
+    REQUIRE(!presenter.LastMeshDraws().empty());
+    CHECK(presenter.LastMeshDraws().front().texture_id == 0x100011ULL);
+
+    // Switching to a different regional area with different dimensions rebuilds terrain cleanly.
+    FieldMap small_map = MakeTestRegionalMap(16u, 16u);
+    REQUIRE(wm.EnterRegion(45u, &small_map, nullptr));
+    const auto s4 = world::RenderWorldMap(wm, presenter, emitter, opts);
+    CHECK(s4.terrain_stats.terrain_quads == 16u * 16u);
+    CHECK(presenter.LastVertices().size() < verts_size_1);
+}
+
 TEST_CASE("Real-disc all 5 regional worlds (world00..04) load FieldMap geometry and render") {
     const char* source = std::getenv("BOF3_DISC");
     if (source == nullptr || source[0] == '\0') return;

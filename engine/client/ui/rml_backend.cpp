@@ -5,18 +5,170 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <mutex>
+#include <utility>
 
 #if defined(ENGINE_HAS_RMLUI)
   #include <RmlUi/Core.h>
-  #include <fstream>
 #endif
 
 namespace client {
 
-#if defined(ENGINE_HAS_RMLUI)
+namespace internal {
 
-namespace {
+constexpr core::u8 kWhiteChannel = 255u;
+constexpr core::f32 kInvByte = 1.0f / 255.0f;
+constexpr core::usize kRgbaStride = 4u;
+constexpr core::usize kRgbaAlphaOffset = 3u;
+constexpr long kMaxChannelLong = 255L;
+constexpr core::usize kVerticesPerTriangle = 3u;
+constexpr core::usize kMaxClippedVerts = 8u;
+constexpr core::i32 kDefaultFontSizePx = 16;
+constexpr core::i32 kMinFontSizePx = 6;
+constexpr core::i32 kMaxFontSizePx = 256;
+constexpr core::f32 kFontAscentRatio = 0.80f;
+constexpr core::f32 kFontDescentRatio = 0.20f;
+constexpr core::f32 kFontLineSpacingRatio = 1.25f;
+constexpr core::f32 kFontXHeightRatio = 0.50f;
+constexpr core::f32 kFontUnderlinePosRatio = 0.12f;
+constexpr core::f32 kFontUnderlineThicknessRatio = 0.06f;
+constexpr core::f32 kFallbackAdvanceRatio = 0.60f;
+constexpr core::i32 kInitialAtlasSize = 256;
+constexpr core::i32 kMaxAtlasSize = 1024;
+constexpr core::i32 kAtlasGlyphPad = 1;
+constexpr core::u32 kFallbackBitmapW = 5u;
+constexpr core::u32 kFallbackBitmapH = 7u;
+constexpr core::u8 kAsciiPrintableMin = 32u;
+constexpr core::u8 kAsciiPrintableMax = 126u;
+constexpr int kQuadBottomLeftIndex = 3;
+
+struct ClipVertex {
+    core::f32 x = 0.0f;
+    core::f32 y = 0.0f;
+    core::f32 u = 0.0f;
+    core::f32 v = 0.0f;
+    core::Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+[[nodiscard]] core::Vec4 UnpremultiplyVertexColor(const RmlVertex& v) noexcept {
+    const core::f32 a = static_cast<core::f32>(v.a) * kInvByte;
+    if (a <= 0.0f) return core::Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+    const core::f32 inv_a = 1.0f / a;
+    return core::Vec4{
+        std::min(1.0f, (static_cast<core::f32>(v.r) * kInvByte) * inv_a),
+        std::min(1.0f, (static_cast<core::f32>(v.g) * kInvByte) * inv_a),
+        std::min(1.0f, (static_cast<core::f32>(v.b) * kInvByte) * inv_a),
+        a,
+    };
+}
+
+[[nodiscard]] ClipVertex LerpClipVertex(const ClipVertex& a, const ClipVertex& b, core::f32 t) noexcept {
+    return ClipVertex{
+        .x = a.x + ((b.x - a.x) * t),
+        .y = a.y + ((b.y - a.y) * t),
+        .u = a.u + ((b.u - a.u) * t),
+        .v = a.v + ((b.v - a.v) * t),
+        .rgba = a.rgba + ((b.rgba - a.rgba) * t),
+    };
+}
+
+template <class SignedDistFn>
+[[nodiscard]] core::usize ClipPolygonHalfPlane(const std::array<ClipVertex, kMaxClippedVerts>& in, core::usize in_count,
+                                               std::array<ClipVertex, kMaxClippedVerts>& out,
+                                               SignedDistFn signed_dist) noexcept {
+    if (in_count < kVerticesPerTriangle) return 0u;
+    core::usize out_count = 0u;
+    for (core::usize i = 0u; i < in_count; ++i) {
+        const ClipVertex& prev = in[(i + in_count - 1u) % in_count];
+        const ClipVertex& curr = in[i];
+        const core::f32 d_prev = signed_dist(prev);
+        const core::f32 d_curr = signed_dist(curr);
+        const bool prev_in = d_prev >= 0.0f;
+        const bool curr_in = d_curr >= 0.0f;
+        if (prev_in != curr_in) {
+            const core::f32 denom = d_prev - d_curr;
+            const core::f32 t = std::abs(denom) > 1e-6f ? std::clamp(d_prev / denom, 0.0f, 1.0f) : 0.0f;
+            if (out_count < kMaxClippedVerts) out[out_count++] = LerpClipVertex(prev, curr, t);
+        }
+        if (curr_in && out_count < kMaxClippedVerts) {
+            out[out_count++] = curr;
+        }
+    }
+    return out_count;
+}
+
+[[nodiscard]] core::usize ClipTriangleToScissor(const ClipVertex& a, const ClipVertex& b, const ClipVertex& c,
+                                                core::f32 sx0, core::f32 sy0, core::f32 sx1, core::f32 sy1,
+                                                std::array<ClipVertex, kMaxClippedVerts>& out) noexcept {
+    std::array<ClipVertex, kMaxClippedVerts> buf_a{a, b, c};
+    std::array<ClipVertex, kMaxClippedVerts> buf_b{};
+    core::usize n = ClipPolygonHalfPlane(buf_a, kVerticesPerTriangle, buf_b,
+                                         [sx0](const ClipVertex& v) noexcept { return v.x - sx0; });
+    n = ClipPolygonHalfPlane(buf_b, n, buf_a, [sx1](const ClipVertex& v) noexcept { return sx1 - v.x; });
+    n = ClipPolygonHalfPlane(buf_a, n, buf_b, [sy0](const ClipVertex& v) noexcept { return v.y - sy0; });
+    n = ClipPolygonHalfPlane(buf_b, n, out, [sy1](const ClipVertex& v) noexcept { return sy1 - v.y; });
+    return n;
+}
+
+void AppendUnpremultipliedImage(const RmlTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    sim::RenderImage img{};
+    img.width = static_cast<core::u32>(std::max(0, tex.width));
+    img.height = static_cast<core::u32>(std::max(0, tex.height));
+    img.layer = layer;
+    img.rgba.resize(tex.rgba.size());
+    for (core::usize i = 0u; i + kRgbaAlphaOffset < tex.rgba.size(); i += kRgbaStride) {
+        const core::u8 a = tex.rgba[i + kRgbaAlphaOffset];
+        if (a == 0u) {
+            img.rgba[i] = std::byte{0};
+            img.rgba[i + 1u] = std::byte{0};
+            img.rgba[i + 2u] = std::byte{0};
+            img.rgba[i + kRgbaAlphaOffset] = std::byte{0};
+        } else if (a == kWhiteChannel) {
+            img.rgba[i] = static_cast<std::byte>(tex.rgba[i]);
+            img.rgba[i + 1u] = static_cast<std::byte>(tex.rgba[i + 1u]);
+            img.rgba[i + 2u] = static_cast<std::byte>(tex.rgba[i + 2u]);
+            img.rgba[i + kRgbaAlphaOffset] = static_cast<std::byte>(a);
+        } else {
+            const core::f32 inv_a = 255.0f / static_cast<core::f32>(a);
+            const auto unpremul = [inv_a](core::u8 c) noexcept -> std::byte {
+                return static_cast<std::byte>(static_cast<core::u8>(
+                    std::clamp(std::lround(static_cast<core::f32>(c) * inv_a), 0L, kMaxChannelLong)));
+            };
+            img.rgba[i] = unpremul(tex.rgba[i]);
+            img.rgba[i + 1u] = unpremul(tex.rgba[i + 1u]);
+            img.rgba[i + 2u] = unpremul(tex.rgba[i + 2u]);
+            img.rgba[i + kRgbaAlphaOffset] = static_cast<std::byte>(a);
+        }
+    }
+    out_frame.images.push_back(std::move(img));
+}
+
+void EmitTriangleToFrame(const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc, core::f32 inv_w,
+                         core::f32 inv_h, core::u32 tex_slot, core::f32 tex_w, core::f32 tex_h, core::u32 layer,
+                         sim::RenderFrameOutput& out_frame) {
+    sim::RenderTriangle tri{};
+    tri.a = core::Vec2{va.x * inv_w, va.y * inv_h};
+    tri.b = core::Vec2{vb.x * inv_w, vb.y * inv_h};
+    tri.c = core::Vec2{vc.x * inv_w, vc.y * inv_h};
+    tri.rgba = va.rgba;
+    tri.rgba_b = vb.rgba;
+    tri.rgba_c = vc.rgba;
+    tri.has_vertex_colors = true;
+    tri.layer = layer;
+    tri.texture = tex_slot;
+    if (tex_slot != 0u) {
+        tri.uv_a = core::Vec2{va.u * tex_w, va.v * tex_h};
+        tri.uv_b = core::Vec2{vb.u * tex_w, vb.v * tex_h};
+        tri.uv_c = core::Vec2{vc.u * tex_w, vc.v * tex_h};
+    }
+    out_frame.triangles.push_back(tri);
+}
+
+#if defined(ENGINE_HAS_RMLUI)
 
 struct StoredGeometry {
     std::vector<RmlVertex> vertices{};
@@ -26,14 +178,244 @@ struct StoredGeometry {
 struct StoredTexture {
     core::i32 width = 0;
     core::i32 height = 0;
+    core::u64 revision = 1u;
     std::vector<core::u8> rgba{};
+};
+
+struct GlyphKey {
+    core::i32 size_px = kDefaultFontSizePx;
+    core::u32 font_index = 0u;
+    core::u32 glyph_id = 0u;
+    bool fallback = false;
+
+    [[nodiscard]] constexpr bool operator==(const GlyphKey&) const noexcept = default;
+};
+
+constexpr core::u64 kGlyphHashMul = 0x9e3779b97f4a7c15ULL;
+constexpr core::u64 kGlyphFallbackMix = 0x517cc1b727220a95ULL;
+constexpr core::u32 kGlyphFontIndexShift = 32u;
+constexpr core::u8 kFallbackBorderMask = 0x11u;
+constexpr core::u8 kFallbackCapRowMask = 0x0Eu;
+constexpr core::u8 kFallbackInnerBitsMask = 0x07u;
+constexpr core::u8 kFallbackSeedShiftA = 2u;
+constexpr core::u8 kFallbackSeedShiftB = 4u;
+
+struct GlyphKeyHash {
+    [[nodiscard]] core::usize operator()(const GlyphKey& k) const noexcept {
+        const core::u64 h1 = static_cast<core::u64>(static_cast<core::u32>(k.size_px)) * kGlyphHashMul;
+        const core::u64 h2 =
+            (static_cast<core::u64>(k.font_index) << kGlyphFontIndexShift) | static_cast<core::u64>(k.glyph_id);
+        return static_cast<core::usize>(h1 ^ h2 ^ (k.fallback ? kGlyphFallbackMix : 0u));
+    }
+};
+
+struct PackedGlyph {
+    core::i32 x = 0;
+    core::i32 y = 0;
+    core::u32 width = 0u;
+    core::u32 height = 0u;
+    core::i32 bearing_x = 0;
+    core::i32 bearing_y = 0;
+};
+
+// Deterministic 5x7 fallback glyph stroke mask so headless builds without a TTF still emit
+// real non-uniform glyph textures with per-glyph UVs rather than 1x1 white boxes.
+[[nodiscard]] std::array<core::u8, kFallbackBitmapH> FallbackGlyphRows(core::u8 codepoint) noexcept {
+    if (codepoint <= kAsciiPrintableMin || codepoint > kAsciiPrintableMax) {
+        return {0u, 0u, 0u, 0u, 0u, 0u, 0u};
+    }
+    const auto seed = static_cast<core::u8>(codepoint - kAsciiPrintableMin);
+    const auto mid_bar = static_cast<core::u8>(kFallbackBorderMask | ((seed & kFallbackInnerBitsMask) << 1u));
+    const auto inner_a =
+        static_cast<core::u8>(kFallbackBorderMask | (((seed >> kFallbackSeedShiftA) & kFallbackInnerBitsMask) << 1u));
+    const auto inner_b =
+        static_cast<core::u8>(kFallbackBorderMask | (((seed >> kFallbackSeedShiftB) & kFallbackInnerBitsMask) << 1u));
+    return {kFallbackCapRowMask, inner_a, mid_bar, inner_b, mid_bar, inner_a, kFallbackCapRowMask};
+}
+
+[[nodiscard]] GlyphBitmap RasterizeFallbackGlyph(core::u8 ch, core::i32 size_px) {
+    const core::u32 scale = static_cast<core::u32>(std::max(1, size_px / static_cast<core::i32>(kFallbackBitmapH)));
+    const core::u32 w = kFallbackBitmapW * scale;
+    const core::u32 h = kFallbackBitmapH * scale;
+    GlyphBitmap out{};
+    out.left = 0;
+    out.top = static_cast<core::i32>(h);
+    out.width = w;
+    out.height = h;
+    out.coverage.assign(static_cast<core::usize>(w) * h, 0u);
+    const auto rows = FallbackGlyphRows(ch);
+    for (core::u32 gy = 0u; gy < kFallbackBitmapH; ++gy) {
+        for (core::u32 gx = 0u; gx < kFallbackBitmapW; ++gx) {
+            const bool lit = (rows[gy] & (1u << (kFallbackBitmapW - 1u - gx))) != 0u;
+            if (!lit) continue;
+            for (core::u32 sy = 0u; sy < scale; ++sy) {
+                for (core::u32 sx = 0u; sx < scale; ++sx) {
+                    const core::usize idx =
+                        (static_cast<core::usize>((gy * scale) + sy) * w) + static_cast<core::usize>((gx * scale) + sx);
+                    out.coverage[idx] = kWhiteChannel;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+class RmlGlyphAtlas {
+public:
+    RmlGlyphAtlas() { Reset(); }
+
+    void Reset() {
+        m_render_textures.clear();
+        m_width = kInitialAtlasSize;
+        m_height = kInitialAtlasSize;
+        m_cursor_x = kAtlasGlyphPad;
+        m_cursor_y = kAtlasGlyphPad;
+        m_shelf_height = 0;
+        m_rgba.assign(static_cast<core::usize>(m_width) * static_cast<core::usize>(m_height) * kRgbaStride, 0u);
+        m_glyphs.clear();
+        m_version = 1;
+    }
+
+    void ReleaseAllTextures() noexcept { m_render_textures.clear(); }
+
+    void PurgeRetiredTextures(Rml::RenderManager& render_manager) noexcept {
+        const auto it = m_render_textures.find(&render_manager);
+        if (it != m_render_textures.end()) {
+            it->second.retired.clear();
+        }
+    }
+
+    [[nodiscard]] int Version() const noexcept { return m_version; }
+    [[nodiscard]] core::i32 Width() const noexcept { return m_width; }
+    [[nodiscard]] core::i32 Height() const noexcept { return m_height; }
+
+    [[nodiscard]] const PackedGlyph* Find(const GlyphKey& key) const noexcept {
+        const auto it = m_glyphs.find(key);
+        return it == m_glyphs.end() ? nullptr : &it->second;
+    }
+
+    [[nodiscard]] const PackedGlyph* Insert(const GlyphKey& key, const GlyphBitmap& bitmap) {
+        const auto gw = static_cast<core::i32>(bitmap.width);
+        const auto gh = static_cast<core::i32>(bitmap.height);
+        if (gw <= 0 || gh <= 0 ||
+            bitmap.coverage.size() < static_cast<core::usize>(gw) * static_cast<core::usize>(gh)) {
+            const auto [it, _] = m_glyphs.emplace(key, PackedGlyph{0, 0, 0u, 0u, bitmap.left, bitmap.top});
+            return &it->second;
+        }
+        if (!ReserveShelfSlot(gw, gh)) return nullptr;
+
+        const core::i32 dst_x = m_cursor_x;
+        const core::i32 dst_y = m_cursor_y;
+        m_cursor_x += gw + kAtlasGlyphPad;
+        m_shelf_height = std::max(m_shelf_height, gh);
+        BlitPremultipliedCoverage(dst_x, dst_y, gw, gh, bitmap.coverage);
+
+        ++m_version;
+        const auto [it, _] =
+            m_glyphs.emplace(key, PackedGlyph{dst_x, dst_y, bitmap.width, bitmap.height, bitmap.left, bitmap.top});
+        return &it->second;
+    }
+
+    [[nodiscard]] Rml::Texture ResolveTexture(Rml::RenderManager& render_manager) {
+        auto& slot = m_render_textures[&render_manager];
+        if (!slot.current || (slot.materialized && slot.version != m_version)) {
+            if (slot.current) {
+                slot.retired.push_back(std::move(slot.current));
+            }
+            RmlGlyphAtlas* self = this;
+            Rml::RenderManager* rm_ptr = &render_manager;
+            slot.materialized = false;
+            slot.version = m_version;
+            slot.current =
+                render_manager.MakeCallbackTexture([self, rm_ptr](const Rml::CallbackTextureInterface& iface) -> bool {
+                    const auto it = self->m_render_textures.find(rm_ptr);
+                    if (it != self->m_render_textures.end()) {
+                        it->second.materialized = true;
+                        it->second.version = self->m_version;
+                    }
+                    const Rml::Span<const Rml::byte> bytes{
+                        reinterpret_cast<const Rml::byte*>(self->m_rgba.data()),
+                        self->m_rgba.size(),
+                    };
+                    return iface.GenerateTexture(bytes, Rml::Vector2i{self->m_width, self->m_height});
+                });
+        }
+        return Rml::Texture(slot.current);
+    }
+
+private:
+    struct RenderManagerSlot {
+        Rml::CallbackTexture current{};
+        std::vector<Rml::CallbackTexture> retired{};
+        int version = 0;
+        bool materialized = false;
+    };
+
+    bool GrowAtlas() {
+        const core::i32 next_w = std::min(m_width * 2, kMaxAtlasSize);
+        const core::i32 next_h = std::min(m_height * 2, kMaxAtlasSize);
+        if (next_w == m_width && next_h == m_height) return false;
+
+        std::vector<core::u8> next_rgba(
+            static_cast<core::usize>(next_w) * static_cast<core::usize>(next_h) * kRgbaStride, 0u);
+        const core::usize old_row_bytes = static_cast<core::usize>(m_width) * kRgbaStride;
+        const core::usize new_row_bytes = static_cast<core::usize>(next_w) * kRgbaStride;
+        for (core::i32 y = 0; y < m_height; ++y) {
+            std::memcpy(next_rgba.data() + (static_cast<core::usize>(y) * new_row_bytes),
+                        m_rgba.data() + (static_cast<core::usize>(y) * old_row_bytes), old_row_bytes);
+        }
+        m_width = next_w;
+        m_height = next_h;
+        m_rgba = std::move(next_rgba);
+        return true;
+    }
+
+    bool ReserveShelfSlot(core::i32 gw, core::i32 gh) {
+        while (true) {
+            if (m_cursor_x + gw + kAtlasGlyphPad > m_width) {
+                m_cursor_x = kAtlasGlyphPad;
+                m_cursor_y += m_shelf_height + kAtlasGlyphPad;
+                m_shelf_height = 0;
+            }
+            if (m_cursor_y + gh + kAtlasGlyphPad <= m_height && m_cursor_x + gw + kAtlasGlyphPad <= m_width) {
+                return true;
+            }
+            if (!GrowAtlas()) return false;
+        }
+    }
+
+    void BlitPremultipliedCoverage(core::i32 dst_x, core::i32 dst_y, core::i32 gw, core::i32 gh,
+                                   const std::vector<core::u8>& coverage) noexcept {
+        for (core::i32 row = 0; row < gh; ++row) {
+            for (core::i32 col = 0; col < gw; ++col) {
+                const core::u8 cov = coverage[(static_cast<core::usize>(row) * static_cast<core::usize>(gw)) +
+                                              static_cast<core::usize>(col)];
+                const core::usize off = ((static_cast<core::usize>(dst_y + row) * static_cast<core::usize>(m_width)) +
+                                         static_cast<core::usize>(dst_x + col)) *
+                                        kRgbaStride;
+                m_rgba[off] = cov;
+                m_rgba[off + 1u] = cov;
+                m_rgba[off + 2u] = cov;
+                m_rgba[off + kRgbaAlphaOffset] = cov;
+            }
+        }
+    }
+
+    core::i32 m_width = kInitialAtlasSize;
+    core::i32 m_height = kInitialAtlasSize;
+    core::i32 m_cursor_x = kAtlasGlyphPad;
+    core::i32 m_cursor_y = kAtlasGlyphPad;
+    core::i32 m_shelf_height = 0;
+    int m_version = 1;
+    std::vector<core::u8> m_rgba{};
+    ankerl::unordered_dense::map<GlyphKey, PackedGlyph, GlyphKeyHash> m_glyphs{};
+    ankerl::unordered_dense::map<Rml::RenderManager*, RenderManagerSlot> m_render_textures{};
 };
 
 class RmlSystemBackend final : public Rml::SystemInterface {
 public:
-    void Advance(core::f64 dt_seconds) noexcept {
-        if (dt_seconds > 0.0) m_elapsed += dt_seconds;
-    }
+    void SetElapsed(core::f64 elapsed) noexcept { m_elapsed = elapsed; }
+    void Reset() noexcept { m_elapsed = 0.0; }
 
     double GetElapsedTime() override { return m_elapsed; }
 
@@ -58,12 +440,26 @@ public:
         m_scissor = RmlScissorRect{};
     }
 
-    void EndFrame() noexcept {
+    void EndFrame(core::i32 viewport_w, core::i32 viewport_h, core::u64 content_generation) {
         if (m_frame != nullptr) {
             m_frame->compiled_geometry_count = static_cast<core::u64>(m_geometries.size());
             m_frame->active_texture_count = static_cast<core::u64>(m_textures.size());
+            m_frame->cached_viewport_width = viewport_w;
+            m_frame->cached_viewport_height = viewport_h;
+            m_frame->cached_content_generation = content_generation;
+            CollectReferencedTextures(*m_frame);
+            m_frame->valid = true;
         }
         m_frame = nullptr;
+    }
+
+    void Reset() {
+        m_frame = nullptr;
+        m_scissor = RmlScissorRect{};
+        m_next_geometry_id = 1u;
+        m_next_texture_id = 1u;
+        m_geometries.clear();
+        m_textures.clear();
     }
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
@@ -104,6 +500,7 @@ public:
         cmd.translate_x = translation.x;
         cmd.translate_y = translation.y;
         cmd.scissor = m_scissor;
+        cmd.blend_state = rhi::BlendState::PremultipliedAlpha;
         cmd.vertex_offset = m_frame->vertices.size();
         cmd.vertex_count = geom.vertices.size();
         cmd.index_offset = m_frame->indices.size();
@@ -120,7 +517,12 @@ public:
 
     Rml::TextureHandle LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String&) override {
         texture_dimensions = Rml::Vector2i{1, 1};
-        StoredTexture tex{.width = 1, .height = 1, .rgba = {255u, 255u, 255u, 255u}};
+        StoredTexture tex{
+            .width = 1,
+            .height = 1,
+            .revision = 1u,
+            .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel},
+        };
         const core::u64 id = m_next_texture_id++;
         m_textures.emplace(id, std::move(tex));
         return static_cast<Rml::TextureHandle>(id);
@@ -130,6 +532,7 @@ public:
         StoredTexture tex{};
         tex.width = std::max(0, source_dimensions.x);
         tex.height = std::max(0, source_dimensions.y);
+        tex.revision = m_next_texture_revision++;
         tex.rgba.assign(source.begin(), source.end());
         const core::u64 id = m_next_texture_id++;
         m_textures.emplace(id, std::move(tex));
@@ -148,10 +551,27 @@ public:
     }
 
 private:
+    void CollectReferencedTextures(RmlFrameOutput& out_frame) const {
+        ankerl::unordered_dense::set<core::u64> seen{};
+        for (const RmlDrawCommand& cmd : out_frame.commands) {
+            if (cmd.texture_id == 0u || !seen.insert(cmd.texture_id).second) continue;
+            const auto it = m_textures.find(cmd.texture_id);
+            if (it == m_textures.end()) continue;
+            out_frame.textures.push_back(RmlTexture{
+                .id = cmd.texture_id,
+                .width = it->second.width,
+                .height = it->second.height,
+                .revision = it->second.revision,
+                .rgba = it->second.rgba,
+            });
+        }
+    }
+
     RmlFrameOutput* m_frame = nullptr;
     RmlScissorRect m_scissor{};
     core::u64 m_next_geometry_id = 1u;
     core::u64 m_next_texture_id = 1u;
+    core::u64 m_next_texture_revision = 1u;
     ankerl::unordered_dense::map<core::u64, StoredGeometry> m_geometries{};
     ankerl::unordered_dense::map<core::u64, StoredTexture> m_textures{};
 };
@@ -159,112 +579,215 @@ private:
 class RmlFontBackend final : public Rml::FontEngineInterface {
 public:
     struct FaceRecord {
-        core::i32 size_px = 16;
+        core::i32 size_px = kDefaultFontSizePx;
         Rml::FontMetrics metrics{};
+        std::unique_ptr<TextShaper> shaper{};
+        bool loaded_font = false;
     };
 
-    bool LoadFontFace(const Rml::String& file_name, int, bool, Rml::Style::FontWeight) override {
+    bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face, Rml::Style::FontWeight) override {
         if (file_name.empty()) return false;
-        m_loaded_font = m_shaper.LoadFontFile(file_name, 16u);
-        return m_loaded_font;
+        TextShaper probe{};
+        if (!probe.LoadFontFile(file_name, static_cast<core::u32>(kDefaultFontSizePx))) return false;
+        if (!fallback_face || m_primary_font_path.empty()) {
+            m_primary_font_path = core::Str{file_name};
+        } else if (std::ranges::find(m_fallback_font_paths, file_name) == m_fallback_font_paths.end()) {
+            m_fallback_font_paths.emplace_back(file_name);
+        }
+        for (auto& [handle, rec] : m_faces) {
+            (void)handle;
+            ConfigureFaceShaper(rec);
+        }
+        return true;
     }
 
     Rml::FontFaceHandle GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight,
                                           int size) override {
-        const core::i32 clamped = std::clamp(size, 6, 256);
+        const core::i32 clamped = std::clamp(size, kMinFontSizePx, kMaxFontSizePx);
         const auto existing = m_size_to_handle.find(clamped);
         if (existing != m_size_to_handle.end()) return existing->second;
 
         FaceRecord rec{};
         rec.size_px = clamped;
         rec.metrics.size = clamped;
-        rec.metrics.ascent = static_cast<float>(clamped) * 0.80f;
-        rec.metrics.descent = static_cast<float>(clamped) * 0.20f;
-        rec.metrics.line_spacing = static_cast<float>(clamped) * 1.25f;
-        rec.metrics.x_height = static_cast<float>(clamped) * 0.50f;
-        rec.metrics.underline_position = static_cast<float>(clamped) * 0.12f;
-        rec.metrics.underline_thickness = std::max(1.0f, static_cast<float>(clamped) * 0.06f);
+        rec.metrics.ascent = static_cast<core::f32>(clamped) * kFontAscentRatio;
+        rec.metrics.descent = static_cast<core::f32>(clamped) * kFontDescentRatio;
+        rec.metrics.line_spacing = static_cast<core::f32>(clamped) * kFontLineSpacingRatio;
+        rec.metrics.x_height = static_cast<core::f32>(clamped) * kFontXHeightRatio;
+        rec.metrics.underline_position = static_cast<core::f32>(clamped) * kFontUnderlinePosRatio;
+        rec.metrics.underline_thickness =
+            std::max(1.0f, static_cast<core::f32>(clamped) * kFontUnderlineThicknessRatio);
+        ConfigureFaceShaper(rec);
 
-        const Rml::FontFaceHandle handle = static_cast<Rml::FontFaceHandle>(m_next_face_id++);
-        m_faces.emplace(handle, rec);
+        const auto handle = static_cast<Rml::FontFaceHandle>(m_next_face_id++);
+        m_faces.emplace(handle, std::move(rec));
         m_size_to_handle.emplace(clamped, handle);
         return handle;
     }
 
     const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override {
         const auto it = m_faces.find(handle);
-        if (it != m_faces.end()) return it->second.metrics;
-        return m_default_metrics;
+        return it != m_faces.end() ? it->second.metrics : m_default_metrics;
     }
 
     int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext&,
                        Rml::Character) override {
         const auto it = m_faces.find(handle);
-        const core::i32 size_px = it != m_faces.end() ? it->second.size_px : 16;
+        const core::i32 size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
         return MeasureUtf8(core::StrView{string.begin(), string.size()}, size_px);
     }
 
     int GenerateString(Rml::RenderManager& render_manager, Rml::FontFaceHandle face_handle, Rml::FontEffectsHandle,
                        Rml::StringView string, Rml::Vector2f position, Rml::ColourbPremultiplied colour, float,
                        const Rml::TextShapingContext&, Rml::TexturedMeshList& mesh_list) override {
-        const auto it = m_faces.find(face_handle);
-        const core::i32 size_px = it != m_faces.end() ? it->second.size_px : 16;
-        const core::i32 width_px = MeasureUtf8(core::StrView{string.begin(), string.size()}, size_px);
-        if (width_px <= 0) return 0;
+        const core::StrView text{string.begin(), string.size()};
+        if (text.empty()) return 0;
 
+        auto it = m_faces.find(face_handle);
+        const core::i32 size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
         Rml::Mesh mesh{};
-        const float x0 = position.x;
-        const float y0 = position.y - static_cast<float>(size_px) * 0.80f;
-        const float x1 = x0 + static_cast<float>(width_px);
-        const float y1 = y0 + static_cast<float>(size_px);
-        mesh.vertices = {
-            Rml::Vertex{{x0, y0}, colour, {0.0f, 0.0f}},
-            Rml::Vertex{{x1, y0}, colour, {1.0f, 0.0f}},
-            Rml::Vertex{{x1, y1}, colour, {1.0f, 1.0f}},
-            Rml::Vertex{{x0, y1}, colour, {0.0f, 1.0f}},
-        };
-        mesh.indices = {0, 1, 2, 0, 2, 3};
+        const core::i32 advance_px = (it != m_faces.end() && it->second.loaded_font && it->second.shaper)
+                                         ? EmitShapedGlyphQuads(it->second, text, position, colour, mesh)
+                                         : EmitFallbackGlyphQuads(size_px, text, position, colour, mesh);
+        if (mesh.vertices.empty()) return advance_px;
 
         Rml::TexturedMesh textured{};
         textured.mesh = std::move(mesh);
-        textured.texture = render_manager.LoadTexture("__rml_glyph_atlas__");
+        textured.texture = m_atlas.ResolveTexture(render_manager);
         mesh_list.push_back(std::move(textured));
-        return width_px;
+        return advance_px;
     }
 
-    int GetVersion(Rml::FontFaceHandle) override { return 1; }
+    int GetVersion(Rml::FontFaceHandle) override { return m_atlas.Version(); }
 
     void ReleaseFontResources() override {
+        m_atlas.ReleaseAllTextures();
         m_faces.clear();
         m_size_to_handle.clear();
     }
 
+    void PurgeRetiredTextures(Rml::RenderManager& render_manager) noexcept {
+        m_atlas.PurgeRetiredTextures(render_manager);
+    }
+
+    void Reset() {
+        m_primary_font_path.clear();
+        m_fallback_font_paths.clear();
+        m_next_face_id = 1u;
+        m_faces.clear();
+        m_size_to_handle.clear();
+        m_atlas.Reset();
+    }
+
     [[nodiscard]] core::i32 MeasureUtf8(core::StrView text, core::i32 size_px) const {
         if (text.empty()) return 0;
-        if (m_loaded_font) {
-            const ShapedRun shaped = m_shaper.ShapeUtf8(text);
-            if (shaped.total_advance_x > 0.0f) {
-                const float scale = static_cast<float>(size_px) / 16.0f;
-                return static_cast<core::i32>(std::lround(shaped.total_advance_x * scale));
+        const auto it = m_size_to_handle.find(size_px);
+        if (it != m_size_to_handle.end()) {
+            const auto face_it = m_faces.find(it->second);
+            if (face_it != m_faces.end() && face_it->second.loaded_font && face_it->second.shaper) {
+                const ShapedRun shaped = face_it->second.shaper->ShapeUtf8(text);
+                if (shaped.total_advance_x > 0.0f) {
+                    return static_cast<core::i32>(std::lround(shaped.total_advance_x));
+                }
             }
         }
-        // Fallback monospace advance when no TTF face is loaded in headless tests.
-        const float glyph_advance = static_cast<float>(size_px) * 0.60f;
-        return static_cast<core::i32>(std::lround(static_cast<float>(text.size()) * glyph_advance));
+        const core::f32 glyph_advance = static_cast<core::f32>(size_px) * kFallbackAdvanceRatio;
+        return static_cast<core::i32>(std::lround(static_cast<core::f32>(text.size()) * glyph_advance));
     }
 
 private:
-    TextShaper m_shaper{};
-    bool m_loaded_font = false;
+    void ConfigureFaceShaper(FaceRecord& rec) {
+        rec.loaded_font = false;
+        if (m_primary_font_path.empty()) return;
+        if (!rec.shaper) rec.shaper = std::make_unique<TextShaper>();
+        if (!rec.shaper->LoadFontFile(m_primary_font_path, static_cast<core::u32>(rec.size_px))) return;
+        for (const core::Str& fb : m_fallback_font_paths) {
+            (void)rec.shaper->AddFallbackFont(fb);
+        }
+        rec.loaded_font = true;
+    }
+
+    void AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, core::f32 x0, core::f32 y0,
+                         Rml::ColourbPremultiplied colour) const {
+        if (glyph.width == 0u || glyph.height == 0u) return;
+        const core::f32 inv_aw = 1.0f / static_cast<core::f32>(m_atlas.Width());
+        const core::f32 inv_ah = 1.0f / static_cast<core::f32>(m_atlas.Height());
+        const core::f32 u0 = static_cast<core::f32>(glyph.x) * inv_aw;
+        const core::f32 v0 = static_cast<core::f32>(glyph.y) * inv_ah;
+        const core::f32 u1 = static_cast<core::f32>(glyph.x + static_cast<core::i32>(glyph.width)) * inv_aw;
+        const core::f32 v1 = static_cast<core::f32>(glyph.y + static_cast<core::i32>(glyph.height)) * inv_ah;
+        const core::f32 x1 = x0 + static_cast<core::f32>(glyph.width);
+        const core::f32 y1 = y0 + static_cast<core::f32>(glyph.height);
+        const int base = static_cast<int>(mesh.vertices.size());
+        mesh.vertices.push_back(Rml::Vertex{{x0, y0}, colour, {u0, v0}});
+        mesh.vertices.push_back(Rml::Vertex{{x1, y0}, colour, {u1, v0}});
+        mesh.vertices.push_back(Rml::Vertex{{x1, y1}, colour, {u1, v1}});
+        mesh.vertices.push_back(Rml::Vertex{{x0, y1}, colour, {u0, v1}});
+        mesh.indices.push_back(base);
+        mesh.indices.push_back(base + 1);
+        mesh.indices.push_back(base + 2);
+        mesh.indices.push_back(base);
+        mesh.indices.push_back(base + 2);
+        mesh.indices.push_back(base + kQuadBottomLeftIndex);
+    }
+
+    [[nodiscard]] core::i32 EmitShapedGlyphQuads(FaceRecord& face, core::StrView text, Rml::Vector2f position,
+                                                 Rml::ColourbPremultiplied colour, Rml::Mesh& mesh) {
+        const ShapedRun shaped = face.shaper->ShapeUtf8(text);
+        core::f32 pen_x = position.x;
+        core::f32 pen_y = position.y;
+        for (const ShapedGlyph& g : shaped.glyphs) {
+            const GlyphKey key{face.size_px, g.font_index, g.glyph_id, false};
+            const PackedGlyph* packed = m_atlas.Find(key);
+            if (packed == nullptr) {
+                const auto raster = face.shaper->RasterizeGlyph(g.glyph_id, g.font_index);
+                packed = m_atlas.Insert(key, raster.value_or(GlyphBitmap{}));
+            }
+            if (packed != nullptr && packed->width > 0u && packed->height > 0u) {
+                const core::f32 gx = std::floor(pen_x + g.x_offset + static_cast<core::f32>(packed->bearing_x));
+                const core::f32 gy = std::floor(pen_y - g.y_offset - static_cast<core::f32>(packed->bearing_y));
+                AppendGlyphQuad(mesh, *packed, gx, gy, colour);
+            }
+            pen_x += g.x_advance;
+            pen_y -= g.y_advance;
+        }
+        return static_cast<core::i32>(std::lround(shaped.total_advance_x));
+    }
+
+    [[nodiscard]] core::i32 EmitFallbackGlyphQuads(core::i32 size_px, core::StrView text, Rml::Vector2f position,
+                                                   Rml::ColourbPremultiplied colour, Rml::Mesh& mesh) {
+        const core::f32 advance = static_cast<core::f32>(size_px) * kFallbackAdvanceRatio;
+        core::f32 pen_x = position.x;
+        for (const core::c8 raw_ch : text) {
+            const auto ch = static_cast<core::u8>(raw_ch);
+            if (ch > kAsciiPrintableMin) {
+                const GlyphKey key{size_px, 0u, static_cast<core::u32>(ch), true};
+                const PackedGlyph* packed = m_atlas.Find(key);
+                if (packed == nullptr) {
+                    packed = m_atlas.Insert(key, RasterizeFallbackGlyph(ch, size_px));
+                }
+                if (packed != nullptr && packed->width > 0u && packed->height > 0u) {
+                    const core::f32 gy = position.y - static_cast<core::f32>(packed->bearing_y);
+                    AppendGlyphQuad(mesh, *packed, std::floor(pen_x), std::floor(gy), colour);
+                }
+            }
+            pen_x += advance;
+        }
+        return static_cast<core::i32>(std::lround(pen_x - position.x));
+    }
+
+    core::Str m_primary_font_path{};
+    std::vector<core::Str> m_fallback_font_paths{};
     core::u64 m_next_face_id = 1u;
     ankerl::unordered_dense::map<Rml::FontFaceHandle, FaceRecord> m_faces{};
     ankerl::unordered_dense::map<core::i32, Rml::FontFaceHandle> m_size_to_handle{};
+    RmlGlyphAtlas m_atlas{};
     Rml::FontMetrics m_default_metrics{
-        .size = 16,
-        .ascent = 12.8f,
-        .descent = 3.2f,
-        .line_spacing = 20.0f,
-        .x_height = 8.0f,
+        .size = kDefaultFontSizePx,
+        .ascent = static_cast<core::f32>(kDefaultFontSizePx) * kFontAscentRatio,
+        .descent = static_cast<core::f32>(kDefaultFontSizePx) * kFontDescentRatio,
+        .line_spacing = static_cast<core::f32>(kDefaultFontSizePx) * kFontLineSpacingRatio,
+        .x_height = static_cast<core::f32>(kDefaultFontSizePx) * kFontXHeightRatio,
         .underline_position = 2.0f,
         .underline_thickness = 1.0f,
         .has_ellipsis = false,
@@ -275,22 +798,18 @@ class RmlFileBackend final : public Rml::FileInterface {
 public:
     void SetLoader(RmlFileLoader loader) noexcept { m_loader = loader; }
 
+    void Reset() {
+        m_loader = {};
+        m_open_files.clear();
+        m_next_handle = 1u;
+    }
+
     Rml::FileHandle Open(const Rml::String& path) override {
+        if (m_loader.read == nullptr) return 0;
         core::Str data{};
         const core::Str normalized = NormalizePath(path);
-        bool ok = false;
-        if (m_loader.read != nullptr) {
-            ok = m_loader.read(m_loader.ctx, normalized, data);
-        }
-        if (!ok) {
-            std::ifstream in(normalized, std::ios::binary);
-            if (in.good()) {
-                data.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                ok = true;
-            }
-        }
-        if (!ok) return 0;
-        const Rml::FileHandle handle = static_cast<Rml::FileHandle>(m_next_handle++);
+        if (!m_loader.read(m_loader.ctx, normalized, data)) return 0;
+        const auto handle = static_cast<Rml::FileHandle>(m_next_handle++);
         m_open_files.emplace(handle, OpenFile{std::move(data), 0u});
         return handle;
     }
@@ -374,14 +893,89 @@ private:
     ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files{};
 };
 
-} // namespace
-
-struct RmlUiHost::Impl {
+// Coordinates process-wide Rml::Initialise / Rml::Shutdown across multiple RmlUiHost instances
+// so destroying one host never tears down global interfaces still used by another live host.
+struct RmlGlobalRuntime {
+    std::mutex mutex{};
     RmlSystemBackend system{};
     RmlRenderBackend render{};
     RmlFontBackend font{};
     RmlFileBackend files{};
+    core::u64 active_hosts = 0u;
+    core::u64 next_context_id = 1u;
+
+    [[nodiscard]] bool AcquireLocked() {
+        if (active_hosts == 0u) {
+            Rml::SetSystemInterface(&system);
+            Rml::SetRenderInterface(&render);
+            Rml::SetFontEngineInterface(&font);
+            Rml::SetFileInterface(&files);
+            if (!Rml::Initialise()) {
+                Rml::SetFileInterface(nullptr);
+                Rml::SetFontEngineInterface(nullptr);
+                Rml::SetRenderInterface(nullptr);
+                Rml::SetSystemInterface(nullptr);
+                return false;
+            }
+        }
+        ++active_hosts;
+        return true;
+    }
+
+    void ReleaseLocked() noexcept {
+        if (active_hosts == 0u) return;
+        --active_hosts;
+        if (active_hosts == 0u) {
+            font.ReleaseFontResources();
+            Rml::Shutdown();
+            Rml::SetFileInterface(nullptr);
+            Rml::SetFontEngineInterface(nullptr);
+            Rml::SetRenderInterface(nullptr);
+            Rml::SetSystemInterface(nullptr);
+            render.Reset();
+            font.Reset();
+            files.Reset();
+            system.Reset();
+        }
+    }
+};
+
+[[nodiscard]] RmlGlobalRuntime& GlobalRmlRuntime() noexcept {
+    static RmlGlobalRuntime runtime{};
+    return runtime;
+}
+
+class ScopedHostBindings {
+public:
+    ScopedHostBindings(RmlGlobalRuntime& runtime, RmlFileLoader loader, core::f64 elapsed) noexcept
+        : m_runtime(runtime) {
+        m_runtime.files.SetLoader(loader);
+        m_runtime.system.SetElapsed(elapsed);
+    }
+
+    ~ScopedHostBindings() noexcept { m_runtime.files.SetLoader(RmlFileLoader{}); }
+
+    ScopedHostBindings(const ScopedHostBindings&) = delete;
+    ScopedHostBindings& operator=(const ScopedHostBindings&) = delete;
+
+private:
+    RmlGlobalRuntime& m_runtime;
+};
+
+#endif
+
+} // namespace internal
+
+#if defined(ENGINE_HAS_RMLUI)
+
+struct RmlUiHost::Impl {
+    RmlFileLoader file_loader{};
+    Rml::String context_name{};
     Rml::Context* context = nullptr;
+    core::f64 elapsed = 0.0;
+    core::i32 viewport_width = 0;
+    core::i32 viewport_height = 0;
+    core::u64 content_generation = 0u;
     bool initialized = false;
 };
 
@@ -395,52 +989,56 @@ bool RmlUiHost::IsAvailable() noexcept {
     return true;
 }
 
+core::u64 RmlUiHost::ActiveHostCount() noexcept {
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    return runtime.active_hosts;
+}
+
 void RmlUiHost::SetFileLoader(RmlFileLoader loader) noexcept {
-    if (m_impl) m_impl->files.SetLoader(loader);
+    if (m_impl) m_impl->file_loader = loader;
 }
 
 bool RmlUiHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, core::StrView context_name) {
     if (m_impl->initialized) Shutdown();
-    Rml::SetSystemInterface(&m_impl->system);
-    Rml::SetRenderInterface(&m_impl->render);
-    Rml::SetFontEngineInterface(&m_impl->font);
-    Rml::SetFileInterface(&m_impl->files);
-    if (!Rml::Initialise()) {
-        Rml::SetFileInterface(nullptr);
-        Rml::SetFontEngineInterface(nullptr);
-        Rml::SetRenderInterface(nullptr);
-        Rml::SetSystemInterface(nullptr);
-        return false;
-    }
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    if (!runtime.AcquireLocked()) return false;
+
     const core::i32 w = std::max(1, viewport_width);
     const core::i32 h = std::max(1, viewport_height);
-    const Rml::String name = context_name.empty() ? Rml::String{"main"} : Rml::String{context_name};
+    Rml::String name = context_name.empty() ? Rml::String{"main"} : Rml::String{context_name};
+    if (Rml::GetContext(name) != nullptr) {
+        name += "#" + std::to_string(runtime.next_context_id++);
+    }
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
     m_impl->context = Rml::CreateContext(name, Rml::Vector2i{w, h});
     if (m_impl->context == nullptr) {
-        Rml::Shutdown();
-        Rml::SetFileInterface(nullptr);
-        Rml::SetFontEngineInterface(nullptr);
-        Rml::SetRenderInterface(nullptr);
-        Rml::SetSystemInterface(nullptr);
+        runtime.ReleaseLocked();
         return false;
     }
+    m_impl->context_name = std::move(name);
+    m_impl->viewport_width = w;
+    m_impl->viewport_height = h;
     m_impl->initialized = true;
+    ++m_impl->content_generation;
     return true;
 }
 
 void RmlUiHost::Shutdown() noexcept {
     if (!m_impl || !m_impl->initialized) return;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
     if (m_impl->context != nullptr) {
+        internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
         m_impl->context->UnloadAllDocuments();
-        Rml::RemoveContext(m_impl->context->GetName());
+        Rml::RemoveContext(m_impl->context_name);
         m_impl->context = nullptr;
     }
-    Rml::Shutdown();
-    Rml::SetFileInterface(nullptr);
-    Rml::SetFontEngineInterface(nullptr);
-    Rml::SetRenderInterface(nullptr);
-    Rml::SetSystemInterface(nullptr);
+    m_impl->context_name.clear();
     m_impl->initialized = false;
+    ++m_impl->content_generation;
+    runtime.ReleaseLocked();
 }
 
 bool RmlUiHost::IsInitialized() const noexcept {
@@ -449,52 +1047,90 @@ bool RmlUiHost::IsInitialized() const noexcept {
 
 void RmlUiHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     if (!IsInitialized() || m_impl->context == nullptr) return;
-    m_impl->context->SetDimensions(Rml::Vector2i{std::max(1, viewport_width), std::max(1, viewport_height)});
+    const core::i32 w = std::max(1, viewport_width);
+    const core::i32 h = std::max(1, viewport_height);
+    if (m_impl->viewport_width == w && m_impl->viewport_height == h) return;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    m_impl->context->SetDimensions(Rml::Vector2i{w, h});
+    m_impl->viewport_width = w;
+    m_impl->viewport_height = h;
+    ++m_impl->content_generation;
 }
 
 void RmlUiHost::AdvanceClock(core::f64 dt_seconds) noexcept {
-    if (m_impl != nullptr) m_impl->system.Advance(dt_seconds);
+    if (m_impl != nullptr && dt_seconds > 0.0) m_impl->elapsed += dt_seconds;
+}
+
+void RmlUiHost::MarkContentDirty() noexcept {
+    if (m_impl != nullptr) ++m_impl->content_generation;
+}
+
+core::u64 RmlUiHost::ContentGeneration() const noexcept {
+    return m_impl != nullptr ? m_impl->content_generation : 0u;
 }
 
 bool RmlUiHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     if (!IsInitialized()) return false;
-    return Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    const bool ok = Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
+    if (ok) ++m_impl->content_generation;
+    return ok;
 }
 
 bool RmlUiHost::LoadDocument(core::StrView document_path) {
     if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
     Rml::ElementDocument* doc = m_impl->context->LoadDocument(Rml::String{document_path});
     if (doc == nullptr) return false;
     doc->Show();
+    ++m_impl->content_generation;
     return true;
 }
 
 bool RmlUiHost::LoadDocumentFromMemory(core::StrView rml_markup) {
     if (!IsInitialized() || m_impl->context == nullptr) return false;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
     Rml::ElementDocument* doc = m_impl->context->LoadDocumentFromMemory(Rml::String{rml_markup});
     if (doc == nullptr) return false;
     doc->Show();
+    ++m_impl->content_generation;
     return true;
 }
 
 void RmlUiHost::UnloadAllDocuments() {
-    if (IsInitialized() && m_impl->context != nullptr) {
-        m_impl->context->UnloadAllDocuments();
-    }
+    if (!IsInitialized() || m_impl->context == nullptr) return;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    m_impl->context->UnloadAllDocuments();
+    ++m_impl->content_generation;
 }
 
 core::i32 RmlUiHost::MeasureTextWidth(core::StrView text, core::i32 font_size_px) const {
     if (!m_impl) return 0;
-    return m_impl->font.MeasureUtf8(text, std::clamp(font_size_px, 6, 256));
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    return runtime.font.MeasureUtf8(text, std::clamp(font_size_px, internal::kMinFontSizePx, internal::kMaxFontSizePx));
 }
 
 void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
     out_frame.ClearFrame();
     if (!IsInitialized() || m_impl->context == nullptr) return;
+    auto& runtime = internal::GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
     m_impl->context->Update();
-    m_impl->render.BeginFrame(out_frame);
+    runtime.render.BeginFrame(out_frame);
     m_impl->context->Render();
-    m_impl->render.EndFrame();
+    runtime.render.EndFrame(m_impl->viewport_width, m_impl->viewport_height, m_impl->content_generation);
+    runtime.font.PurgeRetiredTextures(m_impl->context->GetRenderManager());
 }
 
 #else
@@ -506,6 +1142,9 @@ RmlUiHost::~RmlUiHost() = default;
 bool RmlUiHost::IsAvailable() noexcept {
     return false;
 }
+core::u64 RmlUiHost::ActiveHostCount() noexcept {
+    return 0u;
+}
 void RmlUiHost::SetFileLoader(RmlFileLoader) noexcept {}
 bool RmlUiHost::Initialize(core::i32, core::i32, core::StrView) {
     return false;
@@ -516,6 +1155,10 @@ bool RmlUiHost::IsInitialized() const noexcept {
 }
 void RmlUiHost::Resize(core::i32, core::i32) {}
 void RmlUiHost::AdvanceClock(core::f64) noexcept {}
+void RmlUiHost::MarkContentDirty() noexcept {}
+core::u64 RmlUiHost::ContentGeneration() const noexcept {
+    return 0u;
+}
 bool RmlUiHost::LoadFontFace(core::StrView, bool) {
     return false;
 }
@@ -535,45 +1178,121 @@ void RmlUiHost::UpdateAndRender(RmlFrameOutput& out_frame) {
 
 #endif
 
+namespace internal {
+
+struct ClampedScissor {
+    core::f32 x0 = 0.0f;
+    core::f32 y0 = 0.0f;
+    core::f32 x1 = 0.0f;
+    core::f32 y1 = 0.0f;
+    bool enabled = false;
+    bool empty = false;
+};
+
+[[nodiscard]] ClampedScissor ClampScissorRect(const RmlScissorRect& scissor, core::i32 viewport_width,
+                                              core::i32 viewport_height) noexcept {
+    if (!scissor.enabled) {
+        return ClampedScissor{
+            0.0f, 0.0f, static_cast<core::f32>(viewport_width), static_cast<core::f32>(viewport_height), false, false};
+    }
+    const core::f32 x0 = static_cast<core::f32>(std::clamp(scissor.x, 0, viewport_width));
+    const core::f32 y0 = static_cast<core::f32>(std::clamp(scissor.y, 0, viewport_height));
+    const core::f32 x1 = static_cast<core::f32>(std::clamp(scissor.x + scissor.width, 0, viewport_width));
+    const core::f32 y1 = static_cast<core::f32>(std::clamp(scissor.y + scissor.height, 0, viewport_height));
+    return ClampedScissor{x0, y0, x1, y1, true, x1 <= x0 || y1 <= y0};
+}
+
+void EmitRmlCommandQuads(const RmlFrameOutput& rml_frame, const RmlDrawCommand& cmd,
+                         const ankerl::unordered_dense::map<core::u64, core::u32>& tex_slots, core::i32 viewport_width,
+                         core::i32 viewport_height, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    if (cmd.index_count < kVerticesPerTriangle || cmd.vertex_count == 0u) return;
+    if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) return;
+    if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) return;
+
+    const ClampedScissor scissor = ClampScissorRect(cmd.scissor, viewport_width, viewport_height);
+    if (scissor.empty) return;
+
+    core::u32 tex_slot = 0u;
+    core::f32 tex_w = 1.0f;
+    core::f32 tex_h = 1.0f;
+    if (cmd.texture_id != 0u) {
+        if (const auto it = tex_slots.find(cmd.texture_id); it != tex_slots.end()) {
+            tex_slot = it->second;
+            const auto& img = out_frame.images[tex_slot - 1u];
+            tex_w = static_cast<core::f32>(img.width);
+            tex_h = static_cast<core::f32>(img.height);
+        }
+    }
+
+    const core::f32 inv_w = 1.0f / static_cast<core::f32>(viewport_width);
+    const core::f32 inv_h = 1.0f / static_cast<core::f32>(viewport_height);
+    const auto make_clip = [&cmd](const RmlVertex& v) noexcept {
+        return ClipVertex{
+            .x = v.x + cmd.translate_x,
+            .y = v.y + cmd.translate_y,
+            .u = v.u,
+            .v = v.v,
+            .rgba = UnpremultiplyVertexColor(v),
+        };
+    };
+
+    for (core::usize i = 0u; i + 2u < cmd.index_count; i += kVerticesPerTriangle) {
+        const core::u32 ia = rml_frame.indices[cmd.index_offset + i];
+        const core::u32 ib = rml_frame.indices[cmd.index_offset + i + 1u];
+        const core::u32 ic = rml_frame.indices[cmd.index_offset + i + 2u];
+        if (ia >= cmd.vertex_count || ib >= cmd.vertex_count || ic >= cmd.vertex_count) continue;
+
+        const ClipVertex ca = make_clip(rml_frame.vertices[cmd.vertex_offset + ia]);
+        const ClipVertex cb = make_clip(rml_frame.vertices[cmd.vertex_offset + ib]);
+        const ClipVertex cc = make_clip(rml_frame.vertices[cmd.vertex_offset + ic]);
+        if (!scissor.enabled) {
+            EmitTriangleToFrame(ca, cb, cc, inv_w, inv_h, tex_slot, tex_w, tex_h, layer, out_frame);
+            continue;
+        }
+        std::array<ClipVertex, kMaxClippedVerts> clipped{};
+        const core::usize clipped_n =
+            ClipTriangleToScissor(ca, cb, cc, scissor.x0, scissor.y0, scissor.x1, scissor.y1, clipped);
+        for (core::usize k = 1u; k + 1u < clipped_n; ++k) {
+            EmitTriangleToFrame(clipped[0], clipped[k], clipped[k + 1u], inv_w, inv_h, tex_slot, tex_w, tex_h, layer,
+                                out_frame);
+        }
+    }
+}
+
+} // namespace internal
+
 void EmitRmlFrameQuads(const RmlFrameOutput& rml_frame, core::i32 viewport_width, core::i32 viewport_height,
                        core::u32 layer, sim::RenderFrameOutput& out_frame) {
     if (viewport_width <= 0 || viewport_height <= 0) return;
-    const core::f32 inv_w = 1.0f / static_cast<core::f32>(viewport_width);
-    const core::f32 inv_h = 1.0f / static_cast<core::f32>(viewport_height);
-    constexpr core::f32 kInvByte = 1.0f / 255.0f;
 
-    const auto to_vec4 = [](const RmlVertex& v) noexcept {
-        return core::Vec4{static_cast<core::f32>(v.r) * kInvByte, static_cast<core::f32>(v.g) * kInvByte,
-                          static_cast<core::f32>(v.b) * kInvByte, static_cast<core::f32>(v.a) * kInvByte};
-    };
+    ankerl::unordered_dense::map<core::u64, core::u32> tex_slots{};
+    for (const RmlTexture& tex : rml_frame.textures) {
+        if (tex.id == 0u || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty()) continue;
+        internal::AppendUnpremultipliedImage(tex, layer, out_frame);
+        tex_slots.emplace(tex.id, static_cast<core::u32>(out_frame.images.size()));
+    }
 
     for (const RmlDrawCommand& cmd : rml_frame.commands) {
-        if (cmd.index_count < 3u || cmd.vertex_count == 0u) continue;
-        if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) continue;
-        if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) continue;
-
-        for (core::usize i = 0u; i + 2u < cmd.index_count; i += 3u) {
-            const core::u32 ia = rml_frame.indices[cmd.index_offset + i];
-            const core::u32 ib = rml_frame.indices[cmd.index_offset + i + 1u];
-            const core::u32 ic = rml_frame.indices[cmd.index_offset + i + 2u];
-            if (ia >= cmd.vertex_count || ib >= cmd.vertex_count || ic >= cmd.vertex_count) continue;
-
-            const RmlVertex& va = rml_frame.vertices[cmd.vertex_offset + ia];
-            const RmlVertex& vb = rml_frame.vertices[cmd.vertex_offset + ib];
-            const RmlVertex& vc = rml_frame.vertices[cmd.vertex_offset + ic];
-
-            sim::RenderTriangle tri{};
-            tri.a = core::Vec2{(va.x + cmd.translate_x) * inv_w, (va.y + cmd.translate_y) * inv_h};
-            tri.b = core::Vec2{(vb.x + cmd.translate_x) * inv_w, (vb.y + cmd.translate_y) * inv_h};
-            tri.c = core::Vec2{(vc.x + cmd.translate_x) * inv_w, (vc.y + cmd.translate_y) * inv_h};
-            tri.rgba = to_vec4(va);
-            tri.rgba_b = to_vec4(vb);
-            tri.rgba_c = to_vec4(vc);
-            tri.has_vertex_colors = true;
-            tri.layer = layer;
-            out_frame.triangles.push_back(tri);
-        }
+        internal::EmitRmlCommandQuads(rml_frame, cmd, tex_slots, viewport_width, viewport_height, layer, out_frame);
     }
+}
+
+bool EmitRmlOverlayFrame(RmlUiHost& host, RmlFrameOutput& cache, core::i32 viewport_width, core::i32 viewport_height,
+                         bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    if (!host.IsInitialized() || viewport_width <= 0 || viewport_height <= 0) return false;
+    const core::u64 generation = host.ContentGeneration();
+    if (cache.IsCacheValidFor(viewport_width, viewport_height, has_focus, generation)) {
+        EmitRmlFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
+        return true;
+    }
+    if (cache.cached_viewport_width != viewport_width || cache.cached_viewport_height != viewport_height) {
+        host.Resize(viewport_width, viewport_height);
+    }
+    cache.InvalidateCache();
+    host.UpdateAndRender(cache);
+    cache.cached_has_focus = has_focus;
+    EmitRmlFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
+    return false;
 }
 
 } // namespace client

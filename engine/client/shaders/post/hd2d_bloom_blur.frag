@@ -7,9 +7,11 @@ layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_bloom;
 
 void main() {
-    vec2 d = u_blur.step_scatter.xy;
-    vec3 acc = texture(u_bloom_src, uv).rgb * 0.227027;
-    acc += (texture(u_bloom_src, uv + d).rgb + texture(u_bloom_src, uv - d).rgb) * 0.316216;
-    acc += (texture(u_bloom_src, uv + d * 2.0).rgb + texture(u_bloom_src, uv - d * 2.0).rgb) * 0.070270;
+    const float kCenterWeight = 0.22702703;
+    const float kSideWeight = 0.38648649;
+    const float kBilinearOffset = 1.18181818;
+    vec2 d = u_blur.step_scatter.xy * kBilinearOffset;
+    vec3 acc = texture(u_bloom_src, uv).rgb * kCenterWeight;
+    acc += (texture(u_bloom_src, uv + d).rgb + texture(u_bloom_src, uv - d).rgb) * kSideWeight;
     out_bloom = vec4(acc * mix(1.0, 1.15, clamp(u_blur.step_scatter.z, 0.0, 1.0)), 1.0);
 }

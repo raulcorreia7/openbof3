@@ -28,8 +28,14 @@ std::atomic<u64> g_win_tmp_seq{0};
 } // namespace
 
 Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
+    if (prefix.contains('/') || prefix.contains('\\') || prefix.contains("..") || prefix.contains('\0') ||
+        prefix.contains(':') || prefix == ".") {
+        return std::unexpected(Str("invalid temp directory prefix"));
+    }
     const auto name = PathFromUtf8(prefix.empty() ? StrView("engine_tmp_") : prefix);
-    if (name.empty() || name.has_parent_path()) return std::unexpected(Str("invalid temp directory prefix"));
+    if (name.empty() || name.has_parent_path() || name.has_root_name() || name.is_absolute()) {
+        return std::unexpected(Str("invalid temp directory prefix"));
+    }
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
     if (ec) {

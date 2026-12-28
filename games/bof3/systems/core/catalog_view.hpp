@@ -45,6 +45,14 @@ public:
     [[nodiscard]] static u32 ReadU32(const sim::PrototypeRecord& rec, StrView key, u32 fallback = 0u) noexcept;
     [[nodiscard]] static f64 ReadF64(const sim::PrototypeRecord& rec, StrView key, f64 fallback = 0.0) noexcept;
     [[nodiscard]] static StrView ReadStr(const sim::PrototypeRecord& rec, StrView key, StrView fallback = {}) noexcept;
+    [[nodiscard]] static bool ReadBool(const sim::PrototypeRecord& rec, StrView key, bool fallback = false) noexcept;
+    [[nodiscard]] static const sim::PrototypeNode* FindNested(const sim::PrototypeRecord& rec, StrView key) noexcept;
+    [[nodiscard]] static StrView ReadNestedStr(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                                               StrView fallback = {}) noexcept;
+    [[nodiscard]] static f64 ReadNestedF64(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                                           f64 fallback = 0.0) noexcept;
+    [[nodiscard]] static i64 ReadNestedI64(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                                           i64 fallback = 0) noexcept;
 
 private:
     const GameContent* m_content = nullptr;

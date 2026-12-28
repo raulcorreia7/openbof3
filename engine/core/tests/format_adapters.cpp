@@ -1,8 +1,10 @@
+#include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/profile.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
 #include <limits>
@@ -670,6 +672,513 @@ TEST_CASE("format_adapters: configurable_image_decode_limits") {
     CHECK(accepted->rgba8[last + 1u] == byte{0x34u});
     CHECK(accepted->rgba8[last + 2u] == byte{0x56u});
     CHECK(accepted->rgba8[last + 3u] == byte{0xFFu});
+}
+
+#if defined(ENGINE_HAS_AV1)
+TEST_CASE("format_adapters: webm_ebml_bounds_and_wrap_rejection") {
+    auto to_bytes = [](std::span<const u8> raw) {
+        std::vector<byte> out(raw.size());
+        std::memcpy(out.data(), raw.data(), raw.size());
+        return out;
+    };
+
+    // 1. EBML header with unknown size (0xFF) must be rejected.
+    static constexpr u8 kUnknownEbmlHdr[] = {
+        0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0x42, 0x82, 0x82, 'w', 'm', 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kUnknownEbmlHdr)).has_value());
+
+    // 2. EBML header with 8-byte VINT size near u64 max (wrap/OOB skip) must be rejected.
+    static constexpr u8 kHugeEbmlHdr[] = {
+        0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kHugeEbmlHdr)).has_value());
+
+    // 3. Child element header crossing parent Tracks wire-byte end (would underflow te - ts) must be rejected.
+    static constexpr u8 kCrossParentTracks[] = {
+        // EBML header (size 5)
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        // Segment (unknown size)
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        // Tracks declaring size 1 byte (0x81), but contains a 2-byte TrackEntry header followed by trailing bytes.
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0x81,
+        0xAE,
+        0x85,
+        0xD7,
+        0x81,
+        0x01,
+        0x86,
+        0x81,
+        'V',
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kCrossParentTracks)).has_value());
+
+    // 4. Valid Tracks followed by a Cluster whose SimpleBlock claims wire bytes past buffer end must be rejected.
+    static constexpr u8 kTruncatedClusterBlock[] = {
+        0x1A,
+        0x45,
+        0xDF,
+        0xA3,
+        0x85,
+        0x42,
+        0x82,
+        0x82,
+        'w',
+        'm',
+        0x18,
+        0x53,
+        0x80,
+        0x67,
+        0xFF,
+        0x16,
+        0x54,
+        0xAE,
+        0x6B,
+        0x96,
+        0xAE,
+        0x94,
+        0xD7,
+        0x81,
+        0x01,
+        0x86,
+        0x85,
+        'V',
+        '_',
+        'A',
+        'V',
+        '1',
+        0xE0,
+        0x88,
+        0xB0,
+        0x82,
+        0x01,
+        0x40,
+        0xBA,
+        0x82,
+        0x00,
+        0xF0,
+        // Cluster (unknown size) + SimpleBlock claiming 0x7E (126) bytes when only 4 remain.
+        0x1F,
+        0x43,
+        0xB6,
+        0x75,
+        0xFF,
+        0xA3,
+        0xFE,
+        0x81,
+        0x00,
+        0x00,
+        0x00,
+    };
+    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kTruncatedClusterBlock)).has_value());
+}
+#endif
+
+namespace {
+
+[[nodiscard]] std::vector<byte> ToTextBytes(StrView text) {
+    return std::vector<byte>{reinterpret_cast<const byte*>(text.data()),
+                             reinterpret_cast<const byte*>(text.data() + text.size())};
+}
+
+[[nodiscard]] std::vector<byte> MakeTriangleBinBuffer() {
+    // Layout: 3 positions (36B) + 3 normals (36B) + 3 uvs (24B) + 3 colors (48B) + 3 u16 indices (6B) + 2B pad = 152B.
+    std::vector<byte> bin;
+    bin.reserve(152u);
+    auto push_f32 = [&](f32 v) {
+        u32 bits = 0u;
+        std::memcpy(&bits, &v, sizeof(bits));
+        AppendLe<u32>(bin, bits);
+    };
+    const std::array<f32, 9u> pos{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    const std::array<f32, 9u> nrm{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+    const std::array<f32, 6u> uvs{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+    const std::array<f32, 12u> col{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f};
+    for (f32 v : pos) push_f32(v);
+    for (f32 v : nrm) push_f32(v);
+    for (f32 v : uvs) push_f32(v);
+    for (f32 v : col) push_f32(v);
+    AppendLe<u16>(bin, 0u);
+    AppendLe<u16>(bin, 1u);
+    AppendLe<u16>(bin, 2u);
+    AppendLe<u16>(bin, 0u);
+    return bin;
+}
+
+[[nodiscard]] Str MakeTriangleGltfJson(StrView buffer_uri, StrView image_uri) {
+    Str json = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":152)";
+    if (!buffer_uri.empty()) {
+        json += R"(,"uri":")";
+        json += buffer_uri;
+        json += R"(")";
+    }
+    json += R"(}],"bufferViews":[)";
+    json += R"({"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},)";
+    json += R"({"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},)";
+    json += R"({"buffer":0,"byteOffset":72,"byteLength":24,"target":34962},)";
+    json += R"({"buffer":0,"byteOffset":96,"byteLength":48,"target":34962},)";
+    json += R"({"buffer":0,"byteOffset":144,"byteLength":6,"target":34963}],)";
+    json += R"("accessors":[)";
+    json += R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)";
+    json += R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)";
+    json += R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)";
+    json += R"({"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},)";
+    json += R"({"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"}],)";
+    if (!image_uri.empty()) {
+        json += R"("images":[{"uri":")";
+        json += image_uri;
+        json += R"("}],)";
+    }
+    json +=
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"COLOR_0":3},"indices":4}]}]})";
+    return json;
+}
+
+[[nodiscard]] std::vector<byte> MakeMinimalTriangleGlb() {
+    Str json = MakeTriangleGltfJson({}, {});
+    while ((json.size() % 4u) != 0u) json.push_back(' ');
+    const std::vector<byte> bin = MakeTriangleBinBuffer();
+    const u32 total_len = static_cast<u32>(12u + 8u + json.size() + 8u + bin.size());
+
+    std::vector<byte> glb;
+    glb.reserve(total_len);
+    AppendLe<u32>(glb, 0x46546C67u); // "glTF"
+    AppendLe<u32>(glb, 2u);
+    AppendLe<u32>(glb, total_len);
+    AppendLe<u32>(glb, static_cast<u32>(json.size()));
+    AppendLe<u32>(glb, 0x4E4F534Au); // "JSON"
+    for (char ch : json) glb.push_back(static_cast<byte>(ch));
+    AppendLe<u32>(glb, static_cast<u32>(bin.size()));
+    AppendLe<u32>(glb, 0x004E4942u); // "BIN\0"
+    glb.insert(glb.end(), bin.begin(), bin.end());
+    return glb;
+}
+
+} // namespace
+
+TEST_CASE("semantic_vfs: 11_namespace_table_and_winning_mount_first") {
+    const auto specs = AllSemanticNamespaceSpecs();
+    REQUIRE(specs.size() == kSemanticNamespaceCount);
+    CHECK(ClassifySemanticPath("assets/textures/ui/panel.ktx2") == Opt<SemanticNamespace>{SemanticNamespace::Textures});
+    CHECK(ClassifySemanticPath("assets/sprites/hero.png") == Opt<SemanticNamespace>{SemanticNamespace::Sprites});
+    CHECK(ClassifySemanticPath("assets/models/house.glb") == Opt<SemanticNamespace>{SemanticNamespace::Models});
+    CHECK(ClassifySemanticPath("assets/materials/stone.mat.toml") ==
+          Opt<SemanticNamespace>{SemanticNamespace::Materials});
+    CHECK(ClassifySemanticPath("assets/shaders/scene/scene.frag") ==
+          Opt<SemanticNamespace>{SemanticNamespace::Shaders});
+    CHECK(ClassifySemanticPath("assets/audio/startup.wav") == Opt<SemanticNamespace>{SemanticNamespace::Audio});
+    CHECK(ClassifySemanticPath("assets/fonts/ui.toml") == Opt<SemanticNamespace>{SemanticNamespace::Fonts});
+    CHECK(ClassifySemanticPath("assets/movies/intro.webm") == Opt<SemanticNamespace>{SemanticNamespace::Movies});
+    CHECK(ClassifySemanticPath("assets/locales/en.toml") == Opt<SemanticNamespace>{SemanticNamespace::Locales});
+    CHECK(ClassifySemanticPath("assets/overlays/hud.rml") == Opt<SemanticNamespace>{SemanticNamespace::Overlays});
+    CHECK(ClassifySemanticPath("assets/data/items.toml") == Opt<SemanticNamespace>{SemanticNamespace::Data});
+
+    // Reject path escapes and schemes.
+    CHECK_FALSE(IsSafeConfinedRelativeRef("../escape.png"));
+    CHECK_FALSE(IsSafeConfinedRelativeRef("/abs/path.png"));
+    CHECK_FALSE(IsSafeConfinedRelativeRef("data:image/png;base64,AAAA"));
+    CHECK_FALSE(IsSafeConfinedRelativeRef("http://example.invalid/x.png"));
+    CHECK_FALSE(IsSafeConfinedRelativeRef("sub/%2e%2e/x.png"));
+
+    // Pack A (prio 10) provides higher-priority format .ktx2; Pack B (prio 20) provides .png.
+    // Winning mount MUST be chosen BEFORE selecting format within it -> Pack B's .png wins!
+    const auto ktx_raw = MakeKtx2Image(37u, 1u, 1u, 1u, {{0x11u, 0x22u, 0x33u, 0xFFu}});
+    std::vector<byte> ktx_bytes(ktx_raw.size());
+    std::memcpy(ktx_bytes.data(), ktx_raw.data(), ktx_raw.size());
+    const std::vector<byte> png_bytes{reinterpret_cast<const byte*>(kRed1x1Png),
+                                      reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png)};
+
+    auto mount_a = io::MakeMemoryMount({
+        {"assets/textures/hero.ktx2", ktx_bytes},
+        {"assets/textures/only_base.ktx2", ktx_bytes},
+        {"assets/locales/en.toml", ToTextBytes("ok = \"base\"\n")},
+        {"assets/data/items.toml", ToTextBytes("count = 1\n")},
+    });
+    auto mount_b = io::MakeMemoryMount({{"assets/textures/hero.png", png_bytes}});
+    REQUIRE(mount_a.has_value());
+    REQUIRE(mount_b.has_value());
+
+    SemanticVfs svfs;
+    const auto id_a = svfs.AddMount(*mount_a, 10, "pack.base");
+    const auto id_b = svfs.AddMount(*mount_b, 20, "pack.override");
+
+    const auto hero = svfs.Resolve(SemanticNamespace::Textures, "hero");
+    REQUIRE(hero.has_value());
+    CHECK(hero->pack_id == "pack.override");
+    CHECK(hero->path == "assets/textures/hero.png");
+    CHECK(hero->extension == ".png");
+
+    const auto loaded_hero = LoadSemanticTexture(svfs, "hero");
+    REQUIRE(loaded_hero.has_value());
+    CHECK_FALSE(loaded_hero->from_ktx2);
+    CHECK(loaded_hero->width == 1u);
+    CHECK(loaded_hero->rgba8[0] == byte{0xFFu});
+
+    const auto loaded_base = LoadSemanticTexture(svfs, "only_base");
+    REQUIRE(loaded_base.has_value());
+    CHECK(loaded_base->from_ktx2);
+    CHECK(loaded_base->rgba8[0] == byte{0x11u});
+
+    // Generation bump invalidates pinned resolutions cleanly.
+    CHECK(svfs.BumpGeneration(id_b));
+    const auto stale_read = svfs.ReadPrimary(*hero);
+    CHECK_FALSE(stale_read.has_value());
+    CHECK(stale_read.error() == SemanticError::CrossMountEscape);
+
+    // Same-priority conflict across different formats is Ambiguous.
+    auto mount_rival = io::MakeMemoryMount({{"assets/textures/only_base.png", png_bytes}});
+    REQUIRE(mount_rival.has_value());
+    (void)svfs.AddMount(*mount_rival, 10, "pack.rival");
+    const auto conflict = svfs.Resolve(SemanticNamespace::Textures, "only_base");
+    CHECK_FALSE(conflict.has_value());
+    CHECK(conflict.error() == SemanticError::Ambiguous);
+    CHECK(svfs.Generation(id_a) == 1u);
+
+    // KTX2 overlapping mip ranges must be rejected.
+    FormatRegistry reg;
+    RegisterStandardFormatAdapters(reg);
+    auto overlap_ktx =
+        MakeKtx2Image(23u, 2u, 2u, 2u, {{0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u}, {0xAAu, 0xBBu, 0xCCu}});
+    const u64 mip0_offset = 80u + 48u;
+    std::memcpy(overlap_ktx.data() + 80u + 24u, &mip0_offset, sizeof(mip0_offset));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(overlap_ktx.data()), overlap_ktx.size()})
+                    .has_value());
+}
+
+TEST_CASE("semantic_vfs: sprites_materials_fonts_movies_overlays") {
+    const auto png_4x2 = MakeValidRgbaPng(4u, 2u, 0x20u, 0x40u, 0x80u, 0xFFu);
+    const auto bm_4x2 = MakeValidRgbaPng(4u, 2u, 0xFFu, 0xFFu, 0x00u, 0xFFu);
+    const auto png_1x1 = MakeValidRgbaPng(1u, 1u, 0x10u, 0x20u, 0x30u, 0xFFu);
+
+    const Str sprite_meta = R"(
+fps = 15.0
+brightmap = "hero_glow.png"
+
+[[frames]]
+x = 0
+y = 0
+w = 2
+h = 2
+pivot_x = 0.5
+pivot_y = 1.0
+
+[[frames]]
+x = 2
+y = 0
+w = 2
+h = 2
+pivot_px_x = 1.0
+pivot_px_y = 1.0
+)";
+
+    const Str mat_toml = R"(
+albedo = "textures/stone_albedo.png"
+normal = "textures/stone_normal.png"
+roughness = "textures/stone_rough.png"
+metallic = 0.25
+brightmap = "textures/stone_glow.png"
+alpha_mode = "mask"
+alpha_cutoff = 0.4
+)";
+
+    const Str font_r8 = R"(
+kind = "r8unorm"
+atlas = "ui_r8.png"
+width = 1
+height = 1
+channels = 1
+)";
+
+    const Str font_msdf = R"(
+kind = "msdf_rgb_linear"
+atlas = "ui_msdf.png"
+width = 1
+height = 1
+channels = 3
+px_range = 4.0
+em_size = 32.0
+)";
+
+    auto base_mount = io::MakeMemoryMount({
+        {"assets/sprites/hero.png", png_4x2},
+        {"assets/sprites/hero.meta.toml", ToTextBytes(sprite_meta)},
+        {"assets/sprites/hero_glow.png", bm_4x2},
+        {"assets/materials/stone.mat.toml", ToTextBytes(mat_toml)},
+        {"assets/fonts/ui_r8.toml", ToTextBytes(font_r8)},
+        {"assets/fonts/ui_r8.png", png_1x1},
+        {"assets/fonts/ui_msdf.toml", ToTextBytes(font_msdf)},
+        {"assets/fonts/ui_msdf.png", png_1x1},
+        {"assets/movies/intro.webm", ToTextBytes("WEBM_STUB")},
+        {"assets/overlays/hud.rml", ToTextBytes("<rml/>")},
+        {"assets/overlays/hud.rcss", ToTextBytes("body {}")},
+        {"assets/overlays/cross.rcss", ToTextBytes("p {}")},
+    });
+    auto top_mount = io::MakeMemoryMount({
+        {"assets/sprites/split.png", png_4x2},
+        {"assets/sprites/split.meta.toml",
+         ToTextBytes("fps = 10\nbrightmap = \"hero_glow.png\"\n[[frames]]\nx = 0\ny = 0\nw = 2\nh = 2\n")},
+        {"assets/overlays/hud.rml", ToTextBytes("<rml>top</rml>")},
+        {"assets/overlays/hud.rcss", ToTextBytes("body { color: white; }")},
+    });
+    REQUIRE(base_mount.has_value());
+    REQUIRE(top_mount.has_value());
+
+    SemanticVfs svfs;
+    (void)svfs.AddMount(*base_mount, 10, "pack.base");
+    (void)svfs.AddMount(*top_mount, 20, "pack.top");
+
+    // 1. Sprite atomic unit + UV normalization + brightmap.
+    const auto sprite = LoadSemanticSprite(svfs, "hero");
+    REQUIRE(sprite.has_value());
+    REQUIRE(sprite->brightmap.has_value());
+    REQUIRE(sprite->meta.frames.size() == 2u);
+    CHECK(sprite->meta.fps == doctest::Approx(15.0f));
+    CHECK(sprite->meta.frames[0].u0 == doctest::Approx(0.0f));
+    CHECK(sprite->meta.frames[0].u1 == doctest::Approx(0.5f));
+    CHECK(sprite->meta.frames[1].u0 == doctest::Approx(0.5f));
+    CHECK(sprite->meta.frames[1].u1 == doctest::Approx(1.0f));
+    CHECK(sprite->meta.frames[1].pivot_x == doctest::Approx(0.5f));
+
+    // Cross-mount brightmap in top_mount referencing base_mount's hero_glow.png must be rejected.
+    const auto split = LoadSemanticSprite(svfs, "split");
+    CHECK_FALSE(split.has_value());
+    CHECK(split.error() == SemanticError::CrossMountEscape);
+
+    // Invalid sprite meta rejected (out-of-bounds rect, invalid fps).
+    CHECK_FALSE(ParseSpriteMetaToml("fps = 12\n[[frames]]\nx = 3\ny = 0\nw = 2\nh = 2\n", 4u, 2u).has_value());
+    CHECK_FALSE(ParseSpriteMetaToml("fps = -1\n[[frames]]\nx = 0\ny = 0\nw = 1\nh = 1\n", 4u, 2u).has_value());
+
+    // 2. Materials: parsed manifest, zero-cost flat fallback when absent, invalid rejection.
+    const auto mat = LoadSemanticMaterial(svfs, "stone");
+    REQUIRE(mat.has_value());
+    CHECK(mat->from_manifest);
+    CHECK(mat->albedo == "textures/stone_albedo.png");
+    CHECK(mat->alpha_mode == MaterialAlphaMode::Mask);
+    CHECK(mat->metallic_factor == doctest::Approx(0.25f));
+
+    const auto fallback_mat = LoadSemanticMaterial(svfs, "missing_material");
+    REQUIRE(fallback_mat.has_value());
+    CHECK_FALSE(fallback_mat->from_manifest);
+    CHECK(fallback_mat->alpha_mode == MaterialAlphaMode::Opaque);
+
+    CHECK_FALSE(ParseMaterialToml("alpha_mode = \"invalid\"\n").has_value());
+    CHECK_FALSE(ParseMaterialToml("albedo = \"../escape.png\"\n").has_value());
+
+    // 3. Fonts: R8Unorm vs 3-channel linear MSDF + invalid sRGB MSDF rejection.
+    const auto r8 = LoadSemanticFontMeta(svfs, "ui_r8.toml");
+    REQUIRE(r8.has_value());
+    CHECK(r8->kind == FontAtlasKind::ScalarCoverageR8);
+    CHECK(r8->channels == 1u);
+
+    const auto msdf = LoadSemanticFontMeta(svfs, "ui_msdf.toml");
+    REQUIRE(msdf.has_value());
+    CHECK(msdf->kind == FontAtlasKind::MsdfRgbLinear);
+    CHECK(msdf->channels == 3u);
+    CHECK(msdf->linear_color);
+    CHECK(msdf->px_range == doctest::Approx(4.0f));
+
+    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nsrgb = true\npx_range = 4.0\n").has_value());
+    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nchannels = 1\npx_range = 4.0\n").has_value());
+    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nchannels = 3\n").has_value());
+
+    // 4. Movies: capability switch for AV1 off (Android/Emscripten) vs on.
+    const auto mv_on = svfs.Resolve(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = true});
+    REQUIRE(mv_on.has_value());
+    CHECK(mv_on->path == "assets/movies/intro.webm");
+    const auto mv_off = svfs.Resolve(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = false});
+    CHECK_FALSE(mv_off.has_value());
+    CHECK(mv_off.error() == SemanticError::UnsupportedCapability);
+
+    // 5. Overlays: nested RCSS/font/image resolution confined to same winning mount.
+    const auto hud = svfs.Resolve(SemanticNamespace::Overlays, "hud.rml");
+    REQUIRE(hud.has_value());
+    CHECK(hud->pack_id == "pack.top");
+    const auto same_mount_rcss = svfs.ResolveConfinedOverlayAsset(*hud, "hud.rcss", SemanticNamespace::Overlays);
+    REQUIRE(same_mount_rcss.has_value());
+    CHECK(same_mount_rcss->pack_id == "pack.top");
+
+    const auto cross_mount_rcss = svfs.ResolveConfinedOverlayAsset(*hud, "cross.rcss", SemanticNamespace::Overlays);
+    CHECK_FALSE(cross_mount_rcss.has_value());
+    CHECK(cross_mount_rcss.error() == SemanticError::CrossMountEscape);
+
+    const auto cross_mount_font =
+        svfs.ResolveConfinedOverlayAsset(*hud, "assets/fonts/ui_r8.png", SemanticNamespace::Fonts);
+    CHECK_FALSE(cross_mount_font.has_value());
+    CHECK(cross_mount_font.error() == SemanticError::CrossMountEscape);
+
+    CHECK_FALSE(svfs.ResolveConfinedOverlayAsset(*hud, "../fonts/ui_r8.png", SemanticNamespace::Fonts).has_value());
+}
+
+TEST_CASE("semantic_vfs: cgltf_static_model_and_uri_confinement") {
+    const std::vector<byte> glb = MakeMinimalTriangleGlb();
+    const auto parsed = ParseStaticGlb(ByteSpan{glb});
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->vertices.size() == 3u);
+    REQUIRE(parsed->indices.size() == 3u);
+    CHECK(parsed->indices[0] == 0u);
+    CHECK(parsed->indices[1] == 1u);
+    CHECK(parsed->indices[2] == 2u);
+    CHECK(parsed->vertices[1].position.x == doctest::Approx(1.0f));
+    CHECK(parsed->vertices[1].uv.x == doctest::Approx(1.0f));
+    CHECK(parsed->vertices[2].color.b == doctest::Approx(1.0f));
+    CHECK(parsed->vertices[0].normal.z == doctest::Approx(1.0f));
+
+    const std::vector<byte> bin = MakeTriangleBinBuffer();
+    const auto tex = MakeValidRgbaPng(1u, 1u, 0xFFu, 0x00u, 0x00u, 0xFFu);
+
+    auto base_mount = io::MakeMemoryMount({
+        {"assets/models/crate/crate.gltf", ToTextBytes(MakeTriangleGltfJson("crate.bin", "crate.png"))},
+        {"assets/models/crate/crate.bin", bin},
+        {"assets/models/crate/crate.png", tex},
+        {"assets/models/cross/mesh.bin", bin},
+    });
+    auto top_mount = io::MakeMemoryMount({
+        {"assets/models/cross/mesh.gltf", ToTextBytes(MakeTriangleGltfJson("mesh.bin", {}))},
+        {"assets/models/escape_dotdot.gltf", ToTextBytes(MakeTriangleGltfJson("../crate/crate.bin", {}))},
+        {"assets/models/escape_abs.gltf", ToTextBytes(MakeTriangleGltfJson("/etc/passwd", {}))},
+        {"assets/models/escape_data.gltf",
+         ToTextBytes(MakeTriangleGltfJson("data:application/octet-stream;base64,AAAA", {}))},
+        {"assets/models/escape_http.gltf", ToTextBytes(MakeTriangleGltfJson("http://example.invalid/a.bin", {}))},
+        {"assets/models/escape_img.gltf", ToTextBytes(MakeTriangleGltfJson("ok.bin", "https://example.invalid/x.png"))},
+        {"assets/models/ok.bin", bin},
+    });
+    REQUIRE(base_mount.has_value());
+    REQUIRE(top_mount.has_value());
+
+    SemanticVfs svfs;
+    (void)svfs.AddMount(*base_mount, 10, "pack.base");
+    (void)svfs.AddMount(*top_mount, 20, "pack.top");
+
+    const auto crate = LoadSemanticModel(svfs, "crate/crate");
+    REQUIRE(crate.has_value());
+    CHECK(crate->vertices.size() == 3u);
+    REQUIRE(crate->image_paths.size() == 1u);
+    CHECK(crate->image_paths[0] == "assets/models/crate/crate.png");
+
+    // Cross-mount .bin and URI escapes MUST be rejected.
+    for (const StrView bad :
+         {"cross/mesh", "escape_dotdot", "escape_abs", "escape_data", "escape_http", "escape_img"}) {
+        const auto res = LoadSemanticModel(svfs, bad);
+        CHECK_FALSE_MESSAGE(res.has_value(), "expected rejection for model " << bad);
+        CHECK(res.error() == SemanticError::CrossMountEscape);
+    }
 }
 
 } // namespace

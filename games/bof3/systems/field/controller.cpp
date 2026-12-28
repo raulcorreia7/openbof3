@@ -46,19 +46,27 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     return kTable[row * kGridStride + col];
 }
 
-thread_local sim::DeterministicRng* g_tls_rng = nullptr;
-thread_local const FieldMap* g_tls_walk_area = nullptr;
-thread_local i32 g_tls_target_cx = 0;
-thread_local i32 g_tls_target_cz = 0;
-thread_local i32 g_tls_actor_height = 0;
-thread_local i32 g_tls_next_height = 0;
-thread_local bool g_tls_has_exit = false;
-thread_local bool g_tls_has_input = false;
-thread_local u32 g_tls_party_count = 1u;
-thread_local Span<const PartyMemberRuntime> g_tls_party{};
-thread_local bool g_tls_switch_flag = false;
-thread_local bool g_tls_interact_flag = false;
-thread_local bool g_tls_personal_flag = false;
+struct EncounterZoneContext {
+    sim::DeterministicRng* rng = nullptr;
+    u32 party_count = 1u;
+    Span<const PartyMemberRuntime> party{};
+};
+
+struct LeaderIntentContext {
+    bool interact = false;
+    bool switch_leader = false;
+    bool personal_action = false;
+    bool has_input = false;
+};
+
+struct RetailWalkContext {
+    const FieldMap* area = nullptr;
+    i32 target_cx = 0;
+    i32 target_cz = 0;
+    i32 actor_height = 0;
+    i32 next_height = 0;
+    bool has_exit = false;
+};
 
 [[nodiscard]] bool HasBlockingPlacementAtCell(const FieldMap* area, i32 cx, i32 cz) noexcept {
     if (area == nullptr) return false;
@@ -68,9 +76,34 @@ thread_local bool g_tls_personal_flag = false;
     });
 }
 
+[[nodiscard]] WalkStep::Effects MakeRetailWalkEffects(RetailWalkContext& walk_ctx) noexcept {
+    return WalkStep::Effects{
+        .ctx = &walk_ctx,
+        .probe = [](void* raw, u32, u32, bool) -> WalkStep::Hit {
+            const auto* c = static_cast<const RetailWalkContext*>(raw);
+            return c != nullptr && HasBlockingPlacementAtCell(c->area, c->target_cx, c->target_cz)
+                       ? WalkStep::Hit::Blocked
+                       : WalkStep::Hit::Clear;
+        },
+        .sample = [](void* raw, bool) -> WalkStep::Height {
+            const auto* c = static_cast<const RetailWalkContext*>(raw);
+            if (c == nullptr) return {};
+            const i32 delta = c->next_height - c->actor_height;
+            return {.floor = delta, .actor = c->actor_height, .step = delta > 0};
+        },
+        .link = [](void* raw, bool) -> WalkStep::Link {
+            const auto* c = static_cast<const RetailWalkContext*>(raw);
+            return {.found = c != nullptr && c->has_exit, .leader = true};
+        },
+        .read_floor = [](void*) {},
+        .set_palette = [](void*) -> bool { return false; },
+        .play_exit = [](void*, bool) {},
+    };
+}
+
 } // namespace
 
-FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode, bof3::core::PrecisionPolicy precision) noexcept
+FieldController::FieldController(u64 sim_seed, sim::RngMode rng_mode, bof3::core::PrecisionPolicy precision)
     : m_precision(precision), m_sim_rng(sim_seed, rng_mode) {
     m_party.resize(1u);
     m_party[0].form = CharacterForm::RyuChild;
@@ -160,16 +193,25 @@ void FieldController::SetEncounterZone(u32 base_steps, u32 variance_cap, bool ke
     m_encounter_base = base_steps;
     m_encounter_cap = variance_cap;
 
-    g_tls_rng = &m_sim_rng;
-    g_tls_party_count = static_cast<u32>(m_party_count);
-    g_tls_party = Span<const PartyMemberRuntime>{m_party.data(), m_party_count};
-
+    EncounterZoneContext ctx{
+        .rng = &m_sim_rng,
+        .party_count = static_cast<u32>(m_party_count),
+        .party = Span<const PartyMemberRuntime>{m_party.data(), m_party_count},
+    };
     const EncounterPacing::Providers providers{
-        .random = []() -> u32 { return g_tls_rng != nullptr ? (g_tls_rng->NextU32() & kEncounterRngByteMask) : 0u; },
-        .party_size = []() -> u32 { return g_tls_party_count; },
-        .equipped = [](u32 slot, bool mantle) -> bool {
-            if (slot >= g_tls_party.size()) return false;
-            return mantle ? g_tls_party[slot].has_holy_mantle : g_tls_party[slot].has_charm;
+        .ctx = &ctx,
+        .random = [](void* raw) -> u32 {
+            auto* c = static_cast<EncounterZoneContext*>(raw);
+            return c != nullptr && c->rng != nullptr ? (c->rng->NextU32() & kEncounterRngByteMask) : 0u;
+        },
+        .party_size = [](void* raw) -> u32 {
+            const auto* c = static_cast<const EncounterZoneContext*>(raw);
+            return c != nullptr ? c->party_count : 1u;
+        },
+        .equipped = [](void* raw, u32 slot, bool mantle) -> bool {
+            const auto* c = static_cast<const EncounterZoneContext*>(raw);
+            if (c == nullptr || slot >= c->party.size()) return false;
+            return mantle ? c->party[slot].has_holy_mantle : c->party[slot].has_charm;
         },
     };
     const auto armed =
@@ -198,23 +240,30 @@ void FieldController::TriggerJump() {
 }
 
 PartyWalk::Intent FieldController::EvaluateLeaderIntent(const FieldInput& input) {
-    g_tls_interact_flag = input.interact;
-    g_tls_switch_flag = input.switch_leader;
-    g_tls_personal_flag = input.personal_action;
     const bool has_analog_input =
         m_precision.IsModernContinuous() && (std::abs(static_cast<f64>(input.analog_x)) >= kAnalogDeadzone ||
                                              std::abs(static_cast<f64>(input.analog_y)) >= kAnalogDeadzone);
-    g_tls_has_input = (input.move_x != 0 || input.move_y != 0 || has_analog_input);
-
+    LeaderIntentContext ctx{
+        .interact = input.interact,
+        .switch_leader = input.switch_leader,
+        .personal_action = input.personal_action,
+        .has_input = (input.move_x != 0 || input.move_y != 0 || has_analog_input),
+    };
     const PartyWalk::Leader leader_probe{
-        .request = [](u32 req) -> i32 {
-            if (req == FieldRoutine::Switch && g_tls_switch_flag) return 1;
-            if (req == FieldRoutine::Personal && g_tls_personal_flag) return 1;
-            if (req == FieldRoutine::Interact && g_tls_interact_flag) return 1;
+        .ctx = &ctx,
+        .request = [](void* raw, u32 req) -> i32 {
+            const auto* c = static_cast<const LeaderIntentContext*>(raw);
+            if (c == nullptr) return 0;
+            if (req == FieldRoutine::Switch && c->switch_leader) return 1;
+            if (req == FieldRoutine::Personal && c->personal_action) return 1;
+            if (req == FieldRoutine::Interact && c->interact) return 1;
             return 0;
         },
-        .turning = []() -> i32 { return 0; },
-        .input = []() -> i32 { return g_tls_has_input ? 1 : 0; },
+        .turning = [](void*) -> i32 { return 0; },
+        .input = [](void* raw) -> i32 {
+            const auto* c = static_cast<const LeaderIntentContext*>(raw);
+            return c != nullptr && c->has_input ? 1 : 0;
+        },
     };
     return m_party_walk.leader(m_switch_active || m_jump_active, leader_probe);
 }
@@ -246,31 +295,17 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
     const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
     const u32 rate = input.dash ? kDashRate : kWalkRate;
 
-    g_tls_walk_area = &area;
-    g_tls_target_cx = target_cx;
-    g_tls_target_cz = target_cz;
-    g_tls_actor_height = m_party[0].height_fixed;
-    g_tls_next_height = SampleCellHeightFixed(area, target_cx, target_cz);
-    g_tls_has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder);
-
-    const WalkStep::Attempt attempt{.terrain = terrain, .facing = facing, .rate = rate, .wide = false, .camera = false};
-    const WalkStep::Effects effects{
-        .probe = [](u32, u32, bool) -> WalkStep::Hit {
-            return HasBlockingPlacementAtCell(g_tls_walk_area, g_tls_target_cx, g_tls_target_cz)
-                       ? WalkStep::Hit::Blocked
-                       : WalkStep::Hit::Clear;
-        },
-        .sample = [](bool) -> WalkStep::Height {
-            const i32 delta = g_tls_next_height - g_tls_actor_height;
-            return {.floor = delta, .actor = g_tls_actor_height, .step = delta > 0};
-        },
-        .link = [](bool) -> WalkStep::Link { return {.found = g_tls_has_exit, .leader = true}; },
-        .read_floor = []() {},
-        .set_palette = []() -> bool { return false; },
-        .play_exit = [](bool) {},
+    RetailWalkContext walk_ctx{
+        .area = &area,
+        .target_cx = target_cx,
+        .target_cz = target_cz,
+        .actor_height = m_party[0].height_fixed,
+        .next_height = SampleCellHeightFixed(area, target_cx, target_cz, m_party[0].height_fixed),
+        .has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder),
     };
 
-    const auto decision = m_walk_step.advance(m_walk_step.rules, attempt, effects);
+    const WalkStep::Attempt attempt{.terrain = terrain, .facing = facing, .rate = rate, .wide = false, .camera = false};
+    const auto decision = m_walk_step.advance(m_walk_step.rules, attempt, MakeRetailWalkEffects(walk_ctx));
     report.walk_action = decision.action;
     report.walk_entry = decision.entry;
 
@@ -280,8 +315,8 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
         m_walk_ticks_remaining = ticks - 1u;
         m_party[0].position.x += m_walk_step_delta.x;
         m_party[0].position.z += m_walk_step_delta.y;
-        m_party[0].height_fixed = g_tls_next_height;
-        m_party[0].position.y = static_cast<f32>(g_tls_next_height) / static_cast<f32>(kTileHeightScale);
+        m_party[0].height_fixed = walk_ctx.next_height;
+        m_party[0].position.y = static_cast<f32>(walk_ctx.next_height) / static_cast<f32>(kTileHeightScale);
         m_party[0].position_precise =
             DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
                   static_cast<f64>(m_party[0].position.z)};

@@ -69,8 +69,9 @@ lua_State* CreateSandboxedState(QuotaState& quota, int (*require_fn)(lua_State*)
 }
 
 bool IsUnsafeRequirePath(StrView path) noexcept {
-    return path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':') ||
-           path.contains('\0');
+    return path.empty() || path.front() == '/' || path.front() == '\\' || path.front() == '.' || path.back() == '/' ||
+           path.back() == '\\' || path.contains("..") || path.contains("/.") || path.contains("\\.") ||
+           path.contains("//") || path.contains("\\\\") || path.contains(':') || path.contains('\0');
 }
 
 Str NormalizeRequirePath(StrView raw) {

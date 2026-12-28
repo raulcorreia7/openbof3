@@ -91,4 +91,39 @@ StrView CatalogView::ReadStr(const sim::PrototypeRecord& rec, StrView key, StrVi
     return it->second;
 }
 
+bool CatalogView::ReadBool(const sim::PrototypeRecord& rec, StrView key, bool fallback) noexcept {
+    const auto it = rec.flags.find(Str{key});
+    if (it == rec.flags.end()) return fallback;
+    return it->second;
+}
+
+const sim::PrototypeNode* CatalogView::FindNested(const sim::PrototypeRecord& rec, StrView key) noexcept {
+    return rec.FindNested(key);
+}
+
+StrView CatalogView::ReadNestedStr(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                                   StrView fallback) noexcept {
+    const sim::PrototypeNode* field = rec.tree.FindField(table_node_index, key);
+    if (field == nullptr || field->kind != sim::PrototypeNodeKind::String) return fallback;
+    return rec.tree.NodeString(*field);
+}
+
+f64 CatalogView::ReadNestedF64(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                               f64 fallback) noexcept {
+    const sim::PrototypeNode* field = rec.tree.FindField(table_node_index, key);
+    if (field == nullptr || field->kind != sim::PrototypeNodeKind::Number || !std::isfinite(field->number_value)) {
+        return fallback;
+    }
+    return field->number_value;
+}
+
+i64 CatalogView::ReadNestedI64(const sim::PrototypeRecord& rec, u32 table_node_index, StrView key,
+                               i64 fallback) noexcept {
+    const sim::PrototypeNode* field = rec.tree.FindField(table_node_index, key);
+    if (field == nullptr || field->kind != sim::PrototypeNodeKind::Number || !std::isfinite(field->number_value)) {
+        return fallback;
+    }
+    return static_cast<i64>(std::llround(field->number_value));
+}
+
 } // namespace bof3::core

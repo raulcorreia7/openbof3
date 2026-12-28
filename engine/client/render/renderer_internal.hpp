@@ -20,11 +20,12 @@ namespace rhi {
 class ShaderCache;
 }
 
-namespace client::detail {
+namespace client::internal {
 
 using core::byte;
 using core::cstr;
 using core::FrameArena;
+using core::i32;
 using core::JobSystem;
 using core::Opt;
 using core::Rect;
@@ -45,6 +46,7 @@ using rhi::CommandListHandle;
 using rhi::Device;
 using rhi::PipelineHandle;
 using rhi::SamplerHandle;
+using rhi::ScissorRect;
 using rhi::ShaderCache;
 using rhi::TextureFormat;
 using rhi::TextureHandle;
@@ -65,7 +67,8 @@ inline constexpr usize kMaxQuadVertexCapacity = kMaxBufferBytes / (core::kQuadVe
 inline constexpr usize kMaxQuadIndexCapacity = kMaxBufferBytes / (core::kQuadTriangleIndexCount * sizeof(u32));
 inline constexpr usize kMaxIndexedQuadCapacity = std::min(kMaxQuadVertexCapacity, kMaxQuadIndexCapacity);
 
-inline constexpr u32 kUiOverlayMinLayer = 10u;
+inline constexpr i32 kUiOverlayMinLayer = 10;
+inline constexpr usize kUiPipelineCount = 8u;
 
 struct CompiledSceneShaders {
     std::vector<byte> vertex;
@@ -82,11 +85,15 @@ struct CompiledSceneShaders {
     std::vector<byte> frag_cutout;
     std::vector<byte> frag_flash;
     std::vector<byte> frag_flash_cutout;
+    std::vector<byte> frag_mask;
+    std::vector<byte> frag_mask_cutout;
     std::vector<byte> frag_present;
     std::vector<byte> frag_hd_normal;
     std::vector<byte> frag_hd_cutout;
     std::vector<byte> frag_hd_flash;
     std::vector<byte> frag_hd_flash_cutout;
+    std::vector<byte> frag_hd_mask;
+    std::vector<byte> frag_hd_mask_cutout;
     std::vector<byte> fullscreen_vert;
     std::vector<byte> frag_bloom_extract;
     std::vector<byte> frag_bloom_blur;
@@ -95,6 +102,24 @@ struct CompiledSceneShaders {
 
 [[nodiscard]] constexpr usize PipelineIndex(BlendState blend, bool depth_test, bool depth_write,
                                             bool solid_flash) noexcept {
+    usize blend_idx = 0u;
+    switch (blend) {
+    case BlendState::Alpha:
+    case BlendState::PremultipliedAlpha:
+        blend_idx = 0u;
+        break;
+    case BlendState::Additive:
+    case BlendState::QuarterAdditive:
+        blend_idx = 1u;
+        break;
+    case BlendState::Subtractive:
+        blend_idx = 2u;
+        break;
+    }
+    return (((blend_idx * 2u + (depth_test ? 1u : 0u)) * 2u + (depth_write ? 1u : 0u)) * 2u) + (solid_flash ? 1u : 0u);
+}
+
+[[nodiscard]] constexpr usize UiPipelineIndex(BlendState blend, bool solid_flash) noexcept {
     usize blend_idx = 0u;
     switch (blend) {
     case BlendState::Alpha:
@@ -107,8 +132,11 @@ struct CompiledSceneShaders {
     case BlendState::Subtractive:
         blend_idx = 2u;
         break;
+    case BlendState::PremultipliedAlpha:
+        blend_idx = 3u;
+        break;
     }
-    return (((blend_idx * 2u + (depth_test ? 1u : 0u)) * 2u + (depth_write ? 1u : 0u)) * 2u) + (solid_flash ? 1u : 0u);
+    return (blend_idx * 2u) + (solid_flash ? 1u : 0u);
 }
 
 [[nodiscard]] constexpr BlendState ToRhiBlend(sim::BlendMode blend) noexcept {
@@ -127,6 +155,7 @@ struct CompiledSceneShaders {
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
                                               StrView shader_override_dir = {}, Str* error_out = nullptr,
                                               core::JobSystem* jobs = nullptr);
+
 struct WorldShaderBlobs {
     std::vector<byte> vertex;
     std::vector<byte> frag_normal;
@@ -137,6 +166,14 @@ struct WorldShaderBlobs {
     std::vector<byte> frag_hd_cutout;
     std::vector<byte> frag_hd_flash;
     std::vector<byte> frag_hd_flash_cutout;
+};
+
+struct MaskShaderBlobs {
+    std::vector<byte> vertex;
+    std::vector<byte> frag_mask;
+    std::vector<byte> frag_mask_cutout;
+    std::vector<byte> frag_hd_mask;
+    std::vector<byte> frag_hd_mask_cutout;
 };
 
 struct WorldCameraBasis {
@@ -180,11 +217,13 @@ struct ProjectedSprite {
     TextureHandle tex{};
     TextureHandle brightmap{};
     f32 sort_depth = 0.0f;
-    u32 layer = 2u;
+    i32 layer = 2;
     sim::BlendMode blend = sim::BlendMode::Alpha;
     bool depth_test = true;
     bool depth_write = false;
     bool flash = false;
+    bool has_scissor = false;
+    ScissorRect scissor{};
 };
 
 struct RetainedDrawItem {
@@ -196,28 +235,42 @@ struct RetainedDrawItem {
 inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
 
 PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                              BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                              bool present_nearest = false);
+                              TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                              bool solid_flash, bool present_nearest = false);
+PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                                BlendState blend_state, bool solid_flash, bool alpha_mask = false);
+PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, TextureFormat format,
+                                  TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                                  bool hdr);
 PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format);
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash);
+                                TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
+                                bool solid_flash);
 PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
-                                   BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                                   bool hdr);
+                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
+                                   bool depth_write, bool solid_flash, bool hdr);
 PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
                                             Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
                                             u32 num_fragment_uniforms, cstr debug_name);
 
+struct TextureAssetKey {
+    u64 asset_id = 0u;
+    u64 generation = 0u;
+
+    constexpr bool operator==(const TextureAssetKey&) const noexcept = default;
+    [[nodiscard]] constexpr bool Valid() const noexcept { return asset_id != 0u; }
+};
+
 struct Texture {
     TextureHandle handle{};
     UVec2 size{};
-    const byte* resident = nullptr;
-    u64 content_hash = 0u;
-    usize content_size = 0u;
-    bool has_hash = false;
+    TextureFormat format = TextureFormat::RGBA8Unorm;
+    TextureAssetKey cached_key{};
 
-    bool resize(Device& device, UVec2 extent, bool target);
+    bool Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format = TextureFormat::RGBA8Unorm);
     bool Upload(Device& device, const sim::RenderImage& image);
+    bool UploadAsset(Device& device, TextureAssetKey key, UVec2 extent, ByteSpan data,
+                     TextureFormat next_format = TextureFormat::RGBA8Unorm);
 };
 
 struct Glyph {
@@ -229,8 +282,9 @@ struct Glyph {
 class GlyphAtlas {
 public:
     bool Load(cstr path);
-    Opt<Glyph> find(u32 id, u32 font_index = 0);
+    Opt<Glyph> Find(u32 id, u32 font_index = 0);
     bool Upload(Device& device);
+    [[nodiscard]] bool IsR8Mask() const noexcept { return m_use_r8_format; }
 
     TextShaper shaper;
     Texture texture;
@@ -238,25 +292,26 @@ public:
 private:
     static constexpr u32 kWidth = 1024;
     static constexpr u32 kInitialHeight = 128;
-    static constexpr usize kPixelChannels = 4u;
     static constexpr u8 kWhiteChannel = 255u;
     u32 m_height = kInitialHeight;
     u32 m_x = 2;
     u32 m_y = 1;
     u32 m_bottom = 1;
+    u32 m_dirty_y_min = 0u;
+    u32 m_dirty_y_max = 1u;
     bool m_dirty = true;
+    bool m_full_upload = true;
+    bool m_use_r8_format = true;
     ankerl::unordered_dense::map<u64, Glyph> m_glyphs;
-    using Pixel = std::array<u8, kPixelChannels>;
-    std::vector<Pixel> m_pixels{static_cast<usize>(kWidth) * m_height,
-                                Pixel{kWhiteChannel, kWhiteChannel, kWhiteChannel, 0}};
+    std::vector<u8> m_pixels = std::vector<u8>(static_cast<usize>(kWidth) * m_height, 0u);
 };
 
 struct Batch {
-    u32 layer;
-    TextureHandle image;
+    i32 layer = 0;
+    TextureHandle image{};
     TextureHandle brightmap{};
-    usize start;
-    usize count;
+    usize start = 0u;
+    usize count = 0u;
     bool use_static_vb = false;
     bool indexed_quads = false;
     sim::BlendMode blend = sim::BlendMode::Alpha;
@@ -267,10 +322,38 @@ struct Batch {
     u32 order = 0u;
     Vec4 viewport_rect{};
     usize retained_draw_idx = kInvalidRetainedDraw;
+    i32 suborder = 0;
+    bool use_nearest_sampler = false;
+    bool has_scissor = false;
+    ScissorRect scissor{};
+    bool reorderable_opaque = false;
 };
 
+[[nodiscard]] constexpr bool IsReorderableOpaqueBatch(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                      bool solid_flash, bool present_image) noexcept {
+    return depth_test && depth_write && blend == sim::BlendMode::Alpha && !solid_flash && !present_image;
+}
+
+[[nodiscard]] constexpr bool CanMergeAdjacentBatches(const Batch& a, const Batch& b) noexcept {
+    if (a.use_static_vb || b.use_static_vb || a.present_image || b.present_image) return false;
+    if (a.retained_draw_idx != kInvalidRetainedDraw || b.retained_draw_idx != kInvalidRetainedDraw) return false;
+    if (a.indexed_quads != b.indexed_quads || a.start + a.count != b.start) return false;
+    if (a.layer != b.layer || a.suborder != b.suborder) return false;
+    if (a.image != b.image || a.brightmap != b.brightmap) return false;
+    if (a.use_nearest_sampler != b.use_nearest_sampler) return false;
+    if (a.blend != b.blend || a.depth_test != b.depth_test || a.depth_write != b.depth_write ||
+        a.solid_flash != b.solid_flash) {
+        return false;
+    }
+    if (a.has_scissor != b.has_scissor) return false;
+    if (a.has_scissor && (a.scissor.x != b.scissor.x || a.scissor.y != b.scissor.y ||
+                          a.scissor.width != b.scissor.width || a.scissor.height != b.scissor.height)) {
+        return false;
+    }
+    return true;
+}
+
 struct Scene {
-    // Per-frame scratch-backed views (allocated from FrameArena in prepare(), 0 heap allocs steady-state).
     std::vector<Batch> batches;
     std::vector<Vertex> vertices;
     std::vector<Vertex> quad_vertices;
@@ -289,17 +372,21 @@ struct Scene {
     };
     std::vector<Caption> captions;
 
-    [[nodiscard]] bool empty() const noexcept {
+    [[nodiscard]] bool Empty() const noexcept {
         return vertices.empty() && static_vertices.empty() && quad_vertices.empty() && retained_draws.empty();
     }
-    void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
+    void Begin(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false,
-               TextureHandle brightmap = {});
-    void BeginQuads(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha);
+               TextureHandle brightmap = {}, bool has_scissor = false, ScissorRect scissor = {});
+    void BeginQuads(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
+                    bool has_scissor = false, ScissorRect scissor = {});
     void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
 };
+
+void SortSceneBatches(Scene& scene);
+void MergeAdjacentCompatibleBatches(Scene& scene);
 
 struct WorldTextureSlot {
     Texture texture;
@@ -335,4 +422,4 @@ void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& fr
 
 bool Capture(Device& device, const Texture& target, cstr path);
 
-} // namespace client::detail
+} // namespace client::internal

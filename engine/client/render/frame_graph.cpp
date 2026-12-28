@@ -8,9 +8,11 @@ namespace client {
 
 namespace {
 
+constexpr u64 kTransientIdleEvictFrames = 4u;
+
 [[nodiscard]] rhi::ResourceState StateForAccess(FGAccess access, rhi::TextureFormat fmt) noexcept {
     if (access == FGAccess::Read) return rhi::ResourceState::ShaderResource;
-    if (fmt == rhi::TextureFormat::D32Float) return rhi::ResourceState::DepthWrite;
+    if (rhi::IsDepthTextureFormat(fmt)) return rhi::ResourceState::DepthWrite;
     return rhi::ResourceState::RenderTarget;
 }
 
@@ -19,14 +21,20 @@ struct TextureKey {
     u32 height = 1;
     u32 mip_levels = 1;
     rhi::TextureFormat format = rhi::TextureFormat::RGBA8Unorm;
+    bool render_target = true;
+    bool sampled = true;
+    bool storage = false;
+    bool storage_read = false;
+
+    constexpr bool operator==(const TextureKey&) const noexcept = default;
 };
 
 [[nodiscard]] constexpr TextureKey MakeTextureKey(const rhi::TextureDesc& d) noexcept {
-    return TextureKey{d.width, d.height, d.mip_levels, d.format};
+    return TextureKey{d.width, d.height, d.mip_levels, d.format, d.render_target, d.sampled, d.storage, d.storage_read};
 }
 
-[[nodiscard]] bool FormatsCompatible(const TextureKey& a, const TextureKey& b) noexcept {
-    return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels;
+[[nodiscard]] constexpr bool FormatsCompatible(const TextureKey& a, const TextureKey& b) noexcept {
+    return a == b;
 }
 
 [[nodiscard]] u64 BytesPerPixel(rhi::TextureFormat fmt) noexcept {
@@ -169,7 +177,7 @@ struct AliasTelemetry {
     AliasTelemetry telemetry{};
 
     for (LifetimeInterval& iv : intervals) {
-        if (iv.first_pass == ~0u) continue; // unused resource
+        if (iv.first_pass == ~0u) continue;
         const u64 res_bytes = EstimateTextureBytes(iv.key);
         telemetry.logical_bytes += res_bytes;
 
@@ -249,14 +257,10 @@ FGCompileResult FrameGraph::Compile() {
     core::ScratchGuard scratch_guard = core::AcquireScratch(Span<const core::VirtualArena*>{&conflict, 1u});
     core::VirtualArena& scratch = scratch_guard.Arena();
 
-    // 1. Track latest writer for each resource to build producer -> consumer dependency edges.
     const ProducerGraph producers = BuildProducers(scratch, m_passes, num_res);
-
-    // 2. Dead-pass culling via backward reachability from side-effect passes.
     CullDeadPasses(scratch, m_passes, producers, m_execution_order, m_compiled.culled_passes);
     m_compiled.execution_order = Span<const u32>{m_execution_order.data(), m_execution_order.size()};
 
-    // 3. Compute resource lifetimes [first_pass, last_pass] and derive automatic barriers.
     for (ResourceNode& r : m_resources) {
         r.first_pass = ~0u;
         r.last_pass = 0;
@@ -281,7 +285,6 @@ FGCompileResult FrameGraph::Compile() {
         }
     }
 
-    // 4. Lifetime interval aliasing for non-overlapping transient textures with matching descriptors.
     MutSpan<LifetimeInterval> intervals =
         num_res > 0u ? scratch.AllocSpanNoZero<LifetimeInterval>(num_res) : MutSpan<LifetimeInterval>{};
     for (u32 r = 0u; r < num_res; ++r) {
@@ -304,29 +307,71 @@ FGCompileResult FrameGraph::Compile() {
     return m_compiled;
 }
 
-rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
-    ENGINE_PROFILE_ZONE_NAMED("frame_graph_execute");
-    if (!m_is_compiled) {
-        (void)Compile();
+void FrameGraph::AcquirePhysicalTextures(rhi::Device& device) {
+    if (m_pool_device != &device) {
+        m_transient_pool.clear();
+        m_pool_device = &device;
     }
+    ++m_execute_frame;
 
-    // Allocate physical RHI textures for aliased slots.
     u32 max_slots = 0u;
     for (const ResourceNode& r : m_resources) {
         if (r.physical_slot != ~0u && r.physical_slot + 1u > max_slots) {
             max_slots = r.physical_slot + 1u;
         }
     }
-
     m_physical_textures.assign(max_slots, rhi::TextureHandle{});
+
     for (const ResourceNode& r : m_resources) {
-        if (r.physical_slot != ~0u && !m_physical_textures[r.physical_slot].Valid()) {
-            m_physical_textures[r.physical_slot] = device.CreateTexture(r.desc);
+        if (r.physical_slot == ~0u || m_physical_textures[r.physical_slot].Valid()) continue;
+        const TexturePoolKey key{r.desc.width,         r.desc.height,  r.desc.mip_levels, r.desc.format,
+                                 r.desc.render_target, r.desc.sampled, r.desc.storage,    r.desc.storage_read};
+        rhi::TextureHandle reused{};
+        for (PooledTexture& entry : m_transient_pool) {
+            if (!entry.in_use && entry.key == key && device.Valid(entry.handle)) {
+                entry.in_use = true;
+                entry.last_used_frame = m_execute_frame;
+                reused = entry.handle;
+                break;
+            }
         }
+        if (!reused.Valid()) {
+            reused = device.CreateTexture(r.desc);
+            if (reused.Valid()) {
+                m_transient_pool.push_back(PooledTexture{key, reused, m_execute_frame, true});
+            }
+        }
+        m_physical_textures[r.physical_slot] = reused;
     }
+}
 
-    const rhi::CommandListHandle cmd = device.BeginCommandList();
+void FrameGraph::ReleaseSlotReservations(rhi::Device& device) noexcept {
+    usize write_idx = 0u;
+    for (usize i = 0u; i < m_transient_pool.size(); ++i) {
+        PooledTexture& entry = m_transient_pool[i];
+        entry.in_use = false;
+        const bool invalid = !device.Valid(entry.handle);
+        const bool stale = (m_execute_frame > entry.last_used_frame) &&
+                           (m_execute_frame - entry.last_used_frame > kTransientIdleEvictFrames);
+        if (invalid || stale) {
+            if (!invalid) device.DestroyTexture(entry.handle);
+            continue;
+        }
+        if (write_idx != i) {
+            m_transient_pool[write_idx] = entry;
+        }
+        ++write_idx;
+    }
+    m_transient_pool.resize(write_idx);
+    m_physical_textures.clear();
+}
 
+void FrameGraph::ExecuteInto(rhi::Device& device, rhi::CommandListHandle cmd) {
+    ENGINE_PROFILE_ZONE_NAMED("frame_graph_execute");
+    if (!m_is_compiled) {
+        (void)Compile();
+    }
+    AcquirePhysicalTextures(device);
     for (const u32 p : m_execution_order) {
         for (const PassBarrier& b : m_barriers) {
             if (b.pass_idx == p) {
@@ -336,21 +381,29 @@ rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
                 }
             }
         }
-
         if (m_passes[p].execute) {
             m_passes[p].execute(device, cmd);
         }
     }
+    ReleaseSlotReservations(device);
+}
 
-    rhi::FrameStats stats = device.Submit(cmd);
+rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
+    const rhi::CommandListHandle cmd = device.BeginCommandList();
+    ExecuteInto(device, cmd);
+    return device.Submit(cmd);
+}
 
-    // Release transient physical textures.
-    for (const rhi::TextureHandle h : m_physical_textures) {
-        if (h.Valid()) device.DestroyTexture(h);
+void FrameGraph::ReleaseTransientTextures(rhi::Device& device) noexcept {
+    if (m_pool_device == &device) {
+        for (const PooledTexture& entry : m_transient_pool) {
+            if (device.Valid(entry.handle)) {
+                device.DestroyTexture(entry.handle);
+            }
+        }
     }
-    m_physical_textures.clear();
-
-    return stats;
+    m_transient_pool.clear();
+    m_pool_device = nullptr;
 }
 
 rhi::TextureHandle FrameGraph::PhysicalTexture(FGResourceHandle h) const noexcept {

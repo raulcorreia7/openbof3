@@ -109,8 +109,9 @@ private:
     };
 
     // Declaration order guarantees reverse-order teardown:
-    // game host / sim world and services destroy BEFORE PresentationState (renderer/media/window).
-    core::DynLib m_adapter;
+    // game host / sim world and services destroy BEFORE PresentationState (renderer/media/window)
+    // and BEFORE the pinned adapter library handle.
+    std::shared_ptr<core::DynLib> m_adapter = std::make_shared<core::DynLib>();
     PresentationState m_present{};
     CoreServices m_core{};
     CleanRoomServices m_services{};

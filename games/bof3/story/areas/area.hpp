@@ -38,8 +38,12 @@ struct DesertConfig {
     u16 dusk_tick = 0x390u;
     u16 day_length = 0x3C0u;
     u16 initial_water = 0xF0u;
+    u16 transition_water_bonus = 8u;
     u16 day_water_drain = 3u;
     u16 night_water_drain = 1u;
+    u8 hp_drains_per_fatigue = 4u;
+    u8 facing_count = 16u;
+    u8 facing_mask = 0x0Fu;
 
     i32 min_x = 10;
     i32 max_x = 30;
@@ -49,6 +53,8 @@ struct DesertConfig {
     i32 manmo_min_x = 22;
     i32 manmo_max_x = 23;
     i32 manmo_max_y = 16;
+
+    static constexpr usize kTreasureCount = 6u;
 
     i32 compass_circle = 4096;
     i32 compass_mask = 0xFFFu;
@@ -130,6 +136,26 @@ struct AreaDesc {
 
 struct AreaProgram;
 
+struct DesertNavState {
+    i32 cell_x = static_cast<i32>(kDesert.start.x);
+    i32 cell_y = static_cast<i32>(kDesert.start.y);
+    i32 pos_x_fixed = static_cast<i32>(kDesert.start.x) << 8;
+    i32 pos_y_fixed = static_cast<i32>(kDesert.start.y) << 8;
+    i32 camera_yaw = 0;
+    u16 clock = 0u;
+    u16 water = kDesert.initial_water;
+    u16 days_elapsed = 0u;
+    u32 fatigue_hits = 0u;
+    u32 hp_drain_ticks = 0u;
+    u8 facing = 2u;
+    u8 return_facing = 2u;
+    u8 drain_counter = 0u;
+    u8 treasure_flags_mask = 0u;
+    bool manmo_triggered = false;
+    bool oasis_returned = false;
+    bool initialized = false;
+};
+
 struct AreaScriptContext {
     u32 area_id = 0u;
     u32 frame_count = 0u;
@@ -140,6 +166,7 @@ struct AreaScriptContext {
     bool camera_locked = false;
     i16 camera_pitch = -682;
     i16 camera_yaw = 512;
+    DesertNavState desert_nav{};
     PsxPrimEmitter* prim_emitter = nullptr;
     const AreaProgram* program = nullptr;
     std::vector<u32> triggered_events{};
@@ -152,10 +179,12 @@ void OnDefaultAreaTick(AreaScriptContext& ctx);
 
 struct AreaProgram {
     u32 area_id = 0u;
-    StrView name{};
-    StrView display_name{};
+    Str name{};
+    Str display_name{};
     u32 features = 0u;
     AreaCameraRail default_rail{};
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     void (*on_enter)(AreaScriptContext& ctx) = OnDefaultAreaEnter;
     void (*on_tick)(AreaScriptContext& ctx) = OnDefaultAreaTick;
     u8 (*on_area_script)(AreaScriptContext& ctx, u8 script_index) = RunDefaultAreaScript;
@@ -228,19 +257,6 @@ struct DesertStarCompass {
     DesertStarPoint oasis_glow{};
 };
 
-struct DesertNavState {
-    i32 cell_x = static_cast<i32>(kDesert.start.x);
-    i32 cell_y = static_cast<i32>(kDesert.start.y);
-    i32 camera_yaw = 0;
-    u16 clock = 0u;
-    u16 water = kDesert.initial_water;
-    u16 days_elapsed = 0u;
-    u32 fatigue_hits = 0u;
-    u32 hp_drain_ticks = 0u;
-    bool manmo_triggered = false;
-    bool oasis_returned = false;
-};
-
 // Shared area lifecycle helpers.
 void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept;
 void SetCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id);
@@ -253,7 +269,10 @@ void EmitShisuParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter);
 [[nodiscard]] DesertSkyPhase ClassifyDesertSky(u16 clock) noexcept;
 [[nodiscard]] DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept;
 [[nodiscard]] StrView DesertDirectionsNote(bool fix_desert_notes = false) noexcept;
+[[nodiscard]] u16 DesertTreasureFlagAt(i32 cell_x, i32 cell_y, u8* out_bit_index = nullptr) noexcept;
+[[nodiscard]] u8 ApplyDesertFacingJitter(u8 facing16, u32 roll_0_to_3) noexcept;
 void EmitDesertCompassOverlay(const DesertNavState& nav, PsxPrimEmitter* emitter);
+void StepDesertFacingMove(DesertNavState& nav, u8 facing16, u16 clock_advance, PsxPrimEmitter* emitter = nullptr);
 void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance, PsxPrimEmitter* emitter = nullptr);
 
 // Registration APIs (per-act and unified).

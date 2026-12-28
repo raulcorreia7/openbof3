@@ -1,7 +1,14 @@
+if(WIN32)
+	set(_launcher_process_os_source process_win32.cpp)
+else()
+	set(_launcher_process_os_source process_posix.cpp)
+endif()
+
 add_executable(host_launcher
 	main.cpp
 	config.cpp
 	process.cpp
+	${_launcher_process_os_source}
 )
 set_target_properties(host_launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(host_launcher PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -12,6 +19,8 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(host_launcher_tests
 		tests/launcher_test.cpp
 		config.cpp
+		process.cpp
+		${_launcher_process_os_source}
 	)
 	target_include_directories(host_launcher_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_link_libraries(host_launcher_tests PRIVATE engine::core engine::test_main engine::warnings)

@@ -3,6 +3,7 @@
 #include "internal.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -101,7 +102,7 @@ void MixRampingGainOnlyRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, 
         const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
         MixFrameGainPanRt<kOutCh, kClipCh>(out_interleaved, clip_pcm, src_off, dst_off, channels, gain * pan_l,
                                            gain * pan_r, gain * base_scale);
-        detail::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
+        internal::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
     }
     v.gain = gain;
     v.gain_ramp_frames = gain_ramp;
@@ -122,7 +123,7 @@ void MixRampingPanRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32 c
         const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
         MixFrameGainPanRt<kOutCh, kClipCh>(out_interleaved, clip_pcm, src_off, dst_off, channels,
                                            gb * static_cast<f32>(osc.c), gb * static_cast<f32>(osc.s), gb);
-        detail::AdvanceRampRt(gain, v.target_gain, v.gain_step, gain_ramp);
+        internal::AdvanceRampRt(gain, v.target_gain, v.gain_step, gain_ramp);
         osc.Step(pan, v.target_pan, v.pan_step, pan_ramp);
     }
     v.gain = gain;
@@ -239,11 +240,11 @@ inline void EmitPitchedOneRt(PitchedLoopState& st, f32* dst, const f32* clip_pcm
     const f32 gr = st.ramp_pan_live ? (st.gain * st.base_scale * static_cast<f32>(st.osc.s)) : (st.gain * st.pan_r);
     EmitPitchedFrameFastRt<kOutCh, kClipCh>(dst, clip_pcm, channels, clip_ch, idx0, frac, gl, gr,
                                             st.gain * st.base_scale);
-    detail::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
+    internal::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
     if (st.ramp_pan_live) {
         st.osc.Step(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
     } else {
-        detail::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+        internal::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
     }
 }
 
@@ -288,11 +289,11 @@ void MixPitchedBoundaryRt(PitchedLoopState& st, f32* out, const f32* clip_pcm, u
     EmitPitchedFrameRt<kOutCh, kClipCh>(out, clip_pcm, channels, clip_ch, idx0, idx1, frac, dst_off, gl, gr,
                                         st.gain * st.base_scale);
     if constexpr (kRamping) {
-        detail::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
+        internal::AdvanceRampRt(st.gain, st.target_gain, st.gain_step, st.gain_ramp);
         if (st.ramp_pan_live) {
             st.osc.Step(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
         } else {
-            detail::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
+            internal::AdvanceRampRt(st.pan, st.target_pan, st.pan_step, st.pan_ramp);
         }
     }
     st.pos += st.step;
@@ -393,7 +394,7 @@ void MixVoiceRt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32 s
     const Vec3 rel = v.pos - listener_pos;
     const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
     const f32 base_scale = sfx_bus / (1.0f + 0.1f * dist);
-    const f32 steady_pan = v.use_manual_pan ? v.pan : detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
+    const f32 steady_pan = v.use_manual_pan ? v.pan : internal::ComputeSpatialPan(v.pos, listener_pos, listener_right);
     const f32* clip_pcm = v.clip->pcm_interleaved.data();
 
     if (std::abs(v.pitch_ratio - 1.0f) > kPitchUnityEpsilon || v.frame_frac > 0.0) {
@@ -432,9 +433,9 @@ void MixVoiceRt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32 s
     }
 }
 
-void MixSynthNodeRt(const AudioSynthNode& synth, MutSpan<f32> scratch, f32* out_interleaved, u32 frames, u32 channels,
-                    u32 sample_rate) noexcept {
-    if (synth.render_fn == nullptr) return;
+void MixSynthNodeRt(const AudioSynthNode& synth, f32 bus_gain, MutSpan<f32> scratch, f32* out_interleaved, u32 frames,
+                    u32 channels, u32 sample_rate) noexcept {
+    if (synth.render_fn == nullptr || bus_gain <= 0.0f) return;
     const usize max_scratch_frames = scratch.size() / channels;
     u32 offset = 0;
     while (offset < frames) {
@@ -443,11 +444,12 @@ void MixSynthNodeRt(const AudioSynthNode& synth, MutSpan<f32> scratch, f32* out_
         std::memset(scratch.data(), 0, static_cast<usize>(chunk) * channels * sizeof(f32));
         synth.render_fn(synth.userdata, scratch.data(), chunk, channels, sample_rate);
         if (channels == 2u) {
-            MixAddStereoSimd(out_interleaved + static_cast<usize>(offset) * 2u, scratch.data(), chunk, 1.0f, 1.0f);
+            MixAddStereoSimd(out_interleaved + static_cast<usize>(offset) * 2u, scratch.data(), chunk, bus_gain,
+                             bus_gain);
         } else {
             const usize sc = static_cast<usize>(chunk) * channels;
             f32* dst = out_interleaved + static_cast<usize>(offset) * channels;
-            for (usize i = 0; i < sc; ++i) dst[i] += scratch[i];
+            for (usize i = 0; i < sc; ++i) dst[i] += scratch[i] * bus_gain;
         }
         offset += chunk;
     }
@@ -483,6 +485,10 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     ENGINE_PROFILE_ZONE_NAMED("audio_render_frames");
     if (out_interleaved == nullptr || frames == 0 || channels == 0) return;
 
+    const bool trace_on = m_trace_enabled.load(std::memory_order_relaxed);
+    std::chrono::steady_clock::time_point trace_start{};
+    if (trace_on) trace_start = std::chrono::steady_clock::now();
+
     DrainCommandsRt();
 
     const usize total_samples = static_cast<usize>(frames) * channels;
@@ -504,9 +510,12 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     }
     m_active_voice_count.store(active_count, std::memory_order_relaxed);
 
-    // Mix custom C-ABI AudioSynthNode using pre-allocated synth_scratch_ (zero heap allocations).
-    if (m_has_synth) {
-        MixSynthNodeRt(m_active_synth, m_synth_scratch, out_interleaved, frames, channels, m_sample_rate);
+    // Mix all concurrent C-ABI AudioSynthNode buses using pre-allocated m_synth_scratch (zero heap allocations).
+    u32 active_buses = 0u;
+    for (const SynthBusSlot& bus : m_synth_buses) {
+        if (!bus.active) continue;
+        ++active_buses;
+        MixSynthNodeRt(bus.node, bus.gain, m_synth_scratch, out_interleaved, frames, channels, m_sample_rate);
     }
 
     ApplyReverbRt(out_interleaved, frames, channels);
@@ -518,6 +527,15 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     m_audible_frames.fetch_add(CountAudibleFramesRt(out_interleaved, total_samples, channels),
                                std::memory_order_release);
     m_rendered_frames.fetch_add(frames, std::memory_order_release);
+
+    if (trace_on) {
+        const auto trace_end = std::chrono::steady_clock::now();
+        const u64 start_us = static_cast<u64>(
+            std::chrono::duration_cast<std::chrono::microseconds>(trace_start.time_since_epoch()).count());
+        const u32 dur_us = static_cast<u32>(
+            std::max<i64>(0, std::chrono::duration_cast<std::chrono::microseconds>(trace_end - trace_start).count()));
+        RecordTraceEventRt(start_us, dur_us, frames, active_count, active_buses);
+    }
 }
 
 } // namespace client
