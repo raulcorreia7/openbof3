@@ -15,10 +15,11 @@ using namespace rhi;
 
 namespace {
 
-constexpr std::array<VertexAttributeDesc, 3> kSceneVertexAttributes{{
+constexpr std::array<VertexAttributeDesc, 4> kSceneVertexAttributes{{
     {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
     {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
     {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
+    {3, 0, VertexFormat::Float3, offsetof(Vertex, normal)},
 }};
 
 struct ShaderStageSpec {

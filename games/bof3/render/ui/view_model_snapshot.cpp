@@ -24,14 +24,14 @@ Opt<UIBackendKind> ParseUIBackendKind(StrView flag_value) noexcept {
     if (flag_value == "retail" || flag_value == "classic") {
         return UIBackendKind::Retail;
     }
-    if (flag_value == "rml" || flag_value == "rmlui" || flag_value == "modern") {
-        return UIBackendKind::Rml;
+    if (flag_value == "document" || flag_value == "modern" || flag_value == "overlay") {
+        return UIBackendKind::Document;
     }
     return std::nullopt;
 }
 
 StrView UIBackendKindName(UIBackendKind kind) noexcept {
-    return kind == UIBackendKind::Rml ? "rml" : "retail";
+    return kind == UIBackendKind::Document ? "document" : "retail";
 }
 
 void ZeroAllocUIViewModel::SetBackend(UIBackendKind kind) noexcept {
@@ -160,7 +160,7 @@ usize ZeroAllocUIViewModel::SyncToSink(UIModelSink& sink) noexcept {
     };
 
     if (take(SnapshotDirty::Backend)) {
-        sink.BindBool("ui.backend_rml", m_backend == UIBackendKind::Rml);
+        sink.BindBool("ui.backend_document", m_backend == UIBackendKind::Document);
         sink.BindText("ui.backend", UIBackendKindName(m_backend));
         synced += 2u;
     }

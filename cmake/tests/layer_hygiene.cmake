@@ -84,6 +84,7 @@ write_fixture("${LAYER_ROOT}" "engine/core/math/vector.hpp" "#pragma once\n#incl
 write_fixture("${LAYER_ROOT}" "games/bof3/packs/mod_a/scripts/deep/init.luau" "-- exempted pack subtree\n")
 write_fixture("${LAYER_ROOT}" "engine/core/tests/fixtures/poison/SDL3/SDL.h" "// exempted fixture subtree\n")
 write_fixture("${LAYER_ROOT}" "engine/core/jobs/internal.hpp" "#pragma once\n#include <condition_variable>\n")
+write_fixture("${LAYER_ROOT}" "engine/client/ui/overlay_host_rml.cpp" "#include <RmlUi/Core.h>\n")
 openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(misplaced_test "engine/modding/pack/data_test.cpp" "int main() { return 0; }\n")
@@ -101,6 +102,8 @@ openbof_forbidden_fixture(iostream_in_engine_tu "engine/client/bad.cpp" "#includ
 openbof_forbidden_fixture(sstream_in_engine_tu "engine/core/bad.cpp" "#include <sstream>\n")
 openbof_forbidden_fixture(tomlpp_outside_core "engine/client/bad_toml.cpp" "#include <toml++/toml.hpp>\n")
 openbof_forbidden_fixture(yyjson_outside_core "engine/modding/bad_json.cpp" "#include <yyjson.h>\n")
+openbof_forbidden_fixture(rmlui_outside_overlay_backend "hosts/client/bad_ui.cpp" "#include <RmlUi/Core.h>\n")
+openbof_forbidden_fixture(rmlui_symbol_in_client "hosts/client/bad_overlay.hpp" "void OpenRmlOverlay();\n")
 openbof_forbidden_fixture(sdl_in_sim "engine/sim/display.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(filesystem_in_sim "engine/sim/paths.cpp" "#include <filesystem>\n")
 openbof_forbidden_fixture(fstream_in_sim "engine/sim/loader.cpp" "#include <fstream>\n")

@@ -66,25 +66,41 @@ void RefreshWindowMetrics(void* window, UVec2& size, DisplayMetrics& metrics, f3
     }
 }
 
-void OpenGamepadById(std::vector<void*>& pads, SDL_JoystickID id) {
-    const auto matches = [id](void* value) { return SDL_GetGamepadID(static_cast<SDL_Gamepad*>(value)) == id; };
-    if (std::ranges::any_of(pads, matches)) return;
-    if (auto* pad = SDL_OpenGamepad(id)) pads.push_back(pad);
+[[nodiscard]] Str ResolveGamepadName(SDL_Gamepad* pad) {
+    if (pad != nullptr) {
+        if (const char* name = SDL_GetGamepadName(pad); name != nullptr && name[0] != '\0') {
+            return Str{name};
+        }
+    }
+    return Str{"Gamepad"};
 }
 
-void RemoveGamepadById(std::vector<void*>& pads, SDL_JoystickID id) {
+void OpenGamepadById(std::vector<void*>& pads, SDL_JoystickID id, Str& active_gamepad_name) {
+    const auto matches = [id](void* value) { return SDL_GetGamepadID(static_cast<SDL_Gamepad*>(value)) == id; };
+    if (std::ranges::any_of(pads, matches)) return;
+    if (auto* pad = SDL_OpenGamepad(id)) {
+        pads.push_back(pad);
+        if (active_gamepad_name.empty()) active_gamepad_name = ResolveGamepadName(pad);
+    }
+}
+
+void RemoveGamepadById(std::vector<void*>& pads, SDL_JoystickID id, Str& active_gamepad_name, bool& using_gamepad) {
     std::erase_if(pads, [id](void* value) {
         auto* pad = static_cast<SDL_Gamepad*>(value);
         if (SDL_GetGamepadID(pad) != id) return false;
         SDL_CloseGamepad(pad);
         return true;
     });
+    if (pads.empty()) {
+        active_gamepad_name.clear();
+        using_gamepad = false;
+    }
 }
 
-void OpenAllGamepads(std::vector<void*>& pads) {
+void OpenAllGamepads(std::vector<void*>& pads, Str& active_gamepad_name) {
     int count = 0;
     auto* ids = SDL_GetGamepads(&count);
-    for (int i = 0; i < count; ++i) OpenGamepadById(pads, ids[i]);
+    for (int i = 0; i < count; ++i) OpenGamepadById(pads, ids[i], active_gamepad_name);
     SDL_free(ids);
 }
 
@@ -226,20 +242,27 @@ bool IsMouseEventType(u32 type) noexcept {
 }
 
 void HandleInputSdlEvent(const SDL_Event& ev, const DisplayMetrics& metrics, UVec2 size, bool has_focus,
-                         bool text_enabled, std::vector<void*>& gamepads, std::span<u8> key_down, u32& last_scancode,
-                         MouseState& mouse_state, Str& text_buf, std::vector<u32>& pressed_scancodes,
-                         std::vector<u32>& frame_pressed_keys, std::vector<u32>& frame_pressed_gamepad_buttons) {
+                         bool text_enabled, std::vector<void*>& gamepads, Str& active_gamepad_name, bool& using_gamepad,
+                         std::span<u8> key_down, u32& last_scancode, MouseState& mouse_state, Str& text_buf,
+                         std::vector<u32>& pressed_scancodes, std::vector<u32>& frame_pressed_keys,
+                         std::vector<u32>& frame_pressed_gamepad_buttons) {
     if (ev.type == SDL_EVENT_GAMEPAD_ADDED) {
-        OpenGamepadById(gamepads, ev.gdevice.which);
+        OpenGamepadById(gamepads, ev.gdevice.which, active_gamepad_name);
     } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED) {
-        RemoveGamepadById(gamepads, ev.gdevice.which);
+        RemoveGamepadById(gamepads, ev.gdevice.which, active_gamepad_name, using_gamepad);
     } else if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-        if (has_focus) frame_pressed_gamepad_buttons.push_back(static_cast<u32>(ev.gbutton.button));
+        if (has_focus) {
+            frame_pressed_gamepad_buttons.push_back(static_cast<u32>(ev.gbutton.button));
+            using_gamepad = true;
+            active_gamepad_name = ResolveGamepadName(SDL_GetGamepadFromID(ev.gbutton.which));
+        }
     } else if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) {
+        if (has_focus && ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) using_gamepad = false;
         HandleKeyEventSdl(ev, has_focus, text_enabled, key_down, last_scancode, pressed_scancodes, frame_pressed_keys);
     } else if (ev.type == SDL_EVENT_TEXT_INPUT) {
         if (has_focus && text_enabled && ev.text.text != nullptr) text_buf += ev.text.text;
     } else if (has_focus && IsMouseEventType(ev.type)) {
+        if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) using_gamepad = false;
         HandleMouseEventSdl(ev, metrics, size, mouse_state);
     }
 }
@@ -284,7 +307,7 @@ bool SdlWindowHost::Initialize(const WindowDesc& desc) {
     }
 
     m_window = win;
-    if (m_gamepad_inited) OpenAllGamepads(m_gamepads);
+    if (m_gamepad_inited) OpenAllGamepads(m_gamepads, m_active_gamepad_name);
     m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
     m_metrics = DisplayMetrics{w, h, w, h, 0, 0, w, h, 1.0f};
     RefreshWindowMetrics(win, m_size, m_metrics, m_refresh_hz);
@@ -322,13 +345,26 @@ void SdlWindowHost::PollEvents() {
                                  m_frame_pressed_keys, m_frame_pressed_gamepad_buttons)) {
             continue;
         }
-        HandleInputSdlEvent(ev, m_metrics, m_size, m_has_focus, m_text_input_enabled, m_gamepads, m_key_down,
-                            m_last_pressed_scancode, m_mouse_state, m_text_input_buffer, m_pressed_scancodes,
-                            m_frame_pressed_keys, m_frame_pressed_gamepad_buttons);
+        HandleInputSdlEvent(ev, m_metrics, m_size, m_has_focus, m_text_input_enabled, m_gamepads, m_active_gamepad_name,
+                            m_using_gamepad, m_key_down, m_last_pressed_scancode, m_mouse_state, m_text_input_buffer,
+                            m_pressed_scancodes, m_frame_pressed_keys, m_frame_pressed_gamepad_buttons);
     }
 
     if (m_has_focus) {
         m_gamepad_state = SampleGamepads(m_gamepads);
+        constexpr f32 kGamepadWakeAxis = 0.35f;
+        const bool stick_active =
+            std::max(std::abs(m_gamepad_state.left_stick.x), std::abs(m_gamepad_state.left_stick.y)) >
+                kGamepadWakeAxis ||
+            std::max(std::abs(m_gamepad_state.right_stick.x), std::abs(m_gamepad_state.right_stick.y)) >
+                kGamepadWakeAxis ||
+            std::max(m_gamepad_state.left_trigger, m_gamepad_state.right_trigger) > kGamepadWakeAxis;
+        if (!m_gamepads.empty() && (m_gamepad_state.buttons_down_mask != 0u || stick_active)) {
+            m_using_gamepad = true;
+            if (m_active_gamepad_name.empty()) {
+                m_active_gamepad_name = ResolveGamepadName(static_cast<SDL_Gamepad*>(m_gamepads.front()));
+            }
+        }
     } else {
         m_gamepad_state = RawGamepadState{};
     }
@@ -400,6 +436,8 @@ void SdlWindowHost::Shutdown() {
 #endif
     m_should_close = true;
     m_text_input_enabled = false;
+    m_active_gamepad_name.clear();
+    m_using_gamepad = false;
     m_last_pressed_scancode = 0u;
     m_mouse_state = MouseState{};
     m_gamepad_state = RawGamepadState{};

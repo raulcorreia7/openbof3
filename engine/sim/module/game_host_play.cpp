@@ -176,6 +176,7 @@ bool GameHost::CbReadInput(void* host, contract::GameInput* out) noexcept {
         input.repeated_mask,
         input.actions.empty() ? nullptr : input.actions.data(),
         input.actions.size(),
+        input.input_glyph_family,
     };
     return true;
 }

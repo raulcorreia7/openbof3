@@ -335,8 +335,8 @@ bool TryApplyEnumOption(StrView arg, const char* value, Options& opts) {
     if (TryApplyGameplayEnumOption(arg, value, opts)) return true;
     if (arg == "--ui-backend") {
         const Str val = RequireNonEmpty(value, arg);
-        if (val != "overlay" && val != "rml") {
-            throw std::invalid_argument("expected --ui-backend overlay or rml");
+        if (val != "overlay" && val != "document") {
+            throw std::invalid_argument("expected --ui-backend overlay or document");
         }
         opts.ui_backend = val;
         return true;
@@ -367,8 +367,8 @@ bool TryApplyDevPathOption(StrView arg, const char* value, Options& opts) {
         opts.movie = value;
     } else if (arg == "--font") {
         opts.font = value;
-    } else if (arg == "--ui-rml") {
-        opts.ui_rml = RequireNonEmpty(value, arg);
+    } else if (arg == "--ui-document") {
+        opts.ui_document = RequireNonEmpty(value, arg);
     } else {
         return false;
     }

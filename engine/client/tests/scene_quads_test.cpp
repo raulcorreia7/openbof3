@@ -1583,4 +1583,85 @@ TEST_CASE("shader_library honors dev > vfs > embedded override precedence") {
 
 } // namespace shader_library_test_section
 
+TEST_CASE("world_lighting: unifies weather, GI, PBR, water, local lights, and light-reactive character shadows") {
+    sim::SceneEnvironment env{};
+    env.sun_direction = Vec3{0.8f, 0.5f, 0.2f};
+    env.sun_color = Vec4{1.0f, 0.96f, 0.88f, 1.0f};
+    env.ambient_color = Vec4{0.45f, 0.50f, 0.58f, 1.0f};
+    env.hd_lighting = true;
+
+    const Hd2dPostConfig balanced = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    const Hd2dPostConfig classic = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+
+    // ClassicCrisp disables modernization effects when hd_lighting is off.
+    sim::SceneEnvironment classic_env = env;
+    classic_env.hd_lighting = false;
+    classic_env.weather_kind = static_cast<u8>(WeatherPreset::Storm);
+    classic_env.weather_intensity = 1.0f;
+    const WeatherAtmosphere classic_atmo = ResolveWeatherAtmosphere(classic_env, classic);
+    CHECK(classic_atmo.wetness == doctest::Approx(0.0f));
+    CHECK(classic_atmo.fog_density == doctest::Approx(0.0f));
+    CHECK(classic_atmo.water_ripple_strength == doctest::Approx(0.0f));
+
+    // Storm weather couples wetness, overcast attenuation, fog, and boosted water ripples.
+    sim::SceneEnvironment storm_env = env;
+    storm_env.weather_kind = static_cast<u8>(WeatherPreset::Storm);
+    storm_env.weather_intensity = 1.0f;
+    const WeatherAtmosphere clear_atmo = ResolveWeatherAtmosphere(env, balanced);
+    const WeatherAtmosphere storm_atmo = ResolveWeatherAtmosphere(storm_env, balanced);
+    CHECK(storm_atmo.wetness > 0.7f);
+    CHECK(storm_atmo.overcast > 0.5f);
+    CHECK(storm_atmo.fog_density > clear_atmo.fog_density);
+    CHECK(storm_atmo.water_ripple_strength > clear_atmo.water_ripple_strength);
+
+    // Clear sun from +X casts shadow toward -X; storm softens cast shadow while keeping contact AO.
+    VisualFxSystem fx{};
+    WeatherParticlePool pool{};
+    const WorldLightingState clear_lit = BuildWorldLightingState(env, balanced, fx, pool, UVec2{320u, 240u}, 1.5f);
+    const WorldLightingState storm_lit =
+        BuildWorldLightingState(storm_env, balanced, fx, pool, UVec2{320u, 240u}, 1.5f);
+    const CharacterShadowProjection sun_shadow = SolveCharacterShadow(Vec2{160.0f, 120.0f}, 12.0f, 28.0f, clear_lit);
+    const CharacterShadowProjection storm_shadow = SolveCharacterShadow(Vec2{160.0f, 120.0f}, 12.0f, 28.0f, storm_lit);
+    CHECK(sun_shadow.cast_dir_2d.x < -0.5f);
+    CHECK(sun_shadow.cast_opacity > storm_shadow.cast_opacity);
+    CHECK(storm_shadow.contact_opacity > 0.1f);
+
+    // A strong local light placed to the left (-X) opposes the +X sun, steering shadow toward +X
+    // and emitting a secondary cast shadow; UnifiedSceneHdUniforms packs all light/GI/water/fog data.
+    REQUIRE(fx.SubmitLocalLight(LocalLightSlot{
+        .position = Vec3{120.0f, 120.0f, 0.0f},
+        .radius = 96.0f,
+        .linear_color = Vec3{1.0f, 0.75f, 0.35f},
+        .intensity = 2.0f,
+        .source_id = 77u,
+        .active = true,
+    }));
+    REQUIRE(fx.SubmitShadowCaster(ShadowCasterDesc{
+        .anchor_pos = Vec3{160.0f, 108.0f, 0.0f},
+        .foot_pos = Vec3{160.0f, 120.0f, 0.0f},
+        .radius = 12.0f,
+        .height = 28.0f,
+        .opacity = 1.0f,
+        .entity_id = 1u,
+        .active = true,
+    }));
+    const WorldLightingState local_lit = BuildWorldLightingState(env, balanced, fx, pool, UVec2{320u, 240u}, 2.0f);
+    CHECK(local_lit.local_light_count == 1u);
+    const CharacterShadowProjection local_shadow = SolveCharacterShadow(Vec2{160.0f, 120.0f}, 12.0f, 28.0f, local_lit);
+    CHECK(local_shadow.cast_dir_2d.x > 0.2f);
+    CHECK(local_shadow.has_secondary);
+
+    const UnifiedSceneHdUniforms uniforms = BuildUnifiedSceneHdUniforms(local_lit, true);
+    CHECK(uniforms.ambient_hd.w == doctest::Approx(1.0f));
+    CHECK(uniforms.sun_emissive.w > 1.0f);
+    CHECK(uniforms.gi_sky_ground.w > 0.5f);
+    CHECK(uniforms.local_pos_rad[0].w > 0.0f);
+    CHECK(uniforms.local_col_int[0].w == doctest::Approx(2.0f));
+
+    Scene scene;
+    scene.AppendFxGeometry(fx, pool, UVec2{320u, 240u}, &local_lit);
+    // Emits contact + primary cast + secondary cast = 3 shadow quads (12 vertices).
+    CHECK(scene.quad_vertices.size() >= 12u);
+}
+
 } // namespace visual_fx_test_section

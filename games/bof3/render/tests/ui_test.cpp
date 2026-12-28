@@ -104,11 +104,11 @@ public:
     usize bool_binds = 0u;
     usize int_binds = 0u;
     usize text_binds = 0u;
-    bool last_rml = false;
+    bool last_document = false;
 
     void BindBool(StrView key, bool value) noexcept override {
         ++bool_binds;
-        if (key == "ui.backend_rml") last_rml = value;
+        if (key == "ui.backend_document") last_document = value;
     }
     void BindInt(StrView, i64) noexcept override { ++int_binds; }
     void BindText(StrView, StrView) noexcept override { ++text_binds; }
@@ -163,9 +163,9 @@ TEST_CASE("bof3_ui decodes 4bpp portrait cells and drives facial expressions") {
     CHECK(frame.quads.size() == 2u); // eyelid + mouth overlays
 }
 
-TEST_CASE("bof3_ui ZeroAllocUIViewModel supports --ui-backend retail|rml with zero steady-state allocs") {
+TEST_CASE("bof3_ui ZeroAllocUIViewModel supports --ui-backend retail|document with zero steady-state allocs") {
     CHECK(ParseUIBackendKind("retail") == UIBackendKind::Retail);
-    CHECK(ParseUIBackendKind("rml") == UIBackendKind::Rml);
+    CHECK(ParseUIBackendKind("document") == UIBackendKind::Document);
     CHECK_FALSE(ParseUIBackendKind("invalid").has_value());
 
     ZeroAllocUIViewModel vm{};
@@ -178,11 +178,11 @@ TEST_CASE("bof3_ui ZeroAllocUIViewModel supports --ui-backend retail|rml with ze
     const usize first_sync = vm.SyncToSink(sink);
     CHECK(first_sync > 0u);
     CHECK_FALSE(vm.IsDirty());
-    CHECK_FALSE(sink.last_rml);
+    CHECK_FALSE(sink.last_document);
 
-    vm.SetBackend(UIBackendKind::Rml);
+    vm.SetBackend(UIBackendKind::Document);
     CHECK(vm.SyncToSink(sink) == 2u);
-    CHECK(sink.last_rml);
+    CHECK(sink.last_document);
 }
 
 TEST_CASE("bof3_ui real-disc VFS opens FIRST.EMI from BOF3_DISC or BOF3_DISC_DIR") {

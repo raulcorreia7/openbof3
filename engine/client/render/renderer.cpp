@@ -439,10 +439,13 @@ const WeatherParticlePool& Renderer::WeatherParticles() const noexcept {
 
 void Renderer::StepVisualFx(f32 dt_sec, Vec2 cam_delta_norm) noexcept {
     if (!m_impl || dt_sec <= 0.0f) return;
+    m_impl->anim_time_sec += dt_sec;
     const bool had_fx = m_impl->visual_fx.ActiveLocalLightCount() > 0u ||
-                        m_impl->visual_fx.ActiveImpactPulseCount() > 0u || m_impl->weather_particles.ActiveCount() > 0u;
+                        m_impl->visual_fx.ActiveImpactPulseCount() > 0u ||
+                        m_impl->weather_particles.ActiveCount() > 0u ||
+                        (m_impl->active_weather.enabled && m_impl->active_weather.intensity > 0.0f);
     m_impl->visual_fx.Step(dt_sec);
-    m_impl->weather_particles.Step(dt_sec, WeatherPreset::Clear, 0.0f, cam_delta_norm.x, cam_delta_norm.y);
+    m_impl->weather_particles.Step(dt_sec, m_impl->active_weather, cam_delta_norm.x, cam_delta_norm.y);
     if (had_fx || m_impl->weather_particles.ActiveCount() > 0u) {
         ++m_impl->fx_epoch;
         m_impl->InvalidateSceneColorCache();
@@ -464,6 +467,12 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     auto& state = *m_impl;
     auto& device = state.device;
     state.active_env = frame.environment;
+    const WeatherAtmosphere atmo = ResolveWeatherAtmosphere(frame.environment, state.post_config);
+    const bool weather_active = atmo.intensity > 0.0f && atmo.preset != WeatherPreset::Clear;
+    state.active_weather = weather_active ? MakeDefaultWeatherConfig(atmo.preset, atmo.intensity) : WeatherConfig{};
+    state.weather_particles.SetVanillaDisabled(state.post_config.radiance_cascades == LightingQuality::Off &&
+                                               state.post_config.soft_shadows == LightingQuality::Off &&
+                                               !frame.environment.hd_lighting);
     state.hd_post_active = ShouldRunHdPost(frame, state.post_config, state.caps, state.hd_pipelines_ready) &&
                            device.Valid(state.composite_pso);
     const bool allow_wide = !frame.camera.active || frame.camera.allow_widescreen;

@@ -4,7 +4,7 @@ OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) 
 
 ## Factorio-Style Data + Control Modding
 
-Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`resolve_pack_load_order()`](../../engine/modding/pack/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
+Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`ResolvePackLoadOrder()`](../../engine/modding/pack/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
 
 ```mermaid
 flowchart LR
@@ -138,7 +138,7 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 ### Modding-Friendly Source Formats (Baseline)
 
-Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
+Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `core::AssetStore` + `AsyncVFS`:
 
 | Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

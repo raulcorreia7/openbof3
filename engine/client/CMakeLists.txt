@@ -12,12 +12,13 @@ set(_client_core_headers
 	render/shader_library.hpp
 	render/visual_fx.hpp
 	render/weather_particles.hpp
+	render/world_lighting.hpp
 	settings/registry.hpp
 	settings/settings.hpp
 	ui/menu_registry.hpp
 	ui/mod_gui_renderer.hpp
 	ui/overlay_stack.hpp
-	ui/rml_backend.hpp
+	ui/overlay_host.hpp
 	ui/ui.hpp
 	updater/updater.hpp
 )
@@ -35,6 +36,7 @@ engine_library(engine_client
 		render/facial_anim.cpp
 		render/visual_fx.cpp
 		render/weather_particles.cpp
+		render/world_lighting.cpp
 		settings/registry.cpp
 		settings/toml_io.cpp
 		editor/platform.cpp
@@ -48,7 +50,7 @@ engine_library(engine_client
 		ui/menu_registry.cpp
 		ui/mod_gui_renderer.cpp
 		ui/overlay_stack.cpp
-		ui/rml_backend.cpp
+		ui/overlay_host_rml.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp

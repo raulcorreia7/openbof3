@@ -134,6 +134,7 @@ typedef struct EngineGameInput {
     uint32_t repeated_mask ENGINE_ABI_DEFAULT(0u);
     const EngineActionState* actions ENGINE_ABI_DEFAULT(NULL);
     size_t action_count ENGINE_ABI_DEFAULT(0u);
+    uint8_t input_glyph_family ENGINE_ABI_DEFAULT(0u);
 } EngineGameInput;
 
 typedef struct EngineColor {

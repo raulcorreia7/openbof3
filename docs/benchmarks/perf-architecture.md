@@ -33,13 +33,13 @@ All non-vanilla fluidity and background optimizations are gated behind `core::Ru
 - **Bounded O(1) LRU + predictive prefetch + off-thread Wuffs PNG decode**:
   - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/core/memory/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
   - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
-  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/assets/import/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
+  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/assets/import/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `PrefetchFiles()` jobs.
 - **Static area VB caching + VRAM/0x80-CLUT deduplication + coalesced SDL_GPU staging**:
   - `rhi::Device::BeginUploadBatch()` / `EndUploadBatch()` ([rhi.hpp](../../engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
   - `engine/client/render/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication, compiling GLSL to SPIR-V through `shaderc` (`engine::slang`).
 - **High-Hz fluidity, late-latch input, async Zstd saves, and `/mods/` live-reload**:
   - `core::FrameClock` (monotonic wall-clock clamped at 0.25s), `FixedTimestepClock`, `InterpolateCamera()`, and lock-free `sim::LateInputLatch` ([interpolation.hpp](../../engine/client/render/interpolation.hpp), [host_bridge.hpp](../../engine/sim/host_bridge.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
-  - `RewindBuffer` Zstd-compressed module snapshots ([rewind.hpp](../../engine/sim/rewind.hpp)), BOF3 `world_snapshot` serialization ([world_snapshot.hpp](../../games/bof3/systems/save/world_snapshot.hpp)), and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/archive.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR`/`OBSV` saves.
+  - `RewindBuffer` Zstd-compressed module snapshots ([rewind.hpp](../../engine/sim/rewind.hpp)), BOF3 `world_snapshot` serialization ([world_snapshot.hpp](../../games/bof3/systems/save/world_snapshot.hpp)), and `io::SaveArchive` ([save_archive.hpp](../../engine/core/save/archive.hpp)), backward-compatible with uncompressed `OBSV` saves.
   - Client `MakePollingFileWatcher()` ([platform.hpp](../../engine/client/editor/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)

@@ -155,22 +155,16 @@ void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
 }
 
-constexpr usize kMaxRmlDocBytes = usize{4u} << 20u;
+constexpr usize kMaxOverlayDocBytes = usize{4u} << 20u;
 
-bool ReadVfsTextForRml(void* ctx, StrView path, Str& out) {
+bool ReadVfsTextForOverlay(void* ctx, StrView path, Str& out) {
     const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
     if (vfs == nullptr || path.empty()) return false;
-    auto text = io::ReadText(vfs->Snapshot(), path, kMaxRmlDocBytes);
+    auto text = io::ReadText(vfs->Snapshot(), path, kMaxOverlayDocBytes);
     if (!text) return false;
     out = std::move(*text);
     return true;
 }
-
-constexpr StrView kDefaultFallbackRmlHud =
-    "<rml><head><style>body { width: 100%; height: 100%; } "
-    ".hud { position: fixed; top: 8px; left: 8px; width: 220px; height: 28px; "
-    "background-color: rgba(16,24,40,180); border-width: 1px; border-color: #6080b0; color: #ffffff; }</style></head>"
-    "<body><div class=\"hud\">HUD Ready</div></body></rml>";
 
 [[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
 #if defined(__clang__)
@@ -633,35 +627,36 @@ void Client::Open() {
     post_cfg.reduced_motion = options.reduced_motion;
     post_cfg.flash_reduction = options.flash_reduction;
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
-    OpenRmlOverlay();
+    OpenOverlay();
     OpenStreamAndMedia();
 }
 
-void Client::OpenRmlOverlay() {
+void Client::OpenOverlay() {
     const auto& options = m_sim.options;
-    if ((options.ui_backend != "rml" && options.ui_rml.empty()) || !RmlUiHost::IsAvailable()) return;
-    m_present.rml_ui.SetFileLoader(RmlFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForRml});
-    if (!m_present.rml_ui.Initialize(static_cast<i32>(m_session.window_size.x),
-                                     static_cast<i32>(m_session.window_size.y), "client_hud")) {
+    if ((options.ui_backend != "document" && options.ui_document.empty()) || !OverlayHost::IsAvailable()) return;
+    m_present.overlay_host = CreateOverlayHost();
+    if (!m_present.overlay_host) return;
+    m_present.overlay_host->SetFileLoader(OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay});
+    if (!m_present.overlay_host->Initialize(static_cast<i32>(m_session.window_size.x),
+                                            static_cast<i32>(m_session.window_size.y), "client_hud")) {
+        m_present.overlay_host.reset();
         return;
     }
-    (void)m_present.rml_ui.LoadDefaultSystemFonts(options.font);
-    m_present.rml_viewport = m_session.window_size;
-    if (!options.ui_rml.empty()) {
-        if (m_present.rml_ui.LoadDocument(options.ui_rml)) return;
+    (void)m_present.overlay_host->LoadDefaultSystemFonts(options.font);
+    m_present.overlay_viewport = m_session.window_size;
+    if (!options.ui_document.empty()) {
+        if (m_present.overlay_host->LoadDocument(options.ui_document)) return;
         Str markup;
-        std::ifstream rml_file(PathFromUtf8(options.ui_rml), std::ios::binary);
-        if (rml_file.good()) {
-            markup.assign((std::istreambuf_iterator<char>(rml_file)), std::istreambuf_iterator<char>());
-        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_rml, kMaxRmlDocBytes)) {
+        std::ifstream doc_file(PathFromUtf8(options.ui_document), std::ios::binary);
+        if (doc_file.good()) {
+            markup.assign((std::istreambuf_iterator<char>(doc_file)), std::istreambuf_iterator<char>());
+        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_document, kMaxOverlayDocBytes)) {
             markup = std::move(*vfs_text);
         }
-        if (!markup.empty()) (void)m_present.rml_ui.LoadDocumentFromMemory(markup);
+        if (!markup.empty()) (void)m_present.overlay_host->LoadDocumentFromMemory(markup);
         return;
     }
-    if (m_present.rml_ui.LoadDocument("ui/screens/field_hud.rml")) return;
-    if (m_present.rml_ui.LoadDocument("ui/screens/settings_and_mods.rml")) return;
-    (void)m_present.rml_ui.LoadDocumentFromMemory(kDefaultFallbackRmlHud);
+    (void)m_present.overlay_host->LoadDefaultDocument();
 }
 
 void Client::OpenGame() {
@@ -784,7 +779,7 @@ void Client::PrintFrame() const {
 
 void Client::Close() {
     CloseTelemetry();
-    m_present.rml_ui.Shutdown();
+    if (m_present.overlay_host) m_present.overlay_host->Shutdown();
     m_present.media.Shutdown();
     m_sim.host.Unload();
     m_sim.bridge.content = {};

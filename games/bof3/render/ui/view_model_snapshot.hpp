@@ -30,7 +30,7 @@ using ::core::u32;
 using ::core::u8;
 using ::core::usize;
 
-// Minimal zero-allocation sink implemented by retail or RML backends to receive ViewModel bindings.
+// Minimal zero-allocation sink implemented by retail or document backends to receive ViewModel bindings.
 class UIModelSink {
 public:
     virtual ~UIModelSink() = default;
@@ -39,10 +39,10 @@ public:
     virtual void BindText(StrView key, StrView value) noexcept = 0;
 };
 
-// Selectable UI presentation backend controlled by `--ui-backend retail|rml`.
+// Selectable UI presentation backend controlled by `--ui-backend retail|document`.
 enum class UIBackendKind : u8 {
     Retail = 0,
-    Rml = 1,
+    Document = 1,
 };
 
 [[nodiscard]] Opt<UIBackendKind> ParseUIBackendKind(StrView flag_value) noexcept;
@@ -134,7 +134,7 @@ enum class SnapshotDirty : u16 {
     return static_cast<u16>(flag);
 }
 
-// Shared zero-allocation UI ViewModel consumed by both `--ui-backend retail` and `--ui-backend rml`.
+// Shared zero-allocation UI ViewModel consumed by both `--ui-backend retail` and `--ui-backend document`.
 class ZeroAllocUIViewModel {
 public:
     ZeroAllocUIViewModel() noexcept = default;
@@ -162,7 +162,7 @@ public:
     [[nodiscard]] bool IsDirty() const noexcept { return m_dirty_mask != 0u; }
     void ClearDirty() noexcept { m_dirty_mask = 0u; }
 
-    // Syncs all dirty sections into the attached UIModelSink (retail or RML) with zero heap allocations.
+    // Syncs all dirty sections into the attached UIModelSink (retail or document) with zero heap allocations.
     usize SyncToSink(UIModelSink& sink) noexcept;
 
     [[nodiscard]] StrView AreaName() const noexcept { return m_area_name.View(); }

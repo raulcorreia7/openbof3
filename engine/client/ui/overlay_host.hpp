@@ -1,0 +1,183 @@
+#pragma once
+
+// Backend-agnostic overlay document host interface emitting renderer-agnostic
+// premultiplied-alpha draw batches with glyph atlas textures, UVs, scissor
+// rects, refcounted runtime lifetime, and >60 Hz frame caching.
+
+#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
+#include <engine/rhi/types.hpp>
+
+#include <memory>
+#include <vector>
+
+namespace sim {
+struct RenderFrameOutput;
+} // namespace sim
+
+namespace client {
+
+inline constexpr core::u32 kDefaultOverlayLayer = 900u;
+
+struct OverlayVertex {
+    core::f32 x = 0.0f;
+    core::f32 y = 0.0f;
+    core::f32 u = 0.0f;
+    core::f32 v = 0.0f;
+    core::u8 r = 255u;
+    core::u8 g = 255u;
+    core::u8 b = 255u;
+    core::u8 a = 255u;
+};
+
+struct OverlayScissorRect {
+    core::i32 x = 0;
+    core::i32 y = 0;
+    core::i32 width = 0;
+    core::i32 height = 0;
+    bool enabled = false;
+};
+
+struct OverlayTexture {
+    core::u64 id = 0u;
+    core::i32 width = 0;
+    core::i32 height = 0;
+    core::u64 revision = 0u;
+    std::vector<core::u8> rgba{}; // Premultiplied RGBA8 texels.
+};
+
+struct OverlayDrawCommand {
+    core::u64 geometry_id = 0u;
+    core::u64 texture_id = 0u;
+    core::f32 translate_x = 0.0f;
+    core::f32 translate_y = 0.0f;
+    OverlayScissorRect scissor{};
+    rhi::BlendState blend_state = rhi::BlendState::PremultipliedAlpha;
+    core::usize vertex_offset = 0u;
+    core::usize vertex_count = 0u;
+    core::usize index_offset = 0u;
+    core::usize index_count = 0u;
+};
+
+struct OverlayFrameOutput {
+    std::vector<OverlayVertex> vertices{};
+    std::vector<core::u32> indices{};
+    std::vector<OverlayDrawCommand> commands{};
+    std::vector<OverlayTexture> textures{};
+    core::u64 compiled_geometry_count = 0u;
+    core::u64 active_texture_count = 0u;
+    core::i32 cached_viewport_width = 0;
+    core::i32 cached_viewport_height = 0;
+    core::u64 cached_content_generation = 0u;
+    bool cached_has_focus = true;
+    bool valid = false;
+
+    void ClearFrame() noexcept {
+        vertices.clear();
+        indices.clear();
+        commands.clear();
+        textures.clear();
+        valid = false;
+    }
+
+    void InvalidateCache() noexcept { valid = false; }
+
+    [[nodiscard]] bool IsCacheValidFor(core::i32 viewport_width, core::i32 viewport_height, bool has_focus,
+                                       core::u64 content_generation) const noexcept {
+        return valid && cached_viewport_width == viewport_width && cached_viewport_height == viewport_height &&
+               cached_has_focus == has_focus && cached_content_generation == content_generation;
+    }
+
+    [[nodiscard]] const OverlayTexture* FindTexture(core::u64 texture_id) const noexcept {
+        for (const OverlayTexture& tex : textures) {
+            if (tex.id == texture_id) return &tex;
+        }
+        return nullptr;
+    }
+};
+
+struct OverlayFileLoader {
+    void* ctx = nullptr;
+    bool (*read)(void* ctx, core::StrView path, core::Str& out_bytes) = nullptr;
+};
+
+class IOverlayHost {
+public:
+    virtual ~IOverlayHost() = default;
+
+    virtual void SetFileLoader(OverlayFileLoader loader) noexcept = 0;
+
+    [[nodiscard]] virtual bool Initialize(core::i32 viewport_width, core::i32 viewport_height,
+                                          core::StrView context_name = "main") = 0;
+    virtual void Shutdown() noexcept = 0;
+    [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
+
+    virtual void Resize(core::i32 viewport_width, core::i32 viewport_height) = 0;
+    virtual void AdvanceClock(core::f64 dt_seconds) noexcept = 0;
+    virtual void MarkContentDirty() noexcept = 0;
+    [[nodiscard]] virtual core::u64 ContentGeneration() const noexcept = 0;
+
+    [[nodiscard]] virtual bool LoadFontFace(core::StrView font_path, bool fallback_face = false) = 0;
+    [[nodiscard]] virtual bool LoadDefaultSystemFonts(core::StrView primary_override = {}) = 0;
+    [[nodiscard]] virtual bool LoadDocument(core::StrView document_path) = 0;
+    [[nodiscard]] virtual bool LoadDocumentFromMemory(core::StrView document_markup) = 0;
+    [[nodiscard]] virtual bool LoadDefaultDocument() = 0;
+    virtual void UnloadAllDocuments() = 0;
+
+    [[nodiscard]] virtual core::i32 MeasureTextWidth(core::StrView text, core::i32 font_size_px = 16) const = 0;
+
+    virtual void UpdateAndRender(OverlayFrameOutput& out_frame) = 0;
+};
+
+class OverlayHost final : public IOverlayHost {
+public:
+    OverlayHost();
+    ~OverlayHost() override;
+
+    OverlayHost(const OverlayHost&) = delete;
+    OverlayHost& operator=(const OverlayHost&) = delete;
+
+    [[nodiscard]] static bool IsAvailable() noexcept;
+    [[nodiscard]] static core::u64 ActiveHostCount() noexcept;
+
+    void SetFileLoader(OverlayFileLoader loader) noexcept override;
+
+    [[nodiscard]] bool Initialize(core::i32 viewport_width, core::i32 viewport_height,
+                                  core::StrView context_name = "main") override;
+    void Shutdown() noexcept override;
+    [[nodiscard]] bool IsInitialized() const noexcept override;
+
+    void Resize(core::i32 viewport_width, core::i32 viewport_height) override;
+    void AdvanceClock(core::f64 dt_seconds) noexcept override;
+    void MarkContentDirty() noexcept override;
+    [[nodiscard]] core::u64 ContentGeneration() const noexcept override;
+
+    [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false) override;
+    [[nodiscard]] bool LoadDefaultSystemFonts(core::StrView primary_override = {}) override;
+    [[nodiscard]] bool LoadDocument(core::StrView document_path) override;
+    [[nodiscard]] bool LoadDocumentFromMemory(core::StrView document_markup) override;
+    [[nodiscard]] bool LoadDefaultDocument() override;
+    void UnloadAllDocuments() override;
+
+    [[nodiscard]] core::i32 MeasureTextWidth(core::StrView text, core::i32 font_size_px = 16) const override;
+
+    void UpdateAndRender(OverlayFrameOutput& out_frame) override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+[[nodiscard]] std::unique_ptr<IOverlayHost> CreateOverlayHost();
+
+// Converts OverlayFrameOutput indexed triangles into normalized [0, 1] sim::RenderTriangle entries
+// with glyph/image textures, texel UVs, vertex colors, and scissor clipping.
+void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
+                           core::u32 layer, sim::RenderFrameOutput& out_frame);
+
+// Re-emits a cached OverlayFrameOutput on interpolated >60 Hz frames, invalidating and re-rendering
+// cleanly when viewport size, window focus, or content generation changes. Returns true on cache hit.
+bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,
+                      core::i32 viewport_height, bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame);
+
+} // namespace client

@@ -52,12 +52,6 @@ constexpr f32 kDefaultEmissiveGain = 2.5f;
     return !scene.static_vertices.empty() && scene.static_vb_dirty;
 }
 
-struct SceneHdUniforms {
-    Vec4 ambient_hd;
-    Vec4 sun_emissive;
-    Vec4 weather_fog;
-};
-
 struct BloomExtractUniforms {
     Vec4 threshold_texel;
 };
@@ -72,21 +66,6 @@ struct Hd2dCompositeUniforms {
     Vec4 fade_flash;
     Vec4 output_params;
 };
-
-[[nodiscard]] SceneHdUniforms MakeSceneHdUniforms(const sim::SceneEnvironment& env, const SceneLocalLightBlock& lights,
-                                                  bool brightmap_active) noexcept {
-    Vec3 local_boost{0.0f, 0.0f, 0.0f};
-    for (u32 i = 0u; i < lights.count && i < kSceneMaxLocalLights; ++i) {
-        const Vec4& ci = lights.color_intensity[i];
-        local_boost += Vec3{ci.x, ci.y, ci.z} * ci.w;
-    }
-    return SceneHdUniforms{
-        Vec4{env.ambient_color.x, env.ambient_color.y, env.ambient_color.z, env.hd_lighting ? 1.0f : 0.0f},
-        Vec4{env.sun_color.x * env.sun_color.w + local_boost.x, env.sun_color.y * env.sun_color.w + local_boost.y,
-             env.sun_color.z * env.sun_color.w + local_boost.z, brightmap_active ? kDefaultEmissiveGain : 0.0f},
-        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
-    };
-}
 
 template <typename T> [[nodiscard]] u64 HashPod(u64 seed, const T& value) noexcept {
     constexpr u64 kPrime = 0x100000001b3ULL;
@@ -442,10 +421,12 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     }
     has_world_cam = frame.camera.active;
     active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
-    AppendRetainedMeshes(frame);
-    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures);
     visual_fx.SetViewportSize(static_cast<f32>(size.x), static_cast<f32>(size.y));
-    scene.AppendFxGeometry(visual_fx, weather_particles, size);
+    world_lighting =
+        BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec);
+    AppendRetainedMeshes(frame);
+    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures, &world_lighting);
+    scene.AppendFxGeometry(visual_fx, weather_particles, size, &world_lighting);
     if (!BuildSceneCaptions(scene, atlas, frame.labels, size)) return false;
     if (scene.Empty()) return true;
     if (!atlas.Upload(device)) return false;
@@ -608,7 +589,7 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
     if (args.hdr) {
         const bool has_brightmap = static_cast<bool>(batch.brightmap);
         if (has_brightmap != state.bound_brightmap_active) {
-            const SceneHdUniforms scene_u = MakeSceneHdUniforms(active_env, scene.local_lights, has_brightmap);
+            const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
             if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
             state.bound_brightmap_active = has_brightmap;
         }
@@ -733,7 +714,7 @@ bool Renderer::Impl::RenderLdrScenePass(CommandListHandle cmd, TextureHandle tar
 
 bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
                                            bool use_bloom) {
-    const SceneHdUniforms scene_u = MakeSceneHdUniforms(active_env, scene.local_lights, false);
+    const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, false);
     const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
     const std::array<ColorAttachmentDesc, 1> hdr_attach{{
         ColorAttachmentDesc{hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
@@ -785,6 +766,10 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     key = HashPod(key, has_world_cam);
     if (has_world_cam) key = HashPod(key, active_world_cam);
     key = HashPod(key, scene.local_lights);
+    key = HashPod(key, world_lighting.local_light_count);
+    key = HashSpanPod(key, Span<const UnifiedLocalLight>{world_lighting.local_lights});
+    key = HashPod(key, world_lighting.weather.wetness);
+    key = HashPod(key, world_lighting.weather.fog_density);
     key = HashSpanPod(key, visual_fx.ShadowCasters());
     for (const Batch& b : scene.batches) {
         if (b.count == 0u || b.layer >= kUiOverlayMinLayer) continue;

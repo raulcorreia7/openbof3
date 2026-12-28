@@ -1,8 +1,8 @@
 #include <engine/client/settings/registry.hpp>
 #include <engine/client/ui.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
+#include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/overlay_stack.hpp>
-#include <engine/client/ui/rml_backend.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
@@ -733,7 +733,7 @@ legacy_flag = true
 
 } // namespace
 
-namespace rml_backend_test_section {
+namespace overlay_host_test_section {
 namespace {
 
 constexpr const char* kFlexboxDocument = R"rml(
@@ -771,17 +771,18 @@ constexpr const char* kFlexboxDocument = R"rml(
 </rml>
 )rml";
 
-TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geometry, resizes, and shuts down") {
-    REQUIRE(client::RmlUiHost::IsAvailable());
+TEST_CASE(
+    "overlay_host: default backend initializes, lays out Flexbox document, emits geometry, resizes, and shuts down") {
+    REQUIRE(client::OverlayHost::IsAvailable());
 
-    client::RmlUiHost host;
+    client::OverlayHost host;
     REQUIRE(host.Initialize(1280, 720, "test_hud"));
     CHECK(host.IsInitialized());
     CHECK(host.MeasureTextWidth("Engine HUD Status", 16) > 0);
 
     REQUIRE(host.LoadDocumentFromMemory(kFlexboxDocument));
 
-    client::RmlFrameOutput frame{};
+    client::OverlayFrameOutput frame{};
     host.AdvanceClock(1.0 / 60.0);
     host.UpdateAndRender(frame);
 
@@ -791,7 +792,7 @@ TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geome
     CHECK(frame.compiled_geometry_count > 0u);
 
     sim::RenderFrameOutput render_out{};
-    client::EmitRmlFrameQuads(frame, 1280, 720, 900u, render_out);
+    client::EmitOverlayFrameQuads(frame, 1280, 720, 900u, render_out);
     REQUIRE(!render_out.triangles.empty());
     CHECK(render_out.triangles.front().layer == 900u);
     CHECK(render_out.triangles.front().has_vertex_colors);
@@ -812,14 +813,14 @@ TEST_CASE("rml_backend: RmlUi 6.3 initializes, lays out Flexbox RML, emits geome
     CHECK_FALSE(host.IsInitialized());
 }
 
-TEST_CASE("rml_backend: VFS RmlFileLoader resolves relative linked stylesheets via LoadDocument") {
-    REQUIRE(client::RmlUiHost::IsAvailable());
+TEST_CASE("overlay_host: VFS OverlayFileLoader resolves relative linked stylesheets via LoadDocument") {
+    REQUIRE(client::OverlayHost::IsAvailable());
 
     struct VirtualTree {
         bool read_css = false;
     } tree{};
 
-    const client::RmlFileLoader loader{
+    const client::OverlayFileLoader loader{
         .ctx = &tree,
         .read = [](void* ctx, core::StrView path, core::Str& out) -> bool {
             auto* state = static_cast<VirtualTree*>(ctx);
@@ -838,41 +839,41 @@ TEST_CASE("rml_backend: VFS RmlFileLoader resolves relative linked stylesheets v
         },
     };
 
-    client::RmlUiHost host;
+    client::OverlayHost host;
     host.SetFileLoader(loader);
     REQUIRE(host.Initialize(1280, 720, "vfs_hud"));
     REQUIRE(host.LoadDocument("ui/screens/hud.rml"));
     CHECK(tree.read_css);
 
-    client::RmlFrameOutput frame{};
+    client::OverlayFrameOutput frame{};
     host.UpdateAndRender(frame);
     CHECK(!frame.commands.empty());
     host.Shutdown();
 }
 
-TEST_CASE("rml_backend: multi-instance lifecycle survives staggered teardown without UAF") {
-    REQUIRE(client::RmlUiHost::IsAvailable());
-    CHECK(client::RmlUiHost::ActiveHostCount() == 0u);
+TEST_CASE("overlay_host: multi-instance lifecycle survives staggered teardown without UAF") {
+    REQUIRE(client::OverlayHost::IsAvailable());
+    CHECK(client::OverlayHost::ActiveHostCount() == 0u);
 
-    auto host_a = std::make_unique<client::RmlUiHost>();
-    auto host_b = std::make_unique<client::RmlUiHost>();
+    auto host_a = std::make_unique<client::OverlayHost>();
+    auto host_b = std::make_unique<client::OverlayHost>();
     REQUIRE(host_a->Initialize(800, 600, "shared_ctx"));
     REQUIRE(host_b->Initialize(1024, 768, "shared_ctx"));
-    CHECK(client::RmlUiHost::ActiveHostCount() == 2u);
+    CHECK(client::OverlayHost::ActiveHostCount() == 2u);
 
     REQUIRE(host_a->LoadDocumentFromMemory(kFlexboxDocument));
     REQUIRE(host_b->LoadDocumentFromMemory(kFlexboxDocument));
 
-    client::RmlFrameOutput frame_a{};
-    client::RmlFrameOutput frame_b{};
+    client::OverlayFrameOutput frame_a{};
+    client::OverlayFrameOutput frame_b{};
     host_a->UpdateAndRender(frame_a);
     host_b->UpdateAndRender(frame_b);
     CHECK(!frame_a.commands.empty());
     CHECK(!frame_b.commands.empty());
 
-    // Destroy host A first; global RmlUi runtime must stay alive for host B.
+    // Destroy host A first; global overlay runtime must stay alive for host B.
     host_a.reset();
-    CHECK(client::RmlUiHost::ActiveHostCount() == 1u);
+    CHECK(client::OverlayHost::ActiveHostCount() == 1u);
     CHECK(host_b->IsInitialized());
 
     host_b->AdvanceClock(1.0 / 60.0);
@@ -881,22 +882,22 @@ TEST_CASE("rml_backend: multi-instance lifecycle survives staggered teardown wit
     CHECK(!frame_b.textures.empty());
 
     host_b.reset();
-    CHECK(client::RmlUiHost::ActiveHostCount() == 0u);
+    CHECK(client::OverlayHost::ActiveHostCount() == 0u);
 
-    // Re-initializing after refcount hits zero must cleanly re-bootstrap RmlUi.
-    client::RmlUiHost host_c;
+    // Re-initializing after refcount hits zero must cleanly re-bootstrap the overlay runtime.
+    client::OverlayHost host_c;
     REQUIRE(host_c.Initialize(640, 480, "reinit_ctx"));
-    CHECK(client::RmlUiHost::ActiveHostCount() == 1u);
+    CHECK(client::OverlayHost::ActiveHostCount() == 1u);
     REQUIRE(host_c.LoadDocumentFromMemory(kFlexboxDocument));
-    client::RmlFrameOutput frame_c{};
+    client::OverlayFrameOutput frame_c{};
     host_c.UpdateAndRender(frame_c);
     CHECK(!frame_c.commands.empty());
     host_c.Shutdown();
-    CHECK(client::RmlUiHost::ActiveHostCount() == 0u);
+    CHECK(client::OverlayHost::ActiveHostCount() == 0u);
 }
 
-TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor clipping, and >60Hz caching") {
-    REQUIRE(client::RmlUiHost::IsAvailable());
+TEST_CASE("overlay_host: glyph atlas textures, UVs, premultiplied alpha, scissor clipping, and >60Hz caching") {
+    REQUIRE(client::OverlayHost::IsAvailable());
 
     constexpr const char* kClippedDoc = R"rml(
 <rml>
@@ -923,24 +924,24 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
 </rml>
 )rml";
 
-    client::RmlUiHost host;
+    client::OverlayHost host;
     REQUIRE(host.Initialize(400, 200, "glyph_scissor_ctx"));
     REQUIRE(host.LoadDocumentFromMemory(kClippedDoc));
 
-    client::RmlFrameOutput frame{};
+    client::OverlayFrameOutput frame{};
     host.UpdateAndRender(frame);
     REQUIRE(!frame.commands.empty());
     REQUIRE(!frame.textures.empty());
 
     bool found_glyph_cmd = false;
     bool found_scissor_cmd = false;
-    for (const client::RmlDrawCommand& cmd : frame.commands) {
+    for (const client::OverlayDrawCommand& cmd : frame.commands) {
         CHECK(cmd.blend_state == rhi::BlendState::PremultipliedAlpha);
         if (cmd.scissor.enabled) {
             found_scissor_cmd = true;
         }
         if (cmd.texture_id != 0u) {
-            const client::RmlTexture* tex = frame.FindTexture(cmd.texture_id);
+            const client::OverlayTexture* tex = frame.FindTexture(cmd.texture_id);
             REQUIRE(tex != nullptr);
             CHECK(tex->width > 1);
             CHECK(tex->height > 1);
@@ -958,7 +959,7 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
             // Verify sub-atlas UVs are strictly inside (0, 1) rather than full 1x1 box UVs.
             bool has_subrect_uv = false;
             for (core::usize vi = 0u; vi < cmd.vertex_count; ++vi) {
-                const client::RmlVertex& v = frame.vertices[cmd.vertex_offset + vi];
+                const client::OverlayVertex& v = frame.vertices[cmd.vertex_offset + vi];
                 if (v.u > 0.0f && v.u < 1.0f && v.v > 0.0f && v.v < 1.0f) {
                     has_subrect_uv = true;
                     break;
@@ -971,9 +972,9 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
     CHECK(found_glyph_cmd);
     CHECK(found_scissor_cmd);
 
-    // Verify EmitRmlFrameQuads preserves textures, texel UVs, and clips vertices strictly inside scissor bounds.
-    client::RmlFrameOutput synthetic{};
-    synthetic.textures.push_back(client::RmlTexture{
+    // Verify EmitOverlayFrameQuads preserves textures, texel UVs, and clips vertices strictly inside scissor bounds.
+    client::OverlayFrameOutput synthetic{};
+    synthetic.textures.push_back(client::OverlayTexture{
         .id = 7u,
         .width = 64,
         .height = 32,
@@ -981,16 +982,16 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
         .rgba = std::vector<core::u8>(64u * 32u * 4u, 255u),
     });
     synthetic.vertices = {
-        client::RmlVertex{.x = 0.0f, .y = 0.0f, .u = 0.0f, .v = 0.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
-        client::RmlVertex{.x = 200.0f, .y = 0.0f, .u = 1.0f, .v = 0.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
-        client::RmlVertex{.x = 200.0f, .y = 100.0f, .u = 1.0f, .v = 1.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
-        client::RmlVertex{.x = 0.0f, .y = 100.0f, .u = 0.0f, .v = 1.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
+        client::OverlayVertex{.x = 0.0f, .y = 0.0f, .u = 0.0f, .v = 0.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
+        client::OverlayVertex{.x = 200.0f, .y = 0.0f, .u = 1.0f, .v = 0.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
+        client::OverlayVertex{.x = 200.0f, .y = 100.0f, .u = 1.0f, .v = 1.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
+        client::OverlayVertex{.x = 0.0f, .y = 100.0f, .u = 0.0f, .v = 1.0f, .r = 128u, .g = 64u, .b = 32u, .a = 128u},
     };
     synthetic.indices = {0u, 1u, 2u, 0u, 2u, 3u};
-    synthetic.commands.push_back(client::RmlDrawCommand{
+    synthetic.commands.push_back(client::OverlayDrawCommand{
         .geometry_id = 1u,
         .texture_id = 7u,
-        .scissor = client::RmlScissorRect{.x = 50, .y = 25, .width = 100, .height = 50, .enabled = true},
+        .scissor = client::OverlayScissorRect{.x = 50, .y = 25, .width = 100, .height = 50, .enabled = true},
         .blend_state = rhi::BlendState::PremultipliedAlpha,
         .vertex_offset = 0u,
         .vertex_count = 4u,
@@ -998,7 +999,7 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
         .index_count = 6u,
     });
     sim::RenderFrameOutput clipped_out{};
-    client::EmitRmlFrameQuads(synthetic, 200, 100, 900u, clipped_out);
+    client::EmitOverlayFrameQuads(synthetic, 200, 100, 900u, clipped_out);
     REQUIRE(clipped_out.images.size() == 1u);
     REQUIRE(!clipped_out.triangles.empty());
     for (const sim::RenderTriangle& tri : clipped_out.triangles) {
@@ -1023,34 +1024,34 @@ TEST_CASE("rml_backend: glyph atlas textures, UVs, premultiplied alpha, scissor 
     }
 
     // Verify >60 Hz interpolated frame cache hit + invalidation on resize, focus, and content generation.
-    client::RmlFrameOutput cache{};
+    client::OverlayFrameOutput cache{};
     sim::RenderFrameOutput out_a{};
-    CHECK_FALSE(client::EmitRmlOverlayFrame(host, cache, 400, 200, true, 900u, out_a));
+    CHECK_FALSE(client::EmitOverlayFrame(host, cache, 400, 200, true, 900u, out_a));
     CHECK(!out_a.triangles.empty());
 
     sim::RenderFrameOutput out_b{};
-    CHECK(client::EmitRmlOverlayFrame(host, cache, 400, 200, true, 900u, out_b));
+    CHECK(client::EmitOverlayFrame(host, cache, 400, 200, true, 900u, out_b));
     CHECK(out_b.triangles.size() == out_a.triangles.size());
 
     // Focus change invalidates cached draw list.
     sim::RenderFrameOutput out_focus{};
-    CHECK_FALSE(client::EmitRmlOverlayFrame(host, cache, 400, 200, false, 900u, out_focus));
-    CHECK(client::EmitRmlOverlayFrame(host, cache, 400, 200, false, 900u, out_focus));
+    CHECK_FALSE(client::EmitOverlayFrame(host, cache, 400, 200, false, 900u, out_focus));
+    CHECK(client::EmitOverlayFrame(host, cache, 400, 200, false, 900u, out_focus));
 
     // Resize invalidates cached draw list.
     sim::RenderFrameOutput out_resize{};
-    CHECK_FALSE(client::EmitRmlOverlayFrame(host, cache, 800, 400, false, 900u, out_resize));
+    CHECK_FALSE(client::EmitOverlayFrame(host, cache, 800, 400, false, 900u, out_resize));
 
     // Content generation bump invalidates cached draw list.
     host.MarkContentDirty();
     sim::RenderFrameOutput out_dirty{};
-    CHECK_FALSE(client::EmitRmlOverlayFrame(host, cache, 800, 400, false, 900u, out_dirty));
+    CHECK_FALSE(client::EmitOverlayFrame(host, cache, 800, 400, false, 900u, out_dirty));
     host.Shutdown();
 }
 
-TEST_CASE("rml_backend: LoadDefaultSystemFonts loads real proportional TTF/OTF fonts") {
-    REQUIRE(client::RmlUiHost::IsAvailable());
-    client::RmlUiHost host;
+TEST_CASE("overlay_host: LoadDefaultSystemFonts loads real proportional TTF/OTF fonts") {
+    REQUIRE(client::OverlayHost::IsAvailable());
+    client::OverlayHost host;
     REQUIRE(host.Initialize(800, 600, "sysfont_ctx"));
     REQUIRE(host.LoadDefaultSystemFonts());
     // Real proportional font renders "iii" strictly narrower than "WWW" (unlike fixed-width fallback).
@@ -1059,6 +1060,91 @@ TEST_CASE("rml_backend: LoadDefaultSystemFonts loads real proportional TTF/OTF f
     CHECK(narrow > 0);
     CHECK(wide > narrow);
     host.Shutdown();
+}
+
+TEST_CASE("overlay_host: IOverlayHost factory and custom replaceable backend work with EmitOverlayFrame") {
+    REQUIRE(client::OverlayHost::IsAvailable());
+    std::unique_ptr<client::IOverlayHost> host = client::CreateOverlayHost();
+    REQUIRE(host != nullptr);
+    REQUIRE(host->Initialize(640, 360, "factory_ctx"));
+    REQUIRE(host->LoadDefaultDocument());
+    client::OverlayFrameOutput default_cache{};
+    sim::RenderFrameOutput default_out{};
+    CHECK_FALSE(client::EmitOverlayFrame(*host, default_cache, 640, 360, true, 900u, default_out));
+    CHECK(!default_out.triangles.empty());
+    host->Shutdown();
+
+    class MockOverlayHost final : public client::IOverlayHost {
+    public:
+        void SetFileLoader(client::OverlayFileLoader) noexcept override {}
+        bool Initialize(core::i32 w, core::i32 h, core::StrView) override {
+            m_w = w;
+            m_h = h;
+            m_init = true;
+            ++m_gen;
+            return true;
+        }
+        void Shutdown() noexcept override { m_init = false; }
+        bool IsInitialized() const noexcept override { return m_init; }
+        void Resize(core::i32 w, core::i32 h) override {
+            m_w = w;
+            m_h = h;
+            ++m_gen;
+        }
+        void AdvanceClock(core::f64) noexcept override {}
+        void MarkContentDirty() noexcept override { ++m_gen; }
+        core::u64 ContentGeneration() const noexcept override { return m_gen; }
+        bool LoadFontFace(core::StrView, bool) override { return true; }
+        bool LoadDefaultSystemFonts(core::StrView) override { return true; }
+        bool LoadDocument(core::StrView) override { return true; }
+        bool LoadDocumentFromMemory(core::StrView) override { return true; }
+        bool LoadDefaultDocument() override { return true; }
+        void UnloadAllDocuments() override {}
+        core::i32 MeasureTextWidth(core::StrView text, core::i32) const override {
+            return static_cast<core::i32>(text.size()) * 8;
+        }
+        void UpdateAndRender(client::OverlayFrameOutput& out) override {
+            ++render_calls;
+            out.ClearFrame();
+            out.vertices = {
+                {.x = 0.0f, .y = 0.0f},
+                {.x = 100.0f, .y = 0.0f},
+                {.x = 100.0f, .y = 50.0f},
+            };
+            out.indices = {0u, 1u, 2u};
+            out.commands.push_back(client::OverlayDrawCommand{
+                .geometry_id = 1u,
+                .vertex_offset = 0u,
+                .vertex_count = 3u,
+                .index_offset = 0u,
+                .index_count = 3u,
+            });
+            out.cached_viewport_width = m_w;
+            out.cached_viewport_height = m_h;
+            out.cached_content_generation = m_gen;
+            out.valid = true;
+        }
+        core::u32 render_calls = 0u;
+
+    private:
+        core::i32 m_w = 0;
+        core::i32 m_h = 0;
+        core::u64 m_gen = 0u;
+        bool m_init = false;
+    };
+
+    MockOverlayHost mock{};
+    REQUIRE(mock.Initialize(320, 240, "mock"));
+    client::OverlayFrameOutput mock_cache{};
+    sim::RenderFrameOutput mock_out{};
+    CHECK_FALSE(client::EmitOverlayFrame(mock, mock_cache, 320, 240, true, 900u, mock_out));
+    CHECK(mock.render_calls == 1u);
+    CHECK(mock_out.triangles.size() == 1u);
+    CHECK(client::EmitOverlayFrame(mock, mock_cache, 320, 240, true, 900u, mock_out));
+    CHECK(mock.render_calls == 1u);
+    mock.MarkContentDirty();
+    CHECK_FALSE(client::EmitOverlayFrame(mock, mock_cache, 320, 240, true, 900u, mock_out));
+    CHECK(mock.render_calls == 2u);
 }
 
 TEST_CASE("ui_test: input_glyphs resolve controller/keyboard families and Flexbox handles tight SpaceBetween") {
@@ -1102,4 +1188,4 @@ TEST_CASE("ui_test: input_glyphs resolve controller/keyboard families and Flexbo
 
 } // namespace
 
-} // namespace rml_backend_test_section
+} // namespace overlay_host_test_section

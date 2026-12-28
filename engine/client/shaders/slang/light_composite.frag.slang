@@ -279,6 +279,11 @@ float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litL
         autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, wet, details,
                                surf.isLuminousFx, pbrRough, pbrMetal);
     }
+    float weatherWetness = clamp(depthWetParams.x, 0.0, 1.0);
+    if (weatherWetness > 0.01 && surf.isGround && !surf.isLuminousFx)
+    {
+        pbrRough = lerp(pbrRough, 0.18, weatherWetness);
+    }
     float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
     float3 V = float3(0.0, 0.0, 1.0);

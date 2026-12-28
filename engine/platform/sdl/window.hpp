@@ -133,6 +133,9 @@ public:
         return m_frame_pressed_gamepad_buttons;
     }
     [[nodiscard]] RawGamepadState CurrentGamepadState() const noexcept { return m_gamepad_state; }
+    [[nodiscard]] StrView ActiveGamepadName() const noexcept {
+        return m_using_gamepad ? StrView{m_active_gamepad_name} : StrView{};
+    }
 
 private:
     static constexpr usize kMaxScancodes = 512u;
@@ -148,6 +151,8 @@ private:
     bool m_gamepad_inited = false;
     bool m_text_input_enabled = false;
     std::vector<void*> m_gamepads;
+    Str m_active_gamepad_name{};
+    bool m_using_gamepad = false;
     u32 m_last_pressed_scancode = 0u;
     MouseState m_mouse_state{};
     RawGamepadState m_gamepad_state{};

@@ -2,6 +2,7 @@
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
 layout(location = 2) in vec4 color;
+layout(location = 3) in vec3 normal;
 layout(std140, set = 1, binding = 0) uniform WorldCameraUniform {
     vec4 eye_and_focal_x;
     vec4 right_and_focal_y;
@@ -12,6 +13,7 @@ layout(std140, set = 1, binding = 0) uniform WorldCameraUniform {
 } u_cam;
 layout(location = 0) noperspective out vec2 uv;
 layout(location = 1) noperspective out vec4 tint;
+layout(location = 2) out vec3 v_normal;
 void main() {
     vec3 world_pos = (u_cam.model * vec4(position, 1.0)).xyz;
     vec3 d = world_pos - u_cam.eye_and_focal_x.xyz;
@@ -24,4 +26,6 @@ void main() {
     gl_Position = vec4(cx * u_cam.eye_and_focal_x.w, cy * u_cam.right_and_focal_y.w, clip_z, cz);
     uv = texel * u_cam.uv_scale.xy;
     tint = color;
+    vec3 wn = mat3(u_cam.model) * normal;
+    v_normal = length(wn) > 0.001 ? normalize(wn) : vec3(0.0, 1.0, 0.0);
 }
