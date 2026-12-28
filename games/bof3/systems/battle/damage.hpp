@@ -7,11 +7,16 @@
 
 namespace bof3 {
 
+inline constexpr u16 kBattleStatusRegenHalf = 1u << 0;
 inline constexpr u16 kBattleStatusParalyzed = 1u << 2;
 inline constexpr u16 kBattleStatusBlind = 1u << 3;
+inline constexpr u16 kBattleStatusSilenced = 1u << 4;
 inline constexpr u16 kBattleStatusConfused = 1u << 5;
 inline constexpr u16 kBattleStatusSleeping = 1u << 6;
 inline constexpr u16 kBattleStatusPoisoned = 1u << 7;
+inline constexpr u16 kBattleStatusPetrified = 1u << 8;
+inline constexpr u16 kBattleStatusEgg = 1u << 11;
+inline constexpr u16 kBattleStatusKo = 1u << 14;
 inline constexpr u16 kBattleElementFire = 1u << 0;
 inline constexpr u16 kBattleElementFrost = 1u << 1;
 inline constexpr u16 kBattleElementElectric = 1u << 2;
@@ -60,6 +65,7 @@ struct BattlePartyBaseDamageInput {
     std::span<const u8> band_divisors{};
     i32 random_style{};
     i32 random_low{};
+    bool fix_enemy_chip_band{};
 };
 
 struct BattleHitInput {
@@ -145,15 +151,30 @@ namespace internal {
 }
 
 [[nodiscard]] constexpr i32 BattlePartyBaseDamage(const BattlePartyBaseDamageInput& in) noexcept {
+    constexpr i32 kChipBandStep = -5;
+    constexpr i32 kChipBandZeroFloor = -4;
+    constexpr i32 kChipBandMaxThreshold = -0x33;
+    constexpr i32 kChipBandMax = 8;
+
     i32 damage =
         in.skip_reduction
             ? in.power
             : internal::Wrap32(static_cast<u32>(in.power) - (in.party_defense & internal::damage::kPartyDefenseMask));
-    damage = std::max(damage, 0);
-    // The provider clamps negative damage before selecting a band. Every
-    // reachable result uses the first divisor, even on a zero-damage hit.
-    const i32 divisor = in.band_divisors.empty() || !in.band_divisors.front() ? internal::damage::kDefaultBandDivisor
-                                                                              : in.band_divisors.front();
+    i32 band = 0;
+    if (in.fix_enemy_chip_band) {
+        band = damage / kChipBandStep;
+        if (damage >= kChipBandZeroFloor) band = 0;
+        if (damage < kChipBandMaxThreshold) band = kChipBandMax;
+        if (damage < 0) damage = 0;
+    } else {
+        // Retail clamps negative damage before band selection, so every reachable hit uses band 0.
+        if (damage < 0) damage = 0;
+        band = 0;
+    }
+    const usize band_idx = static_cast<usize>(std::clamp(band, 0, kChipBandMax));
+    const i32 divisor = (band_idx < in.band_divisors.size() && in.band_divisors[band_idx] != 0u)
+                            ? static_cast<i32>(in.band_divisors[band_idx])
+                            : internal::damage::kDefaultBandDivisor;
     damage = internal::Shl32(damage, internal::damage::kFixedShift);
     const i32 level = internal::Shl32(in.attacker_level, internal::damage::kFixedShift);
     const i32 style =

@@ -1,6 +1,12 @@
 #include <bof3/story/source_catalog.hpp>
+#include <engine/core/memory/string_map.hpp>
+#include <engine/core/toml/toml.hpp>
+#include <engine/core/vfs/packages.hpp>
+#include <engine/core/vfs/path.hpp>
+#include <engine/modding/message_table.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
 
 #include <charconv>
 #include <cstring>
@@ -187,9 +193,293 @@ Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& in
 
 } // namespace
 
-bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* /*mod_paths*/, usize mod_count) {
+namespace internal {
+
+constexpr usize kMaxReloadFileBytes = usize{4u} << 20u;
+constexpr u32 kCurrentSdkMajor = 1u;
+constexpr u32 kCurrentSdkMinor = 0u;
+
+enum class ReloadReadStatus : u8 {
+    Found = 0,
+    Missing,
+    Error,
+};
+
+[[nodiscard]] ReloadReadStatus ReadReloadVfsText(const sdk::HostServiceTable* services, StrView path, Str& out) {
+    out.clear();
+    if (!sdk::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
+        return ReloadReadStatus::Missing;
+    }
+    const Str path_str{path};
+    sdk::FileStat info{};
+    if (!services->vfs->stat_file(services->host, path_str.c_str(), &info)) return ReloadReadStatus::Error;
+    if (!info.exists) return ReloadReadStatus::Missing;
+    if (info.is_directory || info.size > kMaxReloadFileBytes) return ReloadReadStatus::Error;
+    if (info.size == 0u) return ReloadReadStatus::Found;
+    out.resize(static_cast<usize>(info.size));
+    usize read_size = 0u;
+    if (!services->vfs->read_file(services->host, path_str.c_str(), reinterpret_cast<u8*>(out.data()), out.size(),
+                                  &read_size)) {
+        out.clear();
+        return ReloadReadStatus::Error;
+    }
+    out.resize(read_size);
+    return ReloadReadStatus::Found;
+}
+
+[[nodiscard]] bool ValidateModPathToken(StrView path) noexcept {
+    if (path.empty()) return false;
+    if (path.find('\0') != StrView::npos) return false;
+    usize start = 0u;
+    while (start <= path.size()) {
+        const usize slash = path.find_first_of("/\\", start);
+        const StrView seg = slash == StrView::npos ? path.substr(start) : path.substr(start, slash - start);
+        if (seg == "..") return false;
+        if (slash == StrView::npos) break;
+        start = slash + 1u;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ParseVersionSimple(StrView text, io::Version& out) noexcept {
+    const usize d1 = text.find('.');
+    if (d1 == StrView::npos) return false;
+    const usize d2 = text.find('.', d1 + 1u);
+    auto parse_part = [](StrView s, u32& dst) noexcept -> bool {
+        if (s.empty()) return false;
+        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), dst);
+        return ec == std::errc{} && ptr == s.data() + s.size();
+    };
+    if (!parse_part(text.substr(0u, d1), out.major)) return false;
+    if (d2 == StrView::npos) {
+        out.patch = 0u;
+        return parse_part(text.substr(d1 + 1u), out.minor);
+    }
+    if (text.find('.', d2 + 1u) != StrView::npos) return false;
+    return parse_part(text.substr(d1 + 1u, d2 - d1 - 1u), out.minor) && parse_part(text.substr(d2 + 1u), out.patch);
+}
+
+[[nodiscard]] bool ReadTomlStringList(const ::core::toml::Table& tbl, StrView key, std::vector<Str>& dst) {
+    const auto* val = tbl.find(key);
+    if (val == nullptr) return true;
+    const auto* arr = val->AsArray();
+    if (arr == nullptr) return false;
+    for (const auto& elem : *arr) {
+        const auto s = elem.AsString();
+        if (!s.has_value() || s->empty()) return false;
+        dst.emplace_back(*s);
+    }
+    return true;
+}
+
+[[nodiscard]] bool ParseReloadManifestDeps(const ::core::toml::Table& root, const ::core::toml::Table& sec,
+                                           io::Package& out_pkg) {
+    if (!ReadTomlStringList(sec, "load_after", out_pkg.after)) return false;
+    if (!ReadTomlStringList(sec, "conflicts", out_pkg.conflicts)) return false;
+    if (!ReadTomlStringList(sec, "replaces", out_pkg.replaces)) return false;
+    if (const auto* deps_tbl = root.GetTable("dependencies")) {
+        for (const auto& [dep_id, dep_val] : deps_tbl->entries) {
+            const auto ver_str = dep_val.AsString();
+            if (!ver_str.has_value()) return false;
+            io::Version min_ver{};
+            if (!ParseVersionSimple(*ver_str, min_ver)) return false;
+            out_pkg.depends.push_back(io::Dependency{dep_id, min_ver});
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] bool ParseReloadManifest(StrView toml_text, io::Package& out_pkg, bool& out_is_tc, bool& out_is_base) {
+    auto parsed = ::core::toml::ParseText(toml_text);
+    if (!parsed) return false;
+    const ::core::toml::Table* sec = parsed->GetTable("pack");
+    if (sec == nullptr) sec = parsed->GetTable("mod");
+    if (sec == nullptr) sec = &*parsed;
+
+    if (const auto fv = sec->GetI64("format_version"); fv.has_value() && *fv != 1) return false;
+    const auto id = sec->GetString("id");
+    if (!id.has_value() || id->empty()) return false;
+    out_pkg.id = Str{*id};
+
+    if (const auto ver = sec->GetString("version")) {
+        if (!ParseVersionSimple(*ver, out_pkg.version)) return false;
+    }
+    const auto sdk_ver = sec->GetString("sdk_api_version").or_else([&] { return sec->GetString("requires_sdk"); });
+    if (sdk_ver.has_value()) {
+        io::Version req{};
+        if (!ParseVersionSimple(*sdk_ver, req)) return false;
+        if (req.major != kCurrentSdkMajor || req.minor > kCurrentSdkMinor) return false;
+    }
+    const auto kind = sec->GetString("kind").or_else([&] { return sec->GetString("type"); });
+    out_is_tc = kind.has_value() && *kind == "total_conversion";
+    out_is_base = kind.has_value() && *kind == "base";
+    if (out_is_tc || out_is_base) {
+        out_pkg.tie_break_rank = 0u;
+    } else if (kind == "dlc") {
+        out_pkg.tie_break_rank = 1u;
+    } else {
+        out_pkg.tie_break_rank = 2u;
+    }
+    return ParseReloadManifestDeps(*parsed, *sec, out_pkg);
+}
+
+[[nodiscard]] bool MergeLocaleTomlTable(const ::core::toml::Table& tbl, StrView prefix,
+                                        ::core::StringMap<Str>& out_entries) {
+    if (!prefix.empty()) {
+        if (const auto del = tbl.GetBool("_delete"); del.has_value() && *del) {
+            const Str dot_prefix = Str{prefix} + ".";
+            std::erase_if(out_entries,
+                          [&](const auto& kv) { return kv.first == prefix || kv.first.starts_with(dot_prefix); });
+            return true;
+        }
+    }
+    for (const auto& [k, val] : tbl.entries) {
+        if (k == "_delete") {
+            const auto* arr = val.AsArray();
+            if (arr == nullptr) return false;
+            for (const auto& elem : *arr) {
+                const auto s = elem.AsString();
+                if (!s.has_value() || s->empty()) return false;
+                const Str target = prefix.empty() ? Str{*s} : (Str{prefix} + "." + Str{*s});
+                const Str dot_prefix = target + ".";
+                std::erase_if(out_entries,
+                              [&](const auto& kv) { return kv.first == target || kv.first.starts_with(dot_prefix); });
+            }
+            continue;
+        }
+        const Str full = prefix.empty() ? k : (Str{prefix} + "." + k);
+        if (const auto* sub = val.AsTable()) {
+            if (!MergeLocaleTomlTable(*sub, full, out_entries)) return false;
+        } else if (const auto text = val.AsString()) {
+            out_entries.insert_or_assign(full, Str{*text});
+        } else if (const auto flag = val.AsBool(); flag.has_value() && !*flag) {
+            out_entries.erase(full);
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct StagedModReload {
+    bool has_total_conversion = false;
+    bool has_scaling = false;
+    bool has_locales = false;
+    extras::ScalingRuntimeState scaling{};
+    ::core::StringMap<Str> locale_entries{};
+};
+
+[[nodiscard]] bool StageOneManifest(const sdk::HostServiceTable* services, StrView mod_path,
+                                    std::vector<io::Package>& packages, Str& active_tc_id) {
+    const Str prefix = mod_path.empty() ? Str{} : (Str{mod_path} + "/");
+    Str manifest_text{};
+    ReloadReadStatus st = ReadReloadVfsText(services, prefix + "pack.toml", manifest_text);
+    if (st == ReloadReadStatus::Missing) {
+        st = ReadReloadVfsText(services, prefix + "mod.toml", manifest_text);
+    }
+    if (st == ReloadReadStatus::Error) return false;
+    if (st == ReloadReadStatus::Missing) return true;
+
+    io::Package pkg{};
+    bool is_tc = false;
+    bool is_base = false;
+    if (!ParseReloadManifest(manifest_text, pkg, is_tc, is_base)) return false;
+    if (is_tc) {
+        if (!active_tc_id.empty()) return false;
+        active_tc_id = pkg.id;
+    }
+    packages.push_back(std::move(pkg));
+    return true;
+}
+
+[[nodiscard]] bool StageOptionalScaling(const sdk::HostServiceTable* services, StrView path, StagedModReload& out) {
+    Str text{};
+    const ReloadReadStatus st = ReadReloadVfsText(services, path, text);
+    if (st == ReloadReadStatus::Error) return false;
+    if (st == ReloadReadStatus::Missing) return true;
+    auto loaded = extras::LoadScalingConfigFromText(text, false);
+    if (!loaded) return false;
+    out.scaling = *loaded;
+    out.has_scaling = true;
+    return true;
+}
+
+[[nodiscard]] bool StageOptionalLocale(const sdk::HostServiceTable* services, StrView path, StagedModReload& out) {
+    Str text{};
+    const ReloadReadStatus st = ReadReloadVfsText(services, path, text);
+    if (st == ReloadReadStatus::Error) return false;
+    if (st == ReloadReadStatus::Missing) return true;
+    auto parsed = ::core::toml::ParseText(text);
+    if (!parsed || !MergeLocaleTomlTable(*parsed, {}, out.locale_entries)) return false;
+    out.has_locales = true;
+    return true;
+}
+
+[[nodiscard]] bool StageReloadCandidate(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
+                                        usize mod_count, StagedModReload& out) {
+    if (mod_count > 0u && mod_paths == nullptr) return false;
+    ::core::StringSet seen_paths;
+    std::vector<io::Package> packages;
+    Str active_tc_id;
+
+    for (usize i = 0u; i < mod_count; ++i) {
+        if (mod_paths[i].utf8 == nullptr) return false;
+        const StrView mod_path{mod_paths[i].utf8, mod_paths[i].size};
+        if (!ValidateModPathToken(mod_path) || !seen_paths.emplace(mod_path).second) return false;
+        if (!StageOneManifest(services, mod_path, packages, active_tc_id)) return false;
+        if (!StageOptionalScaling(services, Str{mod_path} + "/data/scaling.toml", out)) return false;
+        if (!StageOptionalLocale(services, Str{mod_path} + "/locales/en.toml", out)) return false;
+    }
+
+    if (packages.empty()) {
+        if (!StageOneManifest(services, {}, packages, active_tc_id)) return false;
+    }
+    if (!packages.empty() && !io::PlanPackages(packages).has_value()) return false;
+    if (!StageOptionalScaling(services, "data/scaling.toml", out)) return false;
+    if (!StageOptionalLocale(services, "locales/en.toml", out)) return false;
+    out.has_total_conversion = !active_tc_id.empty();
+    return true;
+}
+
+} // namespace internal
+
+bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count) {
+    internal::StagedModReload staged{};
+    if (!internal::StageReloadCandidate(services, mod_paths, mod_count, staged)) {
+        return false;
+    }
+
+    // Commit atomically: invalidate changed AND removed assets (including negative caches) after validation succeeds.
     m_services = services;
+    m_area_cache.Clear();
+    m_current_area = nullptr;
+    m_cooked_content.reset();
+    m_render_subhost->scratch.ClearTextureCache();
+    m_render_subhost->scratch.ReleaseRetainedMeshes(services);
+    m_render_subhost->ui_presenter.Unload(services);
     m_rules_registered = false;
+    m_scaling_state = staged.has_scaling ? staged.scaling : extras::ScalingRuntimeState{};
+
+    if (staged.has_total_conversion) {
+        // Exclusive Layer 0 TotalConversion reset: clear catalogs/caches and block silent fallback to retail content.
+        m_content = nullptr;
+        m_catalog_view = {};
+        if (AttachCookedContentFromVfs(services) && m_content != nullptr) {
+            m_catalog_view = bof3::core::CatalogView(*m_content);
+        }
+    } else {
+        AttachContentFromServices(services);
+        if (staged.has_scaling) m_scaling_state = staged.scaling;
+    }
+
+    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+        if (staged.has_locales && field->dialogue_box.Active()) {
+            modding::MessageTable reloaded_messages{};
+            (void)reloaded_messages.PublishEntries(std::move(staged.locale_entries), "en");
+            (void)field->dialogue_box.RefreshLiveText(reloaded_messages);
+        }
+    }
+
     InitializeModdingAndAudio(services);
     ++m_reload_count;
     m_status_banner = std::format("Reloaded {} mod(s)", mod_count);

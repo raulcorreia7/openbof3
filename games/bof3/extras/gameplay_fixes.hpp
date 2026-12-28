@@ -29,12 +29,16 @@ struct VanillaCaps {
     static constexpr i64 kMaxAp = 999;
     // ast-grep-ignore: no-retail-caps-in-game-cpp
     static constexpr i64 kMaxStat = 999;
+    static constexpr i64 kMaxDamage = 9999;
     // ast-grep-ignore: no-retail-caps-in-game-cpp
     static constexpr i64 kMaxZenny = 9999999;
     static constexpr u32 kMaxActiveParty = 3u;
     static constexpr u32 kMaxBattleEnemies = 8u;
     static constexpr u32 kMaxFieldActors = 30u;
     static constexpr u32 kMaxItemStack = 99u;
+    static constexpr u32 kMaxGearSlots = 6u;
+    static constexpr u32 kMaxVillageFood = 99u;
+    static constexpr u32 kMaxVillageFairies = 60u;
 
     bool enabled = false;
 
@@ -54,6 +58,10 @@ struct VanillaCaps {
 
     [[nodiscard]] constexpr i64 ClampStat(i64 stat) const noexcept {
         return enabled ? std::clamp<i64>(stat, 0, kMaxStat) : std::max<i64>(0, stat);
+    }
+
+    [[nodiscard]] constexpr i64 ClampDamage(i64 dmg) const noexcept {
+        return enabled ? std::clamp<i64>(dmg, -kMaxDamage, kMaxDamage) : dmg;
     }
 
     [[nodiscard]] constexpr i64 ClampZenny(i64 zenny) const noexcept {
@@ -78,6 +86,14 @@ struct GameplayFixes {
     bool fix_crit_defense_bypass = false;
     // Uses exact non-truncating multiplication (2 * opp_sum <= agi * opp_count) for EX-turn qualification.
     bool fix_agility_ex_turn_tie = false;
+    // Adds enemy Focus stacks (+50%/stack) instead of replacing enemy power with (power * stacks) / 2.
+    bool fix_enemy_focus_stack = false;
+    // Selects the enemy chip-damage divisor band before clamping negative (power - party_def) to 0.
+    bool fix_enemy_chip_band = false;
+    // Grants qualifying enemies EX-turns instead of dropping the enemy EX-turn flag in Battle_FlagPreemptiveTurns.
+    bool fix_enemy_ex_turns = false;
+    // Runs dragon AP upkeep before turn HP/AP regen so AP regeneration cannot mask a dragon revert.
+    bool fix_dragon_upkeep_order = false;
 
     constexpr bool operator==(const GameplayFixes&) const noexcept = default;
 
@@ -91,6 +107,10 @@ struct GameplayFixes {
             .fix_escape_attempt_overflow = true,
             .fix_crit_defense_bypass = true,
             .fix_agility_ex_turn_tie = true,
+            .fix_enemy_focus_stack = true,
+            .fix_enemy_chip_band = true,
+            .fix_enemy_ex_turns = true,
+            .fix_dragon_upkeep_order = true,
         };
     }
 
@@ -100,7 +120,8 @@ struct GameplayFixes {
 
     [[nodiscard]] constexpr bool AnyEnabled() const noexcept {
         return fix_desert_notes || fix_item_rollback || fix_magic_defense_overflow || fix_escape_attempt_overflow ||
-               fix_crit_defense_bypass || fix_agility_ex_turn_tie;
+               fix_crit_defense_bypass || fix_agility_ex_turn_tie || fix_enemy_focus_stack || fix_enemy_chip_band ||
+               fix_enemy_ex_turns || fix_dragon_upkeep_order;
     }
 
     [[nodiscard]] constexpr bool SetById(StrView id_or_key, bool enabled) noexcept;
@@ -115,7 +136,7 @@ struct GameplayFixMeta {
     bool GameplayFixes::* field = nullptr;
 };
 
-inline constexpr usize kGameplayFixCount = 6u;
+inline constexpr usize kGameplayFixCount = 10u;
 
 inline constexpr std::array<GameplayFixMeta, kGameplayFixCount> kGameplayFixCatalog{{
     {
@@ -159,6 +180,34 @@ inline constexpr std::array<GameplayFixMeta, kGameplayFixCount> kGameplayFixCata
         .label = "Fix EX-turn agility truncation",
         .summary = "Uses exact non-truncating opponent agility sum comparison for EX-turn eligibility.",
         .field = &GameplayFixes::fix_agility_ex_turn_tie,
+    },
+    {
+        .id = "fixes.fix_enemy_focus_stack",
+        .cli_key = "enemy-focus",
+        .label = "Fix enemy Focus stacking",
+        .summary = "Adds +50% power per enemy Focus stack instead of overwriting power with 50% per stack.",
+        .field = &GameplayFixes::fix_enemy_focus_stack,
+    },
+    {
+        .id = "fixes.fix_enemy_chip_band",
+        .cli_key = "enemy-chip-band",
+        .label = "Fix enemy chip damage band",
+        .summary = "Selects the enemy chip-damage divisor band before clamping negative damage to zero.",
+        .field = &GameplayFixes::fix_enemy_chip_band,
+    },
+    {
+        .id = "fixes.fix_enemy_ex_turns",
+        .cli_key = "enemy-ex-turns",
+        .label = "Fix enemy EX-turn scheduling",
+        .summary = "Grants EX-turns to qualifying high-agility enemies instead of silently dropping them.",
+        .field = &GameplayFixes::fix_enemy_ex_turns,
+    },
+    {
+        .id = "fixes.fix_dragon_upkeep_order",
+        .cli_key = "dragon-upkeep-order",
+        .label = "Fix dragon AP upkeep order",
+        .summary = "Runs dragon AP upkeep before turn regeneration so AP regen cannot mask a dragon revert.",
+        .field = &GameplayFixes::fix_dragon_upkeep_order,
     },
 }};
 

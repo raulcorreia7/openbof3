@@ -2,7 +2,11 @@
 
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/import/retail_adapter.hpp>
+#include <engine/core/asset_store.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/sim/host_bridge.hpp>
+
+#include <functional>
 
 namespace bof3::assets::import {
 
@@ -32,5 +36,12 @@ private:
 inline bof3::assets::formats::EmiArchive ReadArchive(const CatalogSource& source, StrView path) {
     return source.Archive(path);
 }
+
+// Semantic textures/ lookup (KTX2 > PNG > WebP within winning mount) with clean fallback
+// to retail TIM/EMI decoding when absent or unsupported.
+[[nodiscard]] core::Opt<sim::RenderImage> TryLoadSemanticTextureImage(const core::SemanticVfs& semantic_vfs,
+                                                                      StrView logical_id);
+[[nodiscard]] sim::RenderImage LoadSemanticTextureOrFallback(const core::SemanticVfs* semantic_vfs, StrView logical_id,
+                                                             const std::function<sim::RenderImage()>& retail_fallback);
 
 } // namespace bof3::assets::import

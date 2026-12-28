@@ -227,66 +227,74 @@ struct LazyAreaSource {
             if (error != nullptr) *error = "area index out of range";
             return false;
         }
-        std::shared_ptr<InFlightDecode> flight;
-        std::shared_ptr<const std::vector<byte>> cached_encoded;
-        {
-            std::unique_lock lock(mutex);
-            if (auto* hit = decoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
-                out_map = *hit;
-                return true;
-            }
-            if (const auto it = in_flight.find(area_index); it != in_flight.end()) {
-                auto pending = it->second;
-                cv.wait(lock, [&] { return pending->done; });
-                if (pending->result != nullptr) {
-                    out_map = pending->result;
-                    return true;
-                }
-                if (error != nullptr) *error = pending->error;
-                return false;
-            }
-            if (auto* enc_hit = encoded_cache.find(area_index); enc_hit != nullptr && *enc_hit != nullptr) {
-                cached_encoded = *enc_hit;
-            }
-            flight = std::make_shared<InFlightDecode>();
-            in_flight.emplace(area_index, flight);
-        }
-
-        std::shared_ptr<const FieldMap> shared_result;
-        Str decode_error;
-        auto finish_guard = core::raii::MakeScopeExit([&] {
-            {
-                std::lock_guard lock(mutex);
-                if (shared_result != nullptr) {
-                    const usize cost = EstimateFieldMapBytes(*shared_result);
-                    if (cost <= kLazyAreaCacheBytes) (void)decoded_cache.Put(area_index, shared_result, cost);
-                }
-                flight->result = shared_result;
-                flight->error = decode_error;
-                flight->done = true;
-                in_flight.erase(area_index);
-            }
-            cv.notify_all();
-        });
-
         try {
-            if (cached_encoded != nullptr) {
-                if (auto decoded = bof3::DecodeFieldMap(*cached_encoded); decoded) {
-                    shared_result = std::make_shared<const FieldMap>(std::move(*decoded));
-                    out_map = shared_result;
+            std::shared_ptr<InFlightDecode> flight;
+            std::shared_ptr<const std::vector<byte>> cached_encoded;
+            {
+                std::unique_lock lock(mutex);
+                if (auto* hit = decoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
+                    out_map = *hit;
                     return true;
                 }
+                if (const auto it = in_flight.find(area_index); it != in_flight.end()) {
+                    auto pending = it->second;
+                    cv.wait(lock, [&] { return pending->done; });
+                    if (pending->result != nullptr) {
+                        out_map = pending->result;
+                        return true;
+                    }
+                    if (error != nullptr) *error = pending->error;
+                    return false;
+                }
+                if (auto* enc_hit = encoded_cache.find(area_index); enc_hit != nullptr && *enc_hit != nullptr) {
+                    cached_encoded = *enc_hit;
+                }
+                flight = std::make_shared<InFlightDecode>();
+                in_flight.emplace(area_index, flight);
             }
-            shared_result = std::make_shared<const FieldMap>(DecodeUncached(area_index));
-            out_map = shared_result;
-            return true;
+
+            std::shared_ptr<const FieldMap> shared_result;
+            Str decode_error;
+            auto finish_guard = core::raii::MakeScopeExit([&] {
+                {
+                    std::lock_guard lock(mutex);
+                    if (shared_result != nullptr) {
+                        const usize cost = EstimateFieldMapBytes(*shared_result);
+                        if (cost <= kLazyAreaCacheBytes) (void)decoded_cache.Put(area_index, shared_result, cost);
+                    }
+                    flight->result = shared_result;
+                    flight->error = decode_error;
+                    flight->done = true;
+                    in_flight.erase(area_index);
+                }
+                cv.notify_all();
+            });
+
+            try {
+                if (cached_encoded != nullptr) {
+                    if (auto decoded = bof3::DecodeFieldMap(*cached_encoded); decoded) {
+                        shared_result = std::make_shared<const FieldMap>(std::move(*decoded));
+                        out_map = shared_result;
+                        return true;
+                    }
+                }
+                shared_result = std::make_shared<const FieldMap>(DecodeUncached(area_index));
+                out_map = shared_result;
+                return true;
+            } catch (const std::exception& e) {
+                decode_error = e.what();
+            } catch (...) {
+                decode_error = "unknown error decoding area";
+            }
+            if (error != nullptr) *error = decode_error;
+            return false;
         } catch (const std::exception& e) {
-            decode_error = e.what();
+            if (error != nullptr) *error = e.what();
+            return false;
         } catch (...) {
-            decode_error = "unknown error decoding area";
+            if (error != nullptr) *error = "unknown error decoding area";
+            return false;
         }
-        if (error != nullptr) *error = decode_error;
-        return false;
     }
 
     bool Decode(u32 area_index, FieldMap& out, Str* error) const noexcept {

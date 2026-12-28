@@ -13,6 +13,7 @@ constexpr u32 kChainFormationBit = static_cast<u32>(battle::FormationId::Chain);
 constexpr u32 kRefugeFormationBit = static_cast<u32>(battle::FormationId::Refuge);
 constexpr u32 kShisuBaseToppingScore = 15u;
 constexpr u32 kShisuToppingMultiplier = 5u;
+constexpr u8 kMaxElementResistance = 7u;
 
 } // namespace
 
@@ -243,6 +244,45 @@ u32 SubmenuOverlayController::FinalizeShisuDish() {
     m_shisu.score = score;
     m_shisu.completed = true;
     return score;
+}
+
+// ---------------------------------------------------------------------------
+// 5. InoculationMenuController
+// ---------------------------------------------------------------------------
+
+::core::i64 InoculationMenuController::QuoteCost(const party::Character& ch) noexcept {
+    const ::core::i64 level = std::max<::core::i64>(1, ch.base.level);
+    return level * kZennyPerLevel;
+}
+
+InoculationOutcome InoculationMenuController::ApplyInoculation(party::PartyRoster& roster, party::Inventory& inventory,
+                                                               CharacterId member, u8 type_index,
+                                                               u8& member_inoculation_bits) noexcept {
+    auto* ch = roster.Find(member);
+    if (ch == nullptr || type_index >= kInoculationTypeCount) {
+        return InoculationOutcome{.result = InoculationResult::InvalidTarget};
+    }
+    if (member_inoculation_bits != 0u) {
+        return InoculationOutcome{
+            .result = InoculationResult::AlreadyInoculated,
+            .cost_zenny = QuoteCost(*ch),
+            .inoculation_mask = member_inoculation_bits,
+        };
+    }
+    const ::core::i64 cost = QuoteCost(*ch);
+    if (inventory.currency < cost) {
+        return InoculationOutcome{.result = InoculationResult::InsufficientZenny, .cost_zenny = cost};
+    }
+    inventory.currency -= cost;
+    member_inoculation_bits = static_cast<u8>(1u << type_index);
+    if (type_index < ch->affinity.resistance.size() && ch->affinity.resistance[type_index] < kMaxElementResistance) {
+        ++ch->affinity.resistance[type_index];
+    }
+    return InoculationOutcome{
+        .result = InoculationResult::Applied,
+        .cost_zenny = cost,
+        .inoculation_mask = member_inoculation_bits,
+    };
 }
 
 } // namespace bof3::field

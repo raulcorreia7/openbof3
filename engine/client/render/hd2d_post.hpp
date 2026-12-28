@@ -178,8 +178,8 @@ struct Hd2dPassPlan {
 [[nodiscard]] Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config,
                                                         const rhi::DeviceCapabilities& caps) noexcept;
 [[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
-                                          u32 bloom_divisor = 2u) noexcept;
+                                          u32 bloom_divisor = 2u);
 [[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
-                                          const rhi::DeviceCapabilities& caps) noexcept;
+                                          const rhi::DeviceCapabilities& caps);
 
 } // namespace client

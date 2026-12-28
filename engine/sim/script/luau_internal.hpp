@@ -128,6 +128,8 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
     ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
+    ankerl::unordered_dense::map<StrID, bool> wrap_override_systems;
+    ankerl::unordered_dense::map<StrID, i32> base_system_priorities;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
     ankerl::unordered_dense::map<Str, std::shared_ptr<const io::Mount>, ModKeyHash, std::equal_to<>> mod_mounts;
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
@@ -158,6 +160,10 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
     bool EnsureTrampoline(StrID system_id);
     void RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base);
+    [[nodiscard]] Opt<SystemFn> FindActiveReplacement(StrID system_id, StrView exclude_mod = {}) const;
+    void SyncWrapOverride(StrID system_id, StrView exclude_mod = {});
+    void RecordBasePriority(StrID system_id);
+    void SyncSystemPriority(StrID system_id, StrView exclude_mod = {});
     void AttachHostTables(int env_ref);
     void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);

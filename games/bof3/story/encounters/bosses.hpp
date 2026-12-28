@@ -165,6 +165,8 @@ struct BossEncounter {
     bool has_spin_defeat = false;
     bool emits_overlay_prims = false;
     u16 restore_scene_record = 0u;
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     void (*on_init)(const BossEncounter& program, BossState& ctx) = InitBoss;
     void (*on_event)(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
                      u16 ability_id) = OnBossEvent;

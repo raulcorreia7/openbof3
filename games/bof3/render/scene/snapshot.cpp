@@ -428,7 +428,8 @@ usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     const save::WorldSnapshot snap = CaptureSnapshot();
     const std::vector<byte> snap_bytes = save::SerializeWorldSnapshot(snap);
     std::vector<byte> body{};
-    body.reserve(snap_bytes.size() + 256u);
+    constexpr usize kSnapshotHeaderReserveBytes = 256u;
+    body.reserve(snap_bytes.size() + kSnapshotHeaderReserveBytes);
 
     ::core::AppendLe(body, static_cast<u32>(snap_bytes.size()));
     body.insert(body.end(), snap_bytes.begin(), snap_bytes.end());

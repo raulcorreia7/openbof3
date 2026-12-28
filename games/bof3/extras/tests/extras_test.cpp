@@ -134,11 +134,15 @@ TEST_CASE("bof3_extras VanillaCaps exposes opt-in PS1 ceilings without constrain
     CHECK(VanillaCaps::kMaxHp == 999);
     CHECK(VanillaCaps::kMaxAp == 999);
     CHECK(VanillaCaps::kMaxStat == 999);
+    CHECK(VanillaCaps::kMaxDamage == 9999);
     CHECK(VanillaCaps::kMaxZenny == 9999999);
     CHECK(VanillaCaps::kMaxActiveParty == 3u);
     CHECK(VanillaCaps::kMaxBattleEnemies == 8u);
     CHECK(VanillaCaps::kMaxFieldActors == 30u);
     CHECK(VanillaCaps::kMaxItemStack == 99u);
+    CHECK(VanillaCaps::kMaxGearSlots == 6u);
+    CHECK(VanillaCaps::kMaxVillageFood == 99u);
+    CHECK(VanillaCaps::kMaxVillageFairies == 60u);
 
     VanillaCaps unlocked{};
     CHECK_FALSE(unlocked.enabled);
@@ -146,6 +150,8 @@ TEST_CASE("bof3_extras VanillaCaps exposes opt-in PS1 ceilings without constrain
     CHECK(unlocked.ClampHp(50000) == 50000);
     CHECK(unlocked.ClampAp(2500) == 2500);
     CHECK(unlocked.ClampStat(1500) == 1500);
+    CHECK(unlocked.ClampDamage(50000) == 50000);
+    CHECK(unlocked.ClampDamage(-50000) == -50000);
     CHECK(unlocked.ClampZenny(50000000) == 50000000);
     CHECK(unlocked.ClampItemStack(999u) == 999u);
 
@@ -155,6 +161,8 @@ TEST_CASE("bof3_extras VanillaCaps exposes opt-in PS1 ceilings without constrain
     CHECK(vanilla.ClampHp(50000) == 999);
     CHECK(vanilla.ClampAp(2500) == 999);
     CHECK(vanilla.ClampStat(1500) == 999);
+    CHECK(vanilla.ClampDamage(50000) == 9999);
+    CHECK(vanilla.ClampDamage(-50000) == -9999);
     CHECK(vanilla.ClampZenny(50000000) == 9999999);
     CHECK(vanilla.ClampItemStack(999u) == 99u);
 }
@@ -296,8 +304,10 @@ TEST_CASE("bof3_extras QoL states and pure helpers match enhanced Wave 2 behavio
     CHECK(telemetry.DesertHeadingName() == "E");
 }
 
-TEST_CASE("bof3_extras GameplayFixes defaults to classic parity and toggles all 6 retail fixes") {
+TEST_CASE("bof3_extras GameplayFixes defaults to classic parity and toggles all 10 retail fixes") {
     GameplayFixes fixes{};
+    CHECK(kGameplayFixCount == 10u);
+    CHECK(kGameplayFixCatalog.size() == 10u);
     CHECK_FALSE(fixes.AnyEnabled());
     CHECK(fixes == GameplayFixes::Classic());
 

@@ -160,9 +160,12 @@ struct ScenarioTrigger {
     i32 result = 0;
 };
 
+struct ScenarioProgram;
+
 struct ScenarioHost {
     ScenarioState state{};
     PsxPrimEmitter* prim_emitter = nullptr;
+    const ScenarioProgram* program = nullptr;
     std::vector<ScenarioAction> actions{};
     std::vector<std::pair<u32, bool>> flags{};
 
@@ -304,6 +307,7 @@ struct ScenarioBeatSpec {
     Chapter advance_to = Chapter::None;
     bool shake_camera = false;
     bool fade_out = false;
+    ::core::StrID script_hook_id{};
 };
 
 struct ScenarioTableSpec {
@@ -330,6 +334,8 @@ struct ScenarioProgram {
     Bgm initial_bgm = Bgm::None;
     PartyPreset initial_party = PartyPreset::None;
     std::vector<ScenarioBeatSpec> beats{};
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     void (*on_init)(ScenarioHost& host) = nullptr;
     void (*on_frame)(ScenarioHost& host) = nullptr;
     i32 (*probe_position)(ScenarioHost& host, u16 x, u16 y) = nullptr;

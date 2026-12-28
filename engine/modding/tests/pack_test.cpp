@@ -715,4 +715,56 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_entries_validation") {
         ParseCookManifest(R"json({"format_version": 1, "entries": {"a.png": {"sha256": 42}}})json").has_value());
 }
 
+TEST_CASE("pack_test: exclusive_layer0_total_conversion_and_unified_kind_tie_breaking") {
+    const PackManifest base = MustParse(R"toml(
+[pack]
+id = "base_game"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "base"
+)toml");
+
+    const PackManifest tc_one = MustParse(R"toml(
+[pack]
+id = "tc.one"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "total_conversion"
+)toml");
+
+    const PackManifest tc_two = MustParse(R"toml(
+[pack]
+id = "tc.two"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "total_conversion"
+)toml");
+
+    const PackManifest mod_after_tc = MustParse(R"toml(
+[pack]
+id = "aaa.mod_on_tc"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+)toml");
+
+    // Exclusive Layer 0 TC auto-suppresses Base even without an explicit replaces entry, and sorts before same-level
+    // Mod.
+    const std::vector<PackManifest> tc_with_base{mod_after_tc, base, tc_one};
+    const auto tc_plan = ResolvePackLoadOrder(tc_with_base, io::Version{1, 0, 0});
+    REQUIRE(tc_plan.has_value());
+    REQUIRE(tc_plan->replaced_ids.size() == 1u);
+    CHECK(tc_plan->replaced_ids[0] == "base_game");
+    REQUIRE(tc_plan->order.size() == 2u);
+    CHECK(tc_plan->order[0].id == "tc.one");
+    CHECK(tc_plan->order[0].kind == PackKind::TotalConversion);
+    CHECK(tc_plan->order[1].id == "aaa.mod_on_tc");
+
+    // Multiple active TotalConversion packs are rejected as a Conflict.
+    const std::vector<PackManifest> dual_tc{tc_one, tc_two};
+    const auto dual_res = ResolvePackLoadOrder(dual_tc, io::Version{1, 0, 0});
+    REQUIRE_FALSE(dual_res.has_value());
+    CHECK(dual_res.error().kind == PackProblemKind::Conflict);
+}
+
 } // namespace

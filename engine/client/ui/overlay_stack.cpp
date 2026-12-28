@@ -1,6 +1,7 @@
 #include <engine/client/ui/overlay_stack.hpp>
 
 #include <algorithm>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -84,8 +85,8 @@ std::vector<const OverlayEntry*> OverlayStack::EntriesInBand(OverlayBand band) c
 }
 
 core::Opt<OverlayBand> OverlayStack::TopBlockingBand() const noexcept {
-    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
-        if (it->BlocksLowerInput()) return it->band;
+    for (const OverlayEntry& entry : std::views::reverse(m_entries)) {
+        if (entry.BlocksLowerInput()) return entry.band;
     }
     return std::nullopt;
 }
@@ -109,11 +110,11 @@ bool OverlayStack::CanOverlayReceiveInput(core::StrView id) const noexcept {
 }
 
 const OverlayEntry* OverlayStack::FocusedOverlay() const noexcept {
-    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
-        if (it->BlocksLowerInput()) return &*it;
+    for (const OverlayEntry& entry : std::views::reverse(m_entries)) {
+        if (entry.BlocksLowerInput()) return &entry;
     }
-    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it) {
-        if (it->visible) return &*it;
+    for (const OverlayEntry& entry : std::views::reverse(m_entries)) {
+        if (entry.visible) return &entry;
     }
     return nullptr;
 }

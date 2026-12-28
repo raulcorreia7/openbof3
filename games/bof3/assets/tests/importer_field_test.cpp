@@ -2,6 +2,7 @@
 #include <bof3/assets/formats/area.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/script.hpp>
+#include <bof3/assets/import/catalog_source.hpp>
 #include <bof3/assets/import/disc_source.hpp>
 #include <bof3/assets/import/field_animation.hpp>
 #include <bof3/assets/import/field_exits.hpp>
@@ -10,9 +11,11 @@
 #include <bof3/assets/import/field_placement.hpp>
 #include <bof3/assets/import/field_routes.hpp>
 #include <bof3/assets/import/streams.hpp>
+#include <bof3/assets/import/virtual_emi.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1454,8 +1457,13 @@ TEST_CASE("DiscSource::ReadFileShared shares cached LRU buffers and IndexStreams
     const auto ch3_sec = make_sector(3u, 0x04u, 0x01u);
     const auto ch99_sec = make_sector(99u, 0x04u, 0x01u);
     for (usize s = 0u; s < kTotalSectors; ++s) {
-        const auto& src = (s == 100u) ? ch99_sec : ((s % 2u == 0u) ? ch1_sec : ch3_sec);
-        audio_bytes.insert(audio_bytes.end(), src.begin(), src.end());
+        const auto* src = &ch3_sec;
+        if (s == 100u) {
+            src = &ch99_sec;
+        } else if (s % 2u == 0u) {
+            src = &ch1_sec;
+        }
+        audio_bytes.insert(audio_bytes.end(), src->begin(), src->end());
     }
     write_bin(temp.Path() / "bin/sce_xa/audio.str", audio_bytes);
 
@@ -1489,4 +1497,87 @@ TEST_CASE("DiscSource::ReadFileShared shares cached LRU buffers and IndexStreams
     CHECK(found_ch1);
     CHECK(found_ch3);
     CHECK_FALSE(found_ch99);
+}
+
+TEST_CASE("semantic_vfs: bof3_texture_movie_fallback_and_raw_virtual_emi") {
+    static constexpr u8 kRed1x1Png[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF,
+        0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    };
+    const Bytes png_bytes{reinterpret_cast<const byte*>(kRed1x1Png),
+                          reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png)};
+    const auto str_bytes = [](StrView s) {
+        return Bytes{reinterpret_cast<const byte*>(s.data()), reinterpret_cast<const byte*>(s.data() + s.size())};
+    };
+
+    auto sem_mount = io::MakeMemoryMount({
+        {"assets/textures/title_mural.png", png_bytes},
+        {"assets/movies/opening.webm", str_bytes("WEBM_OPENING")},
+    });
+    REQUIRE(sem_mount.has_value());
+    core::SemanticVfs svfs;
+    (void)svfs.AddMount(*sem_mount, 10, "pack.hd");
+
+    // 1. Semantic texture wins when present; falls back cleanly to retail TIM/EMI callback when absent.
+    bool retail_called = false;
+    const auto retail_fallback = [&]() {
+        retail_called = true;
+        sim::RenderImage img{};
+        img.width = 2u;
+        img.height = 1u;
+        img.rgba = {byte{0x10}, byte{0x20}, byte{0x30}, byte{0xFF}, byte{0x40}, byte{0x50}, byte{0x60}, byte{0xFF}};
+        return img;
+    };
+
+    const auto hd_img = LoadSemanticTextureOrFallback(&svfs, "title_mural", retail_fallback);
+    CHECK_FALSE(retail_called);
+    CHECK(hd_img.width == 1u);
+    CHECK(hd_img.height == 1u);
+    REQUIRE(hd_img.rgba.size() == 4u);
+    CHECK(hd_img.rgba[0] == byte{0xFF});
+
+    const auto fallback_img = LoadSemanticTextureOrFallback(&svfs, "unreplaced_tim", retail_fallback);
+    CHECK(retail_called);
+    CHECK(fallback_img.width == 2u);
+    CHECK(fallback_img.rgba[0] == byte{0x10});
+
+    // 2. Semantic movie resolves WebM when AV1 is enabled, falling back cleanly to retail .str when off.
+    const fixtures::TemporaryDirectory temp;
+    const auto write_bin = [](const std::filesystem::path& p, const Bytes& data) {
+        std::filesystem::create_directories(p.parent_path());
+        std::ofstream out(p, std::ios::binary);
+        REQUIRE(out.good());
+        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    write_bin(temp.Path() / "SYSTEM.CNF", str_bytes("BOOT = cdrom:\\SLUS_004.22;1\r\n"));
+    write_bin(temp.Path() / "SLUS_004.22", str_bytes("PS-X EXE"));
+    write_bin(temp.Path() / "logo/movie.str", Bytes(bof3::assets::codecs::xa::kSectorBytes, byte{0}));
+
+    DiscSource disc{};
+    REQUIRE(disc.Open(temp.Path().string()).has_value());
+
+    const auto mv_av1 =
+        ResolveMovieAsset(&svfs, "opening", disc, "logo/movie.str", core::MovieResolveOptions{.av1_capable = true});
+    REQUIRE(mv_av1.has_value());
+    CHECK(mv_av1->kind == ResolvedMovieAsset::SourceKind::SemanticWebm);
+    CHECK(mv_av1->path == "assets/movies/opening.webm");
+
+    const auto mv_fallback =
+        ResolveMovieAsset(&svfs, "opening", disc, "logo/movie.str", core::MovieResolveOptions{.av1_capable = false});
+    REQUIRE(mv_fallback.has_value());
+    CHECK(mv_fallback->kind == ResolvedMovieAsset::SourceKind::RetailStr);
+    CHECK(mv_fallback->path == "logo/movie.str");
+
+    // 3. virtual_emi.cpp remains strictly a raw emi/<archive>/<slot>.bin slot adapter,
+    // ignoring semantic assets/ namespaces without modifying the base archive.
+    const AreaFixture fixture = MakeAreaFixture();
+    const EmiArchive base = ParseEmi(fixture.archive);
+    const io::Vfs raw_vfs = svfs.BuildVfs();
+    const auto resolved_emi = ResolvePolicyVirtualEmi(base, raw_vfs, "bin/world00/area001.emi");
+    REQUIRE(resolved_emi.has_value());
+    CHECK(resolved_emi->overlay_bytes == 0u);
+    CHECK(resolved_emi->archive.entries.size() == base.entries.size());
+    CHECK(resolved_emi->archive.entries[0].payload == base.entries[0].payload);
 }

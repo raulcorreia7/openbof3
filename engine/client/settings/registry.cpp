@@ -571,7 +571,7 @@ struct BuiltinTables {
 [[nodiscard]] const BuiltinAccessor* FindBuiltinAccessor(u16 binding) noexcept {
     if (binding == kDynamicSettingBinding) return nullptr;
     const auto& accessors = GetBuiltinTables().accessors;
-    const usize idx = static_cast<usize>(binding - 1u);
+    const auto idx = static_cast<usize>(binding - 1u);
     return idx < accessors.size() ? &accessors[idx] : nullptr;
 }
 

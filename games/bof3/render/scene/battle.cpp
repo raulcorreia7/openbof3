@@ -185,8 +185,14 @@ void SyncBossPartsFromEnemies(const story::boss::BossEncounter& prog, BattleScen
     if (battle.enemies.empty()) return;
     const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);
     bool hp_decreased = false;
+    usize enemy_cursor = 0u;
     for (usize i = 0u; i < count; ++i) {
-        const BattlerId eid = battle.enemies[std::min(i, battle.enemies.size() - 1u)];
+        // Preserve boss overlay parts (such as Myria's Holocaust Overlay) driven by boss tick hooks.
+        if (prog.parts[i].overlay_layer) continue;
+        const BattlerId eid = battle.enemies[std::min(enemy_cursor, battle.enemies.size() - 1u)];
+        if (prog.parts[i].targetable && enemy_cursor + 1u < battle.enemies.size()) {
+            ++enemy_cursor;
+        }
         const auto* actor = battle.roster.Find(eid);
         if (actor == nullptr) continue;
         auto& part = battle.boss_ctx.parts[i];
@@ -341,26 +347,46 @@ void TryLearnObservedEnemySkill(SceneHost& host, BattleScene& battle, BattlerId 
     if (ability_id == 0u) return;
     const auto* caster_actor = battle.roster.Find(caster);
     if (caster_actor == nullptr || caster_actor->combatant.is_ally) return;
-    const i64 enemy_int = caster_actor->stats.intelligence;
 
+    u8 difficulty = 0u;
+    bool learnable = true;
+    if (const GameContent* content = host.Content()) {
+        for (const auto& ab : content->abilities) {
+            if (ab.id == ability_id) {
+                constexpr u32 kAbilityDifficultyShift = 4u;
+                difficulty = static_cast<u8>(ab.type >> kAbilityDifficultyShift);
+                if (ab.ability_flags != 0u) {
+                    learnable = (ab.ability_flags & battle::kAbilityTraitLearnableMask) != 0u;
+                }
+                break;
+            }
+        }
+    }
+
+    std::vector<u32> already_known{};
     for (const BattlerId aid : battle.allies) {
         const auto* member = battle.roster.Find(aid);
-        if (member == nullptr || !member->vitals.Alive() || !member->combatant.observing ||
-            !member->source_character.has_value()) {
-            continue;
+        if (member == nullptr || !member->source_character.has_value()) continue;
+        if (const auto* ch = host.Roster().Find(*member->source_character);
+            ch != nullptr && ch->progression.HasAnySkill(ability_id)) {
+            already_known.push_back(ability_id);
+            break;
         }
-        auto* ch = host.Roster().Find(*member->source_character);
-        if (ch == nullptr || ch->progression.HasAnySkill(ability_id)) continue;
-        const i64 member_int = member->stats.intelligence;
-        const i32 pct = std::min<i32>(kMaxObserveLearnPct,
-                                      kBaseObserveLearnPct + (member_int >= enemy_int ? kObserveIntBonusPct : 0));
-        if (host.BattleRng().RollPercent(pct, true) && ch->progression.AddEnemySkill(ability_id)) {
-            const StrView ab_name = AbilityDisplayName(host.Content(), ability_id);
-            battle.banner = ab_name.empty()
-                                ? std::format("{} learned skill #{}!", MemberDisplayName(member->identity), ability_id)
-                                : std::format("{} learned {}!", MemberDisplayName(member->identity), ab_name);
-            host.PlaySfxCue(sfx::kVictory);
-        }
+    }
+
+    const auto picked = battle::CombatResolver::PickSkillLearner(battle.roster, caster, ability_id, difficulty,
+                                                                 learnable, kInvalidBattlerId, true, battle.allies,
+                                                                 already_known, host.BattleRng());
+    if (!picked.picked) return;
+    const auto learned = battle::CombatResolver::LearnPendingSkills(battle.roster, battle.allies, ability_id, learnable,
+                                                                    &host.Roster(), &already_known);
+    if (learned.learned) {
+        const auto* member = battle.roster.Find(learned.learner);
+        const Str learner_name = member != nullptr ? MemberDisplayName(member->identity) : Str{"Ryu"};
+        const StrView ab_name = AbilityDisplayName(host.Content(), ability_id);
+        battle.banner = ab_name.empty() ? std::format("{} learned skill #{}!", learner_name, ability_id)
+                                        : std::format("{} learned {}!", learner_name, ab_name);
+        host.PlaySfxCue(sfx::kVictory);
     }
 }
 
@@ -374,12 +400,17 @@ void CommitPlayerCommand(SceneHost& host, BattleScene& battle, const battle::Rin
     }
     if (choice.kind == ActionKind::Examine) {
         PerformExamineAction(host, battle, choice.target);
-        battle.ring.Reset();
-        battle.targeting_allies = false;
-        RefreshEnemyTargetPool(battle);
-        return;
-    }
-    if (choice.kind == ActionKind::Observe) {
+        if (auto* acting = battle.roster.Find(actor)) {
+            acting->flags.examining = true;
+            acting->flags.examine_target = choice.target;
+            acting->combatant.observing = true;
+        }
+    } else if (choice.kind == ActionKind::Observe) {
+        if (auto* acting = battle.roster.Find(actor)) {
+            acting->flags.examining = true;
+            acting->flags.examine_target = choice.target;
+            acting->combatant.observing = true;
+        }
         battle.banner = "Observing enemy...";
     }
 

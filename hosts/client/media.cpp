@@ -1,3 +1,5 @@
+#include <engine/core/asset_store.hpp>
+
 #include "media/internal.hpp"
 
 #include <algorithm>
@@ -12,10 +14,10 @@ namespace client {
 
 namespace {
 
-Opt<std::vector<byte>> ReadVfsBytes(const io::AsyncVFS& vfs, StrView path) {
-    const auto snap = vfs.Snapshot();
+Opt<std::vector<byte>> ReadVfsBytes(const io::Vfs& snap, StrView path, usize max_bytes) {
     const auto st = snap.Stat(path);
     if (!st || st->directory) return std::nullopt;
+    if (max_bytes > 0u && st->size > static_cast<u64>(max_bytes)) return std::nullopt;
     std::vector<byte> buf(static_cast<usize>(st->size));
     if (st->size > 0u) {
         const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{buf});
@@ -24,21 +26,43 @@ Opt<std::vector<byte>> ReadVfsBytes(const io::AsyncVFS& vfs, StrView path) {
     return buf;
 }
 
+Opt<AudioClip> TryDecodeSemanticAudio(const io::Vfs& snap, StrView logical_id, u32 sample_rate, bool& found_any) {
+    found_any = false;
+    const auto& spec = core::GetSemanticNamespaceSpec(core::SemanticNamespace::Audio);
+    if (const auto hit = core::ResolveSemanticPath(snap, core::SemanticNamespace::Audio, logical_id)) {
+        found_any = true;
+        if (const auto bytes = ReadVfsBytes(snap, hit->path, spec.max_asset_bytes)) {
+            if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) return std::move(*clip);
+        }
+    }
+    // Fall back through remaining supported formats in priority order if the primary codec is unavailable.
+    for (const StrView ext : spec.extensions) {
+        const auto built = core::BuildSemanticPath(core::SemanticNamespace::Audio, logical_id, ext);
+        if (!built) continue;
+        const auto bytes = ReadVfsBytes(snap, *built, spec.max_asset_bytes);
+        if (!bytes) continue;
+        found_any = true;
+        if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) return std::move(*clip);
+    }
+    return std::nullopt;
+}
+
 void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<AudioClip>& clips) {
     constexpr u32 kMaxSfxSlots = 512u;
-    if (const auto startup = ReadVfsBytes(vfs, "assets/audio/startup.wav")) {
-        if (auto clip = DecodeAudioMemory(*startup, sample_rate, 2u)) {
-            clips.push_back(std::move(*clip));
-        }
+    const auto snap = vfs.Snapshot();
+    bool found_startup = false;
+    if (auto clip = TryDecodeSemanticAudio(snap, "startup", sample_rate, found_startup)) {
+        clips.push_back(std::move(*clip));
     }
     if (clips.empty()) {
         clips.emplace_back();
     }
     for (u32 i = 1u; i <= kMaxSfxSlots; ++i) {
-        const Str path = std::format("assets/audio/sfx/{:04}.wav", i);
-        const auto bytes = ReadVfsBytes(vfs, path);
-        if (!bytes) break;
-        if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) {
+        const Str logical_id = std::format("sfx/{:04}", i);
+        bool found_slot = false;
+        auto clip = TryDecodeSemanticAudio(snap, logical_id, sample_rate, found_slot);
+        if (!found_slot) break;
+        if (clip) {
             clips.push_back(std::move(*clip));
         } else {
             clips.emplace_back();
@@ -142,11 +166,20 @@ struct Media::VideoStreams {
 
     static u64 CbOpen(void* ctx, contract::StrView path) noexcept {
         auto* self = static_cast<VideoStreams*>(ctx);
-        if (!self || !path.utf8 || path.size == 0u) return 0u;
+        if (!self || !path.utf8 || path.size == 0u || !core::HasAv1MovieCapability()) return 0u;
         try {
             const StrView path_sv{path.utf8, path.size};
             if (self->vfs == nullptr) return 0u;
-            auto vfs_bytes = ReadVfsBytes(*self->vfs, path_sv);
+            const auto snap = self->vfs->Snapshot();
+            const usize max_movie_bytes =
+                core::GetSemanticNamespaceSpec(core::SemanticNamespace::Movies).max_asset_bytes;
+            Str resolved_path;
+            if (const auto hit = core::ResolveSemanticPath(snap, core::SemanticNamespace::Movies, path_sv)) {
+                resolved_path = hit->path;
+            } else {
+                resolved_path = Str(path_sv);
+            }
+            auto vfs_bytes = ReadVfsBytes(snap, resolved_path, max_movie_bytes);
             if (!vfs_bytes || vfs_bytes->empty()) return 0u;
             auto opened = core::OpenWebmAv1Movie(std::move(*vfs_bytes));
             if (!opened) return 0u;

@@ -228,6 +228,26 @@ struct UnstableExitContext {
     Vec2 probe_pos{0.0f};
 };
 
+[[nodiscard]] f64 BarycentricQuadHeight(const std::array<f32, kCornerCount>& corners, f64 u, f64 v) noexcept {
+    const f64 h00 = static_cast<f64>(corners[0]);
+    const f64 h10 = static_cast<f64>(corners[1]);
+    const f64 h01 = static_cast<f64>(corners[2]);
+    const f64 h11 = static_cast<f64>(corners[3]);
+    if (u + v <= 1.0) return h00 * (1.0 - u - v) + h10 * u + h01 * v;
+    return h11 * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u);
+}
+
+[[nodiscard]] bool HasBridgeElevation(const FieldMap& area, usize idx) noexcept {
+    if (idx >= area.lifted_corner_heights.size() || idx >= area.corner_heights.size()) return false;
+    const auto& ground = area.corner_heights[idx];
+    const auto& lifted = area.lifted_corner_heights[idx];
+    constexpr f32 kBridgeElevationEps = 1e-4f;
+    for (usize c = 0u; c < kCornerCount; ++c) {
+        if (std::abs(lifted[c] - ground[c]) > kBridgeElevationEps) return true;
+    }
+    return false;
+}
+
 } // namespace
 
 WalkStep::Terrain FieldController::ClassifyCellTerrain(const FieldMap& area, i32 cx, i32 cz) noexcept {
@@ -252,22 +272,39 @@ i32 FieldController::SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz)
     return 0;
 }
 
+i32 FieldController::SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz, i32 actor_height_fixed) noexcept {
+    if (!InAreaBounds(area, cx, cz)) return 0;
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    const i32 ground =
+        idx < area.corner_heights.size() ? ::core::math::RoundI32(area.corner_heights[idx][0] * kTileHeightScale) : 0;
+    if (!HasBridgeElevation(area, idx)) return ground;
+    const i32 lifted = ::core::math::RoundI32(area.lifted_corner_heights[idx][0] * kTileHeightScale);
+    return std::abs(lifted - actor_height_fixed) < std::abs(ground - actor_height_fixed) ? lifted : ground;
+}
+
 f64 FieldController::SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z) noexcept {
     if (area.width == 0u || area.height == 0u || area.corner_heights.empty()) return 0.0;
     const i32 cx = std::clamp(::core::math::FloorI32(x), 0, static_cast<i32>(area.width) - 1);
     const i32 cz = std::clamp(::core::math::FloorI32(z), 0, static_cast<i32>(area.height) - 1);
     const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
     if (idx >= area.corner_heights.size()) return 0.0;
-    const auto& corners = area.corner_heights[idx];
-    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(corners)>> == kCornerCount);
     const f64 u = std::clamp(x - static_cast<f64>(cx), 0.0, 1.0);
     const f64 v = std::clamp(z - static_cast<f64>(cz), 0.0, 1.0);
-    const f64 h00 = static_cast<f64>(corners[0]);
-    const f64 h10 = static_cast<f64>(corners[1]);
-    const f64 h01 = static_cast<f64>(corners[2]);
-    const f64 h11 = static_cast<f64>(corners[3]);
-    if (u + v <= 1.0) return h00 * (1.0 - u - v) + h10 * u + h01 * v;
-    return h11 * (u + v - 1.0) + h10 * (1.0 - v) + h01 * (1.0 - u);
+    return BarycentricQuadHeight(area.corner_heights[idx], u, v);
+}
+
+f64 FieldController::SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z, f64 actor_y) noexcept {
+    if (area.width == 0u || area.height == 0u || area.corner_heights.empty()) return 0.0;
+    const i32 cx = std::clamp(::core::math::FloorI32(x), 0, static_cast<i32>(area.width) - 1);
+    const i32 cz = std::clamp(::core::math::FloorI32(z), 0, static_cast<i32>(area.height) - 1);
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    if (idx >= area.corner_heights.size()) return 0.0;
+    const f64 u = std::clamp(x - static_cast<f64>(cx), 0.0, 1.0);
+    const f64 v = std::clamp(z - static_cast<f64>(cz), 0.0, 1.0);
+    const f64 ground = BarycentricQuadHeight(area.corner_heights[idx], u, v);
+    if (!HasBridgeElevation(area, idx)) return ground;
+    const f64 lifted = BarycentricQuadHeight(area.lifted_corner_heights[idx], u, v);
+    return std::abs(lifted - actor_y) < std::abs(ground - actor_y) ? lifted : ground;
 }
 
 void FieldController::StepContinuousMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report,
@@ -297,8 +334,9 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
                 std::clamp(next_xz.y, min_bound, std::max(min_bound, static_cast<f64>(area.height) - min_bound));
         }
         if (physics != nullptr) {
-            const f64 sample_y =
-                finite_grid ? SampleWalkmeshHeight(area, next_xz.x, next_xz.y) : m_party[0].position_precise.y;
+            const f64 sample_y = finite_grid
+                                     ? SampleWalkmeshHeight(area, next_xz.x, next_xz.y, m_party[0].position_precise.y)
+                                     : m_party[0].position_precise.y;
             next_xz = SlideAgainstPhysics(*physics, curr_xz, next_xz, sample_y, kModernActorRadius);
         }
         curr_xz = next_xz;
@@ -313,7 +351,7 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
     m_party[0].position_precise.x = curr_xz.x;
     m_party[0].position_precise.z = curr_xz.y;
     if (finite_grid) {
-        const f64 new_y = SampleWalkmeshHeight(area, curr_xz.x, curr_xz.y);
+        const f64 new_y = SampleWalkmeshHeight(area, curr_xz.x, curr_xz.y, m_party[0].position_precise.y);
         m_party[0].position_precise.y = new_y;
         m_party[0].height_fixed = ::core::math::RoundI32(new_y * static_cast<f64>(kTileHeightScale));
     }

@@ -212,6 +212,7 @@ if(CORE_BUILD_RUNTIME)
 			memory/arena_vm_emscripten.cpp
 			dynlib_emscripten.cpp
 			hardware_caps_emscripten.cpp
+			clock_emscripten.cpp
 		)
 	else()
 		list(APPEND _engine_core_sources
@@ -230,9 +231,9 @@ if(CORE_BUILD_RUNTIME)
 			list(APPEND _engine_core_sources video/webm_emscripten.cpp)
 		endif()
 		if(WIN32)
-			list(APPEND _engine_core_sources memory/arena_vm_win32.cpp dynlib_win32.cpp hardware_caps_win32.cpp)
+			list(APPEND _engine_core_sources memory/arena_vm_win32.cpp dynlib_win32.cpp hardware_caps_win32.cpp clock_win32.cpp)
 		elseif(UNIX)
-			list(APPEND _engine_core_sources memory/arena_vm_posix.cpp dynlib_posix.cpp hardware_caps_posix.cpp)
+			list(APPEND _engine_core_sources memory/arena_vm_posix.cpp dynlib_posix.cpp hardware_caps_posix.cpp clock_posix.cpp)
 		endif()
 	endif()
 

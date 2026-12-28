@@ -2,20 +2,16 @@
 
 #include <Luau/Allocator.h>
 #include <Luau/Parser.h>
-#include <algorithm>
 #include <sstream>
 
 namespace sim {
 
 namespace {
 
-constexpr cstr kLuauCoreApiTypes = R"luau(export type SettingScope = "startup" | "runtime-global" | "runtime-per-user"
-export type ScalarValue = number | string | boolean
+constexpr cstr kLuauCoreApiTypes = R"luau(export type ScalarValue = number | string | boolean
 export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
-export type PrototypeCategoryMap = { [string]: PrototypeTable }
-export type PrototypeRawMap = { [string]: PrototypeCategoryMap }
 export type PrototypePatch = { [string]: PrototypeValue }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
@@ -32,52 +28,6 @@ export type PrototypeList = {
     read [number]: Prototype,
 }
 
-export type SettingEntry = {
-    read value: ScalarValue,
-}
-
-export type SettingScopeMap = {
-    read [string]: SettingEntry,
-}
-
-export type SettingsApi = {
-    read startup: SettingScopeMap,
-    read global: SettingScopeMap,
-    read player: SettingScopeMap,
-}
-
-export type ModVersionChange = {
-    read old_version: string?,
-    read new_version: string?,
-}
-
-export type ModChangeMap = {
-    read [string]: ModVersionChange,
-}
-
-export type ConfigurationChangedData = {
-    read mod_changes: ModChangeMap,
-    read added: StringList,
-    read missing: StringList,
-    read changed: StringList,
-}
-
-export type NthTickEvent = {
-    read tick: number,
-    read nth_tick: number,
-}
-
-export type EventFilterSpec = {
-    filter: string,
-    value: EventFieldValue,
-}
-
-export type EventFilterList = { EventFilterSpec }
-
-export type InitHandler = () -> ()
-export type LoadHandler = () -> ()
-export type ConfigurationChangedHandler = (data: ConfigurationChangedData) -> ()
-export type NthTickHandler = (event: NthTickEvent) -> ()
 export type EventHandler = (payload: EventPayload) -> ()
 export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
 export type SystemCallback = (dt: number) -> ()
@@ -89,7 +39,6 @@ export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
 export type DataApi = {
-    raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
@@ -98,24 +47,6 @@ export type DataApi = {
     ids: (category: string) -> StringList,
     categories: () -> StringList,
 }
-
-export type ScriptApi = {
-    on_init: (fn: InitHandler) -> (),
-    on_load: (fn: LoadHandler) -> (),
-    on_configuration_changed: (fn: ConfigurationChangedHandler) -> (),
-    on_nth_tick: (nthTick: number, fn: NthTickHandler) -> (),
-    on_event: (name: string, fn: EventHandler, filters: EventFilterList?) -> (),
-}
-
-export type RemoteFn = (...ScalarValue) -> ...ScalarValue
-export type RemoteInterface = { [string]: RemoteFn }
-
-export type RemoteApi = {
-    add_interface: (name: string, functions: RemoteInterface) -> (),
-    call: (name: string, fnName: string, ...ScalarValue) -> ...ScalarValue,
-}
-
-export type StorageMap = { [string]: PrototypeValue }
 
 export type EventsApi = {
     subscribe: (name: string, fn: EventHandler) -> (),
@@ -208,13 +139,7 @@ Str LuauHost::EmitDts(const SimRuntime& runtime, StrView module_title) {
     out << "export type StrId = StrID\n";
     out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
-    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
-    out << "export type Quat = {\n"
-        << "    w: number,\n"
-        << "    x: number,\n"
-        << "    y: number,\n"
-        << "    z: number,\n"
-        << "}\n\n";
+    out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n\n";
 
     out << kLuauCoreApiTypes;
     out << "return {}\n";
@@ -234,14 +159,13 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_t
     out << "| Global | Purpose |\n";
     out << "| --- | --- |\n";
     out << "| `data` | Stage-1 prototype registration, patching, removal, and lookup |\n";
-    out << "| `script` | Lifecycle callbacks (`on_init`, `on_load`, `on_nth_tick`, `on_event`) |\n";
-    out << "| `remote` | Cross-mod remote interface registration and invocation |\n";
     out << "| `events` | Deferred (`emit`) and immediate (`trigger`) event dispatch |\n";
     out << "| `rules` | Ordered rule pipeline registration and execution |\n";
     out << "| `systems` | Phase scheduler enable, disable, replace, wrap, and priority control |\n";
     out << "| `saves` | Per-mod isolated key-value persistence |\n";
     out << "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
-    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`) |\n";
+    out << "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
+           "|\n";
     return out.str();
 }
 

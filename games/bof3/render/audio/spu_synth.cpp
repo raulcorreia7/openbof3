@@ -527,8 +527,8 @@ bool SPUSynth::ApplyResourceCommandRt(const SpuCommand& cmd) noexcept {
     case CmdKind::ResizeVoices: {
         auto* next_pool = static_cast<VoicePoolPayload*>(cmd.payload);
         if (next_pool != nullptr && next_pool->voices.size() > m_voices.size()) {
-            std::copy(m_voices.begin(), m_voices.end(), next_pool->voices.begin());
-            std::copy(m_voice_eon.begin(), m_voice_eon.end(), next_pool->eon.begin());
+            std::ranges::copy(m_voices, next_pool->voices.begin());
+            std::ranges::copy(m_voice_eon, next_pool->eon.begin());
             m_voices.swap(next_pool->voices);
             m_voice_eon.swap(next_pool->eon);
         }
@@ -538,7 +538,7 @@ bool SPUSynth::ApplyResourceCommandRt(const SpuCommand& cmd) noexcept {
     case CmdKind::ResizeReverbDelay: {
         auto* next_delay = static_cast<ReverbDelayPayload*>(cmd.payload);
         if (next_delay != nullptr && next_delay->delay_buf.size() > m_rev.delay_buf.size()) {
-            std::copy(m_rev.delay_buf.begin(), m_rev.delay_buf.end(), next_delay->delay_buf.begin());
+            std::ranges::copy(m_rev.delay_buf, next_delay->delay_buf.begin());
             m_rev.delay_buf.swap(next_delay->delay_buf);
         }
         RetireResourceRt(next_delay, cmd.deleter);

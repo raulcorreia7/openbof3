@@ -557,6 +557,21 @@ ActorStepOutcome ActorScriptVM::Step(Span<const u8> bytecode, ActorScriptState& 
     while (state.pc < bytecode.size() && out.ops_executed < kMaxOpsPerTick) {
         const u8 op = bytecode[state.pc];
         ++out.ops_executed;
+        if (host.hooks.on_opcode != nullptr) {
+            const ActorHookDecision decision =
+                host.hooks.on_opcode(host.hooks.userdata, bytecode, op, state, host, out);
+            if (decision == ActorHookDecision::Yield) {
+                out.yielded = true;
+                break;
+            }
+            if (decision == ActorHookDecision::Handled) {
+                if (state.ended) {
+                    out.ended = true;
+                    break;
+                }
+                continue;
+            }
+        }
         const bool cont = ((op & kGroupMask) == kGrpFlow) ? ExecFlowWithLabels(bytecode, op, state, host, out, labels)
                                                           : DispatchOp(bytecode, op, state, host, out);
         if (!cont) break;

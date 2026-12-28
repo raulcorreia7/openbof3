@@ -34,10 +34,16 @@ struct PackedStaticTri {
     Vec4 rgba_c{};
 };
 
-static_assert(sizeof(PackedStaticTri) == 120u, "PackedStaticTri must have zero implicit padding");
+constexpr usize kPackedStaticTriBytes = 120u;
+static_assert(sizeof(PackedStaticTri) == kPackedStaticTriBytes, "PackedStaticTri must have zero implicit padding");
 
 void PackStaticTriangle(PackedStaticTri& out, rhi::TextureHandle handle, const sim::RenderTriangle& tri) noexcept {
     constexpr u32 kGenerationShift = 32u;
+    constexpr u32 kFlagHasVertexColors = 1u;
+    constexpr u32 kFlagDepthTest = 2u;
+    constexpr u32 kFlagDepthWrite = 4u;
+    constexpr u32 kFlagSolidFlash = 8u;
+    constexpr u32 kFlagBlendShift = 4u;
     out.handle_key = static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << kGenerationShift);
     out.a = tri.a;
     out.b = tri.b;
@@ -49,8 +55,9 @@ void PackStaticTriangle(PackedStaticTri& out, rhi::TextureHandle handle, const s
     out.z_a = tri.z_a;
     out.z_b = tri.z_b;
     out.z_c = tri.z_c;
-    out.flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
-                (tri.solid_flash ? 8u : 0u) | (static_cast<u32>(tri.blend) << 4u);
+    out.flags = (tri.has_vertex_colors ? kFlagHasVertexColors : 0u) | (tri.depth_test ? kFlagDepthTest : 0u) |
+                (tri.depth_write ? kFlagDepthWrite : 0u) | (tri.solid_flash ? kFlagSolidFlash : 0u) |
+                (static_cast<u32>(tri.blend) << kFlagBlendShift);
     if (tri.has_vertex_colors) {
         out.rgba_b = tri.rgba_b;
         out.rgba_c = tri.rgba_c;

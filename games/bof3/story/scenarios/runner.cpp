@@ -123,6 +123,7 @@ void FrameScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table) {
 }
 
 void ScenarioProgram::Init(ScenarioHost& host) const {
+    host.program = this;
     if (on_init != nullptr) {
         on_init(host);
         return;
@@ -131,6 +132,7 @@ void ScenarioProgram::Init(ScenarioHost& host) const {
 }
 
 void ScenarioProgram::Tick(ScenarioHost& host) const {
+    host.program = this;
     if (on_frame != nullptr) {
         on_frame(host);
         return;
@@ -140,6 +142,7 @@ void ScenarioProgram::Tick(ScenarioHost& host) const {
 }
 
 i32 ScenarioProgram::Probe(ScenarioHost& host, u16 x, u16 y) const {
+    host.program = this;
     if (probe_position != nullptr) {
         return probe_position(host, x, y);
     }
@@ -148,6 +151,7 @@ i32 ScenarioProgram::Probe(ScenarioHost& host, u16 x, u16 y) const {
 }
 
 void ScenarioProgram::Dispatch(ScenarioHost& host, u8 step) const {
+    host.program = this;
     if (dispatch_state != nullptr) {
         dispatch_state(host, step);
         return;

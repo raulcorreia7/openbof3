@@ -1,3 +1,4 @@
+#include <engine/core/vfs/packages.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 #include <algorithm>
@@ -513,4 +514,46 @@ TEST_CASE("foundation_io_vfs: aliases_override_isolation_priorities_leases_and_v
         CHECK(ReadAll(table, "c.png") == "A");
         CHECK(ReadAll(table, "b.png") == "A");
     }
+}
+
+TEST_CASE("foundation_io_vfs: unified PlanPackages optional_depends, replaces, and tie_break_rank") {
+    std::vector<Package> pkgs;
+    pkgs.push_back(
+        Package{"mod.zeta", {1, 0, 0}, {{"core.base", {1, 0, 0}}}, {}, {}, {{"core.opt", {1, 2, 0}}}, {}, 2u});
+    pkgs.push_back(Package{"core.opt", {1, 3, 0}, {{"core.base", {1, 0, 0}}}, {}, {}, {}, {}, 1u});
+    pkgs.push_back(Package{"core.old_base", {1, 0, 0}, {}, {}, {}, {}, {}, 0u});
+    pkgs.push_back(Package{"core.base", {1, 0, 0}, {}, {}, {}, {}, {"core.old_base", "core.base"}, 0u});
+    pkgs.push_back(
+        Package{"mod.alpha", {1, 0, 0}, {{"core.base", {1, 0, 0}}}, {}, {}, {{"absent.opt", {9, 0, 0}}}, {}, 2u});
+
+    std::vector<std::string> replaced;
+    const auto by_level = PlanPackages(pkgs, PackageOrder::ByLevel, &replaced);
+    REQUIRE(by_level.has_value());
+    REQUIRE(replaced.size() == 1u);
+    CHECK(replaced[0] == "core.old_base");
+    REQUIRE(by_level->size() == 4u);
+    CHECK((*by_level)[0] == PlannedPackage{"core.base", 0u});
+    // At level 1: core.opt (rank 1) precedes mod.alpha (rank 2) regardless of lexical order.
+    CHECK((*by_level)[1] == PlannedPackage{"core.opt", 1u});
+    CHECK((*by_level)[2] == PlannedPackage{"mod.alpha", 1u});
+    // mod.zeta depends optionally on present core.opt, so it lands at level 2.
+    CHECK((*by_level)[3] == PlannedPackage{"mod.zeta", 2u});
+
+    // Optional dependency version failure is reported when the optional pack is present.
+    std::vector<Package> too_old = pkgs;
+    too_old[1].version = {1, 1, 0};
+    const auto fail_opt = PlanPackages(too_old, PackageOrder::ByLevel);
+    REQUIRE_FALSE(fail_opt.has_value());
+    CHECK(fail_opt.error() == PackageProblem{PackageProblem::Kind::VersionTooOld, "mod.zeta", "core.opt"});
+
+    // ByRequest honors optional_depends ordering while keeping caller tie-break order.
+    std::vector<std::string> req_replaced;
+    const auto by_req = PlanPackages(pkgs, PackageOrder::ByRequest, &req_replaced);
+    REQUIRE(by_req.has_value());
+    CHECK(req_replaced == std::vector<std::string>{"core.old_base"});
+    REQUIRE(by_req->size() == 4u);
+    CHECK((*by_req)[0].id == "core.base");
+    CHECK((*by_req)[1].id == "core.opt");
+    CHECK((*by_req)[2].id == "mod.zeta");
+    CHECK((*by_req)[3].id == "mod.alpha");
 }

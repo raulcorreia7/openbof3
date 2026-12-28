@@ -633,7 +633,12 @@ TEST_CASE("bof3::audio SPUSynth scalar vs bulk/SIMD PCM and final voice state pa
 
     std::array<u8, kAdpcmBlockBytes * 3u> loop_stream{};
     for (usize b = 0u; b < 3u; ++b) {
-        const u8 flags = (b == 0u) ? 0x04u : ((b == 2u) ? 0x03u : 0x00u); // LoopStart -> End|Repeat.
+        u8 flags = 0x00u;
+        if (b == 0u) {
+            flags = 0x04u; // LoopStart
+        } else if (b == 2u) {
+            flags = 0x03u; // End|Repeat
+        }
         const auto blk = MakePulseAdpcmBlock(static_cast<u8>(0x21u + b), flags);
         std::memcpy(loop_stream.data() + b * kAdpcmBlockBytes, blk.data(), kAdpcmBlockBytes);
     }

@@ -559,6 +559,18 @@ namespace {
     return best;
 }
 
+[[nodiscard]] bool IsFieldHealAbility(const Ability& ab) noexcept {
+    constexpr u32 kAbilityFlagHeal = 1u << 0u;
+    constexpr u32 kAbilityHeal = 70u;
+    constexpr u32 kAbilityVigor = 74u;
+    constexpr u32 kAbilityCure = 168u;
+    constexpr u32 kAbilityHealSkill = 174u;
+    constexpr u32 kAbilityVigorSkill = 178u;
+    if ((ab.flags & kAbilityFlagHeal) != 0u) return true;
+    return (ab.id >= kAbilityHeal && ab.id <= kAbilityVigor) || ab.id == kAbilityCure ||
+           (ab.id >= kAbilityHealSkill && ab.id <= kAbilityVigorSkill);
+}
+
 [[nodiscard]] i64 ComputeFieldCurePower(const party::PartyRoster* roster, CharacterId caster,
                                         const GameContent* content) noexcept {
     i64 caster_int = 0;
@@ -569,7 +581,7 @@ namespace {
     }
     if (content != nullptr) {
         for (const auto& ab : content->abilities) {
-            if (ab.name.find("Heal") != Str::npos || ab.name.find("Cure") != Str::npos) {
+            if (IsFieldHealAbility(ab)) {
                 if (ab.power > kMaxRetailSpellPower || caster_int > kMaxRetailInt) {
                     constexpr i64 kHealDivisor = 100;
                     const i64 pwr = std::max<i64>(1, static_cast<i64>(ab.power));

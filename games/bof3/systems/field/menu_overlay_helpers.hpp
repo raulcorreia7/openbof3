@@ -159,4 +159,29 @@ private:
     menu::EquipSlot m_bate_slot = menu::EquipSlot::Weapon;
 };
 
+// 5. Retail Inoculation Clinic helper (menu_inoculation.c: 8 elemental/status types, cost = level * 10Z).
+enum class InoculationResult : u8 {
+    Applied = 0,
+    AlreadyInoculated = 1,
+    InsufficientZenny = 2,
+    InvalidTarget = 3,
+};
+
+struct InoculationOutcome {
+    InoculationResult result = InoculationResult::InvalidTarget;
+    ::core::i64 cost_zenny = 0;
+    u8 inoculation_mask = 0u;
+};
+
+class InoculationMenuController {
+public:
+    static constexpr u8 kInoculationTypeCount = 8u;
+    static constexpr ::core::i64 kZennyPerLevel = 10;
+
+    [[nodiscard]] static ::core::i64 QuoteCost(const party::Character& ch) noexcept;
+    [[nodiscard]] static InoculationOutcome ApplyInoculation(party::PartyRoster& roster, party::Inventory& inventory,
+                                                             CharacterId member, u8 type_index,
+                                                             u8& member_inoculation_bits) noexcept;
+};
+
 } // namespace bof3::field

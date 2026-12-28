@@ -53,6 +53,8 @@ struct TurnOrderOptions {
     bool ambush = false;
     bool use_fast_sort = false;
     bool fix_agility_ex_turn_tie = false;
+    bool fix_enemy_ex_turns = false;
+    bool separate_ex_round = false;
 };
 
 struct ScheduledTurn {
@@ -65,6 +67,10 @@ struct ScheduledTurn {
 class TurnScheduler {
 public:
     TurnScheduler() = default;
+    explicit TurnScheduler(const CombatFormulas& formulas) noexcept : m_formulas(formulas) {}
+
+    void SetFormulas(const CombatFormulas& formulas) noexcept { m_formulas = formulas; }
+    [[nodiscard]] const CombatFormulas& Formulas() const noexcept { return m_formulas; }
 
     void Reset(bool preemptive = false, bool ambush = false) noexcept;
 
@@ -74,6 +80,9 @@ public:
     [[nodiscard]] Opt<ScheduledTurn> PopNextTurn(sim::EventBus* bus = nullptr) noexcept;
     [[nodiscard]] bool HasRemainingTurns() const noexcept { return m_cursor < m_queue.size(); }
     [[nodiscard]] Span<const ScheduledTurn> Queue() const noexcept { return m_queue; }
+    [[nodiscard]] Span<const ScheduledTurn> ExRoundQueue() const noexcept { return m_ex_queue; }
+    [[nodiscard]] bool HasExRound() const noexcept { return m_ex_cursor < m_ex_queue.size(); }
+    [[nodiscard]] Opt<ScheduledTurn> PopNextExTurn(sim::EventBus* bus = nullptr) noexcept;
     [[nodiscard]] usize Cursor() const noexcept { return m_cursor; }
     [[nodiscard]] u32 RoundNumber() const noexcept { return m_round_number; }
     [[nodiscard]] RoundPhase Phase() const noexcept { return m_phase; }
@@ -96,13 +105,17 @@ private:
                                               bool ambush_only) const noexcept;
     [[nodiscard]] i64 ComputeBaseInitiative(const RoundCombatantInput& c, const TurnOrderOptions& opts,
                                             sim::DeterministicRng& rng) const noexcept;
-    static void TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_agi_sum, i64 enemy_count,
-                                i64 enemy_max_agi, const TurnOrderOptions& opts, std::vector<ScheduledTurn>& candidates,
-                                std::vector<TurnOrder::Rank>& ranks);
+    [[nodiscard]] bool CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_agi_sum, i64 opp_count,
+                                            i64 opp_max_agi, const TurnOrderOptions& opts) const noexcept;
+    void TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 opp_agi_sum, i64 opp_count, i64 opp_max_agi,
+                         const TurnOrderOptions& opts, std::vector<ScheduledTurn>& candidates,
+                         std::vector<TurnOrder::Rank>& ranks) const;
 
-    TurnOrder m_rules{};
+    CombatFormulas m_formulas{};
     std::vector<ScheduledTurn> m_queue{};
+    std::vector<ScheduledTurn> m_ex_queue{};
     usize m_cursor = 0u;
+    usize m_ex_cursor = 0u;
     u32 m_round_number = 0u;
     RoundPhase m_phase = RoundPhase::Intro;
     bool m_preemptive_pending = false;

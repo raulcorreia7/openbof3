@@ -90,86 +90,70 @@ void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
 }
 
-void ClassifyVfsMount(const Str& path, std::vector<modding::PackMountInput>& planned,
-                      std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>>& unmanifested) {
-    constexpr usize kMaxManifestBytes = 16u << 20;
-    const fs::path fs_path = PathFromUtf8(path);
-    std::error_code ec;
-    const auto raw =
-        fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
-    if (!raw) {
-        ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                           "failed to mount " + path + ": " + Str{io::VfsErrorName(raw.error())});
+void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
+                                std::vector<modding::MountStageInput>& out) {
+    if (!specs.empty()) {
+        for (const StrView spec : specs) {
+            const usize eq = spec.find('=');
+            if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
+                throw std::runtime_error("malformed --provider spec: " + Str{spec});
+            }
+            const StrView lib = spec.substr(0u, eq);
+            const StrView src = spec.substr(eq + 1u);
+            auto mount = modding::LoadMountProvider(lib, src);
+            if (!mount) {
+                throw std::runtime_error("failed to mount provider " + Str{lib} + ": " + mount.error());
+            }
+            out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
+                                                   std::move(*mount)});
+        }
         return;
     }
-    auto manifest_text = io::ReadText(**raw, "pack.toml", kMaxManifestBytes);
-    if (!manifest_text || manifest_text->empty()) {
-        manifest_text = io::ReadText(**raw, "mod.toml", kMaxManifestBytes);
-    }
-    if (manifest_text && !manifest_text->empty()) {
-        if (auto parsed = modding::PackPlanner::ParseManifestToml(*manifest_text)) {
-            planned.push_back(modding::PackMountInput{std::move(*parsed), *raw});
-            return;
-        }
-    }
-    unmanifested.emplace_back(*raw, path);
-}
-
-void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
-    std::vector<modding::PackMountInput> planned;
-    std::vector<std::pair<std::shared_ptr<const io::Mount>, Str>> unmanifested;
-    for (const Str& path : paths) {
-        ClassifyVfsMount(path, planned, unmanifested);
-    }
-    if (!planned.empty()) {
-        const auto mounted = modding::PackPlanner::MountResolved(vfs, planned, modding::SemVer{1, 0, 0}, false);
-        if (!mounted) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "PackPlanner::MountResolved failed for " +
-                                                             mounted.error().pack_id + ": " + mounted.error().detail);
-            for (usize i = 0u; i < planned.size(); ++i) {
-                vfs.AddMount(planned[i].mount, base_priority + static_cast<i32>(i), planned[i].manifest.id);
-            }
-        }
-    }
-    for (usize i = 0u; i < unmanifested.size(); ++i) {
-        vfs.AddMount(unmanifested[i].first, base_priority + static_cast<i32>(planned.size() + i),
-                     unmanifested[i].second);
-    }
-}
-
-void MountProviders(io::AsyncVFS& vfs, Span<const Str> specs, i32 base_priority) {
-    for (usize i = 0u; i < specs.size(); ++i) {
-        const StrView spec = specs[i];
-        const usize eq = spec.find('=');
-        if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "ignoring malformed --provider spec: " + Str{spec});
-            continue;
-        }
-        const StrView lib = spec.substr(0u, eq);
-        const StrView src = spec.substr(eq + 1u);
-        auto mount = modding::LoadMountProvider(lib, src);
-        if (!mount) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "failed to mount provider " + Str{lib} + ": " + mount.error());
-            continue;
-        }
-        vfs.AddMount(*mount, base_priority + static_cast<i32>(i), Str{"provider:"} + Str{lib});
-    }
-}
-
-void MountDefaultProvider(io::AsyncVFS& vfs, StrView disc_path, i32 priority) {
 #ifdef DEFAULT_PROVIDER_PATH
     constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
-    if (kDefaultProvider.empty() || disc_path.empty()) return;
+    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return;
     const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
     if (!probed || !probed->probed) return;
     if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
-        vfs.AddMount(*mount, priority, Str{"provider:default"});
+        out.push_back(
+            modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:default"}, std::move(*mount)});
     }
 #else
-    (void)vfs;
     (void)disc_path;
-    (void)priority;
+    (void)standalone;
 #endif
+}
+
+void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
+                            std::vector<modding::MountStageInput>& out) {
+    for (const Str& path : paths) {
+        const fs::path fs_path = PathFromUtf8(path);
+        std::error_code ec;
+        auto raw =
+            fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+        if (!raw) {
+            throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
+        }
+        out.push_back(modding::MountStageInput{kind, path, std::move(*raw)});
+    }
+}
+
+void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
+    std::vector<modding::MountStageInput> inputs;
+    CollectProviderStageInputs(options.providers, options.disc, options.standalone, inputs);
+    CollectPathStageInputs(options.packs, modding::MountLayerKind::DeclaredPack, inputs);
+    if (!options.vanilla) {
+        CollectPathStageInputs(options.mods, modding::MountLayerKind::DeclaredPack, inputs);
+    }
+    CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
+    if (inputs.empty()) return;
+
+    auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
+    if (!staged) {
+        throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
+                                 "': " + staged.error().detail);
+    }
+    (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
 }
 
 constexpr usize kMaxRmlDocBytes = usize{4u} << 20u;
@@ -382,18 +366,7 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
-    constexpr i32 kProviderBasePriority = 50;
-    constexpr i32 kPackBasePriority = 100;
-    constexpr i32 kModBasePriority = 200;
-    constexpr i32 kAssetDirBasePriority = 300;
-    if (!options.providers.empty()) {
-        MountProviders(m_core.vfs, options.providers, kProviderBasePriority);
-    } else if (!options.disc.empty() && !options.standalone) {
-        MountDefaultProvider(m_core.vfs, options.disc, kProviderBasePriority);
-    }
-    MountVfsEntries(m_core.vfs, options.packs, kPackBasePriority);
-    MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
-    MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
+    StageAndPublishHostMounts(m_core.vfs, options);
     BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
     core::RuntimePerfConfig perf_cfg =

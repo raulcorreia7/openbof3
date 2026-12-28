@@ -2,6 +2,7 @@
 
 #include <bof3/assets/codecs/xa.hpp>
 #include <bof3/assets/import/retail_adapter.hpp>
+#include <engine/core/asset_store.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -71,5 +72,23 @@ Str OpeningMovie(const DiscSource& disc);
 void IndexStreams(const DiscSource& disc, std::vector<Track>& tracks);
 core::AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<sim::RenderImage>& frames,
                              f32& fps);
+
+struct ResolvedMovieAsset {
+    enum class SourceKind : u8 {
+        SemanticWebm = 0,
+        RetailStr,
+    };
+
+    SourceKind kind = SourceKind::RetailStr;
+    Str path;
+    Str pack_id;
+    core::Opt<core::SemanticResolution> semantic;
+};
+
+// Probes assets/movies/<movie_id>.webm when AV1 capability is enabled, falling back cleanly
+// to the retail .str / MDEC disc stream when AV1 is disabled or the semantic movie is absent.
+[[nodiscard]] core::Opt<ResolvedMovieAsset> ResolveMovieAsset(const core::SemanticVfs* semantic_vfs, StrView movie_id,
+                                                              const DiscSource& disc, StrView retail_str_path,
+                                                              core::MovieResolveOptions options = {});
 
 } // namespace bof3::assets::import

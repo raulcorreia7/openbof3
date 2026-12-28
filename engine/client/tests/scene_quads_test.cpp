@@ -1,4 +1,6 @@
+#include <engine/client/shader_library.hpp>
 #include <engine/core/quad_geometry.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include "../render/renderer_internal.hpp"
 
@@ -668,6 +670,138 @@ TEST_CASE("renderer: 4:3 Diorama UI isolation, target retirement, and oversized 
     oversized.internal_res = InternalResolution{0u, over_limit, 240u};
     renderer.SetDisplayConfig(oversized);
     CHECK(renderer.Draw(frame, 320u, 240u));
+}
+
+TEST_CASE("shader_library: assets_shaders_precedence_and_post_pass_validation") {
+    auto to_bytes = [](StrView text) {
+        return std::vector<byte>{reinterpret_cast<const byte*>(text.data()),
+                                 reinterpret_cast<const byte*>(text.data() + text.size())};
+    };
+
+    const StrView key = "scene/scene.frag";
+    const StrView embedded = FindEmbeddedShader(key).value_or(StrView{});
+    REQUIRE(!embedded.empty());
+
+    auto mount = io::MakeMemoryMount({
+        {"assets/shaders/scene/scene.frag", to_bytes("// semantic override\n")},
+        {"shaders/scene/scene.frag", to_bytes("// legacy override\n")},
+        {"shaders/post/present_linear.frag", to_bytes("// legacy fallback\n")},
+        {"assets/shaders/post/custom_a.frag", to_bytes("// pass a\n")},
+        {"assets/shaders/post/custom_b.frag", to_bytes("// pass b\n")},
+        {"assets/shaders/post_pass.toml", to_bytes(R"(
+[[passes]]
+id = "pass_b"
+shader = "post/custom_b.frag"
+after = "pass_a"
+before = "before_ui"
+budget_ms = 0.75
+render_targets = 1
+
+[[passes]]
+id = "pass_a"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.0
+render_targets = 2
+)")},
+    });
+    REQUIRE(mount.has_value());
+    io::Vfs vfs;
+    vfs.Add(*mount);
+
+    // 1. assets/shaders/<id> wins over legacy shaders/<id>, and legacy fallback still works.
+    ShaderResolveResult resolved{};
+    CHECK(ResolveShaderSource(ShaderResolveRequest{key, {}, &vfs, embedded}, resolved));
+    CHECK(resolved.overridden);
+    CHECK(resolved.path == "assets/shaders/scene/scene.frag");
+    CHECK(resolved.source == "// semantic override\n");
+
+    CHECK(ResolveShaderSource(ShaderResolveRequest{"post/present_linear.frag", {}, &vfs, embedded}, resolved));
+    CHECK(resolved.overridden);
+    CHECK(resolved.path == "shaders/post/present_linear.frag");
+    CHECK(resolved.source == "// legacy fallback\n");
+
+    // 2. Valid post_pass.toml sorts topologically (pass_a before pass_b) and tracks aggregate budget.
+    Str err;
+    const auto manifest = LoadValidatedPostPassManifest(vfs, "post_pass.toml", {}, &err);
+    REQUIRE_MESSAGE(manifest.has_value(), err);
+    CHECK(manifest->path == "assets/shaders/post_pass.toml");
+    REQUIRE(manifest->ordered_passes.size() == 2u);
+    CHECK(manifest->ordered_passes[0].id == "pass_a");
+    CHECK(manifest->ordered_passes[1].id == "pass_b");
+    CHECK(manifest->total_budget_ms == doctest::Approx(1.75f));
+    CHECK(manifest->total_render_targets == 3u);
+
+    // 3. Reject missing anchors.
+    const auto bad_anchor = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "bloom_mod"
+shader = "post/custom_a.frag"
+anchor = "missing_anchor"
+budget_ms = 0.5
+)");
+    CHECK_FALSE(bad_anchor.has_value());
+    CHECK(bad_anchor.error() == PostPassValidationError::MissingAnchor);
+
+    // 4. Reject dependency cycles (2-node and self-loop).
+    const auto cycle = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "a"
+shader = "post/custom_a.frag"
+after = "b"
+budget_ms = 0.5
+
+[[passes]]
+id = "b"
+shader = "post/custom_b.frag"
+after = "a"
+budget_ms = 0.5
+)");
+    CHECK_FALSE(cycle.has_value());
+    CHECK(cycle.error() == PostPassValidationError::DependencyCycle);
+
+    const auto self_cycle = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "self"
+shader = "post/custom_a.frag"
+after = "self"
+budget_ms = 0.25
+)");
+    CHECK_FALSE(self_cycle.has_value());
+    CHECK(self_cycle.error() == PostPassValidationError::DependencyCycle);
+
+    // 5. Reject over-budget passes (single pass > 2ms and total > 4ms).
+    const auto over_single = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "heavy"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 2.5
+)");
+    CHECK_FALSE(over_single.has_value());
+    CHECK(over_single.error() == PostPassValidationError::BudgetExceeded);
+
+    const auto over_total = ParseAndValidatePostPassToml(R"(
+[[passes]]
+id = "p1"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+
+[[passes]]
+id = "p2"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+
+[[passes]]
+id = "p3"
+shader = "post/custom_a.frag"
+anchor = "after_tonemap"
+budget_ms = 1.5
+)");
+    CHECK_FALSE(over_total.has_value());
+    CHECK(over_total.error() == PostPassValidationError::BudgetExceeded);
 }
 
 } // namespace

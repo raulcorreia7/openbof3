@@ -100,7 +100,7 @@ struct XaClipResampler {
         constexpr f32 kInvPcmNorm = 1.0f / kPcmNorm;
         const bool stereo = header.IsStereo();
         const usize frames = stereo ? (*count / 2u) : *count;
-        const usize out_frames = static_cast<usize>((u64{phase} + u64{frames} * out_rate) / rate);
+        const auto out_frames = static_cast<usize>((u64{phase} + u64{frames} * out_rate) / rate);
         MaybeReserve(sector_idx, out_frames);
         const usize old_size = clip.pcm_interleaved.size();
         clip.pcm_interleaved.resize(old_size + out_frames * 2u);
@@ -229,6 +229,30 @@ AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<R
         resampler.clip.pcm_interleaved.resize(count);
     }
     return std::move(resampler.clip);
+}
+
+core::Opt<ResolvedMovieAsset> ResolveMovieAsset(const core::SemanticVfs* semantic_vfs, StrView movie_id,
+                                                const DiscSource& disc, StrView retail_str_path,
+                                                core::MovieResolveOptions options) {
+    if (semantic_vfs != nullptr && !movie_id.empty()) {
+        if (auto hit = semantic_vfs->Resolve(core::SemanticNamespace::Movies, movie_id, options)) {
+            ResolvedMovieAsset out{};
+            out.kind = ResolvedMovieAsset::SourceKind::SemanticWebm;
+            out.path = hit->path;
+            out.pack_id = hit->pack_id;
+            out.semantic = std::move(*hit);
+            return out;
+        }
+    }
+    if (!retail_str_path.empty()) {
+        if (const auto disc_file = disc.FindFile(retail_str_path)) {
+            ResolvedMovieAsset out{};
+            out.kind = ResolvedMovieAsset::SourceKind::RetailStr;
+            out.path = disc_file->path;
+            return out;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace bof3::assets::import

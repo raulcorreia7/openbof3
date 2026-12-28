@@ -5,6 +5,7 @@
 #include <array>
 #include <cstring>
 #include <new>
+#include <numbers>
 
 namespace bof3::audio {
 namespace {
@@ -46,7 +47,7 @@ constexpr std::array<f64, kSemitonesPerOctave> kSemitoneOctaveRatios = {
     1.1892071150027211,
     1.2599210498948732,
     1.3348398541700344,
-    1.4142135623730951,
+    std::numbers::sqrt2,
     1.4983070768766815,
     1.5874010519681994,
     1.6817928305074290,

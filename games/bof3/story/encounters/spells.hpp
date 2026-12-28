@@ -267,6 +267,8 @@ struct SpellProgram {
     bool has_palette_fade = false;
     bool has_camera_shake = false;
     bool uses_dragon_archive = false;
+    ::core::StrID script_hook_id{};
+    void* userdata = nullptr;
     SpellStepResult (*on_tick)(const SpellProgram& program, SpellState& ctx) = StepDefaultSpell;
 };
 

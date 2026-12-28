@@ -107,10 +107,46 @@ void BattleRoster::SyncBackToParty(party::PartyRoster& party_roster) const {
     return CollectLivingTeam(*this, false);
 }
 
+namespace {
+
+constexpr i64 kStatScalePercent = 100;
+constexpr i64 kChargePowerMultiplier = 3;
+
+void ApplyRetailBattleStatMultipliers(BattleActor& actor) noexcept {
+    const auto& mults = actor.flags.stat_multipliers;
+    const auto scale_i64 = [](i64 value, i8 mult) noexcept -> i64 {
+        const i64 pct = kStatScalePercent + static_cast<i64>(mult) * 2;
+        return std::max<i64>(0, (value * pct) / kStatScalePercent);
+    };
+    const auto scale_f64 = [](f64 value, i8 mult) noexcept -> f64 {
+        const f64 pct = static_cast<f64>(kStatScalePercent + static_cast<i64>(mult) * 2);
+        return std::max<f64>(0.0, (value * pct) / static_cast<f64>(kStatScalePercent));
+    };
+
+    actor.stats.power = scale_i64(actor.stats.power, mults[static_cast<usize>(BattleStatIndex::Power)]);
+    actor.stats.defense = scale_i64(actor.stats.defense, mults[static_cast<usize>(BattleStatIndex::Defense)]);
+    actor.stats.agility = scale_i64(actor.stats.agility, mults[static_cast<usize>(BattleStatIndex::Agility)]);
+    actor.stats.intelligence =
+        scale_i64(actor.stats.intelligence, mults[static_cast<usize>(BattleStatIndex::Intelligence)]);
+    actor.stats.crit_rate = scale_f64(actor.stats.crit_rate, mults[static_cast<usize>(BattleStatIndex::Critical)]);
+    actor.stats.evasion = scale_f64(actor.stats.evasion, mults[static_cast<usize>(BattleStatIndex::Evasion)]);
+    actor.stats.accuracy = scale_f64(actor.stats.accuracy, mults[static_cast<usize>(BattleStatIndex::Accuracy)]);
+
+    if (actor.flags.weretiger_active) {
+        actor.stats.power *= kChargePowerMultiplier;
+    }
+    if (actor.flags.berserk_charge) {
+        actor.stats.power *= kChargePowerMultiplier;
+    }
+}
+
+} // namespace
+
 bool BattleRoster::RecomputeStats(BattlerId id) {
     auto* actor = actors.Find(id);
     if (actor == nullptr) return false;
     party::ResolveStats(actor->base, actor->modifiers, actor->stats, &actor->vitals, &actor->dirty_stats);
+    ApplyRetailBattleStatMultipliers(*actor);
     return true;
 }
 
@@ -119,6 +155,7 @@ usize BattleRoster::ResolveAllDirtyStats() {
     for (BattleActor& actor : actors.Values()) {
         if (!actor.dirty_stats) continue;
         party::ResolveStats(actor.base, actor.modifiers, actor.stats, &actor.vitals, &actor.dirty_stats);
+        ApplyRetailBattleStatMultipliers(actor);
         ++recomputed;
     }
     return recomputed;
@@ -131,6 +168,21 @@ void MarkStatsDirty(BattleActor& actor) noexcept {
 void MarkStatsDirty(BattleRoster& roster, BattlerId id) noexcept {
     if (auto* actor = roster.Find(id)) {
         actor->dirty_stats = true;
+    }
+}
+
+void AddStatMultiplierClamped(BattleActor& actor, BattleStatIndex stat, i16 delta) noexcept {
+    const auto idx = static_cast<usize>(stat);
+    if (idx >= kBattleStatMultiplierCount) return;
+    const i32 total = static_cast<i32>(actor.flags.stat_multipliers[idx]) + static_cast<i32>(delta);
+    actor.flags.stat_multipliers[idx] =
+        static_cast<i8>(std::clamp<i32>(total, kBattleStatMultiplierMin, kBattleStatMultiplierMax));
+    actor.dirty_stats = true;
+}
+
+void AddStatMultiplierClamped(BattleRoster& roster, BattlerId id, BattleStatIndex stat, i16 delta) noexcept {
+    if (auto* actor = roster.Find(id)) {
+        AddStatMultiplierClamped(*actor, stat, delta);
     }
 }
 

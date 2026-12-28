@@ -379,7 +379,13 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
         CharacterForm form = CharacterForm::RyuChild;
         switch (slot) {
         case kSlotRyu:
-            form = whelp_solo ? CharacterForm::Whelp : (adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild);
+            if (whelp_solo) {
+                form = CharacterForm::Whelp;
+            } else if (adult_era) {
+                form = CharacterForm::RyuAdult;
+            } else {
+                form = CharacterForm::RyuChild;
+            }
             break;
         case kSlotNina:
             form = adult_era ? CharacterForm::NinaAdult : CharacterForm::NinaChild;

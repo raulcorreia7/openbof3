@@ -115,6 +115,15 @@ bool PhaseScheduler::SetPriority(StrID id, i32 priority) {
     return false;
 }
 
+Opt<i32> PhaseScheduler::Priority(StrID id) const noexcept {
+    if (id.empty()) return std::nullopt;
+    for (const auto& list : m_phases) {
+        const auto it = std::ranges::find(list, id, &SystemEntry::id);
+        if (it != list.end()) return it->priority;
+    }
+    return std::nullopt;
+}
+
 bool PhaseScheduler::WrapSystem(StrID id, WrapSystemFn wrapper) {
     auto* entry = FindSystem(id);
     if (m_ticking || !entry || !wrapper) return false;

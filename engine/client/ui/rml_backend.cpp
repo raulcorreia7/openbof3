@@ -23,6 +23,8 @@ namespace internal {
 constexpr core::u8 kWhiteChannel = 255u;
 constexpr core::f32 kInvByte = 1.0f / 255.0f;
 constexpr core::usize kRgbaStride = 4u;
+constexpr core::usize kRgbaAlphaOffset = 3u;
+constexpr long kMaxChannelLong = 255L;
 constexpr core::usize kVerticesPerTriangle = 3u;
 constexpr core::usize kMaxClippedVerts = 8u;
 constexpr core::i32 kDefaultFontSizePx = 16;
@@ -118,28 +120,28 @@ void AppendUnpremultipliedImage(const RmlTexture& tex, core::u32 layer, sim::Ren
     img.height = static_cast<core::u32>(std::max(0, tex.height));
     img.layer = layer;
     img.rgba.resize(tex.rgba.size());
-    for (core::usize i = 0u; i + 3u < tex.rgba.size(); i += kRgbaStride) {
-        const core::u8 a = tex.rgba[i + 3u];
+    for (core::usize i = 0u; i + kRgbaAlphaOffset < tex.rgba.size(); i += kRgbaStride) {
+        const core::u8 a = tex.rgba[i + kRgbaAlphaOffset];
         if (a == 0u) {
             img.rgba[i] = std::byte{0};
             img.rgba[i + 1u] = std::byte{0};
             img.rgba[i + 2u] = std::byte{0};
-            img.rgba[i + 3u] = std::byte{0};
+            img.rgba[i + kRgbaAlphaOffset] = std::byte{0};
         } else if (a == kWhiteChannel) {
             img.rgba[i] = static_cast<std::byte>(tex.rgba[i]);
             img.rgba[i + 1u] = static_cast<std::byte>(tex.rgba[i + 1u]);
             img.rgba[i + 2u] = static_cast<std::byte>(tex.rgba[i + 2u]);
-            img.rgba[i + 3u] = static_cast<std::byte>(a);
+            img.rgba[i + kRgbaAlphaOffset] = static_cast<std::byte>(a);
         } else {
             const core::f32 inv_a = 255.0f / static_cast<core::f32>(a);
             const auto unpremul = [inv_a](core::u8 c) noexcept -> std::byte {
-                return static_cast<std::byte>(
-                    static_cast<core::u8>(std::clamp(std::lround(static_cast<core::f32>(c) * inv_a), 0L, 255L)));
+                return static_cast<std::byte>(static_cast<core::u8>(
+                    std::clamp(std::lround(static_cast<core::f32>(c) * inv_a), 0L, kMaxChannelLong)));
             };
             img.rgba[i] = unpremul(tex.rgba[i]);
             img.rgba[i + 1u] = unpremul(tex.rgba[i + 1u]);
             img.rgba[i + 2u] = unpremul(tex.rgba[i + 2u]);
-            img.rgba[i + 3u] = static_cast<std::byte>(a);
+            img.rgba[i + kRgbaAlphaOffset] = static_cast<std::byte>(a);
         }
     }
     out_frame.images.push_back(std::move(img));
@@ -222,11 +224,11 @@ struct PackedGlyph {
     if (codepoint <= kAsciiPrintableMin || codepoint > kAsciiPrintableMax) {
         return {0u, 0u, 0u, 0u, 0u, 0u, 0u};
     }
-    const core::u8 seed = static_cast<core::u8>(codepoint - kAsciiPrintableMin);
-    const core::u8 mid_bar = static_cast<core::u8>(kFallbackBorderMask | ((seed & kFallbackInnerBitsMask) << 1u));
-    const core::u8 inner_a =
+    const auto seed = static_cast<core::u8>(codepoint - kAsciiPrintableMin);
+    const auto mid_bar = static_cast<core::u8>(kFallbackBorderMask | ((seed & kFallbackInnerBitsMask) << 1u));
+    const auto inner_a =
         static_cast<core::u8>(kFallbackBorderMask | (((seed >> kFallbackSeedShiftA) & kFallbackInnerBitsMask) << 1u));
-    const core::u8 inner_b =
+    const auto inner_b =
         static_cast<core::u8>(kFallbackBorderMask | (((seed >> kFallbackSeedShiftB) & kFallbackInnerBitsMask) << 1u));
     return {kFallbackCapRowMask, inner_a, mid_bar, inner_b, mid_bar, inner_a, kFallbackCapRowMask};
 }
@@ -293,8 +295,8 @@ public:
     }
 
     [[nodiscard]] const PackedGlyph* Insert(const GlyphKey& key, const GlyphBitmap& bitmap) {
-        const core::i32 gw = static_cast<core::i32>(bitmap.width);
-        const core::i32 gh = static_cast<core::i32>(bitmap.height);
+        const auto gw = static_cast<core::i32>(bitmap.width);
+        const auto gh = static_cast<core::i32>(bitmap.height);
         if (gw <= 0 || gh <= 0 ||
             bitmap.coverage.size() < static_cast<core::usize>(gw) * static_cast<core::usize>(gh)) {
             const auto [it, _] = m_glyphs.emplace(key, PackedGlyph{0, 0, 0u, 0u, bitmap.left, bitmap.top});
@@ -394,7 +396,7 @@ private:
                 m_rgba[off] = cov;
                 m_rgba[off + 1u] = cov;
                 m_rgba[off + 2u] = cov;
-                m_rgba[off + 3u] = cov;
+                m_rgba[off + kRgbaAlphaOffset] = cov;
             }
         }
     }

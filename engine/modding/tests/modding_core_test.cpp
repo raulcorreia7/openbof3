@@ -391,4 +391,297 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
     }
 }
 
+class CorruptAssetMount final : public io::Mount {
+public:
+    std::expected<io::EntryInfo, io::VfsError> Stat(StrView path) const override {
+        if (path == "data/broken.bin") return std::unexpected(io::VfsError::Corrupt);
+        return std::unexpected(io::VfsError::NotFound);
+    }
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(StrView) const override {
+        return std::unexpected(io::VfsError::Corrupt);
+    }
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(StrView) const override {
+        return std::vector<io::DirEntry>{};
+    }
+};
+
+TEST_CASE("Unified MountStack: monotonic priorities, desktop/headless parity, and invalid-pack rejection/rollback") {
+    auto provider = MakeMount({{"assets/tex.bin", "PROVIDER_TEX"}, {"assets/only_prov.bin", "PROV_ONLY"}});
+    auto base_pack = MakeMount({
+        {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
+        {"assets/tex.bin", "BASE_TEX"},
+        {"assets/base_only.bin", "BASE_ONLY"},
+    });
+    auto mod_pack = MakeMount({
+        {"pack.toml", "[pack]\nid = \"mod.override\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n"
+                      "dependencies = [\"core.base ^1.0.0\"]\n"},
+        {"assets/tex.bin", "MOD_TEX"},
+    });
+    auto loose_dir = MakeMount({{"assets/tex.bin", "LOOSE_TEX"}});
+
+    // Stage providers + packs + mods + explicit loose dirs in ONE unified pass (never restarting priority at 10).
+    const std::vector<MountStageInput> inputs{
+        {MountLayerKind::Provider, "provider:disc", provider},
+        {MountLayerKind::DeclaredPack, "packs/base", base_pack},
+        {MountLayerKind::DeclaredPack, "mods/override", mod_pack},
+        {MountLayerKind::LooseDirectory, "loose/dev", loose_dir},
+    };
+    const auto staged = PackPlanner::StageMountStack(inputs, {1, 0, 0}, true);
+    REQUIRE(staged.has_value());
+    REQUIRE(staged->entries.size() == 4u);
+    CHECK(staged->entries[0].id == "provider:disc");
+    CHECK(staged->entries[1].id == "core.base");
+    CHECK(staged->entries[2].id == "mod.override");
+    CHECK(staged->entries[3].id == "loose/dev");
+    for (usize i = 1u; i < staged->entries.size(); ++i) {
+        CHECK(staged->entries[i].priority > staged->entries[i - 1u].priority);
+    }
+
+    core::JobSystem jobs(1);
+    io::AsyncVFS vfs(jobs);
+    std::vector<io::Vfs::mount_id> active_ids;
+    const auto mounted = PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
+    REQUIRE(mounted.size() == 4u);
+    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"});
+    CHECK(vfs.ResolveProvenance("assets/base_only.bin") == Opt<Str>{"core.base"});
+    CHECK(vfs.ResolveProvenance("assets/only_prov.bin") == Opt<Str>{"provider:disc"});
+
+    // ConflictDiagnostic blame reports winner and all overridden packs in priority order.
+    REQUIRE_FALSE(staged->conflicts.empty());
+    const auto it =
+        std::ranges::find_if(staged->conflicts, [](const ConflictDiagnostic& d) { return d.key == "assets/tex.bin"; });
+    REQUIRE(it != staged->conflicts.end());
+    CHECK(it->winning_pack_id == "loose/dev");
+    REQUIRE(it->overridden.size() == 3u);
+    CHECK(it->overridden[0].pack_id == "mod.override");
+    CHECK(it->overridden[1].pack_id == "core.base");
+    CHECK(it->overridden[2].pack_id == "provider:disc");
+
+    // Invalid declared packs (missing manifest or corrupt TOML) MUST be rejected, never degraded to raw mounts.
+    auto missing_manifest = MakeMount({{"assets/tex.bin", "RAW_NO_MANIFEST"}});
+    const std::vector<MountStageInput> bad_missing{
+        {MountLayerKind::DeclaredPack, "mods/no_manifest", missing_manifest},
+    };
+    const auto miss_res = PackPlanner::StageMountStack(bad_missing, {1, 0, 0}, true);
+    REQUIRE_FALSE(miss_res.has_value());
+    CHECK(miss_res.error().kind == PackProblemKind::InvalidManifest);
+
+    auto broken_toml = MakeMount({{"pack.toml", "[pack\nid = broken"}, {"assets/tex.bin", "BAD"}});
+    const std::vector<MountStageInput> bad_toml{
+        {MountLayerKind::DeclaredPack, "mods/broken_toml", broken_toml},
+    };
+    const auto broken_res = PackPlanner::StageMountStack(bad_toml, {1, 0, 0}, true);
+    REQUIRE_FALSE(broken_res.has_value());
+    CHECK(broken_res.error().kind == PackProblemKind::InvalidManifest);
+
+    // Failed staging leaves the live AsyncVFS completely untouched (atomic rollback guarantee).
+    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"});
+    CHECK(active_ids.size() == 4u);
+}
+
+TEST_CASE("SemanticVfs: LookupStatus {Found, Missing, Masked, Invalid, Unsupported}, Blame, and TotalConversion") {
+    auto base = MakeMount({
+        {"assets/ok.png", "PNG_OK"},
+        {"assets/masked.png", "BASE_MASKED"},
+        {"assets/unsupported.xyz", "UNSUPPORTED_BYTES"},
+        {"data/broken.bin", "BASE_VALID_FALLBACK"},
+    });
+    auto mod = MakeMount({
+        {"pack.toml", "[pack]\nid = \"mod.layer\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n"
+                      "masks = [\"assets/masked.png\"]\n"},
+        {"assets/ok.png", "PNG_MOD"},
+        {"assets/unsupported.xyz", "MOD_UNSUPPORTED"},
+    });
+    auto corrupt = std::make_shared<const CorruptAssetMount>();
+
+    SemanticVfs svfs;
+    core::StringSet masks;
+    masks.emplace("assets/masked.png");
+    svfs.Publish({
+        SemanticLayer{"core.base", 10, base, {}, false, true},
+        SemanticLayer{"mod.layer", 20, mod, masks, false, false},
+        SemanticLayer{"mod.corrupt", 30, corrupt, {}, false, false},
+    });
+
+    u32 fallback_calls = 0u;
+    const HostFallbackFn host_fallback = [&](StrView path) -> Opt<std::vector<byte>> {
+        ++fallback_calls;
+        if (path == "assets/host_only.bin") {
+            const StrView payload = "HOST_BYTES";
+            const auto raw = std::as_bytes(std::span{payload});
+            return std::vector<byte>(raw.begin(), raw.end());
+        }
+        return std::nullopt;
+    };
+
+    const AssetValidatorFn validator = [](StrView path, ByteSpan) -> AssetValidationVerdict {
+        if (path.ends_with(".xyz")) {
+            return AssetValidationVerdict{LookupStatus::Unsupported, "unsupported asset extension .xyz"};
+        }
+        return AssetValidationVerdict{LookupStatus::Found, {}};
+    };
+
+    // 1. Found: winning layer resolves cleanly.
+    const auto found = svfs.Resolve("assets/ok.png", validator);
+    CHECK(found.status == LookupStatus::Found);
+    CHECK(found.owner_pack_id == "mod.layer");
+
+    // 2. Missing: ONLY status that falls through automatically to host fallback.
+    const auto missing = svfs.Resolve("assets/absent.bin");
+    CHECK(missing.status == LookupStatus::Missing);
+    CHECK(missing.ShouldFallThrough());
+    CHECK(svfs.NegativeCacheSize() == 1u);
+
+    const auto fell_through = svfs.ResolveWithFallback("assets/host_only.bin", host_fallback);
+    CHECK(fell_through.status == LookupStatus::Found);
+    CHECK(fell_through.owner_pack_id == "<host_content>");
+    CHECK(fallback_calls == 1u);
+
+    // 3. Masked: stops resolution immediately; does NOT fall through to base or host fallback.
+    const auto masked = svfs.ResolveWithFallback("assets/masked.png", host_fallback);
+    CHECK(masked.status == LookupStatus::Masked);
+    CHECK(masked.owner_pack_id == "mod.layer");
+    CHECK(fallback_calls == 1u);
+
+    // 4. Invalid: corrupt upper mount stops immediately; does NOT silently fall through to base!
+    const auto invalid = svfs.ResolveWithFallback("data/broken.bin", host_fallback);
+    CHECK(invalid.status == LookupStatus::Invalid);
+    CHECK(invalid.owner_pack_id == "mod.corrupt");
+    CHECK_FALSE(invalid.diagnostic.empty());
+    CHECK(fallback_calls == 1u);
+
+    // 5. Unsupported: explicit diagnostic; does NOT fall through to base or host fallback!
+    const auto unsupported = svfs.ResolveWithFallback("assets/unsupported.xyz", host_fallback, validator);
+    CHECK(unsupported.status == LookupStatus::Unsupported);
+    CHECK(unsupported.owner_pack_id == "mod.layer");
+    CHECK(unsupported.diagnostic.contains(".xyz"));
+    CHECK(fallback_calls == 1u);
+
+    // 6. Blame reports masked override and normal override.
+    const auto blame_masked = svfs.Blame("assets/masked.png");
+    REQUIRE(blame_masked.has_value());
+    CHECK(blame_masked->winning_pack_id == "mod.layer");
+    CHECK(blame_masked->winning_status == LookupStatus::Masked);
+    REQUIRE(blame_masked->overridden.size() == 1u);
+    CHECK(blame_masked->overridden[0].pack_id == "core.base");
+
+    // 7. Negative-cache invalidation clears cached misses/masks.
+    const usize before_inv = svfs.NegativeCacheSize();
+    CHECK(before_inv == 3u);
+    const std::array<StrView, 1> inv_paths{"assets/absent.bin"};
+    svfs.InvalidatePaths(inv_paths);
+    CHECK(svfs.NegativeCacheSize() == before_inv - 1u);
+    svfs.InvalidateAll();
+    CHECK(svfs.NegativeCacheSize() == 0u);
+
+    // 8. Exclusive Layer 0 TotalConversion isolation strips base/providers, resets subsystems, and blocks fallback.
+    auto tc_pack = MakeMount({
+        {"pack.toml",
+         "[pack]\nid = \"tc.world\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"total_conversion\"\n"},
+        {"assets/tc_only.bin", "TC_DATA"},
+    });
+    auto base_pack = MakeMount({
+        {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
+        {"assets/base_only.bin", "BASE_DATA"},
+    });
+    auto prov_mount = MakeMount({{"assets/prov_only.bin", "PROV_DATA"}});
+
+    const std::vector<MountStageInput> tc_inputs{
+        {MountLayerKind::Provider, "provider:base", prov_mount},
+        {MountLayerKind::DeclaredPack, "packs/base", base_pack},
+        {MountLayerKind::DeclaredPack, "packs/tc", tc_pack},
+    };
+    const auto tc_staged = PackPlanner::StageMountStack(tc_inputs, {1, 0, 0}, true);
+    REQUIRE(tc_staged.has_value());
+    CHECK(tc_staged->total_conversion.active);
+    CHECK(tc_staged->total_conversion.total_conversion_id == "tc.world");
+    CHECK(tc_staged->total_conversion.block_host_content_fallback);
+    REQUIRE(tc_staged->entries.size() == 1u);
+    CHECK(tc_staged->entries[0].id == "tc.world");
+
+    u32 reset_count = 0u;
+    ApplyTotalConversionReset(tc_staged->total_conversion, TotalConversionResetHooks{
+                                                               .reset_catalogs = [&] { ++reset_count; },
+                                                               .reset_scripts = [&] { ++reset_count; },
+                                                               .reset_overlays = [&] { ++reset_count; },
+                                                               .reset_caches = [&] { ++reset_count; },
+                                                               .reset_locales = [&] { ++reset_count; },
+                                                           });
+    CHECK(reset_count == 5u);
+
+    SemanticVfs tc_vfs;
+    (void)PackPlanner::PublishSemanticVfs(tc_vfs, *tc_staged);
+    CHECK(tc_vfs.IsTotalConversionActive());
+    CHECK(tc_vfs.Resolve("assets/tc_only.bin").status == LookupStatus::Found);
+    CHECK(tc_vfs.Resolve("assets/base_only.bin").status == LookupStatus::Missing);
+    CHECK(tc_vfs.Resolve("assets/prov_only.bin").status == LookupStatus::Missing);
+
+    const u32 fallback_before = fallback_calls;
+    const auto blocked = tc_vfs.ResolveWithFallback("assets/host_only.bin", host_fallback);
+    CHECK(blocked.status == LookupStatus::Masked);
+    CHECK(fallback_calls == fallback_before);
+}
+
+TEST_CASE(
+    "MessageTable: key-level deep merge, key deletion, UTF-8 validation, and MessageLease survival across reload") {
+    MessageTable table;
+    const std::array<MessageLayerInput, 2> v1_layers{{
+        {"base.locale", 10,
+         "[dialogue]\ngreeting = \"Hello, {hero}!\"\nold_line = \"Obsolete\"\n[dialogue.choice]\nyes = \"Yes\"\nno = "
+         "\"No\"\n"},
+        {"mod.locale", 20,
+         "[dialogue]\ngreeting = \"こんにちは, {hero}!\"\n_delete = [\"old_line\"]\n[dialogue.choice]\nyes = "
+         "\"はい\"\n"},
+    }};
+
+    const auto g1 = table.ReloadFromTomlLayers(v1_layers, "ja");
+    REQUIRE(g1.has_value());
+    CHECK(*g1 == 1u);
+
+    // Acquire scoped leases before a hot-reload swaps snapshots.
+    const MessageLease leased_greeting = table.Lookup("dialogue.greeting");
+    const MessageLease leased_choice_yes = table.Lookup("dialogue.choice.yes");
+    const MessageLease leased_choice_no = table.Lookup("dialogue.choice.no");
+    REQUIRE(leased_greeting.Valid());
+    REQUIRE(leased_choice_yes.Valid());
+    REQUIRE(leased_choice_no.Valid());
+    CHECK(leased_greeting.text == "こんにちは, {hero}!");
+    CHECK(leased_choice_yes.text == "はい");
+    CHECK(leased_choice_no.text == "No");                   // sibling key preserved by deep-merge
+    CHECK_FALSE(table.Lookup("dialogue.old_line").Valid()); // deleted key removed
+
+    // ConflictDiagnostic blame records overridden & deleted keys.
+    const auto snap1 = table.Snapshot();
+    REQUIRE(snap1 != nullptr);
+    CHECK_FALSE(snap1->conflicts.empty());
+
+    // Invalid reload (corrupt TOML or invalid UTF-8) preserves prior snapshot untouched.
+    const std::array<StrView, 1> bad_toml{"[dialogue\ngreeting = \"unterminated"};
+    CHECK_FALSE(table.ReloadFromTomlTexts(bad_toml, "ja").has_value());
+    const std::array<StrView, 1> bad_utf8{"[dialogue]\ngreeting = \"\xFF\xFE\"\n"};
+    CHECK_FALSE(table.ReloadFromTomlTexts(bad_utf8, "ja").has_value());
+    CHECK(table.Generation() == 1u);
+
+    // Hot-reload swaps to generation 2, updating greeting and deleting choice.yes.
+    const std::array<MessageLayerInput, 1> v2_layers{{
+        {"mod.v2", 30, "[dialogue]\ngreeting = \"Reloaded!\"\n[dialogue.choice]\nyes = false\nno = \"Stay\"\n"},
+    }};
+    const auto g2 = table.ReloadFromTomlLayers(v2_layers, "en");
+    REQUIRE(g2.has_value());
+    CHECK(*g2 == 2u);
+
+    // Previously acquired MessageLease objects remain 100% alive and readable after reload!
+    CHECK(leased_greeting.Generation() == 1u);
+    CHECK(leased_greeting.text == "こんにちは, {hero}!");
+    CHECK(leased_choice_yes.text == "はい");
+
+    // New lookups see the new immutable snapshot.
+    const MessageLease new_greeting = table.Lookup("dialogue.greeting");
+    REQUIRE(new_greeting.Valid());
+    CHECK(new_greeting.Generation() == 2u);
+    CHECK(new_greeting.text == "Reloaded!");
+    CHECK_FALSE(table.Lookup("dialogue.choice.yes").Valid());
+    CHECK(table.Lookup("dialogue.choice.no").text == "Stay");
+}
+
 } // namespace

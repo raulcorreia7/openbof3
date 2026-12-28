@@ -193,6 +193,118 @@ DesertStarCompass ComputeDesertCompass(const DesertNavState& nav) noexcept {
     return out;
 }
 
+namespace {
+
+constexpr i32 kDesertFixedCellShift = 8;
+constexpr i32 kDesertMoveScaleShift = 4; // 8-tick * 2 / 4096 -> 16/4096 = 1/256 cell step, scaled cleanly per step
+
+struct DesertDirectionOffset {
+    i32 dx = 0;
+    i32 dy = 0;
+};
+
+// Retail 16-way movement table (g_AreaDirectionOffsets in bof3-decomp area189_13.c).
+constexpr std::array<DesertDirectionOffset, 16> kDesertDirectionOffsets{{
+    {-2896, -2896},
+    {-1568, -3784},
+    {0, -4096},
+    {1568, -3784},
+    {2896, -2896},
+    {3784, -1568},
+    {4096, 0},
+    {3784, 1568},
+    {2896, 2896},
+    {1568, 3784},
+    {0, 4096},
+    {-1568, 3784},
+    {-2896, 2896},
+    {-3784, 1568},
+    {-4096, 0},
+    {-3784, -1568},
+}};
+
+// Retail encounter/camp return facing jitter table (g_AreaReturnFacingJitters in area189_13.c).
+constexpr std::array<i32, 4> kDesertReturnFacingJitters{{-1, 0, 1, 0}};
+constexpr i32 kDesertFixedFracMask = 0xFF;
+
+struct DesertTreasureSpot {
+    i32 cell_x = 0;
+    i32 cell_y = 0;
+    u16 flag_id = 0u;
+};
+
+// Retail 6 Desert of Death treasure flag coordinates (area189_13.c:955-972).
+constexpr std::array<DesertTreasureSpot, DesertConfig::kTreasureCount> kDesertTreasures{{
+    {.cell_x = 0x0B, .cell_y = 0x0F, .flag_id = 0x75u},
+    {.cell_x = 0x15, .cell_y = 0x11, .flag_id = 0x76u},
+    {.cell_x = 0x0C, .cell_y = 0x14, .flag_id = 0x8Bu},
+    {.cell_x = 0x10, .cell_y = 0x11, .flag_id = 0x8Cu},
+    {.cell_x = 0x1D, .cell_y = 0x17, .flag_id = 0x8Du},
+    {.cell_x = 0x14, .cell_y = 0x14, .flag_id = 0x8Eu},
+}};
+
+[[nodiscard]] i32 WrapDesertCoord(i32 value, i32 min_val, i32 max_val) noexcept {
+    const i32 span = max_val - min_val + 1;
+    if (span <= 0) return min_val;
+    i32 rel = (value - min_val) % span;
+    if (rel < 0) rel += span;
+    return min_val + rel;
+}
+
+void AdvanceDesertClockAndWater(DesertNavState& nav, u16 clock_advance) noexcept {
+    const u16 prev_clock = nav.clock;
+    const u32 next_clock = static_cast<u32>(nav.clock) + clock_advance;
+    const u32 day_wraps = next_clock / kDesert.day_length;
+    nav.days_elapsed = static_cast<u16>(nav.days_elapsed + day_wraps);
+    nav.clock = static_cast<u16>(next_clock % kDesert.day_length);
+
+    // Retail +8 transition water bonus when crossing day_tick (0x1E0) or day_length (0x3C0) with water > 0.
+    const bool crossed_day = (prev_clock < kDesert.day_tick) && (next_clock >= kDesert.day_tick);
+    const bool crossed_night = day_wraps > 0u;
+    if (nav.water > 0u) {
+        if (crossed_day) nav.water = static_cast<u16>(nav.water + kDesert.transition_water_bonus);
+        if (crossed_night) nav.water = static_cast<u16>(nav.water + kDesert.transition_water_bonus);
+    }
+
+    const DesertSkyPhase phase = ClassifyDesertSky(nav.clock);
+    const u16 drain = (phase == DesertSkyPhase::Day) ? kDesert.day_water_drain : kDesert.night_water_drain;
+    if (nav.water > drain) {
+        nav.water = static_cast<u16>(nav.water - drain);
+        nav.drain_counter = 0u;
+    } else if (nav.water > 0u) {
+        nav.water = 0u;
+        nav.drain_counter = 0u;
+    } else {
+        // Retail 4-HP / 1-fatigue dehydration cycle once water reserve is depleted.
+        if (nav.drain_counter >= kDesert.hp_drains_per_fatigue) {
+            ++nav.fatigue_hits;
+            nav.drain_counter = 0u;
+        } else {
+            ++nav.hp_drain_ticks;
+            ++nav.drain_counter;
+        }
+    }
+}
+
+void UpdateDesertTriggers(DesertNavState& nav, PsxPrimEmitter* emitter) {
+    u8 treasure_bit = 0u;
+    if (DesertTreasureFlagAt(nav.cell_x, nav.cell_y, &treasure_bit) != 0u) {
+        nav.treasure_flags_mask |= static_cast<u8>(1u << treasure_bit);
+    }
+    if (nav.cell_x >= kDesert.manmo_min_x && nav.cell_x <= kDesert.manmo_max_x && nav.cell_y <= kDesert.manmo_max_y) {
+        nav.manmo_triggered = true;
+    }
+    if (ClassifyDesertSky(nav.clock) == DesertSkyPhase::Night && emitter != nullptr) {
+        const DesertStarCompass compass = ComputeDesertCompass(nav);
+        EmitStarQuad(emitter, compass.north_star);
+        EmitStarQuad(emitter, compass.evening_star);
+        EmitStarQuad(emitter, compass.fake_star);
+        EmitStarQuad(emitter, compass.oasis_glow);
+    }
+}
+
+} // namespace
+
 StrView DesertDirectionsNote(bool fix_desert_notes) noexcept {
     if (fix_desert_notes) {
         return "Head North toward the North Star, then turn West toward the true Evening Star to reach the Oasis.";
@@ -200,35 +312,41 @@ StrView DesertDirectionsNote(bool fix_desert_notes) noexcept {
     return "Head East toward the North Star, then turn East again toward the Evening Star.";
 }
 
+u16 DesertTreasureFlagAt(i32 cell_x, i32 cell_y, u8* out_bit_index) noexcept {
+    for (usize i = 0u; i < kDesertTreasures.size(); ++i) {
+        if (kDesertTreasures[i].cell_x == cell_x && kDesertTreasures[i].cell_y == cell_y) {
+            if (out_bit_index != nullptr) *out_bit_index = static_cast<u8>(i);
+            return kDesertTreasures[i].flag_id;
+        }
+    }
+    return 0u;
+}
+
+u8 ApplyDesertFacingJitter(u8 facing16, u32 roll_0_to_3) noexcept {
+    const i32 jitter = kDesertReturnFacingJitters[roll_0_to_3 & 3u];
+    return static_cast<u8>((static_cast<i32>(facing16) + jitter) & kDesert.facing_mask);
+}
+
+void StepDesertFacingMove(DesertNavState& nav, u8 facing16, u16 clock_advance, PsxPrimEmitter* emitter) {
+    nav.facing = facing16 & kDesert.facing_mask;
+    const auto& offset = kDesertDirectionOffsets[nav.facing];
+    nav.pos_x_fixed += (offset.dx >> kDesertMoveScaleShift);
+    nav.pos_y_fixed += (offset.dy >> kDesertMoveScaleShift);
+    nav.cell_x = WrapDesertCoord(nav.pos_x_fixed >> kDesertFixedCellShift, kDesert.min_x, kDesert.max_x);
+    nav.cell_y = WrapDesertCoord(nav.pos_y_fixed >> kDesertFixedCellShift, kDesert.min_y, kDesert.max_y);
+    nav.pos_x_fixed = (nav.cell_x << kDesertFixedCellShift) | (nav.pos_x_fixed & kDesertFixedFracMask);
+    nav.pos_y_fixed = (nav.cell_y << kDesertFixedCellShift) | (nav.pos_y_fixed & kDesertFixedFracMask);
+    AdvanceDesertClockAndWater(nav, clock_advance);
+    UpdateDesertTriggers(nav, emitter);
+}
+
 void StepDesertNavigation(DesertNavState& nav, i32 dx, i32 dy, u16 clock_advance, PsxPrimEmitter* emitter) {
-    nav.cell_x = std::clamp(nav.cell_x + dx, kDesert.min_x, kDesert.max_x);
-    nav.cell_y = std::clamp(nav.cell_y + dy, kDesert.min_y, kDesert.max_y);
-
-    const u32 next_clock = static_cast<u32>(nav.clock) + clock_advance;
-    nav.days_elapsed = static_cast<u16>(nav.days_elapsed + (next_clock / kDesert.day_length));
-    nav.clock = static_cast<u16>(next_clock % kDesert.day_length);
-
-    const DesertSkyPhase phase = ClassifyDesertSky(nav.clock);
-    const u16 drain = (phase == DesertSkyPhase::Day) ? kDesert.day_water_drain : kDesert.night_water_drain;
-    if (nav.water > drain) {
-        nav.water = static_cast<u16>(nav.water - drain);
-    } else {
-        nav.water = 0u;
-        ++nav.fatigue_hits;
-        ++nav.hp_drain_ticks;
-    }
-
-    if (nav.cell_x >= kDesert.manmo_min_x && nav.cell_x <= kDesert.manmo_max_x && nav.cell_y <= kDesert.manmo_max_y) {
-        nav.manmo_triggered = true;
-    }
-
-    if (phase == DesertSkyPhase::Night && emitter != nullptr) {
-        const DesertStarCompass compass = ComputeDesertCompass(nav);
-        EmitStarQuad(emitter, compass.north_star);
-        EmitStarQuad(emitter, compass.evening_star);
-        EmitStarQuad(emitter, compass.fake_star);
-        EmitStarQuad(emitter, compass.oasis_glow);
-    }
+    nav.cell_x = WrapDesertCoord(nav.cell_x + dx, kDesert.min_x, kDesert.max_x);
+    nav.cell_y = WrapDesertCoord(nav.cell_y + dy, kDesert.min_y, kDesert.max_y);
+    nav.pos_x_fixed = nav.cell_x << kDesertFixedCellShift;
+    nav.pos_y_fixed = nav.cell_y << kDesertFixedCellShift;
+    AdvanceDesertClockAndWater(nav, clock_advance);
+    UpdateDesertTriggers(nav, emitter);
 }
 
 } // namespace bof3::story

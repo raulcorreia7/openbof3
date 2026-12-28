@@ -68,7 +68,7 @@ std::expected<std::vector<DirEntry>, VfsError> NameTable::List(std::string_view 
                 ++it;
                 continue;
             }
-            skip_key.assign(full.data(), prefix.size() + slash + 1u);
+            skip_key.assign(full.substr(0u, prefix.size() + slash + 1u));
             skip_key.back() = kAfterSlash;
             it = std::ranges::lower_bound(it, items.end(), skip_key, {}, proj);
         }

@@ -70,9 +70,9 @@ bool HasWarp(const ScenarioHost& host, Area area) {
 
 void RunBeat(const ScenarioProgram& prog, ScenarioHost& host, Area area, u16 x, u16 y, i32 expected_probe, u32 frames) {
     host.state.area_id = Id(area);
-    CHECK(prog.probe_position(host, x, y) == expected_probe);
+    CHECK(prog.Probe(host, x, y) == expected_probe);
     for (u32 i = 0u; i < frames; ++i) {
-        prog.on_frame(host);
+        prog.Tick(host);
     }
 }
 
@@ -180,7 +180,7 @@ void VerifyBossPhasesAndReplay(const BossEncounter& prog) {
 GameContent MakeStatusSpellContent() {
     GameContent content{};
     content.abilities.push_back(Ability{.name = "Sleep",
-                                        .id = 10u,
+                                        .id = bof3::battle::kAbilitySleep,
                                         .cost = 2u,
                                         .power = 0u,
                                         .elements = 0u,
@@ -188,7 +188,7 @@ GameContent MakeStatusSpellContent() {
                                         .flags = 1u << 2u,
                                         .ability_flags = 0u});
     content.abilities.push_back(Ability{.name = "Purify",
-                                        .id = 11u,
+                                        .id = bof3::battle::kAbilityPurify,
                                         .cost = 2u,
                                         .power = 0u,
                                         .elements = 0u,
@@ -196,7 +196,7 @@ GameContent MakeStatusSpellContent() {
                                         .flags = 0u,
                                         .ability_flags = 0u});
     content.abilities.push_back(Ability{.name = "Might",
-                                        .id = 12u,
+                                        .id = bof3::battle::kAbilityMight,
                                         .cost = 2u,
                                         .power = 0u,
                                         .elements = 0u,
@@ -204,7 +204,7 @@ GameContent MakeStatusSpellContent() {
                                         .flags = 0u,
                                         .ability_flags = 0u});
     content.abilities.push_back(Ability{.name = "Flare",
-                                        .id = 13u,
+                                        .id = 91u,
                                         .cost = 3u,
                                         .power = 18u,
                                         .elements = 1u,
@@ -224,10 +224,11 @@ TEST_CASE("RegisterChildhoodScenarios registers SCENA02..07 alongside Act 1") {
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
         CHECK(prog->scenario_id == id);
-        CHECK(prog->on_init != nullptr);
-        CHECK(prog->on_frame != nullptr);
-        CHECK(prog->probe_position != nullptr);
-        CHECK(prog->dispatch_state != nullptr);
+        CHECK_FALSE(prog->beats.empty());
+        CHECK(prog->on_init == nullptr);
+        CHECK(prog->on_frame == nullptr);
+        CHECK(prog->probe_position == nullptr);
+        CHECK(prog->dispatch_state == nullptr);
 
         std::array<char, kNameBufLen> name_buf{};
         std::snprintf(name_buf.data(), name_buf.size(), "scena%02u", id);
@@ -244,7 +245,7 @@ TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunya
     PsxPrimEmitter emitter;
     ScenarioHost host{};
     host.prim_emitter = &emitter;
-    s2->on_init(host);
+    s2->Init(host);
     CHECK(HasAction(host, ScenarioAction::Kind::PlayBgm));
 
     RunBeat(*s2, host, Area::McNeilManorArea, 54u, 82u, 0, 2u);
@@ -255,7 +256,7 @@ TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunya
     RunBeat(*s2, host, Area::McNeilManor, 60u, 26u, 1, 1u);
     CHECK_FALSE(host.HasFlag(StoryFlag::AmalgamDefeated));
     host.state.battle_busy = false;
-    s2->on_frame(host);
+    s2->Tick(host);
     CHECK(host.HasFlag(StoryFlag::AmalgamDefeated));
     CHECK(HasAction(host, ScenarioAction::Kind::StartBattle, Id(Encounter::Amalgam), true));
     CHECK(HasWarp(host, Area::McNeilVillage));
@@ -281,7 +282,7 @@ TEST_CASE("SCENA03 and SCENA04 drive Wyndia, Catacombs, Momo Tower, Dump, and Pl
 
     const auto* s3 = reg.Find(Chapter::Wyndia);
     REQUIRE(s3 != nullptr);
-    s3->on_init(host);
+    s3->Init(host);
     RunBeat(*s3, host, Area::WyndiaCastleBasement, 35u, 45u, 0, 2u);
     CHECK(host.HasFlag(StoryFlag::CastleEscaped));
     RunBeat(*s3, host, Area::WyndianCatacombs, 16u, 24u, 2, 2u);
@@ -294,7 +295,7 @@ TEST_CASE("SCENA03 and SCENA04 drive Wyndia, Catacombs, Momo Tower, Dump, and Pl
 
     const auto* s4 = reg.Find(Chapter::MomoTower);
     REQUIRE(s4 != nullptr);
-    s4->on_init(host);
+    s4->Init(host);
     RunBeat(*s4, host, Area::MomoTowerFirstFloor, 42u, 33u, 0, 2u);
     CHECK(host.HasFlag(StoryFlag::TowerEntered));
     CHECK(emitter.CellGetPalette(42u, 33u).value_or(0u) == kFxTrapPalette);
@@ -318,7 +319,7 @@ TEST_CASE("SCENA05 through SCENA07 drive Arena, Rhapala Lighthouse, and Angel To
 
     const auto* s5 = reg.Find(Chapter::Contest);
     REQUIRE(s5 != nullptr);
-    s5->on_init(host);
+    s5->Init(host);
     RunBeat(*s5, host, Area::ContestEmitaiFight, 53u, 7u, 1, 2u);
     CHECK(host.HasFlag(StoryFlag::EmitaiDefeated));
     RunBeat(*s5, host, Area::ContestGarrFight, 40u, 20u, 2, 2u);
@@ -330,7 +331,7 @@ TEST_CASE("SCENA05 through SCENA07 drive Arena, Rhapala Lighthouse, and Angel To
 
     const auto* s6 = reg.Find(Chapter::Rhapala);
     REQUIRE(s6 != nullptr);
-    s6->on_init(host);
+    s6->Init(host);
     RunBeat(*s6, host, Area::LighthouseInside, 22u, 18u, 1, 2u);
     CHECK(host.HasFlag(StoryFlag::BeaconLit));
     CHECK(emitter.CellGetPalette(22u, 18u).value_or(0u) == kFxBeaconPalette);
@@ -340,7 +341,7 @@ TEST_CASE("SCENA05 through SCENA07 drive Arena, Rhapala Lighthouse, and Angel To
 
     const auto* s7 = reg.Find(Chapter::AngelTower);
     REQUIRE(s7 != nullptr);
-    s7->on_init(host);
+    s7->Init(host);
     RunBeat(*s7, host, Area::AngelTowerLower, 30u, 24u, 2, 2u);
     CHECK(host.HasFlag(StoryFlag::TowerDoorOpened));
     CHECK(emitter.CellGetPalette(30u, 24u).value_or(0u) == kFxSealPalette);
@@ -666,14 +667,77 @@ TEST_CASE("area130 Shisu cooking and area189 Desert of Death compass match retai
     nav.water = 1u;
     StepDesertNavigation(nav, 0, 0, kDesertStepClockDelta, &emitter);
     CHECK(nav.water == 0u);
+    CHECK(nav.hp_drain_ticks == 0u);
+    CHECK(nav.fatigue_hits == 0u);
+    // Retail 4-HP / 1-fatigue dehydration cycle once dry.
+    for (u32 i = 0u; i < 4u; ++i) StepDesertNavigation(nav, 0, 0, 1u, nullptr);
+    CHECK(nav.hp_drain_ticks == 4u);
+    CHECK(nav.fatigue_hits == 0u);
+    StepDesertNavigation(nav, 0, 0, 1u, nullptr);
     CHECK(nav.fatigue_hits == 1u);
-    CHECK(nav.hp_drain_ticks == 1u);
+
+    // +8 transition water bonus on day/night boundary when water > 0.
+    DesertNavState trans{};
+    trans.clock = static_cast<u16>(kDesert.day_tick - 1u);
+    trans.water = 50u;
+    StepDesertNavigation(trans, 0, 0, 1u, nullptr);
+    CHECK(trans.water == static_cast<u16>(50u + kDesert.transition_water_bonus - kDesert.day_water_drain));
+
+    // Toroidal wrap, 16-way movement, 6 treasure flags, facing jitter, and fix_desert_notes toggle.
+    DesertNavState wrap{};
+    wrap.cell_x = kDesert.min_x;
+    StepDesertNavigation(wrap, -1, 0, 1u, nullptr);
+    CHECK(wrap.cell_x == kDesert.max_x);
+    StepDesertFacingMove(wrap, 2u, 1u, nullptr); // North (16-way)
+    CHECK(wrap.facing == 2u);
+    CHECK(DesertTreasureFlagAt(0x0B, 0x0F) == 0x75u);
+    CHECK(DesertTreasureFlagAt(0x14, 0x14) == 0x8Eu);
+    wrap.cell_x = 0x0B;
+    wrap.cell_y = 0x0F;
+    StepDesertNavigation(wrap, 0, 0, 1u, nullptr);
+    CHECK((wrap.treasure_flags_mask & 1u) != 0u);
+    CHECK(ApplyDesertFacingJitter(0u, 0u) == 15u);
+    CHECK(ApplyDesertFacingJitter(0u, 2u) == 1u);
+    CHECK(DesertDirectionsNote(false) != DesertDirectionsNote(true));
+    CHECK(DesertDirectionsNote(true).find("North") != StrView::npos);
+
+    // DesertOfDeath state persists across Area::DesertOfDeath ticks in AreaScriptContext.
+    ProgramRegistry<AreaProgram> adult_reg;
+    RegisterAdultAreas(adult_reg);
+    const auto* desert_area = adult_reg.Find(Area::DesertOfDeath);
+    REQUIRE(desert_area != nullptr);
+    AreaScriptContext dctx{.area_id = Id(Area::DesertOfDeath), .prim_emitter = &emitter};
+    desert_area->Enter(dctx);
+    CHECK(dctx.desert_nav.initialized);
+    const u16 water_start = dctx.desert_nav.water;
+    desert_area->Tick(dctx);
+    desert_area->Tick(dctx);
+    CHECK(dctx.desert_nav.clock == 2u);
+    CHECK(dctx.desert_nav.water == water_start - 2u * kDesert.night_water_drain);
 
     nav.cell_x = kDesert.manmo_min_x;
     nav.cell_y = kDesert.manmo_max_y;
     StepDesertNavigation(nav, 0, 0, kDesert.day_length, &emitter);
     CHECK(nav.manmo_triggered);
     CHECK(nav.days_elapsed >= 1u);
+
+    // Myria overlay part preservation: parts[3] (overlay_layer=true) stays inactive in phase 1 and activates in phase
+    // 2+.
+    ProgramRegistry<boss::BossEncounter> boss_reg;
+    boss::RegisterAllBosses(boss_reg);
+    const auto* myria = boss_reg.Find(55u);
+    REQUIRE(myria != nullptr);
+    CHECK(myria->part_count == 4u);
+    CHECK(myria->parts[3].overlay_layer);
+    boss::BossState myria_ctx{};
+    myria->on_init(*myria, myria_ctx);
+    myria->on_tick(*myria, myria_ctx);
+    CHECK(myria_ctx.phase_tier == 1u);
+    CHECK_FALSE(myria_ctx.parts[3].alive); // Overlay part must NOT be alive in phase 1
+    myria_ctx.parts[2].hp = myria_ctx.parts[2].max_hp / 2;
+    myria->on_tick(*myria, myria_ctx);
+    CHECK(myria_ctx.phase_tier >= 2u);
+    CHECK(myria_ctx.parts[3].alive); // Overlay activates in phase 2+
 }
 
 TEST_CASE("All 124/124 retail bmagic overlays register, hit on schedule, and replay deterministically") {
@@ -1174,13 +1238,13 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
     const BattlerId foe = SpawnBattler(roster, false, 0u, 120, 20, 16, 10, 10, 12, 50u, 0u, 8);
     roster.Find(foe)->vitals.hp = 40;
 
-    Enemy foe_def{.name = "MageGoblin", .id = 50u, .hp = 120, .ap = 20u, .skills = {13u}};
+    Enemy foe_def{.name = "MageGoblin", .id = 50u, .hp = 120, .ap = 20u, .skills = {91u}};
     foe_def.tactics.skills = {0u, 0u, 0u, 0u};
     Tactics low_hp_rx{};
     low_hp_rx.condition = 1u;
     low_hp_rx.value = 50u;
     low_hp_rx.pattern = 0x00u;
-    low_hp_rx.skills = {13u, 13u, 13u, 13u};
+    low_hp_rx.skills = {91u, 91u, 91u, 91u};
     foe_def.reactions.push_back(low_hp_rx);
 
     const std::array<BattlerId, 1> allies{peco};
@@ -1193,8 +1257,9 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
     bool slept = false;
     for (i32 i = 0; i < 16 && !slept; ++i) {
         slept = CombatResolver::ResolveMagic(
-                    roster, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = 10u, .target = foe},
-                    allies, enemies, FormationId::Normal, opts, rng)
+                    roster, &content, peco,
+                    CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilitySleep, .target = foe}, allies,
+                    enemies, FormationId::Normal, opts, rng)
                     .status_applied;
     }
     REQUIRE(slept);
@@ -1204,16 +1269,17 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
     CHECK((roster.Find(foe)->ailments.mask & kBattleStatusSleeping) == 0u);
 
     const i64 pwr_before = roster.Find(peco)->stats.power;
-    CHECK(CombatResolver::ResolveMagic(roster, &content, peco,
-                                       CommandChoice{.kind = ActionKind::Ability, .action_id = 12u, .target = peco},
-                                       allies, enemies, FormationId::Normal, opts, rng)
+    CHECK(CombatResolver::ResolveMagic(
+              roster, &content, peco,
+              CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityMight, .target = peco}, allies, enemies,
+              FormationId::Normal, opts, rng)
               .buff_applied);
     CHECK(roster.Find(peco)->stats.power > pwr_before);
 
     roster.Find(peco)->ailments.mask = kBattleStatusPoisoned | kBattleStatusBlind;
-    (void)CombatResolver::ResolveMagic(roster, &content, peco,
-                                       CommandChoice{.kind = ActionKind::Ability, .action_id = 11u, .target = peco},
-                                       allies, enemies, FormationId::Normal, opts, rng);
+    (void)CombatResolver::ResolveMagic(
+        roster, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityPurify, .target = peco},
+        allies, enemies, FormationId::Normal, opts, rng);
     CHECK(roster.Find(peco)->ailments.mask == 0u);
 
     TurnScheduler scheduler{};
@@ -1239,7 +1305,7 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
                                             .rng = rng,
                                             .enemy_defs = enemy_defs});
         cast_flare = cast_flare ||
-                     (out.acted_actor == foe && out.acted_kind == ActionKind::Ability && out.acted_ability_id == 13u);
+                     (out.acted_actor == foe && out.acted_kind == ActionKind::Ability && out.acted_ability_id == 91u);
         round_ended = out.round_finished;
     }
     CHECK(cast_flare);
@@ -1283,7 +1349,7 @@ TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, s
     GameContent content{};
     Ability heal_ab{};
     heal_ab.name = "Heal All";
-    heal_ab.id = 1u;
+    heal_ab.id = kAbilityHeal;
     heal_ab.cost = 4u;
     heal_ab.power = 30u;
     heal_ab.flags = 1u;
@@ -1291,7 +1357,7 @@ TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, s
 
     Ability prot_ab{};
     prot_ab.name = "Protect All";
-    prot_ab.id = 2u;
+    prot_ab.id = kAbilityProtect;
     prot_ab.cost = 4u;
     content.abilities.push_back(std::move(prot_ab));
 
@@ -1308,8 +1374,9 @@ TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, s
 
     // 1. AoE Heal heals allies and leaves enemy HP untouched.
     const auto heal_out = CombatResolver::ResolveMagic(
-        roster, &content, nina, CommandChoice{.kind = ActionKind::Ability, .action_id = 1u, .target_all = true}, allies,
-        enemies, FormationId::Normal, CombatOptions{}, rng);
+        roster, &content, nina,
+        CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityHeal, .target_all = true}, allies, enemies,
+        FormationId::Normal, CombatOptions{}, rng);
     CHECK(heal_out.healed);
     CHECK(roster.Find(ryu)->vitals.hp > 40);
     CHECK(roster.Find(nina)->vitals.hp > 40);
@@ -1319,8 +1386,9 @@ TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, s
     const i64 ryu_def_before = roster.Find(ryu)->stats.defense;
     const i64 foe_def_before = roster.Find(foe)->stats.defense;
     const auto buff_out = CombatResolver::ResolveMagic(
-        roster, &content, nina, CommandChoice{.kind = ActionKind::Ability, .action_id = 2u, .target_all = true}, allies,
-        enemies, FormationId::Normal, CombatOptions{}, rng);
+        roster, &content, nina,
+        CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityProtect, .target_all = true}, allies, enemies,
+        FormationId::Normal, CombatOptions{}, rng);
     CHECK(buff_out.buff_applied);
     CHECK(roster.Find(ryu)->stats.defense > ryu_def_before);
     CHECK(roster.Find(foe)->stats.defense == foe_def_before);
@@ -1383,6 +1451,71 @@ TEST_CASE("ProgramRegistry program entries own their names after temporary sourc
     CHECK(spells_reg.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
     CHECK(bosses.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
     CHECK(presets.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+}
+
+TEST_CASE("Table chapters execute runtime-edited ScenarioProgram::beats and expose script_hook_id/userdata") {
+    ProgramRegistry<ScenarioProgram> reg;
+    RegisterChildhoodScenarios(reg);
+    auto* s2 = reg.FindMutable(Chapter::McNeilManor);
+    REQUIRE(s2 != nullptr);
+    REQUIRE(s2->beats.size() >= 4u);
+
+    // Move beat 0's trigger cell and append a brand new mod beat at runtime.
+    s2->beats[0].trigger = Cell{11u, 22u};
+    s2->beats[0].script_hook_id = "mod.beat.manor_entry"_id;
+    s2->beats.push_back(ScenarioBeatSpec{
+        .step = 9u,
+        .trigger_area = Area::McNeilVillage,
+        .trigger = {7u, 8u},
+        .completion_flag = StoryFlag::HideSeekCleared,
+        .warp_area = Area::WyndiaLower,
+        .warp = {3u, 4u},
+        .script_hook_id = "mod.beat.bonus_warp"_id,
+    });
+    u32 hook_cookie = 42u;
+    s2->script_hook_id = "mod.scenario.scena02"_id;
+    s2->userdata = &hook_cookie;
+
+    ScenarioHost host{};
+    s2->Init(host);
+    CHECK(host.program == s2);
+    CHECK(host.program->script_hook_id == "mod.scenario.scena02"_id);
+    CHECK(host.program->userdata == &hook_cookie);
+
+    // Old frozen coordinate no longer triggers; edited coordinate triggers beat 0.
+    host.state.area_id = Id(Area::McNeilManorArea);
+    CHECK(s2->Probe(host, 54u, 82u) == -1);
+    CHECK(s2->Probe(host, 11u, 22u) == 0);
+    s2->Tick(host);
+    s2->Tick(host);
+    CHECK(host.HasFlag(StoryFlag::ManorApproach));
+
+    // Appended runtime beat triggers and executes cleanly.
+    const i32 bonus_idx = static_cast<i32>(s2->beats.size() - 1u);
+    host.state.area_id = Id(Area::McNeilVillage);
+    CHECK(s2->Probe(host, 7u, 8u) == bonus_idx);
+    s2->Tick(host);
+    CHECK(host.HasFlag(StoryFlag::HideSeekCleared));
+    CHECK(HasWarp(host, Area::WyndiaLower));
+
+    // AreaProgram, BossEncounter, and SpellProgram also preserve optional script_hook_id and userdata.
+    AreaProgram area_prog{
+        .area_id = 500u, .name = "mod_area", .script_hook_id = "mod.area.hook"_id, .userdata = &hook_cookie};
+    AreaScriptContext actx{};
+    area_prog.Enter(actx);
+    REQUIRE(actx.program == &area_prog);
+    CHECK(actx.program->script_hook_id == "mod.area.hook"_id);
+    CHECK(actx.program->userdata == &hook_cookie);
+
+    boss::BossEncounter boss_prog{
+        .boss_id = 500u, .name = "mod_boss", .script_hook_id = "mod.boss.hook"_id, .userdata = &hook_cookie};
+    CHECK(boss_prog.script_hook_id == "mod.boss.hook"_id);
+    CHECK(boss_prog.userdata == &hook_cookie);
+
+    spells::SpellProgram spell_prog{
+        .magic_id = 500u, .name = "mod_spell", .script_hook_id = "mod.spell.hook"_id, .userdata = &hook_cookie};
+    CHECK(spell_prog.script_hook_id == "mod.spell.hook"_id);
+    CHECK(spell_prog.userdata == &hook_cookie);
 }
 
 } // namespace

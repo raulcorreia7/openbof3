@@ -42,6 +42,7 @@ struct StatusFade {
     };
 
     static constexpr u32 kDefaultPoisonMask = 0x80u;
+    static constexpr u16 kAutoRecoverableStatusMask = static_cast<u16>((1u << 5u) | (1u << 6u)); // Confused | Sleeping
     static constexpr Palette kDefaultPoisonPalette{-6, -10, 0, 0};
     static constexpr usize kRecoveryChanceSlots = 4u;
     static constexpr usize kRecoveryPenaltySlots = 8u;
@@ -166,6 +167,20 @@ struct StatusFade {
 
     [[nodiscard]] constexpr bool RecoveryPasses(u32 resistance, i32 roll) const noexcept {
         return recovery_success(resistance, roll, *this);
+    }
+
+    // Retail Battle_RecoverParty/Enemy* auto-recovers ONLY Sleep and Confusion.
+    [[nodiscard]] static constexpr bool IsAutoRecoverableStatus(u16 status_bit) noexcept {
+        return (status_bit & kAutoRecoverableStatusMask) != 0u &&
+               (status_bit & static_cast<u16>(~kAutoRecoverableStatusMask)) == 0u;
+    }
+
+    // Retail Battle_RollStatusRecovery: counter==0 never recovers; otherwise passes if EITHER
+    // the turn-counter percentage roll OR the status-resistance 10000-scale roll succeeds (||, not &&).
+    [[nodiscard]] constexpr bool RollRecovery(u32 counter, u32 resistance, i32 chance_roll,
+                                              i32 resist_roll) const noexcept {
+        if (counter == 0u) return false;
+        return ChancePasses(counter, chance_roll) || RecoveryPasses(resistance, resist_roll);
     }
 
     [[nodiscard]] constexpr u32 RecoveryPenalty(u32 resistance) const noexcept {

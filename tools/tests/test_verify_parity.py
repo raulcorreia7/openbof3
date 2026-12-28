@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -18,10 +19,21 @@ REPLAY_TOOLS = Path(__file__).resolve().parents[2] / "games/bof3/tools"
 if str(REPLAY_TOOLS) not in sys.path:
     sys.path.insert(0, str(REPLAY_TOOLS))
 import image_trace
-from parity.checks import compare_audio, compare_oracle_traces
+from parity.checks import (
+    DiffOracle,
+    check_scenario_coverage,
+    compare_audio,
+    compare_oracle_traces,
+)
 from parity.cli import main as parity_main
 from parity.png import encode_png_rgba
 from parity.route import Route, expand_reference_route
+from parity.runners import (
+    PINNED_DECOMP_REVISION,
+    DecompReferenceConfig,
+    resolve_decomp_reference_config,
+    run_decomp_reference,
+)
 from replay_runner import trial as replay_trial
 from replay_runner.audit import audit_captures
 from replay_runner.cli import main as replay_main
@@ -691,38 +703,537 @@ class ParityTest(unittest.TestCase):
         encode_png_rgba(right, 640, 480, pixels)
         self.assertEqual(parity_main(args), 1)
 
-    def test_compare_oracle_traces_exact_and_float_tolerance(self):
-        ref = [
-            {"rng": 11, "area": "area024", "party_hp": [40], "x": 10.0, "z": 20.0},
-            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.5, "z": 20.0},
-        ]
-        # Exact match and small float drift within epsilon both pass.
-        close = [
-            ref[0],
-            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.505, "z": 19.995},
-        ]
-        self.assertTrue(compare_oracle_traces(ref, ref)["ok"])
-        self.assertTrue(compare_oracle_traces(ref, close, pos_eps=0.01)["ok"])
+    @staticmethod
+    def _ps1_lcg(state: int, draws: int = 1) -> int:
+        cur = state & 0xFFFFFFFF
+        for _ in range(draws):
+            cur = (cur * 0x41C64E6D + 12345) & 0xFFFFFFFF
+        return cur
 
-        # Float drift above epsilon fails at the divergent tick.
-        drift = [
-            ref[0],
-            {"rng": 22, "area": "area024", "party_hp": [32], "x": 10.6, "z": 20.0},
+    def _build_act1_slice_trace(
+        self,
+        *,
+        provenance: str,
+        seed: int = 0x13572468,
+        extra_draw_at_tick: int | None = None,
+    ) -> list[dict]:
+        steps = [
+            (0, "boot", "boot_init", "exe/boot", 1, 0.0, 0.0),
+            (120, "dauna", "dauna_mine_enter", "area024", 2, 10.0, 20.0),
+            (240, "battle", "dauna_battle_turn_1", "battle", 3, 10.0, 20.0),
+            (360, "world_map", "world_map_travel", "world00", 2, 42.5, -18.25),
+            (480, "cedar_woods", "cedar_woods_enter", "area005", 1, 64.0, 12.0),
         ]
-        diff = compare_oracle_traces(ref, drift, pos_eps=0.01)
+        state = seed
+        calls = 0
+        rows: list[dict] = []
+        for tick, stage, action, area, draws, pos_x, pos_z in steps:
+            actual_draws = draws + (1 if extra_draw_at_tick == tick else 0)
+            state = self._ps1_lcg(state, actual_draws)
+            calls += actual_draws
+            rows.append(
+                {
+                    "tick": tick,
+                    "stage": stage,
+                    "scene_mode": stage,
+                    "action": action,
+                    "area": area,
+                    "rng_state": state,
+                    "rng_calls": calls,
+                    "party_hp": [40],
+                    "x": pos_x,
+                    "z": pos_z,
+                    "units": {"position": "world", "angle": "rad"},
+                    "provenance": provenance,
+                }
+            )
+        return rows
+
+    def _build_save_load_resume_trace(
+        self,
+        *,
+        provenance: str,
+        seed: int = 0xCAFEBABE,
+        corrupt_resume_hp: bool = False,
+    ) -> list[dict]:
+        steps = [
+            (10, "save", "camp_save_slot_1", "area033", 1, 120, 0xABCD1234),
+            (20, "load", "title_load_slot_1", "title", 1, 120, 0xABCD1234),
+            (
+                30,
+                "resume",
+                "camp_resume_after_load",
+                "area033",
+                2,
+                119 if corrupt_resume_hp else 120,
+                0xABCD1234,
+            ),
+        ]
+        state = seed
+        calls = 0
+        rows: list[dict] = []
+        for tick, stage, action, area, draws, hp, save_crc in steps:
+            state = self._ps1_lcg(state, draws)
+            calls += draws
+            rows.append(
+                {
+                    "tick": tick,
+                    "stage": stage,
+                    "scene_mode": stage,
+                    "action": action,
+                    "area": area,
+                    "rng_state": state,
+                    "rng_calls": calls,
+                    "party_hp": [hp],
+                    "save_slot": 1,
+                    "save_crc": save_crc,
+                    "provenance": provenance,
+                }
+            )
+        return rows
+
+    def test_compare_oracle_traces_distinct_provenance_and_float_tolerance(self):
+        ref = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        cand = self._build_act1_slice_trace(provenance="openbof-v1@candidate")
+        # Distinct reference vs candidate with small float drift within epsilon passes.
+        cand_close = [dict(row) for row in cand]
+        cand_close[1]["x"] = 10.005
+        cand_close[1]["z"] = 19.995
+        exact_res = compare_oracle_traces(ref, cand)
+        self.assertTrue(exact_res["ok"], exact_res)
+        self.assertEqual(exact_res["status"], "PASS")
+        self.assertIsNone(exact_res["first_divergence"])
+        self.assertTrue(compare_oracle_traces(ref, cand_close, pos_eps=0.01)["ok"])
+
+        # Self-comparison and identical provenance are rejected by default.
+        self_obj = compare_oracle_traces(ref, ref)
+        self.assertFalse(self_obj["ok"])
+        self.assertEqual(self_obj["first_divergence"]["field"], "provenance")
+        same_prov = compare_oracle_traces(ref, [dict(row) for row in ref])
+        self.assertFalse(same_prov["ok"])
+        self.assertEqual(same_prov["first_divergence"]["field"], "provenance")
+        # Explicit self_determinism=True allows two independent traces with same provenance,
+        # while still refusing to compare the exact same list object against itself.
+        self.assertTrue(
+            compare_oracle_traces(
+                ref, [dict(row) for row in ref], self_determinism=True
+            )["ok"]
+        )
+        self.assertFalse(compare_oracle_traces(ref, ref, self_determinism=True)["ok"])
+
+        # Float drift above epsilon fails with exact (tick, action, field, ref, cand).
+        cand_drift = [dict(row) for row in cand]
+        cand_drift[1]["x"] = 10.25
+        diff = compare_oracle_traces(ref, cand_drift, pos_eps=0.01)
         self.assertFalse(diff["ok"])
-        self.assertEqual(diff["first_divergent_tick"], 1)
-        self.assertEqual(diff["mismatches"][0]["field"], "x")
+        self.assertEqual(
+            diff["first_divergence"],
+            {
+                "tick": 120,
+                "action": "dauna_mine_enter",
+                "field": "x",
+                "reference_value": 10.0,
+                "candidate_value": 10.25,
+            },
+        )
 
-        # Exact-key divergence fails immediately at tick 0.
-        bad_rng = [
-            {"rng": 99, "area": "area024", "party_hp": [40], "x": 10.0, "z": 20.0},
-            ref[1],
-        ]
-        diff2 = compare_oracle_traces(ref, bad_rng)
-        self.assertFalse(diff2["ok"])
-        self.assertEqual(diff2["first_divergent_tick"], 0)
-        self.assertEqual(diff2["mismatches"][0]["field"], "rng")
+    def test_compare_oracle_traces_rejects_empty_and_fallback_rows(self):
+        ref = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        cand = self._build_act1_slice_trace(provenance="openbof-v1@candidate")
+
+        # Empty traces must NEVER pass.
+        for label, left, right in (
+            ("both_empty", [], []),
+            ("ref_empty", [], cand),
+            ("cand_empty", ref, []),
+        ):
+            with self.subTest(empty=label):
+                res = compare_oracle_traces(left, right)
+                self.assertFalse(res["ok"])
+                self.assertEqual(res["status"], "FAIL")
+                self.assertEqual(res["first_divergence"]["field"], "trace")
+
+        # Synthetic fallback markers must always be rejected.
+        for label, mutate in (
+            ("fallback_bool", lambda rows: rows[1].update({"fallback": True})),
+            ("source_fallback", lambda rows: rows[2].update({"source": "fallback"})),
+            ("source_synthetic", lambda rows: rows[0].update({"source": "synthetic"})),
+            (
+                "seed_xor_tick_sequence",
+                lambda rows: [
+                    row.update({"rng_state": 4242 ^ row["tick"]}) for row in rows
+                ],
+            ),
+            (
+                "headless_physics_fallback_shape",
+                lambda rows: rows.__setitem__(
+                    0,
+                    {
+                        "tick": 0,
+                        "rng": 4242,
+                        "physics_hash": 0,
+                        "body_y": 0.0,
+                        "provenance": "openbof-v1@candidate",
+                    },
+                ),
+            ),
+        ):
+            with self.subTest(fallback=label):
+                bad_cand = [dict(row) for row in cand]
+                mutate(bad_cand)
+                res = compare_oracle_traces(ref, bad_cand)
+                self.assertFalse(res["ok"], f"{label} unexpectedly passed: {res}")
+
+        # Single-row seed ^ tick fallback with explicit seed metadata is also rejected.
+        single_ref = [dict(ref[1])]
+        single_cand = [dict(cand[1], rng_state=4242 ^ cand[1]["tick"])]
+        res_single = compare_oracle_traces(
+            single_ref,
+            single_cand,
+            reference_meta={"provenance": "ref-trace", "seed": 4242},
+            candidate_meta={"provenance": "cand-trace", "seed": 4242},
+        )
+        self.assertFalse(res_single["ok"])
+        self.assertEqual(res_single["first_divergence"]["field"], "rng_state")
+
+    def test_compare_oracle_traces_rejects_missing_mandatory_fields_nan_and_units(self):
+        ref = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        cand = self._build_act1_slice_trace(provenance="openbof-v1@candidate")
+
+        for label, mutator, expected_field in (
+            ("missing_tick", lambda r: r[0].pop("tick"), "tick"),
+            ("bool_tick", lambda r: r[0].update({"tick": True}), "tick"),
+            ("negative_tick", lambda r: r[0].update({"tick": -1}), "tick"),
+            (
+                "missing_rng",
+                lambda r: (r[1].pop("rng_state"), r[1].pop("rng_calls")),
+                "rng_state",
+            ),
+            ("bool_rng_state", lambda r: r[1].update({"rng_state": True}), "rng_state"),
+            (
+                "missing_scene_mode",
+                lambda r: (r[2].pop("scene_mode"), r[2].pop("area")),
+                "scene_mode",
+            ),
+            (
+                "empty_scene_mode",
+                lambda r: (r[2].update({"scene_mode": ""}), r[2].pop("area")),
+                "scene_mode",
+            ),
+            ("missing_provenance", lambda r: r[0].pop("provenance"), "provenance"),
+            ("nan_float", lambda r: r[1].update({"x": float("nan")}), "x"),
+            ("inf_float", lambda r: r[1].update({"z": float("inf")}), "z"),
+            ("bool_float", lambda r: r[1].update({"x": True}), "x"),
+            (
+                "disagreed_units",
+                lambda r: r[1].update(
+                    {"units": {"position": "ps1_fixed", "angle": "deg"}}
+                ),
+                "units",
+            ),
+            ("missing_units_one_side", lambda r: r[1].pop("units"), "units"),
+        ):
+            with self.subTest(case=label):
+                bad_cand = [dict(row) for row in cand]
+                mutator(bad_cand)
+                res = compare_oracle_traces(ref, bad_cand)
+                self.assertFalse(res["ok"], f"{label} unexpectedly passed: {res}")
+                self.assertEqual(res["first_divergence"]["field"], expected_field)
+
+    def test_compare_oracle_traces_detects_tick_id_mismatches(self):
+        ref = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        cand = self._build_act1_slice_trace(provenance="openbof-v1@candidate")
+
+        # Candidate drops tick 240: must pinpoint tick=240 rather than zipping tick 360 to 240.
+        skipped = [row for row in cand if row["tick"] != 240]
+        res_skip = compare_oracle_traces(ref, skipped)
+        self.assertFalse(res_skip["ok"])
+        self.assertEqual(
+            res_skip["first_divergence"],
+            {
+                "tick": 240,
+                "action": "dauna_battle_turn_1",
+                "field": "tick",
+                "reference_value": 240,
+                "candidate_value": None,
+            },
+        )
+
+        # Candidate shifts all tick IDs by +1: must fail immediately at tick=0.
+        shifted = [dict(row, tick=row["tick"] + 1) for row in cand]
+        res_shift = compare_oracle_traces(ref, shifted)
+        self.assertFalse(res_shift["ok"])
+        self.assertEqual(res_shift["first_divergence"]["tick"], 0)
+        self.assertEqual(res_shift["first_divergence"]["field"], "tick")
+
+        # Duplicate and backwards tick IDs inside a trace are rejected.
+        dup = [dict(row) for row in cand]
+        dup[2]["tick"] = dup[1]["tick"]
+        self.assertFalse(compare_oracle_traces(ref, dup)["ok"])
+        backwards = [dict(row) for row in cand]
+        backwards[2]["tick"] = backwards[1]["tick"] - 1
+        self.assertFalse(compare_oracle_traces(ref, backwards)["ok"])
+
+    def test_one_draw_rng_perturbation_negative_control(self):
+        """A single extra RNG draw must be pinpointed to exact (action, tick, field)."""
+        ref = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        perturbed = self._build_act1_slice_trace(
+            provenance="openbof-v1@candidate", extra_draw_at_tick=240
+        )
+
+        # Both traces cover the full Act 1 vertical slice.
+        self.assertTrue(check_scenario_coverage(ref, "act1_vertical_slice")["ok"])
+        self.assertTrue(check_scenario_coverage(perturbed, "act1_vertical_slice")["ok"])
+
+        diff = compare_oracle_traces(ref, perturbed)
+        self.assertFalse(diff["ok"])
+        self.assertEqual(diff["first_divergent_tick"], 240)
+        self.assertEqual(
+            diff["first_divergence"],
+            {
+                "tick": 240,
+                "action": "dauna_battle_turn_1",
+                "field": "rng_state",
+                "reference_value": ref[2]["rng_state"],
+                "candidate_value": perturbed[2]["rng_state"],
+            },
+        )
+        by_field = {m["field"]: m for m in diff["mismatches"]}
+        self.assertIn("rng_calls", by_field)
+        self.assertEqual(by_field["rng_calls"]["tick"], 240)
+        self.assertEqual(by_field["rng_calls"]["action"], "dauna_battle_turn_1")
+        self.assertEqual(by_field["rng_calls"]["reference_value"], 6)
+        self.assertEqual(by_field["rng_calls"]["candidate_value"], 7)
+
+    def test_decomp_reference_runner_skipped_live_and_captured_ci_modes(self):
+        # 1. Unavailable reference coverage is explicitly SKIPPED (never silently PASS).
+        env_clean = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("BOF3_DECOMP_") and k != "BOF3_DISC"
+        }
+        with patch.dict(os.environ, env_clean, clear=True):
+            cfg = resolve_decomp_reference_config(scenario="act1_vertical_slice")
+            self.assertEqual(cfg.pinned_revision, PINNED_DECOMP_REVISION)
+            skipped = run_decomp_reference(cfg, self.out / "skip_run")
+            self.assertEqual(skipped["status"], "SKIPPED")
+            self.assertFalse(skipped["ok"])
+            self.assertTrue(skipped["skipped"])
+
+            cand_path = self.out / "cand_act1.jsonl"
+            cand_rows = self._build_act1_slice_trace(provenance="openbof-v1@candidate")
+            cand_path.write_text(
+                "".join(json.dumps(row) + "\n" for row in cand_rows), encoding="utf-8"
+            )
+            skip_out = self.out / "cli_skip"
+            cli_args = [
+                "--out",
+                str(skip_out),
+                "--oracle-scenario",
+                "act1_vertical_slice",
+                "--candidate-oracle-trace",
+                str(cand_path),
+            ]
+            self.assertEqual(parity_main([*cli_args, "--strict"]), 1)
+            skip_summary = json.loads((skip_out / "summary.json").read_text())
+            self.assertEqual(skip_summary["status"], "SKIPPED")
+            self.assertFalse(skip_summary["ok"])
+            self.assertEqual(skip_summary["oracle_parity"]["status"], "SKIPPED")
+            self.assertEqual(parity_main([*cli_args, "--strict", "--allow-skipped"]), 0)
+
+        # 2. Pinned revision mismatch in bof3-decomp repo fails closed (not SKIPPED).
+        fake_repo = self.out / "fake_decomp_repo"
+        fake_repo.mkdir()
+        with patch.object(
+            subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(["git"], 0, "deadbeef0000\n", ""),
+        ):
+            bad_rev = run_decomp_reference(
+                DecompReferenceConfig(repo_dir=fake_repo), self.out / "bad_rev"
+            )
+        self.assertEqual(bad_rev["status"], "FAIL")
+        self.assertFalse(bad_rev["skipped"])
+        self.assertIn(PINNED_DECOMP_REVISION, bad_rev["reason"])
+
+        # 3. Live isolated native reference driver passes pinned revision, build flags,
+        # hooks, data, and input sequence and produces verified provenance.
+        fake_driver = self.out / "decomp_driver"
+        fake_driver.write_text("#!/bin/sh\n", encoding="utf-8")
+        fake_data = self.out / "game.bin"
+        fake_data.write_bytes(b"data")
+        fake_input = self.out / "act1.input"
+        fake_input.write_text("boot\ndauna\nbattle\nworld_map\ncedar_woods\n")
+        ref_rows = self._build_act1_slice_trace(
+            provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+        )
+        seen_cmds: list[list[str]] = []
+
+        def fake_driver_run(cmd, **kwargs):
+            seen_cmds.append(list(cmd))
+            if cmd[0] == "git":
+                return subprocess.CompletedProcess(
+                    cmd, 0, f"{PINNED_DECOMP_REVISION}abcdef123456\n", ""
+                )
+            trace_dst = Path(cmd[cmd.index("--oracle-trace") + 1])
+            trace_dst.write_text(
+                "".join(json.dumps(row) + "\n" for row in ref_rows), encoding="utf-8"
+            )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch.object(subprocess, "run", side_effect=fake_driver_run):
+            live_res = run_decomp_reference(
+                DecompReferenceConfig(
+                    driver_bin=fake_driver,
+                    repo_dir=fake_repo,
+                    build_flags=("MATCHING=0", "NATIVE=1"),
+                    hooks=("oracle_trace", "rng_audit"),
+                    data_path=fake_data,
+                    input_sequence=fake_input,
+                    scenario="act1_vertical_slice",
+                    seed=42,
+                    frames=480,
+                ),
+                self.out / "live_ref",
+            )
+        self.assertEqual(live_res["status"], "OK", live_res)
+        self.assertEqual(live_res["mode"], "live")
+        self.assertEqual(live_res["provenance"]["runner"], "bof3-decomp")
+        self.assertEqual(
+            live_res["provenance"]["pinned_revision"], PINNED_DECOMP_REVISION
+        )
+        driver_cmd = seen_cmds[-1]
+        self.assertEqual(
+            driver_cmd[driver_cmd.index("--revision") + 1], PINNED_DECOMP_REVISION
+        )
+        self.assertIn("--build-flag", driver_cmd)
+        self.assertIn("--hook", driver_cmd)
+        self.assertEqual(driver_cmd[driver_cmd.index("--data") + 1], str(fake_data))
+        self.assertEqual(driver_cmd[driver_cmd.index("--input") + 1], str(fake_input))
+
+        # 4. Independently captured traces for Act 1 vertical slice and save/load/resume CI.
+        ref_act1 = self.out / "ref_act1.jsonl"
+        cand_act1 = self.out / "cand_act1_match.jsonl"
+        ref_act1.write_text(
+            "".join(json.dumps(row) + "\n" for row in ref_rows), encoding="utf-8"
+        )
+        cand_act1.write_text(
+            "".join(
+                json.dumps(row) + "\n"
+                for row in self._build_act1_slice_trace(
+                    provenance="openbof-v1@candidate"
+                )
+            ),
+            encoding="utf-8",
+        )
+        act1_out = self.out / "cli_act1"
+        self.assertEqual(
+            parity_main(
+                [
+                    "--out",
+                    str(act1_out),
+                    "--strict",
+                    "--oracle-scenario",
+                    "act1_vertical_slice",
+                    "--reference-oracle-trace",
+                    str(ref_act1),
+                    "--candidate-oracle-trace",
+                    str(cand_act1),
+                ]
+            ),
+            0,
+        )
+        act1_summary = json.loads((act1_out / "summary.json").read_text())
+        self.assertEqual(act1_summary["status"], "PASS")
+        self.assertTrue(
+            act1_summary["oracle_parity"]["scenario_coverage"]["candidate"]["ok"]
+        )
+
+        # Save/load/resume continuity: matching passes, post-resume state drift fails.
+        ref_slr = self.out / "ref_slr.jsonl"
+        cand_slr_ok = self.out / "cand_slr_ok.jsonl"
+        cand_slr_bad = self.out / "cand_slr_bad.jsonl"
+        ref_slr.write_text(
+            "".join(
+                json.dumps(row) + "\n"
+                for row in self._build_save_load_resume_trace(
+                    provenance=f"bof3-decomp@{PINNED_DECOMP_REVISION}"
+                )
+            ),
+            encoding="utf-8",
+        )
+        cand_slr_ok.write_text(
+            "".join(
+                json.dumps(row) + "\n"
+                for row in self._build_save_load_resume_trace(
+                    provenance="openbof-v1@candidate"
+                )
+            ),
+            encoding="utf-8",
+        )
+        cand_slr_bad.write_text(
+            "".join(
+                json.dumps(row) + "\n"
+                for row in self._build_save_load_resume_trace(
+                    provenance="openbof-v1@candidate", corrupt_resume_hp=True
+                )
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            parity_main(
+                [
+                    "--out",
+                    str(self.out / "cli_slr_ok"),
+                    "--strict",
+                    "--oracle-scenario",
+                    "save_load_resume",
+                    "--reference-oracle-trace",
+                    str(ref_slr),
+                    "--candidate-oracle-trace",
+                    str(cand_slr_ok),
+                ]
+            ),
+            0,
+        )
+        slr_bad_out = self.out / "cli_slr_bad"
+        self.assertEqual(
+            parity_main(
+                [
+                    "--out",
+                    str(slr_bad_out),
+                    "--strict",
+                    "--oracle-scenario",
+                    "save_load_resume",
+                    "--reference-oracle-trace",
+                    str(ref_slr),
+                    "--candidate-oracle-trace",
+                    str(cand_slr_bad),
+                ]
+            ),
+            1,
+        )
+        slr_bad_summary = json.loads((slr_bad_out / "summary.json").read_text())
+        self.assertEqual(
+            slr_bad_summary["oracle_parity"]["first_divergence"],
+            {
+                "tick": 30,
+                "action": "camp_resume_after_load",
+                "field": "party_hp",
+                "reference_value": [120],
+                "candidate_value": [119],
+            },
+        )
 
     def test_headless_oracle_trace_determinism(self):
         repo = Path(__file__).resolve().parents[2]
@@ -730,7 +1241,7 @@ class ParityTest(unittest.TestCase):
         game_lib = repo / "build/linux-dev/lib/game.so"
         pack_dir = repo / "games/bof3/packs/base"
         if not (headless.exists() and game_lib.exists() and pack_dir.exists()):
-            return
+            self.skipTest("host_headless, game.so, or base pack not built")
         t1 = self.out / "oracle_a.jsonl"
         t2 = self.out / "oracle_b.jsonl"
         for trace_path in (t1, t2):
@@ -753,20 +1264,36 @@ class ParityTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-        frames_a = [
-            json.loads(line)
-            for line in t1.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        frames_b = [
-            json.loads(line)
-            for line in t2.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        self.assertEqual(len(frames_a), 15)
-        self.assertEqual(len(frames_b), 15)
-        diff = compare_oracle_traces(frames_a, frames_b)
+        oracle = DiffOracle()
+        same_meta = {"provenance": "openbof-headless@local"}
+        # Comparing two runs of the same binary without self_determinism=True MUST fail.
+        rejected = oracle.compare_files(
+            t1,
+            t2,
+            reference_meta=same_meta,
+            candidate_meta=same_meta,
+        )
+        self.assertFalse(rejected["ok"])
+        self.assertEqual(rejected["first_divergence"]["field"], "provenance")
+        # Comparing a single trace file against itself MUST fail even in self_determinism mode.
+        self_file = oracle.compare_files(
+            t1,
+            t1,
+            reference_meta=same_meta,
+            candidate_meta=same_meta,
+            self_determinism=True,
+        )
+        self.assertFalse(self_file["ok"])
+        # Explicit self_determinism=True across two independent runs passes.
+        diff = oracle.compare_files(
+            t1,
+            t2,
+            reference_meta=same_meta,
+            candidate_meta=same_meta,
+            self_determinism=True,
+        )
         self.assertTrue(diff["ok"], diff)
+        self.assertEqual(diff["compared_ticks"], 15)
 
 
 if __name__ == "__main__":

@@ -300,7 +300,7 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
         .target_cx = target_cx,
         .target_cz = target_cz,
         .actor_height = m_party[0].height_fixed,
-        .next_height = SampleCellHeightFixed(area, target_cx, target_cz),
+        .next_height = SampleCellHeightFixed(area, target_cx, target_cz, m_party[0].height_fixed),
         .has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder),
     };
 

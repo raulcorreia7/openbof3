@@ -284,7 +284,7 @@ void AdvanceWaypointIndex(NpcRuntimeState& st, const Placement& p) noexcept {
     }
 }
 
-void SyncPartyPosArray(FieldScene& field, bool update_prev, bool dashing = false) noexcept {
+void SyncPartyPosArray(FieldScene& field, bool update_prev, bool dashing = false) {
     constexpr f32 kMoveEpsSq = 1e-6f;
     const auto party = field.controller.Party();
     const usize count = party.size();

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -762,9 +763,13 @@ AnimatedTerrainCache& AcquireAnimatedTerrainCache(const RenderScratch& scratch) 
 }
 
 void EraseAnimatedTerrainCache(const RenderScratch& scratch) noexcept {
-    auto& store = GetAnimatedTerrainStore();
-    std::lock_guard lock(store.mutex);
-    store.entries.erase(&scratch);
+    try {
+        auto& store = GetAnimatedTerrainStore();
+        std::lock_guard lock(store.mutex);
+        store.entries.erase(&scratch);
+    } catch (...) {
+        std::terminate();
+    }
 }
 
 [[nodiscard]] u64 ComputeAnimGateSignature(const FieldMap& area, const FieldStory& story) noexcept {

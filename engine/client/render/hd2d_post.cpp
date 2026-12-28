@@ -231,7 +231,7 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
     return out;
 }
 
-Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px, u32 bloom_divisor) noexcept {
+Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px, u32 bloom_divisor) {
     Hd2dPassPlan plan{};
     plan.source_width_px = width_px;
     plan.source_height_px = height_px;
@@ -275,7 +275,7 @@ Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 heig
 }
 
 Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px,
-                            const rhi::DeviceCapabilities& caps) noexcept {
+                            const rhi::DeviceCapabilities& caps) {
     const Hd2dPostConfig effective = ResolveEffectivePostConfig(config, caps);
     return PlanHd2dPasses(effective, width_px, height_px, ResolveBloomDownsampleDivisor(caps));
 }
