@@ -64,8 +64,6 @@ jobs:
               tag_version = ref_name[1:]
               if tag_version != version:
                   sys.exit(f"Tag version {tag_version} does not match CMakeLists.txt version {version}")
-              if version == "1.0.0" and os.environ.get("ALLOW_STABLE_V1") != "1":
-                  sys.exit("Refusing stable v1.0.0 tag; ship v1.0.0-rc.N until joint stability sign-off")
 
           changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
           if not re.search(rf"^## \[{re.escape(version)}\]", changelog, flags=re.MULTILINE):

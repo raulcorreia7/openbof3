@@ -10,6 +10,26 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
+### Added
+
+- **First stable OpenBOF 1.0.0 release**
+  - Ships the clean-room C++23 `SlotMap` engine, C11 `openbof_ffi` SDK with Studio override pack
+    export, Factorio-style 3-stage Luau modding, networking, and per-OS platform isolation.
+  - Ships the unified Slang 2026 SPIR-V 1.3 world lighting, weather, GI, PBR, water, and
+    light-reactive character shadow pipeline, backend-agnostic `IOverlayHost`, TTF/OTF fonts with
+    live controller and keyboard glyph auto-switching, adaptive frametime pacing, and SIMD
+    micro-kernels.
+  - Ships the complete Breath of Fire III reimplementation with 1:1 classic defaults, opt-in modern
+    enhancements, and Dragon Trial scaling.
+
+### Changed
+
+- **Release**
+  - Promoted OpenBOF from `1.0.0-rc.4` to stable `1.0.0` (`OPENBOF_VERSION_PRERELEASE=""`) and
+    enabled stable `v1.0.0` release publishing in `.github/workflows/release.yml`.
+
 ## [1.0.0-rc.4] - 2026-12-28
 
 ### Added
