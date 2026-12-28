@@ -44,7 +44,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle extract graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle docker-build extract graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -153,6 +153,10 @@ gameplay: ## Check, install, consume and benchmark the standalone rules library 
 
 bundle: $(RELEASE_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
 	python3 -B tools/package_linux.py "$(RELEASE_BUILD_DIR)" "$(BUNDLE_DIR)" --game --jobs $(JOBS)
+
+DOCKER_TARGET ?= linux-gcc
+docker-build: ## Cross-platform Docker build (DOCKER_TARGET=linux-gcc|linux-clang|linux-sdk|wasm).
+	docker buildx build --target $(DOCKER_TARGET) --output type=local,dest=dist/$(DOCKER_TARGET) .
 
 extract: ## Extract the USA CUE, CHD, or data track into build/disc/usa.
 	@test -n "$$ENGINE_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
