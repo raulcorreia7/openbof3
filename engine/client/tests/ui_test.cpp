@@ -1,4 +1,5 @@
 #include <engine/client/ui.hpp>
+#include <engine/client/ui/overlay_stack.hpp>
 
 #include <algorithm>
 #include <array>
@@ -177,6 +178,169 @@ TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
     hud.RenderAll(ctx);
     REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHUDRegistry render mismatch");
     REQUIRE_MESSAGE((hud.UnregisterPanel("fps"_id) && hud.PanelCount() == 0u), "DebugHUDRegistry unregister failed");
+}
+
+TEST_CASE("ui_test: overlay_stack 7-band ordering, input blocking, and generation teardown") {
+    using client::ui::OverlayBand;
+    using client::ui::OverlayEntry;
+    using client::ui::OverlayStack;
+
+    OverlayStack stack;
+    CHECK(stack.Empty());
+    CHECK_FALSE(stack.PushOverlay(OverlayEntry{.id = "", .band = OverlayBand::BaseHud}));
+
+    // Push all 7 bands out-of-order and verify deterministic ascending band iteration.
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "dev", .band = OverlayBand::DevTools, .blocks_lower_input = false}));
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "toast", .band = OverlayBand::Toasts}));
+    REQUIRE(stack.PushOverlay(
+        OverlayEntry{.id = "mod_w", .band = OverlayBand::ModWidgets, .owner_pack_id = 7u, .generation = 1u}));
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "menu", .band = OverlayBand::Menus, .blocks_lower_input = true}));
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "dlg", .band = OverlayBand::Dialogue, .blocks_lower_input = true}));
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "prompt", .band = OverlayBand::WorldPrompts}));
+    REQUIRE(stack.PushOverlay(OverlayEntry{.id = "hud", .band = OverlayBand::BaseHud}));
+
+    const auto entries = stack.Entries();
+    REQUIRE(entries.size() == client::ui::kOverlayBandCount);
+    CHECK(entries[0].band == OverlayBand::BaseHud);
+    CHECK(entries[1].band == OverlayBand::WorldPrompts);
+    CHECK(entries[2].band == OverlayBand::Dialogue);
+    CHECK(entries[3].band == OverlayBand::Menus);
+    CHECK(entries[4].band == OverlayBand::ModWidgets);
+    CHECK(entries[5].band == OverlayBand::Toasts);
+    CHECK(entries[6].band == OverlayBand::DevTools);
+
+    // Topmost blocking band is Menus: lower bands are blocked, Menus and higher bands still receive input.
+    REQUIRE(stack.TopBlockingBand().has_value());
+    CHECK(*stack.TopBlockingBand() == OverlayBand::Menus);
+    CHECK(stack.BlocksLowerInput(OverlayBand::Menus));
+    CHECK_FALSE(stack.CanReceiveInput(OverlayBand::BaseHud));
+    CHECK_FALSE(stack.CanReceiveInput(OverlayBand::WorldPrompts));
+    CHECK_FALSE(stack.CanReceiveInput(OverlayBand::Dialogue));
+    CHECK(stack.CanReceiveInput(OverlayBand::Menus));
+    CHECK(stack.CanReceiveInput(OverlayBand::ModWidgets));
+    CHECK(stack.CanReceiveInput(OverlayBand::Toasts));
+    CHECK(stack.CanReceiveInput(OverlayBand::DevTools));
+    CHECK_FALSE(stack.CanOverlayReceiveInput("dlg"));
+    CHECK(stack.CanOverlayReceiveInput("menu"));
+    REQUIRE(stack.FocusedOverlay() != nullptr);
+    CHECK(stack.FocusedOverlay()->id == "menu");
+
+    // Activating blocking DevTools absorbs input for Menus and all lower bands.
+    REQUIRE(stack.SetBlocksLowerInput("dev", true));
+    CHECK(*stack.TopBlockingBand() == OverlayBand::DevTools);
+    CHECK_FALSE(stack.CanReceiveInput(OverlayBand::Menus));
+    CHECK(stack.CanReceiveInput(OverlayBand::DevTools));
+
+    // Hiding blocking overlays restores lower band input.
+    REQUIRE(stack.SetVisible("dev", false));
+    REQUIRE(stack.SetVisible("menu", false));
+    CHECK(*stack.TopBlockingBand() == OverlayBand::Dialogue);
+    CHECK(stack.CanReceiveInput(OverlayBand::Dialogue));
+    CHECK_FALSE(stack.CanReceiveInput(OverlayBand::BaseHud));
+
+    // (owner_pack_id, generation) scoping: retiring gen 1 leaves gen 2 intact.
+    REQUIRE(stack.PushOverlay(
+        OverlayEntry{.id = "mod_w_old", .band = OverlayBand::ModWidgets, .owner_pack_id = 7u, .generation = 1u}));
+    REQUIRE(stack.PushOverlay(
+        OverlayEntry{.id = "mod_w", .band = OverlayBand::ModWidgets, .owner_pack_id = 7u, .generation = 2u}));
+    REQUIRE(stack.PushOverlay(
+        OverlayEntry{.id = "mod_w_new", .band = OverlayBand::ModWidgets, .owner_pack_id = 7u, .generation = 2u}));
+
+    CHECK(stack.RemoveByOwner(7u, 1u) == 1u);
+    CHECK(stack.Find("mod_w_old") == nullptr);
+    REQUIRE(stack.Find("mod_w") != nullptr);
+    CHECK(stack.Find("mod_w")->generation == 2u);
+    CHECK(stack.Find("mod_w_new") != nullptr);
+}
+
+TEST_CASE("ui_test: owning notification queue dedup, capacity bounds, TTL, and generation-checked actions") {
+    using client::ui::Notification;
+    using client::ui::NotificationAction;
+    using client::ui::NotificationArg;
+    using client::ui::NotificationCategory;
+    using client::ui::NotificationQueue;
+    using client::ui::NotificationSeverity;
+
+    NotificationQueue queue{2u};
+    core::u64 seq_a = 0u;
+    {
+        // Construct notification from scope-local temporary strings to prove full ownership (zero dangling views).
+        Str temp_key = "save.autosave";
+        Str temp_locale = "ui.toast.autosave";
+        Str temp_arg_k = "slot";
+        Str temp_arg_v = "1";
+        seq_a = queue.PushNotification(Notification{
+            .dedup_key_text = temp_key,
+            .category = NotificationCategory::Gameplay,
+            .severity = NotificationSeverity::Info,
+            .locale_key = temp_locale,
+            .args = {NotificationArg{temp_arg_k, temp_arg_v}},
+            .ttl_seconds = 3.0f,
+            .action = NotificationAction{.action_id = "open_save"_id, .owner_pack_id = 5u, .generation = 1u},
+            .owner_pack_id = 5u,
+            .generation = 1u,
+        });
+    }
+    REQUIRE(queue.Size() == 1u);
+    const Notification* first = queue.FindBySequence(seq_a);
+    REQUIRE(first != nullptr);
+    CHECK(first->locale_key == "ui.toast.autosave");
+    REQUIRE(first->args.size() == 1u);
+    CHECK(first->args[0].value == "1");
+    CHECK(queue.ResolveAction(seq_a, 5u, 1u) == "open_save"_id);
+    CHECK_FALSE(queue.ResolveAction(seq_a, 5u, 2u).has_value());
+
+    // Dedup updates in-place instead of duplicating.
+    const core::u64 seq_a_updated = queue.PushNotification(Notification{
+        .dedup_key_text = "save.autosave",
+        .category = NotificationCategory::Gameplay,
+        .severity = NotificationSeverity::Success,
+        .locale_key = "ui.toast.autosave",
+        .args = {NotificationArg{"slot", "2"}},
+        .ttl_seconds = 5.0f,
+        .action = NotificationAction{.action_id = "open_save"_id, .owner_pack_id = 5u, .generation = 2u},
+        .owner_pack_id = 5u,
+        .generation = 2u,
+    });
+    CHECK(queue.Size() == 1u);
+    const Notification* updated = queue.FindBySequence(seq_a_updated);
+    REQUIRE(updated != nullptr);
+    CHECK(updated->update_count == 2u);
+    CHECK(updated->args[0].value == "2");
+    CHECK(queue.ResolveAction(seq_a_updated, 5u, 2u) == "open_save"_id);
+
+    // Bounded capacity (2) evicts lowest-severity oldest item when full.
+    const core::u64 seq_err = queue.PushNotification(Notification{
+        .dedup_key_text = "net.error",
+        .category = NotificationCategory::Network,
+        .severity = NotificationSeverity::Error,
+        .locale_key = "ui.toast.net_error",
+        .ttl_seconds = 10.0f,
+        .owner_pack_id = 5u,
+        .generation = 1u,
+    });
+    CHECK(queue.Size() == 2u);
+    (void)queue.PushNotification(Notification{
+        .dedup_key_text = "mod.loaded",
+        .category = NotificationCategory::Mod,
+        .severity = NotificationSeverity::Warning,
+        .locale_key = "ui.toast.mod_loaded",
+        .ttl_seconds = 2.0f,
+        .owner_pack_id = 5u,
+        .generation = 2u,
+    });
+    CHECK(queue.Size() == 2u);
+    CHECK(queue.FindBySequence(seq_err) != nullptr);
+    CHECK(queue.FindBySequence(seq_a_updated) == nullptr);
+
+    // Retiring owner gen 1 removes only gen 1 items.
+    CHECK(queue.RemoveByOwner(5u, 1u) == 1u);
+    CHECK(queue.Size() == 1u);
+    CHECK(queue.FindBySequence(seq_err) == nullptr);
+
+    // TTL tick expires remaining notification.
+    CHECK(queue.Tick(2.5f) == 1u);
+    CHECK(queue.Empty());
 }
 
 } // namespace

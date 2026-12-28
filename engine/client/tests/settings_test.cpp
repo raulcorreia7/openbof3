@@ -20,11 +20,12 @@ TEST_CASE("settings_test: schema_registration_and_duplicate_empty_rejection") {
     SettingSpec flag_spec{};
     flag_spec.id = "custom.flag";
     flag_spec.kind = SettingKind::Bool;
-    flag_spec.get_bool = [](const ClientSettings& s) { return s.debug.developer_mode; };
-    flag_spec.set_bool = [](ClientSettings& s, bool v) { s.debug.developer_mode = v; };
+    flag_spec.default_value = false;
 
     REQUIRE(registry.RegisterSpec(flag_spec));
-    CHECK(registry.Find("custom.flag") == &flag_spec);
+    const SettingSpec* registered = registry.Find("custom.flag");
+    REQUIRE(registered != nullptr);
+    CHECK(registered->id == "custom.flag");
     CHECK(registry.RegisteredSpecs().size() == 1u);
 
     // Duplicate ID must be rejected without modifying the registry.
@@ -266,6 +267,94 @@ max_level = 999
     CHECK(s.audio.volume == doctest::Approx(kMinAudioVolume));
     REQUIRE(reg.Apply(s, "video.frame_limit=-99", &err));
     CHECK(s.video.frame_limit == kFrameLimitUnlimited);
+}
+
+TEST_CASE("settings_test: owning dynamic specs, generation teardown, and unknown TOML key preservation") {
+    SettingsRegistry registry = SettingsRegistry::WithBuiltins();
+    const usize builtin_count = registry.RegisteredSpecs().size();
+
+    // Register dynamic spec from temporary scope-local strings & choice vectors (zero dangling pointers).
+    {
+        SettingSpec mod_spec{};
+        mod_spec.id = Str{"mod_alpha.preset"};
+        mod_spec.kind = SettingKind::Choice;
+        mod_spec.label = Str{"Mod Preset"};
+        mod_spec.choices = {
+            SettingChoice{Str{"normal"}, Str{"Normal"}, 0},
+            SettingChoice{Str{"turbo"}, Str{"Turbo"}, 1},
+        };
+        mod_spec.default_value = i32{0};
+        REQUIRE(registry.RegisterOwnedSpec(std::move(mod_spec), 7u, 1u));
+
+        SettingSpec legacy_mod_spec{};
+        legacy_mod_spec.id = Str{"mod_alpha.legacy_only"};
+        legacy_mod_spec.kind = SettingKind::Bool;
+        legacy_mod_spec.default_value = true;
+        REQUIRE(registry.RegisterOwnedSpec(std::move(legacy_mod_spec), 7u, 1u));
+    }
+
+    // Gen 2 hot-reload upgrades mod_alpha.preset in-place and adds a new key.
+    {
+        SettingSpec upgraded{};
+        upgraded.id = "mod_alpha.preset";
+        upgraded.kind = SettingKind::Choice;
+        upgraded.choices = {
+            SettingChoice{"normal", "Normal", 0},
+            SettingChoice{"turbo", "Turbo", 1},
+            SettingChoice{"extreme", "Extreme", 2},
+        };
+        upgraded.default_value = i32{0};
+        REQUIRE(registry.RegisterOwnedSpec(std::move(upgraded), 7u, 2u));
+    }
+
+    // Retiring gen 1 removes only gen-1-only specs and leaves gen-2 replacement + builtins intact.
+    CHECK(registry.RemoveByOwner(7u, 1u) == 1u);
+    CHECK(registry.Find("mod_alpha.legacy_only") == nullptr);
+    const SettingSpec* active = registry.Find("mod_alpha.preset");
+    REQUIRE(active != nullptr);
+    CHECK(active->generation == 2u);
+    CHECK(active->choices.size() == 3u);
+    CHECK(registry.RegisteredSpecs().size() == builtin_count + 1u);
+
+    ClientSettings s{};
+    Str err;
+    REQUIRE_MESSAGE(registry.Apply(s, "mod_alpha.preset = extreme", &err), err);
+    CHECK(ReadSettingInt(*active, s) == 2);
+
+    // Unknown TOML keys in both known and unknown sections must be preserved across load/save round-trips.
+    constexpr StrView kTomlWithUnknowns = R"toml(
+schema_version = 1
+
+[video]
+fullscreen = false
+future_flag = true
+
+[mod_alpha]
+preset = "turbo"
+
+[unloaded_mod]
+difficulty = 3
+ratio = 1.75
+title = "Hardcore"
+tags = ["challenge", "ironman"]
+)toml";
+
+    ClientSettings parsed{};
+    REQUIRE_MESSAGE(ParseSettingsToml(kTomlWithUnknowns, registry, parsed, &err), err);
+    CHECK_FALSE(parsed.video.fullscreen);
+    CHECK(ReadSettingInt(*active, parsed) == 1);
+    REQUIRE(parsed.preserved_unknown_toml.size() == 5u);
+
+    const Str serialized = SerializeSettingsToml(parsed, registry);
+    ClientSettings roundtripped{};
+    REQUIRE_MESSAGE(ParseSettingsToml(serialized, registry, roundtripped, &err), err);
+    CHECK(roundtripped == parsed);
+    CHECK(ReadSettingInt(*active, roundtripped) == 1);
+
+    // Retiring gen 2 removes the remaining mod spec; builtins remain intact.
+    CHECK(registry.RemoveByOwner(7u, 2u) == 1u);
+    CHECK(registry.Find("mod_alpha.preset") == nullptr);
+    CHECK(registry.RegisteredSpecs().size() == builtin_count);
 }
 
 } // namespace

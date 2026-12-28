@@ -471,6 +471,9 @@ void PageRegistry::InvalidateSearchCache() noexcept {
     ++m_version;
     m_search_cache.valid = false;
     m_search_cache.has_last_query = false;
+    m_search_cache.entries.clear();
+    m_search_cache.last_query.clear();
+    m_search_cache.last_hits.clear();
 }
 
 void PageRegistry::AddTab(TabSpec spec) {
@@ -496,7 +499,36 @@ void PageRegistry::AddPage(PageSpec spec) {
 void PageRegistry::Contribute(MenuContribution contribution) {
     InvalidateSearchCache();
     contribution.sequence = m_next_sequence++;
+    if (!contribution.id.empty()) {
+        const auto it = std::ranges::find(m_contributions, contribution.id, &MenuContribution::id);
+        if (it != m_contributions.end()) {
+            *it = std::move(contribution);
+            return;
+        }
+    }
     m_contributions.push_back(std::move(contribution));
+}
+
+void PageRegistry::Contribute(MenuContribution contribution, core::u32 owner_pack_id, core::u64 generation) {
+    contribution.owner_pack_id = owner_pack_id;
+    contribution.generation = generation;
+    Contribute(std::move(contribution));
+}
+
+core::usize PageRegistry::RemoveByOwner(core::u32 owner_pack_id, core::u64 generation) {
+    const auto matches = [owner_pack_id, generation](const auto& item) noexcept {
+        return item.owner_pack_id == owner_pack_id && item.generation == generation;
+    };
+    const bool any_match = std::ranges::any_of(m_tabs, matches) || std::ranges::any_of(m_pages, matches) ||
+                           std::ranges::any_of(m_contributions, matches);
+    if (!any_match) return 0u;
+
+    InvalidateSearchCache();
+    core::usize removed = 0u;
+    removed += std::erase_if(m_contributions, matches);
+    removed += std::erase_if(m_pages, matches);
+    removed += std::erase_if(m_tabs, matches);
+    return removed;
 }
 
 void PageRegistry::ApplyContributor(IMenuContributor& contributor, MenuContext& context) {

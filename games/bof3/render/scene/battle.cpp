@@ -1,6 +1,7 @@
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/growth_table.hpp>
+#include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include "host_internal.hpp"

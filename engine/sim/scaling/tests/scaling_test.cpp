@@ -292,7 +292,7 @@ TEST_CASE("sim::scaling: concurrent active config and enemy override reads/write
     readers.reserve(4u);
     for (int t = 0; t < 4; ++t) {
         readers.emplace_back([&, t] {
-            while (!stop.load(std::memory_order_acquire)) {
+            do {
                 const ScalingConfig& active = ActiveScalingConfig();
                 const core::i32 cap = active.combat.max_non_guaranteed_crit_pct;
                 CHECK((cap == 40 || cap == 45));
@@ -311,7 +311,7 @@ TEST_CASE("sim::scaling: concurrent active config and enemy override reads/write
                 req.family = EnemyFamily::Dragon;
                 CHECK(ScaleEnemyStat(req) >= 200);
                 reads_completed.fetch_add(1u, std::memory_order_relaxed);
-            }
+            } while (!stop.load(std::memory_order_acquire));
         });
     }
 

@@ -1,6 +1,7 @@
 #include <bof3/render/scene/host_internal.hpp>
 #include <bof3/render/scene/session.hpp>
 #include <bof3/systems/save/memory_card.hpp>
+#include <engine/core/bytes.hpp>
 
 #include <array>
 #include <chrono>
@@ -502,6 +503,408 @@ TEST_CASE("session: Battle equip submenu failure does not delete item from inven
     StepBattleSubmenu(host, *battle, 0u, sdk::kInputConfirm);
     CHECK_FALSE(battle->submenu_open);
     CHECK(party::StackCount(host.Inventory(), stack_id) == 1);
+}
+
+TEST_CASE("session: Field -> Camp Menu / Battle / Shop / Inn -> Resume Field preserves exact suspended state") {
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    // Enter a real multi-chamber field map (DevRoom) with real placements/NPCs and move the leader.
+    host.EnterField(kSafeFieldAreaId, "area005", Vec3{7.0f, 0.0f, 9.0f});
+    REQUIRE(host.TryEnterDevRoom() == DevRoomEntryVerdict::Allowed);
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    REQUIRE_FALSE(field->npc_states.empty());
+
+    mock.input.held_mask = sdk::kInputRight;
+    mock.input.move_x = 1.0f;
+    for (u32 i = 0u; i < 12u; ++i) {
+        host.Tick(&mock.services, kStepDt30Hz);
+    }
+    mock.input.held_mask = 0u;
+    mock.input.move_x = 0.0f;
+
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    field->controller.SetLeaderFacing(3u);
+    field->npc_states[0].position = Vec2{14.25f, 8.75f};
+    field->npc_states[0].waypoint_index = 2u;
+    field->npc_states[0].pause_timer = 0.5f;
+
+    const u16 saved_area = field->area_id;
+    const Str saved_slug = field->area_slug;
+    const Vec3 saved_pos = field->controller.Leader().position;
+    const u8 saved_facing = field->controller.Leader().facing;
+    const u32 saved_npc_id = field->npc_states[0].placement_id;
+    const Vec2 saved_npc_pos = field->npc_states[0].position;
+    const usize saved_npc_wp = field->npc_states[0].waypoint_index;
+    const f32 saved_npc_pause = field->npc_states[0].pause_timer;
+
+    // 1) Field -> Camp Menu -> Resume Field.
+    host.EnterMenu(menu::CampMenuTab::Item, true);
+    CHECK(host.SceneStackDepth() == 2u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Menu);
+    CHECK(host.ActiveSceneId() == kSceneIdMenu);
+    host.ReturnToField();
+    CHECK(host.SceneStackDepth() == 1u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->area_id == saved_area);
+    CHECK(field->area_slug == saved_slug);
+    CHECK(field->controller.Leader().position == saved_pos);
+    CHECK(field->controller.Leader().facing == saved_facing);
+    REQUIRE_FALSE(field->npc_states.empty());
+    CHECK(field->npc_states[0].placement_id == saved_npc_id);
+    CHECK(field->npc_states[0].position == saved_npc_pos);
+    CHECK(field->npc_states[0].waypoint_index == saved_npc_wp);
+    CHECK(field->npc_states[0].pause_timer == doctest::Approx(saved_npc_pause));
+
+    // 2) Field -> Battle -> Resume Field.
+    const std::array<Enemy, 1> foes{MakeEnemy(601u, "Slime", 30, 8, 4, 6)};
+    host.EnterBattle(77u, foes, false);
+    CHECK(host.SceneStackDepth() == 2u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Battle);
+    CHECK(host.ActiveSceneId() == kSceneIdBattle);
+    host.ReturnToField();
+    CHECK(host.SceneStackDepth() == 1u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->area_id == saved_area);
+    CHECK(field->area_slug == saved_slug);
+    CHECK(field->controller.Leader().position == saved_pos);
+    CHECK(field->controller.Leader().facing == saved_facing);
+    CHECK(field->npc_states[0].position == saved_npc_pos);
+    CHECK(field->npc_states[0].waypoint_index == saved_npc_wp);
+
+    // 3) Field -> Inn -> Resume Field.
+    host.EnterInn(menu::InnOffer{.base_cost = 20u});
+    CHECK(host.SceneStackDepth() == 2u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Inn);
+    host.ReturnToField();
+    CHECK(host.SceneStackDepth() == 1u);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->controller.Leader().position == saved_pos);
+    CHECK(field->npc_states[0].position == saved_npc_pos);
+
+    // 4) Field -> Shop -> Resume Field.
+    GameContent dummy_content{};
+    host.EnterShop(0u, dummy_content);
+    CHECK(host.SceneStackDepth() == 2u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Shop);
+    host.ReturnToField();
+    CHECK(host.SceneStackDepth() == 1u);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->controller.Leader().position == saved_pos);
+    CHECK(field->npc_states[0].position == saved_npc_pos);
+}
+
+TEST_CASE("session: SceneFactory custom scene registration, stacking lifecycle, and (owner, generation) teardown") {
+    struct CustomCounters {
+        u32 enters = 0u;
+        u32 exits = 0u;
+        u32 suspends = 0u;
+        u32 resumes = 0u;
+        u32 ticks = 0u;
+        u32 renders = 0u;
+        u32 score = 0u;
+    };
+
+    class ModMinigameScene final : public IScene {
+    public:
+        ModMinigameScene(StrView id, CustomCounters* counters) : m_id(id), m_counters(counters) {}
+
+        [[nodiscard]] StrView SceneId() const noexcept override { return m_id; }
+        [[nodiscard]] const char* ModeName(const SceneHost&) const noexcept override { return m_id.c_str(); }
+        [[nodiscard]] bool RendersLowerScene() const noexcept override { return true; }
+
+        void OnEnter(SceneHost&) override { ++m_counters->enters; }
+        void OnExit(SceneHost&) override { ++m_counters->exits; }
+        void OnSuspend(SceneHost&) override { ++m_counters->suspends; }
+        void OnResume(SceneHost&) override { ++m_counters->resumes; }
+        void Tick(SceneHost&, const SceneTickInput&) override {
+            ++m_counters->ticks;
+            m_counters->score += 10u;
+        }
+        void Render(const SceneHost&, const sdk::HostServiceTable*, f64) const override { ++m_counters->renders; }
+
+        [[nodiscard]] bool SerializeFrame(const SceneHost&, std::vector<byte>& out) const override {
+            ::core::AppendLe(out, m_counters->score);
+            return true;
+        }
+        [[nodiscard]] bool DeserializeFrame(SceneHost&, ByteSpan payload) override {
+            ::core::ByteReader r(payload);
+            const auto s = r.Le<u32>();
+            if (!s) return false;
+            m_counters->score = *s;
+            return true;
+        }
+
+    private:
+        Str m_id{};
+        CustomCounters* m_counters = nullptr;
+    };
+
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    // Verify all built-in namespaced BOF3 scenes are registered.
+    CHECK(host.Factory().Contains(kSceneIdTitle));
+    CHECK(host.Factory().Contains(kSceneIdField));
+    CHECK(host.Factory().Contains(kSceneIdBattle));
+    CHECK(host.Factory().Contains(kSceneIdCamp));
+    CHECK(host.Factory().Contains(kSceneIdMenu));
+    CHECK(host.Factory().Contains(kSceneIdShop));
+    CHECK(host.Factory().Contains(kSceneIdInn));
+    CHECK(host.Factory().Contains(kSceneIdWorldMap));
+    CHECK(host.Factory().Contains(kSceneIdDevRoom));
+    CHECK(host.Factory().Contains(kSceneIdGameOver));
+    CHECK(host.Factory().Contains(kSceneIdBattleVictory));
+
+    CustomCounters counters{};
+    const PackId mod_a{"mymod.pack"};
+    const PackId mod_b{"othermod.pack"};
+    REQUIRE(host.Factory().Register("mymod.minigame", mod_a, 1u,
+                                    [&] { return std::make_unique<ModMinigameScene>("mymod.minigame", &counters); }));
+    CHECK_FALSE(host.Factory().Register(
+        "mymod.minigame", mod_a, 1u, [&] { return std::make_unique<ModMinigameScene>("mymod.minigame", &counters); }));
+    REQUIRE(host.Factory().Register("mymod.overlay", mod_a, 2u,
+                                    [&] { return std::make_unique<ModMinigameScene>("mymod.overlay", &counters); }));
+    REQUIRE(host.Factory().Register("othermod.scene", mod_b, 1u,
+                                    [&] { return std::make_unique<ModMinigameScene>("othermod.scene", &counters); }));
+
+    host.EnterField(kSafeFieldAreaId, "area005", Vec3{5.0f, 0.0f, 8.0f});
+    REQUIRE(host.PushScene("mymod.minigame"));
+    CHECK(host.SceneStackDepth() == 2u);
+    CHECK(host.ActiveSceneId() == "mymod.minigame");
+    CHECK(host.ActiveSceneKind() == SceneKind::Custom);
+    CHECK(counters.enters == 1u);
+
+    host.Tick(&mock.services, kStepDt30Hz);
+    host.RenderExtract(&mock.services, 1.0);
+    CHECK(counters.ticks == 1u);
+    CHECK(counters.renders == 1u);
+    CHECK(counters.score == 10u);
+
+    // Custom scenes are rejected cleanly by PS1 memory card SaveToSlot before any mutation.
+    const u64 saves_before = host.SaveCount();
+    CHECK_FALSE(host.SaveToSlot(1u));
+    CHECK(host.SaveCount() == saves_before);
+
+    // Full handover Serialize/Deserialize preserves custom scene stack + payload when registered.
+    std::vector<byte> blob{};
+    REQUIRE(host.Serialize(blob) > 0u);
+    CustomCounters reloaded_counters{};
+    SceneHost reloaded{};
+    REQUIRE(reloaded.Load(&mock.services, false));
+    REQUIRE(reloaded.Factory().Register("mymod.minigame", mod_a, 1u, [&] {
+        return std::make_unique<ModMinigameScene>("mymod.minigame", &reloaded_counters);
+    }));
+    REQUIRE(reloaded.Deserialize(blob));
+    CHECK(reloaded.SceneStackDepth() == 2u);
+    CHECK(reloaded.ActiveSceneId() == "mymod.minigame");
+    CHECK(reloaded_counters.score == 10u);
+
+    // Popping custom scene invokes OnExit and resumes the suspended FieldScene.
+    REQUIRE(host.PopScene());
+    CHECK(counters.exits == 1u);
+    CHECK(host.SceneStackDepth() == 1u);
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+
+    // (owner, generation) teardown removes only matching generation for mod_a.
+    CHECK(host.Factory().RemoveByOwner(mod_a, 1u) == 1u);
+    CHECK_FALSE(host.Factory().Contains("mymod.minigame"));
+    CHECK(host.Factory().Contains("mymod.overlay"));
+    CHECK(host.Factory().Contains("othermod.scene"));
+    CHECK(host.Factory().Contains(kSceneIdField));
+}
+
+TEST_CASE("session: F5 mid-battle snapshot preserves enemy stats/XP/sprites/RNG, suspended field, and flag sync") {
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    // Set field state, custom NPC state, and scenario flags.
+    host.Flags().Set(17u);
+    host.Flags().Set(88u);
+    host.EnterField(kSafeFieldAreaId, "area005", Vec3{9.5f, 0.0f, 11.25f});
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    field->controller.SetLeaderFacing(2u);
+    NpcRuntimeState npc{};
+    npc.placement_id = 55u;
+    npc.position = Vec2{6.5f, 4.25f};
+    npc.prev_position = npc.position;
+    npc.waypoint_index = 3u;
+    npc.pause_timer = 0.25f;
+    field->npc_states.push_back(npc);
+
+    // Enter battle with rich enemy definition (stats, XP, zenny, sprite_id).
+    Enemy boss = MakeEnemy(501u, "Goo King", 120, 27, 15, 19);
+    boss.ap = 30u;
+    boss.intellect = 14u;
+    boss.level = 12u;
+    boss.xp = 650;
+    boss.money = 320;
+    boss.sprite_id = 88u;
+    const std::array<Enemy, 1> foes{boss};
+    host.EnterBattle(12u, foes, false);
+    REQUIRE(host.SceneStackDepth() == 2u);
+
+    // Memory card SaveToSlot must reject mid-battle cleanly before any mutation.
+    const u64 save_count_before = host.SaveCount();
+    CHECK_FALSE(host.SaveToSlot(1u));
+    CHECK(host.SaveCount() == save_count_before);
+
+    // Advance both GameRand and BattleRng so non-initial seeds must survive F5 reload.
+    for (u32 i = 0u; i < 7u; ++i) {
+        (void)host.Rng().NextU32();
+        (void)host.BattleRng().NextU32();
+    }
+
+    // Set enemy to 1 HP and buff hero so the very next attack finishes the battle.
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    battle->roster.Find(battle->enemies[0])->vitals.hp = 1;
+    auto* hero = battle->roster.Find(battle->allies[0]);
+    REQUIRE(hero != nullptr);
+    hero->stats.power = 500;
+    hero->stats.agility = 200;
+
+    std::vector<byte> blob{};
+    REQUIRE(host.Serialize(blob) > 0u);
+
+    // Corrupt handover blob must be rejected cleanly before mutating destination.
+    std::vector<byte> corrupt = blob;
+    corrupt.back() ^= byte{0xFFu};
+    SceneHost untouched{};
+    REQUIRE(untouched.Load(&mock.services, false));
+    CHECK_FALSE(untouched.Deserialize(corrupt));
+    CHECK(untouched.ActiveSceneKind() == SceneKind::Title);
+
+    // Restore into two fresh hosts: one for RNG/stat assertions, one for next-action + victory resume check.
+    SceneHost reloaded_a{};
+    SceneHost reloaded_b{};
+    REQUIRE(reloaded_a.Load(&mock.services, false));
+    REQUIRE(reloaded_b.Load(&mock.services, false));
+    REQUIRE(reloaded_a.Deserialize(blob));
+    REQUIRE(reloaded_b.Deserialize(blob));
+
+    // m_scenario_host.flags must be synced from m_flags immediately after load.
+    CHECK(reloaded_a.ScenarioHost().TestFlag(17u));
+    CHECK(reloaded_a.ScenarioHost().TestFlag(88u));
+    CHECK_FALSE(reloaded_a.ScenarioHost().TestFlag(18u));
+
+    // Verify battle enemy stats, XP, zenny, and sprite_id survived intact.
+    CHECK(reloaded_a.ActiveSceneKind() == SceneKind::Battle);
+    CHECK(reloaded_a.SceneStackDepth() == 2u);
+    const auto* rb = std::get_if<BattleScene>(&reloaded_a.ActiveScene());
+    REQUIRE(rb != nullptr);
+    REQUIRE(rb->enemy_defs.size() == 1u);
+    CHECK(rb->enemy_defs[0].id == 501u);
+    CHECK(rb->enemy_defs[0].pwr == 27);
+    CHECK(rb->enemy_defs[0].def == 15);
+    CHECK(rb->enemy_defs[0].agl == 19);
+    CHECK(rb->enemy_defs[0].xp == 650);
+    CHECK(rb->enemy_defs[0].money == 320);
+    CHECK(rb->enemy_defs[0].sprite_id == 88u);
+    const auto* r_enemy = rb->roster.Find(rb->enemies[0]);
+    REQUIRE(r_enemy != nullptr);
+    CHECK(r_enemy->vitals.hp == 1);
+    CHECK(r_enemy->stats.max_hp == 120);
+    CHECK(r_enemy->stats.power == 27);
+    CHECK(r_enemy->stats.defense == 15);
+    CHECK(r_enemy->stats.agility == 19);
+    const auto snap_after = reloaded_a.CaptureSnapshot();
+    CHECK(snap_after.battle.pending_exp == 650u);
+    CHECK(snap_after.battle.pending_zenny == 320u);
+
+    // Verify BOTH GameRand and BattleRng match exact pre-F5 streams.
+    for (u32 i = 0u; i < 8u; ++i) {
+        CHECK(reloaded_a.Rng().NextU32() == host.Rng().NextU32());
+        CHECK(reloaded_a.BattleRng().NextU32() == host.BattleRng().NextU32());
+    }
+
+    // Drive next battle action on reloaded_b until Victory, then confirm back to suspended FieldScene.
+    auto* rb_live = std::get_if<BattleScene>(&reloaded_b.ActiveScene());
+    REQUIRE(rb_live != nullptr);
+    rb_live->roster.Find(rb_live->allies[0])->stats.power = 500;
+    rb_live->roster.Find(rb_live->allies[0])->stats.agility = 200;
+    const i64 zenny_before = reloaded_b.Inventory().currency;
+    for (u32 t = 0u; t < 400u; ++t) {
+        if (rb_live->phase == BattlePhase::Victory) break;
+        const u32 mask = (t % 2u == 0u) ? sdk::kInputConfirm : 0u;
+        mock.input.held_mask = mask;
+        mock.input.pressed_mask = mask;
+        reloaded_b.Tick(&mock.services, kStepDt30Hz);
+    }
+    mock.input.held_mask = 0u;
+    mock.input.pressed_mask = 0u;
+    REQUIRE(rb_live->phase == BattlePhase::Victory);
+    CHECK(rb_live->end_state.rewards.total_xp == 650);
+    CHECK(rb_live->end_state.rewards.total_zenny == 320);
+    CHECK(reloaded_b.Inventory().currency == zenny_before + 320);
+
+    // Acknowledge victory screen -> pops cleanly back to exact suspended FieldScene!
+    for (u32 t = 0u; t < 20u && reloaded_b.ActiveSceneKind() == SceneKind::Battle; ++t) {
+        const u32 mask = (t % 2u == 0u) ? sdk::kInputConfirm : 0u;
+        mock.input.held_mask = mask;
+        mock.input.pressed_mask = mask;
+        reloaded_b.Tick(&mock.services, kStepDt30Hz);
+    }
+    mock.input.held_mask = 0u;
+    mock.input.pressed_mask = 0u;
+    CHECK(reloaded_b.ActiveSceneKind() == SceneKind::Field);
+    CHECK(reloaded_b.SceneStackDepth() == 1u);
+    const auto* resumed_field = std::get_if<FieldScene>(&reloaded_b.ActiveScene());
+    REQUIRE(resumed_field != nullptr);
+    CHECK(resumed_field->area_id == kSafeFieldAreaId);
+    CHECK(resumed_field->controller.Leader().position.x == doctest::Approx(9.5f));
+    CHECK(resumed_field->controller.Leader().position.z == doctest::Approx(11.25f));
+    CHECK(resumed_field->controller.Leader().facing == 2u);
+    bool found_npc = false;
+    for (const auto& st : resumed_field->npc_states) {
+        if (st.placement_id == 55u) {
+            found_npc = true;
+            CHECK(st.position.x == doctest::Approx(6.5f));
+            CHECK(st.position.y == doctest::Approx(4.25f));
+            CHECK(st.waypoint_index == 3u);
+        }
+    }
+    CHECK(found_npc);
+}
+
+TEST_CASE("session: PsxAngle12 conversion and memory card load syncs scenario flags") {
+    constexpr f64 kQuarterPi = std::numbers::pi_v<f64> * 0.25;
+    constexpr f64 kRestPitchRad = -682.0 * (2.0 * std::numbers::pi_v<f64>) / 4096.0;
+    CHECK(PsxAngle12{512}.ToRadians() == doctest::Approx(kQuarterPi));
+    CHECK(PsxAngle12{-682}.ToRadians() == doctest::Approx(kRestPitchRad));
+
+    MockHost mock{};
+    SceneHost host{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    // Title screen rejects PS1 memory card SaveToSlot cleanly before mutation.
+    CHECK_FALSE(host.SaveToSlot(1u));
+    CHECK(host.SaveCount() == 0u);
+
+    host.EnterField(kSafeFieldAreaId, "area005", Vec3{4.0f, 0.0f, 6.0f});
+    host.Flags().Set(25u);
+    REQUIRE(host.SaveToSlot(1u));
+    CHECK(host.SaveCount() == 1u);
+
+    host.Flags().Clear(25u);
+    host.Flags().Set(99u);
+    REQUIRE(host.LoadFromSlot(1u));
+    CHECK(host.Flags().Test(25u));
+    CHECK_FALSE(host.Flags().Test(99u));
+    CHECK(host.ScenarioHost().TestFlag(25u));
+    CHECK_FALSE(host.ScenarioHost().TestFlag(99u));
 }
 
 } // namespace

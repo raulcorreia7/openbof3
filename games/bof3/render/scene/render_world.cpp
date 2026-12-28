@@ -1,6 +1,7 @@
 #include <bof3/assets/schema/map_geometry.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1063,47 +1064,51 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
                                         const field::FieldCamera& camera, const FieldScene* field_scene,
                                         bool hide_field_actors) const {
     if (!sdk::SupportsRender(services)) return;
-    m_render.ResetBatches();
-    m_render.meshes.clear();
-    m_render.last_geometry_count = 0u;
-    m_render.last_model_count = 0u;
+    m_render_subhost->scratch.ResetBatches();
+    m_render_subhost->scratch.meshes.clear();
+    m_render_subhost->scratch.last_geometry_count = 0u;
+    m_render_subhost->scratch.last_model_count = 0u;
 
     const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
     const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
-    UploadAreaTextures(services, m_content, area, area_index, m_render);
+    UploadAreaTextures(services, m_content, area, area_index, m_render_subhost->scratch);
 
-    const bool used_retained = TryDrawRetainedField(services, area, area_index, m_story, anim_tick, m_render);
+    const bool used_retained =
+        TryDrawRetainedField(services, area, area_index, m_story, anim_tick, m_render_subhost->scratch);
     if (!used_retained) {
-        BuildFieldTerrain(area, m_story, anim_tick, m_render);
-        BuildFieldModels(area, m_story, m_render);
+        BuildFieldTerrain(area, m_story, anim_tick, m_render_subhost->scratch);
+        BuildFieldModels(area, m_story, m_render_subhost->scratch);
     }
     BuildFieldSprites(services, m_content, m_roster, area, area_index, m_story, m_flags, field_scene, hide_field_actors,
-                      anim_tick, interp_alpha, m_render);
+                      anim_tick, interp_alpha, m_render_subhost->scratch);
 
-    const bool has_retained_meshes = used_retained && !m_render.retained.mesh_handles.empty();
-    if (!has_retained_meshes && m_render.active_batch_count == 0u && m_render.meshes.empty() && area.width > 0u &&
-        area.height > 0u) {
+    const bool has_retained_meshes = used_retained && !m_render_subhost->scratch.retained.mesh_handles.empty();
+    if (!has_retained_meshes && m_render_subhost->scratch.active_batch_count == 0u &&
+        m_render_subhost->scratch.meshes.empty() && area.width > 0u && area.height > 0u) {
         const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
-        const auto stats =
-            m_area_presenter.Present(area, camera, m_render.emitter,
-                                     {.frame_count = m_tick_count, .aspect_ratio = aspect, .allow_widescreen = true});
-        m_render.last_geometry_count = stats.terrain_quads;
-        const auto draws = m_area_presenter.LastMeshDraws();
-        m_render.meshes.assign(draws.begin(), draws.end());
+        const auto stats = m_render_subhost->area_presenter.Present(
+            area, camera, m_render_subhost->scratch.emitter,
+            {.frame_count = m_tick_count, .aspect_ratio = aspect, .allow_widescreen = true});
+        m_render_subhost->scratch.last_geometry_count = stats.terrain_quads;
+        const auto draws = m_render_subhost->area_presenter.LastMeshDraws();
+        m_render_subhost->scratch.meshes.assign(draws.begin(), draws.end());
         if (services->render->draw_meshes != nullptr) {
-            (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
+            (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.meshes.data(),
+                                                m_render_subhost->scratch.meshes.size());
         }
     } else {
-        m_render.meshes.reserve(m_render.meshes.size() + m_render.active_batch_count);
-        for (usize i = 0u; i < m_render.active_batch_count; ++i) {
-            const auto& batch = m_render.batches[i];
+        m_render_subhost->scratch.meshes.reserve(m_render_subhost->scratch.meshes.size() +
+                                                 m_render_subhost->scratch.active_batch_count);
+        for (usize i = 0u; i < m_render_subhost->scratch.active_batch_count; ++i) {
+            const auto& batch = m_render_subhost->scratch.batches[i];
             if (batch.vertices.empty() || batch.indices.empty()) continue;
-            m_render.meshes.push_back(sdk::MeshDraw{batch.vertices.data(), batch.vertices.size(), batch.indices.data(),
-                                                    batch.indices.size(), batch.texture_id, 0u, batch.layer,
-                                                    batch.blend, true, batch.depth_write, false, false});
+            m_render_subhost->scratch.meshes.push_back(
+                sdk::MeshDraw{batch.vertices.data(), batch.vertices.size(), batch.indices.data(), batch.indices.size(),
+                              batch.texture_id, 0u, batch.layer, batch.blend, true, batch.depth_write, false, false});
         }
         if (services->render->draw_meshes != nullptr) {
-            (void)services->render->draw_meshes(services->host, m_render.meshes.data(), m_render.meshes.size());
+            (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.meshes.data(),
+                                                m_render_subhost->scratch.meshes.size());
         }
     }
 

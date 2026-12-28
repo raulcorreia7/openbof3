@@ -1,6 +1,7 @@
 #include <bof3/render/ui/widgets_render.hpp>
 
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
 #include "world_map_render.hpp"
 
 #include <algorithm>
@@ -323,16 +324,16 @@ ui::WindowSkin SceneHost::ActiveWindowSkin() const noexcept {
 
 void SceneHost::RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const {
     ClearWorldDrawState(services);
-    m_render.ui_batch.Clear();
+    m_render_subhost->scratch.ui_batch.Clear();
     u64 ryu_tex_id = 0u;
     if (m_content != nullptr && !m_content->sprites.empty() && sdk::SupportsRender(services)) {
         constexpr u64 kTitleRyuTexId = ui::RetailUiPresenter::kDynamicTextureIdBase;
         const auto& sprite = m_content->sprites.front();
         if (sprite.width > 0u && sprite.height > 0u &&
             sprite.rgba.size() == usize{sprite.width} * usize{sprite.height} * kRgbaBytesPerPixel) {
-            UploadRawCached(services, m_render.uploaded_stamps, kTitleRyuTexId, sprite.width, sprite.height,
-                            ByteSpan{sprite.rgba});
-            if (m_render.uploaded_stamps.contains(kTitleRyuTexId)) {
+            UploadRawCached(services, m_render_subhost->scratch.uploaded_stamps, kTitleRyuTexId, sprite.width,
+                            sprite.height, ByteSpan{sprite.rgba});
+            if (m_render_subhost->scratch.uploaded_stamps.contains(kTitleRyuTexId)) {
                 ryu_tex_id = kTitleRyuTexId;
             }
         }
@@ -344,31 +345,32 @@ void SceneHost::RenderTitleScene(const sdk::HostServiceTable* services, const Ti
         const ByteSpan fmv_bytes = std::as_bytes(std::span<const u8>{fmv_frame.rgba});
         const u64 fmv_stamp = (u64{title.overlay.Fmv().DecodedFrames()} << kStampWidthShift) |
                               (u64{fmv_frame.width} << 16u) | u64{fmv_frame.height} | 1ULL;
-        UploadRawCached(services, m_render.uploaded_stamps, kFmvTexId, fmv_frame.width, fmv_frame.height, fmv_bytes,
-                        fmv_stamp);
+        UploadRawCached(services, m_render_subhost->scratch.uploaded_stamps, kFmvTexId, fmv_frame.width,
+                        fmv_frame.height, fmv_bytes, fmv_stamp);
         fmv_tex_id = kFmvTexId;
     }
-    title.overlay.Render(m_ui_presenter, m_render.ui_batch, title.config, m_viewport_w, m_viewport_h, ryu_tex_id,
-                         fmv_tex_id);
-    SubmitUiBatchWithFade(services, m_render.ui_batch, m_fade, m_render);
+    title.overlay.Render(m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch, title.config, m_viewport_w,
+                         m_viewport_h, ryu_tex_id, fmv_tex_id);
+    SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
 }
 
 void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
-    FlushEmitterAndSubmitMeshes(services, m_render.emitter, m_render);
-    m_render.chrome.clear_color = SafeColor(area.clear_color);
-    m_render.ui_batch.Clear();
+    FlushEmitterAndSubmitMeshes(services, m_render_subhost->scratch.emitter, m_render_subhost->scratch);
+    m_render_subhost->scratch.chrome.clear_color = SafeColor(area.clear_color);
+    m_render_subhost->scratch.ui_batch.Clear();
     if (field.dialogue_box.Active()) {
-        ui::RenderDialogueBox(field.dialogue_box, m_ui_presenter, m_render.ui_batch, ActiveWindowSkin(),
-                              static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
+        ui::RenderDialogueBox(field.dialogue_box, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch,
+                              ActiveWindowSkin(), static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
     }
-    AppendScenePhaseHudOverlays(m_render.ui_batch);
-    if (!m_render.ui_batch.sprites.empty() || !m_render.ui_batch.quads.empty() || !m_render.ui_batch.labels.empty()) {
-        MergeUiBatch(m_render.ui_batch, m_render);
+    AppendScenePhaseHudOverlays(m_render_subhost->scratch.ui_batch);
+    if (!m_render_subhost->scratch.ui_batch.sprites.empty() || !m_render_subhost->scratch.ui_batch.quads.empty() ||
+        !m_render_subhost->scratch.ui_batch.labels.empty()) {
+        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
     if (const f32 swirl_flash = field.controller.Swirl().FlashAlpha(); swirl_flash > 0.0f) {
-        m_render.quads.push_back(
+        m_render_subhost->scratch.quads.push_back(
             {0.0f, 0.0f, 1.0f, 1.0f, {1.0f, 1.0f, 1.0f, std::clamp(swirl_flash, 0.0f, 1.0f)}, kFadeOverlayLayer - 1u});
     }
     if (m_ending_credits_active) {
@@ -380,17 +382,19 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
         constexpr f32 kCreditsFinY = 122.0f;
         constexpr f32 kCreditsFinFontPx = 10.0f;
         constexpr sdk::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
-        m_render.ui_batch.Clear();
+        m_render_subhost->scratch.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
-        m_ui_presenter.DrawWindow(m_render.ui_batch, ActiveWindowSkin(), canvas, kCreditsRect, ui::kDefaultWindowLayer);
-        (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kCreditsTitleX, kCreditsTitleY, kCreditsTitleFontPx,
-                                      "Breath of Fire III", kWhiteColor, ui::kDefaultTextLayer, m_viewport_w,
-                                      m_viewport_h);
-        (void)m_ui_presenter.DrawText(m_render.ui_batch, canvas, kCreditsFinX, kCreditsFinY, kCreditsFinFontPx,
-                                      "- Fin -", kCreditsAccent, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
-        MergeUiBatch(m_render.ui_batch, m_render);
+        m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                                  kCreditsRect, ui::kDefaultWindowLayer);
+        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsTitleX,
+                                                      kCreditsTitleY, kCreditsTitleFontPx, "Breath of Fire III",
+                                                      kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsFinX,
+                                                      kCreditsFinY, kCreditsFinFontPx, "- Fin -", kCreditsAccent,
+                                                      ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
-    Submit2DAndSprites(services, m_render, m_fade);
+    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }
 
 namespace {
@@ -679,6 +683,8 @@ void BuildBattlePartyCards(const BattleScene& battle, usize active_actor_index,
 } // namespace
 
 void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const {
+    auto& render = m_render_subhost->scratch;
+    auto& ui_presenter = m_render_subhost->ui_presenter;
     const Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
     field::FieldCamera battle_cam{};
@@ -688,33 +694,31 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     if (m_current_area != nullptr) {
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
     } else {
-        m_render.meshes.clear();
+        render.meshes.clear();
     }
-    FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, m_render);
+    FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, render);
     if (sdk::SupportsRender(services) && m_content != nullptr) {
         const bool adult_era = m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip);
         const bool whelp = m_active_scenario_id == story::Id(story::Chapter::DaunaMine) && m_roster.ActiveCount() <= 1u;
-        AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, m_render);
-        AppendBattlePartySprites(services, *m_content, m_current_area, arena_center, battle, adult_era, whelp,
-                                 m_render);
+        AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, render);
+        AppendBattlePartySprites(services, *m_content, m_current_area, arena_center, battle, adult_era, whelp, render);
     }
 
-    m_render.ui_batch.Clear();
+    render.ui_batch.Clear();
     const ui::WindowSkin skin = ActiveWindowSkin();
     const u32 tick = static_cast<u32>(m_tick_count);
     if (battle.phase == BattlePhase::Command && !battle.submenu_open) {
         if (battle.ring.Layer() == battle::RingLayer::TargetSelect) {
-            RenderProjectedBattleTargetCursors(battle, m_current_area, arena_center, battle_cam, m_ui_presenter,
-                                               m_render.ui_batch, tick, m_viewport_w, m_viewport_h);
+            RenderProjectedBattleTargetCursors(battle, m_current_area, arena_center, battle_cam, ui_presenter,
+                                               render.ui_batch, tick, m_viewport_w, m_viewport_h);
         } else {
-            ui::RenderCommandRing(battle.ring, m_ui_presenter, m_render.ui_batch, kBattleRingCenterX,
-                                  kBattleRingCenterY, skin, tick, m_viewport_w, m_viewport_h);
+            ui::RenderCommandRing(battle.ring, ui_presenter, render.ui_batch, kBattleRingCenterX, kBattleRingCenterY,
+                                  skin, tick, m_viewport_w, m_viewport_h);
         }
     }
 
     ::core::SmallVector<battle::BattlePartyCardView, kBattlePartyCardInlineCap> cards{};
     BuildBattlePartyCards(battle, battle.active_actor_index, cards);
-    const usize card_count = cards.size();
     constexpr usize kMaxBattlePopups = 16u;
     std::array<battle::BattleDamagePopup, kMaxBattlePopups> popup_views{};
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());
@@ -739,7 +743,7 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
         win_start < total_entries ? std::min<usize>(kBattleSubmenuPageSize, total_entries - win_start) : 0u;
 
     battle::BattleHudView hud_view{};
-    hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), card_count};
+    hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), cards.size()};
     hud_view.popups = Span<const battle::BattleDamagePopup>{popup_views.data(), popup_count};
     hud_view.banner = ResolveBattleTargetBanner(battle, hud_view.party);
     hud_view.submenu.open = battle.submenu_open;
@@ -747,15 +751,13 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     hud_view.submenu.entries =
         win_len > 0u ? Span<const StrView>{battle.submenu_entries.data() + win_start, win_len} : Span<const StrView>{};
     hud_view.submenu.selected_index = battle.submenu_cursor >= win_start ? (battle.submenu_cursor - win_start) : 0u;
-    ui::RenderBattleHud(m_ui_presenter, m_render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
-    RenderBattleOverlayWindows(battle, m_content, m_ui_presenter, m_render.ui_batch, skin, m_viewport_w, m_viewport_h);
-    AppendScenePhaseHudOverlays(m_render.ui_batch);
+    ui::RenderBattleHud(ui_presenter, render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
+    RenderBattleOverlayWindows(battle, m_content, ui_presenter, render.ui_batch, skin, m_viewport_w, m_viewport_h);
+    AppendScenePhaseHudOverlays(render.ui_batch);
 
-    m_render.sprites.insert(m_render.sprites.end(), m_render.ui_batch.sprites.begin(), m_render.ui_batch.sprites.end());
-    m_render.quads.insert(m_render.quads.end(), m_render.ui_batch.quads.begin(), m_render.ui_batch.quads.end());
-    m_render.labels.insert(m_render.labels.end(), m_render.ui_batch.labels.begin(), m_render.ui_batch.labels.end());
-    m_render.chrome.clear_color = kBattleClearColor;
-    Submit2DAndSprites(services, m_render, m_fade);
+    MergeUiBatch(render.ui_batch, render);
+    render.chrome.clear_color = kBattleClearColor;
+    Submit2DAndSprites(services, render, m_fade);
 }
 
 ScenePhase SceneHost::CurrentScenePhase() const noexcept {
@@ -806,8 +808,8 @@ void SceneHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
         location = "world";
     }
 
-    usize geometry_count = m_render.last_geometry_count;
-    usize model_count = m_render.last_model_count;
+    usize geometry_count = m_render_subhost->scratch.last_geometry_count;
+    usize model_count = m_render_subhost->scratch.last_model_count;
     if (std::holds_alternative<FieldScene>(m_scene) && m_current_area != nullptr) {
         geometry_count = std::max<usize>(geometry_count, m_current_area->geometry.size());
         model_count = std::max<usize>({model_count, usize{1u}, m_current_area->models.size()});
@@ -828,10 +830,10 @@ void SceneHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
     };
     const char* banner = overlay_plan.allow_gameplay_notices ? m_status_banner.c_str() : "";
     const sdk::FrameHUD hud{
-        m_render.tris.data(),
-        m_render.tris.size(),
-        m_render.labels.data(),
-        m_render.labels.size(),
+        m_render_subhost->scratch.tris.data(),
+        m_render_subhost->scratch.tris.size(),
+        m_render_subhost->scratch.labels.data(),
+        m_render_subhost->scratch.labels.size(),
         ActiveModeName(),
         banner,
         location,
@@ -844,46 +846,21 @@ void SceneHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
     (void)services->submit_hud(services->host, &hud);
 }
 
-void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
+void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 alpha) const {
     if (!sdk::SupportsPlay(services)) return;
     if (sdk::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
         (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);
     }
-    if (!m_ui_presenter.IsUploaded() && m_content != nullptr && sdk::SupportsRender(services)) {
-        (void)m_ui_presenter.Upload(services, *m_content);
+    if (!m_render_subhost->ui_presenter.IsUploaded() && m_content != nullptr && sdk::SupportsRender(services)) {
+        (void)m_render_subhost->ui_presenter.Upload(services, *m_content);
     }
-    m_render.chrome.Clear();
-    m_render.quads.clear();
-    m_render.tris.clear();
-    m_render.labels.clear();
-    m_render.sprites.clear();
+    m_render_subhost->scratch.chrome.Clear();
+    m_render_subhost->scratch.quads.clear();
+    m_render_subhost->scratch.tris.clear();
+    m_render_subhost->scratch.labels.clear();
+    m_render_subhost->scratch.sprites.clear();
 
-    std::visit(
-        [&](const auto& scene) {
-            using T = std::decay_t<decltype(scene)>;
-            if constexpr (std::is_same_v<T, TitleScene>) {
-                RenderTitleScene(services, scene);
-            } else if constexpr (std::is_same_v<T, FieldScene>) {
-                RenderFieldScene(services, scene);
-            } else if constexpr (std::is_same_v<T, BattleScene>) {
-                RenderBattleScene(services, scene);
-            } else if constexpr (std::is_same_v<T, CampSceneState>) {
-                RenderCampScene(services, scene);
-            } else if constexpr (std::is_same_v<T, MenuScene>) {
-                RenderMenuScene(services, scene);
-            } else if constexpr (std::is_same_v<T, InnScene>) {
-                RenderInnScene(services, scene);
-            } else if constexpr (std::is_same_v<T, ShopScene>) {
-                RenderShopScene(services, scene);
-            } else if constexpr (std::is_same_v<T, WorldMapScene>) {
-                RenderWorldMapScene(services, scene);
-            } else if constexpr (std::is_same_v<T, FishingScene>) {
-                RenderFishingScene(services, scene);
-            } else if constexpr (std::is_same_v<T, FairyVillageScene>) {
-                RenderFairyVillageScene(services, scene);
-            }
-        },
-        m_scene);
+    m_scene_stack.Render(*this, services, alpha);
 
     EmitFrameHud(services);
 }

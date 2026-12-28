@@ -1,4 +1,5 @@
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/party/equipment.hpp>
 
 #include "host_internal.hpp"
 

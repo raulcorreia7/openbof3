@@ -58,15 +58,17 @@ void Client::HandleHostCommands(Command& cmd) {
 
 void Client::RenderRmlOverlay() {
     if (!m_present.rml_ui.IsInitialized()) return;
+    const i32 width = static_cast<i32>(m_session.window_size.x);
+    const i32 height = static_cast<i32>(m_session.window_size.y);
     if (m_present.rml_viewport != m_session.window_size) {
-        m_present.rml_ui.Resize(static_cast<i32>(m_session.window_size.x), static_cast<i32>(m_session.window_size.y));
+        m_present.rml_ui.Resize(width, height);
         m_present.rml_viewport = m_session.window_size;
+        m_present.rml_frame.InvalidateCache();
     }
     m_present.rml_ui.AdvanceClock(m_session.tick_seconds);
     m_present.rml_ui.UpdateAndRender(m_present.rml_frame);
-    constexpr u32 kRmlOverlayLayer = 900u;
-    EmitRmlFrameQuads(m_present.rml_frame, static_cast<i32>(m_session.window_size.x),
-                      static_cast<i32>(m_session.window_size.y), kRmlOverlayLayer, m_sim.bridge.frame);
+    m_present.rml_frame.cached_has_focus = m_present.window.HasFocus();
+    EmitRmlFrameQuads(m_present.rml_frame, width, height, kDefaultRmlOverlayLayer, m_sim.bridge.frame);
 }
 
 void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {

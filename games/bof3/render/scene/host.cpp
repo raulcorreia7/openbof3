@@ -2,7 +2,10 @@
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 
+#include "builtin_scenes.hpp"
 #include "host_internal.hpp"
+#include "render_scratch.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,8 +26,8 @@ constexpr usize kInitialScenarioFlags = 64u;
 constexpr usize kInitialActorScriptEvents = 16u;
 constexpr u16 kDefaultWorldAreaId = 16u;
 
-constexpr std::array<const char*, 10> kSceneKindNames{
-    "Title", "Field", "Battle", "Camp", "Menu", "Inn", "Shop", "WorldMap", "Fishing", "FairyVillage",
+constexpr std::array<const char*, 11> kSceneKindNames{
+    "Title", "Field", "Battle", "Camp", "Menu", "Inn", "Shop", "WorldMap", "Fishing", "FairyVillage", "Custom",
 };
 
 [[nodiscard]] const char* TitleStageName(ui::title::TitleStage stage) noexcept {
@@ -181,17 +184,6 @@ void HandleWorldMapOutcome(SceneHost& host, u16 world_area_id, const FieldMap* w
     }
 }
 
-struct TickInputFrame {
-    u32 held = 0u;
-    u32 pressed = 0u;
-    u32 repeated = 0u;
-    f32 move_x = 0.0f;
-    f32 move_y = 0.0f;
-    f32 look_x = 0.0f;
-    f32 look_y = 0.0f;
-    f64 fixed_dt = bof3::core::kRetailGameplayDt;
-};
-
 void HandleCampAction(SceneHost& host, menu::CampScene& camp, const menu::CampOutcome& out) {
     switch (out.action) {
     case menu::CampAction::ExitCamp:
@@ -247,20 +239,6 @@ void HandleCampAction(SceneHost& host, menu::CampScene& camp, const menu::CampOu
     }
 }
 
-} // namespace
-
-void EmitMenuNavigationSfx(SceneHost& host, u32 repeated, u32 pressed) noexcept {
-    if ((pressed & sdk::kInputConfirm) != 0u) {
-        host.PlaySfxCue(sfx::kConfirm);
-    } else if ((pressed & sdk::kInputCancel) != 0u) {
-        host.PlaySfxCue(sfx::kCancel);
-    } else if ((repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
-        host.PlaySfxCue(sfx::kCursor);
-    }
-}
-
-namespace {
-
 void EmitCampMenuSfx(SceneHost& host, menu::CampMenuSfx sfx_kind) noexcept {
     switch (sfx_kind) {
     case menu::CampMenuSfx::Cursor:
@@ -277,73 +255,12 @@ void EmitCampMenuSfx(SceneHost& host, menu::CampMenuSfx sfx_kind) noexcept {
     }
 }
 
-bool StepOverlaySceneTick(SceneHost& host, SceneVariant& scene, const TickInputFrame& in) {
-    if (auto* camp = std::get_if<CampSceneState>(&scene)) {
-        if ((in.pressed & sdk::kInputMenu) != 0u) {
-            host.PlaySfxCue(sfx::kConfirm);
-            host.EnterMenu(menu::CampMenuTab::Item, false);
-            return true;
-        }
-        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
-        const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
-        const auto out = camp->scene.Tick(in.fixed_dt, ax, ay, in.pressed, host.Roster());
-        HandleCampAction(host, camp->scene, out);
-        return true;
-    }
-    if (auto* menu_scene = std::get_if<MenuScene>(&scene)) {
-        menu::CampMenuBindings bindings{&host.Roster(),
-                                        &host.Inventory(),
-                                        host.Content(),
-                                        &menu_scene->config,
-                                        menu_scene->in_dungeon,
-                                        false,
-                                        host.CanEnterDevRoom() == DevRoomEntryVerdict::Allowed};
-        const auto res = menu_scene->camp_menu.Tick(in.repeated, in.pressed, bindings);
-        EmitCampMenuSfx(host, menu_scene->camp_menu.LastSfx());
-        host.ApplyMenuConfig(menu_scene->config, menu_scene->camp_menu.SelectedFormation());
-        if (res == menu::CampMenuResult::EnterDevRoom) {
-            (void)host.TryEnterDevRoom();
-        } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
-            host.BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
-        } else if (res != menu::CampMenuResult::Active) {
-            host.ReturnToField();
-        }
-        return true;
-    }
-    if (auto* inn = std::get_if<InnScene>(&scene)) {
-        EmitMenuNavigationSfx(host, in.repeated, in.pressed);
-        (void)inn->controller.Tick(in.pressed, host.Roster(), host.Inventory());
-        if (!inn->controller.IsOpen()) host.ReturnToField();
-        return true;
-    }
-    if (auto* shop = std::get_if<ShopScene>(&scene)) {
-        EmitMenuNavigationSfx(host, in.repeated, in.pressed);
-        if (host.Content() != nullptr)
-            shop->controller.Tick(in.repeated, in.pressed, *host.Content(), host.Inventory());
-        if (!shop->controller.IsOpen()) host.ReturnToField();
-        return true;
-    }
-    return false;
-}
-
 [[nodiscard]] const Placement* FindPlacement(const FieldMap& area, u32 placement_id) noexcept {
     for (const auto& cand : area.placements) {
         if (cand.id == placement_id) return &cand;
     }
     return nullptr;
 }
-
-} // namespace
-
-[[nodiscard]] const Placement* ResolvePlacement(const FieldMap& area, const NpcRuntimeState& st) noexcept {
-    if (st.placement_index < area.placements.size()) {
-        const auto& cand = area.placements[st.placement_index];
-        if (cand.id == st.placement_id) return &cand;
-    }
-    return FindPlacement(area, st.placement_id);
-}
-
-namespace {
 
 void AdvanceWaypointIndex(NpcRuntimeState& st, const Placement& p) noexcept {
     if (p.route_loops) {
@@ -410,7 +327,7 @@ void SnapshotNpcPrevPositions(FieldScene& field) noexcept {
     return 0u;
 }
 
-void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const TickInputFrame& in) {
+void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const SceneTickInput& in) {
     constexpr usize kFairyJobCount = 5u;
     if ((in.repeated & sdk::kInputLeft) != 0u) {
         const u8 prev = static_cast<u8>((static_cast<u8>(village.zone) + field::kCommuOverlayCount - 1u) %
@@ -443,58 +360,51 @@ void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const Ti
     village.controller.StepTicks(1u, &host.Inventory());
 }
 
-bool StepWorldOrMinigameTick(SceneHost& host, SceneVariant& scene, const TickInputFrame& in) {
-    if (auto* wm = std::get_if<WorldMapScene>(&scene)) {
-        const u16 warea = wm->world_area_id;
-        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
-        const f32 az = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
-        const auto res = wm->controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt,
-                                             &host.Rng(), &host.Bus());
-        HandleWorldMapOutcome(host, warea, wm->controller.ActiveFieldMap(), res);
-        return true;
-    }
-    if (auto* fishing = std::get_if<FishingScene>(&scene)) {
-        if ((in.pressed & sdk::kInputMenu) != 0u) {
-            host.PlaySfxCue(sfx::kCancel);
-            host.ReturnToField();
-            return true;
+void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
+    auto& roster = host.Roster();
+    auto& active = roster.active_members;
+    if (active.size() < 2u) return;
+    std::ranges::rotate(active, active.begin() + 1);
+    roster.leader = active.front();
+    for (usize i = 0u; i < active.size(); ++i) {
+        if (auto* ch = roster.Find(active[i])) {
+            ch->combatant.slot = static_cast<u32>(i);
         }
-        const auto prev_phase = fishing->controller.Phase();
-        const u8 tech_btn = ResolveFishingTechButton(in.pressed);
-        if (tech_btn != 0u) host.PlaySfxCue(sfx::kCursor);
-        const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
-        const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
-        fishing->controller.Step(
-            {.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held, .tech_button = tech_btn},
-            static_cast<f32>(in.fixed_dt), &host.Bus());
-        if (fishing->controller.Phase() != prev_phase) {
-            host.PlaySfxCue(fishing->controller.Phase() == field::FishingPhase::CatchCard ? sfx::kVictory
-                                                                                          : sfx::kConfirm);
-        }
-        return true;
     }
-    if (auto* village = std::get_if<FairyVillageScene>(&scene)) {
-        if ((in.pressed & (sdk::kInputCancel | sdk::kInputMenu)) != 0u) {
-            host.PlaySfxCue(sfx::kCancel);
-            host.ReturnToField();
-            return true;
-        }
-        StepFairyVillageInput(host, *village, in);
-        return true;
-    }
-    return false;
+    host.PlaySfxCue(sfx::kLeaderAction);
 }
 
 } // namespace
 
-SceneHost::SceneHost() {
-    m_render.PreReserve();
-    m_scenario_host.actions.reserve(kInitialScenarioActions);
-    m_scenario_host.flags.reserve(kInitialScenarioFlags);
-    m_actor_script_host.events.reserve(kInitialActorScriptEvents);
+void EmitMenuNavigationSfx(SceneHost& host, u32 repeated, u32 pressed) noexcept {
+    if ((pressed & sdk::kInputConfirm) != 0u) {
+        host.PlaySfxCue(sfx::kConfirm);
+    } else if ((pressed & sdk::kInputCancel) != 0u) {
+        host.PlaySfxCue(sfx::kCancel);
+    } else if ((repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        host.PlaySfxCue(sfx::kCursor);
+    }
+}
+
+[[nodiscard]] const Placement* ResolvePlacement(const FieldMap& area, const NpcRuntimeState& st) noexcept {
+    if (st.placement_index < area.placements.size()) {
+        const auto& cand = area.placements[st.placement_index];
+        if (cand.id == st.placement_id) return &cand;
+    }
+    return FindPlacement(area, st.placement_id);
+}
+
+SceneHost::SceneHost()
+    : m_story_audio(::core::memory::MakeHeapBox<SceneStoryAudioSubHost>()),
+      m_render_subhost(::core::memory::MakeHeapBox<SceneRenderSubHost>()) {
+    m_render_subhost->scratch.PreReserve();
+    m_story_audio->scenario_host.actions.reserve(kInitialScenarioActions);
+    m_story_audio->scenario_host.flags.reserve(kInitialScenarioFlags);
+    m_story_audio->actor_script_host.events.reserve(kInitialActorScriptEvents);
     for (auto& card : m_memcards) {
         card = save::MakeBlankMemoryCard();
     }
+    RegisterBuiltinScenes(m_scene_factory);
     HydrateDefaultSpuBank();
     RegisterAllOverlays();
     EnsureDefaultParty();
@@ -503,6 +413,84 @@ SceneHost::SceneHost() {
 
 SceneHost::~SceneHost() {
     Unload(m_services, false);
+    m_scene_stack.Clear(*this);
+}
+
+const story::ProgramRegistry<story::ScenarioProgram>& SceneHost::Scenarios() const noexcept {
+    return m_story_audio->scenarios;
+}
+story::ProgramRegistry<story::ScenarioProgram>& SceneHost::Scenarios() noexcept {
+    return m_story_audio->scenarios;
+}
+const story::ProgramRegistry<story::AreaProgram>& SceneHost::Areas() const noexcept {
+    return m_story_audio->areas;
+}
+story::ProgramRegistry<story::AreaProgram>& SceneHost::Areas() noexcept {
+    return m_story_audio->areas;
+}
+const story::ProgramRegistry<story::spells::SpellProgram>& SceneHost::Spells() const noexcept {
+    return m_story_audio->bmagic;
+}
+story::ProgramRegistry<story::spells::SpellProgram>& SceneHost::Spells() noexcept {
+    return m_story_audio->bmagic;
+}
+const story::ProgramRegistry<story::boss::BossEncounter>& SceneHost::Bosses() const noexcept {
+    return m_story_audio->bosses;
+}
+story::ProgramRegistry<story::boss::BossEncounter>& SceneHost::Bosses() noexcept {
+    return m_story_audio->bosses;
+}
+const story::ProgramRegistry<story::FieldPartyPreset>& SceneHost::PartyPresets() const noexcept {
+    return m_story_audio->plchars;
+}
+story::ProgramRegistry<story::FieldPartyPreset>& SceneHost::PartyPresets() noexcept {
+    return m_story_audio->plchars;
+}
+const story::ScenarioHost& SceneHost::ScenarioHost() const noexcept {
+    return m_story_audio->scenario_host;
+}
+const bof3::party::DragonCatalog& SceneHost::Dragons() const noexcept {
+    return m_story_audio->dragons;
+}
+const bof3::party::MasterRoster& SceneHost::Masters() const noexcept {
+    return m_story_audio->masters;
+}
+audio::SPUSynth* SceneHost::SpuSynth() noexcept {
+    return &m_story_audio->spu_synth;
+}
+const story::PsxPrimEmitter& SceneHost::RenderEmitter() const noexcept {
+    return m_render_subhost->scratch.emitter;
+}
+
+bool SceneHost::PushScene(std::unique_ptr<IScene> scene) {
+    return m_scene_stack.Push(*this, std::move(scene));
+}
+
+bool SceneHost::PushScene(StrView scene_id) {
+    auto created = m_scene_factory.Create(scene_id);
+    return created ? PushScene(std::move(created)) : false;
+}
+
+bool SceneHost::PopScene() {
+    return m_scene_stack.Pop(*this);
+}
+
+bool SceneHost::ReplaceScene(std::unique_ptr<IScene> scene) {
+    return m_scene_stack.ReplaceTop(*this, std::move(scene));
+}
+
+bool SceneHost::ReplaceScene(StrView scene_id) {
+    auto created = m_scene_factory.Create(scene_id);
+    return created ? ReplaceScene(std::move(created)) : false;
+}
+
+bool SceneHost::ResetSceneStack(std::unique_ptr<IScene> root_scene) {
+    return m_scene_stack.ReplaceAll(*this, std::move(root_scene));
+}
+
+StrView SceneHost::ActiveSceneId() const noexcept {
+    const IScene* top = m_scene_stack.Top();
+    return top != nullptr ? top->SceneId() : StrView{};
 }
 
 bool SceneHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
@@ -515,11 +503,11 @@ bool SceneHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     AttachContentFromServices(services);
     EnsureDefaultParty();
     InitializeModdingAndAudio(services);
-    m_render.ReleaseRetainedMeshes(services);
-    m_render.ClearTextureCache();
-    m_ui_presenter.Unload(services);
+    m_render_subhost->scratch.ReleaseRetainedMeshes(services);
+    m_render_subhost->scratch.ClearTextureCache();
+    m_render_subhost->ui_presenter.Unload(services);
     if (m_content != nullptr && sdk::SupportsRender(services)) {
-        (void)m_ui_presenter.Upload(services, *m_content);
+        (void)m_render_subhost->ui_presenter.Upload(services, *m_content);
     }
     if (is_reload) {
         ++m_reload_count;
@@ -536,19 +524,26 @@ void SceneHost::Quiesce(const sdk::HostServiceTable* services, bool /*is_reload*
 
 void SceneHost::Unload(const sdk::HostServiceTable* services, bool /*is_reload*/) noexcept {
     CloseVideoStream(services);
-    m_ui_presenter.Unload(services);
+    m_render_subhost->ui_presenter.Unload(services);
     m_spu_attached = false;
     m_services = nullptr;
-    m_render.ReleaseRetainedMeshes(services);
-    m_render.ClearTextureCache();
+    m_render_subhost->scratch.ReleaseRetainedMeshes(services);
+    m_render_subhost->scratch.ClearTextureCache();
 }
 
 SceneKind SceneHost::ActiveSceneKind() const noexcept {
+    if (const IScene* top = m_scene_stack.Top(); top != nullptr) {
+        if (const auto kind = top->BuiltinKind(); kind.has_value()) return *kind;
+        return SceneKind::Custom;
+    }
     const usize idx = m_scene.index();
-    return idx <= static_cast<usize>(SceneKind::FairyVillage) ? static_cast<SceneKind>(idx) : SceneKind::Title;
+    return idx <= static_cast<usize>(SceneKind::Custom) ? static_cast<SceneKind>(idx) : SceneKind::Title;
 }
 
 const char* SceneHost::ActiveModeName() const noexcept {
+    if (const IScene* top = m_scene_stack.Top(); top != nullptr && !top->BuiltinKind().has_value()) {
+        return top->ModeName(*this);
+    }
     if (const auto* title = std::get_if<TitleScene>(&m_scene)) {
         return TitleStageName(title->overlay.Stage());
     }
@@ -605,21 +600,22 @@ void SceneHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
 
 void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
     if (field.script_npc_indices.empty()) return;
-    m_actor_script_host.party_position = field.controller.Leader().position;
-    m_actor_script_host.leader_facing = field.controller.Leader().facing;
-    m_actor_script_host.message_busy = field.dialogue_box.Active();
-    m_actor_script_host.prim_emitter = &m_render.emitter;
+    auto& actor_host = m_story_audio->actor_script_host;
+    actor_host.party_position = field.controller.Leader().position;
+    actor_host.leader_facing = field.controller.Leader().facing;
+    actor_host.message_busy = field.dialogue_box.Active();
+    actor_host.prim_emitter = &m_render_subhost->scratch.emitter;
     for (const u32 npc_idx : field.script_npc_indices) {
         if (npc_idx >= field.npc_states.size()) continue;
         auto& st = field.npc_states[npc_idx];
         if (st.script_state.ended) continue;
         const Placement* p = ResolvePlacement(area, st);
         if (p == nullptr || p->script_program.empty()) continue;
-        m_actor_script_host.events.clear();
-        (void)script::ActorScriptVM::Step(p->script_program, st.script_state, m_actor_script_host);
+        actor_host.events.clear();
+        (void)script::ActorScriptVM::Step(p->script_program, st.script_state, actor_host);
         st.position = Vec2{st.script_state.position.x, st.script_state.position.z};
         st.facing_left = (st.script_state.direction >= kFacingLeftDirMin);
-        for (const auto& ev : m_actor_script_host.events) {
+        for (const auto& ev : actor_host.events) {
             if (ev.kind == script::ActorScriptEvent::Kind::PlaySe) {
                 PlaySfxCue(static_cast<u8>(ev.param_a & kByteMask));
             } else if (ev.kind == script::ActorScriptEvent::Kind::WarpArea) {
@@ -631,23 +627,99 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
     }
 }
 
-namespace {
-
-void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
-    auto& roster = host.Roster();
-    auto& active = roster.active_members;
-    if (active.size() < 2u) return;
-    std::ranges::rotate(active, active.begin() + 1);
-    roster.leader = active.front();
-    for (usize i = 0u; i < active.size(); ++i) {
-        if (auto* ch = roster.Find(active[i])) {
-            ch->combatant.slot = static_cast<u32>(i);
-        }
-    }
-    host.PlaySfxCue(sfx::kLeaderAction);
+void SceneHost::StepTitleScene(TitleScene& title, const SceneTickInput& input) {
+    StepTitleSceneTick(title, input.repeated, input.pressed);
 }
 
-} // namespace
+void SceneHost::StepFieldScene(FieldScene& field, const SceneTickInput& input) {
+    StepFieldTick(field, input.held, input.pressed, input.repeated, input.move_x, input.move_y, input.look_x,
+                  input.look_y, input.fixed_dt);
+}
+
+void SceneHost::StepBattleScene(BattleScene& battle, const SceneTickInput& input) {
+    StepBattleTick(battle, input.pressed, input.repeated, input.fixed_dt);
+}
+
+void SceneHost::StepCampScene(CampSceneState& camp, const SceneTickInput& in) {
+    if ((in.pressed & sdk::kInputMenu) != 0u) {
+        PlaySfxCue(sfx::kConfirm);
+        EnterMenu(menu::CampMenuTab::Item, false);
+        return;
+    }
+    const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    const auto out = camp.scene.Tick(in.fixed_dt, ax, ay, in.pressed, m_roster);
+    HandleCampAction(*this, camp.scene, out);
+}
+
+void SceneHost::StepMenuScene(MenuScene& menu_scene, const SceneTickInput& in) {
+    menu::CampMenuBindings bindings{&m_roster,
+                                    &m_inventory,
+                                    m_content,
+                                    &menu_scene.config,
+                                    menu_scene.in_dungeon,
+                                    false,
+                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed};
+    const auto res = menu_scene.camp_menu.Tick(in.repeated, in.pressed, bindings);
+    EmitCampMenuSfx(*this, menu_scene.camp_menu.LastSfx());
+    ApplyMenuConfig(menu_scene.config, menu_scene.camp_menu.SelectedFormation());
+    if (res == menu::CampMenuResult::EnterDevRoom) {
+        (void)TryEnterDevRoom();
+    } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
+        BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
+    } else if (res != menu::CampMenuResult::Active) {
+        ReturnToField();
+    }
+}
+
+void SceneHost::StepInnScene(InnScene& inn, const SceneTickInput& in) {
+    EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    (void)inn.controller.Tick(in.pressed, m_roster, m_inventory);
+    if (!inn.controller.IsOpen()) ReturnToField();
+}
+
+void SceneHost::StepShopScene(ShopScene& shop, const SceneTickInput& in) {
+    EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    if (m_content != nullptr) shop.controller.Tick(in.repeated, in.pressed, *m_content, m_inventory);
+    if (!shop.controller.IsOpen()) ReturnToField();
+}
+
+void SceneHost::StepWorldMapScene(WorldMapScene& wm, const SceneTickInput& in) {
+    const u16 warea = wm.world_area_id;
+    const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 az = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    const auto res =
+        wm.controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt, &m_game_rand, &Bus());
+    HandleWorldMapOutcome(*this, warea, wm.controller.ActiveFieldMap(), res);
+}
+
+void SceneHost::StepFishingScene(FishingScene& fishing, const SceneTickInput& in) {
+    if ((in.pressed & sdk::kInputMenu) != 0u) {
+        PlaySfxCue(sfx::kCancel);
+        ReturnToField();
+        return;
+    }
+    const auto prev_phase = fishing.controller.Phase();
+    const u8 tech_btn = ResolveFishingTechButton(in.pressed);
+    if (tech_btn != 0u) PlaySfxCue(sfx::kCursor);
+    const f32 ax = ResolveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 ay = ResolveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    fishing.controller.Step(
+        {.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held, .tech_button = tech_btn},
+        static_cast<f32>(in.fixed_dt), &Bus());
+    if (fishing.controller.Phase() != prev_phase) {
+        PlaySfxCue(fishing.controller.Phase() == field::FishingPhase::CatchCard ? sfx::kVictory : sfx::kConfirm);
+    }
+}
+
+void SceneHost::StepFairyVillageScene(FairyVillageScene& village, const SceneTickInput& in) {
+    if ((in.pressed & (sdk::kInputCancel | sdk::kInputMenu)) != 0u) {
+        PlaySfxCue(sfx::kCancel);
+        ReturnToField();
+        return;
+    }
+    StepFairyVillageInput(*this, village, in);
+}
 
 void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y,
                               f32 look_x, f32 look_y, f64 fixed_dt) {
@@ -674,7 +746,7 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     SyncPartyPosArray(field, false, fi.dash);
     StepNpcPatrols(field, area, fixed_dt);
 
-    m_render.emitter.BeginFrame();
+    m_render_subhost->scratch.emitter.BeginFrame();
     StepFieldActorScripts(field, area);
     if (!std::holds_alternative<FieldScene>(m_scene)) return;
     if (!IsDevRoomArea(field.area_id)) {
@@ -768,21 +840,8 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
         return;
     }
 
-    const TickInputFrame in{held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt};
-    if (auto* title = std::get_if<TitleScene>(&m_scene)) {
-        StepTitleSceneTick(*title, repeated, pressed);
-        return;
-    }
-    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
-        StepFieldTick(*field, held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt);
-        return;
-    }
-    if (StepOverlaySceneTick(*this, m_scene, in)) return;
-    if (auto* battle = std::get_if<BattleScene>(&m_scene)) {
-        StepBattleTick(*battle, pressed, repeated, fixed_dt);
-        return;
-    }
-    (void)StepWorldOrMinigameTick(*this, m_scene, in);
+    const SceneTickInput in{held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt};
+    m_scene_stack.Tick(*this, in);
 }
 
 void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
@@ -872,14 +931,14 @@ u32 SceneHost::ActivePartyPresetId() const noexcept {
             break;
         }
     }
-    const auto found = story::FindFieldPartyPresetId(m_plchars, forms);
+    const auto found = story::FindFieldPartyPresetId(m_story_audio->plchars, forms);
     return found.value_or(0u);
 }
 
 u8 SceneHost::DispatchAreaScript(u8 script_index) {
     const auto* field = std::get_if<FieldScene>(&m_scene);
     if (field == nullptr) return 0u;
-    const auto* area_prog = m_areas.Find(field->area_id);
+    const auto* area_prog = m_story_audio->areas.Find(field->area_id);
     if (area_prog == nullptr) return 0u;
     story::AreaScriptContext actx{};
     actx.area_id = field->area_id;
@@ -887,7 +946,7 @@ u8 SceneHost::DispatchAreaScript(u8 script_index) {
     actx.player_cell_x = static_cast<i32>(std::floor(pos.x));
     actx.player_cell_y = static_cast<i32>(std::floor(pos.z));
     actx.frame_count = static_cast<u32>(m_tick_count);
-    actx.prim_emitter = &m_render.emitter;
+    actx.prim_emitter = &m_render_subhost->scratch.emitter;
     return area_prog->RunScript(actx, script_index);
 }
 

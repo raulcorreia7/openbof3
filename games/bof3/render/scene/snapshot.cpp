@@ -1,4 +1,10 @@
+#include <engine/core/bytes.hpp>
+#include <engine/core/checked.hpp>
+#include <engine/core/hash.hpp>
+
+#include "builtin_scenes.hpp"
 #include "host_internal.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -9,14 +15,35 @@ namespace bof3::scene {
 namespace {
 
 constexpr f32 kFixedScale = 65536.0f;
+constexpr u32 kHandoverMagic = 0x4853424Fu; // "OBSH"
+constexpr u32 kHandoverVersion = 1u;
+constexpr usize kMaxHandoverBytes = usize{16} * 1024u * 1024u;
+constexpr u32 kMaxSerializedStackDepth = 32u;
+constexpr u32 kMaxSceneIdBytes = 256u;
+constexpr u32 kMaxFramePayloadBytes = 4u * 1024u * 1024u;
+constexpr u32 kByteMask = 0xFFu;
+
+void WriteFieldIntoSnapshot(const FieldScene& field, save::WorldSnapshot& snap) {
+    snap.field.area_id = field.area_id;
+    snap.field.area_slug = field.area_slug;
+    const Vec3 pos = field.controller.Leader().position;
+    snap.field.player_x_fixed = static_cast<i32>(std::llround(pos.x * kFixedScale));
+    snap.field.player_y_fixed = static_cast<i32>(std::llround(pos.y * kFixedScale));
+    snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
+    snap.field.player_facing = field.controller.Leader().facing;
+}
 
 void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap) {
     snap.battle.in_battle = true;
     snap.battle.encounter_id = battle.encounter_id;
     snap.battle.turn_number = battle.scheduler.RoundNumber();
     snap.battle.phase = static_cast<u8>(battle.scheduler.Phase());
+    snap.battle.active_actor_index = static_cast<u8>(std::min<usize>(battle.active_actor_index, kByteMask));
     snap.battle.command_cursor = static_cast<u8>(battle.ring.PrimarySlot());
     snap.battle.target_cursor = static_cast<u8>(battle.ring.TargetCursor());
+
+    u64 pending_exp = 0u;
+    u64 pending_zenny = 0u;
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
         const auto* actor = battle.roster.Find(battle.enemies[i]);
         if (actor == nullptr) continue;
@@ -24,6 +51,8 @@ void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap)
         if (i < battle.enemy_defs.size()) {
             se.enemy_id = static_cast<u16>(battle.enemy_defs[i].id);
             se.name = battle.enemy_defs[i].name;
+            if (battle.enemy_defs[i].xp > 0) pending_exp += static_cast<u64>(battle.enemy_defs[i].xp);
+            if (battle.enemy_defs[i].money > 0) pending_zenny += static_cast<u64>(battle.enemy_defs[i].money);
         }
         se.hp = actor->vitals.hp;
         se.ap = actor->vitals.ap;
@@ -33,6 +62,12 @@ void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap)
         se.status_mask = actor->ailments.mask;
         snap.battle.enemies.push_back(std::move(se));
     }
+    snap.battle.pending_exp =
+        battle.end_state.rewards.total_xp > 0 ? static_cast<u64>(battle.end_state.rewards.total_xp) : pending_exp;
+    snap.battle.pending_zenny = battle.end_state.rewards.total_zenny > 0
+                                    ? static_cast<u64>(battle.end_state.rewards.total_zenny)
+                                    : pending_zenny;
+
     // Overlay live mid-battle ally vitals onto the captured party entries so F5 hot-reload preserves HP/AP.
     for (usize i = 0u; i < battle.allies.size() && i < snap.party.size(); ++i) {
         if (const auto* actor = battle.roster.Find(battle.allies[i])) {
@@ -46,7 +81,17 @@ void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap)
     }
 }
 
-void CaptureSceneIntoSnapshot(const SceneVariant& scene, const ReturnLocation& return_loc, save::WorldSnapshot& snap) {
+[[nodiscard]] const FieldScene* FindSuspendedFieldOnStack(const SceneStack& stack) noexcept {
+    for (usize i = stack.Depth(); i > 0u; --i) {
+        if (const FieldScene* field = TryGetSuspendedField(stack.At(i - 1u)); field != nullptr) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
+void CaptureSceneIntoSnapshot(const SceneVariant& scene, const SceneStack& stack, const ReturnLocation& return_loc,
+                              save::WorldSnapshot& snap) {
     if (return_loc.valid) {
         snap.field.return_area_id = return_loc.area_id;
         snap.field.return_x_fixed = static_cast<i32>(std::llround(return_loc.position.x * kFixedScale));
@@ -54,15 +99,11 @@ void CaptureSceneIntoSnapshot(const SceneVariant& scene, const ReturnLocation& r
         snap.field.return_pending = 1u;
     }
     if (const auto* field = std::get_if<FieldScene>(&scene)) {
-        snap.field.area_id = field->area_id;
-        snap.field.area_slug = field->area_slug;
-        const Vec3 pos = field->controller.Leader().position;
-        snap.field.player_x_fixed = static_cast<i32>(std::llround(pos.x * kFixedScale));
-        snap.field.player_y_fixed = static_cast<i32>(std::llround(pos.y * kFixedScale));
-        snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
-        snap.field.player_facing = field->controller.Leader().facing;
-    } else if (const auto* battle = std::get_if<BattleScene>(&scene)) {
-        CaptureBattleSnapshot(*battle, snap);
+        WriteFieldIntoSnapshot(*field, snap);
+        return;
+    }
+    if (const FieldScene* suspended = FindSuspendedFieldOnStack(stack); suspended != nullptr) {
+        WriteFieldIntoSnapshot(*suspended, snap);
     } else if (return_loc.valid) {
         snap.field.area_id = return_loc.area_id;
         snap.field.area_slug = return_loc.area_slug;
@@ -71,9 +112,126 @@ void CaptureSceneIntoSnapshot(const SceneVariant& scene, const ReturnLocation& r
         snap.field.player_z_fixed = static_cast<i32>(std::llround(return_loc.position.z * kFixedScale));
         snap.field.player_facing = return_loc.facing;
     }
+    if (const auto* battle = std::get_if<BattleScene>(&scene)) {
+        CaptureBattleSnapshot(*battle, snap);
+    }
+}
+
+struct ParsedStackFrame {
+    Str scene_id{};
+    std::vector<byte> payload{};
+};
+
+struct ParsedHandoverEnvelope {
+    save::WorldSnapshot base_snapshot{};
+    sim::RngSnapshot battle_rng{};
+    std::vector<ParsedStackFrame> frames{};
+};
+
+void AppendRngSnapshot(std::vector<byte>& out, const sim::RngSnapshot& rng) {
+    ::core::AppendLe(out, static_cast<u8>(rng.mode));
+    ::core::AppendLe(out, rng.lcg_state);
+    for (const u64 word : rng.xoshiro_state) {
+        ::core::AppendLe(out, word);
+    }
+}
+
+[[nodiscard]] bool ReadRngSnapshot(::core::ByteReader& reader, sim::RngSnapshot& out) noexcept {
+    const auto mode = reader.Le<u8>();
+    const auto lcg = reader.Le<u32>();
+    if (!mode || !lcg) return false;
+    out.mode = static_cast<sim::RngMode>(*mode);
+    out.lcg_state = *lcg;
+    for (u64& word : out.xoshiro_state) {
+        const auto w = reader.Le<u64>();
+        if (!w) return false;
+        word = *w;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ParseHandoverFrames(::core::ByteReader& reader, const SceneFactory& factory,
+                                       std::vector<ParsedStackFrame>& out_frames) {
+    const auto frame_count = reader.Le<u32>();
+    if (!frame_count || *frame_count == 0u || *frame_count > kMaxSerializedStackDepth) return false;
+    out_frames.clear();
+    out_frames.reserve(*frame_count);
+    for (u32 i = 0u; i < *frame_count; ++i) {
+        const auto id_len = reader.Le<u32>();
+        if (!id_len || *id_len == 0u || *id_len > kMaxSceneIdBytes) return false;
+        const auto id_slice = reader.Take(*id_len);
+        if (!id_slice.has_value()) return false;
+        Str scene_id(reinterpret_cast<const char*>(id_slice->data()), id_slice->size());
+        if (!factory.Contains(scene_id)) return false;
+
+        const auto payload_len = reader.Le<u32>();
+        if (!payload_len || *payload_len > kMaxFramePayloadBytes) return false;
+        const auto payload_slice = reader.Take(*payload_len);
+        if (!payload_slice.has_value()) return false;
+        std::vector<byte> payload(payload_slice->begin(), payload_slice->end());
+        out_frames.push_back(ParsedStackFrame{std::move(scene_id), std::move(payload)});
+    }
+    return reader.Remaining() == 0u;
+}
+
+[[nodiscard]] bool ParseHandoverEnvelope(ByteSpan bytes, const SceneFactory& factory, ParsedHandoverEnvelope& out) {
+    if (bytes.size() > kMaxHandoverBytes) return false;
+    ::core::ByteReader reader(bytes);
+    const auto magic = reader.Le<u32>();
+    const auto version = reader.Le<u32>();
+    const auto body_size = reader.Le<u32>();
+    const auto expected_hash = reader.Le<u64>();
+    if (!magic || *magic != kHandoverMagic || !version || *version != kHandoverVersion || !body_size ||
+        !expected_hash) {
+        return false;
+    }
+    const auto body = reader.Take(*body_size);
+    if (!body.has_value() || reader.Remaining() != 0u) return false;
+    if (::core::Fnv1a64(*body) != *expected_hash) return false;
+
+    ::core::ByteReader body_reader(*body);
+    const auto snap_len = body_reader.Le<u32>();
+    if (!snap_len || *snap_len > kMaxHandoverBytes) return false;
+    const auto snap_bytes = body_reader.Take(*snap_len);
+    if (!snap_bytes.has_value()) return false;
+    const auto parsed_snap = save::DeserializeWorldSnapshot(*snap_bytes);
+    if (!parsed_snap.has_value()) return false;
+    out.base_snapshot = *parsed_snap;
+
+    if (!ReadRngSnapshot(body_reader, out.battle_rng)) return false;
+    return ParseHandoverFrames(body_reader, factory, out.frames);
 }
 
 } // namespace
+
+bool SceneHost::CanSaveToMemoryCard() const noexcept {
+    if (m_ending_credits_active || m_fade.active) return false;
+    const IScene* top = m_scene_stack.Top();
+    if (top == nullptr || !top->BuiltinKind().has_value()) return false;
+    switch (*top->BuiltinKind()) {
+    case SceneKind::Field: {
+        const auto* field = std::get_if<FieldScene>(&m_scene);
+        return field != nullptr && !IsDevRoomArea(field->area_id);
+    }
+    case SceneKind::Camp:
+    case SceneKind::WorldMap:
+        return true;
+    case SceneKind::Menu: {
+        const FieldScene* suspended = FindSuspendedFieldOnStack(m_scene_stack);
+        if (suspended != nullptr) return !IsDevRoomArea(suspended->area_id);
+        return m_return_location.valid && !IsDevRoomArea(m_return_location.area_id);
+    }
+    case SceneKind::Title:
+    case SceneKind::Battle:
+    case SceneKind::Inn:
+    case SceneKind::Shop:
+    case SceneKind::Fishing:
+    case SceneKind::FairyVillage:
+    case SceneKind::Custom:
+        return false;
+    }
+    return false;
+}
 
 save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     save::WorldSnapshot snap{};
@@ -86,7 +244,7 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     save::CaptureFlagsAndClock(m_flags, m_play_clock, nullptr, snap);
     snap.rng = save::GameRand{
         .retail_seed = m_game_rand.RawSeed(),
-        .sideband_seed = 0u,
+        .sideband_seed = static_cast<u64>(m_battle_rng.SaveState().lcg_state),
         .rng_mode = static_cast<u8>(m_game_rand.Policy()),
     };
     snap.progression.chapter = m_chapter;
@@ -96,7 +254,6 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     snap.config.mono_sound = m_mono_sound;
     snap.config.autorun = m_autorun;
     snap.config.controller_preset = m_controller_preset;
-    constexpr u32 kByteMask = 0xFFu;
     snap.vm.scenario_id = static_cast<u16>(m_scene_number);
     snap.vm.scene_step = static_cast<u8>(m_scene_step & kByteMask);
     snap.vm.scene_substep = m_scenario_state.sub_step;
@@ -105,11 +262,11 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     }
     save::CaptureInventory(m_inventory, m_content, snap);
     save::CapturePartyRoster(m_roster, snap);
-    CaptureSceneIntoSnapshot(m_scene, m_return_location, snap);
+    CaptureSceneIntoSnapshot(m_scene, m_scene_stack, m_return_location, snap);
     return snap;
 }
 
-bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
+void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
     m_hero_name = snap.hero_name;
     m_tick_count = snap.tick_count;
     m_save_count = snap.save_count;
@@ -125,18 +282,18 @@ bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_scene_step = snap.vm.scene_step;
     m_story.scene = m_scene_number;
     m_story.step = m_scene_step;
-    constexpr u32 kByteMask = 0xFFu;
     m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
     m_scenario_state.step = static_cast<u8>(m_scene_step & kByteMask);
     m_scenario_state.sub_step = snap.vm.scene_substep;
     m_scenario_state.message_busy = false;
     m_scenario_state.battle_busy = false;
     m_scenario_state.fade_busy = false;
-    m_scenario_host.actions.clear();
+    m_story_audio->scenario_host.actions.clear();
     for (usize i = 0u; i < m_scenario_state.script_vars.size() && i < snap.vm.script_vars.size(); ++i) {
         m_scenario_state.script_vars[i] = static_cast<u8>(static_cast<u32>(snap.vm.script_vars[i]) & kByteMask);
     }
     save::RestoreFlagsAndClock(snap, m_flags, m_play_clock, nullptr);
+    SyncScenarioFlagsFromBank();
     m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(snap.rng.rng_mode));
     m_game_rand.Reseed(snap.rng.retail_seed);
     save::RestoreInventory(snap, m_inventory);
@@ -150,6 +307,10 @@ bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
         m_return_location.valid = true;
     }
     EnsureDefaultParty();
+}
+
+bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
+    RestoreBaseWorldState(snap);
     RestoreSnapshotScene(snap);
     return true;
 }
@@ -202,20 +363,24 @@ void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
 save::SaveGame SceneHost::BuildSaveGame() const {
     save::SaveGame game = CaptureSnapshot();
     game.game_mode = static_cast<u8>(SceneKind::Field);
+    game.battle = {};
     return game;
 }
 
 bool SceneHost::ApplySaveGame(const save::SaveGame& game) {
     save::SaveGame restored = game;
     restored.game_mode = static_cast<u8>(SceneKind::Field);
+    restored.battle = {};
     return RestoreSnapshot(restored);
 }
 
 bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
+    if (!CanSaveToMemoryCard()) return false;
     if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
     const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
-    if (m_memcards[port_idx].size() != save::kPs1MemCardSize) {
-        m_memcards[port_idx] = save::MakeBlankMemoryCard();
+    std::vector<byte> card_copy = m_memcards[port_idx];
+    if (card_copy.size() != save::kPs1MemCardSize) {
+        card_copy = save::MakeBlankMemoryCard();
     }
     save::SaveGame game = BuildSaveGame();
     game.save_count = m_save_count + 1u;
@@ -228,10 +393,10 @@ bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     obs.version = save::kObsExtensionVersion;
     obs.area_slug = game.field.area_slug;
     obs.hero_full_name = game.hero_name;
-    const auto written =
-        save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs);
+    const auto written = save::WriteRetailSaveToCard(card_copy, slot_1_based, sd, "BREATH OF FIRE III", &obs);
     if (!written.has_value()) return false;
 
+    m_memcards[port_idx] = std::move(card_copy);
     ++m_save_count;
     if (port == save::MemoryCardPort::Port1) {
         m_save_slots[static_cast<usize>(slot_1_based - 1u)] = std::move(game);
@@ -259,15 +424,75 @@ bool SceneHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
 }
 
 usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
+    out_bytes.clear();
     const save::WorldSnapshot snap = CaptureSnapshot();
-    out_bytes = save::SerializeWorldSnapshot(snap);
+    const std::vector<byte> snap_bytes = save::SerializeWorldSnapshot(snap);
+    std::vector<byte> body{};
+    body.reserve(snap_bytes.size() + 256u);
+
+    ::core::AppendLe(body, static_cast<u32>(snap_bytes.size()));
+    body.insert(body.end(), snap_bytes.begin(), snap_bytes.end());
+    AppendRngSnapshot(body, m_battle_rng.SaveState());
+
+    const u32 depth = static_cast<u32>(std::min<usize>(m_scene_stack.Depth(), kMaxSerializedStackDepth));
+    ::core::AppendLe(body, depth);
+    std::vector<byte> payload{};
+    for (u32 i = 0u; i < depth; ++i) {
+        const IScene* frame = m_scene_stack.At(i);
+        const StrView sid = frame != nullptr ? frame->SceneId() : StrView{};
+        payload.clear();
+        if (frame == nullptr || sid.empty() || !frame->SerializeFrame(*this, payload)) {
+            return 0u;
+        }
+        ::core::AppendLe(body, static_cast<u32>(sid.size()));
+        const usize id_off = body.size();
+        body.resize(id_off + sid.size());
+        std::memcpy(body.data() + id_off, sid.data(), sid.size());
+        ::core::AppendLe(body, static_cast<u32>(payload.size()));
+        body.insert(body.end(), payload.begin(), payload.end());
+    }
+
+    const u64 checksum = ::core::Fnv1a64(ByteSpan{body.data(), body.size()});
+    ::core::AppendLe(out_bytes, kHandoverMagic);
+    ::core::AppendLe(out_bytes, kHandoverVersion);
+    ::core::AppendLe(out_bytes, static_cast<u32>(body.size()));
+    ::core::AppendLe(out_bytes, checksum);
+    out_bytes.insert(out_bytes.end(), body.begin(), body.end());
     return out_bytes.size();
 }
 
 bool SceneHost::Deserialize(ByteSpan bytes) {
-    const auto parsed = save::DeserializeWorldSnapshot(bytes);
-    if (!parsed.has_value()) return false;
-    return RestoreSnapshot(*parsed);
+    const auto maybe_magic = ::core::ReadLe<u32>(bytes, 0u);
+    if (!maybe_magic.has_value()) return false;
+
+    if (*maybe_magic == save::kWorldSnapshotMagic) {
+        const auto parsed = save::DeserializeWorldSnapshot(bytes);
+        if (!parsed.has_value()) return false;
+        return RestoreSnapshot(*parsed);
+    }
+
+    ParsedHandoverEnvelope env{};
+    if (!ParseHandoverEnvelope(bytes, m_scene_factory, env)) return false;
+
+    std::vector<std::unique_ptr<IScene>> created{};
+    created.reserve(env.frames.size());
+    for (const auto& f : env.frames) {
+        auto scene = m_scene_factory.Create(f.scene_id);
+        if (!scene) return false;
+        created.push_back(std::move(scene));
+    }
+
+    RestoreBaseWorldState(env.base_snapshot);
+    m_scene_stack.Clear(*this);
+    for (usize i = 0u; i < created.size(); ++i) {
+        if (!m_scene_stack.Push(*this, std::move(created[i]))) return false;
+        if (!m_scene_stack.Top()->DeserializeFrame(*this, env.frames[i].payload)) return false;
+    }
+    m_battle_rng.RestoreState(env.battle_rng);
+    m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(env.base_snapshot.rng.rng_mode));
+    m_game_rand.Reseed(env.base_snapshot.rng.retail_seed);
+    SyncScenarioFlagsFromBank();
+    return true;
 }
 
 } // namespace bof3::scene

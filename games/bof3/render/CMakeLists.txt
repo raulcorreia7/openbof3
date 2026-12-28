@@ -20,7 +20,9 @@ add_library(bof3_render STATIC
 	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
+	scene/builtin_scenes.cpp
 	scene/host.cpp
+	scene/scene_stack.cpp
 	scene/session.cpp
 	scene/battle.cpp
 	scene/battle_menu.cpp

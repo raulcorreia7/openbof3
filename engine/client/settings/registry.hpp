@@ -1,7 +1,7 @@
 #pragma once
 
-// Schema registry, change subscriptions, assignment parser, and TOML I/O contract
-// for domain-sliced client settings.
+// Owning schema registry, (owner_pack_id, generation)-scoped dynamic settings,
+// change subscriptions, assignment parser, and lossless TOML I/O contract.
 
 #include <engine/client/settings/settings.hpp>
 #include <engine/core/scalars.hpp>
@@ -9,14 +9,19 @@
 #include <engine/core/types.hpp>
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace client::settings {
 
 using core::Opt;
 using core::Span;
+using core::u16;
 
 inline constexpr f32 kDefaultFloatStep = 0.05f;
+inline constexpr u16 kDynamicSettingBinding = 0u;
+inline constexpr u32 kBuiltinSettingOwnerPackId = 0u;
+inline constexpr u64 kBuiltinSettingGeneration = 0u;
 
 enum class SettingKind : u8 {
     Bool = 0,
@@ -27,19 +32,27 @@ enum class SettingKind : u8 {
     StringList,
 };
 
-struct SettingChoice {
-    StrView config_name{};
-    StrView label{};
-    i32 value = 0;
+enum class IntNormalizerKind : u8 {
+    Clamp = 0,
+    FrameLimit,
 };
 
+struct SettingChoice {
+    Str config_name{};
+    Str label{};
+    i32 value = 0;
+
+    [[nodiscard]] bool operator==(const SettingChoice&) const noexcept = default;
+};
+
+// Fully owning setting descriptor (zero borrowed choice spans or DSO function pointers).
 struct SettingSpec {
-    StrView id{};
+    Str id{};
     SettingKind kind = SettingKind::Bool;
-    StrView section{};
-    StrView key{};
-    StrView label{};
-    StrView help{};
+    Str section{};
+    Str key{};
+    Str label{};
+    Str help{};
     bool config_as_int = false;
     bool has_hard_int_bounds = false;
     i32 int_min = 0;
@@ -50,19 +63,12 @@ struct SettingSpec {
     f32 float_min = 0.0f;
     f32 float_max = 1.0f;
     f32 float_step = kDefaultFloatStep;
-    Span<const SettingChoice> choices{};
-
-    bool (*get_bool)(const ClientSettings&) = nullptr;
-    void (*set_bool)(ClientSettings&, bool) = nullptr;
-    i32 (*get_int)(const ClientSettings&) = nullptr;
-    void (*set_int)(ClientSettings&, i32) = nullptr;
-    f32 (*get_float)(const ClientSettings&) = nullptr;
-    void (*set_float)(ClientSettings&, f32) = nullptr;
-    Str (*get_string)(const ClientSettings&) = nullptr;
-    void (*set_string)(ClientSettings&, StrView) = nullptr;
-    std::vector<Str> (*get_string_list)(const ClientSettings&) = nullptr;
-    void (*set_string_list)(ClientSettings&, std::vector<Str>) = nullptr;
-    i32 (*normalize_int)(i64) = nullptr;
+    IntNormalizerKind int_normalizer = IntNormalizerKind::Clamp;
+    std::vector<SettingChoice> choices{};
+    DynamicSettingValue default_value{};
+    u32 owner_pack_id = kBuiltinSettingOwnerPackId;
+    u64 generation = kBuiltinSettingGeneration;
+    u16 builtin_binding = kDynamicSettingBinding;
 };
 
 [[nodiscard]] constexpr i64 SettingHardIntMin(const SettingSpec& spec) noexcept {
@@ -73,22 +79,35 @@ struct SettingSpec {
     return spec.has_hard_int_bounds ? spec.hard_int_max : static_cast<i64>(spec.int_max);
 }
 
-[[nodiscard]] constexpr StrView SettingConfigSection(const SettingSpec& spec) noexcept {
+[[nodiscard]] inline StrView SettingConfigSection(const SettingSpec& spec) noexcept {
     if (!spec.section.empty()) return spec.section;
-    const usize dot = spec.id.find('.');
-    return dot == StrView::npos ? StrView{} : spec.id.substr(0u, dot);
+    const StrView id_view{spec.id};
+    const usize dot = id_view.find('.');
+    return dot == StrView::npos ? StrView{} : id_view.substr(0u, dot);
 }
 
-[[nodiscard]] constexpr StrView SettingConfigKey(const SettingSpec& spec) noexcept {
+[[nodiscard]] inline StrView SettingConfigKey(const SettingSpec& spec) noexcept {
     if (!spec.key.empty()) return spec.key;
-    const usize dot = spec.id.find('.');
-    return dot == StrView::npos ? spec.id : spec.id.substr(dot + 1u);
+    const StrView id_view{spec.id};
+    const usize dot = id_view.find('.');
+    return dot == StrView::npos ? id_view : id_view.substr(dot + 1u);
 }
 
 [[nodiscard]] i32 NormalizeSettingInt(const SettingSpec& spec, i64 raw) noexcept;
 [[nodiscard]] Opt<i32> MatchChoiceToken(const SettingSpec& spec, StrView text) noexcept;
 [[nodiscard]] Opt<i32> MatchChoiceValue(const SettingSpec& spec, i64 raw) noexcept;
 [[nodiscard]] StrView ChoiceConfigName(const SettingSpec& spec, i32 value) noexcept;
+
+[[nodiscard]] Opt<bool> ReadSettingBool(const SettingSpec& spec, const ClientSettings& settings);
+bool WriteSettingBool(const SettingSpec& spec, ClientSettings& settings, bool value);
+[[nodiscard]] Opt<i32> ReadSettingInt(const SettingSpec& spec, const ClientSettings& settings);
+bool WriteSettingInt(const SettingSpec& spec, ClientSettings& settings, i32 value);
+[[nodiscard]] Opt<f32> ReadSettingFloat(const SettingSpec& spec, const ClientSettings& settings);
+bool WriteSettingFloat(const SettingSpec& spec, ClientSettings& settings, f32 value);
+[[nodiscard]] Opt<Str> ReadSettingString(const SettingSpec& spec, const ClientSettings& settings);
+bool WriteSettingString(const SettingSpec& spec, ClientSettings& settings, StrView value);
+[[nodiscard]] Opt<std::vector<Str>> ReadSettingStringList(const SettingSpec& spec, const ClientSettings& settings);
+bool WriteSettingStringList(const SettingSpec& spec, ClientSettings& settings, std::vector<Str> value);
 
 using SettingChangedCallback = std::function<void(StrView setting_id)>;
 
@@ -99,7 +118,9 @@ public:
     [[nodiscard]] virtual const SettingSpec* Find(StrView id) const noexcept = 0;
     [[nodiscard]] virtual Span<const SettingSpec* const> RegisteredSpecs() const noexcept = 0;
     virtual bool RegisterSpec(const SettingSpec& spec) = 0;
+    virtual bool RegisterOwnedSpec(SettingSpec spec, u32 owner_pack_id, u64 generation) = 0;
     virtual void RegisterSchema(Span<const SettingSpec> specs) = 0;
+    virtual usize RemoveByOwner(u32 owner_pack_id, u64 generation) = 0;
     virtual u64 Subscribe(StrView prefix_or_id, SettingChangedCallback callback) = 0;
     virtual void Unsubscribe(u64 token) noexcept = 0;
     virtual void NotifyChanged(StrView setting_id) const = 0;
@@ -110,6 +131,10 @@ class SettingsRegistry final : public ISettingsRegistry {
 public:
     SettingsRegistry() = default;
     explicit SettingsRegistry(Span<const SettingSpec> initial_schema);
+    SettingsRegistry(SettingsRegistry&&) noexcept = default;
+    SettingsRegistry& operator=(SettingsRegistry&&) noexcept = default;
+    SettingsRegistry(const SettingsRegistry&) = delete;
+    SettingsRegistry& operator=(const SettingsRegistry&) = delete;
 
     [[nodiscard]] static SettingsRegistry WithBuiltins();
 
@@ -117,8 +142,11 @@ public:
     [[nodiscard]] const SettingSpec* FindBySectionKey(StrView section, StrView key) const noexcept;
     [[nodiscard]] Span<const SettingSpec* const> RegisteredSpecs() const noexcept override;
     bool RegisterSpec(const SettingSpec& spec) override;
+    bool RegisterOwnedSpec(SettingSpec spec, u32 owner_pack_id, u64 generation) override;
     void RegisterSchema(Span<const SettingSpec> specs) override;
+    usize RemoveByOwner(u32 owner_pack_id, u64 generation) override;
     u64 Subscribe(StrView prefix_or_id, SettingChangedCallback callback) override;
+    u64 SubscribeOwned(StrView prefix_or_id, SettingChangedCallback callback, u32 owner_pack_id, u64 generation);
     void Unsubscribe(u64 token) noexcept override;
     void NotifyChanged(StrView setting_id) const override;
     bool Apply(ClientSettings& settings, StrView assignment, Str* out_error = nullptr) const override;
@@ -126,12 +154,18 @@ public:
 private:
     struct Observer {
         u64 token = 0u;
-        Str prefix_or_id;
-        SettingChangedCallback callback;
+        Str prefix_or_id{};
+        SettingChangedCallback callback{};
+        u32 owner_pack_id = kBuiltinSettingOwnerPackId;
+        u64 generation = kBuiltinSettingGeneration;
     };
 
-    std::vector<const SettingSpec*> m_specs;
-    std::vector<Observer> m_observers;
+    [[nodiscard]] SettingSpec* FindMutable(StrView id) noexcept;
+    void RebuildSpecIndex();
+
+    std::vector<std::unique_ptr<SettingSpec>> m_owned_specs{};
+    std::vector<const SettingSpec*> m_specs{};
+    std::vector<Observer> m_observers{};
     u64 m_next_token = 1u;
 };
 
