@@ -10,6 +10,38 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-28
+
+### Added
+
+- **Engine and renderer**
+  - Added adaptive frametime pacing, handheld/iGPU `R11G11B10Float` HDR targets, and Dragon AP
+    `FormReverted` handling (`#227`).
+  - Added networking, Factorio-style 3-stage Luau modding, Editor FFI, Slang 2026 SPIR-V 1.3
+    shaders, and expanded Breath of Fire III parity (`#230`).
+  - Added C11 Studio override pack export (`engine_editor_export_override_pack`), TTF/OTF font and
+    button glyph support, and context-aware overlay visibility (`#232`).
+  - Added a backend-agnostic overlay host (`IOverlayHost`/`OverlayHost` encapsulating RmlUi),
+    unified world lighting/weather/GI/PBR/water and light-reactive character shadows, and live
+    controller/keyboard glyph auto-switching (`#233`).
+
+### Changed
+
+- **Architecture and platform**
+  - Replaced ECS with the `SlotMap` runtime, absorbed client subsystems, and completed the OpenBOF
+    v1 architecture across `engine/`, `sdk/`, `games/bof3/`, and `hosts/` (`#228`, `#229`).
+  - Moved OS adapters into per-OS platform folders
+    (`engine/platform/{linux,macos,android,posix,win32,emscripten,stub}/`), pruned low-value tools
+    and tests, and consolidated `core::` primitives (`#231`).
+  - Isolated `toml++` and `yyjson` codecs behind engine wrappers and deduplicated geometry and
+    endian primitives (`#232`).
+
+### Fixed
+
+- **UI and hygiene**
+  - Fixed UI layout alignment issues across overlays and menus (`#232`) and added permanent layer
+    hygiene guards (`#231`, `#233`).
+
 ## [1.0.0-rc.3] - 2026-12-27
 
 ### Fixed
