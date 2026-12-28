@@ -26,15 +26,16 @@ engine_library(content_localization
 target_compile_options(content_localization PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 
 if(BUILD_TESTING)
-	set(_content_test_sources tests/text_test.cpp)
 	set(_content_test_libs content::localization)
+	set(_content_test_defs)
 	if(TARGET content::data)
-		list(APPEND _content_test_sources tests/addon_test.cpp tests/campaign_test.cpp)
 		list(APPEND _content_test_libs content::data)
+		list(APPEND _content_test_defs ENGINE_CONTENT_HAS_DATA=1)
 	endif()
 	engine_test(sdk_content_tests
-		SOURCES ${_content_test_sources}
+		SOURCES tests/content_test.cpp
 		LIBS ${_content_test_libs}
+		DEFS ${_content_test_defs}
 		NO_WARNINGS
 	)
 endif()

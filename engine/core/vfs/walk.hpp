@@ -1,18 +1,16 @@
 #pragma once
 
+#include <engine/core/strings.hpp>
 #include <engine/core/vfs/error.hpp>
 #include <engine/core/vfs/mount.hpp>
 
-#include <expected>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace io::detail {
 
-template <class Add> std::expected<void, VfsError> CollectFiles(const Mount& provider, std::string_view root, Add add) {
-    std::vector<std::string> pending;
+template <class Add> core::Expected<void, VfsError> CollectFiles(const Mount& provider, core::StrView root, Add add) {
+    std::vector<core::Str> pending;
     pending.emplace_back(root);
     while (!pending.empty()) {
         auto directory = std::move(pending.back());

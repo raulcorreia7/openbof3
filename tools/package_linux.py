@@ -80,7 +80,6 @@ def stage_files(build: Path, stage: Path, include_game: bool) -> None:
         destination = stage / "lib" / library.name
         if not destination.exists():
             copy_file(library, destination)
-    copy_file(ROOT / "games/bof3/tools/edition.py", stage / "edition.py")
     for pack in CAMPAIGN_PACKS:
         source = ROOT / "games/bof3/packs" / pack
         dest = stage / "packs" / pack
@@ -191,7 +190,6 @@ wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
 
   bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
   bin/openbof --disc "$BOF3_DISC" --mod packs/enhanced_modern --mod packs/escape_rule
-  python3 edition.py --profile /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
 """
     text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"
     (stage / "README.txt").write_text(text)

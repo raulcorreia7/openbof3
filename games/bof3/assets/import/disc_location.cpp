@@ -1,14 +1,13 @@
 #include "disc_location.hpp"
 
 #include <engine/core/bytes.hpp>
-#include <engine/core/fs/files.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/fs/files.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <sstream>
 #include <vector>
 
 namespace bof3::assets::import::disc {
@@ -50,10 +49,13 @@ namespace {
     }
     if (text.find('\0') != Str::npos) return std::nullopt;
 
-    std::istringstream lines(text);
-    Str line;
-    while (std::getline(lines, line)) {
+    StrView remaining = text;
+    while (!remaining.empty()) {
+        const usize nl = remaining.find('\n');
+        const StrView line = nl == StrView::npos ? remaining : remaining.substr(0u, nl);
         if (auto track = ParseCueFileLine(line)) return track;
+        if (nl == StrView::npos) break;
+        remaining.remove_prefix(nl + 1u);
     }
     return std::nullopt;
 }

@@ -5,7 +5,7 @@
 #include <bof3/render/ui/bitmap_font.hpp>
 #include <bof3/render/ui/portrait_atlas.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 

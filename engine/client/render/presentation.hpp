@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/math.hpp>
+#include <engine/core/scalars.hpp>
 
 namespace client {
 

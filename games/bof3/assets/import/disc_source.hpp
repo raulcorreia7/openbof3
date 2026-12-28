@@ -1,7 +1,6 @@
 #pragma once
 
 #include <engine/core/jobs/jobs.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/source.hpp>

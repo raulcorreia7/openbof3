@@ -33,9 +33,8 @@ engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
   `host_headless` must have zero linkage to and zero headers from `libSDL3`,
   `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
   game targets with `-fno-gnu-unique` on non-Apple Unix).
-- All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/importer/`,
-  `sdk/ffi/`, and `tools/cook/cook.py`. Retail includes are gated by
-  `cmake/CheckLayerHygiene.cmake`.
+- All retail disc decoding stays in `games/bof3/assets/formats/`, `games/bof3/assets/import/`,
+  and `sdk/ffi/`. Retail includes are gated by `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
   `CMakePresets.json`, or `cmake/`.
 
@@ -87,9 +86,8 @@ Stack: C++23, non-ECS `core::memory::SlotMap` and `sim::SimRuntime`, Luau `0.751
   `linux-release`, `linux-asan`, `linux-tsan`, `linux-game` (plus `macos-*`, `windows-*`, `wasm-*`).
 - **Toolchain PATH:** Prepend `PATH="$HOME/.local/share/mise/shims:$PATH"` so `cmake/Format.cmake` and
   `cmake/Lint.cmake` resolve the pinned `clang-format` and `clang-tidy` versions.
-- **Explicit disc env vars (no auto-discovery):** set `BOF3_DISC` to the USA `.cue` sheet (for
-  `boot_test`, `retail_boot_and_dauna.py`, `bof3_client_retail_boot`) and `BOF3_DISC_DIR` to the extracted
-  disc root containing `BIN/` (for `sdk_content_disc`).
+- **Explicit disc env vars (no auto-discovery):** set `BOF3_DISC` to the USA `.cue` sheet and
+  `BOF3_DISC_DIR` to the extracted disc root containing `BIN/`.
 - **Headless env isolation:** `CMakePresets.json` and `Makefile` set `SDL_AUDIO_DRIVER=dummy`,
   `SDL_AUDIODRIVER=dummy`, `SDL_VIDEO_DRIVER=offscreen`, `SDL_VIDEODRIVER=offscreen`, clear
   `DISPLAY`/`WAYLAND_DISPLAY`, and set `PULSE_SERVER`/`PIPEWIRE_REMOTE` to `/dev/null`.

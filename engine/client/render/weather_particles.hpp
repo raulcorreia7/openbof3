@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>

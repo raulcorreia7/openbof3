@@ -1,8 +1,8 @@
 #include <engine/client/shader_library.hpp>
 #include <engine/core/asset_store.hpp>
-#include <engine/core/fs/files.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/fs/files.hpp>
 
 #include "embedded_shaders.hpp"
 

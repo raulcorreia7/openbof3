@@ -1,7 +1,7 @@
 #pragma once
 
-#include <engine/core/math.hpp>
 #include <engine/core/raii/scope_exit.hpp>
+#include <engine/core/scalars.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

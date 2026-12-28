@@ -253,20 +253,26 @@ const PrototypeNode* PrototypeTree::NodeAt(u32 index) const noexcept {
     return index < nodes.size() ? &nodes[index] : nullptr;
 }
 
-Span<const u32> PrototypeTree::ArrayItems(const PrototypeNode& node) const noexcept {
-    if (node.kind != PrototypeNodeKind::Array || node.child_count == 0u) return {};
+namespace {
+
+template <class T>
+[[nodiscard]] Span<const T> SlicePrototypeChildren(const PrototypeNode& node, PrototypeNodeKind expected,
+                                                   const std::vector<T>& pool) noexcept {
+    if (node.kind != expected || node.child_count == 0u) return {};
     const auto start = static_cast<usize>(node.child_offset);
     const auto count = static_cast<usize>(node.child_count);
-    if (start > array_items.size() || count > array_items.size() - start) return {};
-    return Span<const u32>{array_items.data() + start, count};
+    if (start > pool.size() || count > pool.size() - start) return {};
+    return Span<const T>{pool.data() + start, count};
+}
+
+} // namespace
+
+Span<const u32> PrototypeTree::ArrayItems(const PrototypeNode& node) const noexcept {
+    return SlicePrototypeChildren(node, PrototypeNodeKind::Array, array_items);
 }
 
 Span<const PrototypeTableEntry> PrototypeTree::TableEntries(const PrototypeNode& node) const noexcept {
-    if (node.kind != PrototypeNodeKind::Table || node.child_count == 0u) return {};
-    const auto start = static_cast<usize>(node.child_offset);
-    const auto count = static_cast<usize>(node.child_count);
-    if (start > table_entries.size() || count > table_entries.size() - start) return {};
-    return Span<const PrototypeTableEntry>{table_entries.data() + start, count};
+    return SlicePrototypeChildren(node, PrototypeNodeKind::Table, table_entries);
 }
 
 Opt<u32> PrototypeTree::FindFieldIndex(u32 table_node_index, StrView key) const noexcept {

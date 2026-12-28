@@ -5,7 +5,6 @@
 // games/bof3/game.so links zero bof3_retail and zero bof3_importer.{dll,so,dylib}.
 
 #include <bof3/assets/import/retail_adapter.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/luau_host.hpp>
 

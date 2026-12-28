@@ -1,10 +1,13 @@
 #pragma once
 
+#include <engine/core/math/vector.hpp>
 #include <engine/rhi/types.hpp>
 
 #include <vector>
 
 namespace rhi {
+
+using core::Vec4;
 
 struct BufferDesc {
     u64 size = 0;

@@ -89,9 +89,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_render_tests
 		tests/media_test.cpp
 		tests/ui_test.cpp
-		tests/title_test.cpp
-		tests/world_map_test.cpp
-		tests/field_controller_test.cpp
+		tests/scenes_test.cpp
 		tests/precision_parity_test.cpp
 	)
 	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::test_main engine::warnings)

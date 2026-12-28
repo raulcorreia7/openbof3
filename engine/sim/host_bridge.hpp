@@ -4,7 +4,7 @@
 // Any game module (shared or static) consumes InputSnapshot / an optional content package
 // and emits RenderFrameOutput (2D quads + audio triggers + status HUD telemetry).
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/strings.hpp>
 

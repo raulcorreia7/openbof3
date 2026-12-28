@@ -1,11 +1,10 @@
+#include <engine/core/strings.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iomanip>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <toml++/toml.hpp>
@@ -415,35 +414,42 @@ template <typename Struct, core::usize N, typename Tuple>
     return true;
 }
 
-template <typename T> void WriteTomlValue(std::ostringstream& os, const T& val) {
+template <typename T> void WriteTomlValue(core::Str& out, const T& val) {
     if constexpr (std::is_floating_point_v<T>) {
-        std::ostringstream tmp;
-        tmp << std::setprecision(kTomlFloatPrecision) << val;
-        std::string s = tmp.str();
-        if (s.find('.') == std::string::npos && s.find('e') == std::string::npos && s.find('E') == std::string::npos) {
-            s += ".0";
+        const core::usize start = out.size();
+        core::AppendFloat(out, val, kTomlFloatPrecision);
+        const core::StrView num = core::StrView{out}.substr(start);
+        if (num.find('.') == core::StrView::npos && num.find('e') == core::StrView::npos &&
+            num.find('E') == core::StrView::npos) {
+            out += ".0";
         }
-        os << s;
+    } else if constexpr (std::is_same_v<std::remove_cvref_t<T>, bool>) {
+        out += val ? "true" : "false";
+    } else if constexpr (std::is_integral_v<T>) {
+        core::AppendInt(out, val);
     } else {
-        os << val;
+        out += val;
     }
 }
 
 template <typename Struct, typename Tuple, core::usize... Is>
-void WriteTableFieldsImpl(std::ostringstream& os, const Struct& src, const Tuple& specs, std::index_sequence<Is...>) {
+void WriteTableFieldsImpl(core::Str& out, const Struct& src, const Tuple& specs, std::index_sequence<Is...>) {
     auto write_one = [&](const auto& spec) {
-        os << spec.key << " = ";
-        WriteTomlValue(os, src.*(spec.member));
-        os << '\n';
+        out.append(spec.key);
+        out.append(" = ");
+        WriteTomlValue(out, src.*(spec.member));
+        out.push_back('\n');
     };
     (write_one(std::get<Is>(specs)), ...);
 }
 
 template <typename Struct, typename Tuple>
-void WriteSection(std::ostringstream& os, std::string_view header, const Struct& src, const Tuple& specs) {
-    os << '[' << header << "]\n";
-    WriteTableFieldsImpl(os, src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
-    os << '\n';
+void WriteSection(core::Str& out, std::string_view header, const Struct& src, const Tuple& specs) {
+    out.push_back('[');
+    out.append(header);
+    out.append("]\n");
+    WriteTableFieldsImpl(out, src, specs, std::make_index_sequence<std::tuple_size_v<Tuple>>{});
+    out.push_back('\n');
 }
 
 [[nodiscard]] bool ParseTopLevelSection(std::string_view section, const toml::node& node, ParsedScalingBundle& parsed,
@@ -546,21 +552,20 @@ void ApplyParsedScalingBundle(const ParsedScalingBundle& bundle, bool reset_enem
 }
 
 std::string SerializeScalingConfigTOML(const ScalingConfig& config) {
-    std::ostringstream os;
-    os << "# Generated scaling configuration\n\n";
-    WriteSection(os, "dragon_tier", config.dragon_tier, kDragonTierFields);
+    core::Str out = "# Generated scaling configuration\n\n";
+    WriteSection(out, "dragon_tier", config.dragon_tier, kDragonTierFields);
     for (const auto& [name, idx] : kCurveNames) {
-        WriteSection(os, "curves." + std::string(name), config.curves[idx], kScaleCurveFields);
+        WriteSection(out, "curves." + core::Str(name), config.curves[idx], kScaleCurveFields);
     }
     for (const auto& [name, idx] : kTierNames) {
-        WriteSection(os, "enemy_tiers." + std::string(name), config.enemy_tiers[idx], kEnemyTierFields);
+        WriteSection(out, "enemy_tiers." + core::Str(name), config.enemy_tiers[idx], kEnemyTierFields);
     }
-    WriteSection(os, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
-    WriteSection(os, "combat", config.combat, kCombatBoundsFields);
+    WriteSection(out, "enemy_reference", config.enemy_reference, kEnemyReferenceFields);
+    WriteSection(out, "combat", config.combat, kCombatBoundsFields);
     for (const auto& [name, idx] : kDirectorNames) {
-        WriteSection(os, "director." + std::string(name), config.director[idx], kDirectorModeFields);
+        WriteSection(out, "director." + core::Str(name), config.director[idx], kDirectorModeFields);
     }
-    return os.str();
+    return out;
 }
 
 } // namespace sim::scaling

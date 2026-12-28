@@ -19,7 +19,7 @@ void AppendBytes(std::vector<byte>& out, ByteSpan data) {
     out.insert(out.end(), data.begin(), data.end());
 }
 
-void AppendString(std::vector<byte>& out, std::string_view text) {
+void AppendString(std::vector<byte>& out, core::StrView text) {
     core::AppendLe(out, static_cast<u32>(text.size()));
     const auto raw = std::as_bytes(std::span{text.data(), text.size()});
     AppendBytes(out, raw);
@@ -59,12 +59,12 @@ Expected<void, SaveArchiveError> EncodeSlot(std::vector<byte>& out, const SaveSl
     return EncodeSections(out, slot.sections);
 }
 
-Expected<std::string, SaveArchiveError> ReadString(core::ByteReader& reader) {
+Expected<core::Str, SaveArchiveError> ReadString(core::ByteReader& reader) {
     const auto len = reader.Le<u32>();
     if (!len) return std::unexpected(SaveArchiveError::Truncated);
     const auto bytes = reader.Take(static_cast<usize>(*len));
     if (!bytes) return std::unexpected(SaveArchiveError::Truncated);
-    return std::string{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
+    return core::Str{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
 Expected<std::vector<byte>, SaveArchiveError> ReadBlob(core::ByteReader& reader) {

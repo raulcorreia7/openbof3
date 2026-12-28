@@ -4,7 +4,7 @@
 // Defaults to QuantizationMode::RetailParity for 1:1 retail fidelity; ModernContinuous
 // preserves unquantized floating-point values for future opt-in modes.
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 

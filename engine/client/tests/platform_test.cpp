@@ -34,12 +34,8 @@ TEST_CASE("platform: fixed simulation deadlines preserve phase and bound stalls"
     CHECK(pal.SleepDuration(start + std::chrono::milliseconds{95}) == std::chrono::nanoseconds{0});
 }
 
-TEST_CASE("platform: query_system_ram_mb reports positive RAM when SDL3 is enabled") {
-#if defined(ENGINE_HAS_SDL3)
+TEST_CASE("platform: query_system_ram_mb reports positive RAM on desktop hosts") {
     CHECK(QuerySystemRamMb() > 0u);
-#else
-    CHECK(QuerySystemRamMb() == 0u);
-#endif
 }
 
 TEST_CASE("platform: package module defaults follow the executable and preserve absolute names") {

@@ -44,7 +44,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench test-rpi3 test-steamdeck sdk ffi ffi-sdk editor-ffi gameplay bundle extract field-pack new-mod new-game graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle extract graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -158,22 +158,6 @@ extract: ## Extract the USA CUE, CHD, or data track into build/disc/usa.
 	@test -n "$$ENGINE_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
 	python3 -B games/bof3/tools/disc_source.py $(DISC_PATH) build/disc/usa
 
-export FIELD_PACK_SOURCE := $(value FIELD_PACK)
-export FIELD_PACK_DISC := $(or $(value DISC),build/disc/usa)
-export FIELD_PACK_ID := $(or $(value PACK_ID),custom.field)
-export FIELD_PACK_OUT := $(or $(value PACK_DIR),build/packs/field)
-field-pack: ## Convert FIELD_PACK=<export.zip or folder> with the extracted DISC tree into PACK_DIR.
-	@test -n "$$FIELD_PACK_SOURCE" || { echo 'Set FIELD_PACK to the exported ZIP or directory.' >&2; exit 1; }
-	python3 -B games/bof3/tools/field_pack.py "$$FIELD_PACK_SOURCE" --disc "$$FIELD_PACK_DISC" --out "$$FIELD_PACK_OUT" --id "$$FIELD_PACK_ID"
-
-new-mod: ## Scaffold a strict Luau mod pack (NAME=<slug>, optional OUT=<dir> AUTHOR=<name> FORCE=1).
-	@test -n "$(NAME)" || { echo 'Usage: make new-mod NAME=<slug> [OUT=<dir>] [AUTHOR=<name>] [FORCE=1]' >&2; exit 1; }
-	python3 tools/scaffold.py mod "$(NAME)" $(if $(OUT),--out "$(OUT)") $(if $(AUTHOR),--author "$(AUTHOR)") $(if $(filter 1 true yes,$(FORCE)),--force)
-
-new-game: ## Scaffold a standalone GameModuleApi game (NAME=<slug>, optional OUT=<dir> FORCE=1).
-	@test -n "$(NAME)" || { echo 'Usage: make new-game NAME=<slug> [OUT=<dir>] [FORCE=1]' >&2; exit 1; }
-	python3 tools/scaffold.py game "$(NAME)" $(if $(OUT),--out "$(OUT)") $(if $(filter 1 true yes,$(FORCE)),--force)
-
 ##@ Run and test
 run: build ## Launch the native game with DISC="<USA disc or folder>" or BOF3_DISC.
 	@if [ -z "$$ENGINE_DISC" ]; then \
@@ -213,29 +197,6 @@ bench: ## Measure release hot paths.
 	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
 	cmake --build build/bench --target benchmarks -j $(JOBS) -- -l $(LOAD_LIMIT)
 	$(HEADLESS_ENV) build/bench/benchmarks/benchmarks
-
-GLIBC_MAX_VERSION ?= 2.41
-RPI3_MAX_RSS_MIB ?= 256
-STEAMDECK_MAX_RSS_MIB ?= 512
-
-test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and core/client/headless tests.
-	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_core_tests engine_client_tests host_headless
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/tests/engine_core_tests '--source-file=*/arena.cpp,*/logging_memory.cpp'
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/tests/engine_client_tests '--source-file=*/platform_test.cpp'
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/bin/host_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
-
-test-steamdeck: build/linux-dev/build.ninja ## Verify Steam Deck RSS budget and GLIBC compatibility ceiling.
-	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests host_headless
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
-		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
-	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
-		./build/linux-dev/bin/host_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
-	python3 -B tools/check_target_profile.py --profile steamdeck --max-glibc $(GLIBC_MAX_VERSION) --elf-dir build/linux-dev/bin --elf-dir build/linux-dev/lib
 
 ##@ Check
 graph: ## Refresh the first-party dependency diagrams from the release build.

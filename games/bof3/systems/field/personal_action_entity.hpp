@@ -5,7 +5,7 @@
 #include <bof3/systems/field/forage.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/sim/rng_modes.hpp>
 

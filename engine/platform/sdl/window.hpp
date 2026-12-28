@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -69,10 +69,6 @@ struct MouseState {
     u8 pressed_buttons = 0u;
     i32 wheel_y = 0;
 };
-
-[[nodiscard]] bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
-[[nodiscard]] u64 QuerySystemRamMb() noexcept;
-[[nodiscard]] Str ResolveDefaultModulePath(StrView compiled, StrView argv0);
 
 class IWindowHost {
 public:

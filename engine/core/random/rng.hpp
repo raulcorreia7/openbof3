@@ -8,7 +8,6 @@
 //   - ChaCha8             : 8-round ChaCha stream PRNG with save/restore state
 //   - RNGHub              : named deterministic stream isolator derived from a master seed
 
-#include <engine/core/math.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 

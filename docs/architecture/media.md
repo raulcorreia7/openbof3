@@ -12,7 +12,7 @@ The [native boot loader](../../games/bof3/assets/import/boot.cpp) reads the USA 
 
 The opening draws through frame 220 per `Logo_DrawFrame`. The media browser retains the complete 231-frame stream. The client presents each opening frame twice at 60 Hz. The first title tick follows the last black frame or the Start press. The client consumes that press so it cannot also skip the mural. In-game media previews keep their existing simulation clock.
 
-The [retail boot test](../../games/bof3/tests/retail_boot_and_dauna.py) checks every movie index, the title clock, Confirm during playback, Start to skip and audio on a dummy device. It compares decoded GPU pixels at the first frame, motion, settled logo and final black against native-size reference hashes. The [decoder test](../../games/bof3/assets/tests/importer_parity_test.cpp) covers all 231 RGBA frames, including the tail available in the media browser.
+The [decoder test](../../games/bof3/assets/tests/importer_parity_test.cpp) covers all 231 RGBA frames, including the tail available in the media browser.
 
 ## Catalog and decoding
 

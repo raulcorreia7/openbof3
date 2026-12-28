@@ -6,7 +6,6 @@
 // Backend implementation details are isolated strictly in vfs.cpp.
 
 #include <engine/core/jobs/jobs.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>

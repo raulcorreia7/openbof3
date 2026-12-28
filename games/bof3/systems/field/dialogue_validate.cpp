@@ -19,24 +19,26 @@ bool NodeExists(std::span<const std::string_view> sorted_ids, const std::string&
     return !id.empty() && std::ranges::binary_search(sorted_ids, std::string_view(id));
 }
 
-void CheckConditionKeys(std::vector<DialogueDiagnostic>& out, std::span<const DialogueCondition> conditions,
-                        std::string_view node, std::string_view choice) {
-    for (const auto& condition : conditions) {
+template <class Variant, class FlagT, class VarT>
+void CheckVariantKeys(std::vector<DialogueDiagnostic>& out, std::span<const Variant> items, std::string_view node,
+                      std::string_view choice) {
+    for (const auto& item : items) {
         bool empty = false;
-        if (const auto* flag = std::get_if<DialogueFlagCondition>(&condition)) empty = flag->key.empty();
-        if (const auto* variable = std::get_if<DialogueVariableCondition>(&condition)) empty = variable->key.empty();
+        if (const auto* flag = std::get_if<FlagT>(&item)) empty = flag->key.empty();
+        if (const auto* variable = std::get_if<VarT>(&item)) empty = variable->key.empty();
         if (empty) Diagnose(out, DialogueIssue::EmptyKey, node, choice);
     }
 }
 
+void CheckConditionKeys(std::vector<DialogueDiagnostic>& out, std::span<const DialogueCondition> conditions,
+                        std::string_view node, std::string_view choice) {
+    CheckVariantKeys<DialogueCondition, DialogueFlagCondition, DialogueVariableCondition>(out, conditions, node,
+                                                                                          choice);
+}
+
 void CheckEffectKeys(std::vector<DialogueDiagnostic>& out, std::span<const DialogueEffect> effects,
                      std::string_view node, std::string_view choice) {
-    for (const auto& effect : effects) {
-        bool empty = false;
-        if (const auto* flag = std::get_if<DialogueFlagEffect>(&effect)) empty = flag->key.empty();
-        if (const auto* variable = std::get_if<DialogueVariableEffect>(&effect)) empty = variable->key.empty();
-        if (empty) Diagnose(out, DialogueIssue::EmptyKey, node, choice);
-    }
+    CheckVariantKeys<DialogueEffect, DialogueFlagEffect, DialogueVariableEffect>(out, effects, node, choice);
 }
 
 void ReportDuplicates(std::vector<DialogueDiagnostic>& out, std::vector<std::string_view>& ids, DialogueIssue issue,

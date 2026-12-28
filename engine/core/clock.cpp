@@ -1,4 +1,5 @@
 #include <engine/core/clock.hpp>
+#include <engine/platform/os.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -94,17 +95,10 @@ SleepPacingMode GetSleepPacingMode() noexcept {
     return static_cast<SleepPacingMode>(g_sleep_pacing_mode.load(std::memory_order_acquire));
 }
 
-namespace internal {
-
-using BlockingSleepFn = void (*)(i64) noexcept;
-
-i64 SteadyClockNowNs() noexcept {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
+namespace {
 
 void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64 overshoot_pad_ns,
-                        BlockingSleepFn blocking_sleep) noexcept {
+                        void (*blocking_sleep)(i64) noexcept) noexcept {
     if (sleep_ns <= 0) return;
     using Clock = std::chrono::steady_clock;
     constexpr i64 kMaxMarginNs = 2'000'000;
@@ -125,6 +119,17 @@ void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64
     SpinUntil(deadline);
 }
 
-} // namespace internal
+} // namespace
+
+void SleepPreciseNs(i64 sleep_ns) noexcept {
+    if (sleep_ns <= 0 || !platform::os::SupportsPreciseSleep()) return;
+    if (GetSleepPacingMode() == SleepPacingMode::OsBlocking) {
+        platform::os::SleepBlockingNs(sleep_ns);
+        return;
+    }
+    const platform::os::SleepMargins margins = platform::os::AdaptiveSleepMargins();
+    RunAdaptiveSleepNs(sleep_ns, margins.min_margin_ns, margins.init_margin_ns, margins.overshoot_pad_ns,
+                       &platform::os::SleepBlockingNs);
+}
 
 } // namespace core

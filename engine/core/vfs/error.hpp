@@ -1,8 +1,6 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
-
-#include <string_view>
+#include <engine/core/strings.hpp>
 
 namespace io {
 
@@ -18,7 +16,7 @@ enum class VfsError : core::u8 {
     Unsynced,   // a write is visible, but flushing it to storage failed; it may not survive power loss
 };
 
-[[nodiscard]] constexpr std::string_view VfsErrorName(VfsError error) noexcept {
+[[nodiscard]] constexpr core::StrView VfsErrorName(VfsError error) noexcept {
     switch (error) {
     case VfsError::InvalidPath:
         return "invalid path";

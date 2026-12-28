@@ -16,7 +16,7 @@ bool IsSeparator(char c) {
     return c == '/' || c == '\\';
 }
 
-bool IsDrive(std::string_view path) {
+bool IsDrive(core::StrView path) {
     const auto letter = static_cast<unsigned char>(path.size() >= 2 ? path[0] : 0) | kAsciiLowercaseBit;
     return letter >= 'a' && letter <= 'z' && path[1] == ':';
 }
@@ -27,7 +27,7 @@ bool IsForbidden(char c) {
 }
 
 // Whether rest holds no component but empty and "." ones, so the component before it is the last.
-bool OnlyDots(std::string_view rest) {
+bool OnlyDots(core::StrView rest) {
     while (!rest.empty()) {
         const auto end = static_cast<usize>(std::ranges::find_if(rest, IsSeparator) - rest.begin());
         if (const auto component = rest.substr(0, end); !component.empty() && component != ".") return false;
@@ -41,9 +41,9 @@ char FoldCase(char c) {
 }
 
 // Removes ";<digits>" and, when it was present, the '.' that ISO 9660 leaves on names without an extension.
-std::string_view StripVersion(std::string_view name) {
+core::StrView StripVersion(core::StrView name) {
     const auto mark = name.rfind(';');
-    if (mark == std::string_view::npos) return name;
+    if (mark == core::StrView::npos) return name;
     const auto digits = name.substr(mark + 1);
     if (digits.empty() || !std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; })) return name;
     name = name.substr(0, mark);
@@ -55,7 +55,7 @@ bool IsInvalidComponentChar(char c) {
     return IsForbidden(c) || c == ';';
 }
 
-std::expected<void, PathError> AppendComponent(std::string_view component, bool strip, std::string& result) {
+core::Expected<void, PathError> AppendComponent(core::StrView component, bool strip, core::Str& result) {
     if (component == "..") return std::unexpected(PathError::Traversal);
     if (strip) {
         component = StripVersion(component);
@@ -69,11 +69,11 @@ std::expected<void, PathError> AppendComponent(std::string_view component, bool 
     return {};
 }
 
-std::expected<std::string, PathError> Normalize(std::string_view path, bool directory) {
+core::Expected<core::Str, PathError> Normalize(core::StrView path, bool directory) {
     if (path.size() > kMaxPathSize) return std::unexpected(PathError::TooLong);
     if ((!path.empty() && IsSeparator(path.front())) || IsDrive(path)) return std::unexpected(PathError::Absolute);
 
-    std::string result;
+    core::Str result;
     result.reserve(path.size());
     while (!path.empty()) {
         const auto end = std::ranges::find_if(path, IsSeparator) - path.begin();
@@ -89,12 +89,12 @@ std::expected<std::string, PathError> Normalize(std::string_view path, bool dire
 
 } // namespace
 
-std::expected<std::string, PathError> NormalizePath(std::string_view path) {
+core::Expected<core::Str, PathError> NormalizePath(core::StrView path) {
     if (!path.empty() && IsSeparator(path.back())) return std::unexpected(PathError::Empty);
     return Normalize(path, false);
 }
 
-std::expected<std::string, PathError> NormalizeDirectory(std::string_view path) {
+core::Expected<core::Str, PathError> NormalizeDirectory(core::StrView path) {
     return Normalize(path, true);
 }
 

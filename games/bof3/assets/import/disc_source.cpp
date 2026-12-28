@@ -1,11 +1,11 @@
-#include <engine/core/fs/directory_mount.hpp>
-#include <engine/core/fs/files.hpp>
-#include <engine/core/fs/source_mount.hpp>
-#include <engine/core/iso/mount.hpp>
 #include <engine/core/log/log.hpp>
-#include <engine/core/platform_constants.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/platform/constants.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/files.hpp>
+#include <engine/platform/fs/source_mount.hpp>
+#include <engine/platform/iso/mount.hpp>
 
 #include "disc_index.hpp"
 #include "disc_source_internal.hpp"
@@ -27,7 +27,7 @@ using disc_src::SectorFile;
 using io::ByteSource;
 using io::ReadExact;
 
-using core::kConstrainedMemory;
+using platform::os::kConstrainedMemory;
 constexpr usize kDefaultCacheEntries = kConstrainedMemory ? 64u : 128u;
 constexpr usize kDefaultCacheBytes = (kConstrainedMemory ? usize{8} : usize{16}) * 1024u * 1024u;
 

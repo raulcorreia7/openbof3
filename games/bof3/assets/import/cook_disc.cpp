@@ -1,9 +1,9 @@
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
-#include <engine/core/fs/source_mount.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/zip/writer.hpp>
+#include <engine/platform/fs/source_mount.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include "area_sprites.hpp"

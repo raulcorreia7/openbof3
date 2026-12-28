@@ -40,7 +40,9 @@ void SyncIdbfsSaves() noexcept {
                     }
                 });
             }
-        } catch (e) {}
+        } catch (e) {
+            if (typeof console !== 'undefined') console.warn('Engine IDBFS sync error:', e);
+        }
     });
     // clang-format on
 }

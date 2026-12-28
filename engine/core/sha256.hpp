@@ -3,7 +3,6 @@
 // Cryptographic SHA-256 digest and streaming hasher backed by vendored Wuffs.
 // Public header hides all Wuffs declarations behind PIMPL.
 
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <array>

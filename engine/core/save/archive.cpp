@@ -5,7 +5,7 @@
 namespace io {
 namespace {
 
-const SaveSection* FindSectionImpl(const std::vector<SaveSection>& sections, std::string_view ns,
+const SaveSection* FindSectionImpl(const std::vector<SaveSection>& sections, core::StrView ns,
                                    SectionKind kind) noexcept {
     const auto it = std::ranges::find_if(
         sections, [&](const SaveSection& entry) { return entry.kind == kind && entry.namespace_id == ns; });
@@ -23,7 +23,7 @@ void UpsertSectionImpl(std::vector<SaveSection>& sections, SaveSection section) 
     sections.push_back(std::move(section));
 }
 
-bool RemoveSectionImpl(std::vector<SaveSection>& sections, std::string_view ns, SectionKind kind) noexcept {
+bool RemoveSectionImpl(std::vector<SaveSection>& sections, core::StrView ns, SectionKind kind) noexcept {
     const auto it = std::ranges::find_if(
         sections, [&](const SaveSection& entry) { return entry.kind == kind && entry.namespace_id == ns; });
     if (it == sections.end()) return false;
@@ -38,7 +38,7 @@ bool RemoveSectionImpl(std::vector<SaveSection>& sections, std::string_view ns, 
 namespace io::detail {
 
 Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSlotRecord>& slots) {
-    std::vector<std::string_view> seen;
+    std::vector<core::StrView> seen;
     seen.reserve(slots.size());
     for (const SaveSlotRecord& slot : slots) {
         if (slot.id.empty()) return std::unexpected(SaveArchiveError::InvalidSection);
@@ -53,7 +53,7 @@ Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSl
 
 namespace io {
 
-const SaveSection* SaveSlotRecord::FindSection(std::string_view ns, SectionKind kind) const noexcept {
+const SaveSection* SaveSlotRecord::FindSection(core::StrView ns, SectionKind kind) const noexcept {
     return FindSectionImpl(sections, ns, kind);
 }
 
@@ -61,16 +61,16 @@ void SaveSlotRecord::UpsertSection(SaveSection section) {
     UpsertSectionImpl(sections, std::move(section));
 }
 
-bool SaveSlotRecord::RemoveSection(std::string_view ns, SectionKind kind) noexcept {
+bool SaveSlotRecord::RemoveSection(core::StrView ns, SectionKind kind) noexcept {
     return RemoveSectionImpl(sections, ns, kind);
 }
 
-const SaveSlotRecord* SaveArchive::FindSlot(std::string_view id) const noexcept {
+const SaveSlotRecord* SaveArchive::FindSlot(core::StrView id) const noexcept {
     const auto it = std::ranges::find_if(slots, [&](const SaveSlotRecord& slot) { return slot.id == id; });
     return it != slots.end() ? &(*it) : nullptr;
 }
 
-SaveSlotRecord* SaveArchive::FindSlotMut(std::string_view id) noexcept {
+SaveSlotRecord* SaveArchive::FindSlotMut(core::StrView id) noexcept {
     const auto it = std::ranges::find_if(slots, [&](const SaveSlotRecord& slot) { return slot.id == id; });
     return it != slots.end() ? &(*it) : nullptr;
 }
@@ -83,14 +83,14 @@ void SaveArchive::UpsertSlot(SaveSlotRecord slot) {
     slots.push_back(std::move(slot));
 }
 
-bool SaveArchive::RemoveSlot(std::string_view id) noexcept {
+bool SaveArchive::RemoveSlot(core::StrView id) noexcept {
     const auto it = std::ranges::find_if(slots, [&](const SaveSlotRecord& slot) { return slot.id == id; });
     if (it == slots.end()) return false;
     slots.erase(it);
     return true;
 }
 
-const SaveSection* SaveArchive::FindSection(std::string_view ns, SectionKind kind) const noexcept {
+const SaveSection* SaveArchive::FindSection(core::StrView ns, SectionKind kind) const noexcept {
     return FindSectionImpl(archive_sections, ns, kind);
 }
 
@@ -98,11 +98,11 @@ void SaveArchive::UpsertSection(SaveSection section) {
     UpsertSectionImpl(archive_sections, std::move(section));
 }
 
-bool SaveArchive::RemoveSection(std::string_view ns, SectionKind kind) noexcept {
+bool SaveArchive::RemoveSection(core::StrView ns, SectionKind kind) noexcept {
     return RemoveSectionImpl(archive_sections, ns, kind);
 }
 
-std::string_view SaveArchiveErrorName(SaveArchiveError err) noexcept {
+core::StrView SaveArchiveErrorName(SaveArchiveError err) noexcept {
     switch (err) {
     case SaveArchiveError::InvalidMagic:
         return "InvalidMagic";
@@ -122,12 +122,12 @@ std::string_view SaveArchiveErrorName(SaveArchiveError err) noexcept {
     return "Unknown";
 }
 
-MemorySaveSlotStore::MemorySaveSlotStore(std::string profile_id) {
+MemorySaveSlotStore::MemorySaveSlotStore(core::Str profile_id) {
     m_archive.profile_id = std::move(profile_id);
 }
 
-std::vector<std::string> MemorySaveSlotStore::ListSlotIds() const {
-    std::vector<std::string> ids;
+std::vector<core::Str> MemorySaveSlotStore::ListSlotIds() const {
+    std::vector<core::Str> ids;
     ids.reserve(m_archive.slots.size());
     for (const SaveSlotRecord& slot : m_archive.slots) {
         ids.push_back(slot.id);
@@ -135,7 +135,7 @@ std::vector<std::string> MemorySaveSlotStore::ListSlotIds() const {
     return ids;
 }
 
-Expected<SaveSlotRecord, SaveArchiveError> MemorySaveSlotStore::LoadSlot(std::string_view id) const {
+Expected<SaveSlotRecord, SaveArchiveError> MemorySaveSlotStore::LoadSlot(core::StrView id) const {
     const SaveSlotRecord* slot = m_archive.FindSlot(id);
     if (slot == nullptr) return std::unexpected(SaveArchiveError::InvalidSection);
     return *slot;
@@ -147,7 +147,7 @@ Expected<void, SaveArchiveError> MemorySaveSlotStore::SaveSlot(SaveSlotRecord re
     return {};
 }
 
-bool MemorySaveSlotStore::DeleteSlot(std::string_view id) {
+bool MemorySaveSlotStore::DeleteSlot(core::StrView id) {
     return m_archive.RemoveSlot(id);
 }
 

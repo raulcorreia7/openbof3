@@ -5,7 +5,6 @@
 
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/types.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/memory/dynamic_bitset.hpp>
 #include <engine/core/save/archive.hpp>
 #include <engine/core/scalars.hpp>

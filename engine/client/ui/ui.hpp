@@ -4,7 +4,7 @@
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
 // SDL_Gamepad input seam, and DebugHUDRegistry.
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/strings.hpp>
 
@@ -212,19 +212,7 @@ public:
         m_label_capacity = 0u;
     }
 
-    bool PushQuad(const UIDrawQuad& quad) noexcept {
-        if (m_count >= m_max_quads) return false;
-        if (m_count == m_capacity) [[unlikely]] {
-            const usize next_cap = m_capacity == 0u ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
-                                                    : std::min<usize>(m_capacity * kArenaQuadGrowthFactor, m_max_quads);
-            auto* next_buf = m_arena->ReallocNoZero<UIDrawQuad>(m_data, m_capacity, next_cap);
-            if (next_buf == nullptr) return false;
-            m_data = next_buf;
-            m_capacity = next_cap;
-        }
-        m_data[m_count++] = quad;
-        return true;
-    }
+    bool PushQuad(const UIDrawQuad& quad) noexcept { return PushItem(m_data, m_count, m_capacity, quad); }
 
     [[nodiscard]] StrView CopyText(StrView text) noexcept {
         if (text.empty() || m_arena == nullptr) return {};
@@ -235,18 +223,7 @@ public:
     }
 
     bool PushLabel(const UIDrawLabel& label) noexcept {
-        if (m_label_count >= m_max_quads) return false;
-        if (m_label_count == m_label_capacity) [[unlikely]] {
-            const usize next_cap = m_label_capacity == 0u
-                                       ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
-                                       : std::min<usize>(m_label_capacity * kArenaQuadGrowthFactor, m_max_quads);
-            auto* next_buf = m_arena->ReallocNoZero<UIDrawLabel>(m_labels, m_label_capacity, next_cap);
-            if (next_buf == nullptr) return false;
-            m_labels = next_buf;
-            m_label_capacity = next_cap;
-        }
-        m_labels[m_label_count++] = label;
-        return true;
+        return PushItem(m_labels, m_label_count, m_label_capacity, label);
     }
 
     [[nodiscard]] Span<const UIDrawQuad> Quads() const noexcept { return Span<const UIDrawQuad>{m_data, m_count}; }
@@ -258,6 +235,19 @@ public:
     [[nodiscard]] bool empty() const noexcept { return m_count == 0u && m_label_count == 0u; }
 
 private:
+    template <class T> bool PushItem(T*& buf, usize& count, usize& capacity, const T& item) noexcept {
+        if (count >= m_max_quads) return false;
+        if (count == capacity) [[unlikely]] {
+            const usize next_cap = capacity == 0u ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
+                                                  : std::min<usize>(capacity * kArenaQuadGrowthFactor, m_max_quads);
+            auto* next_buf = m_arena->ReallocNoZero<T>(buf, capacity, next_cap);
+            if (next_buf == nullptr) return false;
+            buf = next_buf;
+            capacity = next_cap;
+        }
+        buf[count++] = item;
+        return true;
+    }
     core::VirtualArena* m_arena = nullptr;
     UIDrawQuad* m_data = nullptr;
     UIDrawLabel* m_labels = nullptr;

@@ -10,7 +10,7 @@ Dependencies flow strictly downward through the layer DAG owned by [`cmake/Check
 engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/
 ```
 
-The unified `engine/core/` layer provides modular targets (`engine_scalars`, `engine_paths`, `engine_primitives`, `engine_io`, `engine_archive`, `engine_platform`, `engine_core`) with flat idTech-style namespaces:
+The portable `engine/core/` layer provides modular targets (`engine_scalars`, `engine_paths`, `engine_primitives`, `engine_io`, `engine_archive`, `engine_core`), while `engine/platform/` owns all OS adapters (`engine_platform_os`, `engine_platform`, `engine_platform_host`) under per-OS folders with flat idTech-style namespaces:
 
 - `core`, `io`, `platform`, `rhi`, `slang`, `audio`, `media`, `anim`, `physics`, `nav`, `sim`, `client`
 - `bof3::{retail,data,l10n}` strictly inside `games/bof3/`

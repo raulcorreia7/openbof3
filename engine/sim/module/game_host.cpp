@@ -104,7 +104,7 @@ StrView GameHost::ActiveGameId() const noexcept {
 }
 
 bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
-    return core::DynLib::IsModuleMapped(path_substring);
+    return platform::os::DynLib::IsModuleMapped(path_substring);
 }
 
 void GameHost::Tick(f64 dt) {

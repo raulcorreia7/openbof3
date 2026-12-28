@@ -20,10 +20,10 @@ namespace {
 // Mount adapter that exposes validated logical -> canonical aliases while keeping exact paths first.
 class AliasedMount final : public Mount {
 public:
-    AliasedMount(std::shared_ptr<const Mount> provider, NameTable alias_names, std::vector<std::string> targets)
+    AliasedMount(std::shared_ptr<const Mount> provider, NameTable alias_names, std::vector<core::Str> targets)
         : m_provider(std::move(provider)), m_alias_names(std::move(alias_names)), m_targets(std::move(targets)) {}
 
-    std::expected<EntryInfo, VfsError> Stat(std::string_view path) const override {
+    core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
         const auto exact = m_provider->Stat(path);
         if (exact || exact.error() != VfsError::NotFound) return exact;
         if (const auto index = m_alias_names.find(path)) {
@@ -35,14 +35,14 @@ public:
         return std::unexpected(VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<ByteSource>, VfsError> Open(std::string_view path) const override {
+    core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
         auto exact = m_provider->Open(path);
         if (exact || exact.error() != VfsError::NotFound) return exact;
         if (const auto index = m_alias_names.find(path)) return m_provider->Open(m_targets[*index]);
         return std::unexpected(VfsError::NotFound);
     }
 
-    std::expected<std::vector<DirEntry>, VfsError> List(std::string_view directory) const override {
+    core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {
         const auto base = m_provider->List(directory);
         if (!base && base.error() != VfsError::NotFound) return std::unexpected(base.error());
         const auto aliased = m_alias_names.List(directory);
@@ -63,17 +63,17 @@ public:
 private:
     std::shared_ptr<const Mount> m_provider;
     NameTable m_alias_names;
-    std::vector<std::string> m_targets;
+    std::vector<core::Str> m_targets;
 };
 
 // Reject file/directory kind conflicts between alias paths and entries already in provider.
-std::expected<void, VfsError> ValidateAliasConflicts(const Mount& provider, const std::vector<PathAlias>& aliases) {
-    std::set<std::string> implied_dirs;
+core::Expected<void, VfsError> ValidateAliasConflicts(const Mount& provider, const std::vector<PathAlias>& aliases) {
+    std::set<core::Str> implied_dirs;
     for (const auto& entry : aliases) {
         const auto info = provider.Stat(entry.logical);
         if (info && info->directory) return std::unexpected(VfsError::Ambiguous);
         if (!info && info.error() != VfsError::NotFound) return std::unexpected(info.error());
-        for (auto slash = entry.logical.find('/'); slash != std::string::npos;
+        for (auto slash = entry.logical.find('/'); slash != core::Str::npos;
              slash = entry.logical.find('/', slash + 1)) {
             implied_dirs.emplace(entry.logical.substr(0, slash));
         }
@@ -87,18 +87,18 @@ std::expected<void, VfsError> ValidateAliasConflicts(const Mount& provider, cons
 }
 
 // Resolve each alias to its concrete file target within provider.
-std::expected<std::vector<std::string>, VfsError>
+core::Expected<std::vector<core::Str>, VfsError>
 ResolveAliasTargets(const Mount& provider, const NameTable& alias_names, const std::vector<PathAlias>& aliases) {
-    std::vector<std::string> resolved_targets(aliases.size());
+    std::vector<core::Str> resolved_targets(aliases.size());
     for (usize i = 0; i < aliases.size(); ++i) {
         if (!resolved_targets[i].empty()) continue;
-        std::string_view target = aliases[i].canonical;
+        core::StrView target = aliases[i].canonical;
         std::vector<usize> chain;
         for (;;) {
             const auto info = provider.Stat(target);
             if (info) {
                 if (info->directory) return std::unexpected(VfsError::Corrupt);
-                resolved_targets[i] = std::string(target);
+                resolved_targets[i] = core::Str(target);
                 break;
             }
             if (info.error() != VfsError::NotFound) return std::unexpected(info.error());
@@ -118,8 +118,8 @@ ResolveAliasTargets(const Mount& provider, const NameTable& alias_names, const s
 
 } // namespace
 
-std::expected<NameTable, VfsError> NameTable::BuildAliases(std::vector<PathAlias>& aliases) {
-    std::vector<std::string_view> raw_logicals;
+core::Expected<NameTable, VfsError> NameTable::BuildAliases(std::vector<PathAlias>& aliases) {
+    std::vector<core::StrView> raw_logicals;
     raw_logicals.reserve(aliases.size());
     for (auto& entry : aliases) {
         auto logical = NormalizePath(entry.logical);
@@ -140,7 +140,7 @@ std::expected<NameTable, VfsError> NameTable::BuildAliases(std::vector<PathAlias
     for (usize start = 0; start < aliases.size(); ++start) {
         if (visit_state[start] != 0u) continue;
         trail.clear();
-        for (std::optional<usize> cur = start; cur; cur = alias_names->find(aliases[*cur].canonical)) {
+        for (core::Opt<usize> cur = start; cur; cur = alias_names->find(aliases[*cur].canonical)) {
             if (visit_state[*cur] == 1u) return std::unexpected(VfsError::Corrupt);
             if (visit_state[*cur] == 2u) break;
             visit_state[*cur] = 1u;
@@ -152,8 +152,8 @@ std::expected<NameTable, VfsError> NameTable::BuildAliases(std::vector<PathAlias
     return alias_names;
 }
 
-std::expected<std::shared_ptr<const Mount>, VfsError> MakeAliasedMount(std::shared_ptr<const Mount> provider,
-                                                                       std::vector<PathAlias> aliases) {
+core::Expected<std::shared_ptr<const Mount>, VfsError> MakeAliasedMount(std::shared_ptr<const Mount> provider,
+                                                                        std::vector<PathAlias> aliases) {
     if (!provider) return std::unexpected(VfsError::Corrupt);
     if (aliases.empty()) return provider;
 

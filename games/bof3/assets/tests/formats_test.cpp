@@ -27,8 +27,8 @@
 #include <bof3/assets/formats/xa.hpp>
 #include <content/localization/text.hpp>
 #include <engine/core/bytes.hpp>
-#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
 
 #include <algorithm>
 #include <array>

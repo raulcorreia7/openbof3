@@ -16,7 +16,7 @@ The host owns the clock, world, devices and module lifetime. A game supplies rul
 | Host Process (host_desktop / host_headless)                        |
 |  Owns: SimRuntime (EventBus + MemoryContext + RulePipelineRegistry),    |
 |        AsyncVFS, AssetSystem, JobSystem, RNGHub,                        |
-|        RHI Device, AudioEngine, GameHost                                |
+|        RHI Device, SoundWorld, GameHost                                 |
 +------------------------------------+------------------------------------+
                                      |
    const EngineServices* (flat C11)  |  const GameModuleApi* (engine_game_module_get_api)
@@ -82,7 +82,7 @@ Every step runs in strict order before `DynLib::Close()` unmaps the old code pag
 
 ## Cross-platform dynamic libraries (`.dll` / `.so` / `.dylib`)
 
-Platform loader calls stay isolated inside [`engine/core/dynlib.hpp`](../../engine/core/dynlib.hpp), [`engine/core/dynlib_posix.cpp`](../../engine/core/dynlib_posix.cpp), and [`engine/core/dynlib_win32.cpp`](../../engine/core/dynlib_win32.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
+Platform loader calls stay isolated inside [`engine/platform/dynlib.hpp`](../../engine/platform/dynlib.hpp), [`engine/platform/posix/dynlib.cpp`](../../engine/platform/posix/dynlib.cpp), [`engine/platform/linux/dynlib.cpp`](../../engine/platform/linux/dynlib.cpp), [`engine/platform/macos/dynlib.cpp`](../../engine/platform/macos/dynlib.cpp), and [`engine/platform/win32/dynlib.cpp`](../../engine/platform/win32/dynlib.cpp). Public headers never include `<dlfcn.h>`, `<link.h>`, or `<windows.h>`.
 
 | Platform | Extension | Load / Unload API                      | Private Shadow Copy                                    | Unmap Verification                                            | Link / Compiler Guard                                                         |
 | -------- | --------- | -------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -105,12 +105,12 @@ General-purpose `malloc`/`new` is banned from steady-state simulation and render
 | 3    | `FrameArena` (`SimRuntime::FrameArena`) | Single tick/frame (ping-pong A/B swap)    | Two `VirtualArena` buffers (`32 MiB` standalone default; `8 MiB` in `MemoryContextConfig`)                     | Per-frame render lists, transient commands           |
 | 4a   | `AreaArena` (`SimRuntime::SceneArena`)  | Area / map / scene load to unload reset   | `VirtualArena` (`64 MiB` standalone default; `16 MiB` in `MemoryContextConfig`); `Reset(decommit_excess=true)` | Field geometry, area scripts, encounter scratch      |
 | 4b   | `PoolArena<T>`                          | Explicit entity/resource lifecycle        | Contiguous slot array + freelist returning 64-bit generational `Handle<T>`                                     | RHI resources, stable handle-addressed objects       |
-| 5    | `core::HeapAlloc` / `core::HeapFree`    | Unbounded / long-lived dynamic storage    | Aligned engine heap (`system` or `mimalloc` via `OPENBOF3_ALLOCATOR`)                                          | Cross-DSO buffers, growable containers               |
+| 5    | `core::HeapAlloc` / `core::HeapFree`    | Unbounded / long-lived dynamic storage    | Aligned engine heap (`system` or `mimalloc` via `ENGINE_ALLOCATOR`)                                            | Cross-DSO buffers, growable containers               |
 | Aux  | `TlsfPool`                              | Fixed-budget arbitrary alloc/free in O(1) | Two-Level Segregated Fit (`30` FL × `16` SL bitmaps, `32 B` min block)                                         | Streaming caches, GPU staging, audio sub-pools       |
 
 ### Arena ownership and lifetime
 
-- A `VirtualArena` reserves address space once with [mmap](../../engine/core/memory/arena_vm_posix.cpp) or [VirtualAlloc](../../engine/core/memory/arena_vm_win32.cpp). Committing another page keeps earlier pointers valid.
+- A `VirtualArena` reserves address space once with [mmap](../../engine/platform/posix/vm.cpp) or [VirtualAlloc](../../engine/platform/win32/vm.cpp). Committing another page keeps earlier pointers valid.
 - `IArena` checks the allocation, mark, rewind and range operations at compile time. `ArenaScope` rewinds the exact arena that issued its mark. Resetting or moving an arena invalidates its marks. Scratch leases must be acquired, used and released on the same thread.
 - ASan builds poison unused and rewound storage. Destroy the objects that use an arena before resetting it. The compiler only permits the typed arena helpers for trivially destructible types.
 - For C++23 PMR containers, `ArenaMemoryResource resource{arena}` binds the concrete allocator directly. Pass a named `ArenaRef` when a caller selects the allocation policy at runtime. Both forms borrow their arguments. The overflow resource receives its allocations back with the original size and alignment.

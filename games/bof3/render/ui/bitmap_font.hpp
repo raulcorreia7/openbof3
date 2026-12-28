@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/assets/schema/ui_art.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 
 #include <array>

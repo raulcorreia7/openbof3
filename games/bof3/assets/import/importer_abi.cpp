@@ -4,7 +4,7 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/core/zip/file_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 
 #include "catalog.hpp"
 

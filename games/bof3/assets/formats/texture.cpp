@@ -130,7 +130,7 @@ wire::Buffer EncodeTim(const TimImage& tim) {
 }
 
 TextureData ParseTexture(u32 load_argument, wire::Bytes payload) {
-    if (payload.size() % kBytesPerWord) throw std::runtime_error("partial texture word");
+    if (payload.size() % kBytesPerWord != 0u) throw std::runtime_error("partial texture word");
     auto p = Placement(load_argument, payload.size() / kBytesPerWord);
     std::vector<u16> grid(payload.size() / kBytesPerWord);
     TransferRows(p.width, p.height, [&](usize src, usize dst) {
@@ -165,7 +165,7 @@ wire::Buffer EncodeTexture(const TextureData& texture) {
 }
 
 PaletteData ParsePalette(u32 address, wire::Bytes payload, PaletteArena arena) {
-    if (payload.size() % kBytesPerWord) throw std::runtime_error("partial palette word");
+    if (payload.size() % kBytesPerWord != 0u) throw std::runtime_error("partial palette word");
     CheckPalette(address, payload.size() / kBytesPerWord, arena);
     return {address, Words(payload), arena};
 }

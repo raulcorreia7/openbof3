@@ -155,7 +155,7 @@ The [vanilla_caps pack](../games/bof3/packs/vanilla_caps/pack.toml) and its [con
 
 ## Total Conversions & Standalone Headless Boot
 
-A pack with `type = "total_conversion"` boots directly on `host_headless` with zero BOF3 assets or disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml) or scaffold one with `tools/scaffold.py`):
+A pack with `type = "total_conversion"` boots directly on `host_headless` with zero BOF3 assets or disc importers (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml)):
 
 ```sh
 ./build/linux-dev/bin/host_headless \

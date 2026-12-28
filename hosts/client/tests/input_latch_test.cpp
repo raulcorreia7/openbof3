@@ -64,7 +64,7 @@ TEST_CASE("hosts/client LateInputLatch forwards repeated_mask, look axes, and tr
 
 TEST_CASE("hosts/client Media::Update drains audio_triggers once per frame without accumulating") {
     client::Media media;
-    REQUIRE(media.Open(core::DynLib{}, nullptr, nullptr, nullptr, true));
+    REQUIRE(media.Open(platform::os::DynLib{}, nullptr, nullptr, nullptr, true));
 
     sim::RenderFrameOutput frame{};
     auto push_sfx = [&frame](core::u64 id) {
@@ -340,7 +340,7 @@ TEST_CASE("hosts/client Media obeys mount-first audio precedence and streams Web
     CHECK(hit->extension == ".wav");
 
     client::Media media;
-    REQUIRE(media.Open(core::DynLib{}, nullptr, nullptr, nullptr, true, 48000u, &vfs, true));
+    REQUIRE(media.Open(platform::os::DynLib{}, nullptr, nullptr, nullptr, true, 48000u, &vfs, true));
     CHECK(media.LoadedClipCount() >= 1u);
 
 #if defined(ENGINE_HAS_AV1)

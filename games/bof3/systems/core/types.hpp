@@ -3,7 +3,7 @@
 // Strongly-typed generational handles and plain value types for BOF3 systems.
 
 #include <bof3/assets/schema/types.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/core/strings.hpp>

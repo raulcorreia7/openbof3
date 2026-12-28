@@ -383,14 +383,16 @@ bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* en
     return true;
 }
 
-bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept {
-    auto* bridge = FindActiveBridge(host);
-    if (!bridge || (count > 0 && !meshes)) return false;
+namespace {
+
+template <class Src, class Dst, class CopyFn>
+bool CopyAndTouchDrawList(HostBridge* bridge, const Src* items, usize count, std::vector<Dst>& out,
+                          CopyFn&& copy_fn) noexcept {
+    if (!bridge || (count > 0u && !items)) return false;
     try {
-        auto& out = bridge->frame.world_meshes;
         out.resize(count);
-        for (usize i = 0; i < count; ++i) {
-            if (!CopyMesh(meshes[i], out[i])) {
+        for (usize i = 0u; i < count; ++i) {
+            if (!copy_fn(items[i], out[i])) {
                 out.clear();
                 return false;
             }
@@ -402,23 +404,20 @@ bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize 
     }
 }
 
+} // namespace
+
+bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    return bridge != nullptr &&
+           CopyAndTouchDrawList(bridge, meshes, count, bridge->frame.world_meshes,
+                                [](const contract::MeshDraw& src, SceneMesh& dst) { return CopyMesh(src, dst); });
+}
+
 bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept {
     auto* bridge = FindActiveBridge(host);
-    if (!bridge || (count > 0 && !sprites)) return false;
-    try {
-        auto& out = bridge->frame.world_sprites;
-        out.resize(count);
-        for (usize i = 0; i < count; ++i) {
-            if (!CopySprite(sprites[i], out[i])) {
-                out.clear();
-                return false;
-            }
-            TouchTextureAndPalette(*bridge, out[i].texture_id, out[i].brightmap_id, out[i].palette_id);
-        }
-        return true;
-    } catch (...) {
-        return false;
-    }
+    return bridge != nullptr &&
+           CopyAndTouchDrawList(bridge, sprites, count, bridge->frame.world_sprites,
+                                [](const contract::SpriteDraw& src, SceneSprite& dst) { return CopySprite(src, dst); });
 }
 
 u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept {

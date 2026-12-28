@@ -1,6 +1,6 @@
-#include <engine/core/fs/files.hpp>
-#include <engine/core/iso/mount.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/fs/files.hpp>
+#include <engine/platform/iso/mount.hpp>
 
 #include "disc_index.hpp"
 #include "disc_layout.hpp"

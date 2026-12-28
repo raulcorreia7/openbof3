@@ -1,7 +1,7 @@
 if(WIN32)
-	set(_launcher_process_os_source process_win32.cpp)
+	set(_launcher_process_os_source win32/process.cpp)
 else()
-	set(_launcher_process_os_source process_posix.cpp)
+	set(_launcher_process_os_source posix/process.cpp)
 endif()
 
 add_executable(host_launcher

@@ -6,7 +6,7 @@
 
 namespace client {
 
-bool Media::Playlist::OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names) {
+bool Media::Playlist::OpenCatalog(const platform::os::DynLib& adapter, cstr source, std::vector<Str>& names) {
     const auto create = reinterpret_cast<Open>(adapter.Symbol("engine_adapter_open_media"));
     const auto name_at = reinterpret_cast<NameAt>(adapter.Symbol("engine_adapter_media_name"));
     const auto close = reinterpret_cast<Close>(adapter.Symbol("engine_adapter_close_media"));

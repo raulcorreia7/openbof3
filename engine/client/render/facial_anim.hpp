@@ -3,7 +3,7 @@
 // Unified facial animation state, procedural blinking, dialogue lip-sync, eye look-at
 // saccades, 2D portrait UV swap mapping, and 3D glTF morph-target weight solver (ARKit/VRM).
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>

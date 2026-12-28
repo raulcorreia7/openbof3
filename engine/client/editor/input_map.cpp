@@ -2,9 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <iomanip>
 #include <iterator>
-#include <sstream>
 #include <toml++/toml.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
@@ -195,21 +193,34 @@ std::vector<std::pair<u32, Str>> InputActionMap::SummaryLabels() const {
     return out;
 }
 
+namespace {
+
+void AppendTomlQuoted(Str& out, StrView text) {
+    out.push_back('"');
+    for (const c8 ch : text) {
+        if (ch == '\\' || ch == '"') out.push_back('\\');
+        out.push_back(ch);
+    }
+    out.push_back('"');
+}
+
+} // namespace
+
 Str InputActionMap::SerializeToml() const {
-    std::ostringstream out;
-    out << "[keyboard]\n";
+    Str out = "[keyboard]\n";
     for (const auto& [bit, name] : kActionNames) {
-        out << name << " = [";
+        out.append(name);
+        out.append(" = [");
         bool first = true;
         for (const auto& [sc, b] : m_key_bindings) {
             if (b != bit) continue;
-            if (!first) out << ", ";
+            if (!first) out.append(", ");
             first = false;
-            out << std::quoted(ScancodeName(sc));
+            AppendTomlQuoted(out, ScancodeName(sc));
         }
-        out << "]\n";
+        out.append("]\n");
     }
-    return out.str();
+    return out;
 }
 
 bool InputActionMap::LoadToml(StrView content) {

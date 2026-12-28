@@ -1,4 +1,3 @@
-#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/random/rng.hpp>
@@ -7,7 +6,8 @@
 #include <engine/core/vfs/path.hpp>
 #include <engine/core/vfs/text.hpp>
 #include <engine/core/vfs/vfs.hpp>
-#include <engine/core/zip/file_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>

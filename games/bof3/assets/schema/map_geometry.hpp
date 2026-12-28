@@ -3,7 +3,8 @@
 #include <bof3/assets/schema/terrain.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/assets/schema/walk_cells.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
+#include <engine/core/types.hpp>
 
 #include <algorithm>
 #include <array>

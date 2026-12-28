@@ -1,6 +1,7 @@
 #include <engine/core/hardware_caps.hpp>
-#include <engine/core/platform_constants.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/platform/constants.hpp>
+#include <engine/platform/os.hpp>
 
 #include <algorithm>
 #include <array>
@@ -9,11 +10,6 @@
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
   #include <intrin.h>
 #endif
-
-namespace core::detail {
-[[nodiscard]] u32 QueryHostCacheLineBytes() noexcept;
-[[nodiscard]] u64 QueryHostRamMb() noexcept;
-} // namespace core::detail
 
 namespace core {
 
@@ -82,8 +78,8 @@ CpuCapabilities ProbeCpuCapabilities() noexcept {
     CpuCapabilities caps{};
     const u32 hw_threads = std::thread::hardware_concurrency();
     caps.logical_cores = std::max(1u, hw_threads);
-    caps.cache_line_bytes = detail::QueryHostCacheLineBytes();
-    caps.system_ram_mb = detail::QueryHostRamMb();
+    caps.cache_line_bytes = platform::os::QueryHostCacheLineBytes();
+    caps.system_ram_mb = platform::os::QueryHostRamMb();
 
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
     ProbeX86Simd(caps);
@@ -93,7 +89,7 @@ CpuCapabilities ProbeCpuCapabilities() noexcept {
     caps.has_wasm_simd128 = true;
 #endif
 
-    caps.jit_wx_allowed = kJitWxAllowedDefault;
+    caps.jit_wx_allowed = platform::os::kJitWxAllowedDefault;
 
     caps.simd_level = ResolveHighestSimd(caps);
     return caps;

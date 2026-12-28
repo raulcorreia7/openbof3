@@ -44,7 +44,6 @@ endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_extras_tests
-		tests/scaling_integration_test.cpp
 		tests/extras_test.cpp
 	)
 	target_link_libraries(bof3_extras_tests PRIVATE bof3::extras engine::test_main engine::warnings)

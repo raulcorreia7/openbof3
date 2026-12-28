@@ -7,7 +7,6 @@
 #include <engine/core/audio_synth.h>
 #include <engine/core/clock.hpp>
 #include <engine/core/crash_report.hpp>
-#include <engine/core/dynlib.hpp>
 #include <engine/core/fn_view.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/jobs/jobs.hpp>
@@ -23,3 +22,4 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/platform/dynlib.hpp>

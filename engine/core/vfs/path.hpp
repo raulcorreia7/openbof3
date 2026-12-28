@@ -1,12 +1,9 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 
 #include <cstddef>
 #include <cstdint>
-#include <expected>
-#include <string>
-#include <string_view>
 
 namespace io {
 
@@ -24,9 +21,9 @@ inline constexpr core::usize kMaxComponentSize = 255;
 // Canonical key for a file in the virtual namespace: '/' separators, no empty or "." components,
 // ASCII lowercase, and no ISO 9660 version suffix (";1") or the bare '.' left before it.
 // "Data\\BIN//Field.DAT;1" and "data/bin/field.dat" name the same file.
-[[nodiscard]] std::expected<std::string, PathError> NormalizePath(std::string_view path);
+[[nodiscard]] core::Expected<core::Str, PathError> NormalizePath(core::StrView path);
 
 // The same rules for a directory; "" and "." name the root and a trailing separator is allowed.
-[[nodiscard]] std::expected<std::string, PathError> NormalizeDirectory(std::string_view path);
+[[nodiscard]] core::Expected<core::Str, PathError> NormalizeDirectory(core::StrView path);
 
 } // namespace io

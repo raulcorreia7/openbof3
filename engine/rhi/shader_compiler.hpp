@@ -5,7 +5,6 @@
 // - ShaderTarget::NullIR ("SLIR" envelope) is a deterministic headless CI test seam ONLY.
 // - ShaderTarget::Dxil returns an explicit error until a DXIL backend is wired.
 
-#include <engine/core/math.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>

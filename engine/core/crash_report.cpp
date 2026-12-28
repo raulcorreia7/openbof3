@@ -5,7 +5,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <string>
 
 namespace core {
@@ -14,6 +13,8 @@ namespace {
 
 constexpr usize kMaxBundleIdLength = 128u;
 constexpr usize kFixedZipEntryCount = 3u;
+constexpr usize kIssueMarkdownReserveBytes = 256u;
+constexpr usize kCrashMetaReserveBytes = 160u;
 
 [[nodiscard]] bool IsValidBundleId(StrView id) noexcept {
     if (id.empty() || id.size() > kMaxBundleIdLength || id == "." || id == ".." || id.contains("..")) return false;
@@ -26,7 +27,9 @@ constexpr usize kFixedZipEntryCount = 3u;
 [[nodiscard]] Str MakeDefaultBundleId() {
     const auto now = std::chrono::system_clock::now();
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    return "crash-" + std::to_string(ms);
+    Str out = "crash-";
+    AppendInt(out, ms);
+    return out;
 }
 
 [[nodiscard]] bool WriteTextFile(const std::filesystem::path& path, StrView content) {
@@ -74,30 +77,52 @@ struct SanitizedReportFields {
 };
 
 [[nodiscard]] Str BuildIssueMarkdown(const SanitizedReportFields& f) {
-    std::ostringstream md;
-    md << "# Crash Report: " << f.title << "\n\n";
-    md << "- **Application**: " << f.app_name << " `" << f.app_version << "`\n";
-    md << "- **Platform**: `" << f.platform << "`\n";
-    md << "- **Bundle ID**: `" << f.bundle_id << "`\n";
-    md << "- **Reason**: " << f.reason << "\n";
+    Str md;
+    md.reserve(kIssueMarkdownReserveBytes + f.stack.size());
+    md += "# Crash Report: ";
+    md += f.title;
+    md += "\n\n- **Application**: ";
+    md += f.app_name;
+    md += " `";
+    md += f.app_version;
+    md += "`\n- **Platform**: `";
+    md += f.platform;
+    md += "`\n- **Bundle ID**: `";
+    md += f.bundle_id;
+    md += "`\n- **Reason**: ";
+    md += f.reason;
+    md += '\n';
     if (f.omitted > 0u) {
-        md << "- **Privacy filter**: " << f.omitted << " unsafe attachment(s) omitted automatically\n";
+        md += "- **Privacy filter**: ";
+        AppendInt(md, f.omitted);
+        md += " unsafe attachment(s) omitted automatically\n";
     }
     if (!f.stack.empty()) {
-        md << "\n## Stack Summary\n\n```\n" << f.stack << "\n```\n";
+        md += "\n## Stack Summary\n\n```\n";
+        md += f.stack;
+        md += "\n```\n";
     }
-    md << "\n## Steps to Reproduce\n\n1. Attach `" << f.bundle_id << ".share.zip` to this issue.\n";
-    return md.str();
+    md += "\n## Steps to Reproduce\n\n1. Attach `";
+    md += f.bundle_id;
+    md += ".share.zip` to this issue.\n";
+    return md;
 }
 
 [[nodiscard]] Str BuildCrashMetaToml(const SanitizedReportFields& f) {
-    std::ostringstream meta;
-    meta << "bundle_id = \"" << f.bundle_id << "\"\n";
-    meta << "app_name = \"" << f.app_name << "\"\n";
-    meta << "app_version = \"" << f.app_version << "\"\n";
-    meta << "platform = \"" << f.platform << "\"\n";
-    meta << "omitted_attachments = " << f.omitted << "\n";
-    return meta.str();
+    Str meta;
+    meta.reserve(kCrashMetaReserveBytes);
+    meta += "bundle_id = \"";
+    meta += f.bundle_id;
+    meta += "\"\napp_name = \"";
+    meta += f.app_name;
+    meta += "\"\napp_version = \"";
+    meta += f.app_version;
+    meta += "\"\nplatform = \"";
+    meta += f.platform;
+    meta += "\"\nomitted_attachments = ";
+    AppendInt(meta, f.omitted);
+    meta += '\n';
+    return meta;
 }
 
 [[nodiscard]] SanitizedReportFields SanitizeReportInput(StrView bundle_id, const CrashReportInput& input) {

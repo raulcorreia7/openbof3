@@ -1,75 +1,107 @@
 #include "command.hpp"
 
 #include <engine/client/platform.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
-#include <sstream>
+#include <charconv>
 #include <stdexcept>
 
 namespace client {
 
 using core::StrView;
 
-Command ParseCommand(const Str& line) {
-    static constexpr std::pair<StrView, u32> kEys[] = {{"none", 0},
-                                                       {"up", InputKeyUp},
-                                                       {"down", InputKeyDown},
-                                                       {"left", InputKeyLeft},
-                                                       {"right", InputKeyRight},
-                                                       {"confirm", InputKeyConfirm},
-                                                       {"cancel", InputKeyCancel},
-                                                       {"menu", InputKeyMenu},
-                                                       {"select", InputKeySelect},
-                                                       {"l3", InputKeyLeftStick},
-                                                       {"r3", InputKeyRightStick},
-                                                       {"save", InputKeySave},
-                                                       {"load", InputKeyLoad},
-                                                       {"reload", InputKeyReload},
-                                                       {"module", InputKeyReloadGame},
-                                                       {"mods", InputKeyMods},
-                                                       {"dev_overlay", InputKeyDevOverlay},
-                                                       {"dev_console", InputKeyDevConsole},
-                                                       {"rewind", InputKeyRewind},
-                                                       {"aux_north", InputKeyAuxNorth},
-                                                       {"action", InputKeyAction},
-                                                       {"leader", InputKeyLeader},
-                                                       {"aux_west", InputKeyAuxWest},
-                                                       {"share", InputKeyShare},
-                                                       {"pause", InputKeyPause},
-                                                       {"step", InputKeyFrameStep},
-                                                       {"fast", InputKeyFastForward},
-                                                       {"screenshot", InputKeyScreenshot},
-                                                       {"previous", InputKeyPrevious},
-                                                       {"next", InputKeyNext}};
-    Command cmd;
-    Str key;
-    std::istringstream input(line);
-    if (!(input >> key)) {
-        throw std::invalid_argument("expected KEY FRAMES [PNG]");
+namespace {
+
+constexpr std::pair<StrView, u32> kKeyBindings[] = {{"none", 0},
+                                                    {"up", InputKeyUp},
+                                                    {"down", InputKeyDown},
+                                                    {"left", InputKeyLeft},
+                                                    {"right", InputKeyRight},
+                                                    {"confirm", InputKeyConfirm},
+                                                    {"cancel", InputKeyCancel},
+                                                    {"menu", InputKeyMenu},
+                                                    {"select", InputKeySelect},
+                                                    {"l3", InputKeyLeftStick},
+                                                    {"r3", InputKeyRightStick},
+                                                    {"save", InputKeySave},
+                                                    {"load", InputKeyLoad},
+                                                    {"reload", InputKeyReload},
+                                                    {"module", InputKeyReloadGame},
+                                                    {"mods", InputKeyMods},
+                                                    {"dev_overlay", InputKeyDevOverlay},
+                                                    {"dev_console", InputKeyDevConsole},
+                                                    {"rewind", InputKeyRewind},
+                                                    {"aux_north", InputKeyAuxNorth},
+                                                    {"action", InputKeyAction},
+                                                    {"leader", InputKeyLeader},
+                                                    {"aux_west", InputKeyAuxWest},
+                                                    {"share", InputKeyShare},
+                                                    {"pause", InputKeyPause},
+                                                    {"step", InputKeyFrameStep},
+                                                    {"fast", InputKeyFastForward},
+                                                    {"screenshot", InputKeyScreenshot},
+                                                    {"previous", InputKeyPrevious},
+                                                    {"next", InputKeyNext}};
+
+void TrimLeadingSpaces(StrView& text) noexcept {
+    while (!text.empty() && core::IsAsciiSpace(text.front())) text.remove_prefix(1u);
+}
+
+StrView NextToken(StrView& rest) noexcept {
+    TrimLeadingSpaces(rest);
+    usize end = 0u;
+    while (end < rest.size() && !core::IsAsciiSpace(rest[end])) ++end;
+    const StrView tok = rest.substr(0u, end);
+    rest.remove_prefix(end);
+    return tok;
+}
+
+u32 ParseChordMask(StrView chord) {
+    u32 mask = 0u;
+    while (!chord.empty()) {
+        const usize plus = chord.find('+');
+        const StrView part = plus == StrView::npos ? chord : chord.substr(0u, plus);
+        const auto* const match =
+            std::ranges::find_if(kKeyBindings, [&](const auto& binding) { return binding.first == part; });
+        if (match == std::end(kKeyBindings)) throw std::invalid_argument("unknown input " + Str{part});
+        mask |= match->second;
+        if (plus == StrView::npos) break;
+        chord.remove_prefix(plus + 1u);
     }
+    return mask;
+}
+
+} // namespace
+
+Command ParseCommand(const Str& line) {
+    Command cmd;
+    StrView rest = line;
+    const StrView key = NextToken(rest);
+    if (key.empty()) throw std::invalid_argument("expected KEY FRAMES [PNG]");
+    TrimLeadingSpaces(rest);
     if (key == "dev") {
-        std::getline(input >> std::ws, cmd.dev_command);
-        if (cmd.dev_command.empty()) cmd.dev_command = "help";
+        cmd.dev_command = rest.empty() ? Str{"help"} : Str{rest};
         cmd.frames = 0u;
         return cmd;
     }
     if (key == "editor") {
-        std::getline(input >> std::ws, cmd.editor_command);
-        if (cmd.editor_command.empty()) cmd.editor_command = "toggle";
+        cmd.editor_command = rest.empty() ? Str{"toggle"} : Str{rest};
         cmd.frames = 0u;
         return cmd;
     }
     constexpr u32 kMaxScriptCommandFrames = 36000u;
-    if (!(input >> cmd.frames) || !cmd.frames || cmd.frames > kMaxScriptCommandFrames) {
+    const StrView frames_tok = NextToken(rest);
+    u32 parsed_frames = 0u;
+    const auto [ptr, ec] = std::from_chars(frames_tok.data(), frames_tok.data() + frames_tok.size(), parsed_frames);
+    if (ec != std::errc{} || ptr != frames_tok.data() + frames_tok.size() || !parsed_frames ||
+        parsed_frames > kMaxScriptCommandFrames) {
         throw std::invalid_argument("expected KEY FRAMES [PNG]");
     }
-    std::getline(input >> std::ws, cmd.capture);
-    std::istringstream chord{key};
-    while (std::getline(chord, key, '+')) {
-        const auto* const match = std::ranges::find_if(kEys, [&](const auto& binding) { return binding.first == key; });
-        if (match == std::end(kEys)) throw std::invalid_argument("unknown input " + key);
-        cmd.input.held_mask |= match->second;
-    }
+    cmd.frames = parsed_frames;
+    TrimLeadingSpaces(rest);
+    cmd.capture.assign(rest);
+    cmd.input.held_mask = ParseChordMask(key);
     cmd.input.pressed_mask = cmd.input.held_mask;
     return cmd;
 }

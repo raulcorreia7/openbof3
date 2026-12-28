@@ -2,7 +2,7 @@
 
 // FormatAdapter registry and uncapped async AssetSystem residency cache.
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>

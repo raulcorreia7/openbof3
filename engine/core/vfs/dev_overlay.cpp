@@ -6,14 +6,14 @@ namespace io {
 
 namespace {
 
-[[nodiscard]] std::expected<std::string, VfsError> PrefixDevPath(std::string_view relative, bool allow_empty) {
+[[nodiscard]] core::Expected<core::Str, VfsError> PrefixDevPath(core::StrView relative, bool allow_empty) {
     if (relative.empty()) {
-        if (allow_empty) return std::string(kDevOverlayPrefix);
+        if (allow_empty) return core::Str(kDevOverlayPrefix);
         return std::unexpected(VfsError::InvalidPath);
     }
     const core::usize total = kDevOverlayPrefix.size() + 1u + relative.size();
     if (total > kMaxPathSize) return std::unexpected(VfsError::InvalidPath);
-    std::string full;
+    core::Str full;
     full.reserve(total);
     full.append(kDevOverlayPrefix);
     full.push_back('/');
@@ -25,7 +25,7 @@ class DevOverlayMount final : public Mount {
 public:
     explicit DevOverlayMount(std::shared_ptr<const Mount> root) noexcept : m_root(std::move(root)) {}
 
-    [[nodiscard]] std::expected<EntryInfo, VfsError> Stat(std::string_view path) const override {
+    [[nodiscard]] core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
         if (path.empty()) {
             const auto info = m_root->Stat(kDevOverlayPrefix);
             if (!info) return std::unexpected(info.error());
@@ -37,14 +37,14 @@ public:
         return m_root->Stat(*prefixed);
     }
 
-    [[nodiscard]] std::expected<std::unique_ptr<ByteSource>, VfsError> Open(std::string_view path) const override {
+    [[nodiscard]] core::Expected<std::unique_ptr<ByteSource>, VfsError> Open(core::StrView path) const override {
         if (path.empty()) return std::unexpected(VfsError::NotFound);
         const auto prefixed = PrefixDevPath(path, false);
         if (!prefixed) return std::unexpected(prefixed.error());
         return m_root->Open(*prefixed);
     }
 
-    [[nodiscard]] std::expected<std::vector<DirEntry>, VfsError> List(std::string_view directory) const override {
+    [[nodiscard]] core::Expected<std::vector<DirEntry>, VfsError> List(core::StrView directory) const override {
         const auto prefixed = PrefixDevPath(directory, true);
         if (!prefixed) return std::unexpected(prefixed.error());
         return m_root->List(*prefixed);
@@ -56,12 +56,12 @@ private:
 
 } // namespace
 
-std::expected<std::string, PathError> DevPathFor(std::string_view logical_path) {
+core::Expected<core::Str, PathError> DevPathFor(core::StrView logical_path) {
     const auto normalized = NormalizePath(logical_path);
     if (!normalized) return std::unexpected(normalized.error());
     const core::usize total = kDevOverlayPrefix.size() + 1u + normalized->size();
     if (total > kMaxPathSize) return std::unexpected(PathError::TooLong);
-    std::string out;
+    core::Str out;
     out.reserve(total);
     out.append(kDevOverlayPrefix);
     out.push_back('/');
@@ -92,7 +92,7 @@ bool DevOverlay::Detach(Vfs& vfs_table) {
     return removed;
 }
 
-bool DevOverlay::IsOverridden(const Vfs& vfs_table, std::string_view logical_path) const {
+bool DevOverlay::IsOverridden(const Vfs& vfs_table, core::StrView logical_path) const {
     if (!Active()) return false;
     const auto resolved = vfs_table.Resolve(logical_path);
     return resolved.has_value() && resolved->mount == m_mount_id;

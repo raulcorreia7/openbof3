@@ -3,7 +3,6 @@
 // Deterministic work-stealing JobSystem, lightweight Log, and TraceZone primitives.
 
 #include <engine/core/log/log.hpp>
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
 #include <atomic>

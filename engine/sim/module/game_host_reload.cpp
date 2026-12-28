@@ -88,7 +88,7 @@ void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
 bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
     if (m_is_static || !IsLoaded() || m_runtime.Dispatching()) return false;
 
-    const Str resolved = core::ResolveModulePath(new_path_or_stem);
+    const Str resolved = platform::os::ResolveModulePath(new_path_or_stem);
     if (resolved.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "reload aborted: replacement game module not found");
         return false;
@@ -148,7 +148,7 @@ bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
     if (OpenShadowModule(resolved, entry_symbol, m_reload_generation + 1u, next_mod) &&
         ActivateLoadedModule(std::move(next_mod), Activation::Reload, &handover)) {
         if (!old_shadow.empty() && old_shadow != m_shadow_path) {
-            core::RemoveLibraryFile(old_shadow);
+            platform::os::RemoveLibraryFile(old_shadow);
         }
         return true;
     }
@@ -162,7 +162,7 @@ bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
 bool GameHost::PollHotReload() {
     if (m_is_static || !IsLoaded() || m_source_path.empty()) return false;
     i64 current_mtime = 0;
-    if (!core::QueryLibraryMtime(m_source_path, current_mtime)) return false;
+    if (!platform::os::QueryLibraryMtime(m_source_path, current_mtime)) return false;
     if (!m_has_source_mtime || current_mtime != m_source_mtime) {
         const Str path_copy = m_source_path;
         return ReloadDynamic(path_copy);

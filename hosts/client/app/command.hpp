@@ -1,6 +1,5 @@
 #pragma once
 
-#include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 

@@ -1,14 +1,14 @@
 #include <engine/core/asset_store.hpp>
 #include <engine/core/format_adapters.hpp>
-#include <engine/core/fs/directory_mount.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
-#include <engine/core/zip/file_mount.hpp>
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>

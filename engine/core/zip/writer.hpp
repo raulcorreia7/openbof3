@@ -1,12 +1,9 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/error.hpp>
 
-#include <expected>
-#include <span>
-#include <string_view>
 #include <vector>
 
 namespace io {
@@ -18,13 +15,13 @@ enum class ZipCompression : core::u16 {
 };
 
 struct ZipWriteEntry {
-    std::string_view path;
+    core::StrView path;
     core::ByteSpan data;
     ZipCompression compression = ZipCompression::Deflate;
 };
 
 // Serializes a deterministic ZIP archive into memory using minizip-ng
 // (UTF-8 filenames, fixed 1980-01-01 DOS timestamp, UNIX 0644 permissions).
-[[nodiscard]] std::expected<std::vector<std::byte>, VfsError> WriteZipBytes(std::span<const ZipWriteEntry> entries);
+[[nodiscard]] core::Expected<std::vector<core::byte>, VfsError> WriteZipBytes(core::Span<ZipWriteEntry> entries);
 
 } // namespace io

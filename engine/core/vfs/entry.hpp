@@ -1,9 +1,8 @@
 #pragma once
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 
 #include <compare>
-#include <string>
 
 namespace io {
 
@@ -13,7 +12,7 @@ struct EntryInfo {
 };
 
 struct DirEntry {
-    std::string name; // one component, canonical
+    core::Str name; // one component, canonical
     bool directory = false;
     auto operator<=>(const DirEntry&) const = default;
 };
