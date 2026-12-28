@@ -1249,8 +1249,8 @@ public:
         const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), m_total_size - offset));
         ++read_calls;
         total_bytes_read += static_cast<u64>(n);
-        if (n > max_single_read) max_single_read = n;
-        if (offset + static_cast<u64>(n) > max_offset_read) max_offset_read = offset + static_cast<u64>(n);
+        max_single_read = std::max(max_single_read, n);
+        max_offset_read = std::max(max_offset_read, offset + static_cast<u64>(n));
 
         std::memset(out.data(), 0, n);
         CopyOverlap(offset, out.first(n), 0u, m_prefix);
@@ -1392,7 +1392,7 @@ TEST_CASE("format_adapters: webm_streaming_bounded_window_no_full_file_buffering
     const u64 cluster2_offset = static_cast<u64>(prefix.size()) + kGapPayloadBytes;
 
     // Cluster 2: empty finite cluster at the 80 MiB mark.
-    const std::vector<u8> cluster2 = {0x1F, 0x43, 0xB6, 0x75, 0x80};
+    std::vector<u8> cluster2 = {0x1F, 0x43, 0xB6, 0x75, 0x80};
     const u64 total_size = cluster2_offset + static_cast<u64>(cluster2.size());
 
     auto source = std::make_shared<SyntheticStreamingWebmSource>(std::move(prefix), total_size, cluster2_offset,

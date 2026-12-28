@@ -9,7 +9,21 @@ static float AbsF(float v) {
 }
 
 static int ReportFailure(const char* file, int line, const char* expr) {
-    (void)fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expr);
+    char line_buf[32];
+    char* p = line_buf + sizeof(line_buf) - 1;
+    *p = '\0';
+    int n = line > 0 ? line : 0;
+    do {
+        *--p = (char)('0' + (n % 10));
+        n /= 10;
+    } while (n > 0 && p > line_buf);
+    (void)fputs("FAIL ", stderr);
+    (void)fputs(file, stderr);
+    (void)fputs(":", stderr);
+    (void)fputs(p, stderr);
+    (void)fputs(": ", stderr);
+    (void)fputs(expr, stderr);
+    (void)fputs("\n", stderr);
     return 1;
 }
 
@@ -31,8 +45,7 @@ typedef struct ThreadCheckArgs {
 static int WrongThreadWorker(void* raw) {
     ThreadCheckArgs* args = (ThreadCheckArgs*)raw;
     args->step_status = engine_editor_step_ticks(args->session, 1U);
-    engine_editor_timeline_t tl;
-    memset(&tl, 0, sizeof(tl));
+    engine_editor_timeline_t tl = {0};
     tl.struct_size = (uint32_t)sizeof(tl);
     args->timeline_status = engine_editor_get_timeline(args->session, &tl);
     const uint8_t data[2] = {1U, 2U};
@@ -47,8 +60,7 @@ static int TestAbiAndStructSizeValidation(void) {
     CHECK(strcmp(engine_editor_last_error(NULL), "") == 0);
 
     engine_editor_session_t* session = NULL;
-    engine_editor_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
+    engine_editor_config_t cfg = {0};
     cfg.abi_version = ENGINE_EDITOR_ABI_VERSION + 1U;
     cfg.struct_size = (uint32_t)sizeof(cfg);
     CHECK(engine_editor_create_standalone(&cfg, &session) == ENGINE_EDITOR_ABI_MISMATCH);
@@ -65,20 +77,17 @@ static int TestAbiAndStructSizeValidation(void) {
     CHECK(engine_editor_create_standalone(&cfg, &session) == ENGINE_EDITOR_OK);
     CHECK(session != NULL);
 
-    engine_editor_timeline_t short_tl;
-    memset(&short_tl, 0, sizeof(short_tl));
+    engine_editor_timeline_t short_tl = {0};
     short_tl.struct_size = (uint32_t)sizeof(uint32_t);
     CHECK(engine_editor_get_timeline(session, &short_tl) == ENGINE_EDITOR_ABI_MISMATCH);
 
-    engine_editor_camera_t short_cam;
-    memset(&short_cam, 0, sizeof(short_cam));
+    engine_editor_camera_t short_cam = {0};
     short_cam.struct_size = (uint32_t)sizeof(uint32_t);
     CHECK(engine_editor_get_camera(session, &short_cam) == ENGINE_EDITOR_ABI_MISMATCH);
     CHECK(engine_editor_set_camera_override(session, &short_cam) == ENGINE_EDITOR_ABI_MISMATCH);
 
     /* Wrong-thread affinity enforcement. */
-    ThreadCheckArgs args;
-    memset(&args, 0, sizeof(args));
+    ThreadCheckArgs args = {0};
     args.session = session;
     thrd_t worker;
     CHECK(thrd_create(&worker, WrongThreadWorker, &args) == thrd_success);
@@ -119,8 +128,7 @@ static int TestPrototypesAndLuau(engine_editor_session_t* session) {
 
     /* Commit rebuilds and freezes fresh PrototypeDb AND invalidates rewind history. */
     CHECK(engine_editor_commit_prototypes(session) == ENGINE_EDITOR_OK);
-    engine_editor_timeline_t tl;
-    memset(&tl, 0, sizeof(tl));
+    engine_editor_timeline_t tl = {0};
     tl.struct_size = (uint32_t)sizeof(tl);
     CHECK(engine_editor_get_timeline(session, &tl) == ENGINE_EDITOR_OK);
     CHECK(tl.snapshot_count == 0U);
@@ -160,8 +168,7 @@ static int TestPrototypesAndLuau(engine_editor_session_t* session) {
 }
 
 static int TestStandaloneAndAttachedWithGame(const char* module_path, const char* pack_path) {
-    engine_editor_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
+    engine_editor_config_t cfg = {0};
     cfg.abi_version = ENGINE_EDITOR_ABI_VERSION;
     cfg.struct_size = (uint32_t)sizeof(cfg);
     cfg.pack_path = pack_path;
@@ -180,8 +187,7 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     CHECK(engine_editor_set_play_state(standalone, ENGINE_EDITOR_PLAY_RUNNING) == ENGINE_EDITOR_OK);
     CHECK(engine_editor_step_ticks(standalone, 5U) == ENGINE_EDITOR_OK);
 
-    engine_editor_timeline_t tl;
-    memset(&tl, 0, sizeof(tl));
+    engine_editor_timeline_t tl = {0};
     tl.struct_size = (uint32_t)sizeof(tl);
     CHECK(engine_editor_get_timeline(standalone, &tl) == ENGINE_EDITOR_OK);
     CHECK(tl.play_state == (uint32_t)ENGINE_EDITOR_PLAY_RUNNING);
@@ -278,8 +284,7 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     CHECK(strstr(vfs_reply, "external.tc") != NULL);
 
     /* Live camera inspection and override observed on the running host. */
-    engine_editor_camera_t cam;
-    memset(&cam, 0, sizeof(cam));
+    engine_editor_camera_t cam = {0};
     cam.struct_size = (uint32_t)sizeof(cam);
     CHECK(engine_editor_get_camera(attached, &cam) == ENGINE_EDITOR_OK);
     CHECK(cam.active == 1U);
@@ -292,8 +297,7 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     cam.override_enabled = 1U;
     CHECK(engine_editor_set_camera_override(attached, &cam) == ENGINE_EDITOR_OK);
 
-    engine_editor_camera_t host_cam;
-    memset(&host_cam, 0, sizeof(host_cam));
+    engine_editor_camera_t host_cam = {0};
     host_cam.struct_size = (uint32_t)sizeof(host_cam);
     CHECK(engine_editor_get_camera(standalone, &host_cam) == ENGINE_EDITOR_OK);
     CHECK(AbsF(host_cam.target[0] - 12.5f) < 0.01f);
@@ -329,7 +333,9 @@ int main(int argc, char** argv) {
     if (pack_path == NULL) pack_path = EDITOR_FFI_TEST_PACK_PATH;
 #endif
     if (module_path == NULL || pack_path == NULL) {
-        (void)fprintf(stderr, "Usage: %s <game_module_path> <pack_path>\n", argv[0]);
+        (void)fputs("Usage: ", stderr);
+        (void)fputs(argv[0], stderr);
+        (void)fputs(" <game_module_path> <pack_path>\n", stderr);
         return 2;
     }
     if (TestStandaloneAndAttachedWithGame(module_path, pack_path) != 0) {

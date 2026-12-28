@@ -104,7 +104,7 @@ struct engine_editor_session {
 namespace internal {
 
 [[nodiscard]] std::filesystem::path PathFromUtf8Str(StrView utf8) {
-    return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+    return {std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size())};
 }
 
 [[nodiscard]] engine_editor_status_t SetError(const engine_editor_session_t* session, engine_editor_status_t status,
@@ -513,11 +513,13 @@ u32 AppendJsonNodeToTree(sim::PrototypeTree& tree, const core::json::Value& val)
 }
 
 [[nodiscard]] bool ValidCameraOverride(const engine_editor_camera_t& cam) noexcept {
-    const auto finite3 = [](const f32 v[3]) {
+    constexpr usize kVec3Count = 3u;
+    constexpr usize kVec4Count = 4u;
+    const auto finite3 = [](const f32 v[kVec3Count]) {
         return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
     };
-    const auto finite4 = [](const f32 v[4]) {
-        return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[3]);
+    const auto finite4 = [](const f32 v[kVec4Count]) {
+        return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[kVec3Count]);
     };
     return finite3(cam.target) && finite3(cam.angles) && finite4(cam.rotation) && std::isfinite(cam.distance) &&
            std::isfinite(cam.focal_length) && std::isfinite(cam.near_plane) && std::isfinite(cam.far_plane) &&
@@ -530,6 +532,7 @@ void ApplyCameraOverride(engine_editor_session_t& session) noexcept {
 }
 
 void FillCameraStruct(const sim::SceneCamera& src, bool override_enabled, engine_editor_camera_t& dst) noexcept {
+    constexpr usize kWIndex = 3u;
     dst.target[0] = src.target.x;
     dst.target[1] = src.target.y;
     dst.target[2] = src.target.z;
@@ -539,7 +542,7 @@ void FillCameraStruct(const sim::SceneCamera& src, bool override_enabled, engine
     dst.rotation[0] = src.rotation.x;
     dst.rotation[1] = src.rotation.y;
     dst.rotation[2] = src.rotation.z;
-    dst.rotation[3] = src.rotation.w;
+    dst.rotation[kWIndex] = src.rotation.w;
     dst.distance = src.distance;
     dst.focal_length = src.focal_length;
     dst.near_plane = src.near_plane;
@@ -1090,10 +1093,12 @@ engine_editor_status_t engine_editor_set_camera_override(engine_editor_session_t
         if (!internal::ValidCameraOverride(*camera)) {
             return internal::SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid camera parameters");
         }
+        constexpr usize kWIndex = 3u;
         session->camera_override = sim::SceneCamera{
             .target = core::Vec3{camera->target[0], camera->target[1], camera->target[2]},
             .angles = core::Vec3{camera->angles[0], camera->angles[1], camera->angles[2]},
-            .rotation = core::Vec4{camera->rotation[0], camera->rotation[1], camera->rotation[2], camera->rotation[3]},
+            .rotation =
+                core::Vec4{camera->rotation[0], camera->rotation[1], camera->rotation[2], camera->rotation[kWIndex]},
             .distance = camera->distance,
             .focal_length = camera->focal_length,
             .near_plane = camera->near_plane,

@@ -662,8 +662,9 @@ int DataRawIter(lua_State* l) {
         PushCategoryRawTable(l, host->prototypes, cat);
         lua_rawset(l, kLuaTableRawSetIdx);
     }
+    constexpr int kRawIterReturnCount = 3;
     lua_pushnil(l);
-    return 3;
+    return kRawIterReturnCount;
 }
 
 int DataRawNewIndex(lua_State* l) {
@@ -1069,7 +1070,8 @@ bool ReadGuiPatch(lua_State* l, int tbl_idx, ModGuiNodePatch& patch, Str& err) {
     Opt<f64> cols{};
     if (!ReadOptionalGuiNum(l, tbl_idx, "column_count", cols, err)) return false;
     if (cols) {
-        if (*cols < 1.0 || std::trunc(*cols) != *cols || *cols > 64.0) {
+        constexpr f64 kMaxGuiColumnCount = 64.0;
+        if (*cols < 1.0 || std::trunc(*cols) != *cols || *cols > kMaxGuiColumnCount) {
             err = "GUI field 'column_count' must be an integer in [1, 64]";
             return false;
         }

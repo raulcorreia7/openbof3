@@ -772,7 +772,7 @@ bool Renderer::Impl::RenderUiOverlayPass(CommandListHandle cmd, TextureHandle ta
 
 u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool run_hdr,
                                               bool use_bloom) const noexcept {
-    u64 key = 0xcbf29ce484222325ULL;
+    u64 key = core::kFnv1a64OffsetBasis;
     key = HashPod(key, rt_extent);
     key = HashPod(key, swapchain_format);
     key = HashPod(key, shader_reload_count);

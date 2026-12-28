@@ -103,7 +103,8 @@ Expected<LobbyHello, PacketError> DecodeLobbyHello(ByteSpan payload) {
 }
 
 Expected<std::vector<byte>, PacketError> EncodeLobbyWelcome(const LobbyWelcome& welcome) {
-    std::vector<byte> out(1u + 8u + 4u + 1u + 1u + 8u);
+    constexpr usize kLobbyWelcomeBytes = sizeof(u8) + sizeof(u64) + sizeof(u32) + sizeof(u8) + sizeof(u8) + sizeof(u64);
+    std::vector<byte> out(kLobbyWelcomeBytes);
     WireWriter w{out};
     const bool ok = w.WriteLe<u8>(static_cast<u8>(SessionMessageKind::LobbyWelcome)) &&
                     w.WriteLe<u64>(welcome.session_id) && w.WriteLe<u32>(welcome.assigned_peer_id) &&
@@ -135,7 +136,8 @@ Expected<LobbyWelcome, PacketError> DecodeLobbyWelcome(ByteSpan payload) {
 }
 
 Expected<std::vector<byte>, PacketError> EncodeLobbyReject(const LobbyReject& reject) {
-    std::vector<byte> out(1u + 1u + 2u + 4u);
+    constexpr usize kLobbyRejectBytes = sizeof(u8) + sizeof(u8) + sizeof(u16) + sizeof(u32);
+    std::vector<byte> out(kLobbyRejectBytes);
     WireWriter w{out};
     const bool ok = w.WriteLe<u8>(static_cast<u8>(SessionMessageKind::LobbyReject)) &&
                     w.WriteLe<u8>(static_cast<u8>(reject.reason)) && w.WriteLe<u16>(reject.expected_protocol_version) &&

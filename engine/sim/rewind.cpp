@@ -138,7 +138,8 @@ std::vector<core::byte> EncodeHostRngState(const core::RNGHub& rng) {
     const auto streams = rng.SerializeStreams();
     std::vector<core::byte> out{};
     constexpr core::usize kEntryBytes = sizeof(core::u64) + core::Xoshiro256PlusPlus::kStateBytes;
-    out.reserve(sizeof(core::u32) * 3u + sizeof(core::u64) + (streams.size() * kEntryBytes));
+    constexpr core::usize kHeaderU32Count = 3u;
+    out.reserve((sizeof(core::u32) * kHeaderU32Count) + sizeof(core::u64) + (streams.size() * kEntryBytes));
 
     core::AppendLe(out, kHostRngMagic);
     core::AppendLe(out, kHostRngVersion);

@@ -115,7 +115,7 @@ Expected<std::vector<byte>, PacketError> InputSync::SubmitLocalInput(NetInputFra
     frame.peer_mask = m_config.active_peer_mask;
 
     PeerState& peer = m_peers[local_idx];
-    const usize slot_idx = static_cast<usize>(frame.tick % kInputHistoryRingSize);
+    const auto slot_idx = static_cast<usize>(frame.tick % kInputHistoryRingSize);
     peer.confirmed[slot_idx] = InputSlot{.tick = frame.tick, .frame = frame, .valid = true};
     peer.last_confirmed = frame;
     if (!peer.has_confirmed || frame.tick >= peer.highest_confirmed_tick) {
@@ -138,7 +138,7 @@ Expected<std::vector<byte>, PacketError> InputSync::SubmitLocalInput(NetInputFra
 
 void InputSync::ApplyRemoteFrame(u8 peer_index, const NetInputFrame& frame) noexcept {
     PeerState& peer = m_peers[peer_index];
-    const usize slot_idx = static_cast<usize>(frame.tick % kInputHistoryRingSize);
+    const auto slot_idx = static_cast<usize>(frame.tick % kInputHistoryRingSize);
     const InputSlot& existing = peer.confirmed[slot_idx];
     if (existing.valid && existing.tick == frame.tick) return;
 
@@ -175,7 +175,7 @@ PacketError InputSync::ReceiveRemoteBundle(u8 peer_index, ByteSpan bundle) {
 }
 
 void InputSync::BuildTickInputs(u64 tick, std::array<NetInputFrame, kMaxPeers>& out_frames) {
-    const usize slot_idx = static_cast<usize>(tick % kInputHistoryRingSize);
+    const auto slot_idx = static_cast<usize>(tick % kInputHistoryRingSize);
     for (u8 p = 0u; p < static_cast<u8>(kMaxPeers); ++p) {
         out_frames[p] = NetInputFrame{.tick = tick, .peer_mask = m_config.active_peer_mask};
         if (!IsPeerActive(p)) continue;
@@ -219,7 +219,7 @@ void InputSync::CheckDesyncAtTick(u64 tick, u64 local_hash, u64 remote_hash) noe
 }
 
 void InputSync::RecordCheckpointHash(u64 tick, u64 state_hash) noexcept {
-    const usize idx = static_cast<usize>(tick % kCheckpointRingSize);
+    const auto idx = static_cast<usize>(tick % kCheckpointRingSize);
     m_local_hashes[idx] = HashSlot{.tick = tick, .hash = state_hash, .valid = true};
 
     for (u8 p = 0u; p < static_cast<u8>(kMaxPeers); ++p) {
@@ -233,7 +233,7 @@ void InputSync::RecordCheckpointHash(u64 tick, u64 state_hash) noexcept {
 
 void InputSync::ReceiveRemoteCheckpointHash(u8 peer_index, u64 tick, u64 remote_hash) noexcept {
     if (peer_index >= kMaxPeers || peer_index == m_config.local_peer_index) return;
-    const usize idx = static_cast<usize>(tick % kCheckpointRingSize);
+    const auto idx = static_cast<usize>(tick % kCheckpointRingSize);
     m_peers[peer_index].remote_hashes[idx] = HashSlot{.tick = tick, .hash = remote_hash, .valid = true};
 
     const HashSlot& local = m_local_hashes[idx];

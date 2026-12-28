@@ -492,6 +492,7 @@ TEST_CASE("net::input_sync: rollback misprediction, WaitForRemote, and exact-tic
 
     // Remote peer 1 bundle arrives with tick 0..3; tick 2 has a non-zero input -> mispredicted!
     std::vector<NetInputFrame> remote_frames;
+    remote_frames.reserve(4u);
     for (u64 t = 0u; t < 4u; ++t) {
         remote_frames.push_back(NetInputFrame{
             .tick = t,

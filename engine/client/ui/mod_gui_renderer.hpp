@@ -114,12 +114,13 @@ private:
     [[nodiscard]] const RenderedWidget* FindWidgetMutable(core::StrView widget_id) const noexcept;
     [[nodiscard]] RenderedWidget* FindWidgetMutable(core::StrView widget_id) noexcept;
     [[nodiscard]] core::Opt<core::usize> FindFocusableIndex(core::StrView widget_id) const noexcept;
-    [[nodiscard]] core::Opt<ModWidgetEvent> UpdateSliderFromPointer(RenderedWidget& widget, core::f32 x) noexcept;
+    [[nodiscard]] static core::Opt<ModWidgetEvent> UpdateSliderFromPointer(RenderedWidget& widget,
+                                                                           core::f32 x) noexcept;
     void EmitDrawCommands(const UINode& root, core::Span<const ModWidgetNode> accepted,
                           const std::vector<std::vector<core::usize>>& children_of,
                           const std::vector<core::usize>& top_level, ArenaUIDrawList& draw_list);
-    void EmitSingleWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool focused,
-                          ArenaUIDrawList& draw_list) const;
+    static void EmitSingleWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool focused,
+                                 ArenaUIDrawList& draw_list);
 
     std::vector<RenderedWidget> m_widgets{};
     std::vector<OwnerGeneration> m_owner_generations{};

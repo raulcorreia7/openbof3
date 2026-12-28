@@ -21,7 +21,7 @@ constexpr int kLuaStackHeadroom = 6;
 void RaiseStackError(lua_State* state, StrView msg) {
     char buf[kErrorBufBytes];
     const usize n = std::min(msg.size(), sizeof(buf) - 1u);
-    std::copy_n(msg.data(), n, buf);
+    msg.copy(buf, n);
     buf[n] = '\0';
     luaL_error(state, "%s", buf);
 }
@@ -107,8 +107,7 @@ template <bool Immediate> int DispatchLuaEvent(lua_State* state) {
             const u64 gen = host.event_handlers_generation;
             if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
                 const auto& handlers = it->second;
-                for (usize i = 0u; i < handlers.size(); ++i) {
-                    const auto& handler = handlers[i];
+                for (const auto& handler : handlers) {
                     internal::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
                     if (host.event_handlers_generation != gen) break;
                 }
@@ -138,8 +137,7 @@ template <bool Immediate> int DispatchLuaEvent(lua_State* state) {
         const u64 gen = host.event_handlers_generation;
         if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
             const auto& handlers = it->second;
-            for (usize i = 0u; i < handlers.size(); ++i) {
-                const auto& handler = handlers[i];
+            for (const auto& handler : handlers) {
                 internal::CallOne(host, handler.mod_id, handler.fn_ref, payload);
                 if (host.event_handlers_generation != gen) break;
             }
@@ -401,9 +399,10 @@ int RemoteCall(lua_State* state) {
         std::vector<const void*> ancestors;
         lua_checkstack(state, argc + kLuaStackHeadroom);
         lua_getref(state, fn_ref);
+        constexpr int kRemoteFirstArgIdx = 3;
         for (int i = 0; i < argc; ++i) {
             ancestors.clear();
-            if (!MarshalRemoteValue(state, 3 + i, 0u, ancestors, err)) {
+            if (!MarshalRemoteValue(state, kRemoteFirstArgIdx + i, 0u, ancestors, err)) {
                 failed = true;
                 break;
             }
@@ -452,13 +451,14 @@ int CommandsAdd(lua_State* state) {
     if (name.contains(' ')) luaL_error(state, "Command name cannot contain spaces");
     usize hlen = 0;
     const char* hraw = luaL_checklstring(state, 2, &hlen);
-    luaL_checktype(state, 3, LUA_TFUNCTION);
+    constexpr int kCommandFnArgIdx = 3;
+    luaL_checktype(state, kCommandFnArgIdx, LUA_TFUNCTION);
     const Str key(name);
     if (const auto it = host.commands.find(key);
         it != host.commands.end() && it->second.owner_mod != host.current_mod_id) {
         luaL_error(state, "Command already registered by another mod");
     }
-    const int ref = lua_ref(state, 3);
+    const int ref = lua_ref(state, kCommandFnArgIdx);
     const Str help_text{hraw, hlen};
     auto& rt = host.EnsureModRuntime(host.current_mod_id);
     if (const auto own = std::ranges::find(rt.registered_commands, key, &Host::SavedCommand::name);
@@ -572,8 +572,7 @@ void LuauHost::Impl::ConnectEvents() {
         const auto it = event_handlers.find(event.name);
         if (it == event_handlers.end()) return;
         const auto& handlers = it->second;
-        for (usize i = 0u; i < handlers.size(); ++i) {
-            const auto& handler = handlers[i];
+        for (const auto& handler : handlers) {
             internal::CallOne(*this, handler.mod_id, handler.fn_ref, event.payload);
             if (event_handlers_generation != gen) break;
         }
@@ -587,8 +586,7 @@ void LuauHost::Impl::ConnectStructuredEvents() {
             const u64 gen = event_handlers_generation;
             if (const auto it = event_handlers.find(event.name); it != event_handlers.end()) {
                 const auto& handlers = it->second;
-                for (usize i = 0u; i < handlers.size(); ++i) {
-                    const auto& handler = handlers[i];
+                for (const auto& handler : handlers) {
                     internal::CallOneStructured(*this, handler.mod_id, handler.fn_ref, event.fields);
                     if (event_handlers_generation != gen) break;
                 }
@@ -622,8 +620,7 @@ void LuauHost::DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScala
     const auto it = m_impl->event_handlers.find(name);
     if (it == m_impl->event_handlers.end() || it->second.empty()) return;
     const auto& handlers = it->second;
-    for (usize i = 0u; i < handlers.size(); ++i) {
-        const auto& handler = handlers[i];
+    for (const auto& handler : handlers) {
         lua_getref(m_impl->l, handler.fn_ref);
         lua_createtable(m_impl->l, 0, static_cast<int>(fields.size()));
         for (const auto& [k, v] : fields) {
@@ -795,7 +792,8 @@ Expected<bool, LuauError> LuauHost::DispatchGuiEvent(const ModGuiEvent& event) {
     if (fn_ref == LUA_NOREF) return true;
     lua_State* state = m_impl->l;
     lua_getref(state, fn_ref);
-    lua_createtable(state, 0, 5);
+    constexpr int kGuiEventFieldCount = 5;
+    lua_createtable(state, 0, kGuiEventFieldCount);
     lua_pushnumber(state, static_cast<f64>(event.node_id));
     lua_setfield(state, -2, "node_id");
     lua_pushlstring(state, event.owner_mod.data(), event.owner_mod.size());

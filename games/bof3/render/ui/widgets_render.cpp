@@ -159,13 +159,18 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
         (void)presenter.DrawText(out, c, kTextX + kDeltaStepX * 2.0f, dy, kSmallFontPx,
                                  FormatStack("A{:+d}", d.agility).View(), color_for(d.agility), kDefaultTextLayer + 1u,
                                  viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, kTextX + kDeltaStepX * 3.0f, dy, kSmallFontPx,
+        constexpr f32 kIntStatSlot = 3.0f;
+        (void)presenter.DrawText(out, c, kTextX + kDeltaStepX * kIntStatSlot, dy, kSmallFontPx,
                                  FormatStack("I{:+d}", d.intelligence).View(), color_for(d.intelligence),
                                  kDefaultTextLayer + 1u, viewport_w, viewport_h);
     }
     if (pages > 1u) {
-        (void)presenter.DrawText(out, c, 282.0f, 65.0f, 6.0f, FormatStack("{}/{}", page + 1u, pages).View(), pal.accent,
-                                 kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        constexpr f32 kPageTextX = 282.0f;
+        constexpr f32 kPageTextY = 65.0f;
+        constexpr f32 kPageFontPx = 6.0f;
+        (void)presenter.DrawText(out, c, kPageTextX, kPageTextY, kPageFontPx,
+                                 FormatStack("{}/{}", page + 1u, pages).View(), pal.accent, kDefaultTextLayer + 2u,
+                                 viewport_w, viewport_h);
     }
 }
 
@@ -314,7 +319,12 @@ void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& 
         if (sel) {
             presenter.DrawHandCursor(out, c, kSubmenuX + 2.0f, ry + 1.0f, kEntryFontPx, tick, kDefaultCursorLayer + 2u);
         }
-        const sdk::ColorRGBA col = unaffordable ? kDisabledSpellColor : (sel ? pal.accent : pal.text);
+        sdk::ColorRGBA col = pal.text;
+        if (unaffordable) {
+            col = kDisabledSpellColor;
+        } else if (sel) {
+            col = pal.accent;
+        }
         (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, entry, col,
                                  kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
@@ -576,15 +586,28 @@ void RenderShopEquipPromptAndFooter(const RetailUiPresenter& presenter, UiDrawBa
     constexpr f32 kStatusTextY = 208.0f;
     if (shop.IsEquipPromptOpen()) {
         constexpr ChromeRect kEquipPromptRect{214.0f, 128.0f, 86.0f, 44.0f};
-        presenter.DrawWindow(out, skin, c, kEquipPromptRect, kDefaultWindowLayer + 4u);
-        (void)presenter.DrawText(out, c, 220.0f, 132.0f, 8.0f, "Equip now?", pal.accent, kDefaultTextLayer + 4u,
-                                 viewport_w, viewport_h);
+        constexpr u32 kPromptLayerOffset = 4u;
+        constexpr f32 kPromptFontPx = 8.0f;
+        constexpr f32 kPromptTitleX = 220.0f;
+        constexpr f32 kPromptTitleY = 132.0f;
+        constexpr f32 kPromptCursorX = 218.0f;
+        constexpr f32 kPromptYesCursorY = 145.0f;
+        constexpr f32 kPromptNoCursorY = 157.0f;
+        constexpr f32 kPromptTextX = 236.0f;
+        constexpr f32 kPromptYesTextY = 144.0f;
+        constexpr f32 kPromptNoTextY = 156.0f;
+        presenter.DrawWindow(out, skin, c, kEquipPromptRect, kDefaultWindowLayer + kPromptLayerOffset);
+        (void)presenter.DrawText(out, c, kPromptTitleX, kPromptTitleY, kPromptFontPx, "Equip now?", pal.accent,
+                                 kDefaultTextLayer + kPromptLayerOffset, viewport_w, viewport_h);
         const bool yes = shop.EquipPromptYes();
-        presenter.DrawHandCursor(out, c, 218.0f, yes ? 145.0f : 157.0f, 8.0f, tick, kDefaultCursorLayer + 4u);
-        (void)presenter.DrawText(out, c, 236.0f, 144.0f, 8.0f, "Yes", yes ? pal.accent : pal.text,
-                                 kDefaultTextLayer + 4u, viewport_w, viewport_h);
-        (void)presenter.DrawText(out, c, 236.0f, 156.0f, 8.0f, "No", !yes ? pal.accent : pal.text,
-                                 kDefaultTextLayer + 4u, viewport_w, viewport_h);
+        presenter.DrawHandCursor(out, c, kPromptCursorX, yes ? kPromptYesCursorY : kPromptNoCursorY, kPromptFontPx,
+                                 tick, kDefaultCursorLayer + kPromptLayerOffset);
+        (void)presenter.DrawText(out, c, kPromptTextX, kPromptYesTextY, kPromptFontPx, "Yes",
+                                 yes ? pal.accent : pal.text, kDefaultTextLayer + kPromptLayerOffset, viewport_w,
+                                 viewport_h);
+        (void)presenter.DrawText(out, c, kPromptTextX, kPromptNoTextY, kPromptFontPx, "No",
+                                 !yes ? pal.accent : pal.text, kDefaultTextLayer + kPromptLayerOffset, viewport_w,
+                                 viewport_h);
     }
     if (!shop.StatusText().empty()) {
         presenter.DrawWindow(out, skin, c, kStatusRect, kDefaultWindowLayer + 1u);

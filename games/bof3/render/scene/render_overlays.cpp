@@ -43,6 +43,7 @@ constexpr ui::ChromeRect kMinigameHudRect{16.0f, 14.0f, 288.0f, 28.0f};
 constexpr f32 kHudTextPaddingX = 8.0f;
 constexpr f32 kHudTextPaddingY = 8.0f;
 constexpr f32 kHudTextHeightPx = 9.0f;
+constexpr f32 kCompactHudFontPx = 7.5f;
 
 [[nodiscard]] sdk::ColorRGBA SafeColor(Vec4 c) noexcept {
     if (c.r == 0.0f && c.g == 0.0f && c.b == 0.0f) return kWorldClearColor;
@@ -246,8 +247,10 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
         (void)presenter.DrawText(out, canvas, kExamineTextX, kExamineTextY, kSmallFontPx, battle.examine_report,
                                  pal.accent, ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
         if (battle.examine_report.find("Skill") != Str::npos || battle.examine_report.find("Learn") != Str::npos) {
-            (void)presenter.DrawText(out, canvas, 246.0f, kExamineTextY, 7.0f, "[LEARN]", kWhiteColor,
-                                     ui::kDefaultTextLayer + 3u, viewport_w, viewport_h);
+            constexpr f32 kLearnTextX = 246.0f;
+            constexpr f32 kLearnFontPx = 7.0f;
+            (void)presenter.DrawText(out, canvas, kLearnTextX, kExamineTextY, kLearnFontPx, "[LEARN]", kWhiteColor,
+                                     ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
         }
     }
     if (battle.phase == BattlePhase::Victory) {
@@ -367,8 +370,8 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
                                   fishing.controller.ActiveFish().size(), tension_pct);
     (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas,
                                                   kMinigameHudRect.x + kHudTextPaddingX,
-                                                  kMinigameHudRect.y + kHudTextPaddingY, 7.5f, line.View(), kWhiteColor,
-                                                  ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+                                                  kMinigameHudRect.y + kHudTextPaddingY, kCompactHudFontPx, line.View(),
+                                                  kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
     StrView fish_prompt = "Confirm: Next";
     if (fishing.controller.Phase() == field::FishingPhase::CastRadar) {
         fish_prompt = "Cast";
@@ -449,10 +452,13 @@ void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
     }
     if (completed_expeditions > 0u) {
         constexpr ui::ChromeRect kReadyBadgeRect{206.0f, 46.0f, 98.0f, 16.0f};
+        constexpr f32 kReadyBadgePadX = 6.0f;
+        constexpr f32 kReadyBadgePadY = 4.0f;
         m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                                   kReadyBadgeRect, ui::kDefaultWindowLayer + 2u);
         (void)m_render_subhost->ui_presenter.DrawText(
-            m_render_subhost->scratch.ui_batch, canvas, kReadyBadgeRect.x + 6.0f, kReadyBadgeRect.y + 4.0f, 7.5f,
+            m_render_subhost->scratch.ui_batch, canvas, kReadyBadgeRect.x + kReadyBadgePadX,
+            kReadyBadgeRect.y + kReadyBadgePadY, kCompactHudFontPx,
             FormatStack("EXP READY: {}", completed_expeditions).View(),
             ui::LookupSkinPalette(ActiveWindowSkin()).accent, ui::kDefaultTextLayer + 2u, m_viewport_w, m_viewport_h);
     }

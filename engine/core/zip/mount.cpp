@@ -94,7 +94,7 @@ private:
     if (!io::ReadExact(source, tail_start, MutByteSpan{tail})) return std::unexpected(VfsError::Io);
 
     Opt<usize> eocd_rel;
-    const usize max_rel = static_cast<usize>(tail_len - kEocdMinBytes);
+    const auto max_rel = static_cast<usize>(tail_len - kEocdMinBytes);
     for (usize i = max_rel + 1u; i > 0u; --i) {
         const usize off = i - 1u;
         if (ReadLe<u32>(ByteSpan{tail}, off) != kEocdSig) continue;
@@ -106,9 +106,11 @@ private:
     }
     if (!eocd_rel) return std::unexpected(VfsError::Corrupt);
 
+    constexpr usize kEocdTotalEntriesOffset = 10u;
+    constexpr usize kEocdCdSizeOffset = 12u;
     const u64 eocd_pos = tail_start + static_cast<u64>(*eocd_rel);
-    u64 total_entries = ReadLe<u16>(ByteSpan{tail}, *eocd_rel + 10u).value_or(0u);
-    u64 cd_size = ReadLe<u32>(ByteSpan{tail}, *eocd_rel + 12u).value_or(0u);
+    u64 total_entries = ReadLe<u16>(ByteSpan{tail}, *eocd_rel + kEocdTotalEntriesOffset).value_or(0u);
+    u64 cd_size = ReadLe<u32>(ByteSpan{tail}, *eocd_rel + kEocdCdSizeOffset).value_or(0u);
     if (auto ok = ReadZip64EocdBounds(source, ByteSpan{tail}, tail_start, eocd_pos, total_entries, cd_size); !ok) {
         return std::unexpected(ok.error());
     }

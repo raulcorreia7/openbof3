@@ -29,6 +29,10 @@ if(BUILD_TESTING)
 			list(APPEND consumer_platform "-D${key}=${${key}}")
 		endif()
 	endforeach()
+	set(_sdk_asan OFF)
+	if(CMAKE_C_FLAGS MATCHES "fsanitize=address" OR CMAKE_CXX_FLAGS MATCHES "fsanitize=address")
+		set(_sdk_asan ON)
+	endif()
 	add_test(NAME sdk_external_c_game
 		COMMAND "${CMAKE_COMMAND}"
 			"-DCONSUMER_PLATFORM=${consumer_platform}"
@@ -41,6 +45,7 @@ if(BUILD_TESTING)
 			"-DROOT=${PROJECT_BINARY_DIR}"
 			"-DREQUIRE_HOST=$<TARGET_EXISTS:Engine::Headless>"
 			"-DHAS_EDITOR_FFI=$<TARGET_EXISTS:engine_editor_ffi>"
+			"-DENABLE_ASAN=${_sdk_asan}"
 			"-DCONFIG=$<CONFIG>"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/external.cmake"
 	)

@@ -139,8 +139,9 @@ Expected<usize, TransportError> LoopbackNetwork::EnqueueSend(Endpoint from, Endp
 
     std::vector<byte> payload(datagram.begin(), datagram.end());
     if (cfg.corrupt_rate > 0.0f && !payload.empty() && m_impl->rng.NextF32() < cfg.corrupt_rate) {
-        const usize idx = static_cast<usize>(m_impl->rng.Range(0u, static_cast<u64>(payload.size() - 1u)));
-        payload[idx] = static_cast<byte>(static_cast<u8>(payload[idx]) ^ u8{0x5Au});
+        constexpr u8 kCorruptXorMask = 0x5Au;
+        const auto idx = static_cast<usize>(m_impl->rng.Range(0u, static_cast<u64>(payload.size() - 1u)));
+        payload[idx] = static_cast<byte>(static_cast<u8>(payload[idx]) ^ kCorruptXorMask);
         ++m_impl->corrupted_packets;
     }
 

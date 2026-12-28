@@ -38,6 +38,11 @@ namespace {
 
 constexpr usize kFdnCh = StudioHdReverb::kLines;
 constexpr usize kHalfCh = 4u;
+constexpr usize kCh3 = 3u;
+constexpr usize kCh4 = 4u;
+constexpr usize kCh5 = 5u;
+constexpr usize kCh6 = 6u;
+constexpr usize kCh7 = 7u;
 constexpr usize kDenormFlushPeriod = 32u;
 constexpr usize kVelvetMask = StudioHdReverb::kMaxDelay - 1u;
 
@@ -85,9 +90,9 @@ inline void StepVelvetUnrolled(f32* velvet_buf, usize& velvet_pos, f32& velvet_l
     velvet_buf[velvet_pos] = velvet_lp;
     const usize p = velvet_pos + StudioHdReverb::kMaxDelay;
     er_l = velvet_buf[(p - kVelvetOffsets[0]) & kVelvetMask] + velvet_buf[(p - kVelvetOffsets[2]) & kVelvetMask] -
-           velvet_buf[(p - kVelvetOffsets[4]) & kVelvetMask] - velvet_buf[(p - kVelvetOffsets[6]) & kVelvetMask];
-    er_r = -velvet_buf[(p - kVelvetOffsets[1]) & kVelvetMask] - velvet_buf[(p - kVelvetOffsets[3]) & kVelvetMask] +
-           velvet_buf[(p - kVelvetOffsets[5]) & kVelvetMask] + velvet_buf[(p - kVelvetOffsets[7]) & kVelvetMask];
+           velvet_buf[(p - kVelvetOffsets[kCh4]) & kVelvetMask] - velvet_buf[(p - kVelvetOffsets[kCh6]) & kVelvetMask];
+    er_r = -velvet_buf[(p - kVelvetOffsets[1]) & kVelvetMask] - velvet_buf[(p - kVelvetOffsets[kCh3]) & kVelvetMask] +
+           velvet_buf[(p - kVelvetOffsets[kCh5]) & kVelvetMask] + velvet_buf[(p - kVelvetOffsets[kCh7]) & kVelvetMask];
     velvet_pos = (velvet_pos + 1u) & kVelvetMask;
 }
 
@@ -111,7 +116,8 @@ struct ScalarPolicy {
         for (usize i = 0u; i < kFdnCh; ++i) dst[i] = x.v[i];
     }
     static Vec Gather8(f32* const ptrs[kFdnCh], usize k) noexcept {
-        return Vec{{ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[3][k], ptrs[4][k], ptrs[5][k], ptrs[6][k], ptrs[7][k]}};
+        return Vec{{ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[kCh3][k], ptrs[kCh4][k], ptrs[kCh5][k], ptrs[kCh6][k],
+                    ptrs[kCh7][k]}};
     }
     static void Scatter8(f32* const ptrs[kFdnCh], usize k, const Vec& x) noexcept {
         for (usize i = 0u; i < kFdnCh; ++i) ptrs[i][k] = x.v[i];
@@ -141,8 +147,8 @@ struct ScalarPolicy {
         return write;
     }
     static void SumStereo(const Vec& r, f32& sum_l, f32& sum_r) noexcept {
-        sum_l = r.v[0] + r.v[2] + r.v[4] + r.v[6];
-        sum_r = r.v[1] + r.v[3] + r.v[5] + r.v[7];
+        sum_l = r.v[0] + r.v[2] + r.v[kCh4] + r.v[kCh6];
+        sum_r = r.v[1] + r.v[kCh3] + r.v[kCh5] + r.v[kCh7];
     }
 };
 
@@ -196,8 +202,8 @@ struct Sse2Policy {
   #endif
         static Vec Gather8(f32* const ptrs[kFdnCh], usize k) noexcept {
         return {
-            _mm_setr_ps(ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[3][k]),
-            _mm_setr_ps(ptrs[4][k], ptrs[5][k], ptrs[6][k], ptrs[7][k]),
+            _mm_setr_ps(ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[kCh3][k]),
+            _mm_setr_ps(ptrs[kCh4][k], ptrs[kCh5][k], ptrs[kCh6][k], ptrs[kCh7][k]),
         };
     }
   #if BOF3_HD_SIMD_X86_ATTR
@@ -207,11 +213,11 @@ struct Sse2Policy {
         _mm_store_ss(ptrs[0] + k, x.lo);
         _mm_store_ss(ptrs[1] + k, _mm_shuffle_ps(x.lo, x.lo, _MM_SHUFFLE(1, 1, 1, 1)));
         _mm_store_ss(ptrs[2] + k, _mm_movehl_ps(x.lo, x.lo));
-        _mm_store_ss(ptrs[3] + k, _mm_shuffle_ps(x.lo, x.lo, _MM_SHUFFLE(3, 3, 3, 3)));
-        _mm_store_ss(ptrs[4] + k, x.hi);
-        _mm_store_ss(ptrs[5] + k, _mm_shuffle_ps(x.hi, x.hi, _MM_SHUFFLE(1, 1, 1, 1)));
-        _mm_store_ss(ptrs[6] + k, _mm_movehl_ps(x.hi, x.hi));
-        _mm_store_ss(ptrs[7] + k, _mm_shuffle_ps(x.hi, x.hi, _MM_SHUFFLE(3, 3, 3, 3)));
+        _mm_store_ss(ptrs[kCh3] + k, _mm_shuffle_ps(x.lo, x.lo, _MM_SHUFFLE(3, 3, 3, 3)));
+        _mm_store_ss(ptrs[kCh4] + k, x.hi);
+        _mm_store_ss(ptrs[kCh5] + k, _mm_shuffle_ps(x.hi, x.hi, _MM_SHUFFLE(1, 1, 1, 1)));
+        _mm_store_ss(ptrs[kCh6] + k, _mm_movehl_ps(x.hi, x.hi));
+        _mm_store_ss(ptrs[kCh7] + k, _mm_shuffle_ps(x.hi, x.hi, _MM_SHUFFLE(3, 3, 3, 3)));
     }
   #if BOF3_HD_SIMD_X86_ATTR
     __attribute__((target("sse2"), always_inline)) inline
@@ -305,8 +311,8 @@ struct Avx2Policy {
     __attribute__((target("avx2"), always_inline)) inline
   #endif
         static Vec Gather8(f32* const ptrs[kFdnCh], usize k) noexcept {
-        return _mm256_setr_ps(ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[3][k], ptrs[4][k], ptrs[5][k], ptrs[6][k],
-                              ptrs[7][k]);
+        return _mm256_setr_ps(ptrs[0][k], ptrs[1][k], ptrs[2][k], ptrs[kCh3][k], ptrs[kCh4][k], ptrs[kCh5][k],
+                              ptrs[kCh6][k], ptrs[kCh7][k]);
     }
   #if BOF3_HD_SIMD_X86_ATTR
     __attribute__((target("avx2"), always_inline)) inline
@@ -317,11 +323,11 @@ struct Avx2Policy {
         _mm_store_ss(ptrs[0] + k, lo);
         _mm_store_ss(ptrs[1] + k, _mm_shuffle_ps(lo, lo, _MM_SHUFFLE(1, 1, 1, 1)));
         _mm_store_ss(ptrs[2] + k, _mm_movehl_ps(lo, lo));
-        _mm_store_ss(ptrs[3] + k, _mm_shuffle_ps(lo, lo, _MM_SHUFFLE(3, 3, 3, 3)));
-        _mm_store_ss(ptrs[4] + k, hi);
-        _mm_store_ss(ptrs[5] + k, _mm_shuffle_ps(hi, hi, _MM_SHUFFLE(1, 1, 1, 1)));
-        _mm_store_ss(ptrs[6] + k, _mm_movehl_ps(hi, hi));
-        _mm_store_ss(ptrs[7] + k, _mm_shuffle_ps(hi, hi, _MM_SHUFFLE(3, 3, 3, 3)));
+        _mm_store_ss(ptrs[kCh3] + k, _mm_shuffle_ps(lo, lo, _MM_SHUFFLE(3, 3, 3, 3)));
+        _mm_store_ss(ptrs[kCh4] + k, hi);
+        _mm_store_ss(ptrs[kCh5] + k, _mm_shuffle_ps(hi, hi, _MM_SHUFFLE(1, 1, 1, 1)));
+        _mm_store_ss(ptrs[kCh6] + k, _mm_movehl_ps(hi, hi));
+        _mm_store_ss(ptrs[kCh7] + k, _mm_shuffle_ps(hi, hi, _MM_SHUFFLE(3, 3, 3, 3)));
     }
   #if BOF3_HD_SIMD_X86_ATTR
     __attribute__((target("avx2"), always_inline)) inline
@@ -516,10 +522,10 @@ struct WasmPolicy {
 } // namespace
 
 // Policy-parameterized FDN executor (friend of StudioHdReverb); collapses single-frame and block loops.
-#define BOF3_HD_DEFINE_EXECUTORS(StepName, BlockName, TargetAttr)                                                      \
+#define BOF3_HD_DEFINE_EXECUTORS(StepName, BlockName)                                                                  \
     template <typename Policy>                                                                                         \
-    TargetAttr static void StepName(StudioHdReverb& st, f32 in_l, f32 in_r, f32 feedback, f32 damp, f32& out_l,        \
-                                    f32& out_r) noexcept {                                                             \
+    BOF3_HD_TARGET_ATTR static void StepName(StudioHdReverb& st, f32 in_l, f32 in_r, f32 feedback, f32 damp,           \
+                                             f32& out_l, f32& out_r) noexcept {                                        \
         const auto c = Policy::MakeConstants(feedback, damp);                                                          \
         f32 er_l = 0.0f;                                                                                               \
         f32 er_r = 0.0f;                                                                                               \
@@ -546,8 +552,8 @@ struct WasmPolicy {
         out_r = (sum_r + er_r * kVelvetGain) * kOutputGain;                                                            \
     }                                                                                                                  \
     template <typename Policy>                                                                                         \
-    TargetAttr static void BlockName(StudioHdReverb& st, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,     \
-                                     u32 frames, i16 v_wall, i16 v_iir) noexcept {                                     \
+    BOF3_HD_TARGET_ATTR static void BlockName(StudioHdReverb& st, const i16* in_l, const i16* in_r, i32* out_l,        \
+                                              i32* out_r, u32 frames, i16 v_wall, i16 v_iir) noexcept {                \
         f32 feedback = 0.0f;                                                                                           \
         f32 damp = 0.0f;                                                                                               \
         ComputeParams(v_wall, v_iir, feedback, damp);                                                                  \
@@ -604,10 +610,16 @@ struct WasmPolicy {
     }
 
 struct StudioHdSimdOps {
-    BOF3_HD_DEFINE_EXECUTORS(StepBody, BlockBody, )
+#define BOF3_HD_TARGET_ATTR
+    BOF3_HD_DEFINE_EXECUTORS(StepBody, BlockBody)
+#undef BOF3_HD_TARGET_ATTR
 #if BOF3_HD_SIMD_X86_ATTR
-    BOF3_HD_DEFINE_EXECUTORS(StepBodySse2, BlockBodySse2, __attribute__((target("sse2"))))
-    BOF3_HD_DEFINE_EXECUTORS(StepBodyAvx2, BlockBodyAvx2, __attribute__((target("avx2"))))
+  #define BOF3_HD_TARGET_ATTR __attribute__((target("sse2")))
+    BOF3_HD_DEFINE_EXECUTORS(StepBodySse2, BlockBodySse2)
+  #undef BOF3_HD_TARGET_ATTR
+  #define BOF3_HD_TARGET_ATTR __attribute__((target("avx2")))
+    BOF3_HD_DEFINE_EXECUTORS(StepBodyAvx2, BlockBodyAvx2)
+  #undef BOF3_HD_TARGET_ATTR
 #endif
 };
 

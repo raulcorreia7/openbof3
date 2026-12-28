@@ -34,9 +34,10 @@ ExtraHudOverlayLayout BuildExtraHudOverlayLayout(const OverlayFramePlan& plan, c
     if (plan.allow_gameplay_hud && encounter.enabled && encounter.active) {
         out.show_encounter_badge = true;
         out.encounter_danger_ratio = std::clamp(encounter.danger_ratio, 0.0f, 1.0f);
+        constexpr f32 kEncounterDangerThreshold = 0.8f;
         if (encounter.encounter_rate_pct == 0u) {
             FormatInto(out.encounter_text, "ENC OFF");
-        } else if (out.encounter_danger_ratio >= 0.8f) {
+        } else if (out.encounter_danger_ratio >= kEncounterDangerThreshold) {
             FormatInto(out.encounter_text, "DANGER!");
         } else {
             FormatInto(out.encounter_text, "ENC {}%", encounter.encounter_rate_pct);

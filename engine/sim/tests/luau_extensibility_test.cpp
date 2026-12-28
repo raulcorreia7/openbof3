@@ -703,7 +703,10 @@ TEST_CASE("luau_extensibility: Stage 1 base seed, data.raw, util.deepcopy, deep-
     base_sword.strings["rarity"] = "common";
     {
         PrototypeTree& t = base_sword.tree;
-        u32 atk_off = 0u, atk_len = 0u, crit_off = 0u, crit_len = 0u;
+        u32 atk_off = 0u;
+        u32 atk_len = 0u;
+        u32 crit_off = 0u;
+        u32 crit_len = 0u;
         t.AppendString("atk", atk_off, atk_len);
         t.AppendString("crit", crit_off, crit_len);
         t.nodes.push_back(PrototypeNode{.kind = PrototypeNodeKind::Number, .number_value = 10.0});

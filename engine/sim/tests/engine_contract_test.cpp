@@ -1323,7 +1323,7 @@ TEST_CASE("engine_contract: exec_dev_command_executes_exactly_once_on_oversized_
     static CounterState g_counter{};
     g_counter = {};
 
-    static const GameModuleApi kStatefulCmdModule = [] {
+    static const GameModuleApi stateful_cmd_module = [] {
         GameModuleApi api{};
         api.abi_version = ENGINE_CONTRACT_ABI_VERSION;
         api.struct_size = static_cast<u32>(sizeof(GameModuleApi));
@@ -1360,7 +1360,7 @@ TEST_CASE("engine_contract: exec_dev_command_executes_exactly_once_on_oversized_
 
     SimRuntime world;
     GameHost host{world};
-    REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &kStatefulCmdModule; }));
+    REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &stateful_cmd_module; }));
 
     // 8 KiB reply (larger than the legacy 4 KiB query buffer) succeeds in a single invocation.
     Str reply{};

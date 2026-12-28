@@ -85,18 +85,22 @@ u32 DeepMergeNestedNode(PrototypeTree& dst_tree, u32 dst_idx, const PrototypeTre
 }
 
 void AppendCanonicalSettingValue(std::vector<core::byte>& out, const ModSettingValue& val) {
+    constexpr u8 kTagBool = 1u;
+    constexpr u8 kTagInt = 2u;
+    constexpr u8 kTagFloat = 3u;
+    constexpr u8 kTagString = 4u;
     if (const auto* b = std::get_if<bool>(&val)) {
-        out.push_back(static_cast<core::byte>(1u));
+        out.push_back(static_cast<core::byte>(kTagBool));
         out.push_back(static_cast<core::byte>(*b ? 1u : 0u));
     } else if (const auto* i = std::get_if<i64>(&val)) {
-        out.push_back(static_cast<core::byte>(2u));
+        out.push_back(static_cast<core::byte>(kTagInt));
         core::AppendLe(out, std::bit_cast<u64>(*i));
     } else if (const auto* d = std::get_if<f64>(&val)) {
-        out.push_back(static_cast<core::byte>(3u));
+        out.push_back(static_cast<core::byte>(kTagFloat));
         const f64 norm = (*d == 0.0) ? 0.0 : *d;
         core::AppendLe(out, std::bit_cast<u64>(norm));
     } else if (const auto* s = std::get_if<Str>(&val)) {
-        out.push_back(static_cast<core::byte>(4u));
+        out.push_back(static_cast<core::byte>(kTagString));
         internal::AppendLengthPrefixed(out, *s);
     }
 }
@@ -622,7 +626,7 @@ Expected<ModSettingsStore, LuauError> BuildModSettingsFromPrototypes(const Proto
 
 void PrototypeRegistryMap::SyncFromPrototypes(const PrototypeDb& db) {
     for (auto& [_, table] : m_categories) {
-        for (auto& [__, is_active] : table.active) is_active = false;
+        for (auto& entry : table.active) entry.second = false;
     }
     for (const Str& cat : db.Categories()) {
         auto& table = m_categories[cat];
@@ -663,8 +667,8 @@ bool PrototypeRegistryMap::IsActive(StrView category, StrView string_id) const n
 usize PrototypeRegistryMap::ActiveCount() const noexcept {
     usize total = 0u;
     for (const auto& [_, table] : m_categories) {
-        for (const auto& [__, is_active] : table.active) {
-            if (is_active) ++total;
+        for (const auto& entry : table.active) {
+            if (entry.second) ++total;
         }
     }
     return total;

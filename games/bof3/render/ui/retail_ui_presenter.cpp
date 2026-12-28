@@ -573,6 +573,7 @@ void RetailUiPresenter::DrawFooterHints(UiDrawBatch& out, WindowSkin skin, const
     constexpr f32 kPadX = 6.0f;
     constexpr f32 kPadY = 2.5f;
     constexpr f32 kGapPx = 8.0f;
+    constexpr f32 kMinItemWidthPx = 8.0f;
     DrawWindow(out, skin, canvas, kFooterRect, layer);
     const SkinPalette pal = LookupSkinPalette(skin);
     f32 x = kFooterRect.x + kPadX;
@@ -582,11 +583,11 @@ void RetailUiPresenter::DrawFooterHints(UiDrawBatch& out, WindowSkin skin, const
         if (x >= max_x) break;
         if (!hint.button.empty()) {
             (void)DrawText(out, canvas, x, y, kHintFontPx, hint.button, pal.accent, layer + 2u, viewport_w, viewport_h);
-            x += std::max(8.0f, MeasureProportionalTextPx(m_font_metrics, hint.button, kHintFontPx)) + 2.0f;
+            x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.button, kHintFontPx)) + 2.0f;
         }
         if (!hint.label.empty() && x < max_x) {
             (void)DrawText(out, canvas, x, y, kHintFontPx, hint.label, pal.text, layer + 2u, viewport_w, viewport_h);
-            x += std::max(8.0f, MeasureProportionalTextPx(m_font_metrics, hint.label, kHintFontPx)) + kGapPx;
+            x += std::max(kMinItemWidthPx, MeasureProportionalTextPx(m_font_metrics, hint.label, kHintFontPx)) + kGapPx;
         }
     }
 }

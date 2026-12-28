@@ -585,14 +585,16 @@ Expected<void, LuauError> LuauHost::Impl::PersistSingleModSaveChecked(StrView mo
 
 bool LuauHost::Impl::PersistSingleModSave(StrView mod_id, ModRuntime& rt) {
     const u64 before = save_revision;
-    (void)PersistSingleModSaveChecked(mod_id, rt);
+    const auto res = PersistSingleModSaveChecked(mod_id, rt);
+    (void)res;
     return save_revision != before;
 }
 
 void LuauHost::PersistModSaves() {
     if (m_impl->pending) return;
     for (auto& [mod_id, rt] : m_impl->mods) {
-        (void)m_impl->PersistSingleModSaveChecked(mod_id, rt);
+        const auto res = m_impl->PersistSingleModSaveChecked(mod_id, rt);
+        (void)res;
     }
 }
 

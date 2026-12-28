@@ -13,10 +13,7 @@ namespace sim {
 namespace {
 
 bool IsZeroDigest(const core::SHA256Digest& digest) noexcept {
-    for (const u8 b : digest) {
-        if (b != 0u) return false;
-    }
-    return true;
+    return std::ranges::all_of(digest, [](u8 b) noexcept { return b == 0u; });
 }
 
 core::SHA256Digest ComputeModDigest(const ModScriptSet& mod) {

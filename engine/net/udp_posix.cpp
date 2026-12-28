@@ -59,7 +59,7 @@ public:
         if (m_fd < 0) return std::nullopt;
         std::array<byte, kMaxDatagramBytes + 1u> buffer{};
         sockaddr_in from{};
-        socklen_t from_len = static_cast<socklen_t>(sizeof(from));
+        auto from_len = static_cast<socklen_t>(sizeof(from));
         const auto received =
             ::recvfrom(m_fd, buffer.data(), buffer.size(), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
         if (received < 0) return std::nullopt;
@@ -106,7 +106,7 @@ Expected<std::unique_ptr<ITransport>, TransportError> MakeUdpTransport(const Udp
     }
 
     sockaddr_in bound_addr{};
-    socklen_t bound_len = static_cast<socklen_t>(sizeof(bound_addr));
+    auto bound_len = static_cast<socklen_t>(sizeof(bound_addr));
     if (::getsockname(fd, reinterpret_cast<sockaddr*>(&bound_addr), &bound_len) < 0) {
         ::close(fd);
         return std::unexpected(TransportError::BindFailed);

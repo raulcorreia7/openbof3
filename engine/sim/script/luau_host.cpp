@@ -216,8 +216,7 @@ void LuauHost::Impl::SyncNthTickSystem() {
 void LuauHost::Impl::DispatchNthTick(u64 tick) {
     if (!l || nth_tick_handlers.empty()) return;
     const u64 gen = nth_tick_generation;
-    for (usize i = 0u; i < nth_tick_handlers.size(); ++i) {
-        const NthTickHandlerRef& h = nth_tick_handlers[i];
+    for (const NthTickHandlerRef& h : nth_tick_handlers) {
         if (h.interval == 0u || (tick % h.interval) != 0u) continue;
         lua_getref(l, h.fn_ref);
         lua_createtable(l, 0, 2);

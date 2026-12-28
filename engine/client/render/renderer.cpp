@@ -417,23 +417,23 @@ bool Renderer::AnisotropyEnabled() const noexcept {
 }
 
 VisualFxSystem& Renderer::VisualFx() noexcept {
-    static VisualFxSystem kFallbackFx{};
-    return m_impl ? m_impl->visual_fx : kFallbackFx;
+    static VisualFxSystem fallback_fx{};
+    return m_impl ? m_impl->visual_fx : fallback_fx;
 }
 
 const VisualFxSystem& Renderer::VisualFx() const noexcept {
-    static const VisualFxSystem kEmptyFx{};
-    return m_impl ? m_impl->visual_fx : kEmptyFx;
+    static const VisualFxSystem empty_fx{};
+    return m_impl ? m_impl->visual_fx : empty_fx;
 }
 
 WeatherParticlePool& Renderer::WeatherParticles() noexcept {
-    static WeatherParticlePool kFallbackPool{};
-    return m_impl ? m_impl->weather_particles : kFallbackPool;
+    static WeatherParticlePool fallback_pool{};
+    return m_impl ? m_impl->weather_particles : fallback_pool;
 }
 
 const WeatherParticlePool& Renderer::WeatherParticles() const noexcept {
-    static const WeatherParticlePool kEmptyPool{};
-    return m_impl ? m_impl->weather_particles : kEmptyPool;
+    static const WeatherParticlePool empty_pool{};
+    return m_impl ? m_impl->weather_particles : empty_pool;
 }
 
 void Renderer::StepVisualFx(f32 dt_sec, Vec2 cam_delta_norm) noexcept {

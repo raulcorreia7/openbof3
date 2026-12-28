@@ -384,8 +384,8 @@ TEST_CASE("sim::RewindBuffer: actual restored tick and deterministic rollback re
         g_sim = {};
         g_audio_fx_emitted = 0u;
         g_toast_emitted = 0u;
-        for (core::u64 t = 0u; t < timeline.size(); ++t) {
-            step_tick(host, timeline[t]);
+        for (const auto& frame : timeline) {
+            step_tick(host, frame);
         }
         reference = g_sim;
         ref_next_rng = host.Services().rng_next_u64(host.Services().host, core::RNGHub::kStreamBattle.hash);

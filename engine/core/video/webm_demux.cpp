@@ -303,7 +303,7 @@ bool BoundedSourceWindow::ReadBytes(u64 offset, MutByteSpan dst) {
     if (!end || *end > m_source->size()) return false;
 
     if (m_win_len > 0u && offset >= m_win_offset && *end <= m_win_offset + static_cast<u64>(m_win_len)) {
-        const usize rel = static_cast<usize>(offset - m_win_offset);
+        const auto rel = static_cast<usize>(offset - m_win_offset);
         std::memcpy(dst.data(), m_buf.data() + rel, dst.size());
         return true;
     }

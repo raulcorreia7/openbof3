@@ -1089,7 +1089,7 @@ TEST_CASE("session: SceneHost ReloadMods hydrates live Dragons/Masters/Bosses/Sp
                 const auto it = self->files.find(Str{path});
                 if (it == self->files.end()) return false;
                 const usize n = std::min(cap, it->second.size());
-                if (n > 0u) std::memcpy(buf, it->second.data(), n);
+                if (n > 0u) std::copy_n(it->second.data(), n, reinterpret_cast<char*>(buf));
                 if (out_size != nullptr) *out_size = n;
                 return true;
             };
@@ -1115,7 +1115,7 @@ saves.set("status", "ok")
     CHECK(host.Dragons().Gene(party::GeneId::Flame).ap_cost == 5u);
     CHECK(host.Masters().Get(party::MasterId::Bunyan).deltas.power == 2);
 
-    const StrView mod_a{"mods/pack_a"};
+    const Str mod_a{"mods/pack_a"};
     const sdk::StrView mod_views[1]{{mod_a.data(), mod_a.size()}};
     REQUIRE(host.ReloadMods(&mock.services, mod_views, 1u));
     CHECK(host.Dragons().Gene(party::GeneId::Flame).ap_cost == 9u);

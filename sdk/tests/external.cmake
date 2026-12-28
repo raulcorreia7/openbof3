@@ -29,6 +29,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}
 	${platform_args} ${CONSUMER_PLATFORM}
 	"-DCMAKE_PREFIX_PATH=${work}/relocated" "-DREQUIRE_HOST=${REQUIRE_HOST}"
 	"-DHAS_EDITOR_FFI=${HAS_EDITOR_FFI}"
+	"-DENABLE_ASAN=${ENABLE_ASAN}"
 	"-DEDITOR_FFI_TEST_SRC=${CMAKE_CURRENT_LIST_DIR}/../ffi/tests/editor_ffi_c_test.c"
 	"-DCMAKE_BUILD_TYPE=${build_config}" "-DCMAKE_CONFIGURATION_TYPES=${build_config}"
 	COMMAND_ERROR_IS_FATAL ANY)

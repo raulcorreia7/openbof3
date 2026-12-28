@@ -52,37 +52,59 @@ void ReplaceAll(Str& target, StrView needle, StrView replacement) {
 }
 
 [[nodiscard]] char32_t DecodeUtf8(StrView s, usize& pos) noexcept {
+    constexpr u8 kAsciiLimit = 0x80u;
+    constexpr u8 kContMask = 0xC0u;
+    constexpr u8 kContTag = 0x80u;
+    constexpr u32 kContPayloadMask = 0x3Fu;
+    constexpr u32 kContShift = 6u;
+    constexpr u8 kLead2Mask = 0xE0u;
+    constexpr u8 kLead2Tag = 0xC0u;
+    constexpr u32 kLead2PayloadMask = 0x1Fu;
+    constexpr u8 kLead3Mask = 0xF0u;
+    constexpr u8 kLead3Tag = 0xE0u;
+    constexpr u32 kLead3PayloadMask = 0x0Fu;
+    constexpr u32 kLead3Shift = 12u;
+    constexpr usize kSeq3Bytes = 3u;
+    constexpr u8 kLead4Mask = 0xF8u;
+    constexpr u8 kLead4Tag = 0xF0u;
+    constexpr u32 kLead4PayloadMask = 0x07u;
+    constexpr u32 kLead4Shift = 18u;
+    constexpr usize kSeq4Bytes = 4u;
+    constexpr char32_t kReplacementChar = 0xFFFDu;
+
     if (pos >= s.size()) return 0u;
     const auto b0 = static_cast<u8>(s[pos]);
-    if (b0 < 0x80u) {
+    if (b0 < kAsciiLimit) {
         ++pos;
         return static_cast<char32_t>(b0);
     }
-    if ((b0 & 0xE0u) == 0xC0u && pos + 1u < s.size()) {
+    if ((b0 & kLead2Mask) == kLead2Tag && pos + 1u < s.size()) {
         const auto b1 = static_cast<u8>(s[pos + 1u]);
-        if ((b1 & 0xC0u) == 0x80u) {
+        if ((b1 & kContMask) == kContTag) {
             pos += 2u;
-            return static_cast<char32_t>(((b0 & 0x1Fu) << 6u) | (b1 & 0x3Fu));
+            return static_cast<char32_t>(((b0 & kLead2PayloadMask) << kContShift) | (b1 & kContPayloadMask));
         }
-    } else if ((b0 & 0xF0u) == 0xE0u && pos + 2u < s.size()) {
+    } else if ((b0 & kLead3Mask) == kLead3Tag && pos + 2u < s.size()) {
         const auto b1 = static_cast<u8>(s[pos + 1u]);
         const auto b2 = static_cast<u8>(s[pos + 2u]);
-        if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
-            pos += 3u;
-            return static_cast<char32_t>(((b0 & 0x0Fu) << 12u) | ((b1 & 0x3Fu) << 6u) | (b2 & 0x3Fu));
+        if ((b1 & kContMask) == kContTag && (b2 & kContMask) == kContTag) {
+            pos += kSeq3Bytes;
+            return static_cast<char32_t>(((b0 & kLead3PayloadMask) << kLead3Shift) |
+                                         ((b1 & kContPayloadMask) << kContShift) | (b2 & kContPayloadMask));
         }
-    } else if ((b0 & 0xF8u) == 0xF0u && pos + 3u < s.size()) {
+    } else if ((b0 & kLead4Mask) == kLead4Tag && pos + kSeq3Bytes < s.size()) {
         const auto b1 = static_cast<u8>(s[pos + 1u]);
         const auto b2 = static_cast<u8>(s[pos + 2u]);
-        const auto b3 = static_cast<u8>(s[pos + 3u]);
-        if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u) {
-            pos += 4u;
-            return static_cast<char32_t>(((b0 & 0x07u) << 18u) | ((b1 & 0x3Fu) << 12u) | ((b2 & 0x3Fu) << 6u) |
-                                         (b3 & 0x3Fu));
+        const auto b3 = static_cast<u8>(s[pos + kSeq3Bytes]);
+        if ((b1 & kContMask) == kContTag && (b2 & kContMask) == kContTag && (b3 & kContMask) == kContTag) {
+            pos += kSeq4Bytes;
+            return static_cast<char32_t>(((b0 & kLead4PayloadMask) << kLead4Shift) |
+                                         ((b1 & kContPayloadMask) << kLead3Shift) |
+                                         ((b2 & kContPayloadMask) << kContShift) | (b3 & kContPayloadMask));
         }
     }
     ++pos;
-    return 0xFFFDu;
+    return kReplacementChar;
 }
 
 [[nodiscard]] usize CountUtf8Codepoints(StrView s) noexcept {

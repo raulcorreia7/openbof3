@@ -381,7 +381,13 @@ struct StagedModReload {
                                            std::vector<sim::ModScriptSet>& out_scripts) {
     const Str prefix = mod_path.empty() ? Str{} : (Str{mod_path} + "/");
     sim::ModScriptSet set{};
-    set.mod_id = mod_id.empty() ? (mod_path.empty() ? Str{"root_mod"} : Str{mod_path}) : Str{mod_id};
+    if (!mod_id.empty()) {
+        set.mod_id = Str{mod_id};
+    } else if (!mod_path.empty()) {
+        set.mod_id = Str{mod_path};
+    } else {
+        set.mod_id = Str{"root_mod"};
+    }
     if (!StageOptionalScriptFile(services, prefix + "scripts/data.luau", set.data_luau) ||
         !StageOptionalScriptFile(services, prefix + "scripts/data-updates.luau", set.data_updates_luau) ||
         !StageOptionalScriptFile(services, prefix + "scripts/data-final-fixes.luau", set.data_final_fixes_luau) ||
@@ -399,16 +405,17 @@ void OrderScriptsByPlan(const std::vector<io::PlannedPackage>& planned, std::vec
     if (planned.empty() || scripts.size() <= 1u) return;
     std::vector<sim::ModScriptSet> ordered{};
     ordered.reserve(scripts.size());
+    std::vector<bool> moved(scripts.size(), false);
     for (const io::PlannedPackage& pkg : planned) {
-        for (auto& s : scripts) {
-            if (!s.mod_id.empty() && s.mod_id == pkg.id) {
-                ordered.push_back(std::move(s));
-                s.mod_id.clear();
+        for (usize i = 0u; i < scripts.size(); ++i) {
+            if (!moved[i] && !scripts[i].mod_id.empty() && scripts[i].mod_id == pkg.id) {
+                ordered.push_back(std::move(scripts[i]));
+                moved[i] = true;
             }
         }
     }
-    for (auto& s : scripts) {
-        if (!s.mod_id.empty()) ordered.push_back(std::move(s));
+    for (usize i = 0u; i < scripts.size(); ++i) {
+        if (!moved[i] && !scripts[i].mod_id.empty()) ordered.push_back(std::move(scripts[i]));
     }
     scripts = std::move(ordered);
 }

@@ -26,12 +26,19 @@ constexpr usize kMaxEnemyResistSlots = 8u;
 constexpr usize kMaxEnemySkillSlots = 16u;
 constexpr f64 kDragonTenthsScale = 10.0;
 
+constexpr u64 kCategorySeparator = 0xFFu;
+constexpr u8 kDefaultResistance = 3u;
+constexpr i64 kMaxResistance = 255;
+constexpr u8 kAsciiControlLimit = 0x20u;
+constexpr f64 kMaxExactLuauInt = 9007199254740992.0;
+constexpr usize kApproxBytesPerRecord = 160u;
+
 [[nodiscard]] u64 HashCategoryAndId(StrView category, StrView str_id) noexcept {
     u64 h = kFnvOffset;
     for (const char c : category) {
         h = (h ^ static_cast<u8>(c)) * kFnvPrime;
     }
-    h = (h ^ 0xFFu) * kFnvPrime;
+    h = (h ^ kCategorySeparator) * kFnvPrime;
     for (const char c : str_id) {
         h = (h ^ static_cast<u8>(c)) * kFnvPrime;
     }
@@ -61,8 +68,9 @@ constexpr f64 kDragonTenthsScale = 10.0;
             if (const auto parsed = ParseUnsigned(id.substr(pfx.size()))) return parsed;
         }
     }
-    if (category == "spell" && id.starts_with("magic")) {
-        return ParseUnsigned(id.substr(5u));
+    constexpr StrView kMagicPrefix = "magic";
+    if (category == "spell" && id.starts_with(kMagicPrefix)) {
+        return ParseUnsigned(id.substr(kMagicPrefix.size()));
     }
     return {};
 }
@@ -155,8 +163,8 @@ void ApplyEnemyOverrides(const sim::PrototypeRecord& rec, Enemy& out) {
     for (usize i = 0u; i < kMaxEnemyResistSlots; ++i) {
         const Str key = std::format("resistance_{}", i);
         if (const auto it = rec.numbers.find(key); it != rec.numbers.end() && std::isfinite(it->second)) {
-            if (out.resistances.size() <= i) out.resistances.resize(i + 1u, 3u);
-            out.resistances[i] = ::core::ClampTo<u8>(std::llround(it->second), i64{0}, i64{255});
+            if (out.resistances.size() <= i) out.resistances.resize(i + 1u, kDefaultResistance);
+            out.resistances[i] = ::core::ClampTo<u8>(std::llround(it->second), i64{0}, kMaxResistance);
         }
     }
     for (usize i = 0u; i < kMaxEnemySkillSlots; ++i) {
@@ -362,7 +370,7 @@ void AppendEscapedLuauString(Str& out, StrView text) {
             out += "\\r";
         } else if (c == '\t') {
             out += "\\t";
-        } else if (static_cast<u8>(c) < 0x20u) {
+        } else if (static_cast<u8>(c) < kAsciiControlLimit) {
             out += std::format("\\{:03d}", static_cast<u32>(static_cast<u8>(c)));
         } else {
             out.push_back(c);
@@ -377,7 +385,7 @@ void AppendLuauNumber(Str& out, f64 v) {
         return;
     }
     const f64 trunc_v = std::trunc(v);
-    if (trunc_v == v && std::abs(v) < 9007199254740992.0) {
+    if (trunc_v == v && std::abs(v) < kMaxExactLuauInt) {
         out += std::format("{}", static_cast<i64>(trunc_v));
     } else {
         out += std::format("{:.17g}", v);
@@ -839,7 +847,7 @@ sim::ModScriptSet BuildRetailSeedScript(const sim::PrototypeDb& baseline) {
     auto categories = baseline.Categories();
     std::ranges::sort(categories);
     Str src{};
-    src.reserve(baseline.TotalCount() * 160u);
+    src.reserve(baseline.TotalCount() * internal::kApproxBytesPerRecord);
 
     usize batch_count = 0u;
     for (const Str& cat : categories) {

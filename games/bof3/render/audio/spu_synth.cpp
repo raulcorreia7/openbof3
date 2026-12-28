@@ -1283,13 +1283,15 @@ void SPUSynth::RenderStereoF32(f32* out_interleaved, u32 frames) noexcept {
 void SPUSynth::ResampleStereoBlockRt(f32* out_interleaved, u32 frames, f64 step) noexcept {
     constexpr usize kSimdAlign = 32u;
     constexpr usize kSrcBufFrames = kRenderChunkFrames + 2u;
+    constexpr usize kCurrRightIdx = 3u;
+    constexpr usize kSeedSampleCount = 4u;
     alignas(kSimdAlign) std::array<i16, kSrcBufFrames * 2u> src_buf;
     if (!m_cb_seeded) {
         RenderStereoI16Drained(src_buf.data(), 2u);
         m_cb_prev_l = src_buf[0];
         m_cb_prev_r = src_buf[1];
         m_cb_curr_l = src_buf[2];
-        m_cb_curr_r = src_buf[3];
+        m_cb_curr_r = src_buf[kCurrRightIdx];
         m_cb_seeded = true;
     }
 
@@ -1328,9 +1330,9 @@ void SPUSynth::ResampleStereoBlockRt(f32* out_interleaved, u32 frames, f64 step)
         src_buf[0] = m_cb_prev_l;
         src_buf[1] = m_cb_prev_r;
         src_buf[2] = m_cb_curr_l;
-        src_buf[3] = m_cb_curr_r;
+        src_buf[kCurrRightIdx] = m_cb_curr_r;
         if (pull > 0u) {
-            RenderStereoI16Drained(src_buf.data() + 4u, pull);
+            RenderStereoI16Drained(src_buf.data() + kSeedSampleCount, pull);
         }
         const usize src_len = static_cast<usize>(pull) + 2u;
         usize src_idx = 0u;

@@ -518,8 +518,11 @@ ExamineReport CombatResolver::BuildExamineReport(const BattleRoster& roster, con
     if (actor == nullptr) return r;
     r.valid = true;
     r.target = target;
-    const core::CatalogView view =
-        m_catalog != nullptr ? *m_catalog : (content != nullptr ? core::CatalogView{*content} : core::CatalogView{});
+    core::CatalogView fallback_view{};
+    if (m_catalog == nullptr && content != nullptr) {
+        fallback_view = core::CatalogView{*content};
+    }
+    const core::CatalogView& view = m_catalog != nullptr ? *m_catalog : fallback_view;
     const Enemy* enemy_def = FindEnemyDef(content, actor->combatant.enemy_id);
     if (enemy_def != nullptr) {
         const Enemy merged = view.OverlayEnemy(*enemy_def);

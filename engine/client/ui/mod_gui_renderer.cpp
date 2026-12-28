@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <cmath>
+#include <ranges>
 #include <utility>
 
 namespace client::ui {
@@ -187,7 +188,7 @@ void ModGuiRenderer::RecordGeneration(core::StrView owner_pack, core::u64 genera
     const core::StrID key{owner_pack};
     const auto it = std::ranges::find(m_owner_generations, key, &OwnerGeneration::pack_key);
     if (it != m_owner_generations.end()) {
-        if (generation > it->generation) it->generation = generation;
+        it->generation = std::max(it->generation, generation);
         return;
     }
     m_owner_generations.push_back(OwnerGeneration{key, generation});
@@ -238,7 +239,7 @@ void ModGuiRenderer::SyncOverlays(core::Span<const ModWidgetNode> accepted, Over
 }
 
 void ModGuiRenderer::EmitSingleWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool focused,
-                                      ArenaUIDrawList& draw_list) const {
+                                      ArenaUIDrawList& draw_list) {
     switch (node.kind) {
     case ModWidgetKind::Frame:
     case ModWidgetKind::Flow:
@@ -264,9 +265,12 @@ void ModGuiRenderer::EmitSingleWidget(const ModWidgetNode& node, const UIRect& r
                                   node.enabled ? internal::kTextColor : internal::kTextDisabledColor, layer);
         return;
     case ModWidgetKind::Button: {
-        const Vec4 bg = !node.enabled ? internal::kButtonDisabledColor
-                        : focused     ? internal::kButtonFocusColor
-                                      : internal::kButtonBgColor;
+        Vec4 bg = internal::kButtonBgColor;
+        if (!node.enabled) {
+            bg = internal::kButtonDisabledColor;
+        } else if (focused) {
+            bg = internal::kButtonFocusColor;
+        }
         (void)draw_list.PushQuad(UIDrawQuad{.rect = rect, .rgba = bg, .layer = layer});
         internal::PushLabelHelper(draw_list, rect, node.caption,
                                   node.enabled ? internal::kTextColor : internal::kTextDisabledColor, layer + 1u);
@@ -441,8 +445,7 @@ core::Opt<ModWidgetEvent> ModGuiRenderer::UpdateSliderFromPointer(RenderedWidget
 core::Opt<ModWidgetEvent> ModGuiRenderer::HandlePointerDown(core::f32 x, core::f32 y) {
     if (!m_input_allowed) return std::nullopt;
 
-    for (auto it = m_widgets.rbegin(); it != m_widgets.rend(); ++it) {
-        RenderedWidget& w = *it;
+    for (RenderedWidget& w : std::ranges::reverse_view(m_widgets)) {
         if (!w.visible || !w.enabled || !internal::IsInteractiveKind(w.kind)) continue;
         if (!IsOwnerCurrent(w.owner_pack, w.generation)) continue;
         if (!internal::PointInRect(w.rect, x, y)) continue;
@@ -521,7 +524,11 @@ void ModGuiRenderer::HandleFocusNext(bool reverse) noexcept {
         const auto it = std::ranges::find(focusable, *current);
         if (it != focusable.end()) {
             const core::usize cur_pos = static_cast<core::usize>(it - focusable.begin());
-            pos = reverse ? (cur_pos == 0u ? focusable.size() - 1u : cur_pos - 1u) : (cur_pos + 1u) % focusable.size();
+            if (reverse) {
+                pos = cur_pos == 0u ? focusable.size() - 1u : cur_pos - 1u;
+            } else {
+                pos = (cur_pos + 1u) % focusable.size();
+            }
         }
     }
 

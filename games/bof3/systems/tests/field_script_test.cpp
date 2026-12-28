@@ -1253,24 +1253,24 @@ TEST_CASE("M4U Shop L1/R1 +/-10 max-affordable clamp, offer_equip prompt, and In
     inv.currency = 150;
     ShopController shop{};
     shop.Open(0u, content, ShopConfig{.offers_equip_on_buy = true});
-    (void)shop.Tick(0u, sdk::kInputConfirm, content, inv); // Root -> Buy
-    (void)shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy -> Quantity (Herb, 10Z each, max 15)
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Root -> Buy
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy -> Quantity (Herb, 10Z each, max 15)
     CHECK(shop.Quantity() == 1u);
-    (void)shop.Tick(0u, sdk::kInputNext, content, inv); // +10 -> 11
+    shop.Tick(0u, sdk::kInputNext, content, inv); // +10 -> 11
     CHECK(shop.Quantity() == 11u);
-    (void)shop.Tick(0u, sdk::kInputNext, content, inv); // clamp to max affordable 15
+    shop.Tick(0u, sdk::kInputNext, content, inv); // clamp to max affordable 15
     CHECK(shop.Quantity() == 15u);
-    (void)shop.Tick(0u, sdk::kInputPrevious, content, inv); // -10 -> 5
+    shop.Tick(0u, sdk::kInputPrevious, content, inv); // -10 -> 5
     CHECK(shop.Quantity() == 5u);
-    (void)shop.Tick(0u, sdk::kInputCancel, content, inv); // back to Buy list
+    shop.Tick(0u, sdk::kInputCancel, content, inv); // back to Buy list
 
     // Buy Dirk and verify buy-and-equip prompt triggers & equips on Confirm.
     party::PartyRoster roster{};
     const CharacterId ryu = CreateMember(roster, "Ryu", 50, 100, 10, 20);
-    (void)shop.Tick(sdk::kInputDown, 0u, content, inv);
-    (void)shop.Tick(0u, sdk::kInputConfirm, content, inv); // Quantity
-    (void)shop.Tick(0u, sdk::kInputConfirm, content, inv); // Confirm
-    (void)shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy Dirk
+    shop.Tick(sdk::kInputDown, 0u, content, inv);
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Quantity
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Confirm
+    shop.Tick(0u, sdk::kInputConfirm, content, inv); // Buy Dirk
     CHECK(shop.IsEquipPromptOpen());
     shop.Tick(0u, sdk::kInputConfirm, content, inv, &roster);
     CHECK_FALSE(shop.IsEquipPromptOpen());

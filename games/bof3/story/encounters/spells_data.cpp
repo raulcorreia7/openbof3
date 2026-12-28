@@ -285,6 +285,7 @@ using bof3::core::StableIdRegistry;
 }
 
 void ApplySpellPrototypeRecord(const sim::PrototypeRecord& rec, SpellProgram& target) {
+    constexpr u32 kMaxTintChannel = 255u;
     const StrView name = CatalogView::ReadStr(rec, "name");
     if (!name.empty()) target.name = Str{name};
     if (rec.numbers.contains("total_ticks")) {
@@ -296,13 +297,16 @@ void ApplySpellPrototypeRecord(const sim::PrototypeRecord& rec, SpellProgram& ta
         target.impact_tick = static_cast<u16>(std::clamp<u32>(imp, 1u, target.total_ticks));
     }
     if (rec.numbers.contains("tint_r")) {
-        target.tint_r = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_r", target.tint_r), 255u));
+        target.tint_r =
+            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_r", target.tint_r), kMaxTintChannel));
     }
     if (rec.numbers.contains("tint_g")) {
-        target.tint_g = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_g", target.tint_g), 255u));
+        target.tint_g =
+            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_g", target.tint_g), kMaxTintChannel));
     }
     if (rec.numbers.contains("tint_b")) {
-        target.tint_b = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_b", target.tint_b), 255u));
+        target.tint_b =
+            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_b", target.tint_b), kMaxTintChannel));
     }
     if (rec.flags.contains("has_palette_fade")) {
         target.has_palette_fade = CatalogView::ReadBool(rec, "has_palette_fade", target.has_palette_fade);
@@ -343,8 +347,9 @@ void HydrateSpellCategory(ProgramRegistry<SpellProgram>& registry, const sim::Pr
         const bool is_custom =
             category == "spell" || spell_id >= StableIdRegistry::kCustomIdBase || rec->numbers.contains("total_ticks");
         if (!is_custom) continue;
+        constexpr u32 kSpellIdMask = 0xFFFFu;
         SpellProgram custom{};
-        custom.magic_id = static_cast<u16>(spell_id & 0xFFFFu);
+        custom.magic_id = static_cast<u16>(spell_id & kSpellIdMask);
         custom.name = rec->id;
         ApplySpellPrototypeRecord(*rec, custom);
         (void)registry.Upsert(spell_id, rec->id, std::move(custom));

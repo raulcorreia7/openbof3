@@ -119,7 +119,7 @@ void CampMenu::SyncMemoryToBindings(const CampMenuBindings& bindings) const noex
 
 void CampMenu::RestoreCursorMemory(const CampCursorMemory& memory) noexcept {
     m_cursor_memory = memory;
-    constexpr usize kTabCount = static_cast<usize>(CampMenuTab::Count);
+    constexpr auto kTabCount = static_cast<usize>(CampMenuTab::Count);
     m_tab = static_cast<CampMenuTab>(memory.last_tab < kTabCount ? memory.last_tab : 0u);
     m_member_index = memory.last_member;
     m_row = m_cursor_memory.tab_rows[static_cast<usize>(m_tab)];
@@ -128,7 +128,7 @@ void CampMenu::RestoreCursorMemory(const CampCursorMemory& memory) noexcept {
 }
 
 void CampMenu::SwitchTab(CampMenuTab next_tab, const CampMenuBindings& bindings) noexcept {
-    constexpr usize kTabCount = static_cast<usize>(CampMenuTab::Count);
+    constexpr auto kTabCount = static_cast<usize>(CampMenuTab::Count);
     const auto prev_idx = static_cast<usize>(m_tab);
     const auto next_idx = static_cast<usize>(next_tab);
     if (next_idx >= kTabCount) return;

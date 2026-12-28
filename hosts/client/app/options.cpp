@@ -17,7 +17,6 @@ namespace {
 
 using core::PathFromUtf8;
 using core::PathToUtf8;
-namespace fs = std::filesystem;
 
 PresentationFilter PresentationFilter(StrView name) {
     if (name == "nearest") return PresentationFilter::Nearest;

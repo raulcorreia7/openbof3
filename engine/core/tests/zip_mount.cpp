@@ -535,7 +535,7 @@ public:
     [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, std::span<std::byte> out) const override {
         if (offset > m_total_size) return std::unexpected(io::ReadError::OutOfRange);
         const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), m_total_size - offset));
-        if (n > max_single_read) max_single_read = n;
+        max_single_read = std::max(max_single_read, n);
         total_bytes_read += static_cast<u64>(n);
         if (offset < m_cd_offset + (m_tail.size() - 22u) && offset + n > m_cd_offset) {
             saw_cd_read = true;

@@ -34,8 +34,13 @@ core::i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept {
         std::min<core::i64>(kHitEvasionPenaltyCap, std::max<core::i64>(0, req.def_evasion) / 2);
     core::i64 bonus = 0;
     if (req.is_party_attacker) {
-        bonus = profile.hit_evade_bias_pct +
-                (req.lucky_rng ? kHitLuckyBonusPct : (req.modern_rng ? kHitSmoothBonusPct : 0));
+        core::i64 rng_bonus = 0;
+        if (req.lucky_rng) {
+            rng_bonus = kHitLuckyBonusPct;
+        } else if (req.modern_rng) {
+            rng_bonus = kHitSmoothBonusPct;
+        }
+        bonus = profile.hit_evade_bias_pct + rng_bonus;
     }
     const core::i64 raw =
         std::clamp<core::i64>(base + agi_delta + lvl_delta - def_eva_pen + bonus, kHitMinPct, kPercent);
@@ -53,8 +58,13 @@ core::i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept {
         (req.atk_accuracy > 0 && req.atk_accuracy < kPercent) ? ((kPercent - req.atk_accuracy) / 2) : 0;
     core::i64 bonus = 0;
     if (req.is_party_defender) {
-        bonus = profile.hit_evade_bias_pct +
-                (req.lucky_rng ? kEvadeLuckyBonusPct : (req.modern_rng ? kEvadeSmoothBonusPct : 0));
+        core::i64 rng_bonus = 0;
+        if (req.lucky_rng) {
+            rng_bonus = kEvadeLuckyBonusPct;
+        } else if (req.modern_rng) {
+            rng_bonus = kEvadeSmoothBonusPct;
+        }
+        bonus = profile.hit_evade_bias_pct + rng_bonus;
     }
     const core::i64 floor_eva = base > 0 ? std::max<core::i64>(1, base / 2) : 0;
     return std::clamp<core::i64>(base + agi_delta + acc_gap + bonus, floor_eva, kEvadeMaxPct);
@@ -78,9 +88,13 @@ core::i64 EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept {
                              static_cast<double>(req.atk_int - req.def_int) / int_sum;
     double bonus = 0.0;
     if (req.is_party_caster) {
-        bonus =
-            static_cast<double>(profile.status_hit_bias_pct +
-                                (req.lucky_rng ? kStatusLuckyBonusPct : (req.modern_rng ? kStatusSmoothBonusPct : 0)));
+        core::i64 rng_bonus = 0;
+        if (req.lucky_rng) {
+            rng_bonus = kStatusLuckyBonusPct;
+        } else if (req.modern_rng) {
+            rng_bonus = kStatusSmoothBonusPct;
+        }
+        bonus = static_cast<double>(profile.status_hit_bias_pct + rng_bonus);
     } else if (req.world_tier > kWorldTierNeutral) {
         bonus = static_cast<double>(std::clamp(req.world_tier, 0, cfg.dragon_tier.max_tier)) *
                 cfg.dragon_tier.enemy_status_per_tier;
@@ -260,7 +274,7 @@ core::i64 EvalTurnRegenPerRound(core::i64 max_val, const TurnRegenRequest& req) 
         return 0;
     }
     const core::u64 rate_bp = EvalTurnRegenRateBp(req);
-    const double mag = static_cast<double>(std::abs(req.battle_regen_percent));
+    const auto mag = static_cast<double>(std::abs(req.battle_regen_percent));
     const double raw = (static_cast<double>(max_val) * static_cast<double>(rate_bp) * mag) /
                        (static_cast<double>(kFixedPointScale) * static_cast<double>(kPercent));
     if (!std::isfinite(raw) || raw <= 0.0) {
@@ -293,7 +307,7 @@ namespace {
         return 0;
     }
     const auto cap_i = std::clamp<core::i32>(cfg.combat.max_non_guaranteed_crit_pct, 15, 75);
-    const double cap = static_cast<double>(cap_i);
+    const auto cap = static_cast<double>(cap_i);
     const double knee =
         std::min(static_cast<double>(std::clamp<core::i32>(cfg.combat.crit_soft_knee_pct, 10, 60)), cap - 1.0);
     if (raw_chance <= knee) {
@@ -315,7 +329,7 @@ core::i32 EvalPhysicalCritChancePct(const PhysicalCritRequest& req) noexcept {
     }
     const ScalingConfig& cfg = ResolveConfig(req.config);
     const ScaleCurveProfile& profile = cfg.Curve(req.curve);
-    double chance = static_cast<double>(req.raw_chance);
+    auto chance = static_cast<double>(req.raw_chance);
     if (req.crit_agi_scaling != 0) {
         const core::i64 delta = EvalBoundedStatBonusDelta(req.atk_agi, kCritAgiSoftCap, profile.crit_cap_pct,
                                                           kCritAgiHalfK, req.crit_agi_scaling, req.curve, &cfg);
