@@ -157,6 +157,25 @@ public:
                   Span<const StrView> titles, usize active_index, u32 layer = kDefaultTabsLayer, u32 viewport_w = 640u,
                   u32 viewport_h = 480u) const;
 
+    // Contextual footer control-hint strip (e.g. "[L1/R1] Tab  [X] Confirm  [O] Back").
+    struct FooterHint {
+        StrView button{};
+        StrView label{};
+    };
+    void DrawFooterHints(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, Span<const FooterHint> hints,
+                         u32 layer = kDefaultWindowLayer + 2u, u32 viewport_w = 640u, u32 viewport_h = 480u) const;
+
+    // Shared 320x240 logical pointer hit-testing for 4:3 and widescreen viewports.
+    struct HitRect {
+        u32 id = 0u;
+        ChromeRect logical_rect{};
+    };
+    [[nodiscard]] static bool ScreenToLogical320x240(f32 screen_x, f32 screen_y, u32 viewport_w, u32 viewport_h,
+                                                     Vec2& out_logical) noexcept;
+    [[nodiscard]] static ::core::Opt<u32> HitTestLogical(Span<const HitRect> rects, Vec2 logical_pos) noexcept;
+    [[nodiscard]] static ::core::Opt<u32> HitTestScreen(Span<const HitRect> rects, f32 screen_x, f32 screen_y,
+                                                        u32 viewport_w, u32 viewport_h) noexcept;
+
     // Emits one of the 14 retail CommandRing disc icons from UIArt::Commands.
     bool DrawCommandIcon(UiDrawBatch& out, usize icon_index, const ViewportCanvas& canvas, ChromeRect logical_rect,
                          sdk::ColorRGBA tint = {1.0f, 1.0f, 1.0f, 1.0f}, u32 layer = kDefaultCursorLayer) const;

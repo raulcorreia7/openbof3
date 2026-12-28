@@ -67,7 +67,7 @@ body {
 }
 
 .ui-boss-bar {
-    width: var(--opacity-full);
+    width: 100%;
     padding: var(--space-sm);
     background-color: var(--color-surface);
     border-width: var(--border-bevel);

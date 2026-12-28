@@ -168,8 +168,18 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
         !ProjectCameraSpacePoint(cam, vc.cam_pos, pc)) {
         return;
     }
-    scene.Begin(static_cast<i32>(mesh.layer), tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash, false,
-                brightmap, mesh.scissor.enabled, ToRhiScissor(mesh.scissor));
+    scene.Begin(SceneBeginDesc{
+        .layer = static_cast<i32>(mesh.layer),
+        .image = tex,
+        .blend = mesh.blend,
+        .depth_test = mesh.depth_test,
+        .depth_write = mesh.depth_write,
+        .solid_flash = mesh.flash,
+        .indexed_quads = false,
+        .brightmap = brightmap,
+        .has_scissor = mesh.scissor.enabled,
+        .scissor = ToRhiScissor(mesh.scissor),
+    });
     scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
     scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
     scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
@@ -294,8 +304,18 @@ struct SpriteSortKey {
 };
 
 void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
-    scene.Begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap,
-                sp.has_scissor, sp.scissor);
+    scene.Begin(SceneBeginDesc{
+        .layer = sp.layer,
+        .image = sp.tex,
+        .blend = sp.blend,
+        .depth_test = sp.depth_test,
+        .depth_write = sp.depth_write,
+        .solid_flash = sp.flash,
+        .indexed_quads = false,
+        .brightmap = sp.brightmap,
+        .has_scissor = sp.has_scissor,
+        .scissor = sp.scissor,
+    });
     scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
     scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
     scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});

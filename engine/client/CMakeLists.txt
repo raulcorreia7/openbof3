@@ -95,6 +95,37 @@ add_custom_command(
 )
 target_sources(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_HPP}")
 target_include_directories(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_DIR}")
+
+# Optional Slang 2026 shader compilation and SPIR-V 1.3 / Vulkan 1.1 validation target.
+# Auto-detected: never fails configure or breaks engine_client when slangc is absent.
+set(_slangc_hints)
+if(DEFINED ENV{HOME} AND NOT "$ENV{HOME}" STREQUAL "")
+	list(APPEND _slangc_hints "$ENV{HOME}/.local/bin" "$ENV{HOME}/.local/share/mise/shims")
+endif()
+if(DEFINED ENV{USERPROFILE} AND NOT "$ENV{USERPROFILE}" STREQUAL "")
+	list(APPEND _slangc_hints "$ENV{USERPROFILE}/.local/bin")
+endif()
+find_program(SLANGC_EXECUTABLE NAMES slangc HINTS ${_slangc_hints})
+if(SLANGC_EXECUTABLE)
+	file(GLOB ENGINE_CLIENT_SLANG_FILES CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang/*.slang"
+	)
+	set(ENGINE_SLANG_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/slang-spv")
+	set(ENGINE_SLANG_STAMP "${ENGINE_SLANG_SPV_DIR}/slang_shaders.stamp")
+	add_custom_command(
+		OUTPUT "${ENGINE_SLANG_STAMP}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/compile_slang.py"
+			--shader-dir "${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang"
+			--out "${ENGINE_SLANG_SPV_DIR}"
+			--slangc "${SLANGC_EXECUTABLE}"
+			--stamp "${ENGINE_SLANG_STAMP}"
+		DEPENDS ${ENGINE_CLIENT_SLANG_FILES} "${PROJECT_SOURCE_DIR}/tools/compile_slang.py"
+		COMMENT "Compiling and validating Slang 2026 shaders"
+		VERBATIM
+	)
+	add_custom_target(slang_shaders DEPENDS "${ENGINE_SLANG_STAMP}")
+endif()
+
 set(_client_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
 
 function(_stage_client_compat_headers _target)

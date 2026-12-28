@@ -121,9 +121,12 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .shake_camera = true,
     },
 }};
+// #4100 Wyndia Castle Scene_SetupParty recovery polarity: Ryu starts solo before
+// CastleEscaped and recovers Ryu+Nina on Beat 1 completion.
 constexpr ScenarioTableSpec kWyndiaTable{
     .chapter = Chapter::Wyndia,
     .bgm = Bgm::Wyndia,
+    .initial_party = PartyPreset::RyuSolo,
     .beats = kWyndiaBeats,
 };
 

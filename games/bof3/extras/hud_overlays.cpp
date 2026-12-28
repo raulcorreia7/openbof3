@@ -23,12 +23,24 @@ void FormatInto(ExtraHudTextBuf& out, std::format_string<Args...> fmt, Args&&...
 
 ExtraHudOverlayLayout BuildExtraHudOverlayLayout(const OverlayFramePlan& plan, const EnhancedSettings& settings,
                                                  const ScalingRuntimeState& scaling, const HudToastState& toast,
-                                                 const ExtraHudBossInfo& boss) noexcept {
+                                                 const ExtraHudBossInfo& boss,
+                                                 const ExtraHudEncounterInfo& encounter) noexcept {
     ExtraHudOverlayLayout out{};
     if (plan.allow_dragon_tier_badge && settings.show_dragon_tier_badge &&
         (scaling.dragon_tier > 0 || scaling.active_curve != sim::scaling::ScaleCurve::Off)) {
         out.show_dt_badge = true;
         FormatInto(out.dt_text, "DT {}", scaling.dragon_tier);
+    }
+    if (plan.allow_gameplay_hud && encounter.enabled && encounter.active) {
+        out.show_encounter_badge = true;
+        out.encounter_danger_ratio = std::clamp(encounter.danger_ratio, 0.0f, 1.0f);
+        if (encounter.encounter_rate_pct == 0u) {
+            FormatInto(out.encounter_text, "ENC OFF");
+        } else if (out.encounter_danger_ratio >= 0.8f) {
+            FormatInto(out.encounter_text, "DANGER!");
+        } else {
+            FormatInto(out.encounter_text, "ENC {}%", encounter.encounter_rate_pct);
+        }
     }
     if (plan.allow_gameplay_notices && toast.Active()) {
         out.show_toast = true;

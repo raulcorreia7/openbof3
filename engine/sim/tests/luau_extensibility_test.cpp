@@ -1108,4 +1108,62 @@ TEST_CASE("luau_extensibility: pure-data ModGuiTree, generation-checked events, 
     REQUIRE(luau.EvalModChunk("gui_mod", "chk2", "assert(saves.get('clicked_v2') ~= nil)").has_value());
 }
 
+TEST_CASE("luau_extensibility: retained host-function closure rejects call after removal or reload (zero UAF)") {
+    SimRuntime world;
+    LuauHost luau{world};
+
+    i32 v1_calls = 0;
+    i32 v2_calls = 0;
+    luau.RegisterHostFunction(
+        "ephemeral", "ping", [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+            ++v1_calls;
+            const f64 x = (!args.empty() && std::holds_alternative<f64>(args[0])) ? std::get<f64>(args[0]) : 0.0;
+            return std::vector<LuauScalar>{x + 1.0};
+        });
+
+    REQUIRE(luau.EvalModChunk("retainer", "control.luau", R"luau(
+        local retained = ephemeral.ping
+        assert(retained(10) == 11)
+        events.subscribe("call_retained", function(val)
+            local ok, res = pcall(retained, val)
+            saves.set("retained_ok", ok and "yes" or "no")
+            saves.set("retained_res", tostring(res))
+        end)
+        events.subscribe("call_live", function(val)
+            local ok, res = pcall(function() return ephemeral.ping(val) end)
+            saves.set("live_ok", ok and "yes" or "no")
+            saves.set("live_res", tostring(res))
+        end)
+    )luau")
+                .has_value());
+    CHECK(v1_calls == 1);
+
+    // 1. Remove the host function and invoke the retained Luau closure: must error cleanly (zero UAF).
+    luau.RegisterHostFunction("ephemeral", "ping", {});
+    world.Events().Enqueue(LuauNamedEvent{"call_retained"_id, 20.0});
+    world.Events().Flush();
+    CHECK(v1_calls == 1);
+    REQUIRE(luau.EvalModChunk("retainer", "chk_removed", "assert(saves.get('retained_ok') == 'no')").has_value());
+
+    // 2. Re-register (reload) the host function with a new implementation: old retained closure MUST STILL fail
+    //    (generation mismatch), while the updated table binding succeeds!
+    luau.RegisterHostFunction(
+        "ephemeral", "ping", [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+            ++v2_calls;
+            const f64 x = (!args.empty() && std::holds_alternative<f64>(args[0])) ? std::get<f64>(args[0]) : 0.0;
+            return std::vector<LuauScalar>{x + 100.0};
+        });
+    world.Events().Enqueue(LuauNamedEvent{"call_retained"_id, 20.0});
+    world.Events().Enqueue(LuauNamedEvent{"call_live"_id, 20.0});
+    world.Events().Flush();
+    CHECK(v1_calls == 1);
+    CHECK(v2_calls == 1);
+    REQUIRE(luau.EvalModChunk("retainer", "chk_reloaded", R"luau(
+        assert(saves.get("retained_ok") == "no")
+        assert(saves.get("live_ok") == "yes")
+        assert(saves.get("live_res") == "120")
+    )luau")
+                .has_value());
+}
+
 } // namespace

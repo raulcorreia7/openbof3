@@ -385,9 +385,8 @@ i16 SPUSynth::StepReverbNetworkScalar(u32 ch, i32 input) noexcept {
     return Clamp16((2 * fb + Rmul(mb, vapf2)) >> 1);
 }
 
-void SPUSynth::ProcessHardwareReverbBlockReference(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
-                                                   u32 frames) noexcept {
-    DrainCommandsRt();
+void SPUSynth::ProcessHardwareReverbBlockReferenceDrained(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                                          u32 frames) noexcept {
     const u32 base = (static_cast<u32>(m_hw.reverb_work_addr) << kAddrShift) & kSpuRamMask;
     for (u32 i = 0u; i < frames; ++i) {
         const u32 n = m_hw.ticks;
@@ -406,6 +405,12 @@ void SPUSynth::ProcessHardwareReverbBlockReference(const i16* in_l, const i16* i
         out_r[i] = UpsampleFromRing<&ReverbFirDot20Scalar>(m_rev.out_ring[1].data(), m_rev.out_ticks[1], ch == 0u);
         ++m_hw.ticks;
     }
+}
+
+void SPUSynth::ProcessHardwareReverbBlockReference(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                                   u32 frames) noexcept {
+    DrainCommandsRt();
+    ProcessHardwareReverbBlockReferenceDrained(in_l, in_r, out_l, out_r, frames);
 }
 
 namespace {
@@ -673,27 +678,32 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
     return safe_pairs;
 }
 
-void SPUSynth::ProcessHardwareReverbBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
-                                          u32 frames) noexcept {
-    DrainCommandsRt();
+void SPUSynth::ProcessHardwareReverbBlockDrained(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                                 u32 frames) noexcept {
     u32 pos = 0u;
     if ((m_hw.ticks & 1u) != 0u && pos < frames) {
-        ProcessHardwareReverbBlockReference(in_l + pos, in_r + pos, out_l + pos, out_r + pos, 1u);
+        ProcessHardwareReverbBlockReferenceDrained(in_l + pos, in_r + pos, out_l + pos, out_r + pos, 1u);
         ++pos;
     }
     while (pos + 2u <= frames) {
         const u32 rem_pairs = (frames - pos) >> 1u;
         const u32 done_pairs = ReverbProcessChunk(rem_pairs, in_l + pos, in_r + pos, out_l + pos, out_r + pos);
         if (done_pairs == 0u) {
-            ProcessHardwareReverbBlockReference(in_l + pos, in_r + pos, out_l + pos, out_r + pos, 2u);
+            ProcessHardwareReverbBlockReferenceDrained(in_l + pos, in_r + pos, out_l + pos, out_r + pos, 2u);
             pos += 2u;
         } else {
             pos += done_pairs * 2u;
         }
     }
     if (pos < frames) {
-        ProcessHardwareReverbBlockReference(in_l + pos, in_r + pos, out_l + pos, out_r + pos, frames - pos);
+        ProcessHardwareReverbBlockReferenceDrained(in_l + pos, in_r + pos, out_l + pos, out_r + pos, frames - pos);
     }
+}
+
+void SPUSynth::ProcessHardwareReverbBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                          u32 frames) noexcept {
+    DrainCommandsRt();
+    ProcessHardwareReverbBlockDrained(in_l, in_r, out_l, out_r, frames);
 }
 
 void SPUSynth::ProcessReverbStudioHd(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames) noexcept {

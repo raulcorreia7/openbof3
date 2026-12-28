@@ -290,10 +290,71 @@ ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfi
     plan.game_aspect = SanitizePositive(
         static_cast<f32>(plan.render_extent.x) / static_cast<f32>(std::max(1u, plan.render_extent.y)), target_aspect);
     plan.hud_safe_rect = ComputeHudSafeRect(plan.present_rect, plan.game_aspect, kUltrawide21x9Aspect, par);
+    plan.ui_4x3_rect = ComputeFitRect(plan.present_rect, static_cast<f64>(kStandard4x3Aspect) / static_cast<f64>(par),
+                                      DisplayScaleMode::Fit);
     plan.uses_offscreen_target = (plan.present_rect != swapchain_rect) ||
                                  std::cmp_not_equal(plan.render_extent.x, draw_w) ||
                                  std::cmp_not_equal(plan.render_extent.y, draw_h);
     return plan;
+}
+
+UiIsolationPlan ResolveUiIsolationPlan(const ViewportPlan& plan, UiIsolationMode mode,
+                                       u32 base_logical_height) noexcept {
+    const u32 logical_h = base_logical_height > 0u ? base_logical_height : kBaseLogicalHeightPx;
+    if (mode == UiIsolationMode::Classic4x3ZeroOverscan) {
+        const DisplayRectPx rect =
+            !plan.ui_4x3_rect.IsEmpty()
+                ? plan.ui_4x3_rect
+                : ComputeFitRect(plan.present_rect, static_cast<f64>(kStandard4x3Aspect), DisplayScaleMode::Fit);
+        const u32 native_4x3_w = EvenDim(static_cast<f64>(logical_h) * static_cast<f64>(kStandard4x3Aspect));
+        return UiIsolationPlan{
+            .active_rect = rect,
+            .logical_size = UVec2{native_4x3_w, logical_h},
+            .mode = mode,
+            .zero_overscan = true,
+        };
+    }
+    const DisplayRectPx rect = !plan.hud_safe_rect.IsEmpty() ? plan.hud_safe_rect : plan.present_rect;
+    const f32 aspect = !rect.IsEmpty() ? (static_cast<f32>(rect.w) / static_cast<f32>(rect.h)) : kStandard4x3Aspect;
+    const u32 logical_w = EvenDim(static_cast<f64>(logical_h) * static_cast<f64>(std::max(aspect, kStandard4x3Aspect)));
+    return UiIsolationPlan{
+        .active_rect = rect,
+        .logical_size = UVec2{logical_w, logical_h},
+        .mode = mode,
+        .zero_overscan = false,
+    };
+}
+
+LogicalHitCoord ScreenToLogical(Vec2 screen_px, const DisplayRectPx& active_rect, Vec2 logical_size) noexcept {
+    if (active_rect.IsEmpty() || logical_size.x <= 0.0f || logical_size.y <= 0.0f || !std::isfinite(screen_px.x) ||
+        !std::isfinite(screen_px.y)) {
+        return {};
+    }
+    const f32 nx = (screen_px.x - static_cast<f32>(active_rect.x)) / static_cast<f32>(active_rect.w);
+    const f32 ny = (screen_px.y - static_cast<f32>(active_rect.y)) / static_cast<f32>(active_rect.h);
+    const bool inside = (nx >= 0.0f && nx <= 1.0f && ny >= 0.0f && ny <= 1.0f);
+    return LogicalHitCoord{
+        .logical = Vec2{nx * logical_size.x, ny * logical_size.y},
+        .norm = Vec2{nx, ny},
+        .inside = inside,
+    };
+}
+
+LogicalHitCoord ScreenToLogical(Vec2 screen_px, const ViewportPlan& plan, UiIsolationMode mode,
+                                u32 base_logical_height) noexcept {
+    const UiIsolationPlan iso = ResolveUiIsolationPlan(plan, mode, base_logical_height);
+    return ScreenToLogical(screen_px, iso.active_rect,
+                           Vec2{static_cast<f32>(iso.logical_size.x), static_cast<f32>(iso.logical_size.y)});
+}
+
+Vec2 LogicalToScreen(Vec2 logical_pos, const DisplayRectPx& active_rect, Vec2 logical_size) noexcept {
+    if (active_rect.IsEmpty() || logical_size.x <= 0.0f || logical_size.y <= 0.0f) {
+        return Vec2{0.0f, 0.0f};
+    }
+    const f32 nx = logical_pos.x / logical_size.x;
+    const f32 ny = logical_pos.y / logical_size.y;
+    return Vec2{static_cast<f32>(active_rect.x) + nx * static_cast<f32>(active_rect.w),
+                static_cast<f32>(active_rect.y) + ny * static_cast<f32>(active_rect.h)};
 }
 
 Vec2 ResolveSceneCameraFocals(f32 base_focal, f32 render_aspect, f32 reference_aspect) noexcept {

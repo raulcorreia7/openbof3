@@ -114,11 +114,30 @@ struct ViewportPlan {
     DisplayRectPx swapchain_rect{};
     DisplayRectPx present_rect{};
     DisplayRectPx hud_safe_rect{};
+    DisplayRectPx ui_4x3_rect{};
     UVec2 render_extent{};
     f32 game_aspect = kStandard4x3Aspect;
     f32 reference_aspect = kStandard4x3Aspect;
     u32 integer_scale = 1u;
     bool uses_offscreen_target = false;
+};
+
+enum class UiIsolationMode : u8 {
+    NativeSafe = 0,
+    Classic4x3ZeroOverscan = 1,
+};
+
+struct UiIsolationPlan {
+    DisplayRectPx active_rect{};
+    UVec2 logical_size{320u, kBaseLogicalHeightPx};
+    UiIsolationMode mode = UiIsolationMode::NativeSafe;
+    bool zero_overscan = false;
+};
+
+struct LogicalHitCoord {
+    Vec2 logical{0.0f, 0.0f};
+    Vec2 norm{0.0f, 0.0f};
+    bool inside = false;
 };
 
 enum class PresentTargetKind : u8 {
@@ -167,6 +186,18 @@ struct ViewportPlanCache {
 
     void Invalidate() noexcept { valid = false; }
 };
+
+// Resolves explicit UI isolation rect and native-width logical canvas (zero overscan in Classic4x3ZeroOverscan).
+[[nodiscard]] UiIsolationPlan ResolveUiIsolationPlan(const ViewportPlan& plan, UiIsolationMode mode,
+                                                     u32 base_logical_height = kBaseLogicalHeightPx) noexcept;
+
+// Hit-test coordinate mapping between physical/drawable screen pixels and logical UI coordinates.
+[[nodiscard]] LogicalHitCoord ScreenToLogical(Vec2 screen_px, const DisplayRectPx& active_rect,
+                                              Vec2 logical_size) noexcept;
+[[nodiscard]] LogicalHitCoord ScreenToLogical(Vec2 screen_px, const ViewportPlan& plan,
+                                              UiIsolationMode mode = UiIsolationMode::NativeSafe,
+                                              u32 base_logical_height = kBaseLogicalHeightPx) noexcept;
+[[nodiscard]] Vec2 LogicalToScreen(Vec2 logical_pos, const DisplayRectPx& active_rect, Vec2 logical_size) noexcept;
 
 // Computes undistorted {focal_x, focal_y} for a render viewport aspect ratio using
 // Hor+ (aspect >= reference_aspect) and Vert+ (aspect < reference_aspect, clamped to kMaxVertPlusVfovRad).

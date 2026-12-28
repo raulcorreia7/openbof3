@@ -106,28 +106,66 @@ void FillRowChroma(const Block& cr, const Block& cb, bool cr_dc, bool cb_dc, i16
 
 #if BOF3_YCBCR_X86_ATTR || BOF3_YCBCR_MSVC_X86
 
+struct ChromaRegs128 {
+    __m128i r_hi;
+    __m128i r_cy;
+    __m128i g_hi;
+    __m128i g_cy;
+    __m128i b_hi;
+    __m128i b_cy;
+};
+
   #if BOF3_YCBCR_X86_ATTR
-__attribute__((target("sse2")))
+__attribute__((target("sse2"), always_inline)) inline
   #endif
-void ConvertRowRgba8Sse2(byte* dst, const i16* y_row, const RowChroma& rc) noexcept {
+    __m128i MulI16ToI32Sse2(__m128i a4, __m128i b4) noexcept {
+    return _mm_unpacklo_epi16(_mm_mullo_epi16(a4, b4), _mm_mulhi_epi16(a4, b4));
+}
+
+  #if BOF3_YCBCR_X86_ATTR
+__attribute__((target("sse2"), always_inline)) inline
+  #endif
+    void SplitHiCarrySse2(__m128i chr4, __m128i v_half, __m128i v_one, __m128i& hi8, __m128i& cy8) noexcept {
+    const __m128i hi4 = _mm_add_epi32(_mm_srai_epi32(chr4, kIdctOutShift), v_half);
+    const __m128i cy4 = _mm_and_si128(_mm_srai_epi32(chr4, 7), v_one);
+    const __m128i packed = _mm_packs_epi32(hi4, cy4);
+    hi8 = _mm_unpacklo_epi16(packed, packed);
+    cy8 = _mm_unpackhi_epi16(packed, packed);
+}
+
+  #if BOF3_YCBCR_X86_ATTR
+__attribute__((target("sse2"), always_inline)) inline
+  #endif
+    ChromaRegs128 BuildChromaRegsSse2(const Block& cr, const Block& cb, bool cr_dc, bool cb_dc, i16 cr_val, i16 cb_val,
+                                      usize c_row) noexcept {
+    const __m128i red4 =
+        cr_dc ? _mm_set1_epi16(cr_val) : _mm_loadl_epi64(reinterpret_cast<const __m128i*>(cr.data() + c_row));
+    const __m128i blue4 =
+        cb_dc ? _mm_set1_epi16(cb_val) : _mm_loadl_epi64(reinterpret_cast<const __m128i*>(cb.data() + c_row));
+    const __m128i chr_r = MulI16ToI32Sse2(red4, _mm_set1_epi16(static_cast<i16>(kCrToR)));
+    const __m128i chr_g = _mm_add_epi32(MulI16ToI32Sse2(blue4, _mm_set1_epi16(static_cast<i16>(kCbToG))),
+                                        _mm_and_si128(MulI16ToI32Sse2(red4, _mm_set1_epi16(static_cast<i16>(kCrToG))),
+                                                      _mm_set1_epi32(kGreenAlignMask)));
+    const __m128i chr_b = MulI16ToI32Sse2(blue4, _mm_set1_epi16(static_cast<i16>(kCbToB)));
+    const __m128i v_half = _mm_set1_epi32(kHalfOffset);
+    const __m128i v_one = _mm_set1_epi32(1);
+    ChromaRegs128 out{};
+    SplitHiCarrySse2(chr_r, v_half, v_one, out.r_hi, out.r_cy);
+    SplitHiCarrySse2(chr_g, v_half, v_one, out.g_hi, out.g_cy);
+    SplitHiCarrySse2(chr_b, v_half, v_one, out.b_hi, out.b_cy);
+    return out;
+}
+
+  #if BOF3_YCBCR_X86_ATTR
+__attribute__((target("sse2"), always_inline)) inline
+  #endif
+    void ConvertRowRgba8Sse2(byte* dst, const i16* y_row, const ChromaRegs128& rc) noexcept {
     const __m128i y = _mm_loadu_si128(reinterpret_cast<const __m128i*>(y_row));
     const __m128i mask = _mm_set1_epi16(kWrapModMask);
     const __m128i bias = _mm_set1_epi16(kIdctBias);
-    const __m128i r16 = _mm_sub_epi16(
-        _mm_add_epi16(
-            _mm_and_si128(_mm_add_epi16(y, _mm_load_si128(reinterpret_cast<const __m128i*>(rc.r_hi.data()))), mask),
-            _mm_load_si128(reinterpret_cast<const __m128i*>(rc.r_carry.data()))),
-        bias);
-    const __m128i g16 = _mm_sub_epi16(
-        _mm_add_epi16(
-            _mm_and_si128(_mm_add_epi16(y, _mm_load_si128(reinterpret_cast<const __m128i*>(rc.g_hi.data()))), mask),
-            _mm_load_si128(reinterpret_cast<const __m128i*>(rc.g_carry.data()))),
-        bias);
-    const __m128i b16 = _mm_sub_epi16(
-        _mm_add_epi16(
-            _mm_and_si128(_mm_add_epi16(y, _mm_load_si128(reinterpret_cast<const __m128i*>(rc.b_hi.data()))), mask),
-            _mm_load_si128(reinterpret_cast<const __m128i*>(rc.b_carry.data()))),
-        bias);
+    const __m128i r16 = _mm_sub_epi16(_mm_add_epi16(_mm_and_si128(_mm_add_epi16(y, rc.r_hi), mask), rc.r_cy), bias);
+    const __m128i g16 = _mm_sub_epi16(_mm_add_epi16(_mm_and_si128(_mm_add_epi16(y, rc.g_hi), mask), rc.g_cy), bias);
+    const __m128i b16 = _mm_sub_epi16(_mm_add_epi16(_mm_and_si128(_mm_add_epi16(y, rc.b_hi), mask), rc.b_cy), bias);
     const __m128i r8 = _mm_packus_epi16(r16, r16);
     const __m128i g8 = _mm_packus_epi16(g16, g16);
     const __m128i b8 = _mm_packus_epi16(b16, b16);
@@ -144,45 +182,83 @@ __attribute__((target("sse2")))
 void ConvertYcbcrSubblockRgba8Sse2(byte* base, usize row_stride, const Block& cr, const Block& cb, bool cr_dc,
                                    bool cb_dc, i16 cr_val, i16 cb_val, usize chroma_offset,
                                    const Block& y_blk) noexcept {
-    RowChroma rc{};
     if (cr_dc && cb_dc) {
-        FillRowChroma(cr, cb, true, true, cr_val, cb_val, 0u, rc);
+        const ChromaRegs128 rc = BuildChromaRegsSse2(cr, cb, true, true, cr_val, cb_val, 0u);
         for (usize y = 0u; y < kBlockDim; ++y) {
             ConvertRowRgba8Sse2(base + y * row_stride, y_blk.data() + y * kBlockDim, rc);
         }
         return;
     }
     for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
-        FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
+        const ChromaRegs128 rc =
+            BuildChromaRegsSse2(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim);
         byte* row0 = base + qy * 2u * row_stride;
         ConvertRowRgba8Sse2(row0, y_blk.data() + qy * 2u * kBlockDim, rc);
         ConvertRowRgba8Sse2(row0 + row_stride, y_blk.data() + (qy * 2u + 1u) * kBlockDim, rc);
     }
 }
 
+struct ChromaRegs256 {
+    __m256i r_hi;
+    __m256i r_cy;
+    __m256i g_hi;
+    __m256i g_cy;
+    __m256i b_hi;
+    __m256i b_cy;
+};
+
   #if BOF3_YCBCR_X86_ATTR
-__attribute__((target("avx2")))
+__attribute__((target("avx2"), always_inline)) inline
   #endif
-void ConvertTwoRowsRgba8Avx2(byte* row0, byte* row1, const i16* y_pair, const RowChroma& rc) noexcept {
+    void SplitHiCarryAvx2(__m128i chr4, __m128i v_half, __m128i v_one, __m256i& hi16, __m256i& cy16) noexcept {
+    const __m128i hi4 = _mm_add_epi32(_mm_srai_epi32(chr4, kIdctOutShift), v_half);
+    const __m128i cy4 = _mm_and_si128(_mm_srai_epi32(chr4, 7), v_one);
+    const __m128i packed = _mm_packs_epi32(hi4, cy4);
+    const __m128i hi8 = _mm_unpacklo_epi16(packed, packed);
+    const __m128i cy8 = _mm_unpackhi_epi16(packed, packed);
+    hi16 = _mm256_inserti128_si256(_mm256_castsi128_si256(hi8), hi8, 1);
+    cy16 = _mm256_inserti128_si256(_mm256_castsi128_si256(cy8), cy8, 1);
+}
+
+  #if BOF3_YCBCR_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    ChromaRegs256 BuildChromaRegsAvx2(const Block& cr, const Block& cb, bool cr_dc, bool cb_dc, i16 cr_val, i16 cb_val,
+                                      usize c_row) noexcept {
+    const __m128i red4 = cr_dc
+                             ? _mm_set1_epi32(i32{cr_val})
+                             : _mm_cvtepi16_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(cr.data() + c_row)));
+    const __m128i blue4 =
+        cb_dc ? _mm_set1_epi32(i32{cb_val})
+              : _mm_cvtepi16_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(cb.data() + c_row)));
+    const __m128i chr_r = _mm_mullo_epi32(red4, _mm_set1_epi32(kCrToR));
+    const __m128i chr_g =
+        _mm_add_epi32(_mm_mullo_epi32(blue4, _mm_set1_epi32(kCbToG)),
+                      _mm_and_si128(_mm_mullo_epi32(red4, _mm_set1_epi32(kCrToG)), _mm_set1_epi32(kGreenAlignMask)));
+    const __m128i chr_b = _mm_mullo_epi32(blue4, _mm_set1_epi32(kCbToB));
+    const __m128i v_half = _mm_set1_epi32(kHalfOffset);
+    const __m128i v_one = _mm_set1_epi32(1);
+    ChromaRegs256 out{};
+    SplitHiCarryAvx2(chr_r, v_half, v_one, out.r_hi, out.r_cy);
+    SplitHiCarryAvx2(chr_g, v_half, v_one, out.g_hi, out.g_cy);
+    SplitHiCarryAvx2(chr_b, v_half, v_one, out.b_hi, out.b_cy);
+    return out;
+}
+
+  #if BOF3_YCBCR_X86_ATTR
+__attribute__((target("avx2"), always_inline)) inline
+  #endif
+    void ConvertTwoRowsRgba8Avx2(byte* row0, byte* row1, const i16* y_pair, const ChromaRegs256& rc) noexcept {
     const __m256i y = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(y_pair));
     const __m256i mask = _mm256_set1_epi16(kWrapModMask);
     const __m256i bias = _mm256_set1_epi16(kIdctBias);
-    const __m256i r_hi = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.r_hi.data())));
-    const __m256i r_cy =
-        _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.r_carry.data())));
-    const __m256i g_hi = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.g_hi.data())));
-    const __m256i g_cy =
-        _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.g_carry.data())));
-    const __m256i b_hi = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.b_hi.data())));
-    const __m256i b_cy =
-        _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(rc.b_carry.data())));
 
     const __m256i r16 =
-        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, r_hi), mask), r_cy), bias);
+        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, rc.r_hi), mask), rc.r_cy), bias);
     const __m256i g16 =
-        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, g_hi), mask), g_cy), bias);
+        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, rc.g_hi), mask), rc.g_cy), bias);
     const __m256i b16 =
-        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, b_hi), mask), b_cy), bias);
+        _mm256_sub_epi16(_mm256_add_epi16(_mm256_and_si256(_mm256_add_epi16(y, rc.b_hi), mask), rc.b_cy), bias);
     // packus_epi16 operates in-lane: lo 64b of lane 0 = row0[0..7], lo 64b of lane 1 = row1[0..7].
     const __m256i r8 = _mm256_packus_epi16(r16, r16);
     const __m256i g8 = _mm256_packus_epi16(g16, g16);
@@ -202,9 +278,18 @@ __attribute__((target("avx2")))
 void ConvertYcbcrSubblockRgba8Avx2(byte* base, usize row_stride, const Block& cr, const Block& cb, bool cr_dc,
                                    bool cb_dc, i16 cr_val, i16 cb_val, usize chroma_offset,
                                    const Block& y_blk) noexcept {
-    RowChroma rc{};
     if (cr_dc && cb_dc) {
-        FillRowChroma(cr, cb, true, true, cr_val, cb_val, 0u, rc);
+        const i32 chr_r = kCrToR * i32{cr_val};
+        const i32 chr_g = kCbToG * i32{cb_val} + ((kCrToG * i32{cr_val}) & kGreenAlignMask);
+        const i32 chr_b = kCbToB * i32{cb_val};
+        const ChromaRegs256 rc{
+            _mm256_set1_epi16(static_cast<i16>((chr_r >> kIdctOutShift) + kHalfOffset)),
+            _mm256_set1_epi16(static_cast<i16>((chr_r >> 7) & 1)),
+            _mm256_set1_epi16(static_cast<i16>((chr_g >> kIdctOutShift) + kHalfOffset)),
+            _mm256_set1_epi16(static_cast<i16>((chr_g >> 7) & 1)),
+            _mm256_set1_epi16(static_cast<i16>((chr_b >> kIdctOutShift) + kHalfOffset)),
+            _mm256_set1_epi16(static_cast<i16>((chr_b >> 7) & 1)),
+        };
         for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
             byte* row0 = base + qy * 2u * row_stride;
             ConvertTwoRowsRgba8Avx2(row0, row0 + row_stride, y_blk.data() + qy * 2u * kBlockDim, rc);
@@ -212,7 +297,8 @@ void ConvertYcbcrSubblockRgba8Avx2(byte* base, usize row_stride, const Block& cr
         return;
     }
     for (usize qy = 0u; qy < kRgba8Stride; ++qy) {
-        FillRowChroma(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim, rc);
+        const ChromaRegs256 rc =
+            BuildChromaRegsAvx2(cr, cb, cr_dc, cb_dc, cr_val, cb_val, chroma_offset + qy * kBlockDim);
         byte* row0 = base + qy * 2u * row_stride;
         ConvertTwoRowsRgba8Avx2(row0, row0 + row_stride, y_blk.data() + qy * 2u * kBlockDim, rc);
     }

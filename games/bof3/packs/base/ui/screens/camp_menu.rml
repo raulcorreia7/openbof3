@@ -33,7 +33,7 @@
         </div>
 
         <div id="camp-item-list">
-            <button data-for="item : shop.items" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
+            <button data-for="item : camp.items" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
                 <span>{{item.name}}</span>
                 <span class="ui-muted">x{{item.count}}</span>
             </button>

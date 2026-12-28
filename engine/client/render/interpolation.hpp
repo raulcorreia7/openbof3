@@ -70,6 +70,7 @@ struct PoseTrack {
     TransformPose prev{};
     TransformPose curr{};
     bool teleported = false;
+    bool skip_motion_interp = false;
 };
 
 struct PresentedPose {
@@ -123,12 +124,28 @@ struct SpriteCelState {
     bool flip_x = false;
     bool flip_y = false;
     u32 cut_epoch = 0u;
+    bool skip_motion_interp = false;
 };
 
 // Interpolates sprite position/scale smoothly while flipping cel_index and flip flags discretely.
-// Snaps immediately on `teleported` or `prev.cut_epoch != curr.cut_epoch`.
+// Snaps immediately on `teleported`, `prev.cut_epoch != curr.cut_epoch`, or `skip_motion_interp`.
 [[nodiscard]] SpriteCelState InterpolateSpriteCel(const SpriteCelState& prev, const SpriteCelState& curr,
                                                   bool teleported, f32 alpha) noexcept;
+
+// Translucent / scrolling-UV surface record (waterfalls, rivers, haze) with explicit motion opt-out.
+struct ScrollingSurfaceState {
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec2 uv_offset{0.0f, 0.0f};
+    f32 alpha = 1.0f;
+    u32 cut_epoch = 0u;
+    bool translucent = false;
+    bool skip_motion_interp = false;
+};
+
+// Interpolates translucent scrolling-UV surfaces across [0, 1) UV wrap seams unless `skip_motion_interp` is set.
+[[nodiscard]] ScrollingSurfaceState InterpolateScrollingSurface(const ScrollingSurfaceState& prev,
+                                                                const ScrollingSurfaceState& curr, bool teleported,
+                                                                f32 alpha) noexcept;
 
 inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
 inline constexpr f32 kDefaultGuardBandMargin = 0.1f;

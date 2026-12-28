@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/client/hd2d_post.hpp>
+#include <engine/client/render/visual_fx.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
 #include "renderer_internal.hpp"
@@ -93,9 +94,54 @@ struct Renderer::Impl {
     internal::Str last_shader_error;
     rhi::DeviceCapabilities caps{};
     bool anisotropy_enabled = false;
+    VisualFxSystem visual_fx{};
+    WeatherParticlePool weather_particles{};
+    internal::u64 fx_epoch = 0u;
+    internal::u64 scene_color_cache_key = 0u;
+    internal::u64 scene_color_cache_hits = 0u;
+    internal::u64 scene_color_cache_misses = 0u;
+    bool scene_color_cache_valid = false;
+    bool scene_color_cache_hdr = false;
+    bool scene_color_cache_bloom = false;
+
+    struct PipelineQuery {
+        sim::BlendMode blend = sim::BlendMode::Alpha;
+        bool depth_test = false;
+        bool depth_write = false;
+        bool solid_flash = false;
+        bool hdr = false;
+        bool alpha_mask = false;
+        bool depthless_ui = false;
+    };
+
+    struct DrawBatchState {
+        internal::PipelineHandle bound_pipeline{};
+        internal::BufferHandle bound_index_buffer{};
+        bool custom_viewport = false;
+        bool custom_scissor = false;
+        bool bound_brightmap_active = false;
+    };
+
+    struct DrawBatchArgs {
+        DisplayRectPx present_dst{};
+        internal::Viewport full_viewport{};
+        internal::ScissorRect full_scissor{};
+        bool hdr = false;
+        bool depthless_ui = false;
+    };
+
+    struct BatchRangeDesc {
+        internal::UVec2 extent{};
+        DisplayRectPx present_dst{};
+        bool hdr = false;
+        bool only_world = false;
+        bool only_ui = false;
+        bool depthless_ui = false;
+    };
 
     ~Impl();
 
+    void InvalidateSceneColorCache() noexcept { scene_color_cache_valid = false; }
     void RetireHdrTargets() noexcept;
     void RetireOffscreenTargets() noexcept;
     bool RebuildSwapchainFormatResources(internal::TextureFormat next_format);
@@ -117,29 +163,29 @@ struct Renderer::Impl {
                         const sim::HostBridge* retained_bridge);
     bool Prepare(internal::CommandListHandle cmd, const sim::RenderFrameOutput& frame, internal::UVec2 size,
                  const sim::HostBridge* retained_bridge);
-    [[nodiscard]] internal::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                       bool solid_flash, bool hdr, bool alpha_mask, bool depthless_ui);
-    [[nodiscard]] internal::PipelineHandle EnsureWorldPipeline(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                               bool solid_flash, bool hdr);
+    [[nodiscard]] internal::PipelineHandle PipelineFor(const PipelineQuery& query);
+    [[nodiscard]] internal::PipelineHandle EnsureWorldPipeline(const PipelineQuery& query);
     bool IssueBatchDraw(internal::CommandListHandle cmd, const internal::Batch& batch,
                         internal::BufferHandle& bound_index_buffer);
     bool IssueRetainedDraw(internal::CommandListHandle cmd, const internal::Batch& batch,
                            internal::BufferHandle& bound_index_buffer);
-    bool DrawBatch(internal::CommandListHandle cmd, const internal::Batch& batch, DisplayRectPx present_dst,
-                   const internal::Viewport& full_viewport, const internal::ScissorRect& full_scissor,
-                   internal::PipelineHandle& bound_pipeline, bool& custom_viewport, bool& custom_scissor,
-                   internal::BufferHandle& bound_index_buffer, bool& bound_brightmap_active, bool hdr,
-                   bool depthless_ui);
-    bool RenderBatchRange(internal::CommandListHandle cmd, internal::UVec2 extent, DisplayRectPx present_dst, bool hdr,
-                          bool only_world, bool only_ui, bool depthless_ui);
+    bool DrawBatch(internal::CommandListHandle cmd, const internal::Batch& batch, const DrawBatchArgs& args,
+                   DrawBatchState& state);
+    bool RenderBatchRange(internal::CommandListHandle cmd, const BatchRangeDesc& desc);
     bool RenderBloomPasses(internal::CommandListHandle cmd);
     bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target, bool use_bloom);
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
-    bool RenderHdPost(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
-                      internal::Vec4 clear, bool use_bloom);
+    bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                               internal::Vec4 clear, bool use_bloom);
+    bool RenderUiOverlayPass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                             DisplayRectPx present_dst, internal::Vec4 clear);
     bool RenderPresentScalePass(internal::CommandListHandle cmd, internal::TextureHandle target,
                                 const ViewportPlan& plan);
+    [[nodiscard]] internal::u64 ComputeWorldSceneCacheKey(internal::UVec2 rt_extent, internal::Vec4 clear, bool run_hdr,
+                                                          bool use_bloom) const noexcept;
+    bool RenderHdrCached(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
+                         const ViewportPlan& plan, internal::Vec4 clear);
     bool Render(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                 const ViewportPlan& plan, internal::Vec4 clear);
 };

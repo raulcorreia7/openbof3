@@ -27,6 +27,13 @@ void PrepareFrameInput(Command& cmd, Media& media) {
     }
 }
 
+// Single host-owned fast-forward speed gate; always locked to 1x during multiplayer sessions.
+[[nodiscard]] u32 ResolveFastForwardMultiplier(const Options& options, bool paused, bool playing_movie, bool fast_held,
+                                               bool multiplayer_active) noexcept {
+    if (options.vanilla || paused || playing_movie || multiplayer_active || !fast_held) return 1u;
+    return std::max(1u, options.fast_forward);
+}
+
 } // namespace
 
 void Client::HandleHostCommands(Command& cmd) {
@@ -159,8 +166,11 @@ void Client::Step(Command cmd) {
     const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
     if (single) m_session.paused = true;
     const bool snapshot = (cmd.input.pressed_mask & InputKeyScreenshot) != 0;
-    const bool fast = !m_sim.options.vanilla && !m_session.paused && !m_present.media.PlayingMovie() &&
-                      (cmd.input.held_mask & InputKeyFastForward) != 0;
+    const bool fast_held = (cmd.input.held_mask & InputKeyFastForward) != 0;
+    constexpr bool kMultiplayerActive = false; // Wire live net session state here to lock fast-forward at 1x.
+    const u32 ff_mult = ResolveFastForwardMultiplier(m_sim.options, m_session.paused, m_present.media.PlayingMovie(),
+                                                     fast_held, kMultiplayerActive);
+    const bool fast = ff_mult > 1u;
     constexpr u32 kHostKeys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot;
     cmd.input.held_mask &= ~kHostKeys;
     cmd.input.pressed_mask &= ~kHostKeys;
@@ -170,7 +180,7 @@ void Client::Step(Command cmd) {
         return;
     }
     if (single) cmd.frames = 1;
-    if (fast) cmd.frames *= m_sim.options.fast_forward;
+    cmd.frames *= ff_mult;
     RunCommandFrames(cmd, fast, snapshot);
 }
 

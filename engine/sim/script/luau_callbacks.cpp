@@ -104,10 +104,13 @@ template <bool Immediate> int DispatchLuaEvent(lua_State* state) {
         if (host.pending) {
             host.pending->structured_events.push_back({id, std::move(fields), true});
         } else if constexpr (Immediate) {
+            const u64 gen = host.event_handlers_generation;
             if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
-                const auto handlers = it->second;
-                for (const auto& handler : handlers) {
+                const auto& handlers = it->second;
+                for (usize i = 0u; i < handlers.size(); ++i) {
+                    const auto& handler = handlers[i];
                     internal::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
+                    if (host.event_handlers_generation != gen) break;
                 }
             }
             NotifyScriptEventHook(host, id, fields, true);
@@ -132,11 +135,18 @@ template <bool Immediate> int DispatchLuaEvent(lua_State* state) {
         host.pending->events.push_back({id, payload});
         if (host.script_event_hook) host.pending->hook_events.push_back({id, make_hook_fields(), true});
     } else if constexpr (Immediate) {
+        const u64 gen = host.event_handlers_generation;
         if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
-            const auto handlers = it->second;
-            for (const auto& handler : handlers) internal::CallOne(host, handler.mod_id, handler.fn_ref, payload);
+            const auto& handlers = it->second;
+            for (usize i = 0u; i < handlers.size(); ++i) {
+                const auto& handler = handlers[i];
+                internal::CallOne(host, handler.mod_id, handler.fn_ref, payload);
+                if (host.event_handlers_generation != gen) break;
+            }
         }
-        NotifyScriptEventHook(host, id, make_hook_fields(), true);
+        if (host.script_event_hook) {
+            NotifyScriptEventHook(host, id, make_hook_fields(), true);
+        }
     } else {
         host.world.EventsBus().Emit<LuauNamedEvent>(id, payload);
         if (host.script_event_hook) {
@@ -191,9 +201,11 @@ int ScriptOnNthTick(lua_State* state) {
             rt.nth_tick_refs.erase(existing);
         }
         if (!host.pending) {
-            std::erase_if(host.nth_tick_handlers, [&](const Host::NthTickHandlerRef& h) {
-                return h.mod_id == host.current_mod_id && h.interval == interval;
-            });
+            if (std::erase_if(host.nth_tick_handlers, [&](const Host::NthTickHandlerRef& h) {
+                    return h.mod_id == host.current_mod_id && h.interval == interval;
+                }) > 0u) {
+                ++host.nth_tick_generation;
+            }
             host.SyncNthTickSystem();
         }
         return 0;
@@ -216,6 +228,7 @@ int ScriptOnNthTick(lua_State* state) {
             host.nth_tick_handlers, [](const Host::NthTickHandlerRef& a, const Host::NthTickHandlerRef& b) {
                 return std::tie(a.mod_order, a.interval, a.seq) < std::tie(b.mod_order, b.interval, b.seq);
             });
+        ++host.nth_tick_generation;
         host.SyncNthTickSystem();
     }
     return 0;
@@ -555,10 +568,14 @@ namespace sim {
 void LuauHost::Impl::ConnectEvents() {
     if (event_bridge.Active()) return;
     event_bridge = world.EventsBus().Subscribe<LuauNamedEvent>([this](const LuauNamedEvent& event) {
+        const u64 gen = event_handlers_generation;
         const auto it = event_handlers.find(event.name);
         if (it == event_handlers.end()) return;
-        for (const auto& handler : it->second) {
+        const auto& handlers = it->second;
+        for (usize i = 0u; i < handlers.size(); ++i) {
+            const auto& handler = handlers[i];
             internal::CallOne(*this, handler.mod_id, handler.fn_ref, event.payload);
+            if (event_handlers_generation != gen) break;
         }
     });
 }
@@ -567,9 +584,13 @@ void LuauHost::Impl::ConnectStructuredEvents() {
     if (structured_event_bridge.Active()) return;
     structured_event_bridge =
         world.EventsBus().Subscribe<LuauStructuredEvent>([this](const LuauStructuredEvent& event) {
+            const u64 gen = event_handlers_generation;
             if (const auto it = event_handlers.find(event.name); it != event_handlers.end()) {
-                for (const auto& handler : it->second) {
+                const auto& handlers = it->second;
+                for (usize i = 0u; i < handlers.size(); ++i) {
+                    const auto& handler = handlers[i];
                     internal::CallOneStructured(*this, handler.mod_id, handler.fn_ref, event.fields);
+                    if (event_handlers_generation != gen) break;
                 }
             }
             if (event.from_script && script_event_hook) {
@@ -597,14 +618,21 @@ void LuauHost::SetScriptEventHook(ScriptEventHook hook) {
 
 void LuauHost::DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields) {
     if (!m_impl->l || name.empty()) return;
+    const u64 gen = m_impl->event_handlers_generation;
     const auto it = m_impl->event_handlers.find(name);
     if (it == m_impl->event_handlers.end() || it->second.empty()) return;
-    std::vector<std::pair<Str, LuauScalar>> owned;
-    owned.reserve(fields.size());
-    for (const auto& [k, v] : fields) owned.emplace_back(Str(k), v);
-    const auto handlers = it->second;
-    for (const auto& handler : handlers) {
-        internal::CallOneStructured(*m_impl, handler.mod_id, handler.fn_ref, owned);
+    const auto& handlers = it->second;
+    for (usize i = 0u; i < handlers.size(); ++i) {
+        const auto& handler = handlers[i];
+        lua_getref(m_impl->l, handler.fn_ref);
+        lua_createtable(m_impl->l, 0, static_cast<int>(fields.size()));
+        for (const auto& [k, v] : fields) {
+            lua_pushlstring(m_impl->l, k.data(), k.size());
+            internal::PushLuauScalar(m_impl->l, v);
+            lua_rawset(m_impl->l, kLuaTableRawSetIdx);
+        }
+        if (m_impl->CallLuaRef(handler.mod_id, handler.fn_ref, 1, 0) != 0) lua_pop(m_impl->l, 1);
+        if (m_impl->event_handlers_generation != gen) break;
     }
 }
 

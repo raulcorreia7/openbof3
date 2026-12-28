@@ -14,11 +14,13 @@ void InnController::Open(const InnOffer& offer) noexcept {
     m_selected_yes = true;
     m_last_outcome = InnOutcome::None;
     m_last_cost_paid = 0u;
+    m_rest_ticks_remaining = 0u;
     m_status = "Would you like to rest for the night?";
 }
 
 void InnController::Close() noexcept {
     m_mode = InnMode::Closed;
+    m_rest_ticks_remaining = 0u;
 }
 
 u32 InnController::CalculateCost(const InnOffer& offer, const party::PartyRoster& roster) noexcept {
@@ -43,12 +45,12 @@ void InnController::RestoreAllMembers(party::PartyRoster& roster) {
     for (const CharacterId id : roster.reserve_members) restore(id);
 }
 
-InnOutcome InnController::Tick(u32 pressed, party::PartyRoster& roster, party::Inventory& inventory,
+InnOutcome InnController::Tick(u32 repeated, u32 pressed, party::PartyRoster& roster, party::Inventory& inventory,
                                sim::EventBus* bus) {
     if (m_mode == InnMode::Closed) return InnOutcome::None;
 
     if (m_mode == InnMode::Prompt) {
-        if ((pressed & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        if ((repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
             m_selected_yes = !m_selected_yes;
             return InnOutcome::None;
         }
@@ -84,6 +86,7 @@ InnOutcome InnController::Tick(u32 pressed, party::PartyRoster& roster, party::I
             }
             m_last_outcome = InnOutcome::Rested;
             m_status = "The party rested well and recovered fully!";
+            m_rest_ticks_remaining = kRestTransitionTicks;
             m_mode = InnMode::Resting;
             return m_last_outcome;
         }
@@ -91,7 +94,12 @@ InnOutcome InnController::Tick(u32 pressed, party::PartyRoster& roster, party::I
     }
 
     if (m_mode == InnMode::Resting) {
-        m_mode = InnMode::Result;
+        if ((pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u || m_rest_ticks_remaining <= 1u) {
+            m_rest_ticks_remaining = 0u;
+            m_mode = InnMode::Result;
+        } else {
+            --m_rest_ticks_remaining;
+        }
         return m_last_outcome;
     }
 

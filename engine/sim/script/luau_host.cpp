@@ -51,19 +51,18 @@ int LuauSafeRequire(lua_State* l) {
     return 1;
 }
 
-int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name, int argc,
-               Opt<Str>& err_out) {
-    const auto tbl_it = host->host_functions.find(Str(table_name));
-    if (tbl_it == host->host_functions.end()) {
-        err_out = "host table not registered";
-        return -1;
-    }
-    const auto fn_it = tbl_it->second.find(Str(fn_name));
-    if (fn_it == tbl_it->second.end() || !fn_it->second) {
+int HostFnCall(lua_State* state, LuauHost::Impl* host, u32 slot_idx, u32 expected_gen, int argc, Opt<Str>& err_out) {
+    if (host == nullptr || slot_idx >= host->host_fn_slots.size()) {
         err_out = "host function not registered";
         return -1;
     }
-    std::vector<LuauScalar> args;
+    const auto& slot = host->host_fn_slots[slot_idx];
+    if (!slot.alive || slot.generation != expected_gen || !slot.fn) {
+        err_out = "host function not registered";
+        return -1;
+    }
+    constexpr usize kInlineArgs = 8u;
+    core::SmallVector<LuauScalar, kInlineArgs> args;
     args.reserve(static_cast<usize>(argc));
     for (int i = 1; i <= argc; ++i) {
         const int t = lua_type(state, i);
@@ -78,12 +77,14 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
             const char* raw = lua_tolstring(state, i, &len);
             args.emplace_back(Str{raw, len});
         } else {
-            err_out = Str("host function '") + Str(table_name) + "." + Str(fn_name) +
+            err_out = Str("host function '") + slot.table_name + "." + slot.fn_name +
                       "' expects nil, boolean, number, or string arguments";
             return -1;
         }
     }
-    auto res = fn_it->second(host->current_mod_id, args);
+    // Copy callable in case the host function re-entrantly modifies host_fn_slots.
+    const LuauHostFn fn = slot.fn;
+    auto res = fn(host->current_mod_id, Span<const LuauScalar>{args.data(), args.size()});
     if (!res) {
         err_out = res.error().empty() ? Str("host function failed") : std::move(res.error());
         return -1;
@@ -98,16 +99,14 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
 
 int HostFunctionTrampoline(lua_State* state) {
     auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
-    constexpr int kUpvalueTableIndex = 2;
-    constexpr int kUpvalueFnIndex = 3;
+    constexpr int kUpvalueSlotIndex = 2;
+    constexpr int kUpvalueGenIndex = 3;
     constexpr usize kErrorBufBytes = 512u;
-    usize tlen = 0;
-    const char* tname = lua_tolstring(state, lua_upvalueindex(kUpvalueTableIndex), &tlen);
-    usize flen = 0;
-    const char* fname = lua_tolstring(state, lua_upvalueindex(kUpvalueFnIndex), &flen);
+    const u32 slot_idx = static_cast<u32>(lua_tounsigned(state, lua_upvalueindex(kUpvalueSlotIndex)));
+    const u32 expected_gen = static_cast<u32>(lua_tounsigned(state, lua_upvalueindex(kUpvalueGenIndex)));
     const int argc = lua_gettop(state);
     Opt<Str> err_out;
-    const int nret = HostFnCall(state, host, StrView{tname, tlen}, StrView{fname, flen}, argc, err_out);
+    const int nret = HostFnCall(state, host, slot_idx, expected_gen, argc, err_out);
     if (nret >= 0) return nret;
     char stack_buf[kErrorBufBytes];
     {
@@ -120,12 +119,12 @@ int HostFunctionTrampoline(lua_State* state) {
     luaL_error(state, "%s", stack_buf);
 }
 
-void PushHostClosure(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name) {
+void PushHostClosure(lua_State* state, LuauHost::Impl* host, u32 slot_idx, u32 generation, StrView fn_name) {
     constexpr int kUpvalueCount = 3;
     const Str fn_debug_name{fn_name};
     lua_pushlightuserdata(state, host);
-    lua_pushlstring(state, table_name.data(), table_name.size());
-    lua_pushlstring(state, fn_name.data(), fn_name.size());
+    lua_pushunsigned(state, slot_idx);
+    lua_pushunsigned(state, generation);
     lua_pushcclosure(state, &HostFunctionTrampoline, fn_debug_name.c_str(), kUpvalueCount);
 }
 
@@ -171,6 +170,7 @@ void LuauHost::Impl::ClearControls() {
         nth_tick_system_registered = false;
     }
     nth_tick_handlers.clear();
+    ++nth_tick_generation;
     remote_interfaces.clear();
     commands.clear();
     gui_tree.ClearAll();
@@ -188,7 +188,9 @@ void LuauHost::Impl::ClearControls() {
         UnrefModRuntime(rt);
     }
     event_handlers.clear();
+    ++event_handlers_generation;
     system_wrappers.clear();
+    flat_wrap_chains.clear();
     mods.clear();
     rule_errors.clear();
 }
@@ -213,8 +215,9 @@ void LuauHost::Impl::SyncNthTickSystem() {
 
 void LuauHost::Impl::DispatchNthTick(u64 tick) {
     if (!l || nth_tick_handlers.empty()) return;
-    const auto snapshot = nth_tick_handlers;
-    for (const NthTickHandlerRef& h : snapshot) {
+    const u64 gen = nth_tick_generation;
+    for (usize i = 0u; i < nth_tick_handlers.size(); ++i) {
+        const NthTickHandlerRef& h = nth_tick_handlers[i];
         if (h.interval == 0u || (tick % h.interval) != 0u) continue;
         lua_getref(l, h.fn_ref);
         lua_createtable(l, 0, 2);
@@ -229,6 +232,7 @@ void LuauHost::Impl::DispatchNthTick(u64 tick) {
             }
             lua_pop(l, 1);
         }
+        if (nth_tick_generation != gen) break;
     }
 }
 
@@ -257,16 +261,21 @@ void LuauHost::Impl::AddEventHandler(StrID event_id, EventHandlerRef handler) {
                (existing.mod_order == handler.mod_order && existing.seq > handler.seq);
     });
     list.insert(pos, std::move(handler));
+    ++event_handlers_generation;
 }
 
 void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     const StrID owner{mod_id};
     const StrID wrap_owner{"__luau_wrap__"};
     for (auto it = system_wrappers.begin(); it != system_wrappers.end();) {
-        std::erase_if(it->second, [mod_id](const SystemWrapperRef& w) { return w.mod_id == mod_id; });
+        const StrID sys_id = it->first;
+        const usize erased =
+            std::erase_if(it->second, [mod_id](const SystemWrapperRef& w) { return w.mod_id == mod_id; });
         if (it->second.empty()) {
             it = system_wrappers.erase(it);
+            flat_wrap_chains.erase(sys_id);
         } else {
+            if (erased > 0u) RebuildFlatWrapChain(sys_id);
             ++it;
         }
     }
@@ -298,14 +307,18 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     }
 
     for (auto it = event_handlers.begin(); it != event_handlers.end();) {
-        std::erase_if(it->second, [mod_id](const EventHandlerRef& h) { return h.mod_id == mod_id; });
+        const usize erased =
+            std::erase_if(it->second, [mod_id](const EventHandlerRef& h) { return h.mod_id == mod_id; });
+        if (erased > 0u) ++event_handlers_generation;
         if (it->second.empty()) {
             it = event_handlers.erase(it);
         } else {
             ++it;
         }
     }
-    std::erase_if(nth_tick_handlers, [mod_id](const NthTickHandlerRef& h) { return h.mod_id == mod_id; });
+    if (std::erase_if(nth_tick_handlers, [mod_id](const NthTickHandlerRef& h) { return h.mod_id == mod_id; }) > 0u) {
+        ++nth_tick_generation;
+    }
     SyncNthTickSystem();
 }
 
@@ -380,8 +393,41 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
         std::ranges::sort(nth_tick_handlers, [](const NthTickHandlerRef& a, const NthTickHandlerRef& b) {
             return std::tie(a.mod_order, a.interval, a.seq) < std::tie(b.mod_order, b.interval, b.seq);
         });
+        ++nth_tick_generation;
         SyncNthTickSystem();
     }
+}
+
+std::pair<u32, u32> LuauHost::Impl::EnsureHostFnSlot(StrView table_name, StrView fn_name, const LuauHostFn& fn,
+                                                     bool bump_generation) {
+    const Str tkey(table_name);
+    const Str fkey(fn_name);
+    auto& tbl_slots = host_fn_slot_index[tkey];
+    if (const auto it = tbl_slots.find(fkey); it != tbl_slots.end()) {
+        const u32 idx = it->second;
+        HostFnSlot& slot = host_fn_slots[idx];
+        if (bump_generation || !slot.alive) {
+            slot.generation = (slot.generation + 1u == 0u) ? 1u : (slot.generation + 1u);
+        }
+        slot.fn = fn;
+        slot.alive = true;
+        return {idx, slot.generation};
+    }
+    const auto idx = static_cast<u32>(host_fn_slots.size());
+    host_fn_slots.push_back(HostFnSlot{tkey, fkey, fn, 1u, true});
+    tbl_slots.emplace(fkey, idx);
+    return {idx, 1u};
+}
+
+void LuauHost::Impl::RetireHostFnSlot(StrView table_name, StrView fn_name) {
+    const auto tit = host_fn_slot_index.find(Str(table_name));
+    if (tit == host_fn_slot_index.end()) return;
+    const auto fit = tit->second.find(Str(fn_name));
+    if (fit == tit->second.end()) return;
+    HostFnSlot& slot = host_fn_slots[fit->second];
+    slot.fn = {};
+    slot.alive = false;
+    slot.generation = (slot.generation + 1u == 0u) ? 1u : (slot.generation + 1u);
 }
 
 void LuauHost::Impl::AttachHostTables(int env_ref) {
@@ -392,7 +438,8 @@ void LuauHost::Impl::AttachHostTables(int env_ref) {
         lua_createtable(l, 0, static_cast<int>(funcs.size()));
         for (const auto& [fn_name, fn] : funcs) {
             if (!fn) continue;
-            PushHostClosure(l, this, table_name, fn_name);
+            const auto [slot_idx, gen] = EnsureHostFnSlot(table_name, fn_name, fn, false);
+            PushHostClosure(l, this, slot_idx, gen, fn_name);
             lua_setfield(l, -2, fn_name.c_str());
         }
         lua_setreadonly(l, -1, 1);
@@ -407,6 +454,17 @@ void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
     const Str fkey(fn_name);
     const auto tit = host_functions.find(tkey);
     const bool present = tit != host_functions.end() && tit->second.contains(fkey);
+    u32 slot_idx = 0u;
+    u32 slot_gen = 0u;
+    if (present) {
+        const auto sit = host_fn_slot_index.find(tkey);
+        if (sit != host_fn_slot_index.end()) {
+            if (const auto fit = sit->second.find(fkey); fit != sit->second.end()) {
+                slot_idx = fit->second;
+                slot_gen = host_fn_slots[slot_idx].generation;
+            }
+        }
+    }
     for (auto& [_, rt] : mods) {
         if (rt.env_ref == LUA_NOREF) continue;
         lua_getref(l, rt.env_ref);
@@ -425,7 +483,7 @@ void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
             lua_setreadonly(l, -1, 0);
         }
         if (present) {
-            PushHostClosure(l, this, tkey, fkey);
+            PushHostClosure(l, this, slot_idx, slot_gen, fkey);
         } else {
             lua_pushnil(l);
         }
@@ -505,7 +563,9 @@ void LuauHost::RegisterHostFunction(StrView table_name, StrView fn_name, LuauHos
             it->second.erase(fkey);
             if (it->second.empty()) m_impl->host_functions.erase(it);
         }
+        m_impl->RetireHostFnSlot(table_name, fn_name);
     } else {
+        (void)m_impl->EnsureHostFnSlot(table_name, fn_name, fn, true);
         m_impl->host_functions[tkey][fkey] = std::move(fn);
     }
     m_impl->InstallHostFunction(table_name, fn_name);

@@ -165,6 +165,16 @@ struct WeatherParticleVertex {
     f32 emissive = 0.0f;
 };
 
+struct QuadEmitSpec {
+    Vec2 center{};
+    Vec2 half_size{};
+    Vec2 dir{1.0f, 0.0f};
+    Vec3 rgb{1.0f, 1.0f, 1.0f};
+    f32 alpha = 1.0f;
+    f32 kind = 0.0f;
+    f32 emissive = 0.0f;
+};
+
 struct ParticleLight {
     u32 id = 0u;
     LightSpace space = LightSpace::Screen;

@@ -206,20 +206,33 @@ void PhaseScheduler::Tick(f64 dt, EventQueue* events) {
     if (m_ticking) throw std::logic_error("Cannot run a nested simulation tick");
     auto guard = core::raii::MakeScopeExit([this] { FinishTick(); });
     m_ticking = true;
+    bool may_have_events = (events != nullptr);
     for (usize p = 0; p < kPhaseCount; ++p) {
         auto& list = m_phases[p];
+        if (list.empty()) {
+            if (may_have_events) {
+                events->Flush();
+                may_have_events = false;
+            }
+            continue;
+        }
         if (m_dirty[p]) {
             std::ranges::sort(list, [](const SystemEntry& a, const SystemEntry& b) {
                 return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
             });
             m_dirty[p] = false;
         }
+        bool ran_any = false;
         for (const auto& entry : list) {
             if (!entry.enabled) continue;
             const auto& fn = entry.replacement ? *entry.replacement : entry.fn;
             fn(dt);
+            ran_any = true;
         }
-        if (events) events->Flush();
+        if (events && (may_have_events || ran_any)) {
+            events->Flush();
+            may_have_events = false;
+        }
     }
 }
 

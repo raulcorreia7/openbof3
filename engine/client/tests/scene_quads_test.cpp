@@ -1,3 +1,4 @@
+#include <engine/client/render/visual_fx.hpp>
 #include <engine/client/shader_library.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/vfs/mount.hpp>
@@ -802,6 +803,287 @@ budget_ms = 1.5
 )");
     CHECK_FALSE(over_total.has_value());
     CHECK(over_total.error() == PostPassValidationError::BudgetExceeded);
+}
+
+TEST_CASE("renderer: owned scene_color cache skips static HDR re-render while UI redraws and invalidates cleanly") {
+    Renderer renderer;
+    if (!renderer.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (renderer.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(renderer.Caps())) return;
+
+    Hd2dPostConfig post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    post.bloom.enabled = true;
+    renderer.SetPostConfig(post);
+
+    RenderFrameOutput frame{};
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 8.0f;
+    frame.camera.focal_length = 1.6f;
+    frame.camera.near_plane = 0.5f;
+    frame.camera.far_plane = 100.0f;
+    frame.environment.hd_lighting = true;
+    SceneSprite sp{};
+    sp.position = {0.0f, 0.0f, 0.0f};
+    sp.size = {1.0f, 1.0f};
+    frame.world_sprites.push_back(sp);
+    frame.quads.push_back(RenderQuad2D{
+        .x = 0.05f,
+        .y = 0.05f,
+        .w = 0.20f,
+        .h = 0.12f,
+        .rgba = Vec4{0.2f, 0.4f, 0.9f, 0.95f},
+        .layer = kUiOverlayMinLayer,
+        .blend = BlendMode::Alpha,
+    });
+
+    // Frame 1: initial HDR render populates owned scene_color (miss).
+    REQUIRE(renderer.Draw(frame, 320u, 240u));
+    const u64 misses_after_1 = renderer.SceneColorCacheMisses();
+    const u64 hits_after_1 = renderer.SceneColorCacheHits();
+    CHECK(misses_after_1 == 1u);
+    CHECK(hits_after_1 == 0u);
+
+    // Frame 2: static world with CHANGED UI quad -> skips HDR/bloom re-render (cache HIT) while UI redraws & presents.
+    frame.quads[0].x = 0.25f;
+    frame.quads[0].rgba = Vec4{0.9f, 0.2f, 0.2f, 0.95f};
+    REQUIRE(renderer.Draw(frame, 320u, 240u));
+    CHECK(renderer.SceneColorCacheHits() == 1u);
+    CHECK(renderer.SceneColorCacheMisses() == 1u);
+
+    // Frame 3: moving FX (active combat motif particles / impact pulse) invalidates cache.
+    const VisualViewportCoord anchor = renderer.VisualFx().MapScreen(160.0f, 120.0f);
+    const VisualMotifDesc motif = MakeCombatMotif(CombatMotifId::FireBurst, CombatMotifParams{.anchor = anchor});
+    CHECK(renderer.VisualFx().Dispatch(motif, renderer.WeatherParticles()).emitted_particles > 0u);
+    REQUIRE(renderer.Draw(frame, 320u, 240u));
+    CHECK(renderer.SceneColorCacheMisses() == 2u);
+
+    // Clear FX, settle static frame, then verify resize and ReloadShaders both invalidate cache.
+    renderer.VisualFx().Reset();
+    renderer.WeatherParticles().Clear();
+    REQUIRE(renderer.Draw(frame, 320u, 240u));
+    const u64 misses_settled = renderer.SceneColorCacheMisses();
+    REQUIRE(renderer.Draw(frame, 320u, 240u));
+    CHECK(renderer.SceneColorCacheHits() >= 2u);
+
+    REQUIRE(renderer.Draw(frame, 640u, 480u));
+    CHECK(renderer.SceneColorCacheMisses() == misses_settled + 1u);
+
+    REQUIRE(renderer.ReloadShaders());
+    REQUIRE(renderer.Draw(frame, 640u, 480u));
+    CHECK(renderer.SceneColorCacheMisses() == misses_settled + 2u);
+}
+
+TEST_CASE(
+    "display_layout: 4:3 zero-overscan UI isolation and ScreenToLogical match across direct and offscreen paths") {
+    DisplayInput wide169{};
+    wide169.drawable_width = 1280;
+    wide169.drawable_height = 720;
+    wide169.logical_width = 1280;
+    wide169.logical_height = 720;
+
+    // Direct 16:9 path (uses_offscreen_target == false) vs pillarboxed 4:3 offscreen path (uses_offscreen_target ==
+    // true).
+    const ViewportPlan direct_plan =
+        ResolveViewportPlan(wide169, DisplayConfig{.aspect_mode = DisplayAspectMode::Auto});
+    const ViewportPlan offscreen_plan =
+        ResolveViewportPlan(wide169, DisplayConfig{.aspect_mode = DisplayAspectMode::Classic4x3});
+    CHECK_FALSE(direct_plan.uses_offscreen_target);
+    CHECK(offscreen_plan.uses_offscreen_target);
+
+    const UiIsolationPlan iso_direct = ResolveUiIsolationPlan(direct_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    const UiIsolationPlan iso_offscreen =
+        ResolveUiIsolationPlan(offscreen_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    CHECK(iso_direct.zero_overscan);
+    CHECK(iso_offscreen.zero_overscan);
+    CHECK(iso_direct.logical_size == UVec2{320u, 240u});
+    CHECK(iso_offscreen.logical_size == UVec2{320u, 240u});
+    CHECK(iso_direct.active_rect == DisplayRectPx{160, 0, 960, 720});
+    CHECK(iso_offscreen.active_rect == DisplayRectPx{160, 0, 960, 720});
+
+    // Center, top-left of 4:3 region, and left pillarbox margin map identically across direct & offscreen paths.
+    const LogicalHitCoord center_direct =
+        ScreenToLogical(Vec2{640.0f, 360.0f}, direct_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    const LogicalHitCoord center_off =
+        ScreenToLogical(Vec2{640.0f, 360.0f}, offscreen_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    CHECK(center_direct.inside);
+    CHECK(center_off.inside);
+    CHECK(center_direct.logical.x == doctest::Approx(160.0f));
+    CHECK(center_direct.logical.y == doctest::Approx(120.0f));
+    CHECK(center_off.logical.x == doctest::Approx(center_direct.logical.x));
+    CHECK(center_off.logical.y == doctest::Approx(center_direct.logical.y));
+
+    const LogicalHitCoord corner_direct =
+        ScreenToLogical(Vec2{160.0f, 0.0f}, direct_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    CHECK(corner_direct.inside);
+    CHECK(corner_direct.logical.x == doctest::Approx(0.0f));
+    CHECK(corner_direct.logical.y == doctest::Approx(0.0f));
+
+    const LogicalHitCoord margin_hit =
+        ScreenToLogical(Vec2{80.0f, 360.0f}, direct_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    CHECK_FALSE(margin_hit.inside);
+
+    // Round-trip LogicalToScreen -> ScreenToLogical is exact.
+    const Vec2 logical_pt{240.0f, 180.0f};
+    const Vec2 screen_pt = LogicalToScreen(logical_pt, iso_direct.active_rect, Vec2{320.0f, 240.0f});
+    const LogicalHitCoord roundtrip =
+        ScreenToLogical(screen_pt, offscreen_plan, UiIsolationMode::Classic4x3ZeroOverscan);
+    CHECK(roundtrip.inside);
+    CHECK(roundtrip.logical.x == doctest::Approx(logical_pt.x));
+    CHECK(roundtrip.logical.y == doctest::Approx(logical_pt.y));
+}
+
+TEST_CASE("visual_fx: all 25 animated combat motifs, 3 local lights, and 6 shadow casters wire into Scene") {
+    VisualFxSystem fx;
+    fx.SetViewportSize(320.0f, 240.0f);
+    WeatherParticlePool pool;
+    pool.Seed(99u);
+
+    const VisualViewportCoord origin = fx.MapScreen(90.0f, 140.0f);
+    const VisualViewportCoord anchor = fx.MapScreen(210.0f, 110.0f);
+
+    // Exercise all 25 combat motifs and verify each emits animated particles with distinct names.
+    for (u8 i = 0u; i < kCombatMotifCount; ++i) {
+        const auto id = static_cast<CombatMotifId>(i);
+        CHECK_FALSE(CombatMotifName(id).empty());
+        pool.Clear();
+        const VisualMotifDesc motif = MakeCombatMotif(id, CombatMotifParams{
+                                                              .anchor = anchor,
+                                                              .origin = origin,
+                                                              .level = 2,
+                                                              .intensity = 1.0f,
+                                                              .pigment_hint = static_cast<u8>(i % 4u),
+                                                              .has_trajectory = true,
+                                                          });
+        CHECK(motif.kind == VisualMotifKind::CombatProcedural);
+        CHECK(motif.primary.animated_lifetime);
+        CHECK(motif.emit_primary);
+        CHECK(motif.emit_secondary);
+        const VisualDispatchResult res = fx.Dispatch(motif, pool);
+        CHECK(res.emitted_particles > 0u);
+    }
+
+    // Submit 3 local lights + 6 pose-following shadow casters + active weather particles into Scene::AppendFxGeometry.
+    fx.Reset();
+    pool.Clear();
+    for (u32 i = 0u; i < kMaxLocalLightSlots; ++i) {
+        CHECK(fx.SubmitLocalLight(LocalLightSlot{.position = Vec3{40.0f * static_cast<f32>(i + 1u), 100.0f, 0.0f},
+                                                 .radius = 48.0f,
+                                                 .linear_color = Vec3{1.0f, 0.7f, 0.3f},
+                                                 .intensity = 0.25f + 0.1f * static_cast<f32>(i),
+                                                 .source_id = i + 1u,
+                                                 .active = true}));
+    }
+    for (u32 i = 0u; i < kMaxShadowCasterSlots; ++i) {
+        CHECK(fx.SubmitShadowCaster(ShadowCasterDesc{.anchor_pos = Vec3{30.0f * static_cast<f32>(i + 1u), 120.0f, 0.0f},
+                                                     .foot_pos = Vec3{30.0f * static_cast<f32>(i + 1u), 128.0f, 0.0f},
+                                                     .radius = 12.0f,
+                                                     .opacity = 0.8f,
+                                                     .entity_id = 100u + i,
+                                                     .active = true}));
+    }
+    CHECK(fx.ActiveLocalLightCount() == kMaxLocalLightSlots);
+    CHECK(fx.ActiveShadowCasterCount() == kMaxShadowCasterSlots);
+
+    (void)fx.Dispatch(MakeCombatMotif(CombatMotifId::ThunderStrike, CombatMotifParams{.anchor = anchor}), pool);
+    pool.Step(0.05f, WeatherPreset::Clear);
+
+    Scene scene;
+    scene.AppendFxGeometry(fx, pool, UVec2{320u, 240u});
+    CHECK(scene.local_lights.count == kSceneMaxLocalLights);
+    CHECK(scene.quad_vertices.size() >= kMaxShadowCasterSlots * core::kQuadVertexCount);
+    CHECK_FALSE(scene.batches.empty());
+}
+
+TEST_CASE("interpolation: translucent scrolling-UV surface wrap continuity and skip_motion_interp opt-out") {
+    // Translucent scrolling-UV waterfall wrapping across the 1.0 -> 0.0 seam interpolates smoothly forward.
+    const ScrollingSurfaceState prev_uv{
+        .position = Vec3{0.0f, 0.0f, 0.0f},
+        .uv_offset = Vec2{0.90f, 0.20f},
+        .alpha = 0.60f,
+        .cut_epoch = 1u,
+        .translucent = true,
+        .skip_motion_interp = false,
+    };
+    const ScrollingSurfaceState curr_uv{
+        .position = Vec3{2.0f, 0.0f, 0.0f},
+        .uv_offset = Vec2{0.10f, 0.40f},
+        .alpha = 0.80f,
+        .cut_epoch = 1u,
+        .translucent = true,
+        .skip_motion_interp = false,
+    };
+    const ScrollingSurfaceState mid_uv = InterpolateScrollingSurface(prev_uv, curr_uv, false, 0.5f);
+    CHECK(mid_uv.position.x == doctest::Approx(1.0f));
+    CHECK(mid_uv.uv_offset.x == doctest::Approx(0.0f).epsilon(1e-4f));
+    CHECK(mid_uv.uv_offset.y == doctest::Approx(0.30f));
+    CHECK(mid_uv.alpha == doctest::Approx(0.70f));
+
+    // Explicit skip_motion_interp snaps directly to curr without blending position or UVs.
+    ScrollingSurfaceState opt_out_uv = curr_uv;
+    opt_out_uv.skip_motion_interp = true;
+    const ScrollingSurfaceState snapped_uv = InterpolateScrollingSurface(prev_uv, opt_out_uv, false, 0.25f);
+    CHECK(snapped_uv.position.x == doctest::Approx(2.0f));
+    CHECK(snapped_uv.uv_offset.x == doctest::Approx(0.10f));
+    CHECK(snapped_uv.uv_offset.y == doctest::Approx(0.40f));
+
+    // SpriteCelState and PoseTrack honor skip_motion_interp persistently (without clearing the opt-out flag).
+    const SpriteCelState sp_prev{Vec3{0.0f, 0.0f, 0.0f}, Vec2{1.0f, 1.0f}, 1u, false, false, 1u, false};
+    const SpriteCelState sp_curr{Vec3{10.0f, 0.0f, 0.0f}, Vec2{2.0f, 2.0f}, 2u, true, false, 1u, true};
+    const SpriteCelState sp_snapped = InterpolateSpriteCel(sp_prev, sp_curr, false, 0.25f);
+    CHECK(sp_snapped.position.x == doctest::Approx(10.0f));
+    CHECK(sp_snapped.cel_index == 2u);
+    CHECK(sp_snapped.skip_motion_interp);
+
+    std::array<PoseTrack, 1> tracks{PoseTrack{
+        .id = 7u,
+        .prev = TransformPose{Vec3{0.0f, 0.0f, 0.0f}},
+        .curr = TransformPose{Vec3{20.0f, 0.0f, 0.0f}},
+        .teleported = false,
+        .skip_motion_interp = true,
+    }};
+    std::array<PresentedPose, 1> out_poses{};
+    const auto presented = PresentInterpolated(tracks, 0.5, out_poses, true);
+    REQUIRE(presented.size() == 1u);
+    CHECK(presented[0].pose.position.x == doctest::Approx(20.0f));
+    CHECK(tracks[0].skip_motion_interp);
+}
+
+TEST_CASE("scene: static-triangle dirty generation bit skips redundant hashing while preserving texture validation") {
+    Scene scene;
+    std::array<Texture, 1u> textures{};
+    textures[0].handle = TextureHandle{kFirstTextureSlot, 1u};
+
+    RenderFrameOutput frame;
+    frame.images.push_back({0.0f, 0.0f, 0.0f, 0.0f, kImagePixelsWide, kImagePixelsHigh, {}, kLayerBackground});
+    RenderTriangle terrain{};
+    terrain.a = {0.0f, 0.0f};
+    terrain.b = {1.0f, 0.0f};
+    terrain.c = {0.0f, 1.0f};
+    terrain.rgba = Vec4{1.0f};
+    terrain.layer = kLayerStatic;
+    terrain.texture = kFirstTextureSlot;
+    frame.triangles.push_back(terrain);
+
+    // Frame 1 hashes & builds static cache.
+    REQUIRE(scene.Geometry(frame, textures));
+    CHECK(scene.static_vb_dirty);
+    CHECK(scene.static_hash_skips == 0u);
+
+    // Frame 2 with clean generation bit skips 120 B/tri hashing.
+    REQUIRE(scene.Geometry(frame, textures));
+    CHECK_FALSE(scene.static_vb_dirty);
+    CHECK(scene.static_hash_skips == 1u);
+
+    // Out-of-bounds texture index MUST still be rejected on fast path!
+    RenderFrameOutput bad_frame = frame;
+    bad_frame.triangles[0].texture = 99u;
+    CHECK_FALSE(scene.Geometry(bad_frame, textures));
+
+    // Replacing texture handle generation invalidates fast path and rebuilds static batch handle.
+    textures[0].handle = TextureHandle{kFirstTextureSlot, 2u};
+    REQUIRE(scene.Geometry(frame, textures));
+    CHECK(scene.static_vb_dirty);
+    CHECK(scene.static_batches[0].image == textures[0].handle);
 }
 
 } // namespace

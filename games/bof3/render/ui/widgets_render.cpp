@@ -110,19 +110,32 @@ void RenderDialogueChoices(const RetailUiPresenter& presenter, UiDrawBatch& out,
 void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
                             WindowSkin skin, const SkinPalette& pal, const GameContent& content, const Item& item,
                             const party::PartyRoster& roster, const party::Inventory& inventory, u32 viewport_w,
-                            u32 viewport_h) {
+                            u32 viewport_h, u32 tick) {
     constexpr ChromeRect kPreviewRect{214.0f, 62.0f, 86.0f, 62.0f};
-    constexpr f32 kSmallFontPx = 7.5f;
-    constexpr f32 kTextX = 220.0f;
-    constexpr f32 kStartY = 68.0f;
-    constexpr f32 kStepY = 16.0f;
+    constexpr f32 kSmallFontPx = 6.5f;
+    constexpr f32 kTextX = 219.0f;
+    constexpr f32 kStartY = 67.0f;
+    constexpr f32 kStepY = 18.0f;
+    constexpr f32 kDeltaStepX = 20.0f;
     constexpr usize kMaxPreviewMembers = 3u;
     constexpr u32 kMaxCharBit = 32u;
+    constexpr u32 kScrollPeriodTicks = 120u;
+    constexpr sdk::ColorRGBA kStatUpColor{0.35f, 0.96f, 0.48f, 1.0f};
+    constexpr sdk::ColorRGBA kStatDownColor{0.96f, 0.36f, 0.36f, 1.0f};
     presenter.DrawWindow(out, skin, c, kPreviewRect, kDefaultWindowLayer + 1u);
     const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(item.slot, 5u));
-    const usize count = std::min(roster.active_members.size(), kMaxPreviewMembers);
+    const usize total = roster.active_members.size();
+    const usize pages = total > kMaxPreviewMembers ? ((total + kMaxPreviewMembers - 1u) / kMaxPreviewMembers) : 1u;
+    const usize page = pages > 1u ? ((tick / kScrollPeriodTicks) % pages) : 0u;
+    const usize start = page * kMaxPreviewMembers;
+    const usize count = std::min(total - start, kMaxPreviewMembers);
+    const auto color_for = [&](i64 val) noexcept -> sdk::ColorRGBA {
+        if (val > 0) return kStatUpColor;
+        if (val < 0) return kStatDownColor;
+        return pal.text;
+    };
     for (usize i = 0u; i < count; ++i) {
-        const CharacterId m = roster.active_members[i];
+        const CharacterId m = roster.active_members[start + i];
         const auto* ch = roster.Find(m);
         if (ch == nullptr) continue;
         StrView name = ch->identity.name[0] != '\0' ? StrView{ch->identity.name.data()} : StrView{"Ryu"};
@@ -135,31 +148,45 @@ void RenderShopEquipPreview(const RetailUiPresenter& presenter, UiDrawBatch& out
             continue;
         }
         const auto d = menu::CampMenu::PreviewEquipDelta(roster, m, item, slot, &content, &inventory);
-        const sdk::ColorRGBA col = (d.power + d.defense) > 0 ? kBattleHpColor : pal.text;
-        (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx,
-                                 FormatStack("{} P{:+d} D{:+d}", name, d.power, d.defense).View(), col,
+        (void)presenter.DrawText(out, c, kTextX, ry, kSmallFontPx, name, pal.accent, kDefaultTextLayer + 1u, viewport_w,
+                                 viewport_h);
+        const f32 dy = ry + 8.0f;
+        (void)presenter.DrawText(out, c, kTextX, dy, kSmallFontPx, FormatStack("P{:+d}", d.power).View(),
+                                 color_for(d.power), kDefaultTextLayer + 1u, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kTextX + kDeltaStepX, dy, kSmallFontPx,
+                                 FormatStack("D{:+d}", d.defense).View(), color_for(d.defense), kDefaultTextLayer + 1u,
+                                 viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kTextX + kDeltaStepX * 2.0f, dy, kSmallFontPx,
+                                 FormatStack("A{:+d}", d.agility).View(), color_for(d.agility), kDefaultTextLayer + 1u,
+                                 viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, kTextX + kDeltaStepX * 3.0f, dy, kSmallFontPx,
+                                 FormatStack("I{:+d}", d.intelligence).View(), color_for(d.intelligence),
                                  kDefaultTextLayer + 1u, viewport_w, viewport_h);
+    }
+    if (pages > 1u) {
+        (void)presenter.DrawText(out, c, 282.0f, 65.0f, 6.0f, FormatStack("{}/{}", page + 1u, pages).View(), pal.accent,
+                                 kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
 }
 
 void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
                                   WindowSkin skin, const SkinPalette& pal, menu::ShopMode mode, i64 unit_price,
                                   u32 quantity, bool confirm_yes, u32 tick, u32 viewport_w, u32 viewport_h) {
-    constexpr f32 kFontPx = 10.0f;
-    constexpr f32 kCursorPx = 9.0f;
+    constexpr f32 kFontPx = 9.0f;
+    constexpr f32 kCursorPx = 8.0f;
     constexpr f32 kQtyTextX = 220.0f;
-    constexpr f32 kQtyLabelY = 70.0f;
-    constexpr f32 kQtyTotalY = 88.0f;
+    constexpr f32 kQtyLabelY = 133.0f;
+    constexpr f32 kQtyTotalY = 148.0f;
     constexpr f32 kConfirmCursorX = 218.0f;
-    constexpr f32 kConfirmYesCursorY = 133.0f;
-    constexpr f32 kConfirmNoCursorY = 147.0f;
-    constexpr f32 kConfirmTextX = 238.0f;
-    constexpr f32 kConfirmYesTextY = 132.0f;
-    constexpr f32 kConfirmNoTextY = 146.0f;
+    constexpr f32 kConfirmYesCursorY = 174.0f;
+    constexpr f32 kConfirmNoCursorY = 186.0f;
+    constexpr f32 kConfirmTextX = 236.0f;
+    constexpr f32 kConfirmYesTextY = 173.0f;
+    constexpr f32 kConfirmNoTextY = 185.0f;
     constexpr u32 kConfirmLayerOffset = 3u;
 
     if (mode == menu::ShopMode::Quantity || mode == menu::ShopMode::Confirm) {
-        constexpr ChromeRect kQtyRect{214.0f, 62.0f, 86.0f, 56.0f};
+        constexpr ChromeRect kQtyRect{214.0f, 128.0f, 86.0f, 38.0f};
         presenter.DrawWindow(out, skin, c, kQtyRect, kDefaultWindowLayer + 2u);
         (void)presenter.DrawText(out, c, kQtyTextX, kQtyLabelY, kFontPx, FormatStack("Qty {}", quantity).View(),
                                  pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
@@ -168,7 +195,7 @@ void RenderShopQuantityAndConfirm(const RetailUiPresenter& presenter, UiDrawBatc
                                  kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
     if (mode == menu::ShopMode::Confirm) {
-        constexpr ChromeRect kConfirmRect{214.0f, 126.0f, 86.0f, 40.0f};
+        constexpr ChromeRect kConfirmRect{214.0f, 170.0f, 86.0f, 30.0f};
         presenter.DrawWindow(out, skin, c, kConfirmRect, kDefaultWindowLayer + kConfirmLayerOffset);
         presenter.DrawHandCursor(out, c, kConfirmCursorX, confirm_yes ? kConfirmYesCursorY : kConfirmNoCursorY,
                                  kCursorPx, tick, kDefaultCursorLayer + kConfirmLayerOffset);
@@ -248,7 +275,7 @@ void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& 
     constexpr f32 kSmallFontPx = 7.5f;
     constexpr f32 kEntryFontPx = 9.0f;
     constexpr f32 kSubmenuX = 20.0f;
-    constexpr f32 kSubmenuY = 92.0f;
+    constexpr f32 kSubmenuMinY = 42.0f;
     constexpr f32 kSubmenuW = 148.0f;
     constexpr f32 kSubmenuBaseH = 20.0f;
     constexpr f32 kSubmenuTitlePadX = 8.0f;
@@ -257,25 +284,39 @@ void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& 
     constexpr f32 kSubmenuRowH = 14.0f;
     constexpr f32 kSubmenuTextOffsetX = 22.0f;
     constexpr usize kMaxSubmenuRows = 6u;
+    constexpr usize kCardsPerRow = 3u;
+    constexpr f32 kCardY = 202.0f;
+    constexpr f32 kCardRowStep = 26.0f;
+    constexpr sdk::ColorRGBA kDisabledSpellColor{0.58f, 0.58f, 0.64f, 0.78f};
 
-    const usize visible = std::min(hud.submenu.entries.size(), kMaxSubmenuRows);
+    const usize card_rows = std::max<usize>(1u, (hud.party.size() + kCardsPerRow - 1u) / kCardsPerRow);
+    const f32 top_card_y = kCardY - static_cast<f32>(card_rows - 1u) * kCardRowStep;
+    const f32 max_bottom_y = top_card_y - 6.0f;
+    const f32 max_h = std::max(kSubmenuBaseH + kSubmenuRowH, max_bottom_y - kSubmenuMinY);
+    const auto fit_rows = static_cast<usize>(std::max(1.0f, (max_h - kSubmenuBaseH) / kSubmenuRowH));
+    const usize visible_cap = std::min(kMaxSubmenuRows, fit_rows);
+    const usize visible = std::min(hud.submenu.entries.size(), visible_cap);
     const f32 h = kSubmenuBaseH + static_cast<f32>(std::max<usize>(1u, visible)) * kSubmenuRowH;
-    presenter.DrawWindow(out, skin, c, {kSubmenuX, kSubmenuY, kSubmenuW, h}, kDefaultWindowLayer + 2u);
+    const f32 submenu_y = std::max(kSubmenuMinY, max_bottom_y - h);
+    presenter.DrawWindow(out, skin, c, {kSubmenuX, submenu_y, kSubmenuW, h}, kDefaultWindowLayer + 2u);
     if (!hud.submenu.title.empty()) {
-        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTitlePadX, kSubmenuY + kSubmenuTitlePadY, kSmallFontPx,
+        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTitlePadX, submenu_y + kSubmenuTitlePadY, kSmallFontPx,
                                  hud.submenu.title, pal.accent, kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
     const usize scroll =
-        hud.submenu.selected_index >= kMaxSubmenuRows ? (hud.submenu.selected_index - kMaxSubmenuRows + 1u) : 0u;
-    const usize end = std::min(hud.submenu.entries.size(), scroll + kMaxSubmenuRows);
+        hud.submenu.selected_index >= visible_cap ? (hud.submenu.selected_index - visible_cap + 1u) : 0u;
+    const usize end = std::min(hud.submenu.entries.size(), scroll + visible_cap);
     for (usize i = scroll; i < end; ++i) {
-        const f32 ry = kSubmenuY + kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowH;
+        const f32 ry = submenu_y + kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowH;
         const bool sel = (i == hud.submenu.selected_index);
+        const StrView entry = hud.submenu.entries[i];
+        const bool unaffordable = entry.find("[Low AP]") != StrView::npos;
         if (sel) {
             presenter.DrawHandCursor(out, c, kSubmenuX + 2.0f, ry + 1.0f, kEntryFontPx, tick, kDefaultCursorLayer + 2u);
         }
-        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, hud.submenu.entries[i],
-                                 sel ? pal.accent : pal.text, kDefaultTextLayer + 2u, viewport_w, viewport_h);
+        const sdk::ColorRGBA col = unaffordable ? kDisabledSpellColor : (sel ? pal.accent : pal.text);
+        (void)presenter.DrawText(out, c, kSubmenuX + kSubmenuTextOffsetX, ry, kEntryFontPx, entry, col,
+                                 kDefaultTextLayer + 2u, viewport_w, viewport_h);
     }
 }
 
@@ -524,6 +565,43 @@ void RenderShopListingsWindow(const RetailUiPresenter& presenter, UiDrawBatch& o
     }
 }
 
+namespace {
+
+void RenderShopEquipPromptAndFooter(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
+                                    WindowSkin skin, const SkinPalette& pal, const menu::ShopController& shop, u32 tick,
+                                    u32 viewport_w, u32 viewport_h) {
+    constexpr f32 kFontPx = 10.0f;
+    constexpr ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
+    constexpr f32 kStatusTextX = 28.0f;
+    constexpr f32 kStatusTextY = 208.0f;
+    if (shop.IsEquipPromptOpen()) {
+        constexpr ChromeRect kEquipPromptRect{214.0f, 128.0f, 86.0f, 44.0f};
+        presenter.DrawWindow(out, skin, c, kEquipPromptRect, kDefaultWindowLayer + 4u);
+        (void)presenter.DrawText(out, c, 220.0f, 132.0f, 8.0f, "Equip now?", pal.accent, kDefaultTextLayer + 4u,
+                                 viewport_w, viewport_h);
+        const bool yes = shop.EquipPromptYes();
+        presenter.DrawHandCursor(out, c, 218.0f, yes ? 145.0f : 157.0f, 8.0f, tick, kDefaultCursorLayer + 4u);
+        (void)presenter.DrawText(out, c, 236.0f, 144.0f, 8.0f, "Yes", yes ? pal.accent : pal.text,
+                                 kDefaultTextLayer + 4u, viewport_w, viewport_h);
+        (void)presenter.DrawText(out, c, 236.0f, 156.0f, 8.0f, "No", !yes ? pal.accent : pal.text,
+                                 kDefaultTextLayer + 4u, viewport_w, viewport_h);
+    }
+    if (!shop.StatusText().empty()) {
+        presenter.DrawWindow(out, skin, c, kStatusRect, kDefaultWindowLayer + 1u);
+        (void)presenter.DrawText(out, c, kStatusTextX, kStatusTextY, kFontPx, shop.StatusText(), pal.accent,
+                                 kDefaultTextLayer + 1u, viewport_w, viewport_h);
+    } else {
+        const auto hints = std::to_array<RetailUiPresenter::FooterHint>({
+            {"[L1/R1]", "+/-10"},
+            {"[X]", "Confirm"},
+            {"[O]", "Back"},
+        });
+        presenter.DrawFooterHints(out, skin, c, hints, kDefaultWindowLayer + 1u, viewport_w, viewport_h);
+    }
+}
+
+} // namespace
+
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
                 const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
                 u32 viewport_w, u32 viewport_h, const party::PartyRoster* roster) {
@@ -537,9 +615,6 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
     constexpr f32 kListCursorX = 22.0f;
     constexpr f32 kListTextX = 42.0f;
     constexpr f32 kRootStartY = 72.0f;
-    constexpr ChromeRect kStatusRect{20.0f, 202.0f, 280.0f, 22.0f};
-    constexpr f32 kStatusTextX = 28.0f;
-    constexpr f32 kStatusTextY = 208.0f;
     const ViewportCanvas c = RetailUiPresenter::MakeCanvas(viewport_w, viewport_h);
     const SkinPalette pal = LookupSkinPalette(skin);
 
@@ -577,17 +652,12 @@ void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& prese
         if (const Item* sel_item = FindItemById(content, listings[row].item_id);
             sel_item != nullptr && sel_item->category != 0u) {
             RenderShopEquipPreview(presenter, out, c, skin, pal, content, *sel_item, *roster, inventory, viewport_w,
-                                   viewport_h);
+                                   viewport_h, tick);
         }
     }
     RenderShopQuantityAndConfirm(presenter, out, c, skin, pal, shop.Mode(), unit_price, shop.Quantity(),
                                  shop.ConfirmYes(), tick, viewport_w, viewport_h);
-
-    if (!shop.StatusText().empty()) {
-        presenter.DrawWindow(out, skin, c, kStatusRect, kDefaultWindowLayer + 1u);
-        (void)presenter.DrawText(out, c, kStatusTextX, kStatusTextY, kFontPx, shop.StatusText(), pal.accent,
-                                 kDefaultTextLayer + 1u, viewport_w, viewport_h);
-    }
+    RenderShopEquipPromptAndFooter(presenter, out, c, skin, pal, shop, tick, viewport_w, viewport_h);
 }
 
 } // namespace bof3::ui

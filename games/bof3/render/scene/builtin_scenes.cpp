@@ -17,7 +17,8 @@ namespace {
 constexpr u32 kMaxFrameStringBytes = 4096u;
 constexpr u32 kMaxFrameDynamicListCount = 65536u;
 constexpr u8 kFieldFrameVersion = 1u;
-constexpr u8 kBattleFrameVersion = 2u;
+constexpr u8 kBattleFrameVersion = 3u;
+constexpr u8 kBattleFrameV2Version = 2u;
 constexpr u8 kBattleFrameLegacyVersion = 1u;
 constexpr u8 kSimpleFrameVersion = 1u;
 constexpr u8 kBattleFlagExecEffects = 1u << 0u;
@@ -270,7 +271,7 @@ struct EnemyRuntimeRecord {
     if (!ail) return false;
     rec.ailments = *ail;
     rec.ailment_turns.fill(0u);
-    if (frame_version >= kBattleFrameVersion && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
+    if (frame_version >= kBattleFrameV2Version && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
     const auto flg = reader.Le<u8>();
     const auto dt = reader.Le<u8>();
     if (!flg || !dt) return false;
@@ -295,6 +296,12 @@ void AppendBattleAllyRuntime(std::vector<byte>& out, const BattleScene& battle, 
     ::core::AppendLe(out, flags);
     ::core::AppendLe(out, actor != nullptr ? static_cast<u16>(actor->active_dragon.form) : u16{0u});
     ::core::AppendLe(out, actor != nullptr ? static_cast<u16>(actor->active_dragon.ap_per_turn) : u16{0u});
+    const sim::scaling::DragonApTurnState turn_state =
+        index < battle.dragon_ap_turns.size() ? battle.dragon_ap_turns[index] : sim::scaling::DragonApTurnState{};
+    ::core::AppendLe(out, static_cast<u8>(turn_state.phase));
+    AppendI32(out, turn_state.round);
+    AppendI64(out, turn_state.deferred_regen);
+    AppendI64(out, turn_state.last_upkeep_cost);
 }
 
 struct AllyRuntimeRecord {
@@ -306,6 +313,7 @@ struct AllyRuntimeRecord {
     u8 flags = 0u;
     u16 dragon_form = 0u;
     u16 dragon_ap_per_turn = 0u;
+    sim::scaling::DragonApTurnState dragon_ap_turn{};
 };
 
 [[nodiscard]] bool ReadBattleAllyRuntime(::core::ByteReader& reader, u8 frame_version,
@@ -315,7 +323,7 @@ struct AllyRuntimeRecord {
     if (!ail) return false;
     rec.ailments = *ail;
     rec.ailment_turns.fill(0u);
-    if (frame_version >= kBattleFrameVersion && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
+    if (frame_version >= kBattleFrameV2Version && !ReadAilmentTurns(reader, rec.ailment_turns)) return false;
     const auto cm = reader.Le<u32>();
     const auto flg = reader.Le<u8>();
     const auto df = reader.Le<u16>();
@@ -325,6 +333,16 @@ struct AllyRuntimeRecord {
     rec.flags = *flg;
     rec.dragon_form = *df;
     rec.dragon_ap_per_turn = *dap;
+    rec.dragon_ap_turn = {};
+    if (frame_version >= kBattleFrameVersion) {
+        const auto phase = reader.Le<u8>();
+        if (!phase || *phase > static_cast<u8>(sim::scaling::DragonApTurnPhase::FormReverted)) return false;
+        rec.dragon_ap_turn.phase = static_cast<sim::scaling::DragonApTurnPhase>(*phase);
+        if (!ReadI32(reader, rec.dragon_ap_turn.round) || !ReadI64(reader, rec.dragon_ap_turn.deferred_regen) ||
+            !ReadI64(reader, rec.dragon_ap_turn.last_upkeep_cost)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -620,8 +638,9 @@ struct BattleHeaderRecord {
     const auto rpri = reader.Le<u8>();
     const auto rtgt = reader.Le<u8>();
     const auto vstep = reader.Le<u8>();
-    if (!ver || (*ver != kBattleFrameVersion && *ver != kBattleFrameLegacyVersion) || !enc || !scr || !esc || !ph ||
-        !rph || !rnum || !atick || !actt || !exect || !flg || !aidx || !form || !rpri || !rtgt || !vstep) {
+    if (!ver || (*ver != kBattleFrameVersion && *ver != kBattleFrameV2Version && *ver != kBattleFrameLegacyVersion) ||
+        !enc || !scr || !esc || !ph || !rph || !rnum || !atick || !actt || !exect || !flg || !aidx || !form || !rpri ||
+        !rtgt || !vstep) {
         return false;
     }
     if (!ReadI64(reader, h.victory_xp) || !ReadI64(reader, h.victory_zenny)) return false;
@@ -673,8 +692,10 @@ void ApplyRestoredBattleActors(BattleScene& battle, Span<const EnemyRuntimeRecor
             actor->dirty_stats = false;
         }
     }
+    battle.dragon_ap_turns.assign(battle.allies.size(), sim::scaling::DragonApTurnState{});
     for (usize i = 0u; i < battle.allies.size() && i < ally_recs.size(); ++i) {
         const auto& rec = ally_recs[i];
+        battle.dragon_ap_turns[i] = rec.dragon_ap_turn;
         if (auto* actor = battle.roster.Find(battle.allies[i])) {
             actor->vitals.hp = rec.hp;
             actor->vitals.ap = rec.ap;

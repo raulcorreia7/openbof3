@@ -131,8 +131,16 @@ struct SpuVoiceMixBlockParams {
     bool eon = false;
 };
 
+using SpuMixVoiceBlockFn = void (*)(const SpuVoiceMixBlockParams&, const i16*, i32*, i32*, i32*, i32*) noexcept;
+
 void SpuMixVoiceBlockScalar(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept;
 void SpuMixVoiceBlockSimd(const SpuVoiceMixBlockParams& p, i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r) noexcept;
+[[nodiscard]] SpuMixVoiceBlockFn ActiveSpuMixVoiceFn() noexcept;
+
+void SpuResampleStereoLinearScalar(const i16* src_interleaved, usize src_frames, f32* out_interleaved, u32 out_frames,
+                                   f64 step, f64& pos, usize& src_idx) noexcept;
+void SpuResampleStereoLinearSimd(const i16* src_interleaved, usize src_frames, f32* out_interleaved, u32 out_frames,
+                                 f64 step, f64& pos, usize& src_idx) noexcept;
 
 [[nodiscard]] i32 SpuClampReverbInputScalar(const i32* rev_acc_l, const i32* rev_acc_r, i16* rev_in_l, i16* rev_in_r,
                                             u32 frames) noexcept;
@@ -472,6 +480,7 @@ private:
     [[nodiscard]] static i32 StepEnvelopeAttackDecay(Voice& v, u32 ctr) noexcept;
     [[nodiscard]] static i32 StepEnvelopeSustainRelease(Voice& v, u32 ctr) noexcept;
     [[nodiscard]] static i32 StepVoiceEnvelope(Voice& v) noexcept;
+    [[nodiscard]] u32 AdvanceSequencerChunk(u32 max_chunk) noexcept;
     void StepSequencerFrames(u32 frames) noexcept;
     void ExecuteSeqEvent() noexcept;
     void ExecuteSeqChannelMsg(u8 cmd, u8 ch, u8 d1, u8 d2) noexcept;
@@ -480,6 +489,10 @@ private:
     void PumpXaSectorsRt() noexcept;
     void DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept;
     void PullXaSampleRt(i32& out_l, i32& out_r) noexcept;
+    void ProcessHardwareReverbBlockReferenceDrained(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                                    u32 frames) noexcept;
+    void ProcessHardwareReverbBlockDrained(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r,
+                                           u32 frames) noexcept;
     void ProcessReverbStudioHd(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames) noexcept;
     void ResetStudioHd() noexcept;
     [[nodiscard]] u32 ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r) noexcept;
@@ -487,6 +500,9 @@ private:
 
     [[nodiscard]] bool IsFullyIdle() const noexcept;
     void AdvanceIdleFrames(u32 frames) noexcept;
+    void RenderStereoI16Drained(i16* out_interleaved, u32 frames) noexcept;
+    void RenderStereoF32Drained(f32* out_interleaved, u32 frames) noexcept;
+    void ResampleStereoBlockRt(f32* out_interleaved, u32 frames, f64 step) noexcept;
     void MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r, u32 chunk, bool& any_reverb) noexcept;
     void FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* rev_acc_l, const i32* rev_acc_r,
                            i16* out_chunk, u32 chunk, bool any_reverb) noexcept;

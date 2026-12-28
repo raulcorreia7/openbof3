@@ -666,10 +666,14 @@ void SceneHost::StepMenuScene(MenuScene& menu_scene, const SceneTickInput& in) {
                                     &menu_scene.config,
                                     menu_scene.in_dungeon,
                                     false,
-                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed};
+                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed,
+                                    &m_camp_cursor_memory};
     const auto res = menu_scene.camp_menu.Tick(in.repeated, in.pressed, bindings);
     EmitCampMenuSfx(*this, menu_scene.camp_menu.LastSfx());
     ApplyMenuConfig(menu_scene.config, menu_scene.camp_menu.SelectedFormation());
+    if (m_cursor_memory) {
+        m_camp_cursor_memory = menu_scene.camp_menu.CursorMemory();
+    }
     if (res == menu::CampMenuResult::EnterDevRoom) {
         (void)TryEnterDevRoom();
     } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {

@@ -133,30 +133,28 @@ int SystemsHas(lua_State* state) {
     return 1;
 }
 
-struct WrapChainState {
-    Host* host = nullptr;
-    const SystemFn* base = nullptr;
-    std::vector<std::pair<Str, int>> chain;
-    usize next_index = 0;
-    f64 current_dt = 0.0;
-    bool active = true;
-};
-
 struct WrapStepData {
-    std::shared_ptr<WrapChainState> chain;
-    usize step_index = 0;
+    Host* host = nullptr;
+    u64 token = 0u;
+    usize step_index = 0u;
     f64 default_dt = 0.0;
 };
 
-void DestroyWrapStep(lua_State*, void* raw) {
-    static_cast<WrapStepData*>(raw)->~WrapStepData();
+[[nodiscard]] Host::ActiveWrapFrame* FindActiveWrapFrame(Host& host, u64 token) noexcept {
+    for (usize i = host.active_wrap_frames.size(); i > 0u; --i) {
+        auto& frame = host.active_wrap_frames[i - 1u];
+        if (frame.token == token) return &frame;
+    }
+    return nullptr;
 }
 
-void InvokeWrapChain(const std::shared_ptr<WrapChainState>& chain, f64 dt);
+void InvokeWrapChain(Host& host, u64 token, f64 dt);
 
 int WrapNextTrampoline(lua_State* state) {
     auto* step = static_cast<WrapStepData*>(lua_touserdata(state, lua_upvalueindex(1)));
-    if (!step || !step->chain || !step->chain->active) {
+    Host::ActiveWrapFrame* frame =
+        (step != nullptr && step->host != nullptr) ? FindActiveWrapFrame(*step->host, step->token) : nullptr;
+    if (frame == nullptr) {
         luaL_error(state, "system wrapper next function expired");
     }
     f64 next_dt = step->default_dt;
@@ -165,46 +163,62 @@ int WrapNextTrampoline(lua_State* state) {
             luaL_error(state, "system wrapper next dt must be a finite number");
         }
     }
-    const auto chain = step->chain;
-    const usize saved_index = chain->next_index;
-    chain->next_index = step->step_index + 1u;
+    const usize saved_index = frame->next_index;
+    frame->next_index = step->step_index + 1u;
     try {
-        InvokeWrapChain(chain, next_dt);
+        InvokeWrapChain(*step->host, step->token, next_dt);
     } catch (...) {
-        chain->next_index = saved_index;
+        if (auto* cur = FindActiveWrapFrame(*step->host, step->token)) cur->next_index = saved_index;
         throw;
     }
-    chain->next_index = saved_index;
+    if (auto* cur = FindActiveWrapFrame(*step->host, step->token)) cur->next_index = saved_index;
     return 0;
 }
 
-void InvokeWrapChain(const std::shared_ptr<WrapChainState>& chain, f64 dt) {
-    if (chain->next_index >= chain->chain.size()) {
-        (*chain->base)(dt);
+void InvokeWrapChain(Host& host, u64 token, f64 dt) {
+    Host::ActiveWrapFrame* frame = FindActiveWrapFrame(host, token);
+    if (frame == nullptr || frame->chain == nullptr || frame->base == nullptr) return;
+    if (frame->next_index >= frame->chain->entries.size()) {
+        (*frame->base)(dt);
         return;
     }
-    const usize step_index = chain->next_index++;
-    const auto& [mod_id, fn_ref] = chain->chain[step_index];
-    Host& host = *chain->host;
+    const usize step_index = frame->next_index++;
+    const auto& entry = frame->chain->entries[step_index];
+    const StrView mod_id = entry.mod_id;
+    const int fn_ref = entry.fn_ref;
     lua_State* state = host.l;
     const int base_top = lua_gettop(state);
     lua_getref(state, fn_ref);
     lua_pushnumber(state, dt);
-    void* mem = lua_newuserdatadtor(state, sizeof(WrapStepData), &DestroyWrapStep);
-    new (mem) WrapStepData{chain, step_index, dt};
+    void* mem = lua_newuserdata(state, sizeof(WrapStepData));
+    new (mem) WrapStepData{&host, token, step_index, dt};
     lua_pushcclosure(state, &WrapNextTrampoline, "next_fn", 1);
     if (host.CallLuaRef(mod_id, fn_ref, 2, 0) != 0) {
         if (lua_type(state, -1) == LUA_TSTRING) {
             usize elen = 0;
             const char* eraw = lua_tolstring(state, -1, &elen);
             ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
-                               Str("Luau system wrapper error in '") + mod_id + "': " + Str(StrView{eraw, elen}));
+                               Str("Luau system wrapper error in '") + Str(mod_id) + "': " + Str(StrView{eraw, elen}));
         }
     }
     lua_settop(state, base_top);
 }
 
 } // namespace
+
+void LuauHost::Impl::RebuildFlatWrapChain(StrID system_id) {
+    const auto it = system_wrappers.find(system_id);
+    if (it == system_wrappers.end() || it->second.empty()) {
+        flat_wrap_chains.erase(system_id);
+        return;
+    }
+    auto& flat = flat_wrap_chains[system_id];
+    flat.entries.clear();
+    flat.entries.reserve(it->second.size());
+    for (const auto& entry : std::views::reverse(it->second)) {
+        flat.entries.push_back(FlatWrapEntry{entry.mod_id, entry.fn_ref});
+    }
+}
 
 void LuauHost::Impl::AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper) {
     auto& list = system_wrappers[system_id];
@@ -213,6 +227,7 @@ void LuauHost::Impl::AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper)
                (existing.mod_order == wrapper.mod_order && existing.seq > wrapper.seq);
     });
     list.insert(pos, std::move(wrapper));
+    RebuildFlatWrapChain(system_id);
 }
 
 bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
@@ -230,19 +245,16 @@ bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
 }
 
 void LuauHost::Impl::RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base) {
-    const auto it = system_wrappers.find(system_id);
-    if (it == system_wrappers.end() || it->second.empty() || !l) {
+    const auto it = flat_wrap_chains.find(system_id);
+    if (it == flat_wrap_chains.end() || it->second.entries.empty() || !l) {
         base(dt);
         return;
     }
-    std::vector<std::pair<Str, int>> chain;
-    chain.reserve(it->second.size());
-    for (const auto& entry : std::views::reverse(it->second)) {
-        chain.emplace_back(entry.mod_id, entry.fn_ref);
-    }
-    auto state = std::make_shared<WrapChainState>(WrapChainState{this, &base, std::move(chain), 0, dt, true});
-    auto guard = core::raii::MakeScopeExit([&state] { state->active = false; });
-    InvokeWrapChain(state, dt);
+    const u64 token = next_wrap_token++;
+    if (next_wrap_token == 0u) next_wrap_token = 1u;
+    active_wrap_frames.push_back(ActiveWrapFrame{&it->second, &base, 0u, token});
+    auto guard = core::raii::MakeScopeExit([this] { active_wrap_frames.pop_back(); });
+    InvokeWrapChain(*this, token, dt);
 }
 
 Opt<SystemFn> LuauHost::Impl::FindActiveReplacement(StrID system_id, StrView exclude_mod) const {

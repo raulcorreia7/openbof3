@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
@@ -50,7 +51,6 @@ constexpr u16 kMaxQscale = 63u;
 constexpr u16 kVersion2 = 2u;
 constexpr u16 kVersion3 = 3u;
 constexpr u32 kWordBits = 16u;
-constexpr u32 kByteBits = 8u;
 constexpr u32 kMaxAcVlcBits = 16u;
 constexpr u32 kAcFastBits = 9u; // 8-bit max short VLC code + 1 sign bit folded into LUT.
 constexpr u32 kAcFastShift = kMaxAcVlcBits - kAcFastBits;
@@ -327,18 +327,24 @@ public:
 
     void Refill() noexcept {
         while (m_bits_left <= kWordBits * 2u && m_ptr + kWordPairBytes <= m_end) {
-            const u32 w0 = static_cast<u32>(std::to_integer<u8>(m_ptr[0])) |
-                           (static_cast<u32>(std::to_integer<u8>(m_ptr[1])) << kByteBits);
-            const u32 w1 = static_cast<u32>(std::to_integer<u8>(m_ptr[2])) |
-                           (static_cast<u32>(std::to_integer<u8>(m_ptr[3])) << kByteBits);
+            u32 raw32 = 0u;
+            std::memcpy(&raw32, m_ptr, sizeof(raw32));
             m_ptr += kWordPairBytes;
-            const u64 word32 = (u64{w0} << kWordBits) | w1;
-            m_buf |= word32 << (kWordPairBits - m_bits_left);
+            u32 word32 = 0u;
+            if constexpr (std::endian::native == std::endian::little) {
+                word32 = std::rotl(raw32, static_cast<i32>(kWordBits));
+            } else {
+                const u32 w0 = std::byteswap(static_cast<u16>(raw32 >> kWordBits));
+                const u32 w1 = std::byteswap(static_cast<u16>(raw32));
+                word32 = (w0 << kWordBits) | w1;
+            }
+            m_buf |= u64{word32} << (kWordPairBits - m_bits_left);
             m_bits_left += kWordPairBits;
         }
         while (m_bits_left <= kRefillThresholdBits && m_ptr < m_end) {
-            const u32 w = static_cast<u32>(std::to_integer<u8>(m_ptr[0])) |
-                          (static_cast<u32>(std::to_integer<u8>(m_ptr[1])) << kByteBits);
+            u16 w = 0u;
+            std::memcpy(&w, m_ptr, sizeof(w));
+            if constexpr (std::endian::native == std::endian::big) w = std::byteswap(w);
             m_ptr += 2u;
             m_buf |= u64{w} << (kRefillThresholdBits - m_bits_left);
             m_bits_left += kWordBits;
@@ -386,16 +392,6 @@ private:
     const i32 h_out = (v_out * kHScale) >> kIdctProductShift;
     return static_cast<i16>(std::clamp((WrapSigned(h_out, kIdctHorizontalBits) + kIdctBias) >> kIdctOutShift,
                                        kSignedByteMin, kSignedByteMax));
-}
-
-[[nodiscard]] i16 DequantizeCoefficient(i32 level, usize pos, u16 qscale) noexcept {
-    if (qscale == 0u) return static_cast<i16>(level * kDcNullQscaleFactor);
-    i32 magnitude = std::abs(level) * kQuantTable[pos];
-    if (pos != 0u) {
-        magnitude = (magnitude * qscale + (level < 0 ? kNegRoundOffset : kPosRoundOffset)) >> kQuantShift;
-    }
-    const i32 odd = std::clamp(magnitude * 2 - 1, 0, kMaxDequant);
-    return static_cast<i16>(level < 0 ? -odd : odd);
 }
 
 enum class AcStatus : u8 {
@@ -525,28 +521,41 @@ enum class AcStatus : u8 {
     return std::unexpected("invalid MDEC v3 DC code");
 }
 
-[[nodiscard]] i16 DequantizeAc(i32 level, usize pos, u16 qscale) noexcept {
-    if (qscale == 0u) return static_cast<i16>(level * kDcNullQscaleFactor);
-    const i32 mag = ((std::abs(level) * kQuantTable[pos]) * qscale + (level < 0 ? kNegRoundOffset : kPosRoundOffset)) >>
-                    kQuantShift;
-    const i32 odd = std::clamp(mag * 2 - 1, 0, kMaxDequant);
-    return static_cast<i16>(level < 0 ? -odd : odd);
+template <bool kQScaleZero> [[nodiscard]] i16 DequantizeDc(i32 level) noexcept {
+    if constexpr (kQScaleZero) {
+        return static_cast<i16>(level * kDcNullQscaleFactor);
+    } else {
+        const i32 magnitude = std::abs(level) * i32{kQuantTable[0]};
+        const i32 odd = std::clamp(magnitude * 2 - 1, 0, kMaxDequant);
+        return static_cast<i16>(level < 0 ? -odd : odd);
+    }
+}
+
+template <bool kQScaleZero> [[nodiscard]] i16 DequantizeAcPrecomputed(i32 level, i32 scaled_q) noexcept {
+    if constexpr (kQScaleZero) {
+        return static_cast<i16>(level * kDcNullQscaleFactor);
+    } else {
+        const i32 mag = (std::abs(level) * scaled_q + (level < 0 ? kNegRoundOffset : kPosRoundOffset)) >> kQuantShift;
+        const i32 odd = std::clamp(mag * 2 - 1, 0, kMaxDequant);
+        return static_cast<i16>(level < 0 ? -odd : odd);
+    }
 }
 
 // Returns true when the block is DC-only (pixel value written to dc_pixel, output untouched).
-[[nodiscard]] std::expected<bool, std::string_view> DecodeBlock(BitReader& bits, u16 qscale, u16 version, bool luma,
+template <bool kQScaleZero, bool kVersion3>
+[[nodiscard]] std::expected<bool, std::string_view> DecodeBlock(BitReader& bits, const i32* scaled_quant_zz, bool luma,
                                                                 i32& dc_predictor, i16& dc_pixel,
                                                                 Block& output) noexcept {
     i16 dc_coeff = 0;
-    if (version == kVersion3) {
+    if constexpr (kVersion3) {
         const auto delta = ReadDcDeltaV3(bits, luma);
         if (!delta) return std::unexpected(delta.error());
         dc_predictor += *delta;
-        dc_coeff = DequantizeCoefficient(dc_predictor, 0u, qscale);
+        dc_coeff = DequantizeDc<kQScaleZero>(dc_predictor);
     } else {
         const auto dc = bits.Read(kDcBits);
         if (!dc) return std::unexpected("truncated MDEC code");
-        dc_coeff = DequantizeCoefficient(SignExtend10(*dc), 0u, qscale);
+        dc_coeff = DequantizeDc<kQScaleZero>(SignExtend10(*dc));
     }
 
     // Fast path: 64%+ of movie blocks terminate immediately with EOB (no AC coefficients).
@@ -571,8 +580,8 @@ enum class AcStatus : u8 {
     for (;;) {
         idx += run + 1u;
         if (idx >= coeff.size()) return std::unexpected("MDEC coefficient outside block");
-        const usize pos = qscale != 0u ? kZigZag[idx] : idx;
-        const i16 dq = DequantizeAc(level, pos, qscale);
+        const usize pos = kQScaleZero ? idx : usize{kZigZag[idx]};
+        const i16 dq = DequantizeAcPrecomputed<kQScaleZero>(level, kQScaleZero ? 0 : scaled_quant_zz[idx]);
         if (dq != 0) {
             coeff[pos] = dq;
             const usize col = pos & kBlockIndexMask;
@@ -760,17 +769,17 @@ void WriteMacroblock(MutByteSpan output, u16 width, u16 height, u32 bx, u32 by, 
     }
 }
 
-template <usize kChannels>
-std::expected<void, std::string_view> DecodeImpl(ByteSpan bytes, u16 width, u16 height, MutByteSpan output) noexcept {
-    if (width == 0u || height == 0u) return std::unexpected("invalid MDEC dimensions");
-    if (output.size() != usize{width} * height * kChannels) return std::unexpected("MDEC output buffer size mismatch");
-    if (bytes.size() < kHeaderBytes) return std::unexpected("truncated MDEC frame");
-    const u16 qscale = core::LoadLe<u16>(bytes.data() + kQscaleOffset);
-    const u16 version = core::LoadLe<u16>(bytes.data() + kVersionOffset);
-    if (qscale > kMaxQscale) return std::unexpected("invalid MDEC quantizer");
-    if (version != kVersion2 && version != kVersion3) return std::unexpected("unsupported MDEC bitstream version");
+template <usize kChannels, bool kQScaleZero, bool kVersion3>
+std::expected<void, std::string_view> DecodeLoop(BitReader& bits, u16 qscale, u16 width, u16 height,
+                                                 MutByteSpan output) noexcept {
+    std::array<i32, kBlockSize> scaled_quant_zz{};
+    if constexpr (!kQScaleZero) {
+        const i32 qs = i32{qscale};
+        for (usize idx = 0u; idx < kBlockSize; ++idx) {
+            scaled_quant_zz[idx] = i32{kQuantTable[kZigZag[idx]]} * qs;
+        }
+    }
 
-    BitReader bits(bytes.subspan(kHeaderBytes));
     const u32 mb_w = (u32{width} + static_cast<u32>(kMacroblockMask)) / static_cast<u32>(kMacroblockDim);
     const u32 mb_h = (u32{height} + static_cast<u32>(kMacroblockMask)) / static_cast<u32>(kMacroblockDim);
 
@@ -783,14 +792,17 @@ std::expected<void, std::string_view> DecodeImpl(ByteSpan bytes, u16 width, u16 
     for (u32 mx = 0u; mx < mb_w; ++mx) {
         for (u32 my = 0u; my < mb_h; ++my) {
             mb.dc_mask = 0u;
-            const auto cr_dc = DecodeBlock(bits, qscale, version, false, dc_cr, mb.cr_dc, mb.cr);
+            const auto cr_dc =
+                DecodeBlock<kQScaleZero, kVersion3>(bits, scaled_quant_zz.data(), false, dc_cr, mb.cr_dc, mb.cr);
             if (!cr_dc) return std::unexpected(cr_dc.error());
             if (*cr_dc) mb.dc_mask |= 1u;
-            const auto cb_dc = DecodeBlock(bits, qscale, version, false, dc_cb, mb.cb_dc, mb.cb);
+            const auto cb_dc =
+                DecodeBlock<kQScaleZero, kVersion3>(bits, scaled_quant_zz.data(), false, dc_cb, mb.cb_dc, mb.cb);
             if (!cb_dc) return std::unexpected(cb_dc.error());
             if (*cb_dc) mb.dc_mask |= 2u;
             for (usize i = 0u; i < kLumaBlocksPerMb; ++i) {
-                const auto y_dc = DecodeBlock(bits, qscale, version, true, dc_y, mb.y_dc[i], mb.y_blk[i]);
+                const auto y_dc = DecodeBlock<kQScaleZero, kVersion3>(bits, scaled_quant_zz.data(), true, dc_y,
+                                                                      mb.y_dc[i], mb.y_blk[i]);
                 if (!y_dc) return std::unexpected(y_dc.error());
                 if (*y_dc) mb.dc_mask |= static_cast<u8>(kLumaDcMaskBit0 << i);
             }
@@ -801,16 +813,42 @@ std::expected<void, std::string_view> DecodeImpl(ByteSpan bytes, u16 width, u16 
     return {};
 }
 
+template <usize kChannels, bool kQScaleZero>
+std::expected<void, std::string_view> DecodeImpl(BitReader& bits, u16 qscale, u16 version, u16 width, u16 height,
+                                                 MutByteSpan output) noexcept {
+    if (version == kVersion3) {
+        return DecodeLoop<kChannels, kQScaleZero, true>(bits, qscale, width, height, output);
+    }
+    return DecodeLoop<kChannels, kQScaleZero, false>(bits, qscale, width, height, output);
+}
+
+template <usize kChannels>
+std::expected<void, std::string_view> DecodeEntry(ByteSpan bytes, u16 width, u16 height, MutByteSpan output) noexcept {
+    if (width == 0u || height == 0u) return std::unexpected("invalid MDEC dimensions");
+    if (output.size() != usize{width} * height * kChannels) return std::unexpected("MDEC output buffer size mismatch");
+    if (bytes.size() < kHeaderBytes) return std::unexpected("truncated MDEC frame");
+    const u16 qscale = core::LoadLe<u16>(bytes.data() + kQscaleOffset);
+    const u16 version = core::LoadLe<u16>(bytes.data() + kVersionOffset);
+    if (qscale > kMaxQscale) return std::unexpected("invalid MDEC quantizer");
+    if (version != kVersion2 && version != kVersion3) return std::unexpected("unsupported MDEC bitstream version");
+
+    BitReader bits(bytes.subspan(kHeaderBytes));
+    if (qscale == 0u) {
+        return DecodeImpl<kChannels, true>(bits, qscale, version, width, height, output);
+    }
+    return DecodeImpl<kChannels, false>(bits, qscale, version, width, height, output);
+}
+
 } // namespace
 
 std::expected<void, std::string_view> DecodeFrame(ByteSpan bitstream, u16 width, u16 height,
                                                   MutByteSpan out_rgba) noexcept {
-    return DecodeImpl<kRgbaChannels>(bitstream, width, height, out_rgba);
+    return DecodeEntry<kRgbaChannels>(bitstream, width, height, out_rgba);
 }
 
 std::expected<void, std::string_view> DecodeFrameRgb24(ByteSpan bitstream, u16 width, u16 height,
                                                        MutByteSpan out_rgb) noexcept {
-    return DecodeImpl<kRgbChannels>(bitstream, width, height, out_rgb);
+    return DecodeEntry<kRgbChannels>(bitstream, width, height, out_rgb);
 }
 
 } // namespace bof3::assets::codecs::mdec

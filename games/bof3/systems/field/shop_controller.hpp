@@ -76,10 +76,15 @@ public:
 
     void SetTab(ShopTab tab, const GameContent& content);
     void Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory);
+    void Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory,
+              party::PartyRoster* roster);
 
     [[nodiscard]] bool IsBuying() const noexcept { return m_side == ShopSide::Buy; }
     [[nodiscard]] usize RootRow() const noexcept { return m_root_row; }
     [[nodiscard]] bool ConfirmYes() const noexcept { return m_confirm_yes; }
+    [[nodiscard]] bool IsEquipPromptOpen() const noexcept { return m_equip_prompt_open; }
+    [[nodiscard]] bool EquipPromptYes() const noexcept { return m_equip_prompt_yes; }
+    [[nodiscard]] u32 LastBoughtItemId() const noexcept { return m_last_bought_item_id; }
 
     [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory);
     [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory);
@@ -89,10 +94,13 @@ public:
 private:
     void RebuildBuyListings(const GameContent& content);
     void RebuildSellListings(const GameContent& content, const party::Inventory& inventory);
+    [[nodiscard]] u32 MaxQuantityForSelection(const party::Inventory& inventory) const noexcept;
     void TickRoot(u32 repeated, u32 pressed, const GameContent& content, const party::Inventory& inventory);
     void TickList(u32 repeated, u32 pressed, const GameContent& content, const party::Inventory& inventory);
-    void TickQuantity(u32 repeated, u32 pressed);
+    void TickQuantity(u32 repeated, u32 pressed, const party::Inventory& inventory);
     void TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory);
+    void TickEquipPrompt(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory,
+                         party::PartyRoster* roster);
 
     ShopMode m_mode = ShopMode::Closed;
     ShopTab m_tab = ShopTab::All;
@@ -103,6 +111,11 @@ private:
     usize m_row = 0u;
     u32 m_quantity = 1u;
     bool m_confirm_yes = true;
+    bool m_equip_prompt_open = false;
+    bool m_equip_prompt_yes = true;
+    u32 m_last_bought_item_id = 0u;
+    u32 m_last_bought_category = 0u;
+    u32 m_last_bought_slot = 0u;
     std::vector<ShopListing> m_listings{};
     Str m_status{};
     const core::CatalogView* m_catalog = nullptr;

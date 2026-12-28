@@ -77,7 +77,22 @@ void ShopController::Open(u32 store_index, const GameContent& content, const Sho
 
 void ShopController::Close() noexcept {
     m_mode = ShopMode::Closed;
+    m_equip_prompt_open = false;
+    m_equip_prompt_yes = true;
     m_listings.clear();
+}
+
+u32 ShopController::MaxQuantityForSelection(const party::Inventory& inventory) const noexcept {
+    if (m_row >= m_listings.size()) return 1u;
+    const ShopListing& entry = m_listings[m_row];
+    if (m_side == ShopSide::Buy) {
+        if (entry.unit_price <= 0) return kMaxBuyQuantity;
+        if (inventory.currency < entry.unit_price) return 1u;
+        const i64 affordable = inventory.currency / entry.unit_price;
+        return static_cast<u32>(std::clamp<i64>(affordable, 1, static_cast<i64>(kMaxBuyQuantity)));
+    }
+    const i64 owned = party::StackCount(inventory, ItemStackId(entry.category, entry.item_id));
+    return static_cast<u32>(std::clamp<i64>(owned, 1, static_cast<i64>(kMaxBuyQuantity)));
 }
 
 void ShopController::SetTab(ShopTab tab, const GameContent& content) {
@@ -235,17 +250,62 @@ void ShopController::TickList(u32 repeated, u32 pressed, const GameContent& cont
     }
 }
 
-void ShopController::TickQuantity(u32 repeated, u32 pressed) {
+void ShopController::TickQuantity(u32 repeated, u32 pressed, const party::Inventory& inventory) {
     if ((pressed & sdk::kInputCancel) != 0u) {
         m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
         return;
     }
-    if ((repeated & (sdk::kInputUp | sdk::kInputRight)) != 0u && m_quantity < kMaxBuyQuantity) ++m_quantity;
-    if ((repeated & (sdk::kInputDown | sdk::kInputLeft)) != 0u && m_quantity > 1u) --m_quantity;
+    constexpr u32 kBulkQtyStep = 10u;
+    const u32 max_qty = MaxQuantityForSelection(inventory);
+    const u32 step_mask = repeated | pressed;
+    if ((step_mask & sdk::kInputNext) != 0u) {
+        m_quantity = std::min(max_qty, m_quantity + kBulkQtyStep);
+    } else if ((step_mask & sdk::kInputPrevious) != 0u) {
+        m_quantity = m_quantity > kBulkQtyStep ? (m_quantity - kBulkQtyStep) : 1u;
+    } else if ((repeated & (sdk::kInputUp | sdk::kInputRight)) != 0u && m_quantity < max_qty) {
+        ++m_quantity;
+    } else if ((repeated & (sdk::kInputDown | sdk::kInputLeft)) != 0u && m_quantity > 1u) {
+        --m_quantity;
+    }
+    m_quantity = std::clamp(m_quantity, 1u, max_qty);
     if ((pressed & sdk::kInputConfirm) != 0u) {
         m_confirm_yes = true;
         m_mode = ShopMode::Confirm;
     }
+}
+
+void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory,
+                                     party::PartyRoster* roster) {
+    if (((repeated | pressed) & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        m_equip_prompt_yes = !m_equip_prompt_yes;
+        return;
+    }
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        m_equip_prompt_open = false;
+        return;
+    }
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
+    if (m_equip_prompt_yes && roster != nullptr) {
+        const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+        if (const auto item = view.ResolveItem(m_last_bought_item_id); item.has_value()) {
+            const auto slot = static_cast<EquipSlot>(std::min<u32>(m_last_bought_slot, 5u));
+            const core::StrID stack_id = ItemStackId(m_last_bought_category, m_last_bought_item_id);
+            for (const CharacterId member : roster->active_members) {
+                const auto* ch = roster->Find(member);
+                if (ch == nullptr) continue;
+                constexpr u32 kMaxCharBitShift = 32u;
+                const u32 char_bit =
+                    ch->identity.character_id < kMaxCharBitShift ? (1u << ch->identity.character_id) : 0u;
+                if (!CampMenu::IsItemEligible(*item, char_bit)) continue;
+                if (party::RemoveStack(inventory, stack_id, 1) &&
+                    CampMenu::EquipItem(*roster, member, inventory, *item, slot, char_bit, &content)) {
+                    m_status = std::format("Equipped {}.", item->name);
+                    break;
+                }
+            }
+        }
+    }
+    m_equip_prompt_open = false;
 }
 
 void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
@@ -262,7 +322,14 @@ void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& c
         if (m_confirm_yes && m_row < m_listings.size()) {
             const ShopListing& entry = m_listings[m_row];
             if (m_side == ShopSide::Buy) {
-                (void)BuyItem(entry.item_id, m_quantity, content, inventory);
+                if (BuyItem(entry.item_id, m_quantity, content, inventory) && entry.offer_equip) {
+                    m_equip_prompt_open = true;
+                    m_equip_prompt_yes = true;
+                    m_last_bought_item_id = entry.item_id;
+                    m_last_bought_category = entry.category;
+                    m_last_bought_slot = entry.slot;
+                    m_status = "Bought! Equip now?";
+                }
             } else {
                 (void)SellItem(entry.item_id, m_quantity, content, inventory);
                 RebuildSellListings(content, inventory);
@@ -273,6 +340,15 @@ void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& c
 }
 
 void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
+    Tick(repeated, pressed, content, inventory, nullptr);
+}
+
+void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory,
+                          party::PartyRoster* roster) {
+    if (m_equip_prompt_open) {
+        TickEquipPrompt(repeated, pressed, content, inventory, roster);
+        return;
+    }
     switch (m_mode) {
     case ShopMode::Closed:
         break;
@@ -284,7 +360,7 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
         TickList(repeated, pressed, content, inventory);
         break;
     case ShopMode::Quantity:
-        TickQuantity(repeated, pressed);
+        TickQuantity(repeated, pressed, inventory);
         break;
     case ShopMode::Confirm:
         TickConfirm(repeated, pressed, content, inventory);

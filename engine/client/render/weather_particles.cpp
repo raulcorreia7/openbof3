@@ -319,32 +319,66 @@ constexpr f32 kRateLeaves = 14.0f;
     return 0.0f;
 }
 
-void EmitQuad(MutSpan<WeatherParticleVertex> out, usize& written, Vec2 center, Vec2 half_size, Vec3 rgb, f32 alpha,
-              f32 kind, f32 emissive) noexcept {
-    const f32 x0 = center.x - half_size.x;
-    const f32 x1 = center.x + half_size.x;
-    const f32 y0 = center.y - half_size.y;
-    const f32 y1 = center.y + half_size.y;
-    out[written++] = WeatherParticleVertex{x0, y0, 0.0f, 0.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{x1, y0, 1.0f, 0.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{x1, y1, 1.0f, 1.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{x0, y1, 0.0f, 1.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
+void EmitQuad(MutSpan<WeatherParticleVertex> out, usize& written, const QuadEmitSpec& spec) noexcept {
+    const f32 x0 = spec.center.x - spec.half_size.x;
+    const f32 x1 = spec.center.x + spec.half_size.x;
+    const f32 y0 = spec.center.y - spec.half_size.y;
+    const f32 y1 = spec.center.y + spec.half_size.y;
+    out[written++] = WeatherParticleVertex{x0,         y0,         0.0f,       0.0f,      spec.rgb.x,
+                                           spec.rgb.y, spec.rgb.z, spec.alpha, spec.kind, spec.emissive};
+    out[written++] = WeatherParticleVertex{x1,         y0,         1.0f,       0.0f,      spec.rgb.x,
+                                           spec.rgb.y, spec.rgb.z, spec.alpha, spec.kind, spec.emissive};
+    out[written++] = WeatherParticleVertex{x1,         y1,         1.0f,       1.0f,      spec.rgb.x,
+                                           spec.rgb.y, spec.rgb.z, spec.alpha, spec.kind, spec.emissive};
+    out[written++] = WeatherParticleVertex{x0,         y1,         0.0f,       1.0f,      spec.rgb.x,
+                                           spec.rgb.y, spec.rgb.z, spec.alpha, spec.kind, spec.emissive};
 }
 
-void EmitRotatedQuad(MutSpan<WeatherParticleVertex> out, usize& written, Vec2 center, Vec2 half_size, Vec2 dir,
-                     Vec3 rgb, f32 alpha, f32 kind, f32 emissive) noexcept {
-    const f32 ax = dir.x * half_size.x;
-    const f32 ay = dir.y * half_size.x;
-    const f32 bx = -dir.y * half_size.y;
-    const f32 by = dir.x * half_size.y;
-    out[written++] = WeatherParticleVertex{
-        center.x - ax - bx, center.y - ay - by, 0.0f, 0.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{
-        center.x + ax - bx, center.y + ay - by, 1.0f, 0.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{
-        center.x + ax + bx, center.y + ay + by, 1.0f, 1.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
-    out[written++] = WeatherParticleVertex{
-        center.x - ax + bx, center.y - ay + by, 0.0f, 1.0f, rgb.x, rgb.y, rgb.z, alpha, kind, emissive};
+void EmitRotatedQuad(MutSpan<WeatherParticleVertex> out, usize& written, const QuadEmitSpec& spec) noexcept {
+    const f32 ax = spec.dir.x * spec.half_size.x;
+    const f32 ay = spec.dir.y * spec.half_size.x;
+    const f32 bx = -spec.dir.y * spec.half_size.y;
+    const f32 by = spec.dir.x * spec.half_size.y;
+    out[written++] = WeatherParticleVertex{spec.center.x - ax - bx,
+                                           spec.center.y - ay - by,
+                                           0.0f,
+                                           0.0f,
+                                           spec.rgb.x,
+                                           spec.rgb.y,
+                                           spec.rgb.z,
+                                           spec.alpha,
+                                           spec.kind,
+                                           spec.emissive};
+    out[written++] = WeatherParticleVertex{spec.center.x + ax - bx,
+                                           spec.center.y + ay - by,
+                                           1.0f,
+                                           0.0f,
+                                           spec.rgb.x,
+                                           spec.rgb.y,
+                                           spec.rgb.z,
+                                           spec.alpha,
+                                           spec.kind,
+                                           spec.emissive};
+    out[written++] = WeatherParticleVertex{spec.center.x + ax + bx,
+                                           spec.center.y + ay + by,
+                                           1.0f,
+                                           1.0f,
+                                           spec.rgb.x,
+                                           spec.rgb.y,
+                                           spec.rgb.z,
+                                           spec.alpha,
+                                           spec.kind,
+                                           spec.emissive};
+    out[written++] = WeatherParticleVertex{spec.center.x - ax + bx,
+                                           spec.center.y - ay + by,
+                                           0.0f,
+                                           1.0f,
+                                           spec.rgb.x,
+                                           spec.rgb.y,
+                                           spec.rgb.z,
+                                           spec.alpha,
+                                           spec.kind,
+                                           spec.emissive};
 }
 
 struct EmitMotion {
@@ -1152,18 +1186,26 @@ void WeatherParticlePool::EmitLayer(u8 layer, MutSpan<WeatherParticleVertex> out
             const f32 age = m_max_life[i] > 0.0f ? std::clamp(m_life[i] / m_max_life[i], 0.0f, 1.0f) : 0.0f;
             encoded_kind += kAnimatedKindFracBase + (kAnimatedKindFracSpan * age);
         }
+        QuadEmitSpec quad_spec{
+            .center = center,
+            .half_size = half_size,
+            .rgb = rgb,
+            .alpha = alpha,
+            .kind = encoded_kind,
+            .emissive = m_emissive[i],
+        };
         if ((m_flags[i] & kParticleFlagVelocityAligned) != 0u) {
             const f32 svx = m_vel_x[i] * view_w;
             const f32 svy = m_vel_y[i] * view_h;
             const f32 len_sq = (svx * svx) + (svy * svy);
             if (len_sq > kMinVelAlignLenSq) {
                 const f32 inv_len = 1.0f / std::sqrt(len_sq);
-                EmitRotatedQuad(out, written, center, half_size, Vec2{svx * inv_len, svy * inv_len}, rgb, alpha,
-                                encoded_kind, m_emissive[i]);
+                quad_spec.dir = Vec2{svx * inv_len, svy * inv_len};
+                EmitRotatedQuad(out, written, quad_spec);
                 continue;
             }
         }
-        EmitQuad(out, written, center, half_size, rgb, alpha, encoded_kind, m_emissive[i]);
+        EmitQuad(out, written, quad_spec);
     }
 }
 

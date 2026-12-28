@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 
 namespace bof3::story::battle {
 namespace {
@@ -23,16 +22,6 @@ constexpr i64 kHpPctScale = 100;
 constexpr u32 kAbilityFlagHealBit = 1u << 0u;
 constexpr u32 kAbilityFlagReviveBit = 1u << 1u;
 constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
-constexpr usize kStatusResistIndex = 6u;
-constexpr u64 kStatusChanceRollMax = 99u;
-constexpr u64 kStatusSuccessRollMax = 9999u;
-
-constexpr std::array<u16, 4> kRecoverableStatuses{{
-    kBattleStatusSleeping,
-    kBattleStatusConfused,
-    kBattleStatusBlind,
-    kBattleStatusParalyzed,
-}};
 
 [[nodiscard]] bool IsLiving(const bof3::battle::BattleRoster& roster, BattlerId id) noexcept {
     const bof3::battle::BattleActor* actor = roster.Find(id);
@@ -227,24 +216,8 @@ void ApplyAllyRoundEndTurn(const BattleStepContext& ctx, BattlerId id) {
 }
 
 void TickCombatantStatusFade(const BattleStepContext& ctx, BattlerId id) {
-    bof3::battle::BattleActor* actor = ctx.roster.Find(id);
-    if (actor == nullptr || !actor->vitals.Alive() || actor->ailments.mask == 0u) return;
-    const u32 resist = actor->affinity.resistance[kStatusResistIndex];
-    constexpr StatusFade kFadeRules{};
-    for (const u16 bit : kRecoverableStatuses) {
-        if ((actor->ailments.mask & bit) == 0u) continue;
-        const auto slot = static_cast<usize>(std::countr_zero(static_cast<u32>(bit)));
-        if (slot >= StatusAilments::kSlotCount) continue;
-        const u8 counter = actor->ailments.turns[slot];
-        const i32 chance_roll = static_cast<i32>(ctx.rng.Range(0u, kStatusChanceRollMax));
-        const i32 resist_roll = static_cast<i32>(ctx.rng.Range(0u, kStatusSuccessRollMax));
-        const bool recovered =
-            kFadeRules.ChancePasses(counter, chance_roll) && kFadeRules.RecoveryPasses(resist, resist_roll);
-        const auto rec =
-            RoundEnd::RecoverStatusDefault(static_cast<u16>(actor->ailments.mask), counter, bit, recovered);
-        actor->ailments.mask = rec.status;
-        actor->ailments.turns[slot] = rec.counter;
-    }
+    // Retail parity: auto-recover only Sleep and Confusion via StatusFade::RollRecovery (|| semantics).
+    (void)bof3::battle::CombatResolver::TickRoundEndStatusRecovery(ctx.roster, id, ctx.rng);
 }
 
 void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const BattlerId> team, bool is_allies) {

@@ -83,6 +83,6 @@ struct DevRoomEntitySpec {
 
 [[nodiscard]] Span<const DevRoomEntitySpec> DevRoomEntities() noexcept;
 [[nodiscard]] const DevRoomEntitySpec* FindDevRoomEntity(u32 placement_id) noexcept;
-void BuildDevRoomFieldMap(FieldMap& out_map);
+void BuildDevRoomFieldMap(FieldMap& out_map, const GameContent* content = nullptr);
 
 } // namespace bof3::extras

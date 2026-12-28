@@ -72,6 +72,11 @@ void PopulateDragonGeneSubmenu(const SceneHost& host, BattleScene& battle) {
     battle.submenu_kind = BattleSubmenuKind::DragonGene;
     battle.submenu_title = "Dragon Gene";
     if (battle.selected_gene_count > 0u) {
+        const Span<const party::GeneId> picked{battle.selected_genes.data(), battle.selected_gene_count};
+        const auto preview = host.Dragons().ResolveSplice(picked);
+        const u16 ap_cost = host.Dragons().ComputeGeneApCost(picked);
+        const auto& sdef = host.Dragons().Splice(preview.form);
+        battle.banner = std::format("Genes {}/3 -> {} ({} AP)", battle.selected_gene_count, sdef.name, ap_cost);
         PushSubmenuRow(battle, "[Transform]", kDragonConfirmGenesId, 0u, 0u);
     }
     constexpr usize kStarterGeneCount = 3u;
@@ -474,8 +479,10 @@ void PopulateAbilitySubmenu(const SceneHost& host, BattleScene& battle) {
     if (host.Content() != nullptr && !host.Content()->abilities.empty()) {
         for (const auto& ab : host.Content()->abilities) {
             if (filter_skills && !ch->progression.HasAnySkill(ab.id)) continue;
-            PushSubmenuRow(battle, ab.cost > 0u ? std::format("{} ({} AP)", ab.name, ab.cost) : Str{ab.name}, ab.id,
-                           ab.cost, 0u);
+            const bool low_ap = !ActorHasEnoughAp(battle, ab.cost);
+            Str label = ab.cost > 0u ? std::format("{} ({} AP)", ab.name, ab.cost) : Str{ab.name};
+            if (low_ap) label.append(" [Low AP]");
+            PushSubmenuRow(battle, std::move(label), ab.id, ab.cost, 0u);
         }
     }
     if (host.Content() == nullptr || host.Content()->abilities.empty()) {

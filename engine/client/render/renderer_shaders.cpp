@@ -21,21 +21,6 @@ constexpr std::array<VertexAttributeDesc, 3> kSceneVertexAttributes{{
     {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
 }};
 
-bool CompileStage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
-                  StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
-    ShaderResolveResult resolved{};
-    const ShaderResolveRequest resolve_req{filename, override_dir, nullptr, fallback};
-    if (!ResolveShaderSource(resolve_req, resolved, error_out)) return false;
-    const rhi::ShaderCompileRequest req{id, resolved.path, resolved.source, "main", rhi::ShaderTarget::SpirV, stage};
-    const auto compiled = cache.CompileOrLoad(req);
-    if (!compiled) {
-        if (error_out) *error_out = Str("shader ") + resolved.path + ": " + compiled.error();
-        return false;
-    }
-    out_blob = compiled->ir_blob;
-    return true;
-}
-
 struct ShaderStageSpec {
     StrID id{};
     cstr filename = nullptr;
@@ -49,10 +34,24 @@ struct ShaderStageResult {
     bool ok = false;
 };
 
-bool CompileStageResult(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
-                        ShaderStageResult& out) {
-    out.ok = CompileStage(cache, spec.id, spec.filename, spec.fallback, spec.stage, override_dir, out.blob, &out.error);
-    return out.ok;
+bool CompileStage(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir, ShaderStageResult& out) {
+    ShaderResolveResult resolved{};
+    const ShaderResolveRequest resolve_req{spec.filename, override_dir, nullptr, spec.fallback};
+    if (!ResolveShaderSource(resolve_req, resolved, &out.error)) {
+        out.ok = false;
+        return false;
+    }
+    const rhi::ShaderCompileRequest req{spec.id,   resolved.path, resolved.source, "main", rhi::ShaderTarget::SpirV,
+                                        spec.stage};
+    const auto compiled = cache.CompileOrLoad(req);
+    if (!compiled) {
+        out.error = Str("shader ") + resolved.path + ": " + compiled.error();
+        out.ok = false;
+        return false;
+    }
+    out.blob = compiled->ir_blob;
+    out.ok = true;
+    return true;
 }
 
 constexpr usize kSceneStageCount = 27u;
@@ -161,12 +160,12 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
         jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
             rhi::ShaderCache worker_cache(cache_dir);
             for (u32 i = start; i < end; ++i) {
-                (void)CompileStageResult(worker_cache, stages[i], shader_override_dir, results[i]);
+                (void)CompileStage(worker_cache, stages[i], shader_override_dir, results[i]);
             }
         });
     } else {
         for (usize i = 0u; i < stages.size(); ++i) {
-            if (!CompileStageResult(cache, stages[i], shader_override_dir, results[i])) break;
+            if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
         }
     }
     for (const ShaderStageResult& res : results) {
@@ -181,78 +180,73 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     return PackCompiledStages(results);
 }
 
-PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                              TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                              bool solid_flash, bool present_nearest) {
+PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (present_nearest) {
+    if (cfg.present_nearest) {
         desc.fragment_spirv = shaders.frag_present;
-    } else if (solid_flash) {
-        desc.fragment_spirv = depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
+    } else if (cfg.solid_flash) {
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
     } else {
-        desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_cutout : shaders.frag_normal;
     }
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
+    desc.color_format = cfg.color_format;
     desc.enable_blend = true;
-    desc.blend_state = blend_state;
+    desc.blend_state = cfg.blend_state;
     desc.num_fragment_samplers = 1;
-    desc.enable_depth_test = depth_test;
-    desc.enable_depth_write = depth_write;
+    desc.enable_depth_test = cfg.depth_test;
+    desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = depth_format;
-    desc.debug_name = SceneBlendDebugName(blend_state, present_nearest);
+    desc.depth_format = cfg.depth_format;
+    desc.debug_name = SceneBlendDebugName(cfg.blend_state, cfg.present_nearest);
     return device.CreateGraphicsPipeline(desc);
 }
 
-PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                BlendState blend_state, bool solid_flash, bool alpha_mask) {
+PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (alpha_mask) {
+    if (cfg.alpha_mask) {
         desc.fragment_spirv = shaders.frag_mask;
     } else {
-        desc.fragment_spirv = solid_flash ? shaders.frag_flash : shaders.frag_normal;
+        desc.fragment_spirv = cfg.solid_flash ? shaders.frag_flash : shaders.frag_normal;
     }
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
+    desc.color_format = cfg.color_format;
     desc.enable_blend = true;
-    desc.blend_state = blend_state;
+    desc.blend_state = cfg.blend_state;
     desc.num_fragment_samplers = 1u;
     desc.enable_depth_test = false;
     desc.enable_depth_write = false;
     desc.has_depth_target = false;
-    desc.debug_name = alpha_mask ? "ui_overlay_mask" : "ui_overlay";
+    desc.debug_name = cfg.alpha_mask ? "ui_overlay_mask" : "ui_overlay";
     return device.CreateGraphicsPipeline(desc);
 }
 
-PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, TextureFormat format,
-                                  TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                                  bool hdr) {
+PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (hdr) {
-        desc.fragment_spirv = depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
+    if (cfg.hdr) {
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.debug_name = "scene_hd_mask";
     } else {
-        desc.fragment_spirv = depth_write ? shaders.frag_mask_cutout : shaders.frag_mask;
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_mask_cutout : shaders.frag_mask;
         desc.num_fragment_samplers = 1u;
         desc.debug_name = "scene_mask";
     }
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
+    desc.color_format = cfg.color_format;
     desc.enable_blend = true;
-    desc.blend_state = blend_state;
-    desc.enable_depth_test = depth_test;
-    desc.enable_depth_write = depth_write;
+    desc.blend_state = cfg.blend_state;
+    desc.enable_depth_test = cfg.depth_test;
+    desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = depth_format;
+    desc.depth_format = cfg.depth_format;
     return device.CreateGraphicsPipeline(desc);
 }
 
@@ -272,50 +266,46 @@ PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneSh
     return device.CreateGraphicsPipeline(desc);
 }
 
-PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                                TextureFormat depth_format, BlendState blend_state, bool depth_test, bool depth_write,
-                                bool solid_flash) {
+PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (solid_flash) {
-        desc.fragment_spirv = depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
+    if (cfg.solid_flash) {
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
     } else {
-        desc.fragment_spirv = depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
+        desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
     }
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
+    desc.color_format = cfg.color_format;
     desc.enable_blend = true;
-    desc.blend_state = blend_state;
+    desc.blend_state = cfg.blend_state;
     desc.num_fragment_samplers = 2u;
     desc.num_fragment_uniform_buffers = 1u;
-    desc.enable_depth_test = depth_test;
-    desc.enable_depth_write = depth_write;
+    desc.enable_depth_test = cfg.depth_test;
+    desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = depth_format;
+    desc.depth_format = cfg.depth_format;
     desc.debug_name = "scene_hd";
     return device.CreateGraphicsPipeline(desc);
 }
 
-PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, TextureFormat format,
-                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
-                                   bool depth_write, bool solid_flash, bool hdr) {
+PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
-    if (hdr) {
-        if (solid_flash) {
-            desc.fragment_spirv = depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
+    if (cfg.hdr) {
+        if (cfg.solid_flash) {
+            desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
         } else {
-            desc.fragment_spirv = depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
+            desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
         }
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.debug_name = "scene_world_hd";
     } else {
-        if (solid_flash) {
-            desc.fragment_spirv = depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
+        if (cfg.solid_flash) {
+            desc.fragment_spirv = cfg.depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
         } else {
-            desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
+            desc.fragment_spirv = cfg.depth_write ? shaders.frag_cutout : shaders.frag_normal;
         }
         desc.num_fragment_samplers = 1u;
         desc.debug_name = "scene_world";
@@ -323,31 +313,29 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
     desc.num_vertex_uniform_buffers = 1u;
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
+    desc.color_format = cfg.color_format;
     desc.enable_blend = true;
-    desc.blend_state = blend_state;
-    desc.enable_depth_test = depth_test;
-    desc.enable_depth_write = depth_write;
+    desc.blend_state = cfg.blend_state;
+    desc.enable_depth_test = cfg.depth_test;
+    desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
-    desc.depth_format = depth_format;
+    desc.depth_format = cfg.depth_format;
     return device.CreateGraphicsPipeline(desc);
 }
 
-PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
-                                            Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
-                                            u32 num_fragment_uniforms, cstr debug_name) {
+PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {
     GraphicsPipelineDesc desc{};
-    desc.vertex_spirv = vertex_spirv;
-    desc.fragment_spirv = fragment_spirv;
+    desc.vertex_spirv = cfg.vertex_spirv;
+    desc.fragment_spirv = cfg.fragment_spirv;
     desc.vertex_stride = 0u;
-    desc.color_format = format;
+    desc.color_format = cfg.format;
     desc.enable_blend = false;
-    desc.num_fragment_samplers = num_samplers;
-    desc.num_fragment_uniform_buffers = num_fragment_uniforms;
+    desc.num_fragment_samplers = cfg.num_samplers;
+    desc.num_fragment_uniform_buffers = cfg.num_fragment_uniforms;
     desc.enable_depth_test = false;
     desc.enable_depth_write = false;
     desc.has_depth_target = false;
-    desc.debug_name = debug_name;
+    desc.debug_name = cfg.debug_name;
     return device.CreateGraphicsPipeline(desc);
 }
 

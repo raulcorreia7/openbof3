@@ -36,7 +36,7 @@ constexpr u32 kEnvShift15 = 15u;
 constexpr u32 kVolShift14 = 14u;
 constexpr u32 kEonMask24 = 0x00FFFFFFu;
 constexpr f32 kInvInt16F = 1.0f / 32768.0f;
-constexpr usize kRenderChunkFrames = 256u;
+constexpr usize kRenderChunkFrames = 512u;
 constexpr u8 kDefaultChanVol = 100u;
 constexpr u8 kDefaultChanPan = 64u;
 constexpr u32 kAdsrAttackRateShift = 8u;
@@ -1017,9 +1017,11 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
     constexpr u32 kPitchFracMask = kSposUnit - 1u;
     constexpr usize kChunkPcmMargin = 16u;
     constexpr usize kMaxChunkPcm = (kRenderChunkFrames * kGaussWinSize) + kChunkPcmMargin;
-    alignas(kSimdAlign) std::array<i16, kMaxChunkPcm> pcm_buf{};
-    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> env_buf{};
+    alignas(kSimdAlign) std::array<i16, kMaxChunkPcm> pcm_buf;
+    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames> env_buf;
 
+    const SpuMixVoiceBlockFn mix_fn = ActiveSpuMixVoiceFn();
+    const i16* const gauss = SpuGaussTableData();
     const usize voice_count = m_voices.size();
     for (usize v = 0u; v < voice_count; ++v) {
         Voice& voice = m_voices[v];
@@ -1045,22 +1047,14 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
             !voice.key_off && voice.env_stage != AdsrStage::Release && voice.env_stage != AdsrStage::Off;
         const u32 last_start_pos = cur_pos + (pitch_step * (chunk - 1u));
         const u32 exact_adv = last_start_pos >> kPitchIntShift;
-        const bool safe_bulk = non_releasing && CanBulkPullWithoutEnd(*m_rt_sample_bank, voice, exact_adv);
-        if (safe_bulk) {
-            start_pos = cur_pos;
-            if (exact_adv > 0u) {
-                PullVoiceSamplesBulk(*m_rt_sample_bank, voice, pcm_buf.data(), pcm_count, exact_adv);
-            }
+        if (non_releasing && CanBulkPullWithoutEnd(*m_rt_sample_bank, voice, exact_adv)) {
+            if (exact_adv > 0u) PullVoiceSamplesBulk(*m_rt_sample_bank, voice, pcm_buf.data(), pcm_count, exact_adv);
             cur_pos = (last_start_pos & kPitchFracMask) + pitch_step;
             active_frames = chunk;
             if (voice.env_stage == AdsrStage::Sustain) {
                 FillSustainEnvChunk(env, env_ctr, sp, env_buf.data(), chunk);
             } else {
-                voice.env_vol = env;
-                voice.env_counter = env_ctr;
-                for (u32 i = 0u; i < chunk; ++i) {
-                    env_buf[i] = static_cast<i16>(StepVoiceEnvelope(voice));
-                }
+                for (u32 i = 0u; i < chunk; ++i) env_buf[i] = static_cast<i16>(StepVoiceEnvelope(voice));
                 env = voice.env_vol;
                 env_ctr = voice.env_counter;
             }
@@ -1075,17 +1069,15 @@ void SPUSynth::MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev
         PublishVoiceMirrorRt(static_cast<u32>(v));
 
         if (active_frames > 0u) {
-            const SpuVoiceMixBlockParams mix_p{
-                .pcm = pcm_buf.data(),
-                .env = env_buf.data(),
-                .pitch_pos = start_pos,
-                .pitch_step = pitch_step,
-                .frames = active_frames,
-                .vol_l = static_cast<i32>(voice.vol_left),
-                .vol_r = static_cast<i32>(voice.vol_right),
-                .eon = eon,
-            };
-            SpuMixVoiceBlockSimd(mix_p, dry_l, dry_r, rev_l, rev_r);
+            const SpuVoiceMixBlockParams mix_p{pcm_buf.data(),
+                                               env_buf.data(),
+                                               start_pos,
+                                               pitch_step,
+                                               active_frames,
+                                               static_cast<i32>(voice.vol_left),
+                                               static_cast<i32>(voice.vol_right),
+                                               eon};
+            mix_fn(mix_p, gauss, dry_l, dry_r, rev_l, rev_r);
         }
     }
 }
@@ -1117,7 +1109,7 @@ void SPUSynth::FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* 
     if (m_reverb_quality == ReverbQuality::StudioHd) {
         ProcessReverbStudioHd(rev_in_l.data(), rev_in_r.data(), rev_out_l.data(), rev_out_r.data(), chunk);
     } else {
-        ProcessHardwareReverbBlock(rev_in_l.data(), rev_in_r.data(), rev_out_l.data(), rev_out_r.data(), chunk);
+        ProcessHardwareReverbBlockDrained(rev_in_l.data(), rev_in_r.data(), rev_out_l.data(), rev_out_r.data(), chunk);
     }
 
     const i32 rev_l = static_cast<i32>(m_hw.rev_vol_l);
@@ -1140,8 +1132,28 @@ void SPUSynth::FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* 
     }
 }
 
-void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
-    DrainCommandsRt();
+u32 SPUSynth::AdvanceSequencerChunk(u32 max_chunk) noexcept {
+    if (!m_seq.playing || m_seq.score.empty()) return max_chunk;
+    StepSequencerFrames(1u);
+    if (!m_seq.playing || m_seq.score.empty() || max_chunk <= 1u) return max_chunk;
+
+    constexpr f64 kUsPerSec = 1'000'000.0;
+    const f64 ticks_per_sec =
+        static_cast<f64>(m_seq.tpq) * (kUsPerSec / static_cast<f64>(std::max<u32>(m_seq.us_per_quarter, 1u)));
+    const f64 ticks_per_frame = (1.0 / static_cast<f64>(kSpuSampleRateHz)) * ticks_per_sec;
+    const f64 target = static_cast<f64>(m_seq.pending_delta_ticks);
+
+    u32 chunk = 1u;
+    while (chunk < max_chunk) {
+        const f64 next_accum = m_seq.tick_accum + ticks_per_frame;
+        if (next_accum >= target) break;
+        m_seq.tick_accum = next_accum;
+        ++chunk;
+    }
+    return chunk;
+}
+
+void SPUSynth::RenderStereoI16Drained(i16* out_interleaved, u32 frames) noexcept {
     if (out_interleaved == nullptr || frames == 0u) return;
 
     if (IsFullyIdle()) {
@@ -1150,15 +1162,17 @@ void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
         return;
     }
 
-    std::array<i32, kRenderChunkFrames> dry_l;
-    std::array<i32, kRenderChunkFrames> dry_r;
-    std::array<i32, kRenderChunkFrames> rev_acc_l;
-    std::array<i32, kRenderChunkFrames> rev_acc_r;
+    constexpr usize kSimdAlign = 32u;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> dry_l;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> dry_r;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> rev_acc_l;
+    alignas(kSimdAlign) std::array<i32, kRenderChunkFrames> rev_acc_r;
 
     u32 offset = 0u;
     while (offset < frames) {
-        const u32 chunk = static_cast<u32>(std::min<usize>(kRenderChunkFrames, static_cast<usize>(frames - offset)));
-        StepSequencerFrames(chunk);
+        const u32 max_chunk =
+            static_cast<u32>(std::min<usize>(kRenderChunkFrames, static_cast<usize>(frames - offset)));
+        const u32 chunk = AdvanceSequencerChunk(max_chunk);
         PumpXaSectorsRt();
 
         std::fill_n(dry_l.data(), chunk, 0);
@@ -1185,6 +1199,11 @@ void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
                           out_interleaved + static_cast<usize>(offset) * 2u, chunk, any_reverb);
         offset += chunk;
     }
+}
+
+void SPUSynth::RenderStereoI16(i16* out_interleaved, u32 frames) noexcept {
+    DrainCommandsRt();
+    RenderStereoI16Drained(out_interleaved, frames);
 }
 
 void SPUSynth::RenderStereoI16Reference(i16* out_interleaved, u32 frames) noexcept {
@@ -1237,70 +1256,93 @@ void SPUSynth::RenderStereoI16Reference(i16* out_interleaved, u32 frames) noexce
     }
 }
 
-void SPUSynth::RenderStereoF32(f32* out_interleaved, u32 frames) noexcept {
-    DrainCommandsRt();
+void SPUSynth::RenderStereoF32Drained(f32* out_interleaved, u32 frames) noexcept {
     if (out_interleaved == nullptr || frames == 0u) return;
     if (IsFullyIdle()) {
         std::fill_n(out_interleaved, static_cast<usize>(frames) * 2u, 0.0f);
         AdvanceIdleFrames(frames);
         return;
     }
-    std::array<i16, kRenderChunkFrames * 2u> tmp;
+    constexpr usize kSimdAlign = 32u;
+    alignas(kSimdAlign) std::array<i16, kRenderChunkFrames * 2u> tmp;
     u32 offset = 0u;
     while (offset < frames) {
         const u32 chunk = static_cast<u32>(std::min<usize>(kRenderChunkFrames, static_cast<usize>(frames - offset)));
-        RenderStereoI16(tmp.data(), chunk);
+        RenderStereoI16Drained(tmp.data(), chunk);
         const usize samples = static_cast<usize>(chunk) * 2u;
         SpuConvertI16ToF32Simd(tmp.data(), out_interleaved + static_cast<usize>(offset) * 2u, samples);
         offset += chunk;
     }
 }
 
-namespace {
-
-void ResampleStereoBlock(SPUSynth& self, f32* out_interleaved, u32 frames, f64 step, f64& pos, i16& prev_l, i16& prev_r,
-                         i16& curr_l, i16& curr_r, bool& seeded) noexcept {
-    std::array<i16, kRenderChunkFrames * 2u> src_buf;
-    usize src_pos = 0u;
-    usize src_len = 0u;
-    const auto refill = [&](u32 out_rem, u32 min_pull) noexcept {
-        constexpr f64 kConservativeGuard = 1e-6;
-        const f64 rem_est = std::floor(pos + static_cast<f64>(out_rem) * step - kConservativeGuard);
-        const u32 want = static_cast<u32>(std::max<f64>(static_cast<f64>(min_pull), rem_est));
-        const u32 count = std::min<u32>(static_cast<u32>(kRenderChunkFrames), want);
-        self.RenderStereoI16(src_buf.data(), count);
-        src_pos = 0u;
-        src_len = count;
-    };
-    const auto pull_one = [&](u32 out_rem, i16& l, i16& r) noexcept {
-        if (src_pos >= src_len) refill(out_rem, 1u);
-        l = src_buf[src_pos * 2u];
-        r = src_buf[src_pos * 2u + 1u];
-        ++src_pos;
-    };
-    if (!seeded) {
-        refill(frames - 1u, 2u);
-        pull_one(frames - 1u, prev_l, prev_r);
-        pull_one(frames - 1u, curr_l, curr_r);
-        seeded = true;
-    }
-    for (u32 i = 0u; i < frames; ++i) {
-        while (pos >= 1.0) {
-            prev_l = curr_l;
-            prev_r = curr_r;
-            pull_one(frames - 1u - i, curr_l, curr_r);
-            pos -= 1.0;
-        }
-        const f32 t = static_cast<f32>(pos);
-        const f32 l = static_cast<f32>(prev_l) + static_cast<f32>(curr_l - prev_l) * t;
-        const f32 r = static_cast<f32>(prev_r) + static_cast<f32>(curr_r - prev_r) * t;
-        out_interleaved[static_cast<usize>(i) * 2u] = l * kInvInt16F;
-        out_interleaved[static_cast<usize>(i) * 2u + 1u] = r * kInvInt16F;
-        pos += step;
-    }
+void SPUSynth::RenderStereoF32(f32* out_interleaved, u32 frames) noexcept {
+    DrainCommandsRt();
+    RenderStereoF32Drained(out_interleaved, frames);
 }
 
-} // namespace
+void SPUSynth::ResampleStereoBlockRt(f32* out_interleaved, u32 frames, f64 step) noexcept {
+    constexpr usize kSimdAlign = 32u;
+    constexpr usize kSrcBufFrames = kRenderChunkFrames + 2u;
+    alignas(kSimdAlign) std::array<i16, kSrcBufFrames * 2u> src_buf;
+    if (!m_cb_seeded) {
+        RenderStereoI16Drained(src_buf.data(), 2u);
+        m_cb_prev_l = src_buf[0];
+        m_cb_prev_r = src_buf[1];
+        m_cb_curr_l = src_buf[2];
+        m_cb_curr_r = src_buf[3];
+        m_cb_seeded = true;
+    }
+
+    u32 out_done = 0u;
+    while (out_done < frames) {
+        const u32 out_rem = frames - out_done;
+        f64 sim_pos = m_cb_resample_pos;
+        u32 pull = 0u;
+        u32 chunk_out = 0u;
+        while (chunk_out < out_rem) {
+            u32 adv = 0u;
+            f64 p = sim_pos;
+            while (p >= 1.0) {
+                ++adv;
+                p -= 1.0;
+            }
+            if (pull + adv > static_cast<u32>(kRenderChunkFrames)) break;
+            pull += adv;
+            sim_pos = p + step;
+            ++chunk_out;
+        }
+        if (chunk_out == 0u) {
+            // Extreme downsample ratio (>512x): fall back to single-output step.
+            while (m_cb_resample_pos >= 1.0) {
+                m_cb_prev_l = m_cb_curr_l;
+                m_cb_prev_r = m_cb_curr_r;
+                RenderStereoI16Drained(src_buf.data(), 1u);
+                m_cb_curr_l = src_buf[0];
+                m_cb_curr_r = src_buf[1];
+                m_cb_resample_pos -= 1.0;
+            }
+            chunk_out = 1u;
+            pull = 0u;
+        }
+
+        src_buf[0] = m_cb_prev_l;
+        src_buf[1] = m_cb_prev_r;
+        src_buf[2] = m_cb_curr_l;
+        src_buf[3] = m_cb_curr_r;
+        if (pull > 0u) {
+            RenderStereoI16Drained(src_buf.data() + 4u, pull);
+        }
+        const usize src_len = static_cast<usize>(pull) + 2u;
+        usize src_idx = 0u;
+        SpuResampleStereoLinearSimd(src_buf.data(), src_len, out_interleaved + static_cast<usize>(out_done) * 2u,
+                                    chunk_out, step, m_cb_resample_pos, src_idx);
+        m_cb_prev_l = src_buf[src_idx * 2u];
+        m_cb_prev_r = src_buf[src_idx * 2u + 1u];
+        m_cb_curr_l = src_buf[(src_idx + 1u) * 2u];
+        m_cb_curr_r = src_buf[(src_idx + 1u) * 2u + 1u];
+        out_done += chunk_out;
+    }
+}
 
 void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
                                    u32 sample_rate) noexcept {
@@ -1311,7 +1353,7 @@ void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 fra
     self->DrainCommandsRt();
 
     if (sample_rate == kSpuSampleRateHz || sample_rate == 0u) {
-        self->RenderStereoF32(out_interleaved, frames);
+        self->RenderStereoF32Drained(out_interleaved, frames);
         return;
     }
 
@@ -1330,8 +1372,7 @@ void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 fra
         return;
     }
 
-    ResampleStereoBlock(*self, out_interleaved, frames, step, self->m_cb_resample_pos, self->m_cb_prev_l,
-                        self->m_cb_prev_r, self->m_cb_curr_l, self->m_cb_curr_r, self->m_cb_seeded);
+    self->ResampleStereoBlockRt(out_interleaved, frames, step);
 }
 
 AudioSynthNode SPUSynth::AsSynthNode() noexcept {

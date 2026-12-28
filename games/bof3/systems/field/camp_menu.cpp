@@ -96,12 +96,62 @@ constexpr StrID kSkillInkKey = "item.skill_ink"_id;
 
 } // namespace
 
+void CampMenu::ResetSubmenus() noexcept {
+    m_equip_picker_open = false;
+    m_equip_picker_row = 0u;
+    m_item_target_open = false;
+    m_item_target_row = 0u;
+}
+
+void CampMenu::SyncMemoryFromBindings(const CampMenuBindings& bindings) noexcept {
+    if (bindings.config == nullptr || !bindings.config->cursor_memory) return;
+    if (bindings.cursor_memory != nullptr) {
+        m_cursor_memory = *bindings.cursor_memory;
+    }
+}
+
+void CampMenu::SyncMemoryToBindings(const CampMenuBindings& bindings) const noexcept {
+    if (bindings.config == nullptr || !bindings.config->cursor_memory) return;
+    if (bindings.cursor_memory != nullptr) {
+        *bindings.cursor_memory = m_cursor_memory;
+    }
+}
+
+void CampMenu::RestoreCursorMemory(const CampCursorMemory& memory) noexcept {
+    m_cursor_memory = memory;
+    constexpr usize kTabCount = static_cast<usize>(CampMenuTab::Count);
+    m_tab = static_cast<CampMenuTab>(memory.last_tab < kTabCount ? memory.last_tab : 0u);
+    m_member_index = memory.last_member;
+    m_row = m_cursor_memory.tab_rows[static_cast<usize>(m_tab)];
+    m_needs_memory_restore = false;
+    ResetSubmenus();
+}
+
+void CampMenu::SwitchTab(CampMenuTab next_tab, const CampMenuBindings& bindings) noexcept {
+    constexpr usize kTabCount = static_cast<usize>(CampMenuTab::Count);
+    const auto prev_idx = static_cast<usize>(m_tab);
+    const auto next_idx = static_cast<usize>(next_tab);
+    if (next_idx >= kTabCount) return;
+    const bool keep_cursor = bindings.config != nullptr && bindings.config->cursor_memory;
+    if (keep_cursor) {
+        m_cursor_memory.tab_rows[prev_idx] = m_row;
+    }
+    m_tab = next_tab;
+    m_row = keep_cursor ? m_cursor_memory.tab_rows[next_idx] : 0u;
+    if (keep_cursor) {
+        m_cursor_memory.last_tab = next_idx;
+        m_cursor_memory.last_member = m_member_index;
+        SyncMemoryToBindings(bindings);
+    }
+    ResetSubmenus();
+}
+
 void CampMenu::Open(CampMenuTab initial_tab) noexcept {
     m_open = true;
     m_tab = initial_tab;
     m_row = 0u;
-    m_equip_picker_open = false;
-    m_equip_picker_row = 0u;
+    m_needs_memory_restore = true;
+    ResetSubmenus();
     m_status.clear();
     m_last_magic = {};
 }
@@ -110,8 +160,15 @@ void CampMenu::SelectTab(CampMenuTab tab) noexcept {
     if (static_cast<u8>(tab) < static_cast<u8>(CampMenuTab::Count)) {
         m_tab = tab;
         m_row = 0u;
-        m_equip_picker_open = false;
-        m_equip_picker_row = 0u;
+        m_needs_memory_restore = false;
+        ResetSubmenus();
+    }
+}
+
+void CampMenu::SelectMember(usize index) noexcept {
+    if (m_member_index != index) {
+        m_member_index = index;
+        ResetSubmenus();
     }
 }
 
@@ -423,29 +480,195 @@ CharacterId CampMenu::ActiveMember(const CampMenuBindings& bindings) const noexc
     return bindings.roster->active_members[idx];
 }
 
+namespace {
+
+enum class ConsumableKind : u8 {
+    HpHeal = 0,
+    ApRestore = 1,
+    Antidote = 2,
+    Revive = 3,
+    Elixir = 4,
+};
+
+[[nodiscard]] bool ContainsInsensitive(StrView hay, StrView needle) noexcept {
+    if (needle.empty() || hay.size() < needle.size()) return false;
+    for (usize i = 0u; i + needle.size() <= hay.size(); ++i) {
+        bool match = true;
+        for (usize j = 0u; j < needle.size(); ++j) {
+            const char a = hay[i + j];
+            const char b = needle[j];
+            const char la = (a >= 'A' && a <= 'Z') ? static_cast<char>(a + ('a' - 'A')) : a;
+            const char lb = (b >= 'A' && b <= 'Z') ? static_cast<char>(b + ('a' - 'A')) : b;
+            if (la != lb) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] ConsumableKind ClassifyConsumable(const Item* item) noexcept {
+    if (item == nullptr) return ConsumableKind::HpHeal;
+    const StrView name = item->name;
+    if (ContainsInsensitive(name, "ammonia") || ContainsInsensitive(name, "revive") ||
+        ContainsInsensitive(name, "phoenix") || ContainsInsensitive(name, "smelling")) {
+        return ConsumableKind::Revive;
+    }
+    if (ContainsInsensitive(name, "elixir")) return ConsumableKind::Elixir;
+    if (ContainsInsensitive(name, "panacea") || ContainsInsensitive(name, "antidote") ||
+        ContainsInsensitive(name, "remedy") || ContainsInsensitive(name, "eye drop") ||
+        ContainsInsensitive(name, "purify")) {
+        return ConsumableKind::Antidote;
+    }
+    if (ContainsInsensitive(name, "wisdom") || ContainsInsensitive(name, "ether") ||
+        ContainsInsensitive(name, "spirit") || ContainsInsensitive(name, "magic shard")) {
+        return ConsumableKind::ApRestore;
+    }
+    return ConsumableKind::HpHeal;
+}
+
+bool ApplyConsumableToMember(party::Character& ch, const Item* item, Str& out_status) {
+    const ConsumableKind kind = ClassifyConsumable(item);
+    const i64 mag = (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kDefaultItemHeal;
+    const i64 max_hp = ch.stats.max_hp > 0 ? ch.stats.max_hp : ch.vitals.hp + mag;
+    const i64 max_ap = ch.stats.max_ap > 0 ? ch.stats.max_ap : ch.vitals.ap + mag;
+    if (kind == ConsumableKind::Revive) {
+        if (ch.vitals.hp > 0) {
+            out_status = "Target is already conscious.";
+            return false;
+        }
+        const i64 revive_hp =
+            (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : (max_hp / kReviveHpDivisor);
+        ch.vitals.hp = std::min(max_hp, std::max<i64>(1, revive_hp));
+        out_status = item != nullptr ? std::format("Revived with {}.", item->name) : Str{"Revived target."};
+        return true;
+    }
+    if (ch.vitals.hp <= 0) {
+        out_status = "Cannot use on KO'd ally.";
+        return false;
+    }
+    if (kind == ConsumableKind::ApRestore) {
+        ch.vitals.ap = std::min(max_ap, ch.vitals.ap + mag);
+        out_status = item != nullptr ? std::format("Used {} (+AP).", item->name) : Str{"Restored AP."};
+        return true;
+    }
+    if (kind == ConsumableKind::Antidote) {
+        ch.ailments.mask = 0u;
+        ch.condition.status_mask = party::kStatusNone;
+        if (item != nullptr && item->magnitude > 0u) {
+            ch.vitals.hp = std::min(max_hp, ch.vitals.hp + mag);
+        }
+        out_status = item != nullptr ? std::format("Used {} (Cured).", item->name) : Str{"Cured ailments."};
+        return true;
+    }
+    if (kind == ConsumableKind::Elixir) {
+        ch.vitals.hp = std::min(max_hp, ch.vitals.hp + mag);
+        ch.vitals.ap = std::min(max_ap, ch.vitals.ap + mag);
+        ch.ailments.mask = 0u;
+        ch.condition.status_mask = party::kStatusNone;
+        out_status = item != nullptr ? std::format("Used {}.", item->name) : Str{"Fully restored."};
+        return true;
+    }
+    ch.vitals.hp = std::min(max_hp, ch.vitals.hp + mag);
+    out_status = item != nullptr ? std::format("Used {}.", item->name) : Str{"Used item."};
+    return true;
+}
+
+[[nodiscard]] CharacterId FindMostInjuredLiving(const party::PartyRoster& roster) noexcept {
+    CharacterId best = kInvalidCharacterId;
+    f64 worst_ratio = 1.0;
+    for (const CharacterId id : roster.active_members) {
+        const auto* ch = roster.Find(id);
+        if (ch == nullptr || ch->vitals.hp <= 0 || ch->stats.max_hp <= 0) continue;
+        const f64 ratio = static_cast<f64>(ch->vitals.hp) / static_cast<f64>(ch->stats.max_hp);
+        if (ratio < worst_ratio) {
+            worst_ratio = ratio;
+            best = id;
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+bool CampMenu::QuickHeal(CampMenuBindings& bindings) {
+    if (bindings.roster == nullptr || bindings.inventory == nullptr) return false;
+    const CharacterId target = FindMostInjuredLiving(*bindings.roster);
+    if (!target.Valid()) {
+        m_status = "Party is healthy.";
+        return false;
+    }
+    auto* ch = bindings.roster->Find(target);
+    if (ch == nullptr) return false;
+    for (const auto& stack : bindings.inventory->stacks) {
+        if (stack.quantity <= 0) continue;
+        const Item* item = FindItemByStackId(bindings.content, stack.item_id);
+        if (item != nullptr && item->category != kCategoryConsumable) continue;
+        if (ClassifyConsumable(item) != ConsumableKind::HpHeal) continue;
+        if (party::RemoveStack(*bindings.inventory, stack.item_id, 1)) {
+            return ApplyConsumableToMember(*ch, item, m_status);
+        }
+    }
+    m_status = "No healing items.";
+    return false;
+}
+
 void CampMenu::TickItem(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     if (bindings.inventory == nullptr || bindings.inventory->stacks.empty()) return;
+    if ((pressed & sdk::kInputMenu) != 0u && !m_item_target_open) {
+        (void)QuickHeal(bindings);
+        return;
+    }
     const usize count = bindings.inventory->stacks.size();
     if (m_row >= count) m_row = count - 1u;
+    if (m_item_target_open) {
+        TickItemTarget(repeated, pressed, bindings);
+        return;
+    }
     if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
     if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
     if ((pressed & sdk::kInputConfirm) == 0u || m_row >= count || bindings.roster == nullptr) return;
-
-    auto* ch = bindings.roster->Find(ActiveMember(bindings));
-    if (ch == nullptr) return;
-
     const StrID item_id = bindings.inventory->stacks[m_row].item_id;
     const Item* item = FindItemByStackId(bindings.content, item_id);
     if (item != nullptr && item->category != kCategoryConsumable) {
         m_status = "Cannot use here.";
         return;
     }
-    if (!party::RemoveStack(*bindings.inventory, item_id, 1)) return;
+    if (bindings.roster->active_members.size() >= 2u) {
+        m_item_target_open = true;
+        m_item_target_row = std::min(m_member_index, bindings.roster->active_members.size() - 1u);
+        m_status = "Select target.";
+        return;
+    }
+    auto* ch = bindings.roster->Find(ActiveMember(bindings));
+    if (ch != nullptr && ApplyConsumableToMember(*ch, item, m_status)) {
+        (void)party::RemoveStack(*bindings.inventory, item_id, 1);
+    }
+    if (!bindings.inventory->stacks.empty() && m_row >= bindings.inventory->stacks.size()) {
+        m_row = bindings.inventory->stacks.size() - 1u;
+    }
+}
 
-    const i64 heal = (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kDefaultItemHeal;
-    const i64 max_hp = ch->stats.max_hp > 0 ? ch->stats.max_hp : ch->vitals.hp + heal;
-    ch->vitals.hp = std::min(max_hp, ch->vitals.hp + heal);
-    m_status = item != nullptr ? std::format("Used {}.", item->name) : Str{"Used item."};
+void CampMenu::TickItemTarget(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
+    if (bindings.roster == nullptr || bindings.roster->active_members.empty()) {
+        m_item_target_open = false;
+        return;
+    }
+    const usize n = bindings.roster->active_members.size();
+    if (m_item_target_row >= n) m_item_target_row = 0u;
+    if ((repeated & (sdk::kInputUp | sdk::kInputLeft)) != 0u) m_item_target_row = (m_item_target_row + n - 1u) % n;
+    if ((repeated & (sdk::kInputDown | sdk::kInputRight)) != 0u) m_item_target_row = (m_item_target_row + 1u) % n;
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
+    const CharacterId target = bindings.roster->active_members[m_item_target_row];
+    auto* ch = bindings.roster->Find(target);
+    const StrID item_id = bindings.inventory->stacks[m_row].item_id;
+    const Item* item = FindItemByStackId(bindings.content, item_id);
+    if (ch != nullptr && ApplyConsumableToMember(*ch, item, m_status)) {
+        (void)party::RemoveStack(*bindings.inventory, item_id, 1);
+    }
+    m_item_target_open = false;
     if (!bindings.inventory->stacks.empty() && m_row >= bindings.inventory->stacks.size()) {
         m_row = bindings.inventory->stacks.size() - 1u;
     }
@@ -500,6 +723,15 @@ void CampMenu::TickEquip(u32 repeated, u32 pressed, CampMenuBindings& bindings) 
     if (m_equip_picker_open) {
         TickEquipPicker(bindings, member, m_equip_slot, repeated, pressed, m_equip_picker_open, m_equip_picker_row,
                         m_status);
+        return;
+    }
+
+    if ((pressed & (sdk::kInputLeft | sdk::kInputRight)) != 0u && bindings.roster->active_members.size() >= 2u) {
+        const usize n = bindings.roster->active_members.size();
+        const usize delta = (pressed & sdk::kInputLeft) != 0u ? (n - 1u) : 1u;
+        m_member_index = (m_member_index + delta) % n;
+        ResetSubmenus();
+        m_last_sfx = CampMenuSfx::Cursor;
         return;
     }
 
@@ -702,14 +934,17 @@ CampMenuResult CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings&
         }
         return CampMenuResult::Active;
     }
-    const bool toggle = (pressed & (sdk::kInputConfirm | sdk::kInputLeft | sdk::kInputRight)) != 0u;
-    if (!toggle) return CampMenuResult::Active;
+    const bool step_left = (pressed & sdk::kInputLeft) != 0u;
+    const bool step_right = (pressed & (sdk::kInputRight | sdk::kInputConfirm)) != 0u;
+    if (!step_left && !step_right) return CampMenuResult::Active;
     switch (m_row) {
     case kConfigRowSkin:
-        bindings.config->window_skin = static_cast<u8>((bindings.config->window_skin + 1u) % kMaxWindowSkins);
+        bindings.config->window_skin = static_cast<u8>(
+            (bindings.config->window_skin + (step_left ? (kMaxWindowSkins - 1u) : 1u)) % kMaxWindowSkins);
         break;
     case kConfigRowSpeed:
-        bindings.config->message_speed = static_cast<u8>((bindings.config->message_speed + 1u) % kMaxMessageSpeeds);
+        bindings.config->message_speed = static_cast<u8>(
+            (bindings.config->message_speed + (step_left ? (kMaxMessageSpeeds - 1u) : 1u)) % kMaxMessageSpeeds);
         break;
     case kConfigRowStereo:
         bindings.config->stereo = !bindings.config->stereo;
@@ -737,44 +972,54 @@ void StepStatusMemberCursor(u32 repeated, const party::PartyRoster* roster, usiz
 
 } // namespace
 
+void CampMenu::RecordMemory(const CampMenuBindings& bindings) noexcept {
+    if (bindings.config == nullptr || !bindings.config->cursor_memory) return;
+    m_cursor_memory.tab_rows[static_cast<usize>(m_tab)] = m_row;
+    m_cursor_memory.last_tab = static_cast<usize>(m_tab);
+    m_cursor_memory.last_member = m_member_index;
+    SyncMemoryToBindings(bindings);
+}
+
+CampMenuResult CampMenu::HandleCancel(const CampMenuBindings& bindings) noexcept {
+    m_last_sfx = CampMenuSfx::Cancel;
+    const bool sub_open =
+        (m_tab == CampMenuTab::Equip && m_equip_picker_open) || (m_tab == CampMenuTab::Item && m_item_target_open);
+    if (sub_open) {
+        ResetSubmenus();
+        return CampMenuResult::Active;
+    }
+    RecordMemory(bindings);
+    m_open = false;
+    return CampMenuResult::Closed;
+}
+
 CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindings) {
     m_last_sfx = CampMenuSfx::None;
     if (!m_open) return CampMenuResult::Closed;
-    if ((pressed & sdk::kInputCancel) != 0u) {
-        if (m_tab == CampMenuTab::Equip && m_equip_picker_open) {
-            m_equip_picker_open = false;
-            m_last_sfx = CampMenuSfx::Cancel;
-            return CampMenuResult::Active;
+    if (m_needs_memory_restore) {
+        m_needs_memory_restore = false;
+        if (bindings.config != nullptr && bindings.config->cursor_memory) {
+            SyncMemoryFromBindings(bindings);
+            m_row = m_cursor_memory.tab_rows[static_cast<usize>(m_tab)];
+            m_member_index = m_cursor_memory.last_member;
         }
-        m_open = false;
-        m_last_sfx = CampMenuSfx::Cancel;
-        return CampMenuResult::Closed;
     }
-
-    if (bindings.roster != nullptr && !bindings.roster->active_members.empty() &&
-        (pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u) {
-        const usize n = bindings.roster->active_members.size();
-        const usize delta = (pressed & sdk::kInputPrevious) != 0u ? (n - 1u) : 1u;
-        m_member_index = (m_member_index + delta) % n;
-        m_last_sfx = CampMenuSfx::Cursor;
-        return CampMenuResult::Active;
-    }
+    if ((pressed & sdk::kInputCancel) != 0u) return HandleCancel(bindings);
 
     constexpr auto kTabCount = static_cast<usize>(CampMenuTab::Count);
-    if ((pressed & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
-        const usize delta = (pressed & sdk::kInputLeft) != 0u ? (kTabCount - 1u) : 1u;
-        m_tab = static_cast<CampMenuTab>((static_cast<usize>(m_tab) + delta) % kTabCount);
-        m_row = 0u;
+    if ((pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u) {
+        const usize delta = (pressed & sdk::kInputPrevious) != 0u ? (kTabCount - 1u) : 1u;
+        SwitchTab(static_cast<CampMenuTab>((static_cast<usize>(m_tab) + delta) % kTabCount), bindings);
         m_last_sfx = CampMenuSfx::Cursor;
         return CampMenuResult::Active;
     }
 
-    if ((repeated & (sdk::kInputUp | sdk::kInputDown)) != 0u) {
+    if ((repeated & (sdk::kInputUp | sdk::kInputDown)) != 0u)
         m_last_sfx = CampMenuSfx::Cursor;
-    } else if ((pressed & sdk::kInputConfirm) != 0u) {
+    else if ((pressed & sdk::kInputConfirm) != 0u)
         m_last_sfx = CampMenuSfx::Confirm;
-    }
 
+    CampMenuResult res = CampMenuResult::Active;
     switch (m_tab) {
     case CampMenuTab::Item:
         TickItem(repeated, pressed, bindings);
@@ -783,7 +1028,8 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
         TickEquip(repeated, pressed, bindings);
         break;
     case CampMenuTab::Magic:
-        return TickMagic(repeated, pressed, bindings);
+        res = TickMagic(repeated, pressed, bindings);
+        break;
     case CampMenuTab::Status:
         StepStatusMemberCursor(repeated, bindings.roster, m_member_index);
         break;
@@ -794,11 +1040,13 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
         TickSkill(repeated, pressed, bindings);
         break;
     case CampMenuTab::Config:
-        return TickConfig(repeated, pressed, bindings);
+        res = TickConfig(repeated, pressed, bindings);
+        break;
     case CampMenuTab::Count:
         break;
     }
-    return CampMenuResult::Active;
+    RecordMemory(bindings);
+    return res;
 }
 
 } // namespace bof3::menu

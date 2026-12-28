@@ -112,26 +112,35 @@ constexpr f32 kArcaneGravity = -0.14f;
 constexpr f32 kWindEmissive = 0.80f;
 constexpr f32 kEarthEmissive = 0.78f;
 
-constexpr ElementalVisualSignature MakeSignature(ElementKind element, f32 hint, ParticleKind primary,
-                                                 ParticleKind accent, LightImpulsePreset preset, PigmentPair pigment,
-                                                 f32 gravity, f32 emissive) noexcept {
+struct ElementSignatureSpec {
+    ElementKind element = ElementKind::Neutral;
+    f32 hint = 0.0f;
+    ParticleKind primary = ParticleKind::HolyMote;
+    ParticleKind accent = ParticleKind::StarGlimmer;
+    LightImpulsePreset preset = LightImpulsePreset::Holy;
+    PigmentPair pigment{};
+    f32 gravity = kDefaultElementGravity;
+    f32 emissive = kDefaultElementEmissive;
+};
+
+constexpr ElementalVisualSignature MakeSignature(const ElementSignatureSpec& spec) noexcept {
     return ElementalVisualSignature{
-        .element = element,
-        .shader_element_hint = hint,
-        .primary_kind = primary,
-        .accent_kind = accent,
-        .impulse_preset = preset,
-        .pigment = pigment,
-        .gravity = gravity,
+        .element = spec.element,
+        .shader_element_hint = spec.hint,
+        .primary_kind = spec.primary,
+        .accent_kind = spec.accent,
+        .impulse_preset = spec.preset,
+        .pigment = spec.pigment,
+        .gravity = spec.gravity,
         .drag = kDefaultElementDrag,
         .speed = kDefaultElementSpeed,
-        .emissive = emissive,
+        .emissive = spec.emissive,
     };
 }
 
-constexpr ElementalVisualSignature kNeutralSignature = MakeSignature(
+constexpr ElementalVisualSignature kNeutralSignature = MakeSignature(ElementSignatureSpec{
     ElementKind::Neutral, kHintNone, ParticleKind::HolyMote, ParticleKind::LightBeam, LightImpulsePreset::Holy,
-    PigmentPair{0xFFF4C8u, 0x8CE8FFu}, kDefaultElementGravity, kDefaultElementEmissive);
+    PigmentPair{0xFFF4C8u, 0x8CE8FFu}, kDefaultElementGravity, kDefaultElementEmissive});
 
 struct ElementMaskRule {
     u16 mask;
@@ -150,22 +159,27 @@ constexpr std::array<ElementMaskRule, 7u> kElementMaskRules = {{
 
 constexpr std::array<ElementalVisualSignature, 8u> kElementSignatures = {{
     kNeutralSignature,
-    MakeSignature(ElementKind::Fire, kHintFire, ParticleKind::FlameCinder, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Fire, PigmentPair{0xFFE07Au, 0xE83C18u}, kFireGravity, kDefaultElementEmissive),
-    MakeSignature(ElementKind::Ice, kHintIce, ParticleKind::IceShard, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Ice, PigmentPair{0xDCF8FFu, 0x389CF0u}, kIceGravity, kDefaultElementEmissive),
-    MakeSignature(ElementKind::Thunder, kHintThunder, ParticleKind::ArcaneSpark, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Thunder, PigmentPair{0xFFF2A8u, 0x4C8AFFu}, kThunderGravity,
-                  kDefaultElementEmissive),
-    MakeSignature(ElementKind::Wind, kHintWind, ParticleKind::LeafPetal, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Wind, PigmentPair{0xCEFFB8u, 0x58C088u}, kWindGravity, kWindEmissive),
-    MakeSignature(ElementKind::Holy, kHintHoly, ParticleKind::HolyMote, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Holy, PigmentPair{0xFFF8D0u, 0x7CF4B8u}, kHolyGravity, kDefaultElementEmissive),
-    MakeSignature(ElementKind::Earth, kHintEarth, ParticleKind::DesertSand, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Earth, PigmentPair{0xECC47Cu, 0x9C6834u}, kEarthGravity, kEarthEmissive),
-    MakeSignature(ElementKind::Arcane, kHintArcane, ParticleKind::CrystalSparkle, ParticleKind::StarGlimmer,
-                  LightImpulsePreset::Arcane, PigmentPair{0xDCB8FFu, 0x6268E8u}, kArcaneGravity,
-                  kDefaultElementEmissive),
+    MakeSignature(ElementSignatureSpec{ElementKind::Fire, kHintFire, ParticleKind::FlameCinder,
+                                       ParticleKind::StarGlimmer, LightImpulsePreset::Fire,
+                                       PigmentPair{0xFFE07Au, 0xE83C18u}, kFireGravity, kDefaultElementEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Ice, kHintIce, ParticleKind::IceShard, ParticleKind::StarGlimmer,
+                                       LightImpulsePreset::Ice, PigmentPair{0xDCF8FFu, 0x389CF0u}, kIceGravity,
+                                       kDefaultElementEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Thunder, kHintThunder, ParticleKind::ArcaneSpark,
+                                       ParticleKind::StarGlimmer, LightImpulsePreset::Thunder,
+                                       PigmentPair{0xFFF2A8u, 0x4C8AFFu}, kThunderGravity, kDefaultElementEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Wind, kHintWind, ParticleKind::LeafPetal, ParticleKind::StarGlimmer,
+                                       LightImpulsePreset::Wind, PigmentPair{0xCEFFB8u, 0x58C088u}, kWindGravity,
+                                       kWindEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Holy, kHintHoly, ParticleKind::HolyMote, ParticleKind::StarGlimmer,
+                                       LightImpulsePreset::Holy, PigmentPair{0xFFF8D0u, 0x7CF4B8u}, kHolyGravity,
+                                       kDefaultElementEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Earth, kHintEarth, ParticleKind::DesertSand,
+                                       ParticleKind::StarGlimmer, LightImpulsePreset::Earth,
+                                       PigmentPair{0xECC47Cu, 0x9C6834u}, kEarthGravity, kEarthEmissive}),
+    MakeSignature(ElementSignatureSpec{ElementKind::Arcane, kHintArcane, ParticleKind::CrystalSparkle,
+                                       ParticleKind::StarGlimmer, LightImpulsePreset::Arcane,
+                                       PigmentPair{0xDCB8FFu, 0x6268E8u}, kArcaneGravity, kDefaultElementEmissive}),
 }};
 
 // Tiered aura specifications.
@@ -240,27 +254,35 @@ constexpr u32 kImpulseRgbHeal = 0x8CF4C8u;
     };
 }
 
-[[nodiscard]] usize EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerTuning& tuning, usize count,
-                                     f32 size, f32 emissive, f32 alpha_scale, WeatherParticlePool& pool) noexcept {
+struct CascadeLayerSpec {
+    CascadeLayerTuning tuning{};
+    usize count = 0u;
+    f32 size = 1.0f;
+    f32 emissive = kDefaultCascadeEmissive;
+    f32 alpha_scale = kDefaultBeamAlpha;
+};
+
+[[nodiscard]] usize EmitCascadeLayer(const VisualMotifDesc& motif, const CascadeLayerSpec& spec,
+                                     WeatherParticlePool& pool) noexcept {
     return pool.Emit(ParticleEmitParams{
-        .kind = tuning.kind,
+        .kind = spec.tuning.kind,
         .layer = ParticleLayer::EffectFront,
-        .count = count,
+        .count = spec.count,
         .origin_x = motif.anchor.norm_x,
         .origin_y = motif.anchor.norm_y,
-        .spread_x = tuning.spread_x,
-        .spread_y = tuning.spread_y,
-        .speed = tuning.speed,
-        .size = size,
-        .life_sec = tuning.life_sec,
-        .emissive = emissive,
+        .spread_x = spec.tuning.spread_x,
+        .spread_y = spec.tuning.spread_y,
+        .speed = spec.tuning.speed,
+        .size = spec.size,
+        .life_sec = spec.tuning.life_sec,
+        .emissive = spec.emissive,
         .color_rgb = motif.cascade_pigment.start_rgb,
         .end_color_rgb = motif.cascade_pigment.end_rgb,
-        .alpha_scale = alpha_scale,
+        .alpha_scale = spec.alpha_scale,
         .dir_angle_rad = kUpAngle,
-        .cone_half_angle_rad = tuning.cone_half_angle_rad,
-        .gravity = tuning.gravity,
-        .drag = tuning.drag,
+        .cone_half_angle_rad = spec.tuning.cone_half_angle_rad,
+        .gravity = spec.tuning.gravity,
+        .drag = spec.tuning.drag,
         .world_anchored = motif.cascade_world_anchored,
         .animated_lifetime = motif.cascade_animated_lifetime,
     });
@@ -269,15 +291,548 @@ constexpr u32 kImpulseRgbHeal = 0x8CF4C8u;
 [[nodiscard]] usize EmitCascade(const VisualMotifDesc& motif, WeatherParticlePool& pool) noexcept {
     usize emitted = 0u;
     if (motif.beam_count > 0u) {
-        emitted += EmitCascadeLayer(motif, kBeamTuning, motif.beam_count, motif.beam_size, motif.cascade_emissive,
-                                    motif.beam_alpha, pool);
+        emitted += EmitCascadeLayer(
+            motif,
+            CascadeLayerSpec{kBeamTuning, motif.beam_count, motif.beam_size, motif.cascade_emissive, motif.beam_alpha},
+            pool);
     }
     if (motif.glimmer_count > 0u) {
-        emitted += EmitCascadeLayer(motif, kGlimmerTuning, motif.glimmer_count, motif.glimmer_size,
-                                    motif.cascade_emissive * kGlimmerEmissiveScale, kGlimmerAlpha, pool);
+        emitted += EmitCascadeLayer(motif,
+                                    CascadeLayerSpec{kGlimmerTuning, motif.glimmer_count, motif.glimmer_size,
+                                                     motif.cascade_emissive * kGlimmerEmissiveScale, kGlimmerAlpha},
+                                    pool);
     }
     return emitted;
 }
+
+struct CombatMotifPreset {
+    StrView name;
+    ParticleKind primary;
+    ParticleKind secondary;
+    PigmentPair pigment;
+    LightImpulsePreset impulse;
+    VisualLuminanceTier luminance;
+    f32 speed;
+    f32 size;
+    f32 life_sec;
+    f32 gravity;
+    f32 drag;
+    f32 cone_rad;
+    f32 emissive;
+    usize base_count;
+    usize accent_count;
+    usize beam_count;
+    usize glimmer_count;
+    f32 wave_intensity;
+    f32 wave_radius;
+    bool velocity_aligned;
+};
+
+constexpr f32 kConeTight = 0.45f;
+constexpr f32 kConeWide = 1.15f;
+constexpr f32 kConeHalf = 1.57f;
+constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {{
+    {"slash_arc",
+     ParticleKind::SlashArc,
+     ParticleKind::ShimmerGlint,
+     {0xFFF0C8u, 0xE88C3Au},
+     LightImpulsePreset::Custom,
+     VisualLuminanceTier::SubtleGlint,
+     0.36f,
+     0.95f,
+     0.24f,
+     0.15f,
+     3.6f,
+     kConeTight,
+     0.65f,
+     3u,
+     4u,
+     0u,
+     2u,
+     0.0f,
+     36.0f,
+     true},
+    {"claw_rend",
+     ParticleKind::ClawRend,
+     ParticleKind::ShimmerGlint,
+     {0xFFE4B8u, 0xDC4828u},
+     LightImpulsePreset::Custom,
+     VisualLuminanceTier::SubtleGlint,
+     0.42f,
+     0.90f,
+     0.26f,
+     0.22f,
+     3.8f,
+     kConeTight,
+     0.62f,
+     4u,
+     3u,
+     0u,
+     2u,
+     0.0f,
+     38.0f,
+     true},
+    {"heavy_slam",
+     ParticleKind::RockDebris,
+     ParticleKind::ImpactRing,
+     {0xE8C888u, 0x7A5430u},
+     LightImpulsePreset::Earth,
+     VisualLuminanceTier::SubtleGlint,
+     0.34f,
+     1.05f,
+     0.36f,
+     0.85f,
+     2.8f,
+     kConeWide,
+     0.48f,
+     5u,
+     2u,
+     0u,
+     1u,
+     0.28f,
+     52.0f,
+     false},
+    {"parry_flash",
+     ParticleKind::IceShard,
+     ParticleKind::StarGlimmer,
+     {0xE8F6FFu, 0x6CA8E8u},
+     LightImpulsePreset::Ice,
+     VisualLuminanceTier::SubtleGlint,
+     0.44f,
+     0.65f,
+     0.22f,
+     0.45f,
+     4.2f,
+     kConeTight,
+     0.78f,
+     4u,
+     3u,
+     0u,
+     2u,
+     0.16f,
+     34.0f,
+     true},
+    {"critical_burst",
+     ParticleKind::ShimmerGlint,
+     ParticleKind::ImpactRing,
+     {0xFFF6D0u, 0xFF6A28u},
+     LightImpulsePreset::Fire,
+     VisualLuminanceTier::ElementalGlow,
+     0.48f,
+     0.92f,
+     0.30f,
+     0.35f,
+     3.4f,
+     kPiRad,
+     0.92f,
+     6u,
+     2u,
+     2u,
+     4u,
+     0.34f,
+     58.0f,
+     true},
+    {"fire_burst",
+     ParticleKind::FlameCinder,
+     ParticleKind::Ember,
+     {0xFFE07Au, 0xE83C18u},
+     LightImpulsePreset::Fire,
+     VisualLuminanceTier::ElementalGlow,
+     0.36f,
+     0.85f,
+     0.38f,
+     -0.28f,
+     2.4f,
+     kPiRad,
+     0.90f,
+     6u,
+     4u,
+     1u,
+     2u,
+     0.24f,
+     48.0f,
+     false},
+    {"inferno_pillar",
+     ParticleKind::FlameCinder,
+     ParticleKind::LightBeam,
+     {0xFFF098u, 0xD82810u},
+     LightImpulsePreset::Fire,
+     VisualLuminanceTier::RadiantUltimate,
+     0.28f,
+     1.10f,
+     0.48f,
+     -0.36f,
+     1.9f,
+     kConeTight,
+     0.96f,
+     7u,
+     3u,
+     4u,
+     4u,
+     0.36f,
+     66.0f,
+     false},
+    {"ice_nova",
+     ParticleKind::IceShard,
+     ParticleKind::Snow,
+     {0xDCF8FFu, 0x389CF0u},
+     LightImpulsePreset::Ice,
+     VisualLuminanceTier::ElementalGlow,
+     0.34f,
+     0.88f,
+     0.42f,
+     0.32f,
+     2.6f,
+     kPiRad,
+     0.84f,
+     6u,
+     4u,
+     1u,
+     3u,
+     0.24f,
+     50.0f,
+     true},
+    {"thunder_strike",
+     ParticleKind::LightningBolt,
+     ParticleKind::ArcaneSpark,
+     {0xFFF4B0u, 0x4C8AFFu},
+     LightImpulsePreset::Thunder,
+     VisualLuminanceTier::RadiantUltimate,
+     0.52f,
+     1.05f,
+     0.26f,
+     0.04f,
+     3.2f,
+     kConeTight,
+     0.98f,
+     4u,
+     5u,
+     2u,
+     3u,
+     0.32f,
+     56.0f,
+     true},
+    {"wind_cyclone",
+     ParticleKind::LeafPetal,
+     ParticleKind::ShimmerGlint,
+     {0xCEFFB8u, 0x58C088u},
+     LightImpulsePreset::Wind,
+     VisualLuminanceTier::ElementalGlow,
+     0.40f,
+     0.82f,
+     0.44f,
+     -0.14f,
+     2.0f,
+     kConeHalf,
+     0.78f,
+     6u,
+     4u,
+     1u,
+     2u,
+     0.18f,
+     46.0f,
+     true},
+    {"earth_quake",
+     ParticleKind::RockDebris,
+     ParticleKind::DesertSand,
+     {0xECC47Cu, 0x9C6834u},
+     LightImpulsePreset::Earth,
+     VisualLuminanceTier::ElementalGlow,
+     0.32f,
+     0.96f,
+     0.46f,
+     0.56f,
+     2.4f,
+     kConeWide,
+     0.70f,
+     6u,
+     5u,
+     0u,
+     2u,
+     0.30f,
+     60.0f,
+     false},
+    {"tidal_surge",
+     ParticleKind::WaterDroplet,
+     ParticleKind::RainSplash,
+     {0xB8F0FFu, 0x287CE0u},
+     LightImpulsePreset::Ice,
+     VisualLuminanceTier::ElementalGlow,
+     0.36f,
+     0.90f,
+     0.40f,
+     0.42f,
+     2.2f,
+     kConeWide,
+     0.76f,
+     6u,
+     4u,
+     1u,
+     2u,
+     0.24f,
+     52.0f,
+     true},
+    {"holy_radiance",
+     ParticleKind::HolyMote,
+     ParticleKind::SacredSigil,
+     {0xFFF8D0u, 0x7CF4B8u},
+     LightImpulsePreset::Holy,
+     VisualLuminanceTier::RadiantUltimate,
+     0.24f,
+     1.05f,
+     0.50f,
+     -0.22f,
+     2.0f,
+     kPiRad,
+     0.94f,
+     6u,
+     2u,
+     3u,
+     4u,
+     0.30f,
+     62.0f,
+     false},
+    {"dark_void",
+     ParticleKind::VoidWisp,
+     ParticleKind::ArcaneSpark,
+     {0xC898FFu, 0x382068u},
+     LightImpulsePreset::Arcane,
+     VisualLuminanceTier::ElementalGlow,
+     0.26f,
+     0.94f,
+     0.46f,
+     -0.10f,
+     2.2f,
+     kPiRad,
+     0.82f,
+     5u,
+     4u,
+     1u,
+     2u,
+     0.22f,
+     50.0f,
+     false},
+    {"breath_stream",
+     ParticleKind::FlameCinder,
+     ParticleKind::CrystalSparkle,
+     {0xFFE48Cu, 0xF05828u},
+     LightImpulsePreset::Fire,
+     VisualLuminanceTier::RadiantUltimate,
+     0.56f,
+     0.92f,
+     0.38f,
+     -0.08f,
+     1.8f,
+     kConeTight,
+     0.92f,
+     8u,
+     4u,
+     1u,
+     2u,
+     0.26f,
+     56.0f,
+     true},
+    {"heal_bloom",
+     ParticleKind::HolyMote,
+     ParticleKind::StarGlimmer,
+     {0xA4FFD0u, 0xFFF2A8u},
+     LightImpulsePreset::Heal,
+     VisualLuminanceTier::ElementalGlow,
+     0.16f,
+     0.84f,
+     0.56f,
+     -0.24f,
+     1.8f,
+     kConeWide,
+     0.78f,
+     5u,
+     4u,
+     2u,
+     3u,
+     0.0f,
+     42.0f,
+     false},
+    {"revive_pillar",
+     ParticleKind::SacredSigil,
+     ParticleKind::HolyMote,
+     {0xFFF8D8u, 0x8CE8FFu},
+     LightImpulsePreset::Holy,
+     VisualLuminanceTier::RadiantUltimate,
+     0.20f,
+     1.15f,
+     0.62f,
+     -0.26f,
+     1.6f,
+     kConeTight,
+     0.95f,
+     3u,
+     6u,
+     4u,
+     5u,
+     0.32f,
+     64.0f,
+     false},
+    {"stat_buff_aura",
+     ParticleKind::AuraMote,
+     ParticleKind::LightBeam,
+     {0xFFB068u, 0xDC4C28u},
+     LightImpulsePreset::Custom,
+     VisualLuminanceTier::SubtleGlint,
+     0.18f,
+     0.80f,
+     0.48f,
+     -0.20f,
+     1.8f,
+     kConeWide,
+     0.68f,
+     4u,
+     2u,
+     2u,
+     2u,
+     0.0f,
+     38.0f,
+     false},
+    {"ward_barrier",
+     ParticleKind::ShieldHex,
+     ParticleKind::StarGlimmer,
+     {0x8CE4FFu, 0x5C98E8u},
+     LightImpulsePreset::Ice,
+     VisualLuminanceTier::ElementalGlow,
+     0.14f,
+     1.08f,
+     0.52f,
+     -0.06f,
+     2.2f,
+     kPiRad,
+     0.82f,
+     3u,
+     4u,
+     1u,
+     3u,
+     0.16f,
+     44.0f,
+     false},
+    {"stance_focus",
+     ParticleKind::AuraMote,
+     ParticleKind::ShimmerGlint,
+     {0x7CEBFFu, 0x6280E8u},
+     LightImpulsePreset::Arcane,
+     VisualLuminanceTier::SubtleGlint,
+     0.20f,
+     0.78f,
+     0.44f,
+     -0.18f,
+     2.0f,
+     kConeTight,
+     0.74f,
+     4u,
+     3u,
+     2u,
+     2u,
+     0.0f,
+     40.0f,
+     false},
+    {"venom_cloud",
+     ParticleKind::VenomBubble,
+     ParticleKind::AuraMote,
+     {0x9BC44Eu, 0x4E6828u},
+     LightImpulsePreset::Custom,
+     VisualLuminanceTier::NonLuminous,
+     0.14f,
+     0.84f,
+     0.58f,
+     -0.14f,
+     1.8f,
+     kPiRad,
+     0.30f,
+     5u,
+     3u,
+     0u,
+     0u,
+     0.0f,
+     36.0f,
+     false},
+    {"status_spiral",
+     ParticleKind::StatusSpiral,
+     ParticleKind::VoidWisp,
+     {0xC498FFu, 0x624898u},
+     LightImpulsePreset::Arcane,
+     VisualLuminanceTier::SubtleGlint,
+     0.18f,
+     0.90f,
+     0.52f,
+     -0.10f,
+     2.0f,
+     kPiRad,
+     0.58f,
+     4u,
+     3u,
+     0u,
+     1u,
+     0.0f,
+     38.0f,
+     false},
+    {"sonic_pulse",
+     ParticleKind::SoundWave,
+     ParticleKind::ImpactRing,
+     {0xB8F2FFu, 0x7098F0u},
+     LightImpulsePreset::Wind,
+     VisualLuminanceTier::SubtleGlint,
+     0.38f,
+     1.10f,
+     0.34f,
+     0.0f,
+     2.4f,
+     kPiRad,
+     0.72f,
+     3u,
+     2u,
+     0u,
+     2u,
+     0.26f,
+     54.0f,
+     false},
+    {"drain_siphon",
+     ParticleKind::VoidWisp,
+     ParticleKind::HolyMote,
+     {0xE2A4FFu, 0x8CF4C8u},
+     LightImpulsePreset::Arcane,
+     VisualLuminanceTier::ElementalGlow,
+     0.46f,
+     0.78f,
+     0.40f,
+     -0.06f,
+     2.2f,
+     kConeTight,
+     0.80f,
+     5u,
+     4u,
+     0u,
+     2u,
+     0.16f,
+     44.0f,
+     true},
+    {"transform_shift",
+     ParticleKind::AuraMote,
+     ParticleKind::SacredSigil,
+     {0xFFD888u, 0xE86428u},
+     LightImpulsePreset::Transform,
+     VisualLuminanceTier::RadiantUltimate,
+     0.36f,
+     1.08f,
+     0.56f,
+     -0.22f,
+     2.2f,
+     kPiRad,
+     0.94f,
+     7u,
+     3u,
+     4u,
+     5u,
+     0.38f,
+     68.0f,
+     false},
+}};
 
 } // namespace
 
@@ -370,21 +925,21 @@ VisualViewportCoord MapScreenToVisualCoord(f32 screen_x, f32 screen_y, f32 viewp
     };
 }
 
-VisualViewportCoord MapOptionalScreenToVisualCoord(i16 raw_x, i16 raw_y, i16 unset_sentinel, f32 viewport_w,
-                                                   f32 viewport_h, f32 fallback_x, f32 fallback_y) noexcept {
-    if (raw_x == unset_sentinel || raw_y == unset_sentinel) {
-        const f32 logical_w = std::max(kDefaultVisualViewportW, viewport_w);
-        const f32 logical_h = std::max(kDefaultVisualViewportH, viewport_h);
+VisualViewportCoord MapOptionalScreenToVisualCoord(const OptionalCoordSpec& spec) noexcept {
+    if (spec.raw_x == spec.unset_sentinel || spec.raw_y == spec.unset_sentinel) {
+        const f32 logical_w = std::max(kDefaultVisualViewportW, spec.viewport_w);
+        const f32 logical_h = std::max(kDefaultVisualViewportH, spec.viewport_h);
         const f32 margin_x = 0.5f * (logical_w - kDefaultVisualViewportW);
         return VisualViewportCoord{
-            .norm_x = std::clamp((fallback_x + margin_x) / logical_w, kNormXMin, kNormXMax),
-            .norm_y = std::clamp(fallback_y / logical_h, kNormYMin, kNormYMax),
-            .screen_x = fallback_x,
-            .screen_y = fallback_y,
+            .norm_x = std::clamp((spec.fallback_x + margin_x) / logical_w, kNormXMin, kNormXMax),
+            .norm_y = std::clamp(spec.fallback_y / logical_h, kNormYMin, kNormYMax),
+            .screen_x = spec.fallback_x,
+            .screen_y = spec.fallback_y,
             .in_view = true,
         };
     }
-    return MapScreenToVisualCoord(static_cast<f32>(raw_x), static_cast<f32>(raw_y), viewport_w, viewport_h);
+    return MapScreenToVisualCoord(static_cast<f32>(spec.raw_x), static_cast<f32>(spec.raw_y), spec.viewport_w,
+                                  spec.viewport_h);
 }
 
 f32 ComputeVisualTrajectoryAngle(const VisualViewportCoord& from, const VisualViewportCoord& to,
@@ -423,43 +978,40 @@ VisualMotifDesc MakeBurstMotif(const VisualViewportCoord& anchor, const Particle
     return motif;
 }
 
-VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor, PigmentPair pigment, usize beam_count,
-                                          usize glimmer_count, f32 beam_alpha, f32 emissive,
-                                          bool world_anchored) noexcept {
+VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor, const PillarMotifSpec& spec) noexcept {
     VisualMotifDesc motif{};
     motif.kind = VisualMotifKind::PillarAndGlimmer;
     motif.anchor = anchor;
-    motif.cascade_pigment = pigment;
-    motif.beam_count = beam_count;
-    motif.glimmer_count = glimmer_count;
-    motif.beam_alpha = beam_alpha;
+    motif.cascade_pigment = spec.pigment;
+    motif.beam_count = spec.beam_count;
+    motif.glimmer_count = spec.glimmer_count;
+    motif.beam_alpha = spec.beam_alpha;
     motif.beam_size = kDefaultBeamSize;
     motif.glimmer_size = kDefaultGlimmerSize;
-    motif.cascade_emissive = emissive;
-    motif.cascade_world_anchored = world_anchored;
+    motif.cascade_emissive = spec.emissive;
+    motif.cascade_world_anchored = spec.world_anchored;
     return motif;
 }
 
-VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor, ParticleKind kind, PigmentPair pigment,
-                                       f32 gravity, f32 speed, f32 life_sec, f32 alpha_scale, f32 emissive) noexcept {
+VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor, const SustainedMoteSpec& spec) noexcept {
     VisualMotifDesc motif = MakeBurstMotif(anchor, ParticleEmitParams{
-                                                       .kind = kind,
+                                                       .kind = spec.kind,
                                                        .layer = ParticleLayer::Effect,
                                                        .count = 1u,
                                                        .origin_x = anchor.norm_x,
                                                        .origin_y = anchor.norm_y,
                                                        .spread_x = kMoteSpreadX,
                                                        .spread_y = kMoteSpreadY,
-                                                       .speed = speed,
+                                                       .speed = spec.speed,
                                                        .size = kMoteSize,
-                                                       .life_sec = life_sec,
-                                                       .emissive = emissive,
-                                                       .color_rgb = pigment.start_rgb,
-                                                       .end_color_rgb = pigment.end_rgb,
-                                                       .alpha_scale = alpha_scale,
+                                                       .life_sec = spec.life_sec,
+                                                       .emissive = spec.emissive,
+                                                       .color_rgb = spec.pigment.start_rgb,
+                                                       .end_color_rgb = spec.pigment.end_rgb,
+                                                       .alpha_scale = spec.alpha_scale,
                                                        .dir_angle_rad = kUpAngle,
                                                        .cone_half_angle_rad = kPiRad,
-                                                       .gravity = gravity,
+                                                       .gravity = spec.gravity,
                                                        .drag = kPresenceDrag,
                                                    });
     motif.kind = VisualMotifKind::SustainedMote;
@@ -513,27 +1065,136 @@ VisualMotifDesc MakeActiveSpellStreamMotif(const VisualViewportCoord& anchor, u1
     return motif;
 }
 
-VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, ParticleKind kind, usize count, f32 spread_x,
-                                       f32 spread_y, f32 speed, f32 size, f32 life_sec, f32 emissive,
-                                       u32 color_rgb) noexcept {
+VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, const MicroPresenceSpec& spec) noexcept {
     VisualMotifDesc motif = MakeBurstMotif(anchor, ParticleEmitParams{
-                                                       .kind = kind,
+                                                       .kind = spec.kind,
                                                        .layer = ParticleLayer::Effect,
-                                                       .count = count,
+                                                       .count = spec.count,
                                                        .origin_x = anchor.norm_x,
                                                        .origin_y = anchor.norm_y,
-                                                       .spread_x = spread_x,
-                                                       .spread_y = spread_y,
-                                                       .speed = speed,
-                                                       .size = size,
-                                                       .life_sec = life_sec,
-                                                       .emissive = emissive,
-                                                       .color_rgb = color_rgb,
+                                                       .spread_x = spec.spread_x,
+                                                       .spread_y = spec.spread_y,
+                                                       .speed = spec.speed,
+                                                       .size = spec.size,
+                                                       .life_sec = spec.life_sec,
+                                                       .emissive = spec.emissive,
+                                                       .color_rgb = spec.color_rgb,
                                                        .alpha_scale = kPresenceAlpha,
                                                        .gravity = kPresenceGravity,
                                                        .drag = kPresenceDrag,
                                                    });
     motif.kind = VisualMotifKind::MicroPresence;
+    return motif;
+}
+
+StrView CombatMotifName(CombatMotifId id) noexcept {
+    const usize idx = core::ToIndex(id);
+    return idx < kCombatMotifTable.size() ? kCombatMotifTable[idx].name : kCombatMotifTable[0].name;
+}
+
+namespace {
+
+void AttachCombatMotifExtras(VisualMotifDesc& motif, const CombatMotifPreset& preset, const CombatMotifParams& params,
+                             PigmentPair pigment, f32 scale) noexcept {
+    motif.cascade_pigment = pigment;
+    motif.beam_count = preset.beam_count;
+    motif.glimmer_count = preset.glimmer_count;
+    motif.cascade_emissive = preset.emissive;
+    motif.cascade_animated_lifetime = true;
+    motif.luminance = preset.luminance;
+    if (preset.luminance != VisualLuminanceTier::NonLuminous) {
+        if (preset.impulse != LightImpulsePreset::Custom) {
+            motif.use_preset_impulse = true;
+            motif.impulse_preset = preset.impulse;
+            motif.preset_impulse_scale = std::min(scale, kMaxPresetImpulseScale);
+        } else {
+            motif.custom_impulse_rgb = pigment.start_rgb;
+            motif.custom_impulse_radius = preset.wave_radius;
+            motif.custom_impulse_peak = std::min(0.18f * scale, kMaxCustomImpulsePeak);
+            motif.custom_impulse_duration_sec = 0.22f;
+        }
+    }
+    if (preset.wave_intensity > 0.0f) {
+        motif.trigger_wave = true;
+        motif.wave = ImpactPulseDesc{
+            .screen_x = params.anchor.screen_x,
+            .screen_y = params.anchor.screen_y,
+            .intensity = preset.wave_intensity * std::min(1.25f, scale),
+            .radius = preset.wave_radius,
+            .duration_sec = 0.26f,
+            .color_rgb = pigment.start_rgb,
+            .shockwave = true,
+        };
+    }
+}
+
+} // namespace
+
+VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept {
+    const usize idx = core::ToIndex(id);
+    const CombatMotifPreset& preset = idx < kCombatMotifTable.size() ? kCombatMotifTable[idx] : kCombatMotifTable[0];
+    const f32 scale =
+        std::clamp(VisualIntensityScale(std::max(1, params.level)) * std::max(0.25f, params.intensity), 0.35f, 1.75f);
+    PigmentPair pigment = preset.pigment;
+    if (id == CombatMotifId::TransformShift && params.pigment_hint > 0u) {
+        pigment = ResolveTransformPigment(params.pigment_hint);
+    } else if (id == CombatMotifId::StatBuffAura && params.pigment_hint > 0u) {
+        pigment = ResolveStatBuffPigment(params.pigment_hint);
+    }
+    const f32 dir =
+        params.has_trajectory ? ComputeVisualTrajectoryAngle(params.origin, params.anchor, kUpAngle) : kUpAngle;
+    const usize primary_count =
+        std::max<usize>(1u, static_cast<usize>(std::lround(static_cast<f32>(preset.base_count) * scale)));
+    const usize accent_count =
+        std::max<usize>(1u, static_cast<usize>(std::lround(static_cast<f32>(preset.accent_count) * scale)));
+
+    VisualMotifDesc motif = MakeBurstMotif(params.anchor, ParticleEmitParams{
+                                                              .kind = preset.primary,
+                                                              .layer = ParticleLayer::Effect,
+                                                              .count = primary_count,
+                                                              .origin_x = params.anchor.norm_x,
+                                                              .origin_y = params.anchor.norm_y,
+                                                              .spread_x = 0.036f,
+                                                              .spread_y = 0.030f,
+                                                              .speed = preset.speed * scale,
+                                                              .size = preset.size,
+                                                              .life_sec = preset.life_sec,
+                                                              .emissive = preset.emissive,
+                                                              .color_rgb = pigment.start_rgb,
+                                                              .end_color_rgb = pigment.end_rgb,
+                                                              .alpha_scale = 0.85f,
+                                                              .dir_angle_rad = dir,
+                                                              .cone_half_angle_rad = preset.cone_rad,
+                                                              .gravity = preset.gravity,
+                                                              .drag = preset.drag,
+                                                              .velocity_aligned = preset.velocity_aligned,
+                                                              .animated_lifetime = true,
+                                                          });
+    motif.kind = VisualMotifKind::CombatProcedural;
+    motif.emit_secondary = true;
+    motif.secondary = ParticleEmitParams{
+        .kind = preset.secondary,
+        .layer = ParticleLayer::EffectFront,
+        .count = accent_count,
+        .origin_x = params.anchor.norm_x,
+        .origin_y = params.anchor.norm_y,
+        .spread_x = 0.045f,
+        .spread_y = 0.035f,
+        .speed = preset.speed * 0.65f,
+        .size = preset.size * 0.85f,
+        .life_sec = preset.life_sec * 0.90f,
+        .emissive = preset.emissive * 0.90f,
+        .color_rgb = pigment.start_rgb,
+        .end_color_rgb = pigment.end_rgb,
+        .alpha_scale = 0.78f,
+        .dir_angle_rad = dir,
+        .cone_half_angle_rad = preset.cone_rad,
+        .gravity = preset.gravity * 0.5f,
+        .drag = preset.drag,
+        .velocity_aligned = preset.velocity_aligned,
+        .animated_lifetime = true,
+    };
+    AttachCombatMotifExtras(motif, preset, params, pigment, scale);
     return motif;
 }
 

@@ -1,17 +1,16 @@
 #include <engine/core/clock.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <thread>
 
-namespace core::detail {
-void CoarseSleepPlatformNs(i64 coarse_ns) noexcept;
-} // namespace core::detail
-
 namespace core {
 
 namespace {
+
+std::atomic<u8> g_sleep_pacing_mode{static_cast<u8>(SleepPacingMode::OsBlocking)};
 
 void SpinUntil(std::chrono::steady_clock::time_point deadline) noexcept {
     while (std::chrono::steady_clock::now() < deadline) {
@@ -87,9 +86,25 @@ void FrameClock::Reset(TimePoint now) noexcept {
     m_last_dt = 0.0;
 }
 
+void SetSleepPacingMode(SleepPacingMode mode) noexcept {
+    g_sleep_pacing_mode.store(static_cast<u8>(mode), std::memory_order_release);
+}
+
+SleepPacingMode GetSleepPacingMode() noexcept {
+    return static_cast<SleepPacingMode>(g_sleep_pacing_mode.load(std::memory_order_acquire));
+}
+
 namespace internal {
 
-void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64 overshoot_pad_ns) noexcept {
+using BlockingSleepFn = void (*)(i64) noexcept;
+
+i64 SteadyClockNowNs() noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64 overshoot_pad_ns,
+                        BlockingSleepFn blocking_sleep) noexcept {
     if (sleep_ns <= 0) return;
     using Clock = std::chrono::steady_clock;
     constexpr i64 kMaxMarginNs = 2'000'000;
@@ -102,7 +117,7 @@ void RunAdaptiveSleepNs(i64 sleep_ns, i64 min_margin_ns, i64 init_margin_ns, i64
     if (sleep_ns > margin_ns) {
         const i64 coarse_ns = sleep_ns - margin_ns;
         const auto target_wake = start + std::chrono::nanoseconds(coarse_ns);
-        detail::CoarseSleepPlatformNs(coarse_ns);
+        blocking_sleep(coarse_ns);
         const i64 overshoot = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - target_wake).count();
         const i64 sample = std::clamp(overshoot + overshoot_pad_ns, min_margin_ns, kMaxMarginNs);
         margin_ns = (margin_ns * kEwmaPrevWeight + sample) / kEwmaDivisor;

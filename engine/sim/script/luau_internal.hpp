@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/sim/luau_sandbox.hpp>
 
 #include "luau_reload.hpp"
@@ -182,16 +183,47 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         u64 seq = 0;
     };
 
+    struct FlatWrapEntry {
+        Str mod_id;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct FlatWrapChain {
+        std::vector<FlatWrapEntry> entries;
+    };
+
+    struct ActiveWrapFrame {
+        const FlatWrapChain* chain = nullptr;
+        const SystemFn* base = nullptr;
+        usize next_index = 0u;
+        u64 token = 0u;
+    };
+
+    struct HostFnSlot {
+        Str table_name;
+        Str fn_name;
+        LuauHostFn fn;
+        u32 generation = 1u;
+        bool alive = false;
+    };
+
     ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
     ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
+    u64 event_handlers_generation = 0u;
     ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
+    ankerl::unordered_dense::map<StrID, FlatWrapChain> flat_wrap_chains;
+    core::SmallVector<ActiveWrapFrame, 4> active_wrap_frames;
+    u64 next_wrap_token = 1u;
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
     ankerl::unordered_dense::map<StrID, bool> wrap_override_systems;
     ankerl::unordered_dense::map<StrID, i32> base_system_priorities;
     ankerl::unordered_dense::map<Str, RemoteInterface> remote_interfaces;
     ankerl::unordered_dense::map<Str, RegisteredCommand> commands;
     std::vector<NthTickHandlerRef> nth_tick_handlers;
+    u64 nth_tick_generation = 0u;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
+    std::vector<HostFnSlot> host_fn_slots;
+    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, u32>> host_fn_slot_index;
     ankerl::unordered_dense::map<Str, std::shared_ptr<const io::Mount>, ModKeyHash, std::equal_to<>> mod_mounts;
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
     std::vector<std::pair<Str, f64>> pending_rule_params;
@@ -226,12 +258,16 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     u64 SystemOrderFor(ModRuntime& rt) noexcept;
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
+    void RebuildFlatWrapChain(StrID system_id);
     bool EnsureTrampoline(StrID system_id);
     void RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base);
     [[nodiscard]] Opt<SystemFn> FindActiveReplacement(StrID system_id, StrView exclude_mod = {}) const;
     void SyncWrapOverride(StrID system_id, StrView exclude_mod = {});
     void RecordBasePriority(StrID system_id);
     void SyncSystemPriority(StrID system_id, StrView exclude_mod = {});
+    [[nodiscard]] std::pair<u32, u32> EnsureHostFnSlot(StrView table_name, StrView fn_name, const LuauHostFn& fn,
+                                                       bool bump_generation);
+    void RetireHostFnSlot(StrView table_name, StrView fn_name);
     void AttachHostTables(int env_ref);
     void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);

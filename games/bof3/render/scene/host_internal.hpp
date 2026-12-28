@@ -230,6 +230,8 @@ public:
     [[nodiscard]] u8 WindowStyle() const noexcept { return m_window_style; }
     [[nodiscard]] u8 MessageSpeed() const noexcept { return m_message_speed; }
     [[nodiscard]] bool MonoSound() const noexcept { return m_mono_sound; }
+    [[nodiscard]] const menu::CampCursorMemory& CampCursorMemory() const noexcept { return m_camp_cursor_memory; }
+    [[nodiscard]] menu::CampCursorMemory& CampCursorMemory() noexcept { return m_camp_cursor_memory; }
     [[nodiscard]] u32 SfxCueCount() const noexcept { return m_sfx_cue_count; }
     [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
     [[nodiscard]] extras::ScalingRuntimeState& ScalingState() noexcept { return m_scaling_state; }
@@ -339,6 +341,7 @@ private:
     u8 m_message_speed = 1u;
     bool m_mono_sound = false;
     bool m_cursor_memory = false;
+    menu::CampCursorMemory m_camp_cursor_memory{};
     bool m_vibration = true;
     bof3::core::FlagBank m_flags{};
     bof3::core::AreaCache m_area_cache{};
