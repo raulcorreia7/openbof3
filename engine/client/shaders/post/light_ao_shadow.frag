@@ -292,13 +292,13 @@ vec3 eval_occlusion_reveal(vec2 sample_uv, vec3 wall_hdr, vec4 rcv) {
 vec3 eval_planar_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv, bool is_water) {
     float water_str = max(u_light.water_cloud_params.y, 0.0);
     float wetness = clamp(u_light.water_cloud_params.w, 0.0, 1.0);
-    float refl_strength = is_water ? (water_str * 0.24) : (wetness * 0.14);
+    float refl_strength = is_water ? (water_str * 0.14) : (wetness * 0.12);
     if (refl_strength <= 0.005 || rcv.a > 0.5) {
         return base_hdr;
     }
     float anim_t = u_light.water_cloud_params.x;
     float wave = sin(sample_uv.x * 48.0 + anim_t * 2.8) * cos(sample_uv.y * 36.0 - anim_t * 2.1);
-    float ripple_dx = wave * (is_water ? 0.0045 : 0.0018);
+    float ripple_dx = wave * (is_water ? 0.0035 : 0.0018);
     float refl_span = is_water ? 0.14 : 0.09;
     vec2 refl_uv = vec2(clamp(sample_uv.x + ripple_dx, 0.0, 1.0), clamp(sample_uv.y - refl_span, 0.0, 1.0));
     vec4 refl_rcv = texture(u_scene_receiver, refl_uv);
@@ -308,8 +308,8 @@ vec3 eval_planar_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv, bool is_wat
         return base_hdr;
     }
     vec3 refl_hdr = max(texture(u_hdr_scene, refl_uv).rgb, vec3(0.0));
-    float fresnel = is_water ? mix(0.35, 0.85, clamp(sample_uv.y, 0.0, 1.0)) : 0.45;
-    return mix(base_hdr, refl_hdr, clamp(refl_strength * fresnel, 0.0, 0.38));
+    float fresnel = is_water ? mix(0.32, 0.78, clamp(sample_uv.y, 0.0, 1.0)) : 0.45;
+    return mix(base_hdr, refl_hdr, clamp(refl_strength * fresnel, 0.0, 0.22));
 }
 
 // Interior-preserving subpixel pixel-art silhouette AA on exposed outer actor corners.
@@ -349,6 +349,7 @@ void main() {
     bool modern_lighting = ((light_flags & 4u) != 0u);
     bool is_battle = (u_light.battle_occlusion.x > 0.5);
 
+    float day_factor = clamp(u_light.flags_env.y, 0.0, 1.0);
     vec3 steer = vec3(0.0);
     if (rc_enabled && gi_str > 0.001) {
         bool any_rc_signal = false;
@@ -356,23 +357,26 @@ void main() {
         if (any_rc_signal) {
             vec4 c1 = texture(u_rc_c1, uv);
             steer = eval_cone_steering(uv, mid_depth, c0, c1);
+            float eff_gi = gi_str * 0.70 * mix(1.0, 0.58, day_factor);
             if (actor_mask > 0.5) {
-                float irrad = 1.0 + luma709(c0.rgb) * gi_str;
-                float actor_gain = clamp(1.0 + 0.35 * (irrad - 1.0), 0.80, 1.18);
+                float irrad = 1.0 + luma709(c0.rgb) * eff_gi;
+                float actor_gain = clamp(1.0 + 0.35 * (irrad - 1.0), 0.82, 1.14);
                 hdr *= actor_gain;
             } else if (mid_depth > 0.0005) {
-                hdr += c0.rgb * gi_str;
+                vec3 rc_raw = c0.rgb * eff_gi;
+                hdr += rc_raw / (vec3(1.0) + rc_raw * 2.2);
             }
         }
     }
 
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
+        float outdoor_sky_lift = mix(1.0, 0.72, day_factor);
         float shadow_darken = 0.0;
         if (modern_shadows || contact_str > 0.001) {
             float indoor_contact = eval_indoor_boot_contact(uv, mid_depth, steer.xy, steer.z);
             float contact_scale =
                 max(shadow_str, contact_str) * max(u_light.shadow_params.z, 0.0) * max(u_light.continuity_params.y, 0.0);
-            shadow_darken = max(shadow_darken, 0.42 * indoor_contact * contact_scale);
+            shadow_darken = max(shadow_darken, 0.36 * indoor_contact * contact_scale * outdoor_sky_lift);
         }
         // Ocean-water cloud-shadow dampening (mirrors Slang light_composite water shadow attenuation).
         if (is_water && !is_battle) {
@@ -383,15 +387,21 @@ void main() {
             hdr *= mix(1.0, 0.90 + 0.10 * cloud_wave, overcast * 0.65);
         }
         if (shadow_darken > 0.001) {
-            hdr *= (1.0 - clamp(shadow_darken, 0.0, 0.65));
+            float clamped_shadow = clamp(shadow_darken, 0.0, mix(0.52, 0.42, day_factor));
+            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow);
+            hdr = hdr * (1.0 - clamped_shadow) + sky_lift;
         }
-        if (ao_str > 0.001) {
-            float ao = eval_horizon_ao(uv, mid_depth);
-            float ao_atten = (is_water && !is_battle) ? 0.48 : 1.0;
-            hdr *= (1.0 - clamp(ao * ao_str * 0.45 * ao_atten, 0.0, 0.55));
+        // Skip crevice horizon AO and wall occlusion reveal on open water pixels (saves 24 fetches/px).
+        if (!(is_water && !is_battle)) {
+            if (ao_str > 0.001) {
+                float ao = eval_horizon_ao(uv, mid_depth);
+                hdr *= (1.0 - clamp(ao * ao_str * 0.45, 0.0, 0.55));
+            }
+            hdr = eval_planar_reflection(uv, hdr, rcv, false);
+            hdr = eval_occlusion_reveal(uv, hdr, rcv);
+        } else {
+            hdr = eval_planar_reflection(uv, hdr, rcv, true);
         }
-        hdr = eval_planar_reflection(uv, hdr, rcv, is_water);
-        hdr = eval_occlusion_reveal(uv, hdr, rcv);
     } else if (actor_mask > 0.5 && (modern_lighting || gi_str > 0.001)) {
         hdr = eval_actor_silhouette_aa(uv, hdr);
     }

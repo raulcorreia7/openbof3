@@ -47,7 +47,6 @@ constexpr usize kBattlePartyCardInlineCap = 8u;
 constexpr u32 kPortraitActorMod = 7u;
 constexpr sdk::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
 constexpr sdk::ColorRGBA kGuardTintColor{0.78f, 0.88f, 1.0f, 1.0f};
-constexpr sdk::ColorRGBA kTargetHighlightColor{1.0f, 0.96f, 0.65f, 1.0f};
 constexpr sdk::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
 constexpr f32 kBattleHurtRecoilZ = 0.35f;
 constexpr f32 kVictoryHopHeight = 0.22f;
@@ -203,8 +202,16 @@ struct SampledAnimFrame {
     return {};
 }
 
-[[nodiscard]] sdk::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
-                                                    u8 death_ticks) noexcept {
+[[nodiscard]] sdk::ColorRGBA ResolveBattleTargetShimmer(u32 anim_tick) noexcept {
+    constexpr f32 kShimmerSpeed = 0.28f;
+    constexpr f32 kShimmerBoost = 0.72f;
+    const f32 pulse = 0.5f + 0.5f * std::sin(static_cast<f32>(anim_tick) * kShimmerSpeed);
+    const f32 lift = 1.0f + kShimmerBoost * pulse;
+    return {lift, lift, lift, 1.0f};
+}
+
+[[nodiscard]] sdk::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted, u8 death_ticks,
+                                                    u32 anim_tick) noexcept {
     if (is_hurt) return kHurtFlashColor;
     if (!alive) {
         const f32 fade =
@@ -213,7 +220,7 @@ struct SampledAnimFrame {
         constexpr f32 kDeathDissolveB = 0.28f;
         return {1.0f, kDeathDissolveG, kDeathDissolveB, fade};
     }
-    return is_targeted ? kTargetHighlightColor : kWhiteColor;
+    return is_targeted ? ResolveBattleTargetShimmer(anim_tick) : kWhiteColor;
 }
 
 void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
@@ -243,21 +250,22 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
         const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
         const sdk::Float2 world_sz =
             ComputeSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
-        scratch.sprites.push_back(sdk::SpriteDraw{{epos.x, epos.y, epos.z},
-                                                  world_sz,
-                                                  {0.5f, 1.0f},
-                                                  {0.0f, 0.0f},
-                                                  {1.0f, 1.0f},
-                                                  ResolveBattleEnemyTint(alive, is_hurt, is_targeted, death_ticks),
-                                                  tid,
-                                                  0u,
-                                                  kSpriteLayer,
-                                                  sdk::kBlendAlpha,
-                                                  true,
-                                                  false,
-                                                  true,
-                                                  false,
-                                                  false});
+        scratch.sprites.push_back(
+            sdk::SpriteDraw{{epos.x, epos.y, epos.z},
+                            world_sz,
+                            {0.5f, 1.0f},
+                            {0.0f, 0.0f},
+                            {1.0f, 1.0f},
+                            ResolveBattleEnemyTint(alive, is_hurt, is_targeted, death_ticks, battle.anim_tick),
+                            tid,
+                            0u,
+                            kSpriteLayer,
+                            sdk::kBlendAlpha,
+                            true,
+                            false,
+                            true,
+                            false,
+                            false});
         sdk::DrawMeta meta{};
         meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
         constexpr u32 kEnemyDrawIdShift = 40u;
@@ -342,11 +350,15 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
                              : MakeBattleAnimTextureId(kAnimKindBattleParty, sampled.sprite_id, sampled.clip_id,
                                                        sampled.frame_idx, gen);
         UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *sampled.image);
+        const bool is_targeted = (battle.targeting_allies && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
+                                  (battle.ring.TargetAll() || battle.ring.SelectedTarget() == aid));
         sdk::ColorRGBA tint = kWhiteColor;
         if (!alive) {
             tint = kKoTintColor;
         } else if (is_hurt) {
             tint = kHurtFlashColor;
+        } else if (is_targeted) {
+            tint = ResolveBattleTargetShimmer(battle.anim_tick);
         } else if (actor->combatant.guarding) {
             tint = kGuardTintColor;
         }

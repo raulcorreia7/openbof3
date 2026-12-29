@@ -318,7 +318,7 @@ float contact(float2 p, int flags, float2 baseDir, float strength, float shadowL
     float invRays = 1.0 / float(rays);
     coverage *= invRays;
     relief *= invRays;
-    float density = longShadow ? 0.56 : 0.42;
+    float density = longShadow ? 0.36 : 0.38;
     float silhouette = smoothstep(0.0, 2.8, coverage);
     return (density + 0.08 * strength) * max(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
 }
@@ -621,7 +621,7 @@ float3 traceEmitterVolumetrics(float2 p, float centerDepth)
         float emitW = weightedEmission(tap.a) ? 1.0 : smoothstep(0.65, 0.95, peak);
         acc += srgbToLinear(tap.rgb) * emitW * vis * (1.0 - f * 0.45);
     }
-    float3 beam = min(acc * (0.016 * phaseW), float3(0.042, 0.042, 0.042));
+    float3 beam = min(acc * (0.0095 * phaseW), float3(0.024, 0.024, 0.024));
     if (details && params.x > 0.0)
     {
         // The visibility-tested probe field includes local lamps as well as sprite emitters.
@@ -631,7 +631,7 @@ float3 traceEmitterVolumetrics(float2 p, float centerDepth)
         float peak = max3(incident);
         float falloff = local ? 1.0 - smoothstep(0.4, 1.0, dE / max(domLightParams.x, 1.0)) : 0.0;
         float phase = lerp(0.28, phaseW, falloff) * vis * smoothstep(0.008, 0.09, peak);
-        beam += incident * (phase * 0.08 / (1.0 + 2.0 * peak));
+        beam += incident * (phase * 0.045 / (1.0 + 2.0 * peak));
         if (volume.z > 0.0 && max3(beam) > 0.0005)
             beam *= 1.0 + 2.4 * volume.z * beamDust(p);
     }

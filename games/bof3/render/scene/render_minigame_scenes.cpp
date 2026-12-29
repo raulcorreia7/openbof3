@@ -204,8 +204,9 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
 }
 
 void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const {
+    constexpr u8 kPresentationPhaseFishing = 8u;
     m_render_subhost->scratch.chrome.clear_color = kFishingClearColor;
-    ApplyCameraAndEnvironment(services, kFishingCamTarget, kFishingClearColor);
+    ApplyCameraAndEnvironment(services, kFishingCamTarget, kFishingClearColor, kPresentationPhaseFishing);
     m_render_subhost->scratch.emitter.BeginFrame();
     (void)fishing.controller.Render(m_render_subhost->scratch.emitter);
     m_render_subhost->scratch.emitter.FlushToMeshDraws(m_render_subhost->scratch.emitter_verts,

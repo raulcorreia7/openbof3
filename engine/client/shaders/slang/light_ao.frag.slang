@@ -131,13 +131,14 @@ LightAoOut main(FragmentInput input)
                 if (projectedActors)
                 {
                     silhouette = projectedSprite(p, spriteCast, centerDepth, budget);
-                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
+                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.36 : 0.38));
                 }
             }
             if (umbra && !(wantVisibility && centerDepth > 0.0))
                 shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
                                                         projectedActors));
-            shadow = min(shadow * cast * darkGate, 0.65);
+            float maxShadow = (flags & 1) != 0 ? 0.44 : 0.52;
+            shadow = min(shadow * cast * darkGate, maxShadow);
         }
         if (wantAo)
         {
@@ -145,7 +146,8 @@ LightAoOut main(FragmentInput input)
             if (centerDepth > 0.0)
                 shadow = max(shadow, gtao * smoothstep(0.05, 0.22, baseLuma) * max(modParams.x, 0.0));
         }
-        shadow = min(shadow, 0.65) * fade;
+        float maxShadow = (flags & 1) != 0 ? 0.44 : 0.52;
+        shadow = min(shadow, maxShadow) * fade;
     }
 
 #if LIGHT_AO_VIS_MRT
@@ -157,7 +159,7 @@ LightAoOut main(FragmentInput input)
     if (wantVolumetrics)
         shaftLight =
             min(traceEmitterVolumetrics(p, centerDepth) * modParams.y,
-                float3(0.065, 0.065, 0.065)) * fade;
+                float3(0.036, 0.036, 0.036)) * fade;
     result.gather = float4(shaftLight, shadow);
     return result;
 }

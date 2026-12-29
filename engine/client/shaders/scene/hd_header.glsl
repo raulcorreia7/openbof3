@@ -68,55 +68,37 @@ float eval_water_mask(vec3 c) {
     float cyan_excess = min(c.g, c.b) - c.r;
     float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    return smoothstep(0.055, 0.135, cyan_excess) * smoothstep(0.18, 0.30, c.b) *
-           smoothstep(0.07, 0.16, chroma) * smoothstep(0.06, 0.14, luma);
+    return smoothstep(0.10, 0.19, cyan_excess) * smoothstep(0.30, 0.44, c.b) *
+           smoothstep(0.14, 0.24, chroma) * smoothstep(0.08, 0.16, luma);
 }
 
-vec2 voronoi_hash22(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
+// Branchless dual-layer analytic interference caustic (fluid continuous motion, zero Voronoi loops).
+float eval_fluid_caustic(vec2 wp, float anim_t) {
+    vec2 p0 = wp * 1.15 + vec2(anim_t * 0.55, -anim_t * 0.32);
+    vec2 p1 = vec2(wp.x * 0.82 - wp.y * 0.57, wp.x * 0.57 + wp.y * 0.82) * 1.65 +
+              vec2(-anim_t * 0.44, anim_t * 0.52);
+    float w0 = sin(p0.x + cos(p0.y * 1.15 + anim_t * 0.7)) + cos(p0.y - sin(p0.x * 0.95 - anim_t * 0.6));
+    float w1 = sin(p1.x - cos(p1.y * 1.10 - anim_t * 0.8)) + cos(p1.y + sin(p1.x * 1.05 + anim_t * 0.65));
+    float r0 = clamp(1.0 - abs(w0) * 0.62, 0.0, 1.0);
+    float r1 = clamp(1.0 - abs(w1) * 0.62, 0.0, 1.0);
+    float c0 = r0 * r0;
+    float c1 = r1 * r1;
+    return clamp(c0 * 0.58 + c1 * 0.42, 0.0, 1.0);
 }
 
-// World-space Voronoi cellular distance ridge (F2 - F1) for organic intersecting water caustics.
-float eval_voronoi_caustic(vec2 wp, float anim_t) {
-    vec2 cell = floor(wp);
-    vec2 f = fract(wp);
-    float f1 = 8.0;
-    float f2 = 8.0;
-    for (int j = -1; j <= 1; ++j) {
-        for (int i = -1; i <= 1; ++i) {
-            vec2 g = vec2(float(i), float(j));
-            vec2 rnd = voronoi_hash22(cell + g);
-            vec2 pt = 0.5 + 0.42 * sin(anim_t * 1.35 + 6.2831853 * rnd);
-            vec2 diff = g + pt - f;
-            float d = length(diff);
-            if (d < f1) {
-                f2 = f1;
-                f1 = d;
-            } else if (d < f2) {
-                f2 = d;
-            }
-        }
-    }
-    float ridge = clamp(1.0 - (f2 - f1) * 1.55, 0.0, 1.0);
-    return pow(ridge, 3.0);
-}
-
-// 8-tap radial shoreline bank openness probe in texel space (0 = tight shoreline bank, 1 = deep open water).
+// 4-tap cardinal shoreline bank openness probe in texel space (0 = tight shoreline bank, 1 = deep open water).
 float eval_shoreline_bank_openness(vec2 texel_uv) {
-    const vec2 kDirs[8] = vec2[8](
-        vec2(1.0, 0.0), vec2(0.7071, 0.7071), vec2(0.0, 1.0), vec2(-0.7071, 0.7071),
-        vec2(-1.0, 0.0), vec2(-0.7071, -0.7071), vec2(0.0, -1.0), vec2(0.7071, -0.7071)
+    const vec2 kDirs[4] = vec2[4](
+        vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)
     );
     float water_hits = 0.0;
-    for (int k = 0; k < 8; ++k) {
+    for (int k = 0; k < 4; ++k) {
         vec4 tap = sample_albedo(texel_uv + kDirs[k] * 3.5);
         if (tap.a > 0.25) {
             water_hits += eval_water_mask(tap.rgb);
         }
     }
-    return clamp(water_hits * 0.125, 0.0, 1.0);
+    return clamp(water_hits * 0.25, 0.0, 1.0);
 }
 
 float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness) {
@@ -150,7 +132,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     }
     if (u_scene.material_meta.z > 0.5) {
         vec4 em = sample_emissive_map(texel_uv);
-        emissive += srgb_to_linear(em.rgb) * em.a * 2.5;
+        emissive += srgb_to_linear(em.rgb) * em.a * 1.15;
     }
     if (u_scene.ambient_hd.a <= 0.001) {
         float base_scale = max(u_scene.water_wet_time.w, 0.01);
@@ -188,35 +170,33 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     if (water_mask > 0.02) {
         vec2 flow = vec2(0.80, 0.35) * anim_t;
         vec2 wp = frag_uv * vec2(18.0 * aspect, 18.0);
-        // Multi-octave water currents + clamped shoreline refraction offset.
+        // Multi-octave water currents + crisp fluid shoreline refraction offset.
         float w0 = sin(wp.x * 2.6 + wp.y * 1.4 + flow.x * 2.1) + 0.5 * sin(wp.x * 5.4 - wp.y * 3.6 + flow.y * 3.4);
         float w1 = cos(wp.x * 1.8 - wp.y * 3.2 + flow.x * 2.7) + 0.5 * cos(wp.x * 4.2 + wp.y * 5.8 - flow.y * 2.8);
-        float ripple_amp = 0.075 * water_str * water_mask;
+        float ripple_amp = 0.065 * water_str * water_mask;
         n = normalize(n + vec3(w0 * ripple_amp, 0.0, w1 * ripple_amp));
-        vec2 refr_off = clamp(vec2(w0, w1) * (0.45 * water_str * water_mask), vec2(-1.2), vec2(1.2));
+        vec2 refr_off = clamp(vec2(w0, w1) * (0.28 * water_str * water_mask), vec2(-0.85), vec2(0.85));
         vec4 refr_srgb = sample_albedo(texel_uv + refr_off);
         if (refr_srgb.a > 0.5 && eval_water_mask(refr_srgb.rgb) > 0.02) {
-            base_lin = mix(base_lin, srgb_to_linear(refr_srgb.rgb), 0.35 * water_mask);
+            base_lin = mix(base_lin, srgb_to_linear(refr_srgb.rgb), 0.24 * water_mask);
         }
 
-        // 8-tap shoreline bank openness + Beer-Lambert spectral depth absorption.
-        float bank_openness = eval_shoreline_bank_openness(texel_uv);
+        // 4-tap shoreline bank openness + PS1-faithful subtle Beer-Lambert depth absorption.
+        float bank_openness = (water_mask > 0.08) ? eval_shoreline_bank_openness(texel_uv) : 0.5;
         float base_luma = dot(base_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
         float water_depth = clamp(bank_openness * (0.42 + 0.58 * (1.0 - base_luma)), 0.0, 1.0);
-        vec3 beer_trans = exp(-water_depth * vec3(0.42, 0.14, 0.06) * 2.6);
-        vec3 deep_scatter = vec3(0.012, 0.052, 0.088) * water_depth;
-        base_lin = mix(base_lin, base_lin * beer_trans + deep_scatter, 0.52 * water_mask * clamp(water_str, 0.0, 1.0));
+        vec3 beer_trans = exp(-water_depth * vec3(0.32, 0.11, 0.05) * 1.8);
+        vec3 deep_scatter = vec3(0.010, 0.044, 0.076) * water_depth;
+        base_lin = mix(base_lin, base_lin * beer_trans + deep_scatter, 0.22 * water_mask * clamp(water_str, 0.0, 1.0));
 
-        // Dual-layer world-space Voronoi cellular caustics strongest in sunlit shallows.
-        float vor_a = eval_voronoi_caustic(wp * 0.65 + flow * 0.45, anim_t);
-        float vor_b = eval_voronoi_caustic(wp * 1.15 - flow.yx * 0.38, anim_t * 1.25);
+        // Branchless fluid interference caustics strongest in sunlit shallows.
         float shallow_weight = mix(1.0, 0.38, water_depth);
-        water_caustic = clamp(vor_a * 0.68 + vor_b * 0.52, 0.0, 1.0) * shallow_weight * water_str * water_mask;
+        water_caustic = eval_fluid_caustic(wp * 0.72 + flow * 0.42, anim_t) * shallow_weight * water_str * water_mask;
 
-        // Shoreline bank foam driven by 8-tap openness gradient.
+        // Delicate shoreline bank foam driven by 4-tap openness gradient.
         float bank_edge = smoothstep(0.04, 0.35, water_mask) * (1.0 - smoothstep(0.32, 0.82, bank_openness));
         float foam_wave = 0.55 + 0.45 * sin(wp.x * 3.8 + wp.y * 4.2 - anim_t * 3.1);
-        water_foam = bank_edge * foam_wave * 0.26 * water_str;
+        water_foam = bank_edge * foam_wave * 0.14 * water_str;
     }
 
     vec3 view_dir = normalize(vec3(0.0, 0.42, 0.91));
@@ -235,10 +215,10 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         : normalize(vec3(0.35, 0.85, 0.40));
     float sun_ndl = clamp(dot(n, sun_dir) * 0.55 + 0.45, 0.0, 1.0);
     vec3 sun_rad = u_scene.sun_emissive.rgb * u_scene.sun_dir_gain.w;
-    vec3 diffuse_acc = u_scene.ambient_hd.rgb * pbr_ao + sun_rad * (sun_ndl * 0.65);
+    vec3 diffuse_acc = u_scene.ambient_hd.rgb * (0.92 * pbr_ao) + sun_rad * (sun_ndl * 0.42);
     vec3 spec_acc = vec3(0.0);
     if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
-        float spec_gain = max(max(pbr_str * 0.16, authored_metal * 0.35), max(water_mask * 0.34, wetness * 0.22));
+        float spec_gain = max(max(pbr_str * 0.16, authored_metal * 0.35), max(water_mask * 0.22, wetness * 0.20));
         spec_acc += sun_rad * fresnel_rgb * eval_ggx_spec(n, sun_dir, view_dir, roughness) * spec_gain;
     }
 
@@ -260,21 +240,23 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         float l_ndl = clamp(dot(n, ldir) * 0.65 + 0.35, 0.0, 1.0);
         vec3 lcol = u_scene.local_col_int[i].rgb * atten;
         diffuse_acc += lcol * l_ndl;
-        local_gi_bounce += lcol * 0.22;
+        local_gi_bounce += lcol * 0.11;
         if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
-            float lspec_gain = max(pbr_str * 0.20, max(water_mask * 0.42, wetness * 0.28));
+            float lspec_gain = max(pbr_str * 0.18, max(water_mask * 0.26, wetness * 0.24));
             spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness) * lspec_gain;
         }
     }
 
-    // Hemispheric Radiance Cascades / GI sky-ground bounce + planar sky/wet reflection.
+    // Restrained hemispheric Radiance Cascades / GI sky-ground bounce + planar sky/wet reflection.
     float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.38 * pbr_ao);
-    vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel_rgb * max(water_mask * 0.46, wetness * 0.26);
+    vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.20 * pbr_ao);
+    vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel_rgb * max(water_mask * 0.24, wetness * 0.22);
 
+    vec3 caustic_tint = mix(sun_rad, base_lin * 1.35 + vec3(0.08, 0.14, 0.18), 0.45);
     vec3 cosmetic_lift =
-        min(spec_acc + env_reflect + sun_rad * (water_caustic * 0.28) + vec3(water_foam), vec3(0.52));
+        min(spec_acc + env_reflect + caustic_tint * (water_caustic * 0.13) + vec3(water_foam), vec3(0.32));
     vec3 total_mult = diffuse_acc + gi_hemi + local_gi_bounce;
+    total_mult = total_mult / (vec3(1.0) + max(total_mult - vec3(1.05), vec3(0.0)) * 0.85);
     if (actor_mask > 0.5) {
         float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
         bool is_ink_or_transparent = (base_srgb.a < 0.5) || (albedo_peak < 0.08);

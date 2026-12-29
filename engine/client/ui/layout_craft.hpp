@@ -19,7 +19,8 @@ enum class LayoutDensityStyle : u8 {
 };
 
 enum class UiThemePreset : u8 {
-    MidnightSlate = 0u,
+    ClassicRoyalBlue = 0u,
+    MidnightSlate,
     AzureCrystal,
     WarmPaper,
     HighContrast,

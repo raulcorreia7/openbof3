@@ -430,6 +430,7 @@ void SceneHost::SyncReplacementUi(u32 mask) {
         binding.integer = value;
         (void)ui.SetValue(key, binding);
     };
+    text("theme.id", m_ui_theme_id);
     if (field != nullptr) {
         if ((mask & kFieldHud) != 0u && m_current_area != nullptr) {
             text("field.area_name", m_current_area->display_name);
@@ -478,6 +479,16 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     sdk::UiActionEvent action{};
     while (sdk::PollUiAction(services, action)) {
         if (action.action_type != 0u || (replaced & action.screen_id) == 0u || m_fade.active) continue;
+        if (action.screen_id == kSettingsScreen) {
+            if (action.element_hash == ::core::Fnv1a64Str("settings-theme-classic")) {
+                m_ui_theme_id = "bof3.classic";
+                continue;
+            }
+            if (action.element_hash == ::core::Fnv1a64Str("settings-theme-modern")) {
+                m_ui_theme_id = "bof3.modern";
+                continue;
+            }
+        }
         const auto* field = std::get_if<FieldScene>(&m_scene);
         if (!field) continue;
         if (field->dialogue_box.Active() && action.screen_id == kDialogue &&

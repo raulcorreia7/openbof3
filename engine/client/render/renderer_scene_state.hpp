@@ -56,8 +56,11 @@ struct Batch {
 struct ProjectedSpriteMeta {
     Vec3 world_pos{};
     u64 texture_id = 0u;
+    u64 parent_entity_id = 0u;
     usize source_index = 0u;
     bool world_space = false;
+    bool is_composed_child = false;
+    bool parent_suppressed = false;
 };
 
 struct Scene {

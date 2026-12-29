@@ -9,12 +9,12 @@ body {
     --touch-min-size: 48dp;
 
     --radius-none: 0dp;
-    --radius-sm: 4dp;
-    --radius-md: 8dp;
+    --radius-sm: 2dp;
+    --radius-md: 4dp;
     --radius-pill: 24dp;
 
     --border-thin: 1dp;
-    --border-bevel: 2dp;
+    --border-bevel: 3dp;
     --border-focus: 3dp;
 
     --font-family-base: "OpenBOF Sans";
@@ -57,24 +57,24 @@ body {
     --modal-width: 420dp;
     --panel-min-width: 180dp;
 
-    --color-bg-backdrop: #0b1020cc;
-    --color-surface: #141a2be6;
-    --color-surface-alt: #1c2438f0;
-    --color-border-outer: #d4af37ff;
-    --color-border-inner: #2e3b5eff;
-    --color-text: #f4f6fbff;
-    --color-text-muted: #b3bed6ff;
-    --color-accent: #e5b84bff;
-    --color-focus: #ffe066ff;
+    --color-bg-backdrop: #081230dd;
+    --color-surface: #14368cf2;
+    --color-surface-alt: #1f4bb3f5;
+    --color-border-outer: #e6eefcff;
+    --color-border-inner: #6e92e6ff;
+    --color-text: #ffffffff;
+    --color-text-muted: #c9dbffff;
+    --color-accent: #ffe680ff;
+    --color-focus: #fff2a8ff;
 
-    --color-cta-bg: #e5b84bff;
-    --color-cta-text: #0b1020ff;
-    --color-cta-border: #ffe066ff;
-    --color-card-bg: #1c2438f0;
-    --color-card-border: #2e3b5eff;
-    --color-card-text: #f4f6fbff;
-    --color-meta-bg: #141a2be6;
-    --color-meta-text: #b3bed6ff;
+    --color-cta-bg: #ffe680ff;
+    --color-cta-text: #081230ff;
+    --color-cta-border: #fff2a8ff;
+    --color-card-bg: #1f4bb3f5;
+    --color-card-border: #6e92e6ff;
+    --color-card-text: #ffffffff;
+    --color-meta-bg: #14368cf2;
+    --color-meta-text: #c9dbffff;
 
     --color-hp: #3ec46dff;
     --color-hp-low: #e04f4fff;

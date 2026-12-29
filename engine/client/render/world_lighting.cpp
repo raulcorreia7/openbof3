@@ -10,7 +10,7 @@
 namespace client {
 namespace {
 
-constexpr f32 kDefaultEmissiveGain = 2.5f;
+constexpr f32 kDefaultEmissiveGain = 1.15f;
 constexpr f32 kEpsilon = 1e-4f;
 constexpr f32 kMaxWeatherIntensity = 2.0f;
 constexpr f32 kMaxFogDensity = 0.55f;
@@ -71,8 +71,12 @@ constexpr f32 kShadowSecondaryMinOpacity = 0.02f;
 constexpr f32 kShadowOverheadRadiusUv = 0.045f;
 constexpr f32 kShadowOverheadLenSuppress = 0.85f;
 constexpr f32 kShadowOverheadContactBoost = 0.30f;
-constexpr f32 kShadowMaxCastOpacity = 0.54f;
-constexpr f32 kShadowMaxContactOpacity = 0.44f;
+constexpr f32 kDiffuseGiBounceScale = 0.70f;
+constexpr f32 kShadowMaxCastOpacity = 0.44f;
+constexpr f32 kShadowMaxContactOpacity = 0.38f;
+constexpr f32 kShadowOutdoorSkyFillBase = 0.14f;
+constexpr f32 kShadowOutdoorSkyFillGain = 0.55f;
+constexpr f32 kShadowOutdoorCastScale = 0.84f;
 constexpr f32 kShadowSecondaryOpacityScale = 0.55f;
 constexpr f32 kShadowSecondaryLenScale = 0.80f;
 constexpr f32 kShadowGlazeSkyWeight = 0.22f;
@@ -81,6 +85,10 @@ constexpr f32 kShadowGlazeMinRG = 0.02f;
 constexpr f32 kShadowGlazeMaxRG = 0.22f;
 constexpr f32 kShadowGlazeMinB = 0.04f;
 constexpr f32 kShadowGlazeMaxB = 0.28f;
+constexpr f32 kShadowOutdoorGlazeSkyWeight = 0.38f;
+constexpr f32 kShadowOutdoorGlazeGroundWeight = 0.10f;
+constexpr f32 kShadowOutdoorGlazeMaxRG = 0.26f;
+constexpr f32 kShadowOutdoorGlazeMaxB = 0.36f;
 
 constexpr f32 kLightEdgeMarginUv = 0.15f;
 constexpr f32 kLightEdgeRadScale = 1.25f;
@@ -464,6 +472,7 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     out.shadows_enabled =
         out.shadow_strength > 0.0f || out.ao_strength > 0.0f || out.contact_strength > 0.0f || post.modern_shadows;
     out.has_explicit_shadow_casters = fx.ActiveShadowCasterCount() > 0u;
+    out.is_interior = env.interior;
     const auto occ_mode = static_cast<OcclusionRevealMode>(
         std::min<u8>(post.occlusion_reveal, static_cast<u8>(OcclusionRevealMode::Contour)));
     const i32 occ_str_pct = static_cast<i32>(std::lround(post.occlusion_reveal_strength * 100.0f));
@@ -534,31 +543,38 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     const f32 base_len = std::max(radius_px * kShadowMinRadiusFactor, eff_height * kShadowHeightScale * elev_stretch);
     out.cast_length_px = base_len * (1.0f - kShadowOverheadLenSuppress * overhead_ratio);
 
-    const f32 ambient_fill = std::max(kShadowMinAmbientLuma, Luma(lighting.ambient_color)) +
-                             lighting.gi_strength * Luma(lighting.weather.sky_zenith + lighting.weather.ground_bounce);
+    const f32 outdoor_sky_fill =
+        lighting.is_interior
+            ? 0.0f
+            : (kShadowOutdoorSkyFillBase + Luma(lighting.weather.sky_zenith) * kShadowOutdoorSkyFillGain);
+    const f32 ambient_fill = std::max(kShadowMinAmbientLuma, Luma(lighting.ambient_color)) + outdoor_sky_fill +
+                             lighting.gi_strength * kDiffuseGiBounceScale *
+                                 Luma(lighting.weather.sky_zenith + lighting.weather.ground_bounce);
     const f32 contrast = total_direct / std::max(kEpsilon, total_direct + ambient_fill);
     const f32 overcast_atten = 1.0f - lighting.weather.overcast * kShadowOvercastAtten;
 
     const f32 shadow_scale = std::max(0.0f, lighting.shadow_strength_scale);
-    out.cast_opacity =
-        std::clamp(lighting.shadow_strength * shadow_scale * contrast * overcast_atten * kShadowMaxCastOpacity, 0.0f,
-                   kShadowMaxCastOpacity);
+    const f32 outdoor_cast_scale = lighting.is_interior ? 1.0f : kShadowOutdoorCastScale;
+    const f32 max_cast_opacity = kShadowMaxCastOpacity * outdoor_cast_scale;
+    out.cast_opacity = std::clamp(
+        lighting.shadow_strength * shadow_scale * contrast * overcast_atten * max_cast_opacity, 0.0f, max_cast_opacity);
     const f32 contact_driver = std::max(
         {lighting.ao_strength, lighting.contact_strength, lighting.shadow_strength * kShadowContactFallbackScale});
     const f32 contact_overhead_boost = 1.0f + kShadowOverheadContactBoost * overhead_ratio;
     out.contact_opacity = std::clamp(contact_driver * shadow_scale * kShadowMaxContactOpacity * contact_overhead_boost,
                                      0.0f, kShadowMaxContactOpacity);
 
+    const f32 sky_w = lighting.is_interior ? kShadowGlazeSkyWeight : kShadowOutdoorGlazeSkyWeight;
+    const f32 gnd_w = lighting.is_interior ? kShadowGlazeGroundWeight : kShadowOutdoorGlazeGroundWeight;
+    const f32 max_rg = lighting.is_interior ? kShadowGlazeMaxRG : kShadowOutdoorGlazeMaxRG;
+    const f32 max_b = lighting.is_interior ? kShadowGlazeMaxB : kShadowOutdoorGlazeMaxB;
     out.shadow_tint = Vec3{
-        std::clamp(lighting.weather.sky_zenith.x * kShadowGlazeSkyWeight +
-                       lighting.weather.ground_bounce.x * kShadowGlazeGroundWeight,
-                   kShadowGlazeMinRG, kShadowGlazeMaxRG),
-        std::clamp(lighting.weather.sky_zenith.y * kShadowGlazeSkyWeight +
-                       lighting.weather.ground_bounce.y * kShadowGlazeGroundWeight,
-                   kShadowGlazeMinRG, kShadowGlazeMaxRG),
-        std::clamp(lighting.weather.sky_zenith.z * kShadowGlazeSkyWeight +
-                       lighting.weather.ground_bounce.z * kShadowGlazeGroundWeight,
-                   kShadowGlazeMinB, kShadowGlazeMaxB),
+        std::clamp(lighting.weather.sky_zenith.x * sky_w + lighting.weather.ground_bounce.x * gnd_w, kShadowGlazeMinRG,
+                   max_rg),
+        std::clamp(lighting.weather.sky_zenith.y * sky_w + lighting.weather.ground_bounce.y * gnd_w, kShadowGlazeMinRG,
+                   max_rg),
+        std::clamp(lighting.weather.sky_zenith.z * sky_w + lighting.weather.ground_bounce.z * gnd_w, kShadowGlazeMinB,
+                   max_b),
     };
 
     const f32 opposing_ratio = strongest_opposing_weight / std::max(kEpsilon, total_direct);

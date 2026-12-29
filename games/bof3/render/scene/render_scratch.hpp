@@ -172,7 +172,8 @@ void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatc
 void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::PsxPrimEmitter& emitter,
                                  RenderScratch& scratch);
 void ClearWorldDrawState(const sdk::HostServiceTable* services);
-void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target, sdk::ColorRGBA clear_color) noexcept;
+void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target, sdk::ColorRGBA clear_color,
+                               u8 presentation_phase = 0u) noexcept;
 void MergeUiBatch(const ui::UiDrawBatch& batch, RenderScratch& scratch);
 void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* content,
                                 const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,

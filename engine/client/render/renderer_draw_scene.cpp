@@ -630,10 +630,14 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
     }
     const bool run_bloom = use_bloom && plan_has_bloom_extract && plan_has_bloom_blur;
 
-    const bool use_rc = post_config.radiance_cascades != LightingQuality::Off && caps.supports_compute &&
-                        device.Valid(rc_compute_pso) && device.Valid(rc_c0) && device.Valid(rc_c1) &&
-                        rc_grid_size.x > 0u && rc_grid_size.y > 0u;
+    const bool is_fishing_phase =
+        static_cast<PresentationPhase>(std::min<u8>(
+            active_env.presentation_phase, static_cast<u8>(PresentationPhase::Substate))) == PresentationPhase::Fishing;
+    const bool use_rc = !is_fishing_phase && post_config.radiance_cascades != LightingQuality::Off &&
+                        caps.supports_compute && device.Valid(rc_compute_pso) && device.Valid(rc_c0) &&
+                        device.Valid(rc_c1) && rc_grid_size.x > 0u && rc_grid_size.y > 0u;
     const bool use_lighting_pass =
+        !is_fishing_phase &&
         (use_rc || post_config.ambient_occlusion != LightingQuality::Off || post_config.modern_shadows ||
          post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off ||
          post_config.occlusion_reveal != 0u || post_config.water_effects != EffectIntensity::Off ||
@@ -761,7 +765,8 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
                 }));
     }
 
-    (void)post_frame_graph.Compile();
+    const FGCompileResult compiled = post_frame_graph.Compile();
+    last_post_pass_count = compiled.alive_passes;
     post_frame_graph.ExecuteInto(device, cmd);
     return pass_ok;
 }

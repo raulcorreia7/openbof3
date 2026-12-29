@@ -365,25 +365,6 @@ constexpr f32 kSmoothstepCoeffA = 3.0f;
     return (meta->flags & kFlagNoBloom) == 0u;
 }
 
-[[nodiscard]] f32 ApplyWidescreenWingVeil(Scene& scene, ProjectedSprite& sp, const ProjectedSpriteMeta& sp_meta,
-                                          const contract::DrawMeta* meta, f32 viewport_aspect, f32 dt_sec) noexcept {
-    if (!sp_meta.world_space || sp.layer < 2 || sp.layer >= kUiOverlayMinLayer) return 1.0f;
-    const bool staged = meta != nullptr && (meta->flags & kFlagWidescreenStaged) != 0u;
-    const f32 ndc_x = (sp.bl.x + sp.br.x) - 1.0f;
-    u64 draw_id = static_cast<u64>(sp_meta.source_index) + 1u;
-    if (meta != nullptr) {
-        draw_id = meta->draw_id;
-    } else if (sp_meta.texture_id != 0u) {
-        draw_id = sp_meta.texture_id;
-    }
-    const WingRevealResult res = scene.wing_reveal.Evaluate(draw_id, ndc_x, viewport_aspect, staged, dt_sec);
-    sp.color.x *= res.rgb_scale;
-    sp.color.y *= res.rgb_scale;
-    sp.color.z *= res.rgb_scale;
-    sp.color.w *= res.alpha;
-    return res.alpha;
-}
-
 struct SpriteWorldShadowInput {
     Span<const ProjectedSprite> projected{};
     Span<const ProjectedSpriteMeta> sprite_meta{};
@@ -403,20 +384,58 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
     const f32 view_w = static_cast<f32>(std::max(1u, in.lighting.viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, in.lighting.viewport.y));
 
+    core::ScratchGuard scratch = core::AcquireScratch();
+    const usize sprite_slots = std::max<usize>(1u, in.total_sprites);
+    MutSpan<u8> emitted_source = scratch.Arena().AllocSpanNoZero<u8>(sprite_slots);
+    std::ranges::fill(emitted_source, u8{0u});
+
     for (usize i = 0u; i < in.projected.size(); ++i) {
-        const ProjectedSprite& sp = in.projected[i];
-        const ProjectedSpriteMeta& sp_meta = in.sprite_meta[i];
-        if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer || sp.blend != sim::BlendMode::Alpha || sp.flash) continue;
+        const ProjectedSprite& first_sp = in.projected[i];
+        const ProjectedSpriteMeta& first_meta = in.sprite_meta[i];
+        if (first_sp.layer < 2 || first_sp.layer >= kUiOverlayMinLayer || first_sp.blend != sim::BlendMode::Alpha) {
+            continue;
+        }
+        const usize src_idx = first_meta.source_index;
+        if (src_idx < emitted_source.size()) {
+            if (emitted_source[src_idx] != 0u) continue;
+            emitted_source[src_idx] = 1u;
+        }
+
+        // Unify parent and all composed attachment/override layers into ONE cohesive entity shadow.
+        usize anchor_idx = i;
+        f32 min_x = std::min(first_sp.bl.x, first_sp.br.x);
+        f32 max_x = std::max(first_sp.bl.x, first_sp.br.x);
+        f32 min_y = std::min(first_sp.tl.y, first_sp.bl.y);
+        f32 max_y = std::max(first_sp.tl.y, first_sp.bl.y);
+        for (usize j = i + 1u; j < in.projected.size(); ++j) {
+            if (in.sprite_meta[j].source_index != src_idx) continue;
+            const ProjectedSprite& part = in.projected[j];
+            if (part.layer < 2 || part.layer >= kUiOverlayMinLayer || part.blend != sim::BlendMode::Alpha) continue;
+            min_x = std::min({min_x, part.bl.x, part.br.x});
+            max_x = std::max({max_x, part.bl.x, part.br.x});
+            min_y = std::min({min_y, part.tl.y, part.bl.y});
+            max_y = std::max({max_y, part.tl.y, part.bl.y});
+            if (!in.sprite_meta[j].is_composed_child) {
+                anchor_idx = j;
+            } else if (in.sprite_meta[anchor_idx].is_composed_child &&
+                       std::max(part.bl.y, part.br.y) >
+                           std::max(in.projected[anchor_idx].bl.y, in.projected[anchor_idx].br.y)) {
+                anchor_idx = j;
+            }
+        }
+
+        const ProjectedSprite& sp = in.projected[anchor_idx];
+        const ProjectedSpriteMeta& sp_meta = in.sprite_meta[anchor_idx];
         const contract::DrawMeta* meta = FindSpriteDrawMeta(sp_meta, in.total_sprites, in.draw_meta);
         if (!IsGroundedActorMeta(meta)) continue;
 
-        const f32 width_px = std::abs(sp.br.x - sp.bl.x) * view_w;
-        const f32 height_px = std::abs(sp.bl.y - sp.tl.y) * view_h;
+        const f32 width_px = std::abs(max_x - min_x) * view_w;
+        const f32 height_px = std::abs(max_y - min_y) * view_h;
         const f32 size_fade =
             SmoothstepF(kMinSpritePx, kMinSpritePx * kMinSpriteRampMult, std::min(width_px, height_px));
         if (size_fade <= kShadowMinOpacityScale) continue;
 
-        Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, 0.5f * (sp.bl.y + sp.br.y) * view_h};
+        Vec2 foot_px{0.5f * (min_x + max_x) * view_w, max_y * view_h};
         f32 shadow_depth = std::clamp(sp.sort_depth - kShadowDepthBias, 0.0f, 1.0f);
         f32 alt_opacity = 1.0f;
         f32 alt_radius = 1.0f;
@@ -436,12 +455,14 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
 
         const f32 dist_inside = std::min({foot_px.x, view_w - foot_px.x, foot_px.y, view_h - foot_px.y});
         const f32 edge_fade = SmoothstepF(-kShadowEdgeFadeMarginPx, kShadowEdgeFadeMarginPx, dist_inside);
-        const f32 wing_alpha = i < in.wing_alphas.size() ? in.wing_alphas[i] : 1.0f;
+        const f32 wing_alpha = anchor_idx < in.wing_alphas.size() ? in.wing_alphas[anchor_idx] : 1.0f;
         const f32 opacity_scale = alt_opacity * size_fade * edge_fade * wing_alpha * wing_alpha;
         if (opacity_scale <= kShadowMinOpacityScale) continue;
 
         const u64 entity_id =
-            sp_meta.texture_id != 0u ? sp_meta.texture_id : (static_cast<u64>(sp_meta.source_index) + 1u);
+            sp_meta.parent_entity_id != 0u
+                ? sp_meta.parent_entity_id
+                : (sp_meta.texture_id != 0u ? sp_meta.texture_id : (static_cast<u64>(sp_meta.source_index) + 1u));
         EmitCharacterShadowQuads(scene,
                                  CharacterShadowQuadParams{
                                      .foot_px = foot_px,
@@ -472,11 +493,47 @@ void ComputeWingRevealAlphas(Scene& scene, const WingRevealPassInput& in, MutSpa
     const f32 aspect = (in.lighting != nullptr && in.lighting->viewport.y > 0u)
                            ? (static_cast<f32>(in.lighting->viewport.x) / static_cast<f32>(in.lighting->viewport.y))
                            : kReferenceAspect;
+
+    core::ScratchGuard scratch = core::AcquireScratch();
+    const usize sprite_slots = std::max<usize>(1u, in.total_sprites);
+    MutSpan<u8> visited = scratch.Arena().AllocSpanNoZero<u8>(sprite_slots);
+    std::ranges::fill(visited, u8{0u});
+
     for (usize i = 0u; i < projected.size(); ++i) {
-        const contract::DrawMeta* meta = FindSpriteDrawMeta(sprite_meta[i], in.total_sprites, in.draw_meta);
-        const f32 wa =
-            in.has_cam ? ApplyWidescreenWingVeil(scene, projected[i], sprite_meta[i], meta, aspect, in.dt_sec) : 1.0f;
-        if (i < wing_alphas.size()) wing_alphas[i] = wa;
+        const usize src_idx = sprite_meta[i].source_index;
+        if (src_idx < visited.size()) {
+            if (visited[src_idx] != 0u) continue;
+            visited[src_idx] = 1u;
+        }
+        usize anchor_idx = i;
+        for (usize j = i + 1u; j < projected.size(); ++j) {
+            if (sprite_meta[j].source_index == src_idx && !sprite_meta[j].is_composed_child) {
+                anchor_idx = j;
+                break;
+            }
+        }
+        const ProjectedSprite& anchor = projected[anchor_idx];
+        const ProjectedSpriteMeta& anchor_meta = sprite_meta[anchor_idx];
+        const contract::DrawMeta* meta = FindSpriteDrawMeta(anchor_meta, in.total_sprites, in.draw_meta);
+        WingRevealResult res{};
+        if (in.has_cam && anchor_meta.world_space && anchor.layer >= 2 && anchor.layer < kUiOverlayMinLayer) {
+            const bool staged = meta != nullptr && (meta->flags & kFlagWidescreenStaged) != 0u;
+            const f32 ndc_x = (anchor.bl.x + anchor.br.x) - 1.0f;
+            u64 draw_id = anchor_meta.parent_entity_id != 0u ? anchor_meta.parent_entity_id
+                                                             : (static_cast<u64>(anchor_meta.source_index) + 1u);
+            if (meta != nullptr) {
+                draw_id = meta->draw_id;
+            }
+            res = scene.wing_reveal.Evaluate(draw_id, ndc_x, aspect, staged, in.dt_sec);
+        }
+        for (usize j = i; j < projected.size(); ++j) {
+            if (sprite_meta[j].source_index != src_idx) continue;
+            projected[j].color.x *= res.rgb_scale;
+            projected[j].color.y *= res.rgb_scale;
+            projected[j].color.z *= res.rgb_scale;
+            projected[j].color.w *= res.alpha;
+            if (j < wing_alphas.size()) wing_alphas[j] = res.alpha;
+        }
     }
 }
 
@@ -592,7 +649,8 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
         }
     }
 
-    const auto push_projected = [&](const sim::SceneSprite& sp, usize src_idx, f32 depth_bias) {
+    const auto push_projected = [&](const sim::SceneSprite& sp, usize src_idx, f32 depth_bias, u64 parent_entity_id,
+                                    bool is_composed_child, bool parent_suppressed) {
         ProjectedSprite item{};
         if (ProjectSprite(sp, cam, has_cam, world_textures, item)) {
             item.sort_depth = std::clamp(item.sort_depth + depth_bias, 0.0f, 1.0f);
@@ -600,16 +658,20 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
             sprite_meta.push_back(ProjectedSpriteMeta{
                 .world_pos = sp.position,
                 .texture_id = sp.texture_id,
+                .parent_entity_id = parent_entity_id,
                 .source_index = src_idx,
                 .world_space = sp.world_space,
+                .is_composed_child = is_composed_child,
+                .parent_suppressed = parent_suppressed,
             });
         }
     };
 
     for (usize idx = 0u; idx < sprites.size(); ++idx) {
         const auto& sprite = sprites[idx];
+        const u64 parent_entity_id = sprite.texture_id != 0u ? sprite.texture_id : (static_cast<u64>(idx) + 1u);
         if (!resolve_extensions) {
-            push_projected(sprite, idx, 0.0f);
+            push_projected(sprite, idx, 0.0f, parent_entity_id, false, false);
             continue;
         }
         UVec2 parent_ts{1u, 1u};
@@ -634,14 +696,16 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
         constexpr f32 kFrontDepthBias = -1e-4f;
         for (const auto& layer : comp.layers) {
             if (layer.layer_order != modding::SpriteLayerOrder::Behind) continue;
-            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kBehindDepthBias);
+            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kBehindDepthBias,
+                           parent_entity_id, true, comp.suppress_parent);
         }
         if (!comp.suppress_parent) {
-            push_projected(sprite, idx, 0.0f);
+            push_projected(sprite, idx, 0.0f, parent_entity_id, false, false);
         }
         for (const auto& layer : comp.layers) {
             if (layer.layer_order == modding::SpriteLayerOrder::Behind) continue;
-            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kFrontDepthBias);
+            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kFrontDepthBias,
+                           parent_entity_id, true, comp.suppress_parent);
         }
     }
     if (projected.empty()) return;

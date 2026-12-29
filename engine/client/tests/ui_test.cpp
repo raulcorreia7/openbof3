@@ -916,9 +916,11 @@ TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus r
 TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, studio viewport, motion, and compare") {
     using namespace client::ui;
 
-    // 1. WCAG contrast validation across all 4 curated theme presets.
-    for (const UiThemePreset preset : {UiThemePreset::MidnightSlate, UiThemePreset::AzureCrystal,
-                                       UiThemePreset::WarmPaper, UiThemePreset::HighContrast}) {
+    // 1. WCAG contrast validation across all 5 curated theme presets (default = ClassicRoyalBlue).
+    CHECK(UiThemePreset{} == UiThemePreset::ClassicRoyalBlue);
+    for (const UiThemePreset preset :
+         {UiThemePreset::ClassicRoyalBlue, UiThemePreset::MidnightSlate, UiThemePreset::AzureCrystal,
+          UiThemePreset::WarmPaper, UiThemePreset::HighContrast}) {
         const ThemePalette p = ResolveThemePalette(preset);
         const f32 min_text = (preset == UiThemePreset::HighContrast) ? 7.0f : 4.5f;
         const f32 min_accent = (preset == UiThemePreset::HighContrast) ? 7.0f : 3.0f;

@@ -47,18 +47,21 @@ constexpr i32 kDefaultCameraYawDeg = 45;
     return hval;
 }
 
-[[nodiscard]] sdk::SceneEnvironment MakeSceneEnvironment(sdk::ColorRGBA clear_color) noexcept {
-    return sdk::SceneEnvironment{clear_color,
-                                 kDefaultAmbientColor,
-                                 {kDefaultLightDir.x, kDefaultLightDir.y, kDefaultLightDir.z},
-                                 kDefaultKeyLightColor,
-                                 0u,
-                                 0.0f,
-                                 0.0f,
-                                 sdk::kTonemapOriginal,
-                                 false,
-                                 1u,
-                                 false};
+[[nodiscard]] sdk::SceneEnvironment MakeSceneEnvironment(sdk::ColorRGBA clear_color,
+                                                         u8 presentation_phase = 0u) noexcept {
+    sdk::SceneEnvironment env{clear_color,
+                              kDefaultAmbientColor,
+                              {kDefaultLightDir.x, kDefaultLightDir.y, kDefaultLightDir.z},
+                              kDefaultKeyLightColor,
+                              0u,
+                              0.0f,
+                              0.0f,
+                              sdk::kTonemapOriginal,
+                              false,
+                              1u,
+                              false};
+    env.presentation_phase = presentation_phase;
+    return env;
 }
 
 } // namespace
@@ -140,8 +143,8 @@ void ClearWorldDrawState(const sdk::HostServiceTable* services) {
     if (sdk::SupportsDrawMeta(services)) (void)services->render->submit_draw_meta(services->host, nullptr, 0u);
 }
 
-void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target,
-                               sdk::ColorRGBA clear_color) noexcept {
+void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target, sdk::ColorRGBA clear_color,
+                               u8 presentation_phase) noexcept {
     if (!sdk::SupportsRender(services)) return;
     field::FieldCamera cam{};
     cam.SnapCut(target);
@@ -150,7 +153,7 @@ void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 targe
         (void)services->render->set_camera(services->host, &view);
     }
     if (services->render->set_environment != nullptr) {
-        const auto env = MakeSceneEnvironment(clear_color);
+        const auto env = MakeSceneEnvironment(clear_color, presentation_phase);
         (void)services->render->set_environment(services->host, &env);
     }
 }

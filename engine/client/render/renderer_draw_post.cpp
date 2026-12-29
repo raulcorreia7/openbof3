@@ -130,7 +130,7 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
     constexpr f32 kRcDecay = 0.013f;
     constexpr f32 kRcOpaqueThresh = 0.995f;
     constexpr f32 kRcWallDepthThresh = 0.025f;
-    constexpr f32 kRcEmitterThresh = 0.65f;
+    constexpr f32 kRcEmitterThresh = 0.92f;
     constexpr u32 kRcWorkgroupSize = 8u;
     const f32 gw = static_cast<f32>(std::max(1u, rc_grid_size.x));
     const f32 gh = static_cast<f32>(std::max(1u, rc_grid_size.y));
@@ -140,7 +140,7 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
     const f32 spacing = std::max(2.0f, sw / gw);
     const f32 reach = std::clamp(spacing * (14.0f + q_tier * 8.0f) * world_lighting.light_reach_scale, 24.0f,
                                  std::max(sw, sh) * 0.75f);
-    const f32 energy = (0.75f + 0.15f * q_tier) * world_lighting.light_intensity_scale;
+    const f32 energy = (0.55f + 0.10f * q_tier) * world_lighting.light_intensity_scale;
     const RcUniforms rc_u{
         Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},

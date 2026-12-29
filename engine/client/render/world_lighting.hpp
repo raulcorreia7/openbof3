@@ -99,6 +99,7 @@ struct WorldLightingState {
     f32 continuity_grade_strength = 1.0f;
     bool shadows_enabled = false;
     bool has_explicit_shadow_casters = false;
+    bool is_interior = false;
 };
 
 struct CharacterShadowProjection {

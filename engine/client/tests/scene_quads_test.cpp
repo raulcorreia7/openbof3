@@ -1478,6 +1478,35 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         CHECK(calm_a.local_lights[0].linear_color.x == doctest::Approx(calm_b.local_lights[0].linear_color.x));
     }
 
+    // 5b. Outdoor sky-hemisphere lift softens projected shadows while keeping indoor grounding clear.
+    {
+        WorldLightingState outdoor{};
+        outdoor.viewport = {320u, 240u};
+        outdoor.sun_direction = {0.7f, 0.6f, 0.25f};
+        outdoor.sun_color = {1.0f, 0.96f, 0.88f};
+        outdoor.sun_intensity = 1.0f;
+        outdoor.ambient_color = {0.42f, 0.45f, 0.50f};
+        outdoor.weather.sky_zenith = {0.26f, 0.36f, 0.56f};
+        outdoor.weather.ground_bounce = {0.20f, 0.18f, 0.15f};
+        outdoor.gi_strength = 0.85f;
+        outdoor.shadow_strength = 0.85f;
+        outdoor.ao_strength = 0.60f;
+        outdoor.contact_strength = 0.75f;
+        outdoor.shadow_strength_scale = 1.0f;
+        outdoor.shadows_enabled = true;
+        outdoor.is_interior = false;
+
+        WorldLightingState indoor = outdoor;
+        indoor.is_interior = true;
+
+        const auto outdoor_sh = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, outdoor);
+        const auto indoor_sh = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, indoor);
+        CHECK(outdoor_sh.cast_opacity < indoor_sh.cast_opacity);
+        CHECK(outdoor_sh.cast_opacity > 0.08f);
+        CHECK(outdoor_sh.shadow_tint.z > indoor_sh.shadow_tint.z);
+        CHECK((indoor_sh.cast_opacity > 0.18f && indoor_sh.contact_opacity > 0.25f));
+    }
+
     // 6. Procedural 8-shape anti-aliased particle atlas + per-cell UV emission.
     {
         std::vector<byte> rgba;
@@ -1772,7 +1801,33 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     occ_cfg.occlusion_reveal_softness = 0.60f;
     r.SetPostConfig(occ_cfg);
     const DecodedImage img_occ_off = render_img(frame, "occ_mode_0.png");
-    CHECK(r.LastPostPassCount() > 0u);
+    const usize field_passes = r.LastPostPassCount();
+    CHECK(field_passes > 0u);
+
+    // Fishing presentation phase bypasses redundant full-res RC + AO/shadow/reflection passes on water.
+    {
+        RenderFrameOutput fishing_frame{};
+        fishing_frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        fishing_frame.clear_color = {0.06f, 0.14f, 0.24f, 1.0f};
+        fishing_frame.environment.hd_lighting = true;
+        fishing_frame.environment.presentation_phase = static_cast<u8>(PresentationPhase::Fishing);
+        fishing_frame.quads.push_back({.x = 0.0f,
+                                       .y = 0.0f,
+                                       .w = 1.0f,
+                                       .h = 1.0f,
+                                       .rgba = {0.10f, 0.42f, 0.64f, 1.0f},
+                                       .depth = 0.5f,
+                                       .layer = 1u});
+        const DecodedImage fishing_img = render_img(fishing_frame, "fishing_fast_path.png");
+        const usize fishing_passes = r.LastPostPassCount();
+        CHECK(pixel_rgb_sum(fishing_img, 80u, 60u) > 0);
+        CHECK(fishing_passes > 0u);
+        if (r.Caps().supports_compute) {
+            CHECK(fishing_passes + 2u <= field_passes);
+        } else {
+            CHECK(fishing_passes < field_passes);
+        }
+    }
 
     for (u8 mode = 1u; mode <= 7u; ++mode) {
         occ_cfg.occlusion_reveal = mode;
@@ -1860,6 +1915,103 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     REQUIRE((loaded_packs.has_value() && *loaded_packs == 1u && r.SpriteExtensions().PackCount() == 1u));
     r.SetActiveAreaId(7u);
     CHECK(r.Draw(frame, kW, kH));
+
+    // Unified-entity sprite overrides: parent + 2 wings inherit white shimmer RGB + flash + fade
+    // and emit EXACTLY ONE unified shadow spanning the whole entity (zero duplicate wing shadows).
+    {
+        constexpr StrView kUnifiedWingsJson = R"json({
+            "schema": 1,
+            "areas": [7],
+            "tiles": [
+                {
+                    "id": "wing_left",
+                    "op": "attach",
+                    "layer": "behind",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": -16,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "file_1x": "wing_l.png",
+                    "file_4x": "wing_l_4x.png"
+                },
+                {
+                    "id": "wing_right",
+                    "op": "attach",
+                    "layer": "front",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": 16,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "file_1x": "wing_r.png",
+                    "file_4x": "wing_r_4x.png"
+                }
+            ]
+        })json";
+        auto wing_mount = io::MakeMemoryMount({
+            {"media/sprite_extensions/wings_pack/extensions.json", fixtures::ToBytes(kUnifiedWingsJson)},
+        });
+        REQUIRE(wing_mount.has_value());
+        io::Vfs wing_vfs;
+        wing_vfs.Add(*wing_mount);
+        modding::SpriteExtensionRegistry wing_reg{};
+        REQUIRE(wing_reg.LoadFromVfs(wing_vfs).has_value());
+
+        const ankerl::unordered_dense::map<u64, WorldTextureSlot> empty_tex;
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        env.sun_direction = {0.5f, 0.8f, 0.3f};
+        env.sun_color = {1.0f, 0.96f, 0.90f, 1.0f};
+        const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        VisualFxSystem fx{};
+        WeatherParticlePool pool{};
+        const auto lighting = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.0f);
+
+        RenderFrameOutput uf{};
+        uf.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+        SceneSprite boss{};
+        boss.world_space = true;
+        boss.position = {0.0f, 0.0f, 0.0f};
+        boss.size = {2.0f, 2.5f};
+        boss.pivot = {0.5f, 1.0f};
+        boss.color = {1.72f, 1.72f, 1.72f, 0.85f};
+        boss.texture_id = 888u;
+        boss.layer = 2u;
+        boss.flash = true;
+        boss.joint_u = 0u;
+        boss.joint_v = 0u;
+        boss.joint_size = 16u;
+        boss.area_id = 7u;
+        uf.world_sprites.push_back(boss);
+        contract::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        meta.draw_id = 888u;
+        meta.render_class = 3u;
+        meta.flags = contract::kDrawMetaFlagGrounded;
+        meta.support_y = 0.0f;
+        uf.draw_meta.push_back(meta);
+
+        const auto basis = BuildWorldCameraBasis(uf.camera, {320u, 240u});
+        const SpriteCompositionContext comp_ctx{.registry = &wing_reg, .area_id = 7u, .anim_time_sec = 1.0};
+
+        Scene unified_scene;
+        AppendWorldGeometryWithBasis(unified_scene, uf, basis, true, empty_tex, &lighting, &comp_ctx);
+        REQUIRE(unified_scene.projected_sprites.size() == 3u);
+        for (const auto& psp : unified_scene.projected_sprites) {
+            CHECK(psp.flash);
+            CHECK(psp.color.x == doctest::Approx(1.72f));
+            CHECK(psp.color.y == doctest::Approx(1.72f));
+            CHECK(psp.color.z == doctest::Approx(1.72f));
+            CHECK(psp.color.w == doctest::Approx(0.85f));
+        }
+
+        // Compare unified shadow quad vertex count against single-sprite baseline: must be identical (1 shadow, not 3).
+        Scene single_scene;
+        AppendWorldGeometryWithBasis(single_scene, uf, basis, true, empty_tex, &lighting, nullptr);
+        REQUIRE(!single_scene.quad_vertices.empty());
+        CHECK(unified_scene.quad_vertices.size() == single_scene.quad_vertices.size());
+    }
 }
 
 } // namespace

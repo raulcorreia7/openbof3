@@ -360,6 +360,7 @@ private:
     FieldMap m_fallback_area{};
     Str m_hero_name{"Ryu"};
     Str m_status_banner{};
+    Str m_ui_theme_id{"bof3.classic"};
     u64 m_tick_count = 0u;
     u64 m_save_count = 0u;
     u64 m_reload_count = 0u;

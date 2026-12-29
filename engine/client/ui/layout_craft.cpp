@@ -18,6 +18,17 @@ constexpr f32 kWcagLuminanceGreen = 0.7152f;
 constexpr f32 kWcagLuminanceBlue = 0.0722f;
 constexpr f32 kWcagContrastOffset = 0.05f;
 
+// ClassicRoyalBlue palette tokens (classic royal-blue beveled chrome default).
+constexpr Vec3 kClassicRoyalBgSurface{0.06f, 0.16f, 0.44f};
+constexpr Vec3 kClassicRoyalBgElevated{0.10f, 0.24f, 0.58f};
+constexpr Vec3 kClassicRoyalTextPrimary{1.0f, 1.0f, 1.0f};
+constexpr Vec3 kClassicRoyalTextSecondary{0.86f, 0.91f, 0.98f};
+constexpr Vec3 kClassicRoyalAccent{1.0f, 0.90f, 0.50f};
+constexpr Vec3 kClassicRoyalHairline{0.90f, 0.93f, 0.99f};
+constexpr f32 kClassicRoyalHairlineAlpha = 0.78f;
+constexpr Vec3 kClassicRoyalFocusPill{1.0f, 0.95f, 0.66f};
+constexpr f32 kClassicRoyalSurfaceAlpha = 0.95f;
+
 // MidnightSlate palette tokens.
 constexpr Vec3 kMidnightBgSurface{0.07f, 0.09f, 0.13f};
 constexpr Vec3 kMidnightBgElevated{0.11f, 0.14f, 0.19f};
@@ -246,6 +257,16 @@ f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept {
 
 ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept {
     switch (preset) {
+    case UiThemePreset::ClassicRoyalBlue:
+        return {.bg_surface = kClassicRoyalBgSurface,
+                .bg_elevated = kClassicRoyalBgElevated,
+                .text_primary = kClassicRoyalTextPrimary,
+                .text_secondary = kClassicRoyalTextSecondary,
+                .accent = kClassicRoyalAccent,
+                .hairline_rgb = kClassicRoyalHairline,
+                .hairline_alpha = kClassicRoyalHairlineAlpha,
+                .focus_pill_rgb = kClassicRoyalFocusPill,
+                .surface_alpha = kClassicRoyalSurfaceAlpha};
     case UiThemePreset::MidnightSlate:
         return {.bg_surface = kMidnightBgSurface,
                 .bg_elevated = kMidnightBgElevated,
@@ -287,7 +308,7 @@ ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept {
                 .focus_pill_rgb = kHighContrastFocusPill,
                 .surface_alpha = kHighContrastSurfaceAlpha};
     }
-    return ResolveThemePalette(UiThemePreset::MidnightSlate);
+    return ResolveThemePalette(UiThemePreset::ClassicRoyalBlue);
 }
 
 SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset theme) noexcept {

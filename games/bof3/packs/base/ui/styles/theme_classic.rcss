@@ -54,7 +54,8 @@ body.theme-classic {
 
 body.theme-classic .ui-panel,
 body.theme-classic .ui-dialogue-box,
-body.theme-classic .ui-confirm-modal {
+body.theme-classic .ui-confirm-modal,
+body.theme-classic .ui-command-wheel {
     decorator: ninepatch(frame-outer, frame-inner);
 }
 
@@ -71,7 +72,9 @@ body.theme-classic .ui-touch-target {
     nav-down: auto;
 }
 
-body.theme-classic .ui-touch-target:focus {
+body.theme-classic .ui-touch-target:focus,
+body.theme-classic .ui-item-row:focus,
+body.theme-classic .ui-portrait-card:focus {
     decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
 }
 

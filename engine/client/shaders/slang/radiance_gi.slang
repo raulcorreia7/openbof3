@@ -48,7 +48,7 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
     float3 incident = lightAtSingle(q, radMax, invRadSize);
     float3 reflected = incident * (0.32 + 0.68 * pigment);
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return reflected * (0.18 * fade / (1.0 + 2.0 * max3(incident)));
+    return reflected * (0.126 * fade / (1.0 + 2.0 * max3(incident)));
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,
@@ -207,5 +207,5 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         if (dG > 0.0 && dA > 0.0)
             depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA) / dG);
     }
-    return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);
+    return clamp(footOcc * 0.32 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.32);
 }

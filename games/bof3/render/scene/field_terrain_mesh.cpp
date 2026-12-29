@@ -56,9 +56,10 @@ constexpr usize kInitialDrawMetaReserve = 256u;
 
 [[nodiscard]] bool ClassifyInteriorArea(const FieldMap& area, u32 area_index) noexcept {
     if (area_index == kDaunaMineAreaId || IsDevRoomArea(static_cast<u16>(area_index))) return true;
-    constexpr std::array<StrView, 22> kInteriorKeywords{{
-        "mine",    "cave", "house", "inn",    "shop",   "tower", "castle", "dungeon", "room",  "hall",   "plant",
-        "factory", "lab",  "crypt", "shrine", "temple", "cabin", "tent",   "jail",    "sewer", "tunnel", "interior",
+    constexpr std::array<StrView, 24> kInteriorKeywords{{
+        "mine",  "cave", "house", "inn",     "shop",   "tower",    "castle", "dungeon",
+        "room",  "hall", "plant", "factory", "lab",    "crypt",    "shrine", "temple",
+        "cabin", "tent", "jail",  "sewer",   "tunnel", "interior", "magma",  "furnace",
     }};
     return std::ranges::any_of(kInteriorKeywords, [&](const StrView kw) noexcept {
         return ContainsCaseInsensitive(area.area_id, kw) || ContainsCaseInsensitive(area.display_name, kw);
@@ -585,17 +586,23 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
     }
 
     if (services->render->set_environment != nullptr) {
-        const sdk::SceneEnvironment env{ClampSafeColor(area.clear_color),
-                                        {0.58f, 0.62f, 0.68f, 1.0f},
-                                        {kModelLightDir.x, kModelLightDir.y, kModelLightDir.z},
-                                        {1.0f, 0.96f, 0.88f, 1.0f},
-                                        0u,
-                                        0.0f,
-                                        0.0f,
-                                        sdk::kTonemapOriginal,
-                                        ClassifyInteriorArea(area, area_index),
-                                        1u,
-                                        false};
+        const bool is_interior = ClassifyInteriorArea(area, area_index);
+        const sdk::ColorRGBA ambient =
+            is_interior ? sdk::ColorRGBA{0.74f, 0.75f, 0.78f, 1.0f} : sdk::ColorRGBA{0.68f, 0.70f, 0.74f, 1.0f};
+        const sdk::ColorRGBA sun =
+            is_interior ? sdk::ColorRGBA{0.96f, 0.95f, 0.92f, 0.68f} : sdk::ColorRGBA{0.98f, 0.96f, 0.93f, 0.80f};
+        sdk::SceneEnvironment env{ClampSafeColor(area.clear_color),
+                                  ambient,
+                                  {kModelLightDir.x, kModelLightDir.y, kModelLightDir.z},
+                                  sun,
+                                  0u,
+                                  0.0f,
+                                  0.0f,
+                                  sdk::kTonemapOriginal,
+                                  is_interior,
+                                  1u,
+                                  false};
+        env.presentation_phase = 1u;
         (void)services->render->set_environment(services->host, &env);
     }
     if (services->render->set_camera != nullptr) {

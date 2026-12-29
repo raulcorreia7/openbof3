@@ -240,10 +240,12 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, StylizedSurfa
                           float2 invRadSize, float lumaGate, float hdrHeadroom, bool hdrActive,
                           int flags, float surfaceZ)
 {
+    static const float kDiffuseGiBounceScale = 0.70;
     float3 incomingLin = lightAt(p, radMax, invRadSize, sd.radSingle) * lerp(0.55, 1.0, sd.ambient) +
                          bounce(p, surf.isSprite, maskToSrc, radMax, invRadSize) * sd.ambient;
     float3 reflectance = surf.isGround ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
-    float3 rawLight = incomingLin * reflectance * max(params.z, 0.0);
+    float3 diffuseLight = incomingLin * reflectance * max(params.z, 0.0);
+    float3 specLight = float3(0.0, 0.0, 0.0);
     float normalStrength = sd.authoredNormal ? max(matProfile.z, 0.85) : matProfile.z;
     float specStrength = matProfile.w;
     float roughness = sd.roughness;
@@ -255,7 +257,7 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, StylizedSurfa
         roughness = lerp(roughness, 0.22, wetness);
         specStrength = max(specStrength, 0.34 * wetness);
         float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
-        rawLight +=
+        specLight +=
             float3(0.18, 0.24, 0.34) * fresnel * wetness * (0.07 + 0.22 * max3(incomingLin));
     }
     if (sd.hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
@@ -267,21 +269,30 @@ float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, StylizedSurfa
         float3 L = normalize(float3(float2(gx, gy) * 18.0 + sunDirPad.xy, 0.72));
         float diffMod = lerp(1.0, clamp(0.55 + 0.65 * max(dot(surfNormal, L), 0.0), 0.35, 1.35),
                              clamp(normalStrength, 0.0, 2.0) * 0.65);
-        rawLight *= diffMod;
+        diffuseLight *= diffMod;
         if (specStrength > 0.001)
         {
             float3 H = normalize(L + float3(0.0, 0.0, 1.0));
             float shininess = lerp(4.0, 64.0, (1.0 - roughness) * (1.0 - roughness));
             float spec = pow(max(dot(surfNormal, H), 0.0), shininess) * specStrength *
                          (1.0 - roughness * 0.75);
-            rawLight += incomingLin * lerp(float3(1.0, 1.0, 1.0), baseLin, metallic) * spec * 0.35;
+            specLight += incomingLin * lerp(float3(1.0, 1.0, 1.0), baseLin, metallic) * spec * 0.35;
         }
     }
-    float peak = max3(rawLight);
     if (surf.isGround && lumaGate < 1.0 && surfaceZ > 0.0)
         lumaGate = smoothstep(0.008, 0.075, surf.luma);
-    float ceiling = ((flags & 16) != 0 ? 0.09 : 0.15) * (hdrActive ? hdrHeadroom : 1.0);
-    float3 exposure = rawLight * ((peak * ceiling) / max((peak + ceiling) * peak, 1e-5));
+    float baseCeiling = ((flags & 16) != 0 ? 0.08 : 0.12) * (hdrActive ? hdrHeadroom : 1.0);
+    float giScale = (flags & 1) != 0 ? (kDiffuseGiBounceScale * 0.70) : kDiffuseGiBounceScale;
+    diffuseLight *= giScale;
+    float diffPeak = max3(diffuseLight);
+    float diffCeiling = baseCeiling * giScale;
+    float3 exposure = diffuseLight * ((diffPeak * diffCeiling) / max((diffPeak + diffCeiling) * diffPeak, 1e-5));
+    float specPeak = max3(specLight);
+    if (specPeak > 1e-5)
+    {
+        float3 specExposure = specLight * ((specPeak * baseCeiling) / max((specPeak + baseCeiling) * specPeak, 1e-5));
+        exposure = min(exposure + specExposure, float3(baseCeiling, baseCeiling, baseCeiling));
+    }
     // The local floor return shares the final highlight limit with the direct response.
     if (modernParams.y > 0.5 && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
         exposure += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
@@ -488,11 +499,12 @@ float4 main(FragmentInput input) : SV_Target0
         receiver.z = foot.z > 0.0 ? foot.z : spriteSupportDepth(p, surf.spriteHeight);
     receiver.count = receiver.z > 0.0 ? localCount : 0;
     receiver.visibility = 1.0;
+    bool isOutdoor = (flags & 1) != 0;
     if (useVis)
     {
         float2 uv = clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) / float2(gatherSize);
         receiver.visibility = texLightVis.SampleLevel(uv, 0.0);
-        float shade = (1.0 - receiver.visibility.x) * (actor ? 0.28 * surf.inkGate : 0.54);
+        float shade = (1.0 - receiver.visibility.x) * (actor ? 0.24 * surf.inkGate : (isOutdoor ? 0.36 : 0.44));
         shadow = max(shadow, shade * lumaGate);
     }
     if (doContact)
@@ -504,22 +516,21 @@ float4 main(FragmentInput input) : SV_Target0
         if (match >= 0)
             shadow = max(shadow, combatantFootShadow(p, foot.xy, strength) * lumaGate);
     }
-    shadow = clamp(shadow, 0.0, isCombat ? 0.45 : 0.58);
+    shadow = clamp(shadow, 0.0, isCombat ? 0.38 : (isOutdoor ? 0.40 : 0.48));
     float3 litLin = baseLin;
     if (isWater && ground && !actor)
     {
         float wm = evalWaterMask(baseSrgb);
         if (wm > 0.05)
         {
-            float bankOpen = evalShorelineBankOpenness(p, maskToSrc);
+            float bankOpen = wm > 0.08 ? evalShorelineBankOpenness(p, maskToSrc) : 0.5;
             litLin = applyBeerLambertWaterDepth(litLin, surf.luma, bankOpen, wm);
             float2 wp = p * 0.075;
             float2 flow = float2(0.80, 0.35) * eyeCandyTime.x;
-            float vorA = evalVoronoiCaustic(wp + flow * 0.45, eyeCandyTime.x);
-            float vorB = evalVoronoiCaustic(wp * 1.65 - flow.yx * 0.38, eyeCandyTime.x * 1.25);
-            float caustic = saturate(vorA * 0.68 + vorB * 0.52) * lerp(1.0, 0.38, bankOpen) * wm;
-            litLin += float3(0.95, 0.98, 1.0) * (caustic * 0.22);
-            litLin = evalPlanarWaterReflection(p, litLin, maskToSrc, eyeCandyTime.x, 0.22 * wm, true);
+            float caustic = evalFluidCaustic(wp + flow * 0.42, eyeCandyTime.x) * lerp(1.0, 0.38, bankOpen) * wm;
+            float3 causticTint = lerp(float3(0.90, 0.96, 1.0), litLin * 1.35 + float3(0.08, 0.14, 0.18), 0.45);
+            litLin += causticTint * (caustic * 0.12);
+            litLin = evalPlanarWaterReflection(p, litLin, maskToSrc, eyeCandyTime.x, 0.14 * wm, true);
         }
     }
     else if (!actor && ground && depthWetParams.x > 0.05)
@@ -543,7 +554,7 @@ float4 main(FragmentInput input) : SV_Target0
                                     invRadSize, lumaGate, hdrHeadroom, hdrActive, flags, surfaceZ);
     if (hdrActive && any(material.rgb > float3(0.02, 0.02, 0.02)))
         litLin = min(litLin + srgbToLinear(material.rgb) * max(hdrShadowParams.w, 0.0) *
-                                  (hdrHeadroom - 1.0) * 0.45 * smoothstep(0.25, 0.80, surf.maxBase),
+                                  (hdrHeadroom - 1.0) * 0.26 * smoothstep(0.25, 0.80, surf.maxBase),
                      float3(hdrHeadroom, hdrHeadroom, hdrHeadroom));
     if ((flags & 4) != 0 && actor)
         litLin += max(1.0 - litLin / hdrHeadroom, float3(0.0, 0.0, 0.0)) *
@@ -597,7 +608,8 @@ float4 main(FragmentInput input) : SV_Target0
                                         hdrActive);
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
     float3 shaded = (useVis && !(isCombat && ground)) ? min(litLin, baseLin) : litLin;
-    float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze(expShadow) * shadow),
+    float3 skyLift = isOutdoor ? float3(0.012, 0.018, 0.032) * (shadow * lumaGate) : float3(0.0, 0.0, 0.0);
+    float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze(expShadow) * shadow) + skyLift,
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
     if (!actor && !ground && occlusionReveal.x > 0.5)
         outLin = evalSmartOcclusionReveal(p, fragPx, outLin, maskToSrc, isCombat, isWater);
@@ -622,8 +634,8 @@ float4 main(FragmentInput input) : SV_Target0
     if (modernParams.y > 0.5 && doGi && (coverage == 254 || coverage == 241) &&
         max3(material.rgb) > 0.0)
     {
-        float strength = saturate(params.z * hdrShadowParams.w) * (muted ? 0.40 : 1.0);
-        float3 emitted = sceneLinear(material.rgb) * min(hdrHeadroom, 1.35) * strength;
+        float strength = saturate(params.z * hdrShadowParams.w) * 0.62 * (muted ? 0.40 : 1.0);
+        float3 emitted = sceneLinear(material.rgb) * min(hdrHeadroom, 1.12) * strength;
         outLin = max(outLin, emitted);
         return float4(linearOut ? outLin : sceneRgb(outLin), result.a);
     }
