@@ -12,50 +12,29 @@ constexpr usize kMinBattleStepWireBytes = 8u;
 constexpr usize kMinSparseRenderImageWireBytes = 36u;
 constexpr usize kMinBattleAnimShardEntryWireBytes = 28u;
 
-void WriteRenderImage(std::vector<byte>& out, const sim::RenderImage& img) {
-    WriteF32(out, img.x);
-    WriteF32(out, img.y);
-    WriteF32(out, img.w);
-    WriteF32(out, img.h);
-    AppendLe<u32>(out, img.width);
-    AppendLe<u32>(out, img.height);
-    AppendLe<u32>(out, img.layer);
-    const ByteSpan src = img.view.empty() ? ByteSpan{img.rgba} : img.view;
-    WriteBytes(out, src);
+void WriteRenderImage(CookedWriter& w, const sim::RenderImage& img) {
+    w(img.x, img.y, img.w, img.h, img.width, img.height, img.layer);
+    w.Bytes(img.view.empty() ? ByteSpan{img.rgba} : img.view);
 }
 
 bool ReadRenderImage(CookedReader& r, sim::RenderImage& img) {
     img.view = {};
-    return ReadF32(r, img.x) && ReadF32(r, img.y) && ReadF32(r, img.w) && ReadF32(r, img.h) && ReadU32(r, img.width) &&
-           ReadU32(r, img.height) && ReadU32(r, img.layer) && ReadBytes(r, img.rgba);
+    return r(img.x, img.y, img.w, img.h, img.width, img.height, img.layer, img.rgba);
 }
 
-void WriteClip(std::vector<byte>& out, const BattleClip& clip) {
-    AppendLe<u32>(out, clip.loop_start);
-    AppendLe<u32>(out, static_cast<u32>(clip.frames.size()));
-    for (const sim::RenderImage& img : clip.frames) WriteRenderImage(out, img);
-    AppendLe<u32>(out, static_cast<u32>(clip.steps.size()));
-    for (const BattleStep& step : clip.steps) {
-        AppendLe<u32>(out, step.end_tick);
-        AppendLe<u32>(out, step.frame);
-    }
+template <class Ar, class ClipT> void VisitClip(Ar& ar, ClipT& clip) {
+    ar(clip.loop_start);
+    ar.Vec(clip.frames, [](Ar& a, auto& img) { ArchiveRenderImage(a, img); }, kMinRenderImageWireBytes);
+    ar.Vec(clip.steps, [](Ar& a, auto& step) { a(step.end_tick, step.frame); }, kMinBattleStepWireBytes);
+}
+
+void WriteClip(CookedWriter& w, const BattleClip& clip) {
+    VisitClip(w, clip);
 }
 
 bool ReadClip(CookedReader& r, BattleClip& clip) {
-    if (!ReadU32(r, clip.loop_start)) return false;
-    u32 nf = 0u;
-    if (!ReadCount<sim::RenderImage>(r, nf, kMaxReasonableCount, kMinRenderImageWireBytes)) return false;
-    clip.frames.resize(nf);
-    for (sim::RenderImage& img : clip.frames) {
-        if (!ReadRenderImage(r, img)) return false;
-    }
-    u32 ns = 0u;
-    if (!ReadCount<BattleStep>(r, ns, kMaxReasonableCount, kMinBattleStepWireBytes)) return false;
-    clip.steps.resize(ns);
-    for (BattleStep& step : clip.steps) {
-        if (!ReadU32(r, step.end_tick) || !ReadU32(r, step.frame)) return false;
-    }
-    return true;
+    VisitClip(r, clip);
+    return r.Ok();
 }
 
 } // namespace internal
@@ -70,22 +49,22 @@ bool IsPopulated(const BattleAnimation& anim) noexcept {
 
 std::vector<byte> EncodeRenderImageTable(Span<const sim::RenderImage> images, bool sparse) {
     std::vector<byte> out;
-    internal::WriteBool(out, sparse);
-    AppendLe<u32>(out, static_cast<u32>(images.size()));
+    internal::CookedWriter w(out);
+    w(sparse, static_cast<u32>(images.size()));
     if (!sparse) {
-        for (const sim::RenderImage& img : images) internal::WriteRenderImage(out, img);
+        for (const sim::RenderImage& img : images) internal::WriteRenderImage(w, img);
         return out;
     }
     u32 populated = 0u;
     for (const sim::RenderImage& img : images) {
         if (!img.rgba.empty() || !img.view.empty() || img.width != 0u) ++populated;
     }
-    AppendLe<u32>(out, populated);
+    w.Scalar(populated);
     for (u32 i = 0u; i < static_cast<u32>(images.size()); ++i) {
         const sim::RenderImage& img = images[i];
         if (img.rgba.empty() && img.view.empty() && img.width == 0u) continue;
-        AppendLe<u32>(out, i);
-        internal::WriteRenderImage(out, img);
+        w.Scalar(i);
+        internal::WriteRenderImage(w, img);
     }
     return out;
 }
@@ -94,10 +73,10 @@ Expected<std::vector<sim::RenderImage>, Str> DecodeRenderImageTable(ByteSpan byt
     internal::CookedReader r(bytes);
     bool sparse = false;
     u32 total = 0u;
-    if (!internal::ReadBool(r, sparse)) return std::unexpected(Str{"corrupt image table header"});
-    const bool ok_total = sparse ? internal::ReadCount<sim::RenderImage>(r, total, internal::kMaxSparseTableSlots, 0u)
-                                 : internal::ReadCount<sim::RenderImage>(r, total, internal::kMaxReasonableCount,
-                                                                         internal::kMinRenderImageWireBytes);
+    if (!r.Scalar(sparse)) return std::unexpected(Str{"corrupt image table header"});
+    const bool ok_total = sparse ? r.ReadCount<sim::RenderImage>(total, internal::kMaxSparseTableSlots, 0u)
+                                 : r.ReadCount<sim::RenderImage>(total, internal::kMaxReasonableCount,
+                                                                 internal::kMinRenderImageWireBytes);
     if (!ok_total) return std::unexpected(Str{"corrupt image table header"});
     std::vector<sim::RenderImage> out(total);
     if (!sparse) {
@@ -107,12 +86,12 @@ Expected<std::vector<sim::RenderImage>, Str> DecodeRenderImageTable(ByteSpan byt
         return out;
     }
     u32 populated = 0u;
-    if (!internal::ReadCount<sim::RenderImage>(r, populated, total, internal::kMinSparseRenderImageWireBytes)) {
+    if (!r.ReadCount<sim::RenderImage>(populated, total, internal::kMinSparseRenderImageWireBytes)) {
         return std::unexpected(Str{"corrupt sparse image count"});
     }
     for (u32 i = 0u; i < populated; ++i) {
         u32 slot = 0u;
-        if (!internal::ReadU32(r, slot) || slot >= total || !internal::ReadRenderImage(r, out[slot])) {
+        if (!r.Scalar(slot) || slot >= total || !internal::ReadRenderImage(r, out[slot])) {
             return std::unexpected(Str{"corrupt sparse image entry"});
         }
     }
@@ -130,13 +109,13 @@ std::vector<std::vector<byte>> EncodeBattleAnimationShards(Span<const BattleAnim
     for (usize offset = 0u; offset < populated.size(); offset += cap) {
         const usize count = std::min<usize>(cap, populated.size() - offset);
         std::vector<byte> buf;
-        AppendLe<u32>(buf, static_cast<u32>(anims.size()));
-        AppendLe<u32>(buf, static_cast<u32>(count));
+        internal::CookedWriter w(buf);
+        w(static_cast<u32>(anims.size()), static_cast<u32>(count));
         for (usize j = 0u; j < count; ++j) {
             const u32 slot = populated[offset + j];
-            AppendLe<u32>(buf, slot);
-            internal::WriteClip(buf, anims[slot].idle);
-            internal::WriteClip(buf, anims[slot].attack);
+            w.Scalar(slot);
+            internal::WriteClip(w, anims[slot].idle);
+            internal::WriteClip(w, anims[slot].attack);
         }
         shards.push_back(std::move(buf));
     }
@@ -147,14 +126,14 @@ Expected<void, Str> DecodeBattleAnimationShard(ByteSpan bytes, std::vector<Battl
     internal::CookedReader r(bytes);
     u32 total = 0u;
     u32 count = 0u;
-    if (!internal::ReadCount<BattleAnimation>(r, total, internal::kMaxSparseTableSlots, 0u) ||
-        !internal::ReadCount<BattleAnimation>(r, count, total, internal::kMinBattleAnimShardEntryWireBytes)) {
+    if (!r.ReadCount<BattleAnimation>(total, internal::kMaxSparseTableSlots, 0u) ||
+        !r.ReadCount<BattleAnimation>(count, total, internal::kMinBattleAnimShardEntryWireBytes)) {
         return std::unexpected(Str{"corrupt animation shard"});
     }
     if (out.size() < total) out.resize(total);
     for (u32 i = 0u; i < count; ++i) {
         u32 slot = 0u;
-        if (!internal::ReadU32(r, slot) || slot >= total || !internal::ReadClip(r, out[slot].idle) ||
+        if (!r.Scalar(slot) || slot >= total || !internal::ReadClip(r, out[slot].idle) ||
             !internal::ReadClip(r, out[slot].attack)) {
             return std::unexpected(Str{"corrupt animation entry"});
         }

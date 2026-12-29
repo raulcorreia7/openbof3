@@ -12,9 +12,11 @@ engine_library(bof3_story
 		areas/minigames.cpp
 		encounters/battle_flow.cpp
 		encounters/bosses_data.cpp
-		encounters/bosses_handlers.cpp
+		encounters/boss_emitters.cpp
+		encounters/boss_handlers.cpp
 		encounters/spells_data.cpp
-		encounters/spells_effects.cpp
+		encounters/spell_emitters.cpp
+		encounters/spell_runner.cpp
 		encounters/characters.cpp
 	HEADERS
 		ids.hpp
@@ -24,7 +26,9 @@ engine_library(bof3_story
 		areas/area.hpp
 		encounters/battle_flow.hpp
 		encounters/bosses.hpp
+		encounters/bosses_internal.hpp
 		encounters/spells.hpp
+		encounters/spells_internal.hpp
 		encounters/characters.hpp
 	PUBLIC_LIBS
 		bof3::systems

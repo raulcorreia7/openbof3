@@ -13,9 +13,12 @@
 #include <bof3/systems/party/stats.hpp>
 #include <engine/core/achievements.hpp>
 
+#include "host_internal.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <format>
 
 namespace bof3::extras {
 namespace {
@@ -296,3 +299,189 @@ std::vector<Enemy> BuildDevRoomEncounterFoes(const story::ProgramRegistry<story:
 }
 
 } // namespace bof3::extras
+
+namespace bof3::scene {
+namespace {
+
+constexpr u32 kBlockingStepLimit = 4u;
+constexpr usize kFullHeroRosterCount = 7u;
+constexpr usize kClassicActivePartyCount = 3u;
+constexpr u32 kClassicActivePartyLimit = 3u;
+constexpr i64 kDevRoomZennyGrant = 50000;
+
+void OpenDevRoomDialogue(FieldScene& field, const Str& hero_name, StrView speaker, StrView text,
+                         FieldDialogueAction action = FieldDialogueAction::None, Span<const StrView> choices = {}) {
+    dialogue::RetailMessageRequest req{};
+    req.area_index = field.area_id;
+    req.speaker = speaker;
+    req.portrait_id = -1;
+    req.raw_text = text;
+    req.choices.assign(choices.begin(), choices.end());
+    field.dialogue_box.Open(req, {.hero_name = hero_name});
+    field.pending_dialogue_action = action;
+}
+
+StrView ToggleDevRoomPartyKeeper(SceneHost& host, extras::DevRoomActionContext& ctx) {
+    auto& roster = host.Roster();
+    const usize before_total = roster.active_members.size() + roster.reserve_members.size();
+    const usize before_active = roster.active_members.size();
+    extras::RecruitAllDevRoomHeroes(ctx);
+    if (before_total >= kFullHeroRosterCount && before_active > kClassicActivePartyCount) {
+        host.SetPartyLimit(kClassicActivePartyLimit);
+    } else {
+        host.EnhancedSettings().party_limit = 0u;
+        while (!roster.reserve_members.empty()) {
+            roster.active_members.push_back(roster.reserve_members.front());
+            roster.reserve_members.erase(roster.reserve_members.begin());
+        }
+        extras::OnPartyStateAchievements(host.Achievements(), roster.active_members.size(), 1, host.TickCount());
+    }
+    extras::HealPartyFull(roster);
+    return roster.active_members.size() > kClassicActivePartyCount ? StrView{"All 7 heroes active and healed!"}
+                                                                   : StrView{"Classic 3-hero party active and healed!"};
+}
+
+} // namespace
+
+bool SceneHost::IsBlockingStoryArea(u16 area_id) const noexcept {
+    if (area_id == kDaunaMineAreaId && m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
+        m_scene_step < kBlockingStepLimit) {
+        return true;
+    }
+    if (m_active_scenario_id == story::Id(story::Chapter::MyriaStation) && m_scene_step < kBlockingStepLimit) {
+        return true;
+    }
+    return false;
+}
+
+DevRoomEntryVerdict SceneHost::CanEnterDevRoom() const noexcept {
+    if (m_ending_credits_active || m_fade.active || m_video_stream != 0u) {
+        return DevRoomEntryVerdict::BlockedActiveCutscene;
+    }
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        if (IsDevRoomArea(field->area_id)) return DevRoomEntryVerdict::BlockedAlreadyInside;
+        if (field->dialogue_box.Active()) return DevRoomEntryVerdict::BlockedActiveCutscene;
+        for (const auto& st : field->npc_states) {
+            if (st.script_state.script_active && !st.script_state.ended) {
+                return DevRoomEntryVerdict::BlockedActiveCutscene;
+            }
+        }
+        return IsBlockingStoryArea(field->area_id) ? DevRoomEntryVerdict::BlockedStoryLockArea
+                                                   : DevRoomEntryVerdict::Allowed;
+    }
+    if (std::holds_alternative<MenuScene>(m_scene)) {
+        if (!m_return_location.valid) return DevRoomEntryVerdict::BlockedNotInGameplay;
+        if (IsDevRoomArea(m_return_location.area_id)) return DevRoomEntryVerdict::BlockedAlreadyInside;
+        return IsBlockingStoryArea(m_return_location.area_id) ? DevRoomEntryVerdict::BlockedStoryLockArea
+                                                              : DevRoomEntryVerdict::Allowed;
+    }
+    return DevRoomEntryVerdict::BlockedNotInGameplay;
+}
+
+DevRoomEntryVerdict SceneHost::TryEnterDevRoom() {
+    const DevRoomEntryVerdict verdict = CanEnterDevRoom();
+    if (verdict != DevRoomEntryVerdict::Allowed) return verdict;
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        m_dev_room_return = DevRoomReturnSnapshot{
+            .valid = true,
+            .area_id = field->area_id,
+            .area_slug = field->area_slug,
+            .position = field->controller.Leader().position,
+            .facing = field->controller.Leader().facing,
+        };
+    } else if (m_return_location.valid) {
+        m_dev_room_return = DevRoomReturnSnapshot{
+            .valid = true,
+            .area_id = m_return_location.area_id,
+            .area_slug = m_return_location.area_slug,
+            .position = m_return_location.position,
+            .facing = m_return_location.facing,
+        };
+    }
+    if (m_dev_room_map.width == 0u) BuildDevRoomFieldMap(m_dev_room_map);
+    PlaySfxCue(sfx::kConfirm);
+    EnterField(kDevRoomAreaId, kDevRoomAreaSlug, kDevRoomHubSpawn);
+    return DevRoomEntryVerdict::Allowed;
+}
+
+void SceneHost::ExitDevRoom() {
+    const DevRoomReturnSnapshot ret = m_dev_room_return;
+    m_dev_room_return.valid = false;
+    PlaySfxCue(sfx::kCancel);
+    if (ret.valid) {
+        EnterField(ret.area_id, ret.area_slug, ret.position);
+        if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+            field->controller.SetLeaderFacing(ret.facing);
+        }
+    } else {
+        EnterField(kDaunaMineAreaId, "area024");
+    }
+}
+
+bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target) {
+    const DevRoomEntitySpec* spec = FindDevRoomEntity(target.id);
+    if (spec == nullptr) return false;
+    extras::DevRoomActionContext ctx{
+        .roster = &m_roster,
+        .inventory = &m_inventory,
+        .flags = &m_flags,
+        .catalog = &m_catalog_view,
+        .bosses = &Bosses(),
+        .enhanced = &m_enhanced,
+        .scaling = &m_scaling_state,
+        .achievements = &m_achievements,
+        .tick_count = m_tick_count,
+        .level_tier = &m_dev_room_level_tier,
+        .scaling_tier = &m_dev_room_scaling_tier,
+    };
+    switch (spec->role) {
+    case DevRoomEntityRole::ReturnKeeper: {
+        constexpr std::array<StrView, 2u> kExitChoices{"Yes, return", "Stay in Dev Hall"};
+        OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue, FieldDialogueAction::DevRoomExitConfirm,
+                            kExitChoices);
+        return true;
+    }
+    case DevRoomEntityRole::PartyKeeper: {
+        const StrView msg = ToggleDevRoomPartyKeeper(*this, ctx);
+        SyncFieldPartyForms(field);
+        PlaySfxCue(sfx::kSpell);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name, msg);
+        return true;
+    }
+    case DevRoomEntityRole::LevelMentor: {
+        const i64 lvl = extras::AdvanceDevRoomLevelTier(ctx);
+        PlaySfxCue(sfx::kConfirm);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name,
+                            std::format("Party set to Lv {} (+{} Zenny)!", lvl, kDevRoomZennyGrant));
+        return true;
+    }
+    case DevRoomEntityRole::GeneArchivist:
+        extras::UnlockAllDevRoomDragonGenes(m_flags);
+        PlaySfxCue(sfx::kChest);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue);
+        return true;
+    case DevRoomEntityRole::ScalingHerald: {
+        i32 dt = 0;
+        const StrView curve_name = extras::AdvanceDevRoomScalingTier(ctx, dt);
+        PlaySfxCue(sfx::kConfirm);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name,
+                            std::format("Trial updated: {} / Dragon Tier {}.", curve_name, dt));
+        return true;
+    }
+    case DevRoomEntityRole::HealShrine:
+        extras::HealPartyFull(m_roster);
+        PlaySfxCue(sfx::kSpell);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue);
+        return true;
+    case DevRoomEntityRole::BossFight:
+    case DevRoomEntityRole::EnemyFight: {
+        const auto foes = extras::BuildDevRoomEncounterFoes(Bosses(), *spec);
+        PlaySfxCue(sfx::kConfirm);
+        EnterBattle(spec->encounter_id, foes, spec->role == DevRoomEntityRole::BossFight);
+        return true;
+    }
+    }
+    return false;
+}
+
+} // namespace bof3::scene

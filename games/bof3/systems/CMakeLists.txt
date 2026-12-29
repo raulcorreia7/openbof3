@@ -4,12 +4,15 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_systems STATIC
 	core/area_cache.cpp
+	core/catalog_seed.cpp
 	core/catalog_view.cpp
 	core/flag_bank.cpp
 	core/game_rand.cpp
 	core/psx_prim_emitter.cpp
 	core/rule_pipelines.cpp
+	core/stable_id_registry.cpp
 	party/dragon.cpp
+	party/dragon_data.cpp
 	party/equipment.cpp
 	party/growth_table.cpp
 	party/masters.cpp
@@ -17,22 +20,32 @@ add_library(bof3_systems STATIC
 	party/inventory.cpp
 	party/party.cpp
 	party/stats.cpp
-	save/memory_card.cpp
+	save/memory_card_browser.cpp
 	save/ps1_save_data.cpp
-	save/world_snapshot.cpp
-	save/world_snapshot_json.cpp
+	save/retail_save_mapper.cpp
+	save/world_snapshot_bridge.cpp
+	save/world_snapshot_codec.cpp
+	script/actor_script_flow.cpp
 	script/actor_script_ops.cpp
 	script/actor_script_vm.cpp
 	script/setup_stream_vm.cpp
 	battle/battle_roster.cpp
-	battle/combat_actions.cpp
-	battle/combat_resolver.cpp
+	battle/combat_damage_rolls.cpp
+	battle/combat_dragon_dispatch.cpp
+	battle/combat_magic_actions.cpp
+	battle/combat_physical_item.cpp
+	battle/combat_status_round.cpp
+	battle/combat_targeting_learn.cpp
 	battle/command_ring.cpp
 	battle/turn_scheduler.cpp
+	field/camp_equip_service.cpp
+	field/camp_field_magic.cpp
 	field/camp_menu.cpp
 	field/camp_scene.cpp
 	field/dialogue_box.cpp
-	field/fairy_village_controller.cpp
+	field/dialogue_parser.cpp
+	field/fairy_village_facilities.cpp
+	field/fairy_village_sim.cpp
 	field/camera.cpp
 	field/collision.cpp
 	field/controller.cpp

@@ -6,6 +6,7 @@ add_library(bof3_codecs STATIC
 	codecs/adpcm.cpp
 	codecs/mdec.cpp
 	codecs/mdec_idct.cpp
+	codecs/mdec_vlc.cpp
 	codecs/mdec_ycbcr.cpp
 	codecs/str.cpp
 	codecs/xa.cpp
@@ -51,6 +52,7 @@ target_sources(bof3_schema PUBLIC
 		schema/cooked_content.hpp
 		schema/field_story.hpp
 		schema/map_geometry.hpp
+		schema/serde.hpp
 		schema/ui_art.hpp
 		schema/world_map_content.hpp
 )
@@ -139,7 +141,8 @@ target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS "${_games_root}" FILES
 target_link_libraries(bof3_emi PUBLIC engine::io bof3::formats PRIVATE bof3::gameplay engine::warnings)
 
 add_library(bof3_importer SHARED
-	import/importer_abi.cpp
+	import/importer_chunk_abi.cpp
+	import/importer_media_abi.cpp
 	import/mount_provider_abi.cpp
 	import/disc_source.cpp
 	import/disc_source_index.cpp
@@ -158,6 +161,7 @@ add_library(bof3_importer SHARED
 	import/map_geometry.cpp
 	import/field_music.cpp
 	import/field_actors.cpp
+	import/field_scripts_routes.cpp
 	import/field_portals.cpp
 	import/field_area_models.cpp
 	import/enemy_sprites.cpp

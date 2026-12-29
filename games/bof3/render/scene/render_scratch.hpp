@@ -20,8 +20,18 @@
 
 namespace bof3 {
 struct FieldMap;
+struct FieldStory;
 struct GameContent;
 } // namespace bof3
+
+namespace bof3::core {
+class Flags;
+using FlagBank = Flags;
+} // namespace bof3::core
+
+namespace bof3::party {
+struct PartyRoster;
+} // namespace bof3::party
 
 namespace sim {
 struct RenderImage;
@@ -30,6 +40,7 @@ struct RenderImage;
 namespace bof3::scene {
 
 struct BattleScene;
+struct FieldScene;
 
 struct BatchKey {
     u64 texture_id = 0u;
@@ -77,6 +88,32 @@ struct RetainedFieldCache {
     bool valid = false;
 };
 
+struct AnimatedTerrainCache {
+    const FieldMap* area_ptr = nullptr;
+    u32 area_index = std::numeric_limits<u32>::max();
+    u64 patch_sig = 0u;
+    u64 anim_gate_sig = 0u;
+    u32 last_anim_tick = std::numeric_limits<u32>::max();
+    bool valid = false;
+    std::vector<u32> last_slot_remap{};
+    std::vector<MeshBatch> batches{};
+    std::vector<sdk::MeshDraw> draws{};
+    usize geom_count = 0u;
+
+    void Clear() noexcept {
+        area_ptr = nullptr;
+        area_index = std::numeric_limits<u32>::max();
+        patch_sig = 0u;
+        anim_gate_sig = 0u;
+        last_anim_tick = std::numeric_limits<u32>::max();
+        valid = false;
+        last_slot_remap.clear();
+        batches.clear();
+        draws.clear();
+        geom_count = 0u;
+    }
+};
+
 struct RenderScratch {
     ankerl::unordered_dense::map<u64, u64> uploaded_stamps{};
     const void* uploaded_services_host = nullptr;
@@ -98,6 +135,7 @@ struct RenderScratch {
     std::vector<u16> patched_grid{};
     std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
     RetainedFieldCache retained{};
+    AnimatedTerrainCache anim_cache{};
     menu::CampRenderBatch camp_batch{};
     story::PsxPrimEmitter emitter{};
     std::vector<sdk::MeshVertex> emitter_verts{};
@@ -111,6 +149,7 @@ struct RenderScratch {
     void ResetBatches() noexcept;
     void ClearTextureCache() noexcept;
     void ReleaseRetainedMeshes(const sdk::HostServiceTable* services) noexcept;
+    MeshBatch& AcquireBatch(u64 texture_id, u32 layer, u8 blend, bool depth_write);
 };
 
 struct SceneRenderSubHost {
@@ -137,5 +176,11 @@ void MergeUiBatch(const ui::UiDrawBatch& batch, RenderScratch& scratch);
 void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* content,
                                 const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
                                 u32 viewport_w, u32 viewport_h);
+void UploadAreaTextures(const sdk::HostServiceTable* services, const GameContent* content, const FieldMap& area,
+                        u32 area_index, RenderScratch& scratch);
+void BuildFieldSprites(const sdk::HostServiceTable* services, const GameContent* content,
+                       const party::PartyRoster& roster, const FieldMap& area, u32 area_index, const FieldStory& story,
+                       const bof3::core::FlagBank& flags, const FieldScene* field_scene, bool hide_field_actors,
+                       u32 anim_tick, f32 alpha, RenderScratch& scratch);
 
 } // namespace bof3::scene

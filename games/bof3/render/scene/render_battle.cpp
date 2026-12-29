@@ -2,23 +2,17 @@
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
-#include "world_map_render.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
 
 namespace bof3::scene {
 namespace {
 
-constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
-constexpr u32 kStampWidthShift = 32u;
-constexpr u32 kStampShiftLeft = 6u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kSpriteLayer = 4u;
 constexpr u64 kEnemyTexBaseId = 0x400000ULL;
-constexpr u64 kFmvTexId = 0x800000ULL;
 constexpr u64 kAnimFrameTexNamespace = 0xA000'0000'0000'0000ULL;
 constexpr u32 kAnimTexKindShift = 56u;
 constexpr u32 kAnimTexSpriteShift = 24u;
@@ -34,20 +28,11 @@ constexpr u32 kAnimKindBattleParty = 4u;
 constexpr u8 kAnimClipStatic = 0u;
 constexpr u8 kAnimClipIdle = 1u;
 constexpr u8 kAnimClipAttack = 2u;
-constexpr u32 kFadeOverlayLayer = 100u;
 constexpr usize kBattleSubmenuPageSize = 8u;
-constexpr i32 kFullCircleDeg = 360;
-constexpr f32 kRadToDeg = 180.0f / math::kPi;
 constexpr sdk::ColorRGBA kBattleClearColor{0.04f, 0.05f, 0.10f, 1.0f};
 constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
-constexpr sdk::ColorRGBA kDefaultAmbientColor{0.58f, 0.62f, 0.68f, 1.0f};
-constexpr sdk::ColorRGBA kDefaultKeyLightColor{1.0f, 0.96f, 0.88f, 1.0f};
-constexpr Vec3 kDefaultLightDir{0.35f, 0.85f, 0.40f};
 constexpr f32 kBattleCamCenter = 12.0f;
 constexpr f32 kBattleEnemySpriteSize = 1.6f;
-constexpr f32 kPsxPixelsPerTile = 28.444444f;
-constexpr f32 kMinSpriteWorldSize = 0.45f;
-constexpr f32 kMaxSpriteWorldSize = 4.5f;
 constexpr f32 kBattleLungeOffset = 0.9f;
 constexpr usize kDragonSpriteBaseSlot = 34u;
 constexpr usize kWhelpBattleSpriteSlot = 46u;
@@ -60,7 +45,6 @@ constexpr f32 kBattleRingCenterX = 136.0f;
 constexpr f32 kBattleRingCenterY = 104.0f;
 constexpr usize kBattlePartyCardInlineCap = 8u;
 constexpr u32 kPortraitActorMod = 7u;
-constexpr i32 kDefaultCameraYawDeg = 45;
 constexpr sdk::ColorRGBA kHurtFlashColor{1.0f, 0.35f, 0.35f, 1.0f};
 constexpr sdk::ColorRGBA kGuardTintColor{0.78f, 0.88f, 1.0f, 1.0f};
 constexpr sdk::ColorRGBA kTargetHighlightColor{1.0f, 0.96f, 0.65f, 1.0f};
@@ -80,6 +64,12 @@ constexpr f32 kLogicalScreenH = 240.0f;
 constexpr f32 kPopupHeadHeight = 1.15f;
 constexpr f32 kPopupBounceHeightPx = 10.0f;
 constexpr f32 kPopupBounceDuration = 14.0f;
+
+[[nodiscard]] bool ValidImage(const sim::RenderImage& img) noexcept {
+    const ByteSpan span = img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
+    return img.width > 0u && img.height > 0u &&
+           span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
+}
 
 [[nodiscard]] Vec3 ComputeBattleEnemyWorldPos(const FieldMap* area, Vec3 arena_center, usize index, usize total_enemies,
                                               bool is_acting) noexcept {
@@ -108,10 +98,9 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] Opt<Vec3> ResolveBattleActorWorldPos(const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
                                                    BattlerId id) noexcept {
-    const usize pcount = battle.allies.size();
-    for (usize i = 0u; i < pcount; ++i) {
+    for (usize i = 0u; i < battle.allies.size(); ++i) {
         if (battle.allies[i] == id) {
-            return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, pcount, false);
+            return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, battle.allies.size(), false);
         }
     }
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
@@ -124,28 +113,22 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] bool ProjectWorldToLogical320x240(const field::FieldCamera& cam, Vec3 world_pos, u32 viewport_w,
                                                 u32 viewport_h, Vec2& out_logical) noexcept {
-    constexpr f32 kMinProjectDepth = 0.1f;
-    constexpr f32 kLogicalEdgePad = 8.0f;
+    constexpr f32 kMinProjectDepth = 0.1f, kLogicalEdgePad = 8.0f, kRefAspect = 4.0f / 3.0f;
     const Vec3 eye = cam.EyePosition();
-    const Vec3 target = cam.Target();
-    const Vec3 fwd = math::Normalize(target - eye);
+    const Vec3 fwd = math::Normalize(cam.Target() - eye);
     const Vec3 right = math::Normalize(math::Cross(fwd, Vec3{0.0f, 1.0f, 0.0f}));
     const Vec3 up = math::Cross(right, fwd);
     const Vec3 rel = world_pos - eye;
-    const f32 vx = math::Dot(rel, right);
-    const f32 vy = math::Dot(rel, up);
-    const f32 vz = math::Dot(rel, fwd);
+    const f32 vx = math::Dot(rel, right), vy = math::Dot(rel, up), vz = math::Dot(rel, fwd);
     if (vz <= kMinProjectDepth) return false;
     const f32 focal = field::FieldCamera::kRetailFocalLength;
     const f32 aspect = static_cast<f32>(std::max(1u, viewport_w)) / static_cast<f32>(std::max(1u, viewport_h));
-    constexpr f32 kRefAspect = 4.0f / 3.0f;
     const f32 focal_x = aspect >= kRefAspect ? (focal / aspect) : (focal / kRefAspect);
     const f32 focal_y = aspect >= kRefAspect ? focal : (focal_x * aspect);
     const f32 norm_x = 0.5f + 0.5f * (vx / vz) * focal_x;
     const f32 norm_y = 0.5f - 0.5f * (vy / vz) * focal_y;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
-    const f32 sx = canvas.W(1.0f);
-    const f32 sy = canvas.H(1.0f);
+    const f32 sx = canvas.W(1.0f), sy = canvas.H(1.0f);
     const f32 inv_w = sx > 1e-5f ? (1.0f / sx) : 0.0f;
     const f32 inv_h = sy > 1e-5f ? (1.0f / sy) : 0.0f;
     out_logical.x = std::clamp((norm_x - canvas.X(0.0f)) * inv_w, kLogicalEdgePad, kLogicalScreenW - kLogicalEdgePad);
@@ -155,10 +138,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] Vec3 ComputeDynamicBattleCameraTarget(const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
                                                     u32 tick) noexcept {
-    constexpr f32 kTargetBias = 0.30f;
-    constexpr f32 kExecuteMidBias = 0.45f;
-    constexpr f32 kShakeAmp = 0.14f;
-    constexpr f32 kVictoryCamOffsetZ = 0.8f;
+    constexpr f32 kTargetBias = 0.30f, kExecuteMidBias = 0.45f, kShakeAmp = 0.14f, kVictoryCamOffsetZ = 0.8f;
     Vec3 cam_target = arena_center;
     if (battle.phase == BattlePhase::Execute) {
         const auto a_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_actor);
@@ -167,10 +147,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
             const Vec3 mid = (*a_pos + *t_pos) * 0.5f;
             cam_target = arena_center + (mid - arena_center) * kExecuteMidBias;
         }
-        if (battle.hurt_flash_ticks > 0u) {
-            const f32 sign = (tick & 1u) == 0u ? 1.0f : -1.0f;
-            cam_target.x += sign * kShakeAmp;
-        }
+        if (battle.hurt_flash_ticks > 0u) cam_target.x += ((tick & 1u) == 0u ? 1.0f : -1.0f) * kShakeAmp;
     } else if (battle.phase == BattlePhase::Command && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
                !battle.ring.TargetAll()) {
         if (const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.ring.SelectedTarget())) {
@@ -181,222 +158,6 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     }
     return cam_target;
 }
-
-[[nodiscard]] ByteSpan ImageBytes(const sim::RenderImage& img) noexcept {
-    return img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
-}
-
-[[nodiscard]] bool ValidImage(const sim::RenderImage& img) noexcept {
-    const ByteSpan span = ImageBytes(img);
-    return img.width > 0u && img.height > 0u &&
-           span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
-}
-
-[[nodiscard]] u64 StampBufferIdentity(u32 w, u32 h, ByteSpan bytes) noexcept {
-    const u64 dim = ankerl::unordered_dense::hash<u64>{}((u64{w} << kStampWidthShift) | u64{h});
-    const u64 ptr = ankerl::unordered_dense::hash<u64>{}(static_cast<u64>(reinterpret_cast<uptr>(bytes.data())));
-    const u64 sz = ankerl::unordered_dense::hash<u64>{}(static_cast<u64>(bytes.size()));
-    u64 hval = dim ^ (ptr + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
-    hval ^= sz + kStampHashMix + (hval << kStampShiftLeft) + (hval >> 2u);
-    return hval;
-}
-
-} // namespace
-
-sdk::Float2 ComputeSpriteWorldSize(const sim::RenderImage* img, f32 fallback_w, f32 fallback_h) noexcept {
-    if (img == nullptr || img->width == 0u || img->height == 0u) return {fallback_w, fallback_h};
-    const f32 w =
-        std::clamp(static_cast<f32>(img->width) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    const f32 h =
-        std::clamp(static_cast<f32>(img->height) / kPsxPixelsPerTile, kMinSpriteWorldSize, kMaxSpriteWorldSize);
-    return {w, h};
-}
-
-sdk::ColorRGBA ClampSafeColor(Vec4 c) noexcept {
-    const auto clamp01 = [](f32 v) noexcept { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
-    return {clamp01(c.x), clamp01(c.y), clamp01(c.z), std::isfinite(c.w) ? std::clamp(c.w, 0.0f, 1.0f) : 1.0f};
-}
-
-void UploadRawCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache, u64 tex_id,
-                     u32 width, u32 height, ByteSpan bytes, u64 explicit_stamp) {
-    if (!sdk::SupportsRender(services) || services->render->upload_texture == nullptr) return;
-    if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * kRgbaBytesPerPixel) return;
-    const u64 stamp = explicit_stamp != 0u ? explicit_stamp : StampBufferIdentity(width, height, bytes);
-    if (const auto it = cache.find(tex_id); it != cache.end() && it->second == stamp) return;
-    const sdk::TextureUpload tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
-    if (services->render->upload_texture(services->host, &tex)) {
-        cache[tex_id] = stamp;
-    }
-}
-
-void UploadEnemyImageCached(const sdk::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
-                            u64 tex_id, const sim::RenderImage& img) {
-    if (!ValidImage(img)) return;
-    UploadRawCached(services, cache, tex_id, img.width, img.height, ImageBytes(img));
-}
-
-void Submit2DAndSprites(const sdk::HostServiceTable* services, RenderScratch& scratch, const ScreenFade& fade) {
-    if (!sdk::SupportsPlay(services)) return;
-    scratch.quads.insert(scratch.quads.end(), scratch.chrome.quads.begin(), scratch.chrome.quads.end());
-    scratch.labels.insert(scratch.labels.end(), scratch.chrome.labels.begin(), scratch.chrome.labels.end());
-    scratch.sprites.insert(scratch.sprites.end(), scratch.chrome.sprites.begin(), scratch.chrome.sprites.end());
-    if (fade.active && fade.alpha > 0.0f) {
-        scratch.quads.push_back({0.0f, 0.0f, 1.0f, 1.0f, {0.0f, 0.0f, 0.0f, fade.alpha}, kFadeOverlayLayer});
-    }
-    if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
-        (void)services->render->draw_sprites(services->host, scratch.sprites.data(), scratch.sprites.size());
-    }
-    const sdk::DrawList2D draw{scratch.chrome.clear_color, scratch.quads.data(), scratch.quads.size()};
-    (void)services->draw_2d(services->host, &draw);
-}
-
-void SubmitUiBatchWithFade(const sdk::HostServiceTable* services, ui::UiDrawBatch& batch, const ScreenFade& fade,
-                           RenderScratch& scratch) {
-    if (fade.active && fade.alpha > 0.0f) {
-        batch.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, fade.alpha}, kFadeOverlayLayer);
-    }
-    scratch.labels.insert(scratch.labels.end(), batch.labels.begin(), batch.labels.end());
-    (void)batch.Submit(services);
-}
-
-void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::PsxPrimEmitter& emitter,
-                                 RenderScratch& scratch) {
-    if (emitter.PrimitiveCount() == 0u) return;
-    emitter.FlushToMeshDraws(scratch.emitter_verts, scratch.emitter_indices, scratch.emitter_draws);
-    if (scratch.emitter_draws.empty()) return;
-    scratch.meshes.insert(scratch.meshes.end(), scratch.emitter_draws.begin(), scratch.emitter_draws.end());
-    if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
-        (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());
-    }
-}
-
-void ClearWorldDrawState(const sdk::HostServiceTable* services) {
-    if (!sdk::SupportsRender(services)) return;
-    const sdk::CameraView inactive{};
-    if (services->render->set_camera != nullptr) (void)services->render->set_camera(services->host, &inactive);
-    if (services->render->draw_meshes != nullptr) (void)services->render->draw_meshes(services->host, nullptr, 0u);
-    if (services->render->draw_sprites != nullptr) (void)services->render->draw_sprites(services->host, nullptr, 0u);
-}
-
-[[nodiscard]] sdk::SceneEnvironment MakeSceneEnvironment(sdk::ColorRGBA clear_color) noexcept {
-    return sdk::SceneEnvironment{clear_color,
-                                 kDefaultAmbientColor,
-                                 {kDefaultLightDir.x, kDefaultLightDir.y, kDefaultLightDir.z},
-                                 kDefaultKeyLightColor,
-                                 0u,
-                                 0.0f,
-                                 0.0f,
-                                 sdk::kTonemapOriginal,
-                                 false,
-                                 1u,
-                                 false};
-}
-
-void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target,
-                               sdk::ColorRGBA clear_color) noexcept {
-    if (!sdk::SupportsRender(services)) return;
-    field::FieldCamera cam{};
-    cam.SnapCut(target);
-    if (services->render->set_camera != nullptr) {
-        const auto view = cam.ToCameraView(true);
-        (void)services->render->set_camera(services->host, &view);
-    }
-    if (services->render->set_environment != nullptr) {
-        const auto env = MakeSceneEnvironment(clear_color);
-        (void)services->render->set_environment(services->host, &env);
-    }
-}
-
-void MergeUiBatch(const ui::UiDrawBatch& batch, RenderScratch& scratch) {
-    scratch.sprites.insert(scratch.sprites.end(), batch.sprites.begin(), batch.sprites.end());
-    scratch.quads.insert(scratch.quads.end(), batch.quads.begin(), batch.quads.end());
-    scratch.labels.insert(scratch.labels.end(), batch.labels.begin(), batch.labels.end());
-}
-
-namespace {} // namespace
-
-ui::WindowSkin SceneHost::ActiveWindowSkin() const noexcept {
-    constexpr u8 kClassicStyleCount = 4u;
-    const auto mode = m_window_style >= kClassicStyleCount ? ui::WindowFrameMode::Ornate : ui::WindowFrameMode::Classic;
-    return {static_cast<u8>(m_window_style % kClassicStyleCount), mode, m_window_clut};
-}
-
-void SceneHost::RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const {
-    ClearWorldDrawState(services);
-    m_render_subhost->scratch.ui_batch.Clear();
-    u64 ryu_tex_id = 0u;
-    if (m_content != nullptr && !m_content->sprites.empty() && sdk::SupportsRender(services)) {
-        constexpr u64 kTitleRyuTexId = ui::RetailUiPresenter::kDynamicTextureIdBase;
-        const auto& sprite = m_content->sprites.front();
-        if (sprite.width > 0u && sprite.height > 0u &&
-            sprite.rgba.size() == usize{sprite.width} * usize{sprite.height} * kRgbaBytesPerPixel) {
-            UploadRawCached(services, m_render_subhost->scratch.uploaded_stamps, kTitleRyuTexId, sprite.width,
-                            sprite.height, ByteSpan{sprite.rgba});
-            if (m_render_subhost->scratch.uploaded_stamps.contains(kTitleRyuTexId)) {
-                ryu_tex_id = kTitleRyuTexId;
-            }
-        }
-    }
-    u64 fmv_tex_id = 0u;
-    const auto& fmv_frame = title.overlay.Fmv().CurrentFrame();
-    if (fmv_frame.width > 0u && fmv_frame.height > 0u &&
-        fmv_frame.rgba.size() == usize{fmv_frame.width} * usize{fmv_frame.height} * kRgbaBytesPerPixel) {
-        const ByteSpan fmv_bytes = std::as_bytes(std::span<const u8>{fmv_frame.rgba});
-        const u64 fmv_stamp = (u64{title.overlay.Fmv().DecodedFrames()} << kStampWidthShift) |
-                              (u64{fmv_frame.width} << 16u) | u64{fmv_frame.height} | 1ULL;
-        UploadRawCached(services, m_render_subhost->scratch.uploaded_stamps, kFmvTexId, fmv_frame.width,
-                        fmv_frame.height, fmv_bytes, fmv_stamp);
-        fmv_tex_id = kFmvTexId;
-    }
-    title.overlay.Render(m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch, title.config, m_viewport_w,
-                         m_viewport_h, ryu_tex_id, fmv_tex_id);
-    SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
-}
-
-void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
-    const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
-    RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
-    FlushEmitterAndSubmitMeshes(services, m_render_subhost->scratch.emitter, m_render_subhost->scratch);
-    m_render_subhost->scratch.chrome.clear_color = ClampSafeColor(area.clear_color);
-    m_render_subhost->scratch.ui_batch.Clear();
-    if (field.dialogue_box.Active()) {
-        ui::RenderDialogueBox(field.dialogue_box, m_render_subhost->ui_presenter, m_render_subhost->scratch.ui_batch,
-                              ActiveWindowSkin(), static_cast<u32>(m_tick_count), m_viewport_w, m_viewport_h);
-    }
-    AppendScenePhaseHudOverlays(m_render_subhost->scratch.ui_batch);
-    if (!m_render_subhost->scratch.ui_batch.sprites.empty() || !m_render_subhost->scratch.ui_batch.quads.empty() ||
-        !m_render_subhost->scratch.ui_batch.labels.empty()) {
-        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
-    }
-    if (const f32 swirl_flash = field.controller.Swirl().FlashAlpha(); swirl_flash > 0.0f) {
-        m_render_subhost->scratch.quads.push_back(
-            {0.0f, 0.0f, 1.0f, 1.0f, {1.0f, 1.0f, 1.0f, std::clamp(swirl_flash, 0.0f, 1.0f)}, kFadeOverlayLayer - 1u});
-    }
-    if (m_ending_credits_active) {
-        constexpr ui::ChromeRect kCreditsRect{44.0f, 84.0f, 232.0f, 68.0f};
-        constexpr f32 kCreditsTitleX = 78.0f;
-        constexpr f32 kCreditsTitleY = 98.0f;
-        constexpr f32 kCreditsTitleFontPx = 11.0f;
-        constexpr f32 kCreditsFinX = 118.0f;
-        constexpr f32 kCreditsFinY = 122.0f;
-        constexpr f32 kCreditsFinFontPx = 10.0f;
-        constexpr sdk::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
-        m_render_subhost->scratch.ui_batch.Clear();
-        const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
-        m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
-                                                  kCreditsRect, ui::kDefaultWindowLayer);
-        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsTitleX,
-                                                      kCreditsTitleY, kCreditsTitleFontPx, "Breath of Fire III",
-                                                      kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
-        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsFinX,
-                                                      kCreditsFinY, kCreditsFinFontPx, "- Fin -", kCreditsAccent,
-                                                      ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
-        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
-    }
-    Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
-}
-
-namespace {
 
 struct SampledAnimFrame {
     const sim::RenderImage* image = nullptr;
@@ -426,25 +187,21 @@ struct SampledAnimFrame {
         const auto& clip =
             is_acting ? content.enemy_animations[sprite_id].attack : content.enemy_animations[sprite_id].idle;
         if (const sim::RenderImage* img = clip.Sample(anim_tick); img != nullptr) {
-            const auto frame_idx = static_cast<u16>(img - clip.frames.data());
-            return {img, sprite_id, is_acting ? kAnimClipAttack : kAnimClipIdle, frame_idx};
+            return {img, sprite_id, is_acting ? kAnimClipAttack : kAnimClipIdle,
+                    static_cast<u16>(img - clip.frames.data())};
         }
     }
-    if (sprite_id < content.enemies.size()) {
-        return {&content.enemies[sprite_id], sprite_id, kAnimClipStatic, 0u};
-    }
+    if (sprite_id < content.enemies.size()) return {&content.enemies[sprite_id], sprite_id, kAnimClipStatic, 0u};
     return {};
 }
 
 [[nodiscard]] sdk::ColorRGBA ResolveBattleEnemyTint(bool alive, bool is_hurt, bool is_targeted,
                                                     u8 death_ticks) noexcept {
-    constexpr f32 kDissolveG = 0.38f;
-    constexpr f32 kDissolveB = 0.28f;
     if (is_hurt) return kHurtFlashColor;
     if (!alive) {
         const f32 fade =
             1.0f - std::clamp(static_cast<f32>(death_ticks) / static_cast<f32>(kEnemyDeathDissolveTicks), 0.0f, 1.0f);
-        return {1.0f, kDissolveG, kDissolveB, fade};
+        return {1.0f, 0.38f, 0.28f, fade};
     }
     return is_targeted ? kTargetHighlightColor : kWhiteColor;
 }
@@ -517,13 +274,12 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
         const auto& anim = content.party_animations[idx];
         const auto& primary = attacking ? anim.attack : anim.idle;
         if (const sim::RenderImage* frame = primary.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
-            const auto frame_idx = static_cast<u16>(frame - primary.frames.data());
-            return {frame, static_cast<u32>(idx), attacking ? kAnimClipAttack : kAnimClipIdle, frame_idx};
+            return {frame, static_cast<u32>(idx), attacking ? kAnimClipAttack : kAnimClipIdle,
+                    static_cast<u16>(frame - primary.frames.data())};
         }
         if (attacking) {
             if (const sim::RenderImage* frame = anim.idle.Sample(anim_tick); frame != nullptr && ValidImage(*frame)) {
-                const auto frame_idx = static_cast<u16>(frame - anim.idle.frames.data());
-                return {frame, static_cast<u32>(idx), kAnimClipIdle, frame_idx};
+                return {frame, static_cast<u32>(idx), kAnimClipIdle, static_cast<u16>(frame - anim.idle.frames.data())};
             }
         }
         return {};
@@ -542,8 +298,7 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
 void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               RenderScratch& scratch) {
-    constexpr f32 kBattlePartySpriteW = 1.2f;
-    constexpr f32 kBattlePartySpriteH = 1.5f;
+    constexpr f32 kBattlePartySpriteW = 1.2f, kBattlePartySpriteH = 1.5f;
     const u8 gen = ContentGenerationTag(content);
     const usize count = battle.allies.size();
     for (usize i = 0u; i < count; ++i) {
@@ -555,7 +310,6 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
         const bool is_acting =
             (battle.phase == BattlePhase::Execute && battle.exec_actor == aid && battle.exec_turn_ticks > 0u);
         const bool is_hurt = (battle.hurt_flash_entity == aid && battle.hurt_flash_ticks > 0u);
-        const bool is_guarding = actor->combatant.guarding;
         const bool alive = actor->vitals.Alive();
         const SampledAnimFrame sampled =
             SampleBattlePartyFrame(content, battle_slot, base_slot, is_acting, battle.anim_tick);
@@ -565,45 +319,38 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
                              : MakeBattleAnimTextureId(kAnimKindBattleParty, sampled.sprite_id, sampled.clip_id,
                                                        sampled.frame_idx, gen);
         UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *sampled.image);
-        sdk::ColorRGBA tint = kWhiteColor;
-        if (!alive) {
-            tint = kKoTintColor;
-        } else if (is_hurt) {
-            tint = kHurtFlashColor;
-        } else if (is_guarding) {
-            tint = kGuardTintColor;
-        }
+        sdk::ColorRGBA tint =
+            !alive ? kKoTintColor
+                   : (is_hurt ? kHurtFlashColor : (actor->combatant.guarding ? kGuardTintColor : kWhiteColor));
         Vec3 ppos = ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting);
         if (is_hurt) ppos.z += kBattleHurtRecoilZ;
         if (battle.phase == BattlePhase::Victory && alive &&
             (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
             ppos.y += kVictoryHopHeight;
         }
-        const sdk::Float2 world_sz = ComputeSpriteWorldSize(sampled.image, kBattlePartySpriteW, kBattlePartySpriteH);
-        scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
-                                                  world_sz,
-                                                  {0.5f, 1.0f},
-                                                  {0.0f, 0.0f},
-                                                  {1.0f, 1.0f},
-                                                  tint,
-                                                  ptid,
-                                                  0u,
-                                                  kSpriteLayer,
-                                                  sdk::kBlendAlpha,
-                                                  true,
-                                                  false,
-                                                  true,
-                                                  false,
-                                                  false});
+        scratch.sprites.push_back(
+            sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
+                            ComputeSpriteWorldSize(sampled.image, kBattlePartySpriteW, kBattlePartySpriteH),
+                            {0.5f, 1.0f},
+                            {0.0f, 0.0f},
+                            {1.0f, 1.0f},
+                            tint,
+                            ptid,
+                            0u,
+                            kSpriteLayer,
+                            sdk::kBlendAlpha,
+                            true,
+                            false,
+                            true,
+                            false,
+                            false});
     }
 }
 
 void RenderProjectedBattleTargetCursors(const BattleScene& battle, const FieldMap* area, Vec3 arena_center,
                                         const field::FieldCamera& battle_cam, const ui::RetailUiPresenter& presenter,
                                         ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h) {
-    constexpr f32 kCursorSizePx = 12.0f;
-    constexpr f32 kCursorOffsetX = 18.0f;
-    constexpr f32 kCursorHeightY = 0.85f;
+    constexpr f32 kCursorSizePx = 12.0f, kCursorOffsetX = 18.0f, kCursorHeightY = 0.85f;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
     const auto draw_at = [&](BattlerId id) {
         Vec2 lpos{kBattleRingCenterX, kBattleRingCenterY};
@@ -619,14 +366,11 @@ void RenderProjectedBattleTargetCursors(const BattleScene& battle, const FieldMa
     if (battle.ring.TargetAll()) {
         for (const BattlerId id : pool) {
             const auto* actor = battle.roster.Find(id);
-            if (actor == nullptr || !actor->vitals.Alive()) continue;
-            draw_at(id);
+            if (actor != nullptr && actor->vitals.Alive()) draw_at(id);
         }
         return;
     }
-    if (const BattlerId selected = battle.ring.SelectedTarget(); selected.Valid()) {
-        draw_at(selected);
-    }
+    if (const BattlerId selected = battle.ring.SelectedTarget(); selected.Valid()) draw_at(selected);
 }
 
 [[nodiscard]] StrView ResolvePartyStatusTag(const battle::BattleActor& actor) noexcept {
@@ -686,9 +430,8 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     const Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
     field::FieldCamera battle_cam{};
-    const Vec3 cam_target =
-        ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count));
-    battle_cam.Reset(cam_target);
+    battle_cam.Reset(
+        ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count)));
     if (m_current_area != nullptr) {
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
     } else {
@@ -756,111 +499,6 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     MergeUiBatch(render.ui_batch, render);
     render.chrome.clear_color = kBattleClearColor;
     Submit2DAndSprites(services, render, m_fade);
-}
-
-ScenePhase SceneHost::CurrentScenePhase() const noexcept {
-    if (m_ending_credits_active) return ScenePhase::Credits;
-    if (std::holds_alternative<TitleScene>(m_scene)) return ScenePhase::BootOrFrontend;
-    if (const auto* field = std::get_if<FieldScene>(&m_scene); field != nullptr && IsDevRoomArea(field->area_id)) {
-        return ScenePhase::DevRoom;
-    }
-    if (std::holds_alternative<CampSceneState>(m_scene) || std::holds_alternative<MenuScene>(m_scene) ||
-        std::holds_alternative<InnScene>(m_scene) || std::holds_alternative<ShopScene>(m_scene)) {
-        return ScenePhase::InGameMenu;
-    }
-    return ScenePhase::Gameplay;
-}
-
-OverlayFramePlan SceneHost::BuildCurrentOverlayPlan(bool dev_overlay_enabled) const noexcept {
-    HudVisibilityContext ctx{};
-    ctx.phase = CurrentScenePhase();
-    ctx.movie_playing = (m_video_stream != 0u);
-    ctx.battle_active = std::holds_alternative<BattleScene>(m_scene);
-    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
-        ctx.dialogue_open = field->dialogue_box.Active();
-    }
-    ctx.dev_overlay_enabled = dev_overlay_enabled;
-    return BuildOverlayFramePlan(ctx);
-}
-
-void SceneHost::EmitFrameHud(const sdk::HostServiceTable* services) const {
-    if (!sdk::SupportsFrameHUD(services)) return;
-    const OverlayFramePlan overlay_plan = BuildCurrentOverlayPlan(false);
-    u32 title_state = 0u;
-    i32 yaw_int = kDefaultCameraYawDeg;
-    Vec3 pos{0.0f};
-    const char* location = "";
-
-    if (const auto* title = std::get_if<TitleScene>(&m_scene)) {
-        title_state = static_cast<u32>(title->overlay.AnimPhase());
-    } else if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
-        pos = field->controller.Leader().position;
-        location = field->area_slug.c_str();
-        const f32 deg = field->controller.Camera().YawRadians() * kRadToDeg;
-        const f32 wrapped =
-            std::fmod(std::fmod(deg, static_cast<f32>(kFullCircleDeg)) + static_cast<f32>(kFullCircleDeg),
-                      static_cast<f32>(kFullCircleDeg));
-        yaw_int = ::core::math::RoundI32(wrapped) % kFullCircleDeg;
-    } else if (const auto* wm = std::get_if<WorldMapScene>(&m_scene)) {
-        pos = wm->controller.LeaderPosition();
-        location = "world";
-    }
-
-    usize geometry_count = m_render_subhost->scratch.last_geometry_count;
-    usize model_count = m_render_subhost->scratch.last_model_count;
-    if (std::holds_alternative<FieldScene>(m_scene) && m_current_area != nullptr) {
-        geometry_count = std::max<usize>(geometry_count, m_current_area->geometry.size());
-        model_count = std::max<usize>({model_count, usize{1u}, m_current_area->models.size()});
-    }
-
-    const sdk::HudCounter counters[] = {
-        {"ticks", static_cast<usize>(m_tick_count)},
-        {"title_state", title_state},
-        {"scene", m_scene_number},
-        {"step", m_scene_step},
-        {"geometry", geometry_count},
-        {"models", model_count},
-        {"camera_yaw", static_cast<usize>(yaw_int)},
-        {"chapter", m_chapter},
-        {"save_count", static_cast<usize>(m_save_count)},
-        {"reload_count", static_cast<usize>(m_reload_count)},
-        {"loaded_areas", m_area_cache.LoadedCount()},
-    };
-    const char* banner = overlay_plan.allow_gameplay_notices ? m_status_banner.c_str() : "";
-    const sdk::FrameHUD hud{
-        m_render_subhost->scratch.tris.data(),
-        m_render_subhost->scratch.tris.size(),
-        m_render_subhost->scratch.labels.data(),
-        m_render_subhost->scratch.labels.size(),
-        ActiveModeName(),
-        banner,
-        location,
-        pos.x,
-        pos.y,
-        pos.z,
-        counters,
-        std::size(counters),
-    };
-    (void)services->submit_hud(services->host, &hud);
-}
-
-void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 alpha) const {
-    if (!sdk::SupportsPlay(services)) return;
-    if (sdk::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
-        (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);
-    }
-    if (!m_render_subhost->ui_presenter.IsUploaded() && m_content != nullptr && sdk::SupportsRender(services)) {
-        (void)m_render_subhost->ui_presenter.Upload(services, *m_content);
-    }
-    m_render_subhost->scratch.chrome.Clear();
-    m_render_subhost->scratch.quads.clear();
-    m_render_subhost->scratch.tris.clear();
-    m_render_subhost->scratch.labels.clear();
-    m_render_subhost->scratch.sprites.clear();
-
-    m_scene_stack.Render(*this, services, alpha);
-
-    EmitFrameHud(services);
 }
 
 } // namespace bof3::scene

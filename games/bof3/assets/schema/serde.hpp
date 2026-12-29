@@ -5,6 +5,7 @@
 
 #include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
 #include <bit>
@@ -14,21 +15,21 @@
 
 namespace bof3::serde {
 
-using core::byte;
-using core::ByteSpan;
-using core::f32;
-using core::f64;
-using core::i16;
-using core::i32;
-using core::i64;
-using core::i8;
-using core::Str;
-using core::StrView;
-using core::u16;
-using core::u32;
-using core::u64;
-using core::u8;
-using core::usize;
+using ::core::byte;
+using ::core::ByteSpan;
+using ::core::f32;
+using ::core::f64;
+using ::core::i16;
+using ::core::i32;
+using ::core::i64;
+using ::core::i8;
+using ::core::Str;
+using ::core::StrView;
+using ::core::u16;
+using ::core::u32;
+using ::core::u64;
+using ::core::u8;
+using ::core::usize;
 
 struct BinaryWriter {
     static constexpr bool kIsReading = false;
@@ -43,8 +44,10 @@ struct BinaryWriter {
             Scalar(static_cast<std::underlying_type_t<T>>(value));
         } else if constexpr (std::is_same_v<T, bool>) {
             out.push_back(byte{static_cast<u8>(value ? 1u : 0u)});
+        } else if constexpr (std::is_signed_v<T>) {
+            ::core::AppendLe(out, static_cast<std::make_unsigned_t<T>>(value));
         } else {
-            core::AppendLe(out, value);
+            ::core::AppendLe(out, value);
         }
     }
 
@@ -105,9 +108,14 @@ struct BinaryReader {
             }
             value = (b != 0u);
             return true;
+        } else if constexpr (std::is_signed_v<T>) {
+            std::make_unsigned_t<T> raw{};
+            if (!Scalar(raw)) return false;
+            value = static_cast<T>(raw);
+            return true;
         } else {
             if (!Require(sizeof(T))) return false;
-            value = core::ReadLe<T>(in.subspan(pos, sizeof(T)));
+            value = ::core::LoadLe<T>(in.data() + pos);
             pos += sizeof(T);
             return true;
         }

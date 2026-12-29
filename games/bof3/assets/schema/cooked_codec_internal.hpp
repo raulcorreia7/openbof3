@@ -1,287 +1,339 @@
 #pragma once
 
 #include <bof3/assets/schema/cooked_content.hpp>
-#include <engine/core/bytes.hpp>
+#include <bof3/assets/schema/serde.hpp>
 
 #include <algorithm>
-#include <bit>
+#include <array>
+#include <cstring>
+#include <type_traits>
 #include <vector>
 
 namespace bof3::internal {
-
-using ::core::AppendLe;
-using ::core::ByteReader;
 
 inline constexpr u32 kMaxReasonableCount = 16u * 1024u * 1024u;
 inline constexpr u32 kMaxReasonableBytes = 64u * 1024u * 1024u;
 inline constexpr usize kMaxCumulativeAllocBytes = 128u * 1024u * 1024u;
 inline constexpr u32 kMaxSparseTableSlots = 65536u;
 
-struct CookedReader {
-    ByteReader wire;
-    usize alloc_used = 0u;
-    usize alloc_budget = kMaxCumulativeAllocBytes;
+struct CookedWriter {
+    static constexpr bool kIsReading = false;
+    serde::BinaryWriter bw;
 
-    explicit CookedReader(ByteSpan bytes, usize budget = kMaxCumulativeAllocBytes) noexcept
-        : wire(bytes), alloc_budget(budget) {}
+    explicit CookedWriter(std::vector<byte>& out) noexcept : bw{out} {}
 
-    [[nodiscard]] usize Position() const noexcept { return wire.Position(); }
-    [[nodiscard]] usize Remaining() const noexcept { return wire.Remaining(); }
+    [[nodiscard]] bool Ok() const noexcept { return true; }
 
-    template <std::unsigned_integral T> [[nodiscard]] Opt<T> Le() noexcept { return wire.Le<T>(); }
+    template <typename T>
+        requires(std::is_integral_v<T> || std::is_enum_v<T> || std::is_floating_point_v<T>)
+    void Scalar(T value) {
+        bw.Scalar(value);
+    }
 
-    [[nodiscard]] Opt<ByteSpan> Take(usize count) noexcept { return wire.Take(count); }
+    void String(StrView s) { bw.String(s); }
 
-    [[nodiscard]] bool ReserveAlloc(usize bytes) noexcept {
-        if (bytes > alloc_budget || alloc_used > alloc_budget - bytes) return false;
-        alloc_used += bytes;
+    void Bytes(ByteSpan data) {
+        bw.Scalar(static_cast<u32>(data.size()));
+        bw.Bytes(data);
+    }
+
+    void U8Vec(Span<const u8> data) {
+        bw.Scalar(static_cast<u32>(data.size()));
+        bw.Bytes(ByteSpan{reinterpret_cast<const byte*>(data.data()), data.size()});
+    }
+
+    template <typename T> void ScalarVec(Span<const T> vals) {
+        bw.Scalar(static_cast<u32>(vals.size()));
+        for (const T v : vals) bw.Scalar(v);
+    }
+
+    void StrVec(Span<const Str> vals) {
+        bw.Scalar(static_cast<u32>(vals.size()));
+        for (const Str& s : vals) bw.String(s);
+    }
+
+    template <typename T> void OptScalar(const Opt<T>& v) {
+        bw.Scalar(v.has_value());
+        if (v) bw.Scalar(*v);
+    }
+
+    void OptUsize(const Opt<usize>& v) {
+        bw.Scalar(v.has_value());
+        if (v) bw.Scalar(static_cast<u64>(*v));
+    }
+
+    void UsizeAsU64(usize v) { bw.Scalar(static_cast<u64>(v)); }
+
+    void Vec2Val(Vec2 v) {
+        bw.Scalar(v.x);
+        bw.Scalar(v.y);
+    }
+
+    void Vec3Val(Vec3 v) {
+        bw.Scalar(v.x);
+        bw.Scalar(v.y);
+        bw.Scalar(v.z);
+    }
+
+    void Vec4Val(Vec4 v) {
+        bw.Scalar(v.x);
+        bw.Scalar(v.y);
+        bw.Scalar(v.z);
+        bw.Scalar(v.w);
+    }
+
+    void CornerArray(const std::array<f32, kQuadCornerCount>& arr) {
+        for (const f32 v : arr) bw.Scalar(v);
+    }
+
+    template <class VecT, class ItemFn> void Vec(const VecT& items, ItemFn&& fn, usize /*min_wire_bytes*/ = 1u) {
+        bw.Scalar(static_cast<u32>(items.size()));
+        for (const auto& item : items) fn(*this, item);
+    }
+
+    template <typename T> void One(const T& v) {
+        if constexpr (std::is_same_v<T, Str>) {
+            String(v);
+        } else if constexpr (std::is_same_v<T, Vec2>) {
+            Vec2Val(v);
+        } else if constexpr (std::is_same_v<T, Vec3>) {
+            Vec3Val(v);
+        } else if constexpr (std::is_same_v<T, Vec4>) {
+            Vec4Val(v);
+        } else if constexpr (std::is_same_v<T, std::array<f32, kQuadCornerCount>>) {
+            CornerArray(v);
+        } else if constexpr (std::is_same_v<T, Opt<usize>>) {
+            OptUsize(v);
+        } else if constexpr (std::is_same_v<T, Opt<u32>>) {
+            OptScalar(v);
+        } else if constexpr (std::is_same_v<T, std::vector<byte>>) {
+            Bytes(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u8>>) {
+            U8Vec(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u16>>) {
+            ScalarVec<u16>(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u32>>) {
+            ScalarVec<u32>(v);
+        } else if constexpr (std::is_same_v<T, std::vector<Str>>) {
+            StrVec(v);
+        } else {
+            Scalar(v);
+        }
+    }
+
+    template <typename... Ts> bool operator()(const Ts&... values) {
+        (One(values), ...);
         return true;
     }
 };
 
-inline void WriteU8(std::vector<byte>& out, u8 v) {
-    out.push_back(static_cast<byte>(v));
-}
+struct CookedReader {
+    static constexpr bool kIsReading = true;
+    serde::BinaryReader br;
+    usize alloc_used = 0u;
+    usize alloc_budget = kMaxCumulativeAllocBytes;
 
-inline void WriteBool(std::vector<byte>& out, bool v) {
-    WriteU8(out, v ? 1u : 0u);
-}
+    explicit CookedReader(ByteSpan bytes, usize budget = kMaxCumulativeAllocBytes) noexcept
+        : br{bytes, 0u, true}, alloc_budget(budget) {}
 
-inline void WriteF32(std::vector<byte>& out, f32 v) {
-    AppendLe<u32>(out, std::bit_cast<u32>(v));
-}
+    [[nodiscard]] bool Ok() const noexcept { return br.ok; }
+    [[nodiscard]] usize Remaining() const noexcept { return br.in.size() - br.pos; }
 
-inline void WriteF64(std::vector<byte>& out, f64 v) {
-    AppendLe<u64>(out, std::bit_cast<u64>(v));
-}
-
-inline void WriteI32(std::vector<byte>& out, i32 v) {
-    AppendLe<u32>(out, static_cast<u32>(v));
-}
-
-inline void WriteVec2(std::vector<byte>& out, Vec2 v) {
-    WriteF32(out, v.x);
-    WriteF32(out, v.y);
-}
-
-inline void WriteVec3(std::vector<byte>& out, Vec3 v) {
-    WriteF32(out, v.x);
-    WriteF32(out, v.y);
-    WriteF32(out, v.z);
-}
-
-inline void WriteVec4(std::vector<byte>& out, Vec4 v) {
-    WriteF32(out, v.x);
-    WriteF32(out, v.y);
-    WriteF32(out, v.z);
-    WriteF32(out, v.w);
-}
-
-inline void WriteBytes(std::vector<byte>& out, ByteSpan data) {
-    AppendLe<u32>(out, static_cast<u32>(data.size()));
-    out.insert(out.end(), data.begin(), data.end());
-}
-
-inline void WriteU8Vec(std::vector<byte>& out, Span<const u8> data) {
-    AppendLe<u32>(out, static_cast<u32>(data.size()));
-    for (const u8 b : data) out.push_back(static_cast<byte>(b));
-}
-
-inline void WriteStr(std::vector<byte>& out, StrView s) {
-    AppendLe<u32>(out, static_cast<u32>(s.size()));
-    const auto* raw = reinterpret_cast<const byte*>(s.data());
-    out.insert(out.end(), raw, raw + s.size());
-}
-
-inline void WriteU16Vec(std::vector<byte>& out, Span<const u16> vals) {
-    AppendLe<u32>(out, static_cast<u32>(vals.size()));
-    for (const u16 v : vals) AppendLe<u16>(out, v);
-}
-
-inline void WriteU32Vec(std::vector<byte>& out, Span<const u32> vals) {
-    AppendLe<u32>(out, static_cast<u32>(vals.size()));
-    for (const u32 v : vals) AppendLe<u32>(out, v);
-}
-
-inline void WriteStrVec(std::vector<byte>& out, Span<const Str> vals) {
-    AppendLe<u32>(out, static_cast<u32>(vals.size()));
-    for (const Str& s : vals) WriteStr(out, s);
-}
-
-inline void WriteOptUsize(std::vector<byte>& out, const Opt<usize>& v) {
-    WriteBool(out, v.has_value());
-    if (v) AppendLe<u64>(out, static_cast<u64>(*v));
-}
-
-template <class T>
-inline bool ReadCount(CookedReader& r, u32& out, u32 limit = kMaxReasonableCount,
-                      usize min_wire_bytes_per_elem = 1u) noexcept {
-    const auto v = r.Le<u32>();
-    if (!v || *v > limit) return false;
-    const u64 count = *v;
-    if (min_wire_bytes_per_elem > 0u) {
-        const u64 max_wire_items = static_cast<u64>(r.Remaining()) / static_cast<u64>(min_wire_bytes_per_elem);
-        if (count > max_wire_items) return false;
-    }
-    constexpr u64 elem_size = sizeof(T) > 0u ? static_cast<u64>(sizeof(T)) : 1u;
-    if (count > static_cast<u64>(r.alloc_budget) / elem_size) return false;
-    if (!r.ReserveAlloc(static_cast<usize>(count * elem_size))) return false;
-    out = *v;
-    return true;
-}
-
-inline bool ReadU8(CookedReader& r, u8& out) noexcept {
-    const auto v = r.Le<u8>();
-    if (!v) return false;
-    out = *v;
-    return true;
-}
-
-inline bool ReadU16(CookedReader& r, u16& out) noexcept {
-    const auto v = r.Le<u16>();
-    if (!v) return false;
-    out = *v;
-    return true;
-}
-
-inline bool ReadU32(CookedReader& r, u32& out) noexcept {
-    const auto v = r.Le<u32>();
-    if (!v) return false;
-    out = *v;
-    return true;
-}
-
-inline bool ReadU64(CookedReader& r, u64& out) noexcept {
-    const auto v = r.Le<u64>();
-    if (!v) return false;
-    out = *v;
-    return true;
-}
-
-inline bool ReadI32(CookedReader& r, i32& out) noexcept {
-    u32 raw = 0u;
-    if (!ReadU32(r, raw)) return false;
-    out = static_cast<i32>(raw);
-    return true;
-}
-
-inline bool ReadBool(CookedReader& r, bool& out) noexcept {
-    u8 raw = 0u;
-    if (!ReadU8(r, raw) || raw > 1u) return false;
-    out = raw != 0u;
-    return true;
-}
-
-inline bool ReadF32(CookedReader& r, f32& out) noexcept {
-    u32 raw = 0u;
-    if (!ReadU32(r, raw)) return false;
-    out = std::bit_cast<f32>(raw);
-    return true;
-}
-
-inline bool ReadF64(CookedReader& r, f64& out) noexcept {
-    u64 raw = 0u;
-    if (!ReadU64(r, raw)) return false;
-    out = std::bit_cast<f64>(raw);
-    return true;
-}
-
-inline bool ReadVec2(CookedReader& r, Vec2& out) noexcept {
-    return ReadF32(r, out.x) && ReadF32(r, out.y);
-}
-
-inline bool ReadVec3(CookedReader& r, Vec3& out) noexcept {
-    return ReadF32(r, out.x) && ReadF32(r, out.y) && ReadF32(r, out.z);
-}
-
-inline bool ReadVec4(CookedReader& r, Vec4& out) noexcept {
-    return ReadF32(r, out.x) && ReadF32(r, out.y) && ReadF32(r, out.z) && ReadF32(r, out.w);
-}
-
-inline bool ReadBytes(CookedReader& r, std::vector<byte>& out) {
-    u32 n = 0u;
-    if (!ReadCount<byte>(r, n, kMaxReasonableBytes, 1u)) return false;
-    const auto slice = r.Take(n);
-    if (!slice) return false;
-    out.assign(slice->begin(), slice->end());
-    return true;
-}
-
-inline bool ReadU8Vec(CookedReader& r, std::vector<u8>& out) {
-    u32 n = 0u;
-    if (!ReadCount<u8>(r, n, kMaxReasonableBytes, 1u)) return false;
-    const auto slice = r.Take(n);
-    if (!slice) return false;
-    out.resize(n);
-    for (u32 i = 0u; i < n; ++i) out[i] = static_cast<u8>((*slice)[i]);
-    return true;
-}
-
-inline bool ReadStr(CookedReader& r, Str& out) {
-    u32 n = 0u;
-    if (!ReadCount<char>(r, n, kMaxReasonableBytes, 1u)) return false;
-    const auto slice = r.Take(n);
-    if (!slice) return false;
-    out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
-    return true;
-}
-
-inline bool ReadU16Vec(CookedReader& r, std::vector<u16>& out) {
-    u32 n = 0u;
-    if (!ReadCount<u16>(r, n, kMaxReasonableCount, sizeof(u16))) return false;
-    out.resize(n);
-    for (u16& v : out) {
-        if (!ReadU16(r, v)) return false;
-    }
-    return true;
-}
-
-inline bool ReadU32Vec(CookedReader& r, std::vector<u32>& out) {
-    u32 n = 0u;
-    if (!ReadCount<u32>(r, n, kMaxReasonableCount, sizeof(u32))) return false;
-    out.resize(n);
-    for (u32& v : out) {
-        if (!ReadU32(r, v)) return false;
-    }
-    return true;
-}
-
-inline bool ReadStrVec(CookedReader& r, std::vector<Str>& out) {
-    u32 n = 0u;
-    if (!ReadCount<Str>(r, n, kMaxReasonableCount, sizeof(u32))) return false;
-    out.resize(n);
-    for (Str& s : out) {
-        if (!ReadStr(r, s)) return false;
-    }
-    return true;
-}
-
-inline bool ReadOptUsize(CookedReader& r, Opt<usize>& out) noexcept {
-    bool has = false;
-    if (!ReadBool(r, has)) return false;
-    if (!has) {
-        out.reset();
+    [[nodiscard]] bool ReserveAlloc(usize bytes) noexcept {
+        if (!br.ok || bytes > alloc_budget || alloc_used > alloc_budget - bytes) {
+            br.ok = false;
+            return false;
+        }
+        alloc_used += bytes;
         return true;
     }
-    u64 v = 0u;
-    if (!ReadU64(r, v)) return false;
-    out = static_cast<usize>(v);
-    return true;
-}
 
-template <class T, class ReadItemFn>
-inline bool ReadVec(CookedReader& r, std::vector<T>& out, ReadItemFn fn, usize min_wire_bytes_per_elem = 1u) {
-    u32 n = 0u;
-    if (!ReadCount<T>(r, n, kMaxReasonableCount, min_wire_bytes_per_elem)) return false;
-    out.resize(n);
-    return std::ranges::all_of(out, [&](T& item) { return fn(r, item); });
-}
+    template <class T>
+    [[nodiscard]] bool ReadCount(u32& out, u32 limit = kMaxReasonableCount,
+                                 usize min_wire_bytes_per_elem = 1u) noexcept {
+        u32 v = 0u;
+        if (!br.Scalar(v) || v > limit) {
+            br.ok = false;
+            return false;
+        }
+        const u64 count = v;
+        if (min_wire_bytes_per_elem > 0u) {
+            const u64 max_wire_items = static_cast<u64>(Remaining()) / static_cast<u64>(min_wire_bytes_per_elem);
+            if (count > max_wire_items) {
+                br.ok = false;
+                return false;
+            }
+        }
+        constexpr u64 elem_size = sizeof(T) > 0u ? static_cast<u64>(sizeof(T)) : 1u;
+        if (count > static_cast<u64>(alloc_budget) / elem_size ||
+            !ReserveAlloc(static_cast<usize>(count * elem_size))) {
+            br.ok = false;
+            return false;
+        }
+        out = v;
+        return true;
+    }
 
-void WriteRenderImage(std::vector<byte>& out, const sim::RenderImage& img);
+    template <typename T>
+        requires(std::is_integral_v<T> || std::is_enum_v<T> || std::is_floating_point_v<T>)
+    bool Scalar(T& value) noexcept {
+        return br.Scalar(value);
+    }
+
+    bool String(Str& out) {
+        u32 n = 0u;
+        if (!ReadCount<char>(n, kMaxReasonableBytes, 1u) || !br.Require(n)) return false;
+        out.assign(reinterpret_cast<const char*>(br.in.data() + br.pos), n);
+        br.pos += n;
+        return true;
+    }
+
+    bool Bytes(std::vector<byte>& out) {
+        u32 n = 0u;
+        if (!ReadCount<byte>(n, kMaxReasonableBytes, 1u)) return false;
+        out.resize(n);
+        return br.Bytes(out.data(), n);
+    }
+
+    bool U8Vec(std::vector<u8>& out) {
+        u32 n = 0u;
+        if (!ReadCount<u8>(n, kMaxReasonableBytes, 1u) || !br.Require(n)) return false;
+        out.resize(n);
+        if (n > 0u) std::memcpy(out.data(), br.in.data() + br.pos, n);
+        br.pos += n;
+        return true;
+    }
+
+    template <typename T> bool ScalarVec(std::vector<T>& out) {
+        u32 n = 0u;
+        if (!ReadCount<T>(n, kMaxReasonableCount, sizeof(T))) return false;
+        out.resize(n);
+        for (T& v : out) {
+            if (!Scalar(v)) return false;
+        }
+        return true;
+    }
+
+    bool StrVec(std::vector<Str>& out) {
+        u32 n = 0u;
+        if (!ReadCount<Str>(n, kMaxReasonableCount, sizeof(u32))) return false;
+        out.resize(n);
+        for (Str& s : out) {
+            if (!String(s)) return false;
+        }
+        return true;
+    }
+
+    template <typename T> bool OptScalar(Opt<T>& out) noexcept {
+        bool has = false;
+        if (!Scalar(has)) return false;
+        if (!has) {
+            out.reset();
+            return true;
+        }
+        T v{};
+        if (!Scalar(v)) return false;
+        out = v;
+        return true;
+    }
+
+    bool OptUsize(Opt<usize>& out) noexcept {
+        Opt<u64> raw;
+        if (!OptScalar(raw)) return false;
+        if (raw) {
+            out = static_cast<usize>(*raw);
+        } else {
+            out.reset();
+        }
+        return true;
+    }
+
+    bool UsizeAsU64(usize& out) noexcept {
+        u64 raw = 0u;
+        if (!Scalar(raw)) return false;
+        out = static_cast<usize>(raw);
+        return true;
+    }
+
+    bool Vec2Val(Vec2& v) noexcept { return Scalar(v.x) && Scalar(v.y); }
+    bool Vec3Val(Vec3& v) noexcept { return Scalar(v.x) && Scalar(v.y) && Scalar(v.z); }
+    bool Vec4Val(Vec4& v) noexcept { return Scalar(v.x) && Scalar(v.y) && Scalar(v.z) && Scalar(v.w); }
+
+    bool CornerArray(std::array<f32, kQuadCornerCount>& arr) noexcept {
+        for (f32& v : arr) {
+            if (!Scalar(v)) return false;
+        }
+        return true;
+    }
+
+    template <class T, class ItemFn> bool Vec(std::vector<T>& items, ItemFn&& fn, usize min_wire_bytes = 1u) {
+        u32 n = 0u;
+        if (!ReadCount<T>(n, kMaxReasonableCount, min_wire_bytes)) return false;
+        items.resize(n);
+        return std::ranges::all_of(items, [&](T& item) {
+            fn(*this, item);
+            return Ok();
+        });
+    }
+
+    template <typename T> bool One(T& v) {
+        if (!br.ok) return false;
+        if constexpr (std::is_same_v<T, Str>) {
+            return String(v);
+        } else if constexpr (std::is_same_v<T, Vec2>) {
+            return Vec2Val(v);
+        } else if constexpr (std::is_same_v<T, Vec3>) {
+            return Vec3Val(v);
+        } else if constexpr (std::is_same_v<T, Vec4>) {
+            return Vec4Val(v);
+        } else if constexpr (std::is_same_v<T, std::array<f32, kQuadCornerCount>>) {
+            return CornerArray(v);
+        } else if constexpr (std::is_same_v<T, Opt<usize>>) {
+            return OptUsize(v);
+        } else if constexpr (std::is_same_v<T, Opt<u32>>) {
+            return OptScalar(v);
+        } else if constexpr (std::is_same_v<T, std::vector<byte>>) {
+            return Bytes(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u8>>) {
+            return U8Vec(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u16>>) {
+            return ScalarVec<u16>(v);
+        } else if constexpr (std::is_same_v<T, std::vector<u32>>) {
+            return ScalarVec<u32>(v);
+        } else if constexpr (std::is_same_v<T, std::vector<Str>>) {
+            return StrVec(v);
+        } else {
+            return Scalar(v);
+        }
+    }
+
+    template <typename... Ts> bool operator()(Ts&... values) { return (One(values) && ...); }
+};
+
+void WriteRenderImage(CookedWriter& w, const sim::RenderImage& img);
 bool ReadRenderImage(CookedReader& r, sim::RenderImage& img);
-void WriteClip(std::vector<byte>& out, const BattleClip& clip);
+void WriteClip(CookedWriter& w, const BattleClip& clip);
 bool ReadClip(CookedReader& r, BattleClip& clip);
-void WriteEnemy(std::vector<byte>& out, const Enemy& e);
+void WriteEnemy(CookedWriter& w, const Enemy& e);
 bool ReadEnemy(CookedReader& r, Enemy& e);
+
+inline void ArchiveRenderImage(CookedWriter& w, const sim::RenderImage& img) {
+    WriteRenderImage(w, img);
+}
+inline void ArchiveRenderImage(CookedReader& r, sim::RenderImage& img) {
+    (void)ReadRenderImage(r, img);
+}
+inline void ArchiveClip(CookedWriter& w, const BattleClip& clip) {
+    WriteClip(w, clip);
+}
+inline void ArchiveClip(CookedReader& r, BattleClip& clip) {
+    (void)ReadClip(r, clip);
+}
+inline void ArchiveEnemy(CookedWriter& w, const Enemy& e) {
+    WriteEnemy(w, e);
+}
+inline void ArchiveEnemy(CookedReader& r, Enemy& e) {
+    (void)ReadEnemy(r, e);
+}
 
 } // namespace bof3::internal

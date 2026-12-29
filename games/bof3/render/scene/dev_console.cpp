@@ -1,0 +1,460 @@
+#include <bof3/story/source_catalog.hpp>
+
+#include "host_internal.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstring>
+#include <format>
+
+namespace bof3::scene {
+namespace {
+
+[[nodiscard]] bool WriteBufferReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
+    if (out_size != nullptr) *out_size = text.size();
+    if (out_buf == nullptr || capacity == 0u) return false;
+    const usize n = std::min(text.size(), capacity - 1u);
+    if (n > 0u) std::memcpy(out_buf, text.data(), n);
+    out_buf[n] = '\0';
+    return text.size() < capacity;
+}
+
+[[nodiscard]] StrView NextToken(StrView& rest) noexcept {
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.remove_prefix(1u);
+    const usize sp = rest.find_first_of(" \t");
+    const StrView tok = sp == StrView::npos ? rest : rest.substr(0u, sp);
+    rest = sp == StrView::npos ? StrView{} : rest.substr(sp);
+    return tok;
+}
+
+[[nodiscard]] Opt<u32> ParseU32(StrView tok) noexcept {
+    if (tok.empty()) return {};
+    u32 val = 0u;
+    const auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), val);
+    if (ec != std::errc{} || ptr != tok.data() + tok.size()) return {};
+    return val;
+}
+
+[[nodiscard]] bool ParseBoolToken(StrView s, bool& out) noexcept {
+    if (s == "on" || s == "1" || s == "true") {
+        out = true;
+        return true;
+    }
+    if (s == "off" || s == "0" || s == "false") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] StrView ScaleCurveLabel(sim::scaling::ScaleCurve curve) noexcept {
+    switch (curve) {
+    case sim::scaling::ScaleCurve::Off:
+        return "off";
+    case sim::scaling::ScaleCurve::Balanced:
+        return "balanced";
+    case sim::scaling::ScaleCurve::Dynamic:
+        return "dynamic";
+    case sim::scaling::ScaleCurve::Challenge:
+        return "challenge";
+    case sim::scaling::ScaleCurve::Overdrive:
+        return "overdrive";
+    }
+    return "balanced";
+}
+
+Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& inv, const bof3::core::FlagBank& flags,
+                    u64 rng_seed, u32 active_scenario_id, u8 scenario_step, u32 plchar_id, const FieldScene* field,
+                    const BattleScene* battle) {
+    constexpr u64 kFnvOffset = 14695981039346656037ULL;
+    constexpr u64 kFnvPrime = 1099511628211ULL;
+    u64 flags_crc = kFnvOffset;
+    for (const u64 word : flags.Words()) flags_crc = (flags_crc ^ word) * kFnvPrime;
+    u64 inv_crc = (kFnvOffset ^ static_cast<u64>(inv.currency)) * kFnvPrime;
+    for (const auto& st : inv.stacks) inv_crc = (inv_crc ^ st.item_id.hash ^ static_cast<u64>(st.quantity)) * kFnvPrime;
+
+    Str hp_arr = "[";
+    Str ap_arr = "[";
+    Str xp_arr = "[";
+    for (usize i = 0u; i < roster.active_members.size(); ++i) {
+        if (i > 0u) {
+            hp_arr.push_back(',');
+            ap_arr.push_back(',');
+            xp_arr.push_back(',');
+        }
+        const auto* ch = roster.Find(roster.active_members[i]);
+        i64 hp = ch != nullptr ? ch->vitals.hp : 0;
+        i64 ap = ch != nullptr ? ch->vitals.ap : 0;
+        const i64 xp = ch != nullptr ? ch->progression.total_exp : 0;
+        if (battle != nullptr && i < battle->allies.size()) {
+            if (const auto* actor = battle->roster.Find(battle->allies[i])) {
+                hp = actor->vitals.hp;
+                ap = actor->vitals.ap;
+            }
+        }
+        hp_arr += std::to_string(hp);
+        ap_arr += std::to_string(ap);
+        xp_arr += std::to_string(xp);
+    }
+    hp_arr.push_back(']');
+    ap_arr.push_back(']');
+    xp_arr.push_back(']');
+
+    Str area_slug = "-";
+    f32 px = 0.0f, py = 0.0f, pz = 0.0f, cam_yaw = 0.0f;
+    u32 boss_id = 0u, boss_phase = 0u;
+    if (field != nullptr) {
+        area_slug = field->area_slug;
+        const Vec3 pos = field->controller.Leader().position;
+        px = pos.x;
+        py = pos.y;
+        pz = pos.z;
+        cam_yaw = field->controller.Camera().YawRadians();
+    } else if (battle != nullptr) {
+        area_slug = "battle";
+        boss_id = battle->boss_ctx.boss_id;
+        boss_phase = battle->boss_ctx.phase_tier;
+    }
+    return std::format(
+        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{},"plchar_id":{}}})",
+        rng_seed, area_slug, active_scenario_id, scenario_step, flags_crc, hp_arr, ap_arr, xp_arr, inv_crc, px, py, pz,
+        cam_yaw, boss_id, boss_phase, plchar_id);
+}
+
+struct CmdContext {
+    SceneHost& host;
+    StrView verb;
+    StrView rest;
+    char* out_reply;
+    usize capacity;
+    usize* out_size;
+
+    bool Reply(StrView text) const noexcept { return WriteBufferReply(text, out_reply, capacity, out_size); }
+};
+
+bool CmdHelp(const CmdContext& c) {
+    return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
+                   "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
+                   "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla "
+                   "achievements dev_room exit_dev_room area_script");
+}
+
+bool CmdTrace(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto hits = bof3::SearchSourceRefs(NextToken(r));
+    if (hits.empty()) return c.Reply("trace: no match");
+    constexpr usize kMaxTraceHits = 8u;
+    Str reply{};
+    for (usize i = 0u; i < hits.size() && i < kMaxTraceHits; ++i) {
+        if (i > 0u) reply.push_back('\n');
+        reply += std::format("[bof3:{}] {} ({} :: {}) -> {}", hits[i].id, hits[i].old_module, hits[i].disc_path,
+                             hits[i].old_symbol, hits[i].source_file);
+    }
+    return c.Reply(reply);
+}
+
+bool CmdStatus(const CmdContext& c) {
+    return c.Reply(std::format("mode={} ticks={} area={} precision={}", c.host.ActiveModeName(), c.host.TickCount(),
+                               c.host.CurrentAreaIndex(),
+                               c.host.Precision().IsModernContinuous() ? "modern" : "retail"));
+}
+
+bool CmdWarp(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto area_opt = ParseU32(NextToken(r));
+    if (!area_opt.has_value()) return false;
+    const Str slug = std::format("area{:03d}", *area_opt);
+    c.host.EnterField(static_cast<u16>(*area_opt), slug);
+    return c.Reply("ok: warped to " + slug);
+}
+
+bool CmdPrecision(const CmdContext& c) {
+    StrView r = c.rest;
+    const StrView mode = NextToken(r);
+    if (!c.host.SetPrecisionFromName(mode)) return false;
+    return c.Reply("ok: precision=" + Str{mode});
+}
+
+bool CmdDevRoom(const CmdContext& c) {
+    const DevRoomEntryVerdict v = c.host.TryEnterDevRoom();
+    if (v != DevRoomEntryVerdict::Allowed) return c.Reply("refused: " + Str{DevRoomVerdictReason(v)});
+    return c.Reply("ok: entered dev_room");
+}
+
+bool CmdExitDevRoom(const CmdContext& c) {
+    const auto* field = std::get_if<FieldScene>(&c.host.ActiveScene());
+    if (field == nullptr || !IsDevRoomArea(field->area_id)) return c.Reply("refused: not in dev_room");
+    c.host.ExitDevRoom();
+    return c.Reply("ok: exited dev_room");
+}
+
+bool CmdAreaScript(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto idx_opt = ParseU32(NextToken(r));
+    if (!idx_opt.has_value()) return false;
+    const u8 rc = c.host.DispatchAreaScript(static_cast<u8>(*idx_opt));
+    return c.Reply(std::format("ok: area_script={} rc={}", *idx_opt, rc));
+}
+
+bool CmdOpenDialogue(const CmdContext& c) {
+    StrView r = c.rest;
+    auto* field = std::get_if<FieldScene>(&c.host.ActiveScene());
+    if (field == nullptr) {
+        c.host.EnterField(kDaunaMineAreaId, "area024");
+        field = std::get_if<FieldScene>(&c.host.ActiveScene());
+    }
+    if (field != nullptr) {
+        dialogue::RetailMessageRequest req{};
+        req.area_index = field->area_id;
+        req.message_index = ParseU32(NextToken(r)).value_or(0u);
+        req.speaker = "Ryu";
+        req.portrait_id = 0;
+        const FieldMap* area = c.host.CurrentArea();
+        req.raw_text =
+            (area != nullptr && req.message_index < area->messages.size() && !area->messages[req.message_index].empty())
+                ? StrView{area->messages[req.message_index]}
+                : StrView{"Look at that chrysm ore! Let's check it out!"};
+        field->dialogue_box.Open(req, {.hero_name = c.host.HeroName()});
+    }
+    return c.Reply("ok: Dialogue");
+}
+
+bool CmdEnterBattle(const CmdContext& c) {
+    StrView r = c.rest;
+    const u16 enc = static_cast<u16>(ParseU32(NextToken(r)).value_or(1u));
+    std::vector<Enemy> foes{};
+    const FieldMap* area = c.host.CurrentArea();
+    if (area != nullptr && !area->units.empty()) {
+        foes.push_back(area->units.front());
+    } else {
+        Enemy e{};
+        e.id = 1u;
+        e.name = "Gary";
+        e.hp = 85;
+        e.pwr = 14;
+        e.def = 6;
+        e.agl = 11;
+        foes.push_back(std::move(e));
+    }
+    c.host.EnterBattle(enc, foes, enc == 1u);
+    return c.Reply("ok: Battle");
+}
+
+bool CmdDifficulty(const CmdContext& c) {
+    StrView r = c.rest;
+    const StrView mode = NextToken(r);
+    auto& s = c.host.ScalingState();
+    if (mode == "off" || mode == "classic") {
+        s.active_curve = sim::scaling::ScaleCurve::Off;
+    } else if (mode == "balanced") {
+        s.active_curve = sim::scaling::ScaleCurve::Balanced;
+    } else if (mode == "dynamic") {
+        s.active_curve = sim::scaling::ScaleCurve::Dynamic;
+    } else if (mode == "challenge") {
+        s.active_curve = sim::scaling::ScaleCurve::Challenge;
+    } else if (mode == "overdrive") {
+        s.active_curve = sim::scaling::ScaleCurve::Overdrive;
+    } else {
+        return false;
+    }
+    return c.Reply("ok: difficulty=" + Str{ScaleCurveLabel(s.active_curve)});
+}
+
+bool CmdDragonTier(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto parsed = ParseU32(NextToken(r));
+    if (!parsed.has_value() || *parsed > static_cast<u32>(sim::scaling::kWorldTierMax)) return false;
+    c.host.ScalingState().dragon_tier = static_cast<i32>(*parsed);
+    return c.Reply("ok: dragon_tier=" + std::to_string(c.host.ScalingState().dragon_tier));
+}
+
+bool CmdEnhancedPct(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto pct = ParseU32(NextToken(r));
+    if (!pct.has_value()) return false;
+    auto& enh = c.host.EnhancedSettings();
+    if (c.verb == "encounter_rate") {
+        enh.encounter_rate_pct = static_cast<i32>(*pct);
+    } else if (c.verb == "exp_mult") {
+        enh.exp_mult_pct = static_cast<i32>(*pct);
+    } else {
+        enh.currency_mult_pct = static_cast<i32>(*pct);
+    }
+    enh.Clamp();
+    return c.Reply(std::format("ok: {}={}", c.verb, *pct));
+}
+
+bool CmdEnhancedFlag(const CmdContext& c) {
+    StrView r = c.rest;
+    bool flag = false;
+    if (!ParseBoolToken(NextToken(r), flag)) return false;
+    auto& enh = c.host.EnhancedSettings();
+    if (c.verb == "auto_battle") enh.auto_battle = flag;
+    if (c.verb == "autosave") enh.auto_save_enabled = flag;
+    if (c.verb == "boss_hp_bar") enh.show_boss_hp_bar = flag;
+    if (c.verb == "diorama") enh.diorama_details = flag;
+    if (c.verb == "reduced_motion") enh.reduced_motion = flag;
+    if (c.verb == "flash_reduction") enh.flash_reduction = flag;
+    if (c.verb == "vanilla") c.host.ApplyEnhancedVanillaCaps(flag);
+    return c.Reply(std::format("ok: {}={}", c.verb, flag ? "on" : "off"));
+}
+
+bool CmdSave(const CmdContext& c) {
+    StrView r = c.rest;
+    const u32 slot = ParseU32(NextToken(r)).value_or(1u);
+    return c.Reply(c.host.SaveToSlot(slot) ? "Recorded your adventure." : "err: invalid save slot");
+}
+
+bool CmdLoad(const CmdContext& c) {
+    StrView r = c.rest;
+    const u32 slot = ParseU32(NextToken(r)).value_or(1u);
+    return c.Reply(c.host.LoadFromSlot(slot) ? std::format("ok: loaded slot {}", slot) : "err: empty save slot");
+}
+
+bool CmdPartyLimit(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto n = ParseU32(NextToken(r));
+    if (!n.has_value()) return false;
+    c.host.SetPartyLimit(*n);
+    return c.Reply(std::format("ok: party_limit={}", *n));
+}
+
+bool CmdPartySwap(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto a = ParseU32(NextToken(r));
+    const auto b = ParseU32(NextToken(r));
+    if (!a.has_value() || !b.has_value() || !c.host.SwapPartyMember(*a, *b)) {
+        return c.Reply("refused: invalid party_swap indices");
+    }
+    return c.Reply(std::format("ok: party_swap {} {}", *a, *b));
+}
+
+struct DevCommandEntry {
+    StrView verb;
+    bool (*fn)(const CmdContext&);
+};
+
+constexpr std::array<DevCommandEntry, 32> kDevCommands{{
+    {"help", &CmdHelp},
+    {"trace", &CmdTrace},
+    {"status", &CmdStatus},
+    {"warp", &CmdWarp},
+    {"precision", &CmdPrecision},
+    {"dev_room", &CmdDevRoom},
+    {"exit_dev_room", &CmdExitDevRoom},
+    {"area_script", &CmdAreaScript},
+    {"difficulty", &CmdDifficulty},
+    {"dragon_tier", &CmdDragonTier},
+    {"encounter_rate", &CmdEnhancedPct},
+    {"exp_mult", &CmdEnhancedPct},
+    {"currency_mult", &CmdEnhancedPct},
+    {"zenny_mult", &CmdEnhancedPct},
+    {"auto_battle", &CmdEnhancedFlag},
+    {"autosave", &CmdEnhancedFlag},
+    {"boss_hp_bar", &CmdEnhancedFlag},
+    {"vanilla", &CmdEnhancedFlag},
+    {"diorama", &CmdEnhancedFlag},
+    {"reduced_motion", &CmdEnhancedFlag},
+    {"flash_reduction", &CmdEnhancedFlag},
+    {"party_limit", &CmdPartyLimit},
+    {"party_swap", &CmdPartySwap},
+    {"sort_inventory",
+     [](const CmdContext& c) {
+         extras::SortInventory(c.host.Inventory());
+         return c.Reply("ok: inventory sorted");
+     }},
+    {"quick_save",
+     [](const CmdContext& c) { return c.Reply(c.host.QuickSave() ? "ok: quick_saved" : "refused: quick_save"); }},
+    {"quick_load",
+     [](const CmdContext& c) { return c.Reply(c.host.QuickLoad() ? "ok: quick_loaded" : "refused: quick_load"); }},
+    {"achievements",
+     [](const CmdContext& c) {
+         return c.Reply(std::format("achievements: {}/{}", c.host.Achievements().UnlockedCount(),
+                                    c.host.Achievements().TotalCount()));
+     }},
+    {"save", &CmdSave},
+    {"load", &CmdLoad},
+    {"open_menu",
+     [](const CmdContext& c) {
+         c.host.EnterMenu(menu::CampMenuTab::Item, true);
+         return c.Reply("ok: Menu");
+     }},
+    {"open_dialogue", &CmdOpenDialogue},
+    {"enter_battle", &CmdEnterBattle},
+}};
+
+} // namespace
+
+bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
+    Str json{};
+    if (domain_name == "world" || domain_name == "stats") {
+        json = std::format(
+            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}","difficulty":"{}","dragon_tier":{},"plchar_id":{}}})",
+            ActiveModeName(), m_tick_count, m_reload_count, m_chapter, m_inventory.currency, m_area_cache.LoadedCount(),
+            m_precision.IsModernContinuous() ? "modern" : "retail", ScaleCurveLabel(m_scaling_state.active_curve),
+            m_scaling_state.dragon_tier, ActivePartyPresetId());
+    } else if (domain_name == "party") {
+        json = std::format(R"({{"hero":"{}","active_count":{},"zenny":{}}})", m_hero_name, m_roster.ActiveCount(),
+                           m_inventory.currency);
+    } else if (domain_name == "field") {
+        if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+            const Vec3 pos = field->controller.Leader().position;
+            json = std::format(R"({{"area_id":{},"area":"{}","x":{:.3f},"y":{:.3f},"z":{:.3f},"steps":{}}})",
+                               field->area_id, field->area_slug, pos.x, pos.y, pos.z, field->controller.StepCount());
+        } else {
+            json = R"({"active":false})";
+        }
+    } else if (domain_name == "battle") {
+        if (const auto* battle = std::get_if<BattleScene>(&m_scene)) {
+            json = std::format(R"({{"active":true,"encounter_id":{},"enemies":{},"round":{}}})", battle->encounter_id,
+                               battle->enemies.size(), battle->scheduler.RoundNumber());
+        } else {
+            json = R"({"active":false})";
+        }
+    } else if (domain_name == "inventory") {
+        json = std::format(R"({{"zenny":{}}})", m_inventory.currency);
+    } else if (domain_name == "entities") {
+        const auto* battle = std::get_if<BattleScene>(&m_scene);
+        const usize count = m_roster.characters.Size() + (battle != nullptr ? battle->roster.Size() : 0u);
+        json = std::format(R"({{"count":{}}})", count);
+    } else if (domain_name == "oracle") {
+        json = BuildOracleJson(m_roster, m_inventory, m_flags, m_game_rand.RawSeed(), m_active_scenario_id,
+                               m_scenario_state.step, ActivePartyPresetId(), std::get_if<FieldScene>(&m_scene),
+                               std::get_if<BattleScene>(&m_scene));
+    } else if (domain_name == "trace") {
+        const auto refs = bof3::AllSourceRefs();
+        json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),
+                           refs.empty() ? StrView{} : refs.front().id, refs.empty() ? StrView{} : refs.back().id);
+    } else {
+        return false;
+    }
+    return WriteBufferReply(json, out_json, capacity, out_size);
+}
+
+bool SceneHost::ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
+    StrView rest = command_line;
+    const StrView verb = NextToken(rest);
+    if (verb.empty()) return false;
+
+    const CmdContext ctx{*this, verb, rest, out_reply, capacity, out_size};
+    for (const auto& cmd : kDevCommands) {
+        if (cmd.verb == verb) return cmd.fn(ctx);
+    }
+    if (verb == "enter_world_map") {
+        const u16 warea = static_cast<u16>(ParseU32(NextToken(rest)).value_or(16u));
+        return ctx.Reply(EnterWorldMap(warea, nullptr, nullptr) ? "ok: WorldMap" : "err: world map unavailable");
+    }
+    if (verb == "enter_fishing") {
+        const u32 spot = ParseU32(NextToken(rest)).value_or(0u);
+        return ctx.Reply(EnterFishing(spot) ? "ok: Fishing" : "err: fishing spot unavailable");
+    }
+    if (verb == "enter_fairy_village") {
+        const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
+        EnterFairyVillage(static_cast<field::CommuZone>(zone % field::kCommuOverlayCount));
+        return ctx.Reply("ok: FairyVillage");
+    }
+    return false;
+}
+
+} // namespace bof3::scene

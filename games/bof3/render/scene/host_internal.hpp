@@ -75,7 +75,6 @@ using extras::ScenePhase;
 [[nodiscard]] usize ResolvePartySpriteSlot(const party::PartyRoster& roster, CharacterId id) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlot(const battle::BattleRoster& roster, BattlerId id) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
-[[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id);
 
 class SceneHost {
 public:

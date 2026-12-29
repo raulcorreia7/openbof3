@@ -4,8 +4,16 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace bof3::party {
+namespace internal {
+
+std::array<DragonGeneDef, kDragonGeneCount> BuildDefaultGenes();
+std::array<DragonSpliceDef, kDragonSpliceCount> BuildDefaultSplices();
+
+} // namespace internal
+
 namespace {
 
 using ::core::f64;
@@ -38,8 +46,6 @@ constexpr usize kStatMultDefIdx = 2u;
 constexpr usize kStatMultAglIdx = 3u;
 constexpr usize kStatMultIntIdx = 4u;
 constexpr std::array<i8, 5u> kAffinityStatBonuses{-5, -2, 0, 3, 6};
-constexpr std::array<u8, kDragonResistCount> kNeutralResists{2, 2, 2, 2, 2, 5, 2, 2, 2};
-constexpr std::array<i8, kDragonAffinityCount> kZeroAffinities{};
 
 struct RecipeRow {
     std::array<u8, kDragonMaxGenes> genes{};
@@ -77,326 +83,6 @@ constexpr std::array<RecipeRow, kDragonRecipeCount> kRecipeRows{{
      0x00u},
 }};
 
-struct DragonGeneSeed {
-    GeneId id = GeneId::Flame;
-    StrView slug{};
-    u16 ap_cost = 0u;
-    std::array<i8, kDragonAffinityCount> affinities{};
-};
-
-constexpr std::array<DragonGeneSeed, kDragonGeneCount> kRetailGenes{{
-    {GeneId::Flame, "flame", 5u, {1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
-    {GeneId::Frost, "frost", 5u, {-1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
-    {GeneId::Thunder, "thunder", 5u, {0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
-    {GeneId::Shadow, "shadow", 5u, {0, 0, 0, 1, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
-    {GeneId::Radiance, "radiance", 5u, {0, 0, 0, -1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
-    {GeneId::Force, "force", 8u, {0, 0, 0, 0, 0, -1, 1, 0, 1, 0, 1, 1, 0, 0}},
-    {GeneId::Defender, "defender", 8u, {0, 0, 0, 0, 0, 1, 0, 1, -1, 0, 1, 0, 1, 0}},
-    {GeneId::Eldritch, "eldritch", 8u, {0, 0, 0, 0, 0, 0, -1, 0, 0, 1, 1, 0, 0, 0}},
-    {GeneId::Miracle, "miracle", 16u, {0, 0, 0, 0, 0, 1, 1, 1, -1, 0, 0, 0, 0, 1}},
-    {GeneId::Gross, "gross", 8u, {0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0}},
-    {GeneId::Thorn, "thorn", 8u, {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2}},
-    {GeneId::Reverse, "reverse", 3u, {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0}},
-    {GeneId::Mutant, "mutant", 3u, kZeroAffinities},
-    {GeneId::Unknown, "question", 8u, kZeroAffinities},
-    {GeneId::Trance, "trance", 8u, kZeroAffinities},
-    {GeneId::Failure, "failure", 1u, kZeroAffinities},
-    {GeneId::Fusion, "fusion", 16u, kZeroAffinities},
-    {GeneId::Infinity, "infinity", 40u, kZeroAffinities},
-}};
-
-struct DragonSpliceSeed {
-    DragonSpliceId id = DragonSpliceId::Whelp;
-    StrView slug{};
-    std::array<u8, kDragonStatCount> multipliers_tenths{};
-    std::array<u8, kDragonResistCount> resistances{};
-    std::array<u8, kDragonMaxAbilities> abilities{};
-    u8 ability_count = 0u;
-    u8 palette_id = 0u;
-    bool is_kaiser = false;
-    bool controlled = true;
-    bool berserk = false;
-    bool requires_party_fusion = false;
-};
-
-constexpr std::array<DragonSpliceSeed, kDragonSpliceCount> kRetailSplices{{
-    {DragonSpliceId::Whelp,
-     "whelp",
-     {12, 13, 12, 12, 10},
-     kNeutralResists,
-     {0x78, 0x08},
-     2u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Elder,
-     "elder",
-     {18, 15, 15, 12, 10},
-     kNeutralResists,
-     {0x79, 0x0D},
-     2u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Warrior,
-     "warrior",
-     {15, 20, 12, 15, 10},
-     kNeutralResists,
-     {0x02, 0x13},
-     2u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Behemoth,
-     "behemoth",
-     {30, 20, 20, 8, 10},
-     kNeutralResists,
-     {0xE2, 0x0C, 0x0F},
-     3u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::TrueKaiser,
-     "kaiser_controlled",
-     {30, 25, 25, 15, 15},
-     {5, 5, 5, 5, 5, 5, 6, 6, 6},
-     {0x83, 0x15, 0x36},
-     3u,
-     0u,
-     true,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Trygon,
-     "trygon",
-     {22, 18, 18, 12, 10},
-     {6, 6, 6, 2, 2, 5, 2, 2, 2},
-     {0x7A, 0x7B, 0x7C, 0x79, 0x0D},
-     5u,
-     7u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Wildfire,
-     "wildfire",
-     {1, 25, 30, 20, 10},
-     {6, 6, 6, 6, 6, 3, 6, 6, 6},
-     {0x78, 0x0F},
-     2u,
-     7u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::FailureKaiser,
-     "kaiser_failure",
-     {12, 13, 12, 12, 10},
-     kNeutralResists,
-     {0x83, 0x15, 0x36},
-     3u,
-     0u,
-     true,
-     true,
-     false,
-     false},
-    {DragonSpliceId::BerserkKaiser,
-     "kaiser_berserk",
-     {30, 25, 25, 15, 15},
-     {5, 5, 5, 5, 5, 5, 6, 6, 6},
-     {0x83, 0x36},
-     2u,
-     0u,
-     true,
-     false,
-     true,
-     false},
-    {DragonSpliceId::FailureWhelp,
-     "whelp_failure",
-     {10, 10, 10, 10, 10},
-     kNeutralResists,
-     {0x78, 0x08},
-     2u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Hybrid,
-     "hybrid",
-     {1, 1, 1, 1, 1},
-     {1, 1, 1, 1, 1, 1, 1, 1, 1},
-     {},
-     0u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::Tiamat,
-     "tiamat",
-     {25, 18, 18, 10, 15},
-     {2, 2, 2, 6, 2, 3, 6, 6, 6},
-     {0x84, 0x7E, 0x33},
-     3u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Myrmidon,
-     "myrmidon",
-     {18, 30, 12, 15, 10},
-     kNeutralResists,
-     {0x02, 0x13, 0x05, 0x04, 0x31, 0x1D, 0x9C, 0xDA},
-     8u,
-     7u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Mammoth,
-     "mammoth",
-     {100, 20, 0, 5, 10},
-     kNeutralResists,
-     {0x12, 0xE3},
-     2u,
-     7u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::Pygmy,
-     "pygmy",
-     {10, 1, 1, 30, 30},
-     kNeutralResists,
-     {0x79, 0x0D, 0xDB},
-     3u,
-     0u,
-     false,
-     true,
-     false,
-     false},
-    {DragonSpliceId::FusionGarrMomo,
-     "hybrid_0",
-     {12, 12, 10, 15, 25},
-     {2, 2, 2, 2, 6, 5, 2, 2, 2},
-     {0x65, 0x62, 0x5D, 0x60, 0xE1},
-     5u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionGarrMomoPlus,
-     "hybrid_1",
-     {12, 12, 10, 15, 30},
-     {2, 2, 2, 2, 6, 5, 2, 2, 2},
-     {0x65, 0x62, 0x5D, 0x60, 0x68, 0x63, 0xE1},
-     7u,
-     1u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionPecoA,
-     "hybrid_2",
-     {25, 15, 15, 8, 10},
-     kNeutralResists,
-     {0x30, 0x33, 0x79, 0xDC},
-     4u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionPecoB,
-     "hybrid_3",
-     {25, 15, 15, 8, 10},
-     kNeutralResists,
-     {0x30, 0x33, 0x79, 0xDD},
-     4u,
-     1u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionNinaGarr,
-     "hybrid_4",
-     {20, 18, 18, 8, 10},
-     {6, 1, 2, 2, 2, 5, 2, 2, 2},
-     {0x7A, 0x85, 0x5D},
-     3u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionNinaGarrPlus,
-     "hybrid_5",
-     {25, 20, 20, 8, 10},
-     {7, 2, 2, 2, 2, 5, 2, 2, 2},
-     {0x7A, 0x85, 0x5D},
-     3u,
-     1u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionRei,
-     "hybrid_6",
-     {15, 15, 12, 20, 10},
-     kNeutralResists,
-     {0xAB, 0x79, 0xDF},
-     3u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionReiPlus,
-     "hybrid_7",
-     {15, 15, 12, 20, 10},
-     kNeutralResists,
-     {0xAB, 0x79, 0xE0},
-     3u,
-     1u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionMomo,
-     "hybrid_8",
-     {15, 15, 12, 10, 25},
-     kNeutralResists,
-     {0x54, 0x52, 0x55, 0x48, 0x73, 0xDE},
-     6u,
-     0u,
-     false,
-     true,
-     false,
-     true},
-    {DragonSpliceId::FusionMomoPlus,
-     "hybrid_9",
-     {15, 15, 12, 10, 30},
-     kNeutralResists,
-     {0x54, 0x52, 0x55, 0x48, 0x73, 0x49, 0x6E, 0xDE},
-     8u,
-     1u,
-     false,
-     true,
-     false,
-     true},
-}};
-
 [[nodiscard]] bool HasGene(Span<const GeneId> genes, GeneId target) noexcept {
     return std::ranges::any_of(genes, [target](GeneId g) { return g == target; });
 }
@@ -417,42 +103,22 @@ constexpr std::array<DragonSpliceSeed, kDragonSpliceCount> kRetailSplices{{
     return std::max<i64>(1, scaled);
 }
 
-std::array<DragonGeneDef, kDragonGeneCount> BuildDefaultGenes() {
-    std::array<DragonGeneDef, kDragonGeneCount> out{};
-    for (usize i = 0u; i < kDragonGeneCount; ++i) {
-        const DragonGeneSeed& s = kRetailGenes[i];
-        out[i] = DragonGeneDef{.id = s.id, .slug = s.slug, .ap_cost = s.ap_cost, .affinities = s.affinities};
-    }
-    return out;
-}
-
-std::array<DragonSpliceDef, kDragonSpliceCount> BuildDefaultSplices() {
-    std::array<DragonSpliceDef, kDragonSpliceCount> out{};
-    for (usize i = 0u; i < kDragonSpliceCount; ++i) {
-        const DragonSpliceSeed& s = kRetailSplices[i];
-        out[i] = DragonSpliceDef{
-            .id = s.id,
-            .slug = s.slug,
-            .multipliers_tenths = s.multipliers_tenths,
-            .resistances = s.resistances,
-            .abilities = s.abilities,
-            .ability_count = s.ability_count,
-            .palette_id = s.palette_id,
-            .is_kaiser = s.is_kaiser,
-            .controlled = s.controlled,
-            .berserk = s.berserk,
-            .requires_party_fusion = s.requires_party_fusion,
-        };
-    }
-    return out;
+[[nodiscard]] DragonSpliceId SelectFusionSplice(bool has_nina, bool has_garr, bool has_rei, bool has_momo,
+                                                bool has_peco, bool plus) noexcept {
+    if (has_garr && has_momo) return plus ? DragonSpliceId::FusionGarrMomoPlus : DragonSpliceId::FusionGarrMomo;
+    if (has_peco) return plus ? DragonSpliceId::FusionPecoB : DragonSpliceId::FusionPecoA;
+    if (has_nina && has_garr) return plus ? DragonSpliceId::FusionNinaGarrPlus : DragonSpliceId::FusionNinaGarr;
+    if (has_rei) return plus ? DragonSpliceId::FusionReiPlus : DragonSpliceId::FusionRei;
+    if (has_momo) return plus ? DragonSpliceId::FusionMomoPlus : DragonSpliceId::FusionMomo;
+    return DragonSpliceId::Hybrid;
 }
 
 } // namespace
 
-DragonCatalog::DragonCatalog() : m_genes(BuildDefaultGenes()), m_splices(BuildDefaultSplices()) {}
+DragonCatalog::DragonCatalog() : m_genes(internal::BuildDefaultGenes()), m_splices(internal::BuildDefaultSplices()) {}
 
 DragonCatalog::DragonCatalog(const core::CatalogView& catalog)
-    : m_genes(BuildDefaultGenes()), m_splices(BuildDefaultSplices()) {
+    : m_genes(internal::BuildDefaultGenes()), m_splices(internal::BuildDefaultSplices()) {
     HydrateFromCatalog(catalog);
 }
 
@@ -502,20 +168,6 @@ u16 DragonCatalog::ComputeGeneApCost(Span<const GeneId> genes) const noexcept {
     }
     return static_cast<u16>(total);
 }
-
-namespace {
-
-[[nodiscard]] DragonSpliceId SelectFusionSplice(bool has_nina, bool has_garr, bool has_rei, bool has_momo,
-                                                bool has_peco, bool plus) noexcept {
-    if (has_garr && has_momo) return plus ? DragonSpliceId::FusionGarrMomoPlus : DragonSpliceId::FusionGarrMomo;
-    if (has_peco) return plus ? DragonSpliceId::FusionPecoB : DragonSpliceId::FusionPecoA;
-    if (has_nina && has_garr) return plus ? DragonSpliceId::FusionNinaGarrPlus : DragonSpliceId::FusionNinaGarr;
-    if (has_rei) return plus ? DragonSpliceId::FusionReiPlus : DragonSpliceId::FusionRei;
-    if (has_momo) return plus ? DragonSpliceId::FusionMomoPlus : DragonSpliceId::FusionMomo;
-    return DragonSpliceId::Hybrid;
-}
-
-} // namespace
 
 Opt<DragonSpliceId> DragonCatalog::MatchPartyFusion(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
                                                     u8& out_palette) noexcept {
@@ -577,14 +229,10 @@ void DragonCatalog::PopulateFromAffinity(DragonSpliceResult& out, Span<const Gen
     for (usize i = 0u; i < limit; ++i) {
         if (genes[i] == GeneId::Empty) continue;
         const auto& row = Gene(genes[i]).affinities;
-        for (usize col = 0u; col < kDragonAffinityCount; ++col) {
-            totals[col] += row[col];
-        }
+        for (usize col = 0u; col < kDragonAffinityCount; ++col) totals[col] += row[col];
     }
-    if (HasGene(genes, GeneId::Mutant) && rng != nullptr) {
-        if (rng->Range(0u, kMutantZeroRollMax) == 0u) {
-            totals.fill(0);
-        }
+    if (HasGene(genes, GeneId::Mutant) && rng != nullptr && rng->Range(0u, kMutantZeroRollMax) == 0u) {
+        totals.fill(0);
     }
 
     DragonSpliceId base_form = DragonSpliceId::Whelp;
