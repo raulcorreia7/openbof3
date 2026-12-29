@@ -364,6 +364,8 @@ float4 main(FragmentInput input) : SV_Target0
         shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax, centerGatherA);
 
     bool isCombat = (flags & 16) != 0 || eyeCandyTime.z > 0.5;
+    if (isWater && ground && !isCombat)
+        shadow *= 0.48;
     bool muted = eyeCandyTime.w >= 0.5;
     int expPbr = int(expModeParams.x + 0.5);
     int expShadow = int(expModeParams.y + 0.5);
@@ -502,6 +504,22 @@ float4 main(FragmentInput input) : SV_Target0
     float3 shaded = (useVis && !(isCombat && ground)) ? min(litLin, baseLin) : litLin;
     float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze(expShadow) * shadow),
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
+    // Interior-preserving subpixel pixel-art silhouette AA + coherent pigment-tinted dark-ink
+    // outline continuity on exposed outer actor silhouette corners (Classic/Vanilla 0-LSB untouched).
+    if (actor && (doPbr || doGi || details))
+    {
+        bool spL = classifyStylizedSurface(surface(p + float2(-1.0, 0.0)), baseSrgb, isWater).isSprite;
+        bool spR = classifyStylizedSurface(surface(p + float2(1.0, 0.0)), baseSrgb, isWater).isSprite;
+        bool spU = classifyStylizedSurface(surface(p + float2(0.0, -1.0)), baseSrgb, isWater).isSprite;
+        bool spD = classifyStylizedSurface(surface(p + float2(0.0, 1.0)), baseSrgb, isWater).isSprite;
+        int openCardinals = (spL ? 0 : 1) + (spR ? 0 : 1) + (spU ? 0 : 1) + (spD ? 0 : 1);
+        if (openCardinals >= 2)
+        {
+            float cornerWeight = openCardinals >= 3 ? 0.24 : 0.14;
+            float3 pigmentInk = min(baseLin * 0.42 + float3(0.015, 0.012, 0.018), outLin);
+            outLin = lerp(outLin, pigmentInk, cornerWeight * surf.inkGate);
+        }
+    }
     // Authored brightmap panes are light sources gated by uniform controls, independent of
     // diffuse response. Height-tagged actors and translucent ribbons retain painted values.
     if (modernParams.y > 0.5 && doGi && (coverage == 254 || coverage == 241) &&

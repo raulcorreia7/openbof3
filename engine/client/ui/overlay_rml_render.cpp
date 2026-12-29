@@ -1,7 +1,10 @@
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/log/log.hpp>
 
 #include "overlay_rml_internal.hpp"
 
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/FileInterface.h>
 #include <algorithm>
 #include <utility>
 
@@ -103,12 +106,69 @@ void RmlRenderBackend::ReleaseGeometry(Rml::CompiledGeometryHandle geometry) {
     m_geometries.erase(static_cast<core::u64>(geometry));
 }
 
-Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String&) {
+namespace {
+
+[[nodiscard]] core::Opt<StoredTexture> TryDecodePremulTexture(const Rml::String& source, core::u64 revision) {
+    auto* file_iface = Rml::GetFileInterface();
+    if (file_iface == nullptr || source.empty()) return std::nullopt;
+    const Rml::FileHandle fh = file_iface->Open(source);
+    if (fh == 0u) return std::nullopt;
+
+    const core::usize len = file_iface->Length(fh);
+    if (len == 0u) {
+        file_iface->Close(fh);
+        return std::nullopt;
+    }
+    std::vector<core::byte> raw(len);
+    const core::usize read_n = file_iface->Read(raw.data(), len, fh);
+    file_iface->Close(fh);
+    if (read_n != len) return std::nullopt;
+
+    constexpr core::usize kChannels = 4u;
+    constexpr core::usize kAlphaChannel = 3u;
+    constexpr core::u32 kRoundHalf = 127u;
+    constexpr core::u32 kMaxByte = 255u;
+    auto decoded = core::DecodeImage(core::ByteSpan{raw.data(), raw.size()});
+    if (!decoded || decoded->width == 0u || decoded->height == 0u) return std::nullopt;
+    const core::usize pixel_count =
+        static_cast<core::usize>(decoded->width) * static_cast<core::usize>(decoded->height);
+    if (decoded->rgba8.size() < pixel_count * kChannels) return std::nullopt;
+
+    StoredTexture tex{};
+    tex.width = static_cast<core::i32>(decoded->width);
+    tex.height = static_cast<core::i32>(decoded->height);
+    tex.revision = revision;
+    tex.rgba.resize(pixel_count * kChannels);
+    for (core::usize i = 0u; i < pixel_count; ++i) {
+        const core::usize base = i * kChannels;
+        const auto r = static_cast<core::u32>(decoded->rgba8[base + 0u]);
+        const auto g = static_cast<core::u32>(decoded->rgba8[base + 1u]);
+        const auto b = static_cast<core::u32>(decoded->rgba8[base + 2u]);
+        const auto a = static_cast<core::u32>(decoded->rgba8[base + kAlphaChannel]);
+        tex.rgba[base + 0u] = static_cast<core::u8>((r * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + 1u] = static_cast<core::u8>((g * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + 2u] = static_cast<core::u8>((b * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + kAlphaChannel] = static_cast<core::u8>(a);
+    }
+    return tex;
+}
+
+} // namespace
+
+Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
+    const core::u64 rev = m_next_texture_revision++;
+    if (auto decoded = TryDecodePremulTexture(source, rev); decoded.has_value()) {
+        texture_dimensions = Rml::Vector2i{decoded->width, decoded->height};
+        const core::u64 id = m_next_texture_id++;
+        m_textures.emplace(id, std::move(*decoded));
+        return static_cast<Rml::TextureHandle>(id);
+    }
+
     texture_dimensions = Rml::Vector2i{1, 1};
     StoredTexture tex{
         .width = 1,
         .height = 1,
-        .revision = 1u,
+        .revision = rev,
         .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel},
     };
     const core::u64 id = m_next_texture_id++;

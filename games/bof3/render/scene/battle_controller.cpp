@@ -69,7 +69,9 @@ void BeginExecutePhase(SceneHost& host, BattleScene& battle) {
     battle.execute_elapsed_ticks = 0u;
     battle.execute_effects_triggered = false;
     battle.active_actor_index = NextLivingPartyIndex(battle.roster, battle.allies, 0u);
-    StepBossProgram(host, battle);
+    if (const auto* boss = host.Bosses().Find(battle.encounter_id); boss && boss->on_event) {
+        boss->on_event(*boss, battle.boss_ctx, story::boss::BossEvent::RestartBegin, 0u, 0u);
+    }
 }
 
 void AdvanceCommandMemberOrExecute(SceneHost& host, BattleScene& battle) {
@@ -167,6 +169,7 @@ bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed
         return true;
     case BattlePhase::Execute:
         StepExecuteBattlePhase(host, battle);
+        if (battle.phase == BattlePhase::Execute) StepBossProgram(host, battle);
         AdvanceEnemyDeathTimers(battle);
         return true;
     case BattlePhase::Command:
@@ -251,6 +254,19 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     if (battle.examine_ticks > 0u) --battle.examine_ticks;
     TickPopups(battle.popups);
     battle.vfx_emitter.BeginFrame();
+    if (battle.phase == BattlePhase::Command || battle.phase == BattlePhase::Execute) {
+        if (const auto* boss = Bosses().Find(battle.encounter_id); boss && boss->on_event) {
+            auto& ctx = battle.boss_ctx;
+            ctx.prim_emitter = &battle.vfx_emitter;
+            if (battle.anim_tick == 1u) boss->on_event(*boss, ctx, story::boss::BossEvent::EffectsLoaded, 0u, 0u);
+            boss->on_event(*boss, ctx, story::boss::BossEvent::Tick, ctx.active_battler, 0u);
+        }
+        if (battle.phase == BattlePhase::Command) StepBossProgram(*this, battle);
+        if (battle.boss_ctx.last_sound_id != story::boss::kNoSoundId) {
+            PlaySfxCue(static_cast<u8>(battle.boss_ctx.last_sound_id));
+            battle.boss_ctx.last_sound_id = story::boss::kNoSoundId;
+        }
+    }
     StepActiveBattleVfx(*this, battle);
 
     if (StepNonCommandBattlePhase(*this, battle, pressed)) return;

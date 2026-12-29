@@ -93,6 +93,25 @@ struct StudioViewportMetrics {
     f32 pixel_aspect = 1.0f;
 };
 
+// Strict 3-tier resolution independence:
+//   game_res     != platform_res (physical swapchain backbuffer)
+//                != client_res   (DPI-aware aspect-independent UI logical space).
+// UI layout, HUD, fonts, and overlays depend strictly on platform_res and dp_ratio
+// and are 100% invariant to internal game_res changes.
+struct ResolutionSpaces {
+    UVec2 game_res{1u, 1u};
+    UVec2 platform_res{1u, 1u};
+    Vec2 client_res{1.0f, 1.0f};
+    f32 dp_ratio = 1.0f;
+    f32 pixel_aspect = 1.0f;
+    f32 body_font_px = 18.0f;
+    f32 heading_font_px = 24.0f;
+    f32 caption_font_px = 14.0f;
+};
+
+[[nodiscard]] ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32 platform_dpi_scale,
+                                                       LayoutDensityStyle density, f32 user_ui_scale = 1.0f) noexcept;
+
 [[nodiscard]] f32 ComputeWcagRelativeLuminance(Vec3 srgb) noexcept;
 [[nodiscard]] f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept;
 [[nodiscard]] ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept;

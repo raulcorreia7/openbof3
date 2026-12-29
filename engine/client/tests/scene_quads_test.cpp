@@ -1602,6 +1602,29 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         cont.NotifySceneWarp(PresentationPhase::Overworld, ContinuitySnapshot{.exposure_ev = -0.2f});
         CHECK((!cont.IsBlending() && cont.Current().exposure_ev == doctest::Approx(-0.2f)));
 
+        // Zero-loss continuity across Menu/Camp/Shop/Fishing/DualPageMenu/Substate transitions.
+        const ContinuitySnapshot rich_field{
+            .exposure_ev = 0.15f,
+            .ambient_scale = 0.92f,
+            .shadow_opacity = 0.85f,
+            .weather_intensity = 0.60f,
+            .aspect_ratio = 16.0f / 9.0f,
+            .water_intensity = 0.75f,
+            .grade_strength = 0.90f,
+        };
+        cont.NotifySceneWarp(PresentationPhase::Field, rich_field);
+        for (const PresentationPhase sub :
+             std::array{PresentationPhase::Menu, PresentationPhase::Camp, PresentationPhase::Shop,
+                        PresentationPhase::Fishing, PresentationPhase::DualPageMenu, PresentationPhase::Substate}) {
+            cont.BeginSubstatePreserve(sub);
+            const auto cur = cont.Step(0.05f);
+            CHECK((cont.ActivePhase() == sub && cur.shadow_opacity == doctest::Approx(rich_field.shadow_opacity) &&
+                   cur.ambient_scale == doctest::Approx(rich_field.ambient_scale) &&
+                   cur.water_intensity == doctest::Approx(rich_field.water_intensity) &&
+                   cur.weather_intensity == doctest::Approx(rich_field.weather_intensity) &&
+                   cur.grade_strength == doctest::Approx(rich_field.grade_strength)));
+        }
+
         CHECK((IsAudioHapticAligned(1000.0, 1015.0) && !IsAudioHapticAligned(1000.0, 1030.0)));
     }
 

@@ -158,10 +158,11 @@ void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
 
 } // namespace
 
-void TriggerAreaEncounter(SceneHost& host, const FieldMap& area) {
+void TriggerAreaEncounter(SceneHost& host, const FieldMap& area, Opt<u32> formation = {}) {
     std::vector<Enemy> foes{};
     if (!area.formations.empty()) {
-        const usize pick = PickWeightedFormation(area, host.Rng());
+        const usize pick =
+            formation && *formation < area.formations.size() ? *formation : PickWeightedFormation(area, host.Rng());
         for (const u32 idx : area.formations[pick]) {
             if (idx < area.units.size()) foes.push_back(area.units[idx]);
         }
@@ -191,7 +192,9 @@ void SceneHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
         if (npc_idx >= field.npc_states.size()) continue;
         auto& st = field.npc_states[npc_idx];
         const Placement* p = ResolvePlacement(area, st);
-        if (p == nullptr || p->waypoints.size() < 2u || p->speed <= 0.0f) continue;
+        if (p == nullptr || (!p->script_program.empty() && !st.script_state.ended) || p->waypoints.size() < 2u ||
+            p->speed <= 0.0f)
+            continue;
         if (st.pause_timer > 0.0f) {
             st.pause_timer = std::max(0.0f, st.pause_timer - dt_f);
             continue;
@@ -218,7 +221,11 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
     auto& actor_host = m_story_audio->actor_script_host;
     actor_host.party_position = field.controller.Leader().position;
     actor_host.leader_facing = field.controller.Leader().facing;
+    actor_host.vars = m_scenario_state.script_vars;
     actor_host.message_busy = field.dialogue_box.Active();
+    actor_host.window_busy = m_fade.active;
+    actor_host.xa_idle = m_scenario_state.xa_idle;
+    actor_host.party_slot_moving = std::ranges::any_of(field.party_move_mode, [](u8 mode) { return mode != 0u; });
     actor_host.prim_emitter = &m_render_subhost->scratch.emitter;
     for (const u32 npc_idx : field.script_npc_indices) {
         if (npc_idx >= field.npc_states.size()) continue;
@@ -227,18 +234,59 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
         const Placement* p = ResolvePlacement(area, st);
         if (p == nullptr || p->script_program.empty()) continue;
         actor_host.events.clear();
-        (void)script::ActorScriptVM::Step(p->script_program, st.script_state, actor_host);
-        st.position = Vec2{st.script_state.position.x, st.script_state.position.z};
-        st.facing_left = (st.script_state.direction >= kFacingLeftDirMin);
+        auto& actor = st.script_state;
+        actor.position.x = st.position.x;
+        actor.position.z = st.position.y;
+        actor.scenario_state = m_scenario_state.step;
+        (void)script::ActorScriptVM::Step(p->script_program, actor, actor_host);
+        m_scenario_state.script_vars = actor_host.vars;
+        if (actor.scenario_state != m_scenario_state.step) {
+            m_scenario_state.step = actor.scenario_state;
+            m_scene_step = m_story.step = actor.scenario_state;
+        }
+        st.position = Vec2{actor.position.x, actor.position.z};
         for (const auto& ev : actor_host.events) {
-            if (ev.kind == script::ActorScriptEvent::Kind::PlaySe) {
+            using Event = script::ActorScriptEvent::Kind;
+            using Action = story::ScenarioAction::Kind;
+            switch (ev.kind) {
+            case Event::CallAreaScript: {
+                const u8 facing = DispatchAreaScript(static_cast<u8>(ev.param_a));
+                actor_host.vars = m_scenario_state.script_vars;
+                if (facing < kFacingCount) actor.direction = facing;
+                break;
+            }
+            case Event::RunTalkScript:
+                if (!field.dialogue_box.Active() && ev.param_a < area.messages.size())
+                    OpenSimpleDialogue(field, m_hero_name, area.messages[ev.param_a]);
+                break;
+            case Event::PlaySe:
                 PlaySfxCue(static_cast<u8>(ev.param_a & kByteMask));
-            } else if (ev.kind == script::ActorScriptEvent::Kind::WarpArea) {
+                break;
+            case Event::PlayBgm:
+            case Event::StartXa:
+                (void)ExecuteSingleScenarioAction(
+                    {.kind = ev.kind == Event::PlayBgm ? Action::PlayBgm : Action::StartXa, .param_a = ev.param_a},
+                    &field);
+                break;
+            case Event::FadeOutBgm:
+                if (sdk::SupportsAudio(m_services) && m_services->audio->stop_music != nullptr &&
+                    m_services->audio->stop_music(m_services->host, ev.param_a))
+                    m_active_music_track = 0u;
+                break;
+            case Event::CameraScroll:
+                field.controller.Camera().SnapCut(ev.target_pos);
+                break;
+            case Event::WarpArea: {
                 const u16 dst = static_cast<u16>(ev.param_a);
                 BeginFieldWarpFade(dst, std::format("area{:03d}", dst), ev.target_pos, false);
                 return;
             }
+            default:
+                break;
+            }
         }
+        st.facing_left = actor.direction >= kFacingLeftDirMin;
+        if (field.dialogue_box.Active() || m_fade.active) return;
     }
 }
 
@@ -263,18 +311,20 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     const field::FieldTickReport report = field.controller.Tick(area, fi, m_runtime.Physics());
     if (report.leader_switched) SyncRosterOnLeaderSwitch(*this);
     if (!report.personal_hits.empty()) ApplyPersonalActionHits(*this, field, area, report.personal_hits);
+    if (field.dialogue_box.Active()) return;
     SyncPartyPosArray(field, false, fi.dash);
     StepNpcPatrols(field, area, fixed_dt);
 
     m_render_subhost->scratch.emitter.BeginFrame();
     StepFieldActorScripts(field, area);
-    if (!std::holds_alternative<FieldScene>(m_scene)) return;
+    if (!std::holds_alternative<FieldScene>(m_scene) || m_fade.active || field.dialogue_box.Active()) return;
     if (!IsDevRoomArea(field.area_id)) {
         StepFieldScenarioAndArea(field, pressed);
-        if (!std::holds_alternative<FieldScene>(m_scene)) return;
+        if (!std::holds_alternative<FieldScene>(m_scene) || m_fade.active || field.dialogue_box.Active()) return;
     }
 
     CheckFieldPortalsAndMusic(field, area);
+    if (m_fade.active || !std::holds_alternative<FieldScene>(m_scene)) return;
     if (!IsDevRoomArea(field.area_id) && report.swirl_completed && !area.units.empty() &&
         m_enhanced.encounter_rate_pct > 0) {
         constexpr u32 kFullEncounterRate = 100u;

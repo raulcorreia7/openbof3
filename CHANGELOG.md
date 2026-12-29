@@ -14,6 +14,26 @@ releases use SemVer prerelease tags and sections here.
 
 ### Added
 
+- **Full Breath of Fire III gameplay parity**
+  - Completed full native gameplay support across all 35 boss encounters, all 20 story scenarios and
+    5 scene effects, all 124 battle spells, all 202 area scripts and puzzles, Fairy Village,
+    Fishing, all 17 Masters, shops, inns, camp menus, and the world map.
+  - Added the `spell_sandbox` developer command to preview any spell live against real encounters
+    and formations.
+- **General sprite composition and override packs**
+  - Expanded sprite extension packs (schema 1 and 2) to support attaching, replacing, or hiding
+    sprite parts with multi-frame animation, flip-aware sub-pixel anchoring, behind/front/overlay
+    layering, material inheritance, and optional Luau animation hooks.
+- **Unlimited modding and scripting**
+  - Removed artificial size, entry-count, and storage limits on mod `.zip` archives, manifests,
+    asset overrides, localization tables, and Luau mod saves while keeping path-traversal and
+    corrupt-archive protection intact.
+- **Visual and UI polish**
+  - Added 8 selectable occlusion reveal styles (defaulting to a solid backlit rim), subtle wind
+    wisps and sunlit dust motes, cleaner character sprite edges in modern modes, softer ocean-water
+    cloud shadows, and cleaner Holy and status spell effects.
+  - Enforced single-authority overlay rendering so modern overlay UIs never stack over native menus
+    and stay completely bypassed in Vanilla and Classic modes.
 - **Pluggable startup asset post-processing pipeline (`engine/core/cook/`)**
   - Added generic `IGameAssetExtractor`, `IAssetPostProcessor`, and `StartupAssetCooker` with
     content-addressed SHA-256 keys, incremental per-stage invalidation, sub-100ms warm-boot fast

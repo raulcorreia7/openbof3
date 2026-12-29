@@ -1,6 +1,9 @@
+#include <bof3/systems/core/dispatch_table.hpp>
+
 #include "camp_menu_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 
 namespace bof3::menu {
@@ -292,6 +295,12 @@ CampMenuResult CampMenu::TickConfig(u32 repeated, u32 pressed, CampMenuBindings&
         }
         return CampMenuResult::Active;
     }
+    if ((pressed & sdk::kInputMenu) != 0u) {
+        // Retail Menu_ConfigChooseHeader default reset (menu/start/08/menu_config.c).
+        *bindings.config = CampMenuConfig{};
+        m_status = "Config reset to defaults.";
+        return CampMenuResult::Active;
+    }
     const bool step_left = (pressed & sdk::kInputLeft) != 0u;
     const bool step_right = (pressed & (sdk::kInputRight | sdk::kInputConfirm)) != 0u;
     if (!step_left && !step_right) return CampMenuResult::Active;
@@ -366,34 +375,33 @@ CampMenuResult CampMenu::Tick(u32 repeated, u32 pressed, CampMenuBindings& bindi
     else if ((pressed & sdk::kInputConfirm) != 0u)
         m_last_sfx = CampMenuSfx::Confirm;
 
-    CampMenuResult res = CampMenuResult::Active;
-    switch (m_tab) {
-    case CampMenuTab::Item:
-        TickItem(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Equip:
-        TickEquip(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Magic:
-        res = TickMagic(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Status:
-        StepStatusMemberCursor(repeated, bindings.roster, m_member_index);
-        break;
-    case CampMenuTab::Formation:
-        TickFormation(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Skill:
-        TickSkill(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Config:
-        res = TickConfig(repeated, pressed, bindings);
-        break;
-    case CampMenuTab::Count:
-        break;
-    }
+    struct CampTickCtx {
+        CampMenu* self = nullptr;
+        u32 repeated = 0u;
+        u32 pressed = 0u;
+        CampMenuBindings* bindings = nullptr;
+        CampMenuResult result = CampMenuResult::Active;
+    };
+    using CampTabHandler = void (*)(CampTickCtx&);
+    constexpr std::array<CampTabHandler, kTabCount> kTabHandlers{{
+        [](CampTickCtx& c) { c.self->TickItem(c.repeated, c.pressed, *c.bindings); },
+        [](CampTickCtx& c) { c.self->TickEquip(c.repeated, c.pressed, *c.bindings); },
+        [](CampTickCtx& c) { c.result = c.self->TickMagic(c.repeated, c.pressed, *c.bindings); },
+        [](CampTickCtx& c) { StepStatusMemberCursor(c.repeated, c.bindings->roster, c.self->m_member_index); },
+        [](CampTickCtx& c) { c.self->TickFormation(c.repeated, c.pressed, *c.bindings); },
+        [](CampTickCtx& c) { c.self->TickSkill(c.repeated, c.pressed, *c.bindings); },
+        [](CampTickCtx& c) { c.result = c.self->TickConfig(c.repeated, c.pressed, *c.bindings); },
+    }};
+    CampTickCtx ctx{
+        .self = this,
+        .repeated = repeated,
+        .pressed = pressed,
+        .bindings = &bindings,
+        .result = CampMenuResult::Active,
+    };
+    (void)DispatchByteFrom(kTabHandlers, 0u, static_cast<usize>(m_tab), ctx);
     RecordMemory(bindings);
-    return res;
+    return ctx.result;
 }
 
 } // namespace bof3::menu

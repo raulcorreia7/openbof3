@@ -1,7 +1,9 @@
+#include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
 #include <bof3/systems/field/shop_controller.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <format>
 #include <limits>
@@ -18,20 +20,105 @@ constexpr u32 kInitialCasinoCoins = 100u;
 constexpr u32 kMaxFairyRollStat = 4u;
 constexpr u32 kDefaultExpStatBonus = 10u;
 constexpr u32 kExpStatWeight = 4u;
-constexpr u32 kExpBaseDaytrip = 65u;
-constexpr u32 kExpBaseNearby = 55u;
-constexpr u32 kExpBaseDistant = 20u;
+constexpr u32 kExpBaseDaytrip = 65u; // FAIRY_EXPLORE_SUCCESS_NEAR (commu00_00.h)
+constexpr u32 kExpBaseNearby = 55u;  // FAIRY_EXPLORE_SUCCESS_MIDDLE (commu00_00.h)
+constexpr u32 kExpBaseDistant = 15u; // FAIRY_EXPLORE_SUCCESS_FAR (commu00_00.h)
 constexpr u32 kExpMaxChance = 95u;
+constexpr u32 kRetailHuntBaseBonus = 3u; // Fairy_UpdateFoodStock: stat + 3
+constexpr u32 kRetailFoodStockCap = 99u;
 constexpr f32 kMinEnergy = 0.1f;
 constexpr f32 kHuntDrain = 0.02f;
 constexpr f32 kWorkDrain = 0.03f;
 constexpr f32 kIdleRecover = 0.04f;
-constexpr u32 kBuildCultureStep = 25u;
 constexpr u32 kRoomWorkDiv = 4u;
 constexpr u32 kMaxRejectionRetries = 64u;
 constexpr u32 kMaxGrowBatch = 256u;
 constexpr u32 kMaxStepTicks = 4096u;
 constexpr usize kMaxActiveExpeditions = 64u;
+constexpr usize kCultureThresholdCount = 7u;
+constexpr usize kFairyJobDispatchSlots = 12u;
+
+// Retail g_FairyVillage.culture_threshold (commu00/00/fairy_events.c).
+constexpr std::array<u32, kCultureThresholdCount> kCultureThresholds{{15u, 18u, 21u, 24u, 27u, 30u, 40u}};
+
+[[nodiscard]] u32 CultureThresholdFor(u32 culture) noexcept {
+    const usize idx = std::min<usize>(culture, kCultureThresholdCount - 1u);
+    return kCultureThresholds[idx];
+}
+
+struct FairyTickState {
+    FairyRecord* fairy = nullptr;
+    u32* food_stock = nullptr;
+    u32* uncleared_lots = nullptr;
+    u32* build_progress = nullptr;
+    u32* culture = nullptr;
+    bool vanilla_cap = false;
+};
+
+using FairyJobHandler = void (*)(FairyTickState&) noexcept;
+
+void StepJobIdle(FairyTickState& s) noexcept {
+    s.fairy->energy = std::min(1.0f, s.fairy->energy + kIdleRecover);
+}
+
+void StepJobRoomWork(FairyTickState& s) noexcept {
+    *s.culture += (static_cast<u32>(s.fairy->business) + static_cast<u32>(s.fairy->intelligence)) / kRoomWorkDiv;
+    s.fairy->energy = std::max(kMinEnergy, s.fairy->energy - kHuntDrain);
+}
+
+void StepJobHunt(FairyTickState& s) noexcept {
+    const u32 yield = static_cast<u32>(s.fairy->hunting) + kRetailHuntBaseBonus;
+    *s.food_stock += yield;
+    if (s.vanilla_cap && *s.food_stock > kRetailFoodStockCap) {
+        *s.food_stock = kRetailFoodStockCap;
+    }
+    s.fairy->energy = std::max(kMinEnergy, s.fairy->energy - kHuntDrain);
+}
+
+void StepJobClear(FairyTickState& s) noexcept {
+    if (*s.uncleared_lots > 0u) {
+        const u32 power = std::max<u32>(1u, s.fairy->strength);
+        *s.uncleared_lots -= std::min<u32>(*s.uncleared_lots, power);
+    }
+    s.fairy->energy = std::max(kMinEnergy, s.fairy->energy - kWorkDrain);
+}
+
+void StepJobBuild(FairyTickState& s) noexcept {
+    *s.build_progress += std::max<u32>(1u, s.fairy->strength);
+    const u32 threshold = CultureThresholdFor(*s.culture);
+    if (*s.build_progress >= threshold) {
+        *s.culture += *s.build_progress / threshold;
+        *s.build_progress %= threshold;
+    }
+    s.fairy->energy = std::max(kMinEnergy, s.fairy->energy - kWorkDrain);
+}
+
+void StepFairyJobTick(FairyRecord& f, u32& food_stock, u32& uncleared_lots, u32& build_progress, u32& culture,
+                      bool vanilla_cap) noexcept {
+    constexpr std::array<FairyJobHandler, kFairyJobDispatchSlots> kJobHandlers{{
+        StepJobIdle,     // 0: Idle
+        StepJobRoomWork, // 1: RoomWork
+        StepJobRoomWork, // 2..8: room slots 2..8
+        StepJobRoomWork,
+        StepJobRoomWork,
+        StepJobRoomWork,
+        StepJobRoomWork,
+        StepJobRoomWork,
+        StepJobRoomWork,
+        StepJobHunt,  // 9: Hunt
+        StepJobClear, // 10: Clear
+        StepJobBuild, // 11: Build
+    }};
+    FairyTickState state{
+        .fairy = &f,
+        .food_stock = &food_stock,
+        .uncleared_lots = &uncleared_lots,
+        .build_progress = &build_progress,
+        .culture = &culture,
+        .vanilla_cap = vanilla_cap,
+    };
+    (void)DispatchByteFrom(kJobHandlers, 0u, static_cast<usize>(f.job), state);
+}
 
 [[nodiscard]] u32 ParseU32(StrView text, u32 fallback) noexcept {
     u32 out = fallback;
@@ -69,37 +156,6 @@ void HydrateFairiesAndExpeditions(const sim::PrototypeDb& db, std::vector<FairyR
     std::ranges::sort(roster, {}, &FairyRecord::id);
     std::ranges::sort(exp_rows, {}, [](const auto& p) { return p.first; });
     for (auto& [tier, loot] : exp_rows) expedition_tables.push_back(std::move(loot));
-}
-
-void StepFairyJobTick(FairyRecord& f, u32& food_stock, u32& uncleared_lots, u32& build_progress,
-                      u32& culture) noexcept {
-    switch (f.job) {
-    case FairyJob::Hunt:
-        food_stock += std::max<u32>(1u, f.hunting);
-        f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
-        break;
-    case FairyJob::Clear:
-        if (uncleared_lots > 0u) {
-            uncleared_lots -= std::min<u32>(uncleared_lots, std::max<u32>(1u, f.strength));
-        }
-        f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
-        break;
-    case FairyJob::Build:
-        build_progress += std::max<u32>(1u, f.strength);
-        if (build_progress >= kBuildCultureStep) {
-            culture += build_progress / kBuildCultureStep;
-            build_progress %= kBuildCultureStep;
-        }
-        f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
-        break;
-    case FairyJob::RoomWork:
-        culture += (f.business + f.intelligence) / kRoomWorkDiv;
-        f.energy = std::max(kMinEnergy, f.energy - kHuntDrain);
-        break;
-    case FairyJob::Idle:
-        f.energy = std::min(1.0f, f.energy + kIdleRecover);
-        break;
-    }
 }
 
 } // namespace
@@ -327,7 +383,7 @@ void FairyVillageController::StepTicks(u32 ticks, party::Inventory* inventory) {
     const u32 bounded_ticks = std::min(ticks, kMaxStepTicks);
     for (u32 t = 0u; t < bounded_ticks; ++t) {
         for (auto& f : m_roster) {
-            StepFairyJobTick(f, m_food_stock, m_uncleared_lots, m_build_progress, m_culture);
+            StepFairyJobTick(f, m_food_stock, m_uncleared_lots, m_build_progress, m_culture, m_vanilla_cap);
         }
         for (auto& order : m_copy_orders) {
             if (!order.ready && order.ticks_remaining > 0u) {

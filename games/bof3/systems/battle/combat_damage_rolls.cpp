@@ -12,8 +12,6 @@ namespace bof3::battle {
 using namespace ::core::literals;
 namespace {
 
-constexpr i64 kVanillaDamageCap = 9999;
-constexpr i32 kPhysicalCritBasePct = 6;
 constexpr i32 kLuckyCritBonusPct = 3;
 constexpr i32 kMaxRetailStat = 32767;
 constexpr i64 kMaxRetailInt = 65535;
@@ -72,12 +70,6 @@ constexpr std::array<FormationLayout3D, kFormationCount> kFormations{{
     {.offset_x = {-1.2f, -0.4f, 0.8f}, .offset_z = {0.0f, 0.8f, -1.0f}, .target_weights = {8u, 5u, 3u}},
 }};
 
-[[nodiscard]] i64 ClampDamage(i64 dmg, bool vanilla_caps) noexcept {
-    if (dmg == 0) return 0;
-    if (dmg < 0) return vanilla_caps ? std::max(dmg, -kVanillaDamageCap) : dmg;
-    return vanilla_caps ? std::min(dmg, kVanillaDamageCap) : dmg;
-}
-
 [[nodiscard]] i32 ElementModPercent(u16 elements, const ElementalAffinity* aff) noexcept {
     if (aff == nullptr || (elements & kBattleElementMask) == 0u) return kPercentFullI32;
     std::array<u8, kElementRankCount> ranks{};
@@ -126,8 +118,9 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
     i64 count = 0;
     for (const BattlerId id : team) {
         const BattleActor* actor = roster.Find(id);
-        if (actor == nullptr || !actor->vitals.Alive()) continue;
-        sum += actor->stats.agility;
+        if (actor == nullptr || !actor->vitals.Alive() || actor->combatant.escaped || actor->flags.fused_into_dragon)
+            continue;
+        sum = SaturatingAdd(sum, actor->stats.agility);
         ++count;
     }
     return count > 0 ? (sum / count) : kDefaultAgility;
@@ -136,14 +129,14 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
 [[nodiscard]] bool TeamLowHp(const BattleRoster& roster, Span<const BattlerId> team) noexcept {
     return std::ranges::any_of(team, [&roster](BattlerId id) {
         const BattleActor* actor = roster.Find(id);
-        return actor != nullptr && actor->vitals.Alive() &&
-               actor->vitals.hp * kLowHpThresholdDiv <= actor->stats.max_hp;
+        return actor != nullptr && actor->vitals.Alive() && !actor->combatant.escaped &&
+               !actor->flags.fused_into_dragon && actor->vitals.hp <= actor->stats.max_hp / kLowHpThresholdDiv;
     });
 }
 
 [[nodiscard]] i32 ResolvePhysicalCritChance(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                             bool target_is_ally, const CombatOptions& opts) noexcept {
-    const i32 base_crit = std::max(kPhysicalCritBasePct, ::core::math::RoundI32(atk.crit_rate));
+    const i32 base_crit = std::clamp(::core::math::RoundI32(atk.crit_rate), 0, kPercentFullI32);
     const i32 rng_bonus = opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0;
     if (opts.scaling != nullptr && opts.scaling->IsActive()) {
         return extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility,
@@ -178,22 +171,34 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
 [[nodiscard]] i64 RollPhysicalDamageUnlocked(const party::ResolvedAttributes& atk, const party::ResolvedAttributes& def,
                                              bool charging, bool guarding, FormationId formation, bool target_is_ally,
                                              const CombatFlags& atk_flags, const CombatFlags& def_flags,
-                                             const CombatOptions& opts, sim::DeterministicRng& rng,
-                                             bool& out_crit) noexcept {
+                                             const CombatOptions& opts, sim::DeterministicRng& rng, bool& out_crit,
+                                             u32 party_defense, u16 target_status, i32 low_roll) noexcept {
     constexpr i64 kMultDenom = 256;
-    constexpr i64 kDefenseMitigationDiv = 2;
-    const i64 pwr = std::max<i64>(1, atk.power);
-    const i64 def_val = atk_flags.skip_def_reduction ? 0 : std::max<i64>(0, def.defense / kDefenseMitigationDiv);
-    i64 dmg = std::max<i64>(1, pwr - def_val);
+    const i64 power = std::max<i64>(1, atk.power);
+    const i64 defense = target_is_ally ? party_defense : std::max<i64>(0, def.defense);
+    const i64 base = atk_flags.skip_def_reduction ? power : power - defense;
+    i64 dmg = SaturatingAdd(std::max<i64>(0, base), low_roll);
+    if (target_is_ally) {
+        const auto band = opts.fixes && opts.fixes->fix_enemy_chip_band && base < 0
+                              ? std::min(static_cast<usize>(-base / 5), kRetailDamageBandDivisors.size() - 1u)
+                              : 0u;
+        const i64 divisor = kRetailDamageBandDivisors[band];
+        const i64 style = rng.RangeI32(0, kMaxRandomStyle) + 2;
+        const i64 level = std::max<i64>(1, atk.level);
+        dmg = SaturatingAdd(dmg, level / divisor * style + level % divisor * style / divisor);
+    }
     const i64 mult = kRetailPhysicalMultipliers[rng.Index(kRetailPhysicalMultipliers.size())];
-    dmg = std::max<i64>(1, (dmg * mult) / kMultDenom);
-    if (charging) dmg *= 2;
+    dmg = SaturatingAdd(SaturatingMul(dmg / kMultDenom, mult), (dmg % kMultDenom * mult + kMultDenom / 2) / kMultDenom);
+    if (atk_flags.demon_weapon && def_flags.demon_target) dmg = SaturatingMul(dmg, 2);
+    if (atk_flags.dragon_weapon && def_flags.dragon_target) dmg = SaturatingMul(dmg, 2);
+    if (charging) dmg = SaturatingMul(dmg, 2);
     const i32 crit_pct = ResolvePhysicalCritChance(atk, def, target_is_ally, opts);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
-        dmg += std::max<i64>(1, pwr / kCritBonusDiv);
+        dmg = SaturatingAdd(SaturatingMul(dmg, 2), SaturatingAdd(power, low_roll) / kCritBonusDiv);
         out_crit = true;
     }
     if (target_is_ally && formation == FormationId::Defense) dmg -= dmg / kCritBonusDiv;
+    if ((target_status & kBattleStatusPoisoned) != 0u) dmg -= dmg / kCritBonusDiv;
     if (guarding) dmg = std::max<i64>(1, dmg / 2);
     if (def_flags.damage_immune) return 0;
     return ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
@@ -211,11 +216,12 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
 [[nodiscard]] i64 ApplyFocusPowerModifier(i64 base_power, bool target_is_ally, const CombatFlags& atk_flags,
                                           const CombatOptions& opts) noexcept {
     if (!atk_flags.power_boost || atk_flags.focus_counter == 0u) return base_power;
-    const i64 bonus = (base_power * static_cast<i64>(atk_flags.focus_counter)) / 2;
+    const i64 stacks = atk_flags.focus_counter;
+    const i64 bonus = SaturatingAdd(SaturatingMul(base_power / 2, stacks), base_power % 2 * stacks / 2);
     const bool fix_enemy_focus = opts.fixes != nullptr && opts.fixes->fix_enemy_focus_stack;
     // Retail bug in Battle_CalcDamage: enemy Focus overwrites power instead of adding.
     if (target_is_ally && !fix_enemy_focus) return std::max<i64>(1, bonus);
-    return base_power + bonus;
+    return SaturatingAdd(base_power, bonus);
 }
 
 [[nodiscard]] i32 RollRetailBasePhysicalDamage(const BattleDamage& damage_rules, i32 raw_power, i32 raw_def,
@@ -293,7 +299,7 @@ ItemEffectKind CombatResolver::ClassifyBattleItem(const Item& item) noexcept {
 i64 CombatResolver::DivideExperienceAmongSurvivors(i64 total_xp, usize survivor_count) noexcept {
     if (total_xp <= 0 || survivor_count == 0u) return 0;
     const auto count = static_cast<i64>(survivor_count);
-    return (total_xp + count - 1) / count;
+    return total_xp / count + (total_xp % count != 0);
 }
 
 bool CombatResolver::TargetIsUndead(const BattleRoster& roster, BattlerId target) noexcept {
@@ -307,16 +313,19 @@ void CombatResolver::ApplyDamageAndEvents(BattleRoster& roster, BattlerId attack
                                           bool& out_fainted) {
     out_fainted = false;
     const bool healed = signed_delta < 0;
-    const i64 mag = signed_delta < 0 ? -signed_delta : signed_delta;
+    const i64 mag = healed ? SaturatingMul(signed_delta, -1) : signed_delta;
     BattleActor* def = roster.Find(defender);
     if (!missed && def != nullptr) {
         const i64 max_hp = def->stats.max_hp > 0 ? def->stats.max_hp : def->vitals.hp;
         if (healed) {
-            def->vitals.hp = std::min(max_hp, def->vitals.hp + mag);
+            def->vitals.hp = std::min(max_hp, SaturatingAdd(def->vitals.hp, mag));
         } else {
             const bool was_alive = def->vitals.Alive();
             def->vitals.hp = std::max<i64>(0, def->vitals.hp - mag);
-            if (was_alive && !def->vitals.Alive()) out_fainted = true;
+            if (was_alive && !def->vitals.Alive() && def->active_dragon.active) {
+                (void)StepDragonUpkeep(roster, defender, 0, {});
+            }
+            out_fainted = was_alive && !def->vitals.Alive();
         }
     }
     if (bus != nullptr) {
@@ -342,13 +351,15 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
                                        sim::DeterministicRng& rng, bool& out_crit) const noexcept {
     out_crit = false;
     const i32 low_roll = rng.RangeI32(0, 1);
-    if (!opts.vanilla_caps &&
-        (atk.power > kMaxRetailStat || def.defense > kMaxRetailStat || atk.level > kMaxRetailStat)) {
-        return RollPhysicalDamageUnlocked(atk, def, charging, guarding, formation, target_is_ally, atk_flags, def_flags,
-                                          opts, rng, out_crit);
+    const i64 effective_power = ApplyFocusPowerModifier(atk.power, target_is_ally, atk_flags, opts);
+    if (!opts.vanilla_caps && (effective_power > kMaxRetailStat || def.defense > kMaxRetailStat ||
+                               atk.level > kMaxRetailStat || party_defense > kMaxRetailInt)) {
+        auto boosted = atk;
+        boosted.power = effective_power;
+        return RollPhysicalDamageUnlocked(boosted, def, charging, guarding, formation, target_is_ally, atk_flags,
+                                          def_flags, opts, rng, out_crit, party_defense, target_status, low_roll);
     }
 
-    const i64 effective_power = ApplyFocusPowerModifier(atk.power, target_is_ally, atk_flags, opts);
     const i32 raw_power = ::core::ClampTo<i32>(effective_power, i64{1}, i64{kMaxRetailStat});
     const i32 raw_def = ::core::ClampTo<i32>(def.defense, i64{0}, i64{kMaxRetailStat});
     const BattleDamage& damage_rules = m_formulas.damage;
@@ -394,7 +405,7 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
         dmg = m_formulas.normal_damage_modifier.Modulate(dmg);
     }
     const i64 scaled = ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
-    return ClampDamage(scaled, opts.vanilla_caps);
+    return extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampDamage(scaled);
 }
 
 i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_int, u16 elements,
@@ -409,23 +420,25 @@ i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_i
     const i64 eff_target_int =
         opts.vanilla_caps ? std::clamp<i64>(target_int, 0, kMaxRetailInt) : std::max<i64>(0, target_int);
 
-    const f64 scaled = static_cast<f64>(clamped_power) * static_cast<f64>(eff_caster_int + kMagicScaleUnit);
-    i64 damage = ::core::math::RoundI64(scaled);
+    i64 damage = SaturatingMul(clamped_power, SaturatingAdd(eff_caster_int, kMagicScaleUnit));
+    const auto scale = [](i64 amount, i64 factor, i64 divisor) {
+        return SaturatingAdd(SaturatingMul(amount / divisor, factor), amount % divisor * factor / divisor);
+    };
 
     const i64 mdef_mult = std::max<i64>(kMagicDefMinPct, kPercentFull - (eff_target_int / kMagicDefDivisor));
-    damage = (damage * mdef_mult) / kPercentFull;
+    damage = scale(damage, mdef_mult, kPercentFull);
 
     const i32 elem_mod = ElementModPercent(elements, affinity);
-    damage = (damage * elem_mod) / kPercentFull;
+    damage = scale(damage, elem_mod, kPercentFull);
 
     const i64 rate = kRetailMagicRates[rng.Index(kRetailMagicRates.size())];
-    damage = (damage * rate) / kMagicRateDivisor;
+    damage = scale(damage, rate, kMagicRateDivisor);
 
     if (target_is_ally && formation == FormationId::Defense && damage > 0) damage -= damage >> 2;
     if (guarding && damage > 0) damage /= 2;
     if (elem_mod > 0 && damage == 0) damage = 1;
     if (fix_mdef && elem_mod < 0 && damage >= 0) damage = -1;
-    return ClampDamage(damage, opts.vanilla_caps);
+    return extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampDamage(damage);
 }
 
 bool CombatResolver::RollStatusHit(i64 caster_int, i64 target_int, u8 status_resist_rank,
@@ -462,9 +475,10 @@ bool CombatResolver::RollPilferSuccess(i64 attacker_agi, i64 defender_agi, u8 st
                                        sim::DeterministicRng& rng) noexcept {
     if (steal_rate_rank == 0u) return false;
     const usize idx = std::min<usize>(steal_rate_rank, kPilferOddsScale.size() - 1u);
-    const i32 threshold = kPilferOddsScale[idx] * PilferAgiScale(attacker_agi - defender_agi);
+    const i64 difference = std::max<i64>(0, attacker_agi) - std::max<i64>(0, defender_agi);
+    const i32 threshold = kPilferOddsScale[idx] * PilferAgiScale(difference);
     if (threshold <= 0) return false;
-    const i32 roll = static_cast<i32>(rng.NextU32() & kPilferByteMask);
+    const i32 roll = rng.RangeI32(0, static_cast<i32>(kPilferByteMask));
     return roll < threshold;
 }
 

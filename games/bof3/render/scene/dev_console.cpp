@@ -203,10 +203,10 @@ struct CmdContext {
 };
 
 bool CmdHelp(const CmdContext& c) {
-    return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
-                   "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
-                   "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla "
-                   "achievements dev_room exit_dev_room devroom area_script");
+    return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle spell_sandbox "
+                   "enter_world_map enter_fishing enter_fairy_village warp precision difficulty dragon_tier "
+                   "party_limit party_swap sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave "
+                   "boss_hp_bar vanilla achievements dev_room exit_dev_room devroom area_script");
 }
 
 bool CmdTrace(const CmdContext& c) {
@@ -368,6 +368,65 @@ bool CmdEnterBattle(const CmdContext& c) {
     return c.Reply("ok: Battle");
 }
 
+bool CmdSpellSandbox(const CmdContext& c) {
+    StrView r = c.rest;
+    const auto spell_opt = ParseU32(NextToken(r));
+    if (!spell_opt.has_value() || *spell_opt == 0u) {
+        return c.Reply("refused: usage spell_sandbox <spell_id> [encounter_id]");
+    }
+    constexpr u16 kDefaultSandboxEncounterId = 36u;
+    constexpr i32 kSandboxFoeHp = 9999;
+    constexpr i32 kSandboxFoePwr = 18;
+    constexpr i32 kSandboxFoeDef = 10;
+    constexpr i32 kSandboxFoeAgl = 10;
+    const u16 enc = static_cast<u16>(ParseU32(NextToken(r)).value_or(kDefaultSandboxEncounterId));
+    std::vector<Enemy> foes{};
+    const FieldMap* area = c.host.CurrentArea();
+    if (area != nullptr && !area->units.empty()) {
+        Enemy foe = area->units.front();
+        foe.hp = std::max(foe.hp, kSandboxFoeHp);
+        foes.push_back(std::move(foe));
+    } else {
+        Enemy foe{};
+        foe.id = enc;
+        foe.name = enc == kDefaultSandboxEncounterId ? "Angler" : "Target";
+        foe.hp = kSandboxFoeHp;
+        foe.pwr = kSandboxFoePwr;
+        foe.def = kSandboxFoeDef;
+        foe.agl = kSandboxFoeAgl;
+        foes.push_back(std::move(foe));
+    }
+    c.host.EnterBattle(enc, foes, true);
+    if (auto* battle = std::get_if<BattleScene>(&c.host.ActiveScene());
+        battle != nullptr && !battle->allies.empty() && !battle->enemies.empty()) {
+        constexpr i64 kSandboxAllyHp = 10000;
+        constexpr i64 kSandboxAllyAp = 1000;
+        constexpr i64 kSandboxAllyAgl = 255;
+        for (const BattlerId ally_id : battle->allies) {
+            if (auto* ally = battle->roster.Find(ally_id); ally != nullptr) {
+                ally->stats.max_hp = std::max(ally->stats.max_hp, kSandboxAllyHp);
+                ally->vitals.hp = ally->stats.max_hp;
+                ally->stats.max_ap = std::max(ally->stats.max_ap, kSandboxAllyAp);
+                ally->vitals.ap = ally->stats.max_ap;
+                ally->stats.agility = std::max(ally->stats.agility, kSandboxAllyAgl);
+            }
+        }
+        battle->committed.clear();
+        battle->committed.emplace_back(
+            battle->allies.front(),
+            CommandChoice{.kind = ActionKind::Ability, .action_id = *spell_opt, .target = battle->enemies.front()});
+        battle->phase = BattlePhase::Execute;
+        battle->round_initialized = false;
+        battle->exec_actor = kInvalidBattlerId;
+        battle->exec_target = kInvalidBattlerId;
+        battle->exec_turn_ticks = 0u;
+        battle->execute_elapsed_ticks = 0u;
+        battle->execute_effects_triggered = false;
+        battle->banner = std::format("Spell Sandbox #{:03d}", *spell_opt);
+    }
+    return c.Reply(std::format("ok: spell_sandbox spell={} encounter={}", *spell_opt, enc));
+}
+
 bool CmdDifficulty(const CmdContext& c) {
     StrView r = c.rest;
     const StrView mode = NextToken(r);
@@ -462,7 +521,7 @@ struct DevCommandEntry {
     bool (*fn)(const CmdContext&);
 };
 
-constexpr std::array<DevCommandEntry, 33> kDevCommands{{
+constexpr std::array<DevCommandEntry, 34> kDevCommands{{
     {"help", &CmdHelp},
     {"trace", &CmdTrace},
     {"status", &CmdStatus},
@@ -510,6 +569,7 @@ constexpr std::array<DevCommandEntry, 33> kDevCommands{{
      }},
     {"open_dialogue", &CmdOpenDialogue},
     {"enter_battle", &CmdEnterBattle},
+    {"spell_sandbox", &CmdSpellSandbox},
 }};
 
 } // namespace

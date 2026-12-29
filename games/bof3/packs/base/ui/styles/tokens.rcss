@@ -90,8 +90,33 @@
     --color-fallback: #8f9bb3ff;
     --color-affix: #9b59b6ff;
     --color-diff: #2ec4b6ff;
-    --color-disabled: #5c6678ff;
+    --color-disabled: #7b88a1ff;
+
+    /* Okabe-Ito colorblind-safe status pairing tokens. */
+    --color-status-buff: #56b4e9ff;
+    --color-status-heal: #009e73ff;
+    --color-status-warn: #e69f00ff;
+    --color-status-danger: #d55e00ff;
+    --color-status-ailment: #cc79a7ff;
 
     --opacity-dim: 0.65;
     --opacity-full: 1.0;
+}
+
+.high-contrast-aaa {
+    --color-bg-backdrop: #000000f2;
+    --color-surface: #05070dff;
+    --color-surface-alt: #0d1220ff;
+    --color-border-outer: #ffffffff;
+    --color-border-inner: #a8c7ffff;
+    --color-text: #ffffffff;
+    --color-text-muted: #e6ecf8ff;
+    --color-focus: #ffff00ff;
+    --color-disabled: #b0bdd6ff;
+}
+
+.reduced-motion,
+.reduced-motion * {
+    transition: none;
+    animation: none;
 }

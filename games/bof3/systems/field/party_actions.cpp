@@ -2,6 +2,7 @@
 #include <bof3/systems/field/block_motion.hpp>
 #include <bof3/systems/field/controller.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <utility>
@@ -11,10 +12,7 @@ namespace {
 
 constexpr u8 kFacingMask = 7u;
 constexpr u32 kSpinSwitchFrames = 4u;
-constexpr u32 kSwitchCameraSpeed = 2u;
-constexpr i32 kSwitchMaxStepHeight = 64;
 constexpr f32 kCellFractionPerTickBase = 1.0f / 16.0f;
-constexpr f32 kPersonalProbeRadiusSq = 2.25f;
 
 constexpr std::array<Vec2, 8> kFacingDirVec{{
     {-1.0f, -1.0f},
@@ -59,7 +57,11 @@ void FieldController::StepLeaderSwitch() {
             }
             m_party[m_party_count - 1u] = old_leader;
             m_party[0].position = old_leader.position;
+            m_party[0].position_precise = old_leader.position_precise;
+            m_party[0].height_fixed = old_leader.height_fixed;
+            m_party[0].heading_rad = old_leader.heading_rad;
             m_party[0].facing = old_leader.facing;
+            ResetFollowerTrail();
             m_camera.SnapCut(m_party[0].position);
         }
         m_switch_timer = kSpinSwitchFrames;
@@ -75,8 +77,6 @@ void FieldController::StepLeaderSwitch() {
             m_switch_active = false;
         }
     }
-    (void)kSwitchCameraSpeed;
-    (void)kSwitchMaxStepHeight;
 }
 
 void FieldController::StepJump(const FieldMap& area) {
@@ -109,9 +109,21 @@ void FieldController::StepJump(const FieldMap& area) {
             [](void* raw, bool drop, u32 rem) {
                 auto* c = static_cast<JumpContext*>(raw);
                 if (c == nullptr || c->ctrl == nullptr) return;
-                const Vec2 d = kFacingDirVec[c->ctrl->m_party[0].facing & kFacingMask];
-                c->ctrl->m_party[0].position.x += d.x * kCellFractionPerTickBase;
-                c->ctrl->m_party[0].position.z += d.y * kCellFractionPerTickBase;
+                auto& leader = c->ctrl->m_party[0];
+                const Vec2 dir = kFacingDirVec[leader.facing & kFacingMask];
+                if (!drop) {
+                    const Vec2 next = Vec2{leader.position.x, leader.position.z} + dir * kCellFractionPerTickBase;
+                    if (c->area && FieldController::ClassifyCellTerrain(*c->area, ::core::math::FloorI32(next.x),
+                                                                        ::core::math::FloorI32(next.y)) !=
+                                       WalkStep::Terrain::Wall) {
+                        leader.position.x = next.x;
+                        leader.position.z = next.y;
+                    }
+                    leader.height_fixed += c->ctrl->m_jump_vz;
+                    c->ctrl->m_jump_vz += c->ctrl->m_party_jump.rules.gravity;
+                    leader.position.y = static_cast<f32>(leader.height_fixed) / kTileHeightScale;
+                    leader.position_precise = DVec3{leader.position};
+                }
                 c->ctrl->m_jump_remaining = rem;
                 if (drop) c->ctrl->m_jump_phase = PartyJump::Phase::Fall;
             },
@@ -119,8 +131,8 @@ void FieldController::StepJump(const FieldMap& area) {
             [](void* raw) {
                 auto* c = static_cast<JumpContext*>(raw);
                 if (c == nullptr || c->ctrl == nullptr) return;
-                c->ctrl->m_jump_vz += c->ctrl->m_party_jump.rules.gravity;
                 c->ctrl->m_party[0].height_fixed += c->ctrl->m_jump_vz;
+                c->ctrl->m_jump_vz += c->ctrl->m_party_jump.rules.gravity;
                 const f32 wy = static_cast<f32>(c->ctrl->m_party[0].height_fixed) / static_cast<f32>(kTileHeightScale);
                 c->ctrl->m_party[0].position.y = wy;
                 c->ctrl->m_party[0].position_precise.y = static_cast<f64>(wy);
@@ -130,7 +142,8 @@ void FieldController::StepJump(const FieldMap& area) {
             if (c == nullptr || c->ctrl == nullptr || c->area == nullptr) return {0, 0, 0};
             const auto& pos = c->ctrl->m_party[0].position;
             const i32 floor = FieldController::SampleCellHeightFixed(*c->area, static_cast<i32>(std::floor(pos.x)),
-                                                                     static_cast<i32>(std::floor(pos.z)));
+                                                                     static_cast<i32>(std::floor(pos.z)),
+                                                                     c->ctrl->m_party[0].height_fixed);
             return {c->ctrl->m_party[0].height_fixed, floor, c->ctrl->m_jump_vz};
         },
         .land =
@@ -169,7 +182,11 @@ void FieldController::StepGather() {
     if (plan.action != PartyGather::Action::Wait) {
         m_party_gather.slot = plan.next;
         for (usize i = 1u; i < m_party_count; ++i) {
+            if (m_party_gather.mode == PartyGather::Mode::Ladder && i != plan.next - 1u) continue;
             m_party[i].position = m_party[0].position;
+            m_party[i].position_precise = m_party[0].position_precise;
+            m_party[i].height_fixed = m_party[0].height_fixed;
+            m_party[i].heading_rad = m_party[0].heading_rad;
             m_party[i].facing = m_party[0].facing;
         }
         if (plan.complete) {
@@ -184,38 +201,67 @@ std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(const F
     if (input.personal_action && !m_personal_actions.HasActive()) {
         m_personal_actions.Spawn(m_party[0].form, m_party[0].position, m_party[0].facing);
     }
-    const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
-    const Vec2 ahead_pos{m_party[0].position.x + dir_ahead.x, m_party[0].position.z + dir_ahead.y};
-    const i32 ahead_cx = static_cast<i32>(std::floor(ahead_pos.x));
-    const i32 ahead_cz = static_cast<i32>(std::floor(ahead_pos.y));
+    if (!m_personal_actions.HasActive()) return {};
+    const auto& entity = m_personal_actions.ActiveEntities().front();
+    const Vec3 point = entity.position + entity.velocity;
+    const Vec2 ahead_pos{point.x, point.z};
+    const bool projectile = entity.kind == PersonalEntityKind::MomoCannon;
+    if (!projectile && entity.forage_state.remaining != 1u)
+        return m_personal_actions.Tick(m_sim_rng, m_rock_collision, m_field_forage, {});
     i32 ahead_code = 0;
-    if (InAreaBounds(area, ahead_cx, ahead_cz)) {
-        const usize idx = static_cast<usize>(ahead_cz) * area.width + static_cast<usize>(ahead_cx);
-        if (idx < area.cell_codes.size()) {
-            ahead_code = static_cast<i32>(area.cell_codes[idx]);
-        }
+    const i32 x = ::core::math::FloorI32(point.x);
+    const i32 z = ::core::math::FloorI32(point.z);
+    const bool inside = InAreaBounds(area, x, z);
+    if (inside) {
+        const usize index = static_cast<usize>(z) * area.width + static_cast<usize>(x);
+        if (index < area.cell_codes.size()) ahead_code = area.cell_codes[index];
     }
-
+    if (projectile && (!inside || ClassifyCellTerrain(area, x, z) == WalkStep::Terrain::Wall ||
+                       SampleCellHeightFixed(area, x, z, m_party[0].height_fixed) >
+                           m_party[0].height_fixed + RockCollision::kProjectileHeightMargin)) {
+        m_personal_actions.Clear();
+        return {};
+    }
+    Vec2 target = ahead_pos;
+    if (entity.kind == PersonalEntityKind::RyuSlash || entity.kind == PersonalEntityKind::TeepoKick ||
+        entity.kind == PersonalEntityKind::PecoHeadbutt) {
+        FieldForage::Sweep(point.x, point.z, [&](f64 col, f64 row) {
+            const auto cx = static_cast<i32>(col);
+            const auto cz = static_cast<i32>(row);
+            if (!InAreaBounds(area, cx, cz)) return false;
+            const usize index = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+            if (index >= area.cell_codes.size()) return false;
+            const u8 code = area.cell_codes[index];
+            if (PersonalActionRules::ClassifyKickCell(code) == PersonalActionRules::KickCellKind::None) return false;
+            ahead_code = code;
+            target = Vec2{static_cast<f32>(col), static_cast<f32>(row)};
+            return true;
+        });
+    }
     PersonalActionProbeContext probe{.target_cell_code = ahead_code};
-    if (std::cmp_equal(ahead_code, BlockMotion::kBlockCode) &&
+    if (entity.kind == PersonalEntityKind::GarrPush && std::cmp_equal(ahead_code, BlockMotion::kBlockCode) &&
         TryPushRock(area, ahead_pos, m_party[0].facing, m_party[0].height_fixed)) {
         probe.has_pushable_rock = true;
     }
     for (const auto& p : area.placements) {
         const f32 dx = p.position.x - ahead_pos.x;
         const f32 dz = p.position.y - ahead_pos.y;
-        if ((dx * dx + dz * dz) > kPersonalProbeRadiusSq) continue;
+        const f32 reach = entity.radius + std::max(p.half_extent.x, p.half_extent.y);
+        if ((dx * dx + dz * dz) > reach * reach) continue;
         if (p.kind == PlacementKind::Chest) {
             probe.has_locked_chest = true;
         }
         if (p.blocks_walk && p.kind == PlacementKind::Actor) {
-            if (TryPushRock(area, p.position, m_party[0].facing, m_party[0].height_fixed)) {
+            if (entity.kind == PersonalEntityKind::GarrPush &&
+                TryPushRock(area, p.position, m_party[0].facing, m_party[0].height_fixed)) {
                 probe.has_pushable_rock = true;
             }
             probe.has_destructible_target = true;
         }
     }
-    return m_personal_actions.Tick(m_sim_rng, m_rock_collision, m_field_forage, probe);
+    auto hits = m_personal_actions.Tick(m_sim_rng, m_rock_collision, m_field_forage, probe);
+    for (auto& hit : hits) hit.hit_cell = target;
+    return hits;
 }
 
 } // namespace bof3::field

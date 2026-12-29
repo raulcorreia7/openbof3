@@ -10,6 +10,7 @@
 #include <bof3/systems/battle/damage.hpp>
 #include <bof3/systems/battle/damage_numbers_policy.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
+#include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/battle/flow.hpp>
 #include <bof3/systems/battle/party.hpp>
 #include <bof3/systems/battle/rewards.hpp>
@@ -42,13 +43,14 @@ struct FlowMember {
 };
 
 struct FlowBoundary {
-    u8 phase_step{}, phase_substep{1}, ui_step{}, ui_mode{}, panel_mode{}, selection{}, party_count{3};
+    u8 phase_step{}, phase_substep{1}, ui_step{}, ui_mode{}, panel_mode{}, selection{},
+        party_count{BattleSelection::kPartySlots};
     u8 options{}, result{}, event_flags{}, encounter{}, action_lock{}, area_draw_flags{}, bank_layout{};
     u8 emi_ready{1}, pad_pressed{}, window_idle{1}, snd_bgm_id{0xFF}, emi_stream_flags{0x20}, phase_mode{};
     u16 entry_substep{};
     u32 emi_reads{}, pad_reads{}, forms_cleared{}, effects_allocated{}, end_hooks{};
     u8 last_effect_id{}, last_bgm_action{}, last_bgm_flags{};
-    std::array<FlowMember, 3> members{};
+    std::array<FlowMember, BattleSelection::kPartySlots> members{};
     std::array<u8, 8> fatigue{};
 
     u64 PartyCount() const noexcept { return party_count; }
@@ -68,14 +70,16 @@ struct FlowBoundary {
     }
     bool WindowEffectIdle() const noexcept { return window_idle != 0u; }
     bool SlotBlocked(u64 i) const noexcept {
-        return i >= 3 || !members[i].in_use || (members[i].status & 0x4000u) != 0u;
+        return i >= members.size() || !members[i].in_use || (members[i].status & 0x4000u) != 0u;
     }
-    bool DragonFormAction(u64 i) const noexcept { return i < 3 && (members[i].action_flags & 3u) != 0u; }
-    bool FormEffectPlaying(u64 i) const noexcept { return i < 3 && (members[i].damage_flags & (1u << 13)) != 0u; }
-    bool MemberInUse(u64 i) const noexcept { return i < 3 && members[i].in_use; }
-    u16 MemberStatus(u64 i) const noexcept { return i < 3 ? members[i].status : 0u; }
-    u64 CharacterId(u64 i) const noexcept { return i < 3 ? members[i].character_id : 0u; }
-    u32 SavedFatigue(u64 i) const noexcept { return i < 3 ? fatigue[members[i].character_index] : 0u; }
+    bool DragonFormAction(u64 i) const noexcept { return i < members.size() && (members[i].action_flags & 3u) != 0u; }
+    bool FormEffectPlaying(u64 i) const noexcept {
+        return i < members.size() && (members[i].damage_flags & (1u << 13)) != 0u;
+    }
+    bool MemberInUse(u64 i) const noexcept { return i < members.size() && members[i].in_use; }
+    u16 MemberStatus(u64 i) const noexcept { return i < members.size() ? members[i].status : 0u; }
+    u64 CharacterId(u64 i) const noexcept { return i < members.size() ? members[i].character_id : 0u; }
+    u32 SavedFatigue(u64 i) const noexcept { return i < members.size() ? fatigue[members[i].character_index] : 0u; }
     u8 SndBgmId() const noexcept { return snd_bgm_id; }
 
     void SetSelection(u64 v) noexcept { selection = static_cast<u8>(v); }
@@ -238,14 +242,15 @@ TEST_CASE("BattleSelection, TurnVitals, TurnOrder, StatusFade, RoundEnd, TurnQue
           "BossRules") {
     BattleSelection sel{};
     REQUIRE(sel.Valid());
-    std::array<BattleSelection::Combatant, 3> party{{{true, 0, 0, 10}, {true, 1u << 14, 0, 30}, {true, 0, 0, 20}}};
+    std::array<BattleSelection::Combatant, BattleSelection::kPartySlots> party{
+        {{true, 0, 0, 10}, {true, 1u << 14, 0, 30}, {true, 0, 0, 20}}};
     std::array<BattleSelection::Combatant, 8> enemies{};
     enemies[1] = enemies[4] = {true, 0, 0, 5};
     const BattleSelection::State st{party, enemies, 0, 0, false};
     CHECK((sel.blocked(st, 1u) && !sel.blocked(st, 2u) && sel.target_next(st, 1u, sel) == 2u &&
            sel.target_prev(st, 1u, sel) == 0u && sel.target_next(st, 3u, sel) == 4u &&
            sel.target_prev(st, 3u, sel) == 7u));
-    std::array<u8, 3> ord{};
+    std::array<u8, party.size()> ord{};
     CHECK((sel.build_command_order(st, ord, sel) == 2u && ord[0] == 2u && ord[1] == 0u &&
            ord[2] == BattleSelection::kNone));
     party[2].status = 1u << 5;
@@ -273,12 +278,12 @@ TEST_CASE("BattleSelection, TurnVitals, TurnOrder, StatusFade, RoundEnd, TurnQue
            !to.able(TurnOrder::Side::Enemy, true, 1u << 14) && to.threshold(35, 0, kThr) == 1 &&
            to.threshold(36, 0, kThr) == 2 && to.threshold(99, 1, kThr) == 5 && to.party_speed({10, 0x7D, 4, 0}) == 15 &&
            to.party_speed({10, 0x64, 5, 0}) == 11 && to.enemy_speed({2, -4}) == -2));
-    constexpr std::array<u16, 3> kSpds{10, 20, 30};
+    constexpr auto kSpds = std::to_array<u16>({10, 20, 30});
     const auto pre = to.preemptive_thresholds(kSpds);
     CHECK((pre.average == 20 && pre.maximum == 30));
     to.sort_ranks = TurnOrder::InitiativeOrder;
     constexpr i64 kFast = 1LL << 45;
-    std::array<TurnOrder::Rank, 3> ranks{{{kFast, 90000}, {-kFast, 3}, {kFast, 70000}}};
+    auto ranks = std::to_array<TurnOrder::Rank>({{kFast, 90000}, {-kFast, 3}, {kFast, 70000}});
     to.sort_ranks(ranks);
     CHECK((ranks[0].index == 70000 && ranks[1].index == 90000 && ranks[2].value == -kFast));
 
@@ -336,9 +341,8 @@ TEST_CASE("BattleSelection, TurnVitals, TurnOrder, StatusFade, RoundEnd, TurnQue
     constexpr i64 kW = i64{1} << 40;
     CHECK((rew.exp_recipient({false, 0u}) && !rew.exp_recipient({false, BattleRewards::kActionSelectExcluded}) &&
            !rew.exp_recipient({true, 0u}) && rew.exp_fits({kW, 5, std::nullopt}) && !rew.exp_fits({kW - 1, 1, kW}) &&
-           rew.exp_clamped({9999998, 1, 9999999}) == 9999999 &&
-           !rew.exp_fits({0, 0, std::numeric_limits<i64>::min()})));
-    constexpr std::array<u64, 3> kSlots{5u, 300u, 70000u};
+           rew.exp_clamped({kW - 1, 2, kW}) == kW && !rew.exp_fits({0, 0, std::numeric_limits<i64>::min()})));
+    constexpr auto kSlots = std::to_array<u64>({5u, 300u, 70000u});
     const std::array<BattleRewards::EnemyCandidate, 4> foes{
         {{70000, 100, 300u, false}, {70001, 50, 400u, false}, {70001, 50, 500u, false}, {90000, 1, 70000u, true}}};
     CHECK((rew.character_slot(2u, kSlots) == 70000u && rew.wrap_target({10, 3, 2}) == 10 &&
@@ -358,11 +362,11 @@ TEST_CASE("BattleSelection, TurnVitals, TurnOrder, StatusFade, RoundEnd, TurnQue
         u8 flags{};
         u8 pad[11]{};
     };
-    std::array<Slot, 3> pool{};
-    CHECK((BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == 0u &&
-           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == 1u &&
-           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == 2u &&
-           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == BMagicRules::kNoSlot));
+    auto pool = std::array{Slot{}, Slot{}, Slot{}};
+    CHECK((BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), pool.size()) == 0u &&
+           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), pool.size()) == 1u &&
+           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), pool.size()) == 2u &&
+           BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), pool.size()) == BMagicRules::kNoSlot));
     u8 cnt = 1u;
     u8 mode = 2u;
     const auto fade = BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection::Brighten, cnt, mode);
@@ -506,6 +510,140 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
     CHECK((!dc_up.dragon_reverted && dc_up.ap_after == 2 && df_up.dragon_reverted && df_up.ap_after == 7));
 }
 
+TEST_CASE("Wide initiative and damage preserve stat differences beyond the classic field widths") {
+    using namespace bof3::battle;
+    constexpr i64 kSpeed = i64{1} << 40;
+    constexpr i64 kMaximum = std::numeric_limits<i64>::max();
+    CHECK(TurnScheduler::QualifiesForExTurn(2 * kSpeed, kSpeed, kSpeed));
+    CHECK_FALSE(TurnScheduler::QualifiesForExTurn(2 * kSpeed - 1, kSpeed, kSpeed));
+    CHECK(TurnScheduler::QualifiesForExTurnExact(kMaximum, kMaximum, 2, kMaximum));
+    CHECK_FALSE(TurnScheduler::QualifiesForExTurnExact(kMaximum - 1, kMaximum, 2, 1));
+    CHECK_FALSE(TurnScheduler::QualifiesForExTurnExact(18, 21, 2, 11, sim::RngMode::Lucky));
+    CHECK(TurnScheduler::QualifiesForExTurnExact(19, 21, 2, 11, sim::RngMode::Lucky));
+    CHECK(CombatResolver::DivideExperienceAmongSurvivors(kMaximum, 2u) == kMaximum / 2 + 1);
+    sim::DeterministicRng rng{34u, sim::RngMode::Original};
+    TurnScheduler scheduler{};
+    const std::array inputs{RoundCombatantInput{.agility = kSpeed, .command_kind = ActionKind::Item}};
+    scheduler.BuildRoundOrder(inputs, {}, rng);
+    REQUIRE(scheduler.Queue().size() == 1u);
+    CHECK(scheduler.Queue().front().initiative == kSpeed + 1);
+    CombatResolver resolver{};
+    bool critical = false;
+    const party::ResolvedAttributes attacker{.power = kSpeed, .crit_rate = 0.0};
+    const party::ResolvedAttributes defender{.defense = kSpeed};
+    CHECK(resolver.RollPhysicalDamage(attacker, defender, 0u, 0u, false, false, FormationId::Normal, false, {}, {},
+                                      {.vanilla_caps = false}, rng, critical) == 1);
+    CHECK_FALSE(critical);
+}
+
+TEST_CASE("Fusion uses the selected genes and releases the party when the form falls") {
+    using namespace bof3::battle;
+    BattleRoster roster{};
+    const auto caster = roster.CreateActor();
+    const auto partner = roster.CreateActor();
+    const auto other = roster.CreateActor();
+    roster.Find(caster)->vitals.hp = 42;
+    roster.Find(partner)->identity.character_id = kCharacterIdPeco;
+    roster.Find(other)->identity.character_id = 1u;
+    const std::array allies{caster, partner, other};
+    party::DragonCatalog catalog{};
+    CombatOptions options{.dragon_catalog = &catalog,
+                          .dragon_genes = {party::GeneId::Fusion, party::GeneId::Empty, party::GeneId::Empty}};
+    sim::DeterministicRng rng{12u, sim::RngMode::Original};
+    CombatResolver resolver{};
+    const auto cost = catalog.Gene(party::GeneId::Fusion).ap_cost;
+    roster.Find(caster)->vitals.ap = cost;
+    REQUIRE(resolver
+                .ResolveAction(roster, nullptr, caster, {.kind = ActionKind::Dragon}, allies, {}, FormationId::Normal,
+                               0u, false, options, rng)
+                .dragon_transformed);
+    CHECK(roster.Find(caster)->active_dragon.form == party::DragonSpliceId::FusionPecoA);
+    CHECK(roster.Find(caster)->vitals.ap == 0);
+    CHECK(roster.Find(caster)->active_dragon.ap_per_turn == (cost + 1u) / 2u);
+    CHECK(roster.Find(partner)->flags.fused_into_dragon);
+    CHECK_FALSE(resolver
+                    .ResolveAction(roster, nullptr, partner, {.kind = ActionKind::Defend}, allies, {},
+                                   FormationId::Normal, 0u, false, options, rng)
+                    .executed);
+    bool fainted = false;
+    CombatResolver::ApplyDamageAndEvents(roster, other, caster, roster.Find(caster)->vitals.hp, false, false, nullptr,
+                                         fainted);
+    CHECK_FALSE(fainted);
+    CHECK(roster.Find(caster)->vitals.hp == 42);
+    CHECK_FALSE(roster.Find(other)->flags.fused_into_dragon);
+    CHECK_FALSE(roster.Find(partner)->flags.fused_into_dragon);
+}
+
+TEST_CASE("Escaped enemies and stolen items are excluded from victory rewards by encounter slot") {
+    using namespace bof3::battle;
+    BattleRoster roster{};
+    const auto ally = roster.CreateActor();
+    const auto fled = roster.CreateActor();
+    const auto fallen = roster.CreateActor();
+    roster.Find(fled)->combatant = {.slot = 0u, .enemy_id = 9u, .is_ally = false, .escaped = true};
+    roster.Find(fallen)->combatant = {.slot = 1u, .enemy_id = 9u, .is_ally = false};
+    roster.Find(fallen)->flags.stolen = true;
+    roster.Find(fallen)->vitals.hp = 0;
+    const Enemy enemy{.name = "Scout",
+                      .id = 9u,
+                      .xp = 7,
+                      .money = 2,
+                      .drop = {.id = 4u, .rate = 7u},
+                      .steal = {.id = 8u, .rate = 7u}};
+    sim::DeterministicRng rng{3u, sim::RngMode::Original};
+    party::Inventory inventory{};
+    inventory.currency = extras::VanillaCaps::kMaxZenny;
+    const auto rewards = CombatResolver{}.AwardVictory(roster, std::array{enemy, enemy}, std::array{ally},
+                                                       {.vanilla_caps = false}, rng, &inventory);
+    CHECK(rewards.total_xp == 7);
+    CHECK(inventory.currency == extras::VanillaCaps::kMaxZenny + 2);
+    REQUIRE(rewards.drops.size() == 1u);
+    CHECK(rewards.drops.front().first == 4u);
+}
+
+TEST_CASE("Imported battle availability flags do not turn an offensive spell into a revival") {
+    using namespace bof3::battle;
+    GameContent content{};
+    constexpr u32 kFireSpell = 91u;
+    constexpr u32 kBattleAllOpponents = (1u << 1) | (1u << 4) | (1u << 5);
+    content.abilities.push_back(Ability{.name = "Spark",
+                                        .id = kFireSpell,
+                                        .cost = 2u,
+                                        .power = 40u,
+                                        .elements = kElementFire,
+                                        .type = 2u,
+                                        .flags = kBattleAllOpponents,
+                                        .ability_flags = 0u});
+    BattleRoster roster{};
+    const auto caster = roster.CreateActor();
+    const auto living = roster.CreateActor();
+    const auto fallen = roster.CreateActor();
+    roster.Find(living)->combatant.is_ally = false;
+    roster.Find(fallen)->combatant.is_ally = false;
+    roster.Find(fallen)->vitals.hp = 0;
+    const auto hp = roster.Find(living)->vitals.hp;
+    const auto ap = roster.Find(caster)->vitals.ap;
+    sim::DeterministicRng rng{8u, sim::RngMode::Original};
+    const auto result =
+        CombatResolver::ResolveMagic(roster, &content, caster, {.kind = ActionKind::Ability, .action_id = kFireSpell},
+                                     std::array{caster}, std::array{living, fallen}, FormationId::Normal, {}, rng);
+    CHECK(result.hits_landed == 1u);
+    CHECK(roster.Find(living)->vitals.hp < hp);
+    CHECK(roster.Find(fallen)->vitals.hp == 0);
+    CHECK(roster.Find(caster)->vitals.ap == ap - 2);
+}
+
+TEST_CASE("Enemy tickets fall back to a legal action against the last standing ally") {
+    using namespace bof3::battle;
+    EnemyTicketState state{};
+    const std::array candidates{EnemyTicketCandidate{.preferred_role = EnemyActionRole::Aoe, .preferred_target = 1u}};
+    std::array<EnemyTicketDecision, 1> decisions{};
+    REQUIRE(DecideEnemyRoundTickets(ResolveTicketPresetConfig(EnemyTicketPreset::Auto), state, candidates,
+                                    std::array{2u}, decisions) == 1u);
+    CHECK(decisions.front().assigned_role == EnemyActionRole::Attack);
+    CHECK(decisions.front().assigned_target == 2u);
+}
+
 TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat effects, and DevRoom fallback") {
     using namespace bof3::battle;
     using namespace bof3::extras;
@@ -547,12 +685,21 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
     CHECK((CombatResolver::LearnPendingSkills(roster, allies, 46u, true, nullptr, &learned).learned &&
            learned == std::vector<u32>{46u}));
 
+    CHECK_FALSE(CombatResolver::PickSkillLearner(roster, foe, 46u, 0u, true, peco, false, allies, learned, rng).picked);
+    roster.Find(peco)->flags.can_counter = true;
+    roster.Find(peco)->flags.reprisal_pct = 100u;
+    roster.Find(peco)->stats.evasion = 0.0;
+    CHECK_FALSE(resolver.ResolveAttack(roster, foe, peco, allies, FormationId::Normal, {}, rng).countered);
+
     // Dragon transform + upkeep revert.
     party::DragonCatalog dragons{};
     const GameplayFixes all_fixes = GameplayFixes::AllEnabled();
     CombatOptions dopts{.fixes = &all_fixes,
                         .dragon_catalog = &dragons,
                         .dragon_genes = {party::GeneId::Infinity, party::GeneId::Empty, party::GeneId::Empty}};
+    roster.Find(ryu)->affinity.resistance[0] = 6u;
+    const auto initial_resistance = roster.Find(ryu)->affinity.resistance;
+    roster.Find(ryu)->vitals.hp = 87;
     const i64 pwr0 = roster.Find(ryu)->stats.power;
     CHECK(resolver
               .ResolveAction(roster, nullptr, ryu, {.kind = ActionKind::Dragon, .target = foe}, allies, enemies,
@@ -560,9 +707,14 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
               .dragon_transformed);
     CHECK((roster.Find(ryu)->active_dragon.active && roster.Find(ryu)->active_dragon.berserk &&
            roster.Find(ryu)->stats.power > pwr0));
+    CHECK(roster.Find(ryu)->vitals.hp == roster.Find(ryu)->stats.max_hp);
     roster.Find(ryu)->vitals.ap = 1;
     CHECK((CombatResolver::StepDragonUpkeep(roster, ryu, 20, dopts).dragon_reverted &&
            !roster.Find(ryu)->active_dragon.active));
+
+    CHECK(roster.Find(ryu)->vitals.hp == 87);
+    CHECK(roster.Find(ryu)->affinity.resistance == initial_resistance);
+    CHECK(roster.Find(ryu)->dragon_form.genes.empty());
 
     // StatusFade || logic + exact RNG draw parity across Sleep, Blind/Paralyze, Sleep+Confuse, counter==0.
     constexpr StatusFade kFade{};

@@ -1,6 +1,8 @@
+#include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace bof3::field {
@@ -16,6 +18,7 @@ constexpr f32 kTechWindowSec = 0.9f;
 constexpr f32 kTechMinWindowSec = 0.05f;
 constexpr f32 kTechHitGain = 0.18f;
 constexpr f32 kTechBaseGain = 0.09f;
+constexpr f32 kTechLureLevelBonus = 0.02f;
 constexpr f32 kTechDecayRate = 0.10f;
 constexpr f32 kTechTugStep = 0.025f;
 constexpr f32 kTechDepthEven = 0.06f;
@@ -86,13 +89,23 @@ constexpr f32 kSlowPullMeters = 3.2f;
 constexpr f32 kPullBase = 1.25f;
 constexpr f32 kPullStaminaScale = 0.55f;
 constexpr f32 kLandDistanceMeters = 0.25f;
+constexpr u32 kCastSweepModeMod = 3u;
+constexpr f32 kCastAccelFactor = 1.25f;
+constexpr usize kFishingPhaseCount = 7u;
 
 [[nodiscard]] f32 NextUnitFloat(bof3::core::GameRand& rng) noexcept {
     return static_cast<f32>(rng.NextUnit());
 }
 
-void UpdateCastPowerOscillation(f32& power, f32& dir, f32 dt) noexcept {
-    power += dir * kCastOscSpeed * dt;
+// Retail Fishing_CastGaugeSweep modes: 0=bounce, 1=wrap, 2=accelerating bounce.
+void UpdateCastPowerOscillation(f32& power, f32& dir, f32 dt, u32 sweep_mode) noexcept {
+    if (sweep_mode == 1u) {
+        power += kCastOscSpeed * dt;
+        if (power >= 1.0f) power = kMinCastPower;
+        return;
+    }
+    const f32 speed = sweep_mode == 2u ? (kCastOscSpeed * kCastAccelFactor) : kCastOscSpeed;
+    power += dir * speed * dt;
     if (power >= 1.0f) {
         power = 1.0f;
         dir = -1.0f;
@@ -168,13 +181,15 @@ bool FishingController::Cast(f32 power_norm, f32 aim_deg) {
 TechRating FishingController::TriggerTech(u8 tech_level) {
     if (m_phase != FishingPhase::UnderwaterWait) return TechRating::None;
     const u8 clamped = std::clamp<u8>(tech_level, 1u, kMaxTechLevel);
+    const auto* lure = FindLure(m_selected_lure_id);
+    const f32 lure_bonus = lure != nullptr ? (static_cast<f32>(lure->level) * kTechLureLevelBonus) : 0.0f;
     const bool rhythm_hit = (m_tech_timer > kTechMinWindowSec && m_tech_timer <= kTechWindowSec);
     if (rhythm_hit) {
         m_tech_streak = std::min<u8>(kMaxTechStreak, static_cast<u8>(m_tech_streak + 1u));
-        m_tech_meter = std::min(1.0f, m_tech_meter + kTechHitGain);
+        m_tech_meter = std::min(1.0f, m_tech_meter + kTechHitGain + lure_bonus);
     } else {
         m_tech_streak = 1u;
-        m_tech_meter = std::min(1.0f, m_tech_meter + kTechBaseGain);
+        m_tech_meter = std::min(1.0f, m_tech_meter + kTechBaseGain + lure_bonus);
     }
     m_last_tech = clamped;
     m_tech_timer = kTechWindowSec;
@@ -372,34 +387,52 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         OpenManilloShop();
         return;
     }
-    const bool confirmed = (input.pressed_mask & sdk::kInputConfirm) != 0u;
-    const bool canceled = (input.pressed_mask & sdk::kInputCancel) != 0u;
-    switch (m_phase) {
-    case FishingPhase::SpotSelect:
-        if (confirmed) (void)EnterSpot(m_active_spot);
-        break;
-    case FishingPhase::TackleSelect:
-        if (confirmed) (void)SelectTackle(m_selected_rod_id, m_selected_lure_id);
-        break;
-    case FishingPhase::CastRadar:
-        m_cast_aim_deg = std::clamp(m_cast_aim_deg + input.axis_x * kAimSpeedDeg * dt, -kMaxAimDeg, kMaxAimDeg);
-        UpdateCastPowerOscillation(m_cast_power, m_cast_dir, dt);
-        if (confirmed) (void)Cast(m_cast_power, m_cast_aim_deg);
-        break;
-    case FishingPhase::UnderwaterWait:
-        StepUnderwater(input, dt, events);
-        break;
-    case FishingPhase::HookedReel:
-        (void)ReelStep(dt, (input.held_mask & sdk::kInputConfirm) != 0u, (input.held_mask & sdk::kInputCancel) != 0u,
-                       events);
-        break;
-    case FishingPhase::CatchCard:
-        if (confirmed || canceled) DismissCatchCard();
-        break;
-    case FishingPhase::ManilloShop:
-        if (canceled) CloseManilloShop();
-        break;
-    }
+    struct PhaseStepCtx {
+        FishingController* self = nullptr;
+        const FishingInput* input = nullptr;
+        f32 dt = 0.0f;
+        sim::EventBus* events = nullptr;
+        bool confirmed = false;
+        bool canceled = false;
+    };
+    using PhaseHandler = void (*)(PhaseStepCtx&);
+    constexpr std::array<PhaseHandler, kFishingPhaseCount> kPhaseHandlers{{
+        [](PhaseStepCtx& c) {
+            if (c.confirmed) (void)c.self->EnterSpot(c.self->m_active_spot);
+        },
+        [](PhaseStepCtx& c) {
+            if (c.confirmed) (void)c.self->SelectTackle(c.self->m_selected_rod_id, c.self->m_selected_lure_id);
+        },
+        [](PhaseStepCtx& c) {
+            c.self->m_cast_aim_deg =
+                std::clamp(c.self->m_cast_aim_deg + c.input->axis_x * kAimSpeedDeg * c.dt, -kMaxAimDeg, kMaxAimDeg);
+            const u32 sweep_mode =
+                (c.self->m_selected_rod_id >= kFirstRodId ? (c.self->m_selected_rod_id - kFirstRodId) : 0u) %
+                kCastSweepModeMod;
+            UpdateCastPowerOscillation(c.self->m_cast_power, c.self->m_cast_dir, c.dt, sweep_mode);
+            if (c.confirmed) (void)c.self->Cast(c.self->m_cast_power, c.self->m_cast_aim_deg);
+        },
+        [](PhaseStepCtx& c) { c.self->StepUnderwater(*c.input, c.dt, c.events); },
+        [](PhaseStepCtx& c) {
+            (void)c.self->ReelStep(c.dt, (c.input->held_mask & sdk::kInputConfirm) != 0u,
+                                   (c.input->held_mask & sdk::kInputCancel) != 0u, c.events);
+        },
+        [](PhaseStepCtx& c) {
+            if (c.confirmed || c.canceled) c.self->DismissCatchCard();
+        },
+        [](PhaseStepCtx& c) {
+            if (c.canceled) c.self->CloseManilloShop();
+        },
+    }};
+    PhaseStepCtx ctx{
+        .self = this,
+        .input = &input,
+        .dt = dt,
+        .events = events,
+        .confirmed = (input.pressed_mask & sdk::kInputConfirm) != 0u,
+        .canceled = (input.pressed_mask & sdk::kInputCancel) != 0u,
+    };
+    (void)DispatchByteFrom(kPhaseHandlers, 0u, static_cast<usize>(m_phase), ctx);
 }
 
 void FishingController::CloseManilloShop() noexcept {

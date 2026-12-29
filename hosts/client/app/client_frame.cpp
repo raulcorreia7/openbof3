@@ -86,7 +86,12 @@ void Client::HandleHostCommands(Command& cmd) {
 }
 
 void Client::RenderOverlay() {
-    if (!m_present.overlay_host || !m_present.overlay_host->IsInitialized() || m_present.media.PlayingMovie()) return;
+    if (!m_present.overlay_host) return;
+    if (!ShouldRenderOverlayHost(m_present.overlay_host->IsInitialized(), m_present.overlay_host->HasActiveDocument(),
+                                 m_present.media.PlayingMovie(),
+                                 m_sim.bridge.perf.vanilla_mode || m_sim.options.vanilla)) {
+        return;
+    }
     const i32 width = static_cast<i32>(m_session.window_size.x);
     const i32 height = static_cast<i32>(m_session.window_size.y);
     if (m_present.overlay_viewport != m_session.window_size) {

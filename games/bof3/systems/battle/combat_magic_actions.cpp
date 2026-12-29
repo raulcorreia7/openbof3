@@ -16,10 +16,14 @@ constexpr u32 kFallbackAbilityPower = 24u;
 constexpr u8 kHolyNeutralRank = 5u;
 constexpr i16 kRetailStatBuffDelta = 10;
 constexpr i16 kRetailStatDebuffDelta = -10;
-constexpr usize kStatusResistSlot = 6u;
 constexpr u32 kAbilityFlagHeal = 1u << 0;
 constexpr u32 kAbilityFlagRevive = 1u << 1;
 constexpr u32 kAbilityFlagStatus = 1u << 2;
+constexpr u32 kTargetAll = 1u << 4;
+constexpr u32 kTargetOpponent = 1u << 5;
+constexpr u32 kTargetSelect = 1u << 6;
+constexpr u32 kTargetBoth = 1u << 7;
+constexpr u32 kTargetMask = kTargetAll | kTargetOpponent | kTargetSelect | kTargetBoth;
 
 [[nodiscard]] bool IsCureStatusAbilityId(u32 id) noexcept {
     return id == kAbilityPurify || id == kAbilityPurifySkill || id == kAbilityRemedy || id == kAbilityRemedySkill;
@@ -245,7 +249,7 @@ constexpr u32 kAbilityFlagStatus = 1u << 2;
     constexpr u32 kPctRankStep = 15u;
     if (raw_rate == 0u) return 0u;
     if (raw_rate <= kMaxRetailRank) return static_cast<u8>(raw_rate);
-    return static_cast<u8>(std::clamp<u32>((raw_rate + kPctRankStep - 1u) / kPctRankStep, 1u, kMaxRetailRank));
+    return static_cast<u8>(std::clamp<u32>(1u + (raw_rate - 1u) / kPctRankStep, 1u, kMaxRetailRank));
 }
 
 [[nodiscard]] bool TryApplyStealSpell(BattleRoster& roster, const FieldMap* active_field, const GameContent* content,
@@ -258,12 +262,13 @@ constexpr u32 kAbilityFlagStatus = 1u << 2;
     if (target_actor->flags.stolen) return true;
     const auto edef = LookupEnemyForSteal(active_field, content, opts, target_actor->combatant.enemy_id);
     if (!edef.has_value() || edef->steal.id == 0u) return true;
-    const u8 rank = NormalizeStealRateRank(edef->steal.rate);
+    const auto* adjusted = std::get_if<i64>(target_actor->mod_data.Find("battle.enemy", "steal"));
+    const u8 rank = NormalizeStealRateRank(adjusted ? ::core::SaturateCast<u32>(*adjusted) : edef->steal.rate);
     if (CombatResolver::RollPilferSuccess(atk.agility, def.agility, rank, rng)) {
+        if (inventory &&
+            party::AddStack(*inventory, internal::MakeDropStackId(edef->steal.category, edef->steal.id), 1) == 0)
+            return true;
         target_actor->flags.stolen = true;
-        if (inventory != nullptr) {
-            (void)party::AddStack(*inventory, internal::MakeDropStackId(edef->steal.category, edef->steal.id), 1);
-        }
         out.hit = true;
         out.item_stolen = true;
         ++out.hits_landed;
@@ -316,7 +321,7 @@ void ApplyMagicDamageScaled(BattleRoster& roster, BattlerId actor, BattlerId tar
     out.hit = true;
     out.healed = out.healed || (dmg < 0);
     out.fainted = out.fainted || fainted;
-    out.total_amount += std::abs(dmg);
+    out.total_amount = SaturatingAdd(out.total_amount, std::abs(dmg));
     ++out.hits_landed;
 }
 
@@ -328,7 +333,8 @@ void ApplyHealSpellOnTarget(BattleRoster& roster, BattlerId actor, BattlerId tar
     if (!opts.vanilla_caps && (ability.power > kMaxRetailElemPower || atk.intelligence > kMaxRetailInt)) {
         const i64 pwr = std::max<i64>(1, static_cast<i64>(ability.power));
         const i64 intel = std::max<i64>(0, atk.intelligence);
-        mag = std::max<i64>(1, (pwr * (intel + internal::kPercentFull)) / internal::kPercentFull);
+        mag = SaturatingAdd(pwr, SaturatingAdd(SaturatingMul(intel / internal::kPercentFull, pwr),
+                                               intel % internal::kPercentFull * pwr / internal::kPercentFull));
     } else {
         const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
                                                  static_cast<u16>(std::min<i64>(atk.intelligence, kMaxRetailInt)),
@@ -347,13 +353,24 @@ void ApplyHealSpellOnTarget(BattleRoster& roster, BattlerId actor, BattlerId tar
         mag = std::max<i64>(1, extras::ScaleBattleHealAmount(*opts.scaling, hreq));
     }
     const bool is_revive = (ability.flags & kAbilityFlagRevive) != 0u || IsReviveAbilityId(ability.id);
-    internal::ApplyHealOrReviveEffect(roster, actor, target, mag, is_revive, opts, bus, out);
+    if (is_revive && !reverse) {
+        if (def_actor.vitals.Alive()) return;
+        roster.Find(target)->ailments.mask &= ~u32{kBattleStatusKo};
+    }
+    // A fallen target starts at zero HP. Credit the healing amount once.
+    internal::ApplyHealOrReviveEffect(roster, actor, target, mag, false, opts, bus, out);
 }
 
 void ApplyStatusSpellOnTarget(BattleRoster& roster, BattlerId target, const Ability& ability,
                               const party::ResolvedAttributes& atk, const BattleActor& def_actor,
                               sim::DeterministicRng& rng, ActionOutcome& out) {
-    const u8 status_rank = def_actor.affinity.resistance[kStatusResistSlot];
+    usize index = kRankIndexStatus;
+    if ((ability.elements & kElementDeath) != 0u) {
+        index = kRankIndexDeath;
+    } else if ((ability.elements & kElementPsionic) != 0u) {
+        index = kRankIndexPsionic;
+    }
+    const u8 status_rank = def_actor.affinity.resistance[index];
     if (ability.id == kAbilityVenom) {
         constexpr auto kVenomStatuses =
             std::to_array<u16>({kBattleStatusConfused, kBattleStatusPoisoned, kBattleStatusBlind});
@@ -375,13 +392,23 @@ void ApplyStatusSpellOnTarget(BattleRoster& roster, BattlerId target, const Abil
     }
 }
 
+[[nodiscard]] bool IsStatusSpell(const Ability& ability) noexcept {
+    return (ability.flags & kAbilityFlagStatus) != 0u || ability.id == kAbilitySilence ||
+           ability.id == kAbilitySilenceSkill || ability.id == kAbilityOvum || ability.id == kAbilityVenom ||
+           ability.id == kAbilitySleep || ability.id == kAbilitySleepSkill || ability.id == kAbilitySnooze ||
+           ability.id == kAbilityConfuse || ability.id == kAbilityConfuseSkill || ability.id == kAbilityBlind ||
+           ability.id == kAbilityParalyzer;
+}
+
 void ApplyMagicOnTarget(BattleRoster& roster, BattlerId actor, BattlerId target, const Ability& ability,
                         const party::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
                         sim::DeterministicRng& rng, sim::EventBus* bus, extras::AoeCritPresentationLatch& crit_latch,
                         ActionOutcome& out, party::Inventory* inventory, const FieldMap* active_field,
                         const GameContent* content) {
     BattleActor* def_actor = roster.Find(target);
-    if (def_actor == nullptr) return;
+    if (!def_actor || def_actor->combatant.escaped || def_actor->flags.fused_into_dragon) return;
+    if (!def_actor->vitals.Alive() && !IsReviveAbilityId(ability.id) && (ability.flags & kAbilityFlagRevive) == 0u)
+        return;
     const party::ResolvedAttributes def = def_actor->stats;
 
     if (TryApplySelfSpecialSkill(roster, actor, target, ability, opts, out)) return;
@@ -392,11 +419,7 @@ void ApplyMagicOnTarget(BattleRoster& roster, BattlerId actor, BattlerId target,
         ApplyHealSpellOnTarget(roster, actor, target, ability, atk, *def_actor, opts, bus, out);
         return;
     }
-    if ((ability.flags & kAbilityFlagStatus) != 0u || ability.id == kAbilitySilence ||
-        ability.id == kAbilitySilenceSkill || ability.id == kAbilityOvum || ability.id == kAbilityVenom ||
-        ability.id == kAbilitySleep || ability.id == kAbilitySleepSkill || ability.id == kAbilitySnooze ||
-        ability.id == kAbilityConfuse || ability.id == kAbilityConfuseSkill || ability.id == kAbilityBlind ||
-        ability.id == kAbilityParalyzer) {
+    if (IsStatusSpell(ability)) {
         ApplyStatusSpellOnTarget(roster, target, ability, atk, *def_actor, rng, out);
         return;
     }
@@ -414,7 +437,7 @@ ActionOutcome CombatResolver::ResolveMagic(BattleRoster& roster, const GameConte
                                            party::Inventory* inventory, const FieldMap* active_field) {
     ActionOutcome out{.executed = true};
     BattleActor* caster = roster.Find(actor);
-    if (caster == nullptr) return out;
+    if (!caster || !caster->vitals.Alive() || caster->combatant.escaped || caster->flags.fused_into_dragon) return {};
     if ((caster->ailments.mask & kBattleStatusSilenced) != 0u) {
         out.silenced_blocked = true;
         return out;
@@ -427,31 +450,41 @@ ActionOutcome CombatResolver::ResolveMagic(BattleRoster& roster, const GameConte
         ability.power = kFallbackAbilityPower;
     }
     const auto cost = static_cast<i64>(ability.cost);
-    if (caster->vitals.ap < cost) return out;
+    if (caster->vitals.ap < cost) return {};
     caster->vitals.ap -= cost;
     if (bus != nullptr) bus->Emit<SpellCast>(SpellCast{.caster = actor, .spell_id = ability.id});
 
     party::ResolvedAttributes atk = caster->stats;
     if (caster->flags.meditation && caster->flags.meditation_counter > 0u && ability.id != kAbilityMeditation) {
-        atk.intelligence += (atk.intelligence * static_cast<i64>(caster->flags.meditation_counter)) / 2;
+        const i64 stacks = caster->flags.meditation_counter;
+        atk.intelligence = SaturatingAdd(atk.intelligence, SaturatingAdd(SaturatingMul(atk.intelligence / 2, stacks),
+                                                                         atk.intelligence % 2 * stacks / 2));
         caster->flags.meditation = false;
         caster->flags.meditation_counter = 0u;
     }
     const bool is_ally = caster->combatant.is_ally;
-    const bool target_own_side = IsSupportiveAbility(ability);
+    // Imported rows use the low bits for availability, authored spells use them for effects.
+    const u32 aim = ability.flags & kTargetMask;
+    if (aim != 0u) ability.flags &= kTargetMask;
+    const bool target_own_side = aim != 0u ? (aim & kTargetOpponent) == 0u : IsSupportiveAbility(ability);
+    const bool target_all = choice.target_all || (aim & (kTargetAll | kTargetSelect)) == kTargetAll;
+    const bool both = target_all && (aim & (kTargetBoth | kTargetSelect)) == kTargetBoth;
     const Span<const BattlerId> side_targets = (is_ally == target_own_side) ? allies : enemies;
     BattlerId single_target = choice.target;
-    if (!choice.target_all && opts.influence != nullptr) {
+    if (!target_all && opts.influence != nullptr) {
         single_target = ResolveInfluenceTarget(roster, *opts.influence, actor, single_target, false, target_own_side);
     }
-    const Span<const BattlerId> targets = choice.target_all ? side_targets : Span<const BattlerId>{&single_target, 1u};
+    const Span<const BattlerId> targets = target_all ? side_targets : Span<const BattlerId>{&single_target, 1u};
 
     extras::AoeCritPresentationLatch crit_latch{};
-    for (const BattlerId target : targets) {
-        if (!roster.Contains(target)) continue;
-        ApplyMagicOnTarget(roster, actor, target, ability, atk, formation, opts, rng, bus, crit_latch, out, inventory,
-                           active_field, content);
-    }
+    const auto apply = [&](Span<const BattlerId> side) {
+        for (const BattlerId target : side) {
+            ApplyMagicOnTarget(roster, actor, target, ability, atk, formation, opts, rng, bus, crit_latch, out,
+                               inventory, active_field, content);
+        }
+    };
+    apply(targets);
+    if (both) apply(is_ally == target_own_side ? enemies : allies);
     return out;
 }
 

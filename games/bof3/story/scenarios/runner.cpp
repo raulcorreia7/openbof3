@@ -18,11 +18,22 @@ constexpr f32 kCreditsGlyphSize = 16.0f;
 constexpr u64 kCreditsFontTextureId = 0x43524544u;
 
 void StartBeatEffects(ScenarioHost& host, const ScenarioBeatSpec& beat) {
+    if (beat.bgm_on_enter != Bgm::None) {
+        host.PlayBgm(beat.bgm_on_enter);
+    }
     if (beat.palette_id != 0u) {
         host.PaintCell(beat.trigger_area, beat.trigger, beat.palette_id);
     }
+    if (beat.scene_effect_kind != 0u) {
+        EmitSceneEffectPreview(static_cast<SceneEffectKind>(beat.scene_effect_kind), host.prim_emitter,
+                               static_cast<f32>(beat.trigger.x), static_cast<f32>(beat.trigger.y),
+                               host.state.frame_count);
+    }
     if (beat.sfx != Sfx::None) {
         host.PlaySfx(beat.sfx);
+    }
+    if (beat.sfx_raw_id != 0u) {
+        host.PlaySfx(beat.sfx_raw_id);
     }
     if (beat.shake_camera) {
         host.ShakeCamera();
@@ -44,6 +55,9 @@ void CompleteBeat(ScenarioHost& host, const ScenarioBeatSpec& beat) {
     }
     if (beat.party_preset != PartyPreset::None) {
         host.SetParty(beat.party_preset);
+    }
+    if (beat.bgm_on_complete != Bgm::None) {
+        host.PlayBgm(beat.bgm_on_complete);
     }
     if (beat.fade_out) {
         host.FadeOut();

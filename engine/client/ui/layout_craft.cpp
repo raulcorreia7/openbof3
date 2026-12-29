@@ -483,4 +483,46 @@ void StudioPreviewCompare::SetLiveGpuMs(f32 gpu_ms) noexcept {
     m_live_gpu_ms = std::max(0.0f, gpu_ms);
 }
 
+ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32 platform_dpi_scale,
+                                         LayoutDensityStyle density, f32 user_ui_scale) noexcept {
+    constexpr f32 kMinDpRatio = 0.5f;
+    constexpr f32 kMaxDpRatio = 4.0f;
+    constexpr f32 kMinUserScale = 0.75f;
+    constexpr f32 kMaxUserScale = 2.0f;
+    constexpr u32 kHandheldMaxWidth = 1280u;
+    constexpr u32 kHandheldMaxHeight = 800u;
+    constexpr f32 kModernBodyDp = 16.0f;
+    constexpr f32 kCompactBodyDp = 15.0f;
+    constexpr f32 kHandheldMinBodyPx = 18.0f;
+    constexpr f32 kHeadingScale = 1.35f;
+    constexpr f32 kCaptionScale = 0.85f;
+    constexpr f32 kMinCaptionPx = 13.0f;
+
+    const UVec2 safe_game{std::max(1u, game_res.x), std::max(1u, game_res.y)};
+    const UVec2 safe_platform{std::max(1u, platform_res.x), std::max(1u, platform_res.y)};
+    const f32 safe_dpi = std::clamp(platform_dpi_scale > 0.0f ? platform_dpi_scale : 1.0f, kMinDpRatio, kMaxDpRatio);
+    const f32 safe_user = std::clamp(user_ui_scale > 0.0f ? user_ui_scale : 1.0f, kMinUserScale, kMaxUserScale);
+    const f32 dp_ratio = std::clamp(safe_dpi * safe_user, kMinDpRatio, kMaxDpRatio);
+
+    const bool handheld_display = density == LayoutDensityStyle::Handheld ||
+                                  (safe_platform.x <= kHandheldMaxWidth && safe_platform.y <= kHandheldMaxHeight);
+    f32 base_body_dp = kModernBodyDp;
+    if (density == LayoutDensityStyle::Compact) {
+        base_body_dp = kCompactBodyDp;
+    } else if (handheld_display) {
+        base_body_dp = kHandheldMinBodyPx;
+    }
+    const f32 body_px = std::max(base_body_dp * dp_ratio, handheld_display ? kHandheldMinBodyPx : kModernBodyDp);
+    return ResolutionSpaces{
+        .game_res = safe_game,
+        .platform_res = safe_platform,
+        .client_res = Vec2{static_cast<f32>(safe_platform.x) / dp_ratio, static_cast<f32>(safe_platform.y) / dp_ratio},
+        .dp_ratio = dp_ratio,
+        .pixel_aspect = 1.0f,
+        .body_font_px = body_px,
+        .heading_font_px = body_px * kHeadingScale,
+        .caption_font_px = std::max(body_px * kCaptionScale, kMinCaptionPx),
+    };
+}
+
 } // namespace client::ui

@@ -70,11 +70,11 @@ constexpr std::array<AmbientSpawnRule, kWeatherPresetCount> kAmbientSpawnRules =
      .vx = {-0.45f, -0.45f}, .vy = {0.32f, 0.52f}, .wind_x_scale = 1.0f,
      .size_x = {3.0f, 6.2f}, .life = {3.2f, 5.8f},
      .rgb_primary = {0.96f, 0.98f, 1.0f}, .alpha = 0.54f},
-    // Dust
+    // Dust (sparse sunlit depth-layered micro-motes: 0.8-2.2px, alpha 0.06-0.14)
     {.kind = ParticleKind::DesertSand, .px = {0.0f, 1.0f}, .py = {0.05f, 0.95f},
-     .vx = {0.05f, 0.14f}, .vy = {-0.02f, 0.03f}, .wind_x_scale = 0.0f,
-     .size_x = {7.0f, 7.0f}, .fixed_sy = 3.2f, .life = {2.8f, 5.2f},
-     .rgb_primary = {0.84f, 0.78f, 0.64f}, .alpha = 0.28f},
+     .vx = {0.04f, 0.11f}, .vy = {-0.02f, 0.02f}, .wind_x_scale = 0.0f,
+     .size_x = {0.8f, 2.2f}, .life = {3.2f, 5.8f},
+     .rgb_primary = {0.92f, 0.86f, 0.72f}, .alpha = 0.11f},
     // Fireflies
     {.kind = ParticleKind::Firefly, .px = {0.05f, 0.95f}, .py = {0.15f, 0.88f},
      .vx = {-0.03f, 0.03f}, .vy = {-0.03f, 0.02f}, .wind_x_scale = 0.0f,
@@ -85,11 +85,11 @@ constexpr std::array<AmbientSpawnRule, kWeatherPresetCount> kAmbientSpawnRules =
      .vx = {-0.08f, 0.10f}, .vy = {-0.34f, -0.14f}, .wind_x_scale = 1.0f,
      .size_x = {3.5f, 7.2f}, .life = {1.8f, 3.6f},
      .rgb_primary = {1.0f, 0.48f, 0.16f}, .alpha = 0.68f, .emissive_scale = 1.0f},
-    // Sandstorm
+    // Sandstorm (whisper-thin tapered air wisps, alpha 0.14-0.24)
     {.kind = ParticleKind::DesertSand, .px = {-0.06f, -0.06f}, .py = {0.05f, 0.95f},
      .vx = {0.85f, 1.45f}, .vy = {-0.04f, 0.09f}, .wind_x_scale = 1.0f,
-     .size_x = {22.0f, 22.0f}, .fixed_sy = 2.8f, .life = {0.85f, 1.35f},
-     .rgb_primary = {0.86f, 0.69f, 0.42f}, .alpha = 0.42f},
+     .size_x = {18.0f, 24.0f}, .fixed_sy = 1.4f, .life = {0.85f, 1.35f},
+     .rgb_primary = {0.86f, 0.69f, 0.42f}, .alpha = 0.22f},
     // Crystal
     {.kind = ParticleKind::CrystalSparkle, .px = {0.06f, 0.94f}, .py = {0.10f, 0.90f},
      .vx = {-0.02f, 0.02f}, .vy = {-0.07f, -0.02f}, .wind_x_scale = 0.0f,
@@ -160,6 +160,34 @@ void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept
         SpawnAmbient(cfg);
     }
     if (m_count >= kMaxWeatherParticles) m_spawn_accum = 0.0f;
+}
+
+WindWispParams ResolveWindWispParams(f32 gust_strength, bool indoor_or_menu, bool vanilla,
+                                     bool reduced_motion) noexcept {
+    constexpr f32 kBreezeAlphaMin = 0.07f;
+    constexpr f32 kBreezeAlphaMax = 0.15f;
+    constexpr f32 kGustAlphaMax = 0.24f;
+    constexpr f32 kMoteAlphaMin = 0.06f;
+    constexpr f32 kMoteAlphaMax = 0.14f;
+    constexpr f32 kIndoorAtten = 0.35f;
+    constexpr f32 kBreezeSpeed = 0.35f;
+    constexpr f32 kGustSpeedGain = 0.85f;
+    constexpr f32 kHalfGust = 0.5f;
+    constexpr f32 kHalfSpanScale = 2.0f;
+    if (vanilla) return WindWispParams{};
+    const f32 g = std::clamp(gust_strength, 0.0f, 1.0f);
+    const f32 atten = indoor_or_menu ? kIndoorAtten : 1.0f;
+    const f32 wisp_a =
+        (g <= kHalfGust ? (kBreezeAlphaMin + (kBreezeAlphaMax - kBreezeAlphaMin) * (g * kHalfSpanScale))
+                        : (kBreezeAlphaMax + (kGustAlphaMax - kBreezeAlphaMax) * ((g - kHalfGust) * kHalfSpanScale))) *
+        atten;
+    const f32 mote_a = (kMoteAlphaMin + (kMoteAlphaMax - kMoteAlphaMin) * g) * atten;
+    return WindWispParams{
+        .wisp_alpha = wisp_a,
+        .mote_alpha = mote_a,
+        .flow_speed = reduced_motion ? 0.0f : (kBreezeSpeed + g * kGustSpeedGain),
+        .active = true,
+    };
 }
 
 } // namespace client

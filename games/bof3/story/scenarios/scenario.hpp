@@ -18,7 +18,9 @@
 namespace bof3::story {
 
 using ::core::f32;
+using ::core::i16;
 using ::core::i32;
+using ::core::i8;
 using ::core::StrView;
 using ::core::u16;
 using ::core::u32;
@@ -308,6 +310,10 @@ struct ScenarioBeatSpec {
     bool shake_camera = false;
     bool fade_out = false;
     ::core::StrID script_hook_id{};
+    Bgm bgm_on_enter = Bgm::None;
+    Bgm bgm_on_complete = Bgm::None;
+    u32 sfx_raw_id = 0u;
+    u8 scene_effect_kind = 0u;
 };
 
 struct ScenarioTableSpec {
@@ -381,6 +387,212 @@ struct NewGamePlusResult {
     bool clear_flag_set = false;
     std::vector<u32> cleared_flags{};
 };
+
+// --- Scene Effects (SCE10EFF, SCE15EF0..SCE15EF3) ---
+// Source: bof3-decomp src/overlays/scenario/sce10eff/00/ .. sce15ef3/00/
+enum class SceneEffectKind : u8 {
+    None = 0u,
+    BandOrbit = 1u,  // SCE10EFF: parent + 9 orbiting energy bands, glow fan, trail lines
+    FanPortal = 2u,  // SCE15EF0: color fan, panels, dual beams portal sequence
+    OrbPortal = 3u,  // SCE15EF1: rising/flying orb, sparks, shards, dissolve/reform, rings
+    GlowScan = 4u,   // SCE15EF2: radial glow fan, scan bars, ellipse fan, red gradient
+    BeamPillar = 5u, // SCE15EF3: 8-emitter sparks, rising pillar, dropping ring beam, red fade
+};
+
+inline constexpr usize kSceneBandChildCount = 9u;
+inline constexpr usize kSceneScanBarCount = 8u;
+inline constexpr usize kSceneSparkEmitterCount = 8u;
+inline constexpr usize kSceneOrbSparkCount = 16u;
+inline constexpr usize kSceneOrbShardCount = 32u;
+inline constexpr usize kSceneTrailDotCap = 64u;
+
+struct SceneEffectStepResult {
+    bool finished = false;
+    u32 sfx_id = 0u;
+};
+
+struct SceneScanBar {
+    f32 y = 0.0f;
+    f32 speed = 0.0f;
+    u8 intensity = 0u;
+    bool active = false;
+};
+
+struct SceneScanBarPool {
+    std::array<SceneScanBar, kSceneScanBarCount> bars{};
+    u8 spawn_timer = 0u;
+    u8 mode = 0u;
+    u32 rng_state = 0x15EF2001u;
+};
+
+struct SceneBandChildState {
+    u8 part_kind = 0u;  // 0 = core band, 1 = outer orbit (r=32), 2 = inner orbit (r=24/16)
+    u8 step_index = 0u; // 0 = place, 1 = grow, 2 = hold/orbit, 3 = fade
+    u8 orbit_seed = 0u;
+    u8 timer = 0u;
+    u8 band = 0u;
+    u8 ticker = 0u;
+    i32 orbit_counter = 0;
+    f32 proj_x = 0.0f;
+    f32 proj_y = 0.0f;
+    f32 proj_z = 0.0f;
+    f32 screen_x = 160.0f;
+    f32 screen_y = 120.0f;
+    bool active = false;
+};
+
+struct SceneBandEffectState {
+    u8 mode = 0u; // 0 = begin, 1 = wait_end, 2 = update
+    u8 finished_children = 0u;
+    f32 origin_x = 160.0f;
+    f32 origin_y = 120.0f;
+    f32 origin_z = 0.0f;
+    u32 rng_state = 0x10EFF001u;
+    std::array<SceneBandChildState, kSceneBandChildCount> children{};
+};
+
+struct SceneFanPortalState {
+    u8 mode = 0u; // 0..7: Start, Grow, Hold, PanelsIn, PanelsOut, Beams, Shrink, Fade
+    u8 timer = 0u;
+    u8 tint_r = 0u;
+    u8 tint_g = 0u;
+    i16 radius = 0;
+    i16 beam_amount = 0;
+    f32 center_x = 160.0f;
+    f32 center_y = 116.0f;
+    f32 target_x = 160.0f;
+    f32 target_y = 64.0f;
+    bool active = false;
+};
+
+struct SceneOrbSpark {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 vx = 0.0f;
+    f32 vy = 0.0f;
+    u8 life = 0u;
+    bool active = false;
+};
+
+struct SceneOrbShard {
+    f32 angle = 0.0f;
+    f32 radius = 0.0f;
+    f32 scale = 0.0f;
+    u8 fade = 0u;
+};
+
+struct SceneTrailDot {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 vx = 0.0f;
+    f32 vy = 0.0f;
+    u8 color = 0u;
+    bool active = false;
+};
+
+struct SceneOrbPortalState {
+    u8 mode = 0u; // 0..8: Start, Grow, Hold, Rise, Sparkle, Launch, Fly, FlyWait, Fade
+    u8 timer = 0u;
+    u8 fade_level = 0x80u;
+    u8 spark_phase = 0u;
+    u8 dissolve_mode = 0u; // 0..4
+    u8 ring_mode = 0u;     // 0..3
+    u8 ring_timer = 0u;
+    u8 reform_mode = 0u; // 0..5
+    i16 radius = 0;
+    f32 pos_x = 160.0f;
+    f32 pos_y = 128.0f;
+    f32 pos_z = 128.0f;
+    f32 target_x = 192.0f;
+    f32 target_y = 88.0f;
+    f32 target_z = 384.0f;
+    f32 vel_x = 0.0f;
+    f32 vel_y = 0.0f;
+    f32 vel_z = 0.0f;
+    f32 ring_outer_r = 0.0f;
+    f32 ring_inner_r = 0.0f;
+    f32 ring_outer_v = 0.0f;
+    f32 ring_inner_v = 0.0f;
+    u32 rng_state = 0x15EF1001u;
+    std::array<SceneOrbSpark, kSceneOrbSparkCount> sparks{};
+    std::array<SceneOrbShard, kSceneOrbShardCount> shards{};
+    std::array<SceneTrailDot, kSceneTrailDotCap> trail_dots{};
+    bool active = false;
+};
+
+struct SceneGlowScanState {
+    u8 glow_mode = 0u; // 0..3: Start, Grow, Hold, Shrink
+    u8 glow_timer = 0u;
+    i16 glow_radius = 0;
+    u8 glow_color_mask = 7u;
+    u8 ellipse_mode = 0u; // 0..3: Start, Grow, Hold, Shrink
+    u8 ellipse_timer = 0u;
+    i16 ellipse_rx = 0;
+    i16 ellipse_ry = 0;
+    u8 red_grad_mode = 0u; // 0..2: Start, FadeIn, FadeOut
+    u8 red_grad_timer = 0u;
+    f32 center_x = 160.0f;
+    f32 center_y = 120.0f;
+    u32 frame_count = 0u;
+    SceneScanBarPool scan{};
+    bool active = false;
+};
+
+struct SceneSparkEmitter {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 vy = 0.0f;
+    u8 life = 0u;
+    bool active = false;
+};
+
+struct SceneBeamPillarState {
+    u8 sparks_mode = 0u; // 0..2: Start, Run, Clear
+    u8 sparks_timer = 0u;
+    u8 pillar_mode = 0u; // 0..4: Start, Rise, Advance, Advance2, Clear
+    u8 pillar_timer = 0u;
+    f32 pillar_z = 0.0f;
+    u8 beam_mode = 0u; // 0..4: Start, Drop, Open, Close, Shrink
+    u8 beam_timer = 0u;
+    f32 beam_z = 128.0f;
+    i16 beam_radius_a = 128;
+    i16 beam_radius_b = 384;
+    u8 red_fade_mode = 0u; // 0..2: Start, FadeIn, FadeOut
+    u8 red_fade_level = 0u;
+    u8 red_grad_mode = 0u; // 0..2: Start, FadeIn, FadeOut
+    u8 red_grad_timer = 0u;
+    f32 center_x = 160.0f;
+    f32 center_y = 120.0f;
+    u32 rng_state = 0x15EF3001u;
+    std::array<SceneSparkEmitter, kSceneSparkEmitterCount> emitters{};
+    SceneScanBarPool scan{};
+    bool active = false;
+};
+
+// Per-effect initialization and frame-stepping APIs (all instance-scoped, zero mutable globals).
+void InitSceneBandEffect(SceneBandEffectState& state, f32 origin_x = 160.0f, f32 origin_y = 120.0f,
+                         f32 origin_z = 0.0f) noexcept;
+SceneEffectStepResult StepSceneBandEffect(SceneBandEffectState& state, PsxPrimEmitter* emitter);
+
+void InitSceneFanPortal(SceneFanPortalState& state, f32 center_x = 160.0f, f32 center_y = 116.0f) noexcept;
+SceneEffectStepResult StepSceneFanPortal(SceneFanPortalState& state, PsxPrimEmitter* emitter);
+
+void InitSceneOrbPortal(SceneOrbPortalState& state, f32 pos_x = 160.0f, f32 pos_y = 128.0f) noexcept;
+SceneEffectStepResult StepSceneOrbPortal(SceneOrbPortalState& state, u8 script_var0, PsxPrimEmitter* emitter);
+SceneEffectStepResult StepSceneRingPulse(SceneOrbPortalState& state, bool rewind, PsxPrimEmitter* emitter);
+SceneEffectStepResult StepSceneDissolve(SceneOrbPortalState& state, PsxPrimEmitter* emitter);
+SceneEffectStepResult StepSceneReform(SceneOrbPortalState& state, u8 script_var0, PsxPrimEmitter* emitter);
+
+void InitSceneGlowScan(SceneGlowScanState& state, f32 center_x = 160.0f, f32 center_y = 120.0f) noexcept;
+SceneEffectStepResult StepSceneGlowScan(SceneGlowScanState& state, u8 script_var0, PsxPrimEmitter* emitter);
+
+void InitSceneBeamPillar(SceneBeamPillarState& state, f32 center_x = 160.0f, f32 center_y = 120.0f) noexcept;
+SceneEffectStepResult StepSceneBeamPillar(SceneBeamPillarState& state, u8 script_var0, u32 draw_flags,
+                                          PsxPrimEmitter* emitter);
+
+// Stateless one-shot scene effect emission helper for declarative scenario beats.
+void EmitSceneEffectPreview(SceneEffectKind kind, PsxPrimEmitter* emitter, f32 center_x = 160.0f, f32 center_y = 120.0f,
+                            u32 phase_tick = 0u);
 
 // Shared declarative scenario runner & effect helpers.
 void InitChapter(ScenarioHost& host, Chapter chapter, Bgm bgm, PartyPreset party = PartyPreset::None);

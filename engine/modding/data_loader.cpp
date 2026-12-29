@@ -3,13 +3,14 @@
 #include <engine/modding/data_loader.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 namespace modding {
 
 namespace {
 
-constexpr core::usize kMaxDataFileBytes = core::usize{16u} << 20u;
+constexpr core::usize kMaxDataFileBytes = std::numeric_limits<core::usize>::max();
 
 [[nodiscard]] core::Opt<core::rules::PatchOpKind> ParsePatchOpKind(core::StrView name) noexcept {
     if (name == "add") return core::rules::PatchOpKind::Add;

@@ -120,6 +120,10 @@ enum class PresentationPhase : core::u8 {
     Camp = 4,
     Menu = 5,
     Cutscene = 6,
+    Shop = 7,
+    Fishing = 8,
+    DualPageMenu = 9,
+    Substate = 10,
 };
 
 struct ContinuitySnapshot {
@@ -128,16 +132,20 @@ struct ContinuitySnapshot {
     core::f32 shadow_opacity = 1.0f;
     core::f32 weather_intensity = 0.0f;
     core::f32 aspect_ratio = 4.0f / 3.0f;
+    core::f32 water_intensity = 0.0f;
+    core::f32 grade_strength = 1.0f;
 };
 
-// Preserves lighting, exposure, aspect, shadow, and weather continuity across presentation phase
-// transitions without mid-phase resets; snaps cleanly only on explicit room/scene warps.
+// Preserves lighting, exposure, aspect, shadow, water, weather, and grading continuity across
+// every game-mode, substate, menu, battle, camp, shop, fishing, world-map, and dual-page
+// transition without mid-phase resets; snaps cleanly only on explicit room/scene warps.
 class SceneContinuityController final {
 public:
     static constexpr core::f32 kDefaultBlendSec = 0.25f;
 
     void BeginPhase(PresentationPhase phase, const ContinuitySnapshot& target,
                     core::f32 blend_sec = kDefaultBlendSec) noexcept;
+    void BeginSubstatePreserve(PresentationPhase phase) noexcept;
     void NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept;
     [[nodiscard]] ContinuitySnapshot Step(core::f32 dt_sec) noexcept;
 

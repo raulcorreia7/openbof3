@@ -20,6 +20,7 @@ constexpr f64 kAnalogDeadzone = 1e-4;
 constexpr f32 kMinSwirlZoom = 0.25f;
 constexpr f32 kHalfPiF32 = math::kPi * 0.5f;
 constexpr f64 kHalfPiF64 = std::numbers::pi_v<f64> * 0.5;
+constexpr i32 kPsxHalfTurn = (FieldCamera::kPsxAngleMask + 1) / 2;
 
 // Convert PS1 pitch (measured from straight-down: 0 = top-down, -1024 = horizontal,
 // rest -682 = -60 deg) into Y-up orbital elevation angle (-30.06 deg at rest -> classic 2:1 isometric).
@@ -186,25 +187,19 @@ void FieldCamera::OrbitByPad(const CameraInput& input) noexcept {
     if (input.up && m_pitch_psx < kAreaCameraMaxPitch) {
         m_pitch_psx = static_cast<i16>(m_pitch_psx + kAreaCameraStep);
     }
-    if (input.right && m_yaw_psx < kAreaCameraMaxYaw) {
-        m_yaw_psx = static_cast<i16>(m_yaw_psx + kAreaCameraStep);
-    }
-    if (input.left && m_yaw_psx >= kAreaCameraMinYaw) {
-        m_yaw_psx = static_cast<i16>(m_yaw_psx - kAreaCameraStep);
-    }
+    // Pad limits rotate with the camera after a quarter turn.
+    const i32 offset = ((m_yaw_psx - m_rest_yaw_psx + kPsxHalfTurn) & kPsxAngleMask) - kPsxHalfTurn;
+    const i32 delta = (static_cast<i32>(input.right) - static_cast<i32>(input.left)) * kAreaCameraStep;
+    const i32 next =
+        std::clamp(offset + delta, kAreaCameraMinYaw - kAreaCameraRestYaw, kAreaCameraMaxYaw - kAreaCameraRestYaw);
+    m_yaw_psx = static_cast<i16>((m_rest_yaw_psx + next) & kPsxAngleMask);
 }
 
 void FieldCamera::EaseToRest(i16 rest_pitch, i16 rest_yaw) noexcept {
     m_pitch_psx = StepPsxAngle(m_pitch_psx, rest_pitch, kAreaCameraStep);
-    if (m_yaw_psx != rest_yaw) {
-        if (!m_ease_yaw_positive && m_yaw_psx > rest_yaw) {
-            m_yaw_psx = StepPsxAngle(m_yaw_psx, rest_yaw, kAreaCameraStep);
-        } else if (m_ease_yaw_positive && m_yaw_psx < rest_yaw) {
-            m_yaw_psx = StepPsxAngle(m_yaw_psx, rest_yaw, kAreaCameraStep);
-        } else {
-            m_yaw_psx = StepPsxAngle(m_yaw_psx, rest_yaw, kAreaCameraStep);
-        }
-    }
+    const i32 delta = ((rest_yaw - m_yaw_psx + kPsxHalfTurn) & kPsxAngleMask) - kPsxHalfTurn;
+    const i32 step = std::clamp<i32>(delta, -kAreaCameraStep, kAreaCameraStep);
+    m_yaw_psx = static_cast<i16>((m_yaw_psx + step) & kPsxAngleMask);
 }
 
 void FieldCamera::OrbitContinuous(const CameraInput& input) noexcept {
@@ -321,7 +316,6 @@ void FieldCamera::Tick(const CameraInput& input, Vec3 focus_target) noexcept {
     if (!zone_locked && input.view_held) {
         OrbitByPad(input);
     } else {
-        m_ease_yaw_positive = m_yaw_psx < zone_yaw;
         EaseToRest(zone_pitch, zone_yaw);
     }
     m_pitch_rad = static_cast<f64>(m_pitch_psx) * kPsxAngleToRadF64;

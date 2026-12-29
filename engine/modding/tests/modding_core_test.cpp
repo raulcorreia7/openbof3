@@ -754,8 +754,10 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
           "failed to read cook_manifest.json");
     CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::SizeChanged)).error().message ==
           "failed to read cook_manifest.json");
-    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::Oversized)).error().message ==
-          "cook_manifest.json exceeds maximum supported size");
+    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::Oversized), nullptr,
+                             usize{64} * core::kBytesPerMiB)
+              .error()
+              .message == "cook_manifest.json exceeds maximum supported size");
 
     auto m_valid = std::make_shared<const SyntheticManifestMount>(Mode::Valid);
     CHECK(sdk::WrapPackMount(m_valid, nullptr, SyntheticManifestMount::kManifest.size()).has_value());
@@ -847,12 +849,11 @@ TEST_CASE("MessageTable: source precedence, schema-1 flattening, and 16 MiB cata
     CHECK(table.Lookup("master.0").text == "バニヤン");
     CHECK(table.Lookup("area.0").text == "Town");
 
-    // 16 MiB single-catalog cap rejection preserves prior snapshot untouched.
-    const Str oversized_catalog(kMaxSingleCatalogBytes + 1u, 'a');
-    const std::array<MessageLayerInput, 1> too_big{{
-        {"oversized.pack", 1, oversized_catalog, MessageLayerSource::Mod},
+    // Invalid TOML catalog rejection preserves prior snapshot untouched (no arbitrary byte cap).
+    const std::array<MessageLayerInput, 1> malformed{{
+        {"malformed.pack", 1, "[en\nbroken = ", MessageLayerSource::Mod},
     }};
-    const auto rejected = table.ReloadFromTomlLayers(too_big, "en");
+    const auto rejected = table.ReloadFromTomlLayers(malformed, "en");
     CHECK_FALSE(rejected.has_value());
     CHECK(table.Generation() == *gen1);
     CHECK(table.Lookup("ui.title").text == "FromScript");
@@ -970,12 +971,147 @@ TEST_CASE("SpriteExtensionRegistry: schema-1 parsing, VFS discovery, suppression
         CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "ok1x.png", bad_path)).has_value());
     }
 
-    // Invalid schema and dimension rejections.
-    for (const StrView bad_schema : std::array<StrView, 6>{"0", "2", "-1", "1.0", "\"1\"", "true"}) {
+    // Invalid schema and dimension rejections (schema 1 and 2 are supported).
+    for (const StrView bad_schema : std::array<StrView, 6>{"0", "3", "-1", "1.0", "\"1\"", "true"}) {
         CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json(bad_schema, "a.png", "b.png")).has_value());
     }
     CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "a.png", "b.png", "0")).has_value());
     CHECK_FALSE(ParseSpriteExtensionsJson("ok", R"({"areas":[1],"tiles":[]})").has_value());
+
+    // Optional declarative Luau attachment/animation hook metadata + CWE-22 validation + ResolveActiveTransforms.
+    constexpr StrView kScriptedJson =
+        R"({"schema":1,"areas":[42],"tiles":[{"id":"wing_l","parent_joint":{"u":16,"v":32,"size":16},"rel_x":-8,"rel_y":-4,"w":24,"h":24,"file_1x":"w1.png","file_4x":"w4.png","script":"scripts/wing.luau","hook":"on_wing_pose","z_bias":0.25,"blend_mode":"alpha"}]})";
+    auto scripted = ParseSpriteExtensionsJson("wings", kScriptedJson);
+    REQUIRE(scripted.has_value());
+    REQUIRE(scripted->tiles.size() == 1u);
+    CHECK((scripted->tiles[0].script_path == "scripts/wing.luau" && scripted->tiles[0].hook_fn == "on_wing_pose" &&
+           scripted->tiles[0].z_bias == doctest::Approx(0.25f)));
+    reg.RegisterPack(std::move(*scripted));
+    const auto resolved =
+        reg.ResolveActiveTransforms(42u, SpriteJointBox{16u, 32u, 16u}, {}, 1.5,
+                                    [](const SpriteExtensionTile& t, f64 time_sec, SpriteExtensionTransform& xf) {
+                                        CHECK((t.id == "wing_l" && time_sec == doctest::Approx(1.5)));
+                                        xf.offset_y -= 2;
+                                        xf.alpha = 0.9f;
+                                    });
+    REQUIRE(resolved.size() == 1u);
+    CHECK((resolved[0].offset_y == -6 && resolved[0].alpha == doctest::Approx(0.9f)));
+
+    constexpr StrView kBadScriptJson =
+        R"({"schema":1,"areas":[42],"tiles":[{"id":"bad","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":8,"h":8,"file_1x":"a.png","file_4x":"b.png","script":"../escape.luau"}]})";
+    CHECK_FALSE(ParseSpriteExtensionsJson("wings", kBadScriptJson).has_value());
+}
+
+TEST_CASE("SpriteExtensionRegistry: general composition ops, multi-frame anim, flip-aware sub-pixel stitch, Z-order, "
+          "and PBR inheritance") {
+    constexpr StrView kCompJson = R"({
+        "schema": 2,
+        "areas": [77],
+        "tiles": [
+            {
+                "id": "cape_overlay",
+                "op": "attach",
+                "layer": "overlay",
+                "z_bias": 0.1,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": 4, "rel_y": -2, "w": 16, "h": 16,
+                "subpixel_x": 0.5, "subpixel_y": -0.25,
+                "file_1x": "cape_1x.png", "file_4x": "cape_4x.png",
+                "anim": {"frame_count": 4, "columns": 2, "fps": 4.0, "loop": true},
+                "material": {"inherit_lighting": true, "inherit_shadow": true, "inherit_palette": false, "inherit_pbr": true, "normal_map": "cape_n.png", "orm_map": "cape_orm.png", "emissive_map": "cape_e.png"}
+            },
+            {
+                "id": "back_halo",
+                "op": "attach",
+                "layer": "behind",
+                "z_bias": -0.5,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": -6, "rel_y": -8, "w": 24, "h": 24,
+                "file_1x": "halo_1x.png", "file_4x": "halo_4x.png",
+                "anim": {"fps": 2.0, "loop": false, "frames_1x": ["h0_1x.png", "h1_1x.png"], "frames_4x": ["h0_4x.png", "h1_4x.png"]}
+            },
+            {
+                "id": "body_override",
+                "op": "replace",
+                "layer": "front",
+                "z_bias": 0.0,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": 0, "rel_y": 0, "w": 32, "h": 32,
+                "file_1x": "body_1x.png", "file_4x": "body_4x.png"
+            }
+        ]
+    })";
+
+    auto pack = ParseSpriteExtensionsJson("hero_comp", kCompJson);
+    REQUIRE(pack.has_value());
+    SpriteExtensionRegistry reg;
+    reg.RegisterPack(std::move(*pack));
+
+    // Unflipped at t=0.75s: cape_overlay frame=3 (col=1,row=1), back_halo clamped to frame=1.
+    const SpriteCompositionResult r_normal = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 77u,
+        .parent_joint = SpriteJointBox{32u, 16u, 16u},
+        .parent_width = 32.0f,
+        .parent_height = 32.0f,
+        .parent_flip_x = false,
+        .anim_time_sec = 0.75,
+        .high_res = true,
+    });
+    CHECK(r_normal.suppress_parent);
+    REQUIRE(r_normal.layers.size() == 3u);
+    // Strict Z-order: Behind -> Front -> Overlay.
+    CHECK(r_normal.layers[0].tile->id == "back_halo");
+    CHECK(r_normal.layers[0].layer_order == SpriteLayerOrder::Behind);
+    CHECK(r_normal.layers[0].frame_index == 1u);
+    CHECK(r_normal.layers[0].active_file == "h1_4x.png");
+
+    CHECK(r_normal.layers[1].tile->id == "body_override");
+    CHECK(r_normal.layers[1].op == SpriteCompositionOp::Replace);
+    CHECK(r_normal.layers[1].layer_order == SpriteLayerOrder::Front);
+
+    CHECK(r_normal.layers[2].tile->id == "cape_overlay");
+    CHECK(r_normal.layers[2].layer_order == SpriteLayerOrder::Overlay);
+    CHECK(r_normal.layers[2].frame_index == 3u);
+    CHECK(r_normal.layers[2].uv_min_x == doctest::Approx(0.5f));
+    CHECK(r_normal.layers[2].uv_min_y == doctest::Approx(0.5f));
+    CHECK(r_normal.layers[2].stitched_x == doctest::Approx(4.5f));
+    CHECK(r_normal.layers[2].stitched_y == doctest::Approx(-2.25f));
+    CHECK((r_normal.layers[2].material.inherit_lighting && r_normal.layers[2].material.inherit_shadow &&
+           !r_normal.layers[2].material.inherit_palette && r_normal.layers[2].material.inherit_pbr));
+    CHECK(r_normal.layers[2].material.normal_map == "cape_n.png");
+
+    // Flip-aware sub-pixel stitch: parent_width=32, cape base_x=4.5, w=16 -> 32 - 4.5 - 16 = 11.5.
+    const SpriteCompositionResult r_flipped = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 77u,
+        .parent_joint = SpriteJointBox{32u, 16u, 16u},
+        .parent_width = 32.0f,
+        .parent_height = 32.0f,
+        .parent_flip_x = true,
+        .anim_time_sec = 0.0,
+        .high_res = false,
+    });
+    REQUIRE(r_flipped.layers.size() == 3u);
+    CHECK(r_flipped.layers[2].flip_x);
+    CHECK(r_flipped.layers[2].stitched_x == doctest::Approx(11.5f));
+    CHECK(r_flipped.layers[2].active_file == "cape_1x.png");
+
+    // Suppress-only rule omits file_1x/file_4x/w/h cleanly and sets suppress_parent=true with 0 layers.
+    constexpr StrView kSuppressJson =
+        R"({"schema":2,"areas":[88],"tiles":[{"id":"hide_shadow_blob","op":"suppress","parent_joint":{"u":0,"v":0,"size":16}}]})";
+    auto sup = ParseSpriteExtensionsJson("suppress_pack", kSuppressJson);
+    REQUIRE(sup.has_value());
+    reg.RegisterPack(std::move(*sup));
+    const SpriteCompositionResult r_sup = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 88u,
+        .parent_joint = SpriteJointBox{0u, 0u, 16u},
+    });
+    CHECK(r_sup.suppress_parent);
+    CHECK(r_sup.layers.empty());
+
+    // CWE-22 path traversal rejection on PBR normal_map and anim frames_4x.
+    constexpr StrView kBadPbrJson =
+        R"({"schema":2,"areas":[88],"tiles":[{"id":"bad","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":8,"h":8,"file_1x":"a.png","file_4x":"b.png","normal_map":"../evil.png"}]})";
+    CHECK_FALSE(ParseSpriteExtensionsJson("bad_pbr", kBadPbrJson).has_value());
 }
 
 } // namespace

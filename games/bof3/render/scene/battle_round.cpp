@@ -91,7 +91,9 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
     for (const BattlerId aid : battle.allies) {
         if (IsAlive(battle.roster, aid)) ++living;
     }
-    const i64 share = std::max<i64>(1, total_xp / static_cast<i64>(std::max<usize>(1u, living)));
+    const i64 share = battle.end_state.rewards.xp_per_survivor > 0
+                          ? battle.end_state.rewards.xp_per_survivor
+                          : std::max<i64>(1, total_xp / static_cast<i64>(std::max<usize>(1u, living)));
     const party::GrowthService growth(&host.Masters());
     for (const BattlerId aid : battle.allies) {
         auto* actor = battle.roster.Find(aid);
@@ -215,6 +217,7 @@ void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::Com
     battle.round_initialized = false;
     battle.exec_actor = kInvalidBattlerId;
     battle.exec_target = kInvalidBattlerId;
+    // Ending handlers read the parts after the final hit and round recovery.
     StepBossProgram(host, battle);
 
     if (AllDead(battle.roster, battle.enemies) || battle.boss_ctx.retreat_triggered) {
@@ -283,6 +286,9 @@ void BeginNextScheduledTurn(SceneHost& host, BattleScene& battle) {
     UpdateTurnActionBanner(host, battle, next, action_id);
     battle.exec_turn_ticks = EffectiveTurnDuration(battle);
     battle.execute_elapsed_ticks = 0u;
+    battle.execute_effects_triggered = false;
+    battle.active_magic.impact_fired = false;
+    battle.bmagic_ctx.impact_fired = false;
     TriggerTurnActionEffects(host, battle,
                              TurnActionEffectDesc{battle.exec_actor, battle.exec_target, battle.exec_kind, action_id});
 }
@@ -442,6 +448,9 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(battle);
+        if (const auto* boss = host.Bosses().Find(battle.encounter_id); boss && boss->on_event) {
+            boss->on_event(*boss, battle.boss_ctx, story::boss::BossEvent::RestartEnd, 0u, 0u);
+        }
         ApplyEnemyActionTickets(host, battle);
         story::battle::BattleRound::Begin(battle.roster, battle.allies, battle.enemies, battle.committed, order_opts,
                                           battle.scheduler, host.BattleRng());
@@ -456,15 +465,19 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
     ++battle.execute_elapsed_ticks;
     if (battle.exec_turn_ticks > 0u) --battle.exec_turn_ticks;
 
-    if (battle.exec_turn_ticks == EffectiveTurnDuration(battle) / 2u &&
-        ResolveBattleImpactTick(host, battle, combat_opts)) {
-        return;
-    }
-
-    const bool spell_active = (battle.bmagic_ctx.magic_id != 0u && !battle.bmagic_ctx.finished &&
-                               host.Spells().Find(battle.bmagic_ctx.magic_id) != nullptr) ||
+    const auto* program = battle.bmagic_ctx.magic_id != 0u ? host.Spells().Find(battle.bmagic_ctx.magic_id) : nullptr;
+    const bool spell_active = (program != nullptr && !battle.bmagic_ctx.finished) ||
                               (!battle.active_magic.finished && battle.active_magic.magic_id != 0u);
-    const bool capped = (battle.execute_elapsed_ticks >= kBattleMaxSpellWaitTicks);
+    const u32 timeout =
+        program ? std::max<u32>(kBattleMaxSpellWaitTicks, program->total_ticks) : kBattleMaxSpellWaitTicks;
+    const bool capped = battle.execute_elapsed_ticks >= timeout;
+    // A spell owns its impact frame. A missing or interrupted effect must still resolve its turn once.
+    const bool impact = battle.bmagic_ctx.impact_fired || battle.active_magic.impact_fired ||
+                        (!spell_active && battle.exec_turn_ticks <= EffectiveTurnDuration(battle) / 2u) || capped;
+    if (!battle.execute_effects_triggered && impact) {
+        battle.execute_effects_triggered = true;
+        if (ResolveBattleImpactTick(host, battle, combat_opts)) return;
+    }
     if ((battle.exec_turn_ticks == 0u && !spell_active) || capped) {
         if (capped) {
             battle.active_bmagic_prog = nullptr;

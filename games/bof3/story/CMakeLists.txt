@@ -7,16 +7,20 @@ engine_library(bof3_story
 		scenarios/act1.cpp
 		scenarios/childhood.cpp
 		scenarios/adult.cpp
+		scenarios/scene_effects.cpp
 		areas/catalog.cpp
 		areas/catalog_adult.cpp
+		areas/area_callbacks.cpp
 		areas/minigames.cpp
 		encounters/battle_flow.cpp
 		encounters/bosses_data.cpp
 		encounters/boss_emitters.cpp
 		encounters/boss_handlers.cpp
+		encounters/boss_handlers_adult.cpp
 		encounters/spells_data.cpp
 		encounters/spell_emitters.cpp
 		encounters/spell_runner.cpp
+		encounters/spell_choreography.cpp
 		encounters/characters.cpp
 	HEADERS
 		ids.hpp

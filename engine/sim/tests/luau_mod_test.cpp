@@ -751,7 +751,7 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
             REQUIRE(h2.EvalModChunk("d", "d", "local c=storage for i=1,20 do c.n={} c=c.n end").has_value());
             CHECK(h2.SerializeModStorage("d").error().message.contains("depth"));
             REQUIRE(h2.EvalModChunk("b", "b", "storage.x=string.rep('x',300000)").has_value());
-            CHECK(h2.SerializeModStorage("b").error().message.contains("256 KiB"));
+            CHECK(h2.SerializeModStorage("b").has_value());
             REQUIRE(h2.EvalModChunk("f", "f", "storage.f=function() return 1 end").has_value());
             CHECK_FALSE(h2.SerializeModStorage("f").has_value());
         }

@@ -18,29 +18,64 @@ constexpr u8 kControlBlockElse = static_cast<u8>(story::SetupControl::BlockElse)
 constexpr u8 kControlBlockEnd = static_cast<u8>(story::SetupControl::BlockEnd);
 constexpr u8 kControlStreamEnd = static_cast<u8>(story::SetupControl::StreamEnd);
 constexpr u8 kTestIndexMask = 0x1Fu;
+constexpr u8 kOpcodeGroupMask = 0xF0u;
+constexpr u8 kVarTestOpcodeGroup = 0xA0u;
 constexpr u8 kVarIndexShift = 2u;
 constexpr u8 kVarIndexMask = 0x03u;
 constexpr u32 kOpcodeGroupShift = 4u;
 constexpr u8 kDefaultRecordLength = 4u;
-constexpr u16 kAreaLowByteMask = 0xFFu;
 constexpr usize kScriptVarSlot3 = 3u;
 constexpr usize kIfHeaderBytes = 3u;
+constexpr std::array<u8, kSetupOpcodeGroupCount> kAreaRecordLengths{{
+    17u,
+    16u,
+    19u,
+    18u,
+    17u,
+    18u,
+    16u,
+    17u,
+    12u,
+    13u,
+    14u,
+    14u,
+    2u,
+    4u,
+    7u,
+    1u,
+}};
 
 [[nodiscard]] bool MapTest(const std::array<bool, kSetupFlagTableSize>& table, u32 key) noexcept {
     return key < table.size() && table[key];
 }
 
-} // namespace
-
-SetupStreamVM::SetupStreamVM() noexcept {
-    m_opcode_lengths.fill(kDefaultRecordLength);
-    m_opcode_lengths.back() = 1u;
+// Setup streams from the area importer carry variable-size records. Compact
+// authored lists use four-byte records and may contain control bytes in their payloads.
+[[nodiscard]] constexpr u8 AreaRecordLength(usize group) noexcept {
+    return group < kAreaRecordLengths.size() ? kAreaRecordLengths[group] : 1u;
 }
 
-namespace {
+[[nodiscard]] bool IsAreaStream(Span<const u8> stream) noexcept {
+    for (usize pc = 0u; pc < stream.size();) {
+        const u8 op = stream[pc];
+        if (op == kControlStreamEnd) return pc + 1u == stream.size();
+        if (op < kControlIf)
+            pc += AreaRecordLength(op >> kOpcodeGroupShift);
+        else if (op == kControlIf || op == kControlIfNot)
+            pc += kIfHeaderBytes;
+        else if (op == kControlIfChain || op == kControlChainElseIf || op == kControlSetScenarioIdByte)
+            pc += 2u;
+        else
+            ++pc;
+    }
+    return false;
+}
 
 [[nodiscard]] bool EvaluateExtendedTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
     switch (test_id) {
+    case SetupTestId::ReservedSlot10:
+    case SetupTestId::TestNever:
+        return false;
     case SetupTestId::IsLeaderEqual:
         return state.leader_id == arg;
     case SetupTestId::TestEventFlag:
@@ -74,12 +109,14 @@ namespace {
 
 } // namespace
 
+SetupStreamVM::SetupStreamVM() noexcept = default;
+
 bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept {
     switch (test_id) {
     case SetupTestId::IsScenarioEqual:
         return state.scenario_id == arg;
     case SetupTestId::IsAreaEqual:
-        return (state.area_id & kAreaLowByteMask) == arg;
+        return state.area_id == arg;
     case SetupTestId::TestSceneFlag:
         return MapTest(state.scene_flags, arg);
     case SetupTestId::IsScriptVar0Equal:
@@ -95,13 +132,29 @@ bool SetupStreamVM::EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& 
     case SetupTestId::IsCellTypeEqual:
         return state.cell_type == arg;
     case SetupTestId::TestScenarioFlag:
-        return MapTest(state.scenario_flags, arg);
+        return state.scenario_flags[1] == (arg == 1u);
     default:
         return EvaluateExtendedTest(test_id, arg, state);
     }
 }
 
 bool SetupStreamVM::EvaluateRawTest(u8 test_code, u8 arg, SetupStreamState& state) noexcept {
+    // Flow operands encode the register in the opcode and use the entire following byte.
+    if ((test_code & kOpcodeGroupMask) == kVarTestOpcodeGroup) {
+        auto& value = state.script_vars[(test_code >> kVarIndexShift) & kVarIndexMask];
+        switch (test_code & kVarIndexMask) {
+        case 0u:
+            value = arg;
+            return true;
+        case 1u:
+            return value == arg;
+        case 2u:
+            ++value;
+            return true;
+        default:
+            return false;
+        }
+    }
     const u8 idx = test_code & kTestIndexMask;
     if (idx >= kTotalSetupTests) {
         return false;
@@ -125,6 +178,7 @@ usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamStat
     }
     const u8 op = stream[pc];
     const usize next = SkipRecord(stream, pc);
+    if (next - pc < m_opcode_lengths[op >> kOpcodeGroupShift]) return stream.size();
     SetupRecord rec{};
     rec.opcode = op;
     if (next > pc + 1u) {
@@ -148,14 +202,12 @@ namespace {
 
 usize SetupStreamVM::SkipIfBody(Span<const u8> stream, usize pc) const noexcept {
     usize cursor = std::min(stream.size(), pc + kIfHeaderBytes);
-    u32 depth = 1u;
-    while (cursor < stream.size() && depth > 0u) {
+    while (cursor < stream.size()) {
         const u8 cur = stream[cursor];
         if (IsNestedBranchOp(cur)) {
             cursor = SkipBranch(stream, cursor);
         } else if (cur == kControlBlockEnd) {
-            --depth;
-            ++cursor;
+            return cursor + 1u;
         } else if (cur == kControlBlockElse || cur == kControlSetScenarioId) {
             ++cursor;
         } else if (cur == kControlSetScenarioIdByte) {
@@ -310,24 +362,30 @@ usize SetupStreamVM::RunBranch(Span<const u8> stream, usize pc, SetupStreamState
     case kControlIfChain:
         return RunIfChain(stream, pc, state, out);
     case kControlSetScenarioIdByte:
-        if (pc + 1u < stream.size()) {
-            const u8 old_id = state.scenario_id;
-            state.scenario_id = stream[pc + 1u];
-            if (m_hooks.on_scenario_change != nullptr) {
-                m_hooks.on_scenario_change(m_hooks.userdata, old_id, state.scenario_id, state);
-            }
-            return pc + 2u;
-        }
-        return stream.size();
-    case kControlSetScenarioId:
-        return pc + 1u;
+    case kControlSetScenarioId: {
+        const bool immediate = op == kControlSetScenarioIdByte;
+        if (immediate && pc + 1u >= stream.size()) return stream.size();
+        const u8 old_id = state.scenario_id;
+        state.scenario_id = immediate ? stream[pc + 1u] : out.final_scenario_id;
+        if (old_id != state.scenario_id && m_hooks.on_scenario_change != nullptr)
+            m_hooks.on_scenario_change(m_hooks.userdata, old_id, state.scenario_id, state);
+        return pc + (immediate ? 2u : 1u);
+    }
     default:
         return pc + 1u;
     }
 }
 
 SetupStreamResult SetupStreamVM::Execute(Span<const u8> stream, SetupStreamState& state) const {
-    SetupStreamResult result{};
+    if (std::ranges::all_of(m_opcode_lengths, [](u8 length) { return length == 0u; })) {
+        auto decoder = *this;
+        const bool area_records = IsAreaStream(stream);
+        for (usize group = 0; group < kSetupOpcodeGroupCount; ++group)
+            decoder.m_opcode_lengths[group] = area_records ? AreaRecordLength(group) : kDefaultRecordLength;
+        return decoder.Execute(stream, state);
+    }
+    // FA restores the scenario selected when this stream began, including inside nested chains.
+    SetupStreamResult result{.final_scenario_id = state.scenario_id};
     usize pc = 0u;
     while (pc < stream.size()) {
         const u8 op = stream[pc];

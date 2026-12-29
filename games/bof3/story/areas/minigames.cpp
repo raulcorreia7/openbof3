@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace bof3::story {
 namespace {
@@ -15,6 +16,13 @@ constexpr u8 kShisuVinegarBit = 1u << 3u;
 constexpr u8 kShisuFullRecipeMask = kShisuHorseradishBit | kShisuMackerelBit | kShisuAnglerBit | kShisuVinegarBit;
 constexpr u8 kShisuCoreIngredientCount = 4u;
 constexpr u8 kShisuMinGoodIngredients = 3u;
+constexpr i32 kShisuBaseSpinStep = 0x20;
+constexpr i32 kShisuAngleMask = 0xFFF;
+constexpr i32 kShisuToppingScorePerCore = 25;
+constexpr i32 kShisuSeasoningScorePerHerb = 15;
+constexpr i32 kShisuBadHerbPenalty = 50;
+constexpr u8 kShisuTintStep = 3u;
+constexpr u8 kMaxByteColor = 0xFFu;
 
 constexpr i32 kCompassHalfCircle = 2048;
 constexpr i32 kCompassScreenCenterX = 160;
@@ -83,6 +91,7 @@ void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) no
     switch (ingredient) {
     case ShisuIngredient::Horseradish:
         state.ingredient_mask |= kShisuHorseradishBit;
+        ++state.horseradish_count;
         break;
     case ShisuIngredient::Mackerel:
         state.ingredient_mask |= kShisuMackerelBit;
@@ -105,6 +114,19 @@ void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) no
 }
 
 ShisuDishGrade ShisuEvaluateDish(ShisuCookingState& state) noexcept {
+    u8 count = 0u;
+    for (u8 bit = 0u; bit < kShisuCoreIngredientCount; ++bit) {
+        if ((state.ingredient_mask & static_cast<u8>(1u << bit)) != 0u) {
+            ++count;
+        }
+    }
+    state.topping_ratio_score = static_cast<i32>(count) * kShisuToppingScorePerCore;
+    state.seasoning_ratio_score =
+        static_cast<i32>(state.horseradish_count + state.shaly_seed_count) * kShisuSeasoningScorePerHerb;
+    state.balance_score = state.topping_ratio_score + state.seasoning_ratio_score -
+                          static_cast<i32>(state.bad_herb_count) * kShisuBadHerbPenalty;
+    state.dish_score = std::max(0, state.balance_score);
+
     if (state.bad_herb_count > 0u) {
         state.grade = ShisuDishGrade::Failed;
         return state.grade;
@@ -114,34 +136,34 @@ ShisuDishGrade ShisuEvaluateDish(ShisuCookingState& state) noexcept {
         state.parch_ring_active = true;
         return state.grade;
     }
-    u8 count = 0u;
-    for (u8 bit = 0u; bit < kShisuCoreIngredientCount; ++bit) {
-        if ((state.ingredient_mask & static_cast<u8>(1u << bit)) != 0u) {
-            ++count;
-        }
-    }
     state.grade = count >= kShisuMinGoodIngredients ? ShisuDishGrade::Good : ShisuDishGrade::Failed;
     return state.grade;
 }
 
 void EmitShisuParchSpinFx(ShisuCookingState& state, PsxPrimEmitter* emitter) {
     ++state.spin_frame;
+    state.base_angle = (state.base_angle + kShisuBaseSpinStep) & kShisuAngleMask;
+    state.topping_angle = (state.topping_angle - kShisuBaseSpinStep) & kShisuAngleMask;
     if (emitter == nullptr) {
         return;
     }
+    const u32 tint_delta = static_cast<u32>(state.horseradish_count) * kShisuTintStep;
+    const u8 tinted_r = kStarRed > tint_delta ? static_cast<u8>(kStarRed - tint_delta) : 0u;
+    const u8 tinted_g = static_cast<u8>(std::min<u32>(kMaxByteColor, static_cast<u32>(kStarGreen) + tint_delta));
+    const u8 tinted_b = kStarBlue > tint_delta ? static_cast<u8>(kStarBlue - tint_delta) : 0u;
     const f32 offset = static_cast<f32>(state.spin_frame & 0x0Fu);
     const std::array<PsxVertex, kPsxTriVertexCount> spin_tri{{
         {.position = {kParchRingOriginX + offset, kParchRingOriginY - kParchRingRadius, 0.0f},
          .r = kRingCyan,
-         .g = kStarGreen,
-         .b = kStarRed},
+         .g = tinted_g,
+         .b = tinted_r},
         {.position = {kParchRingOriginX + kParchRingRadius, kParchRingOriginY + kParchRingRadius, 0.0f},
-         .r = kStarBlue,
+         .r = tinted_b,
          .g = kRingCyan,
-         .b = kStarGreen},
+         .b = tinted_g},
         {.position = {kParchRingOriginX - kParchRingRadius, kParchRingOriginY + kParchRingRadius, 0.0f},
-         .r = kStarGreen,
-         .g = kStarBlue,
+         .r = tinted_g,
+         .g = tinted_b,
          .b = kRingCyan},
     }};
     emitter->EmitPolyG3(spin_tri, kOverlayOtZRing, kOverlayLayerFx, true, PsxAbrMode::Additive, true);
@@ -293,6 +315,10 @@ void UpdateDesertTriggers(DesertNavState& nav, PsxPrimEmitter* emitter) {
     }
     if (nav.cell_x >= kDesert.manmo_min_x && nav.cell_x <= kDesert.manmo_max_x && nav.cell_y <= kDesert.manmo_max_y) {
         nav.manmo_triggered = true;
+    }
+    if (nav.days_elapsed > 0u && std::cmp_equal(nav.cell_x, kDesert.start.x) &&
+        std::cmp_equal(nav.cell_y, kDesert.start.y)) {
+        nav.oasis_returned = true;
     }
     if (ClassifyDesertSky(nav.clock) == DesertSkyPhase::Night && emitter != nullptr) {
         const DesertStarCompass compass = ComputeDesertCompass(nav);

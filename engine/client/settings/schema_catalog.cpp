@@ -188,7 +188,7 @@ using M = SliceRow<&ClientSettings::mods>;
 using S = SliceRow<&ClientSettings::assist>;
 using D = SliceRow<&ClientSettings::debug>;
 
-constexpr std::array<BuiltinDef, 68u> kVideoSpecs = {{
+constexpr std::array<BuiltinDef, 70u> kVideoSpecs = {{
     V::Choice<&VideoSettings::internal_res>("video.internal_res", kInternalResChoices, true, 0,
                                             static_cast<i64>(kMaxInternalResSetting)),
     V::Int<&VideoSettings::window_width>("video.window_width", 0, static_cast<i32>(kMaxWindowDimension)),
@@ -201,6 +201,8 @@ constexpr std::array<BuiltinDef, 68u> kVideoSpecs = {{
     V::Int<&VideoSettings::tex_3d_filter>("video.tex_3d_filter", 0, kMaxTex3dFilter),
     V::Int<&VideoSettings::pixel_art_smoothing>("video.pixel_art_smoothing", 0, kMaxPixelArtSmoothing),
     V::Int<&VideoSettings::occlusion_reveal>("video.occlusion_reveal", 0, kMaxOcclusionReveal),
+    V::Int<&VideoSettings::occlusion_reveal_strength>("video.occlusion_reveal_strength", 0, kMaxOcclusionRevealPct),
+    V::Int<&VideoSettings::occlusion_reveal_softness>("video.occlusion_reveal_softness", 0, kMaxOcclusionRevealPct),
     V::Int<&VideoSettings::texture_scale>("video.texture_scale", 0, kMaxTextureScale),
     V::Int<&VideoSettings::texture_policy>("video.texture_policy", 0, kMaxTexturePolicy),
     V::Int<&VideoSettings::aa_mode>("video.aa_mode", 0, kMaxAaMode),

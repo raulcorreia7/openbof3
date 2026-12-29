@@ -784,4 +784,32 @@ TEST_CASE("session: Act 1 canonical progression determinism without synthetic wa
     CHECK(run_a.oracle == run_b.oracle);
 }
 
+TEST_CASE("SceneHost dev spell_sandbox launches authentic battle cast for Kyrie Thunder Strike and Thunder Clap") {
+    SceneHost host{};
+    MockHost mock{};
+    REQUIRE(host.Load(&mock.services, false));
+
+    std::array<char, kReplyBuf> reply{};
+    usize reply_len = 0u;
+    CHECK(host.ExecDevCommand("spell_sandbox", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data(), reply_len}.starts_with("refused:"));
+
+    for (const u32 spell_id : std::array<u32, 3>{4u, 105u, 143u}) {
+        const Str cmd = std::format("spell_sandbox {} 36", spell_id);
+        REQUIRE(host.ExecDevCommand(cmd, reply.data(), reply.size(), &reply_len));
+        CHECK(StrView{reply.data(), reply_len}.starts_with("ok: spell_sandbox"));
+        REQUIRE(host.ActiveSceneKind() == SceneKind::Battle);
+        auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+        REQUIRE(battle != nullptr);
+        CHECK(battle->encounter_id == 36u);
+        CHECK(battle->phase == BattlePhase::Execute);
+        for (u32 tick = 0u; tick < 90u; ++tick) {
+            host.Tick(&mock.services, kStepDt30Hz);
+        }
+        CHECK(host.ActiveSceneKind() == SceneKind::Battle);
+    }
+
+    host.Unload(&mock.services, false);
+}
+
 } // namespace

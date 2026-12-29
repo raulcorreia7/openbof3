@@ -1,4 +1,3 @@
-#include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/systems/core/events.hpp>
 
 #include "combat_resolver_internal.hpp"
@@ -76,13 +75,8 @@ i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, const
     const i64 raw = formulas.poison_damage != nullptr ? formulas.poison_damage(target->vitals.hp)
                                                       : BattlePoisonDamage(target->vitals.hp);
     const i64 dmg = std::max<i64>(1, raw);
-    target->vitals.hp = std::max<i64>(0, target->vitals.hp - dmg);
-    if (bus != nullptr) {
-        bus->Emit<DamageDealt>(DamageDealt{.attacker = kInvalidBattlerId, .defender = actor, .amount = dmg});
-        if (!target->vitals.Alive()) {
-            bus->Emit<CombatantFainted>(CombatantFainted{.actor = actor, .is_ally = target->combatant.is_ally});
-        }
-    }
+    bool fainted = false;
+    ApplyDamageAndEvents(roster, kInvalidBattlerId, actor, dmg, false, false, bus, fainted);
     return dmg;
 }
 
@@ -97,41 +91,13 @@ bool CombatResolver::ApplyStatusWithExclusion(BattleRoster& roster, BattlerId ta
     StageControlStatuses(*actor, status_mask, current, pending, cured);
     if (pending == 0u) return false;
 
-    actor->ailments.mask = static_cast<u32>((current & static_cast<u16>(~cured)) | pending);
+    actor->ailments.mask = (actor->ailments.mask | pending) & ~static_cast<u32>(cured);
     for (usize bit = 0u; bit < StatusAilments::kSlotCount; ++bit) {
         if ((pending & static_cast<u16>(1u << bit)) != 0u) {
             actor->ailments.turns[bit] = 0u;
         }
     }
     return true;
-}
-
-RoundEnd::DragonUpkeepOrderOutcome CombatResolver::StepDragonUpkeep(BattleRoster& roster, BattlerId actor, i64 ap_regen,
-                                                                    const CombatOptions& opts,
-                                                                    party::PartyRoster* party_roster) noexcept {
-    BattleActor* member = roster.Find(actor);
-    if (member == nullptr || !member->active_dragon.active) return {};
-    const bool fix_order = opts.fixes != nullptr && opts.fixes->fix_dragon_upkeep_order;
-    const auto res =
-        RoundEnd::StepDragonUpkeepAndRegen(member->vitals.ap, member->stats.max_ap,
-                                           static_cast<i64>(member->active_dragon.ap_per_turn), ap_regen, fix_order);
-    member->vitals.ap = res.ap_after;
-    if (res.dragon_reverted) {
-        member->active_dragon.saved_base.ApplyTo(member->base);
-        member->active_dragon.active = false;
-        member->active_dragon.berserk = false;
-        member->active_dragon.controlled = true;
-        member->active_dragon.ap_per_turn = 0u;
-        member->dragon_form.active = false;
-        member->dirty_stats = true;
-        (void)roster.RecomputeStats(actor);
-        if (party_roster != nullptr && member->source_character.has_value()) {
-            if (party::Character* ch = party_roster->Find(*member->source_character)) {
-                (void)party::DragonCatalog::Revert(*ch);
-            }
-        }
-    }
-    return res;
 }
 
 bool CombatResolver::StepRoundEndEggHatch(BattleRoster& roster, BattlerId actor) noexcept {
@@ -179,7 +145,7 @@ u32 CombatResolver::TickRoundEndStatusRecovery(BattleRoster& roster, BattlerId a
         const bool recovered = fade_rules.RollRecovery(counter, resist, chance_roll, resist_roll);
         const auto rec =
             RoundEnd::RecoverStatusDefault(static_cast<u16>(member->ailments.mask), counter, bit, recovered);
-        member->ailments.mask = rec.status;
+        member->ailments.mask = (member->ailments.mask & ~u32{bit}) | (rec.status & bit);
         member->ailments.turns[slot] = rec.counter;
         if (rec.recovered) recovered_mask |= bit;
     }

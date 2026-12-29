@@ -169,7 +169,9 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
             plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
     }
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    if (m_present.overlay_host && m_present.overlay_host->IsInitialized() && !m_present.media.PlayingMovie()) {
+    if (m_present.overlay_host &&
+        ShouldRenderOverlayHost(m_present.overlay_host->IsInitialized(), m_present.overlay_host->HasActiveDocument(),
+                                m_present.media.PlayingMovie(), m_sim.bridge.perf.vanilla_mode)) {
         if (m_present.overlay_viewport != m_session.window_size) {
             m_present.overlay_viewport = m_session.window_size;
             m_present.overlay_frame.InvalidateCache();

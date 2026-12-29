@@ -1153,14 +1153,18 @@ TEST_CASE("foundation_host_zip_mount") {
         CHECK((*cm)->Open("assets/movies/corrupt.webm") == std::unexpected(VfsError::Corrupt));
     }
 
-    // 9. ZipLimits::ModArchive() boundary checks: 8,192 vs 8,193 entries (including directories) and 256 MiB total cap.
+    // 9. ZipLimits::ModArchive() has zero artificial entry/size caps while explicit bounded ZipLimits still enforce.
     {
         constexpr auto kModLimits = io::ZipLimits::ModArchive();
-        CHECK(kModLimits.max_entries == 8192u);
-        CHECK(kModLimits.max_file_size == u64{64} * core::kBytesPerMiB);
-        CHECK(kModLimits.max_total_size == u64{256} * core::kBytesPerMiB);
-        CHECK(kModLimits.max_ratio == 1000u);
-        CHECK(kModLimits.max_directory_bytes == usize{64} * core::kBytesPerMiB);
+        CHECK(kModLimits.max_entries == std::numeric_limits<usize>::max());
+        CHECK(kModLimits.max_file_size == std::numeric_limits<u64>::max());
+        CHECK(kModLimits.max_total_size == std::numeric_limits<u64>::max());
+        CHECK(kModLimits.max_ratio == 0u);
+        CHECK(kModLimits.max_directory_bytes == std::numeric_limits<usize>::max());
+
+        io::ZipLimits explicit_cap{};
+        explicit_cap.max_entries = 8192u;
+        explicit_cap.max_total_size = u64{256} * core::kBytesPerMiB;
 
         auto build_entry_count_zip = [](usize file_count, usize dir_count) {
             std::vector<byte> out;
@@ -1185,10 +1189,11 @@ TEST_CASE("foundation_host_zip_mount") {
             return std::make_shared<io::MemorySource>(std::move(out));
         };
 
-        // 4,096 files + 4,096 directories = 8,192 entries -> accepted.
+        // ModArchive() accepts > 8,192 entries; explicit bounded ZipLimits still rejects 8,193 entries.
         CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4096u), kModLimits).has_value());
-        // 4,096 files + 4,097 directories = 8,193 entries -> rejected (directories count toward max_entries).
-        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), kModLimits) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), kModLimits).has_value());
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), explicit_cap) ==
+              std::unexpected(VfsError::TooLarge));
 
         // 256 MiB total size cap: 4 x 64 MiB = 256 MiB accepted; 4 x 64 MiB + 1 byte rejected.
         class SyntheticMultiStoreZipSource final : public io::ByteSource {
@@ -1235,7 +1240,8 @@ TEST_CASE("foundation_host_zip_mount") {
 
         auto over_256 = std::make_shared<SyntheticMultiStoreZipSource>(std::vector<std::pair<std::string, u32>>{
             {"a.bin", k64MiB}, {"b.bin", k64MiB}, {"c.bin", k64MiB}, {"d.bin", k64MiB}, {"e.bin", 1u}});
-        CHECK(io::MakeZipMount(over_256, kModLimits) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(over_256, kModLimits).has_value());
+        CHECK(io::MakeZipMount(over_256, explicit_cap) == std::unexpected(VfsError::TooLarge));
     }
 }
 #endif

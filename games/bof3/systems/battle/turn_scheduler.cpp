@@ -14,7 +14,8 @@ constexpr i32 kOriginalJitterBias = 7;
 constexpr u64 kModernJitterSpan = 8u;
 constexpr i32 kModernJitterBias = 4;
 constexpr i64 kMaxRetailLevel = 99;
-constexpr i64 kMaxRetailAgility = 65535;
+// The speed callback returns i16. Keep large agility separate from its command bonus.
+constexpr i64 kMaxCallbackAgility = std::numeric_limits<i16>::max() - TurnOrder::kAbilityPriorityHigh * 4;
 constexpr i64 kLuckyExTurnNum = 9;
 constexpr i64 kLuckyExTurnDen = 10;
 
@@ -64,7 +65,7 @@ void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> com
     i64 max_agi = 0;
     for (const auto& c : combatants) {
         if (c.is_ally != target_allies || !c.alive || c.escaped) continue;
-        sum += c.agility;
+        sum = SaturatingAdd(sum, std::max<i64>(0, c.agility));
         max_agi = std::max(max_agi, c.agility);
         ++count;
     }
@@ -75,25 +76,34 @@ void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> com
 
 bool TurnScheduler::QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility, i64 max_opponent_agility,
                                        sim::RngMode rng_mode) noexcept {
-    if (avg_opponent_agility <= 0) return false;
-    const i32 clamped_actor = ::core::SaturateCast<i32>(actor_agility);
-    const i32 clamped_avg = ::core::SaturateCast<i32>(avg_opponent_agility);
-    const i32 clamped_max = ::core::SaturateCast<i32>(max_opponent_agility);
-    if (rng_mode == sim::RngMode::Lucky) {
-        const i64 softened_avg = (avg_opponent_agility * kLuckyExTurnNum) / kLuckyExTurnDen;
-        return actor_agility >= 2 * softened_avg && actor_agility >= max_opponent_agility;
-    }
-    return IsAgilityHighForExTurn(clamped_actor, clamped_avg, clamped_max);
+    if (avg_opponent_agility <= 0 || actor_agility < max_opponent_agility || actor_agility < 0) return false;
+    const i64 threshold = rng_mode == sim::RngMode::Lucky
+                              ? avg_opponent_agility / kLuckyExTurnDen * kLuckyExTurnNum +
+                                    avg_opponent_agility % kLuckyExTurnDen * kLuckyExTurnNum / kLuckyExTurnDen
+                              : avg_opponent_agility;
+    return actor_agility / 2 >= threshold;
 }
 
 bool TurnScheduler::QualifiesForExTurnExact(i64 actor_agility, i64 opponent_agility_sum, i64 opponent_count,
                                             i64 max_opponent_agility, sim::RngMode rng_mode) noexcept {
     if (opponent_count <= 0 || opponent_agility_sum <= 0) return false;
-    if (actor_agility < max_opponent_agility) return false;
-    if (rng_mode == sim::RngMode::Lucky) {
-        return actor_agility * opponent_count * kLuckyExTurnDen >= 2 * opponent_agility_sum * kLuckyExTurnNum;
-    }
-    return actor_agility * opponent_count >= 2 * opponent_agility_sum;
+    if (actor_agility < max_opponent_agility || actor_agility < 0) return false;
+    // Compare against ceil(2 * sum / count) without multiplying the actor's agility.
+    const u64 twice = 2u * static_cast<u64>(opponent_agility_sum);
+    const auto count = static_cast<u64>(opponent_count);
+    if (rng_mode != sim::RngMode::Lucky)
+        return static_cast<u64>(actor_agility) >= twice / count + (twice % count != 0u);
+    const u64 quotient = twice / count;
+    const u64 base = quotient / kLuckyExTurnDen * kLuckyExTurnNum;
+    const u64 fraction = quotient % kLuckyExTurnDen * kLuckyExTurnNum;
+    const u64 whole = base + fraction / kLuckyExTurnDen;
+    const auto agility = static_cast<u64>(actor_agility);
+    if (agility < whole) return false;
+    if (agility - whole >= 2u) return true;
+    const u64 available = (agility - whole) * kLuckyExTurnDen;
+    if (available < fraction % kLuckyExTurnDen) return false;
+    const u64 room = available - fraction % kLuckyExTurnDen;
+    return twice % count <= count / kLuckyExTurnNum * room + (count % kLuckyExTurnNum) * room / kLuckyExTurnNum;
 }
 
 bool TurnScheduler::ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
@@ -109,14 +119,14 @@ i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const Tur
                                          sim::DeterministicRng& rng) const noexcept {
     if (c.is_ally) {
         const TurnOrder::PartyInput pi{
-            .agility = ::core::ClampTo<u16>(c.agility, i64{0}, kMaxRetailAgility),
+            .agility = ::core::ClampTo<u16>(c.agility, i64{0}, kMaxCallbackAgility),
             .multiplier = PriorityMultiplier(c.level),
             .command_type = CommandToRetailType(c.command_kind),
             .ability_type = c.ability_type,
         };
-        return i64{m_formulas.turns.party_speed(pi)} + std::max<i64>(0, c.agility - kMaxRetailAgility);
+        return SaturatingAdd(m_formulas.turns.party_speed(pi), std::max<i64>(0, c.agility) - pi.agility);
     }
-    return c.agility + RollAgilityJitter(rng, opts.rng_mode);
+    return SaturatingAdd(std::max<i64>(0, c.agility), RollAgilityJitter(rng, opts.rng_mode));
 }
 
 bool TurnScheduler::CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_agi_sum, i64 opp_count, i64 opp_max_agi,
@@ -130,7 +140,8 @@ bool TurnScheduler::CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_a
     if (opts.rng_mode == sim::RngMode::Lucky) {
         return QualifiesForExTurn(c.agility, opp_count > 0 ? (opp_agi_sum / opp_count) : 0, opp_max_agi, opts.rng_mode);
     }
-    if (opp_count > 0 && opp_agi_sum > 0 && m_formulas.extra_turn != nullptr) {
+    if (opp_count > 0 && opp_agi_sum > 0 && m_formulas.extra_turn != nullptr &&
+        m_formulas.extra_turn != IsAgilityHighForExTurn) {
         const i32 clamped_actor = ::core::SaturateCast<i32>(c.agility);
         const i32 clamped_avg = ::core::SaturateCast<i32>(opp_agi_sum / opp_count);
         const i32 clamped_max = ::core::SaturateCast<i32>(opp_max_agi);
@@ -229,7 +240,11 @@ Opt<ScheduledTurn> TurnScheduler::PopNextExTurn(sim::EventBus* bus) noexcept {
     const ScheduledTurn next = m_ex_queue[m_ex_cursor++];
     m_phase = RoundPhase::ExecuteTurn;
     if (bus != nullptr) {
-        bus->Emit<TurnStarted>(TurnStarted{.actor = next.actor, .extra_turn = true});
+        try {
+            bus->Emit<TurnStarted>(TurnStarted{.actor = next.actor, .extra_turn = true});
+        } catch (...) {
+            return next;
+        }
     }
     return next;
 }
@@ -242,7 +257,11 @@ Opt<ScheduledTurn> TurnScheduler::PopNextTurn(sim::EventBus* bus) noexcept {
     const ScheduledTurn next = m_queue[m_cursor++];
     m_phase = RoundPhase::ExecuteTurn;
     if (bus != nullptr) {
-        bus->Emit<TurnStarted>(TurnStarted{.actor = next.actor, .extra_turn = next.extra_turn});
+        try {
+            bus->Emit<TurnStarted>(TurnStarted{.actor = next.actor, .extra_turn = next.extra_turn});
+        } catch (...) {
+            return next;
+        }
     }
     return next;
 }

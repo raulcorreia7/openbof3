@@ -664,6 +664,24 @@ TEST_CASE("frame_graph_test: vfx_validator_all_25_motifs_inspector_and_anomalies
     const auto shadow_err = CheckWorldShadowAnomaly(baseline, erased, Vec2{160.0f, 120.0f}, 0.25f);
     REQUIRE(shadow_err.has_value());
     CHECK(shadow_err->kind == VfxAnomalyKind::ErasedWorldShadow);
+
+    // Alive World sovereign secondary-accent cues (all 14 battle & field cues bounded).
+    for (u8 c = 0u; c <= static_cast<u8>(AliveWorldCue::FieldDoorOpen); ++c) {
+        const auto desc = MakeAliveWorldCue(static_cast<AliveWorldCue>(c), Vec2{160.0f, 120.0f}, 0.5f);
+        CHECK((desc.custom_impulse_peak <= 0.35f && desc.custom_impulse_radius <= 48.0f &&
+               desc.wave.intensity <= 0.14f && desc.wave.radius <= 48.0f));
+    }
+
+    // Modern Subtle Wind Particles: breeze/gust wisp alphas, indoor attenuation, vanilla bypass, reduced motion still.
+    const auto breeze = ResolveWindWispParams(0.25f, false, false, false);
+    const auto gust = ResolveWindWispParams(1.0f, false, false, false);
+    const auto indoor = ResolveWindWispParams(0.5f, true, false, false);
+    const auto vanilla = ResolveWindWispParams(1.0f, false, true, false);
+    const auto reduced = ResolveWindWispParams(1.0f, false, false, true);
+    CHECK((breeze.active && breeze.wisp_alpha >= 0.07f && breeze.wisp_alpha <= 0.15f && breeze.mote_alpha >= 0.06f &&
+           breeze.mote_alpha <= 0.14f));
+    CHECK((gust.wisp_alpha >= 0.14f && gust.wisp_alpha <= 0.24f && indoor.wisp_alpha < breeze.wisp_alpha));
+    CHECK((!vanilla.active && vanilla.wisp_alpha == 0.0f && reduced.flow_speed == 0.0f));
 }
 
 } // namespace

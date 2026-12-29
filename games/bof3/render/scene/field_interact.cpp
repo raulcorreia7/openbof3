@@ -14,19 +14,21 @@ constexpr u32 kGeneSlotMask = 31u;
 constexpr u32 kMinInnCost = 10u;
 constexpr u32 kByteMask = 0xFFu;
 constexpr u16 kDefaultWorldAreaId = 16u;
+constexpr u16 kFairyVillageAreaFirst = 175u;
+constexpr u16 kFairyVillageAreaLast = 185u;
 constexpr f32 kMaxInteractDistSq = 4.0f;
 constexpr f32 kCloseInteractDistSq = 0.75f;
 constexpr f32 kInteractFacingDotMin = 0.15f;
 constexpr f32 kWarpTriggerDistSq = 0.64f;
 constexpr f32 kFadeRatePerSec = 3.0f;
 constexpr std::array<Vec2, 8u> kFacingDirs{{
-    {-0.7071f, 0.7071f},
-    {0.0f, 1.0f},
-    {0.7071f, 0.7071f},
-    {1.0f, 0.0f},
-    {0.7071f, -0.7071f},
-    {0.0f, -1.0f},
     {-0.7071f, -0.7071f},
+    {0.0f, -1.0f},
+    {0.7071f, -0.7071f},
+    {1.0f, 0.0f},
+    {0.7071f, 0.7071f},
+    {0.0f, 1.0f},
+    {-0.7071f, 0.7071f},
     {-1.0f, 0.0f},
 }};
 
@@ -47,15 +49,25 @@ constexpr std::array<Vec2, 8u> kFacingDirs{{
     return dot >= kInteractFacingDotMin;
 }
 
-[[nodiscard]] const Placement* FindBestInteractTarget(const FieldMap& area, const FieldStory& story, Vec3 leader_pos,
-                                                      u8 facing) noexcept {
+[[nodiscard]] const Placement* FindBestInteractTarget(const FieldScene& field, const FieldMap& area,
+                                                      const FieldStory& story, Vec3 leader_pos, u8 facing) noexcept {
     const Placement* best = nullptr;
     f32 best_d2 = kMaxInteractDistSq;
-    for (const auto& p : area.placements) {
+    for (usize index = 0; index < area.placements.size(); ++index) {
+        const auto& p = area.placements[index];
         if (!p.Active(story, area)) continue;
         if (p.kind == PlacementKind::Entrance || p.kind == PlacementKind::Decoration) continue;
         f32 d2 = 0.0f;
-        if (WithinInteractCone(leader_pos, facing, p.position, d2) && d2 < best_d2) {
+        Vec2 position = p.position;
+        if (index < field.placement_to_npc_state.size()) {
+            const auto npc = field.placement_to_npc_state[index];
+            if (npc < field.npc_states.size()) {
+                const auto& actor = field.npc_states[npc];
+                if (actor.script_state.hidden) continue;
+                position = actor.position;
+            }
+        }
+        if (WithinInteractCone(leader_pos, facing, position, d2) && d2 < best_d2) {
             best_d2 = d2;
             best = &p;
         }
@@ -139,8 +151,12 @@ void SceneHost::InteractWithChest(FieldScene& field, const Placement& chest) {
 
 bool SceneHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     const Vec3 lp = field.controller.Leader().position;
-    const Placement* best = FindBestInteractTarget(area, m_story, lp, field.controller.Leader().facing);
-    if (best == nullptr) return false;
+    const Placement* best = FindBestInteractTarget(field, area, m_story, lp, field.controller.Leader().facing);
+    if (best == nullptr) {
+        if (field.area_id < kFairyVillageAreaFirst || field.area_id > kFairyVillageAreaLast) return false;
+        EnterFairyVillage();
+        return true;
+    }
 
     if (IsDevRoomArea(field.area_id)) {
         StepNpcFacingForInteract(field, best->id, lp.x);
@@ -171,14 +187,17 @@ bool SceneHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     if (!best->script_program.empty()) {
         for (auto& st : field.npc_states) {
             if (st.placement_id == best->id) {
-                st.script_state.ended = false;
-                st.script_state.pc = 0u;
+                auto& actor = st.script_state;
+                actor.ended = false;
+                actor.pc = actor.wait_ticks = actor.loop_count = actor.var_wait_ticks = 0u;
+                actor.velocity = Vec3{0.0f};
+                actor.moving = false;
                 st.script_state.script_active = true;
                 break;
             }
         }
         StepFieldActorScripts(field, area);
-        if (!best->message_index.has_value()) return true;
+        if (m_fade.active || field.dialogue_box.Active() || !best->message_index.has_value()) return true;
     }
     if (!best->message_index.has_value() || *best->message_index >= area.messages.size() ||
         area.messages[*best->message_index].empty()) {
@@ -207,7 +226,11 @@ void SceneHost::CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& are
         if (dx * dx + dz * dz <= kWarpTriggerDistSq) {
             PlaySfxCue(sfx::kPortal);
             if (p.return_to_previous) {
-                BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
+                if (m_return_location.valid && world::IsWorldMapArea(m_return_location.area_id)) {
+                    BeginFieldWarpFade(m_return_location.area_id, "world", m_return_location.position, true);
+                } else {
+                    BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
+                }
             } else {
                 const u16 dst = static_cast<u16>(p.value);
                 BeginFieldWarpFade(dst, std::format("area{:03d}", dst), Vec3{p.destination.x, 0.0f, p.destination.y},
@@ -232,7 +255,12 @@ void SceneHost::StepFadeTick(f64 fixed_dt) {
                 return;
             }
             if (m_fade.to_world_map) {
-                (void)EnterWorldMap(m_fade.target_area, nullptr, nullptr);
+                if (EnterWorldMap(m_fade.target_area, nullptr, nullptr, static_cast<u16>(m_current_area_index)) &&
+                    m_fade.target_pos) {
+                    const auto pos = *m_fade.target_pos;
+                    if (auto* world = std::get_if<WorldMapScene>(&m_scene))
+                        world->controller.SetPosition({pos.x, pos.z});
+                }
             } else {
                 EnterField(m_fade.target_area, m_fade.target_slug, m_fade.target_pos);
             }
@@ -326,6 +354,8 @@ void ApplyPersonalActionHits(SceneHost& host, FieldScene& field, const FieldMap&
                     field.controller.TryPushRock(area, st.position, facing, field.controller.Leader().height_fixed)) {
                     st.position.x += dir.x;
                     st.position.y += dir.y;
+                    st.script_state.position.x = st.position.x;
+                    st.script_state.position.z = st.position.y;
                     host.PlaySfxCue(sfx::kLeaderAction);
                     break;
                 }

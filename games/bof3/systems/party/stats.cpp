@@ -1,7 +1,7 @@
 #include <bof3/systems/party/stats.hpp>
+#include <engine/core/math/scalar.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 
 namespace bof3::party {
@@ -14,10 +14,6 @@ constexpr f64 kMinResolvedRatePct = 0.0;
 constexpr f64 kPercentToUnitScale = 0.01;
 constexpr f64 kUnitFactor = 1.0;
 constexpr usize kInlineCollectedModCapacity = 16u;
-
-[[nodiscard]] i64 RoundI64(f64 value) noexcept {
-    return static_cast<i64>(std::llround(value));
-}
 
 [[nodiscard]] f64 ReadStatFields(const auto& attrs, StatKind kind) noexcept {
     switch (kind) {
@@ -50,25 +46,25 @@ constexpr usize kInlineCollectedModCapacity = 16u;
 void WriteStatFields(auto& attrs, StatKind kind, f64 value) noexcept {
     switch (kind) {
     case StatKind::MaxHp:
-        attrs.max_hp = std::max<i64>(kMinResolvedMaxHp, RoundI64(value));
+        attrs.max_hp = std::max<i64>(kMinResolvedMaxHp, ::core::math::RoundI64(value));
         break;
     case StatKind::MaxAp:
-        attrs.max_ap = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.max_ap = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::Power:
-        attrs.power = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.power = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::Defense:
-        attrs.defense = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.defense = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::Agility:
-        attrs.agility = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.agility = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::Intelligence:
-        attrs.intelligence = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.intelligence = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::Luck:
-        attrs.luck = std::max<i64>(kMinResolvedStatValue, RoundI64(value));
+        attrs.luck = std::max<i64>(kMinResolvedStatValue, ::core::math::RoundI64(value));
         break;
     case StatKind::CritRate:
         attrs.crit_rate = std::max(kMinResolvedRatePct, value);

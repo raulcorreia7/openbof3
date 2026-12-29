@@ -6,6 +6,9 @@
 #include <cmath>
 
 namespace bof3::field {
+
+bool CanEnterCell(const FieldMap& area, const PartyMemberRuntime& actor, i32 x, i32 z, i32 max_step) noexcept;
+
 namespace {
 
 constexpr u8 kFacingMask = 7u;
@@ -67,7 +70,7 @@ struct RetailWalkContext {
             const auto* c = static_cast<const RetailWalkContext*>(raw);
             if (c == nullptr) return {};
             const i32 delta = c->next_height - c->actor_height;
-            return {.floor = delta, .actor = c->actor_height, .step = delta > 0};
+            return {.floor = delta > 0 ? delta : c->next_height, .actor = c->actor_height, .step = delta > 0};
         },
         .link = [](void* raw, bool) -> WalkStep::Link {
             const auto* c = static_cast<const RetailWalkContext*>(raw);
@@ -134,13 +137,16 @@ void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 
     m_party[0].heading_rad = std::atan2(static_cast<f64>(dir.x), static_cast<f64>(dir.y));
     if (area.width > 0u && area.height > 0u) {
         if (m_precision.IsModernContinuous()) {
-            const f64 walk_y = SampleWalkmeshHeight(area, precise.x, precise.z);
+            const f64 walk_y = SampleWalkmeshHeight(area, precise.x, precise.z, precise.y);
             m_party[0].position_precise.y = walk_y;
             m_party[0].position.y = static_cast<f32>(walk_y);
             m_party[0].height_fixed = ::core::math::RoundI32(walk_y * static_cast<f64>(kTileHeightScale));
         } else {
             m_party[0].height_fixed =
-                SampleCellHeightFixed(area, ::core::math::FloorI32(pos_f32.x), ::core::math::FloorI32(pos_f32.z));
+                SampleCellHeightFixed(area, ::core::math::FloorI32(pos_f32.x), ::core::math::FloorI32(pos_f32.z),
+                                      ::core::math::RoundI32(precise.y * kTileHeightScale));
+            m_party[0].position.y = static_cast<f32>(m_party[0].height_fixed) / kTileHeightScale;
+            m_party[0].position_precise.y = m_party[0].position.y;
         }
     } else {
         m_party[0].height_fixed = ::core::math::RoundI32(precise.y * static_cast<f64>(kTileHeightScale));
@@ -157,13 +163,15 @@ void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 
     m_jump_active = false;
     m_switch_active = false;
     m_party_gather.Stop();
+    m_personal_actions.Clear();
     m_swirl.Reset();
     ResetFollowerTrail();
+    m_camera.ClearZones();
     if (m_precision.IsModernContinuous()) {
         m_camera.ResetPrecise(m_party[0].position_precise, static_cast<f64>(kAreaCameraRestYaw) * kPsxAngleToRadF64,
                               static_cast<f64>(kAreaCameraRestPitch) * kPsxAngleToRadF64);
     } else {
-        m_camera.Reset(pos_f32);
+        m_camera.Reset(m_party[0].position);
     }
     SetEncounterZone(m_encounter_base, m_encounter_cap, false);
 }
@@ -269,31 +277,47 @@ PartyWalk::Intent FieldController::EvaluateLeaderIntent(const FieldInput& input)
 }
 
 void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report) {
-    if (m_walk_ticks_remaining > 0u) {
-        m_party[0].position.x += m_walk_step_delta.x;
-        m_party[0].position.z += m_walk_step_delta.y;
-        m_party[0].position_precise =
-            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
-                  static_cast<f64>(m_party[0].position.z)};
-        --m_walk_ticks_remaining;
+    auto& leader = m_party[0];
+    const auto advance = [&](bool ladder) {
+        leader.position.x += m_walk_step_delta.x;
+        leader.position.z += m_walk_step_delta.y;
+        const f32 target_y = static_cast<f32>(leader.height_fixed) / kTileHeightScale;
+        leader.position.y += (target_y - leader.position.y) / static_cast<f32>(m_walk_ticks_remaining);
+        leader.position_precise = DVec3{leader.position};
         report.moved = true;
-        report.walk_action = WalkStep::Action::Walk;
-        if (m_walk_ticks_remaining == 0u) {
+        report.walk_action = ladder ? WalkStep::Action::Ladder : WalkStep::Action::Walk;
+        if (ladder) report.walk_entry = WalkStep::Entry::Ladder;
+        if (--m_walk_ticks_remaining == 0u) {
             report.stepped_cell = true;
-            ++m_encounter_progress.steps;
+            if (ladder)
+                BeginGather(PartyGather::Mode::Ladder);
+            else
+                ++m_encounter_progress.steps;
         }
+    };
+    if (m_walk_ticks_remaining > 0u) {
+        const Vec2 dest =
+            Vec2{leader.position.x, leader.position.z} + m_walk_step_delta * static_cast<f32>(m_walk_ticks_remaining);
+        advance(ClassifyCellTerrain(area, ::core::math::FloorI32(dest.x), ::core::math::FloorI32(dest.y)) ==
+                WalkStep::Terrain::Ladder);
         return;
     }
     if (report.leader_intent != PartyWalk::Intent::TryStep) return;
     const WalkStep::Facing facing = InputToFacing(input.move_x, input.move_y);
     if (facing >= WalkStep::Facing::None) return;
 
-    m_party[0].facing = static_cast<u8>(facing);
+    const u8 previous_facing = leader.facing;
+    leader.facing = static_cast<u8>(facing);
     const Vec2 dir = kFacingDirVec[static_cast<usize>(facing)];
     const i32 target_cx = ::core::math::FloorI32(m_party[0].position.x + dir.x);
     const i32 target_cz = ::core::math::FloorI32(m_party[0].position.z + dir.y);
     const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
-    const u32 rate = input.dash ? kDashRate : kWalkRate;
+    if (!CanEnterCell(area, leader, target_cx, target_cz, m_walk_step.rules.max_step)) {
+        if (terrain == WalkStep::Terrain::Step) leader.facing = previous_facing;
+        return;
+    }
+    leader.heading_rad = std::atan2(static_cast<f64>(dir.x), static_cast<f64>(dir.y));
+    const u32 rate = input.dash && terrain != WalkStep::Terrain::Ladder ? kDashRate : kWalkRate;
 
     RetailWalkContext walk_ctx{
         .area = &area,
@@ -312,19 +336,9 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
     if (decision.action == WalkStep::Action::Walk || decision.action == WalkStep::Action::Ladder) {
         const u32 ticks = std::max(1u, m_walk_step.rules.Duration(facing, rate));
         m_walk_step_delta = Vec2{dir.x / static_cast<f32>(ticks), dir.y / static_cast<f32>(ticks)};
-        m_walk_ticks_remaining = ticks - 1u;
-        m_party[0].position.x += m_walk_step_delta.x;
-        m_party[0].position.z += m_walk_step_delta.y;
-        m_party[0].height_fixed = walk_ctx.next_height;
-        m_party[0].position.y = static_cast<f32>(walk_ctx.next_height) / static_cast<f32>(kTileHeightScale);
-        m_party[0].position_precise =
-            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
-                  static_cast<f64>(m_party[0].position.z)};
-        report.moved = true;
-        if (m_walk_ticks_remaining == 0u) {
-            report.stepped_cell = true;
-            ++m_encounter_progress.steps;
-        }
+        m_walk_ticks_remaining = ticks;
+        leader.height_fixed = walk_ctx.next_height;
+        advance(decision.action == WalkStep::Action::Ladder);
     }
 }
 
@@ -360,6 +374,7 @@ void FieldController::UpdateFollowerPositions(const FieldTickReport& report) {
         const usize sample_idx = (m_trail_head + kFollowerTrailCapacity - offset) % kFollowerTrailCapacity;
         const DVec3 sample = m_leader_trail[sample_idx];
         m_party[i].position_precise = sample;
+        m_party[i].height_fixed = ::core::math::RoundI32(sample.y * kTileHeightScale);
         m_party[i].position = Vec3{static_cast<f32>(sample.x), static_cast<f32>(sample.y), static_cast<f32>(sample.z)};
         m_party[i].facing = m_leader_facing_trail[sample_idx];
         const Vec2 dir = kFacingDirVec[m_party[i].facing & kFacingMask];
@@ -368,7 +383,8 @@ void FieldController::UpdateFollowerPositions(const FieldTickReport& report) {
 }
 
 void FieldController::StepEncounterCheck(const FieldInput& input, FieldTickReport& report) {
-    if (!report.stepped_cell || m_encounter_progress.threshold == 0u) return;
+    if (report.walk_action == WalkStep::Action::Ladder || !report.stepped_cell || m_encounter_progress.threshold == 0u)
+        return;
     const u32 final_dist = m_encounter_pacing.FinalDistance(m_encounter_progress.steps, input.dash);
     const EncounterPacing::Approach approach{
         .distance = final_dist,
@@ -397,12 +413,14 @@ FieldTickReport FieldController::Tick(const FieldMap& area, const FieldInput& in
     }
 
     report.leader_intent = EvaluateLeaderIntent(input);
-    if (input.switch_leader && !m_switch_active) TriggerLeaderSwitch();
+    const bool free_to_act = !m_switch_active && !m_jump_active && !m_party_gather.active &&
+                             m_walk_ticks_remaining == 0u && !m_personal_actions.HasActive();
+    if (input.switch_leader && free_to_act) TriggerLeaderSwitch();
     if (m_switch_active) {
         StepLeaderSwitch();
         report.leader_switched = !m_switch_active;
     }
-    if (input.jump && !m_jump_active) TriggerJump();
+    if (input.jump && free_to_act && !m_switch_active) TriggerJump();
     if (m_jump_active) {
         StepJump(area);
         report.jump_active = m_jump_active;
@@ -412,7 +430,11 @@ FieldTickReport FieldController::Tick(const FieldMap& area, const FieldInput& in
         report.gather_active = m_party_gather.active;
     }
 
-    report.personal_hits = StepPersonalAction(area, input);
+    if (m_personal_actions.HasActive() || (input.personal_action && free_to_act && !m_switch_active && !m_jump_active))
+        report.personal_hits = StepPersonalAction(area, input);
+    if (m_jump_active || m_switch_active || m_personal_actions.HasActive() ||
+        (m_party_gather.active && m_party_gather.mode != PartyGather::Mode::Follow))
+        report.leader_intent = PartyWalk::Intent::Wait;
     for (const auto& hit : report.personal_hits) {
         if (hit.pushed_rock) report.pushed_rock = true;
     }

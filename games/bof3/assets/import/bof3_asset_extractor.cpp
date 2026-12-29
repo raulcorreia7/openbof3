@@ -127,8 +127,25 @@ Expected<void, Str> DiscAssetExtractor::ExtractAssets(const AssetCallback& on_as
         .value(true)
         .EndObject();
 
+    core::json::Writer ui_chrome_w;
+    ui_chrome_w.BeginObject()
+        .Key("schema")
+        .value(1u)
+        .Key("mount_prefix")
+        .value("legacy-cooked/ui/chrome/")
+        .Key("slots")
+        .BeginArray()
+        .value("window_frame_9slice")
+        .value("corner_ornaments")
+        .value("cursor_hand")
+        .value("hp_ap_gauge")
+        .value("dividers")
+        .value("icons_8x8")
+        .EndArray()
+        .EndObject();
+
     std::vector<core::cook::RawExtractedAsset> batch;
-    batch.reserve(kExtractedAssetCount);
+    batch.reserve(kExtractedAssetCount + 1u);
     batch.push_back(MakeJsonAsset("manifests/field_areas.json", core::cook::AssetKind::DataTable,
                                   BuildEntryManifestJson("field_areas", areas)));
     batch.push_back(MakeJsonAsset("manifests/sprite_palettes.json", core::cook::AssetKind::DataTable,
@@ -136,6 +153,7 @@ Expected<void, Str> DiscAssetExtractor::ExtractAssets(const AssetCallback& on_as
     batch.push_back(MakeJsonAsset("manifests/tables.json", core::cook::AssetKind::DataTable,
                                   BuildEntryManifestJson("tables", tables)));
     batch.push_back(MakeJsonAsset("materials/field_default.json", core::cook::AssetKind::MaterialDesc, mat_w.View()));
+    batch.push_back(MakeJsonAsset("ui/chrome/manifest.json", core::cook::AssetKind::DataTable, ui_chrome_w.View()));
 
     for (usize i = 0u; i < batch.size(); ++i) {
         const Str path_copy = batch[i].virtual_path;

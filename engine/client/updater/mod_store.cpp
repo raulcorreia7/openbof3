@@ -36,7 +36,7 @@ using core::u8;
 using core::usize;
 
 constexpr usize kMaxModIdChars = 64u;
-constexpr usize kMaxManifestBytes = 256u * core::kBytesPerKiB;
+constexpr usize kMaxManifestBytes = std::numeric_limits<usize>::max();
 constexpr u8 kAsciiDelete = 0x7Fu;
 constexpr StrView kHttpsScheme = "https://";
 constexpr StrView kRawGithubHost = "raw.githubusercontent.com";
@@ -199,7 +199,7 @@ constexpr StrView kLegacyPk4Ext = ".pk4";
     auto source = std::make_shared<io::MemorySource>(archive_bytes);
     auto mount = io::MakeZipMount(std::move(source), io::ZipLimits::ModArchive());
     if (!mount) {
-        return std::unexpected(Str{"mod archive failed ZIP verification under ModArchive limits"});
+        return std::unexpected(Str{"mod archive failed ZIP verification"});
     }
 
     auto manifest_bytes = io::ReadBoundedFromMount(**mount, "pack.toml", kMaxManifestBytes);

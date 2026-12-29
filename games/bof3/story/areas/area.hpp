@@ -136,6 +136,44 @@ struct AreaDesc {
 
 struct AreaProgram;
 
+// Instance-scoped puzzle, switch, stealth, tide, elevator, and Deis staged-corner state.
+struct AreaPuzzleState {
+    u8 mode = 0u;
+    u8 step = 0u;
+    u8 sub_step = 0u;
+    u8 facing = 0u;
+    u8 cell_type = 0u;
+    u8 leader_character_id = 0u;
+    u8 message_choice = 0u;
+    u8 scene_mode = 0u;
+    u16 timer = 0u;
+    u16 screen_x = 0u;
+    u16 screen_y = 0u;
+    i16 camera_offset_y = 0;
+    u32 battle_count = 0u;
+    u32 script_var_0 = 0u;
+    u32 script_var_1 = 0u;
+    u32 script_var_2 = 0u;
+    u32 scene_flags_mask = 0u;
+    u64 event_flags_mask = 0u;
+    u32 masters_met_mask = 0u;
+    u32 scenario_flags_mask = 0u;
+    u8 deis_corner_codes = 0u;
+    u8 deis_wall_fade = 0u;
+    u8 deis_mote_active_count = 0u;
+    bool deis_mote_hold_latched = false;
+    bool deis_mote_fall_latched = false;
+    bool battle_active = false;
+    bool input_held = false;
+    bool tide_high = false;
+    bool gate_open = false;
+    bool crane_active = false;
+    bool alarm_triggered = false;
+    bool portal_triggered = false;
+    u32 pending_warp_area = 0xFFFFFFFFu;
+    Cell pending_warp_cell{};
+};
+
 struct DesertNavState {
     i32 cell_x = static_cast<i32>(kDesert.start.x);
     i32 cell_y = static_cast<i32>(kDesert.start.y);
@@ -170,6 +208,7 @@ struct AreaScriptContext {
     PsxPrimEmitter* prim_emitter = nullptr;
     const AreaProgram* program = nullptr;
     std::vector<u32> triggered_events{};
+    AreaPuzzleState puzzle{};
 };
 
 // Default area lifecycle hooks (inherited automatically by AreaProgram).
@@ -231,7 +270,14 @@ struct ShisuCookingState {
     u8 ingredient_mask = 0u;
     u8 bad_herb_count = 0u;
     u8 shaly_seed_count = 0u;
+    u8 horseradish_count = 0u;
     u8 spin_frame = 0u;
+    i32 base_angle = 0;
+    i32 topping_angle = 0;
+    i32 topping_ratio_score = 0;
+    i32 seasoning_ratio_score = 0;
+    i32 balance_score = 0;
+    i32 dish_score = 0;
     ShisuDishGrade grade = ShisuDishGrade::Uncooked;
     bool parch_ring_active = false;
 };
@@ -261,6 +307,12 @@ struct DesertStarCompass {
 void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept;
 void SetCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id);
 void EmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y);
+
+// Custom 1:1 area puzzle and script callbacks (area_callbacks.cpp).
+[[nodiscard]] bool HasCustomAreaCallback(u32 area_id) noexcept;
+void OnCustomAreaEnter(AreaScriptContext& ctx);
+void OnCustomAreaTick(AreaScriptContext& ctx);
+[[nodiscard]] u8 RunCustomAreaScript(AreaScriptContext& ctx, u8 script_index);
 
 // Shisu cooking & Desert of Death helpers.
 void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) noexcept;

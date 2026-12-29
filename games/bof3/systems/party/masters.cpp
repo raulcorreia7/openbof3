@@ -1,3 +1,4 @@
+#include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/party.hpp>
 
@@ -58,6 +59,7 @@ constexpr u32 kAbilitySteal = 216u;
 struct MasterSeed {
     MasterId id = MasterId::Bunyan;
     StrView slug{};
+    StrView display_name{};
     MasterStatDeltas deltas{};
     std::array<MasterMilestone, kMaxMasterMilestones> milestones{};
     u8 milestone_count = 0u;
@@ -67,11 +69,12 @@ struct MasterSeed {
     u8 secondary_mod_count = 0u;
 };
 
-// Master stat growth deltas, skill milestones, and 3-level special rewards.
+// Master stat growth deltas, skill milestones, and 3-level special rewards (sisyou/00/master.c).
 // Bais/Lang/Lee/Wynn have 0 skill milestones and grant 3-level special rewards.
 constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
     {MasterId::Bunyan,
      "bunyan",
+     "Bunyan",
      {2, -2, 2, 1, 0, -3},
      {{{2u, kAbilityRiskyBlow}, {5u, kAbilityFocus}, {8u, kAbilitySuperCombo}, {10u, kAbilityDisembowel}}},
      4u,
@@ -81,6 +84,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Mygas,
      "mygas",
+     "Mygas",
      {0, 1, -1, -1, 0, 2},
      {{{1u, kAbilityFrostSkill}, {4u, kAbilityMeditation}, {6u, kAbilityMagicBall}, {8u, kAbilityTyphoonSkill}}},
      4u,
@@ -90,6 +94,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      2u},
     {MasterId::Yggdrasil,
      "yggdrasil",
+     "Yggdrasil",
      {-1, 1, -2, 1, 0, 2},
      {{{2u, kAbilitySanctuary}, {5u, kAbilityRecall}, {8u, kAbilityShieldSkill}}},
      3u,
@@ -99,6 +104,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      1u},
     {MasterId::Dlonzo,
      "dlonzo",
+     "D'lonzo",
      {-1, -2, 1, 0, 1, 0},
      {{{2u, kAbilityMonopolize}, {3u, kAbilityIntimidate}, {4u, kAbilitySteal}}},
      3u,
@@ -108,6 +114,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      3u},
     {MasterId::Fahl,
      "fahl",
+     "Fahl",
      {4, 0, 1, 3, -3, -3},
      {{{2u, kAbilityCharge}, {4u, kAbilityCounter}, {6u, kAbilityResist}}},
      3u,
@@ -117,6 +124,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      1u},
     {MasterId::Durandal,
      "durandal",
+     "Durandal",
      {0, 0, 0, 0, 0, 0},
      {{{1u, kAbilityUnmotivate}, {2u, kAbilityFeignSwing}, {3u, kAbilityBackhand}}},
      3u,
@@ -126,6 +134,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Giotto,
      "giotto",
+     "Giotto",
      {4, 3, -1, -1, -1, -1},
      {{{2u, kAbilityTrump}, {5u, kAbilityBerserk}, {8u, kAbilitySuddenDeath}}},
      3u,
@@ -135,6 +144,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Hondara,
      "hondara",
+     "Hondara",
      {0, 1, -2, 0, 0, 1},
      {{{2u, kAbilityPurifySkill}, {5u, kAbilityKyrieSkill}, {8u, kAbilityBenediction}}},
      3u,
@@ -144,6 +154,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      2u},
     {MasterId::Emitai,
      "emitai",
+     "Emitai",
      {0, 4, -2, -2, 0, 4},
      {{{2u, kAbilityBarrierSkill}, {4u, kAbilityMindSword}, {6u, kAbilityEnlighten}}},
      3u,
@@ -153,6 +164,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Deis,
      "deis",
+     "Deis",
      {-3, 3, 1, -3, 1, 3},
      {{{2u, kAbilityInfernoSkill},
        {5u, kAbilityBlizzardSkill},
@@ -166,6 +178,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Hachio,
      "hachio",
+     "Hachio",
      {2, -2, 2, 1, -1, -1},
      {{{2u, kAbilityMightyChop}, {4u, kAbilityDemonbane}}},
      2u,
@@ -176,6 +189,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
     // Bais, Lang, Lee, Wynn: 0 skill milestones; each grants a 3-level special reward.
     {MasterId::Bais,
      "bais",
+     "Bais",
      {0, 0, 1, 0, 0, 0},
      {},
      0u,
@@ -185,6 +199,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Lang,
      "lang",
+     "Lang",
      {0, 0, 0, 1, 0, 0},
      {},
      0u,
@@ -194,6 +209,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Lee,
      "lee",
+     "Lee",
      {0, 0, 0, 0, 0, 1},
      {},
      0u,
@@ -203,6 +219,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Wynn,
      "wynn",
+     "Wynn",
      {1, 0, 0, 0, 0, 0},
      {},
      0u,
@@ -212,6 +229,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      0u},
     {MasterId::Ladon,
      "ladon",
+     "Ladon",
      {-6, -6, 2, 2, 1, 2},
      {{{3u, kAbilityMindsEye}, {5u, kAbilityHolyStrike}, {7u, kAbilityWardOfLight}, {9u, kAbilityAura}}},
      4u,
@@ -221,6 +239,7 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      3u},
     {MasterId::Meryleep,
      "meryleep",
+     "Meryleep",
      {-1, 0, -1, -1, 2, 0},
      {{{2u, kAbilityCharm}, {5u, kAbilityShadowwalk}, {8u, kAbilityWarShout}}},
      3u,
@@ -236,6 +255,7 @@ std::array<MasterRecord, kMasterCount> BuildDefaultMasters() {
         const MasterSeed& s = kRetailMasters[i];
         out[i].id = s.id;
         out[i].slug = s.slug;
+        out[i].name = Str{s.display_name};
         out[i].deltas = s.deltas;
         out[i].milestones = s.milestones;
         out[i].milestone_count = s.milestone_count;
@@ -383,23 +403,47 @@ MasterLevelUpOutcome MasterRoster::ApplyLevelUp(MasterApprenticeship& app, Chara
         .intelligence = EvalStatDelta(rules, arena, rec.deltas.intelligence, "intelligence"_id, master_id, member_id),
     };
 
-    if (rec.special_reward != MasterSpecialRewardKind::None) {
-        const u32 req = EvalLevelThreshold(rules, arena, rec.special_reward_levels, master_id, member_id);
-        if (!app.special_reward_claimed && app.levels_under_master >= req) {
-            app.special_reward_claimed = true;
-            out.unlocked_special_reward = rec.special_reward;
-        }
-        return out;
-    }
-
-    for (u8 i = 0u; i < rec.milestone_count; ++i) {
-        const auto& m = rec.milestones[i];
-        const u32 req = EvalLevelThreshold(rules, arena, m.levels_required, master_id, member_id);
-        if (app.levels_under_master < req) continue;
-        if (prog.AddAbility(m.skill_id)) {
-            out.unlocked_skills.push_back(m.skill_id);
-        }
-    }
+    struct LessonGrantCtx {
+        const MasterRecord* rec = nullptr;
+        MasterApprenticeship* app = nullptr;
+        CharacterProgression* prog = nullptr;
+        MasterLevelUpOutcome* out = nullptr;
+        CharacterId member_id = kInvalidCharacterId;
+        sim::RulePipelineRegistry* rules = nullptr;
+        ::core::FrameArena* arena = nullptr;
+    };
+    using LessonGrantFn = void (*)(LessonGrantCtx&);
+    constexpr usize kLessonPathCount = 2u;
+    constexpr std::array<LessonGrantFn, kLessonPathCount> kLessonHandlers{{
+        [](LessonGrantCtx& c) {
+            for (u8 i = 0u; i < c.rec->milestone_count; ++i) {
+                const auto& m = c.rec->milestones[i];
+                const u32 req = EvalLevelThreshold(c.rules, c.arena, m.levels_required, c.rec->id, c.member_id);
+                if (c.app->levels_under_master < req) continue;
+                if (c.prog->AddAbility(m.skill_id)) {
+                    c.out->unlocked_skills.push_back(m.skill_id);
+                }
+            }
+        },
+        [](LessonGrantCtx& c) {
+            const u32 req = EvalLevelThreshold(c.rules, c.arena, c.rec->special_reward_levels, c.rec->id, c.member_id);
+            if (!c.app->special_reward_claimed && c.app->levels_under_master >= req) {
+                c.app->special_reward_claimed = true;
+                c.out->unlocked_special_reward = c.rec->special_reward;
+            }
+        },
+    }};
+    LessonGrantCtx ctx{
+        .rec = &rec,
+        .app = &app,
+        .prog = &prog,
+        .out = &out,
+        .member_id = member_id,
+        .rules = rules,
+        .arena = arena,
+    };
+    const usize path_idx = rec.special_reward != MasterSpecialRewardKind::None ? 1u : 0u;
+    (void)DispatchByteFrom(kLessonHandlers, 0u, path_idx, ctx);
     return out;
 }
 

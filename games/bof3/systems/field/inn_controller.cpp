@@ -1,12 +1,17 @@
 #include "inn_controller.hpp"
 
+#include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
 #include <bof3/systems/party/stats.hpp>
 
+#include <array>
 #include <format>
 #include <utility>
 
 namespace bof3::menu {
+namespace {
+constexpr usize kInnModeCount = 4u;
+} // namespace
 
 void InnController::Open(const InnOffer& offer) noexcept {
     m_offer = offer;
@@ -47,66 +52,97 @@ void InnController::RestoreAllMembers(party::PartyRoster& roster) {
 
 InnOutcome InnController::Tick(u32 repeated, u32 pressed, party::PartyRoster& roster, party::Inventory& inventory,
                                sim::EventBus* bus) {
-    if (m_mode == InnMode::Closed) return InnOutcome::None;
-
-    if (m_mode == InnMode::Prompt) {
-        if ((repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
-            m_selected_yes = !m_selected_yes;
-            return InnOutcome::None;
-        }
-        if ((pressed & sdk::kInputCancel) != 0u) {
-            m_last_outcome = InnOutcome::Declined;
-            m_mode = InnMode::Closed;
-            return m_last_outcome;
-        }
-        if ((pressed & sdk::kInputConfirm) != 0u) {
-            if (!m_selected_yes) {
-                m_last_outcome = InnOutcome::Declined;
-                m_mode = InnMode::Closed;
-                return m_last_outcome;
+    struct InnTickCtx {
+        InnController* self = nullptr;
+        u32 repeated = 0u;
+        u32 pressed = 0u;
+        party::PartyRoster* roster = nullptr;
+        party::Inventory* inventory = nullptr;
+        sim::EventBus* bus = nullptr;
+        InnOutcome outcome = InnOutcome::None;
+    };
+    using InnModeHandler = void (*)(InnTickCtx&);
+    constexpr std::array<InnModeHandler, kInnModeCount> kModeHandlers{{
+        nullptr,
+        [](InnTickCtx& c) {
+            auto& self = *c.self;
+            if ((c.repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+                self.m_selected_yes = !self.m_selected_yes;
+                c.outcome = InnOutcome::None;
+                return;
             }
-            if (roster.TotalCount() == 0u) {
-                m_last_outcome = InnOutcome::NoParty;
-                m_status = "No party members present.";
-                m_mode = InnMode::Result;
-                return m_last_outcome;
+            if ((c.pressed & sdk::kInputCancel) != 0u) {
+                self.m_last_outcome = InnOutcome::Declined;
+                self.m_mode = InnMode::Closed;
+                c.outcome = self.m_last_outcome;
+                return;
             }
-            const u32 cost = CalculateCost(m_offer, roster);
-            if (std::cmp_less(inventory.currency, cost)) {
-                m_last_outcome = InnOutcome::InsufficientZenny;
-                m_status = std::format("Not enough Zenny ({} Z required).", cost);
-                m_mode = InnMode::Result;
-                return m_last_outcome;
+            if ((c.pressed & sdk::kInputConfirm) == 0u) {
+                c.outcome = InnOutcome::None;
+                return;
             }
-            inventory.currency -= static_cast<i64>(cost);
-            m_last_cost_paid = cost;
-            RestoreAllMembers(roster);
-            if (bus != nullptr) {
-                bus->Trigger<InnRested>(InnRested{cost});
+            if (!self.m_selected_yes) {
+                self.m_last_outcome = InnOutcome::Declined;
+                self.m_mode = InnMode::Closed;
+                c.outcome = self.m_last_outcome;
+                return;
             }
-            m_last_outcome = InnOutcome::Rested;
-            m_status = "The party rested well and recovered fully!";
-            m_rest_ticks_remaining = kRestTransitionTicks;
-            m_mode = InnMode::Resting;
-            return m_last_outcome;
-        }
-        return InnOutcome::None;
-    }
-
-    if (m_mode == InnMode::Resting) {
-        if ((pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u || m_rest_ticks_remaining <= 1u) {
-            m_rest_ticks_remaining = 0u;
-            m_mode = InnMode::Result;
-        } else {
-            --m_rest_ticks_remaining;
-        }
-        return m_last_outcome;
-    }
-
-    if (m_mode == InnMode::Result && (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
-        m_mode = InnMode::Closed;
-    }
-    return m_last_outcome;
+            if (c.roster->TotalCount() == 0u) {
+                self.m_last_outcome = InnOutcome::NoParty;
+                self.m_status = "No party members present.";
+                self.m_mode = InnMode::Result;
+                c.outcome = self.m_last_outcome;
+                return;
+            }
+            const u32 cost = CalculateCost(self.m_offer, *c.roster);
+            if (std::cmp_less(c.inventory->currency, cost)) {
+                self.m_last_outcome = InnOutcome::InsufficientZenny;
+                self.m_status = std::format("Not enough Zenny ({} Z required).", cost);
+                self.m_mode = InnMode::Result;
+                c.outcome = self.m_last_outcome;
+                return;
+            }
+            c.inventory->currency -= static_cast<i64>(cost);
+            self.m_last_cost_paid = cost;
+            RestoreAllMembers(*c.roster);
+            if (c.bus != nullptr) {
+                c.bus->Trigger<InnRested>(InnRested{cost});
+            }
+            self.m_last_outcome = InnOutcome::Rested;
+            self.m_status = "The party rested well and recovered fully!";
+            self.m_rest_ticks_remaining = kRestTransitionTicks;
+            self.m_mode = InnMode::Resting;
+            c.outcome = self.m_last_outcome;
+        },
+        [](InnTickCtx& c) {
+            auto& self = *c.self;
+            if ((c.pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u || self.m_rest_ticks_remaining <= 1u) {
+                self.m_rest_ticks_remaining = 0u;
+                self.m_mode = InnMode::Result;
+            } else {
+                --self.m_rest_ticks_remaining;
+            }
+            c.outcome = self.m_last_outcome;
+        },
+        [](InnTickCtx& c) {
+            auto& self = *c.self;
+            if ((c.pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
+                self.m_mode = InnMode::Closed;
+            }
+            c.outcome = self.m_last_outcome;
+        },
+    }};
+    InnTickCtx ctx{
+        .self = this,
+        .repeated = repeated,
+        .pressed = pressed,
+        .roster = &roster,
+        .inventory = &inventory,
+        .bus = bus,
+        .outcome = InnOutcome::None,
+    };
+    (void)DispatchByteFrom(kModeHandlers, 0u, static_cast<usize>(m_mode), ctx);
+    return ctx.outcome;
 }
 
 } // namespace bof3::menu

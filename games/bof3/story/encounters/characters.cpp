@@ -2,6 +2,7 @@
 // Source: bof3-decomp src/overlays/plchar/
 #include <bof3/story/encounters/characters.hpp>
 
+#include <algorithm>
 #include <array>
 
 namespace bof3::story {
@@ -46,6 +47,10 @@ Opt<u32> FindFieldPartyPresetId(const ProgramRegistry<FieldPartyPreset>& registr
         if (entry.program.members == members) {
             return entry.id;
         }
+    }
+    // Rotating the field leader keeps the same party program. Explicit slot orders take precedence.
+    for (const auto& entry : registry.Entries()) {
+        if (std::ranges::is_permutation(entry.program.members, members)) return entry.id;
     }
     return std::nullopt;
 }

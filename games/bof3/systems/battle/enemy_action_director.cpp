@@ -43,108 +43,43 @@ struct RoundTicketBudgets {
 
 [[nodiscard]] EnemyActionRole AssignCandidateRole(const EnemyTicketCandidate& candidate, bool allow_examine,
                                                   RoundTicketBudgets& budgets, bool& any_offense_chosen) noexcept {
-    switch (candidate.preferred_role) {
-    case EnemyActionRole::Aoe:
-        if (budgets.aoe > 0u) {
-            --budgets.aoe;
-            any_offense_chosen = true;
-            return EnemyActionRole::Aoe;
-        }
-        if (budgets.attackers > 0u) {
-            --budgets.attackers;
-            any_offense_chosen = true;
-            return EnemyActionRole::Attack;
-        }
-        if (allow_examine && candidate.can_examine) {
-            return EnemyActionRole::Examine;
-        }
-        if (budgets.defend > 0u) {
-            --budgets.defend;
-        }
-        return EnemyActionRole::Defend;
-
-    case EnemyActionRole::Attack:
-        if (budgets.attackers > 0u) {
-            --budgets.attackers;
-            any_offense_chosen = true;
-            return EnemyActionRole::Attack;
-        }
-        if (candidate.can_support && budgets.support > 0u) {
-            --budgets.support;
-            return EnemyActionRole::Support;
-        }
-        if (allow_examine && candidate.can_examine) {
-            return EnemyActionRole::Examine;
-        }
-        if (budgets.defend > 0u) {
-            --budgets.defend;
-        }
-        return EnemyActionRole::Defend;
-
-    case EnemyActionRole::Support:
-        if (budgets.support > 0u) {
-            --budgets.support;
-            return EnemyActionRole::Support;
-        }
-        if (budgets.attackers > 0u) {
-            --budgets.attackers;
-            any_offense_chosen = true;
-            return EnemyActionRole::Attack;
-        }
-        if (allow_examine && candidate.can_examine) {
-            return EnemyActionRole::Examine;
-        }
-        if (budgets.defend > 0u) {
-            --budgets.defend;
-        }
-        return EnemyActionRole::Defend;
-
-    case EnemyActionRole::Examine:
-        if (allow_examine) {
-            return EnemyActionRole::Examine;
-        }
-        if (budgets.defend > 0u) {
-            --budgets.defend;
-            return EnemyActionRole::Defend;
-        }
-        if (budgets.attackers > 0u) {
-            --budgets.attackers;
-            any_offense_chosen = true;
-            return EnemyActionRole::Attack;
-        }
-        return EnemyActionRole::Defend;
-
-    case EnemyActionRole::Defend:
-        if (budgets.defend > 0u) {
-            --budgets.defend;
-            return EnemyActionRole::Defend;
-        }
-        if (budgets.attackers > 0u) {
-            --budgets.attackers;
-            any_offense_chosen = true;
-            return EnemyActionRole::Attack;
-        }
-        if (candidate.can_support && budgets.support > 0u) {
-            --budgets.support;
-            return EnemyActionRole::Support;
-        }
-        if (allow_examine && candidate.can_examine) {
-            return EnemyActionRole::Examine;
-        }
-        return EnemyActionRole::Defend;
-
-    case EnemyActionRole::Scripted:
-        return EnemyActionRole::Scripted;
+    using enum EnemyActionRole;
+    const auto preferred = candidate.preferred_role;
+    const bool examine = allow_examine && candidate.can_examine;
+    if (preferred == Scripted) return Scripted;
+    if (preferred == Aoe && candidate.can_aoe && budgets.aoe > 0u) {
+        --budgets.aoe;
+        any_offense_chosen = true;
+        return Aoe;
     }
-    return EnemyActionRole::Defend;
+    if (preferred == Support && candidate.can_support && budgets.support > 0u) {
+        --budgets.support;
+        return Support;
+    }
+    if (preferred == Examine && examine) return Examine;
+    if ((preferred == Examine || preferred == Defend) && budgets.defend > 0u) {
+        --budgets.defend;
+        return Defend;
+    }
+    if (budgets.attackers > 0u) {
+        --budgets.attackers;
+        any_offense_chosen = true;
+        return Attack;
+    }
+    if ((preferred == Attack || preferred == Defend) && candidate.can_support && budgets.support > 0u) {
+        --budgets.support;
+        return Support;
+    }
+    if (examine) return Examine;
+    if (budgets.defend > 0u) --budgets.defend;
+    return Defend;
 }
 
 [[nodiscard]] u32 PickAntiDogpileTarget(EnemyTicketState& state, Span<const u32> alive_ally_ids,
                                         u32 preferred_target) noexcept {
     const usize tracked = std::min(alive_ally_ids.size(), kMaxTicketTrackedAllies);
-    if (tracked <= 1u) {
-        return preferred_target;
-    }
+    if (tracked == 0u) return preferred_target;
+    if (tracked == 1u) return alive_ally_ids.front();
 
     u8 min_hits = std::numeric_limits<u8>::max();
     for (usize i = 0u; i < tracked; ++i) {
@@ -293,7 +228,7 @@ usize DecideEnemyRoundTickets(const EnemyTicketConfig& cfg, EnemyTicketState& st
         const EnemyActionRole assigned_role =
             AssignCandidateRole(candidate, cfg.allow_examine, budgets, any_offense_chosen);
         u32 assigned_target = candidate.preferred_target;
-        if (assigned_role == EnemyActionRole::Attack && cfg.anti_dogpile && alive_ally_ids.size() > 1u) {
+        if (assigned_role == EnemyActionRole::Attack && cfg.anti_dogpile) {
             assigned_target = PickAntiDogpileTarget(state, alive_ally_ids, candidate.preferred_target);
         }
 
@@ -308,7 +243,7 @@ usize DecideEnemyRoundTickets(const EnemyTicketConfig& cfg, EnemyTicketState& st
     }
 
     if (eligible_non_scripted > 0u && !any_offense_chosen) {
-        state.offense_debt = std::min(state.offense_debt + 1, kMaxOffenseDebt);
+        state.offense_debt = std::min(state.offense_debt, kMaxOffenseDebt - 1) + 1;
     }
 
     return written;

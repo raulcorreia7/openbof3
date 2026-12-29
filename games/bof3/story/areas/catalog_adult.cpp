@@ -122,6 +122,9 @@ constexpr std::array<AreaDesc, kAdultAreaCount> kAdultDescriptors{{
 
 void AdultOnEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterAdultPrefix | ctx.area_id);
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaEnter(ctx);
+    }
     if (ctx.area_id == Id(Area::DesertOfDeath) && !ctx.desert_nav.initialized) {
         ctx.desert_nav = DesertNavState{};
         if (ctx.player_cell_x != 0) {
@@ -189,6 +192,9 @@ void AdultOnTick(AreaScriptContext& ctx) {
     } else if (ctx.area_id == Id(Area::MyriaStationRoom)) {
         ctx.triggered_events.push_back(kEventMyriaPulseTick);
     }
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaTick(ctx);
+    }
 }
 
 u8 OnParchShisuScript(AreaScriptContext& ctx, u8 script_index) {
@@ -213,6 +219,11 @@ u8 OnMyriaStationRoomScript(AreaScriptContext& ctx, u8 script_index) {
     return RunDefaultAreaScript(ctx, script_index);
 }
 
+u8 OnAdultCustomScript(AreaScriptContext& ctx, u8 script_index) {
+    (void)RunCustomAreaScript(ctx, script_index);
+    return RunDefaultAreaScript(ctx, script_index);
+}
+
 } // namespace
 
 void RegisterAdultAreas(ProgramRegistry<AreaProgram>& registry) {
@@ -231,6 +242,8 @@ void RegisterAdultAreas(ProgramRegistry<AreaProgram>& registry) {
             prog.on_area_script = OnDesertOfDeathScript;
         } else if (desc.id == Id(Area::MyriaStationRoom)) {
             prog.on_area_script = OnMyriaStationRoomScript;
+        } else if (HasCustomAreaCallback(desc.id)) {
+            prog.on_area_script = OnAdultCustomScript;
         } else {
             prog.on_area_script = RunDefaultAreaScript;
         }

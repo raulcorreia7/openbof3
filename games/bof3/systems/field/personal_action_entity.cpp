@@ -17,7 +17,11 @@ constexpr f32 kMomoProjectileSpeed = 0.35f;
 constexpr u32 kDefaultActionTicks = 6u;
 constexpr u32 kMomoProjectileTicks = 14u;
 constexpr u32 kBerryRollMax = 15u;
-constexpr u32 kCoinRollMax = 15u;
+constexpr u32 kFindMask = 0x0Fu;
+constexpr u32 kBonusCoinsRollMin = 4u;
+constexpr u32 kBonusCoinsRollMax = 7u;
+constexpr u32 kBonusCoinsHigh = 5u;
+constexpr u32 kBonusCoinsLow = 2u;
 constexpr u8 kFacingMask = 7u;
 
 constexpr std::array<Vec2, 8> kFacingOffsets{{
@@ -112,8 +116,7 @@ PersonalActionEntity* PersonalActionManager::Spawn(CharacterForm form, Vec3 lead
 namespace {
 
 PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim::DeterministicRng& rng,
-                                            const RockCollision& rock_rules, const FieldForage& forage_rules,
-                                            const PersonalActionProbeContext& ctx) {
+                                            const RockCollision& rock_rules, const PersonalActionProbeContext& ctx) {
     PersonalActionHitResult hit{};
     hit.kind = ent.kind;
     hit.hit_cell = Vec2{ent.position.x, ent.position.z};
@@ -123,22 +126,20 @@ PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim
         hit.unlocked_chest = true;
     } else if (ent.kind == PersonalEntityKind::RyuSlash || ent.kind == PersonalEntityKind::TeepoKick ||
                ent.kind == PersonalEntityKind::PecoHeadbutt) {
-        FieldForage::Sweep(static_cast<f64>(ent.position.x), static_cast<f64>(ent.position.z),
-                           [&](f64 cx, f64 cy) -> bool {
-                               const auto cell_kind = PersonalActionRules::ClassifyKickCell(ctx.target_cell_code);
-                               if (cell_kind == PersonalActionRules::KickCellKind::None) return false;
-                               hit.hit_target = true;
-                               hit.hit_cell = Vec2{static_cast<f32>(cx), static_cast<f32>(cy)};
-                               if (cell_kind == PersonalActionRules::KickCellKind::BerryTree) {
-                                   const u32 roll = static_cast<u32>(rng.Range(0u, kBerryRollMax));
-                                   const auto berry = PersonalActionRules::KickBerryOutcome(roll);
-                                   hit.forage_berries = berry == PersonalActionRules::BerryOutcome::Berries;
-                                   hit.forage_caterpillar = berry == PersonalActionRules::BerryOutcome::Caterpillar;
-                               }
-                               const u32 coin_roll = static_cast<u32>(rng.Range(0u, kCoinRollMax));
-                               hit.bonus_coins = forage_rules.coins(coin_roll);
-                               return true;
-                           });
+        const auto cell_kind = PersonalActionRules::ClassifyKickCell(ctx.target_cell_code);
+        hit.hit_target = cell_kind != PersonalActionRules::KickCellKind::None;
+        if (cell_kind == PersonalActionRules::KickCellKind::BerryTree) {
+            const auto roll = static_cast<u32>(rng.Range(0u, kBerryRollMax));
+            const auto berry = PersonalActionRules::KickBerryOutcome(roll);
+            hit.forage_berries = berry == PersonalActionRules::BerryOutcome::Berries;
+            hit.forage_caterpillar = berry == PersonalActionRules::BerryOutcome::Caterpillar;
+        } else if (hit.hit_target) {
+            // Only debris can award Zenny. A berry roll never consumes a second draw.
+            const u32 roll = rng.NextU32() & kFindMask;
+            if (roll >= kBonusCoinsRollMin && roll <= kBonusCoinsRollMax) {
+                hit.bonus_coins = roll == kBonusCoinsRollMax ? kBonusCoinsHigh : kBonusCoinsLow;
+            }
+        }
         if (!hit.hit_target && ent.kind == PersonalEntityKind::RyuSlash && ctx.has_destructible_target) {
             hit.hit_target = true;
         }
@@ -169,9 +170,11 @@ std::vector<PersonalActionHitResult> PersonalActionManager::Tick(sim::Determinis
         ent.position += ent.velocity;
 
         const auto forage_act = forage_rules.advance(ent.forage_state);
-        if (forage_act == FieldForage::Action::Probe && !ent.hit_triggered) {
-            ent.hit_triggered = true;
-            const auto hit = ProbePersonalAction(ent, rng, rock_rules, forage_rules, ctx);
+        const bool projectile = ent.kind == PersonalEntityKind::MomoCannon;
+        if ((projectile || forage_act == FieldForage::Action::Probe) && !ent.hit_triggered) {
+            const auto hit = ProbePersonalAction(ent, rng, rock_rules, ctx);
+            ent.hit_triggered = !projectile || hit.hit_target;
+            if (projectile && hit.hit_target) ent.remaining_ticks = 1u;
             if (hit.hit_target) results.push_back(hit);
             ent.forage_state.phase = FieldForage::Phase::Recover;
             ent.forage_state.result = hit.hit_target ? 1u : 0u;

@@ -1,3 +1,4 @@
+#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/world/map_controller.hpp>
 
 // clang-format off
@@ -18,11 +19,8 @@ constexpr f32 kAirSpeed = 17.0f;
 constexpr f32 kMoveEpsilonSq = 0.0001f;
 constexpr f32 kPulseSpeed = 6.0f;
 constexpr f32 kDefaultMapBound = 32.0f;
-constexpr f32 kQuadAverageScale = 0.25f;
-constexpr usize kCornerLastIndex = 3u;
 constexpr f32 kShipWaterHeightMax = 0.05f;
 constexpr f32 kClampInset = 0.01f;
-constexpr u32 kDefaultEncounterModulo = 4u;
 
 [[nodiscard]] f32 Dist2D(Vec2 a, Vec2 b) noexcept {
     const f32 dx = a.x - b.x;
@@ -47,16 +45,8 @@ f32 WorldMapController::VehicleSpeed(WorldVehicle vehicle) noexcept {
 }
 
 f32 WorldMapController::SampleFieldHeight(Vec2 pos) const noexcept {
-    if (m_field_map == nullptr || m_field_map->width == 0u || m_field_map->height == 0u ||
-        m_field_map->corner_heights.empty()) {
-        return 0.0f;
-    }
-    const u32 tx = std::min(m_field_map->width - 1u, static_cast<u32>(std::max(0.0f, std::floor(pos.x))));
-    const u32 tz = std::min(m_field_map->height - 1u, static_cast<u32>(std::max(0.0f, std::floor(pos.y))));
-    const usize idx = static_cast<usize>(tz) * m_field_map->width + tx;
-    if (idx >= m_field_map->corner_heights.size()) return 0.0f;
-    const auto& c = m_field_map->corner_heights[idx];
-    return kQuadAverageScale * (c[0] + c[1] + c[2] + c[kCornerLastIndex]);
+    if (!m_field_map || !std::isfinite(pos.x) || !std::isfinite(pos.y)) return 0.0f;
+    return static_cast<f32>(field::FieldController::SampleWalkmeshHeight(*m_field_map, pos.x, pos.y));
 }
 
 namespace {
@@ -89,8 +79,9 @@ bool WorldMapController::IsTilePassable(Vec2 pos, WorldVehicle vehicle) const no
     const u32 tx = std::min(m_field_map->width - 1u, static_cast<u32>(std::floor(pos.x)));
     const u32 tz = std::min(m_field_map->height - 1u, static_cast<u32>(std::floor(pos.y)));
     const usize idx = static_cast<usize>(tz) * m_field_map->width + tx;
-    const bool blocked =
-        idx < m_field_map->cell_flags.size() && HasFlag(m_field_map->cell_flags[idx], CellFlags::Blocked);
+    const bool blocked = idx < m_field_map->cell_flags.size()
+                             ? HasFlag(m_field_map->cell_flags[idx], CellFlags::Blocked)
+                             : idx < m_field_map->cell_codes.size() && CellCodeIsBlocked(m_field_map->cell_codes[idx]);
     if (vehicle == WorldVehicle::Ship || vehicle == WorldVehicle::BlackShip) {
         const bool has_heights = !m_field_map->corner_heights.empty();
         const bool is_water = has_heights && SampleFieldHeight(pos) <= kShipWaterHeightMax;
@@ -141,7 +132,7 @@ void WorldMapController::PopulateNodesFromFieldPlacements() {
         const u16 dest_area = static_cast<u16>(placement.value);
         bool updated = false;
         for (auto& node : m_nodes) {
-            if (node.area_id == dest_area && node.position.x == 0.0f && node.position.y == 0.0f) {
+            if (node.area_id == dest_area && (node.position == Vec2{0.0f} || node.position == placement.position)) {
                 node.position = placement.position;
                 updated = true;
                 break;
@@ -161,8 +152,9 @@ void WorldMapController::PopulateNodesFromFieldPlacements() {
 
 bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_map, const WorldMapContent* content,
                                      u16 return_from_area, sim::EventBus* events) {
-    m_spec = FindRegionalWorldByArea(world_area_id);
-    if (m_spec == nullptr) return false;
+    const auto* region = FindRegionalWorldByArea(world_area_id);
+    if (!region) return false;
+    m_spec = region;
 
     m_field_map = field_map;
     m_world_area_id = world_area_id;
@@ -172,6 +164,7 @@ bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_ma
     m_vehicle = m_spec->default_vehicle;
     m_active = true;
     m_guide_open = false;
+    m_banner_index = 0u;
     m_step_accum = 0.0f;
     m_pulse_phase = 0.0f;
     m_question_mark = {};
@@ -179,6 +172,13 @@ bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_ma
 
     PopulateNodesFromContent(content);
     PopulateNodesFromFieldPlacements();
+    constexpr u16 kVillageFirst = 175u;
+    constexpr u16 kVillageLast = 185u;
+    for (auto& node : m_nodes) {
+        node.is_fairy_village = node.area_id >= kVillageFirst && node.area_id <= kVillageLast;
+        if (node.is_fairy_village) node.label = "Fairy Village";
+        if (IsWorldMapArea(node.area_id) && node.area_id != world_area_id) node.is_sea_port = true;
+    }
 
     Vec2 spawn = m_spec->default_spawn;
     if (return_from_area != 0u) {
@@ -241,6 +241,7 @@ Opt<u32> WorldMapController::ActiveGuideMessageFor(const WorldLocationNode& node
 
 Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput& input, f32 dt_f,
                                                             bof3::core::GameRand* rng) {
+    const f32 rate = std::max(0.0f, input.encounter_rate_scale);
     if (m_question_mark.active) {
         m_question_mark.remaining_seconds -= dt_f;
         if (m_question_mark.remaining_seconds <= 0.0f) {
@@ -249,16 +250,23 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
     }
 
     const f32 len_sq = input.move_x * input.move_x + input.move_z * input.move_z;
-    if (len_sq <= kMoveEpsilonSq) return std::nullopt;
+    if (!std::isfinite(len_sq) || len_sq <= kMoveEpsilonSq || dt_f <= 0.0f) return std::nullopt;
 
     const f32 inv_len = 1.0f / std::sqrt(len_sq);
-    const f32 dist = VehicleSpeed(m_vehicle) * dt_f;
+    const f32 dist = VehicleSpeed(m_vehicle) * dt_f * std::min(1.0f, std::sqrt(len_sq));
     const Vec2 next{m_position.x + input.move_x * inv_len * dist, m_position.z + input.move_z * inv_len * dist};
     if (!IsTilePassable(next, m_vehicle)) return std::nullopt;
 
+    // Check intermediate tiles when one frame covers multiple cells.
+    constexpr f32 kProbeStride = 0.5f;
+    for (u32 step = 1u; static_cast<f32>(step) * kProbeStride < dist; ++step) {
+        const f32 offset = static_cast<f32>(step) * kProbeStride;
+        const Vec2 probe{m_position.x + input.move_x * inv_len * offset,
+                         m_position.z + input.move_z * inv_len * offset};
+        if (!IsTilePassable(probe, m_vehicle)) return std::nullopt;
+    }
     SetPosition(next);
 
-    const f32 rate = std::max(0.0f, input.encounter_rate_scale);
     if (rate <= 0.0f || m_vehicle == WorldVehicle::Air) return std::nullopt;
 
     m_step_accum += dist * rate;
@@ -269,8 +277,10 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
                 slot = zone->room;
             }
         }
-        if (rng != nullptr) {
-            slot = (slot + rng->Range(0u, kDefaultEncounterModulo - 1u)) % kDefaultEncounterModulo;
+        if (m_field_map && !m_field_map->formations.empty()) {
+            const auto count = static_cast<u32>(m_field_map->formations.size());
+            if (rng && count > 1u) slot += rng->Range(0u, count - 1u);
+            slot %= count;
         }
         m_question_mark = QuestionMarkEncounter{
             .active = true,
@@ -350,16 +360,18 @@ WorldMapStepResult WorldMapController::DispatchControl(WorldMapControls::Action 
 
 WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, bof3::core::GameRand* rng,
                                             sim::EventBus* events) {
-    if (!m_active) return {};
+    if (!m_active || !std::isfinite(dt) || dt < 0.0) return {};
+    if (input.encounter_rate_scale <= 0.0f || m_vehicle == WorldVehicle::Air) {
+        m_question_mark = {};
+        m_step_accum = 0.0f;
+    }
+    if (m_guide_open) {
+        if ((input.pressed_mask & (sdk::kInputCancel | sdk::kInputAuxNorth | sdk::kInputConfirm)) != 0u)
+            return DispatchControl(WorldMapControls::Action::Guide, nullptr, input, events);
+        return {};
+    }
     const auto dt_f = static_cast<f32>(dt);
     m_pulse_phase += dt_f * kPulseSpeed;
-
-    if (const auto enc = AdvanceMovement(input, dt_f, rng); enc.has_value()) {
-        if (events != nullptr) {
-            events->Emit<BattleStarted>(m_world_area_id, enc->encounter_slot, false, false, false);
-        }
-        return *enc;
-    }
 
     const WorldLocationNode* nearest = NearestNode();
     const bool at_spot = nearest != nullptr || m_question_mark.active;
@@ -374,7 +386,15 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
         .crossing = (nearest != nullptr && nearest->is_sea_port),
         .has_guide = !m_nodes.empty(),
     });
-    return DispatchControl(action, nearest, input, events);
+    if (action != WorldMapControls::Action::None) {
+        const auto result = DispatchControl(action, nearest, input, events);
+        if (result.action != WorldMapAction::None) return result;
+    }
+    if (const auto enc = AdvanceMovement(input, dt_f, rng); enc.has_value()) {
+        if (events) events->Emit<BattleStarted>(m_world_area_id, enc->encounter_slot, false, false, false);
+        return *enc;
+    }
+    return {};
 }
 
 } // namespace bof3::world

@@ -598,7 +598,7 @@ ui_scale_y = 999
     Str err;
     REQUIRE_MESSAGE(ParseSettingsToml(kBoundsHigh, hi, &err), err);
     CHECK((hi.video.light_intensity == 300 && hi.video.light_reach == 250 && hi.video.shadow_strength == 250 &&
-           hi.video.base_light == 100 && hi.video.weather == 11 && hi.video.occlusion_reveal == 5 &&
+           hi.video.base_light == 100 && hi.video.weather == 11 && hi.video.occlusion_reveal == 7 &&
            hi.ui.ui_font_scale == 200 && hi.ui.ui_scale_x == 200 && hi.ui.ui_scale_y == 200));
 
     constexpr StrView kBoundsLow = R"toml(schema_version = 1
@@ -653,6 +653,12 @@ ui_scale_y = 10
     CHECK((post.occlusion_reveal == 5u && post.hdr_mode == 2u && post.hdr_peak_nits == doctest::Approx(1200.0f) &&
            post.hdr_paper_white_nits == doctest::Approx(240.0f) && post.cas.enabled &&
            post.cas.sharpness == doctest::Approx(0.40f)));
+
+    // Smart Occlusion Reveal: BacklitRim default keeps foreground walls ~90% solid.
+    const auto rim = client::ResolveOcclusionRevealParams(client::OcclusionRevealMode::BacklitRim, 70, 50);
+    CHECK((rim.wall_opacity >= 0.88f && rim.wall_opacity <= 0.92f && rim.rim_intensity == doctest::Approx(0.70f)));
+    const auto off = client::ResolveOcclusionRevealParams(client::OcclusionRevealMode::Off, 70, 50);
+    CHECK((off.wall_opacity == doctest::Approx(1.0f) && off.rim_intensity == 0.0f));
 
     // Preset pass count invariant for zero_frame_alloc_test.
     const client::Hd2dPostConfig balanced = client::MakeHd2dPostPreset(client::Hd2dPresetId::Hd2dBalanced);

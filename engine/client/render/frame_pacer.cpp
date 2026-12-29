@@ -281,6 +281,17 @@ void SceneContinuityController::BeginPhase(PresentationPhase phase, const Contin
     m_duration_sec = blend_sec;
 }
 
+void SceneContinuityController::BeginSubstatePreserve(PresentationPhase phase) noexcept {
+    m_phase = phase;
+    if (!m_initialized) {
+        m_initialized = true;
+    }
+    m_from = m_current;
+    m_target = m_current;
+    m_elapsed_sec = 0.0f;
+    m_duration_sec = 0.0f;
+}
+
 void SceneContinuityController::NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept {
     m_phase = phase;
     m_from = target;
@@ -306,6 +317,8 @@ ContinuitySnapshot SceneContinuityController::Step(core::f32 dt_sec) noexcept {
     m_current.shadow_opacity = LerpContinuity(m_from.shadow_opacity, m_target.shadow_opacity, s);
     m_current.weather_intensity = LerpContinuity(m_from.weather_intensity, m_target.weather_intensity, s);
     m_current.aspect_ratio = LerpContinuity(m_from.aspect_ratio, m_target.aspect_ratio, s);
+    m_current.water_intensity = LerpContinuity(m_from.water_intensity, m_target.water_intensity, s);
+    m_current.grade_strength = LerpContinuity(m_from.grade_strength, m_target.grade_strength, s);
     return m_current;
 }
 

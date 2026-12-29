@@ -7,7 +7,7 @@
 namespace bof3::scene {
 
 [[nodiscard]] f32 ResolveMoveAxis(u32 held, u32 neg_mask, u32 pos_mask, f32 analog) noexcept;
-void TriggerAreaEncounter(SceneHost& host, const FieldMap& area);
+void TriggerAreaEncounter(SceneHost& host, const FieldMap& area, Opt<u32> formation);
 
 namespace {
 
@@ -26,27 +26,29 @@ void HandleWorldMapOutcome(SceneHost& host, u16 world_area_id, const FieldMap* w
     case world::WorldMapAction::EnterFishingSpot:
         (void)host.EnterFishing(res.fishing_spot > 0u ? res.fishing_spot - 1u : 0u);
         return;
-    case world::WorldMapAction::EnterFairyVillage:
-        host.EnterFairyVillage();
-        return;
-    case world::WorldMapAction::StartQuestionEncounter:
-        if (world_map != nullptr && !world_map->units.empty()) {
-            TriggerAreaEncounter(host, *world_map);
-        } else {
-            constexpr i32 kWildFoeHp = 40;
-            constexpr i32 kWildFoePwr = 10;
-            constexpr i32 kWildFoeDef = 5;
-            constexpr i32 kWildFoeAgl = 8;
-            Enemy wild{};
-            wild.id = std::max<u32>(1u, res.encounter_slot + 1u);
-            wild.name = "Wild Foe";
-            wild.hp = kWildFoeHp;
-            wild.pwr = kWildFoePwr;
-            wild.def = kWildFoeDef;
-            wild.agl = kWildFoeAgl;
-            const std::array<Enemy, 1> foes{wild};
-            host.EnterBattle(static_cast<u16>(res.encounter_slot), foes, false);
+    case world::WorldMapAction::EnterFairyVillage: {
+        constexpr u16 kFirstVillage = 175u;
+        constexpr u32 kFirstFlag = 246u;
+        constexpr u32 kLastFlag = 255u;
+        constexpr f32 kFairyVillageSpawnX = 67.0f;
+        constexpr f32 kFairyVillageSpawnZ = 22.0f;
+        u16 village = kFirstVillage;
+        for (u32 flag = kLastFlag; flag >= kFirstFlag; --flag) {
+            if (host.Flags().Test(flag)) {
+                village = static_cast<u16>(kFirstVillage + 1u + flag - kFirstFlag);
+                break;
+            }
         }
+        if (host.Content() && village < host.Content()->AreaCount()) {
+            host.BeginFieldWarpFade(village, std::format("area{:03d}", village),
+                                    Vec3{kFairyVillageSpawnX, 0.0f, kFairyVillageSpawnZ});
+        } else {
+            host.EnterFairyVillage();
+        }
+        return;
+    }
+    case world::WorldMapAction::StartQuestionEncounter:
+        if (world_map && !world_map->units.empty()) TriggerAreaEncounter(host, *world_map, res.encounter_slot);
         return;
     case world::WorldMapAction::CrossOuterSea:
         if (!host.EnterWorldMap(res.target_area, nullptr, nullptr, world_area_id)) {
@@ -140,7 +142,8 @@ void EmitCampMenuSfx(SceneHost& host, menu::CampMenuSfx sfx_kind) noexcept {
 }
 
 void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const SceneTickInput& in) {
-    constexpr usize kFairyJobCount = 5u;
+    using Job = field::FairyJob;
+    constexpr auto kJobs = std::to_array<Job>({Job::Idle, Job::RoomWork, Job::Hunt, Job::Clear, Job::Build});
     if ((in.repeated & sdk::kInputLeft) != 0u) {
         const u8 prev = static_cast<u8>((static_cast<u8>(village.zone) + field::kCommuOverlayCount - 1u) %
                                         field::kCommuOverlayCount);
@@ -164,9 +167,10 @@ void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const Sc
         }
         if ((in.pressed & sdk::kInputConfirm) != 0u) {
             const auto& f = roster[village.fairy_cursor % roster.size()];
-            const auto next_job = static_cast<field::FairyJob>((static_cast<usize>(f.job) + 1u) % kFairyJobCount);
-            (void)village.controller.AssignJob(f.id, next_job);
-            host.PlaySfxCue(sfx::kConfirm);
+            const auto* const current = std::ranges::find(kJobs, f.job);
+            const auto* const next = current == kJobs.end() || current + 1 == kJobs.end() ? kJobs.begin() : current + 1;
+            const bool assigned = village.controller.AssignJob(f.id, *next, 0u, &host.Bus());
+            host.PlaySfxCue(assigned ? sfx::kConfirm : sfx::kError);
         }
     }
     village.controller.StepTicks(1u, &host.Inventory());
@@ -225,8 +229,19 @@ void SceneHost::StepWorldMapScene(WorldMapScene& wm, const SceneTickInput& in) {
     const u16 warea = wm.world_area_id;
     const f32 ax = ResolveMoveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
     const f32 az = ResolveMoveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
-    const auto res =
-        wm.controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt, &m_game_rand, &Bus());
+    wm.controller.SetChapter(m_chapter);
+    const auto* map = wm.controller.ActiveFieldMap();
+    const f32 rate = map && !map->units.empty() ? static_cast<f32>(m_enhanced.encounter_rate_pct) / 100.0f : 0.0f;
+    const auto res = wm.controller.Step({.move_x = ax,
+                                         .move_z = az,
+                                         .pressed_mask = in.pressed,
+                                         .encounter_rate_scale = rate,
+                                         .camp_locked = m_scenario_state.script_active},
+                                        in.fixed_dt, &m_game_rand, &Bus());
+    if (res.action == world::WorldMapAction::EnterFairyVillage) {
+        m_return_location = {
+            .area_id = warea, .area_slug = "world", .position = wm.controller.LeaderPosition(), .valid = true};
+    }
     HandleWorldMapOutcome(*this, warea, wm.controller.ActiveFieldMap(), res);
 }
 

@@ -1,6 +1,7 @@
 // [bof3:story.adult] Adult chapters: Timeskip -> Myria Station, Ending Credits, and NG+ (SCENA08..SCENA19).
 // Source: bof3-decomp src/overlays/scenario/scena08/00/ .. scena19/00/
 #include <bof3/story/scenarios/scenario.hpp>
+#include <bof3/systems/core/dispatch_table.hpp>
 
 #include <array>
 
@@ -31,10 +32,18 @@ struct AdultUiConfig {
     u8 boost_target_ticks = 12u;
     u32 pad_r1_mask = 0x0800u;
     u32 debug_spawn_sfx = 0x2Fu;
+    u32 guild_deis_sfx = 6u;
+    u32 factory_bgm = 0x61u;
+    u32 black_ship_bgm = 0x8Bu;
+    u32 black_ship_boss_bgm = 0x8Fu;
+    u32 dragnier_elder_bgm = 0x6Fu;
+    u32 myria_sample_bgm = 0x5Fu;
+    u32 myria_teepo_bgm = 0x82u;
+    u32 myria_choice_bgm = 0xA2u;
+    u32 ending_credits_bgm = 0xA0u;
 };
 constexpr AdultUiConfig kAdultUi{};
 constexpr u8 kTimeskipBannerStep = 3u;
-constexpr u8 kMyriaChoiceStep = 3u;
 constexpr u8 kMyriaCollapseStep = 4u;
 constexpr u8 kCreditsEmblemStep = 3u;
 constexpr u8 kCreditsFinishStep = 4u;
@@ -43,7 +52,8 @@ constexpr i32 kNewGamePlusProbeCode = 3;
 constexpr ScenarioBeatSpec Beat(u8 step, Area area, Cell trigger, StoryFlag flag = StoryFlag::None,
                                 Encounter battle = Encounter::None, Location warp = {Area::None, {}},
                                 Chapter advance = Chapter::None, Area alt_area = Area::None, u32 msg_id = 0u,
-                                bool shake = false) noexcept {
+                                bool shake = false, Bgm bgm_on_enter = Bgm::None, Bgm bgm_on_complete = Bgm::None,
+                                u32 sfx_raw = 0u, SceneEffectKind fx_kind = SceneEffectKind::None) noexcept {
     return {step,
             area,
             alt_area,
@@ -61,7 +71,11 @@ constexpr ScenarioBeatSpec Beat(u8 step, Area area, Cell trigger, StoryFlag flag
             advance,
             shake,
             false,
-            {}};
+            {},
+            bgm_on_enter,
+            bgm_on_complete,
+            sfx_raw,
+            static_cast<u8>(fx_kind)};
 }
 
 template <const ScenarioTableSpec& Table, void (*CustomDispatch)(ScenarioHost&, u8) = nullptr,
@@ -119,7 +133,8 @@ constexpr ScenarioTableSpec kAdultTimeskipTable{Chapter::AdultTimeskip, Bgm::Adu
                                                 kAdultTimeskipBeats};
 
 constexpr std::array<ScenarioBeatSpec, 2u> kHiddenFactoryBeats{{
-    Beat(1u, Area::HiddenFactorySlug, {18u, 14u}, StoryFlag::HiddenFactoryCleared, Encounter::HugeSlug),
+    Beat(1u, Area::HiddenFactorySlug, {18u, 14u}, StoryFlag::HiddenFactoryCleared, Encounter::HugeSlug, kNoWarp,
+         Chapter::None, Area::None, 0u, false, static_cast<Bgm>(kAdultUi.factory_bgm)),
     Beat(2u, Area::YggdrasilWyndia, {24u, 16u}, StoryFlag::YggdrasilCommuneDone, Encounter::None, kNoWarp,
          Chapter::SeaAndGuild),
 }};
@@ -127,7 +142,8 @@ constexpr ScenarioTableSpec kHiddenFactoryTable{Chapter::HiddenFactory, Bgm::Fac
                                                 kHiddenFactoryBeats};
 
 constexpr std::array<ScenarioBeatSpec, 2u> kSeaAndGuildBeats{{
-    Beat(1u, Area::CliffGaist, {20u, 12u}, StoryFlag::GaistDefeated, Encounter::Gaist),
+    Beat(1u, Area::CliffGaist, {20u, 12u}, StoryFlag::GaistDefeated, Encounter::Gaist, kNoWarp, Chapter::None,
+         Area::None, 0u, false, Bgm::None, Bgm::None, kAdultUi.guild_deis_sfx, SceneEffectKind::BandOrbit),
     Beat(2u, Area::SteelGrave, kLocations.machine_guild_dock.cell, StoryFlag::ShipPartsComplete, Encounter::None,
          kLocations.machine_guild_dock, Chapter::ShisuVoyage, Area::MachineGuildDock, 0u, true),
 }};
@@ -135,7 +151,8 @@ constexpr ScenarioTableSpec kSeaAndGuildTable{Chapter::SeaAndGuild, Bgm::GuildDo
                                               kSeaAndGuildBeats};
 
 constexpr std::array<ScenarioBeatSpec, 2u> kShisuVoyageBeats{{
-    Beat(1u, Area::ParchShisu, {14u, 10u}, StoryFlag::ShisuDishServed),
+    Beat(1u, Area::ParchShisu, {14u, 10u}, StoryFlag::ShisuDishServed, Encounter::None, kNoWarp, Chapter::None,
+         Area::None, 0u, false, Bgm::None, Bgm::None, 1u),
     Beat(2u, Area::ZigBoat, {16u, 20u}, StoryFlag::ZigBoatCrossed, Encounter::None, kLocations.black_ship_boost,
          Chapter::BlackShip),
 }};
@@ -143,9 +160,10 @@ constexpr ScenarioTableSpec kShisuVoyageTable{Chapter::ShisuVoyage, Bgm::SeaVoya
                                               kShisuVoyageBeats};
 
 constexpr std::array<ScenarioBeatSpec, 2u> kBlackShipBeats{{
-    Beat(1u, Area::BlackShipBoost, kLocations.black_ship_boost.cell, StoryFlag::BlackShipBoostCleared),
+    Beat(1u, Area::BlackShipBoost, kLocations.black_ship_boost.cell, StoryFlag::BlackShipBoostCleared, Encounter::None,
+         kNoWarp, Chapter::None, Area::None, 0u, false, static_cast<Bgm>(kAdultUi.black_ship_bgm)),
     Beat(2u, Area::BlackShipAmmonite, {26u, 18u}, StoryFlag::AmmoniteDefeated, Encounter::Ammonite, kNoWarp,
-         Chapter::Dragnier),
+         Chapter::Dragnier, Area::None, 0u, false, static_cast<Bgm>(kAdultUi.black_ship_boss_bgm)),
 }};
 constexpr ScenarioTableSpec kBlackShipTable{Chapter::BlackShip, Bgm::BlackShip, PartyPreset::AdultCore,
                                             kBlackShipBeats};
@@ -154,7 +172,8 @@ constexpr std::array<ScenarioBeatSpec, 2u> kDragnierBeats{{
     Beat(1u, Area::ContainerYard, {30u, 16u}, StoryFlag::ContainerYardCleared, Encounter::None,
          kLocations.dragnier_surface),
     Beat(2u, Area::DragnierElder, kLocations.dragnier_surface.cell, StoryFlag::DragnierElderDefeated, Encounter::Elder,
-         kNoWarp, Chapter::DesertCaerXhan, Area::DragnierSurface),
+         kNoWarp, Chapter::DesertCaerXhan, Area::DragnierSurface, 0u, false,
+         static_cast<Bgm>(kAdultUi.dragnier_elder_bgm)),
 }};
 constexpr ScenarioTableSpec kDragnierTable{Chapter::Dragnier, Bgm::Dragnier, PartyPreset::AdultCore, kDragnierBeats};
 
@@ -169,10 +188,15 @@ constexpr ScenarioTableSpec kDesertCaerXhanTable{Chapter::DesertCaerXhan, Bgm::D
                                                  kDesertCaerXhanBeats};
 
 constexpr std::array<ScenarioBeatSpec, 3u> kMyriaStationBeats{{
-    Beat(1u, Area::MyriaChimera, kLocations.myria_workers.cell, StoryFlag::MyriaChimeraDefeated, Encounter::Chimera),
+    Beat(1u, Area::MyriaChimera, kLocations.myria_workers.cell, StoryFlag::MyriaChimeraDefeated, Encounter::Chimera,
+         kNoWarp, Chapter::None, Area::None, 0u, false, static_cast<Bgm>(kAdultUi.myria_sample_bgm), Bgm::None, 0u,
+         SceneEffectKind::FanPortal),
     Beat(2u, Area::EdenTeepo, {24u, 14u}, StoryFlag::MyriaTeepoDefeated, Encounter::TeepoDragonLord, kNoWarp,
-         Chapter::None, Area::MyriaAfterSamples),
-    Beat(3u, Area::MyriaStationRoom, {49u, 40u}, StoryFlag::MyriaEscapeComplete),
+         Chapter::None, Area::MyriaAfterSamples, 0u, false, static_cast<Bgm>(kAdultUi.myria_teepo_bgm), Bgm::None, 0u,
+         SceneEffectKind::OrbPortal),
+    Beat(3u, Area::MyriaStationRoom, {49u, 40u}, StoryFlag::MyriaEscapeComplete, Encounter::None, kNoWarp,
+         Chapter::None, Area::None, 0u, false, static_cast<Bgm>(kAdultUi.myria_choice_bgm), Bgm::None, 0u,
+         SceneEffectKind::GlowScan),
 }};
 constexpr ScenarioTableSpec kMyriaStationTable{Chapter::MyriaStation, Bgm::MyriaStation, PartyPreset::AdultCore,
                                                kMyriaStationBeats};
@@ -269,12 +293,20 @@ void RunMyriaChoice(ScenarioHost& host) {
         if (host.prim_emitter != nullptr) {
             (void)host.prim_emitter->AllocPaletteFade(kAdultUi.grayscale_owner, kAdultUi.grayscale_shade,
                                                       kAdultUi.grayscale_shade, kAdultUi.grayscale_shade, 1u);
+            EmitSceneEffectPreview(SceneEffectKind::GlowScan, host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y,
+                                   host.state.frame_count);
             EmitScenarioEffectQuad(host.prim_emitter, {0.0f, 0.0f, kAdultUi.screen_w, kAdultUi.screen_w, kAdultUi.dim,
                                                        kAdultUi.dim, kAdultUi.dim, PsxAbrMode::HalfAlpha});
         }
-        host.Flag(StoryFlag::EndingBadAccepted).ShowMessage(Area::MyriaStationRoom, 2u).FadeOut().FinishStep();
+        host.PlayBgm(kAdultUi.myria_choice_bgm)
+            .Flag(StoryFlag::EndingBadAccepted)
+            .ShowMessage(Area::MyriaStationRoom, 2u)
+            .FadeOut()
+            .FinishStep();
     } else if (choice == MyriaEndingChoice::Refuse) {
         if (host.state.sub_step == 0u) {
+            EmitSceneEffectPreview(SceneEffectKind::OrbPortal, host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y,
+                                   host.state.frame_count);
             host.StartBattle(Area::MyriaFight, Encounter::MyriaFinal);
             host.state.sub_step = 1u;
         } else if (!host.state.battle_busy) {
@@ -283,21 +315,34 @@ void RunMyriaChoice(ScenarioHost& host) {
     }
 }
 
-void DispatchMyriaStation(ScenarioHost& host, u8 step) {
-    if (step == kMyriaChoiceStep) {
-        RunMyriaChoice(host);
-    } else if (step == kMyriaCollapseStep) {
-        host.ShakeCamera().PlaySfx(Sfx::CollapseShake);
-        if (++host.state.sub_step >= kAdultUi.collapse_pulses) {
-            host.Flag(StoryFlag::MyriaEscapeComplete)
-                .FadeOut()
-                .WarpTo(kLocations.end_game_save)
-                .AdvanceTo(Chapter::EndingCredits)
-                .FinishStep();
-        }
-    } else {
-        DispatchScenarioTable(host, kMyriaStationTable, step);
+void RunMyriaTableStep(ScenarioHost& host) {
+    DispatchScenarioTable(host, kMyriaStationTable, host.state.step);
+}
+
+void RunMyriaCollapse(ScenarioHost& host) {
+    EmitSceneEffectPreview(SceneEffectKind::BeamPillar, host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y,
+                           host.state.frame_count);
+    host.ShakeCamera().PlaySfx(Sfx::CollapseShake);
+    if (++host.state.sub_step >= kAdultUi.collapse_pulses) {
+        host.Flag(StoryFlag::MyriaEscapeComplete)
+            .FadeOut()
+            .WarpTo(kLocations.end_game_save)
+            .AdvanceTo(Chapter::EndingCredits)
+            .FinishStep();
     }
+}
+
+using AdultStepFn = void (*)(ScenarioHost&);
+constexpr std::array<AdultStepFn, 5u> kMyriaStepHandlers{{
+    nullptr,
+    RunMyriaTableStep,
+    RunMyriaTableStep,
+    RunMyriaChoice,
+    RunMyriaCollapse,
+}};
+
+void DispatchMyriaStation(ScenarioHost& host, u8 step) {
+    (void)DispatchByteFrom(kMyriaStepHandlers, 0u, step, host);
 }
 
 void InitAdultTransition(ScenarioHost& host) {
@@ -327,35 +372,52 @@ void InitEndingCredits(ScenarioHost& host) {
     host.WarpTo(kLocations.end_game_save);
 }
 
-void DispatchEndingCredits(ScenarioHost& host, u8 step) {
+void RunCreditsFlyover(ScenarioHost& host) {
     auto& st = host.state;
-    if (step == 1u) {
-        EmitScenarioEffectQuad(host.prim_emitter,
-                               {0.0f, 0.0f, kAdultUi.screen_w, kAdultUi.top_bar_h, 0u, 0u, 0u, PsxAbrMode::HalfAlpha});
-        if (st.timer > 0u) {
-            --st.timer;
-            return;
-        }
-        host.Flag(StoryFlag::EndingGoodComplete).EnterStep(2u);
-    } else if (step == 2u) {
-        if (host.prim_emitter != nullptr) {
-            host.prim_emitter->EmitSprt({kAdultUi.credits_x, static_cast<f32>(st.sub_step) * kAdultUi.glyph_sz, 0.0f},
-                                        {kAdultUi.glyph_sz, kAdultUi.glyph_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                        kAdultUi.credits_font_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
-        }
-        if (++st.sub_step >= st.script_vars[0]) host.Flag(StoryFlag::CreditsRollComplete).EnterStep(kCreditsEmblemStep);
-    } else if (step == kCreditsEmblemStep) {
-        if (host.prim_emitter != nullptr) {
-            host.prim_emitter->EmitSprt({kAdultUi.emblem_x, kAdultUi.emblem_y, 0.0f},
-                                        {kAdultUi.emblem_sz, kAdultUi.emblem_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                        kAdultUi.ending_emblem_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
-        }
-        host.Flag(StoryFlag::ClearSaveComplete);
-        for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) host.SetFlag(f, false);
-        host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(kCreditsFinishStep);
-    } else if (step == kCreditsFinishStep) {
-        host.AdvanceTo(Chapter::NewGamePlus).FinishStep();
+    EmitScenarioEffectQuad(host.prim_emitter,
+                           {0.0f, 0.0f, kAdultUi.screen_w, kAdultUi.top_bar_h, 0u, 0u, 0u, PsxAbrMode::HalfAlpha});
+    if (st.timer > 0u) {
+        --st.timer;
+        return;
     }
+    host.PlayBgm(kAdultUi.ending_credits_bgm).Flag(StoryFlag::EndingGoodComplete).EnterStep(2u);
+}
+
+void RunCreditsRoll(ScenarioHost& host) {
+    auto& st = host.state;
+    if (host.prim_emitter != nullptr) {
+        host.prim_emitter->EmitSprt({kAdultUi.credits_x, static_cast<f32>(st.sub_step) * kAdultUi.glyph_sz, 0.0f},
+                                    {kAdultUi.glyph_sz, kAdultUi.glyph_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                                    kAdultUi.credits_font_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
+    }
+    if (++st.sub_step >= st.script_vars[0]) host.Flag(StoryFlag::CreditsRollComplete).EnterStep(kCreditsEmblemStep);
+}
+
+void RunCreditsEmblem(ScenarioHost& host) {
+    if (host.prim_emitter != nullptr) {
+        host.prim_emitter->EmitSprt({kAdultUi.emblem_x, kAdultUi.emblem_y, 0.0f},
+                                    {kAdultUi.emblem_sz, kAdultUi.emblem_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
+                                    kAdultUi.ending_emblem_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
+    }
+    host.Flag(StoryFlag::ClearSaveComplete);
+    for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) host.SetFlag(f, false);
+    host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(kCreditsFinishStep);
+}
+
+void RunCreditsFinish(ScenarioHost& host) {
+    host.AdvanceTo(Chapter::NewGamePlus).FinishStep();
+}
+
+constexpr std::array<AdultStepFn, 5u> kEndingCreditsHandlers{{
+    nullptr,
+    RunCreditsFlyover,
+    RunCreditsRoll,
+    RunCreditsEmblem,
+    RunCreditsFinish,
+}};
+
+void DispatchEndingCredits(ScenarioHost& host, u8 step) {
+    (void)DispatchByteFrom(kEndingCreditsHandlers, 0u, step, host);
 }
 
 void DispatchPostGameRematch(ScenarioHost& host, u8 step) {

@@ -9,12 +9,25 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 
 namespace bof3::story::battle {
 namespace {
 constexpr i64 kDefaultBattlerAgility = 10;
 constexpr u32 kPatternSlotMask = 3u;
 constexpr u32 kPatternRollMax = 3u;
+constexpr u32 kAttackOwnSide = 1u;
+constexpr u32 kReprisal = 1u << 1;
+constexpr u32 kEvade = 1u << 2;
+constexpr u32 kCritical = 1u << 3;
+constexpr u32 kTargetWeakest = 1u << 4;
+constexpr u32 kCanCast = 1u << 5;
+constexpr u32 kCanFlee = 1u << 6;
+constexpr u32 kCanDefend = 1u << 7;
+constexpr u8 kDefaultReprisal = 15u;
+constexpr StrView kEnemyEvents = "battle.enemy";
+using Actor = bof3::battle::BattleActor;
+using Resolver = bof3::battle::CombatResolver;
 constexpr u32 kReactionCondHpBelow = 1u;
 constexpr u32 kReactionCondRoundMod = 2u;
 constexpr u32 kReactionCondAllyDown = 3u;
@@ -22,10 +35,13 @@ constexpr i64 kHpPctScale = 100;
 constexpr u32 kAbilityFlagHealBit = 1u << 0u;
 constexpr u32 kAbilityFlagReviveBit = 1u << 1u;
 constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
+constexpr u32 kTargetAll = 1u << 4;
+constexpr u32 kOpponent = 1u << 5;
+constexpr u32 kSelect = 1u << 6;
 
 [[nodiscard]] bool IsLiving(const bof3::battle::BattleRoster& roster, BattlerId id) noexcept {
     const bof3::battle::BattleActor* actor = roster.Find(id);
-    return actor != nullptr && actor->vitals.Alive();
+    return actor != nullptr && actor->vitals.Alive() && !actor->combatant.escaped && !actor->flags.fused_into_dragon;
 }
 
 [[nodiscard]] bool AnyLiving(const bof3::battle::BattleRoster& roster, Span<const BattlerId> team) noexcept {
@@ -36,24 +52,42 @@ constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
     for (const BattlerId id : team) {
         if (IsLiving(roster, id)) return id;
     }
-    return team.empty() ? kInvalidBattlerId : team.front();
+    return kInvalidBattlerId;
 }
 
 [[nodiscard]] BattlerId PickWeightedPartyTarget(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
                                                 bof3::battle::FormationId formation,
                                                 sim::DeterministicRng& rng) noexcept {
     const auto& weights = bof3::battle::CombatResolver::FormationSpec(formation).target_weights;
-    u32 total = 0u;
+    if (allies.size() <= 1u) return FirstLiving(roster, allies);
+    const auto weight = [&](usize slot) -> u32 {
+        constexpr u32 kFallbackWeight = 4u;
+        if (allies.size() == 2u) {
+            constexpr u32 kTotalWeight = 16u;
+            constexpr u32 kAttackLeadWeight = 12u;
+            constexpr u32 kNormalLeadWeight = 9u;
+            constexpr u32 kOtherLeadWeight = 8u;
+            using enum bof3::battle::FormationId;
+            u32 lead = kOtherLeadWeight;
+            if (formation == Attack) {
+                lead = kAttackLeadWeight;
+            } else if (formation == Normal) {
+                lead = kNormalLeadWeight;
+            }
+            return slot == 0u ? lead : kTotalWeight - lead;
+        }
+        return slot < weights.size() ? weights[slot] : kFallbackWeight;
+    };
+    u64 total = 0u;
     for (usize i = 0u; i < allies.size(); ++i) {
         if (!IsLiving(roster, allies[i])) continue;
-        const u32 w = i < weights.size() ? weights[i] : 4u;
-        total += std::max<u32>(1u, w);
+        total += weight(i);
     }
     if (total == 0u) return FirstLiving(roster, allies);
-    u32 roll = rng.RangeU32(0u, total - 1u);
+    u64 roll = rng.Range(0u, total - 1u);
     for (usize i = 0u; i < allies.size(); ++i) {
         if (!IsLiving(roster, allies[i])) continue;
-        const u32 w = std::max<u32>(1u, i < weights.size() ? weights[i] : 4u);
+        const u32 w = weight(i);
         if (roll < w) return allies[i];
         roll -= w;
     }
@@ -63,15 +97,13 @@ constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
 [[nodiscard]] BattlerId PickLowestHpLiving(const bof3::battle::BattleRoster& roster,
                                            Span<const BattlerId> team) noexcept {
     BattlerId best = kInvalidBattlerId;
-    f64 best_ratio = 2.0;
+    i64 best_hp = std::numeric_limits<i64>::max();
     for (const BattlerId id : team) {
         const bof3::battle::BattleActor* actor = roster.Find(id);
-        if (actor == nullptr || !actor->vitals.Alive()) continue;
-        const f64 max_hp = static_cast<f64>(std::max<i64>(1, actor->stats.max_hp));
-        const f64 ratio = static_cast<f64>(actor->vitals.hp) / max_hp;
-        if (!best.Valid() || ratio < best_ratio) {
+        if (actor == nullptr || !IsLiving(roster, id)) continue;
+        if (!best.Valid() || actor->vitals.hp < best_hp) {
+            best_hp = actor->vitals.hp;
             best = id;
-            best_ratio = ratio;
         }
     }
     return best;
@@ -79,17 +111,26 @@ constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
 
 [[nodiscard]] BattlerId PickRandomLivingAll(const bof3::battle::BattleRoster& roster, Span<const BattlerId> allies,
                                             Span<const BattlerId> enemies, sim::DeterministicRng& rng) noexcept {
-    std::vector<BattlerId> pool{};
-    pool.reserve(allies.size() + enemies.size());
+    usize living_count = 0u;
     for (const BattlerId id : allies) {
-        if (IsLiving(roster, id)) pool.push_back(id);
+        if (IsLiving(roster, id)) ++living_count;
     }
     for (const BattlerId id : enemies) {
-        if (IsLiving(roster, id)) pool.push_back(id);
+        if (IsLiving(roster, id)) ++living_count;
     }
-    if (pool.empty()) return kInvalidBattlerId;
-    const auto idx = rng.Index(pool.size());
-    return pool[idx];
+    if (living_count == 0u) return kInvalidBattlerId;
+    usize remaining = rng.Index(living_count);
+    for (const BattlerId id : allies) {
+        if (!IsLiving(roster, id)) continue;
+        if (remaining == 0u) return id;
+        --remaining;
+    }
+    for (const BattlerId id : enemies) {
+        if (!IsLiving(roster, id)) continue;
+        if (remaining == 0u) return id;
+        --remaining;
+    }
+    return kInvalidBattlerId;
 }
 
 [[nodiscard]] const Ability* LookupAbility(const GameContent* content, u32 ability_id) noexcept {
@@ -116,7 +157,9 @@ constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
     if (rx.condition == kReactionCondHpBelow) {
         const bof3::battle::BattleActor* actor = roster.Find(actor_id);
         if (actor == nullptr || actor->stats.max_hp <= 0) return false;
-        return (actor->vitals.hp * kHpPctScale) <= (actor->stats.max_hp * static_cast<i64>(rx.value));
+        const i64 percent = std::min<i64>(rx.value, kHpPctScale);
+        const i64 max_hp = actor->stats.max_hp;
+        return actor->vitals.hp <= (max_hp / kHpPctScale) * percent + (max_hp % kHpPctScale) * percent / kHpPctScale;
     }
     if (rx.condition == kReactionCondRoundMod) {
         return rx.value > 0u && (round_number % rx.value) == 0u;
@@ -131,47 +174,329 @@ constexpr u32 kAbilityFlagAoEBit = 1u << 3u;
     return false;
 }
 
-[[nodiscard]] CommandChoice SelectEnemyAction(const BattleStepContext& ctx, BattlerId actor_id) noexcept {
-    CommandChoice fallback{
-        .kind = ActionKind::Attack,
-        .target = PickWeightedPartyTarget(ctx.roster, ctx.allies, ctx.formation, ctx.rng),
-    };
-    const Enemy* def = ResolveEnemyDef(ctx.roster, actor_id, ctx.enemy_defs);
-    if (def == nullptr) return fallback;
+// Imported encounters keep the original action pattern and a weighted move list.
+// Authored encounters without that list use the simpler percentage and modulo rules.
+enum class Trigger : u8 {
+    Ability = 9,
+    Attack,
+    QuarterHP,
+    HalfHP,
+    FifthAP,
+    Wounded,
+    AllyDown,
+    Alone,
+    AboveHalfHP,
+    AboveHalfAP,
+    SecondRound,
+    TenthRound,
+    Outleveled,
+    Blind,
+    Poisoned,
+    NoLoot,
+    Even,
+    Odd,
+    Third,
+    OtherRound,
+    LastMember,
+    MultipleMembers,
+    FullTeam,
+    NotAlone,
+    RepeatFire,
+    RepeatFrost,
+    RepeatElectric,
+    RepeatAttack,
+    Lethal,
+    Others,
+    Selector
+};
+enum class Effect : u8 { Actions = 1, Status, Stats, Resistance, Rates, Rewards, Selector };
 
-    const Tactics* active = &def->tactics;
-    for (const auto& rx : def->reactions) {
-        if (ReactionMatches(ctx.roster, actor_id, ctx.enemies, rx, ctx.scheduler.RoundNumber())) {
-            active = &rx;
-            break;
+[[nodiscard]] i64 EventValue(const Actor& actor, StrView key, i64 fallback = 0) noexcept {
+    const auto* value = std::get_if<i64>(actor.mod_data.Find(kEnemyEvents, key));
+    return value != nullptr ? *value : fallback;
+}
+
+[[nodiscard]] usize LivingCount(const BattleStepContext& ctx, Span<const BattlerId> team) noexcept {
+    return static_cast<usize>(std::ranges::count_if(team, [&](BattlerId id) { return IsLiving(ctx.roster, id); }));
+}
+
+[[nodiscard]] bool MatchEnemyState(const BattleStepContext& ctx, const Actor& actor, Trigger trigger) {
+    constexpr i64 kQuarterDivisor = 4;
+    constexpr i64 kFifthDivisor = 5;
+    constexpr u32 kTenthRound = 10u;
+    constexpr u32 kThirdRoundPeriod = 3u;
+    const u32 round = ctx.scheduler.RoundNumber();
+    switch (trigger) {
+    case Trigger::QuarterHP:
+        return actor.vitals.hp <= actor.stats.max_hp / kQuarterDivisor;
+    case Trigger::HalfHP:
+        return actor.vitals.hp <= actor.stats.max_hp / 2;
+    case Trigger::AboveHalfHP:
+        return actor.vitals.hp > actor.stats.max_hp / 2;
+    case Trigger::FifthAP:
+        return actor.vitals.ap <= actor.stats.max_ap / kFifthDivisor;
+    case Trigger::AboveHalfAP:
+        return actor.vitals.ap > actor.stats.max_ap / 2;
+    case Trigger::Wounded:
+        return std::ranges::any_of(ctx.enemies, [&](BattlerId id) {
+            const auto* enemy = ctx.roster.Find(id);
+            return IsLiving(ctx.roster, id) && enemy->vitals.hp <= enemy->stats.max_hp / kQuarterDivisor;
+        });
+    case Trigger::Outleveled: {
+        constexpr i64 kLevelGap = 6;
+        const auto* leader = ctx.allies.empty() ? nullptr : ctx.roster.Find(ctx.allies.front());
+        return leader != nullptr && leader->stats.level >= SaturatingAdd(actor.stats.level, kLevelGap);
+    }
+    case Trigger::AllyDown:
+        return LivingCount(ctx, ctx.enemies) < ctx.enemies.size();
+    case Trigger::FullTeam:
+        return LivingCount(ctx, ctx.enemies) == ctx.enemies.size();
+    case Trigger::Alone:
+        return LivingCount(ctx, ctx.enemies) == 1;
+    case Trigger::NotAlone:
+        return LivingCount(ctx, ctx.enemies) != 1;
+    case Trigger::LastMember:
+        return LivingCount(ctx, ctx.allies) == 1;
+    case Trigger::MultipleMembers:
+        return LivingCount(ctx, ctx.allies) != 1;
+    case Trigger::SecondRound:
+        return round == 2;
+    case Trigger::TenthRound:
+        return round == kTenthRound;
+    case Trigger::Even:
+        return round % 2 == 0;
+    case Trigger::Odd:
+        return round % 2 != 0;
+    case Trigger::Third:
+        return round % kThirdRoundPeriod == 0;
+    case Trigger::OtherRound:
+        return round % kThirdRoundPeriod != 0;
+    case Trigger::Selector:
+        return EventValue(actor, "selector") == 1;
+    default:
+        return false;
+    }
+}
+
+struct EnemyHit {
+    ActionKind kind{};
+    u32 elements{};
+    bool changed_hp{};
+};
+
+[[nodiscard]] bool MatchEnemyHit(const Actor& actor, const Enemy& def, Trigger trigger, EnemyHit hit) {
+    constexpr auto kElements =
+        std::to_array<u16>({kElementFire, kElementFrost, kElementElectric, kElementEarth, kElementWind, kElementHoly,
+                            kElementPsionic, kElementDeath, kElementStatus});
+    const auto index = static_cast<usize>(trigger);
+    if (index < kElements.size()) return hit.changed_hp && (hit.elements & kElements[index]) != 0u;
+    switch (trigger) {
+    case Trigger::RepeatFire:
+    case Trigger::RepeatFrost:
+    case Trigger::RepeatElectric:
+        return hit.changed_hp && (hit.elements & kElements[index - static_cast<usize>(Trigger::RepeatFire)]) != 0u;
+    case Trigger::Ability:
+        return hit.changed_hp && hit.kind == ActionKind::Ability;
+    case Trigger::Attack:
+    case Trigger::RepeatAttack:
+        return hit.changed_hp && hit.kind == ActionKind::Attack;
+    case Trigger::Blind:
+        return (actor.ailments.mask & kBattleStatusBlind) != 0u;
+    case Trigger::Poisoned:
+        return (actor.ailments.mask & kBattleStatusPoisoned) != 0u;
+    case Trigger::NoLoot:
+        return actor.flags.stolen || EventValue(actor, "steal", def.steal.rate) == 0;
+    case Trigger::Lethal:
+        return hit.changed_hp && !actor.vitals.Alive();
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] i64 ScaleTenths(i64 value, u32 tenths) noexcept {
+    constexpr i64 kScale = 10;
+    return SaturatingAdd(SaturatingMul(value / kScale, tenths), value % kScale * tenths / kScale);
+}
+
+void ApplyEnemyEffect(const BattleStepContext& ctx, BattlerId id, Actor& actor, const Enemy& def, const Tactics& rx) {
+    constexpr u32 kFirst = 2u;
+    constexpr u32 kSecond = 1u;
+    constexpr u32 kSelectorMsbMask = 0x80u;
+    const auto set = [&](StrView key, i64 value) { actor.mod_data.SetInt(kEnemyEvents, key, value); };
+    switch (static_cast<Effect>(rx.modifier)) {
+    case Effect::Actions:
+        set("actions", rx.mask);
+        break;
+    case Effect::Status:
+        actor.ailments = {};
+        (void)Resolver::ApplyStatusWithExclusion(ctx.roster, id, static_cast<u16>(rx.mask));
+        break;
+    case Effect::Stats: {
+        const auto stats =
+            std::to_array<i64*>({&actor.vitals.hp, &actor.vitals.ap, &actor.base.power, &actor.base.defense,
+                                 &actor.base.agility, &actor.base.intelligence, &actor.base.level});
+        for (usize i = 0; i < stats.size(); ++i) {
+            if ((rx.mask & (kSelectorMsbMask >> i)) != 0u) *stats[i] = ScaleTenths(*stats[i], rx.value);
         }
+        (void)ctx.roster.RecomputeStats(id);
+        break;
     }
-
-    const Span<const u32> skill_pool =
-        !active->skills.empty() ? Span<const u32>{active->skills} : Span<const u32>{def->skills};
-    if (skill_pool.empty()) return fallback;
-
-    const u32 roll = static_cast<u32>(ctx.rng.Range(0u, kPatternRollMax));
-    const u32 slot = active->pattern != 0u
-                         ? ((active->pattern >> (roll * 2u)) & kPatternSlotMask)
-                         : static_cast<u32>(ctx.rng.Range(0u, static_cast<u64>(skill_pool.size() - 1u)));
-    const u32 skill_id = slot < skill_pool.size() ? skill_pool[slot] : 0u;
-    if (skill_id == 0u) return fallback;
-
-    const Ability* ab = LookupAbility(ctx.content, skill_id);
-    if (const bof3::battle::BattleActor* actor = ctx.roster.Find(actor_id);
-        actor != nullptr && ab != nullptr && std::cmp_less(actor->vitals.ap, ab->cost)) {
-        return fallback;
+    case Effect::Resistance:
+        // The last selector bit addresses death resistance, skipping the status slot.
+        for (usize i = 0; i <= kRankIndexPsionic; ++i) {
+            if ((rx.mask & (kSelectorMsbMask >> i)) != 0u) {
+                actor.affinity.resistance[i] = ::core::SaturateCast<u8>(rx.value);
+            }
+        }
+        if ((rx.mask & 1u) != 0u) actor.affinity.resistance[kRankIndexDeath] = ::core::SaturateCast<u8>(rx.value);
+        break;
+    case Effect::Rates:
+        if ((rx.mask & kFirst) != 0u) set("steal", rx.value);
+        if ((rx.mask & kSecond) != 0u) set("drop", rx.value);
+        break;
+    case Effect::Rewards:
+        if ((rx.mask & kFirst) != 0u) set("xp", ScaleTenths(EventValue(actor, "xp", def.xp), rx.value));
+        if ((rx.mask & kSecond) != 0u) set("money", ScaleTenths(EventValue(actor, "money", def.money), rx.value));
+        break;
+    case Effect::Selector:
+        for (BattlerId enemy : ctx.enemies) {
+            if (Actor* member = ctx.roster.Find(enemy)) member->mod_data.SetInt(kEnemyEvents, "selector", rx.mask);
+        }
+        break;
+    default:
+        break;
     }
-    const bool is_heal =
-        ab != nullptr && ((ab->flags & (kAbilityFlagHealBit | kAbilityFlagReviveBit)) != 0u || ab->type == 1u);
-    const bool is_aoe = ab != nullptr && (ab->flags & kAbilityFlagAoEBit) != 0u;
-    return CommandChoice{
-        .kind = ActionKind::Ability,
-        .action_id = skill_id,
-        .target = is_heal ? PickLowestHpLiving(ctx.roster, ctx.enemies) : fallback.target,
-        .target_all = is_aoe,
+}
+
+[[nodiscard]] bool IsHitTrigger(Trigger trigger) noexcept {
+    return trigger < Trigger::QuarterHP || (trigger >= Trigger::Blind && trigger <= Trigger::NoLoot) ||
+           (trigger >= Trigger::RepeatFire && trigger <= Trigger::Lethal);
+}
+
+// Hit triggers latch for the battle. State triggers rearm once their condition clears.
+// The selected move list persists until another event replaces it.
+void UpdateEnemyEvents(const BattleStepContext& ctx, BattlerId id, Actor& actor, const Enemy& def,
+                       Opt<EnemyHit> hit = {}) {
+    if (def.tactics.skills.empty()) return;
+    if (!def.reactions.empty()) {
+        const auto* saved = std::get_if<Str>(actor.mod_data.Find(kEnemyEvents, "triggers"));
+        Str triggered = saved != nullptr ? *saved : Str{};
+        triggered.resize(def.reactions.size(), '0');
+        for (usize i = 0; i < def.reactions.size(); ++i) {
+            const auto& rx = def.reactions[i];
+            const auto trigger = static_cast<Trigger>(rx.condition);
+            const bool on_hit = IsHitTrigger(trigger);
+            if (on_hit != hit.has_value()) continue;
+            const bool repeat = trigger >= Trigger::RepeatFire && trigger <= Trigger::RepeatAttack;
+            const bool others =
+                trigger == Trigger::Others && std::ranges::count(triggered, '0') == (triggered[i] == '0' ? 1 : 0);
+            const bool matches =
+                on_hit ? MatchEnemyHit(actor, def, trigger, *hit) : others || MatchEnemyState(ctx, actor, trigger);
+            if (!matches && !on_hit) triggered[i] = '0';
+            if (!matches || (!repeat && triggered[i] == '1')) continue;
+            if (!repeat) triggered[i] = '1';
+            actor.mod_data.SetInt(kEnemyEvents, "active", static_cast<i64>(i));
+            ApplyEnemyEffect(ctx, id, actor, def, rx);
+        }
+        if (const auto* current = std::get_if<Str>(actor.mod_data.Find(kEnemyEvents, "triggers"));
+            current == nullptr || triggered != *current)
+            actor.mod_data.Set(kEnemyEvents, "triggers", std::move(triggered));
+    }
+    const auto actions = static_cast<u32>(EventValue(actor, "actions", def.action_flags));
+    actor.flags.can_counter = (actions & kReprisal) != 0u;
+    if (actor.flags.can_counter && actor.flags.reprisal_pct == 0u) actor.flags.reprisal_pct = kDefaultReprisal;
+    actor.flags.enemy_event_evade = (actions & kEvade) != 0u;
+    actor.stats.crit_rate = (actions & kCritical) != 0u ? actor.base.crit_rate : 0.0;
+}
+
+[[nodiscard]] BattlerId PickEnemyAttackTarget(const BattleStepContext& ctx, BattlerId id, u32 flags) {
+    if ((flags & kAttackOwnSide) != 0u) {
+        ::core::SmallVector<BattlerId, bof3::battle::kInlineBattleTeamCapacity> others{};
+        for (const auto enemy : ctx.enemies) {
+            if (enemy != id && IsLiving(ctx.roster, enemy)) others.push_back(enemy);
+        }
+        if (!others.empty()) return others[ctx.rng.Index(others.size())];
+    } else if ((flags & kTargetWeakest) != 0u)
+        return PickLowestHpLiving(ctx.roster, ctx.allies);
+    return PickWeightedPartyTarget(ctx.roster, ctx.allies, ctx.formation, ctx.rng);
+}
+
+[[nodiscard]] CommandChoice AimEnemySkill(const BattleStepContext& ctx, BattlerId actor_id, u32 skill,
+                                          const Ability* ab, bool imported, u32 flags) {
+    const bool revive =
+        ab &&
+        (imported ? ab->id == bof3::battle::kAbilityRaiseDead || ab->id == bof3::battle::kAbilityResurrect ||
+                        ab->id == bof3::battle::kAbilityRaiseDeadSkill || ab->id == bof3::battle::kAbilityResurrectSkill
+                  : (ab->flags & kAbilityFlagReviveBit) != 0u);
+    const bool heal =
+        ab && (imported ? (ab->flags & kOpponent) == 0u : (ab->flags & kAbilityFlagHealBit) || ab->type == 1u);
+    BattlerId target = kInvalidBattlerId;
+    if (revive) {
+        for (const auto id : ctx.enemies) {
+            const auto* ally = ctx.roster.Find(id);
+            if (ally && !ally->combatant.escaped && !ally->vitals.Alive()) {
+                target = id;
+                break;
+            }
+        }
+        if (!target.Valid()) return {};
+    } else if (imported && ab && (ab->flags & (kSelect | kTargetAll)) == 0u) {
+        target = actor_id;
+    } else if (heal) {
+        target = PickLowestHpLiving(ctx.roster, ctx.enemies);
+    } else {
+        target = PickEnemyAttackTarget(ctx, actor_id, flags);
+    }
+    return {.kind = ActionKind::Ability,
+            .action_id = skill,
+            .target = target,
+            .target_all = ab && (ab->flags & (imported ? kTargetAll : kAbilityFlagAoEBit)) != 0u};
+}
+
+[[nodiscard]] const Tactics& ActiveTactics(const BattleStepContext& ctx, BattlerId actor_id, const Enemy& def) {
+    if (!def.tactics.skills.empty()) {
+        const auto index = static_cast<usize>(EventValue(*ctx.roster.Find(actor_id), "active", -1));
+        return index < def.reactions.size() ? def.reactions[index] : def.tactics;
+    }
+    for (const auto& rx : def.reactions) {
+        if (ReactionMatches(ctx.roster, actor_id, ctx.enemies, rx, ctx.scheduler.RoundNumber())) return rx;
+    }
+    return def.tactics;
+}
+
+[[nodiscard]] CommandChoice SelectEnemyAction(const BattleStepContext& ctx, BattlerId actor_id) {
+    const Enemy* def = ResolveEnemyDef(ctx.roster, actor_id, ctx.enemy_defs);
+    const Actor& actor = *ctx.roster.Find(actor_id);
+    const u32 flags = def ? static_cast<u32>(EventValue(actor, "actions", def->action_flags)) : 0u;
+    const auto attack = [&] {
+        return CommandChoice{.kind = ActionKind::Attack, .target = PickEnemyAttackTarget(ctx, actor_id, flags)};
     };
+    if (!def || actor.flags.charging ||
+        (ctx.opts.influence && ctx.opts.influence->active && actor.stats.intelligence < 2))
+        return attack();
+
+    const auto& active = ActiveTactics(ctx, actor_id, *def);
+    const bool imported = !def->tactics.skills.empty();
+    const auto roll_action = [&] {
+        return (active.pattern >> (ctx.rng.RangeU32(0, kPatternRollMax) * 2u)) & kPatternSlotMask;
+    };
+    if (imported) {
+        constexpr u32 kActionDefend = 1u;
+        constexpr u32 kActionFlee = 2u;
+        constexpr u32 kActionCast = 3u;
+        const auto action = roll_action();
+        if (action == kActionDefend && (flags & kCanDefend)) return {.kind = ActionKind::Defend, .target = actor_id};
+        if (action == kActionFlee && (flags & kCanFlee)) return {.kind = ActionKind::Escape, .target = actor_id};
+        if (action != kActionCast || !(flags & kCanCast)) return attack();
+    }
+    const auto& skills = !active.skills.empty() ? active.skills : def->skills;
+    if (skills.empty() || (actor.ailments.mask & kBattleStatusSilenced) != 0u) return attack();
+    const usize slot = imported || active.pattern == 0u ? ctx.rng.Index(skills.size()) : roll_action();
+    if (slot >= skills.size() || skills[slot] == 0u) return attack();
+    const Ability* ab = LookupAbility(ctx.content, skills[slot]);
+    if (ab && std::cmp_less(actor.vitals.ap, ab->cost)) return attack();
+    const auto command = AimEnemySkill(ctx, actor_id, skills[slot], ab, imported, flags);
+    return command.kind == ActionKind::None ? attack() : command;
 }
 
 [[nodiscard]] CommandChoice FindCommittedChoice(Span<const std::pair<BattlerId, CommandChoice>> committed,
@@ -222,18 +547,34 @@ void TickCombatantStatusFade(const BattleStepContext& ctx, BattlerId id) {
 
 void TickTeamRoundEnd(const BattleStepContext& ctx, Span<const BattlerId> team, bool is_allies) {
     for (const BattlerId id : team) {
-        if (!ctx.roster.Contains(id)) continue;
-        if (is_allies) ApplyAllyRoundEndTurn(ctx, id);
+        if (!IsLiving(ctx.roster, id)) continue;
+        (void)Resolver::StepRoundEndEggHatch(ctx.roster, id);
+        if (Resolver::StepRoundEndBerserkCharge(ctx.roster, id, ctx.bus)) continue;
+        Actor& member = *ctx.roster.Find(id);
+        if (!is_allies) {
+            const auto delta =
+                RoundEnd::EnemyTurnDefault({static_cast<u16>(member.ailments.mask), member.stats.max_hp});
+            if (delta.hp_change != 0) {
+                bool fainted = false;
+                Resolver::ApplyDamageAndEvents(ctx.roster, kInvalidBattlerId, id, delta.hp_change, false, false,
+                                               ctx.bus, fainted);
+            }
+        }
+        if (is_allies) {
+            ApplyAllyRoundEndTurn(ctx, id);
+            // The scene owns AP for forms opened in its submenu. Resolver splices carry their selected genes.
+            if (member.active_dragon.active && !member.dragon_form.genes.empty()) {
+                (void)Resolver::StepDragonUpkeep(ctx.roster, id, 0, ctx.opts);
+            }
+        }
         if (!IsLiving(ctx.roster, id)) continue;
         if (const bof3::battle::BattleActor* actor = ctx.roster.Find(id);
             actor != nullptr && (actor->ailments.mask & kBattleStatusPoisoned) != 0u) {
             (void)bof3::battle::CombatResolver::ApplyPoisonTick(ctx.roster, id, ctx.resolver.Formulas(), ctx.bus);
         }
         TickCombatantStatusFade(ctx, id);
-        if (bof3::battle::BattleActor* actor = ctx.roster.Find(id)) {
-            actor->combatant.guarding = false;
-            actor->combatant.observing = false;
-        }
+        member.combatant.guarding = false;
+        member.combatant.observing = false;
     }
 }
 
@@ -311,7 +652,7 @@ void BattleRound::Begin(const bof3::battle::BattleRoster& roster, Span<const Bat
                 .actor = id,
                 .is_ally = is_ally,
                 .alive = actor->vitals.Alive(),
-                .escaped = actor->combatant.escaped,
+                .escaped = actor->combatant.escaped || actor->flags.fused_into_dragon,
                 .status_mask = static_cast<u16>(actor->ailments.mask),
                 .level = actor->stats.level,
                 .agility = actor->stats.agility > 0 ? actor->stats.agility : kDefaultBattlerAgility,
@@ -325,46 +666,150 @@ void BattleRound::Begin(const bof3::battle::BattleRoster& roster, Span<const Bat
     scheduler.BuildRoundOrder(inputs, opts, rng);
 }
 
-BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
-    const Opt<bof3::battle::ScheduledTurn> turn = ctx.scheduler.PopNextTurn(ctx.bus);
-    if (!turn.has_value()) {
-        return FinishRound(ctx);
-    }
+namespace {
 
-    BattleStepOutcome out{};
-    out.acted_actor = turn->actor;
-    const bof3::battle::BattleActor* actor = ctx.roster.Find(turn->actor);
-    if (actor == nullptr || !actor->vitals.Alive()) {
-        out.phase = ctx.scheduler.Phase();
-        return out;
+void PrepareRound(const BattleStepContext& ctx) {
+    for (const BattlerId id : ctx.allies) {
+        auto* member = ctx.roster.Find(id);
+        if (!member) continue;
+        const auto choice = FindCommittedChoice(ctx.committed, id, ctx.enemies);
+        const bool available = IsLiving(ctx.roster, id) &&
+                               (member->ailments.mask & TurnOrder::kPartyAbleBlocked) == 0u &&
+                               !member->active_dragon.berserk && !member->flags.weretiger_active;
+        member->combatant.guarding = available && choice.kind == ActionKind::Defend;
+        member->flags.examining =
+            available && (choice.kind == ActionKind::Examine || choice.kind == ActionKind::Observe);
+        member->combatant.observing = member->flags.examining;
+        member->flags.examine_target = member->flags.examining ? choice.target : kInvalidBattlerId;
     }
-
-    const u32 mask = actor->ailments.mask;
-    if ((mask & (kBattleStatusSleeping | kBattleStatusParalyzed)) != 0u) {
-        out.phase = ctx.scheduler.Phase();
-        return out;
+    for (const BattlerId id : ctx.enemies) {
+        const Enemy* def = ResolveEnemyDef(ctx.roster, id, ctx.enemy_defs);
+        if (def && IsLiving(ctx.roster, id)) UpdateEnemyEvents(ctx, id, *ctx.roster.Find(id), *def);
     }
+}
 
-    CommandChoice choice = turn->is_ally ? FindCommittedChoice(ctx.committed, turn->actor, ctx.enemies)
-                                         : SelectEnemyAction(ctx, turn->actor);
-    if ((mask & kBattleStatusConfused) != 0u) {
-        choice.kind = ActionKind::Attack;
-        choice.action_id = 0u;
-        choice.target_all = false;
-        choice.target = PickRandomLivingAll(ctx.roster, ctx.allies, ctx.enemies, ctx.rng);
+[[nodiscard]] CommandChoice ChooseTurn(const BattleStepContext& ctx, BattlerId id, Actor& actor) {
+    if ((actor.ailments.mask & kBattleStatusConfused) != 0u) {
+        return {.kind = ActionKind::Attack,
+                .target = PickRandomLivingAll(ctx.roster, ctx.allies, ctx.enemies, ctx.rng)};
     }
-    if (choice.kind == ActionKind::Escape && turn->is_ally) ++ctx.escape_attempts;
+    if (actor.flags.weretiger_active || actor.dragon_form.weretiger) {
+        const auto target = Resolver::PickWeretigerTarget(ctx.roster, id, ctx.allies, ctx.enemies, ctx.rng);
+        if (actor.flags.weretiger_turns < bof3::battle::kMaxWeretigerPartyAttackWeight) ++actor.flags.weretiger_turns;
+        return {.kind = ActionKind::Attack, .target = target};
+    }
+    if (actor.active_dragon.active && (actor.active_dragon.berserk || !actor.active_dragon.controlled)) {
+        return {.kind = ActionKind::Attack, .target = PickRandomLivingAll(ctx.roster, {}, ctx.enemies, ctx.rng)};
+    }
+    if (!actor.combatant.is_ally) {
+        auto choice = SelectEnemyAction(ctx, id);
+        if (!ctx.is_scripted && choice.kind == ActionKind::Attack) {
+            for (const auto& [enemy, ticket] : ctx.committed) {
+                if (enemy != id) continue;
+                if (ticket.kind == ActionKind::Defend || ticket.kind == ActionKind::Examine) return ticket;
+                if (ticket.kind == ActionKind::Attack && IsLiving(ctx.roster, ticket.target))
+                    choice.target = ticket.target;
+                break;
+            }
+        }
+        return choice;
+    }
+    auto choice = FindCommittedChoice(ctx.committed, id, ctx.enemies);
+    if (choice.kind == ActionKind::Attack && !IsLiving(ctx.roster, choice.target))
+        choice.target = FirstLiving(ctx.roster, ctx.enemies);
+    return choice;
+}
 
-    const bof3::battle::ActionOutcome res =
-        ctx.resolver.ResolveAction(ctx.roster, ctx.content, turn->actor, choice, ctx.allies, ctx.enemies, ctx.formation,
+[[nodiscard]] u32 ActionElements(const BattleStepContext& ctx, const Actor& actor, const CommandChoice& choice) {
+    if (choice.kind == ActionKind::Ability || choice.kind == ActionKind::Dragon) {
+        const auto* ab = LookupAbility(ctx.content, choice.action_id);
+        return ab ? ab->elements : 0u;
+    }
+    if (choice.kind != ActionKind::Attack || !actor.combatant.is_ally || !ctx.content) return 0u;
+    const auto weapon = actor.equipment.Get(party::EquipSlot::Weapon);
+    for (const auto& item : ctx.content->items) {
+        if (item.id == weapon && weapon != 0u) return item.elements & ~u32{kElementDeath};
+    }
+    return 0u;
+}
+
+[[nodiscard]] bof3::battle::ActionOutcome ExecuteTurn(const BattleStepContext& ctx, BattlerId id, Actor& actor,
+                                                      const CommandChoice& choice) {
+    if (choice.kind == ActionKind::Escape && !actor.combatant.is_ally) {
+        actor.combatant.escaped = true;
+        actor.vitals.hp = 0;
+        return {.executed = true};
+    }
+    if (choice.kind == ActionKind::Escape && ctx.escape_attempts < std::numeric_limits<u8>::max())
+        ++ctx.escape_attempts;
+    struct Watch {
+        BattlerId id;
+        const Enemy* def;
+        i64 hp;
+    };
+    ::core::SmallVector<Watch, bof3::battle::kInlineBattleTeamCapacity> watched{};
+    for (const auto enemy : ctx.enemies) {
+        const auto* def = ResolveEnemyDef(ctx.roster, enemy, ctx.enemy_defs);
+        if (def && !def->reactions.empty() && IsLiving(ctx.roster, enemy)) {
+            watched.push_back({enemy, def, ctx.roster.Find(enemy)->vitals.hp});
+        }
+    }
+    const auto result =
+        ctx.resolver.ResolveAction(ctx.roster, ctx.content, id, choice, ctx.allies, ctx.enemies, ctx.formation,
                                    ctx.escape_attempts, ctx.is_scripted, ctx.opts, ctx.rng, ctx.inventory, ctx.bus);
-    out.turns_executed = res.executed ? 1u : 0u;
-    out.acted_kind = choice.kind;
-    out.acted_ability_id = choice.action_id;
-    out.escape_failed = (choice.kind == ActionKind::Escape && !res.escape.escaped);
-    out.countered = res.countered;
-    out.stolen = res.item_stolen;
-    ApplyTurnOutcome(ctx.roster, ctx.allies, ctx.enemies, res.escape.escaped, out);
+    if (!result.executed || watched.empty()) return result;
+    const auto elements = ActionElements(ctx, actor, choice);
+    for (const auto& watch : watched) {
+        auto& target = *ctx.roster.Find(watch.id);
+        const bool changed = target.vitals.hp != watch.hp;
+        if (changed || (result.hit && (choice.target_all || choice.target == watch.id))) {
+            UpdateEnemyEvents(ctx, watch.id, target, *watch.def, EnemyHit{choice.kind, elements, changed});
+        }
+    }
+    for (const auto& watch : watched) {
+        if (IsLiving(ctx.roster, watch.id)) UpdateEnemyEvents(ctx, watch.id, *ctx.roster.Find(watch.id), *watch.def);
+    }
+    return result;
+}
+} // namespace
+
+BattleStepOutcome BattleRound::Step(const BattleStepContext& ctx) {
+    using Phase = bof3::battle::RoundPhase;
+    const auto phase = ctx.scheduler.Phase();
+    if (phase == Phase::Victory || phase == Phase::Defeat || phase == Phase::Escaped || phase == Phase::CommandSelect) {
+        return {.phase = phase,
+                .round_finished = true,
+                .victory = phase == Phase::Victory,
+                .defeat = phase == Phase::Defeat,
+                .escaped = phase == Phase::Escaped};
+    }
+    if (ctx.scheduler.Cursor() == 0u) PrepareRound(ctx);
+    const auto turn =
+        ctx.scheduler.HasRemainingTurns() ? ctx.scheduler.PopNextTurn(ctx.bus) : ctx.scheduler.PopNextExTurn(ctx.bus);
+    BattleStepOutcome out{};
+    if (!turn) return FinishRound(ctx);
+    out.acted_actor = turn->actor;
+    Actor* actor = ctx.roster.Find(turn->actor);
+    const auto blocked = turn->is_ally ? TurnOrder::kPartyAbleBlocked : TurnOrder::kEnemyAbleBlocked;
+    if (actor && IsLiving(ctx.roster, turn->actor) && (actor->ailments.mask & blocked) == 0u) {
+        const auto choice = ChooseTurn(ctx, turn->actor, *actor);
+        const auto res = ExecuteTurn(ctx, turn->actor, *actor, choice);
+        out.turns_executed = res.executed ? 1u : 0u;
+        out.acted_kind = res.executed && !res.silenced_blocked ? choice.kind : ActionKind::None;
+        out.acted_ability_id = out.acted_kind == ActionKind::None ? 0u : choice.action_id;
+        out.escape_failed = turn->is_ally && choice.kind == ActionKind::Escape && !res.escape.escaped;
+        out.countered = res.countered;
+        out.stolen = res.item_stolen;
+        out.escaped = res.escape.escaped;
+    }
+    ApplyTurnOutcome(ctx.roster, ctx.allies, ctx.enemies, out.escaped, out);
+    if (!out.round_finished && !ctx.scheduler.HasRemainingTurns() && !ctx.scheduler.HasExRound()) {
+        const auto end = FinishRound(ctx);
+        out.round_finished = true;
+        out.victory = end.victory;
+        out.defeat = end.defeat;
+        out.phase = end.phase;
+    }
     ctx.scheduler.SetPhase(out.phase);
     return out;
 }
@@ -375,8 +820,26 @@ VictoryState BattleVictory::Begin(bof3::battle::BattleRoster& roster, Span<const
                                   party::Inventory* inventory, sim::EventBus* bus, party::PartyRoster* party_roster) {
     VictoryState state{};
     state.step = VictoryStep::ExpSplit;
-    state.rewards =
-        resolver.AwardVictory(roster, defeated_enemies, party_actors, opts, rng, inventory, bus, party_roster);
+    for (const auto id : party_actors) {
+        Actor* actor = roster.Find(id);
+        if (!actor) continue;
+        if ((actor->ailments.mask & kBattleStatusEgg) != 0u) {
+            actor->vitals.hp = actor->stats.max_hp;
+            actor->ailments.mask &= kBattleStatusKo;
+        }
+        actor->ailments.mask &= ~u32{BattleFlow::kStatusCureMask};
+        actor->dragon_form.weretiger = false;
+        actor->flags.weretiger_active = false;
+        if (!actor->active_dragon.active) continue;
+        (void)Resolver::ResolveDragon(roster, nullptr, id,
+                                      {.kind = ActionKind::Dragon, .action_id = bof3::battle::kAbilityRestoreForm},
+                                      party_actors, {}, bof3::battle::FormationId::Normal, opts, rng);
+        if (party_roster && actor->source_character) {
+            (void)party::DragonCatalog::Revert(*party_roster, *actor->source_character);
+        }
+    }
+    // The scene grants persistent experience through GrowthService with the current Master.
+    state.rewards = resolver.AwardVictory(roster, defeated_enemies, party_actors, opts, rng, inventory, bus);
     return state;
 }
 

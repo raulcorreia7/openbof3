@@ -1,15 +1,17 @@
 #pragma once
 
 // [bof3:bmagic.internal] Internal 3D spell primitive emitter declarations shared by
-// spell_emitters.cpp and spell_runner.cpp.
+// spell_emitters.cpp, spell_choreography.cpp, and spell_runner.cpp.
 
 #include <bof3/story/encounters/spells.hpp>
 
 namespace bof3::story::spells::detail {
 
+inline constexpr u32 kLayerUiFlash = 0u;
 inline constexpr u32 kLayerForeground = 1u;
 inline constexpr u32 kLayerOverBattlers = 2u;
 inline constexpr u32 kLayerBehindBattlers = 3u;
+inline constexpr i32 kOtUiFlash = 0;
 inline constexpr i32 kOtForeground = 16;
 inline constexpr i32 kOtOverBattlers = 32;
 inline constexpr i32 kOtBehindBattlers = 48;
@@ -36,5 +38,15 @@ void EmitTexturedAura(const SpellProgram& program, const SpellState& ctx, ::bof3
 void EmitStarFan(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter);
 void EmitTrailArc(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter);
 void EmitScreenWave(const SpellProgram& program, const SpellState& ctx, ::bof3::story::PsxPrimEmitter& emitter);
+void EmitSplitUiAdditiveFlash(const SpellProgram& program, const SpellState& ctx,
+                              ::bof3::story::PsxPrimEmitter& emitter);
+
+// Emits the pattern active on the current choreography beat and flags split-UI additive flashes.
+void EmitPatternForTick(const SpellProgram& program, SpellState& ctx, SpellStepResult& result);
+
+// Shared lifecycle helpers used by all spell stepping entry points.
+void ApplySharedFadeAndCamera(const SpellProgram& program, SpellState& ctx, SpellStepResult& result);
+void FinalizeImpactAndEnd(const SpellProgram& program, SpellState& ctx, SpellStepResult& result);
+void AdvanceBeatIndex(const SpellProgram& program, SpellState& ctx) noexcept;
 
 } // namespace bof3::story::spells::detail

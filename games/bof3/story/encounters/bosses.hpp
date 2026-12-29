@@ -1,7 +1,7 @@
 #pragma once
 
 // [bof3:story.bosses] Unified boss encounter registry (35 encounters, BOSS001..BOSS055),
-// multi-part/phase/hook runtime, and prologue Gary & Mogu encounter controller.
+// multi-part/phase/hook state machines, and prologue Gary & Mogu encounter controller.
 // Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/, src/overlays/boss/shared/
 
 #include <bof3/assets/schema/types.hpp>
@@ -26,6 +26,9 @@ using ::core::usize;
 
 inline constexpr usize kBossCount = 35u;
 inline constexpr usize kMaxBossParts = 16u;
+inline constexpr u16 kNoSoundId = 0xFFFFu;
+inline constexpr u8 kNoTurnSlot = 0xFFu;
+inline constexpr u8 kDefaultNinaEscapeTurns = 8u;
 
 // Dauna Mine prologue (Gary & Mogu) tuning.
 struct GaryMoguConfig {
@@ -87,6 +90,39 @@ enum class BossFlag : u32 {
     MyriaStatusWave = 1u << 1u,
     MyriaHolocaust = 1u << 2u,
     MyriaDesperation = 1u << 3u,
+
+    // Encounter-specific state machine flags (bits 4..15).
+    ReprisalArmed = 1u << 4u,
+    CollapseComplete = 1u << 5u,
+    RetreatArmed = 1u << 4u,
+    RetreatFleeing = 1u << 5u,
+    DissolveActive = 1u << 4u,
+    AmalgamWipeActive = 1u << 4u,
+    NinaFreed = 1u << 4u,
+    BalioSpokeFreed = 1u << 5u,
+    SunderSpokeFreed = 1u << 6u,
+    HorsemanLowHp = 1u << 7u,
+    SunderSpokeRetreat = 1u << 8u,
+    BalioRetreating = 1u << 9u,
+    NinaRevealed = 1u << 10u,
+    LeftDodaiCollapsed = 1u << 4u,
+    RightDodaiCollapsed = 1u << 5u,
+    ArenaSilenceActive = 1u << 4u,
+    EntranceDone = 1u << 4u,
+    DuelBeydKo = 1u << 4u,
+    DuelZigKo = 1u << 5u,
+    DuelPlayerInterfered = 1u << 6u,
+    ZigTauntPending = 1u << 7u,
+    ZigTaunting = 1u << 8u,
+    DropActive = 1u << 4u,
+    GisshanExposed = 1u << 4u,
+    DiveActive = 1u << 4u,
+    GaistCoreDefeated = 1u << 4u,
+    LungeActive = 1u << 4u,
+    AmmoniteAltForm = 1u << 4u,
+    CameraCentered = 1u << 5u,
+    BarrageActive = 1u << 4u,
+    MikbaSpinFlashPlayed = 1u << 4u,
 };
 
 [[nodiscard]] constexpr BossFlag operator|(BossFlag a, BossFlag b) noexcept {
@@ -122,7 +158,7 @@ struct BossState {
     bool rei_low_hp = false;
     bool reload_party = false;
     bool inserted_first_turn = false;
-    u8 inserted_turn_slot = 0xFFu;
+    u8 inserted_turn_slot = kNoTurnSlot;
     bool forced_ability = false;
     u16 forced_ability_id = 0u;
     bool weretiger_granted = false;
@@ -136,6 +172,43 @@ struct BossState {
     u8 part_count = 1u;
     std::array<BossPartState, kMaxBossParts> parts{};
     PsxPrimEmitter* prim_emitter = nullptr;
+
+    // Extended instance-scoped state machine fields for all 35 boss overlays.
+    u8 encounter_variant = 0u;
+    u8 mode_step = 0u;
+    u8 sub_step = 0u;
+    u8 work_index = 0u;
+    u16 work_timer = 0u;
+    u16 flash_threshold = 0u;
+    u16 active_dialogue_id = 0u;
+    u16 last_sound_id = kNoSoundId;
+    u16 target_selector = 0u;
+    u16 silence_mask = 0u;
+    u8 round = 1u;
+    u8 turn_cursor = 0u;
+    u8 nina_escape_turns = kDefaultNinaEscapeTurns;
+    u8 bounce_count = 0u;
+    u8 ring_radius = 0u;
+    u8 wipe_progress = 0u;
+    u8 dodai_right_tile = 0u;
+    u8 dodai_left_tile = 0u;
+    i32 effect_pos_x = 0;
+    i32 effect_pos_z = 0;
+    i32 effect_vel_z = 0;
+    i32 effect_accel_z = 0;
+    i32 saved_boss_hp = 0;
+    i32 saved_boss_ap = 0;
+    i32 saved_right_dodai_hp = 0;
+    i32 saved_left_dodai_hp = 0;
+    i32 training_damage_dealt = 0;
+    i32 training_damage_taken = 0;
+    u16 training_defend_hits = 0u;
+    bool reprisal_pending = false;
+    bool event_pending = false;
+    bool ryu_dragon_form = false;
+    bool operator_damage_nulled = false;
+    bool palette_anim_active = false;
+    bool cast_overlay_active = false;
 
     [[nodiscard]] constexpr bool HasFlag(BossFlag flag) const noexcept {
         return (boss_flags & std::to_underlying(flag)) != 0u;
@@ -221,23 +294,198 @@ public:
     static void EndBattleRestoreCharredActors(GaryMoguEncounterState& state) noexcept;
 };
 
-// Specialized encounter hooks.
+// Childhood / Early encounter hooks (BOSS001..BOSS028, implemented in boss_handlers.cpp).
+void InitGaryMogu(const BossEncounter& program, BossState& ctx);
 void OnGaryMoguEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGaryMogu(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGaryMoguEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void OnNueEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
 void TickNueRetreat(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideNueEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                 u8 script_var0);
+
+void InitMineCrew(const BossEncounter& program, BossState& ctx);
+void OnMineCrewEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickMineCrew(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideMineCrewEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void InitOperator(const BossEncounter& program, BossState& ctx);
+void OnOperatorEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickOperator(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideOperatorEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void OnArenaChallengerEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                            u16 ability_id);
+void TickArenaChallenger(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideArenaChallengerEnding(const BossEncounter& program, BossState& ctx,
+                                                             u8 result_flags, u8 script_var0);
+
+void InitAmalgam(const BossEncounter& program, BossState& ctx);
 void OnAmalgamEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
 void TickAmalgam(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideAmalgamEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                     u8 script_var0);
+
+void InitBalioSunder(const BossEncounter& program, BossState& ctx);
+void OnBalioSunderEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
 void TickBalioSunder(const BossEncounter& program, BossState& ctx);
 [[nodiscard]] BossEndingDecision DecideBalioSunderEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
                                                          u8 script_var0);
+
+void OnRockyEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickRocky(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideRockyEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void OnPoochEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickPooch(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecidePoochEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void OnMutantEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickMutant(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideMutantEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                    u8 script_var0);
+
+void InitContestDodai(const BossEncounter& program, BossState& ctx);
+void OnContestDodaiEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                         u16 ability_id);
+void TickContestDodai(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideContestDodaiEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                          u8 script_var0);
+
+void OnContestEmitaiEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                          u16 ability_id);
+void TickContestEmitai(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideContestEmitaiEnding(const BossEncounter& program, BossState& ctx,
+                                                           u8 result_flags, u8 script_var0);
+
+void InitContestGarr(const BossEncounter& program, BossState& ctx);
+void OnContestGarrEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickContestGarr(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideContestGarrEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                         u8 script_var0);
+
+void InitBullyTrio(const BossEncounter& program, BossState& ctx);
+void OnBullyTrioEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickBullyTrio(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideBullyTrioEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                       u8 script_var0);
+
+void OnStallionEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
 void TickStallion(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideStallionEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void InitBeydZigDuel(const BossEncounter& program, BossState& ctx);
+void OnBeydZigDuelEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickBeydZigDuel(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideBeydZigDuelEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                         u8 script_var0);
+
+void OnGarrArenaEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGarrArena(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGarrArenaEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                       u8 script_var0);
+
+// Adult / Late encounter hooks (BOSS029..BOSS055, implemented in boss_handlers_adult.cpp).
+void OnDolphinEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickDolphin(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideDolphinEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                     u8 script_var0);
+
+void OnGisshanEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGisshan(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGisshanEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                     u8 script_var0);
+
+void OnGarrShrineEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGarrShrine(const BossEncounter& program, BossState& ctx);
 [[nodiscard]] BossEndingDecision DecideGarrContestEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
                                                          u8 script_var0);
+
+void OnDragonZombieEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
+                         u16 ability_id);
+void TickDragonZombie(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideDragonZombieEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                          u8 script_var0);
+
+void OnGuardianEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGuardian(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGuardianEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
 void OnMikbaWeretigerEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler,
                            u16 ability_id);
 void TickMikbaWeretiger(const BossEncounter& program, BossState& ctx);
 [[nodiscard]] BossEndingDecision DecideMikbaWeretigerEnding(const BossEncounter& program, BossState& ctx,
                                                             u8 result_flags, u8 script_var0);
+
+void OnGaistEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickGaist(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideGaistEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void OnAnglerEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickAngler(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideAnglerEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                    u8 script_var0);
+
+void OnElderEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickElder(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideElderEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void InitAmmonite(const BossEncounter& program, BossState& ctx);
+void OnAmmoniteEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickAmmonite(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideAmmoniteEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void OnHugeSlugEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickHugeSlug(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideHugeSlugEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void OnSampleFourEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickSampleFour(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideSampleFourEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                        u8 script_var0);
+
+void OnManmoEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickManmo(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideManmoEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void OnArchmageEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickArchmage(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideArchmageEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                      u8 script_var0);
+
+void OnChimeraEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickChimera(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideChimeraEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                     u8 script_var0);
+
+void OnTeepoEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickTeepo(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideTeepoEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                   u8 script_var0);
+
+void OnDragonLordEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
+void TickDragonLord(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideDragonLordEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                        u8 script_var0);
+
+void InitMyriaFinal(const BossEncounter& program, BossState& ctx);
+void OnMyriaFinalEvent(const BossEncounter& program, BossState& ctx, BossEvent evt, u8 active_battler, u16 ability_id);
 void TickMyriaFinal(const BossEncounter& program, BossState& ctx);
+[[nodiscard]] BossEndingDecision DecideMyriaFinalEnding(const BossEncounter& program, BossState& ctx, u8 result_flags,
+                                                        u8 script_var0);
 
 [[nodiscard]] f64 BossHpRatio(const BossEncounter& program, const BossState& ctx) noexcept;
 void RegisterAllBosses(ProgramRegistry<BossEncounter>& registry);

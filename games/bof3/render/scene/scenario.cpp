@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 
 namespace bof3::scene {
 namespace {
@@ -389,6 +390,7 @@ void SceneHost::RunScenarioInit(u32 scenario_id) {
     }
     auto* field = std::get_if<FieldScene>(&m_scene);
     if (field != nullptr) {
+        field->last_probe_tile_x = field->last_probe_tile_z = std::numeric_limits<u16>::max();
         SyncFieldPartyForms(*field);
     }
     SyncScenarioHostFromShell(field, 0u);
@@ -399,35 +401,49 @@ void SceneHost::RunScenarioInit(u32 scenario_id) {
 }
 
 void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
+    const Vec3 lp = field.controller.Leader().position;
+    const auto tx = static_cast<u16>(std::max(0.0f, std::floor(lp.x)));
+    const auto tz = static_cast<u16>(std::max(0.0f, std::floor(lp.z)));
+    const bool first_probe = field.last_probe_tile_x == std::numeric_limits<u16>::max();
+    const bool moved = tx != field.last_probe_tile_x || tz != field.last_probe_tile_z;
+    field.last_probe_tile_x = tx;
+    field.last_probe_tile_z = tz;
     if (const auto* scen = m_story_audio->scenarios.Find(m_active_scenario_id); scen != nullptr) {
         SyncScenarioHostFromShell(&field, pressed);
-        const Vec3 lp = field.controller.Leader().position;
-        const auto tx = static_cast<u16>(std::max(0.0f, std::floor(lp.x)));
-        const auto tz = static_cast<u16>(std::max(0.0f, std::floor(lp.z)));
-        if (tx != field.last_probe_tile_x || tz != field.last_probe_tile_z) {
-            field.last_probe_tile_x = tx;
-            field.last_probe_tile_z = tz;
-            (void)scen->Probe(m_story_audio->scenario_host, tx, tz);
-        }
+        if (moved) (void)scen->Probe(m_story_audio->scenario_host, tx, tz);
         scen->Tick(m_story_audio->scenario_host);
         ExecuteScenarioActions(&field);
-        if (!std::holds_alternative<FieldScene>(m_scene)) return;
+        if (!std::holds_alternative<FieldScene>(m_scene) || field.dialogue_box.Active() || m_fade.active) return;
     }
     if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
-        const Vec3 lp = field.controller.Leader().position;
-        story::AreaScriptContext actx{};
-        actx.area_id = field.area_id;
+        auto& camera = field.controller.Camera();
+        if (first_probe && story::HasAreaFeature(area_prog->features, story::AreaFeatureFlags::HasCameraRails)) {
+            const auto& rail = area_prog->default_rail;
+            const bool global = rail.max_x == 0 && rail.max_y == 0;
+            const f32 edge = std::numeric_limits<f32>::max();
+            camera.SetZones({{.min_xz = global ? Vec2{-edge} : Vec2{rail.min_x, rail.min_y},
+                              .max_xz = global ? Vec2{edge} : Vec2{rail.max_x, rail.max_y},
+                              .target_pitch = rail.target_pitch,
+                              .target_yaw = rail.target_yaw}});
+        }
+        auto& actx = m_story_audio->area_ctx;
+        if (actx.area_id != field.area_id || actx.triggered_events.capacity() == 0u) {
+            constexpr usize kInitialTriggeredEventsReserve = 16u;
+            actx.puzzle = {};
+            actx.area_id = field.area_id;
+            actx.triggered_events.reserve(kInitialTriggeredEventsReserve);
+        }
+        actx.triggered_events.clear();
         actx.frame_count = static_cast<u32>(m_tick_count);
         actx.player_cell_x = static_cast<i32>(std::floor(lp.x));
         actx.player_cell_y = static_cast<i32>(std::floor(lp.z));
         actx.prim_emitter = &m_render_subhost->scratch.emitter;
+        actx.puzzle.input_held = m_prev_buttons != 0u;
+        actx.camera_yaw = camera.YawPsx();
+        actx.camera_pitch = camera.PitchPsx();
         area_prog->Tick(actx);
-        if (actx.camera_locked) {
-            const PsxAngle12 yaw{actx.camera_yaw};
-            const PsxAngle12 pitch{actx.camera_pitch};
-            field.controller.Camera().ResetPrecise(
-                DVec3{static_cast<f64>(lp.x), static_cast<f64>(lp.y), static_cast<f64>(lp.z)}, yaw.ToRadians(),
-                pitch.ToRadians());
+        if (actx.camera_locked && (camera.YawPsx() != actx.camera_yaw || camera.PitchPsx() != actx.camera_pitch)) {
+            camera.Reset(lp, actx.camera_yaw, actx.camera_pitch);
         }
     }
 }

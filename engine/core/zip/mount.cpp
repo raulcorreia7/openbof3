@@ -116,6 +116,10 @@ private:
         total_entries > static_cast<u64>(limits.max_entries)) {
         return std::unexpected(VfsError::TooLarge);
     }
+    constexpr u64 kMinZipCdHeaderBytes = 46u;
+    if (cd_size > file_size || total_entries > cd_size / kMinZipCdHeaderBytes) {
+        return std::unexpected(VfsError::Corrupt);
+    }
     return {};
 }
 
@@ -264,11 +268,13 @@ struct IndexedDirectory {
     if (info->compression_method == MZ_COMPRESS_METHOD_STORE && comp != uncomp) {
         return std::unexpected(VfsError::Corrupt);
     }
-    const bool too_large = uncomp > limits.max_file_size || uncomp > remaining ||
-                           uncomp > std::vector<byte>{}.max_size() ||
-                           (uncomp != 0u && (comp == 0u || (uncomp - 1u) / comp >= limits.max_ratio));
+    if (uncomp != 0u && comp == 0u) return std::unexpected(VfsError::Corrupt);
+    const bool unbounded_total = limits.max_total_size == std::numeric_limits<u64>::max();
+    const bool ratio_exceeded = limits.max_ratio != 0u && uncomp != 0u && ((uncomp - 1u) / comp >= limits.max_ratio);
+    const bool too_large = uncomp > limits.max_file_size || (!unbounded_total && uncomp > remaining) ||
+                           uncomp > std::vector<byte>{}.max_size() || ratio_exceeded;
     if (too_large) return std::unexpected(VfsError::TooLarge);
-    remaining -= uncomp;
+    if (!unbounded_total) remaining -= uncomp;
     entries.push_back(IndexedEntry{mz_zip_get_entry(zip), uncomp, comp, info->compression_method});
     owned_names.emplace_back(name);
     return {};
@@ -288,10 +294,12 @@ struct IndexedDirectory {
         return std::unexpected(VfsError::Corrupt);
     }
 
+    constexpr u64 kMaxInitialReserve = 65536u;
+    const auto initial_reserve = static_cast<usize>(std::min<u64>(entry_count, kMaxInitialReserve));
     std::vector<Str> owned_names;
     std::vector<IndexedEntry> entries;
-    owned_names.reserve(static_cast<usize>(entry_count));
-    entries.reserve(static_cast<usize>(entry_count));
+    owned_names.reserve(initial_reserve);
+    entries.reserve(initial_reserve);
 
     if (entry_count > 0u) {
         u64 remaining = limits.max_total_size;

@@ -2,6 +2,7 @@
 #include <engine/modding/sprite_extensions.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -10,9 +11,10 @@ namespace modding {
 
 namespace {
 
-constexpr u64 kSupportedSchemaVersion = 1u;
+constexpr u64 kMinSchemaVersion = 1u;
+constexpr u64 kMaxSchemaVersion = 2u;
 constexpr u64 kMinTileDimension = 1u;
-constexpr usize kMaxExtensionsJsonBytes = usize{4u} * core::kBytesPerMiB;
+constexpr usize kMaxExtensionsJsonBytes = std::numeric_limits<usize>::max();
 constexpr StrView kSpriteExtensionsRootDir = "media/sprite_extensions";
 constexpr StrView kExtensionsManifestName = "extensions.json";
 constexpr StrView kParentDirToken = "..";
@@ -36,9 +38,7 @@ constexpr StrView kCurrentDirToken = ".";
 
 [[nodiscard]] Expected<u16, Str> ParseU16Field(const core::json::Value& obj, StrView key) {
     const auto* field = obj.find(key);
-    if (field == nullptr) {
-        return std::unexpected(Str{"missing integer field '"} + Str{key} + "'");
-    }
+    if (field == nullptr) return std::unexpected(Str{"missing integer field '"} + Str{key} + "'");
     const auto val = field->AsU64();
     if (!val || *val > static_cast<u64>(std::numeric_limits<u16>::max())) {
         return std::unexpected(Str{"field '"} + Str{key} + "' must be a uint16 integer");
@@ -48,9 +48,7 @@ constexpr StrView kCurrentDirToken = ".";
 
 [[nodiscard]] Expected<i32, Str> ParseI32Field(const core::json::Value& obj, StrView key) {
     const auto* field = obj.find(key);
-    if (field == nullptr) {
-        return std::unexpected(Str{"missing integer field '"} + Str{key} + "'");
-    }
+    if (field == nullptr) return std::unexpected(Str{"missing integer field '"} + Str{key} + "'");
     const auto val = field->AsI64();
     if (!val || *val < static_cast<i64>(std::numeric_limits<i32>::min()) ||
         *val > static_cast<i64>(std::numeric_limits<i32>::max())) {
@@ -61,9 +59,7 @@ constexpr StrView kCurrentDirToken = ".";
 
 [[nodiscard]] Expected<u32, Str> ParsePositiveU32Field(const core::json::Value& obj, StrView key) {
     const auto* field = obj.find(key);
-    if (field == nullptr) {
-        return std::unexpected(Str{"missing positive integer field '"} + Str{key} + "'");
-    }
+    if (field == nullptr) return std::unexpected(Str{"missing positive integer field '"} + Str{key} + "'");
     const auto val = field->AsU64();
     if (!val || *val < kMinTileDimension || *val > static_cast<u64>(std::numeric_limits<u32>::max())) {
         return std::unexpected(Str{"field '"} + Str{key} + "' must be a positive uint32 integer");
@@ -73,9 +69,7 @@ constexpr StrView kCurrentDirToken = ".";
 
 [[nodiscard]] Expected<Str, Str> ParseNonEmptyStringField(const core::json::Value& obj, StrView key) {
     const auto* field = obj.find(key);
-    if (field == nullptr) {
-        return std::unexpected(Str{"missing string field '"} + Str{key} + "'");
-    }
+    if (field == nullptr) return std::unexpected(Str{"missing string field '"} + Str{key} + "'");
     const auto text = field->AsString();
     if (!text || text->empty() || text->find('\0') != StrView::npos) {
         return std::unexpected(Str{"field '"} + Str{key} + "' must be a non-empty string without NUL bytes");
@@ -92,10 +86,44 @@ constexpr StrView kCurrentDirToken = ".";
     return value;
 }
 
-[[nodiscard]] Expected<SpriteJointBox, Str> ParseJointBox(const core::json::Value& val, StrView field_name) {
-    if (!val.IsObject()) {
-        return std::unexpected(Str{"field '"} + Str{field_name} + "' must be an object");
+[[nodiscard]] Expected<Str, Str> ParseOptionalSafePath(const core::json::Value& obj, StrView key) {
+    const auto* field = obj.find(key);
+    if (field == nullptr || field->IsNull()) return Str{};
+    return ParseSafePathField(obj, key);
+}
+
+[[nodiscard]] Expected<std::vector<Str>, Str> ParseOptionalSafePathArray(const core::json::Value& obj, StrView key) {
+    const auto* field = obj.find(key);
+    if (field == nullptr || field->IsNull()) return std::vector<Str>{};
+    if (!field->IsArray()) return std::unexpected(Str{"field '"} + Str{key} + "' must be an array");
+    std::vector<Str> out;
+    const auto* arr = field->AsArray();
+    out.reserve(arr->size());
+    for (const auto& entry : *arr) {
+        const auto text = entry.AsString();
+        if (!text || !IsSafeRelativePath(*text)) {
+            return std::unexpected(Str{"unsafe or invalid path in array '"} + Str{key} + "'");
+        }
+        out.emplace_back(*text);
     }
+    return out;
+}
+
+[[nodiscard]] bool ReadOptionalBool(const core::json::Value& obj, StrView key, bool fallback) noexcept {
+    const auto* field = obj.find(key);
+    if (field == nullptr || field->IsNull()) return fallback;
+    return field->AsBool().value_or(fallback);
+}
+
+[[nodiscard]] f32 ReadOptionalF32(const core::json::Value& obj, StrView key, f32 fallback) noexcept {
+    const auto* field = obj.find(key);
+    if (field == nullptr || field->IsNull()) return fallback;
+    if (const auto v = field->AsF64(); v.has_value()) return static_cast<f32>(*v);
+    return fallback;
+}
+
+[[nodiscard]] Expected<SpriteJointBox, Str> ParseJointBox(const core::json::Value& val, StrView field_name) {
+    if (!val.IsObject()) return std::unexpected(Str{"field '"} + Str{field_name} + "' must be an object");
     auto u = ParseU16Field(val, "u");
     if (!u) return std::unexpected(Str{field_name} + "." + u.error());
     auto v = ParseU16Field(val, "v");
@@ -103,6 +131,103 @@ constexpr StrView kCurrentDirToken = ".";
     auto size = ParseU16Field(val, "size");
     if (!size) return std::unexpected(Str{field_name} + "." + size.error());
     return SpriteJointBox{*u, *v, *size};
+}
+
+[[nodiscard]] Expected<SpriteCompositionOp, Str> ParseCompositionOp(const core::json::Value& obj) {
+    const auto* field = obj.find("op");
+    if (field == nullptr || field->IsNull()) return SpriteCompositionOp::Attach;
+    const auto text = field->AsString();
+    if (!text) return std::unexpected(Str{"field 'op' must be a string"});
+    if (*text == "attach") return SpriteCompositionOp::Attach;
+    if (*text == "replace") return SpriteCompositionOp::Replace;
+    if (*text == "suppress") return SpriteCompositionOp::Suppress;
+    return std::unexpected(Str{"unsupported composition op '"} + Str{*text} + "'");
+}
+
+[[nodiscard]] Expected<SpriteLayerOrder, Str> ParseLayerOrder(const core::json::Value& obj) {
+    const auto* field = obj.find("layer");
+    if (field == nullptr) field = obj.find("z_order");
+    if (field == nullptr || field->IsNull()) return SpriteLayerOrder::Front;
+    const auto text = field->AsString();
+    if (!text) return std::unexpected(Str{"field 'layer' must be a string"});
+    if (*text == "behind") return SpriteLayerOrder::Behind;
+    if (*text == "front") return SpriteLayerOrder::Front;
+    if (*text == "overlay") return SpriteLayerOrder::Overlay;
+    return std::unexpected(Str{"unsupported layer order '"} + Str{*text} + "'");
+}
+
+[[nodiscard]] SpriteAnchorDesc ParseOptionalAnchor(const core::json::Value& obj) noexcept {
+    SpriteAnchorDesc anchor{};
+    anchor.subpixel_x = ReadOptionalF32(obj, "subpixel_x", 0.0f);
+    anchor.subpixel_y = ReadOptionalF32(obj, "subpixel_y", 0.0f);
+    anchor.anchor_x = ReadOptionalF32(obj, "anchor_x", 0.0f);
+    anchor.anchor_y = ReadOptionalF32(obj, "anchor_y", 0.0f);
+    anchor.mirror_x_on_flip = ReadOptionalBool(obj, "mirror_x_on_flip", true);
+    anchor.mirror_y_on_flip = ReadOptionalBool(obj, "mirror_y_on_flip", false);
+    anchor.flip_texture_with_parent = ReadOptionalBool(obj, "flip_texture_with_parent", true);
+    if (const auto* sub = obj.find("anchor"); sub != nullptr && sub->IsObject()) {
+        anchor.subpixel_x = ReadOptionalF32(*sub, "subpixel_x", anchor.subpixel_x);
+        anchor.subpixel_y = ReadOptionalF32(*sub, "subpixel_y", anchor.subpixel_y);
+        anchor.anchor_x = ReadOptionalF32(*sub, "x", anchor.anchor_x);
+        anchor.anchor_y = ReadOptionalF32(*sub, "y", anchor.anchor_y);
+        anchor.mirror_x_on_flip = ReadOptionalBool(*sub, "mirror_x_on_flip", anchor.mirror_x_on_flip);
+        anchor.mirror_y_on_flip = ReadOptionalBool(*sub, "mirror_y_on_flip", anchor.mirror_y_on_flip);
+        anchor.flip_texture_with_parent =
+            ReadOptionalBool(*sub, "flip_texture_with_parent", anchor.flip_texture_with_parent);
+    }
+    return anchor;
+}
+
+[[nodiscard]] Expected<SpriteAnimDesc, Str> ParseOptionalAnim(const core::json::Value& obj) {
+    SpriteAnimDesc anim{};
+    const auto* sub = obj.find("anim");
+    const core::json::Value& src = (sub != nullptr && sub->IsObject()) ? *sub : obj;
+    if (const auto* fc = src.find("frame_count"); fc != nullptr && !fc->IsNull()) {
+        const auto val = fc->AsU64();
+        if (!val || *val < 1u || *val > static_cast<u64>(std::numeric_limits<u32>::max())) {
+            return std::unexpected(Str{"field 'frame_count' must be a positive uint32 integer"});
+        }
+        anim.frame_count = static_cast<u32>(*val);
+    }
+    if (const auto* cols = src.find("columns"); cols != nullptr && !cols->IsNull()) {
+        if (const auto val = cols->AsU64(); val.has_value() && *val <= std::numeric_limits<u32>::max()) {
+            anim.columns = static_cast<u32>(*val);
+        }
+    }
+    anim.fps = std::max(0.0f, ReadOptionalF32(src, "fps", 0.0f));
+    anim.loop = ReadOptionalBool(src, "loop", true);
+
+    auto f1 = ParseOptionalSafePathArray(src, "frames_1x");
+    if (!f1) return std::unexpected(std::move(f1.error()));
+    auto f4 = ParseOptionalSafePathArray(src, "frames_4x");
+    if (!f4) return std::unexpected(std::move(f4.error()));
+    anim.frames_1x = std::move(*f1);
+    anim.frames_4x = std::move(*f4);
+    const usize max_list = std::max(anim.frames_1x.size(), anim.frames_4x.size());
+    if (max_list > static_cast<usize>(anim.frame_count)) {
+        anim.frame_count = static_cast<u32>(max_list);
+    }
+    return anim;
+}
+
+[[nodiscard]] Expected<SpriteMaterialInheritance, Str> ParseOptionalMaterial(const core::json::Value& obj) {
+    SpriteMaterialInheritance mat{};
+    const auto* sub = obj.find("material");
+    const core::json::Value& src = (sub != nullptr && sub->IsObject()) ? *sub : obj;
+    mat.inherit_lighting = ReadOptionalBool(src, "inherit_lighting", true);
+    mat.inherit_shadow = ReadOptionalBool(src, "inherit_shadow", true);
+    mat.inherit_palette = ReadOptionalBool(src, "inherit_palette", true);
+    mat.inherit_pbr = ReadOptionalBool(src, "inherit_pbr", true);
+    auto normal = ParseOptionalSafePath(src, "normal_map");
+    if (!normal) return std::unexpected(std::move(normal.error()));
+    auto orm = ParseOptionalSafePath(src, "orm_map");
+    if (!orm) return std::unexpected(std::move(orm.error()));
+    auto emissive = ParseOptionalSafePath(src, "emissive_map");
+    if (!emissive) return std::unexpected(std::move(emissive.error()));
+    mat.normal_map = std::move(*normal);
+    mat.orm_map = std::move(*orm);
+    mat.emissive_map = std::move(*emissive);
+    return mat;
 }
 
 [[nodiscard]] Expected<std::vector<u32>, Str> ParseAreas(const core::json::Value& root) {
@@ -123,26 +248,20 @@ constexpr StrView kCurrentDirToken = ".";
     return areas;
 }
 
-[[nodiscard]] Expected<SpriteExtensionTile, Str> ParseTile(const core::json::Value& obj) {
-    if (!obj.IsObject()) {
-        return std::unexpected(Str{"tile entry must be a JSON object"});
+[[nodiscard]] Expected<void, Str> ParseTileGeometryAndFiles(const core::json::Value& obj, SpriteExtensionTile& tile) {
+    if (tile.op == SpriteCompositionOp::Suppress) {
+        if (obj.find("rel_x") != nullptr) {
+            auto rx = ParseI32Field(obj, "rel_x");
+            if (!rx) return std::unexpected(std::move(rx.error()));
+            tile.rel_x = *rx;
+        }
+        if (obj.find("rel_y") != nullptr) {
+            auto ry = ParseI32Field(obj, "rel_y");
+            if (!ry) return std::unexpected(std::move(ry.error()));
+            tile.rel_y = *ry;
+        }
+        return {};
     }
-    auto id = ParseNonEmptyStringField(obj, "id");
-    if (!id) return std::unexpected(std::move(id.error()));
-    const auto* parent_val = obj.find("parent_joint");
-    if (parent_val == nullptr) {
-        return std::unexpected(Str{"tile missing required object 'parent_joint'"});
-    }
-    auto parent_joint = ParseJointBox(*parent_val, "parent_joint");
-    if (!parent_joint) return std::unexpected(std::move(parent_joint.error()));
-
-    Opt<SpriteJointBox> unless_present;
-    if (const auto* unless_val = obj.find("unless_present"); unless_val != nullptr && !unless_val->IsNull()) {
-        auto parsed_unless = ParseJointBox(*unless_val, "unless_present");
-        if (!parsed_unless) return std::unexpected(std::move(parsed_unless.error()));
-        unless_present = *parsed_unless;
-    }
-
     auto rel_x = ParseI32Field(obj, "rel_x");
     if (!rel_x) return std::unexpected(std::move(rel_x.error()));
     auto rel_y = ParseI32Field(obj, "rel_y");
@@ -155,16 +274,111 @@ constexpr StrView kCurrentDirToken = ".";
     if (!file_1x) return std::unexpected(std::move(file_1x.error()));
     auto file_4x = ParseSafePathField(obj, "file_4x");
     if (!file_4x) return std::unexpected(std::move(file_4x.error()));
+    tile.rel_x = *rel_x;
+    tile.rel_y = *rel_y;
+    tile.w = *w;
+    tile.h = *h;
+    tile.file_1x = std::move(*file_1x);
+    tile.file_4x = std::move(*file_4x);
+    return {};
+}
 
-    return SpriteExtensionTile{
-        std::move(*id), *parent_joint, unless_present, *rel_x, *rel_y, *w, *h, std::move(*file_1x), std::move(*file_4x),
-    };
+[[nodiscard]] Expected<SpriteExtensionTile, Str> ParseTile(const core::json::Value& obj) {
+    if (!obj.IsObject()) return std::unexpected(Str{"tile entry must be a JSON object"});
+    auto id = ParseNonEmptyStringField(obj, "id");
+    if (!id) return std::unexpected(std::move(id.error()));
+    const auto* parent_val = obj.find("parent_joint");
+    if (parent_val == nullptr) return std::unexpected(Str{"tile missing required object 'parent_joint'"});
+    auto parent_joint = ParseJointBox(*parent_val, "parent_joint");
+    if (!parent_joint) return std::unexpected(std::move(parent_joint.error()));
+
+    SpriteExtensionTile tile{};
+    tile.id = std::move(*id);
+    tile.parent_joint = *parent_joint;
+
+    if (const auto* unless_val = obj.find("unless_present"); unless_val != nullptr && !unless_val->IsNull()) {
+        auto parsed_unless = ParseJointBox(*unless_val, "unless_present");
+        if (!parsed_unless) return std::unexpected(std::move(parsed_unless.error()));
+        tile.unless_present = *parsed_unless;
+    }
+
+    auto op = ParseCompositionOp(obj);
+    if (!op) return std::unexpected(std::move(op.error()));
+    tile.op = *op;
+
+    auto layer = ParseLayerOrder(obj);
+    if (!layer) return std::unexpected(std::move(layer.error()));
+    tile.layer_order = *layer;
+
+    if (auto geom = ParseTileGeometryAndFiles(obj, tile); !geom) return std::unexpected(std::move(geom.error()));
+
+    auto script = ParseOptionalSafePath(obj, "script");
+    if (!script) return std::unexpected(std::move(script.error()));
+    tile.script_path = std::move(*script);
+
+    if (const auto* hook_val = obj.find("hook"); hook_val != nullptr && !hook_val->IsNull()) {
+        auto parsed_hook = ParseNonEmptyStringField(obj, "hook");
+        if (!parsed_hook) return std::unexpected(std::move(parsed_hook.error()));
+        tile.hook_fn = std::move(*parsed_hook);
+    }
+    tile.z_bias = ReadOptionalF32(obj, "z_bias", 0.0f);
+    if (const auto* bm = obj.find("blend_mode"); bm != nullptr && !bm->IsNull()) {
+        if (const auto v = bm->AsString(); v.has_value() && !v->empty()) tile.blend_mode = Str{*v};
+    }
+
+    tile.anchor = ParseOptionalAnchor(obj);
+    auto anim = ParseOptionalAnim(obj);
+    if (!anim) return std::unexpected(std::move(anim.error()));
+    tile.anim = std::move(*anim);
+
+    auto mat = ParseOptionalMaterial(obj);
+    if (!mat) return std::unexpected(std::move(mat.error()));
+    tile.material = std::move(*mat);
+    return tile;
+}
+
+[[nodiscard]] u32 ResolveAnimFrameIndex(const SpriteAnimDesc& anim, f64 anim_time_sec) noexcept {
+    if (anim.frame_count <= 1u || anim.fps <= 0.0f || anim_time_sec <= 0.0) return 0u;
+    const f64 raw = std::floor(anim_time_sec * static_cast<f64>(anim.fps));
+    const auto steps = static_cast<u64>(std::max(0.0, raw));
+    if (anim.loop) return static_cast<u32>(steps % static_cast<u64>(anim.frame_count));
+    return static_cast<u32>(std::min<u64>(steps, static_cast<u64>(anim.frame_count - 1u)));
+}
+
+void ApplyAnimUvRect(const SpriteAnimDesc& anim, bool high_res, u32 frame_index,
+                     SpriteCompositionLayer& layer) noexcept {
+    const bool has_per_frame_files = high_res ? !anim.frames_4x.empty() : !anim.frames_1x.empty();
+    if (anim.frame_count <= 1u || has_per_frame_files) return;
+    const u32 cols = anim.columns > 0u ? anim.columns : anim.frame_count;
+    const u32 rows = (anim.frame_count + cols - 1u) / cols;
+    const u32 col = frame_index % cols;
+    const u32 row = frame_index / cols;
+    const f32 inv_cols = 1.0f / static_cast<f32>(cols);
+    const f32 inv_rows = 1.0f / static_cast<f32>(rows);
+    layer.uv_min_x = static_cast<f32>(col) * inv_cols;
+    layer.uv_max_x = static_cast<f32>(col + 1u) * inv_cols;
+    layer.uv_min_y = static_cast<f32>(row) * inv_rows;
+    layer.uv_max_y = static_cast<f32>(row + 1u) * inv_rows;
+}
+
+[[nodiscard]] f32 ComputeStitchedAxis(f32 base, f32 parent_extent, u32 tile_extent, bool flipped) noexcept {
+    if (!flipped) return base;
+    if (parent_extent > 0.0f) return parent_extent - base - static_cast<f32>(tile_extent);
+    return -base;
 }
 
 } // namespace
 
 StrView SpriteExtensionTile::SelectFile(bool high_res) const noexcept {
     return high_res ? StrView{file_4x} : StrView{file_1x};
+}
+
+StrView SpriteExtensionTile::SelectFrameFile(bool high_res, u32 frame_index) const noexcept {
+    const auto& list = high_res ? anim.frames_4x : anim.frames_1x;
+    if (!list.empty()) {
+        return StrView{list[std::min<usize>(frame_index, list.size() - 1u)]};
+    }
+    return SelectFile(high_res);
 }
 
 Expected<SpriteExtensionPack, Str> ParseSpriteExtensionsJson(StrView pack_name, StrView json_text) {
@@ -183,7 +397,7 @@ Expected<SpriteExtensionPack, Str> ParseSpriteExtensionsJson(StrView pack_name, 
         return std::unexpected(Str{"missing required integer field 'schema'"});
     }
     const auto schema = schema_val->AsU64();
-    if (!schema || *schema != kSupportedSchemaVersion) {
+    if (!schema || *schema < kMinSchemaVersion || *schema > kMaxSchemaVersion) {
         return std::unexpected(Str{"unsupported or non-integer 'schema' version"});
     }
 
@@ -230,16 +444,12 @@ Expected<usize, Str> SpriteExtensionRegistry::LoadFromVfs(const io::Vfs& vfs) {
             return std::unexpected(Str{"failed to read "} + manifest_path + ": " + Str{io::VfsErrorName(text.error())});
         }
         auto pack = ParseSpriteExtensionsJson(pack_name, *text);
-        if (!pack) {
-            return std::unexpected(manifest_path + ": " + pack.error());
-        }
+        if (!pack) return std::unexpected(manifest_path + ": " + pack.error());
         staged.push_back(std::move(*pack));
     }
 
     const usize loaded = staged.size();
-    for (auto& pack : staged) {
-        RegisterPack(std::move(pack));
-    }
+    for (auto& pack : staged) RegisterPack(std::move(pack));
     return loaded;
 }
 
@@ -278,6 +488,93 @@ SpriteExtensionRegistry::QueryActiveTiles(u32 area_id, SpriteJointBox parent_joi
         active.push_back(&tile);
     }
     return active;
+}
+
+std::vector<SpriteExtensionTransform>
+SpriteExtensionRegistry::ResolveActiveTransforms(u32 area_id, SpriteJointBox parent_joint,
+                                                 Span<const SpriteJointBox> present_joints, f64 anim_time_sec,
+                                                 const SpriteExtensionScriptHook& script_hook) const {
+    const auto tiles = QueryActiveTiles(area_id, parent_joint, present_joints);
+    std::vector<SpriteExtensionTransform> out;
+    out.reserve(tiles.size());
+    for (const SpriteExtensionTile* tile : tiles) {
+        if (tile->op == SpriteCompositionOp::Suppress) continue;
+        SpriteExtensionTransform xform{
+            .tile = tile,
+            .offset_x = tile->rel_x,
+            .offset_y = tile->rel_y,
+            .z_bias = tile->z_bias,
+            .visible = true,
+        };
+        if (script_hook && !tile->script_path.empty()) {
+            script_hook(*tile, anim_time_sec, xform);
+        }
+        if (xform.visible && xform.alpha > 0.0f) {
+            out.push_back(xform);
+        }
+    }
+    return out;
+}
+
+SpriteCompositionResult
+SpriteExtensionRegistry::ResolveComposition(const SpriteCompositionInput& input,
+                                            const SpriteExtensionScriptHook& script_hook) const {
+    SpriteCompositionResult result{};
+    const auto tiles = QueryActiveTiles(input.area_id, input.parent_joint, input.present_joints);
+    result.layers.reserve(tiles.size());
+    for (const SpriteExtensionTile* tile : tiles) {
+        if (tile->op == SpriteCompositionOp::Suppress || tile->op == SpriteCompositionOp::Replace) {
+            result.suppress_parent = true;
+        }
+        if (tile->op == SpriteCompositionOp::Suppress) continue;
+
+        SpriteExtensionTransform xform{
+            .tile = tile,
+            .offset_x = tile->rel_x,
+            .offset_y = tile->rel_y,
+            .z_bias = tile->z_bias,
+            .visible = true,
+        };
+        if (script_hook && !tile->script_path.empty()) {
+            script_hook(*tile, input.anim_time_sec, xform);
+        }
+        if (!xform.visible || xform.alpha <= 0.0f) continue;
+
+        const f32 base_x = static_cast<f32>(xform.offset_x) + tile->anchor.subpixel_x -
+                           (tile->anchor.anchor_x * static_cast<f32>(tile->w));
+        const f32 base_y = static_cast<f32>(xform.offset_y) + tile->anchor.subpixel_y -
+                           (tile->anchor.anchor_y * static_cast<f32>(tile->h));
+        const f32 stitched_x = ComputeStitchedAxis(base_x, input.parent_width, tile->w,
+                                                   input.parent_flip_x && tile->anchor.mirror_x_on_flip);
+        const f32 stitched_y = ComputeStitchedAxis(base_y, input.parent_height, tile->h,
+                                                   input.parent_flip_y && tile->anchor.mirror_y_on_flip);
+
+        const u32 frame_idx = ResolveAnimFrameIndex(tile->anim, input.anim_time_sec);
+        SpriteCompositionLayer layer{
+            .tile = tile,
+            .op = tile->op,
+            .layer_order = tile->layer_order,
+            .active_file = tile->SelectFrameFile(input.high_res, frame_idx),
+            .frame_index = frame_idx,
+            .stitched_x = stitched_x,
+            .stitched_y = stitched_y,
+            .scale_x = xform.scale_x,
+            .scale_y = xform.scale_y,
+            .alpha = xform.alpha,
+            .z_bias = xform.z_bias,
+            .flip_x = input.parent_flip_x && tile->anchor.flip_texture_with_parent,
+            .flip_y = input.parent_flip_y && tile->anchor.flip_texture_with_parent,
+            .material = tile->material,
+        };
+        ApplyAnimUvRect(tile->anim, input.high_res, frame_idx, layer);
+        result.layers.push_back(std::move(layer));
+    }
+
+    std::ranges::stable_sort(result.layers, [](const SpriteCompositionLayer& a, const SpriteCompositionLayer& b) {
+        if (a.layer_order != b.layer_order) return static_cast<u8>(a.layer_order) < static_cast<u8>(b.layer_order);
+        return a.z_bias < b.z_bias;
+    });
+    return result;
 }
 
 } // namespace modding

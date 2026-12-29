@@ -958,6 +958,39 @@ TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, stud
     CHECK(cmp.LiveGpuMs() == doctest::Approx(4.25f));
     cmp.SetLiveGpuMs(-1.0f);
     CHECK(cmp.LiveGpuMs() == 0.0f);
+
+    // 6. Strict 3-tier resolution independence (game_res != platform_res != client_res).
+    const ResolutionSpaces deck_low =
+        ResolveResolutionSpaces({320u, 240u}, {1280u, 800u}, 1.0f, LayoutDensityStyle::Handheld);
+    const ResolutionSpaces deck_hi =
+        ResolveResolutionSpaces({3840u, 2160u}, {1280u, 800u}, 1.0f, LayoutDensityStyle::Handheld);
+    CHECK((deck_low.platform_res == deck_hi.platform_res &&
+           deck_low.client_res.x == doctest::Approx(deck_hi.client_res.x) &&
+           deck_low.client_res.y == doctest::Approx(deck_hi.client_res.y) &&
+           deck_low.dp_ratio == doctest::Approx(deck_hi.dp_ratio) &&
+           deck_low.body_font_px == doctest::Approx(deck_hi.body_font_px)));
+    CHECK((deck_low.body_font_px >= 18.0f && deck_low.pixel_aspect == doctest::Approx(1.0f)));
+
+    const ResolutionSpaces uhd =
+        ResolveResolutionSpaces({640u, 480u}, {3840u, 2160u}, 2.0f, LayoutDensityStyle::Modern);
+    CHECK((uhd.client_res.x == doctest::Approx(1920.0f) && uhd.client_res.y == doctest::Approx(1080.0f) &&
+           uhd.dp_ratio == doctest::Approx(2.0f) && uhd.body_font_px >= 18.0f &&
+           uhd.pixel_aspect == doctest::Approx(1.0f)));
+
+    const ResolutionSpaces retina =
+        ResolveResolutionSpaces({320u, 240u}, {2532u, 1170u}, 3.0f, LayoutDensityStyle::Modern);
+    CHECK((retina.client_res.x == doctest::Approx(844.0f) && retina.client_res.y == doctest::Approx(390.0f) &&
+           retina.dp_ratio == doctest::Approx(3.0f) && retina.pixel_aspect == doctest::Approx(1.0f)));
+
+    // 7. Single-authority UI exclusivity + zero-pixel bypass in Vanilla/Classic or when inactive.
+    constexpr u32 kBattleHudBit = 1u << 2u;
+    CHECK(client::ShouldRenderOverlayHost(true, true, false, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, false, false, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, true, true, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, true, false, true));
+    CHECK_FALSE(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, false));
+    CHECK(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, true));
+    CHECK(client::ShouldRenderNativeUiScreen(0u, kBattleHudBit, false));
 }
 
 } // namespace

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <atomic>
+#include <limits>
 #include <utility>
 
 namespace modding {
@@ -19,8 +20,8 @@ namespace internal {
 constexpr StrView kSha256Prefix = "sha256:";
 constexpr StrView kLegacyPk4Ext = ".pk4";
 constexpr StrView kZipExt = ".zip";
-constexpr usize kMaxManifestBytes = usize{16u} * kBytesPerMiB;
-constexpr usize kMaxCookManifestBytes = usize{64u} * kBytesPerMiB;
+constexpr usize kMaxManifestBytes = std::numeric_limits<usize>::max();
+constexpr usize kMaxCookManifestBytes = std::numeric_limits<usize>::max();
 
 std::atomic<u64> g_mount_stack_generation{0u};
 

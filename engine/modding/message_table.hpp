@@ -11,6 +11,7 @@
 #include <engine/core/types.hpp>
 #include <engine/modding/conflicts.hpp>
 
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -37,8 +38,8 @@ struct MessageLease {
     [[nodiscard]] core::u64 Generation() const noexcept { return snapshot != nullptr ? snapshot->generation : 0u; }
 };
 
-inline constexpr core::usize kMaxSingleCatalogBytes = core::usize{16u} * core::kBytesPerMiB;
-inline constexpr core::usize kMaxAggregateCatalogBytes = core::usize{64u} * core::kBytesPerMiB;
+inline constexpr core::usize kMaxSingleCatalogBytes = std::numeric_limits<core::usize>::max();
+inline constexpr core::usize kMaxAggregateCatalogBytes = std::numeric_limits<core::usize>::max();
 
 enum class MessageLayerSource : core::u8 {
     Fallback = 0,

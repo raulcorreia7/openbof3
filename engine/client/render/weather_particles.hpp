@@ -302,6 +302,18 @@ private:
     bool m_vanilla_disabled = false;
 };
 
+struct WindWispParams {
+    f32 wisp_alpha = 0.0f;
+    f32 mote_alpha = 0.0f;
+    f32 mote_min_px = 0.8f;
+    f32 mote_max_px = 2.2f;
+    f32 flow_speed = 0.0f;
+    bool active = false;
+};
+
+[[nodiscard]] WindWispParams ResolveWindWispParams(f32 gust_strength, bool indoor_or_menu, bool vanilla,
+                                                   bool reduced_motion) noexcept;
+
 static_assert(std::is_trivially_destructible_v<WeatherParticlePool>,
               "WeatherParticlePool must own zero heap allocations");
 

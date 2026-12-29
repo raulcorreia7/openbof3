@@ -13,6 +13,14 @@ constexpr u16 kFxTrapPaletteId = 0x18u;
 constexpr u16 kFxBeaconPaletteId = 0x1Cu;
 constexpr u16 kFxSealPaletteId = 0x20u;
 constexpr u32 kXaTimeskip = 2u;
+// Authentic retail BGM/SFX cues from scena02..scena07
+constexpr u32 kSfxCatacombsSeal = 3u;
+constexpr u32 kSfxTowerTrap = 5u;
+constexpr u32 kSfxLighthouseBeacon = 9u;
+constexpr u32 kSfxAngelDoorOpen = 10u;
+constexpr Bgm kBgmMomoTowerEntry = static_cast<Bgm>(0x3Fu);
+constexpr Bgm kBgmAngelGarrFight = static_cast<Bgm>(0x5Eu);
+constexpr Bgm kBgmAngelTimeskip = static_cast<Bgm>(0x63u);
 
 [[nodiscard]] ScenarioProgram MakeTableChapter(StrView slug, const ScenarioTableSpec& table) {
     return ScenarioProgram{
@@ -106,6 +114,7 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .warp_area = Area::WyndiaBasementTeleporter,
         .warp = {8u, 8u},
         .palette_id = kFxPedestalPaletteId,
+        .sfx_raw_id = kSfxCatacombsSeal,
     },
     {
         .step = 4u,
@@ -140,6 +149,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
         .message_id = 38u,
         .party_preset = PartyPreset::RyuNinaMomo,
         .palette_id = kFxTrapPaletteId,
+        .bgm_on_enter = kBgmMomoTowerEntry,
+        .sfx_raw_id = kSfxTowerTrap,
     },
     {
         .step = 2u,
@@ -246,6 +257,7 @@ constexpr std::array<ScenarioBeatSpec, 4u> kRhapalaBeats{{
         .completion_flag = StoryFlag::BeaconLit,
         .message_id = 26u,
         .palette_id = kFxBeaconPaletteId,
+        .sfx_raw_id = kSfxLighthouseBeacon,
     },
     {
         .step = 3u,
@@ -300,6 +312,7 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .warp_area = Area::AngelTowerGarrFight,
         .warp = {37u, 28u},
         .palette_id = kFxSealPaletteId,
+        .sfx_raw_id = kSfxAngelDoorOpen,
     },
     {
         .step = 4u,
@@ -314,6 +327,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .advance_to = Chapter::AdultTimeskip,
         .shake_camera = true,
         .fade_out = true,
+        .bgm_on_enter = kBgmAngelGarrFight,
+        .bgm_on_complete = kBgmAngelTimeskip,
     },
 }};
 constexpr ScenarioTableSpec kAngelTowerTable{

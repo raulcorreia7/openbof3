@@ -469,6 +469,28 @@ struct CombatMotifParams {
 [[nodiscard]] StrView CombatMotifName(CombatMotifId id) noexcept;
 [[nodiscard]] VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept;
 
+// Subtle, calm, sovereign 'Alive World' secondary-accent feedback cues for battle actions/states
+// and field interactions (<= 48px reach, <= 0.35 intensity, zero floating hoops, zero world-shadow
+// reduction).
+enum class AliveWorldCue : u8 {
+    BattleAttack = 0u,
+    BattleCrit = 1u,
+    BattleDefend = 2u,
+    BattleCounter = 3u,
+    BattleBuff = 4u,
+    BattleDebuff = 5u,
+    BattleExTurn = 6u,
+    BattleLowHp = 7u,
+    BattleLevelUp = 8u,
+    FieldChestOpen = 9u,
+    FieldSaveDiary = 10u,
+    FieldPersonalAction = 11u,
+    FieldCampfire = 12u,
+    FieldDoorOpen = 13u,
+};
+
+[[nodiscard]] VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 view_z = 0.0f) noexcept;
+
 enum class VitalsFeedbackKind : u8 {
     HpRegen = 0,
     Heal = 1,

@@ -45,21 +45,39 @@ constexpr std::array<Vec2, 8> kFacingDirVec{{
     return kOctantToFacing[octant];
 }
 
-[[nodiscard]] bool IsCellSolidForWalkmesh(const FieldMap& area, i32 cx, i32 cz, i32 actor_height_fixed,
-                                          i32 max_step) noexcept {
-    if (!InAreaBounds(area, cx, cz)) return true;
-    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
-    if (idx < area.cell_flags.size()) {
-        const CellFlags flags = area.cell_flags[idx];
-        if (HasFlag(flags, CellFlags::Blocked)) return true;
-        if (HasFlag(flags, CellFlags::Ledge) && idx < area.corner_heights.size()) {
-            const i32 cell_h = static_cast<i32>(
-                std::lround(area.corner_heights[idx][0] * static_cast<f32>(FieldController::kTileHeightScale)));
-            if (cell_h - actor_height_fixed > max_step) return true;
-        }
-    }
-    return false;
+[[nodiscard]] CellFlags FlagsAt(const FieldMap& area, i32 x, i32 z) noexcept {
+    if (!InAreaBounds(area, x, z)) return CellFlags::Blocked;
+    const usize index = static_cast<usize>(z) * area.width + static_cast<usize>(x);
+    if (index < area.cell_flags.size()) return area.cell_flags[index];
+    return index < area.cell_codes.size() ? DecodeCellCodeFlags(area.cell_codes[index]) : CellFlags::None;
 }
+
+} // namespace
+
+// Both movement modes use the same facing, layer and height checks. Ladder
+// and bridge cells carry the obstacle bit even on their traversable side.
+bool CanEnterCell(const FieldMap& area, const PartyMemberRuntime& actor, i32 x, i32 z, i32 max_step) noexcept {
+    const auto flags = FlagsAt(area, x, z);
+    const i32 from_x = ::core::math::FloorI32(actor.position.x);
+    const i32 from_z = ::core::math::FloorI32(actor.position.z);
+    const auto from = FlagsAt(area, from_x, from_z);
+    if (HasFlag(flags, CellFlags::Ladder)) {
+        return (x == from_x && z == from_z) || !HasFlag(flags, CellFlags::LadderFacingMask) ||
+               IsLadderFacingAllowed(flags, actor.facing) || IsLadderClimbUpAllowed(flags, actor.facing);
+    }
+    if (HasFlag(flags, CellFlags::SplitLayer)) {
+        if (!IsSplitLayerPassable(from, flags)) return false;
+    } else if (HasFlag(flags, CellFlags::Blocked)) {
+        return false;
+    }
+    if (HasFlag(flags, CellFlags::Ledge) || HasFlag(flags, CellFlags::SplitLayer)) {
+        const i32 height = FieldController::SampleCellHeightFixed(area, x, z, actor.height_fixed);
+        return static_cast<i64>(height) - actor.height_fixed <= max_step;
+    }
+    return true;
+}
+
+namespace {
 
 void PushCircleOutOfCell(DVec2& pos, f64 radius, f64 min_x, f64 max_x, f64 min_z, f64 max_z) noexcept {
     const f64 closest_x = std::clamp(pos.x, min_x, max_x);
@@ -91,7 +109,7 @@ void PushCircleOutOfCell(DVec2& pos, f64 radius, f64 min_x, f64 max_x, f64 min_z
     }
 }
 
-void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, i32 actor_height_fixed,
+void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, const PartyMemberRuntime& actor,
                               i32 max_step) noexcept {
     const i32 base_cx = ::core::math::FloorI32(pos.x);
     const i32 base_cz = ::core::math::FloorI32(pos.y);
@@ -100,7 +118,7 @@ void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, i32 
             for (i32 dx = -1; dx <= 1; ++dx) {
                 const i32 cx = base_cx + dx;
                 const i32 cz = base_cz + dz;
-                if (!IsCellSolidForWalkmesh(area, cx, cz, actor_height_fixed, max_step)) continue;
+                if (CanEnterCell(area, actor, cx, cz, max_step)) continue;
                 const f64 min_x = static_cast<f64>(cx);
                 const f64 min_z = static_cast<f64>(cz);
                 PushCircleOutOfCell(pos, radius, min_x, min_x + 1.0, min_z, min_z + 1.0);
@@ -164,6 +182,7 @@ void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, i32 
 
 struct RockMapContext {
     const FieldMap* area = nullptr;
+    i32 height = 0;
 };
 
 i32 RockGridHook(void* ctx, i32 cx, i32 cy) {
@@ -178,11 +197,11 @@ i32 RockHeightHook(void* ctx, i32 fx, i32 fy) {
     const i32 cx = fx >> RockCollision::kFixedShift;
     const i32 cy = fy >> RockCollision::kFixedShift;
     if (!InAreaBounds(*rc->area, cx, cy)) return 0;
-    const usize idx = static_cast<usize>(cy) * rc->area->width + static_cast<usize>(cx);
-    if (idx < rc->area->corner_heights.size()) {
-        return ::core::math::RoundI32(rc->area->corner_heights[idx][0] * FieldController::kTileHeightScale);
-    }
-    return 0;
+    const f64 scale = FieldController::kTileHeightScale;
+    const f64 y =
+        FieldController::SampleWalkmeshHeight(*rc->area, static_cast<f64>(fx) / RockCollision::kFixedOne,
+                                              static_cast<f64>(fy) / RockCollision::kFixedOne, rc->height / scale);
+    return ::core::math::RoundI32(y * scale);
 }
 
 i32 RockCellCodeHook(void* ctx, i32 cx, i32 cy) {
@@ -197,8 +216,14 @@ i32 RockCellCodeHook(void* ctx, i32 cx, i32 cy) {
     return 0;
 }
 
-i32 RockHeightProbeHook(void*, i32, i32, u32) {
-    return 0;
+i32 RockHeightProbeHook(void* ctx, i32 fx, i32 fy, u32 direction) {
+    const auto* rc = static_cast<const RockMapContext*>(ctx);
+    if (!rc || !rc->area) return 0;
+    const auto step = SampleTerrainStep(
+        rc->area->width, rc->area->height, rc->area->corner_heights,
+        {static_cast<f32>(fx) / RockCollision::kFixedOne, static_cast<f32>(fy) / RockCollision::kFixedOne},
+        static_cast<u8>(direction));
+    return step.is_step ? 1 : 0;
 }
 
 struct UnstableExitContext {
@@ -229,15 +254,12 @@ struct UnstableExitContext {
 } // namespace
 
 WalkStep::Terrain FieldController::ClassifyCellTerrain(const FieldMap& area, i32 cx, i32 cz) noexcept {
-    if (!InAreaBounds(area, cx, cz)) return WalkStep::Terrain::Wall;
-    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
-    if (idx < area.cell_flags.size()) {
-        const CellFlags f = area.cell_flags[idx];
-        if (HasFlag(f, CellFlags::Blocked)) return WalkStep::Terrain::Wall;
-        if (HasFlag(f, CellFlags::Ladder)) return WalkStep::Terrain::Ladder;
-        if (HasFlag(f, CellFlags::Threshold)) return WalkStep::Terrain::Exit;
-        if (HasFlag(f, CellFlags::Ledge)) return WalkStep::Terrain::Step;
-    }
+    const auto flags = FlagsAt(area, cx, cz);
+    if (HasFlag(flags, CellFlags::Ladder)) return WalkStep::Terrain::Ladder;
+    if (HasFlag(flags, CellFlags::SplitLayer)) return WalkStep::Terrain::Step;
+    if (HasFlag(flags, CellFlags::Blocked)) return WalkStep::Terrain::Wall;
+    if (HasFlag(flags, CellFlags::Threshold)) return WalkStep::Terrain::Exit;
+    if (HasFlag(flags, CellFlags::Ledge)) return WalkStep::Terrain::Step;
     return WalkStep::Terrain::Open;
 }
 
@@ -304,8 +326,7 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
     for (u32 s = 0u; s < substeps; ++s) {
         DVec2 next_xz{curr_xz.x + sub_delta.x, curr_xz.y + sub_delta.y};
         if (finite_grid) {
-            ResolveCircleAgainstGrid(area, next_xz, kModernActorRadius, m_party[0].height_fixed,
-                                     m_walk_step.rules.max_step);
+            ResolveCircleAgainstGrid(area, next_xz, kModernActorRadius, m_party[0], m_walk_step.rules.max_step);
             const f64 min_bound = kModernActorRadius;
             next_xz.x = std::clamp(next_xz.x, min_bound, std::max(min_bound, static_cast<f64>(area.width) - min_bound));
             next_xz.y =
@@ -337,18 +358,22 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
         Vec3{static_cast<f32>(m_party[0].position_precise.x), static_cast<f32>(m_party[0].position_precise.y),
              static_cast<f32>(m_party[0].position_precise.z)};
     report.moved = true;
-    report.walk_action = WalkStep::Action::Walk;
+    const auto terrain =
+        ClassifyCellTerrain(area, ::core::math::FloorI32(curr_xz.x), ::core::math::FloorI32(curr_xz.y));
+    const bool ladder = terrain == WalkStep::Terrain::Ladder;
+    report.walk_action = ladder ? WalkStep::Action::Ladder : WalkStep::Action::Walk;
+    if (ladder) report.walk_entry = WalkStep::Entry::Ladder;
 
     m_continuous_step_accum += moved_dist;
     if (m_continuous_step_accum >= 1.0) {
         m_continuous_step_accum -= 1.0;
         report.stepped_cell = true;
-        ++m_encounter_progress.steps;
+        if (!ladder) ++m_encounter_progress.steps;
     }
 }
 
 bool FieldController::TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z) const noexcept {
-    RockMapContext ctx{.area = &area};
+    RockMapContext ctx{.area = &area, .height = rock_z};
     const Vec2 dir = kFacingDirVec[direction & kFacingMask];
     const i32 fx = ::core::math::RoundI32(rock_pos.x * static_cast<f32>(RockCollision::kFixedOne));
     const i32 fy = ::core::math::RoundI32(rock_pos.y * static_cast<f32>(RockCollision::kFixedOne));

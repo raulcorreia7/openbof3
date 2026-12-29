@@ -1,9 +1,11 @@
 #include "shop_controller.hpp"
 
 #include <bof3/systems/core/catalog_view.hpp>
+#include <bof3/systems/core/dispatch_table.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <format>
 
 namespace bof3::menu {
@@ -15,6 +17,13 @@ constexpr u32 kCategoryWeapon = 1u;
 constexpr u32 kCategoryArmor = 2u;
 constexpr u32 kCategoryAccessory = 3u;
 constexpr u32 kCategoryConsumable = 0u;
+constexpr u32 kFishingGearFirstId = 28u;
+constexpr u32 kFishingGearLastId = 55u;
+constexpr usize kShopModeCount = 6u;
+
+[[nodiscard]] bool IsFishingGearItem(const Item& item) noexcept {
+    return item.category == kCategoryAccessory && item.id >= kFishingGearFirstId && item.id <= kFishingGearLastId;
+}
 
 [[nodiscard]] core::CatalogView ResolveShopCatalog(const GameContent& content,
                                                    const core::CatalogView* bound) noexcept {
@@ -109,15 +118,18 @@ void ShopController::RebuildBuyListings(const GameContent& content) {
     const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
     const auto store = view.ResolveShop(m_store_index);
     if (!store.has_value()) return;
+    const ShopPrices pricing{};
     for (const auto& [category, item_id] : store->slots) {
         const auto item = view.ResolveItem(item_id);
         if (!item.has_value() || !MatchesTab(*item, m_tab)) continue;
+        const u32 resolved_category = category != 0u ? category : item->category;
         m_listings.push_back(ShopListing{
             .item_id = item->id,
-            .category = category != 0u ? category : item->category,
+            .category = resolved_category,
             .slot = item->slot,
             .unit_price = ComputeUnitPrice(*item, ShopSide::Buy, m_config),
-            .offer_equip = m_config.offers_equip_on_buy && item->category != kCategoryConsumable,
+            .offer_equip = pricing.offer_equip(m_config.offers_equip_on_buy, resolved_category != kCategoryConsumable,
+                                               IsFishingGearItem(*item)),
         });
     }
 }
@@ -288,7 +300,8 @@ void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameConten
     if (m_equip_prompt_yes && roster != nullptr) {
         const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
         if (const auto item = view.ResolveItem(m_last_bought_item_id); item.has_value()) {
-            const auto slot = static_cast<EquipSlot>(std::min<u32>(m_last_bought_slot, 5u));
+            constexpr u32 kMaxEquipSlotIdx = 5u;
+            const auto base_slot = static_cast<EquipSlot>(std::min<u32>(m_last_bought_slot, kMaxEquipSlotIdx));
             const core::StrID stack_id = ItemStackId(m_last_bought_category, m_last_bought_item_id);
             for (const CharacterId member : roster->active_members) {
                 const auto* ch = roster->Find(member);
@@ -297,6 +310,13 @@ void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameConten
                 const u32 char_bit =
                     ch->identity.character_id < kMaxCharBitShift ? (1u << ch->identity.character_id) : 0u;
                 if (!CampMenu::IsItemEligible(*item, char_bit)) continue;
+                // Retail Shop_Equip: prefer empty Acc2 if Acc1 is occupied when buying accessories.
+                EquipSlot slot = base_slot;
+                if (m_last_bought_category == kCategoryAccessory &&
+                    ch->unique_gear.Find(CampMenu::EquipSlotId(EquipSlot::Acc1)).Valid() &&
+                    !ch->unique_gear.Find(CampMenu::EquipSlotId(EquipSlot::Acc2)).Valid()) {
+                    slot = EquipSlot::Acc2;
+                }
                 if (party::RemoveStack(inventory, stack_id, 1) &&
                     CampMenu::EquipItem(*roster, member, inventory, *item, slot, char_bit, &content)) {
                     m_status = std::format("Equipped {}.", item->name);
@@ -349,23 +369,30 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
         TickEquipPrompt(repeated, pressed, content, inventory, roster);
         return;
     }
-    switch (m_mode) {
-    case ShopMode::Closed:
-        break;
-    case ShopMode::Root:
-        TickRoot(repeated, pressed, content, inventory);
-        break;
-    case ShopMode::Buy:
-    case ShopMode::Sell:
-        TickList(repeated, pressed, content, inventory);
-        break;
-    case ShopMode::Quantity:
-        TickQuantity(repeated, pressed, inventory);
-        break;
-    case ShopMode::Confirm:
-        TickConfirm(repeated, pressed, content, inventory);
-        break;
-    }
+    struct ShopTickCtx {
+        ShopController* self = nullptr;
+        u32 repeated = 0u;
+        u32 pressed = 0u;
+        const GameContent* content = nullptr;
+        party::Inventory* inventory = nullptr;
+    };
+    using ShopModeHandler = void (*)(ShopTickCtx&);
+    constexpr std::array<ShopModeHandler, kShopModeCount> kModeHandlers{{
+        nullptr,
+        [](ShopTickCtx& c) { c.self->TickRoot(c.repeated, c.pressed, *c.content, *c.inventory); },
+        [](ShopTickCtx& c) { c.self->TickList(c.repeated, c.pressed, *c.content, *c.inventory); },
+        [](ShopTickCtx& c) { c.self->TickList(c.repeated, c.pressed, *c.content, *c.inventory); },
+        [](ShopTickCtx& c) { c.self->TickQuantity(c.repeated, c.pressed, *c.inventory); },
+        [](ShopTickCtx& c) { c.self->TickConfirm(c.repeated, c.pressed, *c.content, *c.inventory); },
+    }};
+    ShopTickCtx ctx{
+        .self = this,
+        .repeated = repeated,
+        .pressed = pressed,
+        .content = &content,
+        .inventory = &inventory,
+    };
+    (void)DispatchByteFrom(kModeHandlers, 0u, static_cast<usize>(m_mode), ctx);
 }
 
 namespace {} // namespace

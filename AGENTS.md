@@ -26,6 +26,9 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
 - Public C11 ABI headers live in `sdk/abi/game_api.h` and `sdk/abi/game_api_abi.h`, C++23 SDK
   headers in `sdk/cpp/`, optional content contracts in `sdk/content/`, C11 FFI headers in
   `sdk/ffi/ffi.h` and `sdk/editor_ffi.h`, and Luau declarations in `sdk/luau/engine.d.luau`.
+- **Clean C/POD game-vs-engine decoupling:** Game modules (`game.so`) communicate strictly across
+  the versioned flat C11/POD ABI in `sdk/abi/` with zero shared globals or engine-private state, so
+  game-module hotfixes and engine updates ship independently and rapidly.
 - Rust is allowed at the application and tool layer (CLIs, editors, tools); everything below that
   layer is C++ exposing a C ABI (for cross-language/FFI/plugin consumers) or C++ ABI (for native
   C++ consumers). Do not add Rust dependencies to `engine/` or `sdk/`.
@@ -72,6 +75,12 @@ pass `-march`, `-mtune`, or `-mavx*`). Client subsystems live in
 
 ## Visuals, audio, transitions, and native UI craft
 
+- **Nostalgic Invisibility:** Every visual, lighting, audio, and UI enhancement must augment and
+  complement the original art, mood, and readability without overriding them, aiming for the
+  reaction "wait, the original wasn't like this?" rather than flashy or anachronistic effects.
+- **Authentic universal Dev Room and Studio sandbox:** Build Dev Room and Studio sandboxes around
+  real disc assets, characters, enemies, bosses, spells, retail scenes, live A/B compare, rendering
+  diagnostics, and deterministic capture/test hooks with zero generic placeholders.
 - **Lighting and shadows:** Persistent world lights stay sovereign in shadow casting and steering
   (smooth continuous penumbra with zero jitter, squariness, or walking pop-in). Transient spell,
   weapon, and attack particles remain localized secondary accents that never evict world lights or
@@ -81,12 +90,22 @@ pass `-march`, `-mtune`, or `-mavx*`). Client subsystems live in
   lighting, exposure, aspect, shadow, and weather continuity across overworld, field, battle,
   casting, camp, and menu transitions with zero mid-phase resets. Keep `--vanilla` / `Hardware16`
   audio 0-LSB bit-exact.
-- **Non-stretchy, non-boxy native UI:** Target WCAG `>= 4.5:1` contrast (with an AAA option), XAG
-  101/102 non-color focus indicators, SMPTE safe zones, and `<= 100ms` zero-lockout interruptible
-  feel. Preserve 1:1 uniform square-pixel aspect on typography, icons, radii, and spacing with
-  aspect-aware clamped logical bounds across `4:3` to `32:9` so panels never stretch into wide
-  banners. Replace heavy nested flat boxes with soft radii, layered translucent surfaces, delicate
-  1px hairlines, generous whitespace, and crisp focus pills.
+- **Non-stretchy, non-boxy native UI and 3-tier resolution independence:** Enforce strict 3-tier
+  resolution independence (`game_res != platform_res != client_res`): internal render/simulation
+  resolution never scales or distorts UI, HUD, fonts, or overlays, which render at native
+  `platform_res` from DPI-aware aspect-independent `client_res`. Keep UI craft calm, subtle,
+  reactive, and low-noise/high-information with `>= 18px` body readability on handheld/Steam Deck
+  (`1280x800`), WCAG `>= 4.5:1` contrast (plus an AAA option), XAG 101/102 non-color focus
+  indicators, SMPTE safe zones, and `<= 100ms` zero-lockout interruptible feel. Preserve 1:1
+  uniform square-pixel aspect on typography, icons, radii, and spacing with aspect-aware clamped
+  logical bounds across `4:3` to `32:9` so panels never stretch into wide banners. Replace heavy
+  nested flat boxes with soft radii, layered translucent surfaces, delicate 1px hairlines, generous
+  whitespace, and crisp focus pills, and extract/reuse authentic runtime disc UI textures (9-slice
+  window frames, corner ornaments, cursor hand/gem, HP/AP gauges, dividers, icons) via VFS
+  `LoadTexture` with optional 4x modernized override packs (zero copyrighted textures in Git).
+  Enforce single-authority UI rendering: every RmlUi screen must be game-wired and paired with
+  explicit native-draw suppression so only one authoritative UI renders (authentic PS1 or
+  game-wired RmlUi, never both), with strict zero-pixel bypass when inactive or in Vanilla/Classic.
 - **Curated iterative options:** Always offer multiple live-previewable choices rather than one
   fixed layout: layout density (`Modern`, `Compact`, `Handheld`, `Classic`), themes (`Midnight
   Slate`, `Chrysm Azure`, `Warm Paper`, `High Contrast`), motion feel (`Instant`, `Crisp`, `Fluid`),
@@ -94,6 +113,18 @@ pass `-march`, `-mtune`, or `-mavx*`). Client subsystems live in
 
 ## Modding and assets
 
+- **Moddable by design (zero one-off C++ workarounds):** Keep general Sprite Composition and
+  Override (`media/sprite_extensions/<pack>/extensions.json` schema 1/2: `attach`, `replace`,
+  `suppress`, multi-frame animation, flip-aware sub-pixel stitched anchoring, `behind`/`front`/
+  `overlay` + `z_bias` Z-order, lighting/shadow/palette/PBR inheritance, and optional Luau hooks),
+  lighting/emissives, spell/interaction VFX, battle/field hooks, and RmlUi HUD/UI replacements
+  100% declarative and Luau-scriptable so mods can fix or extend anything cleanly without per-boss
+  or per-scene C++ hacks.
+- **Zero artificial modding or scripting limits:** Never impose arbitrary caps on ZIP archives,
+  asset counts, file sizes, custom data, data-driven configs, scripts, native plugins, or asset
+  overrides; enforce path-traversal (CWE-22) and structural/corruption safety only.
+- **Clear human writing:** Keep all player-facing text, changelogs, commits, PRs, and timelines in
+  crisp, plain language with zero unnecessary jargon or filler.
 - **Pluggable startup asset post-processing:** Game modules extract user-supplied assets through
   `IGameAssetExtractor` and modular `IAssetPostProcessor` stages into a content-addressed
   incremental cache keyed by `(source_hash, pipeline_version, stage_config_hash)` with a first-run
@@ -173,7 +204,12 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
 - **Visual, shader, asset, and UI PR proof:** Every PR touching visuals, shaders, lighting, shadows,
   water, particles, assets, or native UI uses `## Summary`, `## Visual Proof`, and `## Verification`
   sections and embeds HTTP-200 verified `bof3-previews` URLs: before/after lossless WebPs + 2x crops
-  across `4:3`..`21:9` plus preset and Vanilla controls, and `<= 1.5 MB` silent `-an -movflags
-  +faststart` looping MP4/GIF shorts for animated, motion, or feel changes.
+  across `4:3`..`21:9` plus preset and Vanilla controls, and looping `-movflags +faststart` MP4
+  shorts recording real original engine playback audio (`--pcm-out` / `--audio-out`), never fake or
+  synthesized audio (keep `-an` cleanly silent when captured headless without audio, zero
+  `aevalsrc`), plus companion GIFs using per-frame 256-color palettes (`stats_mode=single`,
+  `new=1`, `<= 8 MB`, zero 64-color crunching or truncation). Every motion preview emits clean
+  unobstructed full-frame Before and After clips with zero baked wipe bars covering `>= 1` full
+  animation cycle with clean lead-in and settle hold.
 - Keep boundaries explicit, interfaces shallow, modules small and cohesive, and tests
   deterministic.

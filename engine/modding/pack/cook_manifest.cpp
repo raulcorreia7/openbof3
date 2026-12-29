@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -13,7 +14,7 @@ namespace sdk {
 
 namespace {
 
-constexpr usize kMaxCookManifestBytes = usize{64} * 1024u * 1024u;
+constexpr usize kMaxCookManifestBytes = std::numeric_limits<usize>::max();
 constexpr usize kMaxCookJsonDepth = 64u;
 
 // Metadata can contain nested objects, including fields this reader does not use yet.

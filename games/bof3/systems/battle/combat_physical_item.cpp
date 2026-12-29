@@ -1,3 +1,4 @@
+#include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
 
@@ -27,14 +28,15 @@ constexpr u32 kWeaponLifestealer = 0x44u;
     usize count = 0u;
     for (const BattlerId id : allies) {
         const BattleActor* actor = roster.Find(id);
-        if (actor == nullptr) continue;
-        total += actor->stats.defense;
+        if (actor == nullptr || !actor->vitals.Alive() || actor->combatant.escaped || actor->flags.fused_into_dragon)
+            continue;
+        total = SaturatingAdd(total, actor->stats.defense);
         ++count;
     }
-    if (count == 0u) return static_cast<u32>(std::max<i64>(0, target_defense / 2));
+
     const i64 value = formulas.party_defense != nullptr ? formulas.party_defense(total, count, target_defense)
                                                         : BattlePartyDefense(total, count, target_defense);
-    return static_cast<u32>(std::max<i64>(0, value));
+    return ::core::SaturateCast<u32>(value);
 }
 
 struct AttackContext {
@@ -71,7 +73,7 @@ struct AttackContext {
             BattleHitInput{.threshold = evasion_pct, .percent_roll = rng.RangeI32(0, kPercentRollMax)});
     }
     if (ctx.attacker_is_ally && ctx.atk_flags.always_hits) return true;
-    if (ctx.def_flags.enemy_event_evade && rng.RangeU32(0u, 1u) != 0u) return false;
+    if (ctx.def_flags.enemy_event_evade && damage_rules.evade_roll(rng.RangeU32(0u, 1u))) return false;
     if (!ctx.attacker_is_ally) return true;
     const i32 acc_pct = ::core::ClampTo<i32>(::core::math::RoundI32(ctx.atk.accuracy), 0, 100);
     return damage_rules.enemy_hit_lands(
@@ -93,7 +95,7 @@ void ApplyPhysicalHitWakeAndDeathTouch(BattleRoster& roster, const AttackContext
         target_actor->ailments.mask &= ~kWakeStatusMask;
     }
     if (ctx.has_death_touch && target_actor->vitals.Alive() &&
-        target_actor->affinity.resistance[kDeathResistIndex] < kDeathResistImmuneMin &&
+        target_actor->affinity.resistance[kRankIndexDeath] < kDeathResistImmuneMin &&
         rng.RangeU32(0u, kDeathTouchRollMod - 1u) == 0u) {
         bool dt_fainted = false;
         CombatResolver::ApplyDamageAndEvents(roster, ctx.actor, ctx.target, target_actor->vitals.hp, false, false, bus,
@@ -107,24 +109,31 @@ void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, con
                        FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
                        ActionOutcome& out) {
     constexpr u16 kCounterBlockedStatus =
-        static_cast<u16>(kBattleStatusSleeping | kBattleStatusParalyzed | BattleSelection::kStatusPetrified |
-                         BattleSelection::kStatusEgg | BattleSelection::kStatusKo);
+        static_cast<u16>(kBattleStatusConfused | kBattleStatusSleeping | kBattleStatusParalyzed |
+                         BattleSelection::kStatusPetrified | BattleSelection::kStatusEgg | BattleSelection::kStatusKo);
     const BattleActor* def_actor = roster.Find(ctx.target);
     const u16 live_status = static_cast<u16>(def_actor != nullptr ? def_actor->ailments.mask : 0u);
-    if (!out.hit || out.fainted || !ctx.def_flags.can_counter || def_actor == nullptr || !def_actor->vitals.Alive() ||
+    if (ctx.attacker_is_ally == ctx.target_is_ally || ctx.def_flags.examining || !out.hit || out.fainted ||
+        !ctx.def_flags.can_counter || def_actor == nullptr || !def_actor->vitals.Alive() ||
         ((ctx.target_status | live_status) & kCounterBlockedStatus) != 0u) {
         return;
     }
     i32 chance = static_cast<i32>(ctx.def_flags.reprisal_pct);
-    if (ctx.target_is_ally && formation == FormationId::Attack && ctx.def_comb.slot == 0u) {
+    const i8 reprisal_boost = ctx.def_flags.stat_multipliers[static_cast<usize>(BattleStatIndex::Reprisal)];
+    constexpr i32 kPercentScale = static_cast<i32>(internal::kPercentFull);
+    chance = chance * (kPercentScale + 2 * static_cast<i32>(reprisal_boost)) / kPercentScale;
+    if (ctx.target_is_ally && CombatResolver::FormationSpec(formation).double_slot0_reprisal &&
+        ctx.def_comb.slot == 0u) {
         chance = std::min<i32>(static_cast<i32>(internal::kPercentFull), chance * 2);
     }
     if (!rng.RollPercent(chance, ctx.target_is_ally)) return;
     bool ccrit = false;
     const BattleActor* atk_actor = roster.Find(ctx.actor);
-    const u16 atk_status = static_cast<u16>(atk_actor != nullptr ? atk_actor->ailments.mask : 0u);
-    const i64 cdmg = resolver.RollPhysicalDamage(ctx.def, ctx.atk, ctx.party_def, atk_status, false, false, formation,
-                                                 !ctx.target_is_ally, ctx.def_flags, ctx.atk_flags, opts, rng, ccrit);
+    if (!atk_actor || !atk_actor->vitals.Alive()) return;
+    const u16 atk_status = static_cast<u16>(atk_actor->ailments.mask);
+    const i64 cdmg =
+        resolver.RollPhysicalDamage(ctx.def, ctx.atk, ctx.party_def, atk_status, false, atk_actor->combatant.guarding,
+                                    formation, !ctx.target_is_ally, ctx.def_flags, ctx.atk_flags, opts, rng, ccrit);
     bool afainted = false;
     CombatResolver::ApplyDamageAndEvents(roster, ctx.target, ctx.actor, cdmg, ccrit, false, bus, afainted);
     out.countered = true;
@@ -141,7 +150,8 @@ AttackContext BuildAttackContext(BattleRoster& roster, BattlerId actor_id, Battl
         .def_comb = def_actor.combatant,
         .atk_flags = atk_actor.flags,
         .def_flags = def_actor.flags,
-        .party_def = ComputePartyDefenseAvg(roster, allies, def_actor.stats.defense, formulas),
+        .party_def = ComputePartyDefenseAvg(
+            roster, allies, def_actor.combatant.is_ally ? def_actor.stats.defense : atk_actor.stats.defense, formulas),
         .target_status = static_cast<u16>(def_actor.ailments.mask),
         .hits = std::max<u8>(1u, atk_actor.flags.combo_hits),
         .charging = atk_actor.flags.charging,
@@ -202,15 +212,76 @@ bool ConsumeBattleItem(party::Inventory* inventory, const Item* item) {
     return false;
 }
 
+[[nodiscard]] i64 ScaleRestorativeItem(const BattleRoster& roster, BattlerId actor, const BattleActor& target,
+                                       ItemEffectKind kind, i64 magnitude, const CombatOptions& opts) {
+    if (opts.scaling != nullptr && opts.scaling->IsActive() &&
+        (kind == ItemEffectKind::HealHp || kind == ItemEffectKind::HealAp || kind == ItemEffectKind::Revive)) {
+        const BattleActor* user_actor = roster.Find(actor);
+        sim::scaling::ItemScaleRequest req{};
+        req.value = magnitude;
+        req.kind = kind == ItemEffectKind::HealAp ? sim::scaling::ItemEffectKind::RestoreAp
+                                                  : sim::scaling::ItemEffectKind::HealHp;
+        req.user_int = user_actor != nullptr ? user_actor->stats.intelligence : 0;
+        req.target_hp = target.vitals.hp;
+        const i64 max_pool = kind == ItemEffectKind::HealAp ? target.stats.max_ap : target.stats.max_hp;
+        req.target_max_pool = max_pool > 0 ? max_pool : magnitude;
+        req.healing_int_scaling = static_cast<i32>(internal::kPercentFull);
+        req.is_party = target.combatant.is_ally;
+        req.party_avg_level = opts.party_avg_level;
+        magnitude = std::max<i64>(1, ScaleBattleItemEffect(*opts.scaling, req));
+    }
+    return magnitude;
+}
+
 void ApplyHealApItem(BattleRoster& roster, BattlerId target, i64 magnitude, ActionOutcome& out) noexcept {
     if (BattleActor* actor = roster.Find(target)) {
-        const i64 max_ap = actor->stats.max_ap > 0 ? actor->stats.max_ap : actor->vitals.ap + magnitude;
-        actor->vitals.ap = std::min(max_ap, actor->vitals.ap + magnitude);
+        const i64 raised = SaturatingAdd(actor->vitals.ap, magnitude);
+        actor->vitals.ap = actor->stats.max_ap > 0 ? std::min(actor->stats.max_ap, raised) : raised;
     }
     out.hit = true;
     out.healed = true;
     out.total_amount = magnitude;
     out.hits_landed = 1u;
+}
+
+// Disc loot ranks encode powers of two out of 256. Higher values are authored percentages.
+void RollLoot(const Loot& loot, u32 rate, sim::DeterministicRng& rng, RewardSummary& rewards) {
+    if (loot.id == 0u || rate == 0u) return;
+    constexpr u32 kLastRank = 7;
+    constexpr u32 kRollMask = 255;
+    constexpr u32 kMaxPercentRate = static_cast<u32>(internal::kPercentFull);
+    if (rate <= kLastRank) {
+        const u32 exponent = rate <= 4u ? rate - 1u : std::min(8u, 2u * rate - 5u);
+        if (rng.RangeU32(0u, kRollMask) >= (1u << exponent)) return;
+    } else if (!rng.RollPercent(static_cast<i32>(std::min(rate, kMaxPercentRate)), true)) {
+        return;
+    }
+    rewards.drops.emplace_back(loot.id, loot.category);
+}
+
+void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_enemies,
+                         const BattleRewards& reward_rules, sim::DeterministicRng& rng, RewardSummary& out) {
+    ::core::SmallVector<const BattleActor*, kInlineBattleTeamCapacity> by_slot{};
+    by_slot.resize(defeated_enemies.size(), nullptr);
+    for (const auto& actor : roster.actors.Values()) {
+        const auto slot = actor.combatant.slot;
+        if (!actor.combatant.is_ally && slot < by_slot.size() && defeated_enemies[slot].id == actor.combatant.enemy_id)
+            by_slot[slot] = &actor;
+    }
+    for (usize i = 0; i < defeated_enemies.size(); ++i) {
+        const auto& e = defeated_enemies[i];
+        const auto* actor = by_slot[i];
+        if (actor && actor->combatant.escaped) continue;
+        const auto reward = [actor](StrView key, i64 fallback) {
+            const auto* amount = actor ? std::get_if<i64>(actor->mod_data.Find("battle.enemy", key)) : nullptr;
+            return std::max<i64>(0, amount ? *amount : fallback);
+        };
+        out.total_xp = reward_rules.exp_added({out.total_xp, reward("xp", e.xp)});
+        out.total_zenny = SaturatingAdd(out.total_zenny, reward("money", e.money));
+        if (!actor || !actor->flags.stolen)
+            RollLoot(e.steal, ::core::SaturateCast<u32>(reward("steal", e.steal.rate)), rng, out);
+        RollLoot(e.drop, ::core::SaturateCast<u32>(reward("drop", e.drop.rate)), rng, out);
+    }
 }
 
 } // namespace
@@ -221,16 +292,18 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
                                             sim::EventBus* bus) const {
     ActionOutcome out{.executed = true};
     BattleActor* atk_actor = roster.Find(actor);
-    if (atk_actor == nullptr) return out;
+    if (!atk_actor || !atk_actor->vitals.Alive() || atk_actor->flags.fused_into_dragon || atk_actor->combatant.escaped)
+        return {};
     if (opts.influence != nullptr) {
         target = ResolveInfluenceTarget(roster, *opts.influence, actor, target, false, false);
     }
     BattleActor* def_actor = roster.Find(target);
-    if (def_actor == nullptr) return out;
+    if (!def_actor || !def_actor->vitals.Alive() || def_actor->flags.fused_into_dragon || def_actor->combatant.escaped)
+        return {};
 
     const AttackContext ctx = BuildAttackContext(roster, actor, target, *atk_actor, *def_actor, allies, m_formulas);
     const bool attacker_blind = (atk_actor->ailments.mask & kBattleStatusBlind) != 0u;
-    for (u8 h = 0u; h < ctx.hits; ++h) {
+    for (u8 h = 0u; h < ctx.hits && !out.fainted; ++h) {
         if (!RollAsymmetricPhysicalHit(m_formulas.damage, ctx, attacker_blind, rng)) {
             bool fainted = false;
             ApplyDamageAndEvents(roster, actor, target, 0, false, true, bus, fainted);
@@ -245,7 +318,7 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
         out.hit = true;
         out.critical = out.critical || crit;
         out.fainted = out.fainted || fainted;
-        out.total_amount += dmg;
+        out.total_amount = SaturatingAdd(out.total_amount, dmg);
         ++out.hits_landed;
         if (dmg > 0) {
             ApplyPhysicalHitWakeAndDeathTouch(roster, ctx, rng, bus, out);
@@ -262,40 +335,28 @@ ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameConten
     ActionOutcome out{.executed = true};
     const BattlerId target = choice.target.Valid() ? choice.target : actor;
     BattleActor* target_actor = roster.Find(target);
-    if (target_actor == nullptr) return out;
+    if (!target_actor || target_actor->flags.fused_into_dragon || target_actor->combatant.escaped) return {};
 
     const auto resolved_item = ResolveCombatItem(content, opts, choice.action_id);
-    const Item* item = resolved_item.has_value() ? &*resolved_item : nullptr;
-    if (inventory == nullptr || !ConsumeBattleItem(inventory, item)) {
+    if (!resolved_item) return {};
+    const Item* item = &*resolved_item;
+    const ItemEffectKind kind = ClassifyBattleItem(*item);
+    const bool revive = kind == ItemEffectKind::Revive;
+    if (!revive && !target_actor->vitals.Alive()) return {};
+    if (revive && target_actor->vitals.Alive() && !TargetIsUndead(roster, target)) return {};
+    if (!ConsumeBattleItem(inventory, item)) {
         return ActionOutcome{.executed = false};
     }
     out.item_consumed = true;
 
-    i64 magnitude =
-        (item != nullptr && item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kFallbackItemMagnitude;
-    const ItemEffectKind kind = item != nullptr ? ClassifyBattleItem(*item) : ItemEffectKind::HealHp;
+    i64 magnitude = (item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kFallbackItemMagnitude;
 
     if (kind == ItemEffectKind::OffensiveDamage) {
-        const u16 elems = item != nullptr ? static_cast<u16>(item->elements) : 0u;
+        const u16 elems = static_cast<u16>(item->elements);
         ResolveOffensiveItemEffect(roster, actor, target, magnitude, elems, formation, opts, rng, bus, out);
         return out;
     }
-    if (opts.scaling != nullptr && opts.scaling->IsActive() &&
-        (kind == ItemEffectKind::HealHp || kind == ItemEffectKind::HealAp || kind == ItemEffectKind::Revive)) {
-        const BattleActor* user_actor = roster.Find(actor);
-        sim::scaling::ItemScaleRequest req{};
-        req.value = magnitude;
-        req.kind = kind == ItemEffectKind::HealAp ? sim::scaling::ItemEffectKind::RestoreAp
-                                                  : sim::scaling::ItemEffectKind::HealHp;
-        req.user_int = user_actor != nullptr ? user_actor->stats.intelligence : 0;
-        req.target_hp = target_actor->vitals.hp;
-        const i64 max_pool = kind == ItemEffectKind::HealAp ? target_actor->stats.max_ap : target_actor->stats.max_hp;
-        req.target_max_pool = max_pool > 0 ? max_pool : magnitude;
-        req.healing_int_scaling = static_cast<i32>(internal::kPercentFull);
-        req.is_party = target_actor->combatant.is_ally;
-        req.party_avg_level = opts.party_avg_level;
-        magnitude = std::max<i64>(1, ScaleBattleItemEffect(*opts.scaling, req));
-    }
+    magnitude = ScaleRestorativeItem(roster, actor, *target_actor, kind, magnitude, opts);
     if (kind == ItemEffectKind::HealAp) {
         ApplyHealApItem(roster, target, magnitude, out);
         return out;
@@ -307,7 +368,8 @@ ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameConten
         out.hits_landed = 1u;
         return out;
     }
-    internal::ApplyHealOrReviveEffect(roster, actor, target, magnitude, kind == ItemEffectKind::Revive, opts, bus, out);
+    if (revive) target_actor->ailments.mask &= ~u32{kBattleStatusKo};
+    internal::ApplyHealOrReviveEffect(roster, actor, target, magnitude, false, opts, bus, out);
     return out;
 }
 
@@ -317,22 +379,16 @@ RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enem
                                            party::PartyRoster* party_roster) const {
     const BattleRewards& reward_rules = m_formulas.rewards;
     RewardSummary out{};
-    for (const Enemy& e : defeated_enemies) {
-        out.total_xp = reward_rules.exp_added({out.total_xp, static_cast<i64>(std::max(0, e.xp))});
-        out.total_zenny += static_cast<i64>(std::max(0, e.money));
-        if (e.drop.id != 0u && e.drop.rate > 0u) {
-            const i32 pct = std::clamp<i32>(static_cast<i32>(e.drop.rate), 1, static_cast<i32>(internal::kPercentFull));
-            if (rng.RollPercent(pct, true)) out.drops.emplace_back(e.drop.id, e.drop.category);
-        }
-    }
-    if (opts.midas_stone) out.total_zenny += out.total_zenny >> 1;
+    CollectEnemyRewards(roster, defeated_enemies, reward_rules, rng, out);
+    if (opts.midas_stone) out.total_zenny = SaturatingAdd(out.total_zenny, out.total_zenny / 2);
 
-    std::vector<BattlerId> survivors{};
+    ::core::SmallVector<BattlerId, kInlineBattleTeamCapacity> survivors{};
     survivors.reserve(party_actors.size());
     for (const BattlerId member : party_actors) {
         const BattleActor* actor = roster.Find(member);
         if (actor == nullptr) continue;
-        const bool blocked = !actor->vitals.Alive();
+        const bool blocked = !actor->vitals.Alive() || actor->combatant.escaped || !actor->combatant.is_ally ||
+                             (actor->ailments.mask & kBattleStatusKo) != 0u;
         if (reward_rules.exp_recipient({.blocked = blocked, .action_flags = 0u})) survivors.push_back(member);
     }
 
@@ -352,7 +408,8 @@ RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enem
     (void)bus;
 
     if (inventory != nullptr) {
-        inventory->currency += out.total_zenny;
+        inventory->currency = extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampZenny(
+            SaturatingAdd(inventory->currency, out.total_zenny));
         out.zenny_deposited = true;
         for (const auto& [item_id, category] : out.drops) {
             const ::core::StrID stack_id = internal::MakeDropStackId(category, item_id);

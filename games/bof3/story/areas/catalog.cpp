@@ -131,6 +131,12 @@ u8 OnDaunaWhelpChamberScript(AreaScriptContext& ctx, u8 script_index) {
     if (script_index == 1u) {
         SetCellPalette(ctx, kDaunaCharCell.x, kDaunaCharCell.y, kDaunaCharPal);
     }
+    (void)RunCustomAreaScript(ctx, script_index);
+    return RunDefaultAreaScript(ctx, script_index);
+}
+
+u8 OnAct1CustomScript(AreaScriptContext& ctx, u8 script_index) {
+    (void)RunCustomAreaScript(ctx, script_index);
     return RunDefaultAreaScript(ctx, script_index);
 }
 
@@ -138,6 +144,9 @@ u8 OnDaunaWhelpChamberScript(AreaScriptContext& ctx, u8 script_index) {
 
 void OnDefaultAreaEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterPrefix | ctx.area_id);
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaEnter(ctx);
+    }
     if (ctx.program != nullptr) {
         ApplyCameraRail(ctx, ctx.program->default_rail);
         return;
@@ -151,11 +160,12 @@ void OnDefaultAreaTick(AreaScriptContext& ctx) {
     ++ctx.frame_count;
     if (ctx.program != nullptr) {
         ApplyAreaTickFeatures(ctx, ctx.program->features, ctx.program->default_rail);
-        return;
-    }
-    if (ctx.area_id < kAct1AreaCount) {
+    } else if (ctx.area_id < kAct1AreaCount) {
         const auto& desc = kAct1Descriptors[ctx.area_id];
         ApplyAreaTickFeatures(ctx, desc.features, desc.rail);
+    }
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaTick(ctx);
     }
 }
 
@@ -167,7 +177,13 @@ void RegisterAct1AreaPrograms(ProgramRegistry<AreaProgram>& registry) {
         prog.display_name = Str{desc.display_name};
         prog.features = desc.features;
         prog.default_rail = desc.rail;
-        prog.on_area_script = desc.id == Id(Area::DaunaMineWhelp) ? OnDaunaWhelpChamberScript : RunDefaultAreaScript;
+        if (desc.id == Id(Area::DaunaMineWhelp)) {
+            prog.on_area_script = OnDaunaWhelpChamberScript;
+        } else if (HasCustomAreaCallback(desc.id)) {
+            prog.on_area_script = OnAct1CustomScript;
+        } else {
+            prog.on_area_script = RunDefaultAreaScript;
+        }
         registry.Register(prog.area_id, prog.name, prog);
     }
 }
@@ -296,6 +312,9 @@ constexpr std::array<AreaDesc, kChildhoodAreaCount> kChildhoodDescriptors{{
 
 void ChildhoodOnEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterPrefix | ctx.area_id);
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaEnter(ctx);
+    }
     if (ctx.program != nullptr) {
         ApplyCameraRail(ctx, ctx.program->default_rail);
         if (HasAreaFeature(ctx.program->features, F::HasWorldReload)) {
@@ -333,6 +352,9 @@ void ChildhoodOnTick(AreaScriptContext& ctx) {
     if (HasAreaFeature(features, F::HasFishing)) {
         ctx.triggered_events.push_back(kEventFishingTick | (ctx.frame_count & kFrameByteMask));
     }
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        OnCustomAreaTick(ctx);
+    }
 }
 
 u8 ChildhoodOnScript(AreaScriptContext& ctx, u8 script_index) {
@@ -353,6 +375,9 @@ u8 ChildhoodOnScript(AreaScriptContext& ctx, u8 script_index) {
                                kFxDefaultPaletteId);
             }
         }
+    }
+    if (HasCustomAreaCallback(ctx.area_id)) {
+        (void)RunCustomAreaScript(ctx, script_index);
     }
     return RunDefaultAreaScript(ctx, script_index);
 }

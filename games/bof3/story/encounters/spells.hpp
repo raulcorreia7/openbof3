@@ -28,9 +28,15 @@ using ::core::u8;
 using ::core::usize;
 using ::core::Vec3;
 
+struct SpellProgram;
+struct SpellState;
+struct SpellStepResult;
+
 inline constexpr usize kSpellCount = 124u;
 inline constexpr i16 kDefaultSpellCameraPitch = -682;
 inline constexpr i16 kSpellCameraShakeDelta = 20;
+inline constexpr usize kSpellMaxBeats = 10u;
+inline constexpr usize kSpellMaxHitWaves = 4u;
 
 enum class DragonForm : u8 {
     Whelp = 0u,
@@ -203,6 +209,10 @@ enum class SpellFlag : u8 {
     PaletteFade = 1u << 0u,
     CameraShake = 1u << 1u,
     DragonArchive = 1u << 2u,
+    SplitUiAdditiveFlash = 1u << 3u,
+    FootGroundedRing = 1u << 4u,
+    MultiHit = 1u << 5u,
+    OffsetDispatch = 1u << 6u,
 };
 
 [[nodiscard]] constexpr SpellFlag operator|(SpellFlag a, SpellFlag b) noexcept {
@@ -212,6 +222,27 @@ enum class SpellFlag : u8 {
 [[nodiscard]] constexpr bool HasSpellFlag(SpellFlag mask, SpellFlag flag) noexcept {
     return (std::to_underlying(mask) & std::to_underlying(flag)) != 0u;
 }
+
+enum class SpellBeatKind : u8 {
+    Windup = 0,
+    Release,
+    Impact,
+    Aftermath,
+    Fade,
+    Settle,
+};
+
+// One contiguous slice of a spell's overlay timeline. The beat kind selects how the
+// primitive emitter presents the slice and whether the UI flash layer is active.
+struct SpellBeat {
+    u16 start_tick = 0u;
+    u16 end_tick = 0u;
+    SpellBeatKind kind = SpellBeatKind::Release;
+    SpellPattern pattern = SpellPattern::RingBurst;
+    u8 dispatch_offset = 0u;
+};
+
+using SpellStepFn = void (*)(const SpellProgram&, SpellState&, SpellStepResult&);
 
 struct SpellTiming {
     u16 total_ticks = 30u;
@@ -237,6 +268,11 @@ struct SpellState {
     WhelpBreath::Stream whelp_stream{};
     u8 fade_count = BMagicRules::kPaletteFadeFrames;
     u8 fade_mode = 0u;
+    u8 beat_index = 0u;
+    u8 hit_wave_index = 0u;
+    u8 camera_swing_elapsed = 0u;
+    u8 camera_settle_elapsed = 0u;
+    bool split_ui_flash_active = false;
     ::bof3::story::PsxPrimEmitter* prim_emitter = nullptr;
 };
 
@@ -245,14 +281,40 @@ struct SpellStepResult {
     bool finished = false;
     bool camera_shook = false;
     bool palette_faded = false;
+    bool hit_wave_now = false;
+    bool split_ui_flash = false;
+    u8 hit_wave_index = 0u;
 };
-
-struct SpellProgram;
 
 [[nodiscard]] SpellStepResult StepDefaultSpell(const SpellProgram& program, SpellState& ctx);
 [[nodiscard]] SpellStepResult StepWhelpBreath(const SpellProgram& program, SpellState& ctx);
 [[nodiscard]] SpellStepResult StepDragonTransform(const SpellProgram& program, SpellState& ctx);
 [[nodiscard]] SpellStepResult StepBossSignature(const SpellProgram& program, SpellState& ctx);
+
+// Decompressed choreography record for one magic overlay: exact overlay beat layout,
+// hit-wave ticks, swing camera timing, palette fade, split-UI additive flash flag,
+// and the overlay's offset step-dispatch base (applied through DispatchByteFrom).
+struct SpellChoreography {
+    u16 magic_id = 0u;
+    u16 total_ticks = 0u;
+    u16 impact_tick = 0u;
+    u8 step_table_offset = 0u;
+    u8 beat_count = 0u;
+    u8 hit_wave_count = 0u;
+    std::array<u16, kSpellMaxHitWaves> hit_ticks{};
+    std::array<SpellBeat, kSpellMaxBeats> beats{};
+    std::array<SpellStepFn, kSpellMaxBeats> step_handlers{};
+    SpellPattern pattern = SpellPattern::RingBurst;
+    SpellCategory category = SpellCategory::Elemental;
+    PsxAbrMode abr = PsxAbrMode::Additive;
+    SpellFlag flags = SpellFlag::None;
+    u8 tint_r = 255u;
+    u8 tint_g = 128u;
+    u8 tint_b = 64u;
+    u8 camera_swing_ticks = 0u;
+    u8 camera_settle_ticks = 0u;
+    SpellStepResult (*on_tick)(const SpellProgram&, SpellState&) = StepDefaultSpell;
+};
 
 struct SpellProgram {
     u16 magic_id = 0u;
@@ -268,6 +330,18 @@ struct SpellProgram {
     bool has_palette_fade = false;
     bool has_camera_shake = false;
     bool uses_dragon_archive = false;
+    bool split_ui_additive_flash = false;
+    bool foot_grounded_ring = false;
+    bool multi_hit = false;
+    SpellFlag flags = SpellFlag::None;
+    u8 step_table_offset = 0u;
+    u8 beat_count = 0u;
+    u8 hit_wave_count = 0u;
+    u8 camera_swing_ticks = 0u;
+    u8 camera_settle_ticks = 0u;
+    std::array<u16, kSpellMaxHitWaves> hit_ticks{};
+    std::array<SpellBeat, kSpellMaxBeats> beats{};
+    std::array<SpellStepFn, kSpellMaxBeats> step_handlers{};
     ::core::StrID script_hook_id{};
     void* userdata = nullptr;
     SpellStepResult (*on_tick)(const SpellProgram& program, SpellState& ctx) = StepDefaultSpell;
@@ -310,6 +384,13 @@ public:
     }
     [[nodiscard]] static bool StepTick(ChildhoodSpellState& state, PsxPrimEmitter& emitter);
 };
+
+[[nodiscard]] std::span<const SpellChoreography> AllSpellChoreographies() noexcept;
+[[nodiscard]] const SpellChoreography* FindSpellChoreography(u16 magic_id) noexcept;
+[[nodiscard]] bool IsSplitUiAdditiveFlash(u16 magic_id) noexcept;
+[[nodiscard]] constexpr bool IsFootGroundedRingPattern(SpellPattern pattern) noexcept {
+    return pattern == SpellPattern::RingBurst || pattern == SpellPattern::DarkRingDisc;
+}
 
 void BeginSpell(SpellState& ctx, const SpellProgram& program, Vec3 origin, Vec3 target,
                 ::bof3::story::PsxPrimEmitter* emitter) noexcept;

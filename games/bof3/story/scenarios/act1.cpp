@@ -1,6 +1,9 @@
 // [bof3:dauna_mine] Act 1 prologue chapters: Dauna Mine (SCENA00) and Cedar Woods (SCENA01).
 // Source: bof3-decomp src/overlays/scenario/scena00/00/, src/overlays/scenario/scena01/00/
 #include <bof3/story/scenarios/scenario.hpp>
+#include <bof3/systems/core/dispatch_table.hpp>
+
+#include <array>
 
 namespace bof3::story {
 namespace {
@@ -39,6 +42,11 @@ constexpr Cell kWhelpCrystalCell{99u, 20u};
 constexpr Cell kWhelpExitCell{52u, 67u};
 constexpr Cell kTrainDerailCell{16u, 48u};
 constexpr u16 kFloorCharPaletteId = 20u;
+// Retail decomp audio cues from scena00/{dauna_mine_whelp,scenario_triggers,scene_frame}.c
+constexpr u32 kDaunaWhelpBgm = 3u;
+constexpr u32 kDaunaWorkerSfx = 4u;
+constexpr u32 kDaunaMineEscapeBgm = 6u;
+constexpr u32 kDaunaDerailSfx = 14u;
 
 void InitDaunaMine(ScenarioHost& host) {
     InitChapter(host, Chapter::DaunaMine, Bgm::MineTheme);
@@ -64,11 +72,52 @@ void StepCageRocking(ScenarioHost& host) {
 }
 
 void StepCageDerail(ScenarioHost& host) {
-    host.Flag(StoryFlag::TrainDerailed)
+    host.PlaySfx(kDaunaDerailSfx)
+        .Flag(StoryFlag::TrainDerailed)
         .FadeOut()
         .WarpTo(Area::CedarWoodsWake, kCageEscape.cedar_wake_spawn)
         .AdvanceTo(Chapter::CedarWoods)
         .FinishStep();
+}
+
+void RunDaunaMineIntro(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        host.WarpTo(Area::DaunaMineWhelp, kWhelpCrystalCell).ShowMessage(Area::DaunaMineWhelp, 1u);
+        st.sub_step = 1u;
+    } else if (!st.message_busy) {
+        host.EnterStep(DaunaStep::WhelpAwaken);
+    }
+}
+
+void RunDaunaWhelpAwaken(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        host.Flag(StoryFlag::WhelpAwakened).PlayBgm(kDaunaWhelpBgm);
+        if (host.prim_emitter != nullptr) {
+            host.prim_emitter->CellSetPalette(static_cast<u16>(kWhelpCrystalCell.x + 1u), kWhelpCrystalCell.y,
+                                              kFloorCharPaletteId);
+        }
+        host.PaintCell(Area::None, kWhelpCrystalCell, kFloorCharPaletteId)
+            .StartBattle(Area::DaunaMineWhelp, Encounter::GaryMogu);
+        st.sub_step = 1u;
+    } else if (!st.battle_busy) {
+        host.Flag(StoryFlag::GaryMoguDefeated).SetParty(PartyPreset::WhelpSolo).FinishStep();
+    }
+}
+
+void RunDaunaWorkerEscape(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        host.PlaySfx(kDaunaWorkerSfx)
+            .PlayBgm(kDaunaMineEscapeBgm)
+            .StartBattle(Area::DaunaMineWorker, Encounter::Miners);
+        st.sub_step = 1u;
+    } else if (!st.battle_busy) {
+        host.Flag(StoryFlag::MineEscaped)
+            .WarpTo(Area::DaunaMineTrain, kTrainDerailCell)
+            .EnterStep(DaunaStep::TrainCageEscape);
+    }
 }
 
 void RunTrainCageEscape(ScenarioHost& host) {
@@ -113,45 +162,17 @@ void RunTrainCageEscape(ScenarioHost& host) {
     }
 }
 
+using ScenarioStepFn = void (*)(ScenarioHost&);
+constexpr std::array<ScenarioStepFn, 5u> kDaunaStepHandlers{{
+    nullptr,
+    RunDaunaMineIntro,
+    RunDaunaWhelpAwaken,
+    RunDaunaWorkerEscape,
+    RunTrainCageEscape,
+}};
+
 void DispatchDaunaMine(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    switch (static_cast<DaunaStep>(step)) {
-    case DaunaStep::MineIntro:
-        if (st.sub_step == 0u) {
-            host.WarpTo(Area::DaunaMineWhelp, kWhelpCrystalCell).ShowMessage(Area::DaunaMineWhelp, 1u);
-            st.sub_step = 1u;
-        } else if (!st.message_busy) {
-            host.EnterStep(DaunaStep::WhelpAwaken);
-        }
-        break;
-    case DaunaStep::WhelpAwaken:
-        if (st.sub_step == 0u) {
-            host.Flag(StoryFlag::WhelpAwakened);
-            if (host.prim_emitter != nullptr) {
-                host.prim_emitter->CellSetPalette(static_cast<u16>(kWhelpCrystalCell.x + 1u), kWhelpCrystalCell.y,
-                                                  kFloorCharPaletteId);
-            }
-            host.PaintCell(Area::None, kWhelpCrystalCell, kFloorCharPaletteId)
-                .StartBattle(Area::DaunaMineWhelp, Encounter::GaryMogu);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.Flag(StoryFlag::GaryMoguDefeated).SetParty(PartyPreset::WhelpSolo).FinishStep();
-        }
-        break;
-    case DaunaStep::WorkerEscape:
-        if (st.sub_step == 0u) {
-            host.StartBattle(Area::DaunaMineWorker, Encounter::Miners);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.Flag(StoryFlag::MineEscaped)
-                .WarpTo(Area::DaunaMineTrain, kTrainDerailCell)
-                .EnterStep(DaunaStep::TrainCageEscape);
-        }
-        break;
-    case DaunaStep::TrainCageEscape:
-        RunTrainCageEscape(host);
-        break;
-    }
+    (void)DispatchByteFrom(kDaunaStepHandlers, 0u, step, host);
 }
 
 void TickDaunaMine(ScenarioHost& host) {
@@ -251,34 +272,53 @@ void RunCabinRest(ScenarioHost& host) {
     }
 }
 
-void DispatchCedarWoods(ScenarioHost& host, u8 step) {
-    auto& st = host.state;
-    switch (static_cast<CedarStep>(step)) {
-    case CedarStep::CabinRest:
-        RunCabinRest(host);
-        break;
-    case CedarStep::CedarAmbush:
-        host.RunMessageStep(Area::CedarWoodsTrail, 2u, StoryFlag::CedarAmbushCleared);
-        break;
-    case CedarStep::BunyanNue:
-        if (st.sub_step == 0u) {
-            host.Flag(StoryFlag::BunyanPlateReceived);
-        }
-        host.RunBattleStep(Area::BunyanHut, Encounter::Nue, StoryFlag::NueDefeated);
-        break;
-    case CedarStep::McNeilRooftop:
-        if (st.sub_step == 0u) {
-            host.PlayBgm(Bgm::McNeilNight)
-                .PaintCell(Area::None, kCedarWoods.fire_fx, kCedarWoods.fire_palette_id)
-                .StartBattle(Area::McNeilManorRoofAct1, Encounter::BalioSunder);
-            st.sub_step = 1u;
-        } else if (!st.battle_busy) {
-            host.Flag(StoryFlag::McNeilRoofEscaped)
-                .WarpTo(Area::McNeilVillage, kCedarWoods.mcneil_escape_spawn)
-                .FinishStep();
-        }
-        break;
+// Retail decomp cues from scena01/{bunyan_before_nue,bunyan_plate,cedar_woods_house,farm}.c
+constexpr u32 kCedarAmbushBgm = 26u;
+constexpr u32 kBunyanPlateSfx = 3u;
+constexpr u32 kBunyanBeforeNueBgm = 10u;
+constexpr u32 kNueAlertSfx = 15u;
+
+void RunCedarAmbush(ScenarioHost& host) {
+    if (host.state.sub_step == 0u) {
+        host.PlayBgm(kCedarAmbushBgm);
     }
+    host.RunMessageStep(Area::CedarWoodsTrail, 2u, StoryFlag::CedarAmbushCleared);
+}
+
+void RunBunyanNue(ScenarioHost& host) {
+    if (host.state.sub_step == 0u) {
+        host.Flag(StoryFlag::BunyanPlateReceived)
+            .PlaySfx(kBunyanPlateSfx)
+            .PlayBgm(kBunyanBeforeNueBgm)
+            .PlaySfx(kNueAlertSfx);
+    }
+    host.RunBattleStep(Area::BunyanHut, Encounter::Nue, StoryFlag::NueDefeated);
+}
+
+void RunMcNeilRooftop(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        host.PlayBgm(Bgm::McNeilNight)
+            .PaintCell(Area::None, kCedarWoods.fire_fx, kCedarWoods.fire_palette_id)
+            .StartBattle(Area::McNeilManorRoofAct1, Encounter::BalioSunder);
+        st.sub_step = 1u;
+    } else if (!st.battle_busy) {
+        host.Flag(StoryFlag::McNeilRoofEscaped)
+            .WarpTo(Area::McNeilVillage, kCedarWoods.mcneil_escape_spawn)
+            .FinishStep();
+    }
+}
+
+constexpr std::array<ScenarioStepFn, 5u> kCedarStepHandlers{{
+    nullptr,
+    RunCabinRest,
+    RunCedarAmbush,
+    RunBunyanNue,
+    RunMcNeilRooftop,
+}};
+
+void DispatchCedarWoods(ScenarioHost& host, u8 step) {
+    (void)DispatchByteFrom(kCedarStepHandlers, 0u, step, host);
 }
 
 void TickCedarWoods(ScenarioHost& host) {

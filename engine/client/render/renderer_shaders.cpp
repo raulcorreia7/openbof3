@@ -158,14 +158,9 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     }};
 }
 
-} // namespace
-
-Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
-                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
-    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
-    const SceneShaderSources src = BuildSceneShaderSources(filter);
-    const auto stages = BuildStageSpecs(src);
-    std::array<ShaderStageResult, kSceneStageCount> results{};
+bool CompileStageTable(Span<const ShaderStageSpec> stages, std::span<ShaderStageResult> results,
+                       rhi::ShaderCache& cache, StrView shader_override_dir, StrView fallback_error, Str* error_out,
+                       core::JobSystem* jobs) {
     if (jobs != nullptr) {
         const Str cache_dir{cache.CacheDir()};
         jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
@@ -179,14 +174,28 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
         }
     }
-    for (const ShaderStageResult& res : results) {
-        if (!res.ok) {
-            if (error_out) {
-                *error_out = res.error.empty() ? Str{"Scene shader compilation failed"} : res.error;
-            }
-            ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : StrView{"Scene shader compilation failed"});
-            return std::nullopt;
+    const auto failed = std::ranges::find_if(results, [](const ShaderStageResult& res) { return !res.ok; });
+    if (failed != results.end()) {
+        if (error_out) {
+            *error_out = failed->error.empty() ? Str{fallback_error} : failed->error;
         }
+        ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : fallback_error);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
+                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
+    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
+    const SceneShaderSources src = BuildSceneShaderSources(filter);
+    const auto stages = BuildStageSpecs(src);
+    std::array<ShaderStageResult, kSceneStageCount> results{};
+    if (!CompileStageTable(stages, results, cache, shader_override_dir, "Scene shader compilation failed", error_out,
+                           jobs)) {
+        return std::nullopt;
     }
     return PackCompiledStages(results);
 }
@@ -377,28 +386,9 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
         {"light_ao_shadow.fs"_id, "light_ao_shadow.frag", src.frag_light_ao_shadow, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, kExtraStageCount> results{};
-    if (jobs != nullptr) {
-        const Str cache_dir{cache.CacheDir()};
-        jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
-            rhi::ShaderCache worker_cache(cache_dir);
-            for (u32 i = start; i < end; ++i) {
-                (void)CompileStage(worker_cache, stages[i], shader_override_dir, results[i]);
-            }
-        });
-    } else {
-        for (usize i = 0u; i < stages.size(); ++i) {
-            if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
-        }
-    }
-    for (const ShaderStageResult& res : results) {
-        if (!res.ok) {
-            if (error_out) {
-                *error_out = res.error.empty() ? Str{"Extra scene shader compilation failed"} : res.error;
-            }
-            ENGINE_LOG_WARN("renderer",
-                            error_out ? StrView{*error_out} : StrView{"Extra scene shader compilation failed"});
-            return std::nullopt;
-        }
+    if (!CompileStageTable(stages, results, cache, shader_override_dir, "Extra scene shader compilation failed",
+                           error_out, jobs)) {
+        return std::nullopt;
     }
     ExtraSceneShaderBlobs out{};
     out.world_precise = WorldShaderBlobs{

@@ -12,7 +12,7 @@ namespace {
 
 using namespace internal;
 
-constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
+constexpr usize kMaxTextureBytes = std::numeric_limits<usize>::max();
 
 [[nodiscard]] SceneScissorRect ToScissor(contract::ScissorRect s) noexcept {
     return {s.x, s.y, s.w, s.h, s.enabled};

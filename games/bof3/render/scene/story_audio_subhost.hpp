@@ -30,6 +30,7 @@ struct SceneStoryAudioSubHost {
     story::ProgramRegistry<story::boss::BossEncounter> bosses{};
     story::ProgramRegistry<story::FieldPartyPreset> plchars{};
     story::ScenarioHost scenario_host{};
+    story::AreaScriptContext area_ctx{};
     script::ActorScriptHost actor_script_host{};
     audio::SPUSynth spu_synth{};
 };

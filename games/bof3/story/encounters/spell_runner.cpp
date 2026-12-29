@@ -1,6 +1,8 @@
 // [bof3:bmagic.runner] Battle magic lifecycle runner (default, whelp breath, dragon shift, boss signature)
 // and Act 1 2D compatibility runner (ChildhoodSpells).
 // Source: bof3-decomp src/overlays/bmagic/shared/
+#include <bof3/systems/core/dispatch_table.hpp>
+
 #include "spells_internal.hpp"
 
 #include <algorithm>
@@ -8,10 +10,9 @@
 #include <cmath>
 #include <numbers>
 
-namespace bof3::story::spells {
-namespace {
+namespace bof3::story::spells::detail {
 
-using namespace detail;
+namespace {
 
 constexpr u32 kFadeFlagActive = 1u;
 constexpr f32 kBreathBaseHalf = 0.10f;
@@ -20,6 +21,24 @@ constexpr f32 kBreathMinFrac = 0.12f;
 constexpr f32 kBreathPuffSize = 0.42f;
 constexpr f32 kDragonPillarHalf = 0.55f;
 constexpr f32 kDragonPillarHeight = 2.2f;
+constexpr u16 kMaxFadeTick = 0xFFu;
+
+} // namespace
+
+void AdvanceBeatIndex(const SpellProgram& program, SpellState& ctx) noexcept {
+    if (program.beat_count == 0u) {
+        ctx.beat_index = 0u;
+        return;
+    }
+    const usize count = std::min<usize>(program.beat_count, kSpellMaxBeats);
+    for (usize i = 0u; i < count; ++i) {
+        if (ctx.tick < program.beats[i].end_tick) {
+            ctx.beat_index = static_cast<u8>(i);
+            return;
+        }
+    }
+    ctx.beat_index = static_cast<u8>(count - 1u);
+}
 
 void ApplySharedFadeAndCamera(const SpellProgram& program, SpellState& ctx, SpellStepResult& result) {
     if (program.has_palette_fade && ctx.prim_emitter != nullptr && ctx.fade_mode == 0u) {
@@ -35,12 +54,18 @@ void ApplySharedFadeAndCamera(const SpellProgram& program, SpellState& ctx, Spel
     }
 
     if (program.has_camera_shake) {
-        if (ctx.tick < program.total_ticks) {
-            ctx.camera_pitch = static_cast<i16>(
-                ctx.camera_pitch + ((ctx.tick & 1u) != 0u ? kSpellCameraShakeDelta : -kSpellCameraShakeDelta));
+        const u16 swing_ticks =
+            program.camera_swing_ticks != 0u ? static_cast<u16>(program.camera_swing_ticks) : program.total_ticks;
+        if (ctx.tick <= swing_ticks) {
+            const i16 swing =
+                (ctx.tick & 1u) != 0u ? kSpellCameraShakeDelta : static_cast<i16>(-kSpellCameraShakeDelta);
+            ctx.camera_pitch = static_cast<i16>(kDefaultSpellCameraPitch + swing);
+            ctx.camera_swing_elapsed = static_cast<u8>(std::min<u16>(ctx.tick, kMaxFadeTick));
             result.camera_shook = true;
         } else {
             ctx.camera_pitch = kDefaultSpellCameraPitch;
+            ctx.camera_settle_elapsed =
+                static_cast<u8>(std::min<u16>(static_cast<u16>(ctx.tick - swing_ticks), program.camera_settle_ticks));
         }
     }
 }
@@ -50,6 +75,19 @@ void FinalizeImpactAndEnd(const SpellProgram& program, SpellState& ctx, SpellSte
         ctx.impact_fired = true;
         result.impact_now = true;
     }
+
+    const u8 wave_count = program.hit_wave_count == 0u
+                              ? u8{1u}
+                              : std::min<u8>(program.hit_wave_count, static_cast<u8>(kSpellMaxHitWaves));
+    for (u8 i = 0u; i < wave_count; ++i) {
+        const u16 wave_tick = program.hit_ticks[i] == 0u ? program.impact_tick : program.hit_ticks[i];
+        if (ctx.tick == wave_tick) {
+            result.hit_wave_now = true;
+            result.hit_wave_index = i;
+            ctx.hit_wave_index = i;
+        }
+    }
+
     if (ctx.tick >= program.total_ticks) {
         ctx.finished = true;
         result.finished = true;
@@ -62,6 +100,32 @@ void FinalizeImpactAndEnd(const SpellProgram& program, SpellState& ctx, SpellSte
         }
     }
 }
+
+} // namespace bof3::story::spells::detail
+
+namespace bof3::story::spells {
+
+namespace {
+
+using detail::AdvanceBeatIndex;
+using detail::ApplySharedFadeAndCamera;
+using detail::EmitRingBurst;
+using detail::EmitScreenWave;
+using detail::EmitTexturedAura;
+using detail::kBreathBaseHalf;
+using detail::kBreathMinFrac;
+using detail::kBreathPuffSize;
+using detail::kBreathTipHalf;
+using detail::kBrightChannel;
+using detail::kDragonPillarHalf;
+using detail::kDragonPillarHeight;
+using detail::kDragonShiftTexId;
+using detail::kLayerForeground;
+using detail::kLayerOverBattlers;
+using detail::kOtForeground;
+using detail::kOtOverBattlers;
+using detail::MakeVert;
+using detail::SpellTextureId;
 
 // --- Act 1 2D Battle Magic Compatibility Runner (used by render/scene/battle.cpp & story_test.cpp) ---
 constexpr f32 kAct1Pi = std::numbers::pi_v<f32>;
@@ -169,6 +233,12 @@ void EmitAct1SpellPrimitives(ChildhoodSpellState& state, const ChildhoodSpellDes
                         kDefaultTpage, kDefaultClut, desc.blend_mode, true, true);
 }
 
+[[nodiscard]] bool TryDispatchBeat(const SpellProgram& program, SpellState& ctx, SpellStepResult& result) noexcept {
+    if (program.beat_count == 0u) return false;
+    return bof3::DispatchByteFrom(program.step_handlers, static_cast<usize>(program.step_table_offset),
+                                  static_cast<usize>(ctx.beat_index), program, ctx, result);
+}
+
 } // namespace
 
 void BeginSpell(SpellState& ctx, const SpellProgram& program, Vec3 origin, Vec3 target,
@@ -189,48 +259,18 @@ SpellStepResult StepDefaultSpell(const SpellProgram& program, SpellState& ctx) {
         return result;
     }
     ++ctx.tick;
+    AdvanceBeatIndex(program, ctx);
     ApplySharedFadeAndCamera(program, ctx, result);
+    ctx.split_ui_flash_active = false;
 
     if (ctx.prim_emitter != nullptr) {
-        switch (program.pattern) {
-        case SpellPattern::RingBurst:
-            EmitRingBurst(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::BoltBeam:
-            EmitBoltBeam(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::FlameColumn:
-            EmitFlameColumn(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::SparkleRise:
-            EmitSparkleRise(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::BuffOrbit:
-            EmitBuffOrbit(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::DarkRingDisc:
-            EmitRingBurst(program, ctx, *ctx.prim_emitter);
-            EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerBehindBattlers, kOtBehindBattlers);
-            break;
-        case SpellPattern::StarFan:
-            EmitStarFan(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::TrailArc:
-            EmitTrailArc(program, ctx, *ctx.prim_emitter);
-            break;
-        case SpellPattern::TexturedAura:
-            EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerOverBattlers, kOtOverBattlers);
-            break;
-        case SpellPattern::DragonShift:
-            EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerForeground, kOtForeground);
-            break;
-        case SpellPattern::ScreenWave:
-            EmitScreenWave(program, ctx, *ctx.prim_emitter);
-            break;
+        const bool dispatched = TryDispatchBeat(program, ctx, result);
+        if (!dispatched) {
+            detail::EmitPatternForTick(program, ctx, result);
         }
     }
 
-    FinalizeImpactAndEnd(program, ctx, result);
+    detail::FinalizeImpactAndEnd(program, ctx, result);
     return result;
 }
 
@@ -241,6 +281,7 @@ SpellStepResult StepWhelpBreath(const SpellProgram& program, SpellState& ctx) {
         return result;
     }
     ++ctx.tick;
+    AdvanceBeatIndex(program, ctx);
     ApplySharedFadeAndCamera(program, ctx, result);
 
     if (ctx.whelp_stream.step == 0u) ctx.whelp_stream = WhelpBreath{}.Grow(ctx.whelp_stream);
@@ -267,9 +308,16 @@ SpellStepResult StepWhelpBreath(const SpellProgram& program, SpellState& ctx) {
                                        program.tint_r, program.tint_g, program.tint_b, true, PsxAbrMode::Additive,
                                        true);
         }
+        const bool dispatched = TryDispatchBeat(program, ctx, result);
+        if (!dispatched) {
+            // The whelp beam itself is the primary visual; keep the pattern fade for the tail beat.
+            if (program.beat_count > 0u && ctx.beat_index >= program.beat_count) {
+                detail::EmitPatternForTick(program, ctx, result);
+            }
+        }
     }
 
-    FinalizeImpactAndEnd(program, ctx, result);
+    detail::FinalizeImpactAndEnd(program, ctx, result);
     return result;
 }
 
@@ -280,6 +328,7 @@ SpellStepResult StepDragonTransform(const SpellProgram& program, SpellState& ctx
         return result;
     }
     ++ctx.tick;
+    AdvanceBeatIndex(program, ctx);
     ApplySharedFadeAndCamera(program, ctx, result);
 
     if (ctx.prim_emitter != nullptr) {
@@ -295,10 +344,13 @@ SpellStepResult StepDragonTransform(const SpellProgram& program, SpellState& ctx
                      kBrightChannel, kBrightChannel, kBrightChannel, {1.0f, 1.0f}),
         }};
         ctx.prim_emitter->EmitPolyFt4(pillar, archive_tex, kOtForeground, kLayerForeground, true, program.abr, true);
-        EmitRingBurst(program, ctx, *ctx.prim_emitter);
+        const bool dispatched = TryDispatchBeat(program, ctx, result);
+        if (!dispatched) {
+            detail::EmitPatternForTick(program, ctx, result);
+        }
     }
 
-    FinalizeImpactAndEnd(program, ctx, result);
+    detail::FinalizeImpactAndEnd(program, ctx, result);
     return result;
 }
 
@@ -309,15 +361,25 @@ SpellStepResult StepBossSignature(const SpellProgram& program, SpellState& ctx) 
         return result;
     }
     ++ctx.tick;
+    AdvanceBeatIndex(program, ctx);
     ApplySharedFadeAndCamera(program, ctx, result);
+    ctx.split_ui_flash_active = false;
 
     if (ctx.prim_emitter != nullptr) {
         EmitRingBurst(program, ctx, *ctx.prim_emitter);
         EmitScreenWave(program, ctx, *ctx.prim_emitter);
         EmitTexturedAura(program, ctx, *ctx.prim_emitter, kLayerForeground, kOtForeground);
+        const bool dispatched = TryDispatchBeat(program, ctx, result);
+        if (!dispatched) {
+            // Boss choreography layers the signature ring, wave and aura above; fall back to
+            // emitting the flash pattern when no offset beat handler accepted the tick.
+            if (program.split_ui_additive_flash) {
+                detail::EmitPatternForTick(program, ctx, result);
+            }
+        }
     }
 
-    FinalizeImpactAndEnd(program, ctx, result);
+    detail::FinalizeImpactAndEnd(program, ctx, result);
     return result;
 }
 

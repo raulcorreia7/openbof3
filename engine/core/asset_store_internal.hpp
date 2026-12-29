@@ -6,21 +6,23 @@
 #include <engine/core/vfs/mount.hpp>
 
 #include <cmath>
+#include <limits>
 
 namespace core::detail {
 
-inline constexpr usize kMaxTextureAssetBytes = usize{64} * kBytesPerMiB;
-inline constexpr usize kMaxSpriteAssetBytes = usize{64} * kBytesPerMiB;
-inline constexpr usize kMaxModelAssetBytes = usize{64} * kBytesPerMiB;
-inline constexpr usize kMaxMaterialAssetBytes = usize{1} * kBytesPerMiB;
-inline constexpr usize kMaxShaderAssetBytes = usize{1} * kBytesPerMiB;
-inline constexpr usize kMaxAudioAssetBytes = usize{32} * kBytesPerMiB;
-inline constexpr usize kMaxFontAssetBytes = usize{16} * kBytesPerMiB;
-inline constexpr usize kMaxMovieAssetBytes = usize{256} * kBytesPerMiB;
-inline constexpr usize kMaxLocaleAssetBytes = usize{4} * kBytesPerMiB;
-inline constexpr usize kMaxOverlayAssetBytes = usize{4} * kBytesPerMiB;
-inline constexpr usize kMaxDataAssetBytes = usize{16} * kBytesPerMiB;
-inline constexpr usize kMaxSpriteMetaBytes = usize{1} * kBytesPerMiB;
+inline constexpr usize kUnboundedAssetBytes = std::numeric_limits<usize>::max();
+inline constexpr usize kMaxTextureAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxSpriteAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxModelAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxMaterialAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxShaderAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxAudioAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxFontAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxMovieAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxLocaleAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxOverlayAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxDataAssetBytes = kUnboundedAssetBytes;
+inline constexpr usize kMaxSpriteMetaBytes = kUnboundedAssetBytes;
 inline constexpr f32 kDefaultPivot = 0.5f;
 
 [[nodiscard]] inline Str NormalizeMatchPath(StrView raw) {

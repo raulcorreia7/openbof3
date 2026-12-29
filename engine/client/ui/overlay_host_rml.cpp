@@ -165,6 +165,17 @@ bool OverlayHost::IsInitialized() const noexcept {
     return m_impl != nullptr && m_impl->initialized;
 }
 
+bool OverlayHost::HasActiveDocument() const noexcept {
+    if (!IsInitialized() || m_impl->context == nullptr) return false;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const int count = m_impl->context->GetNumDocuments();
+    for (int i = 0; i < count; ++i) {
+        if (const auto* doc = m_impl->context->GetDocument(i); doc != nullptr && doc->IsVisible()) return true;
+    }
+    return false;
+}
+
 void OverlayHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     const core::i32 w = std::max(1, viewport_width);
@@ -175,6 +186,17 @@ void OverlayHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     m_impl->context->SetDimensions(Rml::Vector2i{w, h});
     m_impl->viewport_width = w;
     m_impl->viewport_height = h;
+    ++m_impl->content_generation;
+}
+
+void OverlayHost::SetDpRatio(core::f32 dp_ratio) {
+    if (!IsInitialized() || m_impl->context == nullptr) return;
+    constexpr core::f32 kMinDp = 0.5f;
+    constexpr core::f32 kMaxDp = 4.0f;
+    const core::f32 clamped = std::clamp(dp_ratio, kMinDp, kMaxDp);
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    m_impl->context->SetDensityIndependentPixelRatio(clamped);
     ++m_impl->content_generation;
 }
 
@@ -310,7 +332,11 @@ void OverlayHost::Shutdown() noexcept {}
 bool OverlayHost::IsInitialized() const noexcept {
     return false;
 }
+bool OverlayHost::HasActiveDocument() const noexcept {
+    return false;
+}
 void OverlayHost::Resize(core::i32, core::i32) {}
+void OverlayHost::SetDpRatio(core::f32) {}
 void OverlayHost::AdvanceClock(core::f64) noexcept {}
 void OverlayHost::MarkContentDirty() noexcept {}
 core::u64 OverlayHost::ContentGeneration() const noexcept {
