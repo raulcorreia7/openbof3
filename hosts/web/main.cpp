@@ -224,6 +224,12 @@ void WriteTelemetryReply(core::json::Writer& writer, core::StrView prefix, bool 
         .value(core::StrView{g_runtime->active_aspect})
         .Key("chunk_size")
         .value(static_cast<core::u64>(g_runtime->stream_chunk_size))
+        .Key("max_cached_chunks")
+        .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
+        .Key("max_readahead_chunks")
+        .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
+        .Key("strict_on_demand")
+        .value(true)
         .Key("bytes_streamed")
         .value(g_runtime->bytes_streamed);
 }
@@ -272,6 +278,12 @@ const char* host_web_dispatch_embed_message(const char* message_json) {
             .value(true)
             .Key("chunk_size")
             .value(static_cast<core::u64>(g_runtime->stream_chunk_size))
+            .Key("max_cached_chunks")
+            .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
+            .Key("max_readahead_chunks")
+            .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
+            .Key("strict_on_demand")
+            .value(true)
             .Key("zero_bundled_assets")
             .value(true);
     } else if (action == "mount-inputs") {

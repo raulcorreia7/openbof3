@@ -65,8 +65,17 @@ struct MediaCatalog {
     std::vector<Track> tracks;
 
     std::vector<Str> Index() {
-        for (const auto& file : disc.ListFiles(".emi")) IndexArchive(disc, file.path, tracks);
-        IndexStreams(disc, tracks);
+        if (disc.IsRemote()) {
+            // Strict on-demand remote mode: never scan all ~800 EMIs or probe all STR movies at startup.
+            for (const auto& file : disc.ListFiles(".str")) {
+                const bool is_movie = file.path.find("logo/") != Str::npos || file.path.find("capcom") != Str::npos ||
+                                      file.path.find("movie") != Str::npos;
+                tracks.push_back({file.path, 0u, is_movie ? 1u : 0u, is_movie ? TrackKind::Movie : TrackKind::Xa});
+            }
+        } else {
+            for (const auto& file : disc.ListFiles(".emi")) IndexArchive(disc, file.path, tracks);
+            IndexStreams(disc, tracks);
+        }
         std::ranges::sort(tracks, [](const Track& a, const Track& b) {
             return std::tie(a.kind, a.path, a.bank, a.index) < std::tie(b.kind, b.path, b.bank, b.index);
         });

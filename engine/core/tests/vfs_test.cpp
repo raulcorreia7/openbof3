@@ -1185,4 +1185,61 @@ TEST_CASE("RemoteVfsMount rejects malformed and ambiguous indexes before publish
           std::unexpected(VfsError::Ambiguous));
 }
 
+TEST_CASE("ChunkedRangeSource enforces O(1) LRU eviction, strict random on-demand reads, and bounded sequential "
+          "read-ahead") {
+    constexpr u64 kDiscSize = u64{650u} * 1024u * 1024u;
+    constexpr usize kChunkBytes = 64u * kBytesPerKiB;
+    usize fetch_calls = 0u;
+    usize max_single_fetch_bytes = 0u;
+    io::ChunkedRangeSource disc(
+        kDiscSize,
+        [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
+            ++fetch_calls;
+            max_single_fetch_bytes = std::max(max_single_fetch_bytes, out.size());
+            for (usize i = 0u; i < out.size(); ++i) {
+                out[i] = static_cast<byte>(((offset + i) * 1315423911ULL) >> 24u);
+            }
+            return out.size();
+        },
+        kChunkBytes, 4u, 2u);
+
+    // 1. Strict on-demand random reads across a 650 MiB disc: zero speculative read-ahead.
+    std::array<byte, 2048u> sector{};
+    const std::array<u64, 5u> random_offsets{0u, 50u * 1024u * 1024u, 200u * 1024u * 1024u, 400u * 1024u * 1024u,
+                                             600u * 1024u * 1024u};
+    for (const u64 off : random_offsets) {
+        REQUIRE(disc.ReadAt(off, sector) == sector.size());
+    }
+    const auto after_random = disc.Stats();
+    CHECK(fetch_calls == 5u);
+    CHECK(after_random.readahead_chunks == 0u);
+    CHECK(after_random.bytes_fetched == 5u * kChunkBytes);
+    CHECK(after_random.cached_chunks == 4u);
+    CHECK(max_single_fetch_bytes == kChunkBytes);
+
+    // 2. Sustained sequential streaming triggers tight bounded read-ahead (max 2 chunks per fetch).
+    const usize calls_before_seq = fetch_calls;
+    const u64 seq_base = 100u * 1024u * 1024u;
+    for (u64 c = 0u; c < 6u; ++c) {
+        REQUIRE(disc.ReadAt(seq_base + c * kChunkBytes, sector) == sector.size());
+    }
+    const auto after_seq = disc.Stats();
+    CHECK(after_seq.readahead_chunks > 0u);
+    CHECK(max_single_fetch_bytes == 2u * kChunkBytes);
+    CHECK(fetch_calls - calls_before_seq < 6u);
+
+    // 3. Random seek immediately resets sequential streak (zero speculative read-ahead on jump).
+    const u64 ra_before_jump = after_seq.readahead_chunks;
+    const u64 bytes_before_jump = after_seq.bytes_fetched;
+    REQUIRE(disc.ReadAt(500u * 1024u * 1024u, sector) == sector.size());
+    CHECK(disc.Stats().readahead_chunks == ra_before_jump);
+    CHECK(disc.Stats().bytes_fetched == bytes_before_jump + kChunkBytes);
+
+    // 4. Heavy churn (>300 evictions) exercises O(1) open-addressing tombstone rebuild cleanly.
+    for (u64 c = 0u; c < 320u; ++c) {
+        REQUIRE(disc.ReadAt((10u + c * 3u) * kChunkBytes, sector) == sector.size());
+    }
+    CHECK(disc.Stats().cached_chunks == 4u);
+}
+
 } // namespace

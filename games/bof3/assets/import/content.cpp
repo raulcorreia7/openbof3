@@ -61,12 +61,14 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
         data->stores = bof3::assets::import::LoadStores(disc);
         bof3::assets::import::LowerPartyCatalog(disc, data->Catalog());
         bof3::assets::import::LoadBattleParty(disc, *data);
-        bof3::assets::import::LoadEnemyArt(disc, *data, &data->enemy_catalog);
         bof3::assets::import::LoadScores(disc, *data);
-        auto media = ResolveMediaCatalogIds(raw_disc, data->scores, data->battle_packages);
-        data->score_media_ids = std::move(media.score_media_ids);
-        data->battle_media_ids = std::move(media.battle_media_ids);
-        data->xa_media_ids = std::move(media.xa_media_ids);
+        if (!raw_disc.IsRemote()) {
+            bof3::assets::import::LoadEnemyArt(disc, *data, &data->enemy_catalog);
+            auto media = ResolveMediaCatalogIds(raw_disc, data->scores, data->battle_packages);
+            data->score_media_ids = std::move(media.score_media_ids);
+            data->battle_media_ids = std::move(media.battle_media_ids);
+            data->xa_media_ids = std::move(media.xa_media_ids);
+        }
         bof3::assets::import::LoadSystemMessages(disc, *data);
         bof3::assets::import::LoadWorldMap(disc, data->world_map);
         *package = {bof3::GameContent::kSchema, std::move(data)};

@@ -44,9 +44,39 @@ struct DiscSource::State {
     io::Vfs vfs;
     disc::SectorLayout layout{};
     bool directory = false;
+    bool remote = false;
     mutable std::mutex mtx;
     core::BoundedLRUCache<Str, SharedBytes> file_lru{kDefaultCacheEntries, kDefaultCacheBytes};
 };
+
+namespace {
+
+struct SharedRemoteDiscCache {
+    std::mutex mutex;
+    ankerl::unordered_dense::map<Str, std::weak_ptr<io::RemoteRangeDiscSource>> by_url;
+};
+
+SharedRemoteDiscCache& GlobalRemoteDiscCache() {
+    static SharedRemoteDiscCache cache{};
+    return cache;
+}
+
+Expected<std::shared_ptr<io::RemoteRangeDiscSource>, Str> AcquireSharedRemoteDisc(StrView url) {
+    auto& cache = GlobalRemoteDiscCache();
+    {
+        std::scoped_lock lock{cache.mutex};
+        if (const auto it = cache.by_url.find(Str{url}); it != cache.by_url.end()) {
+            if (auto existing = it->second.lock()) return existing;
+        }
+    }
+    auto remote = io::RemoteRangeDiscSource::Connect(Str{url}, platform::HttpGet);
+    if (!remote) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(remote.error())});
+    std::scoped_lock lock{cache.mutex};
+    cache.by_url.insert_or_assign(Str{url}, *remote);
+    return *remote;
+}
+
+} // namespace
 
 DiscSource::DiscSource() : m_state(std::make_shared<State>()) {}
 
@@ -60,6 +90,9 @@ bool DiscSource::IsOpen() const noexcept {
 }
 bool DiscSource::IsDirectory() const noexcept {
     return m_state && m_state->directory;
+}
+bool DiscSource::IsRemote() const noexcept {
+    return m_state && m_state->remote;
 }
 bool DiscSource::HasImage() const noexcept {
     return m_state && m_state->image != nullptr;
@@ -79,8 +112,8 @@ bool DiscSource::HasRawXaSectors() const noexcept {
 
 Expected<void, Str> DiscSource::Open(StrView source_path) {
     if (source_path.starts_with("http://") || source_path.starts_with("https://")) {
-        auto remote = io::RemoteRangeDiscSource::Connect(Str{source_path}, platform::HttpGet);
-        if (!remote) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(remote.error())});
+        auto remote = AcquireSharedRemoteDisc(source_path);
+        if (!remote) return std::unexpected(remote.error());
         const std::shared_ptr<const ByteSource> image = std::move(*remote);
         std::vector<platform::IsoFileRecord> iso_records;
         auto mounted = platform::MakeIsoMount(image, &iso_records);
@@ -96,6 +129,7 @@ Expected<void, Str> DiscSource::Open(StrView source_path) {
             next->index.by_path.insert_or_assign(std::move(key), idx);
         }
         next->directory = false;
+        next->remote = true;
         next->path = core::PathFromUtf8(source_path);
         next->image = image;
         next->layout = disc::StreamLayout(*image);
