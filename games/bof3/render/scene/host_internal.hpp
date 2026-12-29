@@ -285,7 +285,7 @@ public:
 private:
     void RegisterAllOverlays();
     void EnsureDefaultParty();
-    void SyncReplacementUi(u32 mask) const;
+    void SyncReplacementUi(u32 mask);
     void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
                         f64 fixed_dt);
     void StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x,
@@ -393,6 +393,7 @@ private:
     DevRoomReturnSnapshot m_dev_room_return{};
     bool m_dev_room_studio_mix = false;
     bool m_dev_room_ducking = false;
+    u32 m_auto_hidden_ui_screens = 0u;
     FieldMap m_dev_room_map{};
     u8 m_dev_room_level_tier = 0u;
     u8 m_dev_room_scaling_tier = 0u;

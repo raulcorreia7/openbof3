@@ -269,7 +269,6 @@ body {
 }
 
 .ui-numeric {
-    font-variant-numeric: var(--font-numeric-variant);
     letter-spacing: var(--font-numeric-spacing);
     font-size: var(--font-numeric-size);
     vertical-align: var(--optical-cap-height-align);

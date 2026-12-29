@@ -21,7 +21,10 @@ namespace {
 // The host encodes visible documents and their input events with the same screen bits.
 constexpr u32 kFieldHud = 1u << 0u;
 constexpr u32 kBattleHud = 1u << 1u;
+constexpr u32 kCampMenu = 1u << 2u;
 constexpr u32 kDialogue = 1u << 3u;
+constexpr u32 kShopMenu = 1u << 4u;
+constexpr u32 kTitleScreen = 1u << 5u;
 
 constexpr u32 kOpeningDaunaScene = 5u;
 constexpr f64 kDefaultEngineDt = 1.0 / 60.0;
@@ -372,8 +375,23 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
     m_scene_stack.Tick(*this, in);
 }
 
-void SceneHost::SyncReplacementUi(u32 mask) const {
+void SceneHost::SyncReplacementUi(u32 mask) {
     const auto ui = sdk::HostServices{m_services}.UI();
+    const auto* field = std::get_if<FieldScene>(&m_scene);
+    const auto* battle = std::get_if<BattleScene>(&m_scene);
+    const auto sync_visibility = [&](u32 bit, const char* screen_id, bool active) {
+        if (!active && (mask & bit) != 0u) {
+            if (ui.HideScreen(screen_id)) m_auto_hidden_ui_screens |= bit;
+        } else if (active && (m_auto_hidden_ui_screens & bit) != 0u) {
+            if (ui.ShowScreen(screen_id)) m_auto_hidden_ui_screens &= ~bit;
+        }
+    };
+    sync_visibility(kFieldHud, "field_hud", field != nullptr);
+    sync_visibility(kBattleHud, "battle_hud", battle != nullptr);
+    sync_visibility(kCampMenu, "camp_menu", std::holds_alternative<MenuScene>(m_scene));
+    sync_visibility(kDialogue, "dialogue_overlay", field != nullptr && field->dialogue_box.Active());
+    sync_visibility(kShopMenu, "shop_menu", std::holds_alternative<ShopScene>(m_scene));
+    sync_visibility(kTitleScreen, "title_screen", std::holds_alternative<TitleScene>(m_scene));
     const auto text = [&](const char* key, const Str& value) {
         sdk::UIValue binding{};
         binding.kind = sdk::kUIText;
@@ -386,7 +404,7 @@ void SceneHost::SyncReplacementUi(u32 mask) const {
         binding.integer = value;
         (void)ui.SetValue(key, binding);
     };
-    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+    if (field != nullptr) {
         if ((mask & kFieldHud) != 0u && m_current_area != nullptr) {
             text("field.area_name", m_current_area->display_name);
             number("field.currency", m_inventory.currency);
@@ -395,7 +413,7 @@ void SceneHost::SyncReplacementUi(u32 mask) const {
             text("dialogue.speaker", field->dialogue_box.Speaker());
             text("dialogue.body", field->dialogue_box.VisiblePageText());
         }
-    } else if (const auto* battle = std::get_if<BattleScene>(&m_scene); battle && (mask & kBattleHud) != 0u) {
+    } else if (battle != nullptr && (mask & kBattleHud) != 0u) {
         number("battle.boss.phase", battle->boss_ctx.phase_tier);
     }
 }
@@ -472,7 +490,7 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
         }
         m_runtime.Tick(batch.fixed_dt);
     }
-    if (replaced != 0u) SyncReplacementUi(replaced);
+    if ((replaced | m_auto_hidden_ui_screens) != 0u) SyncReplacementUi(replaced);
     m_runtime.EndFrame();
 }
 
